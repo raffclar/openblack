@@ -56,6 +56,7 @@
 #include "Graphics/SeaRows.h"
 #include "Graphics/TempleRoomOrder.h"
 #include "Graphics/TextureSlots.h"
+#include "Graphics/UnderwaterView.h"
 #include "Graphics/VolumeGlowShell.h"
 #include "Particles/ParticleDrawFrame.h"
 #include "Particles/ParticleSymbolLayout.h"
@@ -726,6 +727,15 @@ private:
 	void EncodeInOrder(size_t count, const EncodeDraw& draw) const;
 	/// How many threads encode draws together now: 1 when only the game's thread does
 	[[nodiscard]] size_t EncodeLanes() const;
+	/// EXPERIMENT (not for merge): whether the view is under the sea this frame. When it is, the main scene is drawn into
+	/// the underwater target, with no sea, and the frame's underwater uniforms are kept.
+	bool BeginUnderwater(DrawSceneDesc& desc) const;
+	/// EXPERIMENT (not for merge): the scene drawn through the water into the window, and the motes in the water
+	void EndUnderwater(const DrawSceneDesc& desc) const;
+	/// EXPERIMENT (not for merge): the land's uniforms for the view under the sea, off unless `active`
+	void SetTerrainUnderwater(const ShaderProgram& program, bool active) const;
+	/// EXPERIMENT (not for merge): the sea bed past the land's blocks, in the land's pass of the main view
+	void DrawFarSeabed(RenderPass landViewId) const;
 	/// The beams of the temple's spot lights and the light its windows shed, which the game draws in its
 	/// rooms but not in the reflection of the main room
 	void DrawLightBeams(const DrawSceneDesc& desc) const;
@@ -1168,6 +1178,12 @@ private:
 	mutable CoarseEdges _coarseEdges;
 	/// u_haze and u_hazeColour of the frame's distance haze, off until the land's light is built
 	mutable std::array<glm::vec4, 2> _haze {};
+	/// EXPERIMENT (not for merge): the view under the sea, its target, sea bed and motes, made when it first shows
+	mutable std::unique_ptr<UnderwaterView> _underwater;
+	/// EXPERIMENT (not for merge): the underwater uniforms of this frame, while the view is under the sea
+	mutable std::optional<UnderwaterUniforms> _underwaterFrame;
+	/// EXPERIMENT (not for merge): whether the scene's views are bound to the underwater target
+	mutable bool _underwaterBound {false};
 	/// The colours the sky's dome is drawn in this frame
 	mutable sky_dome::Tint _skyTint;
 	/// The strength of the good sky's glow over the screen this frame, of 255: 0 for no glow

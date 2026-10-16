@@ -270,6 +270,7 @@ void Renderer::DrawTempleMapPass() const
 	// The map shows no vortex's hole
 	const glm::vec4 noVortex {0.0f, 0.0f, 0.0f, -1.0f};
 	terrainShader->SetUniformValue("u_vortexGround", &noVortex);
+	SetTerrainUnderwater(*terrainShader, false);
 	for (size_t i = 0; const auto& block : island.GetBlocks())
 	{
 		const auto index = i++;

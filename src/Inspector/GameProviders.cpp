@@ -155,6 +155,7 @@ constexpr std::array k_Coverage {
     LocatorCoverage {"snowfallSystem", "land.precipitation"},
     LocatorCoverage {"waterRingSystem", "particles.splash"},
     LocatorCoverage {"designedWaterfallSystem", "particles.waterfall"},
+    LocatorCoverage {"underwaterSystem", "land.underwater"},
     LocatorCoverage {"creatureAnimationSystem", "creatures.status"},
     LocatorCoverage {"creatureMindSystem", "creature.desires"},
     LocatorCoverage {"creatureLocomotionSystem", "creatures.status"},

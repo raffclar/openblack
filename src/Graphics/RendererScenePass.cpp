@@ -673,6 +673,8 @@ void Renderer::DrawPassLand(const DrawSceneDesc& desc, const ScenePass& pass) co
 			// The moving shadows fall on the land, not on its reflection
 			SetGroundShadowUniforms(*terrainShader, desc.viewId == RenderPass::Main);
 			setTerrainSnow();
+			// EXPERIMENT (not for merge): the sea bed and its sand under the sea
+			SetTerrainUnderwater(*terrainShader, desc.viewId == RenderPass::Main && _underwaterFrame.has_value());
 		};
 
 		// The game draws the land's blocks the nearest first, which bgfx keeps by their distance
@@ -714,7 +716,9 @@ void Renderer::DrawPassLand(const DrawSceneDesc& desc, const ScenePass& pass) co
 			const uint8_t coarserSides =
 			    index < _landDetail.detail.coarserSides.size() ? _landDetail.detail.coarserSides[index] : 0;
 			// The game leaves out open sea only from blocks wholly before the first line
-			const bool dropOpenSea = detail.mesh == land_detail::Mesh::Full && detail.morph == land_detail::Morph::None;
+			// EXPERIMENT (not for merge): under the sea the open sea is the sea bed, so none is left out
+			const bool dropOpenSea = detail.mesh == land_detail::Mesh::Full && detail.morph == land_detail::Morph::None &&
+			                         !(desc.viewId == RenderPass::Main && _underwaterFrame.has_value());
 			// A block of open sea only then has no triangles, and nothing to draw
 			const auto triangles = block.GetTriangles(detail.mesh, coarserSides, dropOpenSea);
 			if (triangles.page == nullptr)
@@ -824,6 +828,11 @@ void Renderer::DrawPassLand(const DrawSceneDesc& desc, const ScenePass& pass) co
 			{
 				submitBlock(entry.second);
 			}
+		}
+		// EXPERIMENT (not for merge): the sea bed out to the map's edge
+		if (desc.viewId == RenderPass::Main && _underwaterFrame.has_value())
+		{
+			DrawFarSeabed(landViewId);
 		}
 		_shaderManager->DiscardBindings();
 		DrawCreatureFootprints(desc);

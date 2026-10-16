@@ -3188,3 +3188,5 @@ endif ()
 openblack_setup_and_add_test(test_creature_joint_partner_removed test_creature_joint_partner_removed.cpp)
 openblack_setup_and_add_test(test_hand_camera_taken camera/test_hand_camera_taken.cpp)
 openblack_setup_and_add_test(test_creature_walk_end test_creature_walk_end.cpp)
+# EXPERIMENT (not for merge): the view under the sea
+openblack_setup_and_add_test(test_underwater graphics/test_underwater.cpp)

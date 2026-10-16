@@ -55,6 +55,7 @@
 #include "ECS/Systems/Implementations/SnowfallSystem.h"
 #include "ECS/Systems/Implementations/ToolRunSystem.h"
 #include "ECS/Systems/Implementations/TurnCheerSystem.h"
+#include "ECS/Systems/Implementations/UnderwaterSystem.h"
 #include "ECS/Systems/Implementations/VillageLightSystem.h"
 #include "ECS/Systems/Implementations/WaterRingSystem.h"
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
@@ -174,6 +175,8 @@ void openblack::InitializePresentation()
 	// The rings on the water, the drops and the dust, and the numbers that float up. The turns ask for them, but they
 	// keep only what this computer shows, so the turns make no change when they are not there.
 	Locator::waterRingSystem::emplace<WaterRingSystem>();
+	// EXPERIMENT (not for merge): the view under the sea
+	Locator::underwaterSystem::emplace<ecs::systems::UnderwaterSystem>();
 	// The waterfall of the third land and the ark and the dinosaur of the fourth land, which only the frames make
 	Locator::designedWaterfallSystem::emplace<DesignedWaterfallSystem>();
 	Locator::liquidParticleSystem::emplace<LiquidParticleSystem>();

@@ -60,6 +60,7 @@
 #include "ECS/Systems/TornadoSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/Systems/UnderwaterSystemInterface.h"
 #include "ECS/Systems/VegetationInterface.h"
 #include "ECS/Systems/VideoSystemInterface.h"
 #include "ECS/Systems/VillageLightSystemInterface.h"
@@ -218,6 +219,11 @@ void PlayFrameEffects(FrameViewInterface& view)
 	if (Locator::waterRingSystem::has_value())
 	{
 		Locator::waterRingSystem::value().Update(clock.GetFramePaceTime(), clock.GetFrameGameTime());
+	}
+	// EXPERIMENT (not for merge): the sea bed of the open land, for the view under the sea
+	if (Locator::underwaterSystem::has_value())
+	{
+		Locator::underwaterSystem::value().Update(clock.GetFrameRealTime());
 	}
 	// The ribbons' textures slide on the frames that draw them
 	if (Locator::particleRuleSystem::has_value())

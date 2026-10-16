@@ -167,6 +167,7 @@ class SnowSystemInterface;
 class SnowfallSystemInterface;
 class WaterRingSystemInterface;
 class DesignedWaterfallSystemInterface;
+class UnderwaterSystemInterface;
 class CreatureAnimationSystemInterface;
 class CreatureMindSystemInterface;
 class CreatureLocomotionSystemInterface;
@@ -514,6 +515,8 @@ struct Locator
 	using snowfallSystem = entt::locator<ecs::systems::SnowfallSystemInterface>;
 	using waterRingSystem = entt::locator<ecs::systems::WaterRingSystemInterface>;
 	using designedWaterfallSystem = entt::locator<ecs::systems::DesignedWaterfallSystemInterface>;
+	/// EXPERIMENT (not for merge): the view under the sea
+	using underwaterSystem = entt::locator<ecs::systems::UnderwaterSystemInterface>;
 	using creatureAnimationSystem = entt::locator<ecs::systems::CreatureAnimationSystemInterface>;
 	using creatureMindSystem = entt::locator<ecs::systems::CreatureMindSystemInterface>;
 	using creatureLocomotionSystem = entt::locator<ecs::systems::CreatureLocomotionSystemInterface>;

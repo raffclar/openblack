@@ -216,6 +216,9 @@ public:
 
 	/// The player of the custom music folder, null when there is no audio device
 	[[nodiscard]] virtual CustomMusicPlayerInterface* GetCustomMusic() { return nullptr; }
+	/// EXPERIMENT (not for merge): how much the land's sounds and the music are turned down while the camera is under
+	/// the sea, 1 for none. The atmosphere is not turned down here: its banks fade by themselves.
+	virtual void SetUnderwaterDuck(float /*gain*/) {}
 };
 
 /// The listener at the camera, as the camera is now; a listener at the world's origin when there is no camera

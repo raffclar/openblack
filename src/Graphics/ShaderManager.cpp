@@ -119,6 +119,16 @@
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_lake
 #include "ShaderIncluder.h"
+#define SHADER_NAME fs_underwater_post
+#include "ShaderIncluder.h"
+#define SHADER_NAME vs_underwater_motes
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_underwater_motes
+#include "ShaderIncluder.h"
+#define SHADER_NAME vs_seabed
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_seabed
+#include "ShaderIncluder.h"
 
 #define SHADER_NAME vs_sprite
 #include "ShaderIncluder.h"
@@ -237,7 +247,7 @@ struct ShaderDefinition
 	const std::string_view fragmentShaderName;
 };
 
-const std::array<bgfx::EmbeddedShader, 86> k_EmbeddedShaders = {{
+const std::array<bgfx::EmbeddedShader, 91> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(vs_line),
     BGFX_EMBEDDED_SHADER(vs_line_instanced), //
     BGFX_EMBEDDED_SHADER(fs_line),           //
@@ -273,6 +283,11 @@ const std::array<bgfx::EmbeddedShader, 86> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(fs_water), //
     BGFX_EMBEDDED_SHADER(vs_lake),  //
     BGFX_EMBEDDED_SHADER(fs_lake),  //
+    BGFX_EMBEDDED_SHADER(fs_underwater_post), //
+    BGFX_EMBEDDED_SHADER(vs_underwater_motes),
+    BGFX_EMBEDDED_SHADER(fs_underwater_motes), //
+    BGFX_EMBEDDED_SHADER(vs_seabed),
+    BGFX_EMBEDDED_SHADER(fs_seabed), //
     BGFX_EMBEDDED_SHADER(vs_sprite),
     BGFX_EMBEDDED_SHADER(fs_sprite), //
     BGFX_EMBEDDED_SHADER(vs_particle_instanced),
@@ -353,6 +368,9 @@ constexpr std::array k_Shaders {
     ShaderDefinition {"SkyPack", "vs_object", "fs_sky_pack"},
     ShaderDefinition {"Water", "vs_water", "fs_water"},
     ShaderDefinition {"Lake", "vs_lake", "fs_lake"},
+    ShaderDefinition {"UnderwaterPost", "vs_water", "fs_underwater_post"},
+    ShaderDefinition {"UnderwaterMotes", "vs_underwater_motes", "fs_underwater_motes"},
+    ShaderDefinition {"Seabed", "vs_seabed", "fs_seabed"},
     ShaderDefinition {"Sprite", "vs_sprite", "fs_sprite"},
     ShaderDefinition {"ParticleInstanced", "vs_particle_instanced", "fs_particle"},
     ShaderDefinition {"ParticleSymbol", "vs_particle_symbol", "fs_particle"},

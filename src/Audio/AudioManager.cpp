@@ -288,7 +288,7 @@ void AudioManager::Update()
 	// The music thread's work: streams are fed and fade every tick
 	const auto now = std::chrono::steady_clock::now();
 	// The music volume of the options is in each channel's mix
-	_musicStreams->SetOutputVolume(_globalVolume);
+	_musicStreams->SetOutputVolume(_globalVolume * _underwaterDuck);
 	_musicPlayer->Update(std::chrono::duration_cast<std::chrono::microseconds>(now - _lastMusicUpdate));
 	_lastMusicUpdate = now;
 	_customMusic->Update();
@@ -366,7 +366,7 @@ float AudioManager::EmitterVolume(const AudioEmitter& emitter) const
 		return 0.0f;
 	}
 	// The effects volume is in the gain of a sample voice already
-	return emitter.gain * _globalVolume * (emitter.music ? _musicVolume : 1.0f);
+	return emitter.gain * _globalVolume * (emitter.music ? _musicVolume : 1.0f) * _underwaterDuck;
 }
 
 void AudioManager::StopOutOfRangeEmitters()

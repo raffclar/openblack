@@ -7,6 +7,7 @@ $input v_texcoord0, v_texcoord1, v_lightColour, v_smallBumpFade, v_shadowCoord, 
 #include "snow.sh"
 #include "land_paint.sh"
 #include "vortex_ground.sh"
+#include "underwater.sh"
 
 #define M_PI 3.1415926535897932384626433832795
 
@@ -17,6 +18,9 @@ SAMPLER2D(s2_smallBump, 2);
 SAMPLER2D(s4_groundShadowData, 4);
 #define GROUND_SHADOW_DATA s4_groundShadowData
 #include "ground_shadow.sh"
+// EXPERIMENT (not for merge): while the experiment's water is on, s12_snowNoise holds the sand texture
+#define SEABED_SAND_TEXTURE s12_snowNoise
+#include "seabed_sand.sh"
 // The ring an open vortex lays over the land around its hole
 SAMPLER2D(s13_vortexRing, 13);
 // Where the trees' shadows cover the island when they are drawn moving, a texel for each texel of the blocks
@@ -243,6 +247,21 @@ void main()
 		bumpAlpha = 0.0f;
 	}
 	vec3 land = min(col.rgb + v_haze.rgb, vec3_splat(1.0f));
+	// EXPERIMENT (not for merge): with the experiment's water, the land below and near sea level is sand, blended in at
+	// the shore, and the land is opaque everywhere: the sea bed is under the water
+	if (u_uwParams.x > 0.5f)
+	{
+		vec3 surfaceNormal = SeabedSurfaceNormal(v_world);
+		float sandShare = 1.0f - smoothstep(-0.4f, 2.4f, v_world.y);
+		// Under the surface the water's own fog takes the place of the haze
+		land = u_uwEye.w > 0.5f ? col.rgb : land;
+		if (sandShare > 0.0f)
+		{
+			land = mix(land, SeabedSand(v_world, v_lightColour, surfaceNormal), sandShare);
+			bumpAlpha *= 1.0f - sandShare;
+		}
+		block.a = 1.0f;
+	}
 	vec3 detail = min(smallBump + v_haze.rgb, vec3_splat(1.0f));
 	// The coast alpha, which the rivers' channels lower where they run, so the sea shows through as their water
 	float landAlpha = block.a;

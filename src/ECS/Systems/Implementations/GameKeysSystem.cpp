@@ -36,10 +36,12 @@
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/Systems/UnderwaterSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "EngineConfig.h"
 #include "GameDetail.h"
 #include "Graphics/RendererInterface.h"
+#include "Graphics/Underwater.h"
 #include "Input/DeveloperKeys.h"
 #include "Input/GameActionMapInterface.h"
 #include "Input/KeyBindings.h"
@@ -123,6 +125,36 @@ bool GameKeysSystem::ProcessKeyPress(const SDL_Event& event, input::KeyDownBindi
 		if ((event.key.keysym.mod & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT)) == 0)
 		{
 			Locator::time::value().SetPlayerPause(!Locator::time::value().IsPaused());
+		}
+		break;
+	// EXPERIMENT (not for merge): F9 puts the camera under the sea by the shore of the first land; shift and F9
+	// turn the experiment's water on or off; control and F9 turn off its effects one at a time, to measure them
+	case SDLK_F9:
+		if (Locator::underwaterSystem::has_value())
+		{
+			auto& underwater = Locator::underwaterSystem::value();
+			if ((event.key.keysym.mod & KMOD_SHIFT) != 0)
+			{
+				underwater.SetEnabled(!underwater.IsEnabled());
+			}
+			else if ((event.key.keysym.mod & KMOD_CTRL) != 0)
+			{
+				underwater.CycleEffectOff();
+			}
+			else if (underwater.IsEnabled())
+			{
+				camera.Place(graphics::underwater::k_ShoreEye, graphics::underwater::k_ShoreFocus);
+			}
+		}
+		break;
+	// EXPERIMENT (not for merge): F10 starts the camera's tour above and under the sea by the shore; shift and F10
+	// the tour out along the sea bed
+	case SDLK_F10:
+		if (Locator::underwaterSystem::has_value() && Locator::underwaterSystem::value().IsEnabled())
+		{
+			Locator::underwaterSystem::value().StartTour((event.key.keysym.mod & KMOD_SHIFT) != 0
+			                                                 ? graphics::underwater::Tour::FarSeabed
+			                                                 : graphics::underwater::Tour::Shore);
 		}
 		break;
 	default:

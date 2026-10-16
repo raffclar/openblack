@@ -661,6 +661,7 @@ Renderer::~Renderer() noexcept
 	{
 		bgfx::destroy(toBgfx(*_islandExtentUniform));
 	}
+	_underwater.reset();
 	_shaderManager.reset();
 	bgfx::frame();
 	bgfx::shutdown();
@@ -1051,8 +1052,11 @@ void Renderer::CollectWeatherAndWater(DrawnEffects& effects, float turnFraction)
 	}
 }
 
-void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
+void Renderer::DrawScene(const DrawSceneDesc& requestedDesc) const noexcept
 {
+	// EXPERIMENT (not for merge): under the sea the scene is drawn into a target of its own, then through the water
+	DrawSceneDesc drawDesc = requestedDesc;
+	BeginUnderwater(drawDesc);
 	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::DrawScene");
 	// The steps of the frame fill the effects of the drawn copy before each draw
 	if (!_effectsFilled)
@@ -1114,6 +1118,7 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 		auto section = Locator::profiler::value().BeginScoped(Profiler::Stage::MainPass);
 		DrawPass(drawDesc);
 	}
+	EndUnderwater(drawDesc);
 	// The colours of the last hair for the next frame. A warm-up makes the target that keeps them.
 	KeepCreatureHairLight();
 	// Only the steps of the frame change the models that the drawn copy shows. A change during the draw is a fault.
