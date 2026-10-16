@@ -40,6 +40,8 @@ public:
 
 	/// The ambience, none before the first land
 	[[nodiscard]] virtual const audio::AtmosAudio* GetAtmosAudio() const = 0;
+	/// EXPERIMENT (not for merge): plays the waves that crash at the cliffs near the camera
+	virtual void UpdateCliffCrashes() {}
 	/// The music, none before the first land
 	[[nodiscard]] virtual audio::GameMusic* GetGameMusic() = 0;
 	[[nodiscard]] virtual const audio::GameMusic* GetGameMusic() const = 0;

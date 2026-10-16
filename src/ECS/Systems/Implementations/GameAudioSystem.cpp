@@ -217,4 +217,12 @@ void GameAudioSystem::ProcessTempleAudioTurn()
 	}
 }
 
+void GameAudioSystem::UpdateCliffCrashes()
+{
+	if (_atmosAudio)
+	{
+		_atmosAudio->UpdateCliffCrashes();
+	}
+}
+
 } // namespace openblack::ecs::systems

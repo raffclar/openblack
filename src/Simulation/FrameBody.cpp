@@ -42,6 +42,7 @@
 #include "ECS/Systems/FireflySystemInterface.h"
 #include "ECS/Systems/FishFarmSystemInterface.h"
 #include "ECS/Systems/FootprintSystemInterface.h"
+#include "ECS/Systems/GameAudioSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
@@ -224,6 +225,11 @@ void PlayFrameEffects(FrameViewInterface& view)
 	if (Locator::underwaterSystem::has_value())
 	{
 		Locator::underwaterSystem::value().Update(clock.GetFrameRealTime());
+		// The waves that crash at the cliffs near the camera are heard
+		if (Locator::gameAudioSystem::has_value())
+		{
+			Locator::gameAudioSystem::value().UpdateCliffCrashes();
+		}
 	}
 	// The ribbons' textures slide on the frames that draw them
 	if (Locator::particleRuleSystem::has_value())

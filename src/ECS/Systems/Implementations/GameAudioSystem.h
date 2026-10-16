@@ -36,6 +36,7 @@ public:
 	void ProcessTempleAudioTurn() override;
 
 	[[nodiscard]] const audio::AtmosAudio* GetAtmosAudio() const override { return _atmosAudio.get(); }
+	void UpdateCliffCrashes() override;
 	[[nodiscard]] audio::GameMusic* GetGameMusic() override { return _gameMusic.get(); }
 	[[nodiscard]] const audio::GameMusic* GetGameMusic() const override { return _gameMusic.get(); }
 
