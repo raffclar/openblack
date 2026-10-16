@@ -189,6 +189,7 @@
 #include "ECS/Systems/Implementations/VillageTotemSystem.h"
 #include "ECS/Systems/Implementations/VortexSystem.h"
 #include "ECS/Systems/Implementations/WalkPathSystem.h"
+#include "ECS/Systems/Implementations/WaterWakeSystem.h"
 #include "ECS/Systems/Implementations/WeatherSystem.h"
 #include "ECS/Systems/Implementations/WonderSystem.h"
 #include "ECS/Systems/Implementations/WorshipSiteSystem.h"
@@ -369,6 +370,7 @@ using openblack::ecs::systems::VideoSystem;
 using openblack::ecs::systems::VillageTotemSystem;
 using openblack::ecs::systems::VortexSystem;
 using openblack::ecs::systems::WalkPathSystem;
+using openblack::ecs::systems::WaterWakeSystem;
 using openblack::ecs::systems::WeatherSystem;
 using openblack::ecs::systems::WonderSystem;
 using openblack::ecs::systems::WorkshopSystem;
@@ -1316,6 +1318,7 @@ void openblack::ShutDownServices()
 	Locator::filmCreatureSystem::reset();
 	Locator::tattooMenuSystem::reset();
 	Locator::underwaterSystem::reset();
+	Locator::waterWakeSystem::reset();
 	Locator::tattooEditorSystem::reset();
 	Locator::creatureCaveSystem::reset();
 	Locator::creatureModeSystem::reset();

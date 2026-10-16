@@ -118,6 +118,7 @@
 #include "ECS/ScaffoldGhostRules.h"
 #include "ECS/SnowLevels.h"
 #include "ECS/StoneHands.h"
+#include "ECS/Systems/BoatLaunchSystemInterface.h"
 #include "ECS/Systems/BuildingDamageSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FieldSystemInterface.h"
@@ -127,6 +128,7 @@
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/SpellIconSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/Systems/UnderwaterSystemInterface.h"
 #include "ECS/Systems/VegetationInterface.h"
 #include "ECS/TreeRoots.h"
 #include "ECS/UnfiledTrees.h"
@@ -2699,11 +2701,17 @@ void RenderingSystem::UploadDrawnThings(
 		    }
 		    // A thing that a film moves by a whole matrix uses that matrix
 		    const auto* exact = drawn.TryGet<const DrawnMatrix>(entity);
-		    const auto modelMatrix =
+		    auto modelMatrix =
 		        exact != nullptr ? exact->model : PlacedMatrix(transform.position, transform.rotation, transform.scale);
 		    // The sea mirrors the explorers' boat, and no other part of its film, wherever it is and however far off. It
 		    // mirrors the boat at the detail of the frame before, with the land's colour at its place of the frame before.
 		    const auto* filmPart = drawn.TryGet<const BoatFilmPart>(entity);
+		    // EXPERIMENT (not for merge): the explorers' boat and all on it ride the experiment's waves and tide
+		    if (filmPart != nullptr && filmBoat.has_value() && Locator::underwaterSystem::has_value())
+		    {
+			    modelMatrix =
+			        Locator::underwaterSystem::value().FloatOnWaves(*filmBoat) * glm::inverse(*filmBoat) * modelMatrix;
+		    }
 		    const bool mirroredBoat = filmPart != nullptr && filmPart->role == BoatFilmPart::Role::Boat;
 		    const glm::vec3 boatPlace {modelMatrix[3]};
 		    if (mirroredBoat)

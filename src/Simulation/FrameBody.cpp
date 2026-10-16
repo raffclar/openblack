@@ -68,6 +68,7 @@
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WaterRingSystemInterface.h"
+#include "ECS/Systems/WaterWakeSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "EngineConfig.h"
@@ -229,6 +230,11 @@ void PlayFrameEffects(FrameViewInterface& view)
 		if (Locator::gameAudioSystem::has_value())
 		{
 			Locator::gameAudioSystem::value().UpdateCliffCrashes();
+		}
+		// The things in the water and what they write into the water's field of small waves
+		if (Locator::waterWakeSystem::has_value())
+		{
+			Locator::waterWakeSystem::value().Update(clock.GetFrameRealTime());
 		}
 	}
 	// The ribbons' textures slide on the frames that draw them

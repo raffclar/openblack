@@ -664,6 +664,7 @@ Renderer::~Renderer() noexcept
 		bgfx::destroy(toBgfx(*_islandExtentUniform));
 	}
 	_underwater.reset();
+	_wakeField.reset();
 	_shaderManager.reset();
 	bgfx::frame();
 	bgfx::shutdown();

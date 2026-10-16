@@ -3191,3 +3191,5 @@ openblack_setup_and_add_test(test_creature_walk_end test_creature_walk_end.cpp)
 # EXPERIMENT (not for merge): the view under the sea
 openblack_setup_and_add_test(test_underwater graphics/test_underwater.cpp)
 target_link_libraries(test_underwater PRIVATE lnd)
+# EXPERIMENT (not for merge): the wakes, rings and splashes on the experiment's water
+openblack_setup_and_add_test(test_underwater_wake graphics/test_underwater_wake.cpp)

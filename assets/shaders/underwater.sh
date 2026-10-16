@@ -381,6 +381,7 @@ float UwRogueWave(vec2 xz, float shoreDistance, float depth, out vec2 slope, out
 	crestShare = crest.x * ends * fade;
 	return a.w * fade * profile.x * ends;
 }
+#include "underwater_wake.sh"
 
 // The height of the sea's surface at a point: the sea's level, the deep waves, faded out near the coast and where the
 // water is shallow, and the shore wave that rolls in to the coast. One height for each point, so the water is one
@@ -416,6 +417,11 @@ float UwSurface(vec2 xz, float t, float range, vec4 shore, out vec2 slope, out f
 {
 	float variance;
 	return UwSurfaceFiltered(xz, t, UwFootprint(range), shore, slope, face, variance);
+	// The wakes and the rings of the things in the water, and the hulls that push the water down
+	vec2 wakeSlope;
+	float wake = UwWake(xz, wakeSlope);
+	slope += wakeSlope;
+	return level + height + wave + wake;
 }
 
 // One swirl of the currents: the flow is the curl of a sum of these, so the water has no sinks
