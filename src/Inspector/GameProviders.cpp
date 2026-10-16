@@ -21,6 +21,7 @@
 #include <Inspector.h>
 #include <entt/core/hashed_string.hpp>
 #include <fmt/format.h>
+#include <glm/common.hpp>
 
 #include "3D/CreatureBody.h"
 #include "3D/L3DMesh.h"

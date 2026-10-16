@@ -26,12 +26,13 @@ namespace openblack::land_line
 /// The height units of the land's corners, from the corner at the cell itself across x, across z and across both. A
 /// height unit is 0.67 m. A corner of a land of the story is at its altitude. A corner of a higher generated land can be
 /// above 255 units.
+/// EXPERIMENT (not for merge): the sea bed under the water goes below 0.
 struct CellHeights
 {
-	uint16_t here;
-	uint16_t acrossX;
-	uint16_t acrossZ;
-	uint16_t acrossBoth;
+	float here;
+	float acrossX;
+	float acrossZ;
+	float acrossBoth;
 };
 
 /// The corner heights of the map cell at x, z (each 0 to 511), none for a cell the land doesn't have

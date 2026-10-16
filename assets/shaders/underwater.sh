@@ -24,6 +24,8 @@ uniform vec4 u_uwAbove;
 uniform vec4 u_uwWaves;
 // x: the storm's whitecaps and streaks of foam, y: the reef, z: the wet rock of the cliffs, w: the spray's mist and
 // haze; 1 on, 0 off
+// x: the storm's whitecaps and streaks of foam, 1 on, 0 off; y: the reef, 1 on, 0 off; z: 1 to draw the water as a
+// flat colour where it shows, to compare it with the original sea; w: unused
 uniform vec4 u_uwFlags2;
 // The sea's currents, one field for every moving thing in the water (see underwater::CurrentAt). xy: the steady flow
 // in units a second, z: how strong the swirls are, w: how strong the gusts are
