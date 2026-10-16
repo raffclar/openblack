@@ -423,12 +423,15 @@ void LandIsland::Build(const LandData& data)
 	_repaintedBlocks.clear();
 	if (device)
 	{
-		_blockTextures->Create(side, side, static_cast<uint16_t>(_landBlocks.size()), TextureFormat::RGBA8, Wrapping::ClampEdge,
-		                       Filter::Linear, nullptr);
+		// EXPERIMENT (not for merge): one more layer after the blocks' layers holds the ground under the sea, painted with
+		// the land's own material, for the experiment's sea bed
+		_blockTextures->Create(side, side, static_cast<uint16_t>(_landBlocks.size() + 1), TextureFormat::RGBA8,
+		                       Wrapping::ClampEdge, Filter::Linear, nullptr);
 		// The land paints the blocks again from its data after a restore of the graphics device. Thus the device keeps
 		// no copy of the texels, which are hundreds of megabytes on a large land.
 		_blockTextures->SetTexelsGivenAgain();
 		PaintBlockTextures(sources);
+		PaintSeaFloorLayer(sources);
 		// The footprints are painted into the blocks after
 		_coarseRepaints = {.newLand = true, .blocks = {}};
 		for (size_t i = 0; i < _landBlocks.size(); ++i)
@@ -1044,6 +1047,26 @@ void LandIsland::DumpMaps() const
 	FILE* fptr = fopen("dump.raw", "wb");
 	fwrite(data.data(), data.size() * sizeof(data[0]), 1, fptr);
 	fclose(fptr);
+}
+
+void LandIsland::PaintSeaFloorLayer(const block_texture::Sources& sources)
+{
+	// EXPERIMENT (not for merge): the layer after the blocks' layers is the ground under the sea, in the country that
+	// most of the cells at sea level are in. Only the full texture size has it.
+	if (_countries.empty() || block_texture::SideOf(_textureResolution) != block_texture::k_Side)
+	{
+		return;
+	}
+	std::vector<lnd::LNDCell> allCells;
+	for (const auto& block : _landBlocks)
+	{
+		const auto& cells = block.GetLndBlock()->cells;
+		allCells.insert(allCells.end(), std::begin(cells), std::end(cells));
+	}
+	std::vector<uint8_t> texels(block_texture::k_BlockBytes);
+	const auto country = std::min<size_t>(block_texture::SeaFloorCountry(allCells), _countries.size() - 1);
+	block_texture::PaintSeaFloor(_countries[country], sources, texels);
+	_blockTextures->UpdateLayer(static_cast<uint16_t>(_landBlocks.size()), texels.data(), static_cast<uint32_t>(texels.size()));
 }
 
 void LandIsland::PaintBlockTextures(const block_texture::Sources& sources)

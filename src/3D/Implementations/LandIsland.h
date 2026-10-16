@@ -89,6 +89,8 @@ private:
 	[[nodiscard]] block_texture::Sources TextureSources() const;
 	/// Paints the texture of each block from the land into the layers of the block textures
 	void PaintBlockTextures(const block_texture::Sources& sources);
+	/// EXPERIMENT (not for merge): paints the layer of the ground under the sea
+	void PaintSeaFloorLayer(const block_texture::Sources& sources);
 	/// A rectangle of cells or corners, empty until something is added to it
 	struct ChangedArea
 	{
