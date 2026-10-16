@@ -152,6 +152,8 @@
 #include "ShaderIncluder.h"
 #define SHADER_NAME vs_underwater_splash
 #include "ShaderIncluder.h"
+#define SHADER_NAME fs_underwater_foam
+#include "ShaderIncluder.h"
 
 #define SHADER_NAME vs_sprite
 #include "ShaderIncluder.h"
@@ -270,7 +272,7 @@ struct ShaderDefinition
 	const std::string_view fragmentShaderName;
 };
 
-const std::array<bgfx::EmbeddedShader, 102> k_EmbeddedShaders = {{
+const std::array<bgfx::EmbeddedShader, 103> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(vs_line),
     BGFX_EMBEDDED_SHADER(vs_line_instanced), //
     BGFX_EMBEDDED_SHADER(fs_line),           //
@@ -322,6 +324,7 @@ const std::array<bgfx::EmbeddedShader, 102> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(vs_underwater_storm),   //
     BGFX_EMBEDDED_SHADER(fs_underwater_wake),    //
     BGFX_EMBEDDED_SHADER(vs_underwater_splash),  //
+    BGFX_EMBEDDED_SHADER(fs_underwater_foam),    //
     BGFX_EMBEDDED_SHADER(vs_sprite),
     BGFX_EMBEDDED_SHADER(fs_sprite), //
     BGFX_EMBEDDED_SHADER(vs_particle_instanced),
@@ -412,6 +415,7 @@ constexpr std::array k_Shaders {
     ShaderDefinition {"UnderwaterStorm", "vs_underwater_storm", "fs_underwater_spout"},
     ShaderDefinition {"UnderwaterWake", "vs_water", "fs_underwater_wake"},
     ShaderDefinition {"UnderwaterSplash", "vs_underwater_splash", "fs_underwater_spray"},
+    ShaderDefinition {"UnderwaterFoam", "vs_water", "fs_underwater_foam"},
     ShaderDefinition {"Sprite", "vs_sprite", "fs_sprite"},
     ShaderDefinition {"ParticleInstanced", "vs_particle_instanced", "fs_particle"},
     ShaderDefinition {"ParticleSymbol", "vs_particle_symbol", "fs_particle"},
