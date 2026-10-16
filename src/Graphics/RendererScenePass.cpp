@@ -768,7 +768,14 @@ void Renderer::DrawPassLand(const DrawSceneDesc& desc, const ScenePass& pass) co
 			groundShadowBlockUniform.Set(&u_groundShadowBlock);
 			block.BindVertices();
 			triangles.page->Bind(triangles.count, triangles.first);
-			bgfx::setState(k_DefaultState | (desc.cullBack ? BGFX_STATE_CULL_CCW : BGFX_STATE_CULL_CW), 0);
+			// EXPERIMENT (not for merge): with the experiment's water the land is opaque. It writes a mark in its alpha
+			// instead, so that the water pass knows which pixels show the land.
+			const auto blend = desc.viewId == RenderPass::Main && _underwaterFrame.has_value()
+			                       ? uint64_t {0}
+			                       : BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_INV_SRC_ALPHA);
+			bgfx::setState((k_DefaultState & ~BGFX_STATE_BLEND_MASK) | blend |
+			                   (desc.cullBack ? BGFX_STATE_CULL_CCW : BGFX_STATE_CULL_CW),
+			               0);
 			terrainShader->Submit(static_cast<bgfx::ViewId>(landViewId), blockDepth(block), k_Discard);
 		};
 		if (!blocks.empty())

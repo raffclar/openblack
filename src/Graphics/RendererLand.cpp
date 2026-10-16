@@ -64,6 +64,7 @@
 #include "ECS/Systems/SkySystemInterface.h"
 #include "ECS/Systems/SnowSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/Systems/UnderwaterSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "EngineConfig.h"
 #include "Game.h"
@@ -90,6 +91,7 @@
 #include "Graphics/SeaRows.h"
 #include "Graphics/ShaderManager.h"
 #include "Graphics/Sun.h"
+#include "Graphics/Underwater.h"
 #include "Graphics/ViewFrustum.h"
 #include "Locator.h"
 #include "Profiler.h"
@@ -269,6 +271,13 @@ void Renderer::SetSeaUniforms(const ShaderProgram& waterShader, const Camera& ca
 	glm::vec4 u_seaParams {still ? sea_rows::k_StillPeriod : sea_rows::Period(waterTiling), 0.0f, 0.0f, 0.0f};
 	glm::vec4 u_seaRows {0.0f};
 	glm::vec4 u_seaMode {still ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+	// EXPERIMENT (not for merge): the effect that draws the experiment's water in flat magenta also draws the original
+	// sea in flat magenta, so that the two masks can be compared
+	if (Locator::underwaterSystem::has_value() &&
+	    Locator::underwaterSystem::value().GetEffectOff() == graphics::underwater::Effect::WaterMask)
+	{
+		u_seaMode.w = 1.0f;
+	}
 	auto driftDraw = still ? sea_rows::DriftDraw::Still : sea_rows::DriftDraw::NoRows;
 	if (!still)
 	{
