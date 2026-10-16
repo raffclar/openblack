@@ -1112,6 +1112,8 @@ void Renderer::DrawScene(const DrawSceneDesc& requestedDesc) const noexcept
 		}
 	}
 
+	// EXPERIMENT (not for merge): the far scene round the eye, which the water reflects
+	DrawUnderwaterEnvironment(drawDesc);
 	// The mirror of each level of the lakes above the sea, as the sea's reflection is the mirror at the sea's level
 	DrawLakeMirrors(drawDesc);
 
