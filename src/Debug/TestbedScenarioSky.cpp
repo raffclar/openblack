@@ -511,20 +511,54 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
-	    .id = "sky.aurora_night",
-	    .name = "A strong aurora over the island",
-	    .facet = Facet::Sky,
-	    .description = "Midnight on a night with a strong aurora, the clock stopped, under the experiment's clear sky. "
-	                   "The camera stands 40 up on the land and looks west and up, where the curtains hang at midnight.",
-	    .expected = "Green curtains of the aurora fill the western sky and come up over the island, with thin upright "
-	                "rays, slow folds and a fast flicker. Their bottom edge is sharp with a little purple in it, and high "
-	                "up they go red. They show behind the few trees to the east and in the sea's reflection.",
-	    .environment = {.hour = 0.0f,
-	                    .clockRuns = false,
-	                    .dispenserGrid = false,
-	                    .cloudCover = static_cast<uint8_t>(1),
-	                    .auroraStrength = graphics::atmosphere::k_StrongAurora},
-	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, -600.0f}, .look = {-1400.0f, 500.0f, -1000.0f}},
-	    .objects = TreesToTheEast(),
-	});
+		.id = "sky.aurora_night", .name = "A strong aurora over the island", .facet = Facet::Sky,
+		.description = "Midnight on a night with a strong aurora, the clock stopped, under the experiment's clear sky. "
+		               "The camera stands 40 up on the land and looks west and up, where the curtains hang at midnight.",
+		.expected = "Green curtains of the aurora fill the western sky and come up over the island, with thin upright "
+		            "rays, slow folds and a fast flicker. Their bottom edge is sharp with a little purple in it, and high "
+		            "up they go red. They show behind the few trees to the east and in the sea's reflection.",
+		.environment = {.hour = 0.0f,
+		                .clockRuns = false,
+		                .dispenserGrid = false,
+		                .cloudCover = static_cast<uint8_t>(1),
+		                .auroraStrength = graphics::atmosphere::k_StrongAurora},
+		.framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, -600.0f}, .look = {-1400.0f, 500.0f, -1000.0f}},
+		// EXPERIMENT (not for merge): the noctilucent clouds and the blue hour of the air model
+		    all.push_back({
+		        .id = "sky.noctilucent",
+		        .name = "Noctilucent clouds at dusk",
+		        .facet = Facet::Sky,
+		        .description = "The clock stands at 18:45, with the sun 9 degrees under the horizon, under a clear sky. The "
+		                       "noctilucent clouds show at full strength whatever the night. The camera is low on the land and "
+		                       "looks west, towards the sun, a little up.",
+		        .expected =
+		            "Thin silver-blue bands and small billows of cloud fill a low part of the western sky, over the last "
+		            "glow of the sunset, and the darker sky round them. They are brightest near the horizon and towards "
+		            "the sun. They drift slowly. They are gone overhead, where the earth's shadow covers them.",
+		        .environment = {.hour = 18.75f,
+		                        .clockRuns = false,
+		                        .dispenserGrid = false,
+		                        .cloudCover = static_cast<uint8_t>(1),
+		                        .noctilucent = 1.0f},
+		        .framing = {.shot = Shot::Placed, .eye = {0.0f, 10.0f, 0.0f}, .look = {-400.0f, 70.0f, 0.0f}},
+		        .objects = TreesToTheEast(),
+		    });
+
+		all.push_back({
+		    .id = "sky.ozone_twilight",
+		    .name = "The blue hour",
+		    .facet = Facet::Sky,
+		    .description = "The clock stands at 18:30, with the sun 6 degrees under the horizon, under a clear sky with no "
+		                   "noctilucent clouds. The camera is low on the land and looks up to the west.",
+		    .expected = "The sky over the camera is a deep blue, not grey or yellow: the ozone takes the red and the green "
+		                "out of the sun's light that goes through the high air. Low in the west a band of warm glow stays "
+		                "over the horizon. The east is darker, with the earth's shadow low over the horizon.",
+		    .environment = {.hour = 18.5f,
+		                    .clockRuns = false,
+		                    .dispenserGrid = false,
+		                    .cloudCover = static_cast<uint8_t>(1),
+		                    .noctilucent = 0.0f},
+		    .framing = {.shot = Shot::Placed, .eye = {0.0f, 10.0f, 0.0f}, .look = {-300.0f, 400.0f, 0.0f}},
+		    .objects = TreesToTheEast(),
+		});
 }
