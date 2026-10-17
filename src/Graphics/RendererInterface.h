@@ -128,6 +128,9 @@ public:
 		bool materialAlphaTest {false};
 		/// Every primitive whose mode has an alpha test uses this reference, of 255, in place of its material's, when given
 		std::optional<uint8_t> alphaTestRef;
+		/// EXPERIMENT (not for merge): the instances' fade drops a share of the fragments in a fixed screen pattern, and the
+		/// rest are drawn solid. The mesh then writes the scene's depth, so the haze, fog and shadow passes cover it.
+		bool ditherFade {false};
 		const graphics::ShaderProgram* program;
 		/// Draws the submeshes that have a lightmap, with it bound to s_lightmap, when set
 		const graphics::ShaderProgram* lightmapProgram;

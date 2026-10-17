@@ -2978,10 +2978,15 @@ void Renderer::DrawPassVegetation(const DrawSceneDesc& desc, const ScenePass& pa
 			submitDesc.snow = !inTemple;
 			submitDesc.program = vegetationShaderInstanced;
 			submitDesc.detailLevel = run.level;
-			submitDesc.viewId = run.fading ? TranslucentView(desc.viewId) : desc.viewId;
-			submitDesc.state = run.fading ? opaqueState | BGFX_STATE_BLEND_ALPHA : opaqueState;
+			// EXPERIMENT (not for merge): over the new water, a fading tree is drawn solid in the scene with a screen
+			// pattern for its fade. A blended tree would come after the haze and the fog and not get them.
+			const bool dissolve = run.fading && desc.viewId == RenderPass::Main && BlendAfterWater();
+			const bool blended = run.fading && !dissolve;
+			submitDesc.ditherFade = dissolve;
+			submitDesc.viewId = blended ? TranslucentView(desc.viewId) : desc.viewId;
+			submitDesc.state = blended ? opaqueState | BGFX_STATE_BLEND_ALPHA : opaqueState;
 			// A standing tree blends the texels of its chroma material over what is behind them, and writes the depth
-			submitDesc.useMaterialBlending = !run.fading;
+			submitDesc.useMaterialBlending = !blended;
 			// A tree shows only the front faces of its one-sided materials. The mirrored reflection turns its faces round.
 			submitDesc.useMaterialCulling = true;
 			submitDesc.mirrored = desc.cullBack;
@@ -3063,6 +3068,7 @@ void Renderer::DrawPassVegetation(const DrawSceneDesc& desc, const ScenePass& pa
 				    std::make_unique<graphics::InstanceDesc>(renderCtx.treeInstanceUniformBuffer, held.instance, 1);
 				submitDesc.detailLevel = run->level;
 				submitDesc.viewId = MirroredPassOf(desc.viewId);
+				submitDesc.ditherFade = false;
 				submitDesc.sortDepth = hand_reflection::SortKey(hand_reflection::MirroredThing::Held);
 				submitDesc.state = opaqueState;
 				submitDesc.useMaterialBlending = true;
@@ -3083,6 +3089,7 @@ void Renderer::DrawPassVegetation(const DrawSceneDesc& desc, const ScenePass& pa
 		submitDesc.viewId = desc.viewId;
 		submitDesc.state = opaqueState;
 		submitDesc.sortDepth = 0;
+		submitDesc.ditherFade = false;
 		submitDesc.useMaterialBlending = false;
 		submitDesc.useMaterialCulling = false;
 		submitDesc.mirrored = false;
