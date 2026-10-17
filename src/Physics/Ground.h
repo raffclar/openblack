@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
@@ -31,6 +33,9 @@ public:
 	/// The height of the water's surface over a point: the sea level, 0, or the level of a lake above the sea of a
 	/// generated land
 	[[nodiscard]] virtual float WaterLevelAt(glm::vec2 /*xz*/) const { return 0.0f; }
+	/// EXPERIMENT (not for merge): the height of the sea bed under a point of the sea, where a thing that sinks comes to
+	/// rest. None (the default) when there is no sea bed: then a thing that sinks goes on down until it is deleted.
+	[[nodiscard]] virtual std::optional<float> SeaFloorAt([[maybe_unused]] glm::vec2 xz) const { return std::nullopt; }
 };
 
 } // namespace openblack::physics

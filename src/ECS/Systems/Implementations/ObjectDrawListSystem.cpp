@@ -19,6 +19,7 @@
 
 #include "3D/LandBlock.h"
 #include "3D/LandIslandInterface.h"
+#include "3D/Seabed.h"
 #include "Camera/Camera.h"
 #include "Common/WorkerPools.h"
 #include "ECS/Components/HandGrab.h"
@@ -31,6 +32,7 @@
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/LandDetailSystemInterface.h"
+#include "ECS/Systems/UnderwaterSystemInterface.h"
 #include "EngineConfig.h"
 #include "Locator.h"
 #include "Visual/DetailLevel.h"
@@ -168,6 +170,11 @@ void ObjectDrawListSystem::Update(uint32_t turn, bool landDrawn)
 	}
 	LoadBlocks();
 	const auto& camera = Locator::camera::value();
+	// EXPERIMENT (not for merge): with the underwater view on, the blocks reach down to the sea bed, so that the things
+	// that rest on it are drawn
+	const float seabedDepth = Locator::underwaterSystem::has_value() && Locator::underwaterSystem::value().IsEnabled()
+	                              ? seabed::k_MaxDepth + seabed::k_EdgeDepth
+	                              : 0.0f;
 	_view = openblack::ecs::CameraView();
 	// A block in view that starts or stops to show triangles makes the list again. With the land mirrored in the sea,
 	// a block's box reaches as far under the water as it stands over it.
@@ -192,6 +199,7 @@ void ObjectDrawListSystem::Update(uint32_t turn, bool landDrawn)
 		auto& block = _blocks[i];
 		block.block.reflected = reflected;
 		block.block.mirrorTop = mirrorTop;
+		block.block.seabedDepth = seabedDepth;
 		block.inView = _blockViews.InView(_view->viewProjection, _view->nearPlane, block.block);
 		if (block.inView)
 		{

@@ -72,6 +72,8 @@ struct PhysicsEntry
 	bool checksPoints {true};
 	/// Of its object's kind: moved by bones, drawn turned a quarter from its body
 	bool animated {false};
+	/// EXPERIMENT (not for merge): its kind was told it sank in the sea, and it sinks on to the sea bed
+	bool sankInSea {false};
 
 	[[nodiscard]] bool Has(Flags flag) const { return (flags & flag) != 0; }
 	[[nodiscard]] bool IsFlying() const { return body != nullptr && !body->resting; }
