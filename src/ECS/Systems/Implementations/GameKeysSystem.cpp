@@ -40,6 +40,7 @@
 #include "ECS/Systems/WaterWakeSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "EngineConfig.h"
+#include "Game.h"
 #include "GameDetail.h"
 #include "Graphics/RendererInterface.h"
 #include "Graphics/Underwater.h"
@@ -191,6 +192,19 @@ bool GameKeysSystem::ProcessKeyPress(const SDL_Event& event, input::KeyDownBindi
 				underwater.StartTour((event.key.keysym.mod & KMOD_SHIFT) != 0 ? graphics::underwater::Tour::FarSeabed
 				                                                              : graphics::underwater::Tour::Shore);
 			}
+		}
+		break;
+	// EXPERIMENT (not for merge): with the experiment's water on, F12 makes the hand tap the water where the middle of
+	// the view meets the sea's level, to show the splash
+	case SDLK_F12:
+		if (Locator::underwaterSystem::has_value() && Locator::underwaterSystem::value().IsEnabled() &&
+		    Game::Instance() != nullptr)
+		{
+			const auto origin = camera.GetOrigin();
+			const auto forward = camera.GetForward();
+			const float level = Locator::underwaterSystem::value().GetSeaLevel();
+			Game::Instance()->DebugTapWater(forward.y < -0.01f ? origin + forward * ((level - origin.y) / forward.y)
+			                                                   : camera.GetFocus());
 		}
 		break;
 	default:

@@ -602,6 +602,8 @@ public:
 	/// The size of the villagers' names display, 0 to 1
 	[[nodiscard]] float GetVillagerNameFade() const noexcept { return _villagerNameFade; }
 	static Game* Instance() { return s_Instance; }
+	/// EXPERIMENT (not for merge): the hand taps the water at a point, as a grab of the sea there does
+	void DebugTapWater(glm::vec3 point);
 
 	/// The situation that Escape in play finds now, with these modifier keys held
 	[[nodiscard]] escape_key::Situation EscapeSituation(uint16_t keyModifiers) const;
