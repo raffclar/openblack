@@ -245,6 +245,9 @@ struct Environment
 	/// camera is kept inside its fence. The places of the file are on the map, not from its middle. The runner clears the
 	/// zones when the scenario stops.
 	std::string_view cameraZone;
+	/// EXPERIMENT (not for merge): the cover of the volumetric clouds, as Shift, Alt and F9 choose it (the number of a
+	/// volumetric_clouds::CoverChoice). The weather gives the cover when not given.
+	std::optional<uint8_t> cloudCover;
 };
 
 /// Where the camera looks as the scenario starts
