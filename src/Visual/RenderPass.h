@@ -23,6 +23,28 @@ enum class RenderPass : uint8_t
 {
 	/// EXPERIMENT (not for merge): the map of the volumetric clouds' shadow round the eye, before the land's shade reads it
 	CloudShadow,
+	/// EXPERIMENT (not for merge): the map of the sun's visibility over the land, made again as the light moves, and its
+	/// blend from the old map to the new
+	SunVisibility,
+	SunVisibilityBlend,
+	/// EXPERIMENT (not for merge): the air's light: the texture of the light that gets through the air and the table of
+	/// the light that the air scatters more than once (both made again only when the air changes), the texture of the
+	/// sky round the eye, and the haze's grid that follows the view
+	AtmosphereTransmittance,
+	AtmosphereMultiple,
+	AtmosphereSkyView,
+	AtmosphereAerial,
+	/// EXPERIMENT (not for merge): the aurora at half the screen's size, which the sky and the haze read
+	Aurora,
+	/// EXPERIMENT (not for merge): the light probes over the island, a band of rows a frame after each new set of
+	/// shadows, and the blend of the old grid into the new
+	LightProbes,
+	LightProbesBlend,
+	/// EXPERIMENT (not for merge): the maps of the environment's shadows seen from the light, two cascades made again
+	/// about every 3 seconds, and the map of the moving things' shadows, made each frame
+	SunShadowEnvironment0,
+	SunShadowEnvironment1,
+	SunShadowMoving,
 	/// The clouds' shadows over the land this frame, and the lights at night
 	LandShade,
 	/// The land's luminosity this frame: as it was laid, shaded by the clouds and lit by the lights
@@ -150,6 +172,14 @@ enum class RenderPass : uint8_t
 	/// depth is known, and their blend with the frames before
 	CloudMarch,
 	CloudResolve,
+	/// EXPERIMENT (not for merge): the shade where the things round a point hide the sky, at half the screen's size
+	AmbientOcclusion,
+	/// EXPERIMENT (not for merge): the shadows of the things from the light's maps, over the scene's colour
+	ShadowApply,
+	/// EXPERIMENT (not for merge): the volumetric fog's grid of the light that each cell scatters, and its sum from the
+	/// eye
+	FogScatter,
+	FogIntegrate,
 	/// What blends in the world, drawn after the rest of the scene, the farthest first
 	Translucent,
 	/// EXPERIMENT (not for merge): one step of the foam that builds up on the water and decays
@@ -248,6 +278,18 @@ enum class RenderPass : uint8_t
 
 static constexpr std::array<std::string_view, static_cast<uint8_t>(RenderPass::_count)> k_RenderPassNames {
     "Cloud Shadow Pass",               //
+    "Sun Visibility Pass",             //
+    "Sun Visibility Blend Pass",       //
+    "Atmosphere Transmittance",        //
+    "Atmosphere Multiple",             //
+    "Atmosphere Sky View",             //
+    "Atmosphere Aerial",               //
+    "Aurora Pass",                     //
+    "Light Probes",                    //
+    "Light Probes Blend",              //
+    "Sun Shadow Environment 0",        //
+    "Sun Shadow Environment 1",        //
+    "Sun Shadow Moving Pass",          //
     "Land Shade Pass",                 //
     "Land Luminosity Pass",            //
     "Land Colour Pass",                //
@@ -349,6 +391,10 @@ static constexpr std::array<std::string_view, static_cast<uint8_t>(RenderPass::_
     "Main Pass",                       //
     "Cloud March Pass",                //
     "Cloud Resolve Pass",              //
+    "Ambient Occlusion Pass",          //
+    "Shadow Apply Pass",               //
+    "Fog Scatter Pass",                //
+    "Fog Integrate Pass",              //
     "Translucent Pass",                //
     "Underwater Foam Pass",            //
     "Underwater Cube Sky Pass",        //

@@ -35,6 +35,7 @@ public:
 	[[nodiscard]] graphics::underwater::Quality GetQuality() const override { return _quality; }
 	void CycleQuality() override;
 	void CycleEffectOff() override;
+	void CycleEffectOffBack() override;
 	[[nodiscard]] uint8_t GetCloudCover() const override { return _cloudCover; }
 	void CycleCloudCover() override;
 	void StartTour(graphics::underwater::Tour tour) override
