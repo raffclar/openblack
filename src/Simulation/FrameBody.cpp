@@ -70,6 +70,7 @@
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WaterRingSystemInterface.h"
 #include "ECS/Systems/WaterWakeSystemInterface.h"
+#include "ECS/Systems/WindSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "EngineConfig.h"
@@ -222,6 +223,11 @@ void PlayFrameEffects(FrameViewInterface& view)
 	if (Locator::waterRingSystem::has_value())
 	{
 		Locator::waterRingSystem::value().Update(clock.GetFramePaceTime(), clock.GetFrameGameTime());
+	}
+	// EXPERIMENT (not for merge): the one wind of the experiment follows the weather at the camera
+	if (Locator::windSystem::has_value())
+	{
+		Locator::windSystem::value().Update(clock.GetFrameRealTime());
 	}
 	// EXPERIMENT (not for merge): the sea bed of the open land, for the view under the sea
 	if (Locator::underwaterSystem::has_value())

@@ -123,6 +123,7 @@
 #include "ECS/Systems/UnderwaterBoundary.h"
 #include "ECS/Systems/VideoSystemInterface.h"
 #include "ECS/Systems/WaterWakeSystemInterface.h"
+#include "ECS/Systems/WindSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "ECS/TownDesireFlags.h"
 #include "ECS/VillageTotem.h"
