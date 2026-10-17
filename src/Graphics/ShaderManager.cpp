@@ -165,6 +165,16 @@
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_underwater_tap
 #include "ShaderIncluder.h"
+#define SHADER_NAME fs_clouds_shadow
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_clouds_march
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_clouds_resolve
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_clouds_composite
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_clouds_cube
+#include "ShaderIncluder.h"
 
 #define SHADER_NAME vs_sprite
 #include "ShaderIncluder.h"
@@ -283,7 +293,7 @@ struct ShaderDefinition
 	const std::string_view fragmentShaderName;
 };
 
-const std::array<bgfx::EmbeddedShader, 108> k_EmbeddedShaders = {{
+const std::array<bgfx::EmbeddedShader, 113> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(vs_line),
     BGFX_EMBEDDED_SHADER(vs_line_instanced), //
     BGFX_EMBEDDED_SHADER(fs_line),           //
@@ -341,6 +351,11 @@ const std::array<bgfx::EmbeddedShader, 108> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(fs_underwater_drift),   //
     BGFX_EMBEDDED_SHADER(vs_underwater_tap),     //
     BGFX_EMBEDDED_SHADER(fs_underwater_tap),     //
+    BGFX_EMBEDDED_SHADER(fs_clouds_shadow),      //
+    BGFX_EMBEDDED_SHADER(fs_clouds_march),       //
+    BGFX_EMBEDDED_SHADER(fs_clouds_resolve),     //
+    BGFX_EMBEDDED_SHADER(fs_clouds_composite),   //
+    BGFX_EMBEDDED_SHADER(fs_clouds_cube),        //
     BGFX_EMBEDDED_SHADER(vs_sprite),
     BGFX_EMBEDDED_SHADER(fs_sprite), //
     BGFX_EMBEDDED_SHADER(vs_particle_instanced),
@@ -435,6 +450,11 @@ constexpr std::array k_Shaders {
     ShaderDefinition {"UnderwaterStream", "vs_water", "fs_underwater_stream"},
     ShaderDefinition {"UnderwaterDrift", "vs_underwater_drift", "fs_underwater_drift"},
     ShaderDefinition {"UnderwaterTap", "vs_underwater_tap", "fs_underwater_tap"},
+    ShaderDefinition {"CloudShadow", "vs_water", "fs_clouds_shadow"},
+    ShaderDefinition {"CloudMarch", "vs_water", "fs_clouds_march"},
+    ShaderDefinition {"CloudResolve", "vs_water", "fs_clouds_resolve"},
+    ShaderDefinition {"CloudComposite", "vs_water", "fs_clouds_composite"},
+    ShaderDefinition {"CloudCube", "vs_water", "fs_clouds_cube"},
     ShaderDefinition {"Sprite", "vs_sprite", "fs_sprite"},
     ShaderDefinition {"ParticleInstanced", "vs_particle_instanced", "fs_particle"},
     ShaderDefinition {"ParticleSymbol", "vs_particle_symbol", "fs_particle"},

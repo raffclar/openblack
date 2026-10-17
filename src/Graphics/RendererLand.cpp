@@ -513,7 +513,8 @@ void Renderer::DrawLandLuminosityPass(const DrawSceneDesc& drawDesc) const
 	    .viewProjection = camera.GetViewProjectionMatrix(),
 	    .nearPlane = camera.GetNearClip(),
 	    .landReflection = detail.landReflection,
-	    .cloudShadows = detail.cloudShadows,
+	    // EXPERIMENT (not for merge): the volumetric clouds take the place of the sky's clouds' and the storms' shadows
+	    .cloudShadows = detail.cloudShadows && !VolumetricCloudsShown(),
 	    .skyClouds = detail.clouds,
 	    .skyAlpha = clouds::Colour(Locator::alignmentSystem::value().GetSkyLand(), 0xFFFFFF) >> 24u,
 	    .landColour = _landLightTable ? _landLightTable->GetLandColour() : 0xFFFFFFu,

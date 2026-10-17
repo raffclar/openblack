@@ -3198,4 +3198,6 @@ openblack_setup_and_add_test(test_underwater_foam graphics/test_underwater_foam.
 # EXPERIMENT (not for merge): the water in the rivers and the splash where the hand taps the water
 openblack_setup_and_add_test(
   test_underwater_streams graphics/test_underwater_streams.cpp
+# EXPERIMENT (not for merge): the volumetric clouds' noise, weather and light
+  test_volumetric_clouds graphics/test_volumetric_clouds.cpp
 )

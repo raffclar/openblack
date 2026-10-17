@@ -425,6 +425,11 @@ void Renderer::DrawMists(const DrawSceneDesc& desc) const
 		const auto drawnAlpha = mists::DrawnAlpha(mists::WholeAlphaOf(mist.colour, mist.alphaHighBits));
 		drawMist(mist, position, (static_cast<uint32_t>(drawnAlpha) << 24u) | (mist.colour & 0xFFFFFFu), nullptr);
 	}
+	// EXPERIMENT (not for merge): the volumetric clouds take the place of the sky's clouds and the storms' clouds
+	if (VolumetricCloudsShown())
+	{
+		return;
+	}
 	// The fill copied the sky's clouds only when they show
 	for (const auto& [mist, position] : desc.frame->effects.skyClouds)
 	{

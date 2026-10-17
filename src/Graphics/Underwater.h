@@ -202,6 +202,8 @@ enum class Effect : uint8_t
 	Streams,
 	/// The splash where the hand taps the water (see underwater::tap). When it is off, the tap makes the original ring.
 	TapSplash,
+	/// The volumetric clouds in place of the original game's clouds (the original clouds show when it is off)
+	Clouds,
 	_Count
 };
 

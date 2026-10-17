@@ -369,6 +369,13 @@ void UnderwaterSystem::CycleQuality()
 	_quality = graphics::underwater::NextQuality(_quality);
 	SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "Underwater experiment: quality tier {} (0 high, 1 medium, 2 low)",
 	                   static_cast<int>(_quality));
+void UnderwaterSystem::CycleCloudCover()
+{
+	// The weather's own cover, then clear, scattered, broken and overcast (volumetric_clouds::CoverChoice)
+	constexpr uint8_t k_Choices = 5;
+	_cloudCover = static_cast<uint8_t>((_cloudCover + 1) % k_Choices);
+	SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "Underwater experiment: cloud cover choice {} (0 is the weather's)",
+	                   _cloudCover);
 }
 
 void UnderwaterSystem::LoadSand()
