@@ -2935,6 +2935,11 @@ void Renderer::DrawPassVegetation(const DrawSceneDesc& desc, const ScenePass& pa
 	const bool inTemple = pass.inTemple;
 	// Trees are placed on the land already, so they are drawn where they are rather than moved onto the height map
 	const auto* vegetationShaderInstanced = _shaderManager->GetShader("Vegetation");
+	// EXPERIMENT (not for merge): the light of the sun through the leaves and round their edges
+	if (vegetationShaderInstanced != nullptr)
+	{
+		BindFoliageLight(*vegetationShaderInstanced);
+	}
 	const auto* debugShaderInstanced = _shaderManager->GetShader("DebugLineInstanced");
 	auto subSection = profiler.BeginScoped(IsMirrorScene(desc.viewId) ? Profiler::Stage::ReflectionDrawVegetation
 	                                                                  : Profiler::Stage::MainPassDrawVegetation);
