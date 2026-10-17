@@ -198,6 +198,8 @@
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_haze_apply
 #include "ShaderIncluder.h"
+#define SHADER_NAME fs_aurora
+#include "ShaderIncluder.h"
 #define SHADER_NAME fs_light_probes
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_light_probes_blend
@@ -322,7 +324,7 @@ struct ShaderDefinition
 	const std::string_view fragmentShaderName;
 };
 
-const std::array<bgfx::EmbeddedShader, 128> k_EmbeddedShaders = {{
+const std::array<bgfx::EmbeddedShader, 129> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(vs_line),
     BGFX_EMBEDDED_SHADER(vs_line_instanced), //
     BGFX_EMBEDDED_SHADER(fs_line),           //
@@ -400,6 +402,7 @@ const std::array<bgfx::EmbeddedShader, 128> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(fs_ambient_occlusion),    //
     BGFX_EMBEDDED_SHADER(vs_real_moon),            //
     BGFX_EMBEDDED_SHADER(fs_real_moon),            //
+    BGFX_EMBEDDED_SHADER(fs_aurora),               //
     BGFX_EMBEDDED_SHADER(vs_sprite),
     BGFX_EMBEDDED_SHADER(fs_sprite), //
     BGFX_EMBEDDED_SHADER(vs_particle_instanced),
@@ -511,6 +514,7 @@ constexpr std::array k_Shaders {
     ShaderDefinition {"AtmosphereSkyView", "vs_water", "fs_atmos_skyview"},
     ShaderDefinition {"AtmosphereAerial", "vs_water", "fs_atmos_aerial"},
     ShaderDefinition {"HazeApply", "vs_water", "fs_haze_apply"},
+    ShaderDefinition {"Aurora", "vs_water", "fs_aurora"},
     ShaderDefinition {"LightProbes", "vs_water", "fs_light_probes"},
     ShaderDefinition {"LightProbesBlend", "vs_water", "fs_light_probes_blend"},
     ShaderDefinition {"AmbientOcclusion", "vs_water", "fs_ambient_occlusion"},
