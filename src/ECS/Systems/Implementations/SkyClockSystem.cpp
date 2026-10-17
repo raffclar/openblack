@@ -15,6 +15,8 @@
 
 #include "ECS/Registry.h"
 #include "ECS/Systems/SkySystemInterface.h"
+#include "ECS/Systems/UnderwaterSystemInterface.h"
+#include "Graphics/Atmosphere.h"
 #include "Locator.h"
 
 using namespace openblack;
@@ -149,6 +151,12 @@ void SkyClockSystem::SetTime(float time)
 float SkyClockSystem::GetCurrentSkyType() const
 {
 	const auto& clock = GetClock();
+	// EXPERIMENT (not for merge): with the water experiment on, the sky's type follows the height of the sun on its real
+	// path
+	if (Locator::underwaterSystem::has_value() && Locator::underwaterSystem::value().IsEnabled())
+	{
+		return graphics::atmosphere::SkyTypeFromSun(graphics::atmosphere::SunTowards(clock.GetScriptTime()).y);
+	}
 	return clock.SkyType(clock.GetVisualTime());
 }
 

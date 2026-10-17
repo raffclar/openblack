@@ -21,7 +21,9 @@
 #include "ECS/Components/Sky.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
+#include "ECS/Systems/UnderwaterSystemInterface.h"
 #include "EngineConfig.h"
+#include "Graphics/Atmosphere.h"
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
 #include "Visual/DetailLevel.h"
@@ -61,6 +63,7 @@ void SkySystem::UpdateFrame(bool skyDrawn)
 	        .landLight = FrameLandLightInputs(),
 	        .palette = palette,
 	        .fog = Locator::config::value().detail.fog,
+	        .solarPath = Locator::underwaterSystem::has_value() && Locator::underwaterSystem::value().IsEnabled(),
 	    },
 	    dome, registry.Get<Sun>(entities.sun), registry.Get<Moon>(entities.moon));
 	sky_frame::AdvanceDome(dome, skyClock.GetCurrentNightSkyType(), skyDrawn);
