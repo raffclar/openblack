@@ -54,6 +54,7 @@
 #include "ECS/Systems/ParticleSystemInterface.h"
 #include "ECS/Systems/ScriptMusicSystemInterface.h"
 #include "ECS/Systems/SkySystemInterface.h"
+#include "ECS/Systems/StreamWaterSystemInterface.h"
 #include "ECS/Systems/WaterRingSystemInterface.h"
 #include "ECS/Systems/WaterWakeSystemInterface.h"
 #include "EditProviders.h"
@@ -159,6 +160,7 @@ constexpr std::array k_Coverage {
     LocatorCoverage {"designedWaterfallSystem", "particles.waterfall"},
     LocatorCoverage {"underwaterSystem", "land.underwater"},
     LocatorCoverage {"waterWakeSystem", "land.wake"},
+    LocatorCoverage {"streamWaterSystem", "land.streams"},
     LocatorCoverage {"creatureAnimationSystem", "creatures.status"},
     LocatorCoverage {"creatureMindSystem", "creature.desires"},
     LocatorCoverage {"creatureLocomotionSystem", "creatures.status"},

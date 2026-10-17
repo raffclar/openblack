@@ -136,6 +136,28 @@ std::unique_ptr<ProviderInterface> LandProvider()
 		                  }()}};
 	    }));
 	provider->Add(
+	    Query("streams",
+	          "EXPERIMENT (not for merge): the water in the rivers: how many river stretches and mouths, the "
+	          "box they lie in, the flow map's revision, the leaves that drift, and the water at a point "
+	          "(params position [x, z]): its surface, depth and flow",
+	          {{.name = "position", .type = "point", .description = "[x, z] or [x, y, z], optional", .required = false}}),
+	    Serve<Locator::streamWaterSystem>("the rivers' water", [](const ecs::systems::StreamWaterSystemInterface& streams,
+	                                                              const QueryContext& c) {
+		    const auto& network = streams.GetNetwork();
+		    Json result {{"segments", network.segments.size()},   {"mouths", network.mouths.size()},
+		                 {"low", {network.low.x, network.low.y}}, {"high", {network.high.x, network.high.y}},
+		                 {"revision", streams.GetRevision()},     {"drifters", streams.GetDrifters().size()}};
+		    if (const auto position = PositionParam(c.params); position.has_value())
+		    {
+			    const auto water = streams.WaterAt({position->x, position->z});
+			    result["water"] =
+			        water.has_value()
+			            ? Json {{"surface", water->surface}, {"depth", water->depth}, {"flow", {water->flow.x, water->flow.y}}}
+			            : Json(nullptr);
+		    }
+		    return result;
+	    }));
+	provider->Add(
 	    Query("wake", "EXPERIMENT (not for merge): the water's field of small waves: whether it is flat, its steps this frame, "
 	                  "where it is, and the movers, rings, hulls and splashes in it"),
 	    Serve<Locator::waterWakeSystem>(
