@@ -53,6 +53,7 @@
 #include "ECS/Systems/Implementations/RenderingSystemTemple.h"
 #include "ECS/Systems/Implementations/SkySystem.h"
 #include "ECS/Systems/Implementations/SnowfallSystem.h"
+#include "ECS/Systems/Implementations/StreamWaterSystem.h"
 #include "ECS/Systems/Implementations/ToolRunSystem.h"
 #include "ECS/Systems/Implementations/TurnCheerSystem.h"
 #include "ECS/Systems/Implementations/UnderwaterSystem.h"
@@ -178,6 +179,7 @@ void openblack::InitializePresentation()
 	Locator::waterRingSystem::emplace<WaterRingSystem>();
 	// EXPERIMENT (not for merge): the view under the sea
 	Locator::underwaterSystem::emplace<ecs::systems::UnderwaterSystem>();
+	Locator::streamWaterSystem::emplace<ecs::systems::StreamWaterSystem>();
 	Locator::waterWakeSystem::emplace<ecs::systems::WaterWakeSystem>();
 	// The waterfall of the third land and the ark and the dinosaur of the fourth land, which only the frames make
 	Locator::designedWaterfallSystem::emplace<DesignedWaterfallSystem>();

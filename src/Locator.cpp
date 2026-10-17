@@ -174,6 +174,7 @@
 #include "ECS/Systems/Implementations/SnowSystem.h"
 #include "ECS/Systems/Implementations/SoundTagSystem.h"
 #include "ECS/Systems/Implementations/SpellIconSystem.h"
+#include "ECS/Systems/Implementations/StreamWaterSystem.h"
 #include "ECS/Systems/Implementations/TattooEditorSystem.h"
 #include "ECS/Systems/Implementations/TattooMenuSystem.h"
 #include "ECS/Systems/Implementations/TeleportSystem.h"
@@ -352,6 +353,7 @@ using openblack::ecs::systems::SharkSystem;
 using openblack::ecs::systems::SnowSystem;
 using openblack::ecs::systems::SoundTagSystem;
 using openblack::ecs::systems::SpellIconSystem;
+using openblack::ecs::systems::StreamWaterSystem;
 using openblack::ecs::systems::SyncChecksumSystem;
 using openblack::ecs::systems::TattooEditorSystem;
 using openblack::ecs::systems::TattooMenuSystem;
@@ -1319,6 +1321,7 @@ void openblack::ShutDownServices()
 	Locator::tattooMenuSystem::reset();
 	Locator::underwaterSystem::reset();
 	Locator::waterWakeSystem::reset();
+	Locator::streamWaterSystem::reset();
 	Locator::tattooEditorSystem::reset();
 	Locator::creatureCaveSystem::reset();
 	Locator::creatureModeSystem::reset();

@@ -56,6 +56,7 @@
 #include "ECS/Systems/SharkSystemInterface.h"
 #include "ECS/Systems/SnowfallSystemInterface.h"
 #include "ECS/Systems/SpellIconSystemInterface.h"
+#include "ECS/Systems/StreamWaterSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TipBubbleSystemInterface.h"
 #include "ECS/Systems/TornadoSystemInterface.h"
@@ -230,6 +231,11 @@ void PlayFrameEffects(FrameViewInterface& view)
 		if (Locator::gameAudioSystem::has_value())
 		{
 			Locator::gameAudioSystem::value().UpdateCliffCrashes();
+		}
+		// The water in the rivers and the leaves that drift down them
+		if (Locator::streamWaterSystem::has_value())
+		{
+			Locator::streamWaterSystem::value().Update(clock.GetFrameRealTime());
 		}
 		// The things in the water and what they write into the water's field of small waves
 		if (Locator::waterWakeSystem::has_value())
