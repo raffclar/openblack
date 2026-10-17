@@ -165,6 +165,9 @@
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_underwater_tap
 #include "ShaderIncluder.h"
+#define SHADER_NAME vs_real_moon
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_real_moon
 #define SHADER_NAME fs_clouds_shadow
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_clouds_march
@@ -319,7 +322,7 @@ struct ShaderDefinition
 	const std::string_view fragmentShaderName;
 };
 
-const std::array<bgfx::EmbeddedShader, 126> k_EmbeddedShaders = {{
+const std::array<bgfx::EmbeddedShader, 128> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(vs_line),
     BGFX_EMBEDDED_SHADER(vs_line_instanced), //
     BGFX_EMBEDDED_SHADER(fs_line),           //
@@ -395,6 +398,8 @@ const std::array<bgfx::EmbeddedShader, 126> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(fs_light_probes),         //
     BGFX_EMBEDDED_SHADER(fs_light_probes_blend),   //
     BGFX_EMBEDDED_SHADER(fs_ambient_occlusion),    //
+    BGFX_EMBEDDED_SHADER(vs_real_moon),            //
+    BGFX_EMBEDDED_SHADER(fs_real_moon),            //
     BGFX_EMBEDDED_SHADER(vs_sprite),
     BGFX_EMBEDDED_SHADER(fs_sprite), //
     BGFX_EMBEDDED_SHADER(vs_particle_instanced),
@@ -490,6 +495,7 @@ constexpr std::array k_Shaders {
     ShaderDefinition {"UnderwaterDrift", "vs_underwater_drift", "fs_underwater_drift"},
     ShaderDefinition {"UnderwaterTap", "vs_underwater_tap", "fs_underwater_tap"},
     ShaderDefinition {"UnderwaterJelly", "vs_underwater_jelly", "fs_underwater_jelly"},
+    ShaderDefinition {"RealMoon", "vs_real_moon", "fs_real_moon"},
     ShaderDefinition {"CloudShadow", "vs_water", "fs_clouds_shadow"},
     ShaderDefinition {"CloudMarch", "vs_water", "fs_clouds_march"},
     ShaderDefinition {"CloudResolve", "vs_water", "fs_clouds_resolve"},
