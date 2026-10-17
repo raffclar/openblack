@@ -1023,9 +1023,14 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			}
 
 			// Opaque draws whose order doesn't show are gathered by the textures they bind
-			const auto sortDepth =
-			    draw_order::Reorderable(viewId, drawState, desc.sortDepth) ? draw_order::GroupKey(bindings) : desc.sortDepth;
-			program->Submit(to, static_cast<bgfx::ViewId>(viewId), sortDepth,
+			// EXPERIMENT (not for merge): over the new water, the parts that blend are drawn after the water
+			const auto submitView = viewId == RenderPass::Main && BlendAfterWater() && (drawState & BGFX_STATE_BLEND_MASK) != 0
+			                            ? RenderPass::UnderwaterOver
+			                            : viewId;
+			const auto sortDepth = draw_order::Reorderable(submitView, drawState, desc.sortDepth)
+			                           ? draw_order::GroupKey(bindings)
+			                           : desc.sortDepth;
+			program->Submit(to, static_cast<bgfx::ViewId>(submitView), sortDepth,
 			                primitivePreserveState ? BGFX_DISCARD_NONE : BGFX_DISCARD_ALL);
 		}
 		lastPreserveState = primitivePreserveState;

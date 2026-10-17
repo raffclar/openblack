@@ -390,7 +390,7 @@ void Renderer::DrawPass(const DrawSceneDesc& desc) const
 	// Outside the temple, what blends in the world is drawn after the rest of the scene in a pass of its own, all of it
 	// together and the farthest first, as the game sorts it
 	const auto translucentViewId = TranslucentView(desc.viewId);
-	if (translucentViewId != desc.viewId)
+	if (translucentViewId != desc.viewId && translucentViewId != RenderPass::UnderwaterOver)
 	{
 		if (desc.frameBuffer != nullptr)
 		{

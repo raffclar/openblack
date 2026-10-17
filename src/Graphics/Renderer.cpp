@@ -159,7 +159,21 @@ bool Renderer::DrawsTemple() const noexcept
 RenderPass Renderer::TranslucentView(RenderPass scene) const
 {
 	// In the temple the scene's own pass draws everything in the order it comes
-	return DrawsTemple() ? scene : TranslucentPassOf(scene);
+	if (DrawsTemple())
+	{
+		return scene;
+	}
+	// EXPERIMENT (not for merge): over the new water, what blends is drawn after the water
+	if (scene == RenderPass::Main && BlendAfterWater())
+	{
+		return RenderPass::UnderwaterOver;
+	}
+	return TranslucentPassOf(scene);
+}
+
+bool Renderer::BlendAfterWater() const
+{
+	return _underwaterFrame.has_value() && _underwaterFrame->eye.w < 0.5f;
 }
 
 struct BgfxCallback: public bgfx::CallbackI

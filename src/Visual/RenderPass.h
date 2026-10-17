@@ -146,9 +146,23 @@ enum class RenderPass : uint8_t
 	Main,
 	/// What blends in the world, drawn after the rest of the scene, the farthest first
 	Translucent,
+	/// EXPERIMENT (not for merge): one step of the foam that builds up on the water and decays
+	UnderwaterFoam,
+	/// EXPERIMENT (not for merge): the sky of one face of the cube of the far scene round the eye, which the water
+	/// reflects where the screen does not show the reflection
+	UnderwaterEnvironmentSky,
+	/// EXPERIMENT (not for merge): the land and what stands on it, in the same face of the cube
+	UnderwaterEnvironment,
+	/// EXPERIMENT (not for merge): the steps of the field of small waves on the water, at most two in a frame
+	UnderwaterWake0,
+	UnderwaterWake1,
 	/// EXPERIMENT (not for merge): the scene seen under the sea, from its own target to the window, with the motes in
 	/// the water over it
 	UnderwaterPost,
+	/// EXPERIMENT (not for merge): what blends over the water when the eye is above it (the clouds, the particles, the
+	/// soft edges of the birds). The water is drawn first, so that these blend over it and not over the empty sky. The
+	/// scene's land and models and the water's surface hide them by their depth
+	UnderwaterOver,
 	/// The labels over the villagers' heads, tested against the depth of the scene that the views before leave
 	WorldLabels,
 	/// The collars of the leashes the gestures' hints offer, each in a view of its own over its hint's square
@@ -327,7 +341,13 @@ static constexpr std::array<std::string_view, static_cast<uint8_t>(RenderPass::_
     "Land Pass",                       //
     "Main Pass",                       //
     "Translucent Pass",                //
+    "Underwater Foam Pass",            //
+    "Underwater Cube Sky Pass",        //
+    "Underwater Cube Pass",            //
+    "Underwater Wake Pass 0",          //
+    "Underwater Wake Pass 1",          //
     "Underwater Post Pass",            //
+    "Underwater Over Pass",            //
     "World Labels Pass",               //
     "Gesture Hint Collar 0 Pass",      //
     "Gesture Hint Collar 1 Pass",      //
@@ -458,7 +478,7 @@ namespace render_pass_detail
 /// Whether a pass draws a scene with its sky in a pass of its own before it
 [[nodiscard]] constexpr bool HasSkyPass(RenderPass pass)
 {
-	return pass == RenderPass::Main || IsMirrorScene(pass);
+	return pass == RenderPass::Main || IsMirrorScene(pass) || pass == RenderPass::UnderwaterEnvironment;
 }
 
 /// The pass what blends in a scene is drawn in: the one after it, into the same target, or the scene's own if it has
@@ -510,6 +530,8 @@ namespace render_pass_detail
 		return RenderPass::Sky;
 	case RenderPass::Reflection:
 		return RenderPass::ReflectionSky;
+	case RenderPass::UnderwaterEnvironment:
+		return RenderPass::UnderwaterEnvironmentSky;
 	default:
 		if (const auto slot = render_pass_detail::SlotIn(pass, RenderPass::LakeMirror0); slot < k_LakeMirrorSlots)
 		{

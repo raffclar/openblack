@@ -386,6 +386,8 @@ private:
 	[[nodiscard]] RenderPass TranslucentView(RenderPass scene) const;
 	/// Whether the frame that the renderer draws shows the inside of the temple
 	[[nodiscard]] bool DrawsTemple() const noexcept;
+	/// EXPERIMENT (not for merge): whether what blends in the main scene is drawn after the new water, as the eye is above it
+	[[nodiscard]] bool BlendAfterWater() const;
 	/// The seeds of the creature's best-learnt miracles hovering by the plinths in the creature's room
 	void DrawCaveSeeds(const DrawSceneDesc& desc) const;
 	/// The seeds of the miracles that the players cast, over the main room's map
