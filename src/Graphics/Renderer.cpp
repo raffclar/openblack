@@ -683,6 +683,7 @@ Renderer::~Renderer() noexcept
 	_streamView.reset();
 	_clouds.reset();
 	_sunShadows.reset();
+	_fog.reset();
 	_shaderManager.reset();
 	bgfx::frame();
 	bgfx::shutdown();
