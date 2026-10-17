@@ -946,6 +946,8 @@ private:
 	/// The drawn copy of the frame that the renderer draws, for the passes that do not get it with their description.
 	/// The game keeps the copy for all of its frames.
 	mutable const DrawnFrame* _drawnFrame {nullptr};
+	/// EXPERIMENT (not for merge): a warm-up frame that draws the experiment's water as well
+	mutable bool _warmingUpWater {false};
 	/// The next frame holds a warm-up's draws, after which its views are set back
 	mutable bool _warmUpInFrame {false};
 	/// The colour that the main view clears the window to

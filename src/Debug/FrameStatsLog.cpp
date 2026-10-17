@@ -12,7 +12,10 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <functional>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -214,6 +217,24 @@ void FrameStatsLog::Frame(FrameTime time, const openblack::Profiler& profiler, u
 		    .tail = fmt::format("; {} draws; encoded {} ({}); {} new resources; {} new pipelines; stages (ms):{}",
 		                        stats->numDraw, draws.Total(), draws.Format(), newResources, newPipelines, spikeStages),
 		});
+		// With the views profiled, the views that took the most of the graphics card's time in this frame
+		if (_views)
+		{
+			std::vector<std::pair<double, std::string_view>> byView;
+			for (uint16_t i = 0; i < stats->numViews; ++i)
+			{
+				const auto& view = stats->viewStats[i];
+				byView.emplace_back(static_cast<double>(view.gpuTimeEnd - view.gpuTimeBegin) * toMsGpu, view.name);
+			}
+			std::ranges::sort(byView, std::greater {});
+			std::string top;
+			for (size_t i = 0; i < std::min<size_t>(byView.size(), 4); ++i)
+			{
+				top += fmt::format(" {}={:.2f}", byView.at(i).second, byView.at(i).first);
+			}
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Frame spike {}: GPU {:.2f} ms; slowest views:{}", _frameNumber,
+			                   static_cast<double>(stats->gpuTimeEnd - stats->gpuTimeBegin) * toMsGpu, top);
+		}
 	}
 	if (_views)
 	{
