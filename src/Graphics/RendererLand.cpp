@@ -815,7 +815,12 @@ TextureHandle Renderer::UpdateLandLight(const DrawnFrame& frame) const
 		const auto& haze = _landLightTable->GetHaze();
 		const auto& detail = Locator::config::value().detail;
 		// The lower detail levels draw no haze at all
-		const float hazeOn = detail.fog ? 1.0f : 0.0f;
+		float hazeOn = detail.fog ? 1.0f : 0.0f;
+		// EXPERIMENT (not for merge): the haze of the air's light takes the place of the distance haze
+		if (_atmosphereFrame.has_value() && _atmosphereFrame->haze)
+		{
+			hazeOn = 0.0f;
+		}
 		_haze = {glm::vec4(haze.nearDistance, haze.farDistance, haze.k, hazeOn), glm::vec4(haze.colour, 0.0f)};
 		_skyTint = sky_dome::TintOf({
 		    .hazeColour = haze.colour,

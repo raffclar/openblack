@@ -684,6 +684,7 @@ Renderer::~Renderer() noexcept
 	_clouds.reset();
 	_sunShadows.reset();
 	_fog.reset();
+	_atmosphere.reset();
 	_shaderManager.reset();
 	bgfx::frame();
 	bgfx::shutdown();
