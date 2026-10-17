@@ -64,6 +64,7 @@
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/RenderingSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
+#include "ECS/Systems/UnderwaterBoundary.h"
 #include "EngineConfig.h"
 #include "Game.h"
 #include "Graphics/BoneBudget.h"
@@ -503,7 +504,9 @@ void Renderer::StartGroundShadows(const DrawSceneDesc& drawDesc) const
 				const auto* handMesh = &*meshManager.Handle(mesh->id);
 				const auto model =
 				    glm::translate(transform->position) * glm::mat4(transform->rotation) * glm::scale(transform->scale);
-				const auto ground = land.GetHeightAt(glm::vec2(transform->position.x, transform->position.z));
+				// EXPERIMENT (not for merge): while the experiment's view is on, the shadow falls on the sea bed
+				const auto handPoint = glm::vec2(transform->position.x, transform->position.z);
+				const auto ground = underwater_boundary::FloorAt(handPoint, land.GetHeightAt(handPoint));
 				const auto radius =
 				    openblack::graphics::mesh_detail::HalfDiagonal(handMesh->GetBoundingBox().Size()) * scaleOf(model);
 				const auto& sky = Locator::skyClockSystem::value();

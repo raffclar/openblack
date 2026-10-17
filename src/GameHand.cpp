@@ -144,6 +144,7 @@
 #include "ECS/Systems/TipBubbleSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/Systems/UnderwaterBoundary.h"
 #include "ECS/Systems/VegetationInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/WaterRingSystemInterface.h"
@@ -1997,10 +1998,12 @@ hand_feel::Hover Game::HandHoverInputs(glm::vec3 eye) const
 		offers = grab.OffersToCreature();
 	}
 	const bool holding = hand_feel::HoldReachesLand(held, offers);
-	const auto overSea =
-	    _cursorLand.has_value() && Locator::terrainSystem::value().GetHeightAt(glm::xz(*_cursorLand)) -
-	                                       Locator::terrainSystem::value().GetWaterLevelAt(glm::xz(*_cursorLand)) <
-	                                   k_HandSeaAltitude;
+	// EXPERIMENT (not for merge): while the experiment's view is on, the land under the cursor is the sea bed under the
+	// water, and the hand hangs over it as over the land
+	const auto overSea = !underwater_boundary::Off() && _cursorLand.has_value() &&
+	                     Locator::terrainSystem::value().GetHeightAt(glm::xz(*_cursorLand)) -
+	                             Locator::terrainSystem::value().GetWaterLevelAt(glm::xz(*_cursorLand)) <
+	                         k_HandSeaAltitude;
 	return {
 	    .camera = eye,
 	    .land = _cursorLand,
@@ -2251,7 +2254,10 @@ void Game::OrientHand(ecs::components::Transform& handTransform, const glm::mat3
 			const auto handPoint = map_coords::FromMetres(glm::xz(handTransform.position));
 			const float aboveLand =
 			    Locator::terrainSystem::has_value()
-			        ? handTransform.position.y - Locator::terrainSystem::value().GetAltitude(handPoint.x, handPoint.z)
+			        ? handTransform.position.y -
+			              underwater_boundary::FloorAt(
+			                  glm::vec2(map_coords::ToMetres(handPoint.x), map_coords::ToMetres(handPoint.z)),
+			                  Locator::terrainSystem::value().GetAltitude(handPoint.x, handPoint.z))
 			        : 0.0f;
 			auto up = !hand_feel::TurnsToLand(_handSurfaceUp.has_value(), _handOverObject, aboveLand, handHeight)
 			              ? surfaceUp

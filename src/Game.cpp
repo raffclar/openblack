@@ -119,6 +119,7 @@
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/Systems/UnderwaterBoundary.h"
 #include "ECS/Systems/VideoSystemInterface.h"
 #include "ECS/Systems/WaterWakeSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
