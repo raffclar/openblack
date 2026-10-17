@@ -843,6 +843,7 @@ void Renderer::DrawPassLand(const DrawSceneDesc& desc, const ScenePass& pass) co
 		{
 			DrawFarSeabed(landViewId);
 			DrawReef(landViewId);
+			DrawJellyfish();
 		}
 		_shaderManager->DiscardBindings();
 		DrawCreatureFootprints(desc);
