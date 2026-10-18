@@ -416,7 +416,9 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCameraProvider(Came
 	                   "unless override, which shows it there every frame over any camera until camera.release. "
 	                   "warnings (without override) say what will move it on at once: another camera than the "
 	                   "world's (creature, temple...), or the camera fence or height limit the land's script "
-	                   "set, which the world camera keeps to every frame",
+	                   "set, which the world camera keeps to every frame. The places are in the world's frame, as "
+	                   "camera.state gives them: a place low down far round the planet puts the camera in the frame of "
+	                   "that point, as the zoom down from the orbit does",
 	               .parameters = setParameters,
 	               .kind = ResultKind::Object,
 	               .needsNear = false,
