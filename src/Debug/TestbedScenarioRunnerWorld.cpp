@@ -461,6 +461,12 @@ void Runner::ForceEnvironmentWeather(const Environment& environment)
 	const auto thunder = environment.weather == Weather::Thunderstorm;
 	// A clear day keeps the mild temperature of its storm, but the storm shows no clouds and no shadow
 	const auto clear = environment.weather == Weather::Clear;
+	// EXPERIMENT (not for merge): a clear day with its own cover of the volumetric clouds has no storm. The clouds build
+	// the towers of a storm under each storm.
+	if (clear && environment.cloudCover.has_value())
+	{
+		return;
+	}
 	weather.ForceStorm({.effect = WeatherOf(environment.weather),
 	                    .seconds = k_WeatherSeconds,
 	                    .fadeSeconds = 0.5f,

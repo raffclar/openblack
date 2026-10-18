@@ -755,6 +755,8 @@ void Runner::Stop()
 		return;
 	}
 	_running = false;
+	// A held shot lets the camera go
+	_shot.reset();
 	// The ping line belongs to the network game again
 	if (_demoPingSince.has_value() && _stage != nullptr)
 	{
@@ -1283,11 +1285,12 @@ void Runner::UpdateCamera()
 	{
 		camera.SetOrigin(placement->origin).SetFocus(placement->focus);
 	}
-	// A shot of everything is taken once; following and close ups keep up with the creature, and a climb lasts until
-	// its top
+	// A shot of everything is taken once; following and close ups keep up with the creature, a climb lasts until its
+	// top, and a held shot lasts until the scenario stops
 	const auto& climb = _scenario->framing.climb;
 	const bool climbing = *_shot == Shot::Placed && climb.has_value() && _shotSeconds < climb->seconds;
-	if ((*_shot == Shot::Overview || *_shot == Shot::Testbed || *_shot == Shot::Placed) && !climbing)
+	const bool held = *_shot == Shot::Placed && _scenario->framing.hold;
+	if ((*_shot == Shot::Overview || *_shot == Shot::Testbed || *_shot == Shot::Placed) && !climbing && !held)
 	{
 		_shot.reset();
 	}
