@@ -88,6 +88,7 @@
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ScriptHighlight.h"
+#include "ECS/Components/Sky.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/StreetLantern.h"
@@ -138,6 +139,7 @@
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
+#include "ECS/Systems/SkySystemInterface.h"
 #include "ECS/Systems/SnowSystemInterface.h"
 #include "ECS/Systems/TattooEditorSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
@@ -513,6 +515,16 @@ void Runner::SetUpEnvironment(const Environment& environment)
 		}
 		underwater.SetAuroraChoice(environment.auroraStrength);
 		underwater.SetNoctilucentOverride(environment.noctilucent);
+	}
+	// EXPERIMENT (not for merge): the moon's phase from the scenario's date
+	if (environment.moonDate.has_value() && Locator::skySystem::has_value())
+	{
+		if (auto* moon =
+		        Locator::entitiesRegistry::value().TryGet<ecs::components::Moon>(Locator::skySystem::value().GetMoon());
+		    moon != nullptr)
+		{
+			moon->dateOverride = environment.moonDate;
+		}
 	}
 	if (environment.backgroundWind.has_value() && Locator::weatherSystem::has_value())
 	{

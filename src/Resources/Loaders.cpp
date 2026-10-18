@@ -58,6 +58,7 @@
 #include "ECS/Components/Player.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Graphics/GraphicsDeviceInterface.h"
+#include "Graphics/Stars.h"
 #include "Graphics/Texture2D.h"
 #include "Gui/LandThumbnail.h"
 #include "Help/AdvisorModel.h"
@@ -570,6 +571,22 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskWithAlphaTag ta
                                                          bool halve) const
 {
 	return (*this)(tag, rawTexturePath, alphaPath, side, halve, graphics::Wrapping::Repeat);
+}
+
+Texture2DLoader::result_type Texture2DLoader::operator()(FromStarCatalogueTag, const std::filesystem::path& cataloguePath) const
+{
+	const auto stars = graphics::stars::ParseCatalogue(Locator::filesystem::value().ReadAll(cataloguePath));
+	if (!stars.has_value())
+	{
+		throw std::runtime_error("Unable to load the star catalogue " + cataloguePath.string());
+	}
+	const auto built = graphics::stars::BuildTexture(*stars);
+	auto texture = std::make_shared<graphics::Texture2D>("experiment/stars");
+	// The shader reads each texel at its middle, so the texture keeps exact values with no filter
+	texture->Create(built.width, built.height, 1, graphics::TextureFormat::RGBA32F, graphics::Wrapping::ClampEdge,
+	                graphics::Filter::Nearest,
+	                bgfx::copy(built.texels.data(), static_cast<uint32_t>(built.texels.size() * sizeof(built.texels[0]))));
+	return texture;
 }
 
 Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskWithAlphaTag, const std::filesystem::path& rawTexturePath,
