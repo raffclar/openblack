@@ -17,6 +17,7 @@
 #include "3D/LandLightTable.h"
 #include "3D/SkyFrame.h"
 #include "3D/TempleInteriorInterface.h"
+#include "Camera/Camera.h"
 #include "Common/MachineClock.h"
 #include "ECS/Components/Sky.h"
 #include "ECS/Registry.h"
@@ -31,6 +32,13 @@
 using namespace openblack;
 using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
+
+glm::quat SkySystem::Observer()
+{
+	// EXPERIMENT (not for merge): far round the planet the sky is the sky over that place
+	return Locator::camera::has_value() ? glm::conjugate(Locator::camera::value().GetPlanetFrame())
+	                                    : glm::identity<glm::quat>();
+}
 
 void SkySystem::UpdateFrame(bool skyDrawn)
 {
@@ -64,6 +72,7 @@ void SkySystem::UpdateFrame(bool skyDrawn)
 	        .palette = palette,
 	        .fog = Locator::config::value().detail.fog,
 	        .solarPath = Locator::underwaterSystem::has_value() && Locator::underwaterSystem::value().IsEnabled(),
+	        .observer = Observer(),
 	    },
 	    dome, registry.Get<Sun>(entities.sun), registry.Get<Moon>(entities.moon));
 	sky_frame::AdvanceDome(dome, skyClock.GetCurrentNightSkyType(), skyDrawn);

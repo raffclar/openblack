@@ -93,6 +93,7 @@
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Game.h"
+#include "Graphics/Atmosphere.h"
 #include "Graphics/DrawLoadBlock.h"
 #include "Graphics/DrawWindow.h"
 #include "Graphics/DrawnFrame.h"

@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <glm/gtc/quaternion.hpp>
+
 #include "ECS/Systems/SkySystemInterface.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
@@ -30,6 +32,8 @@ public:
 	[[nodiscard]] bool IsSunHidden() const override { return _sunHidden; }
 
 private:
+	/// EXPERIMENT (not for merge): the turn from the world's frame to the frame that the camera works in
+	[[nodiscard]] static glm::quat Observer();
 	bool _sunHidden {false};
 };
 

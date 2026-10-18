@@ -740,6 +740,8 @@ private:
 	void EncodeInOrder(size_t count, const EncodeDraw& draw) const;
 	/// How many threads encode draws together now: 1 when only the game's thread does
 	[[nodiscard]] size_t EncodeLanes() const;
+	/// EXPERIMENT (not for merge): the island is out of sight over the horizon, or the camera is far round the planet
+	[[nodiscard]] static bool IslandHidden(const Camera& camera);
 	/// EXPERIMENT (not for merge): whether the view is under the sea this frame. When it is, the main scene is drawn into
 	/// the underwater target, with no sea, and the frame's underwater uniforms are kept.
 	bool BeginUnderwater(DrawSceneDesc& desc) const;

@@ -13,6 +13,7 @@
 
 #include <utility>
 
+#include "Camera/Camera.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/SkySystemInterface.h"
 #include "ECS/Systems/UnderwaterSystemInterface.h"
@@ -155,7 +156,10 @@ float SkyClockSystem::GetCurrentSkyType() const
 	// path
 	if (Locator::underwaterSystem::has_value() && Locator::underwaterSystem::value().IsEnabled())
 	{
-		return graphics::atmosphere::SkyTypeFromSun(graphics::atmosphere::SunTowards(clock.GetScriptTime()).y);
+		// Far round the planet the sky is the sky over that place
+		const auto observer = Locator::camera::has_value() ? glm::conjugate(Locator::camera::value().GetPlanetFrame())
+		                                                   : glm::identity<glm::quat>();
+		return graphics::atmosphere::SkyTypeFromSun((observer * graphics::atmosphere::SunTowards(clock.GetScriptTime())).y);
 	}
 	return clock.SkyType(clock.GetVisualTime());
 }

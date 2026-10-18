@@ -357,6 +357,23 @@ struct Renderer::ScenePass
 	glm::vec4 landSkyAndBump;
 };
 
+bool Renderer::IslandHidden(const Camera& camera)
+{
+	if (!underwater_boundary::Off() || !Locator::underwaterSystem::has_value())
+	{
+		return false;
+	}
+	if (camera.IsIslandFar())
+	{
+		return true;
+	}
+	constexpr float k_HiddenFrom = 0.5f;
+	const auto eye = camera.GetOrigin();
+	const float mapSize = static_cast<float>(LandIslandInterface::k_MapCellsPerSide) * LandIslandInterface::k_CellSize;
+	const float sea = Locator::underwaterSystem::value().GetSeaLevel();
+	return atmosphere::IslandOutOfView({eye.x, eye.z}, eye.y - sea, mapSize) > k_HiddenFrom;
+}
+
 void Renderer::DrawPass(const DrawSceneDesc& desc) const
 {
 	// The sky is drawn first, in its own pass into the same target, in the order the game draws it: the dome, the sun
@@ -592,7 +609,9 @@ void Renderer::DrawPassLand(const DrawSceneDesc& desc, const ScenePass& pass) co
 	// Below High detail the sea doesn't mirror the land
 	const auto& frame = *desc.frame;
 	const bool landShown = !IsMirrorScene(desc.viewId) || frame.land.reflected;
-	if (desc.drawIsland && landShown)
+	// EXPERIMENT (not for merge): the island is not drawn while it is over the horizon or far round the planet
+	const bool islandHidden = desc.camera != nullptr && IslandHidden(*desc.camera);
+	if (desc.drawIsland && landShown && !islandHidden)
 	{
 		const auto& island = *desc.frame->land.island;
 
@@ -2097,6 +2116,8 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 	const auto& frame = *desc.frame;
 	const auto& renderCtx = *frame.models;
 
+	// EXPERIMENT (not for merge): only the hand of the island's things is drawn while the island is hidden
+	const bool islandHidden = desc.camera != nullptr && IslandHidden(*desc.camera);
 	// Instance meshes
 	// The creatures are drawn with a light of their own, at every detail level
 	bool drawingCreatures = false;
@@ -2112,7 +2133,7 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 	                                   const AnimalBoneGroup* posedGroup = nullptr) {
 		// A mesh with none of its things placed this frame, such as the temple's leashes before a creature wears
 		// one, has nothing to draw
-		if (count == 0)
+		if (count == 0 || (islandHidden && meshId != ecs::components::Hand::k_MeshId))
 		{
 			return;
 		}
@@ -2960,7 +2981,9 @@ void Renderer::DrawPassVegetation(const DrawSceneDesc& desc, const ScenePass& pa
 	                                                                  : Profiler::Stage::MainPassDrawVegetation);
 	const auto& renderCtx = *desc.frame->models;
 
-	if (desc.drawVegetation)
+	// EXPERIMENT (not for merge): the island is not drawn while it is over the horizon or far round the planet
+	const bool islandHidden = desc.camera != nullptr && IslandHidden(*desc.camera);
+	if (desc.drawVegetation && !islandHidden)
 	{
 		L3DMeshSubmitDesc submitDesc = {};
 		submitDesc.viewId = desc.viewId;
@@ -3229,7 +3252,9 @@ void Renderer::DrawPassSprites(const DrawSceneDesc& desc, const ScenePass& pass)
 	auto subSection = profiler.BeginScoped(IsMirrorScene(desc.viewId) ? Profiler::Stage::ReflectionDrawSprites
 	                                                                  : Profiler::Stage::MainPassDrawSprites);
 
-	if (desc.drawSprites)
+	// EXPERIMENT (not for merge): the island is not drawn while it is over the horizon or far round the planet
+	const bool islandHidden = desc.camera != nullptr && IslandHidden(*desc.camera);
+	if (desc.drawSprites && !islandHidden)
 	{
 		// A warm-up draws a sprite of no size for each way that sprites blend, as the first sprites draw
 		if (_warmingUp)
