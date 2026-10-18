@@ -9,9 +9,9 @@
 
 // The testbed's scenarios of the sky: the moon at night, looked at from low on the land towards the east, where it
 // keeps its place beside the camera, for trying its phases and its path through the night with the moon debug window;
-// a storm's forked bolts coming down round the camera; the sea drifting with the wind of the real-world weather;
-// and, for the experiment, the planet and the aurora from the ground to space, the noctilucent clouds, the blue
-// hour, the jellyfish in the deep sea, and the lightning and the thunderstorm cells of the volumetric clouds
+// a storm's forked bolts coming down round the camera; the sea drifting with the wind of the real-world weather; and,
+// for the experiment, the lightning and the thunderstorm cells of the volumetric clouds, the planet and the aurora from
+// the ground to space, the noctilucent clouds, the blue hour and the jellyfish in the deep sea
 
 #include <cmath>
 #include <cstddef>
@@ -449,6 +449,7 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 		    .commands = {pictures(1, 6.0f), AtHour(0.0f, 6.0f), pictures(0, 6.0f)},
 		});
 	}
+
 	// EXPERIMENT (not for merge): the lightning inside the volumetric clouds
 	all.push_back({
 	    .id = "weather.cloud_lightning",
@@ -469,6 +470,29 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	                    .dispenserGrid = false,
 	                    .cloudCover = static_cast<uint8_t>(4)},
 	    .framing = {.shot = Shot::Placed, .eye = {-2560.0f, 40.0f, -3460.0f}, .look = {-2560.0f, 600.0f, -2260.0f}},
+	    .objects = TreesToTheEast(),
+	});
+
+	// EXPERIMENT (not for merge): the thunderstorm cells of the volumetric clouds
+	all.push_back({
+	    .id = "weather.cumulonimbus",
+	    .name = "A thunderstorm cell from 8 km away",
+	    .facet = Facet::Sky,
+	    .description = "A thunderstorm over the island at 16:30, the clock stopped. The camera stands on the sea 8500 west "
+	                   "of the middle of the land, under a clear sky (the experiment's clear cover), and looks up at the "
+	                   "storm. The storm flashes every one to two seconds.",
+	    .expected = "One or two tall towers stand over the island, from a dark flat bottom about 1 km up to the "
+	                "tropopause, about 10 km up. A flat anvil spreads out downwind at the top, with a sharp edge upwind "
+	                "and a soft plume downwind. A dome rises over the top of the tallest tower. A dark grey haze of rain "
+	                "comes down under each tower. Each flash lights the tower from inside and the bolt comes down from "
+	                "the bottom of a tower, never from the clear air.",
+	    .environment = {.hour = 16.5f,
+	                    .clockRuns = false,
+	                    .weather = Weather::Thunderstorm,
+	                    .boltSeconds = glm::vec2(1.0f, 2.0f),
+	                    .dispenserGrid = false,
+	                    .cloudCover = static_cast<uint8_t>(1)},
+	    .framing = {.shot = Shot::Placed, .eye = {-8500.0f, 30.0f, 0.0f}, .look = {0.0f, 4500.0f, 0.0f}},
 	    .objects = TreesToTheEast(),
 	});
 
@@ -513,114 +537,109 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
-		.id = "sky.aurora_night", .name = "A strong aurora over the island", .facet = Facet::Sky,
-		.description = "Midnight on a night with a strong aurora, the clock stopped, under the experiment's clear sky. "
-		               "The camera stands 40 up on the land and looks west and up, where the curtains hang at midnight.",
-		.expected = "Green curtains of the aurora fill the western sky and come up over the island, with thin upright "
-		            "rays, slow folds and a fast flicker. Their bottom edge is sharp with a little purple in it, and high "
-		            "up they go red.",
-		.environment = {.hour = 0.0f,
-		                .clockRuns = false,
-		                .dispenserGrid = false,
-		                .cloudCover = static_cast<uint8_t>(1),
-		                .auroraStrength = graphics::atmosphere::k_StrongAurora},
-		.framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, -600.0f}, .look = {-1400.0f, 500.0f, -1000.0f}},
-		// EXPERIMENT (not for merge): the noctilucent clouds and the blue hour of the air model
-		    all.push_back({
-		        .id = "sky.noctilucent",
-		        .name = "Noctilucent clouds at dusk",
-		        .facet = Facet::Sky,
-		        .description = "The clock stands at 18:45, with the sun 9 degrees under the horizon, under a clear sky. The "
-		                       "noctilucent clouds show at full strength whatever the night. The camera is low on the land and "
-		                       "looks west, towards the sun, a little up.",
-		        .expected =
-		            "Thin silver-blue bands and small billows of cloud fill a low part of the western sky, over the last "
-		            "glow of the sunset, and the darker sky round them. They are brightest near the horizon and towards "
-		            "the sun. They drift slowly. They are gone overhead, where the earth's shadow covers them.",
-		        .environment = {.hour = 18.75f,
-		                        .clockRuns = false,
-		                        .dispenserGrid = false,
-		                        .cloudCover = static_cast<uint8_t>(1),
-		                        .noctilucent = 1.0f},
-		        .framing = {.shot = Shot::Placed, .eye = {0.0f, 10.0f, 0.0f}, .look = {-400.0f, 70.0f, 0.0f}},
-		        .objects = TreesToTheEast(),
-		    });
+	    .id = "sky.cloud_regions",
+	    .name = "The regions of cloud from 100 km up",
+	    .facet = Facet::Sky,
+	    .description = "The camera is 100 km over the sea, 28 km to the south west of the island, at noon with the clock "
+	                   "stopped, under scattered clouds. It looks down at the island and stays there.",
+	    .expected = "The clouds are not one even carpet. There are clear areas, groups of thick cloud, streets of cells in "
+	                "lines along the wind, open cells with rings of cloud, and areas of small cells and of large cells. "
+	                "The edges of the far clouds are soft. Near the island the clouds are the same as before.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .cloudCover = static_cast<uint8_t>(2)},
+	    .framing = {.shot = Shot::Placed, .eye = {-20000.0f, 94900.0f, -20000.0f}, .look = {0.0f, 0.0f, 0.0f}, .hold = true},
+	    .objects = TreesToTheEast(),
+	});
 
-		// EXPERIMENT (not for merge): the jellyfish in the deep sea
-		all.push_back({
-		    .id = "sea.jellyfish_deep",
-		    .name = "Jellyfish in the deep sea at night",
-		    .facet = Facet::Sky,
-		    .description = "Midnight, the clock stopped, under a clear sky. The camera is 31 under the sea in the testbed's "
-		                   "deep sea in the north-east corner of the map, where the sea bed is about 40 deep, and looks "
-		                   "level at a place 4 units away where a jellyfish rises.",
-		    .expected = "Dark water, with the pink and orange glow of jellyfish round the camera. They beat their bells and "
-		                "drift slowly up. One rises through the middle of the view 4 units away about once in 50 seconds; "
-		                "others show farther away. Their glow keeps its colour and fades with distance.",
-		    .environment = {.hour = 0.0f, .clockRuns = false, .dispenserGrid = false, .cloudCover = static_cast<uint8_t>(1)},
-		    .framing =
-		        {.shot = Shot::Placed, .eye = {1906.1f, -31.0f, 1907.85f}, .look = {1908.92f, -31.0f, 1910.65f}, .hold = true},
-		    .objects = TreesToTheEast(),
-		});
+	all.push_back({
+	    .id = "sky.aurora_night",
+	    .name = "A strong aurora over the island",
+	    .facet = Facet::Sky,
+	    .description = "Midnight on a night with a strong aurora, the clock stopped, under the experiment's clear sky. "
+	                   "The camera stands 40 up on the land and looks west and up, where the curtains hang at midnight.",
+	    .expected = "Green curtains of the aurora fill the western sky and come up over the island, with thin upright "
+	                "rays, slow folds and a fast flicker. Their bottom edge is sharp with a little purple in it, and high "
+	                "up they go red.",
+	    .environment = {.hour = 0.0f,
+	                    .clockRuns = false,
+	                    .dispenserGrid = false,
+	                    .cloudCover = static_cast<uint8_t>(1),
+	                    .auroraStrength = graphics::atmosphere::k_StrongAurora},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, -600.0f}, .look = {-1400.0f, 500.0f, -1000.0f}},
+	    .objects = TreesToTheEast(),
+	});
 
-		all.push_back({
-		    .id = "sky.ozone_twilight",
-		    .name = "The blue hour",
-		    .facet = Facet::Sky,
-		    .description = "The clock stands at 18:30, with the sun 6 degrees under the horizon, under a clear sky with no "
-		                   "noctilucent clouds. The camera is low on the land and looks west, about 20 degrees up.",
-		    .expected = "The upper sky is a deep blue, not grey or yellow: the ozone takes the red and the green "
-		                "out of the sun's light that goes through the high air. Low in the west a band of warm glow stays "
-		                "over the horizon. The east is darker, with the earth's shadow low over the horizon.",
-		    .environment = {.hour = 18.5f,
-		                    .clockRuns = false,
-		                    .dispenserGrid = false,
-		                    .cloudCover = static_cast<uint8_t>(1),
-		                    .noctilucent = 0.0f},
-		    .framing = {.shot = Shot::Placed, .eye = {0.0f, 10.0f, 0.0f}, .look = {-400.0f, 150.0f, 0.0f}},
-		    .objects = TreesToTheEast(),
-		});
+	// EXPERIMENT (not for merge): the noctilucent clouds and the blue hour of the air model
+	all.push_back({
+	    .id = "sky.noctilucent",
+	    .name = "Noctilucent clouds at dusk",
+	    .facet = Facet::Sky,
+	    .description = "The clock stands at 18:45, with the sun 9 degrees under the horizon, under a clear sky. The "
+	                   "noctilucent clouds show at full strength whatever the night. The camera is low on the land and "
+	                   "looks west, towards the sun, a little up.",
+	    .expected = "Thin silver-blue bands and small billows of cloud fill a low part of the western sky, over the last "
+	                "glow of the sunset, and the darker sky round them. They are brightest near the horizon and towards "
+	                "the sun. They drift slowly. They are gone overhead, where the earth's shadow covers them.",
+	    .environment = {.hour = 18.75f,
+	                    .clockRuns = false,
+	                    .dispenserGrid = false,
+	                    .cloudCover = static_cast<uint8_t>(1),
+	                    .noctilucent = 1.0f},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 10.0f, 0.0f}, .look = {-400.0f, 70.0f, 0.0f}},
+	    .objects = TreesToTheEast(),
+	});
 
-		// EXPERIMENT (not for merge): the thunderstorm cells of the volumetric clouds
-		all.push_back({
-		    .id = "weather.cumulonimbus",
-		    .name = "A thunderstorm cell from 8 km away",
-		    .facet = Facet::Sky,
-		    .description = "A thunderstorm over the island at 16:30, the clock stopped. The camera stands on the sea 8500 west "
-		                   "of the middle of the land, under a clear sky (the experiment's clear cover), and looks up at the "
-		                   "storm. The storm flashes every one to two seconds.",
-		    .expected = "One or two tall towers stand over the island, from a dark flat bottom about 1 km up to the "
-		                "tropopause, about 10 km up. A flat anvil spreads out downwind at the top, with a sharp edge upwind "
-		                "and a soft plume downwind. A dome rises over the top of the tallest tower. A dark grey haze of rain "
-		                "comes down under each tower. Each flash lights the tower from inside and the bolt comes down from "
-		                "the bottom of a tower, never from the clear air.",
-		    .environment = {.hour = 16.5f,
-		                    .clockRuns = false,
-		                    .weather = Weather::Thunderstorm,
-		                    .boltSeconds = glm::vec2(1.0f, 2.0f),
-		                    .dispenserGrid = false,
-		                    .cloudCover = static_cast<uint8_t>(1)},
-		    .framing = {.shot = Shot::Placed, .eye = {-8500.0f, 30.0f, 0.0f}, .look = {0.0f, 4500.0f, 0.0f}},
-		    .objects = TreesToTheEast(),
-		});
-		// EXPERIMENT (not for merge): the camera that goes round the planet
-		all.push_back({
-		    .id = "space.orbit_navigation",
-		    .name = "The hand turns the planet from space",
-		    .facet = Facet::Sky,
-		    .description = "Noon with the clock stopped. The camera is 15000 km over the sea a little to the south west of "
-		                   "the island and looks down at the planet's middle. Drag the planet with the hand: it turns as a "
-		                   "globe under the hand. Drag it down the screen four times (inspector input.path, from the middle "
-		                   "of the screen 90 pixels down) to go north over the pole. Then turn the wheel towards the screen, "
-		                   "one notch at a time, to go down to the island.",
-		    .expected =
-		        "The planet stays in the middle of the screen. The point that the hand grips stays under the cursor, "
-		        "and the camera goes round the planet past the pole with no flip and no roll. Each wheel notch takes "
-		        "the camera a fifth nearer to the sea. From 400 km to 200 km up the view turns from the planet's middle "
-		        "to the normal camera, with no jump, and the camera comes down at the point under the middle of the "
-		        "screen.",
-		    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
-		    .framing = {.shot = Shot::Placed, .eye = {-300000.0f, 1.5e7f, -300000.0f}, .look = {0.0f, 0.0f, 0.0f}},
-		    .objects = TreesToTheEast(),
-		});
+	// EXPERIMENT (not for merge): the jellyfish in the deep sea
+	all.push_back({
+	    .id = "sea.jellyfish_deep",
+	    .name = "Jellyfish in the deep sea at night",
+	    .facet = Facet::Sky,
+	    .description = "Midnight, the clock stopped, under a clear sky. The camera is 31 under the sea in the testbed's "
+	                   "deep sea in the north-east corner of the map, where the sea bed is about 40 deep, and looks "
+	                   "level at a place 4 units away where a jellyfish rises.",
+	    .expected = "Dark water, with the pink and orange glow of jellyfish round the camera. They beat their bells and "
+	                "drift slowly up. One rises through the middle of the view 4 units away about once in 50 seconds; "
+	                "others show farther away. Their glow keeps its colour and fades with distance.",
+	    .environment = {.hour = 0.0f, .clockRuns = false, .dispenserGrid = false, .cloudCover = static_cast<uint8_t>(1)},
+	    .framing =
+	        {.shot = Shot::Placed, .eye = {1906.1f, -31.0f, 1907.85f}, .look = {1908.92f, -31.0f, 1910.65f}, .hold = true},
+	    .objects = TreesToTheEast(),
+	});
+
+	all.push_back({
+	    .id = "sky.ozone_twilight",
+	    .name = "The blue hour",
+	    .facet = Facet::Sky,
+	    .description = "The clock stands at 18:30, with the sun 6 degrees under the horizon, under a clear sky with no "
+	                   "noctilucent clouds. The camera is low on the land and looks west, about 20 degrees up.",
+	    .expected = "The upper sky is a deep blue, not grey or yellow: the ozone takes the red and the green "
+	                "out of the sun's light that goes through the high air. Low in the west a band of warm glow stays "
+	                "over the horizon. The east is darker, with the earth's shadow low over the horizon.",
+	    .environment = {.hour = 18.5f,
+	                    .clockRuns = false,
+	                    .dispenserGrid = false,
+	                    .cloudCover = static_cast<uint8_t>(1),
+	                    .noctilucent = 0.0f},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 10.0f, 0.0f}, .look = {-400.0f, 150.0f, 0.0f}},
+	    .objects = TreesToTheEast(),
+	});
+
+	// EXPERIMENT (not for merge): the camera that goes round the planet
+	all.push_back({
+	    .id = "space.orbit_navigation",
+	    .name = "The hand turns the planet from space",
+	    .facet = Facet::Sky,
+	    .description = "Noon with the clock stopped. The camera is 15000 km over the sea a little to the south west of "
+	                   "the island and looks down at the planet's middle. Drag the planet with the hand: it turns as a "
+	                   "globe under the hand. Drag it down the screen four times (inspector input.path, from the middle "
+	                   "of the screen 90 pixels down) to go north over the pole. Then turn the wheel towards the screen, "
+	                   "one notch at a time, to go down to the island.",
+	    .expected = "The planet stays in the middle of the screen. The point that the hand grips stays under the cursor, "
+	                "and the camera goes round the planet past the pole with no flip and no roll. Each wheel notch takes "
+	                "the camera a fifth nearer to the sea. From 400 km to 200 km up the view turns from the planet's middle "
+	                "to the normal camera, with no jump, and the camera comes down at the point under the middle of the "
+	                "screen.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {-300000.0f, 1.5e7f, -300000.0f}, .look = {0.0f, 0.0f, 0.0f}},
+	    .objects = TreesToTheEast(),
+	});
 }
