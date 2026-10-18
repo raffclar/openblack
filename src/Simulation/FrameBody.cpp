@@ -232,7 +232,7 @@ void PlayFrameEffects(FrameViewInterface& view)
 	// EXPERIMENT (not for merge): the sea bed of the open land, for the view under the sea
 	if (Locator::underwaterSystem::has_value())
 	{
-		Locator::underwaterSystem::value().Update(clock.GetFrameRealTime());
+		Locator::underwaterSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime());
 		// The waves that crash at the cliffs near the camera are heard
 		if (Locator::gameAudioSystem::has_value())
 		{
@@ -241,12 +241,12 @@ void PlayFrameEffects(FrameViewInterface& view)
 		// The water in the rivers and the leaves that drift down them
 		if (Locator::streamWaterSystem::has_value())
 		{
-			Locator::streamWaterSystem::value().Update(clock.GetFrameRealTime());
+			Locator::streamWaterSystem::value().Update(clock.GetFrameGameTime());
 		}
 		// The things in the water and what they write into the water's field of small waves
 		if (Locator::waterWakeSystem::has_value())
 		{
-			Locator::waterWakeSystem::value().Update(clock.GetFrameRealTime());
+			Locator::waterWakeSystem::value().Update(clock.GetFrameGameTime());
 		}
 	}
 	// The ribbons' textures slide on the frames that draw them
