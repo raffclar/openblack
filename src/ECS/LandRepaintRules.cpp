@@ -14,10 +14,9 @@ namespace openblack::ecs::land_repaint
 
 Filing FilingOf(const components::MapCellResident& resident)
 {
-	// The game keeps a thing that moves, and the plain things that stay put, in one cell, with no paint
-	if (resident.placement == map_cells::Placement::MobileFront || resident.placement == map_cells::Placement::FixedBack)
+	if (resident.placement == map_cells::Placement::MobileFront)
 	{
-		return Filing::Plain;
+		return Filing::Mobile;
 	}
 	return resident.coversOutline ? Filing::Outline : Filing::OneCell;
 }

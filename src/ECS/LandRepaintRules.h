@@ -11,35 +11,31 @@
 
 #include <cstdint>
 
-#include <optional>
-
 #include "ECS/Components/MapCellResident.h"
 
 /// When the land paints the blocks under a thing again. Pure rules, tested on their own.
 ///
 /// The game paints the footprints and the baked shadows of a land block in one paint of the block's texture. A thing
-/// asks for this paint only when it goes into the map's cells or comes out of them, or when its building ends:
+/// asks for this paint only when it goes into the map's cells or comes out of them, and only some things ask:
 /// - A thing that stays put asks each time it goes into the cells.
-/// - A thing that stays put over the cells of its outline also asks each time it comes out of them.
-/// - A building asks when its building ends.
-/// - A plain thing in one cell asks only when its model has the flag for it. Only the largest ring of the beach temple
-///   puzzle gets this flag, at the start of the puzzle.
-/// A change of size, place, turn or model in the same filing asks for no paint. A block that is painted again for another
-/// cause then shows all its things as they are at that time.
+/// - A thing that stays put over the cells of its outline also asks each time it comes out of them, and when its
+///   building ends.
+/// - A thing that moves asks only when its model has the flag for it. Only the largest ring of the beach temple puzzle
+///   gets this flag, at the start of the puzzle.
+/// A change of size, place or turn in the same cells asks for no paint. A block that is painted again for another cause
+/// then shows all its things as they are at that time.
 namespace openblack::ecs::land_repaint
 {
 
 /// How the game keeps a thing in the map's cells
 enum class Filing : uint8_t
 {
-	/// A thing that stays put, in each cell that its outline touches: a building, a rock, a feature, a worship site's
-	/// icon or a big forest
+	/// A thing that stays put, in each cell that its outline touches: a building, a rock, a feature or a big forest
 	Outline,
-	/// A thing that stays put, in one cell, at the front of the cell's list of things that stay put: a tree, a shield, a
-	/// scroll or a fish farm
+	/// A thing that stays put, in one cell: a tree or a shield
 	OneCell,
-	/// A plain thing in one cell: a thing that moves, a street lantern, a town's flag, a pot or a seed
-	Plain,
+	/// A thing that moves: a ball, a chest or another mobile object
+	Mobile,
 };
 
 /// How a thing in the map's cells is kept in them
@@ -56,38 +52,24 @@ struct Repaints
 	bool operator==(const Repaints&) const = default;
 };
 
-/// The flag of a thing's model that asks for a paint each time the thing goes into the cells or comes out of them
-/// (components::RepaintsLandWhenFiled). The thing gets the flag after it went into the cells. Thus the flag counts as the
-/// thing comes out of that filing, and for each filing after it.
-struct Flag
+/// When a thing asks for a paint. `flagged` tells whether its model asks for a paint each time it goes into the cells or
+/// comes out of them (components::RepaintsLandWhenFiled).
+[[nodiscard]] constexpr Repaints RepaintsOf(Filing filing, bool flagged)
 {
-	/// The count of the thing's filings when it got the flag
-	uint32_t afterFiling {0};
-
-	bool operator==(const Flag&) const = default;
-};
-
-/// When a thing asks for a paint, for the filing with the number `filings`
-[[nodiscard]] constexpr Repaints RepaintsOf(Filing filing, std::optional<Flag> flag, uint32_t filings)
-{
-	Repaints repaints {.goingIn = false, .comingOut = false};
+	if (flagged)
+	{
+		return {.goingIn = true, .comingOut = true};
+	}
 	switch (filing)
 	{
 	case Filing::Outline:
-		repaints = {.goingIn = true, .comingOut = true};
-		break;
+		return {.goingIn = true, .comingOut = true};
 	case Filing::OneCell:
-		repaints = {.goingIn = true, .comingOut = false};
-		break;
-	case Filing::Plain:
+		return {.goingIn = true, .comingOut = false};
+	case Filing::Mobile:
 		break;
 	}
-	if (flag.has_value())
-	{
-		repaints.goingIn = repaints.goingIn || filings > flag->afterFiling;
-		repaints.comingOut = true;
-	}
-	return repaints;
+	return {.goingIn = false, .comingOut = false};
 }
 
 /// What changed in a thing that the land knows, since the last time
@@ -95,11 +77,11 @@ struct Change
 {
 	/// It came out of the map's cells and went into them again, in the same cells or in others
 	bool filedAgain {false};
-	/// Its place or its turn changed in the same filing
+	/// Its place or its turn changed in the same cells
 	bool moved {false};
-	/// Its size changed in the same filing
+	/// Its size changed in the same cells
 	bool resized {false};
-	/// Its model, or how it casts its shadow, changed in the same filing
+	/// Its model, or how it casts its shadow, changed in the same cells
 	bool otherLook {false};
 	/// Its model became ready to read, or stopped being ready
 	bool modelReady {false};
@@ -119,10 +101,10 @@ struct Paints
 ///    start, thus its first paint of each block shows the thing.
 /// 2. A thing that went into the cells again paints its old place if it asks as it comes out, and its new place if it
 ///    asks as it goes in.
-/// 3. A change of place, turn, size or model in the same filing paints nothing.
-/// The paint when a building ends is not a change of this kind: a building that casts no shadow until it is built
-/// starts to cast, and asks as a thing that goes into the cells.
-[[nodiscard]] constexpr Paints PaintsOf(Repaints repaints, const Change& change)
+/// 3. A thing that moves paints nothing for a change in its cells.
+/// 4. A thing that stays put and moves, turns or changes its look in its cells paints the two places, as at a new filing.
+/// 5. A change of size alone paints nothing, as a tree that grows.
+[[nodiscard]] constexpr Paints PaintsOf(Filing filing, Repaints repaints, const Change& change)
 {
 	if (change.modelReady)
 	{
@@ -131,6 +113,14 @@ struct Paints
 	if (change.filedAgain)
 	{
 		return {.oldPlace = repaints.comingOut, .newPlace = repaints.goingIn};
+	}
+	if (filing == Filing::Mobile)
+	{
+		return {};
+	}
+	if (change.moved || change.otherLook)
+	{
+		return {.oldPlace = true, .newPlace = true};
 	}
 	return {};
 }
