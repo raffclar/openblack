@@ -107,6 +107,12 @@ vcpkg_download_distfile(
 #   render in submit order. Without it, bgfx orders them by their blend state and program. The program indices
 #   follow the order in which the programs were made, and that order is not the same in the web build. A view
 #   without the call sorts as before.
+# A change to the uniforms of the draws, for all renderers:
+# - sampler-uniforms-gl-only: setTexture writes the sampler uniform (the texture stage) only for OpenGL, OpenGL ES
+#   and the renderers that bgfx does not know as a renderer that ignores it. Vulkan, Direct3D 11 and 12, Metal and
+#   WebGPU bind each texture by the register of the shader and do not read the value. On the 32-god map these
+#   uniforms were about 35% of the uniforms of a frame. The textures and the values that the shaders read do not
+#   change.
 # A change to the recovery from a lost device, for all renderers:
 # - device-restore: when the device is lost, or when the application asks, the render thread makes the same
 #   renderer again on the same window, and makes each live resource again with its handle. It keeps the data of
@@ -146,6 +152,7 @@ vcpkg_extract_source_archive(
     vulkan-descriptor-pools-each-kick.patch
     webgpu-submit-recent-states.patch
     webgpu-uniform-changes.patch
+    sampler-uniforms-gl-only.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx
