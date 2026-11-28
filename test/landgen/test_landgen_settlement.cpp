@@ -553,6 +553,8 @@ TEST(LandgenTowns, ANeutralTownHasTheMixOfBuildingsOfTheTownsOfTheStory)
 		EXPECT_FLOAT_EQ(town.x, k_StartX * 10.0f);
 		EXPECT_FLOAT_EQ(town.z, k_StartZ * 10.0f);
 		size_t houses = 0;
+		size_t plannedHouses = 0;
+		bool builtWonder = false;
 		for (const auto& placed : town.buildings)
 		{
 			const auto kind = std::ranges::find(k_Kinds, placed.building);
@@ -563,10 +565,12 @@ TEST(LandgenTowns, ANeutralTownHasTheMixOfBuildingsOfTheTownsOfTheStory)
 			}
 			if (std::ranges::find(settlement::k_AllHouses, placed.building) != settlement::k_AllHouses.end())
 			{
-				EXPECT_FALSE(placed.planned);
-				++houses;
+				++(placed.planned ? plannedHouses : houses);
 			}
+			builtWonder = builtWonder || (placed.building == Building::Wonder && !placed.planned);
 		}
+		// A wonder stands only in a town with 15 houses or more, with its planned houses
+		EXPECT_TRUE(!builtWonder || houses + plannedHouses >= mix.largeTown);
 		EXPECT_GE(houses, settings.fewestHouses);
 		EXPECT_LE(houses, settings.mostHouses);
 		EXPECT_EQ(town.fields.size(), static_cast<size_t>(settings.fieldRows * settings.fieldColumns));
@@ -590,8 +594,157 @@ TEST(LandgenTowns, ANeutralTownHasTheMixOfBuildingsOfTheTownsOfTheStory)
 		EXPECT_NEAR(static_cast<float>(counts.at(i).built) / k_Towns, shares.at(i).built, 0.05f) << i;
 		EXPECT_NEAR(static_cast<float>(counts.at(i).planned) / k_Towns, shares.at(i).planned, 0.05f) << i;
 	}
-	// A town with fewer than 15 houses has no wonder that stands
-	EXPECT_EQ(counts.at(4).built, 0u);
+	// Few towns have 15 houses or more, so few towns have a wonder that stands
+	EXPECT_LT(counts.at(4).built, k_Towns / 20);
+}
+
+TEST(LandgenTowns, ANeutralTownHasPlannedHousesAsTheTownsOfTheStory)
+{
+	const settlement::Settings settings;
+	const settlement::TownMix mix;
+	constexpr uint32_t k_Towns = 600;
+	size_t withPlanned = 0;
+	std::vector<float> distances;
+	for (uint32_t number = 0; number < k_Towns; ++number)
+	{
+		const auto town =
+		    settlement::MakeTown({.x = k_StartX, .z = k_StartZ}, settlement::Tribe::Celtic, Clear(), 9, number, settings, mix);
+		size_t planned = 0;
+		size_t built = 0;
+		for (const auto& placed : town.buildings)
+		{
+			if (std::ranges::find(settlement::k_AllHouses, placed.building) == settlement::k_AllHouses.end())
+			{
+				continue;
+			}
+			if (!placed.planned)
+			{
+				++built;
+				continue;
+			}
+			++planned;
+			const float distance = Distance(placed.x, placed.z, town.x, town.z);
+			distances.push_back(distance);
+			// The farthest band of distance ends at 200 m. The place of a slot moves by the shift at most.
+			EXPECT_LE(distance, 200.0f + (2.0f * settings.buildingShift));
+		}
+		// Nobody lives in a planned house
+		EXPECT_LE(town.villagers.size(), built * settings.mostPeople);
+		if (planned > 0)
+		{
+			++withPlanned;
+			EXPECT_GE(planned, mix.fewestPlannedHouses);
+			EXPECT_LE(planned, mix.fewestPlannedHouses + mix.plannedHouseWeights.size() - 1);
+		}
+	}
+	// 38 of the 60 towns of the story have planned houses
+	EXPECT_NEAR(static_cast<float>(withPlanned) / k_Towns, mix.plannedHouseShare, 0.06f);
+	// The planned houses of the story are 65 m from the centre (the median), and 7.7 percent are farther than 120 m
+	std::ranges::sort(distances);
+	ASSERT_FALSE(distances.empty());
+	EXPECT_NEAR(distances.at(distances.size() / 2), 65.0f, 15.0f);
+	const auto far = std::ranges::count_if(distances, [](float distance) { return distance > 120.0f; });
+	EXPECT_NEAR(static_cast<float>(far) / static_cast<float>(distances.size()), 21.0f / 271.0f, 0.04f);
+}
+
+TEST(LandgenTowns, NoPlannedHouseOrFarHouseStandsOnSteepGround)
+{
+	const settlement::Settings settings;
+	const settlement::TownMix mix;
+	// The ground rises 1 m for each metre to the east (45 degrees)
+	Grid<float> metres {129, 0.0f};
+	for (int x = 0; x < 129; ++x)
+	{
+		for (int z = 0; z < 129; ++z)
+		{
+			metres.At(x, z) = static_cast<float>(x) * 10.0f;
+		}
+	}
+	for (uint32_t number = 0; number < 200; ++number)
+	{
+		const auto town = settlement::MakeTown({.x = k_StartX, .z = k_StartZ}, settlement::Tribe::Greek, Clear(), 4, number,
+		                                       settings, mix, &metres);
+		for (const auto& placed : town.buildings)
+		{
+			if (std::ranges::find(settlement::k_AllHouses, placed.building) == settlement::k_AllHouses.end())
+			{
+				continue;
+			}
+			EXPECT_FALSE(placed.planned);
+			EXPECT_LE(Distance(placed.x, placed.z, town.x, town.z), 60.0f);
+		}
+	}
+}
+
+TEST(LandgenTowns, SomeNeutralTownsHaveAHouseFarOut)
+{
+	const settlement::Settings settings;
+	const settlement::TownMix mix;
+	constexpr uint32_t k_Towns = 1000;
+	size_t withFar = 0;
+	for (uint32_t number = 0; number < k_Towns; ++number)
+	{
+		const auto town =
+		    settlement::MakeTown({.x = k_StartX, .z = k_StartZ}, settlement::Tribe::Norse, Clear(), 6, number, settings, mix);
+		size_t far = 0;
+		for (const auto& placed : town.buildings)
+		{
+			const float distance = Distance(placed.x, placed.z, town.x, town.z);
+			if (placed.planned || distance <= 110.0f)
+			{
+				continue;
+			}
+			++far;
+			EXPECT_NE(std::ranges::find(settlement::k_AllHouses, placed.building), settlement::k_AllHouses.end());
+			// The distance of a far house of the story
+			EXPECT_TRUE(std::ranges::any_of(mix.farHouseDistances, [distance](float story) {
+				return std::fabs(story - distance) < 0.01f;
+			})) << distance;
+			// The people of the house live at the house
+			EXPECT_TRUE(std::ranges::any_of(town.villagers, [&placed](const auto& person) {
+				return Distance(person.x, person.z, placed.x, placed.z) < 6.0f;
+			}));
+		}
+		EXPECT_LE(far, mix.farHouseWeights.size());
+		withFar += far > 0 ? 1 : 0;
+	}
+	// 4 of the 47 towns of the story with 4 to 9 houses that stand have a house far out
+	EXPECT_NEAR(static_cast<float>(withFar) / k_Towns, mix.farHouseShare, 0.03f);
+}
+
+TEST(LandgenTowns, EachTownIsOnThePartOfTheLandOfTheFirstTown)
+{
+	const FakeLand land;
+	const settlement::SiteSettings settings;
+	// A cliff divides the land in two parts at x = 300. The first town is on the west part.
+	Grid<uint32_t> parts(land.heights.side, 1);
+	for (int x = 300; x < land.heights.side; ++x)
+	{
+		for (int z = 0; z < land.heights.side; ++z)
+		{
+			parts.At(x, z) = 2;
+		}
+	}
+	const settlement::Site first {.x = 280.0f, .z = 256.0f};
+	const std::span<const settlement::Site> firsts(&first, 1);
+	bool eastWithoutParts = false;
+	for (uint64_t seed = 1; seed <= 10; ++seed)
+	{
+		for (const auto& site :
+		     settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, firsts, {}, seed, settings))
+		{
+			eastWithoutParts = eastWithoutParts || site.x >= 300.0f;
+		}
+		const auto sites = settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, firsts, {}, seed,
+		                                         settings, nullptr, &parts);
+		ASSERT_FALSE(sites.empty());
+		for (const auto& site : sites)
+		{
+			EXPECT_LT(site.x, 300.0f) << "seed " << seed;
+		}
+	}
+	// Without the parts, some towns go to the east part
+	EXPECT_TRUE(eastWithoutParts);
 }
 
 TEST(LandgenTowns, TheHousesOfANeutralTownAreTheKindsOfItsTribe)
@@ -731,6 +884,50 @@ TEST(LandgenTowns, AFishFarmKeepsOffClearGroundAndTakenSquares)
 			EXPECT_FALSE(farm.x == 145.0f && farm.z == 325.0f);
 		}
 	}
+}
+
+TEST(LandgenTowns, TheLandGivesFishFarmsToTheShareOfItsTowns)
+{
+	// Ten towns with a share of 0.4 each: each land has 4 towns with fish farms, and each town has them 4 times in 10
+	const std::vector<float> shares(10, 0.4f);
+	std::array<size_t, 10> times {};
+	for (uint64_t seed = 1; seed <= 500; ++seed)
+	{
+		const auto towns = settlement::FishFarmTowns(shares, seed);
+		ASSERT_EQ(towns.size(), shares.size());
+		EXPECT_EQ(std::ranges::count(towns, true), 4);
+		for (size_t i = 0; i < towns.size(); ++i)
+		{
+			times.at(i) += towns[i] ? 1 : 0;
+		}
+	}
+	for (const auto count : times)
+	{
+		EXPECT_NEAR(static_cast<float>(count) / 500.0f, 0.4f, 0.08f);
+	}
+	// A town with no share has no fish farms, and a town with a full share always has them
+	const std::vector<float> ends {0.0f, 1.0f, 0.0f};
+	EXPECT_EQ(settlement::FishFarmTowns(ends, 3), (std::vector<bool> {false, true, false}));
+}
+
+TEST(LandgenTowns, ATownThatTheLandGivesNoFishFarmsHasNone)
+{
+	const FakeShore shore;
+	const settlement::FarmSettings settings;
+	size_t towns = 0;
+	for (uint32_t number = 0; number < 50; ++number)
+	{
+		EXPECT_TRUE(
+		    settlement::FishFarms(shore.town, shore.aboveSea, shore.sea, Grid<uint8_t> {64, 0}, {}, 5, number, settings, false)
+		        .empty());
+		towns +=
+		    settlement::FishFarms(shore.town, shore.aboveSea, shore.sea, Grid<uint8_t> {64, 0}, {}, 5, number, settings, true)
+		            .empty()
+		        ? 0
+		        : 1;
+	}
+	// The shore near the town has room for the fish farms of each town
+	EXPECT_EQ(towns, 50u);
 }
 
 TEST(LandgenTowns, ATownFarFromTheShoreHasNoFishFarm)
