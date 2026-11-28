@@ -427,6 +427,72 @@ TEST(CreatureAnimation, APairLastsBetweenItsTwoToTheMillisecond)
 	EXPECT_FALSE(pair.looping);
 }
 
+TEST(CreatureAnimation, APairBlendsOnlyTheKeyframesThatAPoseSamples)
+{
+	// The second spin also moves bone 1, and the first leaves bone 1 to the stand
+	const auto quarter = Spin(k_QuarterTurn, 1000, 31);
+	auto other = Spin(2.0f * k_QuarterTurn, 1300, 23);
+	other.translatedJoints = {1};
+	for (size_t i = 0; i < other.frames.size(); ++i)
+	{
+		other.frames[i].translations = {glm::vec3(static_cast<float>(i), 0.5f, 0.0f)};
+	}
+	Animation stand {.duration = 1000, .looping = true, .rotatedJoints = {0}, .translatedJoints = {0, 1}, .frames = {}};
+	stand.frames.push_back({.eulerAngles = {glm::vec3(0.0f)}, .translations = {glm::vec3(0.0f), glm::vec3(4.0f, 0.0f, 0.0f)}});
+	const std::array<uint32_t, 2> parents {skeletal_animation::k_NoParent, 0};
+	const std::array<glm::mat4, 2> rest {glm::mat4(1.0f), glm::mat4(1.0f)};
+	const auto skeleton = skeletal_animation::Skeleton::FromRestMatrices(parents, rest);
+	constexpr float k_Weight = 0.37f;
+
+	const auto full = creature_animation::BlendPair(quarter, other, stand, k_Weight);
+	auto started = creature_animation::StartPairBlend(quarter, other, k_Weight);
+	EXPECT_EQ(started.duration, full.duration);
+	EXPECT_EQ(started.looping, full.looping);
+	EXPECT_EQ(started.rotatedJoints, full.rotatedJoints);
+	EXPECT_EQ(started.translatedJoints, full.translatedJoints);
+	EXPECT_EQ(started.displacement, full.displacement);
+	ASSERT_EQ(started.frames.size(), full.frames.size());
+	for (size_t frame = 0; frame < started.frames.size(); ++frame)
+	{
+		EXPECT_FALSE(creature_animation::HasPairFrame(started, frame));
+	}
+
+	const auto sameBits = [](const auto& a, const auto& b) {
+		return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(a[0])) == 0;
+	};
+	// Each time blends the two keyframes around it. The pose has the bits of the pose of the full blend.
+	for (uint32_t time = 0; time < full.duration; time += 7)
+	{
+		const auto span = skeletal_animation::FindFrames(started, time);
+		const std::array frames {span.from, span.to};
+		creature_animation::BlendPairFrames(started, quarter, other, stand, k_Weight, frames);
+		EXPECT_TRUE(creature_animation::HasPairFrame(started, span.from));
+		EXPECT_TRUE(creature_animation::HasPairFrame(started, span.to));
+		EXPECT_FALSE(creature_animation::BlendPairFrames(started, quarter, other, stand, k_Weight, frames));
+		for (const auto frame : frames)
+		{
+			EXPECT_TRUE(sameBits(started.frames[frame].eulerAngles, full.frames[frame].eulerAngles)) << frame;
+			EXPECT_TRUE(sameBits(started.frames[frame].translations, full.frames[frame].translations)) << frame;
+		}
+		const auto partPose = skeletal_animation::SampleCycle(started, stand, time, skeleton);
+		const auto fullPose = skeletal_animation::SampleCycle(full, stand, time, skeleton);
+		EXPECT_TRUE(sameBits(partPose, fullPose)) << time;
+	}
+}
+
+TEST(CreatureAnimation, APairWithAnEmptyAnimationIsTheFirst)
+{
+	const auto quarter = Spin(k_QuarterTurn, 1000);
+	const auto stand = OneBone({0.0f}, {0.0f});
+	const Animation empty {.duration = 1000, .looping = false, .rotatedJoints = {}, .translatedJoints = {}, .frames = {}};
+	auto started = creature_animation::StartPairBlend(quarter, empty, 0.5f);
+	EXPECT_EQ(started.frames.size(), quarter.frames.size());
+	EXPECT_TRUE(creature_animation::HasPairFrame(started, 0));
+	const std::array<size_t, 1> first {0};
+	EXPECT_FALSE(creature_animation::BlendPairFrames(started, quarter, empty, stand, 0.5f, first));
+	EXPECT_EQ(started.frames[0].eulerAngles, quarter.frames[0].eulerAngles);
+}
+
 TEST(CreatureAnimation, APairMovesAsFarAsBetweenItsTwoMoves)
 {
 	// A step back and one to the side, half way: the way between them, as long as either rather than the shorter
