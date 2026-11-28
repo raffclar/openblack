@@ -114,6 +114,7 @@
 #include "ECS/TownAreaRules.h"
 #include "ECS/TownCensus.h"
 #include "ECS/TownPlanning.h"
+#include "ECS/WorldObjectInfo.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/AreaEffect.h"
@@ -213,23 +214,26 @@ void CountSmashed(std::optional<PlayerNames> by, const game_end::BuildingHarm& h
 }
 } // namespace
 
-const GAbodeInfo* world_objects::AbodeInfoOf(entt::entity object)
+namespace
 {
-	const auto& registry = Locator::entitiesRegistry::value();
+/// A building's own row, from the components of the registry or of the stores of a walk
+template <typename Components>
+const GAbodeInfo* AbodeInfoIn(const Components& components, entt::entity object)
+{
 	// A miracle dispenser is a building of the buildings' table, by its own row
-	if (const auto* dispenser = registry.TryGet<const SpellDispenser>(object);
+	if (const auto* dispenser = components.template TryGet<const SpellDispenser>(object);
 	    dispenser != nullptr && Locator::infoConstants::has_value())
 	{
 		const auto& rows = Locator::infoConstants::value().abode;
 		const auto row = static_cast<size_t>(dispenser->building);
 		return dispenser->building != AbodeInfo::None && row < rows.size() ? &rows[row] : nullptr;
 	}
-	const auto* abode = registry.TryGet<const Abode>(object);
+	const auto* abode = components.template TryGet<const Abode>(object);
 	if (abode == nullptr || !Locator::infoConstants::has_value())
 	{
 		return nullptr;
 	}
-	const auto* mesh = registry.TryGet<const Mesh>(object);
+	const auto* mesh = components.template TryGet<const Mesh>(object);
 	const GAbodeInfo* first = nullptr;
 	for (const auto& info : Locator::infoConstants::value().abode)
 	{
@@ -249,6 +253,76 @@ const GAbodeInfo* world_objects::AbodeInfoOf(entt::entity object)
 	return first;
 }
 
+/// The table row of an object that exists, from the components of the registry or of the stores of a walk
+template <typename Components>
+const GObjectInfo* InfoIn(const Components& components, entt::entity object)
+{
+	const auto& info = Locator::infoConstants::value();
+	if (const auto* villager = components.template TryGet<const Villager>(object))
+	{
+		return Row(info.villager, RowOf(*villager, GVillagerInfo::Find));
+	}
+	if (const auto* creature = components.template TryGet<const Creature>(object))
+	{
+		return Row(info.creature, creature::InfoRow(creature->species));
+	}
+	if (const auto* tree = components.template TryGet<const Tree>(object))
+	{
+		return Row(info.tree, tree->type);
+	}
+	if (components.template AllOf<DeadTree>(object))
+	{
+		return Row(info.mobileStatic, MobileStaticInfo::DeadTree);
+	}
+	// A field is a building of the buildings' table. Its crop row sets only how the crop grows and what food it gives.
+	if (components.template AnyOf<Abode, SpellDispenser>(object))
+	{
+		return AbodeInfoIn(components, object);
+	}
+	if (const auto* forest = components.template TryGet<const BigForest>(object))
+	{
+		return Row(info.bigForest, forest->type);
+	}
+	if (const auto* animated = components.template TryGet<const AnimatedStatic>(object))
+	{
+		return Row(info.animatedStatic, animated->type);
+	}
+	if (const auto* feature = components.template TryGet<const Feature>(object))
+	{
+		return Row(info.feature, feature->type);
+	}
+	if (const auto* pot = components.template TryGet<const Pot>(object))
+	{
+		return Row(info.pot, pot->type);
+	}
+	if (const auto* still = components.template TryGet<const MobileStatic>(object))
+	{
+		return Row(info.mobileStatic, still->type);
+	}
+	// A loose object has its row of the loose objects' table, or the record of the football
+	if (const auto* mobile = components.template TryGet<const MobileObject>(object))
+	{
+		return mobile_object_record::Of(info, *mobile);
+	}
+	// The football has a row of its own
+	if (components.template AllOf<Ball>(object))
+	{
+		return &info.ball;
+	}
+	// A scaffold has the one row of the scaffolds
+	if (components.template AllOf<Scaffold>(object))
+	{
+		return &info.scaffold;
+	}
+	return nullptr;
+}
+} // namespace
+
+const GAbodeInfo* world_objects::AbodeInfoOf(entt::entity object)
+{
+	return AbodeInfoIn(Locator::entitiesRegistry::value(), object);
+}
+
 const GObjectInfo* world_objects::InfoOf(entt::entity object)
 {
 	if (!Locator::infoConstants::has_value())
@@ -260,64 +334,12 @@ const GObjectInfo* world_objects::InfoOf(entt::entity object)
 	{
 		return nullptr;
 	}
-	const auto& info = Locator::infoConstants::value();
-	if (const auto* villager = registry.TryGet<const Villager>(object))
-	{
-		return Row(info.villager, RowOf(*villager, GVillagerInfo::Find));
-	}
-	if (const auto* creature = registry.TryGet<const Creature>(object))
-	{
-		return Row(info.creature, creature::InfoRow(creature->species));
-	}
-	if (const auto* tree = registry.TryGet<const Tree>(object))
-	{
-		return Row(info.tree, tree->type);
-	}
-	if (registry.AllOf<DeadTree>(object))
-	{
-		return Row(info.mobileStatic, MobileStaticInfo::DeadTree);
-	}
-	// A field is a building of the buildings' table. Its crop row sets only how the crop grows and what food it gives.
-	if (registry.AnyOf<Abode, SpellDispenser>(object))
-	{
-		return AbodeInfoOf(object);
-	}
-	if (const auto* forest = registry.TryGet<const BigForest>(object))
-	{
-		return Row(info.bigForest, forest->type);
-	}
-	if (const auto* animated = registry.TryGet<const AnimatedStatic>(object))
-	{
-		return Row(info.animatedStatic, animated->type);
-	}
-	if (const auto* feature = registry.TryGet<const Feature>(object))
-	{
-		return Row(info.feature, feature->type);
-	}
-	if (const auto* pot = registry.TryGet<const Pot>(object))
-	{
-		return Row(info.pot, pot->type);
-	}
-	if (const auto* still = registry.TryGet<const MobileStatic>(object))
-	{
-		return Row(info.mobileStatic, still->type);
-	}
-	// A loose object has its row of the loose objects' table, or the record of the football
-	if (const auto* mobile = registry.TryGet<const MobileObject>(object))
-	{
-		return mobile_object_record::Of(info, *mobile);
-	}
-	// The football has a row of its own
-	if (registry.AllOf<Ball>(object))
-	{
-		return &info.ball;
-	}
-	// A scaffold has the one row of the scaffolds
-	if (registry.AllOf<Scaffold>(object))
-	{
-		return &info.scaffold;
-	}
-	return nullptr;
+	return InfoIn(registry, object);
+}
+
+const GObjectInfo* world_objects::InfoOf(const InfoStores& stores, entt::entity object)
+{
+	return Locator::infoConstants::has_value() ? InfoIn(stores, object) : nullptr;
 }
 
 const GObjectInfo* world_objects::HelpInfoOf(entt::entity object)

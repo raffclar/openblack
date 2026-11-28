@@ -50,6 +50,10 @@ class Registry;
 
 namespace openblack::ecs::systems
 {
+namespace mind_detail
+{
+struct ThingWalk;
+}
 
 class CreatureMindSystem final: public CreatureMindSystemInterface
 {
@@ -421,6 +425,11 @@ private:
 	/// As SuitsDesire, for a thing that exists, of a kind that the caller found
 	[[nodiscard]] bool SuitsDesireOfKind(entt::entity creature, components::CreatureMindState& mind,
 	                                     creature_desires::Desire desire, entt::entity thing, creature_activity::Thing kind);
+	/// The same, with the belief of the creature about the thing (null when it has none) and the facts of a walk of many
+	/// things, which the caller found
+	[[nodiscard]] bool SuitsDesireOfKind(entt::entity creature, components::CreatureMindState& mind,
+	                                     creature_desires::Desire desire, entt::entity thing, creature_activity::Thing kind,
+	                                     const creature_object_beliefs::Belief* belief, const mind_detail::ThingWalk& walk);
 	/// The things that the creature has beliefs about and that an action of a desire can act on, each with its worth.
 	/// The function examines the two lists of beliefs in their order: the whole things first, then the other things,
 	/// each list with the newest belief first.
@@ -440,6 +449,8 @@ private:
 		std::vector<Suiting> suiting;
 		/// The things of the beliefs, in the order of the lists, as the facts were found
 		std::vector<entt::entity> things;
+		/// The place of the belief about each of the things, as the facts were found
+		std::vector<creature_object_beliefs::BeliefPlace> places;
 		/// The count of the come-acrosses that changed what the tests read, when the facts were found. None before they
 		/// were found.
 		std::optional<uint64_t> foundAt;
