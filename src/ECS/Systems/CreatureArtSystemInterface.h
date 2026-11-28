@@ -24,6 +24,8 @@ namespace openblack::ecs::systems
 /// because the game gets each file from the site when it first reads it. The system asks for the art of a species
 /// before the first frame of a creature of the species, when the game knows the species:
 /// - the creatures in the world when a land or a saved game loads, behind the loading screen;
+/// - all the species that the start of a computer god can choose for its new creature, behind the loading screen, when
+///   the start will make a creature for the god;
 /// - the species that the scripts which start can make with a fixed species, while the game plays;
 /// - the species of each new creature, as the game makes it.
 /// When the base mesh of an asked species arrives, the system gives the number of its painted skins, so that the renderer

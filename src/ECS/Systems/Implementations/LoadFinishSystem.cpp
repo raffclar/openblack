@@ -25,6 +25,7 @@
 #include "Creature/CreatureRig.h"
 #include "Creature/CreatureSkin.h"
 #include "Debug/DebugGuiInterface.h"
+#include "ECS/Systems/ComputerPlayerSystemInterface.h"
 #include "ECS/Systems/CreatureArtSystemInterface.h"
 #include "ECS/Systems/CreatureAudioSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
@@ -90,6 +91,12 @@ void LoadFinishSystem::FinishBehindScreen()
 	if (Locator::creatureArtSystem::has_value())
 	{
 		Locator::creatureArtSystem::value().AskForWorld();
+		// A computer god of a skirmish can get a creature of a random species at its first turn. The game reads the art
+		// of that species at once, so the art of each species that the god can get also loads now.
+		if (Locator::computerPlayerSystem::has_value())
+		{
+			Locator::computerPlayerSystem::value().AskForCreatureChoices(Locator::creatureArtSystem::value());
+		}
 	}
 	const auto count = resources.LoadingCount();
 	while (resources.LoadingCount() > 0 && !_hooks.quitRequested())
