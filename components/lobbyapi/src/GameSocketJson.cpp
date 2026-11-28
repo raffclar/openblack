@@ -452,6 +452,15 @@ bool ReadStart(const Json& object, Start& start)
 		}
 		start.timeLimit = static_cast<uint32_t>(value);
 	}
+	if (const auto* every = Member(object, "checksum_every"); every != nullptr && !every->is_null())
+	{
+		uint64_t value = 0;
+		if (!ReadUnsigned(object, "checksum_every", k_MostNumber, value))
+		{
+			return false;
+		}
+		start.checksumEvery = static_cast<uint32_t>(value);
+	}
 	if (const auto* scenario = Member(object, "scenario"); scenario != nullptr && !scenario->is_null())
 	{
 		if (!scenario->is_string() || scenario->get<std::string>().empty())
@@ -594,6 +603,10 @@ void WriteStart(const Start& start, Json& object)
 	if (start.timeLimit.has_value())
 	{
 		object["time_limit"] = *start.timeLimit;
+	}
+	if (start.checksumEvery.has_value())
+	{
+		object["checksum_every"] = *start.checksumEvery;
 	}
 	if (start.scenario.has_value())
 	{

@@ -442,8 +442,10 @@ public:
 	{
 		return _scriptFiles.Find(static_cast<game_socket::EditorScriptFile::Kind>(kind), hash);
 	}
-	/// The checksum of the server's world after a turn. It goes to every client.
+	/// The checksum of the server's world after a checked turn. It goes to every client.
 	void TurnChecksum(uint32_t turn, uint64_t checksum);
+	/// The server did a turn that has no checksum (checksum_interval). The capture of a desync can read the world at it.
+	void TurnDone(uint32_t turn);
 
 	[[nodiscard]] bool Started() const { return _started; }
 	/// The server ends its room before the start: each client gets the refusal with this word, and its socket closes. A

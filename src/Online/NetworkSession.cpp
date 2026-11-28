@@ -1571,20 +1571,27 @@ void NetworkSession::WorldLoaded(uint32_t turn)
 	_firstTurnFrom = _clock();
 }
 
-void NetworkSession::LocalChecksum(uint32_t turn, uint64_t checksum)
+void NetworkSession::LocalChecksum(uint32_t turn, std::optional<uint64_t> checksum)
 {
 	// The last checksum of a world that the server's world or a new start replaces is of no use to the server
 	if (_worldTurn.has_value() || _landOfRestartDue)
 	{
 		return;
 	}
-	if (_stream && _stream->IsOpen())
+	if (checksum.has_value())
 	{
-		_stream->SendChecksum(turn, checksum);
+		if (_stream && _stream->IsOpen())
+		{
+			_stream->SendChecksum(turn, *checksum);
+		}
+		_localChecksums[turn] = *checksum;
 	}
-	_localChecksums[turn] = checksum;
+	// The capture of a desync reads the world at its turn, which can be a turn with no checksum
 	Capture(turn);
-	Compare(turn);
+	if (checksum.has_value())
+	{
+		Compare(turn);
+	}
 }
 
 void NetworkSession::ServerChecksum(const turn_codec::TurnChecksum& checksum)

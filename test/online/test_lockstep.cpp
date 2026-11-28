@@ -34,6 +34,7 @@
 #include <spdlog/spdlog.h>
 
 #include "Commands/TurnCodec.h"
+#include "Common/ChecksumInterval.h"
 #include "Editor/EditorMindLoads.h"
 #include "Editor/EditorScriptFiles.h"
 #include "Editor/LandBrush.h"
@@ -280,7 +281,9 @@ struct Computer
 			const auto turn = world.turns;
 			const auto commands = session.TakeTurn(turn);
 			played.push_back(commands.size());
-			session.LocalChecksum(turn + 1, world.Play(turn, commands));
+			const auto checksum = world.Play(turn, commands);
+			session.LocalChecksum(turn + 1, checksum_interval::IsChecked(turn + 1, checksumEvery) ? std::optional(checksum)
+			                                                                                      : std::nullopt);
 		}
 		// After a resync the server's world comes: the computer loads it and goes on from its turn
 		if (auto state = session.TakeWorld(); state.has_value())
@@ -318,6 +321,8 @@ struct Computer
 	NetworkSession session;
 	FakeWorld world;
 	std::vector<size_t> played;
+	/// The turns between two checksums, as the start of the server gives them
+	uint32_t checksumEvery {1};
 	uint32_t loads {0};
 	/// The starts of the game again that the computer did
 	uint32_t restarts {0};
@@ -502,7 +507,7 @@ protected:
 			_serverWorld.scriptFileHere = [this](uint8_t kind, uint64_t hash) {
 				return !_host->EditorScriptFile(kind, hash).empty();
 			};
-			_host->TurnChecksum(turn + 1, _serverWorld.Play(turn, commands));
+			ServerChecksum(turn + 1, _serverWorld.Play(turn, commands));
 		}
 		for (auto* computer : computers)
 		{
@@ -569,7 +574,20 @@ protected:
 		ASSERT_TRUE(_host->HasTurn(_serverWorld.turns));
 		const auto turn = _serverWorld.turns;
 		const auto commands = _host->TakeTurn(turn);
-		_host->TurnChecksum(turn + 1, _serverWorld.Play(turn, commands));
+		ServerChecksum(turn + 1, _serverWorld.Play(turn, commands));
+	}
+
+	/// The end of a turn of the server: the checksum of a checked turn goes to the clients
+	void ServerChecksum(uint32_t turn, uint64_t checksum)
+	{
+		if (checksum_interval::IsChecked(turn, _checksumEvery))
+		{
+			_host->TurnChecksum(turn, checksum);
+		}
+		else
+		{
+			_host->TurnDone(turn);
+		}
 	}
 
 	/// The server stops with no warning. A new server continues the game from the room and the world of a snapshot, and
@@ -620,6 +638,8 @@ protected:
 	int _secrets {0};
 	/// The turns that the room of MakeHost keeps to send again
 	uint32_t _keptTurns {3200};
+	/// The turns between two checksums of the server
+	uint32_t _checksumEvery {1};
 	LoopbackSockets _network;
 	std::unique_ptr<LockstepHost> _host;
 	FakeWorld _serverWorld;
@@ -1755,6 +1775,35 @@ TEST_F(LockstepTest, TheHostTellsTheFirstTurnOfEachPart)
 	EXPECT_LT(parts.size(), _host->Seats()[0].compares.compared - _host->Seats()[0].compares.same);
 }
 
+// With an interval of 10 turns, the server and the client compare only the checksums of the checked turns. A part shows
+// at the first checked turn after it, and the server names that turn.
+TEST_F(LockstepTest, WithAnIntervalThePartShowsAtTheNextCheckedTurn)
+{
+	_checksumEvery = checksum_interval::k_PlayerBuild;
+	MakeHost(1);
+	GiveWorldState();
+	std::vector<std::pair<uint8_t, uint32_t>> parts;
+	_host->SetPartListener([&parts](uint8_t seat, uint32_t turn) { parts.emplace_back(seat, turn); });
+	Computer alice(_network, _now, "god:alice");
+	alice.checksumEvery = checksum_interval::k_PlayerBuild;
+	alice.world.partsAfter = 23;
+	Frames({&alice}, 200);
+	ASSERT_FALSE(parts.empty());
+	EXPECT_EQ(parts.front(), std::make_pair(uint8_t {0}, 30u));
+	ASSERT_FALSE(alice.desyncs.empty());
+	EXPECT_EQ(alice.desyncs.front().turn, 30u);
+	EXPECT_EQ(_host->Seats()[0].compares.firstDifferent, std::optional<uint32_t> {30});
+	// The client loads the server's world and stays in step, and it compared only the checked turns
+	EXPECT_EQ(alice.loads, 1u);
+	EXPECT_EQ(alice.session.GetState(), NetworkSession::State::Playing);
+	EXPECT_EQ(alice.world.hash, _serverWorld.hash);
+	const auto compares = alice.session.GetCompares();
+	EXPECT_EQ(compares.compared, compares.same + 1);
+	EXPECT_GT(compares.compared, 10u);
+	EXPECT_LE(compares.compared, _serverWorld.turns / checksum_interval::k_PlayerBuild + 1);
+	EXPECT_LE(_host->Seats()[0].compares.compared, _serverWorld.turns / checksum_interval::k_PlayerBuild + 1);
+}
+
 TEST_F(LockstepTest, AClientThatPartsLoadsTheWorldOfTheServerAndStaysInStep)
 {
 	MakeHost(1);
@@ -1902,6 +1951,75 @@ TEST_F(LockstepTest, TheServerCapturesTheFirstDesyncOfAGodEntityByEntity)
 	alice.saveWorld = [] { return std::vector<uint8_t> {4, 3, 2, 1}; };
 	alice.world.partsAfter = k_PartsAfter;
 	Frames({&alice}, 120);
+	std::string clientLines;
+	for (const auto& line : alice.session.Log().Lines())
+	{
+		clientLines += line + '\n';
+	}
+	ASSERT_EQ(records.size(), 1U) << clientLines;
+	const auto& record = records[0];
+	EXPECT_TRUE(record.missing.empty());
+	EXPECT_EQ(record.playerWorld, (std::vector<uint8_t> {4, 3, 2, 1}));
+	EXPECT_FALSE(record.serverWorld.empty());
+	ASSERT_TRUE(record.player.has_value());
+	ASSERT_FALSE(record.parts.empty());
+	EXPECT_EQ(record.parts[0].part, "Transform");
+	ASSERT_EQ(record.parts[0].differences.size(), 1U);
+	EXPECT_EQ(record.parts[0].differences[0].entity, 270U);
+	// After the capture the client loads the server's world
+	EXPECT_EQ(alice.loads, 1u);
+	EXPECT_TRUE(std::ranges::any_of(alice.session.Log().Lines(), [](const std::string& line) {
+		return line.find("The resync starts") != std::string::npos;
+	}));
+}
+
+// The capture of a desync reads the worlds at a turn that can have no checksum: it still works with an interval
+TEST_F(LockstepTest, TheCaptureWorksWithAnInterval)
+{
+	_checksumEvery = checksum_interval::k_PlayerBuild;
+	MakeHost(1);
+	GiveWorldState();
+	_host->SetPartsOfTurn([](uint32_t turn) {
+		return online::PartHashes {{"entities", 1}, {"Transform", 10 + turn}, {"synced seed", 7}};
+	});
+	const auto entities = [](uint64_t change) {
+		return [change](std::span<const std::string> names) {
+			std::vector<synced_state::PartEntities> parts;
+			for (const auto& name : names)
+			{
+				synced_state::PartEntities part {.part = name, .entities = {}};
+				for (uint32_t i = 0; i < 300; ++i)
+				{
+					part.entities.push_back(
+					    {.entity = i, .hash = i == 270 ? change : i + 1, .kind = "Villager", .position = {}});
+				}
+				parts.push_back(std::move(part));
+			}
+			return parts;
+		};
+	};
+	std::vector<server::CaptureRecord> records;
+	_host->SetCapture({.turn = 0,
+	                   .build = "b",
+	                   .land = "Land1.txt",
+	                   .landSha256 = {},
+	                   .map = {},
+	                   .seed = 1,
+	                   .data = 5,
+	                   .patch = {},
+	                   .language = {}},
+	                  entities(5), [&records](server::CaptureRecord record) { records.push_back(std::move(record)); });
+	Computer alice(_network, _now, "god:alice");
+	alice.checksumEvery = checksum_interval::k_PlayerBuild;
+	constexpr uint32_t k_PartsAfter = 23;
+	alice.parts = [](uint32_t turn) {
+		return online::PartHashes {
+		    {"entities", 1}, {"Transform", 10 + turn + (turn > k_PartsAfter ? 1 : 0)}, {"synced seed", 7}};
+	};
+	alice.entities = entities(6);
+	alice.saveWorld = [] { return std::vector<uint8_t> {4, 3, 2, 1}; };
+	alice.world.partsAfter = k_PartsAfter;
+	Frames({&alice}, 200);
 	std::string clientLines;
 	for (const auto& line : alice.session.Log().Lines())
 	{

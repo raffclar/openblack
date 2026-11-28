@@ -42,6 +42,7 @@
 #include "Common/DrawTrace.h"
 #endif
 #include "Commands/TurnCodec.h"
+#include "Common/ChecksumInterval.h"
 #include "Common/DesyncReports.h"
 #include "Common/GameRandom.h"
 #include "Common/MachineClock.h"
@@ -1507,6 +1508,7 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, const Play
 	    .aiSeed = settings.soak.aiSeed,
 	    .scenario = settings.scenario,
 	    .timeLimit = settings.timeLimit.value_or(game_end::k_DefaultTimeLimitMinutes),
+	    .checksumEvery = settings.checksumEvery,
 	    .gameId = settings.network.has_value() ? settings.network->gameId : std::string(),
 	    .conditions = {},
 	    .gods = {},
@@ -1779,19 +1781,35 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, const Play
 		}
 		return host.HasTurn(Locator::time::value().GetTurn()) ? ServerWorld::NetworkStep::Play : ServerWorld::NetworkStep::Wait;
 	});
+	// The server and every client hash the world at the same turns: the turns of the interval of the start
+	const auto checksumEvery = checksum_interval::OfStart(start.checksumEvery);
+	Locator::syncChecksumSystem::value().SetInterval(checksumEvery);
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The server and the clients compare the checksum of the world each {} turns",
+	                   checksumEvery);
 	Locator::syncChecksumSystem::value().SetTurnListener(
-	    [&host, onTurn, role = network.get(), game,
+	    [&host, onTurn, role = network.get(), game, checksumEvery,
 	     logChecksums = settings.logChecksums](const ecs::systems::SyncChecksumSystemInterface::TurnChecksum& turn) {
-		    if (logChecksums)
+		    if (turn.hashed)
 		    {
-			    SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", ChecksumLine(turn.turn, turn.checksum));
+			    if (logChecksums)
+			    {
+				    SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", ChecksumLine(turn.turn, turn.checksum));
+			    }
+			    if (onTurn)
+			    {
+				    onTurn(turn.turn, turn.checksum);
+			    }
 		    }
-		    if (onTurn)
+		    // Every client gets the checksum of the server's world at each checked turn. A tool can make a hash of the
+		    // other turns too, but no client compares them.
+		    if (turn.hashed && checksum_interval::IsChecked(turn.turn, checksumEvery))
 		    {
-			    onTurn(turn.turn, turn.checksum);
+			    host.TurnChecksum(turn.turn, turn.checksum);
 		    }
-		    // Every client gets the checksum of the server's world
-		    host.TurnChecksum(turn.turn, turn.checksum);
+		    else
+		    {
+			    host.TurnDone(turn.turn);
+		    }
 		    if (Locator::gameEndSystem::has_value() && Locator::gameEndSystem::value().IsDecided())
 		    {
 			    role->SendHostReport(turn.turn, true, HostConditionsOfWorld());
@@ -1991,6 +2009,7 @@ int RunWithDevices(const ServerSettings& settings, const std::atomic<bool>& stop
 	// network game
 	auto& checksums = Locator::syncChecksumSystem::value();
 	checksums.SetEnabled(true);
+	checksums.SetInterval(settings.checksumEvery);
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	if (settings.rowDumpPath.has_value() && !checksums.StartRowDump(*settings.rowDumpPath, settings.rowDump))
 	{
@@ -2003,6 +2022,10 @@ int RunWithDevices(const ServerSettings& settings, const std::atomic<bool>& stop
 #endif
 	checksums.SetTurnListener(
 	    [&onTurn, logChecksums = settings.logChecksums](const ecs::systems::SyncChecksumSystemInterface::TurnChecksum& turn) {
+		    if (!turn.hashed)
+		    {
+			    return;
+		    }
 		    if (logChecksums)
 		    {
 			    SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", ChecksumLine(turn.turn, turn.checksum));

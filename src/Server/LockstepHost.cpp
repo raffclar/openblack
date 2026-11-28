@@ -3505,6 +3505,14 @@ void LockstepHost::TurnChecksum(uint32_t turn, uint64_t checksum)
 	}
 }
 
+void LockstepHost::TurnDone(uint32_t turn)
+{
+	if (_capture)
+	{
+		_capture->TurnDone(turn);
+	}
+}
+
 void LockstepHost::CompareClient(uint8_t seat, uint32_t turn, uint64_t checksum)
 {
 	const auto own = _checksums.find(turn);

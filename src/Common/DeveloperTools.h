@@ -529,6 +529,7 @@ inline constexpr std::array k_ServerDeveloperOptions {
     DeveloperOption {.name = "row-dump-keep", .takesValue = true},
     DeveloperOption {.name = "world-states", .takesValue = true},
     DeveloperOption {.name = "world-state-turns", .takesValue = true},
+    DeveloperOption {.name = "checksum-every", .takesValue = true},
     DeveloperOption {.name = "commands", .takesValue = true},
     DeveloperOption {.name = "reload-at", .takesValue = true},
     DeveloperOption {.name = "test-commands"},
