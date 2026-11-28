@@ -46,6 +46,7 @@
 #include "ECS/Components/Workshop.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Creches.h"
+#include "ECS/FinishedBuildings.h"
 #include "ECS/FixedKinds.h"
 #include "ECS/GameEndConditions.h"
 #include "ECS/Graveyards.h"
@@ -359,6 +360,8 @@ void Finish(entt::entity building)
 {
 	auto& registry = Entities();
 	registry.Remove<BuildProgress>(building);
+	// The land under it is painted again
+	ecs::finished_buildings::Note(registry, building);
 	construction::CloseSite(building);
 	if (registry.AllOf<Temple>(building))
 	{
@@ -621,6 +624,8 @@ void construction::SetBuilt(entt::entity building, float built)
 		if (const auto progress = building_construction::SetBuilt(built); progress.finished)
 		{
 			registry.Remove<BuildProgress>(building);
+			// The land under it is painted again
+			ecs::finished_buildings::Note(registry, building);
 		}
 		else
 		{

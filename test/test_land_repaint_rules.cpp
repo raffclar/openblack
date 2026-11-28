@@ -100,3 +100,27 @@ TEST(LandRepaintRules, AModelThatBecomesReadyPaintsTheTwoPlaces)
 		EXPECT_EQ(land_repaint::PaintsOf(land_repaint::RepaintsOf(filing, k_NoFlag, 1), Change {.modelReady = true}), k_Both);
 	}
 }
+
+TEST(LandRepaintRules, ABuildingWhoseBuildingEndsPaintsItsPlace)
+{
+	// The paint occurs whatever the filing, also when the look of the building does not change
+	for (const auto filing : k_Filings)
+	{
+		const auto repaints = land_repaint::RepaintsOf(filing, k_NoFlag, 1);
+		EXPECT_EQ(land_repaint::PaintsOf(repaints, Change {.built = true}), (Paints {.oldPlace = false, .newPlace = true}));
+		EXPECT_EQ(land_repaint::PaintsOf(repaints, Change {.otherLook = true, .built = true}),
+		          (Paints {.oldPlace = false, .newPlace = true}));
+	}
+	// A building that went into other cells in the same update also paints its old place when it asks for it
+	EXPECT_EQ(land_repaint::PaintsOf(land_repaint::RepaintsOf(Filing::Outline, k_NoFlag, 2),
+	                                 Change {.filedAgain = true, .built = true}),
+	          k_Both);
+}
+
+TEST(LandRepaintRules, AShadowThatStartsOrStopsInTheSameFilingPaintsNothing)
+{
+	// A building that is not built again stops to cast with no paint. It starts to cast at the end of its building, and
+	// only that end paints.
+	const auto repaints = land_repaint::RepaintsOf(Filing::Outline, k_NoFlag, 1);
+	EXPECT_EQ(land_repaint::PaintsOf(repaints, Change {.otherLook = true}), k_None);
+}

@@ -347,6 +347,11 @@ public:
 
 	virtual void ConfigureView(graphics::RenderPass viewId, glm::u16vec2 resolution, uint32_t clearColor) const noexcept = 0;
 	virtual void Reset(glm::u16vec2 resolution) const noexcept = 0;
+	/// Gives the state of the window at each frame, also at a frame that draws nothing. The land's block textures lose
+	/// their pictures when the window becomes an icon or when the size of the window changes.
+	/// - size: the size of the window, in pixels
+	/// - minimised: the window is an icon
+	virtual void FollowWindow(glm::ivec2 size, bool minimised) noexcept = 0;
 	/// Fills the effects of the drawn copy for the next DrawScene, on the game's thread. It runs the steps that read the
 	/// world before the land's colour: the skins, the bones, the land's light, the particles' walks, and the corners and
 	/// the values that the effects draw. Call it once before each DrawScene, with the same description.

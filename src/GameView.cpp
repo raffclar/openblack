@@ -310,7 +310,9 @@ void Game::FollowWindowSize()
 	{
 		return;
 	}
-	const auto size = _windowSize.Follow(Locator::windowing::value().GetSize());
+	const auto& window = Locator::windowing::value();
+	Locator::rendererInterface::value().FollowWindow(window.GetSize(), window.IsMinimised());
+	const auto size = _windowSize.Follow(window.GetSize());
 	if (!size.has_value())
 	{
 		return;
