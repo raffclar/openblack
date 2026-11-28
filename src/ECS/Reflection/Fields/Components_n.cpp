@@ -26,5 +26,4 @@ void openblack::ecs::reflection::RegisterFields_Components_n(entt::meta_ctx& con
 {
 	Reflect<components::NeverFades> {context};
 	Reflect<components::NoLandShadow> {context};
-	Reflect<components::ModelCastsNoLandShadow> {context};
 }

@@ -49,6 +49,9 @@ SKIPPED = {
     # Held in the registry's context, not on entities
     "VillageLightFlames",
     "MapScriptGlobals",
+    # Tags that a load makes again from the model of the thing. A save does not keep them.
+    "RepaintsLandWhenFiled",
+    "ModelCastsNoLandShadow",
 }
 
 # Fields that mean something only in the run that set them, such as a handle of the audio device. The inspector reads
@@ -64,6 +67,8 @@ RUN_ONLY = {
     "CreatureArena": {"ring"},
     # The game does not save the mark of a town that a scaffold founded: a load gives the town its base reach again
     "Town": {"zeroBaseInfluence"},
+    # The count of the times that a thing went into the map cells. It has a meaning only in this run.
+    "MapCellResident": {"filings"},
     # Values, by their full names. The packed kinds of the regions come from the regions again after a load
     "openblack::creature_exploration::RegionMap": {"regionKinds"},
     # The mark of the contents of an animation has a meaning only for the marks of this run

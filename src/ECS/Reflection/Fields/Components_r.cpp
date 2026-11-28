@@ -13,7 +13,6 @@
 #include <span>
 #include <string_view>
 
-#include "ECS/Components/RepaintsLandWhenFiled.h"
 #include "ECS/Components/ReportedHand.h"
 #include "ECS/Components/ResourceLastTaken.h"
 #include "ECS/Components/ResourcePile.h"
@@ -39,7 +38,6 @@ static_assert(static_cast<size_t>(openblack::PlayerNames::_COUNT) == k_PlayerNam
 
 void openblack::ecs::reflection::RegisterFields_Components_r(entt::meta_ctx& context)
 {
-	Reflect<components::RepaintsLandWhenFiled>(context).Field<&components::RepaintsLandWhenFiled::afterFiling>("afterFiling");
 	Reflect<components::ReportedHand>(context)
 	    .Field<&components::ReportedHand::collidePoint>("collidePoint")
 	    .Field<&components::ReportedHand::handPoint>("handPoint")
