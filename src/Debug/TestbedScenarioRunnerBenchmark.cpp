@@ -50,11 +50,13 @@
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/StreetLantern.h"
+#include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Dances.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/BoatLaunchSystemInterface.h"
@@ -344,6 +346,17 @@ std::vector<std::pair<std::string, size_t>> Runner::EntityCounts() const
 		}
 		(post.temple == ownTemples.at(static_cast<size_t>(post.owner)) ? pickedOnOwn : pickedOnOther) += 1;
 	});
+	// The players with an own temple, the own temples that are the scenario's temple made last, and the temples of a
+	// player with no own temple
+	const auto own = ecs::own_temple::OfPlayers(registry, static_cast<size_t>(PlayerNames::_COUNT));
+	const auto withOwn = static_cast<size_t>(std::ranges::count_if(own, [](entt::entity e) { return e != entt::null; }));
+	const auto ownMadeLast = static_cast<size_t>(!_temples.empty() && std::ranges::find(own, _temples.back()) != own.end() &&
+	                                             _temples.back() != entt::null);
+	size_t templesWithNoOwn = 0;
+	registry.Each<const ecs::components::Temple>([&own, &templesWithNoOwn](const ecs::components::Temple& temple) {
+		const auto number = static_cast<size_t>(temple.owner);
+		templesWithNoOwn += number < own.size() && own.at(number) == entt::null ? 1 : 0;
+	});
 	return {
 	    {"placed", registry.Size<Transform>()},
 	    {"creatures", registry.Size<Creature>()},
@@ -364,6 +377,9 @@ std::vector<std::pair<std::string, size_t>> Runner::EntityCounts() const
 	    {"hung leash posts", hungPosts},
 	    {"picked aggression leashes on the own temple", pickedOnOwn},
 	    {"picked aggression leashes on other temples", pickedOnOther},
+	    {"players with an own temple", withOwn},
+	    {"own temples made last", ownMadeLast},
+	    {"temples of players with no own temple", templesWithNoOwn},
 	};
 }
 

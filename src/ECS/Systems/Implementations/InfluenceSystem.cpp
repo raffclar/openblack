@@ -47,6 +47,7 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/InfluenceRules.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerColour.h"
 #include "ECS/PlayerRelations.h"
 #include "ECS/PlayerTowns.h"
@@ -171,31 +172,23 @@ float TownBaseInfluence()
 	return land != 0 ? ForLand(info.storyInfluence, info.maxForTimeWillWorkUntil, land) : info.influence;
 }
 
-/// The first temple of each player, which is their citadel
+/// The citadel of each player: the own temple of the player, none for a player with no own temple
 std::array<entt::entity, player_slots::k_PlayerNumbers> Citadels()
 {
 	std::array<entt::entity, player_slots::k_PlayerNumbers> citadels {};
-	citadels.fill(entt::null);
-	Locator::entitiesRegistry::value().Each<const Temple>([&citadels](entt::entity entity, const Temple& temple) {
-		const auto index = static_cast<size_t>(temple.owner);
-		if (index < citadels.size() && citadels.at(index) == entt::null)
-		{
-			citadels.at(index) = entity;
-		}
-	});
+	const auto own = ecs::own_temple::OfPlayers(Locator::entitiesRegistry::value(), citadels.size());
+	std::ranges::copy(own, citadels.begin());
 	return citadels;
 }
 
-/// The citadel of one player: the first temple of the player, as Citadels finds it, or none
+/// The citadel of one player: the own temple of the player, or none
 entt::entity CitadelOf(PlayerNames player)
 {
 	if (static_cast<size_t>(player) >= player_slots::k_PlayerNumbers)
 	{
 		return entt::null;
 	}
-	return Locator::entitiesRegistry::value()
-	    .FindFirst<const Temple>([player](entt::entity, const Temple& temple) { return temple.owner == player; })
-	    .value_or(entt::null);
+	return ecs::own_temple::Of(Locator::entitiesRegistry::value(), player);
 }
 
 /// The reach of a citadel's heart for the land that is played now: the size of the heart times the influence of a heart

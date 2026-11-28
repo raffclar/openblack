@@ -75,7 +75,8 @@ struct Player
 	uint32_t windResistance {0};
 	Miracles miracles;
 	/// The player's own temple: the temple that the player got last. When this temple goes, the player has no own temple
-	/// until the player gets a new temple, also when an older temple stands. Only this temple picks the leash that goes on.
+	/// until the player gets a new temple, also when an older temple stands. The rules of the player's temple use only
+	/// this temple (see own_temple).
 	entt::entity temple {entt::null};
 
 	/// Each player's colour, 0xAARRGGBB, by player number; the neutral player's is black

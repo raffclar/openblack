@@ -40,6 +40,7 @@
 #include "ECS/Components/WorshipChants.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Dances.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFind.h"
 #include "ECS/Systems/Implementations/ObjectMeasures.h"
@@ -243,6 +244,15 @@ struct Fixture
 		const auto entity = registry.Create();
 		registry.Assign<Transform>(entity, position, glm::mat3(1.0f), glm::vec3(1.0f));
 		registry.Assign<components::Temple>(entity, owner);
+		// As a new temple does, it becomes the own temple of its player
+		bool hasPlayer = false;
+		registry.Each<const components::Player>(
+		    [owner, &hasPlayer](const components::Player& player) { hasPlayer = hasPlayer || player.name == owner; });
+		if (!hasPlayer)
+		{
+			registry.Assign<components::Player>(registry.Create(), components::Player {.name = owner});
+		}
+		ecs::own_temple::Link(registry, entity, owner);
 		return entity;
 	}
 
@@ -453,8 +463,8 @@ TEST(WorshipSiteSystem, AStandingTempleGivesItsPlayersTownsTheirTribesSitesToBui
 	EXPECT_EQ(f.registry.Get<const Mesh>(norseSite).id, 1u);
 }
 
-// The temples of all the players from one walk are the temples that TempleOf gives for each player: the first temple
-// made for the player, none for a player without one or with a temple that has no worship yet
+// The temples of all the players from one walk are the temples that TempleOf gives for each player: the own temple of
+// the player, which is the temple made last, none for a player without one or with a temple that has no worship yet
 TEST(WorshipSiteSystem, TheTemplesOfThePlayersAreTheTempleOfEachPlayer)
 {
 	Fixture f;
@@ -473,7 +483,7 @@ TEST(WorshipSiteSystem, TheTemplesOfThePlayersAreTheTempleOfEachPlayer)
 	{
 		EXPECT_EQ(temples[player], f.system->TempleOf(static_cast<PlayerNames>(player)));
 	}
-	EXPECT_EQ(temples[static_cast<size_t>(PlayerNames::PLAYER_TWO)], first);
+	EXPECT_EQ(temples[static_cast<size_t>(PlayerNames::PLAYER_TWO)], second);
 	EXPECT_EQ(temples[static_cast<size_t>(PlayerNames::PLAYER_ONE)], other);
 	EXPECT_TRUE(temples[static_cast<size_t>(PlayerNames::PLAYER_THREE)] == entt::null);
 	// A shorter list leaves out the later players

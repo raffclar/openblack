@@ -148,6 +148,7 @@
 #include "ECS/CreatureNaming.h"
 #include "ECS/FixedKinds.h"
 #include "ECS/LearningMarker.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
 #include "ECS/ReportedCamera.h"
@@ -197,35 +198,27 @@ constexpr float k_TurnsPerSecond = 1.0f / k_TurnSeconds;
 constexpr float k_HeightOfSizeOne = 15.0f;
 
 /// Where the altar stands of the worship site that a creature of the player takes a sacrifice to: the site in the first
-/// place around the player's temple that has a site. None when the player has no temple, or the temple has no site.
+/// place around the player's own temple that has a site. None when the player has no own temple, or the temple has no
+/// site.
 std::optional<glm::vec3> SacrificeAltarOf(const ecs::Registry& registry, PlayerNames player)
 {
-	// The search stops at the first temple that gives an altar
-	std::optional<glm::vec3> altar;
-	[[maybe_unused]] const auto found = registry.FindFirst<const Temple, const CitadelWorship>(
-	    [&](entt::entity, const Temple& temple, const CitadelWorship& worship) {
-		    if (temple.owner != player)
-		    {
-			    return false;
-		    }
-		    std::array<bool, CitadelWorship::k_Places> placeHasSite {};
-		    std::ranges::transform(worship.sites, placeHasSite.begin(),
-		                           [&registry](entt::entity site) { return site != entt::null && registry.Valid(site); });
-		    const auto place = creature_sacrifice::SitePlace(placeHasSite);
-		    if (!place.has_value())
-		    {
-			    return false;
-		    }
-		    const auto* site = registry.TryGet<const WorshipSite>(worship.sites.at(*place));
-		    const auto* at =
-		        site != nullptr && registry.Valid(site->altar) ? registry.TryGet<const Transform>(site->altar) : nullptr;
-		    if (at != nullptr)
-		    {
-			    altar = at->position;
-		    }
-		    return altar.has_value();
-	    });
-	return altar;
+	const auto temple = ecs::own_temple::Of(registry, player);
+	const auto* worship = temple != entt::null ? registry.TryGet<const CitadelWorship>(temple) : nullptr;
+	if (worship == nullptr)
+	{
+		return std::nullopt;
+	}
+	std::array<bool, CitadelWorship::k_Places> placeHasSite {};
+	std::ranges::transform(worship->sites, placeHasSite.begin(),
+	                       [&registry](entt::entity site) { return site != entt::null && registry.Valid(site); });
+	const auto place = creature_sacrifice::SitePlace(placeHasSite);
+	if (!place.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto* site = registry.TryGet<const WorshipSite>(worship->sites.at(*place));
+	const auto* at = site != nullptr && registry.Valid(site->altar) ? registry.TryGet<const Transform>(site->altar) : nullptr;
+	return at != nullptr ? std::optional(at->position) : std::nullopt;
 }
 
 /// The storage pit of the nearest town of a player to a place, by the distance across the land. The towns come in the
@@ -463,13 +456,11 @@ void CreatureMindSystem::SituateHome(entt::entity creature, creature_plan_action
 	{
 		situation.homeCellDistance = creature_plan_actions::HomeCellDistance(map_coords::FromMetres(situation.position), *home);
 	}
-	// The heart of its player's temple is the temple itself, on the ground. The first temple of its player counts.
-	const auto temple = situation.templeHeart.has_value()
+	// The heart of its player's temple is the temple itself, on the ground. Only the own temple of its player counts.
+	const auto own = ecs::own_temple::Of(registry, body->owner);
+	const auto temple = situation.templeHeart.has_value() || own == entt::null || !registry.AllOf<Transform>(own)
 	                        ? std::nullopt
-	                        : registry.FindFirst<const Temple, const Transform>(
-	                              [owner = body->owner](entt::entity, const Temple& building, const Transform&) {
-		                              return building.owner == owner;
-	                              });
+	                        : std::optional(own);
 	if (temple.has_value())
 	{
 		const auto& place = registry.Get<const Transform>(*temple);
@@ -522,12 +513,11 @@ creature_mind::HangAroundPlaces CreatureMindSystem::HangAroundPlacesOf(entt::ent
 	}
 	if (body != nullptr)
 	{
-		// The first temple of its player. The search stops there.
-		const auto temple = registry.FindFirst<const Temple, const Transform>(
-		    [owner = body->owner](entt::entity, const Temple& each, const Transform&) { return each.owner == owner; });
-		if (temple.has_value())
+		// The own temple of its player
+		const auto temple = ecs::own_temple::Of(registry, body->owner);
+		if (const auto* at = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr; at != nullptr)
 		{
-			places.temple = onGround(registry.Get<const Transform>(*temple).position);
+			places.temple = onGround(at->position);
 		}
 	}
 	return places;

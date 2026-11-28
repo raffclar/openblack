@@ -89,6 +89,7 @@
 #include "ECS/DanceRules.h"
 #include "ECS/Dances.h"
 #include "ECS/DiscipleRules.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
@@ -970,18 +971,11 @@ void GetSacrificeTotal() // 449 GET_SACRIFICE_TOTAL
 	Pushf(chants != nullptr ? chants->sacrificed : 0.0f);
 }
 
-/// A player's temple, the earliest made when there are several, none when the player has none
+/// The own temple of a player while it stands, none when the player has none
 std::optional<entt::entity> PlayersTemple(PlayerNames player)
 {
-	std::optional<entt::entity> found;
-	Locator::entitiesRegistry::value().Each<const ecs::components::Temple>(
-	    [player, &found](entt::entity entity, const ecs::components::Temple& temple) {
-		    if (temple.owner == player && (!found.has_value() || entity < *found))
-		    {
-			    found = entity;
-		    }
-	    });
-	return found;
+	const auto temple = ecs::own_temple::Of(Locator::entitiesRegistry::value(), player);
+	return temple != entt::null ? std::optional(temple) : std::nullopt;
 }
 
 void GetTemplePosition() // 451 GET_TEMPLE_POSITION
