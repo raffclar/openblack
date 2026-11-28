@@ -25,6 +25,7 @@
 #include "ECS/ComputerPlayerPersonality.h"
 #include "ECS/ComputerPlayerStart.h"
 #include "ECS/PlayerMiracles.h"
+#include "ECS/Systems/CreatureArtSystemInterface.h"
 
 using namespace openblack;
 using namespace openblack::computer_player;
@@ -313,6 +314,104 @@ TEST(ComputerPlayerStart, TheSpeciesNumberZeroIsTheApe)
 {
 	EXPECT_EQ(SpeciesFor(0), CreatureType::GiantApe);
 	EXPECT_EQ(SpeciesFor(16), CreatureType::Gorilla);
+}
+
+namespace
+{
+
+/// An art system that keeps the species that the start asks for
+class FakeArt final: public ecs::systems::CreatureArtSystemInterface
+{
+public:
+	void HoldSpecies(CreatureType /*species*/) override {}
+	void HoldSkinFile(CreatureType /*species*/, creature::CreatureBody::Appearance /*look*/, entt::id_type /*file*/) override {}
+	void AskFor(CreatureType species) override { asked.push_back(species); }
+	void AskForWorld() override {}
+	void Update() override {}
+	[[nodiscard]] size_t TakeSkinsToPrepare() override { return 0; }
+
+	std::vector<CreatureType> asked;
+};
+
+/// A skirmish where the second player has a temple and a pen but no creature
+FakeWorld SkirmishWithTempleAndPen()
+{
+	FakeWorld world;
+	world.temples = {{PlayerNames::PLAYER_TWO, true}};
+	world.pens = {{PlayerNames::PLAYER_TWO, glm::vec3(0.0f)}};
+	return world;
+}
+
+} // namespace
+
+TEST(ComputerPlayerStart, TheSpeciesChoicesAreTheSeventeenSpeciesInTheOrderOfTheRoll)
+{
+	const auto choices = SpeciesChoices();
+	ASSERT_EQ(choices.size(), k_SpeciesChoices);
+	for (uint32_t roll = 0; roll < k_SpeciesChoices; ++roll)
+	{
+		EXPECT_EQ(choices.at(roll), SpeciesFor(roll));
+	}
+	// Each species of the game is a choice one time
+	auto sorted = std::vector(choices.begin(), choices.end());
+	std::ranges::sort(sorted);
+	EXPECT_EQ(std::ranges::adjacent_find(sorted), sorted.end());
+	EXPECT_EQ(std::ranges::find(sorted, CreatureType::Unknown), sorted.end());
+}
+
+TEST(ComputerPlayerStart, AGodThatWillGetACreatureAsksForTheArtOfEachSpeciesChoice)
+{
+	auto world = SkirmishWithTempleAndPen();
+	const auto mind = SwitchedOnLikeThePerson();
+	FakeArt art;
+	EXPECT_TRUE(WillGetCreature(world, PlayerNames::PLAYER_TWO, mind));
+	EXPECT_TRUE(AskForCreatureChoices(world, PlayerNames::PLAYER_TWO, mind, art));
+	const auto choices = SpeciesChoices();
+	EXPECT_EQ(art.asked, std::vector(choices.begin(), choices.end()));
+	// The question takes no random value and makes no creature, so the choice of the start stays the same
+	EXPECT_TRUE(world.rangesAsked.empty());
+	EXPECT_TRUE(world.made.empty());
+}
+
+TEST(ComputerPlayerStart, TheArtOfTheChoicesHasTheSpeciesThatTheStartMakes)
+{
+	auto world = SkirmishWithTempleAndPen();
+	auto mind = SwitchedOnLikeThePerson();
+	FakeArt art;
+	ASSERT_TRUE(AskForCreatureChoices(world, PlayerNames::PLAYER_TWO, mind, art));
+	for (uint32_t roll = 0; roll < k_SpeciesChoices; ++roll)
+	{
+		auto each = SkirmishWithTempleAndPen();
+		each.roll = roll;
+		auto eachMind = SwitchedOnLikeThePerson();
+		Start(each, PlayerNames::PLAYER_TWO, eachMind);
+		ASSERT_EQ(each.made.size(), 1);
+		EXPECT_NE(std::ranges::find(art.asked, each.made[0].first), art.asked.end());
+	}
+}
+
+TEST(ComputerPlayerStart, AGodThatWillGetNoCreatureAsksForNoArt)
+{
+	FakeArt art;
+	// The mind started on the land already
+	auto started = SkirmishWithTempleAndPen();
+	auto mind = SwitchedOnLikeThePerson();
+	Start(started, PlayerNames::PLAYER_TWO, mind);
+	EXPECT_FALSE(AskForCreatureChoices(started, PlayerNames::PLAYER_TWO, mind, art));
+	// The player has a creature
+	auto withCreature = SkirmishWithTempleAndPen();
+	withCreature.creatures = {{PlayerNames::PLAYER_TWO, k_GodsCreature}};
+	EXPECT_FALSE(AskForCreatureChoices(withCreature, PlayerNames::PLAYER_TWO, SwitchedOnLikeThePerson(), art));
+	// A land of the story, a network game, or a player with no temple
+	auto story = SkirmishWithTempleAndPen();
+	story.skirmish = false;
+	EXPECT_FALSE(AskForCreatureChoices(story, PlayerNames::PLAYER_TWO, SwitchedOnLikeThePerson(), art));
+	auto network = SkirmishWithTempleAndPen();
+	network.network = true;
+	EXPECT_FALSE(AskForCreatureChoices(network, PlayerNames::PLAYER_TWO, SwitchedOnLikeThePerson(), art));
+	const FakeWorld noTemple;
+	EXPECT_FALSE(AskForCreatureChoices(noTemple, PlayerNames::PLAYER_TWO, SwitchedOnLikeThePerson(), art));
+	EXPECT_TRUE(art.asked.empty());
 }
 
 namespace

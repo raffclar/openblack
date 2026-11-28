@@ -27,6 +27,11 @@
 #include "Enums.h"
 #include "PlayerSlots.h"
 
+namespace openblack::ecs::systems
+{
+class CreatureArtSystemInterface;
+} // namespace openblack::ecs::systems
+
 /// The rules of a computer player's start on a land: the creature it gets when it has none, the size of its creature and
 /// the miracles that its creature knows.
 namespace openblack::computer_player
@@ -177,6 +182,19 @@ public:
 /// 2. When the god has a creature, the game takes a second random alignment for the creature.
 void Start(World& world, PlayerNames player, ecs::components::ComputerPlayer& state,
            std::optional<uint32_t> aiSeed = std::nullopt, StartAlignment alignment = StartAlignment::Vanilla);
+
+/// The species that the start chooses from for the creature, in the order of the random values
+[[nodiscard]] std::array<CreatureType, k_SpeciesChoices> SpeciesChoices();
+
+/// The start of the mind will make a creature of a random species for the player: the mind did not start on the land
+/// yet, and the facts of the land give the player a creature now
+[[nodiscard]] bool WillGetCreature(const World& world, PlayerNames player, const ecs::components::ComputerPlayer& state);
+
+/// The start chooses the species and makes the creature in the same turn. The game then reads the animations and the
+/// base mesh of the species at once. Thus, when the start will make a creature for the player, this asks the art
+/// system for the art of each species that the start can choose. Gives true when it asked.
+bool AskForCreatureChoices(const World& world, PlayerNames player, const ecs::components::ComputerPlayer& state,
+                           ecs::systems::CreatureArtSystemInterface& art);
 
 /// The number of species that the start of a network game chooses from for the creature of a slot with no player, by
 /// the species number from 0

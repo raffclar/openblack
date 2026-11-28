@@ -22,6 +22,7 @@
 #include "ECS/ComputerHand.h"
 #include "ECS/ComputerPlayerPersonality.h"
 #include "ECS/PlayerMiracles.h"
+#include "ECS/Systems/CreatureArtSystemInterface.h"
 
 namespace openblack::computer_player
 {
@@ -181,6 +182,35 @@ void Start(World& world, PlayerNames player, ecs::components::ComputerPlayer& st
 	{
 		world.StartCreatureAt(*creature, AlignmentOfDraw(world.GameFloatRand(k_AlignmentDrawRange)));
 	}
+}
+
+std::array<CreatureType, k_SpeciesChoices> SpeciesChoices()
+{
+	std::array<CreatureType, k_SpeciesChoices> choices {};
+	for (uint32_t roll = 0; roll < k_SpeciesChoices; ++roll)
+	{
+		choices.at(roll) = SpeciesFor(roll);
+	}
+	return choices;
+}
+
+bool WillGetCreature(const World& world, PlayerNames player, const ecs::components::ComputerPlayer& state)
+{
+	return !state.started && GetsCreature(FactsOf(world, player));
+}
+
+bool AskForCreatureChoices(const World& world, PlayerNames player, const ecs::components::ComputerPlayer& state,
+                           ecs::systems::CreatureArtSystemInterface& art)
+{
+	if (!WillGetCreature(world, player, state))
+	{
+		return false;
+	}
+	for (const auto species : SpeciesChoices())
+	{
+		art.AskFor(species);
+	}
+	return true;
 }
 
 bool DrawsAlignment(StartAlignment alignment, const StartFacts& facts)
