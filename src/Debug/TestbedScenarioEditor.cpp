@@ -569,6 +569,34 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "editor.generated_high_mountains_temple_map",
+	    .name = "The high mountains of a generated land on the temple's map",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the land of seed 42 and the game loads it. After five "
+	                   "more seconds, the player goes into the main room of the temple.",
+	    .expected = "The map over the pool of the main room shows the island in relief. The highest summits stand high "
+	                "above the low land, as high in proportion as they are on the land itself.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 42, .object = k_BigIsland},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 5.0f, .value = static_cast<size_t>(TempleRoom::Main)}},
+	});
+
+	all.push_back({
+	    .id = "editor.land_one_temple_map",
+	    .name = "The first land on the temple's map",
+	    .facet = Facet::Editor,
+	    .description = "The first land of the story loads at noon with the clock stopped. After two seconds, the player "
+	                   "goes into the main room of the temple.",
+	    .expected = "The map over the pool of the main room shows the first land in relief, as the game shows it. Its "
+	                "hills are low, and the coast fades into the pool.",
+	    .environment =
+	        {.land = Land::Story, .storyLand = "Land1.txt", .hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 2.0f, .value = static_cast<size_t>(TempleRoom::Main)}},
+	});
+
+	all.push_back({
 	    .id = "editor.generated_story_island",
 	    .name = "A generated land of the size of a land of the story",
 	    .facet = Facet::Editor,
