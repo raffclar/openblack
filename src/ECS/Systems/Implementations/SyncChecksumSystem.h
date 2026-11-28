@@ -14,6 +14,7 @@
 #endif
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <memory>
@@ -48,6 +49,8 @@ public:
 	void ProcessTurn() override;
 	void SetEnabled(bool enabled) override { _enabled = enabled; }
 	[[nodiscard]] bool IsEnabled() const override { return _enabled; }
+	void SetInterval(uint32_t every) override { _interval = std::max(every, 1U); }
+	[[nodiscard]] uint32_t GetInterval() const override { return _interval; }
 	void SetDump(uint32_t turn, std::vector<std::string> components) override
 	{
 		_dumpTurn = turn;
@@ -110,6 +113,8 @@ private:
 	/// The rows of the last checksum, so that the next checksum mixes again only the rows that changed
 	ecs::reflection::HashMemo _memo;
 	bool _enabled {false};
+	/// The turns between two checksums
+	uint32_t _interval {1};
 	bool _keepParts {false};
 	bool _byField {false};
 	std::optional<uint32_t> _dumpTurn;

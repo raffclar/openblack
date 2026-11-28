@@ -31,6 +31,7 @@
 #include "3D/PlayersSymbols.h"
 #include "Commands/TurnCodec.h"
 #include "Common/BuildVersion.h"
+#include "Common/ChecksumInterval.h"
 #include "Common/GameRandom.h"
 #include "Common/RandomNumberManager.h"
 #include "ECS/EntityHashes.h"
@@ -399,14 +400,16 @@ void NetworkGameSystem::Attach()
 	auto& checksums = Locator::syncChecksumSystem::value();
 	checksums.SetEnabled(true);
 	// A tool's file of the checksums (--sim-checksums) keeps getting them, to find the part where a client parts
-	checksums.SetTurnListener(
-	    [session = _session.get(), tool = checksums.GetTurnListener()](const SyncChecksumSystemInterface::TurnChecksum& turn) {
-		    session->LocalChecksum(turn.turn, turn.checksum);
-		    if (tool)
-		    {
-			    tool(turn);
-		    }
-	    });
+	checksums.SetTurnListener([session = _session.get(), tool = checksums.GetTurnListener(),
+	                           &checksums](const SyncChecksumSystemInterface::TurnChecksum& turn) {
+		// The session compares only the checksums of the checked turns. A tool can make a hash of each turn.
+		const bool checked = turn.hashed && checksum_interval::IsChecked(turn.turn, checksums.GetInterval());
+		session->LocalChecksum(turn.turn, checked ? std::optional(turn.checksum) : std::nullopt);
+		if (tool)
+		{
+			tool(turn);
+		}
+	});
 }
 
 void NetworkGameSystem::SetPlaysForClan(bool playsForClan)
@@ -523,7 +526,9 @@ void NetworkGameSystem::EndNetworkGame()
 	}
 	if (Locator::syncChecksumSystem::has_value())
 	{
+		// A game alone hashes each turn for the tools again
 		Locator::syncChecksumSystem::value().SetEnabled(false);
+		Locator::syncChecksumSystem::value().SetInterval(1);
 	}
 }
 

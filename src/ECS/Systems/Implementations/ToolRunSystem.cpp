@@ -106,6 +106,11 @@ void ToolRunSystem::StartSimulationLogs()
 				checksums.SetDump(_simulation->checksumDump->first, _simulation->checksumDump->second);
 			}
 			checksums.SetTurnListener([log = _checksumLog.get()](const SyncChecksumSystemInterface::TurnChecksum& turn) {
+				// A turn between two checked turns of a network game has no checksum to write
+				if (!turn.hashed)
+				{
+					return;
+				}
 				log->Write(turn.turn, turn.checksum, turn.parts, turn.unregistered);
 				if (!turn.dump.empty())
 				{
