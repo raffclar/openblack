@@ -35,6 +35,7 @@
 #include "ECS/Components/GroundPrint.h"
 #include "ECS/Components/MapCellResident.h"
 #include "ECS/Components/Mesh.h"
+#include "ECS/Components/RepaintsLandWhenFiled.h"
 #include "ECS/Components/Stream.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/LandFootprintRules.h"
@@ -97,9 +98,9 @@ constexpr size_t k_LeastThingsToShare = 4096;
 } // namespace
 
 /// The registry keeps its component stores in a list that grows when the registry gets the first component of a kind.
-/// The draw can do that on the game's thread. Thus the search thread must not look in that list while the draw
+/// The fill can do that on the game's thread. Thus the search thread must not look in that list while the fill
 /// continues. A store stays at the same place while the registry exists, thus the search reads the stores that the
-/// game's thread found before the search started. A store that did not exist then holds no component during the draw.
+/// game's thread found before the search started. A store that did not exist then holds no component during the fill.
 struct LandFootprints::ThingStores
 {
 	explicit ThingStores(const ecs::Registry& source)
@@ -113,7 +114,9 @@ struct LandFootprints::ThingStores
 	const ecs::Registry* registry;
 	/// The things filed in the map's cells that have a model and a transform
 	decltype(std::declval<const entt::registry&>().view<const MapCellResident, const MeshComponent, const Transform>()) filed;
-	ecs::ComponentLookups<MeshComponent, MapCellResident, ecs::components::DeadTree, ecs::components::Flowers> things;
+	ecs::ComponentLookups<MeshComponent, MapCellResident, ecs::components::DeadTree, ecs::components::Flowers,
+	                      ecs::components::RepaintsLandWhenFiled>
+	    things;
 	ecs::placed_turn::TurnLookups turns;
 };
 
@@ -169,6 +172,7 @@ const L3DMesh::Footprint* LandFootprints::FootprintOf(entt::id_type mesh)
 
 void LandFootprints::Reset(size_t blockCount)
 {
+	_lookAtAll = true;
 	_known.clear();
 	_looks.clear();
 	_rivers.clear();
@@ -184,6 +188,8 @@ void LandFootprints::Reset(size_t blockCount)
 	_blockThings.assign(blockCount, {});
 	_ownTexels.clear();
 	_painted.assign(blockCount, false);
+	_stale.assign(blockCount, false);
+	_paintedElsewhere.clear();
 	_blockAt.clear();
 	const auto& blocks = Locator::terrainSystem::value().GetBlocks();
 	for (size_t i = 0; i < blocks.size(); ++i)
@@ -255,10 +261,21 @@ const LandFootprints::KnownLook* LandFootprints::LookOf(entt::entity entity) con
 	return index < _looks.size() && _looks[index].entity == entity ? &_looks[index] : nullptr;
 }
 
-bool LandFootprints::SameLook(const KnownLook& look, entt::id_type mesh, const std::vector<uint32_t>& cells,
+bool LandFootprints::SameLook(const KnownLook& look, entt::id_type mesh, const MapCellResident& resident,
                               const Transform& transform) const
 {
-	if (look.mesh != mesh || look.cellCount != cells.size() || !SameTransform(look.transform, transform))
+	return SameTransform(look.transform, transform) && SameFiling(look, mesh, resident);
+}
+
+bool LandFootprints::SameFiling(const KnownLook& look, entt::id_type mesh, const MapCellResident& resident) const
+{
+	return look.mesh == mesh && SameCells(look, resident);
+}
+
+bool LandFootprints::SameCells(const KnownLook& look, const MapCellResident& resident) const
+{
+	const auto& cells = resident.cells;
+	if (look.filings != resident.filings || look.cellCount != cells.size())
 	{
 		return false;
 	}
@@ -268,6 +285,56 @@ bool LandFootprints::SameLook(const KnownLook& look, entt::id_type mesh, const s
 		return true;
 	}
 	return look.firstCell == cells.front() && (cells.size() == 1 || _known.get(look.entity).cells == cells);
+}
+
+void LandFootprints::MarkStale(const Known& known)
+{
+	for (int x = known.lowBlock.x; x <= known.highBlock.x; ++x)
+	{
+		for (int z = known.lowBlock.y; z <= known.highBlock.y; ++z)
+		{
+			if (const auto found = _blockAt.find(std::pair(x, z)); found != _blockAt.end())
+			{
+				_stale.at(found->second) = true;
+			}
+		}
+	}
+}
+
+void LandFootprints::TakeOff(entt::entity entity)
+{
+	const auto& look = _looks[static_cast<size_t>(entt::to_entity(entity))];
+	const auto& known = _known.get(entity);
+	if (ecs::land_repaint::RepaintsOf(look.filing, look.flag, look.filings).comingOut)
+	{
+		MarkThing(entity, known);
+	}
+	else
+	{
+		MarkStale(known);
+	}
+	Forget(entity);
+}
+
+void LandFootprints::PaintedElsewhere(std::span<const glm::ivec2> blocks)
+{
+	for (const auto block : blocks)
+	{
+		_paintedElsewhere.emplace(block.x, block.y);
+	}
+}
+
+void LandFootprints::TakePaintedElsewhere()
+{
+	for (const auto& [x, z] : std::exchange(_paintedElsewhere, {}))
+	{
+		const auto found = _blockAt.find(std::pair(x, z));
+		if (found != _blockAt.end() && found->second < _stale.size() && _stale[found->second])
+		{
+			_dirty.insert(found->second);
+			_wholeDirty.insert(found->second);
+		}
+	}
 }
 
 size_t LandFootprints::Shares(size_t count)
@@ -288,7 +355,136 @@ void LandFootprints::ForShares(size_t count, const std::function<void(size_t sha
 	});
 }
 
-void LandFootprints::FindChangedThings(const ThingStores& stores)
+void LandFootprints::LookAt(const ThingStores& stores, uint32_t search, entt::entity entity, const MapCellResident& resident,
+                            const MeshComponent& mesh, const Transform& transform)
+{
+	const auto* footprint = FootprintOf(mesh.id);
+	// The registry can give the number of a removed thing to a new thing. The removed thing is not on the map now.
+	const auto index = static_cast<size_t>(entt::to_entity(entity));
+	if (const auto held = index < _looks.size() ? _looks[index].entity : entt::entity {entt::null};
+	    held != entt::null && held != entity)
+	{
+		TakeOff(held);
+	}
+	const auto filing = ecs::land_repaint::FilingOf(resident);
+	const auto* flagged = stores.things.TryGet<ecs::components::RepaintsLandWhenFiled>(entity);
+	const auto flag =
+	    flagged != nullptr ? std::optional(ecs::land_repaint::Flag {.afterFiling = flagged->afterFiling}) : std::nullopt;
+	const auto repaints = ecs::land_repaint::RepaintsOf(filing, flag, resident.filings);
+	// A new thing paints its blocks if it asks for a paint as it goes into the cells
+	bool paintNow = repaints.goingIn;
+	if (_known.contains(entity))
+	{
+		auto& look = _looks[index];
+		const ecs::land_repaint::Change change {
+		    .filedAgain = !SameCells(look, resident),
+		    .moved = look.transform.position != transform.position || look.transform.rotation != transform.rotation,
+		    .resized = look.transform.scale != transform.scale,
+		    .otherLook = look.mesh != mesh.id || footprint == nullptr,
+		};
+		if (!change.filedAgain && !change.moved && !change.resized && !change.otherLook)
+		{
+			look.seen = search;
+			return;
+		}
+		// The blocks that the game does not paint keep the old footprint until a paint for another cause
+		const auto paints = ecs::land_repaint::PaintsOf(repaints, change);
+		if (paints.oldPlace)
+		{
+			MarkThing(entity, _known.get(entity));
+		}
+		else
+		{
+			MarkStale(_known.get(entity));
+		}
+		Forget(entity);
+		paintNow = paints.newPlace;
+	}
+	if (footprint == nullptr)
+	{
+		return;
+	}
+	const auto placement = PlacementFor(stores.turns, entity, transform);
+	const auto bounds = land_footprints::GroundBounds(footprint->triangles, placement);
+	const auto [lowBlock, highBlock] = BlocksOf(bounds);
+	Known known {
+	    .cells = resident.cells, .placement = placement, .bounds = bounds, .lowBlock = lowBlock, .highBlock = highBlock};
+	if (paintNow)
+	{
+		MarkThing(entity, known);
+	}
+	else
+	{
+		MarkStale(known);
+	}
+	Learn(entity,
+	      KnownLook {.seen = search,
+	                 .mesh = mesh.id,
+	                 .cellCount = static_cast<uint32_t>(resident.cells.size()),
+	                 .firstCell = resident.cells.empty() ? 0u : resident.cells.front(),
+	                 .filings = resident.filings,
+	                 .transform = transform,
+	                 .filing = filing,
+	                 .flag = flag},
+	      std::move(known));
+}
+
+void LandFootprints::FindChangedThings(const ThingStores& stores, const std::optional<std::vector<uint32_t>>& marked)
+{
+	// Only a thing filed in the map's cells counts: the game paints a footprint when its thing goes into the cells, and
+	// paints it no more once the thing comes out of them
+	if (marked.has_value())
+	{
+		FindMarkedThings(stores, *marked);
+	}
+	else
+	{
+		FindChangedThingsInAll(stores);
+	}
+}
+
+void LandFootprints::FindMarkedThings(const ThingStores& stores, std::span<const uint32_t> marked)
+{
+	const auto& registry = *stores.registry;
+	const auto search = ++_searches;
+	const auto* entities = registry.Underlying().storage<entt::entity>();
+	for (const auto number : marked)
+	{
+		// The thing that has this number now, if any
+		auto entity = entt::entity {entt::null};
+		if (entities != nullptr)
+		{
+			const auto version = entities->current(entt::entt_traits<entt::entity>::construct(number, 0));
+			const auto candidate = entt::entt_traits<entt::entity>::construct(number, version);
+			if (registry.Valid(candidate))
+			{
+				entity = candidate;
+			}
+		}
+		// A known thing that went, or that left its number to a new thing, takes its footprint off
+		if (const auto held = number < _looks.size() ? _looks[number].entity : entt::entity {entt::null};
+		    held != entt::null && held != entity)
+		{
+			TakeOff(held);
+		}
+		if (entity == entt::null)
+		{
+			continue;
+		}
+		// A thing that does not show its footprint counts as a thing outside the cells
+		if (stores.filed.contains(entity) && land_footprints::ShowsFootprint(stores.things, entity))
+		{
+			const auto& [resident, mesh, transform] = stores.filed.get(entity);
+			LookAt(stores, search, entity, resident, mesh, transform);
+		}
+		else if (_known.contains(entity))
+		{
+			TakeOff(entity);
+		}
+	}
+}
+
+void LandFootprints::FindChangedThingsInAll(const ThingStores& stores)
 {
 	const auto& registry = *stores.registry;
 	// Each search marks the known things that it sees with a number of its own, so that no search clears the marks first
@@ -315,55 +511,11 @@ void LandFootprints::FindChangedThings(const ThingStores& stores)
 	{
 		for (const auto entity : gone)
 		{
-			MarkThing(entity, _known.get(entity));
-			Forget(entity);
+			TakeOff(entity);
 		}
 	}
 
-	// Only a thing filed in the map's cells counts: the game paints a footprint when its thing goes into the cells, and
-	// paints it no more once the thing comes out of them. A known thing that is not in the cells now is not seen, and the
-	// last step removes it.
-	const auto look = [&](entt::entity entity, const MapCellResident& resident, const MeshComponent& mesh,
-	                      const Transform& transform) {
-		const auto* footprint = FootprintOf(mesh.id);
-		// The registry can give the number of a removed thing to a new thing. The removed thing is not on the map now,
-		// so its blocks must get their footprints again.
-		const auto index = static_cast<size_t>(entt::to_entity(entity));
-		if (const auto held = index < _looks.size() ? _looks[index].entity : entt::entity {entt::null};
-		    held != entt::null && held != entity)
-		{
-			MarkThing(held, _known.get(held));
-			Forget(held);
-		}
-		if (_known.contains(entity))
-		{
-			auto& known = _looks[index];
-			if (footprint != nullptr && SameLook(known, mesh.id, resident.cells, transform))
-			{
-				known.seen = search;
-				return;
-			}
-			MarkThing(entity, _known.get(entity));
-			Forget(entity);
-		}
-		if (footprint == nullptr)
-		{
-			return;
-		}
-		const auto placement = PlacementFor(stores.turns, entity, transform);
-		const auto bounds = land_footprints::GroundBounds(footprint->triangles, placement);
-		const auto [lowBlock, highBlock] = BlocksOf(bounds);
-		Known known {
-		    .cells = resident.cells, .placement = placement, .bounds = bounds, .lowBlock = lowBlock, .highBlock = highBlock};
-		MarkThing(entity, known);
-		Learn(entity,
-		      KnownLook {.seen = search,
-		                 .mesh = mesh.id,
-		                 .cellCount = static_cast<uint32_t>(resident.cells.size()),
-		                 .firstCell = resident.cells.empty() ? 0u : resident.cells.front(),
-		                 .transform = transform},
-		      std::move(known));
-	};
+	// A known thing that is not in the cells now is not seen, and the last step removes it.
 	// Most things keep the footprint they had, or have none. The lanes of the pool find these things first, each lane in
 	// its own share of the things, and change nothing but the marks of the known things that they see. This thread then
 	// looks at the other things in the order of the walk, as a walk of all the things would.
@@ -410,7 +562,7 @@ void LandFootprints::FindChangedThings(const ThingStores& stores)
 				}
 				continue;
 			}
-			if (footprint->second.footprint != nullptr && SameLook(*known, mesh.id, resident.cells, transform))
+			if (footprint->second.footprint != nullptr && SameLook(*known, mesh.id, resident, transform))
 			{
 				known->seen = search;
 				continue;
@@ -425,7 +577,7 @@ void LandFootprints::FindChangedThings(const ThingStores& stores)
 		for (const auto entity : left)
 		{
 			const auto& [resident, mesh, transform] = filed.get(entity);
-			look(entity, resident, mesh, transform);
+			LookAt(stores, search, entity, resident, mesh, transform);
 		}
 	}
 
@@ -446,8 +598,7 @@ void LandFootprints::FindChangedThings(const ThingStores& stores)
 	{
 		for (const auto entity : unseen)
 		{
-			MarkThing(entity, _known.get(entity));
-			Forget(entity);
+			TakeOff(entity);
 		}
 	}
 }
@@ -624,7 +775,8 @@ void LandFootprints::PaintBlock(size_t block, const BlockPaint& paint, const Thi
 
 std::optional<footprint_paint::Region> LandFootprints::PartToPaint(size_t block, const BlockPaint& paint) const
 {
-	if (_wholeDirty.contains(block) || !_painted.at(block) || (paint.things.empty() && paint.loose.empty()))
+	// A block that keeps an old footprint gets all of its footprints as they are now
+	if (_wholeDirty.contains(block) || _stale.at(block) || !_painted.at(block) || (paint.things.empty() && paint.loose.empty()))
 	{
 		return std::nullopt;
 	}
@@ -718,9 +870,11 @@ void LandFootprints::Update()
 		{
 			return;
 		}
-		FindChangedThings(ThingStores(Locator::entitiesRegistry::value()));
+		FindChangedThings(ThingStores(Locator::entitiesRegistry::value()), TakeMarkedThings());
 		break;
 	}
+	// The game paints the footprints, the snow and the baked shadows of a block in one paint
+	TakePaintedElsewhere();
 	// The lanes of the pool that paint the blocks read only the stores that this thread finds now
 	PaintChanges(ThingStores(Locator::entitiesRegistry::value()));
 }
@@ -739,7 +893,21 @@ void LandFootprints::StartSearch()
 	}
 	_search = Search::Started;
 	// The side thread reads only the stores that this thread finds now
-	_searchThread->Start([this, stores = ThingStores(Locator::entitiesRegistry::value())] { FindChangedThings(stores); });
+	_searchThread->Start([this, stores = ThingStores(Locator::entitiesRegistry::value()), marked = TakeMarkedThings()] {
+		FindChangedThings(stores, marked);
+	});
+}
+
+std::optional<std::vector<uint32_t>> LandFootprints::TakeMarkedThings()
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto marked = registry.ThingChanges().Take(ecs::ThingWrites::Reader::LandFootprints);
+	// The marks belong to one registry. After a new registry or a new land, the search looks at all the things one time.
+	if (std::exchange(_lookAtAll, false) || std::exchange(_markedRegistry, &registry) != &registry)
+	{
+		return std::nullopt;
+	}
+	return marked;
 }
 
 void LandFootprints::ForgetSearch()
@@ -821,6 +989,9 @@ void LandFootprints::PaintChanges(const ThingStores& stores)
 		return;
 	}
 	_repainted.insert(_repainted.end(), blocks.begin(), blocks.end());
+	const auto& landBlocks = island.GetBlocks();
+	std::ranges::transform(blocks, std::back_inserter(_paintedBlocks),
+	                       [&landBlocks](size_t block) { return landBlocks[block].GetBlockPosition(); });
 
 	// Each block gets its place in the kept textures first, so the lanes only change what is in a place
 	for (const auto block : blocks)
@@ -882,6 +1053,8 @@ void LandFootprints::PaintChanges(const ThingStores& stores)
 			_painted.at(blocks[i]) = !paints[i].things.empty() || !paints[i].loose.empty();
 			_blockThings.at(blocks[i]) = paints[i].things;
 		}
+		// Each block that keeps an old footprint is painted in full now, or holds no footprints
+		_stale.at(blocks[i]) = false;
 	}
 	// Then the paint of each block, which goes straight to the block's texture
 	const auto side = static_cast<size_t>(island.GetBlockTextureSide());

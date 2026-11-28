@@ -15,6 +15,7 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -25,6 +26,7 @@
 #include <glm/vec3.hpp>
 
 #include "ECS/Components/Transform.h"
+#include "ECS/LandRepaintRules.h"
 #include "ECS/LandShadowCasters.h"
 #include "Graphics/CasterBlocks.h"
 #include "Visual/TreeShadows.h"
@@ -53,8 +55,10 @@ class Texture2D;
 /// The shadows Black & White bakes into the land as it paints each land block: the trees' and big forests' through their
 /// leaves (see tree_shadows), and the buildings', rocks' and other solid things' by their shapes (see shape_shadows),
 /// joined in each texel. They are kept in one texture over the island at the land blocks' texels: each texel holds what
-/// the land's colour is scaled by, over 256. A block is baked again only when a thing whose shadow it takes changes:
-/// made, built, grown, turned, moved or taken away.
+/// the land's colour is scaled by, over 256. A block is baked again when the game paints it again (see
+/// ecs::land_repaint): when a caster over it goes into the map's cells or comes out of them, if the caster asks for a
+/// paint then, and when the land paints the block again for another cause. A caster that only grows, or a thing that
+/// moves, keeps its old shadow in the land until then.
 class LandShadowBake
 {
 public:
@@ -81,10 +85,11 @@ public:
 	[[nodiscard]] uint32_t GetCastersChanges() const noexcept { return _castersChanges; }
 	/// Forgets everything, so the next update bakes the whole island
 	void Reset();
-	/// Starts the test of the watched things on a thread of its own, before the next update needs its answer. The draw
-	/// only reads the world, thus the thread reads it while the draw continues. Call it only in a draw that calls Update.
+	/// Starts the test of the watched things on a thread of its own, before the next update needs its answer. The fill of
+	/// the drawn frame only reads the world, thus the thread reads it while the fill continues. Call it only in a fill
+	/// that calls Update.
 	void StartWatchedTest();
-	/// Waits for the test that StartWatchedTest started and forgets its answer. Call it at the end of the draw.
+	/// Waits for the test that StartWatchedTest started and forgets its answer
 	void ForgetWatchedTest();
 	/// Bakes the whole island again after a restore of the graphics device, which keeps no copy of the texture. The
 	/// texture shows no shadow until the bake ends.
@@ -95,6 +100,13 @@ public:
 	[[nodiscard]] std::vector<glm::ivec2> TakeNewlyBaked() { return std::exchange(_newlyBaked, {}); }
 	/// Whether the bake on the other threads bakes the block now, by its index along x and z
 	[[nodiscard]] bool Bakes(glm::ivec2 block) const;
+	/// The land painted the blocks again for another cause, by their index along x and z: the footprints or the snow. The
+	/// game paints the shadows in the same paint, thus a later update bakes each of these blocks that keeps an old
+	/// shadow.
+	void PaintedElsewhere(std::span<const glm::ivec2> blocks);
+	/// The blocks that the updates baked since the last call, by their index along x and z. The game paints the
+	/// footprints of these blocks in the same paint.
+	[[nodiscard]] std::vector<glm::ivec2> TakePaintedBlocks() { return std::exchange(_painted, {}); }
 
 	/// A triangle of a tree's model, in its own space, with its texture's alpha. The triangle keeps a copy of the alpha.
 	/// The bake on the other threads can then continue when the resource caches release the model and its textures, as
@@ -136,6 +148,11 @@ private:
 		bool filed;
 		/// Its shadow can change while its components stay the same, which the test of the watched things checks
 		bool shadowChangesInPlace;
+		/// How many times it went into the map's cells, how it is kept in them, and whether its model asks for a paint each
+		/// time it goes in or comes out
+		uint32_t filings {0};
+		ecs::land_repaint::Filing filing {ecs::land_repaint::Filing::Outline};
+		std::optional<ecs::land_repaint::Flag> flag;
 		/// A solid thing's triangles flattened where they fall in the world, kept until it changes, and the corners of
 		/// the land they fall within, along x and z
 		std::shared_ptr<const std::vector<glm::vec2>> cast;
@@ -164,11 +181,12 @@ private:
 		size_t index;
 	};
 
-	/// A copy of a caster, as it was when its bake started
+	/// A copy of a caster, as it was when its bake started. Its cells are in the cells of the job.
 	struct BakeCaster
 	{
 		ecs::LandShadow shadow;
-		std::vector<uint32_t> cells;
+		uint32_t firstCell {0};
+		uint32_t cellCount {0};
 		ecs::components::Transform transform;
 		std::span<const LeafTriangle> leaves;
 		std::span<const ShapeTriangle> shape;
@@ -187,6 +205,8 @@ private:
 	{
 		std::vector<BakeBlock> blocks;
 		std::vector<BakeCaster> casters;
+		/// The cells of all the casters, one after the other, so that the job makes no list for each caster
+		std::vector<uint32_t> cells;
 		bool rowsFromFarEnd {false};
 		/// The texels along a side of a block: those of the land blocks' textures
 		int side {tree_shadows::k_BlockTexels};
@@ -210,9 +230,15 @@ private:
 	struct WatchedStores;
 	/// The watched things that changed what their shadows depend on since the last look at the casters: the casters
 	/// and the things that can start to cast. It reads only the given stores, thus a side thread can do the test while
-	/// the game's thread adds stores to the registry. When casters can be gone, a watched thing that lost its transform,
-	/// its mesh or its map cells changed.
-	[[nodiscard]] std::vector<WatchedChange> FindWatchedChanges(const WatchedStores& stores, bool castersCanBeGone) const;
+	/// the game's thread adds stores to the registry. With the marked things, it tests only the casters of the marked
+	/// entity numbers and the casters whose shadows can change in place; with none, it tests all the casters. When
+	/// casters can be gone, a watched thing that lost its transform, its mesh or its map cells changed.
+	[[nodiscard]] std::vector<WatchedChange> FindWatchedChanges(const WatchedStores& stores,
+	                                                            const std::optional<std::vector<uint32_t>>& marked,
+	                                                            bool castersCanBeGone) const;
+	/// The numbers of the things that the registry marked since the last take, none when the test must look at all the
+	/// casters. Call it on the game's thread.
+	[[nodiscard]] std::optional<std::vector<uint32_t>> TakeMarkedThings();
 	/// Waits for the test that StartWatchedTest started, and gives its answer. No test: no answer.
 	[[nodiscard]] std::optional<std::vector<WatchedChange>> TakeWatchedTest();
 	/// Looks at all the things that can cast, after a caster came or went, and marks the blocks whose shadows changed
@@ -234,9 +260,15 @@ private:
 	[[nodiscard]] static Baked BakedOf(const land_shadow_bake::Caster& caster, const ecs::Registry& registry);
 	/// A thing that can start to cast, as it is now
 	[[nodiscard]] static Watched WatchedOf(const land_shadow_bake::MayCast& thing);
-	/// Keeps a caster as it is now, and marks the blocks of its old and its new place when its shadow changed
+	/// Keeps a caster as it is now. When its shadow changed, it marks the blocks of its old and its new place: to bake
+	/// when the game paints them again, else as blocks that keep an old shadow.
 	void Rebake(Baked& kept, Baked&& now);
-	void MarkBlocksOf(std::span<const uint32_t> cells);
+	/// Marks the blocks that take the shadow of a thing in the cells: to bake, or as blocks that keep an old shadow
+	void MarkBlocksOf(std::span<const uint32_t> cells, bool paint);
+	/// Marks the blocks of a new caster or of a caster that goes, as the game paints them
+	void MarkCameOrWent(const Baked& caster, bool came);
+	/// Marks to bake the blocks that the land painted again for another cause and that keep an old shadow
+	void TakePaintedElsewhere();
 	/// The triangles of a model that cast its shadow, found once
 	std::span<const LeafTriangle> LeavesOf(entt::id_type meshId);
 	std::span<const ShapeTriangle> ShapeOf(entt::id_type meshId);
@@ -268,12 +300,22 @@ private:
 	std::vector<glm::ivec2> _bakingBlocks;
 	/// The land blocks to bake again, by their index along x and z
 	std::vector<glm::ivec2> _dirty;
+	/// The land blocks that keep an old shadow, because the game did not paint them for a change of a caster
+	std::set<std::pair<int, int>> _stale;
+	/// The blocks that the land painted again for another cause since the last update
+	std::set<std::pair<int, int>> _paintedElsewhere;
+	/// The blocks that the updates baked since the last TakePaintedBlocks
+	std::vector<glm::ivec2> _painted;
 	bool _bakeAll {true};
 	/// The bake that runs on other threads
 	std::future<std::vector<BlockShades>> _bake;
 	/// The answer of the test of the watched things that runs on the side thread
 	std::optional<std::vector<WatchedChange>> _watchedAnswer;
 	bool _watchedTestStarted {false};
+	/// The next test looks at all the casters: before the first look, and after a test whose answer no update used
+	bool _testAllCasters {true};
+	/// The registry whose marks the test took last
+	const ecs::Registry* _markedRegistry {nullptr};
 	/// The lanes that share the test of the watched things when there are many casters
 	std::unique_ptr<WorkerPool> _testWorkers;
 	/// The last member, so that its thread stops before the other members go

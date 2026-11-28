@@ -280,6 +280,8 @@ openblack_setup_and_add_test(test_particle_draw test_particle_draw.cpp)
 target_link_libraries(test_particle_draw PRIVATE psys)
 openblack_setup_and_add_test(test_particle_symbol_layout test_particle_symbol_layout.cpp)
 target_link_libraries(test_particle_symbol_layout PRIVATE psys)
+openblack_setup_and_add_test(test_particle_symbol_sprites test_particle_symbol_sprites.cpp)
+target_link_libraries(test_particle_symbol_sprites PRIVATE psys)
 openblack_setup_and_add_test(test_particle_beam test_particle_beam.cpp)
 target_link_libraries(test_particle_beam PRIVATE psys)
 openblack_setup_and_add_test(test_particle_plasma test_particle_plasma.cpp)
@@ -323,11 +325,13 @@ if(MSVC)
 endif()
 openblack_setup_and_add_test(test_near_clipping test_near_clipping.cpp)
 openblack_setup_and_add_test(test_ground_blobs test_ground_blobs.cpp)
+openblack_setup_and_add_test(test_quad_indices test_quad_indices.cpp)
 openblack_setup_and_add_test(test_zsort test_zsort.cpp)
 openblack_setup_and_add_test(test_rain test_rain.cpp)
 openblack_setup_and_add_test(test_chimney_smoke test_chimney_smoke.cpp)
 openblack_setup_and_add_test(test_native_stub_calls test_native_stub_calls.cpp)
 openblack_setup_and_add_test(test_influence_circle test_influence_circle.cpp)
+openblack_setup_and_add_test(test_influence_curtains test_influence_curtains.cpp)
 openblack_setup_and_add_test(test_field_crop test_field_crop.cpp)
 openblack_setup_and_add_test(test_fish_farm test_fish_farm.cpp)
 openblack_setup_and_add_test(test_snow_cover test_snow_cover.cpp)
@@ -390,6 +394,7 @@ openblack_setup_and_add_test(test_creature_route test_creature_route.cpp)
 openblack_setup_and_add_test(
   test_creature_obstacles test_creature_obstacles.cpp
 )
+openblack_setup_and_add_test(test_creature_art test_creature_art.cpp)
 openblack_setup_and_add_test(test_creature_audio test_creature_audio.cpp)
 openblack_setup_and_add_test(
   test_creature_interaction test_creature_interaction.cpp
@@ -1918,6 +1923,7 @@ set_tests_properties(
              "OPENBLACK_ORACLE_DATA=${CMAKE_CURRENT_SOURCE_DIR}/oracle/data"
 )
 openblack_setup_and_add_test(test_land_footprint_rules test_land_footprint_rules.cpp)
+openblack_setup_and_add_test(test_land_repaint_rules test_land_repaint_rules.cpp)
 openblack_setup_and_add_test(test_script_real_time test_script_real_time.cpp)
 target_link_libraries(test_land_vertex PRIVATE lnd)
 openblack_setup_and_add_test(test_list_order test_list_order.cpp)
@@ -2023,6 +2029,7 @@ openblack_setup_and_add_test(test_portable_math test_portable_math.cpp)
 openblack_setup_and_add_test(test_build_sized_save test_build_sized_save.cpp)
 openblack_setup_and_add_test(test_registry_fresh_ids test_registry_fresh_ids.cpp)
 openblack_setup_and_add_test(test_registry_row_marks test_registry_row_marks.cpp)
+openblack_setup_and_add_test(test_thing_writes test_thing_writes.cpp)
 openblack_setup_and_add_test(test_saved_world_ids test_saved_world_ids.cpp)
 openblack_setup_and_add_test(test_particle_turn_order test_particle_turn_order.cpp)
 openblack_setup_and_add_test(test_start_rules online/test_start_rules.cpp)
@@ -2527,6 +2534,7 @@ openblack_setup_and_add_test(test_server_snapshots online/test_server_snapshots.
 openblack_setup_and_add_test(test_sent_blocks online/test_sent_blocks.cpp)
 openblack_setup_and_add_test(test_dance_world_state test_dance_world_state.cpp)
 openblack_setup_and_add_test(test_mist_world_save test_mist_world_save.cpp)
+openblack_setup_and_add_test(test_hanoi_world_save test_hanoi_world_save.cpp)
 target_link_libraries(test_dance_world_state PRIVATE dance)
 openblack_setup_and_add_test(test_world_state_at_turn test_world_state_at_turn.cpp)
 openblack_setup_and_add_test(test_creature_blend_store test_creature_blend_store.cpp)
@@ -2596,6 +2604,7 @@ openblack_setup_and_add_test(test_scaffold_push_zero test_scaffold_push_zero.cpp
 openblack_setup_and_add_test(test_night_whisper test_night_whisper.cpp)
 openblack_setup_and_add_test(test_creature_learn_every_leash test_creature_learn_every_leash.cpp)
 openblack_setup_and_add_test(test_creature_fishing_adopt test_creature_fishing_adopt.cpp)
+openblack_setup_and_add_test(test_creature_kept_plans test_creature_kept_plans.cpp)
 openblack_setup_and_add_test(test_worship_site_food_pot test_worship_site_food_pot.cpp)
 openblack_setup_and_add_test(test_creature_hand_draw test_creature_hand_draw.cpp)
 openblack_setup_and_add_test(test_script_sound_stop audio/test_script_sound_stop.cpp)
@@ -2886,3 +2895,57 @@ openblack_setup_and_add_test(test_growth_map_places test_growth_map_places.cpp)
 openblack_setup_and_add_test(test_sky_picture_pack test_sky_picture_pack.cpp)
 openblack_setup_and_add_test(test_blue_noise graphics/test_blue_noise.cpp)
 openblack_setup_and_add_test(test_draw_read_watch test_draw_read_watch.cpp)
+openblack_setup_and_add_test(
+  test_map_parser_fuzz online/test_map_parser_fuzz.cpp
+)
+target_link_libraries(test_map_parser_fuzz PRIVATE lnd onlinemap)
+
+# The fuzz tests of the land reader in a program of their own, with the address and undefined behaviour sanitizers.
+# The program compiles the sources of the reader itself, so that the sanitizers check each access of the reader. It is
+# small, so it builds quickly and needs little disk, unlike a full build with OPENBLACK_SANITIZE.
+if (OPENBLACK_PARSER_SANITIZERS)
+  if (MSVC)
+    message(FATAL_ERROR "OPENBLACK_PARSER_SANITIZERS needs clang or gcc")
+  endif ()
+  set(OPENBLACK_SANITIZER_FLAGS
+      -fsanitize=address,undefined -fno-sanitize-recover=all
+      -fno-omit-frame-pointer
+  )
+  add_executable(
+    openblack_parser_sanitizer_tests
+    online/test_map_parser_fuzz.cpp
+    ${CMAKE_SOURCE_DIR}/components/lnd/src/LNDFile.cpp
+    ${CMAKE_SOURCE_DIR}/components/onlinemap/src/OnlineMapFile.cpp
+    ${CMAKE_SOURCE_DIR}/src/3D/LandData.cpp
+    ${CMAKE_SOURCE_DIR}/src/3D/BlockTexture.cpp
+    ${CMAKE_SOURCE_DIR}/src/Common/WorkerPool.cpp
+  )
+  target_include_directories(
+    openblack_parser_sanitizer_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/components/lnd/include
+            ${CMAKE_SOURCE_DIR}/components/onlinemap/include
+            ${CMAKE_SOURCE_DIR}/components/landgen/include
+            ${CMAKE_SOURCE_DIR}/src
+  )
+  target_link_libraries(
+    openblack_parser_sanitizer_tests PRIVATE GTest::gtest_main glm::glm
+  )
+  target_compile_definitions(
+    openblack_parser_sanitizer_tests
+    PRIVATE GLM_FORCE_LEFT_HANDED GLM_FORCE_RADIANS OPENBLACK_FUZZ_RUNS=20000
+  )
+  target_compile_options(
+    openblack_parser_sanitizer_tests PRIVATE ${OPENBLACK_SANITIZER_FLAGS}
+  )
+  target_link_options(
+    openblack_parser_sanitizer_tests PRIVATE ${OPENBLACK_SANITIZER_FLAGS}
+  )
+  set_property(TARGET openblack_parser_sanitizer_tests PROPERTY FOLDER "tests")
+  add_test(NAME test_map_parser_sanitizers
+           COMMAND openblack_parser_sanitizer_tests
+  )
+  set_tests_properties(
+    test_map_parser_sanitizers PROPERTIES ENVIRONMENT
+                                          "UBSAN_OPTIONS=print_stacktrace=1"
+  )
+endif ()

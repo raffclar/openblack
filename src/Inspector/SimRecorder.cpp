@@ -1277,7 +1277,8 @@ Json SimProvider::CreatureRecord(uint32_t turn, bool track, std::vector<sim_chec
 			continue;
 		}
 		const auto& type = reflection::StorageType(storage);
-		if (!reflection::IsReflected(_context, type))
+		// A component of one run only stays out, as a field of one run does
+		if (!reflection::IsReflected(_context, type) || reflection::IsRunOnly(_context, type))
 		{
 			continue;
 		}
