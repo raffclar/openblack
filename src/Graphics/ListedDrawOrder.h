@@ -56,6 +56,19 @@ constexpr uint32_t k_NotListed = particles::draw::k_NotListed;
 	return (slot * k_PartsOfSlot) + k_EffectPart + 1 + (part < k_PartsAfter ? part : k_PartsAfter - 1);
 }
 
+/// The step of a part that the object draws last. It is above the step of every other part of every slot.
+[[nodiscard]] constexpr uint32_t EndOfObject()
+{
+	return k_Slots * k_PartsOfSlot;
+}
+
+/// The step of the smoke of a chimney. A house draws it after its fire and before its read-out. A creature draws the
+/// smoke of its fart last of all, after its other effects.
+[[nodiscard]] constexpr uint32_t ChimneySmokeStep(bool ofCreature)
+{
+	return ofCreature ? EndOfObject() : AfterEffect(0, 0);
+}
+
 /// The key of a draw: the place of its object in the land's draw list, then the step of the draw in its object
 [[nodiscard]] constexpr uint64_t Key(uint32_t listPlace, uint32_t step)
 {

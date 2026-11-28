@@ -104,3 +104,21 @@ TEST(ListedDrawOrder, TheStoneHandsOfACentreDrawOneAfterTheOther)
 	}
 	EXPECT_LT(IconRingSlot(5), k_Slots);
 }
+
+TEST(ListedDrawOrder, ACreatureDrawsItsSmokeAfterAllItsOtherParts)
+{
+	EXPECT_GT(ChimneySmokeStep(true), AfterEffect(k_Slots - 1, 2));
+	EXPECT_GT(ChimneySmokeStep(true), Effect(k_Slots - 1));
+	EXPECT_GT(ChimneySmokeStep(true), ChimneySmokeStep(false));
+	EXPECT_LT(Key(7, ChimneySmokeStep(true)), Key(8, BeforeEffect(0)));
+	EXPECT_EQ(ChimneySmokeStep(false), AfterEffect(0, 0));
+}
+
+TEST(ListedDrawOrder, ASmokeOfACreatureComesAfterItsGroupEffectAtTheSameKeyPlace)
+{
+	Turns turns;
+	turns.Add(Key(3, ChimneySmokeStep(true)), Source::ChimneySmoke, 0);
+	turns.Add(EffectKey((3u << openblack::particles::draw::k_SlotBits) | 5u), Source::ParticleGroup, 0);
+	turns.Give(1);
+	EXPECT_LT(turns.TurnOf(Source::ParticleGroup, 0), turns.TurnOf(Source::ChimneySmoke, 0));
+}

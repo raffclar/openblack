@@ -203,6 +203,8 @@ struct DrawnEffects
 	std::vector<ecs::components::ChimneySmoke> chimneySmokes;
 	/// The place in the land's draw list of the thing of each smoke
 	std::vector<uint32_t> chimneySmokePlaces;
+	/// The step of each smoke in the draw of its thing: a creature draws its smoke last
+	std::vector<uint32_t> chimneySmokeSteps;
 	/// The mists of the land, in the order of the registry
 	std::vector<PlacedMist> landMists;
 	/// The clouds of the sky, in the order of the drawn registry. There are none when the clouds do not show.

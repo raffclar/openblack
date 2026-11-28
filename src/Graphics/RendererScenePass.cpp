@@ -1730,10 +1730,10 @@ void Renderer::GiveListedTurns(const DrawSceneDesc& desc) const
 	{
 		turns.Add(Key(effects.scrollBeams[i].listPlace, BeforeEffect(0)), Source::ScrollBeam, i);
 	}
-	// A house draws its fire, then the smoke of its chimney, then its read-out
-	for (uint32_t i = 0; i < effects.chimneySmokePlaces.size(); ++i)
+	// A house draws its fire, then the smoke of its chimney, then its read-out. A creature draws its smoke last.
+	for (uint32_t i = 0; i < effects.chimneySmokePlaces.size() && i < effects.chimneySmokeSteps.size(); ++i)
 	{
-		turns.Add(Key(effects.chimneySmokePlaces[i], AfterEffect(0, 0)), Source::ChimneySmoke, i);
+		turns.Add(Key(effects.chimneySmokePlaces[i], effects.chimneySmokeSteps[i]), Source::ChimneySmoke, i);
 	}
 	for (uint32_t i = 0; i < effects.knockRows.size(); ++i)
 	{

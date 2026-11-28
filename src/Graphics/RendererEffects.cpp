@@ -51,6 +51,7 @@
 #include "Creature/CreatureHairLight.h"
 #include "ECS/Components/ChimneySmoke.h"
 #include "ECS/Components/Cloud.h"
+#include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureHair.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/DestructionGhost.h"
@@ -836,12 +837,15 @@ void Renderer::CollectMistsAndSmoke(DrawnEffects& effects, const DrawSceneDesc& 
 	using ecs::components::Transform;
 	effects.chimneySmokes.clear();
 	effects.chimneySmokePlaces.clear();
+	effects.chimneySmokeSteps.clear();
 	drawDesc.entities.Each<const ecs::components::ChimneySmoke>(
-	    [&effects](entt::entity entity, const ecs::components::ChimneySmoke& smoke) {
+	    [&effects, &drawDesc](entt::entity entity, const ecs::components::ChimneySmoke& smoke) {
 		    if (smoke.state != ecs::components::ChimneySmoke::State::Out)
 		    {
 			    effects.chimneySmokes.push_back(smoke);
 			    effects.chimneySmokePlaces.push_back(effects.listPlaces.PlaceOf(entity));
+			    effects.chimneySmokeSteps.push_back(
+			        listed_draw_order::ChimneySmokeStep(drawDesc.entities.AllOf<ecs::components::Creature>(entity)));
 		    }
 	    });
 	effects.landMists.clear();
