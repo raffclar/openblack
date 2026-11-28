@@ -1284,7 +1284,13 @@ bool Game::RunFrame() noexcept
 		// The web game asks for the art of the species that the scripts which started can make
 		if (Locator::creatureArtSystem::has_value())
 		{
-			Locator::creatureArtSystem::value().Update();
+			auto& art = Locator::creatureArtSystem::value();
+			art.Update();
+			// The species whose art arrived get the spare textures for their painted skins before their first frame
+			if (const auto skins = art.TakeSkinsToPrepare(); skins > 0 && Locator::rendererInterface::has_value())
+			{
+				Locator::rendererInterface::value().PrepareCreatureSkins(skins);
+			}
 		}
 		if (auto& screens = Locator::loadingScreenSystem::value();
 		    screens.TimesPrefetch() && resources.PendingCount() == resources.HeldCount())
@@ -1401,14 +1407,14 @@ bool Game::RunFrame() noexcept
 			{
 				Locator::rendererInterface::value().RequestDeviceRestore(graphics::device_restore::Request::Lose);
 			}
-			// A picture without the debug windows: the frame's windows are made as ever but not drawn
-			const bool debugGuiInScreenshot = screenshotThisFrame && !_screenshotHidesDebugGui;
-			// The pictures of a challenge, of the creature's page and of a saved game go with the frame that the game
-			// draws next without the debug windows. Only that frame does not show the debug windows. The frames that wait
-			// for the pixels show them.
-			const bool pictureThisFrame =
-			    drawsFrame && !debugGuiInScreenshot && Locator::rendererInterface::value().ReleasePicturesForFrame();
-			const bool hiddenThisFrame = _debugGuiHiddenFrame == _frameCount || pictureThisFrame;
+			// The pictures of a challenge, of the creature's page and of a saved game are of the frame that the game draws
+			// next, without the debug windows. The renderer draws that frame aside and shows it in the window, so the debug
+			// windows stay on the screen.
+			if (drawsFrame)
+			{
+				static_cast<void>(Locator::rendererInterface::value().ReleasePicturesForFrame());
+			}
+			const bool hiddenThisFrame = _debugGuiHiddenFrame == _frameCount;
 			if (drawsFrame && (!screenshotThisFrame || !_screenshotHidesDebugGui) && !hiddenThisFrame)
 			{
 				// The debug windows draw after the scene. The check counts their reads with names of their own.
