@@ -128,6 +128,9 @@ enum class Quantity : uint8_t
 	VillagerPregnant,
 	/// 1 when the scenario's villager at the index is asleep in its home, else 0
 	VillagerAsleepAtHome,
+	/// The distance in metres along the land from the point that the camera looks at to the temple of player one. None
+	/// when player one has no temple.
+	CameraFromTemple,
 	/// The worth of the artefact nearest the point within the radius. None when no artefact is there.
 	ArtefactWorth,
 	/// 1 when the dance of the artefact nearest the point within the radius is under way, else 0. None when no artefact
