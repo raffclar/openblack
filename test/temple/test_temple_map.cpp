@@ -160,3 +160,58 @@ TEST(TempleMap, PutsTheInfluenceOnTheMapAtItsScale)
 	EXPECT_NEAR(inRoom.z, onMap.z, 1e-4f);
 	EXPECT_NEAR(inRoom.y, placement.offset.y + (40.0f * map.GetWorldScale()), 1e-5f);
 }
+
+TEST(TempleMap, TakesItsHeightsFromTheHeightField)
+{
+	// A high land: each corner has 1800 units of height, more than its altitude byte can hold
+	FakeLand land;
+	land.altitude = 2;
+	TempleMap map;
+	map.Frame(land.Finder());
+	std::vector<OrientedTextVertex> triangles;
+	const TempleMap::HeightUnits field = [](const lnd::LNDCell&, glm::u16vec2) -> uint16_t { return 1800; };
+	map.Build(land.Finder(), triangles, field);
+	EXPECT_NEAR(triangles[1].position.y, 1800.0f * 0.67f * map.GetWorldScale(), 1e-4f);
+	// The coast still fades by the altitude of the cell
+	EXPECT_EQ(triangles[1].colour >> 24, 0xAAu);
+	// A point of the world stands on the map at the height of the field
+	EXPECT_NEAR(map.ToMap(glm::vec2(700.0f, 900.0f)).y, 1800.0f * 0.67f * map.GetWorldScale(), 1e-4f);
+}
+
+TEST(TempleMap, GivesTheHeightFieldTheCellAndCornerOfEachVertex)
+{
+	FakeLand land;
+	TempleMap map;
+	map.Frame(land.Finder());
+	std::vector<OrientedTextVertex> triangles;
+	// Each corner is as high as its x cell coordinate, to find which corner the map asks for
+	const TempleMap::HeightUnits field = [](const lnd::LNDCell& cell, glm::u16vec2 corner) -> uint16_t {
+		EXPECT_EQ(cell.altitude, 100);
+		return corner.x;
+	};
+	map.Build(land.Finder(), triangles, field);
+	const auto scale = 0.67f * map.GetWorldScale();
+	EXPECT_NEAR(map.ToMap(glm::vec2(640.0f, 900.0f)).y, 64.0f * scale, 1e-4f);
+	EXPECT_NEAR(map.ToMap(glm::vec2(720.0f, 900.0f)).y, 72.0f * scale, 1e-4f);
+}
+
+TEST(TempleMap, AStoryLandGivesTheSameMapThroughTheHeightField)
+{
+	// A land of the story has no height field: the height of each corner is the altitude of its cell
+	FakeLand land;
+	TempleMap byAltitude;
+	TempleMap byField;
+	byAltitude.Frame(land.Finder());
+	byField.Frame(land.Finder());
+	std::vector<OrientedTextVertex> fromAltitude;
+	std::vector<OrientedTextVertex> fromField;
+	byAltitude.Build(land.Finder(), fromAltitude);
+	byField.Build(land.Finder(), fromField, [](const lnd::LNDCell& cell, glm::u16vec2) -> uint16_t { return cell.altitude; });
+	ASSERT_EQ(fromAltitude.size(), fromField.size());
+	for (size_t i = 0; i < fromAltitude.size(); ++i)
+	{
+		EXPECT_EQ(fromAltitude[i].position, fromField[i].position);
+		EXPECT_EQ(fromAltitude[i].colour, fromField[i].colour);
+		EXPECT_EQ(fromAltitude[i].uv, fromField[i].uv);
+	}
+}

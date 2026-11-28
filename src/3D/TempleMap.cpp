@@ -25,7 +25,7 @@ namespace
 {
 /// The cells between the map's vertices
 constexpr int32_t k_CellsPerVertex = 8;
-/// The game's height of a unit of altitude
+/// The world units of one unit of height
 constexpr float k_HeightUnit = 0.67f;
 /// The alpha of the map at the altitudes under 4, the coast fading into the pool
 constexpr std::array<uint8_t, 4> k_CoastAlpha = {0x00, 0x55, 0xAA, 0xFF};
@@ -66,15 +66,15 @@ bool TempleMap::Frame(const FindCell& findCell)
 	return true;
 }
 
-void TempleMap::Build(const FindCell& findCell, std::vector<OrientedTextVertex>& triangles)
+void TempleMap::Build(const FindCell& findCell, std::vector<OrientedTextVertex>& triangles, const HeightUnits& heightUnits)
 {
 	triangles.clear();
 	if (_scale <= 0.0f)
 	{
 		return;
 	}
-	// Each vertex is grey by the brightness of its cell, and faded by its altitude at the coast. A vertex with no block
-	// under it is clear, at sea level.
+	// Each vertex is grey by the brightness of its cell, and faded by its altitude at the coast. Its height is the
+	// height of the land's corner. A vertex with no block under it is clear, at sea level.
 	std::array<OrientedTextVertex, static_cast<size_t>(k_Vertices * k_Vertices)> vertices {};
 	const float heightScale = k_HeightUnit * _scale / k_WorldPerVertex;
 	for (int32_t z = 0; z < k_Vertices; ++z)
@@ -86,8 +86,13 @@ void TempleMap::Build(const FindCell& findCell, std::vector<OrientedTextVertex>&
 			const glm::ivec2 cell(x * k_CellsPerVertex, z * k_CellsPerVertex);
 			const auto* land = x / 2 < k_Blocks && z / 2 < k_Blocks ? findCell(glm::u16vec2(cell)) : nullptr;
 			const uint8_t altitude = land != nullptr ? land->altitude : 0;
-			_altitudes.at(index) = altitude;
-			vertex.position = glm::vec3(static_cast<float>(x - _centre.x) * _scale, static_cast<float>(altitude) * heightScale,
+			uint16_t units = altitude;
+			if (land != nullptr && heightUnits)
+			{
+				units = heightUnits(*land, glm::u16vec2(cell));
+			}
+			_heightUnits.at(index) = units;
+			vertex.position = glm::vec3(static_cast<float>(x - _centre.x) * _scale, static_cast<float>(units) * heightScale,
 			                            static_cast<float>(z - _centre.y) * _scale);
 			vertex.uv = glm::vec2(x, z) / static_cast<float>(k_Vertices - 1);
 			if (land != nullptr)
@@ -116,23 +121,23 @@ void TempleMap::Build(const FindCell& findCell, std::vector<OrientedTextVertex>&
 
 glm::vec3 TempleMap::ToMap(glm::vec2 world) const
 {
-	// Between the altitudes of the four vertices about the point, those off the map at sea level
+	// Between the heights of the four vertices about the point, those off the map at sea level
 	const auto u = world / k_WorldPerVertex;
 	const auto vertex = glm::ivec2(u);
-	const auto altitudeAt = [this](int32_t x, int32_t z) -> float {
+	const auto heightAt = [this](int32_t x, int32_t z) -> float {
 		if (x < 0 || z < 0 || x >= k_Vertices || z >= k_Vertices)
 		{
 			return 0.0f;
 		}
-		return static_cast<float>(_altitudes.at(ToIndex(x + (z * k_Vertices))));
+		return static_cast<float>(_heightUnits.at(ToIndex(x + (z * k_Vertices))));
 	};
 	const auto fraction = u - glm::vec2(vertex);
 	const float near =
-	    altitudeAt(vertex.x, vertex.y) + ((altitudeAt(vertex.x + 1, vertex.y) - altitudeAt(vertex.x, vertex.y)) * fraction.x);
-	const float far = altitudeAt(vertex.x, vertex.y + 1) +
-	                  ((altitudeAt(vertex.x + 1, vertex.y + 1) - altitudeAt(vertex.x, vertex.y + 1)) * fraction.x);
-	const float altitude = near + ((far - near) * fraction.y);
-	return {(u.x - static_cast<float>(_centre.x)) * _scale, altitude * k_HeightUnit * _scale / k_WorldPerVertex,
+	    heightAt(vertex.x, vertex.y) + ((heightAt(vertex.x + 1, vertex.y) - heightAt(vertex.x, vertex.y)) * fraction.x);
+	const float far = heightAt(vertex.x, vertex.y + 1) +
+	                  ((heightAt(vertex.x + 1, vertex.y + 1) - heightAt(vertex.x, vertex.y + 1)) * fraction.x);
+	const float height = near + ((far - near) * fraction.y);
+	return {(u.x - static_cast<float>(_centre.x)) * _scale, height * k_HeightUnit * _scale / k_WorldPerVertex,
 	        (u.y - static_cast<float>(_centre.y)) * _scale};
 }
 
