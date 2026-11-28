@@ -162,6 +162,7 @@ constexpr std::array k_Coverage {
     LocatorCoverage {"creatureHandSystem", "creatures.systems"},
     LocatorCoverage {"footprintSystem", "creatures.systems"},
     LocatorCoverage {"creatureSkinSystem", "creatures.status"},
+    LocatorCoverage {"creatureArtSystem", "creatures.systems"},
     LocatorCoverage {"editorSystem", "view.editor"},
     LocatorCoverage {"creaturePhysiologySystem", "creatures.systems"},
     LocatorCoverage {"leashSystem", "creatures.status"},
