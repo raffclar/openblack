@@ -558,7 +558,6 @@ void Renderer::DrawPassLand(const DrawSceneDesc& desc, const ScenePass& pass) co
 	if (desc.drawIsland && landShown)
 	{
 		const auto& island = *desc.frame->land.island;
-		auto islandExtent = glm::vec4(island.GetExtent().minimum, island.GetExtent().maximum);
 
 		const auto& textures = Locator::resources::value().GetTextures();
 		auto smallBump = textures.Handle(LandIslandInterface::k_SmallBumpTextureId);
@@ -649,7 +648,6 @@ void Renderer::DrawPassLand(const DrawSceneDesc& desc, const ScenePass& pass) co
 			terrainShader->SetUniformValue("u_hazeColour", &_haze[1]);
 			terrainShader->SetUniformValue("u_skyAndBump", &u_skyAndBump);
 			terrainShader->SetUniformValue("u_landClip", &u_landClip);
-			terrainShader->SetUniformValue("u_islandExtent", &islandExtent);
 			terrainShader->SetUniformValue("u_landTexels", &landTexels);
 			// The moving shadows fall on the land, not on its reflection
 			SetGroundShadowUniforms(*terrainShader, desc.viewId == RenderPass::Main);
@@ -1213,11 +1211,12 @@ void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pas
 	if (_warmingUp && _warmUpInstances.has_value())
 	{
 		const RenderContext::InstancedDrawDesc placers {0, 1, false};
-		const auto loaded = [&meshManager](entt::id_type id) { return meshManager.Contains(id); };
+		// The web game holds back the meshes of the species that are not in the world. The warm-up does not load them.
+		const auto loaded = [&meshManager](entt::id_type id) { return meshManager.IsLoaded(id); };
 		for (auto type = static_cast<int32_t>(CreatureType::Cow); type < static_cast<int32_t>(CreatureType::_COUNT); ++type)
 		{
 			const auto ids = creature_morph::MeshesOf(static_cast<CreatureType>(type), creature_morph::Morph {}, loaded);
-			if (!meshManager.Contains(ids.base))
+			if (!meshManager.IsLoaded(ids.base))
 			{
 				continue;
 			}

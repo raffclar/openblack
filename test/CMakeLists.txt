@@ -331,6 +331,7 @@ openblack_setup_and_add_test(test_rain test_rain.cpp)
 openblack_setup_and_add_test(test_chimney_smoke test_chimney_smoke.cpp)
 openblack_setup_and_add_test(test_native_stub_calls test_native_stub_calls.cpp)
 openblack_setup_and_add_test(test_influence_circle test_influence_circle.cpp)
+openblack_setup_and_add_test(test_influence_curtains test_influence_curtains.cpp)
 openblack_setup_and_add_test(test_field_crop test_field_crop.cpp)
 openblack_setup_and_add_test(test_fish_farm test_fish_farm.cpp)
 openblack_setup_and_add_test(test_snow_cover test_snow_cover.cpp)
@@ -393,6 +394,7 @@ openblack_setup_and_add_test(test_creature_route test_creature_route.cpp)
 openblack_setup_and_add_test(
   test_creature_obstacles test_creature_obstacles.cpp
 )
+openblack_setup_and_add_test(test_creature_art test_creature_art.cpp)
 openblack_setup_and_add_test(test_creature_audio test_creature_audio.cpp)
 openblack_setup_and_add_test(
   test_creature_interaction test_creature_interaction.cpp
@@ -1920,6 +1922,7 @@ set_tests_properties(
              "OPENBLACK_ORACLE_DATA=${CMAKE_CURRENT_SOURCE_DIR}/oracle/data"
 )
 openblack_setup_and_add_test(test_land_footprint_rules test_land_footprint_rules.cpp)
+openblack_setup_and_add_test(test_land_repaint_rules test_land_repaint_rules.cpp)
 openblack_setup_and_add_test(test_script_real_time test_script_real_time.cpp)
 target_link_libraries(test_land_vertex PRIVATE lnd)
 openblack_setup_and_add_test(test_list_order test_list_order.cpp)
@@ -2530,6 +2533,7 @@ openblack_setup_and_add_test(test_server_snapshots online/test_server_snapshots.
 openblack_setup_and_add_test(test_sent_blocks online/test_sent_blocks.cpp)
 openblack_setup_and_add_test(test_dance_world_state test_dance_world_state.cpp)
 openblack_setup_and_add_test(test_mist_world_save test_mist_world_save.cpp)
+openblack_setup_and_add_test(test_hanoi_world_save test_hanoi_world_save.cpp)
 target_link_libraries(test_dance_world_state PRIVATE dance)
 openblack_setup_and_add_test(test_world_state_at_turn test_world_state_at_turn.cpp)
 openblack_setup_and_add_test(test_creature_blend_store test_creature_blend_store.cpp)
