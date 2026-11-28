@@ -205,6 +205,16 @@ TEST(SyncedState, TheDetailsThatThePlayerAsksForAreNotSynced)
 	EXPECT_TRUE(synced_state::IsPresentationOnly(synced_state::PresentationParts(), "DetailsShown", ""));
 }
 
+TEST(SyncedState, TheKeyframesOfTheBlendOfACreaturesPairAreNotSynced)
+{
+	// The pose of a creature blends only the keyframes of its pair that it samples. The turns read the slots and the
+	// pose, not the blend.
+	const auto parts = synced_state::PresentationParts();
+	EXPECT_TRUE(synced_state::IsPresentationOnly(parts, "CreatureAnimation", "pair"));
+	EXPECT_FALSE(synced_state::IsPresentationOnly(parts, "CreatureAnimation", "slots"));
+	EXPECT_FALSE(synced_state::IsPresentationOnly(parts, "CreatureAnimation", "newerTurnPose"));
+}
+
 TEST(SyncedState, TheStaticOfAFizzOnlyThisComputerSlidesIsNotSynced)
 {
 	// Each computer slides the static only while it draws the creature. The turns read how far the creature fizzed.
