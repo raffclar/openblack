@@ -18,7 +18,9 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -389,7 +391,7 @@ void AddAtom(Frame& frame, GroupBuilder& builder, const Effect::DrawAtom& atom, 
 		const uint32_t rgb = sources.playerColour ? sources.playerColour(shown) : 0xFFFFFFu;
 		const auto symbol = SymbolOf(atom, rgb, shown, sources.symbolsInARow);
 		// Added to what is behind, writing no depth
-		const auto additive = Mode::AlphaTexturedAlphaAdditiveNz;
+		const auto additive = k_SymbolMode;
 		builder.Sprite(symbol.instances[0], k_GlowTexture, additive);
 		builder.Sprite(symbol.instances[1], k_GlowTexture, additive);
 		builder.Sprite(symbol.instances[2], k_SymbolTexture, additive);
@@ -577,7 +579,7 @@ std::pair<std::optional<Material>, std::optional<Material>> draw::SymbolMaterial
 		{
 			return std::nullopt;
 		}
-		return Material {.texture = ids->first, .alphaTexture = ids->second, .mode = Mode::AlphaTexturedAlphaAdditiveNz};
+		return Material {.texture = ids->first, .alphaTexture = ids->second, .mode = k_SymbolMode};
 	};
 	return {materialOf(k_GlowTexture), materialOf(k_SymbolTexture)};
 }
@@ -831,7 +833,8 @@ void draw::AddFightMarks(Frame& frame, std::span<const FightMark> marks)
 		                         .colour = mark.colour,
 		                         .flags = glm::vec4(0.0f)});
 		frame.spriteMaterials.push_back(material);
-		frame.groups.push_back({.path = DrawPath::Sorted, .origin = mark.position, .firstItem = firstItem, .itemCount = 1});
+		frame.groups.push_back(
+		    {.path = DrawPath::AtOnceAfterLand, .origin = mark.position, .firstItem = firstItem, .itemCount = 1});
 	}
 }
 
@@ -881,7 +884,12 @@ void draw::AddLearningMarks(Frame& frame, std::span<const LearningMark> marks)
 		                         .colour = mark.glowColour,
 		                         .flags = glm::vec4(0.0f)});
 		frame.spriteMaterials.push_back(material);
-		frame.groups.push_back({.path = DrawPath::Sorted, .origin = mark.glow, .firstItem = firstItem, .itemCount = 1});
+		// The game sorts the glow when it draws the mark, with the land's objects
+		frame.groups.push_back({.path = DrawPath::Sorted,
+		                        .origin = mark.glow,
+		                        .firstItem = firstItem,
+		                        .itemCount = 1,
+		                        .stage = DrawStage::LearningMarks});
 	}
 }
 
@@ -940,8 +948,105 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 	Order(frame, camera, hand, commands, spriteOrder, lists);
 }
 
+void draw::SetStage(Frame& frame, size_t firstGroup, DrawStage stage)
+{
+	for (auto& group : std::span(frame.groups).subspan(std::min(firstGroup, frame.groups.size())))
+	{
+		group.stage = stage;
+	}
+}
+
+uint32_t draw::PlaceOf(const DrawnBy& by, uint32_t index, std::optional<uint32_t> afterIndex)
+{
+	switch (by.drawer)
+	{
+	case Drawer::Hand:
+		return by.slot;
+	case Drawer::ListedObject:
+		return std::min(by.slot, (1u << k_SlotBits) - 1);
+	case Drawer::LightSheets:
+	case Drawer::WorshipSites:
+	{
+		// The game draws the sheets of each list in the order of the lists, and the sites of each player in the order of
+		// the players and of their places round the temple
+		constexpr uint32_t k_IndexBits = 24;
+		constexpr uint32_t k_IndexMask = (1u << k_IndexBits) - 1;
+		return (std::min(by.slot, 0xFFu) << k_IndexBits) | std::min(index, k_IndexMask);
+	}
+	case Drawer::Spells:
+	{
+		// Each miracle draws its effects together, the newest miracle first. The place of a miracle is the place of its own
+		// effect in the list of the running effects.
+		constexpr uint32_t k_SlotMask = (1u << k_SlotBits) - 1;
+		const auto spell = std::min(afterIndex.value_or(index), std::numeric_limits<uint32_t>::max() >> k_SlotBits);
+		return (spell << k_SlotBits) | std::min(by.slot, k_SlotMask);
+	}
+	default:
+		return index;
+	}
+}
+
+void draw::SetDrawer(Frame& frame, size_t firstGroup, const DrawnBy& by, uint32_t place)
+{
+	for (auto& group : std::span(frame.groups).subspan(std::min(firstGroup, frame.groups.size())))
+	{
+		// The game draws the shells of light from one list of its own, whatever effect made them
+		const auto items = std::span(frame.items).subspan(group.firstItem, group.itemCount);
+		const bool shells =
+		    !items.empty() && std::ranges::all_of(items, [](const Item& item) { return item.kind == ItemKind::Shell; });
+		group.drawer = shells ? Drawer::VolumeGlows : by.drawer;
+		group.place = place;
+		group.object = by.object;
+		if (group.drawer == Drawer::ListedObject)
+		{
+			group.stage = DrawStage::ListedObjects;
+		}
+	}
+}
+
+void draw::PlaceListedObjects(Frame& frame, std::span<const entt::entity> list)
+{
+	// The groups of the listed objects by their objects, then one walk of the list. Each group keeps its place in its
+	// object under the place of the object.
+	constexpr uint32_t k_SlotMask = (1u << k_SlotBits) - 1;
+	std::vector<std::pair<entt::entity, uint32_t>> drawn;
+	for (uint32_t i = 0; i < frame.groups.size(); ++i)
+	{
+		auto& group = frame.groups[i];
+		if (group.drawer == Drawer::ListedObject)
+		{
+			group.place = (k_NotListed << k_SlotBits) | (group.place & k_SlotMask);
+			if (group.object != entt::null)
+			{
+				drawn.emplace_back(group.object, i);
+			}
+		}
+	}
+	if (drawn.empty())
+	{
+		return;
+	}
+	std::ranges::sort(drawn);
+	for (uint32_t place = 0; place < std::min<size_t>(list.size(), k_NotListed); ++place)
+	{
+		auto [first, last] = std::ranges::equal_range(drawn, list[place], {}, &std::pair<entt::entity, uint32_t>::first);
+		for (; first != last; ++first)
+		{
+			auto& group = frame.groups[first->second];
+			group.place = std::min(group.place, (place << k_SlotBits) | (group.place & k_SlotMask));
+		}
+	}
+}
+
+void draw::OrderByDrawer(Frame& frame)
+{
+	std::ranges::stable_sort(frame.groups, [](const Group& a, const Group& b) {
+		return std::tuple(a.stage, TurnOf(a.drawer), a.place) < std::tuple(b.stage, TurnOf(b.drawer), b.place);
+	});
+}
+
 void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm::vec3> hand, std::vector<Command>& commands,
-                 std::vector<uint32_t>& spriteOrder, OrderLists& lists)
+                 std::vector<uint32_t>& spriteOrder, OrderLists& lists, DrawStage stage)
 {
 	commands.clear();
 	spriteOrder.clear();
@@ -994,7 +1099,7 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 	keys.clear();
 	for (const auto& group : frame.groups)
 	{
-		if (group.path != DrawPath::Sorted)
+		if (group.path != DrawPath::Sorted || group.stage != stage)
 		{
 			continue;
 		}
@@ -1019,7 +1124,8 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 	// Each of the others at one place, in its own order
 	for (const auto& group : frame.groups)
 	{
-		if (group.path == DrawPath::Sorted || group.path == DrawPath::BeforeLand || group.path == DrawPath::WithLearningWords)
+		if (group.path == DrawPath::Sorted || group.path == DrawPath::BeforeLand || group.path == DrawPath::WithLearningWords ||
+		    group.stage != stage)
 		{
 			continue;
 		}

@@ -76,6 +76,7 @@
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/ComputerPlayerSystemInterface.h"
 #include "ECS/Systems/ComputerSettingsSystemInterface.h"
+#include "ECS/Systems/CreatureArtSystemInterface.h"
 #include "ECS/Systems/CreatureCarryOverSystemInterface.h"
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/CreatureHelpSystemInterface.h"
@@ -206,35 +207,36 @@ constexpr bool k_Browser = true;
 constexpr bool k_Browser = false;
 #endif
 
-/// Draws the player's creature in the falling spell's film, when the film shows it, and the film's effects
-void DrawFilmCreature(const graphics::RendererInterface::DrawSceneDesc& drawDesc)
+/// The player's creature in the falling spell's film and the film's effects, when the film shows them
+std::optional<graphics::interface_creatures::FilmCreature> FilmCreatureShown()
 {
 	if (!Locator::filmCreatureSystem::has_value() || !Locator::windowing::has_value() ||
 	    !Locator::videoSystem::value().HidesWorld())
 	{
-		return;
+		return std::nullopt;
 	}
 	const auto shown = Locator::filmCreatureSystem::value().GetShown();
 	if (!shown.has_value())
 	{
-		return;
+		return std::nullopt;
 	}
 	// The renderer draws the creature over the film's picture, where the picture is on the window
 	const auto size = Locator::windowing::value().GetSize();
 	const auto rect = video::LetterboxRect(size.x, size.y);
-	Locator::rendererInterface::value().DrawFilmCreature(
-	    drawDesc, {.copy = shown->copy,
-	               .copyShown = shown->copyShown,
-	               .view = shown->view,
-	               .projection = shown->projection,
-	               .viewOrigin = glm::vec2(static_cast<float>(rect.x), static_cast<float>(rect.y)),
-	               .viewSize = glm::vec2(static_cast<float>(rect.width), static_cast<float>(rect.height)),
-	               .light = shown->light,
-	               .colour = shown->colour,
-	               .added = shown->added,
-	               .stars = shown->stars,
-	               .fans = shown->fans,
-	               .fanDepth = shown->fanDepth});
+	return graphics::interface_creatures::FilmCreature {
+	    .copy = shown->copy,
+	    .copyShown = shown->copyShown,
+	    .view = shown->view,
+	    .projection = shown->projection,
+	    .viewOrigin = glm::vec2(static_cast<float>(rect.x), static_cast<float>(rect.y)),
+	    .viewSize = glm::vec2(static_cast<float>(rect.width), static_cast<float>(rect.height)),
+	    .light = shown->light,
+	    .colour = shown->colour,
+	    .added = shown->added,
+	    .stars = shown->stars,
+	    .fans = shown->fans,
+	    .fanDepth = shown->fanDepth,
+	};
 }
 
 } // namespace
@@ -952,6 +954,7 @@ bool Game::Initialize() noexcept
 	// The logos, the first run's pre-intro and the tips screen, which stays up while the rest loads. Closing the window
 	// meanwhile ends the game at its first frame
 	PlayStartupScreens();
+	Locator::loadingScreenSystem::value().StartupStep("logos, pre-intro and tips screen");
 
 	// Every resource of the game's data, as the dedicated server registers them too. The game is the view of the start.
 	if (!simulation::RegisterWorldData(*this))
@@ -1278,6 +1281,17 @@ bool Game::RunFrame() noexcept
 		// What the loading threads finished goes into the caches, and they're given a little more
 		auto& resources = Locator::resources::value();
 		resources.UpdateLoading(k_FrameLoadBudget, k_FrameUploads);
+		// The web game asks for the art of the species that the scripts which started can make
+		if (Locator::creatureArtSystem::has_value())
+		{
+			auto& art = Locator::creatureArtSystem::value();
+			art.Update();
+			// The species whose art arrived get the spare textures for their painted skins before their first frame
+			if (const auto skins = art.TakeSkinsToPrepare(); skins > 0 && Locator::rendererInterface::has_value())
+			{
+				Locator::rendererInterface::value().PrepareCreatureSkins(skins);
+			}
+		}
 		if (auto& screens = Locator::loadingScreenSystem::value();
 		    screens.TimesPrefetch() && resources.PendingCount() == resources.HeldCount())
 		{
@@ -1314,6 +1328,12 @@ bool Game::RunFrame() noexcept
 			}
 			// The draw reads the world only through the drawn copy
 			FillDrawnFrame(*_drawnFrame, config, drawMs);
+			// A frame that only draws a picture of a held run gives no real time to the steps of the draw, so that the
+			// next stepped frame shows the same as without the picture
+			if (_onlyDrawsHeldFrame)
+			{
+				_drawnFrame->clock.frameRealTime = std::chrono::milliseconds(0);
+			}
 			auto section = profiler.BeginScoped(Profiler::Stage::SceneDraw);
 			auto drawDesc = SceneDrawDesc(config, *_drawnFrame, IsHandDrawn());
 			// The main pass submits the labels in the world among its draws, at the points where the game adds them
@@ -1336,8 +1356,17 @@ bool Game::RunFrame() noexcept
 				bgfx::touch(static_cast<bgfx::ViewId>(graphics::RenderPass::Main));
 				// The interface's creatures of this frame are not shown, and are not kept for the next
 				Locator::rendererInterface::value().ShowInterfaceCreatures({});
+				// The film's copy of the creature and its motes go into the drawn copy before the draw
+				const auto film = FilmCreatureShown();
+				if (film.has_value())
+				{
+					Locator::rendererInterface::value().FillFilmCreature(*_drawnFrame, *film);
+				}
 				WatchDrawReads(true);
-				DrawFilmCreature(drawDesc);
+				if (film.has_value())
+				{
+					Locator::rendererInterface::value().DrawFilmCreature(drawDesc, *film);
+				}
 				WatchDrawReads(false);
 			}
 			else
@@ -1378,17 +1407,20 @@ bool Game::RunFrame() noexcept
 			{
 				Locator::rendererInterface::value().RequestDeviceRestore(graphics::device_restore::Request::Lose);
 			}
-			// A picture without the debug windows: the frame's windows are made as ever but not drawn
-			const bool debugGuiInScreenshot = screenshotThisFrame && !_screenshotHidesDebugGui;
-			// The pictures of a challenge, of the creature's page and of a saved game go with the frame that the game
-			// draws next without the debug windows. Only that frame does not show the debug windows. The frames that wait
-			// for the pixels show them.
-			const bool pictureThisFrame =
-			    drawsFrame && !debugGuiInScreenshot && Locator::rendererInterface::value().ReleasePicturesForFrame();
-			const bool hiddenThisFrame = _debugGuiHiddenFrame == _frameCount || pictureThisFrame;
+			// The pictures of a challenge, of the creature's page and of a saved game are of the frame that the game draws
+			// next, without the debug windows. The renderer draws that frame aside and shows it in the window, so the debug
+			// windows stay on the screen.
+			if (drawsFrame)
+			{
+				static_cast<void>(Locator::rendererInterface::value().ReleasePicturesForFrame());
+			}
+			const bool hiddenThisFrame = _debugGuiHiddenFrame == _frameCount;
 			if (drawsFrame && (!screenshotThisFrame || !_screenshotHidesDebugGui) && !hiddenThisFrame)
 			{
+				// The debug windows draw after the scene. The check counts their reads with names of their own.
+				WatchDrawReads(true, true);
 				Locator::debugGui::value().Draw();
+				WatchDrawReads(false);
 			}
 		}
 

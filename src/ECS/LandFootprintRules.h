@@ -26,6 +26,7 @@
 #include "3D/FootprintPaint.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Flowers.h"
+#include "ECS/Components/Transform.h"
 
 /// Which footprints the game paints into a land block, in which order, and where they lie. Pure rules, tested on their
 /// own.

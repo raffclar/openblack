@@ -15,11 +15,13 @@
 #include <array>
 #include <chrono>
 #include <optional>
+#include <span>
 #include <utility>
 
 #include "landgen/LakeShore.h"
 #include "landgen/Noise.h"
 #include "landgen/Random.h"
+#include "landgen/Stages.h"
 
 using namespace openblack::landgen;
 using biomes::Biome;
@@ -72,6 +74,26 @@ Grid<uint8_t> Mask(int side, auto&& test)
 		mask.values[i] = test(i) ? 1 : 0;
 	}
 	return mask;
+}
+
+/// The corners of the lakes that the ground holds now, from the heights rounded to whole altitudes. No lake covers a
+/// circle of `dry`.
+Grid<uint8_t> LakesNow(const Grid<float>& heights, const lakes::Settings& settings, std::span<const lakes::Keep> dry = {})
+{
+	Grid<float> rounded(heights.side, 0.0f);
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		rounded.values[i] = std::floor(std::clamp(heights.values[i], 0.0f, terrain::k_HighestAltitude) + 0.5f);
+	}
+	Grid<uint8_t> corners(heights.side, 0);
+	for (const auto& lake : lakes::Find(rounded, static_cast<float>(k_SeaLevelAltitude), settings, dry))
+	{
+		for (const auto corner : lake.corners)
+		{
+			corners.values[corner] = 1;
+		}
+	}
+	return corners;
 }
 
 /// The height units that the game draws at each corner, from the heights through the curve
@@ -360,7 +382,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	clock.Done("lakes");
 	// The rivers follow a little noise over the land, so that they bend as rivers do on gentle slopes
 	Grid<float> bent = heights;
-	const auto bendSeed = StageSeed(seed, 33);
+	const auto bendSeed = StageSeed(seed, Stage::RiverBends);
 	const float last = static_cast<float>(std::max(side - 1, 1));
 	for (int x = 0; x < side; ++x)
 	{
@@ -420,6 +442,27 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		const auto town = settlement::TownOfStart(0.0f, 0.0f, playerSeeds.back(), settings.settlement);
 		townOffsets.push_back({.x = town.x, .z = town.z});
 	}
+	// The start of each other player is on the part of the land of player one, so that a path joins the starts
+	std::optional<Grid<uint32_t>> startParts;
+	// The search for the other starts sees the lakes that the land holds after the start of player one, so that the
+	// ground of each start is the dry ground near it. As for the lakes of the land, no lake covers the flat ground of
+	// the start or the town of player one. The search finds the flat ground from the height units that the game draws.
+	std::optional<Grid<uint8_t>> startLakes;
+	std::optional<Grid<float>> startUnits;
+	if (playerCount > 1)
+	{
+		const Grid<uint8_t> noRivers(side, 0);
+		startParts =
+		    paths::Parts({.heights = heights, .curve = land.heightCurve, .water = sea, .rivers = noRivers}, settings.paths);
+		const std::array firstDry {
+		    lakes::Keep {.x = land.start.x, .z = land.start.z, .radius = startSettings.flatRadius},
+		    lakes::Keep {.x = land.start.x + townOffsets[0].x,
+		                 .z = land.start.z + townOffsets[0].z,
+		                 .radius = settings.sites.flatRadius},
+		};
+		startLakes = LakesNow(heights, settings.highLakes, firstDry);
+		startUnits = MakeDrawnUnits(heights, land.heightCurve);
+	}
 	for (const auto& other :
 	     players::FindStarts(heights, startSea, riverDistance, {.x = land.start.x, .z = land.start.z}, townOffsets,
 	                         {.lowest = startSettings.lowest,
@@ -427,7 +470,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	                         .nearestSea = startSettings.nearestSea,
 	                         .farthestSea = startSettings.farthestSea,
 	                         .riverDistance = startSettings.riverDistance,
-	                         .flatRadius = startSettings.flatRadius},
+	                         .flatRadius = startSettings.flatRadius,
+	                         .parts = startParts.has_value() ? &*startParts : nullptr,
+	                         .lakes = startLakes.has_value() ? &*startLakes : nullptr,
+	                         .drawnUnits = startUnits.has_value() ? &*startUnits : nullptr},
 	                         settings.players))
 	{
 		land.otherStarts.push_back({.x = other.x, .z = other.z, .radius = startSettings.flatRadius});
@@ -447,7 +493,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	{
 		keepStarts.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 	}
-	lakes::DigHollows(heights, awayFromHollows, keepStarts, StageSeed(seed, 35), settings.hillHollows);
+	lakes::DigHollows(heights, awayFromHollows, keepStarts, StageSeed(seed, Stage::HillHollows), settings.hillHollows);
 	clock.Done("hill hollows");
 
 	// The neutral towns stand on flat ground, as the towns of the story do, so the ground of each town becomes flat
@@ -460,19 +506,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		startAreas.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 	}
 	// The lakes that the ground holds now. No town goes into one of them.
-	Grid<float> roundedNow(side, 0.0f);
-	for (size_t i = 0; i < heights.values.size(); ++i)
-	{
-		roundedNow.values[i] = std::floor(std::clamp(heights.values[i], 0.0f, terrain::k_HighestAltitude) + 0.5f);
-	}
-	Grid<uint8_t> lakesNow(side, 0);
-	for (const auto& lake : lakes::Find(roundedNow, static_cast<float>(k_SeaLevelAltitude), settings.highLakes))
-	{
-		for (const auto corner : lake.corners)
-		{
-			lakesNow.values[corner] = 1;
-		}
-	}
+	const auto lakesNow = LakesNow(heights, settings.highLakes);
 	const auto sites = settlement::FindSites(heights, land.heightCurve, startSea, riverDistance, firstTowns, startAreas, seed,
 	                                         settings.sites, &lakesNow);
 	const StartSettings townGround {.flatRadius = settings.sites.flatRadius, .blendRadius = settings.sites.blendRadius};
@@ -561,7 +595,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 
 	// The climate and the biomes
 	auto climateSettings = settings.climate;
-	climateSettings.wind = settings.wind.value_or(static_cast<climate::Wind>(Random(StageSeed(seed, 30)).NextBelow(8)));
+	climateSettings.wind =
+	    settings.wind.value_or(static_cast<climate::Wind>(Random(StageSeed(seed, Stage::Wind)).NextBelow(8)));
 	const auto seaNow = Mask(side, [&altitudes](size_t i) { return altitudes.values[i] <= k_SeaLevelAltitude; });
 	const auto water = Mask(side, [&](size_t i) { return seaNow.values[i] != 0 || riverCorners.values[i] != 0; });
 	const auto temperature = climate::Temperature(heights, seed, climateSettings);
@@ -575,8 +610,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	clock.Done("climate");
 
 	Grid<Biome> biomes(side, Biome::Sea);
-	const auto beachSeed = StageSeed(seed, 31);
-	const auto blightSeed = StageSeed(seed, 32);
+	const auto beachSeed = StageSeed(seed, Stage::Beaches);
+	const auto blightSeed = StageSeed(seed, Stage::Blight);
 	Grid<float> beachWidths(side, 0.0f);
 	for (int x = 0; x < side; ++x)
 	{

@@ -183,6 +183,7 @@ std::unique_ptr<ProviderInterface> CreaturesProvider()
 		              {
 			              result["voices_muted"] = Locator::creatureAudioSystem::value().IsMuted();
 		              }
+		              result["art_system"] = Locator::creatureArtSystem::has_value();
 		              if (Locator::footprintSystem::has_value())
 		              {
 			              result["footprints"] = Locator::footprintSystem::value().GetPrints().size();

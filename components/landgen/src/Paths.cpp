@@ -19,6 +19,7 @@
 
 #include "landgen/Noise.h"
 #include "landgen/Random.h"
+#include "landgen/Stages.h"
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::paths;
@@ -29,18 +30,24 @@ constexpr float k_MetresPerCorner = 10.0f;
 /// The step along a segment of a path when the corners under it are found, in corners
 constexpr float k_DrawStep = 0.25f;
 
-/// The metres of each corner, and the wander noise of each corner from 0 to 1
+/// The metres of each corner, the wander noise of each corner from 0 to 1, and the slope of the land at each corner on
+/// each axis (the rise over the run)
 struct Costs
 {
 	Grid<float> metres;
 	Grid<float> wander;
+	Grid<float> slopeX;
+	Grid<float> slopeZ;
 };
 
 Costs CostsOf(const Ground& ground, uint64_t seed, const Settings& settings)
 {
 	const int side = ground.heights.side;
-	Costs costs {.metres = Grid<float>(side, 0.0f), .wander = Grid<float>(side, 0.0f)};
-	const auto wanderSeed = StageSeed(seed, 80);
+	Costs costs {.metres = Grid<float>(side, 0.0f),
+	             .wander = Grid<float>(side, 0.0f),
+	             .slopeX = Grid<float>(side, 0.0f),
+	             .slopeZ = Grid<float>(side, 0.0f)};
+	const auto wanderSeed = StageSeed(seed, Stage::PathWander);
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -49,6 +56,19 @@ Costs CostsOf(const Ground& ground, uint64_t seed, const Settings& settings)
 			const float noise = noise::Fractal(wanderSeed, static_cast<float>(x) / settings.wanderScale,
 			                                   static_cast<float>(z) / settings.wanderScale, 3);
 			costs.wander.At(x, z) = std::clamp(0.5f + (0.5f * noise), 0.0f, 1.0f);
+		}
+	}
+	// The slope of each corner, from the corners next to it on each axis
+	const auto along = [&](int x0, int z0, int x1, int z1) {
+		const auto run = static_cast<float>((x1 - x0) + (z1 - z0)) * k_MetresPerCorner;
+		return run > 0.0f ? (costs.metres.At(x1, z1) - costs.metres.At(x0, z0)) / run : 0.0f;
+	};
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			costs.slopeX.At(x, z) = along(std::max(x - 1, 0), z, std::min(x + 1, side - 1), z);
+			costs.slopeZ.At(x, z) = along(x, std::max(z - 1, 0), x, std::min(z + 1, side - 1));
 		}
 	}
 	return costs;
@@ -131,7 +151,13 @@ std::optional<std::vector<Point>> Search(const Ground& ground, const Costs& cost
 			{
 				continue;
 			}
+			// The slope of the land across the step: a way along a steep side costs more than a way on level ground
+			const float across = std::min(std::fabs((costs.slopeZ.values[next] * static_cast<float>(k_Neighbours[n].dx)) -
+			                                        (costs.slopeX.values[next] * static_cast<float>(k_Neighbours[n].dz))) /
+			                                  length,
+			                              settings.steepestSide);
 			float step = length * (1.0f + (settings.slopeWeight * slope * slope)) *
+			             (1.0f + (settings.sideWeight * across * across)) *
 			             (1.0f + (settings.wander * costs.wander.values[next]));
 			if (ground.rivers.values[next] != 0)
 			{
@@ -300,6 +326,11 @@ std::vector<Link> paths::ChainLinks(std::span<const Place> places)
 	return links;
 }
 
+Grid<uint32_t> paths::Parts(const Ground& ground, const Settings& settings)
+{
+	return PartsOf(ground, CostsOf(ground, 0, settings), settings);
+}
+
 std::optional<std::vector<Point>> paths::FindWay(const Ground& ground, const Grid<uint8_t>& laid, Point from, Point to,
                                                  uint64_t seed, const Settings& settings)
 {
@@ -375,7 +406,7 @@ std::vector<Path> paths::Lay(const Ground& ground, std::span<const Place> places
 {
 	const auto costs = CostsOf(ground, seed, settings);
 	Grid<uint8_t> laid(ground.heights.side, 0);
-	Random random(StageSeed(seed, 81));
+	Random random(StageSeed(seed, Stage::PathLay));
 	std::vector<Path> paths;
 	std::vector<Link> joined;
 	// The parts of the land, found only when a link has no way
@@ -547,7 +578,7 @@ std::vector<Lantern> paths::PlaceLanterns(std::span<const Path> paths, std::span
                                           const Grid<uint8_t>& water, std::span<const Clear> clear, uint64_t seed,
                                           const Settings& settings)
 {
-	Random random(StageSeed(seed, 82));
+	Random random(StageSeed(seed, Stage::PathLanterns));
 	std::vector<Lantern> lanterns;
 	const auto kindAt = [&](float x, float z) {
 		const float reach = settings.streetReach / k_MetresPerCorner;

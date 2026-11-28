@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -32,12 +33,24 @@
 #include "3D/L3DMesh.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/LandFootprintRules.h"
+#include "ECS/LandRepaintRules.h"
 
 namespace openblack
 {
 class SideThread;
 class WorkerPool;
 } // namespace openblack
+
+namespace openblack::ecs
+{
+class Registry;
+}
+
+namespace openblack::ecs::components
+{
+struct MapCellResident;
+struct Mesh;
+} // namespace openblack::ecs::components
 
 namespace openblack::graphics
 {
@@ -47,7 +60,10 @@ namespace openblack::graphics
 /// footprint_paint and ecs::land_footprints). The game paints a block's footprints again each time a thing with a
 /// footprint over it comes onto the map, goes from it or is built, and each time the land under the block changes
 /// height. This paints a block again when a thing with a footprint over it goes into the map's cells or comes out of
-/// them, moves or turns, when a print of a thing changes, and when the land paints the block again.
+/// them, if the thing asks for a paint then (see ecs::land_repaint), when a print of a thing changes, and when the land
+/// paints the block again for another cause. A thing that only changes its size in its cells, as a tree that grows, or a
+/// thing that moves, does not paint a block again. A block that is painted again for another cause then shows the thing
+/// as it is at that time.
 class LandFootprints
 {
 public:
@@ -58,18 +74,24 @@ public:
 
 	/// Paints again the blocks whose footprints changed since the last time
 	void Update();
-	/// Starts the search for the changed things on a thread of its own, before the next update needs it. The draw only
-	/// reads the world, thus the thread reads it while the draw continues. The thread reads only the component stores
-	/// that this thread finds before it starts. Call it only in a draw that calls Update.
+	/// Starts the search for the changed things on a thread of its own, before the next update needs it. The fill of the
+	/// drawn frame only reads the world, thus the thread reads it while the fill continues. The thread reads only the
+	/// component stores that this thread finds before it starts. Call it only in a fill that calls Update.
 	void StartSearch();
-	/// Waits for the search that StartSearch started. The blocks that it found stay for the next update. Call it at the
-	/// end of the draw.
+	/// Waits for the search that StartSearch started. The blocks that it found stay for the next update.
 	void ForgetSearch();
 	/// The next update paints again each block that has footprints, as after the land painted all of its blocks again
 	void PaintAgain();
 	/// The blocks, by their places in the land's list, whose footprints the updates asked to paint again since the last
 	/// call. The game paints all of a block's texture again for each of them, its snow too.
 	[[nodiscard]] std::vector<size_t> TakeRepainted() { return std::exchange(_repainted, {}); }
+	/// The land painted the blocks again for another cause, by their index along x and z: the baked shadows or the snow.
+	/// The game paints the footprints in the same paint, thus a later update paints each of these blocks that keeps an
+	/// old footprint.
+	void PaintedElsewhere(std::span<const glm::ivec2> blocks);
+	/// The blocks that the updates painted since the last call, by their index along x and z. The game paints the baked
+	/// shadows of these blocks in the same paint.
+	[[nodiscard]] std::vector<glm::ivec2> TakePaintedBlocks() { return std::exchange(_paintedBlocks, {}); }
 
 private:
 	/// A thing with a footprint, as it was the last time
@@ -84,7 +106,7 @@ private:
 		glm::ivec2 lowBlock {0};
 		glm::ivec2 highBlock {0};
 	};
-	/// The part of a known thing that the search compares each frame. The search keeps it by the number of the entity,
+	/// The part of a known thing that the search compares. The search keeps it by the number of the entity,
 	/// thus it reads one small row for each thing. A number with no known thing holds the null entity.
 	struct KnownLook
 	{
@@ -95,7 +117,12 @@ private:
 		/// The count of the map's cells it is filed in, and the first of them
 		uint32_t cellCount {0};
 		uint32_t firstCell {0};
+		/// How many times it went into the map's cells
+		uint32_t filings {0};
 		ecs::components::Transform transform {};
+		/// How it is kept in the map's cells, and whether its model asks for a paint each time it goes in or comes out
+		ecs::land_repaint::Filing filing {ecs::land_repaint::Filing::Outline};
+		std::optional<ecs::land_repaint::Flag> flag;
 	};
 	/// A print that no thing in the map's cells gives: the print of a thing that shows only as a print, or a stretch of
 	/// a river. A channel lowers the land's alpha; every other print mixes its colour into the land.
@@ -126,9 +153,22 @@ private:
 	[[nodiscard]] bool TakeLandChanges();
 	/// Finds the changes of the rivers and the prints, and paints again the blocks that changed
 	void PaintChanges(const ThingStores& stores);
-	/// Finds the things with footprints that changed, and the blocks that take their footprints. It reads only the given
-	/// stores and the registry's list of entities, thus a side thread can do it while the game's thread draws.
-	void FindChangedThings(const ThingStores& stores);
+	/// Finds the things with footprints that changed, and the blocks that take their footprints. It looks only at the
+	/// marked things, or at all the things when there are no marks. It reads only the given stores and the registry's
+	/// list of entities, thus a side thread can do it while the game's thread draws.
+	void FindChangedThings(const ThingStores& stores, const std::optional<std::vector<uint32_t>>& marked);
+	/// Finds the changes of the things with the marked entity numbers
+	void FindMarkedThings(const ThingStores& stores, std::span<const uint32_t> marked);
+	/// Finds the changes of all the things in the map's cells and of all the known things
+	void FindChangedThingsInAll(const ThingStores& stores);
+	/// Compares a thing in the map's cells that shows its footprint with what is known of it. A changed or new thing
+	/// marks its blocks and becomes known. A thing whose model has no footprint does not become known.
+	void LookAt(const ThingStores& stores, uint32_t search, entt::entity entity,
+	            const ecs::components::MapCellResident& resident, const ecs::components::Mesh& mesh,
+	            const ecs::components::Transform& transform);
+	/// Takes the registry's marks of the things that can have changed since the last take. None when the search must
+	/// look at all the things.
+	[[nodiscard]] std::optional<std::vector<uint32_t>> TakeMarkedThings();
 	/// Finds whether the rivers changed, and the blocks that take their footprints
 	void FindChangedRivers();
 	/// Finds whether the prints of the things that show only as prints changed, and the blocks that take them
@@ -151,9 +191,24 @@ private:
 	void Forget(entt::entity entity);
 	/// The compared part of a known thing, none for a thing that is not known
 	[[nodiscard]] const KnownLook* LookOf(entt::entity entity) const;
-	/// Whether a known thing has the same model, cells and transform as when it was seen last. It changes nothing.
-	[[nodiscard]] bool SameLook(const KnownLook& look, entt::id_type mesh, const std::vector<uint32_t>& cells,
+	/// Whether a known thing has the same cells as when it was seen last, and did not go into the cells again. It changes
+	/// nothing.
+	[[nodiscard]] bool SameCells(const KnownLook& look, const ecs::components::MapCellResident& resident) const;
+	/// Whether a known thing has the same model and cells as when it was seen last, and did not go into the cells again.
+	/// It changes nothing.
+	[[nodiscard]] bool SameFiling(const KnownLook& look, entt::id_type mesh,
+	                              const ecs::components::MapCellResident& resident) const;
+	/// Whether a known thing has the same filing and transform as when it was seen last. It changes nothing.
+	[[nodiscard]] bool SameLook(const KnownLook& look, entt::id_type mesh, const ecs::components::MapCellResident& resident,
 	                            const ecs::components::Transform& transform) const;
+	/// Marks the blocks under a known thing's footprint as blocks that keep an old footprint: their next paint paints all
+	/// of them
+	void MarkStale(const Known& known);
+	/// Removes a known thing that came out of the map's cells. Its blocks are painted again if it asks for a paint as it
+	/// comes out, else they keep its footprint.
+	void TakeOff(entt::entity entity);
+	/// Marks to paint again the blocks that the land painted again for another cause and that keep an old footprint
+	void TakePaintedElsewhere();
 	/// The things and loose prints that paint a block. It changes nothing.
 	[[nodiscard]] BlockPaint FindBlockPaint(size_t block, const ThingStores& stores) const;
 	/// Paints the block's own texture with its footprints into texels. It changes only the block's own texture that is
@@ -178,8 +233,8 @@ private:
 		const L3DMesh::Footprint* footprint {nullptr};
 	};
 	std::unordered_map<entt::id_type, FoundFootprint> _footprints;
-	/// The known things by their entities. A look-up by an entity costs little, as the walk of the things does it for each
-	/// thing in each frame.
+	/// The known things by their entities. A look-up by an entity costs little, as the search does it for each thing that
+	/// it looks at.
 	entt::storage<Known> _known;
 	/// The compared part of each known thing, by the number of its entity
 	std::vector<KnownLook> _looks;
@@ -198,6 +253,13 @@ private:
 	std::map<std::pair<int, int>, size_t> _blockAt;
 	/// Whether each block holds footprints now
 	std::vector<bool> _painted;
+	/// Whether each block keeps an old footprint: of a thing at a size or a place that it does not have now, or of a thing
+	/// that is gone. Such a block is painted in full the next time.
+	std::vector<bool> _stale;
+	/// The blocks that the land painted again for another cause since the last update
+	std::set<std::pair<int, int>> _paintedElsewhere;
+	/// The blocks that the updates painted since the last TakePaintedBlocks
+	std::vector<glm::ivec2> _paintedBlocks;
 	std::set<size_t> _dirty;
 	/// The blocks of _dirty that must be painted again in full
 	std::set<size_t> _wholeDirty;
@@ -218,6 +280,10 @@ private:
 	std::unique_ptr<WorkerPool> _workers;
 	/// The count of the searches for the changed things
 	uint32_t _searches {0};
+	/// The next search looks at all the things, as after a new land
+	bool _lookAtAll {true};
+	/// The registry whose marks the last search took
+	const ecs::Registry* _markedRegistry {nullptr};
 	/// The state of the search that StartSearch started
 	enum class Search : uint8_t
 	{
