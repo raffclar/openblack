@@ -39,7 +39,8 @@ enum class LandShadow : uint8_t
 /// How a thing casts its shadow into the land. Buildings cast once they are built (a football pitch and a worship site
 /// from the start), and so do the island's features, rocks, teleport stones, spell dispensers, balls, rewards and the
 /// other things lying about. Fields, animated scenery, flowers, dead trees, pots and piles, the village totem, miracle
-/// shields, seeds and vortices, street lights and anything living cast none. A thing with NoLandShadow casts none.
+/// shields, seeds and vortices, street lights and anything living cast none. A thing with NoLandShadow or
+/// ModelCastsNoLandShadow casts none.
 [[nodiscard]] LandShadow LandShadowOf(const Registry& registry, entt::entity entity);
 
 /// The stores of the components that LandShadowOf reads, found one time for a walk of many things. Each look after that
@@ -52,7 +53,7 @@ public:
 	[[nodiscard]] LandShadow Of(entt::entity entity) const;
 
 	/// How many kinds of component the shadow depends on
-	static constexpr size_t k_StoreCount = 28;
+	static constexpr size_t k_StoreCount = 29;
 
 private:
 	template <typename... Components>
@@ -67,6 +68,10 @@ private:
 /// Whether the shadow that LandShadowOf gives a thing can change while the thing keeps all its components: a building's
 /// shadow starts when its building ends, and an abode's shadow also depends on its type
 [[nodiscard]] bool LandShadowChangesInPlace(const Registry& registry, entt::entity entity);
+
+/// The stores of the components that make LandShadowChangesInPlace true. A thing in one of them is a thing whose shadow
+/// can change in place. A store is null while the registry has no component of its kind.
+[[nodiscard]] std::array<const entt::sparse_set*, 2> LandShadowInPlaceStores(const Registry& registry);
 
 /// A count that increases each time a thing with a mesh and a transform gets or loses a component that its land shadow
 /// depends on. While the count stays the same, the things that can cast into the land stay the same, and the shadow of

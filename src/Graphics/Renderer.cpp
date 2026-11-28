@@ -70,10 +70,12 @@
 #include "ECS/Components/VillageLight.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/Registry.h"
+#include "ECS/ScriptHighlightRules.h"
 #include "ECS/Systems/CloudSystemInterface.h"
 #include "ECS/Systems/MagicShieldSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/RenderingSystemInterface.h"
+#include "ECS/Systems/ScriptHighlightSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/WaterRingSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
@@ -84,15 +86,18 @@
 #include "Graphics/DrawWindow.h"
 #include "Graphics/DrawnFrame.h"
 #include "Graphics/FrameBuffer.h"
+#include "Graphics/FrameUniforms.h"
 #include "Graphics/GraphicsDeviceInterface.h"
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/IndexBuffer.h"
+#include "Graphics/InfluenceCurtains.h"
 #include "Graphics/LandFootprints.h"
 #include "Graphics/LandShadowBake.h"
 #include "Graphics/Mesh.h"
 #include "Graphics/MeshDetail.h"
 #include "Graphics/PipelineCache.h"
 #include "Graphics/Primitive.h"
+#include "Graphics/QuadIndices.h"
 #include "Graphics/RendererDetail.h"
 #include "Graphics/ScreenGlow.h"
 #include "Graphics/ScreenGlowPass.h"
@@ -468,6 +473,8 @@ Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallb
     , _workers(MakeWorkerPool())
 {
 	_shaderManager->LoadShaders();
+	// The shaders read the land's extent with one value for all the draws of a frame
+	_islandExtentUniform = fromBgfx(bgfx::createUniform("u_islandExtent", bgfx::UniformFreq::Frame, bgfx::UniformType::Vec4));
 	// Each program's mesh uniforms are found now, so that the threads that encode draws only read them
 	_shaderManager->ForEachProgram([this](const ShaderProgram& program) { static_cast<void>(MeshUniformsOf(program)); });
 	_groundShadowScratch.resize(_workers->GetLaneCount());
@@ -527,6 +534,10 @@ Renderer::~Renderer() noexcept
 	_objectShadowFrameBuffer.reset();
 	_landShadowBake.reset();
 	_landFootprints.reset();
+	_groundBlobQuads.reset();
+	_footprintQuads.reset();
+	_ribbonQuads.reset();
+	_influenceCurtains.reset();
 	_templeMapFrameBuffer.reset();
 	_templeMapHalfFrameBuffer.reset();
 	if (_landLightTexture)
@@ -583,6 +594,10 @@ Renderer::~Renderer() noexcept
 			bgfx::destroy(query);
 			query = BGFX_INVALID_HANDLE;
 		}
+	}
+	if (_islandExtentUniform.has_value())
+	{
+		bgfx::destroy(toBgfx(*_islandExtentUniform));
 	}
 	_shaderManager.reset();
 	bgfx::frame();
@@ -772,8 +787,8 @@ void Renderer::FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc
 	frame.modelLight = GetModelLight();
 	CollectHands(frame);
 	CollectSunGlare(frame, drawDesc);
-	// The draw only reads the world. Thus side threads find the changed footprints and test the casters of the shadows
-	// while the draw continues, and the passes that paint them take the results.
+	// The fill only reads the world. Thus side threads find the changed footprints and test the casters of the shadows
+	// while the fill continues, and the end of the fill takes the results.
 	if (drawDesc.drawIsland)
 	{
 		if (!_landFootprints)
@@ -819,6 +834,7 @@ void Renderer::FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc
 		_snowTexture = textures.Find(snow_cover::k_TextureId.value());
 		_snowAlphaTexture = textures.Find(snow_cover::k_AlphaTextureId.value());
 	}
+	CollectSnowCover();
 	// The light maps and shadows of the frame that ended stamp the land in this frame
 	_landStamps.swap(effects.particles.lightStamps);
 	// The land's light of the frame that ended, before this frame makes its own
@@ -831,7 +847,13 @@ void Renderer::FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc
 	}
 	// What the particle effects draw, once for the land's colours and every pass
 	CollectParticles(effects);
+	effects.highlightPulseShare = Locator::scriptHighlightSystem::has_value()
+	                                  ? std::optional(ecs::script_highlights::PulseShare(
+	                                        Locator::scriptHighlightSystem::value().GetPulse(), frame.clock.turnFraction))
+	                                  : std::nullopt;
+	CollectGestureHints(effects, drawDesc);
 	CollectShellMeshes(effects, drawDesc.entities);
+	CollectWordsAndAdvisors(effects, drawDesc);
 	// What the other effects draw, from the world as the frame shows it
 	CollectGroundBlobs(effects, drawDesc);
 	CollectCreatureFootprints(effects, drawDesc);
@@ -847,6 +869,42 @@ void Renderer::FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc
 	CollectSeeds(effects, drawDesc);
 	CollectLightColumns(effects, drawDesc);
 	CollectKnockReadout(effects, drawDesc);
+	// The detail of each land block in this frame, from the draw list's test of the blocks
+	UpdateLandDetail(drawDesc);
+	// The shadows of the things bake into the land, and the footprints paint the blocks' textures, from the world as the
+	// frame shows it. The side threads that started above have had the time of the rest of the fill. The graphics device
+	// changes the textures before it does the draws of the frame, thus each pass of the frame shows them.
+	if (drawDesc.drawIsland)
+	{
+		if (drawDesc.drawEntities)
+		{
+			BakeLandShadows(drawDesc.drawVegetation);
+		}
+		auto footprints = Locator::profiler::value().BeginScoped(Profiler::Stage::FootprintPass);
+		// The game paints the footprints, the snow and the baked shadows of a block in one paint. Thus a paint of a block
+		// for one of them also shows the others as they are now: each one paints again the blocks that keep an old picture.
+		std::vector<glm::ivec2> snowPainted;
+		for (uint16_t block = 0; _snowPaintRequests.any() && block < snow_cover::k_Blocks; ++block)
+		{
+			if (_snowPaintRequests.test(block))
+			{
+				snowPainted.emplace_back(block % snow_cover::k_BlocksPerSide, block / snow_cover::k_BlocksPerSide);
+			}
+		}
+		const bool bakes = drawDesc.drawEntities && _landShadowBake;
+		_landFootprints->PaintedElsewhere(snowPainted);
+		if (bakes)
+		{
+			_landFootprints->PaintedElsewhere(_landShadowBake->TakePaintedBlocks());
+		}
+		_landFootprints->Update();
+		const auto footprintsPainted = _landFootprints->TakePaintedBlocks();
+		if (bakes)
+		{
+			_landShadowBake->PaintedElsewhere(snowPainted);
+			_landShadowBake->PaintedElsewhere(footprintsPainted);
+		}
+	}
 	_effectsFilled = true;
 }
 
@@ -884,28 +942,17 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 	}
 	_effectsFilled = false;
 	_drawnFrame = drawDesc.frame;
+	SetFrameUniforms();
 	// The draw loads no resource: the fill loaded them. The warm-up draws while the resources load.
 	const DrawLoadBlock blockLoads(Locator::resources::value(), !_warmingUp);
 	DrawLandColourPass(drawDesc);
 	DrawSkyDomePass(drawDesc);
 	UpdateLandLight(*drawDesc.frame);
-	UpdateLandDetail(drawDesc);
 	DrawObjectShadowPass(drawDesc);
-	// The pass above took the result of the side thread that tests the casters
-	if (_landShadowBake)
-	{
-		_landShadowBake->ForgetWatchedTest();
-	}
 	DrawTempleMapPass();
 	DrawGroundShadowPass(drawDesc);
-	// The footprints paint the blocks' textures after the shadow passes, thus the search on the side thread has more
-	// time. The graphics device changes the textures before it does the draws of the frame, thus each pass of the
-	// frame shows the new footprints. The passes below paint the snow of the blocks that the footprints painted again.
+	// The passes below paint the snow of the blocks that the footprints of the fill painted again
 	PaintLandFootprints(drawDesc);
-	if (_landFootprints)
-	{
-		_landFootprints->ForgetSearch();
-	}
 	// Reflection Pass
 	{
 		auto section = Locator::profiler::value().BeginScoped(Profiler::Stage::ReflectionPass);
@@ -1034,6 +1081,25 @@ void Renderer::ReleaseGpuWorkMemory() noexcept
 	}
 }
 
+void Renderer::SetFrameUniforms() const noexcept
+{
+	// The land's extent for all the draws of the frame: the land of the game, or none when the game has no land. The
+	// drawn copy of the frame and the draws before its fill read the same land. While a land loads, no draw reads the
+	// extent, and the value of the last frame stays.
+	if (!_islandExtentUniform.has_value())
+	{
+		return;
+	}
+	const bool hasTerrain = Locator::terrainSystem::has_value();
+	if (hasTerrain && !Locator::terrainSystem::value().IsLoaded())
+	{
+		return;
+	}
+	const auto extent = hasTerrain ? std::optional(Locator::terrainSystem::value().GetExtent()) : std::nullopt;
+	const auto islandExtent = IslandExtentValue(extent);
+	bgfx::setFrameUniform(toBgfx(*_islandExtentUniform), &islandExtent);
+}
+
 void Renderer::Frame() noexcept
 {
 	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::Frame");
@@ -1057,12 +1123,15 @@ void Renderer::Frame() noexcept
 	// The good sky's glow over the frame is the last draw of the frame before the debug windows and the pointer
 	_screenGlow->Submit(*_shaderManager, static_cast<glm::u16vec2>(detail::SceneTarget(nullptr)),
 	                    _offscreenShots->RedirectedTo());
+	// A frame that a picture drew aside shows in the window under the debug windows and the pointer
+	_offscreenShots->Show(*_shaderManager, static_cast<glm::u16vec2>(detail::SceneTarget(nullptr)));
 	// bgfx reads the window one time in a frame, thus one request gives the pixels to all the pictures of the frame
 	if (const auto sent = _bgfxCallback->batch.Send(); sent.has_value())
 	{
 		const bgfx::FrameBufferHandle mainBackbuffer = BGFX_INVALID_HANDLE;
 		bgfx::requestScreenShot(mainBackbuffer, sent->c_str());
 	}
+	SetFrameUniforms();
 	// Advance to next frame. Process submitted rendering primitives.
 	const auto frame = bgfx::frame();
 	// The game thread's encoder starts each frame at submit order 0
@@ -1248,9 +1317,20 @@ bool Renderer::ReleasePicturesForFrame() noexcept
 {
 	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::ReleasePicturesForFrame");
 	const auto names = _bgfxCallback->batch.Release();
+	const auto size = Locator::windowing::has_value() ? glm::u16vec2(Locator::windowing::value().GetSize()) : glm::u16vec2(0);
+	const bool canDrawAside = size.x != 0 && size.y != 0 && bgfx::getRendererType() != bgfx::RendererType::Noop;
 	for (const auto& name : names)
 	{
-		RequestScreenshot(name);
+		if (canDrawAside)
+		{
+			// The frame is drawn aside and shown in the window with the debug windows over it. The picture is of the frame
+			// without them, so the debug windows do not blink when the picture is taken.
+			_offscreenShots->Begin(name, size, true);
+		}
+		else
+		{
+			RequestScreenshot(name);
+		}
 	}
 	return !names.empty();
 }

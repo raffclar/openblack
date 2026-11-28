@@ -536,6 +536,48 @@ TEST(WorldArchive, APresentationFieldKeepsItsBytesAsAPresentationValue)
 	EXPECT_EQ(read, figures);
 }
 
+// A component of one run only has a registration, so no list names it as unregistered. The save and the hash leave it
+// out, and a load does not give it back.
+TEST(WorldArchive, ARunOnlyComponentStaysOutOfTheSaveAndTheHash)
+{
+	struct RunMark
+	{
+		uint32_t count {0};
+	};
+	struct RunTag
+	{
+	};
+	entt::meta_ctx context;
+	Register(context);
+	Reflect<RunMark>(context, RunOnly {}).RunField<&RunMark::count>("count");
+	Reflect<RunTag> {context, RunOnly {}};
+	EXPECT_TRUE(IsRunOnly(context, entt::type_id<RunMark>()));
+	EXPECT_TRUE(IsRunOnly(context, entt::type_id<RunTag>()));
+	EXPECT_FALSE(IsRunOnly(context, entt::type_id<FakeTag>()));
+
+	entt::registry original;
+	const auto entity = original.create();
+	original.emplace<FakeTag>(entity);
+	const auto hashBefore = HashWorld(original, context);
+	const auto bytesBefore = SaveWorld(original, context);
+	original.emplace<RunMark>(entity, 7u);
+	original.emplace<RunTag>(entity);
+
+	WorldSaveReport report;
+	const auto bytes = SaveWorld(original, context, &report);
+	EXPECT_TRUE(report.unregisteredComponents.empty());
+	EXPECT_EQ(bytes, bytesBefore);
+	const auto hash = HashWorld(original, context);
+	EXPECT_TRUE(hash.unregistered.empty());
+	EXPECT_EQ(hash.components, hashBefore.components);
+
+	entt::registry loaded;
+	ASSERT_TRUE(LoadWorld(loaded, context, bytes, WorldLoadMode::Exact).has_value());
+	EXPECT_EQ(loaded.view<FakeTag>().size(), 1u);
+	EXPECT_TRUE(loaded.storage<RunMark>().empty());
+	EXPECT_TRUE(loaded.storage<RunTag>().empty());
+}
+
 TEST(WorldArchive, TheCreaturesMapOfTheLandGoesWithTheWorld)
 {
 	// A computer that takes the world of another computer gets its map of the land, made from the towns at the start

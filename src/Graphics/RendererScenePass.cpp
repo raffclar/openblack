@@ -65,6 +65,8 @@
 #include "ECS/Components/Hand.h"
 #include "ECS/Components/HandGlow.h"
 #include "ECS/Components/HandGrab.h"
+#include "ECS/Components/HandMiracleFx.h"
+#include "ECS/Components/HandMorph.h"
 #include "ECS/Components/HighDetail.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mist.h"
@@ -258,11 +260,32 @@ void Renderer::CollectHands(DrawnFrame& frame) const
 {
 	auto& hands = frame.hands;
 	hands.glow = HandGlowColour(hands.Drawn());
+	// The miracle looks and the morph of the drawn hand
+	hands.miracleFx.reset();
+	hands.miraclePose.reset();
+	hands.morphDrawn.reset();
+	const auto* registry = Locator::entitiesRegistry::has_value() ? &Locator::entitiesRegistry::value() : nullptr;
+	const bool handValid = registry != nullptr && registry->Valid(hands.Drawn());
+	const auto* transform = handValid ? registry->TryGet<const ecs::components::Transform>(hands.Drawn()) : nullptr;
+	if (handValid)
+	{
+		const auto* hand = registry->TryGet<const ecs::components::Hand>(hands.Drawn());
+		const auto* fx = registry->TryGet<const ecs::components::HandMiracleFx>(hands.Drawn());
+		if (hand != nullptr && fx != nullptr)
+		{
+			hands.miracleFx = *fx;
+			if (transform != nullptr)
+			{
+				hands.miraclePose = DrawnFrame::Hands::Pose {.transform = *transform, .bones = hand->boneMatrices};
+			}
+		}
+		if (const auto* morph = registry->TryGet<const ecs::components::HandMorph>(hands.Drawn()); morph != nullptr)
+		{
+			hands.morphDrawn = morph->state.drawn;
+		}
+	}
 	// The glow of the hand on the water shows only where the hand is near the low land
 	hands.waterGlowCentre.reset();
-	const auto* transform = Locator::entitiesRegistry::has_value()
-	                            ? Locator::entitiesRegistry::value().TryGet<const ecs::components::Transform>(hands.Drawn())
-	                            : nullptr;
 	if (transform == nullptr || frame.land.island == nullptr)
 	{
 		return;
@@ -535,7 +558,6 @@ void Renderer::DrawPassLand(const DrawSceneDesc& desc, const ScenePass& pass) co
 	if (desc.drawIsland && landShown)
 	{
 		const auto& island = *desc.frame->land.island;
-		auto islandExtent = glm::vec4(island.GetExtent().minimum, island.GetExtent().maximum);
 
 		const auto& textures = Locator::resources::value().GetTextures();
 		auto smallBump = textures.Handle(LandIslandInterface::k_SmallBumpTextureId);
@@ -626,7 +648,6 @@ void Renderer::DrawPassLand(const DrawSceneDesc& desc, const ScenePass& pass) co
 			terrainShader->SetUniformValue("u_hazeColour", &_haze[1]);
 			terrainShader->SetUniformValue("u_skyAndBump", &u_skyAndBump);
 			terrainShader->SetUniformValue("u_landClip", &u_landClip);
-			terrainShader->SetUniformValue("u_islandExtent", &islandExtent);
 			terrainShader->SetUniformValue("u_landTexels", &landTexels);
 			// The moving shadows fall on the land, not on its reflection
 			SetGroundShadowUniforms(*terrainShader, desc.viewId == RenderPass::Main);
@@ -1190,11 +1211,12 @@ void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pas
 	if (_warmingUp && _warmUpInstances.has_value())
 	{
 		const RenderContext::InstancedDrawDesc placers {0, 1, false};
-		const auto loaded = [&meshManager](entt::id_type id) { return meshManager.Contains(id); };
+		// The web game holds back the meshes of the species that are not in the world. The warm-up does not load them.
+		const auto loaded = [&meshManager](entt::id_type id) { return meshManager.IsLoaded(id); };
 		for (auto type = static_cast<int32_t>(CreatureType::Cow); type < static_cast<int32_t>(CreatureType::_COUNT); ++type)
 		{
 			const auto ids = creature_morph::MeshesOf(static_cast<CreatureType>(type), creature_morph::Morph {}, loaded);
-			if (!meshManager.Contains(ids.base))
+			if (!meshManager.IsLoaded(ids.base))
 			{
 				continue;
 			}
@@ -1619,12 +1641,20 @@ void Renderer::DrawPassEffects(const DrawSceneDesc& desc) const
 	DrawGroundBlobs(desc);
 	DrawFarVillagerSmudges(desc);
 	DrawVillagerEyes(desc);
-	// The land draws the reward chests with their seeds, then the learning marks at once: the words of each mark, then
-	// its bulb. The game draws the globes and the icons of the village centres after the land. A seed that the game draws
-	// at once comes in this order.
+	// The objects of the land's draw list draw their fires. Then the land draws the reward chests with their seeds, the
+	// puffs of smoke and dust, the light of the opening, the wake of the boat, the ripples of the influence border and
+	// the learning marks: the words of each mark at once, then its bulb at once, then its glow into the sort. The game
+	// draws the globes and the icons of the village centres after the land. A seed that the game draws at once comes in
+	// this order.
+	DrawParticles(desc, particles::draw::DrawStage::ListedObjects);
 	DrawRewardSeeds(desc);
+	DrawParticles(desc, particles::draw::DrawStage::DustPuffs);
+	DrawIntroLight(desc);
+	DrawParticles(desc, particles::draw::DrawStage::Boat);
+	DrawInfluenceRipples(desc);
 	DrawLearningBulbs(desc);
 	SubmitWorldLabels(desc, WorldLabelGroup::LearningWords);
+	DrawParticles(desc, particles::draw::DrawStage::LearningMarks);
 	DrawGlobes(desc);
 	DrawIconSeeds(desc);
 	DrawTribalPower(desc);
@@ -1641,9 +1671,11 @@ void Renderer::DrawPassEffects(const DrawSceneDesc& desc) const
 	DrawMists(desc);
 	// The game adds the leashes to its sort after the land's draw
 	DrawLeashes(desc);
-	DrawIntroLight(desc);
-	DrawInfluenceBorder(desc);
-	DrawInfluenceRipples(desc);
+	// In the temple the border shows on the map of the main room. The land's border comes at the end of the pass.
+	if (desc.frame->templeActive)
+	{
+		DrawInfluenceBorder(desc);
+	}
 }
 
 void Renderer::DrawPassEffectsAfterParticles(const DrawSceneDesc& desc) const
@@ -2655,8 +2687,13 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 
 	DrawPassHand(desc, pass, draws);
 	// The game adds the particles to its sort after the hand, so a particle comes after the hand at an equal distance
-	DrawParticles(desc);
+	DrawParticles(desc, particles::draw::DrawStage::AfterHand);
 	DrawPassEffectsAfterParticles(desc);
+	// The game draws the land's influence border at once after all else that it draws at once, before the sorted things
+	if (!desc.frame->templeActive)
+	{
+		DrawInfluenceBorder(desc);
+	}
 
 	DrawPassDebugLines(desc, draws);
 }

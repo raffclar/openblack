@@ -29,6 +29,7 @@
 
 #include "LightSheet.h"
 #include "ParticleDrawPath.h"
+#include "ParticleDrawer.h"
 #include "ParticleEffect.h"
 #include "ParticleSprites.h"
 #include "Visual/RenderModes.h"
@@ -213,6 +214,22 @@ struct Item
 	glm::vec3 sortPoint;
 };
 
+/// The step of the game's frame that adds an effect to the sort. The scene submits each step at its own place, so that
+/// at an equal distance an effect comes after the things that the game adds before it.
+enum class DrawStage : uint8_t
+{
+	/// With the objects of the land's draw list, before the reward chests: the fires of the objects
+	ListedObjects,
+	/// After the reward chests and the piles of roots, before the light of the opening: the puffs of smoke and dust
+	DustPuffs,
+	/// After the light of the opening, before the ripples of the influence border: the wake of the boat
+	Boat,
+	/// With the learning marks, after the bulb of each mark: the glows of the marks
+	LearningMarks,
+	/// After the hand: the liquids, the particle effects and everything after them
+	AfterHand,
+};
+
 /// An effect's items, in the order the game draws it all at once
 struct Group
 {
@@ -221,6 +238,13 @@ struct Group
 	glm::vec3 origin;
 	uint32_t firstItem;
 	uint32_t itemCount;
+	DrawStage stage {DrawStage::AfterHand};
+	/// The thing that draws the effect in the game's frame
+	Drawer drawer {Drawer::Others};
+	/// The place of the effect among the effects of its drawer, the first place first
+	uint32_t place {0};
+	/// The object of the land's draw list that draws the effect
+	entt::entity object {entt::null};
 };
 
 struct Frame
@@ -300,7 +324,8 @@ struct FightMark
 	/// Red, green, blue and alpha, 0..1
 	glm::vec4 colour;
 };
-/// Adds the fight sparkles to the frame, each taking its own place among what blends
+/// Adds the fight sparkles to the frame. The game draws them at once after the land, before the leashes and the force
+/// field of the fence, so every thing that it sorts draws over them.
 void AddFightMarks(Frame& frame, std::span<const FightMark> marks);
 
 /// The mark over a creature that learns: a light bulb model and a soft glow over it, facing the screen
@@ -343,6 +368,8 @@ struct SymbolAtom
 /// The same sprites as SymbolOf gives for the drawn atom
 [[nodiscard]] SymbolSprites SymbolOf(const SymbolAtom& atom, uint32_t playerRgb, int player,
                                      int symbolsInARow = k_LandSymbolsInARow);
+/// The way that the sprites of a symbol blend: added to what is behind, with no depth written
+inline constexpr graphics::render_modes::Mode k_SymbolMode = graphics::render_modes::Mode::AlphaTexturedAlphaAdditiveNz;
 /// Half the width of each glow and half the width of the symbol, for an atom of this size
 [[nodiscard]] std::pair<float, float> SymbolHalfWidths(float atomScale);
 /// The material of a symbol's glows and the material of the symbol, in the sheets that the sources give. Each is none
@@ -430,9 +457,22 @@ struct OrderLists
 	std::vector<uint32_t> counts;
 	std::vector<std::pair<uint32_t, uint32_t>> ranked;
 };
-/// The same order as Order gives, made in the caller's lists
+/// The same order as Order gives, made in the caller's lists, of the groups of one step of the frame only
 void Order(const Frame& frame, const glm::vec3& camera, std::optional<glm::vec3> hand, std::vector<Command>& commands,
-           std::vector<uint32_t>& spriteOrder, OrderLists& lists);
+           std::vector<uint32_t>& spriteOrder, OrderLists& lists, DrawStage stage = DrawStage::AfterHand);
+/// Gives each group from the first group to the last group of the frame this step
+void SetStage(Frame& frame, size_t firstGroup, DrawStage stage);
+/// Gives each group from the first group to the last group of the frame the thing that draws it. Each group also gets
+/// its place among the effects of that thing. The effects of the objects of the land's draw list go to the step of the
+/// listed objects. A group that holds only shells of light goes to the shells (Drawer::VolumeGlows).
+void SetDrawer(Frame& frame, size_t firstGroup, const DrawnBy& by, uint32_t place);
+/// Gives each group that an object of the land's draw list draws the place of the object in the list. An object that the
+/// list does not hold comes after the listed objects.
+void PlaceListedObjects(Frame& frame, std::span<const entt::entity> list);
+/// Puts the groups in the order that the game draws them in each step of its frame. The drawers come in the order of the
+/// frame, and the groups of one drawer come in the order of their places. Groups of an equal drawer and an equal place
+/// keep their order. The items stay where they are.
+void OrderByDrawer(Frame& frame);
 /// The lowest and the highest corners of a box that holds each corner of each sprite that the frame draws, as the
 /// sprite shader puts the corners. It is none when the frame draws nothing or more than sprites.
 [[nodiscard]] std::optional<std::pair<glm::vec3, glm::vec3>> SpriteBox(const Frame& frame);

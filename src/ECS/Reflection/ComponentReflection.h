@@ -284,6 +284,13 @@ struct ValueOnly
 {
 };
 
+/// Registers a component that has a meaning only in the run that added it: Reflect<Tag>(context, RunOnly {}). The
+/// inspector reads it, but the world save, the world parts and the hashes of the world leave it out. Thus a load does
+/// not give it back. Register each of its fields with RunField.
+struct RunOnly
+{
+};
+
 /// The rows of a storage copied in the order of the archive (see SnapshotWorld): the entities, and the components in
 /// the same order. A component with no data has no values.
 struct StorageCopy
@@ -391,6 +398,9 @@ struct ComponentInfo
 	/// Only this computer has the component, as drawn state: the world save, the world parts that the server sends and
 	/// the hashes of the world leave it out. A component tells this with a constant k_LocalOnly that is true.
 	bool localOnly {false};
+	/// The component has a meaning only in the run that added it (see RunOnly): the world save, the world parts and
+	/// the hashes of the world leave it out
+	bool runOnly {false};
 };
 
 /// Registers a component and its fields by name: Reflect<Transform>(context).Field<&Transform::position>("position")
@@ -416,25 +426,13 @@ class Reflect
 {
 public:
 	explicit Reflect(entt::meta_ctx& context)
-	    : _context(&context)
-	    , _factory(context)
-	    , _component(ComponentInfo {
-	          .storage = [](entt::registry& registry) -> entt::sparse_set& { return registry.storage<Type>(); },
-	          .codec = {},
-	          .copy = nullptr,
-	          .valueAt = nullptr,
-	          .localOnly = detail::IsLocalOnly<Type>(),
-	      })
+	    : Reflect(context, false)
 	{
-		if constexpr (std::is_copy_constructible_v<Type>)
-		{
-			_component->copy = &detail::CopyRows<Type>;
-		}
-		if constexpr (entt::component_traits<Type>::page_size != 0)
-		{
-			_component->valueAt = &detail::ValueAt<Type>;
-		}
-		_factory.template custom<ComponentInfo>(*_component);
+	}
+
+	Reflect(entt::meta_ctx& context, RunOnly /*runOnly*/)
+	    : Reflect(context, true)
+	{
 	}
 
 	Reflect(entt::meta_ctx& context, ValueOnly /*value*/)
@@ -622,6 +620,29 @@ public:
 	}
 
 private:
+	Reflect(entt::meta_ctx& context, bool runOnly)
+	    : _context(&context)
+	    , _factory(context)
+	    , _component(ComponentInfo {
+	          .storage = [](entt::registry& registry) -> entt::sparse_set& { return registry.storage<Type>(); },
+	          .codec = {},
+	          .copy = nullptr,
+	          .valueAt = nullptr,
+	          .localOnly = detail::IsLocalOnly<Type>(),
+	          .runOnly = runOnly,
+	      })
+	{
+		if constexpr (std::is_copy_constructible_v<Type>)
+		{
+			_component->copy = &detail::CopyRows<Type>;
+		}
+		if constexpr (entt::component_traits<Type>::page_size != 0)
+		{
+			_component->valueAt = &detail::ValueAt<Type>;
+		}
+		_factory.template custom<ComponentInfo>(*_component);
+	}
+
 	/// The component is encoded on the game's thread, not copied for the writer
 	void NoCopy()
 	{
@@ -670,6 +691,9 @@ template <typename Storage>
 
 /// Whether a type has fields registered
 [[nodiscard]] bool IsReflected(const entt::meta_ctx& context, const entt::type_info& info);
+
+/// Whether a type is a component that has a meaning only in the run that added it (see RunOnly)
+[[nodiscard]] bool IsRunOnly(const entt::meta_ctx& context, const entt::type_info& info);
 
 /// The storage of a component by its short name: the one the registry has, else one made for a registered component;
 /// none when there is no component of that name
