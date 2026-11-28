@@ -595,6 +595,8 @@ private:
 	std::optional<FontFace> _evilAdvisorFont;
 	Canvas _canvas;
 	Canvas _pointerCanvas {graphics::RenderPass::Cursor};
+	/// The pointer over a debug window: the game does not draw it, so a picture of the screen leaves it out
+	Canvas _debugPointerCanvas {graphics::RenderPass::DebugCursor};
 	/// The labels in the world that the world in front of them hides, and that go before the scene: the temple scroll's
 	/// pictures
 	Canvas _worldLabelsCanvas {graphics::RenderPass::WorldLabels, Canvas::DepthTest::NearerIsGreater};

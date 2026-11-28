@@ -47,6 +47,19 @@ constexpr auto k_ShowView = static_cast<bgfx::ViewId>(k_CopyView + 1);
 constexpr uint32_t k_BytesPerPixel = 4;
 } // namespace
 
+std::vector<uint16_t> ShownViewOrder(uint16_t first, uint16_t show, uint16_t pointer)
+{
+	std::vector<uint16_t> order {pointer, show};
+	for (uint16_t view = first; view < show; ++view)
+	{
+		if (view != pointer)
+		{
+			order.push_back(view);
+		}
+	}
+	return order;
+}
+
 ScreenshotPlan PlanScreenshot(WindowBuffers buffers, bool minimised, bool canReadBack, glm::u16vec2 size)
 {
 	const bool screenHoldsFrame =
@@ -285,8 +298,8 @@ void OffscreenScreenshots::Begin(const std::filesystem::path& path, glm::u16vec2
 
 	for (const auto pass : k_ScreenPasses)
 	{
-		// A frame that the window shows keeps the debug windows and the pointer in the window
-		if (shown && (pass == RenderPass::ImGui || pass == RenderPass::Cursor))
+		// A frame that the window shows keeps the debug windows in the window
+		if (shown && PictureLeavesOut(pass))
 		{
 			continue;
 		}
@@ -319,26 +332,24 @@ void OffscreenScreenshots::Begin(const std::filesystem::path& path, glm::u16vec2
 	_captures.push_back(std::move(capture));
 }
 
-void OffscreenScreenshots::Show(const ShaderManager& shaders, glm::u16vec2 window) const
+void OffscreenScreenshots::Show(const ShaderManager& shaders, glm::u16vec2 window)
 {
+	// The views after the glow keep their order. The copy of the frame comes after the pointer and before the rest.
+	constexpr auto k_First = static_cast<bgfx::ViewId>(static_cast<uint8_t>(RenderPass::ScreenGlow) + 1);
+	constexpr auto k_Count = static_cast<uint16_t>(k_ShowView - k_First + 1);
 	const auto* copy = shaders.GetShader("ScreenCopy");
 	if (!_shownFrame.has_value() || copy == nullptr || window.x == 0 || window.y == 0)
 	{
+		// The next frames without a picture have the pointer over the debug windows again
+		if (std::exchange(_orderChanged, false))
+		{
+			bgfx::setViewOrder(k_First, k_Count, nullptr);
+		}
 		return;
 	}
-	// The views after the glow keep their order, with the copy of the frame in front of them
-	constexpr auto k_First = static_cast<bgfx::ViewId>(static_cast<uint8_t>(RenderPass::ScreenGlow) + 1);
-	constexpr auto k_Count = static_cast<uint16_t>(k_ShowView - k_First + 1);
-	static const auto k_Order = [] {
-		std::array<bgfx::ViewId, k_Count> order {};
-		order[0] = k_ShowView;
-		for (uint16_t i = 1; i < k_Count; ++i)
-		{
-			order.at(i) = static_cast<bgfx::ViewId>(k_First + i - 1);
-		}
-		return order;
-	}();
+	static const auto k_Order = ShownViewOrder(k_First, k_ShowView, static_cast<bgfx::ViewId>(RenderPass::Cursor));
 	bgfx::setViewOrder(k_First, k_Count, k_Order.data());
+	_orderChanged = true;
 	const auto viewId = k_ShowView;
 	const glm::vec2 size(window);
 	const auto projection =
