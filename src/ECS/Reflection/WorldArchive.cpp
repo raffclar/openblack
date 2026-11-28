@@ -189,8 +189,8 @@ void WriteStorage(BinaryWriter& out, const ComponentStorage& component, WorldSav
 		return found;
 	}
 	found.registered = true;
-	// The world does not keep the drawn state that only this computer has
-	if (!component->localOnly)
+	// The world does not keep the drawn state that only this computer has, or a component of this run only
+	if (!component->localOnly && !component->runOnly)
 	{
 		found.type = type;
 	}
