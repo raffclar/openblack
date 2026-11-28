@@ -2256,6 +2256,10 @@ if (NODE_EXECUTABLE)
            COMMAND ${NODE_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/web_launcher_cloud.test.js
   )
+  add_test(NAME test_web_frame_clock_worker
+           COMMAND ${NODE_EXECUTABLE}
+                   ${CMAKE_CURRENT_SOURCE_DIR}/web_frame_clock_worker.test.js
+  )
   add_test(NAME test_web_audio_output_worklet
            COMMAND ${NODE_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/web_audio_output_worklet.test.js
