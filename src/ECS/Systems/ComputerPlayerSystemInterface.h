@@ -24,6 +24,8 @@
 namespace openblack::ecs::systems
 {
 
+class CreatureArtSystemInterface;
+
 /// The computer minds of the players. A land script switches a mind on. At its first turn after that, the mind starts on
 /// the land: it gives the player a creature when the player has none, sizes the creature and teaches it its miracles.
 class ComputerPlayerSystemInterface
@@ -89,6 +91,9 @@ public:
 	/// The land of a network game waits for the humans of the network session before it fills its slots with no player.
 	/// No computer god takes the closed slots (from 0).
 	virtual void WaitForHumans(std::span<const uint8_t> closedSlots) = 0;
+	/// Behind the loading screen of a land or a saved game: asks the art system for the art of each species that the start
+	/// of a computer god can choose, when the start will make a creature for the god (see computer_player::Start)
+	virtual void AskForCreatureChoices(CreatureArtSystemInterface& art) = 0;
 	/// While the land of a network game waits for its humans: no computer god takes the closed slots (from 0). The game
 	/// server's world gets them from the start of the game.
 	virtual void CloseSlots(std::span<const uint8_t> closedSlots) = 0;

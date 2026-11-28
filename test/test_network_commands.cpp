@@ -201,6 +201,7 @@ public:
 	void ProcessTurn() override {}
 	void FillEmptySlots(std::span<const PlayerNames> /*gods*/, std::span<const PlayerNames> /*humans*/) override {}
 	void WaitForHumans(std::span<const uint8_t> /*closedSlots*/) override {}
+	void AskForCreatureChoices(ecs::systems::CreatureArtSystemInterface& /*art*/) override {}
 	void CloseSlots(std::span<const uint8_t> /*closedSlots*/) override {}
 	void HumansJoined(std::span<const PlayerNames> humans) override
 	{

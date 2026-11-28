@@ -817,6 +817,16 @@ void ComputerPlayerSystem::FillSlotOf(PlayerNames player, bool makeCreature)
 	computer_player::FillSlot(world, player, makeCreature);
 }
 
+void ComputerPlayerSystem::AskForCreatureChoices(CreatureArtSystemInterface& art)
+{
+	// The art of each species comes one time, so the first god that will get a creature asks for all of them
+	bool asked = false;
+	Locator::entitiesRegistry::value().Each<const Player, const ComputerPlayer>(
+	    [this, &art, &asked](const Player& player, const ComputerPlayer& mind) {
+		    asked = asked || computer_player::AskForCreatureChoices(*_world, player.name, mind, art);
+	    });
+}
+
 void ComputerPlayerSystem::WaitForHumans(std::span<const uint8_t> closedSlots)
 {
 	Locator::entitiesRegistry::value().Context().slotsWaitForHumans = true;
