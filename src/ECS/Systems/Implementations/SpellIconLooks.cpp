@@ -281,12 +281,13 @@ void SpellIconSystem::UpdateHolderEffects(std::chrono::milliseconds frameRealTim
 	};
 	for (const auto drawer : order)
 	{
-		// The icon of a worship site draws its seed only while its site is built and the icon is on the screen. The
-		// effect has the alpha of the model of the icon.
+		// The icon of a worship site draws its seed only while the land shows the icon (see Shown) and the icon is on the
+		// screen. The effect has the alpha of the model of the icon.
 		if (const auto* icon = registry.TryGet<const WorshipIcon>(drawer))
 		{
 			const bool built = sites != nullptr && sites->IsBuilt(icon->site);
-			drawSeed(drawer, landDrawn && built && ecs::DrawnOnScreen(registry, drawer), looks::HolderAlpha(ShownTint(drawer)));
+			const bool shown = built && Shown(drawer);
+			drawSeed(drawer, landDrawn && shown && ecs::DrawnOnScreen(registry, drawer), looks::HolderAlpha(ShownTint(drawer)));
 			continue;
 		}
 		for (const auto hand : registry.Get<const CentreHands>(drawer).hands)

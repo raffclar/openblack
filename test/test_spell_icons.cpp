@@ -301,6 +301,17 @@ TEST(SpellIcons, AnIconAtASiteShowsOnlyWhileTheSiteIsBuilt)
 	EXPECT_TRUE(Shown(std::nullopt));
 }
 
+TEST(SpellIcons, ASiteIconShowsNothingWhileNoVillageCentreWithLifeOffersItsMiracle)
+{
+	// A centre with life offers the miracle, or no stone hand offers it: the icon shows while its site is built
+	EXPECT_TRUE(Shown(true, true));
+	EXPECT_TRUE(Shown(true, std::nullopt));
+	EXPECT_FALSE(Shown(false, true));
+	// Each centre that offers the miracle has no life
+	EXPECT_FALSE(Shown(true, false));
+	EXPECT_FALSE(Shown(std::nullopt, false));
+}
+
 TEST(SpellIcons, AWorshipIconShowsItsStoreAsAPercentOfItsMiracle)
 {
 	// A quarter of the charge shows as 25, worked out in float as store over need, then times 100
