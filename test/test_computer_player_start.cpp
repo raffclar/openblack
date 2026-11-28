@@ -409,7 +409,7 @@ TEST(ComputerPlayerStart, AGodThatWillGetNoCreatureAsksForNoArt)
 	auto network = SkirmishWithTempleAndPen();
 	network.network = true;
 	EXPECT_FALSE(AskForCreatureChoices(network, PlayerNames::PLAYER_TWO, SwitchedOnLikeThePerson(), art));
-	FakeWorld noTemple;
+	const FakeWorld noTemple;
 	EXPECT_FALSE(AskForCreatureChoices(noTemple, PlayerNames::PLAYER_TWO, SwitchedOnLikeThePerson(), art));
 	EXPECT_TRUE(art.asked.empty());
 }
