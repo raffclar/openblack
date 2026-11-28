@@ -195,8 +195,10 @@ enum class RenderPass : uint8_t
 	/// The frame with the good sky's glow added, copied into the window. The debug windows and the pointer go over it.
 	ScreenGlow,
 	ImGui,
-	/// The game's pointer, over the debug windows too
+	/// The game's pointer, over the scene and the interface. A picture of the screen has it.
 	Cursor,
+	/// The pointer that shows over a debug window, over the debug windows. It is never in a picture of the screen.
+	DebugCursor,
 	MeshViewer,
 
 	_count
@@ -331,6 +333,7 @@ static constexpr std::array<std::string_view, static_cast<uint8_t>(RenderPass::_
     "Screen Glow Pass",                //
     "ImGui Pass",                      //
     "Cursor Pass",                     //
+    "Debug Cursor Pass",               //
     "Mesh Viewer Pass",                //
 };
 // Every pass has a name: a short list would leave the last ones empty

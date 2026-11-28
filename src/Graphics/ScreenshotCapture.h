@@ -145,13 +145,26 @@ private:
 [[nodiscard]] std::string WriteScreenshotPng(const std::filesystem::path& path, uint32_t width, uint32_t height, uint32_t pitch,
                                              std::span<const uint8_t> bgra, bool yflip);
 
+/// Whether the picture of a frame leaves out a pass of the window. It leaves out the debug windows only: the game's
+/// pointer is in the picture when the game draws it in the frame.
+[[nodiscard]] constexpr bool PictureLeavesOut(RenderPass pass)
+{
+	return pass == RenderPass::ImGui;
+}
+
+/// The order of the views from first up to show, for a frame that the window shows from a picture: the pointer's view
+/// first, then the view that copies the picture into the window, then the other views in their own order. The copy
+/// comes after the pointer, so that the window shows the pointer as it is in the picture, and before the debug windows.
+[[nodiscard]] std::vector<uint16_t> ShownViewOrder(uint16_t first, uint16_t show, uint16_t pointer);
+
 /// Pictures of frames drawn aside: the frame's screen passes are drawn into a target of the window's size instead of
 /// the window, copied into a texture the processor can read and written out a couple of frames later, when the pixels
 /// are back. The window shows nothing new for that frame, which is why it is only for a window nobody sees.
 class OffscreenScreenshots
 {
 public:
-	/// The passes that draw to the window
+	/// The passes that draw to the window. The logo effect's passes are not in it: they draw into a picture of their own,
+	/// and the interface shows that picture, so a picture of the screen has them already.
 	static constexpr std::array k_ScreenPasses = {RenderPass::Sky,
 	                                              RenderPass::Land,
 	                                              RenderPass::Main,
@@ -202,12 +215,12 @@ public:
 
 	/// Draws the frame being made aside, at the window's size, for a picture written to path once read back. All the
 	/// pictures of one frame share the frame that is drawn aside. With shown, the window still shows the frame: the
-	/// debug windows and the pointer draw over it in the window and are not in the picture. Call Show to copy the
+	/// debug windows draw over it in the window and are not in the picture. Call Show to copy the
 	/// frame into the window.
 	void Begin(const std::filesystem::path& path, glm::u16vec2 size, bool shown = false);
 	/// Copies the frame that is drawn aside into the window, when Begin was told to show it. Call this after the passes
-	/// of the frame are submitted and before the debug windows.
-	void Show(const ShaderManager& shaders, glm::u16vec2 window) const;
+	/// of the frame are submitted and before the debug windows. It also puts the views in their usual order again.
+	void Show(const ShaderManager& shaders, glm::u16vec2 window);
 	/// Call this when bgfx has the frame with the number frame. It gives the passes back to the window. It writes each
 	/// picture whose pixels are back, or makes it when the game asked for it in memory. It records each picture that
 	/// it cannot write.
@@ -236,6 +249,8 @@ private:
 	std::optional<FrameBufferHandle> _redirectedTo;
 	/// The colours of that target, when the window shows the frame
 	std::optional<TextureHandle> _shownFrame;
+	/// Whether the order of the views is not the usual one
+	bool _orderChanged {false};
 };
 
 } // namespace openblack::graphics
