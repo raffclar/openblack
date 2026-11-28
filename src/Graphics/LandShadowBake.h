@@ -107,6 +107,9 @@ public:
 	/// The blocks that the updates baked since the last call, by their index along x and z. The game paints the
 	/// footprints of these blocks in the same paint.
 	[[nodiscard]] std::vector<glm::ivec2> TakePaintedBlocks() { return std::exchange(_painted, {}); }
+	/// The things whose building ended. The next update bakes again the blocks under the shadow of each of them, also
+	/// when the shadow does not change.
+	void Built(std::span<const entt::entity> things);
 
 	/// A triangle of a tree's model, in its own space, with its texture's alpha. The triangle keeps a copy of the alpha.
 	/// The bake on the other threads can then continue when the resource caches release the model and its textures, as
@@ -172,6 +175,8 @@ private:
 		bool watchesPlace;
 		ecs::components::Transform transform;
 		entt::id_type mesh;
+		/// How many times it went into the map's cells, none when it is not in them or a move can make it cast
+		std::optional<uint32_t> filings;
 	};
 	/// A watched thing that changed: a caster by its place in the casters, or else a thing by its place in the things that
 	/// can start to cast
@@ -248,6 +253,8 @@ private:
 	/// that their shadows depend on, and the casters whose models became ready or went. It gives the same casters as a
 	/// look at all of them.
 	void UpdateChanged(std::span<const entt::entity> changed, Casters casters);
+	/// Marks the blocks under the shadows of the casters whose building ended
+	void MarkBuilt();
 	/// The kept caster of the entity, none if it is not a caster
 	[[nodiscard]] Baked* FindBaked(entt::entity entity);
 	/// Keeps a new caster
@@ -304,6 +311,8 @@ private:
 	std::set<std::pair<int, int>> _stale;
 	/// The blocks that the land painted again for another cause since the last update
 	std::set<std::pair<int, int>> _paintedElsewhere;
+	/// The things whose building ended since the last update
+	std::vector<entt::entity> _built;
 	/// The blocks that the updates baked since the last TakePaintedBlocks
 	std::vector<glm::ivec2> _painted;
 	bool _bakeAll {true};

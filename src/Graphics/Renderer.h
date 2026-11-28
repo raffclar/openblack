@@ -47,6 +47,7 @@
 #include "Graphics/HandReflection.h"
 #include "Graphics/HandShadow.h"
 #include "Graphics/LakeMirrors.h"
+#include "Graphics/LandTextureLoss.h"
 #include "Graphics/ObjectDrawWay.h"
 #include "Graphics/PaintedSkinStamp.h"
 #include "Graphics/PartialBuildCap.h"
@@ -179,6 +180,7 @@ public:
 	void SetProfile(bool value) noexcept final { _bgfxProfile = value; }
 
 	void Reset(glm::u16vec2 resolution) const noexcept final;
+	void FollowWindow(glm::ivec2 size, bool minimised) noexcept final;
 
 private:
 	/// Paints the footprints into the blocks of the land where they changed
@@ -808,6 +810,11 @@ private:
 	/// and big forests' unless they are drawn moving
 	mutable std::unique_ptr<LandShadowBake> _landShadowBake;
 	mutable std::unique_ptr<LandFootprints> _landFootprints;
+	/// Finds the times at which the game loses the pictures of the land's block textures. Each block then paints again
+	/// all of its texture that keeps an old picture.
+	land_texture_loss::Watch _landTextureLoss;
+	/// The game lost the pictures of the land's block textures since the last fill that painted the land
+	mutable bool _landTexturesLost {false};
 	/// The shared indices of the quads of the ground blobs and of the creatures' footprints, made at their first draw
 	mutable std::unique_ptr<QuadIndices> _groundBlobQuads;
 	mutable std::unique_ptr<QuadIndices> _footprintQuads;

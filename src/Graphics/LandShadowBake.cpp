@@ -114,6 +114,8 @@ struct MayCast
 	bool shadowChangesInPlace;
 	const MeshComponent* mesh;
 	const Transform* transform;
+	/// How many times it went into the map's cells, none when it is not in them
+	std::optional<uint32_t> filings;
 };
 
 } // namespace land_shadow_bake
@@ -142,8 +144,13 @@ using Sorted = std::variant<std::monostate, Caster, MayCast>;
 	{
 		if (ecs::LandShadowChangesInPlace(registry, entity))
 		{
-			return MayCast {
-			    .entity = entity, .shadow = shadow, .shadowChangesInPlace = true, .mesh = nullptr, .transform = nullptr};
+			const auto* filed = registry.TryGet<const MapCellResident>(entity);
+			return MayCast {.entity = entity,
+			                .shadow = shadow,
+			                .shadowChangesInPlace = true,
+			                .mesh = nullptr,
+			                .transform = nullptr,
+			                .filings = filed != nullptr ? std::optional(filed->filings) : std::nullopt};
 		}
 		return std::monostate {};
 	}
@@ -162,7 +169,8 @@ using Sorted = std::variant<std::monostate, Caster, MayCast>;
 			                .shadow = shadow,
 			                .shadowChangesInPlace = ecs::LandShadowChangesInPlace(registry, entity),
 			                .mesh = &mesh,
-			                .transform = &transform};
+			                .transform = &transform,
+			                .filings = std::nullopt};
 		}
 		cellUnder = static_cast<uint32_t>(cell.x) * map_coords::k_MapCells + static_cast<uint32_t>(cell.y);
 	}
@@ -348,6 +356,7 @@ void LandShadowBake::Reset()
 	_dirty.clear();
 	_stale.clear();
 	_paintedElsewhere.clear();
+	_built.clear();
 	_bakeAll = true;
 }
 
@@ -622,11 +631,12 @@ void LandShadowBake::Update(bool rowsFromFarEnd, Casters casters)
 		changed.erase(repeatsFirst, repeatsLast);
 		_testAllCasters = false;
 		TakePaintedElsewhere();
-		if (changed.empty() && _dirty.empty())
+		if (changed.empty() && _dirty.empty() && _built.empty())
 		{
 			return;
 		}
 		UpdateChanged(changed, casters);
+		MarkBuilt();
 	}
 	else
 	{
@@ -636,6 +646,7 @@ void LandShadowBake::Update(bool rowsFromFarEnd, Casters casters)
 		_meshCount = meshCount;
 		_testAllCasters = false;
 		TakePaintedElsewhere();
+		MarkBuilt();
 	}
 
 	// A bake on the other threads that is still running holds back the next one: the blocks changed since then wait
@@ -820,6 +831,7 @@ LandShadowBake::Watched LandShadowBake::WatchedOf(const land_shadow_bake::MayCas
 	    .watchesPlace = thing.transform != nullptr,
 	    .transform = thing.transform != nullptr ? *thing.transform : Transform {},
 	    .mesh = thing.mesh != nullptr ? thing.mesh->id : entt::id_type {0},
+	    .filings = thing.filings,
 	};
 }
 
@@ -885,7 +897,19 @@ void LandShadowBake::UpdateChanged(std::span<const entt::entity> changed, Caster
 	sorted.reserve(changed.size());
 	std::ranges::transform(changed, std::back_inserter(sorted),
 	                       [&](entt::entity entity) { return SortAgain(registry, shadows, casters, entity); });
+	// The filings of the changed things that could start to cast, before they changed
+	std::vector<std::pair<entt::entity, uint32_t>> filedBefore;
+	for (const auto& thing : _mayCast)
+	{
+		if (thing.filings.has_value() && std::ranges::binary_search(changed, thing.entity))
+		{
+			filedBefore.emplace_back(thing.entity, *thing.filings);
+		}
+	}
 	std::erase_if(_mayCast, [changed](const Watched& thing) { return std::ranges::binary_search(changed, thing.entity); });
+	// A thing that stays in the same filing paints only when its building ends. A start or a stop of its shadow paints
+	// nothing, and its blocks keep the old shadow.
+	constexpr ecs::land_repaint::Change k_InPlace {.otherLook = true};
 
 	// The casters that cast no more go first. A new caster can then have the index of an entity that went.
 	for (size_t i = 0; i < changed.size(); ++i)
@@ -896,7 +920,17 @@ void LandShadowBake::UpdateChanged(std::span<const entt::entity> changed, Caster
 		}
 		if (const auto* kept = FindBaked(changed[i]); kept != nullptr)
 		{
-			MarkCameOrWent(*kept, false);
+			const auto* filed = registry.TryGet<const MapCellResident>(changed[i]);
+			if (kept->filed && filed != nullptr && filed->filings == kept->filings &&
+			    same_bits::SameWords(filed->cells, kept->cells))
+			{
+				const auto repaints = ecs::land_repaint::RepaintsOf(kept->filing, kept->flag, kept->filings);
+				MarkBlocksOf(kept->cells, ecs::land_repaint::PaintsOf(repaints, k_InPlace).oldPlace);
+			}
+			else
+			{
+				MarkCameOrWent(*kept, false);
+			}
 			_casterBlocks.Remove(kept->entity, kept->cells);
 			RemoveBaked(changed[i]);
 		}
@@ -918,9 +952,36 @@ void LandShadowBake::UpdateChanged(std::span<const entt::entity> changed, Caster
 			Rebake(*kept, std::move(now));
 			continue;
 		}
-		MarkCameOrWent(now, true);
+		const auto before = std::ranges::find(filedBefore, changed[i], &std::pair<entt::entity, uint32_t>::first);
+		if (now.filed && before != filedBefore.end() && before->second == now.filings)
+		{
+			const auto repaints = ecs::land_repaint::RepaintsOf(now.filing, now.flag, now.filings);
+			MarkBlocksOf(now.cells, ecs::land_repaint::PaintsOf(repaints, k_InPlace).newPlace);
+		}
+		else
+		{
+			MarkCameOrWent(now, true);
+		}
 		_casterBlocks.Add(now.entity, now.cells);
 		AddBaked(std::move(now));
+	}
+}
+
+void LandShadowBake::Built(std::span<const entt::entity> things)
+{
+	_built.insert(_built.end(), things.begin(), things.end());
+}
+
+void LandShadowBake::MarkBuilt()
+{
+	for (const auto entity : std::exchange(_built, {}))
+	{
+		// A thing that casts no shadow into the land has no shadow to paint
+		if (const auto* kept = FindBaked(entity); kept != nullptr)
+		{
+			const auto repaints = ecs::land_repaint::RepaintsOf(kept->filing, kept->flag, kept->filings);
+			MarkBlocksOf(kept->cells, ecs::land_repaint::PaintsOf(repaints, {.built = true}).newPlace);
+		}
 	}
 }
 

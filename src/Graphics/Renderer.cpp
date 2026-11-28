@@ -42,6 +42,7 @@
 #include "3D/L3DMesh.h"
 #include "3D/L3DSkinTexels.h"
 #include "3D/L3DSubMesh.h"
+#include "3D/LandBlock.h"
 #include "3D/LandColourStamps.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/LandLightTable.h"
@@ -69,6 +70,7 @@
 #include "ECS/Components/Mist.h"
 #include "ECS/Components/VillageLight.h"
 #include "ECS/DrawnRegistry.h"
+#include "ECS/FinishedBuildings.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptHighlightRules.h"
 #include "ECS/Systems/CloudSystemInterface.h"
@@ -686,6 +688,14 @@ void Renderer::ConfigureView(graphics::RenderPass viewId, glm::u16vec2 resolutio
 	SetSceneViewRects(viewId, resolution);
 }
 
+void Renderer::FollowWindow(glm::ivec2 size, bool minimised) noexcept
+{
+	if (_landTextureLoss.Lost({.size = size, .minimised = minimised}))
+	{
+		_landTexturesLost = true;
+	}
+}
+
 void Renderer::Reset(glm::u16vec2 resolution) const noexcept
 {
 	// The other values of the window's buffers stay as bgfx::init set them
@@ -866,10 +876,25 @@ void Renderer::FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc
 	// changes the textures before it does the draws of the frame, thus each pass of the frame shows them.
 	if (drawDesc.drawIsland)
 	{
+		// The game paints the land under a building when its building ends. When more buildings ended than the registry
+		// kept, each block paints again all of its texture that keeps an old picture.
+		auto built = ecs::finished_buildings::Take(Locator::entitiesRegistry::value());
+		// The game loses the pictures of all the blocks when the window becomes an icon or the display mode changes. Each
+		// block then paints again all of its texture, its snow too.
+		const bool allBlocks = std::exchange(_landTexturesLost, false) || !built.has_value();
+		if (!built.has_value())
+		{
+			built.emplace();
+		}
 		if (drawDesc.drawEntities)
 		{
+			if (_landShadowBake)
+			{
+				_landShadowBake->Built(*built);
+			}
 			BakeLandShadows(drawDesc.drawVegetation);
 		}
+		_landFootprints->Built(*built);
 		auto footprints = Locator::profiler::value().BeginScoped(Profiler::Stage::FootprintPass);
 		// The game paints the footprints, the snow and the baked shadows of a block in one paint. Thus a paint of a block
 		// for one of them also shows the others as they are now: each one paints again the blocks that keep an old picture.
@@ -879,6 +904,18 @@ void Renderer::FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc
 			if (_snowPaintRequests.test(block))
 			{
 				snowPainted.emplace_back(block % snow_cover::k_BlocksPerSide, block / snow_cover::k_BlocksPerSide);
+			}
+		}
+		if (allBlocks && drawDesc.frame->land.island != nullptr)
+		{
+			snowPainted.clear();
+			for (const auto& block : drawDesc.frame->land.island->GetBlocks())
+			{
+				snowPainted.push_back(block.GetBlockPosition());
+				if (_snowShown)
+				{
+					_snowPaintRequests.set(snow_cover::BlockIndex(block.GetBlockPosition()));
+				}
 			}
 		}
 		const bool bakes = drawDesc.drawEntities && _landShadowBake;
