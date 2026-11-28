@@ -1,0 +1,69 @@
+diff --git a/bgfx/src/bgfx.cpp b/bgfx/src/bgfx.cpp
+index 0c6fc28..c84b7fb 100644
+--- a/bgfx/src/bgfx.cpp
++++ b/bgfx/src/bgfx.cpp
+@@ -2726,6 +2726,21 @@ namespace bgfx
+ 		g_caps.rendererType = m_renderCtx->getRendererType();
+ 		initAttribTypeSizeTable(g_caps.rendererType);
+ 
++		// Vulkan, Direct3D, Metal and WebGPU bind each texture by the register of the shader and do not read the
++		// sampler uniform. A renderer that the device recovery makes again has the same type.
++		const bool samplerUniforms = true
++			&& RendererType::Direct3D11 != g_caps.rendererType
++			&& RendererType::Direct3D12 != g_caps.rendererType
++			&& RendererType::Metal      != g_caps.rendererType
++			&& RendererType::Vulkan     != g_caps.rendererType
++			&& RendererType::WebGPU     != g_caps.rendererType
++			;
++
++		for (uint32_t ii = 0, num = g_caps.limits.maxEncoders; ii < num; ++ii)
++		{
++			m_encoder[ii].m_samplerUniforms = samplerUniforms;
++		}
++
+ 		g_caps.supported &= _init.capabilities;
+ 		g_caps.supported |= 0
+ 			| (BX_ENABLED(BGFX_CONFIG_MULTITHREADED) && !m_singleThreaded ? BGFX_CAPS_RENDERER_MULTITHREADED : 0)
+diff --git a/bgfx/src/bgfx_p.h b/bgfx/src/bgfx_p.h
+index 3dee0c7..44a783c 100644
+--- a/bgfx/src/bgfx_p.h
++++ b/bgfx/src/bgfx_p.h
+@@ -4652,6 +4652,7 @@ namespace bgfx
+ 
+ 			m_key.reset();
+ 			m_discard = false;
++			m_samplerUniforms = true;
+ 			m_dynamicMask = 0;
+ 			m_dynamicRef  = {};
+ 			m_draw.clear(BGFX_DISCARD_ALL);
+@@ -5134,7 +5135,8 @@ namespace bgfx
+ 				);
+ 			setBind(_stage, bind);
+ 
+-			if (isValid(_sampler) )
++			if (isValid(_sampler)
++			&&  m_samplerUniforms)
+ 			{
+ 				uint32_t stage = _stage;
+ 				setUniform(UniformType::Sampler, _sampler, &stage, 1);
+@@ -5158,7 +5160,8 @@ namespace bgfx
+ 				);
+ 			setBind(_stage, bind);
+ 
+-			if (isValid(_sampler) )
++			if (isValid(_sampler)
++			&&  m_samplerUniforms)
+ 			{
+ 				uint32_t stage = _stage;
+ 				setUniform(UniformType::Sampler, _sampler, &stage, 1);
+@@ -5279,6 +5282,10 @@ namespace bgfx
+ 		uint32_t m_dynamicMask;
+ 		uint8_t  m_uniformIdx;
+ 		bool     m_discard;
++		// The renderers that read the texture stage from the sampler uniform (OpenGL and OpenGL ES) need the
++		// uniform of each setTexture. The other renderers get the stage from the binding of the shader, thus
++		// setTexture does not write the uniform for them.
++		bool     m_samplerUniforms;
+ 
+ 		DynamicBufferRef              m_dynamicRef;
+ 		stl::vector<DynamicBufferRef> m_dynamicBufferRefs;
