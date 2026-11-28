@@ -113,6 +113,13 @@ bool reflection::IsReflected(const entt::meta_ctx& context, const entt::type_inf
 	return type && type.data().begin() != type.data().end();
 }
 
+bool reflection::IsRunOnly(const entt::meta_ctx& context, const entt::type_info& info)
+{
+	const auto type = entt::resolve(context, info);
+	const ComponentInfo* component = type ? static_cast<const ComponentInfo*>(type.custom()) : nullptr;
+	return component != nullptr && component->runOnly;
+}
+
 entt::sparse_set* reflection::FindStorage(entt::registry& registry, const entt::meta_ctx& context, std::string_view name)
 {
 	for (auto&& [id, storage] : registry.storage())
