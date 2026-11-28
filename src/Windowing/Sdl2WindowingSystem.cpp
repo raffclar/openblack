@@ -37,6 +37,8 @@ void* cbSetupMetalLayer(void* wnd);
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
+
+#include "Web/WebPlatform.h"
 #endif
 
 using namespace openblack::windowing;
@@ -397,6 +399,10 @@ bool Sdl2WindowingSystem::IsMinimised() const
 		systemMinimised = IsIconic(wmi.info.win.window) != FALSE;
 	}
 #endif // defined(SDL_VIDEO_DRIVER_WINDOWS)
+#if defined(__EMSCRIPTEN__)
+	// A hidden tab is a minimised window: the game continues its turns and draws nothing (deviation 305)
+	systemMinimised = web::PageHidden();
+#endif // defined(__EMSCRIPTEN__)
 	return WindowMinimised((SDL_GetWindowFlags(_window.get()) & SDL_WINDOW_MINIMIZED) != 0, systemMinimised);
 }
 

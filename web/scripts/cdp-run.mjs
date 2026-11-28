@@ -509,6 +509,8 @@ const runStep = async (step) => {
   case 'focus':
     if (step.hide) {
       if (step.on === false) {
+        // The focus emulation keeps the page visible, also behind another tab: it goes off while the page is hidden
+        await send('Emulation.setFocusEmulationEnabled', { enabled: false });
         const other = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
         await fetch(`http://127.0.0.1:${port}/json/activate/${other.id}`);
         otherTab = other.id;
@@ -516,6 +518,7 @@ const runStep = async (step) => {
         await fetch(`http://127.0.0.1:${port}/json/activate/${target.id}`);
         await fetch(`http://127.0.0.1:${port}/json/close/${otherTab}`);
         otherTab = undefined;
+        await send('Emulation.setFocusEmulationEnabled', { enabled: true });
       }
     } else {
       await evaluate(step.on === false

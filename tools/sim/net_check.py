@@ -3941,6 +3941,29 @@ def web_chat_steps(chats, seconds, width=WEB_WIDTH, leashes=(), close_box=False)
     return steps
 
 
+def web_hide_steps(hides, seconds, at):
+    """The cdp-run steps of --web-hide, from (turns, hidden seconds) pairs, after the steps that end at the time at: for
+    each pair, the page waits for the line of those turns in its log, goes behind a second tab for the seconds, then
+    shows again. The page writes its visibility and the last turns line before and after each hidden time."""
+    steps = []
+    last_turns = ("(globalThis.openblackLogText?.() ?? document.getElementById('log')?.textContent ?? '')"
+                  ".match(/Network game: [0-9]+ turns compared/g)?.at(-1)")
+    for turns, hidden in sorted(hides):
+        steps.append({"at": at, "do": "wait-log", "text": f"Network game: {turns} turns compared", "seconds": seconds})
+        at += 0.5
+        steps.append({"at": at, "do": "focus", "on": False, "hide": True})
+        at += 1.0
+        steps.append({"at": at, "do": "eval", "expression": f"[document.visibilityState, {last_turns}]"})
+        at += hidden
+        steps.append({"at": at, "do": "eval", "expression": f"[document.visibilityState, {last_turns}]"})
+        at += 0.5
+        steps.append({"at": at, "do": "focus", "on": True, "hide": True})
+        at += 1.0
+        steps.append({"at": at, "do": "eval", "expression": f"[document.visibilityState, {last_turns}]"})
+        at += 0.5
+    return steps
+
+
 def web_join_path(join_url):
     """The path of the game socket that the page opens on its own origin: the web build opens no socket to another
     origin, so the server of the page passes this path to the game server, as the proxy of the site does"""
@@ -3971,9 +3994,12 @@ def web_join_plan(options, join_url, ticket, turns):
     chats = [(int(value.split(":", 1)[0]), value.split(":", 1)[1]) for value in options.web_chat]
     leashes = [leash for leash in parse_leash(getattr(options, "leash", []), getattr(options, "clients", 0))
                if leash["client"] == "web"]
+    actions = web_chat_steps(chats, seconds, leashes=leashes,
+                             close_box=bool(leashes) and getattr(options, "web_close_box", False))
+    hides = [(int(value.split(":", 1)[0]), float(value.split(":", 1)[1])) for value in getattr(options, "web_hide", [])]
+    actions += web_hide_steps(hides, seconds, max((step["at"] for step in actions), default=0.0) + 0.5)
     return {"join_url": join_url, "arguments": arguments,
-            "actions": web_chat_steps(chats, seconds, leashes=leashes,
-                                      close_box=bool(leashes) and getattr(options, "web_close_box", False)),
+            "actions": actions,
             "turns": turns,
             "seconds": seconds}
 
@@ -4340,6 +4366,9 @@ def main():
     parser.add_argument("--web-chat", action="append", default=[],
                         help="TURNS:TEXT, with --web-god: the web client says the line in the chat after that many turns "
                              "(a multiple of 100)")
+    parser.add_argument("--web-hide", action="append", default=[], metavar="TURNS:SECONDS",
+                        help="with --web-client, the tab of the web client goes behind a second tab after that many "
+                             "turns (a multiple of 100) for SECONDS, then shows again; the game must stay in step")
     parser.add_argument("--web-creature", metavar="FILE",
                         help="with --web-god, the creature file that the web god sends before the start, as a path in "
                              "the game folder of the page, such as Scripts/CreatureMind/C643e7b7f.erc")
@@ -4466,8 +4495,8 @@ def main():
                                         bool(options.scenario))
         if problem:
             parser.error(problem)
-    if (options.web_god or options.web_chat or options.web_remote) and not options.web_client:
-        parser.error("--web-god, --web-chat and --web-remote need --web-client")
+    if (options.web_god or options.web_chat or options.web_remote or options.web_hide) and not options.web_client:
+        parser.error("--web-god, --web-chat, --web-hide and --web-remote need --web-client")
     if options.web_chat and not options.web_god:
         parser.error("--web-chat needs --web-god: an observer says nothing in the chat")
     if options.web_god and (options.observers or options.all_computer_gods):
