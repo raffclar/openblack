@@ -740,8 +740,8 @@ void openblack::testbed_scenarios::AddTownMiracleScenarios(std::vector<Scenario>
 	                   "holds a thing that one of its variables names. When the site is built, an effect takes the last "
 	                   "of the centre's life.",
 	    .expected = "The village centre stays, with no life. Its stone hands, their seeds and its totem do not show. The "
-	                "heal and water icons at the worship site stay, and the player can charge the two miracles there. "
-	                "When the builders mend the centre, its stone hands show again.",
+	                "heal and water icons stay at the worship site, but they do not show (deviation 306). When the "
+	                "builders mend the centre, its stone hands and the two icons show again.",
 	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
 	    .framing = TownAndTemple(),
 	    .objects =
@@ -790,7 +790,7 @@ void openblack::testbed_scenarios::AddTownMiracleScenarios(std::vector<Scenario>
 	    .description = "The town and temple of town.centre_burnt, but a script holds the village centre.",
 	    .expected = "When the fire takes the last of its life, a ghost of the centre flickers out and its fire stops. The "
 	                "centre stays with no life. Its stone hands, their seeds and their effects do not show. The heal and "
-	                "water icons at the worship site stay.",
+	                "water icons stay at the worship site, but they do not show (deviation 306).",
 	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
 	    .framing = {.shot = Shot::Placed,
 	                .eye = {k_Centre.x + 6.0f, 18.0f, k_Centre.y - 34.0f},
@@ -816,8 +816,8 @@ void openblack::testbed_scenarios::AddTownMiracleScenarios(std::vector<Scenario>
 	                   "fiercest.",
 	    .expected = "The fire burns on but does not hurt the centre, because it has no life. The fire does not burn the "
 	                "centre down and no ghost shows. The centre stays as a site for repair, built to nothing, so its "
-	                "building does not show. Its stone hands do not show. The heal and water icons at the worship site "
-	                "stay.",
+	                "building does not show. Its stone hands do not show. The heal and water icons stay at the worship "
+	                "site, but they do not show (deviation 306).",
 	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
 	    .framing = TownAndTemple(),
 	    .objects = noLifeTown(),
@@ -826,6 +826,66 @@ void openblack::testbed_scenarios::AddTownMiracleScenarios(std::vector<Scenario>
 	                 {.kind = Kind::SetAlight, .delaySeconds = 3.0f, .value = 2, .object = 0}},
 	    .townBeliefInPlayer = k_TownBelief,
 	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	});
+	// The town of town.centre_destroyed, its village centre with a little life left. A script holds the centre, thus
+	// the beam and its fire do not destroy it when it has no life.
+	const auto weakTown = [] {
+		auto objects = Town();
+		objects.front().life = 0.1f;
+		objects.front().inScript = true;
+		return objects;
+	};
+	all.push_back({
+	    .id = "town.centre_beam_hides_icons",
+	    .name = "The icons of a worship site go while a beam keeps the village centre at no life",
+	    .facet = Facet::Miracles,
+	    .description = "The town and temple of town.centre_destroyed, but a script holds the village centre. The centre "
+	                   "has a tenth of its life. The worship site is built at once, with its heal and water icons. Then a "
+	                   "lightning beam from the hand strikes the centre until it has no life.",
+	    .expected = "Before the beam, the heal and water icons show at the worship site. When the centre has no life, it "
+	                "stays as a site for repair, built to nothing, and its stone hands do not show. The two icons stay at "
+	                "the site, but they do not show (deviation 306). When the builders repair the centre, its stone hands "
+	                "and the two icons show again.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = TownAndTemple(),
+	    .objects = weakTown(),
+	    .temples = {{.offset = k_Temple}},
+	    .miracles = {{.type = MagicType::LightningBolt,
+	                  .point = k_Centre,
+	                  .handOffset = k_Centre,
+	                  .handHeight = 15.0f,
+	                  .delaySeconds = 4.0f,
+	                  .holdSeconds = 20.0f}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 1.0f}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	    .checks = {{.label = "the two icons show at the built site before the beam",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "shown worship icons",
+	                .afterTurns = 30,
+	                .atLeast = 2.0},
+	               {.label = "the beam takes all of the life of the centre",
+	                .quantity = checks::Quantity::ObjectLife,
+	                .afterTurns = 40,
+	                .byTurn = 250,
+	                .atMost = 0.0},
+	               {.label = "the two icons do not show while the centre has no life",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "shown worship icons",
+	                .afterTurns = 40,
+	                .byTurn = 250,
+	                .atMost = 0.0},
+	               {.label = "the two icons stay at the site",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "worship icons",
+	                .afterTurns = 260,
+	                .atLeast = 2.0},
+	               {.label = "the two icons show again when the builders repair the centre",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "shown worship icons",
+	                .afterTurns = 260,
+	                .byTurn = 1500,
+	                .atLeast = 2.0}},
 	});
 	all.push_back({
 	    .id = "miracles.icon_charge_far_off",
