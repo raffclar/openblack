@@ -23,7 +23,6 @@
 #include <string_view>
 #include <vector>
 
-#include <MindFile.h>
 #include <spdlog/spdlog.h>
 
 #include "3D/Implementations/LandIsland.h"
@@ -892,12 +891,7 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 		{
 			return;
 		}
-		auto& lobby = Locator::lobbyClient::value();
-		if (!online::creature_mind_send::Sends(lobby.GetState(), lobby.IsGuest()))
-		{
-			return;
-		}
-		online::creature_mind_send::Send(lobby, std::move(fileName), creaturemind::Write(*mind));
+		online::creature_mind_send::SendWritten(Locator::lobbyClient::value(), std::move(fileName), *mind);
 	};
 #endif
 	Locator::creatureCarryOverSystem::emplace<CreatureCarryOverSystem>(

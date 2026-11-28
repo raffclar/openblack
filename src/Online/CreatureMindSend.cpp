@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <LobbyApiJson.h>
+#include <MindFile.h>
 #include <spdlog/spdlog.h>
 
 namespace openblack::online::creature_mind_send
@@ -44,6 +45,15 @@ void Send(ecs::systems::LobbyClientSystemInterface& lobby, std::string fileName,
 		                    SPDLOG_LOGGER_WARN(log, "The lobby did not take the creature mind file {} (status {}, code {})",
 		                                       fileName, result.error.status, result.error.code);
 	                    });
+}
+
+void SendWritten(ecs::systems::LobbyClientSystemInterface& lobby, std::string fileName, const creaturemind::MindFileData& mind)
+{
+	if (!lobby.IsConfigured() || !Sends(lobby.GetState(), lobby.IsGuest()))
+	{
+		return;
+	}
+	Send(lobby, std::move(fileName), creaturemind::Write(mind));
 }
 
 } // namespace openblack::online::creature_mind_send
