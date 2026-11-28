@@ -32,6 +32,7 @@ public:
 
 	void ConfigureView(RenderPass /*viewId*/, glm::u16vec2 /*resolution*/, uint32_t /*clearColor*/) const noexcept override {}
 	void Reset(glm::u16vec2 /*resolution*/) const noexcept override {}
+	void FollowWindow(glm::ivec2 /*size*/, bool /*minimised*/) noexcept override {}
 	void FillDrawnEffects(DrawnFrame& /*frame*/, const DrawSceneDesc& /*drawDesc*/) const noexcept override {}
 	void DrawScene(const DrawSceneDesc& /*drawDesc*/) const noexcept override {}
 	void Frame() noexcept override {}
