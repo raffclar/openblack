@@ -14,11 +14,13 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <initializer_list>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1010,6 +1012,62 @@ void Renderer::UpdateLandDetail(const DrawSceneDesc& drawDesc) const
 	{
 		corners.Update(frame.corners.data(), static_cast<uint32_t>(frame.corners.size() * sizeof(uint16_t)));
 	}
+}
+
+std::vector<glm::ivec2> Renderer::TakeLandBlockSlots(const DrawSceneDesc& drawDesc, std::chrono::milliseconds now,
+                                                     bool allLost) const
+{
+	const auto* island = drawDesc.frame->land.island;
+	if (island == nullptr)
+	{
+		return {};
+	}
+	const auto& blocks = island->GetBlocks();
+	// A new land deletes the textures of the blocks of the last land. Their slots become free, and no texture loses its
+	// picture.
+	if (island != _slotLand || blocks.size() != _slotLandBlocks)
+	{
+		for (size_t i = 0; i < _slotLandBlocks; ++i)
+		{
+			_landTextureSlots.Release(static_cast<texture_slots::TextureId>(i));
+		}
+		_blocksToPaint.Clear();
+		_slotLand = island;
+		_slotLandBlocks = blocks.size();
+	}
+	// The game releases all the slots and makes them again. The caller paints each block now.
+	if (allLost)
+	{
+		std::ignore = _landTextureSlots.ReleaseAll();
+		_landTextureSlots.Build();
+		_blocksToPaint.Clear();
+	}
+	// The game draws the blocks that the view can see. A block that lost its slot paints all of its texture again in
+	// this draw. openblack paints in the same frame, thus the block takes its slot in the same draw.
+	std::vector<texture_slots::TextureId> drawn;
+	for (size_t i = 0; i < blocks.size() && i < _landDetail.inView.size(); ++i)
+	{
+		if (_landDetail.inView[i])
+		{
+			drawn.push_back(static_cast<texture_slots::TextureId>(i));
+		}
+	}
+	std::vector<glm::ivec2> paints;
+	if (!_blocksToPaint.Empty())
+	{
+		for (const auto block : _blocksToPaint.Drawn(drawn))
+		{
+			paints.push_back(blocks[block].GetBlockPosition());
+		}
+	}
+	for (const auto block : drawn)
+	{
+		if (const auto lost = _landTextureSlots.Use(block, texture_slots::SizeClass::Page, now, true); lost.has_value())
+		{
+			_blocksToPaint.Lose(*lost);
+		}
+	}
+	return paints;
 }
 
 const Texture2D& Renderer::GetLandCorners() const
