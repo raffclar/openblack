@@ -49,9 +49,6 @@ SKIPPED = {
     # Held in the registry's context, not on entities
     "VillageLightFlames",
     "MapScriptGlobals",
-    # Tags that a load makes again from the model of the thing. A save does not keep them.
-    "RepaintsLandWhenFiled",
-    "ModelCastsNoLandShadow",
 }
 
 # Fields that mean something only in the run that set them, such as a handle of the audio device. The inspector reads
