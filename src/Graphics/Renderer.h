@@ -47,6 +47,7 @@
 #include "Graphics/HandReflection.h"
 #include "Graphics/HandShadow.h"
 #include "Graphics/LakeMirrors.h"
+#include "Graphics/ListedDrawOrder.h"
 #include "Graphics/ObjectDrawWay.h"
 #include "Graphics/PaintedSkinStamp.h"
 #include "Graphics/PartialBuildCap.h"
@@ -282,7 +283,8 @@ private:
 	/// Draws what a frame of particles holds, in the order of its commands, seen from a point
 	void SubmitParticleFrame(const DrawSceneDesc& desc, const particles::draw::Frame& frame,
 	                         std::span<const particles::draw::Command> commands, std::span<const uint32_t> spriteOrder,
-	                         std::span<const particles::draw::Command> beforeLand, const glm::vec3& origin) const;
+	                         std::span<const particles::draw::Command> beforeLand, const glm::vec3& origin,
+	                         std::span<const uint32_t> turns = {}) const;
 	/// For a warm-up, a sprite of no size for each way that sprites blend, into the pass's blended view
 	void WarmUpParticles(const DrawSceneDesc& desc) const;
 	/// The opening's light falling from the sky, and its flash where it lands
@@ -640,6 +642,32 @@ private:
 	/// Draws the temple's pool and map, the seeds, the learning words, the mists, the leashes and the other effects that
 	/// the game adds before the hand
 	void DrawPassEffects(const DrawSceneDesc& desc) const;
+	/// Gives the turns of the draws of the land's draw in this pass: the columns over the temples, then the ghosts, then
+	/// each draw of the objects of the list in the order of the list, then the steps after the list. The game thread's
+	/// encoder then takes the turn of the steps after the list.
+	void GiveListedTurns(const DrawSceneDesc& desc) const;
+	/// Sets the turn of the next submits of an encoder, of the game thread's encoder when there is none. At an equal key
+	/// a draw of a lower turn comes first.
+	void TakeTurn(uint32_t turn, bgfx::Encoder* encoder = nullptr) const;
+	/// Sets the turn of the next submits to the turn of a draw of the listed objects
+	void TakeListedTurn(listed_draw_order::Source source, uint32_t index, bgfx::Encoder* encoder = nullptr) const;
+	/// The game thread's encoder takes the next turn of the frame, after the turns of the listed draws
+	void EndListedTurns() const;
+	/// Ends the listed turns when it goes out of scope
+	class ListedTurnsEnd
+	{
+	public:
+		explicit ListedTurnsEnd(const Renderer& renderer)
+		    : _renderer(renderer)
+		{
+		}
+		ListedTurnsEnd(const ListedTurnsEnd&) = delete;
+		ListedTurnsEnd& operator=(const ListedTurnsEnd&) = delete;
+		~ListedTurnsEnd() { _renderer.EndListedTurns(); }
+
+	private:
+		const Renderer& _renderer;
+	};
 	/// Submits a group of the labels in the world at this point of the main pass. The other passes do not show the labels.
 	void SubmitWorldLabels(const DrawSceneDesc& desc, WorldLabelGroup group) const;
 	/// Draws the effects that the game adds after the hand and its particles: the shields' domes, the columns over the
@@ -912,6 +940,13 @@ private:
 	/// The submit order of the game thread's encoder in this frame. Each run of draws on many threads takes the orders
 	/// after it, and the game thread's encoder goes on after those.
 	mutable uint32_t _submitOrder {0};
+	/// The turns of the draws of the land's draw in the pass that draws now
+	mutable listed_draw_order::Turns _listedTurns;
+	mutable uint32_t _templeColumnsTurn {0};
+	mutable uint32_t _ghostsTurn {0};
+	mutable uint32_t _afterListTurn {0};
+	/// The turn of each command of the particles of the listed objects in the pass that draws now
+	mutable std::vector<uint32_t> _particleTurns;
 	/// The shadows of the things that the physics moves, as the last frame made them: their data for the land, and
 	/// where they lie. A thing under the sea keeps its shadow from when it went under.
 	struct KeptGroundShadow

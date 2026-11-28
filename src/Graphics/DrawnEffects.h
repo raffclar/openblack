@@ -46,6 +46,7 @@
 #include "ECS/VillagerEyes.h"
 #include "Enums.h"
 #include "Gestures/GestureHints.h"
+#include "Graphics/ListedDrawOrder.h"
 #include "Particles/ParticleDrawFrame.h"
 #include "Particles/ParticleSymbolLayout.h"
 
@@ -117,6 +118,8 @@ struct DrawnEffects
 	{
 		ecs::components::OneOffSpellSeed globe;
 		ecs::components::Transform transform;
+		/// The place of the globe in the land's draw list
+		uint32_t listPlace {listed_draw_order::k_NotListed};
 	};
 
 	/// A town's new miracle over its opened chest
@@ -126,6 +129,8 @@ struct DrawnEffects
 		/// The alignment of the chest's player, or 0 when nobody owns it
 		float alignment;
 		int32_t turnsLeft;
+		/// The place of the chest in the land's draw list
+		uint32_t listPlace {listed_draw_order::k_NotListed};
 	};
 
 	/// The seed of an icon with the player that it is for
@@ -136,6 +141,11 @@ struct DrawnEffects
 		float alignment;
 		/// The colour of the player, which the rings of a power-up show
 		uint32_t colour;
+		/// The place in the land's draw list of the thing that draws the seed: the icon, or the village centre of a stone
+		/// hand
+		uint32_t listPlace {listed_draw_order::k_NotListed};
+		/// The slot of the effect of the seed in that thing
+		uint32_t slot {0};
 	};
 
 	/// A run of the vertices of the read-out over one house, and its place among what blends
@@ -144,6 +154,8 @@ struct DrawnEffects
 		uint32_t firstVertex;
 		uint32_t vertexCount;
 		uint32_t depth;
+		/// The place of the house in the land's draw list
+		uint32_t listPlace {listed_draw_order::k_NotListed};
 	};
 
 	/// A column of light: where it stands and its colour and alpha
@@ -151,6 +163,8 @@ struct DrawnEffects
 	{
 		glm::vec3 position;
 		glm::vec4 tint;
+		/// The place in the land's draw list of the thing that draws the column, when the list draws it
+		uint32_t listPlace {listed_draw_order::k_NotListed};
 	};
 
 	/// A village centre in the order of the draw, with its column when its column shows
@@ -187,6 +201,8 @@ struct DrawnEffects
 	glm::vec2 ambientWind {0.0f};
 	/// The smokes of the chimneys that are not out, in the order of the registry
 	std::vector<ecs::components::ChimneySmoke> chimneySmokes;
+	/// The place in the land's draw list of the thing of each smoke
+	std::vector<uint32_t> chimneySmokePlaces;
 	/// The mists of the land, in the order of the registry
 	std::vector<PlacedMist> landMists;
 	/// The clouds of the sky, in the order of the drawn registry. There are none when the clouds do not show.
@@ -201,6 +217,8 @@ struct DrawnEffects
 	std::vector<fish_shoal::Shoal> puzzleShoals;
 	/// The points of the floats of the nets of the fish puzzles
 	std::vector<glm::vec3> puzzleFloats;
+	/// The places of the things of the land's draw list, as the frame draws the list
+	listed_draw_order::ListPlaces listPlaces;
 	/// The globes of the miracles, in the order of the registry
 	std::vector<Globe> globes;
 	/// The new miracles over the opened chests, in the order of the registry
@@ -229,7 +247,9 @@ struct DrawnEffects
 	std::vector<LightColumn> scrollBeams;
 	/// The pulse models of the charging icons
 	std::vector<ecs::systems::SpellIconSystemInterface::ChargePulse> iconPulses;
-	/// The ghosts of the buildings that the game destroyed, when the game has explosions
+	/// The place in the land's draw list of the thing that draws each pulse
+	std::vector<uint32_t> iconPulsePlaces;
+	/// The ghosts of the buildings that the game destroyed, when the game has explosions, the oldest first
 	std::vector<ecs::components::DestructionGhost> destructionGhosts;
 	bool ghostsShown {false};
 	/// The walls under each vortex that write the depth only

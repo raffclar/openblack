@@ -177,6 +177,10 @@ public:
 	{
 		glm::mat4 model {1.0f};
 		uint32_t argb {0};
+		/// The thing of the land's draw list that draws the pulse: the icon, or the village centre of a stone hand
+		entt::entity drawnBy {entt::null};
+		/// The slot of the icon's ring in that thing. The pulse comes just after the ring.
+		uint32_t ringSlot {0};
 	};
 	/// Once a frame, while the frame draws the land: each icon at a worship site that is on the screen shows its charge.
 	/// Its ring of light fills and moves on, its shine changes, and its pulse model shrinks into it while it charges. Each

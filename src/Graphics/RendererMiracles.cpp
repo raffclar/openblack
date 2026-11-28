@@ -346,12 +346,16 @@ void Renderer::DrawGlobes(const DrawSceneDesc& desc) const
 	// A globe nobody owns shows its rings in the colour of the player at this computer
 	const auto ringColour = ColourOf(OwnColour(*desc.frame));
 
-	// The fill copied only the globes that the land's draw list draws
-	const auto drawGlobe = [&](const OneOffSpellSeed& globe, const Transform& transform) {
+	// The fill copied only the globes that the land's draw list draws. Each globe draws at its place in the list: its dome,
+	// then its seed, then the rings of its power-up.
+	const ListedTurnsEnd end(*this);
+	const auto drawGlobe = [&](uint32_t index, const OneOffSpellSeed& globe, const Transform& transform) {
+		using listed_draw_order::Source;
 		const float scale = transform.scale.x * visuals::k_GlobeSeedScale;
 
 		// The miracle's seed spinning inside, below the middle, for the seeds that show one. Nobody owns a globe, and
 		// nobody's alignment of 0 is evil enough for the flock's bat.
+		TakeListedTurn(Source::GlobeSeed, index);
 		DrawSeedModel(desc, {.seed = globe.seedType,
 		                     .middle = globe.middle,
 		                     .scale = scale,
@@ -389,12 +393,14 @@ void Renderer::DrawGlobes(const DrawSceneDesc& desc) const
 			submitDesc.tint = glm::vec4(1.0f, 1.0f, 1.0f, static_cast<float>(visuals::k_GlobeAlpha) / k_ByteMax);
 			submitDesc.uvOffset = visuals::GlintUvOffset(globe.glintFrame);
 			submitDesc.sortDepth = zsort::ModelDepth(visuals::GlobeSortPoint(globe.middle, eye, radius), eye);
+			TakeListedTurn(Source::GlobeDome, index);
 			DrawMesh(*bubble, submitDesc, std::numeric_limits<uint8_t>::max());
 		}
 
 		// An extreme miracle's rings, in the player's colour with a grey specular
 		if (haveRing)
 		{
+			TakeListedTurn(Source::GlobeRings, index);
 			DrawPowerUpRings(desc, {.mesh = &*meshes.Handle(OneOffSpellSeed::k_RingMeshId.value()),
 			                        .rings = visuals::RingCount(globe.powerUp),
 			                        .spin = globe.ringSpin,
@@ -406,9 +412,10 @@ void Renderer::DrawGlobes(const DrawSceneDesc& desc) const
 			                        .mirrored = false});
 		}
 	};
-	for (const auto& [globe, transform] : desc.frame->effects.globes)
+	const auto& globes = desc.frame->effects.globes;
+	for (uint32_t index = 0; index < globes.size(); ++index)
 	{
-		drawGlobe(globe, transform);
+		drawGlobe(index, globes[index].globe, globes[index].transform);
 	}
 }
 
@@ -420,9 +427,13 @@ void Renderer::DrawRewardSeeds(const DrawSceneDesc& desc) const
 		return;
 	}
 	// A town's new miracle spins above its opened chest, smaller than on an icon, lit by the land, in the colours of
-	// the chest's player
-	for (const auto& [shown, alignment, turnsLeft] : desc.frame->effects.rewardSeeds)
+	// the chest's player. The chest draws the seed at its place in the land's draw list.
+	const ListedTurnsEnd end(*this);
+	const auto& seeds = desc.frame->effects.rewardSeeds;
+	for (uint32_t index = 0; index < seeds.size(); ++index)
 	{
+		const auto& [shown, alignment, turnsLeft, listPlace] = seeds[index];
+		TakeListedTurn(listed_draw_order::Source::RewardSeed, index);
 		DrawSeedModel(desc, {.seed = shown.seed,
 		                     .middle = shown.middle,
 		                     .scale = ecs::reward::k_TownSeedSize,
@@ -482,8 +493,12 @@ void Renderer::DrawIconSeeds(const DrawSceneDesc& desc) const
 	// The camera does not move during the pass, so each seed takes the same forward direction
 	auto looks = FindSeedModelLooks();
 	looks.forward = desc.camera->GetForward();
+	// Each icon draws its seed and the rings of its power-up at the place in the land's draw list of the thing that draws
+	// it. The turns keep this order also when many threads encode the icons.
+	const ListedTurnsEnd end(*this);
 	EncodeInOrder(icons.size(), [&](size_t index, DrawEncoder& to) {
-		const auto& [shown, player, alignment, colour] = icons[index];
+		const auto& [shown, player, alignment, colour, listPlace, slot] = icons[index];
+		TakeListedTurn(listed_draw_order::Source::IconSeed, static_cast<uint32_t>(index), to.encoder);
 		DrawSeedModel(desc,
 		              {.seed = shown.seed,
 		               .middle = shown.middle,
@@ -497,6 +512,7 @@ void Renderer::DrawIconSeeds(const DrawSceneDesc& desc) const
 		// A power-up level shown has its rings, in the player's colour
 		if (ring != nullptr)
 		{
+			TakeListedTurn(listed_draw_order::Source::IconRings, static_cast<uint32_t>(index), to.encoder);
 			DrawPowerUpRings(desc,
 			                 {.mesh = ring,
 			                  .rings = magic::visuals::RingCount(shown.powerUp),
@@ -793,13 +809,13 @@ void Renderer::CollectSeeds(DrawnEffects& effects, const DrawSceneDesc& drawDesc
 	// Of the globes on the land's blocks only those that the land's draw list draws show
 	effects.globes.clear();
 	const auto* drawList = Locator::objectDrawListSystem::has_value() ? &Locator::objectDrawListSystem::value() : nullptr;
-	registry.Each<const OneOffSpellSeed, const Transform>(
-	    [&](entt::entity entity, const OneOffSpellSeed& globe, const Transform& transform) {
-		    if (drawList == nullptr || drawList->Drawn(registry, entity))
-		    {
-			    effects.globes.push_back({.globe = globe, .transform = transform});
-		    }
-	    });
+	registry.Each<const OneOffSpellSeed, const Transform>([&](entt::entity entity, const OneOffSpellSeed& globe,
+	                                                          const Transform& transform) {
+		if (drawList == nullptr || drawList->Drawn(registry, entity))
+		{
+			effects.globes.push_back({.globe = globe, .transform = transform, .listPlace = effects.listPlaces.PlaceOf(entity)});
+		}
+	});
 	// The alignment of each player is found once for all of its seeds, kept by the number of the player
 	std::array<std::optional<float>, std::numeric_limits<std::underlying_type_t<PlayerNames>>::max() + 1> alignments {};
 	const auto alignmentOf = [&alignments](PlayerNames player) {
@@ -816,10 +832,11 @@ void Renderer::CollectSeeds(DrawnEffects& effects, const DrawSceneDesc& drawDesc
 	};
 	effects.rewardSeeds.clear();
 	registry.Each<const ecs::components::RewardSeed, const ecs::components::Reward>(
-	    [&](const ecs::components::RewardSeed& shown, const ecs::components::Reward& chest) {
+	    [&](entt::entity entity, const ecs::components::RewardSeed& shown, const ecs::components::Reward& chest) {
 		    effects.rewardSeeds.push_back({.shown = shown,
 		                                   .alignment = alignmentOf(chest.player.value_or(PlayerNames::NEUTRAL)),
-		                                   .turnsLeft = chest.turnsLeft});
+		                                   .turnsLeft = chest.turnsLeft,
+		                                   .listPlace = effects.listPlaces.PlaceOf(entity)});
 	    });
 	// Each icon with the player that it is for
 	effects.iconSeeds.clear();
@@ -832,7 +849,13 @@ void Renderer::CollectSeeds(DrawnEffects& effects, const DrawSceneDesc& drawDesc
 		}
 		const auto player = ecs::world_objects::IconPlayer(registry, icon);
 		const float alignment = alignmentOf(player);
-		effects.iconSeeds.push_back(
-		    {.shown = shown, .player = player, .alignment = alignment, .colour = ecs::game_players::Colour(player)});
+		// A village centre draws the seeds of its stone hands
+		const auto* hand = registry.TryGet<const ecs::components::TownCentreIcon>(icon);
+		effects.iconSeeds.push_back({.shown = shown,
+		                             .player = player,
+		                             .alignment = alignment,
+		                             .colour = ecs::game_players::Colour(player),
+		                             .listPlace = effects.listPlaces.PlaceOf(hand != nullptr ? hand->centre : icon),
+		                             .slot = particles::draw::IconSeedSlot(hand != nullptr ? hand->hand : 0)});
 	});
 }
