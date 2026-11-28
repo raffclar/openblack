@@ -64,6 +64,10 @@ protected:
 			const glm::vec3 position {1000.0f + (500.0f * static_cast<float>(i)), 0.0f, 1000.0f};
 			registry.Assign<components::Transform>(temple, position, glm::mat3(1.0f), glm::vec3(1.0f));
 			_temples.at(i) = temple;
+			// Each temple is the own temple of its player
+			const auto player = registry.Create();
+			registry.Assign<components::Player>(player, components::Player {.name = k_Players.at(i), .temple = temple});
+			_owners.at(i) = player;
 		}
 	}
 	void TearDown() override
@@ -79,6 +83,7 @@ protected:
 
 	std::unique_ptr<InfoConstants> _info;
 	std::array<entt::entity, k_Players.size()> _temples {};
+	std::array<entt::entity, k_Players.size()> _owners {};
 	systems::InfluenceSystem _influence;
 };
 
@@ -114,11 +119,7 @@ TEST_F(CitadelReach, TheAnswerIsTheSameBeforeAndAfterTheTurnFixesIt)
 TEST_F(CitadelReach, AnAllyLendsItsOwnInfluenceWhereThePlayerHasNone)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	const auto one = registry.Create();
-	registry.Assign<components::Player>(one, components::Player {.name = PlayerNames::PLAYER_ONE});
-	auto& allies = registry.Assign<components::PlayerAllies>(one);
-	const auto two = registry.Create();
-	registry.Assign<components::Player>(two, components::Player {.name = PlayerNames::PLAYER_TWO});
+	auto& allies = registry.Assign<components::PlayerAllies>(_owners.at(0));
 	// At the temple of the second player, which the first player's citadel does not reach
 	const auto atTwo = map_coords::FromMetres({1500.0f, 1000.0f});
 	const auto atOne = map_coords::FromMetres({1000.0f, 1000.0f});
@@ -160,10 +161,8 @@ protected:
 		Locator::infoConstants::reset();
 		Locator::infoConstants::emplace(*_info);
 		auto& registry = Locator::entitiesRegistry::value();
-		for (const auto name : k_Players)
+		for (const auto player : _owners)
 		{
-			const auto player = registry.Create();
-			registry.Assign<components::Player>(player, components::Player {.name = name});
 			registry.Assign<components::PlayerInfluencePower>(player);
 			registry.Assign<components::PlayerStatistics>(player);
 			_players.push_back(player);
