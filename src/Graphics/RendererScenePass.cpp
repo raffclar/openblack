@@ -1643,13 +1643,23 @@ void Renderer::DrawPassEffects(const DrawSceneDesc& desc) const
 	DrawGroundBlobs(desc);
 	DrawFarVillagerSmudges(desc);
 	DrawVillagerEyes(desc);
-	// The objects of the land's draw list draw their fires. Then the land draws the reward chests with their seeds, the
-	// puffs of smoke and dust, the light of the opening, the wake of the boat, the ripples of the influence border and
-	// the learning marks: the words of each mark at once, then its bulb at once, then its glow into the sort. The game
-	// draws the globes and the icons of the village centres after the land. A seed that the game draws at once comes in
-	// this order.
+	// The land draws the columns over the temples, then the ghosts of the things that went, then the objects of its draw
+	// list. Each object draws its parts in turn: its models, the effects that it draws and its other parts. The turns of
+	// the draws give this order to the draws at an equal key, whatever the order that they are submitted in here.
+	GiveListedTurns(desc);
+	DrawTempleColumns(desc);
+	DrawDestructionGhosts(desc);
 	DrawParticles(desc, particles::draw::DrawStage::ListedObjects);
 	DrawRewardSeeds(desc);
+	DrawGlobes(desc);
+	DrawIconSeeds(desc);
+	DrawScrollBeams(desc);
+	DrawIconPulses(desc);
+	DrawKnockReadout(desc);
+	DrawChimneySmoke(desc);
+	// After the list the land draws the puffs of smoke and dust, the light of the opening, the wake of the boat, the
+	// ripples of the influence border and the learning marks: the words of each mark at once, then its bulb at once, then
+	// its glow into the sort.
 	DrawParticles(desc, particles::draw::DrawStage::DustPuffs);
 	DrawIntroLight(desc);
 	DrawParticles(desc, particles::draw::DrawStage::Boat);
@@ -1657,16 +1667,8 @@ void Renderer::DrawPassEffects(const DrawSceneDesc& desc) const
 	DrawLearningBulbs(desc);
 	SubmitWorldLabels(desc, WorldLabelGroup::LearningWords);
 	DrawParticles(desc, particles::draw::DrawStage::LearningMarks);
-	DrawGlobes(desc);
-	DrawIconSeeds(desc);
 	DrawTribalPower(desc);
-	DrawTempleColumns(desc);
-	DrawScrollBeams(desc);
-	DrawIconPulses(desc);
 	DrawWaterRings(desc);
-	DrawKnockReadout(desc);
-	DrawChimneySmoke(desc);
-	DrawDestructionGhosts(desc);
 	DrawFilmReflections(desc);
 	// The mists blend over the rest, the farthest first. The game adds them to its sort as it draws the land, before
 	// the hand and the particles, so a mist comes before them at an equal distance.
@@ -1678,6 +1680,87 @@ void Renderer::DrawPassEffects(const DrawSceneDesc& desc) const
 	{
 		DrawInfluenceBorder(desc);
 	}
+}
+
+void Renderer::GiveListedTurns(const DrawSceneDesc& desc) const
+{
+	using listed_draw_order::AfterEffect;
+	using listed_draw_order::BeforeEffect;
+	using listed_draw_order::Key;
+	using listed_draw_order::Source;
+	auto& turns = _listedTurns;
+	turns.Clear();
+	const auto& effects = desc.frame->effects;
+	const auto& groups = effects.particles.groups;
+	for (uint32_t i = 0; i < groups.size(); ++i)
+	{
+		const auto& group = groups[i];
+		if (group.stage == particles::draw::DrawStage::ListedObjects)
+		{
+			turns.Add(group.drawer == particles::draw::Drawer::ListedObject
+			              ? listed_draw_order::EffectKey(group.place)
+			              : Key(listed_draw_order::k_NotListed, listed_draw_order::Effect(0)),
+			          Source::ParticleGroup, i);
+		}
+	}
+	// A chest draws its seed, then its dust
+	for (uint32_t i = 0; i < effects.rewardSeeds.size(); ++i)
+	{
+		turns.Add(Key(effects.rewardSeeds[i].listPlace, BeforeEffect(0)), Source::RewardSeed, i);
+	}
+	// A globe draws its dome, then its seed, the effect of its seed and the rings of its power-up
+	for (uint32_t i = 0; i < effects.globes.size(); ++i)
+	{
+		const auto place = effects.globes[i].listPlace;
+		turns.Add(Key(place, BeforeEffect(0, 0)), Source::GlobeDome, i);
+		turns.Add(Key(place, BeforeEffect(0, 1)), Source::GlobeSeed, i);
+		turns.Add(Key(place, AfterEffect(0)), Source::GlobeRings, i);
+	}
+	// An icon draws its seed, the effect of its seed, the rings of its power-up, its ring of light and its pulse
+	for (uint32_t i = 0; i < effects.iconSeeds.size(); ++i)
+	{
+		const auto& icon = effects.iconSeeds[i];
+		turns.Add(Key(icon.listPlace, BeforeEffect(icon.slot)), Source::IconSeed, i);
+		turns.Add(Key(icon.listPlace, AfterEffect(icon.slot)), Source::IconRings, i);
+	}
+	for (uint32_t i = 0; i < effects.iconPulses.size() && i < effects.iconPulsePlaces.size(); ++i)
+	{
+		turns.Add(Key(effects.iconPulsePlaces[i], AfterEffect(effects.iconPulses[i].ringSlot)), Source::IconPulse, i);
+	}
+	// A scroll draws its beam, then its glints and its active effect
+	for (uint32_t i = 0; i < effects.scrollBeams.size(); ++i)
+	{
+		turns.Add(Key(effects.scrollBeams[i].listPlace, BeforeEffect(0)), Source::ScrollBeam, i);
+	}
+	// A house draws its fire, then the smoke of its chimney, then its read-out
+	for (uint32_t i = 0; i < effects.chimneySmokePlaces.size(); ++i)
+	{
+		turns.Add(Key(effects.chimneySmokePlaces[i], AfterEffect(0, 0)), Source::ChimneySmoke, i);
+	}
+	for (uint32_t i = 0; i < effects.knockRows.size(); ++i)
+	{
+		turns.Add(Key(effects.knockRows[i].listPlace, AfterEffect(0, 1)), Source::KnockReadout, i);
+	}
+	_templeColumnsTurn = ++_submitOrder;
+	_ghostsTurn = ++_submitOrder;
+	_afterListTurn = turns.Give(_submitOrder + 1);
+	_submitOrder = _afterListTurn;
+	TakeTurn(_afterListTurn);
+}
+
+void Renderer::TakeTurn(uint32_t turn, bgfx::Encoder* encoder) const
+{
+	(encoder != nullptr ? encoder : _shaderManager->GetMainEncoder().encoder)->setSubmitOrder(turn);
+}
+
+void Renderer::TakeListedTurn(listed_draw_order::Source source, uint32_t index, bgfx::Encoder* encoder) const
+{
+	TakeTurn(_listedTurns.TurnOf(source, index), encoder);
+}
+
+void Renderer::EndListedTurns() const
+{
+	TakeTurn(++_submitOrder);
 }
 
 void Renderer::DrawPassEffectsAfterParticles(const DrawSceneDesc& desc) const

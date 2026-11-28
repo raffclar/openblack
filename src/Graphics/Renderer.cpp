@@ -73,6 +73,7 @@
 #include "ECS/ScriptHighlightRules.h"
 #include "ECS/Systems/CloudSystemInterface.h"
 #include "ECS/Systems/MagicShieldSystemInterface.h"
+#include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/RenderingSystemInterface.h"
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
@@ -844,6 +845,15 @@ void Renderer::FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc
 	CollectGestureHints(effects, drawDesc);
 	CollectShellMeshes(effects, drawDesc.entities);
 	CollectWordsAndAdvisors(effects, drawDesc);
+	// The places of the things of the land's draw list, which the draws of the listed things take their order from
+	if (Locator::objectDrawListSystem::has_value())
+	{
+		effects.listPlaces.Fill(Locator::objectDrawListSystem::value().GetList());
+	}
+	else
+	{
+		effects.listPlaces.Clear();
+	}
 	// What the other effects draw, from the world as the frame shows it
 	CollectGroundBlobs(effects, drawDesc);
 	CollectCreatureFootprints(effects, drawDesc);

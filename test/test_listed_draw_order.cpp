@@ -1,0 +1,106 @@
+/******************************************************************************
+ * Copyright (c) 2018-2026 openblack developers
+ *
+ * For a complete list of all authors, please refer to contributors.md
+ * Interested in contributing? Visit https://github.com/openblack/openblack
+ *
+ * openblack is licensed under the GNU General Public License version 3.
+ *******************************************************************************/
+
+#include <array>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "Graphics/ListedDrawOrder.h"
+#include "Particles/ParticleDrawer.h"
+
+using namespace openblack::graphics::listed_draw_order;
+
+TEST(ListedDrawOrder, ThePartsOfASlotComeRoundItsEffect)
+{
+	for (uint32_t slot = 0; slot + 1 < k_Slots; ++slot)
+	{
+		EXPECT_LT(BeforeEffect(slot, 0), BeforeEffect(slot, 1));
+		EXPECT_LT(BeforeEffect(slot, 3), Effect(slot));
+		EXPECT_LT(Effect(slot), AfterEffect(slot, 0));
+		EXPECT_LT(AfterEffect(slot, 0), AfterEffect(slot, 1));
+		EXPECT_LT(AfterEffect(slot, 2), BeforeEffect(slot + 1, 0));
+	}
+	// A part out of range stays in its slot
+	EXPECT_EQ(BeforeEffect(2, 9), BeforeEffect(2, 3));
+	EXPECT_EQ(AfterEffect(2, 9), AfterEffect(2, 2));
+}
+
+TEST(ListedDrawOrder, TheKeyGoesByThePlaceInTheListFirst)
+{
+	EXPECT_LT(Key(1, AfterEffect(k_Slots - 1, 2)), Key(2, BeforeEffect(0)));
+	EXPECT_LT(Key(4, BeforeEffect(0)), Key(4, Effect(0)));
+	EXPECT_LT(Key(2999, AfterEffect(0)), Key(k_NotListed, BeforeEffect(0)));
+}
+
+TEST(ListedDrawOrder, AnEffectTakesThePlaceAndTheSlotOfItsGroup)
+{
+	using openblack::particles::draw::k_SlotBits;
+	EXPECT_EQ(EffectKey((7u << k_SlotBits) | 3u), Key(7, Effect(3)));
+	EXPECT_EQ(EffectKey(k_NotListed << k_SlotBits), Key(k_NotListed, Effect(0)));
+}
+
+TEST(ListedDrawOrder, TheListGivesThePlaceOfEachThing)
+{
+	ListPlaces places;
+	const std::array list {entt::entity {40}, entt::entity {3}, entt::entity {17}};
+	places.Fill(list);
+	EXPECT_EQ(places.PlaceOf(entt::entity {40}), 0u);
+	EXPECT_EQ(places.PlaceOf(entt::entity {3}), 1u);
+	EXPECT_EQ(places.PlaceOf(entt::entity {17}), 2u);
+	EXPECT_EQ(places.PlaceOf(entt::entity {5}), k_NotListed);
+	EXPECT_EQ(places.PlaceOf(entt::null), k_NotListed);
+	places.Clear();
+	EXPECT_EQ(places.PlaceOf(entt::entity {40}), k_NotListed);
+}
+
+TEST(ListedDrawOrder, TheTurnsFollowTheKeysAndKeepTheOrderOfEqualKeys)
+{
+	Turns turns;
+	turns.Add(Key(2, Effect(0)), Source::ParticleGroup, 0);
+	turns.Add(Key(1, BeforeEffect(0)), Source::ScrollBeam, 0);
+	turns.Add(Key(2, BeforeEffect(0)), Source::GlobeSeed, 4);
+	turns.Add(Key(1, Effect(0)), Source::ParticleGroup, 1);
+	turns.Add(Key(2, BeforeEffect(0)), Source::RewardSeed, 0);
+	EXPECT_EQ(turns.Give(100), 105u);
+	EXPECT_EQ(turns.TurnOf(Source::ScrollBeam, 0), 100u);
+	EXPECT_EQ(turns.TurnOf(Source::ParticleGroup, 1), 101u);
+	EXPECT_EQ(turns.TurnOf(Source::GlobeSeed, 4), 102u);
+	EXPECT_EQ(turns.TurnOf(Source::RewardSeed, 0), 103u);
+	EXPECT_EQ(turns.TurnOf(Source::ParticleGroup, 0), 104u);
+	// A draw that was not added comes after the listed draws
+	EXPECT_EQ(turns.TurnOf(Source::GlobeSeed, 0), 105u);
+	EXPECT_EQ(turns.TurnOf(Source::KnockReadout, 0), 105u);
+	turns.Clear();
+	EXPECT_EQ(turns.Count(), 0u);
+	EXPECT_EQ(turns.Give(7), 7u);
+	EXPECT_EQ(turns.TurnOf(Source::ScrollBeam, 0), 7u);
+}
+
+TEST(ListedDrawOrder, TheStoneHandsOfACentreDrawOneAfterTheOther)
+{
+	using openblack::particles::draw::IconRingSlot;
+	using openblack::particles::draw::IconSeedSlot;
+	// Each hand draws its seed, the effect of its seed, the rings of its power-up, its ring of light and its pulse, and
+	// the next hand comes after all of these
+	for (uint32_t hand = 0; hand + 1 < 6; ++hand)
+	{
+		const auto seed = BeforeEffect(IconSeedSlot(hand));
+		const auto seedEffect = Effect(IconSeedSlot(hand));
+		const auto rings = AfterEffect(IconSeedSlot(hand));
+		const auto ring = Effect(IconRingSlot(hand));
+		const auto pulse = AfterEffect(IconRingSlot(hand));
+		EXPECT_LT(seed, seedEffect);
+		EXPECT_LT(seedEffect, rings);
+		EXPECT_LT(rings, ring);
+		EXPECT_LT(ring, pulse);
+		EXPECT_LT(pulse, BeforeEffect(IconSeedSlot(hand + 1)));
+	}
+	EXPECT_LT(IconRingSlot(5), k_Slots);
+}

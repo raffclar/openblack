@@ -120,8 +120,11 @@ void Renderer::DrawTempleColumns(const DrawSceneDesc& desc) const
 	const auto& column = *meshes.Handle(columnId);
 	const auto seenBy = SceneFrustum(desc);
 	const auto* testedView = _warmingUp || column.IsBoned() ? nullptr : &seenBy;
-	// Over each temple, where it stands, beating with its player's heart
-	for (const auto& [position, tint] : desc.frame->effects.templeColumns)
+	// Over each temple, where it stands, beating with its player's heart. The land draws the temples before the objects
+	// of its draw list, the newest temple first.
+	const ListedTurnsEnd end(*this);
+	TakeTurn(_templeColumnsTurn);
+	for (const auto& [position, tint, listPlace] : desc.frame->effects.templeColumns)
 	{
 		DrawLightShaft(desc, column, position, tint, testedView);
 	}
@@ -181,10 +184,13 @@ void Renderer::DrawScrollBeams(const DrawSceneDesc& desc) const
 	const auto& beam = *meshes.Handle(beamId);
 	// A started scroll stands in a beam the same shape as the temple's column, rising from its model's middle. The
 	// beam's object keeps the fade that the game gives every object, thus the draw stops where the beam's distance bands
-	// end.
-	for (const auto& [position, tint] : desc.frame->effects.scrollBeams)
+	// end. The scroll draws its beam at its place in the land's draw list.
+	const ListedTurnsEnd end(*this);
+	const auto& beams = desc.frame->effects.scrollBeams;
+	for (uint32_t i = 0; i < beams.size(); ++i)
 	{
-		DrawLightShaft(desc, beam, position, tint, nullptr, true);
+		TakeListedTurn(listed_draw_order::Source::ScrollBeam, i);
+		DrawLightShaft(desc, beam, beams[i].position, beams[i].tint, nullptr, true);
 	}
 }
 
@@ -213,8 +219,11 @@ void Renderer::DrawIconPulses(const DrawSceneDesc& desc) const
 	// the bands go by the size of its mesh alone, however large the pulse is drawn.
 	const float reach =
 	    mesh_detail::Reach(0.0f, mesh_detail::ScaledRadius(box.Size(), 1.0f), Locator::config::value().detail.modelDetail);
-	for (const auto& pulse : pulses)
+	// Each pulse comes just after the ring of its icon, at the place of its icon in the land's draw list
+	const ListedTurnsEnd end(*this);
+	for (uint32_t index = 0; index < pulses.size(); ++index)
 	{
+		const auto& pulse = pulses[index];
 		// The pulse draws every part of its mesh in every band. In the fade band, the alpha of the fade takes the place
 		// of the pulse's own alpha. After the fade band, the pulse does not draw.
 		auto alpha = static_cast<uint8_t>(pulse.argb >> 24u);
@@ -242,6 +251,7 @@ void Renderer::DrawIconPulses(const DrawSceneDesc& desc) const
 		submitDesc.groundShadows = false;
 		// The pulse's mesh is sorted whole, so the pulse takes the key of a placed model
 		submitDesc.sortDepth = zsort::ModelDepth(glm::vec3(pulse.model[3]), eye);
+		TakeListedTurn(listed_draw_order::Source::IconPulse, index);
 		DrawMesh(mesh, submitDesc, std::numeric_limits<uint8_t>::max());
 	}
 }
@@ -330,7 +340,7 @@ void Renderer::CollectLightColumns(DrawnEffects& effects, const DrawSceneDesc& d
 	{
 		const float pulseShare = ecs::script_highlights::PulseShare(Locator::scriptHighlightSystem::value().GetPulse(),
 		                                                            drawDesc.frame->clock.turnFraction);
-		registry.Each<const ScriptHighlight>([&](const ScriptHighlight& highlight) {
+		registry.Each<const ScriptHighlight>([&](entt::entity entity, const ScriptHighlight& highlight) {
 			if (highlight.hidden || !ecs::script_highlights::BeamShown(highlight.kind, highlight.active))
 			{
 				return;
@@ -341,13 +351,19 @@ void Renderer::CollectLightColumns(DrawnEffects& effects, const DrawSceneDesc& d
 				effects.scrollBeams.push_back({
 				    .position = highlight.centre,
 				    .tint = light_column::Tint(colour & 0xFFFFFFu, static_cast<uint8_t>(colour >> 24u)),
+				    .listPlace = effects.listPlaces.PlaceOf(entity),
 				});
 			}
 		});
 	}
 	effects.iconPulses.clear();
+	effects.iconPulsePlaces.clear();
 	if (Locator::spellIconSystem::has_value())
 	{
 		effects.iconPulses = Locator::spellIconSystem::value().ChargePulses();
+		for (const auto& pulse : effects.iconPulses)
+		{
+			effects.iconPulsePlaces.push_back(effects.listPlaces.PlaceOf(pulse.drawnBy));
+		}
 	}
 }

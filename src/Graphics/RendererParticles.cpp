@@ -998,7 +998,21 @@ void Renderer::DrawParticles(const DrawSceneDesc& desc, particles::draw::DrawSta
 	{
 		return;
 	}
-	SubmitParticleFrame(desc, particleFrame, _particleCommands, _particleSpriteOrder, _particleBeforeLandCommands, origin);
+	// The effects of the objects of the land's draw list come in the turns of their objects, among the other draws of the
+	// objects
+	if (stage != particles::draw::DrawStage::ListedObjects)
+	{
+		SubmitParticleFrame(desc, particleFrame, _particleCommands, _particleSpriteOrder, _particleBeforeLandCommands, origin);
+		return;
+	}
+	_particleTurns.clear();
+	std::ranges::transform(_particleCommands, std::back_inserter(_particleTurns),
+	                       [this](const particles::draw::Command& command) {
+		                       return _listedTurns.TurnOf(listed_draw_order::Source::ParticleGroup, command.group);
+	                       });
+	const ListedTurnsEnd end(*this);
+	SubmitParticleFrame(desc, particleFrame, _particleCommands, _particleSpriteOrder, _particleBeforeLandCommands, origin,
+	                    _particleTurns);
 }
 
 void Renderer::DrawLearningBulbs(const DrawSceneDesc& desc) const
@@ -1219,7 +1233,8 @@ void Renderer::DrawTownBeliefCentres(const DrawSceneDesc& desc, std::span<const 
 
 void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::draw::Frame& frame,
                                    std::span<const particles::draw::Command> commands, std::span<const uint32_t> spriteOrder,
-                                   std::span<const particles::draw::Command> beforeLand, const glm::vec3& origin) const
+                                   std::span<const particles::draw::Command> beforeLand, const glm::vec3& origin,
+                                   std::span<const uint32_t> turns) const
 {
 	const bool reflection = IsMirrorScene(desc.viewId);
 	const auto& textures = Locator::resources::value().GetTextures();
@@ -1429,9 +1444,13 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 		}
 	};
 	const auto translucentViewId = static_cast<bgfx::ViewId>(TranslucentView(desc.viewId));
-	for (const auto& command : commands)
+	for (size_t i = 0; i < commands.size(); ++i)
 	{
-		submit(command, translucentViewId);
+		if (i < turns.size())
+		{
+			TakeTurn(turns[i]);
+		}
+		submit(commands[i], translucentViewId);
 	}
 	// Only the surfaces, sprites and ribbons of what is drawn before the land go in the sky's pass: a vortex's swirl is
 	// surfaces of revolution
