@@ -39,7 +39,8 @@ static_assert(static_cast<size_t>(openblack::PlayerNames::_COUNT) == k_PlayerNam
 
 void openblack::ecs::reflection::RegisterFields_Components_r(entt::meta_ctx& context)
 {
-	Reflect<components::RepaintsLandWhenFiled> {context};
+	Reflect<components::RepaintsLandWhenFiled>(context, RunOnly {})
+	    .RunField<&components::RepaintsLandWhenFiled::afterFiling>("afterFiling");
 	Reflect<components::ReportedHand>(context)
 	    .Field<&components::ReportedHand::collidePoint>("collidePoint")
 	    .Field<&components::ReportedHand::handPoint>("handPoint")
