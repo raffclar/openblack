@@ -35,6 +35,11 @@ namespace openblack::creaturemind
 {
 struct MindFileData;
 }
+namespace openblack::game_random
+{
+class SeedCopy;
+}
+
 namespace openblack::creature_mind_tables
 {
 struct Tables;
@@ -106,6 +111,9 @@ public:
 	virtual void StartMind(entt::entity /*creature*/) {}
 	/// Gives a new creature its desires, its traits and its learning, as StartMind does, but does not read its mind file
 	virtual void SetUpNewMind(entt::entity /*creature*/) {}
+	/// Draws on the seed copy as SetUpNewMind draws on the seed of the game for a new creature of the species. The seed of
+	/// the game does not change.
+	virtual void DrawNewMind(CreatureType /*species*/, game_random::SeedCopy& /*seed*/) {}
 	/// A new creature made for a mind file reads the file now, over the mind that it got. The game reads the file after
 	/// it made the creature.
 	virtual void TakeUpPendingFile(entt::entity /*creature*/) {}

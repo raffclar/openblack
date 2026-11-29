@@ -449,7 +449,12 @@ std::optional<ClanDetails> ParseClanDetails(std::string_view text)
 
 std::string ToJson(const ChatLineRequest& request)
 {
-	return Dump(Json {{"text", request.text}});
+	auto object = Json {{"text", request.text}};
+	if (request.to.has_value())
+	{
+		object["to"] = *request.to;
+	}
+	return Dump(object);
 }
 
 std::string ToJson(const PingRequest& request)
@@ -602,9 +607,23 @@ std::optional<ChatLine> ParseChatLine(std::string_view data)
 {
 	return ParseWith<ChatLine>(data, [](const Json& object, ChatLine& out) {
 		const auto* from = Member(object, "from");
-		return from != nullptr && from->is_object() && ReadAccountRef(*from, out.from) &&
-		       ReadString(object, "channel", out.channel) && ReadString(object, "text", out.text) &&
-		       ReadBool(object, "staff", out.staff, false);
+		if (from == nullptr || !from->is_object() || !ReadAccountRef(*from, out.from) ||
+		    !ReadString(object, "channel", out.channel) || !ReadString(object, "text", out.text) ||
+		    !ReadBool(object, "staff", out.staff, false))
+		{
+			return false;
+		}
+		// A private line names the one player that gets it
+		if (const auto* to = Member(object, "to"); to != nullptr && !to->is_null())
+		{
+			AccountRef account;
+			if (!to->is_object() || !ReadAccountRef(*to, account))
+			{
+				return false;
+			}
+			out.to = std::move(account);
+		}
+		return true;
 	});
 }
 

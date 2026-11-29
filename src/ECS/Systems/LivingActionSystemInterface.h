@@ -42,8 +42,8 @@ public:
 	/// Every frame: the clip each villager's state plays is advanced by the game's clock since the last frame, the
 	/// sounds of the clip's frames it passed are played, and the keyframes it has reached are kept for posing it. Its
 	/// drawing glides between its last two turns' places while it walks, and its drawn heading turns after the way it
-	/// faces.
-	virtual void UpdatePoses(std::chrono::milliseconds frameGameTime, float turnFraction) = 0;
+	/// faces. Only a computer that shows the world (shown) plays the sounds.
+	virtual void UpdatePoses(std::chrono::milliseconds frameGameTime, float turnFraction, bool shown) = 0;
 	/// Every frame, once the camera has moved: the villagers the camera sees, and those flying in the physics or held
 	/// in the hand that it sees reflected in the sea, are posed between the keyframes their clips have reached
 	virtual void PoseVillagersInView(const glm::mat4& viewProjection) = 0;

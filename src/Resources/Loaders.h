@@ -27,6 +27,7 @@
 #include "Level.h"
 #include "Sound/LoadedSound.h"
 #include "Sound/ScriptMusic.h"
+#include "StreamedArt.h"
 #include "Visual/TexelDepth.h"
 
 namespace openblack
@@ -261,6 +262,12 @@ struct Texture2DLoader final: BaseLoader<graphics::Texture2D>
 	{
 	};
 
+	/// The small stand-in that a streamed texture shows until it arrives (see streamed_art::StandInTexels)
+	struct StandInTag
+	{
+	};
+
+	[[nodiscard]] result_type operator()(StandInTag, streamed_art::TextureKind kind) const;
 	[[nodiscard]] result_type operator()(FromPackTag, const std::string& name, const pack::G3DTexture& g3dTexture) const;
 	[[nodiscard]] result_type operator()(FromBitmapLayersTag, const std::string& name,
 	                                     std::span<const std::filesystem::path> layerPaths, uint16_t side) const;

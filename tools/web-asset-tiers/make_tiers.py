@@ -29,6 +29,11 @@ gets each other file whole in its first phase, so that no sample of the dialogue
 site when it first plays. A music bank that the game starts with a film comes before the film in its phase, because the
 film plays while its blocks arrive, but the music must be there at the first frame.
 
+The web game streams the raw textures of Data/Textures that are larger than 4096 bytes: it draws a stand-in until each
+texture arrives (src/Resources/StreamedArt.h). A streamed texture that a start trace reads gets the phase land-soon, so
+that the page gets it after the start. The game loads some raw textures directly and waits for them, so these keep the
+phase of their first read (DIRECT_TEXTURES).
+
 --check makes the tiers again from the traces that the tiers file names, and fails when the file is not the same.
 
 The service (bwgame-service) keeps a copy of the tiers file (scripts/asset_tiers.json). Its install puts the small
@@ -48,6 +53,7 @@ PHASES = ["boot", "pre-intro", "startup", "land-load", "land-soon", "later", "ba
 # The phases that a trace records, and the phases that come before the start of the game
 TRACE_PHASES = 5
 START_PHASES = PHASES.index("land-soon")
+SOON_PHASE = PHASES.index("land-soon")
 LATER_PHASE = PHASES.index("later")
 TRACE_FORMAT = 1
 TIERS_FORMAT = 1
@@ -61,6 +67,26 @@ FILM_MUSIC_MS = 1000
 # The rank of a key: a music bank of a film comes before the film at the same time
 FILM_MUSIC_RANK = 0
 READ_RANK = 1
+# The raw textures that the web game streams (the rule of the game, streamed_art::Streams): the textures of the folder
+# Data/Textures that are larger than this number of bytes
+STREAMED_TEXTURE = re.compile(r"^data/textures/([^/]+)\.raw$")
+STREAMED_TEXTURE_MIN_BYTES = 64 * 64
+# The raw textures of Data/Textures that the game loads directly, not through the streamed load, and the texture that
+# the game never loads. The game waits for a direct load, so these textures stay in the phase of their first read.
+DIRECT_TEXTURES = frozenset({
+    # At the startup
+    "atmos", "atmosa", "front_end_buttons", "front_end_buttonsa", "gatheringtext", "gatheringtexta", "leash", "leasha",
+    "mousehelp", "mousehelpa", "originalchoosesymbol", "originalchoosesymbola", "pin", "pina", "s_gesture0",
+    "s_gesture0a", "s_gesture1", "s_gesture1a", "s_spritesheet2", "s_spritesheet2a", "s_volcano_base",
+    "s_volcano_base_alpha", "s_volcano_base_alphaa", "s_vortexbasealphacopy", "s_vortexbasealphacopya",
+    "s_vortexbasemultiring", "s_vortexbasemultiringa", "sky", "skya",
+    # At the land load
+    "playerssymbols", "playerssymbolsa",
+    # At the first frames
+    "s_hand_flow", "s_hand_flowa", "challengescroll", "picturetexture", "picturetexturea",
+    # The texture that the game never loads
+    "s_iceenvmapgrey",
+})
 
 
 class TraceError(Exception):
@@ -95,6 +121,13 @@ def read_trace(path):
                 and isinstance(read.get("t"), (int, float))):
             raise TraceError(f"{path}: the trace has a read that is not correct: {read}")
     return trace
+
+
+def streams_late(lower, size):
+    """Whether the web game draws a stand-in for the file until it arrives, so that the page can get it after the start.
+    lower is the path of the file in lower case, and size its number of bytes."""
+    match = STREAMED_TEXTURE.match(lower)
+    return bool(match) and size > STREAMED_TEXTURE_MIN_BYTES and match.group(1) not in DIRECT_TEXTURES
 
 
 def block_runs(blocks):
@@ -134,14 +167,18 @@ def make_tiers(start, later, block_size, made_from):
         film_music = film_music_times(trace["reads"])
         for read in trace["reads"]:
             lower = read["path"].lower()
-            key = (read["phase"], number, read["t"], READ_RANK)
+            phase = read["phase"]
+            # A streamed texture comes after the start, in the order of its first read
+            if phase < START_PHASES and streams_late(lower, read["size"]):
+                phase = SOON_PHASE
+            key = (phase, number, read["t"], READ_RANK)
             # The music bank of a film comes just before the film
             if lower in film_music and film_music[lower][0] == read["phase"]:
                 key = (read["phase"], number, film_music[lower][1], FILM_MUSIC_RANK)
             entry = files.setdefault(lower, {"key": key, "size": read["size"], "blocks": {}})
             entry["key"] = min(entry["key"], key)
             blocks = entry["blocks"]
-            blocks[read["block"]] = min(blocks.get(read["block"], read["phase"]), read["phase"])
+            blocks[read["block"]] = min(blocks.get(read["block"], phase), phase)
     lands = {}
     for number, trace in enumerate(later):
         paths = lands.setdefault(trace["scenario"].lower(), [])

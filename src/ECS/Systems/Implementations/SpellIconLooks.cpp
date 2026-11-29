@@ -236,7 +236,7 @@ std::vector<SpellIconSystemInterface::ChargePulse> SpellIconSystem::ChargePulses
 }
 
 void SpellIconSystem::UpdateHolderEffects(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
-                                          bool landDrawn)
+                                          bool landDrawn, bool showsWorld)
 {
 	_handsToLight.clear();
 	const auto step = particles::drawn_steps::StepSeconds(_holderPace, frameRealTime, frameGameTime, landDrawn);
@@ -245,7 +245,9 @@ void SpellIconSystem::UpdateHolderEffects(std::chrono::milliseconds frameRealTim
 		return;
 	}
 	auto& registry = Locator::entitiesRegistry::value();
-	auto* particles = Locator::particleRuleSystem::has_value() ? &Locator::particleRuleSystem::value() : nullptr;
+	// Only a computer that shows the world has the effects of the holders. The seeds turn on each computer, because a
+	// world state keeps their turns.
+	auto* particles = showsWorld && Locator::particleRuleSystem::has_value() ? &Locator::particleRuleSystem::value() : nullptr;
 	// An icon that went, or that shows another seed, loses the effect of its old seed
 	if (particles != nullptr)
 	{

@@ -13,6 +13,7 @@
 #include <memory>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -426,4 +427,142 @@ TEST(ResourceCache, LoadPendingLoadsAllButTheHeldResources)
 	EXPECT_EQ(cache.PendingCount(), cache.HeldCount());
 	EXPECT_EQ(cache.Handle(k_Third)->value, 3);
 	EXPECT_EQ(cache.HeldCount(), 0);
+}
+
+TEST(ResourceCache, AStreamedResourceGivesItsStandInAndNeverWaits)
+{
+	FakeCache cache;
+	std::atomic<int> runs = 0;
+	const auto standIn = std::make_shared<FakeResource>(-1);
+	cache.Register(k_First, Counted(1, runs), 10);
+	EXPECT_FALSE(cache.Stream(k_Second, standIn));
+	EXPECT_FALSE(cache.Stream(k_First, nullptr));
+	ASSERT_TRUE(cache.Stream(k_First, standIn));
+
+	// Every question gets the stand-in, and no question loads it
+	EXPECT_TRUE(cache.Contains(k_First));
+	EXPECT_FALSE(cache.IsLoaded(k_First));
+	EXPECT_EQ(cache.Handle(k_First)->value, -1);
+	EXPECT_EQ(std::as_const(cache).Handle(k_First)->value, -1);
+	EXPECT_EQ(cache.Find(k_First), standIn.get());
+	EXPECT_EQ(cache.FindLoaded(k_First), nullptr);
+	EXPECT_EQ(runs, 0);
+	// It counts as held, and nothing that waits for the loads counts it
+	EXPECT_EQ(cache.HeldCount(), 1);
+	EXPECT_EQ(cache.StreamingCount(), 1);
+	EXPECT_EQ(cache.LoadPending(), 0);
+	EXPECT_EQ(runs, 0);
+	EXPECT_EQ(cache.LoadingCount(), 0);
+}
+
+TEST(ResourceCache, AQuestionAsksTheThreadsForAStreamedResourceAndTheRealOneReplacesTheStandIn)
+{
+	FakeCache cache;
+	LoadQueue queue(1);
+	std::atomic<int> runs = 0;
+	cache.Register(k_First, Counted(1, runs), 10);
+	ASSERT_TRUE(cache.Stream(k_First, std::make_shared<FakeResource>(-1)));
+
+	// The question of the draw asks for it. The next StartLoads gives it to a thread.
+	EXPECT_EQ(cache.Find(k_First)->value, -1);
+	EXPECT_EQ(cache.StartLoads(queue, 1000), 10);
+	queue.WaitIdle();
+	EXPECT_EQ(runs, 1);
+	// Until the main thread collects it, the questions still get the stand-in
+	EXPECT_EQ(cache.Find(k_First)->value, -1);
+	EXPECT_EQ(cache.LoadingCount(), 0);
+	EXPECT_EQ(cache.Collect(), 1);
+	EXPECT_TRUE(cache.IsLoaded(k_First));
+	EXPECT_EQ(cache.Find(k_First)->value, 1);
+	EXPECT_EQ(cache.Handle(k_First)->value, 1);
+	EXPECT_EQ(cache.StreamingCount(), 0);
+	EXPECT_EQ(cache.HeldCount(), 0);
+	EXPECT_EQ(runs, 1);
+}
+
+TEST(ResourceCache, PrefetchAllAsksForTheStreamedResourcesAfterTheOthers)
+{
+	FakeCache cache;
+	LoadQueue queue(0);
+	std::atomic<int> runs = 0;
+	cache.Register(k_First, Counted(1, runs), 10);
+	cache.Register(k_Second, Counted(2, runs), 20);
+	cache.Register(k_Third, Counted(3, runs), 40);
+	ASSERT_TRUE(cache.Stream(k_First, std::make_shared<FakeResource>(-1)));
+	ASSERT_TRUE(cache.Hold(k_Third));
+
+	cache.PrefetchAll();
+	// The held resource stays out. The streamed resource waits, but LoadingCount does not count it.
+	EXPECT_EQ(cache.LoadingCount(), 1);
+	// With a budget for one resource, the other resource goes first
+	EXPECT_EQ(cache.StartLoads(queue, 1), 20);
+	EXPECT_EQ(cache.StartLoads(queue, 1), 10);
+	EXPECT_EQ(cache.StartLoads(queue, 1000), 0);
+}
+
+TEST(ResourceCache, LoadWaitsForAStreamedResource)
+{
+	FakeCache cache;
+	std::atomic<int> runs = 0;
+	cache.Register(k_First, Counted(1, runs), 10);
+	ASSERT_TRUE(cache.Stream(k_First, std::make_shared<FakeResource>(-1)));
+	cache.Load(k_First, 5);
+	EXPECT_EQ(runs, 1);
+	EXPECT_TRUE(cache.IsLoaded(k_First));
+	EXPECT_EQ(cache.Handle(k_First)->value, 1);
+}
+
+TEST(ResourceCache, AStreamedResourceAskedForFromOtherThreadsIsAskedOnce)
+{
+	FakeCache cache;
+	LoadQueue queue(0);
+	std::atomic<int> runs = 0;
+	cache.Register(k_First, Counted(1, runs), 10);
+	ASSERT_TRUE(cache.Stream(k_First, std::make_shared<FakeResource>(-1)));
+	constexpr int k_Threads = 4;
+	std::vector<std::jthread> threads;
+	threads.reserve(k_Threads);
+	for (int i = 0; i < k_Threads; ++i)
+	{
+		threads.emplace_back([&cache] {
+			for (int j = 0; j < 100; ++j)
+			{
+				EXPECT_EQ(std::as_const(cache).Find(k_First)->value, -1);
+			}
+		});
+	}
+	threads.clear();
+	EXPECT_EQ(cache.StartLoads(queue, 1000), 10);
+	EXPECT_EQ(cache.StartLoads(queue, 1000), 0);
+	EXPECT_EQ(runs, 0);
+}
+
+TEST(ResourceCache, OnlyAFewStreamedResourcesLoadAtOneTime)
+{
+	FakeCache cache;
+	LoadQueue queue(0);
+	std::atomic<int> runs = 0;
+	constexpr entt::id_type k_Streamed = 10;
+	const auto streamedCount = static_cast<entt::id_type>(FakeCache::k_MostStreamedLoads + 2);
+	for (entt::id_type i = 0; i < streamedCount; ++i)
+	{
+		cache.Register(k_Streamed + i, Counted(static_cast<int>(i), runs), 10);
+		ASSERT_TRUE(cache.Stream(k_Streamed + i, std::make_shared<FakeResource>(-1)));
+	}
+	cache.Register(k_First, Counted(1, runs), 10);
+	for (entt::id_type i = 0; i < streamedCount; ++i)
+	{
+		static_cast<void>(cache.Find(k_Streamed + i));
+	}
+	cache.Prefetch(k_First);
+
+	// The streamed resources that wait for the site keep only some threads. The other resource does not wait for them.
+	EXPECT_EQ(cache.StartLoads(queue, 1000), 10 * (FakeCache::k_MostStreamedLoads + 1));
+	EXPECT_EQ(cache.StartLoads(queue, 1000), 0);
+	// When the threads end a streamed resource, the next one starts
+	EXPECT_EQ(cache.Handle(k_First)->value, 1);
+	EXPECT_EQ(cache.Collect(), 0);
+	cache.Load(k_Streamed, 0);
+	EXPECT_EQ(cache.Collect(), 0);
+	EXPECT_EQ(cache.StartLoads(queue, 1000), 10);
 }

@@ -61,6 +61,8 @@ enum class Stage : uint8_t
 	LanRoomChat,
 	/// The private lines of the chat of a room on the local network: the player picked a player in the roster
 	LanRoomPrivateChat,
+	/// The private lines of the chat of an internet room: the player picked Bob in the roster
+	RoomPrivateChat,
 	/// The lobby list of the lobby sessions, with a session picked
 	LobbyList,
 	/// The lobby list with a game that plays picked: its players and no Join Game button

@@ -820,7 +820,7 @@ public:
 		}
 	}
 	void RequestJoinTicket(std::string, game_socket::Role, LobbyCallback<lobby_api::JoinTicket>) override {}
-	void SendChatLine(std::string channel, std::string text, LobbyCallback<LobbyDone> callback) override
+	void SendChatLine(std::string channel, std::string text, std::optional<int64_t>, LobbyCallback<LobbyDone> callback) override
 	{
 		chat.emplace_back(std::move(channel), std::move(text));
 		if (callback)
