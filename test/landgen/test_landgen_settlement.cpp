@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
+#include <numbers>
 #include <set>
 #include <span>
 #include <vector>
@@ -977,14 +979,29 @@ TEST(LandgenTowns, TheTownsOfAGeneratedLandKeepTheirRules)
 			EXPECT_NEAR(land.cells.At(cx, cz + d).altitude, centre, 1);
 		}
 	}
-	// No tree grows on the ground of a town
+	// No tree grows on the ground of a town. Only the idol of a ring village stands at its middle.
 	for (const auto& feature : land.features)
 	{
 		for (const auto& town : land.settlement.neutral)
 		{
+			if (town.ring && feature.kind == features::Kind::Feature && feature.x == town.x && feature.z == town.z)
+			{
+				continue;
+			}
 			EXPECT_GE(Distance(feature.x, feature.z, town.x, town.z), rules.blendRadius * 10.0f - 0.01f);
 		}
 	}
+}
+
+TEST(LandgenTowns, ASmallGeneratedLandHasARingVillageWithItsIdol)
+{
+	const auto land = Generate(SmallSettings(77));
+	const auto ring = std::ranges::find_if(land.settlement.neutral, [](const auto& town) { return town.ring; });
+	ASSERT_NE(ring, land.settlement.neutral.end());
+	const auto idol = std::ranges::find_if(land.features, [&ring](const features::Feature& feature) {
+		return feature.kind == features::Kind::Feature && feature.x == ring->x && feature.z == ring->z;
+	});
+	EXPECT_NE(idol, land.features.end());
 }
 
 TEST(LandgenTowns, TheHeightsOfTheTownsSpreadAsTheTownsOfTheStory)
@@ -1086,4 +1103,182 @@ TEST(LandgenTowns, AStartFarFromTheGoodGroundStillHasTowns)
 	{
 		EXPECT_GE(site.x, 300.0f);
 	}
+}
+
+namespace
+{
+/// Whether a building of a ring village stands in the ring: the creche and the houses that stand
+bool InRing(const settlement::Placed& placed)
+{
+	const bool house = std::ranges::find(settlement::k_AllHouses, placed.building) != settlement::k_AllHouses.end();
+	return placed.building == Building::Creche || (house && !placed.planned);
+}
+
+/// Whether the door of a building of a town points to the middle of the town
+bool FacesTheMiddle(const settlement::Town& town, const settlement::Placed& placed)
+{
+	const float door = (static_cast<float>(placed.rotation) / 1000.0f) + settlement::DoorDirection(town.tribe, placed.building);
+	const float distance = Distance(placed.x, placed.z, town.x, town.z);
+	const float toX = (town.x - placed.x) / distance;
+	const float toZ = (town.z - placed.z) / distance;
+	return (std::cos(door) * toX) + (std::sin(door) * toZ) > 0.9999f;
+}
+} // namespace
+
+TEST(LandgenTowns, ARingVillagePutsItsBuildingsInARingThatFacesTheMiddle)
+{
+	const settlement::Settings settings;
+	const settlement::TownMix mix;
+	for (const auto tribe : {settlement::Tribe::Aztec, settlement::Tribe::Tibetan, settlement::Tribe::Norse})
+	{
+		for (uint32_t number = 0; number < 40; ++number)
+		{
+			const auto town =
+			    settlement::MakeTown({.x = k_StartX, .z = k_StartZ}, tribe, Clear(), 5, number, settings, mix, nullptr, true);
+			EXPECT_TRUE(town.ring);
+			std::vector<settlement::Placed> ring;
+			std::ranges::copy_if(town.buildings, std::back_inserter(ring), InRing);
+			ASSERT_GE(ring.size(), 5u);
+			EXPECT_TRUE(std::ranges::none_of(ring, [](const auto& placed) { return placed.building == Building::StoragePit; }));
+			// Each building of the ring is at the same distance from the middle, and two buildings next to each other are
+			// the distance between two places for buildings apart
+			const float radius = Distance(ring.front().x, ring.front().z, town.x, town.z);
+			EXPECT_GE(radius, settings.buildingSpacing - 0.01f);
+			// The town centre stands outside the ring and faces the middle
+			ASSERT_EQ(town.buildings.front().building, Building::TownCentre);
+			EXPECT_EQ(std::ranges::count(town.buildings, Building::TownCentre, &settlement::Placed::building), 1);
+			EXPECT_NEAR(Distance(town.buildings.front().x, town.buildings.front().z, town.x, town.z),
+			            radius + settings.buildingSpacing, 0.01f);
+			EXPECT_TRUE(FacesTheMiddle(town, town.buildings.front()));
+			// The storage pit stands next to the town centre
+			const auto pit = std::ranges::find(town.buildings, Building::StoragePit, &settlement::Placed::building);
+			if (pit != town.buildings.end())
+			{
+				EXPECT_NEAR(Distance(pit->x, pit->z, town.buildings.front().x, town.buildings.front().z),
+				            settings.buildingSpacing, 0.01f);
+				EXPECT_EQ(pit->rotation, town.buildings.front().rotation);
+			}
+			for (size_t i = 0; i < ring.size(); ++i)
+			{
+				const auto& placed = ring[i];
+				EXPECT_NEAR(Distance(placed.x, placed.z, town.x, town.z), radius, 0.01f);
+				const auto& next = ring[(i + 1) % ring.size()];
+				if (i + 1 < ring.size())
+				{
+					// A small ring keeps the distance from the middle, thus its buildings are farther apart
+					const float apart = Distance(placed.x, placed.z, next.x, next.z);
+					EXPECT_GE(apart, settings.buildingSpacing - 0.02f);
+					if (radius > settings.buildingSpacing + 0.01f)
+					{
+						EXPECT_NEAR(apart, settings.buildingSpacing, 0.02f);
+					}
+				}
+				// The door of the building points to the middle
+				EXPECT_TRUE(FacesTheMiddle(town, placed));
+				EXPECT_GE(placed.rotation, 0);
+				EXPECT_LE(placed.rotation, 6284);
+			}
+			// The planned houses, the fields, the workshop, the graveyard and the wonder are outside the ring
+			for (const auto& placed : town.buildings)
+			{
+				if (!InRing(placed))
+				{
+					EXPECT_GT(Distance(placed.x, placed.z, town.x, town.z), radius + 10.0f);
+				}
+			}
+			for (const auto& field : town.fields)
+			{
+				EXPECT_GT(Distance(field.x, field.z, town.x, town.z), radius + 10.0f);
+			}
+		}
+	}
+}
+
+TEST(LandgenTowns, ARingVillageLeavesThePlacesThatAreNotFreeEmpty)
+{
+	const settlement::Settings settings;
+	const settlement::TownMix mix;
+	// Water covers the half of the land west of the middle of the town
+	auto keepClear = Clear();
+	for (int x = 0; x < static_cast<int>(k_StartX); ++x)
+	{
+		for (int z = 0; z < keepClear.side; ++z)
+		{
+			keepClear.At(x, z) = 1;
+		}
+	}
+	for (uint32_t number = 0; number < 20; ++number)
+	{
+		const auto town = settlement::MakeTown({.x = k_StartX, .z = k_StartZ}, settlement::Tribe::Aztec, keepClear, 2, number,
+		                                       settings, mix, nullptr, true);
+		ASSERT_FALSE(town.buildings.empty());
+		EXPECT_EQ(town.buildings.front().building, Building::TownCentre);
+		for (const auto& placed : town.buildings)
+		{
+			EXPECT_GE(placed.x, (k_StartX * 10.0f) - 5.0f);
+		}
+	}
+}
+
+TEST(LandgenTowns, OnlyTheTownsOfATribeWithAnIdolAreRingVillages)
+{
+	const settlement::RingSettings settings;
+	constexpr uint32_t k_Towns = 6000;
+	for (const auto tribe : settlement::k_Tribes)
+	{
+		uint32_t rings = 0;
+		for (uint32_t number = 0; number < k_Towns; ++number)
+		{
+			rings += settlement::IsRingVillage(tribe, 11, number, settings) ? 1 : 0;
+		}
+		const float share = static_cast<float>(rings) / static_cast<float>(k_Towns);
+		if (tribe == settlement::Tribe::Aztec)
+		{
+			EXPECT_NEAR(share, 1.0f / 5.0f, 0.02f);
+		}
+		else if (tribe == settlement::Tribe::Tibetan)
+		{
+			EXPECT_NEAR(share, 1.0f / 6.0f, 0.02f);
+		}
+		else
+		{
+			EXPECT_EQ(rings, 0u);
+		}
+	}
+}
+
+TEST(LandgenTowns, ATownThatIsNotARingVillageDoesNotChange)
+{
+	const settlement::Settings settings;
+	const settlement::TownMix mix;
+	for (uint32_t number = 0; number < 30; ++number)
+	{
+		const auto a =
+		    settlement::MakeTown({.x = k_StartX, .z = k_StartZ}, settlement::Tribe::Aztec, Clear(), 8, number, settings, mix);
+		const auto b = settlement::MakeTown({.x = k_StartX, .z = k_StartZ}, settlement::Tribe::Aztec, Clear(), 8, number,
+		                                    settings, mix, nullptr, false);
+		EXPECT_FALSE(a.ring);
+		ASSERT_EQ(a.buildings.size(), b.buildings.size());
+		EXPECT_EQ(a.buildings.front().x, a.x);
+		EXPECT_EQ(a.buildings.front().z, a.z);
+		for (size_t i = 0; i < a.buildings.size(); ++i)
+		{
+			EXPECT_EQ(a.buildings[i].x, b.buildings[i].x);
+			EXPECT_EQ(a.buildings[i].rotation, b.buildings[i].rotation);
+		}
+	}
+}
+
+TEST(LandgenTowns, TheDoorOfEachHouseComesFromItsModel)
+{
+	using settlement::Tribe;
+	// Most houses have the door on the negative z side. The Norse houses have it on the positive z side. A building
+	// without a door faces along the negative z axis.
+	EXPECT_NEAR(settlement::DoorDirection(Tribe::Celtic, Building::AbodeA), -std::numbers::pi_v<float> / 2.0f, 0.001f);
+	EXPECT_NEAR(settlement::DoorDirection(Tribe::Norse, Building::AbodeA), 1.5348f, 0.001f);
+	EXPECT_NEAR(settlement::DoorDirection(Tribe::Tibetan, Building::AbodeF), 2.5840f, 0.001f);
+	EXPECT_NEAR(settlement::DoorDirection(Tribe::Aztec, Building::AbodeF),
+	            settlement::DoorDirection(Tribe::Aztec, Building::AbodeA), 0.0001f);
+	EXPECT_NEAR(settlement::DoorDirection(Tribe::Aztec, Building::TownCentre), -std::numbers::pi_v<float> / 2.0f, 0.001f);
+	EXPECT_NEAR(settlement::DoorDirection(Tribe::Greek, Building::Creche), -std::numbers::pi_v<float> / 2.0f, 0.001f);
 }

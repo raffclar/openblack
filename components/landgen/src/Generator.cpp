@@ -885,8 +885,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	for (size_t i = 0; i < sites.size(); ++i)
 	{
 		const auto number = static_cast<uint32_t>(i);
+		const bool ring = settlement::IsRingVillage(townTribes[i], seed, number, settings.rings);
 		land.settlement.neutral.push_back(settlement::MakeTown(sites[i], townTribes[i], keepClear, seed, number,
-		                                                       settings.settlement, settings.mix, &groundMetres));
+		                                                       settings.settlement, settings.mix, &groundMetres, ring));
 		farmShares.push_back(settlement::FishFarmShare(land.settlement.neutral.back(), seaDistance, settings.farms));
 	}
 	// The land decides which towns have fish farms, so that its share of towns with fish farms is near the share of a
@@ -920,6 +921,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		{
 			pathClear.push_back(
 			    {.x = field.x / k_MetresPerCorner, .z = field.z / k_MetresPerCorner, .radius = k_FieldClearRadius});
+		}
+		// The idol of a ring village stands at the middle of the town
+		if (town.ring)
+		{
+			pathClear.push_back(
+			    {.x = town.x / k_MetresPerCorner, .z = town.z / k_MetresPerCorner, .radius = k_BuildingClearRadius});
 		}
 	};
 	clearTown(land.settlement.town);
