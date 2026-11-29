@@ -277,6 +277,35 @@ TEST(LandgenCountries, TheNordicWastesHaveSnowOnlyOnTheHighGround)
 	EXPECT_EQ(surfaceAt(200), Surface::Snow);
 }
 
+TEST(LandgenCountries, TheDesertHasSandOnlyOnTheLowGroundAsLandFourHas)
+{
+	const auto materials = countries::UsedSurfaces();
+	const auto country = countries::MakeCountry(countries::RecipeOf(Biome::Desert), materials);
+	// The main ground at an altitude: in a blend, the first material when its coefficient is 128 or more
+	const auto mainAt = [&](size_t altitude) {
+		const auto& entry = country.materials.at(altitude);
+		return materials.at(entry.coefficient >= 128 ? entry.indices[0] : entry.indices[1]);
+	};
+	// The dry country of Land 4 changes its main ground at altitudes 7, 27, 78 and 136
+	EXPECT_EQ(mainAt(6), Surface::WetSand);
+	EXPECT_EQ(mainAt(7), Surface::DesertSand);
+	EXPECT_EQ(mainAt(26), Surface::DesertSand);
+	EXPECT_EQ(mainAt(27), Surface::Scrub);
+	EXPECT_EQ(mainAt(77), Surface::Scrub);
+	EXPECT_EQ(mainAt(78), Surface::Heather);
+	EXPECT_EQ(mainAt(135), Surface::Heather);
+	EXPECT_EQ(mainAt(136), Surface::DarkRock);
+	EXPECT_EQ(mainAt(250), Surface::Snow);
+	// No sand is in a blend above the low ground
+	for (size_t altitude = 40; altitude < country.materials.size(); ++altitude)
+	{
+		for (const auto index : country.materials.at(altitude).indices)
+		{
+			EXPECT_NE(materials.at(index), Surface::DesertSand) << altitude;
+		}
+	}
+}
+
 TEST(LandgenLighting, TheSunLightsTheSlopesThatFaceIt)
 {
 	const lighting::Settings settings;

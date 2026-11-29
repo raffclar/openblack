@@ -60,6 +60,17 @@ class TerrainMeasures(unittest.TestCase):
         self.assertEqual(out["islands"], 2)
         self.assertLess(out["main_island_pct"], 100.0)
 
+    def test_the_flat_low_land_for_each_metre_of_coast(self):
+        # A flat island 3 m high. The coast is the ring of corners next to the sea. The slope of that ring is too steep,
+        # so the flat low land is the 38 x 38 corners inside it.
+        heights, land = square_island(height=3.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["flat_under_5m_per_coast_m"], 38 * 38 * 10.0 / (40 * 4 - 4))
+        # A high island has no flat low land
+        heights, land = square_island(height=20.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertEqual(out["flat_under_5m_per_coast_m"], 0.0)
+
     def test_the_sand_share_comes_from_the_mask(self):
         heights, land = square_island()
         sand = np.zeros_like(land)

@@ -66,6 +66,11 @@ their height above the land (median and 90th percentile). `pillars` counts the p
 the median distance from a big forest to the nearest tree. A dump mist has 6 values: x, z, the height above the land, the
 colour (0xAARRGGBB), the size and the edge shrink.
 
+The flat low land: `flat_under_5m_pct` is the share of the land with a slope under 5 degrees and a height of 5 m or
+less. On the lands of the story, 90% or more of this land is 50 m or nearer to the sea, so the share changes with the
+length of the coast for each km2. `flat_under_5m_per_coast_m` divides the area of this land by the length of the coast
+(vanilla 32.5 to 40.2 m). It does not change with the size of the land.
+
 The flat tops: `flat_tops` counts the groups of flat discs on the highest ground. A flat disc has a radius of 30 m, and
 each corner in it has a slope of 0.2843 or less (the steepest ground under the summit shrine of the third land). The
 middle of the disc is at or above the height of 97% of the land. The middles that touch make one group.

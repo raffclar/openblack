@@ -1068,3 +1068,27 @@ TEST(LandgenShore, ASmallIslandGoesUnderTheSea)
 	// The sea floor does not rise
 	EXPECT_EQ(heights.At(30, 30), 0.5f);
 }
+
+TEST(LandgenShore, TheSeaThatTouchesTheLandIsOneStepBelowTheShore)
+{
+	// A square of land at the shore step, with sea of different depths round it
+	auto heights = MakeGrid(16, [](int x, int z) {
+		if (x >= 6 && x <= 9 && z >= 6 && z <= 9)
+		{
+			return 2.0f;
+		}
+		return x < 8 ? 0.4f : 1.2f;
+	});
+	terrain::EdgeTheSea(heights, 1.0f);
+	// The land does not change
+	EXPECT_EQ(heights.At(6, 6), 2.0f);
+	// The sea next to a side or a corner of the land is at the sea floor
+	EXPECT_EQ(heights.At(5, 7), 1.0f);
+	EXPECT_EQ(heights.At(10, 8), 1.0f);
+	EXPECT_EQ(heights.At(5, 5), 1.0f);
+	EXPECT_EQ(heights.At(10, 10), 1.0f);
+	// The open sea is at altitude 0
+	EXPECT_EQ(heights.At(4, 7), 0.0f);
+	EXPECT_EQ(heights.At(11, 8), 0.0f);
+	EXPECT_EQ(heights.At(0, 0), 0.0f);
+}

@@ -1299,6 +1299,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	{
 		shoreView.values[i] = std::min(shoreView.values[i], heights.values[i]);
 	}
+	// The streams end in the sea at the height that the sea next to the land has at the end
+	terrain::EdgeTheSea(shoreView, settings.shelf.seaFloor);
 	land.rivers = streams::Choose(traced, drainage.receivers, shoreView, streamWater, landCorners, seed, settings.streams,
 	                              land.heightCurve);
 	hydrology::CarveRivers(heights, land.rivers, flow, settings.rivers);
@@ -1315,6 +1317,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto riverDistance = climate::DistanceToWater(riverCorners);
 	const auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf);
 	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
+	terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
 	clock.Done("shore");
 
 	const auto sea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });

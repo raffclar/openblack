@@ -288,7 +288,8 @@ constexpr std::array<float, 4> k_ShoreSteps {2.0f, 3.0f, 3.2f, 4.0f};
 
 struct ShelfSettings
 {
-	/// The sea next to the land is this high or lower, so that each corner of the sea holds water
+	/// The sea next to the land is this high or lower, so that each corner of the sea holds water. At the end, the sea
+	/// that touches the land is at this height, and the open sea is at altitude 0 (EdgeTheSea).
 	float seaFloor {1.0f};
 	/// The waves across the map of the noise that divides the coast into beaches, banks and cliffs
 	float sectorFrequency {7.0f};
@@ -340,6 +341,11 @@ struct ShelfSettings
 /// the sea floor that join along the sides of the corners, so the low shore steps are a part of the land. Returns the
 /// count of corners that went under the sea.
 size_t SinkSmallIslands(Grid<float>& heights, int smallest, float seaFloor);
+
+/// Gives the sea the bed of the lands of the story. A corner of water has an altitude of 1 or lower. A corner of water
+/// that touches a corner of land (one of its eight neighbours) goes to the sea floor, one step below the first shore
+/// step. All the other water goes to altitude 0. Thus the first corner of land is flat, as on the lands of the story.
+void EdgeTheSea(Grid<float>& heights, float seaFloor);
 
 /// The largest difference of height to the next corner along an axis, at each corner
 [[nodiscard]] Grid<float> Slopes(const Grid<float>& heights);
