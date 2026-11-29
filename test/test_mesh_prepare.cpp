@@ -860,7 +860,7 @@ TEST_F(MeshPrepare, AKeptRawFileHoldsItsBytesAndMakesNoTextureOnTheDevice)
 		sheet[i] = static_cast<uint8_t>(i * 13U);
 	}
 	files.files[path] = sheet;
-	Device().TakeMade();
+	static_cast<void>(Device().TakeMade());
 
 	const auto texture = resources::Texture2DLoader {}(resources::Texture2DLoader::FromDiskKeptTag {}, path);
 
