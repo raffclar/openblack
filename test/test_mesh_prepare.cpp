@@ -850,6 +850,26 @@ TEST_F(MeshPrepare, ARawTextureOfAnotherSizeLoadsAtItsFullSize)
 	EXPECT_EQ(texture->GetResolution().x, 64U);
 }
 
+TEST_F(MeshPrepare, AKeptRawFileHoldsItsBytesAndMakesNoTextureOnTheDevice)
+{
+	auto& files = static_cast<FakeFiles&>(Locator::filesystem::emplace<FakeFiles>());
+	const std::filesystem::path path = "Data/Textures/Sheet.raw";
+	std::vector<uint8_t> sheet(static_cast<size_t>(256) * 256 * 3);
+	for (size_t i = 0; i < sheet.size(); ++i)
+	{
+		sheet[i] = static_cast<uint8_t>(i * 13U);
+	}
+	files.files[path] = sheet;
+	static_cast<void>(Device().TakeMade());
+
+	const auto texture = resources::Texture2DLoader {}(resources::Texture2DLoader::FromDiskKeptTag {}, path);
+
+	// The bytes are as the file has them, with no loss of bits, and the device makes no texture
+	const auto kept = texture->GetTexels();
+	EXPECT_TRUE(std::ranges::equal(kept, sheet));
+	EXPECT_TRUE(Device().TakeMade().empty());
+}
+
 TEST_F(MeshPrepare, RunsOfOneDeclarationShareOnePageAndFollowEachOther)
 {
 	BufferPages pages(Device());

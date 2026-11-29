@@ -101,6 +101,7 @@
 #include "Locator.h"
 #include "Online/NetworkSession.h"
 #include "Online/ServerSilence.h"
+#include "Resources/RawSources.h"
 #include "Resources/Rereads.h"
 #include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
@@ -232,17 +233,17 @@ LoadTexture(const std::string& name, openblack::graphics::Wrapping wrapping = op
             const std::function<uint8_t(uint8_t)>& level = {},
             const std::function<void(std::span<uint8_t> colour, std::span<uint8_t> alpha)>& change = {})
 {
-	auto& fileSystem = Locator::filesystem::value();
-	const auto colourPath = fileSystem.GetPath<Path::Textures>() / (name + ".raw");
-	const auto alphaPath = fileSystem.GetPath<Path::Textures>() / (name + "a.raw");
-	auto colour = ReadIfExists(colourPath);
-	auto alpha = ReadIfExists(alphaPath);
+	// The texture cache holds the bytes of the two files
+	const auto colourSource = openblack::resources::raw_sources::Acquire(name);
+	const auto alphaSource = openblack::resources::raw_sources::Acquire(name + "a");
 	static constexpr size_t k_Pixels = static_cast<size_t>(k_AtlasSize) * k_AtlasSize;
-	if (colour.size() != k_Pixels * 3 || alpha.size() != k_Pixels)
+	if (colourSource.Bytes().size() != k_Pixels * 3 || alphaSource.Bytes().size() != k_Pixels)
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Unable to read the texture {}", name);
 		return nullptr;
 	}
+	std::vector<uint8_t> colour(colourSource.Bytes().begin(), colourSource.Bytes().end());
+	std::vector<uint8_t> alpha(alphaSource.Bytes().begin(), alphaSource.Bytes().end());
 	if (change)
 	{
 		change(colour, alpha);
@@ -252,14 +253,10 @@ LoadTexture(const std::string& name, openblack::graphics::Wrapping wrapping = op
 	texture->Create(k_AtlasSize, k_AtlasSize, 1, openblack::graphics::TextureFormat::RGBA8, wrapping,
 	                openblack::graphics::Filter::Linear,
 	                Locator::graphicsDevice::value().Copy(texels.data(), static_cast<uint32_t>(texels.size())));
-	// After a restore of the graphics device the texture reads its files again and makes the same change
-	texture->SetTexelSource([colourPath, alphaPath, level, change](openblack::resources::Rereads& rereads) {
-		auto colourAgain = rereads.File(colourPath);
-		auto alphaAgain = rereads.File(alphaPath);
-		if (colourAgain.size() != k_Pixels * 3 || alphaAgain.size() != k_Pixels)
-		{
-			return std::vector<uint8_t> {};
-		}
+	// After a restore of the graphics device the texture takes the bytes of the cache again and makes the same change
+	texture->SetTexelSource([colourSource, alphaSource, level, change](openblack::resources::Rereads&) {
+		std::vector<uint8_t> colourAgain(colourSource.Bytes().begin(), colourSource.Bytes().end());
+		std::vector<uint8_t> alphaAgain(alphaSource.Bytes().begin(), alphaSource.Bytes().end());
 		if (change)
 		{
 			change(colourAgain, alphaAgain);
@@ -997,6 +994,11 @@ void GameInterface::ReleaseLogoEffect()
 {
 	_sponsorLogo.reset();
 	_sponsorLabel.reset();
+	// The cache drops the bytes of the two pictures, which the game needs only while the effect plays
+	for (const std::string_view name : {"p4", "p4a", "p4t", "p4ta"})
+	{
+		openblack::resources::raw_sources::Release(name);
+	}
 }
 
 void GameInterface::DrawLogoEffectOverlay(const LogoEffectOverlay& overlay)

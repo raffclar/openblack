@@ -136,6 +136,9 @@ enum class Stage : uint64_t
 	ShrineTowns = 170,
 	ShrineCounts = 171,
 	ShrineSites = 172,
+
+	// Ring villages
+	RingVillages = 180,
 };
 
 /// All the stages. The check below makes sure that no two stages have the same number.
@@ -217,6 +220,7 @@ inline constexpr std::array k_Stages {
     Stage::ShrineTowns,
     Stage::ShrineCounts,
     Stage::ShrineSites,
+    Stage::RingVillages,
 };
 
 /// True when no two of the stages have the same number

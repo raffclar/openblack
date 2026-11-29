@@ -116,6 +116,8 @@ struct Settings
 	roads::Settings roads;
 	settlement::TownMix mix;
 	settlement::FarmSettings farms;
+	/// The neutral towns that are ring villages
+	settlement::RingSettings rings;
 	/// The players of the land and the start areas of the other players
 	players::Settings players;
 };

@@ -265,6 +265,12 @@ struct Texture2DLoader final: BaseLoader<graphics::Texture2D>
 	{
 	};
 
+	/// The bytes of a raw file that the game reads itself, such as a sheet that it paints symbols into. The result is no
+	/// picture on the graphics device: it only keeps the bytes of the file as its texels (GetTexels).
+	struct FromDiskKeptTag
+	{
+	};
+
 	/// The small stand-in that a streamed texture shows until it arrives (see streamed_art::StandInTexels)
 	struct StandInTag
 	{
@@ -283,6 +289,7 @@ struct Texture2DLoader final: BaseLoader<graphics::Texture2D>
 	                                     graphics::texel_depth::Depth depth) const;
 	[[nodiscard]] result_type operator()(FromDiskWithAlphaTag, const std::filesystem::path& rawTexturePath,
 	                                     const std::filesystem::path& alphaPath, uint16_t side, bool halve = false) const;
+	[[nodiscard]] result_type operator()(FromDiskKeptTag, const std::filesystem::path& rawTexturePath) const;
 	/// As above, with what the texture does at its edges. The other load repeats the texture.
 	[[nodiscard]] result_type operator()(FromDiskWithAlphaTag, const std::filesystem::path& rawTexturePath,
 	                                     const std::filesystem::path& alphaPath, uint16_t side, bool halve,

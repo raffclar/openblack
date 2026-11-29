@@ -59,6 +59,7 @@
 #include "Graphics/ShaderManager.h"
 #include "Locator.h"
 #include "Renderer.h"
+#include "Resources/RawSources.h"
 #include "Resources/Rereads.h"
 #include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
@@ -562,13 +563,12 @@ void Renderer::DrawCaveTrophies(const DrawSceneDesc& desc) const
 		_iconsLoaded = true;
 		constexpr uint16_t k_Size = 256;
 		constexpr size_t k_Pixels = static_cast<size_t>(k_Size) * k_Size;
-		auto& fileSystem = Locator::filesystem::value();
-		const auto colourPath = fileSystem.GetPath<filesystem::Path::Textures>() / "icons.raw";
-		const auto alphaPath = fileSystem.GetPath<filesystem::Path::Textures>() / "iconsa.raw";
-		if (fileSystem.Exists(colourPath) && fileSystem.Exists(alphaPath))
+		// The texture cache holds the bytes of the two files
+		const auto colourSource = resources::raw_sources::Acquire("icons");
+		const auto alphaSource = resources::raw_sources::Acquire("iconsa");
 		{
-			const auto colour = fileSystem.ReadAll(colourPath);
-			const auto alpha = fileSystem.ReadAll(alphaPath);
+			const auto colour = colourSource.Bytes();
+			const auto alpha = alphaSource.Bytes();
 			if (colour.size() == k_Pixels * 3 && alpha.size() == k_Pixels)
 			{
 				const auto* memory = bgfx::alloc(static_cast<uint32_t>(k_Pixels * 4));
@@ -584,6 +584,9 @@ void Renderer::DrawCaveTrophies(const DrawSceneDesc& desc) const
 				bgfx::setName(toBgfx(*_iconsTexture), "Icons");
 			}
 		}
+		// The picture is on the graphics device, so the cache needs no bytes of it
+		resources::raw_sources::Release("icons");
+		resources::raw_sources::Release("iconsa");
 	}
 	if (!_iconsTexture)
 	{
