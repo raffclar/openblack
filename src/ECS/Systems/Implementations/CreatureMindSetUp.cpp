@@ -245,6 +245,17 @@ void CreatureMindSystem::SetUpNewMind(entt::entity creature)
 	}
 }
 
+void CreatureMindSystem::DrawNewMind(CreatureType species, game_random::SeedCopy& seed)
+{
+	// The draws of SetUpMind and SetUpLearning for a new creature, in the same order
+	const auto upTo = [&seed](float most) { return seed.FloatRand(most); };
+	std::ignore = creature_desires::Create(SetupFor(species), upTo);
+	std::ignore = creature_desire_sources::SpreadTraits(InnateTraitsOf(species), upTo);
+	const auto* tables = GetTables();
+	const auto actionCount = tables != nullptr ? creature_mind_tables::StartingOpinions(*tables).size() : size_t {0};
+	std::ignore = creature_action_history::Fresh(actionCount, [&seed](uint32_t range) { return seed.Rand(range); });
+}
+
 void CreatureMindSystem::TakeUpPendingFile(entt::entity creature)
 {
 	// A creature that the game makes for a mind file reads the file at once, over the mind that it got

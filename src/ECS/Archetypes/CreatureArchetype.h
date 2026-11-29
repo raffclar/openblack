@@ -15,6 +15,11 @@
 #include "Creature/CreatureMorph.h"
 #include "Enums.h"
 
+namespace openblack::game_random
+{
+class SeedCopy;
+}
+
 namespace openblack::ecs
 {
 class Registry;
@@ -43,6 +48,8 @@ public:
 	/// How a new creature of the species starts: neutral, as big, fat and strong as the species starts
 	[[nodiscard]] static float StartScale(CreatureType species);
 	[[nodiscard]] static Body StartBody(CreatureType species);
+	/// Draws on the seed copy as StartBody draws on the seed of the game. The seed of the game does not change.
+	static void DrawStartBody(CreatureType species, game_random::SeedCopy& seed);
 	/// The body of the species before the random spread of a new creature. It uses no random number of the game.
 	[[nodiscard]] static Body BaseBody(CreatureType species);
 	/// The scale a creature of the species is drawn at for its size, by its base mesh's rest pose

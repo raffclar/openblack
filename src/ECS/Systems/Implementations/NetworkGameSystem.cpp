@@ -11,8 +11,10 @@
 
 #include "NetworkGameSystem.h"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <random>
 #include <span>
@@ -34,9 +36,11 @@
 #include "Common/ChecksumInterval.h"
 #include "Common/GameRandom.h"
 #include "Common/RandomNumberManager.h"
+#include "ECS/ComputerPlayerStart.h"
 #include "ECS/EntityHashes.h"
 #include "ECS/ProfileAlignment.h"
 #include "ECS/Systems/ClanCreatureSystemInterface.h"
+#include "ECS/Systems/ComputerPlayerSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/LandSystemInterface.h"
@@ -708,6 +712,13 @@ void NetworkGameSystem::Update()
 			else
 			{
 				Locator::time::value().SetPaused(false);
+				// The start names the humans of the game, which the land did not know when it loaded
+				if (Locator::computerPlayerSystem::has_value())
+				{
+					std::vector<uint8_t> humanSlots;
+					std::ranges::transform(start.gods, std::back_inserter(humanSlots), &game_socket::God::slot);
+					Locator::computerPlayerSystem::value().SetSessionHumans(computer_player::PlayersOfSlots(humanSlots));
+				}
 			}
 		}
 	}

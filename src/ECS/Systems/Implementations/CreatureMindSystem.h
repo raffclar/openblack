@@ -72,6 +72,7 @@ public:
 	                 const std::optional<RestoredPlan>& plan) override;
 	void StartMind(entt::entity creature) override;
 	void SetUpNewMind(entt::entity creature) override;
+	void DrawNewMind(CreatureType species, game_random::SeedCopy& seed) override;
 	void TakeUpPendingFile(entt::entity creature) override;
 	void ClearLearning(entt::entity creature) override;
 	void SeeSkill(const glm::vec3& point, size_t skill) override;

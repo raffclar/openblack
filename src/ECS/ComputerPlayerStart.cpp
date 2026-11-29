@@ -17,7 +17,9 @@
 #include <string_view>
 #include <system_error>
 #include <tuple>
+#include <utility>
 
+#include "Common/GameRandom.h"
 #include "Creature/CreatureMindFileBody.h"
 #include "ECS/ComputerHand.h"
 #include "ECS/ComputerPlayerPersonality.h"
@@ -305,6 +307,19 @@ std::array<bool, player_slots::k_PlayerNumbers> ClosedPlayers(std::span<const ui
 	return closed;
 }
 
+std::vector<PlayerNames> PlayersOfSlots(std::span<const uint8_t> slots)
+{
+	std::vector<PlayerNames> players;
+	for (const auto slot : slots)
+	{
+		if (const auto player = player_slots::PlayerOfSlot(slot); player.has_value())
+		{
+			players.push_back(*player);
+		}
+	}
+	return players;
+}
+
 std::vector<PlayerNames> GodsOfOpenSlots(std::span<const PlayerNames> gods,
                                          std::span<const bool, player_slots::k_PlayerNumbers> closed)
 {
@@ -350,6 +365,57 @@ void HumansJoin(SlotWorld& world, std::span<const PlayerNames> gods, std::span<c
 		FillEmptySlots(world, gods, humans);
 		world.MakeSymbolsAgain();
 	}
+}
+
+namespace
+{
+/// The fill of the slots on a copy of the seed. It keeps the species of each creature that the fill makes, and makes
+/// nothing in the game.
+class ForecastSlotWorld final: public SlotWorld
+{
+public:
+	ForecastSlotWorld(const SlotForecastWorld& world, uint32_t seed)
+	    : _world(world)
+	    , _seed(seed)
+	{
+	}
+
+	[[nodiscard]] bool HasCitadel(PlayerNames player) const override { return _world.HasCitadel(player); }
+	[[nodiscard]] bool IsComputerPlayer(PlayerNames player) const override { return _world.IsComputerPlayer(player); }
+	void MakePlayer(PlayerNames /*player*/) override {}
+	void SwitchOn(PlayerNames /*player*/) override {}
+	[[nodiscard]] std::string SpeciesDebugName(CreatureType /*species*/) const override { return {}; }
+	[[nodiscard]] bool MakeSlotCreature(PlayerNames player, CreatureType species, std::string_view /*name*/,
+	                                    uint32_t /*stage*/) override
+	{
+		if (!_world.CanMakeSlotCreature(player))
+		{
+			return false;
+		}
+		_species.push_back(species);
+		_world.DrawSlotCreature(species, _seed);
+		return true;
+	}
+	void LeadNewCreature(PlayerNames /*player*/) override {}
+	void LearnEveryLeash(PlayerNames /*player*/) override {}
+	uint32_t GameRand(uint32_t range) override { return _seed.Rand(range); }
+	void MakeSymbolsAgain() override {}
+
+	[[nodiscard]] std::vector<CreatureType> TakeSpecies() { return std::move(_species); }
+
+private:
+	const SlotForecastWorld& _world;
+	game_random::SeedCopy _seed;
+	std::vector<CreatureType> _species;
+};
+} // namespace
+
+std::vector<CreatureType> ForecastSlotSpecies(const SlotForecastWorld& world, std::span<const PlayerNames> gods,
+                                              std::span<const PlayerNames> humans, uint32_t seed)
+{
+	ForecastSlotWorld forecast(world, seed);
+	FillEmptySlots(forecast, gods, humans);
+	return forecast.TakeSpecies();
 }
 
 } // namespace openblack::computer_player
