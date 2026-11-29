@@ -277,6 +277,10 @@ constexpr uint32_t k_EdgeBushFactor = 2;
 constexpr uint32_t k_StandTries = 2;
 /// No two trees stand nearer than this, in metres
 constexpr float k_TreeGap = 1.0f;
+/// On the lands of the story, a group of trees links the trees that are 15 m or less apart. The sizes of the stands
+/// are the sizes of these groups. Thus no tree of a stand grows 15 m or less from a tree of another stand, and each
+/// stand stays one group.
+constexpr float k_GroupLink = 15.0f;
 /// The share of the trees that are still young, and the smallest part of the full size of a young tree
 constexpr float k_YoungShare = 0.03f;
 constexpr float k_YoungestSize = 0.12f;
@@ -927,8 +931,10 @@ void PlaceBigForests(Placement& placement, uint64_t seed, const Settings& settin
 
 /// The trees of one stand round its middle in corners
 void PlaceStand(const Placement& placement, float x, float z, Tree main, uint32_t count, Random& random, PointSquares& trees,
-                std::vector<Feature>& placed)
+                PointSquares& stands, std::vector<Feature>& placed)
 {
+	// The trees of this stand go into the stands only at the end, so that they do not keep their own stand away
+	std::vector<std::pair<float, float>> own;
 	const auto start = placement.BiomeAt(x, z);
 	const auto& rule = *RuleOf(main);
 	const float looser = count >= k_LargeStand ? k_LargeStandSpread : 1.0f;
@@ -975,11 +981,12 @@ void PlaceStand(const Placement& placement, float x, float z, Tree main, uint32_
 		}
 		const float metresX = tx * k_MetresPerCorner;
 		const float metresZ = tz * k_MetresPerCorner;
-		if (trees.AnyNear(metresX, metresZ, k_TreeGap))
+		if (trees.AnyNear(metresX, metresZ, k_TreeGap) || stands.AnyNear(metresX, metresZ, k_GroupLink))
 		{
 			continue;
 		}
 		trees.Add(metresX, metresZ);
+		own.emplace_back(metresX, metresZ);
 		++grown;
 		const auto& kind = *RuleOf(tree);
 		const float full = kind.smallest + ((kind.largest - kind.smallest) * scaleRoll);
@@ -992,6 +999,10 @@ void PlaceStand(const Placement& placement, float x, float z, Tree main, uint32_
 		                  .angle = angle,
 		                  .size = now,
 		                  .maxSize = full});
+	}
+	for (const auto& [ownX, ownZ] : own)
+	{
+		stands.Add(ownX, ownZ);
 	}
 }
 
@@ -1014,6 +1025,7 @@ void PlaceStands(const Placement& placement, uint64_t seed, const Settings& sett
 	const int points = static_cast<int>(last / spacing);
 	const float squareSide = settings.standSpacing * k_MetresPerCorner;
 	const float squareKm = squareSide * squareSide / 1.0e6f;
+	PointSquares stands(k_GroupLink);
 	for (int i = 0; i < points; ++i)
 	{
 		for (int j = 0; j < points; ++j)
@@ -1043,7 +1055,7 @@ void PlaceStands(const Placement& placement, uint64_t seed, const Settings& sett
 			});
 			if (main)
 			{
-				PlaceStand(placement, x, z, *main, StandSize(sizeRoll, planting.jungle), random, trees, placed);
+				PlaceStand(placement, x, z, *main, StandSize(sizeRoll, planting.jungle), random, trees, stands, placed);
 			}
 		}
 	}
