@@ -77,6 +77,7 @@ enum class Stage : uint64_t
 	TownTribes = 53,
 	Towns = 54,
 	FishFarms = 55,
+	FishFarmTowns = 56,
 
 	// Shores
 	ShoreBanks = 15,
@@ -172,6 +173,7 @@ inline constexpr std::array k_Stages {
     Stage::TownTribes,
     Stage::Towns,
     Stage::FishFarms,
+    Stage::FishFarmTowns,
     Stage::ShoreBanks,
     Stage::ShoreSectors,
     Stage::ShoreBeaches,
