@@ -65,6 +65,10 @@ struct Thresholds
 	float swampMoisture {0.8f};
 	float swampAltitude {40.0f};
 	float swampSlope {3.0f};
+	/// A patch of swamp with fewer corners than this, and with no lake or filled basin, is not a swamp. Thus no stand of
+	/// wet trees stands on a small wet patch, and the trees on the wet ground of many lands have the density of the lands
+	/// of the story. The lands of the story give no size, so the user accepted this rule.
+	int smallestSwamp {60};
 	/// The jungle is warmer and wetter than this
 	float jungleTemperature {0.66f};
 	float jungleMoisture {0.55f};
@@ -107,4 +111,9 @@ struct Conditions
 
 /// Gives each corner the biome that most of the corners round it have, so that small patches go
 [[nodiscard]] Grid<Biome> Smooth(const Grid<Biome>& biomes, int passes);
+
+/// Removes the small swamps. A patch is the swamp corners that join along the sides or the corners. A patch with fewer
+/// corners than smallest, and with no corner in a lake or a filled basin (wet), gets the biome of other at each corner.
+/// Returns the count of corners that changed.
+size_t RemoveSmallSwamps(Grid<Biome>& biomes, const Grid<Biome>& other, const Grid<uint8_t>& wet, int smallest);
 } // namespace openblack::landgen::biomes

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -658,6 +659,11 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto beachSeed = StageSeed(seed, Stage::Beaches);
 	const auto blightSeed = StageSeed(seed, Stage::Blight);
 	Grid<float> beachWidths(side, 0.0f);
+	// The biome of each corner without the swamp rule, for the corners of the small swamps
+	Grid<Biome> withoutSwamp(side, Biome::Sea);
+	auto dryThresholds = settings.thresholds;
+	dryThresholds.swampMoisture = std::numeric_limits<float>::infinity();
+	Grid<uint8_t> wetCorners(side, 0);
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -668,20 +674,23 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			beachWidths.values[index] =
 			    std::max(4.0f + (8.0f * noise::SmoothStep(-0.4f, 0.4f, noise::Fractal(beachSeed, u * 10.0f, v * 10.0f, 2))),
 			             shoreWidths.values[index]);
-			biomes.At(x, z) = biomes::Classify(
-			    {
-			        .altitude = static_cast<float>(altitudes.values[index]),
-			        .drawnAltitude = drawnUnits.values[index],
-			        .temperature = temperature.values[index],
-			        .drawnTemperature = drawnTemperature.values[index],
-			        .moisture = moisture.values[index],
-			        .slope = slopes.values[index],
-			        .seaDistance = seaDistance.values[index],
-			        .beachWidth = beachWidths.values[index],
-			        .wet = basins.wet.values[index] != 0 || lakeLevels.values[index] >= 0.0f,
-			        .blight = noise::Fractal(blightSeed, u * 6.0f, v * 6.0f, 3),
-			    },
-			    settings.thresholds);
+			const bool wet = basins.wet.values[index] != 0 || lakeLevels.values[index] >= 0.0f;
+			wetCorners.values[index] = wet ? 1 : 0;
+			biomes::Conditions conditions {
+			    .altitude = static_cast<float>(altitudes.values[index]),
+			    .drawnAltitude = drawnUnits.values[index],
+			    .temperature = temperature.values[index],
+			    .drawnTemperature = drawnTemperature.values[index],
+			    .moisture = moisture.values[index],
+			    .slope = slopes.values[index],
+			    .seaDistance = seaDistance.values[index],
+			    .beachWidth = beachWidths.values[index],
+			    .wet = wet,
+			    .blight = noise::Fractal(blightSeed, u * 6.0f, v * 6.0f, 3),
+			};
+			biomes.At(x, z) = biomes::Classify(conditions, settings.thresholds);
+			conditions.wet = false;
+			withoutSwamp.At(x, z) = biomes::Classify(conditions, dryThresholds);
 		}
 	}
 	// The lakes above the sea get the same beaches as the sea, with the heights from the level of each lake
@@ -696,6 +705,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 	}
 	land.biomes = biomes::Smooth(biomes, 2);
+	biomes::RemoveSmallSwamps(land.biomes, withoutSwamp, wetCorners, settings.thresholds.smallestSwamp);
 	clock.Done("biomes");
 
 	// Nothing grows in the water, on the rivers or on their banks
