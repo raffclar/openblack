@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <ranges>
 #include <utility>
 #include <vector>
@@ -626,8 +627,14 @@ void TownDesireSystem::UpdateFlags(float seconds)
 	const auto* camera = Locator::camera::has_value() ? &Locator::camera::value() : nullptr;
 	const auto viewProjection = camera != nullptr ? camera->GetViewProjectionMatrix() : glm::mat4(1.0f);
 	const auto eye = camera != nullptr ? camera->GetOrigin() : glm::vec3(0.0f);
-	// The main pit of each town, found one time for all the flags
+	// The main pit of each town, and whether it works, found one time for all the flags of the town. A store works while
+	// built and not hurt down to the share at which it stops working.
 	const auto pits = construction::MainStoragePits();
+	std::vector<std::pair<uint32_t, bool>> workingPits;
+	workingPits.reserve(pits.size());
+	std::ranges::transform(pits, std::back_inserter(workingPits), [](const std::pair<uint32_t, entt::entity>& pit) {
+		return std::pair(pit.first, villager_home::IsFunctional(pit.second));
+	});
 
 	registry.Each<TownDesireFlag>([&](TownDesireFlag& flag) {
 		// The turn removes the flags of a town that has gone
@@ -635,10 +642,9 @@ void TownDesireSystem::UpdateFlags(float seconds)
 		{
 			return;
 		}
-		// A store works while built and not hurt down to the share at which it stops working
 		const auto id = registry.Get<const Town>(flag.town).id;
-		const auto store = std::ranges::find(pits, id, &std::pair<uint32_t, entt::entity>::first);
-		const bool working = store != pits.end() && villager_home::IsFunctional(store->second);
+		const auto store = std::ranges::find(workingPits, id, &std::pair<uint32_t, bool>::first);
+		const bool working = store != workingPits.end() && store->second;
 		const float desire = flag.turnDesire;
 		const float showsAfter = info.at(static_cast<size_t>(flag.desire)).showsAfterPercent;
 		const bool shows = town_desire_flags::Shows(working, flag.level, showsAfter);

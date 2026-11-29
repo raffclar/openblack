@@ -71,8 +71,10 @@ public:
 	virtual void UpdateTurn() = 0;
 	/// Every frame that draws the land, by the frame's game time and its real time: a built site that is drawn eases its
 	/// need flags to its needs, turns them to the camera, and shows how full it is by the ring of light round its dance.
-	/// Then each straining site throbs. A frame that does not draw the land does none of it.
-	virtual void UpdateFrame(std::chrono::milliseconds /*gameTime*/, std::chrono::milliseconds /*realTime*/, bool /*landDrawn*/)
+	/// Then each straining site throbs. A frame that does not draw the land does none of it. A computer that does not show
+	/// the world (showsWorld false) only eases the need flags: it has no rings and no throbs.
+	virtual void UpdateFrame(std::chrono::milliseconds /*gameTime*/, std::chrono::milliseconds /*realTime*/, bool /*landDrawn*/,
+	                         bool /*showsWorld*/)
 	{
 	}
 	/// After a load: the models that the game made for these things while it played are made again. A save keeps the
