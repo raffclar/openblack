@@ -11,7 +11,9 @@
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <limits>
+#include <optional>
 #include <set>
 #include <span>
 #include <vector>
@@ -533,6 +535,142 @@ TEST(LandgenPlayers, PlayerOneTakesThePlaceFromWhichTheOtherStartsAreFair)
 	EXPECT_FLOAT_EQ(players::DistanceToRanges(std::array {land.GroundOf(first), land.GroundOf(others[0])}, settings), 0.0f);
 }
 
+namespace
+{
+/// A large land with flat ground everywhere, too high for a start but for four small squares A, B, C and E, one
+/// place of the search in each. Lakes cover a share of the corners nearest to B, C and E.
+struct SquareLand
+{
+	static constexpr int k_LargeSide = 513;
+	static constexpr std::array<players::Start, 4> k_Squares {
+	    {{.x = 101.0f, .z = 257.0f}, {.x = 201.0f, .z = 257.0f}, {.x = 201.0f, .z = 297.0f}, {.x = 241.0f, .z = 237.0f}}};
+
+	Grid<float> heights {k_LargeSide, 90.0f};
+	Grid<float> sea {k_LargeSide, 30.0f};
+	Grid<float> rivers {k_LargeSide, 100.0f};
+	Grid<uint8_t> lakes {k_LargeSide, 0};
+
+	explicit SquareLand(std::array<uint32_t, 3> lakeShares)
+	{
+		for (const auto& square : k_Squares)
+		{
+			for (int x = -1; x <= 1; ++x)
+			{
+				for (int z = -1; z <= 1; ++z)
+				{
+					heights.At(static_cast<int>(square.x) + x, static_cast<int>(square.z) + z) = 20.0f;
+				}
+			}
+		}
+		for (int x = 0; x < k_LargeSide; ++x)
+		{
+			for (int z = 0; z < k_LargeSide; ++z)
+			{
+				// The share of the nearest square of B, C and E in 60 corners
+				float nearest = 60.0f;
+				std::optional<uint32_t> share;
+				for (size_t i = 1; i < k_Squares.size(); ++i)
+				{
+					const float distance =
+					    Distance(static_cast<float>(x), static_cast<float>(z), k_Squares[i].x, k_Squares[i].z);
+					if (distance <= nearest)
+					{
+						nearest = distance;
+						share = lakeShares[i - 1];
+					}
+				}
+				const auto hash = (static_cast<uint32_t>(x) * 73856093u) ^ (static_cast<uint32_t>(z) * 19349663u);
+				lakes.At(x, z) = share.has_value() && (hash % 100u) < *share ? 1 : 0;
+			}
+		}
+	}
+
+	[[nodiscard]] players::Ground Ground() const
+	{
+		auto ground = k_Ground;
+		ground.lakes = &lakes;
+		return ground;
+	}
+
+	[[nodiscard]] players::StartGround GroundOf(const players::Start& start) const
+	{
+		return players::GroundAt(heights, players::Rises(heights), start.x, start.z, players::Settings {}, &lakes);
+	}
+};
+} // namespace
+
+TEST(LandgenPlayers, TheSearchPutsWholeArrangementsOfTheStarts)
+{
+	// Player one is on square A. Square B alone is the fairest place for player two, but its town is too near to the
+	// towns of C and E. A search that puts one start at a time takes B and then finds no place for player three. C and E
+	// together are fair to A.
+	const SquareLand land({9, 4, 13});
+	const auto& squares = SquareLand::k_Squares;
+	const players::Settings settings;
+	const auto margin = [&](std::initializer_list<players::Start> starts) {
+		std::vector<players::StartGround> grounds;
+		for (const auto& start : starts)
+		{
+			grounds.push_back(land.GroundOf(start));
+		}
+		return players::MarginInRanges(grounds, settings);
+	};
+	ASSERT_GT(margin({squares[0], squares[1]}), margin({squares[0], squares[2]}));
+	ASSERT_GT(margin({squares[0], squares[1]}), margin({squares[0], squares[3]}));
+	ASSERT_LT(Distance(squares[1].x, squares[1].z, squares[2].x, squares[2].z) * k_MetresPerCorner, settings.nearestRival);
+	ASSERT_LT(Distance(squares[1].x, squares[1].z, squares[3].x, squares[3].z) * k_MetresPerCorner, settings.nearestRival);
+
+	const auto starts =
+	    players::FindStarts(land.heights, land.sea, land.rivers, squares[0], k_Offsets, land.Ground(), WithPlayers(3));
+	ASSERT_EQ(starts.size(), 2u);
+	const auto isAt = [](const players::Start& start, const players::Start& square) {
+		return start.x == square.x && start.z == square.z;
+	};
+	EXPECT_TRUE((isAt(starts[0], squares[2]) && isAt(starts[1], squares[3])) ||
+	            (isAt(starts[0], squares[3]) && isAt(starts[1], squares[2])));
+	EXPECT_GT(margin({squares[0], starts[0], starts[1]}), 0.0f);
+}
+
+TEST(LandgenPlayers, TheArrangementsToTryAreFarApart)
+{
+	const FakeLand land;
+	const std::array firsts {players::Start {.x = 40.0f, .z = 128.0f}};
+	const auto settings = WithPlayers(3);
+	const auto arrangements =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, k_Ground, settings, 3);
+	ASSERT_EQ(arrangements.size(), 3u);
+	const float gap = settings.arrangementGap / k_MetresPerCorner;
+	for (size_t a = 0; a < arrangements.size(); ++a)
+	{
+		ASSERT_EQ(arrangements[a].starts.size(), 3u);
+		EXPECT_FLOAT_EQ(arrangements[a].starts[0].x, firsts[0].x);
+		for (size_t b = 0; b < a; ++b)
+		{
+			bool apart = false;
+			for (size_t i = 0; i < 3; ++i)
+			{
+				const auto& one = arrangements[a].starts[i];
+				const auto& other = arrangements[b].starts[i];
+				apart = apart || Distance(one.x, one.z, other.x, other.z) >= gap;
+			}
+			EXPECT_TRUE(apart);
+		}
+	}
+}
+
+TEST(LandgenPlayers, TheMarginIsTheDistanceToTheNearestLimitOfTheRanges)
+{
+	const players::Settings settings;
+	// Land 0.91 and flat 0.84: the least limit of the flat range is 0.06 away
+	const std::array inside {players::StartGround {.land = 100.0f, .flat = 100.0f},
+	                         players::StartGround {.land = 91.0f, .flat = 84.0f}};
+	EXPECT_NEAR(players::MarginInRanges(inside, settings), 0.06f, 1e-5f);
+	// Equal ground is 0.02 over the most limits
+	const std::array same {players::StartGround {.land = 50.0f, .flat = 50.0f},
+	                       players::StartGround {.land = 50.0f, .flat = 50.0f}};
+	EXPECT_NEAR(players::MarginInRanges(same, settings), -0.02f, 1e-5f);
+}
+
 TEST(LandgenPlayers, EachPlayerHasItsOwnSeed)
 {
 	std::set<uint64_t> seeds {7};
@@ -598,6 +736,79 @@ TEST(LandgenPlayers, AGeneratedLandForTwoPlayersHasAStartForEachPlayer)
 			EXPECT_GE(Distance(feature.x / k_MetresPerCorner, feature.z / k_MetresPerCorner, start.x, start.z),
 			          StartSettings {}.blendRadius);
 		}
+	}
+}
+
+namespace
+{
+/// The distance of the fairness of the starts of a generated land to the ranges, counted at each corner of the reach
+/// of each start
+float OffOfLand(const GeneratedLand& land, const players::Settings& settings)
+{
+	const int side = land.heightUnits.side;
+	Grid<float> units(side, 0.0f);
+	Grid<float> dry(side, 0.0f);
+	Grid<uint8_t> lakes(side, 0);
+	for (size_t i = 0; i < units.values.size(); ++i)
+	{
+		units.values[i] = static_cast<float>(land.heightUnits.values[i]);
+		dry.values[i] = land.cells.values[i].properties.hasWater != 0 ? 0.0f : 2.0f;
+	}
+	for (const auto& lake : land.highLakes)
+	{
+		for (const auto corner : lake.corners)
+		{
+			lakes.values[corner] = 1;
+		}
+	}
+	const auto rises = players::Rises(units);
+	auto measure = settings;
+	measure.countStep = 1;
+	std::vector<players::StartGround> grounds {players::GroundAt(dry, rises, land.start.x, land.start.z, measure, &lakes)};
+	for (const auto& other : land.otherStarts)
+	{
+		grounds.push_back(players::GroundAt(dry, rises, other.x, other.z, measure, &lakes));
+	}
+	return players::DistanceToRanges(grounds, settings);
+}
+
+Settings ThreePlayers(uint64_t seed, uint32_t tries)
+{
+	auto settings = SmallSettings(seed);
+	settings.players.count = 3;
+	// The small land is 1.3 km across, so the starts can be nearer than on the skirmish lands
+	settings.players.nearestRival = 300.0f;
+	settings.players.farthestRival = 700.0f;
+	settings.players.groundRadius = 250.0f;
+	settings.players.tries = tries;
+	return settings;
+}
+} // namespace
+
+TEST(LandgenPlayers, AGeneratedLandForThreePlayersIsTheSameEachTime)
+{
+	const auto one = Generate(ThreePlayers(5, 3));
+	const auto two = Generate(ThreePlayers(5, 3));
+	ASSERT_EQ(one.otherStarts.size(), 2u);
+	ASSERT_EQ(two.otherStarts.size(), one.otherStarts.size());
+	EXPECT_EQ(one.heightUnits.values, two.heightUnits.values);
+	EXPECT_FLOAT_EQ(one.start.x, two.start.x);
+	EXPECT_FLOAT_EQ(one.start.z, two.start.z);
+	for (size_t i = 0; i < one.otherStarts.size(); ++i)
+	{
+		EXPECT_FLOAT_EQ(one.otherStarts[i].x, two.otherStarts[i].x);
+		EXPECT_FLOAT_EQ(one.otherStarts[i].z, two.otherStarts[i].z);
+	}
+}
+
+TEST(LandgenPlayers, TheGeneratorKeepsTheFairestOfItsTries)
+{
+	// The land of the best arrangement alone is not fairer than the land that the generator keeps from three tries
+	for (const uint64_t seed : {5u, 9u})
+	{
+		const auto once = ThreePlayers(seed, 1);
+		const auto thrice = ThreePlayers(seed, 3);
+		EXPECT_LE(OffOfLand(Generate(thrice), thrice.players), OffOfLand(Generate(once), once.players)) << "seed " << seed;
 	}
 }
 

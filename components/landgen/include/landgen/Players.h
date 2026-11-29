@@ -100,6 +100,15 @@ struct Settings
 	/// forest of scale 1
 	float treeGap {2.5f};
 	float bigForestClearing {33.0f};
+	/// The search over whole arrangements of the starts keeps this many partial arrangements after each player. It keeps
+	/// at least branchWidth of the arrangements that come from one partial arrangement before.
+	uint32_t beamWidth {256};
+	uint32_t branchWidth {4};
+	/// The generator makes the rest of the land for this many of the best arrangements of the starts. It keeps the land
+	/// whose fairness at the end is farthest inside the ranges. Each arrangement that it tries has the start of one
+	/// player at this distance in metres or more from the start of that player in each arrangement before it.
+	uint32_t tries {3};
+	float arrangementGap {150.0f};
 };
 
 /// The ground in the reach of a start: the dry land and the flat dry land, in square corners
@@ -116,33 +125,65 @@ struct StartGround
 /// settings.flatShare: the sum of the two distances. The distance is 0 when the two values are in their ranges.
 [[nodiscard]] float DistanceToRanges(std::span<const StartGround> grounds, const Settings& settings);
 
+/// How far the fairness of the dry land and of the flat ground of the starts is inside settings.landShare and
+/// settings.flatShare: the smallest distance to a limit of the two ranges. A least value of 0 and a most value of 1 are
+/// not limits. The value is below 0 when a fairness is out of its range.
+[[nodiscard]] float MarginInRanges(std::span<const StartGround> grounds, const Settings& settings);
+
 /// The rise over the run at each corner, from the heights in altitudes. The rise along each axis is the difference of
 /// the two corners next to the corner, or of the corner and the next corner at the edge of the map.
 [[nodiscard]] Grid<float> Rises(const Grid<float>& heights);
 
 /// The dry land and the flat dry land within settings.groundRadius of a place in corners. The heights are altitudes, and
 /// `rises` comes from Rises. A corner whose altitude rounds to 1 or lower is under the sea, as the cells of the land show
-/// it. A corner that `lakes` marks is not dry land.
+/// it. A corner that `lakes` marks is not dry land. A dry corner in `flatRadius` corners of the place is flat land with no
+/// lake, because the start area becomes flat and the lakes keep off it.
 [[nodiscard]] StartGround GroundAt(const Grid<float>& heights, const Grid<float>& rises, float x, float z,
-                                   const Settings& settings, const Grid<uint8_t>* lakes = nullptr);
+                                   const Settings& settings, const Grid<uint8_t>* lakes = nullptr, float flatRadius = 0.0f);
 
-/// The start areas of players two and up, in the order of the players. `townOffsets` gives the place of the town of
-/// each player from the middle of its start, in corners, player one first. The town of each start is at least
-/// settings.nearestRival from each town before it. It is at most settings.farthestRival from the nearest town before it
-/// when such a place exists. Of these places, the start is the place that keeps the fairness of the ground of the starts
-/// nearest to settings.landShare and settings.flatShare. In the two ranges, it is the place that keeps the fairness
-/// farthest from the limits of the ranges, because the stages after the search change the ground a little. Of equal
-/// places, it is the place whose roughness, height, climate and ground are nearest to the start of player one. The list
-/// is shorter when the land has no room for all players.
+/// An arrangement of the starts of all players, player one first, and how good it is
+struct Arrangement
+{
+	std::vector<Start> starts;
+	/// True when the town of each start is in settings.farthestRival of the nearest town before it
+	bool inReach;
+	/// The distance of the fairness of all starts to the ranges, as DistanceToRanges gives it
+	float off;
+	/// How far the fairness is inside the ranges when the distance is 0, or else 0
+	float margin;
+	/// The sum of the costs of the starts of players two and up
+	float cost;
+};
+
+/// The best arrangements of the starts of all players, at most `most` of them, the best first. `firsts` gives the places
+/// that player one can have, the best place first. The search puts whole arrangements, not one start at a time. The
+/// rules for each start are the rules of FindStarts:
+/// - Each start is on the part of the land of player one.
+/// - The town of each start is at least settings.nearestRival from each town before it.
+/// An arrangement that gives all the starts comes first. Then an arrangement that keeps each town at most
+/// settings.farthestRival from the nearest town before it comes first. Then the arrangement nearer to the ranges of the
+/// fairness comes first, and in the ranges, the arrangement farthest inside the ranges. Then the cost decides. Each
+/// arrangement in the list has the start of one player settings.arrangementGap or more from the start of that player in
+/// each arrangement before it.
+[[nodiscard]] std::vector<Arrangement> FindArrangements(const Grid<float>& heights, const Grid<float>& seaDistance,
+                                                        const Grid<float>& riverDistance, std::span<const Start> firsts,
+                                                        std::span<const Start> townOffsets, const Ground& ground,
+                                                        const Settings& settings, size_t most);
+
+/// The start areas of players two and up, in the order of the players, from the best arrangement that FindArrangements
+/// gives for the start `first` of player one. `townOffsets` gives the place of the town of each player from the middle
+/// of its start, in corners, player one first. The town of each start is at least settings.nearestRival from each town
+/// before it. It is at most settings.farthestRival from the nearest town before it when such an arrangement exists. In
+/// the two ranges of the fairness, the arrangement farthest from the limits wins, because the stages after the search
+/// change the ground a little. Of equal arrangements, the cost decides: the cost of a place is its roughness, and how
+/// far its height, its climate and its ground are from the start of player one. The list is shorter when the land has
+/// no room for all players.
 [[nodiscard]] std::vector<Start> FindStarts(const Grid<float>& heights, const Grid<float>& seaDistance,
                                             const Grid<float>& riverDistance, Start first, std::span<const Start> townOffsets,
                                             const Ground& ground, const Settings& settings);
 
-/// The start of player one of a land for more than one player. `firsts` gives the places that player one can have, the
-/// best place first. For each place, FindStarts gives the other starts. A place that gives all the starts comes first,
-/// then a place that keeps each town in reach, and then a place that keeps the fairness of the ground of all starts
-/// nearer to settings.landShare and settings.flatShare. In the two ranges, the place that keeps the fairness farthest
-/// from the limits of the ranges comes first. Of equal places, the place that is first in `firsts` wins.
+/// The start of player one of a land for more than one player: the start of player one in the best arrangement that
+/// FindArrangements gives
 [[nodiscard]] Start ChooseFirst(const Grid<float>& heights, const Grid<float>& seaDistance, const Grid<float>& riverDistance,
                                 std::span<const Start> firsts, std::span<const Start> townOffsets, const Ground& ground,
                                 const Settings& settings);
