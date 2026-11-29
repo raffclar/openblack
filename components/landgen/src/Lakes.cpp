@@ -175,6 +175,104 @@ void KeepDry(Candidate& lake, const Grid<float>& heights, std::span<const Keep> 
 	}
 }
 
+/// The marks that the check of a rim uses again for each lake
+struct RimMarks
+{
+	std::vector<int32_t> water;
+	std::vector<int32_t> rim;
+	/// The square of the distance from a corner of the rim to the nearest corner of the water
+	std::vector<float> reach;
+	int32_t stamp {0};
+};
+
+/// True when the rim of a lake is a wall. The rim is the ground within rimReach corners of the water, and its edge is the
+/// ground one corner farther. The ground at or below the sea level is not a part of the rim.
+bool RimIsAWall(const Candidate& lake, const Grid<float>& heights, float seaLevel, const Settings& settings, RimMarks& marks)
+{
+	if (lake.water.empty() || (settings.highestRim <= 0.0f && settings.steepestRim <= 0.0f))
+	{
+		return false;
+	}
+	const int32_t stamp = ++marks.stamp;
+	for (const auto corner : lake.water)
+	{
+		marks.water[corner] = stamp;
+	}
+	// The distance to the water: each corner of the water next to the ground marks the circle round it
+	const float inner = static_cast<float>(settings.rimReach) + 0.5f;
+	const float outer = inner + 1.0f;
+	const int whole = static_cast<int>(outer);
+	std::vector<uint32_t> rim;
+	for (const auto corner : lake.water)
+	{
+		bool edge = false;
+		EachNeighbour(heights, corner, [&](uint32_t next) { edge = edge || marks.water[next] != stamp; });
+		if (!edge)
+		{
+			continue;
+		}
+		const int x = heights.XOf(corner);
+		const int z = heights.ZOf(corner);
+		for (int dx = -whole; dx <= whole; ++dx)
+		{
+			for (int dz = -whole; dz <= whole; ++dz)
+			{
+				const auto square = static_cast<float>((dx * dx) + (dz * dz));
+				if (square > outer * outer || !heights.Contains(x + dx, z + dz))
+				{
+					continue;
+				}
+				const auto next = static_cast<uint32_t>(heights.Index(x + dx, z + dz));
+				if (marks.water[next] == stamp || heights.values[next] <= seaLevel)
+				{
+					continue;
+				}
+				if (marks.rim[next] != stamp)
+				{
+					marks.rim[next] = stamp;
+					marks.reach[next] = square;
+					rim.push_back(next);
+				}
+				else
+				{
+					marks.reach[next] = std::min(marks.reach[next], square);
+				}
+			}
+		}
+	}
+	for (const auto corner : rim)
+	{
+		const float height = heights.values[corner];
+		if (settings.highestRim > 0.0f && height - lake.level > settings.highestRim)
+		{
+			return true;
+		}
+		if (settings.steepestRim <= 0.0f || marks.reach[corner] > inner * inner)
+		{
+			continue;
+		}
+		// The faces from this corner to the water and to the rim and its edge
+		const int x = heights.XOf(corner);
+		const int z = heights.ZOf(corner);
+		for (size_t i = 0; i < k_Neighbours.size(); ++i)
+		{
+			const int nx = x + k_Neighbours[i].dx;
+			const int nz = z + k_Neighbours[i].dz;
+			if (!heights.Contains(nx, nz))
+			{
+				continue;
+			}
+			const auto next = static_cast<uint32_t>(heights.Index(nx, nz));
+			if ((marks.water[next] == stamp || marks.rim[next] == stamp) &&
+			    std::abs(height - heights.values[next]) / k_NeighbourDistances[i] > settings.steepestRim)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 size_t Root(std::vector<size_t>& parents, size_t index)
 {
 	while (parents[index] != index)
@@ -240,12 +338,23 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 	std::vector<int32_t> mark(count, -1);
 	std::vector<int32_t> owner(count, -1);
 	int32_t stamp = 0;
+	RimMarks rimMarks {.water = std::vector<int32_t>(count, -1),
+	                   .rim = std::vector<int32_t>(count, -1),
+	                   .reach = std::vector<float>(count, 0.0f),
+	                   .stamp = 0};
 	for (size_t round = 0; round <= candidates.size(); ++round)
 	{
 		for (auto& candidate : candidates)
 		{
 			FillCandidate(candidate, heights, settings, mark, stamp++);
 			KeepDry(candidate, heights, dry, settings, mark, stamp);
+			// A basin in a wall of rock stays dry, as the lakes of the vanilla lands lie in low ground
+			if (!candidate.dry && RimIsAWall(candidate, heights, seaLevel, settings, rimMarks))
+			{
+				candidate.dry = true;
+				candidate.water.clear();
+				candidate.region.clear();
+			}
 		}
 		std::vector<size_t> parents(candidates.size());
 		std::iota(parents.begin(), parents.end(), size_t {0});

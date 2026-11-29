@@ -163,6 +163,61 @@ TEST(LandgenLakes, ASmallLakeOnTheShoreOfALakeJoinsIt)
 	EXPECT_NEAR(found[0].level, 40.0f - settings.freeboard, k_FlatRiseError);
 }
 
+namespace
+{
+/// A bowl on a hill at 40, and a wall of this height on the side of the bowl from column `from` to the edge of the map
+Grid<float> BowlUnderAWall(float wall, int from)
+{
+	auto heights = Plateau(40.0f);
+	Bowl(heights, 32.0f, 32.0f, 8.0f, 5.0f);
+	for (int x = from; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			heights.At(x, z) = wall;
+		}
+	}
+	return heights;
+}
+} // namespace
+
+TEST(LandgenLakes, ABasinWhoseRimIsAWallHoldsNoLake)
+{
+	// The wall is 3 corners from the water and 160 units over the level
+	auto heights = BowlUnderAWall(200.0f, 42);
+	const auto before = heights;
+	EXPECT_TRUE(lakes::Find(heights, k_SeaLevel, {}).empty());
+	// The basin stays dry and keeps its ground
+	EXPECT_EQ(heights.values, before.values);
+}
+
+TEST(LandgenLakes, ARimAsHighAsTheRimsOfTheVanillaLakesKeepsItsLake)
+{
+	// The wall is 100 units over the level, and its face is 100 units for each corner
+	auto heights = BowlUnderAWall(140.0f, 42);
+	EXPECT_EQ(lakes::Find(heights, k_SeaLevel, {}).size(), 1u);
+}
+
+TEST(LandgenLakes, AFaceOfTheRimThatIsSteeperThanTheLimitMakesAWall)
+{
+	lakes::Settings faceOnly;
+	faceOnly.highestRim = 0.0f;
+	auto heights = BowlUnderAWall(200.0f, 42);
+	EXPECT_TRUE(lakes::Find(heights, k_SeaLevel, faceOnly).empty());
+
+	lakes::Settings noLimit = faceOnly;
+	noLimit.steepestRim = 0.0f;
+	heights = BowlUnderAWall(200.0f, 42);
+	EXPECT_EQ(lakes::Find(heights, k_SeaLevel, noLimit).size(), 1u);
+}
+
+TEST(LandgenLakes, AWallFarFromTheWaterDoesNotChangeTheLake)
+{
+	// The wall starts 9 corners from the water, out of the rim and its edge
+	auto heights = BowlUnderAWall(400.0f, 48);
+	EXPECT_EQ(lakes::Find(heights, k_SeaLevel, {}).size(), 1u);
+}
+
 TEST(LandgenLakes, LandAtTheSeaLevelHoldsNoLake)
 {
 	auto heights = Plateau(k_SeaLevel);
