@@ -18,6 +18,7 @@
 #include "landgen/Biomes.h"
 #include "landgen/Features.h"
 #include "landgen/Grid.h"
+#include "landgen/HeightCurve.h"
 #include "landgen/Hydrology.h"
 
 /// The streams of a generated land, as the streams of the lands of the story: their count for the area, their length,
@@ -50,24 +51,38 @@ struct Settings
 	/// The points of a stream move by at most this part of a corner from the middle of their corner, so that the points
 	/// are not on a grid
 	float wander {0.25f};
-	/// The order of the streams goes by their fall, times a random number from 1 - mix to 1 + mix
-	float mix {0.25f};
 };
+
+/// The place of a value in a spread of seven steps: the least, a tenth, a quarter, the median, three quarters, nine
+/// tenths and the most. The result is from 0 to 1. A value below the least gives 0, and a value above the most gives 1.
+[[nodiscard]] float PlaceInSpread(std::span<const float, 7> spread, float value);
+
+/// The heights of the sources of the streams of the story in metres, at the steps of a spread
+[[nodiscard]] std::span<const float, 7> SourceSpread();
+
+/// The slopes of the streams of the story from the source to the mouth in percent, at the steps of a spread
+[[nodiscard]] std::span<const float, 7> SlopeSpread();
 
 /// The streams of a land:
 /// - A stream starts at a spring on a hill, or on a river. A stream from a river keeps the end of the river.
 /// - The water of a stream flows down along `receivers`: the corner that the water of each corner flows to, or below 0
 ///   in the sea. A stream ends in the water or on a corner of another stream.
-/// - Each stream has a length from the spread of the streams of the story. A stream that does not get to the water or
-///   to another stream in that length does not stay.
-/// - The seed picks the number of streams for the area of the land. The streams that fall the most come first.
+/// - Each start has a longest length from the spread of the streams of the story. A stream that does not get to the
+///   water or to another stream in that length does not stay.
+/// - The seed picks the number of streams for the area of the land.
+/// - Each stream has a place in the spreads of the sources, the slopes and the lengths of the streams of the story. The
+///   places are evenly apart in each spread, in an order that the seed mixes. The stream is the one whose source,
+///   slope and length have the nearest places. Thus the streams of a land have the spreads of the streams of the story,
+///   where the land has such places.
 /// - The points of a stream are one corner apart, at the corners of the stream, moved a little by the seed.
 ///
 /// The corners of each river go from the source down. `heights` are the altitudes of the corners. Each corner that is
-/// not 0 in `water` is the sea or a lake. `landCorners` is the number of corners of land, for the area.
+/// not 0 in `water` is the sea or a lake. `landCorners` is the number of corners of land, for the area. The slope of a
+/// stream is in the height units of `curve`, which the game draws. The source height is in altitude units, as the
+/// heights of the lands of the story.
 [[nodiscard]] std::vector<hydrology::River> Choose(std::span<const hydrology::River> rivers, std::span<const int32_t> receivers,
                                                    const Grid<float>& heights, const Grid<uint8_t>& water, size_t landCorners,
-                                                   uint64_t seed, const Settings& settings);
+                                                   uint64_t seed, const Settings& settings, const HeightCurve& curve = {});
 
 /// Whether the last corner of a river is in the water, or is a corner of one of the other rivers
 [[nodiscard]] bool Reaches(const hydrology::River& river, std::span<const hydrology::River> rivers, const Grid<uint8_t>& water);

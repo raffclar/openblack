@@ -629,6 +629,8 @@ void Game::LeaveAsObserverAtTheEndOfTheRun()
 		return;
 	}
 	auto& network = Locator::networkGame::value();
+	// The run stops here and the session does not end, so the exact counts go to the log now
+	network.LogCompareCounts("the run reached its last turn");
 	const auto* session = network.Session();
 	if (session == nullptr || session->GetState() == online::NetworkSession::State::Ended ||
 	    !session->GetJoined().has_value() || session->GetJoined()->role != game_socket::Role::Observer)

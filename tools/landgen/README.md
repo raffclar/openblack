@@ -12,6 +12,8 @@ Python 3 with numpy and scipy is needed.
   empty folder: `python -I /path/to/tools/landgen/analyze.py`. `coast.py`, `terraces.py`, `density.py` and
   `formations.py` print more tables from its output.
 - `measure.py`: the numbers of one land, as a table next to the vanilla range.
+- `streams.py`: the fall of the streams along their length (the slope of each quarter) and the ground at their
+  sources, for the lands of the story (`streams.py vanilla`) and for dumps (`streams.py generated <dump.json> ...`).
 - `vanilla_targets.json`: the lowest and highest value of each number over the eight vanilla lands.
 - `test_measure.py`: tests of the pure measures (ctest name `test_landgen_measure`).
 

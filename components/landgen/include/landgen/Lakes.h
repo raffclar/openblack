@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <algorithm>
 #include <span>
 #include <vector>
 
@@ -84,7 +85,17 @@ struct DigSettings
 	float clearance {6.0f};
 	/// The step in corners between two places that the search for a hollow tries
 	int step {2};
+	/// A land holds at most this many lakes on the hills. Each land of the story has one to four basins on high ground
+	/// that are as large and as deep as a lake. No land of the original game has more.
+	int most {4};
 };
+
+/// Gives how many hollows a land gets, when it holds `hillLakes` lakes on the hills before the hollows. The hollows add
+/// lakes only up to the most that a land holds.
+[[nodiscard]] constexpr int HollowsToDig(int hillLakes, const DigSettings& settings)
+{
+	return std::clamp(settings.most - hillLakes, 0, std::max(settings.count, 0));
+}
 
 /// Digs round hollows into high, flat ground, which then hold lakes on the hills. A hollow keeps away from the corners
 /// that keepAway marks, from the places to keep and from the hollows before it. For each hollow, the seed picks its

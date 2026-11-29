@@ -553,6 +553,7 @@ static_assert(landgen::formations::k_Pillar3Lime == static_cast<uint8_t>(Feature
 static_assert(static_cast<int>(landgen::features::Tree::Copse) == static_cast<int>(TreeInfo::Copse));
 static_assert(landgen::shrines::k_AztecStatueFeature == static_cast<uint8_t>(FeatureInfo::AztcStatue));
 static_assert(landgen::shrines::k_AztecSunTempleFeature == static_cast<uint8_t>(FeatureInfo::AztcSuntemple));
+static_assert(landgen::shrines::k_EgyptianNeedleFeature == static_cast<uint8_t>(FeatureInfo::EgptNeedle));
 static_assert(landgen::shrines::k_TibetanLargePillarFeature == static_cast<uint8_t>(FeatureInfo::TibtLargePiller));
 
 /// Puts the trees, rocks, mists and rivers of a generated land on the land, as the land script of a land of the story does

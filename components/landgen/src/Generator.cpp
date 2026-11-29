@@ -462,7 +462,30 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		keepStarts.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 		keepFromHollows.push_back({.x = start.x, .z = start.z, .radius = hollowGap});
 	}
-	lakes::DigHollows(heights, awayFromHollows, keepFromHollows, StageSeed(seed, Stage::HillHollows), settings.hillHollows);
+	// A land holds no more lakes on the hills than a land of the story does. The count includes the lakes that the
+	// basins of the land hold already, so the hollows only add lakes to a land that has too few.
+	std::vector<lakes::Keep> hillDry;
+	hillDry.reserve(starts.size() * 2);
+	for (size_t i = 0; i < starts.size(); ++i)
+	{
+		const auto town = settlement::TownOfStart(starts[i].x, starts[i].z, playerSeeds[i], settings.settlement);
+		hillDry.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
+		hillDry.push_back({.x = town.x, .z = town.z, .radius = settings.sites.flatRadius});
+	}
+	auto hillView = heights;
+	cliffs::LimitFaces(hillView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+	Grid<float> hillUnits(side, 0.0f);
+	for (size_t i = 0; i < hillView.values.size(); ++i)
+	{
+		hillUnits.values[i] = static_cast<float>(WholeUnitsOfHeight(hillView.values[i], land.heightCurve));
+	}
+	const auto hillLakes =
+	    std::ranges::count_if(FormHighLakes(hillUnits, settings, hillDry, keepStarts).lakes, [&](const auto& lake) {
+		    return land.heightCurve.AltitudeOf(lake.level) >= settings.hillHollows.lowest;
+	    });
+	auto hollowSettings = settings.hillHollows;
+	hollowSettings.count = lakes::HollowsToDig(static_cast<int>(hillLakes), settings.hillHollows);
+	lakes::DigHollows(heights, awayFromHollows, keepFromHollows, StageSeed(seed, Stage::HillHollows), hollowSettings);
 	clock.Done("hill hollows");
 
 	// The neutral towns stand on flat ground, as the towns of the story do, so the ground of each town becomes flat
@@ -1206,7 +1229,14 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto traced = hydrology::TraceRivers(drainage, flow, settings.rivers);
 	const auto streamWater = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
 	const auto landCorners = static_cast<size_t>(std::ranges::count(streamWater.values, uint8_t {0}));
-	land.rivers = streams::Choose(traced, drainage.receivers, heights, streamWater, landCorners, seed, settings.streams);
+	// The streams use the ground that the shore and the face limit make. The shore makes a flat strip and banks near the
+	// water, and at a stream it lifts no cliff. The face limit lowers the walls.
+	auto shoreView = heights;
+	const Grid<float> onStream(side, 0.0f);
+	static_cast<void>(terrain::ShoreShelf(shoreView, &onStream, seed, settings.shelf));
+	cliffs::LimitFaces(shoreView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces);
+	land.rivers = streams::Choose(traced, drainage.receivers, shoreView, streamWater, landCorners, seed, settings.streams,
+	                              land.heightCurve);
 	hydrology::CarveRivers(heights, land.rivers, flow, settings.rivers);
 	clock.Done("rivers");
 	terrain::ErodeThermal(heights,

@@ -331,6 +331,32 @@ TEST(LandgenHydrology, RiversRunFromTheirSourceToTheSeaAndCutTheirBed)
 	}
 }
 
+TEST(LandgenHydrology, TheBedLowerDownDoesNotCutTheHeadOfASteepStream)
+{
+	// A steep slope down to the sea at x = 0, and a small stream straight down it along z = 10
+	auto heights = MakeGrid(20, [](int x, int /*z*/) { return x == 0 ? 0.0f : static_cast<float>(x) * 8.0f; });
+	hydrology::River stream;
+	for (int x = 6; x >= 0; --x)
+	{
+		stream.corners.push_back(static_cast<uint32_t>(heights.Index(x, 10)));
+	}
+	const Grid<float> flow(20, 1.0f);
+	const hydrology::RiverSettings settings;
+	const auto before = heights;
+	hydrology::CarveRivers(heights, {stream}, flow, settings);
+	// The bed of each corner is only the depth of a source below the ground, so the stream keeps its fall
+	const float depth = settings.depth * std::sqrt(1.0f / settings.sourceFlow);
+	for (const auto corner : stream.corners)
+	{
+		if (before.values[corner] > settings.lowestBed)
+		{
+			EXPECT_NEAR(heights.values[corner], before.values[corner] - depth, 1.0e-4f);
+		}
+	}
+	// The bank beside the source slopes up from the source, not from the bed lower down
+	EXPECT_GE(heights.At(6, 11), heights.At(6, 10));
+}
+
 TEST(LandgenTerrain, ThermalErosionDoesNotMoveFixedCorners)
 {
 	auto heights = MakeGrid(16, [](int x, int /*z*/) { return x < 8 ? 100.0f : 0.0f; });
