@@ -45,6 +45,7 @@
 #include "Locator.h"
 #include "Online/NetworkSession.h"
 #include "Resources/Loaders.h"
+#include "Resources/RawSources.h"
 #include "Resources/ResourcesInterface.h"
 #include "Visual/TexelDepth.h"
 #if defined(__EMSCRIPTEN__)
@@ -232,10 +233,14 @@ void MakePlayersSymbols(std::optional<uint32_t> symbolInPlace)
 			return {};
 		}
 	};
-	players_symbols::Sheet file {.colours = read(textures / "PlayersSymbols.raw"),
-	                             .alpha = read(textures / "PlayersSymbolsa.raw")};
-	const players_symbols::Sheet designs {.colours = read(textures / "OriginalChooseSymbol.raw"),
-	                                      .alpha = read(textures / "OriginalChooseSymbola.raw")};
+	// The texture cache holds the bytes of the sheets, so that this function reads no sheet from the disk
+	const auto sheetBytes = [](std::string_view name) {
+		const auto source = resources::raw_sources::Acquire(name);
+		return std::vector<uint8_t>(source.Bytes().begin(), source.Bytes().end());
+	};
+	players_symbols::Sheet file {.colours = sheetBytes("PlayersSymbols"), .alpha = sheetBytes("PlayersSymbolsa")};
+	const players_symbols::Sheet designs {.colours = sheetBytes("OriginalChooseSymbol"),
+	                                      .alpha = sheetBytes("OriginalChooseSymbola")};
 	if (!file.Whole() || !designs.Whole())
 	{
 		return;

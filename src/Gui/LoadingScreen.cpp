@@ -23,6 +23,7 @@
 #include "Gui/GlyphTexture.h"
 #include "Gui/ScreenFit.h"
 #include "Locator.h"
+#include "Resources/RawSources.h"
 #include "Visual/RenderPass.h"
 #include "Visual/TexelDepth.h"
 
@@ -105,8 +106,11 @@ std::unique_ptr<LoadingScreen> LoadingScreen::Create()
 	const auto met = ReadIfExists(fileSystem.GetPath<Path::Data>() / (std::string(k_Font) + ".met"));
 	const auto fnt = ReadIfExists(fileSystem.GetPath<Path::Data>() / (std::string(k_Font) + ".fnt"));
 	auto font = GameFont::Load(met, fnt);
-	const auto colour = ReadIfExists(fileSystem.GetPath<Path::Textures>() / (std::string(k_Atlas) + ".raw"));
-	const auto alpha = ReadIfExists(fileSystem.GetPath<Path::Textures>() / (std::string(k_Atlas) + "a.raw"));
+	// The texture cache holds the bytes of the two files of the buttons
+	const auto colourSource = resources::raw_sources::Acquire(k_Atlas);
+	const auto alphaSource = resources::raw_sources::Acquire(std::string(k_Atlas) + "a");
+	const auto colour = colourSource.Bytes();
+	const auto alpha = alphaSource.Bytes();
 	constexpr size_t k_Pixels = static_cast<size_t>(k_AtlasSize) * k_AtlasSize;
 	if (!font || colour.size() != k_Pixels * 3 || alpha.size() != k_Pixels)
 	{

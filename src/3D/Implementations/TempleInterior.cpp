@@ -97,6 +97,7 @@
 #include "Magic/MagicTables.h"
 #include "Magic/MiracleVisuals.h"
 #include "Particles/DrawnEffectSteps.h"
+#include "Resources/RawSources.h"
 #include "Resources/ResourcesInterface.h"
 #include "Sound/GameSoundEffects.h"
 #include "Sound/SoundId.h"
@@ -508,20 +509,16 @@ void TempleInterior::ReadRoomPictures()
 		return;
 	}
 	auto& pictures = _roomPictures.emplace();
-	// The parchment every scroll is written on
-	auto& fileSystem = Locator::filesystem::value();
-	const auto path = fileSystem.GetPath<filesystem::Path::Textures>() / "ChallengeScroll.raw";
-	if (fileSystem.Exists(path))
-	{
-		pictures.parchment = fileSystem.ReadAll(path);
-	}
+	// The parchment every scroll is written on. The texture cache holds the bytes of each file.
+	const auto parchment = resources::raw_sources::Acquire("ChallengeScroll");
+	pictures.parchment.assign(parchment.Bytes().begin(), parchment.Bytes().end());
 	// The empty picture of the save game room, from its colours and alpha
-	const auto colours = fileSystem.GetPath<filesystem::Path::Textures>() / "PictureTexture.raw";
-	const auto alpha = fileSystem.GetPath<filesystem::Path::Textures>() / "PictureTexturea.raw";
-	if (fileSystem.Exists(colours) && fileSystem.Exists(alpha))
+	const auto colours = resources::raw_sources::Acquire("PictureTexture");
+	const auto alpha = resources::raw_sources::Acquire("PictureTexturea");
+	if (!colours.Empty() && !alpha.Empty())
 	{
-		const auto rgb = fileSystem.ReadAll(colours);
-		const auto a = fileSystem.ReadAll(alpha);
+		const auto rgb = colours.Bytes();
+		const auto a = alpha.Bytes();
 		const size_t texels = std::min(rgb.size() / 3, a.size());
 		auto& rgba = pictures.emptyPicture.emplace(texels * 4);
 		for (size_t i = 0; i < texels; ++i)

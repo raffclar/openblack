@@ -46,6 +46,12 @@ enum class Stamp : uint8_t
 	AztecHousePair,
 	/// The two rows of three cypresses in the Tibetan town of the land of three gods
 	TibetanCypressRows,
+	/// The idol in the middle of an Aztec ring village: the large statue of the graveyard of the Aztec town of the first
+	/// land
+	AztecRingIdol,
+	/// The idol in the middle of a Tibetan ring village: the large Tibetan pillar of the shrine on the summit of the third
+	/// land
+	TibetanRingIdol,
 };
 
 /// A shrine on the land: its stamp, and its middle or the building that it stands at, in metres
@@ -104,6 +110,8 @@ struct Result
 ///   the building. A copy goes only where each thing keeps the distance of the story from the other buildings and
 ///   fields, and out of the water and the paths. The rows of cypresses stand at the distance of the story from a
 ///   building of the town.
+/// - A ring village gets the idol of its tribe at its middle, turned with its town centre, and no shrine of a town of
+///   the story.
 /// - A land like the third land of the story gets the shrine on a summit, and a land like the fourth land gets the sun
 ///   temple, with the density of its land of the story. The middle stands at least as high as the share of the land
 ///   that the shrine of the story stands above, on ground no steeper than under the shrine of the story, at least as
