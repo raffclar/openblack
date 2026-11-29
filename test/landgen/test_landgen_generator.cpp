@@ -209,6 +209,18 @@ TEST(LandgenFeatures, TheJungleIsDenserThanTheGrassland)
 	EXPECT_GT(palms * 10, std::ranges::count_if(jungle, IsTree) * 7);
 }
 
+TEST(LandgenFeatures, OnlyAStandOfTheSwampGrowsOnTheSwamp)
+{
+	using features::StandGrowsOn;
+	EXPECT_TRUE(StandGrowsOn(Biome::Swamp, Biome::Swamp));
+	EXPECT_TRUE(StandGrowsOn(Biome::Swamp, Biome::Grassland));
+	EXPECT_FALSE(StandGrowsOn(Biome::DenseJungle, Biome::Swamp));
+	EXPECT_FALSE(StandGrowsOn(Biome::Grassland, Biome::Swamp));
+	EXPECT_TRUE(StandGrowsOn(Biome::DenseJungle, Biome::Grassland));
+	EXPECT_FALSE(StandGrowsOn(Biome::Beach, Biome::Sea));
+	EXPECT_FALSE(StandGrowsOn(Biome::Swamp, Biome::Sea));
+}
+
 TEST(LandgenFeatures, BurntTreesStandOnlyOnHighGroundFarFromTheTown)
 {
 	// 60 m is in the band of the burnt trees of the story, 20 m is under it
@@ -371,6 +383,43 @@ TEST(LandgenFeatures, BigForestsStandApartWithNoTreesRoundThem)
 		if (feature.kind == features::Kind::BigForest)
 		{
 			EXPECT_GE(std::hypot(feature.x - 2000.0f, feature.z - 2000.0f), 84.0f);
+		}
+	}
+}
+
+TEST(LandgenFeatures, ALandHasTheBigForestsOfTheStoryForEachSquareKilometre)
+{
+	// 400 x 400 corners are 16 km2 of land. The lands of the story have 64 big forests on 18.544 km2, so 55 here.
+	const auto countOf = [](const std::vector<features::Feature>& placed) {
+		return std::ranges::count_if(placed, [](const auto& feature) { return feature.kind == features::Kind::BigForest; });
+	};
+	EXPECT_EQ(countOf(PlaceOn(Biome::Grassland, 60.0f, 9, {}, 400)), 55);
+	// When the half of the land is too high for a big forest, the other half has all of them
+	const Grid<Biome> biomes(400, Biome::Grassland);
+	Grid<float> heights(400, 60.0f);
+	for (int x = 200; x < 400; ++x)
+	{
+		for (int z = 0; z < 400; ++z)
+		{
+			heights.At(x, z) = 200.0f;
+		}
+	}
+	const Grid<float> sea(400, 40.0f);
+	const auto keepClear = Clear(400);
+	const auto placed = features::Place({.biomes = biomes,
+	                                     .heights = heights,
+	                                     .seaDistance = sea,
+	                                     .keepClear = keepClear,
+	                                     .clearings = {},
+	                                     .townX = k_FarTown,
+	                                     .townZ = k_FarTown},
+	                                    9, {});
+	EXPECT_EQ(countOf(placed), 55);
+	for (const auto& feature : placed)
+	{
+		if (feature.kind == features::Kind::BigForest)
+		{
+			EXPECT_LT(feature.x, 2000.0f);
 		}
 	}
 }
