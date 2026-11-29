@@ -105,14 +105,15 @@ template <typename Component>
 Adder Add(Component component = {})
 {
 	return [component](ecs::Registry& registry, entt::entity thing) {
-		// A component with no values takes no value
+		// A component with no values takes no value. Two adders can give the same component (the two trees), so the
+		// second one replaces the first.
 		if constexpr (std::is_empty_v<Component>)
 		{
-			registry.Assign<Component>(thing);
+			registry.AssignOrReplace<Component>(thing);
 		}
 		else
 		{
-			registry.Assign<Component>(thing, component);
+			registry.AssignOrReplace<Component>(thing, component);
 		}
 	};
 }
