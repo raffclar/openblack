@@ -301,8 +301,9 @@ struct SiteSettings
 	/// towns of the story)
 	float nearestSea {71.9f};
 	float farthestSea {272.1f};
-	/// The centre keeps this far from a river, in corners, so that the buildings keep off its banks
-	float riverDistance {4.0f};
+	/// The centre keeps this far from a river, in corners, so that the buildings keep off its banks. It is more than the
+	/// flat radius, as for the start area, so that no stream goes through the flat ground of a town.
+	float riverDistance {7.0f};
 	/// The most rise or fall of the ground in metres from the centre to the corners of the flat ground, before the
 	/// generator makes it flat (the median of the towns of the story at 60 m)
 	float roughest {32.5f};

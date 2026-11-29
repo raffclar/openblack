@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -154,8 +155,10 @@ struct StartSettings
 [[nodiscard]] StartArea FindStartArea(const Grid<float>& heights, const Grid<float>& seaDistance,
                                       const Grid<float>& riverDistance, const StartSettings& settings);
 
-/// Flattens the start area to the mean height of its middle, and blends the ground round it into the land
-void FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings);
+/// Flattens the start area to the mean height of its middle, and blends the ground round it into the land. The corners
+/// that are not 0 in `fixed` (for example the corners of the streams) do not change.
+void FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings,
+                      std::span<const uint8_t> fixed = {});
 
 /// The time that a stage of the generator took
 struct StageTime

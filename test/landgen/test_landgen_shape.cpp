@@ -357,6 +357,34 @@ TEST(LandgenHydrology, TheBedLowerDownDoesNotCutTheHeadOfASteepStream)
 	EXPECT_GE(heights.At(6, 11), heights.At(6, 10));
 }
 
+TEST(LandgenHydrology, KeepFallingLowersTheGroundThatALaterStageLiftedUnderAStream)
+{
+	// Flat ground of altitude 30 and a stream along z = 10 from x = 15 down to x = 1. A flat circle of a town lifted
+	// three corners of the bed to altitude 50.
+	auto heights = MakeGrid(20, [](int x, int z) { return x >= 6 && x <= 8 && z >= 8 && z <= 12 ? 50.0f : 30.0f; });
+	hydrology::River stream;
+	for (int x = 15; x >= 1; --x)
+	{
+		stream.corners.push_back(static_cast<uint32_t>(heights.Index(x, 10)));
+	}
+	const Grid<float> flow(20, 1.0f);
+	const hydrology::RiverSettings settings;
+	hydrology::KeepFalling(heights, {stream}, flow, settings);
+	float previous = heights.values[stream.corners.front()];
+	for (const auto corner : stream.corners)
+	{
+		// The bed never rises downstream, and the bed that did not climb stays at its height
+		EXPECT_LE(heights.values[corner], previous);
+		previous = heights.values[corner];
+	}
+	EXPECT_FLOAT_EQ(heights.At(15, 10), 30.0f);
+	EXPECT_FLOAT_EQ(heights.At(7, 10), 30.0f);
+	// The banks of the lowered bed slope up from it, and the ground away from the stream does not change
+	EXPECT_LT(heights.At(7, 11), 50.0f);
+	EXPECT_GT(heights.At(7, 11), heights.At(7, 10));
+	EXPECT_FLOAT_EQ(heights.At(7, 13), 30.0f);
+}
+
 TEST(LandgenTerrain, ThermalErosionDoesNotMoveFixedCorners)
 {
 	auto heights = MakeGrid(16, [](int x, int /*z*/) { return x < 8 ? 100.0f : 0.0f; });
