@@ -877,8 +877,9 @@ def lines_with(log, words):
         return [line.strip() for line in file if any(word in line for word in words)]
 
 
-# The counts of the session: each 100 compares, and once more with the exact counts when the network game ends. A client
-# that skipped turns in a resume can stop up to 100 compares after its last count of the 100s.
+# The counts of the session: each 100 compares or 100 turns, and once more with the exact counts when the network game
+# ends or the run stops at its last turn. A client that skipped turns in a resume can stop up to 100 compares after its
+# last count.
 SESSION_COUNTS = re.compile(r"(?:Network game:|The network game ended \([^)]*\):) (\d+) turns compared with the server, "
                             r"(\d+) the same")
 RESUMES = re.compile(r"Back in the game at turn")
@@ -1010,6 +1011,21 @@ def differing_compares_allowed(parted_on_purpose, gap):
     if not parted_on_purpose:
         return 0
     return PURPOSEFUL_PART_COMPARES + (gap[2] if gap else 0)
+
+
+# The line of the server that tells the turns between two checksums. A server of a build for players writes 10 here with
+# no option, so a run that does not give --checksum-every follows the server.
+SERVER_CHECKSUM_INTERVAL = re.compile(r"compare the checksum of the world each (\d+) turns")
+
+
+def server_checksum_interval(server_lines, given):
+    """The turns between two checksums that the judgement uses: the interval that the server's log tells, else the one
+    that the run gave (an older server writes no line, and it checks each turn)"""
+    for line in server_lines:
+        match = SERVER_CHECKSUM_INTERVAL.search(line)
+        if match and int(match.group(1)) >= 1:
+            return int(match.group(1))
+    return max(1, given)
 
 
 def session_counts(log):
@@ -5183,7 +5199,8 @@ def main():
         # An observer that loaded the world of a running game catches up in frames of several turns, and the record keeps
         # the last turn of each frame: its session counts every turn
         # With an interval, the server checks only one turn in each interval, and the sessions compare only those turns
-        checks = expected // max(1, options.checksum_every)
+        checksum_every = server_checksum_interval(server_lines_all, options.checksum_every)
+        checks = expected // checksum_every
         enough = counts is not None and counts[0] >= checks // 2 if is_observer else len(compared) >= checks // 2
         # With no checksum line for each turn in the server's log (the Linux server), the session counts and the server's
         # summary of the slot are the compare
@@ -5219,7 +5236,7 @@ def main():
         same = (not different and enough and counts is not None
                 and (counts[0] - counts[1] <= allowed_differing)
                 and (left or kicked_observer or stopped_for_rejoin
-                     or counts[0] >= (expected - away_gap) // max(1, options.checksum_every) - 100)
+                     or counts[0] >= (expected - away_gap) // checksum_every - 100)
                 and bool(recovered or not parted_on_purpose))
         if by_session is not None and not stopped_for_rejoin:
             same = same and by_session["ok"]
