@@ -108,6 +108,10 @@ struct Settings
 	/// whose fairness at the end is farthest inside the ranges. Each arrangement that it tries has the start of one
 	/// player at this distance in metres or more from the start of that player in each arrangement before it.
 	uint32_t tries {3};
+	/// When no land of these tries is inside the ranges, the generator tries the next arrangements until one land is
+	/// inside the ranges. It makes the rest of the land for this many arrangements at the most, then it keeps the
+	/// fairest land.
+	uint32_t mostTries {8};
 	float arrangementGap {150.0f};
 };
 
