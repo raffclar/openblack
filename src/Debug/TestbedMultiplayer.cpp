@@ -51,6 +51,7 @@ namespace
 {
 
 constexpr int64_t k_PlayerId = 7;
+constexpr int64_t k_BobId = 3;
 /// The other gods in the big room; the player is the last of its 32 gods
 constexpr int64_t k_BigRoomOthers = 31;
 /// The time limit of the game of the demonstration server that picks winning conditions, in minutes
@@ -244,11 +245,21 @@ public:
 		                                          .role = std::string(game_socket::RoleName(role))},
 		          .error = {}});
 	}
-	void SendChatLine(std::string channel, std::string text, LobbyCallback<LobbyDone> callback) override
+	void SendChatLine(std::string channel, std::string text, std::optional<int64_t> to,
+	                  LobbyCallback<LobbyDone> callback) override
 	{
 		// The line comes back on the channel, as the lobby sends it to everyone in the room
-		_pending.push_back(channel == lobby_api::k_LobbyChannel ? Line(k_PlayerId, "Alice", text, channel)
-		                                                        : Line(k_PlayerId, "Alice", text));
+		if (!to.has_value())
+		{
+			_pending.push_back(channel == lobby_api::k_LobbyChannel ? Line(k_PlayerId, "Alice", text, channel)
+			                                                        : Line(k_PlayerId, "Alice", text));
+		}
+		// A private line comes back only to the sender. Bob answers a private line with a private line.
+		else if (*to == k_BobId)
+		{
+			_pending.push_back(Line(k_PlayerId, "Alice", text, channel, AccountName(k_BobId, "Bob")));
+			_pending.push_back(Line(k_BobId, "Bob", "This line is only for you.", channel, AccountName(k_PlayerId, "Alice")));
+		}
 		callback({.value = LobbyDone {}, .error = {}});
 	}
 	void UseClan(std::string, std::optional<int64_t> clanId, LobbyCallback<lobby_api::UsedClan> callback) override
@@ -379,13 +390,19 @@ public:
 private:
 	static std::string ClanName(int64_t clanId) { return clanId == 4 ? "The Clan" : "Other Clan"; }
 
+	/// The "to" member of a private line, with a comma after it
+	static std::string AccountName(int64_t id, const std::string& name)
+	{
+		return R"("to":{"id":)" + std::to_string(id) + R"(,"name":")" + name + R"("},)";
+	}
+
 	lobby_api::PushEvent Line(int64_t id, const std::string& name, const std::string& text,
-	                          const std::string& channel = "server-w1")
+	                          const std::string& channel = "server-w1", const std::string& to = {})
 	{
 		// The text goes through the JSON writer, which escapes it: {"text":"..."} loses its first brace here
 		const auto textMember = lobby_api::ToJson(lobby_api::ChatLineRequest {.text = text}).substr(1);
 		const std::string data = R"({"channel":")" + channel + R"(","from":{"id":)" + std::to_string(id) + R"(,"name":")" +
-		                         name + R"("},)" + textMember;
+		                         name + R"("},)" + to + textMember;
 		return {.seq = ++_seq, .type = std::string(lobby_api::events::k_ChatLine), .time = {}, .data = data};
 	}
 
@@ -921,6 +938,18 @@ void Finish(MultiplayerFrontEnd& frontEnd, DemoServices& demo)
 		// The player says a line, which shows at once
 		frontEnd.SendChat(u"Hi, all!");
 		break;
+	case Stage::RoomPrivateChat:
+	{
+		// The player picks Bob and sends a private line. Bob answers with a private line to the player.
+		const auto seats = frontEnd.GetSeats();
+		const auto bob = std::ranges::find(seats, k_BobId, [](const auto& seat) { return seat.account.id; });
+		if (bob != seats.end())
+		{
+			frontEnd.ShowSeat(static_cast<size_t>(bob - seats.begin()));
+		}
+		frontEnd.SendChat(u"Only for you, Bob.");
+		break;
+	}
 	case Stage::LanRoomChat:
 		// The room's game server sends a line of the host
 		demo.sockets.ServerSends(game_socket::RoomChat {.from = "Ian", .text = "Hello from the office!"});

@@ -1273,13 +1273,32 @@ void MultiplayerFrontEnd::SendChat(std::u16string_view text)
 	{
 		return;
 	}
-	// On the internet the game shows its own line at once and the lobby sends it to the other players. The lobby
-	// sends the line back to the sender too, and the game leaves that copy out
+	// On the internet the game shows its own line at once and the lobby sends it to the other players. A picked
+	// player gets a private line, as on the local network. The lobby sends the line back to the sender too, and the
+	// game leaves that copy out
 	if (_flow.kind == LobbyKind::Internet && _services.lobby != nullptr)
 	{
-		_chat.push_back(OwnChatLine(GetPlayerName(), line));
-		_services.lobby->SendChatLine(ChannelOf(_room->id), ToUtf8(line),
-		                              [](ecs::systems::LobbyResult<ecs::systems::LobbyDone>&&) {});
+		const auto own = GetPlayerName();
+		const auto names = SeatNames();
+		const auto picked = _pickedName.has_value() ? std::optional(ToUtf16(*_pickedName)) : std::nullopt;
+		const auto plan = PlanRoomChat(
+		    names, own, picked.has_value() ? std::optional<std::u16string_view>(*picked) : std::nullopt, std::nullopt);
+		if (plan.ownLine)
+		{
+			_chat.push_back(OwnChatLine(own, line));
+		}
+		for (const auto& send : plan.sends)
+		{
+			std::optional<int64_t> to;
+			if (!send.to.empty())
+			{
+				const auto seat = std::ranges::find_if(
+				    _seats, [&send](const Seat& s) { return SameChatName(ToUtf16(s.account.name), send.to); });
+				to = seat != _seats.end() ? std::optional(seat->account.id) : std::nullopt;
+			}
+			_services.lobby->SendChatLine(ChannelOf(_room->id), ToUtf8(line), to,
+			                              [](ecs::systems::LobbyResult<ecs::systems::LobbyDone>&&) {});
+		}
 	}
 	// On the local network the room's game server sends the line to the other players, as the host's lobby does. A
 	// picked player gets a private line. The game shows its own line at once.
@@ -1320,14 +1339,21 @@ void MultiplayerFrontEnd::HandleEvent(const lobby_api::PushEvent& event)
 			return;
 		}
 		const auto account = _services.lobby != nullptr ? _services.lobby->GetAccount() : std::nullopt;
-		// The game showed its own line when the player sent it
+		// The game showed its own line when the player sent it. A private line to the player self shows a second time
+		// as an own line, as on the local network.
 		if (account.has_value() && account->id == line->from.id)
 		{
+			if (line->to.has_value() && line->to->id == account->id)
+			{
+				_chat.push_back(OwnChatLine(ToUtf16(line->from.name), ClampChat(ToUtf16(line->text))));
+			}
 			return;
 		}
 		const auto seat = std::ranges::find(_seats, line->from.id, [](const Seat& s) { return s.account.id; });
 		const auto god = seat != _seats.end() ? std::optional(seat->god) : std::nullopt;
-		_chat.push_back(ReceivedChatLine(ToUtf16(line->from.name), ClampChat(ToUtf16(line->text)), ChatPrivacy::Public, god));
+		// A line with one player in "to" is a private line
+		const auto privacy = line->to.has_value() ? ChatPrivacy::Private : ChatPrivacy::Public;
+		_chat.push_back(ReceivedChatLine(ToUtf16(line->from.name), ClampChat(ToUtf16(line->text)), privacy, god));
 		// The log keeps neither the words nor the name of the player, because the log goes with the error reports
 		if (auto logger = spdlog::get("game"))
 		{

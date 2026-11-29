@@ -1122,7 +1122,8 @@ void LobbyClientSystem::RequestJoinTicket(std::string serverId, game_socket::Rol
 	});
 }
 
-void LobbyClientSystem::SendChatLine(std::string channel, std::string text, LobbyCallback<LobbyDone> callback)
+void LobbyClientSystem::SendChatLine(std::string channel, std::string text, std::optional<int64_t> to,
+                                     LobbyCallback<LobbyDone> callback)
 {
 	if (!_config.has_value())
 	{
@@ -1139,7 +1140,7 @@ void LobbyClientSystem::SendChatLine(std::string channel, std::string text, Lobb
 	    .method = HttpMethod::Post,
 	    .path = fmt::format("/chat/channels/{}/messages", channel),
 	    .headers = {{"Content-Type", std::string(k_JsonType)}, {"Accept", std::string(k_JsonType)}},
-	    .body = BytesOf(lobby_api::ToJson(lobby_api::ChatLineRequest {.text = std::move(text)})),
+	    .body = BytesOf(lobby_api::ToJson(lobby_api::ChatLineRequest {.text = std::move(text), .to = to})),
 	    .done =
 	        [callback = std::move(callback)](HttpResponse&& response) {
 		        if (auto error = LobbyErrorOf(response); error.kind != LobbyErrorKind::None)

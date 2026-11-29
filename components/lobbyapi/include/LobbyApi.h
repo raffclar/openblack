@@ -809,6 +809,8 @@ struct ChatLineRequest
 {
 	/// "text"
 	std::string text;
+	/// "to": the account of the one player of the room that gets a private line. None for a line to all.
+	std::optional<int64_t> to;
 };
 
 /// The data of "chat.line": {"channel": "...", "from": {"id": n, "name": "..."}, "text": "..."}
@@ -822,6 +824,8 @@ struct ChatLine
 	std::string text;
 	/// "staff": true for a line of a confirmed staff account, false when it is missing
 	bool staff {false};
+	/// "to": the one player that gets a private line. None for a line to all.
+	std::optional<AccountRef> to;
 };
 
 /// A line of "history" in "subscribed": {"seq": n, "time": "...", "from": {...}, "text": "...", "staff": true}
