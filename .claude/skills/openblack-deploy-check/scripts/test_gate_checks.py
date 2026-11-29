@@ -97,6 +97,25 @@ class ServerTest(unittest.TestCase):
         server = server.replace("300 the same, first different none", "299 the same, first different 7")
         self.assertFalse(gate_checks.lockstep_check(server, self.CLIENT, 300)[0])
 
+    INTERVAL = "[game] [info] The server and the clients compare the checksum of the world each 10 turns\n"
+
+    def test_lockstep_with_an_interval_of_10_turns(self):
+        server = self.INTERVAL + self.SERVER.replace("300 checksums compared, 300 the same",
+                                                     "30 checksums compared, 30 the same")
+        client = self.CLIENT.replace("300 turns compared with the server, 300 the same",
+                                     "30 turns compared with the server, 30 the same")
+        self.assertTrue(gate_checks.lockstep_check(server, client, 300)[0])
+        self.assertFalse(gate_checks.lockstep_check(server, self.CLIENT.replace("300", "29"), 300)[0])
+        short = self.INTERVAL + self.SERVER.replace("300 checksums compared, 300 the same",
+                                                    "29 checksums compared, 29 the same")
+        self.assertFalse(gate_checks.lockstep_check(short, client, 300)[0])
+
+    def test_lockstep_without_an_interval_line_needs_every_turn(self):
+        server = self.SERVER.replace("300 checksums compared, 300 the same", "30 checksums compared, 30 the same")
+        client = self.CLIENT.replace("300 turns compared with the server, 300 the same",
+                                     "30 turns compared with the server, 30 the same")
+        self.assertFalse(gate_checks.lockstep_check(server, client, 300)[0])
+
     def test_lockstep_fails_on_a_part(self):
         server = self.SERVER.replace("300 the same, first different none, 0 resumes",
                                      "0 the same, first different 1, 3 resumes")
