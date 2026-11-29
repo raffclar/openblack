@@ -806,12 +806,17 @@ def world_state_turns(text):
     return [int(item) for item in items]
 
 
-def world_states_against_server(server_folder, client_folder, turns):
+def world_states_against_server(server_folder, client_folders, turns):
     """Compares the synced parts of the world state of a client with the world state of the server at each turn
-    (save_diff.compare_synced). A turn whose world state one of them did not write is not the same."""
+    (save_diff.compare_synced). The client's world state of a turn comes from the first of client_folders (one folder,
+    or a list of folders) that has it. A turn whose world state one of them did not write is not the same."""
+    if isinstance(client_folders, str):
+        client_folders = [client_folders]
     results = []
     for turn in turns:
         name = f"world-{turn}.obsav"
+        client_folder = next((folder for folder in client_folders
+                              if os.path.exists(os.path.join(folder, WORLD_STATES_FOLDER, name))), client_folders[-1])
         paths = [os.path.join(folder, WORLD_STATES_FOLDER, name) for folder in (server_folder, client_folder)]
         missing = [who for who, path in zip(("server", "client"), paths) if not os.path.exists(path)
                    or not os.path.exists(os.path.splitext(path)[0] + ".json")]
@@ -5471,7 +5476,10 @@ def main():
     if state_turns:
         summary["world_states"] = {}
         for index, client_dir in enumerate(client_dirs):
-            states = world_states_against_server(server_dir, client_dir, state_turns)
+            # With --rejoin-second-at, the new process of the second client plays the turns after the stop in its own
+            # folder, thus that folder has the later world states
+            folders = [back_dir, client_dir] if options.rejoin_second_at is not None and index == 1 else [client_dir]
+            states = world_states_against_server(server_dir, folders, state_turns)
             summary["world_states"][str(index + 1)] = states
             for result in states["turns"]:
                 print(f"world state of turn {result['turn']}, client {index + 1}: "
