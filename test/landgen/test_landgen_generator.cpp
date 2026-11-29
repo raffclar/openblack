@@ -25,7 +25,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x56FE0C69916BEEF4ull;
+constexpr uint64_t k_SmallLandHash = 0x7C912AAD70CF2B19ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -1265,6 +1265,9 @@ TEST(LandgenGenerator, TheLakesOfTheHighGroundHaveTheirLevelsInHeightUnits)
 	{
 		auto settings = SmallSettings(seed);
 		settings.heightKnee = 8.0f;
+		// The low knee makes the hills very high, so each rim is a wall. This test does not check the rims.
+		settings.highLakes.highestRim = 0.0f;
+		settings.highLakes.steepestRim = 0.0f;
 		const auto land = Generate(settings);
 		const float kneeUnits = land.heightCurve.UnitsOf(land.heightCurve.knee);
 		for (const auto& lake : land.highLakes)

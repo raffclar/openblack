@@ -218,6 +218,28 @@ TEST(LandgenLakes, AWallFarFromTheWaterDoesNotChangeTheLake)
 	EXPECT_EQ(lakes::Find(heights, k_SeaLevel, {}).size(), 1u);
 }
 
+TEST(LandgenLakes, AJoinedLakeWhoseRimIsAWallKeepsTheGroundOfItsBasins)
+{
+	// The two bowls of the join test, and a ridge 20 over the higher bowl. Each bowl alone keeps its lake. The joined
+	// lake is half a unit lower, so the ridge is a wall for it.
+	auto heights = Plateau(40.0f);
+	for (int x = 29; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			heights.At(x, z) = x >= 46 ? 60.5f : 40.5f;
+		}
+	}
+	Bowl(heights, 20.0f, 32.0f, 8.0f, 5.0f);
+	Bowl(heights, 37.0f, 32.0f, 7.0f, 5.0f);
+	const auto before = heights;
+	lakes::Settings settings;
+	settings.highestRim = 20.5f;
+	EXPECT_TRUE(lakes::Find(heights, k_SeaLevel, settings).empty());
+	// The bed of the higher bowl does not stay down as a dry hole
+	EXPECT_EQ(heights.values, before.values);
+}
+
 TEST(LandgenLakes, LandAtTheSeaLevelHoldsNoLake)
 {
 	auto heights = Plateau(k_SeaLevel);

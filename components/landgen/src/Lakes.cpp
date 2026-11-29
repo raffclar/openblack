@@ -342,10 +342,13 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 	                   .rim = std::vector<int32_t>(count, -1),
 	                   .reach = std::vector<float>(count, 0.0f),
 	                   .stamp = 0};
+	// The heights before a join lowers a bed. A basin that becomes dry gets these heights back, so that no dry hole stays.
+	const auto ground = heights.values;
 	for (size_t round = 0; round <= candidates.size(); ++round)
 	{
 		for (auto& candidate : candidates)
 		{
+			const bool wasDry = candidate.dry;
 			FillCandidate(candidate, heights, settings, mark, stamp++);
 			KeepDry(candidate, heights, dry, settings, mark, stamp);
 			// A basin in a wall of rock stays dry, as the lakes of the vanilla lands lie in low ground
@@ -354,6 +357,13 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 				candidate.dry = true;
 				candidate.water.clear();
 				candidate.region.clear();
+			}
+			if (candidate.dry && !wasDry)
+			{
+				for (const auto corner : candidate.seeds)
+				{
+					heights.values[corner] = ground[corner];
+				}
 			}
 		}
 		std::vector<size_t> parents(candidates.size());
