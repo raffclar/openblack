@@ -20,6 +20,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <type_traits>
 #include <unordered_map>
@@ -129,8 +130,8 @@ public:
 	template <typename... Args>
 	[[maybe_unused]] decltype(auto) Load(entt::id_type identifier, Args&&... args)
 	{
-		// One registered already is loaded as it was registered, once
-		Resolve(identifier);
+		// One registered already is loaded as it was registered, once. A streamed resource loads here too.
+		Resolve(identifier, Wait::Always);
 		return _resourceCache.load(identifier, std::forward<Args>(args)...);
 	}
 
@@ -208,17 +209,38 @@ public:
 		return true;
 	}
 
-	/// Asks for every registered resource to be loaded on the loading threads, except the held resources
+	/// Lets a registered resource arrive after the time that it is first asked for. Until the loading threads load it,
+	/// each question gets the stand-in and asks the threads for it. A question never waits for it, and Load does. The
+	/// resource counts as held (see Hold), and LoadingCount does not count it. PrefetchAll asks for it after the other
+	/// resources. A cache with no loading threads never loads it. False when the id is not registered or is loaded
+	/// already, or when the stand-in is null.
+	bool Stream(entt::id_type identifier, Pointer standIn)
+	{
+		const auto it = _deferred.find(identifier);
+		if (it == _deferred.end() || standIn == nullptr)
+		{
+			return false;
+		}
+		it->second.held = true;
+		it->second.standIn = std::move(standIn);
+		return true;
+	}
+
+	/// Asks for every registered resource to be loaded on the loading threads, except the held resources. The streamed
+	/// resources (see Stream) come after the others.
 	void PrefetchAll()
 	{
+		std::vector<entt::id_type> streamed;
 		for (auto& [identifier, deferred] : _deferred)
 		{
-			if (!deferred.wanted && !deferred.held)
+			if (deferred.wanted || (deferred.held && deferred.standIn == nullptr))
 			{
-				deferred.wanted = true;
-				_wanted.push_back(identifier);
+				continue;
 			}
+			deferred.wanted = true;
+			(deferred.standIn != nullptr ? streamed : _wanted).push_back(identifier);
 		}
+		_wanted.insert(_wanted.end(), streamed.begin(), streamed.end());
 	}
 
 	/// Hands the prefetched resources to the loading threads in the order they were asked for, until about `budget`
@@ -226,6 +248,7 @@ public:
 	size_t StartLoads(LoadQueue& queue, size_t budget)
 	{
 		_queue = &queue;
+		PrefetchAsked();
 		size_t started = 0;
 		size_t next = 0;
 		for (; next < _wanted.size() && (started == 0 || started < budget); ++next)
@@ -238,7 +261,7 @@ public:
 			auto job = std::make_shared<detail::LoadJob<ResourceType>>(std::move(it->second.load));
 			it->second.job = job;
 			const auto bytes = std::max<size_t>(it->second.bytes, 1);
-			_running.push_back({.identifier = it->first, .bytes = bytes});
+			_running.push_back({.identifier = it->first, .bytes = bytes, .streamed = it->second.standIn != nullptr});
 			_runningBytes += bytes;
 			queue.Submit([job] { job->Run(); });
 			started += bytes;
@@ -260,7 +283,7 @@ public:
 				{
 					return false;
 				}
-				Resolve(running.identifier);
+				Resolve(running.identifier, Wait::Always);
 				++collected;
 			}
 			_runningBytes -= running.bytes;
@@ -281,21 +304,44 @@ public:
 		return static_cast<size_t>(std::ranges::count_if(_deferred, [](const auto& entry) { return entry.second.held; }));
 	}
 
-	/// How many prefetched resources are waiting for a loading thread or on one
-	[[nodiscard]] size_t LoadingCount() const { return _wanted.size() + _running.size(); }
+	/// How many prefetched resources are waiting for a loading thread or on one. The streamed resources (see Stream) are
+	/// not in the count, so that nothing waits for them.
+	[[nodiscard]] size_t LoadingCount() const
+	{
+		const auto streamed = [this](entt::id_type identifier) {
+			const auto it = _deferred.find(identifier);
+			return it != _deferred.end() && it->second.standIn != nullptr;
+		};
+		return static_cast<size_t>(std::ranges::count_if(_wanted, std::not_fn(streamed)) +
+		                           std::ranges::count(_running, false, &Running::streamed));
+	}
+
+	/// How many streamed resources (see Stream) are not loaded yet
+	[[nodiscard]] size_t StreamingCount() const
+	{
+		return static_cast<size_t>(
+		    std::ranges::count_if(_deferred, [](const auto& entry) { return entry.second.standIn != nullptr; }));
+	}
 
 	/// About how many bytes the resources handed to the loading threads and not collected yet read
 	[[nodiscard]] size_t LoadingBytes() const { return _runningBytes; }
 
-	[[nodiscard]] decltype(auto) Handle(entt::id_type identifier)
+	/// The resource, or the stand-in of a streamed resource that is not loaded yet (see Stream)
+	[[nodiscard]] entt::resource<ResourceType> Handle(entt::id_type identifier)
 	{
-		Resolve(identifier);
+		if (auto standIn = Resolve(identifier))
+		{
+			return entt::resource<ResourceType> {std::move(standIn)};
+		}
 		return _resourceCache[identifier];
 	}
 
-	[[nodiscard]] decltype(auto) Handle(entt::id_type identifier) const
+	[[nodiscard]] entt::resource<const ResourceType> Handle(entt::id_type identifier) const
 	{
-		Resolve(identifier);
+		if (auto standIn = Resolve(identifier))
+		{
+			return entt::resource<const ResourceType> {std::move(standIn)};
+		}
 		return std::as_const(_resourceCache)[identifier];
 	}
 
@@ -336,10 +382,14 @@ public:
 		return pending.size();
 	}
 
-	/// The resource, or null when there is none of the id: one lookup, for what runs for every draw
+	/// The resource, or null when there is none of the id: one lookup, for what runs for every draw. A streamed resource
+	/// that is not loaded yet gives its stand-in (see Stream).
 	[[nodiscard]] const ResourceType* Find(entt::id_type identifier) const
 	{
-		Resolve(identifier);
+		if (const auto standIn = Resolve(identifier))
+		{
+			return standIn.get();
+		}
 		const auto resource = std::as_const(_resourceCache)[identifier];
 		return resource ? &*resource : nullptr;
 	}
@@ -376,6 +426,10 @@ public:
 
 	void Clear()
 	{
+		{
+			const std::scoped_lock lock(_askedMutex);
+			_asked.clear();
+		}
 		_wanted.clear();
 		_running.clear();
 		_runningBytes = 0;
@@ -407,6 +461,16 @@ private:
 	{
 		entt::id_type identifier;
 		size_t bytes;
+		/// A streamed resource (see Stream)
+		bool streamed;
+	};
+
+	/// When a question for a registered resource that is not loaded waits for the load
+	enum class Wait : uint8_t
+	{
+		/// Not for a streamed resource, which gives its stand-in
+		ExceptStreamed,
+		Always,
 	};
 
 	struct Deferred
@@ -418,20 +482,44 @@ private:
 		bool wanted {false};
 		/// Set when PrefetchAll must not ask for it
 		bool held {false};
+		/// What a question gets until a streamed resource is loaded (see Stream), else null
+		Pointer standIn;
 	};
 
+	/// Asks the loading threads for the streamed resources that questions found not loaded since the last call. The
+	/// questions can come from other threads of the draw, so they only add to a list.
+	void PrefetchAsked()
+	{
+		std::vector<entt::id_type> asked;
+		{
+			const std::scoped_lock lock(_askedMutex);
+			asked.swap(_asked);
+		}
+		std::ranges::for_each(asked, [this](entt::id_type identifier) { Prefetch(identifier); });
+	}
+
 	/// Loads a registered resource that isn't loaded yet: waits for its loading thread, or loads it here when no thread
-	/// has started it. One that fails to load is logged and left out.
-	void Resolve(entt::id_type identifier) const
+	/// has started it. One that fails to load is logged and left out. A streamed resource does not load here unless the
+	/// wait is Always: the question gets its stand-in, and the loading threads get a request for it.
+	Pointer Resolve(entt::id_type identifier, Wait wait = Wait::ExceptStreamed) const
 	{
 		if (_deferred.empty() || _resourceCache.contains(identifier))
 		{
-			return;
+			return nullptr;
 		}
 		const auto it = _deferred.find(identifier);
 		if (it == _deferred.end())
 		{
-			return;
+			return nullptr;
+		}
+		if (it->second.standIn != nullptr && wait == Wait::ExceptStreamed)
+		{
+			if (!it->second.wanted)
+			{
+				const std::scoped_lock lock(_askedMutex);
+				_asked.push_back(identifier);
+			}
+			return it->second.standIn;
 		}
 		if (_loadBlocks > 0)
 		{
@@ -442,7 +530,7 @@ private:
 					logger->error("The draw asked for resource {}, which is not loaded. The fill must load it.", identifier);
 				}
 			}
-			return;
+			return nullptr;
 		}
 		auto job = it->second.job ? std::move(it->second.job)
 		                          : std::make_shared<detail::LoadJob<ResourceType>>(std::move(it->second.load));
@@ -468,6 +556,7 @@ private:
 				logger->error("Unable to load resource {}: {}", identifier, error.what());
 			}
 		}
+		return nullptr;
 	}
 
 	// Loading on first use fills the cache from what only reads it
@@ -484,5 +573,8 @@ private:
 	uint32_t _loadBlocks {0};
 	/// The resources that a question asked for while the loads were blocked, logged once each
 	mutable std::unordered_set<entt::id_type> _missedWhileBlocked;
+	/// The streamed resources that questions found not loaded, for the next StartLoads (see PrefetchAsked)
+	mutable std::vector<entt::id_type> _asked;
+	mutable std::mutex _askedMutex;
 };
 } // namespace openblack::resources

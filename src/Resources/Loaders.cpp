@@ -507,9 +507,8 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromBufferTag, const st
 		return texture;
 	}
 	// The small grey images that the game also reads itself keep their texels as the file has them
-	constexpr uint16_t k_LargestKeptSide = 64;
 	std::vector<uint8_t> kept;
-	if (channels == 1 && side <= k_LargestKeptSide)
+	if (channels == 1 && side <= streamed_art::k_LargestKeptSide)
 	{
 		kept.assign(data.begin(), data.end());
 	}
@@ -522,6 +521,22 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromBufferTag, const st
 	}
 	const auto texels = RawTexels(std::move(data), channels, depth);
 	texture->Create(side, side, 1, format, graphics::Wrapping::Repeat, graphics::Filter::Linear,
+	                Locator::graphicsDevice::value().Copy(texels.data(), static_cast<uint32_t>(texels.size())));
+	return texture;
+}
+
+Texture2DLoader::result_type Texture2DLoader::operator()(StandInTag, streamed_art::TextureKind kind) const
+{
+	auto texture =
+	    std::make_shared<graphics::Texture2D>(kind == streamed_art::TextureKind::Colour ? "StandInColour" : "StandInAlpha");
+	constexpr auto k_Side = streamed_art::k_StandInSide;
+	if (KeepsDataOnly())
+	{
+		texture->Describe(k_Side, k_Side, 1, graphics::TextureFormat::RGBA8);
+		return texture;
+	}
+	const auto texels = streamed_art::StandInTexels(kind);
+	texture->Create(k_Side, k_Side, 1, graphics::TextureFormat::RGBA8, graphics::Wrapping::Repeat, graphics::Filter::Linear,
 	                Locator::graphicsDevice::value().Copy(texels.data(), static_cast<uint32_t>(texels.size())));
 	return texture;
 }
