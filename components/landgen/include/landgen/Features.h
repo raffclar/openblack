@@ -129,8 +129,9 @@ struct Settings
 	float stackSpacing {12.0f};
 	/// The distance between the points where a stand of trees can start, in corners
 	float standSpacing {4.0f};
-	/// The distance between the points where a big forest can be, in corners
-	float bigForestSpacing {20.0f};
+	/// The distance between the points where a big forest can be, in corners. The points are close, so that a land with
+	/// little ground that suits a big forest still gets its number of big forests.
+	float bigForestSpacing {10.0f};
 	/// The most features on the land, so that the game keeps its frame rate. The big forests are not in this count.
 	size_t most {12000};
 	/// How many more stands of trees the land has than the generator usually gives, for tests of the frame rate. At 1,
@@ -197,6 +198,11 @@ struct Spot
 /// the height, the slope, the distance from the sea and the distance from a town where almost all trees of the kind
 /// stand.
 [[nodiscard]] bool Suits(Tree tree, const Spot& spot);
+
+/// Whether a stand that starts in one biome puts a tree on the ground of a biome. On the two lands of the story with
+/// wet ground, the groups of trees stay off the wet ground. Thus only a stand that starts in the swamp grows on the
+/// swamp, and no stand grows on the sea.
+[[nodiscard]] bool StandGrowsOn(biomes::Biome start, biomes::Biome ground);
 
 /// For each biome, how many times more often a stand starts: the free ground of the biome divided by its free ground
 /// where one of its main kinds can grow (Suits: the height, the slope, and the distances from the sea and the towns).
