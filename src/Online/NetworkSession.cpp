@@ -23,6 +23,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include "Online/CompareLogRule.h"
 #include "Online/EditorWorldUpload.h"
 #include "Online/GameDataPrint.h"
 #include "Online/JoinRetryRule.h"
@@ -38,9 +39,6 @@ namespace
 
 /// The checksums that the client keeps for a compare, by turn
 constexpr uint32_t k_KeptChecksums = 600;
-/// The client writes a line of the compares to the log after this many turns
-constexpr uint32_t k_CompareLogEvery = 100;
-
 /// The build id that a server gave, for the log: at most 64 characters. Each character that the log cannot show becomes
 /// '?'.
 [[nodiscard]] std::string Printable(std::string_view build)
@@ -1674,8 +1672,9 @@ void NetworkSession::Compare(uint32_t turn)
 			break;
 		}
 	}
-	if (_compares.compared % k_CompareLogEvery == 0)
+	if (compare_log::ShouldWrite(_compares.compared, turn, _countsLoggedTurn))
 	{
+		_countsLoggedTurn = turn;
 		_log->Write(spdlog::level::info, fmt::format("Network game: {} turns compared with the server, {} the same",
 		                                             _compares.compared, _compares.same));
 	}

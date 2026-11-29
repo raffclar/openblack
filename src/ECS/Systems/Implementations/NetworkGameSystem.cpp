@@ -189,6 +189,17 @@ NetworkGameSystem::~NetworkGameSystem()
 	Detach();
 }
 
+void NetworkGameSystem::LogCompareCounts(std::string_view reason)
+{
+	if (!_session || !_started)
+	{
+		return;
+	}
+	const auto& compares = _session->GetCompares();
+	_log->Info(fmt::format("The network game ended ({}): {} turns compared with the server, {} the same, {} resumes", reason,
+	                       compares.compared, compares.same, _session->Resumes()));
+}
+
 void NetworkGameSystem::FinishDesyncs()
 {
 	if (!_desyncs)

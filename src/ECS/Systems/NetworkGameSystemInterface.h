@@ -159,6 +159,10 @@ public:
 	[[nodiscard]] virtual std::vector<std::string> TakeTimeNotices() { return {}; }
 	/// Writes a line to the connection log of the network games, such as a step of the request of a ticket
 	virtual void LogConnection(std::string_view /*text*/) {}
+	/// Writes the counts of the compares with the server to the log, with the reason that the caller gives. A run of the
+	/// tools that stops at its last turn calls it, because its session does not end and the counts of each 100 turns can
+	/// miss the last turns.
+	virtual void LogCompareCounts(std::string_view /*reason*/) {}
 	/// The text of the "Copy diagnostics" report: the build, the renderer, the state of the session and the last lines of
 	/// the connection log. It holds no ticket, password or secret.
 	[[nodiscard]] virtual std::string DiagnosticsReport() const { return {}; }
