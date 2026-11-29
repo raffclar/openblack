@@ -925,7 +925,8 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 	uint32_t lastSegment = 0;
 	const auto drawnHand = DrawnHand();
 	// The walk makes no component, so the stores of the components stay the same for all of it
-	const openblack::ecs::drawn_place::DrawnPlaces drawnPlaces(registry);
+	const openblack::ecs::drawn_place::DrawnPlaces drawnPlaces(registry,
+	                                                           openblack::ecs::drawn_place::DrawnPlaces::ForManyThings {});
 	const openblack::ecs::ComponentLookup<VillagerPose> villagerPoses(registry);
 	const openblack::ecs::ComponentLookup<HighDetail> highDetails(registry);
 	const openblack::ecs::ComponentLookup<ScaffoldDrawnScale> drawnScales(registry);
@@ -2341,7 +2342,8 @@ bool RenderingSystem::UploadTreeInstances(bool drawBoundingBox)
 	// Each tree as it is drawn this frame, gathered first, then laid out by mesh and detail
 	_placedTrees.clear();
 	// The walk makes no component, so the stores of the components stay the same for all of it
-	const openblack::ecs::drawn_place::DrawnPlaces drawnPlaces(registry);
+	const openblack::ecs::drawn_place::DrawnPlaces drawnPlaces(registry,
+	                                                           openblack::ecs::drawn_place::DrawnPlaces::ForManyThings {});
 	const openblack::ecs::object_detail::Stores detailStores(registry);
 	const openblack::ecs::systems::DrawnStores drawnStores(registry);
 	const openblack::ecs::ComponentLookups<PhysicsDrawPose, SnowLevel, ShownRoots, InPhysics, InHand, HeldByCreature,
