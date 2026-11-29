@@ -32,6 +32,7 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerDeath.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PuzzleTotemRules.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
@@ -105,10 +106,9 @@ bool MayMoveTotem(const ecs::Registry& registry, entt::entity totem, entt::entit
 		return false;
 	}
 	const auto player = *watcher;
-	bool heartBuilt = false;
-	registry.Each<const Temple>([&registry, player, &heartBuilt](entt::entity heart, const Temple& standing) {
-		heartBuilt = heartBuilt || (standing.owner == player && Built(registry, heart));
-	});
+	// The heart of the own temple of the player stands built
+	const auto heart = ecs::own_temple::Of(registry, player);
+	const bool heartBuilt = heart != entt::null && Built(registry, heart);
 	// The totem stands built when its town centre stands built
 	const bool works = ecs::village_totem::Functional(Built(registry, registry.Get<const VillageTotem>(totem).townCentre),
 	                                                  LifeOf(registry, totem));

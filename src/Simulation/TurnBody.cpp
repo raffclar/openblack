@@ -44,6 +44,7 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/CreatureCarried.h"
 #include "ECS/Map.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/RealWeatherLand.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptSpotVisuals.h"
@@ -606,13 +607,8 @@ namespace
 void StartTempleLoss(PlayerNames player)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	std::optional<entt::entity> temple;
-	registry.Each<const ecs::components::Temple>([&temple, player](entt::entity entity, const ecs::components::Temple& each) {
-		if (each.owner == player && !temple.has_value())
-		{
-			temple = entity;
-		}
-	});
+	const auto own = ecs::own_temple::Of(registry, player);
+	const auto temple = own != entt::null ? std::optional(own) : std::nullopt;
 	if (temple.has_value())
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Test: the temple of player {} starts its destruction at turn {}",

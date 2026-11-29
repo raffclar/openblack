@@ -18,6 +18,7 @@
 #include "ECS/Components/Temple.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/LeaverHand.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/ComputerPlayerSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
@@ -31,10 +32,8 @@ namespace
 {
 bool HasCitadel(PlayerNames player)
 {
-	bool citadel = false;
-	Locator::entitiesRegistry::value().Each<const components::Temple>(
-	    [&citadel, player](const components::Temple& building) { citadel = citadel || building.owner == player; });
-	return citadel;
+	// The own temple of the player
+	return own_temple::Of(Locator::entitiesRegistry::value(), player) != entt::null;
 }
 } // namespace
 
