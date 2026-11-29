@@ -1923,6 +1923,8 @@ set_tests_properties(
 )
 openblack_setup_and_add_test(test_land_footprint_rules test_land_footprint_rules.cpp)
 openblack_setup_and_add_test(test_land_repaint_rules test_land_repaint_rules.cpp)
+openblack_setup_and_add_test(test_finished_buildings test_finished_buildings.cpp)
+openblack_setup_and_add_test(test_land_texture_loss graphics/test_land_texture_loss.cpp)
 openblack_setup_and_add_test(test_script_real_time test_script_real_time.cpp)
 target_link_libraries(test_land_vertex PRIVATE lnd)
 openblack_setup_and_add_test(test_list_order test_list_order.cpp)
@@ -2033,6 +2035,7 @@ openblack_setup_and_add_test(test_saved_world_ids test_saved_world_ids.cpp)
 openblack_setup_and_add_test(test_particle_turn_order test_particle_turn_order.cpp)
 openblack_setup_and_add_test(test_start_rules online/test_start_rules.cpp)
 openblack_setup_and_add_test(test_developer_tools test_developer_tools.cpp)
+openblack_setup_and_add_test(test_checksum_interval test_checksum_interval.cpp)
 openblack_setup_and_add_test(test_error_reports test_error_reports.cpp)
 openblack_setup_and_add_inspector_test(
   test_inspector_network_gate inspector/test_inspector_network_gate.cpp
@@ -2255,6 +2258,10 @@ if (NODE_EXECUTABLE)
   add_test(NAME test_web_launcher_cloud
            COMMAND ${NODE_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/web_launcher_cloud.test.js
+  )
+  add_test(NAME test_web_frame_clock_worker
+           COMMAND ${NODE_EXECUTABLE}
+                   ${CMAKE_CURRENT_SOURCE_DIR}/web_frame_clock_worker.test.js
   )
   add_test(NAME test_web_audio_output_worklet
            COMMAND ${NODE_EXECUTABLE}

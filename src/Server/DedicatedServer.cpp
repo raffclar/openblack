@@ -42,6 +42,7 @@
 #include "Common/DrawTrace.h"
 #endif
 #include "Commands/TurnCodec.h"
+#include "Common/ChecksumInterval.h"
 #include "Common/DesyncReports.h"
 #include "Common/GameRandom.h"
 #include "Common/MachineClock.h"
@@ -62,6 +63,7 @@
 #include "ECS/StatisticsRules.h"
 #include "ECS/SyncedState.h"
 #include "ECS/Systems/ComputerPlayerSystemInterface.h"
+#include "ECS/Systems/CreatureCarryOverSystemInterface.h"
 #include "ECS/Systems/CreatureWebPageSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
@@ -72,6 +74,7 @@
 #include "ECS/Systems/MusicMoodSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
+#include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/SaveGameSystemInterface.h"
 #include "ECS/Systems/SimulationSystemInterface.h"
 #include "ECS/Systems/SyncChecksumSystemInterface.h"
@@ -1358,13 +1361,29 @@ GameRole::HostConditions HostConditionsOfWorld()
 	return lobby_host_report::ConditionsOf(gameEnd.GetConditions(), standings);
 }
 
-/// The figures of each god of the decided game, for the report to the lobby. The world does not change.
+/// The mind file of the god's creature as it is now. Empty when the god has no creature or the creature has no mind.
+std::vector<uint8_t> CreatureOfGod(PlayerNames god)
+{
+	if (!Locator::playerSystem::has_value() || !Locator::creatureCarryOverSystem::has_value())
+	{
+		return {};
+	}
+	const auto creature = Locator::playerSystem::value().GetPrimaryCreature(god);
+	if (!creature.has_value())
+	{
+		return {};
+	}
+	return Locator::creatureCarryOverSystem::value().CreatureFile(*creature).value_or(std::vector<uint8_t> {});
+}
+
+/// The figures of each god of the decided game, for the report to the lobby, with the creature of each god. The world
+/// does not change.
 std::vector<lobby_results::GodFigures> GodFiguresOfWorld()
 {
 	std::vector<lobby_results::GodFigures> gods;
 	for (const auto& [god, standing] : Locator::gameEndSystem::value().Standings())
 	{
-		gods.push_back({.god = god, .place = standing.place, .godsDefeated = 0});
+		gods.push_back({.god = god, .place = standing.place, .godsDefeated = 0, .creature = CreatureOfGod(god)});
 	}
 	Locator::entitiesRegistry::value().Each<const ecs::components::Player, const ecs::components::PlayerStatistics>(
 	    [&gods](const ecs::components::Player& player, const ecs::components::PlayerStatistics& statistics) {
@@ -1489,6 +1508,7 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, const Play
 	    .aiSeed = settings.soak.aiSeed,
 	    .scenario = settings.scenario,
 	    .timeLimit = settings.timeLimit.value_or(game_end::k_DefaultTimeLimitMinutes),
+	    .checksumEvery = settings.checksumEvery,
 	    .gameId = settings.network.has_value() ? settings.network->gameId : std::string(),
 	    .conditions = {},
 	    .gods = {},
@@ -1761,19 +1781,35 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, const Play
 		}
 		return host.HasTurn(Locator::time::value().GetTurn()) ? ServerWorld::NetworkStep::Play : ServerWorld::NetworkStep::Wait;
 	});
+	// The server and every client hash the world at the same turns: the turns of the interval of the start
+	const auto checksumEvery = checksum_interval::OfStart(start.checksumEvery);
+	Locator::syncChecksumSystem::value().SetInterval(checksumEvery);
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The server and the clients compare the checksum of the world each {} turns",
+	                   checksumEvery);
 	Locator::syncChecksumSystem::value().SetTurnListener(
-	    [&host, onTurn, role = network.get(), game,
+	    [&host, onTurn, role = network.get(), game, checksumEvery,
 	     logChecksums = settings.logChecksums](const ecs::systems::SyncChecksumSystemInterface::TurnChecksum& turn) {
-		    if (logChecksums)
+		    if (turn.hashed)
 		    {
-			    SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", ChecksumLine(turn.turn, turn.checksum));
+			    if (logChecksums)
+			    {
+				    SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", ChecksumLine(turn.turn, turn.checksum));
+			    }
+			    if (onTurn)
+			    {
+				    onTurn(turn.turn, turn.checksum);
+			    }
 		    }
-		    if (onTurn)
+		    // Every client gets the checksum of the server's world at each checked turn. A tool can make a hash of the
+		    // other turns too, but no client compares them.
+		    if (turn.hashed && checksum_interval::IsChecked(turn.turn, checksumEvery))
 		    {
-			    onTurn(turn.turn, turn.checksum);
+			    host.TurnChecksum(turn.turn, turn.checksum);
 		    }
-		    // Every client gets the checksum of the server's world
-		    host.TurnChecksum(turn.turn, turn.checksum);
+		    else
+		    {
+			    host.TurnDone(turn.turn);
+		    }
 		    if (Locator::gameEndSystem::has_value() && Locator::gameEndSystem::value().IsDecided())
 		    {
 			    role->SendHostReport(turn.turn, true, HostConditionsOfWorld());
@@ -1973,6 +2009,7 @@ int RunWithDevices(const ServerSettings& settings, const std::atomic<bool>& stop
 	// network game
 	auto& checksums = Locator::syncChecksumSystem::value();
 	checksums.SetEnabled(true);
+	checksums.SetInterval(settings.checksumEvery);
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	if (settings.rowDumpPath.has_value() && !checksums.StartRowDump(*settings.rowDumpPath, settings.rowDump))
 	{
@@ -1985,6 +2022,10 @@ int RunWithDevices(const ServerSettings& settings, const std::atomic<bool>& stop
 #endif
 	checksums.SetTurnListener(
 	    [&onTurn, logChecksums = settings.logChecksums](const ecs::systems::SyncChecksumSystemInterface::TurnChecksum& turn) {
+		    if (!turn.hashed)
+		    {
+			    return;
+		    }
 		    if (logChecksums)
 		    {
 			    SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", ChecksumLine(turn.turn, turn.checksum));

@@ -84,6 +84,10 @@ void OfferDownload(const std::filesystem::path& file);
 /// True one time after each press of the page's Join Online Game button
 [[nodiscard]] bool TakeJoinOnlineRequest();
 
+/// True while the tab of the page is hidden, for example behind another tab. Then the page counts the display frames
+/// with a timer, and the game continues its turns and draws nothing (deviation 305).
+[[nodiscard]] bool PageHidden();
+
 /// Put the user's install that the page gives at the path. Returns false when the page gave no install.
 [[nodiscard]] bool MountUserFolder(std::string_view path);
 

@@ -49,6 +49,7 @@
 #include "ECS/Components/Player.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Spell.h"
+#include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/StreetLantern.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
@@ -65,6 +66,7 @@
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
+#include "ECS/Systems/SpellIconSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
@@ -344,6 +346,11 @@ std::vector<std::pair<std::string, size_t>> Runner::EntityCounts() const
 		}
 		(post.temple == ownTemples.at(static_cast<size_t>(post.owner)) ? pickedOnOwn : pickedOnOther) += 1;
 	});
+	// The icons of the worship sites, and the icons of these that the land shows
+	size_t shownIcons = 0;
+	registry.Each<const ecs::components::WorshipIcon>([&shownIcons](entt::entity icon, const ecs::components::WorshipIcon&) {
+		shownIcons += !Locator::spellIconSystem::has_value() || Locator::spellIconSystem::value().Shown(icon) ? 1 : 0;
+	});
 	return {
 	    {"placed", registry.Size<Transform>()},
 	    {"creatures", registry.Size<Creature>()},
@@ -362,6 +369,8 @@ std::vector<std::pair<std::string, size_t>> Runner::EntityCounts() const
 	    {"shield fall reactions", fallReactions},
 	    {"leash posts", registry.Size<ecs::components::LeashPost>()},
 	    {"hung leash posts", hungPosts},
+	    {"worship icons", registry.Size<ecs::components::WorshipIcon>()},
+	    {"shown worship icons", shownIcons},
 	    {"picked aggression leashes on the own temple", pickedOnOwn},
 	    {"picked aggression leashes on other temples", pickedOnOther},
 	};

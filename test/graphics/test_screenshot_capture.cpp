@@ -9,6 +9,7 @@
 
 #include <cstdint>
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -22,13 +23,17 @@
 
 #include "../TestTempFolder.h"
 
+using openblack::graphics::OffscreenScreenshots;
+using openblack::graphics::PictureLeavesOut;
 using openblack::graphics::PlanScreenshot;
+using openblack::graphics::RenderPass;
 using openblack::graphics::RgbaToBgra;
 using openblack::graphics::ScreenPictures;
 using openblack::graphics::ScreenshotBatch;
 using openblack::graphics::ScreenshotFailures;
 using openblack::graphics::ScreenshotRoute;
 using openblack::graphics::ScreenView;
+using openblack::graphics::ShownViewOrder;
 using openblack::graphics::UncapturedScreenshotPath;
 using openblack::graphics::WindowBuffers;
 using openblack::graphics::WriteScreenshotPng;
@@ -239,4 +244,36 @@ TEST(ScreenshotCapture, AHeldPictureWaitsForItsFrame)
 	EXPECT_FALSE(batch.Send().has_value());
 	EXPECT_EQ(batch.Release(), (std::vector<std::string> {"creature/1", "creature/2"}));
 	EXPECT_TRUE(batch.Release().empty());
+}
+
+TEST(ScreenshotCapture, ThePictureLeavesOutTheDebugWindowsOnly)
+{
+	for (const auto pass : OffscreenScreenshots::k_ScreenPasses)
+	{
+		EXPECT_EQ(PictureLeavesOut(pass), pass == RenderPass::ImGui);
+	}
+	EXPECT_FALSE(PictureLeavesOut(RenderPass::Cursor));
+	// The pointer over a debug window is not the game's, so no picture has it
+	EXPECT_EQ(std::ranges::find(OffscreenScreenshots::k_ScreenPasses, RenderPass::DebugCursor),
+	          OffscreenScreenshots::k_ScreenPasses.end());
+}
+
+TEST(ScreenshotCapture, TheLogoEffectPassesDrawIntoTheirOwnPicture)
+{
+	// The interface shows that picture, so the picture of the screen has it without these passes
+	for (const auto pass : OffscreenScreenshots::k_ScreenPasses)
+	{
+		EXPECT_NE(pass, RenderPass::LogoEffect);
+		EXPECT_NE(pass, RenderPass::LogoEffectOverlay);
+	}
+	EXPECT_NE(std::ranges::find(OffscreenScreenshots::k_ScreenPasses, RenderPass::Interface),
+	          OffscreenScreenshots::k_ScreenPasses.end());
+}
+
+TEST(ScreenshotCapture, TheCopyIntoTheWindowComesAfterThePointerAndBeforeTheDebugWindows)
+{
+	// Views 11 to 14 and the copy view 15: the debug windows are view 11 and the pointer is view 12
+	const auto order = ShownViewOrder(11, 15, 12);
+	const std::vector<uint16_t> expected {12, 15, 11, 13, 14};
+	EXPECT_EQ(order, expected);
 }

@@ -132,6 +132,10 @@ struct Start
 	/// The time limit of the game in minutes ("time_limit", optional). Every computer decides the game at the same turn
 	/// when the time is up. None: the default time limit of the game.
 	std::optional<uint32_t> timeLimit;
+	/// The turns between two checksums of the synced world ("checksum_every", optional). The server and each client make
+	/// and compare the checksum only of a turn that is a multiple of it. None: a checksum each turn, as an older server
+	/// sends it.
+	std::optional<uint32_t> checksumEvery;
 	/// The id of the game in the lobby ("game_id", optional). The desync events of the server and of the clients of one
 	/// game carry this id. Empty: the server has no lobby id, and each client makes its own id.
 	std::string gameId;

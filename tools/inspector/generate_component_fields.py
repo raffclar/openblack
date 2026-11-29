@@ -87,6 +87,9 @@ PRESENTATION = {
     # The frame rate of this computer and lines of code from its local random numbers. The loop of the village lights'
     # flames, which the frames move on, from the C library's numbers of this computer.
     "openblack::ecs::RegistryContext": {"globalStatistics", "villageLightFlames"},
+    # The blend of the pair of animations that a creature plays has only the keyframes that its pose sampled. The turns
+    # do not read the pair. Only the pose reads it, and the pose gets the same bits from any keyframes that it holds.
+    "openblack::ecs::components::CreatureAnimation::PairBlend": {"from", "to", "weight", "animation"},
 }
 
 SOURCES = ROOT / "src"

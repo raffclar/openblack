@@ -248,31 +248,57 @@ const Animation* AnimationOf(AnimationStores& stores, CreatureAnimation& animati
 }
 
 /// A turn's or step's pair of the creature's animations blended into one, kept while the same pair plays, or nothing
-/// when the species lacks either
+/// when the species lacks either. The blend gets only the two keyframes around the time that timeOf gives for its
+/// length, because a pose of the pair reads no other keyframes. The keyframes that the pose read before stay.
 const Animation* PairAnimationOf(AnimationStores& stores, CreatureAnimation& animation, const CreatureRig& rig,
-                                 const creature_morph::Morph& morph, size_t from, size_t to, float weight)
+                                 const creature_morph::Morph& morph, size_t from, size_t to, float weight, const auto& timeOf)
 {
+	const auto animationsOf = [&]() {
+		return std::array {AnimationOf(stores, animation, rig, morph, from), AnimationOf(stores, animation, rig, morph, to),
+		                   AnimationOf(stores, animation, rig, morph, creature_layers::animations::k_Stand)};
+	};
 	auto& pair = animation.pair;
 	if (!pair.has_value() || pair->from != from || pair->to != to || pair->weight != weight)
 	{
-		const auto* first = AnimationOf(stores, animation, rig, morph, from);
-		const auto* second = AnimationOf(stores, animation, rig, morph, to);
-		const auto* stand = AnimationOf(stores, animation, rig, morph, creature_layers::animations::k_Stand);
+		const auto [first, second, stand] = animationsOf();
 		if (first == nullptr || second == nullptr || stand == nullptr)
 		{
 			return first;
 		}
-		pair = CreatureAnimation::PairBlend {.from = from,
-		                                     .to = to,
-		                                     .weight = weight,
-		                                     .animation = creature_animation::BlendPair(*first, *second, *stand, weight)};
+		pair = CreatureAnimation::PairBlend {
+		    .from = from, .to = to, .weight = weight, .animation = creature_animation::StartPairBlend(*first, *second, weight)};
 	}
-	// The pair stays unchanged until another pair takes its place
-	if (pair->animation.mark.value == 0)
+	auto& blended = pair->animation;
+	if (!blended.frames.empty())
 	{
-		stores.marks.Mark(pair->animation);
+		const auto span = skeletal_animation::FindFrames(blended, timeOf(blended.duration));
+		if (!creature_animation::HasPairFrame(blended, span.from) || !creature_animation::HasPairFrame(blended, span.to))
+		{
+			const auto [first, second, stand] = animationsOf();
+			if (first == nullptr || second == nullptr || stand == nullptr)
+			{
+				return first;
+			}
+			// The new keyframes get a new mark, so that the store of keyframe turns reads their angles
+			const std::array frames {span.from, span.to};
+			if (creature_animation::BlendPairFrames(blended, *first, *second, *stand, weight, frames))
+			{
+				stores.marks.Mark(blended);
+			}
+		}
 	}
-	return &pair->animation;
+	// The keyframes stay unchanged until another pair takes its place or the pose needs another keyframe
+	if (blended.mark.value == 0)
+	{
+		stores.marks.Mark(blended);
+	}
+	return &blended;
+}
+
+/// The time in the animation of the body at which the pose samples it, for the length of the animation
+uint32_t BodyTimeOf(const creature_layers::BodyAction& body, uint32_t duration)
+{
+	return static_cast<uint32_t>(std::max(creature_layers::DanceMoveTime(body, duration), 0.0f));
 }
 
 std::optional<uint32_t> DurationOf(const Animation* animation)
@@ -513,13 +539,14 @@ void PoseBody(AnimationStores& stores, skeletal_animation::KeyframeTurns& turns,
 		for (size_t index = 0; index < animation.slots.size(); ++index)
 		{
 			const auto& slot = animation.slots[index];
-			const auto* played = slot.blendedWith.has_value() ? PairAnimationOf(stores, animation, rig, morph, slot.animation,
-			                                                                    *slot.blendedWith, slot.blendWeight)
-			                                                  : animationOf(slot.animation);
-			skeletal_animation::SampleCycle(sampled[index], played != nullptr ? *played : *stand, *stand,
-			                                static_cast<uint32_t>(std::max(slot.timeMs, 0.0f)), animation.skeleton,
-			                                slot.mirrored ? animation.mirror : std::span<const uint32_t> {}, &turns,
-			                                scratch.buffers);
+			const auto slotTime = static_cast<uint32_t>(std::max(slot.timeMs, 0.0f));
+			const auto* played = slot.blendedWith.has_value()
+			                         ? PairAnimationOf(stores, animation, rig, morph, slot.animation, *slot.blendedWith,
+			                                           slot.blendWeight, [slotTime](uint32_t /*duration*/) { return slotTime; })
+			                         : animationOf(slot.animation);
+			skeletal_animation::SampleCycle(sampled[index], played != nullptr ? *played : *stand, *stand, slotTime,
+			                                animation.skeleton, slot.mirrored ? animation.mirror : std::span<const uint32_t> {},
+			                                &turns, scratch.buffers);
 			weights.push_back(slot.weight);
 			if (report != nullptr)
 			{
@@ -538,13 +565,14 @@ void PoseBody(AnimationStores& stores, skeletal_animation::KeyframeTurns& turns,
 	             !creature_layers::IsPlaying(animation.body) ? nullptr
 	             : animation.body.blendedWith.has_value()
 	                 ? PairAnimationOf(stores, animation, rig, morph, creature_layers::CurrentAnimation(animation.body),
-	                                   *animation.body.blendedWith, animation.body.blendWeight)
+	                                   *animation.body.blendedWith, animation.body.blendWeight,
+	                                   [&animation](uint32_t duration) { return BodyTimeOf(animation.body, duration); })
 	                 : animationOf(creature_layers::CurrentAnimation(animation.body));
 	         played != nullptr)
 	{
 		const auto time = creature_layers::DanceMoveTime(animation.body, played->duration);
-		skeletal_animation::SampleCycle(poses, *played, *stand, static_cast<uint32_t>(std::max(time, 0.0f)), animation.skeleton,
-		                                mirror, &turns, scratch.buffers);
+		skeletal_animation::SampleCycle(poses, *played, *stand, BodyTimeOf(animation.body, played->duration),
+		                                animation.skeleton, mirror, &turns, scratch.buffers);
 		if (report != nullptr)
 		{
 			auto clip =

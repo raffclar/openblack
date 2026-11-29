@@ -31,6 +31,7 @@
 #include "Camera/Camera.h"
 #include "Camera/FreeCameraModel.h"
 #include "Commands/PlayerCommands.h"
+#include "Common/ChecksumInterval.h"
 #include "Common/DeveloperToolsGate.h"
 #include "Common/ErrorReportsInterface.h"
 #include "Common/ErrorReportsRules.h"
@@ -74,6 +75,7 @@
 #include "ECS/Systems/RainSystemInterface.h"
 #include "ECS/Systems/SimulationSystemInterface.h"
 #include "ECS/Systems/SnowfallSystemInterface.h"
+#include "ECS/Systems/SyncChecksumSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
@@ -924,6 +926,11 @@ bool Game::StartNetworkLand(const game_socket::Start& start)
 	const auto pinnedDate = clock.GetPinnedDate();
 	clock.RestartClock(pinnedDate);
 	clock.SetNetworkGame(true);
+	// The client hashes the world at the turns of the server's interval, so both compare the same turns
+	if (Locator::syncChecksumSystem::has_value())
+	{
+		Locator::syncChecksumSystem::value().SetInterval(checksum_interval::OfStart(start.checksumEvery));
+	}
 	// The time limit of the game comes from the server, so every computer decides the game at the same turn
 	if (Locator::gameEndSystem::has_value())
 	{

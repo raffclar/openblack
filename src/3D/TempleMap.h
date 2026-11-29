@@ -67,6 +67,9 @@ class TempleMap
 public:
 	/// The cell of the land at cell coordinates, null where there is no block (LandIslandInterface::FindCell)
 	using FindCell = std::function<const lnd::LNDCell*(glm::u16vec2)>;
+	/// The height in units of 0.67 m of the map corner at cell coordinates, whose cell FindCell gave
+	/// (LandIslandInterface::HeightUnitsOf). Without it, the height of a corner is the altitude of its cell.
+	using HeightUnits = std::function<uint16_t(const lnd::LNDCell&, glm::u16vec2)>;
 	static constexpr int32_t k_Vertices = 65;
 	static constexpr int32_t k_Blocks = 32;
 	/// How long the map's diagonal is, in the room's units
@@ -80,8 +83,9 @@ public:
 	bool Frame(const FindCell& findCell);
 
 	/// Takes the land's heights and brightness, and gives the map's triangles in the main room, textured by
-	/// the land seen from above, its u along x and v along z across the texture's span
-	void Build(const FindCell& findCell, std::vector<OrientedTextVertex>& triangles);
+	/// the land seen from above, its u along x and v along z across the texture's span. The heights come from
+	/// heightUnits, as the land's mesh reads them. The fade at the coast follows the altitude of each cell.
+	void Build(const FindCell& findCell, std::vector<OrientedTextVertex>& triangles, const HeightUnits& heightUnits = {});
 
 	/// Where a point of the world, in x and z, lies on the map, at the height of the map's land
 	/// there as last built
@@ -107,8 +111,8 @@ private:
 	/// The map's units to a vertex, and the vertex at its centre, doubled
 	float _scale {0.0f};
 	glm::ivec2 _centre {0, 0};
-	/// The land's altitude at each vertex, as last built, rows along z
-	std::array<uint8_t, static_cast<size_t>(k_Vertices* k_Vertices)> _altitudes {};
+	/// The land's height in units at each vertex, as last built, rows along z
+	std::array<uint16_t, static_cast<size_t>(k_Vertices* k_Vertices)> _heightUnits {};
 };
 
 } // namespace openblack

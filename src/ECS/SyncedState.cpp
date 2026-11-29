@@ -437,6 +437,10 @@ constexpr auto k_PresentationParts = std::to_array<PresentationPart>({
     {.component = "RewardSeed", .field = "spin", .marker = ""},
     {.component = "RewardSeed", .field = "phialFrame", .marker = ""},
     {.component = "RewardSeed", .field = "phialPhase", .marker = ""},
+    // The blend of the pair of animations that a creature plays is a store for its pose. The pose blends only the
+    // keyframes that it samples, with the same bits as a full blend. Thus the pose is the same, but the store holds
+    // different keyframes after a load. Only the pose reads the store, and no turn reads the pair.
+    {.component = "CreatureAnimation", .field = "pair", .marker = ""},
 });
 
 } // namespace
