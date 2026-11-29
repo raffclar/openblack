@@ -24,6 +24,7 @@
 #include "landgen/Random.h"
 #include "landgen/Stages.h"
 #include "landgen/Terrain.h"
+#include "landgen/Turn.h"
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::shrines;
@@ -253,6 +254,15 @@ constexpr std::array<StampThing, 6> k_TibetanCypressRows {{
     {-2.57f, 6.13f, Kind::Tree, k_Cypress, 3.682952f, 0.693f, 0.693f},
 }};
 
+// The idols in the middle of the ring villages. The Aztec idol has the scale of the large statue on the graveyard of
+// the Aztec town of the first land of the story.
+constexpr std::array<StampThing, 1> k_AztecRingIdol {{
+    {0.0f, 0.0f, Kind::Feature, k_Statue, 0.000f, 2.648f, 2.648f},
+}};
+constexpr std::array<StampThing, 1> k_TibetanRingIdol {{
+    {0.0f, 0.0f, Kind::Feature, k_LargePillar, 0.000f, 1.000f, 1.000f},
+}};
+
 std::span<const StampThing> ThingsOf(Stamp stamp)
 {
 	switch (stamp)
@@ -271,8 +281,26 @@ std::span<const StampThing> ThingsOf(Stamp stamp)
 		return k_AztecHousePair;
 	case Stamp::TibetanCypressRows:
 		return k_TibetanCypressRows;
+	case Stamp::AztecRingIdol:
+		return k_AztecRingIdol;
+	case Stamp::TibetanRingIdol:
+		return k_TibetanRingIdol;
 	}
 	return {};
+}
+
+/// The idol in the middle of a ring village of a tribe
+std::optional<Stamp> RingIdolOf(Tribe tribe)
+{
+	switch (tribe)
+	{
+	case Tribe::Aztec:
+		return Stamp::AztecRingIdol;
+	case Tribe::Tibetan:
+		return Stamp::TibetanRingIdol;
+	default:
+		return std::nullopt;
+	}
 }
 
 /// The building that a shrine of a town stands at
@@ -351,26 +379,6 @@ constexpr LandRule k_SunTempleRule {.heightShare = 0.9618f,
 constexpr float k_StoryHighest = 170.85f;
 /// A big forest keeps a circle of this radius clear at scale 1, in metres
 constexpr float k_BigForestClearing = 33.0f;
-
-/// The cosine and the sine of a turn in radians. Only additions, multiplications and divisions give them, so that every
-/// platform gets the same values, as the rest of the generator does. The series of the cosine and the sine about 0 has
-/// an error under one millionth in the range from -pi to pi.
-std::pair<float, float> CosineAndSine(float turn)
-{
-	constexpr double k_Pi = std::numbers::pi;
-	auto a = static_cast<double>(turn);
-	a -= 2.0 * k_Pi * std::floor((a + k_Pi) / (2.0 * k_Pi));
-	const double a2 = a * a;
-	double cosine = 1.0;
-	double sine = 1.0;
-	// Horner's rule from the term of the highest power down
-	for (int n = 20; n >= 2; n -= 2)
-	{
-		cosine = 1.0 - (cosine * a2 / static_cast<double>(n * (n - 1)));
-		sine = 1.0 - (sine * a2 / static_cast<double>((n + 1) * n));
-	}
-	return {static_cast<float>(cosine), static_cast<float>(sine * a)};
-}
 
 float Distance(float ax, float az, float bx, float bz)
 {
@@ -470,15 +478,16 @@ public:
 	}
 
 	/// Whether a thing of a town shrine can stand at a place in metres: on dry land, off the paths and the rivers, and at
-	/// least the clearance from each building and field, apart from the building that the shrine stands at
-	[[nodiscard]] bool Free(float x, float z, float clearance, const settlement::Placed* anchor) const
+	/// least the clearance from each building and field, apart from the building that the shrine stands at. The idol of
+	/// a ring village stands where the paths to the town end, thus `onPath` lets a thing stand on a path.
+	[[nodiscard]] bool Free(float x, float z, float clearance, const settlement::Placed* anchor, bool onPath = false) const
 	{
 		const int side = _ground.heights.side;
 		// NOLINTBEGIN(bugprone-incorrect-roundings): The corner of a place is the nearest corner.
 		const int cx = static_cast<int>(x / k_MetresPerCorner + 0.5f);
 		const int cz = static_cast<int>(z / k_MetresPerCorner + 0.5f);
 		// NOLINTEND(bugprone-incorrect-roundings)
-		if (cx < 0 || cz < 0 || cx >= side || cz >= side || _ground.keepClear.At(cx, cz) != 0 ||
+		if (cx < 0 || cz < 0 || cx >= side || cz >= side || (!onPath && _ground.keepClear.At(cx, cz) != 0) ||
 		    _ground.heights.At(cx, cz) <= terrain::k_SeaLevel + 1.0f)
 		{
 			return false;
@@ -530,6 +539,25 @@ bool PlaceAtBuilding(const TownGround& townGround, Stamp stamp, const settlement
 	const auto places = PlacesOf(things, anchor.x, anchor.z, turn);
 	const bool fits = std::ranges::all_of(places, [&townGround, &anchor](const std::pair<float, float>& place) {
 		return townGround.Free(place.first, place.second, k_StatueClearance, &anchor);
+	});
+	if (!fits)
+	{
+		return false;
+	}
+	Put(things, places, turn, placed);
+	return true;
+}
+
+/// Tries to put the idol of a ring village at the middle of the town, turned with the town centre. Gives true when the
+/// idol fits.
+bool PlaceRingIdol(const TownGround& townGround, Stamp stamp, const settlement::Town& town, std::vector<Feature>& placed)
+{
+	const auto centre = std::ranges::find(town.buildings, Building::TownCentre, &settlement::Placed::building);
+	const float turn = centre != town.buildings.end() ? static_cast<float>(centre->rotation) / 1000.0f : 0.0f;
+	const auto things = ThingsOf(stamp);
+	const auto places = PlacesOf(things, town.x, town.z, turn);
+	const bool fits = std::ranges::all_of(places, [&townGround](const std::pair<float, float>& place) {
+		return townGround.Free(place.first, place.second, k_StatueClearance, nullptr, true);
 	});
 	if (!fits)
 	{
@@ -705,6 +733,16 @@ Result shrines::Place(const features::Ground& ground, TownList towns, uint8_t st
 			const auto& town = *towns[number];
 			auto random = Random(PartSeed(townSeed, number));
 			const auto storyTown = StoryTownOf(town.tribe, random.NextUnit());
+			// A ring village has the idol of its tribe in place of the shrines of a town of the story
+			if (town.ring)
+			{
+				const auto idol = RingIdolOf(town.tribe);
+				if (idol && PlaceRingIdol(townGround, *idol, town, placed))
+				{
+					result.stamps.push_back({.stamp = *idol, .x = town.x, .z = town.z});
+				}
+				continue;
+			}
 			if (!storyTown)
 			{
 				continue;

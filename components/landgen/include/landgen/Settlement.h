@@ -107,6 +107,9 @@ struct Town
 	std::vector<Field> fields;
 	/// The fish farms of the town: squares of 10 metres on the shore, about the place in metres
 	std::vector<Field> fishFarms;
+	/// True for a ring village: the houses stand in a ring round the middle of the town and face it. The idol of the
+	/// tribe stands at the middle.
+	bool ring {false};
 };
 
 struct Plan
@@ -224,6 +227,34 @@ struct FarmSettings
 	float steepest {3.8f};
 };
 
+/// The chance that a neutral town of a tribe is a ring village
+struct RingShare
+{
+	Tribe tribe;
+	float share;
+};
+
+/// The rules for the ring villages. No land of the story has a ring village, so they are a feature of the generator.
+struct RingSettings
+{
+	/// The tribes that have an idol in the towns of the story: the Aztec statue and the large Tibetan pillar. A town of
+	/// such a tribe is a ring village with the same chance as it copies each town of the story of its tribe: the ring is
+	/// one more plan next to the 4 Aztec towns and the 5 Tibetan towns of the story.
+	std::array<RingShare, 2> shares {{
+	    {.tribe = Tribe::Aztec, .share = 1.0f / 5.0f},
+	    {.tribe = Tribe::Tibetan, .share = 1.0f / 6.0f},
+	}};
+};
+
+/// The direction of the door of a kind of building of a tribe, from the middle of the building in its own frame, in
+/// radians from the x axis to the z axis. A house turns by its turn in the same way. A building without a door, such
+/// as the town centre, faces along the negative z axis.
+[[nodiscard]] float DoorDirection(Tribe tribe, Building building);
+
+/// Whether the neutral town with the number is a ring village. Only the seed, the number and the tribe decide it, so
+/// that the other towns do not change.
+[[nodiscard]] bool IsRingVillage(Tribe tribe, uint64_t seed, uint32_t number, const RingSettings& settings);
+
 /// A place for a town, in corners
 struct Site
 {
@@ -316,8 +347,14 @@ struct SiteSettings
 /// number of the town pick the direction of the town, the houses, the people and each turn. The town can also have
 /// planned houses round its buildings and a house that stands far out, as the towns of the story have. When `metres`
 /// gives the height of each corner in metres, no planned house and no far house goes on ground that is too steep.
+/// When `ring` is true, the town is a ring village: the creche and the houses stand in a ring round the place, and each
+/// building turns its door to the middle. Two buildings next to each other in the ring are the distance between two
+/// places for buildings apart, or farther apart in a small ring, which keeps that distance from the middle. The town centre
+/// stands outside the ring on the far side from the fields and faces the middle, with the storage pit next to it. The fields,
+/// the workshop, the graveyard, the wonder and the planned houses are outside the ring.
 [[nodiscard]] Town MakeTown(Site site, Tribe tribe, const Grid<uint8_t>& keepClear, uint64_t seed, uint32_t number,
-                            const Settings& settings, const TownMix& mix, const Grid<float>* metres = nullptr);
+                            const Settings& settings, const TownMix& mix, const Grid<float>* metres = nullptr,
+                            bool ring = false);
 
 /// The share of the towns of the story with fish farms for the distance of a town from the sea. `seaDistance` gives the
 /// distance to the sea in corners.
