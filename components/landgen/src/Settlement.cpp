@@ -24,6 +24,7 @@
 
 #include "landgen/Random.h"
 #include "landgen/Stages.h"
+#include "landgen/Turn.h"
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::settlement;
@@ -125,6 +126,22 @@ struct Wanted
 
 /// The count of the buildings before the houses: the storage pit and the creche
 constexpr size_t k_FixedBuildings = 2;
+/// The fewest places in the ring of a ring village
+constexpr size_t k_SmallestRing = 3;
+/// The doors of the houses of each tribe, in the order of k_Tribes, and for each tribe in the order of k_AllHouses, from
+/// the door points of the models of the houses. A house of kind F of some tribes uses the model of kind A.
+constexpr std::array<std::array<float, 6>, 8> k_HouseDoors {{
+    {-1.5708f, -1.5708f, -1.5708f, -1.5708f, -1.5620f, -1.5684f},
+    {-0.9811f, -1.7602f, -1.1836f, -1.6975f, -1.6577f, -0.9811f},
+    {-1.5713f, -1.5790f, -1.6268f, -1.5777f, -1.4760f, -1.5713f},
+    {-1.5935f, -1.5646f, -1.8588f, -1.5840f, -1.0435f, -1.5935f},
+    {-2.0970f, -2.2539f, -2.2551f, 0.2620f, -2.3902f, -2.1124f},
+    {-1.1747f, -1.0960f, -1.1792f, 0.0000f, 0.8288f, -1.5708f},
+    {1.5348f, 1.5441f, 1.5682f, 0.8541f, -1.5752f, 1.5441f},
+    {-1.5708f, -1.6613f, -1.5747f, -1.5907f, -1.5768f, 2.5840f},
+}};
+/// The front of a building without a door
+constexpr float k_Front = -std::numbers::pi_v<float> * 0.5f;
 /// The count of the bands of distance from the centre of a town for its planned houses
 constexpr size_t k_PlannedBands = std::tuple_size_v<decltype(TownMix::plannedHouseBands)>;
 
@@ -182,10 +199,11 @@ void AddPeople(Town& town, Random& random, const Settings& settings)
 	}
 }
 
-/// Adds the block of fields past the last row of buildings, with its middle row on the line of the town
-void AddFields(Town& town, Axis along, Axis across, const Grid<uint8_t>& keepClear, const Settings& settings)
+/// Adds the block of fields past the last row of buildings, with its middle row on the line of the town. The last row
+/// of buildings is `reach` metres from the middle of the town.
+void AddFields(Town& town, Axis along, Axis across, float reach, const Grid<uint8_t>& keepClear, const Settings& settings)
 {
-	const float fieldDistance = settings.buildingSpacing + settings.fieldGap + (k_FieldSide * 0.5f);
+	const float fieldDistance = reach + settings.fieldGap + (k_FieldSide * 0.5f);
 	const float firstX = OnFieldLine(town.x + (along.x * fieldDistance));
 	const float firstZ = OnFieldLine(town.z + (along.z * fieldDistance));
 	const int half = (settings.fieldColumns - 1) / 2;
@@ -241,7 +259,7 @@ void Lay(Town& town, Axis along, const Grid<uint8_t>& keepClear, Random& random,
 	}
 	AddInSlots(town, buildings, along, across, keepClear, random, settings);
 	AddPeople(town, random, settings);
-	AddFields(town, along, across, keepClear, settings);
+	AddFields(town, along, across, settings.buildingSpacing, keepClear, settings);
 
 	// The workshop and the graveyard come last, so that they do not change the other buildings of a seed
 	const std::array extras {
@@ -434,9 +452,10 @@ bool IsReserved(Slot slot)
 }
 
 /// Adds the planned houses of the town in free slots round its buildings. Each band of distance from the centre gets
-/// its share of the planned houses of the towns of the story. Returns the count of planned houses that the town draws.
+/// its share of the planned houses of the towns of the story. No slot nearer than `nearest` metres to the centre gets a
+/// planned house. Returns the count of planned houses that the town draws.
 uint32_t AddPlannedHouses(Town& town, Axis along, Axis across, const HouseGround& ground, std::span<const uint32_t> kinds,
-                          Random& random, const Settings& settings, const TownMix& mix)
+                          float nearest, Random& random, const Settings& settings, const TownMix& mix)
 {
 	const bool has = random.NextUnit() < mix.plannedHouseShare;
 	const auto count = mix.fewestPlannedHouses + static_cast<uint32_t>(Weighted(random, mix.plannedHouseWeights));
@@ -461,7 +480,7 @@ uint32_t AddPlannedHouses(Town& town, Axis along, Axis across, const HouseGround
 			}
 			const float steps = std::sqrt(static_cast<float>((stepAcross * stepAcross) + (stepAlong * stepAlong)));
 			const auto band = static_cast<size_t>(std::floor(steps * settings.buildingSpacing / mix.plannedBandWidth));
-			if (band >= bands.size())
+			if (band >= bands.size() || steps * settings.buildingSpacing < nearest)
 			{
 				continue;
 			}
@@ -510,12 +529,108 @@ uint32_t AddPlannedHouses(Town& town, Axis along, Axis across, const HouseGround
 	return count;
 }
 
-/// Adds the buildings, the people and the fields of a neutral town with the mix of buildings of the towns of the story
-void LayNeutral(Town& town, Axis along, const HouseGround& ground, Random& random, const Settings& settings, const TownMix& mix)
+/// The turn in thousandths of a radian that turns the door of a building of the tribe in the direction in radians
+int32_t TurnToward(Tribe tribe, Building building, float direction)
+{
+	constexpr float k_TwoPi = 2.0f * std::numbers::pi_v<float>;
+	float turn = direction - DoorDirection(tribe, building);
+	turn -= k_TwoPi * std::floor(turn / k_TwoPi);
+	return static_cast<int32_t>(std::lround(turn * 1000.0f));
+}
+
+/// The radius in metres of the ring of a ring village with a count of buildings. Two buildings next to each other are
+/// the distance between two places for buildings apart. A small ring keeps its buildings at least that distance from
+/// the idol in the middle, thus its buildings are farther apart.
+float RingRadius(size_t count, const Settings& settings)
+{
+	const float step = 2.0f * std::numbers::pi_v<float> / static_cast<float>(std::max(count, k_SmallestRing));
+	return std::max(settings.buildingSpacing / (2.0f * CosineAndSine(step * 0.5f).second), settings.buildingSpacing);
+}
+
+/// Adds the town centre of a ring village outside the ring, on the far side from the fields, with its front to the
+/// middle. The town centre is a large building, thus it keeps one more place for buildings from the ring. When that
+/// place is not free, the town centre tries the places at a quarter turn on each side, then the side of the fields. The
+/// storage pit, which is also large, stands next to the town centre with the same turn, if the town has one.
+void AddRingCentre(Town& town, Axis along, Axis across, float radius, std::optional<Wanted> storagePit,
+                   const Grid<uint8_t>& keepClear, const Settings& settings)
+{
+	const float distance = radius + settings.buildingSpacing;
+	const std::array<Axis, 4> directions {{{.x = -along.x, .z = -along.z}, across, {.x = -across.x, .z = -across.z}, along}};
+	const auto free = std::ranges::find_if(directions, [&](Axis direction) {
+		return IsFree(keepClear, town.x + (direction.x * distance), town.z + (direction.z * distance));
+	});
+	const auto& direction = free != directions.end() ? *free : directions.front();
+	// The middle is in the opposite direction to the place from the middle
+	const float toMiddle = direction.x != 0.0f
+	                           ? (direction.x > 0.0f ? std::numbers::pi_v<float> : 0.0f)
+	                           : (direction.z > 0.0f ? -std::numbers::pi_v<float> * 0.5f : std::numbers::pi_v<float> * 0.5f);
+	const float x = town.x + (direction.x * distance);
+	const float z = town.z + (direction.z * distance);
+	town.buildings.push_back(
+	    {.building = Building::TownCentre, .x = x, .z = z, .rotation = TurnToward(town.tribe, Building::TownCentre, toMiddle)});
+	if (!storagePit)
+	{
+		return;
+	}
+	// The storage pit takes the first free place at a quarter turn from the town centre, one place for buildings away
+	const Axis side {.x = -direction.z, .z = direction.x};
+	for (const float sign : {1.0f, -1.0f})
+	{
+		const float pitX = x + (sign * side.x * settings.buildingSpacing);
+		const float pitZ = z + (sign * side.z * settings.buildingSpacing);
+		if (IsFree(keepClear, pitX, pitZ))
+		{
+			town.buildings.push_back({.building = Building::StoragePit,
+			                          .x = pitX,
+			                          .z = pitZ,
+			                          .rotation = TurnToward(town.tribe, Building::StoragePit, toMiddle),
+			                          .planned = storagePit->planned});
+			return;
+		}
+	}
+}
+
+/// Puts the buildings in a ring of the radius round the middle of the town, in their order from an angle that the seed
+/// picks. Each building turns its door to the middle. A place in the ring that is not free stays empty, and the next
+/// building takes the next free place.
+void AddInRing(Town& town, std::span<const Wanted> buildings, float radius, const Grid<uint8_t>& keepClear, Random& random)
+{
+	constexpr float k_TwoPi = 2.0f * std::numbers::pi_v<float>;
+	const auto count = std::max(buildings.size(), k_SmallestRing);
+	const float step = k_TwoPi / static_cast<float>(count);
+	const float first = random.NextUnit() * k_TwoPi;
+	size_t next = 0;
+	for (size_t i = 0; i < count && next < buildings.size(); ++i)
+	{
+		const float angle = first + (static_cast<float>(i) * step);
+		const auto [cosine, sine] = CosineAndSine(angle);
+		const float x = town.x + (radius * cosine);
+		const float z = town.z + (radius * sine);
+		if (!IsFree(keepClear, x, z))
+		{
+			continue;
+		}
+		const auto& wanted = buildings[next];
+		// The middle is in the opposite direction to the place from the middle
+		const auto rotation = TurnToward(town.tribe, wanted.building, angle + std::numbers::pi_v<float>);
+		town.buildings.push_back(
+		    {.building = wanted.building, .x = x, .z = z, .rotation = rotation, .planned = wanted.planned});
+		++next;
+	}
+}
+
+/// Adds the buildings, the people and the fields of a neutral town with the mix of buildings of the towns of the story.
+/// A ring village puts the creche and the houses in a ring round the middle, and the town centre and the storage pit
+/// outside the ring.
+void LayNeutral(Town& town, Axis along, const HouseGround& ground, Random& random, const Settings& settings, const TownMix& mix,
+                bool ring)
 {
 	const auto& keepClear = ground.keepClear;
 	const Axis across {.x = -along.z, .z = along.x};
-	AddCentre(town, random);
+	if (!ring)
+	{
+		AddCentre(town, random);
+	}
 
 	// The town can have a storage pit and a creche. The vector gets its full size before the fill, because GCC 13
 	// gives a false overflow warning when the vector grows.
@@ -540,13 +655,34 @@ void LayNeutral(Town& town, Axis along, const HouseGround& ground, Random& rando
 	{
 		buildings[fixedCount + i] = {.building = k_AllHouses.at(Weighted(random, weights)), .planned = false};
 	}
-	AddInSlots(town, buildings, along, across, keepClear, random, settings);
-	MoveFarHouses(town, ground, random, settings, mix);
+	// The last row of buildings, and the nearest distance of a planned house to the middle
+	float reach = settings.buildingSpacing;
+	float nearest = 0.0f;
+	if (ring)
+	{
+		// The storage pit stands outside the ring next to the town centre. The creche and the houses make the ring.
+		const auto pit = std::ranges::find(buildings, Building::StoragePit, &Wanted::building);
+		const auto storagePit = pit != buildings.end() ? std::optional(*pit) : std::nullopt;
+		std::vector<Wanted> inRing(buildings.size() - (storagePit ? 1 : 0));
+		std::ranges::copy_if(buildings, inRing.begin(),
+		                     [](const Wanted& wanted) { return wanted.building != Building::StoragePit; });
+		const float radius = RingRadius(inRing.size(), settings);
+		AddRingCentre(town, along, across, radius, storagePit, keepClear, settings);
+		AddInRing(town, inRing, radius, keepClear, random);
+		// The town centre is the last row of buildings on the far side, and the fields are on the near side
+		reach = radius;
+		nearest = radius + settings.buildingSpacing;
+	}
+	else
+	{
+		AddInSlots(town, buildings, along, across, keepClear, random, settings);
+		MoveFarHouses(town, ground, random, settings, mix);
+	}
 	AddPeople(town, random, settings);
-	AddFields(town, along, across, keepClear, settings);
+	AddFields(town, along, across, reach, keepClear, settings);
 	// The planned houses come before the workshop, the graveyard and the wonder, because the planned houses count for
 	// the rule of the wonder. Their slots are not the slots of these buildings.
-	const auto planned = AddPlannedHouses(town, along, across, ground, weights, random, settings, mix);
+	const auto planned = AddPlannedHouses(town, along, across, ground, weights, nearest, random, settings, mix);
 
 	const std::array extras {
 	    MixExtra {.building = Building::Workshop, .share = mix.workshop, .slots = k_WorkshopSlots},
@@ -605,8 +741,30 @@ Plan settlement::Make(float startX, float startZ, const Grid<uint8_t>& keepClear
 	return plan;
 }
 
+float settlement::DoorDirection(Tribe tribe, Building building)
+{
+	const auto house = std::ranges::find(k_AllHouses, building);
+	const auto row = std::ranges::find(k_Tribes, tribe);
+	if (house == k_AllHouses.end() || row == k_Tribes.end())
+	{
+		return k_Front;
+	}
+	return k_HouseDoors.at(static_cast<size_t>(row - k_Tribes.begin())).at(static_cast<size_t>(house - k_AllHouses.begin()));
+}
+
+bool settlement::IsRingVillage(Tribe tribe, uint64_t seed, uint32_t number, const RingSettings& settings)
+{
+	const auto share = std::ranges::find(settings.shares, tribe, &RingShare::tribe);
+	if (share == settings.shares.end())
+	{
+		return false;
+	}
+	Random random(PartSeed(StageSeed(seed, Stage::RingVillages), number));
+	return random.NextUnit() < share->share;
+}
+
 Town settlement::MakeTown(Site site, Tribe tribe, const Grid<uint8_t>& keepClear, uint64_t seed, uint32_t number,
-                          const Settings& settings, const TownMix& mix, const Grid<float>* metres)
+                          const Settings& settings, const TownMix& mix, const Grid<float>* metres, bool ring)
 {
 	Random random(PartSeed(StageSeed(seed, Stage::Towns), number));
 	Town town;
@@ -614,7 +772,8 @@ Town settlement::MakeTown(Site site, Tribe tribe, const Grid<uint8_t>& keepClear
 	town.x = site.x * k_MetresPerCorner;
 	town.z = site.z * k_MetresPerCorner;
 	const auto along = k_Axes.at(random.NextBelow(static_cast<uint32_t>(k_Axes.size())));
-	LayNeutral(town, along, {.keepClear = keepClear, .metres = metres}, random, settings, mix);
+	town.ring = ring;
+	LayNeutral(town, along, {.keepClear = keepClear, .metres = metres}, random, settings, mix, ring);
 	return town;
 }
 

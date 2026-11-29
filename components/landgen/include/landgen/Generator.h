@@ -35,6 +35,7 @@
 #include "landgen/Players.h"
 #include "landgen/RoadBed.h"
 #include "landgen/Settlement.h"
+#include "landgen/Shrines.h"
 #include "landgen/Streams.h"
 #include "landgen/Swamps.h"
 #include "landgen/Terrain.h"
@@ -106,6 +107,7 @@ struct Settings
 	cursed::Settings cursed;
 	swamps::Settings swamps;
 	formations::Settings formations;
+	shrines::Settings shrines;
 	lighting::Settings lighting;
 	settlement::Settings settlement;
 	settlement::SiteSettings sites;
@@ -114,6 +116,8 @@ struct Settings
 	roads::Settings roads;
 	settlement::TownMix mix;
 	settlement::FarmSettings farms;
+	/// The neutral towns that are ring villages
+	settlement::RingSettings rings;
 	/// The players of the land and the start areas of the other players
 	players::Settings players;
 };
@@ -213,6 +217,8 @@ struct GeneratedLand
 	std::vector<swamps::Sheet> swampSheets;
 	/// The fairy rings and the groups of lone pillars
 	formations::Result formations;
+	/// The statues and trees of the towns of some tribes, and the shrines on the summits and hills
+	shrines::Result shrines;
 	/// The puffs of mist and smoke over the cursed places, then the puffs of the green mist over the swamps
 	std::vector<cursed::Mist> mists;
 	StartArea start {};
@@ -236,8 +242,8 @@ struct GeneratedLand
 
 /// Makes a land: the type of the land, the base heights, the erosion, the lakes and rivers, the start area and the places of
 /// the towns, the climate, the biomes, the light, the cells and countries, the temple and town of the start, the neutral
-/// towns, the paths between them and their lanterns, the features, the cursed places, the mist of the swamps, the fairy
-/// rings and lone pillars, and the forests
+/// towns, the paths between them and their lanterns, the features, the cursed places, the mist of the swamps, the shrines,
+/// the fairy rings and lone pillars, and the forests
 [[nodiscard]] GeneratedLand Generate(const Settings& chosen);
 
 /// The cell of each corner, from the altitudes, the luminosity and the biomes. A cell's water and sound come from the

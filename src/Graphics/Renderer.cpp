@@ -532,7 +532,6 @@ Renderer::~Renderer() noexcept
 	_coarseEdges = {};
 	_plane.reset();
 	_morphStreamLayouts.reset();
-	_handFlowTexture.reset();
 	_groundShadowData.reset();
 	_objectShadowFrameBuffer.reset();
 	_landShadowBake.reset();
@@ -1279,8 +1278,6 @@ void Renderer::Frame() noexcept
 			}
 		}
 		_handSkinStamp.reset();
-		_handFlowTexture.reset();
-		_handFlowLoaded = false;
 		// The renderer's textures of fixed texels get them again
 		if (_whiteTexture)
 		{

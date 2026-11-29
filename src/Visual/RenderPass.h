@@ -119,6 +119,25 @@ enum class RenderPass : uint8_t
 	LakeMirrorMirrored13,
 	LakeMirrorMirrored14,
 	LakeMirrorMirrored15,
+	/// What is under the surface of each lake, seen from the view as it is (not mirrored), drawn into the lake's mirror
+	/// over its mirrored world. The main pass then blends the lake's water over it all. The swimmers' and the sharks'
+	/// bodies.
+	LakeUnder0,
+	LakeUnder1,
+	LakeUnder2,
+	LakeUnder3,
+	LakeUnder4,
+	LakeUnder5,
+	LakeUnder6,
+	LakeUnder7,
+	LakeUnder8,
+	LakeUnder9,
+	LakeUnder10,
+	LakeUnder11,
+	LakeUnder12,
+	LakeUnder13,
+	LakeUnder14,
+	LakeUnder15,
 	/// The sky, drawn first into the view: everything in the scene is drawn over it and in front of it
 	Sky,
 	/// The land, drawn after the sea and before everything on it, as the game draws it: it writes its depth even where
@@ -285,6 +304,22 @@ static constexpr std::array<std::string_view, static_cast<uint8_t>(RenderPass::_
     "Lake Mirror Mirrored 13 Pass",    //
     "Lake Mirror Mirrored 14 Pass",    //
     "Lake Mirror Mirrored 15 Pass",    //
+    "Lake Under 0 Pass",               //
+    "Lake Under 1 Pass",               //
+    "Lake Under 2 Pass",               //
+    "Lake Under 3 Pass",               //
+    "Lake Under 4 Pass",               //
+    "Lake Under 5 Pass",               //
+    "Lake Under 6 Pass",               //
+    "Lake Under 7 Pass",               //
+    "Lake Under 8 Pass",               //
+    "Lake Under 9 Pass",               //
+    "Lake Under 10 Pass",              //
+    "Lake Under 11 Pass",              //
+    "Lake Under 12 Pass",              //
+    "Lake Under 13 Pass",              //
+    "Lake Under 14 Pass",              //
+    "Lake Under 15 Pass",              //
     "Sky Pass",                        //
     "Land Pass",                       //
     "Main Pass",                       //
@@ -348,7 +383,8 @@ static_assert(static_cast<uint8_t>(RenderPass::LakeMirror0) + k_LakeMirrorSlots 
 static_assert(static_cast<uint8_t>(RenderPass::LakeMirrorTranslucent0) + k_LakeMirrorSlots ==
               static_cast<uint8_t>(RenderPass::LakeMirrorMirrored0));
 static_assert(static_cast<uint8_t>(RenderPass::LakeMirrorMirrored0) + k_LakeMirrorSlots ==
-              static_cast<uint8_t>(RenderPass::Sky));
+              static_cast<uint8_t>(RenderPass::LakeUnder0));
+static_assert(static_cast<uint8_t>(RenderPass::LakeUnder0) + k_LakeMirrorSlots == static_cast<uint8_t>(RenderPass::Sky));
 
 namespace render_pass_detail
 {
@@ -370,6 +406,12 @@ namespace render_pass_detail
 [[nodiscard]] constexpr RenderPass LakeMirrorPass(uint8_t slot)
 {
 	return render_pass_detail::At(RenderPass::LakeMirror0, slot);
+}
+
+/// The pass of what is under the surface of the lake of the mirror slot `slot`, drawn into that mirror
+[[nodiscard]] constexpr RenderPass LakeUnderPass(uint8_t slot)
+{
+	return render_pass_detail::At(RenderPass::LakeUnder0, slot);
 }
 
 /// The slot of a pass of a lake's mirror: its sky, its scene, what blends in it or what the game draws over it. None for

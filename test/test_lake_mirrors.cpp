@@ -294,3 +294,27 @@ TEST(LakeMirrors, FloorLeavesOutWhatIsUnderTheLevel)
 	EXPECT_TRUE(view_frustum::SeesWorldBox(view_frustum::FromViewProjection(OverheadViewProjection()), {490.0f, 0.0f, 490.0f},
 	                                       {510.0f, 45.0f, 510.0f}));
 }
+
+TEST(LakeMirrors, LevelAtFindsTheLakeOfAHeight)
+{
+	const std::vector<Level> levels {SquareLevel(20.1f, {0.0f, 0.0f}, {8.0f, 8.0f}),
+	                                 SquareLevel(33.5f, {16.0f, 0.0f}, {24.0f, 8.0f})};
+	EXPECT_EQ(LevelAt(levels, 20.1f, 0.25f), 0u);
+	EXPECT_EQ(LevelAt(levels, 33.4f, 0.25f), 1u);
+	// The sea and a height between two levels have no lake
+	EXPECT_FALSE(LevelAt(levels, 0.0f, 0.25f).has_value());
+	EXPECT_FALSE(LevelAt(levels, 26.8f, 0.25f).has_value());
+	EXPECT_FALSE(LevelAt({}, 20.1f, 0.25f).has_value());
+}
+
+TEST(LakeMirrors, TheUnderWaterPassOfEachSlotIsNotAMirrorScene)
+{
+	for (uint8_t slot = 0; slot < k_LakeMirrorSlots; ++slot)
+	{
+		const auto under = LakeUnderPass(slot);
+		EXPECT_FALSE(IsMirrorScene(under));
+		EXPECT_FALSE(IsMirrorView(under));
+		EXPECT_FALSE(LakeMirrorSlotOf(under).has_value());
+		EXPECT_LT(static_cast<uint8_t>(under), static_cast<uint8_t>(RenderPass::Main));
+	}
+}

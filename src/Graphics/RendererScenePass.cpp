@@ -2297,9 +2297,27 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		return mirroredViewId != desc.viewId &&
 		       std::ranges::any_of(renderCtx.inHandDraws, [instance](const auto& held) { return held.instance == instance; });
 	};
-	// Call `draw(first, count)` for each run of instances that the hand does not hold
+	// The villagers that swim in high detail. The main pass draws each of them alone, cut at the water, and not with the
+	// other villagers of its mesh.
+	std::vector<uint32_t> swimmerInstances;
+	if (desc.viewId == RenderPass::Main && desc.drawWater)
+	{
+		const auto& looks = desc.frame->entityLooks;
+		for (size_t index = 0; index < renderCtx.entityDraws.size() && index < looks.size(); ++index)
+		{
+			const auto& villager = looks[index].villager;
+			if (villager.has_value() && ecs::swimmer_rules::Swims(villager->highDetail, villager->clip))
+			{
+				swimmerInstances.push_back(renderCtx.entityDraws[index].instance);
+			}
+		}
+	}
+	const auto drawnAlone = [&](uint32_t instance) {
+		return mirroredWithHand(instance) || std::ranges::find(swimmerInstances, instance) != swimmerInstances.end();
+	};
+	// Call `draw(first, count)` for each run of instances that the hand does not hold and that are not drawn alone
 	const auto withoutHeld = [&](uint32_t first, uint32_t count, const auto& draw) {
-		if (mirroredViewId == desc.viewId || renderCtx.inHandDraws.empty())
+		if ((mirroredViewId == desc.viewId || renderCtx.inHandDraws.empty()) && swimmerInstances.empty())
 		{
 			draw(first, count);
 			return;
@@ -2307,7 +2325,7 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		uint32_t start = first;
 		for (uint32_t instance = first; instance < first + count; ++instance)
 		{
-			if (mirroredWithHand(instance))
+			if (drawnAlone(instance))
 			{
 				if (instance > start)
 				{
@@ -2513,13 +2531,18 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 			return;
 		}
 		const EntityPose entityPose {.bones = frame.BonesOf(pose->bones), .morphTargets = nullptr};
-		// What of a swimmer is under the sea is drawn beneath the sea's surface, which the sea is then blended
-		// over: in its colour under the sea, and nothing of it above the sea's level
-		if (desc.viewId == RenderPass::Main && desc.drawWater && pose->underSea.has_value() && alpha >= 1.0f)
+		// The part of a swimmer under the water goes beneath the surface of the sea or of its lake. The main pass then
+		// blends the water over it. It has its colour under the water, and nothing of it shows above the water's level.
+		const float animalWater = pose->cutBelow.value_or(0.0f);
+		const auto animalUnder =
+		    desc.viewId == RenderPass::Main && desc.drawWater && pose->underSea.has_value() && alpha >= 1.0f
+		        ? UnderWaterPassAt(animalWater)
+		        : std::nullopt;
+		if (animalUnder.has_value())
 		{
-			const auto view = std::exchange(submitDesc.viewId, RenderPass::UnderSea);
+			const auto view = std::exchange(submitDesc.viewId, *animalUnder);
 			submitDesc.objectLook = L3DMeshSubmitDesc::ObjectLook {.colour = *pose->underSea, .alpha = 1.0f};
-			submitDesc.cutAbove = pose->cutBelow.value_or(0.0f);
+			submitDesc.cutAbove = animalWater;
 			drawInstances(*mesh, placers->second, placers->second.materialBlending, instance, 1, &entityPose);
 			submitDesc.cutAbove.reset();
 			submitDesc.objectLook.reset();
@@ -2594,11 +2617,14 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		                                  : EntityPose {.bones = posed ? frame.BonesOf(*pose->bones)
 		                                                               : std::span<const glm::mat4>(model->GetBoneMatrices()),
 		                                                .morphTargets = nullptr};
-		// A villager that swims in high detail is also drawn under the sea's surface, so the sea blends over it:
-		// in the dark blue of a swimmer, and nothing of it above the sea's level
-		if (desc.viewId == RenderPass::Main && desc.drawWater && ecs::swimmer_rules::Swims(pose->highDetail, pose->clip))
+		// A villager that swims in high detail also goes under the surface of the sea or of its lake, so the water
+		// blends over it. It has the dark blue of a swimmer, and nothing of it shows above the water's level.
+		const bool swims =
+		    desc.viewId == RenderPass::Main && desc.drawWater && ecs::swimmer_rules::Swims(pose->highDetail, pose->clip);
+		const auto swimmerUnder = swims ? UnderWaterPassAt(pose->waterLevel) : std::nullopt;
+		if (swimmerUnder.has_value())
 		{
-			const auto view = std::exchange(submitDesc.viewId, RenderPass::UnderSea);
+			const auto view = std::exchange(submitDesc.viewId, *swimmerUnder);
 			submitDesc.objectLook =
 			    L3DMeshSubmitDesc::ObjectLook {.colour = ecs::swimmer_rules::k_UnderSeaColour, .alpha = 1.0f};
 			submitDesc.cutAbove = pose->waterLevel;
@@ -2607,13 +2633,20 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 			submitDesc.objectLook.reset();
 			submitDesc.viewId = view;
 		}
-		// The villagers of a mesh are drawn together from the bone palette; in the reflection one is drawn alone,
-		// still with its bones from the palette
-		if (palette && !reflection)
+		// The villagers of a mesh are drawn together from the bone palette. In the reflection one is drawn alone, still
+		// with its bones from the palette, and so is a swimmer.
+		if (palette && !reflection && !swims)
 		{
 			return;
 		}
+		// The game draws a swimmer in its own colours only above the water. Thus the dark blue part under the water
+		// shows through the water, and the lit body does not cover it.
+		if (swims)
+		{
+			submitDesc.cutBelow = pose->waterLevel;
+		}
 		drawInstances(meshId, *placers, placers->materialBlending, instance, 1, &entityPose);
+		submitDesc.cutBelow.reset();
 	};
 	// Whether an instance is of a thing fading out in the distance (not a villager, which the palette draws)
 	const auto fadingHolds = [&renderCtx](uint32_t instance) {

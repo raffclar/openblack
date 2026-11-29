@@ -162,7 +162,8 @@ void WriteLand(const std::filesystem::path& path, uint64_t seed, const landgen::
 	out << ",\"towns\":"
 	    << (land.settlement.town.buildings.empty() ? 0 : 1) + land.otherPlayers.size() + land.settlement.neutral.size();
 	// Each town: x and z in metres, the tribe, 1 for a neutral town, the buildings, the houses, the fields, the people,
-	// the fish farms, the wonders, the creches, the storage pits and the kinds of house. Planned buildings count too.
+	// the fish farms, the wonders, the creches, the storage pits, the kinds of house, and 1 for a ring village. Planned
+	// buildings count too.
 	const auto isHouse = [](landgen::settlement::Building building) {
 		return std::ranges::find(landgen::settlement::k_AllHouses, building) != landgen::settlement::k_AllHouses.end();
 	};
@@ -185,7 +186,7 @@ void WriteLand(const std::filesystem::path& path, uint64_t seed, const landgen::
 		text << '[' << entry.x << ',' << entry.z << ',' << static_cast<int>(entry.tribe) << ',' << neutral << ','
 		     << entry.buildings.size() << ',' << houses << ',' << entry.fields.size() << ',' << entry.villagers.size() << ','
 		     << entry.fishFarms.size() << ',' << countOf(entry, Building::Wonder) << ',' << countOf(entry, Building::Creche)
-		     << ',' << countOf(entry, Building::StoragePit) << ',' << kinds.size() << ']';
+		     << ',' << countOf(entry, Building::StoragePit) << ',' << kinds.size() << ',' << (entry.ring ? 1 : 0) << ']';
 		return text.str();
 	};
 	out << ",\"town_list\":[" << town(land.settlement.town, 0);
@@ -217,7 +218,8 @@ void WriteLand(const std::filesystem::path& path, uint64_t seed, const landgen::
 		text << ']';
 		return text.str();
 	};
-	// The buildings of each town, in the order of the town list: the kind, 1 for a planned building, and x and z in metres
+	// The buildings of each town, in the order of the town list: the kind, 1 for a planned building, x and z in metres,
+	// and the turn in thousandths of a radian
 	const auto buildings = [](const landgen::settlement::Town& entry) {
 		std::ostringstream text;
 		text << '[';
@@ -225,7 +227,7 @@ void WriteLand(const std::filesystem::path& path, uint64_t seed, const landgen::
 		for (const auto& building : entry.buildings)
 		{
 			text << (first ? "" : ",") << '[' << static_cast<int>(building.building) << ',' << (building.planned ? 1 : 0) << ','
-			     << building.x << ',' << building.z << ']';
+			     << building.x << ',' << building.z << ',' << building.rotation << ']';
 			first = false;
 		}
 		text << ']';
@@ -282,6 +284,13 @@ void WriteLand(const std::filesystem::path& path, uint64_t seed, const landgen::
 	WriteList(out, land.lanterns, [](const landgen::paths::Lantern& lantern) {
 		std::ostringstream text;
 		text << '[' << static_cast<int>(lantern.kind) << ',' << lantern.x << ',' << lantern.z << ']';
+		return text.str();
+	});
+	// The land of the story that the land is like (0 to 7), and each shrine: its stamp, then x and z in metres
+	out << ",\"story_land\":" << static_cast<int>(land.formations.land) << ",\"shrines\":";
+	WriteList(out, land.shrines.stamps, [](const landgen::shrines::Placed& shrine) {
+		std::ostringstream text;
+		text << '[' << static_cast<int>(shrine.stamp) << ',' << shrine.x << ',' << shrine.z << ']';
 		return text.str();
 	});
 	out << "}\n";

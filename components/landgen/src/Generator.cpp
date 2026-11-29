@@ -741,8 +741,9 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	for (size_t i = 0; i < sites.size(); ++i)
 	{
 		const auto number = static_cast<uint32_t>(i);
+		const bool ring = settlement::IsRingVillage(townTribes[i], seed, number, settings.rings);
 		land.settlement.neutral.push_back(settlement::MakeTown(sites[i], townTribes[i], keepClear, seed, number,
-		                                                       settings.settlement, settings.mix, &groundMetres));
+		                                                       settings.settlement, settings.mix, &groundMetres, ring));
 		farmShares.push_back(settlement::FishFarmShare(land.settlement.neutral.back(), seaDistance, settings.farms));
 	}
 	// The land decides which towns have fish farms, so that its share of towns with fish farms is near the share of a
@@ -776,6 +777,12 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		{
 			pathClear.push_back(
 			    {.x = field.x / k_MetresPerCorner, .z = field.z / k_MetresPerCorner, .radius = k_FieldClearRadius});
+		}
+		// The idol of a ring village stands at the middle of the town
+		if (town.ring)
+		{
+			pathClear.push_back(
+			    {.x = town.x / k_MetresPerCorner, .z = town.z / k_MetresPerCorner, .radius = k_BuildingClearRadius});
 		}
 	};
 	clearTown(land.settlement.town);
@@ -1071,13 +1078,40 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	land.swampSheets = std::move(swampMist.sheets);
 	land.mists.insert(land.mists.end(), swampMist.mists.begin(), swampMist.mists.end());
 	clock.Done("swamp mist");
-	// The fairy rings and the lone pillars keep out of the cursed places
+	// The shrines and the fairy rings and the lone pillars keep out of the cursed places
 	std::vector<formations::Circle> cursedCircles;
 	cursedCircles.reserve(land.cursedPatches.size());
 	for (const auto& patch : land.cursedPatches)
 	{
 		cursedCircles.push_back({.x = patch.x, .z = patch.z, .radius = patch.radius});
 	}
+	// The statues and the trees of the towns, and the shrines on the summits and the hills. The towns of all the players
+	// count.
+	std::vector<const settlement::Town*> allTowns {&land.settlement.town};
+	for (const auto& town : land.settlement.neutral)
+	{
+		allTowns.push_back(&town);
+	}
+	for (const auto& other : land.otherPlayers)
+	{
+		allTowns.push_back(&other.town);
+	}
+	land.shrines = shrines::Place({.biomes = land.biomes,
+	                               .heights = heights,
+	                               .seaDistance = seaDistance,
+	                               .keepClear = growClear,
+	                               .clearings = clearings,
+	                               .townX = land.start.x,
+	                               .townZ = land.start.z,
+	                               .rivers = &rivers,
+	                               .towns = towns,
+	                               .curve = land.heightCurve},
+	                              allTowns, formations::StoryLandOf(seed, settings.formations), land.features, cursedCircles,
+	                              seed, settings.shrines);
+	clock.Done("shrines");
+	// The fairy rings and the lone pillars also keep out of the shrines
+	const auto shrineCircles = shrines::CirclesOf(land.shrines);
+	cursedCircles.insert(cursedCircles.end(), shrineCircles.begin(), shrineCircles.end());
 	land.formations = formations::Place({.biomes = land.biomes,
 	                                     .heights = heights,
 	                                     .seaDistance = seaDistance,
@@ -1337,6 +1371,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto firstView = foresee(heights, {}, {}, {});
 	// The second search can give the same starts for two arrangements. Thus the list has more arrangements than tries.
 	const uint32_t tries = std::max(settings.players.tries, 1u);
+	const uint32_t mostTries = std::max(settings.players.mostTries, tries);
 	const auto searchStarts = [&] {
 		std::vector<players::Start> firsts;
 		if (rankedAreas.empty())
@@ -1349,7 +1384,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 		return players::FindArrangements(heights, startSea, riverDistance, firsts, townOffsets,
 		                                 startGround(&firstParts, &firstView.lakes, &firstView.units), settings.players,
-		                                 static_cast<size_t>(tries) * k_ArrangementsForEachTry);
+		                                 static_cast<size_t>(mostTries) * k_ArrangementsForEachTry);
 	};
 	// True when each start is on the part of the land of player one after the starts become flat and the cliff faces get
 	// their limit. The flat ground of a start on a high step can stand above a cliff all round, and then no path joins it
@@ -1427,7 +1462,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	std::vector<std::vector<players::Start>> tried;
 	for (const auto& arrangement : arrangements)
 	{
-		if (tried.size() == tries)
+		// The first tries always run. The later tries run only while no land has all the starts, joined and inside the
+		// ranges.
+		if (tried.size() == mostTries ||
+		    (tried.size() >= tries && kept.has_value() && keptStarts == playerCount && keptJoined && keptOff == 0.0f))
 		{
 			break;
 		}

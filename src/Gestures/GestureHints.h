@@ -16,8 +16,10 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
+#include <entt/core/hashed_string.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -183,6 +185,15 @@ inline constexpr int k_DotSheetSide = 8;
 /// The gestures' pictures come four rows of four to a sheet
 inline constexpr int k_GestureSheetSide = 4;
 inline constexpr int k_GesturesPerSheet = k_GestureSheetSide * k_GestureSheetSide;
+/// The textures of the sheets of the gestures' pictures, each with its alpha. The hints and the tips use them.
+inline constexpr std::array<entt::id_type, 2> k_GestureSheetIds {entt::hashed_string("gesture/sheet0").value(),
+                                                                 entt::hashed_string("gesture/sheet1").value()};
+/// The files of the sheets of the gestures' pictures, in the order of k_GestureSheetIds
+inline constexpr std::array<std::string_view, 2> k_GestureSheetFiles {"S_Gesture0", "S_Gesture1"};
+/// The texture of the sprite sheet that has the dot, with its alpha
+inline constexpr entt::id_type k_DotSheetId = entt::hashed_string("gesture/dots");
+/// The file of the sprite sheet that has the dot
+inline constexpr std::string_view k_DotSheetFile = "S_SpriteSheet2";
 
 /// The collar of a leash pictured over its hint, seen through a camera of its own: from a little above, looking at it
 /// over its square from the same distance as the screen's camera sees the hints, turning slowly

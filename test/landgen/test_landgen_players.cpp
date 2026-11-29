@@ -820,6 +820,7 @@ Settings ThreePlayers(uint64_t seed, uint32_t tries)
 	settings.players.farthestRival = 700.0f;
 	settings.players.groundRadius = 250.0f;
 	settings.players.tries = tries;
+	settings.players.mostTries = tries;
 	return settings;
 }
 } // namespace
@@ -848,6 +849,18 @@ TEST(LandgenPlayers, TheGeneratorKeepsTheFairestOfItsTries)
 		const auto once = ThreePlayers(seed, 1);
 		const auto thrice = ThreePlayers(seed, 3);
 		EXPECT_LE(OffOfLand(Generate(thrice), thrice.players), OffOfLand(Generate(once), once.players)) << "seed " << seed;
+	}
+}
+
+TEST(LandgenPlayers, TheLaterTriesNeverMoveTheLandFartherFromTheRanges)
+{
+	// The later tries run only when the first tries stay out of the ranges, and they keep the fairest land
+	for (const uint64_t seed : {5u, 9u})
+	{
+		const auto three = ThreePlayers(seed, 3);
+		auto eight = three;
+		eight.players.mostTries = 8;
+		EXPECT_LE(OffOfLand(Generate(eight), eight.players), OffOfLand(Generate(three), three.players)) << "seed " << seed;
 	}
 }
 

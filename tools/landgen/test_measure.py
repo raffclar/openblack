@@ -186,15 +186,26 @@ class SwampMeasures(unittest.TestCase):
         out = measure.swamp_measures(wet, land, trees, mists)
         self.assertAlmostEqual(out["wet_pct"], 20.0)
         self.assertAlmostEqual(out["wet_trees_per_km2"], 2 / (10 * 100 / 1e6))
+        # The land has 3 trees on its 50 corners, the wet ground has 2 trees on its 10 corners
+        self.assertAlmostEqual(out["wet_tree_density_ratio"], (2 / 10) / (3 / 50))
         # 50 corners of land are 0.005 square kilometres
         self.assertAlmostEqual(out["green_mists_per_km2"], 3 / 0.005)
         self.assertAlmostEqual(out["green_mist_sheets_per_km2"], 2 / 0.005)
+
+    def test_the_ratio_of_the_lands_taken_together(self):
+        a = {"wet_tree_count": 2, "wet_corner_count": 10, "land_tree_count": 3, "land_corner_count": 50}
+        b = {"wet_tree_count": 0, "wet_corner_count": 10, "land_tree_count": 6, "land_corner_count": 50}
+        # A land with no wet ground does not count
+        c = {"land_tree_count": 100, "land_corner_count": 50}
+        self.assertAlmostEqual(measure.pooled_wet_ratio([a, b, c]), (2 / 20) / (9 / 100))
+        self.assertIsNone(measure.pooled_wet_ratio([c]))
 
     def test_no_wet_ground_and_no_mist(self):
         land = np.ones((4, 4), dtype=bool)
         out = measure.swamp_measures(np.zeros_like(land), land, [(0.0, 0.0)], [])
         self.assertEqual(out["wet_pct"], 0.0)
         self.assertNotIn("wet_trees_per_km2", out)
+        self.assertNotIn("wet_tree_density_ratio", out)
         self.assertEqual(out["green_mists_per_km2"], 0.0)
         self.assertEqual(out["green_mist_sheets_per_km2"], 0.0)
 
@@ -335,6 +346,50 @@ class TownMeasures(unittest.TestCase):
         self.assertEqual(measure.town_measures([], heights, land, 1.0), {})
 
 
+class FlatTopMeasures(unittest.TestCase):
+    @staticmethod
+    def hill(side=80, top=600.0, flat_radius=6, fall=1.0):
+        """A round hill that fills the map: a flat top of flat_radius corners, then a slope of fall metres for each
+        metre."""
+        x, z = np.mgrid[0:side, 0:side]
+        distance = np.hypot(x - side // 2, z - side // 2)
+        heights = np.maximum(top - np.maximum(distance - flat_radius, 0.0) * 10.0 * fall, 1.0)
+        return heights, np.ones((side, side), dtype=bool)
+
+    def test_a_round_top_is_one_group(self):
+        heights, land = self.hill()
+        out = measure.flat_top_measures(heights, land, [])
+        self.assertEqual(out["flat_tops"], 1)
+        self.assertEqual(out["flat_tops_unbuilt"], 1)
+        self.assertNotIn("flat_tops_shape", out)
+
+    def test_a_sharp_top_is_no_group(self):
+        heights, land = self.hill(flat_radius=0)
+        self.assertEqual(measure.flat_top_measures(heights, land, [])["flat_tops"], 0)
+
+    def test_a_top_with_a_building_is_built(self):
+        heights, land = self.hill()
+        out = measure.flat_top_measures(heights, land, [(400.0, 450.0)])
+        self.assertEqual(out["flat_tops"], 1)
+        self.assertEqual(out["flat_tops_unbuilt"], 0)
+        far = measure.flat_top_measures(heights, land, [(0.0, 0.0)])
+        self.assertEqual(far["flat_tops_unbuilt"], 1)
+
+    def test_the_shape_counts_the_tops_before_the_curve(self):
+        # A top that is flat in the shape is steep when a curve makes it five times higher
+        shape, land = self.hill()
+        distance = np.hypot(*(np.mgrid[0:80, 0:80] - 40))
+        shape = np.where(distance <= 6, 600.0 - distance * 2.0, shape)
+        steep = shape * 5.0
+        out = measure.flat_top_measures(steep, land, [], shape)
+        self.assertEqual(out["flat_tops"], 0)
+        self.assertEqual(out["flat_tops_shape"], 1)
+
+    def test_the_shape_is_not_a_target(self):
+        self.assertIn("flat_tops_shape", measure.NOT_TARGETS)
+        self.assertNotIn("flat_tops_shape", measure.ranges_of([{"flat_tops_shape": 3, "flat_tops": 1}]))
+
+
 class Dump(unittest.TestCase):
     def test_a_dump_gives_a_land(self):
         side = 4
@@ -379,6 +434,23 @@ class Dump(unittest.TestCase):
                                                "houses": 6, "fields": 6, "villagers": 17}])
         self.assertEqual(model["path_list"], [[(0.0, 0.0), (30.0, 40.0)]])
         self.assertEqual(model["lantern_list"], [(3.0, 4.0)])
+        self.assertEqual(model["buildings"], [])
+        self.assertNotIn("shape", model)
+
+    def test_a_dump_gives_the_temples_and_the_buildings(self):
+        side = 4
+        dump = {"side": side, "altitude": [50] * 16, "water": [0] * 16, "country": [0] * 16,
+                "countries": [[[0, 1, 255]] * 256], "surfaces": [0, 3], "features": [], "forests": [],
+                "footpaths": 0, "towns": 1, "mists": [], "starts": [[100.0, 200.0, 150.0, 250.0]],
+                "town_buildings": [[[3, 0, 140.0, 260.0], [5, 1, 160.0, 240.0]]],
+                "metres": [a * 0.67 * (3.0 if a > 40 else 1.0) for a in range(256)], "units": [150] * 16}
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "seed2.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(dump, handle)
+            model = measure.load_dump(path)
+        self.assertEqual(model["buildings"], [(100.0, 200.0), (140.0, 260.0), (160.0, 240.0)])
+        self.assertAlmostEqual(float(model["shape"][0, 0]), 50 * 0.67)
 
 
 class StreamMeasures(unittest.TestCase):

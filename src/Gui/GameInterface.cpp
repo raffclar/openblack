@@ -101,6 +101,7 @@
 #include "Locator.h"
 #include "Online/NetworkSession.h"
 #include "Online/ServerSilence.h"
+#include "Resources/RawSources.h"
 #include "Resources/Rereads.h"
 #include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
@@ -232,17 +233,17 @@ LoadTexture(const std::string& name, openblack::graphics::Wrapping wrapping = op
             const std::function<uint8_t(uint8_t)>& level = {},
             const std::function<void(std::span<uint8_t> colour, std::span<uint8_t> alpha)>& change = {})
 {
-	auto& fileSystem = Locator::filesystem::value();
-	const auto colourPath = fileSystem.GetPath<Path::Textures>() / (name + ".raw");
-	const auto alphaPath = fileSystem.GetPath<Path::Textures>() / (name + "a.raw");
-	auto colour = ReadIfExists(colourPath);
-	auto alpha = ReadIfExists(alphaPath);
+	// The texture cache holds the bytes of the two files
+	const auto colourSource = openblack::resources::raw_sources::Acquire(name);
+	const auto alphaSource = openblack::resources::raw_sources::Acquire(name + "a");
 	static constexpr size_t k_Pixels = static_cast<size_t>(k_AtlasSize) * k_AtlasSize;
-	if (colour.size() != k_Pixels * 3 || alpha.size() != k_Pixels)
+	if (colourSource.Bytes().size() != k_Pixels * 3 || alphaSource.Bytes().size() != k_Pixels)
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Unable to read the texture {}", name);
 		return nullptr;
 	}
+	std::vector<uint8_t> colour(colourSource.Bytes().begin(), colourSource.Bytes().end());
+	std::vector<uint8_t> alpha(alphaSource.Bytes().begin(), alphaSource.Bytes().end());
 	if (change)
 	{
 		change(colour, alpha);
@@ -252,14 +253,10 @@ LoadTexture(const std::string& name, openblack::graphics::Wrapping wrapping = op
 	texture->Create(k_AtlasSize, k_AtlasSize, 1, openblack::graphics::TextureFormat::RGBA8, wrapping,
 	                openblack::graphics::Filter::Linear,
 	                Locator::graphicsDevice::value().Copy(texels.data(), static_cast<uint32_t>(texels.size())));
-	// After a restore of the graphics device the texture reads its files again and makes the same change
-	texture->SetTexelSource([colourPath, alphaPath, level, change](openblack::resources::Rereads& rereads) {
-		auto colourAgain = rereads.File(colourPath);
-		auto alphaAgain = rereads.File(alphaPath);
-		if (colourAgain.size() != k_Pixels * 3 || alphaAgain.size() != k_Pixels)
-		{
-			return std::vector<uint8_t> {};
-		}
+	// After a restore of the graphics device the texture takes the bytes of the cache again and makes the same change
+	texture->SetTexelSource([colourSource, alphaSource, level, change](openblack::resources::Rereads&) {
+		std::vector<uint8_t> colourAgain(colourSource.Bytes().begin(), colourSource.Bytes().end());
+		std::vector<uint8_t> alphaAgain(alphaSource.Bytes().begin(), alphaSource.Bytes().end());
 		if (change)
 		{
 			change(colourAgain, alphaAgain);
@@ -492,12 +489,6 @@ std::unique_ptr<GameInterface> GameInterface::Create(std::u16string_view playerN
 	// The front end's swirling backdrop, its texture repeating across the screen, kept as the game kept it: 4 bits to a
 	// colour and to its alpha
 	created->_backdrop = LoadTexture("pin", graphics::Wrapping::Repeat, menu_backdrop::SixteenBitLevel);
-	// The gestures' pictures, for the tips that show one
-	for (size_t i = 0; i < created->_gestureSheets.size(); ++i)
-	{
-		created->_gestureSheets.at(i) = LoadTexture("S_Gesture" + std::to_string(i));
-	}
-	created->_hintDotSheet = LoadTexture("S_SpriteSheet2");
 	return created;
 }
 
@@ -1003,6 +994,11 @@ void GameInterface::ReleaseLogoEffect()
 {
 	_sponsorLogo.reset();
 	_sponsorLabel.reset();
+	// The cache drops the bytes of the two pictures, which the game needs only while the effect plays
+	for (const std::string_view name : {"p4", "p4a", "p4t", "p4ta"})
+	{
+		openblack::resources::raw_sources::Release(name);
+	}
 }
 
 void GameInterface::DrawLogoEffectOverlay(const LogoEffectOverlay& overlay)
@@ -2640,10 +2636,9 @@ void GameInterface::DrawTipBubble(glm::u16vec2 resolution, glm::ivec2 mouse)
 	{
 		const auto sheet = static_cast<size_t>(gesture.sheet);
 		canvas.SetDepth(gesture.shadow ? shadowBuffer : wordsBuffer);
-		if (sheet < _gestureSheets.size() && _gestureSheets.at(sheet) != nullptr)
+		if (const auto* picture = GestureSheet(sheet); picture != nullptr)
 		{
-			canvas.DrawQuad(gesture.min, gesture.max, gesture.uvMin, gesture.uvMax, gesture.colour,
-			                _gestureSheets.at(sheet).get());
+			canvas.DrawQuad(gesture.min, gesture.max, gesture.uvMin, gesture.uvMax, gesture.colour, picture);
 		}
 	}
 	// The pictures of the controls go over the interface's canvas, in front of all of the world
@@ -2714,10 +2709,10 @@ void GameInterface::DrawTempleScrollPictures(glm::u16vec2 resolution)
 	for (const auto& [icon, depth] : shown.gestures)
 	{
 		const auto sheet = static_cast<size_t>(icon.sheet);
-		if (sheet < _gestureSheets.size() && _gestureSheets.at(sheet) != nullptr)
+		if (const auto* picture = GestureSheet(sheet); picture != nullptr)
 		{
 			canvas.SetDepth(world_text::BufferDepth(view.projection, depth));
-			canvas.DrawQuad(icon.min, icon.max, icon.uvMin, icon.uvMax, icon.colour, _gestureSheets.at(sheet).get());
+			canvas.DrawQuad(icon.min, icon.max, icon.uvMin, icon.uvMax, icon.colour, picture);
 		}
 	}
 	// A control's picture goes over all of the world
