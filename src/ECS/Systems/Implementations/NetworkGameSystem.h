@@ -111,6 +111,7 @@ public:
 		return _session ? _session->TakeTimeNotices() : std::vector<std::string>();
 	}
 	void LogConnection(std::string_view text) override { _log->Info(text); }
+	void LogCompareCounts(std::string_view reason) override;
 	[[nodiscard]] std::string DiagnosticsReport() const override;
 	[[nodiscard]] std::string_view RoomName() const override { return _roomName; }
 

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <numbers>
 #include <numeric>
 #include <utility>
@@ -108,6 +109,10 @@ float Interpolate(const std::array<float, 7>& values, float unit)
 /// The lengths of the streams of the story in metres: the shortest, a tenth, a quarter, the median, three quarters, nine
 /// tenths and the longest
 constexpr std::array<float, 7> k_StreamLengths {27.0f, 72.0f, 130.0f, 183.0f, 259.0f, 411.0f, 639.0f};
+/// The heights of the sources of the streams of the story in metres, at the same steps
+constexpr std::array<float, 7> k_Sources {2.0f, 16.2f, 33.5f, 47.9f, 61.1f, 86.1f, 100.5f};
+/// The slopes of the streams of the story from the source to the mouth in percent, at the same steps
+constexpr std::array<float, 7> k_Slopes {0.0f, 3.4f, 12.6f, 20.3f, 29.1f, 40.7f, 70.0f};
 
 /// The number of corners of a stream, from a random number from 0 to below 1
 size_t StreamCorners(float unit, float metresPerCorner);
@@ -181,7 +186,7 @@ std::vector<hydrology::Point> PointsOf(const hydrology::River& river, const Grid
 
 std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> rivers, std::span<const int32_t> receivers,
                                               const Grid<float>& heights, const Grid<uint8_t>& water, size_t landCorners,
-                                              uint64_t seed, const Settings& settings)
+                                              uint64_t seed, const Settings& settings, const HeightCurve& curve)
 {
 	Random random(StageSeed(seed, Stage::StreamCount));
 	const float density = random.NextRange(settings.fewestPerKm2, settings.mostPerKm2);
@@ -197,7 +202,6 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 	{
 		uint32_t corner;
 		size_t most;
-		float fall;
 	};
 	std::vector<Start> starts;
 	const auto step = std::max(settings.springSpacing, 1);
@@ -211,8 +215,8 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			const float metres = heights.At(x, z) * k_MetresPerAltitude;
 			if (water.At(x, z) == 0 && metres >= settings.springLowest && metres <= settings.springHighest)
 			{
-				starts.push_back({static_cast<uint32_t>(heights.Index(x, z)),
-				                  StreamCorners(place.NextUnit(), settings.metresPerCorner), 0.0f});
+				starts.push_back(
+				    {static_cast<uint32_t>(heights.Index(x, z)), StreamCorners(place.NextUnit(), settings.metresPerCorner)});
 			}
 		}
 	}
@@ -225,96 +229,164 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			const auto corner = river.corners[skip];
 			if (heights.values[corner] * k_MetresPerAltitude >= settings.springLowest)
 			{
-				starts.push_back({corner, most, 0.0f});
+				starts.push_back({corner, most});
 			}
 		}
 	}
 
-	// The path of the water from a corner down: it stops at its first corner in the water, on a corner of a stream that stays,
-	// or after the most corners. It gives no corners when the water does not get to the sea, a lake or a stream that stays.
-	Grid<uint8_t> keptCorners(water.side, 0);
-	const auto pathOf = [&](uint32_t start, size_t most, bool joins) {
-		std::vector<uint32_t> path {start};
+	// The path of the water from each place down: it stops at its first corner in the water, or after the most corners.
+	// A path that stops after the most corners gets to the water only through a join with a stream that stays.
+	struct Path
+	{
+		std::vector<uint32_t> corners;
+		bool reaches;
+	};
+	std::vector<Path> paths;
+	paths.reserve(starts.size());
+	for (const auto& start : starts)
+	{
+		Path path {.corners = {start.corner}, .reaches = false};
 		while (true)
 		{
-			const auto corner = path.back();
-			if (water.values[corner] != 0 || (joins && path.size() > 1 && keptCorners.values[corner] != 0))
-			{
-				return path;
-			}
+			const auto corner = path.corners.back();
 			const auto next = receivers[corner];
-			if (next < 0)
+			if (water.values[corner] != 0 || next < 0)
 			{
-				return path;
+				path.reaches = true;
+				break;
 			}
-			if (path.size() >= most)
+			if (path.corners.size() >= start.most)
 			{
-				return std::vector<uint32_t> {};
+				break;
 			}
-			path.push_back(static_cast<uint32_t>(next));
+			path.corners.push_back(static_cast<uint32_t>(next));
 		}
+		paths.push_back(std::move(path));
+	}
+
+	// The height units of a corner that the game draws, and the length of a step from one corner to the next in metres
+	const auto drawnMetres = [&](uint32_t corner) {
+		return curve.UnitsOf(std::max(heights.values[corner], 0.0f)) * k_MetresPerAltitude;
+	};
+	const auto stepMetres = [&](uint32_t from, uint32_t to) {
+		const bool diagonal = heights.XOf(from) != heights.XOf(to) && heights.ZOf(from) != heights.ZOf(to);
+		return diagonal ? k_MetresPerCorner * std::numbers::sqrt2_v<float> : k_MetresPerCorner;
 	};
 
-	// The streams that fall the most come first, as the streams of the story run down the hills. The fall has a random
-	// part, so that some streams that fall less also stay.
-	for (auto& start : starts)
-	{
-		auto path = pathOf(start.corner, start.most, false);
-		if (path.empty())
+	// The streams that stay. Each stream has a place in the spread of the sources, of the slopes and of the lengths of
+	// the streams of the story. The places of the streams are evenly apart in each spread, and the seed mixes their
+	// order in each spread. Thus the streams of a land have the spreads of the streams of the story, and the median
+	// stream has the median place. The stream that stays is the one whose source, slope and length are the nearest to
+	// its places. A path ends at its first corner on a stream that stays.
+	Random targets(StageSeed(seed, Stage::StreamTargets));
+	const auto evenPlaces = [&targets, wanted]() {
+		std::vector<float> places(wanted);
+		for (size_t i = 0; i < wanted; ++i)
 		{
-			// A stream that only a join lets stay: its fall along its most corners
-			std::vector<uint32_t> corners {start.corner};
-			while (corners.size() < start.most && receivers[corners.back()] >= 0)
-			{
-				corners.push_back(static_cast<uint32_t>(receivers[corners.back()]));
-			}
-			path = std::move(corners);
+			places[i] = (static_cast<float>(i) + 0.5f) / static_cast<float>(wanted);
 		}
-		if (path.size() >= 2)
+		for (size_t i = wanted; i > 1; --i)
 		{
-			// The height of the source counts with the fall, so that the streams start high on the hills
-			const float fall = (2.0f * heights.values[path.front()]) - heights.values[path.back()];
-			start.fall = fall * random.NextRange(1.0f - settings.mix, 1.0f + settings.mix);
+			std::swap(places[i - 1], places[targets.NextBelow(static_cast<uint32_t>(i))]);
 		}
-	}
-	std::ranges::stable_sort(starts, [](const Start& a, const Start& b) { return a.fall > b.fall; });
-
-	// A stream stays when it gets to the water, or to a corner of a stream that stays. Each pass can let a stream stay
-	// that joins a stream of the pass before.
+		return places;
+	};
+	const auto sourcePlaces = evenPlaces();
+	const auto slopePlaces = evenPlaces();
+	const auto lengthPlaces = evenPlaces();
+	Grid<uint8_t> keptCorners(water.side, 0);
 	std::vector<uint8_t> used(starts.size(), 0);
 	std::vector<hydrology::River> chosen;
-	bool changed = true;
-	while (changed && chosen.size() < wanted)
+	const auto shortest = std::max(settings.shortest, size_t {2});
+	while (chosen.size() < wanted)
 	{
-		changed = false;
-		for (size_t index = 0; index < starts.size() && chosen.size() < wanted; ++index)
+		const float sourcePlace = sourcePlaces[chosen.size()];
+		const float slopePlace = slopePlaces[chosen.size()];
+		const float lengthPlace = lengthPlaces[chosen.size()];
+		size_t best = starts.size();
+		size_t bestLength = 0;
+		float bestDistance = std::numeric_limits<float>::max();
+		for (size_t index = 0; index < starts.size(); ++index)
 		{
-			const auto& start = starts[index];
-			if (used[index] != 0 || NearStream(keptCorners, start.corner, settings.sourceGap))
+			if (used[index] != 0 || NearStream(keptCorners, starts[index].corner, settings.sourceGap))
 			{
 				continue;
 			}
-			auto path = pathOf(start.corner, start.most, true);
-			if (path.size() < std::max(settings.shortest, size_t {2}))
+			const auto& corners = paths[index].corners;
+			const auto join = std::find_if(corners.begin() + 1, corners.end(),
+			                               [&keptCorners](uint32_t corner) { return keptCorners.values[corner] != 0; });
+			if (join == corners.end() && !paths[index].reaches)
 			{
 				continue;
 			}
-			used[index] = 1;
-			changed = true;
-			for (const auto corner : path)
+			const auto length = join == corners.end() ? corners.size() : static_cast<size_t>(join - corners.begin()) + 1;
+			if (length < shortest)
 			{
-				keptCorners.values[corner] = 1;
+				continue;
 			}
-			hydrology::River stream;
-			stream.corners = std::move(path);
-			chosen.push_back(std::move(stream));
+			float metres = 0.0f;
+			for (size_t i = 1; i < length; ++i)
+			{
+				metres += stepMetres(corners[i - 1], corners[i]);
+			}
+			const float source = heights.values[corners.front()] * k_MetresPerAltitude;
+			const float slope = (drawnMetres(corners.front()) - drawnMetres(corners[length - 1])) / metres * 100.0f;
+			const float distance = std::abs(PlaceInSpread(k_Sources, source) - sourcePlace) +
+			                       std::abs(PlaceInSpread(k_Slopes, slope) - slopePlace) +
+			                       std::abs(PlaceInSpread(k_StreamLengths, metres) - lengthPlace);
+			if (distance < bestDistance)
+			{
+				best = index;
+				bestLength = length;
+				bestDistance = distance;
+			}
 		}
+		if (best == starts.size())
+		{
+			break;
+		}
+		used[best] = 1;
+		hydrology::River stream;
+		stream.corners.assign(paths[best].corners.begin(),
+		                      paths[best].corners.begin() + static_cast<std::ptrdiff_t>(bestLength));
+		for (const auto corner : stream.corners)
+		{
+			keptCorners.values[corner] = 1;
+		}
+		chosen.push_back(std::move(stream));
 	}
 	for (auto& stream : chosen)
 	{
 		stream.points = PointsOf(stream, water, StageSeed(seed, Stage::StreamPoints), settings.wander);
 	}
 	return chosen;
+}
+
+float streams::PlaceInSpread(std::span<const float, 7> spread, float value)
+{
+	if (value <= spread.front())
+	{
+		return 0.0f;
+	}
+	if (value >= spread.back())
+	{
+		return 1.0f;
+	}
+	const auto upper = std::ranges::upper_bound(spread, value);
+	const auto i = static_cast<size_t>(upper - spread.begin());
+	const float width = spread[i] - spread[i - 1];
+	const float t = width > 0.0f ? (value - spread[i - 1]) / width : 0.0f;
+	return k_Steps.at(i - 1) + ((k_Steps.at(i) - k_Steps.at(i - 1)) * t);
+}
+
+std::span<const float, 7> streams::SourceSpread()
+{
+	return k_Sources;
+}
+
+std::span<const float, 7> streams::SlopeSpread()
+{
+	return k_Slopes;
 }
 
 bool streams::Reaches(const hydrology::River& river, std::span<const hydrology::River> rivers, const Grid<uint8_t>& water)

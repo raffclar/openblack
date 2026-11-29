@@ -56,5 +56,22 @@ class EndJudged(unittest.TestCase):
         self.assertIsNone(self.judge(END, [], left=True))
 
 
+@unittest.skipIf(net_check is None, "net_check needs the cryptography package")
+class ChecksumInterval(unittest.TestCase):
+    LINE = "[2026-11-29 15:55:41.456] [game] [info] The server and the clients compare the checksum of the world each 10 turns"
+
+    def test_the_interval_of_the_server_log_wins_over_the_option(self):
+        self.assertEqual(10, net_check.server_checksum_interval(["other line", self.LINE], 1))
+
+    def test_a_server_with_no_line_uses_the_option(self):
+        self.assertEqual(1, net_check.server_checksum_interval(["other line"], 1))
+        self.assertEqual(5, net_check.server_checksum_interval([], 5))
+
+    def test_the_counts_line_of_a_run_that_stops_at_its_last_turn_reads_as_session_counts(self):
+        line = "The network game ended (the run reached its last turn): 30 turns compared with the server, 30 the same, 0 resumes"
+        match = net_check.SESSION_COUNTS.search(line)
+        self.assertEqual(("30", "30"), match.groups())
+
+
 if __name__ == "__main__":
     unittest.main()

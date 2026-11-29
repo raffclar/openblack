@@ -466,6 +466,8 @@ private:
 	std::map<uint32_t, uint64_t> _localChecksums;
 	std::map<uint32_t, uint64_t> _serverChecksums;
 	Compares _compares;
+	/// The turn of the last compare that wrote the counts to the log
+	uint32_t _countsLoggedTurn {0};
 	ResyncRule _resync;
 	/// The capture of the first desync of the game: the turn and the parts that the server asked for, and the hashes of
 	/// the entities of the turn when this computer did it

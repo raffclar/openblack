@@ -119,6 +119,7 @@ enum class Stage : uint64_t
 	StreamPoints = 141,
 	StreamBankTrees = 142,
 	StreamSprings = 143,
+	StreamTargets = 144,
 
 	// Climate
 	Temperature = 150,
@@ -208,6 +209,7 @@ inline constexpr std::array k_Stages {
     Stage::StreamPoints,
     Stage::StreamBankTrees,
     Stage::StreamSprings,
+    Stage::StreamTargets,
     Stage::Temperature,
     Stage::Moisture,
     Stage::TemperatureEdges,
