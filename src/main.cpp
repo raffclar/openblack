@@ -47,6 +47,7 @@
 #include "Common/MainThreadQueue.h"
 #include "Common/Platform.h"
 #include "Common/SystemLibraries.h"
+#include "Common/ThreadPriority.h"
 #include "Creature/BonusCreatures.h"
 #include "Debug/ScenarioPlayer.h"
 #include "ECS/ComputerPlayerStart.h"
@@ -1031,6 +1032,8 @@ int main(int argc, char* argv[]) noexcept
 	// same class.
 	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 #endif
+	// Other programs must not stop the game thread for long, because then a frame goes past its time
+	const openblack::thread_priority::Scope gameThreadPriority(openblack::thread_priority::k_GameThreadLevel);
 	const bool crashDialogs = openblack::crash_handler::WantsCrashDialogs(std::span(argv, static_cast<size_t>(argc)));
 	if (!crashDialogs)
 	{
