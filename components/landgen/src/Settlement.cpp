@@ -676,7 +676,7 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 std::vector<Site> settlement::FindSites(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
                                         const Grid<float>& riverDistance, std::span<const Site> firsts,
                                         std::span<const Area> keepOut, uint64_t seed, const SiteSettings& settings,
-                                        const Grid<uint8_t>* lakes, const Grid<uint32_t>* parts)
+                                        const Grid<uint8_t>* keepOff, const Grid<uint32_t>* parts)
 {
 	const int side = heights.side;
 	const auto reach = static_cast<int>(settings.blendRadius);
@@ -735,8 +735,8 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 				continue;
 			}
 			// The town gets the height that the generator gives to its flat ground: the mean height in the flat circle. No
-			// lake is in the circle where the town ground blends into the land, because the shore steps of a lake do
-			// not change that ground. Thus each lake near a town keeps a flat shore for its sand.
+			// corner of keepOff, such as a lake, is in the circle where the town ground blends into the land. The shore
+			// steps of a lake do not change that ground, so each lake near a town keeps a flat shore for its sand.
 			float sum = 0.0f;
 			int count = 0;
 			bool wet = false;
@@ -752,7 +752,7 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 					}
 					if (square <= reach * reach)
 					{
-						wet = wet || (lakes != nullptr && lakes->At(x + dx, z + dz) != 0);
+						wet = wet || (keepOff != nullptr && keepOff->At(x + dx, z + dz) != 0);
 					}
 				}
 			}

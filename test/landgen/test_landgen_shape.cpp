@@ -946,6 +946,42 @@ TEST(LandgenCliffs, ASpireStaysAsASteepPeak)
 	EXPECT_EQ(fixedHeights.At(22, 20), 20.0f);
 }
 
+TEST(LandgenCliffs, AKeptCornerDoesNotChange)
+{
+	// A wall of 200 altitude units at x = 20. The top of the wall is kept from z = 10 to z = 14, as the flat ground of a
+	// town.
+	const auto before = MakeGrid(40, [](int x, int /*z*/) { return x < 20 ? 10.0f : 210.0f; });
+	auto heights = before;
+	std::vector<uint8_t> kept(heights.values.size(), 0);
+	for (int x = 20; x < 24; ++x)
+	{
+		for (int z = 10; z < 15; ++z)
+		{
+			kept[heights.Index(x, z)] = 1;
+		}
+	}
+	const cliffs::FaceSettings settings {.steepestLow = 2.0f, .steepestHigh = 2.0f};
+	cliffs::LimitFaces(heights, HeightCurve {}, 3.0f, 1, settings, {}, kept);
+	for (int x = 20; x < 24; ++x)
+	{
+		for (int z = 10; z < 15; ++z)
+		{
+			EXPECT_EQ(heights.At(x, z), before.At(x, z)) << x << ", " << z;
+		}
+	}
+	// The top of the wall that is not kept goes down to the limit
+	constexpr float k_Rise = 20.0f / k_MetresPerUnit;
+	EXPECT_NEAR(heights.At(20, 5), 10.0f + k_Rise, 0.01f);
+
+	// A kept corner next to a spire does not go up to the cone of the spire
+	auto spire = MakeGrid(41, [](int x, int z) { return x == 20 && z == 20 ? 170.0f : 20.0f; });
+	std::vector<uint8_t> keptNearSpire(spire.values.size(), 0);
+	keptNearSpire[spire.Index(21, 20)] = 1;
+	cliffs::LimitFaces(spire, HeightCurve {}, 3.0f, 1, settings, {}, keptNearSpire);
+	EXPECT_EQ(spire.At(21, 20), 20.0f);
+	EXPECT_NEAR(spire.At(19, 20), 170.0f - k_Rise, 0.01f);
+}
+
 TEST(LandgenShore, ASmallIslandGoesUnderTheSea)
 {
 	// A large island at the west, a small island of 9 corners at the east, and a sand bar at the shore step height that
