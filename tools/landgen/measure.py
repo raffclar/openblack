@@ -98,7 +98,15 @@ STREAM_BANK = 10.0
 # The numbers that the tool prints but that are not vanilla targets. On the lands of the story, some streams end on dry
 # ground. Each stream of a generated land reaches the sea, a lake or another stream (the user, 2026-11-19).
 NOT_TARGETS = ("stream_reach_pct", "wet_trees_per_km2", "wet_tree_density_ratio", "wet_tree_count", "wet_corner_count",
-               "land_tree_count", "land_corner_count")
+               "land_tree_count", "land_corner_count", "flat_tops_shape")
+# The flat tops: the discs of FLAT_TOP_RADIUS corners (30 m) where the slope of each corner is FLAT_TOP_SLOPE or less,
+# with the middle at or above the height of FLAT_TOP_SHARE percent of the land. FLAT_TOP_SLOPE is the steepest ground
+# under the things of the summit shrine of the third land. The middles of the discs that touch make one group. A group
+# that has a temple or a building FLAT_TOP_BUILT metres or nearer is a built top: the designers levelled such ground.
+FLAT_TOP_SLOPE = 0.2843
+FLAT_TOP_RADIUS = 3
+FLAT_TOP_SHARE = 97.0
+FLAT_TOP_BUILT = 60.0
 
 
 def percentile(values, p):
@@ -375,6 +383,39 @@ def shrine_measures(shrines, area_km2):
     return out
 
 
+def flat_top_groups(heights, land):
+    """The label grid of the flat-top groups and their count. heights is in metres."""
+    gx, gz = np.gradient(heights, CELL)
+    flat = (np.hypot(gx, gz) <= FLAT_TOP_SLOPE) & land
+    r = FLAT_TOP_RADIUS
+    disc = np.hypot(*np.mgrid[-r:r + 1, -r:r + 1]) <= r
+    middles = ndimage.binary_erosion(flat, structure=disc)
+    lowest = np.percentile(heights[land], FLAT_TOP_SHARE)
+    return ndimage.label(middles & (heights >= lowest))
+
+
+def flat_top_measures(heights, land, buildings, shape=None):
+    """The flat tops of the highest ground. buildings is a list of (x, z) in metres: the temples and the buildings of the
+    towns. shape is the heights in metres of the altitudes of a land with a height curve, before the curve: its flat
+    tops are flat_tops_shape, which is not a target."""
+    out = {}
+    if not land.any():
+        return out
+    labels, count = flat_top_groups(heights, land)
+    built = 0
+    if count and len(buildings):
+        tree = cKDTree(np.asarray(buildings, dtype=float))
+        for group in range(1, count + 1):
+            xs, zs = np.nonzero(labels == group)
+            distances, _ = tree.query(np.column_stack((xs * CELL, zs * CELL)))
+            built += int(distances.min() <= FLAT_TOP_BUILT)
+    out["flat_tops"] = count
+    out["flat_tops_unbuilt"] = count - built
+    if shape is not None:
+        out["flat_tops_shape"] = flat_top_groups(shape, land)[1]
+    return out
+
+
 def ground_measures(heights, points, prefix):
     """The ground under a list of things, (x, z) in metres: the median, the 90th percentile and the highest height in
     metres of the corner nearest each thing, and the 90th percentile of the slope there in degrees. heights is in metres
@@ -618,6 +659,7 @@ def measure_land(land):
     out.update(formation_measures(land.get("mushrooms", []), land.get("lone_pillars", []), area))
     out.update(clump_measures(land.get("small_mushrooms", []), area))
     out.update(shrine_measures(land.get("shrines", {}), area))
+    out.update(flat_top_measures(land["heights"], land["land"], land.get("buildings", []), land.get("shape")))
     out.update(ground_measures(land["heights"], [(t[0], t[1]) for t in trees if t[2] != BURNT], "tree"))
     out.update(ground_measures(land["heights"], land["rocks"], "rock"))
     out.update(ground_measures(land["heights"], land.get("cursed_things", []), "cursed"))
@@ -717,7 +759,13 @@ def load_dump(path):
         lake_level_m = np.where(high, np.interp(level, np.arange(256), metres), 0.0)
         lake_water = (water != 0) & (fresh | high)
     extra = {"water": water != 0, "lake_water": lake_water, "lake_level_m": lake_level_m} if lake_water.any() else {}
-    return {**extra, "name": os.path.splitext(os.path.basename(path))[0],
+    # The temples (the first two values of each start) and the buildings of the towns (x and z are the third and fourth
+    # values of each building)
+    buildings = [(s[0], s[1]) for s in d.get("starts", [])]
+    buildings += [(b[2], b[3]) for town in d.get("town_buildings", []) for b in town]
+    if not plain:
+        extra["shape"] = alt * HEIGHT_UNIT
+    return {**extra, "name": os.path.splitext(os.path.basename(path))[0], "buildings": buildings,
             "heights": units * HEIGHT_UNIT, "curve": None if plain else curve, "land": land,
             "sand": sand, "trees": trees, "rocks": rocks, "rock_poses": rock_poses, "pillars": pillars,
             "lone_pillars": lone_pillars, "mushrooms": mushrooms, "small_mushrooms": small_mushrooms,
@@ -805,7 +853,8 @@ def vanilla_models():
         town_list = vanilla_towns(f"{analyze.BLACK}/{script}", objs, towns)
         path_list = [[(c[0], c[1]) for _, c, _f in nodes] for _, nodes, _walk, _slot in paths]
         lantern_list = [o["pos"] for o in objs if o["cls"] == "misc" and o["kind"] == "STREET_LANTERN"]
-        yield {"town_list": town_list, "name": name, "heights": land.H, "land": land.land, "sand": sand, "trees": trees, "rocks": rocks,
+        buildings = [o["pos"] for o in objs if o["cls"] in ("citadel", "abode", "planned")]
+        yield {"town_list": town_list, "name": name, "buildings": buildings, "heights": land.H, "land": land.land, "sand": sand, "trees": trees, "rocks": rocks,
                "rock_poses": rock_poses, "pillars": pillars,
                "lone_pillars": lone_pillars, "mushrooms": mushrooms, "small_mushrooms": small_mushrooms,
                "shrines": shrines, "big_forests": big_forests,

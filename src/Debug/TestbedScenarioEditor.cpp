@@ -564,6 +564,15 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 		                                      {.kind = Argument::Kind::Integer,
 		                                       .number = static_cast<float>(VillagerInfo::CelticFarmerMale)},
 		                                      {.kind = Argument::Kind::Position, .point = k_Swimmer}}},
+		                 // A villager under a script plays the clip of the swimmer by its walk speed. The boy of the
+		                 // opening has the speed of his run into the sea, 0.6.
+		                 {.kind = Kind::CallNative,
+		                  .delaySeconds = 0.0f,
+		                  .script = "SET_PROPERTY",
+		                  .scriptArguments = {{.kind = Argument::Kind::Integer,
+		                                       .number = static_cast<float>(script::ObjectPropertyType::Speed)},
+		                                      {.kind = Argument::Kind::Made, .index = 0},
+		                                      {.kind = Argument::Kind::Number, .number = 0.6f}}},
 		                 {.kind = Kind::CallNative, .delaySeconds = 0.5f, .script = "START_CAMERA_CONTROL"},
 		                 {.kind = Kind::CallNative,
 		                  .delaySeconds = 0.0f,
@@ -763,6 +772,21 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	    .environment = {.clockRuns = true},
 	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
 	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 127, .object = k_Highlands}},
+	});
+
+	all.push_back({
+	    .id = "editor.generated_ring_village",
+	    .name = "The ring villages of a generated land",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the land of seed 108 and the game loads it. Fly to "
+	                   "the Aztec town and the Tibetan town, about 590 m and 830 m from the town of the player.",
+	    .expected = "In each of the two towns, the town centre, the storage pit, the creche and the houses stand in a "
+	                "ring round an idol, and each door points to the idol. The Aztec idol is a large statue, and the "
+	                "Tibetan idol is the large pillar. The fields, the workshop and the planned houses are outside the "
+	                "ring.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 108}},
 	});
 
 	all.push_back({

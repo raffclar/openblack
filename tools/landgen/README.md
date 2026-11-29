@@ -64,13 +64,21 @@ their height above the land (median and 90th percentile). `pillars` counts the p
 the median distance from a big forest to the nearest tree. A dump mist has 6 values: x, z, the height above the land, the
 colour (0xAARRGGBB), the size and the edge shrink.
 
+The flat tops: `flat_tops` counts the groups of flat discs on the highest ground. A flat disc has a radius of 30 m, and
+each corner in it has a slope of 0.2843 or less (the steepest ground under the summit shrine of the third land). The
+middle of the disc is at or above the height of 97% of the land. The middles that touch make one group.
+`flat_tops_unbuilt` leaves out each group with a temple or a building 60 m or nearer: the designers levelled the ground
+of those temples and towns. A dump gives the temples in `starts` and the buildings in `town_buildings`. For a land with a
+height curve, `flat_tops_shape` counts the flat tops on the altitudes before the curve. It is not a target: the curve
+makes each slope above its knee steeper.
+
 The path numbers: `footpaths` counts the footpaths of a land of the story, and the paths between the towns and the
 temple of a generated land. `path_length_median_m`, `path_length_max_m`, `path_winding_median` and `path_winding_p90`
 give their length and their winding (the length over the straight distance between the ends). They are `free` for a
 generated land: its paths join the towns, and are longer and wind more than the footpaths of the story (deviation 233,
 "LGX-4 yes"). `lanterns` counts the street and country lanterns, and `lantern_spacing_median_m` is the median distance
 from a lantern to the nearest lantern. A dump path is 1 when it has lanterns (else 0), then x and z in metres of each
-point. A dump `town_clear` has, for each town in the order of `town_list`, x, z and the radius in metres of the circle
+point. A dump `town_buildings` has, for each town in the order of `town_list`, the kind, 1 for a planned building, x and z in metres and the turn in thousandths of a radian of each building; the last value of a `town_list` entry is 1 for a ring village. A dump `town_clear` has, for each town in the order of `town_list`, x, z and the radius in metres of the circle
 round each building (15 m) and each field (12 m), where no path is drawn. A dump lantern is 0 for a street lantern or 1 for a country lantern, then x and z in metres.
 
 The ground numbers of the trees, the rocks and the cursed places (`tree_height_median_m`,

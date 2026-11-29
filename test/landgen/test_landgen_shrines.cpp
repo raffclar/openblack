@@ -357,3 +357,57 @@ TEST(LandgenShrines, TheSameSeedGivesTheSameShrines)
 		EXPECT_EQ(first[k].angle, second[k].angle);
 	}
 }
+
+TEST(LandgenShrines, ARingVillageHasTheIdolOfItsTribeAtItsMiddle)
+{
+	const FlatLand land;
+	struct Case
+	{
+		Tribe tribe;
+		Stamp stamp;
+		uint8_t feature;
+		float size;
+	};
+	for (const auto& [tribe, stamp, feature, size] :
+	     {Case {Tribe::Aztec, Stamp::AztecRingIdol, shrines::k_AztecStatueFeature, 2.648f},
+	      Case {Tribe::Tibetan, Stamp::TibetanRingIdol, shrines::k_TibetanLargePillarFeature, 1.0f}})
+	{
+		// A ring of buildings 30 m round the middle. The paths end at the middle, but the idol stands there.
+		settlement::Town town {.tribe = tribe, .x = 1000.0f, .z = 1000.0f};
+		town.ring = true;
+		town.buildings = {
+		    {.building = Building::TownCentre, .x = 1030.0f, .z = 1000.0f, .rotation = 1571},
+		    {.building = Building::AbodeA, .x = 970.0f, .z = 1000.0f, .rotation = 0},
+		    {.building = Building::Creche, .x = 1000.0f, .z = 1030.0f, .rotation = 0},
+		};
+		auto onPath = land;
+		onPath.keepClear.At(100, 100) = 1;
+		const std::vector<const settlement::Town*> towns {&town};
+		for (uint64_t seed = 1; seed < 20; ++seed)
+		{
+			std::vector<Feature> placed;
+			const auto result = shrines::Place(onPath.Ground(), towns, 0, placed, {}, seed, k_TownsOnly);
+			// The idol replaces the shrines of a town of the story
+			ASSERT_EQ(result.stamps.size(), 1u);
+			EXPECT_EQ(result.stamps.front().stamp, stamp);
+			const auto idols = FeaturesOf(placed, feature);
+			ASSERT_EQ(idols.size(), 1u);
+			EXPECT_FLOAT_EQ(idols.front()->x, 1000.0f);
+			EXPECT_FLOAT_EQ(idols.front()->z, 1000.0f);
+			EXPECT_FLOAT_EQ(idols.front()->size, size);
+			// It turns with the town centre
+			EXPECT_NEAR(idols.front()->angle, 1.571f, 0.0001f);
+		}
+	}
+}
+
+TEST(LandgenShrines, ARingVillageOfATribeWithNoIdolGetsNoShrine)
+{
+	const FlatLand land;
+	auto town = TownAt(Tribe::Celtic, 1000.0f, 1000.0f, 0);
+	town.ring = true;
+	const std::vector<const settlement::Town*> towns {&town};
+	std::vector<Feature> placed;
+	EXPECT_TRUE(shrines::Place(land.Ground(), towns, 0, placed, {}, 3, k_TownsOnly).stamps.empty());
+	EXPECT_TRUE(placed.empty());
+}
