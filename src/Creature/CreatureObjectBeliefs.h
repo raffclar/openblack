@@ -245,6 +245,9 @@ public:
 	Added Add(entt::entity thing, uint32_t kind, map_coords::MapCoords place);
 	[[nodiscard]] const Belief* Find(entt::entity thing) const;
 	[[nodiscard]] Belief* Find(entt::entity thing);
+	/// The same as Find. The search reads the place first, and does a full search only when the place does not hold the
+	/// belief about the thing.
+	[[nodiscard]] const Belief* FindNear(entt::entity thing, BeliefPlace place) const;
 	/// Forgets the belief about a thing; whether there was one
 	bool Forget(entt::entity thing);
 	/// Forgets every belief about a thing that is gone
@@ -305,6 +308,8 @@ public:
 	/// The things of the beliefs, in the order of HeldInListOrder. The things go into the list, which loses what it held
 	/// before.
 	void ThingsInListOrder(std::vector<entt::entity>& things) const;
+	/// The same, and the place of the belief about each thing goes into the second list
+	void ThingsInListOrder(std::vector<entt::entity>& things, std::vector<BeliefPlace>& places) const;
 	/// How many beliefs it holds of a kind, and in all
 	[[nodiscard]] size_t Count(uint32_t kind) const;
 	[[nodiscard]] size_t Size() const { return _contents.index.size(); }

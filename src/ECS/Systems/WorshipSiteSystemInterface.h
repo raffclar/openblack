@@ -124,7 +124,7 @@ public:
 	virtual void SetBuilt(entt::entity site, float built) = 0;
 	/// Whether a site stands wholly built
 	[[nodiscard]] virtual bool IsBuilt(entt::entity site) const = 0;
-	/// The temple of a player, none without one
+	/// The own temple of a player: the temple that the player got last, while it stands. None without one.
 	[[nodiscard]] virtual entt::entity TempleOf(PlayerNames player) const = 0;
 	/// The temple of each player number below the count, as TempleOf gives it, with one walk of the temples. The list is
 	/// in the order of the player numbers.

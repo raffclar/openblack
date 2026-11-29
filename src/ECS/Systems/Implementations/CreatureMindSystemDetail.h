@@ -278,6 +278,17 @@ void SituateStoreFood(const ecs::Registry& registry, entt::entity pit, creature_
 /// Whether a creature kept within an area by its leash has a place farther from the area's centre than the area's radius
 [[nodiscard]] bool OutsideConfinedArea(const ecs::Registry& registry, entt::entity creature,
                                        const map_coords::MapCoords& place);
+/// The area within which the leash of a creature keeps it: the centre as a map position and the radius in metres
+struct ConfinedArea
+{
+	map_coords::MapCoords centre {};
+	float radius {0.0f};
+};
+/// The area that keeps the creature now. None when the leash keeps it within no area. A walk of many places finds the
+/// area one time, while nothing changes the leash.
+[[nodiscard]] std::optional<ConfinedArea> ConfinedAreaOf(const ecs::Registry& registry, entt::entity creature);
+/// Whether a place is farther from the centre of the area than the radius. No area keeps no place out.
+[[nodiscard]] bool OutsideArea(const std::optional<ConfinedArea>& area, const map_coords::MapCoords& place);
 /// The area that holds the creature as a new agenda for an action starts, and the place of the creature then. None for a
 /// creature without a leash state or a place.
 [[nodiscard]] std::optional<std::pair<creature_leash::AgendaArea, glm::vec2>>

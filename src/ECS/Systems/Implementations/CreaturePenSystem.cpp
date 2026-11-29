@@ -29,6 +29,7 @@
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
@@ -70,17 +71,11 @@ CreaturePenSystem::World GameWorld()
 	};
 }
 
-/// A player's temple, whose heart stands; none when the player has none
+/// The own temple of a player while it stands; none when the player has none
 std::optional<entt::entity> TempleOf(const ecs::Registry& registry, PlayerNames owner)
 {
-	std::optional<entt::entity> found;
-	registry.Each<const Temple>([&found, owner](entt::entity entity, const Temple& temple) {
-		if (!found.has_value() && temple.owner == owner)
-		{
-			found = entity;
-		}
-	});
-	return found;
+	const auto temple = ecs::own_temple::Of(registry, owner);
+	return temple != entt::null ? std::optional(temple) : std::nullopt;
 }
 } // namespace
 

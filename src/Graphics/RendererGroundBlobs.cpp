@@ -568,7 +568,10 @@ void Renderer::CollectKnockReadout(DrawnEffects& effects, const DrawSceneDesc& d
 		const auto rowCount = static_cast<uint32_t>(vertices.size()) - first;
 		if (rowCount != 0)
 		{
-			rows.push_back({.firstVertex = first, .vertexCount = rowCount, .depth = zsort::Depth(point, origin)});
+			rows.push_back({.firstVertex = first,
+			                .vertexCount = rowCount,
+			                .depth = zsort::Depth(point, origin),
+			                .listPlace = effects.listPlaces.PlaceOf(abode)});
 		}
 	}
 }
@@ -615,8 +618,12 @@ void Renderer::DrawKnockReadout(const DrawSceneDesc& desc) const
 	}
 	const auto* program = _shaderManager->GetShader("WorldTextured");
 	const auto viewId = static_cast<bgfx::ViewId>(TranslucentView(desc.viewId));
-	for (const auto& row : rows)
+	// Each house draws its read-out at its place in the land's draw list, after its smoke
+	const ListedTurnsEnd end(*this);
+	for (uint32_t index = 0; index < rows.size(); ++index)
 	{
+		const auto& row = rows[index];
+		TakeListedTurn(listed_draw_order::Source::KnockReadout, index);
 		program->SetTextureSampler("s_diffuse", 0, *textures.Handle(k_TextureId));
 		program->SetTextureSampler("s_alpha", 1, *textures.Handle(k_AlphaTextureId));
 		bgfx::setVertexBuffer(0, &vertexBuffer, row.firstVertex, row.vertexCount);

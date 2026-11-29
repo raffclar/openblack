@@ -327,6 +327,7 @@ openblack_setup_and_add_test(test_near_clipping test_near_clipping.cpp)
 openblack_setup_and_add_test(test_ground_blobs test_ground_blobs.cpp)
 openblack_setup_and_add_test(test_quad_indices test_quad_indices.cpp)
 openblack_setup_and_add_test(test_zsort test_zsort.cpp)
+openblack_setup_and_add_test(test_listed_draw_order test_listed_draw_order.cpp)
 openblack_setup_and_add_test(test_rain test_rain.cpp)
 openblack_setup_and_add_test(test_chimney_smoke test_chimney_smoke.cpp)
 openblack_setup_and_add_test(test_native_stub_calls test_native_stub_calls.cpp)
@@ -359,6 +360,10 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_creature_mind_file_body test_creature_mind_file_body.cpp
 )
+openblack_setup_and_add_test(
+  test_creature_mind_check test_creature_mind_check.cpp
+)
+target_link_libraries(test_creature_mind_check PRIVATE creaturemind)
 openblack_setup_and_add_test(test_file_dialog test_file_dialog.cpp)
 openblack_setup_and_add_test(
   test_creature_physiology test_creature_physiology.cpp
@@ -425,6 +430,7 @@ openblack_setup_and_add_test(test_primary_creature test_primary_creature.cpp)
 openblack_setup_and_add_test(test_leash_orders test_leash_orders.cpp)
 openblack_setup_and_add_test(test_temple_leashes test_temple_leashes.cpp)
 openblack_setup_and_add_test(test_leash_temple_gone test_leash_temple_gone.cpp)
+openblack_setup_and_add_test(test_own_temple test_own_temple.cpp)
 if (OPENBLACK_DEVELOPER_TOOLS)
   openblack_setup_and_add_test(test_testbed_scenarios test_testbed_scenarios.cpp)
 endif ()
@@ -1925,6 +1931,7 @@ openblack_setup_and_add_test(test_land_footprint_rules test_land_footprint_rules
 openblack_setup_and_add_test(test_land_repaint_rules test_land_repaint_rules.cpp)
 openblack_setup_and_add_test(test_finished_buildings test_finished_buildings.cpp)
 openblack_setup_and_add_test(test_land_texture_loss graphics/test_land_texture_loss.cpp)
+openblack_setup_and_add_test(test_texture_slots graphics/test_texture_slots.cpp)
 openblack_setup_and_add_test(test_script_real_time test_script_real_time.cpp)
 target_link_libraries(test_land_vertex PRIVATE lnd)
 openblack_setup_and_add_test(test_list_order test_list_order.cpp)
@@ -2275,6 +2282,7 @@ endif ()
 openblack_setup_and_add_test(test_main_thread_queue test_main_thread_queue.cpp)
 openblack_setup_and_add_test(test_profiler_threads test_profiler_threads.cpp)
 openblack_setup_and_add_test(test_side_thread test_side_thread.cpp)
+openblack_setup_and_add_test(test_thread_priority test_thread_priority.cpp)
 openblack_setup_and_add_test(test_turn_beside_draw test_turn_beside_draw.cpp)
   add_test(
     NAME test_text_encoding
@@ -2420,6 +2428,7 @@ openblack_setup_and_add_test(test_skirmish_box gui/test_skirmish_box.cpp)
 openblack_setup_and_add_test(test_land_info_box gui/test_land_info_box.cpp)
 openblack_setup_and_add_test(test_skirmish_ping test_skirmish_ping.cpp)
 openblack_setup_and_add_test(test_creature_belief_kinds test_creature_belief_kinds.cpp)
+openblack_setup_and_add_test(test_creature_thing_stores test_creature_thing_stores.cpp)
 openblack_setup_and_add_test(test_creature_home test_creature_home.cpp)
 openblack_setup_and_add_test(test_game_language test_game_language.cpp)
 openblack_setup_and_add_test(test_released_turns test_released_turns.cpp)

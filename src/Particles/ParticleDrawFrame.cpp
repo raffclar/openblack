@@ -1052,7 +1052,7 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 	spriteOrder.clear();
 	// Items in turn: runs of sprites that share a material join one command, and each command takes a place a little
 	// nearer than the one before, so the things of one place keep their order
-	const auto emit = [&](std::span<const uint32_t> items, auto depthOf) {
+	const auto emit = [&](std::span<const uint32_t> items, auto depthOf, auto groupOf) {
 		const auto firstCommand = commands.size();
 		for (const auto index : items)
 		{
@@ -1079,12 +1079,18 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 				                    .first = static_cast<uint32_t>(spriteOrder.size()),
 				                    .count = 1,
 				                    .material = material,
-				                    .depth = depth});
+				                    .depth = depth,
+				                    .group = groupOf(index)});
 				spriteOrder.push_back(item.index);
 			}
 			else
 			{
-				commands.push_back({.kind = item.kind, .first = item.index, .count = 1, .material = material, .depth = depth});
+				commands.push_back({.kind = item.kind,
+				                    .first = item.index,
+				                    .count = 1,
+				                    .material = material,
+				                    .depth = depth,
+				                    .group = groupOf(index)});
 			}
 		}
 	};
@@ -1095,10 +1101,13 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 	// that a plain sort of the keys gives that order.
 	auto& come = lists.come;
 	auto& keys = lists.keys;
+	auto& groupOfItem = lists.groupOfItem;
 	come.clear();
 	keys.clear();
-	for (const auto& group : frame.groups)
+	groupOfItem.resize(frame.items.size());
+	for (uint32_t g = 0; g < frame.groups.size(); ++g)
 	{
+		const auto& group = frame.groups[g];
 		if (group.path != DrawPath::Sorted || group.stage != stage)
 		{
 			continue;
@@ -1108,6 +1117,7 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 			const auto inverted = ~graphics::zsort::Depth(frame.items[i].sortPoint, camera);
 			keys.push_back((static_cast<uint64_t>(inverted) << 32u) | come.size());
 			come.push_back(i);
+			groupOfItem[i] = g;
 		}
 	}
 	// The keys differ in their low bits, so a sort by their bytes gives the same order as a sort by comparisons. The low
@@ -1119,11 +1129,14 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 	std::ranges::transform(keys, std::back_inserter(items), [&come](uint64_t key) { return come[key & 0xFFFFFFFFu]; });
 	Gathering gathering(frame, lists);
 	GatherCommutingRuns(gathering, items);
-	emit(items, [&camera](const Item& item) { return graphics::zsort::Depth(item.sortPoint, camera); });
+	emit(
+	    items, [&camera](const Item& item) { return graphics::zsort::Depth(item.sortPoint, camera); },
+	    [&groupOfItem](uint32_t index) { return groupOfItem[index]; });
 
 	// Each of the others at one place, in its own order
-	for (const auto& group : frame.groups)
+	for (uint32_t g = 0; g < frame.groups.size(); ++g)
 	{
+		const auto& group = frame.groups[g];
 		if (group.path == DrawPath::Sorted || group.path == DrawPath::BeforeLand || group.path == DrawPath::WithLearningWords ||
 		    group.stage != stage)
 		{
@@ -1141,7 +1154,8 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 		const auto base = graphics::zsort::Depth(afterHand ? *hand : group.origin, camera);
 		const uint32_t depth = group.path == DrawPath::AtOnceAfterLand ? graphics::zsort::k_AtOnceAfterLand
 		                                                               : (afterHand && base > 0 ? base - 1 : base);
-		emit(items, [depth](const Item&) { return depth; });
+		emit(
+		    items, [depth](const Item&) { return depth; }, [g](uint32_t) { return g; });
 	}
 }
 

@@ -99,6 +99,48 @@ void testbed_scenarios::AddGameEndScenarios(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::DestroyTemple, .delaySeconds = 1.0f, .value = 0}},
 	});
 	all.push_back({
+	    .id = "game_end.older_temple",
+	    .name = "An older temple does not keep the player in a skirmish",
+	    .facet = Facet::Multiplayer,
+	    .description = "A skirmish of two gods: the player and the computer god of player two. The player has two "
+	                   "temples: an older temple to the west and a newer temple to the south. Player two has a temple to "
+	                   "the north. One second in, the newer temple of the player starts its destruction.",
+	    .expected = "The newer temple is the player's own temple, because the player got it last. When it goes, the "
+	                "player has no own temple, although the older temple stands. So the player is out and the game is "
+	                "decided. The end box says \"You have lost the game.\" with Leave Game only.",
+	    .environment = {.dispenserGrid = false, .players = {PlayerNames::PLAYER_TWO}, .skirmish = true},
+	    .framing = k_Overview,
+	    .temples = {{.offset = k_FourthTemple},
+	                {.offset = k_SecondTemple, .owner = PlayerNames::PLAYER_TWO},
+	                {.offset = k_OwnTemple}},
+	    .landScript = k_TwoComputerGods,
+	    .commands = {{.kind = Kind::DestroyTemple, .delaySeconds = 1.0f, .value = 2}},
+	    .checks = {{.label = "each god has one own temple at the start",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "players with an own temple",
+	                .afterTurns = 5,
+	                .byTurn = 9,
+	                .atLeast = 2.0,
+	                .atMost = 2.0},
+	               {.label = "the newer temple of the player is the own temple",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "own temples made last",
+	                .afterTurns = 5,
+	                .byTurn = 9,
+	                .atLeast = 1.0},
+	               {.label = "the game is decided when the newer temple goes",
+	                .quantity = checks::Quantity::GameDecided,
+	                .afterTurns = 30,
+	                .byTurn = 600,
+	                .atLeast = 1.0},
+	               {.label = "the older temple stands, but the player has no own temple",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "temples of players with no own temple",
+	                .afterTurns = 30,
+	                .byTurn = 600,
+	                .atLeast = 1.0}},
+	});
+	all.push_back({
 	    .id = "game_end.watch",
 	    .name = "The end box of a player who is out while two gods play on",
 	    .facet = Facet::Multiplayer,

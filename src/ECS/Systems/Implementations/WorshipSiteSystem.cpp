@@ -51,6 +51,7 @@
 #include "ECS/Dances.h"
 #include "ECS/FinishedBuildings.h"
 #include "ECS/GamePlayers.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerColour.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
@@ -736,31 +737,25 @@ bool WorshipSiteSystem::IsBuilt(entt::entity site) const
 
 entt::entity WorshipSiteSystem::TempleOf(PlayerNames player) const
 {
-	// The first temple made for the player
-	entt::entity found = entt::null;
-	_world->Entities().Each<const Temple, const CitadelWorship>(
-	    [player, &found](entt::entity entity, const Temple& temple, const CitadelWorship& /*unused*/) {
-		    if (temple.owner == player && (found == entt::null || entity < found))
-		    {
-			    found = entity;
-		    }
-	    });
-	return found;
+	// The own temple of the player, while it has its worship sites
+	const auto& registry = _world->Entities();
+	const auto temple = ecs::own_temple::Of(registry, player);
+	return temple != entt::null && registry.AllOf<CitadelWorship>(temple) ? temple : entt::null;
 }
 
 std::vector<entt::entity> WorshipSiteSystem::TemplesOfPlayers(size_t count) const
 {
-	// The first temple made for each player
-	std::vector<entt::entity> found(count, static_cast<entt::entity>(entt::null));
-	_world->Entities().Each<const Temple, const CitadelWorship>(
-	    [&found](entt::entity entity, const Temple& temple, const CitadelWorship& /*unused*/) {
-		    const auto player = static_cast<size_t>(temple.owner);
-		    if (player < found.size() && (found[player] == entt::null || entity < found[player]))
-		    {
-			    found[player] = entity;
-		    }
-	    });
-	return found;
+	// The own temple of each player, while it has its worship sites
+	const auto& registry = _world->Entities();
+	auto temples = ecs::own_temple::OfPlayers(registry, count);
+	for (auto& temple : temples)
+	{
+		if (temple != entt::null && !registry.AllOf<CitadelWorship>(temple))
+		{
+			temple = entt::null;
+		}
+	}
+	return temples;
 }
 
 void WorshipSiteSystem::OpenSites(entt::entity temple, float desireBoost)

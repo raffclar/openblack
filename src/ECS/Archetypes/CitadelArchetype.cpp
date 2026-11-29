@@ -30,6 +30,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/UndrawnPickModel.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
@@ -93,12 +94,7 @@ entt::entity CitadelArchetype::Create(const glm::vec3& position, PlayerNames pla
 	registry.Assign<Transform>(entity, position, rotation, size);
 	registry.Assign<Temple>(entity, Temple {.owner = playerOwner, .yAngle = yAngle});
 	// The new temple becomes its player's own temple, also when the player has an older temple
-	registry.Each<Player>([entity, playerOwner](Player& player) {
-		if (player.name == playerOwner)
-		{
-			player.temple = entity;
-		}
-	});
+	ecs::own_temple::Link(registry, entity, playerOwner);
 	const auto meshId = entt::hashed_string("temple/b_first_temple_l3d");
 	registry.Assign<Mesh>(entity, meshId, static_cast<int8_t>(0), static_cast<int8_t>(0));
 	// Its outside is blended for its player's alignment, each vertex then set on the land
