@@ -118,6 +118,10 @@ struct PlanSettings
                              glm::u16vec2 viewport, std::span<const uint8_t> hidden, std::span<const Pass> before,
                              const PlanSettings& settings);
 
+/// The index of the level whose height is nearest to `height`, when it is less than `within` from it. A swimmer or a
+/// shark in a lake finds the water of its lake this way. None for the sea and for a height between two levels.
+[[nodiscard]] std::optional<size_t> LevelAt(std::span<const Level> levels, float height, float within);
+
 /// The change of clip space that draws only a rectangle of the screen, the rectangle filling the view. After a
 /// projection over the whole screen, it gives each point the same pixel.
 [[nodiscard]] glm::mat4 RectTransform(const PixelRect& rect, glm::u16vec2 viewport);

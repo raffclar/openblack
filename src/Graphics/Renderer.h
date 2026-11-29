@@ -622,6 +622,10 @@ private:
 	void ReleaseLakes() const;
 	/// The height of the water that a pass mirrors: a lake's level in its mirror, else the sea's level
 	[[nodiscard]] float MirrorLevelOf(RenderPass viewId) const;
+	/// The pass that draws what is under water at a height: the pass of a lake's mirror when a lake with a mirror has its
+	/// level there, else the pass under the sea. None when the lake's mirror of the frame before stays, because that
+	/// mirror holds what was under its water then.
+	[[nodiscard]] std::optional<RenderPass> UnderWaterPassAt(float waterLevel) const;
 	/// The view of a pass that draws into a mirror, with the floor of a lake's mirror at the lake's level
 	[[nodiscard]] view_frustum::Frustum SceneFrustum(const DrawSceneDesc& desc) const;
 	/// The size in pixels of the view that a scene's pass draws: the rectangle of a lake's mirror, else its target

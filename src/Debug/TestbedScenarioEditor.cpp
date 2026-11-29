@@ -537,6 +537,57 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 9, .object = k_BigIsland}},
 	});
 
+	// A swimmer in the shallow water of a lake on a hill, west of the town of seed 1. The lake's level is about 40 metres.
+	{
+		using Argument = ScriptArgument;
+		// The place of the swimmer and of the camera, from the middle of the map, which is the middle of the testbed
+		constexpr glm::vec2 k_Swimmer {-190.0f, 510.0f};
+		constexpr glm::vec2 k_Eye {-150.0f, 540.0f};
+		all.push_back({
+		    .id = "editor.generated_lake_swimmer",
+		    .name = "A swimmer under the water of a lake on a hill",
+		    .facet = Facet::Editor,
+		    .description = "At noon, the clock stopped, the land generator makes the land of seed 1 and the game loads it. "
+		                   "A villager comes in the shallow water of the large lake on the hill to the west of the town. The "
+		                   "camera looks at the villager from the shore. The villager changes to high detail and plays the "
+		                   "clip of the swimmer. The cinema bars come in.",
+		    .expected = "The part of the villager that is under the water of the lake shows dark blue through the water, as "
+		                "a swimmer in the sea does. The part above the water shows as usual. The lake mirrors the land "
+		                "round it.",
+		    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+		    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+		    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 1, .object = 0},
+		                 {.kind = Kind::CallNative,
+		                  .delaySeconds = 2.0f,
+		                  .script = "CREATE",
+		                  .scriptArguments = {{.kind = Argument::Kind::Integer, .number = 4.0f},
+		                                      {.kind = Argument::Kind::Integer,
+		                                       .number = static_cast<float>(VillagerInfo::CelticFarmerMale)},
+		                                      {.kind = Argument::Kind::Position, .point = k_Swimmer}}},
+		                 {.kind = Kind::CallNative, .delaySeconds = 0.5f, .script = "START_CAMERA_CONTROL"},
+		                 {.kind = Kind::CallNative,
+		                  .delaySeconds = 0.0f,
+		                  .script = "SET_CAMERA_POSITION",
+		                  .scriptArguments = {{.kind = Argument::Kind::Position, .point = k_Eye, .height = 7.0f}}},
+		                 {.kind = Kind::CallNative,
+		                  .delaySeconds = 0.0f,
+		                  .script = "SET_CAMERA_FOCUS",
+		                  .scriptArguments = {{.kind = Argument::Kind::Position, .point = k_Swimmer}}},
+		                 // A villager stays in high detail only while the cinema bars show
+		                 {.kind = Kind::WideScreen, .delaySeconds = 0.0f, .value = 1},
+		                 {.kind = Kind::CallNative,
+		                  .delaySeconds = 0.5f,
+		                  .script = "SET_HIGH_GRAPHICS_DETAIL",
+		                  .scriptArguments = {{.kind = Argument::Kind::Integer, .number = 1.0f},
+		                                      {.kind = Argument::Kind::Made, .index = 0}}},
+		                 {.kind = Kind::CallNative,
+		                  .delaySeconds = 0.0f,
+		                  .script = "OVERRIDE_STATE_ANIMATION",
+		                  .scriptArguments = {{.kind = Argument::Kind::Made, .index = 0},
+		                                      {.kind = Argument::Kind::Integer, .number = 390.0f}}}},
+		});
+	}
+
 	all.push_back({
 	    .id = "editor.generated_lake_shores",
 	    .name = "The sand round the lakes of a generated land",
