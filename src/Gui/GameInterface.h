@@ -528,6 +528,12 @@ private:
 	/// The row of hints of the gestures the hand waits for: each gesture's picture and the dots running along it (the
 	/// leashes' collars over them are drawn with the scene)
 	void DrawGestureHints(glm::u16vec2 resolution);
+	/// A sheet of the gestures' pictures, sixteen to a sheet, which the hints and a tip's gesture codes show. It comes
+	/// from the texture cache, and is null when it is not there.
+	[[nodiscard]] static const graphics::Texture2D* GestureSheet(size_t sheet);
+	/// The sprite sheet that the running dots of the gestures' hints come from, from the texture cache. Null when it is
+	/// not there.
+	[[nodiscard]] static const graphics::Texture2D* DotSheet();
 	/// One word of the dialogue, cut to the box's top and bottom
 	void DrawDialogueRun(const help::TextRun& run);
 	/// The villagers' labels: placed in turn so none covers another, then drawn the furthest first
@@ -580,10 +586,6 @@ private:
 	std::unique_ptr<graphics::Texture2D> _atmos;
 	/// The tip bubble's texture of box corners and tails
 	std::unique_ptr<graphics::Texture2D> _gatheringText;
-	/// The gestures' pictures, sixteen to a sheet, which a tip's gesture codes show
-	std::array<std::unique_ptr<graphics::Texture2D>, 2> _gestureSheets;
-	/// The sprite sheet the gestures' hints' running dots are cut from
-	std::unique_ptr<graphics::Texture2D> _hintDotSheet;
 	/// Whether the advisors' words were drawn at the last frame
 	bool _dialogueWordsDrawn {false};
 	/// The sing-along's glow under the word of a sung verse

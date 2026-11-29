@@ -492,12 +492,6 @@ std::unique_ptr<GameInterface> GameInterface::Create(std::u16string_view playerN
 	// The front end's swirling backdrop, its texture repeating across the screen, kept as the game kept it: 4 bits to a
 	// colour and to its alpha
 	created->_backdrop = LoadTexture("pin", graphics::Wrapping::Repeat, menu_backdrop::SixteenBitLevel);
-	// The gestures' pictures, for the tips that show one
-	for (size_t i = 0; i < created->_gestureSheets.size(); ++i)
-	{
-		created->_gestureSheets.at(i) = LoadTexture("S_Gesture" + std::to_string(i));
-	}
-	created->_hintDotSheet = LoadTexture("S_SpriteSheet2");
 	return created;
 }
 
@@ -2640,10 +2634,9 @@ void GameInterface::DrawTipBubble(glm::u16vec2 resolution, glm::ivec2 mouse)
 	{
 		const auto sheet = static_cast<size_t>(gesture.sheet);
 		canvas.SetDepth(gesture.shadow ? shadowBuffer : wordsBuffer);
-		if (sheet < _gestureSheets.size() && _gestureSheets.at(sheet) != nullptr)
+		if (const auto* picture = GestureSheet(sheet); picture != nullptr)
 		{
-			canvas.DrawQuad(gesture.min, gesture.max, gesture.uvMin, gesture.uvMax, gesture.colour,
-			                _gestureSheets.at(sheet).get());
+			canvas.DrawQuad(gesture.min, gesture.max, gesture.uvMin, gesture.uvMax, gesture.colour, picture);
 		}
 	}
 	// The pictures of the controls go over the interface's canvas, in front of all of the world
@@ -2714,10 +2707,10 @@ void GameInterface::DrawTempleScrollPictures(glm::u16vec2 resolution)
 	for (const auto& [icon, depth] : shown.gestures)
 	{
 		const auto sheet = static_cast<size_t>(icon.sheet);
-		if (sheet < _gestureSheets.size() && _gestureSheets.at(sheet) != nullptr)
+		if (const auto* picture = GestureSheet(sheet); picture != nullptr)
 		{
 			canvas.SetDepth(world_text::BufferDepth(view.projection, depth));
-			canvas.DrawQuad(icon.min, icon.max, icon.uvMin, icon.uvMax, icon.colour, _gestureSheets.at(sheet).get());
+			canvas.DrawQuad(icon.min, icon.max, icon.uvMin, icon.uvMax, icon.colour, picture);
 		}
 	}
 	// A control's picture goes over all of the world

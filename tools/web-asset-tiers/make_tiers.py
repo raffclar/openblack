@@ -31,8 +31,9 @@ film plays while its blocks arrive, but the music must be there at the first fra
 
 The web game streams the raw textures of Data/Textures that are larger than 4096 bytes: it draws a stand-in until each
 texture arrives (src/Resources/StreamedArt.h). A streamed texture that a start trace reads gets the phase land-soon, so
-that the page gets it after the start. The game loads some raw textures directly and waits for them, so these keep the
-phase of their first read (DIRECT_TEXTURES).
+that the page gets it after the start. The textures with an alpha that only the draw uses (the leash, the marks of the
+vortices, the flow over the hand, and the sheets of the gestures and of the dots) also stream. The game loads some raw
+textures directly and waits for them, so these keep the phase of their first read (DIRECT_TEXTURES).
 
 --check makes the tiers again from the traces that the tiers file names, and fails when the file is not the same.
 
@@ -74,16 +75,16 @@ STREAMED_TEXTURE_MIN_BYTES = 64 * 64
 # The raw textures of Data/Textures that the game loads directly, not through the streamed load, and the texture that
 # the game never loads. The game waits for a direct load, so these textures stay in the phase of their first read.
 DIRECT_TEXTURES = frozenset({
-    # At the startup
-    "atmos", "atmosa", "front_end_buttons", "front_end_buttonsa", "gatheringtext", "gatheringtexta", "leash", "leasha",
-    "mousehelp", "mousehelpa", "originalchoosesymbol", "originalchoosesymbola", "pin", "pina", "s_gesture0",
-    "s_gesture0a", "s_gesture1", "s_gesture1a", "s_spritesheet2", "s_spritesheet2a", "s_volcano_base",
-    "s_volcano_base_alpha", "s_volcano_base_alphaa", "s_vortexbasealphacopy", "s_vortexbasealphacopya",
-    "s_vortexbasemultiring", "s_vortexbasemultiringa", "sky", "skya",
-    # At the land load
-    "playerssymbols", "playerssymbolsa",
-    # At the first frames
-    "s_hand_flow", "s_hand_flowa", "challengescroll", "picturetexture", "picturetexturea",
+    # The front end and the loading screens show these at the first frames: the buttons, the backdrop, the glows and
+    # arrows, the mice of the tooltips and the dots of the logo
+    "atmos", "atmosa", "front_end_buttons", "front_end_buttonsa", "gatheringtext", "gatheringtexta", "mousehelp",
+    "mousehelpa", "pin", "pina",
+    # The sea shows at the first frame of each land
+    "sky", "skya",
+    # The game reads the texels of these: it makes the symbols of the players, the scrolls and the pictures of the
+    # temple from them
+    "originalchoosesymbol", "originalchoosesymbola", "playerssymbols", "playerssymbolsa", "challengescroll",
+    "picturetexture", "picturetexturea",
     # The texture that the game never loads
     "s_iceenvmapgrey",
 })
