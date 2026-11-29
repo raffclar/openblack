@@ -15,6 +15,7 @@
 #include <functional>
 #include <queue>
 #include <ranges>
+#include <span>
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::hydrology;
@@ -34,6 +35,55 @@ struct Entry
 	/// The lower height first, then the lower index, so that the order is the same on every platform
 	bool operator>(const Entry& other) const { return height != other.height ? height > other.height : index > other.index; }
 };
+
+/// Fills the pits from the edge of the map up, as Drain does, but the water flows only along the axes. The corners at or
+/// below the sea level that the sea reaches stay as they are.
+Grid<float> FillAlongAxes(const Grid<float>& heights, float seaLevel)
+{
+	const int side = heights.side;
+	Grid<float> filled = heights;
+	std::vector<uint8_t> done(heights.values.size(), 0);
+	std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			if (x == 0 || z == 0 || x == side - 1 || z == side - 1)
+			{
+				const auto index = heights.Index(x, z);
+				done[index] = 1;
+				open.push({.height = heights.values[index], .index = static_cast<uint32_t>(index)});
+			}
+		}
+	}
+	while (!open.empty())
+	{
+		const auto entry = open.top();
+		open.pop();
+		const int x = heights.XOf(entry.index);
+		const int z = heights.ZOf(entry.index);
+		for (const auto& step : std::span(k_Neighbours).first(4))
+		{
+			if (!heights.Contains(x + step.dx, z + step.dz))
+			{
+				continue;
+			}
+			const auto next = heights.Index(x + step.dx, z + step.dz);
+			if (done[next] != 0)
+			{
+				continue;
+			}
+			done[next] = 1;
+			auto& height = filled.values[next];
+			if (height > seaLevel || entry.height > seaLevel)
+			{
+				height = std::max(height, entry.height + k_FlatRise);
+			}
+			open.push({.height = height, .index = static_cast<uint32_t>(next)});
+		}
+	}
+	return filled;
+}
 } // namespace
 
 Drainage hydrology::Drain(const Grid<float>& heights, float seaLevel)
@@ -229,6 +279,70 @@ Lakes hydrology::FormLakes(Grid<float>& heights, const Drainage& drainage, const
 		}
 	}
 	return lakes;
+}
+
+int hydrology::LimitBasins(Grid<float>& heights, float seaLevel, const HeightCurve& curve, const BasinLimit& limit)
+{
+	Grid<float> units = heights;
+	std::ranges::transform(units.values, units.values.begin(), [&](float altitude) { return curve.UnitsOf(altitude); });
+	// The ground of a basin closes it when no way along the axes leaves it, as the eye sees a closed hollow. A gap at a
+	// diagonal only does not open it.
+	const auto filled = FillAlongAxes(units, curve.UnitsOf(seaLevel));
+	const auto count = units.values.size();
+	const auto inBasin = [&](size_t index) { return filled.values[index] - units.values[index] > limit.minDepth; };
+	std::vector<uint8_t> seen(count, 0);
+	std::vector<std::vector<uint32_t>> basins;
+	std::vector<uint32_t> stack;
+	for (size_t start = 0; start < count; ++start)
+	{
+		if (seen[start] != 0 || !inBasin(start))
+		{
+			continue;
+		}
+		std::vector<uint32_t> basin;
+		stack.assign(1, static_cast<uint32_t>(start));
+		seen[start] = 1;
+		float spill = 0.0f;
+		float lowest = units.values[start];
+		while (!stack.empty())
+		{
+			const auto index = stack.back();
+			stack.pop_back();
+			basin.push_back(index);
+			spill = std::max(spill, filled.values[index]);
+			lowest = std::min(lowest, units.values[index]);
+			const int x = heights.XOf(index);
+			const int z = heights.ZOf(index);
+			for (const auto& step : std::span(k_Neighbours).first(4))
+			{
+				if (!heights.Contains(x + step.dx, z + step.dz))
+				{
+					continue;
+				}
+				const auto next = heights.Index(x + step.dx, z + step.dz);
+				if (seen[next] == 0 && inBasin(next))
+				{
+					seen[next] = 1;
+					stack.push_back(static_cast<uint32_t>(next));
+				}
+			}
+		}
+		if (static_cast<int>(basin.size()) >= limit.minCorners && spill - lowest >= limit.minDeepest && lowest >= limit.lowest)
+		{
+			basins.push_back(std::move(basin));
+		}
+	}
+	// The largest basins stay. Each basin starts at its lowest index, so the order is the same on every platform.
+	std::ranges::stable_sort(basins, std::ranges::greater {}, &std::vector<uint32_t>::size);
+	const auto kept = std::min(basins.size(), static_cast<size_t>(std::max(limit.most, 0)));
+	for (const auto& basin : basins | std::views::drop(kept))
+	{
+		for (const auto index : basin)
+		{
+			heights.values[index] = curve.AltitudeOf(filled.values[index]);
+		}
+	}
+	return static_cast<int>(basins.size() - kept);
 }
 
 std::vector<River> hydrology::TraceRivers(const Drainage& drainage, const Grid<float>& flow, const RiverSettings& settings)
