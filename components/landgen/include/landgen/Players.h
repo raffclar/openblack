@@ -43,6 +43,9 @@ struct Ground
 	float riverDistance;
 	/// The radius of the flat ground of the start area
 	float flatRadius;
+	/// The place of the temple of each player from the middle of its start, in corners, player one first. The test of
+	/// the distance to the sea uses the place of the temple of the player. Without the places, the test uses the middle.
+	std::span<const Start> templeOffsets {};
 	/// The part of the land of each corner, as `paths::Parts` gives it. A start is on the part of the start of player
 	/// one, so that a path can join the two starts. Without the parts, a start can be on any part.
 	const Grid<uint32_t>* parts {nullptr};
@@ -133,6 +136,10 @@ struct StartGround
 /// settings.flatShare: the smallest distance to a limit of the two ranges. A least value of 0 and a most value of 1 are
 /// not limits. The value is below 0 when a fairness is out of its range.
 [[nodiscard]] float MarginInRanges(std::span<const StartGround> grounds, const Settings& settings);
+
+/// The distance to the sea at the temple of a start: the value of `seaDistance` at the corner nearest to the middle x, z
+/// plus `templeOffset`, in the map
+[[nodiscard]] float SeaAtTemple(const Grid<float>& seaDistance, int x, int z, Start templeOffset);
 
 /// The height that a start area gets when it becomes flat: the mean height of the corners in `radius` corners of the
 /// corner x, z. The value is 0 when no corner is on the map.

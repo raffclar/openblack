@@ -722,6 +722,14 @@ Site settlement::TownOfStart(float startX, float startZ, uint64_t seed, const Se
 	return {.x = startX + (start.along.x * distance), .z = startZ + (start.along.z * distance)};
 }
 
+Site settlement::TempleOfStart(float startX, float startZ, uint64_t seed, const Settings& settings)
+{
+	Random random(StageSeed(seed, Stage::StartTown));
+	const auto start = DrawStart(random);
+	const float distance = settings.citadelDistance / k_MetresPerCorner;
+	return {.x = startX - (start.along.x * distance), .z = startZ - (start.along.z * distance)};
+}
+
 Plan settlement::Make(float startX, float startZ, const Grid<uint8_t>& keepClear, uint64_t seed, const Settings& settings)
 {
 	Random random(StageSeed(seed, Stage::StartTown));

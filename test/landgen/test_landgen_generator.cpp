@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <limits>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -25,7 +26,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x2E2A0EC0AAAAECD8ull;
+constexpr uint64_t k_SmallLandHash = 0x303F79FF6C6B5258ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -1165,6 +1166,63 @@ TEST(LandgenGenerator, TheTempleStandsAtTheShareOfTheTemplesOfTheStory)
 		const auto share = static_cast<float>(lower) / static_cast<float>(dry);
 		EXPECT_GE(share, start.storyTemple.share.least - 0.05f) << seed;
 		EXPECT_LE(share, start.storyTemple.share.most + 0.05f) << seed;
+	}
+}
+
+TEST(LandgenGenerator, TheStartTestsTheSeaAtTheTemple)
+{
+	// The sea is to the west: the distance is the x of the corner. The temple is 5 corners east of the middle, and it
+	// is 30 to 40 corners from the sea.
+	const Grid<float> heights(64, 20.0f);
+	Grid<float> sea(64, 0.0f);
+	for (int x = 0; x < 64; ++x)
+	{
+		for (int z = 0; z < 64; ++z)
+		{
+			sea.At(x, z) = static_cast<float>(x);
+		}
+	}
+	const Grid<float> far(64, 40.0f);
+	const StartSettings settings {.flatRadius = 6.0f,
+	                              .blendRadius = 10.0f,
+	                              .nearestSea = 30.0f,
+	                              .farthestSea = 40.0f,
+	                              .templeOffset = {.x = 5.0f, .z = 0.0f},
+	                              .riverDistance = 5.0f};
+	const auto areas = RankStartAreas(heights, sea, far, settings);
+	ASSERT_FALSE(areas.empty());
+	for (const auto& area : areas)
+	{
+		EXPECT_GE(area.x + 5.0f, 30.0f);
+		EXPECT_LE(area.x + 5.0f, 40.0f);
+	}
+}
+
+TEST(LandgenGenerator, TheTempleKeepsTheSeaDistanceOfTheTemplesOfTheStory)
+{
+	// The distance in metres from the temple of player one to the nearest corner under the sea, on the land at the end.
+	// The stages after the start change the coast a little, so the test lets the distance go a small distance out of
+	// the range.
+	const StartSettings start;
+	for (const uint64_t seed : {77u, 99u})
+	{
+		const auto land = Generate(SmallSettings(seed));
+		const auto& units = land.heightUnits;
+		float nearest = std::numeric_limits<float>::max();
+		for (int x = 0; x < units.side; ++x)
+		{
+			for (int z = 0; z < units.side; ++z)
+			{
+				if (units.At(x, z) <= 1)
+				{
+					const float dx = (static_cast<float>(x) * 10.0f) - land.settlement.citadelX;
+					const float dz = (static_cast<float>(z) * 10.0f) - land.settlement.citadelZ;
+					nearest = std::min(nearest, std::sqrt((dx * dx) + (dz * dz)));
+				}
+			}
+		}
+		EXPECT_GE(nearest, start.storyTemple.nearestSeaMetres - 20.0f) << seed;
+		EXPECT_LE(nearest, start.storyTemple.farthestSeaMetres + 20.0f) << seed;
 	}
 }
 

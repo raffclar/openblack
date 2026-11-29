@@ -207,8 +207,9 @@ std::vector<StartArea> openblack::landgen::RankStartAreas(const Grid<float>& hei
 		for (int z = reach; z < side - reach; z += 4)
 		{
 			const float height = heights.At(x, z);
-			if (seaDistance.At(x, z) < settings.nearestSea || seaDistance.At(x, z) > settings.farthestSea ||
-			    riverDistance.At(x, z) < settings.riverDistance)
+			// The temple of the start keeps its distance from the sea
+			const float sea = players::SeaAtTemple(seaDistance, x, z, settings.templeOffset);
+			if (sea < settings.nearestSea || sea > settings.farthestSea || riverDistance.At(x, z) < settings.riverDistance)
 			{
 				continue;
 			}
@@ -1322,7 +1323,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// The other players of a land for more than one player. The town of each player is on its start area.
 	const auto playerCount = std::min(settings.players.count, players::k_MostPlayers);
 	// The temple of a player stands on the ground of the temples of the story, or of the skirmish lands. A land with no
-	// place there tries the ground of all the temples of the players on these lands, and then all the dry land.
+	// place there tries the ground of all the temples of the players on these lands, and then all the dry land at the
+	// distance from the sea of all these temples.
 	StartSettings startSettings;
 	const auto& firstTemple = playerCount <= 1 ? startSettings.storyTemple : startSettings.skirmishTemple;
 	const auto& story = startSettings.storyTemple;
@@ -1330,14 +1332,33 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const TempleGround eachTemple {.share = {.least = std::min(story.share.least, skirmish.share.least),
 	                                         .most = std::max(story.share.most, skirmish.share.most)},
 	                               .lowestMetres = std::min(story.lowestMetres, skirmish.lowestMetres),
-	                               .highestMetres = std::max(story.highestMetres, skirmish.highestMetres)};
-	const std::array<std::pair<float, float>, 3> templeBands {
-	    TempleAltitudes(heights, land.heightCurve, terrain::k_SeaLevel, firstTemple),
-	    TempleAltitudes(heights, land.heightCurve, terrain::k_SeaLevel, eachTemple),
-	    std::pair {std::nextafter(terrain::k_SeaLevel, k_TopAltitude), k_TopAltitude}};
-	std::tie(startSettings.lowest, startSettings.highest) = templeBands.front();
+	                               .highestMetres = std::max(story.highestMetres, skirmish.highestMetres),
+	                               .nearestSeaMetres = std::min(story.nearestSeaMetres, skirmish.nearestSeaMetres),
+	                               .farthestSeaMetres = std::max(story.farthestSeaMetres, skirmish.farthestSeaMetres)};
+	// The altitudes and the distances from the sea in corners of the temple of a start
+	struct TempleBand
+	{
+		std::pair<float, float> altitudes;
+		std::pair<float, float> sea;
+	};
+	const auto seaOf = [](const TempleGround& temple) {
+		return std::pair {temple.nearestSeaMetres / k_MetresPerCorner, temple.farthestSeaMetres / k_MetresPerCorner};
+	};
+	const std::array<TempleBand, 3> templeBands {
+	    TempleBand {.altitudes = TempleAltitudes(heights, land.heightCurve, terrain::k_SeaLevel, firstTemple),
+	                .sea = seaOf(firstTemple)},
+	    TempleBand {.altitudes = TempleAltitudes(heights, land.heightCurve, terrain::k_SeaLevel, eachTemple),
+	                .sea = seaOf(eachTemple)},
+	    TempleBand {.altitudes = std::pair {std::nextafter(terrain::k_SeaLevel, k_TopAltitude), k_TopAltitude},
+	                .sea = seaOf(eachTemple)}};
+	const auto useBand = [&startSettings](const TempleBand& band) {
+		std::tie(startSettings.lowest, startSettings.highest) = band.altitudes;
+		std::tie(startSettings.nearestSea, startSettings.farthestSea) = band.sea;
+	};
+	useBand(templeBands.front());
 	std::vector<uint64_t> playerSeeds {seed};
 	std::vector<players::Start> townOffsets;
+	std::vector<players::Start> templeOffsets;
 	for (uint32_t player = 0; player < playerCount; ++player)
 	{
 		if (player > 0)
@@ -1346,7 +1367,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 		const auto town = settlement::TownOfStart(0.0f, 0.0f, playerSeeds.back(), settings.settlement);
 		townOffsets.push_back({.x = town.x, .z = town.z});
+		const auto temple = settlement::TempleOfStart(0.0f, 0.0f, playerSeeds.back(), settings.settlement);
+		templeOffsets.push_back({.x = temple.x, .z = temple.z});
 	}
+	startSettings.templeOffset = templeOffsets.front();
 	// The ground rules of a start, for the search of the starts of the players
 	const auto startGround = [&](const Grid<uint32_t>* parts, const Grid<uint8_t>* lakeCorners, const Grid<float>* units) {
 		return players::Ground {.lowest = startSettings.lowest,
@@ -1355,6 +1379,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		                        .farthestSea = startSettings.farthestSea,
 		                        .riverDistance = startSettings.riverDistance,
 		                        .flatRadius = startSettings.flatRadius,
+		                        .templeOffsets = templeOffsets,
 		                        .parts = parts,
 		                        .lakes = lakeCorners,
 		                        .drawnUnits = units};
@@ -1401,7 +1426,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	auto rankedAreas = RankStartAreas(heights, startSea, riverDistance, startSettings);
 	for (size_t band = 1; band < templeBands.size() && rankedAreas.empty(); ++band)
 	{
-		std::tie(startSettings.lowest, startSettings.highest) = templeBands.at(band);
+		useBand(templeBands.at(band));
 		rankedAreas = RankStartAreas(heights, startSea, riverDistance, startSettings);
 	}
 	land.start = rankedAreas.empty() ? FindStartArea(heights, startSea, riverDistance, startSettings) : rankedAreas.front();
@@ -1492,7 +1517,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			break;
 		}
 		const auto before = startSettings;
-		std::tie(startSettings.lowest, startSettings.highest) = band;
+		useBand(band);
 		rankedAreas = RankStartAreas(heights, startSea, riverDistance, startSettings);
 		auto wider = rankSearch();
 		if (!wider.arrangements.empty() && (best.arrangements.empty() || rank(wider) > rank(best)))

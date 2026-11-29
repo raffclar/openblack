@@ -390,6 +390,74 @@ class FlatTopMeasures(unittest.TestCase):
         self.assertNotIn("flat_tops_shape", measure.ranges_of([{"flat_tops_shape": 3, "flat_tops": 1}]))
 
 
+class TempleMeasures(unittest.TestCase):
+    @staticmethod
+    def slope(side=60, edge=10):
+        """An island that rises 1 m for each corner from west to east, with the sea round it"""
+        heights, land = square_island(side=side, edge=edge)
+        heights[land] = np.broadcast_to(np.arange(side, dtype=float)[None, :], heights.shape)[land]
+        return heights, land
+
+    def test_the_share_the_sea_and_the_town_of_each_temple(self):
+        heights, land = self.slope()
+        # The low temple is at the column 20 and the high temple at the column 40. The first town is 100 m to the
+        # west and 10 m lower. The second temple has no town.
+        temples = [(200.0, 200.0, 200.0, 100.0), (300.0, 400.0, None, None)]
+        out = measure.temple_measures(temples, heights, land)
+        self.assertEqual(out["temple_count"], 2)
+        # Ten of the forty columns of the island are lower than the column 20, and thirty are lower than the column 40
+        self.assertAlmostEqual(out["temple_share_least"], 25.0)
+        self.assertAlmostEqual(out["temple_share_most"], 75.0)
+        # The sea starts at the row 9, the column 9 and the column 50
+        self.assertAlmostEqual(out["temple_sea_least_m"], 100.0)
+        self.assertAlmostEqual(out["temple_sea_most_m"], 110.0)
+        self.assertAlmostEqual(out["temple_town_least_m"], 100.0)
+        self.assertAlmostEqual(out["temple_town_most_m"], 100.0)
+        self.assertAlmostEqual(out["temple_town_rise_least_m"], -10.0)
+        self.assertAlmostEqual(out["temple_town_rise_most_m"], -10.0)
+
+    def test_no_temples_give_no_numbers(self):
+        heights, land = self.slope()
+        self.assertEqual(measure.temple_measures([], heights, land), {})
+
+    def test_the_temple_numbers_are_not_in_the_land_ranges(self):
+        ranges = measure.ranges_of([{"temple_share_least": 50.0, "temple_count": 1, "flat_tops": 1}])
+        self.assertEqual(ranges, {"flat_tops": [1, 1]})
+
+    def test_the_story_and_the_skirmish_lands_have_their_own_ranges(self):
+        lands = [{"name": "Land1", "temple_share_least": 40.0}, {"name": "Land2", "temple_share_least": 80.0},
+                 {"name": "TwoGods", "temple_share_least": 90.0}, {"name": "Firestorm", "temple_share_least": 60.0}]
+        ranges = measure.temple_ranges(lands)
+        self.assertEqual(ranges["story"], {"temple_share_least": [40.0, 80.0]})
+        self.assertEqual(ranges["skirmish"], {"temple_share_least": [60.0, 90.0]})
+
+    def test_a_land_for_one_player_compares_with_the_story(self):
+        targets = {"ranges": {}, "tree_kinds": {},
+                   "temples": {"story": {"temple_sea_least_m": [100.0, 130.0]},
+                               "skirmish": {"temple_sea_least_m": [120.0, 320.0]}}}
+        one = {"name": "one", "tree_kind_counts": {}, "land_km2": 1.0, "temple_count": 1, "temple_sea_least_m": 300.0}
+        lines, bad = measure.compare_lines(one, targets)
+        self.assertEqual(bad, ["temple_sea_least_m"])
+        self.assertTrue(any("vanilla story" in line for line in lines))
+        many = dict(one, temple_count=3)
+        self.assertEqual(measure.compare_lines(many, targets)[1], [])
+
+    def test_a_script_gives_the_player_temples_and_their_towns(self):
+        script = "\n".join(['CREATE_TOWN(0, "100.0,100.0", "PLAYER_ONE", 0, "CELTIC")',
+                             'CREATE_TOWN(1, "500.0,500.0", "PLAYER_ONE", 0, "CELTIC")',
+                             'CREATE_TOWN(2, "900.0,900.0", "PLAYER_TWO", 0, "NORSE")',
+                             'CREATE_PLANNED_CITADEL(0, "150.0,100.0", 0, "PLAYER_ONE", 36000, 1000)',
+                             'CREATE_CITADEL("800.0,900.0", 0, "PLAYER_TWO", 2552, 1000)'])
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "land.txt")
+            with open(path, "w", encoding="latin-1") as handle:
+                handle.write(script)
+            story = measure.vanilla_temples(path, story=True)
+            skirmish = measure.vanilla_temples(path, story=False)
+        self.assertEqual(story, [(150.0, 100.0, 100.0, 100.0)])
+        self.assertEqual(skirmish, [(150.0, 100.0, 100.0, 100.0), (800.0, 900.0, 900.0, 900.0)])
+
+
 class Dump(unittest.TestCase):
     def test_a_dump_gives_a_land(self):
         side = 4
@@ -450,6 +518,7 @@ class Dump(unittest.TestCase):
                 json.dump(dump, handle)
             model = measure.load_dump(path)
         self.assertEqual(model["buildings"], [(100.0, 200.0), (140.0, 260.0), (160.0, 240.0)])
+        self.assertEqual(model["temples"], [(100.0, 200.0, 150.0, 250.0)])
         self.assertAlmostEqual(float(model["shape"][0, 0]), 50 * 0.67)
 
 
