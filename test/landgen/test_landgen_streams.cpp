@@ -220,6 +220,80 @@ TEST(LandgenStreams, ThePointsAreOneCornerApartAndTheLastPointIsOnItsCorner)
 	EXPECT_EQ(points.back().z, 50.0f);
 }
 
+TEST(LandgenStreams, ThePointsHaveNoStepsOfTheGrid)
+{
+	// The water goes to the sea in steps: one corner along x, then one corner along x and z
+	const auto water = SeaOnOneSide();
+	std::vector<int32_t> receivers(static_cast<size_t>(k_Side) * k_Side, -1);
+	for (int x = 10; x < k_Side; ++x)
+	{
+		for (int z = 1; z < k_Side; ++z)
+		{
+			receivers[openblack::ToIndex((x * k_Side) + z)] = ((x - 1) * k_Side) + z - (x % 2);
+		}
+	}
+	const auto streams = streams::Choose({}, receivers, Grid<float>(k_Side, 40.0f), water, 90 * 100, 3,
+	                                     {.fewestPerKm2 = 30.0f, .mostPerKm2 = 30.0f, .wander = 0.0f});
+	ASSERT_FALSE(streams.empty());
+	for (const auto& stream : streams)
+	{
+		const auto& corners = stream.corners;
+		const auto& points = stream.points;
+		ASSERT_EQ(points.size(), corners.size());
+		if (corners.size() < 5)
+		{
+			continue;
+		}
+		float cornerLength = 0.0f;
+		float pointLength = 0.0f;
+		for (size_t i = 1; i < corners.size(); ++i)
+		{
+			cornerLength += std::hypot(static_cast<float>(water.XOf(corners[i]) - water.XOf(corners[i - 1])),
+			                           static_cast<float>(water.ZOf(corners[i]) - water.ZOf(corners[i - 1])));
+			pointLength += std::hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
+		}
+		// The line through the points is shorter than the steps through the corners, and the ends stay at their corners
+		EXPECT_LT(pointLength, cornerLength * 0.97f);
+		EXPECT_EQ(points.front().x, static_cast<float>(water.XOf(corners.front())));
+		EXPECT_EQ(points.back().x, static_cast<float>(water.XOf(corners.back())));
+	}
+}
+
+TEST(LandgenStreams, NoStreamClimbsOverARidge)
+{
+	// A ridge 20 altitude units high across the whole land, from x 20 to x 24: each way to the sea climbs over it
+	const auto water = SeaOnOneSide();
+	const auto receivers = TowardsTheSea();
+	Grid<float> heights(k_Side, 30.0f);
+	for (int x = 20; x <= 24; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			heights.At(x, z) = 50.0f;
+		}
+	}
+	const std::vector<River> rivers {Line(50, 40, 9)};
+	EXPECT_TRUE(streams::Choose(rivers, receivers, heights, water, 90 * 100, 3, k_RiversOnly).empty());
+	// The same river on the flat ground stays
+	EXPECT_EQ(streams::Choose(rivers, receivers, Flat(), water, 90 * 100, 3, k_RiversOnly).size(), 1u);
+}
+
+TEST(LandgenStreams, AStreamStartsAtItsHighestCorner)
+{
+	// The shore of a lake lowered the first two corners of the stream
+	Grid<float> heights(k_Side, 30.0f);
+	heights.At(40, 50) = 10.0f;
+	heights.At(39, 50) = 20.0f;
+	std::vector<River> streams {Line(50, 40, 9)};
+	streams[0].points.resize(streams[0].corners.size());
+	streams[0].points[2] = {.x = 38.0f, .z = 50.0f};
+	streams::StartAtHighest(streams, heights);
+	ASSERT_EQ(streams[0].corners.size(), 30u);
+	EXPECT_EQ(streams[0].corners.front(), static_cast<uint32_t>(heights.Index(38, 50)));
+	ASSERT_EQ(streams[0].points.size(), 30u);
+	EXPECT_EQ(streams[0].points.front().x, 38.0f);
+}
+
 TEST(LandgenStreams, AStreamThatEndsOnDryGroundDoesNotReach)
 {
 	const auto water = SeaOnOneSide();
@@ -333,6 +407,14 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 			const float source = static_cast<float>(land.heightUnits.values[stream.corners.front()]) * 0.67f;
 			const float mouth = static_cast<float>(land.heightUnits.values[stream.corners.back()]) * 0.67f;
 			slopes.push_back(std::fabs(source - mouth) / metres * 100.0f);
+			// The stream does not climb more than nine tenths of the streams of the story do
+			float lowest = source;
+			for (const auto corner : stream.corners)
+			{
+				const float ground = static_cast<float>(land.heightUnits.values[corner]) * 0.67f;
+				lowest = std::min(lowest, ground);
+				EXPECT_LE(ground - lowest, streams::Settings {}.highestRise) << "seed " << seed;
+			}
 		}
 		// The median slope is from the quarter to the nine tenths of the slopes of the streams of the story
 		std::ranges::sort(slopes);

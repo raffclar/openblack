@@ -239,7 +239,8 @@ StartArea openblack::landgen::FindStartArea(const Grid<float>& heights, const Gr
 	return areas.empty() ? StartArea {.x = last * 0.5f, .z = last * 0.5f, .radius = settings.flatRadius} : areas.front();
 }
 
-void openblack::landgen::FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings)
+void openblack::landgen::FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings,
+                                          std::span<const uint8_t> fixed)
 {
 	const auto cx = static_cast<int>(start.x);
 	const auto cz = static_cast<int>(start.z);
@@ -267,7 +268,7 @@ void openblack::landgen::FlattenStartArea(Grid<float>& heights, const StartArea&
 	{
 		for (int dz = -outer; dz <= outer; ++dz)
 		{
-			if (!heights.Contains(cx + dx, cz + dz))
+			if (!heights.Contains(cx + dx, cz + dz) || (!fixed.empty() && fixed[heights.Index(cx + dx, cz + dz)] != 0))
 			{
 				continue;
 			}
@@ -471,27 +472,35 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 	}
 	const auto drainage = hydrology::Drain(bent, terrain::k_SeaLevel);
+	// The short slide of the ground after the rivers. It also moves ground into the sea, so that the coast moves out a
+	// little. The shore steps start at the new coast.
+	const terrain::ThermalSettings afterRivers {.passes = 4,
+	                                            .plainTalus = settings.thermal.plainTalus,
+	                                            .mountainTalus = settings.thermal.mountainTalus,
+	                                            .rate = settings.thermal.rate};
 	const auto flow = hydrology::Accumulate(drainage, Grid<float>(side, 1.0f));
 	// The streams start at springs on the hills and on the rivers, as many for the area as the lands of the story have
 	const auto traced = hydrology::TraceRivers(drainage, flow, settings.rivers);
 	const auto streamWater = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
 	const auto landCorners = static_cast<size_t>(std::ranges::count(streamWater.values, uint8_t {0}));
-	// The streams use the ground that the shore and the face limit make. The shore makes a flat strip and banks near the
-	// water, and at a stream it lifts no cliff. The face limit lowers the walls.
+	// The streams use the ground that the slide, the shore and the face limit make. The shore makes a flat strip and banks
+	// near the water, and at a stream it lifts no cliff. The face limit lowers the walls. These stages do not lift the
+	// corners of a stream on the land, because the bed of a stream does not go up. Thus no corner of the ground that the
+	// streams use is higher than the ground before these stages.
 	auto shoreView = heights;
+	terrain::ErodeThermal(shoreView, afterRivers, cliffs.values);
 	const Grid<float> onStream(side, 0.0f);
 	static_cast<void>(terrain::ShoreShelf(shoreView, &onStream, seed, settings.shelf));
 	cliffs::LimitFaces(shoreView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces);
+	for (size_t i = 0; i < shoreView.values.size(); ++i)
+	{
+		shoreView.values[i] = std::min(shoreView.values[i], heights.values[i]);
+	}
 	land.rivers = streams::Choose(traced, drainage.receivers, shoreView, streamWater, landCorners, seed, settings.streams,
 	                              land.heightCurve);
 	hydrology::CarveRivers(heights, land.rivers, flow, settings.rivers);
 	clock.Done("rivers");
-	terrain::ErodeThermal(heights,
-	                      {.passes = 4,
-	                       .plainTalus = settings.thermal.plainTalus,
-	                       .mountainTalus = settings.thermal.mountainTalus,
-	                       .rate = settings.thermal.rate},
-	                      cliffs.values);
+	terrain::ErodeThermal(heights, afterRivers, cliffs.values);
 	Grid<uint8_t> riverCorners(side, 0);
 	for (const auto& river : land.rivers)
 	{
@@ -546,7 +555,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		auto ahead = heights;
 		for (const auto& area : flatten)
 		{
-			FlattenStartArea(ahead, area, startSettings);
+			FlattenStartArea(ahead, area, startSettings, riverCorners.values);
 		}
 		cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
 		Foreseen foreseen {.lakes = Grid<uint8_t>(side, 0), .units = Grid<float>(side, 0.0f)};
@@ -593,7 +602,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		land.start.x = first.x;
 		land.start.z = first.z;
 	}
-	FlattenStartArea(heights, land.start, startSettings);
+	FlattenStartArea(heights, land.start, startSettings, riverCorners.values);
 	// The start of each other player is on the part of the land of player one, so that a path joins the starts. The
 	// first search sees the flat ground of player one. The second search also sees the flat ground of the starts that
 	// the first search found, because their dry circles can lower or drain a lake near a start.
@@ -624,7 +633,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	for (const auto& other : otherStarts)
 	{
 		land.otherStarts.push_back({.x = other.x, .z = other.z, .radius = startSettings.flatRadius});
-		FlattenStartArea(heights, land.otherStarts.back(), startSettings);
+		FlattenStartArea(heights, land.otherStarts.back(), startSettings, riverCorners.values);
 	}
 	// Each start area of a player, player one first
 	std::vector<StartArea> starts {land.start};
@@ -716,11 +725,14 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	std::vector<lakes::Keep> keptGround;
 	for (const auto& site : sites)
 	{
-		FlattenStartArea(heights, {.x = site.x, .z = site.z, .radius = townGround.flatRadius}, townGround);
+		FlattenStartArea(heights, {.x = site.x, .z = site.z, .radius = townGround.flatRadius}, townGround, riverCorners.values);
 		keptGround.push_back({.x = site.x, .z = site.z, .radius = townGround.flatRadius});
 	}
 	clock.Done("town places");
 
+	// The flat ground round the starts and the towns can lift the banks of a stream, and the lower ground can make a
+	// step in its bed. Each stream falls again from its source.
+	hydrology::KeepFalling(heights, land.rivers, flow, settings.rivers);
 	// Few faces of the cliffs of the story are near vertical. This stage comes after all the stages that shape the
 	// ground, so that no wall of a massif, a terrace, a river or a hollow is steeper than the limit. The flat ground of
 	// the towns does not change, so that it stays as the search of the towns found it.
@@ -769,6 +781,15 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	{
 		dryGround.push_back({.x = site.x, .z = site.z, .radius = settings.sites.flatRadius});
 	}
+	// No lake covers a stream, so that no lake bed cuts a stream and makes it climb
+	for (const auto& river : land.rivers)
+	{
+		for (const auto corner : river.corners)
+		{
+			dryGround.push_back(
+			    {.x = static_cast<float>(heights.XOf(corner)), .z = static_cast<float>(heights.ZOf(corner)), .radius = 0.0f});
+		}
+	}
 	std::vector<lakes::Keep> flatGround = keepStarts;
 	for (const auto& site : sites)
 	{
@@ -792,6 +813,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			lakeLevels.values[corner] = lake.level;
 		}
 	}
+	// The shore steps of a lake can lower the head of a stream. Each stream starts at its highest corner.
+	streams::StartAtHighest(land.rivers, heights);
 	clock.Done("high lakes");
 
 	// The climate and the biomes
