@@ -476,7 +476,14 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto traced = hydrology::TraceRivers(drainage, flow, settings.rivers);
 	const auto streamWater = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
 	const auto landCorners = static_cast<size_t>(std::ranges::count(streamWater.values, uint8_t {0}));
-	land.rivers = streams::Choose(traced, drainage.receivers, heights, streamWater, landCorners, seed, settings.streams);
+	// The streams use the ground that the shore and the face limit make. The shore makes a flat strip and banks near the
+	// water, and at a stream it lifts no cliff. The face limit lowers the walls.
+	auto shoreView = heights;
+	const Grid<float> onStream(side, 0.0f);
+	static_cast<void>(terrain::ShoreShelf(shoreView, &onStream, seed, settings.shelf));
+	cliffs::LimitFaces(shoreView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces);
+	land.rivers = streams::Choose(traced, drainage.receivers, shoreView, streamWater, landCorners, seed, settings.streams,
+	                              land.heightCurve);
 	hydrology::CarveRivers(heights, land.rivers, flow, settings.rivers);
 	clock.Done("rivers");
 	terrain::ErodeThermal(heights,

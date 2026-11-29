@@ -298,8 +298,25 @@ std::vector<River> hydrology::TraceRivers(const Drainage& drainage, const Grid<f
 void hydrology::CarveRivers(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow,
                             const RiverSettings& settings)
 {
+	// A corner of a bank and the corner of the bed nearest to it
+	struct Bank
+	{
+		uint32_t corner;
+		float distance;
+		size_t bed;
+	};
+	std::vector<float> beds;
+	std::vector<float> depths;
+	std::vector<Bank> banks;
 	for (const auto& river : rivers)
 	{
+		if (river.corners.empty())
+		{
+			continue;
+		}
+		// The bed of each corner, from the source down
+		beds.clear();
+		depths.clear();
 		float bed = heights.values[river.corners.front()];
 		for (const auto corner : river.corners)
 		{
@@ -313,22 +330,47 @@ void hydrology::CarveRivers(Grid<float>& heights, const std::vector<River>& rive
 				target = std::max(target, std::min(settings.lowestBed, original));
 			}
 			bed = target;
-			const int x = heights.XOf(corner);
-			const int z = heights.ZOf(corner);
-			// The banks slope up from the bed, two corners out
+			beds.push_back(bed);
+			depths.push_back(depth);
+		}
+
+		// The banks slope up from the nearest corner of the bed, two corners out. Thus the bed lower down does not cut
+		// the ground of the bed higher up, and a steep stream keeps its fall.
+		banks.clear();
+		for (size_t i = 0; i < river.corners.size(); ++i)
+		{
+			const int x = heights.XOf(river.corners[i]);
+			const int z = heights.ZOf(river.corners[i]);
 			for (int dx = -2; dx <= 2; ++dx)
 			{
 				for (int dz = -2; dz <= 2; ++dz)
 				{
-					if (!heights.Contains(x + dx, z + dz))
+					if (heights.Contains(x + dx, z + dz))
 					{
-						continue;
+						banks.push_back({.corner = static_cast<uint32_t>(heights.Index(x + dx, z + dz)),
+						                 .distance = std::sqrt(static_cast<float>((dx * dx) + (dz * dz))),
+						                 .bed = i});
 					}
-					const float distance = std::sqrt(static_cast<float>((dx * dx) + (dz * dz)));
-					auto& height = heights.At(x + dx, z + dz);
-					height = std::min(height, bed + (distance * depth * 0.7f));
 				}
 			}
+		}
+		// For each corner, the nearest bed first; of two beds at the same distance, the higher one
+		std::ranges::stable_sort(banks, [](const Bank& a, const Bank& b) {
+			if (a.corner != b.corner)
+			{
+				return a.corner < b.corner;
+			}
+			return a.distance < b.distance;
+		});
+		for (size_t i = 0; i < banks.size(); ++i)
+		{
+			if (i > 0 && banks[i].corner == banks[i - 1].corner)
+			{
+				continue;
+			}
+			const auto& bank = banks[i];
+			auto& height = heights.values[bank.corner];
+			height = std::min(height, beds[bank.bed] + (bank.distance * depths[bank.bed] * 0.7f));
 		}
 	}
 }
