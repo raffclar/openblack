@@ -139,6 +139,12 @@ struct StartSettings
 	float riverDistance {10.0f};
 };
 
+/// Each place that meets the settings, the best place first: the flattest place near the middle of the map from north to
+/// south, where the climate is mild. Of two places that are equally good, the place with the lower x comes first, and then the
+/// place with the lower z.
+[[nodiscard]] std::vector<StartArea> RankStartAreas(const Grid<float>& heights, const Grid<float>& seaDistance,
+                                                    const Grid<float>& riverDistance, const StartSettings& settings);
+
 /// The flattest place that meets the settings, near the middle of the map from north to south, where the climate is
 /// mild. Without such a place, the middle of the map.
 [[nodiscard]] StartArea FindStartArea(const Grid<float>& heights, const Grid<float>& seaDistance,
