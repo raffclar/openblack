@@ -525,6 +525,13 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromBufferTag, const st
 	return texture;
 }
 
+Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskKeptTag, const std::filesystem::path& rawTexturePath) const
+{
+	auto texture = std::make_shared<graphics::Texture2D>(("source" / rawTexturePath.stem()).string());
+	texture->SetTexels(Locator::filesystem::value().ReadAll(rawTexturePath));
+	return texture;
+}
+
 Texture2DLoader::result_type Texture2DLoader::operator()(StandInTag, streamed_art::TextureKind kind) const
 {
 	auto texture =
