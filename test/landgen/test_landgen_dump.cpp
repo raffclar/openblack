@@ -354,7 +354,11 @@ TEST(LandgenDump, WritesTheLandOfEachSeedWhenTheEnvironmentAsksForIt)
 			                                                            {"thinWall", &settings.roads.thinWall},
 			                                                            {"deepestWallCut", &settings.roads.deepestWallCut},
 			                                                            {"ringGrade", &settings.roads.ringGrade},
-			                                                            {"fixedGrade", &settings.roads.fixedGrade}})
+			                                                            {"fixedGrade", &settings.roads.fixedGrade},
+			                                                            {"steepestGrade", &settings.roads.steepestGrade},
+			                                                            {"pathShoreCost", &settings.paths.shoreCost},
+			                                                            {"pathShoreReach", &settings.paths.shoreReach},
+			                                                            {"pathShoreSlope", &settings.paths.shoreSlope}})
 			{
 				if (name == key)
 				{
