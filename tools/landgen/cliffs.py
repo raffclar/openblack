@@ -58,7 +58,7 @@ def cliff_measures(heights, land, slope, sea, high):
     out["cliff_over_60_pct"] = float((faces >= 60).mean() * 100)
     out["cliff_gorge_pct"] = float(gorge_mask(heights, land, cliff)[cliff].mean() * 100)
     labels, _ = ndimage.label(cliff)
-    lengths, widths, rises = [], [], []
+    lengths, widths, rises, sizes = [], [], [], []
     shares = {"coast": 0, "mountain": 0, "terrace": 0}
     for i, box in enumerate(ndimage.find_objects(labels), start=1):
         if box is None:
@@ -69,6 +69,7 @@ def cliff_measures(heights, land, slope, sea, high):
         corners = int(mask.sum())
         if corners < SMALLEST_BAND:
             continue
+        sizes.append(corners)
         points = np.argwhere(mask).astype(float)
         points -= points.mean(axis=0)
         _values, vectors = np.linalg.eigh(np.cov(points.T))
@@ -91,6 +92,8 @@ def cliff_measures(heights, land, slope, sea, high):
         out["cliff_length_p90_m"] = float(np.percentile(lengths, 90))
         out["cliff_width_median_m"] = float(np.median(widths))
         out["cliff_rise_p90_m"] = float(np.percentile(rises, 90))
+        # The part of the cliff corners in the largest band. A high value shows one wall that joins all the cliffs.
+        out["cliff_largest_band_pct"] = max(sizes) * 100.0 / count
         total = sum(shares.values())
         for name, corners in shares.items():
             out[f"cliff_{name}_pct"] = corners * 100.0 / total

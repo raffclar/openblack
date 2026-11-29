@@ -354,7 +354,26 @@ TEST(LandgenDump, WritesTheLandOfEachSeedWhenTheEnvironmentAsksForIt)
 			                                                            {"thinWall", &settings.roads.thinWall},
 			                                                            {"deepestWallCut", &settings.roads.deepestWallCut},
 			                                                            {"ringGrade", &settings.roads.ringGrade},
-			                                                            {"fixedGrade", &settings.roads.fixedGrade}})
+			                                                            {"fixedGrade", &settings.roads.fixedGrade},
+			                                                            {"massifProfile", &settings.massifs.profile},
+			                                                            {"massifGullyDepth", &settings.massifs.gullyDepth},
+			                                                            {"massifBandLow", &settings.massifs.bandLow},
+			                                                            {"massifBandHigh", &settings.massifs.bandHigh},
+			                                                            {"massifFaceWidth", &settings.massifs.faceWidth},
+			                                                            {"massifFaceRise", &settings.massifs.faceRise},
+			                                                            {"massifSeaClearance", &settings.massifs.seaClearance},
+			                                                            {"massifRadiusLow", &settings.massifs.radiusLow},
+			                                                            {"massifRadiusHigh", &settings.massifs.radiusHigh},
+			                                                            {"faceSteepestLow", &settings.faces.steepestLow},
+			                                                            {"faceSteepestHigh", &settings.faces.steepestHigh},
+			                                                            {"heightKnee", &settings.heightKnee},
+			                                                            {"outlineNoise", &settings.base.outlineNoise},
+			                                                            {"coveDepth", &settings.base.coveDepth},
+			                                                            {"coveFrequency", &settings.base.coveFrequency},
+			                                                            {"cliffStart", &settings.shelf.cliffStart},
+			                                                            {"cliffFull", &settings.shelf.cliffFull},
+			                                                            {"bankLow", &settings.shelf.bankLow},
+			                                                            {"bankHigh", &settings.shelf.bankHigh}})
 			{
 				if (name == key)
 				{
