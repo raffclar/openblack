@@ -370,7 +370,8 @@ TEST(LandgenShrines, ARingVillageHasTheIdolOfItsTribeAtItsMiddle)
 	};
 	for (const auto& [tribe, stamp, feature, size] :
 	     {Case {Tribe::Aztec, Stamp::AztecRingIdol, shrines::k_AztecStatueFeature, 2.648f},
-	      Case {Tribe::Tibetan, Stamp::TibetanRingIdol, shrines::k_TibetanLargePillarFeature, 1.0f}})
+	      Case {Tribe::Tibetan, Stamp::TibetanRingIdol, shrines::k_TibetanLargePillarFeature, 1.0f},
+	      Case {Tribe::Egyptian, Stamp::EgyptianRingIdol, shrines::k_EgyptianNeedleFeature, 1.0f}})
 	{
 		// A ring of buildings 30 m round the middle. The paths end at the middle, but the idol stands there.
 		settlement::Town town {.tribe = tribe, .x = 1000.0f, .z = 1000.0f};

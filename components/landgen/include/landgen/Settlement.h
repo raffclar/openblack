@@ -237,11 +237,21 @@ struct RingShare
 /// The rules for the ring villages. No land of the story has a ring village, so they are a feature of the generator.
 struct RingSettings
 {
-	/// The tribes that have an idol in the towns of the story: the Aztec statue and the large Tibetan pillar. A town of
-	/// such a tribe is a ring village with the same chance as it copies each town of the story of its tribe: the ring is
-	/// one more plan next to the 4 Aztec towns and the 5 Tibetan towns of the story.
-	std::array<RingShare, 2> shares {{
+	/// The tribes that have an idol. The Aztec statue and the large Tibetan pillar stand in the towns of the story. The
+	/// Egyptian needle is a model of the game that no town of the story uses. A town of such a tribe is a ring village
+	/// with the same chance as each town of the story of its tribe: the ring is one more plan next to the 4 Aztec, the
+	/// 2 Egyptian and the 5 Tibetan towns of the story.
+	///
+	/// An idol must fit in the ring. The largest idol in a ring is the large Tibetan pillar, which goes 14 m from its
+	/// middle. The rules for the other models are:
+	/// - The Egyptian needle goes 2.6 m from its middle, thus it fits. The Egyptian pyramid goes 34 m from its middle,
+	///   thus it does not fit.
+	/// - The Greek acropolis is 34 m long and 18 m wide. It goes 19 m or more from its middle, thus the houses of a ring
+	///   of 22 m stand on it. The Greek towns are not ring villages.
+	/// - The Celtic, Japanese, Indian and Norse tribes have no idol model.
+	std::array<RingShare, 3> shares {{
 	    {.tribe = Tribe::Aztec, .share = 1.0f / 5.0f},
+	    {.tribe = Tribe::Egyptian, .share = 1.0f / 3.0f},
 	    {.tribe = Tribe::Tibetan, .share = 1.0f / 6.0f},
 	}};
 };

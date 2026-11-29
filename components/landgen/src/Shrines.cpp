@@ -262,6 +262,10 @@ constexpr std::array<StampThing, 1> k_AztecRingIdol {{
 constexpr std::array<StampThing, 1> k_TibetanRingIdol {{
     {0.0f, 0.0f, Kind::Feature, k_LargePillar, 0.000f, 1.000f, 1.000f},
 }};
+// The Egyptian idol has the size of its model, as the Tibetan idol: a needle 16.6 m high on a base of 3.6 m
+constexpr std::array<StampThing, 1> k_EgyptianRingIdol {{
+    {0.0f, 0.0f, Kind::Feature, k_EgyptianNeedleFeature, 0.000f, 1.000f, 1.000f},
+}};
 
 std::span<const StampThing> ThingsOf(Stamp stamp)
 {
@@ -285,6 +289,8 @@ std::span<const StampThing> ThingsOf(Stamp stamp)
 		return k_AztecRingIdol;
 	case Stamp::TibetanRingIdol:
 		return k_TibetanRingIdol;
+	case Stamp::EgyptianRingIdol:
+		return k_EgyptianRingIdol;
 	}
 	return {};
 }
@@ -298,6 +304,8 @@ std::optional<Stamp> RingIdolOf(Tribe tribe)
 		return Stamp::AztecRingIdol;
 	case Tribe::Tibetan:
 		return Stamp::TibetanRingIdol;
+	case Tribe::Egyptian:
+		return Stamp::EgyptianRingIdol;
 	default:
 		return std::nullopt;
 	}

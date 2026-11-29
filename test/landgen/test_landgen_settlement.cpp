@@ -1236,6 +1236,10 @@ TEST(LandgenTowns, OnlyTheTownsOfATribeWithAnIdolAreRingVillages)
 		{
 			EXPECT_NEAR(share, 1.0f / 5.0f, 0.02f);
 		}
+		else if (tribe == settlement::Tribe::Egyptian)
+		{
+			EXPECT_NEAR(share, 1.0f / 3.0f, 0.02f);
+		}
 		else if (tribe == settlement::Tribe::Tibetan)
 		{
 			EXPECT_NEAR(share, 1.0f / 6.0f, 0.02f);
