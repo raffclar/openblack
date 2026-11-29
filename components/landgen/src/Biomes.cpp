@@ -11,6 +11,7 @@
 
 #include <array>
 #include <utility>
+#include <vector>
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::biomes;
@@ -105,4 +106,56 @@ Grid<Biome> biomes::Smooth(const Grid<Biome>& biomes, int passes)
 		std::swap(current, next);
 	}
 	return current;
+}
+
+size_t biomes::RemoveSmallSwamps(Grid<Biome>& biomes, const Grid<Biome>& other, const Grid<uint8_t>& wet, int smallest)
+{
+	Grid<uint8_t> seen(biomes.side, 0);
+	std::vector<size_t> patch;
+	std::vector<size_t> open;
+	size_t changed = 0;
+	for (size_t start = 0; start < biomes.values.size(); ++start)
+	{
+		if (seen.values[start] != 0 || biomes.values[start] != Biome::Swamp)
+		{
+			continue;
+		}
+		// Find all the swamp corners that join this corner
+		patch.clear();
+		open.assign(1, start);
+		seen.values[start] = 1;
+		bool holdsWater = false;
+		while (!open.empty())
+		{
+			const size_t here = open.back();
+			open.pop_back();
+			patch.push_back(here);
+			holdsWater = holdsWater || wet.values[here] != 0;
+			const int x = biomes.XOf(here);
+			const int z = biomes.ZOf(here);
+			for (const auto& step : k_Neighbours)
+			{
+				if (!biomes.Contains(x + step.dx, z + step.dz))
+				{
+					continue;
+				}
+				const size_t next = biomes.Index(x + step.dx, z + step.dz);
+				if (seen.values[next] == 0 && biomes.values[next] == Biome::Swamp)
+				{
+					seen.values[next] = 1;
+					open.push_back(next);
+				}
+			}
+		}
+		if (holdsWater || static_cast<int>(patch.size()) >= smallest)
+		{
+			continue;
+		}
+		for (const auto corner : patch)
+		{
+			biomes.values[corner] = other.values[corner];
+		}
+		changed += patch.size();
+	}
+	return changed;
 }

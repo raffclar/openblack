@@ -550,6 +550,10 @@ static_assert(landgen::formations::k_ToadstoolObject == static_cast<uint8_t>(Mob
 static_assert(landgen::formations::k_FatPillarLime == static_cast<uint8_t>(FeatureInfo::FatPilarLime));
 static_assert(landgen::formations::k_Pillar2Lime == static_cast<uint8_t>(FeatureInfo::Pilar2Lime));
 static_assert(landgen::formations::k_Pillar3Lime == static_cast<uint8_t>(FeatureInfo::Pilar3Lime));
+static_assert(static_cast<int>(landgen::features::Tree::Copse) == static_cast<int>(TreeInfo::Copse));
+static_assert(landgen::shrines::k_AztecStatueFeature == static_cast<uint8_t>(FeatureInfo::AztcStatue));
+static_assert(landgen::shrines::k_AztecSunTempleFeature == static_cast<uint8_t>(FeatureInfo::AztcSuntemple));
+static_assert(landgen::shrines::k_TibetanLargePillarFeature == static_cast<uint8_t>(FeatureInfo::TibtLargePiller));
 
 /// Puts the trees, rocks, mists and rivers of a generated land on the land, as the land script of a land of the story does
 void PlaceGeneratedThings(const landgen::GeneratedLand& land)

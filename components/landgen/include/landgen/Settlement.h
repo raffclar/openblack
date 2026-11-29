@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <array>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -99,8 +100,8 @@ struct Town
 	Tribe tribe {Tribe::Celtic};
 	float x {0.0f};
 	float z {0.0f};
-	/// The town centre first, then the storage pit, the creche, the houses, and the workshop and the graveyard if the
-	/// town has them
+	/// The town centre first, then the storage pit, the creche, the houses, the planned houses of a neutral town, and
+	/// the workshop, the graveyard and the wonder if the town has them
 	std::vector<Placed> buildings;
 	std::vector<Person> villagers;
 	std::vector<Field> fields;
@@ -181,6 +182,25 @@ struct TownMix
 	    {36, 23, 12, 9, 9, 13},
 	    {12, 24, 17, 8, 9, 13},
 	}};
+	/// The towns of the story that have planned houses (38 of 60), and the towns with 2, 3 and so on to 18 planned houses
+	float plannedHouseShare {38.0f / 60.0f};
+	uint32_t fewestPlannedHouses {2};
+	std::array<uint32_t, 17> plannedHouseWeights {1, 5, 7, 4, 3, 6, 3, 0, 0, 1, 3, 1, 2, 0, 1, 0, 1};
+	/// The planned houses of the towns of the story in each band of 20 m of distance from the centre, from 0 m to 200 m
+	std::array<uint32_t, 10> plannedHouseBands {5, 61, 55, 59, 47, 20, 10, 10, 1, 3};
+	float plannedBandWidth {20.0f};
+	/// The steepest ground in degrees for a planned house and for a house that stands (the 95th percentiles of the
+	/// houses of the story)
+	float steepestPlanned {20.4f};
+	float steepestBuilt {16.3f};
+	/// A town of the story with 4 to 9 houses that stand sometimes has one or two of them far out: 4 of 47 towns. These
+	/// towns have 1 far house (3 towns) or 2 far houses (1 town).
+	float farHouseShare {4.0f / 47.0f};
+	std::array<uint32_t, 2> farHouseWeights {3, 1};
+	/// The distances in metres from the centre of the houses of the story that stand more than 120 m from the centre
+	std::array<float, 10> farHouseDistances {120.0f, 121.0f, 122.0f, 128.0f, 129.0f, 130.0f, 159.0f, 167.0f, 213.0f, 328.0f};
+	/// The tries to find a free place for a house that stands far out
+	uint32_t farHouseTries {8};
 };
 
 /// The rules for the fish farms of a neutral town, from the 84 fish farms of the towns of the story
@@ -197,8 +217,8 @@ struct FarmSettings
 	/// The distance from the town centre to a fish farm in metres (the 5th and the 95th percentiles)
 	float nearest {51.0f};
 	float farthest {199.0f};
-	/// The height of a fish farm above the sea in metres (the 5th and the 95th percentiles), and the steepest slope in
-	/// degrees (the 95th percentile)
+	/// The height of the ground under a fish farm in metres (the 5th and the 95th percentiles), and the steepest slope in
+	/// degrees (the 95th percentile). These heights are the low steps of the shore, just above the water.
 	float lowest {0.7f};
 	float highest {2.7f};
 	float steepest {3.8f};
@@ -273,11 +293,12 @@ struct SiteSettings
                                           uint64_t seed, const SiteSettings& settings);
 /// The places for the neutral towns of a land for more than one player. The towns of the players at `firsts` start the
 /// chain. The land gets the neutral towns of a land for one player. When `lakes` is given, the flat ground of a town
-/// covers no corner that it marks, so that no town stands in a lake.
+/// covers no corner that it marks, so that no town stands in a lake. When `parts` is given, each town is on the part of
+/// the land of the first town, so that a path can join the towns.
 [[nodiscard]] std::vector<Site> FindSites(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
                                           const Grid<float>& riverDistance, std::span<const Site> firsts,
                                           std::span<const Area> keepOut, uint64_t seed, const SiteSettings& settings,
-                                          const Grid<uint8_t>* lakes = nullptr);
+                                          const Grid<uint8_t>* lakes = nullptr, const Grid<uint32_t>* parts = nullptr);
 
 /// The tribe of each neutral town: each other tribe of the land once, then tribes of the land that the seed picks
 [[nodiscard]] std::vector<Tribe> TribesOfTowns(std::span<const Tribe> landTribes, size_t towns, uint64_t seed);
@@ -291,15 +312,26 @@ struct SiteSettings
 [[nodiscard]] Site TownOfStart(float startX, float startZ, uint64_t seed, const Settings& settings);
 
 /// A neutral town at a place in corners, with the buildings, people and fields of a town of the start. The seed and the
-/// number of the town pick the direction of the town, the houses, the people and each turn.
+/// number of the town pick the direction of the town, the houses, the people and each turn. The town can also have
+/// planned houses round its buildings and a house that stands far out, as the towns of the story have. When `metres`
+/// gives the height of each corner in metres, no planned house and no far house goes on ground that is too steep.
 [[nodiscard]] Town MakeTown(Site site, Tribe tribe, const Grid<uint8_t>& keepClear, uint64_t seed, uint32_t number,
-                            const Settings& settings, const TownMix& mix);
+                            const Settings& settings, const TownMix& mix, const Grid<float>* metres = nullptr);
+
+/// The share of the towns of the story with fish farms for the distance of a town from the sea. `seaDistance` gives the
+/// distance to the sea in corners.
+[[nodiscard]] float FishFarmShare(const Town& town, const Grid<float>& seaDistance, const FarmSettings& settings);
+
+/// Which towns of a land have fish farms, from the share of each town. Each town has fish farms as often as its share
+/// gives, but the land gets a count of towns with fish farms near the sum of the shares, as each land of the story does.
+[[nodiscard]] std::vector<bool> FishFarmTowns(std::span<const float> shares, uint64_t seed);
 
 /// The fish farms of a neutral town: a chain of 10 metre squares on the shore near the town. The seed and the number of
-/// the town decide if the town has fish farms, and how many. A town far from the sea has fish farms less often.
-/// `aboveSea` gives the height of each corner above the sea in metres, and `seaDistance` the distance to the sea in
-/// corners. A fish farm does not go where `keepClear` is not 0, or on a square of `taken`.
-[[nodiscard]] std::vector<Field> FishFarms(const Town& town, const Grid<float>& aboveSea, const Grid<float>& seaDistance,
+/// the town decide how many. When `has` is empty, they also decide if the town has fish farms: a town far from the sea
+/// has fish farms less often. `metres` gives the height of each corner in metres, and `seaDistance` the distance to the
+/// sea in corners. A fish farm does not go where `keepClear` is not 0, or on a square of `taken`.
+[[nodiscard]] std::vector<Field> FishFarms(const Town& town, const Grid<float>& metres, const Grid<float>& seaDistance,
                                            const Grid<uint8_t>& keepClear, std::span<const Field> taken, uint64_t seed,
-                                           uint32_t number, const FarmSettings& settings);
+                                           uint32_t number, const FarmSettings& settings,
+                                           std::optional<bool> has = std::nullopt);
 } // namespace openblack::landgen::settlement

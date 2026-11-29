@@ -19,6 +19,7 @@
 #include <numbers>
 #include <numeric>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 #include "landgen/Random.h"
@@ -124,6 +125,8 @@ struct Wanted
 
 /// The count of the buildings before the houses: the storage pit and the creche
 constexpr size_t k_FixedBuildings = 2;
+/// The count of the bands of distance from the centre of a town for its planned houses
+constexpr size_t k_PlannedBands = std::tuple_size_v<decltype(TownMix::plannedHouseBands)>;
 
 /// Adds the town centre with a random turn
 void AddCentre(Town& town, Random& random)
@@ -300,10 +303,217 @@ struct MixExtra
 	std::array<Slot, 2> slots;
 };
 
-/// Adds the buildings, the people and the fields of a neutral town with the mix of buildings of the towns of the story
-void LayNeutral(Town& town, Axis along, const Grid<uint8_t>& keepClear, Random& random, const Settings& settings,
-                const TownMix& mix)
+/// Whether a building is a house
+bool IsHouse(Building building)
 {
+	return std::ranges::find(k_AllHouses, building) != k_AllHouses.end();
+}
+
+/// The gradient of the ground at the corner nearest a place in metres, as the rise in metres for each metre. The
+/// gradient comes from the corners on the two sides of that corner, as the houses of the story measure it. A place at
+/// the edge of the map has no gradient.
+std::optional<float> RiseAt(const Grid<float>& metres, float x, float z)
+{
+	const int side = metres.side;
+	const auto cx = static_cast<int>(std::floor((x / k_MetresPerCorner) + 0.5f));
+	const auto cz = static_cast<int>(std::floor((z / k_MetresPerCorner) + 0.5f));
+	if (cx < 1 || cz < 1 || cx > side - 2 || cz > side - 2)
+	{
+		return std::nullopt;
+	}
+	const float alongX = (metres.At(cx + 1, cz) - metres.At(cx - 1, cz)) / (2.0f * k_MetresPerCorner);
+	const float alongZ = (metres.At(cx, cz + 1) - metres.At(cx, cz - 1)) / (2.0f * k_MetresPerCorner);
+	return std::sqrt((alongX * alongX) + (alongZ * alongZ));
+}
+
+/// The ground of a town for the houses out of the slots: what the land keeps clear, and the heights in metres if the
+/// land gives them
+struct HouseGround
+{
+	const Grid<uint8_t>& keepClear;
+	const Grid<float>* metres;
+};
+
+/// Whether a house can go at a place in metres. The place is on the map, free of what the land keeps clear, not steeper
+/// than the gradient `steepest`, and not near a building or a field of the town.
+bool CanStand(const Town& town, const HouseGround& ground, float x, float z, float steepest, const Settings& settings)
+{
+	const int side = ground.keepClear.side;
+	const float last = static_cast<float>(side - 1) * k_MetresPerCorner;
+	if (side > 0 && (x < 0.0f || z < 0.0f || x > last || z > last))
+	{
+		return false;
+	}
+	if (!IsFree(ground.keepClear, x, z))
+	{
+		return false;
+	}
+	if (ground.metres != nullptr)
+	{
+		const auto rise = RiseAt(*ground.metres, x, z);
+		if (!rise.has_value() || *rise > steepest)
+		{
+			return false;
+		}
+	}
+	// Two buildings in slots next to each other are at least this far apart
+	const float nearestBuilding = settings.buildingSpacing - (2.0f * settings.buildingShift);
+	const float nearestField = (settings.buildingSpacing + k_FieldSide) * 0.5f;
+	const auto nearBuilding = [&](const Placed& placed) { return Distance(x, z, placed.x, placed.z) < nearestBuilding; };
+	const auto nearField = [&](const Field& field) { return Distance(x, z, field.x, field.z) < nearestField; };
+	return std::ranges::none_of(town.buildings, nearBuilding) && std::ranges::none_of(town.fields, nearField);
+}
+
+/// The gradient of a slope in degrees
+float GradientOf(float degrees)
+{
+	return std::tan(degrees * std::numbers::pi_v<float> / 180.0f);
+}
+
+/// Moves one or two houses that stand to places far out from the centre, as some towns of the story have. The last
+/// houses move first. A house without a free place in its tries stays in its slot.
+void MoveFarHouses(Town& town, const HouseGround& ground, Random& random, const Settings& settings, const TownMix& mix)
+{
+	const bool has = random.NextUnit() < mix.farHouseShare;
+	const auto count = 1 + Weighted(random, mix.farHouseWeights);
+	if (!has)
+	{
+		return;
+	}
+	const float steepest = GradientOf(mix.steepestBuilt);
+	size_t moved = 0;
+	for (auto placed = town.buildings.rbegin(); placed != town.buildings.rend() && moved < count; ++placed)
+	{
+		if (placed->planned || !IsHouse(placed->building))
+		{
+			continue;
+		}
+		++moved;
+		for (uint32_t i = 0; i < mix.farHouseTries; ++i)
+		{
+			// A random direction: a point in the circle of radius 1, not too near its middle
+			float dx = 0.0f;
+			float dz = 0.0f;
+			float length = 0.0f;
+			while (length < 0.01f || length > 1.0f)
+			{
+				dx = random.NextRange(-1.0f, 1.0f);
+				dz = random.NextRange(-1.0f, 1.0f);
+				length = (dx * dx) + (dz * dz);
+			}
+			length = std::sqrt(length);
+			const float distance =
+			    mix.farHouseDistances.at(random.NextBelow(static_cast<uint32_t>(mix.farHouseDistances.size())));
+			const float x = town.x + (dx / length * distance);
+			const float z = town.z + (dz / length * distance);
+			if (CanStand(town, ground, x, z, steepest, settings))
+			{
+				placed->x = x;
+				placed->z = z;
+				break;
+			}
+		}
+	}
+}
+
+/// A slot for a planned house: its place in metres and its band of distance from the centre
+struct PlannedSpot
+{
+	float x;
+	float z;
+	size_t band;
+};
+
+/// Whether a slot is the centre or a slot of a building that is not a planned house
+bool IsReserved(Slot slot)
+{
+	const auto same = [slot](Slot other) { return other.across == slot.across && other.along == slot.along; };
+	return (slot.across == 0 && slot.along == 0) || std::ranges::any_of(k_Slots, same) ||
+	       std::ranges::any_of(k_WorkshopSlots, same) || std::ranges::any_of(k_GraveyardSlots, same) ||
+	       std::ranges::any_of(k_WonderSlots, same);
+}
+
+/// Adds the planned houses of the town in free slots round its buildings. Each band of distance from the centre gets
+/// its share of the planned houses of the towns of the story. Returns the count of planned houses that the town draws.
+uint32_t AddPlannedHouses(Town& town, Axis along, Axis across, const HouseGround& ground, std::span<const uint32_t> kinds,
+                          Random& random, const Settings& settings, const TownMix& mix)
+{
+	const bool has = random.NextUnit() < mix.plannedHouseShare;
+	const auto count = mix.fewestPlannedHouses + static_cast<uint32_t>(Weighted(random, mix.plannedHouseWeights));
+	if (!has)
+	{
+		return 0;
+	}
+	const auto& bands = mix.plannedHouseBands;
+	const float farthest = mix.plannedBandWidth * static_cast<float>(bands.size());
+	const auto reach = static_cast<int>(std::ceil(farthest / settings.buildingSpacing));
+	const float steepest = GradientOf(mix.steepestPlanned);
+	std::vector<PlannedSpot> spots;
+	std::array<uint32_t, k_PlannedBands> available {};
+	for (int stepAcross = -reach; stepAcross <= reach; ++stepAcross)
+	{
+		for (int stepAlong = -reach; stepAlong <= reach; ++stepAlong)
+		{
+			const Slot slot {.across = stepAcross, .along = stepAlong};
+			if (IsReserved(slot))
+			{
+				continue;
+			}
+			const float steps = std::sqrt(static_cast<float>((stepAcross * stepAcross) + (stepAlong * stepAlong)));
+			const auto band = static_cast<size_t>(std::floor(steps * settings.buildingSpacing / mix.plannedBandWidth));
+			if (band >= bands.size())
+			{
+				continue;
+			}
+			const auto [x, z] = PlaceOf(town, along, across, slot, random, settings);
+			if (!CanStand(town, ground, x, z, steepest, settings))
+			{
+				continue;
+			}
+			spots.push_back({.x = x, .z = z, .band = band});
+			++available.at(band);
+		}
+	}
+	// The weight of a slot is the share of its band divided by the free slots of the band, so that the planned houses
+	// spread over the distances as on the towns of the story
+	std::vector<float> weights;
+	weights.reserve(spots.size());
+	for (const auto& spot : spots)
+	{
+		weights.push_back(static_cast<float>(bands.at(spot.band)) / static_cast<float>(available.at(spot.band)));
+	}
+	for (uint32_t i = 0; i < count && !spots.empty(); ++i)
+	{
+		const float total = std::accumulate(weights.begin(), weights.end(), 0.0f);
+		if (total <= 0.0f)
+		{
+			break;
+		}
+		float pick = random.NextUnit() * total;
+		size_t chosen = spots.size() - 1;
+		for (size_t j = 0; j < weights.size(); ++j)
+		{
+			if (pick < weights[j])
+			{
+				chosen = j;
+				break;
+			}
+			pick -= weights[j];
+		}
+		const auto building = k_AllHouses.at(Weighted(random, kinds));
+		const auto rotation = static_cast<int32_t>(random.NextBelow(k_FullTurn));
+		town.buildings.push_back(
+		    {.building = building, .x = spots[chosen].x, .z = spots[chosen].z, .rotation = rotation, .planned = true});
+		spots.erase(spots.begin() + static_cast<std::ptrdiff_t>(chosen));
+		weights.erase(weights.begin() + static_cast<std::ptrdiff_t>(chosen));
+	}
+	return count;
+}
+
+/// Adds the buildings, the people and the fields of a neutral town with the mix of buildings of the towns of the story
+void LayNeutral(Town& town, Axis along, const HouseGround& ground, Random& random, const Settings& settings, const TownMix& mix)
+{
+	const auto& keepClear = ground.keepClear;
 	const Axis across {.x = -along.z, .z = along.x};
 	AddCentre(town, random);
 
@@ -331,20 +541,24 @@ void LayNeutral(Town& town, Axis along, const Grid<uint8_t>& keepClear, Random& 
 		buildings[fixedCount + i] = {.building = k_AllHouses.at(Weighted(random, weights)), .planned = false};
 	}
 	AddInSlots(town, buildings, along, across, keepClear, random, settings);
+	MoveFarHouses(town, ground, random, settings, mix);
 	AddPeople(town, random, settings);
 	AddFields(town, along, across, keepClear, settings);
+	// The planned houses come before the workshop, the graveyard and the wonder, because the planned houses count for
+	// the rule of the wonder. Their slots are not the slots of these buildings.
+	const auto planned = AddPlannedHouses(town, along, across, ground, weights, random, settings, mix);
 
 	const std::array extras {
 	    MixExtra {.building = Building::Workshop, .share = mix.workshop, .slots = k_WorkshopSlots},
 	    MixExtra {.building = Building::Graveyard, .share = mix.graveyard, .slots = k_GraveyardSlots},
 	    MixExtra {.building = Building::Wonder,
-	              .share = houses >= mix.largeTown ? mix.largeWonder : mix.wonder,
+	              .share = houses + planned >= mix.largeTown ? mix.largeWonder : mix.wonder,
 	              .slots = k_WonderSlots},
 	};
 	for (const auto& extra : extras)
 	{
-		const auto planned = Draw(random, extra.share);
-		AddExtra(town, extra.building, planned, extra.slots, along, across, keepClear, random, settings);
+		const auto plannedExtra = Draw(random, extra.share);
+		AddExtra(town, extra.building, plannedExtra, extra.slots, along, across, keepClear, random, settings);
 	}
 }
 
@@ -392,7 +606,7 @@ Plan settlement::Make(float startX, float startZ, const Grid<uint8_t>& keepClear
 }
 
 Town settlement::MakeTown(Site site, Tribe tribe, const Grid<uint8_t>& keepClear, uint64_t seed, uint32_t number,
-                          const Settings& settings, const TownMix& mix)
+                          const Settings& settings, const TownMix& mix, const Grid<float>* metres)
 {
 	Random random(PartSeed(StageSeed(seed, Stage::Towns), number));
 	Town town;
@@ -400,7 +614,7 @@ Town settlement::MakeTown(Site site, Tribe tribe, const Grid<uint8_t>& keepClear
 	town.x = site.x * k_MetresPerCorner;
 	town.z = site.z * k_MetresPerCorner;
 	const auto along = k_Axes.at(random.NextBelow(static_cast<uint32_t>(k_Axes.size())));
-	LayNeutral(town, along, keepClear, random, settings, mix);
+	LayNeutral(town, along, {.keepClear = keepClear, .metres = metres}, random, settings, mix);
 	return town;
 }
 
@@ -462,12 +676,24 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 std::vector<Site> settlement::FindSites(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
                                         const Grid<float>& riverDistance, std::span<const Site> firsts,
                                         std::span<const Area> keepOut, uint64_t seed, const SiteSettings& settings,
-                                        const Grid<uint8_t>* lakes)
+                                        const Grid<uint8_t>* lakes, const Grid<uint32_t>* parts)
 {
 	const int side = heights.side;
 	const auto reach = static_cast<int>(settings.blendRadius);
 	const auto flat = static_cast<int>(settings.flatRadius);
 	const int step = std::max(settings.step, 1);
+	// The part of the land of the first town. A first town in the water or off the map gives no part, and then the towns
+	// can be on any part.
+	uint32_t firstPart = 0;
+	if (parts != nullptr && !firsts.empty())
+	{
+		const auto firstX = static_cast<int>(std::floor(firsts.front().x + 0.5f));
+		const auto firstZ = static_cast<int>(std::floor(firsts.front().z + 0.5f));
+		if (parts->Contains(firstX, firstZ))
+		{
+			firstPart = parts->At(firstX, firstZ);
+		}
+	}
 
 	// Each place that meets the rules of a town centre, and its height in metres
 	const float lowest = settings.heightTenths.front();
@@ -481,7 +707,7 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 			const float metres = curve.MetresOf(heights.At(x, z));
 			const float sea = seaDistance.At(x, z) * k_MetresPerCorner;
 			if (metres < lowest || metres > highest || sea < settings.nearestSea || sea > settings.farthestSea ||
-			    riverDistance.At(x, z) < settings.riverDistance)
+			    riverDistance.At(x, z) < settings.riverDistance || (firstPart != 0 && parts->At(x, z) != firstPart))
 			{
 				continue;
 			}
@@ -648,12 +874,47 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 	return {placed.begin() + static_cast<std::ptrdiff_t>(firsts.size()), placed.end()};
 }
 
-std::vector<Field> settlement::FishFarms(const Town& town, const Grid<float>& aboveSea, const Grid<float>& seaDistance,
+float settlement::FishFarmShare(const Town& town, const Grid<float>& seaDistance, const FarmSettings& settings)
+{
+	const int side = seaDistance.side;
+	if (side < 1)
+	{
+		return 0.0f;
+	}
+	// NOLINTBEGIN(bugprone-incorrect-roundings): A change gives a different land.
+	const auto centreX = std::clamp(static_cast<int>((town.x / k_MetresPerCorner) + 0.5f), 0, side - 1);
+	const auto centreZ = std::clamp(static_cast<int>((town.z / k_MetresPerCorner) + 0.5f), 0, side - 1);
+	// NOLINTEND(bugprone-incorrect-roundings)
+	const float sea = seaDistance.At(centreX, centreZ) * k_MetresPerCorner;
+	const auto band = static_cast<size_t>(std::ranges::find_if(settings.seaBands, [sea](float upper) { return sea < upper; }) -
+	                                      settings.seaBands.begin());
+	return settings.shares.at(band);
+}
+
+std::vector<bool> settlement::FishFarmTowns(std::span<const float> shares, uint64_t seed)
+{
+	// The shares of the towns are lengths on a line, one after the other. Marks stand at one random place in the first
+	// unit and at each whole unit after it. A town with a mark in its length has fish farms.
+	Random random(StageSeed(seed, Stage::FishFarmTowns));
+	const float first = random.NextUnit();
+	std::vector<bool> result;
+	result.reserve(shares.size());
+	float start = 0.0f;
+	for (const auto share : shares)
+	{
+		const float end = start + std::clamp(share, 0.0f, 1.0f);
+		result.push_back(std::ceil(end - first) > std::ceil(start - first));
+		start = end;
+	}
+	return result;
+}
+
+std::vector<Field> settlement::FishFarms(const Town& town, const Grid<float>& metres, const Grid<float>& seaDistance,
                                          const Grid<uint8_t>& keepClear, std::span<const Field> taken, uint64_t seed,
-                                         uint32_t number, const FarmSettings& settings)
+                                         uint32_t number, const FarmSettings& settings, std::optional<bool> has)
 {
 	std::vector<Field> farms;
-	const int side = aboveSea.side;
+	const int side = metres.side;
 	if (side < 2)
 	{
 		return farms;
@@ -663,12 +924,10 @@ std::vector<Field> settlement::FishFarms(const Town& town, const Grid<float>& ab
 	const auto centreX = std::clamp(static_cast<int>((town.x / k_MetresPerCorner) + 0.5f), 0, side - 1);
 	const auto centreZ = std::clamp(static_cast<int>((town.z / k_MetresPerCorner) + 0.5f), 0, side - 1);
 	// NOLINTEND(bugprone-incorrect-roundings)
-	const float sea = seaDistance.At(centreX, centreZ) * k_MetresPerCorner;
-	const auto band = static_cast<size_t>(std::ranges::find_if(settings.seaBands, [sea](float upper) { return sea < upper; }) -
-	                                      settings.seaBands.begin());
-	const bool has = random.NextUnit() < settings.shares.at(band);
+	// The draw always takes its random number, so that the count is the same when the land decides
+	const bool drawn = random.NextUnit() < FishFarmShare(town, seaDistance, settings);
 	const auto count = settings.fewest + static_cast<uint32_t>(Weighted(random, settings.countWeights));
-	if (!has)
+	if (!has.value_or(drawn))
 	{
 		return farms;
 	}
@@ -690,8 +949,7 @@ std::vector<Field> settlement::FishFarms(const Town& town, const Grid<float>& ab
 			{
 				continue;
 			}
-			const std::array corners {aboveSea.At(x, z), aboveSea.At(x + 1, z), aboveSea.At(x, z + 1),
-			                          aboveSea.At(x + 1, z + 1)};
+			const std::array corners {metres.At(x, z), metres.At(x + 1, z), metres.At(x, z + 1), metres.At(x + 1, z + 1)};
 			const float height = (corners[0] + corners[1] + corners[2] + corners[3]) * 0.25f;
 			// The gradient of the plane through the four corners, as the towns of the story measure it
 			const float alongX = ((corners[1] + corners[3]) - (corners[0] + corners[2])) / (2.0f * k_MetresPerCorner);

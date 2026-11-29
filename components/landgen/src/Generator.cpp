@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -41,6 +42,9 @@ constexpr float k_MetresPerCorner = 10.0f;
 constexpr float k_TempleClearRadius = 5.0f;
 constexpr float k_BuildingClearRadius = 1.5f;
 constexpr float k_FieldClearRadius = 1.2f;
+/// No tree or rock stands this near a building out of the clear ground of its town, in corners: the 5th percentile of the
+/// distance from a house of the story to the nearest tree or rock
+constexpr float k_HouseClearRadius = 0.34f;
 /// The bed of a path and its banks keep this many height units above the sea, and above a lake that is this many
 /// corners away or nearer
 constexpr float k_ShoreRise = 1.5f;
@@ -537,8 +541,17 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	}
 	// The lakes that the ground holds now. No town goes into one of them.
 	const auto lakesNow = LakesNow(heights, settings.highLakes);
+	// Each town is on the part of the land of the town of player one, so that the paths join all the towns. The lakes
+	// that the ground holds now divide the land, as the sea does. The limit of the cliff faces comes later and can lower
+	// much ground, so the parts come from a copy of the land with that limit.
+	const Grid<uint8_t> noRiverBanks(side, 0);
+	auto limitedHeights = heights;
+	cliffs::LimitFaces(limitedHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+	const auto townWater = Mask(side, [&](size_t i) { return sea.values[i] != 0 || lakesNow.values[i] != 0; });
+	const auto townParts = paths::Parts(
+	    {.heights = limitedHeights, .curve = land.heightCurve, .water = townWater, .rivers = noRiverBanks}, settings.paths);
 	const auto sites = settlement::FindSites(heights, land.heightCurve, startSea, riverDistance, firstTowns, startAreas, seed,
-	                                         settings.sites, &lakesNow);
+	                                         settings.sites, &lakesNow, &townParts);
 	const StartSettings townGround {.flatRadius = settings.sites.flatRadius, .blendRadius = settings.sites.blendRadius};
 	for (const auto& site : sites)
 	{
@@ -646,6 +659,11 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto beachSeed = StageSeed(seed, Stage::Beaches);
 	const auto blightSeed = StageSeed(seed, Stage::Blight);
 	Grid<float> beachWidths(side, 0.0f);
+	// The biome of each corner without the swamp rule, for the corners of the small swamps
+	Grid<Biome> withoutSwamp(side, Biome::Sea);
+	auto dryThresholds = settings.thresholds;
+	dryThresholds.swampMoisture = std::numeric_limits<float>::infinity();
+	Grid<uint8_t> wetCorners(side, 0);
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -656,20 +674,23 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			beachWidths.values[index] =
 			    std::max(4.0f + (8.0f * noise::SmoothStep(-0.4f, 0.4f, noise::Fractal(beachSeed, u * 10.0f, v * 10.0f, 2))),
 			             shoreWidths.values[index]);
-			biomes.At(x, z) = biomes::Classify(
-			    {
-			        .altitude = static_cast<float>(altitudes.values[index]),
-			        .drawnAltitude = drawnUnits.values[index],
-			        .temperature = temperature.values[index],
-			        .drawnTemperature = drawnTemperature.values[index],
-			        .moisture = moisture.values[index],
-			        .slope = slopes.values[index],
-			        .seaDistance = seaDistance.values[index],
-			        .beachWidth = beachWidths.values[index],
-			        .wet = basins.wet.values[index] != 0 || lakeLevels.values[index] >= 0.0f,
-			        .blight = noise::Fractal(blightSeed, u * 6.0f, v * 6.0f, 3),
-			    },
-			    settings.thresholds);
+			const bool wet = basins.wet.values[index] != 0 || lakeLevels.values[index] >= 0.0f;
+			wetCorners.values[index] = wet ? 1 : 0;
+			biomes::Conditions conditions {
+			    .altitude = static_cast<float>(altitudes.values[index]),
+			    .drawnAltitude = drawnUnits.values[index],
+			    .temperature = temperature.values[index],
+			    .drawnTemperature = drawnTemperature.values[index],
+			    .moisture = moisture.values[index],
+			    .slope = slopes.values[index],
+			    .seaDistance = seaDistance.values[index],
+			    .beachWidth = beachWidths.values[index],
+			    .wet = wet,
+			    .blight = noise::Fractal(blightSeed, u * 6.0f, v * 6.0f, 3),
+			};
+			biomes.At(x, z) = biomes::Classify(conditions, settings.thresholds);
+			conditions.wet = false;
+			withoutSwamp.At(x, z) = biomes::Classify(conditions, dryThresholds);
 		}
 	}
 	// The lakes above the sea get the same beaches as the sea, with the heights from the level of each lake
@@ -684,6 +705,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 	}
 	land.biomes = biomes::Smooth(biomes, 2);
+	biomes::RemoveSmallSwamps(land.biomes, withoutSwamp, wetCorners, settings.thresholds.smallestSwamp);
 	clock.Done("biomes");
 
 	// Nothing grows in the water, on the rivers or on their banks
@@ -701,26 +723,34 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	}
 	const auto tribes = settlement::TribesOf(land.settlement.town.tribe, seed, settings.sites);
 	const auto townTribes = settlement::TribesOfTowns(tribes, sites.size(), seed);
-	// The heights above the sea in metres, for the fish farms on the shore
-	const float seaMetres = land.heightCurve.MetresOf(terrain::k_SeaLevel);
-	Grid<float> aboveSea(side, 0.0f);
+	// The height of each corner in metres, for the fish farms on the shore and for the slopes under the houses
+	Grid<float> groundMetres(side, 0.0f);
 	for (size_t i = 0; i < heights.values.size(); ++i)
 	{
-		aboveSea.values[i] = land.heightCurve.MetresOf(heights.values[i]) - seaMetres;
+		groundMetres.values[i] = land.heightCurve.MetresOf(heights.values[i]);
 	}
-	// A fish farm stands on dry ground of the shore, also on the lowest ground just above the sea, but not on a river or a
-	// lake
-	const auto farmClear = Mask(side, [&](size_t i) {
-		return altitudes.values[i] <= k_SeaLevelAltitude || riverDistance.values[i] <= 1.5f || lakeLevels.values[i] >= 0.0f;
-	});
-	std::vector<settlement::Field> fishFarms;
+	// A fish farm stands on the low steps of the shore, as on the lands of the story, but not on a river or a lake. Its
+	// height keeps it out of the sea.
+	const auto farmClear =
+	    Mask(side, [&](size_t i) { return riverDistance.values[i] <= 1.5f || lakeLevels.values[i] >= 0.0f; });
+	std::vector<float> farmShares;
 	for (size_t i = 0; i < sites.size(); ++i)
 	{
 		const auto number = static_cast<uint32_t>(i);
-		auto town = settlement::MakeTown(sites[i], townTribes[i], keepClear, seed, number, settings.settlement, settings.mix);
-		town.fishFarms = settlement::FishFarms(town, aboveSea, seaDistance, farmClear, fishFarms, seed, number, settings.farms);
+		land.settlement.neutral.push_back(settlement::MakeTown(sites[i], townTribes[i], keepClear, seed, number,
+		                                                       settings.settlement, settings.mix, &groundMetres));
+		farmShares.push_back(settlement::FishFarmShare(land.settlement.neutral.back(), seaDistance, settings.farms));
+	}
+	// The land decides which towns have fish farms, so that its share of towns with fish farms is near the share of a
+	// land of the story
+	const auto farmTowns = settlement::FishFarmTowns(farmShares, seed);
+	std::vector<settlement::Field> fishFarms;
+	for (size_t i = 0; i < land.settlement.neutral.size(); ++i)
+	{
+		auto& town = land.settlement.neutral[i];
+		town.fishFarms = settlement::FishFarms(town, groundMetres, seaDistance, farmClear, fishFarms, seed,
+		                                       static_cast<uint32_t>(i), settings.farms, farmTowns[i]);
 		fishFarms.insert(fishFarms.end(), town.fishFarms.begin(), town.fishFarms.end());
-		land.settlement.neutral.push_back(std::move(town));
 	}
 	clock.Done("towns");
 
@@ -921,6 +951,23 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		towns.push_back({.x = site.x, .z = site.z, .radius = settings.sites.blendRadius});
 	}
 	clearings.insert(clearings.end(), towns.begin(), towns.end());
+	// A building of a neutral town out of the clear ground of its town keeps a small clear circle
+	for (const auto& town : land.settlement.neutral)
+	{
+		const float townX = town.x / k_MetresPerCorner;
+		const float townZ = town.z / k_MetresPerCorner;
+		for (const auto& building : town.buildings)
+		{
+			const float x = building.x / k_MetresPerCorner;
+			const float z = building.z / k_MetresPerCorner;
+			const float dx = x - townX;
+			const float dz = z - townZ;
+			if (std::sqrt((dx * dx) + (dz * dz)) + k_HouseClearRadius > settings.sites.blendRadius)
+			{
+				clearings.push_back({.x = x, .z = z, .radius = k_HouseClearRadius});
+			}
+		}
+	}
 	// The trees grow near the start of each other player as they grow near the start of player one
 	for (const auto& other : land.otherStarts)
 	{
@@ -1008,13 +1055,40 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	land.swampSheets = std::move(swampMist.sheets);
 	land.mists.insert(land.mists.end(), swampMist.mists.begin(), swampMist.mists.end());
 	clock.Done("swamp mist");
-	// The fairy rings and the lone pillars keep out of the cursed places
+	// The shrines and the fairy rings and the lone pillars keep out of the cursed places
 	std::vector<formations::Circle> cursedCircles;
 	cursedCircles.reserve(land.cursedPatches.size());
 	for (const auto& patch : land.cursedPatches)
 	{
 		cursedCircles.push_back({.x = patch.x, .z = patch.z, .radius = patch.radius});
 	}
+	// The statues and the trees of the towns, and the shrines on the summits and the hills. The towns of all the players
+	// count.
+	std::vector<const settlement::Town*> allTowns {&land.settlement.town};
+	for (const auto& town : land.settlement.neutral)
+	{
+		allTowns.push_back(&town);
+	}
+	for (const auto& other : land.otherPlayers)
+	{
+		allTowns.push_back(&other.town);
+	}
+	land.shrines = shrines::Place({.biomes = land.biomes,
+	                               .heights = heights,
+	                               .seaDistance = seaDistance,
+	                               .keepClear = growClear,
+	                               .clearings = clearings,
+	                               .townX = land.start.x,
+	                               .townZ = land.start.z,
+	                               .rivers = &rivers,
+	                               .towns = towns,
+	                               .curve = land.heightCurve},
+	                              allTowns, formations::StoryLandOf(seed, settings.formations), land.features, cursedCircles,
+	                              seed, settings.shrines);
+	clock.Done("shrines");
+	// The fairy rings and the lone pillars also keep out of the shrines
+	const auto shrineCircles = shrines::CirclesOf(land.shrines);
+	cursedCircles.insert(cursedCircles.end(), shrineCircles.begin(), shrineCircles.end());
 	land.formations = formations::Place({.biomes = land.biomes,
 	                                     .heights = heights,
 	                                     .seaDistance = seaDistance,

@@ -38,7 +38,7 @@ HEIGHT_TARGETS = ("height_max_m", "height_median_m", "stream_source_median_m")
 # generated land. The numbers for each km2 and the shape numbers stay the targets. The land stays one island.
 AREA_TOTALS = ("land_km2", "coast_km", "trees", "rocks", "rock_clumps", "big_forests", "towns_per_km2", "pillars",
                "lone_pillars", "magic_mushrooms", "fairy_rings", "streams",
-               "mushroom_clumps", "toadstools")
+               "mushroom_clumps", "toadstools", "aztec_statues", "sun_temples", "summit_pillars")
 # The paths of a generated land join the towns and the temple, and are longer and wind more than the footpaths of the
 # story (the user allowed it on 2026-11-18: "LGX-4 yes", deviation 233). Their lengths and winding do not bind a
 # generated land. The lanterns keep the vanilla count and spacing.
@@ -77,6 +77,8 @@ PILLAR_GROUP_LINK = 50.0
 # The game's number of the crater feature, the burnt tree and the link of the things of one cursed place in metres. A
 # dark mist has no colour channel above DARK_CHANNEL: the near black, dark and grey smoke mists of the story.
 CRATER_FEATURE = 74
+# The features of the shrines: the Aztec statue, the sun temple and the large Tibetan pillar
+SHRINE_FEATURES = {1: "aztec_statues", 2: "sun_temples", 8: "summit_pillars"}
 BURNT = "Burnt"
 CURSED_LINK = 150.0
 DARK_CHANNEL = 0x50
@@ -361,6 +363,17 @@ def clump_measures(things, area_km2):
     return out
 
 
+def shrine_measures(shrines, area_km2):
+    """The numbers of the features of the shrines. shrines maps each name of SHRINE_FEATURES to a list of (x, z) in
+    metres."""
+    out = {}
+    for name in SHRINE_FEATURES.values():
+        count = len(shrines.get(name, []))
+        out[name] = count
+        out[f"{name}_per_km2"] = count / area_km2 if area_km2 else float("nan")
+    return out
+
+
 def ground_measures(heights, points, prefix):
     """The ground under a list of things, (x, z) in metres: the median, the 90th percentile and the highest height in
     metres of the corner nearest each thing, and the 90th percentile of the slope there in degrees. heights is in metres
@@ -594,6 +607,7 @@ def measure_land(land):
     out["pillars"] = len(land.get("pillars", []))
     out.update(formation_measures(land.get("mushrooms", []), land.get("lone_pillars", []), area))
     out.update(clump_measures(land.get("small_mushrooms", []), area))
+    out.update(shrine_measures(land.get("shrines", {}), area))
     out.update(ground_measures(land["heights"], [(t[0], t[1]) for t in trees if t[2] != BURNT], "tree"))
     out.update(ground_measures(land["heights"], land["rocks"], "rock"))
     out.update(ground_measures(land["heights"], land.get("cursed_things", []), "cursed"))
@@ -650,6 +664,7 @@ def load_dump(path):
     wet = sand_mask(country, alt, tables, surface_of, SURFACE_WET)
     trees, rocks, rock_poses, pillars, big_forests, cursed = [], [], [], [], [], []
     mushrooms, lone_pillars, small_mushrooms = [], [], []
+    shrines = {name: [] for name in SHRINE_FEATURES.values()}
     for feature in d["features"]:
         kind, typ, x, z, _angle, _size, _max, forest = feature[:8]
         # Newer dumps add the two angles of the lean and the height above the land of each static
@@ -667,6 +682,8 @@ def load_dump(path):
                     lone_pillars.append((x, z))
             elif typ == CRATER_FEATURE:
                 cursed.append((x, z))
+            elif typ in SHRINE_FEATURES:
+                shrines[SHRINE_FEATURES[typ]].append((x, z))
         elif kind == MOBILE_FEATURE:
             if typ == MAGIC_MUSHROOM_OBJECT:
                 mushrooms.append((x, z))
@@ -694,7 +711,7 @@ def load_dump(path):
             "heights": units * HEIGHT_UNIT, "curve": None if plain else curve, "land": land,
             "sand": sand, "trees": trees, "rocks": rocks, "rock_poses": rock_poses, "pillars": pillars,
             "lone_pillars": lone_pillars, "mushrooms": mushrooms, "small_mushrooms": small_mushrooms,
-            "big_forests": big_forests, "forests": len(d["forests"]),
+            "shrines": shrines, "big_forests": big_forests, "forests": len(d["forests"]),
             "footpaths": d["footpaths"],
             "path_list": [list(zip(p[1::2], p[2::2])) for p in d.get("path_list", [])],
             "lantern_list": [(m[1], m[2]) for m in d.get("lanterns", [])],
@@ -768,6 +785,10 @@ def vanilla_models():
         cursed = [o["pos"] for o in objs if (o["cls"] == "tree" and o["kind"] == BURNT) or (
             o["cls"] == "feature" and o["kind"] == "Crater")] + dark
         big_forests = [o["pos"] for o in objs if o["cls"] == "bigforest"]
+        shrine_names = {"Aztec Statue Feature": "aztec_statues", "Aztec Suntemple Feature": "sun_temples",
+                        "Tibetan Large Pillar Feature": "summit_pillars"}
+        shrines = {name: [o["pos"] for o in objs if o["cls"] == "feature" and shrine_names.get(o["kind"]) == name]
+                   for name in shrine_names.values()}
         sand = land.land & np.isin(land.mtype, GROUND_SAND)
         wet = land.land & np.isin(land.mtype, GROUND_WET)
         mist_list = [(o["pos"][0], o["pos"][1], o.get("colour", 0)) for o in objs if o["cls"] == "mist"]
@@ -777,7 +798,7 @@ def vanilla_models():
         yield {"town_list": town_list, "name": name, "heights": land.H, "land": land.land, "sand": sand, "trees": trees, "rocks": rocks,
                "rock_poses": rock_poses, "pillars": pillars,
                "lone_pillars": lone_pillars, "mushrooms": mushrooms, "small_mushrooms": small_mushrooms,
-               "big_forests": big_forests,
+               "shrines": shrines, "big_forests": big_forests,
                "forests": len(forests), "footpaths": len(paths), "mists": mists, "towns": len(towns),
                "cursed_things": cursed, "dark_mists": len(dark), "wet": wet, "mist_list": mist_list,
                "path_list": path_list, "lantern_list": lantern_list, "streams": [s for s in streams.values()]}
