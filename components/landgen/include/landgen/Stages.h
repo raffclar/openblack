@@ -130,6 +130,11 @@ enum class Stage : uint64_t
 	CursedSites = 161,
 	CursedParts = 162,
 	CursedEdgeWave = 101,
+
+	// Shrines
+	ShrineTowns = 170,
+	ShrineCounts = 171,
+	ShrineSites = 172,
 };
 
 /// All the stages. The check below makes sure that no two stages have the same number.
@@ -207,6 +212,9 @@ inline constexpr std::array k_Stages {
     Stage::CursedSites,
     Stage::CursedParts,
     Stage::CursedEdgeWave,
+    Stage::ShrineTowns,
+    Stage::ShrineCounts,
+    Stage::ShrineSites,
 };
 
 /// True when no two of the stages have the same number

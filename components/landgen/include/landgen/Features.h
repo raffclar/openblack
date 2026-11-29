@@ -43,6 +43,8 @@ enum class Tree : uint8_t
 	BushB = 15,
 	Cypress = 16,
 	CypressA = 17,
+	/// A small group of trees in one model
+	Copse = 18,
 	Burnt = 22,
 };
 

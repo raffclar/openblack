@@ -284,6 +284,13 @@ void WriteLand(const std::filesystem::path& path, uint64_t seed, const landgen::
 		text << '[' << static_cast<int>(lantern.kind) << ',' << lantern.x << ',' << lantern.z << ']';
 		return text.str();
 	});
+	// The land of the story that the land is like (0 to 7), and each shrine: its stamp, then x and z in metres
+	out << ",\"story_land\":" << static_cast<int>(land.formations.land) << ",\"shrines\":";
+	WriteList(out, land.shrines.stamps, [](const landgen::shrines::Placed& shrine) {
+		std::ostringstream text;
+		text << '[' << static_cast<int>(shrine.stamp) << ',' << shrine.x << ',' << shrine.z << ']';
+		return text.str();
+	});
 	out << "}\n";
 }
 } // namespace

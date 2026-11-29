@@ -1055,13 +1055,40 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	land.swampSheets = std::move(swampMist.sheets);
 	land.mists.insert(land.mists.end(), swampMist.mists.begin(), swampMist.mists.end());
 	clock.Done("swamp mist");
-	// The fairy rings and the lone pillars keep out of the cursed places
+	// The shrines and the fairy rings and the lone pillars keep out of the cursed places
 	std::vector<formations::Circle> cursedCircles;
 	cursedCircles.reserve(land.cursedPatches.size());
 	for (const auto& patch : land.cursedPatches)
 	{
 		cursedCircles.push_back({.x = patch.x, .z = patch.z, .radius = patch.radius});
 	}
+	// The statues and the trees of the towns, and the shrines on the summits and the hills. The towns of all the players
+	// count.
+	std::vector<const settlement::Town*> allTowns {&land.settlement.town};
+	for (const auto& town : land.settlement.neutral)
+	{
+		allTowns.push_back(&town);
+	}
+	for (const auto& other : land.otherPlayers)
+	{
+		allTowns.push_back(&other.town);
+	}
+	land.shrines = shrines::Place({.biomes = land.biomes,
+	                               .heights = heights,
+	                               .seaDistance = seaDistance,
+	                               .keepClear = growClear,
+	                               .clearings = clearings,
+	                               .townX = land.start.x,
+	                               .townZ = land.start.z,
+	                               .rivers = &rivers,
+	                               .towns = towns,
+	                               .curve = land.heightCurve},
+	                              allTowns, formations::StoryLandOf(seed, settings.formations), land.features, cursedCircles,
+	                              seed, settings.shrines);
+	clock.Done("shrines");
+	// The fairy rings and the lone pillars also keep out of the shrines
+	const auto shrineCircles = shrines::CirclesOf(land.shrines);
+	cursedCircles.insert(cursedCircles.end(), shrineCircles.begin(), shrineCircles.end());
 	land.formations = formations::Place({.biomes = land.biomes,
 	                                     .heights = heights,
 	                                     .seaDistance = seaDistance,

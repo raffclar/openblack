@@ -699,6 +699,22 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "editor.generated_shrines",
+	    .name = "The statues and the shrines of a generated land",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the highlands of seed 127 and the game loads it. Fly "
+	                   "to the Aztec towns and to the Tibetan towns. Then load the island of seed 105 and fly to the "
+	                   "sun temple on its hill.",
+	    .expected = "In one Aztec town, six statues stand in a ring in front of the town centre, and two statues stand "
+	                "in front of the creche. They turn with their buildings. In one Tibetan town, two rows of three "
+	                "cypresses stand next to a building. On the island of seed 105, the sun temple stands on high flat "
+	                "ground with two large statues and a grove of bushes and oaks round it.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 127, .object = k_Highlands}},
+	});
+
+	all.push_back({
 	    .id = "editor.animals",
 	    .name = "Every animal of the palette",
 	    .facet = Facet::Editor,
