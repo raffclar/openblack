@@ -64,6 +64,14 @@ their height above the land (median and 90th percentile). `pillars` counts the p
 the median distance from a big forest to the nearest tree. A dump mist has 6 values: x, z, the height above the land, the
 colour (0xAARRGGBB), the size and the edge shrink.
 
+The flat tops: `flat_tops` counts the groups of flat discs on the highest ground. A flat disc has a radius of 30 m, and
+each corner in it has a slope of 0.2843 or less (the steepest ground under the summit shrine of the third land). The
+middle of the disc is at or above the height of 97% of the land. The middles that touch make one group.
+`flat_tops_unbuilt` leaves out each group with a temple or a building 60 m or nearer: the designers levelled the ground
+of those temples and towns. A dump gives the temples in `starts` and the buildings in `town_buildings`. For a land with a
+height curve, `flat_tops_shape` counts the flat tops on the altitudes before the curve. It is not a target: the curve
+makes each slope above its knee steeper.
+
 The path numbers: `footpaths` counts the footpaths of a land of the story, and the paths between the towns and the
 temple of a generated land. `path_length_median_m`, `path_length_max_m`, `path_winding_median` and `path_winding_p90`
 give their length and their winding (the length over the straight distance between the ends). They are `free` for a

@@ -12,6 +12,7 @@
 #include <cmath>
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -126,7 +127,7 @@ Grid<float> players::Rises(const Grid<float>& heights)
 }
 
 StartGround players::GroundAt(const Grid<float>& heights, const Grid<float>& rises, float x, float z, const Settings& settings,
-                              const Grid<uint8_t>* lakes)
+                              const Grid<uint8_t>* lakes, float flatRadius)
 {
 	const float reach = settings.groundRadius / k_MetresPerCorner;
 	const int whole = static_cast<int>(reach);
@@ -141,13 +142,16 @@ StartGround players::GroundAt(const Grid<float>& heights, const Grid<float>& ris
 		{
 			const int px = cx + dx;
 			const int pz = cz + dz;
-			if (!heights.Contains(px, pz) || static_cast<float>((dx * dx) + (dz * dz)) > reach * reach ||
-			    std::floor(heights.At(px, pz) + 0.5f) <= k_WaterAltitude || (lakes != nullptr && lakes->At(px, pz) != 0))
+			const auto square = static_cast<float>((dx * dx) + (dz * dz));
+			const bool flattened = square <= flatRadius * flatRadius;
+			if (!heights.Contains(px, pz) || square > reach * reach ||
+			    std::floor(heights.At(px, pz) + 0.5f) <= k_WaterAltitude ||
+			    (!flattened && lakes != nullptr && lakes->At(px, pz) != 0))
 			{
 				continue;
 			}
 			ground.land += cell;
-			if (rises.At(px, pz) < settings.flatRise)
+			if (flattened || rises.At(px, pz) < settings.flatRise)
 			{
 				ground.flat += cell;
 			}
@@ -181,23 +185,11 @@ std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& s
 			candidates.push_back({.place = {.x = fx, .z = fz},
 			                      .rough = RoughnessAt(heights, x, z, reach),
 			                      .height = height,
-			                      .ground = GroundAt(heights, rises, fx, fz, settings, ground.lakes)});
+			                      .ground = GroundAt(heights, rises, fx, fz, settings, ground.lakes, ground.flatRadius)});
 		}
 	}
 	return candidates;
 }
-
-/// The starts of the other players from one start of player one, and how good they are
-struct Arranged
-{
-	std::vector<Start> starts;
-	/// The distance of the fairness of all starts to the ranges, as DistanceToRanges gives it
-	float off;
-	/// True when the town of each start is in the reach of the nearest town before it
-	bool inReach;
-	/// How far the fairness is inside the ranges when the distance is 0, as GroundSpan::Margin gives it, or else 0
-	float margin;
-};
 
 /// The least and the most value of the ground of the starts, so that the fairness of one more start is quick to find
 struct GroundSpan
@@ -206,6 +198,11 @@ struct GroundSpan
 	float mostLand;
 	float leastFlat;
 	float mostFlat;
+
+	[[nodiscard]] static GroundSpan Of(const StartGround& ground)
+	{
+		return {.leastLand = ground.land, .mostLand = ground.land, .leastFlat = ground.flat, .mostFlat = ground.flat};
+	}
 
 	[[nodiscard]] GroundSpan With(const StartGround& ground) const
 	{
@@ -244,98 +241,42 @@ struct GroundSpan
 		};
 		return std::min(inside(leastLand, mostLand, settings.landShare), inside(leastFlat, mostFlat, settings.flatShare));
 	}
+
+	/// The smallest distance to the ranges that the starts can have when more starts come. A start more can only lower
+	/// the fairness, so only the least limit of each range counts.
+	[[nodiscard]] float OffWithMore(const Settings& settings) const
+	{
+		const auto off = [](float least, float most, const ShareRange& range) {
+			const float share = most > 0.0f ? least / most : 0.0f;
+			return std::max(range.least - share, 0.0f);
+		};
+		return off(leastLand, mostLand, settings.landShare) + off(leastFlat, mostFlat, settings.flatShare);
+	}
+
+	/// The largest margin that the starts can have when more starts come, for the same cause as OffWithMore
+	[[nodiscard]] float MarginWithMore(const Settings& settings) const
+	{
+		const auto inside = [](float least, float most, const ShareRange& range) {
+			const float share = most > 0.0f ? least / most : 0.0f;
+			return range.least > 0.0f ? share - range.least : std::numeric_limits<float>::infinity();
+		};
+		return std::min(inside(leastLand, mostLand, settings.landShare), inside(leastFlat, mostFlat, settings.flatShare));
+	}
 };
 
-/// Puts the starts of players two and up, one at a time, from the start of player one. Only the candidates on the part
-/// of the land of player one count.
-Arranged Arrange(const Candidate& reference, std::span<const Candidate> candidates, std::span<const Start> townOffsets,
-                 const Ground& ground, const Settings& settings, uint32_t count, int side)
+/// The span of the ground of a list of starts
+[[nodiscard]] GroundSpan SpanOf(std::span<const StartGround> grounds)
 {
-	const float last = static_cast<float>(std::max(side - 1, 1));
-	const auto partOf = [&ground](float x, float z) {
-		return ground.parts == nullptr ? 0u : ground.parts->At(static_cast<int>(x), static_cast<int>(z));
-	};
-	const auto firstPart = partOf(reference.place.x, reference.place.z);
-	const float nearest = settings.nearestRival / k_MetresPerCorner;
-	const float farthest = settings.farthestRival / k_MetresPerCorner;
-
-	// The cost of a place: its roughness, and how far its height, its climate and its ground are from those of player one
-	const Start first = reference.place;
-	const float firstNorth = first.z / last;
-	const auto cost = [&](const Candidate& candidate) {
-		return candidate.rough + (settings.heightCost * std::fabs(candidate.height - reference.height)) +
-		       (settings.climateCost * std::fabs((candidate.place.z / last) - firstNorth)) +
-		       (settings.landCost * ShareOff(candidate.ground.land, reference.ground.land)) +
-		       (settings.flatCost * ShareOff(candidate.ground.flat, reference.ground.flat));
-	};
-
-	Arranged arranged {.starts = {}, .off = 0.0f, .inReach = true, .margin = 0.0f};
-	GroundSpan span {.leastLand = reference.ground.land,
-	                 .mostLand = reference.ground.land,
-	                 .leastFlat = reference.ground.flat,
-	                 .mostFlat = reference.ground.flat};
-	std::vector<Start> towns {{.x = first.x + townOffsets[0].x, .z = first.z + townOffsets[0].z}};
-	while (arranged.starts.size() + 1 < count)
+	if (grounds.empty())
 	{
-		const auto& offset = townOffsets[arranged.starts.size() + 1];
-		std::optional<size_t> best;
-		float bestCost = 0.0f;
-		float bestOff = 0.0f;
-		float bestMargin = 0.0f;
-		bool bestInReach = false;
-		for (size_t i = 0; i < candidates.size(); ++i)
-		{
-			if (partOf(candidates[i].place.x, candidates[i].place.z) != firstPart)
-			{
-				continue;
-			}
-			const float townX = candidates[i].place.x + offset.x;
-			const float townZ = candidates[i].place.z + offset.z;
-			float closest = std::numeric_limits<float>::max();
-			for (const auto& town : towns)
-			{
-				closest = std::min(closest, Distance(townX, townZ, town.x, town.z));
-			}
-			if (closest < nearest)
-			{
-				continue;
-			}
-			// A place in the reach of a town of a start comes before a place out of the reach. Of these places, a place
-			// that keeps the ground of all starts nearer to the ranges of the skirmish lands comes first. A place in the
-			// two ranges has a distance of 0. Of these, the place that keeps the fairness farthest from the limits of
-			// the ranges comes first, and then the cost of the place decides.
-			const bool inReach = closest <= farthest;
-			const auto placeSpan = span.With(candidates[i].ground);
-			const float placeOff = placeSpan.Off(settings);
-			const float placeMargin = placeOff == 0.0f ? placeSpan.Margin(settings) : 0.0f;
-			const float placeCost = cost(candidates[i]);
-			const bool better =
-			    inReach != bestInReach
-			        ? inReach
-			        : (placeOff != bestOff ? placeOff < bestOff
-			                               : (placeMargin != bestMargin ? placeMargin > bestMargin : placeCost < bestCost));
-			if (!best.has_value() || better)
-			{
-				best = i;
-				bestCost = placeCost;
-				bestMargin = placeMargin;
-				bestOff = placeOff;
-				bestInReach = inReach;
-			}
-		}
-		if (!best.has_value())
-		{
-			break;
-		}
-		const auto& start = candidates[*best].place;
-		arranged.starts.push_back(start);
-		arranged.inReach = arranged.inReach && bestInReach;
-		span = span.With(candidates[*best].ground);
-		towns.push_back({.x = start.x + offset.x, .z = start.z + offset.z});
+		return {.leastLand = 0.0f, .mostLand = 0.0f, .leastFlat = 0.0f, .mostFlat = 0.0f};
 	}
-	arranged.off = span.Off(settings);
-	arranged.margin = arranged.off == 0.0f ? span.Margin(settings) : 0.0f;
-	return arranged;
+	auto span = GroundSpan::Of(grounds.front());
+	for (const auto& ground : grounds.subspan(1))
+	{
+		span = span.With(ground);
+	}
+	return span;
 }
 
 /// The search values of a start of player one
@@ -348,65 +289,321 @@ Candidate ReferenceAt(const Grid<float>& heights, const Grid<float>& rises, Star
 	    .place = first,
 	    .rough = RoughnessAt(heights, firstX, firstZ, static_cast<int>(ground.flatRadius)),
 	    .height = heights.At(firstX, firstZ),
-	    .ground = GroundAt(heights, rises, first.x, first.z, settings, ground.lakes),
+	    .ground = GroundAt(heights, rises, first.x, first.z, settings, ground.lakes, ground.flatRadius),
 	};
 }
+
+/// The starts of the first players of an arrangement, and how good they are
+struct Partial
+{
+	std::array<Start, k_MostPlayers> starts;
+	std::array<Start, k_MostPlayers> towns;
+	uint32_t count;
+	/// The place of player one in the list of the places of player one
+	size_t first;
+	GroundSpan span;
+	bool inReach;
+	float cost;
+	/// The distance to the ranges and the margin, which the order of the arrangements uses. Before the last player,
+	/// they are the best values that the starts can have when more starts come.
+	float off;
+	float margin;
+	/// True when the arrangement comes from its start of player one alone: each start is the best start for the starts
+	/// before it
+	bool line;
+};
+
+/// True when the arrangement `a` comes before the arrangement `b`. An arrangement that keeps each town in reach comes
+/// first. Of these, an arrangement nearer to the ranges comes first. In the two ranges, the arrangement that keeps the
+/// fairness farthest from the limits comes first, and then the cost decides.
+[[nodiscard]] bool ComesBefore(const Partial& a, const Partial& b)
+{
+	if (a.inReach != b.inReach)
+	{
+		return a.inReach;
+	}
+	if (a.off != b.off)
+	{
+		return a.off < b.off;
+	}
+	if (a.margin != b.margin)
+	{
+		return a.margin > b.margin;
+	}
+	return a.cost < b.cost;
+}
+
+/// Sets the distance to the ranges and the margin that the order of the arrangements uses
+void Rate(Partial& partial, const Settings& settings, bool complete)
+{
+	if (complete)
+	{
+		partial.off = partial.span.Off(settings);
+		partial.margin = partial.off == 0.0f ? partial.span.Margin(settings) : 0.0f;
+	}
+	else
+	{
+		partial.off = partial.span.OffWithMore(settings);
+		partial.margin = partial.off == 0.0f ? partial.span.MarginWithMore(settings) : 0.0f;
+	}
+}
+
+/// The best arrangements of a list, at most `cap`, in their order. Of equal arrangements, the first that came stays first.
+class Kept
+{
+public:
+	explicit Kept(size_t cap)
+	    : _cap(cap)
+	{
+		_items.reserve(cap);
+	}
+
+	/// True when an arrangement with these values can get into the list
+	[[nodiscard]] bool Takes(const Partial& partial) const
+	{
+		return _items.size() < _cap || ComesBefore(partial, _items.back());
+	}
+
+	void Offer(const Partial& partial)
+	{
+		if (!Takes(partial))
+		{
+			return;
+		}
+		const auto place = std::ranges::upper_bound(_items, partial, ComesBefore) - _items.begin();
+		if (_items.size() == _cap)
+		{
+			_items.pop_back();
+		}
+		_items.insert(_items.begin() + place, partial);
+	}
+
+	[[nodiscard]] std::vector<Partial>& Items() { return _items; }
+
+private:
+	size_t _cap;
+	std::vector<Partial> _items;
+};
+
+/// The search over whole arrangements of the starts. It puts the starts in the order of the players. After each player,
+/// it keeps two groups of partial arrangements:
+/// - The beam: the partial arrangements that can give the best whole arrangements, a few from each partial arrangement
+///   before, so that the beam holds starts of player one in many places.
+/// - The lines: for each start of player one, the partial arrangement whose last start is the best start for the starts
+///   before it.
+/// At the end, the search compares all the whole arrangements of the two groups.
+std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<float>& rises,
+                                        std::span<const Candidate> candidates, std::span<const Start> firsts,
+                                        std::span<const Start> townOffsets, const Ground& ground, const Settings& settings,
+                                        uint32_t count)
+{
+	const float last = static_cast<float>(std::max(heights.side - 1, 1));
+	const auto partOf = [&ground](float x, float z) {
+		return ground.parts == nullptr ? 0u : ground.parts->At(static_cast<int>(x), static_cast<int>(z));
+	};
+	const float nearest = settings.nearestRival / k_MetresPerCorner;
+	const float farthest = settings.farthestRival / k_MetresPerCorner;
+
+	std::vector<Candidate> references;
+	references.reserve(firsts.size());
+	std::vector<Partial> parents;
+	parents.reserve(firsts.size());
+	for (size_t i = 0; i < firsts.size(); ++i)
+	{
+		references.push_back(ReferenceAt(heights, rises, firsts[i], ground, settings));
+		Partial partial {.starts = {},
+		                 .towns = {},
+		                 .count = 1,
+		                 .first = i,
+		                 .span = GroundSpan::Of(references.back().ground),
+		                 .inReach = true,
+		                 .cost = 0.0f,
+		                 .off = 0.0f,
+		                 .margin = 0.0f,
+		                 .line = true};
+		partial.starts[0] = firsts[i];
+		partial.towns[0] = {.x = firsts[i].x + townOffsets[0].x, .z = firsts[i].z + townOffsets[0].z};
+		parents.push_back(partial);
+	}
+
+	// The cost of a place: its roughness, and how far its height, its climate and its ground are from those of player one
+	const auto cost = [&](const Candidate& candidate, const Candidate& reference) {
+		return candidate.rough + (settings.heightCost * std::fabs(candidate.height - reference.height)) +
+		       (settings.climateCost * std::fabs((candidate.place.z / last) - (reference.place.z / last))) +
+		       (settings.landCost * ShareOff(candidate.ground.land, reference.ground.land)) +
+		       (settings.flatCost * ShareOff(candidate.ground.flat, reference.ground.flat));
+	};
+
+	const size_t beam = std::max<size_t>(settings.beamWidth, 1);
+	for (uint32_t player = 1; player < count; ++player)
+	{
+		const bool complete = player + 1 == count;
+		const auto& offset = townOffsets[player];
+		const size_t branch = std::max<size_t>(settings.branchWidth, beam / std::max<size_t>(parents.size(), 1));
+		std::vector<Partial> lineChildren;
+		std::vector<Partial> beamChildren;
+		for (const auto& parent : parents)
+		{
+			const auto& reference = references[parent.first];
+			const auto firstPart = partOf(parent.starts[0].x, parent.starts[0].z);
+			Kept kept(branch);
+			std::optional<Partial> lineChild;
+			for (const auto& candidate : candidates)
+			{
+				if (partOf(candidate.place.x, candidate.place.z) != firstPart)
+				{
+					continue;
+				}
+				const Start town {.x = candidate.place.x + offset.x, .z = candidate.place.z + offset.z};
+				float closest = std::numeric_limits<float>::max();
+				for (uint32_t i = 0; i < parent.count; ++i)
+				{
+					closest = std::min(closest, Distance(town.x, town.z, parent.towns[i].x, parent.towns[i].z));
+				}
+				if (closest < nearest)
+				{
+					continue;
+				}
+				Partial child = parent;
+				child.span = parent.span.With(candidate.ground);
+				child.inReach = parent.inReach && closest <= farthest;
+				child.cost = parent.cost + cost(candidate, reference);
+				child.starts[player] = candidate.place;
+				child.towns[player] = town;
+				child.count = player + 1;
+				child.line = false;
+				// The line takes the start that is best for the starts up to this player, as with the real values of the
+				// whole arrangement
+				if (parent.line && !complete)
+				{
+					Partial real = child;
+					Rate(real, settings, true);
+					if (!lineChild.has_value() || ComesBefore(real, *lineChild))
+					{
+						real.line = true;
+						lineChild = real;
+					}
+				}
+				Rate(child, settings, complete);
+				kept.Offer(child);
+			}
+			if (lineChild.has_value())
+			{
+				lineChildren.push_back(*lineChild);
+			}
+			auto& items = kept.Items();
+			beamChildren.insert(beamChildren.end(), items.begin(), items.end());
+		}
+		if (lineChildren.empty() && beamChildren.empty())
+		{
+			break;
+		}
+		std::ranges::stable_sort(beamChildren, ComesBefore);
+		if (!complete && beamChildren.size() > beam)
+		{
+			beamChildren.resize(beam);
+		}
+		parents = std::move(lineChildren);
+		parents.insert(parents.end(), beamChildren.begin(), beamChildren.end());
+	}
+	// The order of the whole arrangements uses the real distance to the ranges and the real margin
+	for (auto& partial : parents)
+	{
+		Rate(partial, settings, true);
+	}
+	std::ranges::stable_sort(parents, ComesBefore);
+	return parents;
+}
+
+[[nodiscard]] uint32_t PlayersOf(const Settings& settings, std::span<const Start> townOffsets)
+{
+	return std::min({settings.count, k_MostPlayers, static_cast<uint32_t>(townOffsets.size())});
+}
 } // namespace
+
+float players::MarginInRanges(std::span<const StartGround> grounds, const Settings& settings)
+{
+	return SpanOf(grounds).Margin(settings);
+}
+
+std::vector<Arrangement> players::FindArrangements(const Grid<float>& heights, const Grid<float>& seaDistance,
+                                                   const Grid<float>& riverDistance, std::span<const Start> firsts,
+                                                   std::span<const Start> townOffsets, const Ground& ground,
+                                                   const Settings& settings, size_t most)
+{
+	const uint32_t count = PlayersOf(settings, townOffsets);
+	if (firsts.empty() || most == 0)
+	{
+		return {};
+	}
+	if (count <= 1)
+	{
+		return {Arrangement {.starts = {firsts.front()}, .inReach = true, .off = 0.0f, .margin = 0.0f, .cost = 0.0f}};
+	}
+	const auto rises = Rises(ground.drawnUnits != nullptr ? *ground.drawnUnits : heights);
+	const auto candidates = PlacesOf(heights, seaDistance, riverDistance, rises, ground, settings);
+	const auto found = SearchArrangements(heights, rises, candidates, firsts, townOffsets, ground, settings, count);
+	// Each arrangement that the list keeps has the start of one player far from the start of that player in each
+	// arrangement before it
+	const float gap = settings.arrangementGap / k_MetresPerCorner;
+	const auto apart = [gap](const Partial& partial, const Arrangement& other) {
+		for (uint32_t i = 0; i < partial.count && i < other.starts.size(); ++i)
+		{
+			if (Distance(partial.starts[i].x, partial.starts[i].z, other.starts[i].x, other.starts[i].z) >= gap)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	std::vector<Arrangement> arrangements;
+	for (const auto& partial : found)
+	{
+		if (arrangements.size() == most)
+		{
+			break;
+		}
+		if (!std::ranges::all_of(arrangements, [&](const Arrangement& other) { return apart(partial, other); }))
+		{
+			continue;
+		}
+		arrangements.push_back({.starts = {partial.starts.begin(), partial.starts.begin() + partial.count},
+		                        .inReach = partial.inReach,
+		                        .off = partial.off,
+		                        .margin = partial.margin,
+		                        .cost = partial.cost});
+	}
+	return arrangements;
+}
 
 std::vector<Start> players::FindStarts(const Grid<float>& heights, const Grid<float>& seaDistance,
                                        const Grid<float>& riverDistance, Start first, std::span<const Start> townOffsets,
                                        const Ground& ground, const Settings& settings)
 {
-	const uint32_t count = std::min({settings.count, k_MostPlayers, static_cast<uint32_t>(townOffsets.size())});
-	if (count <= 1)
+	if (PlayersOf(settings, townOffsets) <= 1)
 	{
 		return {};
 	}
-	const auto rises = Rises(ground.drawnUnits != nullptr ? *ground.drawnUnits : heights);
-	const auto candidates = PlacesOf(heights, seaDistance, riverDistance, rises, ground, settings);
-	const auto reference = ReferenceAt(heights, rises, first, ground, settings);
-	return Arrange(reference, candidates, townOffsets, ground, settings, count, heights.side).starts;
+	const auto arrangements =
+	    FindArrangements(heights, seaDistance, riverDistance, std::span(&first, 1), townOffsets, ground, settings, 1);
+	if (arrangements.empty())
+	{
+		return {};
+	}
+	const auto& starts = arrangements.front().starts;
+	return {starts.begin() + 1, starts.end()};
 }
 
 Start players::ChooseFirst(const Grid<float>& heights, const Grid<float>& seaDistance, const Grid<float>& riverDistance,
                            std::span<const Start> firsts, std::span<const Start> townOffsets, const Ground& ground,
                            const Settings& settings)
 {
-	const uint32_t count = std::min({settings.count, k_MostPlayers, static_cast<uint32_t>(townOffsets.size())});
-	if (firsts.empty() || count <= 1)
+	if (firsts.empty())
 	{
-		return firsts.empty() ? Start {.x = 0.0f, .z = 0.0f} : firsts.front();
+		return {.x = 0.0f, .z = 0.0f};
 	}
-	const auto rises = Rises(ground.drawnUnits != nullptr ? *ground.drawnUnits : heights);
-	const auto candidates = PlacesOf(heights, seaDistance, riverDistance, rises, ground, settings);
-	// A place that gives all the starts comes first. Of these, a place that keeps all towns in reach comes first, then
-	// the place with the smallest distance to the ranges, and then the place that keeps the fairness farthest inside the
-	// ranges. Of equal places, the place that is first in the list wins.
-	std::optional<size_t> best;
-	size_t bestCount = 0;
-	bool bestInReach = false;
-	float bestOff = 0.0f;
-	float bestMargin = 0.0f;
-	for (size_t i = 0; i < firsts.size(); ++i)
-	{
-		const auto arranged = Arrange(ReferenceAt(heights, rises, firsts[i], ground, settings), candidates, townOffsets, ground,
-		                              settings, count, heights.side);
-		const size_t placed = arranged.starts.size();
-		const bool better = placed != bestCount
-		                        ? placed > bestCount
-		                        : (arranged.inReach != bestInReach
-		                               ? arranged.inReach
-		                               : (arranged.off != bestOff ? arranged.off < bestOff : arranged.margin > bestMargin));
-		if (!best.has_value() || better)
-		{
-			best = i;
-			bestCount = placed;
-			bestInReach = arranged.inReach;
-			bestOff = arranged.off;
-			bestMargin = arranged.margin;
-		}
-	}
-	return firsts[*best];
+	const auto arrangements = FindArrangements(heights, seaDistance, riverDistance, firsts, townOffsets, ground, settings, 1);
+	return arrangements.empty() ? firsts.front() : arrangements.front().starts.front();
 }
 
 size_t players::TreesNear(std::span<const features::Feature> features, float townX, float townZ, float radius)
