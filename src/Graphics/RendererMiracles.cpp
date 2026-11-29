@@ -54,7 +54,6 @@
 #include "ECS/Systems/SpellIconSystemInterface.h"
 #include "ECS/WorldObjects.h"
 #include "EngineConfig.h"
-#include "FileSystem/FileSystemInterface.h"
 #include "Graphics/AlphaTest.h"
 #include "Graphics/DrawnFrame.h"
 #include "Graphics/InstanceDesc.h"
@@ -71,7 +70,6 @@
 #include "Renderer.h"
 #include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
-#include "Visual/TexelDepth.h"
 
 using namespace openblack;
 using namespace openblack::graphics;
@@ -636,39 +634,16 @@ std::optional<HandPose> PoseOfHand(const DrawnFrame& frame)
 const Texture2D* Renderer::HandFlowTexture() const
 {
 	// The flow's sheet is white where it is used, its alpha the flow; the game draws the two as one
-	if (!_handFlowLoaded && Locator::filesystem::has_value())
+	if (!Locator::resources::has_value())
 	{
-		_handFlowLoaded = true;
-		constexpr uint16_t k_Size = 256;
-		constexpr size_t k_Pixels = static_cast<size_t>(k_Size) * k_Size;
-		auto& fileSystem = Locator::filesystem::value();
-		const auto colourPath = fileSystem.GetPath<filesystem::Path::Textures>() / "S_Hand_Flow.raw";
-		const auto alphaPath = fileSystem.GetPath<filesystem::Path::Textures>() / "S_Hand_Flowa.raw";
-		if (fileSystem.Exists(colourPath) && fileSystem.Exists(alphaPath))
-		{
-			const auto colour = fileSystem.ReadAll(colourPath);
-			const auto alpha = fileSystem.ReadAll(alphaPath);
-			if (colour.size() == k_Pixels * 3 && alpha.size() == k_Pixels)
-			{
-				const auto* memory = bgfx::alloc(static_cast<uint32_t>(k_Pixels * 4));
-				for (size_t i = 0; i < k_Pixels; ++i)
-				{
-					memory->data[(i * 4) + 0] = colour[(i * 3) + 0];
-					memory->data[(i * 4) + 1] = colour[(i * 3) + 1];
-					memory->data[(i * 4) + 2] = colour[(i * 3) + 2];
-					memory->data[(i * 4) + 3] = alpha[i];
-				}
-				// Kept four bits a channel, as the game keeps every texture it loads with an alpha
-				texel_depth::Reduce(std::span(memory->data, memory->size), texel_depth::Depth::FourBits);
-				_handFlowTexture = std::make_unique<Texture2D>("HandFlow");
-				_handFlowTexture->CreateWithinFrame(k_Size, k_Size, 1, TextureFormat::RGBA8, Wrapping::Repeat, Filter::Linear,
-				                                    memory);
-				// After a restore of the graphics device the renderer reads the files again and makes a new texture
-				_handFlowTexture->SetTexelsGivenAgain();
-			}
-		}
+		return nullptr;
 	}
-	return _handFlowTexture.get();
+	const auto& textures = Locator::resources::value().GetTextures();
+	if (!textures.Contains(ecs::components::Hand::k_FlowTextureId))
+	{
+		return nullptr;
+	}
+	return &*textures.Handle(ecs::components::Hand::k_FlowTextureId);
 }
 
 std::optional<Renderer::HandGlowLook> Renderer::HandGlowOf(const DrawSceneDesc& desc) const
