@@ -176,32 +176,39 @@ struct MassifSettings
 	/// How many massifs the land has, from the lowest to the highest that the seed can pick
 	int countLow {9};
 	int countHigh {13};
-	/// The radius of the main peak of a massif as a part of the side of the map, from the lowest to the highest that the
-	/// seed can pick
-	float radiusLow {0.45f};
-	float radiusHigh {0.5f};
-	/// The altitude of the main summit of a massif, from the lowest to the highest that the seed can pick
+	/// The high ground of each massif is a plateau: the ground in its 50 m line. The first massif of the land is the
+	/// largest plateau. The part of the land in its 50 m line is from the lowest to the highest that the seed can pick.
+	/// On the lands of the story, the largest plateau takes 3.68% to 21.99% of the land.
+	float mainShareLow {0.0368f};
+	float mainShareHigh {0.2199f};
+	/// The same part for each other plateau: the other massifs and the lower peaks. On the lands of the story, the
+	/// other plateaus take 0.31% to 14.43% of the land.
+	float sideShareLow {0.0031f};
+	float sideShareHigh {0.1443f};
+	/// The altitude of the 50 m line, where the high ground of a plateau starts
+	float plateauLine {74.627f};
+	/// The narrowest gap between the 50 m lines of two plateaus, in corners. On the lands of the story it is 20 m.
+	float plateauGap {2.0f};
+	/// The altitude of the summit of the largest plateau, from the lowest to the highest that the seed can pick. The
+	/// summit of each other plateau rises above the 50 m line in proportion to the radius of its 50 m line, as on the
+	/// lands of the story, so that all the plateaus of a land have the same mean slope.
 	float summitLow {240.0f};
 	float summitHigh {254.0f};
 	/// The power of the profile of a peak: 1 is a straight cone, more is steep at the summit and gentle at the foot
 	float profile {1.244f};
-	/// How many lower peaks stand next to the main peak of a massif, from the lowest to the highest that the seed can pick
+	/// How many lower peaks stand next to the main peak of a massif, from the lowest to the highest that the seed can pick.
+	/// Each lower peak is a plateau of its own, out of the 50 m line of the main peak.
 	int sidePeaksLow {1};
 	int sidePeaksHigh {2};
-	/// The radius and the summit of a lower peak, as parts of those of the main peak
-	float sideRadius {0.6f};
-	float sideSummit {0.8f};
-	/// The distance of a lower peak from the main peak, from the lowest to the highest part of the main radius
-	float sideDistanceLow {0.35f};
-	float sideDistanceHigh {0.7f};
 	/// The main peak of a massif is at least this many of its radii from the sea
 	float seaClearance {0.3f};
 	/// How many places the seed tries for each massif. The place farthest from the sea takes the massif.
 	int tries {12};
 	/// The spurs: the waves of the spur noise round a peak, and the depth of the gullies between the spurs as a part of
-	/// the height of the peak
+	/// the height of the peak. The plateaus of the lands of the story have no gullies: the walls of a gully would join
+	/// the cliff rings of a plateau into one band.
 	float spurWaves {2.5f};
-	float gullyDepth {0.473f};
+	float gullyDepth {0.0f};
 	/// How much the spurs turn from the summit to the foot, in waves of the spur noise
 	float spurBend {5.0f};
 	/// How much the noise moves the outline of a peak, as a part of its radius, and the waves of that noise across the map
@@ -209,12 +216,14 @@ struct MassifSettings
 	float outlineFrequency {6.0f};
 	/// The cliff bands of the massifs: the rise of a band in altitude units, from the lowest to the highest that the seed
 	/// can pick, the part of the width of a band that its cliff takes, and the part of the rise of the band that the cliff
-	/// takes. The rest of the band is a slope.
+	/// takes. The rest of the band is a slope. The cliff takes all the rise, so that the bench between two cliff rings is
+	/// flat, as the tops of the plateaus of the story.
 	float bandLow {44.184f};
 	float bandHigh {55.541f};
 	float faceWidth {0.1f};
-	float faceRise {0.72f};
-	/// How far the noise moves the cliff bands up or down in altitude units, and the waves of that noise across the map
+	float faceRise {1.0f};
+	/// How far the noise moves the cliff bands up or down in altitude units, and the waves of that noise across the map.
+	/// The noise moves a band by half the bench at most, so that a cliff ring never touches the next ring.
 	float bandNoise {35.0f};
 	float bandFrequency {14.0f};
 	/// Away from the massifs, the edge noise of the terraces lifts the ground by this many altitude units at most
@@ -233,8 +242,9 @@ struct Peak
 	float summit;
 };
 
-/// The peaks of the massifs of the land. The main peak of each massif is on the place farthest from the sea of the
-/// places that the seed tries, away from the other massifs. The lower peaks stand next to it.
+/// The peaks of the massifs of the land. Each peak is a plateau: the size of its 50 m line is a part of the land, and the
+/// 50 m lines of two peaks never touch. The main peak of each massif is on the place farthest from the sea of the places
+/// that the seed tries. The lower peaks stand next to it.
 [[nodiscard]] std::vector<Peak> PlaceMassifs(const Grid<float>& heights, uint64_t seed, const MassifSettings& settings);
 
 /// The height of the massifs at each corner, and 0 away from them. Each peak is a cone that is steep at the summit and

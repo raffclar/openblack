@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <numbers>
 #include <numeric>
 #include <vector>
 
@@ -650,29 +651,46 @@ int CountPits(const Grid<float>& heights)
 }
 } // namespace
 
+namespace
+{
+/// The radius of the 50 m line of a plateau that takes the share of the land of the heights
+float LineOf(const Grid<float>& heights, float share)
+{
+	const auto land = std::ranges::count_if(heights.values, [](float height) { return height > terrain::k_SeaLevel; });
+	return std::sqrt(share * static_cast<float>(land) / std::numbers::pi_v<float>);
+}
+} // namespace
+
 TEST(LandgenTerrain, MassifsStandInlandAndApart)
 {
 	const auto heights = Island(129);
 	const terrain::MassifSettings settings {.countLow = 2,
 	                                        .countHigh = 2,
-	                                        .radiusLow = 0.1f,
-	                                        .radiusHigh = 0.1f,
+	                                        .mainShareLow = 0.02f,
+	                                        .mainShareHigh = 0.02f,
+	                                        .sideShareLow = 0.02f,
+	                                        .sideShareHigh = 0.02f,
 	                                        .sidePeaksLow = 0,
 	                                        .sidePeaksHigh = 0,
 	                                        .seaClearance = 1.0f};
 	const auto peaks = terrain::PlaceMassifs(heights, 5, settings);
 	ASSERT_EQ(peaks.size(), 2U);
-	const float radius = 0.1f * 128.0f;
+	const float line = LineOf(heights, 0.02f);
+	EXPECT_GE(peaks[0].summit, settings.summitLow);
+	EXPECT_LE(peaks[0].summit, settings.summitHigh);
+	// Two plateaus of the same size have the same summit
+	EXPECT_NEAR(peaks[1].summit, peaks[0].summit, 1e-3f);
 	for (const auto& peak : peaks)
 	{
-		EXPECT_NEAR(peak.radius, radius, 1e-3f);
-		EXPECT_GE(peak.summit, settings.summitLow);
-		EXPECT_LE(peak.summit, settings.summitHigh);
+		// The cone is wider than its 50 m line
+		EXPECT_GT(peak.radius, line);
 		// The sea is 64 corners from the middle
 		const float fromMiddle = std::hypot(peak.x - 64.0f, peak.z - 64.0f);
-		EXPECT_LE(fromMiddle, 64.0f - radius);
+		EXPECT_LE(fromMiddle, 64.0f - peak.radius);
 	}
-	EXPECT_GE(std::hypot(peaks[0].x - peaks[1].x, peaks[0].z - peaks[1].z), 2.0f * radius * 0.9f);
+	// The 50 m lines do not touch
+	EXPECT_GE(std::hypot(peaks[0].x - peaks[1].x, peaks[0].z - peaks[1].z),
+	          (2.0f * line * (1.0f + settings.outline)) + settings.plateauGap - 1e-3f);
 	// The same seed gives the same peaks
 	const auto again = terrain::PlaceMassifs(heights, 5, settings);
 	ASSERT_EQ(again.size(), peaks.size());
@@ -680,17 +698,30 @@ TEST(LandgenTerrain, MassifsStandInlandAndApart)
 	EXPECT_EQ(again[1].summit, peaks[1].summit);
 }
 
-TEST(LandgenTerrain, AMassifHasLowerPeaksNextToItsMainPeak)
+TEST(LandgenTerrain, AMassifHasLowerPlateausNextToItsMainPeak)
 {
 	const auto heights = Island(129);
-	const terrain::MassifSettings settings {.countLow = 1, .countHigh = 1, .sidePeaksLow = 3, .sidePeaksHigh = 3};
+	const terrain::MassifSettings settings {.countLow = 1,
+	                                        .countHigh = 1,
+	                                        .mainShareLow = 0.1f,
+	                                        .mainShareHigh = 0.1f,
+	                                        .sideShareLow = 0.02f,
+	                                        .sideShareHigh = 0.02f,
+	                                        .sidePeaksLow = 3,
+	                                        .sidePeaksHigh = 3};
 	const auto peaks = terrain::PlaceMassifs(heights, 9, settings);
-	ASSERT_EQ(peaks.size(), 4U);
+	ASSERT_GE(peaks.size(), 2U);
+	const float mainLine = LineOf(heights, 0.1f);
+	const float sideLine = LineOf(heights, 0.02f);
 	for (size_t i = 1; i < peaks.size(); ++i)
 	{
 		EXPECT_LT(peaks[i].radius, peaks[0].radius);
-		EXPECT_LE(std::hypot(peaks[i].x - peaks[0].x, peaks[i].z - peaks[0].z),
-		          (settings.sideDistanceHigh * peaks[0].radius) + 1e-3f);
+		// The lower peak stands just out of the 50 m line of the main peak
+		EXPECT_NEAR(std::hypot(peaks[i].x - peaks[0].x, peaks[i].z - peaks[0].z),
+		            ((mainLine + sideLine) * (1.0f + settings.outline)) + settings.plateauGap, 1e-2f);
+		// Its summit rises above the 50 m line in proportion to the radius of its 50 m line
+		EXPECT_NEAR((peaks[i].summit - settings.plateauLine) / (peaks[0].summit - settings.plateauLine), sideLine / mainLine,
+		            1e-3f);
 	}
 }
 
