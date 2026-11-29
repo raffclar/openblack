@@ -21,6 +21,7 @@
 #include "ECS/Components/Temple.h"
 #include "ECS/CreatureSight.h"
 #include "ECS/Map.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/FloatingNumberSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
@@ -89,11 +90,9 @@ float GameVillageTotemWorld::LandHeightAt(glm::vec2 point) const
 
 bool GameVillageTotemWorld::HeartBuilt(PlayerNames player) const
 {
-	bool built = false;
-	Locator::entitiesRegistry::value().Each<const Temple>([this, player, &built](entt::entity heart, const Temple& temple) {
-		built = built || (temple.owner == player && Built(heart));
-	});
-	return built;
+	// The heart of the own temple of the player stands built
+	const auto heart = ecs::own_temple::Of(Locator::entitiesRegistry::value(), player);
+	return heart != entt::null && Built(heart);
 }
 
 float GameVillageTotemWorld::LifeOf(entt::entity object) const

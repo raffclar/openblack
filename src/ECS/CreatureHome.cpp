@@ -19,6 +19,7 @@
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
@@ -112,41 +113,38 @@ std::optional<openblack::map_coords::MapCoords> creature_home::HomeOnMapOf(const
 
 std::optional<glm::vec3> creature_home::TemplePenOf(const Registry& registry, PlayerNames owner)
 {
-	// The pen of the first temple of the player that has a pen, in the order of the walk. The search stops there.
-	std::optional<glm::vec3> pen;
-	[[maybe_unused]] const auto temple = registry.FindFirst<const Temple, const Transform>(
-	    [&registry, &pen, owner](entt::entity entity, const Temple& building, const Transform& transform) {
-		    if (building.owner == owner)
-		    {
-			    pen = PenOfTempleMesh(transform, building.yAngle, registry.TryGet<const Mesh>(entity));
-		    }
-		    return pen.has_value();
-	    });
-	return pen;
+	// The pen of the own temple of the player
+	const auto temple = own_temple::Of(registry, owner);
+	const auto* building = temple != entt::null ? registry.TryGet<const Temple>(temple) : nullptr;
+	const auto* transform = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr;
+	if (building == nullptr || transform == nullptr)
+	{
+		return std::nullopt;
+	}
+	return PenOfTempleMesh(*transform, building->yAngle, registry.TryGet<const Mesh>(temple));
 }
 
 std::optional<openblack::map_coords::MapCoords> creature_home::CitadelCreatureHomeOf(const Registry& registry,
                                                                                      PlayerNames owner)
 {
-	std::optional<openblack::map_coords::MapCoords> home;
-	registry.Each<const Temple, const Transform>(
-	    [&registry, &home, owner](entt::entity entity, const Temple& building, const Transform& transform) {
-		    if (building.owner != owner || home.has_value())
-		    {
-			    return;
-		    }
-		    std::span<const glm::mat4> markedPlaces;
-		    const auto* mesh = registry.TryGet<const Mesh>(entity);
-		    if (mesh != nullptr && openblack::Locator::resources::has_value())
-		    {
-			    const auto& meshes = openblack::Locator::resources::value().GetMeshes();
-			    if (meshes.Contains(mesh->id))
-			    {
-				    markedPlaces = meshes.Handle(mesh->id)->GetExtraMetrics();
-			    }
-		    }
-		    home = openblack::creature_mode::CitadelCreatureHomeOnMap(transform.position, building.yAngle, transform.scale.x,
-		                                                              markedPlaces);
-	    });
-	return home;
+	// The home of the creature by the own temple of the player
+	const auto temple = own_temple::Of(registry, owner);
+	const auto* building = temple != entt::null ? registry.TryGet<const Temple>(temple) : nullptr;
+	const auto* transform = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr;
+	if (building == nullptr || transform == nullptr)
+	{
+		return std::nullopt;
+	}
+	std::span<const glm::mat4> markedPlaces;
+	const auto* mesh = registry.TryGet<const Mesh>(temple);
+	if (mesh != nullptr && openblack::Locator::resources::has_value())
+	{
+		const auto& meshes = openblack::Locator::resources::value().GetMeshes();
+		if (meshes.Contains(mesh->id))
+		{
+			markedPlaces = meshes.Handle(mesh->id)->GetExtraMetrics();
+		}
+	}
+	return openblack::creature_mode::CitadelCreatureHomeOnMap(transform->position, building->yAngle, transform->scale.x,
+	                                                          markedPlaces);
 }

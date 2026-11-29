@@ -513,6 +513,9 @@ public:
 	    : _lookups(ComponentLookup<Components>(registry)...)
 	{
 	}
+	/// Whether the set has the store of a kind of component
+	template <typename Asked>
+	static constexpr bool k_Holds = (std::is_same_v<std::remove_const_t<Asked>, Components> || ...);
 	template <typename... Asked>
 	[[nodiscard]] bool AllOf(entt::entity entity) const
 	{

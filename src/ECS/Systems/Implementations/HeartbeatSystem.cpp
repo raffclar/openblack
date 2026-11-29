@@ -29,6 +29,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
@@ -158,14 +159,11 @@ std::optional<float> DestructionBeatsOf(const ecs::Registry& registry, PlayerNam
 	{
 		return std::nullopt;
 	}
-	std::optional<float> beats;
-	registry.Each<const Temple>([&beats, player](const Temple& temple) {
-		if (temple.owner == player && temple.destroying)
-		{
-			beats = ecs::heartbeat::DestructionBeats(temple.destructionClock);
-		}
-	});
-	return beats;
+	// Only the heart of the own temple of the player beats
+	const auto own = ecs::own_temple::Of(registry, player);
+	const auto* temple = own != entt::null ? registry.TryGet<const Temple>(own) : nullptr;
+	return temple != nullptr && temple->destroying ? std::optional(ecs::heartbeat::DestructionBeats(temple->destructionClock))
+	                                               : std::nullopt;
 }
 } // namespace
 
@@ -241,17 +239,17 @@ void HeartbeatSystem::SoundHeart()
 	auto& registry = Locator::entitiesRegistry::value();
 	std::optional<glm::vec3> place;
 	std::optional<uint32_t> pitch;
-	registry.Each<const Temple, const Transform>([&](entt::entity temple, const Temple& owner, const Transform& at) {
-		if (owner.owner != player || place.has_value() || !state.has_value())
-		{
-			return;
-		}
+	// The heart of the own temple of the player sounds
+	const auto temple = ecs::own_temple::Of(registry, player);
+	if (const auto* at = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr;
+	    at != nullptr && state.has_value())
+	{
 		const auto* progress = registry.TryGet<const BuildProgress>(temple);
 		const auto* life = registry.TryGet<const ObjectLife>(temple);
-		place = at.position;
+		place = at->position;
 		pitch = heartbeat::SoundPitchPercent(*state, progress == nullptr || progress->built >= 1.0f,
 		                                     life != nullptr ? life->life : 1.0f);
-	});
+	}
 	if (!pitch.has_value())
 	{
 		return;

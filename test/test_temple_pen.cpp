@@ -23,6 +23,7 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/Physics.h"
+#include "ECS/Components/Player.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
@@ -141,6 +142,9 @@ protected:
 		const auto temple = _temple;
 		_registry.Assign<Transform>(temple, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
 		_registry.Assign<Temple>(temple, Temple {.owner = PlayerNames::PLAYER_ONE, .yAngle = 0.0f});
+		// The temple is the own temple of its player
+		_registry.Assign<ecs::components::Player>(_registry.Create(),
+		                                          ecs::components::Player {.name = PlayerNames::PLAYER_ONE, .temple = temple});
 	}
 
 	entt::entity MakeCreature(PlayerNames owner, glm::vec3 position)

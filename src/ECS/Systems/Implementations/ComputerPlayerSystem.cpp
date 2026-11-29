@@ -49,6 +49,7 @@
 #include "ECS/CreatureHome.h"
 #include "ECS/CreatureNaming.h"
 #include "ECS/GamePlayers.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerRelations.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
@@ -151,10 +152,8 @@ public:
 
 	[[nodiscard]] bool HasTemple(PlayerNames player) const override
 	{
-		bool temple = false;
-		Locator::entitiesRegistry::value().Each<const Temple>(
-		    [&temple, player](const Temple& building) { temple = temple || building.owner == player; });
-		return temple;
+		// The own temple of the player
+		return ecs::own_temple::Of(Locator::entitiesRegistry::value(), player) != entt::null;
 	}
 
 	[[nodiscard]] std::optional<glm::vec3> Pen(PlayerNames player) const override
@@ -274,10 +273,8 @@ public:
 
 	[[nodiscard]] bool HasCitadel(PlayerNames player) const override
 	{
-		bool citadel = false;
-		Locator::entitiesRegistry::value().Each<const Temple>(
-		    [&citadel, player](const Temple& building) { citadel = citadel || building.owner == player; });
-		return citadel;
+		// The own temple of the player
+		return ecs::own_temple::Of(Locator::entitiesRegistry::value(), player) != entt::null;
 	}
 
 	[[nodiscard]] bool IsComputerPlayer(PlayerNames player) const override

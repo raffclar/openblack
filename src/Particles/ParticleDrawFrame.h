@@ -435,6 +435,8 @@ struct Command
 	uint32_t material;
 	/// Its place among what blends: the greatest first
 	uint32_t depth;
+	/// The index of the group of its first thing in the frame
+	uint32_t group {0};
 };
 
 /// The order a camera draws the frame in, with the sprites, in the order the commands draw them, as indices of the
@@ -456,6 +458,8 @@ struct OrderLists
 	std::vector<uint32_t> order;
 	std::vector<uint32_t> counts;
 	std::vector<std::pair<uint32_t, uint32_t>> ranked;
+	/// The group of each thing of the frame that the step sorts
+	std::vector<uint32_t> groupOfItem;
 };
 /// The same order as Order gives, made in the caller's lists, of the groups of one step of the frame only
 void Order(const Frame& frame, const glm::vec3& camera, std::optional<glm::vec3> hand, std::vector<Command>& commands,

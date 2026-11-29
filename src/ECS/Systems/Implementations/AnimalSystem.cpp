@@ -59,6 +59,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PhysicsEntry.h"
 #include "ECS/PoseThreads.h"
 #include "ECS/Reflection/BinaryArchive.h"
@@ -1274,7 +1275,8 @@ void AnimalSystem::ProcessTempleBirds()
 		registry.Destroy(entity);
 	}
 
-	// Each temple's flock is seen to every hundred turns of the game
+	// The flock of the own temple of each player is seen to every hundred turns of the game. An older temple of the
+	// player keeps its flock as it is.
 	if (!Locator::time::has_value() || !Locator::alignmentSystem::has_value() ||
 	    Locator::time::value().GetTurn() % animals::birds::k_TempleFlockEvery != 0)
 	{
@@ -1283,7 +1285,12 @@ void AnimalSystem::ProcessTempleBirds()
 	const auto most = Locator::infoConstants::value().citadelHeart.maxFlockCount;
 	std::vector<entt::entity> temples;
 	registry.Each<const Temple, const Transform>(
-	    [&temples](entt::entity entity, const Temple&, const Transform&) { temples.push_back(entity); });
+	    [&registry, &temples](entt::entity entity, const Temple& temple, const Transform&) {
+		    if (ecs::own_temple::Of(registry, temple.owner) == entity)
+		    {
+			    temples.push_back(entity);
+		    }
+	    });
 	for (const auto templeEntity : temples)
 	{
 		const auto& temple = registry.Get<const Temple>(templeEntity);

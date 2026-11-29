@@ -32,6 +32,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerLabel.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CameraPathSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
@@ -56,15 +57,11 @@ namespace
 /// Where the temple of a player stands, if the player has one
 [[nodiscard]] std::optional<glm::vec3> PlayerTemplePosition(PlayerNames player)
 {
-	std::optional<glm::vec3> position;
-	Locator::entitiesRegistry::value().Each<const ecs::components::Temple, const ecs::components::Transform>(
-	    [&position, player](const ecs::components::Temple& temple, const ecs::components::Transform& transform) {
-		    if (temple.owner == player)
-		    {
-			    position = transform.position;
-		    }
-	    });
-	return position;
+	// The own temple of the player
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto temple = ecs::own_temple::Of(registry, player);
+	const auto* transform = temple != entt::null ? registry.TryGet<const ecs::components::Transform>(temple) : nullptr;
+	return transform != nullptr ? std::optional(transform->position) : std::nullopt;
 }
 
 /// The Show Villager Names key puts the named villagers' names up or down; the Show Villager Details key the details

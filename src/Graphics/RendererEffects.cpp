@@ -51,6 +51,7 @@
 #include "Creature/CreatureHairLight.h"
 #include "ECS/Components/ChimneySmoke.h"
 #include "ECS/Components/Cloud.h"
+#include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureHair.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/DestructionGhost.h"
@@ -674,8 +675,13 @@ void Renderer::DrawChimneySmoke(const DrawSceneDesc& desc) const
 	const auto origin = desc.camera->GetOrigin();
 	// Turned to face the camera, with the texture's own alpha, blended over what is behind
 	const glm::vec4 u_spriteParams {1.0f, 1.0f, 0.0f, 0.0f};
-	for (const auto& smoke : desc.frame->effects.chimneySmokes)
+	// Each house draws its smoke at its place in the land's draw list, after its fire
+	const ListedTurnsEnd end(*this);
+	const auto& smokes = desc.frame->effects.chimneySmokes;
+	for (uint32_t index = 0; index < smokes.size(); ++index)
 	{
+		const auto& smoke = smokes[index];
+		TakeListedTurn(listed_draw_order::Source::ChimneySmoke, index);
 		// The whole smoke takes its place in the sort by its chimney, its puffs in turn
 		const auto depth = zsort::Depth(smoke.chimney, origin);
 		for (const auto& puff : smoke.puffs)
@@ -830,12 +836,18 @@ void Renderer::CollectMistsAndSmoke(DrawnEffects& effects, const DrawSceneDesc& 
 	using ecs::components::Mist;
 	using ecs::components::Transform;
 	effects.chimneySmokes.clear();
-	drawDesc.entities.Each<const ecs::components::ChimneySmoke>([&effects](const ecs::components::ChimneySmoke& smoke) {
-		if (smoke.state != ecs::components::ChimneySmoke::State::Out)
-		{
-			effects.chimneySmokes.push_back(smoke);
-		}
-	});
+	effects.chimneySmokePlaces.clear();
+	effects.chimneySmokeSteps.clear();
+	drawDesc.entities.Each<const ecs::components::ChimneySmoke>(
+	    [&effects, &drawDesc](entt::entity entity, const ecs::components::ChimneySmoke& smoke) {
+		    if (smoke.state != ecs::components::ChimneySmoke::State::Out)
+		    {
+			    effects.chimneySmokes.push_back(smoke);
+			    effects.chimneySmokePlaces.push_back(effects.listPlaces.PlaceOf(entity));
+			    effects.chimneySmokeSteps.push_back(
+			        listed_draw_order::ChimneySmokeStep(drawDesc.entities.AllOf<ecs::components::Creature>(entity)));
+		    }
+	    });
 	effects.landMists.clear();
 	drawDesc.entities.Each<const Mist, const Transform>([&effects](const Mist& mist, const Transform& transform) {
 		effects.landMists.push_back({.mist = mist, .position = transform.position});
@@ -1097,7 +1109,10 @@ void Renderer::DrawDestructionGhosts(const DrawSceneDesc& desc) const
 	}
 	const auto ghosts = _warmingUp ? std::span<const ecs::components::DestructionGhost>(warmUpGhosts)
 	                               : std::span<const ecs::components::DestructionGhost>(desc.frame->effects.destructionGhosts);
-	std::ranges::for_each(ghosts, [&](const ecs::components::DestructionGhost& ghost) {
+	// The land adds the ghosts to its sort before the objects of its draw list, the newest ghost first
+	const ListedTurnsEnd end(*this);
+	TakeTurn(_ghostsTurn);
+	std::ranges::for_each(ghosts | std::views::reverse, [&](const ecs::components::DestructionGhost& ghost) {
 		if (!meshes.Contains(ghost.mesh))
 		{
 			return;

@@ -70,6 +70,7 @@
 #include "ECS/CreatureListOrder.h"
 #include "ECS/GamePhysicsHooksWorld.h"
 #include "ECS/ObjectPhysics.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
@@ -635,12 +636,12 @@ void PhysicsGameHooks::ConsiderMimickingLanding(entt::entity object, std::option
 		return gutils::GetDistanceInMetres(map_coords::FromMetres(glm::vec2(at.x, at.z)), here);
 	};
 	creature_deeds::Landing landing {.player = *player};
-	registry.Each<const Temple, const Transform>([&](entt::entity temple, const Temple& owner, const Transform&) {
-		if (owner.owner == *player && distanceTo(temple) < creature_deeds::k_TempleReach)
-		{
-			landing.nearOwnTemple = true;
-		}
-	});
+	// Only the own temple of the player counts
+	if (const auto temple = own_temple::Of(registry, *player);
+	    temple != entt::null && registry.AllOf<Transform>(temple) && distanceTo(temple) < creature_deeds::k_TempleReach)
+	{
+		landing.nearOwnTemple = true;
+	}
 	// The town of the thing: a villager's, a pot's or a building's
 	entt::entity town = entt::null;
 	if (const auto* villager = registry.TryGet<const Villager>(object))
