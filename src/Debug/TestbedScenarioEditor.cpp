@@ -564,6 +564,15 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 		                                      {.kind = Argument::Kind::Integer,
 		                                       .number = static_cast<float>(VillagerInfo::CelticFarmerMale)},
 		                                      {.kind = Argument::Kind::Position, .point = k_Swimmer}}},
+		                 // A villager under a script plays the clip of the swimmer by its walk speed. The boy of the
+		                 // opening has the speed of his run into the sea, 0.6.
+		                 {.kind = Kind::CallNative,
+		                  .delaySeconds = 0.0f,
+		                  .script = "SET_PROPERTY",
+		                  .scriptArguments = {{.kind = Argument::Kind::Integer,
+		                                       .number = static_cast<float>(script::ObjectPropertyType::Speed)},
+		                                      {.kind = Argument::Kind::Made, .index = 0},
+		                                      {.kind = Argument::Kind::Number, .number = 0.6f}}},
 		                 {.kind = Kind::CallNative, .delaySeconds = 0.5f, .script = "START_CAMERA_CONTROL"},
 		                 {.kind = Kind::CallNative,
 		                  .delaySeconds = 0.0f,
