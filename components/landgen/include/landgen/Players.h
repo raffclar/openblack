@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <array>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -184,6 +185,14 @@ struct Arrangement
                                                         const Grid<float>& riverDistance, std::span<const Start> firsts,
                                                         std::span<const Start> townOffsets, const Ground& ground,
                                                         const Settings& settings, size_t most);
+
+/// Moves the best arrangement to the front of `arrangements` and gives true when `joined` is true for it. The best
+/// arrangement gives more starts, then a path joins each start, then it keeps the towns in reach, then it is fairer.
+/// FindArrangements gives the order of reach and fairness only, so an arrangement that a path does not join can come
+/// first. The order of the other arrangements stays the same. The function stops at the first joined arrangement with
+/// `players` starts, because no arrangement after it is better.
+[[nodiscard]] bool MoveBestToFront(std::vector<Arrangement>& arrangements, uint32_t players,
+                                   const std::function<bool(const Arrangement&)>& joined);
 
 /// The start areas of players two and up, in the order of the players, from the best arrangement that FindArrangements
 /// gives for the start `first` of player one. `townOffsets` gives the place of the town of each player from the middle

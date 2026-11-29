@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <set>
@@ -963,4 +964,59 @@ TEST(LandgenPlayers, TheStartWithFewTreesGetsWoodsLikeTheWoodsOfTheRichestStart)
 	const float shift = (towns[1].x - towns[0].x) * k_MetresPerCorner;
 	EXPECT_FLOAT_EQ(trees[80].x, trees[0].x + shift);
 	EXPECT_FLOAT_EQ(trees[80].z, trees[0].z);
+}
+
+namespace
+{
+/// An arrangement of `count` starts. The first start has the x value `id`, so that a test can find the arrangement.
+players::Arrangement ArrangementOf(float id, size_t count, float off)
+{
+	std::vector<players::Start> starts(count, players::Start {.x = 0.0f, .z = 0.0f});
+	starts.front().x = id;
+	return {.starts = starts, .inReach = true, .off = off, .margin = 0.0f, .cost = 0.0f};
+}
+
+std::vector<float> IdsOf(std::span<const players::Arrangement> arrangements)
+{
+	std::vector<float> ids;
+	std::ranges::transform(arrangements, std::back_inserter(ids),
+	                       [](const players::Arrangement& a) { return a.starts.front().x; });
+	return ids;
+}
+} // namespace
+
+TEST(LandgenPlayers, TheFirstJoinedArrangementMovesBeforeTheArrangementsThatAPathDoesNotJoin)
+{
+	// The search gives the fairest arrangements first, but a path joins only the arrangements 3 and 4
+	std::vector<players::Arrangement> arrangements {ArrangementOf(1, 3, 0.0f), ArrangementOf(2, 3, 0.0f),
+	                                                ArrangementOf(3, 3, 0.0f), ArrangementOf(4, 3, 0.0f)};
+	std::vector<float> tested;
+	const auto joined = [&tested](const players::Arrangement& a) {
+		tested.push_back(a.starts.front().x);
+		return a.starts.front().x >= 3.0f;
+	};
+	EXPECT_TRUE(players::MoveBestToFront(arrangements, 3, joined));
+	EXPECT_EQ(IdsOf(arrangements), (std::vector<float> {3, 1, 2, 4}));
+	// The test stops at the first joined arrangement with all the starts
+	EXPECT_EQ(tested, (std::vector<float> {1, 2, 3}));
+}
+
+TEST(LandgenPlayers, AJoinedArrangementDoesNotComeBeforeAnArrangementWithMoreStarts)
+{
+	std::vector<players::Arrangement> arrangements {ArrangementOf(1, 2, 0.0f), ArrangementOf(2, 3, 0.0f),
+	                                                ArrangementOf(3, 3, 0.5f)};
+	const auto joined = [](const players::Arrangement& a) { return a.starts.front().x != 2.0f; };
+	// The arrangement 2 has all the starts and no path joins it. The arrangement 3 has all the starts and a path
+	// joins it. The arrangement 1 has fewer starts.
+	EXPECT_TRUE(players::MoveBestToFront(arrangements, 3, joined));
+	EXPECT_EQ(IdsOf(arrangements), (std::vector<float> {3, 1, 2}));
+}
+
+TEST(LandgenPlayers, TheOrderStaysWhenNoPathJoinsAnArrangement)
+{
+	std::vector<players::Arrangement> arrangements {ArrangementOf(1, 3, 0.0f), ArrangementOf(2, 3, 0.1f)};
+	EXPECT_FALSE(players::MoveBestToFront(arrangements, 3, [](const players::Arrangement&) { return false; }));
+	EXPECT_EQ(IdsOf(arrangements), (std::vector<float> {1, 2}));
+	std::vector<players::Arrangement> none;
+	EXPECT_FALSE(players::MoveBestToFront(none, 3, [](const players::Arrangement&) { return true; }));
 }
