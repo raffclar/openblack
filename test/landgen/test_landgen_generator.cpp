@@ -1293,6 +1293,42 @@ TEST(LandgenGenerator, TheFlatGroundOfEachNeutralTownKeepsOneHeight)
 	EXPECT_GT(towns, 0u);
 }
 
+TEST(LandgenGenerator, NoBigForestCoversABuildingOfATown)
+{
+	// On the lands of the story, the middle of a big forest is at least 48.4 m from each building
+	size_t forests = 0;
+	for (const uint64_t seed : {77ull, 99ull, 1234ull})
+	{
+		const auto land = Generate(SmallSettings(seed));
+		std::vector<const settlement::Town*> towns {&land.settlement.town};
+		for (const auto& other : land.otherPlayers)
+		{
+			towns.push_back(&other.town);
+		}
+		for (const auto& town : land.settlement.neutral)
+		{
+			towns.push_back(&town);
+		}
+		for (const auto& feature : land.features)
+		{
+			if (feature.kind != features::Kind::BigForest)
+			{
+				continue;
+			}
+			++forests;
+			for (const auto* town : towns)
+			{
+				for (const auto& building : town->buildings)
+				{
+					EXPECT_GE(std::hypot(feature.x - building.x, feature.z - building.z), 48.4f)
+					    << "seed " << seed << " big forest " << feature.x << ", " << feature.z;
+				}
+			}
+		}
+	}
+	EXPECT_GT(forests, 0u);
+}
+
 TEST(LandgenGenerator, NoTreeOrRockStandsOnTheWetSandOfALake)
 {
 	int beds = 0;
