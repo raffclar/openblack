@@ -1323,9 +1323,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto firstView = foresee(heights, {}, {}, {});
 	// The second search can give the same starts for two arrangements. Thus the list has more arrangements than tries.
 	const uint32_t tries = std::max(settings.players.tries, 1u);
+	const uint32_t mostTries = std::max(settings.players.mostTries, tries);
 	const auto arrangements = players::FindArrangements(
 	    heights, startSea, riverDistance, firsts, townOffsets, startGround(&firstParts, &firstView.lakes, &firstView.units),
-	    settings.players, static_cast<size_t>(tries) * k_ArrangementsForEachTry);
+	    settings.players, static_cast<size_t>(mostTries) * k_ArrangementsForEachTry);
 	clock.Done("start area");
 
 	// The stages after the search change the ground of the starts a little. Thus the generator makes the rest of the land
@@ -1338,7 +1339,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	std::vector<std::vector<players::Start>> tried;
 	for (const auto& arrangement : arrangements)
 	{
-		if (tried.size() == tries)
+		// The first tries always run. The later tries run only while no land is inside the ranges.
+		if (tried.size() == mostTries || (tried.size() >= tries && keptOff == 0.0f && kept.has_value()))
 		{
 			break;
 		}
