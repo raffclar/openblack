@@ -359,6 +359,10 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_creature_mind_file_body test_creature_mind_file_body.cpp
 )
+openblack_setup_and_add_test(
+  test_creature_mind_check test_creature_mind_check.cpp
+)
+target_link_libraries(test_creature_mind_check PRIVATE creaturemind)
 openblack_setup_and_add_test(test_file_dialog test_file_dialog.cpp)
 openblack_setup_and_add_test(
   test_creature_physiology test_creature_physiology.cpp

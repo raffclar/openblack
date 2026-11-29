@@ -362,6 +362,7 @@ add_subdirectory(apps/morphtool)
 add_subdirectory(apps/datatool)
 add_subdirectory(apps/binktool)
 add_subdirectory(apps/creaturemindtool)
+add_subdirectory(apps/creaturemindcheck)
 add_subdirectory(apps/lhvmtool)
 # The creature upload tool is for the desktop. It shows the dialog of the game's tool on Windows only.
 if (NOT ANDROID AND NOT EMSCRIPTEN)
