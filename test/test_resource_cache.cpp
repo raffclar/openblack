@@ -536,3 +536,33 @@ TEST(ResourceCache, AStreamedResourceAskedForFromOtherThreadsIsAskedOnce)
 	EXPECT_EQ(cache.StartLoads(queue, 1000), 0);
 	EXPECT_EQ(runs, 0);
 }
+
+TEST(ResourceCache, OnlyAFewStreamedResourcesLoadAtOneTime)
+{
+	FakeCache cache;
+	LoadQueue queue(0);
+	std::atomic<int> runs = 0;
+	constexpr entt::id_type k_Streamed = 10;
+	const auto streamedCount = static_cast<entt::id_type>(FakeCache::k_MostStreamedLoads + 2);
+	for (entt::id_type i = 0; i < streamedCount; ++i)
+	{
+		cache.Register(k_Streamed + i, Counted(static_cast<int>(i), runs), 10);
+		ASSERT_TRUE(cache.Stream(k_Streamed + i, std::make_shared<FakeResource>(-1)));
+	}
+	cache.Register(k_First, Counted(1, runs), 10);
+	for (entt::id_type i = 0; i < streamedCount; ++i)
+	{
+		static_cast<void>(cache.Find(k_Streamed + i));
+	}
+	cache.Prefetch(k_First);
+
+	// The streamed resources that wait for the site keep only some threads. The other resource does not wait for them.
+	EXPECT_EQ(cache.StartLoads(queue, 1000), 10 * (FakeCache::k_MostStreamedLoads + 1));
+	EXPECT_EQ(cache.StartLoads(queue, 1000), 0);
+	// When the threads end a streamed resource, the next one starts
+	EXPECT_EQ(cache.Handle(k_First)->value, 1);
+	EXPECT_EQ(cache.Collect(), 0);
+	cache.Load(k_Streamed, 0);
+	EXPECT_EQ(cache.Collect(), 0);
+	EXPECT_EQ(cache.StartLoads(queue, 1000), 10);
+}

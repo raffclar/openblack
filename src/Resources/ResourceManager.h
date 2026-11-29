@@ -212,8 +212,12 @@ public:
 	/// Lets a registered resource arrive after the time that it is first asked for. Until the loading threads load it,
 	/// each question gets the stand-in and asks the threads for it. A question never waits for it, and Load does. The
 	/// resource counts as held (see Hold), and LoadingCount does not count it. PrefetchAll asks for it after the other
-	/// resources. A cache with no loading threads never loads it. False when the id is not registered or is loaded
+	/// resources. At most k_MostStreamedLoads streamed resources load at one time. A cache with no loading threads never
+	/// loads it. False when the id is not registered or is loaded
 	/// already, or when the stand-in is null.
+	/// The most streamed resources (see Stream) that the loading threads load at one time
+	static constexpr size_t k_MostStreamedLoads = 2;
+
 	bool Stream(entt::id_type identifier, Pointer standIn)
 	{
 		const auto it = _deferred.find(identifier);
@@ -250,6 +254,9 @@ public:
 		_queue = &queue;
 		PrefetchAsked();
 		size_t started = 0;
+		auto streaming = static_cast<size_t>(std::ranges::count(_running, true, &Running::streamed));
+		// The resources that wait for a place, in their order
+		std::vector<entt::id_type> waiting;
 		size_t next = 0;
 		for (; next < _wanted.size() && (started == 0 || started < budget); ++next)
 		{
@@ -258,15 +265,25 @@ public:
 			{
 				continue;
 			}
+			// A streamed resource can wait for the site for a long time, and its thread can do nothing else. Thus only a
+			// few streamed resources load at one time, and the other threads stay for the other resources.
+			const bool streamed = it->second.standIn != nullptr;
+			if (streamed && streaming >= k_MostStreamedLoads)
+			{
+				waiting.push_back(it->first);
+				continue;
+			}
+			streaming += streamed ? 1 : 0;
 			auto job = std::make_shared<detail::LoadJob<ResourceType>>(std::move(it->second.load));
 			it->second.job = job;
 			const auto bytes = std::max<size_t>(it->second.bytes, 1);
-			_running.push_back({.identifier = it->first, .bytes = bytes, .streamed = it->second.standIn != nullptr});
+			_running.push_back({.identifier = it->first, .bytes = bytes, .streamed = streamed});
 			_runningBytes += bytes;
 			queue.Submit([job] { job->Run(); });
 			started += bytes;
 		}
 		_wanted.erase(_wanted.begin(), _wanted.begin() + static_cast<std::ptrdiff_t>(next));
+		_wanted.insert(_wanted.begin(), waiting.begin(), waiting.end());
 		return started;
 	}
 
