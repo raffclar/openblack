@@ -9,8 +9,11 @@
 
 #define LOCATOR_IMPLEMENTATIONS 1
 
+#include <chrono>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -26,6 +29,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/Implementations/SpellIconSystem.h"
 #include "ECS/Systems/MagicSystemInterface.h"
+#include "ECS/Systems/ParticleRuleSystemInterface.h"
 #include "ECS/Systems/PlaygroundTripSystemInterface.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -123,6 +127,73 @@ public:
 	/// The sites that gave a seed to a hand, in order, and the players whose hands took the seeds
 	std::vector<entt::entity> taken;
 	std::vector<PlayerNames> holders;
+};
+
+/// The rules of the particles for the test: they count the effects that start and the frame steps of the effects
+class CountingParticles final: public ParticleRuleSystemInterface
+{
+public:
+	int started {0};
+	int steps {0};
+
+	EffectId Start(std::string_view /*file*/, glm::vec3 /*origin*/, float /*magnitude*/, bool /*synced*/) override
+	{
+		return ++started;
+	}
+	EffectId Start(ParticleType /*type*/, glm::vec3 /*origin*/, float /*magnitude*/, bool /*synced*/) override
+	{
+		return ++started;
+	}
+	EffectId StartForSpell(ParticleType /*type*/, glm::vec3 /*origin*/, glm::vec3 /*direction*/, float /*magnitude*/,
+	                       particles::SpellSink& /*sink*/, bool /*synced*/) override
+	{
+		return k_NoEffect;
+	}
+	bool ProcessForSpell(EffectId /*id*/, const particles::ProcessInfo& /*info*/, float /*seconds*/) override { return false; }
+	bool ProcessByFrame(EffectId /*id*/, float /*seconds*/) override
+	{
+		++steps;
+		return true;
+	}
+	EffectId StartSpotVisual(SpotVisualType /*type*/, glm::vec3 /*position*/, std::optional<int> /*turns*/,
+	                         entt::entity /*owner*/, float /*magnitude*/, bool /*synced*/) override
+	{
+		return k_NoEffect;
+	}
+	EffectHandle Serve(const EffectRequest& /*request*/, EffectHandle /*handle*/) override { return k_NoEffectHandle; }
+	void Move(EffectHandle /*handle*/, glm::vec3 /*position*/) override {}
+	void Stop(EffectHandle /*handle*/) override {}
+	void Remove(EffectHandle /*handle*/) override {}
+	void RemoveOwnedBy(entt::entity /*owner*/) override {}
+	void SetMagnitude(EffectHandle /*handle*/, float /*magnitude*/) override {}
+	void SetAlpha(EffectHandle /*handle*/, float /*alpha*/) override {}
+	void SetProcessInfo(EffectHandle /*handle*/, const particles::ProcessInfo& /*info*/) override {}
+	void SetEnabled(EffectHandle /*handle*/, bool /*enabled*/) override {}
+	void SetOrigin(EffectId /*id*/, glm::vec3 /*origin*/) override {}
+	void SetPlayer(EffectId /*id*/, int /*player*/) override {}
+	void SetDrawPath(EffectId /*id*/, particles::draw::DrawPath /*path*/) override {}
+	void SetDrawOffset(EffectId /*id*/, glm::vec3 /*offset*/) override {}
+	void SetLiveHand(EffectId /*id*/, glm::vec3 /*hand*/) override {}
+	void SetInTemple(EffectId /*id*/) override {}
+	[[nodiscard]] std::shared_ptr<particles::ShieldSphere> FindShield(glm::vec3 /*point*/, float /*margin*/) const override
+	{
+		return nullptr;
+	}
+	[[nodiscard]] size_t GetSoundCount() const override { return 0; }
+	void AddTarget(EffectId /*id*/, entt::entity /*target*/) override {}
+	void AddGestureTrail(std::shared_ptr<particles::GestureTrail> /*trail*/) override {}
+	void UpdateFrame(float /*gameSeconds*/, const HandFrame& /*hand*/) override {}
+	void CloseDown(EffectId /*id*/) override {}
+	void Delete(EffectId /*id*/) override {}
+	[[nodiscard]] bool IsRunning(EffectId id) const override { return id != k_NoEffect && id <= started; }
+	[[nodiscard]] particles::Effect* Find(EffectId /*id*/) override { return nullptr; }
+	void ProcessTurn() override {}
+	void Reset() override {}
+	void SetFreshIdsAtNextReset() override {}
+	[[nodiscard]] std::vector<EffectInfo> GetEffects() const override { return {}; }
+	[[nodiscard]] std::vector<std::string> GetFileNames() const override { return {}; }
+	void SetPaused(bool /*paused*/) override {}
+	[[nodiscard]] bool IsPaused() const override { return false; }
 };
 
 /// The trip to the Gods' Playground, with every player's influence on the whole land or not
@@ -890,4 +961,54 @@ TEST_F(SpellIconSystemTest, AGoneThingWithoutHandsLosesNothing)
 	_system.CentreRemoved(entt::null);
 
 	EXPECT_TRUE(registry.Valid(heal));
+}
+
+/// The icons of the worship sites show the effects of the holders of their seeds. The icon of the test is not on the
+/// screen, so its seed does not turn and its effect does not take a frame step.
+class HolderEffectTest: public GodChargeTest
+{
+protected:
+	void SetUp() override
+	{
+		GodChargeTest::SetUp();
+		// The locator keeps its own copy of the tables, so the copy is made again
+		_info->spellSeed.at(static_cast<size_t>(SpellSeedType::Heal)).holderParticle = ParticleType::HealOnHolder;
+		Locator::infoConstants::reset();
+		Locator::infoConstants::emplace(*_info);
+		_particles = &static_cast<CountingParticles&>(Locator::particleRuleSystem::emplace<CountingParticles>());
+		const auto icon = IdleIcon(PlayerNames::PLAYER_ONE, 0.0f);
+		Entities().Assign<IconSeed>(icon, IconSeed {.seed = SpellSeedType::Heal, .spin = 0.5f});
+		_icon = icon;
+	}
+	void TearDown() override
+	{
+		Locator::particleRuleSystem::reset();
+		GodChargeTest::TearDown();
+	}
+
+	CountingParticles* _particles {nullptr};
+	entt::entity _icon {entt::null};
+};
+
+// A computer that shows the world starts the effect of the holder of each seed, also before a frame draws the icon
+TEST_F(HolderEffectTest, AComputerThatShowsTheWorldStartsTheEffectOfTheHolder)
+{
+	_system.UpdateHolderEffects(std::chrono::milliseconds(100), std::chrono::milliseconds(100), true, true);
+	_system.UpdateHolderEffects(std::chrono::milliseconds(100), std::chrono::milliseconds(100), true, true);
+
+	EXPECT_EQ(_particles->started, 1);
+	EXPECT_EQ(_particles->steps, 0);
+	EXPECT_FLOAT_EQ(Entities().Get<IconSeed>(_icon).spin, 0.5f);
+}
+
+// A dedicated server does not show the world: it starts no effect of a holder, and the seeds turn as before
+TEST_F(HolderEffectTest, AComputerThatDoesNotShowTheWorldStartsNoEffectOfAHolder)
+{
+	_system.UpdateHolderEffects(std::chrono::milliseconds(100), std::chrono::milliseconds(100), true, false);
+	_system.UpdateHolderEffects(std::chrono::milliseconds(100), std::chrono::milliseconds(100), true, false);
+
+	EXPECT_EQ(_particles->started, 0);
+	EXPECT_EQ(_particles->steps, 0);
+	EXPECT_FLOAT_EQ(Entities().Get<IconSeed>(_icon).spin, 0.5f);
+	EXPECT_FALSE(_system.FindHolderTarget(_icon).has_value());
 }

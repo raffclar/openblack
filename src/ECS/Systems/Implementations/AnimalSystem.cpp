@@ -2816,7 +2816,7 @@ void AnimalSystem::ShowTurnEnd()
 	});
 }
 
-void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFraction)
+void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFraction, bool shown)
 {
 	auto& registry = EntityRegistry();
 	const auto elapsed = static_cast<uint32_t>(frameGameTime.count());
@@ -2849,7 +2849,8 @@ void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFra
 	});
 
 	// Then the threads pose the animals. The frame writes only the drawn place, the tilt, the clip and the pose of each
-	// animal. The turns go by the Transform.
+	// animal. The turns go by the Transform. A computer that does not show the world does not find the drawn place and
+	// the pose, which the next frame finds again. The tilt and the clip continue, because a world state keeps them.
 	const auto poseOne = [&](size_t index, size_t /*lane*/) {
 		auto& job = _poseJobs[index];
 		auto& animal = *job.animal;
@@ -2859,26 +2860,30 @@ void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFra
 		animal.drawn.reset();
 		if (!stores.AnyOf<CarriedByTornado, InHand, HeldByCreature, InPhysics>(job.entity))
 		{
-			// Drawn between its last two turns, tilted as far as its bank has glided
-			const auto between = animals::DrawnAt(animal.previousPosition, animal.position, animal.previousHeading,
-			                                      animal.heading, turnFraction);
+			// The bank continues to glide where the world is not shown, because a world state keeps it
 			const float bank = animal.bank.Step(elapsedSeconds);
-			auto rotation = animals::Orientation(between.heading, bank);
-			// An animal on the land leans to its slope: each of its x and z axes lifts or drops to the land at its end
-			if (!(animal.height > animals::k_HighestToFollowSlope) && land != nullptr)
+			if (shown)
 			{
-				const auto turned = animals::Orientation(between.heading, 0.0f);
-				const float scale = transform.scale.x;
-				const auto& at = between.position;
-				const auto landAt = [&](const glm::vec3& axis) {
-					return land->GetAltitude(animals::SlopeSampleUnit(at.x + (axis.x * scale)),
-					                         animals::SlopeSampleUnit(at.z + (axis.z * scale)));
-				};
-				const float alongX = animals::SlopeLift(landAt(turned[0]), at.y);
-				const float alongZ = animals::SlopeLift(landAt(turned[2]), at.y);
-				rotation = turned * animals::SlopeLean(alongX, alongZ) * glm::mat3(portable_math::EulerAngleZ(bank));
+				// Drawn between its last two turns, tilted as far as its bank has glided
+				const auto between = animals::DrawnAt(animal.previousPosition, animal.position, animal.previousHeading,
+				                                      animal.heading, turnFraction);
+				auto rotation = animals::Orientation(between.heading, bank);
+				// An animal on the land leans to its slope: each of its x and z axes lifts or drops to the land at its end
+				if (!(animal.height > animals::k_HighestToFollowSlope) && land != nullptr)
+				{
+					const auto turned = animals::Orientation(between.heading, 0.0f);
+					const float scale = transform.scale.x;
+					const auto& at = between.position;
+					const auto landAt = [&](const glm::vec3& axis) {
+						return land->GetAltitude(animals::SlopeSampleUnit(at.x + (axis.x * scale)),
+						                         animals::SlopeSampleUnit(at.z + (axis.z * scale)));
+					};
+					const float alongX = animals::SlopeLift(landAt(turned[0]), at.y);
+					const float alongZ = animals::SlopeLift(landAt(turned[2]), at.y);
+					rotation = turned * animals::SlopeLean(alongX, alongZ) * glm::mat3(portable_math::EulerAngleZ(bank));
+				}
+				animal.drawn = Animal::DrawnPlace {.position = between.position, .rotation = rotation};
 			}
-			animal.drawn = Animal::DrawnPlace {.position = between.position, .rotation = rotation};
 		}
 		if (job.clip == nullptr || job.model == nullptr)
 		{
@@ -2902,11 +2907,15 @@ void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFra
 		const auto played = carried.played;
 		animal.groundCarry = carried.carry;
 		// The sounds on the frames that the clip passes play from the animal after all the jobs
-		job.sound = true;
+		job.sound = shown;
 		job.soundPlace = animal.clipPlace;
 		job.soundPlayed = static_cast<uint32_t>(std::max(played, 0));
 		job.soundAt = animal.drawn.has_value() ? animal.drawn->position : transform.position;
 		animal.clipPlace = animals::AdvanceClip(timing, animal.clipPlace, played);
+		if (!shown)
+		{
+			return;
+		}
 
 		// A wolf fades out of sight as it goes; the doves and bats stay whole until they go
 		auto& pose = *job.pose;

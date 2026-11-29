@@ -219,9 +219,9 @@ void PlayFrameEffects(FrameViewInterface& view)
 	{
 		// The animals are drawn between their last two turns, their models posed by their clips
 		auto animals = profiler.BeginScoped(Profiler::Stage::AnimalsUpdate);
-		Locator::animalSystem::value().Update(clock.GetFrameGameTime(), clock.GetTurnFraction());
+		Locator::animalSystem::value().Update(clock.GetFrameGameTime(), clock.GetTurnFraction(), view.ShowsWorld());
 		// The clips the villagers' states play go on, and the sounds of their frames play
-		Locator::livingActionSystem::value().UpdatePoses(clock.GetFrameGameTime(), clock.GetTurnFraction());
+		Locator::livingActionSystem::value().UpdatePoses(clock.GetFrameGameTime(), clock.GetTurnFraction(), view.ShowsWorld());
 		// The sharks swim between their last two turns and leave their wakes
 		Locator::sharkSystem::value().Update(gameTime, clock.GetTurnFraction());
 		// The opening's light falls and its hand lifts the boy and sets him down, by the frame's game time
@@ -298,16 +298,25 @@ void PlayFrameEffects(FrameViewInterface& view)
 	{
 		Locator::worshipSiteSystem::value().UpdateFrame(clock.GetFrameGameTime(), clock.GetFrameRealTime(), LandDrawn());
 	}
-	// The icons at the worship sites show their charge: a ring of light, a shine and, while they charge, a pulse
+	// The icons at the worship sites show their charge: a ring of light, a shine and, while they charge, a pulse. Only a
+	// computer that shows the world shows the charge. No turn and no world state reads it.
 	if (Locator::spellIconSystem::has_value())
 	{
-		Locator::spellIconSystem::value().UpdateChargeLooks(static_cast<int32_t>(clock.GetFrameGameTime().count()),
-		                                                    LandDrawn());
+		if (view.ShowsWorld())
+		{
+			Locator::spellIconSystem::value().UpdateChargeLooks(static_cast<int32_t>(clock.GetFrameGameTime().count()),
+			                                                    LandDrawn());
+		}
 		// The seeds over the stone hands of the village centres show the effects of their holders
-		Locator::spellIconSystem::value().UpdateHolderEffects(clock.GetFrameRealTime(), clock.GetFrameGameTime(), LandDrawn());
+		Locator::spellIconSystem::value().UpdateHolderEffects(clock.GetFrameRealTime(), clock.GetFrameGameTime(), LandDrawn(),
+		                                                      view.ShowsWorld());
 	}
-	// The players' symbols of belief over the village centres move on
-	Locator::townSystem::value().UpdateFrame(clock.GetFrameRealTime(), LandDrawn());
+	// The players' symbols of belief over the village centres move on. Only a computer that shows the world has the
+	// symbols. They are effects of each computer, and the world state of a server does not keep these effects.
+	if (view.ShowsWorld())
+	{
+		Locator::townSystem::value().UpdateFrame(clock.GetFrameRealTime(), LandDrawn());
+	}
 	Locator::fieldSystem::value().Update(gameTime);
 	// The shoals near the camera swim, and dart from what scared them
 	Locator::fishFarmSystem::value().Update(std::chrono::duration<float>(gameTime).count(),

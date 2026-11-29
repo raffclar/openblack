@@ -184,9 +184,10 @@ public:
 	virtual void UpdateChargeLooks(int32_t /*gameMilliseconds*/, bool /*landDrawn*/) {}
 	/// Once a frame: the stone hands of the village centres and the icons at the worship sites show the effect of the
 	/// holder of their seeds, and their seeds turn. The effect of an icon shows and continues, and its seed turns, by the
-	/// game time of the frame, only in a frame that draws the icon on the screen.
+	/// game time of the frame, only in a frame that draws the icon on the screen. Only a computer that shows the world
+	/// (shown) has the effects. The seeds turn on each computer.
 	virtual void UpdateHolderEffects(std::chrono::milliseconds /*frameRealTime*/, std::chrono::milliseconds /*frameGameTime*/,
-	                                 bool /*landDrawn*/)
+	                                 bool /*landDrawn*/, bool /*shown*/)
 	{
 	}
 	/// Once a frame, after the frame shades the land and before it collects the particles: the effect over each stone hand
