@@ -790,6 +790,20 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "editor.generated_egyptian_ring_village",
+	    .name = "The Egyptian ring villages of a generated land",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the land of seed 42 and the game loads it. Fly to "
+	                   "the two Egyptian towns, about 610 m and 1050 m from the town of the player.",
+	    .expected = "In each of the two towns, the creche and the houses stand in a ring round an Egyptian needle, and "
+	                "each door points to the needle. The town centre and the storage pit stand outside the ring and "
+	                "face the needle. The fields, the workshop and the planned houses are outside the ring.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 42}},
+	});
+
+	all.push_back({
 	    .id = "editor.animals",
 	    .name = "Every animal of the palette",
 	    .facet = Facet::Editor,

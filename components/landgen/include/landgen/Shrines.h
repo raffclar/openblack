@@ -26,6 +26,7 @@ namespace openblack::landgen::shrines
 /// The game's numbers of the features of the shrines
 constexpr uint8_t k_AztecStatueFeature = 1;
 constexpr uint8_t k_AztecSunTempleFeature = 2;
+constexpr uint8_t k_EgyptianNeedleFeature = 4;
 constexpr uint8_t k_TibetanLargePillarFeature = 8;
 
 /// The shrines of the lands of the story that the generator copies
@@ -52,6 +53,9 @@ enum class Stamp : uint8_t
 	/// The idol in the middle of a Tibetan ring village: the large Tibetan pillar of the shrine on the summit of the third
 	/// land
 	TibetanRingIdol,
+	/// The idol in the middle of an Egyptian ring village: the Egyptian needle, which no land of the story uses at this
+	/// size
+	EgyptianRingIdol,
 };
 
 /// A shrine on the land: its stamp, and its middle or the building that it stands at, in metres
