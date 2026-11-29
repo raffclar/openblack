@@ -295,6 +295,9 @@ constexpr float k_BigForestSteepest = 1.2527f;
 constexpr float k_BigForestNearestSea = 80.0f;
 constexpr float k_BigForestNearestTown = 84.0f;
 constexpr float k_BigForestGap = 55.0f;
+/// On the lands of the story, the middle of a big forest is at least this far from a building, in metres (Land 3). The
+/// circle of the big forest never covers a building.
+constexpr float k_BigForestNearestBuilding = 48.4f;
 /// The lands of the story have 64 big forests on 18.5 km2 of land. A generated land has the same number for each
 /// square kilometre of its land, on the ground that suits a big forest. Thus a land with less of this ground has its
 /// big forests closer together, as the stands of a biome (StandFill).
@@ -887,6 +890,16 @@ void PlaceBigForests(Placement& placement, uint64_t seed, const Settings& settin
 			const auto spot = placement.SpotAt(x, z);
 			if (spot.height < k_BigForestLowest || spot.height > k_BigForestHighest || spot.slope > k_BigForestSteepest ||
 			    spot.sea < k_BigForestNearestSea || spot.town < k_BigForestNearestTown)
+			{
+				continue;
+			}
+			constexpr float k_Nearest = k_BigForestNearestBuilding / k_MetresPerCorner;
+			const bool nearBuilding = std::ranges::any_of(placement.GroundOf().buildings, [x, z](const Clearing& building) {
+				const float dx = building.x - x;
+				const float dz = building.z - z;
+				return (dx * dx) + (dz * dz) < k_Nearest * k_Nearest;
+			});
+			if (nearBuilding)
 			{
 				continue;
 			}

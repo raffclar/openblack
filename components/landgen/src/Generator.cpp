@@ -1056,6 +1056,23 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		towns.push_back({.x = other.x, .z = other.z, .radius = startSettings.blendRadius});
 	}
+	// No big forest covers a building of a town: the towns of the players and the neutral towns
+	std::vector<features::Clearing> buildings;
+	const auto addBuildings = [&buildings](const settlement::Town& town) {
+		for (const auto& building : town.buildings)
+		{
+			buildings.push_back({.x = building.x / k_MetresPerCorner, .z = building.z / k_MetresPerCorner, .radius = 0.0f});
+		}
+	};
+	addBuildings(land.settlement.town);
+	for (const auto& other : land.otherPlayers)
+	{
+		addBuildings(other.town);
+	}
+	for (const auto& town : land.settlement.neutral)
+	{
+		addBuildings(town);
+	}
 	land.features = features::Place({.biomes = land.biomes,
 	                                 .heights = heights,
 	                                 .seaDistance = seaDistance,
@@ -1065,6 +1082,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	                                 .townZ = land.start.z,
 	                                 .rivers = &rivers,
 	                                 .towns = towns,
+	                                 .buildings = buildings,
 	                                 .curve = land.heightCurve},
 	                                seed, settings.features);
 	// The trees on the banks of the streams, which stand nearer the water than the other trees. No bank tree stands on a
