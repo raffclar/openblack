@@ -107,6 +107,9 @@ public:
 		std::string registerPage;
 		/// The address of the account page of the lobby's site, where the player adds an email address
 		std::string accountPage;
+		/// The address of the page of the site where the desktop game gets the new version. The service gives its own
+		/// address with the refusal. Empty: Yes in the box opens no page when the service gives none.
+		std::string downloadPage;
 		/// The name of the internet connection in the connections' list: the lobby's host
 		std::u16string internetName;
 		/// The name of the player's profile, which the player has on the LAN
@@ -407,6 +410,11 @@ private:
 	/// The box for a problem of a call of the lobby sessions
 	void ShowLobbyProblem(const ecs::systems::LobbyError& error);
 	void ShowLobbyNotice(std::u16string text);
+	/// The box for a refusal for the version. The desktop game asks to open the page of the download, and the web
+	/// page tells the player to load it again.
+	void ShowVersionBox(const lobby_screens::VersionNeed& need);
+	/// The question that offers the page of the download. An empty page is the page of the site.
+	void ShowDownloadQuestion(std::string text, std::string_view page);
 	/// The desktop game or the web page
 	[[nodiscard]] lobby_api::ClientKind ClientKind() const noexcept;
 	/// The build id that this game gives in its joins
@@ -509,8 +517,11 @@ private:
 		Create,
 		Kick,
 		Ban,
+		OpenDownload,
 	};
 	LobbyQuestionKind _lobbyQuestion {LobbyQuestionKind::None};
+	/// The page that Yes opens in an OpenDownload question
+	std::string _downloadPage;
 	/// The account that a Kick or a Ban question names
 	int64_t _questionAccount {0};
 	/// The session that a LobbyPassword box joins
