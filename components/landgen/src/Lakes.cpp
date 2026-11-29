@@ -122,22 +122,14 @@ void FillCandidate(Candidate& lake, const Grid<float>& heights, const Settings& 
 /// Lowers the level of a lake until its water and its shore cover no corner in a dry circle. A corner of the shore is
 /// less than shoreReach above the level, so the level goes to shoreReach and the freeboard under the lowest such corner.
 /// When the lower lake has fewer corners than a lake needs, or is not deep enough, the lake becomes dry.
-void KeepDry(Candidate& lake, const Grid<float>& heights, std::span<const Keep> dry, const Settings& settings,
+void KeepDry(Candidate& lake, const Grid<float>& heights, std::span<const uint8_t> dry, const Settings& settings,
              std::vector<int32_t>& mark, int32_t& stamp)
 {
 	if (dry.empty() || lake.dry)
 	{
 		return;
 	}
-	const auto inDry = [&](uint32_t corner) {
-		const auto x = static_cast<float>(heights.XOf(corner));
-		const auto z = static_cast<float>(heights.ZOf(corner));
-		return std::ranges::any_of(dry, [x, z](const Keep& keep) {
-			const float dx = x - keep.x;
-			const float dz = z - keep.z;
-			return (dx * dx) + (dz * dz) <= keep.radius * keep.radius;
-		});
-	};
+	const auto inDry = [dry](uint32_t corner) { return dry[corner] != 0; };
 	bool lowered = false;
 	for (bool again = true; again;)
 	{
@@ -273,6 +265,36 @@ bool RimIsAWall(const Candidate& lake, const Grid<float>& heights, float seaLeve
 	return false;
 }
 
+/// The corners in the dry circles: 1 for each corner in a circle. With no circle, the result is empty.
+std::vector<uint8_t> DryCorners(const Grid<float>& heights, std::span<const Keep> dry)
+{
+	if (dry.empty())
+	{
+		return {};
+	}
+	std::vector<uint8_t> corners(heights.values.size(), 0);
+	for (const auto& keep : dry)
+	{
+		const auto lowX = std::max(static_cast<int>(std::floor(keep.x - keep.radius)), 0);
+		const auto highX = std::min(static_cast<int>(std::ceil(keep.x + keep.radius)), heights.side - 1);
+		const auto lowZ = std::max(static_cast<int>(std::floor(keep.z - keep.radius)), 0);
+		const auto highZ = std::min(static_cast<int>(std::ceil(keep.z + keep.radius)), heights.side - 1);
+		for (int x = lowX; x <= highX; ++x)
+		{
+			for (int z = lowZ; z <= highZ; ++z)
+			{
+				const float dx = static_cast<float>(x) - keep.x;
+				const float dz = static_cast<float>(z) - keep.z;
+				if ((dx * dx) + (dz * dz) <= keep.radius * keep.radius)
+				{
+					corners[heights.Index(x, z)] = 1;
+				}
+			}
+		}
+	}
+	return corners;
+}
+
 size_t Root(std::vector<size_t>& parents, size_t index)
 {
 	while (parents[index] != index)
@@ -337,6 +359,7 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 	// is the lower level, where the water of the two spills over, and the bed of the higher lake goes down under it.
 	std::vector<int32_t> mark(count, -1);
 	std::vector<int32_t> owner(count, -1);
+	const auto dryCorners = DryCorners(heights, dry);
 	int32_t stamp = 0;
 	RimMarks rimMarks {.water = std::vector<int32_t>(count, -1),
 	                   .rim = std::vector<int32_t>(count, -1),
@@ -350,7 +373,7 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 		{
 			const bool wasDry = candidate.dry;
 			FillCandidate(candidate, heights, settings, mark, stamp++);
-			KeepDry(candidate, heights, dry, settings, mark, stamp);
+			KeepDry(candidate, heights, dryCorners, settings, mark, stamp);
 			// A basin in a wall of rock stays dry, as the lakes of the vanilla lands lie in low ground
 			if (!candidate.dry && RimIsAWall(candidate, heights, seaLevel, settings, rimMarks))
 			{

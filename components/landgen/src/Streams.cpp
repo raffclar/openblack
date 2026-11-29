@@ -159,8 +159,32 @@ bool NearStream(const Grid<uint8_t>& kept, uint32_t corner, int gap)
 	return false;
 }
 
-/// The points of a stream: one at each corner, moved by the seed from the middle of the corner. The last point stays at
-/// its corner, so that a stream that joins another meets it.
+/// The place of a corner of a line in corners, without the move of the seed: the corner itself at the two ends, and
+/// between them the mean of the corner (half) and of the corners before and after it (a quarter each)
+hydrology::Point LinePoint(std::span<const uint32_t> corners, size_t i, int side)
+{
+	const auto at = [&](size_t j) {
+		const auto corner = static_cast<int>(corners[j]);
+		const int x = corner / side;
+		const int z = corner - (x * side);
+		return hydrology::Point {.x = static_cast<float>(x), .z = static_cast<float>(z)};
+	};
+	auto point = at(i);
+	if (i > 0 && i + 1 < corners.size())
+	{
+		const auto before = at(i - 1);
+		const auto after = at(i + 1);
+		point.x = (0.5f * point.x) + (0.25f * (before.x + after.x));
+		point.z = (0.5f * point.z) + (0.25f * (before.z + after.z));
+	}
+	return point;
+}
+
+/// The points of a stream: one for each corner. The water goes from a corner to one of the eight corners round it, so
+/// a line through the corners has steps. The lines of the streams of the story have no such steps. Thus each point
+/// between the ends is the mean of its corner (half) and of the corners before and after it (a quarter each). Then the
+/// seed moves it a little. The first point stays at the source, and the last point stays at its corner, so that a
+/// stream that joins another meets it.
 std::vector<hydrology::Point> PointsOf(const hydrology::River& river, const Grid<uint8_t>& water, uint64_t seed, float wander)
 {
 	std::vector<hydrology::Point> points;
@@ -170,8 +194,9 @@ std::vector<hydrology::Point> PointsOf(const hydrology::River& river, const Grid
 		const auto corner = river.corners[i];
 		const int x = water.XOf(corner);
 		const int z = water.ZOf(corner);
-		auto px = static_cast<float>(x);
-		auto pz = static_cast<float>(z);
+		const auto line = LinePoint(river.corners, i, water.side);
+		auto px = line.x;
+		auto pz = line.z;
 		if (i + 1 < river.corners.size())
 		{
 			Random random(Hash(seed, x, z));
@@ -264,13 +289,9 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		paths.push_back(std::move(path));
 	}
 
-	// The height units of a corner that the game draws, and the length of a step from one corner to the next in metres
+	// The height units of a corner that the game draws, in metres
 	const auto drawnMetres = [&](uint32_t corner) {
 		return curve.UnitsOf(std::max(heights.values[corner], 0.0f)) * k_MetresPerAltitude;
-	};
-	const auto stepMetres = [&](uint32_t from, uint32_t to) {
-		const bool diagonal = heights.XOf(from) != heights.XOf(to) && heights.ZOf(from) != heights.ZOf(to);
-		return diagonal ? k_MetresPerCorner * std::numbers::sqrt2_v<float> : k_MetresPerCorner;
 	};
 
 	// The streams that stay. Each stream has a place in the spread of the sources, of the slopes and of the lengths of
@@ -324,10 +345,23 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			{
 				continue;
 			}
+			// The length of the line of the stream, as its points give it
+			const std::span<const uint32_t> kept(corners.data(), length);
 			float metres = 0.0f;
+			float lowest = drawnMetres(corners.front());
+			float rise = 0.0f;
 			for (size_t i = 1; i < length; ++i)
 			{
-				metres += stepMetres(corners[i - 1], corners[i]);
+				const auto from = LinePoint(kept, i - 1, heights.side);
+				const auto to = LinePoint(kept, i, heights.side);
+				metres += std::hypot(to.x - from.x, to.z - from.z) * k_MetresPerCorner;
+				const float ground = drawnMetres(corners[i]);
+				lowest = std::min(lowest, ground);
+				rise = std::max(rise, ground - lowest);
+			}
+			if (rise > settings.highestRise)
+			{
+				continue;
 			}
 			const float source = heights.values[corners.front()] * k_MetresPerAltitude;
 			const float slope = (drawnMetres(corners.front()) - drawnMetres(corners[length - 1])) / metres * 100.0f;
@@ -387,6 +421,31 @@ std::span<const float, 7> streams::SourceSpread()
 std::span<const float, 7> streams::SlopeSpread()
 {
 	return k_Slopes;
+}
+
+void streams::StartAtHighest(std::vector<hydrology::River>& streams, const Grid<float>& heights)
+{
+	for (auto& stream : streams)
+	{
+		if (stream.corners.size() <= 2)
+		{
+			continue;
+		}
+		const auto last = stream.corners.end() - 2;
+		const auto highest = std::max_element(stream.corners.begin(), last + 1, [&heights](uint32_t a, uint32_t b) {
+			return heights.values[a] < heights.values[b];
+		});
+		const auto cut = highest - stream.corners.begin();
+		if (cut == 0)
+		{
+			continue;
+		}
+		stream.corners.erase(stream.corners.begin(), highest);
+		if (stream.points.size() > static_cast<size_t>(cut))
+		{
+			stream.points.erase(stream.points.begin(), stream.points.begin() + cut);
+		}
+	}
 }
 
 bool streams::Reaches(const hydrology::River& river, std::span<const hydrology::River> rivers, const Grid<uint8_t>& water)
