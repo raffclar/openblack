@@ -297,8 +297,9 @@ std::vector<River> hydrology::TraceRivers(const Drainage& drainage, const Grid<f
 
 namespace
 {
-/// Cuts the bed of each river and slopes its banks. A deep cut goes the depth of the water below the ground. A cut
-/// that is not deep only lowers each corner of the bed to the lowest bed higher up.
+/// Cuts the bed of each river and slopes its banks. A deep cut goes the depth of the water below the ground, and all
+/// the banks slope up from the bed. A cut that is not deep only lowers each corner of the bed to the lowest bed higher
+/// up, and only the banks of the lowered corners slope up from the bed.
 void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow, const RiverSettings& settings,
              bool deep)
 {
@@ -311,6 +312,7 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 	};
 	std::vector<float> beds;
 	std::vector<float> depths;
+	std::vector<uint8_t> lowered;
 	std::vector<Bank> banks;
 	for (const auto& river : rivers)
 	{
@@ -321,6 +323,7 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 		// The bed of each corner, from the source down
 		beds.clear();
 		depths.clear();
+		lowered.clear();
 		float bed = heights.values[river.corners.front()];
 		for (const auto corner : river.corners)
 		{
@@ -336,6 +339,7 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 			bed = target;
 			beds.push_back(bed);
 			depths.push_back(depth);
+			lowered.push_back(deep || target < original ? 1 : 0);
 		}
 
 		// The banks slope up from the nearest corner of the bed, two corners out. Thus the bed lower down does not cut
@@ -343,6 +347,11 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 		banks.clear();
 		for (size_t i = 0; i < river.corners.size(); ++i)
 		{
+			if (lowered[i] == 0)
+			{
+				heights.values[river.corners[i]] = beds[i];
+				continue;
+			}
 			const int x = heights.XOf(river.corners[i]);
 			const int z = heights.ZOf(river.corners[i]);
 			for (int dx = -2; dx <= 2; ++dx)

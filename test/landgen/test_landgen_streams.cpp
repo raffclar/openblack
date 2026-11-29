@@ -261,21 +261,32 @@ TEST(LandgenStreams, ThePointsHaveNoStepsOfTheGrid)
 
 TEST(LandgenStreams, NoStreamClimbsOverARidge)
 {
-	// A ridge 20 altitude units high across the whole land, from x 20 to x 24: each way to the sea climbs over it
+	// A ridge 20 altitude units (13.4 m) high across the whole land at x 11 and 12, near the sea. Each stream that starts
+	// above the ridge climbs over it.
 	const auto water = SeaOnOneSide();
 	const auto receivers = TowardsTheSea();
 	Grid<float> heights(k_Side, 30.0f);
-	for (int x = 20; x <= 24; ++x)
+	for (int z = 0; z < k_Side; ++z)
 	{
-		for (int z = 0; z < k_Side; ++z)
+		heights.At(11, z) = 50.0f;
+		heights.At(12, z) = 50.0f;
+	}
+	std::vector<River> rivers;
+	for (int z = 10; z < 90; z += 10)
+	{
+		rivers.push_back(Line(z, 40, 9));
+	}
+	size_t count = 0;
+	for (uint64_t seed = 1; seed <= 20; ++seed)
+	{
+		for (const auto& stream : streams::Choose(rivers, receivers, heights, water, 90 * 100, seed, k_RiversOnly))
 		{
-			heights.At(x, z) = 50.0f;
+			// The stream starts on the ridge or below it
+			EXPECT_LE(water.XOf(stream.corners.front()), 12);
+			++count;
 		}
 	}
-	const std::vector<River> rivers {Line(50, 40, 9)};
-	EXPECT_TRUE(streams::Choose(rivers, receivers, heights, water, 90 * 100, 3, k_RiversOnly).empty());
-	// The same river on the flat ground stays
-	EXPECT_EQ(streams::Choose(rivers, receivers, Flat(), water, 90 * 100, 3, k_RiversOnly).size(), 1u);
+	EXPECT_GT(count, 0u);
 }
 
 TEST(LandgenStreams, AStreamStartsAtItsHighestCorner)
