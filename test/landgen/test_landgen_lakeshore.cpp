@@ -180,18 +180,58 @@ TEST(LandgenLakeShore, AWallRoundALakeGetsTheShoreStepsOfTheSea)
 	// A lake at 59.75 with its shore at 60, in a wall 30 altitudes over the shore
 	Fake fake(90.0f);
 	std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 59.75f)};
-	const auto lowered = lakeshore::ShoreSteps(fake.altitudes, lakes, {}, {.freeboard = 0.25f, .rise = 28.0f});
+	const auto lowered = lakeshore::ShoreSteps(fake.altitudes, lakes, {}, {.freeboard = 0.25f, .steepest = 139.0f});
 	EXPECT_FALSE(lowered.empty());
 	// The first three corners are at the shore, the fourth is one altitude over it
 	EXPECT_FLOAT_EQ(fake.altitudes.At(21, 17), 60.0f);
 	EXPECT_FLOAT_EQ(fake.altitudes.At(22, 17), 60.0f);
 	EXPECT_FLOAT_EQ(fake.altitudes.At(23, 17), 60.2f);
 	EXPECT_FLOAT_EQ(fake.altitudes.At(24, 17), 61.0f);
-	// Behind the steps the wall rises by the rise of the settings for each corner, to the old ground
-	EXPECT_FLOAT_EQ(fake.altitudes.At(25, 17), 89.0f);
+	// The wall behind the steps keeps its height
+	EXPECT_FLOAT_EQ(fake.altitudes.At(25, 17), 90.0f);
 	EXPECT_FLOAT_EQ(fake.altitudes.At(26, 17), 90.0f);
 	// The corners of the lake do not change
 	EXPECT_FLOAT_EQ(fake.altitudes.At(17, 17), 58.75f);
+}
+
+TEST(LandgenLakeShore, TheShoreStepsDoNotChangeAFaceThatIsInTheLimit)
+{
+	// A lake at 59.75 at the foot of a slope that rises 10 altitudes for each corner, with a limit of 50
+	Fake fake(60.0f);
+	std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 59.75f)};
+	for (int x = 21; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			fake.altitudes.At(x, z) = 60.0f + (10.0f * static_cast<float>(x - 20));
+		}
+	}
+	const auto lowered = lakeshore::ShoreSteps(fake.altitudes, lakes, {}, {.steepest = 50.0f});
+	EXPECT_FALSE(lowered.empty());
+	EXPECT_FLOAT_EQ(fake.altitudes.At(23, 17), 60.2f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(24, 17), 61.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(25, 17), 110.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(30, 17), 160.0f);
+	// No corner more than four corners from the water goes down
+	for (const auto corner : lowered)
+	{
+		EXPECT_LE(fake.altitudes.XOf(corner), 24);
+	}
+}
+
+TEST(LandgenLakeShore, AWallBehindTheShoreStepsGoesDownToTheLimitOfItsFaces)
+{
+	// A lake at 59.75 in a plateau at 150, with a limit of 30 altitudes for each corner
+	Fake fake(150.0f);
+	std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 59.75f)};
+	const auto lowered = lakeshore::ShoreSteps(fake.altitudes, lakes, {}, {.steepest = 30.0f});
+	EXPECT_FALSE(lowered.empty());
+	EXPECT_FLOAT_EQ(fake.altitudes.At(24, 17), 61.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(25, 17), 91.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(26, 17), 121.0f);
+	// The plateau behind the wall keeps its height
+	EXPECT_FLOAT_EQ(fake.altitudes.At(27, 17), 150.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(35, 17), 150.0f);
 }
 
 TEST(LandgenLakeShore, TheShoreStepsDoNotLiftLowGround)

@@ -156,8 +156,7 @@ HighLakeGround FormHighLakes(Grid<float>& units, const Settings& settings, std::
 			units.values[i] = whole(units.values[i]);
 		}
 	}
-	ground.steps = lakeshore::ShoreSteps(units, ground.lakes, flat,
-	                                     {.freeboard = settings.highLakes.freeboard, .rise = settings.shelf.cliffRise});
+	ground.steps = lakeshore::ShoreSteps(units, ground.lakes, flat, {.freeboard = settings.highLakes.freeboard});
 	for (const auto corner : ground.steps)
 	{
 		units.values[corner] = whole(units.values[corner]);
