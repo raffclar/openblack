@@ -122,6 +122,53 @@ TEST(LandgenPlayers, EachTownIsAsFarFromTheOtherTownsAsOnTheSkirmishLands)
 	}
 }
 
+TEST(LandgenPlayers, TheSeaDistanceOfAStartIsTheDistanceAtItsTemple)
+{
+	// The sea is to the west: the distance is the x of the corner
+	Grid<float> sea(16, 0.0f);
+	for (int x = 0; x < sea.side; ++x)
+	{
+		for (int z = 0; z < sea.side; ++z)
+		{
+			sea.At(x, z) = static_cast<float>(x);
+		}
+	}
+	EXPECT_FLOAT_EQ(players::SeaAtTemple(sea, 8, 8, {.x = 0.0f, .z = 0.0f}), 8.0f);
+	EXPECT_FLOAT_EQ(players::SeaAtTemple(sea, 8, 8, {.x = -4.4f, .z = 3.0f}), 4.0f);
+	// A temple off the map takes the nearest corner of the map
+	EXPECT_FLOAT_EQ(players::SeaAtTemple(sea, 14, 8, {.x = 4.5f, .z = 0.0f}), 15.0f);
+}
+
+TEST(LandgenPlayers, EachTempleKeepsItsDistanceFromTheSea)
+{
+	// The sea is to the west. The temple of each player is 4.5 corners to the west or the east of the middle of its
+	// start, and only the temples from 60 to 90 corners from the sea meet the ground.
+	FakeLand land;
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			land.sea.At(x, z) = static_cast<float>(x);
+		}
+	}
+	const std::array<players::Start, players::k_MostPlayers> temples {
+	    {{.x = -4.5f, .z = 0.0f}, {.x = 4.5f, .z = 0.0f}, {.x = -4.5f, .z = 0.0f}, {.x = 4.5f, .z = 0.0f}}};
+	auto ground = k_Ground;
+	ground.nearestSea = 60.0f;
+	ground.farthestSea = 90.0f;
+	ground.templeOffsets = temples;
+	const players::Start first {.x = 72.0f, .z = 40.0f};
+	const auto starts = players::FindStarts(land.heights, land.sea, land.rivers, first, k_Offsets, ground, WithPlayers(4));
+	ASSERT_EQ(starts.size(), 3u);
+	for (size_t i = 0; i < starts.size(); ++i)
+	{
+		const float sea =
+		    players::SeaAtTemple(land.sea, static_cast<int>(starts[i].x), static_cast<int>(starts[i].z), temples.at(i + 1));
+		EXPECT_GE(sea, ground.nearestSea) << i;
+		EXPECT_LE(sea, ground.farthestSea) << i;
+	}
+}
+
 TEST(LandgenPlayers, AStartTakesTheGroundThatIsNearestToTheGroundOfPlayerOne)
 {
 	// The land is too high for a start, but for three squares. Player one is on the west square. The north square has

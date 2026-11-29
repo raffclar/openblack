@@ -60,6 +60,9 @@ struct Candidate
 	float rough;
 	float height;
 	StartGround ground;
+	/// One bit for each player whose temple is at the distance from the sea that the ground needs, player one in the
+	/// lowest bit
+	uint32_t seaPlayers {0};
 };
 
 /// The part of the difference from the reference value, or 0 when the reference is 0
@@ -94,6 +97,14 @@ float players::DistanceToRanges(std::span<const StartGround> grounds, const Sett
 		return std::max({range.least - share, share - range.most, 0.0f});
 	};
 	return off(Fairness(lands), settings.landShare) + off(Fairness(flats), settings.flatShare);
+}
+
+float players::SeaAtTemple(const Grid<float>& seaDistance, int x, int z, Start templeOffset)
+{
+	const int last = seaDistance.side - 1;
+	const int templeX = std::clamp(static_cast<int>(std::lround(static_cast<float>(x) + templeOffset.x)), 0, last);
+	const int templeZ = std::clamp(static_cast<int>(std::lround(static_cast<float>(z) + templeOffset.z)), 0, last);
+	return seaDistance.At(templeX, templeZ);
 }
 
 float players::LevelOf(const Grid<float>& heights, int x, int z, int radius)
@@ -187,14 +198,32 @@ std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& s
 	const int side = heights.side;
 	const auto reach = static_cast<int>(ground.flatRadius);
 	const int step = std::max(settings.step, 1);
+	// The players whose temple is at the distance from the sea that the ground needs. Without the places of the temples,
+	// the middle of the start is the place of the temple of each player.
+	const auto seaPlayersAt = [&](int x, int z) {
+		const auto fits = [&ground](float sea) { return sea >= ground.nearestSea && sea <= ground.farthestSea; };
+		if (ground.templeOffsets.empty())
+		{
+			return fits(seaDistance.At(x, z)) ? ~0u : 0u;
+		}
+		uint32_t fitting = 0;
+		for (size_t player = 0; player < ground.templeOffsets.size(); ++player)
+		{
+			if (fits(SeaAtTemple(seaDistance, x, z, ground.templeOffsets[player])))
+			{
+				fitting |= 1u << player;
+			}
+		}
+		return fitting;
+	};
 	std::vector<Candidate> candidates;
 	for (int x = reach; x < side - reach; x += step)
 	{
 		for (int z = reach; z < side - reach; z += step)
 		{
 			const float height = heights.At(x, z);
-			if (seaDistance.At(x, z) < ground.nearestSea || seaDistance.At(x, z) > ground.farthestSea ||
-			    riverDistance.At(x, z) < ground.riverDistance)
+			const auto seaPlayers = seaPlayersAt(x, z);
+			if (seaPlayers == 0 || riverDistance.At(x, z) < ground.riverDistance)
 			{
 				continue;
 			}
@@ -208,7 +237,8 @@ std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& s
 			candidates.push_back({.place = {.x = fx, .z = fz},
 			                      .rough = RoughnessAt(heights, x, z, reach),
 			                      .height = height,
-			                      .ground = GroundAt(heights, rises, fx, fz, settings, ground.lakes, ground.flatRadius)});
+			                      .ground = GroundAt(heights, rises, fx, fz, settings, ground.lakes, ground.flatRadius),
+			                      .seaPlayers = seaPlayers});
 		}
 	}
 	return candidates;
@@ -473,7 +503,7 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 			std::optional<Partial> lineChild;
 			for (const auto& candidate : candidates)
 			{
-				if (partOf(candidate.place.x, candidate.place.z) != firstPart)
+				if (partOf(candidate.place.x, candidate.place.z) != firstPart || (candidate.seaPlayers & (1u << player)) == 0)
 				{
 					continue;
 				}
