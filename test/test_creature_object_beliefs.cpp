@@ -879,3 +879,61 @@ TEST(CreatureObjectBeliefs, ItGivesTheThingsInTheListOrder)
 	EXPECT_EQ(things, held);
 	EXPECT_EQ(things.size(), 3u);
 }
+
+// The places in the list order hold the beliefs about the things in the same order
+TEST(CreatureObjectBeliefs, ItGivesThePlacesOfTheThingsInTheListOrder)
+{
+	Store store;
+	store.Add(Thing(1), k_Forest, {});
+	store.Add(Thing(2), k_Temple, {});
+	store.Add(Thing(3), k_Flock, {});
+	store.Add(Thing(4), k_Temple, {});
+	store.Forget(Thing(2));
+	std::vector<entt::entity> things;
+	std::vector<BeliefPlace> places {{.kind = 7, .slot = 7}};
+	store.ThingsInListOrder(things, places);
+	ASSERT_EQ(things.size(), places.size());
+	for (size_t i = 0; i < things.size(); ++i)
+	{
+		EXPECT_EQ(store.FindNear(things[i], places[i]), store.Find(things[i]));
+		EXPECT_EQ(store.FindNear(things[i], places[i])->thing, things[i]);
+	}
+}
+
+// A search near a place gives the same belief as a full search, also when the place holds another belief or none
+TEST(CreatureObjectBeliefs, ASearchNearAPlaceGivesTheSameBeliefAsAFullSearch)
+{
+	std::mt19937 random(11);
+	for (int round = 0; round < 20; ++round)
+	{
+		Store store;
+		std::vector<BeliefPlace> places;
+		for (uint32_t i = 0; i < 400; ++i)
+		{
+			const auto thing = Thing(1 + random() % 300);
+			const auto kind = static_cast<uint32_t>(random() % k_KindCount);
+			if (random() % 5 == 0)
+			{
+				store.Forget(thing);
+			}
+			else
+			{
+				store.Add(thing, kind, {});
+			}
+			places.push_back(
+			    {.kind = static_cast<uint32_t>(random() % (k_KindCount + 2)), .slot = static_cast<size_t>(random() % 120)});
+		}
+		std::vector<entt::entity> things;
+		std::vector<BeliefPlace> held;
+		store.ThingsInListOrder(things, held);
+		places.insert(places.end(), held.begin(), held.end());
+		for (uint32_t number = 0; number <= 301; ++number)
+		{
+			for (const auto& place : places)
+			{
+				ASSERT_EQ(store.FindNear(Thing(number), place), store.Find(Thing(number)));
+			}
+		}
+		ASSERT_EQ(store.FindNear(entt::null, places.front()), store.Find(entt::null));
+	}
+}
