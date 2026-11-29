@@ -446,6 +446,17 @@ void ScorchCursedGround(GeneratedLand& land, const Grid<uint8_t>& keepClear, uin
 
 namespace
 {
+/// The basins as large as a lake that a land keeps on the hills: the most of the hill hollows, at the height of the hill
+/// hollows, with the size and the depth of a lake above the sea
+hydrology::BasinLimit BasinLimitOf(const Settings& settings)
+{
+	return {.most = settings.hillHollows.most,
+	        .lowest = settings.hillHollows.lowest,
+	        .minDepth = settings.highLakes.minDepth,
+	        .minCorners = settings.highLakes.minCorners,
+	        .minDeepest = settings.highLakes.minDeepest};
+}
+
 /// What the stages before the start areas give, which the stages after them use
 struct Shaped
 {
@@ -606,6 +617,9 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	// the towns does not change, so that it stays as the search of the towns found it.
 	cliffs::LimitFaces(heights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values,
 	                   CircleMask(side, keptGround).values);
+	// The flat ground of the starts and the towns and the limit of the cliff faces can close more basins. The basins of a
+	// land stay at the most that a land of the story has before the lakes fill them.
+	static_cast<void>(hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings)));
 	clock.Done("cliff faces");
 
 	// The altitude byte of each corner is its height rounded. The height units come from the height before the rounding,
@@ -1315,6 +1329,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto riverDistance = climate::DistanceToWater(riverCorners);
 	const auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf);
 	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
+	// The sea cliffs and the banks of the shore can close the low ground behind them, and the terraces and the massifs
+	// leave hollows on the hills. A land of the story has zero to four basins as large as a lake, so the other basins fill.
+	static_cast<void>(hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings)));
 	clock.Done("shore");
 
 	const auto sea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
