@@ -122,6 +122,51 @@ class MakeTiersTest(unittest.TestCase):
         self.assertEqual(files["audio/music/intro/intro.sad"], {"phase": 2, "order": 1})
         self.assertEqual(files["audio/music/late.sad"], {"phase": 3, "order": 0})
 
+    def test_streamed_textures_come_after_the_start(self):
+        large = make_tiers.STREAMED_TEXTURE_MIN_BYTES + 1
+        start = trace("land1", [
+            ("Data/Textures/Bark.raw", large, 0, 2, 1.0),
+            ("Data/Textures/Barka.raw", large, 0, 2, 2.0),
+            # A small grey picture whose texels the game reads does not stream
+            ("Data/Textures/Smallbump.raw", make_tiers.STREAMED_TEXTURE_MIN_BYTES, 0, 2, 3.0),
+            # The game loads the sky directly and waits for it
+            ("Data/Textures/Sky.raw", large, 0, 2, 4.0),
+            ("Data/Textures/Skya.raw", large, 0, 3, 5.0),
+            # Only the raw textures of Data/Textures stream
+            ("Data/Textures/Sub/Rock.raw", large, 0, 2, 6.0),
+            ("Data/Rock.raw", large, 0, 2, 7.0),
+            ("Data/Textures/Rock.tga", large, 0, 2, 8.0),
+            ("Data/Textures/Moss.raw", large, 0, 3, 9.0),
+            ("Scripts/Late.txt", 10, 0, 4, 0.5),
+        ])
+        land2 = trace("land2", [("Data/Textures/Land2Only.raw", large, 0, 3, 1.0)])
+        out = self.root / "asset-tiers.json"
+        tiers = json.loads(make_tiers.build(out, [self.write("traces/a.json", start)],
+                                            [self.write("traces/land2.json", land2)]))
+        files = tiers["files"]
+        soon = make_tiers.PHASES.index("land-soon")
+        self.assertEqual(soon, tiers["start_phases"])
+        # The streamed textures come after the start, in the order of the first reads
+        self.assertEqual(files["scripts/late.txt"], {"phase": soon, "order": 0})
+        self.assertEqual(files["data/textures/bark.raw"], {"phase": soon, "order": 1})
+        self.assertEqual(files["data/textures/barka.raw"], {"phase": soon, "order": 2})
+        self.assertEqual(files["data/textures/moss.raw"], {"phase": soon, "order": 3})
+        self.assertEqual(files["data/textures/smallbump.raw"]["phase"], 2)
+        self.assertEqual(files["data/textures/sky.raw"]["phase"], 2)
+        self.assertEqual(files["data/textures/skya.raw"]["phase"], 3)
+        self.assertEqual(files["data/textures/sub/rock.raw"]["phase"], 2)
+        self.assertEqual(files["data/rock.raw"]["phase"], 2)
+        self.assertEqual(files["data/textures/rock.tga"]["phase"], 2)
+        # A texture of a later trace stays later
+        self.assertEqual(files["data/textures/land2only.raw"]["phase"], make_tiers.LATER_PHASE)
+
+    def test_direct_textures_are_raw_texture_stems(self):
+        for stem in make_tiers.DIRECT_TEXTURES:
+            self.assertTrue(make_tiers.STREAMED_TEXTURE.match(f"data/textures/{stem}.raw"), stem)
+            self.assertFalse(make_tiers.streams_late(f"data/textures/{stem}.raw", 1 << 20), stem)
+        # The 36 textures that the game loads directly, and the texture that it never loads
+        self.assertEqual(len(make_tiers.DIRECT_TEXTURES), 37)
+
     def test_check_finds_a_stale_file(self):
         out = self.root / "asset-tiers.json"
         start = self.write("traces/a.json", trace("land1", [("Data/a.txt", 10, 0, 0, 1.0)]))

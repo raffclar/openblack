@@ -535,7 +535,7 @@ void LobbyRoomSystem::SendChat(std::string text, LobbyCallback<LobbyDone> callba
 		Fail(callback, NoRoom());
 		return;
 	}
-	_client.SendChatLine(_room->Channel(), std::move(text), std::move(callback));
+	_client.SendChatLine(_room->Channel(), std::move(text), std::nullopt, std::move(callback));
 }
 
 void LobbyRoomSystem::Kick(int64_t account, bool ban, LobbyCallback<LobbyDone> callback)

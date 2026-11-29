@@ -105,6 +105,7 @@
 #include "Resources/Loaders.h"
 #include "Resources/Rereads.h"
 #include "Resources/ResourcesInterface.h"
+#include "Resources/StreamedArt.h"
 #include "Sound/AnimEffectTable.h"
 #include "Sound/ClipSounds.h"
 #include "Sound/HelpSpeech.h"
@@ -1021,6 +1022,16 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	// colours without one five bits a channel, and the small pictures the game reads as numbers as they are
 	std::vector<std::filesystem::path> rawFiles;
 	std::unordered_set<std::string> rawStems;
+	// The web game draws a stand-in until a streamed texture arrives. All the textures of one kind share one stand-in.
+	std::shared_ptr<graphics::Texture2D> colourStandIn;
+	std::shared_ptr<graphics::Texture2D> alphaStandIn;
+	if constexpr (streamed_art::k_StreamsRawTextures)
+	{
+		colourStandIn =
+		    resources::Texture2DLoader {}(resources::Texture2DLoader::StandInTag {}, streamed_art::TextureKind::Colour);
+		alphaStandIn =
+		    resources::Texture2DLoader {}(resources::Texture2DLoader::StandInTag {}, streamed_art::TextureKind::Alpha);
+	}
 	fileSystem.Iterate(fileSystem.GetPath<Path::Textures>(), false, [&rawFiles, &rawStems](const std::filesystem::path& f) {
 		// The game ships a grey ice map it never loads, cut short of a whole texture
 		constexpr std::string_view k_UnusedTexture = "s_iceenvmapgrey.raw";
@@ -1057,6 +1068,13 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 			else
 			{
 				textureManager.RegisterLoad(name, *bytes, resources::Texture2DLoader::FromDiskTag {}, f, depth);
+			}
+			if constexpr (streamed_art::k_StreamsRawTextures)
+			{
+				if (streamed_art::Streams(*bytes))
+				{
+					textureManager.Stream(resources::HashIdentifier(name), isAlpha ? alphaStandIn : colourStandIn);
+				}
 			}
 		}
 		catch (std::runtime_error& err)

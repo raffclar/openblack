@@ -506,6 +506,8 @@ public:
 
 	[[nodiscard]] uint32_t GetTurn() const;
 	[[nodiscard]] bool IsPaused() const;
+	/// The game's window shows the world and its audio plays the sounds
+	[[nodiscard]] bool ShowsWorld() const override { return true; }
 	/// This computer's hand is drawn this frame: no menu is open over the game and the interface is not given over to a
 	/// cinematic
 	[[nodiscard]] bool IsHandDrawn() const override;

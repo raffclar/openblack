@@ -103,8 +103,8 @@ public:
 	void UpdateChargeLooks(int32_t gameMilliseconds, bool landDrawn) override;
 	[[nodiscard]] uint32_t ShownTint(entt::entity icon) const override;
 	[[nodiscard]] std::vector<ChargePulse> ChargePulses() const override;
-	void UpdateHolderEffects(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
-	                         bool landDrawn) override;
+	void UpdateHolderEffects(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime, bool landDrawn,
+	                         bool showsWorld) override;
 	void LightHandHolderEffects() override;
 	[[nodiscard]] std::optional<HolderTarget> FindHolderTarget(entt::entity icon) const override;
 	void Reset() override;

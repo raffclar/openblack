@@ -100,6 +100,9 @@ public:
 	/// In the turn of the start of a network game: the humans of the network session join. The game makes the player of
 	/// each human when the land has none. Then, when the land waits for its humans, the slots with no player fill.
 	virtual void HumansJoined(std::span<const PlayerNames> humans) = 0;
+	/// The humans of the network session, from the start of the game, before the land loads. ForecastSlotSpecies
+	/// with no player reads them while the land waits for its humans. The world does not keep them.
+	virtual void SetSessionHumans([[maybe_unused]] std::span<const PlayerNames> humans) {}
 	/// The god of the player gets a computer god, as a slot with no player at the start of a network game. Its mind
 	/// switches on. With makeCreature, the god also gets a fully grown creature of a random species at its citadel.
 	virtual void FillSlotOf([[maybe_unused]] PlayerNames player, [[maybe_unused]] bool makeCreature) {}

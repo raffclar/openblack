@@ -62,6 +62,7 @@ public:
 	void AskForCreatureChoices(CreatureArtSystemInterface& art) override;
 	void CloseSlots(std::span<const uint8_t> closedSlots) override;
 	void HumansJoined(std::span<const PlayerNames> humans) override;
+	void SetSessionHumans(std::span<const PlayerNames> humans) override;
 	void GiveToHuman(PlayerNames player) override;
 	void FillSlotOf(PlayerNames player, bool makeCreature) override;
 	void SetAiSeed(std::optional<uint32_t> seed) override { _aiSeed = seed; }
@@ -78,10 +79,26 @@ private:
 	void ScriptHandStep(PlayerNames player, computer_hand::StepKind kind, glm::vec3 place, float speed);
 	/// The turn of the mind of one player, when the player has a mind. True when the mind did its turn.
 	bool MindTurn(PlayerNames name, entt::entity entity, uint32_t turn);
+	/// The gods of the slots of the game that the lobby did not close, in the order of the players
+	[[nodiscard]] std::vector<PlayerNames> GodsOfGame() const;
+	/// While the land waits for its humans: asks the art system for the species that ForecastSlotSpecies gives
+	void AskForSlotSpecies(CreatureArtSystemInterface& art);
+	/// As the humans join: logs a warning when ForecastSlotSpecies started from another seed or other humans
+	void CheckSlotForecast(std::span<const PlayerNames> humans);
+
+	/// What ForecastSlotSpecies started from
+	struct SlotForecast
+	{
+		uint32_t seed {0};
+		std::vector<PlayerNames> humans;
+	};
 
 	std::unique_ptr<computer_player::World> _world;
 	std::optional<uint32_t> _aiSeed;
 	computer_player::StartAlignments _startAlignments {};
+	/// The humans of the network session, from the start of the game. ForecastSlotSpecies reads them.
+	std::vector<PlayerNames> _sessionHumans;
+	std::optional<SlotForecast> _slotForecast;
 	/// Tools: the times of the gods, for the developer log
 	uint32_t _timesEvery {0};
 	computer_god_times::Times _times;

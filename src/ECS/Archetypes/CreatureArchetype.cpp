@@ -69,6 +69,24 @@ const GCreatureInfo* SpeciesInfo(CreatureType species)
 	return row < creatures.size() ? &creatures.at(row) : nullptr;
 }
 
+/// The strength and the fatness of a new creature after their random spread
+struct StartSpread
+{
+	float strength;
+	float fatness;
+};
+
+/// The draws of the body of a new creature, in the order of the game. The first number of each living thing comes
+/// first. Then the body spreads the strength, then the fatness.
+template <typename Rand, typename UpTo>
+StartSpread SpreadStartBody(const GCreatureInfo& info, const Rand& rand, const UpTo& upTo)
+{
+	std::ignore = rand(ecs::living_birth::AgeDrawRange(info.startAge));
+	const auto strength = creature_physiology::SpreadStart(info.strength, upTo);
+	const auto fatness = creature_physiology::SpreadStart(info.startFatness, upTo);
+	return {.strength = strength, .fatness = fatness};
+}
+
 } // namespace
 
 float CreatureArchetype::DrawnScale(CreatureType species, float size)
@@ -103,14 +121,23 @@ CreatureArchetype::Body CreatureArchetype::StartBody(CreatureType species)
 	{
 		return BaseBody(species);
 	}
-	// The first number of each living thing that the game makes comes before the numbers of the body
 	auto& random = Locator::gameRandom::value();
-	std::ignore = random.GameRand(ecs::living_birth::AgeDrawRange(info->startAge));
-	// A new creature's body spreads the strength first, then the fatness, by the random numbers of the game
-	const auto upTo = [&random](float most) { return random.GameFloatRand(most); };
-	const auto strength = creature_physiology::SpreadStart(info->strength, upTo);
-	const auto fatness = creature_physiology::SpreadStart(info->startFatness, upTo);
-	return {.alignment = 0.0f, .fatness = fatness, .strength = strength};
+	const auto spread = SpreadStartBody(
+	    *info, [&random](uint32_t range) { return random.GameRand(range); },
+	    [&random](float most) { return random.GameFloatRand(most); });
+	return {.alignment = 0.0f, .fatness = spread.fatness, .strength = spread.strength};
+}
+
+void CreatureArchetype::DrawStartBody(CreatureType species, game_random::SeedCopy& seed)
+{
+	// StartBody makes no draw when the game has no tables or no random numbers
+	const auto* info = SpeciesInfo(species);
+	if (info == nullptr || !Locator::gameRandom::has_value())
+	{
+		return;
+	}
+	std::ignore = SpreadStartBody(
+	    *info, [&seed](uint32_t range) { return seed.Rand(range); }, [&seed](float most) { return seed.FloatRand(most); });
 }
 
 CreatureArchetype::Body CreatureArchetype::BaseBody(CreatureType species)

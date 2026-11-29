@@ -83,8 +83,9 @@ public:
 	/// After the animals' turns: the miracle's animals fade, and the temples' flocks are seen to
 	virtual void EndTurn() = 0;
 	/// Each frame: the animals are drawn between their last two turns, each posed by its own clip played on by the
-	/// frame's game time
-	virtual void Update(std::chrono::milliseconds frameGameTime, float turnFraction) = 0;
+	/// frame's game time. The clips always continue. Only a computer that shows the world (shown) finds the drawn places
+	/// and the poses, and plays the sounds of the clips.
+	virtual void Update(std::chrono::milliseconds frameGameTime, float turnFraction, bool shown) = 0;
 	/// Before the steps of a turn: each animal stands at the place of the last turn, upright and turned to its heading. The
 	/// frames draw it between its last two turns, tilted and on the slope, but the turn sees it at its place in the game,
 	/// as the game does.

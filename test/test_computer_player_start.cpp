@@ -16,12 +16,14 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include <entt/entity/entity.hpp>
 #include <gtest/gtest.h>
 
+#include "Common/GameRandom.h"
 #include "ECS/ComputerPlayerPersonality.h"
 #include "ECS/ComputerPlayerStart.h"
 #include "ECS/PlayerMiracles.h"
@@ -937,4 +939,131 @@ TEST(ComputerPlayerStartAlignment, TheSlotListOfTheToolsReads)
 	EXPECT_FALSE(ParseSlotList("-1").has_value());
 	EXPECT_FALSE(ParseSlotList("1 ").has_value());
 	EXPECT_FALSE(ParseSlotList(std::to_string(player_slots::k_Slots)).has_value());
+}
+
+namespace
+{
+
+/// The draws that the fake game makes for each new creature of a slot: some whole numbers, then some floats
+void DrawFakeCreature(CreatureType species, game_random::SeedCopy& seed)
+{
+	for (uint32_t draw = 0; draw <= static_cast<uint32_t>(species); ++draw)
+	{
+		std::ignore = seed.Rand(100);
+	}
+	std::ignore = seed.FloatRand(1.0f);
+	// A float draw of 0 takes no value, as in the game
+	std::ignore = seed.FloatRand(0.0f);
+}
+
+/// A game of slots that draws on its own seed, as the game draws on the synced seed
+class SeededSlotWorld final: public SlotWorld
+{
+public:
+	explicit SeededSlotWorld(uint32_t start)
+	    : seed(start)
+	{
+	}
+
+	[[nodiscard]] bool HasCitadel(PlayerNames player) const override { return citadels.contains(player); }
+	[[nodiscard]] bool IsComputerPlayer(PlayerNames player) const override { return computers.contains(player); }
+	void MakePlayer(PlayerNames /*player*/) override {}
+	void SwitchOn(PlayerNames /*player*/) override {}
+	[[nodiscard]] std::string SpeciesDebugName(CreatureType /*species*/) const override { return {}; }
+	bool MakeSlotCreature(PlayerNames player, CreatureType species, std::string_view /*name*/, uint32_t /*stage*/) override
+	{
+		if (noHome.contains(player))
+		{
+			return false;
+		}
+		made.push_back(species);
+		DrawFakeCreature(species, seed);
+		return true;
+	}
+	void LeadNewCreature(PlayerNames /*player*/) override {}
+	void LearnEveryLeash(PlayerNames /*player*/) override {}
+	uint32_t GameRand(uint32_t range) override { return seed.Rand(range); }
+	void MakeSymbolsAgain() override {}
+
+	game_random::SeedCopy seed;
+	std::set<PlayerNames> citadels;
+	std::set<PlayerNames> computers;
+	std::set<PlayerNames> noHome;
+	std::vector<CreatureType> made;
+};
+
+/// The facts of the same game for ForecastSlotSpecies
+class FakeForecastWorld final: public SlotForecastWorld
+{
+public:
+	explicit FakeForecastWorld(const SeededSlotWorld& game)
+	    : _game(game)
+	{
+	}
+
+	[[nodiscard]] bool HasCitadel(PlayerNames player) const override { return _game.citadels.contains(player); }
+	[[nodiscard]] bool IsComputerPlayer(PlayerNames player) const override { return _game.computers.contains(player); }
+	[[nodiscard]] bool CanMakeSlotCreature(PlayerNames player) const override { return !_game.noHome.contains(player); }
+	void DrawSlotCreature(CreatureType species, game_random::SeedCopy& seed) const override { DrawFakeCreature(species, seed); }
+
+private:
+	const SeededSlotWorld& _game;
+};
+
+const std::vector k_FourGods {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_THREE,
+                              PlayerNames::PLAYER_FOUR};
+
+} // namespace
+
+TEST(ComputerPlayerStart, TheForecastGivesTheSpeciesThatTheFillMakesFromTheSameSeed)
+{
+	for (const uint32_t start : {1u, 0x88F89Fu, 123456789u, 0xFFFFFFFFu})
+	{
+		SeededSlotWorld game(start);
+		game.citadels = {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_THREE, PlayerNames::PLAYER_FOUR};
+		const std::vector humans {PlayerNames::PLAYER_ONE};
+		const FakeForecastWorld facts(game);
+		const auto forecast = ForecastSlotSpecies(facts, k_FourGods, humans, start);
+		// ForecastSlotSpecies changes nothing in the game
+		EXPECT_EQ(game.seed.Seed(), start);
+		EXPECT_TRUE(game.made.empty());
+
+		FillEmptySlots(game, k_FourGods, humans);
+		ASSERT_EQ(game.made.size(), 3);
+		EXPECT_EQ(forecast, game.made);
+	}
+}
+
+TEST(ComputerPlayerStart, TheForecastSkipsTheHumansTheComputerGodsAndTheGodsWithNoCitadel)
+{
+	SeededSlotWorld game(77);
+	game.citadels = {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_FOUR};
+	game.computers = {PlayerNames::PLAYER_TWO};
+	const std::vector humans {PlayerNames::PLAYER_ONE};
+	const FakeForecastWorld facts(game);
+	const auto forecast = ForecastSlotSpecies(facts, k_FourGods, humans, 77);
+	FillEmptySlots(game, k_FourGods, humans);
+	ASSERT_EQ(game.made.size(), 1);
+	EXPECT_EQ(forecast, game.made);
+	// With no human, the slot of the first god fills too
+	const auto noHuman = ForecastSlotSpecies(facts, k_FourGods, {}, 77);
+	EXPECT_EQ(noHuman.size(), 2);
+}
+
+TEST(ComputerPlayerStart, ASlotWithNoCreatureHomeGetsNoSpeciesButTakesItsRolls)
+{
+	SeededSlotWorld game(4242);
+	game.citadels = {PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_THREE};
+	game.noHome = {PlayerNames::PLAYER_TWO};
+	const FakeForecastWorld facts(game);
+	const auto forecast = ForecastSlotSpecies(facts, k_FourGods, {}, 4242);
+	FillEmptySlots(game, k_FourGods, {});
+	ASSERT_EQ(game.made.size(), 1);
+	EXPECT_EQ(forecast, game.made);
+	// The species of the second slot comes after the two rolls of the first slot only
+	game_random::SeedCopy seed(4242);
+	std::ignore = seed.Rand(k_SlotNameChoices);
+	std::ignore = seed.Rand(k_SlotSpeciesChoices);
+	std::ignore = seed.Rand(k_SlotNameChoices);
+	EXPECT_EQ(forecast.front(), SpeciesFor(seed.Rand(k_SlotSpeciesChoices)));
 }

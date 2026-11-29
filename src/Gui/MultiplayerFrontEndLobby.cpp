@@ -445,7 +445,7 @@ void MultiplayerFrontEnd::SendMainRoomChat(std::u16string_view text)
 	}
 	// The line comes back from the lobby to all the people in the room, also to the player. A refused line gives a line
 	// of the game in the room.
-	_services.lobby->SendChatLine(std::string(lobby_api::k_LobbyChannel), ToUtf8(line),
+	_services.lobby->SendChatLine(std::string(lobby_api::k_LobbyChannel), ToUtf8(line), std::nullopt,
 	                              [this, generation = _generation](LobbyResult<LobbyDone>&& result) {
 		                              if (generation == _generation && !result.Ok())
 		                              {

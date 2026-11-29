@@ -51,7 +51,7 @@ public:
 	void WatchServers(bool) override {}
 	void WatchChannel(std::string, bool) override {}
 	void RequestJoinTicket(std::string, game_socket::Role, LobbyCallback<lobby_api::JoinTicket>) override {}
-	void SendChatLine(std::string, std::string, LobbyCallback<LobbyDone>) override {}
+	void SendChatLine(std::string, std::string, std::optional<int64_t>, LobbyCallback<LobbyDone>) override {}
 	void UseClan(std::string, std::optional<int64_t>, LobbyCallback<lobby_api::UsedClan>) override {}
 	void CheckAccountName(std::string, LobbyCallback<lobby_api::AccountNameCheck>) override {}
 	void GetMyClans(LobbyCallback<lobby_api::ClanList>) override {}

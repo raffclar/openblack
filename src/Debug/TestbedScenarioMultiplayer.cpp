@@ -49,7 +49,7 @@ void testbed_scenarios::AddMultiplayerFrontEndScenarios(std::vector<Scenario>& a
 {
 	using Kind = Command::Kind;
 	using Stage = testbed_multiplayer::Stage;
-	const std::array<BoxScenario, 43> boxes = {{
+	const std::array<BoxScenario, 44> boxes = {{
 	    {"multiplayer.choose_connection", "The multiplayer front end: choose a connection", Stage::ChooseConnection,
 	     "The multiplayer front end opens with the demonstration lobby. The player goes straight into the temple's "
 	     "future room.",
@@ -176,6 +176,13 @@ void testbed_scenarios::AddMultiplayerFrontEndScenarios(std::vector<Scenario>& a
 	     "The roster shows Ian picked. The chat shows \"name> Only for you, Ian.\" in light grey, \"Ian: Hello from the "
 	     "office!\" in white and \"Ian: This line is only for you.\" in light red. A click under the roster removes the "
 	     "pick, and the next line goes to all the players."},
+	    {"multiplayer.room_private_chat", "The multiplayer front end: the private lines of an internet room's chat",
+	     Stage::RoomPrivateChat,
+	     "The player joins Bob's game and picks Bob in the roster. The player sends a line, and the lobby sends it only "
+	     "to Bob. Bob answers with a private line to the player.",
+	     "The roster shows Bob picked. The chat shows the lines of Bob and Eve in white, \"Alice> Only for you, Bob.\" "
+	     "in light grey and \"Bob: This line is only for you.\" in light red. A click under the roster removes the pick, "
+	     "and the next line goes to all the players."},
 	    {"multiplayer.lobby_list", "The lobby sessions: the lobby list", Stage::LobbyList,
 	     "The player logs in as Alice. The demonstration lobby gives six sessions, and the first is picked.",
 	     "The box lists the sessions in the columns Name, Host, Map, Gods and Status. \"# Clan practice\" has a password. "
