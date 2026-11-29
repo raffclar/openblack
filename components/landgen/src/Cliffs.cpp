@@ -75,9 +75,9 @@ std::vector<float> HighestNear(const Grid<float>& grid, std::span<const float> v
 /// Finds the summits that the limit would cut down: each corner that is the highest in its square and higher than a
 /// corner next to it by more than the limit. The ground round each summit goes up to a cone at the limit of the summit,
 /// so that the summit stays and its faces keep to that limit. The result has 1 for each summit and each corner of its
-/// cone, which the limit does not cut down. A fixed corner does not go up.
+/// cone, which the limit does not cut down. A fixed corner does not go up, and a kept corner does not change.
 std::vector<uint8_t> KeepSummits(const Grid<float>& grid, std::vector<float>& units, std::span<const float> limit,
-                                 std::span<const uint8_t> sea, std::span<const uint8_t> fixed,
+                                 std::span<const uint8_t> sea, std::span<const uint8_t> fixed, std::span<const uint8_t> kept,
                                  const cliffs::FaceSettings& settings)
 {
 	const int side = grid.side;
@@ -130,7 +130,7 @@ std::vector<uint8_t> KeepSummits(const Grid<float>& grid, std::vector<float>& un
 			for (int nz = std::max(z - coneReach, 0); nz <= std::min(z + coneReach, side - 1); ++nz)
 			{
 				const auto other = grid.Index(nx, nz);
-				if (sea[other] != 0 || (!fixed.empty() && fixed[other] != 0))
+				if (sea[other] != 0 || (!fixed.empty() && fixed[other] != 0) || (!kept.empty() && kept[other] != 0))
 				{
 					continue;
 				}
@@ -156,7 +156,7 @@ float cliffs::SteepestRiseAt(uint64_t seed, float u, float v, const FaceSettings
 }
 
 void cliffs::LimitFaces(Grid<float>& heights, const HeightCurve& curve, float seaLevel, uint64_t seed,
-                        const FaceSettings& settings, std::span<const uint8_t> fixed)
+                        const FaceSettings& settings, std::span<const uint8_t> fixed, std::span<const uint8_t> kept)
 {
 	const int side = heights.side;
 	if (side < 2)
@@ -183,10 +183,10 @@ void cliffs::LimitFaces(Grid<float>& heights, const HeightCurve& curve, float se
 	}
 	const auto start = units;
 	const float seaUnits = curve.UnitsOf(seaLevel);
-	const auto summits = KeepSummits(heights, units, limit, sea, fixed, settings);
+	const auto summits = KeepSummits(heights, units, limit, sea, fixed, kept, settings);
 	const auto relax = [&](int x, int z, const auto& nears) {
 		const auto index = heights.Index(x, z);
-		if (sea[index] != 0 || summits[index] != 0)
+		if (sea[index] != 0 || summits[index] != 0 || (!kept.empty() && kept[index] != 0))
 		{
 			return false;
 		}

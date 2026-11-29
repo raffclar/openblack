@@ -388,6 +388,7 @@ private:
 	};
 	/// The glow while the hand holds a miracle, none otherwise
 	[[nodiscard]] std::optional<HandGlowLook> HandGlowOf(const DrawSceneDesc& desc) const;
+	/// The texture of the flow over the glowing hand from the texture cache, null when it is not there
 	[[nodiscard]] const Texture2D* HandFlowTexture() const;
 	/// The bands flying onto and off the hand that holds a miracle and the bracelets it wears, in the main view. They
 	/// take the place of the hand among what blends.
@@ -1138,9 +1139,6 @@ private:
 	/// icons.raw with iconsa.raw's alpha, which the creature's room's belts and medals are drawn with, once loaded
 	mutable std::optional<TextureHandle> _iconsTexture;
 	mutable bool _iconsLoaded {false};
-	/// S_Hand_Flow.raw with S_Hand_Flowa.raw's alpha, which the hand holding a miracle glows with, once loaded
-	mutable std::unique_ptr<Texture2D> _handFlowTexture;
-	mutable bool _handFlowLoaded {false};
 	/// A creature's skins as painted (see components::CreatureSkin), one texture each
 	struct CreatureSkins
 	{

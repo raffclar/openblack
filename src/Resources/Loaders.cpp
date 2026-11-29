@@ -558,9 +558,16 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromMadeTag, const std:
 	return texture;
 }
 
-Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskWithAlphaTag, const std::filesystem::path& rawTexturePath,
+Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskWithAlphaTag tag, const std::filesystem::path& rawTexturePath,
                                                          const std::filesystem::path& alphaPath, uint16_t side,
                                                          bool halve) const
+{
+	return (*this)(tag, rawTexturePath, alphaPath, side, halve, graphics::Wrapping::Repeat);
+}
+
+Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskWithAlphaTag, const std::filesystem::path& rawTexturePath,
+                                                         const std::filesystem::path& alphaPath, uint16_t side, bool halve,
+                                                         graphics::Wrapping wrapping) const
 {
 	auto& fileSystem = Locator::filesystem::value();
 	const auto fileSide = side;
@@ -572,7 +579,7 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskWithAlphaTag, c
 		texture->Describe(side, side, 1, graphics::TextureFormat::RGBA8);
 		return texture;
 	}
-	texture->Create(side, side, 1, graphics::TextureFormat::RGBA8, graphics::Wrapping::Repeat, graphics::Filter::Linear,
+	texture->Create(side, side, 1, graphics::TextureFormat::RGBA8, wrapping, graphics::Filter::Linear,
 	                Locator::graphicsDevice::value().Copy(texels.data(), static_cast<uint32_t>(texels.size())));
 	// After a restore of the graphics device the texture reads its two files again
 	texture->SetTexelSource([rawTexturePath, alphaPath, fileSide, halve](Rereads& rereads) {

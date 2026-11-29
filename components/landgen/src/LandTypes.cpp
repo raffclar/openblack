@@ -50,6 +50,10 @@ constexpr int k_PlaceTries = 400;
 constexpr float k_HighlandRise = 15.0f;
 /// The highlands rise to the plains in this part of the usual distance from the coast
 constexpr float k_HighlandCoast = 0.6f;
+/// On the highlands, the ceiling of the land away from the massifs rises this many altitude units. Thus the hills of the
+/// high plains keep round tops and do not become wide flat tops just above the line of 60 m. A flat top gives a summit
+/// at each of its corners, and the lands of the story have 6 to 44 summits of 60 m or more.
+constexpr float k_HighlandCeilingRise = 30.0f;
 /// On an island of the story size and on the valleys, the land away from the massifs can rise this many altitude units
 /// higher before it rises slower. Thus its hills and terraces reach the height of the summits of the lands of the story
 /// (6 to 44 summits of 60 m or more), and the massifs are not the only summits.
@@ -213,7 +217,7 @@ void landtypes::Apply(Type type, uint64_t seed, terrain::BaseSettings& base, ter
 		base.plainHeight += k_HighlandRise;
 		base.plainRise *= k_HighlandCoast;
 		massifs.lowlandKnee += k_HighlandRise;
-		massifs.lowlandCeiling += k_HighlandRise;
+		massifs.lowlandCeiling += k_HighlandCeilingRise;
 		break;
 	case Type::Valleys:
 	{

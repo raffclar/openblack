@@ -82,10 +82,13 @@ struct DigSettings
 	float depth {4.0f};
 	/// A hollow keeps this many corners from the sea, a river and the start area
 	float clearance {6.0f};
+	/// The step in corners between two places that the search for a hollow tries
+	int step {2};
 };
 
 /// Digs round hollows into high, flat ground, which then hold lakes on the hills. A hollow keeps away from the corners
-/// that keepAway marks and from the places to keep. The seed picks the places.
-void DigHollows(Grid<float>& heights, const Grid<uint8_t>& keepAway, const std::vector<Keep>& keep, uint64_t seed,
-                const DigSettings& settings);
+/// that keepAway marks, from the places to keep and from the hollows before it. For each hollow, the seed picks its
+/// radius and then one of the places where it fits. Gives the circle of each hollow.
+std::vector<Keep> DigHollows(Grid<float>& heights, const Grid<uint8_t>& keepAway, const std::vector<Keep>& keep, uint64_t seed,
+                             const DigSettings& settings);
 } // namespace openblack::landgen::lakes

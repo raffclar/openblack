@@ -176,6 +176,9 @@ TEST(LandgenLandTypes, TheHighlandsAndTheValleysChangeTheShape)
 	const auto highlands = ShapeOf(Type::Highlands, 3);
 	EXPECT_GT(highlands.base.plainHeight, usual.base.plainHeight);
 	EXPECT_GT(highlands.massifs.lowlandCeiling, usual.massifs.lowlandCeiling);
+	// The ceiling rises more than the knee, so that the hills of the high plains keep round tops
+	EXPECT_GT(highlands.massifs.lowlandCeiling - highlands.massifs.lowlandKnee,
+	          usual.massifs.lowlandCeiling - usual.massifs.lowlandKnee);
 	const auto valleys = ShapeOf(Type::Valleys, 3);
 	EXPECT_GE(valleys.base.ranges, usual.base.ranges + 2);
 }

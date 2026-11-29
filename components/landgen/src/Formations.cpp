@@ -599,6 +599,13 @@ uint32_t formations::CountFor(float perKm2, float km2, float unit)
 	return static_cast<uint32_t>(std::floor(mean + std::clamp(unit, 0.0f, 0.99999994f)));
 }
 
+uint8_t formations::StoryLandOf(uint64_t seed, const Settings& settings)
+{
+	auto counts = Random(StageSeed(seed, Stage::FormationCounts));
+	const float pick = counts.NextUnit();
+	return static_cast<uint8_t>(std::min<size_t>(settings.land.value_or(DensityOf(pick).land), k_StoryLands.size() - 1));
+}
+
 float formations::LandKm2(const features::Ground& ground)
 {
 	const auto land =
@@ -612,8 +619,10 @@ Result formations::Place(const features::Ground& ground, std::vector<Feature>& p
 	Result result;
 	const float km2 = LandKm2(ground);
 	auto counts = Random(StageSeed(seed, Stage::FormationCounts));
-	const float pick = counts.NextUnit();
-	const auto& story = k_StoryLands[std::min<size_t>(settings.land.value_or(DensityOf(pick).land), k_StoryLands.size() - 1)];
+	// The first random number picks the land of the story
+	counts.NextUnit();
+	result.land = StoryLandOf(seed, settings);
+	const auto& story = k_StoryLands[result.land];
 	const auto rings = CountFor(settings.ringsPerKm2.value_or(story.rings), km2, counts.NextUnit());
 	// A land of the story with no lone pillars has no groups to copy
 	const auto groups =

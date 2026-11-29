@@ -101,7 +101,9 @@ smoke of the Land 5 craters). `dark_mists` counts the dark mists.
 
 The swamp numbers: `wet_pct` is the share of the land whose main ground is wet (river mud, wet earth, wet gravel, wet
 solid rock, wet grass or rushes on a land file; mud and wet grass on a generated land). `wet_trees_per_km2` counts the
-trees on that wet ground for each square kilometre of it. `green_mists_per_km2` and `green_mist_sheets_per_km2` count
+trees on that wet ground for each square kilometre of it. It has no vanilla range, because one land cannot fit it.
+`wet_tree_density_ratio` is the tree density of the wet ground divided by the tree density of the land (vanilla 0.54
+on Land 1 and on Four Gods). The score uses the ratio of the lands taken together (`pooled` in `vanilla_targets.json`), because the wet ground of one land is a few corners. `green_mists_per_km2` and `green_mist_sheets_per_km2` count
 the puffs of the dark green mist of Land 4 (colour 50632F) and their sheets (puffs 70 m or less apart) for each square
 kilometre of land. The cover of whole-swamp mist on generated lands (deviation 279) puts `green_mists_per_km2` far
 above the vanilla range on purpose.

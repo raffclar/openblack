@@ -350,88 +350,105 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 	return lakes;
 }
 
-void lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& keepAway, const std::vector<Keep>& keep, uint64_t seed,
-                       const DigSettings& settings)
+std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& keepAway, const std::vector<Keep>& keep,
+                                    uint64_t seed, const DigSettings& settings)
 {
 	const int side = heights.side;
+	const int step = std::max(settings.step, 1);
 	Random random(seed);
 	std::vector<Keep> dug;
-	for (int tries = 0; tries < settings.count * 60 && static_cast<int>(dug.size()) < settings.count; ++tries)
+	for (int hollow = 0; hollow < settings.count; ++hollow)
 	{
 		const float radius = random.NextRange(settings.smallest, settings.largest);
 		const float outer = radius + 2.0f;
 		const float reach = radius + settings.clearance;
-		const float cx = random.NextRange(reach, static_cast<float>(side - 1) - reach);
-		const float cz = random.NextRange(reach, static_cast<float>(side - 1) - reach);
-		if (cx >= static_cast<float>(side - 1) - reach || cz >= static_cast<float>(side - 1) - reach)
-		{
-			continue;
-		}
-		const auto apart = [&](const Keep& other) {
-			const float dx = other.x - cx;
-			const float dz = other.z - cz;
+		const auto apart = [&](const Keep& other, float x, float z) {
+			const float dx = other.x - x;
+			const float dz = other.z - z;
 			const float distance = other.radius + reach;
 			return (dx * dx) + (dz * dz) > distance * distance;
 		};
-		if (!std::ranges::all_of(keep, apart) || !std::ranges::all_of(dug, apart))
+		// Each place where the hollow fits: high, flat ground, away from the corners to keep away from, the places to keep
+		// and the hollows before it. The lowest point of the rim of the place is in `rims`.
+		std::vector<Keep> places;
+		std::vector<float> rims;
+		const auto first = static_cast<int>(std::ceil(reach));
+		const auto end = static_cast<int>(std::floor(static_cast<float>(side - 1) - reach));
+		for (int x = first; x < end; x += step)
 		{
-			continue;
-		}
-		const int x0 = static_cast<int>(std::floor(cx - reach));
-		const int x1 = static_cast<int>(std::ceil(cx + reach));
-		const int z0 = static_cast<int>(std::floor(cz - reach));
-		const int z1 = static_cast<int>(std::ceil(cz + reach));
-		bool fits = true;
-		float low = std::numeric_limits<float>::max();
-		float high = 0.0f;
-		float rim = std::numeric_limits<float>::max();
-		for (int x = x0; x <= x1 && fits; ++x)
-		{
-			for (int z = z0; z <= z1; ++z)
+			for (int z = first; z < end; z += step)
 			{
-				const float dx = static_cast<float>(x) - cx;
-				const float dz = static_cast<float>(z) - cz;
-				const float distance = std::sqrt((dx * dx) + (dz * dz));
-				if (distance > reach)
+				const auto cx = static_cast<float>(x);
+				const auto cz = static_cast<float>(z);
+				if (heights.At(x, z) < settings.lowest ||
+				    !std::ranges::all_of(keep, [&](const Keep& other) { return apart(other, cx, cz); }) ||
+				    !std::ranges::all_of(dug, [&](const Keep& other) { return apart(other, cx, cz); }))
 				{
 					continue;
 				}
-				if (!heights.Contains(x, z) || keepAway.At(x, z) != 0)
+				const auto whole = static_cast<int>(std::ceil(reach));
+				bool fits = true;
+				float low = std::numeric_limits<float>::max();
+				float high = 0.0f;
+				float rim = std::numeric_limits<float>::max();
+				for (int dx = -whole; dx <= whole && fits; ++dx)
 				{
-					fits = false;
-					break;
-				}
-				if (distance <= outer)
-				{
-					const float height = heights.At(x, z);
-					low = std::min(low, height);
-					high = std::max(high, height);
-					if (distance >= radius)
+					for (int dz = -whole; dz <= whole; ++dz)
 					{
-						rim = std::min(rim, height);
+						const float distance = std::sqrt(static_cast<float>((dx * dx) + (dz * dz)));
+						if (distance > reach)
+						{
+							continue;
+						}
+						if (keepAway.At(x + dx, z + dz) != 0)
+						{
+							fits = false;
+							break;
+						}
+						if (distance <= outer)
+						{
+							const float height = heights.At(x + dx, z + dz);
+							low = std::min(low, height);
+							high = std::max(high, height);
+							if (distance >= radius)
+							{
+								rim = std::min(rim, height);
+							}
+						}
 					}
+				}
+				if (fits && low >= settings.lowest && high - low <= settings.roughest)
+				{
+					places.push_back({.x = cx, .z = cz, .radius = radius});
+					rims.push_back(rim);
 				}
 			}
 		}
-		if (!fits || low < settings.lowest || high - low > settings.roughest)
+		if (places.empty())
 		{
 			continue;
 		}
-		// The ground goes down from the lowest point of the rim to the depth at the middle, as a bowl
-		for (int x = x0; x <= x1; ++x)
+		// The seed picks one of the places. The ground goes down from the lowest point of the rim to the depth at the
+		// middle, as a bowl.
+		const auto pick = random.NextBelow(static_cast<uint32_t>(places.size()));
+		const auto& place = places[pick];
+		const float rim = rims[pick];
+		const auto x = static_cast<int>(place.x);
+		const auto z = static_cast<int>(place.z);
+		const auto whole = static_cast<int>(std::ceil(radius));
+		for (int dx = -whole; dx <= whole; ++dx)
 		{
-			for (int z = z0; z <= z1; ++z)
+			for (int dz = -whole; dz <= whole; ++dz)
 			{
-				const float dx = static_cast<float>(x) - cx;
-				const float dz = static_cast<float>(z) - cz;
-				const float part = ((dx * dx) + (dz * dz)) / (radius * radius);
+				const float part = static_cast<float>((dx * dx) + (dz * dz)) / (radius * radius);
 				if (part < 1.0f)
 				{
-					auto& height = heights.At(x, z);
+					auto& height = heights.At(x + dx, z + dz);
 					height = std::min(height, rim - (settings.depth * (1.0f - part)));
 				}
 			}
 		}
-		dug.push_back({.x = cx, .z = cz, .radius = radius});
+		dug.push_back(place);
 	}
+	return dug;
 }
