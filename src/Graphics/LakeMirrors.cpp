@@ -281,6 +281,17 @@ lake_mirrors::FramePlan lake_mirrors::Plan(std::span<const Level> levels, const 
 	return plan;
 }
 
+std::optional<size_t> lake_mirrors::LevelAt(std::span<const Level> levels, float height, float within)
+{
+	const auto distance = [height](const Level& water) { return std::abs(water.level - height); };
+	const auto nearest = std::ranges::min_element(levels, {}, distance);
+	if (nearest == levels.end() || distance(*nearest) >= within)
+	{
+		return std::nullopt;
+	}
+	return static_cast<size_t>(std::distance(levels.begin(), nearest));
+}
+
 glm::mat4 lake_mirrors::RectTransform(const PixelRect& rect, glm::u16vec2 viewport)
 {
 	const glm::vec2 size {viewport};
