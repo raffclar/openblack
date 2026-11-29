@@ -130,6 +130,10 @@ struct StartGround
 /// not limits. The value is below 0 when a fairness is out of its range.
 [[nodiscard]] float MarginInRanges(std::span<const StartGround> grounds, const Settings& settings);
 
+/// The height that a start area gets when it becomes flat: the mean height of the corners in `radius` corners of the
+/// corner x, z. The value is 0 when no corner is on the map.
+[[nodiscard]] float LevelOf(const Grid<float>& heights, int x, int z, int radius);
+
 /// The rise over the run at each corner, from the heights in altitudes. The rise along each axis is the difference of
 /// the two corners next to the corner, or of the corner and the next corner at the edge of the map.
 [[nodiscard]] Grid<float> Rises(const Grid<float>& heights);

@@ -25,7 +25,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0xF935316EC7DC694Full;
+constexpr uint64_t k_SmallLandHash = 0x14FC384F7A2FAFCAull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -1056,6 +1056,66 @@ TEST(LandgenGenerator, TheStartAreaIsFlat)
 	for (int d = -5; d <= 5; ++d)
 	{
 		EXPECT_FLOAT_EQ(heights.At(cx + d, cz), heights.At(cx, cz));
+	}
+}
+
+TEST(LandgenGenerator, TheHeightOfAShareCountsOnlyTheDryLand)
+{
+	// Ten corners under the sea and the dry heights 4 to 13: the sea does not count in the share
+	Grid<float> heights(5, 0.0f);
+	for (size_t i = 0; i < 10; ++i)
+	{
+		heights.values[i] = 1.0f;
+		heights.values[10 + i] = 4.0f + static_cast<float>(9 - i);
+	}
+	EXPECT_FLOAT_EQ(HeightOfShare(heights, 3.0f, 0.0f), 4.0f);
+	EXPECT_FLOAT_EQ(HeightOfShare(heights, 3.0f, 0.45f), 8.0f);
+	EXPECT_FLOAT_EQ(HeightOfShare(heights, 3.0f, 1.0f), 13.0f);
+	EXPECT_FLOAT_EQ(HeightOfShare(Grid<float>(4, 2.0f), 3.0f, 0.5f), 3.0f);
+}
+
+TEST(LandgenGenerator, TheTempleAltitudesMeetTheShareAndTheMetres)
+{
+	// The dry heights 4 to 103, one corner each
+	Grid<float> heights(10, 0.0f);
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		heights.values[i] = 4.0f + static_cast<float>(i);
+	}
+	const TempleGround temple {.share = {.least = 0.5f, .most = 0.9f}, .lowestMetres = 19.43f, .highestMetres = 86.43f};
+	// The share gives 54 to 94. On the curve of the story, 19.43 m to 86.43 m are the altitudes 29 to 129.
+	const auto [lowest, highest] = TempleAltitudes(heights, HeightCurve {}, 3.0f, temple);
+	EXPECT_FLOAT_EQ(lowest, 54.0f);
+	EXPECT_FLOAT_EQ(highest, 94.0f);
+	// A curve that makes the high ground higher puts 86.43 m at a lower altitude
+	const auto curve = HeightCurve::WithTop(50.0f, 300.0f);
+	const auto [steepLowest, steepHighest] = TempleAltitudes(heights, curve, 3.0f, temple);
+	EXPECT_FLOAT_EQ(steepLowest, 54.0f);
+	EXPECT_FLOAT_EQ(steepHighest, curve.AltitudeOf(86.43f / k_MetresPerUnit));
+	EXPECT_LT(steepHighest, 94.0f);
+	// When no altitude meets the two rules, the share decides
+	const TempleGround low {.share = temple.share, .lowestMetres = 5.0f, .highestMetres = 10.0f};
+	const auto [shareLowest, shareHighest] = TempleAltitudes(heights, HeightCurve {}, 3.0f, low);
+	EXPECT_FLOAT_EQ(shareLowest, 54.0f);
+	EXPECT_FLOAT_EQ(shareHighest, 94.0f);
+}
+
+TEST(LandgenGenerator, TheTempleStandsAtTheShareOfTheTemplesOfTheStory)
+{
+	// The share of the dry land that is lower than the temple of player one, on the land at the end. The stages after
+	// the start change the land a little, so the test lets the share go a small distance out of the range.
+	const StartSettings start;
+	for (const uint64_t seed : {77u, 99u})
+	{
+		const auto land = Generate(SmallSettings(seed));
+		const auto& units = land.heightUnits;
+		const auto middle = units.At(static_cast<int>(land.start.x), static_cast<int>(land.start.z));
+		const auto dry = std::ranges::count_if(units.values, [](uint16_t height) { return height > 3; });
+		const auto lower =
+		    std::ranges::count_if(units.values, [middle](uint16_t height) { return height > 3 && height < middle; });
+		const auto share = static_cast<float>(lower) / static_cast<float>(dry);
+		EXPECT_GE(share, start.storyTemple.share.least - 0.05f) << seed;
+		EXPECT_LE(share, start.storyTemple.share.most + 0.05f) << seed;
 	}
 }
 

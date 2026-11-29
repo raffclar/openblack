@@ -18,6 +18,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <utility>
 
 #include "landgen/LakeShore.h"
@@ -206,8 +207,13 @@ std::vector<StartArea> openblack::landgen::RankStartAreas(const Grid<float>& hei
 		for (int z = reach; z < side - reach; z += 4)
 		{
 			const float height = heights.At(x, z);
-			if (height < settings.lowest || height > settings.highest || seaDistance.At(x, z) < settings.nearestSea ||
-			    seaDistance.At(x, z) > settings.farthestSea || riverDistance.At(x, z) < settings.riverDistance)
+			if (seaDistance.At(x, z) < settings.nearestSea || seaDistance.At(x, z) > settings.farthestSea ||
+			    riverDistance.At(x, z) < settings.riverDistance)
+			{
+				continue;
+			}
+			// The temple stands at the height of the start area after it becomes flat, not at its middle
+			if (const float level = players::LevelOf(heights, x, z, reach); level < settings.lowest || level > settings.highest)
 			{
 				continue;
 			}
@@ -239,6 +245,31 @@ StartArea openblack::landgen::FindStartArea(const Grid<float>& heights, const Gr
 	const auto areas = RankStartAreas(heights, seaDistance, riverDistance, settings);
 	const float last = static_cast<float>(std::max(heights.side - 1, 1));
 	return areas.empty() ? StartArea {.x = last * 0.5f, .z = last * 0.5f, .radius = settings.flatRadius} : areas.front();
+}
+
+float openblack::landgen::HeightOfShare(const Grid<float>& heights, float seaLevel, float share)
+{
+	std::vector<float> dry;
+	std::ranges::copy_if(heights.values, std::back_inserter(dry), [seaLevel](float height) { return height > seaLevel; });
+	if (dry.empty())
+	{
+		return seaLevel;
+	}
+	const auto last = static_cast<float>(dry.size() - 1);
+	const auto index = static_cast<size_t>(std::clamp(std::floor(share * static_cast<float>(dry.size())), 0.0f, last));
+	const auto nth = dry.begin() + static_cast<std::ptrdiff_t>(index);
+	std::ranges::nth_element(dry, nth);
+	return *nth;
+}
+
+std::pair<float, float> openblack::landgen::TempleAltitudes(const Grid<float>& heights, const HeightCurve& curve,
+                                                            float seaLevel, const TempleGround& temple)
+{
+	const float leastShare = HeightOfShare(heights, seaLevel, temple.share.least);
+	const float mostShare = HeightOfShare(heights, seaLevel, temple.share.most);
+	const float lowest = std::max(leastShare, curve.AltitudeOf(temple.lowestMetres / k_MetresPerUnit));
+	const float highest = std::min(mostShare, curve.AltitudeOf(temple.highestMetres / k_MetresPerUnit));
+	return lowest <= highest ? std::pair {lowest, highest} : std::pair {leastShare, mostShare};
 }
 
 void openblack::landgen::FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings)
@@ -1196,10 +1227,24 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	clock.Done("shore");
 
 	const auto sea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
-	const StartSettings startSettings;
 	const auto startSea = climate::DistanceToWater(sea);
 	// The other players of a land for more than one player. The town of each player is on its start area.
 	const auto playerCount = std::min(settings.players.count, players::k_MostPlayers);
+	// The temple of a player stands on the ground of the temples of the story, or of the skirmish lands. A land with no
+	// place there tries the ground of all the temples of the players on these lands, and then all the dry land.
+	StartSettings startSettings;
+	const auto& firstTemple = playerCount <= 1 ? startSettings.storyTemple : startSettings.skirmishTemple;
+	const auto& story = startSettings.storyTemple;
+	const auto& skirmish = startSettings.skirmishTemple;
+	const TempleGround eachTemple {.share = {.least = std::min(story.share.least, skirmish.share.least),
+	                                         .most = std::max(story.share.most, skirmish.share.most)},
+	                               .lowestMetres = std::min(story.lowestMetres, skirmish.lowestMetres),
+	                               .highestMetres = std::max(story.highestMetres, skirmish.highestMetres)};
+	const std::array<std::pair<float, float>, 3> templeBands {
+	    TempleAltitudes(heights, land.heightCurve, terrain::k_SeaLevel, firstTemple),
+	    TempleAltitudes(heights, land.heightCurve, terrain::k_SeaLevel, eachTemple),
+	    std::pair {std::nextafter(terrain::k_SeaLevel, k_TopAltitude), k_TopAltitude}};
+	std::tie(startSettings.lowest, startSettings.highest) = templeBands.front();
 	std::vector<uint64_t> playerSeeds {seed};
 	std::vector<players::Start> townOffsets;
 	for (uint32_t player = 0; player < playerCount; ++player)
@@ -1262,7 +1307,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		flat.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 	};
 	const Grid<uint8_t> noRivers(side, 0);
-	const auto rankedAreas = RankStartAreas(heights, startSea, riverDistance, startSettings);
+	auto rankedAreas = RankStartAreas(heights, startSea, riverDistance, startSettings);
+	for (size_t band = 1; band < templeBands.size() && rankedAreas.empty(); ++band)
+	{
+		std::tie(startSettings.lowest, startSettings.highest) = templeBands.at(band);
+		rankedAreas = RankStartAreas(heights, startSea, riverDistance, startSettings);
+	}
 	land.start = rankedAreas.empty() ? FindStartArea(heights, startSea, riverDistance, startSettings) : rankedAreas.front();
 	const Shaped shaped {.settings = settings,
 	                     .playerSeeds = playerSeeds,
@@ -1282,28 +1332,94 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// On a land for more than one player, the search puts whole arrangements of the starts. Player one can take each
 	// start area, because on some lands the best start area has much more flat ground than each other place, and then
 	// no other start can be fair. Each start is on the part of the land of player one, so that a path joins the starts.
-	std::vector<players::Start> firsts;
-	if (rankedAreas.empty())
-	{
-		firsts.push_back({.x = land.start.x, .z = land.start.z});
-	}
-	for (const auto& area : rankedAreas)
-	{
-		firsts.push_back({.x = area.x, .z = area.z});
-	}
 	const auto firstParts =
 	    paths::Parts({.heights = heights, .curve = land.heightCurve, .water = sea, .rivers = noRivers}, settings.paths);
 	const auto firstView = foresee(heights, {}, {}, {});
 	// The second search can give the same starts for two arrangements. Thus the list has more arrangements than tries.
 	const uint32_t tries = std::max(settings.players.tries, 1u);
-	const auto arrangements = players::FindArrangements(
-	    heights, startSea, riverDistance, firsts, townOffsets, startGround(&firstParts, &firstView.lakes, &firstView.units),
-	    settings.players, static_cast<size_t>(tries) * k_ArrangementsForEachTry);
+	const auto searchStarts = [&] {
+		std::vector<players::Start> firsts;
+		if (rankedAreas.empty())
+		{
+			firsts.push_back({.x = land.start.x, .z = land.start.z});
+		}
+		for (const auto& area : rankedAreas)
+		{
+			firsts.push_back({.x = area.x, .z = area.z});
+		}
+		return players::FindArrangements(heights, startSea, riverDistance, firsts, townOffsets,
+		                                 startGround(&firstParts, &firstView.lakes, &firstView.units), settings.players,
+		                                 static_cast<size_t>(tries) * k_ArrangementsForEachTry);
+	};
+	// True when each start is on the part of the land of player one after the starts become flat and the cliff faces get
+	// their limit. The flat ground of a start on a high step can stand above a cliff all round, and then no path joins it
+	// to the land.
+	const auto joinedOn = [&](Grid<float> flatHeights, std::span<const players::Start> starts) {
+		cliffs::LimitFaces(flatHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+		const auto parts =
+		    paths::Parts({.heights = flatHeights, .curve = land.heightCurve, .water = sea, .rivers = noRivers}, settings.paths);
+		const auto partAt = [&parts](const players::Start& start) {
+			return parts.At(static_cast<int>(start.x), static_cast<int>(start.z));
+		};
+		return std::ranges::all_of(starts,
+		                           [&](const players::Start& start) { return partAt(start) == partAt(starts.front()); });
+	};
+	const auto joined = [&](const players::Arrangement& arrangement) {
+		auto flatHeights = heights;
+		for (const auto& start : arrangement.starts)
+		{
+			FlattenStartArea(flatHeights, {.x = start.x, .z = start.z, .radius = startSettings.flatRadius}, startSettings);
+		}
+		return joinedOn(std::move(flatHeights), arrangement.starts);
+	};
+	// The best arrangement gives more starts, then a path can join each start, then it keeps the towns in reach, then it
+	// is fairer
+	struct Ranked
+	{
+		std::vector<players::Arrangement> arrangements;
+		bool joined;
+	};
+	const auto rank = [](const Ranked& ranked) {
+		const auto& a = ranked.arrangements.front();
+		return std::tuple {a.starts.size(), ranked.joined, a.inReach, -a.off, a.margin};
+	};
+	const auto rankSearch = [&] {
+		auto found = searchStarts();
+		const bool isJoined = !found.empty() && joined(found.front());
+		return Ranked {.arrangements = std::move(found), .joined = isJoined};
+	};
+	auto best = rankSearch();
+	// A land with no complete arrangement on the ground of the skirmish temples tries the wider ground. It keeps the
+	// best arrangement.
+	for (const auto& band : std::span(templeBands).subspan(1))
+	{
+		if (!best.arrangements.empty() && best.arrangements.front().starts.size() == playerCount && best.joined &&
+		    best.arrangements.front().inReach && best.arrangements.front().off == 0.0f)
+		{
+			break;
+		}
+		const auto before = startSettings;
+		std::tie(startSettings.lowest, startSettings.highest) = band;
+		rankedAreas = RankStartAreas(heights, startSea, riverDistance, startSettings);
+		auto wider = rankSearch();
+		if (!wider.arrangements.empty() && (best.arrangements.empty() || rank(wider) > rank(best)))
+		{
+			best = std::move(wider);
+		}
+		else
+		{
+			startSettings = before;
+		}
+	}
+	const auto& arrangements = best.arrangements;
 	clock.Done("start area");
 
 	// The stages after the search change the ground of the starts a little. Thus the generator makes the rest of the land
-	// for each of the best arrangements, and keeps the land whose fairness at the end is farthest inside the ranges.
+	// for each of the best arrangements. It keeps the land with the most starts, then a land where a path can join each
+	// start, then the land whose fairness at the end is farthest inside the ranges.
 	std::optional<GeneratedLand> kept;
+	size_t keptStarts = 0;
+	bool keptJoined = false;
 	float keptOff = 0.0f;
 	float keptMargin = 0.0f;
 	double otherTries = 0.0;
@@ -1355,6 +1471,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			tryLand.otherStarts.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
 			FlattenStartArea(tryHeights, tryLand.otherStarts.back(), startSettings);
 		}
+		// The generator keeps a try where no path can join a start only when no other try is joined
+		const bool isJoined = joinedOn(tryHeights, starts);
 		tryClock.Done("start second search");
 		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights));
 		const auto grounds = FinalGrounds(finished, settings.players);
@@ -1362,11 +1480,14 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		const float margin = off == 0.0f ? players::MarginInRanges(grounds, settings.players) : 0.0f;
 		const double milliseconds =
 		    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
-		if (!kept.has_value() || off < keptOff || (off == keptOff && margin > keptMargin))
+		if (!kept.has_value() ||
+		    std::tuple {starts.size(), isJoined, -off, margin} > std::tuple {keptStarts, keptJoined, -keptOff, keptMargin})
 		{
 			otherTries += kept.has_value() ? keptMilliseconds : 0.0;
 			kept = std::move(finished);
 			keptMilliseconds = milliseconds;
+			keptStarts = starts.size();
+			keptJoined = isJoined;
 			keptOff = off;
 			keptMargin = margin;
 		}

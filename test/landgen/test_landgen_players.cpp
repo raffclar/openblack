@@ -537,8 +537,8 @@ TEST(LandgenPlayers, PlayerOneTakesThePlaceFromWhichTheOtherStartsAreFair)
 
 namespace
 {
-/// A large land with flat ground everywhere, too high for a start but for four small squares A, B, C and E, one
-/// place of the search in each. Lakes cover a share of the corners nearest to B, C and E.
+/// A large land with flat ground everywhere, too near the sea for a start but for the middles of four small low squares
+/// A, B, C and E, one place of the search in each. Lakes cover a share of the corners nearest to B, C and E.
 struct SquareLand
 {
 	static constexpr int k_LargeSide = 513;
@@ -546,7 +546,7 @@ struct SquareLand
 	    {{.x = 101.0f, .z = 257.0f}, {.x = 201.0f, .z = 257.0f}, {.x = 201.0f, .z = 297.0f}, {.x = 241.0f, .z = 237.0f}}};
 
 	Grid<float> heights {k_LargeSide, 90.0f};
-	Grid<float> sea {k_LargeSide, 30.0f};
+	Grid<float> sea {k_LargeSide, 5.0f};
 	Grid<float> rivers {k_LargeSide, 100.0f};
 	Grid<uint8_t> lakes {k_LargeSide, 0};
 
@@ -554,6 +554,7 @@ struct SquareLand
 	{
 		for (const auto& square : k_Squares)
 		{
+			sea.At(static_cast<int>(square.x), static_cast<int>(square.z)) = 30.0f;
 			for (int x = -1; x <= 1; ++x)
 			{
 				for (int z = -1; z <= 1; ++z)
@@ -588,6 +589,8 @@ struct SquareLand
 	[[nodiscard]] players::Ground Ground() const
 	{
 		auto ground = k_Ground;
+		// The flat start area of a square takes the height of the high land round it
+		ground.highest = 100.0f;
 		ground.lakes = &lakes;
 		return ground;
 	}
@@ -656,6 +659,42 @@ TEST(LandgenPlayers, TheArrangementsToTryAreFarApart)
 			EXPECT_TRUE(apart);
 		}
 	}
+}
+
+TEST(LandgenPlayers, TheLevelOfAStartIsTheMeanOfItsFlatCircle)
+{
+	// A peak of one corner at 100 on flat ground at 10: the circle of radius 1 has 5 corners
+	Grid<float> heights(9, 10.0f);
+	heights.At(4, 4) = 100.0f;
+	EXPECT_FLOAT_EQ(players::LevelOf(heights, 4, 4, 1), 28.0f);
+	EXPECT_FLOAT_EQ(players::LevelOf(heights, 4, 4, 0), 100.0f);
+	EXPECT_FLOAT_EQ(players::LevelOf(heights, 7, 7, 1), 10.0f);
+	// At the corner of the map, only the corners on the map count
+	EXPECT_FLOAT_EQ(players::LevelOf(heights, 0, 0, 1), 10.0f);
+}
+
+TEST(LandgenPlayers, ASearchPlaceTakesTheLevelOfItsFlatCircleNotOfItsMiddle)
+{
+	// High ground above the band of heights, with one low corner in the band at a place of the search. The start area
+	// there becomes flat at the height of the high ground, so the low corner is not a place.
+	FakeLand land;
+	std::ranges::fill(land.heights.values, 90.0f);
+	land.heights.At(101, 129) = 50.0f;
+	const auto starts = players::FindStarts(land.heights, land.sea, land.rivers, {.x = 40.0f, .z = 128.0f}, k_Offsets, k_Ground,
+	                                        WithPlayers(2));
+	EXPECT_TRUE(starts.empty());
+	// A low square round the corner has places
+	for (int dx = -9; dx <= 9; ++dx)
+	{
+		for (int dz = -9; dz <= 9; ++dz)
+		{
+			land.heights.At(101 + dx, 129 + dz) = 50.0f;
+		}
+	}
+	const auto low = players::FindStarts(land.heights, land.sea, land.rivers, {.x = 40.0f, .z = 128.0f}, k_Offsets, k_Ground,
+	                                     WithPlayers(2));
+	ASSERT_EQ(low.size(), 1u);
+	EXPECT_LE(Distance(low.front().x, low.front().z, 101.0f, 129.0f), 6.0f);
 }
 
 TEST(LandgenPlayers, TheMarginIsTheDistanceToTheNearestLimitOfTheRanges)
