@@ -18,6 +18,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -56,6 +57,8 @@ constexpr float k_ShoreRise = 1.5f;
 constexpr float k_LakeShoreReach = 3.0f;
 /// The search of the starts gives this many arrangements for each try of the generator
 constexpr size_t k_ArrangementsForEachTry = 3;
+/// The moves of one start that the generator compares on a finished land
+constexpr size_t k_MovesToCompare = 16;
 
 class StageClock
 {
@@ -1180,10 +1183,18 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	return land;
 }
 
-/// The dry land and the flat dry land within the reach of each start of a generated land, player one first, counted at
-/// each corner. The water of the cells and the lakes above the sea are not dry land, and the slope comes from the
-/// height units that the game draws.
-std::vector<players::StartGround> FinalGrounds(const GeneratedLand& land, const players::Settings& settings)
+/// The ground of a generated land that the count of the fairness at the end sees
+struct FinalView
+{
+	/// The water of the cells: 0 for water and the coast altitude for dry land, as GroundAt reads it
+	Grid<float> water;
+	/// The rise over the run of the height units that the game draws
+	Grid<float> rises;
+	/// The corners under a lake above the sea
+	Grid<uint8_t> lakes;
+};
+
+FinalView FinalViewOf(const GeneratedLand& land)
 {
 	const int side = land.heightUnits.side;
 	Grid<float> units(side, 0.0f);
@@ -1202,14 +1213,22 @@ std::vector<players::StartGround> FinalGrounds(const GeneratedLand& land, const 
 			lakeCorners.values[corner] = 1;
 		}
 	}
-	const auto rises = players::Rises(units);
+	return {.water = std::move(dry), .rises = players::Rises(units), .lakes = std::move(lakeCorners)};
+}
+
+/// The dry land and the flat dry land within the reach of each start of a generated land, player one first, counted at
+/// each corner. The water of the cells and the lakes above the sea are not dry land, and the slope comes from the
+/// height units that the game draws.
+std::vector<players::StartGround> FinalGrounds(const GeneratedLand& land, const players::Settings& settings)
+{
+	const auto view = FinalViewOf(land);
 	auto measure = settings;
 	measure.countStep = 1;
 	std::vector<players::StartGround> grounds {
-	    players::GroundAt(dry, rises, land.start.x, land.start.z, measure, &lakeCorners)};
+	    players::GroundAt(view.water, view.rises, land.start.x, land.start.z, measure, &view.lakes)};
 	for (const auto& other : land.otherStarts)
 	{
-		grounds.push_back(players::GroundAt(dry, rises, other.x, other.z, measure, &lakeCorners));
+		grounds.push_back(players::GroundAt(view.water, view.rises, other.x, other.z, measure, &view.lakes));
 	}
 	return grounds;
 }
@@ -1543,6 +1562,44 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	double otherTries = 0.0;
 	double keptMilliseconds = 0.0;
 	std::vector<std::vector<players::Start>> tried;
+	const auto sameStarts = [](const std::vector<players::Start>& a, const std::vector<players::Start>& b) {
+		return std::ranges::equal(a, b,
+		                          [](const players::Start& p, const players::Start& q) { return p.x == q.x && p.z == q.z; });
+	};
+	// Makes the rest of the land for the starts, player one first. The start of player one is flat in tryHeights. The
+	// generator keeps the new land when it is better than the kept land.
+	const auto offer = [&](const std::vector<players::Start>& starts, GeneratedLand&& tryLand, Grid<float>&& tryHeights,
+	                       StageClock& tryClock, std::string_view stage, std::chrono::steady_clock::time_point tryBegin) {
+		for (size_t i = 1; i < starts.size(); ++i)
+		{
+			tryLand.otherStarts.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
+			FlattenStartArea(tryHeights, tryLand.otherStarts.back(), startSettings, riverCorners.values);
+		}
+		// The generator keeps a try where no path can join a start only when no other try is joined
+		const bool isJoined = joinedOn(tryHeights, starts);
+		tryClock.Done(stage);
+		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights));
+		const auto grounds = FinalGrounds(finished, settings.players);
+		const float off = players::DistanceToRanges(grounds, settings.players);
+		const float margin = off == 0.0f ? players::MarginInRanges(grounds, settings.players) : 0.0f;
+		const double milliseconds =
+		    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
+		if (!kept.has_value() ||
+		    std::tuple {starts.size(), isJoined, -off, margin} > std::tuple {keptStarts, keptJoined, -keptOff, keptMargin})
+		{
+			otherTries += kept.has_value() ? keptMilliseconds : 0.0;
+			kept = std::move(finished);
+			keptMilliseconds = milliseconds;
+			keptStarts = starts.size();
+			keptJoined = isJoined;
+			keptOff = off;
+			keptMargin = margin;
+		}
+		else
+		{
+			otherTries += milliseconds;
+		}
+	};
 	for (const auto& arrangement : arrangements)
 	{
 		// The first tries always run. The later tries run only while no land has all the starts, joined and inside the
@@ -1576,46 +1633,52 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		const auto view = foresee(tryHeights, flatten, dry, flat);
 		const auto refined = players::FindArrangements(tryHeights, startSea, riverDistance, std::span(&first, 1), townOffsets,
 		                                               startGround(&parts, &view.lakes, &view.units), settings.players, 1);
-		const auto& starts = refined.empty() ? arrangement.starts : refined.front().starts;
+		// The second search can find no place for a start that the first search found. Then the try keeps the starts of
+		// the first search, and the count of the finished land judges them.
+		const bool refinedAll = !refined.empty() && refined.front().starts.size() >= arrangement.starts.size();
+		const auto& starts = refinedAll ? refined.front().starts : arrangement.starts;
 		// Two arrangements can give the same starts after the second search
-		const auto same = [&starts](const std::vector<players::Start>& other) {
-			return std::ranges::equal(
-			    starts, other, [](const players::Start& a, const players::Start& b) { return a.x == b.x && a.z == b.z; });
-		};
-		if (std::ranges::any_of(tried, same))
+		if (std::ranges::any_of(tried, [&](const auto& other) { return sameStarts(starts, other); }))
 		{
 			continue;
 		}
 		tried.push_back(starts);
-		for (size_t i = 1; i < starts.size(); ++i)
+		offer(starts, std::move(tryLand), std::move(tryHeights), tryClock, "start second search", tryBegin);
+	}
+	// The stages after the search can move the fairness of a land out of the ranges, also when the search found it inside.
+	// Then the generator moves one start to the place that the finished land shows as the fairest, and makes the rest of
+	// the land again. It keeps the better land.
+	for (uint32_t move = 0;
+	     move < settings.players.mostMoves && kept.has_value() && keptStarts == playerCount && keptJoined && keptOff > 0.0f;
+	     ++move)
+	{
+		std::vector<players::Start> current {{.x = kept->start.x, .z = kept->start.z}};
+		for (const auto& other : kept->otherStarts)
 		{
-			tryLand.otherStarts.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
-			FlattenStartArea(tryHeights, tryLand.otherStarts.back(), startSettings, riverCorners.values);
+			current.push_back({.x = other.x, .z = other.z});
 		}
-		// The generator keeps a try where no path can join a start only when no other try is joined
-		const bool isJoined = joinedOn(tryHeights, starts);
-		tryClock.Done("start second search");
-		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights));
-		const auto grounds = FinalGrounds(finished, settings.players);
-		const float off = players::DistanceToRanges(grounds, settings.players);
-		const float margin = off == 0.0f ? players::MarginInRanges(grounds, settings.players) : 0.0f;
-		const double milliseconds =
-		    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
-		if (!kept.has_value() ||
-		    std::tuple {starts.size(), isJoined, -off, margin} > std::tuple {keptStarts, keptJoined, -keptOff, keptMargin})
+		const auto finalView = FinalViewOf(*kept);
+		const auto moves = players::MovesOfOneStart(
+		    heights, startSea, riverDistance, current, townOffsets, startGround(&firstParts, nullptr, nullptr),
+		    {.water = finalView.water, .rises = finalView.rises, .lakes = finalView.lakes}, settings.players, k_MovesToCompare);
+		// The best move that the generator did not try, when the finished land shows that it is fairer
+		const auto next = std::ranges::find_if(moves, [&](const players::Arrangement& candidate) {
+			return candidate.inReach && candidate.off < keptOff &&
+			       std::ranges::none_of(tried, [&](const auto& other) { return sameStarts(candidate.starts, other); });
+		});
+		if (next == moves.end())
 		{
-			otherTries += kept.has_value() ? keptMilliseconds : 0.0;
-			kept = std::move(finished);
-			keptMilliseconds = milliseconds;
-			keptStarts = starts.size();
-			keptJoined = isJoined;
-			keptOff = off;
-			keptMargin = margin;
+			break;
 		}
-		else
-		{
-			otherTries += milliseconds;
-		}
+		const auto tryBegin = std::chrono::steady_clock::now();
+		auto tryHeights = heights;
+		auto tryLand = land;
+		StageClock tryClock(tryLand.times);
+		tryLand.start.x = next->starts.front().x;
+		tryLand.start.z = next->starts.front().z;
+		FlattenStartArea(tryHeights, tryLand.start, startSettings, riverCorners.values);
+		tried.push_back(next->starts);
+		offer(next->starts, std::move(tryLand), std::move(tryHeights), tryClock, "start move", tryBegin);
 	}
 	if (!kept.has_value())
 	{
