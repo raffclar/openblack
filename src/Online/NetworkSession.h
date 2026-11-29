@@ -239,8 +239,9 @@ public:
 	/// Once a frame, after the poll of the sockets: the attempts to come back and the pings
 	void Update();
 
-	/// The checksum of this computer's world after a turn
-	void LocalChecksum(uint32_t turn, uint64_t checksum);
+	/// The end of each turn of this computer's world, with the checksum of the world after a checked turn. A turn with
+	/// no checksum goes to the server with nothing and is not compared (checksum_interval).
+	void LocalChecksum(uint32_t turn, std::optional<uint64_t> checksum);
 
 	void Send(const player_commands::Action& action) override;
 	[[nodiscard]] bool HasTurn(uint32_t turn) const override;

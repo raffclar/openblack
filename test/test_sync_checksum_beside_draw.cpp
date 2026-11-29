@@ -177,3 +177,74 @@ TEST_F(SyncChecksumBesideDraw, KeptPartsHoldTheSyncedValuesThatTheChecksumMixes)
 	// The history of the turn has the same parts
 	EXPECT_EQ(checksums.PartsOfTurn(0), parts);
 }
+
+// With an interval, only the checked turns get a hash. The listener still gets each turn, and the checksum of a checked
+// turn is the same as the checksum of a system that hashed each turn.
+TEST_F(SyncChecksumBesideDraw, AnIntervalHashesOnlyTheCheckedTurns)
+{
+	SyncChecksumSystem checksums;
+	checksums.SetEnabled(true);
+	checksums.SetInterval(10);
+	EXPECT_EQ(checksums.GetInterval(), 10u);
+	std::vector<uint32_t> heard;
+	std::vector<uint32_t> hashed;
+	checksums.SetTurnListener([&heard, &hashed](const auto& turn) {
+		heard.push_back(turn.turn);
+		if (turn.hashed)
+		{
+			hashed.push_back(turn.turn);
+		}
+		else
+		{
+			EXPECT_EQ(turn.checksum, 0u);
+			EXPECT_TRUE(turn.parts.empty());
+		}
+	});
+	for (uint32_t turn = 1; turn <= 25; ++turn)
+	{
+		Locator::time::value().ResumeAtTurn(turn, 0);
+		MoveFirstThing(static_cast<float>(200 + turn));
+		checksums.ProcessTurn();
+		if (turn % 10 == 0)
+		{
+			ASSERT_TRUE(checksums.GetLast().has_value());
+			EXPECT_EQ(checksums.GetLast()->turn, turn);
+			// The second checked hash uses the memo of the first, with the marks of the turns between them. A check at the
+			// first checked turn would take the marks away from the system.
+			if (turn == 20)
+			{
+				EXPECT_EQ(checksums.GetLast()->checksum, ChecksumInTurn());
+			}
+			EXPECT_FALSE(checksums.PartsOfTurn(turn).empty());
+		}
+		else
+		{
+			EXPECT_TRUE(checksums.PartsOfTurn(turn).empty()) << turn;
+		}
+	}
+	EXPECT_EQ(heard.size(), 25u);
+	EXPECT_EQ(hashed, (std::vector<uint32_t> {10, 20}));
+	EXPECT_EQ(checksums.GetLast()->turn, 20u);
+}
+
+// A tool that keeps the parts needs the hash of each turn, so it gets a hash also between the checked turns
+TEST_F(SyncChecksumBesideDraw, KeptPartsHashEachTurnWithAnInterval)
+{
+	SyncChecksumSystem checksums;
+	checksums.SetEnabled(true);
+	checksums.SetInterval(10);
+	checksums.SetKeepParts(true, false);
+	Locator::time::value().ResumeAtTurn(3, 0);
+	checksums.ProcessTurn();
+	ASSERT_TRUE(checksums.GetLast().has_value());
+	EXPECT_EQ(checksums.GetLast()->turn, 3u);
+	EXPECT_TRUE(checksums.GetLast()->hashed);
+}
+
+// An interval of 0 is a hash each turn
+TEST_F(SyncChecksumBesideDraw, AnIntervalOfZeroIsEachTurn)
+{
+	SyncChecksumSystem checksums;
+	checksums.SetInterval(0);
+	EXPECT_EQ(checksums.GetInterval(), 1u);
+}

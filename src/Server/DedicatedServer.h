@@ -22,6 +22,7 @@
 
 #include <spdlog/common.h>
 
+#include "Common/ChecksumInterval.h"
 #include "Common/DeveloperTools.h"
 #include "Debug/SimRun.h"
 #include "EngineConfig.h"
@@ -183,6 +184,9 @@ struct ServerSettings
 	/// The winning conditions of the network game, which the operator picks as a host does. The start sends them to
 	/// every client. None: the game has no winning conditions.
 	std::optional<sim_run::ConditionsRequest> conditions;
+	/// The turns between two checksums of the synced world (deviation 308). The start sends it to every client. A build
+	/// for players checks each 10 turns, and a build with the developer tools each turn.
+	uint32_t checksumEvery {checksum_interval::k_Default};
 	/// The game time of each frame in milliseconds
 	double frameMilliseconds {k_DefaultFrameMilliseconds};
 	/// Tools: play the frames one after the other with no wait for the wall clock

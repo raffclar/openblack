@@ -92,6 +92,9 @@ public:
 	/// The blocks that the updates painted since the last call, by their index along x and z. The game paints the baked
 	/// shadows of these blocks in the same paint.
 	[[nodiscard]] std::vector<glm::ivec2> TakePaintedBlocks() { return std::exchange(_paintedBlocks, {}); }
+	/// The things whose building ended. The next update paints the blocks under the footprint of each of them, also
+	/// when the footprint does not change.
+	void Built(std::span<const entt::entity> things);
 
 private:
 	/// A thing with a footprint, as it was the last time
@@ -149,6 +152,8 @@ private:
 	/// The footprint of a model that FootprintOf found before, none for a model without one or not found before. It
 	/// changes nothing, so the lanes of a pool can ask it at the same time.
 	[[nodiscard]] const L3DMesh::Footprint* FoundFootprintOf(entt::id_type mesh) const;
+	/// Marks the blocks under the footprints of the things whose building ended
+	void MarkBuilt();
 	/// Takes the blocks that the land painted again. It gives false when there is no land to paint.
 	[[nodiscard]] bool TakeLandChanges();
 	/// Finds the changes of the rivers and the prints, and paints again the blocks that changed
@@ -267,6 +272,8 @@ private:
 	std::unordered_map<size_t, footprint_paint::Region> _dirtyParts;
 	/// The things that changed since the last paint, in order of the entities' values after the search
 	std::vector<entt::entity> _changedThings;
+	/// The things whose building ended since the last update
+	std::vector<entt::entity> _built;
 	/// The things that painted each block the last time, in the order that they painted it
 	std::vector<std::vector<entt::entity>> _blockThings;
 	/// The texels along a side of each block's texture

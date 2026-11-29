@@ -2020,6 +2020,7 @@ void GameInterface::Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t mil
 {
 	_canvas.Begin(resolution);
 	_pointerCanvas.Begin(resolution);
+	_debugPointerCanvas.Begin(resolution);
 	_worldLabelsCanvas.Begin(resolution);
 	for (auto& canvas : _groupedLabelCanvases)
 	{
@@ -2151,9 +2152,13 @@ void GameInterface::Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t mil
 		_skipBox->Draw(_painter);
 		// The front end's pointer shows while a box takes the mouse: under a box, or over the chat, the custom music
 		// controls, the incoming message or the buttons of the story history
-		if (FrontEndPointerOn() || overDebugWindow)
+		if (FrontEndPointerOn())
 		{
 			_painter.DrawPointer(_pointerCanvas, mouse, milliseconds);
+		}
+		else if (overDebugWindow)
+		{
+			_painter.DrawPointer(_debugPointerCanvas, mouse, milliseconds);
 		}
 	}
 	// The window of the input method opens near the caret of the edit box that has the focus
@@ -2244,6 +2249,7 @@ void GameInterface::Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t mil
 	_menuCreatureCanvas.End();
 	_filmOverlayCanvas.End();
 	_pointerCanvas.End();
+	_debugPointerCanvas.End();
 }
 
 void GameInterface::DrawScriptTexts(glm::u16vec2 resolution)

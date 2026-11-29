@@ -148,6 +148,11 @@ EM_JS(int, openblack_take_join_online, (), {
 	const requests = globalThis.openblackWeb && globalThis.openblackWeb.requests;
 	return requests ? Atomics.exchange(requests, 0, 0) : 0;
 });
+// The page writes 1 into the shared value pageHidden while its tab is hidden (web/page/launcher.js)
+EM_JS(int, openblack_page_hidden, (), {
+	const hidden = globalThis.openblackWeb && globalThis.openblackWeb.pageHidden;
+	return hidden ? Atomics.load(hidden, 0) : 0;
+});
 EM_JS_DEPS(openblack_web_platform, "$UTF8ToString,$stringToNewUTF8");
 // clang-format on
 
@@ -333,6 +338,11 @@ std::string openblack::web::PageHost()
 bool openblack::web::TakeJoinOnlineRequest()
 {
 	return openblack_take_join_online() != 0;
+}
+
+bool openblack::web::PageHidden()
+{
+	return openblack_page_hidden() != 0;
 }
 
 bool openblack::web::PrepareFileSystem()

@@ -53,6 +53,9 @@ public:
 		std::vector<std::string> dump;
 		/// The components that have an entity but no registration, so the checksum leaves them out. A correct game has none.
 		std::vector<std::string> unregistered;
+		/// The system hashed the world at this turn. A turn between two checked turns of a network game has no hash: its
+		/// checksum is 0, and it has no parts (see checksum_interval).
+		bool hashed {true};
 	};
 
 	virtual ~SyncChecksumSystemInterface() = default;
@@ -61,6 +64,10 @@ public:
 	virtual void ProcessTurn() = 0;
 	virtual void SetEnabled(bool enabled) = 0;
 	[[nodiscard]] virtual bool IsEnabled() const = 0;
+	/// The turns between two checksums. The system hashes the world only at a turn that is a multiple of it, unless a tool
+	/// needs the hash of each turn. The listener still gets each turn, with no hash at the other turns. 1 by default.
+	virtual void SetInterval(uint32_t every) = 0;
+	[[nodiscard]] virtual uint32_t GetInterval() const = 0;
 	/// Tools: keep the hash of each part of the synced world in each checksum, to find the part that parts two computers.
 	/// With byField, the parts have the hash of each field of each component too.
 	virtual void SetKeepParts(bool keep, bool byField) = 0;
@@ -81,8 +88,8 @@ public:
 	/// parts. A part that has no entities, such as the synced seed, gives an empty list. A network game hashes the
 	/// parts that differ entity by entity at a turn that the server picks.
 	[[nodiscard]] virtual std::vector<synced_state::PartEntities> EntitiesOfParts(std::span<const std::string> parts) const = 0;
-	/// A function that gets the checksum of each turn as the system makes it, as the dedicated server logs it. An empty
-	/// function removes it.
+	/// A function that gets the checksum of each turn as the system makes it, as the dedicated server logs it. It also gets
+	/// each turn that has no hash (TurnChecksum::hashed). An empty function removes it.
 	virtual void SetTurnListener(std::function<void(const TurnChecksum&)> listener) = 0;
 	[[nodiscard]] virtual std::function<void(const TurnChecksum&)> GetTurnListener() const = 0;
 	/// A function that gets the hash of the synced world of each turn when the system finishes it. A tool that records

@@ -315,6 +315,19 @@ TEST(GameSocket, TheTimeLimitGoesInTheStartAndIsLeftOutWhenNotSet)
 	EXPECT_FALSE(Parse(R"({"type":"game.start","land":"","testbed":true,"seed":1,"turn":0,"time_limit":"30"})").has_value());
 }
 
+TEST(GameSocket, TheChecksumIntervalGoesInTheStartAndIsLeftOutWhenNotSet)
+{
+	Start start {.land = "Land1.txt", .testbed = false, .seed = 1, .turn = 0, .opening = "cow"};
+	EXPECT_FALSE(RoundTrip(start).checksumEvery.has_value());
+	start.checksumEvery = 10;
+	const auto read = RoundTrip(start);
+	ASSERT_TRUE(read.checksumEvery.has_value());
+	EXPECT_EQ(*read.checksumEvery, 10u);
+	// An interval that is not a number does not read
+	EXPECT_FALSE(
+	    Parse(R"({"type":"game.start","land":"","testbed":true,"seed":1,"turn":0,"checksum_every":"10"})").has_value());
+}
+
 TEST(GameSocket, TheGameIdGoesInTheStartAndIsLeftOutWhenEmpty)
 {
 	Start start {.land = "Land1.txt", .testbed = false, .seed = 1, .turn = 0, .opening = "cow"};

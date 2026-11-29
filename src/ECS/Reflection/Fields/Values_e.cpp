@@ -135,10 +135,10 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	    .Field<&openblack::ecs::components::CreatureAnimation::DrawnPlace::rotation>("rotation")
 	    .Field<&openblack::ecs::components::CreatureAnimation::DrawnPlace::slots>("slots");
 	Reflect<openblack::ecs::components::CreatureAnimation::PairBlend>(context, ValueOnly {})
-	    .Field<&openblack::ecs::components::CreatureAnimation::PairBlend::from>("from")
-	    .Field<&openblack::ecs::components::CreatureAnimation::PairBlend::to>("to")
-	    .Field<&openblack::ecs::components::CreatureAnimation::PairBlend::weight>("weight")
-	    .Field<&openblack::ecs::components::CreatureAnimation::PairBlend::animation>("animation");
+	    .PresentationField<&openblack::ecs::components::CreatureAnimation::PairBlend::from>("from")
+	    .PresentationField<&openblack::ecs::components::CreatureAnimation::PairBlend::to>("to")
+	    .PresentationField<&openblack::ecs::components::CreatureAnimation::PairBlend::weight>("weight")
+	    .PresentationField<&openblack::ecs::components::CreatureAnimation::PairBlend::animation>("animation");
 	Reflect<openblack::ecs::components::CreatureAnimation::Slot>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureAnimation::Slot::animation>("animation")
 	    .Field<&openblack::ecs::components::CreatureAnimation::Slot::timeMs>("timeMs")

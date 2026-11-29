@@ -49,6 +49,7 @@
 #include "ECS/ComputerMindWorshipRules.h"
 #include "ECS/DanceRules.h"
 #include "ECS/Dances.h"
+#include "ECS/FinishedBuildings.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/PlayerColour.h"
 #include "ECS/PlayerTowns.h"
@@ -1056,6 +1057,8 @@ void WorshipSiteSystem::Built(entt::entity site)
 	component.buildRequests.clear();
 	// It stands whole and is drawn as itself. Its altar shows only when the altar itself is built.
 	registry.Remove<BuildProgress>(site);
+	// The land under it is painted again
+	ecs::finished_buildings::Note(registry, site);
 }
 
 std::vector<entt::entity> WorshipSiteSystem::TownsOf(PlayerNames player) const
