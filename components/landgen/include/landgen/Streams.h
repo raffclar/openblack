@@ -51,6 +51,9 @@ struct Settings
 	/// The points of a stream move by at most this part of a corner from the middle of their corner, so that the points
 	/// are not on a grid
 	float wander {0.25f};
+	/// A stream does not climb on the ground more than this many metres above its lowest corner higher up. Nine tenths
+	/// of the streams of the story climb 7.8 m or less.
+	float highestRise {7.8f};
 };
 
 /// The place of a value in a spread of seven steps: the least, a tenth, a quarter, the median, three quarters, nine
@@ -74,6 +77,7 @@ struct Settings
 ///   places are evenly apart in each spread, in an order that the seed mixes. The stream is the one whose source,
 ///   slope and length have the nearest places. Thus the streams of a land have the spreads of the streams of the story,
 ///   where the land has such places.
+/// - A stream does not climb on `heights` more than the highest rise of the settings.
 /// - The points of a stream are one corner apart, at the corners of the stream, moved a little by the seed.
 ///
 /// The corners of each river go from the source down. `heights` are the altitudes of the corners. Each corner that is
@@ -83,6 +87,10 @@ struct Settings
 [[nodiscard]] std::vector<hydrology::River> Choose(std::span<const hydrology::River> rivers, std::span<const int32_t> receivers,
                                                    const Grid<float>& heights, const Grid<uint8_t>& water, size_t landCorners,
                                                    uint64_t seed, const Settings& settings, const HeightCurve& curve = {});
+
+/// Starts each stream at its highest corner: the corners before it go. A later stage, such as the shore of a lake, can
+/// lower the head of a stream under the ground lower down. A stream keeps two corners or more.
+void StartAtHighest(std::vector<hydrology::River>& streams, const Grid<float>& heights);
 
 /// Whether the last corner of a river is in the water, or is a corner of one of the other rivers
 [[nodiscard]] bool Reaches(const hydrology::River& river, std::span<const hydrology::River> rivers, const Grid<uint8_t>& water);

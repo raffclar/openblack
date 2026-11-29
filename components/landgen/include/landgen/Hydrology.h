@@ -105,4 +105,10 @@ struct River
 /// Each bank slopes up from the nearest corner of the bed, so that a steep river keeps its fall.
 void CarveRivers(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow,
                  const RiverSettings& settings);
+
+/// Lowers each corner of the bed of a river that is higher than the bed higher up, so that the river never climbs. The
+/// banks of the bed slope up from it, as the banks of `CarveRivers` do. Use it after the stages that change the ground
+/// round a river, such as the flat ground of a town.
+void KeepFalling(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow,
+                 const RiverSettings& settings);
 } // namespace openblack::landgen::hydrology

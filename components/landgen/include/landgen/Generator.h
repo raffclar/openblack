@@ -12,7 +12,9 @@
 #include <cstdint>
 
 #include <optional>
+#include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <LNDFile.h>
@@ -129,18 +131,35 @@ struct StartArea
 	float radius;
 };
 
+/// The ground of the temples of a kind of land: the share of the dry land that is lower than a temple, and the height
+/// of a temple in metres
+struct TempleGround
+{
+	players::ShareRange share;
+	float lowestMetres;
+	float highestMetres;
+};
+
 struct StartSettings
 {
 	/// The flat ground round the middle, and the ground beyond it that slopes back to the land
 	float flatRadius {9.0f};
 	float blendRadius {15.0f};
-	/// The start is between these altitudes and between these distances from the sea, in corners
+	/// The start is between these altitudes and between these distances from the sea, in corners. The generator sets the
+	/// two altitudes from storyTemple or skirmishTemple with TempleAltitudes.
 	float lowest {10.0f};
 	float highest {70.0f};
 	float nearestSea {15.0f};
 	float farthestSea {90.0f};
 	/// The start keeps this far from a river, in corners
 	float riverDistance {10.0f};
+	/// The temple of player one on the five lands of the story: 0.428 to 0.872 of the dry land is lower, at 19.43 to
+	/// 86.43 m. A land for one player uses these values.
+	TempleGround storyTemple {.share = {.least = 0.42812f, .most = 0.87238f}, .lowestMetres = 19.43f, .highestMetres = 86.43f};
+	/// Each temple of the five skirmish lands: 0.640 to 0.978 of the dry land is lower, at 35.51 to 133.33 m. A land for
+	/// more than one player uses these values.
+	TempleGround skirmishTemple {
+	    .share = {.least = 0.64024f, .most = 0.97783f}, .lowestMetres = 35.51f, .highestMetres = 133.33f};
 };
 
 /// Each place that meets the settings, the best place first: the flattest place near the middle of the map from north to
@@ -154,8 +173,20 @@ struct StartSettings
 [[nodiscard]] StartArea FindStartArea(const Grid<float>& heights, const Grid<float>& seaDistance,
                                       const Grid<float>& riverDistance, const StartSettings& settings);
 
-/// Flattens the start area to the mean height of its middle, and blends the ground round it into the land
-void FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings);
+/// The height at which a share of the dry land is lower. A corner above seaLevel is dry land. The share 0 gives the
+/// lowest dry corner, and the share 1 gives the highest. Without dry land, the value is seaLevel.
+[[nodiscard]] float HeightOfShare(const Grid<float>& heights, float seaLevel, float share);
+
+/// The lowest and the highest altitude of the temple of a start, as `lowest` and `highest`: the altitudes where the
+/// share of the dry land and the height in metres are both in the ranges of `temple`. When no altitude meets the two
+/// rules, the share of the dry land decides. A corner above seaLevel is dry land.
+[[nodiscard]] std::pair<float, float> TempleAltitudes(const Grid<float>& heights, const HeightCurve& curve, float seaLevel,
+                                                      const TempleGround& temple);
+
+/// Flattens the start area to the mean height of its middle, and blends the ground round it into the land. The corners
+/// that are not 0 in `fixed` (for example the corners of the streams) do not change.
+void FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings,
+                      std::span<const uint8_t> fixed = {});
 
 /// The time that a stage of the generator took
 struct StageTime

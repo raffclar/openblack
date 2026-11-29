@@ -96,6 +96,24 @@ float players::DistanceToRanges(std::span<const StartGround> grounds, const Sett
 	return off(Fairness(lands), settings.landShare) + off(Fairness(flats), settings.flatShare);
 }
 
+float players::LevelOf(const Grid<float>& heights, int x, int z, int radius)
+{
+	float sum = 0.0f;
+	int count = 0;
+	for (int dx = -radius; dx <= radius; ++dx)
+	{
+		for (int dz = -radius; dz <= radius; ++dz)
+		{
+			if (heights.Contains(x + dx, z + dz) && (dx * dx) + (dz * dz) <= radius * radius)
+			{
+				sum += heights.At(x + dx, z + dz);
+				++count;
+			}
+		}
+	}
+	return count == 0 ? 0.0f : sum / static_cast<float>(count);
+}
+
 Grid<float> players::Rises(const Grid<float>& heights)
 {
 	const int side = heights.side;
@@ -175,8 +193,13 @@ std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& s
 		for (int z = reach; z < side - reach; z += step)
 		{
 			const float height = heights.At(x, z);
-			if (height < ground.lowest || height > ground.highest || seaDistance.At(x, z) < ground.nearestSea ||
-			    seaDistance.At(x, z) > ground.farthestSea || riverDistance.At(x, z) < ground.riverDistance)
+			if (seaDistance.At(x, z) < ground.nearestSea || seaDistance.At(x, z) > ground.farthestSea ||
+			    riverDistance.At(x, z) < ground.riverDistance)
+			{
+				continue;
+			}
+			// The temple stands at the height of the start area after it becomes flat, not at its middle
+			if (const float level = LevelOf(heights, x, z, reach); level < ground.lowest || level > ground.highest)
 			{
 				continue;
 			}

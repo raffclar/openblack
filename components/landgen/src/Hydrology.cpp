@@ -295,8 +295,13 @@ std::vector<River> hydrology::TraceRivers(const Drainage& drainage, const Grid<f
 	return rivers;
 }
 
-void hydrology::CarveRivers(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow,
-                            const RiverSettings& settings)
+namespace
+{
+/// Cuts the bed of each river and slopes its banks. A deep cut goes the depth of the water below the ground, and all
+/// the banks slope up from the bed. A cut that is not deep only lowers each corner of the bed to the lowest bed higher
+/// up, and only the banks of the lowered corners slope up from the bed.
+void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow, const RiverSettings& settings,
+             bool deep)
 {
 	// A corner of a bank and the corner of the bed nearest to it
 	struct Bank
@@ -307,6 +312,7 @@ void hydrology::CarveRivers(Grid<float>& heights, const std::vector<River>& rive
 	};
 	std::vector<float> beds;
 	std::vector<float> depths;
+	std::vector<uint8_t> lowered;
 	std::vector<Bank> banks;
 	for (const auto& river : rivers)
 	{
@@ -317,6 +323,7 @@ void hydrology::CarveRivers(Grid<float>& heights, const std::vector<River>& rive
 		// The bed of each corner, from the source down
 		beds.clear();
 		depths.clear();
+		lowered.clear();
 		float bed = heights.values[river.corners.front()];
 		for (const auto corner : river.corners)
 		{
@@ -324,7 +331,7 @@ void hydrology::CarveRivers(Grid<float>& heights, const std::vector<River>& rive
 			const float depth =
 			    std::min(settings.depth * std::sqrt(flow.values[corner] / settings.sourceFlow), settings.maxDepth);
 			// The bed never rises downstream, and stays above the sea where the ground is above it
-			float target = std::min(bed, original - depth);
+			float target = std::min(bed, deep ? original - depth : original);
 			if (original > settings.lowestBed)
 			{
 				target = std::max(target, std::min(settings.lowestBed, original));
@@ -332,6 +339,7 @@ void hydrology::CarveRivers(Grid<float>& heights, const std::vector<River>& rive
 			bed = target;
 			beds.push_back(bed);
 			depths.push_back(depth);
+			lowered.push_back(deep || target < original ? 1 : 0);
 		}
 
 		// The banks slope up from the nearest corner of the bed, two corners out. Thus the bed lower down does not cut
@@ -339,6 +347,11 @@ void hydrology::CarveRivers(Grid<float>& heights, const std::vector<River>& rive
 		banks.clear();
 		for (size_t i = 0; i < river.corners.size(); ++i)
 		{
+			if (lowered[i] == 0)
+			{
+				heights.values[river.corners[i]] = beds[i];
+				continue;
+			}
 			const int x = heights.XOf(river.corners[i]);
 			const int z = heights.ZOf(river.corners[i]);
 			for (int dx = -2; dx <= 2; ++dx)
@@ -373,4 +386,17 @@ void hydrology::CarveRivers(Grid<float>& heights, const std::vector<River>& rive
 			height = std::min(height, beds[bank.bed] + (bank.distance * depths[bank.bed] * 0.7f));
 		}
 	}
+}
+} // namespace
+
+void hydrology::CarveRivers(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow,
+                            const RiverSettings& settings)
+{
+	CutBeds(heights, rivers, flow, settings, true);
+}
+
+void hydrology::KeepFalling(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow,
+                            const RiverSettings& settings)
+{
+	CutBeds(heights, rivers, flow, settings, false);
 }
