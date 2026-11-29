@@ -335,49 +335,71 @@ TEST(LandgenDump, WritesTheLandOfEachSeedWhenTheEnvironmentAsksForIt)
 			}
 			const auto name = pair.substr(0, equals);
 			const float value = std::stof(pair.substr(equals + 1));
-			for (const auto& [key, field] :
-			     std::initializer_list<std::pair<const char*, float*>> {{"halfWidth", &settings.roads.halfWidth},
-			                                                            {"cutSlope", &settings.roads.cutSlope},
-			                                                            {"fillSlope", &settings.roads.fillSlope},
-			                                                            {"taper", &settings.roads.taper},
-			                                                            {"steepestFace", &settings.roads.steepestFace},
-			                                                            {"farthestChange", &settings.roads.farthestChange},
-			                                                            {"pathSideWeight", &settings.paths.sideWeight},
-			                                                            {"pathSteepestSide", &settings.paths.steepestSide},
-			                                                            {"fixedTaper", &settings.roads.fixedTaper},
-			                                                            {"ringTaper", &settings.roads.ringTaper},
-			                                                            {"narrowSide", &settings.roads.narrowSide},
-			                                                            {"narrowEdge", &settings.roads.narrowEdge},
-			                                                            {"deepest", &settings.roads.deepest},
-			                                                            {"deepestBank", &settings.roads.deepestBank},
-			                                                            {"deepestCorner", &settings.roads.deepestCorner},
-			                                                            {"thinWall", &settings.roads.thinWall},
-			                                                            {"deepestWallCut", &settings.roads.deepestWallCut},
-			                                                            {"ringGrade", &settings.roads.ringGrade},
-			                                                            {"fixedGrade", &settings.roads.fixedGrade},
-			                                                            {"massifProfile", &settings.massifs.profile},
-			                                                            {"massifGullyDepth", &settings.massifs.gullyDepth},
-			                                                            {"massifBandLow", &settings.massifs.bandLow},
-			                                                            {"massifBandHigh", &settings.massifs.bandHigh},
-			                                                            {"massifFaceWidth", &settings.massifs.faceWidth},
-			                                                            {"massifFaceRise", &settings.massifs.faceRise},
-			                                                            {"massifSeaClearance", &settings.massifs.seaClearance},
-			                                                            {"massifRadiusLow", &settings.massifs.radiusLow},
-			                                                            {"massifRadiusHigh", &settings.massifs.radiusHigh},
-			                                                            {"faceSteepestLow", &settings.faces.steepestLow},
-			                                                            {"faceSteepestHigh", &settings.faces.steepestHigh},
-			                                                            {"heightKnee", &settings.heightKnee},
-			                                                            {"outlineNoise", &settings.base.outlineNoise},
-			                                                            {"coveDepth", &settings.base.coveDepth},
-			                                                            {"coveFrequency", &settings.base.coveFrequency},
-			                                                            {"cliffStart", &settings.shelf.cliffStart},
-			                                                            {"cliffFull", &settings.shelf.cliffFull},
-			                                                            {"bankLow", &settings.shelf.bankLow},
-			                                                            {"bankHigh", &settings.shelf.bankHigh}})
+			for (const auto& [key, field] : std::initializer_list<std::pair<const char*, float*>> {
+			         {"halfWidth", &settings.roads.halfWidth},
+			         {"cutSlope", &settings.roads.cutSlope},
+			         {"fillSlope", &settings.roads.fillSlope},
+			         {"taper", &settings.roads.taper},
+			         {"steepestFace", &settings.roads.steepestFace},
+			         {"farthestChange", &settings.roads.farthestChange},
+			         {"pathSideWeight", &settings.paths.sideWeight},
+			         {"pathSteepestSide", &settings.paths.steepestSide},
+			         {"fixedTaper", &settings.roads.fixedTaper},
+			         {"ringTaper", &settings.roads.ringTaper},
+			         {"narrowSide", &settings.roads.narrowSide},
+			         {"narrowEdge", &settings.roads.narrowEdge},
+			         {"deepest", &settings.roads.deepest},
+			         {"deepestBank", &settings.roads.deepestBank},
+			         {"deepestCorner", &settings.roads.deepestCorner},
+			         {"thinWall", &settings.roads.thinWall},
+			         {"deepestWallCut", &settings.roads.deepestWallCut},
+			         {"ringGrade", &settings.roads.ringGrade},
+			         {"fixedGrade", &settings.roads.fixedGrade},
+			         {"massifProfile", &settings.massifs.profile},
+			         {"massifGullyDepth", &settings.massifs.gullyDepth},
+			         {"massifBandLow", &settings.massifs.bandLow},
+			         {"massifBandHigh", &settings.massifs.bandHigh},
+			         {"massifFaceWidth", &settings.massifs.faceWidth},
+			         {"massifFaceRise", &settings.massifs.faceRise},
+			         {"massifSeaClearance", &settings.massifs.seaClearance},
+			         {"massifRadiusLow", &settings.massifs.radiusLow},
+			         {"massifRadiusHigh", &settings.massifs.radiusHigh},
+			         {"massifSummitLow", &settings.massifs.summitLow},
+			         {"massifSummitHigh", &settings.massifs.summitHigh},
+			         {"massifSideRadius", &settings.massifs.sideRadius},
+			         {"massifSideSummit", &settings.massifs.sideSummit},
+			         {"massifSideDistanceLow", &settings.massifs.sideDistanceLow},
+			         {"massifSideDistanceHigh", &settings.massifs.sideDistanceHigh},
+			         {"massifBandNoise", &settings.massifs.bandNoise},
+			         {"massifOutline", &settings.massifs.outline},
+			         {"massifSpurWaves", &settings.massifs.spurWaves},
+			         {"topHeight", &settings.topHeight},
+			         {"faceSteepestLow", &settings.faces.steepestLow},
+			         {"faceSteepestHigh", &settings.faces.steepestHigh},
+			         {"heightKnee", &settings.heightKnee},
+			         {"outlineNoise", &settings.base.outlineNoise},
+			         {"coveDepth", &settings.base.coveDepth},
+			         {"coveFrequency", &settings.base.coveFrequency},
+			         {"cliffStart", &settings.shelf.cliffStart},
+			         {"cliffFull", &settings.shelf.cliffFull},
+			         {"bankLow", &settings.shelf.bankLow},
+			         {"bankHigh", &settings.shelf.bankHigh}})
 			{
 				if (name == key)
 				{
 					*field = value;
+				}
+			}
+			for (const auto& [key, field] :
+			     std::initializer_list<std::pair<const char*, int*>> {{"massifCountLow", &settings.massifs.countLow},
+			                                                          {"massifCountHigh", &settings.massifs.countHigh},
+			                                                          {"massifSidePeaksLow", &settings.massifs.sidePeaksLow},
+			                                                          {"massifSidePeaksHigh", &settings.massifs.sidePeaksHigh},
+			                                                          {"massifTries", &settings.massifs.tries}})
+			{
+				if (name == key)
+				{
+					*field = static_cast<int>(value);
 				}
 			}
 		}

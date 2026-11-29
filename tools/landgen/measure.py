@@ -251,6 +251,29 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
         out["sand_sea_median_m"] = percentile(sea[beach], 50)
         out["sand_sea_p90_m"] = percentile(sea[beach], 90)
     out.update(cliff_numbers.cliff_measures(heights, land, slope, sea, curve_metres(curve, 100)))
+    out.update(plateau_measures(heights, land, curve))
+    return out
+
+
+# A plateau is a group of 1 ha or more of land at 50 m or higher, with the corners that touch at a side or a corner
+PLATEAU_HEIGHT = 50.0
+SMALLEST_PLATEAU = 100
+
+
+def plateau_measures(heights, land, curve=None):
+    """The plateaus of the high ground: how many for each square kilometre of land, the share of the high ground in the
+    largest plateau and the median area. On the lands of the story the high ground is separate plateaus."""
+    high = land & (heights >= curve_metres(curve, PLATEAU_HEIGHT))
+    if not high.any():
+        return {"plateaus_per_km2": 0.0}
+    labels, _count = ndimage.label(high, structure=np.ones((3, 3), dtype=bool))
+    sizes = np.bincount(labels.ravel())[1:]
+    plateaus = sizes[sizes >= SMALLEST_PLATEAU]
+    km2 = land.sum() * CELL * CELL / 1e6
+    out = {"plateaus_per_km2": float(len(plateaus) / km2),
+           "plateau_largest_pct": float(sizes.max() * 100.0 / high.sum())}
+    if len(plateaus):
+        out["plateau_area_median_ha"] = float(np.median(plateaus) * CELL * CELL / 1e4)
     return out
 
 

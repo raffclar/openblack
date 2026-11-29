@@ -62,6 +62,21 @@ class TerrainMeasures(unittest.TestCase):
         self.assertGreater(out["cliff_above_50m_pct"], 0.0)
         self.assertNotIn("cliff_below_50m_pct", out)
 
+    def test_the_high_ground_is_counted_in_plateaus(self):
+        # A low island of 60 x 60 corners (36 ha) with two plateaus of 12 x 12 corners (1.44 ha) at 80 m and one hill of
+        # 5 x 5 corners at 60 m, which is less than 1 ha
+        heights, land = square_island(side=80, height=20.0)
+        heights[15:27, 15:27] = 80.0
+        heights[40:52, 40:52] = 80.0
+        heights[60:65, 20:25] = 60.0
+        out = measure.plateau_measures(heights, land)
+        self.assertAlmostEqual(out["plateaus_per_km2"], 2 / 0.36)
+        self.assertAlmostEqual(out["plateau_area_median_ha"], 1.44)
+        self.assertAlmostEqual(out["plateau_largest_pct"], 144 * 100.0 / (144 + 144 + 25))
+        # Land with no high ground has no plateaus
+        heights, land = square_island(height=20.0)
+        self.assertEqual(measure.plateau_measures(heights, land), {"plateaus_per_km2": 0.0})
+
     def test_two_islands_are_counted(self):
         heights, land = square_island(side=80, edge=10)
         heights[30:50, 30:50] = 0.0

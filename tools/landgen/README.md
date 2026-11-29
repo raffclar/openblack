@@ -36,7 +36,10 @@ The game data folder is `C:/projects/black`. Set `OPENBLACK_GAME_DATA` to use an
    narrowSide, narrowEdge, deepest, deepestBank, deepestCorner, thinWall, deepestWallCut, ringGrade, fixedGrade; and of
    the way finder of the paths, `paths::Settings`: pathSideWeight, pathSteepestSide). The same variable also takes values
    of the shape of the land: the massifs (massifProfile, massifGullyDepth, massifBandLow, massifBandHigh,
-   massifFaceWidth, massifFaceRise, massifSeaClearance, massifRadiusLow, massifRadiusHigh), the limit of the faces
+   massifFaceWidth, massifFaceRise, massifSeaClearance, massifRadiusLow, massifRadiusHigh, massifSummitLow,
+   massifSummitHigh, massifSideRadius, massifSideSummit, massifSideDistanceLow, massifSideDistanceHigh, massifBandNoise,
+   massifOutline, massifSpurWaves, and the whole numbers massifCountLow, massifCountHigh, massifSidePeaksLow,
+   massifSidePeaksHigh and massifTries), the top height in metres (topHeight), the limit of the faces
    (faceSteepestLow, faceSteepestHigh), the knee of the height curve (heightKnee), the outline (outlineNoise, coveDepth,
    coveFrequency) and the shore (cliffStart, cliffFull, bankLow, bankHigh).
    Add `OPENBLACK_LANDGEN_FORMATIONS=0` for the same land with no fairy rings and no lone pillars (the land before
@@ -115,6 +118,13 @@ no band joins all the cliffs.
 `cliff_near_sea_ratio` is the cliff share of the land within 60 m of the sea, divided by the cliff share of all the land.
 `cliff_near_sea_pct` changes with the length of the coast for each square kilometre (`coast_km_per_km2`); this ratio does
 not.
+
+The plateau numbers: a plateau is a group of 1 ha or more of land at 50 m or higher, with the corners that touch at a
+side or a corner. `plateaus_per_km2` counts them for each square kilometre of land, `plateau_largest_pct` is the share
+of the land at 50 m or higher in the largest group, and `plateau_area_median_ha` is the median area of the plateaus. On
+the lands of the story the high ground is separate plateaus (0.51 to 4.65 for each km2), each with its own ring of
+cliffs. The plateaus join at 11 to 49 m (median 36 m), and their summits rise above the 50 m line about in proportion to
+the radius of the plateau (rise over radius 0.33 to 0.81, median 0.48).
 
 `cursed_patches` counts the cursed places: the groups of burnt trees, craters and dark mists that are 150 m or less
 apart. A dark mist has no colour channel above 0x50 (the near black mist of Land 1, the dark mist of Land 4 and the grey
