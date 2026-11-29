@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
@@ -343,17 +344,12 @@ glm::vec3 creature_animation::BlendMoves(const glm::vec3& from, const glm::vec3&
 	return move == glm::vec3(0.0f) ? move : move * (length / x87::LengthZyx(move));
 }
 
-Animation creature_animation::BlendPair(const Animation& from, const Animation& to, const Animation& stand, float weight)
+Animation creature_animation::StartPairBlend(const Animation& from, const Animation& to, float weight)
 {
 	if (from.frames.empty() || to.frames.empty())
 	{
 		return from;
 	}
-	const StandPose standPose(&stand);
-	const auto fromRotated = JointSlots(from.rotatedJoints);
-	const auto toRotated = JointSlots(to.rotatedJoints);
-	const auto fromTranslated = JointSlots(from.translatedJoints);
-	const auto toTranslated = JointSlots(to.translatedJoints);
 
 	// The bones either moves, in order
 	const auto joined = [](std::vector<uint32_t> a, const std::vector<uint32_t>& b) {
@@ -374,6 +370,37 @@ Animation creature_animation::BlendPair(const Animation& from, const Animation& 
 	    .frames = {},
 	    .displacement = BlendMoves(from.displacement, to.displacement, weight),
 	};
+	blended.frames.resize(from.frames.size());
+	return blended;
+}
+
+bool creature_animation::HasPairFrame(const Animation& blended, size_t frame)
+{
+	// A keyframe with values has one angle for each turned bone and one place for each moved bone. When the blend has no
+	// such bones, the empty keyframe is the blended keyframe.
+	const auto& values = blended.frames.at(frame);
+	return values.eulerAngles.size() == blended.rotatedJoints.size() &&
+	       values.translations.size() == blended.translatedJoints.size();
+}
+
+bool creature_animation::BlendPairFrames(Animation& blended, const Animation& from, const Animation& to, const Animation& stand,
+                                         float weight, std::span<const size_t> frames)
+{
+	if (from.frames.empty() || to.frames.empty())
+	{
+		return false;
+	}
+	const auto missing = [&blended](size_t f) { return f < blended.frames.size() && !HasPairFrame(blended, f); };
+	if (std::ranges::none_of(frames, missing))
+	{
+		return false;
+	}
+	const StandPose standPose(&stand);
+	const auto fromRotated = JointSlots(from.rotatedJoints);
+	const auto toRotated = JointSlots(to.rotatedJoints);
+	const auto fromTranslated = JointSlots(from.translatedJoints);
+	const auto toTranslated = JointSlots(to.translatedJoints);
+
 	const auto rotationOf = [&standPose](const Animation& animation, const std::vector<std::optional<size_t>>& slots,
 	                                     size_t frame, uint32_t joint) {
 		if (const auto slot = SlotOf(slots, joint))
@@ -391,17 +418,23 @@ Animation creature_animation::BlendPair(const Animation& from, const Animation& 
 		return standPose.Translation(joint).value_or(glm::vec3(0.0f));
 	};
 
-	blended.frames.resize(from.frames.size());
-	for (size_t f = 0; f < from.frames.size(); ++f)
+	for (const auto f : frames)
 	{
+		// The list can name a keyframe two times, as the two keyframes of a blend that has one keyframe
+		if (!missing(f))
+		{
+			continue;
+		}
 		const auto g = std::min(f, to.frames.size() - 1);
 		auto& frame = blended.frames[f];
+		frame.eulerAngles.clear();
 		frame.eulerAngles.reserve(blended.rotatedJoints.size());
 		for (const auto joint : blended.rotatedJoints)
 		{
 			frame.eulerAngles.push_back(
 			    EulerYXZ(Lerp(rotationOf(from, fromRotated, f, joint), rotationOf(to, toRotated, g, joint), weight)));
 		}
+		frame.translations.clear();
 		frame.translations.reserve(blended.translatedJoints.size());
 		for (const auto joint : blended.translatedJoints)
 		{
@@ -410,6 +443,19 @@ Animation creature_animation::BlendPair(const Animation& from, const Animation& 
 			frame.translations.push_back(((b - a) * weight) + a);
 		}
 	}
+	return true;
+}
+
+Animation creature_animation::BlendPair(const Animation& from, const Animation& to, const Animation& stand, float weight)
+{
+	auto blended = StartPairBlend(from, to, weight);
+	if (from.frames.empty() || to.frames.empty())
+	{
+		return blended;
+	}
+	std::vector<size_t> frames(blended.frames.size());
+	std::iota(frames.begin(), frames.end(), size_t {0});
+	BlendPairFrames(blended, from, to, stand, weight, frames);
 	return blended;
 }
 

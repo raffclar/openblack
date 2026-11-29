@@ -1924,7 +1924,10 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 		if (IsRoomDrawn(TempleRoom::Main) && Locator::terrainSystem::has_value())
 		{
 			const auto& island = Locator::terrainSystem::value();
-			_map.Build([&island](glm::u16vec2 cell) { return island.FindCell(cell); }, _mapTriangles);
+			_map.Build([&island](glm::u16vec2 cell) { return island.FindCell(cell); }, _mapTriangles,
+			           [&island](const lnd::LNDCell& cell, glm::u16vec2 corner) {
+				           return island.HeightUnitsOf(cell, corner.x, corner.y);
+			           });
 		}
 		UpdateMapMarkers(milliseconds / 1000.0f);
 		// The temple is lit by the alignment, pulsing with the time

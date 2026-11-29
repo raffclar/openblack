@@ -103,6 +103,8 @@ struct Change
 	bool otherLook {false};
 	/// Its model became ready to read, or stopped being ready
 	bool modelReady {false};
+	/// Its building ended
+	bool built {false};
 };
 
 /// Which blocks a change paints again: those under the thing as it was, and those under it as it is now
@@ -119,20 +121,23 @@ struct Paints
 ///    start, thus its first paint of each block shows the thing.
 /// 2. A thing that went into the cells again paints its old place if it asks as it comes out, and its new place if it
 ///    asks as it goes in.
-/// 3. A change of place, turn, size or model in the same filing paints nothing.
-/// The paint when a building ends is not a change of this kind: a building that casts no shadow until it is built
-/// starts to cast, and asks as a thing that goes into the cells.
+/// 3. A building whose building ended paints its place now, whatever its filing. This paint also occurs when the look
+///    of the building does not change.
+/// 4. A change of place, turn, size, model or shadow in the same filing paints nothing. Thus a building that starts or
+///    stops to cast in its cells paints nothing for this change.
 [[nodiscard]] constexpr Paints PaintsOf(Repaints repaints, const Change& change)
 {
 	if (change.modelReady)
 	{
 		return {.oldPlace = true, .newPlace = true};
 	}
+	Paints paints {};
 	if (change.filedAgain)
 	{
-		return {.oldPlace = repaints.comingOut, .newPlace = repaints.goingIn};
+		paints = {.oldPlace = repaints.comingOut, .newPlace = repaints.goingIn};
 	}
-	return {};
+	paints.newPlace = paints.newPlace || change.built;
+	return paints;
 }
 
 } // namespace openblack::ecs::land_repaint

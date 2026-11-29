@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 
 #include "ECS/Components/Abode.h"
+#include "ECS/Components/Fire.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/SpellSeed.h"
@@ -564,6 +565,44 @@ TEST_F(SpellIconSystemTest, TheSiteOfAnIconIsItsOwnOrTheSiteOfTheTownOfAStoneHan
 	EXPECT_TRUE(_system.SiteOfIcon(homeless) == entt::null);
 	EXPECT_TRUE(_system.SiteOfIcon(site) == entt::null);
 	EXPECT_TRUE(_system.SiteOfIcon(entt::null) == entt::null);
+}
+
+// Deviation 306: the icon of a site shows nothing while each village centre that offers its miracle has no life
+TEST_F(SpellIconSystemTest, ASiteIconShowsWhileAVillageCentreWithLifeOffersItsMiracle)
+{
+	auto& registry = Entities();
+	const auto site = registry.Create();
+	registry.Assign<SiteIcons>(site);
+	auto& worship = registry.Assign<WorshipSite>(site);
+	const auto heal = Icon(site, SpellSeedType::Heal, entt::null);
+	const auto water = Icon(site, SpellSeedType::Water, entt::null);
+	const auto food = Icon(site, SpellSeedType::Food, entt::null);
+	const auto centreHand = [&registry](entt::entity town, SpellSeedType seed, float life) {
+		const auto centre = registry.Create();
+		registry.Assign<ObjectLife>(centre).life = life;
+		const auto hand = registry.Create();
+		registry.Assign<TownCentreIcon>(hand, TownCentreIcon {.centre = centre, .town = town, .seed = seed});
+		return centre;
+	};
+	const auto first = registry.Create();
+	const auto second = registry.Create();
+	const auto stranger = registry.Create();
+	worship.towns = {first, second};
+	const auto firstCentre = centreHand(first, SpellSeedType::Heal, 0.0f);
+	centreHand(first, SpellSeedType::Water, 0.0f);
+	// The second town offers the water miracle from a centre with life
+	centreHand(second, SpellSeedType::Water, 0.5f);
+	// A town that does not worship at the site does not count
+	centreHand(stranger, SpellSeedType::Heal, 1.0f);
+
+	EXPECT_FALSE(_system.Shown(heal));
+	EXPECT_TRUE(_system.Shown(water));
+	// No stone hand offers the food miracle, thus its icon shows as before
+	EXPECT_TRUE(_system.Shown(food));
+
+	// The builders repair the centre, and the icon comes back
+	registry.Get<ObjectLife>(firstCentre).life = 0.1f;
+	EXPECT_TRUE(_system.Shown(heal));
 }
 
 // The icons of the site lose their stores, but each icon continues to charge

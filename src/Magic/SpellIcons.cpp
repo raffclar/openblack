@@ -210,9 +210,9 @@ bool Functional(float life, bool built)
 	return built && life > k_FunctionalLife;
 }
 
-bool Shown(std::optional<bool> siteBuilt)
+bool Shown(std::optional<bool> siteBuilt, std::optional<bool> offeredByCentreWithLife)
 {
-	return siteBuilt.value_or(true);
+	return siteBuilt.value_or(true) && offeredByCentreWithLife.value_or(true);
 }
 
 bool TapsFor(PlayerNames iconPlayer, PlayerNames tapper, bool influenceEverywhere)

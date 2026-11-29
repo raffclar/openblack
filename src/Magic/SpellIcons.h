@@ -172,7 +172,11 @@ constexpr float k_FunctionalLife = 0.75f;
 /// Whether the land shows an icon: its hand, the seed above the hand and the look of its charge. A worship site's icon
 /// shows only while its site is built, so an icon at a site that is not built shows nothing. A stone hand of a village
 /// centre, and an icon with no site, always show.
-[[nodiscard]] bool Shown(std::optional<bool> siteBuilt);
+///
+/// A worship site's icon also shows nothing while no village centre with life offers its miracle. Thus the icon goes
+/// while the centre stands with no life, and it comes back when the builders repair the centre. This is not as in the
+/// original game (deviation 306): there, the icon stays. The value is empty when no stone hand offers the miracle.
+[[nodiscard]] bool Shown(std::optional<bool> siteBuilt, std::optional<bool> offeredByCentreWithLife = std::nullopt);
 
 /// Whether the hand of a player may tap an icon or a stone hand of a player: only the hand of the player that owns it.
 /// While every player's influence covers the whole land (the Gods' Playground), the hand of any player also taps a

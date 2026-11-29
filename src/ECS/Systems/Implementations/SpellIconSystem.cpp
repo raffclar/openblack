@@ -25,6 +25,7 @@
 
 #include "ECS/Archetypes/SpellIconArchetype.h"
 #include "ECS/Components/Abode.h"
+#include "ECS/Components/Fire.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/SpellSeed.h"
@@ -1116,11 +1117,36 @@ bool SpellIconSystem::Shown(entt::entity icon) const
 {
 	const auto& registry = Entities();
 	const auto* worshipIcon = registry.Valid(icon) ? registry.TryGet<const WorshipIcon>(icon) : nullptr;
-	if (worshipIcon == nullptr || !registry.Valid(worshipIcon->site) || !Locator::worshipSiteSystem::has_value())
+	if (worshipIcon == nullptr || !registry.Valid(worshipIcon->site))
 	{
 		return icons::Shown(std::nullopt);
 	}
-	return icons::Shown(Locator::worshipSiteSystem::value().IsBuilt(worshipIcon->site));
+	const auto built = Locator::worshipSiteSystem::has_value()
+	                       ? std::optional(Locator::worshipSiteSystem::value().IsBuilt(worshipIcon->site))
+	                       : std::nullopt;
+	return icons::Shown(built, OfferedByCentreWithLife(worshipIcon->site, worshipIcon->seed));
+}
+
+std::optional<bool> SpellIconSystem::OfferedByCentreWithLife(entt::entity site, SpellSeedType seed) const
+{
+	const auto& registry = Entities();
+	const auto* component = registry.TryGet<const WorshipSite>(site);
+	if (component == nullptr)
+	{
+		return std::nullopt;
+	}
+	std::optional<bool> offered;
+	registry.Each<const TownCentreIcon>([&](const TownCentreIcon& hand) {
+		if (offered.value_or(false) || hand.seed != seed ||
+		    std::ranges::find(component->towns, hand.town) == component->towns.end())
+		{
+			return;
+		}
+		// A centre with no life component has all of its life
+		const auto* life = registry.Valid(hand.centre) ? registry.TryGet<const ObjectLife>(hand.centre) : nullptr;
+		offered = registry.Valid(hand.centre) && (life == nullptr || life->life > 0.0f);
+	});
+	return offered;
 }
 
 bool SpellIconSystem::Tap(entt::entity icon, PlayerNames player)

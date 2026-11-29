@@ -190,6 +190,7 @@ void LandFootprints::Reset(size_t blockCount)
 	_painted.assign(blockCount, false);
 	_stale.assign(blockCount, false);
 	_paintedElsewhere.clear();
+	_built.clear();
 	_blockAt.clear();
 	const auto& blocks = Locator::terrainSystem::value().GetBlocks();
 	for (size_t i = 0; i < blocks.size(); ++i)
@@ -842,6 +843,29 @@ void LandFootprints::PaintBlockPart(size_t block, const BlockPaint& paint, const
 	}
 }
 
+void LandFootprints::Built(std::span<const entt::entity> things)
+{
+	_built.insert(_built.end(), things.begin(), things.end());
+}
+
+void LandFootprints::MarkBuilt()
+{
+	for (const auto entity : std::exchange(_built, {}))
+	{
+		// A thing that is not known has no footprint in the map's cells now
+		if (!_known.contains(entity))
+		{
+			continue;
+		}
+		const auto& look = _looks[static_cast<size_t>(entt::to_entity(entity))];
+		const auto repaints = ecs::land_repaint::RepaintsOf(look.filing, look.flag, look.filings);
+		if (ecs::land_repaint::PaintsOf(repaints, {.built = true}).newPlace)
+		{
+			MarkThing(entity, _known.get(entity));
+		}
+	}
+}
+
 void LandFootprints::PaintAgain()
 {
 	ForgetSearch();
@@ -864,15 +888,18 @@ void LandFootprints::Update()
 		_searchThread->WaitOrRun();
 		break;
 	case Search::NoLand:
+		_built.clear();
 		return;
 	case Search::None:
 		if (!TakeLandChanges())
 		{
+			_built.clear();
 			return;
 		}
 		FindChangedThings(ThingStores(Locator::entitiesRegistry::value()), TakeMarkedThings());
 		break;
 	}
+	MarkBuilt();
 	// The game paints the footprints, the snow and the baked shadows of a block in one paint
 	TakePaintedElsewhere();
 	// The lanes of the pool that paint the blocks read only the stores that this thread finds now

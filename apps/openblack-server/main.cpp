@@ -38,6 +38,7 @@
 #include <cxxopts.hpp>
 
 #include "Common/BuildVersion.h"
+#include "Common/ChecksumInterval.h"
 #include "Common/CrashHandler.h"
 #include "Common/DeveloperTools.h"
 #include "Common/ErrorReportsInterface.h"
@@ -281,6 +282,7 @@ int main(int argc, char* argv[])
 		("row-dump-keep", "Tools: with --row-dump, the count of the last turns of which the dump keeps the rows.", cxxopts::value<uint32_t>()->default_value("64"))
 		("world-states", "Tools: write the world state of the server to this folder at the end of each turn of --world-state-turns, with a map of its synced bytes (tools/sim/save_diff.py --synced compares two computers).", cxxopts::value<std::string>())
 		("world-state-turns", "Tools: with --world-states, the turns, such as 250 or 100,250,400.", cxxopts::value<std::string>())
+		("checksum-every", "Tools: the turns between two checksums of the synced world, from 1 to 1000. The start sends it to every client. A build for players checks each 10 turns, and this build each turn.", cxxopts::value<uint32_t>())
 		("sentry-test-error", "Developers: after the start of the error reports, throw an exception with the message \"Sentry test error\" and the time, to test the reports. The server needs a DSN in SENTRY_DSN.")
 		("lan-search", "Tests: search the local network for game servers for this number of seconds, as the game's LAN list does. Write each room and stop. Needs no -g.", cxxopts::value<uint32_t>());
 #endif
@@ -552,6 +554,18 @@ int main(int argc, char* argv[])
 			}
 			settings.worldStates = openblack::world_state_at_turn::Settings {
 			    .turns = *turns, .folder = std::filesystem::path(result["world-states"].as<std::string>())};
+		}
+		if (result.count("checksum-every") != 0)
+		{
+			const auto every = result["checksum-every"].as<uint32_t>();
+			if (!openblack::checksum_interval::IsValid(every))
+			{
+				std::cerr << "--checksum-every is " << every << ", but it must be from 1 to "
+				          << openblack::checksum_interval::k_Most << '\n'
+				          << std::flush;
+				return EXIT_FAILURE;
+			}
+			settings.checksumEvery = every;
 		}
 #endif
 		if (result.count("reload-at") != 0)

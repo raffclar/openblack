@@ -38,6 +38,7 @@ NOT_COMPONENTS = {
     "RegistryContext",
     "VillageLightFlames",
     "MapScriptGlobals",
+    "FinishedBuildingsNotes",
     # The names of template parameters, and the entity storage of the registry
     "Component",
     "Components",

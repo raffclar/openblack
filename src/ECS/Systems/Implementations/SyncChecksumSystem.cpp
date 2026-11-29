@@ -27,6 +27,7 @@
 #include <spdlog/spdlog.h>
 
 #include "3D/LandIslandInterface.h"
+#include "Common/ChecksumInterval.h"
 #include "Common/GameRandom.h"
 #include "Common/WorkerPools.h"
 #include "ECS/Components/Transform.h"
@@ -68,6 +69,24 @@ void SyncChecksumSystem::ProcessTurn()
 		return;
 	}
 	const auto turn = Locator::time::value().GetTurn();
+	bool rowDump = false;
+	bool worldStates = false;
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
+	rowDump = _rowDump != nullptr;
+	worldStates = _worldStates.has_value();
+#endif
+	// A turn between two checked turns gets no hash, unless a tool needs the hash of each turn. The marks of the rows
+	// that change stay until the next hash, so that hash is the same as a hash of each turn.
+	const bool toolsNeedHash = _keepParts || _dumpTurn == turn || rowDump || worldStates;
+	if (!checksum_interval::IsChecked(turn, _interval) && !toolsNeedHash)
+	{
+		_lastHash.reset();
+		if (_listener)
+		{
+			_listener(TurnChecksum {.turn = turn, .checksum = 0, .parts = {}, .dump = {}, .unregistered = {}, .hashed = false});
+		}
+		return;
+	}
 	// The synced values that the systems keep outside the entities, as the turn left them
 	TurnValues values {.turn = turn};
 	if (Locator::gameRandom::has_value())
@@ -86,12 +105,6 @@ void SyncChecksumSystem::ProcessTurn()
 	{
 		values.land = Locator::terrainSystem::value().LandDigest();
 	}
-	bool rowDump = false;
-	bool worldStates = false;
-#if defined(OPENBLACK_DEVELOPER_TOOLS)
-	rowDump = _rowDump != nullptr;
-	worldStates = _worldStates.has_value();
-#endif
 	if (synced_state::HashCanWait({.besideDraw = _besideDraw,
 	                               .keepParts = _keepParts,
 	                               .dumpThisTurn = _dumpTurn == turn,
@@ -227,7 +240,8 @@ void SyncChecksumSystem::Finish(const TurnValues& values, synced_state::Hash has
 	                      .checksum = synced_state::Checksum(stateHash, values.seed, values.draws),
 	                      .parts = {},
 	                      .dump = std::move(dump),
-	                      .unregistered = hash.unregistered};
+	                      .unregistered = hash.unregistered,
+	                      .hashed = true};
 	// The history and the kept parts hold the parts of the world and the synced values that the checksum mixes, so
 	// that a part of the worlds of two computers or of two runs shows which value differs. The values go after the parts
 	// of the world for this call only.

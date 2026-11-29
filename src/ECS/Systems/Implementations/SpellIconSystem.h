@@ -132,6 +132,9 @@ private:
 	[[nodiscard]] std::vector<SpellSeedType> SeedsOfTown(entt::entity town) const;
 	/// A site's icon of a seed, none if it has none
 	[[nodiscard]] entt::entity SiteIconOf(entt::entity site, SpellSeedType seed) const;
+	/// Whether a village centre with life offers a seed to a site: a stone hand of the seed on the centre of one of the
+	/// site's towns. The value is empty when no stone hand of these towns offers the seed.
+	[[nodiscard]] std::optional<bool> OfferedByCentreWithLife(entt::entity site, SpellSeedType seed) const;
 	/// A player's magic type is enabled, or one fewer thing enables it
 	void SetEnabled(PlayerNames player, MagicType type, bool enable) const;
 	[[nodiscard]] bool IsEnabled(PlayerNames player, MagicType type) const;

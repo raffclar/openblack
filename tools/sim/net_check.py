@@ -3941,6 +3941,29 @@ def web_chat_steps(chats, seconds, width=WEB_WIDTH, leashes=(), close_box=False)
     return steps
 
 
+def web_hide_steps(hides, seconds, at):
+    """The cdp-run steps of --web-hide, from (turns, hidden seconds) pairs, after the steps that end at the time at: for
+    each pair, the page waits for the line of those turns in its log, goes behind a second tab for the seconds, then
+    shows again. The page writes its visibility and the last turns line before and after each hidden time."""
+    steps = []
+    last_turns = ("(globalThis.openblackLogText?.() ?? document.getElementById('log')?.textContent ?? '')"
+                  ".match(/Network game: [0-9]+ turns compared/g)?.at(-1)")
+    for turns, hidden in sorted(hides):
+        steps.append({"at": at, "do": "wait-log", "text": f"Network game: {turns} turns compared", "seconds": seconds})
+        at += 0.5
+        steps.append({"at": at, "do": "focus", "on": False, "hide": True})
+        at += 1.0
+        steps.append({"at": at, "do": "eval", "expression": f"[document.visibilityState, {last_turns}]"})
+        at += hidden
+        steps.append({"at": at, "do": "eval", "expression": f"[document.visibilityState, {last_turns}]"})
+        at += 0.5
+        steps.append({"at": at, "do": "focus", "on": True, "hide": True})
+        at += 1.0
+        steps.append({"at": at, "do": "eval", "expression": f"[document.visibilityState, {last_turns}]"})
+        at += 0.5
+    return steps
+
+
 def web_join_path(join_url):
     """The path of the game socket that the page opens on its own origin: the web build opens no socket to another
     origin, so the server of the page passes this path to the game server, as the proxy of the site does"""
@@ -3971,9 +3994,12 @@ def web_join_plan(options, join_url, ticket, turns):
     chats = [(int(value.split(":", 1)[0]), value.split(":", 1)[1]) for value in options.web_chat]
     leashes = [leash for leash in parse_leash(getattr(options, "leash", []), getattr(options, "clients", 0))
                if leash["client"] == "web"]
+    actions = web_chat_steps(chats, seconds, leashes=leashes,
+                             close_box=bool(leashes) and getattr(options, "web_close_box", False))
+    hides = [(int(value.split(":", 1)[0]), float(value.split(":", 1)[1])) for value in getattr(options, "web_hide", [])]
+    actions += web_hide_steps(hides, seconds, max((step["at"] for step in actions), default=0.0) + 0.5)
     return {"join_url": join_url, "arguments": arguments,
-            "actions": web_chat_steps(chats, seconds, leashes=leashes,
-                                      close_box=bool(leashes) and getattr(options, "web_close_box", False)),
+            "actions": actions,
             "turns": turns,
             "seconds": seconds}
 
@@ -4340,6 +4366,9 @@ def main():
     parser.add_argument("--web-chat", action="append", default=[],
                         help="TURNS:TEXT, with --web-god: the web client says the line in the chat after that many turns "
                              "(a multiple of 100)")
+    parser.add_argument("--web-hide", action="append", default=[], metavar="TURNS:SECONDS",
+                        help="with --web-client, the tab of the web client goes behind a second tab after that many "
+                             "turns (a multiple of 100) for SECONDS, then shows again; the game must stay in step")
     parser.add_argument("--web-creature", metavar="FILE",
                         help="with --web-god, the creature file that the web god sends before the start, as a path in "
                              "the game folder of the page, such as Scripts/CreatureMind/C643e7b7f.erc")
@@ -4385,6 +4414,12 @@ def main():
                              "checksums of this run must be the same from turn 1 to the last turn (repeat for more runs)")
     parser.add_argument("--hash-parts", action="store_true",
                         help="the clients' records keep the hash of each component, to find what parted")
+    parser.add_argument("--checksum-every", type=int, default=1, metavar="TURNS",
+                        help="the turns between two checksums of the server and the clients (the server's "
+                             "--checksum-every; 10 in a build for players). The server writes the checksum of each "
+                             "checked turn only, and the sessions compare only those turns. The steps that wait for "
+                             "\"Network game: N turns compared\" (--chat, --hold-after, --rejoin-second-at and others) "
+                             "and the web client need 1")
     parser.add_argument("--client-args", default="",
                         help="more arguments of each client game, divided by spaces, such as --turn-beside-draw")
     parser.add_argument("--server-profile",
@@ -4460,8 +4495,8 @@ def main():
                                         bool(options.scenario))
         if problem:
             parser.error(problem)
-    if (options.web_god or options.web_chat or options.web_remote) and not options.web_client:
-        parser.error("--web-god, --web-chat and --web-remote need --web-client")
+    if (options.web_god or options.web_chat or options.web_remote or options.web_hide) and not options.web_client:
+        parser.error("--web-god, --web-chat, --web-hide and --web-remote need --web-client")
     if options.web_chat and not options.web_god:
         parser.error("--web-chat needs --web-god: an observer says nothing in the chat")
     if options.web_god and (options.observers or options.all_computer_gods):
@@ -4524,6 +4559,8 @@ def main():
         "--seed", str(options.seed), "-n", str(options.turns + 3000), "-l", server_log, "--log-checksums",
         "--listen", f"127.0.0.1:{free_port() if options.restart_server_at is not None else 0}", "--tls-cert", certs["server.pem"], "--tls-key", certs["server.key"],
         "--server-id", SERVER_ID, "--ticket-keys", keys_file, "--come-back-seconds", str(options.come_back_seconds)]
+    if options.checksum_every != 1:
+        server_command += ["--checksum-every", str(options.checksum_every)]
     if options.custom_map:
         server_command.append(f"--custom-map={options.custom_map}")
     # The fewest gods that start the game: each client by default, and in a room of computer gods the observers to wait
@@ -5145,12 +5182,14 @@ def main():
                 different = different + [-1]
         # An observer that loaded the world of a running game catches up in frames of several turns, and the record keeps
         # the last turn of each frame: its session counts every turn
-        enough = counts is not None and counts[0] >= expected // 2 if is_observer else len(compared) >= expected // 2
+        # With an interval, the server checks only one turn in each interval, and the sessions compare only those turns
+        checks = expected // max(1, options.checksum_every)
+        enough = counts is not None and counts[0] >= checks // 2 if is_observer else len(compared) >= checks // 2
         # With no checksum line for each turn in the server's log (the Linux server), the session counts and the server's
         # summary of the slot are the compare
         by_session = None
         if not server_turns:
-            by_session = session_judgement(server_lines_all, index, counts, expected)
+            by_session = session_judgement(server_lines_all, index, counts, checks)
             enough = by_session["enough"]
         client_end = sim_report.game_end_in_file(os.path.join(client_dir, "client.log"))
         end_verdict = end_judged(server_end, client_end, left=left, stopped_for_rejoin=stopped_for_rejoin,
@@ -5179,7 +5218,9 @@ def main():
             different = [turn for turn in different if turn < 0 or turn > max(back_worlds)]
         same = (not different and enough and counts is not None
                 and (counts[0] - counts[1] <= allowed_differing)
-                and (left or kicked_observer or stopped_for_rejoin or counts[0] >= expected - 100 - away_gap) and bool(recovered or not parted_on_purpose))
+                and (left or kicked_observer or stopped_for_rejoin
+                     or counts[0] >= (expected - away_gap) // max(1, options.checksum_every) - 100)
+                and bool(recovered or not parted_on_purpose))
         if by_session is not None and not stopped_for_rejoin:
             same = same and by_session["ok"]
         all_same = all_same and same

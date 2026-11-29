@@ -442,4 +442,27 @@ void testbed_scenarios::AddNatureScenarios(std::vector<Scenario>& all)
 	                .delaySeconds = 2.0f},
 	               {.object = 1, .from = k_Moved, .height = 3.0f, .velocity = {0.0f, 3.0f, 9.0f}, .delaySeconds = 6.0f}},
 	});
+
+	all.push_back({
+	    .id = "nature.built_field_paints_the_land_again",
+	    .name = "A field whose building ends paints the land under it again",
+	    .facet = Facet::Nature,
+	    .description = "A cart stands beside a field that is half built, at noon with the clock stopped. After 2 seconds "
+	                   "the hand throws the cart about 10 m to the north. After 6 seconds the building of the field ends.",
+	    .expected = "The cart lands, but its baked shadow stays where it stood. A change of the look of the field paints "
+	                "nothing, but the end of its building paints the blocks under it again. Then the shadow of the cart "
+	                "moves to where the cart lies.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Moved.x, 30.0f, k_Moved.y - 22.0f},
+	                .look = {k_Moved.x, 0.0f, k_Moved.y + 6.0f}},
+	    .objects = {{.type = MobileObjectInfo::Cart, .offset = k_Moved + glm::vec2(-8.0f, 0.0f)},
+	                {.type = AbodeInfo::NorseField, .offset = k_Moved + glm::vec2(10.0f, 0.0f), .built = 0.5f}},
+	    .commands = {{.kind = Kind::FinishBuilding, .delaySeconds = 6.0f, .object = 1}},
+	    .throws = {{.object = 0,
+	                .from = k_Moved + glm::vec2(-8.0f, 0.0f),
+	                .height = 3.0f,
+	                .velocity = {0.0f, 3.0f, 9.0f},
+	                .delaySeconds = 2.0f}},
+	});
 }

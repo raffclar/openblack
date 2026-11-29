@@ -30,8 +30,8 @@
 /// - Turn (server to clients): turn (u32), block count (u16), then each block: sender (u8), observer (u8), sequence
 ///   (u16), count (u8), then the commands. The sender is the god slot of the player (player_slots::SlotOfPlayer). The
 ///   observer is the number of the observer that sent the block, from 1, and 0 for the player of a god.
-/// - Checksum (both ways): turn (u32), checksum (u64). The server sends its checksum of each turn, and each client sends
-///   its own.
+/// - Checksum (both ways): turn (u32), checksum (u64). The server sends its checksum of each checked turn, and each
+///   client sends its own. The start of the game gives the interval of the checked turns (checksum_interval).
 /// - Ping and pong: id (u32), time (u64). A pong sends back the id and the time of its ping.
 /// - World part (server to one client): turn (u32), part (u16), parts (u16), then the bytes of the part to the end of
 ///   the frame. The parts of a turn, in order, are the server's world state at the start of that turn.
@@ -85,7 +85,7 @@ namespace openblack::turn_codec
 {
 
 /// The version of the format. A change of the format gives a new version.
-inline constexpr uint8_t k_Version = 45;
+inline constexpr uint8_t k_Version = 46;
 /// The largest frame that a computer sends or accepts
 inline constexpr size_t k_MostFrameBytes = 64 * 1024;
 /// The most commands in one block, as a client sends them

@@ -1433,6 +1433,17 @@ async function start(online = false) {
     requestAnimationFrame(countDisplayFrame);
   };
   requestAnimationFrame(countDisplayFrame);
+  // A hidden tab gets no display frames. While the tab is hidden, a worker counts the display frames, and the game
+  // draws nothing (deviation 305). The game threads read the shared value pageHidden: 1 while the tab is hidden.
+  const pageHidden = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  const frameClock = new Worker('frame-clock-worker.js');
+  const tellVisibility = () => {
+    const hidden = document.visibilityState === 'hidden';
+    Atomics.store(pageHidden, 0, hidden ? 1 : 0);
+    frameClock.postMessage({ displayFrames, hidden });
+  };
+  document.addEventListener('visibilitychange', tellVisibility);
+  tellVisibility();
   // The game thread counts its frames in a shared array. A game that draws no frame for a long time while the page
   // shows its display frames does not answer. The page then tells the player, so that the page does not only stop.
   const gameFrames = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
@@ -1445,7 +1456,7 @@ async function start(online = false) {
     onRuntimeInitialized: () => beginAssetPhases(),
     openblackWeb: {
       folder: gameFolder(list), storage, version: version.file, showFrame, setPresent, requests, displayFrames, gameFrames,
-      obtainGameFile: siteFiles ? obtainGameFile : undefined, noteGameRead,
+      pageHidden, obtainGameFile: siteFiles ? obtainGameFile : undefined, noteGameRead,
     },
     onExit: (code) => {
       log(`The game stopped with the code ${code}.`);
