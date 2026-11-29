@@ -50,6 +50,18 @@ class TerrainMeasures(unittest.TestCase):
         self.assertEqual(out["above_100m_pct"], 100.0)
         self.assertEqual(out["terrace_levels"], 1)
 
+    def test_the_coast_for_each_square_kilometre_and_the_cliffs_near_the_sea(self):
+        heights, land = square_island(height=100.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["coast_km_per_km2"], out["coast_km"] / out["land_km2"])
+        # All the cliffs of a plateau are at its edge, next to the sea
+        self.assertAlmostEqual(out["cliff_near_sea_pct"], 100.0)
+        self.assertGreater(out["cliff_near_sea_ratio"], 1.0)
+        # The edge of the plateau is one band that holds all the cliffs. All the land is above 50 m.
+        self.assertAlmostEqual(out["cliff_largest_band_pct"], 100.0)
+        self.assertGreater(out["cliff_above_50m_pct"], 0.0)
+        self.assertNotIn("cliff_below_50m_pct", out)
+
     def test_two_islands_are_counted(self):
         heights, land = square_island(side=80, edge=10)
         heights[30:50, 30:50] = 0.0

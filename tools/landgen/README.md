@@ -34,7 +34,11 @@ The game data folder is `C:/projects/black`. Set `OPENBLACK_GAME_DATA` to use an
    Add `OPENBLACK_LANDGEN_ROAD_VALUES="halfWidth=2;cutSlope=0.6"` to try other values of the bed under the paths
    (`roads::Settings`: halfWidth, cutSlope, fillSlope, taper, steepestFace, farthestChange, fixedTaper, ringTaper,
    narrowSide, narrowEdge, deepest, deepestBank, deepestCorner, thinWall, deepestWallCut, ringGrade, fixedGrade; and of
-   the way finder of the paths, `paths::Settings`: pathSideWeight, pathSteepestSide).
+   the way finder of the paths, `paths::Settings`: pathSideWeight, pathSteepestSide). The same variable also takes values
+   of the shape of the land: the massifs (massifProfile, massifGullyDepth, massifBandLow, massifBandHigh,
+   massifFaceWidth, massifFaceRise, massifSeaClearance, massifRadiusLow, massifRadiusHigh), the limit of the faces
+   (faceSteepestLow, faceSteepestHigh), the knee of the height curve (heightKnee), the outline (outlineNoise, coveDepth,
+   coveFrequency) and the shore (cliffStart, cliffFull, bankLow, bankHigh).
    Add `OPENBLACK_LANDGEN_FORMATIONS=0` for the same land with no fairy rings and no lone pillars (the land before
    them). Add `OPENBLACK_LANDGEN_TREES=<hundredths>` for a land with more stands of trees, as `--landgen "7;trees=2600"`
    gives in the game (the tree benchmarks).
@@ -109,6 +113,13 @@ or less. `cliff_bands_per_km2`, `cliff_length_median_m`, `cliff_length_p90_m` an
 the bands (the length along the main axis of a band), and `cliff_rise_p90_m` the rise of the high bands. Each band is on
 the coast (30% of it or more within 60 m of the sea), on a mountain side (its top at 100 m of the story or higher) or on
 a low terrace: `cliff_coast_pct`, `cliff_mountain_pct` and `cliff_terrace_pct` give the share of the cliff corners.
+`cliff_largest_band_pct` is the share of the cliff corners in the largest band. On the lands of the story it is 11-36%:
+no band joins all the cliffs.
+
+`cliff_above_50m_pct` and `cliff_below_50m_pct` give the cliff share of the land at 50 m or higher and of the lower land.
+`cliff_near_sea_ratio` is the cliff share of the land within 60 m of the sea, divided by the cliff share of all the land.
+`cliff_near_sea_pct` changes with the length of the coast for each square kilometre (`coast_km_per_km2`); this ratio does
+not.
 
 `cursed_patches` counts the cursed places: the groups of burnt trees, craters and dark mists that are 150 m or less
 apart. A dark mist has no colour channel above 0x50 (the near black mist of Land 1, the dark mist of Land 4 and the grey

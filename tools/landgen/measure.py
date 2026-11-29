@@ -178,6 +178,13 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     out["peaks_60m"] = int(len(peaks))
     out["flat_pct"] = float((s < 5).mean() * 100)
     out["cliff_pct"] = float((s >= 40).mean() * 100)
+    # The cliff share of the land at 50 m or higher, and of the lower land. The knee of the height curve of a generated
+    # land is near 50 m, so the curve does not change this height.
+    high = h >= 50.0
+    if high.any():
+        out["cliff_above_50m_pct"] = float((s[high] >= 40).mean() * 100)
+    if (~high).any():
+        out["cliff_below_50m_pct"] = float((s[~high] >= 40).mean() * 100)
     out["slope_p50"] = percentile(s, 50)
     out["slope_p75"] = percentile(s, 75)
     out["slope_p90"] = percentile(s, 90)
@@ -201,6 +208,8 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     # The coast: a strip 10 to 40 m from the sea, and the bank 40 to 60 m from it
     coast = land & (sea <= CELL)
     out["coast_km"] = float(coast.sum() * CELL / 1000)
+    # The length of the coast for each square kilometre does not grow with the area: it shows the bays and the points
+    out["coast_km_per_km2"] = out["coast_km"] / out["land_km2"]
     strip = land & (sea > 9.9) & (sea <= 40)
     bank = land & (sea > 39.9) & (sea <= 60)
     out["shore_strip_height_m"] = percentile(heights[strip], 50)
@@ -220,6 +229,11 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
         out["coast_cliff_pct"] = float((near >= 20).mean() * 100)
     cliff_all = land & (slope >= 40)
     out["cliff_near_sea_pct"] = float((cliff_all & (sea <= 60)).sum() * 100.0 / max(int(cliff_all.sum()), 1))
+    # The cliff share of the land within 60 m of the sea, divided by the cliff share of all the land. Unlike
+    # cliff_near_sea_pct, it does not change with the length of the coast for each square kilometre.
+    near_sea = land & (sea <= 60)
+    if near_sea.any() and cliff_all.any():
+        out["cliff_near_sea_ratio"] = float(cliff_all[near_sea].mean() / cliff_all[land].mean())
     beach = land & sand
     out["sand_pct"] = float(beach.sum() * 100.0 / n)
     if lake_water is not None and lake_water.any():
