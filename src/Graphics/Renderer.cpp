@@ -891,7 +891,8 @@ void Renderer::FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc
 		auto built = ecs::finished_buildings::Take(Locator::entitiesRegistry::value());
 		// The game loses the pictures of all the blocks when the window becomes an icon or the display mode changes. Each
 		// block then paints again all of its texture, its snow too.
-		const bool allBlocks = std::exchange(_landTexturesLost, false) || !built.has_value();
+		const bool texturesLost = std::exchange(_landTexturesLost, false);
+		const bool allBlocks = texturesLost || !built.has_value();
 		if (!built.has_value())
 		{
 			built.emplace();
@@ -926,6 +927,16 @@ void Renderer::FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc
 				{
 					_snowPaintRequests.set(snow_cover::BlockIndex(block.GetBlockPosition()));
 				}
+			}
+		}
+		// A block whose texture lost its slot in the video memory paints all of its texture again at its next draw. With
+		// the most video memory that the game uses by default, the blocks do not fill the slots.
+		for (const auto& at : TakeLandBlockSlots(drawDesc, frame.clock.elapsed, texturesLost))
+		{
+			snowPainted.push_back(at);
+			if (_snowShown)
+			{
+				_snowPaintRequests.set(snow_cover::BlockIndex(at));
 			}
 		}
 		const bool bakes = drawDesc.drawEntities && _landShadowBake;
