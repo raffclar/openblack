@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <numeric>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -311,6 +312,45 @@ TEST(LandgenFeatures, TheTreesOfAForestStandInGroupsOfMixedKinds)
 	EXPECT_LT(static_cast<float>(lone), 0.1f * static_cast<float>(trees.size()));
 	EXPECT_GT(static_cast<float>(mixed), 0.25f * static_cast<float>(pairs));
 	EXPECT_LT(static_cast<float>(mixed), 0.75f * static_cast<float>(pairs));
+}
+
+TEST(LandgenFeatures, EachStandStaysOneGroupOfTrees)
+{
+	// On the lands of the story, a group links the trees that are 15 m or less apart. The largest stand of a jungle has
+	// 154 trees, so a larger group has the trees of two stands. A higher tree density puts the stands near each other.
+	features::Settings dense;
+	dense.treeDensity = 4.0f;
+	dense.most = 100000;
+	const auto placed = PlaceOn(Biome::DenseJungle, 30.0f, 7, dense, 64);
+	std::vector<features::Feature> trees;
+	std::ranges::copy_if(placed, std::back_inserter(trees), IsTree);
+	ASSERT_GT(trees.size(), 1000u);
+	std::vector<size_t> parent(trees.size());
+	std::iota(parent.begin(), parent.end(), size_t {0});
+	const auto root = [&parent](size_t i) {
+		while (parent[i] != i)
+		{
+			parent[i] = parent[parent[i]];
+			i = parent[i];
+		}
+		return i;
+	};
+	for (size_t i = 0; i < trees.size(); ++i)
+	{
+		for (size_t j = i + 1; j < trees.size(); ++j)
+		{
+			if (std::hypot(trees[i].x - trees[j].x, trees[i].z - trees[j].z) <= 15.0f)
+			{
+				parent[root(i)] = root(j);
+			}
+		}
+	}
+	std::vector<size_t> sizes(trees.size(), 0);
+	for (size_t i = 0; i < trees.size(); ++i)
+	{
+		++sizes[root(i)];
+	}
+	EXPECT_LE(std::ranges::max(sizes), 154u);
 }
 
 TEST(LandgenFeatures, AHigherTreeDensityGivesMoreTreesOfTheSameKinds)
