@@ -15,6 +15,7 @@
 #include <array>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <entt/entity/entity.hpp>
@@ -100,6 +101,9 @@ struct RuleContext
 	/// The town of each owner that the god wants most since the world last changed. The rule that expands the influence
 	/// asks for each owner, and the rule that takes over a town of a player asks again for that player.
 	std::vector<WantedTown> wantedTowns {};
+	/// The creature of another player that is the largest threat to the god, and the threat, since the world last
+	/// changed. The god has two nodes that react to an aggressive creature.
+	std::optional<std::pair<float, entt::entity>> largestThreat {};
 	/// The trees of the forests that the god saw. The god makes the lists at the first question about the trees of a
 	/// forest since the world last changed.
 	std::optional<ForestTreeLists> forestTrees {};
@@ -117,6 +121,7 @@ struct RuleContext
 		searches.clear();
 		areas.clear();
 		wantedTowns.clear();
+		largestThreat.reset();
 		forestTrees.reset();
 		townIcons.reset();
 		towns.reset();
