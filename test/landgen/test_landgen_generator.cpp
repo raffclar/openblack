@@ -25,7 +25,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0xE3BDA6415AAF592Dull;
+constexpr uint64_t k_SmallLandHash = 0xF935316EC7DC694Full;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -209,6 +209,18 @@ TEST(LandgenFeatures, TheJungleIsDenserThanTheGrassland)
 	EXPECT_GT(palms * 10, std::ranges::count_if(jungle, IsTree) * 7);
 }
 
+TEST(LandgenFeatures, OnlyAStandOfTheSwampGrowsOnTheSwamp)
+{
+	using features::StandGrowsOn;
+	EXPECT_TRUE(StandGrowsOn(Biome::Swamp, Biome::Swamp));
+	EXPECT_TRUE(StandGrowsOn(Biome::Swamp, Biome::Grassland));
+	EXPECT_FALSE(StandGrowsOn(Biome::DenseJungle, Biome::Swamp));
+	EXPECT_FALSE(StandGrowsOn(Biome::Grassland, Biome::Swamp));
+	EXPECT_TRUE(StandGrowsOn(Biome::DenseJungle, Biome::Grassland));
+	EXPECT_FALSE(StandGrowsOn(Biome::Beach, Biome::Sea));
+	EXPECT_FALSE(StandGrowsOn(Biome::Swamp, Biome::Sea));
+}
+
 TEST(LandgenFeatures, BurntTreesStandOnlyOnHighGroundFarFromTheTown)
 {
 	// 60 m is in the band of the burnt trees of the story, 20 m is under it
@@ -371,6 +383,43 @@ TEST(LandgenFeatures, BigForestsStandApartWithNoTreesRoundThem)
 		if (feature.kind == features::Kind::BigForest)
 		{
 			EXPECT_GE(std::hypot(feature.x - 2000.0f, feature.z - 2000.0f), 84.0f);
+		}
+	}
+}
+
+TEST(LandgenFeatures, ALandHasTheBigForestsOfTheStoryForEachSquareKilometre)
+{
+	// 400 x 400 corners are 16 km2 of land. The lands of the story have 64 big forests on 18.544 km2, so 55 here.
+	const auto countOf = [](const std::vector<features::Feature>& placed) {
+		return std::ranges::count_if(placed, [](const auto& feature) { return feature.kind == features::Kind::BigForest; });
+	};
+	EXPECT_EQ(countOf(PlaceOn(Biome::Grassland, 60.0f, 9, {}, 400)), 55);
+	// When the half of the land is too high for a big forest, the other half has all of them
+	const Grid<Biome> biomes(400, Biome::Grassland);
+	Grid<float> heights(400, 60.0f);
+	for (int x = 200; x < 400; ++x)
+	{
+		for (int z = 0; z < 400; ++z)
+		{
+			heights.At(x, z) = 200.0f;
+		}
+	}
+	const Grid<float> sea(400, 40.0f);
+	const auto keepClear = Clear(400);
+	const auto placed = features::Place({.biomes = biomes,
+	                                     .heights = heights,
+	                                     .seaDistance = sea,
+	                                     .keepClear = keepClear,
+	                                     .clearings = {},
+	                                     .townX = k_FarTown,
+	                                     .townZ = k_FarTown},
+	                                    9, {});
+	EXPECT_EQ(countOf(placed), 55);
+	for (const auto& feature : placed)
+	{
+		if (feature.kind == features::Kind::BigForest)
+		{
+			EXPECT_LT(feature.x, 2000.0f);
 		}
 	}
 }
@@ -1150,6 +1199,38 @@ TEST(LandgenGenerator, EveryBlockHasTheSameDiagonals)
 			ASSERT_EQ(land.cells.At(x, z).properties.split, land.cells.At(x, z + k_Block).properties.split);
 		}
 	}
+}
+
+TEST(LandgenGenerator, TheFlatGroundOfEachNeutralTownKeepsOneHeight)
+{
+	// The stages after the search of the towns (the cliff faces, the lakes above the sea and the road beds) do not change
+	// the flat ground of a neutral town.
+	const settlement::SiteSettings sites;
+	const auto radius = static_cast<int>(sites.flatRadius);
+	size_t towns = 0;
+	for (const uint64_t seed : {77ull, 99ull, 1234ull})
+	{
+		const auto land = Generate(SmallSettings(seed));
+		for (const auto& town : land.settlement.neutral)
+		{
+			const auto cx = static_cast<int>(town.x / 10.0f);
+			const auto cz = static_cast<int>(town.z / 10.0f);
+			const auto middle = land.heightUnits.At(cx, cz);
+			for (int dx = -radius; dx <= radius; ++dx)
+			{
+				for (int dz = -radius; dz <= radius; ++dz)
+				{
+					if ((dx * dx) + (dz * dz) <= radius * radius && land.heightUnits.Contains(cx + dx, cz + dz))
+					{
+						EXPECT_EQ(land.heightUnits.At(cx + dx, cz + dz), middle)
+						    << "seed " << seed << " town " << cx << ", " << cz << " corner " << dx << ", " << dz;
+					}
+				}
+			}
+			++towns;
+		}
+	}
+	EXPECT_GT(towns, 0u);
 }
 
 TEST(LandgenGenerator, NoTreeOrRockStandsOnTheWetSandOfALake)

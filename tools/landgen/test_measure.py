@@ -186,15 +186,26 @@ class SwampMeasures(unittest.TestCase):
         out = measure.swamp_measures(wet, land, trees, mists)
         self.assertAlmostEqual(out["wet_pct"], 20.0)
         self.assertAlmostEqual(out["wet_trees_per_km2"], 2 / (10 * 100 / 1e6))
+        # The land has 3 trees on its 50 corners, the wet ground has 2 trees on its 10 corners
+        self.assertAlmostEqual(out["wet_tree_density_ratio"], (2 / 10) / (3 / 50))
         # 50 corners of land are 0.005 square kilometres
         self.assertAlmostEqual(out["green_mists_per_km2"], 3 / 0.005)
         self.assertAlmostEqual(out["green_mist_sheets_per_km2"], 2 / 0.005)
+
+    def test_the_ratio_of_the_lands_taken_together(self):
+        a = {"wet_tree_count": 2, "wet_corner_count": 10, "land_tree_count": 3, "land_corner_count": 50}
+        b = {"wet_tree_count": 0, "wet_corner_count": 10, "land_tree_count": 6, "land_corner_count": 50}
+        # A land with no wet ground does not count
+        c = {"land_tree_count": 100, "land_corner_count": 50}
+        self.assertAlmostEqual(measure.pooled_wet_ratio([a, b, c]), (2 / 20) / (9 / 100))
+        self.assertIsNone(measure.pooled_wet_ratio([c]))
 
     def test_no_wet_ground_and_no_mist(self):
         land = np.ones((4, 4), dtype=bool)
         out = measure.swamp_measures(np.zeros_like(land), land, [(0.0, 0.0)], [])
         self.assertEqual(out["wet_pct"], 0.0)
         self.assertNotIn("wet_trees_per_km2", out)
+        self.assertNotIn("wet_tree_density_ratio", out)
         self.assertEqual(out["green_mists_per_km2"], 0.0)
         self.assertEqual(out["green_mist_sheets_per_km2"], 0.0)
 

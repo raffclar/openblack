@@ -43,7 +43,8 @@ struct FaceSettings
 /// - A summit that the limit would cut down stays. The ground round it goes up to a steep cone, so that a narrow spire
 ///   becomes a peak.
 /// - Each other corner that is higher than a corner next to it by more than the limit goes down to the limit.
-/// The sea and the fixed corners (for example the rivers) do not go up. The same seed gives the same land.
+/// The sea and the fixed corners (for example the rivers) do not go up. The kept corners (for example the flat ground of
+/// the starts and the towns) do not change. The same seed gives the same land.
 void LimitFaces(Grid<float>& heights, const HeightCurve& curve, float seaLevel, uint64_t seed, const FaceSettings& settings,
-                std::span<const uint8_t> fixed = {});
+                std::span<const uint8_t> fixed = {}, std::span<const uint8_t> kept = {});
 } // namespace openblack::landgen::cliffs

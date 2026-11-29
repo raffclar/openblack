@@ -85,6 +85,8 @@ struct Settings
 
 struct Result
 {
+	/// The land of the story that the land is like (0 to 7)
+	uint8_t land {0};
 	std::vector<Placed> rings;
 	std::vector<Placed> pillarGroups;
 	std::vector<Placed> clumps;
@@ -99,7 +101,14 @@ struct Result
 /// the third land one ring and one group on 1.7 km2. The other five lands have none. The four pillars on the summit of
 /// the third land are a shrine, not lone pillars. The first and the third lands have five clumps of mushrooms and
 /// toadstools each, and the fifth land two clumps on 3.9 km2.
+///
+/// A larger land keeps the same density, so its groups of lone pillars stand farther apart than on the small lands of
+/// the story. The user accepted this. The land of two gods has two lines of six Champi mushrooms near its town. These
+/// lines are a decoration of the town, so the generator does not copy them.
 [[nodiscard]] Density DensityOf(float unit);
+
+/// The number of the land of the story (0 to 7) that a land is like, from the seed and the settings, as Place picks it
+[[nodiscard]] uint8_t StoryLandOf(uint64_t seed, const Settings& settings);
 
 /// The area of the land in square kilometres: the corners that are not in the sea
 [[nodiscard]] float LandKm2(const features::Ground& ground);

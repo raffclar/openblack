@@ -38,7 +38,7 @@ HEIGHT_TARGETS = ("height_max_m", "height_median_m", "stream_source_median_m")
 # generated land. The numbers for each km2 and the shape numbers stay the targets. The land stays one island.
 AREA_TOTALS = ("land_km2", "coast_km", "trees", "rocks", "rock_clumps", "big_forests", "towns_per_km2", "pillars",
                "lone_pillars", "magic_mushrooms", "fairy_rings", "streams",
-               "mushroom_clumps", "toadstools")
+               "mushroom_clumps", "toadstools", "aztec_statues", "sun_temples", "summit_pillars")
 # The paths of a generated land join the towns and the temple, and are longer and wind more than the footpaths of the
 # story (the user allowed it on 2026-11-18: "LGX-4 yes", deviation 233). Their lengths and winding do not bind a
 # generated land. The lanterns keep the vanilla count and spacing.
@@ -77,6 +77,8 @@ PILLAR_GROUP_LINK = 50.0
 # The game's number of the crater feature, the burnt tree and the link of the things of one cursed place in metres. A
 # dark mist has no colour channel above DARK_CHANNEL: the near black, dark and grey smoke mists of the story.
 CRATER_FEATURE = 74
+# The features of the shrines: the Aztec statue, the sun temple and the large Tibetan pillar
+SHRINE_FEATURES = {1: "aztec_statues", 2: "sun_temples", 8: "summit_pillars"}
 BURNT = "Burnt"
 CURSED_LINK = 150.0
 DARK_CHANNEL = 0x50
@@ -95,7 +97,8 @@ STREAM_REACH = 20.0
 STREAM_BANK = 10.0
 # The numbers that the tool prints but that are not vanilla targets. On the lands of the story, some streams end on dry
 # ground. Each stream of a generated land reaches the sea, a lake or another stream (the user, 2026-11-19).
-NOT_TARGETS = ("stream_reach_pct",)
+NOT_TARGETS = ("stream_reach_pct", "wet_trees_per_km2", "wet_tree_density_ratio", "wet_tree_count", "wet_corner_count",
+               "land_tree_count", "land_corner_count")
 
 
 def percentile(values, p):
@@ -361,6 +364,17 @@ def clump_measures(things, area_km2):
     return out
 
 
+def shrine_measures(shrines, area_km2):
+    """The numbers of the features of the shrines. shrines maps each name of SHRINE_FEATURES to a list of (x, z) in
+    metres."""
+    out = {}
+    for name in SHRINE_FEATURES.values():
+        count = len(shrines.get(name, []))
+        out[name] = count
+        out[f"{name}_per_km2"] = count / area_km2 if area_km2 else float("nan")
+    return out
+
+
 def ground_measures(heights, points, prefix):
     """The ground under a list of things, (x, z) in metres: the median, the 90th percentile and the highest height in
     metres of the corner nearest each thing, and the 90th percentile of the slope there in degrees. heights is in metres
@@ -415,11 +429,20 @@ def swamp_measures(wet, land_mask, trees, mists):
     if count:
         side = wet.shape[0]
         on = 0
+        on_land = 0
         for x, z in trees:
             i = min(max(int(round(x / CELL)), 0), side - 1)
             j = min(max(int(round(z / CELL)), 0), wet.shape[1] - 1)
             on += bool(wet[i, j])
-        out["wet_trees_per_km2"] = on / (count * CELL * CELL / 1e6)
+            on_land += bool(land_mask[i, j])
+        wet_density = on / (count * CELL * CELL / 1e6)
+        # The numbers of one land are only for the record. A land with no tree on its wet ground gives 0, one swamp
+        # stand gives a very high value, and the wet ground of a land is a few corners. The score is the ratio of the
+        # lands taken together (pooled_wet_ratio).
+        out["wet_trees_per_km2"] = wet_density
+        out.update(wet_tree_count=on, wet_corner_count=count, land_tree_count=on_land, land_corner_count=n)
+        if on_land:
+            out["wet_tree_density_ratio"] = wet_density / (on_land / (n * CELL * CELL / 1e6))
     # The green mist for each square kilometre of land, so that a large land compares with the lands of the story
     green = [(m[0], m[1]) for m in mists if (int(m[2]) & 0xFFFFFF) == GREEN_MIST]
     sheets = len(set(groups_of(np.array(green, dtype=float).reshape(-1, 2), SHEET_LINK).tolist()))
@@ -594,6 +617,7 @@ def measure_land(land):
     out["pillars"] = len(land.get("pillars", []))
     out.update(formation_measures(land.get("mushrooms", []), land.get("lone_pillars", []), area))
     out.update(clump_measures(land.get("small_mushrooms", []), area))
+    out.update(shrine_measures(land.get("shrines", {}), area))
     out.update(ground_measures(land["heights"], [(t[0], t[1]) for t in trees if t[2] != BURNT], "tree"))
     out.update(ground_measures(land["heights"], land["rocks"], "rock"))
     out.update(ground_measures(land["heights"], land.get("cursed_things", []), "cursed"))
@@ -650,6 +674,7 @@ def load_dump(path):
     wet = sand_mask(country, alt, tables, surface_of, SURFACE_WET)
     trees, rocks, rock_poses, pillars, big_forests, cursed = [], [], [], [], [], []
     mushrooms, lone_pillars, small_mushrooms = [], [], []
+    shrines = {name: [] for name in SHRINE_FEATURES.values()}
     for feature in d["features"]:
         kind, typ, x, z, _angle, _size, _max, forest = feature[:8]
         # Newer dumps add the two angles of the lean and the height above the land of each static
@@ -667,6 +692,8 @@ def load_dump(path):
                     lone_pillars.append((x, z))
             elif typ == CRATER_FEATURE:
                 cursed.append((x, z))
+            elif typ in SHRINE_FEATURES:
+                shrines[SHRINE_FEATURES[typ]].append((x, z))
         elif kind == MOBILE_FEATURE:
             if typ == MAGIC_MUSHROOM_OBJECT:
                 mushrooms.append((x, z))
@@ -694,7 +721,7 @@ def load_dump(path):
             "heights": units * HEIGHT_UNIT, "curve": None if plain else curve, "land": land,
             "sand": sand, "trees": trees, "rocks": rocks, "rock_poses": rock_poses, "pillars": pillars,
             "lone_pillars": lone_pillars, "mushrooms": mushrooms, "small_mushrooms": small_mushrooms,
-            "big_forests": big_forests, "forests": len(d["forests"]),
+            "shrines": shrines, "big_forests": big_forests, "forests": len(d["forests"]),
             "footpaths": d["footpaths"],
             "path_list": [list(zip(p[1::2], p[2::2])) for p in d.get("path_list", [])],
             "lantern_list": [(m[1], m[2]) for m in d.get("lanterns", [])],
@@ -768,6 +795,10 @@ def vanilla_models():
         cursed = [o["pos"] for o in objs if (o["cls"] == "tree" and o["kind"] == BURNT) or (
             o["cls"] == "feature" and o["kind"] == "Crater")] + dark
         big_forests = [o["pos"] for o in objs if o["cls"] == "bigforest"]
+        shrine_names = {"Aztec Statue Feature": "aztec_statues", "Aztec Suntemple Feature": "sun_temples",
+                        "Tibetan Large Pillar Feature": "summit_pillars"}
+        shrines = {name: [o["pos"] for o in objs if o["cls"] == "feature" and shrine_names.get(o["kind"]) == name]
+                   for name in shrine_names.values()}
         sand = land.land & np.isin(land.mtype, GROUND_SAND)
         wet = land.land & np.isin(land.mtype, GROUND_WET)
         mist_list = [(o["pos"][0], o["pos"][1], o.get("colour", 0)) for o in objs if o["cls"] == "mist"]
@@ -777,7 +808,7 @@ def vanilla_models():
         yield {"town_list": town_list, "name": name, "heights": land.H, "land": land.land, "sand": sand, "trees": trees, "rocks": rocks,
                "rock_poses": rock_poses, "pillars": pillars,
                "lone_pillars": lone_pillars, "mushrooms": mushrooms, "small_mushrooms": small_mushrooms,
-               "big_forests": big_forests,
+               "shrines": shrines, "big_forests": big_forests,
                "forests": len(forests), "footpaths": len(paths), "mists": mists, "towns": len(towns),
                "cursed_things": cursed, "dark_mists": len(dark), "wet": wet, "mist_list": mist_list,
                "path_list": path_list, "lantern_list": lantern_list, "streams": [s for s in streams.values()]}
@@ -792,6 +823,18 @@ def ranges_of(measures):
         if values:
             out[key] = [min(values), max(values)]
     return out
+
+
+def pooled_wet_ratio(measures):
+    """The tree density of the wet ground divided by the tree density of the land, for the lands taken together. The
+    lands with no wet ground do not count. Gives None when no land has wet ground."""
+    wet_trees = sum(m.get("wet_tree_count", 0) for m in measures)
+    wet_corners = sum(m.get("wet_corner_count", 0) for m in measures)
+    land_trees = sum(m.get("land_tree_count", 0) for m in measures if m.get("wet_corner_count"))
+    land_corners = sum(m.get("land_corner_count", 0) for m in measures if m.get("wet_corner_count"))
+    if not (wet_corners and land_trees):
+        return None
+    return (wet_trees / wet_corners) / (land_trees / land_corners)
 
 
 def tree_kind_ranges(measures):
@@ -862,6 +905,10 @@ def main(argv=None):
             print(f"measured {model['name']}", file=sys.stderr)
         targets = {"lands": [m["name"] for m in measures], "ranges": ranges_of(measures),
                    "tree_kinds": tree_kind_ranges(measures)}
+        ratios = [pooled_wet_ratio([m]) for m in measures]
+        ratios = [r for r in ratios if r is not None]
+        if ratios:
+            targets["pooled"] = {"wet_tree_density_ratio": [min(ratios), max(ratios)]}
         with open(args.out, "w", encoding="utf-8") as handle:
             json.dump(targets, handle, indent=1, sort_keys=True)
             handle.write("\n")
@@ -870,10 +917,12 @@ def main(argv=None):
         parser.error("name at least one dump")
     with open(TARGETS, encoding="utf-8") as handle:
         targets = json.load(handle)
+    done = []
     for path in args.files:
         land = load_dump(path)
         m = measure_land(land)
         m["name"] = os.path.basename(path)
+        done.append(m)
         if args.mode == "generated":
             print(json.dumps({k: v for k, v in m.items()}, indent=1, sort_keys=True))
             continue
@@ -881,6 +930,12 @@ def main(argv=None):
         print(f"\n## {m['name']}\n")
         print("\n".join(lines))
         print(f"\nOut of the vanilla range: {len(bad)}" + (": " + ", ".join(bad) if bad else ""))
+    if args.mode == "compare":
+        ratio = pooled_wet_ratio(done)
+        bounds = targets.get("pooled", {}).get("wet_tree_density_ratio")
+        if ratio is not None and bounds:
+            print(f"\nPooled over the {len(done)} dumps: wet_tree_density_ratio {ratio:.2f}, vanilla {bounds[0]:.2f} to "
+                  f"{bounds[1]:.2f}, {status_of(ratio, bounds)}")
     return 0
 
 

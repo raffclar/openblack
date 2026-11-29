@@ -291,10 +291,10 @@ constexpr float k_BigForestSteepest = 1.2527f;
 constexpr float k_BigForestNearestSea = 80.0f;
 constexpr float k_BigForestNearestTown = 84.0f;
 constexpr float k_BigForestGap = 55.0f;
-/// The chance of a big forest at a point of its grid where the ground suits it
-constexpr float k_BigForestChance = 0.8f;
-/// A big forest stands only in the woods, where the noise of the woods gives at least this share of the stands
-constexpr float k_BigForestWoods = 0.5f;
+/// The lands of the story have 64 big forests on 18.5 km2 of land. A generated land has the same number for each
+/// square kilometre of its land, on the ground that suits a big forest. Thus a land with less of this ground has its
+/// big forests closer together, as the stands of a biome (StandFill).
+constexpr float k_BigForestsPerKm2 = 64.0f / 18.544f;
 /// The trees and the rocks keep this far from a big forest of scale 1, in metres
 constexpr float k_BigForestClearing = 33.0f;
 
@@ -851,10 +851,20 @@ Random RandomAt(uint64_t stageSeed, int i, int j)
 
 void PlaceBigForests(Placement& placement, uint64_t seed, const Settings& settings, std::vector<Feature>& placed)
 {
+	struct Candidate
+	{
+		float x;
+		float z;
+		float roll;
+		uint8_t kind;
+		float scale;
+		float angle;
+	};
 	const auto stageSeed = StageSeed(seed, Stage::BigForests);
 	const auto last = static_cast<float>(placement.Side() - 1);
 	const int points = static_cast<int>(last / settings.bigForestSpacing);
-	constexpr float k_Gap = k_BigForestGap / k_MetresPerCorner;
+	// The points of the grid where the ground suits a big forest
+	std::vector<Candidate> candidates;
 	for (int i = 0; i < points; ++i)
 	{
 		for (int j = 0; j < points; ++j)
@@ -866,8 +876,7 @@ void PlaceBigForests(Placement& placement, uint64_t seed, const Settings& settin
 			const auto kind = PickWeighted(k_BigForestKinds, random);
 			const float scale = PickWeighted(k_BigForestScales, random);
 			const float angle = random.NextUnit() * k_FullTurn;
-			if (roll >= k_BigForestChance || !placement.Free(x, z) || !BigForestGrowsIn(placement.BiomeAt(x, z)) ||
-			    WoodsAt(seed, x, z, last) < k_BigForestWoods)
+			if (!placement.Free(x, z) || !BigForestGrowsIn(placement.BiomeAt(x, z)))
 			{
 				continue;
 			}
@@ -877,24 +886,42 @@ void PlaceBigForests(Placement& placement, uint64_t seed, const Settings& settin
 			{
 				continue;
 			}
-			const bool crowded = std::ranges::any_of(placement.BigForests(), [x, z](const Clearing& other) {
-				const float dx = other.x - x;
-				const float dz = other.z - z;
-				return (dx * dx) + (dz * dz) < k_Gap * k_Gap;
-			});
-			if (crowded)
-			{
-				continue;
-			}
-			placement.AddBigForest(x, z, k_BigForestClearing * scale / k_MetresPerCorner);
-			placed.push_back({.kind = Kind::BigForest,
-			                  .type = kind,
-			                  .x = x * k_MetresPerCorner,
-			                  .z = z * k_MetresPerCorner,
-			                  .angle = angle,
-			                  .size = scale,
-			                  .maxSize = scale});
+			candidates.push_back({.x = x, .z = z, .roll = roll, .kind = kind, .scale = scale, .angle = angle});
 		}
+	}
+	// The land is the corners above the altitude 0, as in the measures of the lands of the story
+	const auto landCorners =
+	    std::ranges::count_if(placement.GroundOf().heights.values, [](float height) { return height >= 0.5f; });
+	const float landKm2 = static_cast<float>(landCorners) * k_MetresPerCorner * k_MetresPerCorner / 1.0e6f;
+	const auto wanted = static_cast<size_t>(std::floor((k_BigForestsPerKm2 * landKm2) + 0.5f));
+	// The points take their turns in the order of their random numbers, so that the big forests spread over the ground
+	std::ranges::stable_sort(candidates, {}, &Candidate::roll);
+	constexpr float k_Gap = k_BigForestGap / k_MetresPerCorner;
+	size_t grown = 0;
+	for (const auto& candidate : candidates)
+	{
+		if (grown == wanted)
+		{
+			break;
+		}
+		const bool crowded = std::ranges::any_of(placement.BigForests(), [&candidate](const Clearing& other) {
+			const float dx = other.x - candidate.x;
+			const float dz = other.z - candidate.z;
+			return (dx * dx) + (dz * dz) < k_Gap * k_Gap;
+		});
+		if (crowded)
+		{
+			continue;
+		}
+		placement.AddBigForest(candidate.x, candidate.z, k_BigForestClearing * candidate.scale / k_MetresPerCorner);
+		placed.push_back({.kind = Kind::BigForest,
+		                  .type = candidate.kind,
+		                  .x = candidate.x * k_MetresPerCorner,
+		                  .z = candidate.z * k_MetresPerCorner,
+		                  .angle = candidate.angle,
+		                  .size = candidate.scale,
+		                  .maxSize = candidate.scale});
+		++grown;
 	}
 }
 
@@ -902,6 +929,7 @@ void PlaceBigForests(Placement& placement, uint64_t seed, const Settings& settin
 void PlaceStand(const Placement& placement, float x, float z, Tree main, uint32_t count, Random& random, PointSquares& trees,
                 std::vector<Feature>& placed)
 {
+	const auto start = placement.BiomeAt(x, z);
 	const auto& rule = *RuleOf(main);
 	const float looser = count >= k_LargeStand ? k_LargeStandSpread : 1.0f;
 	const float radius = rule.spread * looser * std::sqrt(static_cast<float>(count)) / k_MetresPerCorner;
@@ -931,7 +959,7 @@ void PlaceStand(const Placement& placement, float x, float z, Tree main, uint32_
 		});
 		const float tx = x + (dx * radius);
 		const float tz = z + (dz * radius);
-		if (!placement.Free(tx, tz) || placement.BiomeAt(tx, tz) == Biome::Sea)
+		if (!placement.Free(tx, tz) || !StandGrowsOn(start, placement.BiomeAt(tx, tz)))
 		{
 			continue;
 		}
@@ -1434,6 +1462,15 @@ std::array<float, biomes::k_BiomeCount> features::StandFill(const Ground& ground
 		fill.at(i) = growable.at(i) == 0 ? 1.0f : static_cast<float>(corners.at(i)) / static_cast<float>(growable.at(i));
 	}
 	return fill;
+}
+
+bool features::StandGrowsOn(biomes::Biome start, biomes::Biome ground)
+{
+	if (ground == Biome::Sea)
+	{
+		return false;
+	}
+	return ground != Biome::Swamp || start == Biome::Swamp;
 }
 
 bool features::IsFree(const Ground& ground, float x, float z)

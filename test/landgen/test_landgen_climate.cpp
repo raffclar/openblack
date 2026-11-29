@@ -175,6 +175,40 @@ TEST(LandgenBiomes, SmoothRemovesASingleCornerButKeepsTheSeaAndTheMountains)
 	EXPECT_EQ(smooth.At(4, 4), Biome::Alpine);
 }
 
+TEST(LandgenBiomes, ASmallSwampGetsTheOtherBiome)
+{
+	Grid<Biome> grid(12, Biome::Grassland);
+	const Grid<Biome> other(12, Biome::TemperateForest);
+	Grid<uint8_t> wet(12, 0);
+	// A patch of 4 corners, a patch of 9 corners and a patch of 2 corners round a lake corner
+	for (int x = 0; x < 2; ++x)
+	{
+		for (int z = 0; z < 2; ++z)
+		{
+			grid.At(x, z) = Biome::Swamp;
+		}
+	}
+	for (int x = 5; x < 8; ++x)
+	{
+		for (int z = 5; z < 8; ++z)
+		{
+			grid.At(x, z) = Biome::Swamp;
+		}
+	}
+	grid.At(10, 0) = Biome::Swamp;
+	grid.At(11, 1) = Biome::Swamp;
+	wet.At(11, 1) = 1;
+
+	EXPECT_EQ(biomes::RemoveSmallSwamps(grid, other, wet, 5), 4u);
+	EXPECT_EQ(grid.At(0, 0), Biome::TemperateForest);
+	EXPECT_EQ(grid.At(1, 1), Biome::TemperateForest);
+	EXPECT_EQ(grid.At(6, 6), Biome::Swamp);
+	// The corners of a diagonal join, and a patch with a lake stays
+	EXPECT_EQ(grid.At(10, 0), Biome::Swamp);
+	EXPECT_EQ(grid.At(11, 1), Biome::Swamp);
+	EXPECT_EQ(grid.At(3, 3), Biome::Grassland);
+}
+
 TEST(LandgenCountries, TheBlendRampsAsTheLandsOfTheStoryDo)
 {
 	// A blend of 30 altitudes that starts at 116, as one country of Land 1 has: 9, 17, 26, 34 and so on, then 255

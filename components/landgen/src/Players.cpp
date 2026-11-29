@@ -27,6 +27,8 @@ namespace
 {
 constexpr float k_MetresPerCorner = 10.0f;
 constexpr float k_MetresPerAltitude = 0.67f;
+/// A corner whose altitude rounds to this value or lower is under the water of the sea, as on the lands of the story
+constexpr float k_WaterAltitude = 1.0f;
 
 [[nodiscard]] float Distance(float ax, float az, float bx, float bz)
 {
@@ -140,7 +142,7 @@ StartGround players::GroundAt(const Grid<float>& heights, const Grid<float>& ris
 			const int px = cx + dx;
 			const int pz = cz + dz;
 			if (!heights.Contains(px, pz) || static_cast<float>((dx * dx) + (dz * dz)) > reach * reach ||
-			    heights.At(px, pz) <= terrain::k_SeaLevel || (lakes != nullptr && lakes->At(px, pz) != 0))
+			    std::floor(heights.At(px, pz) + 0.5f) <= k_WaterAltitude || (lakes != nullptr && lakes->At(px, pz) != 0))
 			{
 				continue;
 			}
@@ -154,35 +156,15 @@ StartGround players::GroundAt(const Grid<float>& heights, const Grid<float>& ris
 	return ground;
 }
 
-std::vector<Start> players::FindStarts(const Grid<float>& heights, const Grid<float>& seaDistance,
-                                       const Grid<float>& riverDistance, Start first, std::span<const Start> townOffsets,
-                                       const Ground& ground, const Settings& settings)
+namespace
 {
-	const uint32_t count = std::min({settings.count, k_MostPlayers, static_cast<uint32_t>(townOffsets.size())});
-	if (count <= 1)
-	{
-		return {};
-	}
+/// The places that meet the rules of a start, as for the start of player one, on any part of the land
+std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& seaDistance, const Grid<float>& riverDistance,
+                                const Grid<float>& rises, const Ground& ground, const Settings& settings)
+{
 	const int side = heights.side;
-	const float last = static_cast<float>(std::max(side - 1, 1));
 	const auto reach = static_cast<int>(ground.flatRadius);
 	const int step = std::max(settings.step, 1);
-	const auto rises = Rises(ground.drawnUnits != nullptr ? *ground.drawnUnits : heights);
-
-	const auto firstX = static_cast<int>(first.x);
-	const auto firstZ = static_cast<int>(first.z);
-	const Candidate reference {
-	    .place = first,
-	    .rough = RoughnessAt(heights, firstX, firstZ, reach),
-	    .height = heights.At(firstX, firstZ),
-	    .ground = GroundAt(heights, rises, first.x, first.z, settings, ground.lakes),
-	};
-	const auto partOf = [&ground](int x, int z) { return ground.parts == nullptr ? 0u : ground.parts->At(x, z); };
-	const auto firstPart = partOf(firstX, firstZ);
-	const float nearest = settings.nearestRival / k_MetresPerCorner;
-	const float farthest = settings.farthestRival / k_MetresPerCorner;
-
-	// Each place that meets the rules of a start, as for the start of player one, and not too near player one
 	std::vector<Candidate> candidates;
 	for (int x = reach; x < side - reach; x += step)
 	{
@@ -190,8 +172,7 @@ std::vector<Start> players::FindStarts(const Grid<float>& heights, const Grid<fl
 		{
 			const float height = heights.At(x, z);
 			if (height < ground.lowest || height > ground.highest || seaDistance.At(x, z) < ground.nearestSea ||
-			    seaDistance.At(x, z) > ground.farthestSea || riverDistance.At(x, z) < ground.riverDistance ||
-			    partOf(x, z) != firstPart)
+			    seaDistance.At(x, z) > ground.farthestSea || riverDistance.At(x, z) < ground.riverDistance)
 			{
 				continue;
 			}
@@ -203,8 +184,83 @@ std::vector<Start> players::FindStarts(const Grid<float>& heights, const Grid<fl
 			                      .ground = GroundAt(heights, rises, fx, fz, settings, ground.lakes)});
 		}
 	}
+	return candidates;
+}
+
+/// The starts of the other players from one start of player one, and how good they are
+struct Arranged
+{
+	std::vector<Start> starts;
+	/// The distance of the fairness of all starts to the ranges, as DistanceToRanges gives it
+	float off;
+	/// True when the town of each start is in the reach of the nearest town before it
+	bool inReach;
+	/// How far the fairness is inside the ranges when the distance is 0, as GroundSpan::Margin gives it, or else 0
+	float margin;
+};
+
+/// The least and the most value of the ground of the starts, so that the fairness of one more start is quick to find
+struct GroundSpan
+{
+	float leastLand;
+	float mostLand;
+	float leastFlat;
+	float mostFlat;
+
+	[[nodiscard]] GroundSpan With(const StartGround& ground) const
+	{
+		return {.leastLand = std::min(leastLand, ground.land),
+		        .mostLand = std::max(mostLand, ground.land),
+		        .leastFlat = std::min(leastFlat, ground.flat),
+		        .mostFlat = std::max(mostFlat, ground.flat)};
+	}
+
+	/// The same value as DistanceToRanges gives for the ground of these starts
+	[[nodiscard]] float Off(const Settings& settings) const
+	{
+		const auto off = [](float least, float most, const ShareRange& range) {
+			const float share = most > 0.0f ? least / most : 0.0f;
+			return std::max({range.least - share, share - range.most, 0.0f});
+		};
+		return off(leastLand, mostLand, settings.landShare) + off(leastFlat, mostFlat, settings.flatShare);
+	}
+
+	/// How far the fairness of the dry land and of the flat ground is inside their ranges: the smallest distance to a
+	/// limit of the ranges. A least value of 0 and a most value of 1 are not limits, because each fairness is in them.
+	[[nodiscard]] float Margin(const Settings& settings) const
+	{
+		const auto inside = [](float least, float most, const ShareRange& range) {
+			const float share = most > 0.0f ? least / most : 0.0f;
+			float margin = std::numeric_limits<float>::infinity();
+			if (range.least > 0.0f)
+			{
+				margin = std::min(margin, share - range.least);
+			}
+			if (range.most < 1.0f)
+			{
+				margin = std::min(margin, range.most - share);
+			}
+			return margin;
+		};
+		return std::min(inside(leastLand, mostLand, settings.landShare), inside(leastFlat, mostFlat, settings.flatShare));
+	}
+};
+
+/// Puts the starts of players two and up, one at a time, from the start of player one. Only the candidates on the part
+/// of the land of player one count.
+Arranged Arrange(const Candidate& reference, std::span<const Candidate> candidates, std::span<const Start> townOffsets,
+                 const Ground& ground, const Settings& settings, uint32_t count, int side)
+{
+	const float last = static_cast<float>(std::max(side - 1, 1));
+	const auto partOf = [&ground](float x, float z) {
+		return ground.parts == nullptr ? 0u : ground.parts->At(static_cast<int>(x), static_cast<int>(z));
+	};
+	const auto firstPart = partOf(reference.place.x, reference.place.z);
+	const float nearest = settings.nearestRival / k_MetresPerCorner;
+	const float farthest = settings.farthestRival / k_MetresPerCorner;
 
 	// The cost of a place: its roughness, and how far its height, its climate and its ground are from those of player one
+	const Start first = reference.place;
 	const float firstNorth = first.z / last;
 	const auto cost = [&](const Candidate& candidate) {
 		return candidate.rough + (settings.heightCost * std::fabs(candidate.height - reference.height)) +
@@ -213,18 +269,26 @@ std::vector<Start> players::FindStarts(const Grid<float>& heights, const Grid<fl
 		       (settings.flatCost * ShareOff(candidate.ground.flat, reference.ground.flat));
 	};
 
-	std::vector<Start> placed {first};
-	std::vector<StartGround> placedGround {reference.ground};
+	Arranged arranged {.starts = {}, .off = 0.0f, .inReach = true, .margin = 0.0f};
+	GroundSpan span {.leastLand = reference.ground.land,
+	                 .mostLand = reference.ground.land,
+	                 .leastFlat = reference.ground.flat,
+	                 .mostFlat = reference.ground.flat};
 	std::vector<Start> towns {{.x = first.x + townOffsets[0].x, .z = first.z + townOffsets[0].z}};
-	while (placed.size() < count)
+	while (arranged.starts.size() + 1 < count)
 	{
-		const auto& offset = townOffsets[placed.size()];
+		const auto& offset = townOffsets[arranged.starts.size() + 1];
 		std::optional<size_t> best;
 		float bestCost = 0.0f;
 		float bestOff = 0.0f;
+		float bestMargin = 0.0f;
 		bool bestInReach = false;
 		for (size_t i = 0; i < candidates.size(); ++i)
 		{
+			if (partOf(candidates[i].place.x, candidates[i].place.z) != firstPart)
+			{
+				continue;
+			}
 			const float townX = candidates[i].place.x + offset.x;
 			const float townZ = candidates[i].place.z + offset.z;
 			float closest = std::numeric_limits<float>::max();
@@ -238,18 +302,23 @@ std::vector<Start> players::FindStarts(const Grid<float>& heights, const Grid<fl
 			}
 			// A place in the reach of a town of a start comes before a place out of the reach. Of these places, a place
 			// that keeps the ground of all starts nearer to the ranges of the skirmish lands comes first. A place in the
-			// two ranges has a distance of 0, and then the cost of the place decides.
+			// two ranges has a distance of 0. Of these, the place that keeps the fairness farthest from the limits of
+			// the ranges comes first, and then the cost of the place decides.
 			const bool inReach = closest <= farthest;
-			placedGround.push_back(candidates[i].ground);
-			const float placeOff = DistanceToRanges(placedGround, settings);
-			placedGround.pop_back();
+			const auto placeSpan = span.With(candidates[i].ground);
+			const float placeOff = placeSpan.Off(settings);
+			const float placeMargin = placeOff == 0.0f ? placeSpan.Margin(settings) : 0.0f;
 			const float placeCost = cost(candidates[i]);
 			const bool better =
-			    inReach != bestInReach ? inReach : (placeOff < bestOff || (placeOff == bestOff && placeCost < bestCost));
+			    inReach != bestInReach
+			        ? inReach
+			        : (placeOff != bestOff ? placeOff < bestOff
+			                               : (placeMargin != bestMargin ? placeMargin > bestMargin : placeCost < bestCost));
 			if (!best.has_value() || better)
 			{
 				best = i;
 				bestCost = placeCost;
+				bestMargin = placeMargin;
 				bestOff = placeOff;
 				bestInReach = inReach;
 			}
@@ -259,11 +328,85 @@ std::vector<Start> players::FindStarts(const Grid<float>& heights, const Grid<fl
 			break;
 		}
 		const auto& start = candidates[*best].place;
-		placed.push_back(start);
-		placedGround.push_back(candidates[*best].ground);
+		arranged.starts.push_back(start);
+		arranged.inReach = arranged.inReach && bestInReach;
+		span = span.With(candidates[*best].ground);
 		towns.push_back({.x = start.x + offset.x, .z = start.z + offset.z});
 	}
-	return {placed.begin() + 1, placed.end()};
+	arranged.off = span.Off(settings);
+	arranged.margin = arranged.off == 0.0f ? span.Margin(settings) : 0.0f;
+	return arranged;
+}
+
+/// The search values of a start of player one
+Candidate ReferenceAt(const Grid<float>& heights, const Grid<float>& rises, Start first, const Ground& ground,
+                      const Settings& settings)
+{
+	const auto firstX = static_cast<int>(first.x);
+	const auto firstZ = static_cast<int>(first.z);
+	return {
+	    .place = first,
+	    .rough = RoughnessAt(heights, firstX, firstZ, static_cast<int>(ground.flatRadius)),
+	    .height = heights.At(firstX, firstZ),
+	    .ground = GroundAt(heights, rises, first.x, first.z, settings, ground.lakes),
+	};
+}
+} // namespace
+
+std::vector<Start> players::FindStarts(const Grid<float>& heights, const Grid<float>& seaDistance,
+                                       const Grid<float>& riverDistance, Start first, std::span<const Start> townOffsets,
+                                       const Ground& ground, const Settings& settings)
+{
+	const uint32_t count = std::min({settings.count, k_MostPlayers, static_cast<uint32_t>(townOffsets.size())});
+	if (count <= 1)
+	{
+		return {};
+	}
+	const auto rises = Rises(ground.drawnUnits != nullptr ? *ground.drawnUnits : heights);
+	const auto candidates = PlacesOf(heights, seaDistance, riverDistance, rises, ground, settings);
+	const auto reference = ReferenceAt(heights, rises, first, ground, settings);
+	return Arrange(reference, candidates, townOffsets, ground, settings, count, heights.side).starts;
+}
+
+Start players::ChooseFirst(const Grid<float>& heights, const Grid<float>& seaDistance, const Grid<float>& riverDistance,
+                           std::span<const Start> firsts, std::span<const Start> townOffsets, const Ground& ground,
+                           const Settings& settings)
+{
+	const uint32_t count = std::min({settings.count, k_MostPlayers, static_cast<uint32_t>(townOffsets.size())});
+	if (firsts.empty() || count <= 1)
+	{
+		return firsts.empty() ? Start {.x = 0.0f, .z = 0.0f} : firsts.front();
+	}
+	const auto rises = Rises(ground.drawnUnits != nullptr ? *ground.drawnUnits : heights);
+	const auto candidates = PlacesOf(heights, seaDistance, riverDistance, rises, ground, settings);
+	// A place that gives all the starts comes first. Of these, a place that keeps all towns in reach comes first, then
+	// the place with the smallest distance to the ranges, and then the place that keeps the fairness farthest inside the
+	// ranges. Of equal places, the place that is first in the list wins.
+	std::optional<size_t> best;
+	size_t bestCount = 0;
+	bool bestInReach = false;
+	float bestOff = 0.0f;
+	float bestMargin = 0.0f;
+	for (size_t i = 0; i < firsts.size(); ++i)
+	{
+		const auto arranged = Arrange(ReferenceAt(heights, rises, firsts[i], ground, settings), candidates, townOffsets, ground,
+		                              settings, count, heights.side);
+		const size_t placed = arranged.starts.size();
+		const bool better = placed != bestCount
+		                        ? placed > bestCount
+		                        : (arranged.inReach != bestInReach
+		                               ? arranged.inReach
+		                               : (arranged.off != bestOff ? arranged.off < bestOff : arranged.margin > bestMargin));
+		if (!best.has_value() || better)
+		{
+			best = i;
+			bestCount = placed;
+			bestInReach = arranged.inReach;
+			bestOff = arranged.off;
+			bestMargin = arranged.margin;
+		}
+	}
+	return firsts[*best];
 }
 
 size_t players::TreesNear(std::span<const features::Feature> features, float townX, float townZ, float radius)

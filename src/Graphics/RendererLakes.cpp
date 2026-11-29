@@ -40,6 +40,7 @@
 #include "Graphics/LakeMirrors.h"
 #include "Graphics/LakeSurface.h"
 #include "Graphics/Mesh.h"
+#include "Graphics/PixelCentres.h"
 #include "Graphics/RendererDetail.h"
 #include "Graphics/ShaderManager.h"
 #include "Graphics/VertexBuffer.h"
@@ -302,7 +303,39 @@ void Renderer::DrawLakeMirrors(const DrawSceneDesc& drawDesc) const
 		drawPassDesc.cullBack = true;
 		drawPassDesc.smallBumpMapStrength = 0.0f;
 		DrawPass(drawPassDesc);
+
+		// Then what is under the lake's surface, seen from the view itself, into the same rectangle and against its depth,
+		// as under the sea. The main pass submits it there before it blends the lake's water over the mirror.
+		const auto under = static_cast<bgfx::ViewId>(LakeUnderPass(slot));
+		bgfx::setViewClear(under, BGFX_CLEAR_NONE);
+		bgfx::setViewRect(under, pass.drawn.x, pass.drawn.y, pass.drawn.width, pass.drawn.height);
+		_lakeLayers.at(pass.layer)->Bind(LakeUnderPass(slot));
+		const auto underView = camera.GetViewMatrix(Camera::Interpolation::Current);
+		const auto underProjection = pixel_centres::OnTarget(
+		    lake_mirrors::RectTransform(pass.rect, size) * camera.GetProjectionMatrix(), {pass.drawn.width, pass.drawn.height});
+		bgfx::setViewTransform(under, &underView, &underProjection);
 	}
+}
+
+std::optional<RenderPass> Renderer::UnderWaterPassAt(float waterLevel) const
+{
+	// The levels of two lakes are at least one height unit apart, and the sea is lower than all of them
+	constexpr float k_SameLevel = 0.25f;
+	const auto level = lake_mirrors::LevelAt(_lakeLevels, waterLevel, k_SameLevel);
+	if (!level.has_value() || *level >= _lakeSlotOfLevel.size())
+	{
+		return RenderPass::UnderSea;
+	}
+	const auto slot = _lakeSlotOfLevel[*level];
+	if (slot >= _lakePasses.size())
+	{
+		return RenderPass::UnderSea;
+	}
+	if (_lakePasses[slot].kept)
+	{
+		return std::nullopt;
+	}
+	return LakeUnderPass(slot);
 }
 
 void Renderer::CopyLakeSky(const FrameBuffer& reflection) const

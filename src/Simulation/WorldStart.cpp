@@ -67,6 +67,7 @@
 #include "ECS/Components/CreatureHair.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureSkin.h"
+#include "ECS/Components/Hand.h"
 #include "ECS/Components/Mist.h"
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Vortex.h"
@@ -96,6 +97,7 @@
 #include "ECS/Systems/VideoSystemInterface.h"
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
+#include "Gestures/GestureHints.h"
 #include "Graphics/Texture2D.h"
 #include "Gui/TextDatabase.h"
 #include "Level.h"
@@ -157,6 +159,38 @@ void LoadRawTexture(resources::TextureManager& textures, Id id, const std::files
 		return;
 	}
 	textures.Load(id, resources::Texture2DLoader::FromDiskTag {}, path, depth);
+}
+
+/// The stand-ins that the web game draws until a streamed texture arrives. All the textures of one kind share one
+/// stand-in. The desktop game streams nothing and has no stand-ins.
+struct TextureStandIns
+{
+	std::shared_ptr<graphics::Texture2D> colour;
+	std::shared_ptr<graphics::Texture2D> alpha;
+};
+
+/// Registers a texture of Data/Textures, made of a colour file and its alpha file "<name>a.raw", 256 texels a side.
+/// Only the draw uses the texture. Thus the web game streams it with the stand-in of an alpha, and the texture is not on
+/// the screen until it arrives. A texture whose files are not there is left out.
+void RegisterDrawnTextureWithAlpha(resources::TextureManager& textures, entt::id_type id, std::string_view name,
+                                   graphics::Wrapping wrapping, const TextureStandIns& standIns)
+{
+	auto& fileSystem = Locator::filesystem::value();
+	const auto colours = fileSystem.GetPath<filesystem::Path::Textures>() / fmt::format("{}.raw", name);
+	const auto alpha = fileSystem.GetPath<filesystem::Path::Textures>() / fmt::format("{}a.raw", name);
+	const auto colourBytes = GameFileBytes(colours);
+	const auto alphaBytes = GameFileBytes(alpha);
+	if (!colourBytes || !alphaBytes)
+	{
+		return;
+	}
+	constexpr uint16_t k_Side = 256;
+	textures.RegisterLoad(id, *colourBytes + *alphaBytes, resources::Texture2DLoader::FromDiskWithAlphaTag {}, colours, alpha,
+	                      k_Side, false, wrapping);
+	if constexpr (streamed_art::k_StreamsRawTextures)
+	{
+		textures.Stream(id, standIns.alpha);
+	}
 }
 
 /// Registers a resource read from a game file, to be loaded by its cache's loader with these arguments when it is first
@@ -965,46 +999,33 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	}
 
 	view.StartupStep("sound and music banks");
-	// The temple's leashes are drawn with the leash texture and its alpha
-	if (const auto leash = fileSystem.GetPath<Path::Textures>() / "leash.raw",
-	    alpha = fileSystem.GetPath<Path::Textures>() / "leasha.raw";
-	    fileSystem.Exists(leash) && fileSystem.Exists(alpha))
+	// The web game draws a stand-in until a streamed texture arrives
+	TextureStandIns standIns;
+	if constexpr (streamed_art::k_StreamsRawTextures)
 	{
-		constexpr uint16_t k_LeashTextureSide = 256;
-		try
-		{
-			textureManager.Load(ecs::components::LeashPost::k_TextureId, resources::Texture2DLoader::FromDiskWithAlphaTag {},
-			                    leash, alpha, k_LeashTextureSide);
-		}
-		catch (std::runtime_error& err)
-		{
-			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "{}", err.what());
-		}
+		standIns.colour =
+		    resources::Texture2DLoader {}(resources::Texture2DLoader::StandInTag {}, streamed_art::TextureKind::Colour);
+		standIns.alpha =
+		    resources::Texture2DLoader {}(resources::Texture2DLoader::StandInTag {}, streamed_art::TextureKind::Alpha);
 	}
-	// The marks the vortices leave on the ground, with their alphas
+	// The textures with an alpha that only the draw uses: the leashes of the temple, the marks that the vortices leave
+	// on the ground, the flow over the glowing hand, and the sheets of the gestures' pictures and of the dots
+	RegisterDrawnTextureWithAlpha(textureManager, ecs::components::LeashPost::k_TextureId, "leash", graphics::Wrapping::Repeat,
+	                              standIns);
 	for (const auto& textures : ecs::components::Vortex::k_GroundTextures)
 	{
-		for (const auto& [id, name] :
-		     {std::pair {textures.hole, textures.holeFile}, std::pair {textures.ring, textures.ringFile}})
-		{
-			const auto colours = fileSystem.GetPath<Path::Textures>() / fmt::format("{}.raw", name);
-			const auto alpha = fileSystem.GetPath<Path::Textures>() / fmt::format("{}a.raw", name);
-			if (!fileSystem.Exists(colours) || !fileSystem.Exists(alpha))
-			{
-				continue;
-			}
-			constexpr uint16_t k_VortexTextureSide = 256;
-			try
-			{
-				textureManager.Load(id, resources::Texture2DLoader::FromDiskWithAlphaTag {}, colours, alpha,
-				                    k_VortexTextureSide);
-			}
-			catch (std::runtime_error& err)
-			{
-				SPDLOG_LOGGER_ERROR(spdlog::get("game"), "{}", err.what());
-			}
-		}
+		RegisterDrawnTextureWithAlpha(textureManager, textures.hole, textures.holeFile, graphics::Wrapping::Repeat, standIns);
+		RegisterDrawnTextureWithAlpha(textureManager, textures.ring, textures.ringFile, graphics::Wrapping::Repeat, standIns);
 	}
+	RegisterDrawnTextureWithAlpha(textureManager, ecs::components::Hand::k_FlowTextureId, "S_Hand_Flow",
+	                              graphics::Wrapping::Repeat, standIns);
+	for (size_t i = 0; i < gesture_hints::k_GestureSheetIds.size(); ++i)
+	{
+		RegisterDrawnTextureWithAlpha(textureManager, gesture_hints::k_GestureSheetIds.at(i),
+		                              gesture_hints::k_GestureSheetFiles.at(i), graphics::Wrapping::ClampEdge, standIns);
+	}
+	RegisterDrawnTextureWithAlpha(textureManager, gesture_hints::k_DotSheetId, gesture_hints::k_DotSheetFile,
+	                              graphics::Wrapping::ClampEdge, standIns);
 	// The sea's texture, its colours and alpha together
 	try
 	{
@@ -1022,16 +1043,6 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	// colours without one five bits a channel, and the small pictures the game reads as numbers as they are
 	std::vector<std::filesystem::path> rawFiles;
 	std::unordered_set<std::string> rawStems;
-	// The web game draws a stand-in until a streamed texture arrives. All the textures of one kind share one stand-in.
-	std::shared_ptr<graphics::Texture2D> colourStandIn;
-	std::shared_ptr<graphics::Texture2D> alphaStandIn;
-	if constexpr (streamed_art::k_StreamsRawTextures)
-	{
-		colourStandIn =
-		    resources::Texture2DLoader {}(resources::Texture2DLoader::StandInTag {}, streamed_art::TextureKind::Colour);
-		alphaStandIn =
-		    resources::Texture2DLoader {}(resources::Texture2DLoader::StandInTag {}, streamed_art::TextureKind::Alpha);
-	}
 	fileSystem.Iterate(fileSystem.GetPath<Path::Textures>(), false, [&rawFiles, &rawStems](const std::filesystem::path& f) {
 		// The game ships a grey ice map it never loads, cut short of a whole texture
 		constexpr std::string_view k_UnusedTexture = "s_iceenvmapgrey.raw";
@@ -1073,7 +1084,7 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 			{
 				if (streamed_art::Streams(*bytes))
 				{
-					textureManager.Stream(resources::HashIdentifier(name), isAlpha ? alphaStandIn : colourStandIn);
+					textureManager.Stream(resources::HashIdentifier(name), isAlpha ? standIns.alpha : standIns.colour);
 				}
 			}
 		}

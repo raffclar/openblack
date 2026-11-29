@@ -2513,13 +2513,18 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 			return;
 		}
 		const EntityPose entityPose {.bones = frame.BonesOf(pose->bones), .morphTargets = nullptr};
-		// What of a swimmer is under the sea is drawn beneath the sea's surface, which the sea is then blended
-		// over: in its colour under the sea, and nothing of it above the sea's level
-		if (desc.viewId == RenderPass::Main && desc.drawWater && pose->underSea.has_value() && alpha >= 1.0f)
+		// The part of a swimmer under the water goes beneath the surface of the sea or of its lake. The main pass then
+		// blends the water over it. It has its colour under the water, and nothing of it shows above the water's level.
+		const float animalWater = pose->cutBelow.value_or(0.0f);
+		const auto animalUnder =
+		    desc.viewId == RenderPass::Main && desc.drawWater && pose->underSea.has_value() && alpha >= 1.0f
+		        ? UnderWaterPassAt(animalWater)
+		        : std::nullopt;
+		if (animalUnder.has_value())
 		{
-			const auto view = std::exchange(submitDesc.viewId, RenderPass::UnderSea);
+			const auto view = std::exchange(submitDesc.viewId, *animalUnder);
 			submitDesc.objectLook = L3DMeshSubmitDesc::ObjectLook {.colour = *pose->underSea, .alpha = 1.0f};
-			submitDesc.cutAbove = pose->cutBelow.value_or(0.0f);
+			submitDesc.cutAbove = animalWater;
 			drawInstances(*mesh, placers->second, placers->second.materialBlending, instance, 1, &entityPose);
 			submitDesc.cutAbove.reset();
 			submitDesc.objectLook.reset();
@@ -2594,11 +2599,15 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		                                  : EntityPose {.bones = posed ? frame.BonesOf(*pose->bones)
 		                                                               : std::span<const glm::mat4>(model->GetBoneMatrices()),
 		                                                .morphTargets = nullptr};
-		// A villager that swims in high detail is also drawn under the sea's surface, so the sea blends over it:
-		// in the dark blue of a swimmer, and nothing of it above the sea's level
-		if (desc.viewId == RenderPass::Main && desc.drawWater && ecs::swimmer_rules::Swims(pose->highDetail, pose->clip))
+		// A villager that swims in high detail also goes under the surface of the sea or of its lake, so the water
+		// blends over it. It has the dark blue of a swimmer, and nothing of it shows above the water's level.
+		const auto swimmerUnder =
+		    desc.viewId == RenderPass::Main && desc.drawWater && ecs::swimmer_rules::Swims(pose->highDetail, pose->clip)
+		        ? UnderWaterPassAt(pose->waterLevel)
+		        : std::nullopt;
+		if (swimmerUnder.has_value())
 		{
-			const auto view = std::exchange(submitDesc.viewId, RenderPass::UnderSea);
+			const auto view = std::exchange(submitDesc.viewId, *swimmerUnder);
 			submitDesc.objectLook =
 			    L3DMeshSubmitDesc::ObjectLook {.colour = ecs::swimmer_rules::k_UnderSeaColour, .alpha = 1.0f};
 			submitDesc.cutAbove = pose->waterLevel;

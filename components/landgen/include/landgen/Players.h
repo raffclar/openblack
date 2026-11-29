@@ -121,7 +121,8 @@ struct StartGround
 [[nodiscard]] Grid<float> Rises(const Grid<float>& heights);
 
 /// The dry land and the flat dry land within settings.groundRadius of a place in corners. The heights are altitudes, and
-/// `rises` comes from Rises. A corner that `lakes` marks is not dry land.
+/// `rises` comes from Rises. A corner whose altitude rounds to 1 or lower is under the sea, as the cells of the land show
+/// it. A corner that `lakes` marks is not dry land.
 [[nodiscard]] StartGround GroundAt(const Grid<float>& heights, const Grid<float>& rises, float x, float z,
                                    const Settings& settings, const Grid<uint8_t>* lakes = nullptr);
 
@@ -129,11 +130,22 @@ struct StartGround
 /// each player from the middle of its start, in corners, player one first. The town of each start is at least
 /// settings.nearestRival from each town before it. It is at most settings.farthestRival from the nearest town before it
 /// when such a place exists. Of these places, the start is the place that keeps the fairness of the ground of the starts
-/// nearest to settings.landShare and settings.flatShare. Of those, it is the place whose roughness, height, climate and
-/// ground are nearest to the start of player one. The list is shorter when the land has no room for all players.
+/// nearest to settings.landShare and settings.flatShare. In the two ranges, it is the place that keeps the fairness
+/// farthest from the limits of the ranges, because the stages after the search change the ground a little. Of equal
+/// places, it is the place whose roughness, height, climate and ground are nearest to the start of player one. The list
+/// is shorter when the land has no room for all players.
 [[nodiscard]] std::vector<Start> FindStarts(const Grid<float>& heights, const Grid<float>& seaDistance,
                                             const Grid<float>& riverDistance, Start first, std::span<const Start> townOffsets,
                                             const Ground& ground, const Settings& settings);
+
+/// The start of player one of a land for more than one player. `firsts` gives the places that player one can have, the
+/// best place first. For each place, FindStarts gives the other starts. A place that gives all the starts comes first,
+/// then a place that keeps each town in reach, and then a place that keeps the fairness of the ground of all starts
+/// nearer to settings.landShare and settings.flatShare. In the two ranges, the place that keeps the fairness farthest
+/// from the limits of the ranges comes first. Of equal places, the place that is first in `firsts` wins.
+[[nodiscard]] Start ChooseFirst(const Grid<float>& heights, const Grid<float>& seaDistance, const Grid<float>& riverDistance,
+                                std::span<const Start> firsts, std::span<const Start> townOffsets, const Ground& ground,
+                                const Settings& settings);
 
 /// The living trees in a distance in metres from a town in metres
 [[nodiscard]] size_t TreesNear(std::span<const features::Feature> features, float townX, float townZ, float radius);

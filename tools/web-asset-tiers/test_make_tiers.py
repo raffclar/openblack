@@ -164,8 +164,16 @@ class MakeTiersTest(unittest.TestCase):
         for stem in make_tiers.DIRECT_TEXTURES:
             self.assertTrue(make_tiers.STREAMED_TEXTURE.match(f"data/textures/{stem}.raw"), stem)
             self.assertFalse(make_tiers.streams_late(f"data/textures/{stem}.raw", 1 << 20), stem)
-        # The 36 textures that the game loads directly, and the texture that it never loads
-        self.assertEqual(len(make_tiers.DIRECT_TEXTURES), 37)
+        # The 19 textures that the game loads directly, and the texture that it never loads
+        self.assertEqual(len(make_tiers.DIRECT_TEXTURES), 20)
+
+    def test_drawn_textures_with_an_alpha_stream(self):
+        # The game draws these through the streamed load, so they come after the start
+        for stem in ["leash", "leasha", "s_gesture0", "s_gesture0a", "s_gesture1", "s_gesture1a", "s_spritesheet2",
+                     "s_spritesheet2a", "s_hand_flow", "s_hand_flowa", "s_vortexbasealphacopy", "s_vortexbasealphacopya",
+                     "s_vortexbasemultiring", "s_vortexbasemultiringa", "s_volcano_base", "s_volcano_basea",
+                     "s_volcano_base_alpha", "s_volcano_base_alphaa"]:
+            self.assertTrue(make_tiers.streams_late(f"data/textures/{stem}.raw", 1 << 16), stem)
 
     def test_check_finds_a_stale_file(self):
         out = self.root / "asset-tiers.json"

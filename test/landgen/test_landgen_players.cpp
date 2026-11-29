@@ -417,6 +417,122 @@ TEST(LandgenPlayers, AStartKeepsTheGroundInTheRangesOfTheSkirmishLands)
 	EXPECT_FLOAT_EQ(players::DistanceToRanges(std::array {groundOf(first), groundOf(starts[0])}, settings), 0.0f);
 }
 
+TEST(LandgenPlayers, TheShoreAboveTheWaterIsDryLand)
+{
+	// The west half is at altitude 1, under the water of the sea. The east half is at altitude 2, on the shore.
+	FakeLand land;
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			land.heights.At(x, z) = x < 128 ? 1.0f : 2.0f;
+		}
+	}
+	const auto rises = players::Rises(land.heights);
+	const players::Settings settings;
+	const auto ground = players::GroundAt(land.heights, rises, 128.0f, 128.0f, settings);
+	constexpr float k_Circle = 3.14159265f * 50.0f * 50.0f;
+	EXPECT_NEAR(ground.land, k_Circle / 2.0f, k_Circle * 0.05f);
+}
+
+namespace
+{
+/// A land of round islands in the sea, each with flat heights at 20 altitudes. In the units that the game draws, the
+/// ground of an island goes up 6 units and down again in each wave, and the four rows at the two edges of a wave are
+/// steep. A wave of 0 gives flat ground. Lakes cover a share of the corners of an island, in hundredths.
+struct Island
+{
+	players::Start middle;
+	int wave;
+	uint32_t lakeShare;
+	/// The heights of the island go up and down by this much from corner to corner, which makes the island rough
+	float roughness;
+};
+
+struct IslandLand
+{
+	FakeLand land;
+	Grid<uint8_t> lakes {k_Side, 0};
+	Grid<float> units {k_Side, 20.0f};
+
+	explicit IslandLand(std::span<const Island> islands)
+	{
+		land.heights = Grid<float>(k_Side, 0.0f);
+		for (int x = 0; x < k_Side; ++x)
+		{
+			for (int z = 0; z < k_Side; ++z)
+			{
+				for (const auto& island : islands)
+				{
+					if (Distance(static_cast<float>(x), static_cast<float>(z), island.middle.x, island.middle.z) > 52.0f)
+					{
+						continue;
+					}
+					land.heights.At(x, z) = 20.0f + (((x + z) % 2) == 0 ? 0.0f : island.roughness);
+					if (island.wave > 0 && (z % island.wave) < island.wave / 2)
+					{
+						units.At(x, z) = 26.0f;
+					}
+					const auto hash = (static_cast<uint32_t>(x) * 73856093u) ^ (static_cast<uint32_t>(z) * 19349663u);
+					lakes.At(x, z) = (hash % 100u) < island.lakeShare ? 1 : 0;
+				}
+			}
+		}
+	}
+
+	[[nodiscard]] players::Ground Ground() const
+	{
+		auto ground = k_Ground;
+		ground.lakes = &lakes;
+		ground.drawnUnits = &units;
+		return ground;
+	}
+
+	[[nodiscard]] players::StartGround GroundOf(const players::Start& start) const
+	{
+		return players::GroundAt(land.heights, players::Rises(units), start.x, start.z, players::Settings {}, &lakes);
+	}
+};
+} // namespace
+
+TEST(LandgenPlayers, AStartKeepsTheFairnessFarInsideTheRanges)
+{
+	// Player one is on the west island. Lakes cover about 14 % of the north island and about 8 % of the south island, so
+	// that the dry land of the north island is near the least value of its range. The south island is rough, and it costs
+	// more. The search takes the south island, because its fairness is farther inside the ranges.
+	const players::Start first {.x = 60.0f, .z = 128.0f};
+	const std::array islands {Island {.middle = first, .wave = 0, .lakeShare = 0, .roughness = 0.0f},
+	                          Island {.middle = {.x = 130.0f, .z = 50.0f}, .wave = 0, .lakeShare = 14, .roughness = 0.0f},
+	                          Island {.middle = {.x = 130.0f, .z = 206.0f}, .wave = 0, .lakeShare = 8, .roughness = 10.0f}};
+	const IslandLand land(islands);
+	const auto starts = players::FindStarts(land.land.heights, land.land.sea, land.land.rivers, first, k_Offsets, land.Ground(),
+	                                        WithPlayers(2));
+	ASSERT_EQ(starts.size(), 1u);
+	EXPECT_GT(starts[0].z, 128.0f);
+	const players::Settings settings;
+	EXPECT_FLOAT_EQ(players::DistanceToRanges(std::array {land.GroundOf(first), land.GroundOf(starts[0])}, settings), 0.0f);
+}
+
+TEST(LandgenPlayers, PlayerOneTakesThePlaceFromWhichTheOtherStartsAreFair)
+{
+	// All the ground of the west island is flat. A place on another island has at most 70 % of that flat ground, so no
+	// start is fair to a start on the west island. The north island and the east island are fair to each other.
+	const std::array islands {Island {.middle = {.x = 60.0f, .z = 128.0f}, .wave = 0, .lakeShare = 0, .roughness = 0.0f},
+	                          Island {.middle = {.x = 130.0f, .z = 50.0f}, .wave = 10, .lakeShare = 0, .roughness = 0.0f},
+	                          Island {.middle = {.x = 200.0f, .z = 128.0f}, .wave = 13, .lakeShare = 5, .roughness = 0.0f}};
+	const IslandLand land(islands);
+	const std::array firsts {players::Start {.x = 61.0f, .z = 129.0f}, players::Start {.x = 129.0f, .z = 49.0f}};
+	const auto first = players::ChooseFirst(land.land.heights, land.land.sea, land.land.rivers, firsts, k_Offsets,
+	                                        land.Ground(), WithPlayers(2));
+	EXPECT_FLOAT_EQ(first.x, firsts[1].x);
+	EXPECT_FLOAT_EQ(first.z, firsts[1].z);
+	const auto others = players::FindStarts(land.land.heights, land.land.sea, land.land.rivers, first, k_Offsets, land.Ground(),
+	                                        WithPlayers(2));
+	ASSERT_EQ(others.size(), 1u);
+	const players::Settings settings;
+	EXPECT_FLOAT_EQ(players::DistanceToRanges(std::array {land.GroundOf(first), land.GroundOf(others[0])}, settings), 0.0f);
+}
+
 TEST(LandgenPlayers, EachPlayerHasItsOwnSeed)
 {
 	std::set<uint64_t> seeds {7};

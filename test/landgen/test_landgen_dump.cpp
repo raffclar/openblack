@@ -217,6 +217,30 @@ void WriteLand(const std::filesystem::path& path, uint64_t seed, const landgen::
 		text << ']';
 		return text.str();
 	};
+	// The buildings of each town, in the order of the town list: the kind, 1 for a planned building, and x and z in metres
+	const auto buildings = [](const landgen::settlement::Town& entry) {
+		std::ostringstream text;
+		text << '[';
+		bool first = true;
+		for (const auto& building : entry.buildings)
+		{
+			text << (first ? "" : ",") << '[' << static_cast<int>(building.building) << ',' << (building.planned ? 1 : 0) << ','
+			     << building.x << ',' << building.z << ']';
+			first = false;
+		}
+		text << ']';
+		return text.str();
+	};
+	out << ",\"town_buildings\":[" << buildings(land.settlement.town);
+	for (const auto& other : land.otherPlayers)
+	{
+		out << ',' << buildings(other.town);
+	}
+	for (const auto& entry : land.settlement.neutral)
+	{
+		out << ',' << buildings(entry);
+	}
+	out << ']';
 	out << ",\"town_clear\":[" << clear(land.settlement.town);
 	for (const auto& other : land.otherPlayers)
 	{
@@ -227,6 +251,13 @@ void WriteLand(const std::filesystem::path& path, uint64_t seed, const landgen::
 		out << ',' << clear(entry);
 	}
 	out << ']';
+	// The time of each stage of the generator, in milliseconds
+	out << ",\"times\":";
+	WriteList(out, land.times, [](const landgen::StageTime& time) {
+		std::ostringstream text;
+		text << "[\"" << time.stage << "\"," << time.milliseconds << ']';
+		return text.str();
+	});
 	out << ",\"mists\":";
 	WriteList(out, land.mists, [](const landgen::cursed::Mist& mist) {
 		std::ostringstream text;
@@ -251,6 +282,13 @@ void WriteLand(const std::filesystem::path& path, uint64_t seed, const landgen::
 	WriteList(out, land.lanterns, [](const landgen::paths::Lantern& lantern) {
 		std::ostringstream text;
 		text << '[' << static_cast<int>(lantern.kind) << ',' << lantern.x << ',' << lantern.z << ']';
+		return text.str();
+	});
+	// The land of the story that the land is like (0 to 7), and each shrine: its stamp, then x and z in metres
+	out << ",\"story_land\":" << static_cast<int>(land.formations.land) << ",\"shrines\":";
+	WriteList(out, land.shrines.stamps, [](const landgen::shrines::Placed& shrine) {
+		std::ostringstream text;
+		text << '[' << static_cast<int>(shrine.stamp) << ',' << shrine.x << ',' << shrine.z << ']';
 		return text.str();
 	});
 	out << "}\n";
