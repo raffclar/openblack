@@ -95,6 +95,7 @@
 #include "ECS/DrawnPlace.h"
 #include "ECS/MazePuzzleRules.h"
 #include "ECS/NeedFlagRules.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/ReportedCamera.h"
@@ -527,17 +528,18 @@ std::optional<entt::entity> FieldAt(const Registry& registry, glm::vec2 point)
 	return found;
 }
 
+/// Where the own temple of the player stands, none when the player has no own temple
+std::optional<glm::vec3> OwnTemplePosition(const Registry& registry, PlayerNames owner)
+{
+	const auto temple = ecs::own_temple::Of(registry, owner);
+	const auto* transform = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr;
+	return transform != nullptr ? std::optional(transform->position) : std::nullopt;
+}
+
 /// Where the creature's home is, when its player has a citadel: where it was given a home, else by the citadel
 std::optional<glm::vec3> CitadelHome(const Registry& registry, entt::entity creature)
 {
-	const auto owner = registry.Get<const Creature>(creature).owner;
-	std::optional<glm::vec3> citadel;
-	registry.Each<const Temple, const Transform>([&citadel, owner](const Temple& temple, const Transform& transform) {
-		if (temple.owner == owner && !citadel.has_value())
-		{
-			citadel = transform.position;
-		}
-	});
+	const auto citadel = OwnTemplePosition(registry, registry.Get<const Creature>(creature).owner);
 	if (!citadel.has_value())
 	{
 		return std::nullopt;
@@ -887,21 +889,7 @@ void LeashSystem::PickPost(PlayerNames owner, LeashType worn)
 
 entt::entity LeashSystem::OwnTempleOf(PlayerNames owner) const
 {
-	const auto& registry = Locator::entitiesRegistry::value();
-	entt::entity own = entt::null;
-	registry.Each<const Player>([&registry, owner, &own](const Player& player) {
-		if (player.name != owner || !registry.Valid(player.temple))
-		{
-			return;
-		}
-		// The link goes with the temple
-		const auto* temple = registry.TryGet<const Temple>(player.temple);
-		if (temple != nullptr && temple->owner == owner)
-		{
-			own = player.temple;
-		}
-	});
-	return own;
+	return ecs::own_temple::Of(Locator::entitiesRegistry::value(), owner);
 }
 
 bool LeashSystem::PlayerCanChangeType(entt::entity creature) const
@@ -1422,15 +1410,12 @@ void LeashSystem::ConfineToHome(entt::entity creature, float radius)
 	if (!leashes.home.has_value())
 	{
 		// Its home is by its player's temple, or where it stands when there is none
-		const auto owner = registry.Get<const Creature>(creature).owner;
-		registry.Each<const Temple, const Transform>(
-		    [&registry, &leashes, owner](entt::entity entity, const Temple& temple, const Transform& transform) {
-			    if (temple.owner == owner && !leashes.home.has_value())
-			    {
-				    leashes.home = transform.position;
-				    leashes.homeOnMap = ecs::thing_map_place::Of(registry, entity);
-			    }
-		    });
+		const auto temple = ecs::own_temple::Of(registry, registry.Get<const Creature>(creature).owner);
+		if (const auto* at = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr; at != nullptr)
+		{
+			leashes.home = at->position;
+			leashes.homeOnMap = ecs::thing_map_place::Of(registry, temple);
+		}
 		if (!leashes.home.has_value())
 		{
 			leashes.home = registry.Get<const Transform>(creature).position;
@@ -1460,13 +1445,7 @@ bool LeashSystem::FreeOfHome(entt::entity creature) const
 	{
 		return false;
 	}
-	std::optional<glm::vec3> temple;
-	registry.Each<const Temple, const Transform>([&temple, body](const Temple& t, const Transform& at) {
-		if (t.owner == body->owner && !temple.has_value())
-		{
-			temple = at.position;
-		}
-	});
+	const auto temple = OwnTemplePosition(registry, body->owner);
 	const auto* leashes = registry.TryGet<const CreatureLeash>(creature);
 	const auto home = leashes != nullptr && leashes->home.has_value() ? leashes->home : temple;
 	if (!home.has_value())

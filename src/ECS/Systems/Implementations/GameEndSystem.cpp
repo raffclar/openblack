@@ -35,6 +35,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/GamePlayers.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/ClanCreatureSystemInterface.h"
 #include "ECS/Systems/ComputerPlayerSystemInterface.h"
@@ -101,10 +102,8 @@ public:
 
 	[[nodiscard]] bool HasTemple(PlayerNames player) const override
 	{
-		bool temple = false;
-		_registry.Each<const components::Temple>(
-		    [&temple, player](const components::Temple& each) { temple = temple || each.owner == player; });
-		return temple;
+		// Only the own temple of the player counts. An older temple does not keep the player in the game.
+		return own_temple::Of(_registry, player) != entt::null;
 	}
 
 	[[nodiscard]] GameStanding& Standing(PlayerNames player) override

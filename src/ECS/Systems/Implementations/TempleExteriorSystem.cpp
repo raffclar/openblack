@@ -48,6 +48,7 @@
 #include "ECS/Components/UndrawnPickModel.h"
 #include "ECS/Components/VillageLight.h"
 #include "ECS/Map.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/UndrawnPicks.h"
@@ -134,11 +135,14 @@ void TempleExteriorSystem::UpdateTurn()
 		    {
 			    Locator::entitiesMap::value().Refile(entity);
 		    }
-		    // Each turn the temple grows toward its player's goodness, and toward the size that the turn of its player
-		    // gave it
-		    exterior.alignmentTarget = (alignment.GetPlayerAlignment(temple.owner) + 1.0f) * 0.5f;
-		    exterior.alignment = TempleExteriorMorph::Step(exterior.alignment, exterior.alignmentTarget);
-		    exterior.size = TempleExteriorMorph::Step(exterior.size, exterior.sizeTarget);
+		    // Each turn the own temple of the player grows toward its player's goodness, and toward the size that the turn
+		    // of its player gave it. An older temple of the player keeps its look.
+		    if (ecs::own_temple::Of(registry, temple.owner) == entity)
+		    {
+			    exterior.alignmentTarget = (alignment.GetPlayerAlignment(temple.owner) + 1.0f) * 0.5f;
+			    exterior.alignment = TempleExteriorMorph::Step(exterior.alignment, exterior.alignmentTarget);
+			    exterior.size = TempleExteriorMorph::Step(exterior.size, exterior.sizeTarget);
+		    }
 		    const glm::vec2 look {exterior.size, exterior.alignment};
 		    // A loaded game has the look but not the blended mesh, which is made again
 		    const bool meshLoaded = Locator::resources::value().GetMeshes().Contains(mesh.id);
@@ -162,12 +166,14 @@ void TempleExteriorSystem::NoteSizeTarget(PlayerNames player, std::optional<floa
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto target = TempleExteriorMorph::SizeTarget(registry.Context().mapScriptGlobals.landNumber, share);
-	registry.Each<const Temple, TempleExterior>([player, target](const Temple& temple, TempleExterior& exterior) {
-		if (temple.owner == player)
+	// Only the own temple of the player takes the size
+	if (const auto temple = ecs::own_temple::Of(registry, player); temple != entt::null)
+	{
+		if (auto* exterior = registry.TryGet<TempleExterior>(temple))
 		{
-			exterior.sizeTarget = target;
+			exterior->sizeTarget = target;
 		}
-	});
+	}
 }
 
 void TempleExteriorSystem::FindAfterLoad()

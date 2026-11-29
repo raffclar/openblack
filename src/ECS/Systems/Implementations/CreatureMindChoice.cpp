@@ -88,6 +88,7 @@
 #include "CreatureMindFootball.h"
 #include "CreatureMindSystem.h"
 #include "CreatureMindSystemDetail.h"
+#include "CreatureMindThingStores.h"
 #include "CreatureMindTownHelp.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/Components/Abode.h"
@@ -195,16 +196,29 @@ namespace openblack::ecs::systems::mind_detail
 {
 bool OutsideConfinedArea(const ecs::Registry& registry, entt::entity creature, const map_coords::MapCoords& place)
 {
+	return OutsideArea(ConfinedAreaOf(registry, creature), place);
+}
+
+std::optional<ConfinedArea> ConfinedAreaOf(const ecs::Registry& registry, entt::entity creature)
+{
 	const auto* leashes = registry.TryGet<const CreatureLeash>(creature);
 	if (leashes == nullptr)
 	{
-		return false;
+		return std::nullopt;
 	}
 	const bool leashed = leashes->worn.has_value();
 	const bool works = !leashed || leashes->worn->works;
-	return creature_leash::IsConfined(leashes->confinementRadius, leashed, works) &&
-	       gutils::GetDistanceInMetres(place, map_coords::FromMetres(glm::xz(leashes->confinementCentre))) >
-	           leashes->confinementRadius;
+	if (!creature_leash::IsConfined(leashes->confinementRadius, leashed, works))
+	{
+		return std::nullopt;
+	}
+	return ConfinedArea {.centre = map_coords::FromMetres(glm::xz(leashes->confinementCentre)),
+	                     .radius = leashes->confinementRadius};
+}
+
+bool OutsideArea(const std::optional<ConfinedArea>& area, const map_coords::MapCoords& place)
+{
+	return area.has_value() && gutils::GetDistanceInMetres(place, area->centre) > area->radius;
 }
 
 std::optional<map_coords::MapCoords> BelievedPlaceOf(const ecs::Registry& registry,
@@ -365,7 +379,20 @@ constexpr float k_MostCompassionToEatFrom = 0.1f;
 /// worship site and a thing without data cannot. Any other thing lets a creature act on it when its data says so. The
 /// temple here is one thing, which stands for its heart: the data of the heart says if a creature can act on it. The
 /// altar of a worship site has the data of its site. The shipped lands make no creature pen as a thing of its own.
-bool LetsCreatureActOnUnliving(const ecs::Registry& registry, entt::entity thing);
+/// The components come from the registry, or from the stores of a walk for a thing that exists.
+template <typename Components>
+bool LetsCreatureActOnUnliving(const ecs::Registry& registry, const Components& components, entt::entity thing);
+
+/// The table row of the kind of a thing: from the registry, or from the stores of a walk for a thing that exists
+const GObjectInfo* InfoIn(const ecs::Registry& /*registry*/, entt::entity thing)
+{
+	return ecs::world_objects::InfoOf(thing);
+}
+
+const GObjectInfo* InfoIn(const mind_detail::ThingStores& stores, entt::entity thing)
+{
+	return ecs::world_objects::InfoOf(stores.Info(), thing);
+}
 } // namespace
 
 namespace openblack::ecs::systems::mind_detail
@@ -373,47 +400,54 @@ namespace openblack::ecs::systems::mind_detail
 bool LetsCreatureAct(const ecs::Registry& registry, entt::entity thing)
 {
 	return registry.AnyOf<Villager, Animal, Creature, ecs::components::Spell>(thing) ||
-	       LetsCreatureActOnUnliving(registry, thing);
+	       LetsCreatureActOnUnliving(registry, registry, thing);
+}
+
+bool LetsCreatureAct(const ecs::Registry& registry, const ThingStores& stores, entt::entity thing)
+{
+	return stores.AnyOf<Villager, Animal, Creature, ecs::components::Spell>(thing) ||
+	       LetsCreatureActOnUnliving(registry, stores, thing);
 }
 } // namespace openblack::ecs::systems::mind_detail
 
 namespace
 {
 /// Whether a creature can act on a thing that is not a villager, an animal, a creature or a miracle
-bool LetsCreatureActOnUnliving(const ecs::Registry& registry, entt::entity thing)
+template <typename Components>
+bool LetsCreatureActOnUnliving(const ecs::Registry& registry, const Components& components, entt::entity thing)
 {
-	if (registry.AllOf<Temple>(thing))
+	if (components.template AllOf<Temple>(thing))
 	{
 		return Locator::infoConstants::has_value() &&
 		       Locator::infoConstants::value().citadelHeart.canCreatureInteractWithMe != 0;
 	}
-	if (registry.AllOf<WorshipAltar>(thing))
+	if (components.template AllOf<WorshipAltar>(thing))
 	{
 		const auto* info = mind_detail::AltarInfoOf(registry, thing);
 		return info != nullptr && info->canCreatureInteractWithMe != 0;
 	}
-	if (registry.AnyOf<WorshipSite, Town, Flock, ForestTurns>(thing))
+	if (components.template AnyOf<WorshipSite, Town, Flock, ForestTurns>(thing))
 	{
 		return false;
 	}
 	// A field has the data of its town's field building, a village totem the data of its statue, and a town's desire
 	// flag the data of the prayer site
 	const GObjectInfo* info = nullptr;
-	if (registry.AllOf<Field>(thing))
+	if (components.template AllOf<Field>(thing))
 	{
 		info = FieldBuildingInfo(registry, thing);
 	}
-	else if (registry.AllOf<TownDesireFlag>(thing))
+	else if (components.template AllOf<TownDesireFlag>(thing))
 	{
 		info = Locator::infoConstants::has_value() ? &Locator::infoConstants::value().prayerSite : nullptr;
 	}
-	else if (registry.AllOf<VillageTotem>(thing))
+	else if (components.template AllOf<VillageTotem>(thing))
 	{
 		info = TotemStatueInfo(registry, thing);
 	}
 	else
 	{
-		info = ecs::world_objects::InfoOf(thing);
+		info = InfoIn(components, thing);
 	}
 	return info != nullptr && info->canCreatureInteractWithMe != 0;
 }
@@ -421,39 +455,41 @@ bool LetsCreatureActOnUnliving(const ecs::Registry& registry, entt::entity thing
 /// The data that tells if a creature can act on a thing. A field has the data of its town's field building, a village
 /// totem the data of its statue, the temple the data of its heart, and the altar of a worship site the data of its site.
 /// A town's desire flag has the data of the prayer site.
-const GObjectInfo* ActingInfoOf(const ecs::Registry& registry, entt::entity thing)
+/// The components come from the registry, or from the stores of a walk for a thing that exists.
+template <typename Components>
+const GObjectInfo* ActingInfoOf(const ecs::Registry& registry, const Components& components, entt::entity thing)
 {
 	if (!Locator::infoConstants::has_value())
 	{
 		return nullptr;
 	}
 	const auto& info = Locator::infoConstants::value();
-	if (registry.AllOf<Temple>(thing))
+	if (components.template AllOf<Temple>(thing))
 	{
 		return &info.citadelHeart;
 	}
-	if (registry.AllOf<WorshipAltar>(thing))
+	if (components.template AllOf<WorshipAltar>(thing))
 	{
 		return mind_detail::AltarInfoOf(registry, thing);
 	}
-	if (registry.AllOf<Field>(thing))
+	if (components.template AllOf<Field>(thing))
 	{
 		return FieldBuildingInfo(registry, thing);
 	}
-	if (registry.AllOf<VillageTotem>(thing))
+	if (components.template AllOf<VillageTotem>(thing))
 	{
 		return TotemStatueInfo(registry, thing);
 	}
-	if (registry.AllOf<TownDesireFlag>(thing))
+	if (components.template AllOf<TownDesireFlag>(thing))
 	{
 		return &info.prayerSite;
 	}
-	if (const auto* animal = registry.TryGet<const Animal>(thing))
+	if (const auto* animal = components.template TryGet<const Animal>(thing))
 	{
 		const auto row = static_cast<size_t>(animal->type);
 		return row < info.animal.size() ? &info.animal.at(row) : nullptr;
 	}
-	return ecs::world_objects::InfoOf(thing);
+	return InfoIn(components, thing);
 }
 
 /// The data that tells if a creature can act on a thing (ActingInfoOf), and whether it can act on it at all
@@ -466,48 +502,49 @@ struct ActingOf
 
 /// The same answers as ActingInfoOf and LetsCreatureAct, for a thing that is not a villager, an animal, a creature or
 /// a miracle, with one look at each component
-ActingOf ActingOfUnliving(const ecs::Registry& registry, entt::entity thing)
+template <typename Components>
+ActingOf ActingOfUnliving(const ecs::Registry& registry, const Components& components, entt::entity thing)
 {
 	if (!Locator::infoConstants::has_value())
 	{
-		return {.info = nullptr, .canActOn = LetsCreatureActOnUnliving(registry, thing)};
+		return {.info = nullptr, .canActOn = LetsCreatureActOnUnliving(registry, components, thing)};
 	}
 	const auto& constants = Locator::infoConstants::value();
 	const auto acts = [](const GObjectInfo* info) { return info != nullptr && info->canCreatureInteractWithMe != 0; };
-	if (registry.AllOf<Temple>(thing))
+	if (components.template AllOf<Temple>(thing))
 	{
 		return {.info = &constants.citadelHeart, .canActOn = acts(&constants.citadelHeart)};
 	}
-	if (registry.AllOf<WorshipAltar>(thing))
+	if (components.template AllOf<WorshipAltar>(thing))
 	{
 		const auto* info = mind_detail::AltarInfoOf(registry, thing);
 		return {.info = info, .canActOn = acts(info)};
 	}
 	// A creature cannot act on a whole thing, but the data of the thing stays
-	const bool whole = registry.AnyOf<WorshipSite, Town, Flock, ForestTurns>(thing);
-	if (registry.AllOf<Field>(thing))
+	const bool whole = components.template AnyOf<WorshipSite, Town, Flock, ForestTurns>(thing);
+	if (components.template AllOf<Field>(thing))
 	{
 		const auto* info = FieldBuildingInfo(registry, thing);
 		return {.info = info, .canActOn = !whole && acts(info)};
 	}
-	if (registry.AllOf<VillageTotem>(thing))
+	if (components.template AllOf<VillageTotem>(thing))
 	{
 		// A village totem that is also a town's desire flag lets a creature act on it as the flag does
 		const auto* info = TotemStatueInfo(registry, thing);
 		const GObjectInfo* actsAs =
-		    registry.AllOf<TownDesireFlag>(thing) ? static_cast<const GObjectInfo*>(&constants.prayerSite) : info;
+		    components.template AllOf<TownDesireFlag>(thing) ? static_cast<const GObjectInfo*>(&constants.prayerSite) : info;
 		return {.info = info, .canActOn = !whole && acts(actsAs)};
 	}
-	if (registry.AllOf<TownDesireFlag>(thing))
+	if (components.template AllOf<TownDesireFlag>(thing))
 	{
 		return {.info = &constants.prayerSite, .canActOn = !whole && acts(&constants.prayerSite)};
 	}
-	const auto* info = ecs::world_objects::InfoOf(thing);
+	const auto* info = InfoIn(components, thing);
 	return {.info = info, .canActOn = !whole && acts(info)};
 }
 
 /// The kind of a thing, by how the desires examine it. The components give the same answers as the registry: the
-/// registry itself, or the stores that KindStores finds.
+/// registry itself, or the stores that ThingStores finds.
 template <typename Components>
 creature_activity::Thing KindOf(const Components& components, entt::entity thing)
 {
@@ -569,17 +606,13 @@ creature_activity::Thing KindOf(const Components& components, entt::entity thing
 	return Thing::Other;
 }
 
-/// The stores of the components that tell the kind of a thing (KindOf), found one time for a walk of many things. No
-/// test of a desire makes the first component of one of these kinds.
-using KindStores =
-    ecs::ComponentLookups<Villager, Animal, Creature, ecs::components::Spell, Tree, MobileStatic, Rock, DeadTree, MobileObject,
-                          Pot, Ball, Scaffold, Field, FishFarm, VillageTotem, Abode, Temple, WorshipSite, WorshipAltar, Feature,
-                          AnimatedStatic, Flowers, BigForest, TownDesireFlag>;
-
 /// What a creature knows about a thing of a kind when it examines a desire for it. The function finds only the facts
 /// that the desire reads. The other facts keep their default values.
-creature_activity::ThingFacts ThingFactsOf(const ecs::Registry& registry, entt::entity creature, Desire desire,
-                                           entt::entity thing, creature_activity::Thing kind,
+/// The components come from the registry, or from the stores of a walk. No test of a desire makes the first component of
+/// one of the kinds of the stores.
+template <typename Components>
+creature_activity::ThingFacts ThingFactsOf(const ecs::Registry& registry, const Components& components, entt::entity creature,
+                                           Desire desire, entt::entity thing, creature_activity::Thing kind,
                                            const creature_mind_tables::Tables* tables)
 {
 	using creature_activity::Thing;
@@ -587,8 +620,8 @@ creature_activity::ThingFacts ThingFactsOf(const ecs::Registry& registry, entt::
 	// The kind comes from the first of these components that the thing has: a villager, an animal, a creature, a
 	// miracle. Thus the kind tells which of them the thing has, with no search of the registry.
 	const bool living = kind == Thing::Villager || kind == Thing::Animal || kind == Thing::Creature || kind == Thing::Spell;
-	const auto acting =
-	    living ? ActingOf {.info = ActingInfoOf(registry, thing), .canActOn = true} : ActingOfUnliving(registry, thing);
+	const auto acting = living ? ActingOf {.info = ActingInfoOf(registry, components, thing), .canActOn = true}
+	                           : ActingOfUnliving(registry, components, thing);
 	const auto* info = acting.info;
 	creature_activity::ThingFacts facts {
 	    .kind = kind,
@@ -713,7 +746,7 @@ std::vector<creature_planner::ObjectCandidate> CreatureMindSystem::PartsToActOn(
 		}
 		const auto kind = mind_detail::KindOfThing(registry, thing);
 		if (creature_activity::KindMaySuit(desire, kind) &&
-		    creature_activity::ThingSuits(desire, ThingFactsOf(registry, creature, desire, thing, kind, GetTables())))
+		    creature_activity::ThingSuits(desire, ThingFactsOf(registry, registry, creature, desire, thing, kind, GetTables())))
 		{
 			parts.push_back(GoalWorth(creature, mind, desire, thing, activity));
 		}
@@ -738,6 +771,20 @@ bool CreatureMindSystem::SuitsDesireOfKind(entt::entity creature, CreatureMindSt
                                            creature_activity::Thing kind)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
+	// The test of the kind comes first because it costs less
+	if (!creature_activity::KindMaySuit(desire, kind))
+	{
+		return false;
+	}
+	const ThingWalk walk {.stores = std::nullopt, .area = ConfinedAreaOf(registry, creature)};
+	return SuitsDesireOfKind(creature, mind, desire, thing, kind, mind.beliefs.Find(thing), walk);
+}
+
+bool CreatureMindSystem::SuitsDesireOfKind(entt::entity creature, CreatureMindState& mind, Desire desire, entt::entity thing,
+                                           creature_activity::Thing kind, const creature_object_beliefs::Belief* belief,
+                                           const ThingWalk& walk)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
 	// The test of the kind comes first because it costs less. The other tests only read the world and the beliefs, but
 	// the test for hunger can change the beliefs. Any kind can suit hunger, thus that test stays in its sequence.
 	if (!creature_activity::KindMaySuit(desire, kind))
@@ -745,14 +792,12 @@ bool CreatureMindSystem::SuitsDesireOfKind(entt::entity creature, CreatureMindSt
 		return false;
 	}
 	// The two tests below read the same belief, and nothing between them changes the beliefs
-	const auto* belief = mind.beliefs.Find(thing);
 	if (NoWayLately(registry, mind, belief, thing))
 	{
 		return false;
 	}
 	// Kept within an area, it does not choose a thing that it believes is outside the area
-	if (const auto place = BelievedPlaceOf(registry, belief, thing);
-	    place.has_value() && OutsideConfinedArea(registry, creature, *place))
+	if (const auto place = BelievedPlaceOf(registry, belief, thing); place.has_value() && OutsideArea(walk.area, *place))
 	{
 		return false;
 	}
@@ -767,7 +812,10 @@ bool CreatureMindSystem::SuitsDesireOfKind(entt::entity creature, CreatureMindSt
 			}
 		}
 	}
-	return creature_activity::ThingSuits(desire, ThingFactsOf(registry, creature, desire, thing, kind, GetTables()));
+	const auto facts = walk.stores.has_value()
+	                       ? ThingFactsOf(registry, *walk.stores, creature, desire, thing, kind, GetTables())
+	                       : ThingFactsOf(registry, registry, creature, desire, thing, kind, GetTables());
+	return creature_activity::ThingSuits(desire, facts);
 }
 
 std::vector<creature_planner::ObjectCandidate>
@@ -821,14 +869,23 @@ void CreatureMindSystem::BelievedThingsToActOn(entt::entity creature, CreatureMi
 	auto* const outerLog = std::exchange(_comeAcrossLog, &kept.comeAcross);
 	const auto& registry = Locator::entitiesRegistry::value();
 	// The tests can come across things and change the beliefs. Thus the code takes the things to examine first.
-	mind.beliefs.ThingsInListOrder(kept.things);
+	mind.beliefs.ThingsInListOrder(kept.things, kept.places);
 	kept.suiting.reserve(kept.things.size());
-	const KindStores kinds(registry);
-	for (const auto believedThing : kept.things)
+	// No test makes the first component of a kind of the stores, and nothing in the walk changes the leash
+	const ThingWalk walk {.stores = ThingStores(registry), .area = ConfinedAreaOf(registry, creature)};
+	for (size_t i = 0; i < kept.things.size(); ++i)
 	{
+		const auto believedThing = kept.things[i];
 		const auto thing = ActedThingOf(registry, believedThing);
-		if (!thing.has_value() || *thing == creature || !registry.Valid(*thing) ||
-		    !SuitsDesireOfKind(creature, mind, desire, *thing, KindOf(kinds, *thing)))
+		if (!thing.has_value() || *thing == creature || !registry.Valid(*thing))
+		{
+			continue;
+		}
+		// A come-across of an earlier test can change the beliefs, thus the belief is found at the time of its test. The
+		// place of the walk holds the belief about the thing, unless the creature acts on another thing for the belief.
+		const auto* belief =
+		    *thing == believedThing ? mind.beliefs.FindNear(*thing, kept.places[i]) : mind.beliefs.Find(*thing);
+		if (!SuitsDesireOfKind(creature, mind, desire, *thing, KindOf(*walk.stores, *thing), belief, walk))
 		{
 			continue;
 		}

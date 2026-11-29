@@ -1138,6 +1138,31 @@ TEST(ParticleDraw, TheStepsOfTheLandAfterItsListComeInTheirOrder)
 	EXPECT_EQ(order, (std::vector<uint32_t> {1}));
 }
 
+TEST(ParticleDraw, EachCommandKnowsTheGroupOfItsFirstThing)
+{
+	auto frame = MakeFrame();
+	const glm::vec3 camera(0.0f);
+	// A sorted group of a sprite far off and a sprite near, a sorted group between them in another material, then a queued
+	// group at one place
+	AddSprite(frame, glm::vec3(0.0f, 0.0f, 50.0f), 0);
+	AddSprite(frame, glm::vec3(0.0f, 0.0f, 10.0f), 0);
+	AddGroup(frame, DrawPath::Sorted, glm::vec3(0.0f), 0);
+	AddSprite(frame, glm::vec3(0.0f, 0.0f, 30.0f), 1);
+	AddGroup(frame, DrawPath::Sorted, glm::vec3(0.0f), 2);
+	AddSprite(frame, glm::vec3(0.0f), 0);
+	AddGroup(frame, DrawPath::Queued, glm::vec3(0.0f, 0.0f, 20.0f), 3);
+	std::vector<Command> commands;
+	std::vector<uint32_t> order;
+	OrderLists lists;
+	Order(frame, camera, std::nullopt, commands, order, lists, DrawStage::AfterHand);
+	// The sorted things come the farthest first, then the queued group
+	ASSERT_EQ(commands.size(), 4u);
+	EXPECT_EQ(commands[0].group, 0u);
+	EXPECT_EQ(commands[1].group, 1u);
+	EXPECT_EQ(commands[2].group, 0u);
+	EXPECT_EQ(commands[3].group, 2u);
+}
+
 TEST(ParticleDraw, TheEffectsOfTheListedObjectsDrawInTheOrderOfTheList)
 {
 	auto frame = MakeFrame();

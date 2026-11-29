@@ -192,6 +192,20 @@ constexpr uint32_t k_NotListed = std::numeric_limits<uint32_t>::max() >> k_SlotB
 	return {.drawer = Drawer::ListedObject, .object = object};
 }
 
+/// The slot of the effect of the seed of an icon in the thing that draws it. A village centre draws its stone hands in the
+/// order of their places, and each hand draws the effect of its seed and then its ring. An icon at a worship site is the
+/// first hand of its own.
+[[nodiscard]] constexpr uint32_t IconSeedSlot(uint32_t hand)
+{
+	return hand * 2;
+}
+
+/// The slot of the ring of light of an icon in the thing that draws it, just after the effect of its seed
+[[nodiscard]] constexpr uint32_t IconRingSlot(uint32_t hand)
+{
+	return IconSeedSlot(hand) + 1;
+}
+
 /// The place of an effect among the effects of its drawer, the first place first. The index is the place of the effect in
 /// the list of the running effects, the newest first. The index of the first effect of the same owner (DrawnBy::after) is
 /// none when that effect does not run. An effect of an object of the land's draw list gets only its place in its object:

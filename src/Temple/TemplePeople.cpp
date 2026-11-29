@@ -26,6 +26,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
@@ -91,20 +92,21 @@ std::optional<temple_people::WalkMesh> LoadWalkMesh()
 /// The worshippers of each of the player's worship sites, by the site's place around the temple
 std::vector<std::vector<entt::entity>> PlayersWorshippers(const ecs::Registry& registry)
 {
+	// The sites of the own temple of the player
 	std::vector<std::vector<entt::entity>> bySite;
-	registry.Each<const Temple, const CitadelWorship>([&](const Temple& temple, const CitadelWorship& worship) {
-		if (temple.owner != TemplePlayer() || !bySite.empty())
+	const auto temple = ecs::own_temple::Of(registry, TemplePlayer());
+	const auto* worship = temple != entt::null ? registry.TryGet<const CitadelWorship>(temple) : nullptr;
+	if (worship == nullptr)
+	{
+		return bySite;
+	}
+	for (const auto site : worship->sites)
+	{
+		if (const auto* worshipSite = site != entt::null ? registry.TryGet<const WorshipSite>(site) : nullptr)
 		{
-			return;
+			bySite.push_back(worshipSite->worshippers);
 		}
-		for (const auto site : worship.sites)
-		{
-			if (const auto* worshipSite = site != entt::null ? registry.TryGet<const WorshipSite>(site) : nullptr)
-			{
-				bySite.push_back(worshipSite->worshippers);
-			}
-		}
-	});
+	}
 	return bySite;
 }
 } // namespace

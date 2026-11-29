@@ -139,6 +139,21 @@ Belief* Store::Find(entt::entity thing)
 	return const_cast<Belief*>(std::as_const(*this).Find(thing));
 }
 
+const Belief* Store::FindNear(entt::entity thing, BeliefPlace place) const
+{
+	// The store keeps at most one belief about a thing. Thus a place that holds a belief about the thing holds the
+	// belief that Find gives.
+	if (place.kind < _contents.pools.size())
+	{
+		const auto& slots = _contents.pools[place.kind].slots;
+		if (place.slot < slots.size() && slots[place.slot].has_value() && slots[place.slot]->thing == thing)
+		{
+			return &*slots[place.slot];
+		}
+	}
+	return Find(thing);
+}
+
 std::vector<IndexEntry>::iterator Store::IndexAt(entt::entity thing)
 {
 	return std::ranges::lower_bound(_contents.index, thing, std::less {}, &IndexEntry::thing);
@@ -427,6 +442,13 @@ void Store::ThingsInListOrder(std::vector<entt::entity>& things) const
 	things.reserve(places.size());
 	std::ranges::transform(places, std::back_inserter(things),
 	                       [this](const Place& at) { return _contents.pools.at(at.kind).slots.at(at.slot)->thing; });
+}
+
+void Store::ThingsInListOrder(std::vector<entt::entity>& things, std::vector<BeliefPlace>& places) const
+{
+	ThingsInListOrder(things);
+	const auto& order = Orders().inListOrder;
+	places.assign(order.begin(), order.end());
 }
 
 std::vector<Belief> Store::All() const

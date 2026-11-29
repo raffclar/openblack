@@ -88,6 +88,7 @@
 #include "CreatureMindFootball.h"
 #include "CreatureMindSystem.h"
 #include "CreatureMindSystemDetail.h"
+#include "CreatureMindThingStores.h"
 #include "CreatureMindTownHelp.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/Components/Abode.h"
@@ -1100,6 +1101,9 @@ std::optional<creature_planner::UsedChoice> UsedFor(entt::entity creature, Targe
 		return std::nullopt;
 	}
 	std::vector<creature_planner::UsedCandidate> candidates;
+	// The walk changes neither the leash nor the beliefs, and it makes no component
+	const auto area = ConfinedAreaOf(registry, creature);
+	const ThingStores stores(registry);
 	for (const auto* kept : mind->beliefs.HeldInListOrder())
 	{
 		const auto& belief = *kept;
@@ -1109,10 +1113,12 @@ std::optional<creature_planner::UsedChoice> UsedFor(entt::entity creature, Targe
 			continue;
 		}
 		const auto thing = *acted;
+		// The belief of the walk is the belief about the thing, unless the creature acts on another thing for it
+		const auto* beliefOfThing = thing == belief.thing ? kept : mind->beliefs.Find(thing);
 		// Not a whole thing, nor a thing it found no way to lately, nor one outside the area its leash keeps it within
 		if (creature_object_beliefs::InListOfWholeThings(belief.kind) || !registry.Valid(thing) ||
-		    NoWayLately(registry, *mind, thing) || OutsideConfinedArea(registry, creature, belief.place) ||
-		    !LetsCreatureAct(registry, thing) || !Accepts(registry, use, thing, creature))
+		    NoWayLately(registry, *mind, beliefOfThing, thing) || OutsideArea(area, belief.place) ||
+		    !LetsCreatureAct(registry, stores, thing) || !Accepts(registry, use, thing, creature))
 		{
 			continue;
 		}
