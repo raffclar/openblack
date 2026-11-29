@@ -18,6 +18,7 @@
 #include "Creature/CreatureFight.h"
 #include "Creature/CreatureIdleMind.h"
 #include "Creature/CreatureLayers.h"
+#include "ScriptHeaders/ScriptEnums.h"
 #include "Sound/SoundId.h"
 #include "TestbedScenarioBuilders.h"
 #include "TestbedScenarioRegistry.h"
@@ -939,29 +940,49 @@ void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
 	               {k_Lake.x + 4.0f, k_FarShallows - 22.0f},
 	               {k_Lake.x + 22.0f, k_FarShallows - 2.0f}},
 	});
-	// A villager drawn in high detail swims in the shallows, as the boy swims in the opening
+	// A villager drawn in high detail swims in the open water of the lake, as the boy swims in the sea in the opening.
+	// The game draws the land of the shallows over the sea by the coast alpha, so the part under the water does not
+	// show in the shallows. A script makes the villager, as a script controls the boy, so it does not drown.
 	all.push_back({
 	    .id = "appearance.swimmer_under_sea",
 	    .name = "A swimmer in high detail under the sea",
 	    .facet = Facet::Appearance,
 	    .description = "At noon, the clock stopped, the camera looks across the lake of the testbed to its far shallows. "
-	                   "The cinema bars come in. A villager in the shallows changes to high detail and plays the clip of "
-	                   "the swimmer.",
+	                   "A script makes a villager in the open water near the far shallows. The cinema bars come in. The "
+	                   "villager changes to high detail and plays the clip of the swimmer.",
 	    .expected = "The part of the villager that is under the water shows dark blue through the water. The part above "
 	                "the water shows as usual. Each second, a ring comes on the water at the villager.",
 	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
-	    .framing = {.shot = Shot::Overview, .include = {{k_Lake.x, k_FarShallows - 4.0f}}, .distance = 0.08f},
-	    .objects = {{.type = VillagerInfo::CelticFarmerMale, .offset = {k_Lake.x, k_FarShallows - 4.0f}}},
-	    .commands = {{.kind = Kind::WideScreen, .delaySeconds = 0.5f, .value = 1},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Lake.x, 4.2f, k_FarShallows - 23.6f},
+	                .look = {k_Lake.x, 0.0f, k_FarShallows - 18.0f}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 0.5f,
+	                  .script = "CREATE",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Integer, .number = 4.0f},
+	                                      {.kind = ScriptArgument::Kind::Integer,
+	                                       .number = static_cast<float>(VillagerInfo::CelticFarmerMale)},
+	                                      {.kind = ScriptArgument::Kind::Position,
+	                                       .point = {k_Lake.x, k_FarShallows - 18.0f}}}},
+	                 // A villager under a script plays the clip of the swimmer by its walk speed. The boy of the
+	                 // opening has the speed of his run into the sea, 0.6.
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 0.0f,
+	                  .script = "SET_PROPERTY",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Integer,
+	                                       .number = static_cast<float>(script::ObjectPropertyType::Speed)},
+	                                      {.kind = ScriptArgument::Kind::Made, .index = 0},
+	                                      {.kind = ScriptArgument::Kind::Number, .number = 0.6f}}},
+	                 {.kind = Kind::WideScreen, .delaySeconds = 0.0f, .value = 1},
 	                 {.kind = Kind::CallNative,
 	                  .delaySeconds = 0.5f,
 	                  .script = "SET_HIGH_GRAPHICS_DETAIL",
 	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Integer, .number = 1.0f},
-	                                      {.kind = ScriptArgument::Kind::Object, .index = 0}}},
+	                                      {.kind = ScriptArgument::Kind::Made, .index = 0}}},
 	                 {.kind = Kind::CallNative,
 	                  .delaySeconds = 0.0f,
 	                  .script = "OVERRIDE_STATE_ANIMATION",
-	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 0},
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Made, .index = 0},
 	                                      {.kind = ScriptArgument::Kind::Integer, .number = 390.0f}}}},
 	});
 	// The eyes close up by day and at night, with the glass environment map added over each eyeball
