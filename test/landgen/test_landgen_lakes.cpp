@@ -186,6 +186,20 @@ TEST(LandgenLakes, HollowsGoOnlyOnHighFlatGround)
 	EXPECT_TRUE(std::ranges::all_of(low.values, [](float height) { return height == 10.0f; }));
 }
 
+TEST(LandgenLakes, HollowsAddLakesOnTheHillsOnlyUpToTheMostThatALandHolds)
+{
+	lakes::DigSettings settings;
+	settings.count = 3;
+	settings.most = 4;
+	EXPECT_EQ(lakes::HollowsToDig(0, settings), 3);
+	EXPECT_EQ(lakes::HollowsToDig(1, settings), 3);
+	EXPECT_EQ(lakes::HollowsToDig(2, settings), 2);
+	EXPECT_EQ(lakes::HollowsToDig(4, settings), 0);
+	EXPECT_EQ(lakes::HollowsToDig(26, settings), 0);
+	settings.count = 0;
+	EXPECT_EQ(lakes::HollowsToDig(0, settings), 0);
+}
+
 TEST(LandgenLakes, HollowsKeepAwayFromTheMarkedGround)
 {
 	auto heights = Plateau(50.0f);

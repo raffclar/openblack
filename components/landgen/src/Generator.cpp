@@ -533,6 +533,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	{
 		Grid<uint8_t> lakes;
 		Grid<float> units;
+		/// The water level of each lake, in the height units that the game draws
+		std::vector<float> levels;
 	};
 	const auto foresee = [&](std::span<const StartArea> flatten, std::span<const lakes::Keep> dry,
 	                         std::span<const lakes::Keep> flat) {
@@ -549,6 +551,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 		for (const auto& lake : FormHighLakes(foreseen.units, settings, dry, flat).lakes)
 		{
+			foreseen.levels.push_back(lake.level);
 			for (const auto corner : lake.corners)
 			{
 				foreseen.lakes.values[corner] = 1;
@@ -638,7 +641,20 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		keepStarts.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 		keepFromHollows.push_back({.x = start.x, .z = start.z, .radius = hollowGap});
 	}
-	lakes::DigHollows(heights, awayFromHollows, keepFromHollows, StageSeed(seed, Stage::HillHollows), settings.hillHollows);
+	// A land holds no more lakes on the hills than a land of the story does. The count includes the lakes that the
+	// basins of the land hold already, so the hollows only add lakes to a land that has too few.
+	std::vector<lakes::Keep> hillDry;
+	std::vector<lakes::Keep> hillFlat;
+	for (size_t i = 0; i < starts.size(); ++i)
+	{
+		addStart(hillDry, hillFlat, {.x = starts[i].x, .z = starts[i].z}, townOffsets[i]);
+	}
+	const auto lakesBefore = foresee({}, hillDry, hillFlat);
+	const auto hillLakes = std::ranges::count_if(
+	    lakesBefore.levels, [&](float level) { return land.heightCurve.AltitudeOf(level) >= settings.hillHollows.lowest; });
+	auto hollowSettings = settings.hillHollows;
+	hollowSettings.count = lakes::HollowsToDig(static_cast<int>(hillLakes), settings.hillHollows);
+	lakes::DigHollows(heights, awayFromHollows, keepFromHollows, StageSeed(seed, Stage::HillHollows), hollowSettings);
 	clock.Done("hill hollows");
 
 	// The neutral towns stand on flat ground, as the towns of the story do, so the ground of each town becomes flat
