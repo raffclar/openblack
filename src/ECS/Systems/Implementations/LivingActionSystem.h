@@ -49,7 +49,7 @@ public:
 	void Update() override;
 	void VillagerTurn(entt::entity entity) override;
 	void StartTurnPlaces() override;
-	void UpdatePoses(std::chrono::milliseconds frameGameTime, float turnFraction, bool shown) override;
+	void UpdatePoses(std::chrono::milliseconds frameGameTime, float turnFraction) override;
 	void PoseVillagersInView(const glm::mat4& viewProjection) override;
 
 	[[nodiscard]] VillagerStates VillagerGetState(const components::LivingAction& action,

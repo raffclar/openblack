@@ -182,7 +182,7 @@ void LivingActionSystem::StartTurnPlaces()
 	    });
 }
 
-void LivingActionSystem::UpdatePoses(std::chrono::milliseconds frameGameTime, float turnFraction, bool shown)
+void LivingActionSystem::UpdatePoses(std::chrono::milliseconds frameGameTime, float turnFraction)
 {
 	if (!Locator::resources::has_value() || !Locator::infoConstants::has_value())
 	{
@@ -267,17 +267,14 @@ void LivingActionSystem::UpdatePoses(std::chrono::milliseconds frameGameTime, fl
 	ecs::pose_threads::ForEach(_poseWorkers, _clipJobs.size(), ecs::pose_threads::k_VillagerClipsOnCaller, playOne);
 
 	// Last the main thread plays the sounds on the frames that the clips passed, in the order of the walk. One world plays
-	// the sounds of all the villagers in this frame. A computer that does not show the world plays no sounds.
-	if (shown)
+	// the sounds of all the villagers in this frame.
+	const auto clipSounds = ecs::clip_sound_player::MakeGameWorld();
+	for (const auto& job : _clipJobs)
 	{
-		const auto clipSounds = ecs::clip_sound_player::MakeGameWorld();
-		for (const auto& job : _clipJobs)
+		if (job.clip != nullptr)
 		{
-			if (job.clip != nullptr)
-			{
-				ecs::clip_sound_player::Play(*clipSounds, job.entity, job.clipId, *job.clip, job.soundPlace, job.soundPlayed,
-				                             job.transform->position, refresh);
-			}
+			ecs::clip_sound_player::Play(*clipSounds, job.entity, job.clipId, *job.clip, job.soundPlace, job.soundPlayed,
+			                             job.transform->position, refresh);
 		}
 	}
 	registry.SetDirty();

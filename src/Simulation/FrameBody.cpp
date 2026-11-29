@@ -189,8 +189,9 @@ void PlayFrameEffects(FrameViewInterface& view)
 		Locator::fireflySystem::value().Update(std::chrono::duration<float, std::milli>(gameTime).count(),
 		                                       clock.GetTurnFraction());
 	}
-	// The moving bodies are drawn between their last two turns
-	if (Locator::dynamicsSystem::has_value())
+	// The frame draws the moving bodies between their last two turns. Only the draw reads the drawn poses, thus only a
+	// computer that shows the world finds them.
+	if (Locator::dynamicsSystem::has_value() && view.ShowsWorld())
 	{
 		Locator::dynamicsSystem::value().UpdateFrame(clock.GetTurnFraction());
 	}
@@ -217,11 +218,16 @@ void PlayFrameEffects(FrameViewInterface& view)
 		Locator::creatureObjectActionSystem::value().UpdateHeld();
 	}
 	{
-		// The animals are drawn between their last two turns, their models posed by their clips
+		// The frame draws the animals between their last two turns, in the poses of their clips. The clips of the villagers
+		// play on, and the sounds of their frames play. No turn reads the clips, the tilts or the drawn places. Thus only a
+		// computer that shows the world plays them. A computer that loads a world state of a game server starts each clip
+		// from its start.
 		auto animals = profiler.BeginScoped(Profiler::Stage::AnimalsUpdate);
-		Locator::animalSystem::value().Update(clock.GetFrameGameTime(), clock.GetTurnFraction(), view.ShowsWorld());
-		// The clips the villagers' states play go on, and the sounds of their frames play
-		Locator::livingActionSystem::value().UpdatePoses(clock.GetFrameGameTime(), clock.GetTurnFraction(), view.ShowsWorld());
+		if (view.ShowsWorld())
+		{
+			Locator::animalSystem::value().Update(clock.GetFrameGameTime(), clock.GetTurnFraction());
+			Locator::livingActionSystem::value().UpdatePoses(clock.GetFrameGameTime(), clock.GetTurnFraction());
+		}
 		// The sharks swim between their last two turns and leave their wakes
 		Locator::sharkSystem::value().Update(gameTime, clock.GetTurnFraction());
 		// The opening's light falls and its hand lifts the boy and sets him down, by the frame's game time
@@ -271,8 +277,12 @@ void PlayFrameEffects(FrameViewInterface& view)
 		Locator::snowfallSystem::value().Update(std::chrono::duration<float>(gameTime).count(),
 		                                        Locator::rainSystem::value().GetFall());
 	}
-	// The homes' smoke rises while someone is in
-	Locator::chimneySmokeSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime());
+	// The smoke of the homes rises while someone is in. No turn reads the puffs, thus only a computer that shows the world
+	// moves them.
+	if (view.ShowsWorld())
+	{
+		Locator::chimneySmokeSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime());
+	}
 	Locator::influenceSystem::value().Update(gameTime);
 	// What the hand shows past the border is shown with the hand
 	if (view.IsHandDrawn())
@@ -300,16 +310,20 @@ void PlayFrameEffects(FrameViewInterface& view)
 	}
 	// The owners' symbols float over their worthiest artefacts
 	Locator::artefactSystem::value().UpdateFrame(static_cast<float>(gameTime.count()));
-	// The flags over the towns' stores ease to their desires and turn to the camera
-	Locator::townDesireSystem::value().UpdateFlags(std::chrono::duration<float>(gameTime).count());
-	// The wood flags of the workshops ease to the wood that their workshops need and turn to the camera
-	if (Locator::workshopSystem::has_value())
+	// The flags over the stores of the towns ease to their desires and turn to the camera. The wood flags of the workshops
+	// ease to the wood that their workshops need. No turn reads the flags, thus only a computer that shows the world moves
+	// them. A computer that loads a world state of a game server starts each flag from the values that it had when the
+	// game made it.
+	if (view.ShowsWorld())
 	{
-		Locator::workshopSystem::value().UpdateFlagsForFrame(std::chrono::duration<float>(gameTime).count());
+		Locator::townDesireSystem::value().UpdateFlags(std::chrono::duration<float>(gameTime).count());
+		if (Locator::workshopSystem::has_value())
+		{
+			Locator::workshopSystem::value().UpdateFlagsForFrame(std::chrono::duration<float>(gameTime).count());
+		}
 	}
-	// The worship sites' need flags ease to their needs, the rings round their dances show how full they are, and the
-	// straining sites throb. Only a computer that shows the world shows the rings and the throbs. A world state keeps
-	// the need flags, thus every computer moves them.
+	// The need flags of the worship sites ease to their needs, the rings round their dances show how full they are, and
+	// the sites that strain throb. Only a computer that shows the world does this.
 	if (Locator::worshipSiteSystem::has_value())
 	{
 		Locator::worshipSiteSystem::value().UpdateFrame(clock.GetFrameGameTime(), clock.GetFrameRealTime(), LandDrawn(),

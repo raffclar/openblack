@@ -54,6 +54,12 @@ namespace
 void WorshipSiteSystem::UpdateFrame(std::chrono::milliseconds gameTime, std::chrono::milliseconds realTime, bool landDrawn,
                                     bool showsWorld)
 {
+	// The need flags, the rings and the throbs only show, and no turn reads them. Thus a computer that loads a world state
+	// of a game server starts each need flag from the values that it had when the game made it.
+	if (!showsWorld)
+	{
+		return;
+	}
 	auto& registry = _world->Entities();
 	// The looks of sites that are gone go too
 	std::erase_if(_looks, [&registry](const auto& entry) {
@@ -74,11 +80,6 @@ void WorshipSiteSystem::UpdateFrame(std::chrono::milliseconds gameTime, std::chr
 	const auto realMilliseconds = static_cast<int32_t>(realTime.count());
 	// The land's things draw first: the flags and the ring of each site
 	UpdateNeedFlags(gameMilliseconds);
-	// The rings and the throbs only show. No turn and no world state reads them.
-	if (!showsWorld)
-	{
-		return;
-	}
 	for (const auto site : sites)
 	{
 		UpdateRing(site, IsBuilt(site) && DrawnThisFrame(site), realMilliseconds);

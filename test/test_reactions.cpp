@@ -288,7 +288,7 @@ public:
 	bool BeginTurn() override { return true; }
 	void AnimalTurn(entt::entity) override {}
 	void EndTurn() override {}
-	void Update(std::chrono::milliseconds, float, bool) override {}
+	void Update(std::chrono::milliseconds, float) override {}
 	void ShowTurnEnd() override {}
 	void Reset() override {}
 	entt::entity CreateFlock(glm::vec2, float, float) override { return entt::null; }

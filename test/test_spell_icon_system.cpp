@@ -1040,7 +1040,7 @@ TEST_F(HolderEffectTest, AComputerThatShowsTheWorldStartsTheEffectOfTheHolder)
 	EXPECT_FLOAT_EQ(Entities().Get<IconSeed>(_icon).spin, 0.5f);
 }
 
-// A dedicated server does not show the world: it starts no effect of a holder, and the seeds turn as before
+// A dedicated server does not show the world: it starts no effect of a holder, and it does not turn the seeds
 TEST_F(HolderEffectTest, AComputerThatDoesNotShowTheWorldStartsNoEffectOfAHolder)
 {
 	_system.UpdateHolderEffects(std::chrono::milliseconds(100), std::chrono::milliseconds(100), true, false);
