@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -921,6 +922,10 @@ bool Game::StartNetworkLand(const game_socket::Start& start)
 	{
 		Locator::computerPlayerSystem::value().SetStartAlignments(
 		    computer_player::AlignmentsOfRandomSlots(start.randomAlignmentSlots));
+		// The humans of the start join in the first turn. ForecastSlotSpecies reads them.
+		std::vector<uint8_t> humanSlots;
+		std::ranges::transform(start.gods, std::back_inserter(humanSlots), &game_socket::God::slot);
+		Locator::computerPlayerSystem::value().SetSessionHumans(computer_player::PlayersOfSlots(humanSlots));
 	}
 	auto& clock = Locator::time::value();
 	const auto pinnedDate = clock.GetPinnedDate();

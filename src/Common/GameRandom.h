@@ -65,6 +65,26 @@ inline constexpr float k_CrtRandomScale = std::bit_cast<float>(0x38000100u);
 	seed = seed * 0x343FDu + 0x269EC3u;
 	return static_cast<int32_t>((seed >> 16u) & 0x7FFFu);
 }
+
+/// A copy of the synced seed. It draws by the same rules as the game, but the seed of the game does not change. Thus
+/// it tells the values that the game will draw next.
+class SeedCopy
+{
+public:
+	explicit constexpr SeedCopy(uint32_t seed) noexcept
+	    : _seed(seed)
+	{
+	}
+
+	/// LHRand(n), and 0 for 0 without a draw, as GameRand
+	[[nodiscard]] constexpr uint32_t Rand(uint32_t n) noexcept { return n == 0 ? 0 : LHRand(n, _seed); }
+	/// FloatRand(x), as GameFloatRand
+	[[nodiscard]] float FloatRand(float x) noexcept { return game_random::FloatRand(x, _seed); }
+	[[nodiscard]] constexpr uint32_t Seed() const noexcept { return _seed; }
+
+private:
+	uint32_t _seed;
+};
 } // namespace game_random
 
 #if defined(OPENBLACK_DEVELOPER_TOOLS)

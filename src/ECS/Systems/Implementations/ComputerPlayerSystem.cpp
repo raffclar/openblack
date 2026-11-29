@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
 
 #include "3D/CreatureBody.h"
@@ -52,6 +53,7 @@
 #include "ECS/OwnTemple.h"
 #include "ECS/PlayerRelations.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/CreatureArtSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
 #include "ECS/Systems/LandSystemInterface.h"
@@ -263,6 +265,18 @@ public:
 };
 
 /// The game's own world for the start of a network game
+/// The creature home of the citadel of the player, when it is on the land and the game can make the creature of a slot
+/// there
+std::optional<map_coords::MapCoords> SlotCreatureHome(PlayerNames player)
+{
+	const auto home = ecs::creature_home::CitadelCreatureHomeOf(Locator::entitiesRegistry::value(), player);
+	if (!home.has_value() || !map_coords::InBounds(*home) || !Locator::terrainSystem::has_value())
+	{
+		return std::nullopt;
+	}
+	return home;
+}
+
 class GameSlotWorld final: public computer_player::SlotWorld
 {
 public:
@@ -306,8 +320,8 @@ public:
 	bool MakeSlotCreature(PlayerNames player, CreatureType species, std::string_view name, uint32_t stage) override
 	{
 		auto& registry = Locator::entitiesRegistry::value();
-		const auto home = ecs::creature_home::CitadelCreatureHomeOf(registry, player);
-		if (!home.has_value() || !map_coords::InBounds(*home) || !Locator::terrainSystem::has_value())
+		const auto home = SlotCreatureHome(player);
+		if (!home.has_value())
 		{
 			SPDLOG_LOGGER_WARN(spdlog::get("game"),
 			                   "No creature made for the computer god {}: its citadel has no home on the land",
@@ -375,6 +389,33 @@ public:
 
 private:
 	ComputerPlayerSystemInterface& _minds;
+};
+
+/// What ForecastSlotSpecies reads in the game. It reads the same facts as the fill.
+class GameSlotForecastWorld final: public computer_player::SlotForecastWorld
+{
+public:
+	explicit GameSlotForecastWorld(ComputerPlayerSystemInterface& minds)
+	    : _slots(minds)
+	{
+	}
+
+	[[nodiscard]] bool HasCitadel(PlayerNames player) const override { return _slots.HasCitadel(player); }
+	[[nodiscard]] bool IsComputerPlayer(PlayerNames player) const override { return _slots.IsComputerPlayer(player); }
+	[[nodiscard]] bool CanMakeSlotCreature(PlayerNames player) const override { return SlotCreatureHome(player).has_value(); }
+
+	void DrawSlotCreature(CreatureType species, game_random::SeedCopy& seed) const override
+	{
+		// The game draws for the body of the creature, then for its mind, as MakeSlotCreature makes it
+		ecs::archetypes::CreatureArchetype::DrawStartBody(species, seed);
+		if (Locator::creatureMindSystem::has_value())
+		{
+			Locator::creatureMindSystem::value().DrawNewMind(species, seed);
+		}
+	}
+
+private:
+	GameSlotWorld _slots;
 };
 
 /// The places of a personality file, in the order that a load looks at them. A full path is the only place. A relative
@@ -822,6 +863,58 @@ void ComputerPlayerSystem::AskForCreatureChoices(CreatureArtSystemInterface& art
 	    [this, &art, &asked](const Player& player, const ComputerPlayer& mind) {
 		    asked = asked || computer_player::AskForCreatureChoices(*_world, player.name, mind, art);
 	    });
+	if (Locator::entitiesRegistry::value().Context().slotsWaitForHumans)
+	{
+		AskForSlotSpecies(art);
+	}
+}
+
+void ComputerPlayerSystem::AskForSlotSpecies(CreatureArtSystemInterface& art)
+{
+	// The land waits for its humans. No turn comes before the humans join, so the seed of the game stays the same until
+	// the fill. ForecastSlotSpecies gives the species of the creatures of the slots with no player. Their art loads now.
+	if (!Locator::gameRandom::has_value())
+	{
+		return;
+	}
+	const auto seed = Locator::gameRandom::value().GetSeeds().synced;
+	const GameSlotForecastWorld world(*this);
+	const auto species = computer_player::ForecastSlotSpecies(world, GodsOfGame(), _sessionHumans, seed);
+	std::vector<int> numbers;
+	for (const auto each : species)
+	{
+		art.AskFor(each);
+		numbers.push_back(static_cast<int>(each));
+	}
+	if (!species.empty())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The slots with no player will get {} creatures: species [{}]", species.size(),
+		                   fmt::join(numbers, ", "));
+	}
+	_slotForecast = SlotForecast {.seed = seed, .humans = _sessionHumans};
+}
+
+void ComputerPlayerSystem::SetSessionHumans(std::span<const PlayerNames> humans)
+{
+	_sessionHumans.assign(humans.begin(), humans.end());
+	// A join from the command line loads the land before the start of the game names the humans. When the land already
+	// waits for its humans, ForecastSlotSpecies starts again with these humans.
+	const bool waits =
+	    Locator::entitiesRegistry::has_value() && Locator::entitiesRegistry::value().Context().slotsWaitForHumans;
+	if (waits && _slotForecast.has_value() && !std::ranges::is_permutation(_slotForecast->humans, humans) &&
+	    Locator::creatureArtSystem::has_value())
+	{
+		AskForSlotSpecies(Locator::creatureArtSystem::value());
+	}
+}
+
+std::vector<PlayerNames> ComputerPlayerSystem::GodsOfGame() const
+{
+	// The gods of the slots of the game: the 7 of a land, or more on a land with more god slots. No god plays a slot
+	// that the lobby closed.
+	auto all = ecs::game_players::Gods();
+	const std::vector<PlayerNames> allGods(all.begin(), all.end());
+	return computer_player::GodsOfOpenSlots(allGods, Locator::entitiesRegistry::value().Context().closedSlots);
 }
 
 void ComputerPlayerSystem::WaitForHumans(std::span<const uint8_t> closedSlots)
@@ -846,15 +939,36 @@ void ComputerPlayerSystem::HumansJoined(std::span<const PlayerNames> humans)
 	auto& context = Locator::entitiesRegistry::value().Context();
 	const bool waits = std::exchange(context.slotsWaitForHumans, false);
 	GameSlotWorld world(*this);
-	// The gods of the slots of the game: the 7 of a land, or more on a land with more god slots. No god plays a slot
-	// that the lobby closed.
-	auto all = ecs::game_players::Gods();
-	const std::vector<PlayerNames> allGods(all.begin(), all.end());
-	const auto gods = computer_player::GodsOfOpenSlots(allGods, context.closedSlots);
-	if (waits && gods.size() != allGods.size())
+	const auto gods = GodsOfGame();
+	const auto allGods = static_cast<size_t>(std::ranges::distance(ecs::game_players::Gods()));
+	if (waits && gods.size() != allGods)
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The lobby closed {} god slots: no computer god takes them",
-		                   allGods.size() - gods.size());
+		                   allGods - gods.size());
+	}
+	if (waits)
+	{
+		CheckSlotForecast(humans);
 	}
 	computer_player::HumansJoin(world, gods, humans, waits);
+}
+
+void ComputerPlayerSystem::CheckSlotForecast(std::span<const PlayerNames> humans)
+{
+	// ForecastSlotSpecies only tells which art loads early. When it started from another seed or other humans, the art
+	// of a species can come when the game makes the creature. The world stays the same.
+	const auto forecast = std::exchange(_slotForecast, std::nullopt);
+	if (!forecast.has_value() || !Locator::gameRandom::has_value())
+	{
+		return;
+	}
+	const bool sameSeed = forecast->seed == Locator::gameRandom::value().GetSeeds().synced;
+	const bool sameHumans = std::ranges::is_permutation(forecast->humans, humans);
+	if (!sameSeed || !sameHumans)
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"),
+		                   "The forecast of the slots with no player started from another {}: the art of a species can "
+		                   "come late",
+		                   sameSeed ? "list of humans" : "seed");
+	}
 }

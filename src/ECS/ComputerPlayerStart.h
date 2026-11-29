@@ -27,6 +27,11 @@
 #include "Enums.h"
 #include "PlayerSlots.h"
 
+namespace openblack::game_random
+{
+class SeedCopy;
+}
+
 namespace openblack::ecs::systems
 {
 class CreatureArtSystemInterface;
@@ -260,6 +265,10 @@ void FillEmptySlots(SlotWorld& world, std::span<const PlayerNames> gods, std::sp
 /// network game names no player.
 [[nodiscard]] std::array<bool, player_slots::k_PlayerNumbers> ClosedPlayers(std::span<const uint8_t> slots) noexcept;
 
+/// The players of the god slots (from 0) of a network game, in the order of the slots. A slot after the last god slot
+/// of a network game names no player.
+[[nodiscard]] std::vector<PlayerNames> PlayersOfSlots(std::span<const uint8_t> slots);
+
 /// The gods in the order of the list, but for the players that are closed (by player number)
 [[nodiscard]] std::vector<PlayerNames> GodsOfOpenSlots(std::span<const PlayerNames> gods,
                                                        std::span<const bool, player_slots::k_PlayerNumbers> closed);
@@ -278,5 +287,26 @@ constexpr std::array<PlayerNames, 7> k_SlotGods {PlayerNames::PLAYER_ONE,  Playe
 /// player gets a computer god, and the view makes the sheet of the players' symbols again. The sheet came before the
 /// slots got their gods, thus without the pictures of the new computer gods.
 void HumansJoin(SlotWorld& world, std::span<const PlayerNames> gods, std::span<const PlayerNames> humans, bool landWaits);
+
+/// What ForecastSlotSpecies reads in the game. ForecastSlotSpecies changes nothing in the game.
+class SlotForecastWorld
+{
+public:
+	virtual ~SlotForecastWorld() = default;
+
+	[[nodiscard]] virtual bool HasCitadel(PlayerNames player) const = 0;
+	/// The player is marked as a computer player
+	[[nodiscard]] virtual bool IsComputerPlayer(PlayerNames player) const = 0;
+	/// The citadel of the player has a creature home on the land, so the game can make the creature of the slot
+	[[nodiscard]] virtual bool CanMakeSlotCreature(PlayerNames player) const = 0;
+	/// Draws on the seed copy as the game draws on its seed when it makes the creature of a slot of the species
+	virtual void DrawSlotCreature(CreatureType species, game_random::SeedCopy& seed) const = 0;
+};
+
+/// While the land of a network game waits for its humans: the species of the creatures that the slots with no player
+/// will get when these humans join, in the order of the gods. The calculation starts from the seed that the game will
+/// have at the fill. It follows FillEmptySlots on a copy of the seed, so the seed of the game does not change.
+[[nodiscard]] std::vector<CreatureType> ForecastSlotSpecies(const SlotForecastWorld& world, std::span<const PlayerNames> gods,
+                                                            std::span<const PlayerNames> humans, uint32_t seed);
 
 } // namespace openblack::computer_player
