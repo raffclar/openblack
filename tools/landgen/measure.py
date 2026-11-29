@@ -95,7 +95,8 @@ STREAM_REACH = 20.0
 STREAM_BANK = 10.0
 # The numbers that the tool prints but that are not vanilla targets. On the lands of the story, some streams end on dry
 # ground. Each stream of a generated land reaches the sea, a lake or another stream (the user, 2026-11-19).
-NOT_TARGETS = ("stream_reach_pct",)
+NOT_TARGETS = ("stream_reach_pct", "wet_trees_per_km2", "wet_tree_density_ratio", "wet_tree_count", "wet_corner_count",
+               "land_tree_count", "land_corner_count")
 
 
 def percentile(values, p):
@@ -415,11 +416,20 @@ def swamp_measures(wet, land_mask, trees, mists):
     if count:
         side = wet.shape[0]
         on = 0
+        on_land = 0
         for x, z in trees:
             i = min(max(int(round(x / CELL)), 0), side - 1)
             j = min(max(int(round(z / CELL)), 0), wet.shape[1] - 1)
             on += bool(wet[i, j])
-        out["wet_trees_per_km2"] = on / (count * CELL * CELL / 1e6)
+            on_land += bool(land_mask[i, j])
+        wet_density = on / (count * CELL * CELL / 1e6)
+        # The numbers of one land are only for the record. A land with no tree on its wet ground gives 0, one swamp
+        # stand gives a very high value, and the wet ground of a land is a few corners. The score is the ratio of the
+        # lands taken together (pooled_wet_ratio).
+        out["wet_trees_per_km2"] = wet_density
+        out.update(wet_tree_count=on, wet_corner_count=count, land_tree_count=on_land, land_corner_count=n)
+        if on_land:
+            out["wet_tree_density_ratio"] = wet_density / (on_land / (n * CELL * CELL / 1e6))
     # The green mist for each square kilometre of land, so that a large land compares with the lands of the story
     green = [(m[0], m[1]) for m in mists if (int(m[2]) & 0xFFFFFF) == GREEN_MIST]
     sheets = len(set(groups_of(np.array(green, dtype=float).reshape(-1, 2), SHEET_LINK).tolist()))
@@ -794,6 +804,18 @@ def ranges_of(measures):
     return out
 
 
+def pooled_wet_ratio(measures):
+    """The tree density of the wet ground divided by the tree density of the land, for the lands taken together. The
+    lands with no wet ground do not count. Gives None when no land has wet ground."""
+    wet_trees = sum(m.get("wet_tree_count", 0) for m in measures)
+    wet_corners = sum(m.get("wet_corner_count", 0) for m in measures)
+    land_trees = sum(m.get("land_tree_count", 0) for m in measures if m.get("wet_corner_count"))
+    land_corners = sum(m.get("land_corner_count", 0) for m in measures if m.get("wet_corner_count"))
+    if not (wet_corners and land_trees):
+        return None
+    return (wet_trees / wet_corners) / (land_trees / land_corners)
+
+
 def tree_kind_ranges(measures):
     """The lowest and highest count of each kind of tree per square kilometre over the lands."""
     kinds = {k for m in measures for k in m["tree_kind_counts"]}
@@ -862,6 +884,10 @@ def main(argv=None):
             print(f"measured {model['name']}", file=sys.stderr)
         targets = {"lands": [m["name"] for m in measures], "ranges": ranges_of(measures),
                    "tree_kinds": tree_kind_ranges(measures)}
+        ratios = [pooled_wet_ratio([m]) for m in measures]
+        ratios = [r for r in ratios if r is not None]
+        if ratios:
+            targets["pooled"] = {"wet_tree_density_ratio": [min(ratios), max(ratios)]}
         with open(args.out, "w", encoding="utf-8") as handle:
             json.dump(targets, handle, indent=1, sort_keys=True)
             handle.write("\n")
@@ -870,10 +896,12 @@ def main(argv=None):
         parser.error("name at least one dump")
     with open(TARGETS, encoding="utf-8") as handle:
         targets = json.load(handle)
+    done = []
     for path in args.files:
         land = load_dump(path)
         m = measure_land(land)
         m["name"] = os.path.basename(path)
+        done.append(m)
         if args.mode == "generated":
             print(json.dumps({k: v for k, v in m.items()}, indent=1, sort_keys=True))
             continue
@@ -881,6 +909,12 @@ def main(argv=None):
         print(f"\n## {m['name']}\n")
         print("\n".join(lines))
         print(f"\nOut of the vanilla range: {len(bad)}" + (": " + ", ".join(bad) if bad else ""))
+    if args.mode == "compare":
+        ratio = pooled_wet_ratio(done)
+        bounds = targets.get("pooled", {}).get("wet_tree_density_ratio")
+        if ratio is not None and bounds:
+            print(f"\nPooled over the {len(done)} dumps: wet_tree_density_ratio {ratio:.2f}, vanilla {bounds[0]:.2f} to "
+                  f"{bounds[1]:.2f}, {status_of(ratio, bounds)}")
     return 0
 
 
