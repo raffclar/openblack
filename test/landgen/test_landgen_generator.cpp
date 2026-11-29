@@ -25,7 +25,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x9DA79AFF8B603AB9ull;
+constexpr uint64_t k_SmallLandHash = 0xF935316EC7DC694Full;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -1199,6 +1199,38 @@ TEST(LandgenGenerator, EveryBlockHasTheSameDiagonals)
 			ASSERT_EQ(land.cells.At(x, z).properties.split, land.cells.At(x, z + k_Block).properties.split);
 		}
 	}
+}
+
+TEST(LandgenGenerator, TheFlatGroundOfEachNeutralTownKeepsOneHeight)
+{
+	// The stages after the search of the towns (the cliff faces, the lakes above the sea and the road beds) do not change
+	// the flat ground of a neutral town.
+	const settlement::SiteSettings sites;
+	const auto radius = static_cast<int>(sites.flatRadius);
+	size_t towns = 0;
+	for (const uint64_t seed : {77ull, 99ull, 1234ull})
+	{
+		const auto land = Generate(SmallSettings(seed));
+		for (const auto& town : land.settlement.neutral)
+		{
+			const auto cx = static_cast<int>(town.x / 10.0f);
+			const auto cz = static_cast<int>(town.z / 10.0f);
+			const auto middle = land.heightUnits.At(cx, cz);
+			for (int dx = -radius; dx <= radius; ++dx)
+			{
+				for (int dz = -radius; dz <= radius; ++dz)
+				{
+					if ((dx * dx) + (dz * dz) <= radius * radius && land.heightUnits.Contains(cx + dx, cz + dz))
+					{
+						EXPECT_EQ(land.heightUnits.At(cx + dx, cz + dz), middle)
+						    << "seed " << seed << " town " << cx << ", " << cz << " corner " << dx << ", " << dz;
+					}
+				}
+			}
+			++towns;
+		}
+	}
+	EXPECT_GT(towns, 0u);
 }
 
 TEST(LandgenGenerator, NoTreeOrRockStandsOnTheWetSandOfALake)

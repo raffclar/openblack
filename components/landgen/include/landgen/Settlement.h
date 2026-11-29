@@ -292,13 +292,14 @@ struct SiteSettings
                                           const Grid<float>& riverDistance, Site first, std::span<const Area> keepOut,
                                           uint64_t seed, const SiteSettings& settings);
 /// The places for the neutral towns of a land for more than one player. The towns of the players at `firsts` start the
-/// chain. The land gets the neutral towns of a land for one player. When `lakes` is given, the flat ground of a town
-/// covers no corner that it marks, so that no town stands in a lake. When `parts` is given, each town is on the part of
-/// the land of the first town, so that a path can join the towns.
+/// chain. The land gets the neutral towns of a land for one player. When `keepOff` is given, the ground of a town (the
+/// circle where it blends into the land) covers no corner that it marks, such as a lake or ground that a later stage
+/// lowers. When `parts` is given, each town is on the part of the land of the first town, so that a path can join the
+/// towns.
 [[nodiscard]] std::vector<Site> FindSites(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
                                           const Grid<float>& riverDistance, std::span<const Site> firsts,
                                           std::span<const Area> keepOut, uint64_t seed, const SiteSettings& settings,
-                                          const Grid<uint8_t>* lakes = nullptr, const Grid<uint32_t>* parts = nullptr);
+                                          const Grid<uint8_t>* keepOff = nullptr, const Grid<uint32_t>* parts = nullptr);
 
 /// The tribe of each neutral town: each other tribe of the land once, then tribes of the land that the seed picks
 [[nodiscard]] std::vector<Tribe> TribesOfTowns(std::span<const Tribe> landTribes, size_t towns, uint64_t seed);

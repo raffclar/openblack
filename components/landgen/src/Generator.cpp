@@ -46,6 +46,9 @@ constexpr float k_FieldClearRadius = 1.2f;
 /// No tree or rock stands this near a building out of the clear ground of its town, in corners: the 5th percentile of the
 /// distance from a house of the story to the nearest tree or rock
 constexpr float k_HouseClearRadius = 0.34f;
+/// The ground of a neutral town keeps off a lake bed or a shore step that goes down by more than this many metres. On 46
+/// lands for 4 players a lower value removed more towns, and a higher value left a town that a cliff cut off the land.
+constexpr float k_TownKeepOffDrop = 10.0f;
 /// The bed of a path and its banks keep this many height units above the sea, and above a lake that is this many
 /// corners away or nearer
 constexpr float k_ShoreRise = 1.5f;
@@ -81,23 +84,29 @@ Grid<uint8_t> Mask(int side, auto&& test)
 	return mask;
 }
 
-/// The corners of the lakes that the ground holds now, from the heights rounded to whole altitudes
-Grid<uint8_t> LakesNow(const Grid<float>& heights, const lakes::Settings& settings)
+/// A mask with 1 for each corner in one of the circles
+Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 {
-	Grid<float> rounded(heights.side, 0.0f);
-	for (size_t i = 0; i < heights.values.size(); ++i)
+	Grid<uint8_t> mask(side, 0);
+	for (const auto& circle : circles)
 	{
-		rounded.values[i] = std::floor(std::clamp(heights.values[i], 0.0f, terrain::k_HighestAltitude) + 0.5f);
-	}
-	Grid<uint8_t> corners(heights.side, 0);
-	for (const auto& lake : lakes::Find(rounded, static_cast<float>(k_SeaLevelAltitude), settings))
-	{
-		for (const auto corner : lake.corners)
+		const auto reach = static_cast<int>(std::ceil(circle.radius));
+		const auto cx = static_cast<int>(std::floor(circle.x));
+		const auto cz = static_cast<int>(std::floor(circle.z));
+		for (int x = cx - reach; x <= cx + reach + 1; ++x)
 		{
-			corners.values[corner] = 1;
+			for (int z = cz - reach; z <= cz + reach + 1; ++z)
+			{
+				const float dx = static_cast<float>(x) - circle.x;
+				const float dz = static_cast<float>(z) - circle.z;
+				if (mask.Contains(x, z) && (dx * dx) + (dz * dz) <= circle.radius * circle.radius)
+				{
+					mask.At(x, z) = 1;
+				}
+			}
 		}
 	}
-	return corners;
+	return mask;
 }
 
 /// The height units that the game draws at each corner, from the heights through the curve
@@ -641,29 +650,75 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		firstTowns.push_back(settlement::TownOfStart(start.x, start.z, playerSeeds[player], settings.settlement));
 		startAreas.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 	}
-	// The lakes that the ground holds now. No town goes into one of them.
-	const auto lakesNow = LakesNow(heights, settings.highLakes);
+	// The dry circles of the starts and of their towns
+	std::vector<lakes::Keep> startDry;
+	startDry.reserve(starts.size() + firstTowns.size());
+	for (const auto& start : starts)
+	{
+		startDry.push_back({.x = start.x, .z = start.z, .radius = startSettings.flatRadius});
+	}
+	for (const auto& town : firstTowns)
+	{
+		startDry.push_back({.x = town.x, .z = town.z, .radius = settings.sites.flatRadius});
+	}
+	// The search of the towns sees the land after the limit of the cliff faces and the lakes above the sea, with their
+	// joined beds and shore steps. These stages come later and can lower much ground. The ground of a town keeps out of
+	// the lakes and the deep beds and steps: a town keeps its ground, and its edge does not become a cliff that cuts it off
+	// the land. The later limit of the cliff faces keeps the flat ground of each town. The lakes and the steep ground
+	// divide the land into parts, as the paths see it.
+	auto townView = heights;
+	cliffs::LimitFaces(townView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+	Grid<float> townUnits(side, 0.0f);
+	for (size_t i = 0; i < townView.values.size(); ++i)
+	{
+		townUnits.values[i] = static_cast<float>(WholeUnitsOfHeight(townView.values[i], land.heightCurve));
+	}
+	const auto townLakeGround = FormHighLakes(townUnits, settings, startDry, keepStarts);
+	Grid<uint8_t> townLakes(side, 0);
+	for (const auto& lake : townLakeGround.lakes)
+	{
+		for (const auto corner : lake.corners)
+		{
+			townLakes.values[corner] = 1;
+		}
+	}
+	Grid<uint8_t> townKeepOff = townLakes;
+	for (const auto* corners : {&townLakeGround.beds, &townLakeGround.steps})
+	{
+		for (const auto corner : *corners)
+		{
+			const float before = townView.values[corner];
+			townView.values[corner] =
+			    std::clamp(land.heightCurve.AltitudeOf(townUnits.values[corner]), 0.0f, terrain::k_HighestAltitude);
+			if (land.heightCurve.MetresOf(before) - land.heightCurve.MetresOf(townView.values[corner]) > k_TownKeepOffDrop)
+			{
+				townKeepOff.values[corner] = 1;
+			}
+		}
+	}
 	// Each town is on the part of the land of the town of player one, so that the paths join all the towns. The lakes
-	// that the ground holds now divide the land, as the sea does. The limit of the cliff faces comes later and can lower
-	// much ground, so the parts come from a copy of the land with that limit.
+	// divide the land, as the sea does.
 	const Grid<uint8_t> noRiverBanks(side, 0);
-	auto limitedHeights = heights;
-	cliffs::LimitFaces(limitedHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
-	const auto townWater = Mask(side, [&](size_t i) { return sea.values[i] != 0 || lakesNow.values[i] != 0; });
+	const auto townWater = Mask(side, [&](size_t i) { return sea.values[i] != 0 || townLakes.values[i] != 0; });
 	const auto townParts = paths::Parts(
-	    {.heights = limitedHeights, .curve = land.heightCurve, .water = townWater, .rivers = noRiverBanks}, settings.paths);
-	const auto sites = settlement::FindSites(heights, land.heightCurve, startSea, riverDistance, firstTowns, startAreas, seed,
-	                                         settings.sites, &lakesNow, &townParts);
+	    {.heights = townView, .curve = land.heightCurve, .water = townWater, .rivers = noRiverBanks}, settings.paths);
+	const auto sites = settlement::FindSites(townView, land.heightCurve, startSea, riverDistance, firstTowns, startAreas, seed,
+	                                         settings.sites, &townKeepOff, &townParts);
 	const StartSettings townGround {.flatRadius = settings.sites.flatRadius, .blendRadius = settings.sites.blendRadius};
+	// The flat ground of each neutral town, which the later stages keep
+	std::vector<lakes::Keep> keptGround;
 	for (const auto& site : sites)
 	{
 		FlattenStartArea(heights, {.x = site.x, .z = site.z, .radius = townGround.flatRadius}, townGround);
+		keptGround.push_back({.x = site.x, .z = site.z, .radius = townGround.flatRadius});
 	}
 	clock.Done("town places");
 
 	// Few faces of the cliffs of the story are near vertical. This stage comes after all the stages that shape the
-	// ground, so that no wall of a massif, a terrace, a river or a hollow is steeper than the limit.
-	cliffs::LimitFaces(heights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+	// ground, so that no wall of a massif, a terrace, a river or a hollow is steeper than the limit. The flat ground of
+	// the towns does not change, so that it stays as the search of the towns found it.
+	cliffs::LimitFaces(heights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values,
+	                   CircleMask(side, keptGround).values);
 	clock.Done("cliff faces");
 
 	// The altitude byte of each corner is its height rounded. The height units come from the height before the rounding,
@@ -913,6 +968,18 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 					roadFixed.At(x, z) = roads::k_Ring;
 				}
 			}
+		}
+	}
+	// The flat ground of the starts, of their towns and of the neutral towns stays as the searches found it. The bed comes
+	// back to the land at its edge, as at the ring round a building.
+	auto roadKept = keptGround;
+	roadKept.insert(roadKept.end(), startDry.begin(), startDry.end());
+	const auto roadKeptMask = CircleMask(side, roadKept);
+	for (size_t i = 0; i < roadFixed.values.size(); ++i)
+	{
+		if (roadFixed.values[i] == 0 && roadKeptMask.values[i] != 0)
+		{
+			roadFixed.values[i] = roads::k_Ring;
 		}
 	}
 	for (const auto& lake : land.highLakes)
