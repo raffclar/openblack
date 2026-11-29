@@ -1095,13 +1095,12 @@ void Renderer::DrawTownBeliefCentres(const DrawSceneDesc& desc, std::span<const 
 	// them, each centre asks for its own sprites, as a frame of its own does. The symbols' sprites go to the GPU in fewer
 	// bytes, with a shader that puts the same pixels on the screen. If one sprite does not have the shape of a symbol's
 	// sprite, all the sprites of the pass go in the full size.
-	using particles::sprites::AsSymbolSprite;
 	using particles::sprites::SpriteInstance;
 	using particles::sprites::SymbolSpriteInstance;
 	const auto* fullProgram = _shaderManager->GetShader("ParticleInstanced");
 	const auto* symbolProgram = _shaderManager->GetShader("ParticleSymbol");
 	const bool asSymbols = symbolProgram != nullptr && std::ranges::all_of(places, [&effects](uint32_t place) {
-		                       return AsSymbolSprite(effects.townBeliefSymbols.Sprite(place)).has_value();
+		                       return effects.townBeliefSymbols.SymbolShaped(place);
 	                       });
 	const auto* program = asSymbols ? symbolProgram : fullProgram;
 	const auto stride = static_cast<uint16_t>(asSymbols ? sizeof(SymbolSpriteInstance) : sizeof(SpriteInstance));
@@ -1114,7 +1113,7 @@ void Renderer::DrawTownBeliefCentres(const DrawSceneDesc& desc, std::span<const 
 			auto* out = reinterpret_cast<SymbolSpriteInstance*>(instances.data);
 			for (const auto place : sprites)
 			{
-				*out++ = *AsSymbolSprite(effects.townBeliefSymbols.Sprite(place));
+				*out++ = effects.townBeliefSymbols.SymbolSprite(place);
 			}
 			return;
 		}
