@@ -125,10 +125,12 @@ public:
 		ticketRoles.push_back(role);
 		ticket = std::move(callback);
 	}
-	void SendChatLine(std::string channel, std::string text, LobbyCallback<LobbyDone>) override
+	void SendChatLine(std::string channel, std::string text, std::optional<int64_t> to, LobbyCallback<LobbyDone>) override
 	{
 		chatChannel = std::move(channel);
 		chatText = std::move(text);
+		chatTo = to;
+		++chatSends;
 	}
 	void UseClan(std::string serverId, std::optional<int64_t> clanId, LobbyCallback<lobby_api::UsedClan> callback) override
 	{
@@ -226,6 +228,8 @@ public:
 	bool emailRequired {false};
 	std::string chatChannel;
 	std::string chatText;
+	std::optional<int64_t> chatTo;
+	int chatSends {0};
 	std::string useClanServer;
 	std::optional<int64_t> useClanId;
 	LobbyCallback<lobby_api::UsedClan> useClan;
@@ -883,6 +887,13 @@ TEST(MultiplayerJson, RoomFramesAndLobbyShapes)
 	EXPECT_EQ(lobby_api::RoomJoinFrame("", "pw", "Alice"), R"({"game_password":"pw","name":"Alice","type":"room.join"})");
 	EXPECT_EQ(lobby_api::RoomReadyFrame(true), R"({"ready":true,"type":"room.ready"})");
 	EXPECT_EQ(lobby_api::ToJson(lobby_api::ChatLineRequest {.text = "hi"}), R"({"text":"hi"})");
+	EXPECT_EQ(lobby_api::ToJson(lobby_api::ChatLineRequest {.text = "hi", .to = 3}), R"({"text":"hi","to":3})");
+	const auto whisper = lobby_api::ParseChatLine(
+	    R"({"channel":"server-w1","from":{"id":3,"name":"Bob"},"text":"psst","to":{"id":7,"name":"Alice"}})");
+	ASSERT_TRUE(whisper.has_value() && whisper->to.has_value());
+	EXPECT_EQ(whisper->to->id, 7);
+	EXPECT_FALSE(
+	    lobby_api::ParseChatLine(R"({"channel":"server-w1","from":{"id":3,"name":"Bob"},"text":"x","to":5})").has_value());
 	EXPECT_EQ(lobby_api::ToJson(lobby_api::UseClanRequest {.clan = std::nullopt}), R"({"clan":null})");
 	EXPECT_EQ(lobby_api::ToJson(lobby_api::UseClanRequest {.clan = 4}), R"({"clan":4})");
 	const auto line = lobby_api::ParseChatLine(R"({"channel":"server-w1","from":{"id":3,"name":"Bob"},"text":"hello"})");
@@ -1557,6 +1568,50 @@ TEST_F(FrontEndTest, TheRoomChatUsesTheServersChannel)
 	ASSERT_EQ(chat.size(), 2u);
 	EXPECT_EQ(chat[1].text, u"Bob: hello");
 	EXPECT_EQ(chat[1].colour, glm::vec4(1.0f));
+}
+
+TEST_F(FrontEndTest, TheInternetRoomChatSendsAPrivateLineToThePickedPlayer)
+{
+	ToRoom();
+	lobby.Event("room.changed", R"({"server":"w1","gamemode":"openstaging","players":[)"
+	                            R"({"account":{"id":7,"name":"Alice"},"role":"god","clan":null},)"
+	                            R"({"account":{"id":3,"name":"Bob"},"role":"god","clan":null}]})");
+	ASSERT_EQ(frontEnd->GetSeats().size(), 2u);
+	// A pick of Bob makes the line private to Bob. The own line shows at once.
+	frontEnd->ShowSeat(1);
+	frontEnd->SendChat(u"psst");
+	EXPECT_EQ(lobby.chatSends, 1);
+	EXPECT_EQ(lobby.chatChannel, "server-w1");
+	EXPECT_EQ(lobby.chatTo, std::optional<int64_t>(3));
+	ASSERT_EQ(frontEnd->GetChat().size(), 1u);
+	EXPECT_EQ(frontEnd->GetChat()[0].text, u"Alice> psst");
+	// The lobby sends the private line back to the sender too: the game leaves that copy out
+	lobby.Event("chat.line",
+	            R"({"channel":"server-w1","from":{"id":7,"name":"Alice"},"text":"psst","to":{"id":3,"name":"Bob"}})");
+	EXPECT_EQ(frontEnd->GetChat().size(), 1u);
+	// A private line from Bob is light red. A private line from the player self shows as an own line.
+	lobby.Event("chat.line",
+	            R"({"channel":"server-w1","from":{"id":3,"name":"Bob"},"text":"hi","to":{"id":7,"name":"Alice"}})");
+	lobby.Event("chat.line",
+	            R"({"channel":"server-w1","from":{"id":7,"name":"Alice"},"text":"me","to":{"id":7,"name":"Alice"}})");
+	const auto& chat = frontEnd->GetChat();
+	ASSERT_EQ(chat.size(), 3u);
+	EXPECT_EQ(chat[1].text, u"Bob: hi");
+	EXPECT_EQ(chat[1].colour, glm::vec4(1.0f, 200.0f / 255.0f, 200.0f / 255.0f, 1.0f));
+	EXPECT_EQ(chat[2].text, u"Alice> me");
+	EXPECT_EQ(chat[2].colour, OwnLineColour());
+	// With no pick, the line goes to all again
+	frontEnd->ShowSeat(std::nullopt);
+	frontEnd->SendChat(u"all");
+	EXPECT_EQ(lobby.chatSends, 2);
+	EXPECT_FALSE(lobby.chatTo.has_value());
+	// The pick goes when its player leaves the room, and the line goes to all
+	frontEnd->ShowSeat(1);
+	lobby.Event("room.changed", R"({"server":"w1","gamemode":"openstaging","players":[)"
+	                            R"({"account":{"id":7,"name":"Alice"},"role":"god","clan":null}]})");
+	frontEnd->SendChat(u"gone");
+	EXPECT_EQ(lobby.chatSends, 3);
+	EXPECT_FALSE(lobby.chatTo.has_value());
 }
 
 TEST_F(FrontEndTest, TheRoomChatShowsTheOwnLineEvenIfTheLobbyDropsIt)

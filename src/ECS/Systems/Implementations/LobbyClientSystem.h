@@ -107,7 +107,8 @@ public:
 	void WatchChannel(std::string channel, bool watch) override;
 	void RequestJoinTicket(std::string serverId, game_socket::Role role,
 	                       LobbyCallback<lobby_api::JoinTicket> callback) override;
-	void SendChatLine(std::string channel, std::string text, LobbyCallback<LobbyDone> callback) override;
+	void SendChatLine(std::string channel, std::string text, std::optional<int64_t> to,
+	                  LobbyCallback<LobbyDone> callback) override;
 	void UseClan(std::string serverId, std::optional<int64_t> clanId, LobbyCallback<lobby_api::UsedClan> callback) override;
 	void CheckAccountName(std::string name, LobbyCallback<lobby_api::AccountNameCheck> callback) override;
 
