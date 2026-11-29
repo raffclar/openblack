@@ -281,3 +281,36 @@ TEST(LandgenLakes, ATownFarFromALakeDoesNotChangeTheLake)
 	EXPECT_EQ(found[0].level, expected[0].level);
 	EXPECT_EQ(found[0].corners, expected[0].corners);
 }
+
+TEST(LandgenLakes, AHollowFindsTheOnlyHighFlatPlaceAndHoldsALake)
+{
+	// A large sea with one small high plateau. Few random places on the map are on the plateau, but the hollow goes there.
+	constexpr int k_LargeSide = 257;
+	Grid<float> heights(k_LargeSide, 0.0f);
+	Grid<uint8_t> sea(k_LargeSide, 0);
+	constexpr float k_PlateauX = 180.0f;
+	constexpr float k_PlateauZ = 70.0f;
+	for (int x = 0; x < k_LargeSide; ++x)
+	{
+		for (int z = 0; z < k_LargeSide; ++z)
+		{
+			const float dx = static_cast<float>(x) - k_PlateauX;
+			const float dz = static_cast<float>(z) - k_PlateauZ;
+			if ((dx * dx) + (dz * dz) <= 20.0f * 20.0f)
+			{
+				heights.At(x, z) = 40.0f;
+			}
+			sea.At(x, z) = heights.At(x, z) <= k_SeaLevel ? 1 : 0;
+		}
+	}
+	const auto hollows = lakes::DigHollows(heights, sea, {}, 7, {});
+	ASSERT_FALSE(hollows.empty());
+	const auto found = lakes::Find(heights, k_SeaLevel, {});
+	for (const auto& hollow : hollows)
+	{
+		EXPECT_LE(std::hypot(hollow.x - k_PlateauX, hollow.z - k_PlateauZ), 20.0f - hollow.radius);
+		const auto x = static_cast<int>(hollow.x);
+		const auto z = static_cast<int>(hollow.z);
+		EXPECT_TRUE(std::ranges::any_of(found, [&](const lakes::Lake& lake) { return Holds(lake, heights, x, z); }));
+	}
+}
