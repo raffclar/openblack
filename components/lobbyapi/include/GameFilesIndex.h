@@ -97,4 +97,28 @@ inline constexpr std::string_view k_GameFilesRecordFile = ".openblack-files.json
 /// The record of a text, none when the text does not have the shape. A path or a hash that is not correct goes.
 [[nodiscard]] std::optional<GameFilesRecord> ParseGameFilesRecord(std::string_view text);
 
+/// The mark of a folder that holds all the files of one list. The download keeps it in the record when the folder is
+/// complete, and removes it before it changes a file. With the mark, the game can start on the folder when the site does
+/// not answer.
+struct GameFilesComplete
+{
+	/// The SHA-256 of the text of the list as 64 hex digits in lower case
+	std::string listSha256;
+	/// The size of each file of the list, by its path
+	std::map<std::string, uint64_t, std::less<>> sizes;
+
+	bool operator==(const GameFilesComplete&) const = default;
+};
+
+/// The mark for a folder that holds all the files of the list
+[[nodiscard]] GameFilesComplete CompleteMarkOf(const GameFilesIndex& index, std::string listSha256);
+/// The text of the record with the mark of a complete folder, or with no mark
+[[nodiscard]] std::string ToJson(const GameFilesRecord& record, const std::optional<GameFilesComplete>& complete);
+/// The mark of the text of a record, none when the record has no mark or the mark does not have the shape
+[[nodiscard]] std::optional<GameFilesComplete> ParseGameFilesComplete(std::string_view text);
+/// True when the folder holds all the files of the mark: the record has each file, and each file has the size of the
+/// mark. False with no mark.
+[[nodiscard]] bool IsGameFolderComplete(const GameFilesRecord& record, const std::optional<GameFilesComplete>& complete,
+                                        const GameFileSizeOf& sizeOf);
+
 } // namespace openblack::lobby_api

@@ -9,6 +9,8 @@
 
 #include <cstdint>
 
+#include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -183,4 +185,54 @@ TEST(GameFilesIndex, TheRecordKeepsItsPaths)
 	ASSERT_TRUE(some);
 	EXPECT_EQ(some->size(), 1U);
 	EXPECT_EQ(some->count("Data/y"), 1U);
+}
+
+TEST(GameFilesIndex, TheMarkOfACompleteFolderKeepsTheListAndTheSizes)
+{
+	const GameFilesRecord record {{"Data/a.txt", Hash('a')}, {"Audio/c.bank", Hash('c')}};
+	const GameFilesComplete complete {.listSha256 = Hash('9'), .sizes = {{"Data/a.txt", 3}, {"Audio/c.bank", 5000000000ULL}}};
+	const auto text = ToJson(record, complete);
+	EXPECT_EQ(ParseGameFilesRecord(text), record);
+	EXPECT_EQ(ParseGameFilesComplete(text), complete);
+	// A record with no mark, and the record of an older game, have no mark
+	EXPECT_FALSE(ParseGameFilesComplete(ToJson(record, std::nullopt)));
+	EXPECT_FALSE(ParseGameFilesComplete(ToJson(record)));
+	EXPECT_FALSE(ParseGameFilesComplete("not json"));
+	// A mark with a path, a size or a list hash that is not correct is no mark
+	EXPECT_FALSE(ParseGameFilesComplete(R"({"files":{},"complete":{"list":")" + Hash('9') + R"(","files":{"../x":1}}})"));
+	EXPECT_FALSE(ParseGameFilesComplete(R"({"files":{},"complete":{"list":")" + Hash('9') + R"(","files":{"Data/x":-1}}})"));
+	EXPECT_FALSE(ParseGameFilesComplete(R"({"files":{},"complete":{"list":"short","files":{}}})"));
+}
+
+TEST(GameFilesIndex, TheMarkOfAListHasEachFileWithItsSize)
+{
+	const auto index = ParseGameFilesIndex(R"({"format":1,"hashed_addresses":true,"files":{"Data/a.txt":{"size":3,"sha256":")" +
+	                                       Hash('a') + R"("},"Data/b.txt":{"size":0,"sha256":")" + Hash('b') + R"("}}})");
+	ASSERT_TRUE(index);
+	const auto complete = CompleteMarkOf(*index, Hash('9'));
+	EXPECT_EQ(complete.listSha256, Hash('9'));
+	EXPECT_EQ(complete.sizes, (std::map<std::string, uint64_t, std::less<>> {{"Data/a.txt", 3}, {"Data/b.txt", 0}}));
+}
+
+TEST(GameFilesIndex, AFolderIsCompleteOnlyWithTheMarkAndEachFileAtItsSize)
+{
+	GameFilesRecord record {{"Data/a.txt", Hash('a')}, {"Data/b.txt", Hash('b')}};
+	const GameFilesComplete complete {.listSha256 = Hash('9'), .sizes = {{"Data/a.txt", 3}, {"Data/b.txt", 0}}};
+	std::map<std::string, uint64_t, std::less<>> disk {{"Data/a.txt", 3}, {"Data/b.txt", 0}};
+	const auto sizeOf = [&disk](std::string_view path) -> std::optional<uint64_t> {
+		const auto found = disk.find(path);
+		return found == disk.end() ? std::nullopt : std::optional<uint64_t>(found->second);
+	};
+	EXPECT_TRUE(IsGameFolderComplete(record, complete, sizeOf));
+	// With no mark, the folder is not known to be complete
+	EXPECT_FALSE(IsGameFolderComplete(record, std::nullopt, sizeOf));
+	// A file with another size, a missing file, or a file with no record is not complete
+	disk["Data/a.txt"] = 2;
+	EXPECT_FALSE(IsGameFolderComplete(record, complete, sizeOf));
+	disk["Data/a.txt"] = 3;
+	disk.erase("Data/b.txt");
+	EXPECT_FALSE(IsGameFolderComplete(record, complete, sizeOf));
+	disk["Data/b.txt"] = 0;
+	record.erase("Data/b.txt");
+	EXPECT_FALSE(IsGameFolderComplete(record, complete, sizeOf));
 }

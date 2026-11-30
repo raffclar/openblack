@@ -143,9 +143,23 @@ void GameFilesDownload::OnList(HttpResponse&& response)
 		return;
 	}
 	_index = std::move(*index);
-	_record = lobby_api::ParseGameFilesRecord(_store.LoadRecord()).value_or(lobby_api::GameFilesRecord {});
+	_listSha256 = sha256::HexOf(response.body);
+	const auto recordText = _store.LoadRecord();
+	_record = lobby_api::ParseGameFilesRecord(recordText).value_or(lobby_api::GameFilesRecord {});
+	_complete = lobby_api::ParseGameFilesComplete(recordText);
 	const auto plan =
 	    lobby_api::PlanGameFiles(_index, _record, [this](std::string_view path) { return _store.FileSize(path); });
+	if (!plan.empty() && _complete.has_value())
+	{
+		// The download changes the folder, so the folder is not complete until the end. The record loses its mark before
+		// the first file changes.
+		_complete.reset();
+		if (!_store.SaveRecord(lobby_api::ToJson(_record, _complete)))
+		{
+			Fail(Failure::Store);
+			return;
+		}
+	}
 	std::unordered_map<std::string_view, size_t> byContent;
 	for (const auto* file : plan)
 	{
@@ -194,6 +208,8 @@ void GameFilesDownload::NextItem()
 		}
 		++_current;
 	}
+	// The folder holds all the files of this list
+	_complete = lobby_api::CompleteMarkOf(_index, _listSha256);
 	SaveRecord();
 	_state = State::Ready;
 }
@@ -345,10 +361,10 @@ void GameFilesDownload::Fail(Failure failure)
 void GameFilesDownload::SaveRecord()
 {
 	_sinceSave = 0;
-	if (!_record.empty())
+	if (!_record.empty() || _complete.has_value())
 	{
 		// A record that is not kept only costs a new download of the files at the next start
-		static_cast<void>(_store.SaveRecord(lobby_api::ToJson(_record)));
+		static_cast<void>(_store.SaveRecord(lobby_api::ToJson(_record, _complete)));
 	}
 }
 

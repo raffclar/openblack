@@ -523,6 +523,8 @@ public:
 	/// The code that the program ends with. A run of a scenario's checks sets it from the verdict.
 	void SetExitCode(int code) { _exitCode = code; }
 	[[nodiscard]] int GetExitCode() const { return _exitCode; }
+	/// True when Initialize stopped because the player closed the first-start window, and not because of a failure
+	[[nodiscard]] bool ClosedBeforeStart() const noexcept { return _closedBeforeStart; }
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	/// The verdict of the scenario that ran last, as the inspector tells it. None until a scenario has a verdict.
 	void SetScenarioChecks(testbed_scenarios::checks::Report report) { _scenarioChecks = std::move(report); }
@@ -738,6 +740,8 @@ private:
 	bool _testbedWindow {true};
 #endif
 	bool _quitRequested {false};
+	/// The player closed the first-start window, so the game stops with no failure
+	bool _closedBeforeStart {false};
 	/// The player closed the window. The game ends at the end of a frame outside a script's cut scene.
 	bool _closeAsked {false};
 

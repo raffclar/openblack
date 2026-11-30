@@ -94,6 +94,8 @@ DownloadEnd DownloadEndOf(GameFilesDownload::State state, GameFilesDownload::Fai
 			return DownloadEnd::Refused;
 		case Failure::SignedOut:
 			return DownloadEnd::SignedOut;
+		case Failure::Network:
+			return DownloadEnd::NoNetwork;
 		default:
 			return DownloadEnd::Failed;
 		}
@@ -165,19 +167,45 @@ std::string_view SignInFailureText(ecs::systems::LobbyErrorKind error) noexcept
 	}
 }
 
+bool IsNoNetwork(ecs::systems::LobbyErrorKind error) noexcept
+{
+	using Kind = ecs::systems::LobbyErrorKind;
+	return error == Kind::Network || error == Kind::Tls || error == Kind::Timeout;
+}
+
+bool FolderIsComplete(const GameFilesStoreInterface& store)
+{
+	const auto text = store.LoadRecord();
+	const auto record = lobby_api::ParseGameFilesRecord(text);
+	return record.has_value() &&
+	       lobby_api::IsGameFolderComplete(*record, lobby_api::ParseGameFilesComplete(text),
+	                                       [&store](std::string_view path) { return store.FileSize(path); });
+}
+
 Flow::Flow(std::filesystem::path folder, bool folderKept)
     : _folder(std::move(folder))
     , _folderKept(folderKept)
 {
 }
 
+bool Flow::CanPlayWithNoNetwork() const noexcept
+{
+	return _noNetwork && _folderKept && _folderComplete && (_step == Step::SignIn || _step == Step::Failed);
+}
+
+void Flow::FolderComplete(bool complete)
+{
+	_folderComplete = complete;
+}
+
 void Flow::AfterSignIn()
 {
+	_noNetwork = false;
 	_message.clear();
 	_step = _folderKept ? Step::Downloading : Step::Folder;
 }
 
-void Flow::SessionResumed(bool signedIn)
+void Flow::SessionResumed(bool signedIn, bool noNetwork)
 {
 	if (_step != Step::ResumingSession)
 	{
@@ -188,7 +216,13 @@ void Flow::SessionResumed(bool signedIn)
 		AfterSignIn();
 		return;
 	}
-	// With no kept session, the window asks for the name and the password, and shows no problem
+	// With no kept session, the window asks for the name and the password, and shows no problem. When the site did not
+	// answer, the window tells the player.
+	_noNetwork = noNetwork;
+	if (noNetwork)
+	{
+		_message = std::string(SignInFailureText(ecs::systems::LobbyErrorKind::Network));
+	}
 	_step = Step::SignIn;
 }
 
@@ -196,12 +230,13 @@ void Flow::SignInSent()
 {
 	if (_step == Step::SignIn)
 	{
+		_noNetwork = false;
 		_message.clear();
 		_step = Step::SigningIn;
 	}
 }
 
-void Flow::SignInDone(bool signedIn, std::string message)
+void Flow::SignInDone(bool signedIn, std::string message, bool noNetwork)
 {
 	if (_step != Step::SigningIn)
 	{
@@ -212,6 +247,7 @@ void Flow::SignInDone(bool signedIn, std::string message)
 		AfterSignIn();
 		return;
 	}
+	_noNetwork = noNetwork;
 	_message = std::move(message);
 	_step = Step::SignIn;
 }
@@ -232,6 +268,7 @@ void Flow::ChangeFolder()
 {
 	if (_step == Step::Failed || _step == Step::Refused || _step == Step::Downloading)
 	{
+		_noNetwork = false;
 		_step = Step::Folder;
 	}
 }
@@ -262,6 +299,11 @@ void Flow::DownloadEnded(DownloadEnd end, std::string_view answer, std::string_v
 		_message = "The session ended. Sign in again.";
 		_step = Step::SignIn;
 		return;
+	case DownloadEnd::NoNetwork:
+		_noNetwork = true;
+		_message = std::string(failureText);
+		_step = Step::Failed;
+		return;
 	case DownloadEnd::Failed:
 		_message = std::string(failureText);
 		_step = Step::Failed;
@@ -277,6 +319,7 @@ void Flow::Retry()
 {
 	if (_step == Step::Failed)
 	{
+		_noNetwork = false;
 		_message.clear();
 		_step = Step::Downloading;
 	}
@@ -286,7 +329,17 @@ void Flow::SignInAgain()
 {
 	if (_step == Step::Refused || _step == Step::Failed || _step == Step::Folder)
 	{
+		_noNetwork = false;
 		_step = Step::SignIn;
+	}
+}
+
+void Flow::PlayWithNoNetwork()
+{
+	if (CanPlayWithNoNetwork())
+	{
+		_message.clear();
+		_step = Step::Ready;
 	}
 }
 

@@ -1092,7 +1092,8 @@ int main(int argc, char* argv[]) noexcept
 		auto game = std::make_unique<openblack::Game>(std::move(args));
 		if (!game->Initialize())
 		{
-			return EXIT_FAILURE;
+			// A player who closes the first-start window stops the game with no failure
+			return game->ClosedBeforeStart() ? EXIT_SUCCESS : EXIT_FAILURE;
 		}
 		// A developer test of the error reports. The exception goes to the crash handler as an uncaught exception.
 		if (sentryTestError)

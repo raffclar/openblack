@@ -200,6 +200,10 @@ public:
 	[[nodiscard]] std::string LoadRecord() const override { return record; }
 	bool SaveRecord(std::string_view text) override
 	{
+		if (failSave)
+		{
+			return false;
+		}
 		record = std::string(text);
 		++saves;
 		return true;
@@ -210,6 +214,7 @@ public:
 	std::string record;
 	int saves {0};
 	bool failWrite {false};
+	bool failSave {false};
 };
 
 /// A site with files, and the list that describes them. The audio bank is in blocks of 4 bytes.
@@ -556,4 +561,73 @@ TEST(GameFilesStore, KeepsPartsAndPlacesFiles)
 	}
 	EXPECT_FALSE(std::filesystem::exists(root.parent_path() / "outside.txt"));
 	std::filesystem::remove_all(root);
+}
+
+TEST(GameFilesDownload, AFolderWithAllTheFilesGetsTheMarkOfTheList)
+{
+	Fixture f;
+	auto download = f.Make();
+	download->Start();
+	f.site.Run();
+	ASSERT_EQ(download->GetState(), GameFilesDownload::State::Ready);
+	const auto complete = lobby_api::ParseGameFilesComplete(f.store.record);
+	ASSERT_TRUE(complete);
+	EXPECT_EQ(complete->listSha256, HashOf(f.site.listText));
+	EXPECT_EQ(complete->sizes.size(), 4U);
+	EXPECT_EQ(complete->sizes.at("Audio/bank.bin"), 10U);
+
+	// A second start with the same list changes no file and keeps the mark
+	auto again = f.Make();
+	again->Start();
+	f.site.Run();
+	ASSERT_EQ(again->GetState(), GameFilesDownload::State::Ready);
+	EXPECT_EQ(lobby_api::ParseGameFilesComplete(f.store.record), complete);
+}
+
+TEST(GameFilesDownload, ADownloadThatChangesTheFolderRemovesTheMarkFirst)
+{
+	Fixture f;
+	{
+		auto first = f.Make();
+		first->Start();
+		f.site.Run();
+		ASSERT_TRUE(lobby_api::ParseGameFilesComplete(f.store.record));
+	}
+	// The bank changes, and the site does not answer for the new bank
+	const std::string bank = "ABCDEFGHIJ";
+	f.site.listText.replace(f.site.listText.find(HashOf("0123456789")), 64, HashOf(bank));
+	auto second = f.Make();
+	second->Start();
+	f.site.Run(1); // the list
+	ASSERT_EQ(second->GetState(), GameFilesDownload::State::Downloading);
+	EXPECT_FALSE(lobby_api::ParseGameFilesComplete(f.store.record));
+	EXPECT_EQ(lobby_api::ParseGameFilesRecord(f.store.record)->size(), 4U);
+	for (int i = 0; i < GameFilesDownload::k_RequestTries; ++i)
+	{
+		ASSERT_EQ(f.site.pending.size(), 1U);
+		auto next = std::move(f.site.pending.front());
+		f.site.pending.pop_front();
+		next.callback({.error = online::HttpError::Network});
+	}
+	ASSERT_EQ(second->GetFailure(), GameFilesDownload::Failure::Network);
+	EXPECT_FALSE(lobby_api::ParseGameFilesComplete(f.store.record));
+}
+
+TEST(GameFilesDownload, AStoreThatCannotRemoveTheMarkChangesNoFile)
+{
+	Fixture f;
+	{
+		auto first = f.Make();
+		first->Start();
+		f.site.Run();
+	}
+	const auto placed = f.store.placed;
+	f.site.listText.replace(f.site.listText.find(HashOf("abc")), 64, HashOf("xyz"));
+	f.site.files[HashOf("xyz")] = Bytes("xyz");
+	f.store.failSave = true;
+	auto second = f.Make();
+	second->Start();
+	f.site.Run();
+	EXPECT_EQ(second->GetFailure(), GameFilesDownload::Failure::Store);
+	EXPECT_EQ(f.store.placed, placed);
 }

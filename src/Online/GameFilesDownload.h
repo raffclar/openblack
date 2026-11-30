@@ -32,7 +32,8 @@ class GameFilesStoreInterface;
 ///    do not come again, so a second start gets only the files that changed.
 /// 2. The download gets each other file in chunks, one request at a time. A chunk of a file that has block hashes is
 ///    checked at once. When all the bytes are there, the SHA-256 of the file must be the one of the list, and the file
-///    goes to its path. The record of the checked files is kept every few files and at the end.
+///    goes to its path. The record of the checked files is kept every few files and at the end. At the end, the record
+///    also gets the mark that the folder is complete for the list.
 /// 3. A stop, or a start after a stop, continues: the files that were done stay, and a file that was in parts continues
 ///    from the last whole block, or from the last whole chunk.
 /// A file that fails its check is got again one time. A second failure ends the download. The calls and the callbacks run
@@ -151,6 +152,10 @@ private:
 
 	lobby_api::GameFilesIndex _index;
 	lobby_api::GameFilesRecord _record;
+	/// The mark of the record when the folder holds all the files of a list, else none
+	std::optional<lobby_api::GameFilesComplete> _complete;
+	/// The SHA-256 of the text of the list
+	std::string _listSha256;
 	std::vector<Item> _items;
 	size_t _current {0};
 	/// The next byte of the file of the current item

@@ -19,6 +19,7 @@
 
 #include "ECS/Systems/LobbyClientSystemInterface.h"
 #include "GameFilesDownload.h"
+#include "GameFilesStoreInterface.h"
 
 /// The rules of the first-start window of the desktop game with no install (deviation 313). The game has no folder of
 /// the game: no -g and no folder of an install. The window then does these steps:
@@ -26,7 +27,8 @@
 /// 2. It asks for the folder of the game files. A folder that the settings of this computer keep needs no question.
 /// 3. It gets the game files of the account from the site into the folder, and shows the progress.
 /// 4. The game starts on the folder.
-/// An account with no access to the game files gets the reason of the site and the text of the -g switch.
+/// An account with no access to the game files gets the reason of the site and the text of the -g switch. When the site
+/// does not answer and the kept folder is complete, the player can play with no network.
 namespace openblack::online::first_start
 {
 
@@ -109,7 +111,9 @@ enum class DownloadEnd : uint8_t
 	Refused,
 	/// The session ended, so the player must sign in again
 	SignedOut,
-	/// The download stopped with a failure of the network, of the files or of the folder
+	/// The site did not answer
+	NoNetwork,
+	/// The download stopped with a failure of the files or of the folder
 	Failed,
 	/// The player stopped the download
 	Stopped,
@@ -129,6 +133,13 @@ enum class DownloadEnd : uint8_t
 /// The text that the window shows for a sign-in that failed
 [[nodiscard]] std::string_view SignInFailureText(ecs::systems::LobbyErrorKind error) noexcept;
 
+/// True when a sign-in failed because the site did not answer
+[[nodiscard]] bool IsNoNetwork(ecs::systems::LobbyErrorKind error) noexcept;
+
+/// True when the record of the folder has the mark of a complete folder, and the folder holds each file of the mark with
+/// its size. The check reads no bytes of the files.
+[[nodiscard]] bool FolderIsComplete(const GameFilesStoreInterface& store);
+
 /// The steps of the window. The window sends the actions of the player and the answers of the site, and the flow gives
 /// the step to show and the text of the last problem.
 class Flow
@@ -145,13 +156,18 @@ public:
 	[[nodiscard]] bool ShowsOwnInstallText() const noexcept { return _step == Step::Refused; }
 	/// True when the window has nothing more to do: the game starts or stops
 	[[nodiscard]] bool IsDone() const noexcept { return _step == Step::Ready || _step == Step::Quit; }
+	/// True when the player can start the game on the kept folder: the site did not answer, and the folder is complete
+	[[nodiscard]] bool CanPlayWithNoNetwork() const noexcept;
 
-	/// The kept session gave an account, or did not
-	void SessionResumed(bool signedIn);
+	/// The window found that the kept folder is complete, or not
+	void FolderComplete(bool complete);
+	/// The kept session gave an account, or did not. With no network, the site did not answer.
+	void SessionResumed(bool signedIn, bool noNetwork = false);
 	/// The player sent the name and the password
 	void SignInSent();
-	/// The answer of the site to the name and the password. The message is the text of a refusal.
-	void SignInDone(bool signedIn, std::string message);
+	/// The answer of the site to the name and the password. The message is the text of a refusal. With no network, the
+	/// site did not answer.
+	void SignInDone(bool signedIn, std::string message, bool noNetwork = false);
 	/// The player chose the folder of the game files
 	void FolderChosen(std::filesystem::path folder);
 	/// The player wants to choose another folder
@@ -162,6 +178,8 @@ public:
 	void Retry();
 	/// The player wants to sign in with another account
 	void SignInAgain();
+	/// The player starts the game on the kept folder with no network
+	void PlayWithNoNetwork();
 	/// The player closed the window
 	void Quit();
 
@@ -171,6 +189,10 @@ private:
 	Step _step {Step::ResumingSession};
 	std::filesystem::path _folder;
 	bool _folderKept {false};
+	/// The kept folder holds all the files of a list
+	bool _folderComplete {false};
+	/// The last answer of the site did not come
+	bool _noNetwork {false};
 	std::string _message;
 };
 
