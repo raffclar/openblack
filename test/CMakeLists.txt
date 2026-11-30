@@ -766,6 +766,12 @@ if (Python3_Interpreter_FOUND)
             ${CMAKE_SOURCE_DIR}/tools/landgen/test_measure.py
   )
   set_tests_properties(test_landgen_measure PROPERTIES SKIP_RETURN_CODE 77)
+  # The check that the land generator never takes two random numbers in one expression (the order is the choice of the
+  # compiler, so the land would differ on each platform). It needs only the Python of the build.
+  add_test(
+    NAME test_landgen_random_order
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/landgen/test_check_random_order.py
+  )
   add_test(
     NAME test_registered_components_script
     COMMAND
