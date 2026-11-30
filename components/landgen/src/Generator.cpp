@@ -1979,13 +1979,15 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		                        .templeShare = std::move(templeShare),
 		                        .templeSea = seaTest(from)};
 	};
-	// The ground that a search of the starts sees: the land after the cliff faces and the lakes above the sea, in the
-	// height units that the game draws. The start areas that the search knows are flat in it, and no lake covers a dry
-	// circle. Thus the ground of a start at the search is near the ground of the start on the land at the end.
+	// The ground that a search of the starts sees: the land after the cliff faces and the lakes above the sea, in
+	// altitudes and in the height units that the game draws. The start areas that the search knows are flat in it, and
+	// no lake covers a dry circle. Thus the ground of a start at the search is near the ground of the start on the land
+	// at the end.
 	struct Foreseen
 	{
 		Grid<uint8_t> lakes;
 		Grid<float> units;
+		Grid<float> heights;
 	};
 	const auto foresee = [&](const Grid<float>& from, std::span<const std::pair<StartArea, size_t>> flatten,
 	                         std::span<const lakes::Keep> dry, std::span<const lakes::Keep> flat) {
@@ -1994,7 +1996,17 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		{
 			FlattenStartArea(ahead, area, settingsOf(player), riverCorners.values);
 		}
-		cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+		// The last limit of the cliff faces keeps the flat ground of each start and of its town. Thus this limit keeps the
+		// dry circles, which are the same ground.
+		if (dry.empty())
+		{
+			cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+		}
+		else
+		{
+			cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values,
+			                   CircleMask(side, dry).values);
+		}
 		Foreseen foreseen {.lakes = Grid<uint8_t>(side, 0), .units = Grid<float>(side, 0.0f)};
 		for (size_t i = 0; i < ahead.values.size(); ++i)
 		{
@@ -2007,6 +2019,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 				foreseen.lakes.values[corner] = 1;
 			}
 		}
+		foreseen.heights = std::move(ahead);
 		return foreseen;
 	};
 	// The flat ground of a start and of its town is a dry circle for the lakes, and the ground of the start gets no
@@ -2300,10 +2313,13 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			flatten.emplace_back(
 			    StartArea {.x = arrangement.starts[i].x, .z = arrangement.starts[i].z, .radius = startSettings.flatRadius}, i);
 		}
-		const auto parts =
-		    paths::Parts({.heights = tryHeights, .curve = land.heightCurve, .water = PathSea(tryHeights), .rivers = noRivers},
-		                 settings.paths);
 		const auto view = foresee(tryHeights, flatten, dry, flat);
+		// The parts of the land come from the land after the limit of the cliff faces, as for the join test. Without the
+		// limit, the edge of the flat ground of player one is a cliff. Then no other start is on the part of player one,
+		// and the second search finds no place for the other starts.
+		const auto parts = paths::Parts(
+		    {.heights = view.heights, .curve = land.heightCurve, .water = PathSea(view.heights), .rivers = noRivers},
+		    settings.paths);
 		// When the best arrangement came from the search with the share test, the second search also tests the share, on
 		// the land with the flat start of player one
 		std::optional<TempleShareCount> tryCount;
