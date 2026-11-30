@@ -62,6 +62,11 @@ Grid<uint8_t> lighting::Luminosity(const Grid<uint16_t>& altitudes, const Settin
 	const float towardsZ = k_Sun.z / across;
 	// How much the line to the sun climbs for each corner that it goes towards the sun
 	const float climb = k_Sun.y / across * k_MetresPerCorner;
+	// No ground is higher than the highest corner. When the line to the sun is above it, plus a margin of one metre for
+	// the rounding of the heights between corners, no ground further on can put the corner in shadow.
+	const auto highestUnits = altitudes.values.empty() ? uint16_t {0} : std::ranges::max(altitudes.values);
+	const float aboveAll =
+	    (highestUnits <= k_SeaLevelAltitude ? 0.0f : static_cast<float>(highestUnits) * k_MetresPerAltitude) + 1.0f;
 
 	for (int x = 0; x < altitudes.side; ++x)
 	{
@@ -77,6 +82,10 @@ Grid<uint8_t> lighting::Luminosity(const Grid<uint16_t>& altitudes, const Settin
 			for (int step = 1; step <= settings.shadowReach; ++step)
 			{
 				const auto distance = static_cast<float>(step);
+				if (own + (climb * distance) + 0.5f > aboveAll)
+				{
+					break;
+				}
 				const float sx = static_cast<float>(x) + (towardsX * distance);
 				const float sz = static_cast<float>(z) + (towardsZ * distance);
 				if (sx < 0.0f || sz < 0.0f)

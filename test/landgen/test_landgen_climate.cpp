@@ -328,3 +328,19 @@ TEST(LandgenLighting, AWallCastsAShadow)
 	EXPECT_LT(light.At(8, 10), light.At(3, 10));
 	EXPECT_GE(light.At(8, 10), settings.darkest);
 }
+
+TEST(LandgenClimate, TheNoiseCacheGivesTheSameClimateOnOtherHeights)
+{
+	// The tries of the starts make the climate again on new heights with the noise of the first try
+	const auto first = MakeGrid<float>(40, [](int x, int z) { return x < 4 ? 0.0f : static_cast<float>(x + z); });
+	const auto second = MakeGrid<float>(40, [](int x, int z) { return x < 6 ? 0.0f : static_cast<float>((3 * x) + z); });
+	const auto water = MakeGrid<uint8_t>(40, [](int x, int /*z*/) { return static_cast<uint8_t>(x < 4 ? 1 : 0); });
+	const climate::Settings settings;
+	climate::Noise noise;
+	for (const auto& heights : {first, second})
+	{
+		EXPECT_EQ(climate::Temperature(heights, 3, settings, &noise).values, climate::Temperature(heights, 3, settings).values);
+		EXPECT_EQ(climate::Moisture(heights, water, 3, settings, &noise).values,
+		          climate::Moisture(heights, water, 3, settings).values);
+	}
+}
