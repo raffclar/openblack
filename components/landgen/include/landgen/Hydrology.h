@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <span>
 #include <vector>
 
 #include "landgen/Grid.h"
@@ -87,7 +88,11 @@ struct BasinLimit
 /// lake to the height where it spills over. The lands of the original game have zero to four such basins. Gives the count
 /// of the basins that it filled. The depths and the heights of the basins are in the height units that the curve gives, so
 /// that a basin on a mountain is as deep as the game draws it.
-int LimitBasins(Grid<float>& heights, float seaLevel, const HeightCurve& curve, const BasinLimit& limit);
+///
+/// A basin with a corner in `dry` holds no lake, so the limit does not count it and it does not change. The generator
+/// gives the ground behind the sea cliffs: on the lands of the story, that ground holds almost no water.
+int LimitBasins(Grid<float>& heights, float seaLevel, const HeightCurve& curve, const BasinLimit& limit,
+                std::span<const uint8_t> dry = {});
 
 struct RiverSettings
 {

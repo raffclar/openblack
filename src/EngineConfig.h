@@ -28,6 +28,17 @@
 namespace openblack
 {
 
+/// How the renderer walks the things with a model in each frame to fill their instances
+enum class InstanceWalkMode : uint8_t
+{
+	/// Keep what the walk found for each thing, and visit again only the things that can show or that changed
+	Kept,
+	/// Visit each thing in each frame
+	Full,
+	/// Do the kept walk, then the full walk, and log each frame where the two give different instances
+	Check,
+};
+
 enum class GraphicsBackend : uint8_t
 {
 	Noop,
@@ -204,6 +215,9 @@ struct EngineConfig
 	/// picture and the order of the draws are the same with it on. It is off by default: on a busy computer, the
 	/// threads took more time to start than they saved.
 	bool parallelDrawEncode {false};
+	/// A developer switch: how the renderer walks the things with a model (see InstanceWalkMode). The picture is the
+	/// same in each mode.
+	InstanceWalkMode instanceWalk {InstanceWalkMode::Kept};
 
 	/// The https:// origin of the lobby (bwgame-service). With none, the game has no online services. The web build
 	/// uses the origin of the page for any value.

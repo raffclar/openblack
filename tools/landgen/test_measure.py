@@ -76,6 +76,35 @@ class TerrainMeasures(unittest.TestCase):
         out = measure.terrain_measures(heights, land, np.zeros_like(land))
         self.assertGreater(out["cliff_behind_shore_pct"], 0.0)
 
+    def test_the_ground_behind_the_top_of_a_sea_cliff(self):
+        # A square island at 40 m: its edge is a sea cliff, and the ground behind the top stays level
+        heights, land = square_island(side=80, height=40.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["sea_cliff_back_level_pct"], 100.0)
+        self.assertAlmostEqual(out["sea_cliff_back_drop_m"], 0.0)
+        self.assertAlmostEqual(out["sea_cliff_back_flat_pct"], 100.0)
+        # The ground falls to 25 m from the third corner behind the edge: the top is a ridge
+        heights[13:67, 13:67] = 25.0
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertLess(out["sea_cliff_back_level_pct"], 50.0)
+        self.assertAlmostEqual(out["sea_cliff_back_drop_m"], 15.0)
+
+    def test_the_water_behind_a_sea_cliff(self):
+        # A square island at 40 m: its edge is a sea cliff, and no water is behind it
+        heights, land = square_island(side=80, height=40.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["sea_cliff_back_water_pct"], 0.0)
+        # A pond 3 to 6 corners behind the edge, which does not touch the sea
+        heights[13:17, 30:50] = 30.0
+        land[13:17, 30:50] = False
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertGreater(out["sea_cliff_back_water_pct"], 0.0)
+
+    def test_a_low_shore_has_no_sea_cliff_numbers(self):
+        heights, land = square_island(height=2.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertNotIn("sea_cliff_back_level_pct", out)
+
     def test_the_high_ground_is_counted_in_plateaus(self):
         # A low island of 60 x 60 corners (36 ha) with two plateaus of 12 x 12 corners (1.44 ha) at 80 m and one hill of
         # 5 x 5 corners at 60 m, which is less than 1 ha
@@ -144,6 +173,15 @@ class GroupMeasures(unittest.TestCase):
         self.assertAlmostEqual(out["trees_in_forest_pct"], 60 * 100.0 / 61)
         self.assertGreater(out["tree_dense_per_ha_median"], 100.0)
         self.assertEqual(out["tree_kinds_used"], 3)
+
+    def test_the_groups_gather_in_woods(self):
+        # Two groups 20 m apart make one wood; a third group 100 m away makes a second wood
+        points = [(0, 0), (5, 0), (25, 0), (125, 0)]
+        m = measure.tree_measures(points, ["Oak"] * 4, [False] * 4, 1.0)
+        self.assertEqual(m["woods_per_km2"], 2.0)
+        self.assertAlmostEqual(m["groups_per_wood"], 1.5)
+        # The gaps of the groups are 20, 20 and 100 m
+        self.assertAlmostEqual(m["group_gap_median_m"], 20.0)
 
     def test_no_trees(self):
         out = measure.tree_measures([], [], [], 2.0)
@@ -467,6 +505,21 @@ class TempleMeasures(unittest.TestCase):
         self.assertAlmostEqual(out["temple_town_most_m"], 100.0)
         self.assertAlmostEqual(out["temple_town_rise_least_m"], -10.0)
         self.assertAlmostEqual(out["temple_town_rise_most_m"], -10.0)
+
+    def test_the_top_and_the_edge_of_each_temple(self):
+        heights, land = square_island(side=60, edge=10)
+        heights[land] = 30.0
+        # A raised top: a square of 11 by 11 corners, 15 m above the level ground round it
+        heights[25:36, 25:36] = 45.0
+        out = measure.temple_measures([(300.0, 300.0, None, None)], heights, land)
+        self.assertEqual(out["temple_top_least"], 121)
+        self.assertAlmostEqual(out["temple_edge_least_m"], -15.0)
+        # A top cut into a hill: the ground round it is 15 m higher
+        heights[land] = 60.0
+        heights[25:36, 25:36] = 45.0
+        out = measure.temple_measures([(300.0, 300.0, None, None)], heights, land)
+        self.assertEqual(out["temple_top_most"], 121)
+        self.assertAlmostEqual(out["temple_edge_most_m"], 15.0)
 
     def test_no_temples_give_no_numbers(self):
         heights, land = self.slope()

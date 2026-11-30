@@ -112,8 +112,15 @@ FLAT_TOP_BUILT = 60.0
 # sea, and the distance and the rise from it to the nearest town of its player. Each number has the least and the most
 # value over the temples of a land. The targets of a land for one player are the lands of the story, and the targets of
 # a land for more than one player are the five skirmish lands.
+# The top of a temple is the ground that joins the temple corner along the axes and is TEMPLE_TOP_STEP metres or less
+# above or below it, in corners. The edge of the top is the median height of the ground TEMPLE_EDGE_REACH corners out
+# of the top, less the height of the temple. Each vanilla top ends at a step: the edge is lower round a raised top, and
+# higher round a top cut into a hill.
 TEMPLE_NUMBERS = ("temple_share_least", "temple_share_most", "temple_sea_least_m", "temple_sea_most_m",
-                  "temple_town_least_m", "temple_town_most_m", "temple_town_rise_least_m", "temple_town_rise_most_m")
+                  "temple_town_least_m", "temple_town_most_m", "temple_town_rise_least_m", "temple_town_rise_most_m",
+                  "temple_top_least", "temple_top_most", "temple_edge_least_m", "temple_edge_most_m")
+TEMPLE_TOP_STEP = 2.0
+TEMPLE_EDGE_REACH = 3
 STORY_LANDS = ("Land1", "Land2", "Land3", "Land4", "Land5")
 # The skirmish lands that have a temple for each player. The first three are lands of the full targets. The other two
 # give only the temple numbers.
@@ -157,6 +164,43 @@ def curve_metres(curve, metres):
     if curve is None:
         return metres
     return float(np.interp(metres / HEIGHT_UNIT, np.arange(len(curve)), curve))
+
+
+def sea_cliff_back_measures(heights, land, slope, sea):
+    """The ground behind the top of the sea cliffs. A sea cliff corner is a corner of land with a slope of 40 degrees
+    or more, 60 m or nearer to the sea. Its top is the highest land within 2 corners. The ground behind is the land
+    below 50 m that is 2 to 6 corners from its nearest sea cliff corner and farther from the sea than that corner.
+    sea is the distance from the sea in metres."""
+    out = {}
+    sea_cliff = land & (slope >= 40) & (sea <= 60)
+    if not sea_cliff.any():
+        return out
+    top = ndimage.maximum_filter(np.where(land, heights, -1e9), size=5)
+    distance, (rows, cols) = ndimage.distance_transform_edt(~sea_cliff, return_indices=True)
+    steps = np.rint(distance)
+    back = land & ~sea_cliff & (heights < 50.0) & (sea > sea[rows, cols]) & (steps >= 2) & (steps <= 6)
+    if not back.any():
+        return out
+    drop = top[rows, cols][back] - heights[back]
+    # The share of the ground that stays within 2 m of the top: the level top of the cliff
+    out["sea_cliff_back_level_pct"] = float((np.abs(drop) <= 2.0).mean() * 100)
+    out["sea_cliff_back_drop_m"] = percentile(drop, 50)
+    out["sea_cliff_back_flat_pct"] = float((slope[back] < 5).mean() * 100)
+    # The water inland 1 to 8 corners behind a sea cliff: the share of the ground there that is water which does not
+    # touch the edge of the map. Here a sea cliff is 60 m or nearer to that open sea, not to a pond. On the lands of
+    # the story, the low ground behind a sea cliff holds almost no water.
+    wet, _ = ndimage.label(~land)
+    edge = np.unique(np.concatenate([wet[0], wet[-1], wet[:, 0], wet[:, -1]]))
+    open_sea = np.isin(wet, edge[edge != 0])
+    from_open_sea = ndimage.distance_transform_edt(~open_sea)
+    open_cliff = land & (slope >= 40) & (from_open_sea <= 6)
+    if open_cliff.any():
+        reach, (near_rows, near_cols) = ndimage.distance_transform_edt(~open_cliff, return_indices=True)
+        near = (~open_sea & ~open_cliff & (from_open_sea > from_open_sea[near_rows, near_cols]) & (reach >= 0.5) &
+                (reach <= 8))
+        if near.any():
+            out["sea_cliff_back_water_pct"] = float((~land[near]).mean() * 100)
+    return out
 
 
 def terrain_measures(heights, land, sand, curve=None, lake_water=None):
@@ -253,6 +297,7 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     behind = land & (heights < 50.0) & (sea > 59.9) & (sea < 199.9)
     if behind.any():
         out["cliff_behind_shore_pct"] = float(cliff_all[behind].mean() * 100)
+    out.update(sea_cliff_back_measures(heights, land, slope, sea))
     beach = land & sand
     out["sand_pct"] = float(beach.sum() * 100.0 / n)
     if lake_water is not None and lake_water.any():
@@ -333,6 +378,15 @@ def tree_measures(points, kinds, in_forest, area_km2):
             continue
         densities.append(len(member) / max(area, 0.01))
     out["tree_dense_per_ha_median"] = float(np.median(densities)) if densities else float("nan")
+    # The woods: the groups that are 40 m or less apart. The gap from a group to the nearest other group is the distance
+    # between their two nearest trees.
+    wood = groups_of(pts, 40)
+    woods = len(np.unique(wood))
+    out["woods_per_km2"] = woods / area_km2 if area_km2 else float("nan")
+    out["groups_per_wood"] = len(ids) / woods
+    if len(ids) > 1:
+        gaps = [cKDTree(pts[inverse != g]).query(pts[inverse == g])[0].min() for g in range(len(ids))]
+        out["group_gap_median_m"] = float(np.median(gaps))
     tree = cKDTree(pts)
     neighbours = np.array([len(x) - 1 for x in tree.query_ball_point(pts, 10)])
     out["tree_edge_pct"] = float((neighbours < 3).mean() * 100)
@@ -476,6 +530,15 @@ def flat_top_measures(heights, land, buildings, shape=None):
     return out
 
 
+def temple_top(heights, land, corner):
+    """The top of the temple at corner: the dry ground that joins it along the axes and is TEMPLE_TOP_STEP metres or less
+    above or below it"""
+    near = land & (np.abs(heights - heights[corner]) <= TEMPLE_TOP_STEP)
+    near[corner] = True
+    parts, _ = ndimage.label(near)
+    return parts == parts[corner]
+
+
 def temple_measures(temples, heights, land):
     """The numbers of the player temples. temples is a list of (x, z, town x, town z) in metres: each temple and the
     nearest town of its player, or None for the town when the player has no town. heights is in metres."""
@@ -491,19 +554,25 @@ def temple_measures(temples, heights, land):
     open_sea = ~land & (heights <= 1.5 * HEIGHT_UNIT)
     sea = ndimage.distance_transform_edt(~open_sea) * CELL
     dry = heights[land]
-    shares, seas, towns, rises = [], [], [], []
+    shares, seas, towns, rises, tops, edges = [], [], [], [], [], []
     for x, z, town_x, town_z in temples:
         i, j = corner(x, z)
         shares.append(float((dry < heights[i, j]).mean() * 100))
         seas.append(float(sea[i, j]))
+        top = temple_top(heights, land, (i, j))
+        tops.append(int(top.sum()))
+        out_of_top = ndimage.distance_transform_edt(~top)
+        edge = land & (out_of_top > TEMPLE_EDGE_REACH - 0.5) & (out_of_top <= TEMPLE_EDGE_REACH + 0.5)
+        if edge.any():
+            edges.append(float(np.median(heights[edge]) - heights[i, j]))
         if town_x is not None:
             ti, tj = corner(town_x, town_z)
             towns.append(float(math.hypot(town_x - x, town_z - z)))
             rises.append(float(heights[ti, tj] - heights[i, j]))
     for name, values in (("temple_share", shares), ("temple_sea", seas), ("temple_town", towns),
-                         ("temple_town_rise", rises)):
+                         ("temple_town_rise", rises), ("temple_top", tops), ("temple_edge", edges)):
         if values:
-            unit = "" if name == "temple_share" else "_m"
+            unit = "" if name in ("temple_share", "temple_top") else "_m"
             out[f"{name}_least{unit}"] = min(values)
             out[f"{name}_most{unit}"] = max(values)
     out["temple_count"] = len(temples)
