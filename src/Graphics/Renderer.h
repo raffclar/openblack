@@ -1184,6 +1184,8 @@ private:
 	/// the backend can upload the bones of. The fill then gives them to the drawn copy.
 	using DrawnCreature = DrawnCreatures::Creature;
 	mutable std::vector<DrawnCreature> _drawnCreatures;
+	/// The hair copies of the creatures of an earlier frame. The next copies use their memory again.
+	mutable std::vector<ecs::components::CreatureHair> _spareCreatureHairs;
 	/// A usual hair draw of the frame: the place of its creature, the camera that draws it and how much of the land's
 	/// light it takes. A hair with colours of its own does not use the place.
 	struct HairLightSource
