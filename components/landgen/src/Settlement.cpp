@@ -382,10 +382,12 @@ bool CanStand(const Town& town, const HouseGround& ground, float x, float z, flo
 	return std::ranges::none_of(town.buildings, nearBuilding) && std::ranges::none_of(town.fields, nearField);
 }
 
-/// The gradient of a slope in degrees
+/// The gradient of a slope in degrees. The sine and the cosine of the generator give it, so that each platform gets the
+/// same value.
 float GradientOf(float degrees)
 {
-	return std::tan(degrees * std::numbers::pi_v<float> / 180.0f);
+	const auto [cosine, sine] = CosineAndSine(degrees * std::numbers::pi_v<float> / 180.0f);
+	return sine / cosine;
 }
 
 /// Moves one or two houses that stand to places far out from the centre, as some towns of the story have. The last
@@ -1102,7 +1104,7 @@ std::vector<Field> settlement::FishFarms(const Town& town, const Grid<float>& me
 	// Each square of 10 metres in the reach of the town that is on low, flat and dry ground of the shore. The square
 	// with the corner (x, z) has its middle 5 metres past the corner on each axis.
 	// The steepest gradient of the ground, as the rise in metres for each metre
-	const float steepest = std::tan(settings.steepest * std::numbers::pi_v<float> / 180.0f);
+	const float steepest = GradientOf(settings.steepest);
 	const auto reach = static_cast<int>(std::ceil(settings.farthest / k_MetresPerCorner));
 	std::vector<Field> squares;
 	for (int x = std::max(centreX - reach, 0); x < std::min(centreX + reach, side - 1); ++x)
