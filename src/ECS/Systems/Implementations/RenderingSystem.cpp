@@ -364,18 +364,29 @@ std::vector<entt::entity> PartialBuildCandidates(const openblack::ecs::Registry&
 	return found;
 }
 
-/// Uploads the instances that changed since the last upload into the buffer
+/// Uploads the instances of the tested runs that changed since the last upload into the buffer
 template <typename Instance>
 void UploadChanged(bgfx::DynamicVertexBufferHandle buffer, std::span<const Instance> instances,
-                   openblack::graphics::instance_upload::Mirror<Instance>& uploaded)
+                   openblack::graphics::instance_upload::Mirror<Instance>& uploaded,
+                   std::span<const openblack::graphics::instance_upload::Run> tested)
 {
-	for (const auto& run : uploaded.Take(instances))
+	for (const auto& run : uploaded.Take(instances, tested))
 	{
 		// Copied, never referenced: bgfx's render thread reads the update while the next frame refills (and may grow,
 		// freeing the old storage) these instances
 		bgfx::update(buffer, run.first,
 		             bgfx::copy(instances.data() + run.first, static_cast<uint32_t>(run.count * sizeof(Instance))));
 	}
+}
+
+/// Uploads the instances that changed since the last upload into the buffer
+template <typename Instance>
+void UploadChanged(bgfx::DynamicVertexBufferHandle buffer, std::span<const Instance> instances,
+                   openblack::graphics::instance_upload::Mirror<Instance>& uploaded)
+{
+	const std::array all {
+	    openblack::graphics::instance_upload::Run {.first = 0, .count = static_cast<uint32_t>(instances.size())}};
+	UploadChanged(buffer, instances, uploaded, std::span(all));
 }
 
 /// The hand that the frame draws: the left hand of the god of this computer
@@ -857,6 +868,47 @@ void RenderingSystem::PrepareDrawUploadUniforms(bool drawBoundingBox)
 bool RenderingSystem::UploadUniformsKeepingDescs(bool drawBoundingBox)
 {
 	return UploadInstances(drawBoundingBox) && UploadTreeInstances(drawBoundingBox);
+}
+
+std::span<const openblack::graphics::instance_upload::Run> RenderingSystem::DrawnInstanceRuns(bool drawBoundingBox)
+{
+	using openblack::graphics::instance_upload::Run;
+	auto& runs = _drawnInstanceRuns;
+	runs.clear();
+	const auto size = static_cast<uint32_t>(_renderContext.instanceUniforms.size());
+	// The boxes of the debug view draw the whole second half of the buffer
+	if (drawBoundingBox)
+	{
+		runs.push_back({.first = 0, .count = size});
+		return runs;
+	}
+	// A draw can read any slot of a model that does not fade, as the hand does
+	for (const auto& [meshId, slots] : _instanceSlots)
+	{
+		runs.push_back({.first = slots.offset, .count = slots.count});
+	}
+	// The things that fade are drawn only from their filled slots. The slots of the things too far off are at the back.
+	for (const auto& [meshId, slots] : _fadingSlots)
+	{
+		runs.push_back({.first = slots.offset, .count = slots.filled});
+		runs.push_back({.first = slots.offset + slots.count - slots.gone, .count = slots.gone});
+	}
+	std::erase_if(runs, [size](const Run& run) { return run.count == 0 || run.first >= size; });
+	std::ranges::sort(runs, {}, &Run::first);
+	// Join the runs that touch or overlap, so that the test compares each instance one time
+	size_t kept = 0;
+	for (const auto& run : runs)
+	{
+		if (kept > 0 && run.first <= runs[kept - 1].first + runs[kept - 1].count)
+		{
+			auto& last = runs[kept - 1];
+			last.count = std::max(last.first + last.count, run.first + run.count) - last.first;
+			continue;
+		}
+		runs[kept++] = run;
+	}
+	runs.resize(kept);
+	return runs;
 }
 
 bool RenderingSystem::UploadInstances(bool drawBoundingBox)
@@ -1785,7 +1837,8 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 	if (fits)
 	{
 		UploadChanged(toBgfx(_renderContext.instanceUniformBuffer),
-		              std::span<const RenderContext::ObjectInstance>(_renderContext.instanceUniforms), _uploadedInstances);
+		              std::span<const RenderContext::ObjectInstance>(_renderContext.instanceUniforms), _uploadedInstances,
+		              DrawnInstanceRuns(drawBoundingBox));
 	}
 	for (auto& [meshId, desc] : _renderContext.instancedDrawDescs)
 	{
