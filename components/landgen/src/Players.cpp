@@ -649,9 +649,11 @@ void players::EvenTheWoods(std::vector<features::Feature>& features, const featu
 	};
 	const auto near = [&](float x, float z) {
 		return std::ranges::any_of(features, [&](const features::Feature& other) {
-			const float gap =
-			    other.kind == features::Kind::BigForest ? settings.bigForestClearing * other.size : settings.treeGap;
-			return Distance(x, z, other.x, other.z) < gap;
+			if (other.kind == features::Kind::BigForest)
+			{
+				return features::UnderBigForest(other, x, z);
+			}
+			return Distance(x, z, other.x, other.z) < settings.treeGap;
 		});
 	};
 	// The far woods first, then the near woods, so that the near woods keep their share

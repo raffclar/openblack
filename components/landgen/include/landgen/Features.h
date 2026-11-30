@@ -193,6 +193,10 @@ struct Spot
 /// clearings
 [[nodiscard]] bool IsFree(const Ground& ground, float x, float z);
 
+/// Whether the canopy of a big forest covers a place in metres. The canopy covers the ground inside the outer edge of
+/// the model of the big forest, which turns and grows with it. No tree or rock stands under it.
+[[nodiscard]] bool UnderBigForest(const Feature& bigForest, float x, float z);
+
 /// The ground at a place in corners
 [[nodiscard]] Spot SpotAt(const Ground& ground, float x, float z);
 
