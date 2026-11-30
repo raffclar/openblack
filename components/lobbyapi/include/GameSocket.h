@@ -121,6 +121,10 @@ struct Start
 	/// optional). The server sends it when the editor changes the room to the map during the game. Then a client that did
 	/// not get the file from the lobby makes the file from its own game data, and plays it only when it has this SHA-256.
 	std::string mapSha256;
+	/// The hash of a generated land that the server made, as 16 hexadecimal digits ("land_hash", optional). The server
+	/// sends it when the room starts on a land of the land generator. Each client makes the land from the same seed and
+	/// choices, and plays it only when its land has this hash. Empty: the land is not a generated land.
+	std::string landHash;
 	/// Tools: every god with a citadel is a computer god, and the room has no human god ("all_computer_gods", optional).
 	/// Only a developer build plays such a game.
 	bool allComputerGods {false};
@@ -759,7 +763,8 @@ inline constexpr size_t k_MostLandNameBytes = 256;
 
 /// "editor.land". Client to server: a player with the editor claim loads a land for the whole room, as the Load Island
 /// menu does. The server ends the current game, and starts the room again on the land: every player gets a new
-/// "game.start" that names the land. A request names one of a land, the testbed and the map for 32 gods.
+/// "game.start" that names the land. A request names one of a land, the testbed, the map for 32 gods and the land from
+/// before the land generator. A land can be a generated land ("landgen:<seed>;..."), which each computer makes.
 struct EditorLand
 {
 	/// The script of the land, as the "land" of a "game.start" names it. Empty for the testbed and the map for 32 gods.
@@ -768,14 +773,19 @@ struct EditorLand
 	bool testbed {false};
 	/// The room starts again on the network map for 32 gods in place of a land ("gods_ring_map", optional)
 	bool godsRingMap {false};
+	/// The room starts again on the land that it played before the first generated land ("land_before", optional). The
+	/// exit of the land generator sends it, because a network game keeps no save to go back to.
+	bool landBefore {false};
 
 	[[nodiscard]] bool operator==(const EditorLand&) const = default;
 };
 
-/// A request names exactly one of a land, the testbed and the map for 32 gods, and a land name is not too long
+/// A request names exactly one of a land, the testbed, the map for 32 gods and the land from before the land generator,
+/// and a land name is not too long
 [[nodiscard]] inline bool NamesOneLand(const EditorLand& land) noexcept
 {
-	const int named = (land.land.empty() ? 0 : 1) + (land.testbed ? 1 : 0) + (land.godsRingMap ? 1 : 0);
+	const int named =
+	    (land.land.empty() ? 0 : 1) + (land.testbed ? 1 : 0) + (land.godsRingMap ? 1 : 0) + (land.landBefore ? 1 : 0);
 	return named == 1 && land.land.size() <= k_MostLandNameBytes;
 }
 

@@ -25,6 +25,7 @@
 #include <SDL.h>
 #include <spdlog/spdlog.h>
 
+#include "3D/GeneratedLandChoices.h"
 #include "3D/HandAnimation.h"
 #include "3D/HandMorph.h"
 #include "3D/SkyDome.h"
@@ -886,7 +887,10 @@ void Game::UpdateMultiplayerFrontEnd()
 bool Game::StartNetworkLand(const game_socket::Start& start)
 {
 	const auto scripts = Locator::filesystem::value().GetPath<filesystem::Path::Scripts>();
-	const auto landPath = start.testbed || start.godsRingMap ? std::optional<std::filesystem::path>(std::filesystem::path())
+	// Each computer makes a generated land itself from the seed and the choices of its path
+	const auto generated = start.testbed || start.godsRingMap ? std::nullopt : generated_land::ChoicesOf(start.land);
+	const auto landPath = start.testbed || start.godsRingMap || generated.has_value()
+	                          ? std::optional<std::filesystem::path>(std::filesystem::path())
 	                      : online::start_rules::IsLandPath(start.land) ? network_land::PathOf(start.land, scripts)
 	                                                                    : std::nullopt;
 	if (!landPath.has_value())
@@ -1015,6 +1019,31 @@ bool Game::StartNetworkLand(const game_socket::Start& start)
 		if (!lands.LoadGodsRingMapFile(*file))
 		{
 			return false;
+		}
+	}
+	else if (generated.has_value())
+	{
+		// The client plays the generated land only when it is the land of the game server to the bit
+		if (!lands.LoadGeneratedLand(*generated))
+		{
+			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The game server asks for a game this build cannot play: {}",
+			                    "the generated land did not load");
+			return false;
+		}
+		if (const auto refusal = generated_land::HashRefusal(lands.GeneratedLandHash(), start.landHash); refusal.has_value())
+		{
+			// The test tools find the words "The generated land is not the land of the game server"
+			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The generated land is not the land of the game server: {}", *refusal);
+			return false;
+		}
+		// The test tools find the words "The generated land has the hash of the game server"
+		if (start.landHash.empty())
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("game"), "The game server sent no hash of the generated land: no check");
+		}
+		else
+		{
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The generated land has the hash of the game server: {}", start.landHash);
 		}
 	}
 	else if (online_map_land::IsOnlineMap(start.land))

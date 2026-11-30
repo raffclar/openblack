@@ -2116,8 +2116,11 @@ AWAY_CASE_COME_BACK_SECONDS = {"scenario-away": 120, "body-away": 120, "scenario
 # The land that the case island of --editor-desync loads for the whole room with the Load Island menu
 EDITOR_ISLAND = "Land2.txt"
 
-# The cases of --editor-desync that change the land of the room with the Load Island menu
-ISLAND_CASES = ("island", "island-away", "island-ring")
+# The seed of the generated land that the case island-landgen of --editor-desync starts with the land generator
+EDITOR_LANDGEN_SEED = 7
+
+# The cases of --editor-desync that change the land of the room with the Load Island menu or the land generator
+ISLAND_CASES = ("island", "island-away", "island-ring", "island-landgen")
 
 # The testbed scenario that the case scenario of --editor-desync runs for the whole room: a network game plays it with two
 # clients and an observer in step (merge train, car 979)
@@ -2288,6 +2291,45 @@ def editor_island(pids, shots=None, away=False, ring=False):
     return done
 
 
+def editor_landgen(pids, shots=None):
+    """The land generator of the editor in a network game: the first client (editor claim) starts the generator, which
+    asks the game server for the generated land of EDITOR_LANDGEN_SEED. Every computer makes the land from the seed and
+    plays it only when it has the hash of the server's land. Then the exit of the generator asks the server for the land
+    from before the generator, with no save slot. The worlds must stay in step over both changes."""
+    editor = pids[0]
+    done = {"seed": EDITOR_LANDGEN_SEED}
+    for pid in pids:
+        close_land_info_box(pid)
+    done["start"] = inspector_answer(editor, "editor.land_generator",
+                                     {"params": {"act": "start", "seed": EDITOR_LANDGEN_SEED}})
+    start = done["start"] or {}
+    if not start.get("done") or start.get("tab") != "asks server" or start.get("return_slot") is not None:
+        done["error"] = f"the land generator did not ask the game server: {done['start']}"
+        return done
+    time.sleep(60.0)
+    editor_shots(pids, shots, "island_01_generated_land")
+    done["on"] = [(inspector_answer(pid, "editor.land_generator", {"params": {"act": "state"}}) or {}).get("land")
+                  for pid in pids]
+    done["exit"] = inspector_answer(editor, "editor.land_generator", {"params": {"act": "exit"}})
+    if not (done["exit"] or {}).get("done"):
+        done["error"] = f"the exit of the land generator did not go: {done['exit']}"
+        return done
+    time.sleep(45.0)
+    editor_shots(pids, shots, "island_02_land_before")
+    return done
+
+
+def landgen_hash_lines(server_log, client_logs):
+    """The hash of the generated land that the server made, and the check of each client against it. Each client must
+    have the hash of the server, and no client may refuse its land."""
+    server = lines_with(server_log, ["The server's generated land has the hash"])
+    clients = [{"same": len(lines_with(log, ["The generated land has the hash of the game server"])),
+                "refused": lines_with(log, ["The generated land is not the land of the game server"])}
+               for log in client_logs]
+    same = bool(server) and all(client["same"] == len(server) and not client["refused"] for client in clients)
+    return {"server": server, "clients": clients, "same": same}
+
+
 def world_change_lines(server_log, client_logs):
     """The changes of the world of the editor that the server and each client logged: the server's loads and starts
     again, and each client's loads of the server's world and starts again. Every client must have one of each change of
@@ -2452,7 +2494,11 @@ def editor_desync(pids, case, shots=None, mind_files=None, script_files=None, wo
         gods = [[(god["player"], god["creature"]) for god in client] for client in done["world"]["computer_gods"]]
         if any(client != gods[0] for client in gods):
             done.setdefault("errors", []).append(f"the clients tell different computer gods: {gods}")
-    if case in ISLAND_CASES:
+    if case == "island-landgen":
+        done["island"] = editor_landgen(pids, shots)
+        if done["island"].get("error"):
+            done.setdefault("errors", []).append(done["island"]["error"])
+    elif case in ISLAND_CASES:
         done["island"] = editor_island(pids, shots, away=case == "island-away", ring=case == "island-ring")
         if done["island"].get("error"):
             done.setdefault("errors", []).append(done["island"]["error"])
@@ -4297,7 +4343,7 @@ def main():
                              "(--editor-shots takes the pictures)")
     parser.add_argument("--editor-desync", choices=("villagers", "creature", "objects", "spawn", "animals",
                                                     "creature-remove", "land", "history", "mind", "time", "scripts", "debugger",
-                                                    "debug", "world", "scenario", "scenario-away", "scenario-away-fast", "body-away", "island", "island-away", "island-ring", "debug-reads", "debug-magic", "debug-things", "game-speed", "all"),
+                                                    "debug", "world", "scenario", "scenario-away", "scenario-away-fast", "body-away", "island", "island-away", "island-ring", "island-landgen", "debug-reads", "debug-magic", "debug-things", "game-speed", "all"),
                         help="the first client has the editor claim: after --hold-after turns it puts down rows of each "
                              "villager type (villagers), or changes each value and does each act of the creature near the "
                              "camera (creature), or moves, turns and scales a building, a tree, a feature and a villager "
@@ -4320,7 +4366,8 @@ def main():
                              "changes the body time and the fainting switch and loads a world file (body-away), or "
                              "loads Land2.txt for the room with the Load Island menu (island), also while the second client "
                              "is away for 15 seconds (island-away), or loads the map for 32 gods and then Land2.txt "
-                             "(island-ring). With debug and "
+                             "(island-ring), or starts the land generator for the room and then exits it back to the "
+                             "land from before (island-landgen). With debug and "
                              "debug-magic the first client has only the debugger claim: it does the acts of the Advisors, "
                              "World, Console and Gestures debug windows (debug), or each button of the Magic, Weather and "
                              "Moon windows (debug-magic), or each button of the Physics window, of the Particles tab, of the "
@@ -5505,6 +5552,13 @@ def main():
                 server_log, [os.path.join(folder, "client.log") for folder in client_dirs])
             if not summary["world_changes"]["same"]:
                 print(f"the changes of the world differ or did not come: {json.dumps(summary['world_changes'])[:2000]}")
+                all_same = False
+        if options.editor_desync == "island-landgen":
+            summary["landgen_hashes"] = landgen_hash_lines(
+                server_log, [os.path.join(folder, "client.log") for folder in client_dirs])
+            if not summary["landgen_hashes"]["same"]:
+                print(f"the hashes of the generated land differ or did not come: "
+                      f"{json.dumps(summary['landgen_hashes'])[:2000]}")
                 all_same = False
         if editor_desync_done is None or editor_desync_done.get("error"):
             print(f"the editor desync check did not run: {editor_desync_done}")

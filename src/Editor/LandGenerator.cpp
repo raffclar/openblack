@@ -19,6 +19,7 @@
 
 #include "Common/DeveloperToolsGate.h"
 #include "ECS/Systems/LandSystemInterface.h"
+#include "ECS/Systems/NetworkGameSystemInterface.h"
 #include "ECS/Systems/SaveGameSystemInterface.h"
 #include "Locator.h"
 
@@ -27,18 +28,30 @@ using namespace openblack::editor;
 
 namespace
 {
-/// Whether the generator can load a land on this computer now. Only a player who can open the editor uses it, and
-/// never in a network game (see developer_tools::LandGeneratorTabOf).
-[[nodiscard]] bool LoadsHere()
+/// What the generator does now: it loads a land on this computer, or it asks the game server of a network game. Nothing
+/// when the player cannot open the editor (see developer_tools::LandGeneratorTabOf).
+[[nodiscard]] std::optional<developer_tools::LandGeneratorTab> CurrentAct()
 {
 	const auto tab = developer_tools::CurrentLandGeneratorTab();
-	if (tab != developer_tools::LandGeneratorTab::Shown)
+	if (tab == developer_tools::LandGeneratorTab::Hidden)
 	{
 		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The game refuses the land generator: the tab is {}",
 		                   developer_tools::NameOf(tab));
-		return false;
+		return std::nullopt;
 	}
-	return true;
+	return tab;
+}
+
+/// Sends a land request to the game server. Gives false when the request did not go.
+bool AskServer(land_generator::Session& session, const game_socket::EditorLand& land, std::string_view name)
+{
+	const bool sent = Locator::networkGame::has_value() && Locator::networkGame::value().SendEditorLand(land);
+	// The test tools find the words "The land generator asks the game server"
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The land generator asks the game server for {}: {}", name,
+	                   sent ? "the request went" : "the request did not go");
+	session.status = sent ? fmt::format("The game server starts the room again on {}", name)
+	                      : std::string("The request did not go to the game server");
+	return sent;
 }
 } // namespace
 
@@ -54,9 +67,9 @@ std::optional<uint32_t> land_generator::FreeSlot(std::span<const uint32_t> usedS
 	return std::nullopt;
 }
 
-bool land_generator::IsOn(const Session& session, std::string_view landPath)
+bool land_generator::IsOn(const Session& session, std::string_view landPath, bool asksServer)
 {
-	return session.returnSlot.has_value() && generated_land::ChoicesOf(landPath).has_value();
+	return (asksServer || session.returnSlot.has_value()) && generated_land::ChoicesOf(landPath).has_value();
 }
 
 uint64_t land_generator::RandomSeed()
@@ -68,7 +81,15 @@ uint64_t land_generator::RandomSeed()
 
 bool land_generator::Start(Session& session, uint64_t seed)
 {
-	if (!LoadsHere() || !Locator::saveGameSystem::has_value() || !Locator::landSystem::has_value())
+	const auto act = CurrentAct();
+	// A network game keeps no save slot: the game server keeps the land from before the generator
+	if (act == developer_tools::LandGeneratorTab::AsksServer)
+	{
+		session.returnSlot.reset();
+		session.choices = {.seed = seed};
+		return Generate(session);
+	}
+	if (!act.has_value() || !Locator::saveGameSystem::has_value() || !Locator::landSystem::has_value())
 	{
 		session.status = "The land generator is not available in this game";
 		return false;
@@ -99,12 +120,18 @@ bool land_generator::Start(Session& session, uint64_t seed)
 
 bool land_generator::Generate(Session& session)
 {
-	if (!LoadsHere() || !Locator::landSystem::has_value())
+	const auto act = CurrentAct();
+	if (!act.has_value() || !Locator::landSystem::has_value())
 	{
 		session.status = "The land generator is not available in this game";
 		return false;
 	}
 	session.choices = generated_land::Clamped(session.choices);
+	if (act == developer_tools::LandGeneratorTab::AsksServer)
+	{
+		return AskServer(session, {.land = generated_land::PathOf(session.choices)},
+		                 fmt::format("the land of seed {}", session.choices.seed));
+	}
 	if (!Locator::landSystem::value().LoadGeneratedLand(session.choices))
 	{
 		session.status = "The land did not load. The game folder must have the landscapes of the story.";
@@ -116,6 +143,10 @@ bool land_generator::Generate(Session& session)
 
 bool land_generator::Exit(Session& session)
 {
+	if (CurrentAct() == developer_tools::LandGeneratorTab::AsksServer)
+	{
+		return AskServer(session, {.landBefore = true}, "the land from before the land generator");
+	}
 	const auto slot = session.returnSlot;
 	if (!slot.has_value() || !Locator::saveGameSystem::has_value())
 	{

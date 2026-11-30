@@ -40,13 +40,23 @@ TEST(EditorLandGenerator, NoSaveIsWrittenOverWhenEachSlotOfThePlayerHasASave)
 TEST(EditorLandGenerator, TheGeneratorIsOnOnlyWithASaveAndAGeneratedLand)
 {
 	land_generator::Session session;
-	EXPECT_FALSE(land_generator::IsOn(session, "landgen:7"));
+	EXPECT_FALSE(land_generator::IsOn(session, "landgen:7", false));
 	session.returnSlot = 4;
-	EXPECT_TRUE(land_generator::IsOn(session, "landgen:7"));
-	EXPECT_TRUE(land_generator::IsOn(session, "landgen:7;ranges=5"));
+	EXPECT_TRUE(land_generator::IsOn(session, "landgen:7", false));
+	EXPECT_TRUE(land_generator::IsOn(session, "landgen:7;ranges=5", false));
 	// Another land that the player loads stops the generator
-	EXPECT_FALSE(land_generator::IsOn(session, "./Data/Landscape/Land1.lnd"));
-	EXPECT_FALSE(land_generator::IsOn(session, "testbed"));
+	EXPECT_FALSE(land_generator::IsOn(session, "./Data/Landscape/Land1.lnd", false));
+	EXPECT_FALSE(land_generator::IsOn(session, "testbed", false));
+}
+
+TEST(EditorLandGenerator, InANetworkGameTheGeneratorIsOnWithAGeneratedLandAndNoSave)
+{
+	// The game server keeps the land from before the generator, so a network game keeps no save slot
+	const land_generator::Session session;
+	EXPECT_TRUE(land_generator::IsOn(session, "landgen:7", true));
+	EXPECT_TRUE(land_generator::IsOn(session, "landgen:7;ranges=5", true));
+	EXPECT_FALSE(land_generator::IsOn(session, "./Data/Scripts/Land1.txt", true));
+	EXPECT_FALSE(land_generator::IsOn(session, "testbed", true));
 }
 
 TEST(EditorLandGenerator, TheSaveHasANameThatTheSaveGameRoomKeeps)

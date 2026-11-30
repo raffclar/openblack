@@ -9,6 +9,9 @@
 
 #include "StartRules.h"
 
+#include <algorithm>
+
+#include "3D/GeneratedLandChoices.h"
 #include "Online/NetworkLand.h"
 
 namespace openblack::online::start_rules
@@ -28,6 +31,20 @@ uint64_t LandChecksum(std::span<const uint8_t> file) noexcept
 		high += byte * 9 + byte / 3;
 	}
 	return (static_cast<uint64_t>(high) << 32) | low;
+}
+
+bool IsGeneratedLandPath(std::string_view land) noexcept
+{
+	if (!land.starts_with(generated_land::k_PathPrefix) || land.size() == generated_land::k_PathPrefix.size() ||
+	    land.size() > game_socket::k_MostLandNameBytes)
+	{
+		return false;
+	}
+	land.remove_prefix(generated_land::k_PathPrefix.size());
+	return std::ranges::all_of(land, [](char letter) {
+		return (letter >= '0' && letter <= '9') || (letter >= 'a' && letter <= 'z') || letter == '-' || letter == '=' ||
+		       letter == ';';
+	});
 }
 
 bool IsLandPath(std::string_view land) noexcept

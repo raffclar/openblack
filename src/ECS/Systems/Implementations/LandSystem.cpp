@@ -33,6 +33,7 @@
 #include <LNDFile.h>
 #include <OnlineMapFile.h>
 #include <fmt/format.h>
+#include <landgen/LandHash.h>
 #include <spdlog/spdlog.h>
 
 #include "3D/FlatLand.h"
@@ -687,6 +688,14 @@ bool LandSystem::LoadGeneratedLand(const generated_land::Choices& choices)
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Generated land {}: {} took {:.1f} ms", choices.seed, time.stage,
 		                   time.milliseconds);
 	}
+	// The hashes let two computers find the first part of the land that is not the same
+	const auto hashes = landgen::HashesOf(land);
+	_generatedLandHash = std::pair(_landPath, hashes.All());
+	SPDLOG_LOGGER_INFO(spdlog::get("game"),
+	                   "Generated land {}: hash {} (heights {:016x}, cells {:016x}, water {:016x}, features {:016x}, cursed "
+	                   "{:016x}, towns {:016x}, paths {:016x})",
+	                   _landPath.generic_string(), generated_land::HashText(hashes.All()), hashes.heights, hashes.cells,
+	                   hashes.water, hashes.features, hashes.cursed, hashes.towns, hashes.paths);
 	InitializeLevel(generated_land::Build(land, *parts));
 	SetUpLandscape();
 	View().ShowLoadingFrame();
@@ -751,6 +760,16 @@ bool LandSystem::LoadGeneratedLand(const generated_land::Choices& choices)
 	// gods start after it.
 	StartNewLand(playerStart.change);
 	return true;
+}
+
+std::optional<uint64_t> LandSystem::GeneratedLandHash() const
+{
+	// Another land that loaded after the generated land has no hash
+	if (!_generatedLandHash.has_value() || _generatedLandHash->first != _landPath)
+	{
+		return std::nullopt;
+	}
+	return _generatedLandHash->second;
 }
 
 bool LandSystem::LoadGodsRingMap()
