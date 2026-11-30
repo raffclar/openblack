@@ -29,8 +29,15 @@ constexpr std::array<Band, 5> k_TemperateForest {
     {{0, Surface::WetSand}, {8, Surface::LushGrass}, {95, Surface::Heather}, {130, Surface::Rock}, {185, Surface::Snow}}};
 constexpr std::array<Band, 4> k_DenseJungle {
     {{0, Surface::WetSand}, {8, Surface::JungleFloor}, {125, Surface::Rock}, {200, Surface::Snow}}};
-constexpr std::array<Band, 4> k_Desert {
-    {{0, Surface::Sand}, {10, Surface::DesertSand}, {115, Surface::Rock}, {205, Surface::Snow}}};
+// The desert: the dry country of Land 4. The main ground changes at the same altitudes as on that land: wet sand, sand
+// from 7, scrub from 27, heather from 78 and dark rock from 136. Thus the sand stays on the low ground near the sea, and
+// the dry plains and hills have scrub. The snow of the high mountains comes from the snow rule of the other biomes.
+constexpr std::array<Band, 6> k_Desert {{{0, Surface::WetSand},
+                                         {15, Surface::DesertSand},
+                                         {40, Surface::Scrub},
+                                         {91, Surface::Heather},
+                                         {149, Surface::DarkRock},
+                                         {205, Surface::Snow}}};
 constexpr std::array<Band, 4> k_Swamp {{{0, Surface::Mud}, {8, Surface::WetGrass}, {120, Surface::Rock}, {185, Surface::Snow}}};
 constexpr std::array<Band, 5> k_DeadWoods {
     {{0, Surface::WetSand}, {8, Surface::DryGrass}, {55, Surface::Scrub}, {125, Surface::DarkRock}, {195, Surface::Snow}}};

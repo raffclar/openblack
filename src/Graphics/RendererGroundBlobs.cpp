@@ -234,7 +234,7 @@ void Renderer::CollectGroundBlobs(DrawnEffects& effects, const DrawSceneDesc& de
 	// Every villager out of doors and out of the sea casts one from each foot, on the land beneath it; one too far away
 	// to be drawn a wider one from where it stands, as if the land there were flat
 	// A villager a script draws in high detail casts none: it lays its shadow on the land instead (GroundShadow)
-	const ecs::drawn_place::DrawnPlaces drawnPlaces(desc.entities);
+	const ecs::drawn_place::DrawnPlaces drawnPlaces(desc.entities, ecs::drawn_place::DrawnPlaces::ForManyThings {});
 	// A blob out of the view of the pass puts no pixel on the screen, so the function does not make it. Each foot is on
 	// the land, lifted, so the test uses a column from the lowest land to the highest land. The column is wider and taller
 	// than that by the largest distance from the point to a corner.

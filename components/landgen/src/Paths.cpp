@@ -30,14 +30,15 @@ constexpr float k_MetresPerCorner = 10.0f;
 /// The step along a segment of a path when the corners under it are found, in corners
 constexpr float k_DrawStep = 0.25f;
 
-/// The metres of each corner, the wander noise of each corner from 0 to 1, and the slope of the land at each corner on
-/// each axis (the rise over the run)
+/// The metres of each corner, the wander noise of each corner from 0 to 1, the slope of the land at each corner on each
+/// axis (the rise over the run), and the steep corners near the water
 struct Costs
 {
 	Grid<float> metres;
 	Grid<float> wander;
 	Grid<float> slopeX;
 	Grid<float> slopeZ;
+	Grid<uint8_t> steepShore;
 };
 
 Costs CostsOf(const Ground& ground, uint64_t seed, const Settings& settings)
@@ -46,7 +47,8 @@ Costs CostsOf(const Ground& ground, uint64_t seed, const Settings& settings)
 	Costs costs {.metres = Grid<float>(side, 0.0f),
 	             .wander = Grid<float>(side, 0.0f),
 	             .slopeX = Grid<float>(side, 0.0f),
-	             .slopeZ = Grid<float>(side, 0.0f)};
+	             .slopeZ = Grid<float>(side, 0.0f),
+	             .steepShore = Grid<uint8_t>(side, 0)};
 	const auto wanderSeed = StageSeed(seed, Stage::PathWander);
 	for (int x = 0; x < side; ++x)
 	{
@@ -69,6 +71,36 @@ Costs CostsOf(const Ground& ground, uint64_t seed, const Settings& settings)
 		{
 			costs.slopeX.At(x, z) = along(std::max(x - 1, 0), z, std::min(x + 1, side - 1), z);
 			costs.slopeZ.At(x, z) = along(x, std::max(z - 1, 0), x, std::min(z + 1, side - 1));
+		}
+	}
+	// Find each corner near the water that is steeper than the shore slope. The footpaths of the story lands near the water
+	// are on level ground.
+	if (settings.shoreCost > 0.0f)
+	{
+		const int reach = static_cast<int>(std::ceil(settings.shoreReach));
+		const float reachSquared = settings.shoreReach * settings.shoreReach;
+		const float steepSquared = settings.shoreSlope * settings.shoreSlope;
+		for (int x = 0; x < side; ++x)
+		{
+			for (int z = 0; z < side; ++z)
+			{
+				const float sx = costs.slopeX.At(x, z);
+				const float sz = costs.slopeZ.At(x, z);
+				if (ground.water.At(x, z) != 0 || (sx * sx) + (sz * sz) <= steepSquared)
+				{
+					continue;
+				}
+				bool near = false;
+				for (int dx = -reach; dx <= reach && !near; ++dx)
+				{
+					for (int dz = -reach; dz <= reach && !near; ++dz)
+					{
+						near = ground.water.Contains(x + dx, z + dz) && ground.water.At(x + dx, z + dz) != 0 &&
+						       static_cast<float>((dx * dx) + (dz * dz)) <= reachSquared;
+					}
+				}
+				costs.steepShore.At(x, z) = near ? 1 : 0;
+			}
 		}
 	}
 	return costs;
@@ -162,6 +194,10 @@ std::optional<std::vector<Point>> Search(const Ground& ground, const Costs& cost
 			if (ground.rivers.values[next] != 0)
 			{
 				step += settings.riverCost;
+			}
+			if (costs.steepShore.values[next] != 0)
+			{
+				step += settings.shoreCost;
 			}
 			if (laid.values[next] != 0)
 			{

@@ -90,6 +90,13 @@ struct Settings
 	float steepest {0.7f};
 	/// The cost of each step onto the bank of a river. A path crosses a river only where it must.
 	float riverCost {40.0f};
+	/// The cost of each step onto a corner near the water that is steeper than the shore slope. A path keeps to the level
+	/// ground next to a shore, as the footpaths of the story lands do. The footpaths of the eight story and skirmish lands
+	/// within 25 m of the water have a cross slope of 0.07 or less at the 95th percentile.
+	float shoreCost {200.0f};
+	/// The distance from the water, in corners, and the slope (the rise over the run) of a steep corner near the water
+	float shoreReach {2.5f};
+	float shoreSlope {0.25f};
 	/// The cost of a step grows by up to this share with a noise over the land, so that a path winds
 	float wander {2.5f};
 	/// The size of the bumps of that noise, in corners

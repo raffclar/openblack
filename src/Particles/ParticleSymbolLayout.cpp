@@ -102,6 +102,8 @@ uint32_t SymbolLayout::Add(const Effect::DrawWalk& walk, DrawPath path, const gl
 	if (_sprites.size() < _symbols.size())
 	{
 		_sprites.resize(_symbols.size());
+		_symbolSprites.resize(_symbols.size());
+		_symbolShaped.resize(_symbols.size());
 	}
 
 	// The box of the sprites, in the order of the sprites of the frame: the farthest corner of a sprite that faces the
@@ -140,6 +142,16 @@ const sprites::SpriteInstance& SymbolLayout::Sprite(uint32_t place) const
 	return _sprites[place / k_SpritesPerSymbol].instances.at(place % k_SpritesPerSymbol);
 }
 
+bool SymbolLayout::SymbolShaped(uint32_t place) const
+{
+	return (_symbolShaped[place / k_SpritesPerSymbol] & (1u << (place % k_SpritesPerSymbol))) != 0;
+}
+
+const sprites::SymbolSpriteInstance& SymbolLayout::SymbolSprite(uint32_t place) const
+{
+	return _symbolSprites[place / k_SpritesPerSymbol][place % k_SpritesPerSymbol];
+}
+
 void SymbolLayout::MakeSprites(uint32_t run)
 {
 	auto& found = _runs.at(run);
@@ -151,6 +163,16 @@ void SymbolLayout::MakeSprites(uint32_t run)
 	{
 		const auto& symbol = _symbols[i];
 		_sprites[i] = SymbolOf(symbol.atom, symbol.playerRgb, symbol.player, found.symbolsInARow);
+		uint8_t shaped = 0;
+		for (uint32_t k = 0; k < k_SpritesPerSymbol; ++k)
+		{
+			if (const auto compact = sprites::AsSymbolSprite(_sprites[i].instances.at(k)); compact.has_value())
+			{
+				_symbolSprites[i].at(k) = *compact;
+				shaped |= static_cast<uint8_t>(1u << k);
+			}
+		}
+		_symbolShaped[i] = shaped;
 	}
 	found.made = true;
 }
