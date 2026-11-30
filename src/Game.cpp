@@ -326,6 +326,7 @@ Game::Game(Arguments&& args) noexcept
     , _testbedWindow(!args.scenario.has_value() || !args.scenario->hideWindow)
 #endif
     , _requestScreenshot(args.requestScreenshot)
+    , _screenshotSeries(args.screenshotSeries)
     , _deviceRestoreFrame(args.deviceRestoreFrame)
     , _deviceLossFrame(args.deviceLossFrame)
     , _turnApiCheck(args.turnApiCheck)
@@ -1500,6 +1501,18 @@ bool Game::RunFrame() noexcept
 			if (_requestScreenshot->first <= _frameCount)
 			{
 				_requestScreenshot = std::nullopt;
+			}
+		}
+		// A series of pictures asks for its next picture when no other picture waits
+		if (_screenshotSeries.has_value() && !_requestScreenshot.has_value())
+		{
+			if (const auto next = screenshot_series::NextFrameAfter(*_screenshotSeries, _frameCount); next.has_value())
+			{
+				_requestScreenshot = std::make_pair(*next, screenshot_series::PathOf(*_screenshotSeries, *next));
+			}
+			else
+			{
+				_screenshotSeries.reset();
 			}
 		}
 
