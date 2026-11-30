@@ -1435,6 +1435,79 @@ TEST(LandgenGenerator, TheTempleStandsOnATopAboveTheFlatStart)
 	EXPECT_FLOAT_EQ(plain.At(20, 26), 40.0f);
 }
 
+TEST(LandgenGenerator, TheTopOfTheTempleHasAStepAtItsEdge)
+{
+	// Level ground at 40 altitude units. East of x 29, a hill is 1 m higher than the top of the temple. The flat start
+	// does not reach the hill. The top is a disc of radius 5 round the temple, 15 m above the flat ground of the start.
+	const auto curve = HeightCurve::WithTop(45.0f, 400.0f);
+	const StartSettings settings {.flatRadius = 4.0f,
+	                              .blendRadius = 6.0f,
+	                              .templeOffset = {.x = 2.0f, .z = 0.0f},
+	                              .topRiseMetres = 15.0f,
+	                              .topRadius = 5.0f,
+	                              .topSlope = 3.0f,
+	                              .topStepDownMetres = 3.35f,
+	                              .topStepUpMetres = 8.04f,
+	                              .curve = curve};
+	const float top = TempleTopOf(40.0f, settings);
+	const float hill = curve.AltitudeOf(curve.UnitsOf(top) + (1.0f / k_MetresPerUnit));
+	Grid<float> heights(48, 40.0f);
+	for (int x = 29; x < 48; ++x)
+	{
+		for (int z = 0; z < 48; ++z)
+		{
+			heights.At(x, z) = hill;
+		}
+	}
+	const StartArea start {.x = 24.0f, .z = 24.0f, .radius = settings.flatRadius};
+	auto flat = heights;
+	FlattenStartArea(flat, start, settings);
+	// Each corner next to the top is a full step lower or higher than the top. The hill side is higher.
+	const float topMetres = curve.MetresOf(top);
+	int higher = 0;
+	int lower = 0;
+	for (int x = 0; x < 48; ++x)
+	{
+		for (int z = 0; z < 48; ++z)
+		{
+			const float fromTemple = std::hypot(static_cast<float>(x) - 26.0f, static_cast<float>(z) - 24.0f);
+			const float metres = curve.MetresOf(flat.At(x, z)) - topMetres;
+			if (fromTemple <= settings.topRadius)
+			{
+				EXPECT_FLOAT_EQ(flat.At(x, z), top) << x << " " << z;
+			}
+			else if (fromTemple <= settings.topRadius + 1.0f)
+			{
+				if (metres > 0.0f)
+				{
+					EXPECT_GE(metres, settings.topStepUpMetres - 0.01f) << x << " " << z;
+					EXPECT_GE(x, 29) << x << " " << z;
+					++higher;
+				}
+				else
+				{
+					EXPECT_LE(metres, -settings.topStepDownMetres + 0.01f) << x << " " << z;
+					++lower;
+				}
+			}
+		}
+	}
+	EXPECT_GT(higher, 0);
+	EXPECT_GT(lower, 0);
+	// The count of the share sees the step at the edge
+	const TempleShareCount count(heights, curve, 3.0f);
+	float dry = 0.0f;
+	float below = 0.0f;
+	const auto templeUnits = static_cast<float>(curve.WholeUnitsOf(top));
+	for (const float height : flat.values)
+	{
+		const auto units = static_cast<float>(height <= curve.knee ? std::floor(height + 0.5f) : curve.WholeUnitsOf(height));
+		dry += 1.0f;
+		below += units < templeUnits ? 1.0f : 0.0f;
+	}
+	EXPECT_FLOAT_EQ(count.ShareAfterFlatten(heights, start, settings), below / dry);
+}
+
 TEST(LandgenGenerator, TheHeightOfAShareCountsOnlyTheDryLand)
 {
 	// Ten corners under the sea and the dry heights 4 to 13: the sea does not count in the share
@@ -1527,12 +1600,15 @@ TEST(LandgenGenerator, TheStartTestsTheSeaAtTheTemple)
 TEST(LandgenGenerator, TheTempleKeepsTheSeaDistanceOfTheTemplesOfTheStory)
 {
 	// The distance in metres from the temple of player one to the nearest corner at altitude 1 or lower, on the land at
-	// the end. The search counts the distance on the land after the flat start, so the distance is in the range.
+	// the end. The measure puts the temple on its nearest corner, and a place halfway between two corners goes to the
+	// even corner. The search counts the distance on the land after the flat start, so the distance is in the range.
 	const StartSettings start;
 	for (const uint64_t seed : {77u, 99u})
 	{
 		const auto land = Generate(SmallSettings(seed));
 		const auto& units = land.heightUnits;
+		const float templeX = std::nearbyint(land.settlement.citadelX / 10.0f) * 10.0f;
+		const float templeZ = std::nearbyint(land.settlement.citadelZ / 10.0f) * 10.0f;
 		float nearest = std::numeric_limits<float>::max();
 		for (int x = 0; x < units.side; ++x)
 		{
@@ -1540,8 +1616,8 @@ TEST(LandgenGenerator, TheTempleKeepsTheSeaDistanceOfTheTemplesOfTheStory)
 			{
 				if (units.At(x, z) <= 1)
 				{
-					const float dx = (static_cast<float>(x) * 10.0f) - land.settlement.citadelX;
-					const float dz = (static_cast<float>(z) * 10.0f) - land.settlement.citadelZ;
+					const float dx = (static_cast<float>(x) * 10.0f) - templeX;
+					const float dz = (static_cast<float>(z) * 10.0f) - templeZ;
 					nearest = std::min(nearest, std::sqrt((dx * dx) + (dz * dz)));
 				}
 			}

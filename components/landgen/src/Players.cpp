@@ -223,7 +223,7 @@ std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& s
 		for (int z = reach; z < side - reach; z += step)
 		{
 			const float height = heights.At(x, z);
-			const auto seaPlayers = seaPlayersAt(x, z);
+			auto seaPlayers = seaPlayersAt(x, z);
 			if (seaPlayers == 0 || riverDistance.At(x, z) < ground.riverDistance)
 			{
 				continue;
@@ -236,6 +236,20 @@ std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& s
 			if (ground.templeShare && !ground.templeShare(x, z))
 			{
 				continue;
+			}
+			if (ground.templeSea)
+			{
+				for (size_t player = 0; player < ground.templeOffsets.size(); ++player)
+				{
+					if ((seaPlayers & (1u << player)) != 0 && !ground.templeSea(x, z, player))
+					{
+						seaPlayers &= ~(1u << player);
+					}
+				}
+				if (seaPlayers == 0)
+				{
+					continue;
+				}
 			}
 			const auto fx = static_cast<float>(x);
 			const auto fz = static_cast<float>(z);
