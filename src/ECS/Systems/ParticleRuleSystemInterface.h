@@ -125,13 +125,16 @@ public:
 	/// Steps an effect that is stepped as it is drawn, by the frame's game time, rather than each turn; false once it has
 	/// gone
 	virtual bool ProcessByFrame(EffectId /*id*/, float /*seconds*/) { return false; }
-	/// The count of the levels of PrefetchStep
-	static constexpr size_t k_PrefetchLevels = 8;
-	/// Asks the processor for one level of the memory that the next step of each effect reads first (see
-	/// particles::Effect::PrefetchStep): the first effect gets this level, the second effect the level before it, and so
-	/// on. An effect that is not running is not asked. It changes no value. Use it before ProcessByFrame of effects with
-	/// few atoms.
-	virtual void PrefetchSteps(std::span<const EffectId> /*effects*/, size_t /*firstLevel*/) const {}
+	/// Steps by the frame each effect of the list that runs, in the order of the list. The results are the same as the
+	/// results of ProcessByFrame of each effect in turn. While an effect takes its step, the memory of the next effects
+	/// comes in. Use it for many effects with few atoms.
+	virtual void ProcessManyByFrame(std::span<const EffectId> effects, float seconds)
+	{
+		for (const auto effect : effects)
+		{
+			ProcessByFrame(effect, seconds);
+		}
+	}
 	/// An effect that only ProcessByFrame steps, never the turn, as the draw of its thing moves it on. Its random numbers
 	/// are only this computer's.
 	virtual EffectId StartByFrame(ParticleType type, glm::vec3 origin, float magnitude)

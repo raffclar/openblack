@@ -118,6 +118,41 @@ TEST(TownCentreLinks, FindTheSameTotemsAndTownsAsAWalkForEachCentre)
 	}
 }
 
+// A refresh of the same links, after the registry changes, finds the links of the registry as it is now
+TEST(TownCentreLinks, ARefreshFindsTheSameLinksAsANewFind)
+{
+	ecs::Registry registry;
+	const auto centres = Fill(registry, 0, 20);
+	auto links = Links::Of(registry);
+	// The first totem of each centre and the last town of each number go
+	for (const auto centre : centres)
+	{
+		const auto totem = links.TotemOf(centre);
+		if (totem != entt::null)
+		{
+			registry.Remove<VillageTotem>(totem);
+		}
+	}
+	for (uint32_t townId = 0; townId < 4; ++townId)
+	{
+		const auto town = links.TownOf(townId);
+		if (town != entt::null)
+		{
+			registry.Remove<TownImpression>(town);
+		}
+	}
+	links.Refresh(registry);
+	for (const auto centre : centres)
+	{
+		EXPECT_EQ(links.TotemOf(centre), TotemByWalk(registry, centre));
+	}
+	for (uint32_t townId = 0; townId < 5; ++townId)
+	{
+		EXPECT_EQ(links.TownOf(townId), TownByWalk(registry, townId));
+	}
+	EXPECT_EQ(links.TotemOf(entt::null), TotemByWalk(registry, entt::null));
+}
+
 TEST(TownCentreLinks, AnEmptyRegistryHasNoLinks)
 {
 	ecs::Registry registry;
