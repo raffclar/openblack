@@ -912,11 +912,16 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			facesKept.push_back({.x = firstTowns[i].x, .z = firstTowns[i].z, .radius = settings.sites.flatRadius});
 		}
 	}
-	cliffs::LimitFaces(heights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values,
-	                   CircleMask(side, facesKept).values);
+	const auto limitFaces = [&](Grid<float> from) {
+		cliffs::LimitFaces(from, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values,
+		                   CircleMask(side, facesKept).values);
+		return from;
+	};
+	auto limited = limitFaces(heights);
 	// On a land for more than one player, the flat ground of a start on a high step can stand above a cliff all round. The
-	// ground round such a start, or round its town, then slopes back to the land over a wider ring, and the cliff faces
-	// get their limit again. The other flat ground of the towns and the streams do not change.
+	// lower ground round such a start, or round its town, then rises to the start over a wider ring before the limit of
+	// the cliff faces. The higher ground, the other flat ground of the towns and the streams do not change. The limit
+	// works on the ground before it each time, because a second limit of a summit cone makes pits in the cone.
 	if (starts.size() > 1)
 	{
 		const auto unchanged = Mask(side, [&, kept = CircleMask(side, keptGround)](size_t i) {
@@ -924,7 +929,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		});
 		for (int widening = 1; widening <= k_MostRimWidenings; ++widening)
 		{
-			const auto cut = CutOffStarts(heights, land.heightCurve, settings.paths, starts, firstTowns);
+			const auto cut = CutOffStarts(limited, land.heightCurve, settings.paths, starts, firstTowns);
 			if (cut.empty())
 			{
 				break;
@@ -933,12 +938,14 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			wider.blendRadius += k_RimWidening * static_cast<float>(widening);
 			for (const auto player : cut)
 			{
-				FlattenStartArea(heights, starts[player], wider, unchanged.values);
+				FlattenCorners(heights, starts[player], wider, unchanged.values, [&heights](size_t corner, float height) {
+					heights.values[corner] = std::max(heights.values[corner], height);
+				});
 			}
-			cliffs::LimitFaces(heights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values,
-			                   CircleMask(side, facesKept).values);
+			limited = limitFaces(heights);
 		}
 	}
+	heights = std::move(limited);
 	// The flat ground of the starts and the towns and the limit of the cliff faces can close more basins. The basins of a
 	// land stay at the most that a land of the story has before the lakes fill them.
 	static_cast<void>(hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings)));
