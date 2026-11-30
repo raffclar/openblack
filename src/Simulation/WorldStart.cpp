@@ -865,8 +865,10 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	view.StartupStep("level list");
 	// Load all sound packs in the Audio directory
 	auto& audioManager = Locator::sounds::value();
+	const bool playsSamples = view.PlaysSoundSamples();
 	fileSystem.Iterate(
-	    fileSystem.GetPath<Path::Audio>(), true, [&audioManager, &soundManager, &fileSystem](const std::filesystem::path& f) {
+	    fileSystem.GetPath<Path::Audio>(), true,
+	    [&audioManager, &soundManager, &fileSystem, playsSamples](const std::filesystem::path& f) {
 		    if (f.extension() != ".sad")
 		    {
 			    return;
@@ -917,6 +919,8 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		    {
 			    audioManager.CreateSoundGroup(groupName);
 			    const bool decodeAhead = std::ranges::find(k_DecodedAheadBanks, groupName) != k_DecodedAheadBanks.end();
+			    using BankSample = resources::SoundLoader::BankSample;
+			    const auto keep = !playsSamples ? BankSample::Length : (decodeAhead ? BankSample::Decoded : BankSample::Bytes);
 			    const bool held = k_HoldsSpeciesVoiceBanks && creature_audio::IsSpeciesVoiceBank(groupName);
 			    for (const auto& audioHeader : audioHeaders)
 			    {
@@ -933,7 +937,7 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 				    const entt::id_type id = entt::hashed_string(stringId.c_str());
 				    SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Registering sound {}: {}", stringId, audioHeader.name.data());
 				    soundManager.RegisterLoad(id, audioHeader.size, resources::SoundLoader::FromBankFileTag {}, f,
-				                              waveData->offset, audioHeader, decodeAhead);
+				                              waveData->offset, audioHeader, keep);
 				    if (held)
 				    {
 					    soundManager.Hold(id);

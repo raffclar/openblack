@@ -90,6 +90,11 @@ struct WorldFile
 };
 
 [[nodiscard]] std::vector<uint8_t> Write(const WorldFile& file);
+/// The bytes of Write in parts, for a writer that does not keep the whole file in memory. The file is the head, then for
+/// each chunk the head of the chunk and the bytes of the chunk.
+[[nodiscard]] std::vector<uint8_t> WriteHead(uint32_t version, uint32_t attempts, uint32_t chunkCount);
+/// The bytes before the bytes of a chunk: the tag and the size of the chunk
+[[nodiscard]] std::vector<uint8_t> WriteChunkHead(const Chunk& chunk);
 /// Reads the file, or nothing when it is not a world file or a block goes past the end
 [[nodiscard]] std::optional<WorldFile> ReadWorldFile(std::span<const uint8_t> bytes);
 /// The count of the loads that did not end, from the bytes of a file; none when the bytes are not a world file. A file of

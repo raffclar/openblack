@@ -355,6 +355,7 @@ public:
 	/// The parts of the start of the world that the view of the player does
 	void StartupStep(std::string_view step) override;
 	[[nodiscard]] const gui::TextDatabase* MakeInterface() override;
+	[[nodiscard]] bool PlaysSoundSamples() const override { return true; }
 	void StartPlayView() override;
 	void BeforeFirstFrame(bool continued) override;
 	/// What the steps of one frame share
