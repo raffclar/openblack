@@ -156,8 +156,6 @@ struct Planting
 	bool jungle;
 	/// The main kinds of the stands
 	std::span<const Choice> mains;
-	/// The chance of a dead tree that lies on the ground at a point of its grid
-	float deadChance;
 	/// The clumps of rocks that start in each square kilometre of open ground. More clumps start near the trees.
 	float rockClumps;
 	/// The stone of the rocks: limestone, sandstone on dry ground and volcanic stone in the dead woods
@@ -202,7 +200,6 @@ Planting PlantingOf(Biome biome)
 		        .woods = false,
 		        .jungle = false,
 		        .mains = k_BeachTrees,
-		        .deadChance = 0.0f,
 		        .rockClumps = 4.0f,
 		        .stone = Stone::Limestone};
 	case Biome::Grassland:
@@ -210,7 +207,6 @@ Planting PlantingOf(Biome biome)
 		        .woods = true,
 		        .jungle = false,
 		        .mains = k_GrasslandTrees,
-		        .deadChance = 0.0f,
 		        .rockClumps = 8.0f,
 		        .stone = Stone::Limestone};
 	case Biome::TemperateForest:
@@ -218,7 +214,6 @@ Planting PlantingOf(Biome biome)
 		        .woods = true,
 		        .jungle = false,
 		        .mains = k_ForestTrees,
-		        .deadChance = 0.0f,
 		        .rockClumps = 8.0f,
 		        .stone = Stone::Limestone};
 	case Biome::DenseJungle:
@@ -226,7 +221,6 @@ Planting PlantingOf(Biome biome)
 		        .woods = true,
 		        .jungle = true,
 		        .mains = k_JungleTrees,
-		        .deadChance = 0.0f,
 		        .rockClumps = 6.0f,
 		        .stone = Stone::Limestone};
 	case Biome::Desert:
@@ -234,7 +228,6 @@ Planting PlantingOf(Biome biome)
 		        .woods = false,
 		        .jungle = false,
 		        .mains = k_DesertTrees,
-		        .deadChance = 0.0f,
 		        .rockClumps = 30.0f,
 		        .stone = Stone::Sandstone};
 	case Biome::Swamp:
@@ -242,7 +235,6 @@ Planting PlantingOf(Biome biome)
 		        .woods = true,
 		        .jungle = false,
 		        .mains = k_SwampTrees,
-		        .deadChance = 0.01f,
 		        .rockClumps = 3.0f,
 		        .stone = Stone::Limestone};
 	case Biome::DeadWoods:
@@ -250,7 +242,6 @@ Planting PlantingOf(Biome biome)
 		        .woods = false,
 		        .jungle = false,
 		        .mains = k_DeadTrees,
-		        .deadChance = 0.08f,
 		        .rockClumps = 20.0f,
 		        .stone = Stone::Volcanic};
 	case Biome::NordicWastes:
@@ -258,7 +249,6 @@ Planting PlantingOf(Biome biome)
 		        .woods = true,
 		        .jungle = false,
 		        .mains = k_NordicTrees,
-		        .deadChance = 0.0f,
 		        .rockClumps = 15.0f,
 		        .stone = Stone::Limestone};
 	case Biome::Alpine:
@@ -266,20 +256,13 @@ Planting PlantingOf(Biome biome)
 		        .woods = true,
 		        .jungle = false,
 		        .mains = k_AlpineTrees,
-		        .deadChance = 0.0f,
 		        .rockClumps = 20.0f,
 		        .stone = Stone::Limestone};
 	case Biome::Sea:
 	case Biome::_Count:
 		break;
 	}
-	return {.stands = 0.0f,
-	        .woods = false,
-	        .jungle = false,
-	        .mains = {},
-	        .deadChance = 0.0f,
-	        .rockClumps = 0.0f,
-	        .stone = Stone::Limestone};
+	return {.stands = 0.0f, .woods = false, .jungle = false, .mains = {}, .rockClumps = 0.0f, .stone = Stone::Limestone};
 }
 
 /// On the lands of the story, a group of 21 trees or more is looser than a small group of its kind. The stands of 21 trees
@@ -615,23 +598,6 @@ std::optional<Tree> PickTree(std::span<const Choice> trees, Random& random, Weig
 	return std::nullopt;
 }
 
-/// The largest difference of height between a corner and the four corners next to it, in height units of 0.67 m. On the
-/// lands of the story, one height unit is one altitude unit.
-float SlopeAt(const Grid<float>& heights, const HeightCurve& curve, int x, int z)
-{
-	float steepest = 0.0f;
-	for (size_t i = 0; i < 4; ++i)
-	{
-		const int nx = x + k_Neighbours[i].dx;
-		const int nz = z + k_Neighbours[i].dz;
-		if (heights.Contains(nx, nz))
-		{
-			steepest = std::max(steepest, std::fabs(curve.UnitsOf(heights.At(x, z)) - curve.UnitsOf(heights.At(nx, nz))));
-		}
-	}
-	return steepest;
-}
-
 /// The slope of the ground at a corner as the rise for each metre, from the differences across the corner. The measure
 /// of the lands of the story uses the same differences. The rise is in the metres of the curve.
 float GradientAt(const Grid<float>& heights, const HeightCurve& curve, int x, int z)
@@ -913,8 +879,6 @@ constexpr float k_RockWoodsFactor = 15.0f;
 /// No two rocks of the story lie nearer than this, in metres, and no rock lies nearer to a tree than the second value
 constexpr float k_RockGap = 1.2f;
 constexpr float k_RockTreeGap = 1.0f;
-/// No dead tree lies on a slope steeper than this, in height units of 0.67 m for each corner
-constexpr float k_DeadTreeSlope = 16.0f;
 /// The rise for each metre at the slopes of 10 and 20 degrees, and the height of the high ground in metres
 constexpr float k_TenDegrees = 0.1763f;
 constexpr float k_TwentyDegrees = 0.3640f;
@@ -1081,13 +1045,6 @@ public:
 	{
 		const auto [cx, cz] = CornerOf(x, z);
 		return _ground.biomes.At(cx, cz);
-	}
-
-	/// The largest difference of height to a corner next to the place, in height units of 0.67 m
-	[[nodiscard]] float SlopeUnitsAt(float x, float z) const
-	{
-		const auto [cx, cz] = CornerOf(x, z);
-		return SlopeAt(_ground.heights, _ground.curve, cx, cz);
 	}
 
 	/// A big forest keeps the trees and the rocks out of the ground under its canopy. Its place is in corners.
@@ -1579,38 +1536,6 @@ void PlaceStands(const Placement& placement, uint64_t seed, const Settings& sett
 			if (!wood.empty())
 			{
 				GrowWood(placement, planting, WoodSize(woodRoll), random, std::move(wood), planted);
-			}
-		}
-	}
-}
-
-void PlaceDeadTrees(const Placement& placement, uint64_t seed, const Settings& settings, std::vector<Feature>& placed)
-{
-	const auto pointSeed = StageSeed(seed, Stage::DeadTrees);
-	const int points = static_cast<int>(static_cast<float>(placement.Side() - 1) / settings.spacing);
-	for (int i = 0; i < points; ++i)
-	{
-		for (int j = 0; j < points; ++j)
-		{
-			auto random = RandomAt(pointSeed, i, j);
-			const float x = (static_cast<float>(i) + random.NextUnit()) * settings.spacing;
-			const float z = (static_cast<float>(j) + random.NextUnit()) * settings.spacing;
-			const float roll = random.NextUnit();
-			const float angle = random.NextUnit() * k_FullTurn;
-			const float size = random.NextRange(0.8f, 1.05f);
-			if (!placement.Free(x, z) || placement.SlopeUnitsAt(x, z) > k_DeadTreeSlope)
-			{
-				continue;
-			}
-			if (roll < PlantingOf(placement.BiomeAt(x, z)).deadChance)
-			{
-				placed.push_back({.kind = Kind::Static,
-				                  .type = k_DeadTreeStatic,
-				                  .x = x * k_MetresPerCorner,
-				                  .z = z * k_MetresPerCorner,
-				                  .angle = angle,
-				                  .size = size,
-				                  .maxSize = size});
 			}
 		}
 	}
@@ -2176,7 +2101,6 @@ std::vector<Feature> features::Place(const Ground& ground, uint64_t seed, const 
 	PlaceStoneRing(rocks, seed, placed);
 	PlaceRockClumps(rocks, seed, settings, placed);
 	PlaceSeaStacks(placement, seed, settings, placed);
-	PlaceDeadTrees(placement, seed, settings, placed);
 
 	// Too many features: keep an even share of them all over the land
 	if (placed.size() > settings.most)

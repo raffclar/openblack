@@ -123,9 +123,6 @@ struct Feature
 
 struct Settings
 {
-	/// The distance between the points where a dead tree can be, in corners. Each point moves by a random amount inside
-	/// its square.
-	float spacing {2.0f};
 	/// The distance between the points where a clump of rocks can start, in corners
 	float rockSpacing {4.0f};
 	/// The distance between the points where a group of pillars on the beach can start, in corners
@@ -270,7 +267,7 @@ enum class RockClass : uint8_t
 ///   its own number of stands, and the stands have the sizes and the spread of the groups on the lands of the story.
 /// - The rocks lie in clumps. Each rock takes the scale, the lean and the height of a rock of the story.
 /// - One ring of eight rocks stands on flat ground, and groups of spiky pillars stand on the beaches.
-/// - The dead trees lie at the points of a grid, by the chances of the biome.
+/// - No dead tree lies on the ground of a biome. No land of the story has the dead tree of the statics.
 ///
 /// A point draws its random numbers from its own place, so a change elsewhere does not move it. Nothing stands in
 /// water, on a river or in a clearing.
