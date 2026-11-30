@@ -57,6 +57,9 @@ enum class Drawer : uint8_t
 	FireBalls,
 	/// The shells of light that the effects lay over objects, the newest first, after the rings of the arenas
 	VolumeGlows,
+	/// The miracle in the hand. The game adds the hand to its sort after the land, the fight sparkles and the leashes, and
+	/// before the liquids. The hand draws the miracle at once, just after the model of the hand.
+	HeldMiracle,
 };
 
 /// The turn of a drawer in its step of the game's frame, the first turn first
@@ -70,32 +73,34 @@ enum class Drawer : uint8_t
 		return 1;
 	case Drawer::FightMarks:
 		return 2;
-	case Drawer::Liquids:
+	case Drawer::HeldMiracle:
 		return 3;
-	case Drawer::Arenas:
+	case Drawer::Liquids:
 		return 4;
-	case Drawer::VolumeGlows:
+	case Drawer::Arenas:
 		return 5;
-	case Drawer::Hand:
+	case Drawer::VolumeGlows:
 		return 6;
-	case Drawer::LightSheets:
+	case Drawer::Hand:
 		return 7;
-	case Drawer::WorshipSites:
+	case Drawer::LightSheets:
 		return 8;
-	case Drawer::Shields:
+	case Drawer::WorshipSites:
 		return 9;
-	case Drawer::FireBalls:
+	case Drawer::Shields:
 		return 10;
-	case Drawer::Spells:
+	case Drawer::FireBalls:
 		return 11;
-	case Drawer::Containers:
+	case Drawer::Spells:
 		return 12;
-	case Drawer::Players:
+	case Drawer::Containers:
 		return 13;
-	case Drawer::Others:
+	case Drawer::Players:
 		return 14;
+	case Drawer::Others:
+		return 15;
 	}
-	return 14;
+	return 15;
 }
 
 /// The lasting effects of the hand and the interface, in the order that the game draws them
@@ -143,7 +148,8 @@ struct DrawnBy
 	Drawer drawer {Drawer::Others};
 	/// The place of the effect among the effects of its drawer: a HandSlot for the hand, a SheetList for a sheet of
 	/// light, the player and the place round the temple for a worship site (see WorshipSiteEffect), and the place of the
-	/// effect in its object or its miracle for an object or a miracle (its own effect is 0)
+	/// effect in its object or its miracle for an object or a miracle (its own effect is 0, and k_BeforeOwnEffect comes
+	/// before it)
 	uint32_t slot {0};
 	/// The object of the land's draw list that draws the effect
 	entt::entity object {entt::null};
@@ -155,6 +161,8 @@ struct DrawnBy
 
 /// The bits of the place of an effect in its object or its miracle, under the place of the object or the miracle
 constexpr uint32_t k_SlotBits = 4;
+/// The slot of an effect that a miracle draws before its own effect, as the flying flock draws the trail of the hand
+constexpr uint32_t k_BeforeOwnEffect = (1u << k_SlotBits) - 1;
 /// The place in the land's draw list of an object that the list does not hold. Its effects come after those of the listed
 /// objects.
 constexpr uint32_t k_NotListed = std::numeric_limits<uint32_t>::max() >> k_SlotBits;

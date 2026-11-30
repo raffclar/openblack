@@ -224,12 +224,14 @@ void VortexSystem::StartEffects(entt::entity entity, Vortex& vortex)
 	};
 	// The swirl is drawn before the land, which covers it but where the vortex opens its hole
 	vortex.beforeLandEffect = startHere(info->particleTypePreLandscape, onGround, true, particles::draw::DrawPath::BeforeLand);
-	// The vortex draws two effects at its place in the land's draw list: the effect that draws things in itself, then the
-	// effect over the land
+	// The vortex draws three effects at its place in the land's draw list: the effect that draws things in itself, the
+	// effect over the land, then the glow of its light map
 	auto afterMover = particles::draw::ObjectEffect(entity);
 	afterMover.slot = 1;
 	vortex.afterLandEffect = startHere(info->particleTypePostLandscape, vortex.centre, true, std::nullopt, afterMover);
-	vortex.lightMapEffect = startHere(info->particleTypeLightMap, vortex.centre, false, std::nullopt);
+	auto glow = particles::draw::ObjectEffect(entity);
+	glow.slot = 2;
+	vortex.lightMapEffect = startHere(info->particleTypeLightMap, vortex.centre, false, std::nullopt, glow);
 }
 
 void VortexSystem::DeleteEffects(const Vortex& vortex)
