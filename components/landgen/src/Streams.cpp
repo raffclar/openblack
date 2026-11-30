@@ -378,9 +378,13 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			{
 				const auto from = LinePoint(kept, i - 1, heights.side);
 				const auto to = LinePoint(kept, i, heights.side);
-				metres += std::hypot(to.x - from.x, to.z - from.z) * k_MetresPerCorner;
+				const float dx = to.x - from.x;
+				const float dz = to.z - from.z;
+				metres += std::sqrt((dx * dx) + (dz * dz)) * k_MetresPerCorner;
 				const auto movedTo = StreamPoint(kept, i, heights.side, pointSeed, settings.wander);
-				wound += std::hypot(movedTo.x - movedFrom.x, movedTo.z - movedFrom.z);
+				const float mx = movedTo.x - movedFrom.x;
+				const float mz = movedTo.z - movedFrom.z;
+				wound += std::sqrt((mx * mx) + (mz * mz));
 				movedFrom = movedTo;
 				const float ground = drawnMetres(corners[i]);
 				lowest = std::min(lowest, ground);
@@ -390,7 +394,9 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			{
 				continue;
 			}
-			const float straight = std::hypot(movedFrom.x - first.x, movedFrom.z - first.z);
+			const float sx = movedFrom.x - first.x;
+			const float sz = movedFrom.z - first.z;
+			const float straight = std::sqrt((sx * sx) + (sz * sz));
 			const float winding = straight > 0.0f ? wound / straight : 1.0f;
 			const float source = drawnMetres(corners.front());
 			const float slope = (drawnMetres(corners.front()) - drawnMetres(corners[length - 1])) / metres * 100.0f;

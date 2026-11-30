@@ -180,6 +180,10 @@ struct DrawnEffects
 	/// others keep their memory for the next frames.
 	std::vector<TownBelief> townBeliefs;
 	size_t townBeliefCount {0};
+	/// The village centres with an effect of symbols of belief, and the number of each effect, in the order of the walk.
+	/// The lists keep their memory for the next frames.
+	std::vector<entt::entity> townBeliefCentres;
+	std::vector<uint32_t> townBeliefEffects;
 	/// The symbols of belief of the centres whose effects draw only symbols, all in one layout, with all their sprites
 	particles::draw::SymbolLayout townBeliefSymbols;
 	/// The blobs of shadow under the feet of the villagers and of the animals, for the main view

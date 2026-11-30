@@ -13,6 +13,7 @@
 #include <cstdint>
 
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
@@ -59,6 +60,10 @@ public:
 	virtual std::optional<uint32_t> CollectEffectSymbols(EffectId id, float turnFraction,
 	                                                     particles::draw::SymbolLayout& symbols,
 	                                                     particles::draw::Frame& frame) const = 0;
+	/// Walks the effects of the ids before the calls of CollectEffectSymbols for them, so that the worker threads can share
+	/// the walks. Then call CollectEffectSymbols for the same ids, in the same order and with the same fraction, before
+	/// the effects step. A call for another id walks its effect as before.
+	virtual void WalkAhead(std::span<const EffectId> /*ids*/, float /*turnFraction*/) const {}
 	[[nodiscard]] virtual DrawStats GetDrawStats() const = 0;
 };
 
