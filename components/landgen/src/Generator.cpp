@@ -162,8 +162,7 @@ HighLakeGround FormHighLakes(Grid<float>& units, const Settings& settings, std::
 			units.values[i] = whole(units.values[i]);
 		}
 	}
-	ground.steps = lakeshore::ShoreSteps(units, ground.lakes, flat,
-	                                     {.freeboard = settings.highLakes.freeboard, .rise = settings.shelf.cliffRise});
+	ground.steps = lakeshore::ShoreSteps(units, ground.lakes, flat, {.freeboard = settings.highLakes.freeboard});
 	for (const auto corner : ground.steps)
 	{
 		units.values[corner] = whole(units.values[corner]);
@@ -514,7 +513,11 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		keepFromHollows.push_back({.x = start.x, .z = start.z, .radius = hollowGap});
 	}
 	// A land holds no more lakes on the hills than a land of the story does. The count includes the lakes that the
-	// basins of the land hold already, so the hollows only add lakes to a land that has too few.
+	// basins of the land hold already, so the hollows only add lakes to a land that has too few. A basin whose rim is a
+	// wall stays dry, but it is a basin on the hills all the same, so the count includes it.
+	auto hillSettings = settings;
+	hillSettings.highLakes.highestRim = 0.0f;
+	hillSettings.highLakes.steepestRim = 0.0f;
 	std::vector<lakes::Keep> hillDry;
 	hillDry.reserve(starts.size() * 2);
 	for (size_t i = 0; i < starts.size(); ++i)
@@ -531,7 +534,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		hillUnits.values[i] = static_cast<float>(WholeUnitsOfHeight(hillView.values[i], land.heightCurve));
 	}
 	const auto hillLakes =
-	    std::ranges::count_if(FormHighLakes(hillUnits, settings, hillDry, keepStarts).lakes, [&](const auto& lake) {
+	    std::ranges::count_if(FormHighLakes(hillUnits, hillSettings, hillDry, keepStarts).lakes, [&](const auto& lake) {
 		    return land.heightCurve.AltitudeOf(lake.level) >= settings.hillHollows.lowest;
 	    });
 	auto hollowSettings = settings.hillHollows;

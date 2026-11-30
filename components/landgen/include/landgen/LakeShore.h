@@ -65,15 +65,19 @@ struct StepSettings
 {
 	/// The shore of a lake is this far over its level, as the lakes give it
 	float freeboard {0.25f};
-	/// The steepest rise of the ground behind the shore steps, in altitude units for each corner, as the sea cliffs
-	float rise {28.0f};
+	/// The steepest face from the ground near the water to the ground behind it, in height units for each corner. It is
+	/// the steepest such face round the lakes of the eight vanilla lands (139 altitude units, 9.3 m for each metre, on the
+	/// land for two gods). Zero or less gives no limit.
+	float steepest {139.0f};
 };
 
 /// Gives each lake the shore steps of the sea, measured from the shore of the lake. The rule lowers the ground near the
 /// water and does not lift it:
 /// - The first three corners from the water are at the height of the shore. The game draws them flush with the water.
 /// - The fourth corner is one altitude over the shore, as the first ground above the sea.
-/// - Behind the steps, the ground rises by the rise of the settings for each corner at most.
+/// - Behind the steps, a corner goes down only when its face to a lower corner is steeper than the steepest face of the
+///   settings. Round the lakes of the vanilla lands, the ground behind the fourth corner rises as the land does, often in a
+///   steep wall.
 /// No corner of a lake changes, and no corner goes under the shore of a lake that is near it. Thus no lake spills over.
 /// The ground in the places to keep (for example the flat ground of the towns) does not change.
 /// The result is the list of the corners that went down.
