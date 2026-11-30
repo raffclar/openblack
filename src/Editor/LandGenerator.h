@@ -32,6 +32,10 @@ namespace openblack::editor::land_generator
 /// loads stops the generator.
 [[nodiscard]] bool IsOn(const Session& session, std::string_view landPath, bool asksServer);
 
+/// The count of players of a generated land in a network game. The land has a start area for each god slot of a human
+/// in the room, up to the most players that the generator makes. A larger chosen count stays.
+[[nodiscard]] int32_t NetworkPlayers(int32_t chosen, std::span<const uint8_t> humanSlots, int32_t most);
+
 /// A seed for a new land, from the random device of the computer. Only the editor uses it, before a land loads.
 [[nodiscard]] uint64_t RandomSeed();
 

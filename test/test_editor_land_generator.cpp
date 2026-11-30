@@ -59,6 +59,19 @@ TEST(EditorLandGenerator, InANetworkGameTheGeneratorIsOnWithAGeneratedLandAndNoS
 	EXPECT_FALSE(land_generator::IsOn(session, "testbed", true));
 }
 
+TEST(EditorLandGenerator, InANetworkGameEachHumanOfTheRoomGetsAStartArea)
+{
+	constexpr int32_t k_Most = 4;
+	// Two humans in the slots 0 and 1 need a land for two players
+	EXPECT_EQ(land_generator::NetworkPlayers(1, std::vector<uint8_t> {0, 1}, k_Most), 2);
+	// A human in slot 2 needs the third start area
+	EXPECT_EQ(land_generator::NetworkPlayers(1, std::vector<uint8_t> {0, 2}, k_Most), 3);
+	// A larger chosen count stays, and the count never goes above the most players of the generator
+	EXPECT_EQ(land_generator::NetworkPlayers(3, std::vector<uint8_t> {0}, k_Most), 3);
+	EXPECT_EQ(land_generator::NetworkPlayers(1, std::vector<uint8_t> {0, 6}, k_Most), k_Most);
+	EXPECT_EQ(land_generator::NetworkPlayers(2, std::vector<uint8_t> {}, k_Most), 2);
+}
+
 TEST(EditorLandGenerator, TheSaveHasANameThatTheSaveGameRoomKeeps)
 {
 	// The save game room keeps 31 characters of a name and its end mark

@@ -10,6 +10,7 @@
 #include "LandGenerator.h"
 
 #include <algorithm>
+#include <iterator>
 #include <random>
 #include <vector>
 
@@ -22,6 +23,7 @@
 #include "ECS/Systems/NetworkGameSystemInterface.h"
 #include "ECS/Systems/SaveGameSystemInterface.h"
 #include "Locator.h"
+#include "Online/NetworkSession.h"
 
 using namespace openblack;
 using namespace openblack::editor;
@@ -70,6 +72,16 @@ std::optional<uint32_t> land_generator::FreeSlot(std::span<const uint32_t> usedS
 bool land_generator::IsOn(const Session& session, std::string_view landPath, bool asksServer)
 {
 	return (asksServer || session.returnSlot.has_value()) && generated_land::ChoicesOf(landPath).has_value();
+}
+
+int32_t land_generator::NetworkPlayers(int32_t chosen, std::span<const uint8_t> humanSlots, int32_t most)
+{
+	int32_t needed = chosen;
+	for (const auto slot : humanSlots)
+	{
+		needed = std::max(needed, static_cast<int32_t>(slot) + 1);
+	}
+	return std::min(needed, std::max(chosen, most));
 }
 
 uint64_t land_generator::RandomSeed()
@@ -129,6 +141,16 @@ bool land_generator::Generate(Session& session)
 	session.choices = generated_land::Clamped(session.choices);
 	if (act == developer_tools::LandGeneratorTab::AsksServer)
 	{
+		// Each human of the room gets a start area with a temple and a town
+		const auto* network = Locator::networkGame::has_value() ? Locator::networkGame::value().Session() : nullptr;
+		if (network != nullptr && network->GetStart().has_value())
+		{
+			std::vector<uint8_t> slots;
+			std::ranges::transform(network->GetStart()->gods, std::back_inserter(slots), &game_socket::God::slot);
+			const auto players = std::ranges::find(generated_land::ChoiceRanges(), &generated_land::Choices::players,
+			                                       &generated_land::ChoiceRange::member);
+			session.choices.players = NetworkPlayers(session.choices.players, slots, players->highest);
+		}
 		return AskServer(session, {.land = generated_land::PathOf(session.choices)},
 		                 fmt::format("the land of seed {}", session.choices.seed));
 	}
