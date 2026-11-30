@@ -1572,7 +1572,8 @@ Pass FindPass(const Grid<float>& heights, const WaterBodies& bodies, uint32_t id
 		const auto other = bodies.body[step.corner];
 		if (other != 0 && bodies.atEdge[other] != 0)
 		{
-			Pass pass {.height = step.height};
+			Pass pass;
+			pass.height = step.height;
 			for (auto corner = from[step.corner]; corner != k_None && bodies.body[corner] != id; corner = from[corner])
 			{
 				if (heights.values[corner] >= landFrom)
