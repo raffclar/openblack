@@ -25,6 +25,7 @@
 #include "landgen/Random.h"
 #include "landgen/Stages.h"
 #include "landgen/Terrain.h"
+#include "landgen/Turn.h"
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::features;
@@ -451,8 +452,8 @@ public:
 	BigForestCover(float x, float z, float angle, float scale, uint8_t kind)
 	    : _x(x)
 	    , _z(z)
-	    , _cos(std::cos(angle))
-	    , _sin(std::sin(angle))
+	    , _cos(CosineAndSine(angle).first)
+	    , _sin(CosineAndSine(angle).second)
 	    , _scale(scale)
 	    , _edge(k_BigForestEdges.at(kind))
 	{
@@ -1792,7 +1793,8 @@ Ring RingAt(Random& random, float x, float z)
 		                   static_cast<float>(ring.size()) * k_FullTurn;
 		const float radius =
 		    k_RingRadius * (1.0f + random.NextRange(-k_RingRadiusSpread, k_RingRadiusSpread)) / k_MetresPerCorner;
-		ring[k] = {x + (std::cos(turn) * radius), z + (std::sin(turn) * radius)};
+		const auto [cosine, sine] = CosineAndSine(turn);
+		ring[k] = {x + (cosine * radius), z + (sine * radius)};
 	}
 	return ring;
 }
