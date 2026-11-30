@@ -432,5 +432,33 @@ class ServerSilences(unittest.TestCase):
         self.assertEqual(seen["ends"], [{"after_ms": 30044, "commands": 0}])
 
 
+
+@unittest.skipIf(net_check is None, "net_check needs the cryptography package")
+class LandgenHashLines(unittest.TestCase):
+    """The case island-landgen: each client must have the hash of each generated land of the server"""
+
+    def write(self, folder, name, lines):
+        path = os.path.join(folder, name)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write("".join(line + "\n" for line in lines))
+        return path
+
+    def test_clients_with_the_hash_of_the_server_are_the_same(self):
+        with tempfile.TemporaryDirectory() as folder:
+            server = self.write(folder, "server.log", ["The server's generated land has the hash 0123456789abcdef"])
+            client = self.write(folder, "client.log", ["The generated land has the hash of the game server: 0123456789abcdef"])
+            self.assertTrue(net_check.landgen_hash_lines(server, [client, client])["same"])
+
+    def test_a_client_that_refused_its_land_is_not_the_same(self):
+        with tempfile.TemporaryDirectory() as folder:
+            server = self.write(folder, "server.log", ["The server's generated land has the hash 0123456789abcdef"])
+            good = self.write(folder, "good.log", ["The generated land has the hash of the game server: 0123456789abcdef"])
+            bad = self.write(folder, "bad.log", ["The generated land is not the land of the game server: other hash"])
+            self.assertFalse(net_check.landgen_hash_lines(server, [good, bad])["same"])
+            # A server with no generated land is not a check that passed
+            empty = self.write(folder, "empty.log", [])
+            self.assertFalse(net_check.landgen_hash_lines(empty, [good])["same"])
+
+
 if __name__ == "__main__":
     unittest.main()
