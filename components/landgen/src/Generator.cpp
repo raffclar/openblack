@@ -183,8 +183,8 @@ LandShape MakeShape(ShapeCache& cache, int side, uint64_t seed, const Settings& 
 	terrain::ErodeThermal(heights, settings.thermal);
 	// The terraces and cliffs come after the erosion, which would wear the cliffs down. Away from the massifs the edge
 	// noise lifts the ground by a limited height, so that no high tower stands on the plains.
-	const auto& massifs =
-	    MassifsOf(cache, terrain::PlaceMassifs(heights, seed, settings.massifs), side, seed, settings.massifs);
+	auto peaks = terrain::PlaceMassifs(heights, seed, settings.massifs);
+	const auto& massifs = MassifsOf(cache, std::move(peaks), side, seed, settings.massifs);
 	std::vector<float> highestEdge(massifs.values.size());
 	for (size_t i = 0; i < highestEdge.size(); ++i)
 	{
