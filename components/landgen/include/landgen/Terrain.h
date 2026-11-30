@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <array>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -53,13 +54,32 @@ struct BaseSettings
 	float hillHeight {100.0f};
 	/// How much of the map the island takes, from about -0.3 (small) to 0.3 (large)
 	float landAmount {0.0f};
-	/// The largest change of the noise of the outline. The coast of the lands of the story has 4.2 to 5.8 km of shore
-	/// for each square kilometre of land, so the outline has deep bays and long points.
+	/// The largest change of the noise of the outline
 	float outlineNoise {0.55f};
-	/// The bays of the coast: how deep the noise cuts into the land, and its waves across the map. The waves have the
-	/// same size in metres on each island.
-	float coveDepth {0.15f};
+	/// The length of the coast for each square kilometre of land, after the erosion and the lakes. The seed picks it
+	/// between the shortest and the longest coast of the lands of the story, 4.37 and 6.36 km. These lands have this
+	/// length at all their sizes, from 1.1 to 3.9 km2.
+	float coastLow {4.37f};
+	float coastHigh {6.36f};
+	/// How far the coast after the erosion and the lakes can be from the wanted length, as a part of it
+	float coastTolerance {0.05f};
+	/// The length of the coast of the outline before the erosion. Without it, the outline has the length that the seed
+	/// picks. The erosion wears the small bays away, so the generator can ask for a longer outline.
+	std::optional<float> outlineCoast;
+	/// The bays of the coast: the deepest cut of the noise into the land, and its waves across the map. The waves have
+	/// the same size in metres on each island. The outline takes the most shallow cut that gives the coast its length.
+	float deepestCove {1.0f};
 	float coveFrequency {22.0f};
+	/// How far inland the cut of the bays goes, in units of the land value of the outline. The cut becomes less from
+	/// the coast inwards and stops here. The land value rises by 0.1 over about 340 m. The deepest bay of each land of
+	/// the story goes 316 to 816 m into the land. With this reach, the deepest bays of the generated islands of that size
+	/// go 394 to 713 m.
+	float coveReach {0.32f};
+	/// The most land that the bays can put outside the largest piece of each island, after the erosion and the lakes.
+	/// The main island of each land of the story holds 98.8% of its land or more. A piece smaller than the smallest
+	/// piece goes under the sea later, so it does not count.
+	float strayLand {0.012f};
+	int smallestPiece {100};
 	/// How many hollows the low land has, each a radius in corners, to hold the lakes and lagoons
 	int hollows {6};
 	float hollowRadius {16.0f};
@@ -68,9 +88,26 @@ struct BaseSettings
 	float hollowFloor {-6.0f};
 };
 
+/// The coast of the dry corners of a map
+struct OutlineCoast
+{
+	/// The length of the coast for each square kilometre of land, in km. A coast corner is a dry corner next to a wet
+	/// corner along an axis, as the land measure counts it.
+	float kmPerKm2 {0.0f};
+	/// The part of the land that is outside the largest pieces
+	float stray {0.0f};
+};
+
+/// The coast of the dry corners. The largest pieces (one for each island) are the main land. The pieces smaller than
+/// the smallest piece do not count.
+[[nodiscard]] OutlineCoast CoastOf(const Grid<uint8_t>& dry, size_t mainPieces, int smallestPiece);
+
+/// The length of the coast after the erosion that the seed picks, in km for each square kilometre of land
+[[nodiscard]] float WantedCoast(uint64_t seed, const BaseSettings& settings);
+
 /// The first heights of the island: an outline of warped noise, plains and hills, and mountain ranges along random
-/// lines, each with ridged noise for its crests and valleys. Hollows in the low land below the hollow ground hold the
-/// lakes.
+/// lines, each with ridged noise for its crests and valleys. The bays cut into the outline until its coast has the
+/// length of the outline coast. Hollows in the low land below the hollow ground hold the lakes.
 [[nodiscard]] Grid<float> BaseHeights(int side, uint64_t seed, const BaseSettings& settings);
 
 struct HydraulicSettings

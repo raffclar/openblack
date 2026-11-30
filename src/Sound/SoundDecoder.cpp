@@ -445,4 +445,16 @@ float MeasureSoundParts(std::span<const std::vector<uint8_t>> parts)
 	return total.Seconds();
 }
 
+float MeasureLoadedSound(const Sound& sound)
+{
+	return sound.keptLength.has_value() ? *sound.keptLength : MeasureSoundParts(sound.buffer);
+}
+
+void KeepLengthOnly(Sound& sound)
+{
+	sound.keptLength = MeasureLoadedSound(sound);
+	sound.buffer = {};
+	sound.decoded.reset();
+}
+
 } // namespace openblack::audio

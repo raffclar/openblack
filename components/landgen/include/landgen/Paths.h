@@ -90,13 +90,13 @@ struct Settings
 	float steepest {0.7f};
 	/// The cost of each step onto the bank of a river. A path crosses a river only where it must.
 	float riverCost {40.0f};
-	/// The cost of each step onto a corner near the water that is steeper than the shore slope. A path keeps to the level
-	/// ground next to a shore, as the footpaths of the story lands do. The footpaths of the eight story and skirmish lands
-	/// within 25 m of the water have a cross slope of 0.07 or less at the 95th percentile.
-	float shoreCost {200.0f};
-	/// The distance from the water, in corners, and the slope (the rise over the run) of a steep corner near the water
-	float shoreReach {2.5f};
-	float shoreSlope {0.25f};
+	/// The way keeps this distance in metres from the middle of each cell that the walk map of the game avoids, as the
+	/// footpath planner of the game does. The circle of a cell that holds the start or the end of the way does not count. The
+	/// footpaths of the eight story and skirmish lands keep 7.0 m or more from these cells at the 1st percentile.
+	float avoidRadius {7.1f};
+	/// A cell of the walk map is too steep when the heights of its four corners differ by more than this value, in
+	/// metres
+	float steepestCellRise {10.0f};
 	/// The cost of a step grows by up to this share with a noise over the land, so that a path winds
 	float wander {2.5f};
 	/// The size of the bumps of that noise, in corners
@@ -135,7 +135,29 @@ struct Ground
 	const Grid<uint8_t>& water;
 	/// Not 0 on the rivers and their banks
 	const Grid<uint8_t>& rivers;
+	/// Not 0 for each cell that holds water, by the corner at its lowest x and z. Without it, a cell holds water when one
+	/// of its four corners is in the water.
+	const Grid<uint8_t>* wetCells {nullptr};
 };
+
+/// The value of a cell in the walk map of the game
+enum class WalkCell : uint8_t
+{
+	/// Land that a walk from the seed of the map gets to
+	Land = 0,
+	/// Too steep, or deep sea, and next to the land of the walk. The footpath planner avoids it.
+	Avoided = 1,
+	/// Not on the land of the walk, and not next to it
+	OutOfReach = 2,
+	/// Land of the walk that holds water. The footpath planner avoids it.
+	Water = 6,
+};
+
+/// The walk map of the game for the ground: one value for each cell, by the corner at its lowest x and z. A cell is
+/// blocked when its corner heights differ by more than the steepest rise, or when its four corners are at altitude 0. A
+/// walk goes from the cell before the last blocked cell that ends a row of open cells, row by row. The open cells
+/// that the walk gets to are land, and the blocked cells next to them are avoided.
+[[nodiscard]] Grid<WalkCell> WalkMap(const Ground& ground, const Settings& settings);
 
 /// The parts of the land that the ways can join. Each corner out of the water gets the number of its part, from 1. Two
 /// corners have the same number when a way can go from one to the other with no step into the water or up a cliff. The
@@ -148,7 +170,8 @@ struct Ground
 
 /// The way of least cost from one corner to another, as a list of corners from the first to the last. A step costs
 /// its length, more on slopes, on river banks and where the wander noise is high, and less on the corners of `laid`
-/// that are not 0. No step goes into the water or up a cliff. Without such a way, nothing.
+/// that are not 0. No step goes into the water, up a cliff, or near a cell that the walk map avoids. Where the cells that
+/// are too steep close every way, the way keeps away only from the cells that hold water. Without such a way, nothing.
 [[nodiscard]] std::optional<std::vector<Point>> FindWay(const Ground& ground, const Grid<uint8_t>& laid, Point from, Point to,
                                                         uint64_t seed, const Settings& settings);
 

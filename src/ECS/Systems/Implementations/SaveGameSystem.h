@@ -54,7 +54,7 @@ public:
 	bool Load(uint32_t slot) override;
 	[[nodiscard]] std::vector<uint8_t> WorldState() override;
 	void PrepareWorldState() override;
-	[[nodiscard]] std::function<std::vector<uint8_t>()> WorldStateLater() override;
+	[[nodiscard]] std::function<void(const WorldStateSink&)> WorldStateLater() override;
 	bool LoadWorldState(std::span<const uint8_t> bytes) override;
 	bool LoadServerWorldState(std::span<const uint8_t> bytes) override;
 	bool Delete(uint32_t slot) override;
