@@ -88,6 +88,14 @@ vcpkg_download_distfile(
 #   texture view key is the texture and the values of the view. Before, these caches found an entry only by a 32-bit
 #   hash, thus two keys with the same hash used the same pipeline or texture view. The two bgfx caches (StateCacheLru
 #   and StateCacheT) get a key type; the other renderers keep the 64-bit key. The hashes do not change.
+# - webgpu-pipeline-layouts-safe-release: a pipeline that a full pipeline cache removes keeps its bind group layout
+#   until the next submit starts. Then the renderer releases the cached bind groups that use that layout, and then
+#   the layout. Before, the cache released the layout at once, and a new layout could get its address (the web
+#   handles are table indexes), thus a draw could get a bind group of the released layout. A renderer reset and a
+#   wireframe change release the bind groups after the pipelines. A debug build traces the number of the removals.
+# - webgpu-shader-key-second-hash: the pipeline key identifies each shader by its 32-bit content hash, a second hash
+#   (CRC-32) of the same values and the size of its code. Before, two shaders with the same content hash used the
+#   same pipeline.
 # A change to shaderc's ESSL output (the WebGL 2 shaders). It does not change the SPIR-V, WGSL, Metal or Direct3D
 # shaders:
 # - essl-no-inline: the ESSL shaders do not get the passes that inline functions. The inline of a function that
@@ -177,6 +185,8 @@ vcpkg_extract_source_archive(
     webgpu-bind-groups-per-resource.patch
     webgpu-bind-groups-full-key.patch
     webgpu-pipeline-views-full-key.patch
+    webgpu-pipeline-layouts-safe-release.patch
+    webgpu-shader-key-second-hash.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx
