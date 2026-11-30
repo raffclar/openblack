@@ -270,6 +270,46 @@ TEST(LandgenTerrain, ThermalErosionLowersSteepSlopesAndKeepsTheGround)
 	EXPECT_LT(*std::ranges::max_element(slopes.values), 12.0f);
 }
 
+TEST(LandgenTerrain, HydraulicErosionPutsTheSedimentDownWhereTheSlopeStops)
+{
+	// A slope from 60 down to a plain at 24 along x, all above the sea
+	auto heights = MakeGrid(48, [](int x, int /*z*/) { return std::max(60.0f - (static_cast<float>(x) * 1.5f), 24.0f); });
+	const auto before = heights;
+	terrain::HydraulicSettings settings;
+	settings.drops = 3000;
+	terrain::ErodeHydraulic(heights, 11, settings);
+	// The sum of the ground in the columns from firstX to lastX
+	const auto sumOf = [](const Grid<float>& grid, int firstX, int lastX) {
+		float sum = 0.0f;
+		for (int x = firstX; x <= lastX; ++x)
+		{
+			for (int z = 0; z < grid.side; ++z)
+			{
+				sum += grid.At(x, z);
+			}
+		}
+		return sum;
+	};
+	// The drops take ground from the slope and put it down on the plain, away from the foot of the slope
+	EXPECT_LT(sumOf(heights, 0, 20), sumOf(before, 0, 20));
+	EXPECT_GT(sumOf(heights, 28, 46), sumOf(before, 28, 46));
+}
+
+TEST(LandgenTerrain, ThermalErosionKeepsSteeperSlopesOnTheMountains)
+{
+	const terrain::ThermalSettings settings {.passes = 2000, .plainTalus = 5.0f, .mountainTalus = 20.0f, .rate = 0.4f};
+	// A step of 40 on the plains slides down to the limit of the plains
+	auto low = MakeGrid(16, [](int x, int /*z*/) { return x < 8 ? 40.0f : 0.0f; });
+	terrain::ErodeThermal(low, settings);
+	EXPECT_LT(*std::ranges::max_element(terrain::Slopes(low).values), 6.0f);
+	// The same step high on the mountains keeps the steeper limit of the mountains
+	auto high = MakeGrid(16, [](int x, int /*z*/) { return x < 8 ? 240.0f : 200.0f; });
+	terrain::ErodeThermal(high, settings);
+	const float steepest = *std::ranges::max_element(terrain::Slopes(high).values);
+	EXPECT_GT(steepest, 15.0f);
+	EXPECT_LT(steepest, 20.5f);
+}
+
 TEST(LandgenTerrain, SlopesAreTheLargestStepAlongAnAxis)
 {
 	const auto heights = MakeGrid(3, [](int x, int z) { return static_cast<float>((x * 2) + (z * 5)); });
