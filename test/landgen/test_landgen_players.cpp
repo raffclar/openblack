@@ -341,6 +341,113 @@ TEST(LandgenPlayers, ATempleDoesNotStandAtTheFootOfAMountain)
 	EXPECT_NEAR(starts[0].z, 176.0f, 15.0f);
 }
 
+namespace
+{
+/// The height in metres of the corner x, z on the curve of the lands of the story
+float MetresAt(const Grid<float>& heights, int x, int z)
+{
+	return HeightCurve {}.MetresOf(heights.At(x, z));
+}
+} // namespace
+
+TEST(LandgenPlayers, NoHighMountainStandsNearATemple)
+{
+	// A temple at the middle of flat ground at 20 altitudes (13.4 m). A cone 154.1 m high stands 200 m north of it, and
+	// a wall of the same height stands 500 m north of it.
+	Grid<float> heights(k_Side, 20.0f);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			const float distance = Distance(static_cast<float>(x), static_cast<float>(z), 128.0f, 108.0f);
+			heights.At(x, z) = std::max(20.0f, 250.0f - (25.0f * distance));
+		}
+		heights.At(x, 128 - 50) = 250.0f;
+	}
+	const std::array<players::Start, 1> starts {{{.x = 128.0f, .z = 128.0f}}};
+	const std::array<players::Start, 1> temples {{{.x = 0.0f, .z = 0.0f}}};
+	players::LowerNearGround(heights, HeightCurve {}, starts, temples, 3.0f, 0.5f, players::Settings {});
+	const float level = 20.0f * k_MetresPerUnit;
+	// The limits of the skirmish lands: 105.86 m in 90 m, then up in a straight line to 124.62 m at 150 m and 128.64 m
+	// at 250 m
+	const auto mostRise = [](float metres) {
+		if (metres <= 90.0f)
+		{
+			return 105.86f;
+		}
+		if (metres <= 150.0f)
+		{
+			return 105.86f + ((metres - 90.0f) / 60.0f * (124.62f - 105.86f));
+		}
+		return 124.62f + ((metres - 150.0f) / 100.0f * (128.64f - 124.62f));
+	};
+	for (int x = 128 - 25; x <= 128 + 25; ++x)
+	{
+		for (int z = 128 - 25; z <= 128 + 25; ++z)
+		{
+			const float metres = Distance(static_cast<float>(x), static_cast<float>(z), 128.0f, 128.0f) * k_MetresPerCorner;
+			if (metres <= 250.0f)
+			{
+				EXPECT_LE(MetresAt(heights, x, z) - level, mostRise(metres) + 0.01f) << x << ", " << z;
+			}
+		}
+	}
+	// The ground goes down by a smooth amount, so the cone keeps its top
+	EXPECT_GT(heights.At(128, 108), heights.At(128 + 4, 108));
+	EXPECT_GT(heights.At(128, 108), heights.At(128, 108 - 4));
+	// The wall far from the temple and the flat ground do not change
+	EXPECT_FLOAT_EQ(heights.At(128, 128 - 50), 250.0f);
+	EXPECT_FLOAT_EQ(heights.At(128, 128 + 20), 20.0f);
+}
+
+TEST(LandgenPlayers, TheGroundNearATempleKeepsTheFlatGroundOfAnotherStart)
+{
+	// The flat ground of a second start is 120 m above the first temple, 150 m from it. It is in the limit of 124.62 m.
+	// A peak 154.1 m above the first temple is in the flat ground of the second start.
+	Grid<float> heights(k_Side, 20.0f);
+	for (int x = 128 + 10; x <= 128 + 20; ++x)
+	{
+		for (int z = 128 - 5; z <= 128 + 5; ++z)
+		{
+			heights.At(x, z) = 20.0f + (120.0f / k_MetresPerUnit);
+		}
+	}
+	heights.At(128 + 15, 128 + 3) = 250.0f;
+	const std::array<players::Start, 2> starts {{{.x = 128.0f, .z = 128.0f}, {.x = 128.0f + 15.0f, .z = 128.0f}}};
+	const std::array<players::Start, 2> temples {{{.x = 0.0f, .z = 0.0f}, {.x = 0.0f, .z = 0.0f}}};
+	players::LowerNearGround(heights, HeightCurve {}, starts, temples, 7.0f, 1.0f, players::Settings {});
+	EXPECT_FLOAT_EQ(heights.At(128 + 15, 128 + 3), 250.0f);
+	// The same peak out of the flat ground of the second start goes down
+	heights.At(128 + 15, 128 + 3) = 20.0f + (120.0f / k_MetresPerUnit);
+	heights.At(128 + 12, 128 + 5) = 250.0f;
+	players::LowerNearGround(heights, HeightCurve {}, starts, temples, 3.0f, 1.0f, players::Settings {});
+	EXPECT_LT(MetresAt(heights, 128 + 12, 128 + 5) - (20.0f * k_MetresPerUnit), 128.64f);
+}
+
+TEST(LandgenPlayers, TheLevelOfATempleIsTheMedianOfTheGroundRoundIt)
+{
+	// The temple stands at the edge of a step: the ground in 90 m of it is at 20 altitudes on one side and 60 altitudes
+	// on the other side. The low side has more corners, so the level is 13.4 m. A wall 154.1 m above the low side is
+	// 120 m from the temple.
+	Grid<float> heights(k_Side, 20.0f);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 128 + 2; z < k_Side; ++z)
+		{
+			heights.At(x, z) = 60.0f;
+		}
+	}
+	for (int x = 100; x <= 156; ++x)
+	{
+		heights.At(x, 128 - 12) = 250.0f;
+	}
+	const std::array<players::Start, 1> starts {{{.x = 128.0f, .z = 128.0f}}};
+	const std::array<players::Start, 1> temples {{{.x = 0.0f, .z = 0.0f}}};
+	players::LowerNearGround(heights, HeightCurve {}, starts, temples, 7.0f, 1.0f, players::Settings {});
+	// With the level of the high side (40.2 m), the wall could stay 142 m above the low side
+	EXPECT_LE(MetresAt(heights, 128, 128 - 12) - (20.0f * k_MetresPerUnit), 105.86f + (0.5f * (124.62f - 105.86f)) + 0.01f);
+}
+
 TEST(LandgenPlayers, AStartIsOnThePartOfTheLandOfPlayerOne)
 {
 	// Player one is on the west square. The north square has the ground of player one, but a ring of cliffs divides it from

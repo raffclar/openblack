@@ -896,6 +896,137 @@ size_t players::TreesNear(std::span<const features::Feature> features, float tow
 	}));
 }
 
+void players::LowerNearGround(Grid<float>& heights, const HeightCurve& curve, std::span<const Start> starts,
+                              std::span<const Start> templeOffsets, float keepRadius, float farRise, const Settings& settings)
+{
+	const auto& rises = settings.nearRises;
+	const int side = heights.side;
+	// The most rise over the level at a distance in metres from the temple
+	const auto mostRiseAt = [&rises, farRise](float distance) {
+		if (distance <= rises.front().radiusMetres)
+		{
+			return rises.front().mostMetres;
+		}
+		for (size_t i = 1; i < rises.size(); ++i)
+		{
+			if (distance <= rises[i].radiusMetres)
+			{
+				const float part = (distance - rises[i - 1].radiusMetres) / (rises[i].radiusMetres - rises[i - 1].radiusMetres);
+				return rises[i - 1].mostMetres + (part * (rises[i].mostMetres - rises[i - 1].mostMetres));
+			}
+		}
+		return rises.back().mostMetres + ((distance - rises.back().radiusMetres) * farRise);
+	};
+	// The most height in metres of each corner, and the level of the lowest temple near it
+	Grid<float> mostHeights(side, std::numeric_limits<float>::max());
+	Grid<float> levels(side, std::numeric_limits<float>::max());
+	for (size_t player = 0; player < starts.size(); ++player)
+	{
+		const Start offset = player < templeOffsets.size() ? templeOffsets[player] : Start {.x = 0.0f, .z = 0.0f};
+		const auto [templeX, templeZ] =
+		    TempleCorner(static_cast<int>(starts[player].x), static_cast<int>(starts[player].z), offset);
+		// The level of the temple: the median height of the ground above the sea in the first distance
+		const auto inner = static_cast<int>(rises.front().radiusMetres / k_MetresPerCorner);
+		std::vector<float> ground;
+		for (int dx = -inner; dx <= inner; ++dx)
+		{
+			for (int dz = -inner; dz <= inner; ++dz)
+			{
+				if ((dx * dx) + (dz * dz) <= inner * inner && heights.Contains(templeX + dx, templeZ + dz) &&
+				    std::round(heights.At(templeX + dx, templeZ + dz)) > k_WaterAltitude)
+				{
+					ground.push_back(curve.MetresOf(heights.At(templeX + dx, templeZ + dz)));
+				}
+			}
+		}
+		if (ground.empty())
+		{
+			continue;
+		}
+		const auto middle = ground.begin() + static_cast<std::ptrdiff_t>(ground.size() / 2);
+		std::ranges::nth_element(ground, middle);
+		const float level = *middle;
+		// Past this distance, the most height is above the highest ground of the curve
+		const float farthest =
+		    rises.back().radiusMetres + (std::max(curve.HighestMetres() - level - rises.back().mostMetres, 0.0f) / farRise);
+		const int reach = static_cast<int>(farthest / k_MetresPerCorner) + 1;
+		for (int x = std::max(templeX - reach, 0); x <= std::min(templeX + reach, side - 1); ++x)
+		{
+			for (int z = std::max(templeZ - reach, 0); z <= std::min(templeZ + reach, side - 1); ++z)
+			{
+				const float distance = Distance(static_cast<float>(x), static_cast<float>(z), static_cast<float>(templeX),
+				                                static_cast<float>(templeZ));
+				mostHeights.At(x, z) = std::min(mostHeights.At(x, z), level + mostRiseAt(distance * k_MetresPerCorner));
+				levels.At(x, z) = std::min(levels.At(x, z), level);
+			}
+		}
+	}
+	// The height of each corner over the level becomes smaller by a smooth scale, so that the ridges and the valleys of a
+	// mountain stay. The scale of a corner is the mean of the least needed scale round each corner in `k_SmoothReach`, so
+	// it is never more than the needed scale.
+	Grid<float> needed(side, 1.0f);
+	for (size_t i = 0; i < needed.values.size(); ++i)
+	{
+		const float rise = curve.MetresOf(heights.values[i]) - levels.values[i];
+		const float mostRise = mostHeights.values[i] - levels.values[i];
+		if (rise > mostRise && rise > 0.0f)
+		{
+			needed.values[i] = mostRise / rise;
+		}
+	}
+	constexpr int k_SmoothReach = 8;
+	const auto sweep = [side](const Grid<float>& from, bool alongX, auto&& combine) {
+		Grid<float> to(side, 1.0f);
+		for (int x = 0; x < side; ++x)
+		{
+			for (int z = 0; z < side; ++z)
+			{
+				to.At(x, z) = combine(from, x, z, alongX);
+			}
+		}
+		return to;
+	};
+	const auto least = [side](const Grid<float>& from, int x, int z, bool alongX) {
+		float value = 1.0f;
+		for (int k = -k_SmoothReach; k <= k_SmoothReach; ++k)
+		{
+			const int i = std::clamp(alongX ? x + k : x, 0, side - 1);
+			const int j = std::clamp(alongX ? z : z + k, 0, side - 1);
+			value = std::min(value, from.At(i, j));
+		}
+		return value;
+	};
+	const auto mean = [side](const Grid<float>& from, int x, int z, bool alongX) {
+		float sum = 0.0f;
+		for (int k = -k_SmoothReach; k <= k_SmoothReach; ++k)
+		{
+			const int i = std::clamp(alongX ? x + k : x, 0, side - 1);
+			const int j = std::clamp(alongX ? z : z + k, 0, side - 1);
+			sum += from.At(i, j);
+		}
+		return sum / static_cast<float>((2 * k_SmoothReach) + 1);
+	};
+	const auto scales = sweep(sweep(sweep(sweep(needed, true, least), false, least), true, mean), false, mean);
+	const auto inKeptGround = [&](float x, float z) {
+		return std::ranges::any_of(starts, [&](const Start& start) { return Distance(x, z, start.x, start.z) <= keepRadius; });
+	};
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			const float scale = scales.At(x, z);
+			auto& height = heights.At(x, z);
+			const float metres = curve.MetresOf(height);
+			const float level = levels.At(x, z);
+			if (scale >= 1.0f || metres <= level || inKeptGround(static_cast<float>(x), static_cast<float>(z)))
+			{
+				continue;
+			}
+			height = curve.AltitudeOf((level + ((metres - level) * scale)) / k_MetresPerUnit);
+		}
+	}
+}
+
 void players::EvenTheWoods(std::vector<features::Feature>& features, const features::Ground& ground,
                            std::span<const Start> towns, const Settings& settings)
 {

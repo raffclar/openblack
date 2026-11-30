@@ -1304,6 +1304,20 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		}
 	}
 	heights = std::move(limited);
+	// The limit of the cliff faces can build up the ground round a summit near a temple. Thus the ground near each temple
+	// goes down to its limits again.
+	if (starts.size() > 1)
+	{
+		std::vector<players::Start> startPlaces;
+		std::vector<players::Start> templePlaces;
+		for (size_t i = 0; i < starts.size(); ++i)
+		{
+			startPlaces.push_back({.x = starts[i].x, .z = starts[i].z});
+			templePlaces.push_back({.x = templeTops[i].x - starts[i].x, .z = templeTops[i].z - starts[i].z});
+		}
+		players::LowerNearGround(heights, land.heightCurve, startPlaces, templePlaces, startSettings.flatRadius,
+		                         settings.faces.steepestLow, settings.players);
+	}
 	// The flat ground of the starts and the towns and the limit of the cliff faces can close more basins. The basins of a
 	// land stay at the most that a land of the story has before the lakes fill them.
 	static_cast<void>(
@@ -2546,6 +2560,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			tryLand.otherStarts.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
 			FlattenStartArea(tryHeights, tryLand.otherStarts.back(), settingsOf(i), riverCorners.values);
 		}
+		// No high mountain stands next to the temple of a player, as on the skirmish lands. Past 250 m the most height
+		// goes up at the gentlest limit of the cliff faces, so that the limit does not build up the lowered ground again.
+		players::LowerNearGround(tryHeights, land.heightCurve, starts, templeOffsets, startSettings.flatRadius,
+		                         settings.faces.steepestLow, settings.players);
 		tryClock.Done(stage);
 		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights));
 		// The generator keeps a try where the paths do not join the starts only when no other try is joined. The paths of

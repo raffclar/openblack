@@ -82,6 +82,13 @@ struct ShareRange
 	float most;
 };
 
+/// The most rise in metres of the ground in a distance from a temple, over the level of the temple
+struct NearRise
+{
+	float radiusMetres;
+	float mostMetres;
+};
+
 /// The rules for the start areas of the other players, from the five skirmish lands (TwoGods, ThreeGods, FourGods,
 /// Island Wars and Firestorm)
 struct Settings
@@ -115,6 +122,13 @@ struct Settings
 	/// temple.
 	float mostRiseMetres {105.86f};
 	float mostFallMetres {102.51f};
+	/// The ground near the temple of each player is at most this many metres above the level of the temple. Each limit
+	/// applies to the ground in its distance from the temple. On the skirmish lands (TwoGods, ThreeGods, FourGods and
+	/// Firestorm), the dry ground is at most 105.86 m above the level of a temple in 90 m, 124.62 m in 90 to 150 m and
+	/// 128.64 m in 150 to 250 m. The level is the median height of the dry ground in 90 m of the temple.
+	std::array<NearRise, 3> nearRises {{{.radiusMetres = 90.0f, .mostMetres = 105.86f},
+	                                    {.radiusMetres = 150.0f, .mostMetres = 124.62f},
+	                                    {.radiusMetres = 250.0f, .mostMetres = 128.64f}}};
 	/// The step in corners between two places that the search tries, and between two corners that it counts
 	int step {4};
 	int countStep {2};
@@ -175,6 +189,22 @@ struct StartGround
 /// The rise over the run at each corner, from the heights in altitudes. The rise along each axis is the difference of
 /// the two corners next to the corner, or of the corner and the next corner at the edge of the map.
 [[nodiscard]] Grid<float> Rises(const Grid<float>& heights);
+
+/// Lowers the ground near the temple of each start, so that no high mountain stands next to a temple:
+/// - The level of a temple is the median height in metres of the ground above the sea in the first distance of
+///   settings.nearRises from the temple.
+/// - The most height of a corner is the level plus the limit of its distance from the temple. Between two distances of
+///   the limits, the most height goes up in a straight line. Past the last distance, it goes up by `farRise` metres for
+///   each metre.
+/// - The height of a corner over the level of the lowest temple near it becomes smaller by a scale. The scale changes
+///   smoothly from corner to corner, so that the ridges and the valleys of a mountain stay. At each corner the scale
+///   puts the corner at its most height or lower.
+/// - The ground in `keepRadius` corners of each start, the ground below the level, and the ground far from each
+///   mountain that is too high do not change.
+/// The heights are altitudes, and the curve gives their metres. The places of the starts and of the temples are in
+/// corners.
+void LowerNearGround(Grid<float>& heights, const HeightCurve& curve, std::span<const Start> starts,
+                     std::span<const Start> templeOffsets, float keepRadius, float farRise, const Settings& settings);
 
 /// The dry land and the flat dry land within settings.groundRadius of a place in corners. The heights are altitudes, and
 /// `rises` comes from Rises. A corner whose altitude rounds to 1 or lower is under the sea, as the cells of the land show

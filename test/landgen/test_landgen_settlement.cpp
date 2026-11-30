@@ -1013,6 +1013,20 @@ TEST(LandgenTowns, TheTownOfTheStartGoesOnTheGroundThatCanHoldIt)
 	}
 }
 
+TEST(LandgenTowns, TheTownOfTheStartStaysOnTheMap)
+{
+	// The start is 9 corners from the east edge of the map, so the town is off the map in the east direction. No
+	// ground can hold the town.
+	const settlement::Settings settings;
+	const Grid<uint8_t> none(129, 0);
+	constexpr float k_EdgeX = 119.0f;
+	for (uint64_t seed = 1; seed <= 20; ++seed)
+	{
+		const auto site = settlement::TownOfStart(k_EdgeX, k_StartZ, seed, settings, std::span(&none, 1));
+		EXPECT_TRUE(none.Contains(static_cast<int>(std::lround(site.x)), static_cast<int>(std::lround(site.z)))) << seed;
+	}
+}
+
 TEST(LandgenTowns, TheTownsOfAGeneratedLandKeepTheirRules)
 {
 	const auto land = Generate(SmallSettings(77));

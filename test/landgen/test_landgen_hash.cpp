@@ -30,12 +30,12 @@ struct Pinned
 // clang-format off
 constexpr std::array k_SmallLands {
     Pinned {.seed = 1, .players = 1, .all = 0x2CBD777389C0B17Full},
-    Pinned {.seed = 1, .players = 2, .all = 0xEF84075FB14EA89Aull},
+    Pinned {.seed = 1, .players = 2, .all = 0x9BDE3242EA7F0C9Aull},
     Pinned {.seed = 4, .players = 1, .all = 0x04B0DBBA764AF1FCull},
-    Pinned {.seed = 4, .players = 2, .all = 0x4FCB61CAC91BC447ull},
-    Pinned {.seed = 4, .players = 3, .all = 0x89C796FA0AE47A13ull},
-    Pinned {.seed = 4, .players = 4, .all = 0x5D117F999E5586A1ull},
-    Pinned {.seed = 13, .players = 4, .all = 0xB420A6DFC09FB316ull},
+    Pinned {.seed = 4, .players = 2, .all = 0x5DE74469BE0F4860ull},
+    Pinned {.seed = 4, .players = 3, .all = 0x42FB30A386A24105ull},
+    Pinned {.seed = 4, .players = 4, .all = 0x0354E71BCC57F7EBull},
+    Pinned {.seed = 13, .players = 4, .all = 0xE459AF4821C90D9Aull},
 };
 // clang-format on
 
