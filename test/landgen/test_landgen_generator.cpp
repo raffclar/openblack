@@ -354,6 +354,57 @@ TEST(LandgenFeatures, EachStandStaysOneGroupOfTrees)
 	EXPECT_LE(std::ranges::max(sizes), 154u);
 }
 
+TEST(LandgenFeatures, AStandOnBrokenGroundKeepsTheDensityOfItsCircle)
+{
+	// The median distance from a tree to the nearest tree, which goes down when the trees stand closer together
+	const auto nearestMedian = [](const std::vector<features::Feature>& placed) {
+		std::vector<features::Feature> trees;
+		std::ranges::copy_if(placed, std::back_inserter(trees), IsTree);
+		std::vector<float> nearest;
+		for (size_t i = 0; i < trees.size(); ++i)
+		{
+			float best = 1.0e9f;
+			for (size_t j = 0; j < trees.size(); ++j)
+			{
+				if (i != j)
+				{
+					best = std::min(best, std::hypot(trees[i].x - trees[j].x, trees[i].z - trees[j].z));
+				}
+			}
+			nearest.push_back(best);
+		}
+		std::ranges::nth_element(nearest, nearest.begin() + static_cast<std::ptrdiff_t>(nearest.size() / 2));
+		return nearest.at(nearest.size() / 2);
+	};
+	constexpr int k_Side = 128;
+	const Grid<Biome> biomes(k_Side, Biome::TemperateForest);
+	const Grid<float> heights(k_Side, 60.0f);
+	const Grid<float> sea(k_Side, 40.0f);
+	const auto open = Clear(k_Side);
+	// Squares of 2 by 2 corners are kept clear in a chequer pattern, so half of each stand cannot grow
+	auto broken = Clear(k_Side);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			broken.At(x, z) = static_cast<uint8_t>(((x / 2) + (z / 2)) % 2);
+		}
+	}
+	const auto placeOn = [&](const Grid<uint8_t>& keepClear) {
+		return features::Place({.biomes = biomes,
+		                        .heights = heights,
+		                        .seaDistance = sea,
+		                        .keepClear = keepClear,
+		                        .clearings = {},
+		                        .townX = k_FarTown,
+		                        .townZ = k_FarTown},
+		                       7, {});
+	};
+	const float onOpen = nearestMedian(placeOn(open));
+	const float onBroken = nearestMedian(placeOn(broken));
+	EXPECT_GT(onBroken, onOpen * 0.9f) << onOpen << " " << onBroken;
+}
+
 TEST(LandgenFeatures, AHigherTreeDensityGivesMoreTreesOfTheSameKinds)
 {
 	features::Settings dense;
@@ -466,6 +517,22 @@ TEST(LandgenFeatures, TheCanopyOfABigForestTurnsAndGrowsWithIt)
 	    .kind = features::Kind::BigForest, .type = 1, .x = 1000.0f, .z = 2000.0f, .angle = 0.0f, .size = 1.0f, .maxSize = 1.0f};
 	EXPECT_FALSE(features::UnderBigForest(forest, 1035.0f, 2000.0f));
 	EXPECT_TRUE(features::UnderBigForest(forest, 1000.0f, 1940.0f));
+}
+
+TEST(LandgenFeatures, TheCanopyOfTheFourthBigForestHasAClearingAndAnIsland)
+{
+	// The fourth kind draws the large model with three rings in its lowest layer
+	const features::Feature forest {
+	    .kind = features::Kind::BigForest, .type = 3, .x = 1000.0f, .z = 2000.0f, .angle = 0.0f, .size = 1.0f, .maxSize = 1.0f};
+	EXPECT_TRUE(features::UnderBigForest(forest, 1000.0f, 2000.0f));
+	EXPECT_TRUE(features::UnderBigForest(forest, 1100.0f, 2030.0f));
+	EXPECT_TRUE(features::UnderBigForest(forest, 1000.0f, 1900.0f));
+	// The clearing west of the middle has no canopy
+	EXPECT_FALSE(features::UnderBigForest(forest, 965.0f, 2000.0f));
+	EXPECT_TRUE(features::UnderBigForest(forest, 945.0f, 2000.0f));
+	// The island in the bay to the south has a canopy
+	EXPECT_TRUE(features::UnderBigForest(forest, 985.0f, 1935.0f));
+	EXPECT_FALSE(features::UnderBigForest(forest, 1000.0f, 2200.0f));
 }
 
 TEST(LandgenFeatures, ALandHasTheBigForestsOfTheStoryForEachSquareKilometre)
