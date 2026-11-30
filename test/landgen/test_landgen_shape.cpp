@@ -385,6 +385,33 @@ TEST(LandgenHydrology, KeepFallingLowersTheGroundThatALaterStageLiftedUnderAStre
 	EXPECT_FLOAT_EQ(heights.At(7, 13), 30.0f);
 }
 
+TEST(LandgenHydrology, TheBankOfAStreamDoesNotCutTheSourceOfAnotherStream)
+{
+	// A hill of altitude 60 for x of 10 or more, and low ground of altitude 20 below it. The first stream starts on the
+	// hill at (10, 10) and flows away from the low ground. The second stream flows on the low ground along x = 8, two
+	// corners from the source of the first stream.
+	auto heights = MakeGrid(20, [](int x, int /*z*/) { return x >= 10 ? 60.0f : 20.0f; });
+	hydrology::River first;
+	for (int x = 10; x <= 18; ++x)
+	{
+		first.corners.push_back(static_cast<uint32_t>(heights.Index(x, 10)));
+	}
+	hydrology::River second;
+	for (int z = 2; z <= 18; ++z)
+	{
+		second.corners.push_back(static_cast<uint32_t>(heights.Index(8, z)));
+	}
+	const Grid<float> flow(20, 1.0f);
+	const hydrology::RiverSettings settings;
+	hydrology::CarveRivers(heights, {first, second}, flow, settings);
+	// The source of the first stream is only as deep as its own bed. The bank of the second stream does not lower it.
+	const float ownDepth = settings.depth * std::sqrt(1.0f / settings.sourceFlow);
+	EXPECT_FLOAT_EQ(heights.At(10, 10), 60.0f - ownDepth);
+	// The banks of the second stream still slope up from its bed on the ground that is not a stream
+	EXPECT_LT(heights.At(9, 5), 20.0f);
+	EXPECT_GT(heights.At(9, 5), heights.At(8, 5));
+}
+
 TEST(LandgenTerrain, ThermalErosionDoesNotMoveFixedCorners)
 {
 	auto heights = MakeGrid(16, [](int x, int /*z*/) { return x < 8 ? 100.0f : 0.0f; });

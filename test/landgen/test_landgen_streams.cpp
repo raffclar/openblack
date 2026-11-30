@@ -402,6 +402,7 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 		EXPECT_GE(land.rivers.size(), 2u) << "seed " << seed;
 		EXPECT_GE(static_cast<float>(land.rivers.size()) / area, 1.17f) << "seed " << seed;
 		std::vector<float> slopes;
+		std::vector<float> sources;
 		for (const auto& stream : land.rivers)
 		{
 			EXPECT_GE(stream.points.size(), 2u) << "seed " << seed;
@@ -418,6 +419,7 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 			const float source = static_cast<float>(land.heightUnits.values[stream.corners.front()]) * 0.67f;
 			const float mouth = static_cast<float>(land.heightUnits.values[stream.corners.back()]) * 0.67f;
 			slopes.push_back(std::fabs(source - mouth) / metres * 100.0f);
+			sources.push_back(std::max(source, mouth));
 			// The stream does not climb more than nine tenths of the streams of the story do
 			float lowest = source;
 			for (const auto corner : stream.corners)
@@ -433,5 +435,12 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 		                                            : (slopes[(slopes.size() / 2) - 1] + slopes[slopes.size() / 2]) / 2.0f;
 		EXPECT_GE(median, streams::SlopeSpread()[2]) << "seed " << seed;
 		EXPECT_LE(median, streams::SlopeSpread()[5]) << "seed " << seed;
+		// The median source in the heights that the game draws is in the range of the median sources of the lands of
+		// the story, from 28.8 m to 49.6 m
+		std::ranges::sort(sources);
+		const float source = sources.size() % 2 == 1 ? sources[sources.size() / 2]
+		                                             : (sources[(sources.size() / 2) - 1] + sources[sources.size() / 2]) / 2.0f;
+		EXPECT_GE(source, 28.8f) << "seed " << seed;
+		EXPECT_LE(source, 49.6f) << "seed " << seed;
 	}
 }

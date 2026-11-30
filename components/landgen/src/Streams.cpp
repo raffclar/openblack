@@ -207,6 +207,20 @@ std::vector<hydrology::Point> PointsOf(const hydrology::River& river, const Grid
 	}
 	return points;
 }
+
+/// How far a stream is from its places in the spreads of the source, the slope and the length. The largest of the three
+/// errors comes first, so that no measure of a stream is far from its place. The sum of the errors decides between
+/// streams with the same largest error.
+struct Distance
+{
+	float largest;
+	float sum;
+
+	[[nodiscard]] bool operator<(const Distance& other) const
+	{
+		return largest < other.largest || (largest == other.largest && sum < other.sum);
+	}
+};
 } // namespace
 
 std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> rivers, std::span<const int32_t> receivers,
@@ -326,7 +340,7 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		const float lengthPlace = lengthPlaces[chosen.size()];
 		size_t best = starts.size();
 		size_t bestLength = 0;
-		float bestDistance = std::numeric_limits<float>::max();
+		Distance bestDistance {.largest = std::numeric_limits<float>::max(), .sum = std::numeric_limits<float>::max()};
 		for (size_t index = 0; index < starts.size(); ++index)
 		{
 			if (used[index] != 0 || NearStream(keptCorners, starts[index].corner, settings.sourceGap))
@@ -363,11 +377,12 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			{
 				continue;
 			}
-			const float source = heights.values[corners.front()] * k_MetresPerAltitude;
+			const float source = drawnMetres(corners.front());
 			const float slope = (drawnMetres(corners.front()) - drawnMetres(corners[length - 1])) / metres * 100.0f;
-			const float distance = std::abs(PlaceInSpread(k_Sources, source) - sourcePlace) +
-			                       std::abs(PlaceInSpread(k_Slopes, slope) - slopePlace) +
-			                       std::abs(PlaceInSpread(k_StreamLengths, metres) - lengthPlace);
+			const std::array<float, 3> errors {std::abs(PlaceInSpread(k_Sources, source) - sourcePlace),
+			                                   std::abs(PlaceInSpread(k_Slopes, slope) - slopePlace),
+			                                   std::abs(PlaceInSpread(k_StreamLengths, metres) - lengthPlace)};
+			const Distance distance {.largest = std::ranges::max(errors), .sum = errors[0] + errors[1] + errors[2]};
 			if (distance < bestDistance)
 			{
 				best = index;

@@ -74,16 +74,16 @@ struct Settings
 ///   water or to another stream in that length does not stay.
 /// - The seed picks the number of streams for the area of the land.
 /// - Each stream has a place in the spreads of the sources, the slopes and the lengths of the streams of the story. The
-///   places are evenly apart in each spread, in an order that the seed mixes. The stream is the one whose source,
-///   slope and length have the nearest places. Thus the streams of a land have the spreads of the streams of the story,
-///   where the land has such places.
+///   places are evenly apart in each spread, in an order that the seed mixes. The stream is the one whose largest
+///   distance from its three places is the smallest. Thus the streams of a land have the spreads of the streams of the
+///   story, where the land has such places.
 /// - A stream does not climb on `heights` more than the highest rise of the settings.
 /// - The points of a stream are one corner apart, at the corners of the stream, moved a little by the seed.
 ///
 /// The corners of each river go from the source down. `heights` are the altitudes of the corners. Each corner that is
 /// not 0 in `water` is the sea or a lake. `landCorners` is the number of corners of land, for the area. The slope of a
-/// stream is in the height units of `curve`, which the game draws. The source height is in altitude units, as the
-/// heights of the lands of the story.
+/// stream and the height of its source are in the height units of `curve`, which the game draws. The land measure
+/// takes them from the drawn heights too.
 [[nodiscard]] std::vector<hydrology::River> Choose(std::span<const hydrology::River> rivers, std::span<const int32_t> receivers,
                                                    const Grid<float>& heights, const Grid<uint8_t>& water, size_t landCorners,
                                                    uint64_t seed, const Settings& settings, const HeightCurve& curve = {});

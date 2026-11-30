@@ -649,20 +649,24 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		dryGround.push_back({.x = site.x, .z = site.z, .radius = settings.sites.flatRadius});
 	}
-	// No lake covers a stream, so that no lake bed cuts a stream and makes it climb
+	// No lake covers a stream, and no shore step of a lake lowers a stream corner. Thus no lake bed and no shore step
+	// cuts a stream and makes it climb.
+	std::vector<lakes::Keep> streamGround;
 	for (const auto& river : land.rivers)
 	{
 		for (const auto corner : river.corners)
 		{
-			dryGround.push_back(
+			streamGround.push_back(
 			    {.x = static_cast<float>(heights.XOf(corner)), .z = static_cast<float>(heights.ZOf(corner)), .radius = 0.0f});
 		}
 	}
+	dryGround.insert(dryGround.end(), streamGround.begin(), streamGround.end());
 	std::vector<lakes::Keep> flatGround = keepStarts;
 	for (const auto& site : sites)
 	{
 		flatGround.push_back({.x = site.x, .z = site.z, .radius = settings.sites.blendRadius});
 	}
+	flatGround.insert(flatGround.end(), streamGround.begin(), streamGround.end());
 	const auto lakeGround = FormHighLakes(drawn, settings, dryGround, flatGround);
 	land.highLakes = lakeGround.lakes;
 	for (const auto corner : lakeGround.beds)
