@@ -387,7 +387,22 @@ TEST(LandgenDump, WritesTheLandOfEachSeedWhenTheEnvironmentAsksForIt)
 			         {"cliffStart", &settings.shelf.cliffStart},
 			         {"cliffFull", &settings.shelf.cliffFull},
 			         {"bankLow", &settings.shelf.bankLow},
-			         {"bankHigh", &settings.shelf.bankHigh}})
+			         {"bankHigh", &settings.shelf.bankHigh},
+			         {"rollCalmAmount", &settings.roll.calmAmount},
+			         {"rollRoughAmount", &settings.roll.roughAmount},
+			         {"rollSeaStart", &settings.roll.seaStart},
+			         {"rollSeaFull", &settings.roll.seaFull},
+			         {"rollHighStart", &settings.roll.highStart},
+			         {"rollHighEnd", &settings.roll.highEnd},
+			         {"rollStepRise", &settings.roll.stepRise},
+			         {"rollStepFace", &settings.roll.stepFace},
+			         {"rollStepFaceRise", &settings.roll.stepFaceRise},
+			         {"terraceFirstLow", &settings.terraces.firstLevelLow},
+			         {"terraceFirstHigh", &settings.terraces.firstLevelHigh},
+			         {"terraceSpacingLow", &settings.terraces.spacingLow},
+			         {"terraceSpacingHigh", &settings.terraces.spacingHigh},
+			         {"terraceLowKnee", &settings.terraces.lowKnee},
+			         {"terraceKeepLow", &settings.terraces.keepLow}})
 			{
 				if (name == key)
 				{
