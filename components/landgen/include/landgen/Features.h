@@ -223,6 +223,11 @@ struct Spot
 /// trees on the lands of the story. A jungle has the larger groups of the palm island of the story.
 [[nodiscard]] uint32_t StandSize(float unit, bool jungle);
 
+/// The radius in metres of a stand of a main kind and a number of trees. The trees of a stand fill a circle with the
+/// density of the groups of the kind on the lands of the story. A stand of 21 trees or more is looser than a small
+/// stand, as the large groups of the story are.
+[[nodiscard]] float StandRadius(Tree main, uint32_t count);
+
 /// The three classes of rock on the lands of the story. Each class has its own scales, lean and sizes of clumps.
 enum class RockClass : uint8_t
 {

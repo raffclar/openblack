@@ -13,6 +13,7 @@
 #include <array>
 #include <iterator>
 #include <limits>
+#include <numbers>
 #include <numeric>
 #include <ranges>
 #include <set>
@@ -278,6 +279,22 @@ TEST(LandgenFeatures, StandsHaveTheSizesOfTheGroupsOfTheStory)
 	{
 		EXPECT_LE(features::StandSize(u, false), features::StandSize(u + 0.01f, false));
 	}
+}
+
+TEST(LandgenFeatures, ALargeBushBStandHasTheDensityOfTheLargeBushBGroupsOfTheStory)
+{
+	// The trees for each hectare of the circle of a stand. The outline of the group is a little smaller than the circle.
+	const auto perHectare = [](features::Tree main, uint32_t count) {
+		const float radius = features::StandRadius(main, count);
+		return static_cast<float>(count) * 1.0e4f / (std::numbers::pi_v<float> * radius * radius);
+	};
+	// The large BushB groups of the story have 447 and 562 trees for each hectare. With the factor of the other kinds, a
+	// large BushB stand had 798 trees for each hectare.
+	EXPECT_GT(perHectare(features::Tree::BushB, 30), 380.0f);
+	EXPECT_LT(perHectare(features::Tree::BushB, 30), 505.0f);
+	// A small BushB stand and a large stand of another kind keep their spreads
+	EXPECT_NEAR(features::StandRadius(features::Tree::BushB, 4), 1.61f * 2.0f, 1.0e-4f);
+	EXPECT_NEAR(features::StandRadius(features::Tree::Bush, 25), 3.17f * 1.24f * 5.0f, 1.0e-4f);
 }
 
 TEST(LandgenFeatures, WoodsHaveTheNumberOfGroupsOfTheWoodsOfTheStory)
