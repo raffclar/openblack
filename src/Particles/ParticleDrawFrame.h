@@ -449,7 +449,8 @@ struct Command
 /// The order a camera draws the frame in, with the sprites, in the order the commands draw them, as indices of the
 /// frame's sprites. A sorted effect's things each go by their distance from the camera; runs of sprites next to each
 /// other in that order that share a material are drawn together. A queued effect goes by its origin, and one drawn in
-/// the hand just after the hand, when there is one, else by its origin. The things of one place are drawn in turn.
+/// the hand by the place of the hand, when there is one, else by its origin. The things of one place are drawn in turn.
+/// At an equal distance, the places come in the order of the groups, as the game adds them to its sort.
 /// Sprites added to what is behind that write no depth give the same picture in any order, so each run of them is drawn
 /// a material at a time.
 void Order(const Frame& frame, const glm::vec3& camera, std::optional<glm::vec3> hand, std::vector<Command>& commands,

@@ -70,6 +70,22 @@ void List(const std::vector<T, Allocator>& list)
 	}
 }
 
+/// Asks for the first line of each of the first rules of a collection. A step of a collection with no atoms does not
+/// read the rules that act only on the atoms, thus it does not ask for them.
+inline void Slots(const Collection& collection)
+{
+	const auto& slots = collection.modifiers;
+	const bool noAtoms = collection.atoms.empty();
+	const auto count = std::min(slots.size(), k_MostListLines);
+	for (size_t i = 0; i < count; ++i)
+	{
+		if (!noAtoms || ((collection.atomOnlySlots >> i) & 1u) == 0)
+		{
+			Bytes(&slots[i], 1);
+		}
+	}
+}
+
 /// What a walk reads of each atom
 enum class Reach
 {
@@ -153,7 +169,7 @@ inline void AtomsAhead(std::span<const AtomPtr> atoms, size_t index, std::ptrdif
 	{
 		for (const auto& sub : atom->subCollections)
 		{
-			List(sub->modifiers);
+			Slots(*sub);
 			List(sub->atoms);
 		}
 	}
