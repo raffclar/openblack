@@ -1313,7 +1313,7 @@ constexpr float ShoreMix(float from, float to, float part)
 } // namespace
 
 Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
-                                const ShelfSettings& settings)
+                                const ShelfSettings& settings, Grid<uint8_t>* seaCliffs)
 {
 	const int side = heights.side;
 	const float last = static_cast<float>(std::max(side - 1, 1));
@@ -1379,7 +1379,12 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 				const float river = riverDistance != nullptr ? noise::SmoothStep(settings.riverStart, settings.riverFull,
 				                                                                 riverDistance->values[index])
 				                                             : 1.0f;
-				height += cliff * river * std::max(lift - height, 0.0f);
+				const float raise = cliff * river * std::max(lift - height, 0.0f);
+				height += raise;
+				if (seaCliffs != nullptr && raise > 0.0f)
+				{
+					seaCliffs->values[index] = 1;
+				}
 			}
 			// Land near the water is never lower than the shore steps, so that no land is at the sea level
 			const float lowest = ShoreStepAt(away);

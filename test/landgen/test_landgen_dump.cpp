@@ -396,6 +396,7 @@ TEST(LandgenDump, WritesTheLandOfEachSeedWhenTheEnvironmentAsksForIt)
 			         {"cliffTopHigh", &settings.shelf.cliffTopHigh},
 			         {"cliffDepth", &settings.shelf.cliffDepth},
 			         {"cliffBack", &settings.shelf.cliffBack},
+			         {"cliffBasinReach", &settings.shelf.cliffBasinReach},
 			         {"rollCalmAmount", &settings.roll.calmAmount},
 			         {"rollRoughAmount", &settings.roll.roughAmount},
 			         {"rollSeaStart", &settings.roll.seaStart},
