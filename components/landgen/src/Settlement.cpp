@@ -936,8 +936,8 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 				continue;
 			}
 			// The town gets the height that the generator gives to its flat ground: the mean height in the flat circle. No
-			// corner of keepOff, such as a lake, is in the circle where the town ground blends into the land. The shore
-			// steps of a lake do not change that ground, so each lake near a town keeps a flat shore for its sand.
+			// corner of keepOff, such as a lake or a deep shore step, is in the circle where the town ground blends into the
+			// land. Thus the shore steps of a lake near a town are shallow, and the lake keeps a flat shore for its sand.
 			float sum = 0.0f;
 			int count = 0;
 			bool wet = false;

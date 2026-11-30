@@ -517,7 +517,13 @@ void FlattenCorners(const Grid<float>& heights, const StartArea& start, const St
 		{
 			return;
 		}
-		const float weight = noise::SmoothStep(settings.blendRadius, settings.flatRadius, std::sqrt(squared));
+		const float distance = std::sqrt(squared);
+		float weight = noise::SmoothStep(settings.blendRadius, settings.flatRadius, distance);
+		// The flat ground stays flat. Out of it, the blend keeps the shore steps near the water.
+		if (!settings.waterDistance.empty() && distance > inner)
+		{
+			weight = std::min(weight, ShoreBlendWeight(settings.waterDistance[heights.Index(x, z)], settings));
+		}
 		const float old = heights.At(x, z);
 		float height = old + ((level - old) * weight);
 		if (hasTop)
@@ -566,6 +572,17 @@ float openblack::landgen::StartLevelOf(float top, const StartSettings& settings)
 	}
 	const float units = settings.curve.UnitsOf(top) - (settings.topRiseMetres / k_MetresPerUnit);
 	return std::max(settings.curve.AltitudeOf(units), 0.0f);
+}
+
+float openblack::landgen::ShoreBlendWeight(float waterDistance, const StartSettings& settings)
+{
+	constexpr auto k_LastStep = static_cast<float>(terrain::k_ShoreSteps.size());
+	const float width = settings.blendRadius - settings.flatRadius;
+	if (width <= 0.0f)
+	{
+		return waterDistance > k_LastStep ? 1.0f : 0.0f;
+	}
+	return noise::SmoothStep(k_LastStep, k_LastStep + width, waterDistance);
 }
 
 void openblack::landgen::FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings,
@@ -1132,7 +1149,16 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		townUnits.values[i] = static_cast<float>(WholeUnitsOfHeight(townView.values[i], land.heightCurve));
 	}
-	const auto townLakeGround = FormHighLakes(townUnits, settings, startDry, keepStarts, behindSeaCliffs);
+	// The flat ground of each start and the top of its temple get no shore step of a lake. Out of these, the ground of a
+	// start gets the shore steps, as the ground of the towns and the rest of the land do.
+	std::vector<lakes::Keep> startKeep;
+	startKeep.reserve(starts.size() + templeTops.size());
+	for (const auto& start : starts)
+	{
+		startKeep.push_back({.x = start.x, .z = start.z, .radius = startSettings.flatRadius});
+	}
+	startKeep.insert(startKeep.end(), templeTops.begin(), templeTops.end());
+	const auto townLakeGround = FormHighLakes(townUnits, settings, startDry, startKeep, behindSeaCliffs);
 	Grid<uint8_t> townLakes(side, 0);
 	for (const auto& lake : townLakeGround.lakes)
 	{
@@ -1163,7 +1189,15 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	    {.heights = townView, .curve = land.heightCurve, .water = townWater, .rivers = noRiverBanks}, settings.paths);
 	const auto sites = settlement::FindSites(townView, land.heightCurve, startSea, riverDistance, firstTowns, startAreas, seed,
 	                                         settings.sites, &townKeepOff, &townParts);
-	const StartSettings townGround {.flatRadius = settings.sites.flatRadius, .blendRadius = settings.sites.blendRadius};
+	// The ground of a town keeps the shore steps of the sea and the banks of the rivers, as the towns of the story do
+	const auto townSea =
+	    climate::DistanceToWater(Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; }));
+	Grid<float> townWaterDistance(side, 0.0f);
+	std::ranges::transform(townSea.values, riverDistance.values, townWaterDistance.values.begin(),
+	                       [](float toSea, float toRiver) { return std::min(toSea, toRiver); });
+	const StartSettings townGround {.flatRadius = settings.sites.flatRadius,
+	                                .blendRadius = settings.sites.blendRadius,
+	                                .waterDistance = townWaterDistance.values};
 	// The flat ground of each town, which the later stages keep. The town of a player becomes flat at the height of its
 	// own ground. The flat top of each start and the streams do not change.
 	std::vector<lakes::Keep> keptGround;
@@ -1254,15 +1288,10 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			    {.x = static_cast<float>(heights.XOf(corner)), .z = static_cast<float>(heights.ZOf(corner)), .radius = 0.0f});
 		}
 	}
-	std::vector<lakes::Keep> flatGround = keepStarts;
-	for (const auto& town : firstTowns)
-	{
-		flatGround.push_back({.x = town.x, .z = town.z, .radius = settings.sites.blendRadius});
-	}
-	for (const auto& site : sites)
-	{
-		flatGround.push_back({.x = site.x, .z = site.z, .radius = settings.sites.blendRadius});
-	}
+	// The flat ground of the starts and the towns gets no shore step. The ground where a town or a start blends into the
+	// land gets the shore steps, so that the ground near the water of a lake has the steps of the sea shore.
+	std::vector<lakes::Keep> flatGround = startKeep;
+	flatGround.insert(flatGround.end(), keptGround.begin(), keptGround.end());
 	const auto lakeGround = FormHighLakes(drawn, settings, dryGround, flatGround, behindSeaCliffs);
 	land.highLakes = lakeGround.lakes;
 	for (const auto corner : lakeGround.beds)
@@ -1379,12 +1408,21 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		return altitudes.values[i] <= k_SeaLevelAltitude + 1 || riverDistance.values[i] <= 1.5f || lakeLevels.values[i] >= 0.0f;
 	});
 	const auto rivers = Mask(side, [&riverDistance](size_t i) { return riverDistance.values[i] <= 1.5f; });
+	// On the lands of the story, each house and each field is k_ShoreSteps corners or more from the water. The ground
+	// nearer to the water has the shore steps.
+	const auto buildingWater = climate::DistanceToWater(Mask(side, [&](size_t i) {
+		return altitudes.values[i] <= k_SeaLevelAltitude || riverCorners.values[i] != 0 || lakeLevels.values[i] >= 0.0f;
+	}));
+	const auto buildingClear = Mask(side, [&](size_t i) {
+		return keepClear.values[i] != 0 || buildingWater.values[i] < static_cast<float>(terrain::k_ShoreSteps.size());
+	});
 
 	// The temple and the town on the start area, and the neutral towns
-	land.settlement = settlement::Make(land.start.x, land.start.z, keepClear, seed, settings.settlement, townGrounds.front());
+	land.settlement =
+	    settlement::Make(land.start.x, land.start.z, buildingClear, seed, settings.settlement, townGrounds.front());
 	for (size_t player = 1; player < starts.size(); ++player)
 	{
-		land.otherPlayers.push_back(settlement::Make(starts[player].x, starts[player].z, keepClear, playerSeeds[player],
+		land.otherPlayers.push_back(settlement::Make(starts[player].x, starts[player].z, buildingClear, playerSeeds[player],
 		                                             settings.settlement, townGrounds[player]));
 	}
 	const auto tribes = settlement::TribesOf(land.settlement.town.tribe, seed, settings.sites);
@@ -1404,7 +1442,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		const auto number = static_cast<uint32_t>(i);
 		const bool ring = settlement::IsRingVillage(townTribes[i], seed, number, settings.rings);
-		land.settlement.neutral.push_back(settlement::MakeTown(sites[i], townTribes[i], keepClear, seed, number,
+		land.settlement.neutral.push_back(settlement::MakeTown(sites[i], townTribes[i], buildingClear, seed, number,
 		                                                       settings.settlement, settings.mix, &groundMetres, ring));
 		farmShares.push_back(settlement::FishFarmShare(land.settlement.neutral.back(), seaDistance, settings.farms));
 	}

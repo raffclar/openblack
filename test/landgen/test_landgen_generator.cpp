@@ -1896,6 +1896,78 @@ TEST(LandgenGenerator, TheFlatGroundOfEachNeutralTownKeepsOneHeight)
 	EXPECT_GT(towns, 0u);
 }
 
+TEST(LandgenGenerator, TheBlendOfATownStartsAtTheLastShoreStep)
+{
+	// The towns of the story have the shore steps in the first four corners from the water. The blend of the town into the
+	// land starts there and has the width of the blend at the edge of the town.
+	const StartSettings settings {.flatRadius = 6.0f, .blendRadius = 10.0f};
+	for (const float distance : {0.0f, 1.0f, 1.4142135f, 2.0f, 3.0f, 4.0f})
+	{
+		EXPECT_FLOAT_EQ(ShoreBlendWeight(distance, settings), 0.0f) << distance;
+	}
+	EXPECT_GT(ShoreBlendWeight(5.0f, settings), 0.0f);
+	EXPECT_LT(ShoreBlendWeight(5.0f, settings), ShoreBlendWeight(7.0f, settings));
+	EXPECT_LT(ShoreBlendWeight(7.0f, settings), 1.0f);
+	EXPECT_FLOAT_EQ(ShoreBlendWeight(8.0f, settings), 1.0f);
+	EXPECT_FLOAT_EQ(ShoreBlendWeight(20.0f, settings), 1.0f);
+	// A town with no blend has no ramp
+	const StartSettings sharp {.flatRadius = 6.0f, .blendRadius = 6.0f};
+	EXPECT_FLOAT_EQ(ShoreBlendWeight(4.0f, sharp), 0.0f);
+	EXPECT_FLOAT_EQ(ShoreBlendWeight(4.5f, sharp), 1.0f);
+}
+
+TEST(LandgenGenerator, TheGroundOfATownNearTheSeaKeepsTheShoreSteps)
+{
+	// The sea is at x 3 and lower. The shore steps of the lands of the story are on the next four corners, and the land
+	// rises behind them. The middle of the town is 12 corners from the sea, so that its blend covers the steps.
+	constexpr int k_Side = 40;
+	constexpr int k_Coast = 3;
+	Grid<float> heights(k_Side, 0.0f);
+	for (int x = k_Coast + 1; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			const auto fromSea = static_cast<size_t>(x - k_Coast);
+			heights.At(x, z) =
+			    fromSea <= terrain::k_ShoreSteps.size() ? terrain::k_ShoreSteps.at(fromSea - 1) : 10.0f + static_cast<float>(x);
+		}
+	}
+	Grid<uint8_t> sea(k_Side, 0);
+	for (int x = 0; x <= k_Coast; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			sea.At(x, z) = 1;
+		}
+	}
+	const auto toSea = climate::DistanceToWater(sea);
+	const StartSettings settings {.flatRadius = 6.0f, .blendRadius = 10.0f, .waterDistance = toSea.values};
+	const StartArea town {.x = static_cast<float>(k_Coast + 12), .z = 20.0f, .radius = settings.flatRadius};
+	auto flat = heights;
+	FlattenStartArea(flat, town, settings);
+	const auto lastStep = static_cast<float>(terrain::k_ShoreSteps.size());
+	int steps = 0;
+	for (size_t i = 0; i < flat.values.size(); ++i)
+	{
+		if (toSea.values[i] <= lastStep)
+		{
+			EXPECT_FLOAT_EQ(flat.values[i], heights.values[i]) << flat.XOf(i) << ", " << flat.ZOf(i);
+			++steps;
+		}
+	}
+	EXPECT_GT(steps, 0);
+	// The flat ground of the town keeps one height
+	const float level = flat.At(static_cast<int>(town.x), static_cast<int>(town.z));
+	for (int dx = -6; dx <= 6; ++dx)
+	{
+		EXPECT_FLOAT_EQ(flat.At(static_cast<int>(town.x) + dx, 20), level) << dx;
+	}
+	// With no distance to the water, the blend of the town covers the steps
+	auto plain = heights;
+	FlattenStartArea(plain, town, {.flatRadius = 6.0f, .blendRadius = 10.0f});
+	EXPECT_NE(plain.At(k_Coast + 4, 20), heights.At(k_Coast + 4, 20));
+}
+
 TEST(LandgenGenerator, NoBigForestCoversABuildingOfATown)
 {
 	// On the lands of the story, the middle of a big forest is at least 48.4 m from each building
