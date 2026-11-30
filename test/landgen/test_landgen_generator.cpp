@@ -1793,7 +1793,10 @@ TEST(LandgenGenerator, NoTreeOrRockStandsOnTheWetSandOfALake)
 	int beds = 0;
 	for (const uint64_t seed : {77u, 78u, 79u, 80u})
 	{
-		const auto land = Generate(SmallSettings(seed));
+		auto settings = SmallSettings(seed);
+		// A small land is mostly near its sea cliffs, where no lake forms. This test needs lakes.
+		settings.shelf.cliffBasinReach = -1.0f;
+		const auto land = Generate(settings);
 		const auto onBed = [&land](float metresX, float metresZ) {
 			const int x = static_cast<int>(std::floor((metresX / 10.0f) + 0.5f));
 			const int z = static_cast<int>(std::floor((metresZ / 10.0f) + 0.5f));

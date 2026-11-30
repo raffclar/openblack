@@ -275,12 +275,12 @@ struct HighLakeGround
 /// covers a circle of `dry`, and the ground in a circle of `flat` gets no shore step. Each changed corner of `units`
 /// gets whole units.
 HighLakeGround FormHighLakes(Grid<float>& units, const Settings& settings, std::span<const lakes::Keep> dry,
-                             std::span<const lakes::Keep> flat)
+                             std::span<const lakes::Keep> flat, std::span<const uint8_t> dryGround)
 {
 	const auto whole = [](float value) { return std::clamp(std::floor(value + 0.5f), 0.0f, k_MostUnits); };
 	const auto before = units;
 	HighLakeGround ground;
-	ground.lakes = lakes::Find(units, static_cast<float>(k_SeaLevelAltitude), settings.highLakes, dry);
+	ground.lakes = lakes::Find(units, static_cast<float>(k_SeaLevelAltitude), settings.highLakes, dry, dryGround);
 	for (size_t i = 0; i < units.values.size(); ++i)
 	{
 		if (units.values[i] != before.values[i])
@@ -769,6 +769,8 @@ struct Shaped
 	Grid<uint8_t> riverCorners;
 	Grid<float> riverDistance;
 	Grid<float> shoreWidths;
+	/// The ground near the sea cliffs, which holds no lake
+	Grid<uint8_t> behindSeaCliffs;
 	hydrology::Lakes basins;
 	/// The water of the corners above each corner, for the depth of the bed of a stream
 	Grid<float> flow;
@@ -790,6 +792,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	const auto& riverCorners = shaped.riverCorners;
 	const auto& riverDistance = shaped.riverDistance;
 	const auto& shoreWidths = shaped.shoreWidths;
+	const auto& behindSeaCliffs = shaped.behindSeaCliffs.values;
 	const auto& basins = shaped.basins;
 	const auto& flow = shaped.flow;
 
@@ -832,10 +835,9 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		hillUnits.values[i] = static_cast<float>(WholeUnitsOfHeight(hillView.values[i], land.heightCurve));
 	}
-	const auto hillLakes =
-	    std::ranges::count_if(FormHighLakes(hillUnits, hillSettings, hillDry, keepStarts).lakes, [&](const auto& lake) {
-		    return land.heightCurve.AltitudeOf(lake.level) >= settings.hillHollows.lowest;
-	    });
+	const auto hillLakes = std::ranges::count_if(
+	    FormHighLakes(hillUnits, hillSettings, hillDry, keepStarts, behindSeaCliffs).lakes,
+	    [&](const auto& lake) { return land.heightCurve.AltitudeOf(lake.level) >= settings.hillHollows.lowest; });
 	auto hollowSettings = settings.hillHollows;
 	hollowSettings.count = lakes::HollowsToDig(static_cast<int>(hillLakes), settings.hillHollows);
 	lakes::DigHollows(heights, awayFromHollows, keepFromHollows, StageSeed(seed, Stage::HillHollows), hollowSettings);
@@ -887,7 +889,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		townUnits.values[i] = static_cast<float>(WholeUnitsOfHeight(townView.values[i], land.heightCurve));
 	}
-	const auto townLakeGround = FormHighLakes(townUnits, settings, startDry, keepStarts);
+	const auto townLakeGround = FormHighLakes(townUnits, settings, startDry, keepStarts, behindSeaCliffs);
 	Grid<uint8_t> townLakes(side, 0);
 	for (const auto& lake : townLakeGround.lakes)
 	{
@@ -938,7 +940,8 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	                   CircleMask(side, keptFaces).values);
 	// The flat ground of the starts and the towns and the limit of the cliff faces can close more basins. The basins of a
 	// land stay at the most that a land of the story has before the lakes fill them.
-	static_cast<void>(hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings)));
+	static_cast<void>(
+	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), behindSeaCliffs));
 	clock.Done("cliff faces");
 
 	// The altitude byte of each corner is its height rounded. The height units come from the height before the rounding,
@@ -998,7 +1001,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		flatGround.push_back({.x = site.x, .z = site.z, .radius = settings.sites.blendRadius});
 	}
-	const auto lakeGround = FormHighLakes(drawn, settings, dryGround, flatGround);
+	const auto lakeGround = FormHighLakes(drawn, settings, dryGround, flatGround, behindSeaCliffs);
 	land.highLakes = lakeGround.lakes;
 	for (const auto corner : lakeGround.beds)
 	{
@@ -1707,12 +1710,18 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 	}
 	const auto riverDistance = climate::DistanceToWater(riverCorners);
-	const auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf);
+	Grid<uint8_t> seaCliffs(side, 0);
+	const auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs);
 	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
 	terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
 	// The sea cliffs and the banks of the shore can close the low ground behind them, and the terraces and the massifs
 	// leave hollows on the hills. A land of the story has zero to four basins as large as a lake, so the other basins fill.
-	static_cast<void>(hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings)));
+	// The ground behind a sea cliff of a land of the story holds almost no water, so no basin there holds a lake.
+	const auto seaCliffDistance = climate::DistanceToWater(seaCliffs);
+	const auto behindSeaCliffs =
+	    Mask(side, [&](size_t i) { return seaCliffDistance.values[i] <= settings.shelf.cliffBasinReach; });
+	static_cast<void>(
+	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), behindSeaCliffs.values));
 	clock.Done("shore");
 
 	const auto sea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
@@ -1847,7 +1856,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		{
 			foreseen.units.values[i] = static_cast<float>(WholeUnitsOfHeight(ahead.values[i], land.heightCurve));
 		}
-		for (const auto& lake : FormHighLakes(foreseen.units, settings, dry, flat).lakes)
+		for (const auto& lake : FormHighLakes(foreseen.units, settings, dry, flat, behindSeaCliffs.values).lakes)
 		{
 			for (const auto corner : lake.corners)
 			{
@@ -1931,6 +1940,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	                     .riverCorners = riverCorners,
 	                     .riverDistance = riverDistance,
 	                     .shoreWidths = shoreWidths,
+	                     .behindSeaCliffs = behindSeaCliffs,
 	                     .basins = std::move(basins),
 	                     .flow = flow};
 	if (playerCount <= 1)

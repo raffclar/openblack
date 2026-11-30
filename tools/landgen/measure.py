@@ -166,6 +166,43 @@ def curve_metres(curve, metres):
     return float(np.interp(metres / HEIGHT_UNIT, np.arange(len(curve)), curve))
 
 
+def sea_cliff_back_measures(heights, land, slope, sea):
+    """The ground behind the top of the sea cliffs. A sea cliff corner is a corner of land with a slope of 40 degrees
+    or more, 60 m or nearer to the sea. Its top is the highest land within 2 corners. The ground behind is the land
+    below 50 m that is 2 to 6 corners from its nearest sea cliff corner and farther from the sea than that corner.
+    sea is the distance from the sea in metres."""
+    out = {}
+    sea_cliff = land & (slope >= 40) & (sea <= 60)
+    if not sea_cliff.any():
+        return out
+    top = ndimage.maximum_filter(np.where(land, heights, -1e9), size=5)
+    distance, (rows, cols) = ndimage.distance_transform_edt(~sea_cliff, return_indices=True)
+    steps = np.rint(distance)
+    back = land & ~sea_cliff & (heights < 50.0) & (sea > sea[rows, cols]) & (steps >= 2) & (steps <= 6)
+    if not back.any():
+        return out
+    drop = top[rows, cols][back] - heights[back]
+    # The share of the ground that stays within 2 m of the top: the level top of the cliff
+    out["sea_cliff_back_level_pct"] = float((np.abs(drop) <= 2.0).mean() * 100)
+    out["sea_cliff_back_drop_m"] = percentile(drop, 50)
+    out["sea_cliff_back_flat_pct"] = float((slope[back] < 5).mean() * 100)
+    # The water inland 1 to 8 corners behind a sea cliff: the share of the ground there that is water which does not
+    # touch the edge of the map. Here a sea cliff is 60 m or nearer to that open sea, not to a pond. On the lands of
+    # the story, the low ground behind a sea cliff holds almost no water.
+    wet, _ = ndimage.label(~land)
+    edge = np.unique(np.concatenate([wet[0], wet[-1], wet[:, 0], wet[:, -1]]))
+    open_sea = np.isin(wet, edge[edge != 0])
+    from_open_sea = ndimage.distance_transform_edt(~open_sea)
+    open_cliff = land & (slope >= 40) & (from_open_sea <= 6)
+    if open_cliff.any():
+        reach, (near_rows, near_cols) = ndimage.distance_transform_edt(~open_cliff, return_indices=True)
+        near = (~open_sea & ~open_cliff & (from_open_sea > from_open_sea[near_rows, near_cols]) & (reach >= 0.5) &
+                (reach <= 8))
+        if near.any():
+            out["sea_cliff_back_water_pct"] = float((~land[near]).mean() * 100)
+    return out
+
+
 def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     """The numbers of the ground. heights is in metres, land and sand are masks of the same shape. curve is the metres
     of each altitude of a land that can be higher than the lands of the story, or None. lake_water is the mask of the
@@ -260,6 +297,7 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     behind = land & (heights < 50.0) & (sea > 59.9) & (sea < 199.9)
     if behind.any():
         out["cliff_behind_shore_pct"] = float(cliff_all[behind].mean() * 100)
+    out.update(sea_cliff_back_measures(heights, land, slope, sea))
     beach = land & sand
     out["sand_pct"] = float(beach.sum() * 100.0 / n)
     if lake_water is not None and lake_water.any():
