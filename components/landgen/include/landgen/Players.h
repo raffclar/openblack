@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <array>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -55,6 +56,11 @@ struct Ground
 	/// The height units that the game draws at each corner. The test for flat ground uses their slope, because the
 	/// curve of the heights makes the high ground steeper. Without them, the test uses the heights.
 	const Grid<float>* drawnUnits {nullptr};
+	/// The places that the town of a player can take from the middle of its start, in corners, and the test of the ground
+	/// at a place. With the places and the test, a start needs one place that passes the test. The test gets the place of
+	/// the town in corners and the altitude of the flat ground of the start.
+	std::span<const Start> townPlaces {};
+	const std::function<bool(Start, float)>* townFits {nullptr};
 };
 
 /// The least and the most value of a share

@@ -26,7 +26,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x303F79FF6C6B5258ull;
+constexpr uint64_t k_SmallLandHash = 0x1169D0615A7F5C95ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -1315,6 +1315,42 @@ TEST(LandgenGenerator, EveryBlockHasTheSameDiagonals)
 		{
 			ASSERT_EQ(land.cells.At(x, z).properties.split, land.cells.At(x + k_Block, z).properties.split);
 			ASSERT_EQ(land.cells.At(x, z).properties.split, land.cells.At(x, z + k_Block).properties.split);
+		}
+	}
+}
+
+TEST(LandgenGenerator, TheTownOfThePlayerStandsOffTheFlatTopOfItsTemple)
+{
+	// The temple stands in the middle of the flat top of the start. The town stands off the top, on its own flat ground.
+	const StartSettings start;
+	const settlement::Settings rules;
+	const settlement::SiteSettings sites;
+	const auto radius = static_cast<int>(sites.flatRadius);
+	for (const uint64_t seed : {77ull, 99ull, 1234ull})
+	{
+		const auto land = Generate(SmallSettings(seed));
+		const auto& plan = land.settlement;
+		EXPECT_NEAR(plan.citadelX, land.start.x * 10.0f, 0.01f) << seed;
+		EXPECT_NEAR(plan.citadelZ, land.start.z * 10.0f, 0.01f) << seed;
+		const float distance = std::hypot(plan.town.x - plan.citadelX, plan.town.z - plan.citadelZ);
+		EXPECT_NEAR(distance, rules.townDistance, 0.01f) << seed;
+		EXPECT_GT(distance, start.flatRadius * 10.0f) << seed;
+		const auto cx = static_cast<int>(std::lround(plan.town.x / 10.0f));
+		const auto cz = static_cast<int>(std::lround(plan.town.z / 10.0f));
+		const auto middle = land.heightUnits.At(cx, cz);
+		for (int dx = -radius; dx <= radius; ++dx)
+		{
+			for (int dz = -radius; dz <= radius; ++dz)
+			{
+				const float topX = static_cast<float>(cx + dx) - land.start.x;
+				const float topZ = static_cast<float>(cz + dz) - land.start.z;
+				const bool onTop = std::hypot(topX, topZ) <= start.flatRadius + 1.0f;
+				if ((dx * dx) + (dz * dz) <= radius * radius && land.heightUnits.Contains(cx + dx, cz + dz) && !onTop)
+				{
+					EXPECT_EQ(land.heightUnits.At(cx + dx, cz + dz), middle)
+					    << "seed " << seed << " corner " << dx << ", " << dz;
+				}
+			}
 		}
 	}
 }

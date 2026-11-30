@@ -228,12 +228,21 @@ std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& s
 				continue;
 			}
 			// The temple stands at the height of the start area after it becomes flat, not at its middle
-			if (const float level = LevelOf(heights, x, z, reach); level < ground.lowest || level > ground.highest)
+			const float level = LevelOf(heights, x, z, reach);
+			if (level < ground.lowest || level > ground.highest)
 			{
 				continue;
 			}
 			const auto fx = static_cast<float>(x);
 			const auto fz = static_cast<float>(z);
+			// The town of the player needs a place round the start
+			if (ground.townFits != nullptr && !ground.townPlaces.empty() &&
+			    std::ranges::none_of(ground.townPlaces, [&](const Start& place) {
+				    return (*ground.townFits)({.x = fx + place.x, .z = fz + place.z}, level);
+			    }))
+			{
+				continue;
+			}
 			candidates.push_back({.place = {.x = fx, .z = fz},
 			                      .rough = RoughnessAt(heights, x, z, reach),
 			                      .height = height,

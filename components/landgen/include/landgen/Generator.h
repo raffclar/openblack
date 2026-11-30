@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <functional>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -144,9 +145,11 @@ struct TempleGround
 
 struct StartSettings
 {
-	/// The flat ground round the middle, and the ground beyond it that slopes back to the land
-	float flatRadius {9.0f};
-	float blendRadius {15.0f};
+	/// The flat ground round the middle, and the ground beyond it that slopes back to the land. The flat top of the start
+	/// holds about 154 corners. The flat top of a temple on the lands of the story and the skirmish holds 115 to 208
+	/// corners.
+	float flatRadius {7.0f};
+	float blendRadius {12.0f};
 	/// The start is between these altitudes. The generator sets the two altitudes from storyTemple or skirmishTemple with
 	/// TempleAltitudes.
 	float lowest {10.0f};
@@ -160,6 +163,11 @@ struct StartSettings
 	players::Start templeOffset {.x = 0.0f, .z = 0.0f};
 	/// The start keeps this far from a river, in corners
 	float riverDistance {10.0f};
+	/// The places that the town of the player can take from the middle of the start, in corners, and the test of the
+	/// ground at a place. With the places and the test, a start needs one place that passes the test. The test gets the
+	/// place of the town in corners and the altitude of the flat ground of the start.
+	std::span<const players::Start> townPlaces {};
+	const std::function<bool(players::Start, float)>* townFits {nullptr};
 	/// The temple of player one on the five lands of the story: 0.428 to 0.872 of the dry land is lower, at 19.43 to
 	/// 86.43 m, and 101.98 to 130.38 m from the sea. A land for one player uses these values.
 	TempleGround storyTemple {.share = {.least = 0.42812f, .most = 0.87238f},
