@@ -267,6 +267,19 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 			base.outlineCoast = outline * std::clamp(scale, 1.0f / k_LargestOutlineStep, k_LargestOutlineStep);
 		}
 	}
+	// On a big island, the bays cannot give the coast its length before the land breaks into parts. The lands of the
+	// story also have coast around ponds at the sea level, so ponds in the low land near the water add the coast that is
+	// missing. The ponds keep out of the cliffs of the terraces and the wet basins. A coast in the tolerance gets no pond.
+	if (bestWhole && bestMiss > wanted * settings.base.coastTolerance)
+	{
+		auto& shape = *best;
+		const auto keep = Mask(side, [&shape](size_t i) {
+			return (i < shape.cliffs.values.size() && shape.cliffs.values[i] != 0) ||
+			       (i < shape.basins.wet.values.size() && shape.basins.wet.values[i] != 0);
+		});
+		static_cast<void>(
+		    terrain::DigPonds(shape.heights, seed, wanted, settings.base.smallestPiece, keep.values, settings.ponds));
+	}
 	return std::move(*best);
 }
 
