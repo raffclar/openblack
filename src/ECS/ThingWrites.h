@@ -37,8 +37,10 @@ public:
 	{
 		LandFootprints,
 		LandShadowBake,
+		/// The walk that fills the instances of the things on the land (see graphics::instance_walk)
+		InstanceWalk,
 	};
-	static constexpr size_t k_Readers = 2;
+	static constexpr size_t k_Readers = 3;
 
 	ThingWrites();
 	~ThingWrites();

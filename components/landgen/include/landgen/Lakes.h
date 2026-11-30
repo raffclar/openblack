@@ -75,8 +75,11 @@ struct Keep
 /// The water and the shore of a lake never cover a corner in a circle of `dry`, such as the ground of a town or a start.
 /// A lake that reaches such a circle gets a lower level. If the lower lake is too small or too shallow, the basin stays
 /// dry. A basin whose rim is a wall (see the settings) also stays dry.
+///
+/// The water and the shore of a lake also never cover a corner that `dryGround` has, such as the ground behind a sea
+/// cliff. Empty `dryGround` has no such corner.
 [[nodiscard]] std::vector<Lake> Find(Grid<float>& heights, float seaLevel, const Settings& settings,
-                                     std::span<const Keep> dry = {});
+                                     std::span<const Keep> dry = {}, std::span<const uint8_t> dryGround = {});
 
 struct DigSettings
 {

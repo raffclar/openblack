@@ -14,6 +14,8 @@
 #include <iterator>
 #include <limits>
 #include <numeric>
+#include <ranges>
+#include <set>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -27,7 +29,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x91618EF8BDF817B3ull;
+constexpr uint64_t k_SmallLandHash = 0xC0D688162E6695C5ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -278,6 +280,84 @@ TEST(LandgenFeatures, StandsHaveTheSizesOfTheGroupsOfTheStory)
 	}
 }
 
+TEST(LandgenFeatures, WoodsHaveTheNumberOfGroupsOfTheWoodsOfTheStory)
+{
+	EXPECT_EQ(features::WoodSize(0.0f), 1u);
+	EXPECT_EQ(features::WoodSize(0.5f), 1u);
+	EXPECT_EQ(features::WoodSize(0.9f), 7u);
+	EXPECT_EQ(features::WoodSize(1.0f), 24u);
+	// The woods of the story have a mean of 2.98 groups
+	EXPECT_NEAR(features::MeanWoodSize(), 2.94f, 0.01f);
+	// The gaps are wider than the gaps of the story, and all are below the 40 m that links two groups into a wood
+	EXPECT_FLOAT_EQ(features::WoodGap(0.0f), 15.0f);
+	EXPECT_FLOAT_EQ(features::WoodGap(0.5f), 22.3f);
+	EXPECT_LT(features::WoodGap(1.0f), 40.0f);
+}
+
+TEST(LandgenFeatures, AStandOfAWoodMovesAlongTheLineToItsGap)
+{
+	using Points = std::vector<std::pair<float, float>>;
+	const Points wood {{0.0f, 0.0f}, {5.0f, 0.0f}};
+	// A stand of one tree at its middle stops at the gap from the far tree of the wood
+	EXPECT_NEAR(features::ClearDistance(Points {{0.0f, 0.0f}}, wood, {0.0f, 0.0f}, {1.0f, 0.0f}, 20.0f), 25.0f, 1.0e-4f);
+	// A tree of the stand behind its middle moves the middle farther
+	EXPECT_NEAR(features::ClearDistance(Points {{0.0f, 0.0f}, {-3.0f, 0.0f}}, wood, {0.0f, 0.0f}, {1.0f, 0.0f}, 20.0f), 28.0f,
+	            1.0e-4f);
+	// Across the line, the stand stops where its tree is at the gap from the tree of the wood
+	EXPECT_NEAR(features::ClearDistance(Points {{0.0f, 0.0f}}, Points {{5.0f, 0.0f}}, {0.0f, 0.0f}, {0.0f, 1.0f}, 20.0f),
+	            std::sqrt((20.0f * 20.0f) - (5.0f * 5.0f)), 1.0e-3f);
+	// A stand that is already at the gap does not move
+	EXPECT_FLOAT_EQ(features::ClearDistance(Points {{0.0f, 0.0f}}, wood, {30.0f, 0.0f}, {1.0f, 0.0f}, 20.0f), 0.0f);
+	// A gap in the wood that is wide enough holds the stand
+	const Points split {{0.0f, 0.0f}, {100.0f, 0.0f}};
+	EXPECT_NEAR(features::ClearDistance(Points {{0.0f, 0.0f}}, split, {0.0f, 0.0f}, {1.0f, 0.0f}, 20.0f), 20.0f, 1.0e-4f);
+}
+
+TEST(LandgenFeatures, TheGroupsOfTreesGatherInWoods)
+{
+	// On the lands of the story, the groups (trees 15 m or less apart) that are 40 m or less apart make a wood. A wood
+	// has a mean of 2.98 groups.
+	const auto placed = PlaceOn(Biome::Grassland, 30.0f, 7, {}, 256);
+	std::vector<features::Feature> trees;
+	std::ranges::copy_if(placed, std::back_inserter(trees), IsTree);
+	ASSERT_GT(trees.size(), 300u);
+	const auto groupsOf = [&trees](float link) {
+		std::vector<size_t> parent(trees.size());
+		std::iota(parent.begin(), parent.end(), size_t {0});
+		const auto root = [&parent](size_t i) {
+			while (parent[i] != i)
+			{
+				parent[i] = parent[parent[i]];
+				i = parent[i];
+			}
+			return i;
+		};
+		for (size_t i = 0; i < trees.size(); ++i)
+		{
+			for (size_t j = i + 1; j < trees.size(); ++j)
+			{
+				if (std::hypot(trees[i].x - trees[j].x, trees[i].z - trees[j].z) <= link)
+				{
+					parent[root(i)] = root(j);
+				}
+			}
+		}
+		std::vector<size_t> roots(trees.size());
+		for (size_t i = 0; i < trees.size(); ++i)
+		{
+			roots[i] = root(i);
+		}
+		return roots;
+	};
+	const auto groups = groupsOf(15.0f);
+	const auto woods = groupsOf(40.0f);
+	const std::set<size_t> groupSet(groups.begin(), groups.end());
+	const std::set<size_t> woodSet(woods.begin(), woods.end());
+	const float perWood = static_cast<float>(groupSet.size()) / static_cast<float>(woodSet.size());
+	EXPECT_GT(perWood, 2.2f) << groupSet.size() << " groups in " << woodSet.size() << " woods";
+	EXPECT_LT(perWood, 4.0f) << groupSet.size() << " groups in " << woodSet.size() << " woods";
+}
+
 TEST(LandgenFeatures, TheTreesOfAForestStandInGroupsOfMixedKinds)
 {
 	const auto placed = PlaceOn(Biome::TemperateForest, 60.0f, 7, {}, 128);
@@ -415,15 +495,17 @@ TEST(LandgenFeatures, AHigherTreeDensityGivesMoreTreesOfTheSameKinds)
 	std::ranges::copy_if(PlaceOn(Biome::TemperateForest, 60.0f, 7, {}, 128), std::back_inserter(usual), IsTree);
 	std::ranges::copy_if(PlaceOn(Biome::TemperateForest, 60.0f, 7, dense, 128), std::back_inserter(more), IsTree);
 	ASSERT_GT(usual.size(), 200u);
-	// Four times the stands give about four times the trees. Stands that overlap lose some trees.
-	EXPECT_GT(more.size(), 3 * usual.size());
+	// Four times the stands give about four times the trees. Stands that overlap lose some trees, and the next stands of
+	// a wood find less open ground.
+	EXPECT_GT(2 * more.size(), 5 * usual.size());
 	EXPECT_LT(more.size(), 5 * usual.size());
-	// The dense land has only the kinds that the usual land has
+	// The dense land has only the kinds that the usual land has. A larger usual land holds the kinds that are rare.
 	std::vector<uint8_t> usualKinds;
-	std::ranges::transform(usual, std::back_inserter(usualKinds), &features::Feature::type);
+	std::ranges::transform(PlaceOn(Biome::TemperateForest, 60.0f, 7, {}, 256) | std::views::filter(IsTree),
+	                       std::back_inserter(usualKinds), &features::Feature::type);
 	for (const auto& tree : more)
 	{
-		EXPECT_NE(std::ranges::find(usualKinds, tree.type), usualKinds.end());
+		EXPECT_NE(std::ranges::find(usualKinds, tree.type), usualKinds.end()) << static_cast<int>(tree.type);
 	}
 }
 
@@ -1344,6 +1426,170 @@ TEST(LandgenGenerator, TheTempleShareCountsTheLandAfterTheFlatStart)
 	EXPECT_LT(count.ShareAfterFlatten(heights, middle, settings), before);
 }
 
+TEST(LandgenGenerator, TheTempleSeaCountsTheSeaAfterTheFlatStart)
+{
+	// The sea at x 0 to 7, a shore at the sea level at x 8 and 9, and land at 20 altitude units beyond. The flat start
+	// lifts the sea at its edge. The distance must be the same as a count on the land after the start becomes flat.
+	Grid<float> heights(40, 20.0f);
+	for (int x = 0; x < 10; ++x)
+	{
+		for (int z = 0; z < 40; ++z)
+		{
+			heights.At(x, z) = x < 8 ? 0.0f : 3.0f;
+		}
+	}
+	const StartSettings settings {.flatRadius = 6.0f, .blendRadius = 10.0f, .templeOffset = {.x = -2.5f, .z = 1.0f}};
+	const HeightCurve curve {};
+	const auto distanceOn = [](const Grid<float>& land, int tx, int tz) {
+		float nearest = std::numeric_limits<float>::infinity();
+		for (int x = 0; x < land.side; ++x)
+		{
+			for (int z = 0; z < land.side; ++z)
+			{
+				if (std::floor(land.At(x, z) + 0.5f) <= 1.0f)
+				{
+					nearest = std::min(nearest, std::hypot(static_cast<float>(x - tx), static_cast<float>(z - tz)));
+				}
+			}
+		}
+		return nearest;
+	};
+	for (const float x : {13.0f, 16.0f, 22.0f})
+	{
+		const StartArea start {.x = x, .z = 20.0f, .radius = settings.flatRadius};
+		auto flat = heights;
+		FlattenStartArea(flat, start, settings);
+		// The temple is halfway between two corners along x, so it goes to the even corner
+		const auto tx = static_cast<int>(std::nearbyint(x - 2.5f));
+		EXPECT_FLOAT_EQ(TempleSeaAfterFlatten(heights, curve, start, settings, 30.0f), distanceOn(flat, tx, 21)) << x;
+	}
+	// The flat start near the sea lifts the sea at its edge, so the temple is farther from the sea
+	const StartArea near {.x = 13.0f, .z = 20.0f, .radius = settings.flatRadius};
+	EXPECT_GT(TempleSeaAfterFlatten(heights, curve, near, settings, 30.0f), distanceOn(heights, 10, 21));
+	// No sea corner in the reach
+	EXPECT_EQ(TempleSeaAfterFlatten(heights, curve, near, settings, 2.0f), std::numeric_limits<float>::infinity());
+}
+
+TEST(LandgenGenerator, TheTempleStandsOnATopAboveTheFlatStart)
+{
+	// Level ground at 40 altitude units on a curve that stretches the heights above 45 units. The top of the temple is a
+	// disc round the temple, 15 m above the flat ground of the start.
+	const Grid<float> heights(48, 40.0f);
+	const auto curve = HeightCurve::WithTop(45.0f, 400.0f);
+	const StartSettings settings {.flatRadius = 9.0f,
+	                              .blendRadius = 15.0f,
+	                              .templeOffset = {.x = -4.0f, .z = 2.0f},
+	                              .topRiseMetres = 15.0f,
+	                              .topRadius = 5.0f,
+	                              .topSlope = 3.0f,
+	                              .curve = curve};
+	const StartArea start {.x = 24.0f, .z = 24.0f, .radius = settings.flatRadius};
+	auto flat = heights;
+	FlattenStartArea(flat, start, settings);
+	const float top = TempleTopOf(40.0f, settings);
+	EXPECT_NEAR(curve.MetresOf(top) - curve.MetresOf(40.0f), 15.0f, 0.01f);
+	EXPECT_NEAR(StartLevelOf(top, settings), 40.0f, 0.001f);
+	// The top is flat round the temple, out to its radius
+	EXPECT_FLOAT_EQ(flat.At(20, 26), top);
+	EXPECT_FLOAT_EQ(flat.At(25, 26), top);
+	EXPECT_FLOAT_EQ(flat.At(20, 31), top);
+	// A slope joins the top to the flat ground of the start
+	EXPECT_LT(flat.At(26, 26), top);
+	EXPECT_GT(flat.At(26, 26), 40.0f);
+	EXPECT_FLOAT_EQ(flat.At(28, 26), 40.0f);
+	EXPECT_FLOAT_EQ(flat.At(31, 24), 40.0f);
+	// The count of the share and the distance to the sea see the top of the temple
+	const TempleShareCount count(heights, curve, 3.0f);
+	float dry = 0.0f;
+	float lower = 0.0f;
+	const auto templeUnits = static_cast<float>(curve.WholeUnitsOf(top));
+	for (const float height : flat.values)
+	{
+		const auto units = static_cast<float>(height <= curve.knee ? std::floor(height + 0.5f) : curve.WholeUnitsOf(height));
+		dry += 1.0f;
+		lower += units < templeUnits ? 1.0f : 0.0f;
+	}
+	EXPECT_FLOAT_EQ(count.ShareAfterFlatten(heights, start, settings), lower / dry);
+	EXPECT_GT(lower, 0.0f);
+	// Without a rise, the start has no top
+	auto plain = heights;
+	FlattenStartArea(plain, start, {.flatRadius = 9.0f, .blendRadius = 15.0f, .templeOffset = settings.templeOffset});
+	EXPECT_FLOAT_EQ(plain.At(20, 26), 40.0f);
+}
+
+TEST(LandgenGenerator, TheTopOfTheTempleHasAStepAtItsEdge)
+{
+	// Level ground at 40 altitude units. East of x 29, a hill is 1 m higher than the top of the temple. The flat start
+	// does not reach the hill. The top is a disc of radius 5 round the temple, 15 m above the flat ground of the start.
+	const auto curve = HeightCurve::WithTop(45.0f, 400.0f);
+	const StartSettings settings {.flatRadius = 4.0f,
+	                              .blendRadius = 6.0f,
+	                              .templeOffset = {.x = 2.0f, .z = 0.0f},
+	                              .topRiseMetres = 15.0f,
+	                              .topRadius = 5.0f,
+	                              .topSlope = 3.0f,
+	                              .topStepDownMetres = 3.35f,
+	                              .topStepUpMetres = 8.04f,
+	                              .curve = curve};
+	const float top = TempleTopOf(40.0f, settings);
+	const float hill = curve.AltitudeOf(curve.UnitsOf(top) + (1.0f / k_MetresPerUnit));
+	Grid<float> heights(48, 40.0f);
+	for (int x = 29; x < 48; ++x)
+	{
+		for (int z = 0; z < 48; ++z)
+		{
+			heights.At(x, z) = hill;
+		}
+	}
+	const StartArea start {.x = 24.0f, .z = 24.0f, .radius = settings.flatRadius};
+	auto flat = heights;
+	FlattenStartArea(flat, start, settings);
+	// Each corner next to the top is a full step lower or higher than the top. The hill side is higher.
+	const float topMetres = curve.MetresOf(top);
+	int higher = 0;
+	int lower = 0;
+	for (int x = 0; x < 48; ++x)
+	{
+		for (int z = 0; z < 48; ++z)
+		{
+			const float fromTemple = std::hypot(static_cast<float>(x) - 26.0f, static_cast<float>(z) - 24.0f);
+			const float metres = curve.MetresOf(flat.At(x, z)) - topMetres;
+			if (fromTemple <= settings.topRadius)
+			{
+				EXPECT_FLOAT_EQ(flat.At(x, z), top) << x << " " << z;
+			}
+			else if (fromTemple <= settings.topRadius + 1.0f)
+			{
+				if (metres > 0.0f)
+				{
+					EXPECT_GE(metres, settings.topStepUpMetres - 0.01f) << x << " " << z;
+					EXPECT_GE(x, 29) << x << " " << z;
+					++higher;
+				}
+				else
+				{
+					EXPECT_LE(metres, -settings.topStepDownMetres + 0.01f) << x << " " << z;
+					++lower;
+				}
+			}
+		}
+	}
+	EXPECT_GT(higher, 0);
+	EXPECT_GT(lower, 0);
+	// The count of the share sees the step at the edge
+	const TempleShareCount count(heights, curve, 3.0f);
+	float dry = 0.0f;
+	float below = 0.0f;
+	const auto templeUnits = static_cast<float>(curve.WholeUnitsOf(top));
+	for (const float height : flat.values)
+	{
+		const auto units = static_cast<float>(height <= curve.knee ? std::floor(height + 0.5f) : curve.WholeUnitsOf(height));
+		dry += 1.0f;
+		below += units < templeUnits ? 1.0f : 0.0f;
+	}
+	EXPECT_FLOAT_EQ(count.ShareAfterFlatten(heights, start, settings), below / dry);
+}
+
 TEST(LandgenGenerator, TheHeightOfAShareCountsOnlyTheDryLand)
 {
 	// Ten corners under the sea and the dry heights 4 to 13: the sea does not count in the share
@@ -1435,14 +1681,16 @@ TEST(LandgenGenerator, TheStartTestsTheSeaAtTheTemple)
 
 TEST(LandgenGenerator, TheTempleKeepsTheSeaDistanceOfTheTemplesOfTheStory)
 {
-	// The distance in metres from the temple of player one to the nearest corner under the sea, on the land at the end.
-	// The stages after the start change the coast a little, so the test lets the distance go a small distance out of
-	// the range.
+	// The distance in metres from the temple of player one to the nearest corner at altitude 1 or lower, on the land at
+	// the end. The measure puts the temple on its nearest corner, and a place halfway between two corners goes to the
+	// even corner. The search counts the distance on the land after the flat start, so the distance is in the range.
 	const StartSettings start;
 	for (const uint64_t seed : {77u, 99u})
 	{
 		const auto land = Generate(SmallSettings(seed));
 		const auto& units = land.heightUnits;
+		const float templeX = std::nearbyint(land.settlement.citadelX / 10.0f) * 10.0f;
+		const float templeZ = std::nearbyint(land.settlement.citadelZ / 10.0f) * 10.0f;
 		float nearest = std::numeric_limits<float>::max();
 		for (int x = 0; x < units.side; ++x)
 		{
@@ -1450,14 +1698,14 @@ TEST(LandgenGenerator, TheTempleKeepsTheSeaDistanceOfTheTemplesOfTheStory)
 			{
 				if (units.At(x, z) <= 1)
 				{
-					const float dx = (static_cast<float>(x) * 10.0f) - land.settlement.citadelX;
-					const float dz = (static_cast<float>(z) * 10.0f) - land.settlement.citadelZ;
+					const float dx = (static_cast<float>(x) * 10.0f) - templeX;
+					const float dz = (static_cast<float>(z) * 10.0f) - templeZ;
 					nearest = std::min(nearest, std::sqrt((dx * dx) + (dz * dz)));
 				}
 			}
 		}
-		EXPECT_GE(nearest, start.storyTemple.nearestSeaMetres - 20.0f) << seed;
-		EXPECT_LE(nearest, start.storyTemple.farthestSeaMetres + 20.0f) << seed;
+		EXPECT_GE(nearest, start.storyTemple.nearestSeaMetres) << seed;
+		EXPECT_LE(nearest, start.storyTemple.farthestSeaMetres) << seed;
 	}
 }
 
@@ -1627,7 +1875,10 @@ TEST(LandgenGenerator, NoTreeOrRockStandsOnTheWetSandOfALake)
 	int beds = 0;
 	for (const uint64_t seed : {77u, 78u, 79u, 80u})
 	{
-		const auto land = Generate(SmallSettings(seed));
+		auto settings = SmallSettings(seed);
+		// A small land is mostly near its sea cliffs, where no lake forms. This test needs lakes.
+		settings.shelf.cliffBasinReach = -1.0f;
+		const auto land = Generate(settings);
 		const auto onBed = [&land](float metresX, float metresZ) {
 			const int x = static_cast<int>(std::floor((metresX / 10.0f) + 0.5f));
 			const int z = static_cast<int>(std::floor((metresZ / 10.0f) + 0.5f));

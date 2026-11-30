@@ -355,9 +355,14 @@ struct ShelfSettings
 	float cliffRise {28.0f};
 	float cliffTopLow {40.0f};
 	float cliffTopHigh {70.0f};
-	/// The top of a cliff stays level for this many corners, then falls by the back slope for each corner
-	float cliffDepth {6.0f};
-	float cliffBack {3.0f};
+	/// The top of a cliff stays level for this many corners, then falls by the back slope for each corner. On the lands
+	/// of the story the top of a sea cliff is a ridge: 2 to 6 corners behind it, 11-18% of the ground is within 2 m of
+	/// the top, the median fall is 7-18 m and 10-26% is flat (all lands but ThreeGods).
+	float cliffDepth {2.0f};
+	float cliffBack {14.0f};
+	/// No lake covers a corner this near to the ground that a sea cliff lifts, in corners. On the lands of the story, 0 to
+	/// 0.5% of the ground 1 to 8 corners behind a sea cliff is water.
+	float cliffBasinReach {8.0f};
 	/// A cliff does not rise within the first distance of a river, and rises fully from the second distance, in corners
 	float riverStart {2.0f};
 	float riverFull {8.0f};
@@ -370,9 +375,9 @@ struct ShelfSettings
 /// divides the coast into sectors. A beach is a long flat strip of low ground with dunes behind it. A cliff rises
 /// steeply from the shore steps, also where the land behind is low, but not at the rivers. On a bank, the ground near
 /// the water goes down to the strip. The result is the width of the flat strip at each corner, in corners from the
-/// water. riverDistance can be null.
+/// water. riverDistance can be null. When seaCliffs is not null, it gets 1 at each corner that a cliff lifts.
 [[nodiscard]] Grid<float> ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
-                                     const ShelfSettings& settings);
+                                     const ShelfSettings& settings, Grid<uint8_t>* seaCliffs = nullptr);
 
 /// Puts each piece of land with fewer than smallest corners under the sea, at the sea floor. A piece is the corners above
 /// the sea floor that join along the sides of the corners, so the low shore steps are a part of the land. Returns the
@@ -383,6 +388,22 @@ size_t SinkSmallIslands(Grid<float>& heights, int smallest, float seaFloor);
 /// that touches a corner of land (one of its eight neighbours) goes to the sea floor, one step below the first shore
 /// step. All the other water goes to altitude 0. Thus the first corner of land is flat, as on the lands of the story.
 void EdgeTheSea(Grid<float>& heights, float seaFloor);
+
+/// The corners that OpenOrDryClosedWater changes
+struct ClosedWaterChange
+{
+	/// The corners of land that became a channel to the sea
+	size_t opened {0};
+	/// The corners of water that became dry land
+	size_t dried {0};
+};
+
+/// Changes each body of water that does not touch the edge of the map and has a corner in the mask. The water of a
+/// body joins along the sides of the corners, and a corner lower than landFrom is water. The lowest way from the body to
+/// the open sea goes over a pass. When the pass is not higher than the last shore step, a bar of the shore closes the
+/// water: the land along the way goes to the sea floor. Otherwise, each corner of the body goes to the first shore step
+/// and becomes dry land. On the lands of the story, the low ground behind a sea cliff holds almost no closed water.
+ClosedWaterChange OpenOrDryClosedWater(Grid<float>& heights, std::span<const uint8_t> mask, float landFrom, float seaFloor);
 
 /// The largest difference of height to the next corner along an axis, at each corner
 [[nodiscard]] Grid<float> Slopes(const Grid<float>& heights);
