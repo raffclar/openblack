@@ -11,6 +11,8 @@
 
 #include "ParticleSystem.h"
 
+#include <cassert>
+
 #include <algorithm>
 #include <filesystem>
 #include <string>
@@ -22,6 +24,7 @@
 #include "3D/PlayersSymbols.h"
 #include "Common/GameRandom.h"
 #include "Common/StringUtils.h"
+#include "Common/WorkerPools.h"
 #include "ECS/GamePlayers.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Locator.h"
@@ -30,6 +33,12 @@
 
 using namespace openblack;
 using namespace openblack::ecs::systems;
+
+namespace
+{
+/// The fewest walks that the worker threads share. The calling thread does fewer walks alone.
+constexpr size_t k_LeastWalksOnThreads = 8;
+} // namespace
 
 ParticleSystem::ParticleSystem(FindRules findRules, FindTextureStems findTextureStems)
     : _findRules(std::move(findRules))
@@ -134,15 +143,24 @@ void ParticleSystem::AddDrawn(const DrawnEffect& drawn, float turnFraction, part
 
 void ParticleSystem::WalkDrawn(const DrawnEffect& drawn, float turnFraction) const
 {
-	_walk.Clear();
-	drawn.effect->Walk(particles::drawn_steps::DrawFraction(drawn.atLastStep, turnFraction), _walk);
+	WalkInto(drawn, turnFraction, _walk);
+}
+
+void ParticleSystem::WalkInto(const DrawnEffect& drawn, float turnFraction, particles::Effect::DrawWalk& walk)
+{
+	walk.Clear();
+	if (drawn.effect == nullptr)
+	{
+		return;
+	}
+	drawn.effect->Walk(particles::drawn_steps::DrawFraction(drawn.atLastStep, turnFraction), walk);
 	if (drawn.drawOffset != glm::vec3(0.0f))
 	{
-		for (auto& atom : _walk.atoms)
+		for (auto& atom : walk.atoms)
 		{
 			atom.position += drawn.drawOffset * atom.offsetWeight;
 		}
-		for (auto& joint : _walk.joints)
+		for (auto& joint : walk.joints)
 		{
 			joint.position += drawn.drawOffset * joint.offsetWeight;
 		}
@@ -156,9 +174,61 @@ void ParticleSystem::WalkDrawn(const DrawnEffect& drawn, float turnFraction) con
 				atom.position += particles::LiveHandShift(*atom.handOffset, hand);
 			}
 		};
-		std::ranges::for_each(_walk.atoms, followHand);
-		std::ranges::for_each(_walk.joints, followHand);
+		std::ranges::for_each(walk.atoms, followHand);
+		std::ranges::for_each(walk.joints, followHand);
 	}
+}
+
+void ParticleSystem::WalkAll(std::span<const DrawnEffect> drawn, float turnFraction) const
+{
+	if (_walks.size() < drawn.size())
+	{
+		_walks.resize(drawn.size());
+	}
+	// Each walk reads only its effect and writes only its own kept walk. Thus the order of the jobs does not change a
+	// value, and the results are the same as when one thread does all the walks.
+	const auto walkOne = [this, drawn, turnFraction](size_t index, size_t /*lane*/) {
+		WalkInto(drawn[index], turnFraction, _walks[index]);
+	};
+	if (drawn.size() < k_LeastWalksOnThreads)
+	{
+		for (size_t index = 0; index < drawn.size(); ++index)
+		{
+			walkOne(index, 0);
+		}
+		return;
+	}
+	if (!_workers)
+	{
+		_workers = MakeWorkerPool();
+	}
+	_workers->ForEach(drawn.size(), walkOne);
+}
+
+void ParticleSystem::WalkAhead(std::span<const EffectId> ids, float turnFraction) const
+{
+	_drawnList.clear();
+	_aheadCount = 0;
+	_aheadNext = 0;
+	const auto* rules = _findRules ? _findRules() : nullptr;
+	if (rules == nullptr)
+	{
+		return;
+	}
+	// An effect that does not run or is hidden keeps its place with no effect, thus each walk stays at the index of its id
+	for (const auto id : ids)
+	{
+		auto drawn = rules->FindDrawn(id);
+		if (!drawn.has_value() || drawn->effect == nullptr || !drawn->shown)
+		{
+			drawn = DrawnEffect {};
+		}
+		drawn->id = id;
+		_drawnList.push_back(*drawn);
+	}
+	WalkAll(_drawnList, turnFraction);
+	_aheadCount = _drawnList.size();
+	_aheadTurnFraction = turnFraction;
 }
 
 void ParticleSystem::CollectEffectDrawFrame(EffectId id, float turnFraction, particles::draw::Frame& frame) const
@@ -188,19 +258,40 @@ std::optional<uint32_t> ParticleSystem::CollectEffectSymbols(EffectId id, float 
 		return std::nullopt;
 	}
 	ResolveTextures(*rules);
+	// The walk that WalkAhead made for this id, when it is the next one. Else the function walks the effect now.
+	const bool ahead = _aheadNext < _aheadCount && _drawnList[_aheadNext].id == id && _aheadTurnFraction == turnFraction;
+	std::optional<DrawnEffect> drawn;
+	const particles::Effect::DrawWalk* walk = &_walk;
+	if (ahead)
+	{
+		drawn = _drawnList[_aheadNext];
+		walk = &_walks[_aheadNext];
+		// The last kept walk is used: the next frame walks again
+		if (++_aheadNext == _aheadCount)
+		{
+			_aheadCount = 0;
+			_aheadNext = 0;
+		}
+	}
+	else
+	{
+		drawn = rules->FindDrawn(id);
+	}
 	// A hidden effect continues to step but does not draw
-	const auto drawn = rules->FindDrawn(id);
 	if (!drawn.has_value() || drawn->effect == nullptr || !drawn->shown)
 	{
 		return std::nullopt;
 	}
-	const auto sources = DrawSources(*rules);
-	WalkDrawn(*drawn, turnFraction);
-	if (particles::draw::OnlySymbols(_walk))
+	if (!ahead)
 	{
-		return symbols.Add(_walk, drawn->path, drawn->effect->GetOrigin(), drawn->effect->GetPlayer(), sources);
+		WalkDrawn(*drawn, turnFraction);
 	}
-	particles::draw::AddEffect(frame, _walk, drawn->path, drawn->effect->GetOrigin(), drawn->effect->GetPlayer(), sources);
+	const auto sources = DrawSources(*rules);
+	if (particles::draw::OnlySymbols(*walk))
+	{
+		return symbols.Add(*walk, drawn->path, drawn->effect->GetOrigin(), drawn->effect->GetPlayer(), sources);
+	}
+	particles::draw::AddEffect(frame, *walk, drawn->path, drawn->effect->GetOrigin(), drawn->effect->GetPlayer(), sources);
 	return std::nullopt;
 }
 
@@ -239,14 +330,27 @@ void ParticleSystem::CollectDrawFrame(float turnFraction, particles::draw::Frame
 		// The place of each effect in the list of the running effects, the newest first. A miracle draws the effects
 		// after its own effect at the place of its own effect.
 		_drawnPlaces.clear();
+		// The kept walks of WalkAhead end here, because the walks of this frame take their room
+		_aheadCount = 0;
+		_aheadNext = 0;
+		_drawnList.clear();
 		uint32_t index = 0;
-		rules->ForEachDrawn([&](const DrawnEffect& drawn) { _drawnPlaces.emplace_back(drawn.id, index++); });
+		rules->ForEachDrawn([&](const DrawnEffect& drawn) {
+			_drawnPlaces.emplace_back(drawn.id, index++);
+			if (drawn.effect != nullptr && drawn.inTemple == inTemple && !drawn.drawnAlone && drawn.shown)
+			{
+				_drawnList.push_back(drawn);
+			}
+		});
+		// The walks first, shared by the worker threads. Then the frame takes them in the order of the list.
+		WalkAll(_drawnList, turnFraction);
 		std::ranges::sort(_drawnPlaces);
 		const auto placeOfEffect = [this](EffectId id) -> std::optional<uint32_t> {
 			const auto found = std::ranges::lower_bound(_drawnPlaces, id, {}, &std::pair<EffectId, uint32_t>::first);
 			return found != _drawnPlaces.end() && found->first == id ? std::optional(found->second) : std::nullopt;
 		};
 		index = 0;
+		size_t walked = 0;
 		rules->ForEachDrawn([&](const DrawnEffect& drawn) {
 			const auto place = index++;
 			if (drawn.effect == nullptr || drawn.inTemple != inTemple || drawn.drawnAlone || !drawn.shown)
@@ -254,7 +358,10 @@ void ParticleSystem::CollectDrawFrame(float turnFraction, particles::draw::Frame
 				return;
 			}
 			const auto firstGroup = frame.groups.size();
-			AddDrawn(drawn, turnFraction, frame, sources);
+			// The list gives the same effects in the same order as in the walk above
+			assert(walked < _drawnList.size() && _drawnList[walked].id == drawn.id);
+			particles::draw::AddEffect(frame, _walks[walked++], drawn.path, drawn.effect->GetOrigin(),
+			                           drawn.effect->GetPlayer(), sources);
 			// The temple draws its rooms' effects in its own frame
 			if (inTemple)
 			{

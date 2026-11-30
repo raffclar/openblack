@@ -274,45 +274,56 @@ void Renderer::CollectTownBeliefParticles(DrawnEffects& effects) const
 	// Each village centre's symbols of belief go in a frame of their own. The frames keep their room from frame to frame.
 	// The effects that draw only symbols go into one layout for all the centres.
 	effects.townBeliefSymbols.Clear();
+	// The centres with an effect first, in the order of the registry. Then the worker threads share the walks of the
+	// effects, and the centres take them in the same order.
+	auto& centres = effects.townBeliefCentres;
+	auto& ids = effects.townBeliefEffects;
+	centres.clear();
+	ids.clear();
 	Locator::entitiesRegistry::value().Each<const ecs::components::Abode>(
 	    [&](entt::entity entity, const ecs::components::Abode& abode) {
 		    if (abode.type != AbodeNumber::TownCentre)
 		    {
 			    return;
 		    }
-		    const auto effect = towns.BeliefSymbolsOf(entity);
-		    if (!effect.has_value())
+		    if (const auto effect = towns.BeliefSymbolsOf(entity); effect.has_value())
 		    {
-			    return;
+			    centres.push_back(entity);
+			    ids.push_back(*effect);
 		    }
-		    if (effects.townBeliefCount == effects.townBeliefs.size())
-		    {
-			    effects.townBeliefs.emplace_back();
-		    }
-		    auto& entry = effects.townBeliefs[effects.townBeliefCount];
-		    entry.symbolRun = particles.CollectEffectSymbols(*effect, turnFraction, effects.townBeliefSymbols, entry.frame);
-		    if (entry.symbolRun.has_value())
-		    {
-			    if (!effects.townBeliefSymbols.Draws(*entry.symbolRun))
-			    {
-				    return;
-			    }
-			    entry.centre = entity;
-			    entry.spriteBox = effects.townBeliefSymbols.Run(*entry.symbolRun).spriteBox;
-			    ++effects.townBeliefCount;
-			    return;
-		    }
-		    if (entry.frame.Empty())
-		    {
-			    return;
-		    }
-		    entry.centre = entity;
-		    entry.spriteBox = particles::draw::SpriteBox(entry.frame);
-		    ++effects.townBeliefCount;
-		    // The light maps and shadows of the symbols stamp the land with those of the other effects
-		    effects.particles.lightStamps.insert(effects.particles.lightStamps.end(), entry.frame.lightStamps.begin(),
-		                                         entry.frame.lightStamps.end());
 	    });
+	particles.WalkAhead(ids, turnFraction);
+	for (size_t i = 0; i < centres.size(); ++i)
+	{
+		const auto entity = centres[i];
+		if (effects.townBeliefCount == effects.townBeliefs.size())
+		{
+			effects.townBeliefs.emplace_back();
+		}
+		auto& entry = effects.townBeliefs[effects.townBeliefCount];
+		entry.symbolRun = particles.CollectEffectSymbols(ids[i], turnFraction, effects.townBeliefSymbols, entry.frame);
+		if (entry.symbolRun.has_value())
+		{
+			if (!effects.townBeliefSymbols.Draws(*entry.symbolRun))
+			{
+				continue;
+			}
+			entry.centre = entity;
+			entry.spriteBox = effects.townBeliefSymbols.Run(*entry.symbolRun).spriteBox;
+			++effects.townBeliefCount;
+			continue;
+		}
+		if (entry.frame.Empty())
+		{
+			continue;
+		}
+		entry.centre = entity;
+		entry.spriteBox = particles::draw::SpriteBox(entry.frame);
+		++effects.townBeliefCount;
+		// The light maps and shadows of the symbols stamp the land with those of the other effects
+		effects.particles.lightStamps.insert(effects.particles.lightStamps.end(), entry.frame.lightStamps.begin(),
+		                                     entry.frame.lightStamps.end());
+	}
 	// The sprites of each laid centre, also of a centre that no view sees. Thus the draw only reads the layout.
 	for (const auto& entry : effects.TownBeliefs())
 	{
