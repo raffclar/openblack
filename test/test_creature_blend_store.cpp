@@ -370,3 +370,62 @@ TEST(CreatureBlendStore, ABlendWithKeptTurnsIsTheBlendOfNewStores)
 		EXPECT_TRUE(SameBits(*kept, *fresh)) << "animation " << index;
 	}
 }
+
+// The stores forget the adjusted animations and the frame turns that no blend used for a long time, and the blends that
+// they make again have the same bits
+TEST(CreatureBlendStore, TheStoresForgetTheTurnsThatNoBlendUsesAndMakeTheSameBlendsAgain)
+{
+	const auto rig = Species();
+	const auto body = Body(-0.6f, -0.45f);
+	creature_blends::Stores stores;
+	std::vector<Animation> before;
+	for (const auto index : {k_Walk, k_Wave})
+	{
+		const auto blend = creature_blends::Blend(stores, rig, body, index);
+		ASSERT_TRUE(blend.has_value());
+		before.push_back(*blend);
+	}
+	ASSERT_FALSE(stores.adjusted.empty());
+	ASSERT_FALSE(stores.turns.empty());
+
+	// Within the kept counts of shapes, the stores keep all
+	stores.shaping = creature_blends::k_UnusedShapesKept;
+	creature_blends::ForgetOld(stores, stores.shaping);
+	EXPECT_FALSE(stores.adjusted.empty());
+	EXPECT_FALSE(stores.turns.empty());
+
+	// After them, the stores forget all
+	stores.shaping = creature_blends::k_UnusedShapesKept + 1;
+	creature_blends::ForgetOld(stores, stores.shaping);
+	EXPECT_TRUE(stores.adjusted.empty());
+	EXPECT_TRUE(stores.turns.empty());
+
+	size_t i = 0;
+	for (const auto index : {k_Walk, k_Wave})
+	{
+		const auto blend = creature_blends::Blend(stores, rig, body, index);
+		ASSERT_TRUE(blend.has_value());
+		EXPECT_TRUE(SameBits(*blend, before[i++])) << "animation " << index;
+	}
+}
+
+// A blend that uses the turns and the adjusted animations keeps them in the stores
+TEST(CreatureBlendStore, TheStoresKeepTheTurnsThatABlendUsedRecently)
+{
+	const auto rig = Species();
+	const auto body = Body(-0.6f, -0.45f);
+	WorkerPool workers(2);
+	creature_blends::Stores stores;
+	ASSERT_TRUE(creature_blends::Blend(stores, rig, body, k_Walk).has_value());
+	const auto adjusted = stores.adjusted.size();
+	const auto turns = stores.turns.size();
+
+	// A Prepare of another body of the same variant meshes uses the same adjusted animations and turns
+	stores.shaping = creature_blends::k_UnusedShapesKept;
+	const std::array<creature_blends::Wanted, 1> wanted {{{.rig = &rig, .morph = Body(-0.2f, -0.8f), .index = k_Walk}}};
+	creature_blends::Prepare(stores, wanted, workers, stores.shaping);
+	stores.shaping = creature_blends::k_UnusedShapesKept + 1;
+	creature_blends::ForgetOld(stores, stores.shaping);
+	EXPECT_EQ(stores.adjusted.size(), adjusted);
+	EXPECT_EQ(stores.turns.size(), turns);
+}
