@@ -1289,9 +1289,11 @@ namespace
 std::optional<SplitTurn> PlayTurnPart(TurnViewInterface& view, SplitTurn turn, MindFrameBudget* budget)
 {
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
-	// The draw trace gives each synced draw of the turn the number of the turn, also in each part of a split turn
-	const draw_trace::TurnScope traceTurn(
-	    Locator::gameRandom::has_value() ? Locator::gameRandom::value().GetDrawTrace() : nullptr, turn.number);
+	// The draw trace and the recent draws give each synced draw of the turn the number of the turn, also in each part of
+	// a split turn
+	auto* generator = Locator::gameRandom::has_value() ? &Locator::gameRandom::value() : nullptr;
+	const draw_trace::TurnScope traceTurn(generator != nullptr ? generator->GetDrawTrace() : nullptr, turn.number,
+	                                      generator != nullptr ? generator->GetRecentDraws() : nullptr);
 #endif
 	// The queue of the main thread knows the step, so that the check of the turn's calls can name it
 	auto* queue = Locator::mainThreadQueue::has_value() ? &Locator::mainThreadQueue::value() : nullptr;
