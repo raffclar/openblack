@@ -112,6 +112,125 @@ Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 	return mask;
 }
 
+/// How many times the generator makes the shape again to give the coast its length, and how near the length must be
+constexpr int k_CoastTries = 5;
+/// A coast that is not longer than this part of the coast of a shorter outline is no longer
+constexpr float k_NoLongerCoast = 1.01f;
+/// The most that one try changes the outline coast of the try before it, up or down, and the change after a try
+/// that is not whole
+constexpr float k_LargestOutlineStep = 2.0f;
+constexpr float k_SplitOutlineStep = 0.8f;
+
+/// The shape of the land before the rivers: the heights, the cliffs of the terraces and the lakes at the sea level
+struct LandShape
+{
+	Grid<float> heights;
+	Grid<uint8_t> cliffs;
+	hydrology::Lakes basins;
+};
+
+/// One try of the shape: the outline coast that it asked for, and the coast that it has
+struct ShapeTry
+{
+	float outline;
+	float coast;
+};
+
+/// The shape of the land from an outline: the erosion, the terraces, the massifs, the rolling ground and the lakes
+LandShape MakeShape(int side, uint64_t seed, const Settings& settings, const terrain::BaseSettings& base)
+{
+	LandShape shape {.heights = terrain::BaseHeights(side, seed, base), .cliffs = {}, .basins = {}};
+	auto& heights = shape.heights;
+	terrain::ErodeHydraulic(heights, seed, settings.hydraulic);
+	terrain::ErodeThermal(heights, settings.thermal);
+	// The terraces and cliffs come after the erosion, which would wear the cliffs down. Away from the massifs the edge
+	// noise lifts the ground by a limited height, so that no high tower stands on the plains.
+	const auto peaks = terrain::PlaceMassifs(heights, seed, settings.massifs);
+	const auto massifs = terrain::MassifHeights(side, peaks, seed, settings.massifs);
+	std::vector<float> highestEdge(massifs.values.size());
+	for (size_t i = 0; i < highestEdge.size(); ++i)
+	{
+		highestEdge[i] =
+		    massifs.values[i] > 0.0f ? terrain::k_HighestAltitude : heights.values[i] + settings.massifs.lowlandRise;
+	}
+	shape.cliffs = terrain::Terrace(heights, seed, settings.terraces, highestEdge);
+	// The high land is on the massifs only
+	terrain::LowerHighGround(heights, settings.massifs.lowlandKnee, settings.massifs.lowlandCeiling);
+	terrain::RaiseMassifs(heights, massifs, shape.cliffs);
+	terrain::RollGround(heights, seed, settings.roll);
+	// The lakes at the sea level join the sea, so their shores are coast too
+	shape.basins = hydrology::FormLakes(heights, hydrology::Drain(heights, terrain::k_SeaLevel), settings.lakes);
+	return shape;
+}
+
+/// The shape of the land with the coast length that the seed picks. The erosion wears the small bays away, and the
+/// low basins become lakes that join the sea, so the coast of the shape is not the coast of the outline. The generator
+/// measures the coast of the shape and makes the outline again with a corrected length, until the coast has the
+/// wanted length. The generator does not use a shape whose bays put too much land outside the main pieces, if a
+/// different try is good.
+LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
+{
+	const float wanted = terrain::WantedCoast(seed, settings.base);
+	const size_t mainPieces = std::max<size_t>(settings.base.islands.size(), 1);
+	auto base = settings.base;
+	base.outlineCoast = wanted;
+	std::optional<LandShape> best;
+	bool bestWhole = false;
+	float bestMiss = 0.0f;
+	// The nearest tries below and above the wanted length. A shape that is not whole counts as above.
+	std::optional<ShapeTry> shorter;
+	std::optional<ShapeTry> longer;
+	for (int attempt = 0; attempt < k_CoastTries; ++attempt)
+	{
+		const float outline = *base.outlineCoast;
+		auto shape = MakeShape(side, seed, settings, base);
+		const auto& heights = shape.heights;
+		const auto dry = Mask(side, [&heights](size_t i) { return heights.values[i] > terrain::k_SeaLevel; });
+		const auto coast = terrain::CoastOf(dry, mainPieces, settings.base.smallestPiece);
+		const bool whole = coast.stray <= settings.base.strayLand;
+		const float miss = std::fabs(coast.kmPerKm2 - wanted);
+		if (!best || (whole && !bestWhole) || (whole == bestWhole && miss < bestMiss))
+		{
+			best = std::move(shape);
+			bestWhole = whole;
+			bestMiss = miss;
+		}
+		if (whole && miss <= wanted * settings.base.coastTolerance)
+		{
+			break;
+		}
+		// A longer outline that gives no longer coast shows that the bays cannot reach further
+		if (whole && shorter && outline > shorter->outline && coast.kmPerKm2 <= shorter->coast * k_NoLongerCoast)
+		{
+			break;
+		}
+		const ShapeTry tried {.outline = outline, .coast = whole ? coast.kmPerKm2 : std::numeric_limits<float>::infinity()};
+		if (whole && coast.kmPerKm2 < wanted)
+		{
+			shorter = tried;
+		}
+		else
+		{
+			longer = tried;
+		}
+		// Between a shorter and a longer try, the next try is on the line between them, or half way when the longer
+		// try is not whole. With one side only, the next try scales the outline by the part that is missing.
+		if (shorter && longer)
+		{
+			base.outlineCoast = std::isfinite(longer->coast)
+			                        ? shorter->outline + ((longer->outline - shorter->outline) * (wanted - shorter->coast) /
+			                                              (longer->coast - shorter->coast))
+			                        : (shorter->outline + longer->outline) * 0.5f;
+		}
+		else
+		{
+			const float scale = whole ? wanted / std::max(coast.kmPerKm2, 0.1f) : k_SplitOutlineStep;
+			base.outlineCoast = outline * std::clamp(scale, 1.0f / k_LargestOutlineStep, k_LargestOutlineStep);
+		}
+	}
+	return std::move(*best);
+}
+
 /// The height units that the game draws at each corner, from the heights through the curve
 Grid<float> MakeDrawnUnits(const Grid<float>& heights, const HeightCurve& curve)
 {
@@ -1227,36 +1346,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto seed = settings.seed;
 
 	// The shape of the land
-	auto heights = terrain::BaseHeights(side, seed, settings.base);
-	clock.Done("base heights");
-	terrain::ErodeHydraulic(heights, seed, settings.hydraulic);
-	clock.Done("hydraulic erosion");
-	terrain::ErodeThermal(heights, settings.thermal);
-	clock.Done("thermal erosion");
-	// The terraces and cliffs come after the erosion, which would wear the cliffs down. Away from the massifs the edge
-	// noise lifts the ground by a limited height, so that no high tower stands on the plains.
-	const auto peaks = terrain::PlaceMassifs(heights, seed, settings.massifs);
-	const auto massifs = terrain::MassifHeights(side, peaks, seed, settings.massifs);
-	std::vector<float> highestEdge(massifs.values.size());
-	for (size_t i = 0; i < highestEdge.size(); ++i)
-	{
-		highestEdge[i] =
-		    massifs.values[i] > 0.0f ? terrain::k_HighestAltitude : heights.values[i] + settings.massifs.lowlandRise;
-	}
-	auto cliffs = terrain::Terrace(heights, seed, settings.terraces, highestEdge);
-	clock.Done("terraces");
-	// The high land is on the massifs only
-	terrain::LowerHighGround(heights, settings.massifs.lowlandKnee, settings.massifs.lowlandCeiling);
-	terrain::RaiseMassifs(heights, massifs, cliffs);
-	clock.Done("massifs");
-	terrain::RollGround(heights, seed, settings.roll);
-	clock.Done("rolling ground");
-
-	// The water: lakes first, then the rivers on the land that the lakes leave
-	const auto firstDrainage = hydrology::Drain(heights, terrain::k_SeaLevel);
-	auto basins = hydrology::FormLakes(heights, firstDrainage, settings.lakes);
+	auto shape = ShapeWithCoast(side, seed, settings);
+	auto& heights = shape.heights;
+	const auto& cliffs = shape.cliffs;
+	auto& basins = shape.basins;
 	land.lakes = basins.seaLakes.size();
-	clock.Done("lakes");
+	clock.Done("shape, erosion and lakes");
 	// The rivers follow a little noise over the land, so that they bend as rivers do on gentle slopes
 	Grid<float> bent = heights;
 	const auto bendSeed = StageSeed(seed, Stage::RiverBends);

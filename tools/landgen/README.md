@@ -37,8 +37,8 @@ The game data folder is `C:/projects/black`. Set `OPENBLACK_GAME_DATA` to use an
    the way finder of the paths, `paths::Settings`: pathSideWeight, pathSteepestSide). The same variable also takes values
    of the shape of the land: the massifs (massifProfile, massifGullyDepth, massifBandLow, massifBandHigh,
    massifFaceWidth, massifFaceRise, massifSeaClearance, massifRadiusLow, massifRadiusHigh), the limit of the faces
-   (faceSteepestLow, faceSteepestHigh), the knee of the height curve (heightKnee), the outline (outlineNoise, coveDepth,
-   coveFrequency) and the shore (cliffStart, cliffFull, bankLow, bankHigh).
+   (faceSteepestLow, faceSteepestHigh), the knee of the height curve (heightKnee), the outline (outlineNoise, coastLow,
+   coastHigh, deepestCove, coveReach, coveFrequency, strayLand) and the shore (cliffStart, cliffFull, bankLow, bankHigh).
    Add `OPENBLACK_LANDGEN_FORMATIONS=0` for the same land with no fairy rings and no lone pillars (the land before
    them). Add `OPENBLACK_LANDGEN_TREES=<hundredths>` for a land with more stands of trees, as `--landgen "7;trees=2600"`
    gives in the game (the tree benchmarks).

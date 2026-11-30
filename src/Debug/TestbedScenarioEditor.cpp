@@ -507,6 +507,20 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "editor.generated_bays",
+	    .name = "The bays and points of a generated land",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the highlands of seed 7 and the game loads it. Look "
+	                   "at the whole island from above.",
+	    .expected = "The coast has many bays and points, as the lands of the story have. The coast is 4.4 to 6.4 km "
+	                "long for each square kilometre of land. No bay goes more than about 800 metres into the land, "
+	                "and the island stays in one piece.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 7, .object = k_Highlands}},
+	});
+
+	all.push_back({
 	    .id = "editor.generated_massifs",
 	    .name = "The mountain massifs of a generated land",
 	    .facet = Facet::Editor,
