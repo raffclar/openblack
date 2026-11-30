@@ -90,28 +90,30 @@ constexpr std::array<Choice, 1> k_WithCypressA {{{Tree::Cypress, 40}}};
 // The limits of each kind come from the trees of the lands of the story:
 // - the heights from the 2nd to the 98th percentile, the slope at the 95th percentile;
 // - the distance from the sea at the 2nd percentile, the scales from the 5th to the 95th percentile;
-// - the spread is the median of the groups of the kind, 1.2 times larger, because the outline of a group is smaller
-//   than the circle that holds it.
+// - the spread makes the stands of the kind into groups with the median outline of the groups of the kind. The outline
+//   of a group of a few trees is much smaller than the circle that holds them, so the spread comes from many stands of
+//   the sizes of these groups in circles, linked at 15 m as the groups are. No spread gives the outline of the oak
+//   groups, so the oak has the spread that gives the largest outline.
 constexpr std::array<KindRule, 19> k_Rules {{
-    {Tree::Bush, 2.0f, 113.9f, 1.0649f, 30.0f, 0.0f, k_Anywhere, 1.0f, 2.3f, 2.81f, 59, k_WithBush},
-    {Tree::ConiferA, 8.0f, 105.9f, 0.8332f, 53.9f, 0.0f, k_Anywhere, 0.7f, 1.1f, 3.13f, 73, k_WithConiferA},
-    {Tree::PalmB, 2.7f, 66.3f, 0.8785f, 30.0f, 0.0f, k_Anywhere, 0.5f, 1.4f, 1.72f, 61, k_WithPalmB},
-    {Tree::Palm, 2.7f, 65.7f, 0.7618f, 30.0f, 0.0f, k_Anywhere, 0.8f, 1.4f, 2.40f, 59, k_WithPalm},
-    {Tree::Conifer, 13.4f, 112.5f, 0.8601f, 60.0f, 0.0f, k_Anywhere, 0.6f, 1.1f, 3.01f, 46, k_WithConifer},
-    {Tree::Pine, 14.7f, 109.8f, 0.9004f, 51.4f, 0.0f, k_Anywhere, 0.7f, 1.0f, 3.18f, 46, k_WithPine},
-    {Tree::Beech, 2.7f, 146.7f, 1.0392f, 42.7f, 0.0f, k_Anywhere, 0.6f, 1.1f, 3.61f, 69, k_WithBeech},
-    {Tree::OakA, 10.4f, 101.2f, 1.0575f, 58.8f, 0.0f, k_Anywhere, 0.8f, 1.3f, 4.64f, 56, k_WithOakA},
-    {Tree::Oak, 2.0f, 98.5f, 0.8391f, 30.0f, 0.0f, k_Anywhere, 0.7f, 1.2f, 4.61f, 46, k_WithOak},
-    {Tree::Birch, 2.0f, 146.7f, 0.9457f, 30.0f, 0.0f, k_Anywhere, 0.6f, 1.2f, 2.64f, 38, k_WithBirch},
-    {Tree::BushB, 10.7f, 148.7f, 0.7346f, 61.0f, 0.0f, k_Anywhere, 0.6f, 2.8f, 1.27f, 58, k_WithBushB},
-    {Tree::PalmA, 2.7f, 126.6f, 1.6643f, 40.1f, 0.0f, k_Anywhere, 0.7f, 1.1f, 1.72f, 44, k_WithPalmA},
-    {Tree::Olive, 2.7f, 148.1f, 0.6847f, 40.0f, 0.0f, k_Anywhere, 0.6f, 1.0f, 4.12f, 58, k_WithOlive},
-    {Tree::PalmC, 2.1f, 145.0f, 0.6371f, 41.0f, 0.0f, k_Anywhere, 0.3f, 1.1f, 2.11f, 50, k_WithPalmC},
-    {Tree::Cedar, 3.9f, 135.5f, 0.4986f, 70.0f, 0.0f, k_Anywhere, 0.5f, 1.0f, 1.76f, 62, k_WithCedar},
-    {Tree::BushA, 10.0f, 148.7f, 0.4081f, 70.1f, 0.0f, k_Anywhere, 0.8f, 1.9f, 2.44f, 39, k_WithBushA},
+    {Tree::Bush, 2.0f, 113.9f, 1.0649f, 30.0f, 0.0f, k_Anywhere, 1.0f, 2.3f, 3.17f, 59, k_WithBush},
+    {Tree::ConiferA, 8.0f, 105.9f, 0.8332f, 53.9f, 0.0f, k_Anywhere, 0.7f, 1.1f, 4.32f, 73, k_WithConiferA},
+    {Tree::PalmB, 2.7f, 66.3f, 0.8785f, 30.0f, 0.0f, k_Anywhere, 0.5f, 1.4f, 1.86f, 61, k_WithPalmB},
+    {Tree::Palm, 2.7f, 65.7f, 0.7618f, 30.0f, 0.0f, k_Anywhere, 0.8f, 1.4f, 2.70f, 59, k_WithPalm},
+    {Tree::Conifer, 13.4f, 112.5f, 0.8601f, 60.0f, 0.0f, k_Anywhere, 0.6f, 1.1f, 3.69f, 46, k_WithConifer},
+    {Tree::Pine, 14.7f, 109.8f, 0.9004f, 51.4f, 0.0f, k_Anywhere, 0.7f, 1.0f, 4.55f, 46, k_WithPine},
+    {Tree::Beech, 2.7f, 146.7f, 1.0392f, 42.7f, 0.0f, k_Anywhere, 0.6f, 1.1f, 4.09f, 69, k_WithBeech},
+    {Tree::OakA, 10.4f, 101.2f, 1.0575f, 58.8f, 0.0f, k_Anywhere, 0.8f, 1.3f, 7.29f, 56, k_WithOakA},
+    {Tree::Oak, 2.0f, 98.5f, 0.8391f, 30.0f, 0.0f, k_Anywhere, 0.7f, 1.2f, 6.50f, 46, k_WithOak},
+    {Tree::Birch, 2.0f, 146.7f, 0.9457f, 30.0f, 0.0f, k_Anywhere, 0.6f, 1.2f, 6.38f, 38, k_WithBirch},
+    {Tree::BushB, 10.7f, 148.7f, 0.7346f, 61.0f, 0.0f, k_Anywhere, 0.6f, 2.8f, 1.61f, 58, k_WithBushB},
+    {Tree::PalmA, 2.7f, 126.6f, 1.6643f, 40.1f, 0.0f, k_Anywhere, 0.7f, 1.1f, 2.34f, 44, k_WithPalmA},
+    {Tree::Olive, 2.7f, 148.1f, 0.6847f, 40.0f, 0.0f, k_Anywhere, 0.6f, 1.0f, 5.34f, 58, k_WithOlive},
+    {Tree::PalmC, 2.1f, 145.0f, 0.6371f, 41.0f, 0.0f, k_Anywhere, 0.3f, 1.1f, 2.09f, 50, k_WithPalmC},
+    {Tree::Cedar, 3.9f, 135.5f, 0.4986f, 70.0f, 0.0f, k_Anywhere, 0.5f, 1.0f, 2.49f, 62, k_WithCedar},
+    {Tree::BushA, 10.0f, 148.7f, 0.4081f, 70.1f, 0.0f, k_Anywhere, 0.8f, 1.9f, 2.23f, 39, k_WithBushA},
     // The cypresses grow only near a town
-    {Tree::Cypress, 36.8f, 148.4f, 0.2254f, 187.0f, 0.0f, 300.0f, 0.6f, 1.0f, 3.25f, 56, k_WithCypress},
-    {Tree::CypressA, 35.2f, 113.2f, 0.2419f, 113.5f, 0.0f, 300.0f, 0.7f, 1.0f, 2.30f, 60, k_WithCypressA},
+    {Tree::Cypress, 36.8f, 148.4f, 0.2254f, 187.0f, 0.0f, 300.0f, 0.6f, 1.0f, 4.04f, 56, k_WithCypress},
+    {Tree::CypressA, 35.2f, 113.2f, 0.2419f, 113.5f, 0.0f, 300.0f, 0.7f, 1.0f, 2.95f, 60, k_WithCypressA},
     // The burnt trees stand only on rocky slopes far from a town
     {Tree::Burnt, 55.9f, 63.6f, 0.7590f, 190.0f, 600.0f, k_Anywhere, 1.0f, 1.7f, 3.0f, 100, {}},
 }};
@@ -268,10 +270,11 @@ Planting PlantingOf(Biome biome)
 	        .stone = Stone::Limestone};
 }
 
-/// On the lands of the story, a group of 21 trees or more is looser than a small group: for the same number of trees,
-/// its radius is 1.5 times larger (18.5 m against 6.4 m at the median sizes of the two classes).
+/// On the lands of the story, a group of 21 trees or more is looser than a small group of its kind. The stands of 21 trees
+/// or more have this larger spread, so that their groups have the median density of the large groups of the story (289
+/// trees for each hectare of the outline).
 constexpr uint32_t k_LargeStand = 21;
-constexpr float k_LargeStandSpread = 1.5f;
+constexpr float k_LargeStandSpread = 1.24f;
 /// The outer part of the radius of a stand is its edge, where the bushes grow more often
 constexpr float k_StandEdge = 0.7f;
 constexpr uint32_t k_EdgeBushFactor = 2;
@@ -307,9 +310,9 @@ constexpr float k_BigForestsPerKm2 = 64.0f / 18.544f;
 /// a third of the big forests of the story have one or more.
 constexpr std::array<float, 12> k_EdgeGapSteps {0.0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 0.95f, 1.0f};
 /// The steps of the number of trees under the canopy of a big forest of the story that has one or more
-constexpr std::array<float, 12> k_TreesUnder {1.0f, 1.0f, 1.0f, 1.0f, 2.0f, 2.0f, 3.0f, 4.0f, 7.0f, 8.0f, 10.0f, 18.0f};
-constexpr std::array<float, 12> k_EdgeGaps {-36.8f, -16.6f, -7.2f, -0.8f, 3.0f,  9.0f,
-                                            14.4f,  22.7f,  31.5f, 66.8f, 85.1f, 235.8f};
+constexpr std::array<float, 12> k_TreesUnder {1.0f, 1.0f, 1.0f, 1.0f, 2.0f, 2.0f, 3.0f, 3.7f, 6.8f, 7.9f, 9.9f, 18.0f};
+constexpr std::array<float, 12> k_EdgeGaps {-36.8f, -16.6f, -7.2f, -2.0f, 2.3f,  8.4f,
+                                            13.5f,  22.7f,  31.5f, 66.8f, 85.1f, 235.8f};
 
 /// A point of the edge of a big forest, in metres from its middle, at scale 1 and before its turn
 struct EdgePoint
@@ -319,7 +322,8 @@ struct EdgePoint
 };
 // The canopy of a big forest covers the ground inside the outer edge of the lowest layer of its model. The higher
 // layers are inside this edge. On the lands of the story, the trees and the rocks near a big forest stand outside the
-// edge, and few stand under the canopy. The edge turns and grows with the big forest.
+// edge, and few stand under the canopy. The edge turns and grows with the big forest. The models of the four kinds are
+// the meshes 270, 271, 272 and 274 that the info file gives each kind.
 constexpr std::array<EdgePoint, 16> k_BigForestEdge0 {{{50.9f, 62.1f},
                                                        {65.0f, 47.1f},
                                                        {67.8f, 34.2f},
@@ -353,37 +357,64 @@ constexpr std::array<EdgePoint, 16> k_BigForestEdge1 {{{-24.7f, 46.6f},
                                                        {-5.2f, 68.6f},
                                                        {-12.9f, 63.9f}}};
 constexpr std::array<EdgePoint, 4> k_BigForestEdge2 {{{-50.1f, -50.0f}, {49.8f, -50.0f}, {49.8f, 50.0f}, {-50.1f, 50.0f}}};
-constexpr std::array<EdgePoint, 12> k_BigForestEdge3 {{{55.0f, 56.3f},
-                                                       {62.4f, 39.4f},
-                                                       {50.7f, 20.6f},
-                                                       {26.8f, -16.9f},
-                                                       {19.0f, -49.2f},
-                                                       {-13.1f, -64.9f},
-                                                       {-52.0f, -63.4f},
-                                                       {-70.1f, -38.9f},
-                                                       {-65.5f, -4.2f},
-                                                       {-42.8f, 19.8f},
-                                                       {-3.8f, 32.6f},
-                                                       {26.8f, 54.2f}}};
+// The lowest layer of the fourth model has three rings: a place is under its canopy when it is inside an odd number
+// of them.
+constexpr std::array<EdgePoint, 67> k_BigForestEdge3 {
+    {{111.0f, 38.7f},  {97.8f, 38.7f},    {81.6f, 24.5f},    {73.2f, 5.5f},      {70.6f, 21.2f},    {72.6f, 33.1f},
+     {69.7f, 38.6f},   {49.7f, 39.4f},    {28.1f, 51.9f},    {19.3f, 50.2f},     {18.0f, 40.5f},    {31.9f, 22.5f},
+     {54.8f, 4.5f},    {60.8f, -23.2f},   {53.4f, -35.5f},   {33.9f, -41.6f},    {10.6f, -51.7f},   {1.3f, -73.1f},
+     {-3.8f, -97.2f},  {-10.3f, -113.3f}, {-22.5f, -117.0f}, {-33.9f, -107.1f},  {-36.5f, -86.8f},  {-43.2f, -80.3f},
+     {-56.6f, -77.4f}, {-60.7f, -74.5f},  {-58.3f, -70.5f},  {-43.6f, -63.1f},   {-32.4f, -42.3f},  {-14.0f, -29.8f},
+     {9.4f, -33.4f},   {40.6f, -29.3f},   {49.0f, -21.9f},   {48.7f, -13.2f},    {35.6f, 8.1f},     {13.9f, 27.5f},
+     {7.3f, 44.6f},    {10.9f, 57.6f},    {21.0f, 63.4f},    {34.1f, 62.2f},     {55.3f, 55.7f},    {72.9f, 56.8f},
+     {84.7f, 61.1f},   {89.4f, 70.0f},    {84.4f, 83.9f},    {62.5f, 92.9f},     {21.9f, 90.3f},    {-18.4f, 79.4f},
+     {-48.0f, 75.4f},  {-63.6f, 66.5f},   {-68.4f, 45.5f},   {-61.7f, 24.5f},    {-68.8f, 4.2f},    {-88.8f, -9.1f},
+     {-95.9f, -34.2f}, {-95.8f, -64.2f},  {-108.5f, -94.9f}, {-104.9f, -127.8f}, {-84.2f, -146.9f}, {-41.3f, -148.2f},
+     {0.3f, -128.8f},  {25.8f, -85.7f},   {65.7f, -64.2f},   {84.4f, -25.2f},    {108.4f, -9.4f},   {114.6f, 5.8f},
+     {115.9f, 30.0f}}};
+constexpr std::array<EdgePoint, 9> k_BigForestEdge3A {{{-28.7f, -9.3f},
+                                                       {-37.8f, -13.1f},
+                                                       {-43.7f, -11.5f},
+                                                       {-44.2f, -5.6f},
+                                                       {-40.2f, 4.0f},
+                                                       {-40.8f, 12.6f},
+                                                       {-32.5f, 17.2f},
+                                                       {-24.9f, 10.9f},
+                                                       {-21.8f, 1.0f}}};
+constexpr std::array<EdgePoint, 8> k_BigForestEdge3B {{{-30.4f, -78.2f},
+                                                       {-21.3f, -91.5f},
+                                                       {-13.4f, -87.4f},
+                                                       {-9.7f, -73.4f},
+                                                       {-1.6f, -52.3f},
+                                                       {-4.8f, -41.6f},
+                                                       {-19.4f, -43.2f},
+                                                       {-28.7f, -52.0f}}};
 /// The number of places that each square of the grid of the big forests tries
 constexpr uint32_t k_BigForestTries = 8;
 /// The side in metres of the squares that hold the trees when the big forests look for the edge of the woods
 constexpr float k_BigForestWoodsSquare = 50.0f;
-/// The edges of the four kinds of big forest
-constexpr std::array<std::span<const EdgePoint>, 4> k_BigForestEdges {k_BigForestEdge0, k_BigForestEdge1, k_BigForestEdge2,
-                                                                      k_BigForestEdge3};
+/// The rings of the edge of each kind of big forest
+constexpr std::array<std::span<const EdgePoint>, 1> k_BigForestRings0 {k_BigForestEdge0};
+constexpr std::array<std::span<const EdgePoint>, 1> k_BigForestRings1 {k_BigForestEdge1};
+constexpr std::array<std::span<const EdgePoint>, 1> k_BigForestRings2 {k_BigForestEdge2};
+constexpr std::array<std::span<const EdgePoint>, 3> k_BigForestRings3 {k_BigForestEdge3, k_BigForestEdge3A, k_BigForestEdge3B};
+constexpr std::array<std::span<const std::span<const EdgePoint>>, 4> k_BigForestEdges {k_BigForestRings0, k_BigForestRings1,
+                                                                                       k_BigForestRings2, k_BigForestRings3};
 
-/// True if a point is inside an edge (a ray from the point crosses the edge an odd number of times)
-[[nodiscard]] bool InsideEdge(std::span<const EdgePoint> edge, float x, float z)
+/// True if a point is inside an edge (a ray from the point crosses the rings of the edge an odd number of times)
+[[nodiscard]] bool InsideEdge(std::span<const std::span<const EdgePoint>> edge, float x, float z)
 {
 	bool inside = false;
-	for (size_t i = 0, j = edge.size() - 1; i < edge.size(); j = i++)
+	for (const auto& ring : edge)
 	{
-		const auto& a = edge[i];
-		const auto& b = edge[j];
-		if ((a.z > z) != (b.z > z) && x < a.x + ((z - a.z) * (b.x - a.x) / (b.z - a.z)))
+		for (size_t i = 0, j = ring.size() - 1; i < ring.size(); j = i++)
 		{
-			inside = !inside;
+			const auto& a = ring[i];
+			const auto& b = ring[j];
+			if ((a.z > z) != (b.z > z) && x < a.x + ((z - a.z) * (b.x - a.x) / (b.z - a.z)))
+			{
+				inside = !inside;
+			}
 		}
 	}
 	return inside;
@@ -402,9 +433,12 @@ public:
 	    , _scale(scale)
 	    , _edge(k_BigForestEdges.at(kind))
 	{
-		for (const auto& point : _edge)
+		for (const auto& ring : _edge)
 		{
-			_reach = std::max(_reach, std::sqrt((point.x * point.x) + (point.z * point.z)) * scale);
+			for (const auto& point : ring)
+			{
+				_reach = std::max(_reach, std::sqrt((point.x * point.x) + (point.z * point.z)) * scale);
+			}
 		}
 	}
 
@@ -434,17 +468,20 @@ public:
 		const float modelX = ((_cos * dx) + (_sin * dz)) / _scale;
 		const float modelZ = ((_cos * dz) - (_sin * dx)) / _scale;
 		float nearest = k_Anywhere;
-		for (size_t i = 0, j = _edge.size() - 1; i < _edge.size(); j = i++)
+		for (const auto& ring : _edge)
 		{
-			const auto& a = _edge[j];
-			const auto& b = _edge[i];
-			const float abX = b.x - a.x;
-			const float abZ = b.z - a.z;
-			const float along =
-			    std::clamp((((modelX - a.x) * abX) + ((modelZ - a.z) * abZ)) / ((abX * abX) + (abZ * abZ)), 0.0f, 1.0f);
-			const float offX = modelX - (a.x + (along * abX));
-			const float offZ = modelZ - (a.z + (along * abZ));
-			nearest = std::min(nearest, std::sqrt((offX * offX) + (offZ * offZ)));
+			for (size_t i = 0, j = ring.size() - 1; i < ring.size(); j = i++)
+			{
+				const auto& a = ring[j];
+				const auto& b = ring[i];
+				const float abX = b.x - a.x;
+				const float abZ = b.z - a.z;
+				const float along =
+				    std::clamp((((modelX - a.x) * abX) + ((modelZ - a.z) * abZ)) / ((abX * abX) + (abZ * abZ)), 0.0f, 1.0f);
+				const float offX = modelX - (a.x + (along * abX));
+				const float offZ = modelZ - (a.z + (along * abZ));
+				nearest = std::min(nearest, std::sqrt((offX * offX) + (offZ * offZ)));
+			}
 		}
 		const float metres = nearest * _scale;
 		return InsideEdge(_edge, modelX, modelZ) ? -metres : metres;
@@ -459,7 +496,7 @@ private:
 	float _cos;
 	float _sin;
 	float _scale;
-	std::span<const EdgePoint> _edge;
+	std::span<const std::span<const EdgePoint>> _edge;
 	float _reach = 0.0f;
 };
 
@@ -1228,6 +1265,17 @@ void PlaceStand(const Placement& placement, float x, float z, Tree main, uint32_
 				dx = random.NextRange(-1.0f, 1.0f);
 				dz = random.NextRange(-1.0f, 1.0f);
 			} while ((dx * dx) + (dz * dz) > 1.0f);
+			// The first tries fill the circle. Each later try goes into a thin ring outside the tries before it, with the
+			// area of one tree. Thus a stand on rough ground keeps the density of its circle and grows wider.
+			const float near = (dx * dx) + (dz * dz);
+			if (attempt >= count && near > 0.0f)
+			{
+				const float inner = static_cast<float>(attempt) / static_cast<float>(count);
+				const float outer = static_cast<float>(attempt + 1) / static_cast<float>(count);
+				const float scale = std::sqrt((inner + (near * (outer - inner))) / near);
+				dx *= scale;
+				dz *= scale;
+			}
 		}
 		const bool edge = (dx * dx) + (dz * dz) > k_StandEdge * k_StandEdge;
 		const float kindRoll = random.NextUnit();
