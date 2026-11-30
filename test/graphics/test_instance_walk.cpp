@@ -89,12 +89,15 @@ TEST(InstanceWalk, AnotherKeyNeedsAnotherStart)
 	Walk walk;
 	walk.Start(keys.Of(1), std::vector {Entity(4)});
 	EXPECT_FALSE(walk.For(keys.Of(2)));
-	auto other = keys;
-	other.list.push_back(Entity(6));
-	EXPECT_FALSE(walk.For(other.Of(1)));
-	other = keys;
-	other.parts.clear();
-	EXPECT_FALSE(walk.For(other.Of(1)));
+	// The key of the same registry with another list or other parts
+	auto key = keys.Of(1);
+	const std::vector longerList {Entity(3), Entity(5), Entity(6)};
+	key.list = longerList;
+	EXPECT_FALSE(walk.For(key));
+	key = keys.Of(1);
+	key.parts = {};
+	EXPECT_FALSE(walk.For(key));
+	EXPECT_TRUE(walk.For(keys.Of(1)));
 	const Keys otherRegistry;
 	EXPECT_FALSE(walk.For(otherRegistry.Of(1)));
 	walk.Forget();
@@ -181,6 +184,87 @@ TEST(InstanceWalk, AStartAfterAnotherForgetsTheOldVisits)
 	walk.Unknown(marks);
 	ASSERT_EQ(walk.Entries().size(), 1u);
 	EXPECT_EQ(walk.Entries()[0].kind, Kind::Live);
+}
+
+TEST(InstanceWalk, ARestartKeepsWhatTheWalkFoundForTheThingsThatStay)
+{
+	const Keys keys;
+	Walk walk;
+	walk.Start(keys.Of(1), std::vector {Entity(4), Entity(2), Entity(8), Entity(6)});
+	walk.Entries()[0].kind = Kind::Skipped;
+	walk.SetGone(walk.Entries()[1], 11, glm::mat4(2.0f));
+	walk.Entries()[2].kind = Kind::Live;
+	walk.SetGone(walk.Entries()[3], 12, glm::mat4(3.0f));
+	// Thing 8 went, thing 7 came, and thing 6 has a new version: the entity number went to another thing
+	const std::vector visits {Entity(7), Entity(6, 1), Entity(2), Entity(4)};
+	walk.Restart(keys.Of(2), visits, [](entt::entity /*entity*/) { return false; });
+	ASSERT_TRUE(walk.For(keys.Of(2)));
+	ASSERT_EQ(walk.Entries().size(), 4u);
+	for (size_t i = 0; i < visits.size(); ++i)
+	{
+		EXPECT_EQ(walk.Entries()[i].entity, visits[i]);
+	}
+	EXPECT_EQ(walk.Entries()[0].kind, Kind::Unknown);
+	EXPECT_EQ(walk.Entries()[1].kind, Kind::Unknown);
+	EXPECT_EQ(walk.Entries()[2].kind, Kind::Gone);
+	EXPECT_EQ(walk.SlotOf(walk.Entries()[2]).mesh, 11u);
+	EXPECT_EQ(walk.SlotOf(walk.Entries()[2]).model, glm::mat4(2.0f));
+	EXPECT_EQ(walk.Entries()[3].kind, Kind::Skipped);
+	EXPECT_EQ(walk.CountOf(Kind::Gone), 1u);
+	// The marks find the things at their new places
+	const std::vector<uint32_t> marks {4};
+	walk.Unknown(marks);
+	EXPECT_EQ(walk.Entries()[3].kind, Kind::Unknown);
+	EXPECT_EQ(walk.Entries()[2].kind, Kind::Gone);
+}
+
+TEST(InstanceWalk, ARestartWithAnotherListMakesTheThingsOfBothListsNotKnown)
+{
+	Keys keys;
+	Walk walk;
+	walk.Start(keys.Of(1), std::vector {Entity(3), Entity(5), Entity(6), Entity(7)});
+	for (auto& entry : walk.Entries())
+	{
+		entry.kind = Kind::Skipped;
+	}
+	walk.Entries()[0].listed = true;
+	// The same registry with another list
+	keys.list = {Entity(3), Entity(6)};
+	// The old list had thing 3, the new list has thing 6, thing 7 is in neither
+	walk.Restart(keys.Of(1), std::vector {Entity(3), Entity(5), Entity(6), Entity(7)},
+	             [](entt::entity entity) { return entity == Entity(3) || entity == Entity(6); });
+	EXPECT_EQ(walk.Entries()[0].kind, Kind::Unknown);
+	EXPECT_EQ(walk.Entries()[1].kind, Kind::Skipped);
+	EXPECT_EQ(walk.Entries()[2].kind, Kind::Unknown);
+	EXPECT_EQ(walk.Entries()[3].kind, Kind::Skipped);
+}
+
+TEST(InstanceWalk, ARestartWithOtherPartsMakesThePartsOfBothNotKnown)
+{
+	Keys keys;
+	Walk walk;
+	walk.Start(keys.Of(1), std::vector {Entity(9), Entity(10), Entity(11)});
+	for (auto& entry : walk.Entries())
+	{
+		entry.kind = Kind::Live;
+	}
+	keys.parts = {Entity(10)};
+	walk.Restart(keys.Of(1), std::vector {Entity(9), Entity(10), Entity(11)}, [](entt::entity /*entity*/) { return false; });
+	EXPECT_EQ(walk.Entries()[0].kind, Kind::Unknown);
+	EXPECT_EQ(walk.Entries()[1].kind, Kind::Unknown);
+	EXPECT_EQ(walk.Entries()[2].kind, Kind::Live);
+}
+
+TEST(InstanceWalk, ARestartForAnotherRegistryForgetsTheOldVisits)
+{
+	const Keys keys;
+	Walk walk;
+	walk.Start(keys.Of(1), std::vector {Entity(4)});
+	walk.Entries()[0].kind = Kind::Skipped;
+	const Keys otherRegistry;
+	walk.Restart(otherRegistry.Of(1), std::vector {Entity(4)}, [](entt::entity /*entity*/) { return false; });
+	ASSERT_TRUE(walk.For(otherRegistry.Of(1)));
+	EXPECT_EQ(walk.Entries()[0].kind, Kind::Unknown);
 }
 
 TEST(InstanceWalkRegistry, TheOrderChangesWhenAThingGainsOrLosesAModel)

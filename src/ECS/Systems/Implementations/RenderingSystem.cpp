@@ -934,47 +934,6 @@ bool RenderingSystem::UploadUniformsKeepingDescs(bool drawBoundingBox)
 	return UploadInstances(drawBoundingBox) && UploadTreeInstances(drawBoundingBox);
 }
 
-std::span<const openblack::graphics::instance_upload::Run> RenderingSystem::DrawnInstanceRuns(bool drawBoundingBox)
-{
-	using openblack::graphics::instance_upload::Run;
-	auto& runs = _drawnInstanceRuns;
-	runs.clear();
-	const auto size = static_cast<uint32_t>(_renderContext.instanceUniforms.size());
-	// The boxes of the debug view draw the whole second half of the buffer
-	if (drawBoundingBox)
-	{
-		runs.push_back({.first = 0, .count = size});
-		return runs;
-	}
-	// A draw can read any slot of a model that does not fade, as the hand does
-	for (const auto& [meshId, slots] : _instanceSlots)
-	{
-		runs.push_back({.first = slots.offset, .count = slots.count});
-	}
-	// The things that fade are drawn only from their filled slots. The slots of the things too far off are at the back.
-	for (const auto& [meshId, slots] : _fadingSlots)
-	{
-		runs.push_back({.first = slots.offset, .count = slots.filled});
-		runs.push_back({.first = slots.offset + slots.count - slots.gone, .count = slots.gone});
-	}
-	std::erase_if(runs, [size](const Run& run) { return run.count == 0 || run.first >= size; });
-	std::ranges::sort(runs, {}, &Run::first);
-	// Join the runs that touch or overlap, so that the test compares each instance one time
-	size_t kept = 0;
-	for (const auto& run : runs)
-	{
-		if (kept > 0 && run.first <= runs[kept - 1].first + runs[kept - 1].count)
-		{
-			auto& last = runs[kept - 1];
-			last.count = std::max(last.first + last.count, run.first + run.count) - last.first;
-			continue;
-		}
-		runs[kept++] = run;
-	}
-	runs.resize(kept);
-	return runs;
-}
-
 bool RenderingSystem::UseKeptWalk(const Registry& registry, const ObjectDrawListSystemInterface* drawList,
                                   std::span<const entt::entity> parts)
 {
@@ -989,12 +948,12 @@ bool RenderingSystem::UseKeptWalk(const Registry& registry, const ObjectDrawList
 		return false;
 	}
 	// A frame that draws all of the list tells the list which listed things stay drawn. Until the next such frame, a listed
-	// thing that the list does not draw gives the same result in each frame.
+	// thing that the list does not draw gives the same result in each frame. A thing out of the list gives the same result
+	// in each frame, also when the camera moves.
 	if (drawList->GetFrame().drawAll)
 	{
 		++_drawAllFrames;
 		++_keptWalkCounts.fullFrames;
-		return false;
 	}
 	++_keptWalkCounts.frames;
 	const graphics::instance_walk::Walk::Key key {
@@ -1014,9 +973,9 @@ bool RenderingSystem::UseKeptWalk(const Registry& registry, const ObjectDrawList
 			_keptWalkCounts.listStarts += std::ranges::equal(key.list, _keptWalk.List()) ? 0 : 1;
 			_keptWalkCounts.orderStarts += key.order != _keptWalk.Order() ? 1 : 0;
 		}
-		_keptWalk.Start(key, visits, _drawAllFrames);
+		// A thing that stays keeps what the walk found for it. Only a change of the list or the parts makes it not known.
+		_keptWalk.Restart(key, visits, [drawList](entt::entity entity) { return drawList->Listed(entity); });
 		++_keptWalkCounts.starts;
-		return true;
 	}
 	_keptWalk.NewEpoch(_drawAllFrames);
 	if (!placeMarks.has_value() || !kindMarks.has_value())
@@ -1050,6 +1009,7 @@ void RenderingSystem::EachKept(const Place& place, WalkFind& found, const openbl
 	const ComponentLookup<Pot> pots(registry);
 	const InstanceWalkKinds<ComponentLookups> kinds(registry);
 	const InstanceWalkPlaceKinds<ComponentLookups> placeKinds(registry);
+	const bool drawAll = drawList.GetFrame().drawAll;
 	const auto visit = [&place, &models, &places](entt::entity entity) {
 		place(entity, *models.TryGet(entity), *places.TryGet(entity));
 	};
@@ -1091,8 +1051,15 @@ void RenderingSystem::EachKept(const Place& place, WalkFind& found, const openbl
 					break;
 				}
 				found = {};
-				++_keptWalkCounts.classified;
 				entry.listed = drawList.Listed(entity);
+				// A frame that draws all of the list draws each listed thing and notes which listed things stay drawn.
+				// The next frame finds what the listed things give.
+				if (drawAll && entry.listed)
+				{
+					visit(entity);
+					break;
+				}
+				++_keptWalkCounts.classified;
 				entry.pot = pots.Has(entity);
 				visit(entity);
 				if (found.kind == Kind::Gone && !placeKinds.Any(entity))
@@ -1353,6 +1320,9 @@ void RenderingSystem::WalkThings(const Place& place, WalkFind& found, const open
 		const bool fitsBefore = fits;
 		EachKept(place, found, registry, segmentPlaced, lastSegment, *drawList, parts, drawBoundingBox, fits);
 		const auto kept = WalkDigest(fits);
+		// On a frame that draws all of the list, the full walk notes again which listed things stay drawn. A note that
+		// the kept walk did not give changes the count.
+		const auto keptNotes = drawList->GetSummary().kept;
 		RestoreWalkState(*before);
 		fits = fitsBefore;
 		segmentPlaced = 0;
@@ -1360,10 +1330,11 @@ void RenderingSystem::WalkThings(const Place& place, WalkFind& found, const open
 		EachBySegment(place, passes);
 		const auto full = WalkDigest(fits);
 		++_keptWalkCounts.checked;
-		if (kept != full)
+		const bool notesDiffer = drawList->GetSummary().kept != keptNotes;
+		if (kept != full || notesDiffer)
 		{
 			++_keptWalkCounts.different;
-			std::string differing;
+			std::string differing = notesDiffer ? " notes" : "";
 			for (size_t part = 0; part < kept.size(); ++part)
 			{
 				if (kept[part] != full[part])
@@ -1409,6 +1380,47 @@ void RenderingSystem::PlaceGone(entt::id_type mesh, const glm::mat4& model, bool
 		_renderContext.instanceUniforms[idx + (_renderContext.instanceUniforms.size() / 2)] = {.model = glm::mat4(0.0f)};
 	}
 	++slots->second.gone;
+}
+
+std::span<const openblack::graphics::instance_upload::Run> RenderingSystem::DrawnInstanceRuns(bool drawBoundingBox)
+{
+	using openblack::graphics::instance_upload::Run;
+	auto& runs = _drawnInstanceRuns;
+	runs.clear();
+	const auto size = static_cast<uint32_t>(_renderContext.instanceUniforms.size());
+	// The boxes of the debug view draw the whole second half of the buffer
+	if (drawBoundingBox)
+	{
+		runs.push_back({.first = 0, .count = size});
+		return runs;
+	}
+	// A draw can read any slot of a model that does not fade, as the hand does
+	for (const auto& [meshId, slots] : _instanceSlots)
+	{
+		runs.push_back({.first = slots.offset, .count = slots.count});
+	}
+	// The things that fade are drawn only from their filled slots. The slots of the things too far off are at the back.
+	for (const auto& [meshId, slots] : _fadingSlots)
+	{
+		runs.push_back({.first = slots.offset, .count = slots.filled});
+		runs.push_back({.first = slots.offset + slots.count - slots.gone, .count = slots.gone});
+	}
+	std::erase_if(runs, [size](const Run& run) { return run.count == 0 || run.first >= size; });
+	std::ranges::sort(runs, {}, &Run::first);
+	// Join the runs that touch or overlap, so that the test compares each instance one time
+	size_t kept = 0;
+	for (const auto& run : runs)
+	{
+		if (kept > 0 && run.first <= runs[kept - 1].first + runs[kept - 1].count)
+		{
+			auto& last = runs[kept - 1];
+			last.count = std::max(last.first + last.count, run.first + run.count) - last.first;
+			continue;
+		}
+		runs[kept++] = run;
+	}
+	runs.resize(kept);
+	return runs;
 }
 
 bool RenderingSystem::UploadInstances(bool drawBoundingBox)

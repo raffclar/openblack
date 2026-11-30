@@ -199,8 +199,8 @@ private:
 	KeptWalkCounts _keptWalkCounts;
 	/// The frames that drew all of the land's draw list
 	uint64_t _drawAllFrames {0};
-	/// Whether this frame can use the kept walk. It starts the walk again when the draw list or the order of the walk
-	/// changed, and marks the things that changed as not known.
+	/// Whether this frame can use the kept walk. When the draw list, the parts or the order of the walk changed, it takes
+	/// the new order and keeps what it found for the things that stay. It marks the things that changed as not known.
 	[[nodiscard]] bool UseKeptWalk(const Registry& registry, const ObjectDrawListSystemInterface* drawList,
 	                               std::span<const entt::entity> parts);
 	/// Call `place` for each thing with a model, by the walk that the config asks for (see InstanceWalkMode). `found` is
