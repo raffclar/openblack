@@ -457,11 +457,14 @@ bool Game::StartTurnsBesideDraw()
 	// frame. The next turns play in the world that
 	// it loads.
 	const bool loadAsked = Locator::saveGameSystem::has_value() && Locator::saveGameSystem::value().LoadAsked();
+	// The draw blocks the loads only while it encodes, and the turns start after that. If a block did not end, a turn
+	// beside the draw can find a resource as not there. Thus the turns then play in the next frame.
+	const bool loadsBlocked = Locator::resources::has_value() && Locator::resources::value().LoadsBlocked();
 	auto& loop = *_frameLoop;
 	// A turn that waits between two players to continue (deviation row 288) continues beside the draw when it stopped
 	// beside the draw. A turn that stopped in the turns step of a frame continues in the turns step of the next frame.
 	const bool turnWaits = Locator::landSystem::has_value() && Locator::landSystem::value().IsTurnSplit();
-	if (_scenarioRequest.has_value() || templeEntry || pictureWaits || loadAsked || _closeAsked ||
+	if (_scenarioRequest.has_value() || templeEntry || pictureWaits || loadAsked || loadsBlocked || _closeAsked ||
 	    !turn_beside_draw::PlaysBesideWhileTurnWaits(turnWaits, loop.turnStoppedBeside))
 	{
 		return false;

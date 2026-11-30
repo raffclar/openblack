@@ -108,6 +108,8 @@ public:
 	/// Starts or ends a block of the loads. While a block did not end, each cache finds only its loaded resources and
 	/// loads none (see ResourceManager::BlockLoads).
 	virtual void BlockLoads(bool blocked) = 0;
+	/// Whether a block of the loads did not end in one of the caches
+	[[nodiscard]] virtual bool LoadsBlocked() const = 0;
 	/// Loads each registered resource that is not loaded yet and that is not held. Returns how many it loaded.
 	virtual size_t LoadPending() = 0;
 	/// The videos playing, by their paths; each is let go when it ends
