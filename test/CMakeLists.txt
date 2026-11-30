@@ -1979,6 +1979,9 @@ openblack_setup_and_add_test(test_game_files_index test_game_files_index.cpp)
 openblack_setup_and_add_test(
   test_game_files_download online/test_game_files_download.cpp
 )
+openblack_setup_and_add_test(
+  test_first_start_rules online/test_first_start_rules.cpp
+)
 openblack_setup_and_add_test(test_http_policy test_http_policy.cpp)
 openblack_setup_and_add_test(test_token_store test_token_store.cpp)
 openblack_setup_and_add_test(test_real_weather test_real_weather.cpp)

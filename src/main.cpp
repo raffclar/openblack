@@ -491,7 +491,9 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 			else
 #endif
 			{
-				throw cxxopts::exceptions::option_has_no_value("game-path");
+				// With no folder of the game, the game shows the first-start window, which gets the game files from the
+				// site (deviation 313). Without a window or a site, the game shows the message of the missing folder.
+				args.gamePath.clear();
 			}
 		}
 		// NOLINTNEXTLINE(readability-misleading-indentation): the preprocessor branch above gives this indent
