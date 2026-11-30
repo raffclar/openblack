@@ -615,6 +615,14 @@
  },
  "temples": {
   "skirmish": {
+   "temple_edge_least_m": [
+    -34.84,
+    8.04
+   ],
+   "temple_edge_most_m": [
+    -24.120000000000005,
+    13.400000000000006
+   ],
    "temple_sea_least_m": [
     120.0,
     252.38858928247924
@@ -630,6 +638,14 @@
    "temple_share_most": [
     69.08110190714697,
     97.78260476061182
+   ],
+   "temple_top_least": [
+    127,
+    172
+   ],
+   "temple_top_most": [
+    139,
+    208
    ],
    "temple_town_least_m": [
     57.37082882441241,
@@ -649,6 +665,14 @@
    ]
   },
   "story": {
+   "temple_edge_least_m": [
+    -51.925000000000004,
+    -14.07
+   ],
+   "temple_edge_most_m": [
+    -51.925000000000004,
+    -14.07
+   ],
    "temple_sea_least_m": [
     101.9803902718557,
     130.384048104053
@@ -664,6 +688,14 @@
    "temple_share_most": [
     42.81175801759021,
     87.23837538183052
+   ],
+   "temple_top_least": [
+    115,
+    181
+   ],
+   "temple_top_most": [
+    115,
+    181
    ],
    "temple_town_least_m": [
     98.23919482569032,

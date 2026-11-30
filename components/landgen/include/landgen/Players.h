@@ -56,6 +56,14 @@ struct Ground
 	/// The height units that the game draws at each corner. The test for flat ground uses their slope, because the
 	/// curve of the heights makes the high ground steeper. Without them, the test uses the heights.
 	const Grid<float>* drawnUnits {nullptr};
+	/// True when the temple of a start at the corner (x, z) has the share of the dry land below it that the start
+	/// needs. The test comes after the test of the altitudes. Without it, the altitudes alone decide.
+	std::function<bool(int x, int z)> templeShare {};
+	/// True when the temple of the player at a start at the corner (x, z) is at the distance from the sea that the
+	/// start needs, on the land after the start becomes flat. The test comes after the test of the share, and only for
+	/// the players that the first test of the distance keeps. It needs the places of the temples. Without it, the first
+	/// test alone decides.
+	std::function<bool(int x, int z, size_t player)> templeSea {};
 };
 
 /// The least and the most value of a share

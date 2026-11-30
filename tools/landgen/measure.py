@@ -112,8 +112,15 @@ FLAT_TOP_BUILT = 60.0
 # sea, and the distance and the rise from it to the nearest town of its player. Each number has the least and the most
 # value over the temples of a land. The targets of a land for one player are the lands of the story, and the targets of
 # a land for more than one player are the five skirmish lands.
+# The top of a temple is the ground that joins the temple corner along the axes and is TEMPLE_TOP_STEP metres or less
+# above or below it, in corners. The edge of the top is the median height of the ground TEMPLE_EDGE_REACH corners out
+# of the top, less the height of the temple. Each vanilla top ends at a step: the edge is lower round a raised top, and
+# higher round a top cut into a hill.
 TEMPLE_NUMBERS = ("temple_share_least", "temple_share_most", "temple_sea_least_m", "temple_sea_most_m",
-                  "temple_town_least_m", "temple_town_most_m", "temple_town_rise_least_m", "temple_town_rise_most_m")
+                  "temple_town_least_m", "temple_town_most_m", "temple_town_rise_least_m", "temple_town_rise_most_m",
+                  "temple_top_least", "temple_top_most", "temple_edge_least_m", "temple_edge_most_m")
+TEMPLE_TOP_STEP = 2.0
+TEMPLE_EDGE_REACH = 3
 STORY_LANDS = ("Land1", "Land2", "Land3", "Land4", "Land5")
 # The skirmish lands that have a temple for each player. The first three are lands of the full targets. The other two
 # give only the temple numbers.
@@ -476,6 +483,15 @@ def flat_top_measures(heights, land, buildings, shape=None):
     return out
 
 
+def temple_top(heights, land, corner):
+    """The top of the temple at corner: the dry ground that joins it along the axes and is TEMPLE_TOP_STEP metres or less
+    above or below it"""
+    near = land & (np.abs(heights - heights[corner]) <= TEMPLE_TOP_STEP)
+    near[corner] = True
+    parts, _ = ndimage.label(near)
+    return parts == parts[corner]
+
+
 def temple_measures(temples, heights, land):
     """The numbers of the player temples. temples is a list of (x, z, town x, town z) in metres: each temple and the
     nearest town of its player, or None for the town when the player has no town. heights is in metres."""
@@ -491,19 +507,25 @@ def temple_measures(temples, heights, land):
     open_sea = ~land & (heights <= 1.5 * HEIGHT_UNIT)
     sea = ndimage.distance_transform_edt(~open_sea) * CELL
     dry = heights[land]
-    shares, seas, towns, rises = [], [], [], []
+    shares, seas, towns, rises, tops, edges = [], [], [], [], [], []
     for x, z, town_x, town_z in temples:
         i, j = corner(x, z)
         shares.append(float((dry < heights[i, j]).mean() * 100))
         seas.append(float(sea[i, j]))
+        top = temple_top(heights, land, (i, j))
+        tops.append(int(top.sum()))
+        out_of_top = ndimage.distance_transform_edt(~top)
+        edge = land & (out_of_top > TEMPLE_EDGE_REACH - 0.5) & (out_of_top <= TEMPLE_EDGE_REACH + 0.5)
+        if edge.any():
+            edges.append(float(np.median(heights[edge]) - heights[i, j]))
         if town_x is not None:
             ti, tj = corner(town_x, town_z)
             towns.append(float(math.hypot(town_x - x, town_z - z)))
             rises.append(float(heights[ti, tj] - heights[i, j]))
     for name, values in (("temple_share", shares), ("temple_sea", seas), ("temple_town", towns),
-                         ("temple_town_rise", rises)):
+                         ("temple_town_rise", rises), ("temple_top", tops), ("temple_edge", edges)):
         if values:
-            unit = "" if name == "temple_share" else "_m"
+            unit = "" if name in ("temple_share", "temple_top") else "_m"
             out[f"{name}_least{unit}"] = min(values)
             out[f"{name}_most{unit}"] = max(values)
     out["temple_count"] = len(temples)

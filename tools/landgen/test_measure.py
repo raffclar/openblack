@@ -468,6 +468,21 @@ class TempleMeasures(unittest.TestCase):
         self.assertAlmostEqual(out["temple_town_rise_least_m"], -10.0)
         self.assertAlmostEqual(out["temple_town_rise_most_m"], -10.0)
 
+    def test_the_top_and_the_edge_of_each_temple(self):
+        heights, land = square_island(side=60, edge=10)
+        heights[land] = 30.0
+        # A raised top: a square of 11 by 11 corners, 15 m above the level ground round it
+        heights[25:36, 25:36] = 45.0
+        out = measure.temple_measures([(300.0, 300.0, None, None)], heights, land)
+        self.assertEqual(out["temple_top_least"], 121)
+        self.assertAlmostEqual(out["temple_edge_least_m"], -15.0)
+        # A top cut into a hill: the ground round it is 15 m higher
+        heights[land] = 60.0
+        heights[25:36, 25:36] = 45.0
+        out = measure.temple_measures([(300.0, 300.0, None, None)], heights, land)
+        self.assertEqual(out["temple_top_most"], 121)
+        self.assertAlmostEqual(out["temple_edge_most_m"], 15.0)
+
     def test_no_temples_give_no_numbers(self):
         heights, land = self.slope()
         self.assertEqual(measure.temple_measures([], heights, land), {})

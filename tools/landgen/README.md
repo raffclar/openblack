@@ -93,6 +93,11 @@ of those temples and towns. A dump gives the temples in `starts` and the buildin
 height curve, `flat_tops_shape` counts the flat tops on the altitudes before the curve. It is not a target: the curve
 makes each slope above its knee steeper.
 
+The temple numbers: `temple_top_least` and `temple_top_most` count the corners of the top of each player temple: the
+dry ground that joins the temple corner along the axes and is 2 m or less above or below it. `temple_edge_least_m` and
+`temple_edge_most_m` give the median height of the ground 3 corners out of the top, less the height of the temple. Each
+vanilla top ends at a step: the edge is lower round a raised top, and higher round a top cut into a hill.
+
 The path numbers: `footpaths` counts the footpaths of a land of the story, and the paths between the towns and the
 temple of a generated land. `path_length_median_m`, `path_length_max_m`, `path_winding_median` and `path_winding_p90`
 give their length and their winding (the length over the straight distance between the ends). They are `free` for a
