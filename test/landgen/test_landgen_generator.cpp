@@ -27,7 +27,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x355C5A7D79082AF6ull;
+constexpr uint64_t k_SmallLandHash = 0xDD881ADF075DEB2Bull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -1292,6 +1292,79 @@ TEST(LandgenGenerator, TheTempleStandsOnATopAboveTheFlatStart)
 	auto plain = heights;
 	FlattenStartArea(plain, start, {.flatRadius = 9.0f, .blendRadius = 15.0f, .templeOffset = settings.templeOffset});
 	EXPECT_FLOAT_EQ(plain.At(20, 26), 40.0f);
+}
+
+TEST(LandgenGenerator, TheTopOfTheTempleHasAStepAtItsEdge)
+{
+	// Level ground at 40 altitude units. East of x 29, a hill is 1 m higher than the top of the temple. The flat start
+	// does not reach the hill. The top is a disc of radius 5 round the temple, 15 m above the flat ground of the start.
+	const auto curve = HeightCurve::WithTop(45.0f, 400.0f);
+	const StartSettings settings {.flatRadius = 4.0f,
+	                              .blendRadius = 6.0f,
+	                              .templeOffset = {.x = 2.0f, .z = 0.0f},
+	                              .topRiseMetres = 15.0f,
+	                              .topRadius = 5.0f,
+	                              .topSlope = 3.0f,
+	                              .topStepDownMetres = 3.35f,
+	                              .topStepUpMetres = 8.04f,
+	                              .curve = curve};
+	const float top = TempleTopOf(40.0f, settings);
+	const float hill = curve.AltitudeOf(curve.UnitsOf(top) + (1.0f / k_MetresPerUnit));
+	Grid<float> heights(48, 40.0f);
+	for (int x = 29; x < 48; ++x)
+	{
+		for (int z = 0; z < 48; ++z)
+		{
+			heights.At(x, z) = hill;
+		}
+	}
+	const StartArea start {.x = 24.0f, .z = 24.0f, .radius = settings.flatRadius};
+	auto flat = heights;
+	FlattenStartArea(flat, start, settings);
+	// Each corner next to the top is a full step lower or higher than the top. The hill side is higher.
+	const float topMetres = curve.MetresOf(top);
+	int higher = 0;
+	int lower = 0;
+	for (int x = 0; x < 48; ++x)
+	{
+		for (int z = 0; z < 48; ++z)
+		{
+			const float fromTemple = std::hypot(static_cast<float>(x) - 26.0f, static_cast<float>(z) - 24.0f);
+			const float metres = curve.MetresOf(flat.At(x, z)) - topMetres;
+			if (fromTemple <= settings.topRadius)
+			{
+				EXPECT_FLOAT_EQ(flat.At(x, z), top) << x << " " << z;
+			}
+			else if (fromTemple <= settings.topRadius + 1.0f)
+			{
+				if (metres > 0.0f)
+				{
+					EXPECT_GE(metres, settings.topStepUpMetres - 0.01f) << x << " " << z;
+					EXPECT_GE(x, 29) << x << " " << z;
+					++higher;
+				}
+				else
+				{
+					EXPECT_LE(metres, -settings.topStepDownMetres + 0.01f) << x << " " << z;
+					++lower;
+				}
+			}
+		}
+	}
+	EXPECT_GT(higher, 0);
+	EXPECT_GT(lower, 0);
+	// The count of the share sees the step at the edge
+	const TempleShareCount count(heights, curve, 3.0f);
+	float dry = 0.0f;
+	float below = 0.0f;
+	const auto templeUnits = static_cast<float>(curve.WholeUnitsOf(top));
+	for (const float height : flat.values)
+	{
+		const auto units = static_cast<float>(height <= curve.knee ? std::floor(height + 0.5f) : curve.WholeUnitsOf(height));
+		dry += 1.0f;
+		below += units < templeUnits ? 1.0f : 0.0f;
+	}
+	EXPECT_FLOAT_EQ(count.ShareAfterFlatten(heights, start, settings), below / dry);
 }
 
 TEST(LandgenGenerator, TheHeightOfAShareCountsOnlyTheDryLand)

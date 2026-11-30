@@ -145,13 +145,19 @@ struct TempleGround
 	/// The top of the temple: a flat disc round the temple, this many metres above the flat ground of the start
 	float topRiseMetres;
 	/// The radius of the top in corners, to the start of the slope to the flat ground of the start. The vanilla tops are
-	/// 115 to 208 corners at a 2 m step. The radius gives a top near the median vanilla size (137 corners on the lands of
-	/// the story, 139 on the skirmish lands).
+	/// 115 to 208 corners at a 2 m step. A disc of this radius has the median vanilla size (137 corners on the lands of
+	/// the story, 140.5 on the skirmish lands).
 	float topRadius;
 	/// The width of the slope in corners. Each vanilla temple stands within 2.2 corners of the middle of its top. On
 	/// the lands of the story, the ground one corner out of the top is 3.3 m lower, and three corners out it is at the
 	/// full drop.
 	float topSlope;
+	/// The step at the edge of the top. Each corner next to a vanilla top is more than 2 m higher or lower than the
+	/// top. Where the ground is lower than the top, the edge is at least topStepDownMetres lower: the median of the
+	/// lower edge corners on level ground (lands 1, 4 and 5; ThreeGods). Where the ground is as high as the top or
+	/// higher, the top cuts into it: the edge is at least topStepUpMetres higher, the median of the higher edge corners.
+	float topStepDownMetres;
+	float topStepUpMetres;
 };
 
 struct StartSettings
@@ -176,6 +182,10 @@ struct StartSettings
 	float topRiseMetres {0.0f};
 	float topRadius {0.0f};
 	float topSlope {3.0f};
+	/// The step at the edge of the top, lower or higher than the top (see TempleGround). A step of 0 m gives an edge
+	/// with no step.
+	float topStepDownMetres {0.0f};
+	float topStepUpMetres {0.0f};
 	/// The height curve of the land, for the rise of the top in metres
 	HeightCurve curve {};
 	/// The start keeps this far from a river, in corners
@@ -190,8 +200,10 @@ struct StartSettings
 	                          .nearestSeaMetres = 101.98f,
 	                          .farthestSeaMetres = 130.38f,
 	                          .topRiseMetres = 14.74f,
-	                          .topRadius = 6.1f,
-	                          .topSlope = 3.0f};
+	                          .topRadius = 6.6f,
+	                          .topSlope = 3.0f,
+	                          .topStepDownMetres = 3.35f,
+	                          .topStepUpMetres = 8.04f};
 	/// Each temple of the five skirmish lands: 0.640 to 0.978 of the dry land is lower, at 35.51 to 133.33 m, and 120.00
 	/// to 320.16 m from the sea. A land for more than one player uses these values. The temple stands in the middle of a
 	/// flat top. On the land where the ground round the temples is level (ThreeGods), the ground three corners out of the
@@ -202,8 +214,10 @@ struct StartSettings
 	                             .nearestSeaMetres = 120.0f,
 	                             .farthestSeaMetres = 320.16f,
 	                             .topRiseMetres = 4.69f,
-	                             .topRadius = 6.1f,
-	                             .topSlope = 2.0f};
+	                             .topRadius = 6.7f,
+	                             .topSlope = 2.0f,
+	                             .topStepDownMetres = 4.02f,
+	                             .topStepUpMetres = 5.36f};
 };
 
 /// Each place that meets the settings, the best place first: the flattest place near the middle of the map from north to

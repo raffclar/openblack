@@ -188,6 +188,29 @@ TEST(LandgenPlayers, EachStartKeepsTheTempleShareTest)
 	EXPECT_TRUE(std::ranges::any_of(anywhere, [](const players::Start& start) { return start.x >= 100.0f; }));
 }
 
+TEST(LandgenPlayers, EachStartKeepsTheTempleSeaTest)
+{
+	// The sea test of the temples accepts only the places west of x 100. Each start that the search finds is there.
+	const FakeLand land;
+	constexpr std::array<players::Start, players::k_MostPlayers> k_Temples {};
+	auto ground = k_Ground;
+	ground.templeOffsets = k_Temples;
+	size_t asked = 0;
+	ground.templeSea = [&asked](int x, int /*z*/, size_t player) {
+		EXPECT_LT(player, players::k_MostPlayers);
+		++asked;
+		return x < 100;
+	};
+	const players::Start first {.x = 60.0f, .z = 128.0f};
+	const auto starts = players::FindStarts(land.heights, land.sea, land.rivers, first, k_Offsets, ground, WithPlayers(3));
+	ASSERT_EQ(starts.size(), 2u);
+	EXPECT_GT(asked, 0u);
+	for (const auto& start : starts)
+	{
+		EXPECT_LT(start.x, 100.0f);
+	}
+}
+
 TEST(LandgenPlayers, AStartTakesTheGroundThatIsNearestToTheGroundOfPlayerOne)
 {
 	// The land is too high for a start, but for three squares. Player one is on the west square. The north square has
