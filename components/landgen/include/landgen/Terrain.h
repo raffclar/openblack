@@ -355,9 +355,11 @@ struct ShelfSettings
 	float cliffRise {28.0f};
 	float cliffTopLow {40.0f};
 	float cliffTopHigh {70.0f};
-	/// The top of a cliff stays level for this many corners, then falls by the back slope for each corner
-	float cliffDepth {6.0f};
-	float cliffBack {3.0f};
+	/// The top of a cliff stays level for this many corners, then falls by the back slope for each corner. On the lands
+	/// of the story the top of a sea cliff is a ridge: 2 to 6 corners behind it, 11-18% of the ground is within 2 m of
+	/// the top, the median fall is 7-18 m and 10-26% is flat (all lands but ThreeGods).
+	float cliffDepth {2.0f};
+	float cliffBack {14.0f};
 	/// A cliff does not rise within the first distance of a river, and rises fully from the second distance, in corners
 	float riverStart {2.0f};
 	float riverFull {8.0f};

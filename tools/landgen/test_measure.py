@@ -76,6 +76,24 @@ class TerrainMeasures(unittest.TestCase):
         out = measure.terrain_measures(heights, land, np.zeros_like(land))
         self.assertGreater(out["cliff_behind_shore_pct"], 0.0)
 
+    def test_the_ground_behind_the_top_of_a_sea_cliff(self):
+        # A square island at 40 m: its edge is a sea cliff, and the ground behind the top stays level
+        heights, land = square_island(side=80, height=40.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["sea_cliff_back_level_pct"], 100.0)
+        self.assertAlmostEqual(out["sea_cliff_back_drop_m"], 0.0)
+        self.assertAlmostEqual(out["sea_cliff_back_flat_pct"], 100.0)
+        # The ground falls to 25 m from the third corner behind the edge: the top is a ridge
+        heights[13:67, 13:67] = 25.0
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertLess(out["sea_cliff_back_level_pct"], 50.0)
+        self.assertAlmostEqual(out["sea_cliff_back_drop_m"], 15.0)
+
+    def test_a_low_shore_has_no_sea_cliff_numbers(self):
+        heights, land = square_island(height=2.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertNotIn("sea_cliff_back_level_pct", out)
+
     def test_the_high_ground_is_counted_in_plateaus(self):
         # A low island of 60 x 60 corners (36 ha) with two plateaus of 12 x 12 corners (1.44 ha) at 80 m and one hill of
         # 5 x 5 corners at 60 m, which is less than 1 ha
