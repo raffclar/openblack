@@ -184,6 +184,8 @@ struct Arguments
 	bool warmUpFirstFrame {true};
 	/// Encode some of the draws on worker threads at the same time as the game's thread
 	bool parallelDrawEncode {false};
+	/// How the renderer walks the things with a model: kept, full or check
+	std::string instanceWalk {"kept"};
 	/// The https:// origin of the lobby, none for no online services
 	std::optional<std::string> lobbyOrigin;
 	std::optional<std::string> lobbyTestAuthorities;

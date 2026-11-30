@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <atomic>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -247,8 +248,19 @@ public:
 	}
 	/// The things whose place, model or map cells can have changed: each request that can write their Transform, Mesh or
 	/// MapCellResident marks them, and so do the gain and the loss of these components, of DeadTree and of Flowers. A
-	/// direct write to the stores and an empty registry mark all things. Only one reader can take the marks.
-	[[nodiscard]] ThingWrites& ThingChanges() noexcept { return _thingWrites; }
+	/// direct write to the stores and an empty registry mark all things. Each reader of ThingWrites::Reader takes its own
+	/// marks. A take changes no component, thus a reader of a const registry can take them too.
+	[[nodiscard]] ThingWrites& ThingChanges() const noexcept { return _thingWrites; }
+	/// The things that gained or lost a component of InstanceWalkKinds, InstanceWalkPlaceKinds or InstanceWalkShapeKinds
+	/// since the last take. Only the reader ThingWrites::Reader::InstanceWalk takes these marks.
+	[[nodiscard]] ThingWrites& InstanceWalkKindChanges() const noexcept { return _instanceWalkKinds; }
+	/// Goes up each time the walk over the things with a model can visit other things or visit them in another order: a
+	/// thing gains or loses a model, or a thing with a model gains or loses a component of InstanceWalkOrderKinds. It
+	/// also goes up when the registry is emptied and after a direct write to the stores.
+	[[nodiscard]] uint64_t InstanceWalkOrderChanges() const noexcept
+	{
+		return _instanceWalkOrder.load(std::memory_order_acquire);
+	}
 	/// Gives the marks of the rows since the last call to the marks of a hash memo (see reflection::RowMarks::GiveTo)
 	void GiveRowMarks(reflection::RowMarks& taker) { _rowMarks.GiveTo(taker, &_registry); }
 	template <typename... Components, typename... Exclude, typename Func>
@@ -434,6 +446,43 @@ private:
 		}
 	}
 	void ThingChanged(entt::registry& /*registry*/, entt::entity entity) noexcept { _thingWrites.Mark(entity); }
+	void InstanceWalkKindChanged(entt::registry& /*registry*/, entt::entity entity) noexcept
+	{
+		_instanceWalkKinds.Mark(entity);
+	}
+	void InstanceWalkOrderChanged(entt::registry& /*registry*/, entt::entity /*entity*/) noexcept
+	{
+		_instanceWalkOrder.fetch_add(1, std::memory_order_acq_rel);
+	}
+	/// A change to a thing with a model changes the walk
+	void InstanceWalkModelOrderChanged(entt::registry& registry, entt::entity entity);
+	template <typename... Components>
+	void ConnectInstanceWalkKinds()
+	{
+		(_registry.on_construct<Components>().template connect<&Registry::InstanceWalkKindChanged>(*this), ...);
+		(_registry.on_destroy<Components>().template connect<&Registry::InstanceWalkKindChanged>(*this), ...);
+	}
+	template <typename... Components>
+	void ConnectInstanceWalkOrder()
+	{
+		(_registry.on_construct<Components>().template connect<&Registry::InstanceWalkModelOrderChanged>(*this), ...);
+		(_registry.on_destroy<Components>().template connect<&Registry::InstanceWalkModelOrderChanged>(*this), ...);
+	}
+	/// An empty type that holds a list of kinds. A call gets the kinds of the list from it.
+	template <typename... Components>
+	struct KindList
+	{
+	};
+	template <typename... Components>
+	void ConnectInstanceWalkKinds(KindList<Components...> /*unused*/)
+	{
+		ConnectInstanceWalkKinds<Components...>();
+	}
+	template <typename... Components>
+	void ConnectInstanceWalkOrder(KindList<Components...> /*unused*/)
+	{
+		ConnectInstanceWalkOrder<Components...>();
+	}
 	template <typename Component>
 	void ConnectThingChanges()
 	{
@@ -476,7 +525,11 @@ private:
 	/// The rows of the components of k_MarksHashRows that can have a change since the last hash of the world
 	reflection::RowMarks _rowMarks;
 	/// The things whose place, model or map cells can have changed since the last take
-	ThingWrites _thingWrites;
+	mutable ThingWrites _thingWrites;
+	/// The things that gained or lost a kind that the instance walk reads, since its last take
+	mutable ThingWrites _instanceWalkKinds;
+	/// See InstanceWalkOrderChanges
+	std::atomic<uint64_t> _instanceWalkOrder {0};
 	bool _freshIdsAtNextReset {false};
 };
 
@@ -526,6 +579,8 @@ public:
 	{
 		return (Of<Asked>().Has(entity) || ...);
 	}
+	/// Whether the entity has a component of any kind of the set
+	[[nodiscard]] bool Any(entt::entity entity) const { return AnyOf<Components...>(entity); }
 	template <typename Asked>
 	[[nodiscard]] const std::remove_const_t<Asked>* TryGet(entt::entity entity) const
 	{

@@ -13,23 +13,50 @@
 
 #include "Components/Abode.h"
 #include "Components/Animal.h"
+#include "Components/AtHome.h"
+#include "Components/BuildingDamage.h"
+#include "Components/CarriedByTornado.h"
 #include "Components/Creature.h"
+#include "Components/CreatureBody.h"
+#include "Components/CreatureObjectAction.h"
+#include "Components/CreedObject.h"
 #include "Components/DeadTree.h"
+#include "Components/DetailMeshes.h"
 #include "Components/Disciple.h"
+#include "Components/DrawnHeight.h"
+#include "Components/Firefly.h"
 #include "Components/FixedOutline.h"
 #include "Components/Flock.h"
 #include "Components/Flowers.h"
+#include "Components/Hand.h"
+#include "Components/HandGrab.h"
+#include "Components/HiddenByState.h"
+#include "Components/HighDetail.h"
 #include "Components/LivingListPlace.h"
 #include "Components/LivingReaction.h"
 #include "Components/MapCellResident.h"
 #include "Components/MapPlace.h"
 #include "Components/Mesh.h"
+#include "Components/Physics.h"
+#include "Components/Pot.h"
+#include "Components/Reward.h"
+#include "Components/Scaffold.h"
 #include "Components/ScriptControl.h"
+#include "Components/ScriptHighlight.h"
+#include "Components/Shark.h"
 #include "Components/SpellDispenser.h"
+#include "Components/SpellIcon.h"
+#include "Components/Temple.h"
 #include "Components/Town.h"
+#include "Components/TownDesireFlag.h"
 #include "Components/Transform.h"
+#include "Components/Tree.h"
+#include "Components/VillageTotem.h"
 #include "Components/Villager.h"
+#include "Components/VillagerPose.h"
+#include "Components/WalkPath.h"
 #include "DrawReadWatch.h"
+#include "InstanceWalkKinds.h"
 #include "KeptStores.h"
 #include "LivingTurnOrder.h"
 #include "Locator.h"
@@ -94,6 +121,14 @@ Registry::Registry()
 	ConnectThingChanges<components::MapCellResident>();
 	ConnectThingChanges<components::DeadTree>();
 	ConnectThingChanges<components::Flowers>();
+	// The walk that fills the instances of the things keeps what it found for each thing until a mark of the thing or a
+	// change of the order of the walk
+	ConnectInstanceWalkKinds(InstanceWalkKinds<KindList> {});
+	ConnectInstanceWalkKinds(InstanceWalkPlaceKinds<KindList> {});
+	ConnectInstanceWalkKinds(InstanceWalkShapeKinds<KindList> {});
+	_registry.on_construct<components::Mesh>().connect<&Registry::InstanceWalkOrderChanged>(*this);
+	_registry.on_destroy<components::Mesh>().connect<&Registry::InstanceWalkOrderChanged>(*this);
+	ConnectInstanceWalkOrder(InstanceWalkOrderKinds<KindList> {});
 	// The stores that the rules of life and the walks test most exist from the start, and the registry keeps them
 	KeptStores::MakeStores(_registry);
 	_kept = std::make_unique<KeptStores>(*this);
@@ -154,11 +189,21 @@ void Registry::ReactionGoing(entt::registry& /*registry*/, entt::entity entity)
 	reaction_groups::Going(*this, entity);
 }
 
+void Registry::InstanceWalkModelOrderChanged(entt::registry& registry, entt::entity entity)
+{
+	if (registry.all_of<components::Mesh>(entity))
+	{
+		_instanceWalkOrder.fetch_add(1, std::memory_order_acq_rel);
+	}
+}
+
 void Registry::StoresWritten() noexcept
 {
 	// A direct write to the stores does not mark the rows that it changes
 	_rowMarks.Forget();
 	_thingWrites.MarkAll();
+	_instanceWalkKinds.MarkAll();
+	_instanceWalkOrder.fetch_add(1, std::memory_order_acq_rel);
 	_livingList->rebuild = true;
 	reaction_groups::Recount(*this);
 }
@@ -208,6 +253,8 @@ void Registry::Reset()
 	// The next entities can have the ids and the versions of the entities that went
 	_rowMarks.Forget();
 	_thingWrites.MarkAll();
+	_instanceWalkKinds.MarkAll();
+	_instanceWalkOrder.fetch_add(1, std::memory_order_acq_rel);
 	_entitiesMade = 0;
 	++_resets;
 	++_townMemberChanges;
