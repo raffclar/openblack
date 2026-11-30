@@ -300,6 +300,150 @@ bool RimIsAWall(const Candidate& lake, const Grid<float>& heights, float seaLeve
 	return false;
 }
 
+/// The value of a corner that no water of another lake covers, in the map of the levels of the water
+constexpr float k_NoWater = std::numeric_limits<float>::max();
+
+/// Lowers the level of a lake until no ground near its water is under the level. The ground near the water is the ground
+/// within rimReach corners of the water, as for the check of a wall. The water of another lake has the height of its
+/// level there. Round the water of the vanilla lands, the ground is at the shore steps or higher.
+///
+/// For each low corner near the water, the rule finds the highest level that removes the problem. The lake gets the
+/// lowest of these levels. A level removes the problem of a low corner when one of these conditions is true:
+/// - The level is the freeboard under a low corner of ground, or the level of the water of a lower lake.
+/// - The water near the low corner is dry: the level is the freeboard under the lowest corner of that water.
+/// Then the lake fills again at the new level, and the rule starts again. When the lower lake has fewer corners than a
+/// lake needs, is not deep enough or is too near the sea level, the lake becomes dry. Gives true when the level changed.
+bool LowerNearLowGround(Candidate& lake, const Grid<float>& heights, float seaLevel, const Settings& settings,
+                        std::span<const float> waterLevels, RimMarks& marks, std::vector<int32_t>& mark, int32_t& stamp)
+{
+	if (lake.dry || lake.water.empty() || settings.rimReach <= 0)
+	{
+		return false;
+	}
+	const float reach = static_cast<float>(settings.rimReach) + 0.5f;
+	const int whole = static_cast<int>(reach);
+	// The height of the surface at a corner: the level of the water of another lake, or else the ground
+	const auto surfaceOf = [&](uint32_t corner) {
+		return waterLevels[corner] != k_NoWater ? waterLevels[corner] : heights.values[corner];
+	};
+	// Each corner within the reach of a corner, with no corner off the map
+	const auto eachNear = [&](uint32_t corner, const auto& visit) {
+		const int x = heights.XOf(corner);
+		const int z = heights.ZOf(corner);
+		for (int dx = -whole; dx <= whole; ++dx)
+		{
+			for (int dz = -whole; dz <= whole; ++dz)
+			{
+				if (static_cast<float>((dx * dx) + (dz * dz)) <= reach * reach && heights.Contains(x + dx, z + dz))
+				{
+					visit(static_cast<uint32_t>(heights.Index(x + dx, z + dz)));
+				}
+			}
+		}
+	};
+	bool changed = false;
+	std::vector<uint32_t> low;
+	while (!lake.water.empty())
+	{
+		const int32_t own = ++marks.stamp;
+		for (const auto corner : lake.water)
+		{
+			marks.water[corner] = own;
+		}
+		low.clear();
+		for (const auto corner : lake.water)
+		{
+			bool edge = false;
+			EachNeighbour(heights, corner, [&](uint32_t next) { edge = edge || marks.water[next] != own; });
+			if (!edge)
+			{
+				continue;
+			}
+			eachNear(corner, [&](uint32_t next) {
+				if (marks.water[next] != own && marks.rim[next] != own && surfaceOf(next) < lake.level)
+				{
+					marks.rim[next] = own;
+					low.push_back(next);
+				}
+			});
+		}
+		if (low.empty())
+		{
+			break;
+		}
+		float level = lake.level;
+		for (const auto corner : low)
+		{
+			const float under =
+			    waterLevels[corner] != k_NoWater ? waterLevels[corner] : heights.values[corner] - settings.freeboard;
+			float nearestWater = std::numeric_limits<float>::max();
+			eachNear(corner, [&](uint32_t next) {
+				if (marks.water[next] == own)
+				{
+					nearestWater = std::min(nearestWater, heights.values[next]);
+				}
+			});
+			level = std::min(level, std::max(under, nearestWater - settings.freeboard));
+		}
+		lake.level = level;
+		changed = true;
+		FillCandidate(lake, heights, settings, mark, stamp++);
+		float lowest = std::numeric_limits<float>::max();
+		for (const auto corner : lake.water)
+		{
+			lowest = std::min(lowest, heights.values[corner]);
+		}
+		if (static_cast<int>(lake.water.size()) < settings.minCorners || lake.level - lowest < settings.minDeepest ||
+		    lake.level < seaLevel + settings.lowestAboveSea)
+		{
+			lake.dry = true;
+			lake.water.clear();
+			lake.region.clear();
+		}
+	}
+	return changed;
+}
+
+/// Lowers each lake that has low ground near its water (see LowerNearLowGround). A lake that becomes dry gets the heights
+/// of its basin back from `ground`. Gives true when a level changed.
+bool LowerAllNearLowGround(std::vector<Candidate>& candidates, Grid<float>& heights, float seaLevel, const Settings& settings,
+                           std::span<const float> ground, RimMarks& marks, std::vector<int32_t>& mark, int32_t& stamp)
+{
+	std::vector<float> waterLevels(heights.values.size(), k_NoWater);
+	for (const auto& candidate : candidates)
+	{
+		for (const auto corner : candidate.water)
+		{
+			waterLevels[corner] = candidate.level;
+		}
+	}
+	bool changed = false;
+	for (auto& candidate : candidates)
+	{
+		// The lake does not see its own water as the water of another lake
+		for (const auto corner : candidate.water)
+		{
+			waterLevels[corner] = k_NoWater;
+		}
+		if (LowerNearLowGround(candidate, heights, seaLevel, settings, waterLevels, marks, mark, stamp))
+		{
+			changed = true;
+			if (candidate.dry)
+			{
+				for (const auto corner : candidate.seeds)
+				{
+					heights.values[corner] = ground[corner];
+				}
+			}
+		}
+		for (const auto corner : candidate.water)
+		{
+			waterLevels[corner] = candidate.level;
+		}
+	}
+	return changed;
+}
+
 size_t Root(std::vector<size_t>& parents, size_t index)
 {
 	while (parents[index] != index)
@@ -373,7 +517,9 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 	                   .stamp = 0};
 	// The heights before a join lowers a bed. A basin that becomes dry gets these heights back, so that no dry hole stays.
 	const auto ground = heights.values;
-	for (size_t round = 0; round <= candidates.size(); ++round)
+	// Each pass fills the lakes, joins the lakes that touch and lowers the lakes that have low ground near their water.
+	// The levels only go down and the count of lakes only goes down, so the passes stop.
+	for (bool again = true; again;)
 	{
 		for (auto& candidate : candidates)
 		{
@@ -446,7 +592,10 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 		}
 		if (!joined)
 		{
-			break;
+			// The ground near the water of each lake is not under its level. A lake that gets a lower level fills again in
+			// the next pass, which also checks its rim and its joins again.
+			again = LowerAllNearLowGround(candidates, heights, seaLevel, settings, ground, rimMarks, mark, stamp);
+			continue;
 		}
 
 		std::vector<Candidate> merged;

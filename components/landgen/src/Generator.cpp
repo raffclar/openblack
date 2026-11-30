@@ -293,8 +293,8 @@ Grid<float> MakeDrawnUnits(const Grid<float>& heights, const HeightCurve& curve)
 struct HighLakeGround
 {
 	std::vector<lakes::Lake> lakes;
-	/// The corners whose units went down under a joined lake, then the corners of the shore steps and of the edges of the
-	/// beds, in order
+	/// The corners whose units went down under a joined lake, then the corners of the shore steps, of the edges of the
+	/// beds and of the floors of the beds, in order
 	std::vector<uint32_t> beds;
 	std::vector<uint32_t> steps;
 };
@@ -320,9 +320,11 @@ HighLakeGround FormHighLakes(Grid<float>& units, const Settings& settings, std::
 	}
 	const lakeshore::StepSettings steps {.freeboard = settings.highLakes.freeboard};
 	ground.steps = lakeshore::ShoreSteps(units, ground.lakes, flat, steps);
-	// The water next to the land is one step under the shore, as the sea next to the land
+	// The water next to the land is one step under the shore, and the water farther out is two steps under it, as the sea
 	const auto edges = lakeshore::EdgeTheBeds(units, ground.lakes, steps);
 	ground.steps.insert(ground.steps.end(), edges.begin(), edges.end());
+	const auto floors = lakeshore::FloorTheBeds(units, ground.lakes, steps);
+	ground.steps.insert(ground.steps.end(), floors.begin(), floors.end());
 	for (const auto corner : ground.steps)
 	{
 		units.values[corner] = whole(units.values[corner]);

@@ -41,6 +41,8 @@ struct Settings
 	/// A lake has its level at least this far above the sea level
 	float lowestAboveSea {1.5f};
 	/// The rim of a lake is the ground within this many corners of its water. The shore steps later make this ground flat.
+	/// Round the water of the vanilla lands, no ground of the rim is under the water: the corners at one to four corners
+	/// from the water are at the shore steps. Zero or less lets low ground stay in the rim.
 	int rimReach {4};
 	/// A basin whose rim is a wall holds no lake. The rim is a wall when one of these conditions is true:
 	/// - The ground within one corner past the rim is more than highestRim over the level.
@@ -78,6 +80,11 @@ struct Keep
 ///
 /// The water and the shore of a lake also never cover a corner that `dryGround` has, such as the ground behind a sea
 /// cliff. Empty `dryGround` has no such corner.
+///
+/// No ground in the rim of a lake is under its level. The water of another lake counts at its level there. A lake with
+/// lower ground in its rim gets a lower level, so that its water keeps away from that ground. Thus a lake on a thin rim
+/// over a slope gets a lower level, and a lake near a lower lake goes down to the level of that lake. If the lower lake
+/// is too small, too shallow or too near the sea level, the basin stays dry.
 [[nodiscard]] std::vector<Lake> Find(Grid<float>& heights, float seaLevel, const Settings& settings,
                                      std::span<const Keep> dry = {}, std::span<const uint8_t> dryGround = {});
 

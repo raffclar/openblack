@@ -338,3 +338,54 @@ TEST(LandgenLakeShore, TheEdgeOfTheBedStaysUnderTheLevel)
 	EXPECT_FLOAT_EQ(fake.altitudes.At(15, 17), 59.75f);
 	EXPECT_FLOAT_EQ(fake.altitudes.At(17, 17), 58.75f);
 }
+
+TEST(LandgenLakeShore, NoLakeGivesNoFloorOfTheBed)
+{
+	Fake fake(60.0f);
+	const auto changed = lakeshore::FloorTheBeds(fake.altitudes, {}, {});
+	EXPECT_TRUE(changed.empty());
+	EXPECT_FLOAT_EQ(fake.altitudes.At(10, 10), 60.0f);
+}
+
+TEST(LandgenLakeShore, TheWaterFarFromTheLandIsTwoStepsUnderTheShore)
+{
+	// A lake at 59.75 with its shore at 60, in a deep bed
+	Fake fake(60.0f);
+	std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 59.75f)};
+	for (const auto corner : lakes.front().corners)
+	{
+		fake.altitudes.values[corner] = 40.0f;
+	}
+	const auto changed = lakeshore::FloorTheBeds(fake.altitudes, lakes, {.freeboard = 0.25f});
+	// The 16 corners in the middle of the square of 6 by 6 corners do not touch the land
+	EXPECT_EQ(changed.size(), 16u);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(16, 16), 58.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(19, 17), 58.0f);
+	// The water next to the land and the land do not change
+	EXPECT_FLOAT_EQ(fake.altitudes.At(15, 17), 40.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(20, 20), 40.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(21, 17), 60.0f);
+}
+
+TEST(LandgenLakeShore, AShallowCornerOfTheFloorGoesDown)
+{
+	// The bed of the square lake is one unit under the level, so the floor in the middle goes down to two units under the
+	// shore
+	Fake fake(60.0f);
+	std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 59.75f)};
+	const auto changed = lakeshore::FloorTheBeds(fake.altitudes, lakes, {.freeboard = 0.25f});
+	EXPECT_EQ(changed.size(), 16u);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(17, 17), 58.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(15, 17), 58.75f);
+}
+
+TEST(LandgenLakeShore, TheFloorOfTheBedStaysUnderTheLevel)
+{
+	// With a high freeboard, two steps under the shore is over the level, so the floor stops at the level
+	Fake fake(62.0f);
+	std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 59.75f)};
+	const auto changed = lakeshore::FloorTheBeds(fake.altitudes, lakes, {.freeboard = 2.0f, .floorBelow = 2.0f});
+	EXPECT_EQ(changed.size(), 16u);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(17, 17), 59.75f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(15, 17), 58.75f);
+}
