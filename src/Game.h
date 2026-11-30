@@ -645,6 +645,8 @@ private:
 	const LoadTimer::Clock::time_point _launchTime {LoadTimer::Clock::now()};
 	/// The size drawn at, following the window's
 	windowing::SizeFollower _windowSize;
+	/// Whether the window is an icon, for the log
+	windowing::IconFollower _windowIcon;
 	/// The openblack commit of this build, from the version file next to the game
 	build_version::BuildVersion _buildVersion;
 
