@@ -17,15 +17,20 @@
 #include <array>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
+#include <string>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include <glm/gtx/transform.hpp>
+#include <spdlog/spdlog.h>
 
 #include "3D/AllMeshes.h"
 #include "3D/L3DMesh.h"
@@ -53,15 +58,18 @@
 #include "ECS/Components/CreedObject.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/DetailMeshes.h"
+#include "ECS/Components/DrawnHeight.h"
 #include "ECS/Components/FallingRoots.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Fire.h"
+#include "ECS/Components/Firefly.h"
 #include "ECS/Components/Graveyard.h"
 #include "ECS/Components/Hand.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/HiddenByState.h"
 #include "ECS/Components/HighDetail.h"
+#include "ECS/Components/MapCellResident.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/MorphWithTerrain.h"
@@ -71,10 +79,12 @@
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/ResourcePile.h"
+#include "ECS/Components/Reward.h"
 #include "ECS/Components/RisingSoul.h"
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/SeeThrough.h"
+#include "ECS/Components/Shark.h"
 #include "ECS/Components/SnowLevel.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/StoragePit.h"
@@ -97,6 +107,7 @@
 #include "ECS/FelledTreeDrawRules.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/Graveyards.h"
+#include "ECS/InstanceWalkKinds.h"
 #include "ECS/MobileObjectClassRules.h"
 #include "ECS/ObjectDetail.h"
 #include "ECS/PlayerColour.h"
@@ -120,6 +131,7 @@
 #include "ECS/VillagerHeldObject.h"
 #include "ECS/WorldObjects.h"
 #include "ECS/YardCopyRules.h"
+#include "EngineConfig.h"
 #include "Game.h"
 #include "Graphics/BonePalette.h"
 #include "Graphics/DebugLines.h"
@@ -409,6 +421,58 @@ std::vector<entt::entity> LifelessTotemParts(const openblack::ecs::Registry& reg
 			parts.push_back(totem);
 			parts.push_back(component.icon);
 		}
+	});
+	std::ranges::sort(parts);
+	return parts;
+}
+
+/// A hash of bytes, for the check of the kept walk. Each field goes in by itself, so that no padding goes in.
+class WalkHash
+{
+public:
+	template <typename Value>
+	    requires std::is_trivially_copyable_v<Value>
+	void Add(const Value& value)
+	{
+		const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
+		for (size_t i = 0; i < sizeof(Value); ++i)
+		{
+			_value = (_value ^ bytes[i]) * k_Prime;
+		}
+	}
+	template <typename Value>
+	void AddOptional(const std::optional<Value>& value)
+	{
+		Add(value.has_value());
+		if (value.has_value())
+		{
+			Add(*value);
+		}
+	}
+	[[nodiscard]] uint64_t Value() const noexcept { return _value; }
+
+private:
+	static constexpr uint64_t k_Prime = 1099511628211ULL;
+	uint64_t _value {14695981039346656037ULL};
+};
+
+/// The pairs of a map in the order of their keys
+template <typename Map>
+std::vector<std::pair<typename Map::key_type, typename Map::mapped_type>> SortedPairs(const Map& map)
+{
+	std::vector<std::pair<typename Map::key_type, typename Map::mapped_type>> pairs(map.begin(), map.end());
+	std::ranges::sort(pairs, {}, [](const auto& pair) { return pair.first; });
+	return pairs;
+}
+
+/// The things that the draw of a village totem draws, and the totems: the land's draw list asks about them by their
+/// totem. Sorted.
+std::vector<entt::entity> TotemParts(const openblack::ecs::Registry& registry)
+{
+	using openblack::ecs::components::VillageTotem;
+	std::vector<entt::entity> parts;
+	registry.Each<const VillageTotem>([&parts](entt::entity totem, const VillageTotem& component) {
+		parts.insert(parts.end(), {totem, component.icon, component.ghost, component.ghostIcon});
 	});
 	std::ranges::sort(parts);
 	return parts;
@@ -870,6 +934,454 @@ bool RenderingSystem::UploadUniformsKeepingDescs(bool drawBoundingBox)
 	return UploadInstances(drawBoundingBox) && UploadTreeInstances(drawBoundingBox);
 }
 
+bool RenderingSystem::UseKeptWalk(const Registry& registry, const ObjectDrawListSystemInterface* drawList,
+                                  std::span<const entt::entity> parts)
+{
+	// Only the land's draw list decides that a thing shows nothing. The walk goes along the store of the models, unless
+	// the store of the places is smaller.
+	const auto& underlying = registry.Underlying();
+	const auto* models = underlying.storage<Mesh>();
+	const auto* places = underlying.storage<Transform>();
+	if (drawList == nullptr || !drawList->GetView().has_value() || !drawList->GetFrame().landDrawn || models == nullptr ||
+	    places == nullptr || places->size() < models->size())
+	{
+		return false;
+	}
+	// A frame that draws all of the list tells the list which listed things stay drawn. Until the next such frame, a listed
+	// thing that the list does not draw gives the same result in each frame. A thing out of the list gives the same result
+	// in each frame, also when the camera moves.
+	if (drawList->GetFrame().drawAll)
+	{
+		++_drawAllFrames;
+		++_keptWalkCounts.fullFrames;
+	}
+	++_keptWalkCounts.frames;
+	const graphics::instance_walk::Walk::Key key {
+	    .registry = &registry, .order = registry.InstanceWalkOrderChanges(), .list = drawList->GetList(), .parts = parts};
+	const auto placeMarks = registry.ThingChanges().Take(ThingWrites::Reader::InstanceWalk);
+	const auto kindMarks = registry.InstanceWalkKindChanges().Take(ThingWrites::Reader::InstanceWalk);
+	if (!_keptWalk.For(key))
+	{
+		// The visits in the order of the walk, also of the things that stay home or hidden now
+		std::vector<entt::entity> visits;
+		visits.reserve(models->size());
+		registry.Each<const Mesh, const Transform>(
+		    [&visits](entt::entity entity, const Mesh& /*mesh*/, const Transform& /*transform*/) { visits.push_back(entity); },
+		    entt::exclude<TempleInteriorPart, Tree, VillageTotemGhostHidden>);
+		if (_keptWalk.Started())
+		{
+			_keptWalkCounts.listStarts += std::ranges::equal(key.list, _keptWalk.List()) ? 0 : 1;
+			_keptWalkCounts.orderStarts += key.order != _keptWalk.Order() ? 1 : 0;
+		}
+		// A thing that stays keeps what the walk found for it. Only a change of the list or the parts makes it not known.
+		_keptWalk.Restart(key, visits, [drawList](entt::entity entity) { return drawList->Listed(entity); });
+		++_keptWalkCounts.starts;
+	}
+	_keptWalk.NewEpoch(_drawAllFrames);
+	if (!placeMarks.has_value() || !kindMarks.has_value())
+	{
+		_keptWalk.AllUnknown();
+		++_keptWalkCounts.allMarked;
+		return true;
+	}
+	// A change of the place or the model of a thing that shows nothing does not change that. Only the loss of its map
+	// cells can put it in the land's draw.
+	const ComponentLookup<MapCellResident> residents(registry);
+	_keptWalkCounts.goneMarked += _keptWalk.Unknown(*placeMarks, [&residents](entt::entity entity) {
+		const auto* resident = residents.TryGet(entity);
+		return resident != nullptr && !resident->cells.empty();
+	});
+	_keptWalkCounts.goneMarked += _keptWalk.Unknown(*kindMarks);
+	_keptWalkCounts.placeMarked += placeMarks->size();
+	_keptWalkCounts.kindMarked += kindMarks->size();
+	return true;
+}
+
+template <typename Place>
+void RenderingSystem::EachKept(const Place& place, WalkFind& found, const openblack::ecs::Registry& registry, uint32_t& placed,
+                               const uint32_t& last, const ObjectDrawListSystemInterface& drawList,
+                               std::span<const entt::entity> parts, bool drawBoundingBox, bool& fits)
+{
+	using graphics::instance_walk::Kind;
+	const ComponentLookup<Mesh> models(registry);
+	const ComponentLookup<Transform> places(registry);
+	const ComponentLookups<AtHome, HiddenByState> hidden(registry);
+	const ComponentLookup<Pot> pots(registry);
+	const InstanceWalkKinds<ComponentLookups> kinds(registry);
+	const InstanceWalkPlaceKinds<ComponentLookups> placeKinds(registry);
+	const bool drawAll = drawList.GetFrame().drawAll;
+	const auto visit = [&place, &models, &places](entt::entity entity) {
+		place(entity, *models.TryGet(entity), *places.TryGet(entity));
+	};
+	do
+	{
+		for (auto& entry : _keptWalk.Entries())
+		{
+			const auto entity = entry.entity;
+			switch (entry.kind)
+			{
+			case Kind::Skipped:
+				break;
+			case Kind::Gone:
+				// A thing outside the land's draw list is in the first segment. A pot that holds nothing keeps no slot.
+				if (placed == 0 && (!entry.pot || PotShown(*pots.TryGet(entity), false)))
+				{
+					_goneThings.push(entity);
+					const auto& slot = _keptWalk.SlotOf(entry);
+					PlaceGone(slot.mesh, slot.model, drawBoundingBox, fits);
+				}
+				break;
+			case Kind::Live:
+				if (!hidden.Any(entity))
+				{
+					++_keptWalkCounts.liveVisits;
+					visit(entity);
+				}
+				break;
+			case Kind::Unknown:
+				// A thing that stays home or hidden is not visited. A thing that a gain or a loss of a component did not
+				// mark can change in each frame.
+				if (hidden.Any(entity) || kinds.Any(entity) || std::ranges::binary_search(parts, entity))
+				{
+					entry.kind = Kind::Live;
+					if (!hidden.Any(entity))
+					{
+						visit(entity);
+					}
+					break;
+				}
+				found = {};
+				entry.listed = drawList.Listed(entity);
+				// A frame that draws all of the list draws each listed thing and notes which listed things stay drawn.
+				// The next frame finds what the listed things give.
+				if (drawAll && entry.listed)
+				{
+					visit(entity);
+					break;
+				}
+				++_keptWalkCounts.classified;
+				entry.pot = pots.Has(entity);
+				visit(entity);
+				if (found.kind == Kind::Gone && !placeKinds.Any(entity))
+				{
+					_keptWalk.SetGone(entry, found.mesh, found.model);
+				}
+				else
+				{
+					entry.kind = found.kind == Kind::Skipped ? Kind::Skipped : Kind::Live;
+				}
+				break;
+			}
+		}
+		registry.Each<const ScaffoldGhost, const Transform>(
+		    [&place](entt::entity entity, const ScaffoldGhost& ghost, const Transform& transform) {
+			    if (ghost.model.has_value())
+			    {
+				    place(entity, *ghost.model, transform);
+			    }
+		    },
+		    entt::exclude<TempleInteriorPart, Tree, AtHome, HiddenByState, VillageTotemGhostHidden>);
+	} while (placed++ < last);
+}
+
+struct RenderingSystem::WalkState
+{
+	std::unordered_map<entt::id_type, InstanceSlots> instanceSlots;
+	std::unordered_map<entt::id_type, InstanceSlots> fadingSlots;
+	std::vector<RenderContext::ObjectInstance> instanceUniforms;
+	std::vector<uint8_t> instanceLevels;
+	std::vector<RenderContext::DrawnObject> drawnObjects;
+	std::vector<RenderContext::EntityDraw> entityDraws;
+	std::vector<RenderContext::AnimalDraw> animalDraws;
+	std::vector<RenderContext::FarVillager> farVillagers;
+	std::vector<RenderContext::HighDetailDraw> highDetailDraws;
+	std::vector<RenderContext::HighDetailDraw> inHandDraws;
+	std::vector<RenderContext::CreedGlowDraw> creedGlowDraws;
+	std::unordered_map<uint32_t, uint32_t> atOnceInstances;
+	std::map<uint32_t, uint8_t> seeThroughRefs;
+	std::map<uint32_t, RenderContext::SortPoint> sortPoints;
+	std::set<uint32_t> mapPlaceLitInstances;
+	std::set<uint32_t> drawnOverInstances;
+	std::vector<glm::vec4> bonePalette;
+	std::vector<entt::entity> goneThings;
+	std::unordered_map<entt::entity, uint8_t> fadingThings;
+	std::vector<HeldThing> heldThings;
+	std::unordered_map<entt::entity, uint32_t> heartGlows;
+	std::optional<float> farSmudgeScale;
+};
+
+std::unique_ptr<RenderingSystem::WalkState> RenderingSystem::SaveWalkState() const
+{
+	const auto& context = _renderContext;
+	return std::make_unique<WalkState>(WalkState {
+	    .instanceSlots = _instanceSlots,
+	    .fadingSlots = _fadingSlots,
+	    .instanceUniforms = context.instanceUniforms,
+	    .instanceLevels = context.instanceLevels,
+	    .drawnObjects = context.drawnObjects,
+	    .entityDraws = context.entityDraws,
+	    .animalDraws = context.animalDraws,
+	    .farVillagers = context.farVillagers,
+	    .highDetailDraws = context.highDetailDraws,
+	    .inHandDraws = context.inHandDraws,
+	    .creedGlowDraws = context.creedGlowDraws,
+	    .atOnceInstances = context.atOnceInstances,
+	    .seeThroughRefs = context.seeThroughRefs,
+	    .sortPoints = context.sortPoints,
+	    .mapPlaceLitInstances = context.mapPlaceLitInstances,
+	    .drawnOverInstances = context.drawnOverInstances,
+	    .bonePalette = context.bonePalette,
+	    .goneThings = std::vector<entt::entity>(_goneThings.data(), _goneThings.data() + _goneThings.size()),
+	    .fadingThings = _fadingThings,
+	    .heldThings = _heldThings,
+	    .heartGlows = _heartGlows,
+	    .farSmudgeScale = _farSmudgeScale,
+	});
+}
+
+void RenderingSystem::RestoreWalkState(const WalkState& state)
+{
+	auto& context = _renderContext;
+	_instanceSlots = state.instanceSlots;
+	_fadingSlots = state.fadingSlots;
+	context.instanceUniforms = state.instanceUniforms;
+	context.instanceLevels = state.instanceLevels;
+	context.drawnObjects = state.drawnObjects;
+	context.entityDraws = state.entityDraws;
+	context.animalDraws = state.animalDraws;
+	context.farVillagers = state.farVillagers;
+	context.highDetailDraws = state.highDetailDraws;
+	context.inHandDraws = state.inHandDraws;
+	context.creedGlowDraws = state.creedGlowDraws;
+	context.atOnceInstances = state.atOnceInstances;
+	context.seeThroughRefs = state.seeThroughRefs;
+	context.sortPoints = state.sortPoints;
+	context.mapPlaceLitInstances = state.mapPlaceLitInstances;
+	context.drawnOverInstances = state.drawnOverInstances;
+	context.bonePalette = state.bonePalette;
+	_goneThings.clear();
+	for (const auto entity : state.goneThings)
+	{
+		_goneThings.push(entity);
+	}
+	_fadingThings = state.fadingThings;
+	_heldThings = state.heldThings;
+	_heartGlows = state.heartGlows;
+	_farSmudgeScale = state.farSmudgeScale;
+}
+
+std::array<uint64_t, RenderingSystem::k_WalkDigestParts> RenderingSystem::WalkDigest(bool fits) const
+{
+	const auto& context = _renderContext;
+	std::array<WalkHash, k_WalkDigestParts> parts {};
+	for (const auto& instance : context.instanceUniforms)
+	{
+		parts[0].Add(instance);
+	}
+	for (const auto level : context.instanceLevels)
+	{
+		parts[1].Add(level);
+	}
+	const auto addSlots = [](WalkHash& hash, const std::unordered_map<entt::id_type, InstanceSlots>& slotMap) {
+		for (const auto& [mesh, slots] : SortedPairs(slotMap))
+		{
+			hash.Add(mesh);
+			hash.Add(slots.offset);
+			hash.Add(slots.count);
+			hash.Add(slots.filled);
+			hash.Add(slots.gone);
+			for (const auto start : slots.segmentStarts)
+			{
+				hash.Add(start);
+			}
+		}
+	};
+	addSlots(parts[2], _instanceSlots);
+	addSlots(parts[3], _fadingSlots);
+	for (size_t i = 0; i < _goneThings.size(); ++i)
+	{
+		parts[4].Add(_goneThings.data()[i]);
+	}
+	for (const auto& drawn : context.drawnObjects)
+	{
+		parts[5].Add(drawn.entity);
+		parts[5].Add(drawn.model);
+		parts[5].AddOptional(drawn.mesh);
+	}
+	for (const auto& draw : context.entityDraws)
+	{
+		parts[6].Add(draw.entity);
+		parts[6].Add(draw.instance);
+	}
+	for (const auto& draw : context.animalDraws)
+	{
+		parts[7].Add(draw.entity);
+		parts[7].Add(draw.mesh);
+		parts[7].Add(draw.model);
+	}
+	for (const auto& far : context.farVillagers)
+	{
+		parts[8].Add(far.entity);
+		parts[8].Add(far.position);
+		parts[8].Add(far.scale);
+	}
+	const auto addDraws = [](WalkHash& hash, const std::vector<RenderContext::HighDetailDraw>& draws) {
+		for (const auto& draw : draws)
+		{
+			hash.Add(draw.entity);
+			hash.Add(draw.mesh);
+			hash.Add(draw.model);
+			hash.Add(draw.castModel);
+			hash.Add(draw.instance);
+			hash.Add(draw.widthShare);
+		}
+	};
+	addDraws(parts[9], context.highDetailDraws);
+	addDraws(parts[10], context.inHandDraws);
+	for (const auto& glow : context.creedGlowDraws)
+	{
+		parts[11].Add(glow.model);
+		parts[11].Add(glow.zoom);
+		parts[11].Add(glow.slide);
+		parts[11].Add(glow.position);
+	}
+	for (const auto& [instance, place] : SortedPairs(context.atOnceInstances))
+	{
+		parts[12].Add(instance);
+		parts[12].Add(place);
+	}
+	for (const auto& [instance, ref] : context.seeThroughRefs)
+	{
+		parts[13].Add(instance);
+		parts[13].Add(ref);
+	}
+	for (const auto& [instance, point] : context.sortPoints)
+	{
+		parts[14].Add(instance);
+		parts[14].Add(point.point);
+		parts[14].Add(point.order);
+	}
+	for (const auto instance : context.mapPlaceLitInstances)
+	{
+		parts[15].Add(instance);
+	}
+	for (const auto instance : context.drawnOverInstances)
+	{
+		parts[16].Add(instance);
+	}
+	for (const auto& bone : context.bonePalette)
+	{
+		parts[17].Add(bone);
+	}
+	for (const auto& [entity, alpha] : SortedPairs(_fadingThings))
+	{
+		parts[18].Add(entity);
+		parts[18].Add(alpha);
+	}
+	for (const auto& held : _heldThings)
+	{
+		parts[19].Add(held.meshId);
+		parts[19].Add(held.fading);
+		parts[19].Add(held.reflected);
+		parts[19].Add(held.instance);
+	}
+	for (const auto& [entity, glow] : SortedPairs(_heartGlows))
+	{
+		parts[20].Add(entity);
+		parts[20].Add(glow);
+	}
+	parts[20].AddOptional(_farSmudgeScale);
+	parts[20].Add(fits);
+	std::array<uint64_t, k_WalkDigestParts> values {};
+	std::ranges::transform(parts, values.begin(), &WalkHash::Value);
+	return values;
+}
+
+template <typename Place>
+void RenderingSystem::WalkThings(const Place& place, WalkFind& found, const openblack::ecs::Registry& registry,
+                                 uint32_t& segmentPlaced, uint32_t& lastSegment, const ObjectDrawListSystemInterface* drawList,
+                                 bool drawBoundingBox, bool& fits)
+{
+	const SegmentPasses passes {.registry = registry, .placed = segmentPlaced, .last = lastSegment};
+	const auto walkMode = Locator::config::has_value() ? Locator::config::value().instanceWalk : InstanceWalkMode::Kept;
+	const auto parts = TotemParts(registry);
+	if (walkMode == InstanceWalkMode::Full || !UseKeptWalk(registry, drawList, parts))
+	{
+		EachBySegment(place, passes);
+	}
+	else if (walkMode == InstanceWalkMode::Kept)
+	{
+		EachKept(place, found, registry, segmentPlaced, lastSegment, *drawList, parts, drawBoundingBox, fits);
+	}
+	else
+	{
+		// Do the kept walk, then the full walk from the same start, and keep what the full walk gives
+		const auto before = SaveWalkState();
+		const bool fitsBefore = fits;
+		EachKept(place, found, registry, segmentPlaced, lastSegment, *drawList, parts, drawBoundingBox, fits);
+		const auto kept = WalkDigest(fits);
+		// On a frame that draws all of the list, the full walk notes again which listed things stay drawn. A note that
+		// the kept walk did not give changes the count.
+		const auto keptNotes = drawList->GetSummary().kept;
+		RestoreWalkState(*before);
+		fits = fitsBefore;
+		segmentPlaced = 0;
+		lastSegment = 0;
+		EachBySegment(place, passes);
+		const auto full = WalkDigest(fits);
+		++_keptWalkCounts.checked;
+		const bool notesDiffer = drawList->GetSummary().kept != keptNotes;
+		if (kept != full || notesDiffer)
+		{
+			++_keptWalkCounts.different;
+			std::string differing = notesDiffer ? " notes" : "";
+			for (size_t part = 0; part < kept.size(); ++part)
+			{
+				if (kept[part] != full[part])
+				{
+					differing += fmt::format(" {}", part);
+				}
+			}
+			SPDLOG_LOGGER_ERROR(spdlog::get("graphics"), "The kept walk of the instances differs from the full walk in parts{}",
+			                    differing);
+			_keptWalk.Forget();
+		}
+		if (_keptWalkCounts.checked % 1000 == 0)
+		{
+			SPDLOG_LOGGER_INFO(spdlog::get("graphics"),
+			                   "Kept walk: {} live visits, {} frames, {} full frames, {} starts ({} list, {} "
+			                   "order), {} place marks, {} kind "
+			                   "marks, {} gone marked, {} all "
+			                   "marked, {} found again, {} checked, {} different; now {} visits, {} live, {} skipped, {} gone",
+			                   _keptWalkCounts.liveVisits, _keptWalkCounts.frames, _keptWalkCounts.fullFrames,
+			                   _keptWalkCounts.starts, _keptWalkCounts.listStarts, _keptWalkCounts.orderStarts,
+			                   _keptWalkCounts.placeMarked, _keptWalkCounts.kindMarked, _keptWalkCounts.goneMarked,
+			                   _keptWalkCounts.allMarked, _keptWalkCounts.classified, _keptWalkCounts.checked,
+			                   _keptWalkCounts.different, _keptWalk.Entries().size(),
+			                   _keptWalk.CountOf(graphics::instance_walk::Kind::Live),
+			                   _keptWalk.CountOf(graphics::instance_walk::Kind::Skipped),
+			                   _keptWalk.CountOf(graphics::instance_walk::Kind::Gone));
+		}
+	}
+}
+
+void RenderingSystem::PlaceGone(entt::id_type mesh, const glm::mat4& model, bool drawBoundingBox, bool& fits)
+{
+	const auto slots = _instanceSlots.find(mesh);
+	if (!fits || slots == _instanceSlots.end() || slots->second.filled + slots->second.gone >= slots->second.count)
+	{
+		fits = false;
+		return;
+	}
+	const uint32_t idx = slots->second.offset + slots->second.count - 1 - slots->second.gone;
+	_renderContext.instanceUniforms[idx] = {.model = model, .look = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f)};
+	if (drawBoundingBox)
+	{
+		_renderContext.instanceUniforms[idx + (_renderContext.instanceUniforms.size() / 2)] = {.model = glm::mat4(0.0f)};
+	}
+	++slots->second.gone;
+}
+
 std::span<const openblack::graphics::instance_upload::Run> RenderingSystem::DrawnInstanceRuns(bool drawBoundingBox)
 {
 	using openblack::graphics::instance_upload::Run;
@@ -998,11 +1510,13 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 	const openblack::ecs::object_detail::Stores detailStores(registry);
 	const openblack::ecs::systems::DrawnStores drawnStores(registry);
 	const auto lifelessTotemParts = LifelessTotemParts(registry);
-	EachBySegment(
+	// What the visit found for the thing, for the kept walk
+	WalkFind found;
+	WalkThings(
 	    [this, &registry, &vegetation, &meshes, &fits, &fizzOrder, &segmentPlaced, &lastSegment, drawBoundingBox, camera, &view,
 	     modelDetail, drawList, drawnHand, &drawnPlaces, &villagerPoses, &highDetails, &drawnScales, &physicsPoses,
 	     &detailMeshes, &lifelessTotemParts, &hands, &highlights, &creatureMorphs, &terrainMorphs, &ghosts, &creeds, &stores,
-	     &detailStores, &drawnStores](entt::entity entity, const Mesh& mesh, const Transform& transform) {
+	     &detailStores, &drawnStores, &found](entt::entity entity, const Mesh& mesh, const Transform& transform) {
 		    // The hands of the other gods and the right hands have no model on the screen
 		    if (!graphics::drawn_hand::Drawn(hands.Has(entity), entity, drawnHand))
 		    {
@@ -1053,6 +1567,7 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 		    // nothing. A creed object is noted first. Thus the walk does not find the place of the others.
 		    if (!creeds.Has(entity) && (detailMeshes.Has(entity) || creatureMorphs.Has(entity)) && !listed())
 		    {
+			    found.kind = graphics::instance_walk::Kind::Skipped;
 			    return;
 		    }
 		    // A villager is drawn gliding between its turns and turning after the way it faces; one held by the opening's
@@ -1131,6 +1646,7 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 			    }
 			    gone = true;
 			    _goneThings.push(entity);
+			    found = {.kind = graphics::instance_walk::Kind::Gone, .mesh = drawnMesh, .model = modelMatrix};
 		    }
 		    else if (const auto* ghost = ghosts.TryGet(entity); ghost != nullptr && !ghost->yard)
 		    {
@@ -1255,20 +1771,7 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 		    // the land
 		    if (gone)
 		    {
-			    const auto slots = _instanceSlots.find(drawnMesh);
-			    if (!fits || slots == _instanceSlots.end() || slots->second.filled + slots->second.gone >= slots->second.count)
-			    {
-				    fits = false;
-				    return;
-			    }
-			    const uint32_t idx = slots->second.offset + slots->second.count - 1 - slots->second.gone;
-			    _renderContext.instanceUniforms[idx] = {.model = modelMatrix, .look = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f)};
-			    if (drawBoundingBox)
-			    {
-				    _renderContext.instanceUniforms[idx + (_renderContext.instanceUniforms.size() / 2)] = {.model =
-				                                                                                               glm::mat4(0.0f)};
-			    }
-			    ++slots->second.gone;
+			    PlaceGone(drawnMesh, modelMatrix, drawBoundingBox, fits);
 			    return;
 		    }
 
@@ -1720,7 +2223,12 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 		    }
 		    slots->second.filled += drawnTwice ? 2 : 1;
 	    },
-	    SegmentPasses {.registry = registry, .placed = segmentPlaced, .last = lastSegment});
+	    found, registry, segmentPlaced, lastSegment, drawList, drawBoundingBox, fits);
+	// A walk with no room in the draw lists is done again after they are made again
+	if (!fits)
+	{
+		_keptWalk.Forget();
+	}
 	std::ranges::copy(drawnPicks, std::back_inserter(_renderContext.drawnObjects));
 
 	// The marks on the land, which only the frames draw. They are drawn in less detail the further off they are, and fade

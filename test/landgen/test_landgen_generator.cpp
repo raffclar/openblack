@@ -14,6 +14,8 @@
 #include <iterator>
 #include <limits>
 #include <numeric>
+#include <ranges>
+#include <set>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -27,7 +29,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x15131F8BBF75D9EEull;
+constexpr uint64_t k_SmallLandHash = 0xC0D688162E6695C5ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -278,6 +280,84 @@ TEST(LandgenFeatures, StandsHaveTheSizesOfTheGroupsOfTheStory)
 	}
 }
 
+TEST(LandgenFeatures, WoodsHaveTheNumberOfGroupsOfTheWoodsOfTheStory)
+{
+	EXPECT_EQ(features::WoodSize(0.0f), 1u);
+	EXPECT_EQ(features::WoodSize(0.5f), 1u);
+	EXPECT_EQ(features::WoodSize(0.9f), 7u);
+	EXPECT_EQ(features::WoodSize(1.0f), 24u);
+	// The woods of the story have a mean of 2.98 groups
+	EXPECT_NEAR(features::MeanWoodSize(), 2.94f, 0.01f);
+	// The gaps are wider than the gaps of the story, and all are below the 40 m that links two groups into a wood
+	EXPECT_FLOAT_EQ(features::WoodGap(0.0f), 15.0f);
+	EXPECT_FLOAT_EQ(features::WoodGap(0.5f), 22.3f);
+	EXPECT_LT(features::WoodGap(1.0f), 40.0f);
+}
+
+TEST(LandgenFeatures, AStandOfAWoodMovesAlongTheLineToItsGap)
+{
+	using Points = std::vector<std::pair<float, float>>;
+	const Points wood {{0.0f, 0.0f}, {5.0f, 0.0f}};
+	// A stand of one tree at its middle stops at the gap from the far tree of the wood
+	EXPECT_NEAR(features::ClearDistance(Points {{0.0f, 0.0f}}, wood, {0.0f, 0.0f}, {1.0f, 0.0f}, 20.0f), 25.0f, 1.0e-4f);
+	// A tree of the stand behind its middle moves the middle farther
+	EXPECT_NEAR(features::ClearDistance(Points {{0.0f, 0.0f}, {-3.0f, 0.0f}}, wood, {0.0f, 0.0f}, {1.0f, 0.0f}, 20.0f), 28.0f,
+	            1.0e-4f);
+	// Across the line, the stand stops where its tree is at the gap from the tree of the wood
+	EXPECT_NEAR(features::ClearDistance(Points {{0.0f, 0.0f}}, Points {{5.0f, 0.0f}}, {0.0f, 0.0f}, {0.0f, 1.0f}, 20.0f),
+	            std::sqrt((20.0f * 20.0f) - (5.0f * 5.0f)), 1.0e-3f);
+	// A stand that is already at the gap does not move
+	EXPECT_FLOAT_EQ(features::ClearDistance(Points {{0.0f, 0.0f}}, wood, {30.0f, 0.0f}, {1.0f, 0.0f}, 20.0f), 0.0f);
+	// A gap in the wood that is wide enough holds the stand
+	const Points split {{0.0f, 0.0f}, {100.0f, 0.0f}};
+	EXPECT_NEAR(features::ClearDistance(Points {{0.0f, 0.0f}}, split, {0.0f, 0.0f}, {1.0f, 0.0f}, 20.0f), 20.0f, 1.0e-4f);
+}
+
+TEST(LandgenFeatures, TheGroupsOfTreesGatherInWoods)
+{
+	// On the lands of the story, the groups (trees 15 m or less apart) that are 40 m or less apart make a wood. A wood
+	// has a mean of 2.98 groups.
+	const auto placed = PlaceOn(Biome::Grassland, 30.0f, 7, {}, 256);
+	std::vector<features::Feature> trees;
+	std::ranges::copy_if(placed, std::back_inserter(trees), IsTree);
+	ASSERT_GT(trees.size(), 300u);
+	const auto groupsOf = [&trees](float link) {
+		std::vector<size_t> parent(trees.size());
+		std::iota(parent.begin(), parent.end(), size_t {0});
+		const auto root = [&parent](size_t i) {
+			while (parent[i] != i)
+			{
+				parent[i] = parent[parent[i]];
+				i = parent[i];
+			}
+			return i;
+		};
+		for (size_t i = 0; i < trees.size(); ++i)
+		{
+			for (size_t j = i + 1; j < trees.size(); ++j)
+			{
+				if (std::hypot(trees[i].x - trees[j].x, trees[i].z - trees[j].z) <= link)
+				{
+					parent[root(i)] = root(j);
+				}
+			}
+		}
+		std::vector<size_t> roots(trees.size());
+		for (size_t i = 0; i < trees.size(); ++i)
+		{
+			roots[i] = root(i);
+		}
+		return roots;
+	};
+	const auto groups = groupsOf(15.0f);
+	const auto woods = groupsOf(40.0f);
+	const std::set<size_t> groupSet(groups.begin(), groups.end());
+	const std::set<size_t> woodSet(woods.begin(), woods.end());
+	const float perWood = static_cast<float>(groupSet.size()) / static_cast<float>(woodSet.size());
+	EXPECT_GT(perWood, 2.2f) << groupSet.size() << " groups in " << woodSet.size() << " woods";
+	EXPECT_LT(perWood, 4.0f) << groupSet.size() << " groups in " << woodSet.size() << " woods";
+}
+
 TEST(LandgenFeatures, TheTreesOfAForestStandInGroupsOfMixedKinds)
 {
 	const auto placed = PlaceOn(Biome::TemperateForest, 60.0f, 7, {}, 128);
@@ -415,15 +495,17 @@ TEST(LandgenFeatures, AHigherTreeDensityGivesMoreTreesOfTheSameKinds)
 	std::ranges::copy_if(PlaceOn(Biome::TemperateForest, 60.0f, 7, {}, 128), std::back_inserter(usual), IsTree);
 	std::ranges::copy_if(PlaceOn(Biome::TemperateForest, 60.0f, 7, dense, 128), std::back_inserter(more), IsTree);
 	ASSERT_GT(usual.size(), 200u);
-	// Four times the stands give about four times the trees. Stands that overlap lose some trees.
-	EXPECT_GT(more.size(), 3 * usual.size());
+	// Four times the stands give about four times the trees. Stands that overlap lose some trees, and the next stands of
+	// a wood find less open ground.
+	EXPECT_GT(2 * more.size(), 5 * usual.size());
 	EXPECT_LT(more.size(), 5 * usual.size());
-	// The dense land has only the kinds that the usual land has
+	// The dense land has only the kinds that the usual land has. A larger usual land holds the kinds that are rare.
 	std::vector<uint8_t> usualKinds;
-	std::ranges::transform(usual, std::back_inserter(usualKinds), &features::Feature::type);
+	std::ranges::transform(PlaceOn(Biome::TemperateForest, 60.0f, 7, {}, 256) | std::views::filter(IsTree),
+	                       std::back_inserter(usualKinds), &features::Feature::type);
 	for (const auto& tree : more)
 	{
-		EXPECT_NE(std::ranges::find(usualKinds, tree.type), usualKinds.end());
+		EXPECT_NE(std::ranges::find(usualKinds, tree.type), usualKinds.end()) << static_cast<int>(tree.type);
 	}
 }
 

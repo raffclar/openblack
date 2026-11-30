@@ -1864,6 +1864,27 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto seaCliffDistance = climate::DistanceToWater(seaCliffs);
 	const auto behindSeaCliffs =
 	    Mask(side, [&](size_t i) { return seaCliffDistance.values[i] <= settings.shelf.cliffBasinReach; });
+	// The sea can also stay in a low hollow that the shore closes off from the open sea. A low bar of the shore opens
+	// again, and the other hollows near a sea cliff become dry. Here a sea cliff is also a steep face near the sea that
+	// the shore does not lift: a slope of 40 degrees or more, 6 corners or nearer to the sea. A height of 1.5 or more
+	// rounds to altitude 2 or more, which is land.
+	constexpr float k_LandFrom = 1.5f;
+	constexpr float k_SteepFaceSea = 6.0f;
+	// The rise over one corner of a slope of 40 degrees, as a constant so that the land is the same on every platform
+	constexpr float k_SteepRise = 0.83909963f * k_MetresPerCorner;
+	const auto waterNow = Mask(side, [&heights](size_t i) { return heights.values[i] < k_LandFrom; });
+	const auto waterDistance = climate::DistanceToWater(waterNow);
+	Grid<float> metres(side, 0.0f);
+	std::ranges::transform(heights.values, metres.values.begin(),
+	                       [&land](float height) { return land.heightCurve.MetresOf(height); });
+	const auto rises = terrain::Slopes(metres);
+	const auto faces = Mask(side, [&](size_t i) {
+		return seaCliffs.values[i] != 0 ||
+		       (waterNow.values[i] == 0 && waterDistance.values[i] <= k_SteepFaceSea && rises.values[i] >= k_SteepRise);
+	});
+	const auto faceDistance = climate::DistanceToWater(faces);
+	const auto nearFaces = Mask(side, [&](size_t i) { return faceDistance.values[i] <= settings.shelf.cliffBasinReach; });
+	static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor));
 	static_cast<void>(
 	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), behindSeaCliffs.values));
 	clock.Done("shore");
