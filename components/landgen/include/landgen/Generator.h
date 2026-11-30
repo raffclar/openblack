@@ -101,6 +101,8 @@ struct Settings
 	/// The lakes above the sea, and the round hollows on the hills that hold some of them
 	lakes::Settings highLakes;
 	lakes::DigSettings hillHollows;
+	/// The deepest dry basins on the hills
+	lakes::PitSettings dryPits;
 	climate::Settings climate;
 	biomes::Thresholds thresholds;
 	features::Settings features;

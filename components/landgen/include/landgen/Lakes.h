@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <algorithm>
+#include <array>
 #include <span>
 #include <vector>
 
@@ -98,6 +99,48 @@ struct DigSettings
 	/// that are as large and as deep as a lake. No land of the original game has more.
 	int most {4};
 };
+
+/// The deepest that a dry basin on the hills can be for its size
+struct PitStep
+{
+	/// The fewest corners of a basin that can have this depth
+	int corners;
+	/// The depth from the floor of the basin to the height where it spills over, in height units
+	float depth;
+};
+
+struct PitSettings
+{
+	/// A basin is on the hills when its floor is at this altitude or higher, as for the hollows
+	float lowest {30.0f};
+	/// For each size of basin, the deepest dry basin on the hills of the vanilla lands with no more corners. A basin with
+	/// fewer corners than the first step has the depth of the first step. Water flows along the axes and the diagonals.
+	std::array<PitStep, 7> steps {{{1, 11.0f}, {2, 18.0f}, {3, 26.0f}, {10, 29.0f}, {25, 34.0f}, {27, 45.0f}, {69, 49.0f}}};
+};
+
+/// Gives the deepest that a dry basin with this many corners can be
+[[nodiscard]] constexpr float DeepestPit(int corners, const PitSettings& settings)
+{
+	float depth = settings.steps.front().depth;
+	for (const auto& step : settings.steps)
+	{
+		if (corners >= step.corners)
+		{
+			depth = step.depth;
+		}
+	}
+	return depth;
+}
+
+/// Makes each dry basin on the hills no deeper than a vanilla basin of its size. A basin is a group of corners under
+/// the height where the water spills over to the sea or the edge of the map. The floor of a basin that is too deep
+/// goes up, and becomes flat at the deepest level that the settings let it have.
+///
+/// The heights are height units. `lowestUnits` is the height in units of the altitude `settings.lowest`. A basin that
+/// holds a corner that `water` marks is not dry, and does not change. A corner that `keep` marks does not change.
+/// Gives the corners that went up.
+std::vector<uint32_t> RaiseDeepPits(Grid<float>& heights, float seaLevel, float lowestUnits, std::span<const uint8_t> water,
+                                    std::span<const uint8_t> keep, const PitSettings& settings);
 
 /// Gives how many hollows a land gets, when it holds `hillLakes` lakes on the hills before the hollows. The hollows add
 /// lakes only up to the most that a land holds.

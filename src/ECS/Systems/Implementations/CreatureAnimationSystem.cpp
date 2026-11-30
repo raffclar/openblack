@@ -1045,19 +1045,22 @@ void CreatureAnimationSystem::MorphTurn(entt::entity entity)
 	{
 		return;
 	}
-	// The animations that the body played in its old shape. A new shape empties them, and the body asks for most of
-	// them again.
-	std::vector<size_t> played;
-	played.reserve(animation->animations.size());
-	for (const auto& [index, blended] : animation->animations)
-	{
-		if (!blended.frames.empty())
-		{
-			played.push_back(index);
-		}
-	}
 	const auto revision = morph->revision;
 	ecs::archetypes::CreatureArchetype::MorphStep(registry, entity);
+	// The animations that the body played in its old shape. A new shape empties them, and the body asks for most of
+	// them again. The step of the shape does not change the animations, thus the list comes only after a new shape.
+	std::vector<size_t> played;
+	if (morph->revision != revision)
+	{
+		played.reserve(animation->animations.size());
+		for (const auto& [index, blended] : animation->animations)
+		{
+			if (!blended.frames.empty())
+			{
+				played.push_back(index);
+			}
+		}
+	}
 	BuildSkeleton(*creature, *morph, *animation);
 	if (morph->revision != revision && animation->animations.empty())
 	{

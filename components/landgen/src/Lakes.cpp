@@ -492,6 +492,68 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 	return lakes;
 }
 
+std::vector<uint32_t> lakes::RaiseDeepPits(Grid<float>& heights, float seaLevel, float lowestUnits,
+                                           std::span<const uint8_t> water, std::span<const uint8_t> keep,
+                                           const PitSettings& settings)
+{
+	// A corner is in a basin when the filled heights cover it by half a height unit or more. The heights of the land
+	// are whole units, so the small rise of the fill on flat ground does not count.
+	constexpr float k_InBasin = 0.5f;
+	const auto count = heights.values.size();
+	const auto drainage = hydrology::Drain(heights, seaLevel);
+	const auto inBasin = [&](size_t index) { return drainage.filled.values[index] - heights.values[index] >= k_InBasin; };
+	const auto marked = [](std::span<const uint8_t> marks, size_t index) { return index < marks.size() && marks[index] != 0; };
+	std::vector<uint8_t> seen(count, 0);
+	std::vector<uint32_t> stack;
+	std::vector<uint32_t> basin;
+	std::vector<uint32_t> raised;
+	for (size_t start = 0; start < count; ++start)
+	{
+		if (seen[start] != 0 || !inBasin(start))
+		{
+			continue;
+		}
+		basin.clear();
+		float spill = drainage.filled.values[start];
+		float floor = heights.values[start];
+		bool wet = false;
+		stack.assign(1, static_cast<uint32_t>(start));
+		seen[start] = 1;
+		while (!stack.empty())
+		{
+			const auto index = stack.back();
+			stack.pop_back();
+			basin.push_back(index);
+			spill = std::min(spill, drainage.filled.values[index]);
+			floor = std::min(floor, heights.values[index]);
+			wet = wet || marked(water, index);
+			EachNeighbour(heights, index, [&](uint32_t next) {
+				if (seen[next] == 0 && inBasin(next))
+				{
+					seen[next] = 1;
+					stack.push_back(next);
+				}
+			});
+		}
+		const float deepest = DeepestPit(static_cast<int>(basin.size()), settings);
+		if (wet || floor < lowestUnits || spill - floor <= deepest)
+		{
+			continue;
+		}
+		const float bottom = spill - deepest;
+		for (const auto corner : basin)
+		{
+			if (heights.values[corner] < bottom && !marked(keep, corner))
+			{
+				heights.values[corner] = bottom;
+				raised.push_back(corner);
+			}
+		}
+	}
+	std::ranges::sort(raised);
+	return raised;
+}
+
 std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& keepAway, const std::vector<Keep>& keep,
                                     uint64_t seed, const DigSettings& settings)
 {
