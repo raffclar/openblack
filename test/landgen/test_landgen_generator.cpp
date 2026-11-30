@@ -376,10 +376,12 @@ TEST(LandgenFeatures, AHigherTreeDensityGivesMoreTreesOfTheSameKinds)
 	}
 }
 
-TEST(LandgenFeatures, BigForestsStandApartWithNoTreesRoundThem)
+TEST(LandgenFeatures, BigForestsStandApartAtTheEdgeOfTheWoods)
 {
 	const auto placed = PlaceOn(Biome::Grassland, 60.0f, 9, {}, 400);
 	ASSERT_TRUE(std::ranges::any_of(placed, [](const auto& feature) { return feature.kind == features::Kind::BigForest; }));
+	size_t forests = 0;
+	size_t withTreesUnder = 0;
 	for (const auto& forest : placed)
 	{
 		if (forest.kind != features::Kind::BigForest)
@@ -400,12 +402,25 @@ TEST(LandgenFeatures, BigForestsStandApartWithNoTreesRoundThem)
 			{
 				EXPECT_GE(distance, 55.0f);
 			}
-			else
+			else if (other.kind != features::Kind::Tree)
 			{
-				EXPECT_GE(distance, 33.0f * forest.size - 0.01f);
+				// No rock stands under the canopy
+				EXPECT_FALSE(features::UnderBigForest(forest, other.x, other.z)) << other.x << " " << other.z;
 			}
 		}
+		++forests;
+		withTreesUnder += std::ranges::any_of(placed,
+		                                      [&forest](const auto& tree) {
+			                                      return tree.kind == features::Kind::Tree &&
+			                                             features::UnderBigForest(forest, tree.x, tree.z);
+		                                      })
+		                      ? 1
+		                      : 0;
 	}
+	// A big forest stands at the edge of the woods. As on the lands of the story, some have trees under the edge of
+	// their canopy, but most do not.
+	EXPECT_GT(withTreesUnder, 0u);
+	EXPECT_LT(withTreesUnder * 2, forests);
 	// No big forest stands near the town
 	const Grid<Biome> biomes(400, Biome::Grassland);
 	const Grid<float> heights(400, 60.0f);
@@ -426,6 +441,31 @@ TEST(LandgenFeatures, BigForestsStandApartWithNoTreesRoundThem)
 			EXPECT_GE(std::hypot(feature.x - 2000.0f, feature.z - 2000.0f), 84.0f);
 		}
 	}
+}
+
+TEST(LandgenFeatures, TheCanopyOfABigForestTurnsAndGrowsWithIt)
+{
+	// The first kind at scale 1: its edge is about 40 m east of its middle and about 66 m north of it
+	features::Feature forest {
+	    .kind = features::Kind::BigForest, .type = 0, .x = 1000.0f, .z = 2000.0f, .angle = 0.0f, .size = 1.0f, .maxSize = 1.0f};
+	EXPECT_TRUE(features::UnderBigForest(forest, 1038.0f, 2000.0f));
+	EXPECT_FALSE(features::UnderBigForest(forest, 1042.0f, 2000.0f));
+	EXPECT_TRUE(features::UnderBigForest(forest, 1000.0f, 2042.0f));
+	EXPECT_FALSE(features::UnderBigForest(forest, 1000.0f, 2070.0f));
+	// A quarter turn takes the near east edge to the north
+	forest.angle = 1.5707963f;
+	EXPECT_FALSE(features::UnderBigForest(forest, 1000.0f, 2042.0f));
+	EXPECT_TRUE(features::UnderBigForest(forest, 1000.0f, 2038.0f));
+	// At half the scale, the edge is half as far
+	forest.angle = 0.0f;
+	forest.size = 0.5f;
+	EXPECT_TRUE(features::UnderBigForest(forest, 1019.0f, 2000.0f));
+	EXPECT_FALSE(features::UnderBigForest(forest, 1021.0f, 2000.0f));
+	// The second kind is long and narrow: about 30 m to each side and 69 m to the south
+	forest = {
+	    .kind = features::Kind::BigForest, .type = 1, .x = 1000.0f, .z = 2000.0f, .angle = 0.0f, .size = 1.0f, .maxSize = 1.0f};
+	EXPECT_FALSE(features::UnderBigForest(forest, 1035.0f, 2000.0f));
+	EXPECT_TRUE(features::UnderBigForest(forest, 1000.0f, 1940.0f));
 }
 
 TEST(LandgenFeatures, ALandHasTheBigForestsOfTheStoryForEachSquareKilometre)
