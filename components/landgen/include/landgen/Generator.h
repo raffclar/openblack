@@ -259,6 +259,10 @@ struct StartSettings
 /// The height of the flat ground of a start whose temple is at `top`: the inverse of TempleTopOf
 [[nodiscard]] float StartLevelOf(float top, const StartSettings& settings);
 
+/// True when a corner `waterDistance` corners from the sea or a river is in the shore steps. On the lands of the story,
+/// this ground has the shore steps, also next to a town. Thus the flat ground of a town does not change it.
+[[nodiscard]] bool InShoreSteps(float waterDistance);
+
 /// The most weight of the flat ground at a corner out of the flat ground, from its distance to the water in corners. On
 /// the lands of the story, the ground in k_ShoreSteps corners of the water has the shore steps, also next to a town.
 /// These lands have no house or field in that ground. Thus the weight is 0 there. Then the weight rises to 1 over the
@@ -267,8 +271,8 @@ struct StartSettings
 
 /// Flattens the start area to the mean height of its middle, and blends the ground round it into the land. The top of
 /// the temple (see StartSettings) rises from the flat ground. The corners that are not 0 in `fixed` (for example the
-/// corners of the streams) do not change. With `settings.waterDistance`, the blend out of the flat ground keeps the
-/// shore steps near the water (see ShoreBlendWeight).
+/// corners of the streams) do not change. With `settings.waterDistance`, the corners in the shore steps do not change
+/// (see InShoreSteps), and the blend out of the flat ground rises behind the steps (see ShoreBlendWeight).
 void FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings,
                       std::span<const uint8_t> fixed = {});
 
