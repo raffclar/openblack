@@ -87,6 +87,9 @@ vcpkg_download_distfile(
 #   program link when it makes them. The driver links in the background, and the first draw with a program reads
 #   the link result. Thus the browser links the programs in parallel while the game loads its resources.
 #   Without the extension, the renderer links as before.
+# - gl-update-all-layers: an update of many layers of a texture array, without UNPACK_ROW_LENGTH (WebGL 2), copies
+#   all the layers into its own buffer. Before, it copied only the first layer, and the other layers got bytes that
+#   nobody wrote. The land gives its block textures to WebGL 2 in a small number of updates of many layers.
 # Changes to the Vulkan renderer:
 # - vulkan-one-pipeline-cache: the renderer reads the application's kept pipeline cache one time, when it starts, and
 #   makes all pipelines in that one cache. It gives the cache back one time, when it stops. Before, each new pipeline
@@ -152,6 +155,7 @@ vcpkg_extract_source_archive(
     webgpu-prefetch-keep-pipelines.patch
     webgpu-pipeline-key-by-layout.patch
     gl-parallel-link.patch
+    gl-update-all-layers.patch
     webgpu-uniform-reuse.patch
     webgpu-lose-device.patch
     depth-ties-submit-order.patch

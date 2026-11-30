@@ -197,6 +197,14 @@ void Texture2D::UpdateLayerFromMemory(uint16_t layer, const void* memory) const
 	UpdateLayerFromMemory(layer, memory, std::nullopt);
 }
 
+void Texture2D::UpdateLayersFromMemory(uint16_t firstLayer, uint16_t count, const void* memory) const
+{
+	const auto* texels = static_cast<const DeviceMemory*>(memory);
+	PostToMainThread(MainThreadApi::Graphics, [this, firstLayer, count, texels] {
+		Locator::graphicsDevice::value().UpdateTexture2DLayers(_handle, firstLayer, count, _resolution, texels);
+	});
+}
+
 void Texture2D::UpdateLayerFromMemory(uint16_t layer, const void* memory, std::optional<uint32_t> paced) const
 {
 	const auto* texels = static_cast<const DeviceMemory*>(memory);

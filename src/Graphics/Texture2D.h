@@ -193,6 +193,9 @@ public:
 	/// Replaces one layer's texels of a texture created without any, with bgfx memory that holds the whole layer. The
 	/// memory must come from bgfx::alloc. Then bgfx owns it and copies nothing.
 	void UpdateLayerFromMemory(uint16_t layer, const void* memory) const;
+	/// Replaces the texels of count layers from firstLayer in one update, with bgfx memory that holds the layers one after
+	/// the other. Use it only when the device UpdatesLayerRuns. Then bgfx owns the memory and copies nothing.
+	void UpdateLayersFromMemory(uint16_t firstLayer, uint16_t count, const void* memory) const;
 	/// Replaces a rectangle of one layer's texels, from (x, y) and width by height, with size bytes from data
 	void UpdateLayerRegion(uint16_t layer, glm::u16vec2 origin, glm::u16vec2 size, const void* data, uint32_t bytes) const;
 	/// Tells the graphics device that the owner of the texture gives its texels again after the device is made again.
