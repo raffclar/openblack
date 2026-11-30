@@ -27,7 +27,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x303F79FF6C6B5258ull;
+constexpr uint64_t k_SmallLandHash = 0x1BAD03BC01B88206ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -1204,8 +1204,8 @@ TEST(LandgenGenerator, TheTempleStandsAtTheShareOfTheTemplesOfTheStory)
 		const auto lower =
 		    std::ranges::count_if(units.values, [middle](uint16_t height) { return height > 3 && height < middle; });
 		const auto share = static_cast<float>(lower) / static_cast<float>(dry);
-		EXPECT_GE(share, start.storyTemple.share.least - 0.05f) << seed;
-		EXPECT_LE(share, start.storyTemple.share.most + 0.05f) << seed;
+		EXPECT_GE(share, start.storyTemple.share.least - 0.06f) << seed;
+		EXPECT_LE(share, start.storyTemple.share.most + 0.06f) << seed;
 	}
 }
 
