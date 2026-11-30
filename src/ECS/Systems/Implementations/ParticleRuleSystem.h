@@ -294,6 +294,7 @@ public:
 	                       particles::SpellSink& sink, bool synced) override;
 	bool ProcessForSpell(EffectId id, const particles::ProcessInfo& info, float seconds) override;
 	bool ProcessByFrame(EffectId id, float seconds) override;
+	void PrefetchSteps(std::span<const EffectId> effects, size_t firstLevel) const override;
 	EffectId StartByFrame(ParticleType type, glm::vec3 origin, float magnitude) override;
 	EffectId StartOwned(ParticleType type, glm::vec3 origin, float magnitude) override;
 	void SetShown(EffectId id, bool shown) override;

@@ -1471,45 +1471,86 @@ void TownSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, bool landD
 		particles.Delete(entry.second);
 		return true;
 	});
-	// The step of the symbols makes and removes no totem and no town. Thus one walk of their stores gives the links of
-	// all the centres
+	// The step of the symbols makes and removes no totem, no town and no component that moves a drawn place. Thus one
+	// walk of their stores gives the links of all the centres, and one finder gives the drawn places of their totems.
 	_frameLinks = town_centre_links::Links::Of(*_registry);
-	_registry->Each<const Abode>([&](entt::entity entity, const Abode& abode) {
+	_frameDrawnPlaces.emplace(*_registry);
+	// The centres that show the symbols, in the order of the walk of the abodes. A town centre shows the symbols from
+	// when its town finishes it.
+	_symbolCentres.clear();
+	_registry->Each<const Abode>([this](entt::entity entity, const Abode& abode) {
 		if (abode.type != AbodeNumber::TownCentre)
 		{
 			return;
 		}
-		// A town centre shows the symbols from when its town finishes it
 		const auto* progress = _registry->TryGet<const BuildProgress>(entity);
-		if (!ecs::town_centre_parts::ShowsBeliefSymbols(progress != nullptr ? std::optional(progress->built) : std::nullopt))
+		if (ecs::town_centre_parts::ShowsBeliefSymbols(progress != nullptr ? std::optional(progress->built) : std::nullopt))
 		{
-			return;
+			_symbolCentres.push_back(entity);
 		}
+	});
+	// The memory of the symbols comes in while the symbols of the centres before them take their step. Before the step
+	// of a centre, each of the next centres gets one level of its memory: the nearest centre gets the last level. The
+	// first centres get their first levels at the start.
+	constexpr auto k_Levels = static_cast<std::ptrdiff_t>(ParticleRuleSystemInterface::k_PrefetchLevels);
+	_symbolEffects.clear();
+	std::ranges::transform(_symbolCentres, std::back_inserter(_symbolEffects), [this](entt::entity centre) {
+		const auto found = _beliefSymbols.find(centre);
+		return found != _beliefSymbols.end() ? found->second : ParticleRuleSystemInterface::k_NoEffect;
+	});
+	const auto prefetchAfter = [this, &particles](std::ptrdiff_t stepped) {
+		const auto first = std::max(stepped + 1, std::ptrdiff_t {0});
+		const auto last = std::min(stepped + k_Levels, static_cast<std::ptrdiff_t>(_symbolEffects.size()) - 1);
+		if (first <= last)
+		{
+			particles.PrefetchSteps(
+			    std::span(_symbolEffects).subspan(static_cast<size_t>(first), static_cast<size_t>(last - first + 1)),
+			    static_cast<size_t>(k_Levels + stepped - first));
+		}
+	};
+	if (step.has_value())
+	{
+		for (std::ptrdiff_t before = -k_Levels; before < 0; ++before)
+		{
+			prefetchAfter(before);
+		}
+	}
+	for (size_t i = 0; i < _symbolCentres.size(); ++i)
+	{
+		const auto entity = _symbolCentres[i];
 		auto found = _beliefSymbols.find(entity);
 		if (found == _beliefSymbols.end() || !particles.IsRunning(found->second))
 		{
 			const auto effect = particles.Start(ParticleType::TownBelief, glm::vec3(0.0f), 1.0f);
 			if (effect == ParticleRuleSystemInterface::k_NoEffect)
 			{
-				return;
+				continue;
 			}
 			particles.AddTarget(effect, entity);
 			found = _beliefSymbols.insert_or_assign(entity, effect).first;
+			_symbolEffects[i] = effect;
 		}
 		// The world's particle draw leaves the symbols out, also after a load. The renderer draws them just after the
 		// centre's column.
 		particles.SetDrawnAlone(found->second);
 		if (step.has_value())
 		{
+			prefetchAfter(static_cast<std::ptrdiff_t>(i));
 			particles.ProcessByFrame(found->second, *step);
 		}
-	});
+	}
 	_frameLinks.reset();
+	_frameDrawnPlaces.reset();
 }
 
 const town_centre_links::Links* TownSystem::FrameLinks() const
 {
 	return _frameLinks.has_value() ? &*_frameLinks : nullptr;
+}
+
+const drawn_place::DrawnPlaces* TownSystem::FrameDrawnPlaces() const
+{
+	return _frameDrawnPlaces.has_value() ? &*_frameDrawnPlaces : nullptr;
 }
 
 std::span<const entt::entity> TownSystem::CentresInDrawOrder() const
