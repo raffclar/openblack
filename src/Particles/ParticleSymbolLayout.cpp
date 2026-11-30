@@ -218,10 +218,9 @@ void draw::OrderSymbols(const SymbolLayout& layout, uint32_t runIndex, const glm
 	uint32_t placeDepth = 0;
 	if (!sorted)
 	{
-		const bool afterHand = run.path == DrawPath::Immediate && hand.has_value();
-		const auto base = graphics::zsort::Depth(afterHand ? *hand : run.origin, camera);
+		const bool inHand = run.path == DrawPath::Immediate && hand.has_value();
 		placeDepth = run.path == DrawPath::AtOnceAfterLand ? graphics::zsort::k_AtOnceAfterLand
-		                                                   : (afterHand && base > 0 ? base - 1 : base);
+		                                                   : graphics::zsort::Depth(inHand ? *hand : run.origin, camera);
 	}
 
 	// Runs of sprites that share a material join one command, and each command takes a place a little nearer than the
