@@ -204,3 +204,7 @@ landgen_hash | diff - components/landgen/tools/LandHashes.txt
 
 A different line shows the land and the part to examine. The test `LandgenHash.TheSmallLandsAreTheSameOnEveryPlatform`
 pins some small lands, which the tool makes with `landgen_hash 1 20 1 4 small`.
+
+The word `times` after the numbers writes the time of each land and the sum of the time of each stage to the error
+stream, for example `landgen_hash 1 8 2 4 times`. A change that makes the generator faster must keep every line the
+same: compare the lines of the tool before and after the change, for the full map and for the small lands.

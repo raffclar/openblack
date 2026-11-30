@@ -148,28 +148,54 @@ struct ShapeTry
 	float coast;
 };
 
-/// The shape of the land from an outline: the erosion, the terraces, the massifs, the rolling ground and the lakes
-LandShape MakeShape(int side, uint64_t seed, const Settings& settings, const terrain::BaseSettings& base)
+/// The work that the tries of the coast share. The parts of the first heights and the noise of the stages do not change
+/// with the outline coast. The massifs of a try are often the massifs of the try before it.
+struct ShapeCache
 {
-	LandShape shape {.heights = terrain::BaseHeights(side, seed, base), .cliffs = {}, .basins = {}};
+	terrain::BaseShape base;
+	terrain::TerraceNoise terraces;
+	terrain::RollNoise roll;
+	std::vector<terrain::Peak> peaks;
+	Grid<float> massifs;
+};
+
+/// The height of the massifs for the peaks. Peaks that are the same as the peaks of the try before give the same heights.
+const Grid<float>& MassifsOf(ShapeCache& cache, std::vector<terrain::Peak> peaks, int side, uint64_t seed,
+                             const terrain::MassifSettings& settings)
+{
+	const auto samePeak = [](const terrain::Peak& a, const terrain::Peak& b) {
+		return a.x == b.x && a.z == b.z && a.radius == b.radius && a.summit == b.summit;
+	};
+	if (cache.massifs.side != side || !std::ranges::equal(peaks, cache.peaks, samePeak))
+	{
+		cache.massifs = terrain::MassifHeights(side, peaks, seed, settings);
+		cache.peaks = std::move(peaks);
+	}
+	return cache.massifs;
+}
+
+/// The shape of the land from an outline: the erosion, the terraces, the massifs, the rolling ground and the lakes
+LandShape MakeShape(ShapeCache& cache, int side, uint64_t seed, const Settings& settings, const terrain::BaseSettings& base)
+{
+	LandShape shape {.heights = cache.base.Heights(base), .cliffs = {}, .basins = {}};
 	auto& heights = shape.heights;
 	terrain::ErodeHydraulic(heights, seed, settings.hydraulic);
 	terrain::ErodeThermal(heights, settings.thermal);
 	// The terraces and cliffs come after the erosion, which would wear the cliffs down. Away from the massifs the edge
 	// noise lifts the ground by a limited height, so that no high tower stands on the plains.
-	const auto peaks = terrain::PlaceMassifs(heights, seed, settings.massifs);
-	const auto massifs = terrain::MassifHeights(side, peaks, seed, settings.massifs);
+	const auto& massifs =
+	    MassifsOf(cache, terrain::PlaceMassifs(heights, seed, settings.massifs), side, seed, settings.massifs);
 	std::vector<float> highestEdge(massifs.values.size());
 	for (size_t i = 0; i < highestEdge.size(); ++i)
 	{
 		highestEdge[i] =
 		    massifs.values[i] > 0.0f ? terrain::k_HighestAltitude : heights.values[i] + settings.massifs.lowlandRise;
 	}
-	shape.cliffs = terrain::Terrace(heights, seed, settings.terraces, highestEdge);
+	shape.cliffs = terrain::Terrace(heights, seed, settings.terraces, highestEdge, &cache.terraces);
 	// The high land is on the massifs only
 	terrain::LowerHighGround(heights, settings.massifs.lowlandKnee, settings.massifs.lowlandCeiling);
 	terrain::RaiseMassifs(heights, massifs, shape.cliffs);
-	terrain::RollGround(heights, seed, settings.roll);
+	terrain::RollGround(heights, seed, settings.roll, &cache.roll);
 	// The lakes at the sea level join the sea, so their shores are coast too
 	shape.basins = hydrology::FormLakes(heights, hydrology::Drain(heights, terrain::k_SeaLevel), settings.lakes);
 	return shape;
@@ -186,6 +212,7 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	const size_t mainPieces = std::max<size_t>(settings.base.islands.size(), 1);
 	auto base = settings.base;
 	base.outlineCoast = wanted;
+	ShapeCache cache {.base = terrain::BaseShape(side, seed, base), .terraces = {}, .roll = {}, .peaks = {}, .massifs = {}};
 	std::optional<LandShape> best;
 	bool bestWhole = false;
 	float bestMiss = 0.0f;
@@ -195,7 +222,7 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	for (int attempt = 0; attempt < k_CoastTries; ++attempt)
 	{
 		const float outline = *base.outlineCoast;
-		auto shape = MakeShape(side, seed, settings, base);
+		auto shape = MakeShape(cache, side, seed, settings, base);
 		const auto& heights = shape.heights;
 		const auto dry = Mask(side, [&heights](size_t i) { return heights.values[i] > terrain::k_SeaLevel; });
 		const auto coast = terrain::CoastOf(dry, mainPieces, settings.base.smallestPiece);
@@ -936,9 +963,18 @@ struct Shaped
 	Grid<float> flow;
 };
 
+/// The noise of the stages after the start search. Each try of the starts makes the rest of the land again on new
+/// heights, with the same noise.
+struct FinishNoise
+{
+	climate::Noise climate;
+	CornerCache beaches;
+	CornerCache blight;
+};
+
 /// Makes the rest of the land on the flat start areas of `land`: the hill hollows, the towns, the lakes above the sea,
 /// the climate and the biomes, the paths and their beds, and what the landscape holds
-GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> heights)
+GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> heights, FinishNoise& cache)
 {
 	StageClock clock(land.times);
 	const auto& settings = shaped.settings;
@@ -1272,12 +1308,12 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	    settings.wind.value_or(static_cast<climate::Wind>(Random(StageSeed(seed, Stage::Wind)).NextBelow(8)));
 	const auto seaNow = Mask(side, [&altitudes](size_t i) { return altitudes.values[i] <= k_SeaLevelAltitude; });
 	const auto water = Mask(side, [&](size_t i) { return seaNow.values[i] != 0 || riverCorners.values[i] != 0; });
-	const auto temperature = climate::Temperature(heights, seed, climateSettings);
+	const auto temperature = climate::Temperature(heights, seed, climateSettings, &cache.climate);
 	// The height units that the game draws, which the rules of the trees use. The mountains and the cold of the biomes
 	// come from them, so that the alpine and nordic stands start on ground where their kinds of tree grow.
 	const auto drawnUnits = MakeDrawnUnits(heights, land.heightCurve);
-	const auto drawnTemperature = climate::Temperature(drawnUnits, seed, climateSettings);
-	const auto moisture = climate::Moisture(heights, water, seed, climateSettings);
+	const auto drawnTemperature = climate::Temperature(drawnUnits, seed, climateSettings, &cache.climate);
+	const auto moisture = climate::Moisture(heights, water, seed, climateSettings, &cache.climate);
 	const auto seaDistance = climate::DistanceToWater(seaNow);
 	const auto slopes = terrain::Slopes(heights);
 	clock.Done("climate");
@@ -1291,6 +1327,8 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	auto dryThresholds = settings.thresholds;
 	dryThresholds.swampMoisture = std::numeric_limits<float>::infinity();
 	Grid<uint8_t> wetCorners(side, 0);
+	cache.beaches.Fit(heights.values.size());
+	cache.blight.Fit(heights.values.size());
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -1298,9 +1336,10 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			const float u = static_cast<float>(x) / last;
 			const float v = static_cast<float>(z) / last;
 			const auto index = heights.Index(x, z);
+			const float beachWave =
+			    cache.beaches.Get(index, [&] { return noise::Fractal(beachSeed, u * 10.0f, v * 10.0f, 2); });
 			beachWidths.values[index] =
-			    std::max(4.0f + (8.0f * noise::SmoothStep(-0.4f, 0.4f, noise::Fractal(beachSeed, u * 10.0f, v * 10.0f, 2))),
-			             shoreWidths.values[index]);
+			    std::max(4.0f + (8.0f * noise::SmoothStep(-0.4f, 0.4f, beachWave)), shoreWidths.values[index]);
 			const bool wet = basins.wet.values[index] != 0 || lakeLevels.values[index] >= 0.0f;
 			wetCorners.values[index] = wet ? 1 : 0;
 			biomes::Conditions conditions {
@@ -1313,7 +1352,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			    .seaDistance = seaDistance.values[index],
 			    .beachWidth = beachWidths.values[index],
 			    .wet = wet,
-			    .blight = noise::Fractal(blightSeed, u * 6.0f, v * 6.0f, 3),
+			    .blight = cache.blight.Get(index, [&] { return noise::Fractal(blightSeed, u * 6.0f, v * 6.0f, 3); }),
 			};
 			biomes.At(x, z) = biomes::Classify(conditions, settings.thresholds);
 			conditions.wet = false;
@@ -1498,10 +1537,15 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	                  ? roads::Grade(roads::BedOf(land.paths, roadGround, settings.roads), roadGround, settings.roads)
 	                  : roadMetres;
 	// A footpath of the game does not change the land, so it closes no basin. Where the bed closes a basin, the bed keeps
-	// the land at the corners that close it, and the bed is made again.
+	// the land at the corners that close it, and the bed is made again. Each pass compares the bed with the same land.
+	std::optional<roads::Spill> landSpill;
 	for (int pass = 0; settings.roads.grade && pass < k_DamPasses; ++pass)
 	{
-		const auto dams = roads::Dams(roadMetres, graded);
+		if (!landSpill.has_value())
+		{
+			landSpill = roads::SpillOf(roadMetres);
+		}
+		const auto dams = roads::Dams(roadMetres, *landSpill, graded);
 		if (dams.empty())
 		{
 			break;
@@ -2220,6 +2264,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		rankedAreas = rankBand();
 	}
 	land.start = rankedAreas.empty() ? FindStartArea(heights, templeSea, riverDistance, startSettings) : rankedAreas.front();
+	FinishNoise finishNoise;
 	const Shaped shaped {.settings = settings,
 	                     .playerSeeds = playerSeeds,
 	                     .sea = sea,
@@ -2234,7 +2279,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	{
 		FlattenStartArea(heights, land.start, startSettings, riverCorners.values);
 		clock.Done("start area");
-		return FinishLand(shaped, std::move(land), std::move(heights));
+		return FinishLand(shaped, std::move(land), std::move(heights), finishNoise);
 	}
 
 	// On a land for more than one player, the search puts whole arrangements of the starts. Player one can take each
@@ -2379,7 +2424,14 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		// The generator keeps a try where no path can join a start only when no other try is joined
 		const bool isJoined = joinedOn(tryHeights, starts);
 		tryClock.Done(stage);
-		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights));
+		// A try with fewer starts than the kept land, or with no join where the kept land is joined, cannot be better at
+		// the end. Thus the generator does not make the rest of its land.
+		if (kept.has_value() && std::pair {starts.size(), isJoined} < std::pair {keptStarts, keptJoined})
+		{
+			otherTries += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
+			return;
+		}
+		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights), finishNoise);
 		const auto grounds = FinalGrounds(finished, settings.players);
 		const float off = players::DistanceToRanges(grounds, settings.players);
 		const float margin = off == 0.0f ? players::MarginInRanges(grounds, settings.players) : 0.0f;
@@ -2495,7 +2547,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	if (!kept.has_value())
 	{
 		FlattenStartArea(heights, land.start, startSettings, riverCorners.values);
-		return FinishLand(shaped, std::move(land), std::move(heights));
+		return FinishLand(shaped, std::move(land), std::move(heights), finishNoise);
 	}
 	kept->times.push_back({.stage = "other start tries", .milliseconds = otherTries});
 	return std::move(*kept);
