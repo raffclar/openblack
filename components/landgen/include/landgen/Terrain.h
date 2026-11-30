@@ -83,6 +83,10 @@ struct BaseSettings
 	/// piece goes under the sea later, so it does not count.
 	float strayLand {0.012f};
 	int smallestPiece {100};
+	/// The half width of a neck of land in corners. When the bays put too much land outside the main pieces, the
+	/// outline keeps a neck of land open to each piece that the bays cut off. Each side of a neck has the shore steps
+	/// of the sea, which go up to 4 corners into the land on the lands of the story.
+	int neckHalfWidth {4};
 	/// How many hollows the low land has, each a radius in corners, to hold the lakes and lagoons
 	int hollows {6};
 	float hollowRadius {16.0f};
@@ -104,6 +108,13 @@ struct OutlineCoast
 /// The coast of the dry corners. The largest pieces (one for each island) are the main land. The pieces smaller than
 /// the smallest piece do not count.
 [[nodiscard]] OutlineCoast CoastOf(const Grid<uint8_t>& dry, size_t mainPieces, int smallestPiece);
+
+/// Keeps a neck of land open from each piece of the dry corners outside the main pieces to a main piece. A neck goes
+/// along the shortest line of corners that are dry in `uncut` (the outline before the bays) and wet in `dry`. The neck
+/// has the neck half width of the settings on each side of the line. A piece smaller than the smallest piece, or with
+/// no such line, gets no neck. The function makes the corners of the necks dry and gives them in order.
+[[nodiscard]] std::vector<uint32_t> KeepNecks(Grid<uint8_t>& dry, const Grid<uint8_t>& uncut, size_t mainPieces,
+                                              const BaseSettings& settings);
 
 /// The length of the coast after the erosion that the seed picks, in km for each square kilometre of land
 [[nodiscard]] float WantedCoast(uint64_t seed, const BaseSettings& settings);
@@ -142,6 +153,17 @@ public:
 	};
 
 private:
+	/// The dry corners of a depth of the bays, their coast, and the corners of the necks
+	struct Cut
+	{
+		OutlineCoast coast;
+		std::vector<uint32_t> necks;
+	};
+
+	/// Fills the dry corners of a depth of the bays. If the bays put too much land outside the main pieces, the outline
+	/// keeps the necks of land open.
+	[[nodiscard]] Cut CutAt(float depth, const BaseSettings& settings);
+
 	/// The coast of the outline at a depth of the bays
 	[[nodiscard]] float CoastAt(float depth, const BaseSettings& settings);
 
@@ -153,6 +175,8 @@ private:
 	/// The depths of the bays that the outline tried, and the coast of each
 	std::vector<std::pair<float, float>> _coasts;
 	Grid<uint8_t> _dry;
+	/// The dry corners of the outline before the bays
+	Grid<uint8_t> _uncut;
 };
 
 struct HydraulicSettings

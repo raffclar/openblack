@@ -161,6 +161,113 @@ TEST(LandgenTerrain, TheCoastOfASquareIslandIsItsRing)
 	EXPECT_EQ(coast.stray, 0.0f);
 }
 
+namespace
+{
+/// An outline before the bays: an island of 30 by 30 corners, a piece of 10 by 10 corners to its side, and a band of
+/// land from x 35 to 39 between them on the rows from the first row to the last row
+Grid<uint8_t> TwoPiecesAndABand(int firstRow, int lastRow, int pieceSide)
+{
+	Grid<uint8_t> uncut(60, 0);
+	for (int x = 5; x < 35; ++x)
+	{
+		for (int z = 5; z < 35; ++z)
+		{
+			uncut.At(x, z) = 1;
+		}
+	}
+	for (int x = 40; x < 40 + pieceSide; ++x)
+	{
+		for (int z = 5; z < 5 + pieceSide; ++z)
+		{
+			uncut.At(x, z) = 1;
+		}
+	}
+	for (int x = 35; x < 40; ++x)
+	{
+		for (int z = firstRow; z <= lastRow; ++z)
+		{
+			uncut.At(x, z) = 1;
+		}
+	}
+	return uncut;
+}
+
+/// The outline with the band cut by the bays
+Grid<uint8_t> WithoutTheBand(const Grid<uint8_t>& uncut)
+{
+	auto dry = uncut;
+	for (int x = 35; x < 40; ++x)
+	{
+		for (int z = 0; z < dry.side; ++z)
+		{
+			dry.At(x, z) = 0;
+		}
+	}
+	return dry;
+}
+
+} // namespace
+
+TEST(LandgenTerrain, ANeckKeepsThePieceThatTheBaysCutOffJoinedToTheIsland)
+{
+	const terrain::BaseSettings settings;
+	const auto uncut = TwoPiecesAndABand(8, 11, 10);
+	auto dry = WithoutTheBand(uncut);
+	ASSERT_GT(terrain::CoastOf(dry, 1, settings.smallestPiece).stray, settings.strayLand);
+
+	const auto necks = terrain::KeepNecks(dry, uncut, 1, settings);
+	EXPECT_EQ(terrain::CoastOf(dry, 1, settings.smallestPiece).stray, 0.0f);
+	// Each corner of the band is 3 rows or less from the line of the neck, so the neck is the whole band
+	ASSERT_EQ(necks.size(), 20u);
+	for (const auto corner : necks)
+	{
+		EXPECT_EQ(uncut.values[corner], 1);
+		EXPECT_EQ(dry.values[corner], 1);
+		EXPECT_GE(dry.XOf(corner), 35);
+		EXPECT_LT(dry.XOf(corner), 40);
+	}
+	auto sorted = necks;
+	std::ranges::sort(sorted);
+	EXPECT_EQ(std::ranges::adjacent_find(sorted), sorted.end());
+}
+
+TEST(LandgenTerrain, ANeckIsNoWiderThanTwoHalfWidthsAndTheLine)
+{
+	terrain::BaseSettings settings;
+	settings.neckHalfWidth = 2;
+	const auto uncut = TwoPiecesAndABand(5, 14, 10);
+	auto dry = WithoutTheBand(uncut);
+
+	const auto necks = terrain::KeepNecks(dry, uncut, 1, settings);
+	EXPECT_EQ(terrain::CoastOf(dry, 1, settings.smallestPiece).stray, 0.0f);
+	ASSERT_FALSE(necks.empty());
+	const auto rows = necks | std::views::transform([&dry](uint32_t corner) { return dry.ZOf(corner); });
+	const auto [lowest, highest] = std::ranges::minmax(rows);
+	EXPECT_LE(highest - lowest, 2 * settings.neckHalfWidth);
+	EXPECT_LT(necks.size(), 50u);
+}
+
+TEST(LandgenTerrain, NoNeckJoinsAPieceThatTheOutlineDidNotJoin)
+{
+	const terrain::BaseSettings settings;
+	// No band of land between the pieces before the bays
+	const auto uncut = WithoutTheBand(TwoPiecesAndABand(8, 11, 10));
+	auto dry = uncut;
+	EXPECT_TRUE(terrain::KeepNecks(dry, uncut, 1, settings).empty());
+	EXPECT_EQ(dry.values, uncut.values);
+	// Two islands keep both pieces as main land
+	EXPECT_TRUE(terrain::KeepNecks(dry, TwoPiecesAndABand(8, 11, 10), 2, settings).empty());
+}
+
+TEST(LandgenTerrain, NoNeckJoinsAPieceSmallerThanTheSmallestPiece)
+{
+	const terrain::BaseSettings settings;
+	const auto uncut = TwoPiecesAndABand(5, 7, 3);
+	auto dry = WithoutTheBand(uncut);
+	EXPECT_TRUE(terrain::KeepNecks(dry, uncut, 1, settings).empty());
+	EXPECT_EQ(dry.values, WithoutTheBand(uncut).values);
+}
+
 TEST(LandgenTerrain, TheBaysCutTheOutlineUntilTheCoastHasItsLength)
 {
 	terrain::BaseSettings settings;
