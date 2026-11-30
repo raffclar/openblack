@@ -45,6 +45,7 @@
 #include "CHLApi.h"
 #include "Camera/Camera.h"
 #include "Camera/StartCamera.h"
+#include "Common/DeveloperTools.h"
 #include "Common/LoadTimer.h"
 #include "Common/MachineClock.h"
 #include "Common/MainThreadQueue.h"
@@ -928,15 +929,20 @@ void LandSystem::FillSlotsOfNetworkLand(std::span<const PlayerNames> gods)
 		return;
 	}
 	auto& minds = Locator::computerPlayerSystem::value();
+	switch (developer_tools::EmptySlotFillOf(developer_tools::k_Built, _leaveSlotsEmpty, _allComputerGods, _humansFromSession))
+	{
+	case developer_tools::EmptySlotFill::LeaveEmpty:
+		return;
+	case developer_tools::EmptySlotFill::WaitForHumans:
+		minds.WaitForHumans(_closedSlots);
+		return;
+	case developer_tools::EmptySlotFill::ComputerGods:
+		break;
+	}
 	if (_allComputerGods)
 	{
 		// The AI soak: no human plays, so every god with a citadel gets a computer god as the land loads
 		minds.FillEmptySlots(gods, {});
-		return;
-	}
-	if (_humansFromSession)
-	{
-		minds.WaitForHumans(_closedSlots);
 		return;
 	}
 	// On this computer alone, the local player is the one human

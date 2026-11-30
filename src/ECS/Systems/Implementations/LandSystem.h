@@ -83,6 +83,7 @@ public:
 	void SetClosedSlots(std::vector<uint8_t> slots) override { _closedSlots = std::move(slots); }
 	[[nodiscard]] bool RunsNetworkMapScript() const override { return _runsNetworkMapScript; }
 	void SetAllComputerGods(bool allComputer) override { _allComputerGods = allComputer; }
+	void SetLeaveSlotsEmpty(bool leaveEmpty) override { _leaveSlotsEmpty = leaveEmpty; }
 	bool StartChallengeScripts(bool startStory) override;
 	void StartStoryScripts() override;
 	bool StartStoryAtLand(int32_t land) override;
@@ -153,6 +154,7 @@ private:
 	/// Whether the land that is loaded now is the land of a network game, also after the player left the game
 	profile_alignment::NetworkLand _networkLand;
 	bool _allComputerGods {false};
+	bool _leaveSlotsEmpty {false};
 	/// A load of a land does not clear them
 	lhscriptx::ScriptLineValues _scriptLineValues;
 	/// The ticks of the machine at the last turn, as the game reads them
