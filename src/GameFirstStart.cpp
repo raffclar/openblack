@@ -194,7 +194,7 @@ std::optional<std::filesystem::path> Game::RunFirstStartWindow()
 			Locator::debugGui::value().LoopWith([&]() {
 				action = window::Draw({.flow = flow,
 				                       .progress = progress,
-				                       .account = account.has_value() ? std::string_view(account->name) : std::string_view(),
+				                       .account = account.has_value() ? std::string_view {account->name} : std::string_view {},
 				                       .size = size},
 				                      fields);
 			});
