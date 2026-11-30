@@ -253,6 +253,9 @@ struct Frame
 	std::vector<sprites::SpriteInstance> sprites;
 	/// Each sprite's material
 	std::vector<uint32_t> spriteMaterials;
+	/// Each sprite's shape: 1 when it has the shape of a symbol's sprite (see sprites::HasSymbolShape), 0 when not.
+	/// AddSprite keeps it. A frame that has a sprite with no mark has fewer marks than sprites.
+	std::vector<uint8_t> spriteSymbolShapes;
 	std::vector<ChainVertex> chainVertices;
 	std::vector<ChainJoint> chainJoints;
 	std::vector<ChainDraw> chains;
@@ -274,6 +277,10 @@ struct Frame
 	[[nodiscard]] bool Empty() const { return items.empty() && lightStamps.empty(); }
 	/// The index of a material, added when it is new
 	uint32_t MaterialIndex(const Material& material);
+	/// Adds a sprite with its material and the mark of its shape
+	void AddSprite(const sprites::SpriteInstance& sprite, uint32_t material);
+	/// True when each sprite has the mark of its shape
+	[[nodiscard]] bool SpriteShapesMarked() const { return spriteSymbolShapes.size() == sprites.size(); }
 };
 
 /// The squares in a row of the players' symbols sheet of a land
