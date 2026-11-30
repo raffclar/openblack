@@ -10,6 +10,7 @@
 #include "GameFilesDownload.h"
 
 #include <algorithm>
+#include <ranges>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -466,13 +467,13 @@ void GameFilesDownload::DropPack(size_t number)
 	auto& job = _packs[number];
 	--_running[static_cast<size_t>(job.lane)];
 	// The files go before the other jobs, in the order of the pack
-	for (auto at = job.items.rbegin(); at != job.items.rend(); ++at)
+	for (const auto itemNumber : std::views::reverse(job.items))
 	{
-		auto& item = _items[*at];
+		auto& item = _items[itemNumber];
 		if (!item.done)
 		{
 			item.pack.reset();
-			_queues[static_cast<size_t>(LaneOf(item.first->size))].push_front({.isPack = false, .number = *at});
+			_queues[static_cast<size_t>(LaneOf(item.first->size))].push_front({.isPack = false, .number = itemNumber});
 		}
 	}
 }

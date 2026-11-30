@@ -665,7 +665,7 @@ TEST(GameFilesDownload, LargeFilesComeAtTheSameTimeUpToTheLimit)
 	std::string files;
 	for (int number = 0; number < k_Files; ++number)
 	{
-		std::string text(static_cast<size_t>(GameFilesDownload::k_SmallFileBytes), static_cast<char>('a' + number));
+		const std::string text(static_cast<size_t>(GameFilesDownload::k_SmallFileBytes), static_cast<char>('a' + number));
 		f.site.files[HashOf(text)] = Bytes(text);
 		files += (number == 0 ? "" : ",") + std::string(R"("Data/big)") + std::to_string(number) + R"(.bin":{"size":)" +
 		         std::to_string(text.size()) + R"(,"sha256":")" + HashOf(text) + R"("})";
