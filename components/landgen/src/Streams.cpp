@@ -354,7 +354,9 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			{
 				const auto from = LinePoint(kept, i - 1, heights.side);
 				const auto to = LinePoint(kept, i, heights.side);
-				metres += std::hypot(to.x - from.x, to.z - from.z) * k_MetresPerCorner;
+				const float dx = to.x - from.x;
+				const float dz = to.z - from.z;
+				metres += std::sqrt((dx * dx) + (dz * dz)) * k_MetresPerCorner;
 				const float ground = drawnMetres(corners[i]);
 				lowest = std::min(lowest, ground);
 				rise = std::max(rise, ground - lowest);

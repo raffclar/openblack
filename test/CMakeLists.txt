@@ -2851,6 +2851,8 @@ openblack_setup_and_add_test(
   test_landgen_generator landgen/test_landgen_generator.cpp
 )
 target_link_libraries(test_landgen_generator PRIVATE landgen)
+openblack_setup_and_add_test(test_landgen_hash landgen/test_landgen_hash.cpp)
+target_link_libraries(test_landgen_hash PRIVATE landgen)
 openblack_setup_and_add_test(test_generated_land test_generated_land.cpp)
 target_link_libraries(test_generated_land PRIVATE landgen lnd)
 openblack_setup_and_add_test(test_landgen_dump landgen/test_landgen_dump.cpp)

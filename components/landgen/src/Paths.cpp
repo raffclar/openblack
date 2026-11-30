@@ -810,8 +810,11 @@ std::vector<Lantern> paths::PlaceLanterns(std::span<const Path> paths, std::span
 		{
 			continue;
 		}
-		// The distance in metres along the path to the next lantern
-		float next = spacingOf(kindAt(path.points.front().x, path.points.front().z)) * random.NextUnit();
+		// The distance in metres along the path to the next lantern. The share of the spacing takes its random number
+		// first, in a statement of its own, because compilers can calculate the two sides of a multiplication in
+		// different orders.
+		const float share = random.NextUnit();
+		float next = spacingOf(kindAt(path.points.front().x, path.points.front().z)) * share;
 		float along = 0.0f;
 		for (size_t i = 0; i + 1 < path.points.size() && lanterns.size() < settings.mostLanterns; ++i)
 		{
