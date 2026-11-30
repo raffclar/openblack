@@ -43,6 +43,22 @@ void Wrapped(std::string_view text)
 	ImGui::TextWrapped("%.*s", static_cast<int>(text.size()), text.data());
 }
 
+/// The start with no network when the site did not answer and the kept folder is complete
+Action PlayWithNoNetwork(const View& view, Action action)
+{
+	if (!view.flow.CanPlayWithNoNetwork())
+	{
+		return action;
+	}
+	ImGui::Spacing();
+	Wrapped("The folder holds all the game files. You can play now with no network.");
+	if (ImGui::Button("Play with no network"))
+	{
+		return Action::PlayWithNoNetwork;
+	}
+	return action;
+}
+
 /// The sign-in with the name and the password
 Action SignIn(const View& view, Fields& fields, bool sending)
 {
@@ -66,6 +82,7 @@ Action SignIn(const View& view, Fields& fields, bool sending)
 		action = Action::SignIn;
 	}
 	ImGui::EndDisabled();
+	action = PlayWithNoNetwork(view, action);
 	ImGui::Spacing();
 	ImGui::Separator();
 	Wrapped(online::first_start::k_OwnInstallText);
@@ -145,7 +162,7 @@ Action Failed(const View& view)
 	{
 		action = Action::ChangeFolder;
 	}
-	return action;
+	return PlayWithNoNetwork(view, action);
 }
 
 } // namespace

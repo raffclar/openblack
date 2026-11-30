@@ -48,6 +48,8 @@ enum class Action : uint8_t
 	SignInAgain,
 	/// Stop the download
 	Stop,
+	/// Start the game on the kept folder with no network
+	PlayWithNoNetwork,
 	/// Close the window and stop the game
 	Quit,
 };

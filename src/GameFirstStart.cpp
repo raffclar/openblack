@@ -110,7 +110,15 @@ std::optional<std::filesystem::path> Game::RunFirstStartWindow()
 	std::filesystem::path downloadFolder;
 	bool downloadRunning = false;
 
-	lobby.ResumeSession([&flow](auto&& result) { flow.SessionResumed(result.Ok()); });
+	lobby.ResumeSession(
+	    [&flow](auto&& result) { flow.SessionResumed(result.Ok(), !result.Ok() && rules::IsNoNetwork(result.error.kind)); });
+
+	// The window checks if the folder is complete at the start, when the folder changes and after each download. A
+	// download that does not end removes the mark of a complete folder. The check reads no bytes of the files.
+	const auto checkFolder = [&flow]() {
+		flow.FolderComplete(rules::FolderIsComplete(online::GameFilesStore(flow.GetFolder())));
+	};
+	checkFolder();
 
 	const auto stopDownload = [&]() {
 		if (download != nullptr && downloadRunning)
@@ -174,6 +182,7 @@ std::optional<std::filesystem::path> Game::RunFirstStartWindow()
 					SPDLOG_LOGGER_WARN(spdlog::get("game"), "The download of the game files stopped: failure {}",
 					                   static_cast<int>(download->GetFailure()));
 				}
+				checkFolder();
 				flow.DownloadEnded(end, download->GetRefusal(), rules::FailureText(download->GetFailure()));
 			}
 		}
@@ -201,7 +210,8 @@ std::optional<std::filesystem::path> Game::RunFirstStartWindow()
 			lobby.Login(
 			    std::string(TextOf(fields.name.data())), std::string(TextOf(fields.password.data())), [&flow](auto&& result) {
 				    flow.SignInDone(result.Ok(),
-				                    result.Ok() ? std::string() : std::string(rules::SignInFailureText(result.error.kind)));
+				                    result.Ok() ? std::string() : std::string(rules::SignInFailureText(result.error.kind)),
+				                    !result.Ok() && rules::IsNoNetwork(result.error.kind));
 			    });
 			// The window keeps the password no longer than it needs it
 			fields.password.fill('\0');
@@ -219,6 +229,7 @@ std::optional<std::filesystem::path> Game::RunFirstStartWindow()
 				// The next start uses the same folder with no question
 				settings.Keep({.gameFilesFolder = Utf8Of(flow.GetFolder())});
 				Fill(fields.folder, Utf8Of(flow.GetFolder()));
+				checkFolder();
 			}
 			break;
 		}
@@ -237,6 +248,12 @@ std::optional<std::filesystem::path> Game::RunFirstStartWindow()
 		case window::Action::Stop:
 			stopDownload();
 			flow.DownloadEnded(rules::DownloadEnd::Stopped, "", "");
+			checkFolder();
+			break;
+		case window::Action::PlayWithNoNetwork:
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The site did not answer: the game starts on the complete folder {}",
+			                   player_profiles::PathForLog(flow.GetFolder()));
+			flow.PlayWithNoNetwork();
 			break;
 		case window::Action::Quit:
 			flow.Quit();

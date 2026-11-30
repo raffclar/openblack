@@ -39,7 +39,8 @@ class GameFilesStoreInterface;
 ///    the bytes are there, the SHA-256 of the file must be the one of the list, and the file goes to its path.
 /// 4. The download sends at most k_SmallDownloads requests for small files and k_OtherDownloads requests for the other
 ///    files and the packs at the same time, in the order of the list. These are the numbers of the web page.
-/// 5. The download keeps the record of the checked files every few files and at the end.
+/// 5. The download keeps the record of the checked files every few files and at the end. At the end, the record also
+///    gets the mark that the folder is complete for the list.
 /// 6. A stop, or a start after a stop, continues: the files that were done stay, and a file that was in parts continues
 ///    from the last whole block, or from the last whole chunk.
 /// The download gets a file that fails its check again one time. A second failure ends the download. The calls and the
@@ -222,6 +223,10 @@ private:
 
 	lobby_api::GameFilesIndex _index;
 	lobby_api::GameFilesRecord _record;
+	/// The mark of the record when the folder holds all the files of a list, else none
+	std::optional<lobby_api::GameFilesComplete> _complete;
+	/// The SHA-256 of the text of the list
+	std::string _listSha256;
 	std::vector<Item> _items;
 	std::vector<PackJob> _packs;
 	std::array<std::deque<Job>, k_LaneCount> _queues;

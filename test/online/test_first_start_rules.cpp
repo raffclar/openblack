@@ -7,13 +7,19 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdint>
+
 #include <filesystem>
+#include <map>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 
 #include <gtest/gtest.h>
 
 #include "Online/FirstStartRules.h"
+#include "Online/GameFilesStoreInterface.h"
 
 using namespace openblack::online;
 using namespace openblack::online::first_start;
@@ -76,7 +82,7 @@ TEST(FirstStartRules, TheEndOfADownloadFollowsItsStateAndFailure)
 	EXPECT_EQ(DownloadEndOf(State::Failed, Failure::NoMark), DownloadEnd::NoAccess);
 	EXPECT_EQ(DownloadEndOf(State::Failed, Failure::Refused), DownloadEnd::Refused);
 	EXPECT_EQ(DownloadEndOf(State::Failed, Failure::SignedOut), DownloadEnd::SignedOut);
-	EXPECT_EQ(DownloadEndOf(State::Failed, Failure::Network), DownloadEnd::Failed);
+	EXPECT_EQ(DownloadEndOf(State::Failed, Failure::Network), DownloadEnd::NoNetwork);
 	EXPECT_EQ(DownloadEndOf(State::Failed, Failure::Check), DownloadEnd::Failed);
 	EXPECT_EQ(DownloadEndOf(State::Failed, Failure::Store), DownloadEnd::Failed);
 	EXPECT_FALSE(FailureText(Failure::Network).empty());
@@ -195,4 +201,148 @@ TEST(FirstStartRules, TheProgressShowsTheBytesAndTheFiles)
 	// A part of a megabyte counts as a whole megabyte in the total
 	EXPECT_EQ(ProgressText(Progress {.filesDone = 0, .filesTotal = 1, .bytesDone = 0, .bytesTotal = 1}),
 	          "0 MB of 1 MB, 0 of 1 files");
+}
+
+namespace
+{
+
+/// A folder that holds files of the given sizes and a record. It cannot get files.
+class FolderStore final: public GameFilesStoreInterface
+{
+public:
+	[[nodiscard]] std::optional<uint64_t> FileSize(std::string_view path) const override
+	{
+		const auto found = sizes.find(std::string(path));
+		return found == sizes.end() ? std::nullopt : std::optional<uint64_t>(found->second);
+	}
+	[[nodiscard]] std::optional<uint64_t> PartSize(std::string_view /*sha256*/) const override { return std::nullopt; }
+	bool WritePart(std::string_view /*sha256*/, uint64_t /*offset*/, std::span<const uint8_t> /*bytes*/) override
+	{
+		return false;
+	}
+	[[nodiscard]] std::optional<std::string> PartSha256(std::string_view /*sha256*/) const override { return std::nullopt; }
+	bool Place(std::string_view /*sha256*/, std::string_view /*path*/) override { return false; }
+	void DropPart(std::string_view /*sha256*/) override {}
+	[[nodiscard]] std::string LoadRecord() const override { return record; }
+	bool SaveRecord(std::string_view /*text*/) override { return false; }
+
+	std::map<std::string, uint64_t> sizes;
+	std::string record;
+};
+
+std::string Hex(char digit)
+{
+	// A braced list would make a string of two characters, not 64 digits
+	return std::string(64, digit); // NOLINT(modernize-return-braced-init-list)
+}
+
+} // namespace
+
+TEST(FirstStartRules, TheWindowReadsTheMarkOfACompleteFolder)
+{
+	FolderStore store;
+	EXPECT_FALSE(FolderIsComplete(store));
+	const openblack::lobby_api::GameFilesRecord record {{"Data/a.txt", Hex('a')}};
+	const openblack::lobby_api::GameFilesComplete complete {.listSha256 = Hex('9'), .sizes = {{"Data/a.txt", 3}}};
+	store.record = openblack::lobby_api::ToJson(record, complete);
+	EXPECT_FALSE(FolderIsComplete(store));
+	store.sizes["Data/a.txt"] = 3;
+	EXPECT_TRUE(FolderIsComplete(store));
+	// A record with no mark: the download did not end
+	store.record = openblack::lobby_api::ToJson(record, std::nullopt);
+	EXPECT_FALSE(FolderIsComplete(store));
+}
+
+TEST(FirstStartRules, OnlyAFailureOfTheNetworkIsNoNetwork)
+{
+	using openblack::ecs::systems::LobbyErrorKind;
+	EXPECT_TRUE(IsNoNetwork(LobbyErrorKind::Network));
+	EXPECT_TRUE(IsNoNetwork(LobbyErrorKind::Timeout));
+	EXPECT_TRUE(IsNoNetwork(LobbyErrorKind::Tls));
+	EXPECT_FALSE(IsNoNetwork(LobbyErrorKind::Refused));
+	EXPECT_FALSE(IsNoNetwork(LobbyErrorKind::NotLoggedIn));
+	EXPECT_FALSE(IsNoNetwork(LobbyErrorKind::ServerFault));
+	EXPECT_FALSE(IsNoNetwork(LobbyErrorKind::RateLimited));
+}
+
+TEST(FirstStartRules, ACompleteFolderPlaysWhenTheDownloadGetsNoAnswer)
+{
+	Flow flow("/games/game-files", true);
+	flow.FolderComplete(true);
+	flow.SessionResumed(true);
+	EXPECT_FALSE(flow.CanPlayWithNoNetwork());
+	flow.DownloadEnded(DownloadEnd::NoNetwork, "", FailureText(Failure::Network));
+	EXPECT_EQ(flow.GetStep(), Step::Failed);
+	EXPECT_EQ(flow.GetMessage(), FailureText(Failure::Network));
+	EXPECT_TRUE(flow.CanPlayWithNoNetwork());
+	flow.PlayWithNoNetwork();
+	EXPECT_EQ(flow.GetStep(), Step::Ready);
+	EXPECT_TRUE(flow.IsDone());
+	EXPECT_EQ(flow.GetFolder(), std::filesystem::path("/games/game-files"));
+}
+
+TEST(FirstStartRules, ACompleteFolderPlaysWhenTheSignInGetsNoAnswer)
+{
+	// The kept session did not get an answer
+	Flow resumed("/games/game-files", true);
+	resumed.FolderComplete(true);
+	resumed.SessionResumed(false, true);
+	EXPECT_EQ(resumed.GetStep(), Step::SignIn);
+	EXPECT_FALSE(resumed.GetMessage().empty());
+	EXPECT_TRUE(resumed.CanPlayWithNoNetwork());
+	// A new try of the sign-in hides the choice until the answer
+	resumed.SignInSent();
+	EXPECT_FALSE(resumed.CanPlayWithNoNetwork());
+	resumed.SignInDone(false, std::string(SignInFailureText(openblack::ecs::systems::LobbyErrorKind::Timeout)), true);
+	EXPECT_TRUE(resumed.CanPlayWithNoNetwork());
+	resumed.PlayWithNoNetwork();
+	EXPECT_EQ(resumed.GetStep(), Step::Ready);
+
+	// With no kept session and no network, the window shows no choice before a sign-in
+	Flow noSession("/games/game-files", true);
+	noSession.FolderComplete(true);
+	noSession.SessionResumed(false);
+	EXPECT_TRUE(noSession.GetMessage().empty());
+	EXPECT_FALSE(noSession.CanPlayWithNoNetwork());
+}
+
+TEST(FirstStartRules, NoPlayWithNoNetworkForAnIncompleteFolderOrAnotherFailure)
+{
+	// The folder is not complete
+	Flow incomplete("/games/game-files", true);
+	incomplete.FolderComplete(false);
+	incomplete.SessionResumed(true);
+	incomplete.DownloadEnded(DownloadEnd::NoNetwork, "", FailureText(Failure::Network));
+	EXPECT_FALSE(incomplete.CanPlayWithNoNetwork());
+	incomplete.PlayWithNoNetwork();
+	EXPECT_EQ(incomplete.GetStep(), Step::Failed);
+
+	// The folder is not kept: the player did not choose it
+	Flow notKept("/games/game-files", false);
+	notKept.FolderComplete(true);
+	notKept.SessionResumed(false, true);
+	EXPECT_FALSE(notKept.CanPlayWithNoNetwork());
+
+	// The site answered: a wrong password, a refusal or a failure of the folder
+	Flow answered("/games/game-files", true);
+	answered.FolderComplete(true);
+	answered.SessionResumed(false);
+	answered.SignInSent();
+	answered.SignInDone(false, "The name or the password is not correct.", false);
+	EXPECT_FALSE(answered.CanPlayWithNoNetwork());
+	answered.SignInSent();
+	answered.SignInDone(true, "");
+	answered.DownloadEnded(DownloadEnd::Failed, "", FailureText(Failure::Store));
+	EXPECT_FALSE(answered.CanPlayWithNoNetwork());
+	answered.Retry();
+	answered.DownloadEnded(DownloadEnd::Refused, "", "");
+	EXPECT_FALSE(answered.CanPlayWithNoNetwork());
+
+	// A try again hides the choice until the answer
+	Flow retry("/games/game-files", true);
+	retry.FolderComplete(true);
+	retry.SessionResumed(true);
+	retry.DownloadEnded(DownloadEnd::NoNetwork, "", FailureText(Failure::Network));
+	retry.Retry();
+	EXPECT_FALSE(retry.CanPlayWithNoNetwork());
 }

@@ -856,6 +856,7 @@ bool Game::Initialize() noexcept
 		if (!folder.has_value())
 		{
 			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The player closed the first-start window: the game stops");
+			_closedBeforeStart = true;
 			return false;
 		}
 		_gamePath = std::move(*folder);
