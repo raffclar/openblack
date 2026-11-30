@@ -37,6 +37,10 @@ textures directly and waits for them, so these keep the phase of their first rea
 
 --check makes the tiers again from the traces that the tiers file names, and fails when the file is not the same.
 
+record_trace.py records the traces of the runs in trace_runs.json, and its command tiers runs this script with them.
+Two traces of one land (the run with no input and the run with input) have the same scenario. The tiers file then
+gives one list of the files of both for that land.
+
 The service (bwgame-service) keeps a copy of the tiers file (scripts/asset_tiers.json). Its install puts the small
 files of each phase in the same packs, in the order of the game. After a change of the tiers file, run
 scripts/sync_asset_tiers.py --page <this file> in the service. It copies the file and raises the install format of the

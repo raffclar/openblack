@@ -800,6 +800,11 @@ if (Python3_Interpreter_FOUND)
     NAME test_web_asset_tiers
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/web-asset-tiers/test_make_tiers.py
   )
+  # The tool that records the traces of the web game, and the check of its list of runs
+  add_test(
+    NAME test_web_asset_trace_runs
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/web-asset-tiers/test_record_trace.py
+  )
 endif ()
 # The tests talking over loopback sockets with threads of their own take turns, so that on a machine busy with a
 # parallel ctest they don't also crowd each other
