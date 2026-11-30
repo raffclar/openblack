@@ -16,6 +16,7 @@
 #include <chrono>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -275,8 +276,13 @@ std::pair<float, float> openblack::landgen::TempleAltitudes(const Grid<float>& h
 	return lowest <= highest ? std::pair {lowest, highest} : std::pair {leastShare, mostShare};
 }
 
-void openblack::landgen::FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings,
-                                          std::span<const uint8_t> fixed)
+namespace
+{
+/// Calls change(corner, height) with the new height of each corner that FlattenStartArea changes. The new height of a
+/// corner comes only from its old height, so the caller can write it at once.
+template <typename Change>
+void FlattenCorners(const Grid<float>& heights, const StartArea& start, const StartSettings& settings,
+                    std::span<const uint8_t> fixed, Change change)
 {
 	const auto cx = static_cast<int>(start.x);
 	const auto cz = static_cast<int>(start.z);
@@ -310,10 +316,59 @@ void openblack::landgen::FlattenStartArea(Grid<float>& heights, const StartArea&
 			}
 			const float distance = std::sqrt(static_cast<float>((dx * dx) + (dz * dz)));
 			const float weight = noise::SmoothStep(settings.blendRadius, settings.flatRadius, distance);
-			auto& height = heights.At(cx + dx, cz + dz);
-			height += (level - height) * weight;
+			const float height = heights.At(cx + dx, cz + dz);
+			change(heights.Index(cx + dx, cz + dz), height + ((level - height) * weight));
 		}
 	}
+}
+} // namespace
+
+void openblack::landgen::FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings,
+                                          std::span<const uint8_t> fixed)
+{
+	FlattenCorners(heights, start, settings, fixed,
+	               [&heights](size_t corner, float height) { heights.values[corner] = height; });
+}
+
+openblack::landgen::TempleShareCount::TempleShareCount(const Grid<float>& heights, const HeightCurve& curve, float seaLevel)
+    : _curve(curve)
+    , _seaUnits(WholeUnitsOfHeight(seaLevel, curve))
+    , _lowerThan(static_cast<size_t>(k_MostUnits) + 2, 0)
+{
+	// The count of the dry corners at each unit, then the count of the dry corners below each unit
+	for (const float height : heights.values)
+	{
+		if (const auto units = WholeUnitsOfHeight(height, curve); units > _seaUnits)
+		{
+			++_lowerThan[units + 1u];
+			++_dry;
+		}
+	}
+	std::partial_sum(_lowerThan.begin(), _lowerThan.end(), _lowerThan.begin());
+}
+
+float openblack::landgen::TempleShareCount::ShareAfterFlatten(const Grid<float>& heights, const StartArea& start,
+                                                              const StartSettings& settings,
+                                                              std::span<const uint8_t> fixed) const
+{
+	const auto temple = WholeUnitsOfHeight(
+	    players::LevelOf(heights, static_cast<int>(start.x), static_cast<int>(start.z), static_cast<int>(settings.flatRadius)),
+	    _curve);
+	auto lower = static_cast<int64_t>(_lowerThan[temple]);
+	auto dry = static_cast<int64_t>(_dry);
+	// Each changed corner leaves its old count and joins its new count
+	const auto add = [&](float height, int64_t sign) {
+		if (const auto units = WholeUnitsOfHeight(height, _curve); units > _seaUnits)
+		{
+			dry += sign;
+			lower += units < temple ? sign : 0;
+		}
+	};
+	FlattenCorners(heights, start, settings, fixed, [&](size_t corner, float height) {
+		add(heights.values[corner], -1);
+		add(height, 1);
+	});
+	return dry > 0 ? static_cast<float>(lower) / static_cast<float>(dry) : 0.0f;
 }
 
 Grid<openblack::lnd::LNDCell> openblack::landgen::MakeCells(const Grid<uint8_t>& altitudes, const Grid<uint8_t>& luminosity,
@@ -1400,15 +1455,18 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	{
 		std::pair<float, float> altitudes;
 		std::pair<float, float> sea;
+		std::optional<players::ShareRange> share;
 	};
 	const auto seaOf = [](const TempleGround& temple) {
 		return std::pair {temple.nearestSeaMetres / k_MetresPerCorner, temple.farthestSeaMetres / k_MetresPerCorner};
 	};
 	const std::array<TempleBand, 3> templeBands {
 	    TempleBand {.altitudes = TempleAltitudes(heights, land.heightCurve, terrain::k_SeaLevel, firstTemple),
-	                .sea = seaOf(firstTemple)},
+	                .sea = seaOf(firstTemple),
+	                .share = firstTemple.share},
 	    TempleBand {.altitudes = TempleAltitudes(heights, land.heightCurve, terrain::k_SeaLevel, eachTemple),
-	                .sea = seaOf(eachTemple)},
+	                .sea = seaOf(eachTemple),
+	                .share = eachTemple.share},
 	    TempleBand {.altitudes = std::pair {std::nextafter(terrain::k_SeaLevel, k_TopAltitude), k_TopAltitude},
 	                .sea = seaOf(eachTemple)}};
 	const auto useBand = [&startSettings](const TempleBand& band) {
@@ -1483,11 +1541,27 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		flat.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 	};
 	const Grid<uint8_t> noRivers(side, 0);
-	auto rankedAreas = RankStartAreas(heights, startSea, riverDistance, startSettings);
+	// The altitudes of a band come from the share of the land before the start becomes flat. On a land for one player, the
+	// share of a place also gets a count on the land after the flat start, as the measure of the lands of the story
+	// counts it. The flat ground of the start and the corners in the unit of the temple are not lower, so a place near the
+	// lowest altitude of the band can have a share below the range.
+	const TempleShareCount shareCount(heights, land.heightCurve, terrain::k_SeaLevel);
+	const auto rankBand = [&](const TempleBand& band) {
+		auto areas = RankStartAreas(heights, startSea, riverDistance, startSettings);
+		if (playerCount <= 1 && band.share.has_value())
+		{
+			std::erase_if(areas, [&](const StartArea& area) {
+				const float share = shareCount.ShareAfterFlatten(heights, area, startSettings, riverCorners.values);
+				return share < band.share->least || share > band.share->most;
+			});
+		}
+		return areas;
+	};
+	auto rankedAreas = rankBand(templeBands.front());
 	for (size_t band = 1; band < templeBands.size() && rankedAreas.empty(); ++band)
 	{
 		useBand(templeBands.at(band));
-		rankedAreas = RankStartAreas(heights, startSea, riverDistance, startSettings);
+		rankedAreas = rankBand(templeBands.at(band));
 	}
 	land.start = rankedAreas.empty() ? FindStartArea(heights, startSea, riverDistance, startSettings) : rankedAreas.front();
 	const Shaped shaped {.settings = settings,

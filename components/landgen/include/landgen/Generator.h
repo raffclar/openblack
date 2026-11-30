@@ -202,6 +202,29 @@ struct StartSettings
 void FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings,
                       std::span<const uint8_t> fixed = {});
 
+/// Counts the share of the dry land that is lower than the temple of a start, as the measure of the lands of the story
+/// counts it: on the land after the start area becomes flat, in the whole height units that the game draws. A corner is
+/// lower only when it has fewer units than the temple. Thus the flat ground of the start and the corners in the unit of
+/// the temple are not lower.
+class TempleShareCount
+{
+public:
+	/// Counts the units of `heights`. A corner above seaLevel is dry land.
+	TempleShareCount(const Grid<float>& heights, const HeightCurve& curve, float seaLevel);
+
+	/// The share after FlattenStartArea flattens the start with the same arguments. `heights` must be the heights that
+	/// the constructor counted.
+	[[nodiscard]] float ShareAfterFlatten(const Grid<float>& heights, const StartArea& start, const StartSettings& settings,
+	                                      std::span<const uint8_t> fixed = {}) const;
+
+private:
+	HeightCurve _curve;
+	uint16_t _seaUnits;
+	/// The count of the dry corners with fewer units than each unit
+	std::vector<uint32_t> _lowerThan;
+	uint32_t _dry {0};
+};
+
 /// The time that a stage of the generator took
 struct StageTime
 {
