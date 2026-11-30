@@ -699,3 +699,56 @@ TEST(LandgenRoadBed, ALowCliffNextToThePathGetsABankOfTheFixedSlope)
 	const auto kept = Grade(BedOf(std::span(&path, 1), highGround, settings), highGround, settings);
 	EXPECT_EQ(kept.At(x, middle + 3), 160.0f);
 }
+
+TEST(LandgenRoadBed, AFillAcrossAValleyKeepsTheWayOfTheWaterOpen)
+{
+	// A valley along x falls to the edge at x = 0. A fill across the valley at x = 20 holds the water behind it.
+	Grid<float> before(k_Side, 0.0f);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			before.At(x, z) = 20.0f + static_cast<float>(x) * 0.2f + std::fabs(static_cast<float>(z - 24)) * 2.0f;
+		}
+	}
+	EXPECT_TRUE(roads::Dams(before, before).empty());
+	auto after = before;
+	for (int z = 20; z <= 28; ++z)
+	{
+		after.At(20, z) = 40.0f;
+	}
+	const auto dams = roads::Dams(before, after);
+	ASSERT_FALSE(dams.empty());
+	// The corners are on the fill, and the floor of the valley is one of them
+	EXPECT_TRUE(std::ranges::all_of(dams, [&](size_t corner) { return before.XOf(corner) == 20; }));
+	EXPECT_TRUE(std::ranges::any_of(dams, [&](size_t corner) { return before.ZOf(corner) == 24; }));
+	// With those corners at the land, the fill holds no water
+	for (const auto corner : dams)
+	{
+		after.values[corner] = before.values[corner];
+	}
+	EXPECT_TRUE(roads::Dams(before, after).empty());
+}
+
+TEST(LandgenRoadBed, ACutThatMakesAHollowKeepsTheLand)
+{
+	// A slope that falls to the edge at x = 0. A cut makes a hollow in the middle of it.
+	Grid<float> before(k_Side, 0.0f);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			before.At(x, z) = 20.0f + static_cast<float>(x);
+		}
+	}
+	auto after = before;
+	for (int x = 22; x <= 26; ++x)
+	{
+		for (int z = 22; z <= 26; ++z)
+		{
+			after.At(x, z) = 10.0f;
+		}
+	}
+	const auto dams = roads::Dams(before, after);
+	EXPECT_EQ(dams.size(), 25u);
+}

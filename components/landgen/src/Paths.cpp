@@ -12,10 +12,12 @@
 #include <cmath>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <limits>
 #include <queue>
 #include <tuple>
+#include <utility>
 
 #include "landgen/Noise.h"
 #include "landgen/Random.h"
@@ -31,15 +33,167 @@ constexpr float k_MetresPerCorner = 10.0f;
 constexpr float k_DrawStep = 0.25f;
 
 /// The metres of each corner, the wander noise of each corner from 0 to 1, the slope of the land at each corner on each
-/// axis (the rise over the run), and the steep corners near the water
+/// axis (the rise over the run), the walk map of the game, and the corners near a cell that the walk map avoids
 struct Costs
 {
 	Grid<float> metres;
 	Grid<float> wander;
 	Grid<float> slopeX;
 	Grid<float> slopeZ;
-	Grid<uint8_t> steepShore;
+	Grid<WalkCell> walk;
+	Grid<uint8_t> nearAvoided;
 };
+
+/// The cell holds water, from the grid of wet cells, or else from the water at its four corners
+bool HoldsWater(const Ground& ground, int x, int z)
+{
+	if (ground.wetCells != nullptr)
+	{
+		return ground.wetCells->At(x, z) != 0;
+	}
+	const int side = ground.water.side;
+	const int x1 = std::min(x + 1, side - 1);
+	const int z1 = std::min(z + 1, side - 1);
+	return ground.water.At(x, z) != 0 || ground.water.At(x1, z) != 0 || ground.water.At(x, z1) != 0 ||
+	       ground.water.At(x1, z1) != 0;
+}
+
+/// The walk map of the ground, from the metres of each corner. The steps of the work: a blocked cell, an open cell that
+/// the walk did not get to yet, an open cell that waits in the walk, and a blocked cell next to the land of the walk.
+Grid<WalkCell> WalkMapOf(const Ground& ground, const Grid<float>& metres, const Settings& settings)
+{
+	constexpr uint8_t k_Blocked = 1;
+	constexpr uint8_t k_Open = 4;
+	constexpr uint8_t k_Waits = 3;
+	constexpr uint8_t k_BlockedNextToLand = 5;
+	constexpr std::array<Step, 4> k_WalkSteps {{{-1, 0}, {0, -1}, {1, 0}, {0, 1}}};
+	const int side = metres.side;
+	Grid<uint8_t> cells(side, k_Open);
+	const auto corner = [side](int value) { return std::min(value, side - 1); };
+	struct Cell
+	{
+		int x;
+		int z;
+	};
+	Cell seed {.x = 0, .z = 0};
+	for (int z = 0; z < side; ++z)
+	{
+		// The length of the row of open cells before this cell. The row ends at a blocked cell, not at the edge.
+		int open = 0;
+		for (int x = 0; x < side; ++x)
+		{
+			const std::array<std::pair<int, int>, 4> corners {
+			    {{x, z}, {x, corner(z + 1)}, {corner(x + 1), z}, {corner(x + 1), corner(z + 1)}}};
+			float highest = std::numeric_limits<float>::lowest();
+			float lowest = std::numeric_limits<float>::max();
+			bool deep = true;
+			for (const auto& [cx, cz] : corners)
+			{
+				highest = std::max(highest, metres.At(cx, cz));
+				lowest = std::min(lowest, metres.At(cx, cz));
+				deep = deep && std::floor(ground.heights.At(cx, cz) + 0.5f) <= 0.0f;
+			}
+			if (highest - lowest > settings.steepestCellRise || deep)
+			{
+				cells.At(x, z) = k_Blocked;
+				if (open > 0)
+				{
+					seed = {.x = x - 1, .z = z};
+				}
+				open = 0;
+				continue;
+			}
+			++open;
+		}
+	}
+	Grid<WalkCell> walk(side, WalkCell::OutOfReach);
+	if (cells.At(seed.x, seed.z) != k_Open)
+	{
+		// With no walk, the map keeps its blocked cells as avoided
+		for (size_t i = 0; i < cells.values.size(); ++i)
+		{
+			walk.values[i] = cells.values[i] == k_Blocked ? WalkCell::Avoided : WalkCell::OutOfReach;
+		}
+		return walk;
+	}
+	std::vector<Cell> waiting {seed};
+	cells.At(seed.x, seed.z) = k_Waits;
+	while (!waiting.empty())
+	{
+		const auto here = waiting.back();
+		waiting.pop_back();
+		for (const auto& step : k_WalkSteps)
+		{
+			const int x = here.x + step.dx;
+			const int z = here.z + step.dz;
+			if (!cells.Contains(x, z))
+			{
+				continue;
+			}
+			auto& value = cells.At(x, z);
+			if (value == k_Blocked)
+			{
+				value = k_BlockedNextToLand;
+			}
+			else if (value == k_Open)
+			{
+				value = k_Waits;
+				waiting.push_back({.x = x, .z = z});
+			}
+		}
+		walk.At(here.x, here.z) = HoldsWater(ground, here.x, here.z) ? WalkCell::Water : WalkCell::Land;
+	}
+	for (size_t i = 0; i < cells.values.size(); ++i)
+	{
+		if (cells.values[i] == k_BlockedNextToLand)
+		{
+			walk.values[i] = WalkCell::Avoided;
+		}
+	}
+	return walk;
+}
+
+/// The cells of the walk map that a way keeps away from: all the avoided cells, as the footpath planner of the game has
+/// them, or only the cells that hold water
+enum class Avoid : uint8_t
+{
+	All,
+	Water,
+};
+
+bool IsAvoided(WalkCell cell, Avoid avoid)
+{
+	return cell == WalkCell::Water || (avoid == Avoid::All && cell == WalkCell::Avoided);
+}
+
+/// The point (in corners) is in the circle of a cell that the walk map avoids. A circle that holds one of the two ends
+/// does not count.
+bool InAvoidedCircle(const Grid<WalkCell>& walk, float x, float z, float radius, Point from, Point to, Avoid avoid)
+{
+	const float radiusSquared = radius * radius;
+	const auto inside = [radiusSquared](float ax, float az, float bx, float bz) {
+		return ((ax - bx) * (ax - bx)) + ((az - bz) * (az - bz)) < radiusSquared;
+	};
+	const auto first = [radius](float value) { return static_cast<int>(std::floor(value - 0.5f - radius)); };
+	const auto last = [radius](float value) { return static_cast<int>(std::ceil(value - 0.5f + radius)); };
+	for (int cx = first(x); cx <= last(x); ++cx)
+	{
+		for (int cz = first(z); cz <= last(z); ++cz)
+		{
+			if (!walk.Contains(cx, cz) || !IsAvoided(walk.At(cx, cz), avoid))
+			{
+				continue;
+			}
+			const float mx = static_cast<float>(cx) + 0.5f;
+			const float mz = static_cast<float>(cz) + 0.5f;
+			if (inside(mx, mz, x, z) && !inside(mx, mz, from.x, from.z) && !inside(mx, mz, to.x, to.z))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
 
 Costs CostsOf(const Ground& ground, uint64_t seed, const Settings& settings)
 {
@@ -48,7 +202,8 @@ Costs CostsOf(const Ground& ground, uint64_t seed, const Settings& settings)
 	             .wander = Grid<float>(side, 0.0f),
 	             .slopeX = Grid<float>(side, 0.0f),
 	             .slopeZ = Grid<float>(side, 0.0f),
-	             .steepShore = Grid<uint8_t>(side, 0)};
+	             .walk = {},
+	             .nearAvoided = Grid<uint8_t>(side, 0)};
 	const auto wanderSeed = StageSeed(seed, Stage::PathWander);
 	for (int x = 0; x < side; ++x)
 	{
@@ -73,34 +228,18 @@ Costs CostsOf(const Ground& ground, uint64_t seed, const Settings& settings)
 			costs.slopeZ.At(x, z) = along(x, std::max(z - 1, 0), x, std::min(z + 1, side - 1));
 		}
 	}
-	// Find each corner near the water that is steeper than the shore slope. The footpaths of the story lands near the water
-	// are on level ground.
-	if (settings.shoreCost > 0.0f)
+	// The corners in the circle of a cell that the walk map avoids, as the footpath planner of the game has them
+	costs.walk = WalkMapOf(ground, costs.metres, settings);
+	const float radius = settings.avoidRadius / k_MetresPerCorner;
+	const Point nowhere {.x = -1.0e6f, .z = -1.0e6f};
+	for (int x = 0; x < side; ++x)
 	{
-		const int reach = static_cast<int>(std::ceil(settings.shoreReach));
-		const float reachSquared = settings.shoreReach * settings.shoreReach;
-		const float steepSquared = settings.shoreSlope * settings.shoreSlope;
-		for (int x = 0; x < side; ++x)
+		for (int z = 0; z < side; ++z)
 		{
-			for (int z = 0; z < side; ++z)
-			{
-				const float sx = costs.slopeX.At(x, z);
-				const float sz = costs.slopeZ.At(x, z);
-				if (ground.water.At(x, z) != 0 || (sx * sx) + (sz * sz) <= steepSquared)
-				{
-					continue;
-				}
-				bool near = false;
-				for (int dx = -reach; dx <= reach && !near; ++dx)
-				{
-					for (int dz = -reach; dz <= reach && !near; ++dz)
-					{
-						near = ground.water.Contains(x + dx, z + dz) && ground.water.At(x + dx, z + dz) != 0 &&
-						       static_cast<float>((dx * dx) + (dz * dz)) <= reachSquared;
-					}
-				}
-				costs.steepShore.At(x, z) = near ? 1 : 0;
-			}
+			costs.nearAvoided.At(x, z) =
+			    InAvoidedCircle(costs.walk, static_cast<float>(x), static_cast<float>(z), radius, nowhere, nowhere, Avoid::All)
+			        ? 1
+			        : 0;
 		}
 	}
 	return costs;
@@ -124,7 +263,7 @@ int Rounded(float value)
 }
 
 std::optional<std::vector<Point>> Search(const Ground& ground, const Costs& costs, const Grid<uint8_t>& laid, Point from,
-                                         Point to, const Settings& settings)
+                                         Point to, const Settings& settings, Avoid avoid)
 {
 	const auto& grid = ground.heights;
 	const int side = grid.side;
@@ -177,6 +316,13 @@ std::optional<std::vector<Point>> Search(const Ground& ground, const Costs& cost
 			{
 				continue;
 			}
+			// No step goes into the circle of a cell that the walk map avoids, but a circle that holds an end does not count
+			if (costs.nearAvoided.values[next] != 0 &&
+			    InAvoidedCircle(costs.walk, static_cast<float>(nx), static_cast<float>(nz),
+			                    settings.avoidRadius / k_MetresPerCorner, from, to, avoid))
+			{
+				continue;
+			}
 			const float length = k_NeighbourDistances[n];
 			const float slope = std::abs(costs.metres.values[next] - costs.metres.values[here]) / (length * k_MetresPerCorner);
 			if (slope > settings.steepest)
@@ -194,10 +340,6 @@ std::optional<std::vector<Point>> Search(const Ground& ground, const Costs& cost
 			if (ground.rivers.values[next] != 0)
 			{
 				step += settings.riverCost;
-			}
-			if (costs.steepShore.values[next] != 0)
-			{
-				step += settings.shoreCost;
 			}
 			if (laid.values[next] != 0)
 			{
@@ -223,6 +365,20 @@ std::optional<std::vector<Point>> Search(const Ground& ground, const Costs& cost
 		way.push_back({.x = static_cast<float>(grid.XOf(at)), .z = static_cast<float>(grid.ZOf(at))});
 	}
 	std::ranges::reverse(way);
+	return way;
+}
+
+/// The way of least cost that keeps away from all the cells that the walk map avoids. The ground of a generated land is
+/// often steeper than the ground of a story land. Where the cells that are too steep close every way, the way keeps away
+/// only from the cells that hold water, and the costs of the slopes keep it off the steep ground.
+std::optional<std::vector<Point>> SearchByTheRule(const Ground& ground, const Costs& costs, const Grid<uint8_t>& laid,
+                                                  Point from, Point to, const Settings& settings)
+{
+	auto way = Search(ground, costs, laid, from, to, settings, Avoid::All);
+	if (!way.has_value())
+	{
+		way = Search(ground, costs, laid, from, to, settings, Avoid::Water);
+	}
 	return way;
 }
 
@@ -362,6 +518,16 @@ std::vector<Link> paths::ChainLinks(std::span<const Place> places)
 	return links;
 }
 
+Grid<WalkCell> paths::WalkMap(const Ground& ground, const Settings& settings)
+{
+	Grid<float> metres(ground.heights.side, 0.0f);
+	for (size_t i = 0; i < metres.values.size(); ++i)
+	{
+		metres.values[i] = ground.curve.MetresOf(ground.heights.values[i]);
+	}
+	return WalkMapOf(ground, metres, settings);
+}
+
 Grid<uint32_t> paths::Parts(const Ground& ground, const Settings& settings)
 {
 	return PartsOf(ground, CostsOf(ground, 0, settings), settings);
@@ -370,7 +536,7 @@ Grid<uint32_t> paths::Parts(const Ground& ground, const Settings& settings)
 std::optional<std::vector<Point>> paths::FindWay(const Ground& ground, const Grid<uint8_t>& laid, Point from, Point to,
                                                  uint64_t seed, const Settings& settings)
 {
-	return Search(ground, CostsOf(ground, seed, settings), laid, from, to, settings);
+	return SearchByTheRule(ground, CostsOf(ground, seed, settings), laid, from, to, settings);
 }
 
 std::vector<Point> paths::Smooth(std::span<const Point> points, int passes)
@@ -493,7 +659,7 @@ std::vector<Path> paths::Lay(const Ground& ground, std::span<const Place> places
 		const auto search = [&](uint32_t start) {
 			const auto& from = places[start];
 			const auto& to = places[link.to];
-			return Search(ground, costs, laid, {.x = from.x, .z = from.z}, {.x = to.x, .z = to.z}, settings);
+			return SearchByTheRule(ground, costs, laid, {.x = from.x, .z = from.z}, {.x = to.x, .z = to.z}, settings);
 		};
 		auto found = link;
 		auto way = search(link.from);
