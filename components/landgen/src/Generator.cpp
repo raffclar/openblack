@@ -1307,7 +1307,9 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	climateSettings.wind =
 	    settings.wind.value_or(static_cast<climate::Wind>(Random(StageSeed(seed, Stage::Wind)).NextBelow(8)));
 	const auto seaNow = Mask(side, [&altitudes](size_t i) { return altitudes.values[i] <= k_SeaLevelAltitude; });
-	const auto water = Mask(side, [&](size_t i) { return seaNow.values[i] != 0 || riverCorners.values[i] != 0; });
+	// The sea, the rivers and the lakes above the sea make the land near them wet
+	const auto water = Mask(
+	    side, [&](size_t i) { return seaNow.values[i] != 0 || riverCorners.values[i] != 0 || lakeLevels.values[i] >= 0.0f; });
 	const auto temperature = climate::Temperature(heights, seed, climateSettings, &cache.climate);
 	// The height units that the game draws, which the rules of the trees use. The mountains and the cold of the biomes
 	// come from them, so that the alpine and nordic stands start on ground where their kinds of tree grow.

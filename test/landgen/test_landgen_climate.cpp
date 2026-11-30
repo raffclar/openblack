@@ -100,6 +100,23 @@ TEST(LandgenClimate, TheLandBehindTheMountainsIsDry)
 	EXPECT_GT(eastMoisture.At(37, 32), eastMoisture.At(13, 32));
 }
 
+TEST(LandgenClimate, TheLandNearWaterIsWet)
+{
+	// Flat land with one small pond, and the wind from the west. Along one line of x the air brings the same rain, so
+	// only the distance to the pond changes the moisture.
+	const auto heights = MakeGrid<float>(160, [](int /*x*/, int /*z*/) { return 20.0f; });
+	const auto water = MakeGrid<uint8_t>(160, [](int x, int z) { return static_cast<uint8_t>(x == 40 && z == 40 ? 1 : 0); });
+	climate::Settings settings;
+	settings.wind = climate::Wind::West;
+	settings.variation = 0.0f;
+	const auto moisture = climate::Moisture(heights, water, 1, settings);
+	EXPECT_GT(moisture.At(40, 48), moisture.At(40, 150));
+	// Farther than three times the reach of the water, the pond gives no moisture
+	const auto dry = climate::Moisture(heights, Grid<uint8_t>(160, 0), 1, settings);
+	EXPECT_FLOAT_EQ(moisture.At(40, 150), dry.At(40, 150));
+	EXPECT_GT(moisture.At(40, 48), dry.At(40, 48));
+}
+
 TEST(LandgenBiomes, EachRuleGivesItsBiome)
 {
 	const biomes::Thresholds thresholds;
