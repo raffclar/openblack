@@ -57,6 +57,25 @@ void MultiplayerFrontEnd::ShowLobbyNotice(std::u16string text)
 	Show(Message::LobbyNotice);
 }
 
+void MultiplayerFrontEnd::ShowVersionBox(const lobby_screens::VersionNeed& need)
+{
+	const auto text = lobby_screens::VersionRefusalText(ClientKind(), need);
+	if (ClientKind() == lobby_api::ClientKind::Browser)
+	{
+		ShowLobbyNotice(ToUtf16(text));
+		return;
+	}
+	ShowDownloadQuestion(lobby_screens::DownloadQuestionText(text), need.download);
+}
+
+void MultiplayerFrontEnd::ShowDownloadQuestion(std::string text, std::string_view page)
+{
+	_lobbyMessageText = ToUtf16(text);
+	_downloadPage = screens::DownloadPageOf(page, _settings.downloadPage);
+	_lobbyQuestion = LobbyQuestionKind::OpenDownload;
+	Show(Message::LobbyQuestion);
+}
+
 void MultiplayerFrontEnd::ShowLobbyProblem(const LobbyError& error)
 {
 	const auto problem = screens::ProblemOf(error, ClientKind(), OwnBuild());
@@ -64,6 +83,9 @@ void MultiplayerFrontEnd::ShowLobbyProblem(const LobbyError& error)
 	{
 	case screens::ProblemBox::Notice:
 		ShowLobbyNotice(ToUtf16(problem.text));
+		break;
+	case screens::ProblemBox::AskDownload:
+		ShowDownloadQuestion(problem.text, problem.page);
 		break;
 	case screens::ProblemBox::AskPassword:
 		_lobbyMessageText = ToUtf16(problem.text);
@@ -696,6 +718,12 @@ void MultiplayerFrontEnd::AnswerLobbyMessage(Message message, Answer answer)
 	case LobbyQuestionKind::Ban:
 		_services.lobbyRoom->Kick(_questionAccount, question == LobbyQuestionKind::Ban, LobbyDoneCallback());
 		break;
+	case LobbyQuestionKind::OpenDownload:
+		if (_services.openPage && !_downloadPage.empty())
+		{
+			_services.openPage(_downloadPage);
+		}
+		break;
 	case LobbyQuestionKind::None:
 		break;
 	}
@@ -800,7 +828,7 @@ void MultiplayerFrontEnd::FollowServerVersion(const online::lobby::LobbyRoom& ro
 	{
 		return;
 	}
-	ShowLobbyNotice(ToUtf16(screens::VersionRefusalText(ClientKind(), {.own = OwnBuild(), .needed = needed, .download = {}})));
+	ShowVersionBox({.own = OwnBuild(), .needed = needed, .download = {}});
 }
 
 void MultiplayerFrontEnd::FollowLobbyNotices(const online::lobby::LobbyRoom* room)

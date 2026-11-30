@@ -304,6 +304,7 @@ Game::Game(Arguments&& args) noexcept
     , _startTestbed(args.startTestbed || args.startGodsRingMap || args.scenario.has_value() ||
                     args.startGeneratedLand.has_value())
     , _startGodsRingMap(args.startGodsRingMap)
+    , _leaveSlotsEmpty(args.leaveSlotsEmpty)
     , _startGeneratedLand(args.startGeneratedLand)
     , _scenarioRequest(args.scenario)
     , _inspectPort(args.inspectPort)
@@ -384,6 +385,19 @@ Game::Game(Arguments&& args) noexcept
 	config.stageTimes = args.stageTimes;
 	config.warmUpFirstFrame = args.warmUpFirstFrame;
 	config.parallelDrawEncode = args.parallelDrawEncode;
+	if (args.instanceWalk == "full")
+	{
+		config.instanceWalk = InstanceWalkMode::Full;
+	}
+	else if (args.instanceWalk == "check")
+	{
+		config.instanceWalk = InstanceWalkMode::Check;
+	}
+	else if (args.instanceWalk != "kept")
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The instance walk \"{}\" is not known: the game keeps the walk",
+		                   args.instanceWalk);
+	}
 	config.lobbyOrigin = args.lobbyOrigin;
 	config.lobbyTestAuthorities = args.lobbyTestAuthorities;
 	config.useInternetWeather = args.useInternetWeather;
@@ -1003,6 +1017,10 @@ Game::RunStart Game::StartRun() noexcept
 	if (_networkGame || _networkJoin.has_value())
 	{
 		simulation::PrepareNetworkLand(Locator::rng::value().GetRunSeed());
+	}
+	if (_leaveSlotsEmpty)
+	{
+		Locator::landSystem::value().SetLeaveSlotsEmpty(true);
 	}
 	if (_startGodsRingMap)
 	{

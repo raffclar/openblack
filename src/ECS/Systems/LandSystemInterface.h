@@ -222,6 +222,9 @@ public:
 	/// Tools only (the AI soak): every god with a citadel is a computer god when the land loads, also the god of this
 	/// computer. The slots fill then, and no human joins.
 	virtual void SetAllComputerGods(bool allComputer) = 0;
+	/// Tools only (--no-computer-gods): on this computer alone, the god slots that no player holds stay empty when the
+	/// land loads. A network session ignores it.
+	virtual void SetLeaveSlotsEmpty(bool leaveEmpty) = 0;
 	/// Starts the scripts of the challenge: the script machine reads the challenge file, and the story starts if asked.
 	/// Gives false when the challenge file is not there.
 	virtual bool StartChallengeScripts(bool startStory) = 0;

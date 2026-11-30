@@ -83,6 +83,21 @@ std::optional<map_coords::MapCoords> computer_world::CoordsOfThing(entt::entity 
 	return map_coords::FromWorld(Locator::terrainSystem::value(), transform->position);
 }
 
+std::optional<map_coords::MapCoords> computer_world::FlatCoordsOfThing(entt::entity thing)
+{
+	auto& registry = Entities();
+	if (thing == entt::null || !registry.Valid(thing) || !Locator::terrainSystem::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto* transform = registry.TryGet<const Transform>(thing);
+	if (transform == nullptr)
+	{
+		return std::nullopt;
+	}
+	return map_coords::FromMetres({transform->position.x, transform->position.z});
+}
+
 MagicType computer_world::PlainType(SpellSeedType seed)
 {
 	if (!Locator::infoConstants::has_value() || seed == SpellSeedType::None)

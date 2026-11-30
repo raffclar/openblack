@@ -372,6 +372,7 @@ inline constexpr std::array k_DeveloperOptions {
     DeveloperOption {.name = "start-level", .shortName = 's', .takesValue = true},
     DeveloperOption {.name = "testbed"},
     DeveloperOption {.name = "gods-ring-map"},
+    DeveloperOption {.name = "no-computer-gods"},
     DeveloperOption {.name = "ui-scale", .shortName = 'u', .takesValue = true},
     DeveloperOption {.name = "screenshot-frame", .takesValue = true},
     DeveloperOption {.name = "screenshot-path", .takesValue = true},
@@ -554,6 +555,34 @@ struct SoakTools
 	[[nodiscard]] constexpr bool Any() const noexcept { return allComputerGods || aiSeed.has_value(); }
 	[[nodiscard]] constexpr bool operator==(const SoakTools&) const noexcept = default;
 };
+
+/// What a land does with the god slots that no player holds when it loads
+enum class EmptySlotFill : uint8_t
+{
+	/// Each empty slot gets a computer god (the rule of the game)
+	ComputerGods,
+	/// The slots wait for the humans of the network session
+	WaitForHumans,
+	/// The empty slots stay empty, to measure the cost of the villages alone
+	LeaveEmpty,
+};
+
+/// What the empty slots get on a land of a network map. Only a build with the developer tools, playing on this computer
+/// alone, can leave them empty (--no-computer-gods). A network session and the AI soak keep their own rules, so the
+/// option never changes a game server, a joined game or a normal start.
+[[nodiscard]] constexpr EmptySlotFill EmptySlotFillOf(bool built, bool leaveEmpty, bool allComputerGods,
+                                                      bool humansFromSession) noexcept
+{
+	if (allComputerGods)
+	{
+		return EmptySlotFill::ComputerGods;
+	}
+	if (humansFromSession)
+	{
+		return EmptySlotFill::WaitForHumans;
+	}
+	return built && leaveEmpty ? EmptySlotFill::LeaveEmpty : EmptySlotFill::ComputerGods;
+}
 
 /// Why a build cannot play a game that uses the soak tools, or none when it can. A build without the developer tools
 /// refuses every such game, also a game that a game server asks for.

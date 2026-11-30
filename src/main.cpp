@@ -215,6 +215,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 	options.add_options("Developer")
 		("u,ui-scale", "Scaling of the GUI", cxxopts::value<float>()->default_value("1.0"))
 		("s,start-level", "Level that is loaded at start-up: a script in Scripts, such as Land2.txt, or a playground such as Playgrounds/construct.txt, which starts without the story", cxxopts::value<std::string>()->default_value(std::string(openblack::k_DefaultStartLevel)))
+		("no-computer-gods", "Tools: on this computer alone, the god slots that no player holds stay empty, with no computer gods, to measure the cost of the villages alone. A network game ignores it.")
 		("gods-ring-map", "Start on the network map for 32 gods instead of a level, as the game server does with the same switch.")
 		("screenshot-frame", "Request a screenshot of the backbuffer at a certain frame number.", cxxopts::value<uint32_t>())
 		("screenshot-path", "Path of the request a screenshot of the backbuffer.", cxxopts::value<std::filesystem::path>()->default_value("screenshot.png"))
@@ -229,6 +230,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("frame-stats-out", "With --frame-stats, write each frame of the run (its time, its time on the processor and the game turn) into this CSV file when the game ends.", cxxopts::value<std::string>())
 		("no-stage-times", "Tools: do not time the profiler stages, also when --frame-stats, a benchmark, the run record or the profiler window reads them. A measured run then costs what a player's game costs. The frame times stay correct, and the stage times are zero.")
 		("no-first-frame-warm-up", "Do not draw the first frame of a land behind the loading screen. Then the first frames of the game make the renderer's pipelines and render targets.")
+		("instance-walk", "Developer: how the renderer walks the things with a model in each frame. kept (the default) keeps what it found for the things that show nothing; full visits each thing; check does both and logs each frame where they give different instances.", cxxopts::value<std::string>()->default_value("kept"))
 		("parallel-draw-encode", "Developer: let worker threads encode some of the draws at the same time as the game's thread, in the same order and with the same picture. By default the game's thread encodes all draws.")
 		("unlock-bonus-creatures", "Debug: take the Creature Breeder's bonus creatures as unlocked, which the game only had once an unlock from outside it was installed: all, none, or some of leopard, horse, mandrill, gorilla and rhino joined by commas. All by default.", cxxopts::value<std::string>())
 		("football-add-on", "Debug: turn on the switch of the free Soccer Add-On. Towns then build football pitches, and their villagers play football. Off by default, as on a normal install. It has no effect in a multiplayer game.")
@@ -767,6 +769,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		}
 #endif
 		args.startGodsRingMap = result.count("gods-ring-map") != 0;
+		args.leaveSlotsEmpty = result.count("no-computer-gods") != 0;
 		args.frameStatsInterval = result["frame-stats"].as<uint32_t>();
 		args.frameStatsViews = result.count("frame-stats-views") != 0;
 		args.lakeMirrors = result["lake-mirrors"].as<std::string>();
@@ -786,6 +789,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		args.stageTimes = result.count("no-stage-times") == 0;
 		args.warmUpFirstFrame = result.count("no-first-frame-warm-up") == 0;
 		args.parallelDrawEncode = result.count("parallel-draw-encode") != 0;
+		args.instanceWalk = result["instance-walk"].as<std::string>();
 		args.lobbyOrigin = result["lobby"].as<std::string>();
 		if (result.count("lobby-test-ca") != 0)
 		{

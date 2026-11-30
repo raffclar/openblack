@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <limits>
+#include <numeric>
 #include <optional>
 #include <queue>
 #include <utility>
@@ -194,6 +196,45 @@ IslandPoint OnIsland(const terrain::Outline* island, size_t index, float u, floa
 	}
 	return {.land = land * size, .wu = wu, .wv = wv, .hu = u + ((wu - iu) * size), .hv = v + ((wv - iv) * size)};
 }
+
+/// How many depths of the bays the outline tries, from no cut to the deepest cut, and how many halves of a step it
+/// tries after that
+constexpr int k_CoveSteps = 12;
+constexpr int k_CoveHalvings = 8;
+
+/// The parts of the first height of a corner that do not change with the depth of the bays
+struct OutlineCorner
+{
+	/// The land value of the outline before the bays, above 0 on the land
+	float land;
+	/// The cut of the bays at the depth of 1, 0 or less
+	float cove;
+	/// From 0 at the edge of the map to 1 inside the sea margin
+	float edge;
+	/// The noise of the hills, from -1 to 1
+	float hill;
+	/// The height of the mountain ranges as a part of the mountain height
+	float mountain;
+};
+
+/// The first height of a corner with bays of a depth
+float HeightOf(const OutlineCorner& corner, float depth, const terrain::BaseSettings& settings)
+{
+	float land = corner.land + (depth * corner.cove);
+	land = -0.3f + ((land + 0.3f) * corner.edge);
+	float height = 0.0f;
+	if (land < 0.0f)
+	{
+		// The sea bed goes down gently from the coast
+		height = land * 80.0f;
+	}
+	else
+	{
+		height = (settings.plainHeight * noise::SmoothStep(0.0f, settings.plainRise, land)) + 0.5f;
+		height += settings.hillHeight * corner.hill * noise::SmoothStep(0.03f, 0.25f, land);
+	}
+	return height + (settings.mountainHeight * corner.mountain * noise::SmoothStep(0.0f, 0.15f, land));
+}
 } // namespace
 
 Grid<float> terrain::BaseHeights(int side, uint64_t seed, const BaseSettings& settings)
@@ -220,9 +261,11 @@ Grid<float> terrain::BaseHeights(int side, uint64_t seed, const BaseSettings& se
 	const auto crests = StageSeed(seed, Stage::Crests);
 	const auto coves = StageSeed(seed, Stage::OutlineCoves);
 
-	Grid<float> heights(side, 0.0f);
+	// The parts of each corner that do not change with the depth of the bays
 	const auto last = static_cast<float>(side - 1);
 	const float margin = static_cast<float>(std::max(settings.seaMargin, 1));
+	const auto count = static_cast<size_t>(side) * static_cast<size_t>(side);
+	std::vector<OutlineCorner> corners(count);
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -240,39 +283,75 @@ Grid<float> terrain::BaseHeights(int side, uint64_t seed, const BaseSettings& se
 					point = other;
 				}
 			}
-			const float wu = point.wu;
-			const float wv = point.wv;
-			float land = point.land;
-			// The bays cut into the coast. The noise only takes land away, so that no small island rises from the sea.
-			const float cove = noise::Fractal(coves, u * settings.coveFrequency, v * settings.coveFrequency, 3);
-			land += settings.coveDepth * 2.0f * std::min(cove, 0.0f);
-
-			// Near the edges of the map the land goes under the sea
-			const int toEdge = std::min({x, z, side - 1 - x, side - 1 - z});
-			const float edge = noise::SmoothStep(0.0f, 1.0f, static_cast<float>(toEdge) / margin);
-			land = -0.3f + ((land + 0.3f) * edge);
-
-			float height = 0.0f;
-			if (land < 0.0f)
-			{
-				// The sea bed goes down gently from the coast
-				height = land * 80.0f;
-			}
-			else
-			{
-				height = (settings.plainHeight * noise::SmoothStep(0.0f, settings.plainRise, land)) + 0.5f;
-				height += settings.hillHeight * noise::Fractal(hills, point.hu * 9.0f, point.hv * 9.0f, 4) *
-				          noise::SmoothStep(0.03f, 0.25f, land);
-			}
 			float mountain = 0.0f;
 			for (const auto& range : ranges)
 			{
-				mountain = std::max(mountain, RangeProfile(range, wu, wv));
+				mountain = std::max(mountain, RangeProfile(range, point.wu, point.wv));
 			}
 			const float crest = 0.35f + (0.65f * noise::Ridged(crests, point.hu * 7.0f, point.hv * 7.0f, 5));
-			height += settings.mountainHeight * mountain * crest * noise::SmoothStep(0.0f, 0.15f, land);
-			heights.At(x, z) = height;
+			// Near the edges of the map the land goes under the sea
+			const int toEdge = std::min({x, z, side - 1 - x, side - 1 - z});
+			// The bays cut into the coast. The noise only takes land away, so that no small island rises from the sea. The
+			// cut becomes less inland and stops at the reach of the bays, so that it makes no low basin far from the sea.
+			const float cove = noise::Fractal(coves, u * settings.coveFrequency, v * settings.coveFrequency, 3) *
+			                   std::clamp(1.0f - (point.land / settings.coveReach), 0.0f, 1.0f);
+			corners[(static_cast<size_t>(x) * static_cast<size_t>(side)) + static_cast<size_t>(z)] = {
+			    .land = point.land,
+			    .cove = 2.0f * std::min(cove, 0.0f),
+			    .edge = noise::SmoothStep(0.0f, 1.0f, static_cast<float>(toEdge) / margin),
+			    .hill = noise::Fractal(hills, point.hu * 9.0f, point.hv * 9.0f, 4),
+			    .mountain = mountain * crest,
+			};
 		}
+	}
+
+	// The bays take the most shallow cut that gives the outline its coast length. The steps find the first cut that is
+	// long enough, and the halves of the step find the cut in that step. If no cut gives the length, the outline takes
+	// the cut with the longest coast.
+	const float wanted = settings.outlineCoast.value_or(WantedCoast(seed, settings));
+	const size_t mainPieces = std::max<size_t>(settings.islands.size(), 1);
+	Grid<uint8_t> dry(side, 0);
+	const auto coastAt = [&](float depth) {
+		for (size_t i = 0; i < count; ++i)
+		{
+			dry.values[i] = HeightOf(corners[i], depth, settings) > k_SeaLevel ? 1 : 0;
+		}
+		return CoastOf(dry, mainPieces, settings.smallestPiece).kmPerKm2;
+	};
+	const float step = settings.deepestCove / static_cast<float>(k_CoveSteps);
+	float depth = 0.0f;
+	float longest = -1.0f;
+	std::optional<float> enough;
+	for (int i = 0; i <= k_CoveSteps && !enough; ++i)
+	{
+		const float tried = step * static_cast<float>(i);
+		const float coast = coastAt(tried);
+		if (coast >= wanted)
+		{
+			enough = tried;
+		}
+		else if (coast > longest)
+		{
+			longest = coast;
+			depth = tried;
+		}
+	}
+	if (enough)
+	{
+		float low = std::max(*enough - step, 0.0f);
+		float high = *enough;
+		for (int i = 0; i < k_CoveHalvings && high > 0.0f; ++i)
+		{
+			const float middle = (low + high) * 0.5f;
+			(coastAt(middle) >= wanted ? high : low) = middle;
+		}
+		depth = high;
+	}
+
+	Grid<float> heights(side, 0.0f);
+	for (size_t i = 0; i < count; ++i)
+	{
+		heights.values[i] = HeightOf(corners[i], depth, settings);
 	}
 
 	// The hollows: bowls in the low land, away from each other
@@ -314,6 +393,92 @@ Grid<float> terrain::BaseHeights(int side, uint64_t seed, const BaseSettings& se
 		}
 	}
 	return heights;
+}
+
+float terrain::WantedCoast(uint64_t seed, const BaseSettings& settings)
+{
+	Random random(StageSeed(seed, Stage::OutlineCoast));
+	// The coast can miss the wanted length by the tolerance, so the pick stays that far inside the range
+	return random.NextRange(settings.coastLow * (1.0f + settings.coastTolerance),
+	                        settings.coastHigh * (1.0f - settings.coastTolerance));
+}
+
+terrain::OutlineCoast terrain::CoastOf(const Grid<uint8_t>& dry, size_t mainPieces, int smallestPiece)
+{
+	const int side = dry.side;
+	Grid<int> piece(side, -1);
+	std::vector<size_t> sizes;
+	std::vector<size_t> coasts;
+	std::vector<size_t> open;
+	for (size_t start = 0; start < dry.values.size(); ++start)
+	{
+		if (dry.values[start] == 0 || piece.values[start] >= 0)
+		{
+			continue;
+		}
+		const auto label = static_cast<int>(sizes.size());
+		size_t size = 0;
+		size_t coastCorners = 0;
+		open.assign(1, start);
+		piece.values[start] = label;
+		while (!open.empty())
+		{
+			const size_t here = open.back();
+			open.pop_back();
+			++size;
+			const int x = dry.XOf(here);
+			const int z = dry.ZOf(here);
+			bool shore = false;
+			for (size_t i = 0; i < 4; ++i)
+			{
+				const int nx = x + k_Neighbours[i].dx;
+				const int nz = z + k_Neighbours[i].dz;
+				if (!dry.Contains(nx, nz))
+				{
+					continue;
+				}
+				const size_t next = dry.Index(nx, nz);
+				if (dry.values[next] == 0)
+				{
+					shore = true;
+				}
+				else if (piece.values[next] < 0)
+				{
+					piece.values[next] = label;
+					open.push_back(next);
+				}
+			}
+			coastCorners += shore ? 1 : 0;
+		}
+		sizes.push_back(size);
+		coasts.push_back(coastCorners);
+	}
+	std::vector<size_t> order(sizes.size());
+	std::iota(order.begin(), order.end(), size_t {0});
+	std::ranges::sort(order, [&sizes](size_t a, size_t b) { return sizes[a] > sizes[b]; });
+	size_t land = 0;
+	size_t coastCorners = 0;
+	size_t stray = 0;
+	for (size_t rank = 0; rank < order.size(); ++rank)
+	{
+		const size_t i = order[rank];
+		if (sizes[i] < static_cast<size_t>(smallestPiece))
+		{
+			continue;
+		}
+		land += sizes[i];
+		coastCorners += coasts[i];
+		stray += rank < mainPieces ? 0 : sizes[i];
+	}
+	if (land == 0)
+	{
+		return {};
+	}
+	// Each coast corner is 10 m of coast, and each corner is 100 m2 of land
+	constexpr float k_KmOfCorner = 0.01f;
+	constexpr float k_Km2OfCorner = 0.0001f;
+	return {.kmPerKm2 = static_cast<float>(coastCorners) * k_KmOfCorner / (static_cast<float>(land) * k_Km2OfCorner),
+	        .stray = static_cast<float>(stray) / static_cast<float>(land)};
 }
 
 void terrain::ErodeHydraulic(Grid<float>& heights, uint64_t seed, const HydraulicSettings& settings)
@@ -1149,7 +1314,7 @@ constexpr float ShoreMix(float from, float to, float part)
 } // namespace
 
 Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
-                                const ShelfSettings& settings)
+                                const ShelfSettings& settings, Grid<uint8_t>* seaCliffs)
 {
 	const int side = heights.side;
 	const float last = static_cast<float>(std::max(side - 1, 1));
@@ -1215,7 +1380,12 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 				const float river = riverDistance != nullptr ? noise::SmoothStep(settings.riverStart, settings.riverFull,
 				                                                                 riverDistance->values[index])
 				                                             : 1.0f;
-				height += cliff * river * std::max(lift - height, 0.0f);
+				const float raise = cliff * river * std::max(lift - height, 0.0f);
+				height += raise;
+				if (seaCliffs != nullptr && raise > 0.0f)
+				{
+					seaCliffs->values[index] = 1;
+				}
 			}
 			// Land near the water is never lower than the shore steps, so that no land is at the sea level
 			const float lowest = ShoreStepAt(away);
@@ -1277,6 +1447,198 @@ size_t terrain::SinkSmallIslands(Grid<float>& heights, int smallest, float seaFl
 		}
 	}
 	return sunk;
+}
+
+void terrain::EdgeTheSea(Grid<float>& heights, float seaFloor)
+{
+	// A height of 1.5 or more rounds to altitude 2 or more, which is land
+	constexpr float k_LandFrom = 1.5f;
+	const Grid<float> before = heights;
+	for (int x = 0; x < heights.side; ++x)
+	{
+		for (int z = 0; z < heights.side; ++z)
+		{
+			auto& height = heights.At(x, z);
+			if (height >= k_LandFrom)
+			{
+				continue;
+			}
+			const bool touchesLand = std::ranges::any_of(k_Neighbours, [&](const auto& step) {
+				const int nx = x + step.dx;
+				const int nz = z + step.dz;
+				return before.Contains(nx, nz) && before.At(nx, nz) >= k_LandFrom;
+			});
+			height = touchesLand ? seaFloor : 0.0f;
+		}
+	}
+}
+
+namespace
+{
+/// The water bodies of a height field: the body of each corner (0 for land), and if each body touches the map edge
+struct WaterBodies
+{
+	std::vector<uint32_t> body;
+	std::vector<uint8_t> atEdge;
+	std::vector<uint8_t> inMask;
+};
+
+WaterBodies FindWaterBodies(const Grid<float>& heights, std::span<const uint8_t> mask, float landFrom)
+{
+	WaterBodies bodies {.body = std::vector<uint32_t>(heights.values.size(), 0), .atEdge = {0}, .inMask = {0}};
+	std::vector<size_t> open;
+	for (size_t start = 0; start < heights.values.size(); ++start)
+	{
+		if (bodies.body[start] != 0 || heights.values[start] >= landFrom)
+		{
+			continue;
+		}
+		const auto id = static_cast<uint32_t>(bodies.atEdge.size());
+		bodies.atEdge.push_back(0);
+		bodies.inMask.push_back(0);
+		bodies.body[start] = id;
+		open.assign(1, start);
+		while (!open.empty())
+		{
+			const size_t here = open.back();
+			open.pop_back();
+			if (mask[here] != 0)
+			{
+				bodies.inMask[id] = 1;
+			}
+			for (size_t i = 0; i < 4; ++i)
+			{
+				const int nx = heights.XOf(here) + k_Neighbours[i].dx;
+				const int nz = heights.ZOf(here) + k_Neighbours[i].dz;
+				if (!heights.Contains(nx, nz))
+				{
+					bodies.atEdge[id] = 1;
+					continue;
+				}
+				const size_t next = heights.Index(nx, nz);
+				if (bodies.body[next] == 0 && heights.values[next] < landFrom)
+				{
+					bodies.body[next] = id;
+					open.push_back(next);
+				}
+			}
+		}
+	}
+	return bodies;
+}
+
+/// The lowest way from a closed body of water to the open sea: the corners of the land along it, from the sea to the
+/// body, and the height of its highest corner. Of the ways with the same highest corner, it is the shortest.
+struct Pass
+{
+	float height {std::numeric_limits<float>::infinity()};
+	std::vector<size_t> land;
+};
+
+Pass FindPass(const Grid<float>& heights, const WaterBodies& bodies, uint32_t id, float landFrom)
+{
+	struct Reach
+	{
+		float height;
+		uint32_t length;
+		size_t corner;
+		bool operator>(const Reach& other) const
+		{
+			return height != other.height ? height > other.height : length > other.length;
+		}
+	};
+	constexpr auto k_None = std::numeric_limits<size_t>::max();
+	std::vector<float> best(heights.values.size(), std::numeric_limits<float>::infinity());
+	std::vector<uint32_t> length(heights.values.size(), std::numeric_limits<uint32_t>::max());
+	std::vector<size_t> from(heights.values.size(), k_None);
+	std::priority_queue<Reach, std::vector<Reach>, std::greater<>> queue;
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		if (bodies.body[i] == id)
+		{
+			best[i] = heights.values[i];
+			length[i] = 0;
+			queue.push({.height = heights.values[i], .length = 0, .corner = i});
+		}
+	}
+	while (!queue.empty())
+	{
+		const auto step = queue.top();
+		queue.pop();
+		if (step.height > best[step.corner] || (step.height == best[step.corner] && step.length > length[step.corner]))
+		{
+			continue;
+		}
+		const auto other = bodies.body[step.corner];
+		if (other != 0 && bodies.atEdge[other] != 0)
+		{
+			Pass pass;
+			pass.height = step.height;
+			for (auto corner = from[step.corner]; corner != k_None && bodies.body[corner] != id; corner = from[corner])
+			{
+				if (heights.values[corner] >= landFrom)
+				{
+					pass.land.push_back(corner);
+				}
+			}
+			return pass;
+		}
+		for (size_t i = 0; i < 4; ++i)
+		{
+			const int nx = heights.XOf(step.corner) + k_Neighbours[i].dx;
+			const int nz = heights.ZOf(step.corner) + k_Neighbours[i].dz;
+			if (!heights.Contains(nx, nz))
+			{
+				continue;
+			}
+			const size_t next = heights.Index(nx, nz);
+			const float height = std::max(step.height, heights.values[next]);
+			const uint32_t steps = step.length + 1;
+			if (height < best[next] || (height == best[next] && steps < length[next]))
+			{
+				best[next] = height;
+				length[next] = steps;
+				from[next] = step.corner;
+				queue.push({.height = height, .length = steps, .corner = next});
+			}
+		}
+	}
+	return {};
+}
+} // namespace
+
+terrain::ClosedWaterChange terrain::OpenOrDryClosedWater(Grid<float>& heights, std::span<const uint8_t> mask, float landFrom,
+                                                         float seaFloor)
+{
+	const auto bodies = FindWaterBodies(heights, mask, landFrom);
+	ClosedWaterChange change;
+	for (uint32_t id = 1; id < bodies.atEdge.size(); ++id)
+	{
+		if (bodies.atEdge[id] != 0 || bodies.inMask[id] == 0)
+		{
+			continue;
+		}
+		const auto pass = FindPass(heights, bodies, id, landFrom);
+		if (pass.height <= k_ShoreSteps.back())
+		{
+			// A bar of the shore closes the water: a channel at the sea floor opens it to the sea again
+			for (const auto corner : pass.land)
+			{
+				heights.values[corner] = seaFloor;
+			}
+			change.opened += pass.land.size();
+			continue;
+		}
+		for (size_t i = 0; i < heights.values.size(); ++i)
+		{
+			if (bodies.body[i] == id)
+			{
+				heights.values[i] = k_ShoreSteps.front();
+				++change.dried;
+			}
+		}
+	}
+	return change;
 }
 
 Grid<float> terrain::Slopes(const Grid<float>& heights)

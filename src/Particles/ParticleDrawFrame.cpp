@@ -47,6 +47,8 @@ namespace
 {
 /// The low bytes of a sort key of Order, which hold the place where the thing comes
 constexpr size_t k_KeyPlaceBytes = sizeof(uint32_t);
+/// The bit of an entry of the sort of Order that holds a whole group, not one thing. The other bits hold the index.
+constexpr uint32_t k_WholeGroup = 1u << 31u;
 
 /// A player's glows run through 32 frames of the sprite sheet backwards, one a little faster than the other, and the
 /// second turns, each by so much a millisecond
@@ -212,8 +214,7 @@ public:
 		_frame.items.push_back({.kind = ItemKind::Sprite,
 		                        .index = static_cast<uint32_t>(_frame.sprites.size()),
 		                        .sortPoint = sortPoint.value_or(glm::vec3(instance.positionHalfWidth))});
-		_frame.sprites.push_back(instance);
-		_frame.spriteMaterials.push_back(*material);
+		_frame.AddSprite(instance, *material);
 	}
 
 private:
@@ -528,6 +529,7 @@ void Frame::Clear()
 	materials.clear();
 	sprites.clear();
 	spriteMaterials.clear();
+	spriteSymbolShapes.clear();
 	chainVertices.clear();
 	chainJoints.clear();
 	chains.clear();
@@ -553,6 +555,13 @@ uint32_t Frame::MaterialIndex(const Material& material)
 	}
 	materials.push_back(material);
 	return static_cast<uint32_t>(materials.size() - 1);
+}
+
+void Frame::AddSprite(const sprites::SpriteInstance& sprite, uint32_t material)
+{
+	sprites.push_back(sprite);
+	spriteMaterials.push_back(material);
+	spriteSymbolShapes.push_back(particles::sprites::HasSymbolShape(sprite) ? 1 : 0);
 }
 
 SymbolAtom draw::SymbolAtomOf(const Effect::DrawAtom& atom)
@@ -827,12 +836,12 @@ void draw::AddFightMarks(Frame& frame, std::span<const FightMark> marks)
 		// Square, facing the screen, unturned and centred on where it sits
 		frame.items.push_back(
 		    {.kind = ItemKind::Sprite, .index = static_cast<uint32_t>(frame.sprites.size()), .sortPoint = mark.position});
-		frame.sprites.push_back({.positionHalfWidth = glm::vec4(mark.position, mark.halfSize),
-		                         .shape = glm::vec4(mark.halfSize, 0.0f, 0.0f, 0.0f),
-		                         .uv = mark.uv,
-		                         .colour = mark.colour,
-		                         .flags = glm::vec4(0.0f)});
-		frame.spriteMaterials.push_back(material);
+		frame.AddSprite({.positionHalfWidth = glm::vec4(mark.position, mark.halfSize),
+		                 .shape = glm::vec4(mark.halfSize, 0.0f, 0.0f, 0.0f),
+		                 .uv = mark.uv,
+		                 .colour = mark.colour,
+		                 .flags = glm::vec4(0.0f)},
+		                material);
 		frame.groups.push_back(
 		    {.path = DrawPath::AtOnceAfterLand, .origin = mark.position, .firstItem = firstItem, .itemCount = 1});
 	}
@@ -878,12 +887,12 @@ void draw::AddLearningMarks(Frame& frame, std::span<const LearningMark> marks)
 		const auto firstItem = static_cast<uint32_t>(frame.items.size());
 		frame.items.push_back(
 		    {.kind = ItemKind::Sprite, .index = static_cast<uint32_t>(frame.sprites.size()), .sortPoint = mark.glow});
-		frame.sprites.push_back({.positionHalfWidth = glm::vec4(mark.glow, mark.glowHalfSize),
-		                         .shape = glm::vec4(mark.glowHalfSize, 0.0f, 0.0f, 0.0f),
-		                         .uv = glm::vec4(0.0f, 0.0f, k_Cell, k_Cell),
-		                         .colour = mark.glowColour,
-		                         .flags = glm::vec4(0.0f)});
-		frame.spriteMaterials.push_back(material);
+		frame.AddSprite({.positionHalfWidth = glm::vec4(mark.glow, mark.glowHalfSize),
+		                 .shape = glm::vec4(mark.glowHalfSize, 0.0f, 0.0f, 0.0f),
+		                 .uv = glm::vec4(0.0f, 0.0f, k_Cell, k_Cell),
+		                 .colour = mark.glowColour,
+		                 .flags = glm::vec4(0.0f)},
+		                material);
 		// The game sorts the glow when it draws the mark, with the land's objects
 		frame.groups.push_back({.path = DrawPath::Sorted,
 		                        .origin = mark.glow,
@@ -976,10 +985,11 @@ uint32_t draw::PlaceOf(const DrawnBy& by, uint32_t index, std::optional<uint32_t
 	case Drawer::Spells:
 	{
 		// Each miracle draws its effects together, the newest miracle first. The place of a miracle is the place of its own
-		// effect in the list of the running effects.
+		// effect in the list of the running effects. An effect that the miracle draws before its own effect comes first.
 		constexpr uint32_t k_SlotMask = (1u << k_SlotBits) - 1;
 		const auto spell = std::min(afterIndex.value_or(index), std::numeric_limits<uint32_t>::max() >> k_SlotBits);
-		return (spell << k_SlotBits) | std::min(by.slot, k_SlotMask);
+		const auto slot = by.slot == k_BeforeOwnEffect ? 0 : std::min(by.slot + 1, k_SlotMask);
+		return (spell << k_SlotBits) | slot;
 	}
 	default:
 		return index;
@@ -1051,9 +1061,12 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 	commands.clear();
 	spriteOrder.clear();
 	// Items in turn: runs of sprites that share a material join one command, and each command takes a place a little
-	// nearer than the one before, so the things of one place keep their order
-	const auto emit = [&](std::span<const uint32_t> items, auto depthOf, auto groupOf) {
+	// nearer than the one before, so the things of one place keep their order. A run joins only the commands of one
+	// call, so that each command keeps the group of its first thing. The force field starts a new order of its own, at a
+	// place before every sorted key.
+	const auto emit = [&](std::span<const uint32_t> items, auto depthOf, auto groupOf, bool ownOrder = false) {
 		const auto firstCommand = commands.size();
+		const auto firstInOrder = ownOrder ? firstCommand : 0;
 		for (const auto index : items)
 		{
 			const auto& item = frame.items[index];
@@ -1069,7 +1082,7 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 				continue;
 			}
 			uint32_t depth = depthOf(item);
-			if (commands.size() > firstCommand)
+			if (commands.size() > firstInOrder)
 			{
 				depth = std::min(depth, commands.back().depth > 0 ? commands.back().depth - 1 : 0);
 			}
@@ -1095,10 +1108,23 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 		}
 	};
 
-	// The sorted effects' things all together, the farthest first, and things at the same distance in the order they
-	// come. A distance is a sum of squares, thus it is never negative and never negative zero, so its bits give the same
-	// order as its value. Each key holds the inverted bits of the distance above the place where the thing comes, so
-	// that a plain sort of the keys gives that order.
+	// The place of an effect that is not sorted. The hand draws the miracle in it at once, at the place of the hand. The
+	// force field takes the place after the land and before every sorted key.
+	const auto placeOf = [&camera, &hand](const Group& group) -> uint32_t {
+		if (group.path == DrawPath::AtOnceAfterLand)
+		{
+			return graphics::zsort::k_AtOnceAfterLand;
+		}
+		const bool inHand = group.path == DrawPath::Immediate && hand.has_value();
+		return graphics::zsort::Depth(inHand ? *hand : group.origin, camera);
+	};
+
+	// One sort holds all of the places of the step. Each thing of a sorted effect has a place. Each effect that is not
+	// sorted has one place for all of its things. The farthest place comes first. Places at the same distance come in the order
+	// in which the game adds them to its sort, which is the order of the groups and of the things in a group. A distance is a
+	// sum of squares, thus it is never negative and never negative zero, so its bits give the same order as its value. Each key
+	// holds the inverted bits of the distance above the place where the entry comes, so that a plain sort of the keys gives
+	// that order.
 	auto& come = lists.come;
 	auto& keys = lists.keys;
 	auto& groupOfItem = lists.groupOfItem;
@@ -1108,8 +1134,15 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 	for (uint32_t g = 0; g < frame.groups.size(); ++g)
 	{
 		const auto& group = frame.groups[g];
-		if (group.path != DrawPath::Sorted || group.stage != stage)
+		if (group.stage != stage || group.path == DrawPath::BeforeLand || group.path == DrawPath::WithLearningWords)
 		{
+			continue;
+		}
+		if (group.path != DrawPath::Sorted)
+		{
+			const uint32_t inverted = ~placeOf(group);
+			keys.push_back((static_cast<uint64_t>(inverted) << 32u) | come.size());
+			come.push_back(k_WholeGroup | g);
 			continue;
 		}
 		for (uint32_t i = group.firstItem; i < group.firstItem + group.itemCount; ++i)
@@ -1123,40 +1156,46 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 	// The keys differ in their low bits, so a sort by their bytes gives the same order as a sort by comparisons. The low
 	// half of the keys already comes in order, so the sort starts at the high half.
 	openblack::radix_sort::Sort(keys, lists.scratch, k_KeyPlaceBytes);
+
+	Gathering gathering(frame, lists);
 	auto& items = lists.items;
 	items.clear();
-	items.reserve(keys.size());
-	std::ranges::transform(keys, std::back_inserter(items), [&come](uint64_t key) { return come[key & 0xFFFFFFFFu]; });
-	Gathering gathering(frame, lists);
-	GatherCommutingRuns(gathering, items);
-	emit(
-	    items, [&camera](const Item& item) { return graphics::zsort::Depth(item.sortPoint, camera); },
-	    [&groupOfItem](uint32_t index) { return groupOfItem[index]; });
-
-	// Each of the others at one place, in its own order
-	for (uint32_t g = 0; g < frame.groups.size(); ++g)
-	{
-		const auto& group = frame.groups[g];
-		if (group.path == DrawPath::Sorted || group.path == DrawPath::BeforeLand || group.path == DrawPath::WithLearningWords ||
-		    group.stage != stage)
+	// The things of the sorted effects that come one after the other, each at its own place
+	const auto emitSorted = [&]() {
+		if (items.empty())
 		{
+			return;
+		}
+		GatherCommutingRuns(gathering, items);
+		emit(
+		    items, [&camera](const Item& item) { return graphics::zsort::Depth(item.sortPoint, camera); },
+		    [&groupOfItem](uint32_t index) { return groupOfItem[index]; });
+		items.clear();
+	};
+	for (const auto key : keys)
+	{
+		const auto entry = come[key & 0xFFFFFFFFu];
+		if ((entry & k_WholeGroup) == 0)
+		{
+			items.push_back(entry);
 			continue;
 		}
-		items.clear();
+		emitSorted();
+		// Each of the others at one place, in its own order
+		const auto g = entry & ~k_WholeGroup;
+		const auto& group = frame.groups[g];
 		for (uint32_t i = group.firstItem; i < group.firstItem + group.itemCount; ++i)
 		{
 			items.push_back(i);
 		}
 		GatherCommutingRuns(gathering, items);
-		// Just after the hand, which draws itself at its own place. The force field takes the place after the land and
-		// before every sorted key.
-		const bool afterHand = group.path == DrawPath::Immediate && hand.has_value();
-		const auto base = graphics::zsort::Depth(afterHand ? *hand : group.origin, camera);
-		const uint32_t depth = group.path == DrawPath::AtOnceAfterLand ? graphics::zsort::k_AtOnceAfterLand
-		                                                               : (afterHand && base > 0 ? base - 1 : base);
+		const auto depth = placeOf(group);
 		emit(
-		    items, [depth](const Item&) { return depth; }, [g](uint32_t) { return g; });
+		    items, [depth](const Item&) { return depth; }, [g](uint32_t) { return g; },
+		    group.path == DrawPath::AtOnceAfterLand);
+		items.clear();
 	}
+	emitSorted();
 }
 
 std::optional<std::pair<glm::vec3, glm::vec3>> draw::SpriteBox(const Frame& frame)

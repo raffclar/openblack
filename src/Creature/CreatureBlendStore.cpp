@@ -91,9 +91,22 @@ std::optional<AdjustmentSources> MissingAdjustment(const Stores& stores, const C
 	return sources;
 }
 
-AdjustedAnimation AdjustmentOf(const AdjustmentSources& sources, Animation animation)
+AdjustedAnimation AdjustmentOf(const AdjustmentSources& sources, Animation animation, uint32_t shaping)
 {
-	return {.base = sources.base, .baseStand = sources.baseStand, .stand = sources.stand, .animation = std::move(animation)};
+	return {.base = sources.base,
+	        .baseStand = sources.baseStand,
+	        .stand = sources.stand,
+	        .animation = std::move(animation),
+	        .shaping = shaping};
+}
+
+/// Records that a blend uses the adjusted animation of the key now, when the stores have one
+void UseAdjustment(Stores& stores, const AdjustedKey& key, uint32_t shaping)
+{
+	if (const auto kept = stores.adjusted.find(key); kept != stores.adjusted.end() && kept->second.has_value())
+	{
+		kept->second->shaping = shaping;
+	}
 }
 
 /// A variant's animation from the stores, which have the adjusted animation of the variant already. It changes nothing,
@@ -130,10 +143,12 @@ Variant VariantOf(Stores& stores, const CreatureRig& rig, CreatureRig::Mesh mesh
 	if (const auto missing = MissingAdjustment(stores, rig, mesh, index))
 	{
 		stores.adjusted.insert_or_assign(
-		    missing->key,
-		    AdjustmentOf(*missing, creature_animation::AdjustFromStand(*missing->base, TurnsOf(stores, *missing->base),
-		                                                               *missing->baseStand, *missing->stand)));
+		    missing->key, AdjustmentOf(*missing,
+		                               creature_animation::AdjustFromStand(*missing->base, TurnsOf(stores, *missing->base),
+		                                                                   *missing->baseStand, *missing->stand),
+		                               stores.shaping));
 	}
+	UseAdjustment(stores, {.rig = &rig, .mesh = mesh, .index = index}, stores.shaping);
 	return FindVariant(stores, rig, mesh, index);
 }
 
@@ -235,6 +250,7 @@ std::span<const Matrix> creature_blends::TurnsOf(Stores& stores, const Animation
 	{
 		kept = MakeTurns(animation);
 	}
+	kept.shaping = stores.shaping;
 	return kept.turns;
 }
 
@@ -316,9 +332,16 @@ void creature_blends::Prepare(Stores& stores, std::span<const Wanted> wanted, Wo
 	// The stores keep the turns for the next Prepare and the next turn. A variant that the adjustments make again gets
 	// its turns after its adjustment.
 	std::vector<const Animation*> turned;
-	const auto turn = [&stores, &turned](const Animation* animation) {
-		if (animation != nullptr && FoundTurns(stores, animation).empty() &&
-		    std::ranges::find(turned, animation) == turned.end())
+	const auto turn = [&stores, &turned, shaping](const Animation* animation) {
+		if (animation == nullptr)
+		{
+			return;
+		}
+		if (const auto kept = stores.turns.find(animation); kept != stores.turns.end() && SameAngles(kept->second, *animation))
+		{
+			kept->second.shaping = shaping;
+		}
+		else if (std::ranges::find(turned, animation) == turned.end())
 		{
 			turned.push_back(animation);
 		}
@@ -331,6 +354,7 @@ void creature_blends::Prepare(Stores& stores, std::span<const Wanted> wanted, Wo
 			const AdjustedKey key {.rig = rig, .mesh = mesh, .index = index};
 			if (std::ranges::none_of(adjustments, [&key](const AdjustmentSources& other) { return other.key == key; }))
 			{
+				UseAdjustment(stores, key, shaping);
 				turn(FindVariant(stores, *rig, mesh, index).animation);
 			}
 		}
@@ -344,6 +368,7 @@ void creature_blends::Prepare(Stores& stores, std::span<const Wanted> wanted, Wo
 	                [&turned, &madeTurns](size_t index, size_t /*lane*/) { madeTurns[index] = MakeTurns(*turned[index]); });
 	for (size_t i = 0; i < turned.size(); ++i)
 	{
+		madeTurns[i].shaping = shaping;
 		stores.turns.insert_or_assign(turned[i], std::move(madeTurns[i]));
 	}
 
@@ -361,8 +386,9 @@ void creature_blends::Prepare(Stores& stores, std::span<const Wanted> wanted, Wo
 	for (size_t i = 0; i < adjustments.size(); ++i)
 	{
 		const auto& kept =
-		    stores.adjusted.insert_or_assign(adjustments[i].key, AdjustmentOf(adjustments[i], std::move(adjusted[i])))
+		    stores.adjusted.insert_or_assign(adjustments[i].key, AdjustmentOf(adjustments[i], std::move(adjusted[i]), shaping))
 		        .first->second;
+		adjustedTurns[i].shaping = shaping;
 		stores.turns.insert_or_assign(&kept->animation, std::move(adjustedTurns[i]));
 	}
 
@@ -407,4 +433,15 @@ void creature_blends::BackgroundPrepare::Finish()
 void creature_blends::ForgetOld(Stores& stores, uint32_t shaping)
 {
 	std::erase_if(stores.prepared, [shaping](const auto& kept) { return kept.second.shaping + 2 < shaping; });
+	const auto unused = [shaping](uint32_t used) { return used + k_UnusedShapesKept < shaping; };
+	// The turns of a forgotten adjusted animation go with it, because no blend can find the animation again
+	std::erase_if(stores.adjusted, [&stores, &unused](const auto& kept) {
+		if (!kept.second.has_value() || !unused(kept.second->shaping))
+		{
+			return false;
+		}
+		stores.turns.erase(&kept.second->animation);
+		return true;
+	});
+	std::erase_if(stores.turns, [&unused](const auto& kept) { return unused(kept.second.shaping); });
 }

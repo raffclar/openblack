@@ -12,7 +12,9 @@
 #include <array>
 #include <chrono>
 #include <map>
+#include <memory>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -23,6 +25,7 @@
 #include "3D/AxisAlignedBoundingBox.h"
 #include "ECS/BoatLaunchRules.h"
 #include "Graphics/InstanceUpload.h"
+#include "Graphics/InstanceWalk.h"
 #include "Graphics/ListPlaces.h"
 #include "RenderingSystemCommon.h"
 
@@ -56,6 +59,8 @@ private:
 	void PrepareTreeDrawDescs(bool drawBoundingBox);
 	/// Each returns false when an instance had no room left in its mesh's draw list, which must then be made again
 	bool UploadInstances(bool drawBoundingBox);
+	/// The runs of the instance buffer that a draw of this frame can read, from the first to the last
+	[[nodiscard]] std::span<const graphics::instance_upload::Run> DrawnInstanceRuns(bool drawBoundingBox);
 	/// Places the instances of the things of the drawn registry. `fits` goes false when the draw lists have no room.
 	/// `picks` gets the gate stones that the cursor finds, each as its plinth.
 	/// The things of the drawn registry. lastFilmBoats: the detail and the place that the explorers' boat had in the frame
@@ -137,6 +142,8 @@ private:
 	/// What the instance buffers of the things and of the trees hold, so that only their changes are uploaded
 	graphics::instance_upload::Mirror<RenderContext::ObjectInstance> _uploadedInstances;
 	graphics::instance_upload::Mirror<RenderContext::TreeInstanceData> _uploadedTreeInstances;
+	/// The runs of the instance buffer that a draw can read in this frame, kept to use the memory again
+	std::vector<graphics::instance_upload::Run> _drawnInstanceRuns;
 	/// The bounding box of each mesh the distance bands have looked at, kept while the draw lists are
 	std::unordered_map<entt::id_type, std::optional<AxisAlignedBoundingBox>> _meshBoxes;
 	/// The bounding box of a mesh, none when it isn't loaded
@@ -162,5 +169,61 @@ private:
 	std::unordered_map<entt::entity, ecs::boat_launch::MirrorBefore> _filmReflectionBoats;
 	/// The colour, 0xRRGGBB, that the heart of each temple glows in its destruction, as the last frame set it
 	std::unordered_map<entt::entity, uint32_t> _heartGlows;
+
+	/// What the walk over the things with a model found for each thing, kept for the next frames
+	graphics::instance_walk::Walk _keptWalk;
+	/// What a visit of the walk found for the thing, which the kept walk keeps
+	struct WalkFind
+	{
+		graphics::instance_walk::Kind kind {graphics::instance_walk::Kind::Live};
+		entt::id_type mesh {0};
+		glm::mat4 model {1.0f};
+	};
+	/// The counts of the kept walk, which the check of the walk logs
+	struct KeptWalkCounts
+	{
+		uint64_t frames {0};
+		uint64_t fullFrames {0};
+		uint64_t liveVisits {0};
+		uint64_t starts {0};
+		uint64_t placeMarked {0};
+		uint64_t kindMarked {0};
+		uint64_t goneMarked {0};
+		uint64_t allMarked {0};
+		uint64_t listStarts {0};
+		uint64_t orderStarts {0};
+		uint64_t classified {0};
+		uint64_t checked {0};
+		uint64_t different {0};
+	};
+	KeptWalkCounts _keptWalkCounts;
+	/// The frames that drew all of the land's draw list
+	uint64_t _drawAllFrames {0};
+	/// Whether this frame can use the kept walk. When the draw list, the parts or the order of the walk changed, it takes
+	/// the new order and keeps what it found for the things that stay. It marks the things that changed as not known.
+	[[nodiscard]] bool UseKeptWalk(const Registry& registry, const ObjectDrawListSystemInterface* drawList,
+	                               std::span<const entt::entity> parts);
+	/// Call `place` for each thing with a model, by the walk that the config asks for (see InstanceWalkMode). `found` is
+	/// what `place` found for the thing that it visited.
+	template <typename Place>
+	void WalkThings(const Place& place, WalkFind& found, const Registry& registry, uint32_t& segmentPlaced,
+	                uint32_t& lastSegment, const ObjectDrawListSystemInterface* drawList, bool drawBoundingBox, bool& fits);
+	/// Call `place` for each thing of the walk, as EachBySegment does, but only for the things that the kept walk does not
+	/// know to show nothing. Copy the slots of the kept things too far off. `parts` are the things that the draw of
+	/// another thing draws, sorted.
+	template <typename Place>
+	void EachKept(const Place& place, WalkFind& found, const Registry& registry, uint32_t& placed, const uint32_t& last,
+	              const ObjectDrawListSystemInterface& drawList, std::span<const entt::entity> parts, bool drawBoundingBox,
+	              bool& fits);
+	/// A thing too far off to be drawn keeps a place at the back of the instances of its mesh. `fits` goes false when
+	/// the draw lists have no room.
+	void PlaceGone(entt::id_type mesh, const glm::mat4& model, bool drawBoundingBox, bool& fits);
+	/// What the walk filled in this frame, in parts, for the check of the kept walk
+	static constexpr size_t k_WalkDigestParts = 21;
+	[[nodiscard]] std::array<uint64_t, k_WalkDigestParts> WalkDigest(bool fits) const;
+	/// What the walk changes, kept before the walk so that the check can do the walk again
+	struct WalkState;
+	[[nodiscard]] std::unique_ptr<WalkState> SaveWalkState() const;
+	void RestoreWalkState(const WalkState& state);
 };
 } // namespace openblack::ecs::systems

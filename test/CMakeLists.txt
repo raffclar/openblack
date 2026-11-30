@@ -1969,6 +1969,10 @@ openblack_setup_and_add_test(test_platform_keys input/test_platform_keys.cpp)
 openblack_setup_and_add_test(test_synced_state test_synced_state.cpp)
 openblack_setup_and_add_test(test_lobby_api_json test_lobby_api_json.cpp)
 openblack_setup_and_add_test(test_lobby_client test_lobby_client.cpp)
+openblack_setup_and_add_test(test_game_files_index test_game_files_index.cpp)
+openblack_setup_and_add_test(
+  test_game_files_download online/test_game_files_download.cpp
+)
 openblack_setup_and_add_test(test_http_policy test_http_policy.cpp)
 openblack_setup_and_add_test(test_token_store test_token_store.cpp)
 openblack_setup_and_add_test(test_real_weather test_real_weather.cpp)
@@ -1993,6 +1997,9 @@ openblack_setup_and_add_test(
 )
 openblack_setup_and_add_test(
   test_list_places graphics/test_list_places.cpp
+)
+openblack_setup_and_add_test(
+  test_instance_walk graphics/test_instance_walk.cpp
 )
 openblack_setup_and_add_test(test_hand_reports test_hand_reports.cpp)
 openblack_setup_and_add_test(test_magic_pile_height test_magic_pile_height.cpp)
@@ -2091,6 +2098,9 @@ openblack_setup_and_add_test(test_join_online_entry test_join_online_entry.cpp)
 openblack_setup_and_add_test(test_row_dump test_row_dump.cpp)
 add_test(NAME test_row_dump_compare
          COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_row_dump.py
+)
+add_test(NAME test_sentry_sink
+         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_sentry_sink.py
 )
 add_test(NAME test_ai_soak
          COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_ai_soak.py

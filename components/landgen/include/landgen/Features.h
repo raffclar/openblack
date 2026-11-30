@@ -13,6 +13,7 @@
 
 #include <array>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "landgen/Biomes.h"
@@ -172,6 +173,9 @@ struct Ground
 	/// The middles of the other towns of the land, in corners. The distance to the town is the distance to the nearest
 	/// town.
 	std::span<const Clearing> towns {};
+	/// The buildings of all the towns, built and planned, in corners. The middle of a big forest keeps far from each
+	/// building, so that the big forest does not cover it.
+	std::span<const Clearing> buildings {};
 	/// The curve that gives the metres of each altitude, as the game draws the land. The heights and the slopes of the
 	/// rules are in these metres, so that no rule of the lands of the story applies to a high mountain as to a hill.
 	HeightCurve curve {};
@@ -192,6 +196,10 @@ struct Spot
 /// Whether a feature can stand at a place in corners: on the map, out of the water, off the rivers and out of the
 /// clearings
 [[nodiscard]] bool IsFree(const Ground& ground, float x, float z);
+
+/// Whether the canopy of a big forest covers a place in metres. The canopy covers the ground inside the outer edge of
+/// the model of the big forest, which turns and grows with it. No tree or rock stands under it.
+[[nodiscard]] bool UnderBigForest(const Feature& bigForest, float x, float z);
 
 /// The ground at a place in corners
 [[nodiscard]] Spot SpotAt(const Ground& ground, float x, float z);
@@ -224,6 +232,24 @@ enum class RockClass : uint8_t
 	/// The flat, long, sharp and square rocks
 	Slab,
 };
+
+/// The number of stands of a wood, from a random number from 0 to below 1. On the lands of the story, the groups of
+/// trees that are 40 m or less apart make a wood. The sizes have the spread of the number of groups in these woods.
+[[nodiscard]] uint32_t WoodSize(float unit);
+
+/// The mean number of stands of a wood, over all the random numbers of WoodSize
+[[nodiscard]] float MeanWoodSize();
+
+/// The gap in metres from a new stand of a wood to the nearest tree of the wood, from a random number from 0 to below 1.
+/// The gaps make the spread of the gaps from a group to the nearest group of its wood on the lands of the story.
+[[nodiscard]] float WoodGap(float unit);
+
+/// The smallest distance in metres along a line where a stand is at the gap from a wood, or farther. The line starts at the
+/// start and goes in the direction (a vector of length 1). The trees of the stand are at their offsets from the middle
+/// of the stand, and the middle moves along the line. The result is 0 if no tree of the stand is nearer than the gap at
+/// the start.
+[[nodiscard]] float ClearDistance(std::span<const std::pair<float, float>> stand, std::span<const std::pair<float, float>> wood,
+                                  std::pair<float, float> start, std::pair<float, float> direction, float gap);
 
 /// The number of rocks of a clump, from a random number from 0 to below 1. The sizes have the spread of the clumps of
 /// each class on the lands of the story: most boulders and slabs lie alone or in pairs, and small rocks lie in clumps.

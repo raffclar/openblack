@@ -201,17 +201,18 @@ TEST(ParticleDraw, SortedThingsTakeTheirOwnPlacesAndSharedSheetsJoin)
 	EXPECT_EQ(order[commands[0].first], 0u);
 	EXPECT_EQ(order[commands[0].first + 1], 2u);
 	EXPECT_EQ(commands[0].depth, graphics::zsort::Depth({0.0f, 0.0f, 100.0f}, camera));
-	EXPECT_EQ(commands[1].count, 1u);
-	EXPECT_EQ(order[commands[1].first], 1u);
 	// The queued effect in its own order, all at its origin, each draw a little nearer than the one before
-	EXPECT_EQ(commands[2].count, 2u);
-	EXPECT_EQ(order[commands[2].first], 3u);
-	EXPECT_EQ(order[commands[2].first + 1], 4u);
-	EXPECT_EQ(commands[2].depth, graphics::zsort::Depth({0.0f, 0.0f, 50.0f}, camera));
-	EXPECT_EQ(commands[3].depth, commands[2].depth - 1);
-	// Sorted by depth, the greatest first, they come in this order: far sorted, queued, near sorted
-	EXPECT_GT(commands[0].depth, commands[2].depth);
-	EXPECT_GT(commands[3].depth, commands[1].depth);
+	EXPECT_EQ(commands[1].count, 2u);
+	EXPECT_EQ(order[commands[1].first], 3u);
+	EXPECT_EQ(order[commands[1].first + 1], 4u);
+	EXPECT_EQ(commands[1].depth, graphics::zsort::Depth({0.0f, 0.0f, 50.0f}, camera));
+	EXPECT_EQ(commands[2].depth, commands[1].depth - 1);
+	// The near sorted one comes last
+	EXPECT_EQ(commands[3].count, 1u);
+	EXPECT_EQ(order[commands[3].first], 1u);
+	EXPECT_EQ(commands[3].depth, graphics::zsort::Depth({0.0f, 0.0f, 10.0f}, camera));
+	// The commands come in the order of the draws: far sorted, queued, near sorted
+	EXPECT_EQ(order, (std::vector<uint32_t> {0, 2, 3, 4, 5, 1}));
 	EXPECT_EQ(order.size(), frame.sprites.size());
 }
 
@@ -447,7 +448,7 @@ TEST(ParticleDraw, AddedSpritesOfOneEffectGoInTheOrderOfTheirFirstSheet)
 	EXPECT_EQ(order, (std::vector<uint32_t> {0, 4, 1, 3, 6, 2, 5}));
 }
 
-TEST(ParticleDraw, TheMiracleInTheHandIsDrawnJustAfterTheHand)
+TEST(ParticleDraw, TheMiracleInTheHandIsDrawnAtThePlaceOfTheHand)
 {
 	auto frame = MakeFrame();
 	AddSprite(frame, {0.0f, 0.0f, 5.0f}, 0);
@@ -458,12 +459,96 @@ TEST(ParticleDraw, TheMiracleInTheHandIsDrawnJustAfterTheHand)
 	const glm::vec3 hand(0.0f, 0.0f, 20.0f);
 	Order(frame, glm::vec3(0.0f), hand, commands, order);
 	ASSERT_EQ(commands.size(), 2u);
+	// The hand draws the miracle at once, at the place of the hand
 	const auto handDepth = graphics::zsort::Depth(hand, glm::vec3(0.0f));
-	EXPECT_EQ(commands[0].depth, handDepth - 1);
-	EXPECT_EQ(commands[1].depth, handDepth - 2);
+	EXPECT_EQ(commands[0].depth, handDepth);
+	EXPECT_EQ(commands[1].depth, handDepth - 1);
 	// Without a hand, at its origin
 	Order(frame, glm::vec3(0.0f), std::nullopt, commands, order);
 	EXPECT_EQ(commands[0].depth, graphics::zsort::Depth({0.0f, 0.0f, 300.0f}, glm::vec3(0.0f)));
+}
+
+TEST(ParticleDraw, AtAnEqualDistanceTheSortedThingsAndTheQueuedEffectsComeInTheOrderOfTheirGroups)
+{
+	const glm::vec3 camera(0.0f);
+	const glm::vec3 point(0.0f, 0.0f, 30.0f);
+	std::vector<Command> commands;
+	std::vector<uint32_t> order;
+	// The game sorts the things of equal distance in the order in which it adds them, whatever they are
+	for (const bool queuedFirst : {true, false})
+	{
+		auto frame = MakeFrame();
+		AddSprite(frame, point, 0);
+		AddGroup(frame, queuedFirst ? DrawPath::Queued : DrawPath::Sorted, point, 0);
+		AddSprite(frame, point, 0);
+		AddGroup(frame, queuedFirst ? DrawPath::Sorted : DrawPath::Queued, point, 1);
+		Order(frame, camera, std::nullopt, commands, order);
+		ASSERT_EQ(commands.size(), 2u) << queuedFirst;
+		EXPECT_EQ(commands[0].group, 0u) << queuedFirst;
+		EXPECT_EQ(commands[1].group, 1u) << queuedFirst;
+		EXPECT_EQ(order, (std::vector<uint32_t> {0, 1})) << queuedFirst;
+		// The second draw takes a place a little nearer, so that the view keeps the order
+		EXPECT_EQ(commands[0].depth, graphics::zsort::Depth(point, camera)) << queuedFirst;
+		EXPECT_EQ(commands[1].depth, commands[0].depth - 1) << queuedFirst;
+	}
+}
+
+TEST(ParticleDraw, TheMiracleInTheHandTakesTheKeyOfTheHandAmongTheEffectsAtThatKey)
+{
+	const glm::vec3 camera(0.0f);
+	const glm::vec3 hand(0.0f, 0.0f, 20.0f);
+	const auto handDepth = graphics::zsort::Depth(hand, camera);
+	auto frame = MakeFrame();
+	// In the order of the game's frame: a sorted thing at the hand that the game adds before the hand, the miracle in the
+	// hand, a sorted thing at the hand that the game adds after the hand, and a sorted thing nearer
+	AddSprite(frame, hand, 0);
+	AddGroup(frame, DrawPath::Sorted, glm::vec3(0.0f), 0);
+	AddSprite(frame, {0.0f, 0.0f, 400.0f}, 1);
+	AddSprite(frame, {0.0f, 0.0f, 400.0f}, 0);
+	AddGroup(frame, DrawPath::Immediate, {0.0f, 0.0f, 400.0f}, 1);
+	AddSprite(frame, hand, 1);
+	AddSprite(frame, {0.0f, 0.0f, 19.0f}, 0);
+	AddGroup(frame, DrawPath::Sorted, glm::vec3(0.0f), 3);
+	std::vector<Command> commands;
+	std::vector<uint32_t> order;
+	Order(frame, camera, hand, commands, order);
+	EXPECT_EQ(order, (std::vector<uint32_t> {0, 1, 2, 3, 4}));
+	ASSERT_EQ(commands.size(), 5u);
+	EXPECT_EQ(commands[0].depth, handDepth);
+	// The miracle is all at the key of the hand, after what the game adds before the hand
+	EXPECT_EQ(commands[1].group, 1u);
+	EXPECT_EQ(commands[1].depth, handDepth - 1);
+	EXPECT_EQ(commands[2].group, 1u);
+	EXPECT_EQ(commands[2].depth, handDepth - 2);
+	// Then what the game adds after the hand at the same key, then what is nearer
+	EXPECT_EQ(commands[3].group, 2u);
+	EXPECT_EQ(commands[4].group, 2u);
+	EXPECT_LT(commands[4].depth, commands[3].depth);
+}
+
+TEST(ParticleDraw, EachEffectAtOnePlaceDrawsAllOfItsThingsBeforeTheNextEffect)
+{
+	// The miracle in the hand has two effects. The game draws all of the first effect, then all of the second effect.
+	const glm::vec3 camera(0.0f);
+	const glm::vec3 hand(0.0f, 0.0f, 20.0f);
+	auto frame = MakeFrame();
+	AddSprite(frame, hand, 0);
+	AddSprite(frame, hand, 1);
+	AddGroup(frame, DrawPath::Immediate, hand, 0);
+	AddSprite(frame, hand, 0);
+	AddSprite(frame, hand, 1);
+	AddGroup(frame, DrawPath::Immediate, hand, 2);
+	std::vector<Command> commands;
+	std::vector<uint32_t> order;
+	Order(frame, camera, hand, commands, order);
+	ASSERT_EQ(commands.size(), 4u);
+	EXPECT_EQ(order, (std::vector<uint32_t> {0, 1, 2, 3}));
+	const auto handDepth = graphics::zsort::Depth(hand, camera);
+	for (uint32_t i = 0; i < commands.size(); ++i)
+	{
+		EXPECT_EQ(commands[i].group, i / 2) << i;
+		EXPECT_EQ(commands[i].depth, handDepth - i) << i;
+	}
 }
 
 TEST(ParticleDraw, WhatIsDrawnBeforeTheLandIsLeftOutOfTheRestAndKeepsItsOwnOrder)
@@ -833,12 +918,13 @@ TEST(ParticleDraw, TheForceFieldIsDrawnAtOnceBeforeEverythingSorted)
 	std::vector<uint32_t> order;
 	Order(frame, camera, std::nullopt, commands, order);
 	ASSERT_EQ(commands.size(), 2u);
-	EXPECT_EQ(commands[0].kind, ItemKind::Sprite);
-	EXPECT_EQ(commands[1].kind, ItemKind::Surface);
+	// The commands come in the order of the draws
+	EXPECT_EQ(commands[0].kind, ItemKind::Surface);
+	EXPECT_EQ(commands[1].kind, ItemKind::Sprite);
 	// After the things that the game draws at once, and before the farthest sorted thing
-	EXPECT_EQ(commands[1].depth, graphics::zsort::k_AtOnceAfterLand);
-	EXPECT_LT(commands[1].depth, graphics::zsort::k_AfterSolidBeforeSorted);
-	EXPECT_GT(commands[1].depth, commands[0].depth);
+	EXPECT_EQ(commands[0].depth, graphics::zsort::k_AtOnceAfterLand);
+	EXPECT_LT(commands[0].depth, graphics::zsort::k_AfterSolidBeforeSorted);
+	EXPECT_GT(commands[0].depth, commands[1].depth);
 }
 
 TEST(ParticleDraw, TheForceFieldIsBeforeTheFarthestDistance)
@@ -898,13 +984,14 @@ TEST(ParticleDraw, TheFightSparklesAreDrawnAtOnceBeforeTheForceField)
 	std::vector<uint32_t> order;
 	Order(frame, camera, std::nullopt, commands, order);
 	ASSERT_EQ(commands.size(), 3u);
-	// The sorted sprite draws over the sparkle, as the game draws the sparkle before it sorts anything
+	// The sorted sprite draws over the sparkle, as the game draws the sparkle before it sorts anything. The force field
+	// comes after the sparkle at the same place, and the view keeps that order.
 	EXPECT_EQ(commands[0].kind, ItemKind::Sprite);
-	EXPECT_EQ(commands[0].depth, graphics::zsort::Depth({0.0f, 0.0f, 500.0f}, camera));
-	EXPECT_EQ(commands[1].kind, ItemKind::Sprite);
+	EXPECT_EQ(commands[0].depth, graphics::zsort::k_AtOnceAfterLand);
+	EXPECT_EQ(commands[1].kind, ItemKind::Surface);
 	EXPECT_EQ(commands[1].depth, graphics::zsort::k_AtOnceAfterLand);
-	EXPECT_EQ(commands[2].kind, ItemKind::Surface);
-	EXPECT_EQ(commands[2].depth, graphics::zsort::k_AtOnceAfterLand);
+	EXPECT_EQ(commands[2].kind, ItemKind::Sprite);
+	EXPECT_EQ(commands[2].depth, graphics::zsort::Depth({0.0f, 0.0f, 500.0f}, camera));
 }
 
 TEST(ParticleDraw, EachStepOfTheFrameOrdersOnlyItsOwnGroups)
@@ -963,10 +1050,10 @@ TEST(ParticleDraw, TheLiquidsComeFirstAfterTheHandAtAnEqualDistance)
 TEST(ParticleDraw, TheDrawersComeInTheOrderOfTheGameFrame)
 {
 	// The things that draw effects after the hand, in the order of the game's frame
-	constexpr std::array k_Frame {Drawer::FightMarks, Drawer::Liquids,     Drawer::Arenas,       Drawer::VolumeGlows,
-	                              Drawer::Hand,       Drawer::LightSheets, Drawer::WorshipSites, Drawer::Shields,
-	                              Drawer::FireBalls,  Drawer::Spells,      Drawer::Containers,   Drawer::Players,
-	                              Drawer::Others};
+	constexpr std::array k_Frame {Drawer::FightMarks,  Drawer::HeldMiracle, Drawer::Liquids,     Drawer::Arenas,
+	                              Drawer::VolumeGlows, Drawer::Hand,        Drawer::LightSheets, Drawer::WorshipSites,
+	                              Drawer::Shields,     Drawer::FireBalls,   Drawer::Spells,      Drawer::Containers,
+	                              Drawer::Players,     Drawer::Others};
 	auto frame = MakeFrame();
 	// One effect of each, added in the reverse order
 	for (const auto drawer : k_Frame | std::views::reverse)
@@ -1044,6 +1131,64 @@ TEST(ParticleDraw, TheSavedDrawersKeepTheirValues)
 	EXPECT_EQ(static_cast<int>(Drawer::Arenas), 12);
 	EXPECT_EQ(static_cast<int>(Drawer::FireBalls), 13);
 	EXPECT_EQ(static_cast<int>(Drawer::VolumeGlows), 14);
+	EXPECT_EQ(static_cast<int>(Drawer::HeldMiracle), 15);
+}
+
+TEST(ParticleDraw, TheMiracleInTheHandTakesTheTurnOfTheHand)
+{
+	// The game adds the hand to its sort after the fight sparkles and before the liquids
+	EXPECT_LT(TurnOf(Drawer::LandStep), TurnOf(Drawer::HeldMiracle));
+	EXPECT_LT(TurnOf(Drawer::FightMarks), TurnOf(Drawer::HeldMiracle));
+	EXPECT_LT(TurnOf(Drawer::HeldMiracle), TurnOf(Drawer::Liquids));
+	EXPECT_LT(TurnOf(Drawer::HeldMiracle), TurnOf(Drawer::Containers));
+	EXPECT_LT(TurnOf(Drawer::Players), TurnOf(Drawer::Others));
+}
+
+TEST(ParticleDraw, TheMiracleInTheHandComesBeforeTheSpotVisuals)
+{
+	// A spot visual and the miracle in the hand, both drawn at once. The spot visual is added first.
+	auto frame = MakeFrame();
+	const glm::vec3 hand(0.0f, 0.0f, 10.0f);
+	AddSprite(frame, hand, 0);
+	AddGroup(frame, DrawPath::Queued, hand, 0);
+	SetDrawer(frame, 0, {.drawer = Drawer::Containers}, 0);
+	AddSprite(frame, hand, 1);
+	AddGroup(frame, DrawPath::Immediate, hand, 1);
+	SetDrawer(frame, 1, {.drawer = Drawer::HeldMiracle}, 0);
+	OrderByDrawer(frame);
+	ASSERT_EQ(frame.groups.size(), 2u);
+	EXPECT_EQ(frame.groups[0].drawer, Drawer::HeldMiracle);
+	EXPECT_EQ(frame.groups[1].drawer, Drawer::Containers);
+}
+
+TEST(ParticleDraw, TheFlyingFlockDrawsTheTrailOfTheHandJustBeforeItsOwnEffect)
+{
+	// The running effects, the newest first: a newer miracle (1), the trail of the hand (2), the own effect of the flock
+	// (4) and an older miracle (6)
+	const DrawnBy newer {.drawer = Drawer::Spells};
+	const DrawnBy trail {.drawer = Drawer::Spells, .slot = k_BeforeOwnEffect, .after = 40};
+	const DrawnBy own {.drawer = Drawer::Spells};
+	const DrawnBy older {.drawer = Drawer::Spells};
+	const auto newerPlace = PlaceOf(newer, 1, std::nullopt);
+	const auto trailPlace = PlaceOf(trail, 2, 4);
+	const auto ownPlace = PlaceOf(own, 4, std::nullopt);
+	const auto olderPlace = PlaceOf(older, 6, std::nullopt);
+	EXPECT_LT(newerPlace, trailPlace);
+	EXPECT_LT(trailPlace, ownPlace);
+	EXPECT_LT(ownPlace, olderPlace);
+	// A swirl of a cast still comes after the own effect of its miracle
+	EXPECT_LT(ownPlace, PlaceOf({.drawer = Drawer::Spells, .slot = 1, .after = 40}, 3, 4));
+}
+
+TEST(ParticleDraw, AVortexDrawsTheGlowOfItsLightMapAfterItsOtherEffects)
+{
+	auto mover = ObjectEffect(entt::entity {7});
+	auto overLand = mover;
+	overLand.slot = 1;
+	auto glow = mover;
+	glow.slot = 2;
+	EXPECT_LT(PlaceOf(mover, 9, std::nullopt), PlaceOf(overLand, 0, std::nullopt));
+	EXPECT_LT(PlaceOf(overLand, 9, std::nullopt), PlaceOf(glow, 0, std::nullopt));
 }
 
 TEST(ParticleDraw, TheFiresOfTheFireBallsDrawTheNewestFirstBetweenTheShieldsAndTheSpells)
@@ -1155,12 +1300,12 @@ TEST(ParticleDraw, EachCommandKnowsTheGroupOfItsFirstThing)
 	std::vector<uint32_t> order;
 	OrderLists lists;
 	Order(frame, camera, std::nullopt, commands, order, lists, DrawStage::AfterHand);
-	// The sorted things come the farthest first, then the queued group
+	// The farthest first: the far sorted thing, the sorted thing between, the queued group, then the near sorted thing
 	ASSERT_EQ(commands.size(), 4u);
 	EXPECT_EQ(commands[0].group, 0u);
 	EXPECT_EQ(commands[1].group, 1u);
-	EXPECT_EQ(commands[2].group, 0u);
-	EXPECT_EQ(commands[3].group, 2u);
+	EXPECT_EQ(commands[2].group, 2u);
+	EXPECT_EQ(commands[3].group, 0u);
 }
 
 TEST(ParticleDraw, TheEffectsOfTheListedObjectsDrawInTheOrderOfTheList)

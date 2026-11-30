@@ -240,9 +240,8 @@ bool HasThingToDefend(entt::entity town)
 	return !Entities().Get<const Town>(town).abodes.empty() || ecs::construction::StoragePitOf(town).has_value();
 }
 
-/// How much the god wants to react to a creature of another player in its influence. The creature that is the largest
-/// threat is the node's object.
-float ReactToAggressiveCreature(RuleContext& context, computer_mind::Mind& mind, uint16_t node)
+/// The creature of another player in the influence of the god that is the largest threat, and the threat
+std::pair<float, entt::entity> FindLargestThreat(const RuleContext& context)
 {
 	auto& registry = Entities();
 	const auto player = PlayerEntity(context.player);
@@ -291,6 +290,19 @@ float ReactToAggressiveCreature(RuleContext& context, computer_mind::Mind& mind,
 			chosen = creature;
 		}
 	}
+	return {best, chosen};
+}
+
+/// How much the god wants to react to a creature of another player in its influence. The creature that is the largest
+/// threat is the node's object. The world does not change until the context forgets its searches, so the second node of
+/// this kind gets the same creature.
+float ReactToAggressiveCreature(RuleContext& context, computer_mind::Mind& mind, uint16_t node)
+{
+	if (!context.largestThreat.has_value())
+	{
+		context.largestThreat = FindLargestThreat(context);
+	}
+	const auto [best, chosen] = *context.largestThreat;
 	if (chosen == entt::null)
 	{
 		return 0.0f;

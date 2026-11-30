@@ -441,6 +441,7 @@ std::unique_ptr<gui::MultiplayerFrontEnd> Game::MakeMultiplayerFrontEnd()
 	const auto origin = Locator::config::value().lobbyOrigin.value_or(std::string());
 	settings.registerPage = origin.empty() ? std::string() : origin + "/register/";
 	settings.accountPage = origin.empty() ? std::string() : origin + "/account/";
+	settings.downloadPage = origin.empty() ? std::string() : origin + "/";
 #endif
 	// The internet connection's name in the list is the lobby's host: in the browser, the host of the page
 #if defined(__EMSCRIPTEN__)

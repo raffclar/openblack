@@ -192,11 +192,16 @@ std::optional<particles::TownCentreBelief> GameParticleWorld::TownCentreBeliefOf
 	}
 	// Its totem's top, over the icon on the plinth, where the frames draw it as it rises with the worship
 	std::optional<glm::vec3> totemTop;
-	const auto topOf = [&registry](entt::entity totem, const VillageTotem& standing, const Transform& plinth) {
+	// While the symbols of the frame take their step, the town system keeps one finder of the drawn places
+	const auto* framePlaces = Locator::townSystem::has_value() ? Locator::townSystem::value().FrameDrawnPlaces() : nullptr;
+	const auto drawnAt = [&registry, framePlaces](entt::entity thing, const Transform& transform) {
+		return framePlaces != nullptr ? framePlaces->Of(thing, transform).position
+		                              : ecs::drawn_place::DrawnTransformOf(registry, thing, transform).position;
+	};
+	const auto topOf = [&registry, &drawnAt](entt::entity totem, const VillageTotem& standing, const Transform& plinth) {
 		const auto* icon = registry.Valid(standing.icon) ? registry.TryGet<const Transform>(standing.icon) : nullptr;
-		auto top = icon != nullptr ? ecs::drawn_place::DrawnTransformOf(registry, standing.icon, *icon).position
-		                           : ecs::drawn_place::DrawnTransformOf(registry, totem, plinth).position +
-		                                 glm::vec3(0.0f, ecs::village_totem::k_IconAbovePlinth, 0.0f);
+		auto top = icon != nullptr ? drawnAt(standing.icon, *icon)
+		                           : drawnAt(totem, plinth) + glm::vec3(0.0f, ecs::village_totem::k_IconAbovePlinth, 0.0f);
 		const float iconHeight = icon != nullptr ? ecs::world_objects::SizeOf(standing.icon).height : 0.0f;
 		top.y = ecs::village_totem::TopY(top.y, iconHeight);
 		return top;
@@ -1222,6 +1227,22 @@ bool ParticleRuleSystem::ProcessByFrame(EffectId id, float seconds)
 	return true;
 }
 
+void ParticleRuleSystem::PrefetchSteps(std::span<const EffectId> effects, size_t firstLevel) const
+{
+	static_assert(k_PrefetchLevels == particles::Effect::k_PrefetchLevels,
+	              "The rule system and the effect have the same count of levels");
+	// One walk of the running effects finds all of them
+	for (const auto& running : _effects)
+	{
+		const auto found = std::ranges::find(effects, running.id);
+		const auto place = static_cast<size_t>(found - effects.begin());
+		if (found != effects.end() && place <= firstLevel)
+		{
+			running.effect->PrefetchStep(firstLevel - place);
+		}
+	}
+}
+
 ParticleRuleSystemInterface::EffectId ParticleRuleSystem::StartByFrame(ParticleType type, glm::vec3 origin, float magnitude)
 {
 	const auto id = Start(type, origin, magnitude, false);
@@ -1358,10 +1379,12 @@ EffectHandle ParticleRuleSystem::Serve(const EffectRequest& request, EffectHandl
 	{
 		started->saved = false;
 	}
+	// The effect at the hand draws as its last step left it, with no blend from the step before
 	if (request.followsLocalHand)
 	{
 		started->everyFrame = true;
 		started->atLocalHand = true;
+		started->atLastStep = true;
 	}
 	// A saved spot visual of a particle type keeps its turns left and the thing it follows
 	if (request.restored && request.turns.has_value() && std::holds_alternative<ParticleType>(request.type))
@@ -1486,7 +1509,7 @@ void ParticleRuleSystem::SetDrawnBy(EffectId id, const particles::draw::DrawnBy&
 void ParticleRuleSystem::GiveHandEffectsTheirDrawer()
 {
 	// A save of an older form does not keep the drawers. The lasting effects of the hand are known by their numbers and
-	// their files.
+	// their files, and the miracle in the hand by the way that it draws.
 	using particles::draw::HandSlot;
 	const std::array<std::pair<EffectId, HandSlot>, 6> numbered {{
 	    {_explodeObject, HandSlot::Pieces},
@@ -1514,6 +1537,11 @@ void ParticleRuleSystem::GiveHandEffectsTheirDrawer()
 		else if (running.file == "SF_OnFire")
 		{
 			running.drawnBy = particles::draw::HandEffect(HandSlot::Arcs);
+		}
+		// Only the miracle in the hand draws at once after the hand
+		else if (running.path == particles::draw::DrawPath::Immediate)
+		{
+			running.drawnBy = {.drawer = particles::draw::Drawer::HeldMiracle};
 		}
 	}
 }

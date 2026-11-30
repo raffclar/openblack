@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <array>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -53,13 +54,32 @@ struct BaseSettings
 	float hillHeight {100.0f};
 	/// How much of the map the island takes, from about -0.3 (small) to 0.3 (large)
 	float landAmount {0.0f};
-	/// The largest change of the noise of the outline. The coast of the lands of the story has 4.2 to 5.8 km of shore
-	/// for each square kilometre of land, so the outline has deep bays and long points.
+	/// The largest change of the noise of the outline
 	float outlineNoise {0.55f};
-	/// The bays of the coast: how deep the noise cuts into the land, and its waves across the map. The waves have the
-	/// same size in metres on each island.
-	float coveDepth {0.15f};
+	/// The length of the coast for each square kilometre of land, after the erosion and the lakes. The seed picks it
+	/// between the shortest and the longest coast of the lands of the story, 4.37 and 6.36 km. These lands have this
+	/// length at all their sizes, from 1.1 to 3.9 km2.
+	float coastLow {4.37f};
+	float coastHigh {6.36f};
+	/// How far the coast after the erosion and the lakes can be from the wanted length, as a part of it
+	float coastTolerance {0.05f};
+	/// The length of the coast of the outline before the erosion. Without it, the outline has the length that the seed
+	/// picks. The erosion wears the small bays away, so the generator can ask for a longer outline.
+	std::optional<float> outlineCoast;
+	/// The bays of the coast: the deepest cut of the noise into the land, and its waves across the map. The waves have
+	/// the same size in metres on each island. The outline takes the most shallow cut that gives the coast its length.
+	float deepestCove {1.0f};
 	float coveFrequency {22.0f};
+	/// How far inland the cut of the bays goes, in units of the land value of the outline. The cut becomes less from
+	/// the coast inwards and stops here. The land value rises by 0.1 over about 340 m. The deepest bay of each land of
+	/// the story goes 316 to 816 m into the land. With this reach, the deepest bays of the generated islands of that size
+	/// go 394 to 713 m.
+	float coveReach {0.32f};
+	/// The most land that the bays can put outside the largest piece of each island, after the erosion and the lakes.
+	/// The main island of each land of the story holds 98.8% of its land or more. A piece smaller than the smallest
+	/// piece goes under the sea later, so it does not count.
+	float strayLand {0.012f};
+	int smallestPiece {100};
 	/// How many hollows the low land has, each a radius in corners, to hold the lakes and lagoons
 	int hollows {6};
 	float hollowRadius {16.0f};
@@ -68,9 +88,26 @@ struct BaseSettings
 	float hollowFloor {-6.0f};
 };
 
+/// The coast of the dry corners of a map
+struct OutlineCoast
+{
+	/// The length of the coast for each square kilometre of land, in km. A coast corner is a dry corner next to a wet
+	/// corner along an axis, as the land measure counts it.
+	float kmPerKm2 {0.0f};
+	/// The part of the land that is outside the largest pieces
+	float stray {0.0f};
+};
+
+/// The coast of the dry corners. The largest pieces (one for each island) are the main land. The pieces smaller than
+/// the smallest piece do not count.
+[[nodiscard]] OutlineCoast CoastOf(const Grid<uint8_t>& dry, size_t mainPieces, int smallestPiece);
+
+/// The length of the coast after the erosion that the seed picks, in km for each square kilometre of land
+[[nodiscard]] float WantedCoast(uint64_t seed, const BaseSettings& settings);
+
 /// The first heights of the island: an outline of warped noise, plains and hills, and mountain ranges along random
-/// lines, each with ridged noise for its crests and valleys. Hollows in the low land below the hollow ground hold the
-/// lakes.
+/// lines, each with ridged noise for its crests and valleys. The bays cut into the outline until its coast has the
+/// length of the outline coast. Hollows in the low land below the hollow ground hold the lakes.
 [[nodiscard]] Grid<float> BaseHeights(int side, uint64_t seed, const BaseSettings& settings);
 
 struct HydraulicSettings
@@ -288,7 +325,8 @@ constexpr std::array<float, 4> k_ShoreSteps {2.0f, 3.0f, 3.2f, 4.0f};
 
 struct ShelfSettings
 {
-	/// The sea next to the land is this high or lower, so that each corner of the sea holds water
+	/// The sea next to the land is this high or lower, so that each corner of the sea holds water. At the end, the sea
+	/// that touches the land is at this height, and the open sea is at altitude 0 (EdgeTheSea).
 	float seaFloor {1.0f};
 	/// The waves across the map of the noise that divides the coast into beaches, banks and cliffs
 	float sectorFrequency {7.0f};
@@ -317,9 +355,14 @@ struct ShelfSettings
 	float cliffRise {28.0f};
 	float cliffTopLow {40.0f};
 	float cliffTopHigh {70.0f};
-	/// The top of a cliff stays level for this many corners, then falls by the back slope for each corner
-	float cliffDepth {6.0f};
-	float cliffBack {3.0f};
+	/// The top of a cliff stays level for this many corners, then falls by the back slope for each corner. On the lands
+	/// of the story the top of a sea cliff is a ridge: 2 to 6 corners behind it, 11-18% of the ground is within 2 m of
+	/// the top, the median fall is 7-18 m and 10-26% is flat (all lands but ThreeGods).
+	float cliffDepth {2.0f};
+	float cliffBack {14.0f};
+	/// No lake covers a corner this near to the ground that a sea cliff lifts, in corners. On the lands of the story, 0 to
+	/// 0.5% of the ground 1 to 8 corners behind a sea cliff is water.
+	float cliffBasinReach {8.0f};
 	/// A cliff does not rise within the first distance of a river, and rises fully from the second distance, in corners
 	float riverStart {2.0f};
 	float riverFull {8.0f};
@@ -332,14 +375,35 @@ struct ShelfSettings
 /// divides the coast into sectors. A beach is a long flat strip of low ground with dunes behind it. A cliff rises
 /// steeply from the shore steps, also where the land behind is low, but not at the rivers. On a bank, the ground near
 /// the water goes down to the strip. The result is the width of the flat strip at each corner, in corners from the
-/// water. riverDistance can be null.
+/// water. riverDistance can be null. When seaCliffs is not null, it gets 1 at each corner that a cliff lifts.
 [[nodiscard]] Grid<float> ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
-                                     const ShelfSettings& settings);
+                                     const ShelfSettings& settings, Grid<uint8_t>* seaCliffs = nullptr);
 
 /// Puts each piece of land with fewer than smallest corners under the sea, at the sea floor. A piece is the corners above
 /// the sea floor that join along the sides of the corners, so the low shore steps are a part of the land. Returns the
 /// count of corners that went under the sea.
 size_t SinkSmallIslands(Grid<float>& heights, int smallest, float seaFloor);
+
+/// Gives the sea the bed of the lands of the story. A corner of water has an altitude of 1 or lower. A corner of water
+/// that touches a corner of land (one of its eight neighbours) goes to the sea floor, one step below the first shore
+/// step. All the other water goes to altitude 0. Thus the first corner of land is flat, as on the lands of the story.
+void EdgeTheSea(Grid<float>& heights, float seaFloor);
+
+/// The corners that OpenOrDryClosedWater changes
+struct ClosedWaterChange
+{
+	/// The corners of land that became a channel to the sea
+	size_t opened {0};
+	/// The corners of water that became dry land
+	size_t dried {0};
+};
+
+/// Changes each body of water that does not touch the edge of the map and has a corner in the mask. The water of a
+/// body joins along the sides of the corners, and a corner lower than landFrom is water. The lowest way from the body to
+/// the open sea goes over a pass. When the pass is not higher than the last shore step, a bar of the shore closes the
+/// water: the land along the way goes to the sea floor. Otherwise, each corner of the body goes to the first shore step
+/// and becomes dry land. On the lands of the story, the low ground behind a sea cliff holds almost no closed water.
+ClosedWaterChange OpenOrDryClosedWater(Grid<float>& heights, std::span<const uint8_t> mask, float landFrom, float seaFloor);
 
 /// The largest difference of height to the next corner along an axis, at each corner
 [[nodiscard]] Grid<float> Slopes(const Grid<float>& heights);

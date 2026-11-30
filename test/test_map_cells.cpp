@@ -10,6 +10,7 @@
 #include <cmath>
 
 #include <algorithm>
+#include <random>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -232,4 +233,74 @@ TEST(ReactionImpressiveness, FoodAndWoodImpressByHowMuchTheTownWantsThem)
 	EXPECT_FLOAT_EQ(magic::ReactionMultiplier(Reaction::ReactToFood, 0.3f, std::nullopt), 1.0f);
 	// Everything else by its table
 	EXPECT_FLOAT_EQ(magic::ReactionMultiplier(Reaction::LookAtNiceSpell, 0.3f, 0.75f), 0.3f);
+}
+
+TEST(MapCells, OneCellKeepsTheOrderOfTwoListsInAndOutOfItsOwnMemory)
+{
+	// A model of two lists, the things that stay put and the things that move, against the cell in one row of memory
+	std::mt19937 random(7);
+	CellThings cell;
+	std::vector<entt::entity> fixed;
+	std::vector<entt::entity> mobile;
+	bool wentOutside = false;
+	bool cameBackInside = false;
+	for (int step = 0; step < 20000; ++step)
+	{
+		// A small set of things, so that the same thing is in the cell more than one time
+		const auto entity = E(random() % 12);
+		const auto action = random() % 7;
+		const auto count = fixed.size() + mobile.size();
+		// Fill the cell to about twelve things, then let it become empty again
+		const bool add = count < 2 || (count < 12 && action < 4);
+		if (add)
+		{
+			const auto placement = static_cast<Placement>(action % 3);
+			cell.Insert(placement, entity);
+			switch (placement)
+			{
+			case Placement::FixedFront:
+				fixed.insert(fixed.begin(), entity);
+				break;
+			case Placement::FixedBack:
+				fixed.push_back(entity);
+				break;
+			case Placement::MobileFront:
+				mobile.insert(mobile.begin(), entity);
+				break;
+			}
+		}
+		else
+		{
+			bool found = true;
+			if (const auto inFixed = std::ranges::find(fixed, entity); inFixed != fixed.end())
+			{
+				fixed.erase(inFixed);
+			}
+			else if (const auto inMobile = std::ranges::find(mobile, entity); inMobile != mobile.end())
+			{
+				mobile.erase(inMobile);
+			}
+			else
+			{
+				found = false;
+			}
+			EXPECT_EQ(cell.Remove(entity), found);
+		}
+		const bool inside = cell.Inside();
+		cameBackInside = cameBackInside || (wentOutside && inside);
+		wentOutside = wentOutside || !inside;
+		EXPECT_EQ(inside, fixed.size() + mobile.size() <= CellThings::k_Inside);
+		ASSERT_EQ(ToVector(cell.Fixed()), fixed);
+		ASSERT_EQ(ToVector(cell.Mobile()), mobile);
+	}
+	EXPECT_TRUE(cameBackInside);
+
+	CellThings copy;
+	copy.Assign(fixed, mobile);
+	EXPECT_EQ(ToVector(copy.Fixed()), fixed);
+	EXPECT_EQ(ToVector(copy.Mobile()), mobile);
+	copy.Assign({}, std::vector {E(1), E(2), E(3), E(4), E(5)});
+	EXPECT_FALSE(copy.Inside());
+	EXPECT_TRUE(copy.Fixed().empty());
+	EXPECT_EQ(ToVector(copy.Mobile()), (std::vector {E(1), E(2), E(3), E(4), E(5)}));
 }

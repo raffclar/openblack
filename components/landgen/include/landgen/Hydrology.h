@@ -11,9 +11,11 @@
 
 #include <cstdint>
 
+#include <span>
 #include <vector>
 
 #include "landgen/Grid.h"
+#include "landgen/HeightCurve.h"
 
 /// How water runs on the land: where it collects, where it flows and where the rivers and lakes are
 namespace openblack::landgen::hydrology
@@ -66,6 +68,31 @@ struct Lakes
 /// way that its water flows to the sea. A large, deep higher basin keeps its hollow for a lake at its own level. A
 /// smaller higher basin fills with ground and stays wet.
 [[nodiscard]] Lakes FormLakes(Grid<float>& heights, const Drainage& drainage, const LakeSettings& settings);
+
+/// The basins that a land keeps on the hills
+struct BasinLimit
+{
+	/// A land keeps at most this many basins that are as large and as deep as a lake
+	int most {4};
+	/// A basin on a hill has its lowest corner at this many height units or higher. The limit does not count a lower basin.
+	float lowest {30.0f};
+	/// A corner that the filled heights cover by less than this many height units is not in a basin
+	float minDepth {0.6f};
+	/// A basin with fewer corners than this, or less deep than this many height units at its deepest, is not as large as a
+	/// lake
+	int minCorners {40};
+	float minDeepest {2.0f};
+};
+
+/// Keeps the largest basins of the land on the hills, up to the most, and fills each other basin that is as large as a
+/// lake to the height where it spills over. The lands of the original game have zero to four such basins. Gives the count
+/// of the basins that it filled. The depths and the heights of the basins are in the height units that the curve gives, so
+/// that a basin on a mountain is as deep as the game draws it.
+///
+/// A basin with a corner in `dry` holds no lake, so the limit does not count it and it does not change. The generator
+/// gives the ground behind the sea cliffs: on the lands of the story, that ground holds almost no water.
+int LimitBasins(Grid<float>& heights, float seaLevel, const HeightCurve& curve, const BasinLimit& limit,
+                std::span<const uint8_t> dry = {});
 
 struct RiverSettings
 {
