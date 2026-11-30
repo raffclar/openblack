@@ -203,6 +203,35 @@ class TurnsOfTwoLands(unittest.TestCase):
         self.assertEqual(turns[10], f"{10:016x}")
         self.assertEqual(turns[11], f"{101:016x}")
 
+    def test_the_server_checksums_stop_at_the_first_land_change_of_the_editor(self):
+        lines = [f"turn {turn} checksum {turn:016x}" for turn in range(5, 8)]
+        lines.append("After turn 7, the player of god 0 started the room again on the land Land1.txt: the game starts again")
+        lines += [f"turn {turn} checksum {turn + 100:016x}" for turn in range(1, 4)]
+        with tempfile.TemporaryDirectory() as folder:
+            log = os.path.join(folder, "server.log")
+            with open(log, "w", encoding="utf-8") as file:
+                file.write(chr(10).join(lines) + chr(10))
+            whole = net_check.server_checksums(log)
+            cut = net_check.server_checksums(log, "started the room again on the land")
+        self.assertEqual(sorted(whole), [1, 2, 3, 5, 6, 7])
+        self.assertEqual(sorted(cut), [5, 6, 7])
+        self.assertEqual(cut[5], f"{5:016x}")
+
+    def test_a_land_change_after_a_restart_of_the_server_is_in_the_log_of_the_new_server(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old = os.path.join(folder, "server.log")
+            new = os.path.join(folder, "server-restarted.log")
+            client = os.path.join(folder, "client.log")
+            with open(old, "w", encoding="utf-8") as file:
+                file.write("After turn 3, the player of god 0 started the room again on the land landgen:7: x" + chr(10))
+            with open(new, "w", encoding="utf-8") as file:
+                file.write("After turn 9, the player of god 0 started the room again on the land Land1.txt: x" + chr(10))
+            with open(client, "w", encoding="utf-8") as file:
+                file.write("net: The game server started the game again on the land a" + chr(10))
+                file.write("net: The game server started the game again on the land b" + chr(10))
+            self.assertFalse(net_check.world_change_lines(old, [client])["same"])
+            self.assertTrue(net_check.world_change_lines(old, [client], new)["same"])
+
     def test_the_record_of_a_client_falls_to_the_turns_of_the_new_land(self):
         with tempfile.TemporaryDirectory() as folder:
             with open(os.path.join(folder, "client.log"), "w", encoding="utf-8") as log:
