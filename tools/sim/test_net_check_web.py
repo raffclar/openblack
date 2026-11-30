@@ -94,6 +94,23 @@ class WebJoinPlan(unittest.TestCase):
         arguments = net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "t", 600)["arguments"]
         self.assertEqual(arguments[arguments.index("--sim-temple-loss") + 1], "1:300")
 
+    def test_the_web_arguments_go_to_the_game_in_the_page(self):
+        options = argparse.Namespace(frame_ms=20.0, web_chat=[], web_arg=["--frame-stats=500", "--no-stage-times"])
+        arguments = net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "t", 600)["arguments"]
+        self.assertEqual(arguments[-2:], ["--frame-stats=500", "--no-stage-times"])
+
+    def test_a_frame_time_of_zero_gives_the_page_its_real_frame_time(self):
+        options = argparse.Namespace(frame_ms=0.0, web_chat=[])
+        arguments = net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "t", 600)["arguments"]
+        self.assertNotIn("--sim-frame-ms", arguments)
+        arguments = net_check.web_join_plan(self.options([]), "wss://127.0.0.1:5000/game/x", "t", 600)["arguments"]
+        self.assertEqual(arguments[arguments.index("--sim-frame-ms") + 1], "20.0")
+
+    def test_the_plan_keeps_the_time_of_the_cpu_profile(self):
+        options = argparse.Namespace(frame_ms=20.0, web_chat=[], web_cpu_profile=90.0)
+        self.assertEqual(net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "t", 600)["cpu_profile"], 90.0)
+        self.assertIsNone(net_check.web_join_plan(self.options([]), "wss://127.0.0.1:5000/game/x", "t", 600)["cpu_profile"])
+
     def test_the_path_of_the_join_is_on_the_origin_of_the_page(self):
         self.assertEqual(net_check.web_join_path("wss://127.0.0.1:5000/game/net-check-1"), "/game/net-check-1")
 

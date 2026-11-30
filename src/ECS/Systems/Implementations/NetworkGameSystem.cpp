@@ -57,6 +57,7 @@
 #include "Locator.h"
 #include "Online/GameBuildId.h"
 #include "Online/GameDataFiles.h"
+#include "Online/GodsRingMapFile.h"
 #include "Online/HttpClientInterface.h"
 #include "Online/NetworkLand.h"
 #include "Online/OnlineMapStoreInterface.h"
@@ -327,7 +328,14 @@ bool NetworkGameSystem::Join(NetworkJoin join)
 			// The land of the start is a file in the Scripts folder of the game on this computer, or a map file that the
 			// player got from the lobby, or a map file in the "Online Maps" folder of the game
 			const auto* store = Locator::onlineMapStore::has_value() ? &Locator::onlineMapStore::value() : nullptr;
-			return online::ReadStartLand(land, store, Locator::filesystem::value());
+			auto file = online::ReadStartLand(land, store, Locator::filesystem::value());
+			// A player who did not get the map for 32 gods makes it from the game data, as the start of the land does.
+			// The start check then compares its checksum with the checksum of the server's file.
+			if (!file.has_value() && land == gods_ring_map_file::WireName())
+			{
+				file = gods_ring_map_file::MakeFromGameFolder(Locator::filesystem::value());
+			}
+			return file;
 		},
 		.readCreature = std::move(readCreature),
 		.readAlignment =
