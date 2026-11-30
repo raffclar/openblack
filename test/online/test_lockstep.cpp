@@ -5240,6 +5240,44 @@ TEST_F(LockstepTest, AGeneratedLandOfTheEditorStartsTheRoomAgainWithTheHashOfThe
 	EXPECT_GE(bob.session.TakeEditorRefusals(), 1u);
 }
 
+// The land from before the land generator stays in the snapshot, so that the exit works after a restart of the server
+TEST_F(LockstepTest, TheExitOfTheLandGeneratorWorksAfterARestartOfTheServer)
+{
+	MakeHost(2);
+	GiveWorldState();
+	KeepJournal();
+	std::vector<server::LockstepHost::WorldChange> changes;
+	const auto change = [this, &changes](const server::LockstepHost::WorldChange& next) {
+		changes.push_back(next);
+		_serverWorld = FakeWorld {};
+		return server::LockstepHost::WorldChanged {.turn = 0, .refusal = {}, .mapSha256 = {}, .landHash = {}};
+	};
+	_host->SetChangeWorld(change);
+	_host->SetLandRefusal([](std::string_view /*land*/) -> std::optional<std::string> { return std::nullopt; });
+	Computer alice(_network, _now, "god+editor:alice");
+	Computer bob(_network, _now, "god:bob");
+	Frames({&alice, &bob}, 40);
+	ASSERT_TRUE(_host->Started());
+	ASSERT_TRUE(alice.session.SendEditorLand({.land = "landgen:7"}));
+	Frames({&alice, &bob}, 20);
+	ASSERT_EQ(changes.size(), 1u);
+	const auto room = _host->RoomRecord();
+	EXPECT_NE(room.landBefore.find("Land1.txt"), std::string::npos);
+	// The server stops and continues from the snapshot
+	RestartFrom(room, _host->TurnsDone(), _serverWorld, {&alice, &bob});
+	_host->SetChangeWorld(change);
+	_host->SetLandRefusal([](std::string_view /*land*/) -> std::optional<std::string> { return std::nullopt; });
+	EXPECT_EQ(_host->RoomRecord().landBefore, room.landBefore);
+	EXPECT_EQ(_host->RoomRecord().openingBefore, room.openingBefore);
+	Frames({&alice, &bob}, 40);
+	ASSERT_EQ(alice.session.GetState(), NetworkSession::State::Playing);
+	ASSERT_TRUE(alice.session.SendEditorLand({.landBefore = true}));
+	Frames({&alice, &bob}, 20);
+	ASSERT_EQ(changes.size(), 2u);
+	EXPECT_EQ(changes.back().land, "Land1.txt");
+	EXPECT_EQ(changes.back().opening, "cow");
+}
+
 TEST_F(LockstepTest, TheServerTakesALandOnlyFromAPlayerWithTheEditorClaim)
 {
 	MakeHost(3);

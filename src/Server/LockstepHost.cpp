@@ -3345,6 +3345,11 @@ snapshots::Room LockstepHost::RoomRecord() const
 	{
 		room.firstStart = game_socket::ToJson(*_firstStart);
 	}
+	if (_landBefore.has_value())
+	{
+		room.landBefore = game_socket::ToJson(*_landBefore);
+		room.openingBefore = _openingBefore;
+	}
 	return room;
 }
 
@@ -3506,6 +3511,21 @@ void LockstepHost::RestoreLandChange(const snapshots::Room& room)
 {
 	_firstStart.reset();
 	_landStart.reset();
+	_landBefore.reset();
+	_openingBefore.clear();
+	// The exit of the land generator still has the land from before it
+	if (!room.landBefore.empty())
+	{
+		if (const auto frame = game_socket::Parse(room.landBefore); frame.has_value())
+		{
+			if (const auto* land = std::get_if<game_socket::EditorLand>(&*frame);
+			    land != nullptr && game_socket::NamesOneLand(*land))
+			{
+				_landBefore = *land;
+				_openingBefore = room.openingBefore;
+			}
+		}
+	}
 	if (room.firstStart.empty())
 	{
 		return;
