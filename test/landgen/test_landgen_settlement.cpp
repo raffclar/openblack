@@ -194,11 +194,16 @@ TEST(LandgenSettlement, NothingGoesOnGroundThatTheLandKeepsClear)
 	const settlement::Settings settings;
 	auto keepClear = Clear();
 	// A river along the far side of the town and its fields
+	// The clear square has its middle 5 corners from the town centre, towards the temple
+	const auto town = settlement::TownOfStart(k_StartX, k_StartZ, 9, settings);
+	const float back = 5.0f / (settings.townDistance / 10.0f);
+	const auto middleX = static_cast<int>(town.x + ((k_StartX - town.x) * back));
+	const auto middleZ = static_cast<int>(town.z + ((k_StartZ - town.z) * back));
 	for (int x = 0; x < keepClear.side; ++x)
 	{
 		for (int z = 0; z < keepClear.side; ++z)
 		{
-			if (std::abs(x - static_cast<int>(k_StartX)) > 6 || std::abs(z - static_cast<int>(k_StartZ)) > 6)
+			if (std::abs(x - middleX) > 6 || std::abs(z - middleZ) > 6)
 			{
 				keepClear.At(x, z) = 1;
 			}
@@ -291,7 +296,10 @@ TEST(LandgenGenerator, TheLandHasItsTownAndForests)
 	const auto land = Generate(SmallSettings(77));
 	const float middleX = land.start.x * 10.0f;
 	const float middleZ = land.start.z * 10.0f;
-	EXPECT_LT(Distance(land.settlement.town.x, land.settlement.town.z, middleX, middleZ), land.start.radius * 10.0f);
+	// The temple is on the flat top of the start, and the town is off it
+	const settlement::Settings rules;
+	EXPECT_NEAR(Distance(land.settlement.town.x, land.settlement.town.z, middleX, middleZ), rules.townDistance, 0.01f);
+	EXPECT_GT(Distance(land.settlement.town.x, land.settlement.town.z, middleX, middleZ), land.start.radius * 10.0f);
 	EXPECT_LT(Distance(land.settlement.citadelX, land.settlement.citadelZ, middleX, middleZ), land.start.radius * 10.0f);
 	EXPECT_GE(HousesOf(land.settlement), 1u);
 	std::set<uint32_t> ids;
@@ -971,6 +979,37 @@ TEST(LandgenTowns, TheTownOfTheStartIsWhereThePlanPutsIt)
 		const auto site = settlement::TownOfStart(k_StartX, k_StartZ, seed, settings);
 		EXPECT_FLOAT_EQ(site.x * 10.0f, plan.town.x);
 		EXPECT_FLOAT_EQ(site.z * 10.0f, plan.town.z);
+	}
+}
+
+TEST(LandgenTowns, TheTownOfTheStartGoesOnTheGroundThatCanHoldIt)
+{
+	const settlement::Settings settings;
+	const float distance = settings.townDistance / 10.0f;
+	for (uint64_t seed = 1; seed <= 10; ++seed)
+	{
+		const auto first = settlement::TownOfStart(k_StartX, k_StartZ, seed, settings);
+		// Only the ground of the opposite direction can hold the town
+		Grid<uint8_t> ground(129, 0);
+		const float x = (2.0f * k_StartX) - first.x;
+		const float z = (2.0f * k_StartZ) - first.z;
+		ground.At(static_cast<int>(std::lround(x)), static_cast<int>(std::lround(z))) = 1;
+		const auto site = settlement::TownOfStart(k_StartX, k_StartZ, seed, settings, std::span(&ground, 1));
+		EXPECT_NEAR(site.x, x, 0.01f) << seed;
+		EXPECT_NEAR(site.z, z, 0.01f) << seed;
+		EXPECT_NEAR(Distance(site.x, site.z, k_StartX, k_StartZ), distance, 0.01f) << seed;
+		// The plan puts the town at the same place, and the other numbers of the seed do not change
+		const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings, std::span(&ground, 1));
+		const auto firstPlan = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings);
+		EXPECT_FLOAT_EQ(site.x * 10.0f, plan.town.x);
+		EXPECT_FLOAT_EQ(site.z * 10.0f, plan.town.z);
+		EXPECT_EQ(plan.town.tribe, firstPlan.town.tribe);
+		EXPECT_EQ(plan.citadelRotation, firstPlan.citadelRotation);
+		// With no ground that can hold the town, the town stays in the first direction
+		const Grid<uint8_t> none(129, 0);
+		const auto kept = settlement::TownOfStart(k_StartX, k_StartZ, seed, settings, std::span(&none, 1));
+		EXPECT_FLOAT_EQ(kept.x, first.x);
+		EXPECT_FLOAT_EQ(kept.z, first.z);
 	}
 }
 

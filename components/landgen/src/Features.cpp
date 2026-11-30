@@ -287,6 +287,22 @@ Planting PlantingOf(Biome biome)
 /// trees for each hectare of the outline).
 constexpr uint32_t k_LargeStand = 21;
 constexpr float k_LargeStandSpread = 1.24f;
+/// With the factor that the other kinds use, the large groups of BushB had two times the density of the large BushB groups of
+/// the story (505 trees for each hectare, 2 groups). The large BushB groups decide the density of many generated lands, because
+/// they are the densest groups. A large BushB stand has this larger factor, so that its groups have the story density. The
+/// large groups of each other kind have a density near the story density of the kind.
+constexpr float k_LargeBushBSpread = 1.68f;
+
+/// The factor on the spread of a stand of a main kind and a number of trees
+[[nodiscard]] float LooserBy(Tree main, uint32_t count)
+{
+	if (count < k_LargeStand)
+	{
+		return 1.0f;
+	}
+	return main == Tree::BushB ? k_LargeBushBSpread : k_LargeStandSpread;
+}
+
 /// The outer part of the radius of a stand is its edge, where the bushes grow more often
 constexpr float k_StandEdge = 0.7f;
 constexpr uint32_t k_EdgeBushFactor = 2;
@@ -1315,11 +1331,7 @@ struct StandLayout
 StandLayout LayOutStand(Tree main, uint32_t count, Random& random)
 {
 	const auto& rule = *RuleOf(main);
-	const float looser = count >= k_LargeStand ? k_LargeStandSpread : 1.0f;
-	StandLayout layout {.main = main,
-	                    .count = count,
-	                    .radius = rule.spread * looser * std::sqrt(static_cast<float>(count)) / k_MetresPerCorner,
-	                    .tries = {}};
+	StandLayout layout {.main = main, .count = count, .radius = StandRadius(main, count) / k_MetresPerCorner, .tries = {}};
 	layout.tries.reserve(static_cast<size_t>(count) * k_StandTries);
 	for (uint32_t attempt = 0; attempt < count * k_StandTries; ++attempt)
 	{
@@ -1463,7 +1475,7 @@ void GrowWood(const Placement& placement, const Planting& planting, uint32_t siz
 				continue;
 			}
 			const auto layout = LayOutStand(*main, StandSize(sizeRoll, planting.jungle), random);
-			const std::pair direction {std::cos(turn), std::sin(turn)};
+			const std::pair<float, float> direction = CosineAndSine(turn);
 			const auto offsets = layout.Offsets();
 			const float along = ClearDistance(offsets, wood, from, direction, gap);
 			const float middleX = from.first + (direction.first * along);
@@ -2025,6 +2037,13 @@ uint32_t features::StandSize(float unit, bool jungle)
 {
 	const float size = Interpolate(k_SizeSteps, jungle ? k_JungleGroupSizes : k_GroupSizes, unit);
 	return std::max(static_cast<uint32_t>(std::floor(size + 0.5f)), 1u);
+}
+
+float features::StandRadius(Tree main, uint32_t count)
+{
+	const auto* rule = RuleOf(main);
+	const float spread = rule == nullptr ? 0.0f : rule->spread;
+	return spread * LooserBy(main, count) * std::sqrt(static_cast<float>(count));
 }
 
 uint32_t features::WoodSize(float unit)
