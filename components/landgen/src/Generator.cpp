@@ -1538,8 +1538,9 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	                  : roadMetres;
 	// A footpath of the game does not change the land, so it closes no basin. Where the bed closes a basin, the bed keeps
 	// the land at the corners that close it, and the bed is made again. Each pass compares the bed with the same land.
+	// After the last pass, the corners that still close a basin get the height of the land, so that no bed leaves a pit.
 	std::optional<roads::Spill> landSpill;
-	for (int pass = 0; settings.roads.grade && pass < k_DamPasses; ++pass)
+	for (int pass = 0; settings.roads.grade && pass <= k_DamPasses; ++pass)
 	{
 		if (!landSpill.has_value())
 		{
@@ -1548,6 +1549,14 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		const auto dams = roads::Dams(roadMetres, *landSpill, graded);
 		if (dams.empty())
 		{
+			break;
+		}
+		if (pass == k_DamPasses)
+		{
+			for (const auto corner : dams)
+			{
+				graded.values[corner] = roadMetres.values[corner];
+			}
 			break;
 		}
 		for (const auto corner : dams)

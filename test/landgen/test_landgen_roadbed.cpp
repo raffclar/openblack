@@ -754,3 +754,35 @@ TEST(LandgenRoadBed, ACutThatMakesAHollowKeepsTheLand)
 	const auto dams = roads::Dams(before, after);
 	EXPECT_EQ(dams.size(), 25u);
 }
+
+TEST(LandgenRoadBed, ACutIntoAPitKeepsTheLandWhenALowFillIsOnTheWayOut)
+{
+	// A slope that falls to the edge at x = 0, with a pit of one corner at x = 30. The water of the pit spills over the
+	// corner next to it at 49 m and flows along the slope to the edge.
+	Grid<float> before(k_Side, 0.0f);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			before.At(x, z) = 20.0f + static_cast<float>(x);
+		}
+	}
+	before.At(30, 24) = 40.0f;
+	auto after = before;
+	// A cut makes the pit deeper
+	after.At(30, 24) = 35.0f;
+	// A low fill across the slope, far below the water of the pit, on the way of the water to the edge
+	for (int z = 0; z < k_Side; ++z)
+	{
+		after.At(10, z) += 0.5f;
+	}
+	// The low fill does not hold the water of the pit back. The cut makes the pit deeper, so the cut keeps the land.
+	const auto dams = roads::Dams(before, after);
+	ASSERT_EQ(dams.size(), 1u);
+	EXPECT_EQ(dams.front(), before.Index(30, 24));
+	for (const auto corner : dams)
+	{
+		after.values[corner] = before.values[corner];
+	}
+	EXPECT_TRUE(roads::Dams(before, after).empty());
+}

@@ -912,15 +912,15 @@ def load_dump(path):
     dark = [(m[0], m[1]) for m in d["mists"] if len(m) >= 4 and is_dark(int(m[3]))]
     cursed += dark
     # A newer dump marks the water of the lakes: the still fresh water at the sea level, and the high lakes at their
-    # own levels
+    # own levels. The level of a high lake is in height units (0.67 m each), not an altitude: above the knee of the
+    # curve, one altitude is many units.
     lake_water = np.zeros_like(land)
     lake_level_m = np.zeros(alt.shape, dtype=float)
     if "fresh" in d and "lake_level" in d:
         fresh = np.array(d["fresh"], dtype=int).reshape(side, side) != 0
         level = np.array(d["lake_level"], dtype=float).reshape(side, side)
         high = level >= 0
-        metres = curve if curve is not None else np.arange(256) * HEIGHT_UNIT
-        lake_level_m = np.where(high, np.interp(level, np.arange(256), metres), 0.0)
+        lake_level_m = np.where(high, level * HEIGHT_UNIT, 0.0)
         lake_water = (water != 0) & (fresh | high)
     extra = {"water": water != 0, "lake_water": lake_water, "lake_level_m": lake_level_m} if lake_water.any() else {}
     # The temples (the first two values of each start) and the buildings of the towns (x and z are the third and fourth
