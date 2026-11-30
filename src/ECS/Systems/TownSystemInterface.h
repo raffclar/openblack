@@ -27,6 +27,11 @@
 #include "ECS/TownHomes.h"
 #include "Enums.h"
 
+namespace openblack::ecs::drawn_place
+{
+class DrawnPlaces;
+}
+
 namespace openblack::ecs::systems
 {
 /// A save keeps which effect shows the symbols of belief of each village centre
@@ -185,5 +190,8 @@ public:
 	/// The totem and the town of each village centre, while the symbols of belief take their step in a frame. At other
 	/// times it is none, and a search for a centre walks the stores.
 	[[nodiscard]] virtual const town_centre_links::Links* FrameLinks() const { return nullptr; }
+	/// The finder of the drawn places of the things, while the symbols of belief take their step in a frame. At other
+	/// times it is none, and each search makes its own finder.
+	[[nodiscard]] virtual const drawn_place::DrawnPlaces* FrameDrawnPlaces() const { return nullptr; }
 };
 } // namespace openblack::ecs::systems

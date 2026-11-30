@@ -17,6 +17,7 @@
 
 #include "3D/MapCoords.h"
 #include "Common/FramePace.h"
+#include "ECS/DrawnPlace.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/TownPlanning.h"
 
@@ -93,6 +94,7 @@ public:
 	void MakeBeliefSymbolsAgain() override;
 	[[nodiscard]] std::span<const entt::entity> CentresInDrawOrder() const override;
 	[[nodiscard]] const town_centre_links::Links* FrameLinks() const override;
+	[[nodiscard]] const drawn_place::DrawnPlaces* FrameDrawnPlaces() const override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 
@@ -126,10 +128,16 @@ private:
 	/// The village centres in the order that they draw, the newest first, and the centres present at the last frame
 	std::vector<entt::entity> _centreDrawOrder;
 	std::vector<entt::entity> _presentCentres;
+	/// The centres that show the symbols of belief at this frame, in the order of their step
+	std::vector<entt::entity> _symbolCentres;
+	/// The effect of the symbols of each of these centres, as the step of the frame knows it
+	std::vector<uint32_t> _symbolEffects;
 	/// When the symbols of belief take their next step
 	frame_pace::Pace _beliefPace;
 	/// The totem and the town of each centre, kept only while the symbols take their step in a frame
 	std::optional<town_centre_links::Links> _frameLinks;
+	/// The finder of the drawn places, kept only while the symbols take their step in a frame
+	std::optional<drawn_place::DrawnPlaces> _frameDrawnPlaces;
 	/// The lists of the choice of what each town mends, kept from turn to turn for their memory
 	town_planning::MendLists _mendLists;
 };

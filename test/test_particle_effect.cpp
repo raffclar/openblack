@@ -361,6 +361,69 @@ TEST_F(ParticleEffectTest, RulesFadeScaleAndMoveAtoms)
 	EXPECT_GT(between[0].position.y, atoms[0].position.y);
 }
 
+TEST_F(ParticleEffectTest, ARuleOnTheAtomsActsInTheStepWhereARuleBeforeItMakesTheFirstAtom)
+{
+	const std::string create =
+	    Object("CreateRuleAnAtom", "Create0", "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR Sprite0\n");
+	const std::string gravity = Object("UpdateRuleGravity", "Gravity0",
+	                                   "PROPERTY Group INTEGER 0\nPROPERTY Gravity FLOAT 10\nPROPERTY MaxSpeed FLOAT 100\n");
+	const auto heightAfterSteps = [this](const std::string& file, int steps) {
+		auto effect = Make(file);
+		for (int i = 0; i < steps; ++i)
+		{
+			effect->Step(k_Step);
+		}
+		std::vector<Effect::DrawAtom> atoms;
+		effect->Collect(1.0f, atoms);
+		EXPECT_EQ(atoms.size(), 1u);
+		return atoms.empty() ? 0.0f : atoms[0].position.y;
+	};
+	const std::string sprite = Header() + Object("ParticleSpriteCreator", "Sprite0", k_Sprite);
+	// The gravity after the rule that makes the atom pulls the atom in the same step. The gravity before that rule
+	// finds no atom in that step, and pulls the atom from the next step.
+	const float pulledInTheFirstStep = heightAfterSteps(sprite + create + gravity, 3);
+	const float pulledFromTheSecondStep = heightAfterSteps(sprite + gravity + create, 3);
+	EXPECT_LT(pulledInTheFirstStep, pulledFromTheSecondStep);
+	EXPECT_LT(pulledFromTheSecondStep, 0.0f);
+}
+
+TEST_F(ParticleEffectTest, AskingForTheMemoryOfAStepChangesNoValue)
+{
+	const std::string file = Header() + Object("ParticleSpriteCreator", "Sprite0", k_Sprite) +
+	                         Object("DiskEmitter", "Emitter0",
+	                                "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR Sprite0\n"
+	                                "PROPERTY EmissionFreq FLOAT 10\nPROPERTY Randomise BOOL 0\nPROPERTY MaxAtoms INTEGER 4\n"
+	                                "PROPERTY Radius FLOAT 3\nPROPERTY Height FLOAT 1\n") +
+	                         Object("UpdateRuleGravity", "Gravity0",
+	                                "PROPERTY Group INTEGER 0\nPROPERTY Gravity FLOAT 10\nPROPERTY MaxSpeed FLOAT 100\n");
+	const auto drawnAfterSteps = [this, &file](bool prefetch) {
+		_random.SetSeeds({});
+		auto effect = Make(file);
+		for (int i = 0; i < 12; ++i)
+		{
+			// Each level, also a level that the effect does not have
+			for (size_t level = 0; prefetch && level <= Effect::k_PrefetchLevels; ++level)
+			{
+				effect->PrefetchStep(level);
+			}
+			effect->Step(k_Step);
+		}
+		std::vector<Effect::DrawAtom> atoms;
+		effect->Collect(0.5f, atoms);
+		return atoms;
+	};
+	const auto plain = drawnAfterSteps(false);
+	const auto asked = drawnAfterSteps(true);
+	ASSERT_EQ(plain.size(), asked.size());
+	ASSERT_FALSE(plain.empty());
+	for (size_t i = 0; i < plain.size(); ++i)
+	{
+		EXPECT_EQ(plain[i].position, asked[i].position);
+		EXPECT_EQ(plain[i].alpha, asked[i].alpha);
+		EXPECT_EQ(plain[i].scale, asked[i].scale);
+	}
+}
+
 TEST_F(ParticleEffectTest, ThePiecesOfABrokenModelStartWhiteAndOnlyTheirAlphaFades)
 {
 	// A model of one triangle breaks, as a script deletes a one-shot globe with explode
