@@ -621,6 +621,37 @@ function gameThreadNotLoaded() {
     'then load the page again.', [], { stop: true });
 }
 
+// The name of the copy in the private storage of the site as a source of the game files
+const k_CopySource = 'the copy in this browser';
+
+// The hold of this page on the lock of the copy (launcher-copy-lock.js): a promise of the function that lets it go
+let copyHold = null;
+function letCopyGo() {
+  if (copyHold) {
+    const hold = copyHold;
+    copyHold = null;
+    hold.then((letGo) => letGo());
+  }
+}
+
+/**
+ * Chooses the copy in the private storage of the site. While the page uses the copy, it holds the lock of the copy, so
+ * that a page in another tab does not write the copy while the game reads it. When a page in another tab writes the
+ * copy at this time, the page waits until that copy is complete, and then reads the folder again.
+ */
+async function useKeptCopy() {
+  copyHold ??= holdCopyForReading(globalThis.navigator?.locks);
+  await copyHold;
+  const copy = await keptCopy();
+  if (!copy) {
+    letCopyGo();
+    showMessage('The copy of the game data is not complete',
+      'The copy in this browser is not complete. Choose the folder of the game again.');
+    return;
+  }
+  await choose(await readHandle(copy), k_CopySource);
+}
+
 async function keptCopy() {
   const root = await storageRoot();
   if (!root) {
@@ -635,10 +666,24 @@ async function keptCopy() {
   }
 }
 
-/** Copy the files into the private storage of the site. A worker does the copy, as only workers write in place. */
-function copyToStorage(entries) {
+/**
+ * Copy the files into the private storage of the site. A worker does the copy, as only workers write in place. When a
+ * page in another tab plays from the copy, the page does not write the copy (launcher-copy-lock.js).
+ */
+async function copyToStorage(entries) {
   const progress = element('copy-progress');
   progress.hidden = false;
+  const copy = await writeCopyAlone(globalThis.navigator?.locks, () => writeCopy(entries, progress));
+  if (!copy.written) {
+    progress.textContent = 'Another page of the game in this browser uses the copy of the game data, thus this page ' +
+      'does not make the copy again. The game reads the folder that you chose.';
+    log('The page did not make the copy again: another page of the game uses it.');
+    return false;
+  }
+  return copy.result;
+}
+
+function writeCopy(entries, progress) {
   const total = entries.reduce((sum, entry) => sum + entry.file.size, 0);
   return new Promise((resolve) => {
     const worker = new Worker('copy-worker.js');
@@ -1023,7 +1068,10 @@ function showFrame(frame) {
   screenContext.transferFromImageBitmap(frame);
 }
 
-async function choose(entries, source, { copyAllowed = source !== 'the copy in this browser' } = {}) {
+async function choose(entries, source, { copyAllowed = source !== k_CopySource } = {}) {
+  if (source !== k_CopySource) {
+    letCopyGo();
+  }
   chosen = entries;
   const check = checkInstall(entries);
   const list = element('check-list');
@@ -1602,11 +1650,10 @@ async function main() {
     cloudSaves = startCloudSaves({ log });
   }
 
-  const copy = await keptCopy();
-  if (copy) {
+  if (await keptCopy()) {
     const useCopy = element('use-copy');
     useCopy.hidden = false;
-    useCopy.addEventListener('click', async () => choose(await readHandle(copy), 'the copy in this browser'));
+    useCopy.addEventListener('click', useKeptCopy);
   }
   if (!(await storageRoot())) {
     element('keep-copy-label').hidden = true;
