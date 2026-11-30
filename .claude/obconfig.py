@@ -50,6 +50,7 @@ SHELL_KEYS = {
     "OB_LINUX_GCC_DISTRO": "train.linuxGccDistro",
     "OB_LINUX_GCC_DIR": "train.linuxGccDir",
     "OB_LINUX_GCC_JOBS": "train.linuxGccJobs",
+    "OB_AI_SOAK": "train.aiSoak",
 }
 
 

@@ -13,6 +13,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <optional>
 #include <span>
@@ -180,6 +181,11 @@ struct Snapshot
 
 /// The bytes of a snapshot file, which end with a checksum of all the bytes before it
 [[nodiscard]] std::vector<uint8_t> EncodeSnapshot(const Snapshot& snapshot);
+
+/// Gets the bytes of a world state in parts, in their order
+using WorldStateSink = std::function<void(std::span<const uint8_t>)>;
+/// Gives the bytes of a world state to a sink in parts, in their order
+using WorldStateParts = std::function<void(const WorldStateSink&)>;
 /// The snapshot of the bytes. None when the file is torn or its checksum is not correct.
 [[nodiscard]] std::optional<Snapshot> DecodeSnapshot(std::span<const uint8_t> bytes);
 
@@ -267,6 +273,11 @@ public:
 	/// Writes the bytes of a snapshot of a turn, then removes the snapshots and journals after the newest snapshots
 	/// that the folder keeps. Gives false when the snapshot did not get written.
 	[[nodiscard]] bool Write(uint32_t turn, std::span<const uint8_t> bytes) const;
+	/// Writes the snapshot with the same bytes as EncodeSnapshot, but the world state comes from `world` in parts. The
+	/// `world` of the snapshot must be empty. Each part goes to the file at once, so the bytes of the world state are
+	/// never all in memory. Then removes the old snapshots as Write does. Gives false when the snapshot did not get
+	/// written.
+	[[nodiscard]] bool Write(const Snapshot& snapshot, const WorldStateParts& world) const;
 
 	/// Starts the journal of the turns from a turn, with the room at that turn. The journal before it closes.
 	[[nodiscard]] bool OpenJournal(uint32_t turn, const Room& room);
@@ -286,6 +297,9 @@ public:
 	void Clear();
 
 private:
+	/// Writes a snapshot file of a turn with `fill`, into a temporary file first. Only a complete file gets the name of
+	/// the snapshot. Then removes the old snapshots. Gives false when the file did not get written.
+	[[nodiscard]] bool WriteFile(uint32_t turn, const std::function<bool(std::fstream&)>& fill) const;
 	void AddRecord(RecordKind kind, std::span<const uint8_t> bytes);
 	/// Removes the snapshots after the newest that the folder keeps, the journals before the oldest snapshot that it
 	/// keeps, and the temporary files

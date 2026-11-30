@@ -91,6 +91,18 @@ TEST(LandgenSettlement, TheTempleAndTheTownAreOnTwoSidesOfTheStart)
 	EXPECT_LT(plan.citadelRotation, 6283);
 }
 
+TEST(LandgenSettlement, TheTempleOfAStartIsTheTempleOfThePlan)
+{
+	const settlement::Settings settings;
+	for (uint64_t seed = 1; seed <= 8; ++seed)
+	{
+		const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings);
+		const auto temple = settlement::TempleOfStart(k_StartX, k_StartZ, seed, settings);
+		EXPECT_NEAR(temple.x * 10.0f, plan.citadelX, 0.01f) << seed;
+		EXPECT_NEAR(temple.z * 10.0f, plan.citadelZ, 0.01f) << seed;
+	}
+}
+
 TEST(LandgenSettlement, TheTownHasEachBuildingOfAStart)
 {
 	const settlement::Settings settings;

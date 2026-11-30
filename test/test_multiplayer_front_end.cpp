@@ -3032,10 +3032,10 @@ TEST_F(FrontEndTest, AJoinThatTheServerRefusesForTheVersionTellsThePlayerToUpdat
 	sockets.ServerText(sockets.order.back(),
 	                   game_socket::ToJson(game_socket::Refused {.reason = "version", .build = "0.9.0+new/codec36"}));
 	Step();
-	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyNotice);
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyQuestion);
 	EXPECT_EQ(frontEnd->GetLobbyMessageText(),
 	          ToUtf16(fmt::format("Wrong Version. This game needs version 0.9.0+new/codec36. You have version {}. Get the "
-	                              "new version at bw.zanidrak.com.",
+	                              "new version at bw.zanidrak.com.\nOpen this page now?",
 	                              online::build_id::Own())));
 	EXPECT_EQ(frontEnd->GetBox(), Box::GameList);
 	EXPECT_FALSE(frontEnd->IsBusy());
@@ -3047,7 +3047,7 @@ TEST_F(FrontEndTest, AServerThatClosesThePlayerForTheVersionDoesNotSayThatTheHos
 	ToRoom();
 	ServerSends(sockets, game_socket::Refused {.reason = "version", .build = "0.9.0+new/codec36"});
 	Step();
-	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyNotice);
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyQuestion);
 	EXPECT_NE(frontEnd->GetLobbyMessageText().find(u"0.9.0+new/codec36"), std::u16string::npos);
 	EXPECT_EQ(frontEnd->GetBox(), Box::GameList);
 }
@@ -3068,12 +3068,12 @@ TEST_F(FrontEndTest, TheLobbySessionsTellThePlayerOfAVersionThatTheGameNeeds)
 	// A session of another version names the version that it needs
 	frontEnd->SelectLobby("d6");
 	frontEnd->JoinSelectedLobby();
-	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyNotice);
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyQuestion);
 	EXPECT_EQ(frontEnd->GetLobbyMessageText(),
 	          ToUtf16(fmt::format("Wrong Version. This game needs version 0.0.1+old/codec1. You have version {}. Get the "
-	                              "new version at bw.zanidrak.com.",
+	                              "new version at bw.zanidrak.com.\nOpen this page now?",
 	                              own)));
-	frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::Ok);
+	frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::No);
 
 	// A game server of another version stops the start. The service needs this version: only the line of the room shows.
 	frontEnd->SelectLobby("d1");
@@ -3090,10 +3090,10 @@ TEST_F(FrontEndTest, TheLobbySessionsTellThePlayerOfAVersionThatTheGameNeeds)
 	// The service needs a new version: the box tells the player to update the game
 	lobbySessions->StopForServerVersion("0.9.0+new/codec36", "0.9.0+new/codec36");
 	frontEnd->Update();
-	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyNotice);
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyQuestion);
 	EXPECT_EQ(frontEnd->GetLobbyMessageText(),
 	          ToUtf16(fmt::format("Wrong Version. This game needs version 0.9.0+new/codec36. You have version {}. Get the "
-	                              "new version at bw.zanidrak.com.",
+	                              "new version at bw.zanidrak.com.\nOpen this page now?",
 	                              own)));
 	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyRoom);
 }

@@ -32,6 +32,7 @@ enum class Stage : uint64_t
 	Hills = 5,
 	Crests = 6,
 	OutlineCoves = 7,
+	OutlineCoast = 8,
 
 	// Erosion and terraces
 	HydraulicErosion = 10,
@@ -150,6 +151,7 @@ inline constexpr std::array k_Stages {
     Stage::Hills,
     Stage::Crests,
     Stage::OutlineCoves,
+    Stage::OutlineCoast,
     Stage::HydraulicErosion,
     Stage::TerraceLevels,
     Stage::TerraceEdge,

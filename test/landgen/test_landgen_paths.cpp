@@ -8,6 +8,7 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstddef>
 
 #include <algorithm>
 #include <array>
@@ -328,7 +329,7 @@ TEST(LandgenPaths, APlaceAloneOnItsSideGetsNoPath)
 TEST(LandgenPaths, AGeneratedLandHasPathsDrawnBetweenItsTownsAndTheTemple)
 {
 	openblack::landgen::Settings settings;
-	settings.seed = 7;
+	settings.seed = 1;
 	const auto land = Generate(settings);
 	const size_t places = 2 + land.settlement.neutral.size();
 	EXPECT_EQ(land.paths.size(), places - 1);
@@ -491,4 +492,91 @@ TEST(LandgenPaths, AWayTakesTheLevelSideOfTheWaterAndNotTheSideOfAHill)
 	const auto plainWay = FindWay(land.GroundOf(), land.laid, {5.0f, 24.0f}, {43.0f, 24.0f}, 1, plain);
 	ASSERT_TRUE(plainWay.has_value());
 	EXPECT_LE(LengthOf(*plainWay), LengthOf(*way) + 0.01f);
+}
+
+TEST(LandgenPaths, AWayKeepsOutOfTheCirclesOfTheWaterCells)
+{
+	FlatLand land;
+	// The sea in the south, on level ground. The two ends are on the first corner out of the water.
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z <= 20; ++z)
+		{
+			land.water.At(x, z) = 1;
+		}
+	}
+	const auto way = FindWay(land.GroundOf(), land.laid, {5.0f, 21.0f}, {43.0f, 21.0f}, 1, Straight());
+	ASSERT_TRUE(way.has_value());
+	EXPECT_FALSE(Touches(*way, land.water));
+	// The corners next to a cell that holds water are in the circle of the cell. Only the circles that hold an end do
+	// not count.
+	EXPECT_TRUE(
+	    std::ranges::all_of(*way, [](const Point& point) { return point.z >= 22.0f || point.x <= 6.0f || point.x >= 42.0f; }));
+}
+
+TEST(LandgenPaths, AWayGoesRoundTheCellsThatAreTooSteep)
+{
+	FlatLand land;
+	// One high corner makes the four cells round it too steep: their corners differ by 20 m
+	land.heights.At(30, 30) = 50.0f;
+	auto settings = Straight();
+	settings.steepest = 100.0f;
+	settings.slopeWeight = 0.0f;
+	settings.sideWeight = 0.0f;
+	const auto nearSpike = [](const std::vector<Point>& way) {
+		return std::ranges::any_of(way, [](const Point& point) {
+			return point.x >= 29.0f && point.x <= 31.0f && point.z >= 29.0f && point.z <= 31.0f;
+		});
+	};
+	const auto way = FindWay(land.GroundOf(), land.laid, {20.0f, 30.0f}, {40.0f, 30.0f}, 1, settings);
+	ASSERT_TRUE(way.has_value());
+	EXPECT_FALSE(nearSpike(*way));
+
+	// With no limit on the rise of a cell, the way goes straight over the high corner
+	settings.steepestCellRise = 1000.0f;
+	const auto straightWay = FindWay(land.GroundOf(), land.laid, {20.0f, 30.0f}, {40.0f, 30.0f}, 1, settings);
+	ASSERT_TRUE(straightWay.has_value());
+	EXPECT_TRUE(nearSpike(*straightWay));
+}
+
+TEST(LandgenPaths, AWayCrossesTheSteepCellsWhereTheyCloseEveryWay)
+{
+	FlatLand land;
+	// A line of high corners across the whole land makes a wall of cells that are too steep
+	for (int z = 0; z < k_Side; ++z)
+	{
+		land.heights.At(30, z) = 50.0f;
+	}
+	auto settings = Straight();
+	settings.steepest = 100.0f;
+	const auto way = FindWay(land.GroundOf(), land.laid, {20.0f, 30.0f}, {40.0f, 30.0f}, 1, settings);
+	ASSERT_TRUE(way.has_value());
+	EXPECT_TRUE(std::ranges::any_of(*way, [](const Point& point) { return point.x == 30.0f; }));
+}
+
+TEST(LandgenPaths, TheWalkMapAvoidsTheBlockedCellsNextToTheLandOfTheWalk)
+{
+	FlatLand land;
+	// A square of high corners closes a level yard: the cells on each side of the square are too steep
+	for (int i = 20; i <= 40; ++i)
+	{
+		land.heights.At(i, 20) = 50.0f;
+		land.heights.At(i, 40) = 50.0f;
+		land.heights.At(20, i) = 50.0f;
+		land.heights.At(40, i) = 50.0f;
+	}
+	Grid<uint8_t> wetCells(k_Side, 0);
+	wetCells.At(5, 5) = 1;
+	wetCells.At(30, 30) = 1;
+	auto ground = land.GroundOf();
+	ground.wetCells = &wetCells;
+	const auto walk = WalkMap(ground, Straight());
+	EXPECT_EQ(walk.At(10, 10), WalkCell::Land);
+	EXPECT_EQ(walk.At(5, 5), WalkCell::Water);
+	// The outer cells of the square touch the land of the walk; the inner cells touch only the yard
+	EXPECT_EQ(walk.At(19, 30), WalkCell::Avoided);
+	EXPECT_EQ(walk.At(20, 30), WalkCell::OutOfReach);
+	// The walk does not get into the yard, so its water does not count
+	EXPECT_EQ(walk.At(30, 30), WalkCell::OutOfReach);
+	EXPECT_EQ(walk.At(25, 25), WalkCell::OutOfReach);
 }

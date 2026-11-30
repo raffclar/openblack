@@ -173,6 +173,9 @@ struct Ground
 	/// The middles of the other towns of the land, in corners. The distance to the town is the distance to the nearest
 	/// town.
 	std::span<const Clearing> towns {};
+	/// The buildings of all the towns, built and planned, in corners. The middle of a big forest keeps far from each
+	/// building, so that the big forest does not cover it.
+	std::span<const Clearing> buildings {};
 	/// The curve that gives the metres of each altitude, as the game draws the land. The heights and the slopes of the
 	/// rules are in these metres, so that no rule of the lands of the story applies to a high mountain as to a hill.
 	HeightCurve curve {};

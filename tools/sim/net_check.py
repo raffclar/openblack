@@ -3993,6 +3993,12 @@ def web_join_plan(options, join_url, ticket, turns):
                  "--sim-still-hand", "--sim-checksums", "-", "--join", web_join_path(join_url), "--join-ticket", ticket]
     if getattr(options, "web_part_at", None) is not None:
         arguments += ["--join-part-at", str(options.web_part_at)]
+        if getattr(options, "web_part_again", False):
+            arguments += ["--join-part-again"]
+    sink_port = getattr(options, "web_sentry_sink", None)
+    if sink_port is not None:
+        # The page reads the list of profiles from a tool file: the option to send error reports is on
+        arguments += ["--profile-folder", "/game/tool-files"]
     # The web god uses the same rules for the end of the game as the desktop gods. Without the same switches, it parts
     # from the server at the first turn of a story land or the testbed.
     if getattr(options, "temple_loss", None):
@@ -4017,7 +4023,59 @@ def web_join_plan(options, join_url, ticket, turns):
     return {"join_url": join_url, "arguments": arguments,
             "actions": actions,
             "turns": turns,
-            "seconds": seconds}
+            "seconds": seconds,
+            "sentry_sink": sink_port}
+
+
+SENTRY_SINK_KEY = "0123456789abcdef0123456789abcdef"
+
+
+def sentry_sink_dsn(port):
+    """The DSN of the local capture endpoint (tools/sim/sentry_sink.py). A web build that gets it as its
+    OPENBLACK_SENTRY_DSN sends its reports here."""
+    return f"http://{SENTRY_SINK_KEY}@127.0.0.1:{port}/1"
+
+
+def write_reports_on_profile(folder):
+    """A list of profiles in the folder whose player sends error reports, as the box of the options of a player sets it"""
+    os.makedirs(folder, exist_ok=True)
+    lines = ["current\tPlayer", "profile\tPlayer\tC4fcabbcd.erc\t0\tPlayer", "setting\tPlayer\tcrash_reports\t1"]
+    with open(os.path.join(folder, "Profiles.txt"), "w", encoding="utf-8", newline="\n") as file:
+        file.write("\n".join(lines) + "\n")
+
+
+def sentry_events_in(path):
+    """The lines of events.jsonl of the local capture endpoint, as dictionaries (none when the file is not there)"""
+    if not os.path.exists(path):
+        return []
+    lines = []
+    with open(path, encoding="utf-8") as file:
+        for text in file:
+            try:
+                lines.append(json.loads(text))
+            except ValueError:
+                pass
+    return lines
+
+
+def sentry_summary(lines):
+    """What the capture endpoint got: the desync events of the web client (the browser SDK, platform javascript), of the
+    server and of the desktop clients, each as (message, fingerprint, role). An event of the browser has the platform
+    javascript. The summary events of the end of a game say "Desync summary"."""
+    result = {"web": [], "other": [], "attachments": 0}
+    for line in lines:
+        if line.get("type") == "attachment":
+            result["attachments"] += 1
+            continue
+        if line.get("type") != "event":
+            continue
+        tags = line.get("tags") or {}
+        if isinstance(tags, list):
+            tags = {pair[0]: pair[1] for pair in tags if isinstance(pair, list) and len(pair) == 2}
+        entry = {"message": line.get("message"), "fingerprint": line.get("fingerprint"), "role": tags.get("role"),
+                 "environment": line.get("environment"), "release": line.get("release"), "has_user": line.get("has_user")}
+        result["web" if line.get("platform") == "javascript" else "other"].append(entry)
+    return result
 
 
 def run_web_plan(plan, folder, page, chrome, game_path, processes, size=f"{WEB_WIDTH}x1024", gpu=False):
@@ -4034,13 +4092,18 @@ def run_web_plan(plan, folder, page, chrome, game_path, processes, size=f"{WEB_W
     # The page is an HTTPS page, and its game socket goes to its own origin, which passes it to the game server
     os.makedirs(os.path.join(folder, "page-keys"), exist_ok=True)
     certs = make_certificates(os.path.join(folder, "page-keys"))
-    server = subprocess.Popen([sys.executable, os.path.join(ROOT, "web", "scripts", "serve.py"), page, str(port),
-                               "--tls", certs["server.pem"], certs["server.key"],
-                               "--game-proxy", plan["join_url"].split("/game/")[0]],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+    serve_command = [sys.executable, os.path.join(ROOT, "web", "scripts", "serve.py"), page, str(port),
+                     "--tls", certs["server.pem"], certs["server.key"],
+                     "--game-proxy", plan["join_url"].split("/game/")[0]]
+    query = "autoplay&args=" + "%20".join(plan["arguments"])
+    if plan.get("sentry_sink") is not None:
+        overlay = os.path.join(folder, "page-overlay")
+        write_reports_on_profile(overlay)
+        serve_command += ["--connect", f"http://127.0.0.1:{plan['sentry_sink']}", "--overlay", overlay]
+        query += "&tool-file=Profiles.txt"
+    server = subprocess.Popen(serve_command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
     processes.append(server)
     time.sleep(1.0)
-    query = "autoplay&args=" + "%20".join(plan["arguments"])
     url = f"https://127.0.0.1:{port}/index.html?{query}"
     command = [DEFAULT_NODE, os.path.join(ROOT, "web", "scripts", "cdp-run.mjs"), chrome, url, str(plan["seconds"]),
                folder, "--game-folder", game_path, "--checksums", checksums, "--checksum-turns", str(plan["turns"]),
@@ -4391,6 +4454,14 @@ def main():
     parser.add_argument("--web-part-at", type=int,
                         help="the world of the web client parts from the server's at this turn (--join-part-at), and "
                              "must come back in step by the server's world state")
+    parser.add_argument("--web-part-again", action="store_true",
+                        help="with --web-part-at, the world of the web client parts again after each load of the server's "
+                             "world, so that the resyncs do not end the part (a desync loop)")
+    parser.add_argument("--web-sentry-sink", type=int, metavar="PORT",
+                        help="with --web-client: start the local capture endpoint (sentry_sink.py) on this port of 127.0.0.1 "
+                             "and give the web client the option to send error reports. The web build must have the DSN "
+                             "of sentry_sink_dsn(PORT) as its OPENBLACK_SENTRY_DSN. The server and the desktop clients get "
+                             "the same DSN. The events go to <out>/sentry-sink/events.jsonl and into the summary")
     parser.add_argument("--web-remote", action="store_true",
                         help="with --web-client, start no Chrome: write web/join.json and wait for web/done, which "
                              "tools/sim/web_remote.py writes from another computer")
@@ -4505,6 +4576,10 @@ def main():
         parser.error("--scenario does not go with --all-computer-gods, a web observer, --testbed or --gods-ring-map")
     if options.web_part_at is not None and not options.web_client:
         parser.error("--web-part-at needs --web-client")
+    if options.web_part_again and options.web_part_at is None:
+        parser.error("--web-part-again needs --web-part-at")
+    if options.web_sentry_sink is not None and not options.web_client:
+        parser.error("--web-sentry-sink needs --web-client")
     if options.rejoin_second_at is not None:
         problem = rejoin_option_problem(options.rejoin_second_at, options.rejoin_after, options.come_back_seconds,
                                         options.turns, options.clients, options.stop_second_after is not None,
@@ -4668,6 +4743,16 @@ def main():
         if options.row_dump_turn is not None:
             server_command += ["--row-dump-turn", str(options.row_dump_turn)]
     processes = []
+    sink_folder = None
+    if options.web_sentry_sink is not None:
+        # No report goes to a real project: the server, the desktop clients and the web build send to this endpoint only
+        sink_folder = os.path.join(out, "sentry-sink")
+        os.makedirs(sink_folder, exist_ok=True)
+        if os.path.exists(os.path.join(sink_folder, "events.jsonl")):
+            os.remove(os.path.join(sink_folder, "events.jsonl"))
+        os.environ["SENTRY_DSN"] = sentry_sink_dsn(options.web_sentry_sink)
+        processes.append(start([sys.executable, os.path.join(ROOT, "tools", "sim", "sentry_sink.py"),
+                                str(options.web_sentry_sink), sink_folder], out))
     miracle_done = None
     fight_done = None
     editor_done = None
@@ -5122,6 +5207,14 @@ def main():
                    "land": lines_with(restarted_log, ["The snapshot is of the land"]) if again else []}
         server_turns.update(again)
     summary = {"turns": options.turns, "server_turns": len(server_turns), "clients": []}
+    if sink_folder is not None:
+        sentry = sentry_summary(sentry_events_in(os.path.join(sink_folder, "events.jsonl")))
+        summary["sentry"] = sentry
+        print(f"error reports: web {len(sentry['web'])}, server and desktop {len(sentry['other'])}, "
+              f"attachments {sentry['attachments']}")
+        for kind in ("web", "other"):
+            for entry in sentry[kind]:
+                print(f"  {kind}: {entry['message']} role {entry['role']} fingerprint {entry['fingerprint']}")
     # A decided game: the server stops its turns after one turn, and every computer must stop at that turn. The stop
     # lines name the last turn by the number of the world, as the records and the line of the decision do.
     stop_lines = lines_with(server_log, ["the turns of the game stop after turn"])

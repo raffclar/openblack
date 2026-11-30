@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <set>
@@ -119,6 +120,53 @@ TEST(LandgenPlayers, EachTownIsAsFarFromTheOtherTownsAsOnTheSkirmishLands)
 			EXPECT_LE(closest, settings.farthestRival);
 			towns.push_back(town);
 		}
+	}
+}
+
+TEST(LandgenPlayers, TheSeaDistanceOfAStartIsTheDistanceAtItsTemple)
+{
+	// The sea is to the west: the distance is the x of the corner
+	Grid<float> sea(16, 0.0f);
+	for (int x = 0; x < sea.side; ++x)
+	{
+		for (int z = 0; z < sea.side; ++z)
+		{
+			sea.At(x, z) = static_cast<float>(x);
+		}
+	}
+	EXPECT_FLOAT_EQ(players::SeaAtTemple(sea, 8, 8, {.x = 0.0f, .z = 0.0f}), 8.0f);
+	EXPECT_FLOAT_EQ(players::SeaAtTemple(sea, 8, 8, {.x = -4.4f, .z = 3.0f}), 4.0f);
+	// A temple off the map takes the nearest corner of the map
+	EXPECT_FLOAT_EQ(players::SeaAtTemple(sea, 14, 8, {.x = 4.5f, .z = 0.0f}), 15.0f);
+}
+
+TEST(LandgenPlayers, EachTempleKeepsItsDistanceFromTheSea)
+{
+	// The sea is to the west. The temple of each player is 4.5 corners to the west or the east of the middle of its
+	// start, and only the temples from 60 to 90 corners from the sea meet the ground.
+	FakeLand land;
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			land.sea.At(x, z) = static_cast<float>(x);
+		}
+	}
+	const std::array<players::Start, players::k_MostPlayers> temples {
+	    {{.x = -4.5f, .z = 0.0f}, {.x = 4.5f, .z = 0.0f}, {.x = -4.5f, .z = 0.0f}, {.x = 4.5f, .z = 0.0f}}};
+	auto ground = k_Ground;
+	ground.nearestSea = 60.0f;
+	ground.farthestSea = 90.0f;
+	ground.templeOffsets = temples;
+	const players::Start first {.x = 72.0f, .z = 40.0f};
+	const auto starts = players::FindStarts(land.heights, land.sea, land.rivers, first, k_Offsets, ground, WithPlayers(4));
+	ASSERT_EQ(starts.size(), 3u);
+	for (size_t i = 0; i < starts.size(); ++i)
+	{
+		const float sea =
+		    players::SeaAtTemple(land.sea, static_cast<int>(starts[i].x), static_cast<int>(starts[i].z), temples.at(i + 1));
+		EXPECT_GE(sea, ground.nearestSea) << i;
+		EXPECT_LE(sea, ground.farthestSea) << i;
 	}
 }
 
@@ -661,6 +709,92 @@ TEST(LandgenPlayers, TheArrangementsToTryAreFarApart)
 	}
 }
 
+namespace
+{
+/// A flat dry land with three places for a start: A, B and C. On the finished land, a large lake is near B and a
+/// smaller lake is near C.
+struct FinishedLand
+{
+	static constexpr std::array<players::Start, 3> k_Places {
+	    {{.x = 61.0f, .z = 129.0f}, {.x = 129.0f, .z = 129.0f}, {.x = 129.0f, .z = 201.0f}}};
+
+	Grid<float> heights {k_Side, 20.0f};
+	Grid<float> sea {k_Side, 5.0f};
+	Grid<float> rivers {k_Side, 100.0f};
+	Grid<float> rises {k_Side, 0.0f};
+	Grid<uint8_t> lakes {k_Side, 0};
+
+	FinishedLand()
+	{
+		for (const auto& place : k_Places)
+		{
+			sea.At(static_cast<int>(place.x), static_cast<int>(place.z)) = 30.0f;
+		}
+		// 1600 lake corners near B and 600 near C
+		const auto lake = [this](int x0, int z0, int width, int depth) {
+			for (int x = x0; x < x0 + width; ++x)
+			{
+				for (int z = z0; z < z0 + depth; ++z)
+				{
+					lakes.At(x, z) = 1;
+				}
+			}
+		};
+		lake(140, 109, 40, 40);
+		lake(117, 219, 24, 25);
+	}
+
+	[[nodiscard]] players::FinishedGround Finished() const { return {.water = heights, .rises = rises, .lakes = lakes}; }
+};
+} // namespace
+
+TEST(LandgenPlayers, AMoveOfOneStartMakesTheFinishedLandFair)
+{
+	const FinishedLand land;
+	const auto& places = FinishedLand::k_Places;
+	const players::Settings settings;
+	const auto finished = land.Finished();
+	const auto groundOf = [&](const players::Start& place) {
+		return players::GroundAt(land.heights, land.rises, place.x, place.z, settings, &land.lakes);
+	};
+	const std::array before {groundOf(places[0]), groundOf(places[1])};
+	ASSERT_GT(players::DistanceToRanges(before, settings), 0.0f);
+
+	const std::vector starts {places[0], places[1]};
+	const auto moves =
+	    players::MovesOfOneStart(land.heights, land.sea, land.rivers, starts, k_Offsets, k_Ground, finished, settings, 4);
+	ASSERT_FALSE(moves.empty());
+	const auto& best = moves.front();
+	ASSERT_EQ(best.starts.size(), 2u);
+	EXPECT_FLOAT_EQ(best.starts[0].x, places[0].x);
+	EXPECT_FLOAT_EQ(best.starts[0].z, places[0].z);
+	EXPECT_FLOAT_EQ(best.starts[1].x, places[2].x);
+	EXPECT_FLOAT_EQ(best.starts[1].z, places[2].z);
+	EXPECT_TRUE(best.inReach);
+	EXPECT_FLOAT_EQ(best.off, 0.0f);
+	EXPECT_GT(best.margin, 0.0f);
+}
+
+TEST(LandgenPlayers, AMoveOfOneStartKeepsTheTownsApart)
+{
+	// A and C are 990 m apart. B is 680 m from A and 720 m from C. With a nearest distance of 900 m, no start can move
+	// to B.
+	const FinishedLand land;
+	const auto& places = FinishedLand::k_Places;
+	auto settings = WithoutRanges(2);
+	settings.nearestRival = 900.0f;
+	const std::vector starts {places[0], places[2]};
+	ASSERT_GE(Distance(places[0].x, places[0].z, places[2].x, places[2].z) * k_MetresPerCorner, settings.nearestRival);
+	const auto moves = players::MovesOfOneStart(land.heights, land.sea, land.rivers, starts, k_Offsets, k_Ground,
+	                                            land.Finished(), settings, 8);
+	EXPECT_TRUE(moves.empty());
+	settings.nearestRival = 508.0f;
+	EXPECT_EQ(
+	    players::MovesOfOneStart(land.heights, land.sea, land.rivers, starts, k_Offsets, k_Ground, land.Finished(), settings, 8)
+	        .size(),
+	    2u);
+}
+
 TEST(LandgenPlayers, TheLevelOfAStartIsTheMeanOfItsFlatCircle)
 {
 	// A peak of one corner at 100 on flat ground at 10: the circle of radius 1 has 5 corners
@@ -843,12 +977,20 @@ TEST(LandgenPlayers, AGeneratedLandForThreePlayersIsTheSameEachTime)
 
 TEST(LandgenPlayers, TheGeneratorKeepsTheFairestOfItsTries)
 {
-	// The land of the best arrangement alone is not fairer than the land that the generator keeps from three tries
+	// The land of the best arrangement alone has no more starts and is not fairer than the land that the generator
+	// keeps from three tries
 	for (const uint64_t seed : {5u, 9u})
 	{
 		const auto once = ThreePlayers(seed, 1);
 		const auto thrice = ThreePlayers(seed, 3);
-		EXPECT_LE(OffOfLand(Generate(thrice), thrice.players), OffOfLand(Generate(once), once.players)) << "seed " << seed;
+		const auto kept = Generate(thrice);
+		const auto first = Generate(once);
+		// The generator ranks a land with more starts first, then the fairer land
+		ASSERT_GE(kept.otherStarts.size(), first.otherStarts.size()) << "seed " << seed;
+		if (kept.otherStarts.size() == first.otherStarts.size())
+		{
+			EXPECT_LE(OffOfLand(kept, thrice.players), OffOfLand(first, once.players)) << "seed " << seed;
+		}
 	}
 }
 
@@ -861,6 +1003,19 @@ TEST(LandgenPlayers, TheLaterTriesNeverMoveTheLandFartherFromTheRanges)
 		auto eight = three;
 		eight.players.mostTries = 8;
 		EXPECT_LE(OffOfLand(Generate(eight), eight.players), OffOfLand(Generate(three), three.players)) << "seed " << seed;
+	}
+}
+
+TEST(LandgenPlayers, TheMovesOfOneStartNeverMoveTheLandFartherFromTheRanges)
+{
+	// The moves run only when the tries stay out of the ranges, and the generator keeps the fairest land
+	for (const uint64_t seed : {5u, 9u})
+	{
+		auto still = ThreePlayers(seed, 1);
+		still.players.mostMoves = 0;
+		auto moved = still;
+		moved.players.mostMoves = 4;
+		EXPECT_LE(OffOfLand(Generate(moved), moved.players), OffOfLand(Generate(still), still.players)) << "seed " << seed;
 	}
 }
 
@@ -916,4 +1071,59 @@ TEST(LandgenPlayers, TheStartWithFewTreesGetsWoodsLikeTheWoodsOfTheRichestStart)
 	const float shift = (towns[1].x - towns[0].x) * k_MetresPerCorner;
 	EXPECT_FLOAT_EQ(trees[80].x, trees[0].x + shift);
 	EXPECT_FLOAT_EQ(trees[80].z, trees[0].z);
+}
+
+namespace
+{
+/// An arrangement of `count` starts. The first start has the x value `id`, so that a test can find the arrangement.
+players::Arrangement ArrangementOf(float id, size_t count, float off)
+{
+	std::vector<players::Start> starts(count, players::Start {.x = 0.0f, .z = 0.0f});
+	starts.front().x = id;
+	return {.starts = starts, .inReach = true, .off = off, .margin = 0.0f, .cost = 0.0f};
+}
+
+std::vector<float> IdsOf(std::span<const players::Arrangement> arrangements)
+{
+	std::vector<float> ids;
+	std::ranges::transform(arrangements, std::back_inserter(ids),
+	                       [](const players::Arrangement& a) { return a.starts.front().x; });
+	return ids;
+}
+} // namespace
+
+TEST(LandgenPlayers, TheFirstJoinedArrangementMovesBeforeTheArrangementsThatAPathDoesNotJoin)
+{
+	// The search gives the fairest arrangements first, but a path joins only the arrangements 3 and 4
+	std::vector<players::Arrangement> arrangements {ArrangementOf(1, 3, 0.0f), ArrangementOf(2, 3, 0.0f),
+	                                                ArrangementOf(3, 3, 0.0f), ArrangementOf(4, 3, 0.0f)};
+	std::vector<float> tested;
+	const auto joined = [&tested](const players::Arrangement& a) {
+		tested.push_back(a.starts.front().x);
+		return a.starts.front().x >= 3.0f;
+	};
+	EXPECT_TRUE(players::MoveBestToFront(arrangements, 3, joined));
+	EXPECT_EQ(IdsOf(arrangements), (std::vector<float> {3, 1, 2, 4}));
+	// The test stops at the first joined arrangement with all the starts
+	EXPECT_EQ(tested, (std::vector<float> {1, 2, 3}));
+}
+
+TEST(LandgenPlayers, AJoinedArrangementDoesNotComeBeforeAnArrangementWithMoreStarts)
+{
+	std::vector<players::Arrangement> arrangements {ArrangementOf(1, 2, 0.0f), ArrangementOf(2, 3, 0.0f),
+	                                                ArrangementOf(3, 3, 0.5f)};
+	const auto joined = [](const players::Arrangement& a) { return a.starts.front().x != 2.0f; };
+	// The arrangement 2 has all the starts and no path joins it. The arrangement 3 has all the starts and a path
+	// joins it. The arrangement 1 has fewer starts.
+	EXPECT_TRUE(players::MoveBestToFront(arrangements, 3, joined));
+	EXPECT_EQ(IdsOf(arrangements), (std::vector<float> {3, 1, 2}));
+}
+
+TEST(LandgenPlayers, TheOrderStaysWhenNoPathJoinsAnArrangement)
+{
+	std::vector<players::Arrangement> arrangements {ArrangementOf(1, 3, 0.0f), ArrangementOf(2, 3, 0.1f)};
+	EXPECT_FALSE(players::MoveBestToFront(arrangements, 3, [](const players::Arrangement&) { return false; }));
+	EXPECT_EQ(IdsOf(arrangements), (std::vector<float> {1, 2}));
+	std::vector<players::Arrangement> none;
+	EXPECT_FALSE(players::MoveBestToFront(none, 3, [](const players::Arrangement&) { return true; }));
 }

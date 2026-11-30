@@ -15,6 +15,7 @@
 #include <array>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <entt/entity/entity.hpp>
@@ -46,6 +47,41 @@ struct KnownSearch
 	entt::entity found {entt::null};
 };
 
+/// A thing in the area of a search, with its distance from the centre of the area
+struct AreaThing
+{
+	entt::entity thing {entt::null};
+	float distance {0.0f};
+};
+
+/// A map cell of a search area that has things with a place, and the range of its things in the list of the area
+struct AreaCell
+{
+	uint32_t key {0};
+	map_coords::MapCoords centre;
+	uint32_t first {0};
+	uint32_t last {0};
+};
+
+/// The things of the map cells around a place, in the order that a thing search looks at them. The fixed things of a
+/// cell come before its mobile things.
+struct SearchArea
+{
+	map_coords::MapCoords centre;
+	float radius {0.0f};
+	std::vector<AreaCell> cells {};
+	std::vector<AreaThing> things {};
+};
+
+/// The town of an owner that the god wants most, and how much it wants it
+struct WantedTown
+{
+	PlayerNames owner {PlayerNames::NEUTRAL};
+	entt::entity ownerEntity {entt::null};
+	float worth {0.0f};
+	entt::entity town {entt::null};
+};
+
 /// What a rule works with: the god, its mind and hand, and the hand's parts in the game's world
 struct RuleContext
 {
@@ -59,6 +95,15 @@ struct RuleContext
 	/// The searches for things since the world last changed. The things and their scores do not change while the god
 	/// works out its needs, so the same search finds the same thing again.
 	std::vector<KnownSearch> searches {};
+	/// The areas of the thing searches since the world last changed. The searches of the impress throw and the rock throw
+	/// look around the same place with other scores, so the second search uses the things that the first one found.
+	std::vector<SearchArea> areas {};
+	/// The town of each owner that the god wants most since the world last changed. The rule that expands the influence
+	/// asks for each owner, and the rule that takes over a town of a player asks again for that player.
+	std::vector<WantedTown> wantedTowns {};
+	/// The creature of another player that is the largest threat to the god, and the threat, since the world last
+	/// changed. The god has two nodes that react to an aggressive creature.
+	std::optional<std::pair<float, entt::entity>> largestThreat {};
 	/// The trees of the forests that the god saw. The god makes the lists at the first question about the trees of a
 	/// forest since the world last changed.
 	std::optional<ForestTreeLists> forestTrees {};
@@ -74,6 +119,9 @@ struct RuleContext
 	{
 		searchCells.clear();
 		searches.clear();
+		areas.clear();
+		wantedTowns.clear();
+		largestThreat.reset();
 		forestTrees.reset();
 		townIcons.reset();
 		towns.reset();

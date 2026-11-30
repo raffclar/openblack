@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <array>
 #include <optional>
 #include <span>
 #include <vector>
@@ -116,6 +117,44 @@ public:
 	}
 };
 
+/// The things of one cell in one row of memory: the things that stay put, then the things that move. A cell with few
+/// things keeps them in the cell itself, so a read of the cell does not go to a second place in memory. The order is
+/// the same as two lists, one after the other.
+class CellThings
+{
+public:
+	/// A cell keeps this many things in itself; a cell with more keeps all of them in a list of its own
+	static constexpr size_t k_Inside = 4;
+
+	/// Everything in the cell: the things that stay put, then the things that move
+	[[nodiscard]] std::span<const entt::entity> All() const
+	{
+		return {_outside.empty() ? _inside.data() : _outside.data(), _count};
+	}
+	[[nodiscard]] std::span<const entt::entity> Fixed() const { return All().first(_fixed); }
+	[[nodiscard]] std::span<const entt::entity> Mobile() const { return All().subspan(_fixed); }
+	/// Whether the cell keeps its things in itself
+	[[nodiscard]] bool Inside() const { return _outside.empty(); }
+
+	void Insert(Placement placement, entt::entity entity);
+	/// Takes out the first copy of a thing, keeping the others in their order. A thing that stays put is looked for
+	/// before a thing that moves. Returns false, with no change, when the thing is not in the cell.
+	bool Remove(entt::entity entity);
+	/// Puts in these lists in place of all that the cell holds
+	void Assign(std::span<const entt::entity> fixed, std::span<const entt::entity> mobile);
+
+private:
+	void InsertAt(uint32_t place, entt::entity entity);
+	void EraseAt(uint32_t place);
+
+	std::array<entt::entity, k_Inside> _inside {};
+	/// All the things of the cell when it holds more than k_Inside, else empty
+	std::vector<entt::entity> _outside;
+	uint32_t _count {0};
+	/// How many of the things at the start stay put
+	uint32_t _fixed {0};
+};
+
 /// The two lists of every cell of the map
 class CellLists
 {
@@ -163,19 +202,13 @@ public:
 	bool RestoreCells(std::span<const SavedCell> cells);
 
 private:
-	struct Cell
-	{
-		std::vector<entt::entity> fixed;
-		std::vector<entt::entity> mobile;
-	};
-
 	/// Adds the cell to the list of the used cells, once only
 	void MarkUsed(uint32_t cell);
 
 	[[nodiscard]] glm::ivec2 CellAt(uint32_t cell) const;
 
 	uint32_t _cellsPerSide;
-	std::vector<Cell> _cells;
+	std::vector<CellThings> _cells;
 	/// One for each cell that is in the list of the used cells. A cell that is not used has no things, so a read of the
 	/// cell looks only here. This list is small, thus a search of many cells reads less memory.
 	std::vector<uint8_t> _cellUsed;

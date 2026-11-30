@@ -980,7 +980,17 @@ void Renderer::CollectDrawnCreatures(DrawnFrame& frame, const DrawSceneDesc& dra
 			if (const auto* hair = posers.TryGet<const ecs::components::CreatureHair>(poser);
 			    hair != nullptr && kept.hairShown && creature_environment_map::HairShown(fizz, freeze, drawn.environmentWord))
 			{
-				drawn.hair = *hair;
+				// The copy uses the memory of a hair copy of an earlier frame when there is one
+				if (!_spareCreatureHairs.empty())
+				{
+					drawn.hair = std::move(_spareCreatureHairs.back());
+					_spareCreatureHairs.pop_back();
+					*drawn.hair = *hair;
+				}
+				else
+				{
+					drawn.hair = *hair;
+				}
 			}
 			if (const auto* glows = posers.TryGet<const ecs::components::CreatureHandGlows>(poser); glows != nullptr)
 			{

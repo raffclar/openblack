@@ -50,6 +50,47 @@ class TerrainMeasures(unittest.TestCase):
         self.assertEqual(out["above_100m_pct"], 100.0)
         self.assertEqual(out["terrace_levels"], 1)
 
+    def test_the_coast_for_each_square_kilometre_and_the_cliffs_near_the_sea(self):
+        heights, land = square_island(height=100.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["coast_km_per_km2"], out["coast_km"] / out["land_km2"])
+        # All the cliffs of a plateau are at its edge, next to the sea
+        self.assertAlmostEqual(out["cliff_near_sea_pct"], 100.0)
+        self.assertGreater(out["cliff_near_sea_ratio"], 1.0)
+        # The edge of the plateau is one band that holds all the cliffs. All the land is above 50 m.
+        self.assertAlmostEqual(out["cliff_largest_band_pct"], 100.0)
+        self.assertGreater(out["cliff_above_50m_pct"], 0.0)
+        self.assertNotIn("cliff_below_50m_pct", out)
+        self.assertNotIn("cliff_behind_shore_pct", out)
+
+    def test_the_cliffs_behind_the_bank_of_the_shore(self):
+        # A low island of 60 x 60 corners at 20 m, with a hill of 45 m at its middle, 290 m from the sea. The hill is
+        # too far from the sea for the band behind the bank.
+        heights, land = square_island(side=80, height=20.0)
+        heights[38:42, 38:42] = 45.0
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertGreater(out["cliff_below_50m_pct"], 0.0)
+        self.assertAlmostEqual(out["cliff_behind_shore_pct"], 0.0)
+        # A step to 45 m that starts 110 m from the sea is in the band
+        heights[20:60, 20:60] = 45.0
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertGreater(out["cliff_behind_shore_pct"], 0.0)
+
+    def test_the_high_ground_is_counted_in_plateaus(self):
+        # A low island of 60 x 60 corners (36 ha) with two plateaus of 12 x 12 corners (1.44 ha) at 80 m and one hill of
+        # 5 x 5 corners at 60 m, which is less than 1 ha
+        heights, land = square_island(side=80, height=20.0)
+        heights[15:27, 15:27] = 80.0
+        heights[40:52, 40:52] = 80.0
+        heights[60:65, 20:25] = 60.0
+        out = measure.plateau_measures(heights, land)
+        self.assertAlmostEqual(out["plateaus_per_km2"], 2 / 0.36)
+        self.assertAlmostEqual(out["plateau_area_median_ha"], 1.44)
+        self.assertAlmostEqual(out["plateau_largest_pct"], 144 * 100.0 / (144 + 144 + 25))
+        # Land with no high ground has no plateaus
+        heights, land = square_island(height=20.0)
+        self.assertEqual(measure.plateau_measures(heights, land), {"plateaus_per_km2": 0.0})
+
     def test_two_islands_are_counted(self):
         heights, land = square_island(side=80, edge=10)
         heights[30:50, 30:50] = 0.0
@@ -59,6 +100,17 @@ class TerrainMeasures(unittest.TestCase):
         out = measure.terrain_measures(heights, land, np.zeros_like(land))
         self.assertEqual(out["islands"], 2)
         self.assertLess(out["main_island_pct"], 100.0)
+
+    def test_the_flat_low_land_for_each_metre_of_coast(self):
+        # A flat island 3 m high. The coast is the ring of corners next to the sea. The slope of that ring is too steep,
+        # so the flat low land is the 38 x 38 corners inside it.
+        heights, land = square_island(height=3.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["flat_under_5m_per_coast_m"], 38 * 38 * 10.0 / (40 * 4 - 4))
+        # A high island has no flat low land
+        heights, land = square_island(height=20.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertEqual(out["flat_under_5m_per_coast_m"], 0.0)
 
     def test_the_sand_share_comes_from_the_mask(self):
         heights, land = square_island()
@@ -399,6 +451,74 @@ class FlatTopMeasures(unittest.TestCase):
         self.assertNotIn("flat_tops_shape", measure.ranges_of([{"flat_tops_shape": 3, "flat_tops": 1}]))
 
 
+class TempleMeasures(unittest.TestCase):
+    @staticmethod
+    def slope(side=60, edge=10):
+        """An island that rises 1 m for each corner from west to east, with the sea round it"""
+        heights, land = square_island(side=side, edge=edge)
+        heights[land] = np.broadcast_to(np.arange(side, dtype=float)[None, :], heights.shape)[land]
+        return heights, land
+
+    def test_the_share_the_sea_and_the_town_of_each_temple(self):
+        heights, land = self.slope()
+        # The low temple is at the column 20 and the high temple at the column 40. The first town is 100 m to the
+        # west and 10 m lower. The second temple has no town.
+        temples = [(200.0, 200.0, 200.0, 100.0), (300.0, 400.0, None, None)]
+        out = measure.temple_measures(temples, heights, land)
+        self.assertEqual(out["temple_count"], 2)
+        # Ten of the forty columns of the island are lower than the column 20, and thirty are lower than the column 40
+        self.assertAlmostEqual(out["temple_share_least"], 25.0)
+        self.assertAlmostEqual(out["temple_share_most"], 75.0)
+        # The sea starts at the row 9, the column 9 and the column 50
+        self.assertAlmostEqual(out["temple_sea_least_m"], 100.0)
+        self.assertAlmostEqual(out["temple_sea_most_m"], 110.0)
+        self.assertAlmostEqual(out["temple_town_least_m"], 100.0)
+        self.assertAlmostEqual(out["temple_town_most_m"], 100.0)
+        self.assertAlmostEqual(out["temple_town_rise_least_m"], -10.0)
+        self.assertAlmostEqual(out["temple_town_rise_most_m"], -10.0)
+
+    def test_no_temples_give_no_numbers(self):
+        heights, land = self.slope()
+        self.assertEqual(measure.temple_measures([], heights, land), {})
+
+    def test_the_temple_numbers_are_not_in_the_land_ranges(self):
+        ranges = measure.ranges_of([{"temple_share_least": 50.0, "temple_count": 1, "flat_tops": 1}])
+        self.assertEqual(ranges, {"flat_tops": [1, 1]})
+
+    def test_the_story_and_the_skirmish_lands_have_their_own_ranges(self):
+        lands = [{"name": "Land1", "temple_share_least": 40.0}, {"name": "Land2", "temple_share_least": 80.0},
+                 {"name": "TwoGods", "temple_share_least": 90.0}, {"name": "Firestorm", "temple_share_least": 60.0}]
+        ranges = measure.temple_ranges(lands)
+        self.assertEqual(ranges["story"], {"temple_share_least": [40.0, 80.0]})
+        self.assertEqual(ranges["skirmish"], {"temple_share_least": [60.0, 90.0]})
+
+    def test_a_land_for_one_player_compares_with_the_story(self):
+        targets = {"ranges": {}, "tree_kinds": {},
+                   "temples": {"story": {"temple_sea_least_m": [100.0, 130.0]},
+                               "skirmish": {"temple_sea_least_m": [120.0, 320.0]}}}
+        one = {"name": "one", "tree_kind_counts": {}, "land_km2": 1.0, "temple_count": 1, "temple_sea_least_m": 300.0}
+        lines, bad = measure.compare_lines(one, targets)
+        self.assertEqual(bad, ["temple_sea_least_m"])
+        self.assertTrue(any("vanilla story" in line for line in lines))
+        many = dict(one, temple_count=3)
+        self.assertEqual(measure.compare_lines(many, targets)[1], [])
+
+    def test_a_script_gives_the_player_temples_and_their_towns(self):
+        script = "\n".join(['CREATE_TOWN(0, "100.0,100.0", "PLAYER_ONE", 0, "CELTIC")',
+                             'CREATE_TOWN(1, "500.0,500.0", "PLAYER_ONE", 0, "CELTIC")',
+                             'CREATE_TOWN(2, "900.0,900.0", "PLAYER_TWO", 0, "NORSE")',
+                             'CREATE_PLANNED_CITADEL(0, "150.0,100.0", 0, "PLAYER_ONE", 36000, 1000)',
+                             'CREATE_CITADEL("800.0,900.0", 0, "PLAYER_TWO", 2552, 1000)'])
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "land.txt")
+            with open(path, "w", encoding="latin-1") as handle:
+                handle.write(script)
+            story = measure.vanilla_temples(path, story=True)
+            skirmish = measure.vanilla_temples(path, story=False)
+        self.assertEqual(story, [(150.0, 100.0, 100.0, 100.0)])
+        self.assertEqual(skirmish, [(150.0, 100.0, 100.0, 100.0), (800.0, 900.0, 900.0, 900.0)])
+
+
 class Dump(unittest.TestCase):
     def test_a_dump_gives_a_land(self):
         side = 4
@@ -459,6 +579,7 @@ class Dump(unittest.TestCase):
                 json.dump(dump, handle)
             model = measure.load_dump(path)
         self.assertEqual(model["buildings"], [(100.0, 200.0), (140.0, 260.0), (160.0, 240.0)])
+        self.assertEqual(model["temples"], [(100.0, 200.0, 150.0, 250.0)])
         self.assertAlmostEqual(float(model["shape"][0, 0]), 50 * 0.67)
 
 
