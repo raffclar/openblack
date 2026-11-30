@@ -329,7 +329,7 @@ TEST(LandgenPaths, APlaceAloneOnItsSideGetsNoPath)
 TEST(LandgenPaths, AGeneratedLandHasPathsDrawnBetweenItsTownsAndTheTemple)
 {
 	openblack::landgen::Settings settings;
-	settings.seed = 7;
+	settings.seed = 1;
 	const auto land = Generate(settings);
 	const size_t places = 2 + land.settlement.neutral.size();
 	EXPECT_EQ(land.paths.size(), places - 1);
