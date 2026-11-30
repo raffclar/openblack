@@ -14,6 +14,7 @@
 #include <iterator>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -27,7 +28,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x91618EF8BDF817B3ull;
+constexpr uint64_t k_SmallLandHash = 0xFEE9223CE37A79BCull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -1503,23 +1504,31 @@ TEST(LandgenGenerator, TheTownOfThePlayerStandsOffTheFlatTopOfItsTemple)
 		const float distance = std::hypot(plan.town.x - plan.citadelX, plan.town.z - plan.citadelZ);
 		EXPECT_NEAR(distance, rules.townDistance, 0.01f) << seed;
 		EXPECT_GT(distance, start.flatRadius * 10.0f) << seed;
-		const auto cx = static_cast<int>(std::lround(plan.town.x / 10.0f));
-		const auto cz = static_cast<int>(std::lround(plan.town.z / 10.0f));
-		const auto middle = land.heightUnits.At(cx, cz);
-		for (int dx = -radius; dx <= radius; ++dx)
+		// The flat ground is the circle of corners round the exact middle of the town, which is between the corners
+		const float townX = plan.town.x / 10.0f;
+		const float townZ = plan.town.z / 10.0f;
+		const auto cx = static_cast<int>(std::lround(townX));
+		const auto cz = static_cast<int>(std::lround(townZ));
+		std::optional<uint16_t> middle;
+		for (int dx = -radius - 1; dx <= radius + 1; ++dx)
 		{
-			for (int dz = -radius; dz <= radius; ++dz)
+			for (int dz = -radius - 1; dz <= radius + 1; ++dz)
 			{
+				const float offX = static_cast<float>(cx + dx) - townX;
+				const float offZ = static_cast<float>(cz + dz) - townZ;
 				const float topX = static_cast<float>(cx + dx) - land.start.x;
 				const float topZ = static_cast<float>(cz + dz) - land.start.z;
 				const bool onTop = std::hypot(topX, topZ) <= start.flatRadius + 1.0f;
-				if ((dx * dx) + (dz * dz) <= radius * radius && land.heightUnits.Contains(cx + dx, cz + dz) && !onTop)
+				const auto most = static_cast<float>(radius * radius);
+				if ((offX * offX) + (offZ * offZ) <= most && land.heightUnits.Contains(cx + dx, cz + dz) && !onTop)
 				{
-					EXPECT_EQ(land.heightUnits.At(cx + dx, cz + dz), middle)
-					    << "seed " << seed << " corner " << dx << ", " << dz;
+					const auto units = land.heightUnits.At(cx + dx, cz + dz);
+					middle = middle.value_or(units);
+					EXPECT_EQ(units, *middle) << "seed " << seed << " corner " << cx + dx << ", " << cz + dz;
 				}
 			}
 		}
+		EXPECT_TRUE(middle.has_value()) << seed;
 	}
 }
 

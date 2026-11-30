@@ -414,47 +414,57 @@ std::pair<float, float> openblack::landgen::TempleAltitudes(const Grid<float>& h
 namespace
 {
 /// Calls change(corner, height) with the new height of each corner that FlattenStartArea changes. The new height of a
-/// corner comes only from its old height, so the caller can write it at once.
+/// corner comes only from its old height, so the caller can write it at once. The distance of a corner is from the
+/// exact middle of the area, so that a middle between the corners, such as the town of a player, gets the same circle
+/// of flat ground that the circles of the later stages keep.
 template <typename Change>
 void FlattenCorners(const Grid<float>& heights, const StartArea& start, const StartSettings& settings,
                     std::span<const uint8_t> fixed, Change change)
 {
-	const auto cx = static_cast<int>(start.x);
-	const auto cz = static_cast<int>(start.z);
-	const auto inner = static_cast<int>(settings.flatRadius);
-	const auto outer = static_cast<int>(settings.blendRadius);
-	float sum = 0.0f;
-	int count = 0;
-	for (int dx = -inner; dx <= inner; ++dx)
-	{
-		for (int dz = -inner; dz <= inner; ++dz)
+	const auto inner = static_cast<float>(static_cast<int>(settings.flatRadius));
+	const auto outer = static_cast<float>(static_cast<int>(settings.blendRadius));
+	// Calls visit(x, z, distance squared) for each corner of the land in the square of the reach round the middle
+	const auto eachCorner = [&](float reach, auto visit) {
+		const auto lowX = static_cast<int>(std::ceil(start.x - reach));
+		const auto highX = static_cast<int>(std::floor(start.x + reach));
+		const auto lowZ = static_cast<int>(std::ceil(start.z - reach));
+		const auto highZ = static_cast<int>(std::floor(start.z + reach));
+		for (int x = lowX; x <= highX; ++x)
 		{
-			if (heights.Contains(cx + dx, cz + dz) && (dx * dx) + (dz * dz) <= inner * inner)
+			for (int z = lowZ; z <= highZ; ++z)
 			{
-				sum += heights.At(cx + dx, cz + dz);
-				++count;
+				if (heights.Contains(x, z))
+				{
+					const float dx = static_cast<float>(x) - start.x;
+					const float dz = static_cast<float>(z) - start.z;
+					visit(x, z, (dx * dx) + (dz * dz));
+				}
 			}
 		}
-	}
+	};
+	float sum = 0.0f;
+	int count = 0;
+	eachCorner(inner, [&](int x, int z, float squared) {
+		if (squared <= inner * inner)
+		{
+			sum += heights.At(x, z);
+			++count;
+		}
+	});
 	if (count == 0)
 	{
 		return;
 	}
 	const float level = sum / static_cast<float>(count);
-	for (int dx = -outer; dx <= outer; ++dx)
-	{
-		for (int dz = -outer; dz <= outer; ++dz)
+	eachCorner(outer, [&](int x, int z, float squared) {
+		if (!fixed.empty() && fixed[heights.Index(x, z)] != 0)
 		{
-			if (!heights.Contains(cx + dx, cz + dz) || (!fixed.empty() && fixed[heights.Index(cx + dx, cz + dz)] != 0))
-			{
-				continue;
-			}
-			const float distance = std::sqrt(static_cast<float>((dx * dx) + (dz * dz)));
-			const float weight = noise::SmoothStep(settings.blendRadius, settings.flatRadius, distance);
-			const float height = heights.At(cx + dx, cz + dz);
-			change(heights.Index(cx + dx, cz + dz), height + ((level - height) * weight));
+			return;
 		}
-	}
+		const float weight = noise::SmoothStep(settings.blendRadius, settings.flatRadius, std::sqrt(squared));
+		const float height = heights.At(x, z);
+		change(heights.Index(x, z), height + ((level - height) * weight));
+	});
 }
 } // namespace
 
