@@ -442,6 +442,48 @@ TEST(LandgenLakes, ALandKeepsOnlyItsLargestBasinsUpToTheMostThatALandHolds)
 	EXPECT_EQ(hydrology::LimitBasins(heights, k_SeaLevel, {}, {.most = 4}), 0);
 }
 
+TEST(LandgenLakes, TheLimitDoesNotCountOrFillABasinInTheDryGround)
+{
+	// Five bowls as large as a lake, one more than the most
+	auto heights = Plateau(40.0f);
+	constexpr std::array<std::array<float, 2>, 5> k_Places {
+	    {{12.0f, 12.0f}, {32.0f, 12.0f}, {52.0f, 12.0f}, {12.0f, 40.0f}, {40.0f, 44.0f}}};
+	for (const auto& [x, z] : k_Places)
+	{
+		Bowl(heights, x, z, 7.0f, 5.0f);
+	}
+	const auto before = heights;
+	// The first bowl is in the dry ground, such as the ground behind a sea cliff
+	Grid<uint8_t> dry(k_Side, 0);
+	dry.At(12, 12) = 1;
+
+	EXPECT_EQ(hydrology::LimitBasins(heights, k_SeaLevel, {}, {.most = 4}, dry.values), 0);
+	EXPECT_EQ(heights.values, before.values);
+}
+
+TEST(LandgenLakes, NoLakeCoversTheDryGround)
+{
+	auto heights = Plateau(40.0f);
+	Bowl(heights, 20.0f, 20.0f, 7.0f, 5.0f);
+	Bowl(heights, 44.0f, 44.0f, 7.0f, 5.0f);
+	Grid<uint8_t> dry(k_Side, 0);
+	for (int x = 10; x <= 30; ++x)
+	{
+		for (int z = 10; z <= 30; ++z)
+		{
+			dry.At(x, z) = 1;
+		}
+	}
+
+	const auto found = lakes::Find(heights, k_SeaLevel, {}, {}, dry.values);
+	ASSERT_EQ(found.size(), 1u);
+	for (const auto corner : found.front().corners)
+	{
+		EXPECT_EQ(dry.values[corner], 0);
+	}
+	EXPECT_TRUE(Holds(found.front(), heights, 44, 44));
+}
+
 TEST(LandgenLakes, ALandWithFewBasinsKeepsThemAll)
 {
 	auto heights = Plateau(40.0f);

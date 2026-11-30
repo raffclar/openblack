@@ -91,7 +91,10 @@ its nearest sea cliff corner (farther from the sea). `sea_cliff_back_level_pct` 
 the top (vanilla 10.6 to 49.5%; 10.6 to 17.5% on all lands but ThreeGods), `sea_cliff_back_drop_m` is the median fall
 from the top (vanilla 0.7 to 18.1 m; 7.4 to 18.1 m but ThreeGods) and `sea_cliff_back_flat_pct` is the share with a
 slope under 5 degrees (vanilla 10.4 to 35.2%). On the lands of the story the top of a sea cliff is a ridge: the ground
-behind it falls again. Only ThreeGods has a wide level top.
+behind it falls again. Only ThreeGods has a wide level top. `sea_cliff_back_water_pct` is the share of the ground 1 to 8
+corners behind a sea cliff that is water which does not touch the edge of the map (vanilla 0 to 0.51%). For this
+number a sea cliff is 60 m or nearer to the open sea, not to a pond. The low ground behind a sea cliff of the story holds
+almost no water.
 
 The flat tops: `flat_tops` counts the groups of flat discs on the highest ground. A flat disc has a radius of 30 m, and
 each corner in it has a slope of 0.2843 or less (the steepest ground under the summit shrine of the third land). The

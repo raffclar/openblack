@@ -281,7 +281,8 @@ Lakes hydrology::FormLakes(Grid<float>& heights, const Drainage& drainage, const
 	return lakes;
 }
 
-int hydrology::LimitBasins(Grid<float>& heights, float seaLevel, const HeightCurve& curve, const BasinLimit& limit)
+int hydrology::LimitBasins(Grid<float>& heights, float seaLevel, const HeightCurve& curve, const BasinLimit& limit,
+                           std::span<const uint8_t> dry)
 {
 	Grid<float> units = heights;
 	std::ranges::transform(units.values, units.values.begin(), [&](float altitude) { return curve.UnitsOf(altitude); });
@@ -304,6 +305,7 @@ int hydrology::LimitBasins(Grid<float>& heights, float seaLevel, const HeightCur
 		seen[start] = 1;
 		float spill = 0.0f;
 		float lowest = units.values[start];
+		bool isDry = false;
 		while (!stack.empty())
 		{
 			const auto index = stack.back();
@@ -311,6 +313,7 @@ int hydrology::LimitBasins(Grid<float>& heights, float seaLevel, const HeightCur
 			basin.push_back(index);
 			spill = std::max(spill, filled.values[index]);
 			lowest = std::min(lowest, units.values[index]);
+			isDry = isDry || (!dry.empty() && dry[index] != 0);
 			const int x = heights.XOf(index);
 			const int z = heights.ZOf(index);
 			for (const auto& step : std::span(k_Neighbours).first(4))
@@ -327,7 +330,8 @@ int hydrology::LimitBasins(Grid<float>& heights, float seaLevel, const HeightCur
 				}
 			}
 		}
-		if (static_cast<int>(basin.size()) >= limit.minCorners && spill - lowest >= limit.minDeepest && lowest >= limit.lowest)
+		if (!isDry && static_cast<int>(basin.size()) >= limit.minCorners && spill - lowest >= limit.minDeepest &&
+		    lowest >= limit.lowest)
 		{
 			basins.push_back(std::move(basin));
 		}

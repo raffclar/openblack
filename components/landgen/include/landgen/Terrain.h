@@ -323,6 +323,9 @@ struct ShelfSettings
 	/// the top, the median fall is 7-18 m and 10-26% is flat (all lands but ThreeGods).
 	float cliffDepth {2.0f};
 	float cliffBack {14.0f};
+	/// No lake covers a corner this near to the ground that a sea cliff lifts, in corners. On the lands of the story, 0 to
+	/// 0.5% of the ground 1 to 8 corners behind a sea cliff is water.
+	float cliffBasinReach {8.0f};
 	/// A cliff does not rise within the first distance of a river, and rises fully from the second distance, in corners
 	float riverStart {2.0f};
 	float riverFull {8.0f};
@@ -335,9 +338,9 @@ struct ShelfSettings
 /// divides the coast into sectors. A beach is a long flat strip of low ground with dunes behind it. A cliff rises
 /// steeply from the shore steps, also where the land behind is low, but not at the rivers. On a bank, the ground near
 /// the water goes down to the strip. The result is the width of the flat strip at each corner, in corners from the
-/// water. riverDistance can be null.
+/// water. riverDistance can be null. When seaCliffs is not null, it gets 1 at each corner that a cliff lifts.
 [[nodiscard]] Grid<float> ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
-                                     const ShelfSettings& settings);
+                                     const ShelfSettings& settings, Grid<uint8_t>* seaCliffs = nullptr);
 
 /// Puts each piece of land with fewer than smallest corners under the sea, at the sea floor. A piece is the corners above
 /// the sea floor that join along the sides of the corners, so the low shore steps are a part of the land. Returns the

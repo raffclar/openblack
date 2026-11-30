@@ -167,14 +167,19 @@ void KeepDry(Candidate& lake, const Grid<float>& heights, std::span<const uint8_
 	}
 }
 
-/// The corners in the dry circles: 1 for each corner in a circle. With no circle, the result is empty.
-std::vector<uint8_t> DryCorners(const Grid<float>& heights, std::span<const Keep> dry)
+/// The corners in the dry circles and in the dry ground: 1 for each such corner. With no circle and no dry ground, the
+/// result is empty.
+std::vector<uint8_t> DryCorners(const Grid<float>& heights, std::span<const Keep> dry, std::span<const uint8_t> ground)
 {
-	if (dry.empty())
+	if (dry.empty() && ground.empty())
 	{
 		return {};
 	}
 	std::vector<uint8_t> corners(heights.values.size(), 0);
+	if (!ground.empty())
+	{
+		std::ranges::copy(ground, corners.begin());
+	}
 	for (const auto& keep : dry)
 	{
 		const auto lowX = std::max(static_cast<int>(std::floor(keep.x - keep.radius)), 0);
@@ -306,7 +311,8 @@ size_t Root(std::vector<size_t>& parents, size_t index)
 }
 } // namespace
 
-std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settings& settings, std::span<const Keep> dry)
+std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settings& settings, std::span<const Keep> dry,
+                              std::span<const uint8_t> dryGround)
 {
 	const auto count = heights.values.size();
 	const auto drainage = hydrology::Drain(heights, seaLevel);
@@ -359,7 +365,7 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 	// is the lower level, where the water of the two spills over, and the bed of the higher lake goes down under it.
 	std::vector<int32_t> mark(count, -1);
 	std::vector<int32_t> owner(count, -1);
-	const auto dryCorners = DryCorners(heights, dry);
+	const auto dryCorners = DryCorners(heights, dry, dryGround);
 	int32_t stamp = 0;
 	RimMarks rimMarks {.water = std::vector<int32_t>(count, -1),
 	                   .rim = std::vector<int32_t>(count, -1),

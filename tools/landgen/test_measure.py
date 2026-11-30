@@ -89,6 +89,17 @@ class TerrainMeasures(unittest.TestCase):
         self.assertLess(out["sea_cliff_back_level_pct"], 50.0)
         self.assertAlmostEqual(out["sea_cliff_back_drop_m"], 15.0)
 
+    def test_the_water_behind_a_sea_cliff(self):
+        # A square island at 40 m: its edge is a sea cliff, and no water is behind it
+        heights, land = square_island(side=80, height=40.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["sea_cliff_back_water_pct"], 0.0)
+        # A pond 3 to 6 corners behind the edge, which does not touch the sea
+        heights[13:17, 30:50] = 30.0
+        land[13:17, 30:50] = False
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertGreater(out["sea_cliff_back_water_pct"], 0.0)
+
     def test_a_low_shore_has_no_sea_cliff_numbers(self):
         heights, land = square_island(height=2.0)
         out = measure.terrain_measures(heights, land, np.zeros_like(land))
