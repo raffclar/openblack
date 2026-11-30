@@ -443,10 +443,23 @@ function openDatabase() {
   });
 }
 
+// Write the folder handle to the database, or remove it when the handle is undefined. The page waits until the
+// database completes the write, so that a reload at once still gets the choice.
 async function keepHandle(handle) {
   try {
     const database = await openDatabase();
-    database.transaction(k_HandleStore, 'readwrite').objectStore(k_HandleStore).put(handle, k_FolderKey);
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction(k_HandleStore, 'readwrite');
+      const store = transaction.objectStore(k_HandleStore);
+      if (handle) {
+        store.put(handle, k_FolderKey);
+      } else {
+        store.delete(k_FolderKey);
+      }
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
   } catch (error) {
     log(`The page cannot keep the choice of the folder: ${error}`);
   }
@@ -1052,6 +1065,7 @@ async function choose(entries, source, { copyAllowed = source !== 'the copy in t
   if (check.missing.length === 0 && new URLSearchParams(location.search).has('autoplay')) {
     start();
   }
+  return check.missing.length === 0;
 }
 
 // The Play button starts the game as the desktop game starts. The Join Online Game button starts the game at the
@@ -1545,30 +1559,55 @@ async function main() {
 
   const pick = element('pick-folder');
   if ('showDirectoryPicker' in globalThis) {
+    const again = element('use-last-folder');
+    // The folder that the page keeps for the next visit
+    let kept = await keptHandle();
+    const showKept = () => {
+      again.hidden = !kept;
+      if (kept) {
+        again.textContent = `Use the folder ${kept.name} again`;
+      }
+    };
+    // The page keeps a folder only when the folder has all the parts of the game. Thus the next visit does not show
+    // a wrong folder, and a wrong choice does not remove the last correct folder.
+    const useFolder = async (folder) => {
+      if (await choose(await readHandle(folder), `the folder ${folder.name}`)) {
+        kept = folder;
+        await keepHandle(folder);
+        showKept();
+      }
+    };
     pick.addEventListener('click', async () => {
       try {
-        const folder = await showDirectoryPicker({ id: 'black-and-white', mode: 'read' });
-        await keepHandle(folder);
-        await choose(await readHandle(folder), `the folder ${folder.name}`);
+        await useFolder(await showDirectoryPicker({ id: 'black-and-white', mode: 'read' }));
       } catch (error) {
         if (error.name !== 'AbortError') {
           showMessage('The page cannot read the folder', String(error));
         }
       }
     });
-    const kept = await keptHandle();
-    if (kept) {
-      const again = element('use-last-folder');
-      again.textContent = `Use the folder ${kept.name} again`;
-      again.hidden = false;
-      again.addEventListener('click', async () => {
-        if ((await kept.requestPermission({ mode: 'read' })) === 'granted') {
-          await choose(await readHandle(kept), `the folder ${kept.name}`);
-        } else {
+    again.addEventListener('click', async () => {
+      try {
+        // The browser asks the player only when the permission of the last visit has stopped
+        if ((await kept.requestPermission({ mode: 'read' })) !== 'granted') {
           showMessage('No permission', 'The browser did not give the page permission to read the folder.');
+          return;
         }
-      });
-    }
+        await useFolder(kept);
+      } catch (error) {
+        if (error.name === 'NotFoundError') {
+          // The player moved or deleted the folder after the last visit
+          showMessage('The folder is not there',
+            `The page cannot find the folder ${kept.name}. Choose the folder again.`);
+          kept = undefined;
+          await keepHandle(undefined);
+          showKept();
+        } else {
+          showMessage('The page cannot read the folder', String(error));
+        }
+      }
+    });
+    showKept();
   } else {
     pick.addEventListener('click', () => element('folder-input').click());
   }
