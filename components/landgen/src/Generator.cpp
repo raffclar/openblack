@@ -424,7 +424,8 @@ namespace
 	{
 		return blend;
 	}
-	const float offset = std::hypot(settings.templeOffset.x, settings.templeOffset.z);
+	const float offset =
+	    std::sqrt((settings.templeOffset.x * settings.templeOffset.x) + (settings.templeOffset.z * settings.templeOffset.z));
 	return std::max(blend, static_cast<int>(std::ceil(offset + settings.topRadius + settings.topSlope)));
 }
 
@@ -494,7 +495,8 @@ void FlattenCorners(const Grid<float>& heights, const StartArea& start, const St
 		float height = old + ((level - old) * weight);
 		if (hasTop)
 		{
-			const float fromTemple = std::hypot(static_cast<float>(x) - topX, static_cast<float>(z) - topZ);
+			const float fromTemple = std::sqrt(((static_cast<float>(x) - topX) * (static_cast<float>(x) - topX)) +
+			                                   ((static_cast<float>(z) - topZ) * (static_cast<float>(z) - topZ)));
 			const float rise = noise::SmoothStep(settings.topRadius + settings.topSlope, settings.topRadius, fromTemple);
 			// The ground that is lower than the top slopes up to the top. The ground that is as high as the top or
 			// higher slopes to the higher step, so that the top cuts into it.
@@ -995,7 +997,8 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		const auto& seedTown = seedTowns[player];
 		const auto nearRival = [&](const settlement::Site& place) {
 			const auto near = [&](const settlement::Site& rival) {
-				return std::hypot(place.x - rival.x, place.z - rival.z) < nearestRival;
+				return std::sqrt(((place.x - rival.x) * (place.x - rival.x)) + ((place.z - rival.z) * (place.z - rival.z))) <
+				       nearestRival;
 			};
 			return std::ranges::any_of(firstTowns, near) || std::ranges::any_of(std::span(seedTowns).subspan(player + 1), near);
 		};
@@ -1003,7 +1006,8 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		{
 			const auto x = static_cast<int>(std::lround(place.x));
 			const auto z = static_cast<int>(std::lround(place.z));
-			const bool first = std::hypot(place.x - seedTown.x, place.z - seedTown.z) < 0.5f;
+			const bool first = std::sqrt(((place.x - seedTown.x) * (place.x - seedTown.x)) +
+			                             ((place.z - seedTown.z) * (place.z - seedTown.z))) < 0.5f;
 			if (first || !heights.Contains(x, z) || !nearRival(place))
 			{
 				continue;
