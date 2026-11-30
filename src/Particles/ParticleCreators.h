@@ -96,6 +96,9 @@ struct MeshCreator final: Creator
 	/// The alpha byte (0 to 255) the model is drawn with this frame, from its atom's alpha byte and the scrolls' beat:
 	/// a model that faces the camera and beats takes the beat times its alpha, cut to a whole number
 	[[nodiscard]] uint8_t PulsedAlpha(uint8_t atomAlpha, float pulseShare) const;
+	/// The alpha byte (0 to 255) of a model that shows the land's colour: the land's light multiplies the alpha byte of
+	/// its atom in whole steps. A model without the land's colour keeps the alpha byte of its atom.
+	[[nodiscard]] uint8_t LandLitAlpha(uint8_t atomAlpha) const;
 
 	// A texture that plays frames or slides
 	int textureWidth {64};

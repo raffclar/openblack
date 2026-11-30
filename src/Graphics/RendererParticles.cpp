@@ -516,6 +516,12 @@ void Renderer::DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw
 	}
 	// A model that faces the camera can beat with the scrolls' highlights
 	auto alpha = draw.colour.a;
+	// The land's light of a model in the land's colour multiplies its alpha in whole steps, before the beat
+	if (creator.landscapeColour)
+	{
+		const auto byte = static_cast<uint8_t>(std::lround(std::clamp(alpha, 0.0f, 1.0f) * 255.0f));
+		alpha = static_cast<float>(creator.LandLitAlpha(byte)) / 255.0f;
+	}
 	if (const auto& share = desc.frame->effects.highlightPulseShare;
 	    creator.faceCamera && creator.scriptHighlightPulse && share.has_value())
 	{

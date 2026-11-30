@@ -760,7 +760,7 @@ TEST(ParticleDraw, OnlyTheAnimatedModelsAreLitWhenTheirFilesDoNotSay)
 	EXPECT_FALSE(make("ParticleMeshCreator").scriptHighlightPulse);
 }
 
-TEST(ParticleDraw, OnlyThePlainModelsAreDrawnInTheLandsColour)
+TEST(ParticleDraw, ThePlainAndTheMovingTextureModelsAreDrawnInTheLandsColour)
 {
 	const auto registry = ParticleClassRegistry::WithAllClasses();
 	const auto make = [&registry](std::string_view className) {
@@ -772,10 +772,25 @@ TEST(ParticleDraw, OnlyThePlainModelsAreDrawnInTheLandsColour)
 		auto creator = (*factory)(object);
 		return *static_cast<const MeshCreator*>(creator.get());
 	};
-	// The wood offered to a god is; the storm's tornado, whose file also asks for it, is not
+	// The wood offered to a god and the shells of the storm's tornado show it. The animated kind does not read the
+	// property.
 	EXPECT_TRUE(make("ParticleMeshCreator").landscapeColour);
-	EXPECT_FALSE(make("ParticleMeshCreatorAnimTextured").landscapeColour);
+	EXPECT_TRUE(make("ParticleMeshCreatorAnimTextured").landscapeColour);
 	EXPECT_FALSE(make("ParticleAnimCreator").landscapeColour);
+}
+
+TEST(ParticleDraw, TheLandsLightLowersTheAlphaOfAModelInTheLandsColourByOneStep)
+{
+	MeshCreator creator;
+	// Without the land's colour the model keeps the alpha of its atom
+	EXPECT_EQ(creator.LandLitAlpha(60), 60);
+	EXPECT_EQ(creator.LandLitAlpha(255), 255);
+	creator.landscapeColour = true;
+	// 60 x 255 / 256 is 59.77, which the shift cuts to 59
+	EXPECT_EQ(creator.LandLitAlpha(60), 59);
+	EXPECT_EQ(creator.LandLitAlpha(255), 254);
+	EXPECT_EQ(creator.LandLitAlpha(1), 0);
+	EXPECT_EQ(creator.LandLitAlpha(0), 0);
 }
 
 TEST(ParticleDraw, EveryKindOfModelReadsWhetherItNeverClips)
