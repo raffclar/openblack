@@ -229,7 +229,11 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     out["shore_strip_slope"] = percentile(slope[strip], 50)
     out["shore_bank_height_m"] = percentile(heights[bank], 50)
     out["shore_bank_slope"] = percentile(slope[bank], 50)
-    out["flat_under_5m_pct"] = float((land & (slope < 5) & (heights <= 5)).sum() * 100.0 / n)
+    flat_low = land & (slope < 5) & (heights <= 5)
+    out["flat_under_5m_pct"] = float(flat_low.sum() * 100.0 / n)
+    # The flat low land for each metre of coast. On the lands of the story, 90% or more of the flat land under 5 m is
+    # 50 m or nearer to the sea, so this width does not change with the size of the land.
+    out["flat_under_5m_per_coast_m"] = float(flat_low.sum() * CELL / coast.sum()) if coast.any() else float("nan")
     footprint = np.hypot(*np.mgrid[-5:6, -5:6]) <= 5
     highest = ndimage.maximum_filter(np.where(land, heights, 0), footprint=footprint)
     near = highest[coast]

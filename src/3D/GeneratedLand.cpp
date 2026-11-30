@@ -36,7 +36,7 @@ constexpr float k_BlockSize = 160.0f;
 constexpr std::array<generated_land::MaterialSource, landgen::countries::k_SurfaceCount> k_Sources {{
     {"Land2.lnd", 11}, // wet sand
     {"Land1.lnd", 6},  // sand
-    {"Land5.lnd", 0},  // red desert sand
+    {"Land4.lnd", 1},  // desert sand, the sand of the dry country of Land 4
     {"Land1.lnd", 1},  // grass
     {"Land2.lnd", 13}, // lush grass
     {"Land4.lnd", 12}, // dry grass

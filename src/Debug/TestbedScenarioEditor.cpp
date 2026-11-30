@@ -492,6 +492,21 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "editor.generated_desert",
+	    .name = "The desert and the sea edge of a generated land",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the land of seed 99 and the game loads it. Fly the "
+	                   "camera to the desert at about (3750, 3370), then to the nearest coast.",
+	    .expected = "The desert has the ground of the dry country of Land 4. Sand is only on the low ground near the "
+	                "water. Scrub covers the dry plains and hills, heather is above it, and dark rock is on the high "
+	                "ground. At the coast, the first ground above the water is flat, and the sea next to the land is "
+	                "shallow.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 99, .object = k_BigIsland}},
+	});
+
+	all.push_back({
 	    .id = "editor.generated_massifs",
 	    .name = "The mountain massifs of a generated land",
 	    .facet = Facet::Editor,
