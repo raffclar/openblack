@@ -15,6 +15,7 @@
 #include <array>
 #include <bit>
 #include <iterator>
+#include <limits>
 #include <ranges>
 #include <system_error>
 #include <utility>
@@ -62,10 +63,12 @@ constexpr std::string_view k_TemporaryExtension = ".tmp";
 constexpr size_t k_RecordHead = 1 + 4;
 constexpr size_t k_ChecksumBytes = 8;
 
-/// A 64-bit FNV-1a hash of the bytes
-[[nodiscard]] uint64_t Checksum(std::span<const uint8_t> bytes) noexcept
+/// The 64-bit FNV-1a hash of no bytes
+constexpr uint64_t k_ChecksumStart = 14695981039346656037ull;
+
+/// A 64-bit FNV-1a hash of the bytes. The hash of bytes in parts continues from the hash of the parts before.
+[[nodiscard]] uint64_t Checksum(std::span<const uint8_t> bytes, uint64_t hash = k_ChecksumStart) noexcept
 {
-	uint64_t hash = 14695981039346656037ull;
 	for (const auto byte : bytes)
 	{
 		hash = (hash ^ byte) * 1099511628211ull;
@@ -497,20 +500,68 @@ bool SameGame(const game_socket::Start& saved, const game_socket::Start& now)
 	       saved.scenario == now.scenario;
 }
 
-std::vector<uint8_t> EncodeSnapshot(const Snapshot& snapshot)
+namespace
+{
+/// The bytes of a snapshot file before the size of the world state
+[[nodiscard]] std::vector<uint8_t> SnapshotHead(const Snapshot& snapshot)
 {
 	std::vector<uint8_t> out(k_SnapshotMagic.begin(), k_SnapshotMagic.end());
 	PutU32(out, k_FormatVersion);
 	PutU32(out, snapshot.turn);
 	PutBytes(out, EncodeRoom(snapshot.room));
-	out.reserve(out.size() + 4 + snapshot.world.size() + k_ChecksumBytes);
-	PutBytes(out, snapshot.world);
+	return out;
+}
+
+/// The bytes of a snapshot file after the world state and before the checksum
+[[nodiscard]] std::vector<uint8_t> SnapshotTail(const Snapshot& snapshot)
+{
+	std::vector<uint8_t> out;
 	PutBlocks(out, snapshot.blocks);
 	PutU32(out, static_cast<uint32_t>(snapshot.editorFiles.size()));
 	for (const auto& file : snapshot.editorFiles)
 	{
 		PutBytes(out, EditorFileRecordBytes(file));
 	}
+	return out;
+}
+
+/// Writes all the bytes to the file. Gives false when the write failed.
+bool WriteAll(std::fstream& file, std::span<const uint8_t> bytes)
+{
+	file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+	return static_cast<bool>(file);
+}
+
+/// The checksum of the first `size` bytes of the file, as Checksum gives it for the same bytes in memory. None when the
+/// read failed.
+[[nodiscard]] std::optional<uint64_t> ChecksumOfFile(std::fstream& file, uint64_t size)
+{
+	constexpr uint64_t k_ReadBytes = uint64_t {1} << 20;
+	std::vector<uint8_t> buffer(static_cast<size_t>(std::min(size, k_ReadBytes)));
+	uint64_t hash = k_ChecksumStart;
+	file.seekg(0);
+	for (uint64_t done = 0; done < size;)
+	{
+		const auto count = static_cast<size_t>(std::min<uint64_t>(size - done, buffer.size()));
+		file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(count));
+		if (!file)
+		{
+			return std::nullopt;
+		}
+		hash = Checksum(std::span<const uint8_t>(buffer).first(count), hash);
+		done += count;
+	}
+	return hash;
+}
+} // namespace
+
+std::vector<uint8_t> EncodeSnapshot(const Snapshot& snapshot)
+{
+	auto out = SnapshotHead(snapshot);
+	const auto tail = SnapshotTail(snapshot);
+	out.reserve(out.size() + 4 + snapshot.world.size() + tail.size() + k_ChecksumBytes);
+	PutBytes(out, snapshot.world);
+	out.insert(out.end(), tail.begin(), tail.end());
 	PutU64(out, Checksum(out));
 	return out;
 }
@@ -659,21 +710,69 @@ Store::~Store() = default;
 
 bool Store::Write(uint32_t turn, std::span<const uint8_t> bytes) const
 {
+	return WriteFile(turn, [bytes](std::fstream& file) { return WriteAll(file, bytes); });
+}
+
+bool Store::Write(const Snapshot& snapshot, const WorldStateParts& world) const
+{
+	return WriteFile(snapshot.turn, [&snapshot, &world](std::fstream& file) {
+		const auto head = SnapshotHead(snapshot);
+		// The size of the world state comes before it, and the size is known only after the last part. Thus the write
+		// keeps the place of the size, and puts the size there after the parts.
+		if (!WriteAll(file, head) || !WriteAll(file, std::array<uint8_t, 4> {}))
+		{
+			return false;
+		}
+		uint64_t worldBytes = 0;
+		bool written = true;
+		world([&file, &worldBytes, &written](std::span<const uint8_t> part) {
+			written = written && WriteAll(file, part);
+			worldBytes += part.size();
+		});
+		const auto tail = SnapshotTail(snapshot);
+		if (!written || worldBytes > std::numeric_limits<uint32_t>::max() || !WriteAll(file, tail))
+		{
+			return false;
+		}
+		std::vector<uint8_t> size;
+		PutU32(size, static_cast<uint32_t>(worldBytes));
+		const auto bodyBytes = head.size() + size.size() + worldBytes + tail.size();
+		file.seekp(static_cast<std::streamoff>(head.size()));
+		if (!WriteAll(file, size))
+		{
+			return false;
+		}
+		// The checksum is of all the bytes before it, thus the write reads the file again
+		file.flush();
+		const auto checksum = ChecksumOfFile(file, bodyBytes);
+		if (!checksum.has_value())
+		{
+			return false;
+		}
+		std::vector<uint8_t> end;
+		PutU64(end, *checksum);
+		file.seekp(static_cast<std::streamoff>(bodyBytes));
+		return WriteAll(file, end);
+	});
+}
+
+bool Store::WriteFile(uint32_t turn, const std::function<bool(std::fstream&)>& fill) const
+{
 	std::error_code error;
 	std::filesystem::create_directories(_folder, error);
 	const auto path = _folder / SnapshotFileName(turn);
 	auto temporary = path;
 	temporary += k_TemporaryExtension;
 	{
-		std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+		std::fstream file(temporary, std::ios::in | std::ios::out | std::ios::binary | std::ios::trunc);
 		if (!file)
 		{
 			return false;
 		}
 		KeepPrivate(temporary);
-		file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+		const bool filled = fill(file);
 		file.flush();
-		if (!file)
+		if (!filled || !file)
 		{
 			file.close();
 			std::filesystem::remove(temporary, error);

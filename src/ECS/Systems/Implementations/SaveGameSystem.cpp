@@ -1401,7 +1401,9 @@ bool SaveGameSystem::LoadSlot(uint32_t slot)
 
 std::vector<uint8_t> SaveGameSystem::WorldState()
 {
-	return WorldStateLater()();
+	std::vector<uint8_t> bytes;
+	WorldStateLater()([&bytes](std::span<const uint8_t> part) { bytes.insert(bytes.end(), part.begin(), part.end()); });
+	return bytes;
 }
 
 void SaveGameSystem::PrepareWorldState()
@@ -1410,7 +1412,7 @@ void SaveGameSystem::PrepareWorldState()
 	std::ignore = WorldStateLater();
 }
 
-std::function<std::vector<uint8_t>()> SaveGameSystem::WorldStateLater()
+std::function<void(const SaveGameSystemInterface::WorldStateSink&)> SaveGameSystem::WorldStateLater()
 {
 	FinishSplitTurn();
 	auto& registry = Locator::entitiesRegistry::value();
@@ -1453,14 +1455,21 @@ std::function<std::vector<uint8_t>()> SaveGameSystem::WorldStateLater()
 	{
 		lastChunks->push_back(std::move(*channel));
 	}
-	return [world = std::make_shared<gamesave::WorldFile>(std::move(world)), whole, lastChunks]() {
-		auto file = *world;
+	// The bytes are the bytes of gamesave::Write of the file of all these chunks. Each block of the whole world makes its
+	// bytes only when the sink is ready for them, and lets them go after.
+	return [world = std::make_shared<gamesave::WorldFile>(std::move(world)), whole, lastChunks](const WorldStateSink& sink) {
+		const auto put = [&sink](const gamesave::Chunk& chunk) {
+			sink(gamesave::WriteChunkHead(chunk));
+			sink(chunk.bytes);
+		};
+		const auto count = world->chunks.size() + whole->size() + lastChunks->size();
+		sink(gamesave::WriteHead(world->version, world->attempts, static_cast<uint32_t>(count)));
+		std::ranges::for_each(world->chunks, put);
 		for (const auto& pending : *whole)
 		{
-			file.chunks.push_back({.tag = pending.tag, .bytes = pending.bytes()});
+			put({.tag = pending.tag, .bytes = pending.bytes()});
 		}
-		file.chunks.insert(file.chunks.end(), lastChunks->begin(), lastChunks->end());
-		return gamesave::Write(file);
+		std::ranges::for_each(*lastChunks, put);
 	};
 }
 

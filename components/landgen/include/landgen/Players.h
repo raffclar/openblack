@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <array>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -99,10 +100,9 @@ struct Settings
 	/// 0.87 in 500 m.
 	std::array<float, 2> woodRadii {500.0f, 300.0f};
 	float woodShare {0.75f};
-	/// A tree that the woods get keeps this distance in metres from each other thing, and this distance from a big
-	/// forest of scale 1
+	/// A tree that the woods get keeps this distance in metres from each other thing, and does not stand under the
+	/// canopy of a big forest
 	float treeGap {2.5f};
-	float bigForestClearing {33.0f};
 	/// The search over whole arrangements of the starts keeps this many partial arrangements after each player. It keeps
 	/// at least branchWidth of the arrangements that come from one partial arrangement before.
 	uint32_t beamWidth {256};
@@ -208,6 +208,14 @@ struct FinishedGround
                                                        const Grid<float>& riverDistance, std::span<const Start> starts,
                                                        std::span<const Start> townOffsets, const Ground& ground,
                                                        const FinishedGround& finished, const Settings& settings, size_t most);
+
+/// Moves the best arrangement to the front of `arrangements` and gives true when `joined` is true for it. The best
+/// arrangement gives more starts, then a path joins each start, then it keeps the towns in reach, then it is fairer.
+/// FindArrangements gives the order of reach and fairness only, so an arrangement that a path does not join can come
+/// first. The order of the other arrangements stays the same. The function stops at the first joined arrangement with
+/// `players` starts, because no arrangement after it is better.
+[[nodiscard]] bool MoveBestToFront(std::vector<Arrangement>& arrangements, uint32_t players,
+                                   const std::function<bool(const Arrangement&)>& joined);
 
 /// The start areas of players two and up, in the order of the players, from the best arrangement that FindArrangements
 /// gives for the start `first` of player one. `townOffsets` gives the place of the town of each player from the middle

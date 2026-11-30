@@ -40,8 +40,8 @@ The game data folder is `C:/projects/black`. Set `OPENBLACK_GAME_DATA` to use an
    massifSummitHigh, massifSideRadius, massifSideSummit, massifSideDistanceLow, massifSideDistanceHigh, massifBandNoise,
    massifOutline, massifSpurWaves, and the whole numbers massifCountLow, massifCountHigh, massifSidePeaksLow,
    massifSidePeaksHigh and massifTries), the top height in metres (topHeight), the limit of the faces
-   (faceSteepestLow, faceSteepestHigh), the knee of the height curve (heightKnee), the outline (outlineNoise, coveDepth,
-   coveFrequency), the shore (cliffStart, cliffFull, bankLow, bankHigh), the roll of the ground (rollCalmAmount,
+   (faceSteepestLow, faceSteepestHigh), the knee of the height curve (heightKnee), the outline (outlineNoise, coastLow,
+   coastHigh, deepestCove, coveReach, coveFrequency, strayLand), the shore (cliffStart, cliffFull, bankLow, bankHigh), the roll of the ground (rollCalmAmount,
    rollRoughAmount, rollSeaStart, rollSeaFull, rollHighStart, rollHighEnd, rollStepRise, rollStepFace,
    rollStepFaceRise) and the terraces (terraceFirstLow, terraceFirstHigh, terraceSpacingLow, terraceSpacingHigh,
    terraceLowKnee, terraceKeepLow).

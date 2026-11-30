@@ -22,6 +22,14 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+// Each triangle of each shadow calls the small functions below. A call costs more than their work, thus the builds
+// put their code in each place that calls them.
+#if defined(_MSC_VER)
+#define OPENBLACK_GROUND_SHADOW_INLINE __forceinline
+#else
+#define OPENBLACK_GROUND_SHADOW_INLINE inline __attribute__((always_inline))
+#endif
+
 namespace openblack::graphics
 {
 
@@ -192,28 +200,51 @@ std::optional<GroundShadow::Footprint> GroundShadow::Measure(std::span<const Poi
 	return footprint;
 }
 
-glm::vec2 GroundShadow::Sample(const glm::vec2& onLevel, const Footprint& footprint)
+namespace
 {
-	const auto scale = glm::vec2(k_SampleColumns, k_SampleRows) / (footprint.high - footprint.low);
-	const auto sample = (onLevel - footprint.low) * scale;
-	const auto lastColumn = static_cast<float>(k_SampleColumns - 1);
-	const auto lastRow = static_cast<float>(k_SampleRows - 1);
+/// The scale from the level to the grid of coverage samples
+inline glm::vec2 SampleScale(const GroundShadow::Footprint& footprint)
+{
+	return glm::vec2(GroundShadow::k_SampleColumns, GroundShadow::k_SampleRows) / (footprint.high - footprint.low);
+}
+
+/// A flattened point on the grid of coverage samples, with the scale of its footprint (see GroundShadow::Sample)
+OPENBLACK_GROUND_SHADOW_INLINE glm::vec2 SampleWith(const glm::vec2& onLevel, const glm::vec2& low, const glm::vec2& scale)
+{
+	const auto sample = (onLevel - low) * scale;
+	const auto lastColumn = static_cast<float>(GroundShadow::k_SampleColumns - 1);
+	const auto lastRow = static_cast<float>(GroundShadow::k_SampleRows - 1);
 	const auto across = sample.x < 0.0f ? 0.0f : (sample.x >= lastColumn ? lastColumn : sample.x);
 	const auto down = sample.y < 0.0f ? 0.0f : (sample.y > lastRow ? lastRow : sample.y);
 	return {across, std::floor(down)};
 }
+} // namespace
+
+glm::vec2 GroundShadow::Sample(const glm::vec2& onLevel, const Footprint& footprint)
+{
+	return SampleWith(onLevel, footprint.low, SampleScale(footprint));
+}
+
+void GroundShadow::Samples(std::span<const glm::vec2> flattened, const Footprint& footprint, std::span<glm::vec2> samples)
+{
+	const auto scale = SampleScale(footprint);
+	const auto count = std::min(flattened.size(), samples.size());
+	for (size_t i = 0; i < count; ++i)
+	{
+		samples[i] = SampleWith(flattened[i], footprint.low, scale);
+	}
+}
 
 namespace
 {
-/// Whether a triangle faces the counted way (see GroundShadow::Counted). Each triangle of a shadow uses this test. It is
-/// inline, thus the builds that inline only such functions also inline it.
-inline bool Faces(const glm::vec2& first, const glm::vec2& second, const glm::vec2& third)
+/// Whether a triangle faces the counted way (see GroundShadow::Counted). Each triangle of a shadow uses this test.
+OPENBLACK_GROUND_SHADOW_INLINE bool Faces(const glm::vec2& first, const glm::vec2& second, const glm::vec2& third)
 {
 	return (first.x - third.x) * (second.y - third.y) <= (second.x - third.x) * (first.y - third.y);
 }
 
 /// Covers the samples of a row from `from` up to but not including `to` (see GroundShadow::Coverage::Row::Fill)
-inline void FillRow(GroundShadow::Coverage::Row& row, uint32_t from, uint32_t to)
+OPENBLACK_GROUND_SHADOW_INLINE void FillRow(GroundShadow::Coverage::Row& row, uint32_t from, uint32_t to)
 {
 	for (uint32_t word = 0; word < row.words.size(); ++word)
 	{
@@ -267,7 +298,8 @@ namespace
 {
 /// Steps an edge of a triangle down the rows it spans, from its top corner, in 16.16 fixed point: where it crosses each
 /// row goes into the starts when the edge runs up (a left edge) and into the ends when it runs down (a right edge)
-inline void Edge(GroundShadow::Coverage& coverage, int32_t& first, int32_t& last, const glm::vec2& from, const glm::vec2& to)
+OPENBLACK_GROUND_SHADOW_INLINE void Edge(GroundShadow::Coverage& coverage, int32_t& first, int32_t& last, const glm::vec2& from,
+                                         const glm::vec2& to)
 {
 	auto top = static_cast<int32_t>(from.y);
 	auto bottom = static_cast<int32_t>(to.y);
@@ -324,9 +356,21 @@ void GroundShadow::Coverage::Row::Fill(uint32_t from, uint32_t to)
 	FillRow(*this, from, to);
 }
 
-void GroundShadow::Cover(Coverage& coverage, const std::array<glm::vec2, 3>& corners, bool twoSided, bool secondRowsOnly)
+namespace
 {
-	const auto& [first, second, third] = corners;
+/// Covers a triangle (see GroundShadow::Cover)
+OPENBLACK_GROUND_SHADOW_INLINE void CoverTriangle(GroundShadow::Coverage& coverage, const glm::vec2& first,
+                                                  const glm::vec2& second, const glm::vec2& third, bool twoSided,
+                                                  bool secondRowsOnly)
+{
+	constexpr auto k_SampleRows = GroundShadow::k_SampleRows;
+	constexpr auto k_SampleColumns = GroundShadow::k_SampleColumns;
+	// A triangle with all its corners on one row has no edge that crosses a row, thus it covers nothing
+	const auto firstRow = static_cast<int32_t>(first.y);
+	if (firstRow == static_cast<int32_t>(second.y) && firstRow == static_cast<int32_t>(third.y))
+	{
+		return;
+	}
 	if (!twoSided && !Faces(first, second, third))
 	{
 		return;
@@ -354,6 +398,28 @@ void GroundShadow::Cover(Coverage& coverage, const std::array<glm::vec2, 3>& cor
 		{
 			FillRow(coverage.rows[index], static_cast<uint32_t>(from), static_cast<uint32_t>(to));
 		}
+	}
+}
+} // namespace
+
+void GroundShadow::Cover(Coverage& coverage, const std::array<glm::vec2, 3>& corners, bool twoSided, bool secondRowsOnly)
+{
+	CoverTriangle(coverage, corners[0], corners[1], corners[2], twoSided, secondRowsOnly);
+}
+
+void GroundShadow::CoverTriangles(Coverage& coverage, std::span<const glm::vec2> samples, std::span<const uint16_t> indices,
+                                  size_t first, bool twoSided, bool secondRowsOnly)
+{
+	for (size_t i = 0; i + 2 < indices.size(); i += 3)
+	{
+		const auto a = first + indices[i];
+		const auto b = first + indices[i + 1];
+		const auto c = first + indices[i + 2];
+		if (a >= samples.size() || b >= samples.size() || c >= samples.size())
+		{
+			continue;
+		}
+		CoverTriangle(coverage, samples[a], samples[b], samples[c], twoSided, secondRowsOnly);
 	}
 }
 

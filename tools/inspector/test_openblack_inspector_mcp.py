@@ -190,6 +190,28 @@ class ReadGamesTest(unittest.TestCase):
     def test_a_missing_folder_has_no_games(self):
         self.assertEqual(mcp.read_games(os.path.join(self.folder, "absent"), lambda pid: True), [])
 
+    def test_games_are_found_in_every_discovery_folder(self):
+        lane_temp = tempfile.mkdtemp(prefix="openblack-inspector-mcp-lane-")
+        try:
+            lane_folder = os.path.join(lane_temp, "openblack-inspector")
+            os.makedirs(lane_folder)
+            write_record(lane_folder, 100, 47801, "C:/projects/ob-wt-a")
+            write_record(self.folder, 200, 47802, "C:/projects/ob-wt-b")
+            write_record(self.folder, 100, 47801, "C:/projects/ob-wt-a")
+            games = mcp.read_all_games([self.folder, lane_folder], lambda pid: True)
+            self.assertEqual([game["pid"] for game in games], [100, 200])
+        finally:
+            shutil.rmtree(lane_temp, ignore_errors=True)
+
+    def test_discovery_folders_cover_the_lane_temp_and_the_environment(self):
+        environment = {"TMP": "E:/openblack/other", "OPENBLACK_INSPECTOR_FOLDER": "D:/named"}
+        folders = mcp.discovery_folders(environment, default_temp="C:/user-temp")
+        self.assertEqual(folders[0], "D:/named")
+        self.assertIn(os.path.join("C:/user-temp", "openblack-inspector"), folders)
+        self.assertIn(os.path.join("E:/openblack/other", "openblack-inspector"), folders)
+        self.assertIn(os.path.join(mcp.LANE_TEMP_FOLDER, "openblack-inspector"), folders)
+        self.assertEqual(len(folders), len(set(os.path.normcase(os.path.normpath(f)) for f in folders)))
+
     def test_this_process_is_alive(self):
         self.assertTrue(mcp.pid_alive(os.getpid()))
         self.assertFalse(mcp.pid_alive(0))

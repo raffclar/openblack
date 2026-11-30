@@ -11,7 +11,9 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <span>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <landgen/Hydrology.h>
@@ -492,4 +494,102 @@ TEST(LandgenLakes, ALandWithFewBasinsKeepsThemAll)
 	const auto before = heights;
 	EXPECT_EQ(hydrology::LimitBasins(heights, k_SeaLevel, {}, {.most = 4}), 0);
 	EXPECT_EQ(heights.values, before.values);
+}
+
+namespace
+{
+/// The height in units of the altitude where the hills start, on a straight curve
+constexpr float k_HillUnits = 30.0f;
+
+/// The lowest height of the corners within this radius of the middle of the map
+float LowestNear(const Grid<float>& heights, float radius)
+{
+	float lowest = std::numeric_limits<float>::max();
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			if (std::hypot(static_cast<float>(x) - 32.0f, static_cast<float>(z) - 32.0f) < radius)
+			{
+				lowest = std::min(lowest, heights.At(x, z));
+			}
+		}
+	}
+	return lowest;
+}
+} // namespace
+
+TEST(LandgenLakes, TheDeepestDryBasinGrowsWithTheSizeOfTheBasin)
+{
+	const lakes::PitSettings settings;
+	EXPECT_EQ(lakes::DeepestPit(0, settings), 11.0f);
+	EXPECT_EQ(lakes::DeepestPit(1, settings), 11.0f);
+	EXPECT_EQ(lakes::DeepestPit(9, settings), 26.0f);
+	EXPECT_EQ(lakes::DeepestPit(68, settings), 45.0f);
+	EXPECT_EQ(lakes::DeepestPit(69, settings), 49.0f);
+	EXPECT_EQ(lakes::DeepestPit(5000, settings), 49.0f);
+}
+
+TEST(LandgenLakes, ADryBasinOnTheHillsDeeperThanTheVanillaBasinsGetsAHigherFloor)
+{
+	auto heights = Plateau(150.0f);
+	Bowl(heights, 32.0f, 32.0f, 8.0f, 80.0f);
+	const auto raised = lakes::RaiseDeepPits(heights, k_SeaLevel, k_HillUnits, {}, {}, {});
+	EXPECT_FALSE(raised.empty());
+	// The bowl has more than 69 corners, so its floor is 49 units under the rim
+	EXPECT_NEAR(LowestNear(heights, 8.0f), 101.0f, k_FlatRiseError);
+	for (const auto corner : raised)
+	{
+		EXPECT_NEAR(heights.values[corner], 101.0f, k_FlatRiseError);
+	}
+}
+
+TEST(LandgenLakes, ADryBasinAsDeepAsTheVanillaBasinsKeepsItsGround)
+{
+	auto heights = Plateau(100.0f);
+	Bowl(heights, 32.0f, 32.0f, 8.0f, 40.0f);
+	const auto before = heights;
+	EXPECT_TRUE(lakes::RaiseDeepPits(heights, k_SeaLevel, k_HillUnits, {}, {}, {}).empty());
+	EXPECT_EQ(heights.values, before.values);
+}
+
+TEST(LandgenLakes, ADeepPitOfOneCornerGetsTheDepthOfTheSmallVanillaPits)
+{
+	auto heights = Plateau(100.0f);
+	heights.At(32, 32) = 50.0f;
+	const auto raised = lakes::RaiseDeepPits(heights, k_SeaLevel, k_HillUnits, {}, {}, {});
+	ASSERT_EQ(raised.size(), 1u);
+	EXPECT_NEAR(heights.At(32, 32), 89.0f, k_FlatRiseError);
+}
+
+TEST(LandgenLakes, ADeepPitUnderTheHillsKeepsItsGround)
+{
+	auto heights = Plateau(28.0f);
+	heights.At(32, 32) = 10.0f;
+	EXPECT_TRUE(lakes::RaiseDeepPits(heights, k_SeaLevel, k_HillUnits, {}, {}, {}).empty());
+	EXPECT_EQ(heights.At(32, 32), 10.0f);
+}
+
+TEST(LandgenLakes, ABasinThatHoldsWaterKeepsItsGround)
+{
+	auto heights = Plateau(150.0f);
+	Bowl(heights, 32.0f, 32.0f, 8.0f, 80.0f);
+	const auto before = heights;
+	std::vector<uint8_t> water(heights.values.size(), 0);
+	water[heights.Index(32, 32)] = 1;
+	EXPECT_TRUE(lakes::RaiseDeepPits(heights, k_SeaLevel, k_HillUnits, water, {}, {}).empty());
+	EXPECT_EQ(heights.values, before.values);
+}
+
+TEST(LandgenLakes, AKeptCornerOfADeepBasinKeepsItsHeight)
+{
+	auto heights = Plateau(150.0f);
+	Bowl(heights, 32.0f, 32.0f, 8.0f, 80.0f);
+	const float middle = heights.At(32, 32);
+	std::vector<uint8_t> keep(heights.values.size(), 0);
+	keep[heights.Index(32, 32)] = 1;
+	const auto raised = lakes::RaiseDeepPits(heights, k_SeaLevel, k_HillUnits, {}, keep, {});
+	EXPECT_FALSE(raised.empty());
+	EXPECT_EQ(heights.At(32, 32), middle);
+	EXPECT_NEAR(heights.At(36, 32), 101.0f, k_FlatRiseError);
 }

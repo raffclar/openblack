@@ -16,6 +16,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <tuple>
 
 #include "landgen/Random.h"
 #include "landgen/Stages.h"
@@ -728,6 +729,35 @@ std::vector<Arrangement> players::MovesOfOneStart(const Grid<float>& heights, co
 	return moves;
 }
 
+bool players::MoveBestToFront(std::vector<Arrangement>& arrangements, uint32_t players,
+                              const std::function<bool(const Arrangement&)>& joined)
+{
+	const auto rankOf = [](const Arrangement& a, bool isJoined) {
+		return std::tuple {a.starts.size(), isJoined, a.inReach, -a.off, a.margin};
+	};
+	size_t bestIndex = 0;
+	bool bestJoined = false;
+	for (size_t i = 0; i < arrangements.size(); ++i)
+	{
+		const bool isJoined = joined(arrangements[i]);
+		if (i == 0 || rankOf(arrangements[i], isJoined) > rankOf(arrangements[bestIndex], bestJoined))
+		{
+			bestIndex = i;
+			bestJoined = isJoined;
+		}
+		if (isJoined && arrangements[i].starts.size() == players)
+		{
+			break;
+		}
+	}
+	if (bestIndex > 0)
+	{
+		const auto best = arrangements.begin() + static_cast<std::ptrdiff_t>(bestIndex);
+		std::rotate(arrangements.begin(), best, best + 1);
+	}
+	return bestJoined;
+}
+
 std::vector<Start> players::FindStarts(const Grid<float>& heights, const Grid<float>& seaDistance,
                                        const Grid<float>& riverDistance, Start first, std::span<const Start> townOffsets,
                                        const Ground& ground, const Settings& settings)
@@ -778,9 +808,11 @@ void players::EvenTheWoods(std::vector<features::Feature>& features, const featu
 	};
 	const auto near = [&](float x, float z) {
 		return std::ranges::any_of(features, [&](const features::Feature& other) {
-			const float gap =
-			    other.kind == features::Kind::BigForest ? settings.bigForestClearing * other.size : settings.treeGap;
-			return Distance(x, z, other.x, other.z) < gap;
+			if (other.kind == features::Kind::BigForest)
+			{
+				return features::UnderBigForest(other, x, z);
+			}
+			return Distance(x, z, other.x, other.z) < settings.treeGap;
 		});
 	};
 	// The far woods first, then the near woods, so that the near woods keep their share

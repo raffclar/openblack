@@ -1,9 +1,12 @@
 """Serves the folder of the web page on 127.0.0.1 only, for tests on this computer.
 
-Usage: serve.py <folder> <port> [--connect <origin>] [--tls <cert.pem> <key.pem> --game-proxy <origin>]
+Usage: serve.py <folder> <port> [--connect <origin>] [--overlay <folder>] [--tls <cert.pem> <key.pem> --game-proxy <origin>]
 
 With --connect, the page may also connect to that origin (such as wss://127.0.0.1:9999, a test game server on this
-computer), and to nothing else but itself.
+computer, or http://127.0.0.1:9999, a local capture endpoint for error reports), and to nothing else but itself.
+
+With --overlay, a file of that folder answers a request before the file of the page folder. A test can give the page a
+tool file (such as a list of profiles) with it, and the page folder stays as the build made it.
 
 The web build opens a game socket only to a path of its own origin, from an HTTPS page, as on the site, where the proxy
 of the site sends wss://<site>/game/<id> to the game server. --tls serves the page over HTTPS with that certificate, and
@@ -25,6 +28,8 @@ import threading
 
 # The origin that the page may also connect to: a test game server on this computer
 extra_connect = ""
+# The folder whose files answer before the page folder, or None
+overlay = None
 # The test game server that gets the requests for /game/, as (host, port), or None
 game_upstream = None
 
@@ -68,6 +73,15 @@ def pass_bytes(source, target):
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    def translate_path(self, path):
+        found = super().translate_path(path)
+        if overlay is not None:
+            relative = os.path.relpath(found, self.directory)
+            first = os.path.join(overlay, relative)
+            if os.path.isfile(first):
+                return first
+        return found
+
     def end_headers(self):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
@@ -118,7 +132,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 def main():
-    global extra_connect, game_upstream
+    global extra_connect, game_upstream, overlay
     Handler.extensions_map[".wasm"] = "application/wasm"
     Handler.extensions_map[".js"] = "text/javascript"
     folder, port = sys.argv[1], int(sys.argv[2])
@@ -128,9 +142,11 @@ def main():
         name = options.pop(0)
         if name == "--connect" and options:
             origin = options.pop(0)
-            if not origin.startswith(("wss://127.0.0.1:", "ws://127.0.0.1:")):
+            if not origin.startswith(("wss://127.0.0.1:", "ws://127.0.0.1:", "http://127.0.0.1:")):
                 sys.exit("serve: --connect takes an origin on 127.0.0.1 only")
             extra_connect = " " + origin
+        elif name == "--overlay" and options:
+            overlay = options.pop(0)
         elif name == "--tls" and len(options) >= 2:
             tls = (options.pop(0), options.pop(0))
         elif name == "--game-proxy" and options:

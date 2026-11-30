@@ -731,6 +731,33 @@ else ()
   add_dependencies(openblack openblack_version_file)
   openblack_copy_crashpad_handler(openblack)
 
+  if (WIN32)
+    # The zip of the desktop game that the site gives at /downloads/, and its SHA-256 (tools/deploy/package_desktop.py).
+    # It is not part of the normal build: "cmake --build <folder> --target openblack_desktop_zip --config Release". The
+    # result is in <build folder>/desktop-package/<config>.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if (Python3_Interpreter_FOUND)
+      set(OPENBLACK_VCPKG_INSTALLED_ARGUMENT "")
+      if (VCPKG_INSTALLED_DIR)
+        set(OPENBLACK_VCPKG_INSTALLED_ARGUMENT --vcpkg-installed
+                                               "${VCPKG_INSTALLED_DIR}"
+        )
+      endif ()
+      add_custom_target(
+        openblack_desktop_zip
+        COMMAND
+          ${Python3_EXECUTABLE} -I
+          ${CMAKE_SOURCE_DIR}/tools/deploy/package_desktop.py --build-dir
+          $<TARGET_FILE_DIR:openblack> --out-dir
+          ${CMAKE_BINARY_DIR}/desktop-package/$<CONFIG> --license
+          ${CMAKE_SOURCE_DIR}/license ${OPENBLACK_VCPKG_INSTALLED_ARGUMENT}
+        DEPENDS openblack
+        COMMENT "Pack the desktop game into openblack-windows-x64.zip"
+        VERBATIM
+      )
+    endif ()
+  endif ()
+
   if (MSVC)
     # Debug builds create a debug console
     set_target_properties(
