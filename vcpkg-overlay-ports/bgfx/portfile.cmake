@@ -71,6 +71,12 @@ vcpkg_download_distfile(
 #   The submit copies the program uniforms into the stage blocks only when a value or the program changed. On the
 #   32-god map, 91% of the uniform values that the draws set are the same as before, and about 46% of the draws
 #   change no value. The values that the shaders read do not change.
+# - webgpu-bind-groups-per-resource: when a texture or a buffer is destroyed, only the cached bind groups that use it
+#   are released. Before, each destroyed texture, buffer or frame buffer released all the cached bind groups, and the
+#   next frame made all of its bind groups again. With 100 creatures, the render frames after such a destroy took 4 to
+#   38 ms, and 42 to 44% of that time was the new bind groups (1.6% in the other frames). The game thread then waited
+#   for the render thread at the end of its frame. A texture whose size changes also releases its bind groups, which
+#   kept the old texture before. The textures and buffers that the draws use do not change.
 # A change to shaderc's ESSL output (the WebGL 2 shaders). It does not change the SPIR-V, WGSL, Metal or Direct3D
 # shaders:
 # - essl-no-inline: the ESSL shaders do not get the passes that inline functions. The inline of a function that
@@ -153,6 +159,7 @@ vcpkg_extract_source_archive(
     webgpu-submit-recent-states.patch
     webgpu-uniform-changes.patch
     sampler-uniforms-gl-only.patch
+    webgpu-bind-groups-per-resource.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx
