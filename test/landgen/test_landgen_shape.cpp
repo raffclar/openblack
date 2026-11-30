@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <numeric>
+#include <ranges>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -1091,4 +1092,42 @@ TEST(LandgenShore, TheSeaThatTouchesTheLandIsOneStepBelowTheShore)
 	EXPECT_EQ(heights.At(4, 7), 0.0f);
 	EXPECT_EQ(heights.At(11, 8), 0.0f);
 	EXPECT_EQ(heights.At(0, 0), 0.0f);
+}
+
+TEST(LandgenShore, AClosedWaterNearASeaCliffOpensOverALowBarOrBecomesDry)
+{
+	// The open sea at x 0-3. Three closed ponds of sea water: one behind a low bar of the shore at z 3-5, one behind
+	// high ground at z 12-14, and one out of the mask at z 17-18.
+	auto heights = MakeGrid(20, [](int x, int z) {
+		if (x <= 3)
+		{
+			return 0.0f;
+		}
+		if (x >= 8 && x <= 10 && ((z >= 3 && z <= 5) || (z >= 12 && z <= 14) || (z >= 17 && z <= 18)))
+		{
+			return 1.0f;
+		}
+		if (z >= 2 && z <= 6)
+		{
+			return 3.0f;
+		}
+		return 20.0f;
+	});
+	Grid<uint8_t> mask(20, 0);
+	mask.At(10, 5) = 1;
+	mask.At(10, 14) = 1;
+	// The open sea in the mask does not change
+	mask.At(1, 1) = 1;
+	const auto change = terrain::OpenOrDryClosedWater(heights, mask.values, 1.5f, 1.0f);
+	// The bar at x 4-7 opens along one row, the shortest way over the lowest pass
+	EXPECT_EQ(change.opened, 4u);
+	const auto channel = std::ranges::count_if(std::views::iota(2, 7), [&](int z) { return heights.At(5, z) == 1.0f; });
+	EXPECT_EQ(channel, 1);
+	EXPECT_EQ(heights.At(9, 4), 1.0f);
+	// The pond behind the high ground becomes dry land
+	EXPECT_EQ(change.dried, 9u);
+	EXPECT_EQ(heights.At(9, 13), terrain::k_ShoreSteps.front());
+	// The pond out of the mask and the open sea do not change
+	EXPECT_EQ(heights.At(9, 17), 1.0f);
+	EXPECT_EQ(heights.At(1, 1), 0.0f);
 }

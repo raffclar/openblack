@@ -1383,6 +1383,11 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto seaCliffDistance = climate::DistanceToWater(seaCliffs);
 	const auto behindSeaCliffs =
 	    Mask(side, [&](size_t i) { return seaCliffDistance.values[i] <= settings.shelf.cliffBasinReach; });
+	// The sea can also stay in a low hollow that the shore closes off from the open sea. A low bar of the shore opens
+	// again, and the other hollows near a sea cliff become dry. A height of 1.5 or more rounds to altitude 2 or more,
+	// which is land.
+	constexpr float k_LandFrom = 1.5f;
+	static_cast<void>(terrain::OpenOrDryClosedWater(heights, behindSeaCliffs.values, k_LandFrom, settings.shelf.seaFloor));
 	static_cast<void>(
 	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), behindSeaCliffs.values));
 	clock.Done("shore");

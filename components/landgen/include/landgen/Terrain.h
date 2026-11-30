@@ -352,6 +352,22 @@ size_t SinkSmallIslands(Grid<float>& heights, int smallest, float seaFloor);
 /// step. All the other water goes to altitude 0. Thus the first corner of land is flat, as on the lands of the story.
 void EdgeTheSea(Grid<float>& heights, float seaFloor);
 
+/// The corners that OpenOrDryClosedWater changes
+struct ClosedWaterChange
+{
+	/// The corners of land that became a channel to the sea
+	size_t opened {0};
+	/// The corners of water that became dry land
+	size_t dried {0};
+};
+
+/// Changes each body of water that does not touch the edge of the map and has a corner in the mask. The water of a
+/// body joins along the sides of the corners, and a corner lower than landFrom is water. The lowest way from the body to
+/// the open sea goes over a pass. When the pass is not higher than the last shore step, a bar of the shore closes the
+/// water: the land along the way goes to the sea floor. Otherwise, each corner of the body goes to the first shore step
+/// and becomes dry land. On the lands of the story, the low ground behind a sea cliff holds almost no closed water.
+ClosedWaterChange OpenOrDryClosedWater(Grid<float>& heights, std::span<const uint8_t> mask, float landFrom, float seaFloor);
+
 /// The largest difference of height to the next corner along an axis, at each corner
 [[nodiscard]] Grid<float> Slopes(const Grid<float>& heights);
 } // namespace openblack::landgen::terrain
