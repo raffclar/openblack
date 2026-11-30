@@ -928,11 +928,14 @@ private:
 		std::vector<glm::mat4> bones;
 	};
 	mutable std::vector<GroundShadowScratch> _groundShadowScratch;
-	/// A shadow that the workers made for a caster: where it lies, if anywhere, and its texture's levels
+	/// A shadow that the workers made for a caster: where it lies, if anywhere, its texture's levels and, when its levels
+	/// are complete, its data as the land and the objects read it
 	struct GroundShadowMade
 	{
 		std::optional<GroundShadow::Footprint> footprint;
 		std::array<uint8_t, GroundShadow::k_Texels * GroundShadow::k_Texels> levels;
+		std::array<glm::vec4, GroundShadow::k_DataTexels> data;
+		bool dataMade {false};
 	};
 	mutable std::vector<GroundShadowMade> _groundShadowMade;
 	/// A shadow to cast: its bodies, where it stands, where it is cast from and laid, its opacity and whether it falls on
