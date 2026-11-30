@@ -140,7 +140,8 @@ std::optional<GameFilesIndex> ParseGameFilesIndex(std::string_view text)
 	std::unordered_set<std::string> contents;
 	for (const auto& [path, entry] : files->items())
 	{
-		GameFile file {.path = path, .sha256 = {}};
+		GameFile file;
+		file.path = path;
 		if (!IsSafeGameFilePath(path) || !entry.is_object() || !json_read::ReadInteger(entry, "size", file.size) ||
 		    !json_read::ReadString(entry, "sha256", file.sha256) || !IsSha256Hex(file.sha256))
 		{
