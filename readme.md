@@ -29,7 +29,7 @@ You still need to have the original game assets in order to use this. See furthe
 
 ![A map of squares that shows the progress of openblack, domain by domain](docs/progress-map.svg)
 
-Each square is one or more rows of the progress lists, which break each domain of the game into the behaviours of the original game (snapshot of 2026-11-23); `tools/progress_map.py` draws the map.
+Each square is one or more rows of the progress lists, which break each domain of the game into the behaviours of the original game (snapshot of 2026-11-30); `tools/progress_map.py` draws the map.
 
 # Pre-built Binaries
 
