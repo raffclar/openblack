@@ -277,6 +277,20 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "editor.generated_road_beds_shore",
+	    .name = "The paths and road beds of a generated land next to the sea",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the land of seed 11 and the game loads it. Fly over the "
+	                   "path near the sea at 2570, 1650 m, then over the other paths near the sea and the lakes.",
+	    .expected = "Near the water, a path keeps to level ground, as the footpaths of the story lands do. A path does "
+	                "not run along the steep side of a shore. Where a path must climb near the water, its bed has no "
+	                "step of more than about 6 m above or below the land next to it.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 11, .object = k_BigIsland}},
+	});
+
+	all.push_back({
 	    .id = "editor.generated_players_2",
 	    .name = "The starts of two players on a generated land",
 	    .facet = Facet::Editor,

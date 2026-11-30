@@ -36,8 +36,9 @@ struct Settings
 	/// The largest grade of the bed: the rise over the run
 	float steepestGrade {0.2f};
 	/// The bed is never more than this distance above or below the land at the middle of the path, in metres. Where the
-	/// land climbs faster than the grade limit for a long distance, the bed then follows the land at this distance.
-	float deepest {10.0f};
+	/// land climbs faster than the grade limit for a long distance, the bed then follows the land at this distance. A
+	/// deeper bed lifts the level ground at the foot of a climb, and leaves steps where a cliff or a shore keeps its corners.
+	float deepest {6.0f};
 	/// The grade from a place where the bed must stay at the land, such as a river
 	float fixedGrade {0.3f};
 	/// The grade from the edge of a ring round a building, a field or the temple. It is the largest grade of the bed,
