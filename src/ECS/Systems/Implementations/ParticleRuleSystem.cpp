@@ -1070,6 +1070,7 @@ void ParticleRuleSystem::Forget(std::deque<Running>::iterator effect)
 {
 	const auto id = effect->id;
 	_effects.erase(effect);
+	++_forgotten;
 	if (_lifeListener != nullptr)
 	{
 		_lifeListener->EffectEnded(id);
@@ -1227,18 +1228,74 @@ bool ParticleRuleSystem::ProcessByFrame(EffectId id, float seconds)
 	return true;
 }
 
-void ParticleRuleSystem::PrefetchSteps(std::span<const EffectId> effects, size_t firstLevel) const
+void ParticleRuleSystem::FindMany(std::span<const EffectId> effects)
 {
-	static_assert(k_PrefetchLevels == particles::Effect::k_PrefetchLevels,
-	              "The rule system and the effect have the same count of levels");
-	// One walk of the running effects finds all of them
-	for (const auto& running : _effects)
+	_manyRunning.assign(effects.size(), nullptr);
+	_manyIds.clear();
+	for (size_t place = 0; place < effects.size(); ++place)
 	{
-		const auto found = std::ranges::find(effects, running.id);
-		const auto place = static_cast<size_t>(found - effects.begin());
-		if (found != effects.end() && place <= firstLevel)
+		_manyIds.emplace_back(effects[place], place);
+	}
+	std::ranges::sort(_manyIds);
+	for (auto& running : _effects)
+	{
+		const auto first = std::ranges::lower_bound(_manyIds, running.id, {}, &std::pair<EffectId, size_t>::first);
+		for (auto it = first; it != _manyIds.end() && it->first == running.id; ++it)
 		{
-			running.effect->PrefetchStep(firstLevel - place);
+			// The first running effect with the id is the effect that a search by the id finds
+			auto*& found = _manyRunning[it->second];
+			if (found == nullptr)
+			{
+				found = &running;
+			}
+		}
+	}
+}
+
+void ParticleRuleSystem::ProcessManyByFrame(std::span<const EffectId> effects, float seconds)
+{
+	FindMany(effects);
+	// Before the step of an effect, each of the next effects gets one level of its memory: the nearest effect gets the
+	// last level. The first effects get their first levels at the start.
+	constexpr auto k_Levels = static_cast<std::ptrdiff_t>(particles::Effect::k_PrefetchLevels);
+	const auto count = static_cast<std::ptrdiff_t>(effects.size());
+	const auto prefetchAfter = [this, count](std::ptrdiff_t stepped) {
+		const auto last = std::min(stepped + k_Levels, count - 1);
+		for (auto place = std::max(stepped + 1, std::ptrdiff_t {0}); place <= last; ++place)
+		{
+			if (const auto* running = _manyRunning[static_cast<size_t>(place)]; running != nullptr)
+			{
+				running->effect->PrefetchStep(static_cast<size_t>(k_Levels + stepped - place));
+			}
+		}
+	};
+	for (std::ptrdiff_t before = -k_Levels; before < 0; ++before)
+	{
+		prefetchAfter(before);
+	}
+	for (std::ptrdiff_t place = 0; place < count; ++place)
+	{
+		prefetchAfter(place);
+		auto* const running = _manyRunning[static_cast<size_t>(place)];
+		if (running == nullptr)
+		{
+			continue;
+		}
+		running->ownedBySpell = true;
+		if (_paused)
+		{
+			continue;
+		}
+		const auto forgotten = _forgotten;
+		// Its step may start other effects, such as a blast's spot visuals, so it is found again after
+		if (StepEffect(*running->effect, seconds))
+		{
+			Forget(FindRunning(effects[static_cast<size_t>(place)]));
+		}
+		// The end of an effect moves the other running effects
+		if (_forgotten != forgotten)
+		{
+			FindMany(effects);
 		}
 	}
 }
