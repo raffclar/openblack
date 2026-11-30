@@ -1279,6 +1279,30 @@ size_t terrain::SinkSmallIslands(Grid<float>& heights, int smallest, float seaFl
 	return sunk;
 }
 
+void terrain::EdgeTheSea(Grid<float>& heights, float seaFloor)
+{
+	// A height of 1.5 or more rounds to altitude 2 or more, which is land
+	constexpr float k_LandFrom = 1.5f;
+	const Grid<float> before = heights;
+	for (int x = 0; x < heights.side; ++x)
+	{
+		for (int z = 0; z < heights.side; ++z)
+		{
+			auto& height = heights.At(x, z);
+			if (height >= k_LandFrom)
+			{
+				continue;
+			}
+			const bool touchesLand = std::ranges::any_of(k_Neighbours, [&](const auto& step) {
+				const int nx = x + step.dx;
+				const int nz = z + step.dz;
+				return before.Contains(nx, nz) && before.At(nx, nz) >= k_LandFrom;
+			});
+			height = touchesLand ? seaFloor : 0.0f;
+		}
+	}
+}
+
 Grid<float> terrain::Slopes(const Grid<float>& heights)
 {
 	Grid<float> slopes(heights.side, 0.0f);

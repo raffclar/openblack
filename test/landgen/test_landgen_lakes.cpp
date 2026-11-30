@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <span>
 
 #include <gtest/gtest.h>
 #include <landgen/Hydrology.h>
@@ -161,6 +162,83 @@ TEST(LandgenLakes, ASmallLakeOnTheShoreOfALakeJoinsIt)
 	ASSERT_EQ(found.size(), 1u);
 	EXPECT_TRUE(Holds(found[0], heights, 33, 32));
 	EXPECT_NEAR(found[0].level, 40.0f - settings.freeboard, k_FlatRiseError);
+}
+
+namespace
+{
+/// A bowl on a hill at 40, and a wall of this height on the side of the bowl from column `from` to the edge of the map
+Grid<float> BowlUnderAWall(float wall, int from)
+{
+	auto heights = Plateau(40.0f);
+	Bowl(heights, 32.0f, 32.0f, 8.0f, 5.0f);
+	for (int x = from; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			heights.At(x, z) = wall;
+		}
+	}
+	return heights;
+}
+} // namespace
+
+TEST(LandgenLakes, ABasinWhoseRimIsAWallHoldsNoLake)
+{
+	// The wall is 3 corners from the water and 160 units over the level
+	auto heights = BowlUnderAWall(200.0f, 42);
+	const auto before = heights;
+	EXPECT_TRUE(lakes::Find(heights, k_SeaLevel, {}).empty());
+	// The basin stays dry and keeps its ground
+	EXPECT_EQ(heights.values, before.values);
+}
+
+TEST(LandgenLakes, ARimAsHighAsTheRimsOfTheVanillaLakesKeepsItsLake)
+{
+	// The wall is 100 units over the level, and its face is 100 units for each corner
+	auto heights = BowlUnderAWall(140.0f, 42);
+	EXPECT_EQ(lakes::Find(heights, k_SeaLevel, {}).size(), 1u);
+}
+
+TEST(LandgenLakes, AFaceOfTheRimThatIsSteeperThanTheLimitMakesAWall)
+{
+	lakes::Settings faceOnly;
+	faceOnly.highestRim = 0.0f;
+	auto heights = BowlUnderAWall(200.0f, 42);
+	EXPECT_TRUE(lakes::Find(heights, k_SeaLevel, faceOnly).empty());
+
+	lakes::Settings noLimit = faceOnly;
+	noLimit.steepestRim = 0.0f;
+	heights = BowlUnderAWall(200.0f, 42);
+	EXPECT_EQ(lakes::Find(heights, k_SeaLevel, noLimit).size(), 1u);
+}
+
+TEST(LandgenLakes, AWallFarFromTheWaterDoesNotChangeTheLake)
+{
+	// The wall starts 9 corners from the water, out of the rim and its edge
+	auto heights = BowlUnderAWall(400.0f, 48);
+	EXPECT_EQ(lakes::Find(heights, k_SeaLevel, {}).size(), 1u);
+}
+
+TEST(LandgenLakes, AJoinedLakeWhoseRimIsAWallKeepsTheGroundOfItsBasins)
+{
+	// The two bowls of the join test, and a ridge 20 over the higher bowl. Each bowl alone keeps its lake. The joined
+	// lake is half a unit lower, so the ridge is a wall for it.
+	auto heights = Plateau(40.0f);
+	for (int x = 29; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			heights.At(x, z) = x >= 46 ? 60.5f : 40.5f;
+		}
+	}
+	Bowl(heights, 20.0f, 32.0f, 8.0f, 5.0f);
+	Bowl(heights, 37.0f, 32.0f, 7.0f, 5.0f);
+	const auto before = heights;
+	lakes::Settings settings;
+	settings.highestRim = 20.5f;
+	EXPECT_TRUE(lakes::Find(heights, k_SeaLevel, settings).empty());
+	// The bed of the higher bowl does not stay down as a dry hole
+	EXPECT_EQ(heights.values, before.values);
 }
 
 TEST(LandgenLakes, LandAtTheSeaLevelHoldsNoLake)
@@ -327,4 +405,49 @@ TEST(LandgenLakes, AHollowFindsTheOnlyHighFlatPlaceAndHoldsALake)
 		const auto z = static_cast<int>(hollow.z);
 		EXPECT_TRUE(std::ranges::any_of(found, [&](const lakes::Lake& lake) { return Holds(lake, heights, x, z); }));
 	}
+}
+
+TEST(LandgenLakes, ALandKeepsOnlyItsLargestBasinsUpToTheMostThatALandHolds)
+{
+	// Six bowls as large as a lake, and one small pit
+	auto heights = Plateau(40.0f);
+	constexpr std::array<std::array<float, 3>, 6> k_Bowls {{{12.0f, 12.0f, 8.0f},
+	                                                        {32.0f, 12.0f, 7.5f},
+	                                                        {52.0f, 12.0f, 7.0f},
+	                                                        {12.0f, 40.0f, 6.5f},
+	                                                        {32.0f, 40.0f, 5.0f},
+	                                                        {52.0f, 40.0f, 4.5f}}};
+	for (const auto& [x, z, radius] : k_Bowls)
+	{
+		Bowl(heights, x, z, radius, 5.0f);
+	}
+	Bowl(heights, 32.0f, 56.0f, 2.0f, 5.0f);
+	const auto before = heights;
+
+	EXPECT_EQ(hydrology::LimitBasins(heights, k_SeaLevel, {}, {.most = 4}), 2);
+	// The four largest bowls keep their hollows
+	for (const auto& [x, z, radius] : std::span(k_Bowls).first(4))
+	{
+		EXPECT_FLOAT_EQ(heights.At(static_cast<int>(x), static_cast<int>(z)),
+		                before.At(static_cast<int>(x), static_cast<int>(z)));
+	}
+	// The two smallest bowls fill to the height where they spill over
+	for (const auto& [x, z, radius] : std::span(k_Bowls).last(2))
+	{
+		EXPECT_NEAR(heights.At(static_cast<int>(x), static_cast<int>(z)), 40.0f, 0.6f + k_FlatRiseError);
+	}
+	// A pit that is smaller than a lake does not change
+	EXPECT_FLOAT_EQ(heights.At(32, 56), before.At(32, 56));
+	// The land now holds no basin over the most
+	EXPECT_EQ(hydrology::LimitBasins(heights, k_SeaLevel, {}, {.most = 4}), 0);
+}
+
+TEST(LandgenLakes, ALandWithFewBasinsKeepsThemAll)
+{
+	auto heights = Plateau(40.0f);
+	Bowl(heights, 20.0f, 20.0f, 7.0f, 5.0f);
+	Bowl(heights, 44.0f, 44.0f, 7.0f, 5.0f);
+	const auto before = heights;
+	EXPECT_EQ(hydrology::LimitBasins(heights, k_SeaLevel, {}, {.most = 4}), 0);
+	EXPECT_EQ(heights.values, before.values);
 }

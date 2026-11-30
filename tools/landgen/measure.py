@@ -107,6 +107,19 @@ FLAT_TOP_SLOPE = 0.2843
 FLAT_TOP_RADIUS = 3
 FLAT_TOP_SHARE = 97.0
 FLAT_TOP_BUILT = 60.0
+# The temples of the players. A land of the story has one player temple: the temple of player one. A skirmish land has
+# one temple for each player. The numbers of a temple are the share of the dry land lower than it, its distance from the
+# sea, and the distance and the rise from it to the nearest town of its player. Each number has the least and the most
+# value over the temples of a land. The targets of a land for one player are the lands of the story, and the targets of
+# a land for more than one player are the five skirmish lands.
+TEMPLE_NUMBERS = ("temple_share_least", "temple_share_most", "temple_sea_least_m", "temple_sea_most_m",
+                  "temple_town_least_m", "temple_town_most_m", "temple_town_rise_least_m", "temple_town_rise_most_m")
+STORY_LANDS = ("Land1", "Land2", "Land3", "Land4", "Land5")
+# The skirmish lands that have a temple for each player. The first three are lands of the full targets. The other two
+# give only the temple numbers.
+SKIRMISH_LANDS = ("TwoGods", "ThreeGods", "FourGods", "Firestorm", "IslandWars")
+TEMPLE_ONLY_LANDS = (("Firestorm", "Data/Landscape/mpm_3p_2.lnd", "Scripts/Playgrounds/Firestorm.txt"),
+                     ("IslandWars", "Data/Landscape/mpm_4p_2.lnd", "Scripts/Playgrounds/Island Wars.txt"))
 
 
 def percentile(values, p):
@@ -178,6 +191,13 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     out["peaks_60m"] = int(len(peaks))
     out["flat_pct"] = float((s < 5).mean() * 100)
     out["cliff_pct"] = float((s >= 40).mean() * 100)
+    # The cliff share of the land at 50 m or higher, and of the lower land. The knee of the height curve of a generated
+    # land is near 50 m, so the curve does not change this height.
+    high = h >= 50.0
+    if high.any():
+        out["cliff_above_50m_pct"] = float((s[high] >= 40).mean() * 100)
+    if (~high).any():
+        out["cliff_below_50m_pct"] = float((s[~high] >= 40).mean() * 100)
     out["slope_p50"] = percentile(s, 50)
     out["slope_p75"] = percentile(s, 75)
     out["slope_p90"] = percentile(s, 90)
@@ -201,13 +221,19 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     # The coast: a strip 10 to 40 m from the sea, and the bank 40 to 60 m from it
     coast = land & (sea <= CELL)
     out["coast_km"] = float(coast.sum() * CELL / 1000)
+    # The length of the coast for each square kilometre does not grow with the area: it shows the bays and the points
+    out["coast_km_per_km2"] = out["coast_km"] / out["land_km2"]
     strip = land & (sea > 9.9) & (sea <= 40)
     bank = land & (sea > 39.9) & (sea <= 60)
     out["shore_strip_height_m"] = percentile(heights[strip], 50)
     out["shore_strip_slope"] = percentile(slope[strip], 50)
     out["shore_bank_height_m"] = percentile(heights[bank], 50)
     out["shore_bank_slope"] = percentile(slope[bank], 50)
-    out["flat_under_5m_pct"] = float((land & (slope < 5) & (heights <= 5)).sum() * 100.0 / n)
+    flat_low = land & (slope < 5) & (heights <= 5)
+    out["flat_under_5m_pct"] = float(flat_low.sum() * 100.0 / n)
+    # The flat low land for each metre of coast. On the lands of the story, 90% or more of the flat land under 5 m is
+    # 50 m or nearer to the sea, so this width does not change with the size of the land.
+    out["flat_under_5m_per_coast_m"] = float(flat_low.sum() * CELL / coast.sum()) if coast.any() else float("nan")
     footprint = np.hypot(*np.mgrid[-5:6, -5:6]) <= 5
     highest = ndimage.maximum_filter(np.where(land, heights, 0), footprint=footprint)
     near = highest[coast]
@@ -216,6 +242,11 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
         out["coast_cliff_pct"] = float((near >= 20).mean() * 100)
     cliff_all = land & (slope >= 40)
     out["cliff_near_sea_pct"] = float((cliff_all & (sea <= 60)).sum() * 100.0 / max(int(cliff_all.sum()), 1))
+    # The cliff share of the land within 60 m of the sea, divided by the cliff share of all the land. Unlike
+    # cliff_near_sea_pct, it does not change with the length of the coast for each square kilometre.
+    near_sea = land & (sea <= 60)
+    if near_sea.any() and cliff_all.any():
+        out["cliff_near_sea_ratio"] = float(cliff_all[near_sea].mean() / cliff_all[land].mean())
     beach = land & sand
     out["sand_pct"] = float(beach.sum() * 100.0 / n)
     if lake_water is not None and lake_water.any():
@@ -224,6 +255,29 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
         out["sand_sea_median_m"] = percentile(sea[beach], 50)
         out["sand_sea_p90_m"] = percentile(sea[beach], 90)
     out.update(cliff_numbers.cliff_measures(heights, land, slope, sea, curve_metres(curve, 100)))
+    out.update(plateau_measures(heights, land, curve))
+    return out
+
+
+# A plateau is a group of 1 ha or more of land at 50 m or higher, with the corners that touch at a side or a corner
+PLATEAU_HEIGHT = 50.0
+SMALLEST_PLATEAU = 100
+
+
+def plateau_measures(heights, land, curve=None):
+    """The plateaus of the high ground: how many for each square kilometre of land, the share of the high ground in the
+    largest plateau and the median area. On the lands of the story the high ground is separate plateaus."""
+    high = land & (heights >= curve_metres(curve, PLATEAU_HEIGHT))
+    if not high.any():
+        return {"plateaus_per_km2": 0.0}
+    labels, _count = ndimage.label(high, structure=np.ones((3, 3), dtype=bool))
+    sizes = np.bincount(labels.ravel())[1:]
+    plateaus = sizes[sizes >= SMALLEST_PLATEAU]
+    km2 = land.sum() * CELL * CELL / 1e6
+    out = {"plateaus_per_km2": float(len(plateaus) / km2),
+           "plateau_largest_pct": float(sizes.max() * 100.0 / high.sum())}
+    if len(plateaus):
+        out["plateau_area_median_ha"] = float(np.median(plateaus) * CELL * CELL / 1e4)
     return out
 
 
@@ -413,6 +467,40 @@ def flat_top_measures(heights, land, buildings, shape=None):
     out["flat_tops_unbuilt"] = count - built
     if shape is not None:
         out["flat_tops_shape"] = flat_top_groups(shape, land)[1]
+    return out
+
+
+def temple_measures(temples, heights, land):
+    """The numbers of the player temples. temples is a list of (x, z, town x, town z) in metres: each temple and the
+    nearest town of its player, or None for the town when the player has no town. heights is in metres."""
+    out = {}
+    if not temples or not land.any():
+        return out
+    side = heights.shape[0]
+
+    def corner(x, z):
+        return min(max(int(round(x / CELL)), 0), side - 1), min(max(int(round(z / CELL)), 0), side - 1)
+
+    # The distance from the sea, as in terrain_measures: a lake above the sea is not the sea
+    open_sea = ~land & (heights <= 1.5 * HEIGHT_UNIT)
+    sea = ndimage.distance_transform_edt(~open_sea) * CELL
+    dry = heights[land]
+    shares, seas, towns, rises = [], [], [], []
+    for x, z, town_x, town_z in temples:
+        i, j = corner(x, z)
+        shares.append(float((dry < heights[i, j]).mean() * 100))
+        seas.append(float(sea[i, j]))
+        if town_x is not None:
+            ti, tj = corner(town_x, town_z)
+            towns.append(float(math.hypot(town_x - x, town_z - z)))
+            rises.append(float(heights[ti, tj] - heights[i, j]))
+    for name, values in (("temple_share", shares), ("temple_sea", seas), ("temple_town", towns),
+                         ("temple_town_rise", rises)):
+        if values:
+            unit = "" if name == "temple_share" else "_m"
+            out[f"{name}_least{unit}"] = min(values)
+            out[f"{name}_most{unit}"] = max(values)
+    out["temple_count"] = len(temples)
     return out
 
 
@@ -660,6 +748,7 @@ def measure_land(land):
     out.update(clump_measures(land.get("small_mushrooms", []), area))
     out.update(shrine_measures(land.get("shrines", {}), area))
     out.update(flat_top_measures(land["heights"], land["land"], land.get("buildings", []), land.get("shape")))
+    out.update(temple_measures(land.get("temples", []), land["heights"], land["land"]))
     out.update(ground_measures(land["heights"], [(t[0], t[1]) for t in trees if t[2] != BURNT], "tree"))
     out.update(ground_measures(land["heights"], land["rocks"], "rock"))
     out.update(ground_measures(land["heights"], land.get("cursed_things", []), "cursed"))
@@ -762,10 +851,12 @@ def load_dump(path):
     # The temples (the first two values of each start) and the buildings of the towns (x and z are the third and fourth
     # values of each building)
     buildings = [(s[0], s[1]) for s in d.get("starts", [])]
+    # The temple of each start and the centre of its town, which is the nearest town of the player
+    temples = [(s[0], s[1], s[2], s[3]) if len(s) >= 4 else (s[0], s[1], None, None) for s in d.get("starts", [])]
     buildings += [(b[2], b[3]) for town in d.get("town_buildings", []) for b in town]
     if not plain:
         extra["shape"] = alt * HEIGHT_UNIT
-    return {**extra, "name": os.path.splitext(os.path.basename(path))[0], "buildings": buildings,
+    return {**extra, "name": os.path.splitext(os.path.basename(path))[0], "buildings": buildings, "temples": temples,
             "heights": units * HEIGHT_UNIT, "curve": None if plain else curve, "land": land,
             "sand": sand, "trees": trees, "rocks": rocks, "rock_poses": rock_poses, "pillars": pillars,
             "lone_pillars": lone_pillars, "mushrooms": mushrooms, "small_mushrooms": small_mushrooms,
@@ -821,6 +912,50 @@ def vanilla_towns(script, objs, towns):
     return out
 
 
+def vanilla_temples(script, story):
+    """The player temples of a land script, as temple_measures takes them. On a land of the story (story is True), only
+    the temple of player one counts: the other temples are the temples of the computer gods."""
+    from lndread import parse_pos, read_script
+    towns, temples = [], []
+    for cmd, args in read_script(script):
+        if cmd == "CREATE_TOWN":
+            towns.append((parse_pos(args[1]), args[2].strip('"')))
+        elif cmd in ("CREATE_CITADEL", "CREATE_PLANNED_CITADEL"):
+            # A planned temple has the number of its town first
+            first = 1 if cmd == "CREATE_PLANNED_CITADEL" else 0
+            temples.append((parse_pos(args[first]), args[first + 2].strip('"')))
+    out = []
+    for (x, z), player in temples:
+        if story and player != "PLAYER_ONE":
+            continue
+        own = [p for p, owner in towns if owner == player]
+        town = min(own, key=lambda p: math.hypot(p[0] - x, p[1] - z)) if own else (None, None)
+        out.append((x, z, town[0], town[1]))
+    return out
+
+
+def vanilla_temple_models():
+    """The land models of the skirmish lands that give only the temple numbers. Needs the game data."""
+    import analyze
+    for name, lnd, script in TEMPLE_ONLY_LANDS:
+        land = analyze.Land(f"{analyze.BLACK}/{lnd}")
+        yield {"name": name, "heights": land.H, "land": land.land,
+               "temples": vanilla_temples(f"{analyze.BLACK}/{script}", story=False)}
+
+
+def temple_ranges(measures):
+    """The least and the most value of each temple number over the lands of the story, and over the skirmish lands"""
+    out = {}
+    for group, names in (("story", STORY_LANDS), ("skirmish", SKIRMISH_LANDS)):
+        chosen = [m for m in measures if m["name"] in names]
+        out[group] = {}
+        for key in TEMPLE_NUMBERS:
+            values = [m[key] for m in chosen if key in m]
+            if values:
+                out[group][key] = [min(values), max(values)]
+    return out
+
+
 def vanilla_models():
     """The land models of the lands of the story and the skirmish. Needs the game data."""
     sys.path.insert(0, HERE)
@@ -854,7 +989,8 @@ def vanilla_models():
         path_list = [[(c[0], c[1]) for _, c, _f in nodes] for _, nodes, _walk, _slot in paths]
         lantern_list = [o["pos"] for o in objs if o["cls"] == "misc" and o["kind"] == "STREET_LANTERN"]
         buildings = [o["pos"] for o in objs if o["cls"] in ("citadel", "abode", "planned")]
-        yield {"town_list": town_list, "name": name, "buildings": buildings, "heights": land.H, "land": land.land, "sand": sand, "trees": trees, "rocks": rocks,
+        temples = vanilla_temples(f"{analyze.BLACK}/{script}", story=name in STORY_LANDS)
+        yield {"temples": temples, "town_list": town_list, "name": name, "buildings": buildings, "heights": land.H, "land": land.land, "sand": sand, "trees": trees, "rocks": rocks,
                "rock_poses": rock_poses, "pillars": pillars,
                "lone_pillars": lone_pillars, "mushrooms": mushrooms, "small_mushrooms": small_mushrooms,
                "shrines": shrines, "big_forests": big_forests,
@@ -866,7 +1002,8 @@ def vanilla_models():
 def ranges_of(measures):
     """The lowest and highest value of each number over a list of measure dictionaries."""
     out = {}
-    keys = {k for m in measures for k, v in m.items() if isinstance(v, (int, float)) and k not in NOT_TARGETS}
+    keys = {k for m in measures for k, v in m.items()
+            if isinstance(v, (int, float)) and k not in NOT_TARGETS and k not in TEMPLE_NUMBERS and k != "temple_count"}
     for key in keys:
         values = [m[key] for m in measures if isinstance(m.get(key), (int, float)) and m[key] == m[key]]
         if values:
@@ -936,6 +1073,21 @@ def compare_lines(measures, targets, curve=None, generated=False):
         if status == "OUT":
             bad.append("tree:" + k)
         lines.append(f"| {k} | {value:.1f} | {low:.1f} | {high:.1f} | {status} |")
+    # The temples: a land for one player against the lands of the story, a land for more players against the skirmish
+    # lands
+    group = "story" if measures.get("temple_count", 1) == 1 else "skirmish"
+    temple_targets = targets.get("temples", {}).get(group, {})
+    if any(key in measures for key in temple_targets):
+        lines += ["", f"| temple number | value | vanilla {group} min | vanilla {group} max | status |",
+                  "|---|---|---|---|---|"]
+        for key in TEMPLE_NUMBERS:
+            if key not in measures or key not in temple_targets:
+                continue
+            status = status_of(measures[key], temple_targets[key])
+            if status == "OUT":
+                bad.append(key)
+            low, high = temple_targets[key]
+            lines.append(f"| {key} | {measures[key]:.1f} | {low:.1f} | {high:.1f} | {status} |")
     return lines, bad
 
 
@@ -954,6 +1106,13 @@ def main(argv=None):
             print(f"measured {model['name']}", file=sys.stderr)
         targets = {"lands": [m["name"] for m in measures], "ranges": ranges_of(measures),
                    "tree_kinds": tree_kind_ranges(measures)}
+        temple_lands = list(measures)
+        for model in vanilla_temple_models():
+            m = temple_measures(model["temples"], model["heights"], model["land"])
+            m["name"] = model["name"]
+            temple_lands.append(m)
+            print(f"measured the temples of {model['name']}", file=sys.stderr)
+        targets["temples"] = temple_ranges(temple_lands)
         ratios = [pooled_wet_ratio([m]) for m in measures]
         ratios = [r for r in ratios if r is not None]
         if ratios:

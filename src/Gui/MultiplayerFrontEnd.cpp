@@ -252,6 +252,11 @@ void MultiplayerFrontEnd::FollowSession()
 			ShowLobbyNotice(ToUtf16(*text));
 			return;
 		}
+		if (refusal == lobby_screens::k_VersionRefusal)
+		{
+			ShowVersionBox(VersionNeedOf(*session));
+			return;
+		}
 		ShowLobbyNotice(ToUtf16(lobby_screens::GameRefusalText(refusal, ClientKind(), VersionNeedOf(*session))));
 		return;
 	}
@@ -273,7 +278,7 @@ void MultiplayerFrontEnd::FollowSession()
 			LeaveRoom();
 			_flow.box = Box::GameList;
 			EnterGameList();
-			ShowLobbyNotice(ToUtf16(lobby_screens::VersionRefusalText(ClientKind(), VersionNeedOf(*session))));
+			ShowVersionBox(VersionNeedOf(*session));
 			return;
 		}
 		Show(Message::HostLeft);
@@ -290,7 +295,7 @@ void MultiplayerFrontEnd::FollowSession()
 	// Failed."
 	if (refusal == lobby_screens::k_VersionRefusal)
 	{
-		ShowLobbyNotice(ToUtf16(lobby_screens::VersionRefusalText(ClientKind(), VersionNeedOf(*session))));
+		ShowVersionBox(VersionNeedOf(*session));
 		return;
 	}
 	Show(JoinFailureMessage(refusal, _flow.kind));

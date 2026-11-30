@@ -8,6 +8,7 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstddef>
 
 #include <algorithm>
 #include <array>
@@ -491,4 +492,34 @@ TEST(LandgenPaths, AWayTakesTheLevelSideOfTheWaterAndNotTheSideOfAHill)
 	const auto plainWay = FindWay(land.GroundOf(), land.laid, {5.0f, 24.0f}, {43.0f, 24.0f}, 1, plain);
 	ASSERT_TRUE(plainWay.has_value());
 	EXPECT_LE(LengthOf(*plainWay), LengthOf(*way) + 0.01f);
+}
+
+TEST(LandgenPaths, AWayKeepsOffASteepShoreAndTakesTheLevelGroundAboveIt)
+{
+	FlatLand land;
+	// The sea in the south. From the shore, the land rises to the north at about 1 in 4 for two corners to a level
+	// plateau. A way along the shore crosses the steep corners near the water. The way on the plateau climbs at each end.
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			land.water.At(x, z) = z <= 20 ? 1 : 0;
+			land.heights.At(x, z) = 20.0f + (4.0f * static_cast<float>(std::clamp(z - 20, 0, 3)));
+		}
+	}
+	auto settings = Straight();
+	settings.sideWeight = 0.0f;
+	const auto onShore = [](const std::vector<Point>& way) {
+		return std::ranges::count_if(way, [](const Point& point) { return point.z < 23.0f; });
+	};
+	const auto way = FindWay(land.GroundOf(), land.laid, {5.0f, 21.0f}, {43.0f, 21.0f}, 1, settings);
+	ASSERT_TRUE(way.has_value());
+	EXPECT_FALSE(Touches(*way, land.water));
+	EXPECT_LE(onShore(*way), 6);
+
+	// With no cost for a steep shore, the way runs along the shore
+	settings.shoreCost = 0.0f;
+	const auto shoreWay = FindWay(land.GroundOf(), land.laid, {5.0f, 21.0f}, {43.0f, 21.0f}, 1, settings);
+	ASSERT_TRUE(shoreWay.has_value());
+	EXPECT_EQ(onShore(*shoreWay), static_cast<std::ptrdiff_t>(shoreWay->size()));
 }

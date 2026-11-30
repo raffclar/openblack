@@ -38,7 +38,8 @@
     "linuxGccServer": false,
     "linuxGccDistro": "",
     "linuxGccDir": "/root/openblack-gcc",
-    "linuxGccJobs": ""
+    "linuxGccJobs": "",
+    "aiSoak": false
   },
   "slots": {
     "local": 4

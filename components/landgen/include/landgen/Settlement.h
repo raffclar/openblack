@@ -354,6 +354,9 @@ struct SiteSettings
 /// The place in corners of the centre of the player's town that Make gives for the same start, seed and settings
 [[nodiscard]] Site TownOfStart(float startX, float startZ, uint64_t seed, const Settings& settings);
 
+/// The place in corners of the temple of the player that Make gives for the same start, seed and settings
+[[nodiscard]] Site TempleOfStart(float startX, float startZ, uint64_t seed, const Settings& settings);
+
 /// A neutral town at a place in corners, with the buildings, people and fields of a town of the start. The seed and the
 /// number of the town pick the direction of the town, the houses, the people and each turn. The town can also have
 /// planned houses round its buildings and a house that stands far out, as the towns of the story have. When `metres`
