@@ -83,6 +83,11 @@ vcpkg_download_distfile(
 #   group (the textures of another draw). A reset of the renderer and a change of the wireframe mode release the
 #   pipelines and their layouts, thus they now release the cached bind groups too: a new layout can get the address
 #   of a released layout. The textures and buffers that the draws use do not change.
+# - webgpu-pipeline-views-full-key: the render and compute pipeline caches and the texture view cache keep the full
+#   key of each entry and compare it when they find an entry. A pipeline key is the bytes that make its hash; a
+#   texture view key is the texture and the values of the view. Before, these caches found an entry only by a 32-bit
+#   hash, thus two keys with the same hash used the same pipeline or texture view. The two bgfx caches (StateCacheLru
+#   and StateCacheT) get a key type; the other renderers keep the 64-bit key. The hashes do not change.
 # A change to shaderc's ESSL output (the WebGL 2 shaders). It does not change the SPIR-V, WGSL, Metal or Direct3D
 # shaders:
 # - essl-no-inline: the ESSL shaders do not get the passes that inline functions. The inline of a function that
@@ -171,6 +176,7 @@ vcpkg_extract_source_archive(
     sampler-uniforms-gl-only.patch
     webgpu-bind-groups-per-resource.patch
     webgpu-bind-groups-full-key.patch
+    webgpu-pipeline-views-full-key.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx
