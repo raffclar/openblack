@@ -332,10 +332,8 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		}
 		return places;
 	};
-	const auto sourcePlaces = evenPlaces();
-	const auto slopePlaces = evenPlaces();
-	const auto lengthPlaces = evenPlaces();
-	const auto windingPlaces = evenPlaces();
+	// The places in the spreads of the sources, the slopes, the lengths and the windings
+	std::array<std::vector<float>, 4> places {evenPlaces(), evenPlaces(), evenPlaces(), evenPlaces()};
 	const auto pointSeed = StageSeed(seed, Stage::StreamPoints);
 	Grid<uint8_t> keptCorners(water.side, 0);
 	std::vector<uint8_t> used(starts.size(), 0);
@@ -343,12 +341,11 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 	const auto shortest = std::max(settings.shortest, size_t {2});
 	while (chosen.size() < wanted)
 	{
-		const float sourcePlace = sourcePlaces[chosen.size()];
-		const float slopePlace = slopePlaces[chosen.size()];
-		const float lengthPlace = lengthPlaces[chosen.size()];
-		const float windingPlace = windingPlaces[chosen.size()];
+		const std::array<float, 4> wantedPlaces {places[0][chosen.size()], places[1][chosen.size()], places[2][chosen.size()],
+		                                         places[3][chosen.size()]};
 		size_t best = starts.size();
 		size_t bestLength = 0;
+		std::array<float, 4> bestPlaces {};
 		Distance bestDistance {.largest = std::numeric_limits<float>::max(), .sum = std::numeric_limits<float>::max()};
 		for (size_t index = 0; index < starts.size(); ++index)
 		{
@@ -397,10 +394,10 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			const float winding = straight > 0.0f ? wound / straight : 1.0f;
 			const float source = drawnMetres(corners.front());
 			const float slope = (drawnMetres(corners.front()) - drawnMetres(corners[length - 1])) / metres * 100.0f;
-			const std::array<float, 4> errors {std::abs(PlaceInSpread(k_Sources, source) - sourcePlace),
-			                                   std::abs(PlaceInSpread(k_Slopes, slope) - slopePlace),
-			                                   std::abs(PlaceInSpread(k_StreamLengths, metres) - lengthPlace),
-			                                   std::abs(PlaceInSpread(k_Windings, winding) - windingPlace)};
+			const std::array<float, 4> own {PlaceInSpread(k_Sources, source), PlaceInSpread(k_Slopes, slope),
+			                                PlaceInSpread(k_StreamLengths, metres), PlaceInSpread(k_Windings, winding)};
+			std::array<float, 4> errors {};
+			std::ranges::transform(own, wantedPlaces, errors.begin(), [](float a, float b) { return std::abs(a - b); });
 			const Distance distance {.largest = std::ranges::max(errors),
 			                         .sum = std::accumulate(errors.begin(), errors.end(), 0.0f)};
 			if (distance < bestDistance)
@@ -408,6 +405,7 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 				best = index;
 				bestLength = length;
 				bestDistance = distance;
+				bestPlaces = own;
 			}
 		}
 		if (best == starts.size())
@@ -415,6 +413,16 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			break;
 		}
 		used[best] = 1;
+		// The stream takes the free place that is nearest to its own place in each spread. The place that the stream had
+		// goes back to the free places, and a later stream takes it. Thus the streams of a land fill all the places of
+		// each spread, also when the stream nearest to a place is far from it.
+		for (size_t spread = 0; spread < places.size(); ++spread)
+		{
+			const auto firstFree = places.at(spread).begin() + static_cast<std::ptrdiff_t>(chosen.size());
+			const float own = bestPlaces.at(spread);
+			std::iter_swap(firstFree, std::ranges::min_element(firstFree, places.at(spread).end(), {},
+			                                                   [own](float place) { return std::abs(place - own); }));
+		}
 		hydrology::River stream;
 		stream.corners.assign(paths[best].corners.begin(),
 		                      paths[best].corners.begin() + static_cast<std::ptrdiff_t>(bestLength));
