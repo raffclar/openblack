@@ -722,14 +722,14 @@ TEST(LandgenFeatures, SpikyPillarsStandInGroupsOnTheBeach)
 
 namespace
 {
-/// A fake land for the cursed places: alpine ground at 60 m, 400 m from the sea, with the town at the middle. The
+/// A fake land for the cursed places: alpine ground at 80 m, 400 m from the sea, with the town at the middle. The
 /// first columns are sea.
 struct CursedLand
 {
 	static constexpr int k_Side = 160;
 	static constexpr int k_SeaColumns = 20;
 	Grid<Biome> biomes {k_Side, Biome::Alpine};
-	Grid<float> heights {k_Side, 90.0f};
+	Grid<float> heights {k_Side, 120.0f};
 	Grid<float> sea {k_Side, 40.0f};
 	Grid<uint8_t> keepClear {k_Side, 0};
 
@@ -934,7 +934,7 @@ TEST(LandgenCursed, APlaceWithNoRoomForAStackGivesTheLandItsFeaturesBack)
 	{
 		for (int z = 0; z < CursedLand::k_Side; ++z)
 		{
-			land.heights.At(x, z) = 45.0f + (15.0f * static_cast<float>(x % 5));
+			land.heights.At(x, z) = 90.0f + (15.0f * static_cast<float>(x % 5));
 		}
 	}
 	const auto ground = land.Ground();
@@ -968,6 +968,40 @@ TEST(LandgenCursed, APlaceWithNoRoomForAStackGivesTheLandItsFeaturesBack)
 				EXPECT_EQ(placed[i].x, rocks[i].x);
 			}
 		}
+	}
+}
+
+TEST(LandgenCursed, TheThingsOfAPlaceStandInTheHeightsOfTheStory)
+{
+	const cursed::Settings settings;
+	// The median is 60 m, the 90th percentile 68 m and the highest thing 70 m
+	EXPECT_TRUE(cursed::HeightsFit(std::array {70.0f, 50.0f, 60.0f}, settings));
+	EXPECT_TRUE(cursed::HeightsFit(std::array {101.17f}, settings));
+	// All the things are below the lowest ground of the places of the story
+	EXPECT_FALSE(cursed::HeightsFit(std::array {30.0f, 35.0f, 38.0f}, settings));
+	// The median is in the range, but no thing stands as high as the highest thing of the first land of the story
+	EXPECT_FALSE(cursed::HeightsFit(std::array {50.0f, 55.0f, 60.0f}, settings));
+	// The highest thing is above the highest thing of the story
+	EXPECT_FALSE(cursed::HeightsFit(std::array {95.0f, 100.0f, 105.0f}, settings));
+	EXPECT_FALSE(cursed::HeightsFit(std::span<const float> {}, settings));
+
+	// Ground at 40 m holds no place, and the land keeps its features
+	CursedLand low;
+	for (int x = CursedLand::k_SeaColumns; x < CursedLand::k_Side; ++x)
+	{
+		for (int z = 0; z < CursedLand::k_Side; ++z)
+		{
+			low.heights.At(x, z) = 60.0f;
+		}
+	}
+	const auto ground = low.Ground();
+	for (uint64_t seed = 1; seed <= 6; ++seed)
+	{
+		std::vector<features::Feature> placed;
+		const auto result = cursed::Place(ground, placed, seed, {.lowest = 0.0f});
+		EXPECT_TRUE(result.patches.empty());
+		EXPECT_TRUE(result.mists.empty());
+		EXPECT_TRUE(placed.empty());
 	}
 }
 
