@@ -2518,7 +2518,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		const auto parts =
 		    paths::Parts({.heights = flatHeights, .curve = land.heightCurve, .water = PathSea(flatHeights), .rivers = noRivers},
 		                 settings.paths);
-		const auto partAt = [&parts](float x, float z) { return parts.At(static_cast<int>(x), static_cast<int>(z)); };
+		// A place off the map is on no part of the land
+		const auto partAt = [&parts](float x, float z) {
+			const auto cornerX = static_cast<int>(x);
+			const auto cornerZ = static_cast<int>(z);
+			return parts.Contains(cornerX, cornerZ) ? parts.At(cornerX, cornerZ) : 0;
+		};
 		const auto first = partAt(starts.front().x, starts.front().z);
 		for (size_t i = 0; i < starts.size(); ++i)
 		{
