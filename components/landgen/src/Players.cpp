@@ -100,12 +100,12 @@ float players::DistanceToRanges(std::span<const StartGround> grounds, const Sett
 	return off(Fairness(lands), settings.landShare) + off(Fairness(flats), settings.flatShare);
 }
 
-float players::SeaAtTemple(const Grid<float>& seaDistance, int x, int z, Start templeOffset)
+float players::DistanceAtTemple(const Grid<float>& distance, int x, int z, Start templeOffset)
 {
-	const int last = seaDistance.side - 1;
+	const int last = distance.side - 1;
 	const int templeX = std::clamp(static_cast<int>(std::lround(static_cast<float>(x) + templeOffset.x)), 0, last);
 	const int templeZ = std::clamp(static_cast<int>(std::lround(static_cast<float>(z) + templeOffset.z)), 0, last);
-	return seaDistance.At(templeX, templeZ);
+	return distance.At(templeX, templeZ);
 }
 
 float players::LevelOf(const Grid<float>& heights, int x, int z, int radius)
@@ -199,8 +199,9 @@ std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& s
 	const int side = heights.side;
 	const auto reach = static_cast<int>(ground.flatRadius);
 	const int step = std::max(settings.step, 1);
-	// The players whose temple is at the distance from the sea that the ground needs. Without the places of the temples,
-	// the middle of the start is the place of the temple of each player.
+	// The players whose temple is at the distance from the sea that the ground needs, and far enough from a river that
+	// no stream crosses the top of the temple. Without the places of the temples, the middle of the start is the place
+	// of the temple of each player.
 	const auto seaPlayersAt = [&](int x, int z) {
 		const auto fits = [&ground](float sea) { return sea >= ground.nearestSea && sea <= ground.farthestSea; };
 		if (ground.templeOffsets.empty())
@@ -210,7 +211,9 @@ std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& s
 		uint32_t fitting = 0;
 		for (size_t player = 0; player < ground.templeOffsets.size(); ++player)
 		{
-			if (fits(SeaAtTemple(seaDistance, x, z, ground.templeOffsets[player])))
+			const auto& offset = ground.templeOffsets[player];
+			if (fits(DistanceAtTemple(seaDistance, x, z, offset)) &&
+			    DistanceAtTemple(riverDistance, x, z, offset) >= ground.riverDistance)
 			{
 				fitting |= 1u << player;
 			}

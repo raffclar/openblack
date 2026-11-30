@@ -1679,6 +1679,77 @@ TEST(LandgenGenerator, TheStartTestsTheSeaAtTheTemple)
 	}
 }
 
+TEST(LandgenGenerator, NoStageJoinsTheEdgeOfTheTempleTopToTheTop)
+{
+	// On the land at the end, the top of the temple of player one is level, and each corner next to it is more than
+	// 2 m higher or lower than the top. A basin that a stage fills, a lake or a stream does not bring the edge to the
+	// height of the top.
+	const StartSettings start;
+	for (const uint32_t players : {1u, 2u})
+	{
+		for (const uint64_t seed : {77u, 99u})
+		{
+			auto settings = SmallSettings(seed);
+			settings.players.count = players;
+			const auto land = Generate(settings);
+			const auto& units = land.heightUnits;
+			const float radius = players == 1 ? start.storyTemple.topRadius : start.skirmishTemple.topRadius;
+			const float templeX = land.settlement.citadelX / 10.0f;
+			const float templeZ = land.settlement.citadelZ / 10.0f;
+			const auto top = static_cast<float>(
+			    units.At(static_cast<int>(std::nearbyint(templeX)), static_cast<int>(std::nearbyint(templeZ))));
+			int edge = 0;
+			for (int x = 0; x < units.side; ++x)
+			{
+				for (int z = 0; z < units.side; ++z)
+				{
+					const float fromTemple = std::hypot(static_cast<float>(x) - templeX, static_cast<float>(z) - templeZ);
+					const float metres = (static_cast<float>(units.At(x, z)) - top) * k_MetresPerUnit;
+					if (fromTemple <= radius)
+					{
+						EXPECT_EQ(metres, 0.0f) << players << " " << seed << " " << x << " " << z;
+					}
+					else if (fromTemple <= radius + 1.0f)
+					{
+						EXPECT_GT(std::fabs(metres), 2.0f) << players << " " << seed << " " << x << " " << z;
+						++edge;
+					}
+				}
+			}
+			EXPECT_GT(edge, 0) << players << " " << seed;
+		}
+	}
+}
+
+TEST(LandgenGenerator, TheStartTestsTheRiverAtTheTemple)
+{
+	// A river runs from north to south at x 40. The temple is 5 corners east of the middle. The middle and the temple
+	// both keep 5 corners from the river, so that no stream crosses the top of the temple.
+	const Grid<float> heights(64, 20.0f);
+	const Grid<float> sea(64, 35.0f);
+	Grid<float> river(64, 0.0f);
+	for (int x = 0; x < 64; ++x)
+	{
+		for (int z = 0; z < 64; ++z)
+		{
+			river.At(x, z) = std::fabs(static_cast<float>(x) - 40.0f);
+		}
+	}
+	const StartSettings settings {.flatRadius = 6.0f,
+	                              .blendRadius = 10.0f,
+	                              .nearestSea = 30.0f,
+	                              .farthestSea = 40.0f,
+	                              .templeOffset = {.x = 5.0f, .z = 0.0f},
+	                              .riverDistance = 5.0f};
+	const auto areas = RankStartAreas(heights, sea, river, settings);
+	ASSERT_FALSE(areas.empty());
+	for (const auto& area : areas)
+	{
+		EXPECT_GE(std::fabs(area.x - 40.0f), 5.0f) << area.x;
+		EXPECT_GE(std::fabs(area.x + 5.0f - 40.0f), 5.0f) << area.x;
+	}
+}
+
 TEST(LandgenGenerator, TheTempleKeepsTheSeaDistanceOfTheTemplesOfTheStory)
 {
 	// The distance in metres from the temple of player one to the nearest corner at altitude 1 or lower, on the land at

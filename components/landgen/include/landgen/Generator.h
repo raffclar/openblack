@@ -188,7 +188,7 @@ struct StartSettings
 	float topStepUpMetres {0.0f};
 	/// The height curve of the land, for the rise of the top in metres
 	HeightCurve curve {};
-	/// The start keeps this far from a river, in corners
+	/// The middle of the start and its temple keep this far from a river, in corners
 	float riverDistance {10.0f};
 	/// The temple of player one on the five lands of the story: 0.428 to 0.872 of the dry land is lower, at 19.43 to
 	/// 86.43 m, and 101.98 to 130.38 m from the sea. A land for one player uses these values. The temple stands in the

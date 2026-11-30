@@ -134,10 +134,10 @@ TEST(LandgenPlayers, TheSeaDistanceOfAStartIsTheDistanceAtItsTemple)
 			sea.At(x, z) = static_cast<float>(x);
 		}
 	}
-	EXPECT_FLOAT_EQ(players::SeaAtTemple(sea, 8, 8, {.x = 0.0f, .z = 0.0f}), 8.0f);
-	EXPECT_FLOAT_EQ(players::SeaAtTemple(sea, 8, 8, {.x = -4.4f, .z = 3.0f}), 4.0f);
+	EXPECT_FLOAT_EQ(players::DistanceAtTemple(sea, 8, 8, {.x = 0.0f, .z = 0.0f}), 8.0f);
+	EXPECT_FLOAT_EQ(players::DistanceAtTemple(sea, 8, 8, {.x = -4.4f, .z = 3.0f}), 4.0f);
 	// A temple off the map takes the nearest corner of the map
-	EXPECT_FLOAT_EQ(players::SeaAtTemple(sea, 14, 8, {.x = 4.5f, .z = 0.0f}), 15.0f);
+	EXPECT_FLOAT_EQ(players::DistanceAtTemple(sea, 14, 8, {.x = 4.5f, .z = 0.0f}), 15.0f);
 }
 
 TEST(LandgenPlayers, EachTempleKeepsItsDistanceFromTheSea)
@@ -163,10 +163,43 @@ TEST(LandgenPlayers, EachTempleKeepsItsDistanceFromTheSea)
 	ASSERT_EQ(starts.size(), 3u);
 	for (size_t i = 0; i < starts.size(); ++i)
 	{
-		const float sea =
-		    players::SeaAtTemple(land.sea, static_cast<int>(starts[i].x), static_cast<int>(starts[i].z), temples.at(i + 1));
+		const float sea = players::DistanceAtTemple(land.sea, static_cast<int>(starts[i].x), static_cast<int>(starts[i].z),
+		                                            temples.at(i + 1));
 		EXPECT_GE(sea, ground.nearestSea) << i;
 		EXPECT_LE(sea, ground.farthestSea) << i;
+	}
+}
+
+TEST(LandgenPlayers, EachTempleKeepsItsDistanceFromARiver)
+{
+	// A river runs from north to south at x 100: the distance is the distance in x to the river. The temple of each
+	// player is 9 corners east of the middle of its start. The middle of each place from x 82 to 90 is 10 corners or
+	// more from the river, but its temple is nearer, and the top of the temple would cover the river.
+	FakeLand land;
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			land.rivers.At(x, z) = std::fabs(static_cast<float>(x) - 100.0f);
+		}
+	}
+	constexpr std::array<players::Start, players::k_MostPlayers> k_Temples {
+	    {{.x = 9.0f, .z = 0.0f}, {.x = 9.0f, .z = 0.0f}, {.x = 9.0f, .z = 0.0f}, {.x = 9.0f, .z = 0.0f}}};
+	auto ground = k_Ground;
+	ground.templeOffsets = k_Temples;
+	const players::Start first {.x = 60.0f, .z = 128.0f};
+	// When the share test accepts only the places from x 82 to 90, no start is found
+	ground.templeShare = [](int x, int /*z*/) { return x >= 82 && x <= 90; };
+	EXPECT_TRUE(players::FindStarts(land.heights, land.sea, land.rivers, first, k_Offsets, ground, WithPlayers(3)).empty());
+	// With the places from x 70 to 90, each start has its temple 10 corners or more from the river
+	ground.templeShare = [](int x, int /*z*/) { return x >= 70 && x <= 90; };
+	const auto starts = players::FindStarts(land.heights, land.sea, land.rivers, first, k_Offsets, ground, WithPlayers(3));
+	ASSERT_FALSE(starts.empty());
+	for (const auto& start : starts)
+	{
+		EXPECT_LT(start.x, 82.0f);
+		EXPECT_GE(players::DistanceAtTemple(land.rivers, static_cast<int>(start.x), static_cast<int>(start.z), k_Temples[1]),
+		          ground.riverDistance);
 	}
 }
 

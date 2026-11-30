@@ -336,9 +336,11 @@ std::vector<StartArea> openblack::landgen::RankStartAreas(const Grid<float>& hei
 		for (int z = reach; z < side - reach; z += 4)
 		{
 			const float height = heights.At(x, z);
-			// The temple of the start keeps its distance from the sea
-			const float sea = players::SeaAtTemple(seaDistance, x, z, settings.templeOffset);
-			if (sea < settings.nearestSea || sea > settings.farthestSea || riverDistance.At(x, z) < settings.riverDistance)
+			// The temple of the start keeps its distance from the sea. The middle of the start and the temple keep their
+			// distance from a river, so that no stream crosses the top of the temple.
+			const float sea = players::DistanceAtTemple(seaDistance, x, z, settings.templeOffset);
+			if (sea < settings.nearestSea || sea > settings.farthestSea || riverDistance.At(x, z) < settings.riverDistance ||
+			    players::DistanceAtTemple(riverDistance, x, z, settings.templeOffset) < settings.riverDistance)
 			{
 				continue;
 			}
@@ -939,9 +941,13 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	cliffs::LimitFaces(heights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values,
 	                   CircleMask(side, keptFaces).values);
 	// The flat ground of the starts and the towns and the limit of the cliff faces can close more basins. The basins of a
-	// land stay at the most that a land of the story has before the lakes fill them.
+	// land stay at the most that a land of the story has before the lakes fill them. A basin next to the top of a temple
+	// does not fill, because the top can be its rim. The fill would then come to the height of the top, and the edge of
+	// the top would have no step.
+	const auto topGround = CircleMask(side, templeTops);
+	const auto basinsKept = Mask(side, [&](size_t i) { return behindSeaCliffs[i] != 0 || topGround.values[i] != 0; });
 	static_cast<void>(
-	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), behindSeaCliffs));
+	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), basinsKept.values));
 	clock.Done("cliff faces");
 
 	// The altitude byte of each corner is its height rounded. The height units come from the height before the rounding,
@@ -985,7 +991,9 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		dryGround.push_back({.x = site.x, .z = site.z, .radius = settings.sites.flatRadius});
 	}
-	// The floor of a deep dry basin does not go up on the flat ground of a start or a town
+	// No lake covers the top of a temple or the step at its edge
+	dryGround.insert(dryGround.end(), templeTops.begin(), templeTops.end());
+	// The floor of a deep dry basin does not go up on the flat ground of a start or a town, or on the top of a temple
 	const auto pitKeep = CircleMask(side, dryGround);
 	// No lake covers a stream, so that no lake bed cuts a stream and makes it climb
 	for (const auto& river : land.rivers)
