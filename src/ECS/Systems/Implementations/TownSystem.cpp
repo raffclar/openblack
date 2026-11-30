@@ -1473,7 +1473,8 @@ void TownSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, bool landD
 	});
 	// The step of the symbols makes and removes no totem, no town and no component that moves a drawn place. Thus one
 	// walk of their stores gives the links of all the centres, and one finder gives the drawn places of their totems.
-	_frameLinks = town_centre_links::Links::Of(*_registry);
+	_frameLinks.Refresh(*_registry);
+	_frameLinksCurrent = true;
 	_frameDrawnPlaces.emplace(*_registry);
 	// The centres that show the symbols, in the order of the walk of the abodes. A town centre shows the symbols from
 	// when its town finishes it.
@@ -1515,13 +1516,13 @@ void TownSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, bool landD
 	{
 		particles.ProcessManyByFrame(_symbolEffects, *step);
 	}
-	_frameLinks.reset();
+	_frameLinksCurrent = false;
 	_frameDrawnPlaces.reset();
 }
 
 const town_centre_links::Links* TownSystem::FrameLinks() const
 {
-	return _frameLinks.has_value() ? &*_frameLinks : nullptr;
+	return _frameLinksCurrent ? &_frameLinks : nullptr;
 }
 
 const drawn_place::DrawnPlaces* TownSystem::FrameDrawnPlaces() const

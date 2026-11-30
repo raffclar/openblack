@@ -134,8 +134,10 @@ private:
 	std::vector<uint32_t> _symbolEffects;
 	/// When the symbols of belief take their next step
 	frame_pace::Pace _beliefPace;
-	/// The totem and the town of each centre, kept only while the symbols take their step in a frame
-	std::optional<town_centre_links::Links> _frameLinks;
+	/// The totem and the town of each centre, found again for each frame. The lists keep their memory from frame to frame.
+	town_centre_links::Links _frameLinks;
+	/// Whether the links are current: only while the symbols take their step in a frame
+	bool _frameLinksCurrent {false};
 	/// The finder of the drawn places, kept only while the symbols take their step in a frame
 	std::optional<drawn_place::DrawnPlaces> _frameDrawnPlaces;
 	/// The lists of the choice of what each town mends, kept from turn to turn for their memory

@@ -15,6 +15,7 @@
 #include <initializer_list>
 #include <numbers>
 #include <span>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -130,6 +131,42 @@ TEST(TownBeliefSymbols, RanksGiveTheRankOfEachPlayer)
 	for (size_t player = 0; player < beliefs.size(); ++player)
 	{
 		EXPECT_EQ(ranks[player], Rank(beliefs, player)) << "player " << player;
+	}
+}
+
+// Most players of a village have no belief. The ranks of the players with no belief, with a belief of minus zero or
+// less than zero, are the ranks of each player alone.
+TEST(TownBeliefSymbols, RanksOfPlayersWithNoBeliefGiveTheRankOfEachPlayer)
+{
+	constexpr size_t k_GameOf32Gods = 33;
+	std::array<float, k_GameOf32Gods> beliefs {};
+	beliefs[4] = -0.0f;
+	beliefs[9] = -0.5f;
+	beliefs[17] = -0.0f;
+	beliefs[32] = -2.0f;
+	// No player with a belief, then players with a belief after and between the players with none
+	struct Believed
+	{
+		size_t player;
+		float belief;
+	};
+	const std::array<std::vector<Believed>, 3> cases = {{
+	    {},
+	    {{.player = 31, .belief = 0.25f}, {.player = 2, .belief = 1.5f}},
+	    {{.player = 0, .belief = 0.25f}, {.player = 17, .belief = 1.0f}, {.player = 32, .belief = 0.25f}},
+	}};
+	for (const auto& believed : cases)
+	{
+		auto some = beliefs;
+		for (const auto& [player, belief] : believed)
+		{
+			some.at(player) = belief;
+		}
+		const auto ranks = Ranks(some);
+		for (size_t player = 0; player < some.size(); ++player)
+		{
+			EXPECT_EQ(ranks.at(player), Rank(some, player)) << "player " << player;
+		}
 	}
 }
 
