@@ -276,6 +276,24 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 23, .object = k_BigIsland}},
 	});
 
+	// The land load sets the clock to noon, thus the hour changes after the load. From midnight, the night continues
+	// for about a minute of game time before the dawn starts.
+	all.push_back({
+	    .id = "editor.generated_lanterns_night",
+	    .name = "The lantern lights of a generated land at night",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the land of seed 23 and the game loads it. A second "
+	                   "later, the clock goes to midnight. Fly over the paths of the land. Use this scenario to measure "
+	                   "the frame time while the lights of the path lanterns are on.",
+	    .expected = "It is night. Each street lantern and each lantern on a fire along the paths gives light, and the "
+	                "light shows on the ground round it. The lights of the towns are on. After the load, no frame takes "
+	                "10 ms or more.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 23, .object = k_BigIsland},
+	                 AtHour(0.0f, 1.0f)},
+	});
+
 	all.push_back({
 	    .id = "editor.generated_road_beds_shore",
 	    .name = "The paths and road beds of a generated land next to the sea",
