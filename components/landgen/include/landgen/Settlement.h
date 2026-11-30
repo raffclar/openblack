@@ -127,9 +127,15 @@ struct Plan
 struct Settings
 {
 	/// The distances from the middle of the start area to the temple and to the town centre, in metres. They are on one
-	/// line through the middle, on the two sides of it.
-	float citadelDistance {45.0f};
-	float townDistance {50.0f};
+	/// line through the middle, on the two sides of it. The temple of a player on the lands of the story and the skirmish
+	/// stands in the middle of its flat top, and its town stands off the top: the median distance from the temple to the
+	/// town is 141.84 m (57.37 to 302.85 m).
+	float citadelDistance {0.0f};
+	float townDistance {141.84f};
+	/// The town of a player on the lands of the story and the skirmish is from 46.9 m lower than its temple to 8.0 m
+	/// higher
+	float townLowest {46.9f};
+	float townHighest {8.0f};
 	/// The distance between two places for buildings, in metres. Each building moves by a random amount up to the second
 	/// value from its place.
 	float buildingSpacing {22.0f};
@@ -346,13 +352,23 @@ struct SiteSettings
 /// The tribe of each neutral town: each other tribe of the land once, then tribes of the land that the seed picks
 [[nodiscard]] std::vector<Tribe> TribesOfTowns(std::span<const Tribe> landTribes, size_t towns, uint64_t seed);
 
-/// The plan of the start: the temple on one side of the middle of the start area, and the town on the other side. The
-/// seed picks the tribe, the direction of the line, the houses, the people and each turn. A building or a field does not
-/// go where `keepClear` is not 0, such as water and the banks of rivers. The start area is in corners.
-[[nodiscard]] Plan Make(float startX, float startZ, const Grid<uint8_t>& keepClear, uint64_t seed, const Settings& settings);
+/// The plan of the start: the temple at `citadelDistance` from the middle of the start area, and the town at
+/// `townDistance` on the other side. The seed picks the tribe, the direction of the line, the houses, the people and each
+/// turn. A building or a field does not go where `keepClear` is not 0, such as water and the banks of rivers. The start
+/// area is in corners. Each grid of `townGrounds` in turn gives the corners that can hold the town centre. The town goes
+/// in the first direction from the seed that puts its centre on such a corner. When no grid has such a direction, the
+/// town goes in the first direction.
+[[nodiscard]] Plan Make(float startX, float startZ, const Grid<uint8_t>& keepClear, uint64_t seed, const Settings& settings,
+                        std::span<const Grid<uint8_t>> townGrounds = {});
 
-/// The place in corners of the centre of the player's town that Make gives for the same start, seed and settings
-[[nodiscard]] Site TownOfStart(float startX, float startZ, uint64_t seed, const Settings& settings);
+/// The place in corners of the centre of the player's town that Make gives for the same start, seed, settings and
+/// `townGrounds`
+[[nodiscard]] Site TownOfStart(float startX, float startZ, uint64_t seed, const Settings& settings,
+                               std::span<const Grid<uint8_t>> townGrounds = {});
+
+/// The places in corners that the centre of the player's town can take round a start, one in each direction along the
+/// axes of the map
+[[nodiscard]] std::array<Site, 4> TownPlaces(float startX, float startZ, const Settings& settings);
 
 /// The place in corners of the temple of the player that Make gives for the same start, seed and settings
 [[nodiscard]] Site TempleOfStart(float startX, float startZ, uint64_t seed, const Settings& settings);

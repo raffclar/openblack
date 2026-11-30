@@ -19,6 +19,7 @@
 #include <numbers>
 #include <numeric>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <utility>
 
@@ -707,36 +708,67 @@ struct StartDraw
 	Axis along;
 };
 
-StartDraw DrawStart(Random& random)
+/// The seed draws the first direction of the town. Each grid of `townGrounds` in turn gives the corners that can hold the
+/// town centre: the first direction from the seed, round the axes, that puts the centre on a corner that is not 0 in a
+/// grid is the direction of the town. When no grid has such a direction, the first direction stays. The choice uses no
+/// more numbers of the seed.
+StartDraw DrawStart(Random& random, float startX, float startZ, const Settings& settings,
+                    std::span<const Grid<uint8_t>> townGrounds)
 {
 	const auto tribe = k_Tribes.at(random.NextBelow(static_cast<uint32_t>(k_Tribes.size())));
-	const auto along = k_Axes.at(random.NextBelow(static_cast<uint32_t>(k_Axes.size())));
-	return {.tribe = tribe, .along = along};
+	const auto first = random.NextBelow(static_cast<uint32_t>(k_Axes.size()));
+	const float distance = settings.townDistance / k_MetresPerCorner;
+	for (const auto& ground : townGrounds)
+	{
+		for (size_t turn = 0; turn < k_Axes.size(); ++turn)
+		{
+			const auto& along = k_Axes.at((first + turn) % k_Axes.size());
+			const auto x = static_cast<int>(std::lround(startX + (along.x * distance)));
+			const auto z = static_cast<int>(std::lround(startZ + (along.z * distance)));
+			if (ground.Contains(x, z) && ground.At(x, z) != 0)
+			{
+				return {.tribe = tribe, .along = along};
+			}
+		}
+	}
+	return {.tribe = tribe, .along = k_Axes.at(first)};
 }
 
 } // namespace
 
-Site settlement::TownOfStart(float startX, float startZ, uint64_t seed, const Settings& settings)
+Site settlement::TownOfStart(float startX, float startZ, uint64_t seed, const Settings& settings,
+                             std::span<const Grid<uint8_t>> townGrounds)
 {
 	Random random(StageSeed(seed, Stage::StartTown));
-	const auto start = DrawStart(random);
+	const auto start = DrawStart(random, startX, startZ, settings, townGrounds);
 	const float distance = settings.townDistance / k_MetresPerCorner;
 	return {.x = startX + (start.along.x * distance), .z = startZ + (start.along.z * distance)};
+}
+
+std::array<Site, 4> settlement::TownPlaces(float startX, float startZ, const Settings& settings)
+{
+	const float distance = settings.townDistance / k_MetresPerCorner;
+	std::array<Site, 4> places {};
+	std::ranges::transform(k_Axes, places.begin(), [&](const Axis& along) {
+		return Site {.x = startX + (along.x * distance), .z = startZ + (along.z * distance)};
+	});
+	return places;
 }
 
 Site settlement::TempleOfStart(float startX, float startZ, uint64_t seed, const Settings& settings)
 {
 	Random random(StageSeed(seed, Stage::StartTown));
-	const auto start = DrawStart(random);
+	const auto start = DrawStart(random, startX, startZ, settings, {});
 	const float distance = settings.citadelDistance / k_MetresPerCorner;
 	return {.x = startX - (start.along.x * distance), .z = startZ - (start.along.z * distance)};
 }
 
-Plan settlement::Make(float startX, float startZ, const Grid<uint8_t>& keepClear, uint64_t seed, const Settings& settings)
+Plan settlement::Make(float startX, float startZ, const Grid<uint8_t>& keepClear, uint64_t seed, const Settings& settings,
+                      std::span<const Grid<uint8_t>> townGrounds)
 {
 	Random random(StageSeed(seed, Stage::StartTown));
 	Plan plan;
-	const auto start = DrawStart(random);
+	const auto start = DrawStart(random, startX, startZ, settings, townGrounds);
 	plan.town.tribe = start.tribe;
 	const auto along = start.along;
 	const float middleX = startX * k_MetresPerCorner;

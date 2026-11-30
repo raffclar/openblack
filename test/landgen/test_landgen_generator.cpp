@@ -15,6 +15,7 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <vector>
@@ -1816,6 +1817,50 @@ TEST(LandgenGenerator, EveryBlockHasTheSameDiagonals)
 			ASSERT_EQ(land.cells.At(x, z).properties.split, land.cells.At(x + k_Block, z).properties.split);
 			ASSERT_EQ(land.cells.At(x, z).properties.split, land.cells.At(x, z + k_Block).properties.split);
 		}
+	}
+}
+
+TEST(LandgenGenerator, TheTownOfThePlayerStandsOffTheFlatTopOfItsTemple)
+{
+	// The temple stands in the middle of the flat top of the start. The town stands off the top, on its own flat ground.
+	const StartSettings start;
+	const settlement::Settings rules;
+	const settlement::SiteSettings sites;
+	const auto radius = static_cast<int>(sites.flatRadius);
+	for (const uint64_t seed : {77ull, 99ull, 1234ull})
+	{
+		const auto land = Generate(SmallSettings(seed));
+		const auto& plan = land.settlement;
+		EXPECT_NEAR(plan.citadelX, land.start.x * 10.0f, 0.01f) << seed;
+		EXPECT_NEAR(plan.citadelZ, land.start.z * 10.0f, 0.01f) << seed;
+		const float distance = std::hypot(plan.town.x - plan.citadelX, plan.town.z - plan.citadelZ);
+		EXPECT_NEAR(distance, rules.townDistance, 0.01f) << seed;
+		EXPECT_GT(distance, start.flatRadius * 10.0f) << seed;
+		// The flat ground is the circle of corners round the exact middle of the town, which is between the corners
+		const float townX = plan.town.x / 10.0f;
+		const float townZ = plan.town.z / 10.0f;
+		const auto cx = static_cast<int>(std::lround(townX));
+		const auto cz = static_cast<int>(std::lround(townZ));
+		std::optional<uint16_t> middle;
+		for (int dx = -radius - 1; dx <= radius + 1; ++dx)
+		{
+			for (int dz = -radius - 1; dz <= radius + 1; ++dz)
+			{
+				const float offX = static_cast<float>(cx + dx) - townX;
+				const float offZ = static_cast<float>(cz + dz) - townZ;
+				const float topX = static_cast<float>(cx + dx) - land.start.x;
+				const float topZ = static_cast<float>(cz + dz) - land.start.z;
+				const bool onTop = std::hypot(topX, topZ) <= start.flatRadius + 1.0f;
+				const auto most = static_cast<float>(radius * radius);
+				if ((offX * offX) + (offZ * offZ) <= most && land.heightUnits.Contains(cx + dx, cz + dz) && !onTop)
+				{
+					const auto units = land.heightUnits.At(cx + dx, cz + dz);
+					middle = middle.value_or(units);
+					EXPECT_EQ(units, *middle) << "seed " << seed << " corner " << cx + dx << ", " << cz + dz;
+				}
+			}
+		}
+		EXPECT_TRUE(middle.has_value()) << seed;
 	}
 }
 
