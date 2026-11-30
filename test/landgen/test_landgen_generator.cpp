@@ -25,7 +25,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x18762B2F945BF3B9ull;
+constexpr uint64_t k_SmallLandHash = 0xF00ADFBC8B86BF34ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
