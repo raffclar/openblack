@@ -441,6 +441,23 @@ constexpr std::array<std::span<const EdgePoint>, 3> k_BigForestRings3 {k_BigFore
 constexpr std::array<std::span<const std::span<const EdgePoint>>, 4> k_BigForestEdges {k_BigForestRings0, k_BigForestRings1,
                                                                                        k_BigForestRings2, k_BigForestRings3};
 
+/// The square of the distance in metres from the middle of a big forest at scale 1 to the farthest point of the edge of
+/// its canopy, for all the kinds
+constexpr float k_BigForestFarthestSquared = [] {
+	float farthest = 0.0f;
+	for (const auto& edge : k_BigForestEdges)
+	{
+		for (const auto& ring : edge)
+		{
+			for (const auto& point : ring)
+			{
+				farthest = std::max(farthest, (point.x * point.x) + (point.z * point.z));
+			}
+		}
+	}
+	return farthest;
+}();
+
 /// True if a point is inside an edge (a ray from the point crosses the rings of the edge an odd number of times)
 [[nodiscard]] bool InsideEdge(std::span<const std::span<const EdgePoint>> edge, float x, float z)
 {
@@ -2016,6 +2033,14 @@ bool features::IsFree(const Ground& ground, float x, float z)
 
 bool features::UnderBigForest(const Feature& bigForest, float x, float z)
 {
+	// A quick test first: no canopy reaches past the farthest point of the edges. The test keeps a margin of 1%, so
+	// that it never stops a place that the full test finds under the canopy.
+	const float dx = x - bigForest.x;
+	const float dz = z - bigForest.z;
+	if ((dx * dx) + (dz * dz) > k_BigForestFarthestSquared * bigForest.size * bigForest.size * 1.01f)
+	{
+		return false;
+	}
 	const BigForestCover cover(bigForest.x / k_MetresPerCorner, bigForest.z / k_MetresPerCorner, bigForest.angle,
 	                           bigForest.size, bigForest.type);
 	return cover.Covers(x / k_MetresPerCorner, z / k_MetresPerCorner);
