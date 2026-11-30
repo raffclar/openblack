@@ -239,6 +239,84 @@ TEST(LandgenTerrain, HollowsGoBelowTheSea)
 	EXPECT_TRUE(belowSea);
 }
 
+namespace
+{
+/// Base settings for a large island with no bays, no hollows and no noise on the outline. Thus the inland ground is
+/// far from the coast, and only the plains, the hills and the mountain ranges give its heights.
+terrain::BaseSettings InlandSettings()
+{
+	terrain::BaseSettings settings;
+	settings.seaMargin = 8;
+	settings.hollows = 0;
+	settings.deepestCove = 0.0f;
+	settings.outlineNoise = 0.0f;
+	settings.landAmount = 0.3f;
+	return settings;
+}
+} // namespace
+
+TEST(LandgenTerrain, ThePlainsHaveTheirHeightAndTheHillsGoUpAndDown)
+{
+	constexpr int k_Side = 129;
+	for (const uint64_t seed : {1u, 7u, 23u})
+	{
+		auto settings = InlandSettings();
+		settings.ranges = 0;
+		settings.hillHeight = 0.0f;
+		const auto plains = terrain::BaseHeights(k_Side, seed, settings);
+		// With no hills and no ranges, the ground rises from the coast to the height of the plains and stays there
+		const float plain = settings.plainHeight + 0.5f;
+		EXPECT_FLOAT_EQ(*std::ranges::max_element(plains.values), plain) << seed;
+
+		// The hills go above and below the plains
+		settings.hillHeight = 100.0f;
+		const auto hills = terrain::BaseHeights(k_Side, seed, settings);
+		int above = 0;
+		int below = 0;
+		for (size_t i = 0; i < hills.values.size(); ++i)
+		{
+			if (plains.values[i] < plain)
+			{
+				continue;
+			}
+			above += hills.values[i] > plain + 20.0f ? 1 : 0;
+			below += hills.values[i] < plain - 20.0f ? 1 : 0;
+		}
+		EXPECT_GT(above, 0) << seed;
+		EXPECT_GT(below, 0) << seed;
+	}
+}
+
+TEST(LandgenTerrain, AMountainRangeRaisesTheLandAndNotTheSea)
+{
+	constexpr int k_Side = 129;
+	for (const uint64_t seed : {1u, 7u, 23u})
+	{
+		auto settings = InlandSettings();
+		settings.ranges = 0;
+		const auto without = terrain::BaseHeights(k_Side, seed, settings);
+		settings.ranges = 1;
+		const auto with = terrain::BaseHeights(k_Side, seed, settings);
+		float highest = 0.0f;
+		bool sea = false;
+		for (size_t i = 0; i < with.values.size(); ++i)
+		{
+			const float rise = with.values[i] - without.values[i];
+			EXPECT_GE(rise, 0.0f) << seed;
+			if (without.values[i] < 0.0f)
+			{
+				// The sea bed does not change
+				sea = true;
+				EXPECT_EQ(rise, 0.0f) << seed;
+			}
+			highest = std::max(highest, rise);
+		}
+		EXPECT_TRUE(sea) << seed;
+		// The middle of the line of the range is on high land, so the crest there gets a large part of the mountain height
+		EXPECT_GT(highest, 0.15f * settings.mountainHeight) << seed;
+	}
+}
+
 TEST(LandgenTerrain, HydraulicErosionCutsASlope)
 {
 	// A slope from 60 down to the sea along x
