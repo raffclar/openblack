@@ -93,6 +93,15 @@ class GroupMeasures(unittest.TestCase):
         self.assertGreater(out["tree_dense_per_ha_median"], 100.0)
         self.assertEqual(out["tree_kinds_used"], 3)
 
+    def test_the_groups_gather_in_woods(self):
+        # Two groups 20 m apart make one wood; a third group 100 m away makes a second wood
+        points = [(0, 0), (5, 0), (25, 0), (125, 0)]
+        m = measure.tree_measures(points, ["Oak"] * 4, [False] * 4, 1.0)
+        self.assertEqual(m["woods_per_km2"], 2.0)
+        self.assertAlmostEqual(m["groups_per_wood"], 1.5)
+        # The gaps of the groups are 20, 20 and 100 m
+        self.assertAlmostEqual(m["group_gap_median_m"], 20.0)
+
     def test_no_trees(self):
         out = measure.tree_measures([], [], [], 2.0)
         self.assertEqual(out["trees"], 0)

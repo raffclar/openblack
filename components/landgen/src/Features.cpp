@@ -133,6 +133,17 @@ constexpr std::array<float, 13> k_GroupSizes {1.0f, 1.0f, 1.0f,  2.0f,  3.0f,  3
 constexpr std::array<float, 13> k_JungleGroupSizes {1.0f,  1.0f,  1.0f,  2.0f,  3.0f,   4.0f,  6.0f,
                                                     12.0f, 18.4f, 30.0f, 85.6f, 113.7f, 154.0f};
 
+/// The number of groups in each wood at the steps, on all the lands of the story. A wood holds the groups that are 40 m
+/// or less apart.
+constexpr std::array<float, 13> k_WoodSizes {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 2.0f, 3.0f, 4.0f, 7.0f, 10.0f, 13.0f, 24.0f};
+/// The gap in metres from a new stand of a wood to the wood, at the steps. The gap is the distance between the two nearest
+/// trees. On all the lands of the story, the gap from a group to the nearest group of its wood has these steps: 15.0,
+/// 15.7, 16.7, 17.6, 18.7, 20.0, 22.0, 25.3, 29.0, 32.8, 36.1, 38.8 and 39.8. A later stand can grow nearer to a group
+/// than the gap of that group, so the steps below are wider. They give the steps of the story on the generated lands.
+/// No gap is 40 m or more, so that each stand stays in its wood.
+constexpr std::array<float, 13> k_WoodGaps {15.0f, 16.0f, 17.7f, 18.9f, 20.5f, 22.3f, 25.3f,
+                                            30.4f, 35.0f, 37.4f, 39.9f, 39.9f, 39.9f};
+
 /// What grows and lies in a biome
 struct Planting
 {
@@ -280,12 +291,21 @@ constexpr float k_StandEdge = 0.7f;
 constexpr uint32_t k_EdgeBushFactor = 2;
 /// A stand tries this many points for each of its trees, so that it keeps its size on rough ground
 constexpr uint32_t k_StandTries = 2;
+/// A wood tries this many places for each of its next stands
+constexpr uint32_t k_WoodTries = 8;
+/// The stands of each biome come from a fit of the generator before the woods. The woods leave open land between them,
+/// and a wood does not start in reach of another wood. With this factor on the chance of a wood, the generated lands have
+/// the woods of the lands of the story: 332 woods on 18.5 km2 of land, thus 17.9 woods in each square kilometre.
+constexpr float k_WoodStarts = 1.93f;
 /// No two trees stand nearer than this, in metres
 constexpr float k_TreeGap = 1.0f;
 /// On the lands of the story, a group of trees links the trees that are 15 m or less apart. The sizes of the stands
 /// are the sizes of these groups. Thus no tree of a stand grows 15 m or less from a tree of another stand, and each
 /// stand stays one group.
 constexpr float k_GroupLink = 15.0f;
+/// On the lands of the story, a wood holds the groups of trees that are 40 m or less apart. Thus no tree of a wood grows
+/// 40 m or less from a tree of another wood.
+constexpr float k_WoodLink = 40.0f;
 /// The share of the trees that are still young, and the smallest part of the full size of a young tree
 constexpr float k_YoungShare = 0.03f;
 constexpr float k_YoungestSize = 0.12f;
@@ -1242,18 +1262,53 @@ std::vector<bool> PlaceBigForests(Placement& placement, uint64_t seed, const Set
 	return clearCanopies;
 }
 
-/// The trees of one stand round its middle in corners
-void PlaceStand(const Placement& placement, float x, float z, Tree main, uint32_t count, Random& random, PointSquares& trees,
-                PointSquares& stands, std::vector<Feature>& placed)
+/// One try of a stand for a tree: its offset from the middle as a part of the radius, and the random numbers of the tree
+struct StandTry
 {
-	// The trees of this stand go into the stands only at the end, so that they do not keep their own stand away
-	std::vector<std::pair<float, float>> own;
-	const auto start = placement.BiomeAt(x, z);
+	float dx;
+	float dz;
+	float kindRoll;
+	float angle;
+	float scaleRoll;
+	float youngRoll;
+	float youngSize;
+	std::optional<Tree> companion;
+};
+
+/// The tries of a stand. The stand makes the pattern of its trees before it has a place, so that a wood can move the stand
+/// until it is at its gap from the wood.
+struct StandLayout
+{
+	Tree main;
+	uint32_t count;
+	/// The radius of the stand in corners
+	float radius;
+	std::vector<StandTry> tries;
+
+	/// The offsets in metres of the first tries, one for each tree. These are the trees of the stand on open ground.
+	[[nodiscard]] std::vector<std::pair<float, float>> Offsets() const
+	{
+		std::vector<std::pair<float, float>> offsets;
+		const auto first = std::min<size_t>(count, tries.size());
+		offsets.reserve(first);
+		for (size_t i = 0; i < first; ++i)
+		{
+			offsets.emplace_back(tries[i].dx * radius * k_MetresPerCorner, tries[i].dz * radius * k_MetresPerCorner);
+		}
+		return offsets;
+	}
+};
+
+StandLayout LayOutStand(Tree main, uint32_t count, Random& random)
+{
 	const auto& rule = *RuleOf(main);
 	const float looser = count >= k_LargeStand ? k_LargeStandSpread : 1.0f;
-	const float radius = rule.spread * looser * std::sqrt(static_cast<float>(count)) / k_MetresPerCorner;
-	uint32_t grown = 0;
-	for (uint32_t attempt = 0; attempt < count * k_StandTries && grown < count; ++attempt)
+	StandLayout layout {.main = main,
+	                    .count = count,
+	                    .radius = rule.spread * looser * std::sqrt(static_cast<float>(count)) / k_MetresPerCorner,
+	                    .tries = {}};
+	layout.tries.reserve(static_cast<size_t>(count) * k_StandTries);
+	for (uint32_t attempt = 0; attempt < count * k_StandTries; ++attempt)
 	{
 		// A point in the circle of the stand. A stand of one tree has its tree at the middle.
 		float dx = 0.0f;
@@ -1278,26 +1333,70 @@ void PlaceStand(const Placement& placement, float x, float z, Tree main, uint32_
 			}
 		}
 		const bool edge = (dx * dx) + (dz * dz) > k_StandEdge * k_StandEdge;
-		const float kindRoll = random.NextUnit();
-		const float angle = random.NextUnit() * k_FullTurn;
-		const float scaleRoll = random.NextUnit();
-		const float youngRoll = random.NextUnit();
-		const float youngSize = random.NextRange(k_YoungestSize, 1.0f);
-		const auto companion = PickTree(rule.companions, random, [edge](const Choice& choice) {
+		StandTry entry {.dx = dx,
+		                .dz = dz,
+		                .kindRoll = random.NextUnit(),
+		                .angle = random.NextUnit() * k_FullTurn,
+		                .scaleRoll = random.NextUnit(),
+		                .youngRoll = random.NextUnit(),
+		                .youngSize = random.NextRange(k_YoungestSize, 1.0f),
+		                .companion = std::nullopt};
+		entry.companion = PickTree(rule.companions, random, [edge](const Choice& choice) {
 			const bool bush = choice.tree == Tree::Bush || choice.tree == Tree::BushB;
 			return edge && bush ? choice.weight * k_EdgeBushFactor : choice.weight;
 		});
-		const float tx = x + (dx * radius);
-		const float tz = z + (dz * radius);
+		layout.tries.push_back(entry);
+	}
+	return layout;
+}
+
+/// The trees that the stands grow, and the trees of the woods that are complete
+struct Planted
+{
+	PointSquares& trees;
+	PointSquares& stands;
+	PointSquares& woods;
+	std::vector<Feature>& placed;
+	/// The distance in metres that keeps two woods apart
+	float woodReach;
+};
+
+/// Whether a tree of the stand, with its middle at a place in metres, is in reach of a wood that is complete
+bool NearAWood(std::span<const std::pair<float, float>> offsets, float middleX, float middleZ, const Planted& planted)
+{
+	return std::ranges::any_of(offsets, [&planted, middleX, middleZ](const std::pair<float, float>& offset) {
+		return planted.woods.AnyNear(middleX + offset.first, middleZ + offset.second, planted.woodReach);
+	});
+}
+
+/// The trees of one stand round its middle in corners. The result holds the places of the trees in metres.
+std::vector<std::pair<float, float>> GrowStand(const Placement& placement, float x, float z, const StandLayout& layout,
+                                               Planted& planted)
+{
+	auto& trees = planted.trees;
+	auto& stands = planted.stands;
+	auto& placed = planted.placed;
+	// The trees of this stand go into the stands only at the end, so that they do not keep their own stand away
+	std::vector<std::pair<float, float>> own;
+	const auto start = placement.BiomeAt(x, z);
+	const auto& rule = *RuleOf(layout.main);
+	for (const auto& entry : layout.tries)
+	{
+		if (own.size() >= layout.count)
+		{
+			break;
+		}
+		const float tx = x + (entry.dx * layout.radius);
+		const float tz = z + (entry.dz * layout.radius);
 		if (!placement.Free(tx, tz) || !StandGrowsOn(start, placement.BiomeAt(tx, tz)))
 		{
 			continue;
 		}
 		const auto spot = placement.SpotAt(tx, tz);
-		auto tree = main;
-		if (kindRoll * 100.0f >= static_cast<float>(rule.mainShare) && companion && Suits(*companion, spot))
+		auto tree = layout.main;
+		if (entry.kindRoll * 100.0f >= static_cast<float>(rule.mainShare) && entry.companion && Suits(*entry.companion, spot))
 		{
-			tree = *companion;
+			tree = *entry.companion;
 		}
 		if (!Suits(tree, spot))
 		{
@@ -1311,22 +1410,74 @@ void PlaceStand(const Placement& placement, float x, float z, Tree main, uint32_
 		}
 		trees.Add(metresX, metresZ);
 		own.emplace_back(metresX, metresZ);
-		++grown;
 		const auto& kind = *RuleOf(tree);
-		const float full = kind.smallest + ((kind.largest - kind.smallest) * scaleRoll);
+		const float full = kind.smallest + ((kind.largest - kind.smallest) * entry.scaleRoll);
 		// Almost all trees of the story are at their full size; a few are still young
-		const float now = youngRoll < k_YoungShare ? full * youngSize : full;
+		const float now = entry.youngRoll < k_YoungShare ? full * entry.youngSize : full;
 		placed.push_back({.kind = Kind::Tree,
 		                  .type = static_cast<uint8_t>(tree),
 		                  .x = metresX,
 		                  .z = metresZ,
-		                  .angle = angle,
+		                  .angle = entry.angle,
 		                  .size = now,
 		                  .maxSize = full});
 	}
 	for (const auto& [ownX, ownZ] : own)
 	{
 		stands.Add(ownX, ownZ);
+	}
+	return own;
+}
+
+/// The next stands of a wood. Each stand starts at a tree of the wood and moves in a random direction until its
+/// nearest tree is at a gap from the steps of the story. The main kind of the stand grows at that tree of the wood.
+void GrowWood(const Placement& placement, const Planting& planting, uint32_t size, Random& random,
+              std::vector<std::pair<float, float>> wood, Planted& planted)
+{
+	for (uint32_t next = 1; next < size; ++next)
+	{
+		for (uint32_t attempt = 0; attempt < k_WoodTries; ++attempt)
+		{
+			const auto from = wood.at(random.NextBelow(static_cast<uint32_t>(wood.size())));
+			const float turn = random.NextUnit() * k_FullTurn;
+			const float gap = WoodGap(random.NextUnit());
+			const float sizeRoll = random.NextUnit();
+			const auto here = placement.SpotAt(from.first / k_MetresPerCorner, from.second / k_MetresPerCorner);
+			const auto main = PickTree(planting.mains, random,
+			                           [&here](const Choice& choice) { return Suits(choice.tree, here) ? choice.weight : 0; });
+			if (!main)
+			{
+				continue;
+			}
+			const auto layout = LayOutStand(*main, StandSize(sizeRoll, planting.jungle), random);
+			const std::pair direction {std::cos(turn), std::sin(turn)};
+			const auto offsets = layout.Offsets();
+			const float along = ClearDistance(offsets, wood, from, direction, gap);
+			const float middleX = from.first + (direction.first * along);
+			const float middleZ = from.second + (direction.second * along);
+			const float x = middleX / k_MetresPerCorner;
+			const float z = middleZ / k_MetresPerCorner;
+			if (!placement.Free(x, z) || !Suits(*main, placement.SpotAt(x, z)))
+			{
+				continue;
+			}
+			// The stand does not join the wood to another wood
+			if (NearAWood(offsets, middleX, middleZ, planted))
+			{
+				continue;
+			}
+			const auto grown = GrowStand(placement, x, z, layout, planted);
+			if (!grown.empty())
+			{
+				wood.insert(wood.end(), grown.begin(), grown.end());
+				break;
+			}
+		}
+	}
+	// The wood is complete. The trees of the next woods keep away from it.
+	for (const auto& [woodX, woodZ] : wood)
+	{
+		planted.woods.Add(woodX, woodZ);
 	}
 }
 
@@ -1349,7 +1500,18 @@ void PlaceStands(const Placement& placement, uint64_t seed, const Settings& sett
 	const int points = static_cast<int>(last / spacing);
 	const float squareSide = settings.standSpacing * k_MetresPerCorner;
 	const float squareKm = squareSide * squareSide / 1.0e6f;
+	// Each point starts a wood, which holds a number of stands. Thus a wood starts with the chance of a stand divided by
+	// the mean number of stands of a wood, and multiplied by k_WoodStarts.
+	const float woodChance = k_WoodStarts / MeanWoodSize();
 	PointSquares stands(k_GroupLink);
+	PointSquares woods(k_WoodLink);
+	// A higher density puts the woods closer together too, so that the land has that many more stands. The stands keep
+	// their own gap.
+	Planted planted {.trees = trees,
+	                 .stands = stands,
+	                 .woods = woods,
+	                 .placed = placed,
+	                 .woodReach = std::max(k_WoodLink / std::sqrt(std::max(settings.treeDensity, 1.0f)), k_GroupLink)};
 	for (int i = 0; i < points; ++i)
 	{
 		for (int j = 0; j < points; ++j)
@@ -1359,12 +1521,13 @@ void PlaceStands(const Placement& placement, uint64_t seed, const Settings& sett
 			const float z = (static_cast<float>(j) + random.NextUnit()) * spacing;
 			const float roll = random.NextUnit();
 			const float sizeRoll = random.NextUnit();
+			const float woodRoll = random.NextUnit();
 			if (!placement.Free(x, z))
 			{
 				continue;
 			}
 			const auto planting = PlantingOf(placement.BiomeAt(x, z));
-			float chance = planting.stands * squareKm * fill.at(static_cast<size_t>(placement.BiomeAt(x, z)));
+			float chance = planting.stands * squareKm * fill.at(static_cast<size_t>(placement.BiomeAt(x, z))) * woodChance;
 			if (planting.woods)
 			{
 				chance *= WoodsAt(seed, x, z, last);
@@ -1377,9 +1540,20 @@ void PlaceStands(const Placement& placement, uint64_t seed, const Settings& sett
 			const auto main = PickTree(planting.mains, random, [&centre](const Choice& choice) {
 				return Suits(choice.tree, centre) ? choice.weight : 0;
 			});
-			if (main)
+			if (!main)
 			{
-				PlaceStand(placement, x, z, *main, StandSize(sizeRoll, planting.jungle), random, trees, stands, placed);
+				continue;
+			}
+			const auto layout = LayOutStand(*main, StandSize(sizeRoll, planting.jungle), random);
+			// A wood that starts in reach of another wood would be a part of it, so it does not start
+			if (NearAWood(layout.Offsets(), x * k_MetresPerCorner, z * k_MetresPerCorner, planted))
+			{
+				continue;
+			}
+			auto wood = GrowStand(placement, x, z, layout, planted);
+			if (!wood.empty())
+			{
+				GrowWood(placement, planting, WoodSize(woodRoll), random, std::move(wood), planted);
 			}
 		}
 	}
@@ -1837,6 +2011,67 @@ uint32_t features::StandSize(float unit, bool jungle)
 {
 	const float size = Interpolate(k_SizeSteps, jungle ? k_JungleGroupSizes : k_GroupSizes, unit);
 	return std::max(static_cast<uint32_t>(std::floor(size + 0.5f)), 1u);
+}
+
+uint32_t features::WoodSize(float unit)
+{
+	const float size = Interpolate(k_SizeSteps, k_WoodSizes, unit);
+	return std::max(static_cast<uint32_t>(std::floor(size + 0.5f)), 1u);
+}
+
+float features::MeanWoodSize()
+{
+	// The mean over the middles of many equal parts of the random numbers
+	constexpr uint32_t k_Parts = 10000;
+	uint32_t total = 0;
+	for (uint32_t part = 0; part < k_Parts; ++part)
+	{
+		total += WoodSize((static_cast<float>(part) + 0.5f) / static_cast<float>(k_Parts));
+	}
+	return static_cast<float>(total) / static_cast<float>(k_Parts);
+}
+
+float features::WoodGap(float unit)
+{
+	return Interpolate(k_SizeSteps, k_WoodGaps, unit);
+}
+
+float features::ClearDistance(std::span<const std::pair<float, float>> stand, std::span<const std::pair<float, float>> wood,
+                              std::pair<float, float> start, std::pair<float, float> direction, float gap)
+{
+	// Each pair of a tree of the stand and a tree of the wood is nearer than the gap along one part of the line. The
+	// result is the first distance from 0 that is in no part.
+	std::vector<std::pair<float, float>> parts;
+	for (const auto& [offsetX, offsetZ] : stand)
+	{
+		for (const auto& [woodX, woodZ] : wood)
+		{
+			const float vx = start.first + offsetX - woodX;
+			const float vz = start.second + offsetZ - woodZ;
+			const float along = (vx * direction.first) + (vz * direction.second);
+			const float square = (along * along) - ((vx * vx) + (vz * vz) - (gap * gap));
+			if (square <= 0.0f)
+			{
+				continue;
+			}
+			const float half = std::sqrt(square);
+			if (half - along > 0.0f)
+			{
+				parts.emplace_back(-along - half, half - along);
+			}
+		}
+	}
+	std::ranges::sort(parts);
+	float clear = 0.0f;
+	for (const auto& [low, high] : parts)
+	{
+		if (low > clear)
+		{
+			break;
+		}
+		clear = std::max(clear, high);
+	}
+	return clear;
 }
 
 uint32_t features::ClumpSize(RockClass rockClass, float unit)

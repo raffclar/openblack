@@ -273,6 +273,15 @@ def tree_measures(points, kinds, in_forest, area_km2):
             continue
         densities.append(len(member) / max(area, 0.01))
     out["tree_dense_per_ha_median"] = float(np.median(densities)) if densities else float("nan")
+    # The woods: the groups that are 40 m or less apart. The gap from a group to the nearest other group is the distance
+    # between their two nearest trees.
+    wood = groups_of(pts, 40)
+    woods = len(np.unique(wood))
+    out["woods_per_km2"] = woods / area_km2 if area_km2 else float("nan")
+    out["groups_per_wood"] = len(ids) / woods
+    if len(ids) > 1:
+        gaps = [cKDTree(pts[inverse != g]).query(pts[inverse == g])[0].min() for g in range(len(ids))]
+        out["group_gap_median_m"] = float(np.median(gaps))
     tree = cKDTree(pts)
     neighbours = np.array([len(x) - 1 for x in tree.query_ball_point(pts, 10)])
     out["tree_edge_pct"] = float((neighbours < 3).mean() * 100)

@@ -13,6 +13,7 @@
 
 #include <array>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "landgen/Biomes.h"
@@ -228,6 +229,24 @@ enum class RockClass : uint8_t
 	/// The flat, long, sharp and square rocks
 	Slab,
 };
+
+/// The number of stands of a wood, from a random number from 0 to below 1. On the lands of the story, the groups of
+/// trees that are 40 m or less apart make a wood. The sizes have the spread of the number of groups in these woods.
+[[nodiscard]] uint32_t WoodSize(float unit);
+
+/// The mean number of stands of a wood, over all the random numbers of WoodSize
+[[nodiscard]] float MeanWoodSize();
+
+/// The gap in metres from a new stand of a wood to the nearest tree of the wood, from a random number from 0 to below 1.
+/// The gaps make the spread of the gaps from a group to the nearest group of its wood on the lands of the story.
+[[nodiscard]] float WoodGap(float unit);
+
+/// The smallest distance in metres along a line where a stand is at the gap from a wood, or farther. The line starts at the
+/// start and goes in the direction (a vector of length 1). The trees of the stand are at their offsets from the middle
+/// of the stand, and the middle moves along the line. The result is 0 if no tree of the stand is nearer than the gap at
+/// the start.
+[[nodiscard]] float ClearDistance(std::span<const std::pair<float, float>> stand, std::span<const std::pair<float, float>> wood,
+                                  std::pair<float, float> start, std::pair<float, float> direction, float gap);
 
 /// The number of rocks of a clump, from a random number from 0 to below 1. The sizes have the spread of the clumps of
 /// each class on the lands of the story: most boulders and slabs lie alone or in pairs, and small rocks lie in clumps.
