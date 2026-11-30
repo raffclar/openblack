@@ -14,6 +14,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <span>
@@ -1167,4 +1168,97 @@ TEST(LandgenPlayers, TheOrderStaysWhenNoPathJoinsAnArrangement)
 	EXPECT_EQ(IdsOf(arrangements), (std::vector<float> {1, 2}));
 	std::vector<players::Arrangement> none;
 	EXPECT_FALSE(players::MoveBestToFront(none, 3, [](const players::Arrangement&) { return true; }));
+}
+
+namespace
+{
+/// True when the paths of a land join the temple and the town of each player, also through the neutral towns. A path
+/// joins the two places at its ends.
+bool PathsJoinThePlayers(const GeneratedLand& land)
+{
+	std::vector<paths::Point> places {
+	    {.x = land.settlement.citadelX / k_MetresPerCorner, .z = land.settlement.citadelZ / k_MetresPerCorner},
+	    {.x = land.settlement.town.x / k_MetresPerCorner, .z = land.settlement.town.z / k_MetresPerCorner}};
+	std::vector<size_t> players {0, 1};
+	for (const auto& town : land.settlement.neutral)
+	{
+		places.push_back({.x = town.x / k_MetresPerCorner, .z = town.z / k_MetresPerCorner});
+	}
+	for (const auto& other : land.otherPlayers)
+	{
+		players.push_back(places.size());
+		places.push_back({.x = other.town.x / k_MetresPerCorner, .z = other.town.z / k_MetresPerCorner});
+		players.push_back(places.size());
+		places.push_back({.x = other.citadelX / k_MetresPerCorner, .z = other.citadelZ / k_MetresPerCorner});
+	}
+	std::vector<size_t> root(places.size());
+	std::iota(root.begin(), root.end(), size_t {0});
+	const auto find = [&root](size_t place) {
+		while (root[place] != place)
+		{
+			place = root[place];
+		}
+		return place;
+	};
+	// The place at the end of a path: the end of a path is the corner of its place
+	const auto placeAt = [&places](const paths::Point& point) -> std::optional<size_t> {
+		const auto at = std::ranges::find_if(
+		    places, [&point](const paths::Point& place) { return Distance(point.x, point.z, place.x, place.z) <= 1.0f; });
+		return at == places.end() ? std::nullopt : std::optional {static_cast<size_t>(std::distance(places.begin(), at))};
+	};
+	for (const auto& path : land.paths)
+	{
+		if (path.points.empty())
+		{
+			continue;
+		}
+		const auto from = placeAt(path.points.front());
+		const auto to = placeAt(path.points.back());
+		if (from.has_value() && to.has_value())
+		{
+			root[find(*from)] = find(*to);
+		}
+	}
+	return std::ranges::all_of(players, [&](size_t place) { return find(place) == find(0); });
+}
+
+/// Generates the small lands of the seeds 1 to 32 for a number of players, and expects that each land has a start for
+/// each player and that the paths join the temple and the town of each player
+void ExpectTheStartsOfTheSmallLandsJoined(uint32_t count)
+{
+	constexpr uint64_t k_LastSeed = 32;
+	for (uint64_t seed = 1; seed <= k_LastSeed; ++seed)
+	{
+		auto settings = SmallSettings(seed);
+		settings.players.count = count;
+		// The small land is 1.3 km across, so the starts can be nearer than on the skirmish lands
+		settings.players.nearestRival = 300.0f;
+		if (count > 2)
+		{
+			settings.players.farthestRival = 700.0f;
+			settings.players.groundRadius = 250.0f;
+		}
+		const auto land = Generate(settings);
+		ASSERT_EQ(land.otherPlayers.size(), count - 1) << "seed " << seed;
+		EXPECT_TRUE(PathsJoinThePlayers(land)) << "seed " << seed;
+	}
+}
+} // namespace
+
+// Four of the five skirmish lands have each temple and town on one part of the land, with no cliff between them. The
+// fifth land, Island Wars, puts one player on an island of its own. A generated land is one island, so the paths join
+// each start to the other starts.
+TEST(LandgenPlayers, ThePathsJoinTheStartsOfEachSmallLandForTwoPlayers)
+{
+	ExpectTheStartsOfTheSmallLandsJoined(2);
+}
+
+TEST(LandgenPlayers, ThePathsJoinTheStartsOfEachSmallLandForThreePlayers)
+{
+	ExpectTheStartsOfTheSmallLandsJoined(3);
+}
+
+TEST(LandgenPlayers, ThePathsJoinTheStartsOfEachSmallLandForFourPlayers)
+{
+	ExpectTheStartsOfTheSmallLandsJoined(4);
 }
