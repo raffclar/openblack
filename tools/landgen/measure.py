@@ -247,6 +247,12 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     near_sea = land & (sea <= 60)
     if near_sea.any() and cliff_all.any():
         out["cliff_near_sea_ratio"] = float(cliff_all[near_sea].mean() / cliff_all[land].mean())
+    # The cliff share of the land below 50 m that is 60 to 200 m from the sea, behind the bank of the shore. On the
+    # lands of the story the ground continues to rise in steps there. This share does not change with the length of
+    # the coast.
+    behind = land & (heights < 50.0) & (sea > 59.9) & (sea < 199.9)
+    if behind.any():
+        out["cliff_behind_shore_pct"] = float(cliff_all[behind].mean() * 100)
     beach = land & sand
     out["sand_pct"] = float(beach.sum() * 100.0 / n)
     if lake_water is not None and lake_water.any():

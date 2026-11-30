@@ -41,7 +41,10 @@ The game data folder is `C:/projects/black`. Set `OPENBLACK_GAME_DATA` to use an
    massifOutline, massifSpurWaves, and the whole numbers massifCountLow, massifCountHigh, massifSidePeaksLow,
    massifSidePeaksHigh and massifTries), the top height in metres (topHeight), the limit of the faces
    (faceSteepestLow, faceSteepestHigh), the knee of the height curve (heightKnee), the outline (outlineNoise, coveDepth,
-   coveFrequency) and the shore (cliffStart, cliffFull, bankLow, bankHigh).
+   coveFrequency), the shore (cliffStart, cliffFull, bankLow, bankHigh), the roll of the ground (rollCalmAmount,
+   rollRoughAmount, rollSeaStart, rollSeaFull, rollHighStart, rollHighEnd, rollStepRise, rollStepFace,
+   rollStepFaceRise) and the terraces (terraceFirstLow, terraceFirstHigh, terraceSpacingLow, terraceSpacingHigh,
+   terraceLowKnee, terraceKeepLow).
    Add `OPENBLACK_LANDGEN_FORMATIONS=0` for the same land with no fairy rings and no lone pillars (the land before
    them). Add `OPENBLACK_LANDGEN_TREES=<hundredths>` for a land with more stands of trees, as `--landgen "7;trees=2600"`
    gives in the game (the tree benchmarks).
@@ -77,6 +80,10 @@ The flat low land: `flat_under_5m_pct` is the share of the land with a slope und
 less. On the lands of the story, 90% or more of this land is 50 m or nearer to the sea, so the share changes with the
 length of the coast for each km2. `flat_under_5m_per_coast_m` divides the area of this land by the length of the coast
 (vanilla 32.5 to 40.2 m). It does not change with the size of the land.
+
+The cliffs behind the shore: `cliff_behind_shore_pct` is the cliff share of the land below 50 m that is 60 to 200 m
+from the sea (vanilla 17.6 to 34.7%). On the lands of the story the ground continues to rise in steps behind the bank
+of the shore. Unlike `cliff_below_50m_pct`, it does not change with the length of the coast.
 
 The flat tops: `flat_tops` counts the groups of flat discs on the highest ground. A flat disc has a radius of 30 m, and
 each corner in it has a slope of 0.2843 or less (the steepest ground under the summit shrine of the third land). The
