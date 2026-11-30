@@ -297,7 +297,10 @@ The hooks look for clang-format 17 in this order:
 3. The value `tools.clangFormat17Dir` in `.claude/openblack.local.json`.
 4. `clang-format-17` or `clang-format` on `PATH`.
 
-To get clang-format 17, run `python -m pip install --target <folder> clang-format==17.0.6`.
+To get clang-format 17, run `python -m pip install --target <folder> clang-format==17.0.6`. You can set the value to
+`<folder>` itself: the hooks then use `<folder>/clang_format/data/bin`, which holds the real 17.0.6 program. Do not
+use `<folder>/bin/clang-format` directly. It is a launcher that can start a different clang-format version that Python
+finds. The hooks never use a program that is not version 17.
 
 After the format check, `pre-commit` also runs clang-tidy 17 on the staged lines. A finding on a changed line stops the
 commit. A `NOLINT` needs a check name and a reason comment. The settings and the fix steps are in
