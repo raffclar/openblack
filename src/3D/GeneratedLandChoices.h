@@ -56,6 +56,9 @@ struct Choices
 	/// 1 lets the land be an archipelago: the seed can pick it, and the archipelago type makes it. With 0, the seed picks
 	/// another type. The archipelago is an option that is off by default, so the first value is 0.
 	int32_t archipelago {0};
+	/// 1 keeps the stands of trees apart, as on the lands of the story. 0 lets the stands touch, so that a land with
+	/// many more stands gets all of them. Only for tests of the frame rate.
+	int32_t standsApart {1};
 
 	bool operator==(const Choices&) const = default;
 };

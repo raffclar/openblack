@@ -1256,7 +1256,7 @@ std::vector<bool> PlaceBigForests(Placement& placement, uint64_t seed, const Set
 
 /// The trees of one stand round its middle in corners
 void PlaceStand(const Placement& placement, float x, float z, Tree main, uint32_t count, Random& random, PointSquares& trees,
-                PointSquares& stands, std::vector<Feature>& placed)
+                PointSquares& stands, bool keepStandsApart, std::vector<Feature>& placed)
 {
 	// The trees of this stand go into the stands only at the end, so that they do not keep their own stand away
 	std::vector<std::pair<float, float>> own;
@@ -1336,6 +1336,10 @@ void PlaceStand(const Placement& placement, float x, float z, Tree main, uint32_
 		                  .size = now,
 		                  .maxSize = full});
 	}
+	if (!keepStandsApart)
+	{
+		return;
+	}
 	for (const auto& [ownX, ownZ] : own)
 	{
 		stands.Add(ownX, ownZ);
@@ -1391,7 +1395,8 @@ void PlaceStands(const Placement& placement, uint64_t seed, const Settings& sett
 			});
 			if (main)
 			{
-				PlaceStand(placement, x, z, *main, StandSize(sizeRoll, planting.jungle), random, trees, stands, placed);
+				PlaceStand(placement, x, z, *main, StandSize(sizeRoll, planting.jungle), random, trees, stands,
+				           settings.keepStandsApart, placed);
 			}
 		}
 	}

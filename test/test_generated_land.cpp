@@ -70,8 +70,16 @@ TEST(GeneratedLand, TheFirstChoicesGiveTheFirstSettingsOfTheGenerator)
 	EXPECT_EQ(settings.topHeight, first.topHeight);
 	EXPECT_EQ(settings.features.treeDensity, first.features.treeDensity);
 	EXPECT_EQ(settings.features.most, first.features.most);
+	EXPECT_TRUE(settings.features.keepStandsApart);
 	EXPECT_FALSE(settings.landType.type.has_value());
 	EXPECT_FALSE(settings.landType.archipelago);
+}
+
+TEST(GeneratedLand, TheStandsApartChoiceCanLetTheStandsTouch)
+{
+	EXPECT_FALSE(generated_land::SettingsOf({.seed = 7, .trees = 5000, .standsApart = 0}).features.keepStandsApart);
+	EXPECT_EQ(generated_land::PathOf({.seed = 7, .trees = 5000, .standsApart = 0}), "landgen:7;trees=5000;apart=0");
+	EXPECT_EQ(generated_land::ChoicesOf("landgen:7;apart=0"), (generated_land::Choices {.seed = 7, .standsApart = 0}));
 }
 
 TEST(GeneratedLand, TheLandTypeNeedsTheArchipelagoChoiceForAnArchipelago)
