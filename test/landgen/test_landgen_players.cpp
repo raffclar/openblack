@@ -48,7 +48,7 @@ struct FakeLand
 };
 
 /// The ground of the start of player one
-constexpr players::Ground k_Ground {
+const players::Ground k_Ground {
     .lowest = 10.0f, .highest = 70.0f, .nearestSea = 15.0f, .farthestSea = 90.0f, .riverDistance = 10.0f, .flatRadius = 9.0f};
 
 /// Each town is 5 corners east of the middle of its start
@@ -168,6 +168,24 @@ TEST(LandgenPlayers, EachTempleKeepsItsDistanceFromTheSea)
 		EXPECT_GE(sea, ground.nearestSea) << i;
 		EXPECT_LE(sea, ground.farthestSea) << i;
 	}
+}
+
+TEST(LandgenPlayers, EachStartKeepsTheTempleShareTest)
+{
+	// The share test of the temples accepts only the places west of x 100. Each start that the search finds is there.
+	const FakeLand land;
+	auto ground = k_Ground;
+	ground.templeShare = [](int x, int /*z*/) { return x < 100; };
+	const players::Start first {.x = 60.0f, .z = 128.0f};
+	const auto starts = players::FindStarts(land.heights, land.sea, land.rivers, first, k_Offsets, ground, WithPlayers(3));
+	ASSERT_EQ(starts.size(), 2u);
+	for (const auto& start : starts)
+	{
+		EXPECT_LT(start.x, 100.0f);
+	}
+	// Without the test, the search can use the places east of x 100
+	const auto anywhere = players::FindStarts(land.heights, land.sea, land.rivers, first, k_Offsets, k_Ground, WithPlayers(3));
+	EXPECT_TRUE(std::ranges::any_of(anywhere, [](const players::Start& start) { return start.x >= 100.0f; }));
 }
 
 TEST(LandgenPlayers, AStartTakesTheGroundThatIsNearestToTheGroundOfPlayerOne)

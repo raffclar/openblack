@@ -1344,6 +1344,50 @@ TEST(LandgenGenerator, TheTempleShareCountsTheLandAfterTheFlatStart)
 	EXPECT_LT(count.ShareAfterFlatten(heights, middle, settings), before);
 }
 
+TEST(LandgenGenerator, TheTempleSeaCountsTheSeaAfterTheFlatStart)
+{
+	// The sea at x 0 to 7, a shore at the sea level at x 8 and 9, and land at 20 altitude units beyond. The flat start
+	// lifts the sea at its edge. The distance must be the same as a count on the land after the start becomes flat.
+	Grid<float> heights(40, 20.0f);
+	for (int x = 0; x < 10; ++x)
+	{
+		for (int z = 0; z < 40; ++z)
+		{
+			heights.At(x, z) = x < 8 ? 0.0f : 3.0f;
+		}
+	}
+	const StartSettings settings {.flatRadius = 6.0f, .blendRadius = 10.0f, .templeOffset = {.x = -2.5f, .z = 1.0f}};
+	const HeightCurve curve {};
+	const auto distanceOn = [](const Grid<float>& land, int tx, int tz) {
+		float nearest = std::numeric_limits<float>::infinity();
+		for (int x = 0; x < land.side; ++x)
+		{
+			for (int z = 0; z < land.side; ++z)
+			{
+				if (std::floor(land.At(x, z) + 0.5f) <= 1.0f)
+				{
+					nearest = std::min(nearest, std::hypot(static_cast<float>(x - tx), static_cast<float>(z - tz)));
+				}
+			}
+		}
+		return nearest;
+	};
+	for (const float x : {13.0f, 16.0f, 22.0f})
+	{
+		const StartArea start {.x = x, .z = 20.0f, .radius = settings.flatRadius};
+		auto flat = heights;
+		FlattenStartArea(flat, start, settings);
+		// The temple is halfway between two corners along x, so it goes to the even corner
+		const auto tx = static_cast<int>(std::nearbyint(x - 2.5f));
+		EXPECT_FLOAT_EQ(TempleSeaAfterFlatten(heights, curve, start, settings, 30.0f), distanceOn(flat, tx, 21)) << x;
+	}
+	// The flat start near the sea lifts the sea at its edge, so the temple is farther from the sea
+	const StartArea near {.x = 13.0f, .z = 20.0f, .radius = settings.flatRadius};
+	EXPECT_GT(TempleSeaAfterFlatten(heights, curve, near, settings, 30.0f), distanceOn(heights, 10, 21));
+	// No sea corner in the reach
+	EXPECT_EQ(TempleSeaAfterFlatten(heights, curve, near, settings, 2.0f), std::numeric_limits<float>::infinity());
+}
+
 TEST(LandgenGenerator, TheHeightOfAShareCountsOnlyTheDryLand)
 {
 	// Ten corners under the sea and the dry heights 4 to 13: the sea does not count in the share
@@ -1435,9 +1479,8 @@ TEST(LandgenGenerator, TheStartTestsTheSeaAtTheTemple)
 
 TEST(LandgenGenerator, TheTempleKeepsTheSeaDistanceOfTheTemplesOfTheStory)
 {
-	// The distance in metres from the temple of player one to the nearest corner under the sea, on the land at the end.
-	// The stages after the start change the coast a little, so the test lets the distance go a small distance out of
-	// the range.
+	// The distance in metres from the temple of player one to the nearest corner at altitude 1 or lower, on the land at
+	// the end. The search counts the distance on the land after the flat start, so the distance is in the range.
 	const StartSettings start;
 	for (const uint64_t seed : {77u, 99u})
 	{
@@ -1456,8 +1499,8 @@ TEST(LandgenGenerator, TheTempleKeepsTheSeaDistanceOfTheTemplesOfTheStory)
 				}
 			}
 		}
-		EXPECT_GE(nearest, start.storyTemple.nearestSeaMetres - 20.0f) << seed;
-		EXPECT_LE(nearest, start.storyTemple.farthestSeaMetres + 20.0f) << seed;
+		EXPECT_GE(nearest, start.storyTemple.nearestSeaMetres) << seed;
+		EXPECT_LE(nearest, start.storyTemple.farthestSeaMetres) << seed;
 	}
 }
 

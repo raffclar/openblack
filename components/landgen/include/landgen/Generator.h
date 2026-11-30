@@ -227,6 +227,16 @@ private:
 	uint32_t _dry {0};
 };
 
+/// The distance in corners from the temple of a start to the sea after FlattenStartArea flattens the start with the
+/// same arguments, as the measure of the lands of the story counts it:
+/// - The sea is the corners at altitude 1 or lower. The shore steps down from the sea level to this water.
+/// - The temple stands at the corner nearest to the place of the temple, `settings.templeOffset` from the start.
+/// - The distance is a straight line to the nearest sea corner.
+/// The flat start can lift the sea near the temple, so the distance after the flat start can be longer. The search looks
+/// only to `reach` corners. When no sea corner is in this reach, the value is infinity.
+[[nodiscard]] float TempleSeaAfterFlatten(const Grid<float>& heights, const HeightCurve& curve, const StartArea& start,
+                                          const StartSettings& settings, float reach, std::span<const uint8_t> fixed = {});
+
 /// The time that a stage of the generator took
 struct StageTime
 {
