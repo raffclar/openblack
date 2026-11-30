@@ -849,6 +849,38 @@ TEST(LandgenFeatures, TheStandFillLeavesOutTheHighTheSteepAndTheShoreGround)
 	EXPECT_FLOAT_EQ(fill.at(static_cast<size_t>(Biome::Desert)), 1.0f);
 }
 
+TEST(LandgenFeatures, MoreWoodsStartNearTheStreamsAndTheLandKeepsItsNumberOfWoods)
+{
+	const TreeLineLand land;
+	const auto keepClear = Clear(TreeLineLand::k_Side);
+	// A stream along the column 30
+	Grid<float> streamDistance(TreeLineLand::k_Side, 0.0f);
+	for (int x = 0; x < TreeLineLand::k_Side; ++x)
+	{
+		for (int z = 0; z < TreeLineLand::k_Side; ++z)
+		{
+			streamDistance.At(x, z) = static_cast<float>(std::abs(x - 30));
+		}
+	}
+	features::Ground ground {.biomes = land.biomes,
+	                         .heights = land.heights,
+	                         .seaDistance = land.sea,
+	                         .keepClear = keepClear,
+	                         .clearings = {},
+	                         .townX = k_FarTown,
+	                         .townZ = k_FarTown};
+	// With no stream distance, nothing changes
+	const auto none = features::StreamWoodsOf(ground);
+	EXPECT_FLOAT_EQ(none.near, 1.0f);
+	EXPECT_FLOAT_EQ(none.far, 1.0f);
+	ground.streamDistance = &streamDistance;
+	const auto woods = features::StreamWoodsOf(ground);
+	// The land is the columns 8 to 95, and the columns 25 to 35 are 5 corners or less from the stream
+	EXPECT_FLOAT_EQ(woods.near / woods.far, 1.9f);
+	const float share = 11.0f / 88.0f;
+	EXPECT_NEAR((share * woods.near) + ((1.0f - share) * woods.far), 1.0f, 1e-5f);
+}
+
 TEST(LandgenFeatures, MoreStandsStartWhenPartOfTheLandIsAboveTheTreeLine)
 {
 	const TreeLineLand land;

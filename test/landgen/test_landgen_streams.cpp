@@ -389,14 +389,41 @@ TEST(LandgenStreams, TheBankTreeCountGivesTheBanksTheRatioOfTheStory)
 	constexpr float k_Area = 4.0e6f;
 	constexpr float k_Length = 2000.0f;
 	constexpr size_t k_Trees = 1000;
-	const auto count = streams::BankTreeCount(k_Trees, k_Area, k_Length, settings);
+	const auto count = streams::BankTreeCount(k_Trees, 0, k_Area, k_Length, settings);
 	ASSERT_GT(count, 0u);
 	const float bank = 2.0f * settings.bankReach * k_Length;
 	const float ratio = (static_cast<float>(count) / bank) / (static_cast<float>(k_Trees + count) / k_Area);
 	EXPECT_NEAR(ratio, settings.landRatio, 0.05f);
 	// More trees on the land give more trees on the banks
-	EXPECT_GT(streams::BankTreeCount(2 * k_Trees, k_Area, k_Length, settings), count);
-	EXPECT_EQ(streams::BankTreeCount(k_Trees, k_Area, 0.0f, settings), 0u);
+	EXPECT_GT(streams::BankTreeCount(2 * k_Trees, 0, k_Area, k_Length, settings), count);
+	EXPECT_EQ(streams::BankTreeCount(k_Trees, 0, k_Area, 0.0f, settings), 0u);
+	// The trees of the woods that are on the banks already count: the land gets fewer bank trees, with the same ratio
+	constexpr size_t k_OnBanks = 20;
+	const auto fewer = streams::BankTreeCount(k_Trees, k_OnBanks, k_Area, k_Length, settings);
+	EXPECT_LT(fewer, count);
+	const float withWoods = (static_cast<float>(k_OnBanks + fewer) / bank) / (static_cast<float>(k_Trees + fewer) / k_Area);
+	EXPECT_NEAR(withWoods, settings.landRatio, 0.05f);
+	// Banks that hold more trees than the ratio asks get no bank trees
+	EXPECT_EQ(streams::BankTreeCount(k_Trees, 400, k_Area, k_Length, settings), 0u);
+}
+
+TEST(LandgenStreams, TheTreesNearTheStreamsAreTheTreesInTheReachOfTheLine)
+{
+	River river;
+	river.points = {{.x = 10.0f, .z = 10.0f}, {.x = 30.0f, .z = 10.0f}};
+	const std::vector<River> rivers {river};
+	const auto make = [](features::Kind kind, float x, float z) {
+		return features::Feature {.kind = kind, .type = 0, .x = x, .z = z, .angle = 0.0f, .size = 1.0f, .maxSize = 1.0f};
+	};
+	// The line runs from 100 m to 300 m along x at z 100 m
+	std::vector<features::Feature> trees {make(features::Kind::Tree, 200.0f, 109.0f),
+	                                      make(features::Kind::Tree, 200.0f, 111.0f),
+	                                      make(features::Kind::Tree, 305.0f, 105.0f),
+	                                      make(features::Kind::Tree, 320.0f, 100.0f), make(features::Kind::Tree, 95.0f, 92.0f)};
+	EXPECT_EQ(streams::TreesNearStreams(trees, rivers, 10.0f), 3u);
+	// A static, such as a rock, is not a tree
+	trees.push_back(make(features::Kind::Static, 200.0f, 100.0f));
+	EXPECT_EQ(streams::TreesNearStreams(trees, rivers, 10.0f), 3u);
 }
 
 TEST(LandgenStreams, TheBankTreesHaveTheirCountAndKeepOutOfTheCanopy)

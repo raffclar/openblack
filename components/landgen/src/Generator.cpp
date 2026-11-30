@@ -1629,12 +1629,18 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	clock.Done("cells and countries");
 	// No tree or rock stands on the wet sand of a lake, as on the wet sand of the sea shore
 	const auto lakeBeds = Mask(side, [&lakeShores](size_t i) { return lakeShores.shore.values[i] == lakeshore::Shore::Bed; });
+	// The woods of the story come to the banks of the streams, so the trees and the rocks keep clear only of the corners
+	// of the streams. The other things keep clear of the banks too.
+	auto woodsClear = Mask(side, [&](size_t i) {
+		return altitudes.values[i] <= k_SeaLevelAltitude + 1 || riverCorners.values[i] != 0 || lakeLevels.values[i] >= 0.0f;
+	});
 	auto growClear = keepClear;
 	for (size_t i = 0; i < growClear.values.size(); ++i)
 	{
 		if (lakeBeds.values[i] != 0)
 		{
 			growClear.values[i] = 1;
+			woodsClear.values[i] = 1;
 		}
 	}
 	for (size_t i = 0; i < drawnPaths.values.size(); ++i)
@@ -1643,6 +1649,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		if (drawnPaths.values[i] != 0)
 		{
 			growClear.values[i] = 1;
+			woodsClear.values[i] = 1;
 			if (cell.properties.hasWater == 0 && cell.properties.coastLine == 0)
 			{
 				cell.properties.country = k_PathCountry;
@@ -1656,6 +1663,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		if (growClear.Contains(x, z))
 		{
 			growClear.At(x, z) = 1;
+			woodsClear.At(x, z) = 1;
 		}
 	}
 	clock.Done("path country");
@@ -1720,11 +1728,12 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	land.features = features::Place({.biomes = land.biomes,
 	                                 .heights = heights,
 	                                 .seaDistance = seaDistance,
-	                                 .keepClear = growClear,
+	                                 .keepClear = woodsClear,
 	                                 .clearings = clearings,
 	                                 .townX = land.start.x,
 	                                 .townZ = land.start.z,
 	                                 .rivers = &rivers,
+	                                 .streamDistance = &riverDistance,
 	                                 .towns = towns,
 	                                 .buildings = buildings,
 	                                 .curve = land.heightCurve},
@@ -1749,7 +1758,9 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		landCorners += altitudes.values[i] > k_SeaLevelAltitude && lakeLevels.values[i] < 0.0f ? 1 : 0;
 	}
 	const float landArea = static_cast<float>(landCorners) * k_MetresPerCorner * k_MetresPerCorner;
-	const auto bankCount = streams::BankTreeCount(landTrees, landArea, streams::StreamLength(land.rivers), settings.banks);
+	const auto onBanks = streams::TreesNearStreams(land.features, land.rivers, settings.banks.bankReach);
+	const auto bankCount =
+	    streams::BankTreeCount(landTrees, onBanks, landArea, streams::StreamLength(land.rivers), settings.banks);
 	auto bankTrees = streams::PlaceBankTrees({.biomes = land.biomes,
 	                                          .heights = heights,
 	                                          .seaDistance = seaDistance,
@@ -1775,7 +1786,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		                      {.biomes = land.biomes,
 		                       .heights = heights,
 		                       .seaDistance = seaDistance,
-		                       .keepClear = growClear,
+		                       .keepClear = woodsClear,
 		                       .clearings = clearings,
 		                       .townX = land.start.x,
 		                       .townZ = land.start.z,

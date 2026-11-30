@@ -656,6 +656,17 @@ class StreamMeasures(unittest.TestCase):
         out = measure.stream_measures([stream], heights, land, trees, 0.16)
         self.assertGreater(out["stream_bank_tree_ratio"], 5.0)
 
+    def test_the_trees_near_the_banks(self):
+        heights, land = square_island()
+        stream = [(x * 10.0, 300.0) for x in range(15, 46)]
+        # Ten trees 15 m from the stream, ten on the bank and ten far away
+        trees = [(200.0 + i * 20.0, 315.0) for i in range(10)] + [(200.0 + i * 20.0, 305.0) for i in range(10)] +             [(150.0 + i * 20.0, 150.0) for i in range(10)]
+        out = measure.stream_measures([stream], heights, land, trees, 0.16)
+        self.assertGreater(out["stream_near_tree_ratio"], 3.0)
+        # The trees on the bank are not in the ring near the bank
+        out = measure.stream_measures([stream], heights, land, trees[10:], 0.16)
+        self.assertEqual(out["stream_near_tree_ratio"], 0.0)
+
     def test_no_streams_give_no_numbers(self):
         heights, land = square_island()
         self.assertEqual(measure.stream_measures([], heights, land, [], 1.0), {})
