@@ -446,9 +446,8 @@ lobby_api::Date LocalDate(int64_t unixTime)
 	return {.year = local.tm_year + 1900, .month = local.tm_mon + 1, .day = local.tm_mday};
 }
 
-/// The web client, the WSS client, the lobby client and the real-world weather. They make no call and open no socket
-/// until the game asks for one.
-void InitializeOnline(const player_profiles::Store& profiles)
+/// The web client and the WSS client of this platform. Gives how the push channel of the lobby sends the access token.
+online::PushAuth EmplaceWebClients()
 {
 #if defined(__EMSCRIPTEN__)
 	Locator::httpClient::emplace<web::FetchHttpClient>();
@@ -476,6 +475,32 @@ void InitializeOnline(const player_profiles::Store& profiles)
 	}
 	constexpr auto k_PushAuth = online::PushAuth::Header;
 #endif
+	return k_PushAuth;
+}
+
+/// The lobby client. It keeps the refresh token of the desktop in the store of the profile folder.
+void EmplaceLobbyClient(const player_profiles::Store& profiles, online::PushAuth pushAuth)
+{
+	Locator::lobbyClient::emplace<LobbyClientSystem>(
+	    LobbyConfig(), Locator::httpClient::value(),
+	    std::make_unique<online::WebSocketPushChannel>(Locator::webSocketClient::value(), pushAuth),
+	    online::MakeTokenStore(Locator::filesystem::value(), profiles.folder),
+	    []() { return std::chrono::system_clock::now(); },
+#if defined(__EMSCRIPTEN__)
+	    // The browser game logs in as the account that is signed in on the site of the page
+	    std::make_unique<web::PageSiteSession>(),
+#else
+	    nullptr,
+#endif
+	    // The error reports hide the names of the players that the rankings and the pages of the lobby give
+	    HideNameInReports);
+}
+
+/// The web client, the WSS client, the lobby client and the real-world weather. They make no call and open no socket
+/// until the game asks for one.
+void InitializeOnline(const player_profiles::Store& profiles)
+{
+	const auto pushAuth = EmplaceWebClients();
 	Locator::networkGame::emplace<NetworkGameSystem>(
 	    Locator::webSocketClient::value(),
 	    [](const std::string& authorities) -> std::unique_ptr<online::WebSocketClientInterface> {
@@ -504,19 +529,7 @@ void InitializeOnline(const player_profiles::Store& profiles)
 #else
 	Locator::onlineMapStore::emplace<online::FolderMapStore>(Locator::filesystem::value(), profiles.folder);
 #endif
-	Locator::lobbyClient::emplace<LobbyClientSystem>(
-	    LobbyConfig(), Locator::httpClient::value(),
-	    std::make_unique<online::WebSocketPushChannel>(Locator::webSocketClient::value(), k_PushAuth),
-	    online::MakeTokenStore(Locator::filesystem::value(), profiles.folder),
-	    []() { return std::chrono::system_clock::now(); },
-#if defined(__EMSCRIPTEN__)
-	    // The browser game logs in as the account that is signed in on the site of the page
-	    std::make_unique<web::PageSiteSession>(),
-#else
-	    nullptr,
-#endif
-	    // The error reports hide the names of the players that the rankings and the pages of the lobby give
-	    HideNameInReports);
+	EmplaceLobbyClient(profiles, pushAuth);
 	Locator::lobbyRoom::emplace<LobbyRoomSystem>(
 	    Locator::lobbyClient::value(), online::build_id::Own(),
 	    []() {
@@ -932,6 +945,19 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 void openblack::InitializePlayerInput(bool systemSaysWheel)
 {
 	Locator::gameActionSystem::emplace<GameActionMap>(systemSaysWheel);
+}
+
+void openblack::InitializeFirstStartOnline(const player_profiles::Store& profiles)
+{
+	EmplaceLobbyClient(profiles, EmplaceWebClients());
+}
+
+void openblack::ResetFirstStartOnline()
+{
+	// The lobby client goes before the web clients that it uses
+	Locator::lobbyClient::reset();
+	Locator::webSocketClient::reset();
+	Locator::httpClient::reset();
 }
 
 void openblack::InitializeOnlineAndTools(const player_profiles::Store& profiles)

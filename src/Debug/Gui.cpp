@@ -684,6 +684,19 @@ bool Gui::Loop() noexcept
 	return false;
 }
 
+void Gui::LoopWith(const std::function<void()>& content) noexcept
+{
+	NewFrame();
+	content();
+	ImGui::Render();
+}
+
+void Gui::ProcessContentEvent(const SDL_Event& event) noexcept
+{
+	ImGui::SetCurrentContext(_imgui);
+	ImGui_ImplSDL2_ProcessEvent(&event);
+}
+
 namespace
 {
 /// The states that each draw of the debug windows has

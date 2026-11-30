@@ -106,6 +106,20 @@ public:
 		}
 	}
 
+	/// A string that is not empty
+	void Text(std::string_view key, std::optional<std::string>& out)
+	{
+		if (const auto* value = Find(key); value != nullptr)
+		{
+			if (!value->is_string() || value->get<std::string>().empty())
+			{
+				Refuse(key, "is not a text that is not empty");
+				return;
+			}
+			out = value->get<std::string>();
+		}
+	}
+
 private:
 	[[nodiscard]] const Json* Find(std::string_view key) const
 	{
@@ -204,6 +218,7 @@ ParseResult Parse(std::string_view text)
 	read.Bool("vsync", settings.vsync);
 	read.Bool("football_add_on", settings.footballAddOn);
 	read.Integer("ignore_special", settings.ignoreSpecial, 0, std::numeric_limits<uint32_t>::max());
+	read.Text("game_files_folder", settings.gameFilesFolder);
 	if (const auto custom = json.find(k_CustomDetail); custom != json.end())
 	{
 		if (custom->is_object())
@@ -236,6 +251,7 @@ std::string Update(std::string_view oldText, const Settings& changed)
 	Put(json, "vsync", changed.vsync);
 	Put(json, "football_add_on", changed.footballAddOn);
 	Put(json, "ignore_special", changed.ignoreSpecial);
+	Put(json, "game_files_folder", changed.gameFilesFolder);
 
 	const auto& detail = changed.customDetail;
 	if (detail != CustomDetail {})

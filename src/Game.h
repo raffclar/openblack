@@ -603,6 +603,9 @@ private:
 	/// A first start: the new player's box asks for the player's name before the first land loads. False when the
 	/// window was closed meanwhile
 	bool AskForNewPlayer();
+	/// The desktop game with no install: the first-start window signs in to the site and gets the game files (deviation
+	/// 313). Gives the folder of the game files, or nothing when the player closed the window.
+	std::optional<std::filesystem::path> RunFirstStartWindow();
 	/// Gives the current profile of the new player to the game interface and to its page of players
 	void ShowNewPlayerProfile();
 	/// The -SKIRMISH switch: the skirmish box asks for the land before the first land loads. Gives the land picked, or
@@ -648,8 +651,8 @@ private:
 	/// The openblack commit of this build, from the version file next to the game
 	build_version::BuildVersion _buildVersion;
 
-	/// path to Lionhead Studios Ltd/Black & White folder
-	const std::filesystem::path _gamePath;
+	/// path to Lionhead Studios Ltd/Black & White folder, or the folder of the game files that the first-start window got
+	std::filesystem::path _gamePath;
 
 	std::filesystem::path _startMap;
 	std::string _playVideo;
