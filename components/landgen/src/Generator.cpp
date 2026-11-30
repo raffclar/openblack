@@ -1997,6 +1997,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		                        .parts = parts,
 		                        .lakes = lakeCorners,
 		                        .drawnUnits = units,
+		                        .curve = land.heightCurve,
 		                        .templeShare = std::move(templeShare),
 		                        .templeSea = seaTest(from)};
 	};

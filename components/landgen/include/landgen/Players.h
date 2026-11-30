@@ -18,6 +18,7 @@
 
 #include "landgen/Features.h"
 #include "landgen/Grid.h"
+#include "landgen/HeightCurve.h"
 
 /// The start areas of the other players of a land for more than one player, as on the skirmish lands. Each player gets
 /// a temple and a town on ground that is as good as the ground of player one.
@@ -56,6 +57,9 @@ struct Ground
 	/// The height units that the game draws at each corner. The test for flat ground uses their slope, because the
 	/// curve of the heights makes the high ground steeper. Without them, the test uses the heights.
 	const Grid<float>* drawnUnits {nullptr};
+	/// The height curve of the land. The search measures the roughness and the height of a place in metres through it,
+	/// because one altitude above the knee of the curve is many metres. The default curve gives the lands of the story.
+	HeightCurve curve {};
 	/// True when the temple of a start at the corner (x, z) has the share of the dry land below it that the start
 	/// needs. The test comes after the test of the altitudes. Without it, the altitudes alone decide.
 	std::function<bool(int x, int z)> templeShare {};
@@ -87,9 +91,9 @@ struct Settings
 	float groundRadius {500.0f};
 	/// A corner is flat when its rise over its run is below this value: the slope of 10 degrees
 	float flatRise {0.17632698f};
-	/// What a difference from the start of player one costs: one altitude of roughness costs 1. The values are for one
-	/// altitude of height, for the full difference of north to south, and for a share of the land or of the flat ground
-	/// that is all different.
+	/// What a difference from the start of player one costs: one height unit (0.67 m) of roughness costs 1. The values
+	/// are for one height unit of height, for the full difference of north to south, and for a share of the land or of
+	/// the flat ground that is all different.
 	float heightCost {1.0f};
 	float climateCost {40.0f};
 	float landCost {100.0f};
@@ -99,6 +103,13 @@ struct Settings
 	/// ranges when a place can do this.
 	ShareRange landShare {.least = 0.84f, .most = 0.98f};
 	ShareRange flatShare {.least = 0.78f, .most = 0.98f};
+	/// The ground in the flat circle of a place, and in the same distance from the temple of the player, is at most this
+	/// many metres higher and lower than the level of the circle. The test uses the ground before the circle becomes
+	/// flat. Thus no start goes onto the flank of a mountain. On the skirmish lands (TwoGods, ThreeGods, FourGods and
+	/// Firestorm), the ground in 90 m of each temple is at most 105.86 m higher and 102.51 m lower than the level of the
+	/// temple.
+	float mostRiseMetres {105.86f};
+	float mostFallMetres {102.51f};
 	/// The step in corners between two places that the search tries, and between two corners that it counts
 	int step {4};
 	int countStep {2};
@@ -186,6 +197,8 @@ struct Arrangement
 /// rules for each start are the rules of FindStarts:
 /// - Each start is on the part of the land of player one.
 /// - The town of each start is at least settings.nearestRival from each town before it.
+/// - No start is on the flank of a mountain (see settings.mostRiseMetres). Player one keeps off a flank when one of
+///   `firsts` is free of flanks.
 /// An arrangement that gives all the starts comes first. Then an arrangement that keeps each town at most
 /// settings.farthestRival from the nearest town before it comes first. Then the arrangement nearer to the ranges of the
 /// fairness comes first, and in the ranges, the arrangement farthest inside the ranges. Then the cost decides. Each
