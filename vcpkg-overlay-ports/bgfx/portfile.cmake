@@ -77,6 +77,12 @@ vcpkg_download_distfile(
 #   38 ms, and 42 to 44% of that time was the new bind groups (1.6% in the other frames). The game thread then waited
 #   for the render thread at the end of its frame. A texture whose size changes also releases its bind groups, which
 #   kept the old texture before. The textures and buffers that the draws use do not change.
+# - webgpu-bind-groups-full-key: the bind group cache keeps the full key of each bind group (the bindings, the layout,
+#   the uniform buffer and the sizes of the uniform blocks) and compares it when it finds a bind group. Before, the
+#   cache found a bind group only by a 32-bit hash of the key, thus two keys with the same hash used the same bind
+#   group (the textures of another draw). A reset of the renderer and a change of the wireframe mode release the
+#   pipelines and their layouts, thus they now release the cached bind groups too: a new layout can get the address
+#   of a released layout. The textures and buffers that the draws use do not change.
 # A change to shaderc's ESSL output (the WebGL 2 shaders). It does not change the SPIR-V, WGSL, Metal or Direct3D
 # shaders:
 # - essl-no-inline: the ESSL shaders do not get the passes that inline functions. The inline of a function that
@@ -160,6 +166,7 @@ vcpkg_extract_source_archive(
     webgpu-uniform-changes.patch
     sampler-uniforms-gl-only.patch
     webgpu-bind-groups-per-resource.patch
+    webgpu-bind-groups-full-key.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx
