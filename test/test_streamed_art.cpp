@@ -62,3 +62,19 @@ TEST(StreamedArt, EachTexelOfTheStandInIsTheSame)
 		}
 	}
 }
+
+TEST(StreamedArt, OnlyTheWebStreamsThePackTextures)
+{
+#if defined(__EMSCRIPTEN__)
+	EXPECT_TRUE(k_StreamsPackTextures);
+#else
+	EXPECT_FALSE(k_StreamsPackTextures);
+#endif
+}
+
+TEST(StreamedArt, APackPictureWithItsOwnAlphaShowsNothingUntilItArrives)
+{
+	EXPECT_EQ(PackTextureKind({'D', 'X', 'T', '1'}), TextureKind::Colour);
+	EXPECT_EQ(PackTextureKind({'D', 'X', 'T', '3'}), TextureKind::Alpha);
+	EXPECT_EQ(PackTextureKind({'D', 'X', 'T', '5'}), TextureKind::Alpha);
+}

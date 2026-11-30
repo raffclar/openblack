@@ -19,6 +19,7 @@
 #include <memory>
 #include <optional>
 #include <queue>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -168,6 +169,50 @@ struct TextureStandIns
 	std::shared_ptr<graphics::Texture2D> colour;
 	std::shared_ptr<graphics::Texture2D> alpha;
 };
+
+/// The places of the blocks of a pack from the list that the site puts next to it (see pack::ParseBlockPlaces). Only
+/// the web game reads the list. No value when there is no list, or when the list is not correct.
+std::optional<std::vector<pack::BlockPlace>> ReadPackPlaces(const std::filesystem::path& packPath)
+{
+	if constexpr (!streamed_art::k_StreamsPackTextures)
+	{
+		return std::nullopt;
+	}
+	else
+	{
+		auto& fileSystem = Locator::filesystem::value();
+		auto placesPath = packPath;
+		placesPath += ".places";
+		if (!fileSystem.Exists(placesPath))
+		{
+			return std::nullopt;
+		}
+		const auto bytes = fileSystem.ReadAll(placesPath);
+		auto places = pack::ParseBlockPlaces(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+		if (!places)
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("game"), "The list {} is not correct. The game reads all of the pack.",
+			                   placesPath.generic_string());
+		}
+		return places;
+	}
+}
+
+/// After a restore of the graphics device a texture of the mesh pack reads the pack again
+graphics::Texture2D::TexelSource PackTexelSource(const std::filesystem::path& packPath, const std::string& name,
+                                                 bool lowPicture)
+{
+	return [packPath, name, lowPicture](resources::Rereads& rereads) {
+		const auto* again = rereads.Pack(packPath);
+		if (again == nullptr)
+		{
+			return std::vector<uint8_t> {};
+		}
+		const auto& pictures = lowPicture ? again->GetLowTextures() : again->GetTextures();
+		const auto it = pictures.find(name);
+		return it != pictures.end() ? it->second.ddsData : std::vector<uint8_t> {};
+	};
+}
 
 /// Registers a texture of Data/Textures, made of a colour file and its alpha file "<name>a.raw", 256 texels a side.
 /// Only the draw uses the texture. Thus the web game streams it with the stand-in of an alpha, and the texture is not on
@@ -507,11 +552,39 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	    });
 
 	view.StartupStep("temple interior meshes and glows");
+	// The web game draws a stand-in until a streamed texture arrives
+	TextureStandIns standIns;
+	if constexpr (streamed_art::k_StreamsRawTextures || streamed_art::k_StreamsPackTextures)
+	{
+		standIns.colour =
+		    resources::Texture2DLoader {}(resources::Texture2DLoader::StandInTag {}, streamed_art::TextureKind::Colour);
+		standIns.alpha =
+		    resources::Texture2DLoader {}(resources::Texture2DLoader::StandInTag {}, streamed_art::TextureKind::Alpha);
+	}
 	// The pack is kept by the loads of its meshes and textures until the last of them has run
-	const auto pack = std::make_shared<pack::PackFile>();
+	auto pack = std::make_shared<pack::PackFile>();
 
 	const auto packPath = fileSystem.GetPath<Path::Data>() / "AllMeshes.g3d";
-	auto packResult = pack->ReadFile(*fileSystem.GetData(packPath));
+	// When the site gives the places of the blocks of the pack, the web game reads only the index of the pack (its INFO
+	// and MESHES blocks). Each texture then streams from its own block, and the pictures do not delay the start.
+	const auto places = ReadPackPlaces(packPath);
+	bool streamsPackTextures = false;
+	auto packResult = pack::PackResult::ErrCantOpen;
+	if (places)
+	{
+		packResult = pack->ReadMeshPackIndex(*fileSystem.GetData(packPath), *places);
+		streamsPackTextures = packResult == pack::PackResult::Success;
+		if (!streamsPackTextures)
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("game"), "The places of the blocks of AllMeshes.g3d are not correct: {}",
+			                   pack::ResultToStr(packResult));
+			pack = std::make_shared<pack::PackFile>();
+		}
+	}
+	if (!streamsPackTextures)
+	{
+		packResult = pack->ReadFile(*fileSystem.GetData(packPath));
+	}
 	if (packResult != pack::PackResult::Success)
 	{
 		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "Unable to load AllMeshes.g3d: {}", pack::ResultToStr(packResult));
@@ -540,6 +613,47 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	view.StartupStep("mesh pack meshes");
 	// The lowest detail levels draw each texture's own low resolution picture, where the pack has one
 	const bool lowTextures = Locator::config::value().detail.lowResTextures;
+	if (streamsPackTextures)
+	{
+		// Each texture reads its own block of the pack on a loading thread. The draw shows the stand-in until it arrives:
+		// the grey of a colour texture for a DXT1 picture, and nothing for a picture with its own alpha.
+		for (const auto& item : pack->GetInfoBlockLookup())
+		{
+			const auto name = fmt::format("{:x}", item.blockId);
+			const auto block = pack->GetUnreadBlock(name);
+			const auto low = pack->GetUnreadBlock("LOW" + name);
+			const bool lowPicture = lowTextures && low.has_value();
+			const auto place = std::ranges::find(*places, name, &pack::BlockPlace::name);
+			if (!block.has_value() || place == places->end())
+			{
+				continue;
+			}
+			textureManager.Register(
+			    item.blockId,
+			    [pack, name, blockId = item.blockId, packPath, lowPicture] {
+				    const auto stream = Locator::filesystem::value().GetData(packPath);
+				    // A low resolution texture that is not correct gives its place to the texture, as in a read of the
+				    // whole pack
+				    auto picture = lowPicture ? pack->ReadTexture(*stream, blockId, true) : std::nullopt;
+				    const bool lowRead = picture.has_value();
+				    if (!picture)
+				    {
+					    picture = pack->ReadTexture(*stream, blockId, false);
+				    }
+				    if (!picture)
+				    {
+					    throw std::runtime_error(fmt::format("Unable to read texture {} of AllMeshes.g3d", name));
+				    }
+				    auto texture = resources::Texture2DLoader {}(resources::Texture2DLoader::FromPackTag {}, name, *picture);
+				    texture->SetTexelSource(PackTexelSource(packPath, name, lowRead));
+				    return texture;
+			    },
+			    lowPicture ? low->size : block->size);
+			const auto kind =
+			    place->pictureFormat ? streamed_art::PackTextureKind(*place->pictureFormat) : streamed_art::TextureKind::Colour;
+			textureManager.Stream(item.blockId, kind == streamed_art::TextureKind::Colour ? standIns.colour : standIns.alpha);
+		}
+	}
 	for (const auto& [name, g3dTexture] : pack->GetTextures())
 	{
 		const auto low = pack->GetLowTextures().find(name);
@@ -549,17 +663,7 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		    g3dTexture.header.id,
 		    [pack, name, picture, packPath, lowPicture] {
 			    auto texture = resources::Texture2DLoader {}(resources::Texture2DLoader::FromPackTag {}, name, *picture);
-			    // After a restore of the graphics device the texture reads the pack again
-			    texture->SetTexelSource([packPath, name, lowPicture](resources::Rereads& rereads) {
-				    const auto* again = rereads.Pack(packPath);
-				    if (again == nullptr)
-				    {
-					    return std::vector<uint8_t> {};
-				    }
-				    const auto& pictures = lowPicture ? again->GetLowTextures() : again->GetTextures();
-				    const auto it = pictures.find(name);
-				    return it != pictures.end() ? it->second.ddsData : std::vector<uint8_t> {};
-			    });
+			    texture->SetTexelSource(PackTexelSource(packPath, name, lowPicture));
 			    return texture;
 		    },
 		    picture->ddsData.size());
@@ -1003,15 +1107,6 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	}
 
 	view.StartupStep("sound and music banks");
-	// The web game draws a stand-in until a streamed texture arrives
-	TextureStandIns standIns;
-	if constexpr (streamed_art::k_StreamsRawTextures)
-	{
-		standIns.colour =
-		    resources::Texture2DLoader {}(resources::Texture2DLoader::StandInTag {}, streamed_art::TextureKind::Colour);
-		standIns.alpha =
-		    resources::Texture2DLoader {}(resources::Texture2DLoader::StandInTag {}, streamed_art::TextureKind::Alpha);
-	}
 	// The textures with an alpha that only the draw uses: the leashes of the temple, the marks that the vortices leave
 	// on the ground, the flow over the glowing hand, and the sheets of the gestures' pictures and of the dots
 	RegisterDrawnTextureWithAlpha(textureManager, ecs::components::LeashPost::k_TextureId, "leash", graphics::Wrapping::Repeat,

@@ -913,6 +913,8 @@ async function useSiteGameFiles() {
     log(`The site gives no game files to this account (status ${answer.status}): ${answer.reason || 'no reason'}.`);
     return false;
   }
+  // A file with blocks by their SHA-256 comes in blocks only when the tiers give it blocks
+  const index = assetIndexForTiers(answer.index, tiers);
   const programBytes = programSize();
   const root = await storageRoot();
   if (!root) {
@@ -926,7 +928,7 @@ async function useSiteGameFiles() {
   });
   element('site-files-intro').hidden = false;
   element('site-files').hidden = false;
-  assetMap = showAssetMap(answer.index, await programBytes);
+  assetMap = showAssetMap(index, await programBytes);
   const progress = element('site-files-progress');
   let shown = '';
   let last = { bytes: 0, files: 0 };
@@ -942,7 +944,7 @@ async function useSiteGameFiles() {
       progress.textContent = text;
     }
   };
-  log(`The site gives ${answer.index.files.length} game files (${megabytes(answer.index.totalBytes)}).`);
+  log(`The site gives ${index.files.length} game files (${megabytes(index.totalBytes)}).`);
   const allBox = element('site-files-all');
   allBox.checked = wantsAllGameFiles();
   // A player who chooses it after the start of the download gets the other files after the start files
@@ -967,7 +969,7 @@ async function useSiteGameFiles() {
     spaceText.hidden = false;
   };
   try {
-    const { entries, store, blockSize, phases, all, space } = await streamAssets(answer.index, {
+    const { entries, store, blockSize, phases, all, space } = await streamAssets(index, {
       fetchFile, digest: (algorithm, bytes) => crypto.subtle.digest(algorithm, bytes), root,
       wanted: isGameFile, progress: show, all: allBox.checked, startPhases: false, tiers, estimate: storageEstimate,
       share: (number, block, file) => globalThis.Module?.openblackWeb?.shareGameFile?.(number, block, file),

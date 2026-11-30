@@ -8,7 +8,7 @@ const {
   refusalReason, fetchAssetIndex, fetchAsset, keepAssets, askToKeepStorage, streamAssets: streamWithTiers, isStartAsset,
   parseAssetTiers, fetchAssetTiers, planAssetTiers, planAssetPrefetch, assetBlockBounds, assetBlockRange,
   parseContentRange, assetWaitHoldsScreen, assetWaitShowsPanel, assetWaitPanelChange, AssetStore, assetPathRecord,
-  parseAssetPathRecord, planAssetReuse,
+  parseAssetPathRecord, planAssetReuse, assetIndexForTiers, fetchAssetBlock,
   k_AssetIndexAddress, k_AssetCacheFolder, k_AssetTiersAddress, k_AssetPagePhases, k_AssetSmallFile,
   k_AssetSmallDownloads, k_AssetPhaseDownloads, k_AssetDownloads, planAssetBackground, assetItemBytes,
   assetBackgroundStop, assetFreeSpace, assetPackWorth, assetPackWatch, k_AssetPackShare, alignmentMusicName,
@@ -1665,6 +1665,86 @@ check('a game read of a changed bank downloads only its changed block', async ()
   await store.obtain(number);
   assert.deepEqual(bankRequests(second), [`${bankAddress} bytes=4-7`]);
   assert.equal(Buffer.from(store.fileOf(number).bytes).toString(), k_NewBank);
+});
+
+// A list of the third version with a mesh pack in blocks by their SHA-256, and a small file
+const k_MeshPack = 'LiOnHeAd pictures INFO MESHES LOW';
+const addressedText = (extra = {}) => JSON.stringify({
+  format: 3,
+  block_size: k_BlockSize,
+  hashed_addresses: true,
+  files: {
+    'Data/AllMeshes.g3d': { size: k_MeshPack.length, sha256: sha(k_MeshPack), addressed_blocks: blocksOf(k_MeshPack) },
+    'Scripts/a.txt': { size: 1, sha256: sha('a') },
+  },
+  ...extra,
+});
+// Tiers that give the mesh pack the startup phase for its blocks 4 to 6 (INFO and MESHES) and the land-soon phase for
+// its first block
+const k_MeshTiers = parseAssetTiers(tiersText({ files: {
+  'data/allmeshes.g3d': { phase: 2, order: 0, blocks: [[4, 0, 1], [2, 4, 3]] },
+} }));
+
+check('the list gives the blocks by SHA-256 of a file only with the addresses by SHA-256', () => {
+  const pack = parseAssetIndex(addressedText()).files[0];
+  assert.deepEqual(pack.blocks, blocksOf(k_MeshPack));
+  assert.equal(pack.blockAddresses, true);
+  assert.equal(parseAssetIndex(addressedText()).files[1].blockAddresses, undefined);
+  const entry = { size: k_MeshPack.length, sha256: sha(k_MeshPack), addressed_blocks: blocksOf(k_MeshPack) };
+  for (const wrong of [
+    // no addresses by SHA-256
+    { format: 3, block_size: k_BlockSize, files: { 'Data/AllMeshes.g3d': entry } },
+    // blocks of both kinds
+    { format: 3, block_size: k_BlockSize, hashed_addresses: true,
+      files: { 'Data/AllMeshes.g3d': { ...entry, blocks: blocksOf(k_MeshPack) } } },
+    // one block too few
+    { format: 3, block_size: k_BlockSize, hashed_addresses: true,
+      files: { 'Data/AllMeshes.g3d': { ...entry, addressed_blocks: blocksOf(k_MeshPack).slice(1) } } },
+  ]) {
+    assert.throws(() => parseAssetIndex(JSON.stringify(wrong)), Error, JSON.stringify(wrong));
+  }
+});
+
+check('a file with blocks by SHA-256 keeps its blocks only when the tiers give it blocks of the same size', () => {
+  const index = parseAssetIndex(addressedText());
+  assert.deepEqual(assetIndexForTiers(index, k_MeshTiers).files[0].blocks, blocksOf(k_MeshPack));
+  for (const tiers of [null, k_TestTiers, parseAssetTiers(tiersText({ block_size: 8, files: {
+    'data/allmeshes.g3d': { phase: 2, order: 0, blocks: [[2, 0, 1]] },
+  } }))]) {
+    const whole = assetIndexForTiers(index, tiers).files[0];
+    assert.equal(whole.blocks, undefined);
+    assert.equal(whole.blockAddresses, undefined);
+    assert.equal(whole.address, hashedAssetAddress(sha(k_MeshPack)));
+  }
+  // A music bank in blocks of ranges keeps its blocks: the tiers decide its phases
+  const streamed = parseAssetIndex(streamedText());
+  assert.deepEqual(assetIndexForTiers(streamed, null).files, streamed.files);
+});
+
+check('the tiers give each run of blocks of a file with blocks by SHA-256 its phase', () => {
+  const { files } = assetIndexForTiers(parseAssetIndex(addressedText()), k_MeshTiers);
+  const phases = planAssetTiers(files, k_MeshTiers, k_BlockSize);
+  assert.deepEqual(phases[2].map(({ block }) => block), [4, 5, 6]);
+  assert.deepEqual(phases[4].map(({ block }) => block), [0]);
+});
+
+check('a block by SHA-256 comes from its own address with no range, and the page checks its bytes', async () => {
+  const pack = parseAssetIndex(addressedText()).files[0];
+  const asked = [];
+  const parts = new Map(blocksOf(k_MeshPack).map((block, number) =>
+    [hashedAssetAddress(block), k_MeshPack.slice(number * k_BlockSize, (number + 1) * k_BlockSize)]));
+  const fetchFile = async (address, options = {}) => {
+    asked.push({ address, range: options.headers?.Range, cache: options.cache });
+    return parts.has(address) ? fakeResponse(200, parts.get(address)) : fakeResponse(404, '');
+  };
+  const bytes = await fetchAssetBlock(fetchFile, digest, pack, k_BlockSize, 5);
+  assert.equal(Buffer.from(bytes).toString(), k_MeshPack.slice(20, 24));
+  assert.deepEqual(asked, [{ address: hashedAssetAddress(pack.blocks[5]), range: undefined, cache: 'no-store' }]);
+  // Other bytes at the address: the page refuses the block
+  parts.set(hashedAssetAddress(pack.blocks[1]), 'XXXX');
+  await assert.rejects(fetchAssetBlock(fetchFile, digest, pack, k_BlockSize, 1), /SHA-256 of block 1/);
+  parts.delete(hashedAssetAddress(pack.blocks[2]));
+  await assert.rejects(fetchAssetBlock(fetchFile, digest, pack, k_BlockSize, 2), /status 404 for block 2/);
 });
 
 (async () => {

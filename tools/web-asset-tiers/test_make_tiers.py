@@ -102,6 +102,33 @@ class MakeTiersTest(unittest.TestCase):
         self.assertEqual(files["audio/music/align/good.sad"],
                          {"phase": 2, "order": 2, "blocks": [[2, 0, 1], [2, 2, 1]]})
 
+    def test_mesh_pack_pictures_come_after_the_start(self):
+        # The index of the pack (blocks 5 and 6) first, one block after the other, then the pictures (blocks 0 to 5)
+        size = 7 * BLOCK
+        start = trace("land1", [
+            ("Data/AllMeshes.g3d", size, 5, 2, 1.0),
+            ("Data/AllMeshes.g3d", size, 6, 2, 1.1),
+            ("Data/AllMeshes.g3d", size, 0, 2, 3.0),
+            ("Data/AllMeshes.g3d", size, 5, 2, 3.5),
+            ("Data/AllMeshes.g3d", size, 1, 2, 4.0),
+            ("Data/AllMeshes.g3d", size, 2, 3, 5.0),
+        ])
+        out = self.root / "asset-tiers.json"
+        files = json.loads(make_tiers.build(out, [self.write("traces/a.json", start)], []))["files"]
+        self.assertEqual(files["data/allmeshes.g3d"], {"phase": 2, "order": 0, "blocks": [[4, 0, 3], [2, 5, 2]]})
+        # A read of the whole pack in one run keeps the pack whole
+        whole = trace("land1", [
+            ("Data/AllMeshes.g3d", 2 * BLOCK, 0, 2, 1.0),
+            ("Data/AllMeshes.g3d", 2 * BLOCK, 1, 2, 1.1),
+        ])
+        files = json.loads(make_tiers.build(out, [self.write("traces/b.json", whole)], []))["files"]
+        self.assertEqual(files["data/allmeshes.g3d"], {"phase": 2, "order": 0})
+
+    def test_index_run(self):
+        self.assertEqual(make_tiers.index_run({5: (0, 1.0), 6: (0, 1.1), 0: (0, 2.0), 7: (0, 3.0)}), {5, 6})
+        self.assertEqual(make_tiers.index_run({0: (0, 1.0), 1: (0, 1.0), 2: (0, 1.0)}), {0, 1, 2})
+        self.assertEqual(make_tiers.index_run({}), set())
+
     def test_film_music_comes_before_its_film(self):
         start = trace("land1", [
             ("Data/logo.bik", 10, 0, 0, 1.0),

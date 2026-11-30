@@ -56,6 +56,17 @@ inline constexpr uint16_t k_StandInSide = 2;
 	return kind == TextureKind::Colour ? std::array<uint8_t, 4> {128, 128, 128, 255} : std::array<uint8_t, 4> {0, 0, 0, 0};
 }
 
+/// The web game streams the textures of the mesh pack when the site gives the list of the places of its blocks
+inline constexpr bool k_StreamsPackTextures = k_Platform == Platform::Web;
+
+/// What the stand-in of a texture of the mesh pack gives, by the four letters of the format of its picture. A DXT1
+/// picture shows the mid grey of a colour texture. A picture of another format has an alpha of its own, which can cut
+/// holes in a model (for example the leaves of a tree), so it shows nothing until it arrives.
+[[nodiscard]] constexpr TextureKind PackTextureKind(const std::array<char, 4>& format)
+{
+	return format == std::array<char, 4> {'D', 'X', 'T', '1'} ? TextureKind::Colour : TextureKind::Alpha;
+}
+
 /// The texels of the stand-in of a texture, k_StandInSide texels a side, four bytes a texel
 [[nodiscard]] constexpr std::array<uint8_t, 4 * k_StandInSide * k_StandInSide> StandInTexels(TextureKind kind)
 {

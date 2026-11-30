@@ -124,12 +124,15 @@
 #include "PackFile.h"
 
 #include <cassert>
+#include <cstdio>
 #include <cstring>
 
+#include <algorithm>
 #include <fstream>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -838,6 +841,169 @@ PackResult PackFile::ReadAudioHeaders(std::istream& stream) noexcept
 		}
 	}
 	return PackResult::Success;
+}
+
+namespace
+{
+static_assert(sizeof(PackBlockHeader) == k_BlockHeaderSize);
+
+/// The name of the block of a texture: its number in hexadecimal
+std::string TextureBlockName(uint32_t blockId)
+{
+	std::array<char, PackBlockHeader::k_BlockNameSize> name {};
+	std::snprintf(name.data(), name.size(), "%x", blockId);
+	return name.data();
+}
+
+/// The first count bytes of the body of a block that starts at bodyOffset in the file, when the header before the body
+/// has the name and the size. No value when the header is not the same or the file is too short.
+std::optional<std::vector<uint8_t>> ReadBlockAt(std::istream& stream, std::string_view name, uint64_t bodyOffset, uint32_t size,
+                                                size_t count)
+{
+	if (bodyOffset < k_BlockHeaderSize || count > size)
+	{
+		return std::nullopt;
+	}
+	PackBlockHeader header {};
+	stream.clear();
+	stream.seekg(static_cast<std::streamoff>(bodyOffset - k_BlockHeaderSize));
+	stream.read(reinterpret_cast<char*>(&header), sizeof(header));
+	const auto nameEnd = std::find(header.blockName.begin(), header.blockName.end(), '\0');
+	const std::string_view headerName(header.blockName.data(), static_cast<size_t>(nameEnd - header.blockName.begin()));
+	if (!stream || header.blockSize != size || headerName != name)
+	{
+		return std::nullopt;
+	}
+	std::vector<uint8_t> body(count);
+	stream.read(reinterpret_cast<char*>(body.data()), static_cast<std::streamsize>(body.size()));
+	if (!stream)
+	{
+		return std::nullopt;
+	}
+	return body;
+}
+} // namespace
+
+PackResult PackFile::ReadMeshPackIndex(std::istream& stream, std::span<const BlockPlace> places) noexcept
+{
+	assert(!_isLoaded);
+
+	// Total file size
+	std::size_t fsize = 0;
+	if (stream.seekg(0, std::ios_base::end))
+	{
+		fsize = static_cast<std::size_t>(stream.tellg());
+	}
+
+	for (const auto& place : places)
+	{
+		if (place.offset + k_BlockHeaderSize + place.size > fsize)
+		{
+			return PackResult::ErrFileTooSmall;
+		}
+		if (_blocks.contains(place.name) || _unreadBlocks.contains(place.name))
+		{
+			return PackResult::ErrDuplicateBlockName;
+		}
+		const auto bodyOffset = place.offset + k_BlockHeaderSize;
+		// Only the index is read now. The other blocks stay in the file.
+		if (place.name != "INFO" && place.name != "MESHES")
+		{
+			_unreadBlocks[place.name] = UnreadBlock {.offset = bodyOffset, .size = place.size};
+			continue;
+		}
+		auto body = ReadBlockAt(stream, place.name, bodyOffset, place.size, place.size);
+		if (!body)
+		{
+			return PackResult::ErrUnrecognizedBlockHeader;
+		}
+		_blocks[place.name] = std::move(*body);
+	}
+
+	auto result = ResolveInfoBlock();
+	if (result != PackResult::Success)
+	{
+		return result;
+	}
+
+	// Each texture of the lookup has its own block in the file
+	std::set<uint32_t> textures;
+	for (const auto& item : _infoBlockLookup)
+	{
+		if (!textures.insert(item.blockId).second)
+		{
+			return PackResult::ErrTextureDuplicate;
+		}
+		if (!_unreadBlocks.contains(TextureBlockName(item.blockId)))
+		{
+			return PackResult::ErrMissingTextureBlock;
+		}
+	}
+
+	result = ResolveMeshBlock();
+	if (result != PackResult::Success)
+	{
+		return result;
+	}
+
+	_isLoaded = true;
+	return PackResult::Success;
+}
+
+std::optional<G3DTexture> PackFile::ReadTexture(std::istream& stream, uint32_t blockId, bool low) const noexcept
+{
+	const auto name = TextureBlockName(blockId);
+	const auto place = GetUnreadBlock(name);
+	if (!place || place->size < sizeof(G3DTextureHeader))
+	{
+		return std::nullopt;
+	}
+	// A low resolution texture needs only the header of its texture
+	const auto block = ReadBlockAt(stream, name, place->offset, place->size, low ? sizeof(G3DTextureHeader) : place->size);
+	if (!block)
+	{
+		return std::nullopt;
+	}
+	G3DTextureHeader header {};
+	std::memcpy(&header, block->data(), sizeof(header));
+	if (header.id != blockId)
+	{
+		return std::nullopt;
+	}
+
+	if (!low)
+	{
+		// The same read as ExtractTexturesFromBlock: the DDS file has the size that the header gives
+		std::vector<uint8_t> dds(header.size);
+		const auto available = std::min<size_t>(dds.size(), block->size() - sizeof(header));
+		std::copy_n(block->begin() + sizeof(header), available, dds.begin());
+		auto read = ReadDds(dds);
+		if (!read)
+		{
+			return std::nullopt;
+		}
+		return G3DTexture {header, read->first, std::move(read->second)};
+	}
+
+	// The low resolution texture is in the block named LOW and the same number. Its own header is empty, and its DDS
+	// file takes the rest of the block.
+	const auto lowName = "LOW" + name;
+	const auto lowPlace = GetUnreadBlock(lowName);
+	if (!lowPlace || lowPlace->size <= sizeof(G3DTextureHeader))
+	{
+		return std::nullopt;
+	}
+	const auto lowBlock = ReadBlockAt(stream, lowName, lowPlace->offset, lowPlace->size, lowPlace->size);
+	if (!lowBlock)
+	{
+		return std::nullopt;
+	}
+	auto read = ReadDds(std::span(*lowBlock).subspan(sizeof(G3DTextureHeader)));
+	if (!read)
+	{
+		return std::nullopt;
+	}
+	return G3DTexture {header, read->first, std::move(read->second)};
 }
 
 PackResult PackFile::Open(const std::filesystem::path& filepath) noexcept

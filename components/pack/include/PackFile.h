@@ -19,11 +19,14 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <streambuf>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "PackPlaces.h"
 
 namespace openblack::pack
 {
@@ -309,6 +312,17 @@ public:
 	/// Read a sound pack as ReadFile does, with the same result and the same headers, but leave the sample data in the
 	/// file. The samples can then be read from the file one at a time.
 	PackResult ReadAudioHeaders(std::istream& stream) noexcept;
+
+	/// Read the index of a mesh pack (its INFO and MESHES blocks) at the places that the list gives, and keep the places
+	/// of the other blocks to read later from the file. No other byte of the file is read, so the pictures stay in the
+	/// file: ReadTexture reads one when it is needed. The reader checks the header of each block that it reads. The
+	/// pack then has its meshes and the lookup of its textures, and no textures.
+	PackResult ReadMeshPackIndex(std::istream& stream, std::span<const BlockPlace> places) noexcept;
+
+	/// Read one texture of a mesh pack that ReadMeshPackIndex left in the file, by its number in the INFO block: the
+	/// texture, or its low resolution texture when low is true. A low resolution texture takes the header of its
+	/// texture, as ReadFile does. No value when the pack has no such block, or when the block in the file is not correct.
+	[[nodiscard]] std::optional<G3DTexture> ReadTexture(std::istream& stream, uint32_t blockId, bool low) const noexcept;
 
 	/// Read g3d file from the filesystem
 	PackResult Open(const std::filesystem::path& filepath) noexcept;

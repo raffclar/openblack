@@ -411,6 +411,16 @@ public:
 		return resource ? &*resource : nullptr;
 	}
 
+	/// The resource, or null when there is none of the id. A streamed resource that is not loaded yet loads now (see
+	/// Stream), so the question never gets its stand-in: for what reads the resource itself one time and keeps what it
+	/// read, such as the bake of the shadows into the land.
+	[[nodiscard]] const ResourceType* FindWaited(entt::id_type identifier) const
+	{
+		Resolve(identifier, Wait::Always);
+		const auto resource = std::as_const(_resourceCache)[identifier];
+		return resource ? &*resource : nullptr;
+	}
+
 	/// The resource only when it is loaded already, else null. This question does not load a resource.
 	[[nodiscard]] const ResourceType* FindLoaded(entt::id_type identifier) const
 	{

@@ -23,6 +23,11 @@
 // address of the pack by its SHA-256. The page gets a pack in one request, checks each file in it, and keeps each file
 // by its own SHA-256. Thus the start makes a small number of requests, and not one request for each small file.
 //
+// A large file that the site sends with compression can also have "addressed_blocks": the SHA-256 of each block, with
+// each block at its own address by its SHA-256. The site has a compressed copy of each block, and the browser takes
+// the bytes out of the compression before the page checks the block. The page gets such a file in blocks only when the
+// tiers file gives it blocks (assetIndexForTiers), and else whole.
+//
 // The page keeps only one copy of each file. When it joins the blocks of a file, it removes the blocks. It tells the
 // browser not to keep a second copy of each file in its HTTP cache. When the browser has no more space, the game takes
 // the next files from memory for this visit.
@@ -238,14 +243,19 @@ function parseAssetIndex(text) {
       throw new Error(`the list of the game files has no correct size and SHA-256 for ${path}`);
     }
     const address = hashed ? hashedAssetAddress(entry.sha256) : assetAddress(path);
-    if (entry.blocks === undefined || index.format < 2) {
+    const addressed = entry.addressed_blocks !== undefined;
+    if ((entry.blocks === undefined && !addressed) || index.format < 2) {
       return { path, size: entry.size, sha256: entry.sha256, address, hashed };
     }
-    if (blockSize === 0 || !Array.isArray(entry.blocks) || entry.blocks.length !== Math.ceil(entry.size / blockSize) ||
-      entry.size === 0 || !entry.blocks.every((block) => typeof block === 'string' && k_Sha256Pattern.test(block))) {
+    // A block by its SHA-256 has an address only when the list gives these addresses
+    const blocks = addressed ? entry.addressed_blocks : entry.blocks;
+    if (blockSize === 0 || !Array.isArray(blocks) || blocks.length !== Math.ceil(entry.size / blockSize) ||
+      entry.size === 0 || !blocks.every((block) => typeof block === 'string' && k_Sha256Pattern.test(block)) ||
+      (addressed && (entry.blocks !== undefined || !hashed))) {
       throw new Error(`the list of the game files has no correct blocks for ${path}`);
     }
-    return { path, size: entry.size, sha256: entry.sha256, address, hashed, blocks: [...entry.blocks] };
+    const file = { path, size: entry.size, sha256: entry.sha256, address, hashed, blocks: [...blocks] };
+    return addressed ? { ...file, blockAddresses: true } : file;
   });
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
   if (index.total_bytes !== undefined && index.total_bytes !== totalBytes) {
@@ -812,6 +822,26 @@ async function fetchAssetTiers(fetchFile, log = () => {}) {
 }
 
 /**
+ * The list of the game files (parseAssetIndex) in which a file with blocks by their SHA-256 (blockAddresses) keeps its
+ * blocks only when the tiers (parseAssetTiers) give it blocks of the same size. Each other such file comes whole, as
+ * a file with no blocks. Thus the page gets in blocks only the files that the game reads in parts.
+ */
+function assetIndexForTiers(index, tiers = null) {
+  const inBlocks = (file) => {
+    const tier = tiers?.files.get(file.path.toLowerCase());
+    return tier !== undefined && tier.blocks !== null && tier.blocks.length > 0 && tiers.blockSize === index.blockSize;
+  };
+  const files = index.files.map((file) => {
+    if (!file.blockAddresses || inBlocks(file)) {
+      return file;
+    }
+    const { path, size, sha256, address, hashed } = file;
+    return { path, size, sha256, address, hashed };
+  });
+  return { ...index, files };
+}
+
+/**
  * True when the start of the game reads the file at this path, so that the page gets it before the start. With the
  * tiers, the file must have a phase before the start.
  */
@@ -835,8 +865,8 @@ function assetPhaseOf(tiers, phase) {
  * with block null for a whole file. The files are the files of the list in the order of their numbers, blockSize the
  * size of their blocks, and tiers the result of parseAssetTiers.
  * - With the tiers, each file goes in its phase, in the order of the tiers. For a file that the list gives in blocks,
- *   with blocks in the tiers, each run of blocks of a music bank goes in its own phase. The other blocks come when the
- *   game reads them. Each other file comes whole.
+ *   with blocks in the tiers, each run of blocks of a music bank or of a file with blocks by their SHA-256 goes in its
+ *   own phase. The other blocks come when the game reads them. Each other file comes whole.
  *   A file that the tiers do not give is a later file, but a file of k_AssetSoonRules is a land-soon file after the
  *   others, so that the first sound of each species never waits for the site.
  * - With no tiers, the boot phase has all the files of the start and the first block of each music bank, and the
@@ -866,8 +896,9 @@ function planAssetTiers(files, tiers = null, blockSize = 0) {
         phases[soon < 0 ? k_AssetPhaseLater : k_AssetPhaseSoon].push({ number, block: null, order: k_AssetMostFiles + soon });
         return;
       }
-      // Only the music banks and the films come in blocks. The page gets each other bank whole in its phase, so that
-      // no sample of the dialogue or of the sound effects waits for the site when it first plays.
+      // Only the music banks, the films and the files with blocks by their SHA-256 (the mesh pack) come in blocks. The
+      // page gets each other bank whole in its phase, so that no sample of the dialogue or of the sound effects waits
+      // for the site when it first plays.
       const lower = file.path.toLowerCase();
       if (file.blocks && blockSize === tiers.blockSize && k_AssetFilmRules.some((rule) => rule.test(lower))) {
         file.blocks.forEach((_, block) => {
@@ -876,7 +907,7 @@ function planAssetTiers(files, tiers = null, blockSize = 0) {
         return;
       }
       const inBlocks = file.blocks && tier.blocks !== null && blockSize === tiers.blockSize &&
-        k_AssetHeaderRules.some((rule) => rule.test(lower));
+        (file.blockAddresses === true || k_AssetHeaderRules.some((rule) => rule.test(lower)));
       if (!inBlocks) {
         phases[assetPhaseOf(tiers, tier.phase)].push({ number, block: null, order: tier.order });
         return;
@@ -1004,12 +1035,23 @@ function parseContentRange(text) {
 }
 
 /**
- * Gets one block of a game file with a range request. The site must give the bytes of the block in the file, and
- * their SHA-256 must agree with the list. Gives the bytes.
+ * Gets one block of a game file. A block by its SHA-256 (blockAddresses) comes from its own address, where the site
+ * can send it with compression: the browser takes the bytes out of the compression. Each other block comes with a
+ * range request, and the site must give the bytes of the block in the file. The SHA-256 of the bytes must agree with
+ * the list. Gives the bytes.
  */
 async function fetchAssetBlock(fetchFile, digest, file, blockSize, block) {
   const { start, end } = assetBlockBounds(file, blockSize, block);
   const request = assetRequest(file);
+  if (file.blockAddresses) {
+    const response = await fetchFile(hashedAssetAddress(file.blocks[block]), {
+      cache: request.cache, credentials: 'same-origin',
+    });
+    if (response.status !== 200) {
+      throw new Error(`the site gave the status ${response.status} for block ${block} of ${file.path}`);
+    }
+    return checkedAssetBlock(digest, file, block, end - start, response);
+  }
   const response = await fetchFile(request.address, {
     cache: request.cache, credentials: 'same-origin', headers: { Range: `bytes=${start}-${end - 1}` },
   });
@@ -1021,8 +1063,13 @@ async function fetchAssetBlock(fetchFile, digest, file, blockSize, block) {
   if (!range || range.start !== start || range.last !== end - 1 || range.size !== file.size) {
     throw new Error(`the site gave the range ${given} for block ${block} of ${file.path}`);
   }
+  return checkedAssetBlock(digest, file, block, end - start, response);
+}
+
+/** The bytes of a block in the response, when their size and their SHA-256 agree with the list */
+async function checkedAssetBlock(digest, file, block, size, response) {
   const bytes = new Uint8Array(await response.arrayBuffer());
-  const part = { path: `block ${block} of ${file.path}`, size: end - start, sha256: file.blocks[block] };
+  const part = { path: `block ${block} of ${file.path}`, size, sha256: file.blocks[block] };
   const problem = await assetProblem(digest, part, bytes);
   if (problem !== null) {
     throw new Error(problem);
@@ -1972,7 +2019,7 @@ if (typeof module !== 'undefined') {
     assetPhaseOf, parseAssetTiers, fetchAssetTiers, planAssetTiers, planAssetPrefetch, assetProblem,
     assetBlockBounds, assetWaitHoldsScreen, assetWaitShowsPanel, assetWaitPanelChange,
     assetBlockRange, parseContentRange, fetchAssetBlock, AssetStore, assetPathRecord, parseAssetPathRecord,
-    planAssetReuse, isQuotaError, assetFreeSpace, planAssetBackground, assetItemBytes, assetBackgroundStop, writeAsset,
+    planAssetReuse, assetIndexForTiers, isQuotaError, assetFreeSpace, planAssetBackground, assetItemBytes, assetBackgroundStop, writeAsset,
     alignmentMusicName, musicAlignmentsOfLog, assetLandOfLog,
     parseAssetPacks, assetPackWorth, assetPackWatch, fetchAssetPack,
     k_AssetIndexAddress, k_AssetCacheFolder, k_AssetTiersAddress, k_AssetPagePhases, k_AssetSmallFile, k_AssetSmallDownloads,

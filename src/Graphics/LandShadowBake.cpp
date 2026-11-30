@@ -389,7 +389,8 @@ std::span<const LandShadowBake::LeafTriangle> LandShadowBake::LeavesOf(entt::id_
 	const auto mesh = meshes.Handle(meshId);
 	const auto& textures = Locator::resources::value().GetTextures();
 	// Every triangle of the nearest detail, not the parts moved by bones nor the physics' own parts, with its texture's
-	// alpha: the model's own skin, or a texture of the pack its models share
+	// alpha: the model's own skin, or a texture of the pack its models share. The bake keeps the leaves of each model, so
+	// it waits for a texture that the web game streams, and does not take its stand-in.
 	for (const auto& submesh : mesh->GetSubMeshes())
 	{
 		const auto flags = submesh->GetFlags();
@@ -403,7 +404,7 @@ std::span<const LandShadowBake::LeafTriangle> LandShadowBake::LeavesOf(entt::id_
 			const auto* mask = mesh->GetSkinAlpha(primitive.skinID);
 			if (mask == nullptr)
 			{
-				if (const auto* shared = textures.Find(primitive.skinID); shared != nullptr)
+				if (const auto* shared = textures.FindWaited(primitive.skinID); shared != nullptr)
 				{
 					mask = shared->GetAlphaMask();
 				}

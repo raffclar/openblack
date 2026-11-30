@@ -24,10 +24,13 @@ trace reads get the phase "later", and the tiers file lists them under the name 
 gets them when the game goes to that land or map. A file that no trace reads has the phase "background": it is not in
 the tiers file.
 
-Only a music bank gets the phase of each block, because the music reads one part of a bank while it plays. The page
-gets each other file whole in its first phase, so that no sample of the dialogue or of the sound effects waits for the
-site when it first plays. A music bank that the game starts with a film comes before the film in its phase, because the
-film plays while its blocks arrive, but the music must be there at the first frame.
+Only a music bank and the mesh pack get the phase of each block. The music reads one part of a bank while it plays. The
+web game reads the index of the mesh pack (Data/AllMeshes.g3d) at the start, and each picture of the pack when it first
+draws it: it draws a stand-in until the picture arrives. Thus the blocks of the first run of reads of the mesh pack (the
+blocks of the index, one after the other) keep their phase, and the other blocks of the pack that a start trace reads
+get the phase land-soon. The page gets each other file whole in its first phase, so that no sample of the dialogue or
+of the sound effects waits for the site when it first plays. A music bank that the game starts with a film comes before
+the film in its phase, because the film plays while its blocks arrive, but the music must be there at the first frame.
 
 The web game streams the raw textures of Data/Textures that are larger than 4096 bytes: it draws a stand-in until each
 texture arrives (src/Resources/StreamedArt.h). A streamed texture that a start trace reads gets the phase land-soon, so
@@ -58,8 +61,10 @@ SOON_PHASE = PHASES.index("land-soon")
 LATER_PHASE = PHASES.index("later")
 TRACE_FORMAT = 1
 TIERS_FORMAT = 1
-# The music banks: the only files that get the phase of each block (the rule of the page, k_AssetHeaderRules)
+# The music banks: files that get the phase of each block (the rule of the page, k_AssetHeaderRules)
 MUSIC_BANK = re.compile(r"^audio/music/.*\.sad$")
+# The mesh pack: the web game reads its index at the start and its pictures later (index_run)
+MESH_PACK = re.compile(r"^data/allmeshes\.g3d$")
 # The films (the rule of the page, k_AssetFilmRules)
 FILM = re.compile(r"\.bik$")
 # The time in milliseconds after the first read of a film in which the first read of a music bank shows that the game
@@ -143,6 +148,18 @@ def block_runs(blocks):
     return runs
 
 
+def index_run(times):
+    """The blocks of the first run of reads of a file. times gives the time of the first read of each block. The run
+    starts at the block that the game reads first, and takes each next block in the order of the first reads while it
+    is the block after the last block of the run."""
+    run = []
+    for block in sorted(times, key=lambda block: (times[block], block)):
+        if run and block != run[-1] + 1:
+            break
+        run.append(block)
+    return set(run)
+
+
 def film_music_times(reads):
     """For each music bank that the game starts with a film, the phase and the time of the first read of the film. The
     music bank and the film have their first reads in the same phase, and the bank comes at most FILM_MUSIC_MS after the
@@ -180,6 +197,15 @@ def make_tiers(start, later, block_size, made_from):
             entry["key"] = min(entry["key"], key)
             blocks = entry["blocks"]
             blocks[read["block"]] = min(blocks.get(read["block"], phase), phase)
+            times = entry.setdefault("times", {})
+            times[read["block"]] = min(times.get(read["block"], (number, read["t"])), (number, read["t"]))
+    # The pictures of the mesh pack come after the start: only the blocks of its index keep their phase
+    for lower, entry in files.items():
+        if MESH_PACK.match(lower) and entry.get("times"):
+            run = index_run(entry["times"])
+            for block, phase in entry["blocks"].items():
+                if block not in run and phase < START_PHASES:
+                    entry["blocks"][block] = SOON_PHASE
     lands = {}
     for number, trace in enumerate(later):
         paths = lands.setdefault(trace["scenario"].lower(), [])
@@ -200,9 +226,10 @@ def make_tiers(start, later, block_size, made_from):
         orders[phase] += 1
         blocks = entry["blocks"]
         count = max(1, math.ceil(entry["size"] / block_size))
-        # A music bank that the start traces read in parts, or in more than one phase, keeps the phase of each block
+        # A music bank or the mesh pack that the start traces read in parts, or in more than one phase, keeps the phase
+        # of each block
         partial = blocks and (len(blocks) < count or any(value != phase for value in blocks.values()))
-        if partial and MUSIC_BANK.match(lower):
+        if partial and (MUSIC_BANK.match(lower) or MESH_PACK.match(lower)):
             tier["blocks"] = block_runs(blocks)
         tiers[lower] = tier
     return {
