@@ -102,6 +102,16 @@ Grid<uint8_t> Mask(int side, auto&& test)
 	return mask;
 }
 
+/// The corners where no path goes before the lakes: the sea and the first shore step above it. The altitude of a corner
+/// is its height rounded, as the paths see it.
+Grid<uint8_t> PathSea(const Grid<float>& heights)
+{
+	return Mask(heights.side, [&heights](size_t i) {
+		return std::floor(std::clamp(heights.values[i], 0.0f, terrain::k_HighestAltitude) + 0.5f) <=
+		       static_cast<float>(k_SeaLevelAltitude + 1);
+	});
+}
+
 /// A mask with 1 for each corner in one of the circles
 Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 {
@@ -125,6 +135,98 @@ Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 		}
 	}
 	return mask;
+}
+
+/// The flat ground of each start and of its town: a circle round the start, and a circle round the start moved by the
+/// place of its town
+Grid<uint8_t> StartGroundMask(int side, std::span<const players::Start> starts, std::span<const players::Start> townOffsets,
+                              float startRadius, float townRadius)
+{
+	std::vector<lakes::Keep> circles;
+	for (size_t i = 0; i < starts.size(); ++i)
+	{
+		circles.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startRadius});
+		circles.push_back({.x = starts[i].x + townOffsets[i].x, .z = starts[i].z + townOffsets[i].z, .radius = townRadius});
+	}
+	return CircleMask(side, circles);
+}
+
+/// True when the paths of a land join the temple and the town of each player, also through the neutral towns. The paths
+/// join the places in the order that FinishLand gives them: the temple and the town of player one, the neutral towns,
+/// and then the town and the temple of each other player.
+[[nodiscard]] bool PathsJoinThePlayers(const GeneratedLand& land)
+{
+	const size_t neutral = land.settlement.neutral.size();
+	const size_t count = 2 + neutral + (2 * land.otherPlayers.size());
+	std::vector<size_t> root(count);
+	std::iota(root.begin(), root.end(), size_t {0});
+	const auto find = [&root](size_t place) {
+		while (root[place] != place)
+		{
+			place = root[place];
+		}
+		return place;
+	};
+	for (const auto& path : land.paths)
+	{
+		if (path.link.from < count && path.link.to < count)
+		{
+			root[find(path.link.from)] = find(path.link.to);
+		}
+	}
+	const auto first = find(0);
+	if (find(1) != first)
+	{
+		return false;
+	}
+	for (size_t place = 2 + neutral; place < count; ++place)
+	{
+		if (find(place) != first)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+/// The ground round a start that a cliff cuts off the land gets a slope back to the land this many corners wider each
+/// time, at most this many times
+constexpr float k_RimWidening = 5.0f;
+constexpr int k_MostRimWidenings = 3;
+
+/// The players whose start or town is not on the largest part of the land, as the paths see the land. The water of the
+/// paths before the lakes divides the land.
+[[nodiscard]] std::vector<size_t> CutOffStarts(const Grid<float>& heights, const HeightCurve& curve,
+                                               const paths::Settings& settings, std::span<const StartArea> starts,
+                                               std::span<const settlement::Site> towns)
+{
+	const Grid<uint8_t> noRivers(heights.side, 0);
+	const auto parts =
+	    paths::Parts({.heights = heights, .curve = curve, .water = PathSea(heights), .rivers = noRivers}, settings);
+	std::vector<size_t> sizes;
+	for (const auto part : parts.values)
+	{
+		if (part >= sizes.size())
+		{
+			sizes.resize(part + 1, 0);
+		}
+		++sizes[part];
+	}
+	if (sizes.size() < 2)
+	{
+		return {};
+	}
+	const auto largest = static_cast<uint32_t>(std::distance(sizes.begin(), std::max_element(sizes.begin() + 1, sizes.end())));
+	const auto partAt = [&parts](float x, float z) { return parts.At(static_cast<int>(x), static_cast<int>(z)); };
+	std::vector<size_t> cut;
+	for (size_t player = 0; player < starts.size(); ++player)
+	{
+		if (partAt(starts[player].x, starts[player].z) != largest || partAt(towns[player].x, towns[player].z) != largest)
+		{
+			cut.push_back(player);
+		}
+	}
+	return cut;
 }
 
 /// How many times the generator makes the shape again to give the coast its length, and how near the length must be
@@ -1197,11 +1299,67 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	// Few faces of the cliffs of the story are near vertical. This stage comes after all the stages that shape the
 	// ground, so that no wall of a massif, a terrace, a river or a hollow is steeper than the limit. The flat ground of
 	// the towns does not change, so that it stays as the search of the towns found it. The top of each temple and the
-	// step at its edge also do not change, so that the cone of a summit near a temple does not cover the top.
-	auto keptFaces = keptGround;
-	keptFaces.insert(keptFaces.end(), templeTops.begin(), templeTops.end());
-	cliffs::LimitFaces(heights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values,
-	                   CircleMask(side, keptFaces).values);
+	// step at its edge also do not change, so that the cone of a summit near a temple does not cover the top. On a land
+	// for more than one player, the flat ground of each start and of its town also stays. Otherwise the cone round a
+	// summit near a start can lift a part of that ground above a cliff, and then no path joins the start to the others.
+	auto facesKept = keptGround;
+	facesKept.insert(facesKept.end(), templeTops.begin(), templeTops.end());
+	if (starts.size() > 1)
+	{
+		for (size_t i = 0; i < starts.size(); ++i)
+		{
+			facesKept.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
+			facesKept.push_back({.x = firstTowns[i].x, .z = firstTowns[i].z, .radius = settings.sites.flatRadius});
+		}
+	}
+	const auto limitFaces = [&](Grid<float> from) {
+		cliffs::LimitFaces(from, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values,
+		                   CircleMask(side, facesKept).values);
+		return from;
+	};
+	auto limited = limitFaces(heights);
+	// On a land for more than one player, the flat ground of a start on a high step can stand above a cliff all round. The
+	// lower ground round such a start, or round its town, then rises to the start over a wider ring before the limit of
+	// the cliff faces. The higher ground, the other flat ground of the towns and the streams do not change. The limit
+	// works on the ground before it each time, because a second limit of a summit cone makes pits in the cone.
+	if (starts.size() > 1)
+	{
+		const auto unchanged = Mask(side, [&, kept = CircleMask(side, keptGround)](size_t i) {
+			return riverCorners.values[i] != 0 || kept.values[i] != 0;
+		});
+		for (int widening = 1; widening <= k_MostRimWidenings; ++widening)
+		{
+			const auto cut = CutOffStarts(limited, land.heightCurve, settings.paths, starts, firstTowns);
+			if (cut.empty())
+			{
+				break;
+			}
+			auto wider = startSettings;
+			wider.blendRadius += k_RimWidening * static_cast<float>(widening);
+			for (const auto player : cut)
+			{
+				FlattenCorners(heights, starts[player], wider, unchanged.values, [&heights](size_t corner, float height) {
+					heights.values[corner] = std::max(heights.values[corner], height);
+				});
+			}
+			limited = limitFaces(heights);
+		}
+	}
+	heights = std::move(limited);
+	// The limit of the cliff faces can build up the ground round a summit near a temple. Thus the ground near each temple
+	// goes down to its limits again.
+	if (starts.size() > 1)
+	{
+		std::vector<players::Start> startPlaces;
+		std::vector<players::Start> templePlaces;
+		for (size_t i = 0; i < starts.size(); ++i)
+		{
+			startPlaces.push_back({.x = starts[i].x, .z = starts[i].z});
+			templePlaces.push_back({.x = templeTops[i].x - starts[i].x, .z = templeTops[i].z - starts[i].z});
+		}
+		players::LowerNearGround(heights, land.heightCurve, startPlaces, templePlaces, startSettings.flatRadius,
+		                         settings.faces.steepestLow, settings.players);
+	}
 	// The flat ground of the starts and the towns and the limit of the cliff faces can close more basins. The basins of a
 	// land stay at the most that a land of the story has before the lakes fill them.
 	static_cast<void>(
@@ -2188,18 +2346,21 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		                        .parts = parts,
 		                        .lakes = lakeCorners,
 		                        .drawnUnits = units,
+		                        .curve = land.heightCurve,
 		                        .templeShare = std::move(templeShare),
 		                        .templeSea = seaTest(from),
 		                        .townPlaces = townPlaces,
 		                        .townFits = startSettings.townFits};
 	};
-	// The ground that a search of the starts sees: the land after the cliff faces and the lakes above the sea, in the
-	// height units that the game draws. The start areas that the search knows are flat in it, and no lake covers a dry
-	// circle. Thus the ground of a start at the search is near the ground of the start on the land at the end.
+	// The ground that a search of the starts sees: the land after the cliff faces and the lakes above the sea, in
+	// altitudes and in the height units that the game draws. The start areas that the search knows are flat in it, and
+	// no lake covers a dry circle. Thus the ground of a start at the search is near the ground of the start on the land
+	// at the end.
 	struct Foreseen
 	{
 		Grid<uint8_t> lakes;
 		Grid<float> units;
+		Grid<float> heights;
 	};
 	const auto foresee = [&](const Grid<float>& from, std::span<const std::pair<StartArea, size_t>> flatten,
 	                         std::span<const lakes::Keep> dry, std::span<const lakes::Keep> flat) {
@@ -2208,7 +2369,17 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		{
 			FlattenStartArea(ahead, area, settingsOf(player), riverCorners.values);
 		}
-		cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
+		// The last limit of the cliff faces keeps the flat ground of each start and of its town. Thus this limit keeps the
+		// dry circles, which are the same ground.
+		if (dry.empty())
+		{
+			cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
+		}
+		else
+		{
+			cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values,
+			                   CircleMask(side, dry).values);
+		}
 		Foreseen foreseen {.lakes = Grid<uint8_t>(side, 0), .units = Grid<float>(side, 0.0f)};
 		for (size_t i = 0; i < ahead.values.size(); ++i)
 		{
@@ -2221,6 +2392,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 				foreseen.lakes.values[corner] = 1;
 			}
 		}
+		foreseen.heights = std::move(ahead);
 		return foreseen;
 	};
 	// The flat ground of a start and of its town is a dry circle for the lakes, and the ground of the start gets no
@@ -2313,8 +2485,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// On a land for more than one player, the search puts whole arrangements of the starts. Player one can take each
 	// start area, because on some lands the best start area has much more flat ground than each other place, and then
 	// no other start can be fair. Each start is on the part of the land of player one, so that a path joins the starts.
-	const auto firstParts =
-	    paths::Parts({.heights = heights, .curve = land.heightCurve, .water = sea, .rivers = noRivers}, settings.paths);
+	// The parts come from the water that the paths see: the sea and the first shore step. A start that joins the land
+	// only along a beach has no path to the other starts.
+	const auto firstParts = paths::Parts(
+	    {.heights = heights, .curve = land.heightCurve, .water = PathSea(heights), .rivers = noRivers}, settings.paths);
 	const auto firstView = foresee(heights, {}, {}, {});
 	// The second search can give the same starts for two arrangements. Thus the list has more arrangements than tries.
 	const uint32_t tries = std::max(settings.players.tries, 1u);
@@ -2334,18 +2508,28 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		    startGround(heights, &firstParts, &firstView.lakes, &firstView.units, shareTest(heights, shareCount)),
 		    settings.players, static_cast<size_t>(mostTries) * k_ArrangementsForEachTry);
 	};
-	// True when each start is on the part of the land of player one after the starts become flat and the cliff faces get
-	// their limit. The flat ground of a start on a high step can stand above a cliff all round, and then no path joins it
-	// to the land.
+	// True when each start and its town are on the part of the land of player one after the starts become flat and the
+	// cliff faces get their limit. The flat ground of a start on a high step can stand above a cliff all round, and then
+	// no path joins it to the land.
 	const auto joinedOn = [&](Grid<float> flatHeights, std::span<const players::Start> starts) {
-		cliffs::LimitFaces(flatHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
+		cliffs::LimitFaces(
+		    flatHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values,
+		    StartGroundMask(side, starts, townOffsets, startSettings.flatRadius, settings.sites.flatRadius).values);
 		const auto parts =
-		    paths::Parts({.heights = flatHeights, .curve = land.heightCurve, .water = sea, .rivers = noRivers}, settings.paths);
-		const auto partAt = [&parts](const players::Start& start) {
-			return parts.At(static_cast<int>(start.x), static_cast<int>(start.z));
-		};
-		return std::ranges::all_of(starts,
-		                           [&](const players::Start& start) { return partAt(start) == partAt(starts.front()); });
+		    paths::Parts({.heights = flatHeights, .curve = land.heightCurve, .water = PathSea(flatHeights), .rivers = noRivers},
+		                 settings.paths);
+		const auto partAt = [&parts](float x, float z) { return parts.At(static_cast<int>(x), static_cast<int>(z)); };
+		const auto first = partAt(starts.front().x, starts.front().z);
+		for (size_t i = 0; i < starts.size(); ++i)
+		{
+			const auto& start = starts[i];
+			const auto& town = townOffsets[i];
+			if (first == 0 || partAt(start.x, start.z) != first || partAt(start.x + town.x, start.z + town.z) != first)
+			{
+				return false;
+			}
+		}
+		return true;
 	};
 	const auto joined = [&](const players::Arrangement& arrangement) {
 		auto flatHeights = heights;
@@ -2449,17 +2633,22 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			tryLand.otherStarts.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
 			FlattenStartArea(tryHeights, tryLand.otherStarts.back(), settingsOf(i), riverCorners.values);
 		}
-		// The generator keeps a try where no path can join a start only when no other try is joined
-		const bool isJoined = joinedOn(tryHeights, starts);
+		// No high mountain stands next to the temple of a player, as on the skirmish lands. Past 250 m the most height
+		// goes up at the gentlest limit of the cliff faces, so that the limit does not build up the lowered ground again.
+		players::LowerNearGround(tryHeights, land.heightCurve, starts, templeOffsets, startSettings.flatRadius,
+		                         settings.faces.steepestLow, settings.players);
 		tryClock.Done(stage);
-		// A try with fewer starts than the kept land, or with no join where the kept land is joined, cannot be better at
-		// the end. Thus the generator does not make the rest of its land.
-		if (kept.has_value() && std::pair {starts.size(), isJoined} < std::pair {keptStarts, keptJoined})
+		// A try with fewer starts than the kept land cannot be better at the end. Thus the generator does not make the rest
+		// of its land.
+		if (kept.has_value() && starts.size() < keptStarts)
 		{
 			otherTries += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
 			return;
 		}
 		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights), finishNoise);
+		// The generator keeps a try where the paths do not join the starts only when no other try is joined. The paths of
+		// the finished land decide, because the stages after the search can still cut a start off the land.
+		const bool isJoined = PathsJoinThePlayers(finished);
 		const auto grounds = FinalGrounds(finished, settings.players);
 		const float off = players::DistanceToRanges(grounds, settings.players);
 		const float margin = off == 0.0f ? players::MarginInRanges(grounds, settings.players) : 0.0f;
@@ -2510,9 +2699,13 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			flatten.emplace_back(
 			    StartArea {.x = arrangement.starts[i].x, .z = arrangement.starts[i].z, .radius = startSettings.flatRadius}, i);
 		}
-		const auto parts =
-		    paths::Parts({.heights = tryHeights, .curve = land.heightCurve, .water = sea, .rivers = noRivers}, settings.paths);
 		const auto view = foresee(tryHeights, flatten, dry, flat);
+		// The parts of the land come from the land after the limit of the cliff faces, as for the join test. Without the
+		// limit, the edge of the flat ground of player one is a cliff. Then no other start is on the part of player one,
+		// and the second search finds no place for the other starts.
+		const auto parts = paths::Parts(
+		    {.heights = view.heights, .curve = land.heightCurve, .water = PathSea(view.heights), .rivers = noRivers},
+		    settings.paths);
 		// When the best arrangement came from the search with the share test, the second search also tests the share, on
 		// the land with the flat start of player one
 		std::optional<TempleShareCount> tryCount;
