@@ -2816,6 +2816,8 @@ openblack_setup_and_add_test(test_object_draw_way graphics/test_object_draw_way.
 openblack_setup_and_add_test(test_temple_pool temple/test_temple_pool.cpp)
 # The mouse events that the debug windows take while the inspector or a scenario drives the pointer
 openblack_setup_and_add_test(test_debug_window_mouse debug/test_debug_window_mouse.cpp)
+# The series of pictures that records the game in motion
+openblack_setup_and_add_test(test_screenshot_series debug/test_screenshot_series.cpp)
 openblack_setup_and_add_test(test_creature_opinion_clock test_creature_opinion_clock.cpp)
 openblack_setup_and_add_test(test_creature_miracle_effects test_creature_miracle_effects.cpp)
 openblack_setup_and_add_test(test_miracle_effect_reach test_miracle_effect_reach.cpp)
