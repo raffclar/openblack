@@ -1149,6 +1149,60 @@ TEST(LandgenGenerator, TheStartAreaIsFlat)
 	}
 }
 
+TEST(LandgenGenerator, TheTempleShareCountsTheLandAfterTheFlatStart)
+{
+	// A slope from the sea to 60 altitude units, with a part under the sea. The count must be the same as a count of
+	// the whole units of the land after the start becomes flat.
+	Grid<float> heights(48, 0.0f);
+	for (int x = 0; x < 48; ++x)
+	{
+		for (int z = 0; z < 48; ++z)
+		{
+			heights.At(x, z) = static_cast<float>(x) * 1.3f + static_cast<float>((x * 7 + z * 3) % 5) * 0.21f;
+		}
+	}
+	Grid<uint8_t> fixed(48, 0);
+	for (int z = 0; z < 48; ++z)
+	{
+		fixed.At(25, z) = 1;
+	}
+	const StartSettings settings {.flatRadius = 6.0f, .blendRadius = 10.0f};
+	const HeightCurve curve {};
+	const TempleShareCount count(heights, curve, 3.0f);
+	const auto countOf = [](const Grid<float>& land, const StartArea& start) {
+		const auto temple = std::floor(land.At(static_cast<int>(start.x), static_cast<int>(start.z)) + 0.5f);
+		float dry = 0.0f;
+		float lower = 0.0f;
+		for (const float height : land.values)
+		{
+			const float units = std::floor(height + 0.5f);
+			if (units > 3.0f)
+			{
+				dry += 1.0f;
+				lower += units < temple ? 1.0f : 0.0f;
+			}
+		}
+		return lower / dry;
+	};
+	for (const float x : {12.0f, 24.0f, 31.0f})
+	{
+		const StartArea start {.x = x, .z = 20.0f, .radius = settings.flatRadius};
+		auto flat = heights;
+		FlattenStartArea(flat, start, settings, fixed.values);
+		EXPECT_FLOAT_EQ(count.ShareAfterFlatten(heights, start, settings, fixed.values), countOf(flat, start)) << x;
+	}
+	// The flat ground of the start is not lower than the temple. Thus the share after the flat start is lower than the
+	// share of the land before it at the same altitude.
+	const StartArea middle {.x = 24.0f, .z = 20.0f, .radius = settings.flatRadius};
+	auto flat = heights;
+	FlattenStartArea(flat, middle, settings);
+	const float level = flat.At(24, 20);
+	const auto before =
+	    static_cast<float>(std::ranges::count_if(heights.values, [level](float h) { return h > 3.0f && h < level; })) /
+	    static_cast<float>(std::ranges::count_if(heights.values, [](float h) { return h > 3.0f; }));
+	EXPECT_LT(count.ShareAfterFlatten(heights, middle, settings), before);
+}
+
 TEST(LandgenGenerator, TheHeightOfAShareCountsOnlyTheDryLand)
 {
 	// Ten corners under the sea and the dry heights 4 to 13: the sea does not count in the share
@@ -1204,8 +1258,8 @@ TEST(LandgenGenerator, TheTempleStandsAtTheShareOfTheTemplesOfTheStory)
 		const auto lower =
 		    std::ranges::count_if(units.values, [middle](uint16_t height) { return height > 3 && height < middle; });
 		const auto share = static_cast<float>(lower) / static_cast<float>(dry);
-		EXPECT_GE(share, start.storyTemple.share.least - 0.06f) << seed;
-		EXPECT_LE(share, start.storyTemple.share.most + 0.06f) << seed;
+		EXPECT_GE(share, start.storyTemple.share.least - 0.05f) << seed;
+		EXPECT_LE(share, start.storyTemple.share.most + 0.05f) << seed;
 	}
 }
 
