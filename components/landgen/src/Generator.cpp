@@ -1614,7 +1614,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	                .sea = seaOf(eachTemple),
 	                .share = eachTemple.share},
 	    TempleBand {.altitudes = std::pair {std::nextafter(terrain::k_SeaLevel, k_TopAltitude), k_TopAltitude},
-	                .sea = seaOf(eachTemple)}};
+	                .sea = seaOf(eachTemple),
+	                .share = std::nullopt}};
 	const auto useBand = [&startSettings](const TempleBand& band) {
 		std::tie(startSettings.lowest, startSettings.highest) = band.altitudes;
 		std::tie(startSettings.nearestSea, startSettings.farthestSea) = band.sea;
