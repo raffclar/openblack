@@ -2284,6 +2284,10 @@ if (NODE_EXECUTABLE)
            COMMAND ${NODE_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/web_launcher_cloud.test.js
   )
+  add_test(NAME test_web_launcher_drop
+           COMMAND ${NODE_EXECUTABLE}
+                   ${CMAKE_CURRENT_SOURCE_DIR}/web_launcher_drop.test.js
+  )
   add_test(NAME test_web_frame_clock_worker
            COMMAND ${NODE_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/web_frame_clock_worker.test.js

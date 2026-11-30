@@ -3,7 +3,7 @@
 // The page sends nothing to a server. It gets the game data in one of these ways:
 // - the game files of the site (launcher-assets.js), for an account with the mark for them, with no folder picker,
 // - the folder picker (Chrome, Edge), which reads the install in place and keeps the choice of the folder,
-// - a file input or a dropped folder (all browsers), which give local File objects,
+// - a file input or a dropped folder (all browsers, launcher-drop.js), which give local File objects,
 // - an optional copy in the private storage of the site (OPFS), for browsers that cannot keep the choice of a folder.
 'use strict';
 
@@ -409,27 +409,6 @@ function readFileList(files) {
     }
   }
   return entries;
-}
-
-/** The files of a dropped folder, with their paths relative to the folder. */
-async function readDroppedFolder(folder, prefix = '', entries = []) {
-  const reader = folder.createReader();
-  for (;;) {
-    const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
-    if (batch.length === 0) {
-      return entries;
-    }
-    for (const child of batch) {
-      const path = prefix + child.name;
-      if (child.isDirectory) {
-        if (prefix !== '' || k_GameFolders.has(child.name.toLowerCase())) {
-          await readDroppedFolder(child, path + '/', entries);
-        }
-      } else if (isGameFile(path)) {
-        entries.push({ path, file: await new Promise((resolve, reject) => child.file(resolve, reject)) });
-      }
-    }
-  }
 }
 
 // ------------------------------------------------------------------------------------------------ kept choices
@@ -1616,23 +1595,16 @@ async function main() {
     choose(readFileList(event.target.files), 'the file dialog'));
 
   const drop = element('drop-zone');
-  drop.addEventListener('dragover', (event) => {
-    event.preventDefault();
-    drop.classList.add('active');
-  });
-  drop.addEventListener('dragleave', () => drop.classList.remove('active'));
-  drop.addEventListener('drop', async (event) => {
-    event.preventDefault();
-    drop.classList.remove('active');
-    // Get the folders before the first wait: the list of dropped items is empty after the event
-    const folders = [...event.dataTransfer.items]
-      .map((item) => item.webkitGetAsEntry && item.webkitGetAsEntry())
-      .filter((entry) => entry && entry.isDirectory);
-    const entries = [];
-    for (const folder of folders) {
-      await readDroppedFolder(folder, '', entries);
+  listenForDrops(globalThis, drop, async (dropped) => {
+    if (dropped.length === 0) {
+      showMessage('The page cannot read the drop', 'Drop the Black & White folder, or the folders of the install.');
+      return;
     }
-    await choose(entries, 'the dropped folder');
+    try {
+      await choose(await readDroppedEntries(dropped, isGameFile, k_GameFolders), 'the dropped folder');
+    } catch (error) {
+      showMessage('The page cannot read the dropped folder', String(error));
+    }
   });
 
   showCrashReports('Crash reports', 'The browser keeps these crash reports of earlier games.');
