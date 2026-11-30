@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <queue>
@@ -1470,6 +1471,173 @@ void terrain::EdgeTheSea(Grid<float>& heights, float seaFloor)
 			height = touchesLand ? seaFloor : 0.0f;
 		}
 	}
+}
+
+namespace
+{
+/// The water bodies of a height field: the body of each corner (0 for land), and if each body touches the map edge
+struct WaterBodies
+{
+	std::vector<uint32_t> body;
+	std::vector<uint8_t> atEdge;
+	std::vector<uint8_t> inMask;
+};
+
+WaterBodies FindWaterBodies(const Grid<float>& heights, std::span<const uint8_t> mask, float landFrom)
+{
+	WaterBodies bodies {.body = std::vector<uint32_t>(heights.values.size(), 0), .atEdge = {0}, .inMask = {0}};
+	std::vector<size_t> open;
+	for (size_t start = 0; start < heights.values.size(); ++start)
+	{
+		if (bodies.body[start] != 0 || heights.values[start] >= landFrom)
+		{
+			continue;
+		}
+		const auto id = static_cast<uint32_t>(bodies.atEdge.size());
+		bodies.atEdge.push_back(0);
+		bodies.inMask.push_back(0);
+		bodies.body[start] = id;
+		open.assign(1, start);
+		while (!open.empty())
+		{
+			const size_t here = open.back();
+			open.pop_back();
+			if (mask[here] != 0)
+			{
+				bodies.inMask[id] = 1;
+			}
+			for (size_t i = 0; i < 4; ++i)
+			{
+				const int nx = heights.XOf(here) + k_Neighbours[i].dx;
+				const int nz = heights.ZOf(here) + k_Neighbours[i].dz;
+				if (!heights.Contains(nx, nz))
+				{
+					bodies.atEdge[id] = 1;
+					continue;
+				}
+				const size_t next = heights.Index(nx, nz);
+				if (bodies.body[next] == 0 && heights.values[next] < landFrom)
+				{
+					bodies.body[next] = id;
+					open.push_back(next);
+				}
+			}
+		}
+	}
+	return bodies;
+}
+
+/// The lowest way from a closed body of water to the open sea: the corners of the land along it, from the sea to the
+/// body, and the height of its highest corner. Of the ways with the same highest corner, it is the shortest.
+struct Pass
+{
+	float height {std::numeric_limits<float>::infinity()};
+	std::vector<size_t> land;
+};
+
+Pass FindPass(const Grid<float>& heights, const WaterBodies& bodies, uint32_t id, float landFrom)
+{
+	struct Reach
+	{
+		float height;
+		uint32_t length;
+		size_t corner;
+		bool operator>(const Reach& other) const
+		{
+			return height != other.height ? height > other.height : length > other.length;
+		}
+	};
+	constexpr auto k_None = std::numeric_limits<size_t>::max();
+	std::vector<float> best(heights.values.size(), std::numeric_limits<float>::infinity());
+	std::vector<uint32_t> length(heights.values.size(), std::numeric_limits<uint32_t>::max());
+	std::vector<size_t> from(heights.values.size(), k_None);
+	std::priority_queue<Reach, std::vector<Reach>, std::greater<>> queue;
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		if (bodies.body[i] == id)
+		{
+			best[i] = heights.values[i];
+			length[i] = 0;
+			queue.push({.height = heights.values[i], .length = 0, .corner = i});
+		}
+	}
+	while (!queue.empty())
+	{
+		const auto step = queue.top();
+		queue.pop();
+		if (step.height > best[step.corner] || (step.height == best[step.corner] && step.length > length[step.corner]))
+		{
+			continue;
+		}
+		const auto other = bodies.body[step.corner];
+		if (other != 0 && bodies.atEdge[other] != 0)
+		{
+			Pass pass {.height = step.height};
+			for (auto corner = from[step.corner]; corner != k_None && bodies.body[corner] != id; corner = from[corner])
+			{
+				if (heights.values[corner] >= landFrom)
+				{
+					pass.land.push_back(corner);
+				}
+			}
+			return pass;
+		}
+		for (size_t i = 0; i < 4; ++i)
+		{
+			const int nx = heights.XOf(step.corner) + k_Neighbours[i].dx;
+			const int nz = heights.ZOf(step.corner) + k_Neighbours[i].dz;
+			if (!heights.Contains(nx, nz))
+			{
+				continue;
+			}
+			const size_t next = heights.Index(nx, nz);
+			const float height = std::max(step.height, heights.values[next]);
+			const uint32_t steps = step.length + 1;
+			if (height < best[next] || (height == best[next] && steps < length[next]))
+			{
+				best[next] = height;
+				length[next] = steps;
+				from[next] = step.corner;
+				queue.push({.height = height, .length = steps, .corner = next});
+			}
+		}
+	}
+	return {};
+}
+} // namespace
+
+terrain::ClosedWaterChange terrain::OpenOrDryClosedWater(Grid<float>& heights, std::span<const uint8_t> mask, float landFrom,
+                                                         float seaFloor)
+{
+	const auto bodies = FindWaterBodies(heights, mask, landFrom);
+	ClosedWaterChange change;
+	for (uint32_t id = 1; id < bodies.atEdge.size(); ++id)
+	{
+		if (bodies.atEdge[id] != 0 || bodies.inMask[id] == 0)
+		{
+			continue;
+		}
+		const auto pass = FindPass(heights, bodies, id, landFrom);
+		if (pass.height <= k_ShoreSteps.back())
+		{
+			// A bar of the shore closes the water: a channel at the sea floor opens it to the sea again
+			for (const auto corner : pass.land)
+			{
+				heights.values[corner] = seaFloor;
+			}
+			change.opened += pass.land.size();
+			continue;
+		}
+		for (size_t i = 0; i < heights.values.size(); ++i)
+		{
+			if (bodies.body[i] == id)
+			{
+				heights.values[i] = k_ShoreSteps.front();
+				++change.dried;
+			}
+		}
+	}
+	return change;
 }
 
 Grid<float> terrain::Slopes(const Grid<float>& heights)
