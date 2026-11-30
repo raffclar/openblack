@@ -60,9 +60,9 @@ GIT_BASH = "C:/Program Files/Git/bin/bash.exe"
 DEFAULT_TARS = "E:/openblack/scratch/live-deploy-4/out"
 DEFAULT_WORK = "E:/openblack/scratch/deploy-gate"
 SERVER_IMAGE = "catthehacker/ubuntu:act-24.04"
-# The address of the error reports for the test games: a closed port of the loopback, so that no report of a test
-# reaches the live Sentry project (net_check.py uses the same address for the server in the container)
-NO_REPORTS_DSN = "http://test@127.0.0.1:9/0"
+# The SENTRY_DSN value that stops all the error reports of the test games, so that no report of a test reaches the live
+# Sentry project (net_check.py uses the same value for the server in the container)
+NO_REPORTS_DSN = "off"
 GAME_FOLDER = "C:/projects/black"
 NET_LAND = "Online Maps/mpm_2p_1.map"
 NET_TURNS = 300
@@ -339,7 +339,7 @@ def server_gate(tar, work, given_bin, image):
          and os.path.exists(os.path.join(folder, "crashpad_handler")), f"version {version}")
     if not version:
         return None
-    # The shipping server has the address of the live error reports: the test address keeps every report here
+    # The shipping server has the address of the live error reports: the value "off" stops every report
     probe = subprocess.run(["docker", "run", "--rm", "--pull=never", "-e", f"SENTRY_DSN={NO_REPORTS_DSN}",
                             "-v", f"{folder}:/srv:ro", image,
                             "/srv/openblack-server", "--version"], capture_output=True, text=True, timeout=300)

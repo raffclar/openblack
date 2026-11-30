@@ -149,7 +149,7 @@ The project also has:
 | `OPENBLACK_USE_VCPKG` | on with Visual Studio, else off (the vcpkg presets set it) | Get the dependencies with the vcpkg submodule. |
 | `OPENBLACK_DEVELOPER_TOOLS` | on | The debug windows, the editor, the inspector, the test scenarios and the debug keys. The shipping presets set it off. |
 | `OPENBLACK_INSPECTOR` | on, but off in Release, Android and web builds | The debug inspector: a local server (`--inspect-port`) that tools use to query and control the game. |
-| `OPENBLACK_SENTRY` | on, but off on Android and iOS | Send error and crash reports to Sentry. The game sends them only when the player turns on the option. `OPENBLACK_SENTRY_DSN` gives the DSN; keep it out of the repository. |
+| `OPENBLACK_SENTRY` | on, but off on Android and iOS | Send error and crash reports to Sentry. The game sends them only when the player turns on the option. `OPENBLACK_SENTRY_DSN` gives the DSN; keep it out of the repository. On the desktop and the server, the `SENTRY_DSN` environment variable comes first; its value `off` stops all the reports. |
 | `OPENBLACK_BINK_DECODER` | on | Play the Bink videos of the game. |
 | `OPENBLACK_WEB_DEBUG_INFO` | off | Web build: write the debug information to a separate file. |
 | `OPENBLACK_SANITIZE` | empty | Build with sanitizers, for example `address,undefined`. |
