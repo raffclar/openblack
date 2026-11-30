@@ -272,3 +272,69 @@ TEST(LandgenLakeShore, TheShoreStepsKeepTheGroundOfThePlacesToKeep)
 	EXPECT_FLOAT_EQ(fake.altitudes.At(21, 17), 60.0f);
 	EXPECT_FLOAT_EQ(fake.altitudes.At(23, 15), 60.2f);
 }
+
+TEST(LandgenLakeShore, NoLakeGivesNoEdgeOfTheBed)
+{
+	Fake fake(60.0f);
+	const auto raised = lakeshore::EdgeTheBeds(fake.altitudes, {}, {});
+	EXPECT_TRUE(raised.empty());
+	EXPECT_FLOAT_EQ(fake.altitudes.At(10, 10), 60.0f);
+}
+
+TEST(LandgenLakeShore, TheWaterNextToTheLandIsOneStepUnderTheShore)
+{
+	// A lake at 59.75 with its shore at 60, in a deep bed
+	Fake fake(60.0f);
+	std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 59.75f)};
+	for (const auto corner : lakes.front().corners)
+	{
+		fake.altitudes.values[corner] = 40.0f;
+	}
+	const auto raised = lakeshore::EdgeTheBeds(fake.altitudes, lakes, {.freeboard = 0.25f});
+	// The 20 corners round the square of 6 by 6 corners touch the land
+	EXPECT_EQ(raised.size(), 20u);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(15, 17), 59.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(20, 20), 59.0f);
+	// The water farther out and the land do not change
+	EXPECT_FLOAT_EQ(fake.altitudes.At(16, 17), 40.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(19, 19), 40.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(21, 17), 60.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(14, 14), 60.0f);
+}
+
+TEST(LandgenLakeShore, AHigherCornerOfTheBedDoesNotChange)
+{
+	Fake fake(60.0f);
+	std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 59.75f)};
+	fake.altitudes.At(15, 17) = 59.5f;
+	const auto raised = lakeshore::EdgeTheBeds(fake.altitudes, lakes, {.freeboard = 0.25f});
+	EXPECT_EQ(raised.size(), 19u);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(15, 17), 59.5f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(15, 18), 59.0f);
+}
+
+TEST(LandgenLakeShore, TheShoreOfALakeIsNotItsWater)
+{
+	// A small island of shore in the middle of the lake: the water round it touches it
+	Fake fake(60.0f);
+	std::vector<lakes::Lake> lakes {SquareLake(fake, 10, 24, 59.75f)};
+	fake.altitudes.At(17, 17) = 60.0f;
+	const auto raised = lakeshore::EdgeTheBeds(fake.altitudes, lakes, {.freeboard = 0.25f});
+	EXPECT_FLOAT_EQ(fake.altitudes.At(17, 17), 60.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(16, 16), 59.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(18, 17), 59.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(15, 17), 58.75f);
+	// The 56 corners of the outer ring and the 8 corners round the island
+	EXPECT_EQ(raised.size(), 64u);
+}
+
+TEST(LandgenLakeShore, TheEdgeOfTheBedStaysUnderTheLevel)
+{
+	// With a high freeboard, the step under the shore is over the level, so the edge stops at the level
+	Fake fake(62.0f);
+	std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 59.75f)};
+	const auto raised = lakeshore::EdgeTheBeds(fake.altitudes, lakes, {.freeboard = 2.0f, .edgeBelow = 1.0f});
+	EXPECT_EQ(raised.size(), 20u);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(15, 17), 59.75f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(17, 17), 58.75f);
+}

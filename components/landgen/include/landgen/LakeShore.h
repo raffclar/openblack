@@ -69,6 +69,10 @@ struct StepSettings
 	/// the steepest such face round the lakes of the eight vanilla lands (139 altitude units, 9.3 m for each metre, on the
 	/// land for two gods). Zero or less gives no limit.
 	float steepest {139.0f};
+	/// The water next to the land is this far under the shore, in height units. On the eight vanilla lands, each corner
+	/// of water next to the land (round the sea and round each lake) is one altitude under the first shore step, and the
+	/// water farther out is two altitudes under it.
+	float edgeBelow {1.0f};
 };
 
 /// Gives each lake the shore steps of the sea, measured from the shore of the lake. The rule lowers the ground near the
@@ -83,4 +87,11 @@ struct StepSettings
 /// The result is the list of the corners that went down.
 [[nodiscard]] std::vector<uint32_t> ShoreSteps(Grid<float>& heights, std::span<const lakes::Lake> lakes,
                                                std::span<const lakes::Keep> keep, const StepSettings& settings);
+
+/// Gives the bed of each lake the edge of the sea bed. A corner of water (at or under the level of its lake) that
+/// touches a corner that is not water of that lake (one of its eight neighbours) goes up to edgeBelow under the shore,
+/// but never over the level. Thus the ground next to the water is not steep, as round the sea. A corner of water that is
+/// higher than that does not change. The result is the list of the corners that went up.
+[[nodiscard]] std::vector<uint32_t> EdgeTheBeds(Grid<float>& heights, std::span<const lakes::Lake> lakes,
+                                                const StepSettings& settings);
 } // namespace openblack::landgen::lakeshore
