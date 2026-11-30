@@ -14,9 +14,12 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
+#include "landgen/CornerCache.h"
 #include "landgen/Grid.h"
+#include "landgen/Random.h"
 
 /// The shape of the land: the first heights and the erosion that wears them. Heights are in the altitude units of a
 /// landscape (0.67 m each), with the sea bed below 0. The corners are 10 m apart.
@@ -110,6 +113,48 @@ struct OutlineCoast
 /// length of the outline coast. Hollows in the low land below the hollow ground hold the lakes.
 [[nodiscard]] Grid<float> BaseHeights(int side, uint64_t seed, const BaseSettings& settings);
 
+/// The first heights of one seed, as BaseHeights gives them, for more than one outline coast. The parts of each corner
+/// that do not change with the depth of the bays are made one time. The coast of each depth that the outline tried is
+/// kept. Thus a different outline coast only cuts the bays again.
+class BaseShape
+{
+public:
+	/// The settings give all the values except the outline coast
+	BaseShape(int side, uint64_t seed, const BaseSettings& settings);
+
+	/// The first heights for the outline coast of the settings. All the other values of the settings must be the values
+	/// that the shape got when it was made.
+	[[nodiscard]] Grid<float> Heights(const BaseSettings& settings);
+
+	/// The parts of the first height of a corner that do not change with the depth of the bays
+	struct Corner
+	{
+		/// The land value of the outline before the bays, above 0 on the land
+		float land;
+		/// The cut of the bays at the depth of 1, 0 or less
+		float cove;
+		/// From 0 at the edge of the map to 1 inside the sea margin
+		float edge;
+		/// The noise of the hills, from -1 to 1
+		float hill;
+		/// The height of the mountain ranges as a part of the mountain height
+		float mountain;
+	};
+
+private:
+	/// The coast of the outline at a depth of the bays
+	[[nodiscard]] float CoastAt(float depth, const BaseSettings& settings);
+
+	int _side;
+	uint64_t _seed;
+	std::vector<Corner> _corners;
+	/// The random numbers after the mountain ranges, which the hollows use
+	Random _random;
+	/// The depths of the bays that the outline tried, and the coast of each
+	std::vector<std::pair<float, float>> _coasts;
+	Grid<uint8_t> _dry;
+};
+
 struct HydraulicSettings
 {
 	/// How many drops of rain fall, each at a random corner
@@ -197,8 +242,20 @@ struct TerraceSettings
 /// edge). The edge noise moves each corner up or down before the step is found. A corner that is higher or lower than
 /// its four neighbours along the axes takes the nearest step of the neighbours, so that no step holds one corner only.
 /// A corner that has a value in the highest edge span is on no step whose edge is above that altitude.
+/// A cache of the edge noise lets a second call on new heights of the same seed and settings use the noise again.
 [[nodiscard]] Grid<uint8_t> TerraceSteps(const Grid<float>& heights, std::span<const float> levels, uint64_t seed,
-                                         const TerraceSettings& settings, std::span<const float> highestEdge = {});
+                                         const TerraceSettings& settings, std::span<const float> highestEdge = {},
+                                         CornerCache* edgeNoise = nullptr);
+
+/// The noise of the terraces at each corner. A second call of Terrace on new heights of the same seed and settings
+/// uses it again.
+struct TerraceNoise
+{
+	/// The change of the height by the edge noise
+	CornerCache edges;
+	/// The rise of a cliff for each corner of its width
+	CornerCache cliffRises;
+};
 
 /// Cuts the land above the first edge into flat terraces with sharp cliffs between them, as on the lands of the story.
 /// Each terrace keeps a part of the shape of its ground. The cliff is on the low side of an edge: the ground rises to the
@@ -206,7 +263,7 @@ struct TerraceSettings
 /// corner of a cliff, so that the erosion after this stage can keep the cliffs.
 /// The highest edge span limits the steps as TerraceSteps does.
 [[nodiscard]] Grid<uint8_t> Terrace(Grid<float>& heights, uint64_t seed, const TerraceSettings& settings,
-                                    std::span<const float> highestEdge = {});
+                                    std::span<const float> highestEdge = {}, TerraceNoise* cache = nullptr);
 
 struct MassifSettings
 {
@@ -317,7 +374,17 @@ struct RollSettings
 
 /// Makes the ground roll: noise of short waves moves the land up and down, more on the rough parts and on the high
 /// ground. The shore and the sea do not change. A flood from the sea then fills the pits that the noise makes.
-void RollGround(Grid<float>& heights, uint64_t seed, const RollSettings& settings);
+/// The noise of the rolling ground at each corner. A second call of RollGround on new heights of the same seed and
+/// settings uses it again.
+struct RollNoise
+{
+	/// The largest change of the ground, from the calm and rough parts
+	CornerCache amounts;
+	/// The noise of the waves, from -1 to 1
+	CornerCache shapes;
+};
+
+void RollGround(Grid<float>& heights, uint64_t seed, const RollSettings& settings, RollNoise* cache = nullptr);
 
 /// The altitudes of the first corners from the water, at distances 1 to 4, as on all the lands of the story. The game
 /// draws the first three at the sea level, and the fourth is the first ground above the water.

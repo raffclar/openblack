@@ -1267,3 +1267,66 @@ TEST(LandgenShore, AClosedWaterNearASeaCliffOpensOverALowBarOrBecomesDry)
 	EXPECT_EQ(heights.At(9, 17), 1.0f);
 	EXPECT_EQ(heights.At(1, 1), 0.0f);
 }
+
+TEST(LandgenTerrain, ACornerCacheMakesEachValueOneTime)
+{
+	CornerCache cache;
+	cache.Fit(4);
+	int made = 0;
+	const auto make = [&made] {
+		++made;
+		return 2.5f;
+	};
+	EXPECT_EQ(cache.Get(1, make), 2.5f);
+	EXPECT_EQ(cache.Get(1, [] { return 9.0f; }), 2.5f);
+	EXPECT_EQ(made, 1);
+	// The same count of corners keeps the values, and a different count makes the cache empty
+	cache.Fit(4);
+	EXPECT_EQ(cache.Get(1, [] { return 9.0f; }), 2.5f);
+	cache.Fit(9);
+	EXPECT_EQ(cache.Get(1, [] { return 9.0f; }), 9.0f);
+}
+
+TEST(LandgenTerrain, ABaseShapeGivesTheBaseHeightsOfEachOutlineCoast)
+{
+	// The tries of the coast use one shape for more than one outline coast. Each gives the heights that BaseHeights gives.
+	constexpr int k_Side = 97;
+	terrain::BaseSettings settings;
+	settings.seaMargin = 10;
+	settings.hollowRadius = 4.0f;
+	terrain::BaseShape shape(k_Side, 5, settings);
+	for (const float outline : {4.0f, 7.5f, 5.2f, 4.0f})
+	{
+		settings.outlineCoast = outline;
+		EXPECT_EQ(shape.Heights(settings).values, terrain::BaseHeights(k_Side, 5, settings).values) << outline;
+	}
+}
+
+TEST(LandgenTerrain, TheNoiseCachesOfTheTerracesAndTheRollingGroundGiveTheSameGround)
+{
+	// The second call on other heights uses the noise of the first call, and gives the ground of a call with no cache
+	constexpr int k_Side = 80;
+	const auto first = MakeGrid(k_Side, [](int x, int z) {
+		const int edge = std::min({x, z, k_Side - 1 - x, k_Side - 1 - z});
+		return edge < 5 ? -5.0f : 20.0f + static_cast<float>(x + z);
+	});
+	const auto second = MakeGrid(k_Side, [](int x, int z) {
+		const int edge = std::min({x, z, k_Side - 1 - x, k_Side - 1 - z});
+		return edge < 8 ? -5.0f : 30.0f + static_cast<float>((2 * x) - z);
+	});
+	const terrain::TerraceSettings terraces;
+	const terrain::RollSettings roll;
+	terrain::TerraceNoise terraceNoise;
+	terrain::RollNoise rollNoise;
+	for (const auto& heights : {first, second})
+	{
+		auto cached = heights;
+		auto plain = heights;
+		const auto cachedCliffs = terrain::Terrace(cached, 7, terraces, {}, &terraceNoise);
+		const auto plainCliffs = terrain::Terrace(plain, 7, terraces);
+		EXPECT_EQ(cachedCliffs.values, plainCliffs.values);
+		terrain::RollGround(cached, 7, roll, &rollNoise);
+		terrain::RollGround(plain, 7, roll);
+		EXPECT_EQ(cached.values, plain.values);
+	}
+}
