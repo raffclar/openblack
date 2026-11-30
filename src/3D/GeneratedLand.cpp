@@ -125,9 +125,21 @@ struct TownStart
 	int food;
 	int wood;
 };
-/// The player's town has the start values that the user chose. The food and wood are the values of the player's first
-/// town in the land script of Land 1.
-constexpr TownStart k_PlayerStart {.belief = 1.0f, .food = 20000, .wood = 30000};
+/// The start values of the town of each player, player one first. Each value comes from the skirmish land with the same
+/// count of players: Two Gods, Three Gods or Four Gods. A land with only the player takes the values of player one on
+/// Two Gods, the skirmish land with the fewest players.
+using PlayerStarts = std::array<TownStart, landgen::players::k_MostPlayers>;
+constexpr std::array<PlayerStarts, landgen::players::k_MostPlayers> k_PlayerStarts {{
+    {{{.belief = 1.0f, .food = 8000, .wood = 3000}}},
+    {{{.belief = 1.0f, .food = 8000, .wood = 3000}, {.belief = 1.0f, .food = 8000, .wood = 3000}}},
+    {{{.belief = 1.5f, .food = 3838, .wood = 3838},
+      {.belief = 1.5f, .food = 4040, .wood = 3232},
+      {.belief = 1.5f, .food = 3636, .wood = 3838}}},
+    {{{.belief = 1.0f, .food = 500, .wood = 500},
+      {.belief = 1.0f, .food = 500, .wood = 500},
+      {.belief = 1.0f, .food = 500, .wood = 500},
+      {.belief = 1.0f, .food = 500, .wood = 500}}},
+}};
 /// A neutral town has the start values of the neutral towns on the skirmish lands
 constexpr TownStart k_NeutralStart {.belief = 0.5f, .food = 500, .wood = 500};
 /// The full size of a building, in thousandths
@@ -501,12 +513,13 @@ std::string generated_land::SettlementScript(const landgen::settlement::Plan& pl
 			line(fmt::format("CREATE_TOWN_FISH_FARM({}, {}, 0)", number, Place(farm.x, farm.z)));
 		}
 	};
-	// The town, the temple and the worship site of a player. Each player gets the start values of player one, as on the
-	// skirmish lands.
-	const auto start = [&line, &town](const landgen::settlement::Plan& entry, size_t owner) {
+	// The town, the temple and the worship site of a player. Each player gets the start values of the same player on the
+	// skirmish land with the same count of players.
+	const auto& starts = k_PlayerStarts.at(others);
+	const auto start = [&line, &town, &starts](const landgen::settlement::Plan& entry, size_t owner) {
 		const auto number = k_Town + static_cast<int>(owner);
 		const auto player = k_PlayerNames.at(owner);
-		town(entry.town, number, player, k_PlayerStart, owner);
+		town(entry.town, number, player, starts.at(owner), owner);
 		line(fmt::format(R"(CREATE_CITADEL({}, 0, "{}", {}, {}))", Place(entry.citadelX, entry.citadelZ), player,
 		                 entry.citadelRotation, k_FullSize));
 		// The worship site goes to the place of its tribe round the temple, whatever place the line gives
