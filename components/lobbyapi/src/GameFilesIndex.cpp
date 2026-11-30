@@ -200,6 +200,29 @@ std::vector<const GameFile*> PlanGameFiles(const GameFilesIndex& index, const Ga
 	return plan;
 }
 
+std::vector<const GameFilePack*> PlanGameFilePacks(const GameFilesIndex& index, uint64_t mostBytes,
+                                                   const std::function<bool(std::string_view sha256)>& wanted)
+{
+	std::vector<const GameFilePack*> plan;
+	for (const auto& pack : index.packs)
+	{
+		uint64_t wantedBytes = 0;
+		for (const auto& member : pack.members)
+		{
+			if (wanted(member.sha256))
+			{
+				wantedBytes += member.size;
+			}
+		}
+		if (pack.size <= mostBytes && wantedBytes > 0 &&
+		    static_cast<double>(wantedBytes) >= static_cast<double>(pack.size) * k_GameFilePackShare)
+		{
+			plan.push_back(&pack);
+		}
+	}
+	return plan;
+}
+
 std::string ToJson(const GameFilesRecord& record)
 {
 	Json files = Json::object();
