@@ -76,6 +76,7 @@ void AddTown(Hasher& hasher, const settlement::Town& town)
 		hasher.Add(building.z);
 		hasher.Add(building.rotation);
 		hasher.Add(building.planned);
+		hasher.Add(building.wood);
 	}
 	hasher.Count(town.villagers.size());
 	for (const auto& person : town.villagers)

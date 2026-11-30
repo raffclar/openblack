@@ -1380,12 +1380,15 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	});
 	const auto rivers = Mask(side, [&riverDistance](size_t i) { return riverDistance.values[i] <= 1.5f; });
 
-	// The temple and the town on the start area, and the neutral towns
-	land.settlement = settlement::Make(land.start.x, land.start.z, keepClear, seed, settings.settlement, townGrounds.front());
+	// The temple and the town on the start area, and the neutral towns. The town of each player has the houses and the
+	// people of the same player on the skirmish land with the same count of players.
+	land.settlement = settlement::Make(land.start.x, land.start.z, keepClear, seed, settings.settlement,
+	                                   settlement::SkirmishTown(starts.size(), 0), townGrounds.front());
 	for (size_t player = 1; player < starts.size(); ++player)
 	{
 		land.otherPlayers.push_back(settlement::Make(starts[player].x, starts[player].z, keepClear, playerSeeds[player],
-		                                             settings.settlement, townGrounds[player]));
+		                                             settings.settlement, settlement::SkirmishTown(starts.size(), player),
+		                                             townGrounds[player]));
 	}
 	const auto tribes = settlement::TribesOf(land.settlement.town.tribe, seed, settings.sites);
 	const auto townTribes = settlement::TribesOfTowns(tribes, sites.size(), seed);

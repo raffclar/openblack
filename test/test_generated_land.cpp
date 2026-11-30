@@ -260,6 +260,34 @@ TEST(GeneratedLand, TheTownIsTheLinesOfALandScript)
 	EXPECT_NE(script.find(R"(CREATE_WORSHIP_SITE("100.00,200.00", 0, "PLAYER_ONE", "NORSE", 0, 1000))"), std::string::npos);
 }
 
+TEST(GeneratedLand, TheTownWritesEachKindOfVillagerAndTheWoodOfTheWorkshop)
+{
+	using landgen::settlement::Building;
+	using landgen::settlement::Villager;
+	landgen::settlement::Plan plan;
+	plan.town.tribe = landgen::settlement::Tribe::Celtic;
+	plan.town.x = 195.0f;
+	plan.town.z = 200.0f;
+	plan.town.buildings = {{.building = Building::TownCentre, .x = 195.0f, .z = 200.0f, .rotation = 10},
+	                       {.building = Building::Workshop, .x = 261.0f, .z = 222.0f, .rotation = 40, .wood = 12750}};
+	const std::array kinds {Villager::Forester, Villager::Housewife, Villager::Farmer, Villager::Fisherman,
+	                        Villager::Shepherd, Villager::Leader,    Villager::Trader};
+	for (const auto kind : kinds)
+	{
+		plan.town.villagers.push_back({.kind = kind, .x = 218.0f, .z = 201.0f, .age = 21});
+	}
+	const auto script = generated_land::SettlementScript(plan);
+	ASSERT_FALSE(lhscriptx::Script::Read(script).error.has_value());
+	// The workshop of player one on Four Gods holds 12750 wood at the start
+	EXPECT_NE(script.find(R"(CREATE_ABODE(0, "261.00,222.00", "CELTIC_ABODE_WORKSHOP", 40, 1000, 0, 12750))"),
+	          std::string::npos);
+	for (const auto* name : {"FORESTER", "HOUSEWIFE", "FARMER", "FISHERMAN", "SHEPHERD", "LEADER", "TRADER"})
+	{
+		const auto line = std::string(R"(CREATE_TOWN_VILLAGER(0, "218.00,201.00", "CELTIC_)") + name + R"(", 21))";
+		EXPECT_NE(script.find(line), std::string::npos) << name;
+	}
+}
+
 TEST(GeneratedLand, EachTribeHasItsNameOfTheGame)
 {
 	EXPECT_EQ(generated_land::TribeName(landgen::settlement::Tribe::Celtic), "CELTIC");

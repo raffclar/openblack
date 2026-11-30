@@ -58,6 +58,11 @@ struct Slot
 constexpr std::array<Slot, 9> k_Slots {
     {{-2, 0}, {-1, 0}, {1, 0}, {2, 0}, {-2, 1}, {-1, 1}, {0, 1}, {1, 1}, {2, 1}},
 };
+/// The places of the town of a player with more buildings than `k_Slots` holds: the slots of `k_Slots`, and five more in
+/// a third row away from the temple. The skirmish towns have up to 14 buildings and planned buildings in these places.
+constexpr std::array<Slot, 14> k_StartSlots {
+    {{-2, 0}, {-1, 0}, {1, 0}, {2, 0}, {-2, 1}, {-1, 1}, {0, 1}, {1, 1}, {2, 1}, {-2, 2}, {-1, 2}, {0, 2}, {1, 2}, {2, 2}},
+};
 /// The places for a workshop and for a graveyard, at the two ends of the rows of houses.
 /// The towns of the story put the workshop 65 m from the centre and the graveyard 109 m (the medians).
 constexpr std::array<Slot, 2> k_WorkshopSlots {{{-3, 1}, {3, 1}}};
@@ -110,14 +115,6 @@ std::pair<float, float> PlaceOf(const Town& town, Axis along, Axis across, Slot 
 	return {x, z};
 }
 
-/// A workshop or a graveyard, the share of the towns that have it, and its places
-struct Extra
-{
-	Building building;
-	float share;
-	std::array<Slot, 2> slots;
-};
-
 /// A building that the town puts in a slot, and whether it is a planned building
 struct Wanted
 {
@@ -155,16 +152,19 @@ void AddCentre(Town& town, Random& random)
 	                          .rotation = static_cast<int32_t>(random.NextBelow(k_FullTurn))});
 }
 
-/// Puts each building in a slot round the centre. The seed puts the slots in a random order.
-void AddInSlots(Town& town, std::span<const Wanted> buildings, Axis along, Axis across, const Grid<uint8_t>& keepClear,
-                Random& random, const Settings& settings)
+/// Puts each building in a slot round the centre. The seed puts the slots in a random order. Returns the index in
+/// `buildings` of each building that the town gets, in the order of the town.
+std::vector<size_t> AddInSlots(Town& town, std::span<const Wanted> buildings, std::span<const Slot> places, Axis along,
+                               Axis across, const Grid<uint8_t>& keepClear, Random& random, const Settings& settings)
 {
-	auto slots = k_Slots;
+	std::vector<Slot> slots(places.begin(), places.end());
 	for (auto i = static_cast<uint32_t>(slots.size()) - 1; i > 0; --i)
 	{
 		std::swap(slots.at(i), slots.at(random.NextBelow(i + 1)));
 	}
 	const auto count = std::min(buildings.size(), slots.size());
+	std::vector<size_t> added;
+	added.reserve(count);
 	for (size_t i = 0; i < count; ++i)
 	{
 		const auto [x, z] = PlaceOf(town, along, across, slots.at(i), random, settings);
@@ -175,7 +175,9 @@ void AddInSlots(Town& town, std::span<const Wanted> buildings, Axis along, Axis 
 		}
 		town.buildings.push_back(
 		    {.building = buildings[i].building, .x = x, .z = z, .rotation = rotation, .planned = buildings[i].planned});
+		added.push_back(i);
 	}
+	return added;
 }
 
 /// Adds the adults of each house that stands: a housewife first, then a forester, then each kind in turn
@@ -200,79 +202,113 @@ void AddPeople(Town& town, Random& random, const Settings& settings)
 	}
 }
 
-/// Adds the block of fields past the last row of buildings, with its middle row on the line of the town. The last row
-/// of buildings is `reach` metres from the middle of the town.
-void AddFields(Town& town, Axis along, Axis across, float reach, const Grid<uint8_t>& keepClear, const Settings& settings)
+/// Adds `count` fields past the last row of buildings, with the middle column on the line of the town. The fields fill
+/// the rows in turn, each row with the columns of the settings. The last row of buildings is `reach` metres from the
+/// middle of the town.
+void AddFields(Town& town, Axis along, Axis across, float reach, size_t count, const Grid<uint8_t>& keepClear,
+               const Settings& settings)
 {
 	const float fieldDistance = reach + settings.fieldGap + (k_FieldSide * 0.5f);
 	const float firstX = OnFieldLine(town.x + (along.x * fieldDistance));
 	const float firstZ = OnFieldLine(town.z + (along.z * fieldDistance));
 	const int half = (settings.fieldColumns - 1) / 2;
-	for (int row = 0; row < settings.fieldRows; ++row)
+	const auto columns = static_cast<size_t>(std::max(settings.fieldColumns, 1));
+	for (size_t i = 0; i < count; ++i)
 	{
-		for (int column = 0; column < settings.fieldColumns; ++column)
+		const auto row = static_cast<int>(i / columns);
+		const auto column = static_cast<int>(i % columns);
+		const float stepAlong = static_cast<float>(row) * k_FieldSide;
+		const float stepAcross = static_cast<float>(column - half) * k_FieldSide;
+		const float x = firstX + (along.x * stepAlong) + (across.x * stepAcross);
+		const float z = firstZ + (along.z * stepAlong) + (across.z * stepAcross);
+		if (IsFree(keepClear, x, z))
 		{
-			const float stepAlong = static_cast<float>(row) * k_FieldSide;
-			const float stepAcross = static_cast<float>(column - half) * k_FieldSide;
-			const float x = firstX + (along.x * stepAlong) + (across.x * stepAcross);
-			const float z = firstZ + (along.z * stepAlong) + (across.z * stepAcross);
-			if (IsFree(keepClear, x, z))
-			{
-				town.fields.push_back({.x = x, .z = z});
-			}
+			town.fields.push_back({.x = x, .z = z});
 		}
 	}
 }
 
+/// The count of fields of the full block of the settings
+size_t BlockOfFields(const Settings& settings)
+{
+	return static_cast<size_t>(std::max(settings.fieldRows, 0) * std::max(settings.fieldColumns, 0));
+}
+
 /// Adds a building at one of its two slots. `planned` is empty when the town does not have the building, but the slot,
-/// the place and the turn always take their random numbers.
+/// the place and the turn always take their random numbers. A building that stands holds `wood` at the start.
 void AddExtra(Town& town, Building building, std::optional<bool> planned, const std::array<Slot, 2>& slots, Axis along,
-              Axis across, const Grid<uint8_t>& keepClear, Random& random, const Settings& settings)
+              Axis across, const Grid<uint8_t>& keepClear, Random& random, const Settings& settings, int32_t wood = 0)
 {
 	const auto& slot = slots.at(random.NextBelow(static_cast<uint32_t>(slots.size())));
 	const auto [x, z] = PlaceOf(town, along, across, slot, random, settings);
 	const auto rotation = static_cast<int32_t>(random.NextBelow(k_FullTurn));
 	if (planned.has_value() && IsFree(keepClear, x, z))
 	{
-		town.buildings.push_back({.building = building, .x = x, .z = z, .rotation = rotation, .planned = *planned});
+		town.buildings.push_back(
+		    {.building = building, .x = x, .z = z, .rotation = rotation, .planned = *planned, .wood = *planned ? 0 : wood});
 	}
 }
 
-/// Adds the buildings, the people and the fields of the town of the start about its centre. The town reaches along the
+/// Adds the people of each house of the town of a player that stands. Each house gets the people of its house of the
+/// start town, near the house. `added` gives the index in `buildings` of each building of the town after the centre.
+void AddStartPeople(Town& town, const StartTown& start, std::span<const size_t> added, Random& random)
+{
+	for (size_t i = 0; i < added.size(); ++i)
+	{
+		const auto wanted = added[i];
+		if (wanted < k_FixedBuildings || wanted - k_FixedBuildings >= start.houses.size())
+		{
+			continue;
+		}
+		// The town centre is the first building of the town
+		const auto& placed = town.buildings.at(1 + i);
+		for (const auto& person : start.houses[wanted - k_FixedBuildings].people)
+		{
+			const float x = placed.x + random.NextRange(-k_PersonShift, k_PersonShift);
+			const float z = placed.z + random.NextRange(-k_PersonShift, k_PersonShift);
+			town.villagers.push_back({.kind = person.kind, .x = x, .z = z, .age = person.age});
+		}
+	}
+}
+
+/// Adds the buildings, the people and the fields of the town of a player about its centre. The town reaches along the
 /// direction: its fields are past the houses on that side.
-void Lay(Town& town, Axis along, const Grid<uint8_t>& keepClear, Random& random, const Settings& settings)
+void Lay(Town& town, Axis along, const StartTown& start, const Grid<uint8_t>& keepClear, Random& random,
+         const Settings& settings)
 {
 	// Across the line, a quarter turn from it
 	const Axis across {.x = -along.z, .z = along.x};
 	AddCentre(town, random);
 
-	// The storage pit and the creche, then the houses, each at a slot that the seed picks. The storage pit and the
-	// creche use no random numbers, thus the count of houses comes first. The vector gets its full size before the
-	// fill, because GCC 13 gives a false overflow warning when the vector grows.
-	const auto houses = Between(random, settings.fewestHouses, settings.mostHouses);
-	std::vector<Wanted> buildings(k_FixedBuildings + houses);
+	// The storage pit and the creche, then the houses that stand, then the planned houses, each at a slot that the seed
+	// picks. The vector gets its full size before the fill, because GCC 13 gives a false overflow warning when the vector
+	// grows.
+	const auto houses = start.houses.size();
+	std::vector<Wanted> buildings(k_FixedBuildings + houses + start.plannedHouses.size());
 	buildings[0] = {.building = Building::StoragePit, .planned = false};
 	buildings[1] = {.building = Building::Creche, .planned = false};
-	for (uint32_t i = 0; i < houses; ++i)
+	for (size_t i = 0; i < houses; ++i)
 	{
-		buildings[k_FixedBuildings + i] = {.building = k_Houses.at(random.NextBelow(static_cast<uint32_t>(k_Houses.size()))),
-		                                   .planned = false};
+		buildings[k_FixedBuildings + i] = {.building = start.houses[i].building, .planned = false};
 	}
-	AddInSlots(town, buildings, along, across, keepClear, random, settings);
-	AddPeople(town, random, settings);
-	AddFields(town, along, across, settings.buildingSpacing, keepClear, settings);
+	for (size_t i = 0; i < start.plannedHouses.size(); ++i)
+	{
+		buildings[k_FixedBuildings + houses + i] = {.building = start.plannedHouses[i], .planned = true};
+	}
+	// A small town keeps to the two rows of `k_Slots`. A larger town also takes the third row, and its fields are past
+	// that row.
+	const bool large = buildings.size() > k_Slots.size();
+	const auto places = large ? std::span<const Slot>(k_StartSlots) : std::span<const Slot>(k_Slots);
+	const auto added = AddInSlots(town, buildings, places, along, across, keepClear, random, settings);
+	AddStartPeople(town, start, added, random);
+	const float rows = large ? 2.0f : 1.0f;
+	AddFields(town, along, across, rows * settings.buildingSpacing, start.fields, keepClear, settings);
 
-	// The workshop and the graveyard come last, so that they do not change the other buildings of a seed
-	const std::array extras {
-	    Extra {.building = Building::Workshop, .share = settings.workshopShare, .slots = k_WorkshopSlots},
-	    Extra {.building = Building::Graveyard, .share = settings.graveyardShare, .slots = k_GraveyardSlots},
-	};
-	for (const auto& extra : extras)
-	{
-		const bool has = random.NextUnit() < extra.share;
-		AddExtra(town, extra.building, has ? std::optional(false) : std::nullopt, extra.slots, along, across, keepClear, random,
-		         settings);
-	}
+	// The workshop and the graveyard come last
+	const std::optional<bool> workshop = start.workshopWood.has_value() ? std::optional(false) : std::nullopt;
+	AddExtra(town, Building::Workshop, workshop, k_WorkshopSlots, along, across, keepClear, random, settings,
+	         start.workshopWood.value_or(0));
+	AddExtra(town, Building::Graveyard, start.graveyard, k_GraveyardSlots, along, across, keepClear, random, settings);
 }
 
 /// A number from 0 to below the count of the weights, picked with the weight of each number
@@ -678,11 +714,11 @@ void LayNeutral(Town& town, Axis along, const HouseGround& ground, Random& rando
 	}
 	else
 	{
-		AddInSlots(town, buildings, along, across, keepClear, random, settings);
+		AddInSlots(town, buildings, k_Slots, along, across, keepClear, random, settings);
 		MoveFarHouses(town, ground, random, settings, mix);
 	}
 	AddPeople(town, random, settings);
-	AddFields(town, along, across, reach, keepClear, settings);
+	AddFields(town, along, across, reach, BlockOfFields(settings), keepClear, settings);
 	// The planned houses come before the workshop, the graveyard and the wonder, because the planned houses count for
 	// the rule of the wonder. Their slots are not the slots of these buildings.
 	const auto planned = AddPlannedHouses(town, along, across, ground, weights, nearest, random, settings, mix);
@@ -764,7 +800,7 @@ Site settlement::TempleOfStart(float startX, float startZ, uint64_t seed, const 
 }
 
 Plan settlement::Make(float startX, float startZ, const Grid<uint8_t>& keepClear, uint64_t seed, const Settings& settings,
-                      std::span<const Grid<uint8_t>> townGrounds)
+                      const StartTown& town, std::span<const Grid<uint8_t>> townGrounds)
 {
 	Random random(StageSeed(seed, Stage::StartTown));
 	Plan plan;
@@ -779,8 +815,168 @@ Plan settlement::Make(float startX, float startZ, const Grid<uint8_t>& keepClear
 	plan.citadelRotation = static_cast<int32_t>(random.NextBelow(k_FullTurn));
 	plan.town.x = middleX + (along.x * settings.townDistance);
 	plan.town.z = middleZ + (along.z * settings.townDistance);
-	Lay(plan.town, along, keepClear, random, settings);
+	Lay(plan.town, along, town, keepClear, random, settings);
 	return plan;
+}
+
+StartTown settlement::SkirmishTown(size_t players, size_t player)
+{
+	using enum Building;
+	using enum Villager;
+	// The town of each player on the skirmish land, from its land script: the houses and their people in the order of
+	// the script, the planned houses, the wood in the workshop, the graveyard and the count of fields
+	std::vector<StartTown> towns;
+	if (players <= 2)
+	{
+		// Two Gods
+		towns = {
+		    StartTown {
+		        .houses = {{.building = AbodeF,
+		                    .people = {{Forester, 13}, {Forester, 1}, {Forester, 1}, {Forester, 1}, {Housewife, 37}}},
+		                   {.building = AbodeF,
+		                    .people = {{Housewife, 8}, {Forester, 45}, {Forester, 10}, {Forester, 1}, {Housewife, 30}}},
+		                   {.building = AbodeF,
+		                    .people =
+		                        {{Forester, 1}, {Housewife, 36}, {Forester, 35}, {Forester, 1}, {Forester, 1}, {Housewife, 6}}},
+		                   {.building = AbodeD, .people = {{Housewife, 6}, {Forester, 22}, {Housewife, 6}, {Forester, 26}}},
+		                   {.building = AbodeA, .people = {{Housewife, 8}, {Forester, 34}, {Forester, 13}}},
+		                   {.building = AbodeA, .people = {{Farmer, 13}, {Housewife, 1}}},
+		                   {.building = AbodeB, .people = {{Housewife, 30}, {Housewife, 1}, {Farmer, 21}}},
+		                   {.building = AbodeE,
+		                    .people = {{Forester, 1},
+		                               {Housewife, 30},
+		                               {Housewife, 1},
+		                               {Housewife, 8},
+		                               {Leader, 21},
+		                               {Housewife, 21}}}},
+		        .plannedHouses = {},
+		        .workshopWood = 0,
+		        .graveyard = std::nullopt,
+		        .fields = 6},
+		    StartTown {
+		        .houses = {{.building = AbodeF, .people = {{Housewife, 36}, {Forester, 1}, {Forester, 1}, {Housewife, 1}}},
+		                   {.building = AbodeF,
+		                    .people = {{Forester, 40}, {Housewife, 30}, {Forester, 1}, {Housewife, 1}, {Housewife, 1}}},
+		                   {.building = AbodeF,
+		                    .people = {{Forester, 13}, {Housewife, 37}, {Forester, 1}, {Forester, 1}, {Housewife, 1}}},
+		                   {.building = AbodeF,
+		                    .people = {{Forester, 26}, {Forester, 29}, {Housewife, 8}, {Housewife, 3}, {Forester, 1}}},
+		                   {.building = AbodeF,
+		                    .people = {{Forester, 32},
+		                               {Housewife, 30},
+		                               {Housewife, 28},
+		                               {Housewife, 6},
+		                               {Forester, 1},
+		                               {Housewife, 1},
+		                               {Housewife, 1}}},
+		                   {.building = AbodeA, .people = {{Forester, 27}, {Forester, 27}, {Housewife, 1}}},
+		                   {.building = AbodeB, .people = {{Forester, 1}, {Leader, 28}, {Housewife, 24}}},
+		                   {.building = AbodeA, .people = {{Housewife, 1}, {Farmer, 15}, {Shepherd, 23}}}},
+		        .plannedHouses = {},
+		        .workshopWood = 0,
+		        .graveyard = std::nullopt,
+		        .fields = 6}};
+	}
+	else if (players == 3)
+	{
+		// Three Gods
+		towns = {
+		    StartTown {
+		        .houses = {{.building = AbodeA, .people = {{Housewife, 25}, {Forester, 1}}},
+		                   {.building = AbodeA, .people = {{Housewife, 21}, {Housewife, 6}}},
+		                   {.building = AbodeE,
+		                    .people = {{Housewife, 36}, {Forester, 1}, {Forester, 1}, {Forester, 1}, {Forester, 1}}},
+		                   {.building = AbodeB, .people = {{Forester, 35}, {Housewife, 1}}},
+		                   {.building = AbodeF, .people = {{Housewife, 8}, {Forester, 35}, {Housewife, 1}}},
+		                   {.building = AbodeB, .people = {{Farmer, 13}, {Housewife, 8}}},
+		                   {.building = AbodeD, .people = {{Forester, 1}, {Farmer, 30}, {Housewife, 1}, {Housewife, 1}}}},
+		        .plannedHouses = {AbodeB, AbodeA, AbodeA},
+		        .workshopWood = 0,
+		        .graveyard = true,
+		        .fields = 6},
+		    StartTown {
+		        .houses = {{.building = AbodeF, .people = {{Housewife, 30}, {Forester, 1}}},
+		                   {.building = AbodeD, .people = {{Farmer, 35}, {Housewife, 3}, {Housewife, 37}, {Forester, 1}}},
+		                   {.building = AbodeE, .people = {{Farmer, 21}, {Fisherman, 28}, {Housewife, 8}, {Housewife, 33}}},
+		                   {.building = AbodeC, .people = {{Forester, 5}, {Housewife, 37}, {Housewife, 1}}},
+		                   {.building = AbodeF, .people = {{Forester, 27}, {Housewife, 24}, {Housewife, 1}}},
+		                   {.building = AbodeB, .people = {{Housewife, 30}, {Forester, 1}}},
+		                   {.building = AbodeE, .people = {{Forester, 1}}}},
+		        .plannedHouses = {AbodeD, AbodeF, AbodeE, AbodeF, AbodeC},
+		        .workshopWood = 0,
+		        .graveyard = true,
+		        .fields = 6},
+		    StartTown {
+		        .houses = {{.building = AbodeF, .people = {{Farmer, 23}, {Housewife, 3}, {Housewife, 30}, {Forester, 1}}},
+		                   {.building = AbodeE, .people = {{Fisherman, 23}, {Housewife, 8}, {Housewife, 30}, {Forester, 1}}},
+		                   {.building = AbodeB, .people = {{Housewife, 36}, {Housewife, 3}}},
+		                   {.building = AbodeB, .people = {{Forester, 22}, {Housewife, 3}}},
+		                   {.building = AbodeE,
+		                    .people = {{Farmer, 31}, {Housewife, 8}, {Housewife, 36}, {Housewife, 3}, {Forester, 1}}},
+		                   {.building = AbodeD, .people = {{Forester, 13}, {Forester, 1}}}},
+		        .plannedHouses = {AbodeC, AbodeF, AbodeA, AbodeE},
+		        .workshopWood = 0,
+		        .graveyard = true,
+		        .fields = 8}};
+	}
+	else
+	{
+		// Four Gods
+		towns = {StartTown {.houses = {{.building = AbodeC, .people = {{Housewife, 21}, {Farmer, 21}}},
+		                               {.building = AbodeB, .people = {{Forester, 24}}},
+		                               {.building = AbodeE, .people = {{Forester, 21}, {Forester, 31}}},
+		                               {.building = AbodeA, .people = {{Shepherd, 40}, {Farmer, 5}}},
+		                               {.building = AbodeB, .people = {{Farmer, 21}}},
+		                               {.building = AbodeF, .people = {{Housewife, 21}}},
+		                               {.building = AbodeF, .people = {{Housewife, 8}, {Leader, 21}}},
+		                               {.building = AbodeA, .people = {{Forester, 24}}},
+		                               {.building = AbodeD, .people = {{Housewife, 21}, {Farmer, 29}}}},
+		                    .plannedHouses = {},
+		                    .workshopWood = 12750,
+		                    .graveyard = false,
+		                    .fields = 2},
+		         StartTown {.houses = {{.building = AbodeE, .people = {{Housewife, 6}, {Forester, 27}}},
+		                               {.building = AbodeC, .people = {{Housewife, 6}, {Farmer, 13}}},
+		                               {.building = AbodeF, .people = {{Housewife, 21}, {Trader, 13}}},
+		                               {.building = AbodeB, .people = {{Shepherd, 34}}},
+		                               {.building = AbodeA, .people = {{Forester, 21}}},
+		                               {.building = AbodeF, .people = {{Farmer, 22}}},
+		                               {.building = AbodeB, .people = {{Housewife, 8}, {Farmer, 21}}},
+		                               {.building = AbodeB, .people = {{Forester, 35}}},
+		                               {.building = AbodeA, .people = {}},
+		                               {.building = AbodeA, .people = {{Farmer, 21}, {Forester, 35}}}},
+		                    .plannedHouses = {},
+		                    .workshopWood = 0,
+		                    .graveyard = false,
+		                    .fields = 2},
+		         StartTown {.houses = {{.building = AbodeE, .people = {{Housewife, 30}, {Farmer, 21}}},
+		                               {.building = AbodeB, .people = {{Farmer, 21}}},
+		                               {.building = AbodeC, .people = {{Shepherd, 21}, {Forester, 27}}},
+		                               {.building = AbodeA, .people = {{Housewife, 37}}},
+		                               {.building = AbodeF, .people = {{Housewife, 48}, {Farmer, 21}}},
+		                               {.building = AbodeB, .people = {{Farmer, 45}}},
+		                               {.building = AbodeA, .people = {{Forester, 21}}},
+		                               {.building = AbodeA, .people = {{Forester, 21}, {Forester, 23}}},
+		                               {.building = AbodeE, .people = {{Housewife, 21}, {Leader, 21}}}},
+		                    .plannedHouses = {},
+		                    .workshopWood = 0,
+		                    .graveyard = false,
+		                    .fields = 2},
+		         StartTown {.houses = {{.building = AbodeE, .people = {{Housewife, 8}, {Leader, 27}}},
+		                               {.building = AbodeD, .people = {{Housewife, 21}, {Farmer, 5}}},
+		                               {.building = AbodeA, .people = {{Forester, 22}}},
+		                               {.building = AbodeA, .people = {{Forester, 21}}},
+		                               {.building = AbodeF, .people = {{Housewife, 21}, {Farmer, 21}}},
+		                               {.building = AbodeB, .people = {{Farmer, 13}, {Forester, 21}}},
+		                               {.building = AbodeC, .people = {{Housewife, 21}, {Shepherd, 21}}},
+		                               {.building = AbodeB, .people = {{Farmer, 26}}},
+		                               {.building = AbodeA, .people = {{Forester, 21}}}},
+		                    .plannedHouses = {},
+		                    .workshopWood = 0,
+		                    .graveyard = false,
+		                    .fields = 2}};
+	}
+	return towns.at(std::min(player, towns.size() - 1));
 }
 
 float settlement::DoorDirection(Tribe tribe, Building building)
