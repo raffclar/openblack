@@ -131,4 +131,16 @@ TEST_F(ComputerMindHandTake, ADamagedPitStaysTheStorePitOfItsTown)
 	EXPECT_EQ(computer_world::WorkingPitOf(town), pit);
 }
 
+TEST_F(ComputerMindHandTake, TheContextForgetsItsKeptAnswersWhenTheWorldCanChange)
+{
+	auto context = Context();
+	context.areas.push_back({.radius = 250.0f, .cells = {{.key = 1, .first = 0, .last = 1}}, .things = {{.distance = 2.0f}}});
+	context.wantedTowns.push_back({.owner = PlayerNames::PLAYER_ONE, .worth = 0.5f, .town = Things().Create()});
+	context.largestThreat = {0.25f, Things().Create()};
+	context.ForgetSearches();
+	EXPECT_TRUE(context.areas.empty());
+	EXPECT_TRUE(context.wantedTowns.empty());
+	EXPECT_FALSE(context.largestThreat.has_value());
+}
+
 } // namespace
