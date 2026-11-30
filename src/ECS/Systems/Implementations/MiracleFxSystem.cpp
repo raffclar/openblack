@@ -189,8 +189,9 @@ void MiracleFxSystem::UpdatePiles(float gameSeconds)
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto& info = Locator::infoConstants::value();
 	const auto& meshes = Locator::resources::value().GetMeshes();
-	registry.Each<ResourcePile, const Pot, const Mesh, Transform>(
-	    [&](ResourcePile& pile, const Pot& pot, const Mesh& mesh, Transform& transform) {
+	// The piles only read their places. A request that can write a place marks the thing as moved.
+	registry.Each<ResourcePile, const Pot, const Mesh, const Transform>(
+	    [&](ResourcePile& pile, const Pot& pot, const Mesh& mesh, const Transform& transform) {
 		    if (pile.height <= 0.0f)
 		    {
 			    if (!meshes.Contains(mesh.id))
