@@ -171,6 +171,16 @@ TEST(SoundDecoding, EveryGameSampleDecodes)
 			{
 				problems.push_back(name + ": the measured length is not the decoded length");
 			}
+			// A world that keeps only the length of the sample gets the same length
+			audio::Sound kept {};
+			kept.buffer = {samples[i]};
+			const auto withBytes = audio::MeasureLoadedSound(kept);
+			audio::KeepLengthOnly(kept);
+			if (audio::MeasureLoadedSound(kept) != withBytes ||
+			    withBytes != audio::MeasureSoundParts(std::span(&samples[i], 1)))
+			{
+				problems.push_back(name + ": the kept length is not the length of the bytes");
+			}
 			silent += sound.sound->frames == 0 ? 1 : 0;
 			trimmed += sound.trimmedFrames != 0 ? 1 : 0;
 			for (const auto& warning : sound.warnings)
