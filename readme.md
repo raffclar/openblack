@@ -205,7 +205,7 @@ a browser with JSPI. For Safari, use version 27 or later. There is no build with
 * Configure and build the `emscripten-vcpkg` preset (or `emscripten-vcpkg-shipping` for players).
 * The page is in `web/page`. The player gives the game folder from the disk on the page; the build has no game data.
 * The game threads need the COOP and COEP headers. To test on your computer, serve the output folder with
-  `python web/scripts/serve.py <folder> <port>`, which sends them.
+  `python web/scripts/serve.py <folder> <port>`, which sends them and the other headers of the site.
 
 ## Game server
 
