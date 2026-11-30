@@ -94,13 +94,16 @@ public:
 	/// The whole world at the end of the last turn, as the bytes of a world file in openblack's own layout, with no file
 	/// and no picture. The game server sends it to a player who comes back to a network game.
 	[[nodiscard]] virtual std::vector<uint8_t> WorldState() { return {}; }
-	/// The same bytes as WorldState, in two parts. The game thread takes copies of the world now. The function that it
-	/// gives makes the bytes from the copies later, on another thread, while the world turns.
+	/// Gets the bytes of a world state in parts, in their order
+	using WorldStateSink = std::function<void(std::span<const uint8_t>)>;
 	/// Makes ready the data that each world state uses, so that the first world state takes no more time than the next
 	virtual void PrepareWorldState() {}
-	[[nodiscard]] virtual std::function<std::vector<uint8_t>()> WorldStateLater()
+	/// The same bytes as WorldState, in two steps. The game thread takes copies of the world now. The function that it
+	/// gives makes the bytes from the copies later, on another thread, while the world turns. The function gives the bytes
+	/// to the sink one chunk after the other, so that it does not keep all the bytes in memory at one time.
+	[[nodiscard]] virtual std::function<void(const WorldStateSink&)> WorldStateLater()
 	{
-		return [] { return std::vector<uint8_t> {}; };
+		return [](const WorldStateSink& /*sink*/) {};
 	}
 	/// Puts back the whole world from the bytes that WorldState gave. The land of the bytes starts again, and the world
 	/// goes on from the turn of the bytes. Returns whether the world loaded.

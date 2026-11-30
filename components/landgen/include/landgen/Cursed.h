@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <span>
 #include <vector>
 
 #include "landgen/Features.h"
@@ -61,6 +62,15 @@ struct Patch
 	uint32_t craters;
 };
 
+/// A range of heights in metres
+struct HeightRange
+{
+	float lowest;
+	float highest;
+
+	[[nodiscard]] bool Contains(float height) const { return height >= lowest && height <= highest; }
+};
+
 struct Settings
 {
 	/// The fewest and the most cursed places on a land. The seed picks the number.
@@ -76,6 +86,12 @@ struct Settings
 	/// The middle of a place is between these heights above the sea, in metres
 	float lowest {40.0f};
 	float highest {110.0f};
+	/// The heights in metres of the things of a place: the burnt trees, the craters and the puffs of dark mist. The three
+	/// cursed places of the story give each range: the median height of the things, their 90th percentile and the height
+	/// of the highest thing.
+	HeightRange medianHeight {.lowest = 48.91f, .highest = 101.17f};
+	HeightRange upperHeight {.lowest = 63.114f, .highest = 101.17f};
+	HeightRange topHeight {.lowest = 63.65f, .highest = 101.17f};
 	/// The edges of two places keep at least this far apart, in metres
 	float gap {150.0f};
 	/// The distance between the points where a place can start, in corners
@@ -117,10 +133,15 @@ struct Result
 /// - Each crater has a puff of grey smoke at its middle, as the craters of the fifth land of the story have.
 /// - Each crater is indestructible, as the script of the fifth land of the story makes its craters.
 ///
-/// A place must hold one stack or more and the fewest dead trees, or the land gets no place there. A feature of the land
+/// A place must hold one stack or more and the fewest dead trees, and its things must stand in the height ranges of the
+/// story, or the land gets no place there. A feature of the land
 /// that is in the way of a stack or a crater goes away. The same seed gives the same places.
 [[nodiscard]] Result Place(const features::Ground& ground, std::vector<features::Feature>& placed, uint64_t seed,
                            const Settings& settings);
+
+/// Whether the heights in metres of the things of a place are in the height ranges of the cursed places of the story.
+/// The percentiles interpolate between the two nearest heights. A place with no things does not fit.
+[[nodiscard]] bool HeightsFit(std::span<const float> heights, const Settings& settings);
 
 /// The number of cursed places on a land, from a random number from 0 to below 1: mostly one, sometimes more
 [[nodiscard]] uint32_t PatchCount(float unit, const Settings& settings);

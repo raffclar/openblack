@@ -215,6 +215,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 	options.add_options("Developer")
 		("u,ui-scale", "Scaling of the GUI", cxxopts::value<float>()->default_value("1.0"))
 		("s,start-level", "Level that is loaded at start-up: a script in Scripts, such as Land2.txt, or a playground such as Playgrounds/construct.txt, which starts without the story", cxxopts::value<std::string>()->default_value(std::string(openblack::k_DefaultStartLevel)))
+		("no-computer-gods", "Tools: on this computer alone, the god slots that no player holds stay empty, with no computer gods, to measure the cost of the villages alone. A network game ignores it.")
 		("gods-ring-map", "Start on the network map for 32 gods instead of a level, as the game server does with the same switch.")
 		("screenshot-frame", "Request a screenshot of the backbuffer at a certain frame number.", cxxopts::value<uint32_t>())
 		("screenshot-path", "Path of the request a screenshot of the backbuffer.", cxxopts::value<std::filesystem::path>()->default_value("screenshot.png"))
@@ -767,6 +768,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		}
 #endif
 		args.startGodsRingMap = result.count("gods-ring-map") != 0;
+		args.leaveSlotsEmpty = result.count("no-computer-gods") != 0;
 		args.frameStatsInterval = result["frame-stats"].as<uint32_t>();
 		args.frameStatsViews = result.count("frame-stats-views") != 0;
 		args.lakeMirrors = result["lake-mirrors"].as<std::string>();

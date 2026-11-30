@@ -309,6 +309,8 @@ public:
 	void StartupStep(std::string_view /*step*/) override {}
 	void LoadHandAnimation() override {}
 	[[nodiscard]] const gui::TextDatabase* MakeInterface() override;
+	/// The server plays no sound: it keeps only the lengths of the samples
+	[[nodiscard]] bool PlaysSoundSamples() const override { return false; }
 
 	void SizeSceneToWindow() override {}
 	void StartPlayView() override;
@@ -1234,14 +1236,17 @@ public:
 			                                                              editorFiles = host.EditorFilesAfter({}), turn,
 			                                                              takenMs]() mutable {
 				const auto writeStart = std::chrono::steady_clock::now();
-				const auto bytes = snapshots::EncodeSnapshot(
-				    {.turn = turn, .room = room, .world = make(), .blocks = blocks, .editorFiles = std::move(editorFiles)});
-				const bool written = store->Write(turn, bytes);
+				// The world state goes to the file one chunk after the other, so the writer keeps no copy of all of it
+				const snapshots::Snapshot snapshot {
+				    .turn = turn, .room = room, .world = {}, .blocks = blocks, .editorFiles = std::move(editorFiles)};
+				const bool written = store->Write(snapshot, make);
+				std::error_code error;
+				const auto bytes =
+				    written ? std::filesystem::file_size(store->Folder() / snapshots::SnapshotFileName(turn), error) : 0;
 				SPDLOG_LOGGER_INFO(
 				    spdlog::get("game"),
-				    "The snapshot of turn {} ({} bytes): {:.2f} ms on the game thread, {:.2f} ms on the writer", turn,
-				    bytes.size(), takenMs,
-				    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - writeStart).count());
+				    "The snapshot of turn {} ({} bytes): {:.2f} ms on the game thread, {:.2f} ms on the writer", turn, bytes,
+				    takenMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - writeStart).count());
 				return written;
 			});
 			return;

@@ -100,10 +100,9 @@ struct Settings
 	/// 0.87 in 500 m.
 	std::array<float, 2> woodRadii {500.0f, 300.0f};
 	float woodShare {0.75f};
-	/// A tree that the woods get keeps this distance in metres from each other thing, and this distance from a big
-	/// forest of scale 1
+	/// A tree that the woods get keeps this distance in metres from each other thing, and does not stand under the
+	/// canopy of a big forest
 	float treeGap {2.5f};
-	float bigForestClearing {33.0f};
 	/// The search over whole arrangements of the starts keeps this many partial arrangements after each player. It keeps
 	/// at least branchWidth of the arrangements that come from one partial arrangement before.
 	uint32_t beamWidth {256};

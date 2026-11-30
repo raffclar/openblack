@@ -13,6 +13,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -85,6 +86,9 @@ public:
 	BufferId afterRegionBufferId {0};
 	float duration;
 	std::vector<std::vector<uint8_t>> buffer;
+	/// The length of the sample in seconds, when the load kept the length and not the bytes (see KeepLengthOnly). A
+	/// world that plays no sound uses only the length.
+	std::optional<float> keptLength;
 	/// The parts of buffer decoded ahead of the sample's first play, on a loading thread; let go once it is played
 	std::shared_ptr<std::vector<DecodeResult>> decoded;
 	size_t sizeInBytes;
