@@ -900,7 +900,13 @@ struct Collection
 	{
 	}
 
+	/// The count of the first rules that have a mark in atomOnlySlots
+	static constexpr size_t k_MarkedSlots = 32;
+
 	int group {0};
+	/// A bit for each of the first rules of the collection that acts only on the atoms (see Modifier::onlyOnAtoms).
+	/// Thus a step of a collection with no atoms does not read the state of these rules.
+	uint32_t atomOnlySlots {0};
 	Atom* parent {nullptr};
 	float birth {0.0f};
 	/// The whole collection's alpha, 0..255
@@ -996,6 +1002,13 @@ public:
 
 	/// One step of dt seconds, or two the first time when told to
 	void Step(float dt);
+	/// The count of the levels of PrefetchStep
+	static constexpr size_t k_PrefetchLevels = 8;
+	/// Asks the processor for one level of the memory that the next step reads first: the effect, its collections, their
+	/// atoms, the collections under the atoms and the rules of those collections. Each level reads only the memory that
+	/// the level before it asked for. The request changes no value. Ask for the levels in order, some time apart and some
+	/// time before the step, so that the memory arrives while the processor does other work.
+	void PrefetchStep(size_t level) const;
 	/// Its first Step steps twice, as every effect the game runs does: a new effect has run two steps by the end of the
 	/// turn it started in
 	void StepTwiceFirstTime() { _firstStepTwice = true; }

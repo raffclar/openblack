@@ -246,6 +246,10 @@ void FlockMiracle::Emit(SpellServicesInterface& services, Spell& spell)
 			    .processInfo = spell.processInfo,
 			    .saved = false,
 			    .followsLocalHand = true,
+			    // The miracle draws the trail just before its own effect
+			    .drawnBy = {.drawer = particles::draw::Drawer::Spells,
+			                .slot = particles::draw::k_BeforeOwnEffect,
+			                .after = spell.effect},
 			});
 		}
 	}

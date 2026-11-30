@@ -140,6 +140,18 @@ std::optional<int> RuleCreatorNumber(std::string_view name)
 	}
 	return rule;
 }
+/// Marks the rules of the collection that act only on the atoms. Call it after the collection gets its rules.
+void MarkAtomOnlySlots(Collection& collection)
+{
+	collection.atomOnlySlots = 0;
+	for (size_t i = 0; i < std::min(collection.modifiers.size(), Collection::k_MarkedSlots); ++i)
+	{
+		if (collection.modifiers[i].modifier != nullptr && collection.modifiers[i].modifier->onlyOnAtoms)
+		{
+			collection.atomOnlySlots |= uint32_t {1} << i;
+		}
+	}
+}
 } // namespace
 
 bool Modifier::ModifyCollection(Effect& effect, Collection& collection, Collection::Slot& slot) const
@@ -567,13 +579,23 @@ void Effect::CreateCollection(int group, Atom* parent, CollectionList& into)
 	{
 		collection->modifiers.push_back({.modifier = modifier});
 	}
+	MarkAtomOnlySlots(*collection);
 	into.push_back(std::move(collection));
 }
 
 void Effect::UpdateCollection(Collection& collection)
 {
-	for (auto& slot : collection.modifiers)
+	// NOLINTNEXTLINE(modernize-loop-convert): the loop goes by index, because the marks of the rules go by index
+	for (size_t i = 0; i < collection.modifiers.size(); ++i)
 	{
+		// A rule that acts only on the atoms does nothing when there is no atom, also when it is not attached. Its mark
+		// tells this with no read of its state. While the effect closes down, the step reads the state of each rule.
+		if (!_closing && i < Collection::k_MarkedSlots && ((collection.atomOnlySlots >> i) & 1u) != 0 &&
+		    collection.atoms.empty())
+		{
+			continue;
+		}
+		auto& slot = collection.modifiers[i];
 		if (!slot.attached)
 		{
 			continue;
@@ -707,6 +729,65 @@ void Effect::Step(float dt)
 		StepOnce(dt);
 	}
 	StepOnce(dt);
+}
+
+void Effect::PrefetchStep(size_t level) const
+{
+	const auto eachAtom = [this](const auto& ask) {
+		for (const auto& root : _roots)
+		{
+			for (const auto& atom : root->atoms)
+			{
+				ask(*atom);
+			}
+		}
+	};
+	switch (level)
+	{
+	case 0:
+		prefetch::Bytes(this, sizeof(Effect));
+		break;
+	case 1:
+		prefetch::List(_roots);
+		break;
+	case 2:
+		for (const auto& root : _roots)
+		{
+			prefetch::Bytes(root.get(), sizeof(Collection));
+		}
+		break;
+	case 3:
+		for (const auto& root : _roots)
+		{
+			prefetch::Slots(*root);
+			prefetch::Bytes(root->atoms.data(), root->atoms.size() * sizeof(AtomPtr));
+		}
+		break;
+	case 4:
+		eachAtom([](const Atom& atom) { prefetch::Bytes(&atom, prefetch::BytesOf(atom, prefetch::Fields::Stepped)); });
+		break;
+	case 5:
+		eachAtom([](const Atom& atom) { prefetch::List(atom.subCollections); });
+		break;
+	case 6:
+		eachAtom([](const Atom& atom) {
+			for (const auto& sub : atom.subCollections)
+			{
+				prefetch::Bytes(sub.get(), sizeof(Collection));
+			}
+		});
+		break;
+	case 7:
+		eachAtom([](const Atom& atom) {
+			for (const auto& sub : atom.subCollections)
+			{
+				prefetch::Slots(*sub);
+			}
+		});
+		break;
+	default:
+		break;
+	}
 }
 
 void Effect::StepOnce(float dt)
@@ -1609,6 +1690,7 @@ CollectionPtr Effect::AdoptCollection(const RestoredCollection& saved, Atom* par
 			objectRule = modifier;
 		}
 	}
+	MarkAtomOnlySlots(*collection);
 	for (const auto& savedAtom : saved.atoms)
 	{
 		auto& atom = *collection->atoms.emplace_back(MakeAtom());
@@ -1864,6 +1946,7 @@ CollectionPtr Effect::LoadStructure(EffectReader& in, Atom* parent)
 			return nullptr;
 		}
 	}
+	MarkAtomOnlySlots(*collection);
 	const auto atoms = in.In().ReadSize();
 	if (!atoms.has_value())
 	{
