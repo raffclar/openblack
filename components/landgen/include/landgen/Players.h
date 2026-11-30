@@ -64,6 +64,11 @@ struct Ground
 	/// the players that the first test of the distance keeps. It needs the places of the temples. Without it, the first
 	/// test alone decides.
 	std::function<bool(int x, int z, size_t player)> templeSea {};
+	/// The places that the town of a player can take from the middle of its start, in corners, and the test of the ground
+	/// at a place. With the places and the test, a start needs one place that passes the test. The test gets the place of
+	/// the town in corners and the altitude of the flat ground of the start.
+	std::span<const Start> townPlaces {};
+	const std::function<bool(Start, float)>* townFits {nullptr};
 };
 
 /// The least and the most value of a share
