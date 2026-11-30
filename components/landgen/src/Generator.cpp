@@ -35,6 +35,9 @@ constexpr uint8_t k_SeaLevelAltitude = 3;
 /// A corner at this altitude or lower holds water, and a corner one unit higher is on the coast line
 constexpr int k_WaterAltitude = 1;
 constexpr int k_CoastAltitude = 2;
+/// The most times that the road beds are made again to open the basins that they close. The generated lands of the
+/// eight test seeds need five or fewer.
+constexpr int k_DamPasses = 16;
 /// The distance along each axis in metres from the middle of a fish farm to a tree or a rock that the fish farm removes
 constexpr float k_FarmClearance = 7.5f;
 /// How far the noise that bends the rivers moves the land for the water, up or down, in altitude units
@@ -841,7 +844,13 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		pathClear.push_back({.x = places.back().x, .z = places.back().z, .radius = k_TempleClearRadius});
 		clearTown(other.town);
 	}
-	const paths::Ground pathGround {.heights = heights, .curve = land.heightCurve, .water = pathWater, .rivers = rivers};
+	// The cells that hold water, by the rule that the landscape keeps, for the walk map that the paths keep away from
+	const auto cellsBeforeBeds =
+	    MakeCells(altitudes, Grid<uint8_t>(side, 0), land.biomes, Grid<uint8_t>(side, 0), &lakeLevels, &land.heightUnits);
+	const auto wetCells =
+	    Mask(side, [&cellsBeforeBeds](size_t i) { return cellsBeforeBeds.values[i].properties.hasWater != 0; });
+	const paths::Ground pathGround {
+	    .heights = heights, .curve = land.heightCurve, .water = pathWater, .rivers = rivers, .wetCells = &wetCells};
 	land.paths = paths::Lay(pathGround, places, paths::ChainLinks(places), seed, settings.paths);
 	land.lanterns = paths::PlaceLanterns(land.paths, places, pathWater, pathClear, seed, settings.paths);
 	clock.Done("paths");
@@ -906,9 +915,24 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		}
 	}
 	const roads::Ground roadGround {.metres = roadMetres, .fixed = roadFixed, .lowest = roadLowest};
-	const auto graded = settings.roads.grade
-	                        ? roads::Grade(roads::BedOf(land.paths, roadGround, settings.roads), roadGround, settings.roads)
-	                        : roadMetres;
+	auto graded = settings.roads.grade
+	                  ? roads::Grade(roads::BedOf(land.paths, roadGround, settings.roads), roadGround, settings.roads)
+	                  : roadMetres;
+	// A footpath of the game does not change the land, so it closes no basin. Where the bed closes a basin, the bed keeps
+	// the land at the corners that close it, and the bed is made again.
+	for (int pass = 0; settings.roads.grade && pass < k_DamPasses; ++pass)
+	{
+		const auto dams = roads::Dams(roadMetres, graded);
+		if (dams.empty())
+		{
+			break;
+		}
+		for (const auto corner : dams)
+		{
+			roadFixed.values[corner] = roads::k_Fixed;
+		}
+		graded = roads::Grade(roads::BedOf(land.paths, roadGround, settings.roads), roadGround, settings.roads);
+	}
 	for (size_t i = 0; i < graded.values.size(); ++i)
 	{
 		if (graded.values[i] == roadMetres.values[i])

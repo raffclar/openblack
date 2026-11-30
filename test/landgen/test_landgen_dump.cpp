@@ -335,30 +335,29 @@ TEST(LandgenDump, WritesTheLandOfEachSeedWhenTheEnvironmentAsksForIt)
 			}
 			const auto name = pair.substr(0, equals);
 			const float value = std::stof(pair.substr(equals + 1));
-			for (const auto& [key, field] :
-			     std::initializer_list<std::pair<const char*, float*>> {{"halfWidth", &settings.roads.halfWidth},
-			                                                            {"cutSlope", &settings.roads.cutSlope},
-			                                                            {"fillSlope", &settings.roads.fillSlope},
-			                                                            {"taper", &settings.roads.taper},
-			                                                            {"steepestFace", &settings.roads.steepestFace},
-			                                                            {"farthestChange", &settings.roads.farthestChange},
-			                                                            {"pathSideWeight", &settings.paths.sideWeight},
-			                                                            {"pathSteepestSide", &settings.paths.steepestSide},
-			                                                            {"fixedTaper", &settings.roads.fixedTaper},
-			                                                            {"ringTaper", &settings.roads.ringTaper},
-			                                                            {"narrowSide", &settings.roads.narrowSide},
-			                                                            {"narrowEdge", &settings.roads.narrowEdge},
-			                                                            {"deepest", &settings.roads.deepest},
-			                                                            {"deepestBank", &settings.roads.deepestBank},
-			                                                            {"deepestCorner", &settings.roads.deepestCorner},
-			                                                            {"thinWall", &settings.roads.thinWall},
-			                                                            {"deepestWallCut", &settings.roads.deepestWallCut},
-			                                                            {"ringGrade", &settings.roads.ringGrade},
-			                                                            {"fixedGrade", &settings.roads.fixedGrade},
-			                                                            {"steepestGrade", &settings.roads.steepestGrade},
-			                                                            {"pathShoreCost", &settings.paths.shoreCost},
-			                                                            {"pathShoreReach", &settings.paths.shoreReach},
-			                                                            {"pathShoreSlope", &settings.paths.shoreSlope}})
+			for (const auto& [key, field] : std::initializer_list<std::pair<const char*, float*>> {
+			         {"halfWidth", &settings.roads.halfWidth},
+			         {"cutSlope", &settings.roads.cutSlope},
+			         {"fillSlope", &settings.roads.fillSlope},
+			         {"taper", &settings.roads.taper},
+			         {"steepestFace", &settings.roads.steepestFace},
+			         {"farthestChange", &settings.roads.farthestChange},
+			         {"pathSideWeight", &settings.paths.sideWeight},
+			         {"pathSteepestSide", &settings.paths.steepestSide},
+			         {"fixedTaper", &settings.roads.fixedTaper},
+			         {"ringTaper", &settings.roads.ringTaper},
+			         {"narrowSide", &settings.roads.narrowSide},
+			         {"narrowEdge", &settings.roads.narrowEdge},
+			         {"deepest", &settings.roads.deepest},
+			         {"deepestBank", &settings.roads.deepestBank},
+			         {"deepestCorner", &settings.roads.deepestCorner},
+			         {"thinWall", &settings.roads.thinWall},
+			         {"deepestWallCut", &settings.roads.deepestWallCut},
+			         {"ringGrade", &settings.roads.ringGrade},
+			         {"fixedGrade", &settings.roads.fixedGrade},
+			         {"steepestGrade", &settings.roads.steepestGrade},
+			         {"pathAvoidRadius", &settings.paths.avoidRadius},
+			         {"pathSteepestCellRise", &settings.paths.steepestCellRise}})
 			{
 				if (name == key)
 				{
