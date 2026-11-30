@@ -64,6 +64,12 @@ struct SymbolSpriteInstance
 };
 static_assert(sizeof(SymbolSpriteInstance) == 3 * sizeof(glm::vec4));
 
+/// True when the sprite has the shape of a symbol's sprite (see SymbolSpriteInstance)
+[[nodiscard]] bool HasSymbolShape(const SpriteInstance& sprite);
+
+/// The sprite in fewer bytes. Use it only on a sprite that has the shape of a symbol's sprite (see HasSymbolShape).
+[[nodiscard]] SymbolSpriteInstance ToSymbolSprite(const SpriteInstance& sprite);
+
 /// The sprite in fewer bytes, when it has the shape of a symbol's sprite (see SymbolSpriteInstance). The shader of the
 /// symbols then puts the same pixels on the screen. Nothing for any other sprite.
 [[nodiscard]] std::optional<SymbolSpriteInstance> AsSymbolSprite(const SpriteInstance& sprite);

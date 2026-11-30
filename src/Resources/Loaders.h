@@ -352,13 +352,23 @@ struct SoundLoader final: BaseLoader<audio::Sound>
 	[[nodiscard]] result_type operator()(FromBufferTag, const pack::AudioBankSampleHeader& header,
 	                                     const std::vector<std::vector<uint8_t>>& buffer) const;
 
+	/// What the load of a sample of a sound bank keeps
+	enum class BankSample : uint8_t
+	{
+		/// The bytes of the sample, which the first play decodes
+		Bytes,
+		/// The bytes and the decoded sound, so that the first play does not decode
+		Decoded,
+		/// Only the length of the sample, for a world that plays no sound (see audio::KeepLengthOnly)
+		Length,
+	};
 	/// A sample of a sound bank read from the bank's file, from where the bank's wave data starts plus the sample's
-	/// offset; decoded too when `decode` is set, so its first play needn't
+	/// offset
 	struct FromBankFileTag
 	{
 	};
 	[[nodiscard]] result_type operator()(FromBankFileTag, const std::filesystem::path& bank, uint64_t waveData,
-	                                     const pack::AudioBankSampleHeader& header, bool decode) const;
+	                                     const pack::AudioBankSampleHeader& header, BankSample keep) const;
 };
 
 struct LightLoader final: BaseLoader<Lights>

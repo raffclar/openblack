@@ -977,12 +977,20 @@ TEST(LandgenPlayers, AGeneratedLandForThreePlayersIsTheSameEachTime)
 
 TEST(LandgenPlayers, TheGeneratorKeepsTheFairestOfItsTries)
 {
-	// The land of the best arrangement alone is not fairer than the land that the generator keeps from three tries
+	// The land of the best arrangement alone has no more starts and is not fairer than the land that the generator
+	// keeps from three tries
 	for (const uint64_t seed : {5u, 9u})
 	{
 		const auto once = ThreePlayers(seed, 1);
 		const auto thrice = ThreePlayers(seed, 3);
-		EXPECT_LE(OffOfLand(Generate(thrice), thrice.players), OffOfLand(Generate(once), once.players)) << "seed " << seed;
+		const auto kept = Generate(thrice);
+		const auto first = Generate(once);
+		// The generator ranks a land with more starts first, then the fairer land
+		ASSERT_GE(kept.otherStarts.size(), first.otherStarts.size()) << "seed " << seed;
+		if (kept.otherStarts.size() == first.otherStarts.size())
+		{
+			EXPECT_LE(OffOfLand(kept, thrice.players), OffOfLand(first, once.players)) << "seed " << seed;
+		}
 	}
 }
 

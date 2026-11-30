@@ -61,6 +61,20 @@ class TerrainMeasures(unittest.TestCase):
         self.assertAlmostEqual(out["cliff_largest_band_pct"], 100.0)
         self.assertGreater(out["cliff_above_50m_pct"], 0.0)
         self.assertNotIn("cliff_below_50m_pct", out)
+        self.assertNotIn("cliff_behind_shore_pct", out)
+
+    def test_the_cliffs_behind_the_bank_of_the_shore(self):
+        # A low island of 60 x 60 corners at 20 m, with a hill of 45 m at its middle, 290 m from the sea. The hill is
+        # too far from the sea for the band behind the bank.
+        heights, land = square_island(side=80, height=20.0)
+        heights[38:42, 38:42] = 45.0
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertGreater(out["cliff_below_50m_pct"], 0.0)
+        self.assertAlmostEqual(out["cliff_behind_shore_pct"], 0.0)
+        # A step to 45 m that starts 110 m from the sea is in the band
+        heights[20:60, 20:60] = 45.0
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertGreater(out["cliff_behind_shore_pct"], 0.0)
 
     def test_the_high_ground_is_counted_in_plateaus(self):
         # A low island of 60 x 60 corners (36 ha) with two plateaus of 12 x 12 corners (1.44 ha) at 80 m and one hill of

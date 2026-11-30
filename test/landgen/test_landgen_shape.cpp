@@ -128,6 +128,86 @@ TEST(LandgenTerrain, BaseHeightsMakeAnIslandInTheSea)
 	EXPECT_NE(heights.values, terrain::BaseHeights(65, 4, settings).values);
 }
 
+TEST(LandgenTerrain, TheCoastOfASquareIslandIsItsRing)
+{
+	// A square of 20 by 20 dry corners has a ring of 76 coast corners: 0.76 km of coast on 0.04 km2
+	Grid<uint8_t> dry(30, 0);
+	for (int x = 5; x < 25; ++x)
+	{
+		for (int z = 5; z < 25; ++z)
+		{
+			dry.At(x, z) = 1;
+		}
+	}
+	auto coast = terrain::CoastOf(dry, 1, 100);
+	EXPECT_NEAR(coast.kmPerKm2, 19.0f, 1e-4f);
+	EXPECT_EQ(coast.stray, 0.0f);
+
+	// A second piece of 3 by 4 corners is stray land for one island, but a main piece for two islands
+	for (int x = 0; x < 3; ++x)
+	{
+		for (int z = 26; z < 30; ++z)
+		{
+			dry.At(x, z) = 1;
+		}
+	}
+	coast = terrain::CoastOf(dry, 1, 10);
+	EXPECT_NEAR(coast.stray, 12.0f / 412.0f, 1e-5f);
+	EXPECT_EQ(terrain::CoastOf(dry, 2, 10).stray, 0.0f);
+	// A piece smaller than the smallest piece does not count
+	coast = terrain::CoastOf(dry, 1, 100);
+	EXPECT_NEAR(coast.kmPerKm2, 19.0f, 1e-4f);
+	EXPECT_EQ(coast.stray, 0.0f);
+}
+
+TEST(LandgenTerrain, TheBaysCutTheOutlineUntilTheCoastHasItsLength)
+{
+	terrain::BaseSettings settings;
+	settings.seaMargin = 16;
+	settings.hollows = 0;
+	constexpr int k_Side = 257;
+	const auto coastOf = [](const Grid<float>& heights) {
+		Grid<uint8_t> dry(heights.side, 0);
+		for (size_t i = 0; i < heights.values.size(); ++i)
+		{
+			dry.values[i] = heights.values[i] > terrain::k_SeaLevel ? 1 : 0;
+		}
+		return terrain::CoastOf(dry, 1, 100);
+	};
+	for (const uint64_t seed : {1u, 7u, 23u})
+	{
+		// Without bays the outline is short. The deepest bays give the longest coast.
+		settings.deepestCove = 0.0f;
+		const auto plain = coastOf(terrain::BaseHeights(k_Side, seed, settings)).kmPerKm2;
+		settings.deepestCove = 1.0f;
+		settings.outlineCoast = 100.0f;
+		const auto longest = coastOf(terrain::BaseHeights(k_Side, seed, settings)).kmPerKm2;
+		ASSERT_GT(longest, plain * 1.5f) << seed;
+		// Between them, the outline takes the most shallow cut that gives the wanted length
+		for (const float part : {0.3f, 0.7f})
+		{
+			const float wanted = plain + ((longest - plain) * part);
+			settings.outlineCoast = wanted;
+			const auto coast = coastOf(terrain::BaseHeights(k_Side, seed, settings)).kmPerKm2;
+			EXPECT_GE(coast, wanted) << seed;
+			EXPECT_LT(coast, wanted * 1.1f) << seed;
+		}
+		settings.outlineCoast.reset();
+	}
+}
+
+TEST(LandgenTerrain, TheSeedPicksTheCoastLengthInsideTheRangeOfTheStory)
+{
+	const terrain::BaseSettings settings;
+	for (uint64_t seed = 0; seed < 50; ++seed)
+	{
+		const float wanted = terrain::WantedCoast(seed, settings);
+		// The pick stays inside the range by the tolerance, so that a coast near the pick is still inside the range
+		EXPECT_GE(wanted, settings.coastLow * (1.0f + settings.coastTolerance) * 0.999f) << seed;
+		EXPECT_LE(wanted, settings.coastHigh * (1.0f - settings.coastTolerance) * 1.001f) << seed;
+	}
+}
+
 TEST(LandgenTerrain, HollowsGoBelowTheSea)
 {
 	terrain::BaseSettings settings;

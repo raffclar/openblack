@@ -59,6 +59,8 @@ private:
 	void PrepareTreeDrawDescs(bool drawBoundingBox);
 	/// Each returns false when an instance had no room left in its mesh's draw list, which must then be made again
 	bool UploadInstances(bool drawBoundingBox);
+	/// The runs of the instance buffer that a draw of this frame can read, from the first to the last
+	[[nodiscard]] std::span<const graphics::instance_upload::Run> DrawnInstanceRuns(bool drawBoundingBox);
 	/// Places the instances of the things of the drawn registry. `fits` goes false when the draw lists have no room.
 	/// `picks` gets the gate stones that the cursor finds, each as its plinth.
 	/// The things of the drawn registry. lastFilmBoats: the detail and the place that the explorers' boat had in the frame
@@ -140,6 +142,8 @@ private:
 	/// What the instance buffers of the things and of the trees hold, so that only their changes are uploaded
 	graphics::instance_upload::Mirror<RenderContext::ObjectInstance> _uploadedInstances;
 	graphics::instance_upload::Mirror<RenderContext::TreeInstanceData> _uploadedTreeInstances;
+	/// The runs of the instance buffer that a draw can read in this frame, kept to use the memory again
+	std::vector<graphics::instance_upload::Run> _drawnInstanceRuns;
 	/// The bounding box of each mesh the distance bands have looked at, kept while the draw lists are
 	std::unordered_map<entt::id_type, std::optional<AxisAlignedBoundingBox>> _meshBoxes;
 	/// The bounding box of a mesh, none when it isn't loaded

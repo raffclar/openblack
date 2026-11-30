@@ -13,8 +13,10 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <map>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -302,8 +304,167 @@ constexpr float k_BigForestNearestBuilding = 48.4f;
 /// square kilometre of its land, on the ground that suits a big forest. Thus a land with less of this ground has its
 /// big forests closer together, as the stands of a biome (StandFill).
 constexpr float k_BigForestsPerKm2 = 64.0f / 18.544f;
-/// The trees and the rocks keep this far from a big forest of scale 1, in metres
-constexpr float k_BigForestClearing = 33.0f;
+
+/// On the lands of the story, a big forest stands at the edge of the woods. These are the steps of the gap in metres from
+/// the edge of its canopy to the nearest tree, each tenth, then 95% and 100%. A gap below 0 is a tree under the canopy:
+/// a third of the big forests of the story have one or more.
+constexpr std::array<float, 12> k_EdgeGapSteps {0.0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 0.95f, 1.0f};
+/// The steps of the number of trees under the canopy of a big forest of the story that has one or more
+constexpr std::array<float, 12> k_TreesUnder {1.0f, 1.0f, 1.0f, 1.0f, 2.0f, 2.0f, 3.0f, 4.0f, 7.0f, 8.0f, 10.0f, 18.0f};
+constexpr std::array<float, 12> k_EdgeGaps {-36.8f, -16.6f, -7.2f, -0.8f, 3.0f,  9.0f,
+                                            14.4f,  22.7f,  31.5f, 66.8f, 85.1f, 235.8f};
+
+/// A point of the edge of a big forest, in metres from its middle, at scale 1 and before its turn
+struct EdgePoint
+{
+	float x;
+	float z;
+};
+// The canopy of a big forest covers the ground inside the outer edge of the lowest layer of its model. The higher
+// layers are inside this edge. On the lands of the story, the trees and the rocks near a big forest stand outside the
+// edge, and few stand under the canopy. The edge turns and grows with the big forest.
+constexpr std::array<EdgePoint, 16> k_BigForestEdge0 {{{50.9f, 62.1f},
+                                                       {65.0f, 47.1f},
+                                                       {67.8f, 34.2f},
+                                                       {61.1f, 20.8f},
+                                                       {43.3f, 6.5f},
+                                                       {31.8f, -14.0f},
+                                                       {30.7f, -40.5f},
+                                                       {16.6f, -59.0f},
+                                                       {-13.4f, -67.3f},
+                                                       {-42.9f, -61.7f},
+                                                       {-60.1f, -43.8f},
+                                                       {-67.9f, -12.6f},
+                                                       {-60.2f, 24.1f},
+                                                       {-39.1f, 50.5f},
+                                                       {-12.0f, 65.8f},
+                                                       {21.6f, 68.1f}}};
+constexpr std::array<EdgePoint, 16> k_BigForestEdge1 {{{-24.7f, 46.6f},
+                                                       {-30.1f, 27.0f},
+                                                       {-31.5f, -0.4f},
+                                                       {-27.9f, -27.0f},
+                                                       {-29.4f, -48.5f},
+                                                       {-20.9f, -65.1f},
+                                                       {-8.0f, -69.5f},
+                                                       {4.2f, -63.7f},
+                                                       {15.5f, -47.4f},
+                                                       {24.5f, -25.2f},
+                                                       {28.7f, 0.7f},
+                                                       {19.3f, 27.3f},
+                                                       {17.6f, 47.5f},
+                                                       {3.0f, 63.5f},
+                                                       {-5.2f, 68.6f},
+                                                       {-12.9f, 63.9f}}};
+constexpr std::array<EdgePoint, 4> k_BigForestEdge2 {{{-50.1f, -50.0f}, {49.8f, -50.0f}, {49.8f, 50.0f}, {-50.1f, 50.0f}}};
+constexpr std::array<EdgePoint, 12> k_BigForestEdge3 {{{55.0f, 56.3f},
+                                                       {62.4f, 39.4f},
+                                                       {50.7f, 20.6f},
+                                                       {26.8f, -16.9f},
+                                                       {19.0f, -49.2f},
+                                                       {-13.1f, -64.9f},
+                                                       {-52.0f, -63.4f},
+                                                       {-70.1f, -38.9f},
+                                                       {-65.5f, -4.2f},
+                                                       {-42.8f, 19.8f},
+                                                       {-3.8f, 32.6f},
+                                                       {26.8f, 54.2f}}};
+/// The number of places that each square of the grid of the big forests tries
+constexpr uint32_t k_BigForestTries = 8;
+/// The side in metres of the squares that hold the trees when the big forests look for the edge of the woods
+constexpr float k_BigForestWoodsSquare = 50.0f;
+/// The edges of the four kinds of big forest
+constexpr std::array<std::span<const EdgePoint>, 4> k_BigForestEdges {k_BigForestEdge0, k_BigForestEdge1, k_BigForestEdge2,
+                                                                      k_BigForestEdge3};
+
+/// True if a point is inside an edge (a ray from the point crosses the edge an odd number of times)
+[[nodiscard]] bool InsideEdge(std::span<const EdgePoint> edge, float x, float z)
+{
+	bool inside = false;
+	for (size_t i = 0, j = edge.size() - 1; i < edge.size(); j = i++)
+	{
+		const auto& a = edge[i];
+		const auto& b = edge[j];
+		if ((a.z > z) != (b.z > z) && x < a.x + ((z - a.z) * (b.x - a.x) / (b.z - a.z)))
+		{
+			inside = !inside;
+		}
+	}
+	return inside;
+}
+
+/// The ground under the canopy of one big forest
+class BigForestCover
+{
+public:
+	/// A big forest at a place in corners, with its turn in radians, its scale and its kind
+	BigForestCover(float x, float z, float angle, float scale, uint8_t kind)
+	    : _x(x)
+	    , _z(z)
+	    , _cos(std::cos(angle))
+	    , _sin(std::sin(angle))
+	    , _scale(scale)
+	    , _edge(k_BigForestEdges.at(kind))
+	{
+		for (const auto& point : _edge)
+		{
+			_reach = std::max(_reach, std::sqrt((point.x * point.x) + (point.z * point.z)) * scale);
+		}
+	}
+
+	[[nodiscard]] float X() const { return _x; }
+	[[nodiscard]] float Z() const { return _z; }
+
+	/// True if the canopy covers a place in corners
+	[[nodiscard]] bool Covers(float x, float z) const
+	{
+		const float dx = (x - _x) * k_MetresPerCorner;
+		const float dz = (z - _z) * k_MetresPerCorner;
+		if ((dx * dx) + (dz * dz) >= _reach * _reach)
+		{
+			return false;
+		}
+		// The place in the frame of the model, before the big forest turns and grows
+		const float modelX = ((_cos * dx) + (_sin * dz)) / _scale;
+		const float modelZ = ((_cos * dz) - (_sin * dx)) / _scale;
+		return InsideEdge(_edge, modelX, modelZ);
+	}
+
+	/// The distance in metres from a place in corners to the edge of the canopy, below 0 under the canopy
+	[[nodiscard]] float EdgeGap(float x, float z) const
+	{
+		const float dx = (x - _x) * k_MetresPerCorner;
+		const float dz = (z - _z) * k_MetresPerCorner;
+		const float modelX = ((_cos * dx) + (_sin * dz)) / _scale;
+		const float modelZ = ((_cos * dz) - (_sin * dx)) / _scale;
+		float nearest = k_Anywhere;
+		for (size_t i = 0, j = _edge.size() - 1; i < _edge.size(); j = i++)
+		{
+			const auto& a = _edge[j];
+			const auto& b = _edge[i];
+			const float abX = b.x - a.x;
+			const float abZ = b.z - a.z;
+			const float along =
+			    std::clamp((((modelX - a.x) * abX) + ((modelZ - a.z) * abZ)) / ((abX * abX) + (abZ * abZ)), 0.0f, 1.0f);
+			const float offX = modelX - (a.x + (along * abX));
+			const float offZ = modelZ - (a.z + (along * abZ));
+			nearest = std::min(nearest, std::sqrt((offX * offX) + (offZ * offZ)));
+		}
+		const float metres = nearest * _scale;
+		return InsideEdge(_edge, modelX, modelZ) ? -metres : metres;
+	}
+
+	/// The distance in metres from the middle to the farthest point of the edge
+	[[nodiscard]] float Reach() const { return _reach; }
+
+private:
+	float _x;
+	float _z;
+	float _cos;
+	float _sin;
+	float _scale;
+	std::span<const EdgePoint> _edge;
+	float _reach = 0.0f;
+};
 
 template <typename Value>
 struct Weighted
@@ -454,6 +615,32 @@ public:
 			}
 		}
 		return false;
+	}
+
+	/// Calls the visit with each point within the radius of the place, in metres
+	template <typename Visit>
+	void ForEachWithin(float x, float z, float radius, Visit visit) const
+	{
+		for (int32_t i = SquareOf(x - radius); i <= SquareOf(x + radius); ++i)
+		{
+			for (int32_t j = SquareOf(z - radius); j <= SquareOf(z + radius); ++j)
+			{
+				const auto found = _squares.find(Key(i, j));
+				if (found == _squares.end())
+				{
+					continue;
+				}
+				for (const auto& [pointX, pointZ] : found->second)
+				{
+					const float dx = pointX - x;
+					const float dz = pointZ - z;
+					if ((dx * dx) + (dz * dz) <= radius * radius)
+					{
+						visit(pointX, pointZ);
+					}
+				}
+			}
+		}
 	}
 
 	void Add(float x, float z) { _squares[Key(SquareOf(x), SquareOf(z))].emplace_back(x, z); }
@@ -735,7 +922,7 @@ bool RingStandsIn(Biome biome)
 	return biome == Biome::Grassland || biome == Biome::TemperateForest;
 }
 
-/// The ground of the land with the circles that the big forests keep clear
+/// The ground of the land with the ground under the canopies of the big forests
 class Placement
 {
 public:
@@ -747,7 +934,8 @@ public:
 
 	[[nodiscard]] int Side() const { return _side; }
 
-	/// A feature can stand at a place in corners in the map, out of the water, off the rivers and out of the clearings
+	/// A feature can stand at a place in corners in the map, out of the water, off the rivers, out of the clearings and
+	/// not under a big forest
 	[[nodiscard]] bool Free(float x, float z) const
 	{
 		const auto last = static_cast<float>(_side - 1);
@@ -765,10 +953,12 @@ public:
 			const float dz = z - clearing.z;
 			return (dx * dx) + (dz * dz) >= clearing.radius * clearing.radius;
 		};
-		return std::ranges::all_of(_ground.clearings, outside) && std::ranges::all_of(_bigForests, outside);
+		const auto uncovered = [x, z](const BigForestCover& cover) { return !cover.Covers(x, z); };
+		return std::ranges::all_of(_ground.clearings, outside) && std::ranges::all_of(_bigForests, uncovered);
 	}
 
-	/// A feature can stand at a place in corners at the edge of the sea: on land, off the rivers and out of the clearings
+	/// A feature can stand at a place in corners at the edge of the sea: on land, off the rivers, out of the clearings
+	/// and not under a big forest
 	[[nodiscard]] bool FreeOnShore(float x, float z) const
 	{
 		const auto last = static_cast<float>(_side - 1);
@@ -787,7 +977,8 @@ public:
 			const float dz = z - clearing.z;
 			return (dx * dx) + (dz * dz) >= clearing.radius * clearing.radius;
 		};
-		return std::ranges::all_of(_ground.clearings, outside) && std::ranges::all_of(_bigForests, outside);
+		const auto uncovered = [x, z](const BigForestCover& cover) { return !cover.Covers(x, z); };
+		return std::ranges::all_of(_ground.clearings, outside) && std::ranges::all_of(_bigForests, uncovered);
 	}
 
 	/// The ground at a place in corners
@@ -825,9 +1016,12 @@ public:
 		return SlopeAt(_ground.heights, _ground.curve, cx, cz);
 	}
 
-	/// A big forest keeps the trees and the rocks out of a circle round it, in corners
-	void AddBigForest(float x, float z, float radius) { _bigForests.push_back({.x = x, .z = z, .radius = radius}); }
-	[[nodiscard]] std::span<const Clearing> BigForests() const { return _bigForests; }
+	/// A big forest keeps the trees and the rocks out of the ground under its canopy. Its place is in corners.
+	void AddBigForest(float x, float z, float angle, float scale, uint8_t kind)
+	{
+		_bigForests.emplace_back(x, z, angle, scale, kind);
+	}
+	[[nodiscard]] std::span<const BigForestCover> BigForests() const { return _bigForests; }
 
 private:
 	/// The corner nearest a place in corners
@@ -839,7 +1033,7 @@ private:
 
 	const Ground& _ground;
 	int _side;
-	std::vector<Clearing> _bigForests;
+	std::vector<BigForestCover> _bigForests;
 };
 
 /// The share of the stands that the woods let start at a place in corners: many where the noise is high, few where it
@@ -856,7 +1050,10 @@ Random RandomAt(uint64_t stageSeed, int i, int j)
 	return Random(static_cast<uint64_t>(Hash(stageSeed, i, j)) | (static_cast<uint64_t>(Hash(stageSeed, j, i)) << 32u));
 }
 
-void PlaceBigForests(Placement& placement, uint64_t seed, const Settings& settings, std::vector<Feature>& placed)
+/// The big forests, after the trees: the woods hold the trees in metres. The result tells for each big forest if the
+/// trees under its canopy must go.
+std::vector<bool> PlaceBigForests(Placement& placement, uint64_t seed, const Settings& settings, const PointSquares& woods,
+                                  std::vector<Feature>& placed)
 {
 	struct Candidate
 	{
@@ -866,44 +1063,71 @@ void PlaceBigForests(Placement& placement, uint64_t seed, const Settings& settin
 		uint8_t kind;
 		float scale;
 		float angle;
+		float gapRoll;
+		float underRoll;
+		/// The point of the grid, and the number of the try of the point
+		size_t point;
+		uint32_t attempt;
 	};
 	const auto stageSeed = StageSeed(seed, Stage::BigForests);
 	const auto last = static_cast<float>(placement.Side() - 1);
 	const int points = static_cast<int>(last / settings.bigForestSpacing);
-	// The points of the grid where the ground suits a big forest
+	const auto suits = [&placement](float x, float z) {
+		if (!placement.Free(x, z) || !BigForestGrowsIn(placement.BiomeAt(x, z)))
+		{
+			return false;
+		}
+		const auto spot = placement.SpotAt(x, z);
+		if (spot.height < k_BigForestLowest || spot.height > k_BigForestHighest || spot.slope > k_BigForestSteepest ||
+		    spot.sea < k_BigForestNearestSea || spot.town < k_BigForestNearestTown)
+		{
+			return false;
+		}
+		constexpr float k_Nearest = k_BigForestNearestBuilding / k_MetresPerCorner;
+		return !std::ranges::any_of(placement.GroundOf().buildings, [x, z](const Clearing& building) {
+			const float dx = building.x - x;
+			const float dz = building.z - z;
+			return (dx * dx) + (dz * dz) < k_Nearest * k_Nearest;
+		});
+	};
+	// The places in each square of the grid where the ground suits a big forest. The first try of a square is its
+	// usual place; the other tries let it find the edge of the woods.
 	std::vector<Candidate> candidates;
 	for (int i = 0; i < points; ++i)
 	{
 		for (int j = 0; j < points; ++j)
 		{
 			auto random = RandomAt(stageSeed, i, j);
-			const float x = (static_cast<float>(i) + random.NextUnit()) * settings.bigForestSpacing;
-			const float z = (static_cast<float>(j) + random.NextUnit()) * settings.bigForestSpacing;
+			float x = (static_cast<float>(i) + random.NextUnit()) * settings.bigForestSpacing;
+			float z = (static_cast<float>(j) + random.NextUnit()) * settings.bigForestSpacing;
 			const float roll = random.NextUnit();
 			const auto kind = PickWeighted(k_BigForestKinds, random);
 			const float scale = PickWeighted(k_BigForestScales, random);
 			const float angle = random.NextUnit() * k_FullTurn;
-			if (!placement.Free(x, z) || !BigForestGrowsIn(placement.BiomeAt(x, z)))
+			const float gapRoll = random.NextUnit();
+			const float underRoll = random.NextUnit();
+			const auto point = (static_cast<size_t>(i) * static_cast<size_t>(points)) + static_cast<size_t>(j);
+			for (uint32_t attempt = 0; attempt < k_BigForestTries; ++attempt)
 			{
-				continue;
+				if (attempt > 0)
+				{
+					x = (static_cast<float>(i) + random.NextUnit()) * settings.bigForestSpacing;
+					z = (static_cast<float>(j) + random.NextUnit()) * settings.bigForestSpacing;
+				}
+				if (suits(x, z))
+				{
+					candidates.push_back({.x = x,
+					                      .z = z,
+					                      .roll = roll,
+					                      .kind = kind,
+					                      .scale = scale,
+					                      .angle = angle,
+					                      .gapRoll = gapRoll,
+					                      .underRoll = underRoll,
+					                      .point = point,
+					                      .attempt = attempt});
+				}
 			}
-			const auto spot = placement.SpotAt(x, z);
-			if (spot.height < k_BigForestLowest || spot.height > k_BigForestHighest || spot.slope > k_BigForestSteepest ||
-			    spot.sea < k_BigForestNearestSea || spot.town < k_BigForestNearestTown)
-			{
-				continue;
-			}
-			constexpr float k_Nearest = k_BigForestNearestBuilding / k_MetresPerCorner;
-			const bool nearBuilding = std::ranges::any_of(placement.GroundOf().buildings, [x, z](const Clearing& building) {
-				const float dx = building.x - x;
-				const float dz = building.z - z;
-				return (dx * dx) + (dz * dz) < k_Nearest * k_Nearest;
-			});
-			if (nearBuilding)
-			{
-				continue;
-			}
-			candidates.push_back({.x = x, .z = z, .roll = roll, .kind = kind, .scale = scale, .angle = angle});
 		}
 	}
 	// The land is the corners above the altitude 0, as in the measures of the lands of the story
@@ -914,23 +1138,49 @@ void PlaceBigForests(Placement& placement, uint64_t seed, const Settings& settin
 	// The points take their turns in the order of their random numbers, so that the big forests spread over the ground
 	std::ranges::stable_sort(candidates, {}, &Candidate::roll);
 	constexpr float k_Gap = k_BigForestGap / k_MetresPerCorner;
-	size_t grown = 0;
-	for (const auto& candidate : candidates)
-	{
-		if (grown == wanted)
-		{
-			break;
-		}
-		const bool crowded = std::ranges::any_of(placement.BigForests(), [&candidate](const Clearing& other) {
-			const float dx = other.x - candidate.x;
-			const float dz = other.z - candidate.z;
+	const auto crowded = [&placement](const Candidate& candidate) {
+		return std::ranges::any_of(placement.BigForests(), [&candidate](const BigForestCover& other) {
+			const float dx = other.X() - candidate.x;
+			const float dz = other.Z() - candidate.z;
 			return (dx * dx) + (dz * dz) < k_Gap * k_Gap;
 		});
-		if (crowded)
+	};
+	// A random number picks one step of a spread: the lowest and the highest value of the step
+	const auto stepOf = [](const std::array<float, 12>& values, float roll) {
+		const auto step =
+		    static_cast<size_t>(std::distance(k_EdgeGapSteps.begin(), std::ranges::upper_bound(k_EdgeGapSteps, roll)));
+		const size_t high = std::clamp<size_t>(step, 1, values.size() - 1);
+		return std::pair {values.at(high - 1), values.at(high)};
+	};
+	// The random numbers of a point pick one step of the gaps and one step of the trees under the canopy. The point
+	// takes a big forest only if the gap from the edge of the canopy to the nearest tree is in its step and, when that
+	// tree is under the canopy, the number of trees under the canopy is in its step. Thus these numbers have the spread
+	// of the story.
+	const auto atWoodsEdge = [&woods, &stepOf](const Candidate& candidate) {
+		const auto [lowest, highest] = stepOf(k_EdgeGaps, candidate.gapRoll);
+		const BigForestCover cover(candidate.x, candidate.z, candidate.angle, candidate.scale, candidate.kind);
+		float nearest = k_Anywhere;
+		float under = 0.0f;
+		woods.ForEachWithin(candidate.x * k_MetresPerCorner, candidate.z * k_MetresPerCorner, cover.Reach() + highest,
+		                    [&cover, &nearest, &under](float x, float z) {
+			                    const float gap = cover.EdgeGap(x / k_MetresPerCorner, z / k_MetresPerCorner);
+			                    nearest = std::min(nearest, gap);
+			                    under += gap < 0.0f ? 1.0f : 0.0f;
+		                    });
+		if (nearest < lowest || nearest > highest)
 		{
-			continue;
+			return false;
 		}
-		placement.AddBigForest(candidate.x, candidate.z, k_BigForestClearing * candidate.scale / k_MetresPerCorner);
+		const auto [fewest, most] = stepOf(k_TreesUnder, candidate.underRoll);
+		return under == 0.0f || (under >= fewest && under <= most);
+	};
+	size_t grown = 0;
+	std::vector<bool> used(static_cast<size_t>(points * points), false);
+	std::vector<bool> clearCanopies;
+	const auto grow = [&](const Candidate& candidate, bool clearCanopy) {
+		used.at(candidate.point) = true;
+		clearCanopies.push_back(clearCanopy);
+		placement.AddBigForest(candidate.x, candidate.z, candidate.angle, candidate.scale, candidate.kind);
 		placed.push_back({.kind = Kind::BigForest,
 		                  .type = candidate.kind,
 		                  .x = candidate.x * k_MetresPerCorner,
@@ -939,7 +1189,32 @@ void PlaceBigForests(Placement& placement, uint64_t seed, const Settings& settin
 		                  .size = candidate.scale,
 		                  .maxSize = candidate.scale});
 		++grown;
+	};
+	for (const auto& candidate : candidates)
+	{
+		if (grown == wanted)
+		{
+			break;
+		}
+		if (!used.at(candidate.point) && !crowded(candidate) && atWoodsEdge(candidate))
+		{
+			grow(candidate, false);
+		}
 	}
+	// When too few points are at the edge of the woods, the other points fill the number of the land at their usual
+	// places. No tree stays under the canopy of these big forests.
+	for (const auto& candidate : candidates)
+	{
+		if (grown == wanted)
+		{
+			break;
+		}
+		if (candidate.attempt == 0 && !used.at(candidate.point) && !crowded(candidate))
+		{
+			grow(candidate, true);
+		}
+	}
+	return clearCanopies;
 }
 
 /// The trees of one stand round its middle in corners
@@ -1503,6 +1778,13 @@ bool features::IsFree(const Ground& ground, float x, float z)
 	return Placement(ground).Free(x, z);
 }
 
+bool features::UnderBigForest(const Feature& bigForest, float x, float z)
+{
+	const BigForestCover cover(bigForest.x / k_MetresPerCorner, bigForest.z / k_MetresPerCorner, bigForest.angle,
+	                           bigForest.size, bigForest.type);
+	return cover.Covers(x / k_MetresPerCorner, z / k_MetresPerCorner);
+}
+
 Spot features::SpotAt(const Ground& ground, float x, float z)
 {
 	return Placement(ground).SpotAt(x, z);
@@ -1548,11 +1830,34 @@ RockClass features::MainClassAt(float slope, float height, float unit)
 std::vector<Feature> features::Place(const Ground& ground, uint64_t seed, const Settings& settings)
 {
 	Placement placement(ground);
-	std::vector<Feature> bigForests;
-	PlaceBigForests(placement, seed, settings, bigForests);
 	std::vector<Feature> placed;
+	PointSquares standTrees;
+	PlaceStands(placement, seed, settings, standTrees, placed);
+	// The big forests stand at the edge of the woods, so they come after the trees
+	PointSquares woodsOfForests(k_BigForestWoodsSquare);
+	for (const auto& feature : placed)
+	{
+		woodsOfForests.Add(feature.x, feature.z);
+	}
+	std::vector<Feature> bigForests;
+	const auto clearCanopies = PlaceBigForests(placement, seed, settings, woodsOfForests, bigForests);
+	std::vector<Feature> clearForests;
+	for (size_t i = 0; i < bigForests.size(); ++i)
+	{
+		if (clearCanopies.at(i))
+		{
+			clearForests.push_back(bigForests[i]);
+		}
+	}
+	std::erase_if(placed, [&clearForests](const Feature& tree) {
+		return std::ranges::any_of(clearForests,
+		                           [&tree](const Feature& forest) { return UnderBigForest(forest, tree.x, tree.z); });
+	});
 	PointSquares trees;
-	PlaceStands(placement, seed, settings, trees, placed);
+	for (const auto& feature : placed)
+	{
+		trees.Add(feature.x, feature.z);
+	}
 	// The rocks lie in and beside the woods, so they come after the trees
 	PointSquares woods(k_RockWoodsReach);
 	for (const auto& feature : placed)

@@ -92,6 +92,9 @@ public:
 	/// Makes the game's menu with the settings of the profile. Gives the texts of the game, or none when the view has
 	/// none.
 	[[nodiscard]] virtual const gui::TextDatabase* MakeInterface() = 0;
+	/// True when the view plays the samples of the sound banks. A world with no such view keeps only the length of each
+	/// sample, which the scripts use to time the spoken lines.
+	[[nodiscard]] virtual bool PlaysSoundSamples() const = 0;
 };
 
 /// Registers every resource of the game's data for the loading threads, in the order of the game: the meshes, the

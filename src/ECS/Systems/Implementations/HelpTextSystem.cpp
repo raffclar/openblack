@@ -244,7 +244,7 @@ void HelpTextSystem::AdvisorSays(int32_t narrator, uint32_t text)
 		_scriptAdvisorSample = sample->sample;
 		_scriptAdvisorLine = audio::SilentPlayback {
 		    .startMs = Locator::helpSpeechSystem::value().GetClockMs() + help::AdvisorVoices::SayDelayMs(hoverX),
-		    .lengthMs = audio::MeasureSoundParts(sounds.Handle(*sound)->buffer) * 1000.0f,
+		    .lengthMs = audio::MeasureLoadedSound(*sounds.Handle(*sound)) * 1000.0f,
 		};
 	}
 }

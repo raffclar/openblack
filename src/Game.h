@@ -161,6 +161,8 @@ struct Arguments
 	bool startTestbed {false};
 	/// Start on the network map for 32 gods rather than startLevel
 	bool startGodsRingMap {false};
+	/// Tools: the god slots that no player holds stay empty (--no-computer-gods)
+	bool leaveSlotsEmpty {false};
 	/// Start on the land that the land generator makes from these choices rather than startLevel
 	std::optional<generated_land::Choices> startGeneratedLand;
 	/// Log frame time statistics every so many frames, never when 0
@@ -355,6 +357,7 @@ public:
 	/// The parts of the start of the world that the view of the player does
 	void StartupStep(std::string_view step) override;
 	[[nodiscard]] const gui::TextDatabase* MakeInterface() override;
+	[[nodiscard]] bool PlaysSoundSamples() const override { return true; }
 	void StartPlayView() override;
 	void BeforeFirstFrame(bool continued) override;
 	/// What the steps of one frame share
@@ -664,6 +667,7 @@ private:
 	std::optional<std::filesystem::path> _challengePath;
 	bool _startTestbed {false};
 	bool _startGodsRingMap {false};
+	bool _leaveSlotsEmpty {false};
 	std::optional<generated_land::Choices> _startGeneratedLand;
 	std::optional<ScenarioRequest> _scenarioRequest;
 	/// The frame started while a turn waited, in a game that steps deterministically

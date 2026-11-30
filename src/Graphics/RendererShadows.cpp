@@ -217,6 +217,22 @@ namespace
 {
 /// A creature frozen or fizzed this far casts no shadow
 constexpr float k_NoShadowSpellLook = 0.2f;
+
+/// Writes the data of a shadow as the land and the objects read it (see ground_shadow.sh): where it lies, then the levels
+/// of its texture, four in each texel
+void WriteGroundShadowData(const glm::vec3& standsAt, const GroundShadow::Cast& cast, const GroundShadow::Footprint& footprint,
+                           const std::array<uint8_t, GroundShadow::k_Texels * GroundShadow::k_Texels>& levels,
+                           std::span<glm::vec4, GroundShadow::k_DataTexels> data)
+{
+	data[0] = GroundShadow::Receiver(footprint, cast);
+	data[1] = glm::vec4(GroundShadow::LightWay(standsAt, cast.light), footprint.nearest, 0.0f);
+	data[2] = glm::vec4(footprint.low, footprint.high);
+	data[3] = glm::vec4(0.0f);
+	for (size_t texel = 0; texel < levels.size(); texel += 4)
+	{
+		data[4 + (texel / 4)] = glm::vec4(levels[texel], levels[texel + 1], levels[texel + 2], levels[texel + 3]);
+	}
+}
 } // namespace
 
 void Renderer::AddGroundShadowBody(const GroundShadowBody& body, GroundShadowScratch& scratch)
@@ -238,6 +254,7 @@ void Renderer::AddGroundShadowBody(const GroundShadowBody& body, GroundShadowScr
 		// The matching parts of the meshes the body is blended towards, and how far
 		std::array<const std::vector<glm::vec3>*, 3> targets {};
 		std::array<float, 3> weights {};
+		size_t targetCount = 0;
 		if (body.morph != nullptr)
 		{
 			for (size_t axis = 0; axis < targets.size(); ++axis)
@@ -251,8 +268,10 @@ void Renderer::AddGroundShadowBody(const GroundShadowBody& body, GroundShadowScr
 				const auto& positions = target->GetSubMeshes()[index]->GetBodyGeometry().positions;
 				if (positions.size() == geometry.positions.size())
 				{
-					targets.at(axis) = &positions;
-					weights.at(axis) = weight;
+					// The targets keep the order of the axes, thus the sum below adds them in the same order
+					targets.at(targetCount) = &positions;
+					weights.at(targetCount) = weight;
+					++targetCount;
 				}
 			}
 		}
@@ -264,12 +283,9 @@ void Renderer::AddGroundShadowBody(const GroundShadowBody& body, GroundShadowScr
 		for (size_t i = 0; i < geometry.positions.size(); ++i)
 		{
 			auto local = geometry.positions[i];
-			for (size_t axis = 0; axis < targets.size(); ++axis)
+			for (size_t target = 0; target < targetCount; ++target)
 			{
-				if (targets.at(axis) != nullptr)
-				{
-					local += weights.at(axis) * ((*targets.at(axis))[i] - geometry.positions[i]);
-				}
+				local += weights[target] * ((*targets[target])[i] - geometry.positions[i]);
 			}
 			// Every vertex moved by its own bone alone
 			const auto bone = i < geometry.bones.size() ? geometry.bones[i] : L3DSubMesh::k_NoBone;
@@ -283,11 +299,8 @@ std::array<uint8_t, GroundShadow::k_Texels * GroundShadow::k_Texels>
 Renderer::GroundShadowLevels(const GroundShadow::Footprint& footprint, uint8_t alpha, GroundShadowScratch& scratch)
 {
 	auto& samples = scratch.samples;
-	samples.clear();
-	for (const auto& flat : scratch.flattened)
-	{
-		samples.push_back(GroundShadow::Sample(flat, footprint));
-	}
+	samples.resize(scratch.flattened.size());
+	GroundShadow::Samples(scratch.flattened, footprint, samples);
 	scratch.coverage = {};
 	for (const auto& part : scratch.parts)
 	{
@@ -295,16 +308,12 @@ Renderer::GroundShadowLevels(const GroundShadow::Footprint& footprint, uint8_t a
 		for (const auto& primitive : part.subMesh->GetPrimitives())
 		{
 			const auto end = std::min<size_t>(primitive.indicesOffset + primitive.indicesCount, geometry.indices.size());
-			for (size_t i = primitive.indicesOffset; i + 2 < end; i += 3)
+			if (primitive.indicesOffset < end)
 			{
-				const std::array<size_t, 3> corners {part.first + geometry.indices[i], part.first + geometry.indices[i + 1],
-				                                     part.first + geometry.indices[i + 2]};
-				if (std::ranges::any_of(corners, [&samples](size_t corner) { return corner >= samples.size(); }))
-				{
-					continue;
-				}
-				GroundShadow::Cover(scratch.coverage, {samples[corners[0]], samples[corners[1]], samples[corners[2]]},
-				                    primitive.twoSided, part.secondRowsOnly);
+				const auto indices =
+				    std::span(geometry.indices).subspan(primitive.indicesOffset, end - primitive.indicesOffset);
+				GroundShadow::CoverTriangles(scratch.coverage, samples, indices, part.first, primitive.twoSided,
+				                             part.secondRowsOnly);
 			}
 		}
 	}
@@ -867,11 +876,18 @@ void Renderer::StartGroundShadows(const DrawSceneDesc& drawDesc) const
 		}
 		scratch.flattened.resize(scratch.points.size());
 		made.footprint = GroundShadow::Measure(scratch.points, caster.standsAt, caster.cast, scratch.flattened);
+		made.dataMade = false;
 		// A shadow with a part that fills through the alpha joins its two parts at full opacity first
 		const bool filled = std::ranges::any_of(bodies, &GroundShadowBody::throughAlpha);
 		if (made.footprint && !std::ranges::all_of(bodies, &GroundShadowBody::throughAlpha))
 		{
 			made.levels = GroundShadowLevels(*made.footprint, filled ? GroundShadow::k_Opaque : caster.alpha, scratch);
+			// The data of a shadow without a part that fills through the alpha is complete now
+			if (!filled)
+			{
+				WriteGroundShadowData(caster.standsAt, caster.cast, *made.footprint, made.levels, made.data);
+				made.dataMade = true;
+			}
 		}
 	};
 	_workers->Start(casters.size(), make);
@@ -895,37 +911,35 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 	const auto& underSea = _groundShadowUnderSea;
 	std::vector<GroundShadow::Footprint> footprints;
 	footprints.reserve(casters.size());
+	_groundShadowTexels.reserve((casters.size() + underSea.size()) * GroundShadow::k_DataTexels);
 	decltype(_keptGroundShadows) kept;
 	for (size_t index = 0; index < casters.size(); ++index)
 	{
 		const auto& caster = casters[index];
-		const auto& footprint = _groundShadowMade[index].footprint;
+		auto& made = _groundShadowMade[index];
+		const auto& footprint = made.footprint;
 		if (!footprint)
 		{
 			continue;
 		}
-		const auto bodies = std::span(caster.bodies).first(caster.bodyCount);
-		auto levels = _groundShadowMade[index].levels;
-		if (std::ranges::all_of(bodies, &GroundShadowBody::throughAlpha))
+		// The workers made the data of each shadow without a part that fills through its textures' alpha
+		if (!made.dataMade)
 		{
-			levels = ShadowTextureLevels(bodies, *footprint, caster.cast, caster.alpha);
-		}
-		else if (std::ranges::any_of(bodies, &GroundShadowBody::throughAlpha))
-		{
-			levels = GroundShadow::Joined(levels, ShadowTextureLevels(bodies, *footprint, caster.cast, GroundShadow::k_Opaque),
-			                              caster.alpha);
+			const auto bodies = std::span(caster.bodies).first(caster.bodyCount);
+			auto levels = made.levels;
+			if (std::ranges::all_of(bodies, &GroundShadowBody::throughAlpha))
+			{
+				levels = ShadowTextureLevels(bodies, *footprint, caster.cast, caster.alpha);
+			}
+			else
+			{
+				levels = GroundShadow::Joined(
+				    levels, ShadowTextureLevels(bodies, *footprint, caster.cast, GroundShadow::k_Opaque), caster.alpha);
+			}
+			WriteGroundShadowData(caster.standsAt, caster.cast, *footprint, levels, made.data);
 		}
 		const auto first = _groundShadowTexels.size();
-		const auto way = GroundShadow::LightWay(caster.standsAt, caster.cast.light);
-		_groundShadowTexels.push_back(GroundShadow::Receiver(*footprint, caster.cast));
-		_groundShadowTexels.emplace_back(way, footprint->nearest, 0.0f);
-		_groundShadowTexels.emplace_back(footprint->low, footprint->high);
-		_groundShadowTexels.emplace_back(0.0f);
-		for (size_t texel = 0; texel < levels.size(); texel += 4)
-		{
-			_groundShadowTexels.emplace_back(levels.at(texel), levels.at(texel + 1), levels.at(texel + 2),
-			                                 levels.at(texel + 3));
-		}
+		_groundShadowTexels.insert(_groundShadowTexels.end(), made.data.begin(), made.data.end());
 		footprints.push_back(*footprint);
 		++_groundShadowCount;
 		if (caster.onObjects)
@@ -993,10 +1007,11 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 		                          Wrapping::ClampEdge, Filter::Nearest, nullptr);
 		_groundShadowData->SetTexelsGivenAgain();
 	}
-	_groundShadowTexels.resize(static_cast<size_t>(_groundShadowData->GetResolution().y) * k_GroundShadowDataWidth,
-	                           glm::vec4(0.0f));
-	_groundShadowData->Update(_groundShadowTexels.data(),
-	                          static_cast<uint32_t>(_groundShadowTexels.size() * sizeof(glm::vec4)));
+	// Only the rows that hold data go to the texture. The land and the objects read only the data of this frame.
+	_groundShadowTexels.resize(static_cast<size_t>(rows) * k_GroundShadowDataWidth, glm::vec4(0.0f));
+	_groundShadowData->UpdateLayerRegion(
+	    0, glm::u16vec2(0, 0), glm::u16vec2(k_GroundShadowDataWidth, static_cast<uint16_t>(rows)), _groundShadowTexels.data(),
+	    static_cast<uint32_t>(_groundShadowTexels.size() * sizeof(glm::vec4)));
 }
 
 void Renderer::SetGroundShadowUniforms(const ShaderProgram& program, bool receives) const

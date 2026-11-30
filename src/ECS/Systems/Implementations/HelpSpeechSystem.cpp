@@ -58,8 +58,8 @@ void HelpSpeechSystem::Say(uint32_t text, audio::SpeechVoice voice, std::optiona
 	// The scripts time the line by the length of its sample on their own clock, whatever the sound device does
 	const audio::SilentPlayback playback {
 	    .startMs = _clockMs,
-	    .lengthMs = openblack::audio::MeasureSoundParts(Locator::resources::value().GetSounds().Handle(sample->sound)->buffer) *
-	                1000.0f,
+	    .lengthMs =
+	        openblack::audio::MeasureLoadedSound(*Locator::resources::value().GetSounds().Handle(sample->sound)) * 1000.0f,
 	};
 	_voices.Add(voice, *sample, emitter, playback, TimedByLength(audio));
 	// Each spoken line goes into the log, so that you can examine a run that has no sound
