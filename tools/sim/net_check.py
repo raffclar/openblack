@@ -3759,9 +3759,8 @@ def free_port():
 
 # The image of the Linux game server for --server-linux: the image that the local act runs of the deploy workflows use
 LINUX_SERVER_IMAGE = "catthehacker/ubuntu:act-24.04"
-# The address of the error reports for a test server: a closed port of the container's own loopback, so that each report
-# fails at once and nothing leaves the container
-NO_REPORTS_DSN = "http://test@127.0.0.1:9/0"
+# The SENTRY_DSN value that stops all the error reports of a test server, also the reports to the DSN of the build
+NO_REPORTS_DSN = "off"
 
 
 def container_path(text, mounts):
@@ -3782,7 +3781,7 @@ def linux_server_command(command, linux_folder, image, out, game_path, name):
     of this computer. The container sees the output folder as /out and the game folder as /game. The server listens on
     all the addresses of the container at a free port, and only 127.0.0.1 of this computer gets that port.
     A shipping server has the address (DSN) of the live error reports in its build. The container always gets the
-    SENTRY_DSN of this script's environment, which is a test address when the caller gives none, so that a test game
+    SENTRY_DSN of this script's environment, which is "off" when the caller gives none, so that a test game
     never sends a report to the live project."""
     mounts = [(out, "/out"), (game_path, "/game"), (linux_folder, "/srv")]
     port = free_port()
