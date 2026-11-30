@@ -16,6 +16,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <tuple>
 
 #include "landgen/Random.h"
 #include "landgen/Stages.h"
@@ -726,6 +727,35 @@ std::vector<Arrangement> players::MovesOfOneStart(const Grid<float>& heights, co
 		                 .cost = partial.cost});
 	}
 	return moves;
+}
+
+bool players::MoveBestToFront(std::vector<Arrangement>& arrangements, uint32_t players,
+                              const std::function<bool(const Arrangement&)>& joined)
+{
+	const auto rankOf = [](const Arrangement& a, bool isJoined) {
+		return std::tuple {a.starts.size(), isJoined, a.inReach, -a.off, a.margin};
+	};
+	size_t bestIndex = 0;
+	bool bestJoined = false;
+	for (size_t i = 0; i < arrangements.size(); ++i)
+	{
+		const bool isJoined = joined(arrangements[i]);
+		if (i == 0 || rankOf(arrangements[i], isJoined) > rankOf(arrangements[bestIndex], bestJoined))
+		{
+			bestIndex = i;
+			bestJoined = isJoined;
+		}
+		if (isJoined && arrangements[i].starts.size() == players)
+		{
+			break;
+		}
+	}
+	if (bestIndex > 0)
+	{
+		const auto best = arrangements.begin() + static_cast<std::ptrdiff_t>(bestIndex);
+		std::rotate(arrangements.begin(), best, best + 1);
+	}
+	return bestJoined;
 }
 
 std::vector<Start> players::FindStarts(const Grid<float>& heights, const Grid<float>& seaDistance,

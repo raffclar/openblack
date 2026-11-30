@@ -874,6 +874,15 @@ void Renderer::PrepareCreatureSkins(size_t count) const noexcept
 void Renderer::SelectDrawnCreatures(const DrawSceneDesc& drawDesc) const
 {
 	const auto& draws = Locator::rendereringSystem::value().GetContext().entityDraws;
+	// Keep the hair copies of the old list, so that the copies of this frame do not get new memory. The list of spares
+	// is in the opposite order, thus each creature usually takes the copy that it had in the last frame.
+	for (auto& drawn : std::ranges::reverse_view(_drawnCreatures))
+	{
+		if (drawn.hair.has_value())
+		{
+			_spareCreatureHairs.push_back(std::move(*drawn.hair));
+		}
+	}
 	_drawnCreatures.clear();
 	for (const auto& [entity, instance] : draws)
 	{
