@@ -382,6 +382,54 @@ TEST(LandgenStreams, NoBankTreeStandsInAClearing)
 	EXPECT_TRUE(streams::PlaceBankTrees(land.Ground(), rivers, 5, {}).empty());
 }
 
+TEST(LandgenStreams, TheBankTreeCountGivesTheBanksTheRatioOfTheStory)
+{
+	const streams::BankSettings settings {};
+	// 4 km2 of land with 1000 other trees and 2 km of streams
+	constexpr float k_Area = 4.0e6f;
+	constexpr float k_Length = 2000.0f;
+	constexpr size_t k_Trees = 1000;
+	const auto count = streams::BankTreeCount(k_Trees, k_Area, k_Length, settings);
+	ASSERT_GT(count, 0u);
+	const float bank = 2.0f * settings.bankReach * k_Length;
+	const float ratio = (static_cast<float>(count) / bank) / (static_cast<float>(k_Trees + count) / k_Area);
+	EXPECT_NEAR(ratio, settings.landRatio, 0.05f);
+	// More trees on the land give more trees on the banks
+	EXPECT_GT(streams::BankTreeCount(2 * k_Trees, k_Area, k_Length, settings), count);
+	EXPECT_EQ(streams::BankTreeCount(k_Trees, k_Area, 0.0f, settings), 0u);
+}
+
+TEST(LandgenStreams, TheBankTreesHaveTheirCountAndKeepOutOfTheCanopy)
+{
+	const GreenLand land;
+	River river = Line(50, 90, 10);
+	for (const auto corner : river.corners)
+	{
+		river.points.push_back(
+		    {.x = static_cast<float>(openblack::WholeQuotient(corner, k_Side)), .z = static_cast<float>(corner % k_Side)});
+	}
+	const std::vector<River> rivers {river};
+	EXPECT_NEAR(streams::StreamLength(rivers), 800.0f, 1e-2f);
+	// A big forest over the middle of the stream
+	const std::vector<features::Feature> forests {
+	    {.kind = features::Kind::BigForest, .type = 0, .x = 500.0f, .z = 500.0f, .angle = 0.0f, .size = 1.0f, .maxSize = 1.0f}};
+	for (uint64_t seed = 1; seed <= 10; ++seed)
+	{
+		// More trees than one pass of the default cover gives
+		for (const uint32_t count : {10u, 60u, 150u})
+		{
+			const auto trees =
+			    streams::PlaceBankTrees(land.Ground(), rivers, seed, {}, {.count = count, .bigForests = forests});
+			EXPECT_EQ(trees.size(), count);
+			for (const auto& tree : trees)
+			{
+				EXPECT_FALSE(features::UnderBigForest(forests.front(), tree.x, tree.z));
+			}
+		}
+		EXPECT_TRUE(streams::PlaceBankTrees(land.Ground(), rivers, seed, {}, {.count = 0}).empty());
+	}
+}
+
 TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 {
 	// The seeds that the land measure compares with the lands of the story. The land of the story with the fewest
@@ -402,6 +450,8 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 		EXPECT_GE(land.rivers.size(), 2u) << "seed " << seed;
 		EXPECT_GE(static_cast<float>(land.rivers.size()) / area, 1.17f) << "seed " << seed;
 		std::vector<float> slopes;
+		std::vector<float> sources;
+		std::vector<float> windings;
 		for (const auto& stream : land.rivers)
 		{
 			EXPECT_GE(stream.points.size(), 2u) << "seed " << seed;
@@ -418,6 +468,7 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 			const float source = static_cast<float>(land.heightUnits.values[stream.corners.front()]) * 0.67f;
 			const float mouth = static_cast<float>(land.heightUnits.values[stream.corners.back()]) * 0.67f;
 			slopes.push_back(std::fabs(source - mouth) / metres * 100.0f);
+			sources.push_back(std::max(source, mouth));
 			// The stream does not climb more than nine tenths of the streams of the story do
 			float lowest = source;
 			for (const auto corner : stream.corners)
@@ -426,6 +477,25 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 				lowest = std::min(lowest, ground);
 				EXPECT_LE(ground - lowest, streams::Settings {}.highestRise) << "seed " << seed;
 			}
+			// The ground under the points does not climb more either. Each point is on the corner that is nearest to it, and
+			// this corner can be a corner of the bank.
+			const auto pointGround = [&](const hydrology::Point& point) {
+				const auto x = static_cast<int>(std::floor(point.x + 0.5f));
+				const auto z = static_cast<int>(std::floor(point.z + 0.5f));
+				return static_cast<float>(land.heightUnits.At(x, z)) * 0.67f;
+			};
+			float lowestPoint = pointGround(stream.points.front());
+			float wound = 0.0f;
+			for (size_t i = 1; i < stream.points.size(); ++i)
+			{
+				const float ground = pointGround(stream.points[i]);
+				lowestPoint = std::min(lowestPoint, ground);
+				EXPECT_LE(ground - lowestPoint, streams::Settings {}.highestRise) << "seed " << seed;
+				wound += std::hypot(stream.points[i].x - stream.points[i - 1].x, stream.points[i].z - stream.points[i - 1].z);
+			}
+			const float straight =
+			    std::hypot(stream.points.back().x - stream.points.front().x, stream.points.back().z - stream.points.front().z);
+			windings.push_back(straight > 0.0f ? wound / straight : 1.0f);
 		}
 		// The median slope is from the quarter to the nine tenths of the slopes of the streams of the story
 		std::ranges::sort(slopes);
@@ -433,5 +503,19 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 		                                            : (slopes[(slopes.size() / 2) - 1] + slopes[slopes.size() / 2]) / 2.0f;
 		EXPECT_GE(median, streams::SlopeSpread()[2]) << "seed " << seed;
 		EXPECT_LE(median, streams::SlopeSpread()[5]) << "seed " << seed;
+		// The median source in the heights that the game draws is in the range of the median sources of the lands of
+		// the story, from 28.8 m to 49.6 m
+		std::ranges::sort(sources);
+		const float source = sources.size() % 2 == 1 ? sources[sources.size() / 2]
+		                                             : (sources[(sources.size() / 2) - 1] + sources[sources.size() / 2]) / 2.0f;
+		EXPECT_GE(source, 28.8f) << "seed " << seed;
+		EXPECT_LE(source, 49.6f) << "seed " << seed;
+		// The median winding is in the range of the median windings of the lands of the story, from 1.08 to 1.24
+		std::ranges::sort(windings);
+		const float winding = windings.size() % 2 == 1
+		                          ? windings[windings.size() / 2]
+		                          : (windings[(windings.size() / 2) - 1] + windings[windings.size() / 2]) / 2.0f;
+		EXPECT_GE(winding, 1.078f) << "seed " << seed;
+		EXPECT_LE(winding, 1.236f) << "seed " << seed;
 	}
 }

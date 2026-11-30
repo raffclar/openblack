@@ -129,7 +129,8 @@ struct River
 [[nodiscard]] std::vector<River> TraceRivers(const Drainage& drainage, const Grid<float>& flow, const RiverSettings& settings);
 
 /// Cuts the bed of each river into the land, deeper for more water, always down from the source, with sloped banks.
-/// Each bank slopes up from the nearest corner of the bed, so that a steep river keeps its fall.
+/// Each bank slopes up from the nearest corner of the bed, so that a steep river keeps its fall. A bank does not lower a
+/// corner of another river.
 void CarveRivers(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow,
                  const RiverSettings& settings);
 
