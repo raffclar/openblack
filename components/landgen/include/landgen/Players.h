@@ -43,6 +43,9 @@ struct Ground
 	float riverDistance;
 	/// The radius of the flat ground of the start area
 	float flatRadius;
+	/// The place of the temple of each player from the middle of its start, in corners, player one first. The test of
+	/// the distance to the sea uses the place of the temple of the player. Without the places, the test uses the middle.
+	std::span<const Start> templeOffsets {};
 	/// The part of the land of each corner, as `paths::Parts` gives it. A start is on the part of the start of player
 	/// one, so that a path can join the two starts. Without the parts, a start can be on any part.
 	const Grid<uint32_t>* parts {nullptr};
@@ -113,6 +116,9 @@ struct Settings
 	/// fairest land.
 	uint32_t mostTries {8};
 	float arrangementGap {150.0f};
+	/// When the kept land is still out of the ranges after the tries, the generator moves one start at a time and makes the
+	/// rest of the land again, at most this many times
+	uint32_t mostMoves {4};
 };
 
 /// The ground in the reach of a start: the dry land and the flat dry land, in square corners
@@ -133,6 +139,10 @@ struct StartGround
 /// settings.flatShare: the smallest distance to a limit of the two ranges. A least value of 0 and a most value of 1 are
 /// not limits. The value is below 0 when a fairness is out of its range.
 [[nodiscard]] float MarginInRanges(std::span<const StartGround> grounds, const Settings& settings);
+
+/// The distance to the sea at the temple of a start: the value of `seaDistance` at the corner nearest to the middle x, z
+/// plus `templeOffset`, in the map
+[[nodiscard]] float SeaAtTemple(const Grid<float>& seaDistance, int x, int z, Start templeOffset);
 
 /// The height that a start area gets when it becomes flat: the mean height of the corners in `radius` corners of the
 /// corner x, z. The value is 0 when no corner is on the map.
@@ -177,6 +187,27 @@ struct Arrangement
                                                         const Grid<float>& riverDistance, std::span<const Start> firsts,
                                                         std::span<const Start> townOffsets, const Ground& ground,
                                                         const Settings& settings, size_t most);
+
+/// The ground of a land after all its stages, as the count of the fairness at the end sees it
+struct FinishedGround
+{
+	/// The water: a corner whose value rounds to 1 or lower is under the sea, as for GroundAt
+	const Grid<float>& water;
+	/// The rise over the run at each corner, from the height units that the game draws
+	const Grid<float>& rises;
+	/// The corners under a lake above the sea
+	const Grid<uint8_t>& lakes;
+};
+
+/// The arrangements that move one start of `starts` to another place, at most `most` of them, the best first. The order
+/// is the order of FindArrangements, and then the arrangement with the shortest move comes first. The ground of each
+/// start comes from the finished land, because the stages after the search change the ground near the starts. The ground
+/// of a new place counts its flat start circle. A new place obeys the rules of a start of FindArrangements, and the town
+/// of each start stays at least settings.nearestRival from each other town.
+[[nodiscard]] std::vector<Arrangement> MovesOfOneStart(const Grid<float>& heights, const Grid<float>& seaDistance,
+                                                       const Grid<float>& riverDistance, std::span<const Start> starts,
+                                                       std::span<const Start> townOffsets, const Ground& ground,
+                                                       const FinishedGround& finished, const Settings& settings, size_t most);
 
 /// The start areas of players two and up, in the order of the players, from the best arrangement that FindArrangements
 /// gives for the start `first` of player one. `townOffsets` gives the place of the town of each player from the middle

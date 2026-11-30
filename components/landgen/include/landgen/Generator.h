@@ -131,13 +131,15 @@ struct StartArea
 	float radius;
 };
 
-/// The ground of the temples of a kind of land: the share of the dry land that is lower than a temple, and the height
-/// of a temple in metres
+/// The ground of the temples of a kind of land: the share of the dry land that is lower than a temple, the height of a
+/// temple in metres, and the distance in metres from a temple to the sea
 struct TempleGround
 {
 	players::ShareRange share;
 	float lowestMetres;
 	float highestMetres;
+	float nearestSeaMetres;
+	float farthestSeaMetres;
 };
 
 struct StartSettings
@@ -145,21 +147,33 @@ struct StartSettings
 	/// The flat ground round the middle, and the ground beyond it that slopes back to the land
 	float flatRadius {9.0f};
 	float blendRadius {15.0f};
-	/// The start is between these altitudes and between these distances from the sea, in corners. The generator sets the
-	/// two altitudes from storyTemple or skirmishTemple with TempleAltitudes.
+	/// The start is between these altitudes. The generator sets the two altitudes from storyTemple or skirmishTemple with
+	/// TempleAltitudes.
 	float lowest {10.0f};
 	float highest {70.0f};
+	/// The temple of the start is between these distances from the sea, in corners. The generator sets them from
+	/// storyTemple or skirmishTemple.
 	float nearestSea {15.0f};
 	float farthestSea {90.0f};
+	/// The place of the temple from the middle of the start, in corners. The test of the distance to the sea uses the
+	/// place of the temple.
+	players::Start templeOffset {.x = 0.0f, .z = 0.0f};
 	/// The start keeps this far from a river, in corners
 	float riverDistance {10.0f};
 	/// The temple of player one on the five lands of the story: 0.428 to 0.872 of the dry land is lower, at 19.43 to
-	/// 86.43 m. A land for one player uses these values.
-	TempleGround storyTemple {.share = {.least = 0.42812f, .most = 0.87238f}, .lowestMetres = 19.43f, .highestMetres = 86.43f};
-	/// Each temple of the five skirmish lands: 0.640 to 0.978 of the dry land is lower, at 35.51 to 133.33 m. A land for
-	/// more than one player uses these values.
-	TempleGround skirmishTemple {
-	    .share = {.least = 0.64024f, .most = 0.97783f}, .lowestMetres = 35.51f, .highestMetres = 133.33f};
+	/// 86.43 m, and 101.98 to 130.38 m from the sea. A land for one player uses these values.
+	TempleGround storyTemple {.share = {.least = 0.42812f, .most = 0.87238f},
+	                          .lowestMetres = 19.43f,
+	                          .highestMetres = 86.43f,
+	                          .nearestSeaMetres = 101.98f,
+	                          .farthestSeaMetres = 130.38f};
+	/// Each temple of the five skirmish lands: 0.640 to 0.978 of the dry land is lower, at 35.51 to 133.33 m, and 120.00
+	/// to 320.16 m from the sea. A land for more than one player uses these values.
+	TempleGround skirmishTemple {.share = {.least = 0.64024f, .most = 0.97783f},
+	                             .lowestMetres = 35.51f,
+	                             .highestMetres = 133.33f,
+	                             .nearestSeaMetres = 120.0f,
+	                             .farthestSeaMetres = 320.16f};
 };
 
 /// Each place that meets the settings, the best place first: the flattest place near the middle of the map from north to

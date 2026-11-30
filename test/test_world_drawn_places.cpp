@@ -11,6 +11,7 @@
 // the draw reads. The world keeps each thing at its Transform.
 
 #include <optional>
+#include <vector>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat3x3.hpp>
@@ -200,4 +201,57 @@ TEST(WorldDrawnPlaces, TheModelMatrixIsThePhysicsPoseOrTheDrawnOriginTurnedAndSi
 	const auto flying = ecs::drawn_place::DrawnPlaces(registry).ModelMatrixOf(thing, k_TurnPlace);
 	EXPECT_EQ(glm::vec3(flying * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)), physics.origin);
 	EXPECT_EQ(glm::vec3(flying * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f)), glm::vec3(0.0f, 3.0f, 0.0f));
+}
+
+// A walk of many things marks the things that can have a drawn place. Each thing has the same drawn place as without the
+// marks: things with no such component, things with one, and a new thing at the number of a thing that had one.
+TEST(WorldDrawnPlaces, TheMarksOfAWalkOfManyThingsGiveTheSameDrawnPlaces)
+{
+	ecs::Registry registry;
+	std::vector<entt::entity> things;
+	for (int i = 0; i < 300; ++i)
+	{
+		const auto thing = MakeThing(registry);
+		things.push_back(thing);
+		const auto shift = static_cast<float>(i);
+		switch (i % 7)
+		{
+		case 1:
+			registry.Assign<InHand>(
+			    thing, InHand {.drawn = InHand::Drawn {.position = glm::vec3(shift, 5.0f, 2.0f), .rotation = glm::mat3(1.0f)}});
+			break;
+		case 3:
+			registry.Assign<DrawnHeight>(thing, shift);
+			break;
+		case 5:
+			registry.Assign<CarriedByTornado>(
+			    thing, CarriedByTornado {.carried = nullptr,
+			                             .drawn = CarriedByTornado::Drawn {.position = glm::vec3(4.0f, shift, 6.0f),
+			                                                               .rotation = glm::mat3(1.0f)}});
+			break;
+		default:
+			break;
+		}
+	}
+	// A thing with a drawn height goes, and a new thing takes its number
+	registry.Destroy(things[3]);
+	things[3] = MakeThing(registry);
+	// Things after the last mark
+	for (int i = 0; i < 100; ++i)
+	{
+		things.push_back(MakeThing(registry));
+	}
+
+	const ecs::drawn_place::DrawnPlaces plain(registry);
+	const ecs::drawn_place::DrawnPlaces marked(registry, ecs::drawn_place::DrawnPlaces::ForManyThings {});
+	for (const auto thing : things)
+	{
+		const auto expected = plain.Of(thing, k_TurnPlace);
+		const auto actual = marked.Of(thing, k_TurnPlace);
+		EXPECT_EQ(actual.position, expected.position);
+		EXPECT_EQ(actual.rotation, expected.rotation);
+		EXPECT_EQ(actual.scale, expected.scale);
+	}
+	EXPECT_EQ(marked.Of(things[10], k_TurnPlace).position.y, 10.0f);
+	EXPECT_EQ(marked.Of(entt::null, k_TurnPlace).position, k_TurnPlace.position);
 }

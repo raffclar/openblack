@@ -523,7 +523,9 @@ TEST(LandgenRoadBed, ASecondPathKeepsTheBedOfTheFirstPathWhereTheyMeet)
 
 TEST(LandgenRoadBed, TheBedLeavesARingWithTheGradeOfTheBed)
 {
-	const roads::Settings settings;
+	// The bed can go deep enough to keep the grade of the bed for the first 40 m of the climb
+	roads::Settings settings;
+	settings.deepest = 10.0f;
 	std::vector<float> land(100, 10.0f);
 	std::vector<uint8_t> fixed(100, 0);
 	// The ring of a town on flat ground, then a climb of 2 in 5 away from the town to a flat top

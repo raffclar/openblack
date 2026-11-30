@@ -12,6 +12,8 @@
 #include <cmath>
 
 #include <algorithm>
+#include <array>
+#include <deque>
 #include <limits>
 
 #include "landgen/Terrain.h"
@@ -27,6 +29,25 @@ constexpr float k_Diagonal = 1.41421356f;
 constexpr auto k_ShoreRings = static_cast<float>(terrain::k_ShoreSteps.size());
 /// The countries of the coast have wet sand up to this altitude
 constexpr float k_WetSandTop = 8.0f;
+/// A corner behind the shore steps goes down only when it is more than this over the limit of its faces
+constexpr float k_Settled = 0.001f;
+
+/// A corner next to a corner, and the distance to it in corners
+struct Near
+{
+	int dx;
+	int dz;
+	float distance;
+};
+
+constexpr std::array<Near, 8> k_Nears {{{-1, -1, k_Diagonal},
+                                        {-1, 0, 1.0f},
+                                        {-1, 1, k_Diagonal},
+                                        {0, -1, 1.0f},
+                                        {0, 1, 1.0f},
+                                        {1, -1, k_Diagonal},
+                                        {1, 0, 1.0f},
+                                        {1, 1, k_Diagonal}}};
 } // namespace
 
 Shores lakeshore::Find(const Ground& ground, std::span<const lakes::Lake> lakes, const biomes::Thresholds& thresholds)
@@ -217,14 +238,13 @@ std::vector<uint32_t> lakeshore::ShoreSteps(Grid<float>& heights, std::span<cons
                                             std::span<const lakes::Keep> keep, const StepSettings& settings)
 {
 	std::vector<uint32_t> lowered;
-	if (lakes.empty() || heights.values.empty() || settings.rise <= 0.0f)
+	if (lakes.empty() || heights.values.empty())
 	{
 		return lowered;
 	}
 	const int side = heights.side;
-	const float highest = std::ranges::max(heights.values);
-	// The corners of the lakes and of the places to keep do not change. The highest that each corner can be, from the nearest
-	// lake, and the lowest, from the shores of all the lakes near it
+	// The corners of the lakes and of the places to keep do not change. The highest that each corner near the water can
+	// be, from the nearest lake, and the lowest, from the shores of all the lakes near it
 	Grid<float> ceiling(side, k_Far);
 	Grid<float> bottom(side, -k_Far);
 	Grid<uint8_t> fixed(side, 0);
@@ -260,35 +280,64 @@ std::vector<uint32_t> lakeshore::ShoreSteps(Grid<float>& heights, std::span<cons
 			continue;
 		}
 		const float shore = lake.level + settings.freeboard;
-		const int reach = static_cast<int>(k_ShoreRings +
-		                                   std::ceil(std::max(highest - shore - StepOver(k_ShoreRings), 0.0f) / settings.rise));
-		const auto box = DistanceOf(heights, lake, reach);
+		const auto box = DistanceOf(heights, lake, static_cast<int>(k_ShoreRings));
 		for (int x = box.x0; x < box.x0 + box.width; ++x)
 		{
 			for (int z = box.z0; z < box.z0 + box.depth; ++z)
 			{
 				const float distance = box.At(x, z);
-				if (distance >= k_Far)
+				if (distance > k_ShoreRings)
 				{
 					continue;
 				}
-				const float steps = distance <= k_ShoreRings
-				                        ? StepOver(distance)
-				                        : StepOver(k_ShoreRings) + (settings.rise * (distance - k_ShoreRings));
-				ceiling.At(x, z) = std::min(ceiling.At(x, z), shore + steps);
-				if (distance <= k_ShoreRings)
-				{
-					bottom.At(x, z) = std::max(bottom.At(x, z), shore);
-				}
+				ceiling.At(x, z) = std::min(ceiling.At(x, z), shore + StepOver(distance));
+				bottom.At(x, z) = std::max(bottom.At(x, z), shore);
 			}
 		}
 	}
+	Grid<uint8_t> moved(side, 0);
+	std::deque<uint32_t> front;
 	for (size_t i = 0; i < heights.values.size(); ++i)
 	{
 		const float top = std::max(ceiling.values[i], bottom.values[i]);
 		if (fixed.values[i] == 0 && heights.values[i] > top)
 		{
 			heights.values[i] = top;
+			moved.values[i] = 1;
+			front.push_back(static_cast<uint32_t>(i));
+		}
+	}
+	// Behind the steps, the ground goes down only where a face to a lower corner is steeper than the limit. Thus the
+	// ground far from the water keeps its height, as round the lakes of the vanilla lands.
+	if (settings.steepest > 0.0f)
+	{
+		while (!front.empty())
+		{
+			const auto corner = front.front();
+			front.pop_front();
+			const int x = heights.XOf(corner);
+			const int z = heights.ZOf(corner);
+			for (const auto& near : k_Nears)
+			{
+				if (!heights.Contains(x + near.dx, z + near.dz))
+				{
+					continue;
+				}
+				const auto next = static_cast<uint32_t>(heights.Index(x + near.dx, z + near.dz));
+				const float top = std::max(heights.values[corner] + (settings.steepest * near.distance), bottom.values[next]);
+				if (fixed.values[next] == 0 && heights.values[next] > top + k_Settled)
+				{
+					heights.values[next] = top;
+					moved.values[next] = 1;
+					front.push_back(next);
+				}
+			}
+		}
+	}
+	for (size_t i = 0; i < moved.values.size(); ++i)
+	{
+		if (moved.values[i] != 0)
+		{
 			lowered.push_back(static_cast<uint32_t>(i));
 		}
 	}
