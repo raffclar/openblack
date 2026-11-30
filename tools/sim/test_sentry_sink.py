@@ -9,6 +9,9 @@
 # ******************************************************************************
 """Tests of the local capture endpoint for error reports and of the summary that net_check makes from it"""
 
+import gzip
+import http.client
+import io
 import json
 import os
 import sys
@@ -38,6 +41,32 @@ def envelope(event, with_attachment=False):
         log = b"line one\nline two"
         parts += [json.dumps({"type": "attachment", "length": len(log), "filename": "openblack.log"}).encode(), log]
     return b"\n".join(parts) + b"\n"
+
+
+BOUNDARY = "---MultipartBoundary-0123456789abcdef---"
+
+
+def minidump_form(with_minidump=True):
+    """The bytes of a multipart form as crashpad_handler sends it: the fields, the event of Sentry and the minidump"""
+    parts = [(b'Content-Disposition: form-data; name="guid"', b"0123"),
+             (b'Content-Disposition: form-data; name="__sentry-event"; filename="__sentry-event"\r\n'
+              b"Content-Type: application/octet-stream", b"\x81\xa5level\xa5fatal")]
+    if with_minidump:
+        parts.append((b'Content-Disposition: form-data; name="upload_file_minidump"; filename="a.dmp"\r\n'
+                      b"Content-Type: application/octet-stream", b"MDMP\x93\xa7\x00\x00\r\nmore"))
+    body = b""
+    for head, payload in parts:
+        body += b"--" + BOUNDARY.encode() + b"\r\n" + head + b"\r\n\r\n" + payload + b"\r\n"
+    return body + b"--" + BOUNDARY.encode() + b"--\r\n"
+
+
+def chunks_of(body, size=7):
+    """The body in chunks of the size, as Transfer-Encoding: chunked sends it"""
+    out = b""
+    for start in range(0, len(body), size):
+        piece = body[start:start + size]
+        out += f"{len(piece):x}".encode() + b"\r\n" + piece + b"\r\n"
+    return out + b"0\r\n\r\n"
 
 
 class Items(unittest.TestCase):
@@ -79,6 +108,61 @@ class Endpoint(unittest.TestCase):
         self.assertEqual(lines[0]["fingerprint"], ["desync", "Animal"])
         self.assertEqual(lines[1]["filename"], "openblack.log")
         self.assertEqual(lines[0]["path"], "/api/1/envelope/")
+
+
+class Minidump(unittest.TestCase):
+    def test_reads_a_body_in_chunks(self):
+        body = b"a body of more than one chunk"
+        stream = io.BytesIO(chunks_of(body) + b"next")
+        self.assertEqual(sentry_sink.read_chunked(stream), body)
+        self.assertEqual(stream.read(), b"next")
+
+    def test_reads_the_boundary_with_or_without_quotes(self):
+        self.assertEqual(sentry_sink.boundary_of(f"multipart/form-data; boundary={BOUNDARY}"), BOUNDARY)
+        self.assertEqual(sentry_sink.boundary_of('multipart/form-data; boundary="b1"'), "b1")
+        self.assertIsNone(sentry_sink.boundary_of("application/x-sentry-envelope"))
+        self.assertIsNone(sentry_sink.boundary_of(None))
+
+    def test_keeps_the_parts_and_the_minidump(self):
+        parts = sentry_sink.multipart_parts(minidump_form(), BOUNDARY)
+        self.assertEqual(len(parts), 3)
+        self.assertEqual(parts[2][1], b"MDMP\x93\xa7\x00\x00\r\nmore")
+        line = sentry_sink.minidump_line(parts)
+        self.assertEqual(line["type"], "minidump")
+        self.assertTrue(line["minidump_signature"])
+        self.assertEqual(line["minidump_bytes"], 14)
+        self.assertEqual([part["name"] for part in line["parts"]], ["guid", "__sentry-event", "upload_file_minidump"])
+        self.assertEqual(line["parts"][1]["filename"], "__sentry-event")
+
+    def test_a_form_with_no_minidump_gives_a_form_line(self):
+        lines = sentry_sink.lines_of(minidump_form(with_minidump=False), f"multipart/form-data; boundary={BOUNDARY}")
+        self.assertEqual(lines, [{"type": "form"}])
+
+    def test_keeps_a_minidump_sent_in_chunks_with_gzip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sentry_sink.Handler.folder = folder
+            server = HTTPServer(("127.0.0.1", 0), sentry_sink.Handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+                connection.putrequest("POST", "/api/1/minidump/?sentry_key=k")
+                connection.putheader("Content-Type", f"multipart/form-data; boundary={BOUNDARY}")
+                connection.putheader("Content-Encoding", "gzip")
+                connection.putheader("Transfer-Encoding", "chunked")
+                connection.endheaders()
+                connection.send(chunks_of(gzip.compress(minidump_form()), size=16))
+                self.assertEqual(connection.getresponse().status, 200)
+                connection.close()
+                with open(os.path.join(folder, "events.jsonl"), encoding="utf-8") as file:
+                    lines = [json.loads(text) for text in file]
+            finally:
+                server.shutdown()
+                server.server_close()
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["type"], "minidump")
+        self.assertTrue(lines[0]["minidump_signature"])
+        self.assertEqual(lines[0]["path"], "/api/1/minidump/")
 
 
 @unittest.skipIf(net_check is None, "net_check needs the cryptography package")

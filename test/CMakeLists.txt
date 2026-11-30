@@ -2116,6 +2116,9 @@ add_test(NAME test_row_dump_compare
 add_test(NAME test_sentry_sink
          COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_sentry_sink.py
 )
+add_test(NAME test_server_crash_check
+         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_server_crash_check.py
+)
 add_test(NAME test_ai_soak
          COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_ai_soak.py
 )
