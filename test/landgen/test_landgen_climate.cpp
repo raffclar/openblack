@@ -220,6 +220,28 @@ TEST(LandgenCountries, TheBlendRampsAsTheLandsOfTheStoryDo)
 	EXPECT_EQ(countries::BlendCoefficient(145, 116, 30), 255u);
 }
 
+TEST(LandgenCountries, TheBlendRoundsUpAsTheLandsOfTheStoryDo)
+{
+	// A blend of 22 altitudes that starts at 68, as one country of Land 4 has. The coefficients round up, not to the
+	// nearest: 255 / 22 is 11.59, and 255 x 4 / 22 is 46.36, which give 12 and 47.
+	const std::array<uint32_t, 6> land4 {12, 24, 35, 47, 58, 70};
+	for (size_t i = 0; i < land4.size(); ++i)
+	{
+		EXPECT_EQ(countries::BlendCoefficient(68 + static_cast<int>(i), 68, 22), land4.at(i));
+	}
+	EXPECT_EQ(countries::BlendCoefficient(89, 68, 22), 255u);
+	// A blend of 21 altitudes, as one country of the land for four players has. 255 x 7 / 21 is 85, and it stays 85.
+	const std::array<uint32_t, 8> fourPlayers {13, 25, 37, 49, 61, 73, 85, 98};
+	for (size_t i = 0; i < fourPlayers.size(); ++i)
+	{
+		EXPECT_EQ(countries::BlendCoefficient(18 + static_cast<int>(i), 18, 21), fourPlayers.at(i));
+	}
+	// A blend of 13 altitudes, as one country of Land 2 has
+	EXPECT_EQ(countries::BlendCoefficient(16, 16, 13), 20u);
+	EXPECT_EQ(countries::BlendCoefficient(18, 16, 13), 59u);
+	EXPECT_EQ(countries::BlendCoefficient(28, 16, 13), 255u);
+}
+
 TEST(LandgenCountries, ACountryTakesEachBandAtItsAltitude)
 {
 	constexpr std::array<countries::Band, 2> k_Bands {{{0, Surface::Grass}, {100, Surface::Snow}}};
