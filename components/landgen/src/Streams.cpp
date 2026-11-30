@@ -16,6 +16,7 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <utility>
 
 #include "landgen/Random.h"
@@ -544,10 +545,41 @@ float streams::BankTreeScale(float unit)
 	return Interpolate(k_Scales, unit);
 }
 
+float streams::StreamLength(std::span<const hydrology::River> streams)
+{
+	float length = 0.0f;
+	for (const auto& stream : streams)
+	{
+		for (size_t i = 0; i + 1 < stream.points.size(); ++i)
+		{
+			const float dx = (stream.points[i + 1].x - stream.points[i].x) * k_MetresPerCorner;
+			const float dz = (stream.points[i + 1].z - stream.points[i].z) * k_MetresPerCorner;
+			length += std::sqrt((dx * dx) + (dz * dz));
+		}
+	}
+	return length;
+}
+
+uint32_t streams::BankTreeCount(size_t landTrees, float landArea, float streamLength, const BankSettings& settings)
+{
+	// The bank trees count in the land density too. With bank area b, land area A, other trees N and bank trees B, the
+	// ratio is (B / b) / ((N + B) / A), so B = ratio x N x b / (A - ratio x b).
+	const float bank = 2.0f * settings.bankReach * streamLength;
+	const float rest = landArea - (settings.landRatio * bank);
+	if (bank <= 0.0f || rest <= 0.0f)
+	{
+		return 0;
+	}
+	const float count = settings.landRatio * static_cast<float>(landTrees) * bank / rest;
+	return static_cast<uint32_t>(std::floor(count + 0.5f));
+}
+
 std::vector<features::Feature> streams::PlaceBankTrees(const features::Ground& ground,
                                                        std::span<const hydrology::River> streams, uint64_t seed,
-                                                       const BankSettings& settings)
+                                                       const BankSettings& settings, const BankTarget& target)
 {
+	// The largest part of the length of the streams that the stands cover
+	constexpr float k_MostCover = 0.9f;
 	std::vector<features::Feature> trees;
 	const auto pick = [](std::span<const BankTree> kinds, float unit) {
 		const auto total = std::accumulate(kinds.begin(), kinds.end(), uint32_t {0},
@@ -563,78 +595,112 @@ std::vector<features::Feature> streams::PlaceBankTrees(const features::Ground& g
 		}
 		return kinds.back().tree;
 	};
-	for (size_t index = 0; index < streams.size(); ++index)
+	const float allLength = StreamLength(streams);
+	const auto limit = target.count.value_or(std::numeric_limits<uint32_t>::max());
+	if (limit == 0 || allLength <= 0.0f)
 	{
-		const auto& points = streams[index].points;
-		if (points.size() < 2)
+		return trees;
+	}
+	// With a count, the stands cover the part of the length that gives that count
+	const float cover = target.count.has_value()
+	                        ? std::min(static_cast<float>(limit) * settings.treeSpacing / allLength, k_MostCover)
+	                        : settings.cover;
+	const float gapForEachTree = settings.treeSpacing * (1.0f - cover) / cover;
+	const uint32_t passes = target.count.has_value() ? std::max(settings.passes, 1u) : 1u;
+	// The tree at a point of the line of the stream: the first of the tries whose place is free, has a kind of tree for
+	// its biome, suits that kind and is not under a canopy
+	const auto treeAt = [&](Random& random, float x, float z, float dx, float dz,
+	                        float length) -> std::optional<features::Feature> {
+		const float unit = random.NextUnit();
+		const float angle = random.NextRange(0.0f, 2.0f * std::numbers::pi_v<float>);
+		const float scale = BankTreeScale(random.NextUnit());
+		for (uint32_t attempt = 0; attempt < std::max(settings.triesForEachTree, 1u); ++attempt)
 		{
-			continue;
-		}
-		Random random(Mix(StageSeed(seed, Stage::StreamBankTrees) + index));
-		// The distance along the stream in metres where the next stand starts, and the trees of the stand still to come
-		float along = 0.0f;
-		const float gapForEachTree = settings.treeSpacing * (1.0f - settings.cover) / settings.cover;
-		float next = random.NextRange(0.0f, 2.0f) * gapForEachTree * static_cast<float>(BankStandSize(0.5f));
-		uint32_t left = 0;
-		uint32_t stand = 0;
-		for (size_t i = 0; i + 1 < points.size(); ++i)
-		{
-			const float ax = points[i].x * k_MetresPerCorner;
-			const float az = points[i].z * k_MetresPerCorner;
-			const float dx = (points[i + 1].x * k_MetresPerCorner) - ax;
-			const float dz = (points[i + 1].z * k_MetresPerCorner) - az;
-			const float length = std::sqrt((dx * dx) + (dz * dz));
-			if (length <= 0.0f)
+			const float side = random.NextUnit() < 0.5f ? -1.0f : 1.0f;
+			const float offset = side * random.NextRange(settings.nearest, settings.farthest);
+			const float tx = x - (dz / length * offset);
+			const float tz = z + (dx / length * offset);
+			const float cx = tx / k_MetresPerCorner;
+			const float cz = tz / k_MetresPerCorner;
+			if (!features::IsFree(ground, cx, cz))
 			{
 				continue;
 			}
-			while (next < along + length)
+			const auto biome =
+			    ground.biomes.At(static_cast<int>(std::floor(cx + 0.5f)), static_cast<int>(std::floor(cz + 0.5f)));
+			const auto kinds = BankTreesOf(biome);
+			if (kinds.empty())
 			{
-				if (left == 0)
+				continue;
+			}
+			const auto tree = pick(kinds, unit);
+			const features::Feature feature {.kind = features::Kind::Tree,
+			                                 .type = static_cast<uint8_t>(tree),
+			                                 .x = tx,
+			                                 .z = tz,
+			                                 .angle = angle,
+			                                 .size = scale,
+			                                 .maxSize = scale};
+			const auto underCanopy = [&feature](const features::Feature& forest) {
+				return features::UnderBigForest(forest, feature.x, feature.z);
+			};
+			if (features::Suits(tree, features::SpotAt(ground, cx, cz)) && std::ranges::none_of(target.bigForests, underCanopy))
+			{
+				return feature;
+			}
+		}
+		return std::nullopt;
+	};
+	for (uint32_t pass = 0; pass < passes && trees.size() < limit; ++pass)
+	{
+		for (size_t index = 0; index < streams.size() && trees.size() < limit; ++index)
+		{
+			const auto& points = streams[index].points;
+			if (points.size() < 2)
+			{
+				continue;
+			}
+			Random random(Mix(StageSeed(seed, Stage::StreamBankTrees) + index + (pass * streams.size())));
+			// The distance along the stream in metres where the next stand starts, and the trees of the stand still to
+			// come
+			float along = 0.0f;
+			float next = random.NextRange(0.0f, 2.0f) * gapForEachTree * static_cast<float>(BankStandSize(0.5f));
+			uint32_t left = 0;
+			uint32_t stand = 0;
+			for (size_t i = 0; i + 1 < points.size() && trees.size() < limit; ++i)
+			{
+				const float ax = points[i].x * k_MetresPerCorner;
+				const float az = points[i].z * k_MetresPerCorner;
+				const float dx = (points[i + 1].x * k_MetresPerCorner) - ax;
+				const float dz = (points[i + 1].z * k_MetresPerCorner) - az;
+				const float length = std::sqrt((dx * dx) + (dz * dz));
+				if (length <= 0.0f)
 				{
-					stand = BankStandSize(random.NextUnit());
-					left = stand;
+					continue;
 				}
-				const float t = (next - along) / length;
-				const float side = random.NextUnit() < 0.5f ? -1.0f : 1.0f;
-				const float offset = side * random.NextRange(settings.nearest, settings.farthest);
-				const float x = ax + (dx * t) - (dz / length * offset);
-				const float z = az + (dz * t) + (dx / length * offset);
-				const float unit = random.NextUnit();
-				const float angle = random.NextRange(0.0f, 2.0f * std::numbers::pi_v<float>);
-				const float scale = BankTreeScale(random.NextUnit());
-				const float cx = x / k_MetresPerCorner;
-				const float cz = z / k_MetresPerCorner;
-				if (features::IsFree(ground, cx, cz))
+				while (next < along + length && trees.size() < limit)
 				{
-					const auto biome =
-					    ground.biomes.At(static_cast<int>(std::floor(cx + 0.5f)), static_cast<int>(std::floor(cz + 0.5f)));
-					const auto kinds = BankTreesOf(biome);
-					if (!kinds.empty())
+					if (left == 0)
 					{
-						const auto tree = pick(kinds, unit);
-						if (features::Suits(tree, features::SpotAt(ground, cx, cz)))
-						{
-							trees.push_back({.kind = features::Kind::Tree,
-							                 .type = static_cast<uint8_t>(tree),
-							                 .x = x,
-							                 .z = z,
-							                 .angle = angle,
-							                 .size = scale,
-							                 .maxSize = scale});
-						}
+						stand = BankStandSize(random.NextUnit());
+						left = stand;
+					}
+					const float t = (next - along) / length;
+					if (const auto tree = treeAt(random, ax + (dx * t), az + (dz * t), dx, dz, length))
+					{
+						trees.push_back(*tree);
+					}
+					--left;
+					// The next tree of the stand, or the gap to the next stand. A larger stand has a larger gap after
+					// it, so that the stands cover their part of the banks.
+					next += settings.treeSpacing;
+					if (left == 0)
+					{
+						next += random.NextRange(0.0f, 2.0f) * gapForEachTree * static_cast<float>(stand);
 					}
 				}
-				--left;
-				// The next tree of the stand, or the gap to the next stand. A larger stand has a larger gap after it, so
-				// that the stands cover their part of the banks.
-				next += settings.treeSpacing;
-				if (left == 0)
-				{
-					next += random.NextRange(0.0f, 2.0f) * gapForEachTree * static_cast<float>(stand);
-				}
+				along += length;
 			}
-			along += length;
 		}
 	}
 	return trees;

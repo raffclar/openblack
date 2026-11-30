@@ -382,6 +382,54 @@ TEST(LandgenStreams, NoBankTreeStandsInAClearing)
 	EXPECT_TRUE(streams::PlaceBankTrees(land.Ground(), rivers, 5, {}).empty());
 }
 
+TEST(LandgenStreams, TheBankTreeCountGivesTheBanksTheRatioOfTheStory)
+{
+	const streams::BankSettings settings {};
+	// 4 km2 of land with 1000 other trees and 2 km of streams
+	constexpr float k_Area = 4.0e6f;
+	constexpr float k_Length = 2000.0f;
+	constexpr size_t k_Trees = 1000;
+	const auto count = streams::BankTreeCount(k_Trees, k_Area, k_Length, settings);
+	ASSERT_GT(count, 0u);
+	const float bank = 2.0f * settings.bankReach * k_Length;
+	const float ratio = (static_cast<float>(count) / bank) / (static_cast<float>(k_Trees + count) / k_Area);
+	EXPECT_NEAR(ratio, settings.landRatio, 0.05f);
+	// More trees on the land give more trees on the banks
+	EXPECT_GT(streams::BankTreeCount(2 * k_Trees, k_Area, k_Length, settings), count);
+	EXPECT_EQ(streams::BankTreeCount(k_Trees, k_Area, 0.0f, settings), 0u);
+}
+
+TEST(LandgenStreams, TheBankTreesHaveTheirCountAndKeepOutOfTheCanopy)
+{
+	const GreenLand land;
+	River river = Line(50, 90, 10);
+	for (const auto corner : river.corners)
+	{
+		river.points.push_back(
+		    {.x = static_cast<float>(openblack::WholeQuotient(corner, k_Side)), .z = static_cast<float>(corner % k_Side)});
+	}
+	const std::vector<River> rivers {river};
+	EXPECT_NEAR(streams::StreamLength(rivers), 800.0f, 1e-2f);
+	// A big forest over the middle of the stream
+	const std::vector<features::Feature> forests {
+	    {.kind = features::Kind::BigForest, .type = 0, .x = 500.0f, .z = 500.0f, .angle = 0.0f, .size = 1.0f, .maxSize = 1.0f}};
+	for (uint64_t seed = 1; seed <= 10; ++seed)
+	{
+		// More trees than one pass of the default cover gives
+		for (const uint32_t count : {10u, 60u, 150u})
+		{
+			const auto trees =
+			    streams::PlaceBankTrees(land.Ground(), rivers, seed, {}, {.count = count, .bigForests = forests});
+			EXPECT_EQ(trees.size(), count);
+			for (const auto& tree : trees)
+			{
+				EXPECT_FALSE(features::UnderBigForest(forests.front(), tree.x, tree.z));
+			}
+		}
+		EXPECT_TRUE(streams::PlaceBankTrees(land.Ground(), rivers, seed, {}, {.count = 0}).empty());
+	}
+}
+
 TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 {
 	// The seeds that the land measure compares with the lands of the story. The land of the story with the fewest

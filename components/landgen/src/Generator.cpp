@@ -1692,6 +1692,20 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		return altitudes.values[i] <= k_SeaLevelAltitude + 1 || lakeLevels.values[i] >= 0.0f || lakeBeds.values[i] != 0 ||
 		       onPath;
 	});
+	// The bank trees keep out of the canopies of the big forests, as the other trees do. Their number gives the banks
+	// the density of the banks of the story for the density of the trees of the land.
+	std::vector<features::Feature> bigForests;
+	std::ranges::copy_if(land.features, std::back_inserter(bigForests),
+	                     [](const features::Feature& feature) { return feature.kind == features::Kind::BigForest; });
+	const auto landTrees = static_cast<size_t>(std::ranges::count_if(
+	    land.features, [](const features::Feature& feature) { return feature.kind == features::Kind::Tree; }));
+	size_t landCorners = 0;
+	for (size_t i = 0; i < altitudes.values.size(); ++i)
+	{
+		landCorners += altitudes.values[i] > k_SeaLevelAltitude && lakeLevels.values[i] < 0.0f ? 1 : 0;
+	}
+	const float landArea = static_cast<float>(landCorners) * k_MetresPerCorner * k_MetresPerCorner;
+	const auto bankCount = streams::BankTreeCount(landTrees, landArea, streams::StreamLength(land.rivers), settings.banks);
 	auto bankTrees = streams::PlaceBankTrees({.biomes = land.biomes,
 	                                          .heights = heights,
 	                                          .seaDistance = seaDistance,
@@ -1702,15 +1716,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	                                          .rivers = &rivers,
 	                                          .towns = towns,
 	                                          .curve = land.heightCurve},
-	                                         land.rivers, seed, settings.banks);
-	// A tree on a bank does not stand under the canopy of a big forest, as the other trees do not
-	std::vector<features::Feature> bigForests;
-	std::ranges::copy_if(land.features, std::back_inserter(bigForests),
-	                     [](const features::Feature& feature) { return feature.kind == features::Kind::BigForest; });
-	std::erase_if(bankTrees, [&bigForests](const features::Feature& tree) {
-		return std::ranges::any_of(
-		    bigForests, [&tree](const features::Feature& forest) { return features::UnderBigForest(forest, tree.x, tree.z); });
-	});
+	                                         land.rivers, seed, settings.banks, {.count = bankCount, .bigForests = bigForests});
 	land.features.insert(land.features.end(), bankTrees.begin(), bankTrees.end());
 	// Each player gets woods near its town that are almost as large as the woods of the other players
 	if (!land.otherStarts.empty())

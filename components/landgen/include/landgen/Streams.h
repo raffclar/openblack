@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -117,10 +118,28 @@ struct BankSettings
 	/// trees by a stream are 5 m or less from its line.
 	float nearest {2.0f};
 	float farthest {9.0f};
-	/// The part of the length of the streams that has a stand on the bank. On the lands of the story, 17% to 37% of the
-	/// length of the streams has a tree 12 m or less from it.
+	/// The part of the length of the streams that has a stand on the bank, when the land gives no number of bank trees.
+	/// On the lands of the story, 17% to 37% of the length of the streams has a tree 12 m or less from it.
 	float cover {0.3f};
+	/// The trees for each hectare of the banks, divided by the trees for each hectare of all the land. On the lands of
+	/// the story with streams, this ratio is 3.95 to 9.75. The value is the square root of the product of these limits.
+	float landRatio {6.2f};
+	/// The bank is the ground this far from the line of a stream, in metres, on the two sides
+	float bankReach {10.0f};
+	/// A tree that cannot stand at its place tries this number of other places to the side of the same point
+	uint32_t triesForEachTree {8};
+	/// The trees go along the streams again from a new random start, at most this number of times, until the land
+	/// has its number of bank trees
+	uint32_t passes {4};
 };
+
+/// The length of the lines of the streams in metres, along their points
+[[nodiscard]] float StreamLength(std::span<const hydrology::River> streams);
+
+/// The number of trees on the banks that gives the land the ratio of the bank tree density to the land tree density
+/// of `settings`. The other trees of the land are `landTrees`. The area of the land and the length of the streams are
+/// in square metres and in metres. The bank trees count in the land density too.
+[[nodiscard]] uint32_t BankTreeCount(size_t landTrees, float landArea, float streamLength, const BankSettings& settings);
 
 /// The number of trees of a stand on a bank, from a random number from 0 to below 1. The stands have the spread of the
 /// groups of trees 10 m or less from the streams of the story: a quarter have 1 tree, the median 3, nine tenths 12 or
@@ -131,10 +150,19 @@ struct BankSettings
 /// less from the streams of the story: 0.35 to 3.07, with the median 1.12.
 [[nodiscard]] float BankTreeScale(float unit);
 
+/// The number of bank trees that a land must have, and the big forests whose canopies they keep out of
+struct BankTarget
+{
+	/// The number of trees. With no number, the stands cover the part `cover` of the length of the streams.
+	std::optional<uint32_t> count;
+	std::span<const features::Feature> bigForests {};
+};
+
 /// The trees on the banks of the streams: stands at random places along each stream, on both sides, of the kinds of
-/// the biome of the bank. A tree stands only where `ground` lets a feature stand and the kind suits the ground. The
-/// keepClear of `ground` must not hold the banks of the streams.
+/// the biome of the bank. A tree stands only where `ground` lets a feature stand, the kind suits the ground and no
+/// canopy of a big forest covers it. The keepClear of `ground` must not hold the banks of the streams. With a count in
+/// `target`, the stands continue along the streams until the land has that number of trees.
 [[nodiscard]] std::vector<features::Feature> PlaceBankTrees(const features::Ground& ground,
                                                             std::span<const hydrology::River> streams, uint64_t seed,
-                                                            const BankSettings& settings);
+                                                            const BankSettings& settings, const BankTarget& target = {});
 } // namespace openblack::landgen::streams
