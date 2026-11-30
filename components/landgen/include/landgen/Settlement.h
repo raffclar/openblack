@@ -82,13 +82,15 @@ struct Placed
 	int32_t wood {0};
 };
 
-/// A person of the town, at the place in metres where the person starts
+/// A person of the town, at the place in metres where the person starts. The home is the index in the buildings of the
+/// town of the house where the person lives, or no value for a person with no home.
 struct Person
 {
 	Villager kind;
 	float x;
 	float z;
 	int32_t age;
+	std::optional<size_t> home;
 };
 
 /// A field of the town: a square of 10 metres about the place in metres

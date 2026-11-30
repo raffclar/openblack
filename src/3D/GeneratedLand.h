@@ -13,6 +13,7 @@
 
 #include <array>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include <LNDFile.h>
+#include <glm/vec2.hpp>
 #include <landgen/Generator.h>
 
 #include "3D/GeneratedLandChoices.h"
@@ -75,14 +77,21 @@ struct StoryParts
 /// The name of a tribe of the plan, as a land script gives it
 [[nodiscard]] std::string_view TribeName(landgen::settlement::Tribe tribe);
 
+/// The door of a building that a land script makes at its full size, in metres. The building has the name that the
+/// script gives it (for example CELTIC_ABODE_A), the place in metres that the game reads from the script, and the turn in
+/// thousandths of a radian. No value when the model of the building has no door.
+using DoorOf = std::function<std::optional<glm::vec2>(std::string_view building, glm::vec2 place, int32_t rotation)>;
+
 /// The lines of a land script that make the temple and the towns of a generated land, with their people and fields, as
 /// a land of the story makes them. The town of the start has the number 0 and belongs to player one. The start towns of
 /// the other players (`otherPlayers`, player two first) have the next numbers, and each player also gets its temple. Each
 /// other player is a computer god with a creature, and each town limits the belief in each computer god, with the values
 /// of the skirmish land that has the same count of players. The neutral towns have the numbers after them. The lines use
-/// only kinds of the game.
+/// only kinds of the game. A person with a home comes into the world with the place of the door of its house, which
+/// `doorOf` gives. With no `doorOf`, or for a model with no door, the door is the place of the house on the map.
 [[nodiscard]] std::string SettlementScript(const landgen::settlement::Plan& plan,
-                                           std::span<const landgen::settlement::Plan> otherPlayers = {});
+                                           std::span<const landgen::settlement::Plan> otherPlayers = {},
+                                           const DoorOf& doorOf = {});
 
 /// The settings of the generator for the land of a seed, with each other choice at its first value
 [[nodiscard]] landgen::Settings SettingsFor(uint64_t seed);
