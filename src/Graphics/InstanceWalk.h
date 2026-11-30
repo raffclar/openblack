@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <limits>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <entt/core/fwd.hpp>
@@ -104,6 +105,65 @@ public:
 			_at[number] = static_cast<uint32_t>(_entries.size());
 			_entries.push_back({.entity = entity});
 		}
+	}
+
+	/// Keep these visits, in this order, for this key. A thing that the old visits also had keeps what the walk found for
+	/// it, and a new thing is not known. A thing becomes not known when it was in the old draw list or the old parts, or
+	/// when it is in the new draw list or the new parts. `listed` tells whether the new draw list holds a thing. The
+	/// frames that drew all of the list stay as they were (see NewEpoch).
+	template <typename Listed>
+	void Restart(const Key& key, std::span<const entt::entity> visits, const Listed& listed)
+	{
+		if (!_started || key.registry != _registry)
+		{
+			Start(key, visits, _epoch);
+			return;
+		}
+		const bool listChanged = !std::ranges::equal(key.list, _list);
+		const bool partsChanged = !std::ranges::equal(key.parts, _parts);
+		std::vector<Entry> entries;
+		entries.reserve(visits.size());
+		std::vector<GoneSlot> slots;
+		for (const auto entity : visits)
+		{
+			auto& entry = entries.emplace_back(Entry {.entity = entity});
+			const auto number = NumberOf(entity);
+			if (number >= _at.size() || _at[number] == k_NoEntry || _entries[_at[number]].entity != entity)
+			{
+				continue;
+			}
+			const auto& old = _entries[_at[number]];
+			const bool changed =
+			    (listChanged && (old.listed || listed(entity))) ||
+			    (partsChanged && (std::ranges::binary_search(_parts, entity) || std::ranges::binary_search(key.parts, entity)));
+			entry.kind = changed ? Kind::Unknown : old.kind;
+			entry.listed = old.listed;
+			entry.pot = old.pot;
+			// A thing too far off keeps its slot, also when it becomes not known. The next find of it uses the slot again.
+			if (old.gone != k_NoSlot)
+			{
+				entry.gone = static_cast<uint32_t>(slots.size());
+				slots.push_back(_slots[old.gone]);
+			}
+		}
+		for (const auto& entry : _entries)
+		{
+			_at[NumberOf(entry.entity)] = k_NoEntry;
+		}
+		_entries = std::move(entries);
+		_slots = std::move(slots);
+		for (size_t i = 0; i < _entries.size(); ++i)
+		{
+			const auto number = NumberOf(_entries[i].entity);
+			if (number >= _at.size())
+			{
+				_at.resize(number + 1, k_NoEntry);
+			}
+			_at[number] = static_cast<uint32_t>(i);
+		}
+		_order = key.order;
+		_list.assign(key.list.begin(), key.list.end());
+		_parts.assign(key.parts.begin(), key.parts.end());
 	}
 
 	/// Keep no visits: the next frame starts again
