@@ -13,7 +13,10 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <limits>
+#include <queue>
+#include <utility>
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::roads;
@@ -188,6 +191,63 @@ void ChamferPasses(int side, Visit&& visit)
 			visit(x, z, x, z + 1, 1.0f);
 		}
 	}
+}
+
+/// The least depth of water that makes a corner part of a basin, in metres
+constexpr float k_LeastDepth = 0.01f;
+
+/// The heights with each basin filled to the height where its water spills out to the edge of the map, along the axes,
+/// and for each corner the corner next to it on the way of the water out to the edge (-1 at the edge)
+struct Spill
+{
+	Grid<float> level;
+	std::vector<int32_t> out;
+};
+
+Spill SpillOf(const Grid<float>& heights)
+{
+	const int side = heights.side;
+	Spill spill {.level = heights, .out = std::vector<int32_t>(heights.values.size(), -1)};
+	std::vector<uint8_t> done(heights.values.size(), 0);
+	using Corner = std::pair<float, size_t>;
+	std::priority_queue<Corner, std::vector<Corner>, std::greater<>> open;
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			if (x == 0 || z == 0 || x == side - 1 || z == side - 1)
+			{
+				const auto index = heights.Index(x, z);
+				done[index] = 1;
+				open.emplace(heights.values[index], index);
+			}
+		}
+	}
+	constexpr std::array<Step, 4> k_AxisSteps {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+	while (!open.empty())
+	{
+		const auto [level, here] = open.top();
+		open.pop();
+		const int x = heights.XOf(here);
+		const int z = heights.ZOf(here);
+		for (const auto& step : k_AxisSteps)
+		{
+			if (!heights.Contains(x + step.dx, z + step.dz))
+			{
+				continue;
+			}
+			const auto next = heights.Index(x + step.dx, z + step.dz);
+			if (done[next] != 0)
+			{
+				continue;
+			}
+			done[next] = 1;
+			spill.level.values[next] = std::max(heights.values[next], level);
+			spill.out[next] = static_cast<int32_t>(here);
+			open.emplace(spill.level.values[next], next);
+		}
+	}
+	return spill;
 }
 } // namespace
 
@@ -719,4 +779,83 @@ Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& s
 		}
 	}
 	return graded;
+}
+
+std::vector<size_t> roads::Dams(const Grid<float>& before, const Grid<float>& after)
+{
+	const auto old = SpillOf(before);
+	const auto now = SpillOf(after);
+	// A corner of a new basin: it holds water now, and it held none before, or a cut lowered it, or its water is higher
+	// now
+	const auto inNewBasin = [&](size_t i) {
+		const bool wet = now.level.values[i] - after.values[i] > k_LeastDepth;
+		const bool wasDry = old.level.values[i] - before.values[i] <= k_LeastDepth;
+		const bool deeper = after.values[i] < before.values[i] - k_LeastDepth;
+		return wet && (wasDry || deeper || now.level.values[i] > old.level.values[i] + k_LeastDepth);
+	};
+	std::vector<uint8_t> seen(after.values.size(), 0);
+	std::vector<uint8_t> dam(after.values.size(), 0);
+	std::vector<size_t> dams;
+	constexpr std::array<Step, 4> k_AxisSteps {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+	for (size_t first = 0; first < after.values.size(); ++first)
+	{
+		if (seen[first] != 0 || !inNewBasin(first))
+		{
+			continue;
+		}
+		// The corners of this basin, and its lowest corner
+		size_t lowest = first;
+		std::vector<size_t> basin;
+		std::vector<size_t> next {first};
+		seen[first] = 1;
+		while (!next.empty())
+		{
+			const auto here = next.back();
+			next.pop_back();
+			basin.push_back(here);
+			if (after.values[here] < after.values[lowest])
+			{
+				lowest = here;
+			}
+			const int x = after.XOf(here);
+			const int z = after.ZOf(here);
+			for (const auto& step : k_AxisSteps)
+			{
+				if (!after.Contains(x + step.dx, z + step.dz))
+				{
+					continue;
+				}
+				const auto there = after.Index(x + step.dx, z + step.dz);
+				if (seen[there] == 0 && inNewBasin(there))
+				{
+					seen[there] = 1;
+					next.push_back(there);
+				}
+			}
+		}
+		// The way of the water out of the basin before the change: each corner on it that the fill lifts
+		const auto found = dams.size();
+		for (auto corner = static_cast<int32_t>(lowest); corner >= 0; corner = old.out[static_cast<size_t>(corner)])
+		{
+			const auto at = static_cast<size_t>(corner);
+			if (after.values[at] > before.values[at] + k_LeastDepth && dam[at] == 0)
+			{
+				dam[at] = 1;
+				dams.push_back(at);
+			}
+		}
+		// With no fill on that way, a cut made the basin: each corner of the basin that the cut lowers
+		if (dams.size() == found)
+		{
+			for (const auto at : basin)
+			{
+				if (after.values[at] < before.values[at] - k_LeastDepth && dam[at] == 0)
+				{
+					dam[at] = 1;
+					dams.push_back(at);
+				}
+			}
+		}
+	}
+	return dams;
 }

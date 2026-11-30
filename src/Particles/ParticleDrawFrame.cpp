@@ -212,8 +212,7 @@ public:
 		_frame.items.push_back({.kind = ItemKind::Sprite,
 		                        .index = static_cast<uint32_t>(_frame.sprites.size()),
 		                        .sortPoint = sortPoint.value_or(glm::vec3(instance.positionHalfWidth))});
-		_frame.sprites.push_back(instance);
-		_frame.spriteMaterials.push_back(*material);
+		_frame.AddSprite(instance, *material);
 	}
 
 private:
@@ -528,6 +527,7 @@ void Frame::Clear()
 	materials.clear();
 	sprites.clear();
 	spriteMaterials.clear();
+	spriteSymbolShapes.clear();
 	chainVertices.clear();
 	chainJoints.clear();
 	chains.clear();
@@ -553,6 +553,13 @@ uint32_t Frame::MaterialIndex(const Material& material)
 	}
 	materials.push_back(material);
 	return static_cast<uint32_t>(materials.size() - 1);
+}
+
+void Frame::AddSprite(const sprites::SpriteInstance& sprite, uint32_t material)
+{
+	sprites.push_back(sprite);
+	spriteMaterials.push_back(material);
+	spriteSymbolShapes.push_back(particles::sprites::HasSymbolShape(sprite) ? 1 : 0);
 }
 
 SymbolAtom draw::SymbolAtomOf(const Effect::DrawAtom& atom)
@@ -827,12 +834,12 @@ void draw::AddFightMarks(Frame& frame, std::span<const FightMark> marks)
 		// Square, facing the screen, unturned and centred on where it sits
 		frame.items.push_back(
 		    {.kind = ItemKind::Sprite, .index = static_cast<uint32_t>(frame.sprites.size()), .sortPoint = mark.position});
-		frame.sprites.push_back({.positionHalfWidth = glm::vec4(mark.position, mark.halfSize),
-		                         .shape = glm::vec4(mark.halfSize, 0.0f, 0.0f, 0.0f),
-		                         .uv = mark.uv,
-		                         .colour = mark.colour,
-		                         .flags = glm::vec4(0.0f)});
-		frame.spriteMaterials.push_back(material);
+		frame.AddSprite({.positionHalfWidth = glm::vec4(mark.position, mark.halfSize),
+		                 .shape = glm::vec4(mark.halfSize, 0.0f, 0.0f, 0.0f),
+		                 .uv = mark.uv,
+		                 .colour = mark.colour,
+		                 .flags = glm::vec4(0.0f)},
+		                material);
 		frame.groups.push_back(
 		    {.path = DrawPath::AtOnceAfterLand, .origin = mark.position, .firstItem = firstItem, .itemCount = 1});
 	}
@@ -878,12 +885,12 @@ void draw::AddLearningMarks(Frame& frame, std::span<const LearningMark> marks)
 		const auto firstItem = static_cast<uint32_t>(frame.items.size());
 		frame.items.push_back(
 		    {.kind = ItemKind::Sprite, .index = static_cast<uint32_t>(frame.sprites.size()), .sortPoint = mark.glow});
-		frame.sprites.push_back({.positionHalfWidth = glm::vec4(mark.glow, mark.glowHalfSize),
-		                         .shape = glm::vec4(mark.glowHalfSize, 0.0f, 0.0f, 0.0f),
-		                         .uv = glm::vec4(0.0f, 0.0f, k_Cell, k_Cell),
-		                         .colour = mark.glowColour,
-		                         .flags = glm::vec4(0.0f)});
-		frame.spriteMaterials.push_back(material);
+		frame.AddSprite({.positionHalfWidth = glm::vec4(mark.glow, mark.glowHalfSize),
+		                 .shape = glm::vec4(mark.glowHalfSize, 0.0f, 0.0f, 0.0f),
+		                 .uv = glm::vec4(0.0f, 0.0f, k_Cell, k_Cell),
+		                 .colour = mark.glowColour,
+		                 .flags = glm::vec4(0.0f)},
+		                material);
 		// The game sorts the glow when it draws the mark, with the land's objects
 		frame.groups.push_back({.path = DrawPath::Sorted,
 		                        .origin = mark.glow,

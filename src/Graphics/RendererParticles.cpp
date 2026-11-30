@@ -841,12 +841,12 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 			const glm::vec4 colour {static_cast<float>((star.argb >> 16u) & 0xFFu),
 			                        static_cast<float>((star.argb >> 8u) & 0xFFu), static_cast<float>(star.argb & 0xFFu),
 			                        static_cast<float>(star.argb >> 24u)};
-			frame.sprites.push_back({.positionHalfWidth = glm::vec4(position, star.halfSize),
-			                         .shape = glm::vec4(star.halfSize, star.roll, 0.0f, 0.0f),
-			                         .uv = film_effects::SheetCell(star.frame),
-			                         .colour = colour / 255.0f,
-			                         .flags = glm::vec4(0.0f)});
-			frame.spriteMaterials.push_back(material);
+			frame.AddSprite({.positionHalfWidth = glm::vec4(position, star.halfSize),
+			                 .shape = glm::vec4(star.halfSize, star.roll, 0.0f, 0.0f),
+			                 .uv = film_effects::SheetCell(star.frame),
+			                 .colour = colour / 255.0f,
+			                 .flags = glm::vec4(0.0f)},
+			                material);
 			frame.groups.push_back(
 			    {.path = particles::draw::DrawPath::Sorted, .origin = position, .firstItem = firstItem, .itemCount = 1});
 		}
@@ -1095,13 +1095,12 @@ void Renderer::DrawTownBeliefCentres(const DrawSceneDesc& desc, std::span<const 
 	// them, each centre asks for its own sprites, as a frame of its own does. The symbols' sprites go to the GPU in fewer
 	// bytes, with a shader that puts the same pixels on the screen. If one sprite does not have the shape of a symbol's
 	// sprite, all the sprites of the pass go in the full size.
-	using particles::sprites::AsSymbolSprite;
 	using particles::sprites::SpriteInstance;
 	using particles::sprites::SymbolSpriteInstance;
 	const auto* fullProgram = _shaderManager->GetShader("ParticleInstanced");
 	const auto* symbolProgram = _shaderManager->GetShader("ParticleSymbol");
 	const bool asSymbols = symbolProgram != nullptr && std::ranges::all_of(places, [&effects](uint32_t place) {
-		                       return AsSymbolSprite(effects.townBeliefSymbols.Sprite(place)).has_value();
+		                       return effects.townBeliefSymbols.SymbolShaped(place);
 	                       });
 	const auto* program = asSymbols ? symbolProgram : fullProgram;
 	const auto stride = static_cast<uint16_t>(asSymbols ? sizeof(SymbolSpriteInstance) : sizeof(SpriteInstance));
@@ -1114,7 +1113,7 @@ void Renderer::DrawTownBeliefCentres(const DrawSceneDesc& desc, std::span<const 
 			auto* out = reinterpret_cast<SymbolSpriteInstance*>(instances.data);
 			for (const auto place : sprites)
 			{
-				*out++ = *AsSymbolSprite(effects.townBeliefSymbols.Sprite(place));
+				*out++ = effects.townBeliefSymbols.SymbolSprite(place);
 			}
 			return;
 		}
@@ -1225,10 +1224,16 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 
 	// Every sprite of the pass in one of two buffers of instances, in the order drawn. The sprites of a command that all
 	// have the shape of a symbol's sprite go to the GPU in fewer bytes, with a shader that puts the same pixels on the
-	// screen. The sprites of the other commands go in the full size.
-	using particles::sprites::AsSymbolSprite;
+	// screen. The sprites of the other commands go in the full size. The frame keeps the shape of each sprite when it
+	// adds the sprite. A frame with no marks gets the shape from the sprite.
+	using particles::sprites::HasSymbolShape;
 	using particles::sprites::SpriteInstance;
 	using particles::sprites::SymbolSpriteInstance;
+	using particles::sprites::ToSymbolSprite;
+	const bool shapesMarked = frame.SpriteShapesMarked();
+	const auto symbolShaped = [&frame, shapesMarked](uint32_t index) {
+		return shapesMarked ? frame.spriteSymbolShapes[index] != 0 : HasSymbolShape(frame.sprites[index]);
+	};
 	const auto* symbolProgram = _shaderManager->GetShader("ParticleSymbol");
 	auto& spritePlaces = _particleSpritePlaces;
 	spritePlaces.assign(commands.size() + beforeLand.size(), ParticleSpritePlace {});
@@ -1246,9 +1251,7 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 				continue;
 			}
 			auto& place = spritePlaces[firstPlace + i];
-			place.symbol = symbolProgram != nullptr && std::ranges::all_of(spritesOf(command), [&frame](uint32_t index) {
-				               return AsSymbolSprite(frame.sprites[index]).has_value();
-			               });
+			place.symbol = symbolProgram != nullptr && std::ranges::all_of(spritesOf(command), symbolShaped);
 			auto& count = place.symbol ? symbolCount : fullCount;
 			place.first = count;
 			count += command.count;
@@ -1285,7 +1288,7 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 				auto* out = reinterpret_cast<SymbolSpriteInstance*>(symbolInstances.data) + place.first;
 				for (const auto index : spritesOf(command))
 				{
-					*out++ = *AsSymbolSprite(frame.sprites[index]);
+					*out++ = ToSymbolSprite(frame.sprites[index]);
 				}
 			}
 			else

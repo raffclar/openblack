@@ -42,6 +42,14 @@ echo "--- full test program in one process, then shuffled (test order leaks)"; b
 (cd "$bd/test" && "$tp" > "$WT/car-full.log" 2>&1 && "$tp" --gtest_shuffle --gtest_random_seed=1 > "$WT/car-shuffle.log" 2>&1) || { grep -E "FAILED  \]|Assertion" "$WT/car-full.log" "$WT/car-shuffle.log" | head; echo "STOP: the full openblack_tests run (plain or shuffled) failed: a test leaks state into a later test"; exit 14; }
 echo "--- relwdi oracle and bit tests"; $OB test -C RelWithDebInfo -R "oracle|x87|sweep|bit" > car-reltest.log 2>&1; grep -m1 -E "tests passed, [0-9]+ tests failed" car-reltest.log; grep -q "100% tests passed" car-reltest.log || { echo "STOP: relwdi oracle/bit tests failed"; exit 12; }
 echo "--- net_check mpm_3p_1, 3 clients"; bash "$HERE/nc3_check.sh" "$WT" "$($OB dir)" > car-nc3.log 2>&1 </dev/null || { cat car-nc3.log; echo "STOP: mpm_3p_1 3-client net_check failed (a slot parted, a client resumed or an expect was missed)"; exit 15; }
+case "$(echo "$OB_AI_SOAK" | tr 'A-Z' 'a-z')" in
+  true | 1 | yes | on)
+    # A report only: the result goes to the car log and the step never stops the car
+    echo "--- ai soak (a report; train.aiSoak; never stops the car)"
+    bash "$HERE/ai_soak_car.sh" "$WT" "$($OB dir)/bin/RelWithDebInfo" > car-aisoak.log 2>&1 </dev/null; asc=$?
+    tail -4 car-aisoak.log; echo "ai soak exit: $asc (a report; the car goes on)" ;;
+  *) echo "--- ai soak (train.aiSoak is off)" ;;
+esac
 echo "--- web check (one Release web build, Land 1 on WebGPU in headless Chrome)"
 bash "$HERE/web_check.sh" "$WT" "$WEB" "$P/carlogs/batch$NAME-web" > car-web.log 2>&1 </dev/null || { tail -25 car-web.log; echo "STOP: web check failed: the land did not draw or the console has a fault on WebGPU ($P/carlogs/batch$NAME-web, $WEB stays for a look)"; exit 18; }
 grep -E "^web (build|gate|check):" car-web.log; rm -rf "$WEB"

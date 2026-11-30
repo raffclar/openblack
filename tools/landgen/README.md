@@ -34,7 +34,17 @@ The game data folder is `C:/projects/black`. Set `OPENBLACK_GAME_DATA` to use an
    Add `OPENBLACK_LANDGEN_ROAD_VALUES="halfWidth=2;cutSlope=0.6"` to try other values of the bed under the paths
    (`roads::Settings`: halfWidth, cutSlope, fillSlope, taper, steepestFace, farthestChange, fixedTaper, ringTaper,
    narrowSide, narrowEdge, deepest, deepestBank, deepestCorner, thinWall, deepestWallCut, ringGrade, fixedGrade; and of
-   the way finder of the paths, `paths::Settings`: pathSideWeight, pathSteepestSide).
+   the way finder of the paths, `paths::Settings`: pathSideWeight, pathSteepestSide). The same variable also takes values
+   of the shape of the land: the massifs (massifProfile, massifGullyDepth, massifBandLow, massifBandHigh,
+   massifFaceWidth, massifFaceRise, massifSeaClearance, massifRadiusLow, massifRadiusHigh, massifSummitLow,
+   massifSummitHigh, massifSideRadius, massifSideSummit, massifSideDistanceLow, massifSideDistanceHigh, massifBandNoise,
+   massifOutline, massifSpurWaves, and the whole numbers massifCountLow, massifCountHigh, massifSidePeaksLow,
+   massifSidePeaksHigh and massifTries), the top height in metres (topHeight), the limit of the faces
+   (faceSteepestLow, faceSteepestHigh), the knee of the height curve (heightKnee), the outline (outlineNoise, coastLow,
+   coastHigh, deepestCove, coveReach, coveFrequency, strayLand), the shore (cliffStart, cliffFull, bankLow, bankHigh), the roll of the ground (rollCalmAmount,
+   rollRoughAmount, rollSeaStart, rollSeaFull, rollHighStart, rollHighEnd, rollStepRise, rollStepFace,
+   rollStepFaceRise) and the terraces (terraceFirstLow, terraceFirstHigh, terraceSpacingLow, terraceSpacingHigh,
+   terraceLowKnee, terraceKeepLow).
    Add `OPENBLACK_LANDGEN_FORMATIONS=0` for the same land with no fairy rings and no lone pillars (the land before
    them). Add `OPENBLACK_LANDGEN_TREES=<hundredths>` for a land with more stands of trees, as `--landgen "7;trees=2600"`
    gives in the game (the tree benchmarks).
@@ -65,6 +75,15 @@ their height above the land (median and 90th percentile). `pillars` counts the p
 (older dumps have the first 8). The big forest numbers count the big forests, the median distance to the nearest big forest and
 the median distance from a big forest to the nearest tree. A dump mist has 6 values: x, z, the height above the land, the
 colour (0xAARRGGBB), the size and the edge shrink.
+
+The flat low land: `flat_under_5m_pct` is the share of the land with a slope under 5 degrees and a height of 5 m or
+less. On the lands of the story, 90% or more of this land is 50 m or nearer to the sea, so the share changes with the
+length of the coast for each km2. `flat_under_5m_per_coast_m` divides the area of this land by the length of the coast
+(vanilla 32.5 to 40.2 m). It does not change with the size of the land.
+
+The cliffs behind the shore: `cliff_behind_shore_pct` is the cliff share of the land below 50 m that is 60 to 200 m
+from the sea (vanilla 17.6 to 34.7%). On the lands of the story the ground continues to rise in steps behind the bank
+of the shore. Unlike `cliff_below_50m_pct`, it does not change with the length of the coast.
 
 The flat tops: `flat_tops` counts the groups of flat discs on the highest ground. A flat disc has a radius of 30 m, and
 each corner in it has a slope of 0.2843 or less (the steepest ground under the summit shrine of the third land). The
@@ -104,6 +123,20 @@ or less. `cliff_bands_per_km2`, `cliff_length_median_m`, `cliff_length_p90_m` an
 the bands (the length along the main axis of a band), and `cliff_rise_p90_m` the rise of the high bands. Each band is on
 the coast (30% of it or more within 60 m of the sea), on a mountain side (its top at 100 m of the story or higher) or on
 a low terrace: `cliff_coast_pct`, `cliff_mountain_pct` and `cliff_terrace_pct` give the share of the cliff corners.
+`cliff_largest_band_pct` is the share of the cliff corners in the largest band. On the lands of the story it is 11-36%:
+no band joins all the cliffs.
+
+`cliff_above_50m_pct` and `cliff_below_50m_pct` give the cliff share of the land at 50 m or higher and of the lower land.
+`cliff_near_sea_ratio` is the cliff share of the land within 60 m of the sea, divided by the cliff share of all the land.
+`cliff_near_sea_pct` changes with the length of the coast for each square kilometre (`coast_km_per_km2`); this ratio does
+not.
+
+The plateau numbers: a plateau is a group of 1 ha or more of land at 50 m or higher, with the corners that touch at a
+side or a corner. `plateaus_per_km2` counts them for each square kilometre of land, `plateau_largest_pct` is the share
+of the land at 50 m or higher in the largest group, and `plateau_area_median_ha` is the median area of the plateaus. On
+the lands of the story the high ground is separate plateaus (0.51 to 4.65 for each km2), each with its own ring of
+cliffs. The plateaus join at 11 to 49 m (median 36 m), and their summits rise above the 50 m line about in proportion to
+the radius of the plateau (rise over radius 0.33 to 0.81, median 0.48).
 
 `cursed_patches` counts the cursed places: the groups of burnt trees, craters and dark mists that are 150 m or less
 apart. A dark mist has no colour channel above 0x50 (the near black mist of Land 1, the dark mist of Land 4 and the grey

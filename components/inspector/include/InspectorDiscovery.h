@@ -46,7 +46,8 @@ struct GameRecord
 /// The record a file holds, none if it isn't one (no port or pid)
 [[nodiscard]] std::optional<GameRecord> FromJson(const Json& value);
 
-/// The shared folder: openblack-inspector in the system's temporary directory
+/// The shared folder: the one the environment variable OPENBLACK_INSPECTOR_FOLDER names, else openblack-inspector in
+/// the system's temporary directory
 [[nodiscard]] std::filesystem::path DefaultFolder();
 /// A game's file in a folder: <pid>.json
 [[nodiscard]] std::filesystem::path FileFor(const std::filesystem::path& folder, uint32_t pid);

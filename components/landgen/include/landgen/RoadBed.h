@@ -36,7 +36,8 @@ struct Settings
 	/// The largest grade of the bed: the rise over the run
 	float steepestGrade {0.2f};
 	/// The bed is never more than this distance above or below the land at the middle of the path, in metres. Where the
-	/// land climbs faster than the grade limit for a long distance, the bed then follows the land at this distance.
+	/// land climbs faster than the grade limit for a long distance, the bed then follows the land at this distance. The
+	/// user chose this value for the road beds of the generated lands.
 	float deepest {10.0f};
 	/// The grade from a place where the bed must stay at the land, such as a river
 	float fixedGrade {0.3f};
@@ -134,4 +135,13 @@ struct Bed
 
 /// The land with the bed cut and filled into it, and with the banks that join the bed to the land, in metres
 [[nodiscard]] Grid<float> Grade(const Bed& bed, const Ground& ground, const Settings& settings);
+
+/// The corners where the change to the land makes a basin that the land did not have. A basin is a group of corners
+/// under the height where its water spills out to the edge of the map, along the axes. A new basin holds water where the
+/// land held none, where a cut lowered the land, or higher than before. For each new basin, the corners are:
+/// - the corners that a fill lifts on the way that the water took out of the basin before the change;
+/// - with no such corner, the corners of the basin that a cut lowers.
+/// A bed that keeps these corners at the land holds no water, as a footpath of the game does not change the land. The
+/// values are in metres.
+[[nodiscard]] std::vector<size_t> Dams(const Grid<float>& before, const Grid<float>& after);
 } // namespace openblack::landgen::roads

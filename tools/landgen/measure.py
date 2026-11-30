@@ -191,6 +191,13 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     out["peaks_60m"] = int(len(peaks))
     out["flat_pct"] = float((s < 5).mean() * 100)
     out["cliff_pct"] = float((s >= 40).mean() * 100)
+    # The cliff share of the land at 50 m or higher, and of the lower land. The knee of the height curve of a generated
+    # land is near 50 m, so the curve does not change this height.
+    high = h >= 50.0
+    if high.any():
+        out["cliff_above_50m_pct"] = float((s[high] >= 40).mean() * 100)
+    if (~high).any():
+        out["cliff_below_50m_pct"] = float((s[~high] >= 40).mean() * 100)
     out["slope_p50"] = percentile(s, 50)
     out["slope_p75"] = percentile(s, 75)
     out["slope_p90"] = percentile(s, 90)
@@ -214,13 +221,19 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     # The coast: a strip 10 to 40 m from the sea, and the bank 40 to 60 m from it
     coast = land & (sea <= CELL)
     out["coast_km"] = float(coast.sum() * CELL / 1000)
+    # The length of the coast for each square kilometre does not grow with the area: it shows the bays and the points
+    out["coast_km_per_km2"] = out["coast_km"] / out["land_km2"]
     strip = land & (sea > 9.9) & (sea <= 40)
     bank = land & (sea > 39.9) & (sea <= 60)
     out["shore_strip_height_m"] = percentile(heights[strip], 50)
     out["shore_strip_slope"] = percentile(slope[strip], 50)
     out["shore_bank_height_m"] = percentile(heights[bank], 50)
     out["shore_bank_slope"] = percentile(slope[bank], 50)
-    out["flat_under_5m_pct"] = float((land & (slope < 5) & (heights <= 5)).sum() * 100.0 / n)
+    flat_low = land & (slope < 5) & (heights <= 5)
+    out["flat_under_5m_pct"] = float(flat_low.sum() * 100.0 / n)
+    # The flat low land for each metre of coast. On the lands of the story, 90% or more of the flat land under 5 m is
+    # 50 m or nearer to the sea, so this width does not change with the size of the land.
+    out["flat_under_5m_per_coast_m"] = float(flat_low.sum() * CELL / coast.sum()) if coast.any() else float("nan")
     footprint = np.hypot(*np.mgrid[-5:6, -5:6]) <= 5
     highest = ndimage.maximum_filter(np.where(land, heights, 0), footprint=footprint)
     near = highest[coast]
@@ -229,6 +242,17 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
         out["coast_cliff_pct"] = float((near >= 20).mean() * 100)
     cliff_all = land & (slope >= 40)
     out["cliff_near_sea_pct"] = float((cliff_all & (sea <= 60)).sum() * 100.0 / max(int(cliff_all.sum()), 1))
+    # The cliff share of the land within 60 m of the sea, divided by the cliff share of all the land. Unlike
+    # cliff_near_sea_pct, it does not change with the length of the coast for each square kilometre.
+    near_sea = land & (sea <= 60)
+    if near_sea.any() and cliff_all.any():
+        out["cliff_near_sea_ratio"] = float(cliff_all[near_sea].mean() / cliff_all[land].mean())
+    # The cliff share of the land below 50 m that is 60 to 200 m from the sea, behind the bank of the shore. On the
+    # lands of the story the ground continues to rise in steps there. This share does not change with the length of
+    # the coast.
+    behind = land & (heights < 50.0) & (sea > 59.9) & (sea < 199.9)
+    if behind.any():
+        out["cliff_behind_shore_pct"] = float(cliff_all[behind].mean() * 100)
     beach = land & sand
     out["sand_pct"] = float(beach.sum() * 100.0 / n)
     if lake_water is not None and lake_water.any():
@@ -237,6 +261,29 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
         out["sand_sea_median_m"] = percentile(sea[beach], 50)
         out["sand_sea_p90_m"] = percentile(sea[beach], 90)
     out.update(cliff_numbers.cliff_measures(heights, land, slope, sea, curve_metres(curve, 100)))
+    out.update(plateau_measures(heights, land, curve))
+    return out
+
+
+# A plateau is a group of 1 ha or more of land at 50 m or higher, with the corners that touch at a side or a corner
+PLATEAU_HEIGHT = 50.0
+SMALLEST_PLATEAU = 100
+
+
+def plateau_measures(heights, land, curve=None):
+    """The plateaus of the high ground: how many for each square kilometre of land, the share of the high ground in the
+    largest plateau and the median area. On the lands of the story the high ground is separate plateaus."""
+    high = land & (heights >= curve_metres(curve, PLATEAU_HEIGHT))
+    if not high.any():
+        return {"plateaus_per_km2": 0.0}
+    labels, _count = ndimage.label(high, structure=np.ones((3, 3), dtype=bool))
+    sizes = np.bincount(labels.ravel())[1:]
+    plateaus = sizes[sizes >= SMALLEST_PLATEAU]
+    km2 = land.sum() * CELL * CELL / 1e6
+    out = {"plateaus_per_km2": float(len(plateaus) / km2),
+           "plateau_largest_pct": float(sizes.max() * 100.0 / high.sum())}
+    if len(plateaus):
+        out["plateau_area_median_ha"] = float(np.median(plateaus) * CELL * CELL / 1e4)
     return out
 
 

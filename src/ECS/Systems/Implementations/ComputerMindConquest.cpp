@@ -250,7 +250,7 @@ float TownWorthFor(RuleContext& context, entt::entity town, PlayerNames owner, e
 	const float share = computer_mind_rules::TownPeopleShare(PeopleOf(town), godPeople, wish);
 	const float cut = computer_mind_rules::RivalPowerCut(owner == PlayerNames::NEUTRAL, PowerOf(ownerEntity),
 	                                                     PowerOf(PlayerEntity(context.player)));
-	const auto coords = CoordsOfThing(town);
+	const auto coords = FlatCoordsOfThing(town);
 	const float distance = coords.has_value() ? gutils::GetDistanceInMetres(context.state.hand.coords, *coords) : 0.0f;
 	const float near = computer_mind_rules::TownNearness(distance);
 	const auto belief = BeliefOf(town);
@@ -280,8 +280,8 @@ std::span<const entt::entity> KnownTownsOf(RuleContext& context, PlayerNames pla
 	return found != context.towns->end() ? std::span<const entt::entity>(found->second) : std::span<const entt::entity> {};
 }
 
-/// The town of the owner that the god wants most, and how much it wants it, not more than 1
-std::pair<float, entt::entity> MostWantedTownOf(RuleContext& context, PlayerNames owner, entt::entity ownerEntity)
+/// The search of MostWantedTownOf, with no known answer
+std::pair<float, entt::entity> FindMostWantedTownOf(RuleContext& context, PlayerNames owner, entt::entity ownerEntity)
 {
 	uint32_t people = 0;
 	for (const auto town : KnownTownsOf(context, context.player))
@@ -302,6 +302,22 @@ std::pair<float, entt::entity> MostWantedTownOf(RuleContext& context, PlayerName
 		return {0.0f, entt::null};
 	}
 	return {computer_mind_rules::CappedWorth(worths[*best]), towns[*best]};
+}
+
+/// The town of the owner that the god wants most, and how much it wants it, not more than 1. The world does not change
+/// until the context forgets its searches, so the rules that ask for the same owner again get the same answer.
+std::pair<float, entt::entity> MostWantedTownOf(RuleContext& context, PlayerNames owner, entt::entity ownerEntity)
+{
+	const auto known = std::ranges::find_if(context.wantedTowns, [owner, ownerEntity](const WantedTown& wanted) {
+		return wanted.owner == owner && wanted.ownerEntity == ownerEntity;
+	});
+	if (known != context.wantedTowns.end())
+	{
+		return {known->worth, known->town};
+	}
+	const auto [worth, town] = FindMostWantedTownOf(context, owner, ownerEntity);
+	context.wantedTowns.push_back({.owner = owner, .ownerEntity = ownerEntity, .worth = worth, .town = town});
+	return {worth, town};
 }
 
 /// The town of all the players and the neutral player that the god most wants to win is the node's object. The god
@@ -763,27 +779,20 @@ float computer_world::CreatureToTown(RuleContext& context, computer_mind::Mind& 
 namespace
 {
 
-/// The search of BestThingNear, with no known result
-entt::entity SearchThingNear(RuleContext& context, const map_coords::MapCoords& centre, float radius, ThingScore score)
+/// The things of the map cells around the centre, in the order of a search. A cell off the map or with no things is not
+/// in the area. A thing with no place is not in the area.
+SearchArea MakeArea(const map_coords::MapCoords& centre, float radius)
 {
 	const auto& map = Locator::entitiesMap::value();
 	const auto xs = computer_mind_rules::SearchCells(centre.x, radius);
 	const auto zs = computer_mind_rules::SearchCells(centre.z, radius);
-	float best = 0.0f;
-	entt::entity found = entt::null;
-	const auto look = [&centre, radius, score](std::span<const entt::entity> things, float& cellBest, entt::entity& cellFound) {
+	SearchArea area {.centre = centre, .radius = radius};
+	const auto add = [&area, &centre](std::span<const entt::entity> things) {
 		for (const auto thing : things)
 		{
-			const auto coords = CoordsOfThing(thing);
-			if (!coords.has_value())
+			if (const auto coords = FlatCoordsOfThing(thing); coords.has_value())
 			{
-				continue;
-			}
-			const float distance = gutils::GetDistanceInMetres(centre, *coords);
-			if (const auto kept = computer_mind_rules::SearchKeeps(score(thing), distance, radius, cellBest))
-			{
-				cellBest = *kept;
-				cellFound = thing;
+				area.things.push_back({.thing = thing, .distance = gutils::GetDistanceInMetres(centre, *coords)});
 			}
 		}
 	};
@@ -801,40 +810,76 @@ entt::entity SearchThingNear(RuleContext& context, const map_coords::MapCoords& 
 				continue;
 			}
 			const auto id = ecs::MapInterface::CellId(static_cast<uint16_t>(x), static_cast<uint16_t>(z));
-			const auto fixed = map.GetFixedInGridCell(id);
-			const auto mobile = map.GetMobileInGridCell(id);
-			// A cell with no things gives nothing, so the search does not ask for its influence
-			if (fixed.empty() && mobile.empty())
+			const auto first = static_cast<uint32_t>(area.things.size());
+			add(map.GetFixedInGridCell(id));
+			add(map.GetMobileInGridCell(id));
+			const auto last = static_cast<uint32_t>(area.things.size());
+			if (last != first)
 			{
-				continue;
+				area.cells.push_back({.key = (static_cast<uint32_t>(x) << 16u) | static_cast<uint32_t>(z),
+				                      .centre = cell,
+				                      .first = first,
+				                      .last = last});
 			}
-			const auto key = (static_cast<uint32_t>(x) << 16u) | static_cast<uint32_t>(z);
-			auto known = context.searchCells.find(key);
-			if (known != context.searchCells.end() && !known->second)
+		}
+	}
+	return area;
+}
+
+/// The area of a search around the centre. The world does not change until the context forgets its searches, so the
+/// searches with the same centre and radius use the same area.
+const SearchArea& AreaOf(RuleContext& context, const map_coords::MapCoords& centre, float radius)
+{
+	const auto known = std::ranges::find_if(
+	    context.areas, [&centre, radius](const SearchArea& area) { return area.centre == centre && area.radius == radius; });
+	if (known != context.areas.end())
+	{
+		return *known;
+	}
+	return context.areas.emplace_back(MakeArea(centre, radius));
+}
+
+/// The search of BestThingNear, with no known result
+entt::entity SearchThingNear(RuleContext& context, const map_coords::MapCoords& centre, float radius, ThingScore score)
+{
+	const auto& area = AreaOf(context, centre, radius);
+	const auto things = std::span<const AreaThing>(area.things);
+	float best = 0.0f;
+	entt::entity found = entt::null;
+	for (const auto& cell : area.cells)
+	{
+		auto known = context.searchCells.find(cell.key);
+		if (known != context.searchCells.end() && !known->second)
+		{
+			continue;
+		}
+		// The search looks at the things of the cell as if the cell were in the influence. When it keeps none of them,
+		// the cell changes nothing whatever its influence, so the search does not ask for it. A question about influence
+		// and the scores of the things change nothing in the world.
+		float cellBest = best;
+		entt::entity cellFound = entt::null;
+		for (const auto& [thing, distance] : things.subspan(cell.first, cell.last - cell.first))
+		{
+			if (const auto kept = computer_mind_rules::SearchKeeps(score(thing), distance, radius, cellBest))
 			{
-				continue;
+				cellBest = *kept;
+				cellFound = thing;
 			}
-			// The search looks at the things of the cell as if the cell were in the influence. When it keeps none of them,
-			// the cell changes nothing whatever its influence, so the search does not ask for it. A question about
-			// influence and the scores of the things change nothing in the world.
-			float cellBest = best;
-			entt::entity cellFound = entt::null;
-			look(fixed, cellBest, cellFound);
-			look(mobile, cellBest, cellFound);
-			if (cellFound == entt::null)
-			{
-				continue;
-			}
-			if (known == context.searchCells.end())
-			{
-				known = context.searchCells.emplace(key, ecs::ally_influence::InfluenceWithAllies(context.player, cell) > 0.0f)
-				            .first;
-			}
-			if (known->second)
-			{
-				best = cellBest;
-				found = cellFound;
-			}
+		}
+		if (cellFound == entt::null)
+		{
+			continue;
+		}
+		if (known == context.searchCells.end())
+		{
+			known = context.searchCells
+			            .emplace(cell.key, ecs::ally_influence::InfluenceWithAllies(context.player, cell.centre) > 0.0f)
+			            .first;
+		}
+		if (known->second)
+		{
+			best = cellBest;
+			found = cellFound;
 		}
 	}
 	return found;

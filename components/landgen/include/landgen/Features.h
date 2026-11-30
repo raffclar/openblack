@@ -172,6 +172,9 @@ struct Ground
 	/// The middles of the other towns of the land, in corners. The distance to the town is the distance to the nearest
 	/// town.
 	std::span<const Clearing> towns {};
+	/// The buildings of all the towns, built and planned, in corners. The middle of a big forest keeps far from each
+	/// building, so that the big forest does not cover it.
+	std::span<const Clearing> buildings {};
 	/// The curve that gives the metres of each altitude, as the game draws the land. The heights and the slopes of the
 	/// rules are in these metres, so that no rule of the lands of the story applies to a high mountain as to a hill.
 	HeightCurve curve {};
@@ -192,6 +195,10 @@ struct Spot
 /// Whether a feature can stand at a place in corners: on the map, out of the water, off the rivers and out of the
 /// clearings
 [[nodiscard]] bool IsFree(const Ground& ground, float x, float z);
+
+/// Whether the canopy of a big forest covers a place in metres. The canopy covers the ground inside the outer edge of
+/// the model of the big forest, which turns and grows with it. No tree or rock stands under it.
+[[nodiscard]] bool UnderBigForest(const Feature& bigForest, float x, float z);
 
 /// The ground at a place in corners
 [[nodiscard]] Spot SpotAt(const Ground& ground, float x, float z);

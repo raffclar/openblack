@@ -50,6 +50,47 @@ class TerrainMeasures(unittest.TestCase):
         self.assertEqual(out["above_100m_pct"], 100.0)
         self.assertEqual(out["terrace_levels"], 1)
 
+    def test_the_coast_for_each_square_kilometre_and_the_cliffs_near_the_sea(self):
+        heights, land = square_island(height=100.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["coast_km_per_km2"], out["coast_km"] / out["land_km2"])
+        # All the cliffs of a plateau are at its edge, next to the sea
+        self.assertAlmostEqual(out["cliff_near_sea_pct"], 100.0)
+        self.assertGreater(out["cliff_near_sea_ratio"], 1.0)
+        # The edge of the plateau is one band that holds all the cliffs. All the land is above 50 m.
+        self.assertAlmostEqual(out["cliff_largest_band_pct"], 100.0)
+        self.assertGreater(out["cliff_above_50m_pct"], 0.0)
+        self.assertNotIn("cliff_below_50m_pct", out)
+        self.assertNotIn("cliff_behind_shore_pct", out)
+
+    def test_the_cliffs_behind_the_bank_of_the_shore(self):
+        # A low island of 60 x 60 corners at 20 m, with a hill of 45 m at its middle, 290 m from the sea. The hill is
+        # too far from the sea for the band behind the bank.
+        heights, land = square_island(side=80, height=20.0)
+        heights[38:42, 38:42] = 45.0
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertGreater(out["cliff_below_50m_pct"], 0.0)
+        self.assertAlmostEqual(out["cliff_behind_shore_pct"], 0.0)
+        # A step to 45 m that starts 110 m from the sea is in the band
+        heights[20:60, 20:60] = 45.0
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertGreater(out["cliff_behind_shore_pct"], 0.0)
+
+    def test_the_high_ground_is_counted_in_plateaus(self):
+        # A low island of 60 x 60 corners (36 ha) with two plateaus of 12 x 12 corners (1.44 ha) at 80 m and one hill of
+        # 5 x 5 corners at 60 m, which is less than 1 ha
+        heights, land = square_island(side=80, height=20.0)
+        heights[15:27, 15:27] = 80.0
+        heights[40:52, 40:52] = 80.0
+        heights[60:65, 20:25] = 60.0
+        out = measure.plateau_measures(heights, land)
+        self.assertAlmostEqual(out["plateaus_per_km2"], 2 / 0.36)
+        self.assertAlmostEqual(out["plateau_area_median_ha"], 1.44)
+        self.assertAlmostEqual(out["plateau_largest_pct"], 144 * 100.0 / (144 + 144 + 25))
+        # Land with no high ground has no plateaus
+        heights, land = square_island(height=20.0)
+        self.assertEqual(measure.plateau_measures(heights, land), {"plateaus_per_km2": 0.0})
+
     def test_two_islands_are_counted(self):
         heights, land = square_island(side=80, edge=10)
         heights[30:50, 30:50] = 0.0
@@ -59,6 +100,17 @@ class TerrainMeasures(unittest.TestCase):
         out = measure.terrain_measures(heights, land, np.zeros_like(land))
         self.assertEqual(out["islands"], 2)
         self.assertLess(out["main_island_pct"], 100.0)
+
+    def test_the_flat_low_land_for_each_metre_of_coast(self):
+        # A flat island 3 m high. The coast is the ring of corners next to the sea. The slope of that ring is too steep,
+        # so the flat low land is the 38 x 38 corners inside it.
+        heights, land = square_island(height=3.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["flat_under_5m_per_coast_m"], 38 * 38 * 10.0 / (40 * 4 - 4))
+        # A high island has no flat low land
+        heights, land = square_island(height=20.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertEqual(out["flat_under_5m_per_coast_m"], 0.0)
 
     def test_the_sand_share_comes_from_the_mask(self):
         heights, land = square_island()

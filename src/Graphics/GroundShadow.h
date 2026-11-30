@@ -184,6 +184,9 @@ struct GroundShadow
 	/// A flattened point on the grid of coverage samples: across, clamped into the grid, and down, clamped and rounded
 	/// down to a whole row
 	[[nodiscard]] static glm::vec2 Sample(const glm::vec2& onLevel, const Footprint& footprint);
+	/// Puts the Sample of each flattened point into `samples`, as many as the points. It finds the scale of the footprint
+	/// one time only.
+	static void Samples(std::span<const glm::vec2> flattened, const Footprint& footprint, std::span<glm::vec2> samples);
 	/// Whether a triangle of three sample points faces the way that is counted when its material isn't two sided
 	[[nodiscard]] static bool Counted(const std::array<glm::vec2, 3>& corners);
 	/// Counts a triangle of three sample points into the coverage, as the game does: unless its material is drawn from
@@ -191,6 +194,10 @@ struct GroundShadow
 	/// down to, from where its left edges cross the row to where its right edges do, stepped in 16.16 fixed point.
 	/// secondRowsOnly leaves the first row of each texel's pair of sample rows out, as for the hand itself.
 	static void Cover(Coverage& coverage, const std::array<glm::vec2, 3>& corners, bool twoSided, bool secondRowsOnly);
+	/// Covers each triangle of a list, three indices each, in order, as Cover does. The corners of a triangle are
+	/// samples[first + index]. A triangle with a corner past the samples covers nothing.
+	static void CoverTriangles(Coverage& coverage, std::span<const glm::vec2> samples, std::span<const uint16_t> indices,
+	                           size_t first, bool twoSided, bool secondRowsOnly);
 	/// The levels of a shadow's texture, row by row: how many of each texel's samples are covered, cut back by the
 	/// shadow's opacity, with the ring around it clear
 	[[nodiscard]] static std::array<uint8_t, k_Texels * k_Texels> Levels(const Coverage& coverage, uint8_t alpha);

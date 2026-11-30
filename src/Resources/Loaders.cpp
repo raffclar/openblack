@@ -1164,7 +1164,7 @@ SoundLoader::result_type SoundLoader::operator()(BaseLoader<audio::Sound>::FromB
 }
 
 SoundLoader::result_type SoundLoader::operator()(FromBankFileTag, const std::filesystem::path& bank, uint64_t waveData,
-                                                 const pack::AudioBankSampleHeader& header, bool decode) const
+                                                 const pack::AudioBankSampleHeader& header, BankSample keep) const
 {
 	auto stream = Locator::filesystem::value().GetData(bank);
 	std::vector<uint8_t> bytes(header.size);
@@ -1177,7 +1177,11 @@ SoundLoader::result_type SoundLoader::operator()(FromBankFileTag, const std::fil
 	auto sound = (*this)(FromBufferTag {}, header, {});
 	sound->bank = entt::hashed_string(bank.filename().string().c_str()).value();
 	sound->buffer.push_back(std::move(bytes));
-	if (decode)
+	if (keep == BankSample::Length)
+	{
+		audio::KeepLengthOnly(*sound);
+	}
+	else if (keep == BankSample::Decoded)
 	{
 		auto decoded = std::make_shared<std::vector<audio::DecodeResult>>();
 		decoded->reserve(sound->buffer.size());

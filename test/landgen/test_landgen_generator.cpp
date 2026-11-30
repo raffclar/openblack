@@ -13,6 +13,7 @@
 #include <array>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -26,7 +27,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x1169D0615A7F5C95ull;
+constexpr uint64_t k_SmallLandHash = 0x91618EF8BDF817B3ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -314,6 +315,45 @@ TEST(LandgenFeatures, TheTreesOfAForestStandInGroupsOfMixedKinds)
 	EXPECT_LT(static_cast<float>(mixed), 0.75f * static_cast<float>(pairs));
 }
 
+TEST(LandgenFeatures, EachStandStaysOneGroupOfTrees)
+{
+	// On the lands of the story, a group links the trees that are 15 m or less apart. The largest stand of a jungle has
+	// 154 trees, so a larger group has the trees of two stands. A higher tree density puts the stands near each other.
+	features::Settings dense;
+	dense.treeDensity = 4.0f;
+	dense.most = 100000;
+	const auto placed = PlaceOn(Biome::DenseJungle, 30.0f, 7, dense, 64);
+	std::vector<features::Feature> trees;
+	std::ranges::copy_if(placed, std::back_inserter(trees), IsTree);
+	ASSERT_GT(trees.size(), 1000u);
+	std::vector<size_t> parent(trees.size());
+	std::iota(parent.begin(), parent.end(), size_t {0});
+	const auto root = [&parent](size_t i) {
+		while (parent[i] != i)
+		{
+			parent[i] = parent[parent[i]];
+			i = parent[i];
+		}
+		return i;
+	};
+	for (size_t i = 0; i < trees.size(); ++i)
+	{
+		for (size_t j = i + 1; j < trees.size(); ++j)
+		{
+			if (std::hypot(trees[i].x - trees[j].x, trees[i].z - trees[j].z) <= 15.0f)
+			{
+				parent[root(i)] = root(j);
+			}
+		}
+	}
+	std::vector<size_t> sizes(trees.size(), 0);
+	for (size_t i = 0; i < trees.size(); ++i)
+	{
+		++sizes[root(i)];
+	}
+	EXPECT_LE(std::ranges::max(sizes), 154u);
+}
+
 TEST(LandgenFeatures, AHigherTreeDensityGivesMoreTreesOfTheSameKinds)
 {
 	features::Settings dense;
@@ -336,10 +376,12 @@ TEST(LandgenFeatures, AHigherTreeDensityGivesMoreTreesOfTheSameKinds)
 	}
 }
 
-TEST(LandgenFeatures, BigForestsStandApartWithNoTreesRoundThem)
+TEST(LandgenFeatures, BigForestsStandApartAtTheEdgeOfTheWoods)
 {
 	const auto placed = PlaceOn(Biome::Grassland, 60.0f, 9, {}, 400);
 	ASSERT_TRUE(std::ranges::any_of(placed, [](const auto& feature) { return feature.kind == features::Kind::BigForest; }));
+	size_t forests = 0;
+	size_t withTreesUnder = 0;
 	for (const auto& forest : placed)
 	{
 		if (forest.kind != features::Kind::BigForest)
@@ -360,12 +402,25 @@ TEST(LandgenFeatures, BigForestsStandApartWithNoTreesRoundThem)
 			{
 				EXPECT_GE(distance, 55.0f);
 			}
-			else
+			else if (other.kind != features::Kind::Tree)
 			{
-				EXPECT_GE(distance, 33.0f * forest.size - 0.01f);
+				// No rock stands under the canopy
+				EXPECT_FALSE(features::UnderBigForest(forest, other.x, other.z)) << other.x << " " << other.z;
 			}
 		}
+		++forests;
+		withTreesUnder += std::ranges::any_of(placed,
+		                                      [&forest](const auto& tree) {
+			                                      return tree.kind == features::Kind::Tree &&
+			                                             features::UnderBigForest(forest, tree.x, tree.z);
+		                                      })
+		                      ? 1
+		                      : 0;
 	}
+	// A big forest stands at the edge of the woods. As on the lands of the story, some have trees under the edge of
+	// their canopy, but most do not.
+	EXPECT_GT(withTreesUnder, 0u);
+	EXPECT_LT(withTreesUnder * 2, forests);
 	// No big forest stands near the town
 	const Grid<Biome> biomes(400, Biome::Grassland);
 	const Grid<float> heights(400, 60.0f);
@@ -386,6 +441,31 @@ TEST(LandgenFeatures, BigForestsStandApartWithNoTreesRoundThem)
 			EXPECT_GE(std::hypot(feature.x - 2000.0f, feature.z - 2000.0f), 84.0f);
 		}
 	}
+}
+
+TEST(LandgenFeatures, TheCanopyOfABigForestTurnsAndGrowsWithIt)
+{
+	// The first kind at scale 1: its edge is about 40 m east of its middle and about 66 m north of it
+	features::Feature forest {
+	    .kind = features::Kind::BigForest, .type = 0, .x = 1000.0f, .z = 2000.0f, .angle = 0.0f, .size = 1.0f, .maxSize = 1.0f};
+	EXPECT_TRUE(features::UnderBigForest(forest, 1038.0f, 2000.0f));
+	EXPECT_FALSE(features::UnderBigForest(forest, 1042.0f, 2000.0f));
+	EXPECT_TRUE(features::UnderBigForest(forest, 1000.0f, 2042.0f));
+	EXPECT_FALSE(features::UnderBigForest(forest, 1000.0f, 2070.0f));
+	// A quarter turn takes the near east edge to the north
+	forest.angle = 1.5707963f;
+	EXPECT_FALSE(features::UnderBigForest(forest, 1000.0f, 2042.0f));
+	EXPECT_TRUE(features::UnderBigForest(forest, 1000.0f, 2038.0f));
+	// At half the scale, the edge is half as far
+	forest.angle = 0.0f;
+	forest.size = 0.5f;
+	EXPECT_TRUE(features::UnderBigForest(forest, 1019.0f, 2000.0f));
+	EXPECT_FALSE(features::UnderBigForest(forest, 1021.0f, 2000.0f));
+	// The second kind is long and narrow: about 30 m to each side and 69 m to the south
+	forest = {
+	    .kind = features::Kind::BigForest, .type = 1, .x = 1000.0f, .z = 2000.0f, .angle = 0.0f, .size = 1.0f, .maxSize = 1.0f};
+	EXPECT_FALSE(features::UnderBigForest(forest, 1035.0f, 2000.0f));
+	EXPECT_TRUE(features::UnderBigForest(forest, 1000.0f, 1940.0f));
 }
 
 TEST(LandgenFeatures, ALandHasTheBigForestsOfTheStoryForEachSquareKilometre)
@@ -682,14 +762,14 @@ TEST(LandgenFeatures, SpikyPillarsStandInGroupsOnTheBeach)
 
 namespace
 {
-/// A fake land for the cursed places: alpine ground at 60 m, 400 m from the sea, with the town at the middle. The
+/// A fake land for the cursed places: alpine ground at 80 m, 400 m from the sea, with the town at the middle. The
 /// first columns are sea.
 struct CursedLand
 {
 	static constexpr int k_Side = 160;
 	static constexpr int k_SeaColumns = 20;
 	Grid<Biome> biomes {k_Side, Biome::Alpine};
-	Grid<float> heights {k_Side, 90.0f};
+	Grid<float> heights {k_Side, 120.0f};
 	Grid<float> sea {k_Side, 40.0f};
 	Grid<uint8_t> keepClear {k_Side, 0};
 
@@ -894,7 +974,7 @@ TEST(LandgenCursed, APlaceWithNoRoomForAStackGivesTheLandItsFeaturesBack)
 	{
 		for (int z = 0; z < CursedLand::k_Side; ++z)
 		{
-			land.heights.At(x, z) = 45.0f + (15.0f * static_cast<float>(x % 5));
+			land.heights.At(x, z) = 90.0f + (15.0f * static_cast<float>(x % 5));
 		}
 	}
 	const auto ground = land.Ground();
@@ -928,6 +1008,40 @@ TEST(LandgenCursed, APlaceWithNoRoomForAStackGivesTheLandItsFeaturesBack)
 				EXPECT_EQ(placed[i].x, rocks[i].x);
 			}
 		}
+	}
+}
+
+TEST(LandgenCursed, TheThingsOfAPlaceStandInTheHeightsOfTheStory)
+{
+	const cursed::Settings settings;
+	// The median is 60 m, the 90th percentile 68 m and the highest thing 70 m
+	EXPECT_TRUE(cursed::HeightsFit(std::array {70.0f, 50.0f, 60.0f}, settings));
+	EXPECT_TRUE(cursed::HeightsFit(std::array {101.17f}, settings));
+	// All the things are below the lowest ground of the places of the story
+	EXPECT_FALSE(cursed::HeightsFit(std::array {30.0f, 35.0f, 38.0f}, settings));
+	// The median is in the range, but no thing stands as high as the highest thing of the first land of the story
+	EXPECT_FALSE(cursed::HeightsFit(std::array {50.0f, 55.0f, 60.0f}, settings));
+	// The highest thing is above the highest thing of the story
+	EXPECT_FALSE(cursed::HeightsFit(std::array {95.0f, 100.0f, 105.0f}, settings));
+	EXPECT_FALSE(cursed::HeightsFit(std::span<const float> {}, settings));
+
+	// Ground at 40 m holds no place, and the land keeps its features
+	CursedLand low;
+	for (int x = CursedLand::k_SeaColumns; x < CursedLand::k_Side; ++x)
+	{
+		for (int z = 0; z < CursedLand::k_Side; ++z)
+		{
+			low.heights.At(x, z) = 60.0f;
+		}
+	}
+	const auto ground = low.Ground();
+	for (uint64_t seed = 1; seed <= 6; ++seed)
+	{
+		std::vector<features::Feature> placed;
+		const auto result = cursed::Place(ground, placed, seed, {.lowest = 0.0f});
+		EXPECT_TRUE(result.patches.empty());
+		EXPECT_TRUE(result.mists.empty());
+		EXPECT_TRUE(placed.empty());
 	}
 }
 
@@ -1107,6 +1221,60 @@ TEST(LandgenGenerator, TheStartAreaIsFlat)
 	{
 		EXPECT_FLOAT_EQ(heights.At(cx + d, cz), heights.At(cx, cz));
 	}
+}
+
+TEST(LandgenGenerator, TheTempleShareCountsTheLandAfterTheFlatStart)
+{
+	// A slope from the sea to 60 altitude units, with a part under the sea. The count must be the same as a count of
+	// the whole units of the land after the start becomes flat.
+	Grid<float> heights(48, 0.0f);
+	for (int x = 0; x < 48; ++x)
+	{
+		for (int z = 0; z < 48; ++z)
+		{
+			heights.At(x, z) = static_cast<float>(x) * 1.3f + static_cast<float>((x * 7 + z * 3) % 5) * 0.21f;
+		}
+	}
+	Grid<uint8_t> fixed(48, 0);
+	for (int z = 0; z < 48; ++z)
+	{
+		fixed.At(25, z) = 1;
+	}
+	const StartSettings settings {.flatRadius = 6.0f, .blendRadius = 10.0f};
+	const HeightCurve curve {};
+	const TempleShareCount count(heights, curve, 3.0f);
+	const auto countOf = [](const Grid<float>& land, const StartArea& start) {
+		const auto temple = std::floor(land.At(static_cast<int>(start.x), static_cast<int>(start.z)) + 0.5f);
+		float dry = 0.0f;
+		float lower = 0.0f;
+		for (const float height : land.values)
+		{
+			const float units = std::floor(height + 0.5f);
+			if (units > 3.0f)
+			{
+				dry += 1.0f;
+				lower += units < temple ? 1.0f : 0.0f;
+			}
+		}
+		return lower / dry;
+	};
+	for (const float x : {12.0f, 24.0f, 31.0f})
+	{
+		const StartArea start {.x = x, .z = 20.0f, .radius = settings.flatRadius};
+		auto flat = heights;
+		FlattenStartArea(flat, start, settings, fixed.values);
+		EXPECT_FLOAT_EQ(count.ShareAfterFlatten(heights, start, settings, fixed.values), countOf(flat, start)) << x;
+	}
+	// The flat ground of the start is not lower than the temple. Thus the share after the flat start is lower than the
+	// share of the land before it at the same altitude.
+	const StartArea middle {.x = 24.0f, .z = 20.0f, .radius = settings.flatRadius};
+	auto flat = heights;
+	FlattenStartArea(flat, middle, settings);
+	const float level = flat.At(24, 20);
+	const auto before =
+	    static_cast<float>(std::ranges::count_if(heights.values, [level](float h) { return h > 3.0f && h < level; })) /
+	    static_cast<float>(std::ranges::count_if(heights.values, [](float h) { return h > 3.0f; }));
+	EXPECT_LT(count.ShareAfterFlatten(heights, middle, settings), before);
 }
 
 TEST(LandgenGenerator, TheHeightOfAShareCountsOnlyTheDryLand)
@@ -1387,6 +1555,42 @@ TEST(LandgenGenerator, TheFlatGroundOfEachNeutralTownKeepsOneHeight)
 	EXPECT_GT(towns, 0u);
 }
 
+TEST(LandgenGenerator, NoBigForestCoversABuildingOfATown)
+{
+	// On the lands of the story, the middle of a big forest is at least 48.4 m from each building
+	size_t forests = 0;
+	for (const uint64_t seed : {77ull, 99ull, 1234ull})
+	{
+		const auto land = Generate(SmallSettings(seed));
+		std::vector<const settlement::Town*> towns {&land.settlement.town};
+		for (const auto& other : land.otherPlayers)
+		{
+			towns.push_back(&other.town);
+		}
+		for (const auto& town : land.settlement.neutral)
+		{
+			towns.push_back(&town);
+		}
+		for (const auto& feature : land.features)
+		{
+			if (feature.kind != features::Kind::BigForest)
+			{
+				continue;
+			}
+			++forests;
+			for (const auto* town : towns)
+			{
+				for (const auto& building : town->buildings)
+				{
+					EXPECT_GE(std::hypot(feature.x - building.x, feature.z - building.z), 48.4f)
+					    << "seed " << seed << " big forest " << feature.x << ", " << feature.z;
+				}
+			}
+		}
+	}
+	EXPECT_GT(forests, 0u);
+}
+
 TEST(LandgenGenerator, NoTreeOrRockStandsOnTheWetSandOfALake)
 {
 	int beds = 0;
@@ -1419,6 +1623,9 @@ TEST(LandgenGenerator, TheLakesOfTheHighGroundHaveTheirLevelsInHeightUnits)
 	{
 		auto settings = SmallSettings(seed);
 		settings.heightKnee = 8.0f;
+		// The low knee makes the hills very high, so each rim is a wall. This test does not check the rims.
+		settings.highLakes.highestRim = 0.0f;
+		settings.highLakes.steepestRim = 0.0f;
 		const auto land = Generate(settings);
 		const float kneeUnits = land.heightCurve.UnitsOf(land.heightCurve.knee);
 		for (const auto& lake : land.highLakes)

@@ -22,6 +22,7 @@
 #include "ParticleDrawFrame.h"
 #include "ParticleDrawPath.h"
 #include "ParticleEffect.h"
+#include "ParticleSprites.h"
 
 /// The effects that draw only players' symbols, as the symbols of belief of the village centres, in one layout for all
 /// the effects. A symbol keeps only the values of its atom. Its three sprites are made at the first draw that needs
@@ -80,12 +81,21 @@ public:
 	[[nodiscard]] const SymbolAtom& Atom(uint32_t symbol) const { return _symbols.at(symbol).atom; }
 	/// The sprite with this place in an order (see OrderSymbols). The sprites of its run must be made.
 	[[nodiscard]] const sprites::SpriteInstance& Sprite(uint32_t place) const;
+	/// True when the sprite with this place has the shape of a symbol's sprite, as AsSymbolSprite finds. MakeSprites must
+	/// make the sprites of its run first.
+	[[nodiscard]] bool SymbolShaped(uint32_t place) const;
+	/// The sprite with this place in fewer bytes, the same as AsSymbolSprite gives. Use it only when SymbolShaped is true.
+	[[nodiscard]] const sprites::SymbolSpriteInstance& SymbolSprite(uint32_t place) const;
 	/// Makes the sprites of a run, when they are not made yet
 	void MakeSprites(uint32_t run);
 
 private:
 	std::vector<LaidSymbol> _symbols;
 	std::vector<SymbolSprites> _sprites;
+	/// The sprites of each symbol in fewer bytes, and a bit for each sprite that has the shape of a symbol's sprite. A
+	/// pass reads these few bytes for each sprite, not the full sprites.
+	std::vector<std::array<sprites::SymbolSpriteInstance, k_SpritesPerSymbol>> _symbolSprites;
+	std::vector<uint8_t> _symbolShaped;
 	std::vector<SymbolRun> _runs;
 };
 

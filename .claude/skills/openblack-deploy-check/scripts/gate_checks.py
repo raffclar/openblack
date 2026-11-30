@@ -122,19 +122,28 @@ def land_check(measures, reference=None):
 SERVER_SUMMARY = re.compile(
     r"Network game: slot (\d+)[ :].*?(\d+) checksums compared, (\d+) the same, first different (\w+), (\d+) resumes")
 CLIENT_COMPARED = re.compile(r"Network game: (\d+) turns compared with the server, (\d+) the same")
+CHECKSUM_INTERVAL = re.compile(r"compare the checksum of the world each (\d+) turns")
 BUILD_ID = re.compile(r"\(build id ([^)]+)\)")
 
 
+def checksum_interval(server_log):
+    """The number of turns between two checksum compares, from the server log (1 when the log has no such line)"""
+    match = CHECKSUM_INTERVAL.search(server_log)
+    return max(1, int(match.group(1))) if match else 1
+
+
 def lockstep_check(server_log, client_log, turns):
-    """(pass, detail): the server compared at least the turns with the client, all the same, with no resume"""
+    """(pass, detail): the server and the client compared the checksum of each interval of the turns, all the same,
+    with no resume"""
+    needed = turns // checksum_interval(server_log)
     summary = SERVER_SUMMARY.findall(server_log)
     if not summary:
         return False, "the server wrote no summary of the network game"
     _, compared, same, first, resumes = summary[-1]
     client = CLIENT_COMPARED.findall(client_log)
-    client_same = client and int(client[-1][0]) >= turns and client[-1][0] == client[-1][1]
-    ok = int(compared) >= turns and compared == same and first == "none" and resumes == "0" and bool(client_same)
-    detail = (f"server: {compared} checksums compared, {same} the same, first different {first}, {resumes} resumes; "
+    client_same = client and int(client[-1][0]) >= needed and client[-1][0] == client[-1][1]
+    ok = int(compared) >= needed and compared == same and first == "none" and resumes == "0" and bool(client_same)
+    detail = (f"at least {needed} compares needed; server: {compared} checksums compared, {same} the same, first different {first}, {resumes} resumes; "
               f"client: {client[-1][0] + ' compared, ' + client[-1][1] + ' the same' if client else 'no compare line'}")
     return ok, detail
 

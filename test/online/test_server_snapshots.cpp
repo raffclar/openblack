@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -784,4 +785,34 @@ TEST(ServerSnapshots, TheRoomOfTheEighthFormatReadsWithNoChangeOfTheLand)
 	ASSERT_TRUE(old.has_value());
 	EXPECT_EQ(old->watcherAccounts, room.watcherAccounts);
 	EXPECT_TRUE(old->firstStart.empty());
+}
+
+TEST_F(SnapshotStoreTest, ASnapshotWithTheWorldStateInPartsHasTheSameBytesAsTheSnapshotInOneBlock)
+{
+	const Store store(_folder, 3);
+	const Snapshot whole {.turn = 300,
+	                      .room = MakeRoom(),
+	                      .world = World(300),
+	                      .blocks = {{0, 65'535}, {3, 7}},
+	                      .editorFiles = {{.kind = EditorFileKind::Mind, .bytes = {1, 2, 3}}}};
+	auto withoutWorld = whole;
+	withoutWorld.world.clear();
+	// The parts are of different sizes, with an empty part
+	const auto parts = [&whole](const WorldStateSink& sink) {
+		const std::span<const uint8_t> world(whole.world);
+		sink(world.first(1));
+		sink({});
+		sink(world.subspan(1, world.size() / 2));
+		sink(world.subspan(1 + (world.size() / 2)));
+	};
+	ASSERT_TRUE(store.Write(withoutWorld, parts));
+
+	std::ifstream file(_folder / SnapshotFileName(300), std::ios::binary);
+	const std::vector<uint8_t> written((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	EXPECT_EQ(written, EncodeSnapshot(whole));
+	EXPECT_FALSE(std::filesystem::exists(_folder / (SnapshotFileName(300) + ".tmp")));
+	const auto restored = store.LoadNewest();
+	ASSERT_TRUE(restored.has_value());
+	EXPECT_EQ(restored->snapshot.world, whole.world);
+	EXPECT_EQ(restored->snapshot.blocks, whole.blocks);
 }
