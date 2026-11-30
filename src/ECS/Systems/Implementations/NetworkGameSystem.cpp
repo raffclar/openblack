@@ -34,6 +34,9 @@
 #include "Commands/TurnCodec.h"
 #include "Common/BuildVersion.h"
 #include "Common/ChecksumInterval.h"
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
+#include "Common/DrawTrace.h"
+#endif
 #include "Common/GameRandom.h"
 #include "Common/RandomNumberManager.h"
 #include "ECS/ComputerPlayerStart.h"
@@ -372,6 +375,15 @@ bool NetworkGameSystem::Join(NetworkJoin join)
 				    _desyncs->Detected(0, {.turn = turn, .ownChecksum = local, .otherChecksum = server, .slot = std::nullopt},
 				                       Microseconds() / 1000);
 			    }
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
+			    // The log gets the synced draws of this computer for the turns of the part. The server logs its own draws.
+			    if (Locator::gameRandom::has_value())
+			    {
+				    const auto interval =
+				        Locator::syncChecksumSystem::has_value() ? Locator::syncChecksumSystem::value().GetInterval() : 1u;
+				    draw_trace::AskForPartLog(Locator::gameRandom::value(), turn, interval, "the client");
+			    }
+#endif
 		    },
 		.partedParts =
 		    [this](std::span<const std::string> parts) {

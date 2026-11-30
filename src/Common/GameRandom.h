@@ -94,7 +94,8 @@ using DrawSite = std::source_location;
 namespace draw_trace
 {
 class DrawTrace;
-}
+class RecentDraws;
+} // namespace draw_trace
 #else
 /// A build without the developer tools keeps no place of a draw: the type is empty and costs nothing
 struct DrawSite
@@ -170,6 +171,8 @@ public:
 	virtual void SetDrawTrace([[maybe_unused]] std::shared_ptr<draw_trace::DrawTrace> trace) {}
 	/// The trace of the synced draws, or none
 	[[nodiscard]] virtual draw_trace::DrawTrace* GetDrawTrace() const { return nullptr; }
+	/// The last synced draws that the generator keeps in memory, also with no trace, or none for a source that keeps none
+	[[nodiscard]] virtual draw_trace::RecentDraws* GetRecentDraws() { return nullptr; }
 	/// The developer tools: the synced seed that each map starts with from now on. A restart keeps it. A source that
 	/// keeps no state ignores it.
 	virtual void SetMapStartSeed([[maybe_unused]] uint32_t seed) {}
