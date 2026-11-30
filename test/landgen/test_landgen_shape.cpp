@@ -412,6 +412,35 @@ TEST(LandgenHydrology, TheBankOfAStreamDoesNotCutTheSourceOfAnotherStream)
 	EXPECT_GT(heights.At(9, 5), heights.At(8, 5));
 }
 
+TEST(LandgenHydrology, TheBanksOfTheMouthOfAStreamDoNotCutTheCoastIntoTheSea)
+{
+	// Land of altitude 40 for x below 11, and the sea floor at altitude -10 from x = 11. The sea also comes into the land
+	// at (10, 10). The stream flows along z = 10 and its last corner is in the sea at (10, 10). The land corners at x = 10
+	// are nearer to the mouth than to the bed on the land.
+	auto heights = MakeGrid(20, [](int x, int z) { return x < 10 || (x == 10 && z != 10) ? 40.0f : -10.0f; });
+	hydrology::River stream;
+	for (int x = 2; x <= 10; ++x)
+	{
+		stream.corners.push_back(static_cast<uint32_t>(heights.Index(x, 10)));
+	}
+	const Grid<float> flow(20, 900.0f);
+	const hydrology::RiverSettings settings;
+	hydrology::CarveRivers(heights, {stream}, flow, settings);
+	// The land corners next to the mouth stay above the lowest bed, so the sea does not come into the coast
+	for (int z = 8; z <= 12; ++z)
+	{
+		for (int x = 8; x <= 10; ++x)
+		{
+			if (z != 10)
+			{
+				EXPECT_GE(heights.At(x, z), settings.lowestBed) << x << ", " << z;
+			}
+		}
+	}
+	// The mouth stays in the sea
+	EXPECT_LE(heights.At(10, 10), -10.0f);
+}
+
 TEST(LandgenTerrain, ThermalErosionDoesNotMoveFixedCorners)
 {
 	auto heights = MakeGrid(16, [](int x, int /*z*/) { return x < 8 ? 100.0f : 0.0f; });

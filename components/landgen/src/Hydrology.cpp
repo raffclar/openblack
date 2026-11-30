@@ -396,8 +396,11 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 			{
 				continue;
 			}
+			// A bank slopes up from the lowest bed or higher. The last corner of a stream is in the water, and its bed is
+			// below the sea. Thus its banks do not cut the coast down into the sea.
+			const float from = bank.distance > 0.0f ? std::max(beds[bank.bed], settings.lowestBed) : beds[bank.bed];
 			auto& height = heights.values[bank.corner];
-			height = std::min(height, beds[bank.bed] + (bank.distance * depths[bank.bed] * 0.7f));
+			height = std::min(height, from + (bank.distance * depths[bank.bed] * 0.7f));
 		}
 	}
 }

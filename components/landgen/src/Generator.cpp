@@ -39,6 +39,9 @@ constexpr int k_CoastAltitude = 2;
 constexpr float k_FarmClearance = 7.5f;
 /// How far the noise that bends the rivers moves the land for the water, up or down, in altitude units
 constexpr float k_RiverBend = 3.0f;
+/// A point of a stream moves at most a quarter of a corner from the middle of its corner. Thus each point is nearest to
+/// its corner or to one of the eight corners round it. These corners are the bank of the stream, at most 1.5 corners away.
+constexpr float k_StreamBankReach = 1.5f;
 constexpr float k_MetresPerCorner = 10.0f;
 /// No path is drawn and no lantern stands this near the temple, a building or a field, in corners
 constexpr float k_TempleClearRadius = 5.0f;
@@ -454,6 +457,8 @@ struct Shaped
 	Grid<uint8_t> sea;
 	Grid<float> startSea;
 	Grid<uint8_t> riverCorners;
+	/// The corners of the streams and of their banks, which the face limit does not lift
+	Grid<uint8_t> streamBanks;
 	Grid<float> riverDistance;
 	Grid<float> shoreWidths;
 	hydrology::Lakes basins;
@@ -475,6 +480,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	const auto& sea = shaped.sea;
 	const auto& startSea = shaped.startSea;
 	const auto& riverCorners = shaped.riverCorners;
+	const auto& streamBanks = shaped.streamBanks;
 	const auto& riverDistance = shaped.riverDistance;
 	const auto& shoreWidths = shaped.shoreWidths;
 	const auto& basins = shaped.basins;
@@ -509,7 +515,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		hillDry.push_back({.x = town.x, .z = town.z, .radius = settings.sites.flatRadius});
 	}
 	auto hillView = heights;
-	cliffs::LimitFaces(hillView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+	cliffs::LimitFaces(hillView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
 	Grid<float> hillUnits(side, 0.0f);
 	for (size_t i = 0; i < hillView.values.size(); ++i)
 	{
@@ -554,7 +560,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	// the land. The later limit of the cliff faces keeps the flat ground of each town. The lakes and the steep ground
 	// divide the land into parts, as the paths see it.
 	auto townView = heights;
-	cliffs::LimitFaces(townView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+	cliffs::LimitFaces(townView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
 	Grid<float> townUnits(side, 0.0f);
 	for (size_t i = 0; i < townView.values.size(); ++i)
 	{
@@ -604,7 +610,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	// Few faces of the cliffs of the story are near vertical. This stage comes after all the stages that shape the
 	// ground, so that no wall of a massif, a terrace, a river or a hollow is steeper than the limit. The flat ground of
 	// the towns does not change, so that it stays as the search of the towns found it.
-	cliffs::LimitFaces(heights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values,
+	cliffs::LimitFaces(heights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values,
 	                   CircleMask(side, keptGround).values);
 	clock.Done("cliff faces");
 
@@ -1298,7 +1304,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	terrain::ErodeThermal(shoreView, afterRivers, cliffs.values);
 	const Grid<float> onStream(side, 0.0f);
 	static_cast<void>(terrain::ShoreShelf(shoreView, &onStream, seed, settings.shelf));
-	cliffs::LimitFaces(shoreView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces);
+	// In this face limit, no corner goes up, because the later face limit does not lift a corner of a stream. A cone
+	// round a summit would keep the ground of a source high here, and the later face limit would cut it.
+	const Grid<uint8_t> noLift(side, 1);
+	cliffs::LimitFaces(shoreView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, noLift.values);
 	for (size_t i = 0; i < shoreView.values.size(); ++i)
 	{
 		shoreView.values[i] = std::min(shoreView.values[i], heights.values[i]);
@@ -1317,6 +1326,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 	}
 	const auto riverDistance = climate::DistanceToWater(riverCorners);
+	// The corners of the streams and the corners next to them. The face limit does not lift them, so that no cone round a
+	// summit lifts a corner of a bank above the bed of its stream.
+	const auto streamBanks = Mask(side, [&riverDistance](size_t i) { return riverDistance.values[i] <= k_StreamBankReach; });
 	const auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf);
 	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
 	clock.Done("shore");
@@ -1378,7 +1390,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		{
 			FlattenStartArea(ahead, area, startSettings, riverCorners.values);
 		}
-		cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+		cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
 		Foreseen foreseen {.lakes = Grid<uint8_t>(side, 0), .units = Grid<float>(side, 0.0f)};
 		for (size_t i = 0; i < ahead.values.size(); ++i)
 		{
@@ -1414,6 +1426,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	                     .sea = sea,
 	                     .startSea = startSea,
 	                     .riverCorners = riverCorners,
+	                     .streamBanks = streamBanks,
 	                     .riverDistance = riverDistance,
 	                     .shoreWidths = shoreWidths,
 	                     .basins = std::move(basins),
@@ -1452,7 +1465,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// their limit. The flat ground of a start on a high step can stand above a cliff all round, and then no path joins it
 	// to the land.
 	const auto joinedOn = [&](Grid<float> flatHeights, std::span<const players::Start> starts) {
-		cliffs::LimitFaces(flatHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+		cliffs::LimitFaces(flatHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
 		const auto parts =
 		    paths::Parts({.heights = flatHeights, .curve = land.heightCurve, .water = sea, .rivers = noRivers}, settings.paths);
 		const auto partAt = [&parts](const players::Start& start) {

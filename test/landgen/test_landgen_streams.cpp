@@ -403,6 +403,7 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 		EXPECT_GE(static_cast<float>(land.rivers.size()) / area, 1.17f) << "seed " << seed;
 		std::vector<float> slopes;
 		std::vector<float> sources;
+		std::vector<float> windings;
 		for (const auto& stream : land.rivers)
 		{
 			EXPECT_GE(stream.points.size(), 2u) << "seed " << seed;
@@ -428,6 +429,25 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 				lowest = std::min(lowest, ground);
 				EXPECT_LE(ground - lowest, streams::Settings {}.highestRise) << "seed " << seed;
 			}
+			// The ground under the points does not climb more either. Each point is on the corner that is nearest to it, and
+			// this corner can be a corner of the bank.
+			const auto pointGround = [&](const hydrology::Point& point) {
+				const auto x = static_cast<int>(std::floor(point.x + 0.5f));
+				const auto z = static_cast<int>(std::floor(point.z + 0.5f));
+				return static_cast<float>(land.heightUnits.At(x, z)) * 0.67f;
+			};
+			float lowestPoint = pointGround(stream.points.front());
+			float wound = 0.0f;
+			for (size_t i = 1; i < stream.points.size(); ++i)
+			{
+				const float ground = pointGround(stream.points[i]);
+				lowestPoint = std::min(lowestPoint, ground);
+				EXPECT_LE(ground - lowestPoint, streams::Settings {}.highestRise) << "seed " << seed;
+				wound += std::hypot(stream.points[i].x - stream.points[i - 1].x, stream.points[i].z - stream.points[i - 1].z);
+			}
+			const float straight =
+			    std::hypot(stream.points.back().x - stream.points.front().x, stream.points.back().z - stream.points.front().z);
+			windings.push_back(straight > 0.0f ? wound / straight : 1.0f);
 		}
 		// The median slope is from the quarter to the nine tenths of the slopes of the streams of the story
 		std::ranges::sort(slopes);
@@ -442,5 +462,12 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 		                                             : (sources[(sources.size() / 2) - 1] + sources[sources.size() / 2]) / 2.0f;
 		EXPECT_GE(source, 28.8f) << "seed " << seed;
 		EXPECT_LE(source, 49.6f) << "seed " << seed;
+		// The median winding is in the range of the median windings of the lands of the story, from 1.08 to 1.24
+		std::ranges::sort(windings);
+		const float winding = windings.size() % 2 == 1
+		                          ? windings[windings.size() / 2]
+		                          : (windings[(windings.size() / 2) - 1] + windings[windings.size() / 2]) / 2.0f;
+		EXPECT_GE(winding, 1.078f) << "seed " << seed;
+		EXPECT_LE(winding, 1.236f) << "seed " << seed;
 	}
 }

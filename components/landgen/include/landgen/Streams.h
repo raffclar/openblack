@@ -73,9 +73,9 @@ struct Settings
 /// - Each start has a longest length from the spread of the streams of the story. A stream that does not get to the
 ///   water or to another stream in that length does not stay.
 /// - The seed picks the number of streams for the area of the land.
-/// - Each stream has a place in the spreads of the sources, the slopes and the lengths of the streams of the story. The
-///   places are evenly apart in each spread, in an order that the seed mixes. The stream is the one whose largest
-///   distance from its three places is the smallest. Thus the streams of a land have the spreads of the streams of the
+/// - Each stream has a place in the spreads of the sources, the slopes, the lengths and the windings of the streams of
+///   the story. The places are evenly apart in each spread, in an order that the seed mixes. The stream is the one whose
+///   largest distance from its four places is the smallest. Thus the streams of a land have the spreads of the streams of the
 ///   story, where the land has such places.
 /// - A stream does not climb on `heights` more than the highest rise of the settings.
 /// - The points of a stream are one corner apart, at the corners of the stream, moved a little by the seed.

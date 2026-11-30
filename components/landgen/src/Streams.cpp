@@ -113,6 +113,9 @@ constexpr std::array<float, 7> k_StreamLengths {27.0f, 72.0f, 130.0f, 183.0f, 25
 constexpr std::array<float, 7> k_Sources {2.0f, 16.2f, 33.5f, 47.9f, 61.1f, 86.1f, 100.5f};
 /// The slopes of the streams of the story from the source to the mouth in percent, at the same steps
 constexpr std::array<float, 7> k_Slopes {0.0f, 3.4f, 12.6f, 20.3f, 29.1f, 40.7f, 70.0f};
+/// The winding of the streams of the story at the same steps: the length of the line through the points, over the
+/// straight distance from the first point to the last
+constexpr std::array<float, 7> k_Windings {1.001f, 1.072f, 1.122f, 1.195f, 1.334f, 1.792f, 4.461f};
 
 /// The number of corners of a stream, from a random number from 0 to below 1
 size_t StreamCorners(float unit, float metresPerCorner);
@@ -183,33 +186,36 @@ hydrology::Point LinePoint(std::span<const uint32_t> corners, size_t i, int side
 /// The points of a stream: one for each corner. The water goes from a corner to one of the eight corners round it, so
 /// a line through the corners has steps. The lines of the streams of the story have no such steps. Thus each point
 /// between the ends is the mean of its corner (half) and of the corners before and after it (a quarter each). Then the
-/// seed moves it a little. The first point stays at the source, and the last point stays at its corner, so that a
-/// stream that joins another meets it.
-std::vector<hydrology::Point> PointsOf(const hydrology::River& river, const Grid<uint8_t>& water, uint64_t seed, float wander)
+/// seed moves it a little. The last point stays at its corner, so that a stream that joins another meets it.
+hydrology::Point StreamPoint(std::span<const uint32_t> corners, size_t i, int side, uint64_t seed, float wander)
+{
+	auto point = LinePoint(corners, i, side);
+	if (i + 1 < corners.size())
+	{
+		const auto corner = static_cast<int>(corners[i]);
+		const int x = corner / side;
+		const int z = corner - (x * side);
+		Random random(Hash(seed, x, z));
+		point.x += random.NextRange(-wander, wander);
+		point.z += random.NextRange(-wander, wander);
+	}
+	return point;
+}
+
+/// The points of all the corners of a stream
+std::vector<hydrology::Point> PointsOf(const hydrology::River& river, int side, uint64_t seed, float wander)
 {
 	std::vector<hydrology::Point> points;
 	points.reserve(river.corners.size());
 	for (size_t i = 0; i < river.corners.size(); ++i)
 	{
-		const auto corner = river.corners[i];
-		const int x = water.XOf(corner);
-		const int z = water.ZOf(corner);
-		const auto line = LinePoint(river.corners, i, water.side);
-		auto px = line.x;
-		auto pz = line.z;
-		if (i + 1 < river.corners.size())
-		{
-			Random random(Hash(seed, x, z));
-			px += random.NextRange(-wander, wander);
-			pz += random.NextRange(-wander, wander);
-		}
-		points.push_back({.x = px, .z = pz});
+		points.push_back(StreamPoint(river.corners, i, side, seed, wander));
 	}
 	return points;
 }
 
-/// How far a stream is from its places in the spreads of the source, the slope and the length. The largest of the three
-/// errors comes first, so that no measure of a stream is far from its place. The sum of the errors decides between
+/// How far a stream is from its places in the spreads of the source, the slope, the length and the winding. The largest
+/// of the four errors comes first, so that no measure of a stream is far from its place. The sum of the errors decides between
 /// streams with the same largest error.
 struct Distance
 {
@@ -308,11 +314,11 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		return curve.UnitsOf(std::max(heights.values[corner], 0.0f)) * k_MetresPerAltitude;
 	};
 
-	// The streams that stay. Each stream has a place in the spread of the sources, of the slopes and of the lengths of
-	// the streams of the story. The places of the streams are evenly apart in each spread, and the seed mixes their
-	// order in each spread. Thus the streams of a land have the spreads of the streams of the story, and the median
-	// stream has the median place. The stream that stays is the one whose source, slope and length are the nearest to
-	// its places. A path ends at its first corner on a stream that stays.
+	// The streams that stay. Each stream has a place in the spread of the sources, of the slopes, of the lengths and of
+	// the windings of the streams of the story. The places of the streams are evenly apart in each spread, and the seed mixes
+	// their order in each spread. Thus the streams of a land have the spreads of the streams of the story, and the median
+	// stream has the median place. The stream that stays is the one whose source, slope, length and winding are the
+	// nearest to its places. A path ends at its first corner on a stream that stays.
 	Random targets(StageSeed(seed, Stage::StreamTargets));
 	const auto evenPlaces = [&targets, wanted]() {
 		std::vector<float> places(wanted);
@@ -329,6 +335,8 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 	const auto sourcePlaces = evenPlaces();
 	const auto slopePlaces = evenPlaces();
 	const auto lengthPlaces = evenPlaces();
+	const auto windingPlaces = evenPlaces();
+	const auto pointSeed = StageSeed(seed, Stage::StreamPoints);
 	Grid<uint8_t> keptCorners(water.side, 0);
 	std::vector<uint8_t> used(starts.size(), 0);
 	std::vector<hydrology::River> chosen;
@@ -338,6 +346,7 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		const float sourcePlace = sourcePlaces[chosen.size()];
 		const float slopePlace = slopePlaces[chosen.size()];
 		const float lengthPlace = lengthPlaces[chosen.size()];
+		const float windingPlace = windingPlaces[chosen.size()];
 		size_t best = starts.size();
 		size_t bestLength = 0;
 		Distance bestDistance {.largest = std::numeric_limits<float>::max(), .sum = std::numeric_limits<float>::max()};
@@ -359,16 +368,23 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			{
 				continue;
 			}
-			// The length of the line of the stream, as its points give it
+			// The length of the line of the stream, as its points give it. The winding is the length of the line through
+			// the points after the move of the seed, over the straight distance from the first point to the last.
 			const std::span<const uint32_t> kept(corners.data(), length);
 			float metres = 0.0f;
+			float wound = 0.0f;
 			float lowest = drawnMetres(corners.front());
 			float rise = 0.0f;
+			auto movedFrom = StreamPoint(kept, 0, heights.side, pointSeed, settings.wander);
+			const auto first = movedFrom;
 			for (size_t i = 1; i < length; ++i)
 			{
 				const auto from = LinePoint(kept, i - 1, heights.side);
 				const auto to = LinePoint(kept, i, heights.side);
 				metres += std::hypot(to.x - from.x, to.z - from.z) * k_MetresPerCorner;
+				const auto movedTo = StreamPoint(kept, i, heights.side, pointSeed, settings.wander);
+				wound += std::hypot(movedTo.x - movedFrom.x, movedTo.z - movedFrom.z);
+				movedFrom = movedTo;
 				const float ground = drawnMetres(corners[i]);
 				lowest = std::min(lowest, ground);
 				rise = std::max(rise, ground - lowest);
@@ -377,12 +393,16 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			{
 				continue;
 			}
+			const float straight = std::hypot(movedFrom.x - first.x, movedFrom.z - first.z);
+			const float winding = straight > 0.0f ? wound / straight : 1.0f;
 			const float source = drawnMetres(corners.front());
 			const float slope = (drawnMetres(corners.front()) - drawnMetres(corners[length - 1])) / metres * 100.0f;
-			const std::array<float, 3> errors {std::abs(PlaceInSpread(k_Sources, source) - sourcePlace),
+			const std::array<float, 4> errors {std::abs(PlaceInSpread(k_Sources, source) - sourcePlace),
 			                                   std::abs(PlaceInSpread(k_Slopes, slope) - slopePlace),
-			                                   std::abs(PlaceInSpread(k_StreamLengths, metres) - lengthPlace)};
-			const Distance distance {.largest = std::ranges::max(errors), .sum = errors[0] + errors[1] + errors[2]};
+			                                   std::abs(PlaceInSpread(k_StreamLengths, metres) - lengthPlace),
+			                                   std::abs(PlaceInSpread(k_Windings, winding) - windingPlace)};
+			const Distance distance {.largest = std::ranges::max(errors),
+			                         .sum = std::accumulate(errors.begin(), errors.end(), 0.0f)};
 			if (distance < bestDistance)
 			{
 				best = index;
@@ -406,7 +426,7 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 	}
 	for (auto& stream : chosen)
 	{
-		stream.points = PointsOf(stream, water, StageSeed(seed, Stage::StreamPoints), settings.wander);
+		stream.points = PointsOf(stream, water.side, pointSeed, settings.wander);
 	}
 	return chosen;
 }
