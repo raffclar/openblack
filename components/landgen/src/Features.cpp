@@ -1475,7 +1475,7 @@ void GrowWood(const Placement& placement, const Planting& planting, uint32_t siz
 				continue;
 			}
 			const auto layout = LayOutStand(*main, StandSize(sizeRoll, planting.jungle), random);
-			const std::pair direction {std::cos(turn), std::sin(turn)};
+			const std::pair<float, float> direction = CosineAndSine(turn);
 			const auto offsets = layout.Offsets();
 			const float along = ClearDistance(offsets, wood, from, direction, gap);
 			const float middleX = from.first + (direction.first * along);
