@@ -1891,6 +1891,52 @@ void PlaceSeaStacks(const Placement& placement, uint64_t seed, const Settings& s
 		}
 	}
 }
+
+/// The kind, the lean about the two horizontal axes and the turn about the vertical of a standing dead tree, in radians
+struct DeadTreePose
+{
+	Tree tree;
+	float xAngle;
+	float angle;
+	float zAngle;
+};
+
+/// The three standing dead trees of the story, all on the first land: a Pine and two ConiferA, each with a lean of less
+/// than 3.2 degrees and almost no turn
+constexpr std::array<DeadTreePose, 3> k_DeadTreePoses {{
+    {.tree = Tree::Pine, .xAngle = -0.007930f, .angle = -0.000242f, .zAngle = -0.055236f},
+    {.tree = Tree::ConiferA, .xAngle = 0.039619f, .angle = -0.000025f, .zAngle = 0.001211f},
+    {.tree = Tree::ConiferA, .xAngle = -0.008450f, .angle = 0.000137f, .zAngle = 0.033041f},
+}};
+
+/// The places of the random numbers of a dead tree, in tenths of a metre
+constexpr float k_DeadTreeCellsPerMetre = 10.0f;
+
+/// Whether the nearest other living tree of a feature is a pine or a conifer. A feature with no other living tree has no
+/// such neighbour.
+bool AmongConifers(std::span<const Feature> features, size_t index)
+{
+	const auto& tree = features[index];
+	std::optional<size_t> nearest;
+	float nearestSquared = 0.0f;
+	for (size_t i = 0; i < features.size(); ++i)
+	{
+		const auto& other = features[i];
+		if (i == index || other.kind != Kind::Tree || other.type == static_cast<uint8_t>(Tree::Burnt))
+		{
+			continue;
+		}
+		const float dx = other.x - tree.x;
+		const float dz = other.z - tree.z;
+		const float squared = (dx * dx) + (dz * dz);
+		if (!nearest || squared < nearestSquared)
+		{
+			nearest = i;
+			nearestSquared = squared;
+		}
+	}
+	return nearest && IsLivingConifer(features[*nearest]);
+}
 } // namespace
 
 std::array<float, biomes::k_BiomeCount> features::StandFill(const Ground& ground)
@@ -2175,4 +2221,43 @@ std::vector<Forest> features::GroupForests(std::span<Feature> features, float ne
 		}
 	}
 	return forests;
+}
+
+bool features::IsLivingConifer(const Feature& feature)
+{
+	if (feature.kind != Kind::Tree)
+	{
+		return false;
+	}
+	const auto tree = static_cast<Tree>(feature.type);
+	return tree == Tree::Pine || tree == Tree::Conifer || tree == Tree::ConiferA;
+}
+
+void features::MakeDeadConifers(std::span<Feature> features, uint64_t seed)
+{
+	const auto stageSeed = StageSeed(seed, Stage::DeadTrees);
+	for (size_t i = 0; i < features.size(); ++i)
+	{
+		auto& feature = features[i];
+		if (!IsLivingConifer(feature))
+		{
+			continue;
+		}
+		// Each tree draws its random numbers from its own place, so that a change elsewhere does not kill it
+		auto random = RandomAt(stageSeed, static_cast<int>(std::lround(feature.x * k_DeadTreeCellsPerMetre)),
+		                       static_cast<int>(std::lround(feature.z * k_DeadTreeCellsPerMetre)));
+		if (random.NextUnit() >= k_DeadConiferShare || !AmongConifers(features, i))
+		{
+			continue;
+		}
+		const auto& pose = k_DeadTreePoses.at(random.NextBelow(static_cast<uint32_t>(k_DeadTreePoses.size())));
+		feature.kind = Kind::DeadTree;
+		feature.type = static_cast<uint8_t>(pose.tree);
+		feature.angle = pose.angle;
+		feature.xAngle = pose.xAngle;
+		feature.zAngle = pose.zAngle;
+		feature.size = 1.0f;
+		feature.maxSize = 1.0f;
+		feature.forest = 0;
+	}
 }

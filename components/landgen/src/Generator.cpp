@@ -1846,6 +1846,9 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			return std::fabs(feature.x - farm.x) < k_FarmClearance && std::fabs(feature.z - farm.z) < k_FarmClearance;
 		});
 	});
+	// A few pines and conifers stand dead, as on the first land of the story. They die after all the stages that keep away
+	// from the trees, so each dead tree holds the place of its living tree. A dead tree is in no forest.
+	features::MakeDeadConifers(land.features, seed);
 	// The forests, nearest the town of the start first
 	land.forests = features::GroupForests(land.features, land.settlement.town.x, land.settlement.town.z, settings.forests);
 	clock.Done("forests");

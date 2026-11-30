@@ -168,6 +168,18 @@
    0,
    6
   ],
+  "dead_conifer_share_pct": [
+   0.0,
+   0.684931506849315
+  ],
+  "dead_trees": [
+   0,
+   3
+  ],
+  "dead_trees_among_conifers_pct": [
+   100.0,
+   100.0
+  ],
   "fairy_rings": [
    0,
    1

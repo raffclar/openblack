@@ -18,6 +18,7 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <span>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -250,6 +251,96 @@ TEST(LandgenFeatures, NoDeadTreeLiesOnTheGroundOfABiome)
 		const auto placed = PlaceOn(biome, 60.0f, 3, {}, 128);
 		EXPECT_EQ(std::ranges::count_if(placed, isLying), 0);
 	}
+}
+
+namespace
+{
+/// A wood of living trees 5 m apart in a square of a side in trees. The kinds of tree follow each other in the order of
+/// the list.
+std::vector<features::Feature> WoodOf(int side, std::span<const features::Tree> kinds)
+{
+	std::vector<features::Feature> wood;
+	for (int i = 0; i < side; ++i)
+	{
+		for (int j = 0; j < side; ++j)
+		{
+			const auto kind = kinds[static_cast<size_t>((i * side) + j) % kinds.size()];
+			wood.push_back({.kind = features::Kind::Tree,
+			                .type = static_cast<uint8_t>(kind),
+			                .x = 1000.0f + (static_cast<float>(i) * 5.0f),
+			                .z = 1000.0f + (static_cast<float>(j) * 5.0f),
+			                .angle = 1.0f,
+			                .size = 0.8f,
+			                .maxSize = 0.9f,
+			                .forest = 3});
+		}
+	}
+	return wood;
+}
+
+bool IsStandingDead(const features::Feature& feature)
+{
+	return feature.kind == features::Kind::DeadTree;
+}
+} // namespace
+
+TEST(LandgenFeatures, AFewPinesAndConifersStandDeadAsOnTheFirstLand)
+{
+	constexpr std::array k_Conifers {features::Tree::Pine, features::Tree::Conifer, features::Tree::ConiferA};
+	auto wood = WoodOf(150, k_Conifers);
+	const auto before = wood;
+	features::MakeDeadConifers(wood, 7);
+	// 22500 conifers at the share of the story give about 49 dead trees
+	const auto dead = std::ranges::count_if(wood, IsStandingDead);
+	EXPECT_GE(dead, 25);
+	EXPECT_LE(dead, 80);
+	constexpr float k_MostLean = 3.2f * std::numbers::pi_v<float> / 180.0f;
+	for (size_t i = 0; i < wood.size(); ++i)
+	{
+		const auto& tree = wood[i];
+		EXPECT_EQ(tree.x, before[i].x);
+		EXPECT_EQ(tree.z, before[i].z);
+		if (!IsStandingDead(tree))
+		{
+			EXPECT_EQ(tree.kind, features::Kind::Tree);
+			EXPECT_EQ(tree.forest, 3u);
+			continue;
+		}
+		// A dead tree is a Pine or a ConiferA of the story at the size of its model, with a small lean and no forest
+		EXPECT_TRUE(tree.type == static_cast<uint8_t>(features::Tree::Pine) ||
+		            tree.type == static_cast<uint8_t>(features::Tree::ConiferA));
+		EXPECT_LT(std::hypot(tree.xAngle, tree.zAngle), k_MostLean);
+		EXPECT_LT(std::fabs(tree.angle), 0.001f);
+		EXPECT_EQ(tree.size, 1.0f);
+		EXPECT_EQ(tree.maxSize, 1.0f);
+		EXPECT_EQ(tree.forest, 0u);
+	}
+	// The same seed kills the same trees
+	auto again = before;
+	features::MakeDeadConifers(again, 7);
+	for (size_t i = 0; i < wood.size(); ++i)
+	{
+		EXPECT_EQ(IsStandingDead(again[i]), IsStandingDead(wood[i]));
+	}
+}
+
+TEST(LandgenFeatures, OnlyAPineOrAConiferAmongPinesAndConifersDies)
+{
+	// No oak dies. Each conifer stands 2 m from an oak, so its nearest living tree is not a conifer.
+	constexpr std::array k_Oaks {features::Tree::Oak};
+	auto wood = WoodOf(150, k_Oaks);
+	const auto oaks = wood.size();
+	for (size_t i = 0; i < oaks; ++i)
+	{
+		auto conifer = wood[i];
+		conifer.type = static_cast<uint8_t>(features::Tree::Pine);
+		conifer.x += 2.0f;
+		wood.push_back(conifer);
+	}
+	features::MakeDeadConifers(wood, 7);
+	EXPECT_EQ(std::ranges::count_if(wood, IsStandingDead), 0);
+	EXPECT_FALSE(features::IsLivingConifer(wood.front()));
+	EXPECT_TRUE(features::IsLivingConifer(wood.back()));
 }
 
 TEST(LandgenFeatures, TheMostKeepsAnEvenShare)
