@@ -9,11 +9,14 @@
 
 #include "InspectorDiscovery.h"
 
+#include <cstdlib>
+
 #include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -161,8 +164,36 @@ std::optional<GameRecord> discovery::FromJson(const Json& value)
 	};
 }
 
+namespace
+{
+
+/// The value of an environment variable, empty if it is not set
+std::string EnvironmentValue(const char* name)
+{
+#if defined(_WIN32)
+	std::string value(512, '\0');
+	const auto size = GetEnvironmentVariableA(name, value.data(), static_cast<DWORD>(value.size()));
+	if (size == 0 || size >= value.size())
+	{
+		return {};
+	}
+	value.resize(size);
+	return value;
+#else
+	const char* value = std::getenv(name);
+	return value != nullptr ? value : "";
+#endif
+}
+
+} // namespace
+
 std::filesystem::path discovery::DefaultFolder()
 {
+	// The environment can name the folder, so that a game and the adapter agree whatever their temporary directories are
+	if (auto named = EnvironmentValue("OPENBLACK_INSPECTOR_FOLDER"); !named.empty())
+	{
+		return named;
+	}
 	std::error_code error;
 	auto temp = std::filesystem::temp_directory_path(error);
 	if (error)

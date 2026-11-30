@@ -670,6 +670,8 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		dryGround.push_back({.x = site.x, .z = site.z, .radius = settings.sites.flatRadius});
 	}
+	// The floor of a deep dry basin does not go up on the flat ground of a start or a town
+	const auto pitKeep = CircleMask(side, dryGround);
 	// No lake covers a stream, so that no lake bed cuts a stream and makes it climb
 	for (const auto& river : land.rivers)
 	{
@@ -691,6 +693,23 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		setUnits(corner, drawn.values[corner]);
 	}
 	for (const auto corner : lakeGround.steps)
+	{
+		setUnits(corner, drawn.values[corner]);
+	}
+	// A basin whose rim is a wall holds no lake. A dry basin on the hills is not deeper than the deepest vanilla basin of
+	// its size, so the floor of a deeper basin goes up.
+	Grid<uint8_t> lakeCorners(side, 0);
+	for (const auto& lake : land.highLakes)
+	{
+		for (const auto corner : lake.corners)
+		{
+			lakeCorners.values[corner] = 1;
+		}
+	}
+	const auto raisedPits =
+	    lakes::RaiseDeepPits(drawn, static_cast<float>(k_SeaLevelAltitude), land.heightCurve.UnitsOf(settings.dryPits.lowest),
+	                         lakeCorners.values, pitKeep.values, settings.dryPits);
+	for (const auto corner : raisedPits)
 	{
 		setUnits(corner, drawn.values[corner]);
 	}
@@ -1561,9 +1580,11 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		const auto& a = ranked.arrangements.front();
 		return std::tuple {a.starts.size(), ranked.joined, a.inReach, -a.off, a.margin};
 	};
+	// The search gives the arrangements in the order of reach and fairness only. Thus the best arrangement can come after
+	// arrangements that a path does not join.
 	const auto rankSearch = [&] {
 		auto found = searchStarts();
-		const bool isJoined = !found.empty() && joined(found.front());
+		const bool isJoined = players::MoveBestToFront(found, playerCount, joined);
 		return Ranked {.arrangements = std::move(found), .joined = isJoined};
 	};
 	auto best = rankSearch();

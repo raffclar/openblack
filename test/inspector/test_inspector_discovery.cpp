@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdlib>
+
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -311,4 +313,21 @@ TEST(InspectorDiscovery, AGameIsNamedByTheWorktreeItWasBuiltFrom)
 	found = GameWorktree({}, inside / "openblack.exe");
 	ASSERT_TRUE(found.has_value());
 	EXPECT_TRUE(std::filesystem::equivalent(*found, worktree));
+}
+
+TEST(InspectorDiscovery, TheEnvironmentCanNameTheDefaultFolder)
+{
+	const Folder folder("environment");
+#if defined(_WIN32)
+	_putenv_s("OPENBLACK_INSPECTOR_FOLDER", folder.Path().string().c_str());
+#else
+	setenv("OPENBLACK_INSPECTOR_FOLDER", folder.Path().string().c_str(), 1);
+#endif
+	EXPECT_EQ(DefaultFolder(), folder.Path());
+#if defined(_WIN32)
+	_putenv_s("OPENBLACK_INSPECTOR_FOLDER", "");
+#else
+	unsetenv("OPENBLACK_INSPECTOR_FOLDER");
+#endif
+	EXPECT_EQ(DefaultFolder().filename(), "openblack-inspector");
 }

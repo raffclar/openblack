@@ -1078,9 +1078,47 @@ PNG_END = b"IEND\xaeB`\x82"
 IDLE_SECONDS = 60.0
 
 
+# Where lanes keep their temporary files (the project's rule), searched whatever temporary folder this adapter has
+LANE_TEMP_FOLDER = "E:/openblack/tmp"
+FOLDER_NAME = "openblack-inspector"
+
+
+def discovery_folders(environment=None, default_temp=None):
+    """Every folder a running game can keep its file in, first the one this adapter's own temporary directory gives.
+    A game keeps its file in openblack-inspector under its own temporary directory (TMP or TEMP), or in the folder
+    named by OPENBLACK_INSPECTOR_FOLDER; lanes start games with TMP on E:, so that folder is searched too."""
+    environment = os.environ if environment is None else environment
+    roots = [default_temp if default_temp is not None else tempfile.gettempdir()]
+    roots += [environment.get(name) for name in ("TMP", "TEMP", "TMPDIR")]
+    roots.append(LANE_TEMP_FOLDER)
+    folders = []
+    explicit = environment.get("OPENBLACK_INSPECTOR_FOLDER")
+    if explicit:
+        folders.append(explicit)
+    folders += [os.path.join(root, FOLDER_NAME) for root in roots if root]
+    unique = []
+    seen = set()
+    for folder in folders:
+        key = os.path.normcase(os.path.normpath(folder))
+        if key not in seen:
+            seen.add(key)
+            unique.append(folder)
+    return unique
+
+
 def discovery_folder():
-    """Where running games keep their files: openblack-inspector in the temporary directory, as the game has it"""
-    return os.path.join(tempfile.gettempdir(), "openblack-inspector")
+    """The first folder games keep their files in, as the game has it"""
+    return discovery_folders()[0]
+
+
+def read_all_games(folders, alive=None):
+    """The games of every folder, by pid; a game found in two folders counts once"""
+    alive = pid_alive if alive is None else alive
+    games = {}
+    for folder in folders:
+        for game in read_games(folder, alive):
+            games.setdefault(game["pid"], game)
+    return sorted(games.values(), key=lambda game: game["pid"])
 
 
 def whole_number(value):
@@ -1436,7 +1474,7 @@ class Session:
                  load_timeout=None):
         self.default_port = default_port
         self.timeout = timeout
-        self.folder = folder or discovery_folder()
+        self.folders = [folder] if folder else discovery_folders()
         self.alive = alive
         self.ping_timeout = ping_timeout
         self.ready_timeout = ready_timeout
@@ -1456,7 +1494,7 @@ class Session:
         self.connections = {}
 
     def _running_hint(self):
-        games = read_games(self.folder, self.alive)
+        games = read_all_games(self.folders, self.alive)
         if not games:
             return ""
         return "; running games: " + "; ".join(describe_game(game) for game in games)
@@ -1484,7 +1522,7 @@ class Session:
     def find(self, selection):
         """The game a selection names, or why there is none. A port that no file names is still a game when something
         answers a ping on it (a game too old to keep a file)."""
-        games = read_games(self.folder, self.alive)
+        games = read_all_games(self.folders, self.alive)
         game, error = select_game(games, **selection)
         if game is None and set(selection) == {"port"}:
             identity = ping(selection["port"], self.ping_timeout)
@@ -1502,7 +1540,7 @@ class Session:
             selection = self.pinned
         if selection:
             return self.find(selection)
-        games = read_games(self.folder, self.alive)
+        games = read_all_games(self.folders, self.alive)
         if len(games) > 1:
             listed = "; ".join(describe_game(game) for game in games)
             return None, (f"{len(games)} games are running: name the one meant with port, pid or worktree in every "
@@ -1516,7 +1554,7 @@ class Session:
 
     def games(self):
         """The running games, each with whether it answers, whether it is ready, and whether it is the connected one"""
-        games = read_games(self.folder, self.alive)
+        games = read_all_games(self.folders, self.alive)
         connected = self.selection or {}
         for game in games:
             identity = ping(game["port"], self.ping_timeout)
@@ -1560,7 +1598,7 @@ class Session:
             return {"ok": False, "error": error}
         self.selection = selection
         result = {"connected": game}
-        running = read_games(self.folder, self.alive)
+        running = read_all_games(self.folders, self.alive)
         if len(running) > 1:
             result["note"] = (f"{len(running)} games are running: every call must still name its game (port, pid or "
                               f"worktree), because this session is shared by every agent")
