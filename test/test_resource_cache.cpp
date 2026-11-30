@@ -383,8 +383,10 @@ TEST(ResourceCache, ABlockOfTheLoadsFindsOnlyTheLoadedResources)
 	cache.Register(k_Second, Counted(2, runs));
 	ASSERT_NE(cache.Find(k_Second), nullptr);
 	ASSERT_EQ(runs, 1);
+	EXPECT_FALSE(cache.LoadsBlocked());
 
 	cache.BlockLoads(true);
+	EXPECT_TRUE(cache.LoadsBlocked());
 	// Two blocks: the loads stay blocked until both end
 	cache.BlockLoads(true);
 	EXPECT_FALSE(cache.Contains(k_First));
@@ -394,8 +396,13 @@ TEST(ResourceCache, ABlockOfTheLoadsFindsOnlyTheLoadedResources)
 	EXPECT_EQ(cache.Find(k_Second)->value, 2);
 	EXPECT_EQ(runs, 1);
 	cache.BlockLoads(false);
+	EXPECT_TRUE(cache.LoadsBlocked());
 	EXPECT_EQ(cache.Find(k_First), nullptr);
 	cache.BlockLoads(false);
+	EXPECT_FALSE(cache.LoadsBlocked());
+	// An end with no block does not make the count go below zero
+	cache.BlockLoads(false);
+	EXPECT_FALSE(cache.LoadsBlocked());
 
 	EXPECT_TRUE(cache.Contains(k_First));
 	ASSERT_NE(cache.Find(k_First), nullptr);

@@ -370,7 +370,9 @@ public:
 	/// While loads are blocked, the questions find only the loaded resources: a registered resource that is not loaded
 	/// yet does not load, and is not there. The draw blocks the loads, thus it does not change the cache. A question
 	/// for such a resource while the loads are blocked is logged once for each resource. Each block must have its own
-	/// end: the loads stay blocked until the last block ends.
+	/// end: the loads stay blocked until the last block ends. Only the draw on the main thread blocks the loads. The turns
+	/// that play beside the draw start after the last block ends and stop before the next block starts, so a turn never
+	/// finds a block.
 	void BlockLoads(bool blocked)
 	{
 		if (blocked)
@@ -382,6 +384,9 @@ public:
 			--_loadBlocks;
 		}
 	}
+
+	/// Whether a block of the loads did not end (see BlockLoads)
+	[[nodiscard]] bool LoadsBlocked() const { return _loadBlocks > 0; }
 
 	/// Loads each registered resource that is not loaded yet and that is not held (see Hold). Returns how many it loaded.
 	/// A held resource that Prefetch asked for stays with the loading threads, so that this call does not wait for it.
