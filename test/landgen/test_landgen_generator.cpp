@@ -1388,6 +1388,53 @@ TEST(LandgenGenerator, TheTempleSeaCountsTheSeaAfterTheFlatStart)
 	EXPECT_EQ(TempleSeaAfterFlatten(heights, curve, near, settings, 2.0f), std::numeric_limits<float>::infinity());
 }
 
+TEST(LandgenGenerator, TheTempleStandsOnATopAboveTheFlatStart)
+{
+	// Level ground at 40 altitude units on a curve that stretches the heights above 45 units. The top of the temple is a
+	// disc round the temple, 15 m above the flat ground of the start.
+	const Grid<float> heights(48, 40.0f);
+	const auto curve = HeightCurve::WithTop(45.0f, 400.0f);
+	const StartSettings settings {.flatRadius = 9.0f,
+	                              .blendRadius = 15.0f,
+	                              .templeOffset = {.x = -4.0f, .z = 2.0f},
+	                              .topRiseMetres = 15.0f,
+	                              .topRadius = 5.0f,
+	                              .topSlope = 3.0f,
+	                              .curve = curve};
+	const StartArea start {.x = 24.0f, .z = 24.0f, .radius = settings.flatRadius};
+	auto flat = heights;
+	FlattenStartArea(flat, start, settings);
+	const float top = TempleTopOf(40.0f, settings);
+	EXPECT_NEAR(curve.MetresOf(top) - curve.MetresOf(40.0f), 15.0f, 0.01f);
+	EXPECT_NEAR(StartLevelOf(top, settings), 40.0f, 0.001f);
+	// The top is flat round the temple, out to its radius
+	EXPECT_FLOAT_EQ(flat.At(20, 26), top);
+	EXPECT_FLOAT_EQ(flat.At(25, 26), top);
+	EXPECT_FLOAT_EQ(flat.At(20, 31), top);
+	// A slope joins the top to the flat ground of the start
+	EXPECT_LT(flat.At(26, 26), top);
+	EXPECT_GT(flat.At(26, 26), 40.0f);
+	EXPECT_FLOAT_EQ(flat.At(28, 26), 40.0f);
+	EXPECT_FLOAT_EQ(flat.At(31, 24), 40.0f);
+	// The count of the share and the distance to the sea see the top of the temple
+	const TempleShareCount count(heights, curve, 3.0f);
+	float dry = 0.0f;
+	float lower = 0.0f;
+	const auto templeUnits = static_cast<float>(curve.WholeUnitsOf(top));
+	for (const float height : flat.values)
+	{
+		const auto units = static_cast<float>(height <= curve.knee ? std::floor(height + 0.5f) : curve.WholeUnitsOf(height));
+		dry += 1.0f;
+		lower += units < templeUnits ? 1.0f : 0.0f;
+	}
+	EXPECT_FLOAT_EQ(count.ShareAfterFlatten(heights, start, settings), lower / dry);
+	EXPECT_GT(lower, 0.0f);
+	// Without a rise, the start has no top
+	auto plain = heights;
+	FlattenStartArea(plain, start, {.flatRadius = 9.0f, .blendRadius = 15.0f, .templeOffset = settings.templeOffset});
+	EXPECT_FLOAT_EQ(plain.At(20, 26), 40.0f);
+}
+
 TEST(LandgenGenerator, TheHeightOfAShareCountsOnlyTheDryLand)
 {
 	// Ten corners under the sea and the dry heights 4 to 13: the sea does not count in the share

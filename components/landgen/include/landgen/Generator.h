@@ -142,6 +142,16 @@ struct TempleGround
 	float highestMetres;
 	float nearestSeaMetres;
 	float farthestSeaMetres;
+	/// The top of the temple: a flat disc round the temple, this many metres above the flat ground of the start
+	float topRiseMetres;
+	/// The radius of the top in corners, to the start of the slope to the flat ground of the start. The vanilla tops are
+	/// 115 to 208 corners at a 2 m step. The radius gives a top near the median vanilla size (137 corners on the lands of
+	/// the story, 139 on the skirmish lands).
+	float topRadius;
+	/// The width of the slope in corners. Each vanilla temple stands within 2.2 corners of the middle of its top. On
+	/// the lands of the story, the ground one corner out of the top is 3.3 m lower, and three corners out it is at the
+	/// full drop.
+	float topSlope;
 };
 
 struct StartSettings
@@ -149,33 +159,51 @@ struct StartSettings
 	/// The flat ground round the middle, and the ground beyond it that slopes back to the land
 	float flatRadius {9.0f};
 	float blendRadius {15.0f};
-	/// The start is between these altitudes. The generator sets the two altitudes from storyTemple or skirmishTemple with
-	/// TempleAltitudes.
+	/// The flat ground of the start is between these altitudes. The generator sets the two altitudes from storyTemple or
+	/// skirmishTemple with TempleAltitudes, and then StartLevelOf gives the flat ground under each temple altitude.
 	float lowest {10.0f};
 	float highest {70.0f};
 	/// The temple of the start is between these distances from the sea, in corners. The generator sets them from
 	/// storyTemple or skirmishTemple.
 	float nearestSea {15.0f};
 	float farthestSea {90.0f};
-	/// The place of the temple from the middle of the start, in corners. The test of the distance to the sea uses the
-	/// place of the temple.
+	/// The place of the temple from the middle of the start, in corners. The test of the distance to the sea and the top
+	/// of the temple use the place of the temple.
 	players::Start templeOffset {.x = 0.0f, .z = 0.0f};
+	/// The top of the temple: a flat disc of topRadius corners round the temple, topRiseMetres above the flat ground of
+	/// the start. The slope from the top to the flat ground is topSlope corners wide. A rise of 0 m gives a start
+	/// with no top. The generator sets the rise and the radius from storyTemple or skirmishTemple.
+	float topRiseMetres {0.0f};
+	float topRadius {0.0f};
+	float topSlope {3.0f};
+	/// The height curve of the land, for the rise of the top in metres
+	HeightCurve curve {};
 	/// The start keeps this far from a river, in corners
 	float riverDistance {10.0f};
 	/// The temple of player one on the five lands of the story: 0.428 to 0.872 of the dry land is lower, at 19.43 to
-	/// 86.43 m, and 101.98 to 130.38 m from the sea. A land for one player uses these values.
+	/// 86.43 m, and 101.98 to 130.38 m from the sea. A land for one player uses these values. The temple stands in the
+	/// middle of a flat top. On the lands where the ground round the temple is level (lands 1, 4 and 5), the ground three
+	/// corners out of the top is 21 to 22 height units (14.07 to 14.74 m) lower.
 	TempleGround storyTemple {.share = {.least = 0.42812f, .most = 0.87238f},
 	                          .lowestMetres = 19.43f,
 	                          .highestMetres = 86.43f,
 	                          .nearestSeaMetres = 101.98f,
-	                          .farthestSeaMetres = 130.38f};
+	                          .farthestSeaMetres = 130.38f,
+	                          .topRiseMetres = 14.74f,
+	                          .topRadius = 6.1f,
+	                          .topSlope = 3.0f};
 	/// Each temple of the five skirmish lands: 0.640 to 0.978 of the dry land is lower, at 35.51 to 133.33 m, and 120.00
-	/// to 320.16 m from the sea. A land for more than one player uses these values.
+	/// to 320.16 m from the sea. A land for more than one player uses these values. The temple stands in the middle of a
+	/// flat top. On the land where the ground round the temples is level (ThreeGods), the ground three corners out of the
+	/// top is 7 to 8 height units (4.69 to 5.36 m) lower.
 	TempleGround skirmishTemple {.share = {.least = 0.64024f, .most = 0.97783f},
 	                             .lowestMetres = 35.51f,
 	                             .highestMetres = 133.33f,
 	                             .nearestSeaMetres = 120.0f,
-	                             .farthestSeaMetres = 320.16f};
+	                             .farthestSeaMetres = 320.16f,
+	                             .topRiseMetres = 4.69f,
+	                             .topRadius = 6.1f,
+	                             .topSlope = 2.0f};
 };
 
 /// Each place that meets the settings, the best place first: the flattest place near the middle of the map from north to
@@ -199,15 +227,23 @@ struct StartSettings
 [[nodiscard]] std::pair<float, float> TempleAltitudes(const Grid<float>& heights, const HeightCurve& curve, float seaLevel,
                                                       const TempleGround& temple);
 
-/// Flattens the start area to the mean height of its middle, and blends the ground round it into the land. The corners
-/// that are not 0 in `fixed` (for example the corners of the streams) do not change.
+/// The height of the temple of a start whose flat ground is at `level`: the top of the temple is
+/// `settings.topRiseMetres` higher
+[[nodiscard]] float TempleTopOf(float level, const StartSettings& settings);
+
+/// The height of the flat ground of a start whose temple is at `top`: the inverse of TempleTopOf
+[[nodiscard]] float StartLevelOf(float top, const StartSettings& settings);
+
+/// Flattens the start area to the mean height of its middle, and blends the ground round it into the land. The top of
+/// the temple (see StartSettings) rises from the flat ground. The corners that are not 0 in `fixed` (for example the
+/// corners of the streams) do not change.
 void FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings,
                       std::span<const uint8_t> fixed = {});
 
 /// Counts the share of the dry land that is lower than the temple of a start, as the measure of the lands of the story
 /// counts it: on the land after the start area becomes flat, in the whole height units that the game draws. A corner is
-/// lower only when it has fewer units than the temple. Thus the flat ground of the start and the corners in the unit of
-/// the temple are not lower.
+/// lower only when it has fewer units than the temple. Thus the top of the temple and the corners in the unit of the
+/// temple are not lower.
 class TempleShareCount
 {
 public:

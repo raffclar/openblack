@@ -404,6 +404,18 @@ std::pair<float, float> openblack::landgen::TempleAltitudes(const Grid<float>& h
 
 namespace
 {
+/// The farthest corner from the middle of a start that FlattenStartArea can change, in corners on each axis
+[[nodiscard]] int FlattenReach(const StartSettings& settings)
+{
+	const auto blend = static_cast<int>(settings.blendRadius);
+	if (settings.topRiseMetres <= 0.0f)
+	{
+		return blend;
+	}
+	const float offset = std::hypot(settings.templeOffset.x, settings.templeOffset.z);
+	return std::max(blend, static_cast<int>(std::ceil(offset + settings.topRadius + settings.topSlope)));
+}
+
 /// Calls change(corner, height) with the new height of each corner that FlattenStartArea changes. The new height of a
 /// corner comes only from its old height, so the caller can write it at once.
 template <typename Change>
@@ -413,7 +425,7 @@ void FlattenCorners(const Grid<float>& heights, const StartArea& start, const St
 	const auto cx = static_cast<int>(start.x);
 	const auto cz = static_cast<int>(start.z);
 	const auto inner = static_cast<int>(settings.flatRadius);
-	const auto outer = static_cast<int>(settings.blendRadius);
+	const int outer = FlattenReach(settings);
 	float sum = 0.0f;
 	int count = 0;
 	for (int dx = -inner; dx <= inner; ++dx)
@@ -432,6 +444,11 @@ void FlattenCorners(const Grid<float>& heights, const StartArea& start, const St
 		return;
 	}
 	const float level = sum / static_cast<float>(count);
+	// The top of the temple is a disc round the temple. A slope joins it to the flat ground of the start.
+	const bool hasTop = settings.topRiseMetres > 0.0f;
+	const float top = TempleTopOf(level, settings);
+	const float topX = static_cast<float>(cx) + settings.templeOffset.x;
+	const float topZ = static_cast<float>(cz) + settings.templeOffset.z;
 	for (int dx = -outer; dx <= outer; ++dx)
 	{
 		for (int dz = -outer; dz <= outer; ++dz)
@@ -442,12 +459,39 @@ void FlattenCorners(const Grid<float>& heights, const StartArea& start, const St
 			}
 			const float distance = std::sqrt(static_cast<float>((dx * dx) + (dz * dz)));
 			const float weight = noise::SmoothStep(settings.blendRadius, settings.flatRadius, distance);
-			const float height = heights.At(cx + dx, cz + dz);
-			change(heights.Index(cx + dx, cz + dz), height + ((level - height) * weight));
+			const float old = heights.At(cx + dx, cz + dz);
+			float height = old + ((level - old) * weight);
+			if (hasTop)
+			{
+				const float fromTemple = std::hypot(static_cast<float>(cx + dx) - topX, static_cast<float>(cz + dz) - topZ);
+				const float rise = noise::SmoothStep(settings.topRadius + settings.topSlope, settings.topRadius, fromTemple);
+				height += (top - height) * rise;
+			}
+			change(heights.Index(cx + dx, cz + dz), height);
 		}
 	}
 }
 } // namespace
+
+float openblack::landgen::TempleTopOf(float level, const StartSettings& settings)
+{
+	if (settings.topRiseMetres <= 0.0f)
+	{
+		return level;
+	}
+	const float units = settings.curve.UnitsOf(level) + (settings.topRiseMetres / k_MetresPerUnit);
+	return std::clamp(settings.curve.AltitudeOf(units), 0.0f, terrain::k_HighestAltitude);
+}
+
+float openblack::landgen::StartLevelOf(float top, const StartSettings& settings)
+{
+	if (settings.topRiseMetres <= 0.0f)
+	{
+		return top;
+	}
+	const float units = settings.curve.UnitsOf(top) - (settings.topRiseMetres / k_MetresPerUnit);
+	return std::max(settings.curve.AltitudeOf(units), 0.0f);
+}
 
 void openblack::landgen::FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings,
                                           std::span<const uint8_t> fixed)
@@ -477,9 +521,11 @@ float openblack::landgen::TempleShareCount::ShareAfterFlatten(const Grid<float>&
                                                               const StartSettings& settings,
                                                               std::span<const uint8_t> fixed) const
 {
-	const auto temple = WholeUnitsOfHeight(
-	    players::LevelOf(heights, static_cast<int>(start.x), static_cast<int>(start.z), static_cast<int>(settings.flatRadius)),
-	    _curve);
+	const auto temple =
+	    WholeUnitsOfHeight(TempleTopOf(players::LevelOf(heights, static_cast<int>(start.x), static_cast<int>(start.z),
+	                                                    static_cast<int>(settings.flatRadius)),
+	                                   settings),
+	                       _curve);
 	auto lower = static_cast<int64_t>(_lowerThan[temple]);
 	auto dry = static_cast<int64_t>(_dry);
 	// Each changed corner leaves its old count and joins its new count
@@ -501,7 +547,7 @@ float openblack::landgen::TempleSeaAfterFlatten(const Grid<float>& heights, cons
                                                 const StartSettings& settings, float reach, std::span<const uint8_t> fixed)
 {
 	// The new heights of the corners that the flat start changes, in a window round the start
-	const auto outer = static_cast<int>(settings.blendRadius);
+	const int outer = FlattenReach(settings);
 	const int window = (2 * outer) + 1;
 	const auto cx = static_cast<int>(start.x);
 	const auto cz = static_cast<int>(start.z);
@@ -1655,6 +1701,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// distance from the sea of all these temples.
 	StartSettings startSettings;
 	const auto& firstTemple = playerCount <= 1 ? startSettings.storyTemple : startSettings.skirmishTemple;
+	startSettings.topRiseMetres = firstTemple.topRiseMetres;
+	startSettings.topRadius = firstTemple.topRadius;
+	startSettings.topSlope = firstTemple.topSlope;
+	startSettings.curve = land.heightCurve;
 	const auto& story = startSettings.storyTemple;
 	const auto& skirmish = startSettings.skirmishTemple;
 	const TempleGround eachTemple {.share = {.least = std::min(story.share.least, skirmish.share.least),
@@ -1662,7 +1712,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	                               .lowestMetres = std::min(story.lowestMetres, skirmish.lowestMetres),
 	                               .highestMetres = std::max(story.highestMetres, skirmish.highestMetres),
 	                               .nearestSeaMetres = std::min(story.nearestSeaMetres, skirmish.nearestSeaMetres),
-	                               .farthestSeaMetres = std::max(story.farthestSeaMetres, skirmish.farthestSeaMetres)};
+	                               .farthestSeaMetres = std::max(story.farthestSeaMetres, skirmish.farthestSeaMetres),
+	                               .topRiseMetres = firstTemple.topRiseMetres,
+	                               .topRadius = firstTemple.topRadius,
+	                               .topSlope = firstTemple.topSlope};
 	// The altitudes and the distances from the sea in corners of the temple of a start
 	struct TempleBand
 	{
@@ -1683,8 +1736,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	    TempleBand {.altitudes = std::pair {std::nextafter(terrain::k_SeaLevel, k_TopAltitude), k_TopAltitude},
 	                .sea = seaOf(eachTemple),
 	                .share = std::nullopt}};
+	// The band gives the altitudes of the temple. The flat ground of the start is lower than the top of the temple.
 	const auto useBand = [&startSettings](const TempleBand& band) {
-		std::tie(startSettings.lowest, startSettings.highest) = band.altitudes;
+		startSettings.lowest = StartLevelOf(band.altitudes.first, startSettings);
+		startSettings.highest = StartLevelOf(band.altitudes.second, startSettings);
 		std::tie(startSettings.nearestSea, startSettings.farthestSea) = band.sea;
 	};
 	useBand(templeBands.front());
@@ -1703,6 +1758,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		templeOffsets.push_back({.x = temple.x, .z = temple.z});
 	}
 	startSettings.templeOffset = templeOffsets.front();
+	// The settings of the start of a player: the top of the temple is at the place of the temple of that player
+	const auto settingsOf = [&startSettings, &templeOffsets](size_t player) {
+		auto own = startSettings;
+		own.templeOffset = templeOffsets.at(player);
+		return own;
+	};
 	// The ground rules of a start, for the search of the starts of the players
 	const auto startGround = [&](const Grid<uint32_t>* parts, const Grid<uint8_t>* lakeCorners, const Grid<float>* units,
 	                             std::function<bool(int x, int z)> templeShare = {}) {
@@ -1726,12 +1787,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		Grid<uint8_t> lakes;
 		Grid<float> units;
 	};
-	const auto foresee = [&](const Grid<float>& from, std::span<const StartArea> flatten, std::span<const lakes::Keep> dry,
-	                         std::span<const lakes::Keep> flat) {
+	const auto foresee = [&](const Grid<float>& from, std::span<const std::pair<StartArea, size_t>> flatten,
+	                         std::span<const lakes::Keep> dry, std::span<const lakes::Keep> flat) {
 		auto ahead = from;
-		for (const auto& area : flatten)
+		for (const auto& [area, player] : flatten)
 		{
-			FlattenStartArea(ahead, area, startSettings, riverCorners.values);
+			FlattenStartArea(ahead, area, settingsOf(player), riverCorners.values);
 		}
 		cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
 		Foreseen foreseen {.lakes = Grid<uint8_t>(side, 0), .units = Grid<float>(side, 0.0f)};
@@ -1878,9 +1939,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	};
 	const auto joined = [&](const players::Arrangement& arrangement) {
 		auto flatHeights = heights;
-		for (const auto& start : arrangement.starts)
+		for (size_t i = 0; i < arrangement.starts.size(); ++i)
 		{
-			FlattenStartArea(flatHeights, {.x = start.x, .z = start.z, .radius = startSettings.flatRadius}, startSettings);
+			const auto& start = arrangement.starts[i];
+			FlattenStartArea(flatHeights, {.x = start.x, .z = start.z, .radius = startSettings.flatRadius}, settingsOf(i));
 		}
 		return joinedOn(std::move(flatHeights), arrangement.starts);
 	};
@@ -1975,7 +2037,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		for (size_t i = 1; i < starts.size(); ++i)
 		{
 			tryLand.otherStarts.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
-			FlattenStartArea(tryHeights, tryLand.otherStarts.back(), startSettings, riverCorners.values);
+			FlattenStartArea(tryHeights, tryLand.otherStarts.back(), settingsOf(i), riverCorners.values);
 		}
 		// The generator keeps a try where no path can join a start only when no other try is joined
 		const bool isJoined = joinedOn(tryHeights, starts);
@@ -2023,12 +2085,13 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		// can lower or drain a lake near a start. Player one keeps its place.
 		std::vector<lakes::Keep> dry;
 		std::vector<lakes::Keep> flat;
-		std::vector<StartArea> flatten;
+		std::vector<std::pair<StartArea, size_t>> flatten;
 		addStart(dry, flat, first, townOffsets[0]);
 		for (size_t i = 1; i < arrangement.starts.size(); ++i)
 		{
 			addStart(dry, flat, arrangement.starts[i], townOffsets[i]);
-			flatten.push_back({.x = arrangement.starts[i].x, .z = arrangement.starts[i].z, .radius = startSettings.flatRadius});
+			flatten.emplace_back(
+			    StartArea {.x = arrangement.starts[i].x, .z = arrangement.starts[i].z, .radius = startSettings.flatRadius}, i);
 		}
 		const auto parts =
 		    paths::Parts({.heights = tryHeights, .curve = land.heightCurve, .water = sea, .rivers = noRivers}, settings.paths);
