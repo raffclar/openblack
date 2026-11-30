@@ -17,6 +17,7 @@
 
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -90,6 +91,27 @@ TEST(SoundDecoding, TheMeasuredLengthIsTheDecodedLength)
 	          static_cast<float>(2 * mpegLength->frames) / static_cast<float>(mpegLength->sampleRate));
 	EXPECT_FALSE(audio::MeasureSound(std::vector<uint8_t>(16, 0x11)).has_value());
 	EXPECT_EQ(audio::MeasureSoundParts({}), 0.0f);
+}
+
+TEST(SoundDecoding, ASampleThatKeepsOnlyItsLengthGivesTheSameLength)
+{
+	const auto mpeg = SilentMpeg(10);
+	audio::Sound sound {};
+	sound.buffer = {mpeg, std::vector<uint8_t>(16, 0x11), mpeg};
+	sound.decoded = std::make_shared<std::vector<audio::DecodeResult>>(1);
+	const auto length = audio::MeasureLoadedSound(sound);
+	EXPECT_EQ(length, audio::MeasureSoundParts(sound.buffer));
+	EXPECT_GT(length, 0.0f);
+
+	audio::KeepLengthOnly(sound);
+	EXPECT_TRUE(sound.buffer.empty());
+	EXPECT_EQ(sound.decoded, nullptr);
+	EXPECT_EQ(audio::MeasureLoadedSound(sound), length);
+
+	// A sample with no sound keeps the length 0
+	audio::Sound silent {};
+	audio::KeepLengthOnly(silent);
+	EXPECT_EQ(audio::MeasureLoadedSound(silent), 0.0f);
 }
 
 TEST(SoundDecoding, EveryGameSampleDecodes)
