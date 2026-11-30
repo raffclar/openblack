@@ -983,10 +983,11 @@ uint32_t draw::PlaceOf(const DrawnBy& by, uint32_t index, std::optional<uint32_t
 	case Drawer::Spells:
 	{
 		// Each miracle draws its effects together, the newest miracle first. The place of a miracle is the place of its own
-		// effect in the list of the running effects.
+		// effect in the list of the running effects. An effect that the miracle draws before its own effect comes first.
 		constexpr uint32_t k_SlotMask = (1u << k_SlotBits) - 1;
 		const auto spell = std::min(afterIndex.value_or(index), std::numeric_limits<uint32_t>::max() >> k_SlotBits);
-		return (spell << k_SlotBits) | std::min(by.slot, k_SlotMask);
+		const auto slot = by.slot == k_BeforeOwnEffect ? 0 : std::min(by.slot + 1, k_SlotMask);
+		return (spell << k_SlotBits) | slot;
 	}
 	default:
 		return index;

@@ -1379,10 +1379,12 @@ EffectHandle ParticleRuleSystem::Serve(const EffectRequest& request, EffectHandl
 	{
 		started->saved = false;
 	}
+	// The effect at the hand draws as its last step left it, with no blend from the step before
 	if (request.followsLocalHand)
 	{
 		started->everyFrame = true;
 		started->atLocalHand = true;
+		started->atLastStep = true;
 	}
 	// A saved spot visual of a particle type keeps its turns left and the thing it follows
 	if (request.restored && request.turns.has_value() && std::holds_alternative<ParticleType>(request.type))
@@ -1507,7 +1509,7 @@ void ParticleRuleSystem::SetDrawnBy(EffectId id, const particles::draw::DrawnBy&
 void ParticleRuleSystem::GiveHandEffectsTheirDrawer()
 {
 	// A save of an older form does not keep the drawers. The lasting effects of the hand are known by their numbers and
-	// their files.
+	// their files, and the miracle in the hand by the way that it draws.
 	using particles::draw::HandSlot;
 	const std::array<std::pair<EffectId, HandSlot>, 6> numbered {{
 	    {_explodeObject, HandSlot::Pieces},
@@ -1535,6 +1537,11 @@ void ParticleRuleSystem::GiveHandEffectsTheirDrawer()
 		else if (running.file == "SF_OnFire")
 		{
 			running.drawnBy = particles::draw::HandEffect(HandSlot::Arcs);
+		}
+		// Only the miracle in the hand draws at once after the hand
+		else if (running.path == particles::draw::DrawPath::Immediate)
+		{
+			running.drawnBy = {.drawer = particles::draw::Drawer::HeldMiracle};
 		}
 	}
 }

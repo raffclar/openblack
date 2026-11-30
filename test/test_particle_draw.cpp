@@ -963,10 +963,10 @@ TEST(ParticleDraw, TheLiquidsComeFirstAfterTheHandAtAnEqualDistance)
 TEST(ParticleDraw, TheDrawersComeInTheOrderOfTheGameFrame)
 {
 	// The things that draw effects after the hand, in the order of the game's frame
-	constexpr std::array k_Frame {Drawer::FightMarks, Drawer::Liquids,     Drawer::Arenas,       Drawer::VolumeGlows,
-	                              Drawer::Hand,       Drawer::LightSheets, Drawer::WorshipSites, Drawer::Shields,
-	                              Drawer::FireBalls,  Drawer::Spells,      Drawer::Containers,   Drawer::Players,
-	                              Drawer::Others};
+	constexpr std::array k_Frame {Drawer::FightMarks,  Drawer::HeldMiracle, Drawer::Liquids,     Drawer::Arenas,
+	                              Drawer::VolumeGlows, Drawer::Hand,        Drawer::LightSheets, Drawer::WorshipSites,
+	                              Drawer::Shields,     Drawer::FireBalls,   Drawer::Spells,      Drawer::Containers,
+	                              Drawer::Players,     Drawer::Others};
 	auto frame = MakeFrame();
 	// One effect of each, added in the reverse order
 	for (const auto drawer : k_Frame | std::views::reverse)
@@ -1044,6 +1044,64 @@ TEST(ParticleDraw, TheSavedDrawersKeepTheirValues)
 	EXPECT_EQ(static_cast<int>(Drawer::Arenas), 12);
 	EXPECT_EQ(static_cast<int>(Drawer::FireBalls), 13);
 	EXPECT_EQ(static_cast<int>(Drawer::VolumeGlows), 14);
+	EXPECT_EQ(static_cast<int>(Drawer::HeldMiracle), 15);
+}
+
+TEST(ParticleDraw, TheMiracleInTheHandTakesTheTurnOfTheHand)
+{
+	// The game adds the hand to its sort after the fight sparkles and before the liquids
+	EXPECT_LT(TurnOf(Drawer::LandStep), TurnOf(Drawer::HeldMiracle));
+	EXPECT_LT(TurnOf(Drawer::FightMarks), TurnOf(Drawer::HeldMiracle));
+	EXPECT_LT(TurnOf(Drawer::HeldMiracle), TurnOf(Drawer::Liquids));
+	EXPECT_LT(TurnOf(Drawer::HeldMiracle), TurnOf(Drawer::Containers));
+	EXPECT_LT(TurnOf(Drawer::Players), TurnOf(Drawer::Others));
+}
+
+TEST(ParticleDraw, TheMiracleInTheHandComesBeforeTheSpotVisuals)
+{
+	// A spot visual and the miracle in the hand, both drawn at once. The spot visual is added first.
+	auto frame = MakeFrame();
+	const glm::vec3 hand(0.0f, 0.0f, 10.0f);
+	AddSprite(frame, hand, 0);
+	AddGroup(frame, DrawPath::Queued, hand, 0);
+	SetDrawer(frame, 0, {.drawer = Drawer::Containers}, 0);
+	AddSprite(frame, hand, 1);
+	AddGroup(frame, DrawPath::Immediate, hand, 1);
+	SetDrawer(frame, 1, {.drawer = Drawer::HeldMiracle}, 0);
+	OrderByDrawer(frame);
+	ASSERT_EQ(frame.groups.size(), 2u);
+	EXPECT_EQ(frame.groups[0].drawer, Drawer::HeldMiracle);
+	EXPECT_EQ(frame.groups[1].drawer, Drawer::Containers);
+}
+
+TEST(ParticleDraw, TheFlyingFlockDrawsTheTrailOfTheHandJustBeforeItsOwnEffect)
+{
+	// The running effects, the newest first: a newer miracle (1), the trail of the hand (2), the own effect of the flock
+	// (4) and an older miracle (6)
+	const DrawnBy newer {.drawer = Drawer::Spells};
+	const DrawnBy trail {.drawer = Drawer::Spells, .slot = k_BeforeOwnEffect, .after = 40};
+	const DrawnBy own {.drawer = Drawer::Spells};
+	const DrawnBy older {.drawer = Drawer::Spells};
+	const auto newerPlace = PlaceOf(newer, 1, std::nullopt);
+	const auto trailPlace = PlaceOf(trail, 2, 4);
+	const auto ownPlace = PlaceOf(own, 4, std::nullopt);
+	const auto olderPlace = PlaceOf(older, 6, std::nullopt);
+	EXPECT_LT(newerPlace, trailPlace);
+	EXPECT_LT(trailPlace, ownPlace);
+	EXPECT_LT(ownPlace, olderPlace);
+	// A swirl of a cast still comes after the own effect of its miracle
+	EXPECT_LT(ownPlace, PlaceOf({.drawer = Drawer::Spells, .slot = 1, .after = 40}, 3, 4));
+}
+
+TEST(ParticleDraw, AVortexDrawsTheGlowOfItsLightMapAfterItsOtherEffects)
+{
+	auto mover = ObjectEffect(entt::entity {7});
+	auto overLand = mover;
+	overLand.slot = 1;
+	auto glow = mover;
+	glow.slot = 2;
+	EXPECT_LT(PlaceOf(mover, 9, std::nullopt), PlaceOf(overLand, 0, std::nullopt));
+	EXPECT_LT(PlaceOf(overLand, 9, std::nullopt), PlaceOf(glow, 0, std::nullopt));
 }
 
 TEST(ParticleDraw, TheFiresOfTheFireBallsDrawTheNewestFirstBetweenTheShieldsAndTheSpells)
