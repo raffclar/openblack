@@ -1580,9 +1580,11 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		const auto& a = ranked.arrangements.front();
 		return std::tuple {a.starts.size(), ranked.joined, a.inReach, -a.off, a.margin};
 	};
+	// The search gives the arrangements in the order of reach and fairness only. Thus the best arrangement can come after
+	// arrangements that a path does not join.
 	const auto rankSearch = [&] {
 		auto found = searchStarts();
-		const bool isJoined = !found.empty() && joined(found.front());
+		const bool isJoined = players::MoveBestToFront(found, playerCount, joined);
 		return Ranked {.arrangements = std::move(found), .joined = isJoined};
 	};
 	auto best = rankSearch();
