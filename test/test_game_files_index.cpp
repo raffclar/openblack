@@ -170,6 +170,26 @@ TEST(GameFilesIndex, PlansTheFilesThatTheFolderDoesNotHold)
 	EXPECT_EQ(plan[2]->path, "Data/b.txt");
 }
 
+TEST(GameFilesIndex, PlansAPackWhenTheWantedFilesHaveHalfOfItsBytes)
+{
+	const auto index = ParseGameFilesIndex(ListJson());
+	ASSERT_TRUE(index);
+	const auto wants = [](std::string_view a, std::string_view b) {
+		return [a, b](std::string_view sha256) { return sha256 == a || sha256 == b; };
+	};
+	// Both files: the whole pack
+	auto plan = PlanGameFilePacks(*index, 16, wants(Hash('a'), Hash('b')));
+	ASSERT_EQ(plan.size(), 1U);
+	EXPECT_EQ(plan[0]->sha256, Hash('d'));
+	// The file of 3 bytes has more than half of the 5 bytes
+	EXPECT_EQ(PlanGameFilePacks(*index, 16, wants(Hash('a'), "")).size(), 1U);
+	// The file of 2 bytes has less than half: it comes alone
+	EXPECT_TRUE(PlanGameFilePacks(*index, 16, wants(Hash('b'), "")).empty());
+	// No wanted file, or a pack larger than one request
+	EXPECT_TRUE(PlanGameFilePacks(*index, 16, wants("", "")).empty());
+	EXPECT_TRUE(PlanGameFilePacks(*index, 4, wants(Hash('a'), Hash('b'))).empty());
+}
+
 TEST(GameFilesIndex, TheRecordKeepsItsPaths)
 {
 	const GameFilesRecord record {{"Data/a.txt", Hash('a')}, {"Scripts/b.txt", Hash('b')}};

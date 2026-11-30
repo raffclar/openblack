@@ -32,7 +32,7 @@ struct GameFilePackMember
 	uint64_t size {0};
 };
 
-/// The bytes of two or more small files, one after the other. The desktop game does not get packs, but it checks them.
+/// The bytes of two or more small files, one after the other. The site gives a pack at its address by SHA-256.
 struct GameFilePack
 {
 	std::string sha256;
@@ -90,6 +90,15 @@ using GameFileSizeOf = std::function<std::optional<uint64_t>(std::string_view pa
 /// the order of the list
 [[nodiscard]] std::vector<const GameFile*> PlanGameFiles(const GameFilesIndex& index, const GameFilesRecord& record,
                                                          const GameFileSizeOf& sizeOf);
+
+/// A pack is worth one request when the files that the folder must get have this part of the bytes of the pack or more.
+/// The web page uses the same part.
+inline constexpr double k_GameFilePackShare = 0.5;
+
+/// The packs to get in place of their files: each pack of the list with at most mostBytes, where the contents that wanted
+/// gives true for have k_GameFilePackShare or more of its bytes. The other files come alone. In the order of the list.
+[[nodiscard]] std::vector<const GameFilePack*> PlanGameFilePacks(const GameFilesIndex& index, uint64_t mostBytes,
+                                                                 const std::function<bool(std::string_view sha256)>& wanted);
 
 /// The name of the file of the record in the folder of the game files
 inline constexpr std::string_view k_GameFilesRecordFile = ".openblack-files.json";
