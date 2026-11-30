@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <numeric>
@@ -42,6 +43,9 @@ constexpr float k_FarmClearance = 7.5f;
 /// How far the noise that bends the rivers moves the land for the water, up or down, in altitude units
 constexpr float k_RiverBend = 3.0f;
 constexpr float k_MetresPerCorner = 10.0f;
+/// The most that the chamfer distance to the water is longer than the straight distance: the square root of 4 - 2 * sqrt(2),
+/// rounded up
+constexpr float k_ChamferStretch = 1.0824f;
 /// No path is drawn and no lantern stands this near the temple, a building or a field, in corners
 constexpr float k_TempleClearRadius = 5.0f;
 constexpr float k_BuildingClearRadius = 1.5f;
@@ -369,6 +373,54 @@ float openblack::landgen::TempleShareCount::ShareAfterFlatten(const Grid<float>&
 		add(height, 1);
 	});
 	return dry > 0 ? static_cast<float>(lower) / static_cast<float>(dry) : 0.0f;
+}
+
+float openblack::landgen::TempleSeaAfterFlatten(const Grid<float>& heights, const HeightCurve& curve, const StartArea& start,
+                                                const StartSettings& settings, float reach, std::span<const uint8_t> fixed)
+{
+	// The new heights of the corners that the flat start changes, in a window round the start
+	const auto outer = static_cast<int>(settings.blendRadius);
+	const int window = (2 * outer) + 1;
+	const auto cx = static_cast<int>(start.x);
+	const auto cz = static_cast<int>(start.z);
+	std::vector<std::optional<float>> changed(static_cast<size_t>(window) * static_cast<size_t>(window));
+	FlattenCorners(heights, start, settings, fixed, [&](size_t corner, float height) {
+		const int wx = heights.XOf(corner) - cx + outer;
+		const int wz = heights.ZOf(corner) - cz + outer;
+		changed[(static_cast<size_t>(wx) * static_cast<size_t>(window)) + static_cast<size_t>(wz)] = height;
+	});
+	const auto heightAt = [&](int x, int z) {
+		const int wx = x - cx + outer;
+		const int wz = z - cz + outer;
+		if (wx >= 0 && wz >= 0 && wx < window && wz < window)
+		{
+			if (const auto& height = changed[(static_cast<size_t>(wx) * static_cast<size_t>(window)) + static_cast<size_t>(wz)];
+			    height.has_value())
+			{
+				return *height;
+			}
+		}
+		return heights.At(x, z);
+	};
+	// The measure puts the temple on the nearest corner. A place halfway between two corners goes to the even corner.
+	const int last = heights.side - 1;
+	const int tx = std::clamp(static_cast<int>(std::nearbyint(start.x + settings.templeOffset.x)), 0, last);
+	const int tz = std::clamp(static_cast<int>(std::nearbyint(start.z + settings.templeOffset.z)), 0, last);
+	const auto range = static_cast<int>(std::ceil(reach));
+	float nearest = std::numeric_limits<float>::infinity();
+	for (int x = std::max(tx - range, 0); x <= std::min(tx + range, last); ++x)
+	{
+		for (int z = std::max(tz - range, 0); z <= std::min(tz + range, last); ++z)
+		{
+			if (WholeUnitsOfHeight(heightAt(x, z), curve) <= static_cast<uint16_t>(k_WaterAltitude))
+			{
+				const auto dx = static_cast<float>(x - tx);
+				const auto dz = static_cast<float>(z - tz);
+				nearest = std::min(nearest, std::sqrt((dx * dx) + (dz * dz)));
+			}
+		}
+	}
+	return nearest <= reach ? nearest : std::numeric_limits<float>::infinity();
 }
 
 Grid<openblack::lnd::LNDCell> openblack::landgen::MakeCells(const Grid<uint8_t>& altitudes, const Grid<uint8_t>& luminosity,
@@ -1435,6 +1487,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 
 	const auto sea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
 	const auto startSea = climate::DistanceToWater(sea);
+	// The distance from a temple to the sea, as the measure of the lands of the story counts it: the sea is the water at
+	// altitude 1 or lower. The shore steps down from the sea level to this water, so this distance is longer than the
+	// distance to the coast.
+	const auto templeSea = climate::DistanceToWater(Mask(side, [&](size_t i) {
+		return WholeUnitsOfHeight(heights.values[i], land.heightCurve) <= static_cast<uint16_t>(k_WaterAltitude);
+	}));
 	// The other players of a land for more than one player. The town of each player is on its start area.
 	const auto playerCount = std::min(settings.players.count, players::k_MostPlayers);
 	// The temple of a player stands on the ground of the temples of the story, or of the skirmish lands. A land with no
@@ -1490,7 +1548,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	}
 	startSettings.templeOffset = templeOffsets.front();
 	// The ground rules of a start, for the search of the starts of the players
-	const auto startGround = [&](const Grid<uint32_t>* parts, const Grid<uint8_t>* lakeCorners, const Grid<float>* units) {
+	const auto startGround = [&](const Grid<uint32_t>* parts, const Grid<uint8_t>* lakeCorners, const Grid<float>* units,
+	                             std::function<bool(int x, int z)> templeShare = {}) {
 		return players::Ground {.lowest = startSettings.lowest,
 		                        .highest = startSettings.highest,
 		                        .nearestSea = startSettings.nearestSea,
@@ -1500,7 +1559,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		                        .templeOffsets = templeOffsets,
 		                        .parts = parts,
 		                        .lakes = lakeCorners,
-		                        .drawnUnits = units};
+		                        .drawnUnits = units,
+		                        .templeShare = std::move(templeShare)};
 	};
 	// The ground that a search of the starts sees: the land after the cliff faces and the lakes above the sea, in the
 	// height units that the game draws. The start areas that the search knows are flat in it, and no lake covers a dry
@@ -1541,29 +1601,71 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		flat.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 	};
 	const Grid<uint8_t> noRivers(side, 0);
-	// The altitudes of a band come from the share of the land before the start becomes flat. On a land for one player, the
-	// share of a place also gets a count on the land after the flat start, as the measure of the lands of the story
-	// counts it. The flat ground of the start and the corners in the unit of the temple are not lower, so a place near the
-	// lowest altitude of the band can have a share below the range.
+	// The altitudes of a band come from the share of the land before the start becomes flat. The share of a place also
+	// gets a count on the land after the flat start, as the measure of the lands of the story counts it. The flat ground
+	// of the start and the corners in the unit of the temple are not lower, so a place near the lowest altitude of the
+	// band can have a share below the range.
 	const TempleShareCount shareCount(heights, land.heightCurve, terrain::k_SeaLevel);
-	const auto rankBand = [&](const TempleBand& band) {
-		auto areas = RankStartAreas(heights, startSea, riverDistance, startSettings);
-		if (playerCount <= 1 && band.share.has_value())
+	// The share range that the search tests now. Without a range, the altitudes alone decide.
+	std::optional<players::ShareRange> shareRange;
+	// The test of the share of a temple on the land `from`, which `count` counted
+	const auto shareTest = [&](const Grid<float>& from, const TempleShareCount& count) -> std::function<bool(int x, int z)> {
+		if (!shareRange.has_value())
+		{
+			return {};
+		}
+		return [&from, &count, &startSettings, &riverCorners, range = *shareRange](int x, int z) {
+			const StartArea area {.x = static_cast<float>(x), .z = static_cast<float>(z), .radius = startSettings.flatRadius};
+			const float share = count.ShareAfterFlatten(from, area, startSettings, riverCorners.values);
+			return share >= range.least && share <= range.most;
+		};
+	};
+	const auto rankBand = [&] {
+		// On a land for one player, the distance from the temple to the sea also gets a count on the land after the flat
+		// start. The flat start can lift the sea near the temple. The map of the distances before the flat start is a
+		// chamfer, which is at most k_ChamferStretch times the straight distance. Thus the first test keeps each place
+		// that can be in the range after the flat start.
+		auto search = startSettings;
+		if (playerCount <= 1)
+		{
+			search.nearestSea = 0.0f;
+			search.farthestSea = startSettings.farthestSea * k_ChamferStretch;
+		}
+		auto areas = RankStartAreas(heights, templeSea, riverDistance, search);
+		if (playerCount <= 1)
 		{
 			std::erase_if(areas, [&](const StartArea& area) {
-				const float share = shareCount.ShareAfterFlatten(heights, area, startSettings, riverCorners.values);
-				return share < band.share->least || share > band.share->most;
+				const float seaAfter = TempleSeaAfterFlatten(heights, land.heightCurve, area, startSettings,
+				                                             startSettings.farthestSea, riverCorners.values);
+				return seaAfter < startSettings.nearestSea || seaAfter > startSettings.farthestSea;
 			});
+		}
+		if (const auto fits = shareTest(heights, shareCount))
+		{
+			std::erase_if(areas,
+			              [&fits](const StartArea& area) { return !fits(static_cast<int>(area.x), static_cast<int>(area.z)); });
 		}
 		return areas;
 	};
-	auto rankedAreas = rankBand(templeBands.front());
-	for (size_t band = 1; band < templeBands.size() && rankedAreas.empty(); ++band)
+	// A land for one player keeps only the places inside the share range of the band. A land for more than one player
+	// tests the share later, after the fairness.
+	if (playerCount <= 1)
 	{
-		useBand(templeBands.at(band));
-		rankedAreas = rankBand(templeBands.at(band));
+		shareRange = templeBands.front().share;
 	}
-	land.start = rankedAreas.empty() ? FindStartArea(heights, startSea, riverDistance, startSettings) : rankedAreas.front();
+	auto rankedAreas = rankBand();
+	size_t firstBand = 0;
+	while (rankedAreas.empty() && firstBand + 1 < templeBands.size())
+	{
+		++firstBand;
+		useBand(templeBands.at(firstBand));
+		if (playerCount <= 1)
+		{
+			shareRange = templeBands.at(firstBand).share;
+		}
+		rankedAreas = rankBand();
+	}
+	land.start = rankedAreas.empty() ? FindStartArea(heights, templeSea, riverDistance, startSettings) : rankedAreas.front();
 	const Shaped shaped {.settings = settings,
 	                     .playerSeeds = playerSeeds,
 	                     .sea = sea,
@@ -1599,9 +1701,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		{
 			firsts.push_back({.x = area.x, .z = area.z});
 		}
-		return players::FindArrangements(heights, startSea, riverDistance, firsts, townOffsets,
-		                                 startGround(&firstParts, &firstView.lakes, &firstView.units), settings.players,
-		                                 static_cast<size_t>(mostTries) * k_ArrangementsForEachTry);
+		return players::FindArrangements(
+		    heights, templeSea, riverDistance, firsts, townOffsets,
+		    startGround(&firstParts, &firstView.lakes, &firstView.units, shareTest(heights, shareCount)), settings.players,
+		    static_cast<size_t>(mostTries) * k_ArrangementsForEachTry);
 	};
 	// True when each start is on the part of the land of player one after the starts become flat and the cliff faces get
 	// their limit. The flat ground of a start on a high step can stand above a cliff all round, and then no path joins it
@@ -1640,29 +1743,54 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		const bool isJoined = !found.empty() && joined(found.front());
 		return Ranked {.arrangements = std::move(found), .joined = isJoined};
 	};
-	auto best = rankSearch();
-	// A land with no complete arrangement on the ground of the skirmish temples tries the wider ground. It keeps the
-	// best arrangement.
-	for (const auto& band : std::span(templeBands).subspan(1))
-	{
-		if (!best.arrangements.empty() && best.arrangements.front().starts.size() == playerCount && best.joined &&
-		    best.arrangements.front().inReach && best.arrangements.front().off == 0.0f)
-		{
-			break;
-		}
+	// True when the arrangement has all the starts, joined, with the towns in reach and inside the fairness ranges
+	const auto complete = [playerCount](const Ranked& ranked) {
+		return !ranked.arrangements.empty() && ranked.arrangements.front().starts.size() == playerCount && ranked.joined &&
+		       ranked.arrangements.front().inReach && ranked.arrangements.front().off == 0.0f;
+	};
+	Ranked best {.arrangements = {}, .joined = false};
+	std::optional<players::ShareRange> bestShare;
+	// Searches the starts on the ground of a band, with or without the test of the share of the temples. The generator
+	// keeps the result when it is better than the best arrangement.
+	const auto searchBand = [&](const TempleBand& band, bool withShare) {
 		const auto before = startSettings;
 		useBand(band);
-		rankedAreas = RankStartAreas(heights, startSea, riverDistance, startSettings);
-		auto wider = rankSearch();
-		if (!wider.arrangements.empty() && (best.arrangements.empty() || rank(wider) > rank(best)))
+		shareRange = withShare ? band.share : std::nullopt;
+		rankedAreas = rankBand();
+		auto found = rankSearch();
+		if (!found.arrangements.empty() && (best.arrangements.empty() || rank(found) > rank(best)))
 		{
-			best = std::move(wider);
+			best = std::move(found);
+			bestShare = shareRange;
 		}
 		else
 		{
 			startSettings = before;
 		}
+	};
+	// The search first keeps only the places where the share of each temple is in the range of the band. When this gives
+	// no complete arrangement, the search tries the band without the share test. The fairness comes first, so an
+	// arrangement without the share test replaces the first arrangement only when it is better. A land with no complete
+	// arrangement on the ground of the skirmish temples tries the wider ground.
+	std::vector<size_t> bandOrder {firstBand};
+	for (size_t band = 1; band < templeBands.size(); ++band)
+	{
+		if (band != firstBand)
+		{
+			bandOrder.push_back(band);
+		}
 	}
+	for (const size_t band : bandOrder)
+	{
+		for (const bool withShare : {true, false})
+		{
+			if (!complete(best) && (!withShare || templeBands.at(band).share.has_value()))
+			{
+				searchBand(templeBands.at(band), withShare);
+			}
+		}
+	}
+	shareRange = bestShare;
 	const auto& arrangements = best.arrangements;
 	clock.Done("start area");
 
@@ -1746,8 +1874,17 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		const auto parts =
 		    paths::Parts({.heights = tryHeights, .curve = land.heightCurve, .water = sea, .rivers = noRivers}, settings.paths);
 		const auto view = foresee(tryHeights, flatten, dry, flat);
-		const auto refined = players::FindArrangements(tryHeights, startSea, riverDistance, std::span(&first, 1), townOffsets,
-		                                               startGround(&parts, &view.lakes, &view.units), settings.players, 1);
+		// When the best arrangement came from the search with the share test, the second search also tests the share, on
+		// the land with the flat start of player one
+		std::optional<TempleShareCount> tryCount;
+		if (shareRange.has_value())
+		{
+			tryCount.emplace(tryHeights, land.heightCurve, terrain::k_SeaLevel);
+		}
+		const auto refined = players::FindArrangements(
+		    tryHeights, templeSea, riverDistance, std::span(&first, 1), townOffsets,
+		    startGround(&parts, &view.lakes, &view.units, tryCount.has_value() ? shareTest(tryHeights, *tryCount) : nullptr),
+		    settings.players, 1);
 		// The second search can find no place for a start that the first search found. Then the try keeps the starts of
 		// the first search, and the count of the finished land judges them.
 		const bool refinedAll = !refined.empty() && refined.front().starts.size() >= arrangement.starts.size();
@@ -1774,7 +1911,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 		const auto finalView = FinalViewOf(*kept);
 		const auto moves = players::MovesOfOneStart(
-		    heights, startSea, riverDistance, current, townOffsets, startGround(&firstParts, nullptr, nullptr),
+		    heights, templeSea, riverDistance, current, townOffsets, startGround(&firstParts, nullptr, nullptr),
 		    {.water = finalView.water, .rises = finalView.rises, .lakes = finalView.lakes}, settings.players, k_MovesToCompare);
 		// The best move that the generator did not try, when the finished land shows that it is fairer
 		const auto next = std::ranges::find_if(moves, [&](const players::Arrangement& candidate) {

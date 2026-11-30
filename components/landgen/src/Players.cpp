@@ -232,6 +232,10 @@ std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& s
 			{
 				continue;
 			}
+			if (ground.templeShare && !ground.templeShare(x, z))
+			{
+				continue;
+			}
 			const auto fx = static_cast<float>(x);
 			const auto fz = static_cast<float>(z);
 			candidates.push_back({.place = {.x = fx, .z = fz},
