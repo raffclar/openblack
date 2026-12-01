@@ -376,6 +376,11 @@ struct SiteSettings
 /// weights of the settings
 [[nodiscard]] std::vector<Tribe> TribesOf(Tribe first, uint64_t seed, const SiteSettings& settings);
 
+/// The count of neutral towns that the seed asks for a land: the count of towns of a land of the story that the seed
+/// picks, less the town of the player, and at most `mostNeutral`. A land for more than one player asks for the same
+/// count. FindSites gives fewer towns only when the land has no more places.
+[[nodiscard]] uint32_t NeutralTownCount(uint64_t seed, const SiteSettings& settings);
+
 /// The places for the neutral towns: dry, flat ground in the limits of the settings, with each town in the reach of a
 /// town before it. The first town is the player's town at `first`. The ground that a town makes flat stays out of each
 /// area of `keepOut`. The count comes from the seed. The heights are altitudes, the curve gives their metres, and the

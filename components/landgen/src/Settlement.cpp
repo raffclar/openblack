@@ -17,6 +17,7 @@
 #include <array>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <numbers>
 #include <numeric>
 #include <optional>
@@ -1216,6 +1217,22 @@ std::vector<Tribe> settlement::TribesOfTowns(std::span<const Tribe> landTribes, 
 	return result;
 }
 
+namespace
+{
+/// The count of neutral towns from the first number of the random sequence of the town sites
+[[nodiscard]] uint32_t NeutralCountOf(Random& random, const SiteSettings& settings)
+{
+	const auto towns = settings.townCounts.at(random.NextBelow(static_cast<uint32_t>(settings.townCounts.size())));
+	return std::min(towns, settings.mostNeutral + 1) - 1;
+}
+} // namespace
+
+uint32_t settlement::NeutralTownCount(uint64_t seed, const SiteSettings& settings)
+{
+	Random random(StageSeed(seed, Stage::TownSites));
+	return NeutralCountOf(random, settings);
+}
+
 std::vector<Site> settlement::FindSites(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
                                         const Grid<float>& riverDistance, Site first, std::span<const Area> keepOut,
                                         uint64_t seed, const SiteSettings& settings)
@@ -1232,16 +1249,31 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 	const auto reach = static_cast<int>(settings.blendRadius);
 	const auto flat = static_cast<int>(settings.flatRadius);
 	const int step = std::max(settings.step, 1);
-	// The part of the land of the first town. A first town in the water or off the map gives no part, and then the towns
-	// can be on any part.
+	// The part of the land of the first town. The generator makes the ground of the town flat later, so the town is on
+	// the part that has the most corners of its flat ground. The middle of a town on steep ground can be on a small part
+	// of its own before the ground becomes flat. A first town in the water or off the map gives no part, and then the
+	// towns can be on any part.
 	uint32_t firstPart = 0;
 	if (parts != nullptr && !firsts.empty())
 	{
 		const auto firstX = static_cast<int>(std::floor(firsts.front().x + 0.5f));
 		const auto firstZ = static_cast<int>(std::floor(firsts.front().z + 0.5f));
-		if (parts->Contains(firstX, firstZ))
+		std::map<uint32_t, int> cornersOfPart;
+		for (int dx = -flat; dx <= flat; ++dx)
 		{
-			firstPart = parts->At(firstX, firstZ);
+			for (int dz = -flat; dz <= flat; ++dz)
+			{
+				if ((dx * dx) + (dz * dz) <= flat * flat && parts->Contains(firstX + dx, firstZ + dz) &&
+				    parts->At(firstX + dx, firstZ + dz) != 0)
+				{
+					++cornersOfPart[parts->At(firstX + dx, firstZ + dz)];
+				}
+			}
+		}
+		const auto most = std::ranges::max_element(cornersOfPart, {}, [](const auto& part) { return part.second; });
+		if (most != cornersOfPart.end())
+		{
+			firstPart = most->first;
 		}
 	}
 
@@ -1322,9 +1354,7 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 
 	Random random(StageSeed(seed, Stage::TownSites));
 	// The towns of the other players come in addition to the neutral towns
-	const auto towns = std::min(settings.townCounts.at(random.NextBelow(static_cast<uint32_t>(settings.townCounts.size()))),
-	                            settings.mostNeutral + 1) +
-	                   (firsts.size() - 1);
+	const auto towns = NeutralCountOf(random, settings) + firsts.size();
 	std::vector<Site> placed(firsts.begin(), firsts.end());
 	constexpr int k_Tenths = 10;
 	// The tenths in a random order. Each tenth comes once before a tenth comes again, so that the heights of the towns of
