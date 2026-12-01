@@ -11,7 +11,6 @@
 
 #include <cmath>
 #include <cstddef>
-#include <cstdlib>
 
 #include <algorithm>
 #include <array>
@@ -1835,93 +1834,7 @@ constexpr float ShoreMix(float from, float to, float part)
 {
 	return from + ((to - from) * part);
 }
-
-/// The exact distance from each land corner to the nearest water corner, and the ring of that water corner
-struct NearestWater
-{
-	Grid<float> reach;
-	Grid<uint8_t> ring;
-};
-
-/// Finds the nearest water corner of each land corner that is within the reach, in corners. The other corners keep
-/// their distance on the chamfer, which is never less than the exact distance, and no ring.
-NearestWater FindNearestWater(const Grid<uint8_t>& water, const Grid<float>& chamfer, float within)
-{
-	// The chamfer distance is at most 8.3% more than the exact distance
-	constexpr float k_ChamferExcess = 1.083f;
-	constexpr uint8_t k_NoRing = std::numeric_limits<uint8_t>::max();
-	const int side = water.side;
-	NearestWater nearest {.reach = chamfer, .ring = Grid<uint8_t>(side, k_NoRing)};
-	struct Offset
-	{
-		int dx;
-		int dz;
-		int squared;
-		int ring;
-	};
-	const int radius = static_cast<int>(std::ceil(within));
-	std::vector<Offset> offsets;
-	for (int dx = -radius; dx <= radius; ++dx)
-	{
-		for (int dz = -radius; dz <= radius; ++dz)
-		{
-			const int squared = (dx * dx) + (dz * dz);
-			if (squared > 0 && squared <= radius * radius)
-			{
-				offsets.push_back({.dx = dx, .dz = dz, .squared = squared, .ring = std::max(std::abs(dx), std::abs(dz))});
-			}
-		}
-	}
-	// Of two water corners at the same distance, the corner in the nearer ring comes first
-	std::ranges::sort(offsets, [](const Offset& first, const Offset& second) {
-		return first.squared != second.squared ? first.squared < second.squared : first.ring < second.ring;
-	});
-	for (int x = 0; x < side; ++x)
-	{
-		for (int z = 0; z < side; ++z)
-		{
-			const auto index = water.Index(x, z);
-			if (water.values[index] != 0 || chamfer.values[index] > within * k_ChamferExcess)
-			{
-				continue;
-			}
-			const auto found = std::ranges::find_if(offsets, [&](const Offset& offset) {
-				const int nx = x + offset.dx;
-				const int nz = z + offset.dz;
-				return water.Contains(nx, nz) && water.At(nx, nz) != 0;
-			});
-			if (found != offsets.end())
-			{
-				nearest.reach.values[index] = std::sqrt(static_cast<float>(found->squared));
-				nearest.ring.values[index] = static_cast<uint8_t>(found->ring);
-			}
-		}
-	}
-	return nearest;
-}
 } // namespace
-
-float terrain::StripEdgeAt(std::span<const StripEdge> edges, float share)
-{
-	if (edges.empty())
-	{
-		return static_cast<float>(k_ShoreSteps.size());
-	}
-	if (share >= edges.front().share)
-	{
-		return edges.front().distance;
-	}
-	for (size_t i = 1; i < edges.size(); ++i)
-	{
-		const auto& nearer = edges[i - 1];
-		const auto& farther = edges[i];
-		if (share >= farther.share)
-		{
-			return ShoreMix(nearer.distance, farther.distance, (nearer.share - share) / (nearer.share - farther.share));
-		}
-	}
-	return edges.back().distance;
-}
 
 Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
                                 const ShelfSettings& settings, Grid<uint8_t>* seaCliffs)
@@ -1941,45 +1854,6 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 	const auto sectorSeed = StageSeed(seed, Stage::ShoreSectors);
 	const auto beachSeed = StageSeed(seed, Stage::ShoreBeaches);
 	const auto topSeed = StageSeed(seed, Stage::ShoreTops);
-	const auto edgeSeed = StageSeed(seed, Stage::ShoreEdges);
-
-	// The flat strip ends at a different distance on each part of the coast. The noise of each land corner gives its
-	// place in the spread: the corners of the coast with a higher noise have a wider strip.
-	const float farthestEdge = settings.stripEdges.empty() ? stepCount : settings.stripEdges.back().distance;
-	const auto nearest = FindNearestWater(sea, distance, farthestEdge);
-	Grid<float> edgeWaves(side, 0.0f);
-	std::vector<float> coastWaves;
-	for (int x = 0; x < side; ++x)
-	{
-		for (int z = 0; z < side; ++z)
-		{
-			const auto index = heights.Index(x, z);
-			if (sea.values[index] != 0)
-			{
-				continue;
-			}
-			const float u = static_cast<float>(x) / last;
-			const float v = static_cast<float>(z) / last;
-			const float wave = noise::Fractal(edgeSeed, u * settings.frequency, v * settings.frequency, 2);
-			edgeWaves.values[index] = wave;
-			if (nearest.ring.values[index] > k_StepRings && nearest.reach.values[index] <= farthestEdge)
-			{
-				coastWaves.push_back(wave);
-			}
-		}
-	}
-	std::ranges::sort(coastWaves);
-	const auto edgeOf = [&](size_t index) {
-		// With no coast to compare, the strip ends at the middle of the spread
-		float share = 0.5f;
-		if (!coastWaves.empty())
-		{
-			const auto higher = coastWaves.end() - std::ranges::upper_bound(coastWaves, edgeWaves.values[index]);
-			share = static_cast<float>(higher) / static_cast<float>(coastWaves.size());
-		}
-		return StripEdgeAt(settings.stripEdges, share);
-	};
-
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -2002,25 +1876,22 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			const float beachWidth = ShoreMix(
 			    settings.beachLow, settings.beachHigh,
 			    noise::SmoothStep(-0.5f, 0.5f, noise::Fractal(beachSeed, u * settings.frequency, v * settings.frequency, 2)));
-			const float edge = edgeOf(index);
-			const float width = ShoreMix(edge, std::max(beachWidth, edge), beach);
+			const float width = ShoreMix(stepCount, beachWidth, beach);
 			widths.values[index] = width;
 			const float back = ShoreMix(front, settings.beachBack, beach);
 			const float rise = ShoreMix(ShoreMix(bank, settings.duneRise, beach), settings.cliffRise, cliff);
 
-			// The highest that the ground can be: the shore steps and the flat strip, then the beach, then the bank, dunes
-			// or cliff. The strip holds the first rings and each corner as near to the water as the edge.
+			// The highest that the ground can be: the shore steps, the flat strip, then the bank, dunes or cliff
 			const float away = distance.values[index];
-			const bool onStrip = nearest.ring.values[index] <= k_StepRings || nearest.reach.values[index] <= edge;
 			float highest = ShoreStepAt(away);
-			if (!onStrip)
+			if (away > stepCount)
 			{
-				highest =
-				    away <= width ? ShoreMix(front, back, (away - edge) / (width - edge)) : back + (rise * (away - width));
+				highest = away <= width ? ShoreMix(front, back, (away - stepCount) / (width - stepCount))
+				                        : back + (rise * (away - width));
 			}
 
 			// A cliff lifts the ground behind the strip to its top, also where the land is low
-			if (cliff > 0.0f && !onStrip && away > width)
+			if (cliff > 0.0f && away > width)
 			{
 				const float top = ShoreMix(
 				    settings.cliffTopLow, settings.cliffTopHigh,
