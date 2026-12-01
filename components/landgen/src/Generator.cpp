@@ -137,18 +137,49 @@ Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 	return mask;
 }
 
-/// The flat ground of each start and of its town: a circle round the start, and a circle round the start moved by the
-/// place of its town
-Grid<uint8_t> StartGroundMask(int side, std::span<const players::Start> starts, std::span<const players::Start> townOffsets,
+/// The flat ground of each start and of its town: a circle round the start, and a circle round the town of the start.
+/// The places of the towns are in corners.
+Grid<uint8_t> StartGroundMask(int side, std::span<const players::Start> starts, std::span<const players::Start> towns,
                               float startRadius, float townRadius)
 {
 	std::vector<lakes::Keep> circles;
 	for (size_t i = 0; i < starts.size(); ++i)
 	{
 		circles.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startRadius});
-		circles.push_back({.x = starts[i].x + townOffsets[i].x, .z = starts[i].z + townOffsets[i].z, .radius = townRadius});
+		circles.push_back({.x = towns[i].x, .z = towns[i].z, .radius = townRadius});
 	}
 	return CircleMask(side, circles);
+}
+
+/// True when the town of each player has all the houses, workshops, graveyards and fields of its skirmish town. The
+/// skirmish town is the town of the same player on the skirmish land with the same count of players.
+[[nodiscard]] bool TownsAreComplete(const GeneratedLand& land)
+{
+	const size_t players = 1 + land.otherPlayers.size();
+	for (size_t player = 0; player < players; ++player)
+	{
+		const auto& town = (player == 0 ? land.settlement : land.otherPlayers[player - 1]).town;
+		const auto skirmish = settlement::SkirmishTown(players, player);
+		const auto countOf = [&town](auto&& predicate) {
+			return static_cast<size_t>(std::ranges::count_if(town.buildings, predicate));
+		};
+		const auto isHouse = [](const settlement::Placed& placed) {
+			return std::ranges::find(settlement::k_AllHouses, placed.building) != settlement::k_AllHouses.end();
+		};
+		const size_t houses = countOf([&](const settlement::Placed& placed) { return isHouse(placed) && !placed.planned; });
+		const size_t planned = countOf([&](const settlement::Placed& placed) { return isHouse(placed) && placed.planned; });
+		const size_t workshops =
+		    countOf([](const settlement::Placed& placed) { return placed.building == settlement::Building::Workshop; });
+		const size_t graveyards =
+		    countOf([](const settlement::Placed& placed) { return placed.building == settlement::Building::Graveyard; });
+		if (houses != skirmish.houses.size() || planned != skirmish.plannedHouses.size() ||
+		    workshops != (skirmish.workshopWood.has_value() ? 1U : 0U) ||
+		    graveyards != (skirmish.graveyard.has_value() ? 1U : 0U) || town.fields.size() != skirmish.fields)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 /// True when the paths of a land join the temple and the town of each player, also through the neutral towns. The paths
@@ -682,10 +713,19 @@ void FlattenCorners(const Grid<float>& heights, const StartArea& start, const St
 		}
 		const float distance = std::sqrt(squared);
 		float weight = noise::SmoothStep(settings.blendRadius, settings.flatRadius, distance);
-		// The flat ground stays flat. Out of it, the blend keeps the shore steps near the water.
-		if (!settings.waterDistance.empty() && distance > inner)
+		// The ground in the shore steps does not change, also in the flat ground. Out of the flat ground, the blend rises
+		// behind the steps.
+		if (!settings.waterDistance.empty())
 		{
-			weight = std::min(weight, ShoreBlendWeight(settings.waterDistance[heights.Index(x, z)], settings));
+			const float toWater = settings.waterDistance[heights.Index(x, z)];
+			if (distance > inner)
+			{
+				weight = std::min(weight, ShoreBlendWeight(toWater, settings));
+			}
+			else if (InShoreSteps(toWater))
+			{
+				weight = 0.0f;
+			}
 		}
 		const float old = heights.At(x, z);
 		float height = old + ((level - old) * weight);
@@ -737,13 +777,18 @@ float openblack::landgen::StartLevelOf(float top, const StartSettings& settings)
 	return std::max(settings.curve.AltitudeOf(units), 0.0f);
 }
 
+bool openblack::landgen::InShoreSteps(float waterDistance)
+{
+	return waterDistance <= static_cast<float>(terrain::k_ShoreSteps.size());
+}
+
 float openblack::landgen::ShoreBlendWeight(float waterDistance, const StartSettings& settings)
 {
 	constexpr auto k_LastStep = static_cast<float>(terrain::k_ShoreSteps.size());
 	const float width = settings.blendRadius - settings.flatRadius;
 	if (width <= 0.0f)
 	{
-		return waterDistance > k_LastStep ? 1.0f : 0.0f;
+		return InShoreSteps(waterDistance) ? 0.0f : 1.0f;
 	}
 	return noise::SmoothStep(k_LastStep, k_LastStep + width, waterDistance);
 }
@@ -1017,6 +1062,10 @@ constexpr std::array k_TownRuleSets {
     RulesOf({}),
 };
 
+/// The index in k_TownRuleSets of the set of rules for dry ground on the largest part of the land
+constexpr size_t k_DryJoinedRules = 4;
+static_assert(k_TownRuleSets.at(k_DryJoinedRules) == RulesOf({TownRule::Dry, TownRule::Joined}));
+
 /// The rules of k_TownRuleSets, except TownRule::Joined, that the ground at a place of the town of a player meets. The
 /// place is a corner, and the temple stands at `templeMetres`.
 [[nodiscard]] uint8_t TownRulesAt(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
@@ -1156,7 +1205,8 @@ struct FinishNoise
 
 /// Makes the rest of the land on the flat start areas of `land`: the hill hollows, the towns, the lakes above the sea,
 /// the climate and the biomes, the paths and their beds, and what the landscape holds
-GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> heights, FinishNoise& cache)
+GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> heights, FinishNoise& cache,
+                         std::span<const players::Start> chosenTowns = {}, uint32_t fittingTowns = ~0u)
 {
 	StageClock clock(land.times);
 	const auto& settings = shaped.settings;
@@ -1196,38 +1246,47 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	// The town of each player stands off the flat top of its temple, as the towns of the players on the lands of the
 	// story and the skirmish do. Its centre goes on ground that can hold a town, and the seed gives the first direction.
 	// The town first tries the ground that is also at the height of these towns from their temples.
-	// The town of each player keeps its distance from the towns of the other players. The search of the starts keeps
-	// the towns in the first directions from the seeds apart. Thus the town of a player can always take its first
-	// direction. It takes another direction only when the town is then far from the towns before it, and far from the
-	// towns of the later players in their first directions.
+	// The town of each player keeps its distance from the towns of the other players. The expected town of a player is
+	// the town that the search of the starts chose, or else the town in the first direction from the seed. The search
+	// keeps the expected towns apart. Thus the town of a player can always take its expected place. When the search
+	// chose the towns, the town first takes the place that the search chose, if that place passed the test of the ground
+	// in the search and is still dry ground on the largest part of the land. Otherwise the town tries the sets of rules in
+	// turn. It takes a place other than the
+	// expected place only when the town is then far from the towns before it, and far from the expected towns of the
+	// later players.
 	auto townGrounds = PlayerTownGrounds(heights, land.heightCurve, sea, startSea, riverDistance, starts, settings);
-	std::vector<settlement::Site> seedTowns;
-	seedTowns.reserve(starts.size());
+	const bool townsChosen = chosenTowns.size() == starts.size();
+	std::vector<settlement::Site> expectedTowns;
+	expectedTowns.reserve(starts.size());
 	for (size_t player = 0; player < starts.size(); ++player)
 	{
-		seedTowns.push_back(
-		    settlement::TownOfStart(starts[player].x, starts[player].z, playerSeeds[player], settings.settlement));
+		expectedTowns.push_back(townsChosen ? settlement::Site {.x = chosenTowns[player].x, .z = chosenTowns[player].z}
+		                                    : settlement::TownOfStart(starts[player].x, starts[player].z, playerSeeds[player],
+		                                                              settings.settlement));
 	}
 	std::vector<settlement::Site> firstTowns;
 	firstTowns.reserve(starts.size());
 	const float nearestRival = settings.players.nearestRival / k_MetresPerCorner;
 	for (size_t player = 0; player < starts.size(); ++player)
 	{
-		const auto& seedTown = seedTowns[player];
-		const auto nearRival = [&](const settlement::Site& place) {
-			const auto near = [&](const settlement::Site& rival) {
+		const auto& expected = expectedTowns[player];
+		const auto near = [&](const settlement::Site& place) {
+			return [&place, nearestRival](const settlement::Site& rival) {
 				return std::sqrt(((place.x - rival.x) * (place.x - rival.x)) + ((place.z - rival.z) * (place.z - rival.z))) <
 				       nearestRival;
 			};
-			return std::ranges::any_of(firstTowns, near) || std::ranges::any_of(std::span(seedTowns).subspan(player + 1), near);
+		};
+		const auto nearRival = [&](const settlement::Site& place) {
+			return std::ranges::any_of(firstTowns, near(place)) ||
+			       std::ranges::any_of(std::span(expectedTowns).subspan(player + 1), near(place));
 		};
 		for (const auto& place : settlement::TownPlaces(starts[player].x, starts[player].z, settings.settlement))
 		{
 			const auto x = static_cast<int>(std::lround(place.x));
 			const auto z = static_cast<int>(std::lround(place.z));
-			const bool first = std::sqrt(((place.x - seedTown.x) * (place.x - seedTown.x)) +
-			                             ((place.z - seedTown.z) * (place.z - seedTown.z))) < 0.5f;
-			if (first || !heights.Contains(x, z) || !nearRival(place))
+			const bool isExpected = std::sqrt(((place.x - expected.x) * (place.x - expected.x)) +
+			                                  ((place.z - expected.z) * (place.z - expected.z))) < 0.5f;
+			if (isExpected || !heights.Contains(x, z) || !nearRival(place))
 			{
 				continue;
 			}
@@ -1235,6 +1294,18 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			{
 				ground.At(x, z) = 0;
 			}
+		}
+		if (townsChosen)
+		{
+			Grid<uint8_t> chosen(side, 0);
+			const auto x = static_cast<int>(std::lround(expected.x));
+			const auto z = static_cast<int>(std::lround(expected.z));
+			if ((fittingTowns & (1u << player)) != 0 && chosen.Contains(x, z) &&
+			    townGrounds[player][k_DryJoinedRules].At(x, z) != 0 && std::ranges::none_of(firstTowns, near(expected)))
+			{
+				chosen.At(x, z) = 1;
+			}
+			townGrounds[player].insert(townGrounds[player].begin(), std::move(chosen));
 		}
 		firstTowns.push_back(settlement::TownOfStart(starts[player].x, starts[player].z, playerSeeds[player],
 		                                             settings.settlement, townGrounds[player]));
@@ -1350,9 +1421,12 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		}
 	}
 	// Each town is on the part of the land of the town of player one, so that the paths join all the towns. The lakes
-	// divide the land, as the sea does.
+	// divide the land, as the sea does. The water is the water that the paths see: the sea, the first shore step above
+	// it and the lakes. Thus a low neck of the coast that the paths do not cross also divides the land for the towns.
 	const Grid<uint8_t> noRiverBanks(side, 0);
-	const auto townWater = Mask(side, [&](size_t i) { return sea.values[i] != 0 || townLakes.values[i] != 0; });
+	const auto townSeaSteps = PathSea(townView);
+	const auto townWater =
+	    Mask(side, [&](size_t i) { return sea.values[i] != 0 || townSeaSteps.values[i] != 0 || townLakes.values[i] != 0; });
 	const auto townParts = paths::Parts(
 	    {.heights = townView, .curve = land.heightCurve, .water = townWater, .rivers = noRiverBanks}, settings.paths);
 	const auto sites = settlement::FindSites(townView, land.heightCurve, startSea, riverDistance, firstTowns, startAreas, seed,
@@ -2519,9 +2593,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// The flat ground of a start and of its town is a dry circle for the lakes, and the ground of the start gets no
 	// shore step
 	const auto addStart = [&](std::vector<lakes::Keep>& dry, std::vector<lakes::Keep>& flat, players::Start start,
-	                          players::Start offset) {
+	                          players::Start town) {
 		dry.push_back({.x = start.x, .z = start.z, .radius = startSettings.flatRadius});
-		dry.push_back({.x = start.x + offset.x, .z = start.z + offset.z, .radius = settings.sites.flatRadius});
+		dry.push_back({.x = town.x, .z = town.z, .radius = settings.sites.flatRadius});
 		flat.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 	};
 	const Grid<uint8_t> noRivers(side, 0);
@@ -2615,7 +2689,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// The second search can give the same starts for two arrangements. Thus the list has more arrangements than tries.
 	const uint32_t tries = std::max(settings.players.tries, 1u);
 	const uint32_t mostTries = std::max(settings.players.mostTries, tries);
-	const auto searchStarts = [&] {
+	const auto searchStarts = [&](bool offPartTowns) {
 		std::vector<players::Start> firsts;
 		if (rankedAreas.empty())
 		{
@@ -2628,15 +2702,15 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		return players::FindArrangements(
 		    heights, templeSea, riverDistance, firsts, townOffsets,
 		    startGround(heights, &firstParts, &firstView.lakes, &firstView.units, shareTest(heights, shareCount)),
-		    settings.players, static_cast<size_t>(mostTries) * k_ArrangementsForEachTry);
+		    settings.players, static_cast<size_t>(mostTries) * k_ArrangementsForEachTry, offPartTowns);
 	};
 	// True when each start and its town are on the part of the land of player one after the starts become flat and the
 	// cliff faces get their limit. The flat ground of a start on a high step can stand above a cliff all round, and then
 	// no path joins it to the land.
-	const auto joinedOn = [&](Grid<float> flatHeights, std::span<const players::Start> starts) {
-		cliffs::LimitFaces(
-		    flatHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values,
-		    StartGroundMask(side, starts, townOffsets, startSettings.flatRadius, settings.sites.flatRadius).values);
+	const auto joinedOn = [&](Grid<float> flatHeights, std::span<const players::Start> starts,
+	                          std::span<const players::Start> towns) {
+		cliffs::LimitFaces(flatHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values,
+		                   StartGroundMask(side, starts, towns, startSettings.flatRadius, settings.sites.flatRadius).values);
 		const auto parts =
 		    paths::Parts({.heights = flatHeights, .curve = land.heightCurve, .water = PathSea(flatHeights), .rivers = noRivers},
 		                 settings.paths);
@@ -2647,11 +2721,32 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			return parts.Contains(cornerX, cornerZ) ? parts.At(cornerX, cornerZ) : 0;
 		};
 		const auto first = partAt(starts.front().x, starts.front().z);
+		// The town of a start takes its expected place first. When that place is off the part, the town of the finished
+		// land takes another place round the start that is far from the expected towns of the other players. Thus a town
+		// is on the part when one of these places is on it.
+		const float nearestRival = settings.players.nearestRival / k_MetresPerCorner;
+		const auto townOnPart = [&](size_t player) {
+			if (partAt(towns[player].x, towns[player].z) == first)
+			{
+				return true;
+			}
+			return std::ranges::any_of(townPlaces, [&](const players::Start& offset) {
+				const players::Start place {.x = starts[player].x + offset.x, .z = starts[player].z + offset.z};
+				for (size_t other = 0; other < towns.size(); ++other)
+				{
+					if (other != player && std::sqrt(((place.x - towns[other].x) * (place.x - towns[other].x)) +
+					                                 ((place.z - towns[other].z) * (place.z - towns[other].z))) < nearestRival)
+					{
+						return false;
+					}
+				}
+				return partAt(place.x, place.z) == first;
+			});
+		};
 		for (size_t i = 0; i < starts.size(); ++i)
 		{
 			const auto& start = starts[i];
-			const auto& town = townOffsets[i];
-			if (first == 0 || partAt(start.x, start.z) != first || partAt(start.x + town.x, start.z + town.z) != first)
+			if (first == 0 || partAt(start.x, start.z) != first || !townOnPart(i))
 			{
 				return false;
 			}
@@ -2665,10 +2760,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			const auto& start = arrangement.starts[i];
 			FlattenStartArea(flatHeights, {.x = start.x, .z = start.z, .radius = startSettings.flatRadius}, settingsOf(i));
 		}
-		return joinedOn(std::move(flatHeights), arrangement.starts);
+		return joinedOn(std::move(flatHeights), arrangement.starts, arrangement.towns);
 	};
-	// The best arrangement gives more starts, then a path can join each start, then it keeps the towns in reach, then it
-	// is fairer
+	// The best arrangement gives more starts, then it has fewer towns off the part of player one, then a path can join
+	// each start, then it keeps the towns in reach, then it is fairer
 	struct Ranked
 	{
 		std::vector<players::Arrangement> arrangements;
@@ -2676,19 +2771,20 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	};
 	const auto rank = [](const Ranked& ranked) {
 		const auto& a = ranked.arrangements.front();
-		return std::tuple {a.starts.size(), ranked.joined, a.inReach, -a.off, a.margin};
+		return std::tuple {a.starts.size(), -static_cast<int64_t>(a.townsOffPart), ranked.joined, a.inReach, -a.off, a.margin};
 	};
 	// The search gives the arrangements in the order of reach and fairness only. Thus the best arrangement can come after
 	// arrangements that a path does not join.
-	const auto rankSearch = [&] {
-		auto found = searchStarts();
+	const auto rankSearch = [&](bool offPartTowns) {
+		auto found = searchStarts(offPartTowns);
 		const bool isJoined = players::MoveBestToFront(found, playerCount, joined);
 		return Ranked {.arrangements = std::move(found), .joined = isJoined};
 	};
 	// True when the arrangement has all the starts, joined, with the towns in reach and inside the fairness ranges
 	const auto complete = [playerCount](const Ranked& ranked) {
-		return !ranked.arrangements.empty() && ranked.arrangements.front().starts.size() == playerCount && ranked.joined &&
-		       ranked.arrangements.front().inReach && ranked.arrangements.front().off == 0.0f;
+		return !ranked.arrangements.empty() && ranked.arrangements.front().starts.size() == playerCount &&
+		       ranked.arrangements.front().townsOffPart == 0 && ranked.joined && ranked.arrangements.front().inReach &&
+		       ranked.arrangements.front().off == 0.0f;
 	};
 	Ranked best {.arrangements = {}, .joined = false};
 	std::optional<players::ShareRange> bestShare;
@@ -2700,7 +2796,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		useStep(step);
 		shareRange = withShare ? templeBands.at(step.band).share : std::nullopt;
 		rankedAreas = rankBand();
-		auto found = rankSearch();
+		auto found = rankSearch(false);
 		if (!found.arrangements.empty() && (best.arrangements.empty() || rank(found) > rank(best)))
 		{
 			best = std::move(found);
@@ -2736,15 +2832,19 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	}
 	shareRange = bestShare;
 	land.templeBand = bestBand;
-	const auto& arrangements = best.arrangements;
 	clock.Done("start area");
 
 	// The stages after the search change the ground of the starts a little. Thus the generator makes the rest of the land
 	// for each of the best arrangements. It keeps the land with the most starts, then a land where a path can join each
-	// start, then the land whose fairness at the end is farthest inside the ranges.
+	// start, then a land where each town of a player is complete, then the land whose fairness at the end is farthest
+	// inside the ranges. A town is not complete when the stages after the search took the ground of some of its
+	// buildings or fields. Each player town of the skirmish lands is complete.
 	std::optional<GeneratedLand> kept;
+	std::vector<players::Start> keptTowns;
+	uint32_t keptFitting = ~0u;
 	size_t keptStarts = 0;
 	bool keptJoined = false;
+	bool keptComplete = false;
 	float keptOff = 0.0f;
 	float keptMargin = 0.0f;
 	double otherTries = 0.0;
@@ -2754,10 +2854,11 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		return std::ranges::equal(a, b,
 		                          [](const players::Start& p, const players::Start& q) { return p.x == q.x && p.z == q.z; });
 	};
-	// Makes the rest of the land for the starts, player one first. The start of player one is flat in tryHeights. The
-	// generator keeps the new land when it is better than the kept land.
-	const auto offer = [&](const std::vector<players::Start>& starts, GeneratedLand&& tryLand, Grid<float>&& tryHeights,
-	                       StageClock& tryClock, std::string_view stage, std::chrono::steady_clock::time_point tryBegin) {
+	// Makes the rest of the land for the starts, player one first, with the towns that the search chose. The start of
+	// player one is flat in tryHeights. The generator keeps the new land when it is better than the kept land.
+	const auto offer = [&](const std::vector<players::Start>& starts, const std::vector<players::Start>& towns,
+	                       uint32_t fitting, GeneratedLand&& tryLand, Grid<float>&& tryHeights, StageClock& tryClock,
+	                       std::string_view stage, std::chrono::steady_clock::time_point tryBegin) {
 		for (size_t i = 1; i < starts.size(); ++i)
 		{
 			tryLand.otherStarts.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
@@ -2775,23 +2876,27 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			otherTries += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
 			return;
 		}
-		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights), finishNoise);
+		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights), finishNoise, towns, fitting);
 		// The generator keeps a try where the paths do not join the starts only when no other try is joined. The paths of
 		// the finished land decide, because the stages after the search can still cut a start off the land.
 		const bool isJoined = PathsJoinThePlayers(finished);
+		const bool isComplete = TownsAreComplete(finished);
 		const auto grounds = FinalGrounds(finished, settings.players);
 		const float off = players::DistanceToRanges(grounds, settings.players);
 		const float margin = off == 0.0f ? players::MarginInRanges(grounds, settings.players) : 0.0f;
 		const double milliseconds =
 		    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
-		if (!kept.has_value() ||
-		    std::tuple {starts.size(), isJoined, -off, margin} > std::tuple {keptStarts, keptJoined, -keptOff, keptMargin})
+		if (!kept.has_value() || std::tuple {starts.size(), isJoined, isComplete, -off, margin} >
+		                             std::tuple {keptStarts, keptJoined, keptComplete, -keptOff, keptMargin})
 		{
 			otherTries += kept.has_value() ? keptMilliseconds : 0.0;
 			kept = std::move(finished);
+			keptTowns = towns;
+			keptFitting = fitting;
 			keptMilliseconds = milliseconds;
 			keptStarts = starts.size();
 			keptJoined = isJoined;
+			keptComplete = isComplete;
 			keptOff = off;
 			keptMargin = margin;
 		}
@@ -2800,100 +2905,127 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			otherTries += milliseconds;
 		}
 	};
-	for (const auto& arrangement : arrangements)
-	{
-		// The first tries always run. The later tries run only while no land has all the starts, joined and inside the
-		// ranges.
-		if (tried.size() == mostTries ||
-		    (tried.size() >= tries && kept.has_value() && keptStarts == playerCount && keptJoined && keptOff == 0.0f))
+	// Makes the land for each arrangement of the list in turn. The first tries always run. The later tries run only while
+	// no land has all the starts, joined, with complete towns and inside the ranges.
+	const auto tryArrangements = [&](const std::vector<players::Arrangement>& arrangements, bool offPartTowns) {
+		const size_t triedBefore = tried.size();
+		for (const auto& arrangement : arrangements)
 		{
-			break;
+			const size_t triesNow = tried.size() - triedBefore;
+			if (triesNow == mostTries || (triesNow >= tries && kept.has_value() && keptStarts == playerCount && keptJoined &&
+			                              keptComplete && keptOff == 0.0f))
+			{
+				break;
+			}
+			const auto tryBegin = std::chrono::steady_clock::now();
+			auto tryHeights = heights;
+			auto tryLand = land;
+			StageClock tryClock(tryLand.times);
+			const auto first = arrangement.starts.front();
+			tryLand.start.x = first.x;
+			tryLand.start.z = first.z;
+			FlattenStartArea(tryHeights, tryLand.start, startSettings, riverCorners.values);
+			// The second search sees the flat ground and the dry circles of all the starts of the arrangement, because they
+			// can lower or drain a lake near a start. Player one keeps its place.
+			std::vector<lakes::Keep> dry;
+			std::vector<lakes::Keep> flat;
+			std::vector<std::pair<StartArea, size_t>> flatten;
+			addStart(dry, flat, first, arrangement.towns[0]);
+			for (size_t i = 1; i < arrangement.starts.size(); ++i)
+			{
+				addStart(dry, flat, arrangement.starts[i], arrangement.towns[i]);
+				flatten.emplace_back(
+				    StartArea {.x = arrangement.starts[i].x, .z = arrangement.starts[i].z, .radius = startSettings.flatRadius},
+				    i);
+			}
+			const auto view = foresee(tryHeights, flatten, dry, flat);
+			// The parts of the land come from the land after the limit of the cliff faces, as for the join test. Without the
+			// limit, the edge of the flat ground of player one is a cliff. Then no other start is on the part of player one,
+			// and the second search finds no place for the other starts.
+			const auto parts = paths::Parts(
+			    {.heights = view.heights, .curve = land.heightCurve, .water = PathSea(view.heights), .rivers = noRivers},
+			    settings.paths);
+			// When the best arrangement came from the search with the share test, the second search also tests the share, on
+			// the land with the flat start of player one
+			std::optional<TempleShareCount> tryCount;
+			if (shareRange.has_value())
+			{
+				tryCount.emplace(tryHeights, land.heightCurve, terrain::k_SeaLevel);
+			}
+			const auto refined =
+			    players::FindArrangements(tryHeights, templeSea, riverDistance, std::span(&first, 1), townOffsets,
+			                              startGround(tryHeights, &parts, &view.lakes, &view.units,
+			                                          tryCount.has_value() ? shareTest(tryHeights, *tryCount) : nullptr),
+			                              settings.players, 1, offPartTowns);
+			// The second search can find no place for a start that the first search found. Then the try keeps the starts of
+			// the first search, and the count of the finished land judges them. The try also keeps the starts of the first
+			// search when a path joins them and no path joins the starts of the second search, and when the second search
+			// puts more towns off the part of player one.
+			const bool refinedAll = !refined.empty() && refined.front().starts.size() >= arrangement.starts.size() &&
+			                        refined.front().townsOffPart <= arrangement.townsOffPart &&
+			                        (joined(refined.front()) || !joined(arrangement));
+			const auto& starts = refinedAll ? refined.front().starts : arrangement.starts;
+			const auto& towns = refinedAll ? refined.front().towns : arrangement.towns;
+			const uint32_t fitting = refinedAll ? refined.front().fittingTowns : arrangement.fittingTowns;
+			// Two arrangements can give the same starts after the second search
+			if (std::ranges::any_of(tried, [&](const auto& other) { return sameStarts(starts, other); }))
+			{
+				continue;
+			}
+			tried.push_back(starts);
+			offer(starts, towns, fitting, std::move(tryLand), std::move(tryHeights), tryClock, "start second search", tryBegin);
 		}
-		const auto tryBegin = std::chrono::steady_clock::now();
-		auto tryHeights = heights;
-		auto tryLand = land;
-		StageClock tryClock(tryLand.times);
-		const auto first = arrangement.starts.front();
-		tryLand.start.x = first.x;
-		tryLand.start.z = first.z;
-		FlattenStartArea(tryHeights, tryLand.start, startSettings, riverCorners.values);
-		// The second search sees the flat ground and the dry circles of all the starts of the arrangement, because they
-		// can lower or drain a lake near a start. Player one keeps its place.
-		std::vector<lakes::Keep> dry;
-		std::vector<lakes::Keep> flat;
-		std::vector<std::pair<StartArea, size_t>> flatten;
-		addStart(dry, flat, first, townOffsets[0]);
-		for (size_t i = 1; i < arrangement.starts.size(); ++i)
-		{
-			addStart(dry, flat, arrangement.starts[i], townOffsets[i]);
-			flatten.emplace_back(
-			    StartArea {.x = arrangement.starts[i].x, .z = arrangement.starts[i].z, .radius = startSettings.flatRadius}, i);
-		}
-		const auto view = foresee(tryHeights, flatten, dry, flat);
-		// The parts of the land come from the land after the limit of the cliff faces, as for the join test. Without the
-		// limit, the edge of the flat ground of player one is a cliff. Then no other start is on the part of player one,
-		// and the second search finds no place for the other starts.
-		const auto parts = paths::Parts(
-		    {.heights = view.heights, .curve = land.heightCurve, .water = PathSea(view.heights), .rivers = noRivers},
-		    settings.paths);
-		// When the best arrangement came from the search with the share test, the second search also tests the share, on
-		// the land with the flat start of player one
-		std::optional<TempleShareCount> tryCount;
-		if (shareRange.has_value())
-		{
-			tryCount.emplace(tryHeights, land.heightCurve, terrain::k_SeaLevel);
-		}
-		const auto refined =
-		    players::FindArrangements(tryHeights, templeSea, riverDistance, std::span(&first, 1), townOffsets,
-		                              startGround(tryHeights, &parts, &view.lakes, &view.units,
-		                                          tryCount.has_value() ? shareTest(tryHeights, *tryCount) : nullptr),
-		                              settings.players, 1);
-		// The second search can find no place for a start that the first search found. Then the try keeps the starts of
-		// the first search, and the count of the finished land judges them.
-		const bool refinedAll = !refined.empty() && refined.front().starts.size() >= arrangement.starts.size();
-		const auto& starts = refinedAll ? refined.front().starts : arrangement.starts;
-		// Two arrangements can give the same starts after the second search
-		if (std::ranges::any_of(tried, [&](const auto& other) { return sameStarts(starts, other); }))
-		{
-			continue;
-		}
-		tried.push_back(starts);
-		offer(starts, std::move(tryLand), std::move(tryHeights), tryClock, "start second search", tryBegin);
-	}
+	};
 	// The stages after the search can move the fairness of a land out of the ranges, also when the search found it inside.
-	// Then the generator moves one start to the place that the finished land shows as the fairest, and makes the rest of
-	// the land again. It keeps the better land.
-	for (uint32_t move = 0;
-	     move < settings.players.mostMoves && kept.has_value() && keptStarts == playerCount && keptJoined && keptOff > 0.0f;
-	     ++move)
+	// They can also take the ground of a town. Then the generator moves one start to the place that the finished land
+	// shows as the fairest, and makes the rest of the land again. It keeps the better land.
+	const auto moveStarts = [&] {
+		for (uint32_t move = 0; move < settings.players.mostMoves && kept.has_value() && keptStarts == playerCount &&
+		                        keptJoined && (keptOff > 0.0f || !keptComplete);
+		     ++move)
+		{
+			std::vector<players::Start> current {{.x = kept->start.x, .z = kept->start.z}};
+			for (const auto& other : kept->otherStarts)
+			{
+				current.push_back({.x = other.x, .z = other.z});
+			}
+			const auto finalView = FinalViewOf(*kept);
+			const auto moves = players::MovesOfOneStart(
+			    heights, templeSea, riverDistance, current, townOffsets, startGround(heights, &firstParts, nullptr, nullptr),
+			    {.water = finalView.water, .rises = finalView.rises, .lakes = finalView.lakes}, settings.players,
+			    k_MovesToCompare, keptTowns, keptFitting);
+			// The best move that the generator did not try, when the finished land shows that it is fairer. When a town of the
+			// kept land is not complete, a move that is as fair can also give a better land.
+			const auto next = std::ranges::find_if(moves, [&](const players::Arrangement& candidate) {
+				return candidate.inReach && (candidate.off < keptOff || (!keptComplete && candidate.off <= keptOff)) &&
+				       std::ranges::none_of(tried, [&](const auto& other) { return sameStarts(candidate.starts, other); });
+			});
+			if (next == moves.end())
+			{
+				break;
+			}
+			const auto tryBegin = std::chrono::steady_clock::now();
+			auto tryHeights = heights;
+			auto tryLand = land;
+			StageClock tryClock(tryLand.times);
+			tryLand.start.x = next->starts.front().x;
+			tryLand.start.z = next->starts.front().z;
+			FlattenStartArea(tryHeights, tryLand.start, startSettings, riverCorners.values);
+			tried.push_back(next->starts);
+			offer(next->starts, next->towns, next->fittingTowns, std::move(tryLand), std::move(tryHeights), tryClock,
+			      "start move", tryBegin);
+		}
+	};
+	tryArrangements(best.arrangements, false);
+	moveStarts();
+	// The search sees the parts of the land before the later stages, which can join a town to the part of player one.
+	// Thus, when no land has joined starts with complete towns, the generator also tries the arrangements with towns off
+	// the part, on the ground of the band that it kept.
+	if (kept.has_value() && keptStarts == playerCount && (!keptJoined || !keptComplete))
 	{
-		std::vector<players::Start> current {{.x = kept->start.x, .z = kept->start.z}};
-		for (const auto& other : kept->otherStarts)
-		{
-			current.push_back({.x = other.x, .z = other.z});
-		}
-		const auto finalView = FinalViewOf(*kept);
-		const auto moves = players::MovesOfOneStart(
-		    heights, templeSea, riverDistance, current, townOffsets, startGround(heights, &firstParts, nullptr, nullptr),
-		    {.water = finalView.water, .rises = finalView.rises, .lakes = finalView.lakes}, settings.players, k_MovesToCompare);
-		// The best move that the generator did not try, when the finished land shows that it is fairer
-		const auto next = std::ranges::find_if(moves, [&](const players::Arrangement& candidate) {
-			return candidate.inReach && candidate.off < keptOff &&
-			       std::ranges::none_of(tried, [&](const auto& other) { return sameStarts(candidate.starts, other); });
-		});
-		if (next == moves.end())
-		{
-			break;
-		}
-		const auto tryBegin = std::chrono::steady_clock::now();
-		auto tryHeights = heights;
-		auto tryLand = land;
-		StageClock tryClock(tryLand.times);
-		tryLand.start.x = next->starts.front().x;
-		tryLand.start.z = next->starts.front().z;
-		FlattenStartArea(tryHeights, tryLand.start, startSettings, riverCorners.values);
-		tried.push_back(next->starts);
-		offer(next->starts, std::move(tryLand), std::move(tryHeights), tryClock, "start move", tryBegin);
+		rankedAreas = rankBand();
+		tryArrangements(rankSearch(true).arrangements, true);
+		moveStarts();
 	}
 	if (!kept.has_value())
 	{

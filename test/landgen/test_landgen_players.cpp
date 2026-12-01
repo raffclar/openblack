@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <initializer_list>
 #include <iterator>
 #include <limits>
@@ -19,10 +20,12 @@
 #include <set>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <landgen/Generator.h>
+#include <landgen/LandHash.h>
 #include <landgen/Paths.h>
 #include <landgen/Players.h>
 #include <landgen/Settlement.h>
@@ -996,6 +999,76 @@ TEST(LandgenPlayers, TheArrangementsToTryAreFarApart)
 	}
 }
 
+TEST(LandgenPlayers, EachArrangementGivesTheTownOfEachStart)
+{
+	// Without the places of the towns, the town of each start is at its first place, and the towns keep their distance
+	const FakeLand land;
+	const std::array firsts {players::Start {.x = 40.0f, .z = 128.0f}};
+	const auto settings = WithPlayers(3);
+	const auto arrangements =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, k_Ground, settings, 3);
+	ASSERT_FALSE(arrangements.empty());
+	for (const auto& arrangement : arrangements)
+	{
+		ASSERT_EQ(arrangement.towns.size(), arrangement.starts.size());
+		for (size_t i = 0; i < arrangement.starts.size(); ++i)
+		{
+			EXPECT_FLOAT_EQ(arrangement.towns[i].x, arrangement.starts[i].x + k_Offsets.at(i).x);
+			EXPECT_FLOAT_EQ(arrangement.towns[i].z, arrangement.starts[i].z + k_Offsets.at(i).z);
+			for (size_t j = 0; j < i; ++j)
+			{
+				EXPECT_GE(
+				    Distance(arrangement.towns[i].x, arrangement.towns[i].z, arrangement.towns[j].x, arrangement.towns[j].z) *
+				        k_MetresPerCorner,
+				    settings.nearestRival);
+			}
+		}
+	}
+}
+
+TEST(LandgenPlayers, NoTownOfAnArrangementStandsInTheWater)
+{
+	// Only a strip of the land from x = 128 to x = 152 meets the rules of a start. The ground from x = 144 to the east is
+	// water for the paths (part 0). The town of a start is 5 corners east or west of it, and no place passes the test of
+	// the ground. Thus a town takes the west place on the part, or the search does not keep the start.
+	FakeLand land;
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			if (x < 128 || x > 152)
+			{
+				land.heights.At(x, z) = 90.0f;
+			}
+		}
+	}
+	Grid<uint32_t> parts(k_Side, 1);
+	for (int x = 144; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			parts.At(x, z) = 0;
+		}
+	}
+	const std::array<players::Start, 2> places {{{.x = 5.0f, .z = 0.0f}, {.x = -5.0f, .z = 0.0f}}};
+	const std::function<bool(players::Start, float)> noFit = [](players::Start, float) { return false; };
+	auto ground = k_Ground;
+	ground.parts = &parts;
+	ground.townPlaces = places;
+	ground.townFits = &noFit;
+	const std::array firsts {players::Start {.x = 140.0f, .z = 40.0f}};
+	const auto arrangements =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, WithPlayers(2), 8);
+	ASSERT_FALSE(arrangements.empty());
+	for (const auto& arrangement : arrangements)
+	{
+		for (const auto& town : arrangement.towns)
+		{
+			EXPECT_NE(parts.At(static_cast<int>(town.x), static_cast<int>(town.z)), 0u) << town.x << "," << town.z;
+		}
+	}
+}
+
 namespace
 {
 /// A flat dry land with three places for a start: A, B and C. On the finished land, a large lake is near B and a
@@ -1650,4 +1723,73 @@ TEST(LandgenPlayers, EachTownOfAPlayerHasAllTheBuildingsOfItsSkirmishTown)
 		}
 	}
 	EXPECT_GT(townsNearWater, 0u);
+}
+
+// Each skirmish land has a start for each player. The small lands of the hash test have little dry land on the part of
+// player one, but each of them gets all the starts that it asks for.
+TEST(LandgenPlayers, EachSmallHashLandGetsAStartForEachPlayer)
+{
+	constexpr uint64_t k_LastSeed = 8;
+	for (uint64_t seed = 1; seed <= k_LastSeed; ++seed)
+	{
+		for (uint32_t count = 2; count <= players::k_MostPlayers; ++count)
+		{
+			const auto land = Generate(SmallHashSettings(seed, count));
+			EXPECT_EQ(land.otherStarts.size(), count - 1) << "seed " << seed << ", " << count << " players";
+			EXPECT_EQ(land.otherPlayers.size(), count - 1) << "seed " << seed << ", " << count << " players";
+		}
+	}
+}
+
+// Each town of a player on the full lands for four players has the buildings, the people and the fields of its skirmish
+// town, and the paths join the starts. The full lands take too long in a build with no optimisation, so the test runs
+// only in an optimised build. Four lands at a time get their own threads, because the generator has no shared state.
+TEST(LandgenPlayers, EachPlayerTownOfTheFullLandsForFourPlayersIsComplete)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	constexpr uint64_t k_LastSeed = 40;
+	constexpr uint32_t k_Players = 4;
+	constexpr size_t k_Threads = 4;
+	std::vector<std::string> differences(k_LastSeed);
+	std::atomic<uint64_t> next {1};
+	{
+		std::vector<std::jthread> threads;
+		for (size_t thread = 0; thread < k_Threads; ++thread)
+		{
+			threads.emplace_back([&] {
+				for (uint64_t seed = next++; seed <= k_LastSeed; seed = next++)
+				{
+					Settings settings;
+					settings.seed = seed;
+					settings.players.count = k_Players;
+					const auto land = Generate(settings);
+					auto& text = differences[seed - 1];
+					if (land.otherPlayers.size() != k_Players - 1)
+					{
+						text += "players " + std::to_string(land.otherPlayers.size() + 1) + "; ";
+					}
+					if (!PathsJoinThePlayers(land))
+					{
+						text += "the paths do not join the starts; ";
+					}
+					for (size_t player = 0; player <= land.otherPlayers.size(); ++player)
+					{
+						const auto& plan = player == 0 ? land.settlement : land.otherPlayers[player - 1];
+						const auto town = DifferencesOf(plan, settlement::SkirmishTown(land.otherPlayers.size() + 1, player));
+						if (!town.empty())
+						{
+							text += "player " + std::to_string(player + 1) + ": " + town;
+						}
+					}
+				}
+			});
+		}
+	}
+	for (uint64_t seed = 1; seed <= k_LastSeed; ++seed)
+	{
+		EXPECT_EQ(differences[seed - 1], "") << "seed " << seed;
+	}
+#endif
 }
