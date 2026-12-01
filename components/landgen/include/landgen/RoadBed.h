@@ -139,7 +139,8 @@ struct Bed
 /// The corners where the change to the land makes a basin that the land did not have. A basin is a group of corners
 /// under the height where its water spills out to the edge of the map, along the axes. A new basin holds water where the
 /// land held none, where a cut lowered the land, or higher than before. For each new basin, the corners are:
-/// - the corners that a fill lifts on the way that the water took out of the basin before the change;
+/// - the corners that a fill lifts above the old water of the basin, on the way that the water took out of the basin
+///   before the change. A fill lower than the old water does not hold the water back;
 /// - with no such corner, the corners of the basin that a cut lowers.
 /// A bed that keeps these corners at the land holds no water, as a footpath of the game does not change the land. The
 /// values are in metres.
