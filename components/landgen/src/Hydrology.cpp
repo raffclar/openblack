@@ -417,7 +417,9 @@ namespace
 {
 /// Cuts the bed of each river and slopes its banks. A deep cut goes the depth of the water below the ground, and all
 /// the banks slope up from the bed. A cut that is not deep only lowers each corner of the bed to the lowest bed higher
-/// up, and only the banks of the lowered corners slope up from the bed.
+/// up, and only the banks of the lowered corners slope up from the bed. A bank does not lower a corner of another
+/// river, because each river cuts its own bed: thus a river that flows near the source of another river does not cut
+/// that source down.
 void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow, const RiverSettings& settings,
              bool deep)
 {
@@ -432,6 +434,14 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 	std::vector<float> depths;
 	std::vector<uint8_t> lowered;
 	std::vector<Bank> banks;
+	Grid<uint8_t> onRiver(heights.side, 0);
+	for (const auto& river : rivers)
+	{
+		for (const auto corner : river.corners)
+		{
+			onRiver.values[corner] = 1;
+		}
+	}
 	for (const auto& river : rivers)
 	{
 		if (river.corners.empty())
@@ -500,8 +510,15 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 				continue;
 			}
 			const auto& bank = banks[i];
+			if (bank.distance > 0.0f && onRiver.values[bank.corner] != 0)
+			{
+				continue;
+			}
+			// A bank slopes up from the lowest bed or higher. The last corner of a stream is in the water, and its bed is
+			// below the sea. Thus its banks do not cut the coast down into the sea.
+			const float from = bank.distance > 0.0f ? std::max(beds[bank.bed], settings.lowestBed) : beds[bank.bed];
 			auto& height = heights.values[bank.corner];
-			height = std::min(height, beds[bank.bed] + (bank.distance * depths[bank.bed] * 0.7f));
+			height = std::min(height, from + (bank.distance * depths[bank.bed] * 0.7f));
 		}
 	}
 }

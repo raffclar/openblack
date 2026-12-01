@@ -1594,9 +1594,15 @@ Pass FindPass(const Grid<float>& heights, const WaterBodies& bodies, uint32_t id
 		float height;
 		uint32_t length;
 		size_t corner;
+		// The lower height first, then the shorter way, then the lower corner, so that the order is the same on every
+		// platform
 		bool operator>(const Reach& other) const
 		{
-			return height != other.height ? height > other.height : length > other.length;
+			if (height != other.height)
+			{
+				return height > other.height;
+			}
+			return length != other.length ? length > other.length : corner > other.corner;
 		}
 	};
 	constexpr auto k_None = std::numeric_limits<size_t>::max();

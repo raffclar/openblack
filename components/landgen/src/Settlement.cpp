@@ -731,6 +731,20 @@ StartDraw DrawStart(Random& random, float startX, float startZ, const Settings& 
 			}
 		}
 	}
+	// When no town ground holds the town, the town still stays on the map
+	if (!townGrounds.empty())
+	{
+		for (size_t turn = 0; turn < k_Axes.size(); ++turn)
+		{
+			const auto& along = k_Axes.at((first + turn) % k_Axes.size());
+			const auto x = static_cast<int>(std::lround(startX + (along.x * distance)));
+			const auto z = static_cast<int>(std::lround(startZ + (along.z * distance)));
+			if (townGrounds.front().Contains(x, z))
+			{
+				return {.tribe = tribe, .along = along};
+			}
+		}
+	}
 	return {.tribe = tribe, .along = k_Axes.at(first)};
 }
 
