@@ -202,23 +202,8 @@ IslandPoint OnIsland(const terrain::Outline* island, size_t index, float u, floa
 constexpr int k_CoveSteps = 12;
 constexpr int k_CoveHalvings = 8;
 
-/// The parts of the first height of a corner that do not change with the depth of the bays
-struct OutlineCorner
-{
-	/// The land value of the outline before the bays, above 0 on the land
-	float land;
-	/// The cut of the bays at the depth of 1, 0 or less
-	float cove;
-	/// From 0 at the edge of the map to 1 inside the sea margin
-	float edge;
-	/// The noise of the hills, from -1 to 1
-	float hill;
-	/// The height of the mountain ranges as a part of the mountain height
-	float mountain;
-};
-
 /// The first height of a corner with bays of a depth
-float HeightOf(const OutlineCorner& corner, float depth, const terrain::BaseSettings& settings)
+float HeightOf(const terrain::BaseShape::Corner& corner, float depth, const terrain::BaseSettings& settings)
 {
 	float land = corner.land + (depth * corner.cove);
 	land = -0.3f + ((land + 0.3f) * corner.edge);
@@ -239,7 +224,16 @@ float HeightOf(const OutlineCorner& corner, float depth, const terrain::BaseSett
 
 Grid<float> terrain::BaseHeights(int side, uint64_t seed, const BaseSettings& settings)
 {
-	Random random(StageSeed(seed, Stage::BaseShape));
+	return BaseShape(side, seed, settings).Heights(settings);
+}
+
+terrain::BaseShape::BaseShape(int side, uint64_t seed, const BaseSettings& settings)
+    : _side(side)
+    , _seed(seed)
+    , _random(StageSeed(seed, Stage::BaseShape))
+    , _dry(side, 0)
+{
+	auto& random = _random;
 	std::vector<Range> ranges;
 	ranges.reserve(settings.ranges);
 	for (int i = 0; i < settings.ranges; ++i)
@@ -265,7 +259,8 @@ Grid<float> terrain::BaseHeights(int side, uint64_t seed, const BaseSettings& se
 	const auto last = static_cast<float>(side - 1);
 	const float margin = static_cast<float>(std::max(settings.seaMargin, 1));
 	const auto count = static_cast<size_t>(side) * static_cast<size_t>(side);
-	std::vector<OutlineCorner> corners(count);
+	auto& corners = _corners;
+	corners.resize(count);
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -304,20 +299,41 @@ Grid<float> terrain::BaseHeights(int side, uint64_t seed, const BaseSettings& se
 			};
 		}
 	}
+}
+
+float terrain::BaseShape::CoastAt(float depth, const BaseSettings& settings)
+{
+	const auto known = std::ranges::find(_coasts, depth, &std::pair<float, float>::first);
+	if (known != _coasts.end())
+	{
+		return known->second;
+	}
+	for (size_t i = 0; i < _corners.size(); ++i)
+	{
+		_dry.values[i] = HeightOf(_corners[i], depth, settings) > k_SeaLevel ? 1 : 0;
+	}
+	const size_t mainPieces = std::max<size_t>(settings.islands.size(), 1);
+	const float coast = CoastOf(_dry, mainPieces, settings.smallestPiece).kmPerKm2;
+	_coasts.emplace_back(depth, coast);
+	return coast;
+}
+
+Grid<float> terrain::BaseShape::Heights(const BaseSettings& settings)
+{
+	const int side = _side;
+	const auto seed = _seed;
+	const auto& corners = _corners;
+	const auto count = corners.size();
+	const auto last = static_cast<float>(side - 1);
+	// The hollows take the random numbers after the mountain ranges for each outline coast
+	auto random = _random;
+	const auto outlineSeed = StageSeed(seed, Stage::Outline);
 
 	// The bays take the most shallow cut that gives the outline its coast length. The steps find the first cut that is
 	// long enough, and the halves of the step find the cut in that step. If no cut gives the length, the outline takes
 	// the cut with the longest coast.
 	const float wanted = settings.outlineCoast.value_or(WantedCoast(seed, settings));
-	const size_t mainPieces = std::max<size_t>(settings.islands.size(), 1);
-	Grid<uint8_t> dry(side, 0);
-	const auto coastAt = [&](float depth) {
-		for (size_t i = 0; i < count; ++i)
-		{
-			dry.values[i] = HeightOf(corners[i], depth, settings) > k_SeaLevel ? 1 : 0;
-		}
-		return CoastOf(dry, mainPieces, settings.smallestPiece).kmPerKm2;
-	};
+	const auto coastAt = [this, &settings](float depth) { return CoastAt(depth, settings); };
 	const float step = settings.deepestCove / static_cast<float>(k_CoveSteps);
 	float depth = 0.0f;
 	float longest = -1.0f;
@@ -384,7 +400,7 @@ Grid<float> terrain::BaseHeights(int side, uint64_t seed, const BaseSettings& se
 				const float dx = static_cast<float>(x) - cx;
 				const float dz = static_cast<float>(z) - cz;
 				// The noise bends the shore of the hollow, so that it is not round
-				const float bend = 0.75f + (0.5f * noise::Fractal(seeds.outline, static_cast<float>(x) / last * 24.0f,
+				const float bend = 0.75f + (0.5f * noise::Fractal(outlineSeed, static_cast<float>(x) / last * 24.0f,
 				                                                  static_cast<float>(z) / last * 24.0f, 2));
 				const float edge = noise::SmoothStep(0.45f, 1.0f, std::sqrt((dx * dx) + (dz * dz)) / (radius * bend));
 				auto& height = heights.At(x, z);
@@ -495,6 +511,12 @@ void terrain::ErodeHydraulic(Grid<float>& heights, uint64_t seed, const Hydrauli
 	}
 	const float sea = k_SeaLevel * settings.heightScale;
 	const auto brush = MakeBrush(settings.radius);
+	// The sum of the weights of the brush, in the same order as the sum for a brush at the edge of the map
+	float wholeBrush = 0.0f;
+	for (const auto& point : brush)
+	{
+		wholeBrush += point.weight;
+	}
 	const auto limit = static_cast<float>(heights.side - 1);
 
 	Random random(StageSeed(seed, Stage::HydraulicErosion));
@@ -553,19 +575,31 @@ void terrain::ErodeHydraulic(Grid<float>& heights, uint64_t seed, const Hydrauli
 			else
 			{
 				const float amount = std::min((capacity - sediment) * settings.erosion, -fall);
-				float total = 0.0f;
-				for (const auto& point : brush)
+				if (ix >= settings.radius && iz >= settings.radius && ix < scaled.side - settings.radius &&
+				    iz < scaled.side - settings.radius)
 				{
-					if (scaled.Contains(ix + point.dx, iz + point.dz))
+					// The whole brush is on the map
+					for (const auto& point : brush)
 					{
-						total += point.weight;
+						scaled.At(ix + point.dx, iz + point.dz) -= amount * point.weight / wholeBrush;
 					}
 				}
-				for (const auto& point : brush)
+				else
 				{
-					if (scaled.Contains(ix + point.dx, iz + point.dz))
+					float total = 0.0f;
+					for (const auto& point : brush)
 					{
-						scaled.At(ix + point.dx, iz + point.dz) -= amount * point.weight / total;
+						if (scaled.Contains(ix + point.dx, iz + point.dz))
+						{
+							total += point.weight;
+						}
+					}
+					for (const auto& point : brush)
+					{
+						if (scaled.Contains(ix + point.dx, iz + point.dz))
+						{
+							scaled.At(ix + point.dx, iz + point.dz) -= amount * point.weight / total;
+						}
 					}
 				}
 				sediment += amount;
@@ -637,8 +671,11 @@ std::vector<float> terrain::TerraceLevels(uint64_t seed, const TerraceSettings& 
 }
 
 Grid<uint8_t> terrain::TerraceSteps(const Grid<float>& heights, std::span<const float> levels, uint64_t seed,
-                                    const TerraceSettings& settings, std::span<const float> highestEdge)
+                                    const TerraceSettings& settings, std::span<const float> highestEdge, CornerCache* edgeNoise)
 {
+	CornerCache ownNoise;
+	auto& edges = edgeNoise != nullptr ? *edgeNoise : ownNoise;
+	edges.Fit(heights.values.size());
 	const int side = heights.side;
 	const float last = static_cast<float>(std::max(side - 1, 1));
 	const auto edgeSeed = StageSeed(seed, Stage::TerraceEdge);
@@ -655,21 +692,24 @@ Grid<uint8_t> terrain::TerraceSteps(const Grid<float>& heights, std::span<const 
 			{
 				continue;
 			}
-			// The warp bends the edges, and the ridged noise makes long ridges and gorges rather than round hills
-			const float u0 = static_cast<float>(x) / last * settings.edgeFrequency;
-			const float v0 = static_cast<float>(z) / last * settings.edgeFrequency;
-			const float u = u0 + (settings.edgeWarp * noise::Fractal(warpSeed, u0 * 0.5f, v0 * 0.5f, 3));
-			const float v = v0 + (settings.edgeWarp * noise::Fractal(warpSeed, (u0 * 0.5f) + 7.3f, (v0 * 0.5f) + 2.9f, 3));
-			const float ridged = (2.0f * noise::Ridged(ridgeSeed, u, v, 4)) - 1.0f;
-			const float shape =
-			    ((1.0f - settings.edgeRidge) * noise::Fractal(edgeSeed, u, v, 4)) + (settings.edgeRidge * ridged);
-			// Some parts of the land are calm, with wide terraces, and other parts are rough, with many cliffs
-			const float rough =
-			    noise::SmoothStep(-0.35f, 0.35f,
-			                      noise::Fractal(roughSeed, u0 * settings.roughFrequency / settings.edgeFrequency,
-			                                     v0 * settings.roughFrequency / settings.edgeFrequency, 2));
-			const float amount = settings.calmNoise + ((settings.edgeNoise - settings.calmNoise) * rough);
-			float moved = height + (amount * shape);
+			const float shift = edges.Get(heights.Index(x, z), [&] {
+				// The warp bends the edges, and the ridged noise makes long ridges and gorges rather than round hills
+				const float u0 = static_cast<float>(x) / last * settings.edgeFrequency;
+				const float v0 = static_cast<float>(z) / last * settings.edgeFrequency;
+				const float u = u0 + (settings.edgeWarp * noise::Fractal(warpSeed, u0 * 0.5f, v0 * 0.5f, 3));
+				const float v = v0 + (settings.edgeWarp * noise::Fractal(warpSeed, (u0 * 0.5f) + 7.3f, (v0 * 0.5f) + 2.9f, 3));
+				const float ridged = (2.0f * noise::Ridged(ridgeSeed, u, v, 4)) - 1.0f;
+				const float shape =
+				    ((1.0f - settings.edgeRidge) * noise::Fractal(edgeSeed, u, v, 4)) + (settings.edgeRidge * ridged);
+				// Some parts of the land are calm, with wide terraces, and other parts are rough, with many cliffs
+				const float rough =
+				    noise::SmoothStep(-0.35f, 0.35f,
+				                      noise::Fractal(roughSeed, u0 * settings.roughFrequency / settings.edgeFrequency,
+				                                     v0 * settings.roughFrequency / settings.edgeFrequency, 2));
+				const float amount = settings.calmNoise + ((settings.edgeNoise - settings.calmNoise) * rough);
+				return amount * shape;
+			});
+			float moved = height + shift;
 			if (!highestEdge.empty())
 			{
 				moved = std::min(moved, highestEdge[steps.Index(x, z)]);
@@ -796,7 +836,7 @@ Grid<uint8_t> terrain::TerraceSteps(const Grid<float>& heights, std::span<const 
 }
 
 Grid<uint8_t> terrain::Terrace(Grid<float>& heights, uint64_t seed, const TerraceSettings& settings,
-                               std::span<const float> highestEdge)
+                               std::span<const float> highestEdge, TerraceNoise* cache)
 {
 	const int side = heights.side;
 	Grid<uint8_t> cliffs(side, 0);
@@ -805,7 +845,10 @@ Grid<uint8_t> terrain::Terrace(Grid<float>& heights, uint64_t seed, const Terrac
 	{
 		return cliffs;
 	}
-	const auto steps = TerraceSteps(heights, levels, seed, settings, highestEdge);
+	TerraceNoise ownNoise;
+	auto& kept = cache != nullptr ? *cache : ownNoise;
+	kept.cliffRises.Fit(heights.values.size());
+	const auto steps = TerraceSteps(heights, levels, seed, settings, highestEdge, &kept.edges);
 	const float last = static_cast<float>(std::max(side - 1, 1));
 	const auto widthSeed = StageSeed(seed, Stage::TerraceWidth);
 
@@ -864,11 +907,12 @@ Grid<uint8_t> terrain::Terrace(Grid<float>& heights, uint64_t seed, const Terrac
 				{
 					continue;
 				}
-				const float u = static_cast<float>(x) / last * settings.cliffFrequency;
-				const float v = static_cast<float>(z) / last * settings.cliffFrequency;
-				const float steepness =
-				    settings.cliffRiseLow + ((settings.cliffRiseHigh - settings.cliffRiseLow) *
-				                             noise::SmoothStep(-0.5f, 0.5f, noise::Fractal(widthSeed, u, v, 2)));
+				const float steepness = kept.cliffRises.Get(index, [&] {
+					const float u = static_cast<float>(x) / last * settings.cliffFrequency;
+					const float v = static_cast<float>(z) / last * settings.cliffFrequency;
+					return settings.cliffRiseLow + ((settings.cliffRiseHigh - settings.cliffRiseLow) *
+					                                noise::SmoothStep(-0.5f, 0.5f, noise::Fractal(widthSeed, u, v, 2)));
+				});
 				// The face of the cliff goes down from the edge at the same angle, and stops at the terrace below
 				const float face = edge - (steepness * (distance.values[index] - 0.5f));
 				auto& height = terraced.values[index];
@@ -1230,8 +1274,12 @@ void FillPits(Grid<float>& heights, std::span<const uint8_t> mask)
 }
 } // namespace
 
-void terrain::RollGround(Grid<float>& heights, uint64_t seed, const RollSettings& settings)
+void terrain::RollGround(Grid<float>& heights, uint64_t seed, const RollSettings& settings, RollNoise* cache)
 {
+	RollNoise ownNoise;
+	auto& kept = cache != nullptr ? *cache : ownNoise;
+	kept.amounts.Fit(heights.values.size());
+	kept.shapes.Fit(heights.values.size());
 	const int side = heights.side;
 	const float last = static_cast<float>(std::max(side - 1, 1));
 	Grid<uint8_t> sea(side, 0);
@@ -1257,15 +1305,19 @@ void terrain::RollGround(Grid<float>& heights, uint64_t seed, const RollSettings
 			}
 			const float u = static_cast<float>(x) / last;
 			const float v = static_cast<float>(z) / last;
-			const float part = noise::Fractal(partSeed, u * settings.partFrequency, v * settings.partFrequency, 2);
-			const float calmEdge = (settings.calmShare * 2.0f) - 1.0f;
-			const float rough = noise::SmoothStep(calmEdge * 0.5f - 0.1f, calmEdge * 0.5f + 0.1f, part);
-			const float amount = settings.calmAmount + ((settings.roughAmount - settings.calmAmount) * rough);
+			const float amount = kept.amounts.Get(index, [&] {
+				const float part = noise::Fractal(partSeed, u * settings.partFrequency, v * settings.partFrequency, 2);
+				const float calmEdge = (settings.calmShare * 2.0f) - 1.0f;
+				const float rough = noise::SmoothStep(calmEdge * 0.5f - 0.1f, calmEdge * 0.5f + 0.1f, part);
+				return settings.calmAmount + ((settings.roughAmount - settings.calmAmount) * rough);
+			});
 			const float high = 1.0f - noise::SmoothStep(settings.highStart, settings.highEnd, height);
-			const float fu = u * settings.frequency;
-			const float fv = v * settings.frequency;
-			const float shape = ((1.0f - settings.ridge) * noise::Fractal(rollSeed, fu, fv, settings.octaves)) +
-			                    (settings.ridge * ((2.0f * noise::Ridged(ridgeSeed, fu, fv, settings.octaves)) - 1.0f));
+			const float shape = kept.shapes.Get(index, [&] {
+				const float fu = u * settings.frequency;
+				const float fv = v * settings.frequency;
+				return ((1.0f - settings.ridge) * noise::Fractal(rollSeed, fu, fv, settings.octaves)) +
+				       (settings.ridge * ((2.0f * noise::Ridged(ridgeSeed, fu, fv, settings.octaves)) - 1.0f));
+			});
 			const float keep = shape > 0.0f ? high : high + ((1.0f - high) * settings.highFall);
 			float change = amount * keep * fade * shape;
 			if (settings.stepRise > 0.0f && settings.stepFace > 0.0f && settings.stepFace < 1.0f)
@@ -1542,9 +1594,15 @@ Pass FindPass(const Grid<float>& heights, const WaterBodies& bodies, uint32_t id
 		float height;
 		uint32_t length;
 		size_t corner;
+		// The lower height first, then the shorter way, then the lower corner, so that the order is the same on every
+		// platform
 		bool operator>(const Reach& other) const
 		{
-			return height != other.height ? height > other.height : length > other.length;
+			if (height != other.height)
+			{
+				return height > other.height;
+			}
+			return length != other.length ? length > other.length : corner > other.corner;
 		}
 	};
 	constexpr auto k_None = std::numeric_limits<size_t>::max();

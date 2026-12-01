@@ -16,6 +16,7 @@
 #include <cstdint>
 
 #include <array>
+#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -25,6 +26,7 @@
 #include <entt/signal/sigh.hpp>
 #include <glm/vec2.hpp>
 
+#include "Common/WorkerPool.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "Scenery/ObjectDrawList.h"
 #include "Visual/LandDetail.h"
@@ -110,6 +112,12 @@ private:
 	std::optional<object_draw_list::View> _view;
 	std::vector<LandBlock> _blocks;
 	object_draw_list::BlockViewMemo _blockViews;
+	/// The blocks in view in this frame, by their place in _blocks, and whether each shows triangles. The lists keep their
+	/// memory for the next frames.
+	std::vector<size_t> _inViewBlocks;
+	std::vector<uint8_t> _inViewShows;
+	/// The threads that share the triangle tests of the blocks in view. The pool starts at the first frame with many blocks.
+	std::unique_ptr<WorkerPool> _workers;
 	object_draw_list::RebuildRequests _requests;
 	std::optional<uint32_t> _madeAt;
 	/// The range and the most objects of the list, which the player's "maximum detail" option changes

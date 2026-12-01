@@ -144,4 +144,19 @@ struct Bed
 /// A bed that keeps these corners at the land holds no water, as a footpath of the game does not change the land. The
 /// values are in metres.
 [[nodiscard]] std::vector<size_t> Dams(const Grid<float>& before, const Grid<float>& after);
+
+/// The heights with each basin filled to the height where its water spills out to the edge of the map, along the axes,
+/// and for each corner the corner next to it on the way of the water out to the edge (-1 at the edge)
+struct Spill
+{
+	Grid<float> level;
+	std::vector<int32_t> out;
+};
+
+/// The basins of the heights and the way of the water out of each corner, in metres
+[[nodiscard]] Spill SpillOf(const Grid<float>& heights);
+
+/// The dams as Dams gives them, with the spill of the land before the change. A caller that compares more than one
+/// change with the same land thus finds the spill of that land one time only.
+[[nodiscard]] std::vector<size_t> Dams(const Grid<float>& before, const Spill& old, const Grid<float>& after);
 } // namespace openblack::landgen::roads

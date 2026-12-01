@@ -719,6 +719,8 @@ TEST(LandgenRoadBed, AFillAcrossAValleyKeepsTheWayOfTheWaterOpen)
 	}
 	const auto dams = roads::Dams(before, after);
 	ASSERT_FALSE(dams.empty());
+	// The spill of the land before the change, found one time, gives the same corners
+	EXPECT_EQ(roads::Dams(before, roads::SpillOf(before), after), dams);
 	// The corners are on the fill, and the floor of the valley is one of them
 	EXPECT_TRUE(std::ranges::all_of(dams, [&](size_t corner) { return before.XOf(corner) == 20; }));
 	EXPECT_TRUE(std::ranges::any_of(dams, [&](size_t corner) { return before.ZOf(corner) == 24; }));

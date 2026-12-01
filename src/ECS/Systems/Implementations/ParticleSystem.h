@@ -13,12 +13,15 @@
 
 #include <functional>
 #include <map>
+#include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <entt/core/fwd.hpp>
 
+#include "Common/WorkerPool.h"
 #include "ECS/Systems/ParticleSystemInterface.h"
 #include "Particles/ParticleEffect.h"
 
@@ -51,6 +54,7 @@ public:
 	void CollectEffectDrawFrame(EffectId id, float turnFraction, particles::draw::Frame& frame) const override;
 	std::optional<uint32_t> CollectEffectSymbols(EffectId id, float turnFraction, particles::draw::SymbolLayout& symbols,
 	                                             particles::draw::Frame& frame) const override;
+	void WalkAhead(std::span<const EffectId> ids, float turnFraction) const override;
 	[[nodiscard]] DrawStats GetDrawStats() const override { return _drawStats; }
 
 private:
@@ -63,6 +67,10 @@ private:
 	              const particles::draw::Sources& sources) const;
 	/// Walks what a running effect draws into the walk of the system, moved by its offset and by the live hand
 	void WalkDrawn(const DrawnEffect& drawn, float turnFraction) const;
+	/// Walks what a running effect draws into a walk, moved by its offset and by the live hand. It reads only the effect.
+	static void WalkInto(const DrawnEffect& drawn, float turnFraction, particles::Effect::DrawWalk& walk);
+	/// Walks each effect into the kept walk at its index. The worker threads share the walks when there are many.
+	void WalkAll(std::span<const DrawnEffect> drawn, float turnFraction) const;
 	/// Finds the sheets of the names that the rules added since the last frame
 	void ResolveTextures(const ParticleRuleSystemInterface& rules) const;
 	/// The sheets of light of the land, each in its place among the things that blend
@@ -84,6 +92,17 @@ private:
 	/// The place of each running effect in the list of the effects, by its number. The list stays from frame to frame, so
 	/// that each frame uses the same memory.
 	mutable std::vector<std::pair<EffectId, uint32_t>> _drawnPlaces;
+	/// The running effects that the frame draws, in the order of the list, and the walk of each at the same index. The
+	/// walks keep their room from frame to frame.
+	mutable std::vector<DrawnEffect> _drawnList;
+	mutable std::vector<particles::Effect::DrawWalk> _walks;
+	/// How many of the kept walks WalkAhead made, and the next of them that CollectEffectSymbols can use
+	mutable size_t _aheadCount {0};
+	mutable size_t _aheadNext {0};
+	/// The fraction of the turn of the kept walks of WalkAhead
+	mutable float _aheadTurnFraction {0.0f};
+	/// The threads that share the walks. The pool starts at the first frame with many effects.
+	mutable std::unique_ptr<WorkerPool> _workers;
 };
 
 } // namespace openblack::ecs::systems

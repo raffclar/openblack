@@ -15,6 +15,7 @@
 #include <array>
 #include <chrono>
 #include <functional>
+#include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <numeric>
@@ -45,6 +46,9 @@ constexpr int k_DamPasses = 16;
 constexpr float k_FarmClearance = 7.5f;
 /// How far the noise that bends the rivers moves the land for the water, up or down, in altitude units
 constexpr float k_RiverBend = 3.0f;
+/// A point of a stream moves at most a quarter of a corner from the middle of its corner. Thus each point is nearest to
+/// its corner or to one of the eight corners round it. These corners are the bank of the stream, at most 1.5 corners away.
+constexpr float k_StreamBankReach = 1.5f;
 constexpr float k_MetresPerCorner = 10.0f;
 /// The most that the chamfer distance to the water is longer than the straight distance: the square root of 4 - 2 * sqrt(2),
 /// rounded up
@@ -98,6 +102,16 @@ Grid<uint8_t> Mask(int side, auto&& test)
 	return mask;
 }
 
+/// The corners where no path goes before the lakes: the sea and the first shore step above it. The altitude of a corner
+/// is its height rounded, as the paths see it.
+Grid<uint8_t> PathSea(const Grid<float>& heights)
+{
+	return Mask(heights.side, [&heights](size_t i) {
+		return std::floor(std::clamp(heights.values[i], 0.0f, terrain::k_HighestAltitude) + 0.5f) <=
+		       static_cast<float>(k_SeaLevelAltitude + 1);
+	});
+}
+
 /// A mask with 1 for each corner in one of the circles
 Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 {
@@ -121,6 +135,98 @@ Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 		}
 	}
 	return mask;
+}
+
+/// The flat ground of each start and of its town: a circle round the start, and a circle round the start moved by the
+/// place of its town
+Grid<uint8_t> StartGroundMask(int side, std::span<const players::Start> starts, std::span<const players::Start> townOffsets,
+                              float startRadius, float townRadius)
+{
+	std::vector<lakes::Keep> circles;
+	for (size_t i = 0; i < starts.size(); ++i)
+	{
+		circles.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startRadius});
+		circles.push_back({.x = starts[i].x + townOffsets[i].x, .z = starts[i].z + townOffsets[i].z, .radius = townRadius});
+	}
+	return CircleMask(side, circles);
+}
+
+/// True when the paths of a land join the temple and the town of each player, also through the neutral towns. The paths
+/// join the places in the order that FinishLand gives them: the temple and the town of player one, the neutral towns,
+/// and then the town and the temple of each other player.
+[[nodiscard]] bool PathsJoinThePlayers(const GeneratedLand& land)
+{
+	const size_t neutral = land.settlement.neutral.size();
+	const size_t count = 2 + neutral + (2 * land.otherPlayers.size());
+	std::vector<size_t> root(count);
+	std::iota(root.begin(), root.end(), size_t {0});
+	const auto find = [&root](size_t place) {
+		while (root[place] != place)
+		{
+			place = root[place];
+		}
+		return place;
+	};
+	for (const auto& path : land.paths)
+	{
+		if (path.link.from < count && path.link.to < count)
+		{
+			root[find(path.link.from)] = find(path.link.to);
+		}
+	}
+	const auto first = find(0);
+	if (find(1) != first)
+	{
+		return false;
+	}
+	for (size_t place = 2 + neutral; place < count; ++place)
+	{
+		if (find(place) != first)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+/// The ground round a start that a cliff cuts off the land gets a slope back to the land this many corners wider each
+/// time, at most this many times
+constexpr float k_RimWidening = 5.0f;
+constexpr int k_MostRimWidenings = 3;
+
+/// The players whose start or town is not on the largest part of the land, as the paths see the land. The water of the
+/// paths before the lakes divides the land.
+[[nodiscard]] std::vector<size_t> CutOffStarts(const Grid<float>& heights, const HeightCurve& curve,
+                                               const paths::Settings& settings, std::span<const StartArea> starts,
+                                               std::span<const settlement::Site> towns)
+{
+	const Grid<uint8_t> noRivers(heights.side, 0);
+	const auto parts =
+	    paths::Parts({.heights = heights, .curve = curve, .water = PathSea(heights), .rivers = noRivers}, settings);
+	std::vector<size_t> sizes;
+	for (const auto part : parts.values)
+	{
+		if (part >= sizes.size())
+		{
+			sizes.resize(part + 1, 0);
+		}
+		++sizes[part];
+	}
+	if (sizes.size() < 2)
+	{
+		return {};
+	}
+	const auto largest = static_cast<uint32_t>(std::distance(sizes.begin(), std::max_element(sizes.begin() + 1, sizes.end())));
+	const auto partAt = [&parts](float x, float z) { return parts.At(static_cast<int>(x), static_cast<int>(z)); };
+	std::vector<size_t> cut;
+	for (size_t player = 0; player < starts.size(); ++player)
+	{
+		if (partAt(starts[player].x, starts[player].z) != largest || partAt(towns[player].x, towns[player].z) != largest)
+		{
+			cut.push_back(player);
+		}
+	}
+	return cut;
 }
 
 /// How many times the generator makes the shape again to give the coast its length, and how near the length must be
@@ -147,28 +253,54 @@ struct ShapeTry
 	float coast;
 };
 
-/// The shape of the land from an outline: the erosion, the terraces, the massifs, the rolling ground and the lakes
-LandShape MakeShape(int side, uint64_t seed, const Settings& settings, const terrain::BaseSettings& base)
+/// The work that the tries of the coast share. The parts of the first heights and the noise of the stages do not change
+/// with the outline coast. The massifs of a try are often the massifs of the try before it.
+struct ShapeCache
 {
-	LandShape shape {.heights = terrain::BaseHeights(side, seed, base), .cliffs = {}, .basins = {}};
+	terrain::BaseShape base;
+	terrain::TerraceNoise terraces;
+	terrain::RollNoise roll;
+	std::vector<terrain::Peak> peaks;
+	Grid<float> massifs;
+};
+
+/// The height of the massifs for the peaks. Peaks that are the same as the peaks of the try before give the same heights.
+const Grid<float>& MassifsOf(ShapeCache& cache, std::vector<terrain::Peak> peaks, int side, uint64_t seed,
+                             const terrain::MassifSettings& settings)
+{
+	const auto samePeak = [](const terrain::Peak& a, const terrain::Peak& b) {
+		return a.x == b.x && a.z == b.z && a.radius == b.radius && a.summit == b.summit;
+	};
+	if (cache.massifs.side != side || !std::ranges::equal(peaks, cache.peaks, samePeak))
+	{
+		cache.massifs = terrain::MassifHeights(side, peaks, seed, settings);
+		cache.peaks = std::move(peaks);
+	}
+	return cache.massifs;
+}
+
+/// The shape of the land from an outline: the erosion, the terraces, the massifs, the rolling ground and the lakes
+LandShape MakeShape(ShapeCache& cache, int side, uint64_t seed, const Settings& settings, const terrain::BaseSettings& base)
+{
+	LandShape shape {.heights = cache.base.Heights(base), .cliffs = {}, .basins = {}};
 	auto& heights = shape.heights;
 	terrain::ErodeHydraulic(heights, seed, settings.hydraulic);
 	terrain::ErodeThermal(heights, settings.thermal);
 	// The terraces and cliffs come after the erosion, which would wear the cliffs down. Away from the massifs the edge
 	// noise lifts the ground by a limited height, so that no high tower stands on the plains.
-	const auto peaks = terrain::PlaceMassifs(heights, seed, settings.massifs);
-	const auto massifs = terrain::MassifHeights(side, peaks, seed, settings.massifs);
+	const auto& massifs =
+	    MassifsOf(cache, terrain::PlaceMassifs(heights, seed, settings.massifs), side, seed, settings.massifs);
 	std::vector<float> highestEdge(massifs.values.size());
 	for (size_t i = 0; i < highestEdge.size(); ++i)
 	{
 		highestEdge[i] =
 		    massifs.values[i] > 0.0f ? terrain::k_HighestAltitude : heights.values[i] + settings.massifs.lowlandRise;
 	}
-	shape.cliffs = terrain::Terrace(heights, seed, settings.terraces, highestEdge);
+	shape.cliffs = terrain::Terrace(heights, seed, settings.terraces, highestEdge, &cache.terraces);
 	// The high land is on the massifs only
 	terrain::LowerHighGround(heights, settings.massifs.lowlandKnee, settings.massifs.lowlandCeiling);
 	terrain::RaiseMassifs(heights, massifs, shape.cliffs);
-	terrain::RollGround(heights, seed, settings.roll);
+	terrain::RollGround(heights, seed, settings.roll, &cache.roll);
 	// The lakes at the sea level join the sea, so their shores are coast too
 	shape.basins = hydrology::FormLakes(heights, hydrology::Drain(heights, terrain::k_SeaLevel), settings.lakes);
 	return shape;
@@ -185,6 +317,7 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	const size_t mainPieces = std::max<size_t>(settings.base.islands.size(), 1);
 	auto base = settings.base;
 	base.outlineCoast = wanted;
+	ShapeCache cache {.base = terrain::BaseShape(side, seed, base), .terraces = {}, .roll = {}, .peaks = {}, .massifs = {}};
 	std::optional<LandShape> best;
 	bool bestWhole = false;
 	float bestMiss = 0.0f;
@@ -194,7 +327,7 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	for (int attempt = 0; attempt < k_CoastTries; ++attempt)
 	{
 		const float outline = *base.outlineCoast;
-		auto shape = MakeShape(side, seed, settings, base);
+		auto shape = MakeShape(cache, side, seed, settings, base);
 		const auto& heights = shape.heights;
 		const auto dry = Mask(side, [&heights](size_t i) { return heights.values[i] > terrain::k_SeaLevel; });
 		const auto coast = terrain::CoastOf(dry, mainPieces, settings.base.smallestPiece);
@@ -345,7 +478,18 @@ std::vector<StartArea> openblack::landgen::RankStartAreas(const Grid<float>& hei
 				continue;
 			}
 			// The temple stands at the height of the start area after it becomes flat, not at its middle
-			if (const float level = players::LevelOf(heights, x, z, reach); level < settings.lowest || level > settings.highest)
+			const float level = players::LevelOf(heights, x, z, reach);
+			if (level < settings.lowest || level > settings.highest)
+			{
+				continue;
+			}
+			// The town of the player needs a place round the start
+			const auto fx = static_cast<float>(x);
+			const auto fz = static_cast<float>(z);
+			if (settings.townFits != nullptr && !settings.townPlaces.empty() &&
+			    std::ranges::none_of(settings.townPlaces, [&](const players::Start& place) {
+				    return (*settings.townFits)({.x = fx + place.x, .z = fz + place.z}, level);
+			    }))
 			{
 				continue;
 			}
@@ -414,33 +558,49 @@ namespace
 	{
 		return blend;
 	}
-	const float offset = std::hypot(settings.templeOffset.x, settings.templeOffset.z);
+	const float offset =
+	    std::sqrt((settings.templeOffset.x * settings.templeOffset.x) + (settings.templeOffset.z * settings.templeOffset.z));
 	return std::max(blend, static_cast<int>(std::ceil(offset + settings.topRadius + settings.topSlope)));
 }
 
 /// Calls change(corner, height) with the new height of each corner that FlattenStartArea changes. The new height of a
-/// corner comes only from its old height, so the caller can write it at once.
+/// corner comes only from its old height, so the caller can write it at once. The distance of a corner is from the
+/// exact middle of the area, so that a middle between the corners, such as the town of a player, gets the same circle
+/// of flat ground that the circles of the later stages keep.
 template <typename Change>
 void FlattenCorners(const Grid<float>& heights, const StartArea& start, const StartSettings& settings,
                     std::span<const uint8_t> fixed, Change change)
 {
-	const auto cx = static_cast<int>(start.x);
-	const auto cz = static_cast<int>(start.z);
-	const auto inner = static_cast<int>(settings.flatRadius);
-	const int outer = FlattenReach(settings);
-	float sum = 0.0f;
-	int count = 0;
-	for (int dx = -inner; dx <= inner; ++dx)
-	{
-		for (int dz = -inner; dz <= inner; ++dz)
+	const auto inner = static_cast<float>(static_cast<int>(settings.flatRadius));
+	const auto outer = static_cast<float>(FlattenReach(settings));
+	// Calls visit(x, z, distance squared) for each corner of the land in the square of the reach round the middle
+	const auto eachCorner = [&](float reach, auto visit) {
+		const auto lowX = static_cast<int>(std::ceil(start.x - reach));
+		const auto highX = static_cast<int>(std::floor(start.x + reach));
+		const auto lowZ = static_cast<int>(std::ceil(start.z - reach));
+		const auto highZ = static_cast<int>(std::floor(start.z + reach));
+		for (int x = lowX; x <= highX; ++x)
 		{
-			if (heights.Contains(cx + dx, cz + dz) && (dx * dx) + (dz * dz) <= inner * inner)
+			for (int z = lowZ; z <= highZ; ++z)
 			{
-				sum += heights.At(cx + dx, cz + dz);
-				++count;
+				if (heights.Contains(x, z))
+				{
+					const float dx = static_cast<float>(x) - start.x;
+					const float dz = static_cast<float>(z) - start.z;
+					visit(x, z, (dx * dx) + (dz * dz));
+				}
 			}
 		}
-	}
+	};
+	float sum = 0.0f;
+	int count = 0;
+	eachCorner(inner, [&](int x, int z, float squared) {
+		if (squared <= inner * inner)
+		{
+			sum += heights.At(x, z);
+			++count;
+		}
+	});
 	if (count == 0)
 	{
 		return;
@@ -457,45 +617,41 @@ void FlattenCorners(const Grid<float>& heights, const StartArea& start, const St
 	};
 	const float stepDown = altitudeOfUnits(topUnits - (settings.topStepDownMetres / k_MetresPerUnit));
 	const float stepUp = altitudeOfUnits(topUnits + (settings.topStepUpMetres / k_MetresPerUnit));
-	const float topX = static_cast<float>(cx) + settings.templeOffset.x;
-	const float topZ = static_cast<float>(cz) + settings.templeOffset.z;
-	for (int dx = -outer; dx <= outer; ++dx)
-	{
-		for (int dz = -outer; dz <= outer; ++dz)
+	const float topX = start.x + settings.templeOffset.x;
+	const float topZ = start.z + settings.templeOffset.z;
+	eachCorner(outer, [&](int x, int z, float squared) {
+		if (!fixed.empty() && fixed[heights.Index(x, z)] != 0)
 		{
-			if (!heights.Contains(cx + dx, cz + dz) || (!fixed.empty() && fixed[heights.Index(cx + dx, cz + dz)] != 0))
+			return;
+		}
+		const float weight = noise::SmoothStep(settings.blendRadius, settings.flatRadius, std::sqrt(squared));
+		const float old = heights.At(x, z);
+		float height = old + ((level - old) * weight);
+		if (hasTop)
+		{
+			const float fromTemple = std::sqrt(((static_cast<float>(x) - topX) * (static_cast<float>(x) - topX)) +
+			                                   ((static_cast<float>(z) - topZ) * (static_cast<float>(z) - topZ)));
+			const float rise = noise::SmoothStep(settings.topRadius + settings.topSlope, settings.topRadius, fromTemple);
+			// The ground that is lower than the top slopes up to the top. The ground that is as high as the top or
+			// higher slopes to the higher step, so that the top cuts into it.
+			const bool higher = height >= top;
+			const float edge = higher && fromTemple > settings.topRadius ? stepUp : top;
+			height += (edge - height) * rise;
+			// Each corner next to the top is a full step higher or lower than the top
+			if (fromTemple > settings.topRadius && fromTemple <= settings.topRadius + 1.0f)
 			{
-				continue;
-			}
-			const float distance = std::sqrt(static_cast<float>((dx * dx) + (dz * dz)));
-			const float weight = noise::SmoothStep(settings.blendRadius, settings.flatRadius, distance);
-			const float old = heights.At(cx + dx, cz + dz);
-			float height = old + ((level - old) * weight);
-			if (hasTop)
-			{
-				const float fromTemple = std::hypot(static_cast<float>(cx + dx) - topX, static_cast<float>(cz + dz) - topZ);
-				const float rise = noise::SmoothStep(settings.topRadius + settings.topSlope, settings.topRadius, fromTemple);
-				// The ground that is lower than the top slopes up to the top. The ground that is as high as the top or
-				// higher slopes to the higher step, so that the top cuts into it.
-				const bool higher = height >= top;
-				const float edge = higher && fromTemple > settings.topRadius ? stepUp : top;
-				height += (edge - height) * rise;
-				// Each corner next to the top is a full step higher or lower than the top
-				if (fromTemple > settings.topRadius && fromTemple <= settings.topRadius + 1.0f)
+				if (higher && settings.topStepUpMetres > 0.0f)
 				{
-					if (higher && settings.topStepUpMetres > 0.0f)
-					{
-						height = std::max(stepUp, height);
-					}
-					else if (!higher && settings.topStepDownMetres > 0.0f)
-					{
-						height = std::min(stepDown, height);
-					}
+					height = std::max(stepUp, height);
+				}
+				else if (!higher && settings.topStepDownMetres > 0.0f)
+				{
+					height = std::min(stepDown, height);
 				}
 			}
-			change(heights.Index(cx + dx, cz + dz), height);
 		}
-	}
+		change(heights.Index(x, z), height);
+	});
 }
 } // namespace
 
@@ -750,6 +906,142 @@ void ScorchCursedGround(GeneratedLand& land, const Grid<uint8_t>& keepClear, uin
 
 namespace
 {
+/// The rules that a place of the town of a player meets
+enum class TownRule : uint8_t
+{
+	/// Dry land as far from the sea as a town of the story
+	Dry = 1U << 0U,
+	/// On the largest part of the land that a path can cross, so that a path joins the town to the other towns
+	Joined = 1U << 1U,
+	/// As far from a stream as a town of the story
+	OffStreams = 1U << 2U,
+	/// No rougher than the ground of a town of the story
+	Smooth = 1U << 3U,
+	/// At the height of the towns of the players from their temples
+	Level = 1U << 4U,
+};
+
+[[nodiscard]] constexpr uint8_t RulesOf(std::initializer_list<TownRule> rules)
+{
+	uint8_t bits = 0;
+	for (const auto rule : rules)
+	{
+		bits |= static_cast<uint8_t>(rule);
+	}
+	return bits;
+}
+
+/// The sets of rules that the town of a player tries in turn: all the rules first, then fewer. The town always stays on
+/// dry land on the part of the land of the other towns when such a place is round the start. The last set has no rule,
+/// so that the town can always take its first direction.
+constexpr std::array k_TownRuleSets {
+    RulesOf({TownRule::Dry, TownRule::Joined, TownRule::OffStreams, TownRule::Smooth, TownRule::Level}),
+    RulesOf({TownRule::Dry, TownRule::Joined, TownRule::OffStreams, TownRule::Smooth}),
+    RulesOf({TownRule::Dry, TownRule::Joined, TownRule::Smooth}),
+    RulesOf({TownRule::Dry, TownRule::Joined, TownRule::Level}),
+    RulesOf({TownRule::Dry, TownRule::Joined}),
+    RulesOf({TownRule::Dry}),
+    RulesOf({}),
+};
+
+/// The rules of k_TownRuleSets, except TownRule::Joined, that the ground at a place of the town of a player meets. The
+/// place is a corner, and the temple stands at `templeMetres`.
+[[nodiscard]] uint8_t TownRulesAt(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
+                                  const Grid<float>& riverDistance, int x, int z, float templeMetres, const Settings& settings)
+{
+	const auto& sites = settings.sites;
+	const auto flat = static_cast<int>(sites.flatRadius);
+	const int side = heights.side;
+	if (x < flat || z < flat || x >= side - flat || z >= side - flat)
+	{
+		return 0;
+	}
+	// The rise or fall from the centre to the flat ground, and the height that the flat ground gets: its mean
+	const auto metresAt = [&](int atX, int atZ) { return curve.MetresOf(heights.At(atX, atZ)); };
+	const float centre = metresAt(x, z);
+	float rough = 0.0f;
+	float sum = 0.0f;
+	int count = 0;
+	for (int dx = -flat; dx <= flat; ++dx)
+	{
+		for (int dz = -flat; dz <= flat; ++dz)
+		{
+			if ((dx * dx) + (dz * dz) <= flat * flat)
+			{
+				rough = std::max(rough, std::fabs(metresAt(x + dx, z + dz) - centre));
+				sum += heights.At(x + dx, z + dz);
+				++count;
+			}
+		}
+	}
+	const float rise = curve.MetresOf(sum / static_cast<float>(count)) - templeMetres;
+	const std::array<std::pair<TownRule, bool>, 4> checks {{
+	    {TownRule::Dry, heights.At(x, z) > terrain::k_SeaLevel && seaDistance.At(x, z) * k_MetresPerCorner >= sites.nearestSea},
+	    {TownRule::OffStreams, riverDistance.At(x, z) >= sites.riverDistance},
+	    {TownRule::Smooth, rough <= sites.roughest},
+	    {TownRule::Level, rise >= -settings.settlement.townLowest && rise <= settings.settlement.townHighest},
+	}};
+	uint8_t met = 0;
+	for (const auto& [rule, meets] : checks)
+	{
+		met |= meets ? static_cast<uint8_t>(rule) : uint8_t {0};
+	}
+	return met;
+}
+
+/// The ground that can hold the town of each player, for settlement::TownOfStart: one grid for each set of rules of
+/// k_TownRuleSets, where only the places of the town round the start that meet all the rules of the set are 1
+std::vector<std::vector<Grid<uint8_t>>> PlayerTownGrounds(const Grid<float>& heights, const HeightCurve& curve,
+                                                          const Grid<uint8_t>& sea, const Grid<float>& seaDistance,
+                                                          const Grid<float>& riverDistance, std::span<const StartArea> starts,
+                                                          const Settings& settings)
+{
+	const int side = heights.side;
+	const Grid<uint8_t> noRivers(side, 0);
+	const auto parts = paths::Parts({.heights = heights, .curve = curve, .water = sea, .rivers = noRivers}, settings.paths);
+	std::vector<size_t> sizes;
+	for (const auto part : parts.values)
+	{
+		if (part >= sizes.size())
+		{
+			sizes.resize(static_cast<size_t>(part) + 1, 0);
+		}
+		++sizes[part];
+	}
+	const auto largest = sizes.size() <= 1
+	                         ? 0U
+	                         : static_cast<uint32_t>(std::ranges::max_element(sizes.begin() + 1, sizes.end()) - sizes.begin());
+	std::vector<std::vector<Grid<uint8_t>>> grounds;
+	grounds.reserve(starts.size());
+	for (const auto& start : starts)
+	{
+		auto& ground = grounds.emplace_back(k_TownRuleSets.size(), Grid<uint8_t>(side, 0));
+		const float temple = curve.MetresOf(heights.At(static_cast<int>(start.x), static_cast<int>(start.z)));
+		for (const auto& place : settlement::TownPlaces(start.x, start.z, settings.settlement))
+		{
+			const auto x = static_cast<int>(std::lround(place.x));
+			const auto z = static_cast<int>(std::lround(place.z));
+			if (!heights.Contains(x, z))
+			{
+				continue;
+			}
+			auto met = TownRulesAt(heights, curve, seaDistance, riverDistance, x, z, temple, settings);
+			if (met != 0 && largest != 0 && parts.At(x, z) == largest)
+			{
+				met |= static_cast<uint8_t>(TownRule::Joined);
+			}
+			for (size_t set = 0; set < k_TownRuleSets.size(); ++set)
+			{
+				if ((met & k_TownRuleSets.at(set)) == k_TownRuleSets.at(set))
+				{
+					ground[set].At(x, z) = 1;
+				}
+			}
+		}
+	}
+	return grounds;
+}
+
 /// The basins as large as a lake that a land keeps on the hills: the most of the hill hollows, at the height of the hill
 /// hollows, with the size and the depth of a lake above the sea
 hydrology::BasinLimit BasinLimitOf(const Settings& settings)
@@ -769,6 +1061,8 @@ struct Shaped
 	Grid<uint8_t> sea;
 	Grid<float> startSea;
 	Grid<uint8_t> riverCorners;
+	/// The corners of the streams and of their banks, which the face limit does not lift
+	Grid<uint8_t> streamBanks;
 	Grid<float> riverDistance;
 	Grid<float> shoreWidths;
 	/// The ground near the sea cliffs, which holds no lake
@@ -778,9 +1072,18 @@ struct Shaped
 	Grid<float> flow;
 };
 
+/// The noise of the stages after the start search. Each try of the starts makes the rest of the land again on new
+/// heights, with the same noise.
+struct FinishNoise
+{
+	climate::Noise climate;
+	CornerCache beaches;
+	CornerCache blight;
+};
+
 /// Makes the rest of the land on the flat start areas of `land`: the hill hollows, the towns, the lakes above the sea,
 /// the climate and the biomes, the paths and their beds, and what the landscape holds
-GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> heights)
+GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> heights, FinishNoise& cache)
 {
 	StageClock clock(land.times);
 	const auto& settings = shaped.settings;
@@ -792,6 +1095,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	const auto& sea = shaped.sea;
 	const auto& startSea = shaped.startSea;
 	const auto& riverCorners = shaped.riverCorners;
+	const auto& streamBanks = shaped.streamBanks;
 	const auto& riverDistance = shaped.riverDistance;
 	const auto& shoreWidths = shaped.shoreWidths;
 	const auto& behindSeaCliffs = shaped.behindSeaCliffs.values;
@@ -816,6 +1120,52 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		keepStarts.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 		keepFromHollows.push_back({.x = start.x, .z = start.z, .radius = hollowGap});
 	}
+	// The town of each player stands off the flat top of its temple, as the towns of the players on the lands of the
+	// story and the skirmish do. Its centre goes on ground that can hold a town, and the seed gives the first direction.
+	// The town first tries the ground that is also at the height of these towns from their temples.
+	// The town of each player keeps its distance from the towns of the other players. The search of the starts keeps
+	// the towns in the first directions from the seeds apart. Thus the town of a player can always take its first
+	// direction. It takes another direction only when the town is then far from the towns before it, and far from the
+	// towns of the later players in their first directions.
+	auto townGrounds = PlayerTownGrounds(heights, land.heightCurve, sea, startSea, riverDistance, starts, settings);
+	std::vector<settlement::Site> seedTowns;
+	seedTowns.reserve(starts.size());
+	for (size_t player = 0; player < starts.size(); ++player)
+	{
+		seedTowns.push_back(
+		    settlement::TownOfStart(starts[player].x, starts[player].z, playerSeeds[player], settings.settlement));
+	}
+	std::vector<settlement::Site> firstTowns;
+	firstTowns.reserve(starts.size());
+	const float nearestRival = settings.players.nearestRival / k_MetresPerCorner;
+	for (size_t player = 0; player < starts.size(); ++player)
+	{
+		const auto& seedTown = seedTowns[player];
+		const auto nearRival = [&](const settlement::Site& place) {
+			const auto near = [&](const settlement::Site& rival) {
+				return std::sqrt(((place.x - rival.x) * (place.x - rival.x)) + ((place.z - rival.z) * (place.z - rival.z))) <
+				       nearestRival;
+			};
+			return std::ranges::any_of(firstTowns, near) || std::ranges::any_of(std::span(seedTowns).subspan(player + 1), near);
+		};
+		for (const auto& place : settlement::TownPlaces(starts[player].x, starts[player].z, settings.settlement))
+		{
+			const auto x = static_cast<int>(std::lround(place.x));
+			const auto z = static_cast<int>(std::lround(place.z));
+			const bool first = std::sqrt(((place.x - seedTown.x) * (place.x - seedTown.x)) +
+			                             ((place.z - seedTown.z) * (place.z - seedTown.z))) < 0.5f;
+			if (first || !heights.Contains(x, z) || !nearRival(place))
+			{
+				continue;
+			}
+			for (auto& ground : townGrounds[player])
+			{
+				ground.At(x, z) = 0;
+			}
+		}
+		firstTowns.push_back(settlement::TownOfStart(starts[player].x, starts[player].z, playerSeeds[player],
+		                                             settings.settlement, townGrounds[player]));
+	}
 	// A land holds no more lakes on the hills than a land of the story does. The count includes the lakes that the
 	// basins of the land hold already, so the hollows only add lakes to a land that has too few. A basin whose rim is a
 	// wall stays dry, but it is a basin on the hills all the same, so the count includes it.
@@ -826,12 +1176,11 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	hillDry.reserve(starts.size() * 2);
 	for (size_t i = 0; i < starts.size(); ++i)
 	{
-		const auto town = settlement::TownOfStart(starts[i].x, starts[i].z, playerSeeds[i], settings.settlement);
 		hillDry.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
-		hillDry.push_back({.x = town.x, .z = town.z, .radius = settings.sites.flatRadius});
+		hillDry.push_back({.x = firstTowns[i].x, .z = firstTowns[i].z, .radius = settings.sites.flatRadius});
 	}
 	auto hillView = heights;
-	cliffs::LimitFaces(hillView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+	cliffs::LimitFaces(hillView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
 	Grid<float> hillUnits(side, 0.0f);
 	for (size_t i = 0; i < hillView.values.size(); ++i)
 	{
@@ -849,13 +1198,11 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	// ground of a town.
 	hydrology::KeepFalling(heights, land.rivers, flow, settings.rivers);
 
-	// The neutral towns stand on flat ground, as the towns of the story do, so the ground of each town becomes flat
-	std::vector<settlement::Site> firstTowns;
+	// The neutral towns stand on flat ground, as the towns of the story do, so the ground of each town becomes flat. The
+	// ground of a neutral town stays off the start areas and off the towns of the players.
 	std::vector<settlement::Area> startAreas;
-	for (size_t player = 0; player < starts.size(); ++player)
+	for (const auto& start : starts)
 	{
-		const auto& start = starts[player];
-		firstTowns.push_back(settlement::TownOfStart(start.x, start.z, playerSeeds[player], settings.settlement));
 		startAreas.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 	}
 	// The top of the temple of each start and the step at its edge (see FlattenStartArea)
@@ -867,6 +1214,10 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		const auto place = settlement::TempleOfStart(std::floor(starts[player].x), std::floor(starts[player].z),
 		                                             playerSeeds[player], settings.settlement);
 		templeTops.push_back({.x = place.x, .z = place.z, .radius = temple.topRadius + 1.0f});
+	}
+	for (const auto& town : firstTowns)
+	{
+		startAreas.push_back({.x = town.x, .z = town.z, .radius = settings.sites.blendRadius});
 	}
 	// The dry circles of the starts and of their towns
 	std::vector<lakes::Keep> startDry;
@@ -885,7 +1236,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	// the land. The later limit of the cliff faces keeps the flat ground of each town. The lakes and the steep ground
 	// divide the land into parts, as the paths see it.
 	auto townView = heights;
-	cliffs::LimitFaces(townView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+	cliffs::LimitFaces(townView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
 	Grid<float> townUnits(side, 0.0f);
 	for (size_t i = 0; i < townView.values.size(); ++i)
 	{
@@ -923,8 +1274,23 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	const auto sites = settlement::FindSites(townView, land.heightCurve, startSea, riverDistance, firstTowns, startAreas, seed,
 	                                         settings.sites, &townKeepOff, &townParts);
 	const StartSettings townGround {.flatRadius = settings.sites.flatRadius, .blendRadius = settings.sites.blendRadius};
-	// The flat ground of each neutral town, which the later stages keep
+	// The flat ground of each town, which the later stages keep. The town of a player becomes flat at the height of its
+	// own ground. The flat top of each start and the streams do not change.
 	std::vector<lakes::Keep> keptGround;
+	std::vector<lakes::Keep> startTops;
+	startTops.reserve(starts.size());
+	for (const auto& start : starts)
+	{
+		startTops.push_back({.x = start.x, .z = start.z, .radius = startSettings.flatRadius});
+	}
+	auto keepTops = CircleMask(side, startTops);
+	std::ranges::transform(keepTops.values, riverCorners.values, keepTops.values.begin(),
+	                       [](uint8_t top, uint8_t river) { return static_cast<uint8_t>(top | river); });
+	for (const auto& town : firstTowns)
+	{
+		FlattenStartArea(heights, {.x = town.x, .z = town.z, .radius = townGround.flatRadius}, townGround, keepTops.values);
+		keptGround.push_back({.x = town.x, .z = town.z, .radius = townGround.flatRadius});
+	}
 	for (const auto& site : sites)
 	{
 		FlattenStartArea(heights, {.x = site.x, .z = site.z, .radius = townGround.flatRadius}, townGround, riverCorners.values);
@@ -935,11 +1301,67 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	// Few faces of the cliffs of the story are near vertical. This stage comes after all the stages that shape the
 	// ground, so that no wall of a massif, a terrace, a river or a hollow is steeper than the limit. The flat ground of
 	// the towns does not change, so that it stays as the search of the towns found it. The top of each temple and the
-	// step at its edge also do not change, so that the cone of a summit near a temple does not cover the top.
-	auto keptFaces = keptGround;
-	keptFaces.insert(keptFaces.end(), templeTops.begin(), templeTops.end());
-	cliffs::LimitFaces(heights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values,
-	                   CircleMask(side, keptFaces).values);
+	// step at its edge also do not change, so that the cone of a summit near a temple does not cover the top. On a land
+	// for more than one player, the flat ground of each start and of its town also stays. Otherwise the cone round a
+	// summit near a start can lift a part of that ground above a cliff, and then no path joins the start to the others.
+	auto facesKept = keptGround;
+	facesKept.insert(facesKept.end(), templeTops.begin(), templeTops.end());
+	if (starts.size() > 1)
+	{
+		for (size_t i = 0; i < starts.size(); ++i)
+		{
+			facesKept.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
+			facesKept.push_back({.x = firstTowns[i].x, .z = firstTowns[i].z, .radius = settings.sites.flatRadius});
+		}
+	}
+	const auto limitFaces = [&](Grid<float> from) {
+		cliffs::LimitFaces(from, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values,
+		                   CircleMask(side, facesKept).values);
+		return from;
+	};
+	auto limited = limitFaces(heights);
+	// On a land for more than one player, the flat ground of a start on a high step can stand above a cliff all round. The
+	// lower ground round such a start, or round its town, then rises to the start over a wider ring before the limit of
+	// the cliff faces. The higher ground, the other flat ground of the towns and the streams do not change. The limit
+	// works on the ground before it each time, because a second limit of a summit cone makes pits in the cone.
+	if (starts.size() > 1)
+	{
+		const auto unchanged = Mask(side, [&, kept = CircleMask(side, keptGround)](size_t i) {
+			return riverCorners.values[i] != 0 || kept.values[i] != 0;
+		});
+		for (int widening = 1; widening <= k_MostRimWidenings; ++widening)
+		{
+			const auto cut = CutOffStarts(limited, land.heightCurve, settings.paths, starts, firstTowns);
+			if (cut.empty())
+			{
+				break;
+			}
+			auto wider = startSettings;
+			wider.blendRadius += k_RimWidening * static_cast<float>(widening);
+			for (const auto player : cut)
+			{
+				FlattenCorners(heights, starts[player], wider, unchanged.values, [&heights](size_t corner, float height) {
+					heights.values[corner] = std::max(heights.values[corner], height);
+				});
+			}
+			limited = limitFaces(heights);
+		}
+	}
+	heights = std::move(limited);
+	// The limit of the cliff faces can build up the ground round a summit near a temple. Thus the ground near each temple
+	// goes down to its limits again.
+	if (starts.size() > 1)
+	{
+		std::vector<players::Start> startPlaces;
+		std::vector<players::Start> templePlaces;
+		for (size_t i = 0; i < starts.size(); ++i)
+		{
+			startPlaces.push_back({.x = starts[i].x, .z = starts[i].z});
+			templePlaces.push_back({.x = templeTops[i].x - starts[i].x, .z = templeTops[i].z - starts[i].z});
+		}
+		players::LowerNearGround(heights, land.heightCurve, startPlaces, templePlaces, startSettings.flatRadius,
+		                         settings.faces.steepestLow, settings.players);
+	}
 	// The flat ground of the starts and the towns and the limit of the cliff faces can close more basins. The basins of a
 	// land stay at the most that a land of the story has before the lakes fill them. A basin next to the top of a temple
 	// does not fill, because the top can be its rim. The fill would then come to the height of the top, and the edge of
@@ -993,22 +1415,35 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	}
 	// No lake covers the top of a temple or the step at its edge
 	dryGround.insert(dryGround.end(), templeTops.begin(), templeTops.end());
-	// The floor of a deep dry basin does not go up on the flat ground of a start or a town, or on the top of a temple
-	const auto pitKeep = CircleMask(side, dryGround);
-	// No lake covers a stream, so that no lake bed cuts a stream and makes it climb
+	// No lake covers a stream, and no shore step of a lake lowers a stream corner. Thus no lake bed and no shore step
+	// cuts a stream and makes it climb.
+	std::vector<lakes::Keep> streamGround;
 	for (const auto& river : land.rivers)
 	{
 		for (const auto corner : river.corners)
 		{
-			dryGround.push_back(
+			streamGround.push_back(
 			    {.x = static_cast<float>(heights.XOf(corner)), .z = static_cast<float>(heights.ZOf(corner)), .radius = 0.0f});
 		}
 	}
+	dryGround.insert(dryGround.end(), streamGround.begin(), streamGround.end());
+	// The floor of a deep dry basin does not go up on the flat ground of a start or a town, or on the top of a temple. It
+	// also does not go up on a stream corner or a bank next to a stream, so that no raised floor makes a stream climb.
+	auto pitKeep = CircleMask(side, dryGround);
+	for (size_t i = 0; i < pitKeep.values.size(); ++i)
+	{
+		pitKeep.values[i] = static_cast<uint8_t>(pitKeep.values[i] | streamBanks.values[i]);
+	}
 	std::vector<lakes::Keep> flatGround = keepStarts;
+	for (const auto& town : firstTowns)
+	{
+		flatGround.push_back({.x = town.x, .z = town.z, .radius = settings.sites.blendRadius});
+	}
 	for (const auto& site : sites)
 	{
 		flatGround.push_back({.x = site.x, .z = site.z, .radius = settings.sites.blendRadius});
 	}
+	flatGround.insert(flatGround.end(), streamGround.begin(), streamGround.end());
 	const auto lakeGround = FormHighLakes(drawn, settings, dryGround, flatGround, behindSeaCliffs);
 	land.highLakes = lakeGround.lakes;
 	for (const auto corner : lakeGround.beds)
@@ -1054,12 +1489,12 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	    settings.wind.value_or(static_cast<climate::Wind>(Random(StageSeed(seed, Stage::Wind)).NextBelow(8)));
 	const auto seaNow = Mask(side, [&altitudes](size_t i) { return altitudes.values[i] <= k_SeaLevelAltitude; });
 	const auto water = Mask(side, [&](size_t i) { return seaNow.values[i] != 0 || riverCorners.values[i] != 0; });
-	const auto temperature = climate::Temperature(heights, seed, climateSettings);
+	const auto temperature = climate::Temperature(heights, seed, climateSettings, &cache.climate);
 	// The height units that the game draws, which the rules of the trees use. The mountains and the cold of the biomes
 	// come from them, so that the alpine and nordic stands start on ground where their kinds of tree grow.
 	const auto drawnUnits = MakeDrawnUnits(heights, land.heightCurve);
-	const auto drawnTemperature = climate::Temperature(drawnUnits, seed, climateSettings);
-	const auto moisture = climate::Moisture(heights, water, seed, climateSettings);
+	const auto drawnTemperature = climate::Temperature(drawnUnits, seed, climateSettings, &cache.climate);
+	const auto moisture = climate::Moisture(heights, water, seed, climateSettings, &cache.climate);
 	const auto seaDistance = climate::DistanceToWater(seaNow);
 	const auto slopes = terrain::Slopes(heights);
 	clock.Done("climate");
@@ -1073,6 +1508,8 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	auto dryThresholds = settings.thresholds;
 	dryThresholds.swampMoisture = std::numeric_limits<float>::infinity();
 	Grid<uint8_t> wetCorners(side, 0);
+	cache.beaches.Fit(heights.values.size());
+	cache.blight.Fit(heights.values.size());
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -1080,9 +1517,10 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			const float u = static_cast<float>(x) / last;
 			const float v = static_cast<float>(z) / last;
 			const auto index = heights.Index(x, z);
+			const float beachWave =
+			    cache.beaches.Get(index, [&] { return noise::Fractal(beachSeed, u * 10.0f, v * 10.0f, 2); });
 			beachWidths.values[index] =
-			    std::max(4.0f + (8.0f * noise::SmoothStep(-0.4f, 0.4f, noise::Fractal(beachSeed, u * 10.0f, v * 10.0f, 2))),
-			             shoreWidths.values[index]);
+			    std::max(4.0f + (8.0f * noise::SmoothStep(-0.4f, 0.4f, beachWave)), shoreWidths.values[index]);
 			const bool wet = basins.wet.values[index] != 0 || lakeLevels.values[index] >= 0.0f;
 			wetCorners.values[index] = wet ? 1 : 0;
 			biomes::Conditions conditions {
@@ -1095,7 +1533,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			    .seaDistance = seaDistance.values[index],
 			    .beachWidth = beachWidths.values[index],
 			    .wet = wet,
-			    .blight = noise::Fractal(blightSeed, u * 6.0f, v * 6.0f, 3),
+			    .blight = cache.blight.Get(index, [&] { return noise::Fractal(blightSeed, u * 6.0f, v * 6.0f, 3); }),
 			};
 			biomes.At(x, z) = biomes::Classify(conditions, settings.thresholds);
 			conditions.wet = false;
@@ -1124,11 +1562,11 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	const auto rivers = Mask(side, [&riverDistance](size_t i) { return riverDistance.values[i] <= 1.5f; });
 
 	// The temple and the town on the start area, and the neutral towns
-	land.settlement = settlement::Make(land.start.x, land.start.z, keepClear, seed, settings.settlement);
+	land.settlement = settlement::Make(land.start.x, land.start.z, keepClear, seed, settings.settlement, townGrounds.front());
 	for (size_t player = 1; player < starts.size(); ++player)
 	{
-		land.otherPlayers.push_back(
-		    settlement::Make(starts[player].x, starts[player].z, keepClear, playerSeeds[player], settings.settlement));
+		land.otherPlayers.push_back(settlement::Make(starts[player].x, starts[player].z, keepClear, playerSeeds[player],
+		                                             settings.settlement, townGrounds[player]));
 	}
 	const auto tribes = settlement::TribesOf(land.settlement.town.tribe, seed, settings.sites);
 	const auto townTribes = settlement::TribesOfTowns(tribes, sites.size(), seed);
@@ -1280,10 +1718,15 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	                  ? roads::Grade(roads::BedOf(land.paths, roadGround, settings.roads), roadGround, settings.roads)
 	                  : roadMetres;
 	// A footpath of the game does not change the land, so it closes no basin. Where the bed closes a basin, the bed keeps
-	// the land at the corners that close it, and the bed is made again.
+	// the land at the corners that close it, and the bed is made again. Each pass compares the bed with the same land.
+	std::optional<roads::Spill> landSpill;
 	for (int pass = 0; settings.roads.grade && pass < k_DamPasses; ++pass)
 	{
-		const auto dams = roads::Dams(roadMetres, graded);
+		if (!landSpill.has_value())
+		{
+			landSpill = roads::SpillOf(roadMetres);
+		}
+		const auto dams = roads::Dams(roadMetres, *landSpill, graded);
 		if (dams.empty())
 		{
 			break;
@@ -1389,10 +1832,10 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		clearings.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 	}
-	// The town of each other player also keeps clear ground round it, so that a big forest does not stand in it
-	for (size_t player = 1; player < firstTowns.size(); ++player)
+	// The town of each player also keeps clear ground round it, so that a big forest does not stand in it
+	for (const auto& town : firstTowns)
 	{
-		clearings.push_back({.x = firstTowns[player].x, .z = firstTowns[player].z, .radius = startSettings.blendRadius});
+		clearings.push_back({.x = town.x, .z = town.z, .radius = startSettings.blendRadius});
 	}
 	std::vector<features::Clearing> towns;
 	towns.reserve(sites.size());
@@ -1459,6 +1902,20 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		return altitudes.values[i] <= k_SeaLevelAltitude + 1 || lakeLevels.values[i] >= 0.0f || lakeBeds.values[i] != 0 ||
 		       onPath;
 	});
+	// The bank trees keep out of the canopies of the big forests, as the other trees do. Their number gives the banks
+	// the density of the banks of the story for the density of the trees of the land.
+	std::vector<features::Feature> bigForests;
+	std::ranges::copy_if(land.features, std::back_inserter(bigForests),
+	                     [](const features::Feature& feature) { return feature.kind == features::Kind::BigForest; });
+	const auto landTrees = static_cast<size_t>(std::ranges::count_if(
+	    land.features, [](const features::Feature& feature) { return feature.kind == features::Kind::Tree; }));
+	size_t landCorners = 0;
+	for (size_t i = 0; i < altitudes.values.size(); ++i)
+	{
+		landCorners += altitudes.values[i] > k_SeaLevelAltitude && lakeLevels.values[i] < 0.0f ? 1 : 0;
+	}
+	const float landArea = static_cast<float>(landCorners) * k_MetresPerCorner * k_MetresPerCorner;
+	const auto bankCount = streams::BankTreeCount(landTrees, landArea, streams::StreamLength(land.rivers), settings.banks);
 	auto bankTrees = streams::PlaceBankTrees({.biomes = land.biomes,
 	                                          .heights = heights,
 	                                          .seaDistance = seaDistance,
@@ -1469,15 +1926,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	                                          .rivers = &rivers,
 	                                          .towns = towns,
 	                                          .curve = land.heightCurve},
-	                                         land.rivers, seed, settings.banks);
-	// A tree on a bank does not stand under the canopy of a big forest, as the other trees do not
-	std::vector<features::Feature> bigForests;
-	std::ranges::copy_if(land.features, std::back_inserter(bigForests),
-	                     [](const features::Feature& feature) { return feature.kind == features::Kind::BigForest; });
-	std::erase_if(bankTrees, [&bigForests](const features::Feature& tree) {
-		return std::ranges::any_of(
-		    bigForests, [&tree](const features::Feature& forest) { return features::UnderBigForest(forest, tree.x, tree.z); });
-	});
+	                                         land.rivers, seed, settings.banks, {.count = bankCount, .bigForests = bigForests});
 	land.features.insert(land.features.end(), bankTrees.begin(), bankTrees.end());
 	// Each player gets woods near its town that are almost as large as the woods of the other players
 	if (!land.otherStarts.empty())
@@ -1697,7 +2146,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	terrain::ErodeThermal(shoreView, afterRivers, cliffs.values);
 	const Grid<float> onStream(side, 0.0f);
 	static_cast<void>(terrain::ShoreShelf(shoreView, &onStream, seed, settings.shelf));
-	cliffs::LimitFaces(shoreView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces);
+	// In this face limit, no corner goes up, because the later face limit does not lift a corner of a stream. A cone
+	// round a summit would keep the ground of a source high here, and the later face limit would cut it.
+	const Grid<uint8_t> noLift(side, 1);
+	cliffs::LimitFaces(shoreView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, noLift.values);
 	for (size_t i = 0; i < shoreView.values.size(); ++i)
 	{
 		shoreView.values[i] = std::min(shoreView.values[i], heights.values[i]);
@@ -1718,6 +2170,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 	}
 	const auto riverDistance = climate::DistanceToWater(riverCorners);
+	// The corners of the streams and the corners next to them. The face limit does not lift them, so that no cone round a
+	// summit lifts a corner of a bank above the bed of its stream.
+	const auto streamBanks = Mask(side, [&riverDistance](size_t i) { return riverDistance.values[i] <= k_StreamBankReach; });
 	Grid<uint8_t> seaCliffs(side, 0);
 	const auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs);
 	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
@@ -1845,6 +2300,44 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			return sea >= nearest && sea <= farthest;
 		};
 	};
+	// The town of a player needs a place round its start. The full rule is a place that holds a town of the story, at the
+	// height of the towns of the players from their temples. The short rule is dry ground that is no rougher than the
+	// ground of a town of the story.
+	std::vector<players::Start> townPlaces;
+	for (const auto& place : settlement::TownPlaces(0.0f, 0.0f, settings.settlement))
+	{
+		townPlaces.push_back({.x = place.x, .z = place.z});
+	}
+	const auto townFitsFor = [&](uint8_t needs) {
+		return std::function<bool(players::Start, float)> {[&, needs](players::Start place, float level) {
+			const auto x = static_cast<int>(std::lround(place.x));
+			const auto z = static_cast<int>(std::lround(place.z));
+			const float temple = land.heightCurve.MetresOf(level);
+			return (TownRulesAt(heights, land.heightCurve, startSea, riverDistance, x, z, temple, settings) & needs) == needs;
+		}};
+	};
+	const auto townFits = townFitsFor(RulesOf({TownRule::Dry, TownRule::OffStreams, TownRule::Smooth, TownRule::Level}));
+	const auto townFitsShort = townFitsFor(RulesOf({TownRule::Dry, TownRule::Smooth}));
+	startSettings.townPlaces = townPlaces;
+	// Each step of the search of the starts: a band of the temple, and the rule for the place of the town. The rule of the
+	// town gives way before the band of the temple becomes wider.
+	struct SearchStep
+	{
+		size_t band;
+		const std::function<bool(players::Start, float)>* town;
+	};
+	const std::array<SearchStep, 7> searchSteps {{{.band = 0, .town = &townFits},
+	                                              {.band = 0, .town = &townFitsShort},
+	                                              {.band = 1, .town = &townFits},
+	                                              {.band = 1, .town = &townFitsShort},
+	                                              {.band = 2, .town = &townFits},
+	                                              {.band = 2, .town = &townFitsShort},
+	                                              {.band = 2, .town = nullptr}}};
+	const auto useStep = [&](const SearchStep& step) {
+		useBand(templeBands.at(step.band));
+		startSettings.townFits = step.town;
+	};
+	useStep(searchSteps.front());
 	// The ground rules of a start, for the search of the starts of the players. The distance from each temple to the sea
 	// gets a count on the land `from` after the start becomes flat. The map of the distances before the flat start is a
 	// chamfer, which is at most k_ChamferStretch times the straight distance. Thus the first test keeps each place that
@@ -1861,16 +2354,21 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		                        .parts = parts,
 		                        .lakes = lakeCorners,
 		                        .drawnUnits = units,
+		                        .curve = land.heightCurve,
 		                        .templeShare = std::move(templeShare),
-		                        .templeSea = seaTest(from)};
+		                        .templeSea = seaTest(from),
+		                        .townPlaces = townPlaces,
+		                        .townFits = startSettings.townFits};
 	};
-	// The ground that a search of the starts sees: the land after the cliff faces and the lakes above the sea, in the
-	// height units that the game draws. The start areas that the search knows are flat in it, and no lake covers a dry
-	// circle. Thus the ground of a start at the search is near the ground of the start on the land at the end.
+	// The ground that a search of the starts sees: the land after the cliff faces and the lakes above the sea, in
+	// altitudes and in the height units that the game draws. The start areas that the search knows are flat in it, and
+	// no lake covers a dry circle. Thus the ground of a start at the search is near the ground of the start on the land
+	// at the end.
 	struct Foreseen
 	{
 		Grid<uint8_t> lakes;
 		Grid<float> units;
+		Grid<float> heights;
 	};
 	const auto foresee = [&](const Grid<float>& from, std::span<const std::pair<StartArea, size_t>> flatten,
 	                         std::span<const lakes::Keep> dry, std::span<const lakes::Keep> flat) {
@@ -1879,8 +2377,18 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		{
 			FlattenStartArea(ahead, area, settingsOf(player), riverCorners.values);
 		}
-		cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
-		Foreseen foreseen {.lakes = Grid<uint8_t>(side, 0), .units = Grid<float>(side, 0.0f)};
+		// The last limit of the cliff faces keeps the flat ground of each start and of its town. Thus this limit keeps the
+		// dry circles, which are the same ground.
+		if (dry.empty())
+		{
+			cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
+		}
+		else
+		{
+			cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values,
+			                   CircleMask(side, dry).values);
+		}
+		Foreseen foreseen {.lakes = Grid<uint8_t>(side, 0), .units = Grid<float>(side, 0.0f), .heights = Grid<float>(0, 0.0f)};
 		for (size_t i = 0; i < ahead.values.size(); ++i)
 		{
 			foreseen.units.values[i] = static_cast<float>(WholeUnitsOfHeight(ahead.values[i], land.heightCurve));
@@ -1892,6 +2400,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 				foreseen.lakes.values[corner] = 1;
 			}
 		}
+		foreseen.heights = std::move(ahead);
 		return foreseen;
 	};
 	// The flat ground of a start and of its town is a dry circle for the lakes, and the ground of the start gets no
@@ -1951,22 +2460,24 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	}
 	auto rankedAreas = rankBand();
 	size_t firstBand = 0;
-	while (rankedAreas.empty() && firstBand + 1 < templeBands.size())
+	while (rankedAreas.empty() && firstBand + 1 < searchSteps.size())
 	{
 		++firstBand;
-		useBand(templeBands.at(firstBand));
+		useStep(searchSteps.at(firstBand));
 		if (playerCount <= 1)
 		{
-			shareRange = templeBands.at(firstBand).share;
+			shareRange = templeBands.at(searchSteps.at(firstBand).band).share;
 		}
 		rankedAreas = rankBand();
 	}
 	land.start = rankedAreas.empty() ? FindStartArea(heights, templeSea, riverDistance, startSettings) : rankedAreas.front();
+	FinishNoise finishNoise;
 	const Shaped shaped {.settings = settings,
 	                     .playerSeeds = playerSeeds,
 	                     .sea = sea,
 	                     .startSea = startSea,
 	                     .riverCorners = riverCorners,
+	                     .streamBanks = streamBanks,
 	                     .riverDistance = riverDistance,
 	                     .shoreWidths = shoreWidths,
 	                     .behindSeaCliffs = behindSeaCliffs,
@@ -1976,14 +2487,16 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	{
 		FlattenStartArea(heights, land.start, startSettings, riverCorners.values);
 		clock.Done("start area");
-		return FinishLand(shaped, std::move(land), std::move(heights));
+		return FinishLand(shaped, std::move(land), std::move(heights), finishNoise);
 	}
 
 	// On a land for more than one player, the search puts whole arrangements of the starts. Player one can take each
 	// start area, because on some lands the best start area has much more flat ground than each other place, and then
 	// no other start can be fair. Each start is on the part of the land of player one, so that a path joins the starts.
-	const auto firstParts =
-	    paths::Parts({.heights = heights, .curve = land.heightCurve, .water = sea, .rivers = noRivers}, settings.paths);
+	// The parts come from the water that the paths see: the sea and the first shore step. A start that joins the land
+	// only along a beach has no path to the other starts.
+	const auto firstParts = paths::Parts(
+	    {.heights = heights, .curve = land.heightCurve, .water = PathSea(heights), .rivers = noRivers}, settings.paths);
 	const auto firstView = foresee(heights, {}, {}, {});
 	// The second search can give the same starts for two arrangements. Thus the list has more arrangements than tries.
 	const uint32_t tries = std::max(settings.players.tries, 1u);
@@ -2003,18 +2516,33 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		    startGround(heights, &firstParts, &firstView.lakes, &firstView.units, shareTest(heights, shareCount)),
 		    settings.players, static_cast<size_t>(mostTries) * k_ArrangementsForEachTry);
 	};
-	// True when each start is on the part of the land of player one after the starts become flat and the cliff faces get
-	// their limit. The flat ground of a start on a high step can stand above a cliff all round, and then no path joins it
-	// to the land.
+	// True when each start and its town are on the part of the land of player one after the starts become flat and the
+	// cliff faces get their limit. The flat ground of a start on a high step can stand above a cliff all round, and then
+	// no path joins it to the land.
 	const auto joinedOn = [&](Grid<float> flatHeights, std::span<const players::Start> starts) {
-		cliffs::LimitFaces(flatHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, riverCorners.values);
+		cliffs::LimitFaces(
+		    flatHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values,
+		    StartGroundMask(side, starts, townOffsets, startSettings.flatRadius, settings.sites.flatRadius).values);
 		const auto parts =
-		    paths::Parts({.heights = flatHeights, .curve = land.heightCurve, .water = sea, .rivers = noRivers}, settings.paths);
-		const auto partAt = [&parts](const players::Start& start) {
-			return parts.At(static_cast<int>(start.x), static_cast<int>(start.z));
+		    paths::Parts({.heights = flatHeights, .curve = land.heightCurve, .water = PathSea(flatHeights), .rivers = noRivers},
+		                 settings.paths);
+		// A place off the map is on no part of the land
+		const auto partAt = [&parts](float x, float z) {
+			const auto cornerX = static_cast<int>(x);
+			const auto cornerZ = static_cast<int>(z);
+			return parts.Contains(cornerX, cornerZ) ? parts.At(cornerX, cornerZ) : 0;
 		};
-		return std::ranges::all_of(starts,
-		                           [&](const players::Start& start) { return partAt(start) == partAt(starts.front()); });
+		const auto first = partAt(starts.front().x, starts.front().z);
+		for (size_t i = 0; i < starts.size(); ++i)
+		{
+			const auto& start = starts[i];
+			const auto& town = townOffsets[i];
+			if (first == 0 || partAt(start.x, start.z) != first || partAt(start.x + town.x, start.z + town.z) != first)
+			{
+				return false;
+			}
+		}
+		return true;
 	};
 	const auto joined = [&](const players::Arrangement& arrangement) {
 		auto flatHeights = heights;
@@ -2052,10 +2580,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	std::optional<players::ShareRange> bestShare;
 	// Searches the starts on the ground of a band, with or without the test of the share of the temples. The generator
 	// keeps the result when it is better than the best arrangement.
-	const auto searchBand = [&](const TempleBand& band, bool withShare) {
+	const auto searchBand = [&](const SearchStep& step, bool withShare) {
 		const auto before = startSettings;
-		useBand(band);
-		shareRange = withShare ? band.share : std::nullopt;
+		useStep(step);
+		shareRange = withShare ? templeBands.at(step.band).share : std::nullopt;
 		rankedAreas = rankBand();
 		auto found = rankSearch();
 		if (!found.arrangements.empty() && (best.arrangements.empty() || rank(found) > rank(best)))
@@ -2073,7 +2601,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// arrangement without the share test replaces the first arrangement only when it is better. A land with no complete
 	// arrangement on the ground of the skirmish temples tries the wider ground.
 	std::vector<size_t> bandOrder {firstBand};
-	for (size_t band = 1; band < templeBands.size(); ++band)
+	for (size_t band = 1; band < searchSteps.size(); ++band)
 	{
 		if (band != firstBand)
 		{
@@ -2084,9 +2612,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	{
 		for (const bool withShare : {true, false})
 		{
-			if (!complete(best) && (!withShare || templeBands.at(band).share.has_value()))
+			if (!complete(best) && (!withShare || templeBands.at(searchSteps.at(band).band).share.has_value()))
 			{
-				searchBand(templeBands.at(band), withShare);
+				searchBand(searchSteps.at(band), withShare);
 			}
 		}
 	}
@@ -2118,10 +2646,22 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			tryLand.otherStarts.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
 			FlattenStartArea(tryHeights, tryLand.otherStarts.back(), settingsOf(i), riverCorners.values);
 		}
-		// The generator keeps a try where no path can join a start only when no other try is joined
-		const bool isJoined = joinedOn(tryHeights, starts);
+		// No high mountain stands next to the temple of a player, as on the skirmish lands. Past 250 m the most height
+		// goes up at the gentlest limit of the cliff faces, so that the limit does not build up the lowered ground again.
+		players::LowerNearGround(tryHeights, land.heightCurve, starts, templeOffsets, startSettings.flatRadius,
+		                         settings.faces.steepestLow, settings.players);
 		tryClock.Done(stage);
-		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights));
+		// A try with fewer starts than the kept land cannot be better at the end. Thus the generator does not make the rest
+		// of its land.
+		if (kept.has_value() && starts.size() < keptStarts)
+		{
+			otherTries += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
+			return;
+		}
+		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights), finishNoise);
+		// The generator keeps a try where the paths do not join the starts only when no other try is joined. The paths of
+		// the finished land decide, because the stages after the search can still cut a start off the land.
+		const bool isJoined = PathsJoinThePlayers(finished);
 		const auto grounds = FinalGrounds(finished, settings.players);
 		const float off = players::DistanceToRanges(grounds, settings.players);
 		const float margin = off == 0.0f ? players::MarginInRanges(grounds, settings.players) : 0.0f;
@@ -2172,9 +2712,13 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			flatten.emplace_back(
 			    StartArea {.x = arrangement.starts[i].x, .z = arrangement.starts[i].z, .radius = startSettings.flatRadius}, i);
 		}
-		const auto parts =
-		    paths::Parts({.heights = tryHeights, .curve = land.heightCurve, .water = sea, .rivers = noRivers}, settings.paths);
 		const auto view = foresee(tryHeights, flatten, dry, flat);
+		// The parts of the land come from the land after the limit of the cliff faces, as for the join test. Without the
+		// limit, the edge of the flat ground of player one is a cliff. Then no other start is on the part of player one,
+		// and the second search finds no place for the other starts.
+		const auto parts = paths::Parts(
+		    {.heights = view.heights, .curve = land.heightCurve, .water = PathSea(view.heights), .rivers = noRivers},
+		    settings.paths);
 		// When the best arrangement came from the search with the share test, the second search also tests the share, on
 		// the land with the flat start of player one
 		std::optional<TempleShareCount> tryCount;
@@ -2237,7 +2781,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	if (!kept.has_value())
 	{
 		FlattenStartArea(heights, land.start, startSettings, riverCorners.values);
-		return FinishLand(shaped, std::move(land), std::move(heights));
+		return FinishLand(shaped, std::move(land), std::move(heights), finishNoise);
 	}
 	kept->times.push_back({.stage = "other start tries", .milliseconds = otherTries});
 	return std::move(*kept);

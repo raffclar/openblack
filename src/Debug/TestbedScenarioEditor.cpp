@@ -553,7 +553,7 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	    .name = "The streams of a generated land",
 	    .facet = Facet::Editor,
 	    .description = "After a second, the land generator makes the land of seed 1 and the game loads it. Fly the "
-	                   "camera about 400 metres from the start area to the stream at about (2590, 3480), and follow it "
+	                   "camera about 270 metres from the start area to the stream at about (2470, 3230), and follow it "
 	                   "down to its mouth.",
 	    .expected = "The land has streams as the lands of the story do: thin streams of water that start on the hills "
 	                "and run down to the sea or into another stream. No stream climbs a hill on its way down. Each "

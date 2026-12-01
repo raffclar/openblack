@@ -189,3 +189,22 @@ On a generated land with lakes, `sand_sea_median_m` and `sand_sea_p90_m` measure
 to than the lake water, with the distance from the sea. The other sand is lake sand: `sand_lake_pct` is its share of
 the land, and `sand_lake_median_m` and `sand_lake_p90_m` give its distance from the lake water. The lands of the story
 have no lakes in the dump, so their sea numbers do not change.
+
+## Compare the land of two platforms
+
+The program `landgen_hash` (source `components/landgen/tools/LandHashTool.cpp`) prints the hashes of the parts of
+generated lands: the heights, the cells, the water, the features, the cursed places, the towns and the paths. Its
+first values make seeds 1 to 20 for 2 to 4 players on the full map, as the game makes them for the first choices of
+the editor. `components/landgen/tools/LandHashes.txt` holds these lines. The MSVC desktop build, the GCC 13 server
+build and the Emscripten web build each print the same lines:
+
+```
+landgen_hash | diff - components/landgen/tools/LandHashes.txt
+```
+
+A different line shows the land and the part to examine. The test `LandgenHash.TheSmallLandsAreTheSameOnEveryPlatform`
+pins some small lands, which the tool makes with `landgen_hash 1 20 1 4 small`.
+
+The word `times` after the numbers writes the time of each land and the sum of the time of each stage to the error
+stream, for example `landgen_hash 1 8 2 4 times`. A change that makes the generator faster must keep every line the
+same: compare the lines of the tool before and after the change, for the full map and for the small lands.

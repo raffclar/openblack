@@ -13,7 +13,9 @@
 #include <array>
 #include <iterator>
 #include <limits>
+#include <numbers>
 #include <numeric>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <vector>
@@ -29,7 +31,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0xC0D688162E6695C5ull;
+constexpr uint64_t k_SmallLandHash = 0xBFB61B06CA81FEA8ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -278,6 +280,22 @@ TEST(LandgenFeatures, StandsHaveTheSizesOfTheGroupsOfTheStory)
 	{
 		EXPECT_LE(features::StandSize(u, false), features::StandSize(u + 0.01f, false));
 	}
+}
+
+TEST(LandgenFeatures, ALargeBushBStandHasTheDensityOfTheLargeBushBGroupsOfTheStory)
+{
+	// The trees for each hectare of the circle of a stand. The outline of the group is a little smaller than the circle.
+	const auto perHectare = [](features::Tree main, uint32_t count) {
+		const float radius = features::StandRadius(main, count);
+		return static_cast<float>(count) * 1.0e4f / (std::numbers::pi_v<float> * radius * radius);
+	};
+	// The large BushB groups of the story have 447 and 562 trees for each hectare. With the factor of the other kinds, a
+	// large BushB stand had 798 trees for each hectare.
+	EXPECT_GT(perHectare(features::Tree::BushB, 30), 380.0f);
+	EXPECT_LT(perHectare(features::Tree::BushB, 30), 505.0f);
+	// A small BushB stand and a large stand of another kind keep their spreads
+	EXPECT_NEAR(features::StandRadius(features::Tree::BushB, 4), 1.61f * 2.0f, 1.0e-4f);
+	EXPECT_NEAR(features::StandRadius(features::Tree::Bush, 25), 3.17f * 1.24f * 5.0f, 1.0e-4f);
 }
 
 TEST(LandgenFeatures, WoodsHaveTheNumberOfGroupsOfTheWoodsOfTheStory)
@@ -1870,6 +1888,50 @@ TEST(LandgenGenerator, EveryBlockHasTheSameDiagonals)
 			ASSERT_EQ(land.cells.At(x, z).properties.split, land.cells.At(x + k_Block, z).properties.split);
 			ASSERT_EQ(land.cells.At(x, z).properties.split, land.cells.At(x, z + k_Block).properties.split);
 		}
+	}
+}
+
+TEST(LandgenGenerator, TheTownOfThePlayerStandsOffTheFlatTopOfItsTemple)
+{
+	// The temple stands in the middle of the flat top of the start. The town stands off the top, on its own flat ground.
+	const StartSettings start;
+	const settlement::Settings rules;
+	const settlement::SiteSettings sites;
+	const auto radius = static_cast<int>(sites.flatRadius);
+	for (const uint64_t seed : {77ull, 99ull, 1234ull})
+	{
+		const auto land = Generate(SmallSettings(seed));
+		const auto& plan = land.settlement;
+		EXPECT_NEAR(plan.citadelX, land.start.x * 10.0f, 0.01f) << seed;
+		EXPECT_NEAR(plan.citadelZ, land.start.z * 10.0f, 0.01f) << seed;
+		const float distance = std::hypot(plan.town.x - plan.citadelX, plan.town.z - plan.citadelZ);
+		EXPECT_NEAR(distance, rules.townDistance, 0.01f) << seed;
+		EXPECT_GT(distance, start.flatRadius * 10.0f) << seed;
+		// The flat ground is the circle of corners round the exact middle of the town, which is between the corners
+		const float townX = plan.town.x / 10.0f;
+		const float townZ = plan.town.z / 10.0f;
+		const auto cx = static_cast<int>(std::lround(townX));
+		const auto cz = static_cast<int>(std::lround(townZ));
+		std::optional<uint16_t> middle;
+		for (int dx = -radius - 1; dx <= radius + 1; ++dx)
+		{
+			for (int dz = -radius - 1; dz <= radius + 1; ++dz)
+			{
+				const float offX = static_cast<float>(cx + dx) - townX;
+				const float offZ = static_cast<float>(cz + dz) - townZ;
+				const float topX = static_cast<float>(cx + dx) - land.start.x;
+				const float topZ = static_cast<float>(cz + dz) - land.start.z;
+				const bool onTop = std::hypot(topX, topZ) <= start.flatRadius + 1.0f;
+				const auto most = static_cast<float>(radius * radius);
+				if ((offX * offX) + (offZ * offZ) <= most && land.heightUnits.Contains(cx + dx, cz + dz) && !onTop)
+				{
+					const auto units = land.heightUnits.At(cx + dx, cz + dz);
+					middle = middle.value_or(units);
+					EXPECT_EQ(units, *middle) << "seed " << seed << " corner " << cx + dx << ", " << cz + dz;
+				}
+			}
+		}
+		EXPECT_TRUE(middle.has_value()) << seed;
 	}
 }
 

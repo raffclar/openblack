@@ -195,16 +195,9 @@ void ChamferPasses(int side, Visit&& visit)
 
 /// The least depth of water that makes a corner part of a basin, in metres
 constexpr float k_LeastDepth = 0.01f;
+} // namespace
 
-/// The heights with each basin filled to the height where its water spills out to the edge of the map, along the axes,
-/// and for each corner the corner next to it on the way of the water out to the edge (-1 at the edge)
-struct Spill
-{
-	Grid<float> level;
-	std::vector<int32_t> out;
-};
-
-Spill SpillOf(const Grid<float>& heights)
+roads::Spill roads::SpillOf(const Grid<float>& heights)
 {
 	const int side = heights.side;
 	Spill spill {.level = heights, .out = std::vector<int32_t>(heights.values.size(), -1)};
@@ -249,7 +242,6 @@ Spill SpillOf(const Grid<float>& heights)
 	}
 	return spill;
 }
-} // namespace
 
 std::vector<float> roads::Profile(std::span<const float> land, std::span<const uint8_t> fixed, const Settings& settings)
 {
@@ -783,7 +775,11 @@ Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& s
 
 std::vector<size_t> roads::Dams(const Grid<float>& before, const Grid<float>& after)
 {
-	const auto old = SpillOf(before);
+	return Dams(before, SpillOf(before), after);
+}
+
+std::vector<size_t> roads::Dams(const Grid<float>& before, const Spill& old, const Grid<float>& after)
+{
 	const auto now = SpillOf(after);
 	// A corner of a new basin: it holds water now, and it held none before, or a cut lowered it, or its water is higher
 	// now

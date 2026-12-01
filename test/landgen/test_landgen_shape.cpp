@@ -466,6 +466,62 @@ TEST(LandgenHydrology, KeepFallingLowersTheGroundThatALaterStageLiftedUnderAStre
 	EXPECT_FLOAT_EQ(heights.At(7, 13), 30.0f);
 }
 
+TEST(LandgenHydrology, TheBankOfAStreamDoesNotCutTheSourceOfAnotherStream)
+{
+	// A hill of altitude 60 for x of 10 or more, and low ground of altitude 20 below it. The first stream starts on the
+	// hill at (10, 10) and flows away from the low ground. The second stream flows on the low ground along x = 8, two
+	// corners from the source of the first stream.
+	auto heights = MakeGrid(20, [](int x, int /*z*/) { return x >= 10 ? 60.0f : 20.0f; });
+	hydrology::River first;
+	for (int x = 10; x <= 18; ++x)
+	{
+		first.corners.push_back(static_cast<uint32_t>(heights.Index(x, 10)));
+	}
+	hydrology::River second;
+	for (int z = 2; z <= 18; ++z)
+	{
+		second.corners.push_back(static_cast<uint32_t>(heights.Index(8, z)));
+	}
+	const Grid<float> flow(20, 1.0f);
+	const hydrology::RiverSettings settings;
+	hydrology::CarveRivers(heights, {first, second}, flow, settings);
+	// The source of the first stream is only as deep as its own bed. The bank of the second stream does not lower it.
+	const float ownDepth = settings.depth * std::sqrt(1.0f / settings.sourceFlow);
+	EXPECT_FLOAT_EQ(heights.At(10, 10), 60.0f - ownDepth);
+	// The banks of the second stream still slope up from its bed on the ground that is not a stream
+	EXPECT_LT(heights.At(9, 5), 20.0f);
+	EXPECT_GT(heights.At(9, 5), heights.At(8, 5));
+}
+
+TEST(LandgenHydrology, TheBanksOfTheMouthOfAStreamDoNotCutTheCoastIntoTheSea)
+{
+	// Land of altitude 40 for x below 11, and the sea floor at altitude -10 from x = 11. The sea also comes into the land
+	// at (10, 10). The stream flows along z = 10 and its last corner is in the sea at (10, 10). The land corners at x = 10
+	// are nearer to the mouth than to the bed on the land.
+	auto heights = MakeGrid(20, [](int x, int z) { return x < 10 || (x == 10 && z != 10) ? 40.0f : -10.0f; });
+	hydrology::River stream;
+	for (int x = 2; x <= 10; ++x)
+	{
+		stream.corners.push_back(static_cast<uint32_t>(heights.Index(x, 10)));
+	}
+	const Grid<float> flow(20, 900.0f);
+	const hydrology::RiverSettings settings;
+	hydrology::CarveRivers(heights, {stream}, flow, settings);
+	// The land corners next to the mouth stay above the lowest bed, so the sea does not come into the coast
+	for (int z = 8; z <= 12; ++z)
+	{
+		for (int x = 8; x <= 10; ++x)
+		{
+			if (z != 10)
+			{
+				EXPECT_GE(heights.At(x, z), settings.lowestBed) << x << ", " << z;
+			}
+		}
+	}
+	// The mouth stays in the sea
+	EXPECT_LE(heights.At(10, 10), -10.0f);
+}
+
 TEST(LandgenTerrain, ThermalErosionDoesNotMoveFixedCorners)
 {
 	auto heights = MakeGrid(16, [](int x, int /*z*/) { return x < 8 ? 100.0f : 0.0f; });
@@ -1210,4 +1266,67 @@ TEST(LandgenShore, AClosedWaterNearASeaCliffOpensOverALowBarOrBecomesDry)
 	// The pond out of the mask and the open sea do not change
 	EXPECT_EQ(heights.At(9, 17), 1.0f);
 	EXPECT_EQ(heights.At(1, 1), 0.0f);
+}
+
+TEST(LandgenTerrain, ACornerCacheMakesEachValueOneTime)
+{
+	CornerCache cache;
+	cache.Fit(4);
+	int made = 0;
+	const auto make = [&made] {
+		++made;
+		return 2.5f;
+	};
+	EXPECT_EQ(cache.Get(1, make), 2.5f);
+	EXPECT_EQ(cache.Get(1, [] { return 9.0f; }), 2.5f);
+	EXPECT_EQ(made, 1);
+	// The same count of corners keeps the values, and a different count makes the cache empty
+	cache.Fit(4);
+	EXPECT_EQ(cache.Get(1, [] { return 9.0f; }), 2.5f);
+	cache.Fit(9);
+	EXPECT_EQ(cache.Get(1, [] { return 9.0f; }), 9.0f);
+}
+
+TEST(LandgenTerrain, ABaseShapeGivesTheBaseHeightsOfEachOutlineCoast)
+{
+	// The tries of the coast use one shape for more than one outline coast. Each gives the heights that BaseHeights gives.
+	constexpr int k_Side = 97;
+	terrain::BaseSettings settings;
+	settings.seaMargin = 10;
+	settings.hollowRadius = 4.0f;
+	terrain::BaseShape shape(k_Side, 5, settings);
+	for (const float outline : {4.0f, 7.5f, 5.2f, 4.0f})
+	{
+		settings.outlineCoast = outline;
+		EXPECT_EQ(shape.Heights(settings).values, terrain::BaseHeights(k_Side, 5, settings).values) << outline;
+	}
+}
+
+TEST(LandgenTerrain, TheNoiseCachesOfTheTerracesAndTheRollingGroundGiveTheSameGround)
+{
+	// The second call on other heights uses the noise of the first call, and gives the ground of a call with no cache
+	constexpr int k_Side = 80;
+	const auto first = MakeGrid(k_Side, [](int x, int z) {
+		const int edge = std::min({x, z, k_Side - 1 - x, k_Side - 1 - z});
+		return edge < 5 ? -5.0f : 20.0f + static_cast<float>(x + z);
+	});
+	const auto second = MakeGrid(k_Side, [](int x, int z) {
+		const int edge = std::min({x, z, k_Side - 1 - x, k_Side - 1 - z});
+		return edge < 8 ? -5.0f : 30.0f + static_cast<float>((2 * x) - z);
+	});
+	const terrain::TerraceSettings terraces;
+	const terrain::RollSettings roll;
+	terrain::TerraceNoise terraceNoise;
+	terrain::RollNoise rollNoise;
+	for (const auto& heights : {first, second})
+	{
+		auto cached = heights;
+		auto plain = heights;
+		const auto cachedCliffs = terrain::Terrace(cached, 7, terraces, {}, &terraceNoise);
+		const auto plainCliffs = terrain::Terrace(plain, 7, terraces);
+		EXPECT_EQ(cachedCliffs.values, plainCliffs.values);
+		terrain::RollGround(cached, 7, roll, &rollNoise);
+		terrain::RollGround(plain, 7, roll);
+		EXPECT_EQ(cached.values, plain.values);
+	}
 }

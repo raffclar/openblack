@@ -13,6 +13,8 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <landgen/Generator.h>
+#include <landgen/Players.h>
 
 #include "3D/GeneratedLand.h"
 #include "Audio/SoundMap.h"
@@ -562,4 +564,40 @@ TEST(GeneratedLand, ANetworkGameFillsTheSlotsWithNoHumanAndBringsNoProfileCreatu
 	EXPECT_EQ(generated_land::PlayerStartOf(1, true, false).change, land_change::Kind::Testbed);
 	// A game that only computer gods play fills its slots too
 	EXPECT_TRUE(generated_land::PlayerStartOf(2, false, true).slotsFilled);
+}
+
+TEST(GeneratedLand, TheStartsOfTheLandForFourPlayersOfSeed64AreFair)
+{
+	// The second search of the starts sees the land after the limit of the cliff faces. On this land, the edge of the flat
+	// ground of player one was a cliff before the limit, and the second search found no place for the other starts.
+	const auto settings = generated_land::SettingsOf({.seed = 64, .players = 4});
+	const auto land = landgen::Generate(settings);
+	ASSERT_EQ(land.otherStarts.size(), 3u);
+	// The fairness of the dry land and of the flat dry land of the starts, as the generator counts it at the end
+	const int side = land.heightUnits.side;
+	landgen::Grid<float> units(side, 0.0f);
+	landgen::Grid<float> dry(side, 0.0f);
+	landgen::Grid<uint8_t> lakes(side, 0);
+	for (size_t i = 0; i < units.values.size(); ++i)
+	{
+		units.values[i] = static_cast<float>(land.heightUnits.values[i]);
+		dry.values[i] = land.cells.values[i].properties.hasWater != 0 ? 0.0f : 2.0f;
+	}
+	for (const auto& lake : land.highLakes)
+	{
+		for (const auto corner : lake.corners)
+		{
+			lakes.values[corner] = 1;
+		}
+	}
+	const auto rises = landgen::players::Rises(units);
+	auto measure = settings.players;
+	measure.countStep = 1;
+	std::vector<landgen::players::StartGround> grounds {
+	    landgen::players::GroundAt(dry, rises, land.start.x, land.start.z, measure, &lakes)};
+	for (const auto& other : land.otherStarts)
+	{
+		grounds.push_back(landgen::players::GroundAt(dry, rises, other.x, other.z, measure, &lakes));
+	}
+	EXPECT_FLOAT_EQ(landgen::players::DistanceToRanges(grounds, settings.players), 0.0f);
 }
