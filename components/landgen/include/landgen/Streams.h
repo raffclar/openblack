@@ -148,10 +148,16 @@ struct BankSettings
 /// The length of the lines of the streams in metres, along their points
 [[nodiscard]] float StreamLength(std::span<const hydrology::River> streams);
 
-/// The number of trees on the banks that gives the land the ratio of the bank tree density to the land tree density
-/// of `settings`. The other trees of the land are `landTrees`. The area of the land and the length of the streams are
-/// in square metres and in metres. The bank trees count in the land density too.
-[[nodiscard]] uint32_t BankTreeCount(size_t landTrees, float landArea, float streamLength, const BankSettings& settings);
+/// The number of trees of `features` that stand `reach` metres or less from the line of a stream
+[[nodiscard]] size_t TreesNearStreams(std::span<const features::Feature> features, std::span<const hydrology::River> streams,
+                                      float reach);
+
+/// The number of trees to add on the banks that gives the land the ratio of the bank tree density to the land tree
+/// density of `settings`. The land has `landTrees` trees before them, and `onBanks` of these trees are on the banks. The
+/// area of the land and the length of the streams are in square metres and in metres. The bank trees count in the land
+/// density too.
+[[nodiscard]] uint32_t BankTreeCount(size_t landTrees, size_t onBanks, float landArea, float streamLength,
+                                     const BankSettings& settings);
 
 /// The number of trees of a stand on a bank, from a random number from 0 to below 1. The stands have the spread of the
 /// groups of trees 10 m or less from the streams of the story: a quarter have 1 tree, the median 3, nine tenths 12 or
