@@ -73,6 +73,9 @@ struct StepSettings
 	/// of water next to the land (round the sea and round each lake) is one altitude under the first shore step, and the
 	/// water farther out is two altitudes under it.
 	float edgeBelow {1.0f};
+	/// The water farther from the land is this far under the shore, in height units. On the eight vanilla lands, the
+	/// water two or more corners from the land is at altitude 0, two altitudes under the first shore step.
+	float floorBelow {2.0f};
 };
 
 /// Gives each lake the shore steps of the sea, measured from the shore of the lake. The rule lowers the ground near the
@@ -94,4 +97,11 @@ struct StepSettings
 /// higher than that does not change. The result is the list of the corners that went up.
 [[nodiscard]] std::vector<uint32_t> EdgeTheBeds(Grid<float>& heights, std::span<const lakes::Lake> lakes,
                                                 const StepSettings& settings);
+
+/// Gives the bed of each lake the floor of the sea bed. A corner of water (at or under the level of its lake) that does
+/// not touch a corner that is not water of that lake goes to floorBelow under the shore, but never over the level. The
+/// water of the lake does not change, because each such corner stays under the level. The result is the list of the
+/// corners that changed.
+[[nodiscard]] std::vector<uint32_t> FloorTheBeds(Grid<float>& heights, std::span<const lakes::Lake> lakes,
+                                                 const StepSettings& settings);
 } // namespace openblack::landgen::lakeshore

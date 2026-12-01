@@ -2085,6 +2085,7 @@ TEST(LandgenGenerator, TheLakesOfTheHighGroundHaveTheirLevelsInHeightUnits)
 		// The low knee makes the hills very high, so each rim is a wall. This test does not check the rims.
 		settings.highLakes.highestRim = 0.0f;
 		settings.highLakes.steepestRim = 0.0f;
+		settings.highLakes.rimReach = 0;
 		const auto land = Generate(settings);
 		const float kneeUnits = land.heightCurve.UnitsOf(land.heightCurve.knee);
 		for (const auto& lake : land.highLakes)
