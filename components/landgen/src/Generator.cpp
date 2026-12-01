@@ -546,6 +546,42 @@ std::pair<float, float> openblack::landgen::TempleAltitudes(const Grid<float>& h
 	return lowest <= highest ? std::pair {lowest, highest} : std::pair {leastShare, mostShare};
 }
 
+std::array<TempleBand, k_TempleBandCount> openblack::landgen::TempleBands(const Grid<float>& heights, const HeightCurve& curve,
+                                                                          float seaLevel, const StartSettings& settings,
+                                                                          uint32_t playerCount)
+{
+	const bool onePlayer = playerCount <= 1;
+	const auto& story = settings.storyTemple;
+	const auto& skirmish = settings.skirmishTemple;
+	const auto& first = onePlayer ? story : skirmish;
+	// The temples of the story and of the skirmish lands. On a skirmish land each temple is 35.51 to 133.33 m high. Thus
+	// a land for more than one player keeps the heights of the skirmish temples in the wider bands.
+	auto each = first;
+	each.share = {.least = std::min(story.share.least, skirmish.share.least),
+	              .most = std::max(story.share.most, skirmish.share.most)};
+	each.nearestSeaMetres = std::min(story.nearestSeaMetres, skirmish.nearestSeaMetres);
+	each.farthestSeaMetres = std::max(story.farthestSeaMetres, skirmish.farthestSeaMetres);
+	if (onePlayer)
+	{
+		each.lowestMetres = std::min(story.lowestMetres, skirmish.lowestMetres);
+		each.highestMetres = std::max(story.highestMetres, skirmish.highestMetres);
+	}
+	// Each share of the dry land, and the heights of `each`
+	auto anyShare = each;
+	anyShare.share = {.least = 0.0f, .most = 1.0f};
+	const auto seaOf = [](const TempleGround& temple) {
+		return std::pair {temple.nearestSeaMetres / k_MetresPerCorner, temple.farthestSeaMetres / k_MetresPerCorner};
+	};
+	const auto allDry = std::pair {std::nextafter(seaLevel, k_TopAltitude), k_TopAltitude};
+	return {
+	    TempleBand {.altitudes = TempleAltitudes(heights, curve, seaLevel, first), .sea = seaOf(first), .share = first.share},
+	    TempleBand {.altitudes = TempleAltitudes(heights, curve, seaLevel, each), .sea = seaOf(each), .share = each.share},
+	    TempleBand {.altitudes = onePlayer ? allDry : TempleAltitudes(heights, curve, seaLevel, anyShare),
+	                .sea = seaOf(each),
+	                .share = std::nullopt},
+	    TempleBand {.altitudes = allDry, .sea = seaOf(each), .share = std::nullopt}};
+}
+
 namespace
 {
 /// The farthest corner from the middle of a start that FlattenStartArea can change, in corners on each axis
@@ -2216,8 +2252,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// The other players of a land for more than one player. The town of each player is on its start area.
 	const auto playerCount = std::min(settings.players.count, players::k_MostPlayers);
 	// The temple of a player stands on the ground of the temples of the story, or of the skirmish lands. A land with no
-	// place there tries the ground of all the temples of the players on these lands, and then all the dry land at the
-	// distance from the sea of all these temples.
+	// place there tries the wider bands of TempleBands.
 	StartSettings startSettings;
 	const auto& firstTemple = playerCount <= 1 ? startSettings.storyTemple : startSettings.skirmishTemple;
 	startSettings.topRiseMetres = firstTemple.topRiseMetres;
@@ -2226,39 +2261,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	startSettings.topStepDownMetres = firstTemple.topStepDownMetres;
 	startSettings.topStepUpMetres = firstTemple.topStepUpMetres;
 	startSettings.curve = land.heightCurve;
-	const auto& story = startSettings.storyTemple;
-	const auto& skirmish = startSettings.skirmishTemple;
-	const TempleGround eachTemple {.share = {.least = std::min(story.share.least, skirmish.share.least),
-	                                         .most = std::max(story.share.most, skirmish.share.most)},
-	                               .lowestMetres = std::min(story.lowestMetres, skirmish.lowestMetres),
-	                               .highestMetres = std::max(story.highestMetres, skirmish.highestMetres),
-	                               .nearestSeaMetres = std::min(story.nearestSeaMetres, skirmish.nearestSeaMetres),
-	                               .farthestSeaMetres = std::max(story.farthestSeaMetres, skirmish.farthestSeaMetres),
-	                               .topRiseMetres = firstTemple.topRiseMetres,
-	                               .topRadius = firstTemple.topRadius,
-	                               .topSlope = firstTemple.topSlope,
-	                               .topStepDownMetres = firstTemple.topStepDownMetres,
-	                               .topStepUpMetres = firstTemple.topStepUpMetres};
-	// The altitudes and the distances from the sea in corners of the temple of a start
-	struct TempleBand
-	{
-		std::pair<float, float> altitudes;
-		std::pair<float, float> sea;
-		std::optional<players::ShareRange> share;
-	};
-	const auto seaOf = [](const TempleGround& temple) {
-		return std::pair {temple.nearestSeaMetres / k_MetresPerCorner, temple.farthestSeaMetres / k_MetresPerCorner};
-	};
-	const std::array<TempleBand, 3> templeBands {
-	    TempleBand {.altitudes = TempleAltitudes(heights, land.heightCurve, terrain::k_SeaLevel, firstTemple),
-	                .sea = seaOf(firstTemple),
-	                .share = firstTemple.share},
-	    TempleBand {.altitudes = TempleAltitudes(heights, land.heightCurve, terrain::k_SeaLevel, eachTemple),
-	                .sea = seaOf(eachTemple),
-	                .share = eachTemple.share},
-	    TempleBand {.altitudes = std::pair {std::nextafter(terrain::k_SeaLevel, k_TopAltitude), k_TopAltitude},
-	                .sea = seaOf(eachTemple),
-	                .share = std::nullopt}};
+	// The temple of a start stands on the ground of a band. The search tries the narrow band first, and a wider band when
+	// it finds no complete arrangement of the starts.
+	const auto templeBands = TempleBands(heights, land.heightCurve, terrain::k_SeaLevel, startSettings, playerCount);
 	// The band gives the altitudes of the temple. The flat ground of the start is lower than the top of the temple.
 	const auto useBand = [&startSettings](const TempleBand& band) {
 		startSettings.lowest = StartLevelOf(band.altitudes.first, startSettings);
@@ -2323,13 +2328,15 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		size_t band;
 		const std::function<bool(players::Start, float)>* town;
 	};
-	const std::array<SearchStep, 7> searchSteps {{{.band = 0, .town = &townFits},
+	const std::array<SearchStep, 9> searchSteps {{{.band = 0, .town = &townFits},
 	                                              {.band = 0, .town = &townFitsShort},
 	                                              {.band = 1, .town = &townFits},
 	                                              {.band = 1, .town = &townFitsShort},
 	                                              {.band = 2, .town = &townFits},
 	                                              {.band = 2, .town = &townFitsShort},
-	                                              {.band = 2, .town = nullptr}}};
+	                                              {.band = 3, .town = &townFits},
+	                                              {.band = 3, .town = &townFitsShort},
+	                                              {.band = 3, .town = nullptr}}};
 	const auto useStep = [&](const SearchStep& step) {
 		useBand(templeBands.at(step.band));
 		startSettings.townFits = step.town;
@@ -2468,6 +2475,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		rankedAreas = rankBand();
 	}
 	land.start = rankedAreas.empty() ? FindStartArea(heights, templeSea, riverDistance, startSettings) : rankedAreas.front();
+	land.templeBand = searchSteps.at(firstBand).band;
 	FinishNoise finishNoise;
 	const Shaped shaped {.settings = settings,
 	                     .playerSeeds = playerSeeds,
@@ -2575,6 +2583,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	};
 	Ranked best {.arrangements = {}, .joined = false};
 	std::optional<players::ShareRange> bestShare;
+	size_t bestBand = land.templeBand;
 	// Searches the starts on the ground of a band, with or without the test of the share of the temples. The generator
 	// keeps the result when it is better than the best arrangement.
 	const auto searchBand = [&](const SearchStep& step, bool withShare) {
@@ -2587,6 +2596,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		{
 			best = std::move(found);
 			bestShare = shareRange;
+			bestBand = step.band;
 		}
 		else
 		{
@@ -2616,6 +2626,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 	}
 	shareRange = bestShare;
+	land.templeBand = bestBand;
 	const auto& arrangements = best.arrangements;
 	clock.Done("start area");
 

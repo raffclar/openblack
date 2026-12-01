@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <span>
@@ -249,6 +250,31 @@ struct StartSettings
 [[nodiscard]] std::pair<float, float> TempleAltitudes(const Grid<float>& heights, const HeightCurve& curve, float seaLevel,
                                                       const TempleGround& temple);
 
+/// The ground of the temple for one step of the search of the starts: the lowest and the highest altitude of the temple,
+/// the nearest and the farthest distance from the temple to the sea in corners, and the share range of the dry land
+/// that is lower than the temple. Without a share range, the altitudes alone decide.
+struct TempleBand
+{
+	std::pair<float, float> altitudes;
+	std::pair<float, float> sea;
+	std::optional<players::ShareRange> share;
+};
+
+/// The number of bands of the temple ground (see TempleBands)
+constexpr size_t k_TempleBandCount = 4;
+
+/// The bands of the temple ground, in the order of the search of the starts. A later band is wider:
+/// - 0: the ground of the temples of this kind of land (storyTemple for one player, skirmishTemple for more).
+/// - 1: the share and the distance from the sea of all the temples of the story and of the skirmish lands.
+/// - 2: the same distance from the sea, and each share of the dry land.
+/// - 3: the same distance from the sea, and all the dry land.
+/// On a land for more than one player, bands 0 to 2 keep the temple at the heights of the skirmish temples (35.51 to
+/// 133.33 m), as on each skirmish land. On a land for one player, band 1 has the heights of all these temples, and band
+/// 2 is the same as band 3.
+[[nodiscard]] std::array<TempleBand, k_TempleBandCount> TempleBands(const Grid<float>& heights, const HeightCurve& curve,
+                                                                    float seaLevel, const StartSettings& settings,
+                                                                    uint32_t playerCount);
+
 /// The height of the temple of a start whose flat ground is at `level`: the top of the temple is
 /// `settings.topRiseMetres` higher
 [[nodiscard]] float TempleTopOf(float level, const StartSettings& settings);
@@ -343,6 +369,8 @@ struct GeneratedLand
 	/// towns.
 	std::vector<StartArea> otherStarts;
 	std::vector<settlement::Plan> otherPlayers;
+	/// The band of the temple ground (see TempleBands) that gave the starts of the land
+	size_t templeBand {0};
 	std::vector<StageTime> times;
 	/// The height units of each altitude, and the height of each corner in units of 0.67 m. The altitude of a cell is its
 	/// height in units on a land of the story, and the rounded altitude of the curve on a generated land.

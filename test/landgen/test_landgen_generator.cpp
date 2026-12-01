@@ -1707,6 +1707,63 @@ TEST(LandgenGenerator, TheTempleAltitudesMeetTheShareAndTheMetres)
 	EXPECT_FLOAT_EQ(shareHighest, 94.0f);
 }
 
+TEST(LandgenGenerator, TheTemplesOfALandForMorePlayersKeepTheHeightsOfTheSkirmishTemples)
+{
+	// The dry heights 4 to 228, one corner each
+	Grid<float> heights(15, 0.0f);
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		heights.values[i] = 4.0f + static_cast<float>(i);
+	}
+	const HeightCurve curve {};
+	const StartSettings settings;
+	const float lowest = curve.AltitudeOf(settings.skirmishTemple.lowestMetres / k_MetresPerUnit);
+	const float highest = curve.AltitudeOf(settings.skirmishTemple.highestMetres / k_MetresPerUnit);
+	const auto bands = TempleBands(heights, curve, 3.0f, settings, 4);
+	// Bands 0 to 2 keep each temple 35.51 to 133.33 m high, as on the skirmish lands
+	for (size_t band = 0; band < 3; ++band)
+	{
+		EXPECT_GE(bands.at(band).altitudes.first, lowest) << band;
+		EXPECT_LE(bands.at(band).altitudes.second, highest) << band;
+	}
+	// Band 1 has the share range of all the temples, and band 2 has no share range
+	ASSERT_TRUE(bands.at(1).share.has_value());
+	EXPECT_FLOAT_EQ(bands.at(1).share->least, settings.storyTemple.share.least);
+	EXPECT_FALSE(bands.at(2).share.has_value());
+	EXPECT_FLOAT_EQ(bands.at(2).altitudes.first, lowest);
+	EXPECT_FLOAT_EQ(bands.at(2).altitudes.second, highest);
+	// Band 3 holds all the dry land
+	EXPECT_GT(bands.at(3).altitudes.first, 3.0f);
+	EXPECT_LT(bands.at(3).altitudes.first, 4.0f);
+	EXPECT_FLOAT_EQ(bands.at(3).altitudes.second, k_TopAltitude);
+	EXPECT_FALSE(bands.at(3).share.has_value());
+	// The bands after the first use the distances from the sea of all the temples
+	EXPECT_FLOAT_EQ(bands.at(0).sea.first, settings.skirmishTemple.nearestSeaMetres / 10.0f);
+	EXPECT_FLOAT_EQ(bands.at(2).sea.first, settings.storyTemple.nearestSeaMetres / 10.0f);
+}
+
+TEST(LandgenGenerator, TheTempleBandsOfALandForOnePlayerDoNotChange)
+{
+	Grid<float> heights(15, 0.0f);
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		heights.values[i] = 4.0f + static_cast<float>(i);
+	}
+	const HeightCurve curve {};
+	const StartSettings settings;
+	const auto bands = TempleBands(heights, curve, 3.0f, settings, 1);
+	// Band 1 has the heights of all the temples of the story and of the skirmish lands
+	auto each = settings.storyTemple;
+	each.share = {.least = settings.storyTemple.share.least, .most = settings.skirmishTemple.share.most};
+	each.highestMetres = settings.skirmishTemple.highestMetres;
+	const auto [eachLowest, eachHighest] = TempleAltitudes(heights, curve, 3.0f, each);
+	EXPECT_FLOAT_EQ(bands.at(1).altitudes.first, eachLowest);
+	EXPECT_FLOAT_EQ(bands.at(1).altitudes.second, eachHighest);
+	// Band 2 is the same as band 3: all the dry land
+	EXPECT_EQ(bands.at(2).altitudes, bands.at(3).altitudes);
+	EXPECT_EQ(bands.at(2).sea, bands.at(3).sea);
+}
+
 TEST(LandgenGenerator, TheTempleStandsAtTheShareOfTheTemplesOfTheStory)
 {
 	// The share of the dry land that is lower than the temple of player one, on the land at the end. The stages after
