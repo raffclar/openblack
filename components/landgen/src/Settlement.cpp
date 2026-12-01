@@ -413,8 +413,13 @@ void Lay(Town& town, Axis along, const StartTown& start, const Grid<uint8_t>& ke
 			continue;
 		}
 		const auto rotation = static_cast<int32_t>(random.NextBelow(k_FullTurn));
-		if (spare.Add(town, {.building = buildings[i].building, .rotation = rotation, .planned = buildings[i].planned}, along,
-		              across, keepClear, random, settings))
+		if (spare.Add(town,
+		              {.building = buildings[i].building,
+		               .x = 0.0f,
+		               .z = 0.0f,
+		               .rotation = rotation,
+		               .planned = buildings[i].planned},
+		              along, across, keepClear, random, settings))
 		{
 			added.push_back(i);
 		}
@@ -438,13 +443,18 @@ void Lay(Town& town, Axis along, const StartTown& start, const Grid<uint8_t>& ke
 	if (!AddExtra(town, Building::Workshop, workshop, k_WorkshopSlots, along, across, keepClear, random, settings, wood))
 	{
 		const auto rotation = static_cast<int32_t>(random.NextBelow(k_FullTurn));
-		spare.Add(town, {.building = Building::Workshop, .rotation = rotation, .wood = wood}, along, across, keepClear, random,
-		          settings);
+		spare.Add(town, {.building = Building::Workshop, .x = 0.0f, .z = 0.0f, .rotation = rotation, .wood = wood}, along,
+		          across, keepClear, random, settings);
 	}
 	if (!AddExtra(town, Building::Graveyard, start.graveyard, k_GraveyardSlots, along, across, keepClear, random, settings))
 	{
 		const auto rotation = static_cast<int32_t>(random.NextBelow(k_FullTurn));
-		spare.Add(town, {.building = Building::Graveyard, .rotation = rotation, .planned = start.graveyard.value_or(false)},
+		spare.Add(town,
+		          {.building = Building::Graveyard,
+		           .x = 0.0f,
+		           .z = 0.0f,
+		           .rotation = rotation,
+		           .planned = start.graveyard.value_or(false)},
 		          along, across, keepClear, random, settings);
 	}
 }
