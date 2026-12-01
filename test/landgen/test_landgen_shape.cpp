@@ -542,6 +542,8 @@ TEST(LandgenTerrain, AMountainRangeRaisesTheLandAndNotTheSea)
 	for (const uint64_t seed : {1u, 7u, 23u})
 	{
 		auto settings = InlandSettings();
+		// With no hills, only the sea is under the sea level. The hills can put dry ground under it.
+		settings.hillHeight = 0.0f;
 		settings.ranges = 0;
 		const auto without = terrain::BaseHeights(k_Side, seed, settings);
 		settings.ranges = 1;
