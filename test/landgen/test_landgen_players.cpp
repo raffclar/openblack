@@ -18,6 +18,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -1570,4 +1571,110 @@ TEST(LandgenPlayers, ThePathsJoinTheStartsOfEachSmallLandForThreePlayers)
 TEST(LandgenPlayers, ThePathsJoinTheStartsOfEachSmallLandForFourPlayers)
 {
 	ExpectTheStartsOfTheSmallLandsJoined(4);
+}
+
+namespace
+{
+/// The differences between the town of a player and its town of the skirmish land, as text. The text is empty when the
+/// town has each house, each planned house, the workshop, the graveyard, the storage pit, the creche, the people and the
+/// fields of the skirmish town.
+std::string DifferencesOf(const settlement::Plan& plan, const settlement::StartTown& start)
+{
+	using settlement::Building;
+	std::multiset<Building> wantedHouses;
+	std::ranges::transform(start.houses, std::inserter(wantedHouses, wantedHouses.end()), &settlement::StartHouse::building);
+	const std::multiset<Building> wantedPlanned(start.plannedHouses.begin(), start.plannedHouses.end());
+	std::multiset<Building> houses;
+	std::multiset<Building> planned;
+	const auto countOf = [&plan](Building building) {
+		return std::ranges::count(plan.town.buildings, building, &settlement::Placed::building);
+	};
+	for (const auto& placed : plan.town.buildings)
+	{
+		if (std::ranges::find(settlement::k_AllHouses, placed.building) != settlement::k_AllHouses.end())
+		{
+			(placed.planned ? planned : houses).insert(placed.building);
+		}
+	}
+	size_t people = 0;
+	for (const auto& house : start.houses)
+	{
+		people += house.people.size();
+	}
+	std::string differences;
+	const auto expect = [&differences](bool same, const char* what, size_t got, size_t wanted) {
+		if (!same)
+		{
+			differences += std::string(what) + " " + std::to_string(got) + " of " + std::to_string(wanted) + "; ";
+		}
+	};
+	expect(houses == wantedHouses, "houses", houses.size(), wantedHouses.size());
+	expect(planned == wantedPlanned, "planned houses", planned.size(), wantedPlanned.size());
+	expect(plan.town.villagers.size() == people, "people", plan.town.villagers.size(), people);
+	expect(countOf(Building::StoragePit) == 1, "storage pits", static_cast<size_t>(countOf(Building::StoragePit)), 1);
+	expect(countOf(Building::Creche) == 1, "creches", static_cast<size_t>(countOf(Building::Creche)), 1);
+	const size_t workshops = start.workshopWood.has_value() ? 1 : 0;
+	expect(static_cast<size_t>(countOf(Building::Workshop)) == workshops, "workshops",
+	       static_cast<size_t>(countOf(Building::Workshop)), workshops);
+	const size_t graveyards = start.graveyard.has_value() ? 1 : 0;
+	expect(static_cast<size_t>(countOf(Building::Graveyard)) == graveyards, "graveyards",
+	       static_cast<size_t>(countOf(Building::Graveyard)), graveyards);
+	expect(plan.town.fields.size() == start.fields, "fields", plan.town.fields.size(), start.fields);
+	return differences;
+}
+
+/// The count of the corners of the sea within `reach` corners of the centre of a town
+size_t SeaNear(const GeneratedLand& land, const settlement::Town& town, int reach)
+{
+	constexpr uint8_t k_SeaAltitude = 3;
+	const auto x = static_cast<int>(std::lround(town.x / k_MetresPerCorner));
+	const auto z = static_cast<int>(std::lround(town.z / k_MetresPerCorner));
+	size_t sea = 0;
+	for (int dx = -reach; dx <= reach; ++dx)
+	{
+		for (int dz = -reach; dz <= reach; ++dz)
+		{
+			if ((dx * dx) + (dz * dz) <= reach * reach && land.cells.Contains(x + dx, z + dz) &&
+			    land.cells.At(x + dx, z + dz).altitude <= k_SeaAltitude)
+			{
+				++sea;
+			}
+		}
+	}
+	return sea;
+}
+} // namespace
+
+// Each town of a player has the buildings, the people and the fields of the same player on the skirmish land with the
+// same count of players, also when the town stands near the water. The seeds include towns with the sea within 100 m.
+TEST(LandgenPlayers, EachTownOfAPlayerHasAllTheBuildingsOfItsSkirmishTown)
+{
+	constexpr uint64_t k_LastSeed = 16;
+	constexpr int k_NearWater = 10;
+	size_t townsNearWater = 0;
+	for (uint32_t count = 1; count <= players::k_MostPlayers; ++count)
+	{
+		for (uint64_t seed = 1; seed <= k_LastSeed; ++seed)
+		{
+			auto settings = SmallSettings(seed);
+			settings.players.count = count;
+			// The small land is 1.3 km across, so the starts can be nearer than on the skirmish lands
+			settings.players.nearestRival = 300.0f;
+			if (count > 2)
+			{
+				settings.players.farthestRival = 700.0f;
+				settings.players.groundRadius = 250.0f;
+			}
+			const auto land = Generate(settings);
+			const auto players = 1 + land.otherPlayers.size();
+			for (size_t player = 0; player < players; ++player)
+			{
+				const auto& plan = player == 0 ? land.settlement : land.otherPlayers[player - 1];
+				townsNearWater += SeaNear(land, plan.town, k_NearWater) > 0 ? 1 : 0;
+				EXPECT_EQ(DifferencesOf(plan, settlement::SkirmishTown(players, player)), "")
+				    << "seed " << seed << ", " << players << " players, player " << player + 1;
+			}
+		}
+	}
+	EXPECT_GT(townsNearWater, 0u);
 }

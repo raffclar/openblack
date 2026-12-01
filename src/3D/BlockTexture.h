@@ -14,6 +14,7 @@
 #include <array>
 #include <functional>
 #include <span>
+#include <vector>
 
 #include <LNDFile.h>
 #include <glm/vec2.hpp>
@@ -130,5 +131,19 @@ using MemoryOfBlock = std::function<std::span<uint8_t>(size_t block)>;
 /// returns when it painted all the blocks.
 void BuildBlocks(size_t count, const CellsOfBlock& cellsOf, const Sources& sources, WorkerPool& pool,
                  const MemoryOfBlock& into);
+
+/// The most bytes of block textures that one update gives to the device. The browser copies each update into one
+/// buffer, thus the textures of a large land go in more than one update.
+constexpr size_t k_MaxRunBytes = static_cast<size_t>(32) * 1024 * 1024;
+
+/// Blocks one after the other whose textures go to the device in one update
+struct BlockRun
+{
+	size_t first;
+	size_t count;
+};
+
+/// Divides count blocks of blockBytes each into runs, in order. A run has maxBytes or fewer, and at least one block.
+[[nodiscard]] std::vector<BlockRun> RunsOf(size_t count, size_t blockBytes, size_t maxBytes);
 } // namespace block_texture
 } // namespace openblack

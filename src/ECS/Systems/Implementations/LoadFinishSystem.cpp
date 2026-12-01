@@ -45,6 +45,7 @@
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
 #include "Simulation/WorldStart.h"
+#include "Windowing/WindowingInterface.h"
 
 using namespace openblack;
 using namespace openblack::ecs::systems;
@@ -312,6 +313,13 @@ void LoadFinishSystem::WarmUpFirstFrame()
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Load: the first frame drawn behind the loading screen in {:.1f} ms",
 		                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+	}
+	else if (Locator::windowing::has_value() && Locator::windowing::value().IsMinimised())
+	{
+		// The first frames of the game then make the pipelines, and the picture can be different from the picture of a run
+		// that drew the first frame here. A tool that compares the pictures of two runs finds such a run by this log line.
+		SPDLOG_LOGGER_INFO(spdlog::get("game"),
+		                   "Load: the first frame was not drawn behind the loading screen, because the window is an icon");
 	}
 }
 

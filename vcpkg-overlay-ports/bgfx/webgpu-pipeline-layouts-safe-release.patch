@@ -1,0 +1,187 @@
+diff --git a/bgfx/src/renderer_webgpu.cpp b/bgfx/src/renderer_webgpu.cpp
+index f5d1644..277e704 100644
+--- a/bgfx/src/renderer_webgpu.cpp
++++ b/bgfx/src/renderer_webgpu.cpp
+@@ -2931,14 +2931,15 @@ WGPU_IMPORT
+ 
+ 		void preReset()
+ 		{
+-			// The cached bind groups keep the layouts of the pipelines. A new layout can get the address of a released
+-			// layout, thus the bind groups go with the pipelines.
+-			invalidateBindGroupCache();
+ 			m_renderPipelineCache.invalidate();
+ 
+ 			m_frameBuffers.each([](FrameBufferWGPU& _frameBuffer) { _frameBuffer.preReset(); });
+ 
+ 			invalidateCache();
++
++			// The cached bind groups keep the layouts of the pipelines. A new layout can get the address of a released
++			// layout, thus the bind groups and the layouts of the released pipelines go after the pipelines.
++			invalidateBindGroupCache();
+ 		}
+ 
+ 		void postReset()
+@@ -2966,6 +2967,80 @@ WGPU_IMPORT
+ 			}
+ 
+ 			m_bindGroupMap.clear();
++
++			// No bind group uses the layouts of the released pipelines now
++			for (WGPUBindGroupLayout& layout : m_retiredLayouts)
++			{
++				wgpuRelease(layout);
++			}
++
++			m_retiredLayouts.clear();
++		}
++
++		// Keep the bind group layout of a released pipeline until the submit releases the cached bind groups that
++		// use it. A full pipeline cache releases its oldest pipeline in a draw, and the recent bind states of the
++		// submit can point to these bind groups.
++		void retireBindGroupLayout(WGPUBindGroupLayout& _layout)
++		{
++			if (NULL != _layout)
++			{
++				m_retiredLayouts.push_back(_layout);
++				_layout = NULL;
++			}
++		}
++
++		static int32_t compareLayouts(const void* _lhs, const void* _rhs)
++		{
++			const uintptr_t lhs = uintptr_t(*static_cast<const WGPUBindGroupLayout*>(_lhs) );
++			const uintptr_t rhs = uintptr_t(*static_cast<const WGPUBindGroupLayout*>(_rhs) );
++			return (lhs > rhs) - (lhs < rhs);
++		}
++
++		// Release the cached bind groups that use the layout of a released pipeline, then release these layouts. The
++		// submit calls this before its first draw. Until then a layout stays, thus a new layout cannot get its address
++		// and a bind group of a released pipeline cannot match a new pipeline.
++		void releaseRetiredBindGroups()
++		{
++			if (m_retiredLayouts.empty() )
++			{
++				return;
++			}
++
++			const uint32_t numLayouts = uint32_t(m_retiredLayouts.size() );
++			bx::quickSort(m_retiredLayouts.data(), numLayouts, compareLayouts);
++
++			uint32_t numBindGroups = 0;
++
++			BindGroupMap::iterator it = m_bindGroupMap.begin();
++			while (it != m_bindGroupMap.end() )
++			{
++				BindGroupMap::iterator current = it;
++				++it;
++
++				if (0 <= bx::binarySearch(current->first.layout, m_retiredLayouts.data(), numLayouts, compareLayouts) )
++				{
++					release(current->second);
++					m_bindGroupMap.erase(current);
++					++numBindGroups;
++				}
++			}
++
++			for (WGPUBindGroupLayout& layout : m_retiredLayouts)
++			{
++				wgpuRelease(layout);
++			}
++
++			m_retiredLayouts.clear();
++
++			m_numRetiredLayouts    += numLayouts;
++			m_numRetiredBindGroups += numBindGroups;
++
++			BX_TRACE("WGPU: the full pipeline caches released %u pipelines and %u bind groups (all: %u and %u)."
++				, numLayouts
++				, numBindGroups
++				, m_numRetiredLayouts
++				, m_numRetiredBindGroups
++				);
+ 		}
+ 
+ 		// Release only the cached bind groups that use the texture or the buffer. A new resource can get the same
+@@ -4328,8 +4403,8 @@ WGPU_IMPORT
+ 			if (m_wireframe != _wireframe)
+ 			{
+ 				m_wireframe = _wireframe;
+-				invalidateBindGroupCache();
+ 				m_renderPipelineCache.invalidate();
++				invalidateBindGroupCache();
+ 			}
+ 		}
+ 
+@@ -4605,6 +4680,13 @@ WGPU_IMPORT
+ 		typedef stl::unordered_map<BindGroupKey, BindGroup> BindGroupMap;
+ 		BindGroupMap m_bindGroupMap;
+ 
++		// The bind group layouts of the released pipelines that cached bind groups can still use
++		stl::vector<WGPUBindGroupLayout> m_retiredLayouts;
++
++		// The number of released pipeline layouts and of the bind groups that the submit released with them
++		uint32_t m_numRetiredLayouts    = 0;
++		uint32_t m_numRetiredBindGroups = 0;
++
+ 		Matrix4 m_predefinedUniforms[PredefinedUniform::Count];
+ 
+ 		FrameBufferWGPU m_backBuffer;
+@@ -4626,6 +4708,18 @@ WGPU_IMPORT
+ 
+ 	static RendererContextWGPU* s_renderWGPU;
+ 
++	void release(ComputePipeline& _computePipeline)
++	{
++		s_renderWGPU->retireBindGroupLayout(_computePipeline.bindGroupLayout);
++		wgpuRelease(_computePipeline.pipeline);
++	}
++
++	void release(RenderPipeline& _renderPipeline)
++	{
++		s_renderWGPU->retireBindGroupLayout(_renderPipeline.bindGroupLayout);
++		wgpuRelease(_renderPipeline.pipeline);
++	}
++
+ 	RendererContextI* rendererCreate(const Init& _init)
+ 	{
+ 		BX_UNUSED(_init);
+@@ -7718,6 +7812,9 @@ WGPU_IMPORT
+ 		m_gpuTimer.readResultsAsync();
+ 		WGPU_CHECK(wgpuInstanceProcessEvents(s_renderWGPU->m_instance) );
+ 
++		// A safe point: no recent bind state of a draw points to a cached bind group yet
++		releaseRetiredBindGroups();
++
+ 		// The renderer keeps the prefetched pipelines until it stops, so that the device keeps them in its cache
+ 		m_pipelinePrefetch = _render->m_pipelinePrefetch;
+ 		m_gpuTimer.resize(getNumTimerQueries(_render, m_gpuTimer.m_control.getSize() ) );
+diff --git a/bgfx/src/renderer_webgpu.h b/bgfx/src/renderer_webgpu.h
+index 592ad12..01c924e 100644
+--- a/bgfx/src/renderer_webgpu.h
++++ b/bgfx/src/renderer_webgpu.h
+@@ -763,10 +763,8 @@ namespace wgpu {
+ 		WGPUComputePipeline pipeline;
+ 	};
+ 
+-	inline void release(ComputePipeline& _computePipeline)
+-	{
+-		_computePipeline.invalidate();
+-	}
++	// Release the pipeline. Its bind group layout stays until the submit releases the cached bind groups that use it.
++	void release(ComputePipeline& _computePipeline);
+ 
+ 	struct RenderPipeline
+ 	{
+@@ -780,10 +778,8 @@ namespace wgpu {
+ 		WGPURenderPipeline  pipeline;
+ 	};
+ 
+-	inline void release(RenderPipeline& _renderPipeline)
+-	{
+-		_renderPipeline.invalidate();
+-	}
++	// Release the pipeline. Its bind group layout stays until the submit releases the cached bind groups that use it.
++	void release(RenderPipeline& _renderPipeline);
+ 
+ 	struct ProgramWGPU
+ 	{

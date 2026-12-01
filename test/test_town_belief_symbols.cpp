@@ -8,8 +8,10 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 
 #include <array>
+#include <bit>
 #include <initializer_list>
 #include <numbers>
 #include <span>
@@ -216,4 +218,42 @@ TEST(TownBeliefSymbols, AFightingSymbolCirclesFaster)
 	EXPECT_FLOAT_EQ(calmLook.fight, 0.0f);
 	const auto look = Step(fighting, params, 0.0f, 1, 0.1f, 1.0f, Middle);
 	EXPECT_NEAR(fighting.around, calm.around * ((2.0f - 1.0f) * look.fight + 1.0f), 1e-5f);
+}
+
+// The symbols of a centre share one sway. Symbols with the same phase and symbols with other phases get the same
+// bits as symbols that each find their own sway.
+TEST(TownBeliefSymbols, ASharedSwayGivesTheSameBitsAsASwayForEachSymbol)
+{
+	const auto params = FileParams();
+	constexpr int k_Symbols = 12;
+	constexpr int k_Steps = 300;
+	std::array<Symbol, k_Symbols> alone {};
+	for (int s = 0; s < k_Symbols; ++s)
+	{
+		// The last symbols start at other phases, as after the start of a symbol for a later god
+		alone.at(static_cast<size_t>(s)) = {.around = 0.4f * static_cast<float>(s),
+		                                    .tilt = 0.3f * static_cast<float>(s),
+		                                    .sway = s < 8 ? 0.0f : 0.7f * static_cast<float>(s),
+		                                    .untilFight = 0.5f * static_cast<float>(s)};
+	}
+	auto shared = alone;
+	for (int step = 0; step < k_Steps; ++step)
+	{
+		Sway sway;
+		const float dt = 0.01f + 0.001f * static_cast<float>(step % 7);
+		for (size_t s = 0; s < alone.size(); ++s)
+		{
+			const float belief = 0.1f * static_cast<float>(s % 10);
+			const int rank = static_cast<int>(s % 4);
+			const auto expected = Step(alone.at(s), params, belief, rank, dt, 1.5f, Middle);
+			const auto actual = Step(shared.at(s), params, belief, rank, dt, 1.5f, Middle, sway);
+			ASSERT_EQ(std::bit_cast<uint32_t>(actual.offset.x), std::bit_cast<uint32_t>(expected.offset.x)) << step;
+			ASSERT_EQ(std::bit_cast<uint32_t>(actual.offset.y), std::bit_cast<uint32_t>(expected.offset.y)) << step;
+			ASSERT_EQ(std::bit_cast<uint32_t>(actual.offset.z), std::bit_cast<uint32_t>(expected.offset.z)) << step;
+			ASSERT_EQ(std::bit_cast<uint32_t>(actual.scale), std::bit_cast<uint32_t>(expected.scale)) << step;
+			ASSERT_EQ(std::bit_cast<uint32_t>(actual.fight), std::bit_cast<uint32_t>(expected.fight)) << step;
+			ASSERT_EQ(std::bit_cast<uint32_t>(shared.at(s).tilt), std::bit_cast<uint32_t>(alone.at(s).tilt)) << step;
+			ASSERT_EQ(std::bit_cast<uint32_t>(shared.at(s).sway), std::bit_cast<uint32_t>(alone.at(s).sway)) << step;
+		}
+	}
 }

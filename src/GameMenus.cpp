@@ -686,7 +686,7 @@ void Game::TellMenuTheGame()
 	menu.SetSkirmish(Locator::entitiesRegistry::value().Context().skirmish && !Locator::time::value().IsNetworkGame());
 	menu.SetLandGenerator(Locator::editorSystem::has_value() && Locator::landSystem::has_value() &&
 	                      editor::land_generator::IsOn(Locator::editorSystem::value().GetLandGenerator(),
-	                                                   Locator::landSystem::value().GetLandPath().generic_string()));
+	                                                   Locator::landSystem::value().GetLandPath().generic_string(), false));
 }
 
 void Game::ShowMenuOnStart()

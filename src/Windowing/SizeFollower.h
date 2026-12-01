@@ -67,4 +67,27 @@ private:
 	glm::u16vec2 _drawn {0, 0};
 };
 
+/// Follows whether the window is an icon. While the window is an icon, the loading screen draws nothing, thus also not
+/// the first frame behind it. When the window shows again, the land paints all of its blocks again (see
+/// graphics::land_texture_loss). Thus a run whose window became an icon can show a different picture from a run whose
+/// window did not. The game logs each change, so that a tool can find such a run.
+class IconFollower
+{
+public:
+	/// The new state when the window became an icon (true) or showed again (false) since the last frame. None when the
+	/// state did not change. The window shows at the start.
+	[[nodiscard]] constexpr std::optional<bool> Follow(bool icon) noexcept
+	{
+		if (icon == _icon)
+		{
+			return std::nullopt;
+		}
+		_icon = icon;
+		return icon;
+	}
+
+private:
+	bool _icon {false};
+};
+
 } // namespace openblack::windowing

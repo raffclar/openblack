@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 
 #include <algorithm>
 #include <array>
@@ -70,6 +71,15 @@ constexpr std::array<Slot, 2> k_GraveyardSlots {{{-3, 0}, {3, 0}}};
 /// The places for a wonder, behind the town centre on the side away from the fields. The towns of the story put a wonder
 /// 66 m from the centre (the median).
 constexpr std::array<Slot, 2> k_WonderSlots {{{-1, -3}, {1, -3}}};
+
+/// Whether a slot is the centre or a slot of a building that is not a planned house
+bool IsReserved(Slot slot)
+{
+	const auto same = [slot](Slot other) { return other.across == slot.across && other.along == slot.along; };
+	return (slot.across == 0 && slot.along == 0) || std::ranges::any_of(k_Slots, same) ||
+	       std::ranges::any_of(k_WorkshopSlots, same) || std::ranges::any_of(k_GraveyardSlots, same) ||
+	       std::ranges::any_of(k_WonderSlots, same);
+}
 
 /// Whether a place in metres is free of what the land keeps clear
 bool IsFree(const Grid<uint8_t>& keepClear, float x, float z)
@@ -207,10 +217,11 @@ void AddPeople(Town& town, Random& random, const Settings& settings)
 
 /// Adds `count` fields past the last row of buildings, with the middle column on the line of the town. The fields fill
 /// the rows in turn, each row with the columns of the settings. The last row of buildings is `reach` metres from the
-/// middle of the town.
-void AddFields(Town& town, Axis along, Axis across, float reach, size_t count, const Grid<uint8_t>& keepClear,
-               const Settings& settings)
+/// middle of the town. A field whose square is not free is not added. Returns the count of fields that the town gets.
+size_t AddFields(Town& town, Axis along, Axis across, float reach, size_t count, const Grid<uint8_t>& keepClear,
+                 const Settings& settings)
 {
+	size_t added = 0;
 	const float fieldDistance = reach + settings.fieldGap + (k_FieldSide * 0.5f);
 	const float firstX = OnFieldLine(town.x + (along.x * fieldDistance));
 	const float firstZ = OnFieldLine(town.z + (along.z * fieldDistance));
@@ -227,8 +238,10 @@ void AddFields(Town& town, Axis along, Axis across, float reach, size_t count, c
 		if (IsFree(keepClear, x, z))
 		{
 			town.fields.push_back({.x = x, .z = z});
+			++added;
 		}
 	}
+	return added;
 }
 
 /// The count of fields of the full block of the settings
@@ -238,19 +251,103 @@ size_t BlockOfFields(const Settings& settings)
 }
 
 /// Adds a building at one of its two slots. `planned` is empty when the town does not have the building, but the slot,
-/// the place and the turn always take their random numbers. A building that stands holds `wood` at the start.
-void AddExtra(Town& town, Building building, std::optional<bool> planned, const std::array<Slot, 2>& slots, Axis along,
+/// the place and the turn always take their random numbers. A building that stands holds `wood` at the start. Returns
+/// false when the town has the building but its slot is not free.
+bool AddExtra(Town& town, Building building, std::optional<bool> planned, const std::array<Slot, 2>& slots, Axis along,
               Axis across, const Grid<uint8_t>& keepClear, Random& random, const Settings& settings, int32_t wood = 0)
 {
 	const auto& slot = slots.at(random.NextBelow(static_cast<uint32_t>(slots.size())));
 	const auto [x, z] = PlaceOf(town, along, across, slot, random, settings);
 	const auto rotation = static_cast<int32_t>(random.NextBelow(k_FullTurn));
-	if (planned.has_value() && IsFree(keepClear, x, z))
+	if (!planned.has_value())
 	{
-		town.buildings.push_back(
-		    {.building = building, .x = x, .z = z, .rotation = rotation, .planned = *planned, .wood = *planned ? 0 : wood});
+		return true;
 	}
+	if (!IsFree(keepClear, x, z))
+	{
+		return false;
+	}
+	town.buildings.push_back(
+	    {.building = building, .x = x, .z = z, .rotation = rotation, .planned = *planned, .wood = *planned ? 0 : wood});
+	return true;
 }
+
+/// The places of the town of a player for the buildings and the fields whose places are not free, nearest to the centre
+/// first. A spare place is on the grid of the slots, no farther from the centre than the houses of a town of the story.
+/// It is not nearer to the temple than the slots of a wonder, and not on the fields past the last row of buildings. It
+/// is not the centre, a slot of the town, or a slot of a workshop, a graveyard or a wonder.
+class SpareSlots
+{
+public:
+	SpareSlots(std::span<const Slot> places, int lastRow, const Settings& settings)
+	{
+		const auto reach = static_cast<int>(std::floor(settings.farthestHouse / settings.buildingSpacing));
+		const int nearestTemple = k_WonderSlots.front().along;
+		const auto inPlaces = [places](Slot slot) {
+			return std::ranges::any_of(places,
+			                           [slot](Slot other) { return other.across == slot.across && other.along == slot.along; });
+		};
+		// The fields are in the columns next to the line of the town, past the last row
+		const auto onFields = [lastRow](Slot slot) { return slot.along > lastRow && std::abs(slot.across) <= 1; };
+		for (int along = std::max(-reach, nearestTemple); along <= reach; ++along)
+		{
+			for (int across = -reach; across <= reach; ++across)
+			{
+				const Slot slot {.across = across, .along = along};
+				if ((across * across) + (along * along) <= reach * reach && !IsReserved(slot) && !inPlaces(slot) &&
+				    !onFields(slot))
+				{
+					_slots.push_back(slot);
+				}
+			}
+		}
+		std::ranges::stable_sort(_slots, {}, [](Slot slot) { return (slot.across * slot.across) + (slot.along * slot.along); });
+	}
+
+	/// Puts a field on the square of the nearest spare place that is free. The square is the 10 metre square of the
+	/// fields that holds the middle of the place. A place that is not free stays unused. Returns false when no spare
+	/// place is free.
+	bool AddField(Town& town, Axis along, Axis across, const Grid<uint8_t>& keepClear, const Settings& settings)
+	{
+		while (_next < _slots.size())
+		{
+			const auto slot = _slots[_next++];
+			const float stepAcross = static_cast<float>(slot.across) * settings.buildingSpacing;
+			const float stepAlong = static_cast<float>(slot.along) * settings.buildingSpacing;
+			const float x = OnFieldLine(town.x + (across.x * stepAcross) + (along.x * stepAlong));
+			const float z = OnFieldLine(town.z + (across.z * stepAcross) + (along.z * stepAlong));
+			if (IsFree(keepClear, x, z))
+			{
+				town.fields.push_back({.x = x, .z = z});
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/// Puts the building at the nearest spare place that is free. A place that is not free stays unused. Returns false
+	/// when no spare place is free.
+	bool Add(Town& town, Placed building, Axis along, Axis across, const Grid<uint8_t>& keepClear, Random& random,
+	         const Settings& settings)
+	{
+		while (_next < _slots.size())
+		{
+			const auto [x, z] = PlaceOf(town, along, across, _slots[_next++], random, settings);
+			if (IsFree(keepClear, x, z))
+			{
+				building.x = x;
+				building.z = z;
+				town.buildings.push_back(building);
+				return true;
+			}
+		}
+		return false;
+	}
+
+private:
+	std::vector<Slot> _slots;
+	size_t _next {0};
+};
 
 /// Adds the people of each house of the town of a player that stands. Each house gets the people of its house of the
 /// start town, near the house, and these people live in the house. `added` gives the index in `buildings` of each building of
@@ -304,16 +401,62 @@ void Lay(Town& town, Axis along, const StartTown& start, const Grid<uint8_t>& ke
 	// that row.
 	const bool large = buildings.size() > k_Slots.size();
 	const auto places = large ? std::span<const Slot>(k_StartSlots) : std::span<const Slot>(k_Slots);
-	const auto added = AddInSlots(town, buildings, places, along, across, keepClear, random, settings);
+	auto added = AddInSlots(town, buildings, places, along, across, keepClear, random, settings);
+	// The town has all the buildings of its skirmish town. A building whose slot is near the water or on a river takes a
+	// spare place of the town.
+	const int lastRow = large ? 2 : 1;
+	SpareSlots spare(places, lastRow, settings);
+	for (size_t i = 0; i < std::min(buildings.size(), places.size()); ++i)
+	{
+		if (std::ranges::find(added, i) != added.end())
+		{
+			continue;
+		}
+		const auto rotation = static_cast<int32_t>(random.NextBelow(k_FullTurn));
+		if (spare.Add(town,
+		              {.building = buildings[i].building,
+		               .x = 0.0f,
+		               .z = 0.0f,
+		               .rotation = rotation,
+		               .planned = buildings[i].planned},
+		              along, across, keepClear, random, settings))
+		{
+			added.push_back(i);
+		}
+	}
 	AddStartPeople(town, start, added, random);
-	const float rows = large ? 2.0f : 1.0f;
-	AddFields(town, along, across, rows * settings.buildingSpacing, start.fields, keepClear, settings);
+	// The town has all the fields of its skirmish town. A field whose square is near the water or on a river takes a
+	// spare place of the town, as the towns of the story put some fields apart from the block.
+	const auto fields = AddFields(town, along, across, static_cast<float>(lastRow) * settings.buildingSpacing, start.fields,
+	                              keepClear, settings);
+	for (size_t i = fields; i < start.fields; ++i)
+	{
+		if (!spare.AddField(town, along, across, keepClear, settings))
+		{
+			break;
+		}
+	}
 
 	// The workshop and the graveyard come last
 	const std::optional<bool> workshop = start.workshopWood.has_value() ? std::optional(false) : std::nullopt;
-	AddExtra(town, Building::Workshop, workshop, k_WorkshopSlots, along, across, keepClear, random, settings,
-	         start.workshopWood.value_or(0));
-	AddExtra(town, Building::Graveyard, start.graveyard, k_GraveyardSlots, along, across, keepClear, random, settings);
+	const int32_t wood = start.workshopWood.value_or(0);
+	if (!AddExtra(town, Building::Workshop, workshop, k_WorkshopSlots, along, across, keepClear, random, settings, wood))
+	{
+		const auto rotation = static_cast<int32_t>(random.NextBelow(k_FullTurn));
+		spare.Add(town, {.building = Building::Workshop, .x = 0.0f, .z = 0.0f, .rotation = rotation, .wood = wood}, along,
+		          across, keepClear, random, settings);
+	}
+	if (!AddExtra(town, Building::Graveyard, start.graveyard, k_GraveyardSlots, along, across, keepClear, random, settings))
+	{
+		const auto rotation = static_cast<int32_t>(random.NextBelow(k_FullTurn));
+		spare.Add(town,
+		          {.building = Building::Graveyard,
+		           .x = 0.0f,
+		           .z = 0.0f,
+		           .rotation = rotation,
+		           .planned = start.graveyard.value_or(false)},
+		          along, across, keepClear, random, settings);
+	}
 }
 
 /// A number from 0 to below the count of the weights, picked with the weight of each number
@@ -485,15 +628,6 @@ struct PlannedSpot
 	float z;
 	size_t band;
 };
-
-/// Whether a slot is the centre or a slot of a building that is not a planned house
-bool IsReserved(Slot slot)
-{
-	const auto same = [slot](Slot other) { return other.across == slot.across && other.along == slot.along; };
-	return (slot.across == 0 && slot.along == 0) || std::ranges::any_of(k_Slots, same) ||
-	       std::ranges::any_of(k_WorkshopSlots, same) || std::ranges::any_of(k_GraveyardSlots, same) ||
-	       std::ranges::any_of(k_WonderSlots, same);
-}
 
 /// Adds the planned houses of the town in free slots round its buildings. Each band of distance from the centre gets
 /// its share of the planned houses of the towns of the story. No slot nearer than `nearest` metres to the centre gets a

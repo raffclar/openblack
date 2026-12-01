@@ -50,6 +50,7 @@
 #include "Common/ThreadPriority.h"
 #include "Creature/BonusCreatures.h"
 #include "Debug/ScenarioPlayer.h"
+#include "Debug/ScreenshotSeries.h"
 #include "ECS/ComputerPlayerStart.h"
 #include "EngineConfig.h"
 #include "Game.h"
@@ -219,6 +220,8 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("gods-ring-map", "Start on the network map for 32 gods instead of a level, as the game server does with the same switch.")
 		("screenshot-frame", "Request a screenshot of the backbuffer at a certain frame number.", cxxopts::value<uint32_t>())
 		("screenshot-path", "Path of the request a screenshot of the backbuffer.", cxxopts::value<std::filesystem::path>()->default_value("screenshot.png"))
+		("screenshot-count", "Tools: with --screenshot-frame, take this many pictures to record the game in motion, also where the browser cannot record the game. With more than one, each picture adds its frame number to the name of --screenshot-path: shot.png gives shot_001200.png at frame 1200.", cxxopts::value<uint32_t>()->default_value("1"))
+		("screenshot-every", "Tools: with --screenshot-count, the frames from one picture to the next (1 for each frame).", cxxopts::value<uint32_t>()->default_value("1"))
 		("device-restore-frame", "For tests: make the graphics device again at this frame, as after a lost device.", cxxopts::value<uint32_t>())
 		("device-loss-frame", "For tests: lose the graphics device at this frame, then find the loss and make the device again.", cxxopts::value<uint32_t>())
 		("frame-stats", "Log the average and 95th percentile frame time, the profiler stages and the memory in use every so many frames (0 for never), and each frame of 10 ms or more with its stages.", cxxopts::value<uint32_t>()->default_value("0"))
@@ -723,8 +726,17 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 #endif
 		if (result.count("screenshot-frame") != 0)
 		{
-			args.requestScreenshot = std::make_pair(result["screenshot-frame"].as<uint32_t>(),
-			                                        result["screenshot-path"].as<std::filesystem::path>());
+			const openblack::screenshot_series::Series series {
+			    .first = result["screenshot-frame"].as<uint32_t>(),
+			    .count = std::max(1u, result["screenshot-count"].as<uint32_t>()),
+			    .every = std::max(1u, result["screenshot-every"].as<uint32_t>()),
+			    .path = result["screenshot-path"].as<std::filesystem::path>(),
+			};
+			args.requestScreenshot = std::make_pair(series.first, openblack::screenshot_series::PathOf(series, series.first));
+			if (series.count > 1)
+			{
+				args.screenshotSeries = series;
+			}
 		}
 		if (result.count("device-restore-frame") != 0)
 		{

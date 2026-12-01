@@ -181,6 +181,10 @@ struct Settings
 	/// value from its place.
 	float buildingSpacing {22.0f};
 	float buildingShift {3.0f};
+	/// The houses of the towns of the story stand no farther than 120 m from the centre, apart from a few far houses (see
+	/// `TownMix::farHouseDistances`). A building of the town of a player whose slot is not free goes to a free place in
+	/// this distance.
+	float farthestHouse {120.0f};
 	/// The count of houses of a neutral town is from the first value to the second value. The town of a player gets its
 	/// houses from `StartTown`.
 	uint32_t fewestHouses {5};
@@ -193,7 +197,7 @@ struct Settings
 	int32_t oldest {45};
 	/// The fields are in a block of rows and columns of 10 metre squares, past the houses on the far side from the temple.
 	/// A neutral town fills the block. The town of a player fills the rows in turn with the count of fields of its
-	/// `StartTown`.
+	/// `StartTown`. A field of the town of a player whose square is not free goes to a free place in `farthestHouse`.
 	int fieldRows {2};
 	int fieldColumns {3};
 	float fieldGap {20.0f};

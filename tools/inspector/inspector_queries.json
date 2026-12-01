@@ -2616,7 +2616,7 @@
   "kind": "object",
   "parameters": [
    {
-    "description": "The script of the land, as a start names it (for example Land2.txt)",
+    "description": "The script of the land, as a start names it (for example Land2.txt), or the path of a generated land (for example landgen:7;ranges=5)",
     "name": "land",
     "type": "string"
    },
@@ -2628,6 +2628,11 @@
    {
     "description": "The network map for 32 gods in place of a land",
     "name": "gods_ring_map",
+    "type": "boolean"
+   },
+   {
+    "description": "The land that the room played before the first generated land, as the exit of the land generator asks",
+    "name": "land_before",
     "type": "boolean"
    },
    {
@@ -2949,7 +2954,7 @@
   "writes": true
  },
  {
-  "description": "Does an act of the Land generator tab of the editor, as its buttons do. start saves the game into an empty slot of the player and loads a land from the seed (a random seed when none is given). generate loads a land from the seed and the choices. exit loads the save from before the generator. state gives the state only. Each answer gives whether the generator is on, the slot of its save, the choices, the path of the open land, and what the tab shows (hidden, shown or note only). A player who cannot open the editor and a network game refuse the acts.",
+  "description": "Does an act of the Land generator tab of the editor, as its buttons do. start saves the game into an empty slot of the player and loads a land from the seed (a random seed when none is given). generate loads a land from the seed and the choices. exit loads the save from before the generator. state gives the state only. Each answer gives whether the generator is on, the slot of its save, the choices, the path of the open land, and what the tab shows (hidden, shown or asks server). A player who cannot open the editor refuses the acts. In a network game start and generate ask the game server for the generated land, and exit asks it for the land from before the generator.",
   "kind": "object",
   "parameters": [
    {

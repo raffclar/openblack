@@ -372,6 +372,19 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 			base.outlineCoast = outline * std::clamp(scale, 1.0f / k_LargestOutlineStep, k_LargestOutlineStep);
 		}
 	}
+	// On a big island, the bays cannot give the coast its length before the land breaks into parts. The lands of the
+	// story also have coast around ponds at the sea level, so ponds in the low land near the water add the coast that is
+	// missing. The ponds keep out of the cliffs of the terraces and the wet basins. A coast in the tolerance gets no pond.
+	if (bestWhole && bestMiss > wanted * settings.base.coastTolerance)
+	{
+		auto& shape = *best;
+		const auto keep = Mask(side, [&shape](size_t i) {
+			return (i < shape.cliffs.values.size() && shape.cliffs.values[i] != 0) ||
+			       (i < shape.basins.wet.values.size() && shape.basins.wet.values[i] != 0);
+		});
+		static_cast<void>(
+		    terrain::DigPonds(shape.heights, seed, wanted, settings.base.smallestPiece, keep.values, settings.ponds));
+	}
 	return std::move(*best);
 }
 
@@ -1253,10 +1266,12 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	}
 	// A land holds no more lakes on the hills than a land of the story does. The count includes the lakes that the
 	// basins of the land hold already, so the hollows only add lakes to a land that has too few. A basin whose rim is a
-	// wall stays dry, but it is a basin on the hills all the same, so the count includes it.
+	// wall stays dry, but it is a basin on the hills all the same, so the count includes it. For the same reason, the count
+	// includes a basin that goes lower or stays dry because it has low ground in its rim.
 	auto hillSettings = settings;
 	hillSettings.highLakes.highestRim = 0.0f;
 	hillSettings.highLakes.steepestRim = 0.0f;
+	hillSettings.highLakes.rimReach = 0;
 	std::vector<lakes::Keep> hillDry;
 	hillDry.reserve(starts.size() * 2);
 	for (size_t i = 0; i < starts.size(); ++i)
@@ -1595,10 +1610,14 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	const auto water = Mask(
 	    side, [&](size_t i) { return seaNow.values[i] != 0 || riverCorners.values[i] != 0 || lakeLevels.values[i] >= 0.0f; });
 	const auto temperature = climate::Temperature(heights, seed, climateSettings, &cache.climate);
-	// The height units that the game draws, which the rules of the trees use. The mountains and the cold of the biomes
-	// come from them, so that the alpine and nordic stands start on ground where their kinds of tree grow.
+	// The height units that the game draws, which the rules of the trees use. The mountains of the biomes come from them,
+	// so that the alpine stands start on ground where their kinds of tree grow.
 	const auto drawnUnits = MakeDrawnUnits(heights, land.heightCurve);
 	const auto drawnTemperature = climate::Temperature(drawnUnits, seed, climateSettings, &cache.climate);
+	// The cold of the biomes is the mean cold of the land in the cold zone round each corner. Thus the cold ground goes
+	// from the cold mountains down to the water, as in the cold zones of the lands of the story.
+	const auto landNow = Mask(side, [&seaNow](size_t i) { return seaNow.values[i] == 0; });
+	const auto coldTemperature = biomes::LandMean(drawnTemperature, landNow, settings.thresholds.coldZoneReach);
 	const auto moisture = climate::Moisture(heights, water, seed, climateSettings, &cache.climate);
 	const auto seaDistance = climate::DistanceToWater(seaNow);
 	const auto slopes = terrain::Slopes(heights);
@@ -1632,7 +1651,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			    .altitude = static_cast<float>(altitudes.values[index]),
 			    .drawnAltitude = drawnUnits.values[index],
 			    .temperature = temperature.values[index],
-			    .drawnTemperature = drawnTemperature.values[index],
+			    .coldTemperature = coldTemperature.values[index],
 			    .moisture = moisture.values[index],
 			    .slope = slopes.values[index],
 			    .seaDistance = seaDistance.values[index],
@@ -1651,7 +1670,9 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	                    land.highLakes, settings.thresholds);
 	for (size_t i = 0; i < biomes.values.size(); ++i)
 	{
-		if (lakeShores.shore.values[i] == lakeshore::Shore::Beach && lakeShores.distance.values[i] < seaDistance.values[i])
+		// A shore in a cold zone keeps its cold ground. On the lands of the story, ice covers most shores of a cold zone.
+		if (lakeShores.shore.values[i] == lakeshore::Shore::Beach && lakeShores.distance.values[i] < seaDistance.values[i] &&
+		    biomes.values[i] != Biome::NordicWastes)
 		{
 			biomes.values[i] = Biome::Beach;
 		}
@@ -2334,6 +2355,13 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor));
 	static_cast<void>(
 	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), behindSeaCliffs.values));
+	// The rivers, the slide and the shore can move the coast to the side of a stream. Such a stream ends in the water
+	// there, as the streams of the story do, and does not climb to another stream. Thus its bed does not lower the
+	// ground of that other stream.
+	// The game draws a corner at the sea level when its height rounds to the sea level or lower.
+	const auto drawnWater = Mask(
+	    side, [&heights](size_t i) { return std::floor(heights.values[i] + 0.5f) <= static_cast<float>(k_SeaLevelAltitude); });
+	streams::EndAtWater(land.rivers, heights, drawnWater, seed, settings.streams);
 	clock.Done("shore");
 
 	const auto sea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });

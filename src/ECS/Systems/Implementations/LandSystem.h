@@ -44,6 +44,7 @@ public:
 	                        ChallengeScripts scripts) override;
 	bool LoadTestbed() override;
 	bool LoadGeneratedLand(const generated_land::Choices& choices) override;
+	[[nodiscard]] std::optional<uint64_t> GeneratedLandHash() const override;
 	bool LoadGodsRingMap() override;
 	bool LoadGodsRingMapFile(std::span<const uint8_t> file) override;
 	bool LoadSavedLand(const std::filesystem::path& landPath, const std::filesystem::path& landscape,
@@ -134,6 +135,8 @@ private:
 	NoLandView _noView;
 	std::filesystem::path _landPath;
 	std::filesystem::path _landscapePath;
+	/// The hash of the last generated land that LoadGeneratedLand made, and the path of that land
+	std::optional<std::pair<std::filesystem::path, uint64_t>> _generatedLandHash;
 	/// The landscape of the land of a network game whose script runs now, empty for any other land
 	std::vector<uint8_t> _mapLandscape;
 	/// The start place of the camera that the map script of the land gave, in metres along the two map axes

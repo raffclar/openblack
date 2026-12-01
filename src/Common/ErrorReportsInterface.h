@@ -111,8 +111,8 @@ class ErrorReportsInterface
 public:
 	virtual ~ErrorReportsInterface() = default;
 
-	/// Whether the service has a DSN: from the SENTRY_DSN environment variable, or else from the build. With no DSN, the
-	/// service never starts and the game does not show the option.
+	/// Whether the service has a DSN: from the SENTRY_DSN environment variable, or else from the build. The value "off" of
+	/// SENTRY_DSN gives no DSN. With no DSN, the service never starts and the game does not show the option.
 	[[nodiscard]] virtual bool HasDestination() const noexcept = 0;
 	/// Whether the service sends reports now
 	[[nodiscard]] virtual bool IsRunning() const noexcept = 0;
