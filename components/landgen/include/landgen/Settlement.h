@@ -54,9 +54,6 @@ enum class Building : uint8_t
 	AbodeB,
 };
 
-/// The kinds of house of the town of the start
-constexpr std::array<Building, 5> k_Houses {Building::AbodeA, Building::AbodeC, Building::AbodeD, Building::AbodeE,
-                                            Building::AbodeF};
 /// All the kinds of house of the towns of the story, in the order of the weights of `TownMix::houseWeights`
 constexpr std::array<Building, 6> k_AllHouses {Building::AbodeA, Building::AbodeB, Building::AbodeC,
                                                Building::AbodeD, Building::AbodeE, Building::AbodeF};
@@ -65,10 +62,16 @@ enum class Villager : uint8_t
 {
 	Forester,
 	Housewife,
+	Farmer,
+	Fisherman,
+	Shepherd,
+	Leader,
+	Trader,
 };
 
 /// A building of the town. The place is in metres, and the turn is in thousandths of a radian, as a land script gives it.
-/// A planned building is a place where the town can build later: nothing of it stands at the start.
+/// A planned building is a place where the town can build later: nothing of it stands at the start. A workshop can hold
+/// wood at the start.
 struct Placed
 {
 	Building building;
@@ -76,15 +79,18 @@ struct Placed
 	float z;
 	int32_t rotation;
 	bool planned {false};
+	int32_t wood {0};
 };
 
-/// A person of the town, at the place in metres where the person starts
+/// A person of the town, at the place in metres where the person starts. The home is the index in the buildings of the
+/// town of the house where the person lives, or no value for a person with no home.
 struct Person
 {
 	Villager kind;
 	float x;
 	float z;
 	int32_t age;
+	std::optional<size_t> home;
 };
 
 /// A field of the town: a square of 10 metres about the place in metres
@@ -100,7 +106,7 @@ struct Town
 	Tribe tribe {Tribe::Celtic};
 	float x {0.0f};
 	float z {0.0f};
-	/// The town centre first, then the storage pit, the creche, the houses, the planned houses of a neutral town, and
+	/// The town centre first, then the storage pit, the creche, the houses, the planned houses, and
 	/// the workshop, the graveyard and the wonder if the town has them
 	std::vector<Placed> buildings;
 	std::vector<Person> villagers;
@@ -124,6 +130,41 @@ struct Plan
 	std::vector<Town> neutral;
 };
 
+/// A person of a house of the town of a player at the start: the kind of villager and the age in years
+struct StartPerson
+{
+	Villager kind;
+	int32_t age;
+};
+
+/// A house of the town of a player at the start, and the people of the house
+struct StartHouse
+{
+	Building building;
+	std::vector<StartPerson> people;
+};
+
+/// The houses, the people and the other buildings of the town of a player at the start
+struct StartTown
+{
+	/// The houses that stand, in the order of the land script
+	std::vector<StartHouse> houses;
+	/// The planned houses: nothing of them stands at the start
+	std::vector<Building> plannedHouses;
+	/// The wood in the workshop, or no value when the town has no workshop
+	std::optional<int32_t> workshopWood;
+	/// A graveyard that stands (false), a planned graveyard (true), or no graveyard (no value)
+	std::optional<bool> graveyard;
+	/// The count of fields
+	uint32_t fields {0};
+};
+
+/// The town of a player at the start on the skirmish land with the same count of players, from 1 to 4. The player is a
+/// number from 0. Two players get the towns of Two Gods, three players the towns of Three Gods, and four players the
+/// towns of Four Gods. A land with only the player gets the town of player one on Two Gods, the skirmish land with the
+/// fewest players.
+[[nodiscard]] StartTown SkirmishTown(size_t players, size_t player);
+
 struct Settings
 {
 	/// The distances from the middle of the start area to the temple and to the town centre, in metres. They are on one
@@ -140,23 +181,26 @@ struct Settings
 	/// value from its place.
 	float buildingSpacing {22.0f};
 	float buildingShift {3.0f};
-	/// The count of houses is from the first value to the second value
+	/// The houses of the towns of the story stand no farther than 120 m from the centre, apart from a few far houses (see
+	/// `TownMix::farHouseDistances`). A building of the town of a player whose slot is not free goes to a free place in
+	/// this distance.
+	float farthestHouse {120.0f};
+	/// The count of houses of a neutral town is from the first value to the second value. The town of a player gets its
+	/// houses from `StartTown`.
 	uint32_t fewestHouses {5};
 	uint32_t mostHouses {7};
-	/// The count of adults in a house is from the first value to the second value
+	/// The count of adults in a house of a neutral town is from the first value to the second value
 	uint32_t fewestPeople {2};
 	uint32_t mostPeople {4};
-	/// The ages of the adults
+	/// The ages of the adults of a neutral town
 	int32_t youngest {18};
 	int32_t oldest {45};
-	/// The fields are in a block of rows and columns of 10 metre squares, past the houses on the far side from the temple
+	/// The fields are in a block of rows and columns of 10 metre squares, past the houses on the far side from the temple.
+	/// A neutral town fills the block. The town of a player fills the rows in turn with the count of fields of its
+	/// `StartTown`. A field of the town of a player whose square is not free goes to a free place in `farthestHouse`.
 	int fieldRows {2};
 	int fieldColumns {3};
 	float fieldGap {20.0f};
-	/// The share of the towns of the story with five buildings or more that have a workshop (35 of 59) and a graveyard
-	/// (31 of 59)
-	float workshopShare {35.0f / 59.0f};
-	float graveyardShare {31.0f / 59.0f};
 };
 
 /// The shares of the towns of the story that have a kind of building, as a building that stands and as a planned
@@ -353,13 +397,13 @@ struct SiteSettings
 [[nodiscard]] std::vector<Tribe> TribesOfTowns(std::span<const Tribe> landTribes, size_t towns, uint64_t seed);
 
 /// The plan of the start: the temple at `citadelDistance` from the middle of the start area, and the town at
-/// `townDistance` on the other side. The seed picks the tribe, the direction of the line, the houses, the people and each
-/// turn. A building or a field does not go where `keepClear` is not 0, such as water and the banks of rivers. The start
-/// area is in corners. Each grid of `townGrounds` in turn gives the corners that can hold the town centre. The town goes
-/// in the first direction from the seed that puts its centre on such a corner. When no grid has such a direction, the
-/// town goes in the first direction.
+/// `townDistance` on the other side. The town has the houses, the people and the other buildings of `town`. The seed
+/// picks the tribe, the direction of the line, the slot of each building and each turn. A building or a field does not
+/// go where `keepClear` is not 0, such as water and the banks of rivers. The start area is in corners. Each grid of
+/// `townGrounds` in turn gives the corners that can hold the town centre. The town goes in the first direction from the
+/// seed that puts its centre on such a corner. When no grid has such a direction, the town goes in the first direction.
 [[nodiscard]] Plan Make(float startX, float startZ, const Grid<uint8_t>& keepClear, uint64_t seed, const Settings& settings,
-                        std::span<const Grid<uint8_t>> townGrounds = {});
+                        const StartTown& town, std::span<const Grid<uint8_t>> townGrounds = {});
 
 /// The place in corners of the centre of the player's town that Make gives for the same start, seed, settings and
 /// `townGrounds`

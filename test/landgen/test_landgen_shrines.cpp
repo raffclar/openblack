@@ -412,3 +412,52 @@ TEST(LandgenShrines, ARingVillageOfATribeWithNoIdolGetsNoShrine)
 	EXPECT_TRUE(shrines::Place(land.Ground(), towns, 0, placed, {}, 3, k_TownsOnly).stamps.empty());
 	EXPECT_TRUE(placed.empty());
 }
+
+TEST(LandgenShrines, NoShrineStandsUnderTheCanopyOfABigForest)
+{
+	FlatLand land;
+	// The plateau of the summit shrine test, 600 m across
+	for (int x = 120; x < 180; ++x)
+	{
+		for (int z = 60; z < 120; ++z)
+		{
+			land.heights.At(x, z) = 105.0f;
+		}
+	}
+	const auto town = TownAt(Tribe::Celtic, 400.0f, 1000.0f, 0);
+	const std::vector<const settlement::Town*> towns {&town};
+	constexpr shrines::Settings k_Summits {.summitShrinesPerKm2 = 1.0f, .sunTemplesPerKm2 = 0.0f, .towns = false};
+	// Big forests of the third kind at scale 2 cover all of the plateau: their square canopies are 200 m across and
+	// 190 m apart. A circle of 33 m for each scale round each big forest does not cover it all.
+	std::vector<Feature> forests;
+	// The test grid steps a float place on purpose, as a land is measured in metres.
+	// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
+	for (float x = 1105.0f; x <= 1900.0f; x += 190.0f)
+	{
+		// The test grid steps a float place on purpose, as a land is measured in metres.
+		// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
+		for (float z = 505.0f; z <= 1300.0f; z += 190.0f)
+		{
+			forests.push_back(
+			    {.kind = Kind::BigForest, .type = 2, .x = x, .z = z, .angle = 0.0f, .size = 2.0f, .maxSize = 2.0f});
+		}
+	}
+	auto placed = forests;
+	const auto covered = shrines::Place(land.Ground(), towns, 2, placed, {}, 7, k_Summits);
+	EXPECT_TRUE(covered.stamps.empty());
+	EXPECT_EQ(placed.size(), forests.size());
+
+	// With one big forest of the first kind on the plateau, the shrine stands and none of its things is under the canopy
+	const Feature forest {
+	    .kind = Kind::BigForest, .type = 0, .x = 1500.0f, .z = 900.0f, .angle = 0.0f, .size = 1.0f, .maxSize = 1.0f};
+	placed = {forest};
+	const auto result = shrines::Place(land.Ground(), towns, 2, placed, {}, 7, k_Summits);
+	ASSERT_FALSE(result.stamps.empty());
+	for (const auto& feature : placed)
+	{
+		if (feature.kind != Kind::BigForest)
+		{
+			EXPECT_FALSE(features::UnderBigForest(forest, feature.x, feature.z)) << feature.x << " " << feature.z;
+		}
+	}
+}

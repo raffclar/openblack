@@ -321,6 +321,11 @@ void InitializePlayerInput(bool systemSaysWheel = true);
 /// The online services, the editor and the videos. The game and the dedicated server both make them. Call it after the
 /// input of the player.
 void InitializeOnlineAndTools(const player_profiles::Store& profiles);
+/// The web clients and the lobby client only, for the first-start window of the desktop game with no install, before the
+/// game files are there. Call ResetFirstStartOnline before InitializeOnlineAndTools.
+void InitializeFirstStartOnline(const player_profiles::Store& profiles);
+/// Removes the services of InitializeFirstStartOnline. The refresh token stays in its store for the next session.
+void ResetFirstStartOnline();
 /// The services of the game on the player's computer: the input, the drawing of the world, the editor, the videos and
 /// the online services. Call it after the simulation. Only the game's library has this function.
 void InitializeClient(const player_profiles::Store& profiles);

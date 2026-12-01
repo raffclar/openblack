@@ -23,6 +23,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <tuple>
 #include <unordered_set>
@@ -33,12 +34,15 @@
 #include <LNDFile.h>
 #include <OnlineMapFile.h>
 #include <fmt/format.h>
+#include <glm/gtx/vec_swizzle.hpp>
+#include <glm/mat3x3.hpp>
 #include <landgen/LandHash.h>
 #include <spdlog/spdlog.h>
 
 #include "3D/FlatLand.h"
 #include "3D/GeneratedLand.h"
 #include "3D/GodsRingLand.h"
+#include "3D/L3DMesh.h"
 #include "3D/LandData.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/LandReuse.h"
@@ -50,6 +54,7 @@
 #include "Common/LoadTimer.h"
 #include "Common/MachineClock.h"
 #include "Common/MainThreadQueue.h"
+#include "Common/PortableRotations.h"
 #include "Common/StringUtils.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Debug/TestbedDispenserGrid.h"
@@ -57,6 +62,7 @@
 #include "Debug/ThreadCpuTime.h"
 #include "ECS/Archetypes/BigForestArchetype.h"
 #include "ECS/Archetypes/CloudArchetype.h"
+#include "ECS/Archetypes/DeadTreeArchetype.h"
 #include "ECS/Archetypes/FeatureArchetype.h"
 #include "ECS/Archetypes/MistArchetype.h"
 #include "ECS/Archetypes/MobileObjectArchetype.h"
@@ -161,6 +167,7 @@
 #include "ECS/Systems/WaterRingSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/WorldObjects.h"
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Help/HelpProfile.h"
@@ -177,6 +184,7 @@
 #include "Online/OnlineMapLand.h"
 #include "Online/OnlineMapStoreInterface.h"
 #include "Profiler.h"
+#include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptStart.h"
 #include "Serializer/FotFile.h"
@@ -600,6 +608,13 @@ void PlaceGeneratedThings(const landgen::GeneratedLand& land)
 				Locator::entitiesRegistry::value().AssignOrReplace<components::Indestructible>(made);
 			}
 		}
+		else if (feature.kind == landgen::features::Kind::DeadTree)
+		{
+			// A standing dead tree has the size of its model and a full life, as CREATE_DEAD_TREE of a land script makes it
+			const auto deadTree = archetypes::DeadTreeArchetype::Create(position, static_cast<TreeInfo>(feature.type),
+			                                                            feature.xAngle, feature.angle, feature.zAngle, 1.0f);
+			world_objects::SetLife(deadTree, 1.0f);
+		}
 		else if (feature.kind == landgen::features::Kind::Mobile)
 		{
 			// A mushroom or a toadstool is a loose object of its row, as a loose object of a land script of the story is
@@ -654,6 +669,35 @@ void PlaceGeneratedThings(const landgen::GeneratedLand& land)
 		}
 	}
 }
+
+/// The door of a building that a land script makes at its full size, in metres, as the building gives it when it
+/// stands: the place, plus the door of its model turned by the turn of the line. No value for a name that the game does
+/// not know, or for a model with no door.
+std::optional<glm::vec2> GeneratedDoorOf(std::string_view building, glm::vec2 place, int32_t rotation)
+{
+	const auto type = GAbodeInfo::Find(std::string(building));
+	if (type == AbodeInfo::None || !Locator::infoConstants::has_value() || !Locator::resources::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto& info = Locator::infoConstants::value().abode.at(static_cast<size_t>(type));
+	const auto model = resources::HashIdentifier(info.meshId);
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	if (!meshes.Contains(model))
+	{
+		return std::nullopt;
+	}
+	const auto& door = meshes.Handle(model)->GetDoorPos();
+	if (!door.has_value())
+	{
+		return std::nullopt;
+	}
+	// The same sums as the building that stands: the turn and the size of the line in thousandths
+	constexpr int32_t k_FullSize = 1000;
+	const glm::mat3 turn(portable_math::EulerAngleY(-(static_cast<float>(rotation) * 0.001f)));
+	const glm::vec3 scale(static_cast<float>(k_FullSize) * 0.001f);
+	return glm::xz(glm::vec3(place.x, 0.0f, place.y) + turn * (scale * *door));
+}
 } // namespace
 
 bool LandSystem::LoadGeneratedLand(const generated_land::Choices& choices)
@@ -707,7 +751,7 @@ bool LandSystem::LoadGeneratedLand(const generated_land::Choices& choices)
 	try
 	{
 		lhscriptx::Script script;
-		script.Load(generated_land::SettlementScript(land.settlement, land.otherPlayers));
+		script.Load(generated_land::SettlementScript(land.settlement, land.otherPlayers, GeneratedDoorOf));
 	}
 	catch (const std::exception& e)
 	{

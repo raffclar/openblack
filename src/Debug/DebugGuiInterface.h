@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -85,6 +86,11 @@ public:
 	/// Then a click of the inspector on a debug window goes to that window, as a click of the player does.
 	virtual void FollowDrivenPointer([[maybe_unused]] bool follow) noexcept {}
 	virtual bool Loop() noexcept = 0;
+	/// Makes a frame of the debug GUI that holds only the windows of the content, and none of the debug windows. The
+	/// first-start window uses it before the game files are there. Draw shows the frame.
+	virtual void LoopWith([[maybe_unused]] const std::function<void()>& content) noexcept {}
+	/// Gives an event to the windows of LoopWith only. No debug window and no rule of the debug windows takes it.
+	virtual void ProcessContentEvent([[maybe_unused]] const SDL_Event& event) noexcept {}
 	virtual void Draw() noexcept = 0;
 	/// Draws nothing in each way that the debug windows draw, so that the graphics card makes its states before the
 	/// first frame of the game

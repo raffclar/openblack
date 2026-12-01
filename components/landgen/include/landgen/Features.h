@@ -95,6 +95,9 @@ enum class Kind : uint8_t
 	/// A loose object of the land, such as a magic mushroom; type is the game's number of the loose object, and size and
 	/// maxSize are its scale
 	Mobile,
+	/// A standing dead tree, as a land script of the story makes it: type is a Tree, and xAngle, angle and zAngle are its
+	/// lean and turn. It has the size of its model and a full life.
+	DeadTree,
 };
 
 struct Feature
@@ -123,9 +126,6 @@ struct Feature
 
 struct Settings
 {
-	/// The distance between the points where a dead tree can be, in corners. Each point moves by a random amount inside
-	/// its square.
-	float spacing {2.0f};
 	/// The distance between the points where a clump of rocks can start, in corners
 	float rockSpacing {4.0f};
 	/// The distance between the points where a group of pillars on the beach can start, in corners
@@ -273,11 +273,24 @@ enum class RockClass : uint8_t
 ///   its own number of stands, and the stands have the sizes and the spread of the groups on the lands of the story.
 /// - The rocks lie in clumps. Each rock takes the scale, the lean and the height of a rock of the story.
 /// - One ring of eight rocks stands on flat ground, and groups of spiky pillars stand on the beaches.
-/// - The dead trees lie at the points of a grid, by the chances of the biome.
+/// - No dead tree lies on the ground of a biome. No land of the story has the dead tree of the statics.
 ///
 /// A point draws its random numbers from its own place, so a change elsewhere does not move it. Nothing stands in
 /// water, on a river or in a clearing.
 [[nodiscard]] std::vector<Feature> Place(const Ground& ground, uint64_t seed, const Settings& settings);
+/// The share of the pines and conifers of the story that stand dead: 3 dead trees of 1364 (Pine, Conifer and ConiferA
+/// on the five lands of the story)
+constexpr float k_DeadConiferShare = 3.0f / 1364.0f;
+
+/// Whether a feature is a living Pine, Conifer or ConiferA
+[[nodiscard]] bool IsLivingConifer(const Feature& feature);
+
+/// Makes some pines and conifers into standing dead trees, as on the first land of the story. Each living Pine, Conifer
+/// and ConiferA dies at the share k_DeadConiferShare, from a random number of its own place. A tree dies only when its
+/// nearest living tree is also a pine or a conifer, because each dead tree of the story stands among them. A dead tree
+/// takes the kind, the lean and the turn of one of the three dead trees of the story. It is in no forest.
+void MakeDeadConifers(std::span<Feature> features, uint64_t seed);
+
 /// A forest of the land: its number and its place in metres, which is the place of its first tree, as on the lands of
 /// the story
 struct Forest

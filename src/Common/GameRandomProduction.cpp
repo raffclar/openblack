@@ -23,6 +23,7 @@ void GameRandomProduction::CountSyncedDraw([[maybe_unused]] const DrawSite& site
 	{
 		_trace->Draw(_syncedDraws, site);
 	}
+	_recent.Draw(_syncedDraws, site);
 #endif
 }
 
@@ -68,6 +69,7 @@ void GameRandomProduction::Restart()
 	{
 		_trace->Restart();
 	}
+	_recent.Restart();
 #endif
 }
 

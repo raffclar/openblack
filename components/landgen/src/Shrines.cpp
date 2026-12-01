@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -385,8 +386,6 @@ constexpr LandRule k_SunTempleRule {.heightShare = 0.9618f,
 
 /// The highest ground of the lands of the story in metres: the highest altitude of the curve of the story
 constexpr float k_StoryHighest = 170.85f;
-/// A big forest keeps a circle of this radius clear at scale 1, in metres
-constexpr float k_BigForestClearing = 33.0f;
 
 float Distance(float ax, float az, float bx, float bz)
 {
@@ -608,9 +607,11 @@ std::optional<std::pair<float, float>> PlaceCypressRows(const TownGround& townGr
 	return std::nullopt;
 }
 
-/// Tries to put a shrine on the land with its middle at a place in metres. Gives true when the shrine fits.
+/// Tries to put a shrine on the land with its middle at a place in metres. Gives true when the shrine fits. No thing of
+/// a shrine stands under the canopy of a big forest, as no shrine of the story does.
 bool PlaceOnLand(const features::Ground& ground, const TownGround& townGround, std::span<const formations::Circle> keepOut,
-                 const LandRule& rule, float lowest, Stamp stamp, float x, float z, float turn, std::vector<Feature>& placed)
+                 std::span<const Feature> bigForests, const LandRule& rule, float lowest, Stamp stamp, float x, float z,
+                 float turn, std::vector<Feature>& placed)
 {
 	const float cx = x / k_MetresPerCorner;
 	const float cz = z / k_MetresPerCorner;
@@ -633,10 +634,13 @@ bool PlaceOnLand(const features::Ground& ground, const TownGround& townGround, s
 		return false;
 	}
 	const auto places = PlacesOf(things, x, z, turn);
-	const bool fits = std::ranges::all_of(places, [&ground, &rule](const std::pair<float, float>& place) {
+	const bool fits = std::ranges::all_of(places, [&ground, &rule, bigForests](const std::pair<float, float>& place) {
 		const float px = place.first / k_MetresPerCorner;
 		const float pz = place.second / k_MetresPerCorner;
-		if (!features::IsFree(ground, px, pz))
+		const bool underCanopy = std::ranges::any_of(bigForests, [&place](const Feature& forest) {
+			return features::UnderBigForest(forest, place.first, place.second);
+		});
+		if (!features::IsFree(ground, px, pz) || underCanopy)
 		{
 			return false;
 		}
@@ -794,13 +798,9 @@ Result shrines::Place(const features::Ground& ground, TownList towns, uint8_t st
 	     formations::CountFor(settings.sunTemplesPerKm2.value_or(density(k_SunTempleRule)), km2, counts.NextUnit())},
 	}};
 	std::vector<formations::Circle> keepOut(avoid.begin(), avoid.end());
-	for (const auto& feature : placed)
-	{
-		if (feature.kind == Kind::BigForest)
-		{
-			keepOut.push_back({.x = feature.x, .z = feature.z, .radius = k_BigForestClearing * feature.size});
-		}
-	}
+	std::vector<Feature> bigForests;
+	std::ranges::copy_if(placed, std::back_inserter(bigForests),
+	                     [](const Feature& feature) { return feature.kind == Kind::BigForest; });
 	const int side = ground.biomes.side;
 	const auto siteSeed = StageSeed(seed, Stage::ShrineSites);
 	for (const auto& [stamp, count] : wanted)
@@ -829,7 +829,7 @@ Result shrines::Place(const features::Ground& ground, TownList towns, uint8_t st
 			const bool nearCopy = std::ranges::any_of(result.stamps, [stamp, x, z, gap](const Placed& other) {
 				return other.stamp == stamp && Distance(x, z, other.x, other.z) < gap;
 			});
-			if (nearCopy || !PlaceOnLand(ground, townGround, keepOut, rule, lowest, stamp, x, z, turn, placed))
+			if (nearCopy || !PlaceOnLand(ground, townGround, keepOut, bigForests, rule, lowest, stamp, x, z, turn, placed))
 			{
 				continue;
 			}

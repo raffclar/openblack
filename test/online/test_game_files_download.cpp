@@ -200,6 +200,10 @@ public:
 	[[nodiscard]] std::string LoadRecord() const override { return record; }
 	bool SaveRecord(std::string_view text) override
 	{
+		if (failSave)
+		{
+			return false;
+		}
 		record = std::string(text);
 		++saves;
 		return true;
@@ -210,6 +214,7 @@ public:
 	std::string record;
 	int saves {0};
 	bool failWrite {false};
+	bool failSave {false};
 };
 
 /// A site with files, and the list that describes them. The audio bank is in blocks of 4 bytes.
@@ -458,13 +463,17 @@ TEST(GameFilesDownload, ALostConnectionTriesAgainThenFails)
 	auto download = f.Make();
 	download->Start();
 	f.site.Run(1); // the list
-	for (int i = 0; i < GameFilesDownload::k_RequestTries; ++i)
+	// The bank and the small file come at the same time. Each request fails.
+	int answers = 0;
+	while (!f.site.pending.empty() && download->GetState() == GameFilesDownload::State::Downloading)
 	{
-		ASSERT_EQ(f.site.pending.size(), 1U);
 		auto next = std::move(f.site.pending.front());
 		f.site.pending.pop_front();
 		next.callback({.error = online::HttpError::Network});
+		++answers;
 	}
+	// The bank tries 3 times, and the small file tries 2 times before the third failure of the bank
+	EXPECT_EQ(answers, 2 * GameFilesDownload::k_RequestTries - 1);
 	EXPECT_EQ(download->GetState(), GameFilesDownload::State::Failed);
 	EXPECT_EQ(download->GetFailure(), GameFilesDownload::Failure::Network);
 }
@@ -526,6 +535,165 @@ TEST(GameFilesDownload, ADestroyedDownloadIgnoresTheLateAnswer)
 	EXPECT_TRUE(f.store.placed.empty());
 }
 
+namespace
+{
+
+/// A list of the third format: the files "abc" and "de" in one pack, and the file "wxyz" alone
+struct PackFixture: Fixture
+{
+	static constexpr std::string_view k_PackBytes = "abcde";
+
+	PackFixture()
+	{
+		site.files.clear();
+		for (const auto text : {std::string_view("abc"), std::string_view("de"), std::string_view("wxyz"), k_PackBytes})
+		{
+			site.files[HashOf(text)] = Bytes(text);
+		}
+		site.listText = R"({"format":3,"hashed_addresses":true,"files":{"Data/a.txt":{"size":3,"sha256":")" + HashOf("abc") +
+		                R"("},"Data/b.txt":{"size":2,"sha256":")" + HashOf("de") + R"("},"Data/c.txt":{"size":4,"sha256":")" +
+		                HashOf("wxyz") + R"("}},"packs":[{"sha256":")" + HashOf(k_PackBytes) + R"(","size":5,"members":[[")" +
+		                HashOf("abc") + R"(",0,3],[")" + HashOf("de") + R"(",3,2]]}]})";
+	}
+};
+
+/// A list of small files, each with its own bytes
+std::string SmallFilesList(FakeSite& site, int count)
+{
+	std::string files;
+	for (int number = 0; number < count; ++number)
+	{
+		const auto text = "file " + std::to_string(number);
+		site.files[HashOf(text)] = Bytes(text);
+		files += (number == 0 ? "" : ",") + std::string(R"("Data/f)") + std::to_string(number) + R"(.txt":{"size":)" +
+		         std::to_string(text.size()) + R"(,"sha256":")" + HashOf(text) + R"("})";
+	}
+	return R"({"format":1,"hashed_addresses":true,"files":{)" + files + "}}";
+}
+
+} // namespace
+
+TEST(GameFilesDownload, APackBringsItsSmallFilesInOneRequest)
+{
+	PackFixture f;
+	auto download = f.Make();
+	download->Start();
+	f.site.Run();
+	ASSERT_EQ(download->GetState(), GameFilesDownload::State::Ready);
+	EXPECT_EQ(f.store.placed.at("Data/a.txt"), Bytes("abc"));
+	EXPECT_EQ(f.store.placed.at("Data/b.txt"), Bytes("de"));
+	EXPECT_EQ(f.store.placed.at("Data/c.txt"), Bytes("wxyz"));
+	const auto requests = f.site.FileRequests();
+	EXPECT_EQ(requests.size(), 2U);
+	EXPECT_EQ(std::ranges::count(requests, HashOf(PackFixture::k_PackBytes)), 1);
+	EXPECT_EQ(std::ranges::count(requests, HashOf("abc")), 0);
+	EXPECT_EQ(std::ranges::count(requests, HashOf("de")), 0);
+	EXPECT_TRUE(f.store.parts.empty());
+	const auto progress = download->GetProgress();
+	EXPECT_EQ(progress.filesDone, 3U);
+	EXPECT_EQ(progress.bytesDone, 9U);
+	EXPECT_EQ(progress.bytesTotal, 9U);
+}
+
+TEST(GameFilesDownload, APackWithBadBytesSendsItsFilesAlone)
+{
+	PackFixture f;
+	f.site.files[HashOf(PackFixture::k_PackBytes)][4] = 'X';
+	auto download = f.Make();
+	download->Start();
+	f.site.Run();
+	ASSERT_EQ(download->GetState(), GameFilesDownload::State::Ready);
+	EXPECT_EQ(f.store.placed.at("Data/a.txt"), Bytes("abc"));
+	EXPECT_EQ(f.store.placed.at("Data/b.txt"), Bytes("de"));
+	const auto requests = f.site.FileRequests();
+	EXPECT_EQ(std::ranges::count(requests, HashOf(PackFixture::k_PackBytes)), 1);
+	EXPECT_EQ(std::ranges::count(requests, HashOf("abc")), 1);
+	EXPECT_EQ(std::ranges::count(requests, HashOf("de")), 1);
+	EXPECT_EQ(download->GetProgress().bytesDone, 9U);
+}
+
+TEST(GameFilesDownload, APackThatTheSiteDoesNotHaveSendsItsFilesAlone)
+{
+	PackFixture f;
+	f.site.files.erase(HashOf(PackFixture::k_PackBytes));
+	auto download = f.Make();
+	download->Start();
+	f.site.Run();
+	ASSERT_EQ(download->GetState(), GameFilesDownload::State::Ready);
+	EXPECT_EQ(std::ranges::count(f.site.FileRequests(), HashOf(PackFixture::k_PackBytes)), GameFilesDownload::k_RequestTries);
+	EXPECT_EQ(f.store.placed.at("Data/b.txt"), Bytes("de"));
+}
+
+TEST(GameFilesDownload, APackWithFewWantedBytesDoesNotCome)
+{
+	PackFixture f;
+	// The folder holds the larger file of the pack. The other file has less than half of the bytes of the pack.
+	f.store.placed["Data/a.txt"] = Bytes("abc");
+	f.store.record = R"({"format":1,"files":{"Data/a.txt":")" + HashOf("abc") + R"("}})";
+	auto download = f.Make();
+	download->Start();
+	f.site.Run();
+	ASSERT_EQ(download->GetState(), GameFilesDownload::State::Ready);
+	const auto requests = f.site.FileRequests();
+	EXPECT_EQ(std::ranges::count(requests, HashOf(PackFixture::k_PackBytes)), 0);
+	EXPECT_EQ(std::ranges::count(requests, HashOf("de")), 1);
+	EXPECT_EQ(requests.size(), 2U);
+}
+
+TEST(GameFilesDownload, SmallFilesComeAtTheSameTimeUpToTheLimit)
+{
+	Fixture f;
+	constexpr int k_Files = 20;
+	f.site.listText = SmallFilesList(f.site, k_Files);
+	auto download = f.Make();
+	download->Start();
+	f.site.Run(1); // the list
+	EXPECT_EQ(f.site.pending.size(), GameFilesDownload::k_SmallDownloads);
+	// Each answer lets the next file start
+	f.site.Run(1);
+	EXPECT_EQ(f.site.pending.size(), GameFilesDownload::k_SmallDownloads);
+	f.site.Run();
+	ASSERT_EQ(download->GetState(), GameFilesDownload::State::Ready);
+	EXPECT_EQ(f.store.placed.size(), static_cast<size_t>(k_Files));
+	EXPECT_EQ(f.site.FileRequests().size(), static_cast<size_t>(k_Files));
+}
+
+TEST(GameFilesDownload, LargeFilesComeAtTheSameTimeUpToTheLimit)
+{
+	Fixture f;
+	constexpr int k_Files = 6;
+	std::string files;
+	for (int number = 0; number < k_Files; ++number)
+	{
+		const std::string text(static_cast<size_t>(GameFilesDownload::k_SmallFileBytes), static_cast<char>('a' + number));
+		f.site.files[HashOf(text)] = Bytes(text);
+		files += (number == 0 ? "" : ",") + std::string(R"("Data/big)") + std::to_string(number) + R"(.bin":{"size":)" +
+		         std::to_string(text.size()) + R"(,"sha256":")" + HashOf(text) + R"("})";
+	}
+	f.site.listText = R"({"format":1,"hashed_addresses":true,"files":{)" + files + "}}";
+	auto download = f.Make();
+	download->Start();
+	f.site.Run(1); // the list
+	EXPECT_EQ(f.site.pending.size(), GameFilesDownload::k_OtherDownloads);
+	f.site.Run();
+	ASSERT_EQ(download->GetState(), GameFilesDownload::State::Ready);
+	EXPECT_EQ(f.store.placed.size(), static_cast<size_t>(k_Files));
+}
+
+TEST(GameFilesDownload, AFailureCancelsTheOtherRequests)
+{
+	Fixture f;
+	f.site.listText = SmallFilesList(f.site, 5);
+	f.store.failWrite = true;
+	auto download = f.Make();
+	download->Start();
+	f.site.Run(2); // the list, and the first file
+	EXPECT_EQ(download->GetFailure(), GameFilesDownload::Failure::Store);
+	EXPECT_EQ(f.site.cancelled.size(), 4U);
+	f.site.Run();
+	EXPECT_TRUE(f.store.placed.empty());
+}
+
 TEST(GameFilesStore, KeepsPartsAndPlacesFiles)
 {
 	const auto root = std::filesystem::temp_directory_path() / "openblack_game_files_store_test";
@@ -556,4 +724,73 @@ TEST(GameFilesStore, KeepsPartsAndPlacesFiles)
 	}
 	EXPECT_FALSE(std::filesystem::exists(root.parent_path() / "outside.txt"));
 	std::filesystem::remove_all(root);
+}
+
+TEST(GameFilesDownload, AFolderWithAllTheFilesGetsTheMarkOfTheList)
+{
+	Fixture f;
+	auto download = f.Make();
+	download->Start();
+	f.site.Run();
+	ASSERT_EQ(download->GetState(), GameFilesDownload::State::Ready);
+	const auto complete = lobby_api::ParseGameFilesComplete(f.store.record);
+	ASSERT_TRUE(complete);
+	EXPECT_EQ(complete->listSha256, HashOf(f.site.listText));
+	EXPECT_EQ(complete->sizes.size(), 4U);
+	EXPECT_EQ(complete->sizes.at("Audio/bank.bin"), 10U);
+
+	// A second start with the same list changes no file and keeps the mark
+	auto again = f.Make();
+	again->Start();
+	f.site.Run();
+	ASSERT_EQ(again->GetState(), GameFilesDownload::State::Ready);
+	EXPECT_EQ(lobby_api::ParseGameFilesComplete(f.store.record), complete);
+}
+
+TEST(GameFilesDownload, ADownloadThatChangesTheFolderRemovesTheMarkFirst)
+{
+	Fixture f;
+	{
+		auto first = f.Make();
+		first->Start();
+		f.site.Run();
+		ASSERT_TRUE(lobby_api::ParseGameFilesComplete(f.store.record));
+	}
+	// The bank changes, and the site does not answer for the new bank
+	const std::string bank = "ABCDEFGHIJ";
+	f.site.listText.replace(f.site.listText.find(HashOf("0123456789")), 64, HashOf(bank));
+	auto second = f.Make();
+	second->Start();
+	f.site.Run(1); // the list
+	ASSERT_EQ(second->GetState(), GameFilesDownload::State::Downloading);
+	EXPECT_FALSE(lobby_api::ParseGameFilesComplete(f.store.record));
+	EXPECT_EQ(lobby_api::ParseGameFilesRecord(f.store.record)->size(), 4U);
+	for (int i = 0; i < GameFilesDownload::k_RequestTries; ++i)
+	{
+		ASSERT_EQ(f.site.pending.size(), 1U);
+		auto next = std::move(f.site.pending.front());
+		f.site.pending.pop_front();
+		next.callback({.error = online::HttpError::Network});
+	}
+	ASSERT_EQ(second->GetFailure(), GameFilesDownload::Failure::Network);
+	EXPECT_FALSE(lobby_api::ParseGameFilesComplete(f.store.record));
+}
+
+TEST(GameFilesDownload, AStoreThatCannotRemoveTheMarkChangesNoFile)
+{
+	Fixture f;
+	{
+		auto first = f.Make();
+		first->Start();
+		f.site.Run();
+	}
+	const auto placed = f.store.placed;
+	f.site.listText.replace(f.site.listText.find(HashOf("abc")), 64, HashOf("xyz"));
+	f.site.files[HashOf("xyz")] = Bytes("xyz");
+	f.store.failSave = true;
+	auto second = f.Make();
+	second->Start();
+	f.site.Run();
+	EXPECT_EQ(second->GetFailure(), GameFilesDownload::Failure::Store);
+	EXPECT_EQ(f.store.placed, placed);
 }

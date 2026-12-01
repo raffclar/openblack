@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <span>
@@ -95,6 +96,8 @@ struct Settings
 	cliffs::FaceSettings faces;
 	terrain::ShelfSettings shelf;
 	hydrology::LakeSettings lakes;
+	/// The ponds at the sea level that add coast to a land whose bays cannot give the coast its length
+	terrain::PondSettings ponds;
 	hydrology::RiverSettings rivers;
 	/// The streams that the land keeps from its rivers, and the trees on their banks
 	streams::Settings streams;
@@ -198,6 +201,9 @@ struct StartSettings
 	/// place of the town in corners and the altitude of the flat ground of the start.
 	std::span<const players::Start> townPlaces {};
 	const std::function<bool(players::Start, float)>* townFits {nullptr};
+	/// The distance from each corner to the water, in corners. When it is given, the ground near the water keeps the
+	/// shore steps of the lands of the story (see ShoreBlendWeight).
+	std::span<const float> waterDistance {};
 	/// The temple of player one on the five lands of the story: 0.428 to 0.872 of the dry land is lower, at 19.43 to
 	/// 86.43 m, and 101.98 to 130.38 m from the sea. A land for one player uses these values. The temple stands in the
 	/// middle of a flat top. On the lands where the ground round the temple is level (lands 1, 4 and 5), the ground three
@@ -249,6 +255,31 @@ struct StartSettings
 [[nodiscard]] std::pair<float, float> TempleAltitudes(const Grid<float>& heights, const HeightCurve& curve, float seaLevel,
                                                       const TempleGround& temple);
 
+/// The ground of the temple for one step of the search of the starts: the lowest and the highest altitude of the temple,
+/// the nearest and the farthest distance from the temple to the sea in corners, and the share range of the dry land
+/// that is lower than the temple. Without a share range, the altitudes alone decide.
+struct TempleBand
+{
+	std::pair<float, float> altitudes;
+	std::pair<float, float> sea;
+	std::optional<players::ShareRange> share;
+};
+
+/// The number of bands of the temple ground (see TempleBands)
+constexpr size_t k_TempleBandCount = 4;
+
+/// The bands of the temple ground, in the order of the search of the starts. A later band is wider:
+/// - 0: the ground of the temples of this kind of land (storyTemple for one player, skirmishTemple for more).
+/// - 1: the share and the distance from the sea of all the temples of the story and of the skirmish lands.
+/// - 2: the same distance from the sea, and each share of the dry land.
+/// - 3: the same distance from the sea, and all the dry land.
+/// On a land for more than one player, bands 0 to 2 keep the temple at the heights of the skirmish temples (35.51 to
+/// 133.33 m), as on each skirmish land. On a land for one player, band 1 has the heights of all these temples, and band
+/// 2 is the same as band 3.
+[[nodiscard]] std::array<TempleBand, k_TempleBandCount> TempleBands(const Grid<float>& heights, const HeightCurve& curve,
+                                                                    float seaLevel, const StartSettings& settings,
+                                                                    uint32_t playerCount);
+
 /// The height of the temple of a start whose flat ground is at `level`: the top of the temple is
 /// `settings.topRiseMetres` higher
 [[nodiscard]] float TempleTopOf(float level, const StartSettings& settings);
@@ -256,9 +287,16 @@ struct StartSettings
 /// The height of the flat ground of a start whose temple is at `top`: the inverse of TempleTopOf
 [[nodiscard]] float StartLevelOf(float top, const StartSettings& settings);
 
+/// The most weight of the flat ground at a corner out of the flat ground, from its distance to the water in corners. On
+/// the lands of the story, the ground in k_ShoreSteps corners of the water has the shore steps, also next to a town.
+/// These lands have no house or field in that ground. Thus the weight is 0 there. Then the weight rises to 1 over the
+/// width of the blend of the flat ground, as at the edge of the blend.
+[[nodiscard]] float ShoreBlendWeight(float waterDistance, const StartSettings& settings);
+
 /// Flattens the start area to the mean height of its middle, and blends the ground round it into the land. The top of
 /// the temple (see StartSettings) rises from the flat ground. The corners that are not 0 in `fixed` (for example the
-/// corners of the streams) do not change.
+/// corners of the streams) do not change. With `settings.waterDistance`, the blend out of the flat ground keeps the
+/// shore steps near the water (see ShoreBlendWeight).
 void FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings,
                       std::span<const uint8_t> fixed = {});
 
@@ -343,6 +381,8 @@ struct GeneratedLand
 	/// towns.
 	std::vector<StartArea> otherStarts;
 	std::vector<settlement::Plan> otherPlayers;
+	/// The band of the temple ground (see TempleBands) that gave the starts of the land
+	size_t templeBand {0};
 	std::vector<StageTime> times;
 	/// The height units of each altitude, and the height of each corner in units of 0.67 m. The altitude of a cell is its
 	/// height in units on a land of the story, and the rounded altitude of the curve on a generated land.

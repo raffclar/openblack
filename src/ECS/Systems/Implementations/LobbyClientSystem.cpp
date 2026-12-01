@@ -570,6 +570,27 @@ void LobbyClientSystem::SignInAtStart()
 	Resume(std::move(quiet), false);
 }
 
+std::optional<std::string> LobbyClientSystem::AccessTokenFor(std::chrono::seconds margin)
+{
+	if (_state != LobbySessionState::LoggedIn || _loggingOut)
+	{
+		return std::nullopt;
+	}
+	// A token that stops soon gets a refresh now. A request in the time of the refresh still uses the old token.
+	const auto now = _clock();
+	const bool waited = !_tokenRefreshStart.has_value() || now >= *_tokenRefreshStart + lobby_times::k_TokenRefreshWait;
+	if (!_refreshing && waited && now + margin >= _accessExpiry)
+	{
+		_tokenRefreshStart = now;
+		Refresh([](const LobbyError& /*error*/) {});
+	}
+	if (!AccessTokenValid())
+	{
+		return std::nullopt;
+	}
+	return _accessToken;
+}
+
 void LobbyClientSystem::Resume(LobbyCallback<lobby_api::AccountRef> callback, bool openPush)
 {
 	if (!_config.has_value())

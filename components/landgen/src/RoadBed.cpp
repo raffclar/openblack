@@ -829,18 +829,21 @@ std::vector<size_t> roads::Dams(const Grid<float>& before, const Spill& old, con
 				}
 			}
 		}
-		// The way of the water out of the basin before the change: each corner on it that the fill lifts
+		// The way of the water out of the basin before the change: each corner on it that the fill lifts above the old
+		// water of the basin. A fill that stays below the old water does not hold the water back, so it is not a dam.
 		const auto found = dams.size();
+		const float oldWater = old.level.values[lowest];
 		for (auto corner = static_cast<int32_t>(lowest); corner >= 0; corner = old.out[static_cast<size_t>(corner)])
 		{
 			const auto at = static_cast<size_t>(corner);
-			if (after.values[at] > before.values[at] + k_LeastDepth && dam[at] == 0)
+			if (after.values[at] > oldWater + k_LeastDepth && after.values[at] > before.values[at] + k_LeastDepth &&
+			    dam[at] == 0)
 			{
 				dam[at] = 1;
 				dams.push_back(at);
 			}
 		}
-		// With no fill on that way, a cut made the basin: each corner of the basin that the cut lowers
+		// With no such fill on that way, a cut made the basin: each corner of the basin that the cut lowers
 		if (dams.size() == found)
 		{
 			for (const auto at : basin)

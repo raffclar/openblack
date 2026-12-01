@@ -200,15 +200,98 @@ std::vector<const GameFile*> PlanGameFiles(const GameFilesIndex& index, const Ga
 	return plan;
 }
 
+std::vector<const GameFilePack*> PlanGameFilePacks(const GameFilesIndex& index, uint64_t mostBytes,
+                                                   const std::function<bool(std::string_view sha256)>& wanted)
+{
+	std::vector<const GameFilePack*> plan;
+	for (const auto& pack : index.packs)
+	{
+		uint64_t wantedBytes = 0;
+		for (const auto& member : pack.members)
+		{
+			if (wanted(member.sha256))
+			{
+				wantedBytes += member.size;
+			}
+		}
+		if (pack.size <= mostBytes && wantedBytes > 0 &&
+		    static_cast<double>(wantedBytes) >= static_cast<double>(pack.size) * k_GameFilePackShare)
+		{
+			plan.push_back(&pack);
+		}
+	}
+	return plan;
+}
+
 std::string ToJson(const GameFilesRecord& record)
+{
+	return ToJson(record, std::nullopt);
+}
+
+std::string ToJson(const GameFilesRecord& record, const std::optional<GameFilesComplete>& complete)
 {
 	Json files = Json::object();
 	for (const auto& [path, sha256] : record)
 	{
 		files[path] = sha256;
 	}
-	const Json root = {{"format", 1}, {"files", std::move(files)}};
+	Json root = {{"format", 1}, {"files", std::move(files)}};
+	if (complete.has_value())
+	{
+		Json sizes = Json::object();
+		for (const auto& [path, size] : complete->sizes)
+		{
+			sizes[path] = size;
+		}
+		root["complete"] = {{"list", complete->listSha256}, {"files", std::move(sizes)}};
+	}
 	return json_read::Dump(root);
+}
+
+GameFilesComplete CompleteMarkOf(const GameFilesIndex& index, std::string listSha256)
+{
+	GameFilesComplete complete {.listSha256 = std::move(listSha256), .sizes = {}};
+	for (const auto& file : index.files)
+	{
+		complete.sizes.emplace(file.path, file.size);
+	}
+	return complete;
+}
+
+std::optional<GameFilesComplete> ParseGameFilesComplete(std::string_view text)
+{
+	const auto root = json_read::ParseObject(text);
+	const auto* mark = root ? json_read::Member(*root, "complete") : nullptr;
+	const auto* files = mark != nullptr && mark->is_object() ? json_read::Member(*mark, "files") : nullptr;
+	GameFilesComplete complete;
+	if (files == nullptr || !files->is_object() || !json_read::ReadString(*mark, "list", complete.listSha256) ||
+	    !IsSha256Hex(complete.listSha256))
+	{
+		return std::nullopt;
+	}
+	for (const auto& [path, size] : files->items())
+	{
+		// A mark with a path or a size that is not correct does not tell that the folder is complete
+		if (!IsSafeGameFilePath(path) || !size.is_number_unsigned())
+		{
+			return std::nullopt;
+		}
+		complete.sizes.emplace(path, size.get<uint64_t>());
+	}
+	return complete;
+}
+
+bool IsGameFolderComplete(const GameFilesRecord& record, const std::optional<GameFilesComplete>& complete,
+                          const GameFileSizeOf& sizeOf)
+{
+	if (!complete.has_value())
+	{
+		return false;
+	}
+	return std::ranges::all_of(complete->sizes, [&](const auto& entry) {
+		const auto& [path, size] = entry;
+		return record.contains(path) && sizeOf(path) == std::optional<uint64_t>(size);
+	});
 }
 
 std::optional<GameFilesRecord> ParseGameFilesRecord(std::string_view text)

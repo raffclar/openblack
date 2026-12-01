@@ -10,6 +10,7 @@
 #include "landgen/Terrain.h"
 
 #include <cmath>
+#include <cstddef>
 
 #include <algorithm>
 #include <array>
@@ -232,6 +233,7 @@ terrain::BaseShape::BaseShape(int side, uint64_t seed, const BaseSettings& setti
     , _seed(seed)
     , _random(StageSeed(seed, Stage::BaseShape))
     , _dry(side, 0)
+    , _uncut(side, 0)
 {
 	auto& random = _random;
 	std::vector<Range> ranges;
@@ -299,6 +301,26 @@ terrain::BaseShape::BaseShape(int side, uint64_t seed, const BaseSettings& setti
 			};
 		}
 	}
+	for (size_t i = 0; i < count; ++i)
+	{
+		_uncut.values[i] = HeightOf(corners[i], 0.0f, settings) > k_SeaLevel ? 1 : 0;
+	}
+}
+
+terrain::BaseShape::Cut terrain::BaseShape::CutAt(float depth, const BaseSettings& settings)
+{
+	for (size_t i = 0; i < _corners.size(); ++i)
+	{
+		_dry.values[i] = HeightOf(_corners[i], depth, settings) > k_SeaLevel ? 1 : 0;
+	}
+	const size_t mainPieces = std::max<size_t>(settings.islands.size(), 1);
+	Cut cut {.coast = CoastOf(_dry, mainPieces, settings.smallestPiece), .necks = {}};
+	if (cut.coast.stray > settings.strayLand)
+	{
+		cut.necks = KeepNecks(_dry, _uncut, mainPieces, settings);
+		cut.coast = CoastOf(_dry, mainPieces, settings.smallestPiece);
+	}
+	return cut;
 }
 
 float terrain::BaseShape::CoastAt(float depth, const BaseSettings& settings)
@@ -308,12 +330,7 @@ float terrain::BaseShape::CoastAt(float depth, const BaseSettings& settings)
 	{
 		return known->second;
 	}
-	for (size_t i = 0; i < _corners.size(); ++i)
-	{
-		_dry.values[i] = HeightOf(_corners[i], depth, settings) > k_SeaLevel ? 1 : 0;
-	}
-	const size_t mainPieces = std::max<size_t>(settings.islands.size(), 1);
-	const float coast = CoastOf(_dry, mainPieces, settings.smallestPiece).kmPerKm2;
+	const float coast = CutAt(depth, settings).coast.kmPerKm2;
 	_coasts.emplace_back(depth, coast);
 	return coast;
 }
@@ -368,6 +385,11 @@ Grid<float> terrain::BaseShape::Heights(const BaseSettings& settings)
 	for (size_t i = 0; i < count; ++i)
 	{
 		heights.values[i] = HeightOf(corners[i], depth, settings);
+	}
+	// A neck keeps the ground of the outline before the bays
+	for (const auto corner : CutAt(depth, settings).necks)
+	{
+		heights.values[corner] = HeightOf(corners[corner], 0.0f, settings);
 	}
 
 	// The hollows: bowls in the low land, away from each other
@@ -495,6 +517,455 @@ terrain::OutlineCoast terrain::CoastOf(const Grid<uint8_t>& dry, size_t mainPiec
 	constexpr float k_Km2OfCorner = 0.0001f;
 	return {.kmPerKm2 = static_cast<float>(coastCorners) * k_KmOfCorner / (static_cast<float>(land) * k_Km2OfCorner),
 	        .stray = static_cast<float>(stray) / static_cast<float>(land)};
+}
+
+namespace
+{
+/// The pieces of the dry corners: the piece of each corner (-1 on a wet corner) and the size of each piece
+struct Pieces
+{
+	Grid<int> piece;
+	std::vector<size_t> sizes;
+};
+
+/// Finds the pieces of the dry corners. The corners of a piece touch along an axis.
+Pieces PiecesOf(const Grid<uint8_t>& dry)
+{
+	Pieces pieces {.piece = Grid<int>(dry.side, -1), .sizes = {}};
+	std::vector<size_t> open;
+	for (size_t start = 0; start < dry.values.size(); ++start)
+	{
+		if (dry.values[start] == 0 || pieces.piece.values[start] >= 0)
+		{
+			continue;
+		}
+		const auto label = static_cast<int>(pieces.sizes.size());
+		size_t size = 0;
+		open.assign(1, start);
+		pieces.piece.values[start] = label;
+		while (!open.empty())
+		{
+			const size_t here = open.back();
+			open.pop_back();
+			++size;
+			for (size_t i = 0; i < 4; ++i)
+			{
+				const int nx = dry.XOf(here) + k_Neighbours[i].dx;
+				const int nz = dry.ZOf(here) + k_Neighbours[i].dz;
+				if (!dry.Contains(nx, nz))
+				{
+					continue;
+				}
+				const size_t next = dry.Index(nx, nz);
+				if (dry.values[next] != 0 && pieces.piece.values[next] < 0)
+				{
+					pieces.piece.values[next] = label;
+					open.push_back(next);
+				}
+			}
+		}
+		pieces.sizes.push_back(size);
+	}
+	return pieces;
+}
+} // namespace
+
+std::vector<uint32_t> terrain::KeepNecks(Grid<uint8_t>& dry, const Grid<uint8_t>& uncut, size_t mainPieces,
+                                         const BaseSettings& settings)
+{
+	constexpr size_t k_NoCorner = std::numeric_limits<size_t>::max();
+	const int reach = std::max(settings.neckHalfWidth, 0);
+	std::vector<uint32_t> necks;
+	// One corner of each piece that no neck can join
+	std::vector<size_t> alone;
+	std::vector<size_t> from(dry.values.size(), k_NoCorner);
+	std::vector<size_t> open;
+	while (true)
+	{
+		const auto pieces = PiecesOf(dry);
+		std::vector<size_t> order(pieces.sizes.size());
+		std::iota(order.begin(), order.end(), size_t {0});
+		std::ranges::stable_sort(order, std::ranges::greater {}, [&pieces](size_t i) { return pieces.sizes[i]; });
+		std::vector<uint8_t> isMain(pieces.sizes.size(), 0);
+		for (size_t rank = 0; rank < std::min(mainPieces, order.size()); ++rank)
+		{
+			isMain[order[rank]] = 1;
+		}
+		// The largest piece outside the main pieces that a neck can join
+		const auto isAlone = [&pieces, &alone](size_t label) {
+			return std::ranges::any_of(
+			    alone, [&pieces, label](size_t corner) { return pieces.piece.values[corner] == static_cast<int>(label); });
+		};
+		const auto target = std::ranges::find_if(
+		    order.begin() + static_cast<std::ptrdiff_t>(std::min(mainPieces, order.size())), order.end(),
+		    [&pieces, &settings, &isAlone](size_t label) {
+			    return pieces.sizes[label] >= static_cast<size_t>(settings.smallestPiece) && !isAlone(label);
+		    });
+		if (target == order.end())
+		{
+			break;
+		}
+		// The search goes from all the corners of the piece through the corners that the bays cut, to a main piece
+		std::ranges::fill(from, k_NoCorner);
+		open.clear();
+		for (size_t i = 0; i < dry.values.size(); ++i)
+		{
+			if (pieces.piece.values[i] == static_cast<int>(*target))
+			{
+				from[i] = i;
+				open.push_back(i);
+			}
+		}
+		const size_t first = open.front();
+		size_t found = k_NoCorner;
+		for (size_t head = 0; head < open.size() && found == k_NoCorner; ++head)
+		{
+			const size_t here = open[head];
+			for (size_t i = 0; i < 4; ++i)
+			{
+				const int nx = dry.XOf(here) + k_Neighbours[i].dx;
+				const int nz = dry.ZOf(here) + k_Neighbours[i].dz;
+				if (!dry.Contains(nx, nz))
+				{
+					continue;
+				}
+				const size_t next = dry.Index(nx, nz);
+				const int label = pieces.piece.values[next];
+				if (label >= 0 && isMain[static_cast<size_t>(label)] != 0)
+				{
+					found = here;
+					break;
+				}
+				if (dry.values[next] == 0 && uncut.values[next] != 0 && from[next] == k_NoCorner)
+				{
+					from[next] = here;
+					open.push_back(next);
+				}
+			}
+		}
+		if (found == k_NoCorner)
+		{
+			alone.push_back(first);
+			continue;
+		}
+		// The neck: the cut corners near the line back to the piece
+		std::vector<size_t> line;
+		for (size_t corner = found; dry.values[corner] == 0; corner = from[corner])
+		{
+			line.push_back(corner);
+		}
+		for (const auto corner : line)
+		{
+			const int x = dry.XOf(corner);
+			const int z = dry.ZOf(corner);
+			for (int dx = -reach; dx <= reach; ++dx)
+			{
+				for (int dz = -reach; dz <= reach; ++dz)
+				{
+					if ((dx * dx) + (dz * dz) > reach * reach || !dry.Contains(x + dx, z + dz))
+					{
+						continue;
+					}
+					const size_t nearby = dry.Index(x + dx, z + dz);
+					if (dry.values[nearby] == 0 && uncut.values[nearby] != 0)
+					{
+						dry.values[nearby] = 1;
+						necks.push_back(static_cast<uint32_t>(nearby));
+					}
+				}
+			}
+		}
+	}
+	return necks;
+}
+
+terrain::DugPonds terrain::DigPonds(Grid<float>& heights, uint64_t seed, float wanted, int smallestPiece,
+                                    std::span<const uint8_t> keep, const PondSettings& settings)
+{
+	const int side = heights.side;
+	const size_t count = heights.values.size();
+	Grid<uint8_t> wet(side, 0);
+	for (size_t i = 0; i < count; ++i)
+	{
+		wet.values[i] = heights.values[i] > k_SeaLevel ? 0 : 1;
+	}
+	const auto axesOf = [&wet](size_t index, auto&& visit) {
+		const int x = wet.XOf(index);
+		const int z = wet.ZOf(index);
+		for (size_t i = 0; i < 4; ++i)
+		{
+			const int nx = x + k_Neighbours[i].dx;
+			const int nz = z + k_Neighbours[i].dz;
+			if (wet.Contains(nx, nz))
+			{
+				visit(wet.Index(nx, nz));
+			}
+		}
+	};
+
+	// The land that the coast counts: each dry piece with at least the smallest piece of corners, as CoastOf counts it
+	Grid<uint8_t> counted(side, 0);
+	{
+		Grid<uint8_t> seen(side, 0);
+		std::vector<size_t> piece;
+		std::vector<size_t> open;
+		for (size_t start = 0; start < count; ++start)
+		{
+			if (wet.values[start] != 0 || seen.values[start] != 0)
+			{
+				continue;
+			}
+			piece.clear();
+			open.assign(1, start);
+			seen.values[start] = 1;
+			while (!open.empty())
+			{
+				const size_t here = open.back();
+				open.pop_back();
+				piece.push_back(here);
+				axesOf(here, [&](size_t next) {
+					if (wet.values[next] == 0 && seen.values[next] == 0)
+					{
+						seen.values[next] = 1;
+						open.push_back(next);
+					}
+				});
+			}
+			if (piece.size() >= static_cast<size_t>(smallestPiece))
+			{
+				for (const auto corner : piece)
+				{
+					counted.values[corner] = 1;
+				}
+			}
+		}
+	}
+
+	// The coast corners, and the coast corners next to a pond. Each coast corner is 10 m of coast, and each corner is
+	// 100 m2 of land.
+	Grid<uint8_t> coast(side, 0);
+	Grid<uint8_t> pondShore(side, 0);
+	size_t land = 0;
+	size_t coastCorners = 0;
+	for (size_t i = 0; i < count; ++i)
+	{
+		if (counted.values[i] == 0)
+		{
+			continue;
+		}
+		++land;
+		bool shore = false;
+		axesOf(i, [&](size_t next) { shore = shore || wet.values[next] != 0; });
+		coast.values[i] = shore ? 1 : 0;
+		coastCorners += shore ? 1 : 0;
+	}
+	constexpr float k_KmOfCorner = 0.01f;
+	constexpr float k_Km2OfCorner = 0.0001f;
+	const auto kmPerKm2 = [](size_t coastCount, size_t landCount) {
+		return landCount == 0 ? 0.0f
+		                      : static_cast<float>(coastCount) * k_KmOfCorner / (static_cast<float>(landCount) * k_Km2OfCorner);
+	};
+	DugPonds dug {.count = 0, .corners = 0, .kmPerKm2 = kmPerKm2(coastCorners, land)};
+	if (land == 0 || dug.kmPerKm2 >= wanted)
+	{
+		return dug;
+	}
+
+	// The limits come from the land before the ponds
+	const float mostPonds = settings.mostPerKm2 * static_cast<float>(land) * k_Km2OfCorner;
+	const float mostWater = settings.mostWater * static_cast<float>(land);
+	const auto distance = climate::DistanceToWater(wet);
+	const auto usable = [&](size_t i) {
+		return counted.values[i] != 0 && (i >= keep.size() || keep[i] == 0) && heights.values[i] <= settings.highestGround &&
+		       distance.values[i] <= settings.farthestWater;
+	};
+	// A pond corner has no water of a different body on its sides and its diagonals
+	Grid<uint8_t> pond(side, 0);
+	const auto apart = [&](size_t index) {
+		const int x = wet.XOf(index);
+		const int z = wet.ZOf(index);
+		return std::ranges::none_of(k_Neighbours, [&](const auto& step) {
+			const int nx = x + step.dx;
+			const int nz = z + step.dz;
+			return wet.Contains(nx, nz) && wet.At(nx, nz) != 0 && pond.At(nx, nz) == 0;
+		});
+	};
+	std::vector<uint32_t> places;
+	for (size_t i = 0; i < count; ++i)
+	{
+		if (usable(i))
+		{
+			places.push_back(static_cast<uint32_t>(i));
+		}
+	}
+
+	Random random(StageSeed(seed, Stage::SeaPonds));
+	Grid<uint8_t> touched(side, 0);
+	std::vector<size_t> corners;
+	std::vector<size_t> edge;
+	std::vector<size_t> shoreNow;
+	std::vector<size_t> outside;
+	size_t pondShoreCorners = 0;
+	while (!places.empty() && dug.kmPerKm2 < wanted && static_cast<float>(dug.count + 1) <= mostPonds)
+	{
+		const auto pick = random.NextBelow(static_cast<uint32_t>(places.size()));
+		const size_t first = places[pick];
+		places[pick] = places.back();
+		places.pop_back();
+		if (wet.values[first] != 0 || !apart(first))
+		{
+			continue;
+		}
+		const auto size =
+		    static_cast<size_t>(k_StoryPondCorners[random.NextBelow(static_cast<uint32_t>(k_StoryPondCorners.size()))]);
+
+		// The pond grows from its first corner. Each step adds a random free corner on a side of the pond, until the pond
+		// has its size or no corner is free.
+		corners.assign(1, first);
+		pond.values[first] = 1;
+		edge.clear();
+		axesOf(first, [&edge](size_t next) { edge.push_back(next); });
+		while (corners.size() < size && !edge.empty())
+		{
+			const auto next = random.NextBelow(static_cast<uint32_t>(edge.size()));
+			const size_t here = edge[next];
+			edge[next] = edge.back();
+			edge.pop_back();
+			if (pond.values[here] != 0 || wet.values[here] != 0 || !usable(here) || !apart(here))
+			{
+				continue;
+			}
+			pond.values[here] = 1;
+			corners.push_back(here);
+			axesOf(here, [&edge](size_t after) { edge.push_back(after); });
+		}
+
+		// The dry corners that the pond closes become part of the pond, so that the pond holds no island
+		int lowX = side;
+		int highX = -1;
+		int lowZ = side;
+		int highZ = -1;
+		for (const auto corner : corners)
+		{
+			lowX = std::min(lowX, wet.XOf(corner) - 1);
+			highX = std::max(highX, wet.XOf(corner) + 1);
+			lowZ = std::min(lowZ, wet.ZOf(corner) - 1);
+			highZ = std::max(highZ, wet.ZOf(corner) + 1);
+		}
+		lowX = std::max(lowX, 0);
+		lowZ = std::max(lowZ, 0);
+		highX = std::min(highX, side - 1);
+		highZ = std::min(highZ, side - 1);
+		const auto inBox = [&](size_t index) {
+			const int x = wet.XOf(index);
+			const int z = wet.ZOf(index);
+			return x >= lowX && x <= highX && z >= lowZ && z <= highZ;
+		};
+		outside.clear();
+		for (int x = lowX; x <= highX; ++x)
+		{
+			for (int z = lowZ; z <= highZ; ++z)
+			{
+				const size_t index = wet.Index(x, z);
+				const bool border = x == lowX || x == highX || z == lowZ || z == highZ;
+				if (border && pond.values[index] == 0 && touched.values[index] == 0)
+				{
+					touched.values[index] = 1;
+					outside.push_back(index);
+				}
+			}
+		}
+		for (size_t i = 0; i < outside.size(); ++i)
+		{
+			axesOf(outside[i], [&](size_t next) {
+				if (inBox(next) && pond.values[next] == 0 && touched.values[next] == 0)
+				{
+					touched.values[next] = 1;
+					outside.push_back(next);
+				}
+			});
+		}
+		for (int x = lowX; x <= highX; ++x)
+		{
+			for (int z = lowZ; z <= highZ; ++z)
+			{
+				const size_t index = wet.Index(x, z);
+				if (pond.values[index] == 0 && touched.values[index] == 0)
+				{
+					pond.values[index] = 1;
+					corners.push_back(index);
+				}
+			}
+		}
+		for (const auto index : outside)
+		{
+			touched.values[index] = 0;
+		}
+
+		// The counts after the pond. The corners of the pond are no longer land or coast, and the dry corners on its
+		// sides become coast.
+		size_t lostLand = 0;
+		size_t lostCoast = 0;
+		size_t lostShore = 0;
+		for (const auto corner : corners)
+		{
+			lostLand += counted.values[corner];
+			lostCoast += coast.values[corner];
+			lostShore += pondShore.values[corner];
+		}
+		shoreNow.clear();
+		size_t newCoast = 0;
+		size_t newShore = 0;
+		for (const auto corner : corners)
+		{
+			axesOf(corner, [&](size_t next) {
+				if (pond.values[next] == 0 && wet.values[next] == 0 && counted.values[next] != 0 && touched.values[next] == 0)
+				{
+					touched.values[next] = 1;
+					shoreNow.push_back(next);
+					newCoast += coast.values[next] == 0 ? 1 : 0;
+					newShore += pondShore.values[next] == 0 ? 1 : 0;
+				}
+			});
+		}
+		for (const auto index : shoreNow)
+		{
+			touched.values[index] = 0;
+		}
+		const size_t coastAfter = coastCorners - lostCoast + newCoast;
+		const size_t shoreAfter = pondShoreCorners - lostShore + newShore;
+		const bool tooMuchWater = static_cast<float>(dug.corners + lostLand) > mostWater;
+		const bool tooMuchShore = static_cast<float>(shoreAfter) > settings.mostCoast * static_cast<float>(coastAfter);
+		if (tooMuchWater || tooMuchShore)
+		{
+			for (const auto corner : corners)
+			{
+				pond.values[corner] = 0;
+			}
+			break;
+		}
+
+		for (const auto corner : corners)
+		{
+			heights.values[corner] = std::min(heights.values[corner], settings.bed);
+			wet.values[corner] = 1;
+			coast.values[corner] = 0;
+			pondShore.values[corner] = 0;
+			pond.values[corner] = 0;
+		}
+		for (const auto index : shoreNow)
+		{
+			coast.values[index] = 1;
+			pondShore.values[index] = 1;
+		}
+		land -= lostLand;
+		coastCorners = coastAfter;
+		pondShoreCorners = shoreAfter;
+		++dug.count;
+		dug.corners += lostLand;
+		dug.kmPerKm2 = kmPerKm2(coastCorners, land);
+	}
+	return dug;
 }
 
 void terrain::ErodeHydraulic(Grid<float>& heights, uint64_t seed, const HydraulicSettings& settings)

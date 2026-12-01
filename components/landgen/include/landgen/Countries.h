@@ -88,10 +88,11 @@ struct Recipe
 [[nodiscard]] lnd::LNDCountry MakeCountry(const Recipe& recipe, std::span<const Surface> materials);
 
 /// The coefficient of the upper material at an altitude inside a blend that starts at start and is length altitudes
-/// long: from about 1/length at the start to 255 at the end, rounded to the nearest, half up
+/// long: from about 1/length at the start to 255 at the end. As in each blend of the original lands, the coefficient
+/// rounds up to the next whole number.
 [[nodiscard]] constexpr uint32_t BlendCoefficient(int altitude, int start, int length)
 {
-	return static_cast<uint32_t>(((((altitude - start) + 1) * 510) + length) / (2 * length));
+	return static_cast<uint32_t>(((((altitude - start) + 1) * 255) + length - 1) / length);
 }
 
 /// The surfaces that the countries of all the biomes, the paths and the cursed places use, in the order of the surfaces
