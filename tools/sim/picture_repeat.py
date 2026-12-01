@@ -16,7 +16,11 @@ one after the other, in the background. The check compares each picture with the
     python tools/sim/picture_repeat.py --exe <openblack.exe> --out <folder> --frames 300,600 \
         -- --scenario multiplayer.gods_ring_map --scenario-hide-window
 
-Exit code 0: all pictures are the same; 1: a picture is not the same or is missing.
+A run whose window became an icon is not a fair run: while the window is an icon, the loading screen draws nothing, and
+when the window shows again the land paints all of its blocks again. Thus the check plays such a run again, up to
+ICON_TRIES times in all, and reports it.
+
+Exit code 0: all pictures are the same; 1: a picture is not the same or is missing, or a window stayed an icon.
 """
 
 import argparse
@@ -26,6 +30,12 @@ import sys
 
 # The frames that a game plays after the frame of its picture, so that the renderer writes the file before the end
 FRAMES_AFTER_PICTURE = 30
+
+# How many times in all a run plays while its window becomes an icon
+ICON_TRIES = 3
+
+# The lines that the game logs when its window is an icon (see windowing::IconFollower and the load's first frame)
+ICON_LINES = ("The window became an icon", "because the window is an icon")
 
 
 def parse_frames(text):
@@ -41,6 +51,14 @@ def game_arguments(options, frame, picture, log, profile):
     return [options.exe, "-g", options.game_path, "--seed", str(options.seed), "--sim-frame-ms", str(options.frame_ms),
             "--background", "--skip-logos", "--screenshot-frame", str(frame), "--screenshot-path", picture,
             "-n", str(frame + FRAMES_AFTER_PICTURE), "--profile-folder", profile, "-l", log] + list(options.extra)
+
+
+def window_was_icon(log):
+    """True when the log of a run says that its window was an icon in the run"""
+    if not os.path.isfile(log):
+        return False
+    with open(log, encoding="utf-8", errors="replace") as file:
+        return any(line in text for text in file for line in ICON_LINES)
 
 
 def compare(first, other):
@@ -87,10 +105,22 @@ def main(argv=None):
             name = os.path.join(options.out, f"frame{frame}-run{run}")
             os.makedirs(name + ".profile", exist_ok=True)
             picture = name + ".png"
-            arguments = game_arguments(options, frame, picture, name + ".log", name + ".profile")
-            code = subprocess.call(arguments, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL)
-            print(f"frame {frame} run {run}: exit {code}", flush=True)
+            log = name + ".log"
+            arguments = game_arguments(options, frame, picture, log, name + ".profile")
+            for _ in range(ICON_TRIES):
+                # The game adds to a log that is there, thus each try starts with no log and no picture
+                for old in (log, picture):
+                    if os.path.isfile(old):
+                        os.remove(old)
+                code = subprocess.call(arguments, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL)
+                icon = window_was_icon(log)
+                print(f"frame {frame} run {run}: exit {code}" + (", the window was an icon" if icon else ""), flush=True)
+                if not icon:
+                    break
+            if icon:
+                print(f"frame {frame} run {run}: the window was an icon in each of {ICON_TRIES} tries", flush=True)
+                all_same = False
             pictures.append(picture)
         for run, picture in enumerate(pictures[1:], start=2):
             verdict = compare(pictures[0], picture)
