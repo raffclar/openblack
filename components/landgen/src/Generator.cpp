@@ -1572,10 +1572,14 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	const auto water = Mask(
 	    side, [&](size_t i) { return seaNow.values[i] != 0 || riverCorners.values[i] != 0 || lakeLevels.values[i] >= 0.0f; });
 	const auto temperature = climate::Temperature(heights, seed, climateSettings, &cache.climate);
-	// The height units that the game draws, which the rules of the trees use. The mountains and the cold of the biomes
-	// come from them, so that the alpine and nordic stands start on ground where their kinds of tree grow.
+	// The height units that the game draws, which the rules of the trees use. The mountains of the biomes come from them,
+	// so that the alpine stands start on ground where their kinds of tree grow.
 	const auto drawnUnits = MakeDrawnUnits(heights, land.heightCurve);
 	const auto drawnTemperature = climate::Temperature(drawnUnits, seed, climateSettings, &cache.climate);
+	// The cold of the biomes is the mean cold of the land in the cold zone round each corner. Thus the cold ground goes
+	// from the cold mountains down to the water, as in the cold zones of the lands of the story.
+	const auto landNow = Mask(side, [&seaNow](size_t i) { return seaNow.values[i] == 0; });
+	const auto coldTemperature = biomes::LandMean(drawnTemperature, landNow, settings.thresholds.coldZoneReach);
 	const auto moisture = climate::Moisture(heights, water, seed, climateSettings, &cache.climate);
 	const auto seaDistance = climate::DistanceToWater(seaNow);
 	const auto slopes = terrain::Slopes(heights);
@@ -1609,7 +1613,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			    .altitude = static_cast<float>(altitudes.values[index]),
 			    .drawnAltitude = drawnUnits.values[index],
 			    .temperature = temperature.values[index],
-			    .drawnTemperature = drawnTemperature.values[index],
+			    .coldTemperature = coldTemperature.values[index],
 			    .moisture = moisture.values[index],
 			    .slope = slopes.values[index],
 			    .seaDistance = seaDistance.values[index],
@@ -1628,7 +1632,9 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	                    land.highLakes, settings.thresholds);
 	for (size_t i = 0; i < biomes.values.size(); ++i)
 	{
-		if (lakeShores.shore.values[i] == lakeshore::Shore::Beach && lakeShores.distance.values[i] < seaDistance.values[i])
+		// A shore in a cold zone keeps its cold ground. On the lands of the story, ice covers most shores of a cold zone.
+		if (lakeShores.shore.values[i] == lakeshore::Shore::Beach && lakeShores.distance.values[i] < seaDistance.values[i] &&
+		    biomes.values[i] != Biome::NordicWastes)
 		{
 			biomes.values[i] = Biome::Beach;
 		}

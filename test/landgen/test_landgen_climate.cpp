@@ -8,6 +8,7 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdlib>
 
 #include <algorithm>
 #include <array>
@@ -45,7 +46,7 @@ biomes::Conditions Temperate()
 	return {.altitude = 40.0f,
 	        .drawnAltitude = 40.0f,
 	        .temperature = 0.5f,
-	        .drawnTemperature = 0.5f,
+	        .coldTemperature = 0.5f,
 	        .moisture = 0.4f,
 	        .slope = 2.0f,
 	        .seaDistance = 50.0f,
@@ -131,7 +132,7 @@ TEST(LandgenBiomes, EachRuleGivesItsBiome)
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Alpine);
 	c = Temperate();
 	c.temperature = 0.1f;
-	c.drawnTemperature = 0.1f;
+	c.coldTemperature = 0.1f;
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::NordicWastes);
 	c = Temperate();
 	c.altitude = 8.0f;
@@ -169,15 +170,52 @@ TEST(LandgenBiomes, TheMountainsAndTheColdComeFromTheDrawnHeight)
 	c.altitude = 200.0f;
 	c.drawnAltitude = 100.0f;
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Grassland);
-	// The cold of the drawn height makes the nordic wastes, not the temperature of the altitude byte
+	// The cold of the cold zone makes the nordic wastes, not the temperature of the altitude byte
 	c = Temperate();
 	c.temperature = 0.5f;
-	c.drawnTemperature = 0.1f;
+	c.coldTemperature = 0.1f;
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::NordicWastes);
 	c = Temperate();
 	c.temperature = 0.1f;
-	c.drawnTemperature = 0.5f;
+	c.coldTemperature = 0.5f;
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Grassland);
+}
+
+TEST(LandgenBiomes, TheColdZoneIsTheMeanOfTheLandInTheSquare)
+{
+	// Land of 1.0 in the first column, land of 0.0 in the second column, and the sea of 9.0 in the third column
+	const auto values = MakeGrid<float>(3, [](int x, int) { return x == 2 ? 9.0f : static_cast<float>(1 - x); });
+	const auto land = MakeGrid<uint8_t>(3, [](int x, int) { return static_cast<uint8_t>(x < 2 ? 1 : 0); });
+	const auto mean = biomes::LandMean(values, land, 1);
+	// The sea is not in the mean
+	EXPECT_FLOAT_EQ(mean.At(1, 1), 0.5f);
+	EXPECT_FLOAT_EQ(mean.At(2, 0), 0.0f);
+	// The square stops at the edge of the map
+	EXPECT_FLOAT_EQ(mean.At(0, 0), 0.5f);
+	// A reach of 0 keeps the value of each land corner
+	const auto own = biomes::LandMean(values, land, 0);
+	EXPECT_FLOAT_EQ(own.At(0, 2), 1.0f);
+	EXPECT_FLOAT_EQ(own.At(1, 0), 0.0f);
+	// A corner with no land in its square keeps its own value
+	EXPECT_FLOAT_EQ(own.At(2, 1), 9.0f);
+}
+
+TEST(LandgenBiomes, TheLowGroundAtTheFootOfColdMountainsIsCold)
+{
+	// A cold mountain in the middle and warm low ground round it, all in one cold zone
+	const auto drawn = MakeGrid<float>(21, [](int x, int z) { return std::abs(x - 10) + std::abs(z - 10) < 4 ? 0.0f : 0.25f; });
+	const Grid<uint8_t> land(21, 1);
+	biomes::Thresholds thresholds;
+	thresholds.coldZoneReach = 10;
+	const auto cold = biomes::LandMean(drawn, land, thresholds.coldZoneReach);
+	auto c = Temperate();
+	c.altitude = 6.0f;
+	c.drawnAltitude = 6.0f;
+	c.coldTemperature = cold.At(10, 3);
+	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::NordicWastes);
+	// With no cold zone, the same low ground is warm
+	c.coldTemperature = drawn.At(10, 3);
+	EXPECT_NE(biomes::Classify(c, thresholds), Biome::NordicWastes);
 }
 
 TEST(LandgenBiomes, SmoothRemovesASingleCornerButKeepsTheSeaAndTheMountains)
