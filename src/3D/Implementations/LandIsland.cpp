@@ -20,6 +20,7 @@
 #include <numeric>
 #include <span>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -288,6 +289,14 @@ void LandIsland::Build(const LandData& data)
 	_landBlocks.resize(lndBlocks.size());
 	// A page of a quarter of a million indices holds about two hundred triangle sets
 	constexpr uint32_t k_TrianglePageIndices = 1u << 18;
+	// The pages of a land stay far below the limit of 4096 shared index buffers of the graphics library, which all of the
+	// game uses. A land has at most 1024 blocks, each block has at most k_TriangleSets sets, and a set has at most two
+	// triangles for each of the 16 by 16 cells of the block. Thus a land has at most 576 pages, also a generated land.
+	// The pages are a part of the island, thus the old land releases its pages before the next land draws.
+	constexpr size_t k_MostSetIndices = (land_detail::k_CornersPerSide - 1) * (land_detail::k_CornersPerSide - 1) * 2 * 3;
+	constexpr size_t k_MostIndices =
+	    std::tuple_size_v<decltype(_blockIndexLookup)> * LandBlock::k_TriangleSets * k_MostSetIndices;
+	static_assert((k_MostIndices + k_TrianglePageIndices - 1) / k_TrianglePageIndices <= 576);
 	_blockTriangles = std::make_unique<SharedIndexLists<graphics::IndexBuffer>>(k_TrianglePageIndices);
 	constexpr size_t k_FieldCorners = static_cast<size_t>(k_MapCornersPerSide) * k_MapCornersPerSide;
 	SetHeightField(data.heightCurve, data.heightUnits.size() == k_FieldCorners ? data.heightUnits : std::vector<uint16_t> {});
