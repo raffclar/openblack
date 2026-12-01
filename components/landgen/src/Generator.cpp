@@ -151,6 +151,37 @@ Grid<uint8_t> StartGroundMask(int side, std::span<const players::Start> starts, 
 	return CircleMask(side, circles);
 }
 
+/// True when the town of each player has all the houses, workshops, graveyards and fields of its skirmish town. The
+/// skirmish town is the town of the same player on the skirmish land with the same count of players.
+[[nodiscard]] bool TownsAreComplete(const GeneratedLand& land)
+{
+	const size_t players = 1 + land.otherPlayers.size();
+	for (size_t player = 0; player < players; ++player)
+	{
+		const auto& town = (player == 0 ? land.settlement : land.otherPlayers[player - 1]).town;
+		const auto skirmish = settlement::SkirmishTown(players, player);
+		const auto countOf = [&town](auto&& predicate) {
+			return static_cast<size_t>(std::ranges::count_if(town.buildings, predicate));
+		};
+		const auto isHouse = [](const settlement::Placed& placed) {
+			return std::ranges::find(settlement::k_AllHouses, placed.building) != settlement::k_AllHouses.end();
+		};
+		const size_t houses = countOf([&](const settlement::Placed& placed) { return isHouse(placed) && !placed.planned; });
+		const size_t planned = countOf([&](const settlement::Placed& placed) { return isHouse(placed) && placed.planned; });
+		const size_t workshops =
+		    countOf([](const settlement::Placed& placed) { return placed.building == settlement::Building::Workshop; });
+		const size_t graveyards =
+		    countOf([](const settlement::Placed& placed) { return placed.building == settlement::Building::Graveyard; });
+		if (houses != skirmish.houses.size() || planned != skirmish.plannedHouses.size() ||
+		    workshops != (skirmish.workshopWood.has_value() ? 1U : 0U) ||
+		    graveyards != (skirmish.graveyard.has_value() ? 1U : 0U) || town.fields.size() != skirmish.fields)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 /// True when the paths of a land join the temple and the town of each player, also through the neutral towns. The paths
 /// join the places in the order that FinishLand gives them: the temple and the town of player one, the neutral towns,
 /// and then the town and the temple of each other player.
@@ -2776,11 +2807,14 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 
 	// The stages after the search change the ground of the starts a little. Thus the generator makes the rest of the land
 	// for each of the best arrangements. It keeps the land with the most starts, then a land where a path can join each
-	// start, then the land whose fairness at the end is farthest inside the ranges.
+	// start, then a land where each town of a player is complete, then the land whose fairness at the end is farthest
+	// inside the ranges. A town is not complete when the stages after the search took the ground of some of its
+	// buildings or fields. Each player town of the skirmish lands is complete.
 	std::optional<GeneratedLand> kept;
 	std::vector<players::Start> keptTowns;
 	size_t keptStarts = 0;
 	bool keptJoined = false;
+	bool keptComplete = false;
 	float keptOff = 0.0f;
 	float keptMargin = 0.0f;
 	double otherTries = 0.0;
@@ -2816,13 +2850,14 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		// The generator keeps a try where the paths do not join the starts only when no other try is joined. The paths of
 		// the finished land decide, because the stages after the search can still cut a start off the land.
 		const bool isJoined = PathsJoinThePlayers(finished);
+		const bool isComplete = TownsAreComplete(finished);
 		const auto grounds = FinalGrounds(finished, settings.players);
 		const float off = players::DistanceToRanges(grounds, settings.players);
 		const float margin = off == 0.0f ? players::MarginInRanges(grounds, settings.players) : 0.0f;
 		const double milliseconds =
 		    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
-		if (!kept.has_value() ||
-		    std::tuple {starts.size(), isJoined, -off, margin} > std::tuple {keptStarts, keptJoined, -keptOff, keptMargin})
+		if (!kept.has_value() || std::tuple {starts.size(), isJoined, isComplete, -off, margin} >
+		                             std::tuple {keptStarts, keptJoined, keptComplete, -keptOff, keptMargin})
 		{
 			otherTries += kept.has_value() ? keptMilliseconds : 0.0;
 			kept = std::move(finished);
@@ -2830,6 +2865,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			keptMilliseconds = milliseconds;
 			keptStarts = starts.size();
 			keptJoined = isJoined;
+			keptComplete = isComplete;
 			keptOff = off;
 			keptMargin = margin;
 		}
@@ -2840,10 +2876,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	};
 	for (const auto& arrangement : arrangements)
 	{
-		// The first tries always run. The later tries run only while no land has all the starts, joined and inside the
-		// ranges.
-		if (tried.size() == mostTries ||
-		    (tried.size() >= tries && kept.has_value() && keptStarts == playerCount && keptJoined && keptOff == 0.0f))
+		// The first tries always run. The later tries run only while no land has all the starts, joined, with complete
+		// towns and inside the ranges.
+		if (tried.size() == mostTries || (tried.size() >= tries && kept.has_value() && keptStarts == playerCount &&
+		                                  keptJoined && keptComplete && keptOff == 0.0f))
 		{
 			break;
 		}
@@ -2902,10 +2938,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		offer(starts, towns, std::move(tryLand), std::move(tryHeights), tryClock, "start second search", tryBegin);
 	}
 	// The stages after the search can move the fairness of a land out of the ranges, also when the search found it inside.
-	// Then the generator moves one start to the place that the finished land shows as the fairest, and makes the rest of
-	// the land again. It keeps the better land.
-	for (uint32_t move = 0;
-	     move < settings.players.mostMoves && kept.has_value() && keptStarts == playerCount && keptJoined && keptOff > 0.0f;
+	// They can also take the ground of a town. Then the generator moves one start to the place that the finished land
+	// shows as the fairest, and makes the rest of the land again. It keeps the better land.
+	for (uint32_t move = 0; move < settings.players.mostMoves && kept.has_value() && keptStarts == playerCount && keptJoined &&
+	                        (keptOff > 0.0f || !keptComplete);
 	     ++move)
 	{
 		std::vector<players::Start> current {{.x = kept->start.x, .z = kept->start.z}};
@@ -2918,9 +2954,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		    heights, templeSea, riverDistance, current, townOffsets, startGround(heights, &firstParts, nullptr, nullptr),
 		    {.water = finalView.water, .rises = finalView.rises, .lakes = finalView.lakes}, settings.players, k_MovesToCompare,
 		    keptTowns);
-		// The best move that the generator did not try, when the finished land shows that it is fairer
+		// The best move that the generator did not try, when the finished land shows that it is fairer. When a town of the
+		// kept land is not complete, a move that is as fair can also give a better land.
 		const auto next = std::ranges::find_if(moves, [&](const players::Arrangement& candidate) {
-			return candidate.inReach && candidate.off < keptOff &&
+			return candidate.inReach && (candidate.off < keptOff || (!keptComplete && candidate.off <= keptOff)) &&
 			       std::ranges::none_of(tried, [&](const auto& other) { return sameStarts(candidate.starts, other); });
 		});
 		if (next == moves.end())
