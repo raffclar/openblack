@@ -49,8 +49,8 @@ struct Ground
 	/// The place of the temple of each player from the middle of its start, in corners, player one first. The test of
 	/// the distance to the sea uses the place of the temple of the player. Without the places, the test uses the middle.
 	std::span<const Start> templeOffsets {};
-	/// The part of the land of each corner, as `paths::Parts` gives it. A start is on the part of the start of player
-	/// one, so that a path can join the two starts. Without the parts, a start can be on any part.
+	/// The part of the land of each corner, as `paths::Parts` gives it. A start and its town are on the part of the start
+	/// of player one, so that a path can join them. Without the parts, a start and its town can be on any part.
 	const Grid<uint32_t>* parts {nullptr};
 	/// The corners under a lake or on its shore. A lake corner is not dry land in the ground of a start. Without the
 	/// lakes, all ground above the sea is dry land.
@@ -71,7 +71,10 @@ struct Ground
 	std::function<bool(int x, int z, size_t player)> templeSea {};
 	/// The places that the town of a player can take from the middle of its start, in corners, and the test of the ground
 	/// at a place. With the places and the test, a start needs one place that passes the test. The test gets the place of
-	/// the town in corners and the altitude of the flat ground of the start.
+	/// the town in corners and the altitude of the flat ground of the start. The town of a start takes the first place,
+	/// from the first place of the player round the list, that passes the test, keeps settings.nearestRival from the
+	/// other towns and is on the part of player one. Without the test, each place passes it. The places go round the start
+	/// in the order that the plan of the start uses.
 	std::span<const Start> townPlaces {};
 	const std::function<bool(Start, float)>* townFits {nullptr};
 };
@@ -226,6 +229,9 @@ struct Arrangement
 	float margin;
 	/// The sum of the costs of the starts of players two and up
 	float cost;
+	/// The place of the town of each start in corners, as the search chose it. The test of the paths, the flat ground of
+	/// the towns and the plan of each start use these places.
+	std::vector<Start> towns {};
 };
 
 /// The best arrangements of the starts of all players, at most `most` of them, the best first. `firsts` gives the places
@@ -260,11 +266,13 @@ struct FinishedGround
 /// is the order of FindArrangements, and then the arrangement with the shortest move comes first. The ground of each
 /// start comes from the finished land, because the stages after the search change the ground near the starts. The ground
 /// of a new place counts its flat start circle. A new place obeys the rules of a start of FindArrangements, and the town
-/// of each start stays at least settings.nearestRival from each other town.
+/// of each start stays at least settings.nearestRival from each other town. `towns` gives the town of each start in
+/// corners. Without it, the town of each start is at its first place from `townOffsets`.
 [[nodiscard]] std::vector<Arrangement> MovesOfOneStart(const Grid<float>& heights, const Grid<float>& seaDistance,
                                                        const Grid<float>& riverDistance, std::span<const Start> starts,
                                                        std::span<const Start> townOffsets, const Ground& ground,
-                                                       const FinishedGround& finished, const Settings& settings, size_t most);
+                                                       const FinishedGround& finished, const Settings& settings, size_t most,
+                                                       std::span<const Start> towns = {});
 
 /// Moves the best arrangement to the front of `arrangements` and gives true when `joined` is true for it. The best
 /// arrangement gives more starts, then a path joins each start, then it keeps the towns in reach, then it is fairer.

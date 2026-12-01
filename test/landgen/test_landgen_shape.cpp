@@ -1039,6 +1039,12 @@ TEST(LandgenTerrain, TerraceFillsTheHollowsOfItsFloor)
 
 namespace
 {
+/// The flat strip ends four corners from the water on all the coast
+constexpr std::array k_FourCornerStrip {
+    terrain::StripEdge {.distance = 4.0f, .share = 1.0f},
+    terrain::StripEdge {.distance = 4.0f, .share = 0.0f},
+};
+
 /// Shore settings with one kind of coast everywhere. The noise is always between -5 and 5.
 terrain::ShelfSettings OneCoast(bool beach, bool cliff)
 {
@@ -1053,6 +1059,7 @@ terrain::ShelfSettings OneCoast(bool beach, bool cliff)
 	    .duneRise = 4.0f,
 	    .bankLow = 10.0f,
 	    .bankHigh = 10.0f,
+	    .stripEdges = k_FourCornerStrip,
 	    .cliffRise = 28.0f,
 	    .cliffTopLow = 60.0f,
 	    .cliffTopHigh = 60.0f,
@@ -1088,6 +1095,76 @@ TEST(LandgenTerrain, ShoreShelfMakesTheShoreStepsAndABank)
 	EXPECT_EQ(widths.At(10, k_Z), 4.0f);
 	// Ground lower than the bank does not change
 	EXPECT_EQ(heights.At(10, 10), 4.0f);
+}
+
+TEST(LandgenTerrain, TheStripEdgeFollowsTheSpreadOfTheLandsOfTheStory)
+{
+	const auto& edges = terrain::k_StripEdges;
+	// All the coast has the steps of the first three rings, and no strip goes farther than the last edge
+	EXPECT_EQ(terrain::StripEdgeAt(edges, 1.0f), edges.front().distance);
+	EXPECT_EQ(terrain::StripEdgeAt(edges, 0.0f), edges.back().distance);
+	// On 61.8% of the coast the strip goes four corners from the water or farther
+	EXPECT_NEAR(terrain::StripEdgeAt(edges, 0.618f), 4.0f, 1e-4f);
+	// Between two edges the distance is along the line between them
+	const float part = (0.618f - 0.5f) / (0.618f - 0.331f);
+	EXPECT_NEAR(terrain::StripEdgeAt(edges, 0.5f), 4.123f + ((4.472f - 4.123f) * part), 1e-4f);
+	// A smaller part of the coast has a strip that goes farther
+	float before = terrain::StripEdgeAt(edges, 1.0f);
+	for (int i = 99; i >= 0; --i)
+	{
+		const float edge = terrain::StripEdgeAt(edges, static_cast<float>(i) / 100.0f);
+		EXPECT_GE(edge, before) << i;
+		before = edge;
+	}
+	// With no edges, the strip ends at the last shore step
+	EXPECT_EQ(terrain::StripEdgeAt({}, 0.5f), static_cast<float>(terrain::k_ShoreSteps.size()));
+}
+
+TEST(LandgenTerrain, ShoreShelfKeepsTheDiagonalCornerOfTheThirdRingOnTheStrip)
+{
+	// The sea fills the square under x = 10 and z = 10, and the land is at 100
+	auto heights = MakeGrid(30, [](int x, int z) { return x < 10 && z < 10 ? 0.0f : 100.0f; });
+	static_cast<void>(terrain::ShoreShelf(heights, nullptr, 1, OneCoast(false, false)));
+	// Three corners from the water along the two axes is 4.24 corners away, but the corner is in ring 3
+	EXPECT_NEAR(heights.At(12, 12), 4.0f, 1e-4f);
+	// The next corner along x is in ring 4 and farther than the edge, so the bank rises there
+	EXPECT_GT(heights.At(13, 12), 4.5f);
+}
+
+TEST(LandgenTerrain, ShoreShelfEndsTheStripAtADifferentDistanceAlongTheCoast)
+{
+	// The strip ends between four and eight corners from the water, and a wide strip is on a part of the coast
+	constexpr std::array k_Spread {
+	    terrain::StripEdge {.distance = 4.0f, .share = 1.0f},
+	    terrain::StripEdge {.distance = 8.0f, .share = 0.0f},
+	};
+	auto settings = OneCoast(false, false);
+	settings.stripEdges = k_Spread;
+	constexpr int k_Side = 100;
+	auto heights = MakeGrid(k_Side, [](int x, int) { return x < 2 ? 0.0f : 100.0f; });
+	static_cast<void>(terrain::ShoreShelf(heights, nullptr, 1, settings));
+	// Six corners from the water, the corners on the strip are at the fourth step, and the bank is higher
+	constexpr int k_X = 7;
+	int onStrip = 0;
+	for (int z = 0; z < k_Side; ++z)
+	{
+		const float height = heights.At(k_X, z);
+		if (std::abs(height - 4.0f) < 1e-4f)
+		{
+			++onStrip;
+		}
+		else
+		{
+			EXPECT_GT(height, 4.0f) << z;
+		}
+	}
+	EXPECT_GT(onStrip, 0);
+	EXPECT_LT(onStrip, k_Side);
+	// With this spread, the strip always goes four corners from the water
+	for (int z = 0; z < k_Side; ++z)
+	{
+		EXPECT_LE(heights.At(5, z), 4.0f + 1e-4f) << z;
+	}
 }
 
 TEST(LandgenTerrain, ShoreShelfMakesALongBeachWithDunesBehindIt)
