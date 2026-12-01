@@ -1420,9 +1420,12 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		}
 	}
 	// Each town is on the part of the land of the town of player one, so that the paths join all the towns. The lakes
-	// divide the land, as the sea does.
+	// divide the land, as the sea does. The water is the water that the paths see: the sea, the first shore step above
+	// it and the lakes. Thus a low neck of the coast that the paths do not cross also divides the land for the towns.
 	const Grid<uint8_t> noRiverBanks(side, 0);
-	const auto townWater = Mask(side, [&](size_t i) { return sea.values[i] != 0 || townLakes.values[i] != 0; });
+	const auto townSeaSteps = PathSea(townView);
+	const auto townWater =
+	    Mask(side, [&](size_t i) { return sea.values[i] != 0 || townSeaSteps.values[i] != 0 || townLakes.values[i] != 0; });
 	const auto townParts = paths::Parts(
 	    {.heights = townView, .curve = land.heightCurve, .water = townWater, .rivers = noRiverBanks}, settings.paths);
 	const auto sites = settlement::FindSites(townView, land.heightCurve, startSea, riverDistance, firstTowns, startAreas, seed,
