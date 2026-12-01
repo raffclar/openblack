@@ -149,7 +149,7 @@ The project also has:
 | `OPENBLACK_USE_VCPKG` | on with Visual Studio, else off (the vcpkg presets set it) | Get the dependencies with the vcpkg submodule. |
 | `OPENBLACK_DEVELOPER_TOOLS` | on | The debug windows, the editor, the inspector, the test scenarios and the debug keys. The shipping presets set it off. |
 | `OPENBLACK_INSPECTOR` | on, but off in Release, Android and web builds | The debug inspector: a local server (`--inspect-port`) that tools use to query and control the game. |
-| `OPENBLACK_SENTRY` | on, but off on Android and iOS | Send error and crash reports to Sentry. The game sends them only when the player turns on the option. `OPENBLACK_SENTRY_DSN` gives the DSN; keep it out of the repository. |
+| `OPENBLACK_SENTRY` | on, but off on Android and iOS | Send error and crash reports to Sentry. The game sends them only when the player turns on the option. `OPENBLACK_SENTRY_DSN` gives the DSN; keep it out of the repository. On the desktop and the server, the `SENTRY_DSN` environment variable comes first; its value `off` stops all the reports. |
 | `OPENBLACK_BINK_DECODER` | on | Play the Bink videos of the game. |
 | `OPENBLACK_WEB_DEBUG_INFO` | off | Web build: write the debug information to a separate file. |
 | `OPENBLACK_SANITIZE` | empty | Build with sanitizers, for example `address,undefined`. |
@@ -205,7 +205,7 @@ a browser with JSPI. For Safari, use version 27 or later. There is no build with
 * Configure and build the `emscripten-vcpkg` preset (or `emscripten-vcpkg-shipping` for players).
 * The page is in `web/page`. The player gives the game folder from the disk on the page; the build has no game data.
 * The game threads need the COOP and COEP headers. To test on your computer, serve the output folder with
-  `python web/scripts/serve.py <folder> <port>`, which sends them.
+  `python web/scripts/serve.py <folder> <port>`, which sends them and the other headers of the site.
 
 ## Game server
 
@@ -297,7 +297,10 @@ The hooks look for clang-format 17 in this order:
 3. The value `tools.clangFormat17Dir` in `.claude/openblack.local.json`.
 4. `clang-format-17` or `clang-format` on `PATH`.
 
-To get clang-format 17, run `python -m pip install --target <folder> clang-format==17.0.6`.
+To get clang-format 17, run `python -m pip install --target <folder> clang-format==17.0.6`. You can set the value to
+`<folder>` itself: the hooks then use `<folder>/clang_format/data/bin`, which holds the real 17.0.6 program. Do not
+use `<folder>/bin/clang-format` directly. It is a launcher that can start a different clang-format version that Python
+finds. The hooks never use a program that is not version 17.
 
 After the format check, `pre-commit` also runs clang-tidy 17 on the staged lines. A finding on a changed line stops the
 commit. A `NOLINT` needs a check name and a reason comment. The settings and the fix steps are in

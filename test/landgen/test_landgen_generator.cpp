@@ -631,6 +631,21 @@ TEST(LandgenFeatures, AHigherTreeDensityGivesMoreTreesOfTheSameKinds)
 	}
 }
 
+TEST(LandgenFeatures, StandsThatCanTouchGiveADenseLandMoreTrees)
+{
+	features::Settings apart;
+	apart.treeDensity = 16.0f;
+	apart.most = 1000000;
+	auto touching = apart;
+	touching.keepStandsApart = false;
+	std::vector<features::Feature> kept;
+	std::vector<features::Feature> more;
+	std::ranges::copy_if(PlaceOn(Biome::TemperateForest, 60.0f, 7, apart, 128), std::back_inserter(kept), IsTree);
+	std::ranges::copy_if(PlaceOn(Biome::TemperateForest, 60.0f, 7, touching, 128), std::back_inserter(more), IsTree);
+	ASSERT_GT(kept.size(), 1000u);
+	EXPECT_GT(more.size(), kept.size() + (kept.size() / 2));
+}
+
 TEST(LandgenFeatures, BigForestsStandApartAtTheEdgeOfTheWoods)
 {
 	const auto placed = PlaceOn(Biome::Grassland, 60.0f, 9, {}, 400);

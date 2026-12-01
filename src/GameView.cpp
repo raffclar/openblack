@@ -311,7 +311,14 @@ void Game::FollowWindowSize()
 		return;
 	}
 	const auto& window = Locator::windowing::value();
-	Locator::rendererInterface::value().FollowWindow(window.GetSize(), window.IsMinimised());
+	const bool icon = window.IsMinimised();
+	Locator::rendererInterface::value().FollowWindow(window.GetSize(), icon);
+	// A tool that compares the pictures of two runs finds a run whose window was an icon by this log line
+	if (const auto changed = _windowIcon.Follow(icon); changed.has_value())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The window {}",
+		                   *changed ? "became an icon" : "shows again after it was an icon");
+	}
 	const auto size = _windowSize.Follow(window.GetSize());
 	if (!size.has_value())
 	{

@@ -89,6 +89,12 @@ public:
 	/// Replaces a rectangle of the texels of one layer, in a texture made with no texels
 	virtual void UpdateTexture2D(TextureHandle texture, uint16_t layer, glm::u16vec2 origin, glm::u16vec2 size,
 	                             const DeviceMemory* texels) const = 0;
+	/// Whether UpdateTexture2DLayers is available. It is true only when the graphics API replaces many layers in one call.
+	[[nodiscard]] virtual bool UpdatesLayerRuns() const = 0;
+	/// Replaces all the texels of count layers from firstLayer in one call to the graphics API. The texels have the layers
+	/// one after the other. Use this function only when UpdatesLayerRuns is true.
+	virtual void UpdateTexture2DLayers(TextureHandle texture, uint16_t firstLayer, uint16_t count, glm::u16vec2 size,
+	                                   const DeviceMemory* texels) const = 0;
 	/// Asks for the texels of one layer of a texture. The texels are in the data after the frames that the graphics
 	/// library needs to read them.
 	virtual void ReadTexture(TextureHandle texture, uint16_t layer, void* texels) const = 0;

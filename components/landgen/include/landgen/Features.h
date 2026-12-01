@@ -140,6 +140,9 @@ struct Settings
 	/// How many more stands of trees the land has than the generator usually gives, for tests of the frame rate. At 1,
 	/// the land has the usual stands. The stands keep their kinds, sizes and spreads.
 	float treeDensity {1.0f};
+	/// No tree of a stand grows near a tree of another stand, so that each stand stays one group. A test of the frame
+	/// rate can set it to false, so that a land with many more stands gets all of them.
+	bool keepStandsApart {true};
 	/// The stands of a biome start more often on its ground where its kinds of tree can grow (under their tree line and
 	/// not too steep), so that the whole biome keeps the stands for each square kilometre that it gives
 	bool fillGrowableGround {true};

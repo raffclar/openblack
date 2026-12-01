@@ -73,3 +73,31 @@ TEST(SizeFollower, AWindowLargerThanATargetCanBeIsKeptToTheLargest)
 	SizeFollower follower(glm::u16vec2(800, 600));
 	EXPECT_EQ(follower.Follow({70000, 600}), glm::u16vec2(65535, 600));
 }
+
+TEST(IconFollower, AShownWindowGivesNoChange)
+{
+	openblack::windowing::IconFollower follower;
+	for (int frame = 0; frame < 3; ++frame)
+	{
+		EXPECT_FALSE(follower.Follow(false).has_value());
+	}
+}
+
+TEST(IconFollower, EachChangeIsGivenOnce)
+{
+	openblack::windowing::IconFollower follower;
+	EXPECT_EQ(follower.Follow(true), std::optional<bool>(true));
+	EXPECT_FALSE(follower.Follow(true).has_value());
+	EXPECT_EQ(follower.Follow(false), std::optional<bool>(false));
+	EXPECT_FALSE(follower.Follow(false).has_value());
+}
+
+TEST(IconFollower, AWindowThatStartsAsAnIconIsGivenAtTheFirstFrame)
+{
+	constexpr auto k_First = [] {
+		openblack::windowing::IconFollower follower;
+		return follower.Follow(true);
+	}();
+	static_assert(k_First == std::optional<bool>(true));
+	SUCCEED();
+}

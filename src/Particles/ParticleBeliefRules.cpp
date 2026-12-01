@@ -254,6 +254,7 @@ public:
 		const std::function<float(float, float)> random = [&effect](float min, float max) { return effect.Random(min, max); };
 		const auto beliefs = belief->OfPlayers();
 		const auto ranks = town_belief::Ranks(beliefs);
+		town_belief::Sway sway;
 		for (size_t a = 0; a < collection.atoms.size(); ++a)
 		{
 			prefetch::AtomsAhead(collection.atoms, a, 1, prefetch::Reach::Collections, prefetch::Fields::Stepped);
@@ -272,7 +273,7 @@ public:
 			                           .fightLength = data.b.z};
 			const auto player = static_cast<size_t>(atom->player);
 			const auto look =
-			    town_belief::Step(state, _params, beliefs[player], ranks[player], effect.GetDt(), distanceScale, random);
+			    town_belief::Step(state, _params, beliefs[player], ranks[player], effect.GetDt(), distanceScale, random, sway);
 			data.a = {state.around, state.tilt, state.sway, 0.0f};
 			data.b = {state.untilFight, state.intoFight, state.fightLength, 0.0f};
 			atom->position = base + look.offset;

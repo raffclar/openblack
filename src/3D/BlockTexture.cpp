@@ -333,3 +333,14 @@ void block_texture::BuildBlocks(size_t count, const CellsOfBlock& cellsOf, const
 	// Each lane paints whole blocks straight into their own memory, so the function copies nothing after
 	pool.ForEach(count, [&](size_t block, size_t /*lane*/) { BuildBlock(cellsOf(block), sources, into(block)); });
 }
+
+std::vector<block_texture::BlockRun> block_texture::RunsOf(size_t count, size_t blockBytes, size_t maxBytes)
+{
+	const size_t perRun = blockBytes == 0 ? count : std::max<size_t>(1, maxBytes / blockBytes);
+	std::vector<BlockRun> runs;
+	for (size_t first = 0; first < count; first += perRun)
+	{
+		runs.push_back({.first = first, .count = std::min(perRun, count - first)});
+	}
+	return runs;
+}

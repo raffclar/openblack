@@ -1358,6 +1358,8 @@ struct Planted
 	std::vector<Feature>& placed;
 	/// The distance in metres that keeps two woods apart
 	float woodReach;
+	/// Whether the trees of a stand keep the trees of the other stands away
+	bool keepStandsApart;
 };
 
 /// Whether a tree of the stand, with its middle at a place in metres, is in reach of a wood that is complete
@@ -1421,9 +1423,12 @@ std::vector<std::pair<float, float>> GrowStand(const Placement& placement, float
 		                  .size = now,
 		                  .maxSize = full});
 	}
-	for (const auto& [ownX, ownZ] : own)
+	if (planted.keepStandsApart)
 	{
-		stands.Add(ownX, ownZ);
+		for (const auto& [ownX, ownZ] : own)
+		{
+			stands.Add(ownX, ownZ);
+		}
 	}
 	return own;
 }
@@ -1473,10 +1478,13 @@ void GrowWood(const Placement& placement, const Planting& planting, uint32_t siz
 			}
 		}
 	}
-	// The wood is complete. The trees of the next woods keep away from it.
-	for (const auto& [woodX, woodZ] : wood)
+	// The wood is complete. The trees of the next woods keep away from it, unless the stands may touch.
+	if (planted.keepStandsApart)
 	{
-		planted.woods.Add(woodX, woodZ);
+		for (const auto& [woodX, woodZ] : wood)
+		{
+			planted.woods.Add(woodX, woodZ);
+		}
 	}
 }
 
@@ -1510,7 +1518,8 @@ void PlaceStands(const Placement& placement, uint64_t seed, const Settings& sett
 	                 .stands = stands,
 	                 .woods = woods,
 	                 .placed = placed,
-	                 .woodReach = std::max(k_WoodLink / std::sqrt(std::max(settings.treeDensity, 1.0f)), k_GroupLink)};
+	                 .woodReach = std::max(k_WoodLink / std::sqrt(std::max(settings.treeDensity, 1.0f)), k_GroupLink),
+	                 .keepStandsApart = settings.keepStandsApart};
 	for (int i = 0; i < points; ++i)
 	{
 		for (int j = 0; j < points; ++j)

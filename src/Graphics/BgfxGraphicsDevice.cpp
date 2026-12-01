@@ -124,6 +124,21 @@ void BgfxGraphicsDevice::UpdateTexture2D(TextureHandle texture, uint16_t layer, 
 	bgfx::updateTexture2D(toBgfx(texture), layer, 0, origin.x, origin.y, size.x, size.y, ToBgfx(texels));
 }
 
+bool BgfxGraphicsDevice::UpdatesLayerRuns() const
+{
+	// The OpenGL renderer gives all the layers of an update to one texSubImage3D call. The other renderers replace only
+	// the first layer when the update is to a texture array.
+	const auto type = bgfx::getRendererType();
+	return type == bgfx::RendererType::OpenGL || type == bgfx::RendererType::OpenGLES;
+}
+
+void BgfxGraphicsDevice::UpdateTexture2DLayers(TextureHandle texture, uint16_t firstLayer, uint16_t count, glm::u16vec2 size,
+                                               const DeviceMemory* texels) const
+{
+	// The OpenGL renderer reads the depth of a 3D update as the count of layers of a texture array
+	bgfx::updateTexture3D(toBgfx(texture), 0, 0, 0, firstLayer, size.x, size.y, count, ToBgfx(texels));
+}
+
 void BgfxGraphicsDevice::ReadTexture(TextureHandle texture, uint16_t layer, void* texels) const
 {
 	bgfx::TextureRegion region;

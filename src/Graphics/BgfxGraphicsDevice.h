@@ -32,6 +32,9 @@ public:
 	void ReadTexture(TextureHandle texture, uint16_t layer, void* texels) const override;
 	void UpdateTexture2D(TextureHandle texture, uint16_t layer, glm::u16vec2 origin, glm::u16vec2 size,
 	                     const DeviceMemory* texels) const override;
+	[[nodiscard]] bool UpdatesLayerRuns() const override;
+	void UpdateTexture2DLayers(TextureHandle texture, uint16_t firstLayer, uint16_t count, glm::u16vec2 size,
+	                           const DeviceMemory* texels) const override;
 	void SetName(TextureHandle texture, std::string_view name) const override;
 	void SetTexelsGivenAgain(TextureHandle texture) const override;
 	void Destroy(TextureHandle texture) const override;
