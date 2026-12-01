@@ -294,7 +294,7 @@ public:
 	                       particles::SpellSink& sink, bool synced) override;
 	bool ProcessForSpell(EffectId id, const particles::ProcessInfo& info, float seconds) override;
 	bool ProcessByFrame(EffectId id, float seconds) override;
-	void PrefetchSteps(std::span<const EffectId> effects, size_t firstLevel) const override;
+	void ProcessManyByFrame(std::span<const EffectId> effects, float seconds) override;
 	EffectId StartByFrame(ParticleType type, glm::vec3 origin, float magnitude) override;
 	EffectId StartOwned(ParticleType type, glm::vec3 origin, float magnitude) override;
 	void SetShown(EffectId id, bool shown) override;
@@ -443,6 +443,9 @@ private:
 	/// Tells the record of the simulation, if any, of the start of an effect
 	void TellStarted(EffectId id) const;
 	[[nodiscard]] std::deque<Running>::const_iterator FindRunning(EffectId id) const;
+	/// Finds the running effect of each id of the list with one walk of the running effects. It puts them in
+	/// _manyRunning, in the order of the list, with no effect for an id that does not run.
+	void FindMany(std::span<const EffectId> effects);
 	/// Steps an effect; true once it has ended
 	bool StepEffect(particles::Effect& effect, float seconds);
 	/// The particle file of an effect, loaded the first time; none if it cannot be loaded. The system does not
@@ -534,6 +537,13 @@ private:
 	particles::maths::ValueNoise _noise;
 	/// Newest first, as they are stepped and drawn
 	std::deque<Running> _effects;
+	/// The count of the effects that ended and went. A walk that keeps the addresses of running effects finds them again
+	/// when this count changes, because the end of an effect moves the others.
+	uint64_t _forgotten {0};
+	/// The running effects of the list of ProcessManyByFrame, and the ids of the list in the order of their numbers with
+	/// the place of each in the list. The memory stays for the next frame.
+	std::vector<Running*> _manyRunning;
+	std::vector<std::pair<EffectId, size_t>> _manyIds;
 	/// The number of the next synced effect. Only the synced effects take these numbers, so each computer of a network game
 	/// gives the same numbers to the same effects.
 	EffectId _nextId {1};

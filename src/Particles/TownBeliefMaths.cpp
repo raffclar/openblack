@@ -12,6 +12,7 @@
 #include <cmath>
 
 #include <algorithm>
+#include <bit>
 #include <numbers>
 #include <numeric>
 
@@ -119,8 +120,26 @@ float DistanceScale(const Params& params, float distance)
 	return std::min(scale, k_MaximumDistanceScale);
 }
 
+float Sway::Of(float phase)
+{
+	const auto bits = std::bit_cast<uint32_t>(phase);
+	if (_phaseBits != bits)
+	{
+		_phaseBits = bits;
+		_share = (portable_math::Cos(phase) + 1.0f) * 0.25f + 0.5f;
+	}
+	return _share;
+}
+
 Look Step(Symbol& symbol, const Params& params, float belief, int rank, float dt, float distanceScale,
           const std::function<float(float, float)>& random)
+{
+	Sway sway;
+	return Step(symbol, params, belief, rank, dt, distanceScale, random, sway);
+}
+
+Look Step(Symbol& symbol, const Params& params, float belief, int rank, float dt, float distanceScale,
+          const std::function<float(float, float)>& random, Sway& sway)
 {
 	const float shown = Shown(belief);
 	Look look;
@@ -157,7 +176,7 @@ Look Step(Symbol& symbol, const Params& params, float belief, int rank, float dt
 	}
 	const float level = static_cast<float>(rank) * params.heightPerLevel;
 	symbol.sway = Wrapped(symbol.sway + dt * params.angleSpeedPhaseSpeed);
-	const float swayed = (portable_math::Cos(symbol.sway) + 1.0f) * 0.25f + 0.5f;
+	const float swayed = sway.Of(symbol.sway);
 	symbol.tilt = Wrapped(symbol.tilt + swayed * speed * dt * k_TiltShare);
 	symbol.around = Wrapped(symbol.around + speed * dt);
 	const auto tilt = portable_math::SinCos(symbol.tilt);
