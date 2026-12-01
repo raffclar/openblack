@@ -996,6 +996,76 @@ TEST(LandgenPlayers, TheArrangementsToTryAreFarApart)
 	}
 }
 
+TEST(LandgenPlayers, EachArrangementGivesTheTownOfEachStart)
+{
+	// Without the places of the towns, the town of each start is at its first place, and the towns keep their distance
+	const FakeLand land;
+	const std::array firsts {players::Start {.x = 40.0f, .z = 128.0f}};
+	const auto settings = WithPlayers(3);
+	const auto arrangements =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, k_Ground, settings, 3);
+	ASSERT_FALSE(arrangements.empty());
+	for (const auto& arrangement : arrangements)
+	{
+		ASSERT_EQ(arrangement.towns.size(), arrangement.starts.size());
+		for (size_t i = 0; i < arrangement.starts.size(); ++i)
+		{
+			EXPECT_FLOAT_EQ(arrangement.towns[i].x, arrangement.starts[i].x + k_Offsets.at(i).x);
+			EXPECT_FLOAT_EQ(arrangement.towns[i].z, arrangement.starts[i].z + k_Offsets.at(i).z);
+			for (size_t j = 0; j < i; ++j)
+			{
+				EXPECT_GE(
+				    Distance(arrangement.towns[i].x, arrangement.towns[i].z, arrangement.towns[j].x, arrangement.towns[j].z) *
+				        k_MetresPerCorner,
+				    settings.nearestRival);
+			}
+		}
+	}
+}
+
+TEST(LandgenPlayers, NoTownOfAnArrangementStandsInTheWater)
+{
+	// Only a strip of the land from x = 128 to x = 152 meets the rules of a start. The ground from x = 144 to the east is
+	// water for the paths (part 0). The town of a start is 5 corners east or west of it, and no place passes the test of
+	// the ground. Thus a town takes the west place on the part, or the search does not keep the start.
+	FakeLand land;
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			if (x < 128 || x > 152)
+			{
+				land.heights.At(x, z) = 90.0f;
+			}
+		}
+	}
+	Grid<uint32_t> parts(k_Side, 1);
+	for (int x = 144; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			parts.At(x, z) = 0;
+		}
+	}
+	const std::array<players::Start, 2> places {{{.x = 5.0f, .z = 0.0f}, {.x = -5.0f, .z = 0.0f}}};
+	const std::function<bool(players::Start, float)> noFit = [](players::Start, float) { return false; };
+	auto ground = k_Ground;
+	ground.parts = &parts;
+	ground.townPlaces = places;
+	ground.townFits = &noFit;
+	const std::array firsts {players::Start {.x = 140.0f, .z = 40.0f}};
+	const auto arrangements =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, WithPlayers(2), 8);
+	ASSERT_FALSE(arrangements.empty());
+	for (const auto& arrangement : arrangements)
+	{
+		for (const auto& town : arrangement.towns)
+		{
+			EXPECT_NE(parts.At(static_cast<int>(town.x), static_cast<int>(town.z)), 0u) << town.x << "," << town.z;
+		}
+	}
+}
+
 namespace
 {
 /// A flat dry land with three places for a start: A, B and C. On the finished land, a large lake is near B and a
