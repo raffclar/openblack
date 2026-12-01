@@ -2306,9 +2306,10 @@ TEST(LandgenGenerator, NoBigForestCoversABuildingOfATown)
 TEST(LandgenGenerator, NoTreeOrRockStandsOnTheWetSandOfALake)
 {
 	int beds = 0;
-	for (const uint64_t seed : {77u, 78u, 79u, 80u})
+	for (const uint64_t seed : {77u, 78u, 84u, 92u})
 	{
 		auto settings = SmallSettings(seed);
+		// Seeds 84 and 92 keep a high lake: the lakes keep four corners from lower ground
 		// A small land is mostly near its sea cliffs, where no lake forms. This test needs lakes.
 		settings.shelf.cliffBasinReach = -1.0f;
 		const auto land = Generate(settings);
