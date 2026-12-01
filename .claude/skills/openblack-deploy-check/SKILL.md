@@ -95,6 +95,15 @@ log was given). A STOP item is not a fault: when no item fails, the summary line
 | Sentry | `sentry.exe issue list zanidrak/openblack --json`: no issue first seen after `--since`. Older issues with new events are listed for the lead. |
 | rollback note | The `out-prev-*` folders with a matched web and server pair, and the `run.sh` line to put the newest one back. A rollback needs the user's word. |
 
+A service deploy (`run.sh service`, the Deploy service workflow) installs no game tars. The script sees this when the
+act log has lines of "Deploy service/". Then the deploy log item is "service deploy installed the service ref": it
+passes when the log names the service commit that was deployed, the workflow says "every check passed" and the job
+succeeded. Give `--service-ref <commit>` to make the item check that the deployed commit is that commit. The tars are
+not read. The rollback note names the service commit that was live before the deploy, and the Deploy service workflow
+with `service_ref` set to that commit puts it back (only on the user's word). The game web and server builds stay as
+they are. When the live commit before the deploy is the same commit, the log has no earlier commit, and the note
+says so. The script does not stop when a log has no commit or the tars are missing: the item gives FAIL or STOP.
+
 The web client and the game server list are not part of this check: they need a signed-in account, and the project has no test account. The pre-deploy gate (part 1) tests the web client before the deploy.
 
 ## How a deploy lane uses this skill
@@ -102,7 +111,7 @@ The web client and the game server list are not part of this check: they need a 
 1. Build the tars (`build-v2.sh`), and do the tar checks of the brief.
 2. Run part 1 on `out/`. FAIL: stop and report. PASS: put the gate summary line in the handover.
 3. Run `run.sh game` as the brief says.
-4. Run part 2 once. FAIL: report at once with the rollback note; roll back only on the user's word.
+4. Run part 2 once (for `run.sh service`, give the service act log). FAIL: report at once with the rollback note; roll back only on the user's word.
 5. When part 2 passes, save the gate pictures as the new reference.
 
 The deploy brief template (`E:/openblack/handovers/live-deploy-10_brief.md` style) has the gate as a step between the
