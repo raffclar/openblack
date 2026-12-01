@@ -302,7 +302,8 @@ TEST(LandgenSettlement, NothingGoesOnGroundThatTheLandKeepsClear)
 	{
 		EXPECT_TRUE(free(field.x, field.z));
 	}
-	EXPECT_LT(plan.town.fields.size(), Start().fields);
+	// A field whose square is not free goes to a free spare place, so the town keeps all its fields
+	EXPECT_EQ(plan.town.fields.size(), Start().fields);
 }
 
 TEST(LandgenSettlement, TheSameSeedGivesTheSamePlan)
@@ -989,7 +990,7 @@ TEST(LandgenTowns, ThePlanOfEachPlayerHasTheBuildingsAndPeopleOfItsStartTown)
 TEST(LandgenTowns, ATownOfAPlayerNearTheWaterKeepsAllItsBuildings)
 {
 	// The water or the ground near it covers one side of the town, up to one corner past its centre. The buildings whose
-	// slots are on that side go to the spare places on the other side.
+	// slots are on that side and the fields whose squares are on that side go to the spare places on the other side.
 	const settlement::Settings settings;
 	for (size_t players = 1; players <= 4; ++players)
 	{
@@ -1043,6 +1044,22 @@ TEST(LandgenTowns, ATownOfAPlayerNearTheWaterKeepsAllItsBuildings)
 				EXPECT_EQ(CountOf(plan, Building::Creche), 1u) << where;
 				EXPECT_EQ(CountOf(plan, Building::Workshop), start.workshopWood.has_value() ? 1u : 0u) << where;
 				EXPECT_EQ(CountOf(plan, Building::Graveyard), start.graveyard.has_value() ? 1u : 0u) << where;
+				// The town has all its fields, none on the water side, and no two fields on one square
+				EXPECT_EQ(plan.town.fields.size(), start.fields) << where;
+				for (size_t i = 0; i < plan.town.fields.size(); ++i)
+				{
+					const auto& field = plan.town.fields[i];
+					// NOLINTBEGIN(bugprone-incorrect-roundings): The town finds the corner of a place in the same way.
+					const auto x = static_cast<int>((field.x / 10.0f) + 0.5f);
+					const auto z = static_cast<int>((field.z / 10.0f) + 0.5f);
+					// NOLINTEND(bugprone-incorrect-roundings)
+					EXPECT_EQ(water.At(x, z), 0) << where;
+					for (size_t j = i + 1; j < plan.town.fields.size(); ++j)
+					{
+						const auto& other = plan.town.fields[j];
+						EXPECT_GE(Distance(field.x, field.z, other.x, other.z), 10.0f) << where;
+					}
+				}
 				// Each person lives near a house of the town
 				for (const auto& person : plan.town.villagers)
 				{

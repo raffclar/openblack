@@ -197,7 +197,7 @@ struct Settings
 	int32_t oldest {45};
 	/// The fields are in a block of rows and columns of 10 metre squares, past the houses on the far side from the temple.
 	/// A neutral town fills the block. The town of a player fills the rows in turn with the count of fields of its
-	/// `StartTown`.
+	/// `StartTown`. A field of the town of a player whose square is not free goes to a free place in `farthestHouse`.
 	int fieldRows {2};
 	int fieldColumns {3};
 	float fieldGap {20.0f};
