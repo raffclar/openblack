@@ -489,9 +489,11 @@ std::vector<StartArea> openblack::landgen::RankStartAreas(const Grid<float>& hei
 		for (int z = reach; z < side - reach; z += 4)
 		{
 			const float height = heights.At(x, z);
-			// The temple of the start keeps its distance from the sea
-			const float sea = players::SeaAtTemple(seaDistance, x, z, settings.templeOffset);
-			if (sea < settings.nearestSea || sea > settings.farthestSea || riverDistance.At(x, z) < settings.riverDistance)
+			// The temple of the start keeps its distance from the sea. The middle of the start and the temple keep their
+			// distance from a river, so that no stream crosses the top of the temple.
+			const float sea = players::DistanceAtTemple(seaDistance, x, z, settings.templeOffset);
+			if (sea < settings.nearestSea || sea > settings.farthestSea || riverDistance.At(x, z) < settings.riverDistance ||
+			    players::DistanceAtTemple(riverDistance, x, z, settings.templeOffset) < settings.riverDistance)
 			{
 				continue;
 			}
@@ -1377,17 +1379,23 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	                                .blendRadius = settings.sites.blendRadius,
 	                                .waterDistance = townWaterDistance.values};
 	// The flat ground of each town, which the later stages keep. The town of a player becomes flat at the height of its
-	// own ground. The flat top of each start and the streams do not change.
+	// own ground. The flat top of each start and the streams do not change. The top of each temple and the step at its
+	// edge also do not change, so that the flat ground of a town next to a temple does not join the edge to the top.
 	std::vector<lakes::Keep> keptGround;
-	std::vector<lakes::Keep> startTops;
-	startTops.reserve(starts.size());
+	std::vector<lakes::Keep> startTops = templeTops;
+	startTops.reserve(templeTops.size() + starts.size());
 	for (const auto& start : starts)
 	{
 		startTops.push_back({.x = start.x, .z = start.z, .radius = startSettings.flatRadius});
 	}
-	auto keepTops = CircleMask(side, startTops);
-	std::ranges::transform(keepTops.values, riverCorners.values, keepTops.values.begin(),
-	                       [](uint8_t top, uint8_t river) { return static_cast<uint8_t>(top | river); });
+	const auto townFixed = [&riverCorners, side](std::span<const lakes::Keep> circles) {
+		auto fixed = CircleMask(side, circles);
+		std::ranges::transform(fixed.values, riverCorners.values, fixed.values.begin(),
+		                       [](uint8_t kept, uint8_t river) { return static_cast<uint8_t>(kept | river); });
+		return fixed;
+	};
+	const auto keepTops = townFixed(startTops);
+	const auto keepTemples = townFixed(templeTops);
 	for (const auto& town : firstTowns)
 	{
 		FlattenStartArea(heights, {.x = town.x, .z = town.z, .radius = townGround.flatRadius}, townGround, keepTops.values);
@@ -1395,7 +1403,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	}
 	for (const auto& site : sites)
 	{
-		FlattenStartArea(heights, {.x = site.x, .z = site.z, .radius = townGround.flatRadius}, townGround, riverCorners.values);
+		FlattenStartArea(heights, {.x = site.x, .z = site.z, .radius = townGround.flatRadius}, townGround, keepTemples.values);
 		keptGround.push_back({.x = site.x, .z = site.z, .radius = townGround.flatRadius});
 	}
 	clock.Done("town places");
@@ -1465,9 +1473,13 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		                         settings.faces.steepestLow, settings.players);
 	}
 	// The flat ground of the starts and the towns and the limit of the cliff faces can close more basins. The basins of a
-	// land stay at the most that a land of the story has before the lakes fill them.
+	// land stay at the most that a land of the story has before the lakes fill them. A basin next to the top of a temple
+	// does not fill, because the top can be its rim. The fill would then come to the height of the top, and the edge of
+	// the top would have no step.
+	const auto topGround = CircleMask(side, templeTops);
+	const auto basinsKept = Mask(side, [&](size_t i) { return behindSeaCliffs[i] != 0 || topGround.values[i] != 0; });
 	static_cast<void>(
-	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), behindSeaCliffs));
+	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), basinsKept.values));
 	clock.Done("cliff faces");
 
 	// The altitude byte of each corner is its height rounded. The height units come from the height before the rounding,
@@ -1511,6 +1523,8 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		dryGround.push_back({.x = site.x, .z = site.z, .radius = settings.sites.flatRadius});
 	}
+	// No lake covers the top of a temple or the step at its edge
+	dryGround.insert(dryGround.end(), templeTops.begin(), templeTops.end());
 	// No lake covers a stream, and no shore step of a lake lowers a stream corner. Thus no lake bed and no shore step
 	// cuts a stream and makes it climb.
 	std::vector<lakes::Keep> streamGround;
@@ -1523,8 +1537,8 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		}
 	}
 	dryGround.insert(dryGround.end(), streamGround.begin(), streamGround.end());
-	// The floor of a deep dry basin does not go up on the flat ground of a start or a town. It also does not go up on a
-	// stream corner or a bank next to a stream, so that no raised floor makes a stream climb.
+	// The floor of a deep dry basin does not go up on the flat ground of a start or a town, or on the top of a temple. It
+	// also does not go up on a stream corner or a bank next to a stream, so that no raised floor makes a stream climb.
 	auto pitKeep = CircleMask(side, dryGround);
 	for (size_t i = 0; i < pitKeep.values.size(); ++i)
 	{

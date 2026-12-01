@@ -194,7 +194,7 @@ struct StartSettings
 	float topStepUpMetres {0.0f};
 	/// The height curve of the land, for the rise of the top in metres
 	HeightCurve curve {};
-	/// The start keeps this far from a river, in corners
+	/// The middle of the start and its temple keep this far from a river, in corners
 	float riverDistance {10.0f};
 	/// The places that the town of the player can take from the middle of the start, in corners, and the test of the
 	/// ground at a place. With the places and the test, a start needs one place that passes the test. The test gets the
