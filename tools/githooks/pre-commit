@@ -25,21 +25,31 @@
 top=$(git rev-parse --show-toplevel) || exit 1
 cd "$top" || exit 1
 
-# Print the clang-format program in a folder, if the folder has one.
-cf_in_dir() {
-	[ -n "$1" ] || return 1
-	for name in clang-format.exe clang-format; do
-		if [ -f "$1/$name" ]; then
-			printf '%s\n' "$1/$name"
-			return 0
-		fi
-	done
-	return 1
-}
-
 # Succeed if the program is clang-format version 17.
 is_v17() {
 	"$1" --version 2>/dev/null | grep -q -E 'version 17\.'
+}
+
+# Succeed if the file is a Python script (its first line names python).
+is_python() {
+	head -n 1 "$1" 2>/dev/null | grep -q python
+}
+
+# Print the clang-format 17 program in a folder, if the folder has one.
+# The hook looks in the folder, then in the two folders of a "pip install --target" folder.
+# clang_format/data/bin holds the real program. bin can hold a launcher that starts a different version.
+# A program that is not version 17 is not used.
+cf_in_dir() {
+	[ -n "$1" ] || return 1
+	for dir in "$1" "$1/clang_format/data/bin" "$1/bin"; do
+		for name in clang-format.exe clang-format; do
+			if [ -f "$dir/$name" ] && is_v17 "$dir/$name"; then
+				printf '%s\n' "$dir/$name"
+				return 0
+			fi
+		done
+	done
+	return 1
 }
 
 config_dir=
@@ -60,15 +70,19 @@ for candidate in \
 	fi
 done
 
-# git-clang-format sits beside clang-format, or else on PATH.
+# The hook runs git-clang-format with Python, so it uses only the Python script.
+# It looks beside clang-format, then in clang_format/data/bin next to it (a bin folder can hold a shell wrapper).
+# Else it uses the one on PATH.
 GCF=
 if [ -n "$CF" ]; then
 	cf_dir=$(dirname "$CF")
-	for name in git-clang-format-17 git-clang-format; do
-		if [ -f "$cf_dir/$name" ]; then
-			GCF=$cf_dir/$name
-			break
-		fi
+	for dir in "$cf_dir" "$cf_dir/../clang_format/data/bin"; do
+		for name in git-clang-format-17 git-clang-format; do
+			if [ -f "$dir/$name" ] && is_python "$dir/$name"; then
+				GCF=$dir/$name
+				break 2
+			fi
+		done
 	done
 	[ -z "$GCF" ] && GCF=$(command -v git-clang-format-17 || command -v git-clang-format)
 fi

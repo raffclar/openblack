@@ -42,6 +42,7 @@ struct Ground
 	float highest;
 	float nearestSea;
 	float farthestSea;
+	/// The middle of the start and the temple of each player keep this far from a river
 	float riverDistance;
 	/// The radius of the flat ground of the start area
 	float flatRadius;
@@ -178,9 +179,9 @@ struct StartGround
 /// not limits. The value is below 0 when a fairness is out of its range.
 [[nodiscard]] float MarginInRanges(std::span<const StartGround> grounds, const Settings& settings);
 
-/// The distance to the sea at the temple of a start: the value of `seaDistance` at the corner nearest to the middle x, z
-/// plus `templeOffset`, in the map
-[[nodiscard]] float SeaAtTemple(const Grid<float>& seaDistance, int x, int z, Start templeOffset);
+/// The distance to the sea or to a river at the temple of a start: the value of `distance` at the corner nearest to the
+/// middle x, z plus `templeOffset`, in the map
+[[nodiscard]] float DistanceAtTemple(const Grid<float>& distance, int x, int z, Start templeOffset);
 
 /// The height that a start area gets when it becomes flat: the mean height of the corners in `radius` corners of the
 /// corner x, z. The value is 0 when no corner is on the map.
