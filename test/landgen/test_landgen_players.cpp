@@ -995,6 +995,33 @@ TEST(LandgenPlayers, TheArrangementsToTryAreFarApart)
 	}
 }
 
+TEST(LandgenPlayers, EachArrangementGivesTheTownOfEachStart)
+{
+	// Without the places of the towns, the town of each start is at its first place, and the towns keep their distance
+	const FakeLand land;
+	const std::array firsts {players::Start {.x = 40.0f, .z = 128.0f}};
+	const auto settings = WithPlayers(3);
+	const auto arrangements =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, k_Ground, settings, 3);
+	ASSERT_FALSE(arrangements.empty());
+	for (const auto& arrangement : arrangements)
+	{
+		ASSERT_EQ(arrangement.towns.size(), arrangement.starts.size());
+		for (size_t i = 0; i < arrangement.starts.size(); ++i)
+		{
+			EXPECT_FLOAT_EQ(arrangement.towns[i].x, arrangement.starts[i].x + k_Offsets.at(i).x);
+			EXPECT_FLOAT_EQ(arrangement.towns[i].z, arrangement.starts[i].z + k_Offsets.at(i).z);
+			for (size_t j = 0; j < i; ++j)
+			{
+				EXPECT_GE(
+				    Distance(arrangement.towns[i].x, arrangement.towns[i].z, arrangement.towns[j].x, arrangement.towns[j].z) *
+				        k_MetresPerCorner,
+				    settings.nearestRival);
+			}
+		}
+	}
+}
+
 namespace
 {
 /// A flat dry land with three places for a start: A, B and C. On the finished land, a large lake is near B and a
