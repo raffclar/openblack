@@ -86,6 +86,7 @@ enum class Stage : uint64_t
 	ShoreSectors = 60,
 	ShoreBeaches = 61,
 	ShoreTops = 62,
+	ShoreEdges = 63,
 
 	// Swamps
 	SwampSheets = 70,
@@ -194,6 +195,7 @@ inline constexpr std::array k_Stages {
     Stage::ShoreSectors,
     Stage::ShoreBeaches,
     Stage::ShoreTops,
+    Stage::ShoreEdges,
     Stage::SwampSheets,
     Stage::SwampCover,
     Stage::PathWander,
