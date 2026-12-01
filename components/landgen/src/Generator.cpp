@@ -682,19 +682,10 @@ void FlattenCorners(const Grid<float>& heights, const StartArea& start, const St
 		}
 		const float distance = std::sqrt(squared);
 		float weight = noise::SmoothStep(settings.blendRadius, settings.flatRadius, distance);
-		// The ground in the shore steps does not change, also in the flat ground. Out of the flat ground, the blend rises
-		// behind the steps.
-		if (!settings.waterDistance.empty())
+		// The flat ground stays flat. Out of it, the blend keeps the shore steps near the water.
+		if (!settings.waterDistance.empty() && distance > inner)
 		{
-			const float toWater = settings.waterDistance[heights.Index(x, z)];
-			if (distance > inner)
-			{
-				weight = std::min(weight, ShoreBlendWeight(toWater, settings));
-			}
-			else if (InShoreSteps(toWater))
-			{
-				weight = 0.0f;
-			}
+			weight = std::min(weight, ShoreBlendWeight(settings.waterDistance[heights.Index(x, z)], settings));
 		}
 		const float old = heights.At(x, z);
 		float height = old + ((level - old) * weight);
@@ -746,18 +737,13 @@ float openblack::landgen::StartLevelOf(float top, const StartSettings& settings)
 	return std::max(settings.curve.AltitudeOf(units), 0.0f);
 }
 
-bool openblack::landgen::InShoreSteps(float waterDistance)
-{
-	return waterDistance <= static_cast<float>(terrain::k_ShoreSteps.size());
-}
-
 float openblack::landgen::ShoreBlendWeight(float waterDistance, const StartSettings& settings)
 {
 	constexpr auto k_LastStep = static_cast<float>(terrain::k_ShoreSteps.size());
 	const float width = settings.blendRadius - settings.flatRadius;
 	if (width <= 0.0f)
 	{
-		return InShoreSteps(waterDistance) ? 0.0f : 1.0f;
+		return waterDistance > k_LastStep ? 1.0f : 0.0f;
 	}
 	return noise::SmoothStep(k_LastStep, k_LastStep + width, waterDistance);
 }
