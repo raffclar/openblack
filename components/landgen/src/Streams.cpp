@@ -647,18 +647,55 @@ float streams::StreamLength(std::span<const hydrology::River> streams)
 	return length;
 }
 
-uint32_t streams::BankTreeCount(size_t landTrees, float landArea, float streamLength, const BankSettings& settings)
+size_t streams::TreesNearStreams(std::span<const features::Feature> features, std::span<const hydrology::River> streams,
+                                 float reach)
 {
-	// The bank trees count in the land density too. With bank area b, land area A, other trees N and bank trees B, the
-	// ratio is (B / b) / ((N + B) / A), so B = ratio x N x b / (A - ratio x b).
+	// The square of the distance in metres from a place to the line between two points of a stream
+	const auto toLine = [](float x, float z, const hydrology::Point& a, const hydrology::Point& b) {
+		const float ax = a.x * k_MetresPerCorner;
+		const float az = a.z * k_MetresPerCorner;
+		const float dx = (b.x * k_MetresPerCorner) - ax;
+		const float dz = (b.z * k_MetresPerCorner) - az;
+		const float length = (dx * dx) + (dz * dz);
+		const float t = length > 0.0f ? std::clamp((((x - ax) * dx) + ((z - az) * dz)) / length, 0.0f, 1.0f) : 0.0f;
+		const float px = x - (ax + (t * dx));
+		const float pz = z - (az + (t * dz));
+		return (px * px) + (pz * pz);
+	};
+	const auto near = [&](const features::Feature& feature) {
+		if (feature.kind != features::Kind::Tree)
+		{
+			return false;
+		}
+		return std::ranges::any_of(streams, [&](const hydrology::River& stream) {
+			for (size_t i = 0; i + 1 < stream.points.size(); ++i)
+			{
+				if (toLine(feature.x, feature.z, stream.points[i], stream.points[i + 1]) <= reach * reach)
+				{
+					return true;
+				}
+			}
+			return false;
+		});
+	};
+	return static_cast<size_t>(std::ranges::count_if(features, near));
+}
+
+uint32_t streams::BankTreeCount(size_t landTrees, size_t onBanks, float landArea, float streamLength,
+                                const BankSettings& settings)
+{
+	// The bank trees count in the land density too. With bank area b, land area A, trees N before the bank trees, K of
+	// them on the banks, and B new bank trees, the ratio is ((K + B) / b) / ((N + B) / A). Thus
+	// B = (ratio x N x b - K x A) / (A - ratio x b).
 	const float bank = 2.0f * settings.bankReach * streamLength;
 	const float rest = landArea - (settings.landRatio * bank);
 	if (bank <= 0.0f || rest <= 0.0f)
 	{
 		return 0;
 	}
-	const float count = settings.landRatio * static_cast<float>(landTrees) * bank / rest;
-	return static_cast<uint32_t>(std::floor(count + 0.5f));
+	const float count =
+	    ((settings.landRatio * static_cast<float>(landTrees) * bank) - (static_cast<float>(onBanks) * landArea)) / rest;
+	return count > 0.0f ? static_cast<uint32_t>(std::floor(count + 0.5f)) : 0u;
 }
 
 std::vector<features::Feature> streams::PlaceBankTrees(const features::Ground& ground,
