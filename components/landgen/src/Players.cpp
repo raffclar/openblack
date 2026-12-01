@@ -140,7 +140,8 @@ struct Candidate
 }
 
 /// True when a town is on the part `part` of the land, so that a path can join it to the start of player one. A town
-/// off the map is on no part. Without the parts, each town on the map is on the part.
+/// off the map is on no part. The water has the number 0 and is not a part. Without the parts, each town on the map is on
+/// the part.
 [[nodiscard]] bool TownOnPart(const Ground& ground, Start town, uint32_t part)
 {
 	const auto x = static_cast<int>(town.x);
@@ -149,14 +150,15 @@ struct Candidate
 	{
 		return true;
 	}
-	return ground.parts->Contains(x, z) && ground.parts->At(x, z) == part;
+	return part != 0 && ground.parts->Contains(x, z) && ground.parts->At(x, z) == part;
 }
 
 /// The town of a player at a start. The first place of the town of the player is `firstOffset` from the start. The
 /// town takes the first place, from that place round the places of Ground::townPlaces, that is in `fits` and for which
 /// `apart` is true. This is the order in which the plan of the start turns the town. Without the test of the ground,
-/// each place is in `fits`. Without the places, the town takes its first place when `apart` is true for it. The value
-/// is empty when no place obeys the rules.
+/// each place is in `fits`. When no place in `fits` obeys `apart`, the town takes the first place for which `apart` is
+/// true. Without the places, the town takes its first place when `apart` is true for it. The value is empty when no
+/// place obeys `apart`.
 template <typename Apart>
 [[nodiscard]] std::optional<Start> TownAt(const Ground& ground, Start start, uint32_t fits, Start firstOffset,
                                           const Apart& apart)
@@ -177,13 +179,18 @@ template <typename Apart>
 		       ((place.z - firstOffset.z) * (place.z - firstOffset.z));
 	};
 	const auto first = static_cast<size_t>(std::ranges::min_element(places, {}, squaredGap) - places.begin());
-	for (size_t turn = 0; turn < places.size(); ++turn)
+	// The places that pass the test of the ground come first. When no such place obeys `apart`, the town takes the first
+	// place that obeys it, so that the town stays on the part when the start has such a place.
+	for (const uint32_t needed : {fits, ~0u})
 	{
-		const size_t index = (first + turn) % places.size();
-		const Start town {.x = start.x + places[index].x, .z = start.z + places[index].z};
-		if ((fits & (1u << index)) != 0 && apart(town))
+		for (size_t turn = 0; turn < places.size(); ++turn)
 		{
-			return town;
+			const size_t index = (first + turn) % places.size();
+			const Start town {.x = start.x + places[index].x, .z = start.z + places[index].z};
+			if ((needed & (1u << index)) != 0 && apart(town))
+			{
+				return town;
+			}
 		}
 	}
 	return std::nullopt;
@@ -651,7 +658,7 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 		                 .line = true};
 		partial.starts[0] = firsts[i];
 		// When no place of the town of player one passes the test of the ground and is on the part of its start, the
-		// town takes its first place
+		// town takes the first place on that part. When no place is on that part, the town takes its first place.
 		const auto firstPart = partOf(firsts[i].x, firsts[i].z);
 		const auto onFirstPart = [&](const Start& town) { return TownOnPart(ground, town, firstPart); };
 		const auto firstTown = TownAt(ground, firsts[i], references.back().townFits, townOffsets[0], onFirstPart);
@@ -688,8 +695,9 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 					continue;
 				}
 				// The town takes the first place that passes the test of the ground, keeps its distance from the towns before
-				// it and is on the part of player one. When no place obeys these rules, the town takes its first place, which
-				// keeps its distance from the towns before it. The finished land then gives the town its place.
+				// it and is on the part of player one. When no place passes the test, the town takes the first place that
+				// obeys the other two rules. The finished land then gives the town its place. A start with no place of that
+				// kind is not kept: its town would stand in the water or off the land of the other towns.
 				const auto closestTo = [&parent](const Start& town) {
 					float closest = std::numeric_limits<float>::max();
 					for (uint32_t i = 0; i < parent.count; ++i)
@@ -701,12 +709,11 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 				const auto chosen = TownAt(ground, candidate.place, candidate.townFits, offset, [&](const Start& town) {
 					return closestTo(town) >= nearest && TownOnPart(ground, town, firstPart);
 				});
-				const Start town =
-				    chosen.value_or(Start {.x = candidate.place.x + offset.x, .z = candidate.place.z + offset.z});
-				if (!chosen.has_value() && closestTo(town) < nearest)
+				if (!chosen.has_value())
 				{
 					continue;
 				}
+				const Start town = *chosen;
 				const float closest = closestTo(town);
 				Partial child = parent;
 				child.span = parent.span.With(candidate.ground);
