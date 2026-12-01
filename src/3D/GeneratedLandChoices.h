@@ -87,4 +87,9 @@ constexpr std::string_view k_PathPrefix = "landgen:";
 [[nodiscard]] std::optional<Choices> ChoicesOf(std::string_view path);
 /// The seed of the path of a generated land, or nothing for another path
 [[nodiscard]] std::optional<uint64_t> SeedOf(std::string_view path);
+/// The hash of a whole generated land as 16 hexadecimal digits, as the start of a network game sends it
+[[nodiscard]] std::string HashText(uint64_t hash);
+/// Why a computer does not play the generated land of a network game, or nothing when its land has the hash of the land
+/// of the game server. An empty hash of the server checks nothing.
+[[nodiscard]] std::optional<std::string> HashRefusal(std::optional<uint64_t> own, std::string_view server);
 } // namespace openblack::generated_land

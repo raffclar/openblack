@@ -308,6 +308,30 @@ std::optional<uint64_t> generated_land::SeedOf(std::string_view path)
 	return choices.has_value() ? std::optional(choices->seed) : std::nullopt;
 }
 
+std::string generated_land::HashText(uint64_t hash)
+{
+	return fmt::format("{:016x}", hash);
+}
+
+std::optional<std::string> generated_land::HashRefusal(std::optional<uint64_t> own, std::string_view server)
+{
+	if (server.empty())
+	{
+		return std::nullopt;
+	}
+	if (!own.has_value())
+	{
+		return fmt::format("this computer made no generated land, and the land of the game server has the hash {}", server);
+	}
+	if (HashText(*own) != server)
+	{
+		return fmt::format("the generated land of this computer has the hash {}, and the land of the game server has the "
+		                   "hash {}",
+		                   HashText(*own), server);
+	}
+	return std::nullopt;
+}
+
 const std::array<generated_land::MaterialSource, landgen::countries::k_SurfaceCount>& generated_land::MaterialSources()
 {
 	return k_Sources;

@@ -255,8 +255,8 @@ TEST(DeveloperTools, AStaffPlayerSeesTheLandGeneratorTabInEveryBuild)
 	{
 		// A game alone shows the whole tab to an account with the editor right
 		EXPECT_EQ(LandGeneratorTabOf(built, false, EditorRight::Granted), LandGeneratorTab::Shown);
-		// In a network game the editor claim shows only the note, and with no claim the tab never shows
-		EXPECT_EQ(LandGeneratorTabOf(built, true, EditorRight::Granted), LandGeneratorTab::NoteOnly);
+		// In a network game the editor claim shows the tab that asks the game server, and with no claim the tab never shows
+		EXPECT_EQ(LandGeneratorTabOf(built, true, EditorRight::Granted), LandGeneratorTab::AsksServer);
 		EXPECT_EQ(LandGeneratorTabOf(built, true, EditorRight::Refused), LandGeneratorTab::Hidden);
 		EXPECT_EQ(LandGeneratorTabOf(built, true, EditorRight::Unknown), LandGeneratorTab::Hidden);
 	}
@@ -281,7 +281,7 @@ TEST(DeveloperTools, TheLandGeneratorTabShowsOnlyWhereTheEditorOpens)
 			}
 		}
 	}
-	for (const auto tab : {LandGeneratorTab::Hidden, LandGeneratorTab::Shown, LandGeneratorTab::NoteOnly})
+	for (const auto tab : {LandGeneratorTab::Hidden, LandGeneratorTab::Shown, LandGeneratorTab::AsksServer})
 	{
 		EXPECT_FALSE(NameOf(tab).empty());
 	}

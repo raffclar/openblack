@@ -998,12 +998,18 @@ std::unique_ptr<ProviderInterface> EditorProvider()
 	    "of this computer is refused.",
 	    {{.name = "land",
 	      .type = "string",
-	      .description = "The script of the land, as a start names it (for example Land2.txt)",
+	      .description = "The script of the land, as a start names it (for example Land2.txt), or the path of a generated "
+	                     "land (for example landgen:7;ranges=5)",
 	      .required = false},
 	     {.name = "testbed", .type = "boolean", .description = "The testbed in place of a land", .required = false},
 	     {.name = "gods_ring_map",
 	      .type = "boolean",
 	      .description = "The network map for 32 gods in place of a land",
+	      .required = false},
+	     {.name = "land_before",
+	      .type = "boolean",
+	      .description = "The land that the room played before the first generated land, as the exit of the land generator "
+	                     "asks",
 	      .required = false},
 	     {.name = "force", .type = "boolean", .description = "Send also when the editor is refused", .required = false}});
 	land.writes = true;
@@ -1021,17 +1027,22 @@ std::unique_ptr<ProviderInterface> EditorProvider()
 		    .land = landParam != context.params.end() && landParam->is_string() ? landParam->get<std::string>() : std::string(),
 		    .testbed = flag("testbed"),
 		    .godsRingMap = flag("gods_ring_map"),
+		    .landBefore = flag("land_before"),
 		};
 		if (!game_socket::NamesOneLand(request))
 		{
-			return QueryResult::Error("editor.land needs one of the name of a land, testbed true and gods_ring_map true");
+			return QueryResult::Error(
+			    "editor.land needs one of the name of a land, testbed true, gods_ring_map true and land_before true");
 		}
 		if (!Locator::networkGame::has_value() || !Locator::networkGame::value().SendEditorLand(request))
 		{
 			return QueryResult::Error("the game socket is not open: the request did not go");
 		}
-		return QueryResult::Value(
-		    {{"sent", true}, {"land", request.land}, {"testbed", request.testbed}, {"gods_ring_map", request.godsRingMap}});
+		return QueryResult::Value({{"sent", true},
+		                           {"land", request.land},
+		                           {"testbed", request.testbed},
+		                           {"gods_ring_map", request.godsRingMap},
+		                           {"land_before", request.landBefore}});
 	});
 	auto scriptAct = Query(
 	    "script",
@@ -1657,7 +1668,8 @@ std::unique_ptr<ProviderInterface> EditorProvider()
 	    "the player and loads a land from the seed (a random seed when none is given). generate loads a land from the seed "
 	    "and the choices. exit loads the save from before the generator. state gives the state only. Each answer gives "
 	    "whether the generator is on, the slot of its save, the choices, the path of the open land, and what the tab shows "
-	    "(hidden, shown or note only). A player who cannot open the editor and a network game refuse the acts.",
+	    "(hidden, shown or asks server). A player who cannot open the editor refuses the acts. In a network game start and "
+	    "generate ask the game server for the generated land, and exit asks it for the land from before the generator.",
 	    {{.name = "act", .type = "string", .description = "start, generate, exit or state", .required = true},
 	     {.name = "seed", .type = "integer", .description = "start and generate: the seed of the land", .required = false},
 	     {.name = "choices",
@@ -1716,7 +1728,9 @@ std::unique_ptr<ProviderInterface> EditorProvider()
 			choices[std::string(range.key)] = session.choices.*range.member;
 		}
 		return QueryResult::Value({{"done", done},
-		                           {"on", editor::land_generator::IsOn(session, landPath)},
+		                           {"on", editor::land_generator::IsOn(session, landPath,
+		                                                               developer_tools::CurrentLandGeneratorTab() ==
+		                                                                   developer_tools::LandGeneratorTab::AsksServer)},
 		                           {"return_slot", session.returnSlot.has_value() ? Json(*session.returnSlot) : Json()},
 		                           {"seed", session.choices.seed},
 		                           {"choices", choices},

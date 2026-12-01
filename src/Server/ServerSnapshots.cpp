@@ -42,7 +42,8 @@ constexpr std::array<uint8_t, 8> k_JournalMagic {'O', 'B', 'J', 'O', 'U', 'R', '
 /// change of the land.
 /// Version 10 keeps the time between two turns that the speed of the game set. The files of versions 3 to 9 still load,
 /// with the time of a turn of the clock only.
-constexpr uint32_t k_FormatVersion = 10;
+/// Version 11 keeps the land from before the land generator. The files of versions 3 to 10 still load, with no such land.
+constexpr uint32_t k_FormatVersion = 11;
 constexpr uint32_t k_OldestFormatVersion = 3;
 
 /// True for a version of the format that the server reads
@@ -353,6 +354,8 @@ std::vector<uint8_t> EncodeRoom(const Room& room)
 	}
 	PutText(out, room.firstStart);
 	PutU32(out, room.clock.period.value_or(0));
+	PutText(out, room.landBefore);
+	PutText(out, room.openingBefore);
 	return out;
 }
 
@@ -464,6 +467,12 @@ std::optional<Room> DecodeRoom(std::span<const uint8_t> bytes)
 		{
 			room.clock.period = period;
 		}
+	}
+	// The room of a file of format 10 ends here
+	if (reader.Good() && !reader.AtEnd())
+	{
+		room.landBefore = reader.Text();
+		room.openingBefore = reader.Text();
 	}
 	if (!reader.Good() || !reader.AtEnd())
 	{

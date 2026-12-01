@@ -320,8 +320,9 @@ enum class LandGeneratorTab : uint8_t
 	Hidden,
 	/// The tab shows the generator. Its buttons load the generated lands on this computer.
 	Shown,
-	/// The tab shows only a note. The generator cannot load a land for all the computers of a network game.
-	NoteOnly,
+	/// The tab shows the generator in a network game. Its buttons ask the game server, which starts the room again on the
+	/// generated land on every computer.
+	AsksServer,
 };
 
 /// The name of what the Land generator tab shows, for the log and the inspector
@@ -333,8 +334,8 @@ enum class LandGeneratorTab : uint8_t
 		return "hidden";
 	case LandGeneratorTab::Shown:
 		return "shown";
-	case LandGeneratorTab::NoteOnly:
-		return "note only";
+	case LandGeneratorTab::AsksServer:
+		return "asks server";
 	}
 	return "hidden";
 }
@@ -343,14 +344,15 @@ enum class LandGeneratorTab : uint8_t
 /// also access the editor's land gen tab"). The rules are:
 /// - The tab shows to each player who can open the editor (see EditorRefusalOf), in every build. A player who cannot
 ///   open the editor never sees the tab.
-/// - In a network game the tab shows only a note, because the generator does not load a land for the room.
+/// - In a network game the buttons of the tab ask the game server for the land of the room. Only a player with the editor
+///   claim opens the editor there, and the server takes the request only from such a player.
 [[nodiscard]] constexpr LandGeneratorTab LandGeneratorTabOf(bool built, bool networkSessionLive, EditorRight right) noexcept
 {
 	if (EditorRefusalOf(built, networkSessionLive, right).has_value())
 	{
 		return LandGeneratorTab::Hidden;
 	}
-	return networkSessionLive ? LandGeneratorTab::NoteOnly : LandGeneratorTab::Shown;
+	return networkSessionLive ? LandGeneratorTab::AsksServer : LandGeneratorTab::Shown;
 }
 
 /// An option of the command line that only developers and tools use
