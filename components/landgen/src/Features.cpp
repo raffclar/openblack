@@ -1504,10 +1504,13 @@ void GrowWood(const Placement& placement, const Planting& planting, uint32_t siz
 			}
 		}
 	}
-	// The wood is complete. The trees of the next woods keep away from it.
-	for (const auto& [woodX, woodZ] : wood)
+	// The wood is complete. The trees of the next woods keep away from it, unless the stands may touch.
+	if (planted.keepStandsApart)
 	{
-		planted.woods.Add(woodX, woodZ);
+		for (const auto& [woodX, woodZ] : wood)
+		{
+			planted.woods.Add(woodX, woodZ);
+		}
 	}
 }
 
