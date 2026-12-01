@@ -10,6 +10,7 @@
 #include "landgen/Terrain.h"
 
 #include <cmath>
+#include <cstddef>
 
 #include <algorithm>
 #include <array>
@@ -232,6 +233,7 @@ terrain::BaseShape::BaseShape(int side, uint64_t seed, const BaseSettings& setti
     , _seed(seed)
     , _random(StageSeed(seed, Stage::BaseShape))
     , _dry(side, 0)
+    , _uncut(side, 0)
 {
 	auto& random = _random;
 	std::vector<Range> ranges;
@@ -299,6 +301,26 @@ terrain::BaseShape::BaseShape(int side, uint64_t seed, const BaseSettings& setti
 			};
 		}
 	}
+	for (size_t i = 0; i < count; ++i)
+	{
+		_uncut.values[i] = HeightOf(corners[i], 0.0f, settings) > k_SeaLevel ? 1 : 0;
+	}
+}
+
+terrain::BaseShape::Cut terrain::BaseShape::CutAt(float depth, const BaseSettings& settings)
+{
+	for (size_t i = 0; i < _corners.size(); ++i)
+	{
+		_dry.values[i] = HeightOf(_corners[i], depth, settings) > k_SeaLevel ? 1 : 0;
+	}
+	const size_t mainPieces = std::max<size_t>(settings.islands.size(), 1);
+	Cut cut {.coast = CoastOf(_dry, mainPieces, settings.smallestPiece), .necks = {}};
+	if (cut.coast.stray > settings.strayLand)
+	{
+		cut.necks = KeepNecks(_dry, _uncut, mainPieces, settings);
+		cut.coast = CoastOf(_dry, mainPieces, settings.smallestPiece);
+	}
+	return cut;
 }
 
 float terrain::BaseShape::CoastAt(float depth, const BaseSettings& settings)
@@ -308,12 +330,7 @@ float terrain::BaseShape::CoastAt(float depth, const BaseSettings& settings)
 	{
 		return known->second;
 	}
-	for (size_t i = 0; i < _corners.size(); ++i)
-	{
-		_dry.values[i] = HeightOf(_corners[i], depth, settings) > k_SeaLevel ? 1 : 0;
-	}
-	const size_t mainPieces = std::max<size_t>(settings.islands.size(), 1);
-	const float coast = CoastOf(_dry, mainPieces, settings.smallestPiece).kmPerKm2;
+	const float coast = CutAt(depth, settings).coast.kmPerKm2;
 	_coasts.emplace_back(depth, coast);
 	return coast;
 }
@@ -368,6 +385,11 @@ Grid<float> terrain::BaseShape::Heights(const BaseSettings& settings)
 	for (size_t i = 0; i < count; ++i)
 	{
 		heights.values[i] = HeightOf(corners[i], depth, settings);
+	}
+	// A neck keeps the ground of the outline before the bays
+	for (const auto corner : CutAt(depth, settings).necks)
+	{
+		heights.values[corner] = HeightOf(corners[corner], 0.0f, settings);
 	}
 
 	// The hollows: bowls in the low land, away from each other
@@ -495,6 +517,166 @@ terrain::OutlineCoast terrain::CoastOf(const Grid<uint8_t>& dry, size_t mainPiec
 	constexpr float k_Km2OfCorner = 0.0001f;
 	return {.kmPerKm2 = static_cast<float>(coastCorners) * k_KmOfCorner / (static_cast<float>(land) * k_Km2OfCorner),
 	        .stray = static_cast<float>(stray) / static_cast<float>(land)};
+}
+
+namespace
+{
+/// The pieces of the dry corners: the piece of each corner (-1 on a wet corner) and the size of each piece
+struct Pieces
+{
+	Grid<int> piece;
+	std::vector<size_t> sizes;
+};
+
+/// Finds the pieces of the dry corners. The corners of a piece touch along an axis.
+Pieces PiecesOf(const Grid<uint8_t>& dry)
+{
+	Pieces pieces {.piece = Grid<int>(dry.side, -1), .sizes = {}};
+	std::vector<size_t> open;
+	for (size_t start = 0; start < dry.values.size(); ++start)
+	{
+		if (dry.values[start] == 0 || pieces.piece.values[start] >= 0)
+		{
+			continue;
+		}
+		const auto label = static_cast<int>(pieces.sizes.size());
+		size_t size = 0;
+		open.assign(1, start);
+		pieces.piece.values[start] = label;
+		while (!open.empty())
+		{
+			const size_t here = open.back();
+			open.pop_back();
+			++size;
+			for (size_t i = 0; i < 4; ++i)
+			{
+				const int nx = dry.XOf(here) + k_Neighbours[i].dx;
+				const int nz = dry.ZOf(here) + k_Neighbours[i].dz;
+				if (!dry.Contains(nx, nz))
+				{
+					continue;
+				}
+				const size_t next = dry.Index(nx, nz);
+				if (dry.values[next] != 0 && pieces.piece.values[next] < 0)
+				{
+					pieces.piece.values[next] = label;
+					open.push_back(next);
+				}
+			}
+		}
+		pieces.sizes.push_back(size);
+	}
+	return pieces;
+}
+} // namespace
+
+std::vector<uint32_t> terrain::KeepNecks(Grid<uint8_t>& dry, const Grid<uint8_t>& uncut, size_t mainPieces,
+                                         const BaseSettings& settings)
+{
+	constexpr size_t k_NoCorner = std::numeric_limits<size_t>::max();
+	const int reach = std::max(settings.neckHalfWidth, 0);
+	std::vector<uint32_t> necks;
+	// One corner of each piece that no neck can join
+	std::vector<size_t> alone;
+	std::vector<size_t> from(dry.values.size(), k_NoCorner);
+	std::vector<size_t> open;
+	while (true)
+	{
+		const auto pieces = PiecesOf(dry);
+		std::vector<size_t> order(pieces.sizes.size());
+		std::iota(order.begin(), order.end(), size_t {0});
+		std::ranges::stable_sort(order, std::ranges::greater {}, [&pieces](size_t i) { return pieces.sizes[i]; });
+		std::vector<uint8_t> isMain(pieces.sizes.size(), 0);
+		for (size_t rank = 0; rank < std::min(mainPieces, order.size()); ++rank)
+		{
+			isMain[order[rank]] = 1;
+		}
+		// The largest piece outside the main pieces that a neck can join
+		const auto isAlone = [&pieces, &alone](size_t label) {
+			return std::ranges::any_of(
+			    alone, [&pieces, label](size_t corner) { return pieces.piece.values[corner] == static_cast<int>(label); });
+		};
+		const auto target = std::ranges::find_if(
+		    order.begin() + static_cast<std::ptrdiff_t>(std::min(mainPieces, order.size())), order.end(),
+		    [&pieces, &settings, &isAlone](size_t label) {
+			    return pieces.sizes[label] >= static_cast<size_t>(settings.smallestPiece) && !isAlone(label);
+		    });
+		if (target == order.end())
+		{
+			break;
+		}
+		// The search goes from all the corners of the piece through the corners that the bays cut, to a main piece
+		std::ranges::fill(from, k_NoCorner);
+		open.clear();
+		for (size_t i = 0; i < dry.values.size(); ++i)
+		{
+			if (pieces.piece.values[i] == static_cast<int>(*target))
+			{
+				from[i] = i;
+				open.push_back(i);
+			}
+		}
+		const size_t first = open.front();
+		size_t found = k_NoCorner;
+		for (size_t head = 0; head < open.size() && found == k_NoCorner; ++head)
+		{
+			const size_t here = open[head];
+			for (size_t i = 0; i < 4; ++i)
+			{
+				const int nx = dry.XOf(here) + k_Neighbours[i].dx;
+				const int nz = dry.ZOf(here) + k_Neighbours[i].dz;
+				if (!dry.Contains(nx, nz))
+				{
+					continue;
+				}
+				const size_t next = dry.Index(nx, nz);
+				const int label = pieces.piece.values[next];
+				if (label >= 0 && isMain[static_cast<size_t>(label)] != 0)
+				{
+					found = here;
+					break;
+				}
+				if (dry.values[next] == 0 && uncut.values[next] != 0 && from[next] == k_NoCorner)
+				{
+					from[next] = here;
+					open.push_back(next);
+				}
+			}
+		}
+		if (found == k_NoCorner)
+		{
+			alone.push_back(first);
+			continue;
+		}
+		// The neck: the cut corners near the line back to the piece
+		std::vector<size_t> line;
+		for (size_t corner = found; dry.values[corner] == 0; corner = from[corner])
+		{
+			line.push_back(corner);
+		}
+		for (const auto corner : line)
+		{
+			const int x = dry.XOf(corner);
+			const int z = dry.ZOf(corner);
+			for (int dx = -reach; dx <= reach; ++dx)
+			{
+				for (int dz = -reach; dz <= reach; ++dz)
+				{
+					if ((dx * dx) + (dz * dz) > reach * reach || !dry.Contains(x + dx, z + dz))
+					{
+						continue;
+					}
+					const size_t nearby = dry.Index(x + dx, z + dz);
+					if (dry.values[nearby] == 0 && uncut.values[nearby] != 0)
+					{
+						dry.values[nearby] = 1;
+						necks.push_back(static_cast<uint32_t>(nearby));
+					}
+				}
+			}
+		}
+	}
+	return necks;
 }
 
 void terrain::ErodeHydraulic(Grid<float>& heights, uint64_t seed, const HydraulicSettings& settings)
