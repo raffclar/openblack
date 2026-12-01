@@ -1178,6 +1178,64 @@ TEST(LandgenCursed, APlaceWithNoRoomForAStackGivesTheLandItsFeaturesBack)
 	}
 }
 
+TEST(LandgenCursed, NoThingOfAPlaceStandsUnderTheCanopyOfABigForest)
+{
+	const CursedLand land;
+	const auto ground = land.Ground();
+	// Big forests of a kind and a scale on a square grid in metres, from the first place to the far side of the land
+	const auto grid = [](uint8_t kind, float scale, float first, float step) {
+		std::vector<features::Feature> forests;
+		constexpr float k_Last = (CursedLand::k_Side * 10.0f) + 100.0f;
+		for (float x = first; x <= k_Last; x += step)
+		{
+			for (float z = first; z <= k_Last; z += step)
+			{
+				forests.push_back({.kind = features::Kind::BigForest,
+				                   .type = kind,
+				                   .x = x,
+				                   .z = z,
+				                   .angle = 0.0f,
+				                   .size = scale,
+				                   .maxSize = scale});
+			}
+		}
+		return forests;
+	};
+	const auto underAny = [](const std::vector<features::Feature>& forests, float x, float z) {
+		return std::ranges::any_of(forests,
+		                           [x, z](const features::Feature& forest) { return features::UnderBigForest(forest, x, z); });
+	};
+	// Big forests of the third kind at scale 2 cover all the land: their square canopies are 200 m across, 190 m apart
+	const auto cover = grid(2, 2.0f, 95.0f, 190.0f);
+	// Big forests of the first kind 250 m apart: the canopy of each is about 68 m from its middle at the most
+	const auto apart = grid(0, 1.0f, 300.0f, 250.0f);
+	size_t patches = 0;
+	for (uint64_t seed = 1; seed <= 12; ++seed)
+	{
+		auto placed = cover;
+		auto result = cursed::Place(ground, placed, seed, {});
+		EXPECT_TRUE(result.patches.empty());
+		EXPECT_TRUE(result.mists.empty());
+		EXPECT_EQ(placed.size(), cover.size());
+
+		placed = apart;
+		result = cursed::Place(ground, placed, seed, {});
+		patches += result.patches.size();
+		for (const auto& feature : placed)
+		{
+			if (feature.kind != features::Kind::BigForest)
+			{
+				EXPECT_FALSE(underAny(apart, feature.x, feature.z)) << seed << " " << feature.x << " " << feature.z;
+			}
+		}
+		for (const auto& mist : result.mists)
+		{
+			EXPECT_FALSE(underAny(apart, mist.x, mist.z)) << seed << " " << mist.x << " " << mist.z;
+		}
+	}
+	EXPECT_GT(patches, 0u);
+}
+
 TEST(LandgenCursed, TheThingsOfAPlaceStandInTheHeightsOfTheStory)
 {
 	const cursed::Settings settings;
