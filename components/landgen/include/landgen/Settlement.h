@@ -181,6 +181,10 @@ struct Settings
 	/// value from its place.
 	float buildingSpacing {22.0f};
 	float buildingShift {3.0f};
+	/// The houses of the towns of the story stand no farther than 120 m from the centre, apart from a few far houses (see
+	/// `TownMix::farHouseDistances`). A building of the town of a player whose slot is not free goes to a free place in
+	/// this distance.
+	float farthestHouse {120.0f};
 	/// The count of houses of a neutral town is from the first value to the second value. The town of a player gets its
 	/// houses from `StartTown`.
 	uint32_t fewestHouses {5};
