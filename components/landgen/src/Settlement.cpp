@@ -217,10 +217,11 @@ void AddPeople(Town& town, Random& random, const Settings& settings)
 
 /// Adds `count` fields past the last row of buildings, with the middle column on the line of the town. The fields fill
 /// the rows in turn, each row with the columns of the settings. The last row of buildings is `reach` metres from the
-/// middle of the town.
-void AddFields(Town& town, Axis along, Axis across, float reach, size_t count, const Grid<uint8_t>& keepClear,
-               const Settings& settings)
+/// middle of the town. A field whose square is not free is not added. Returns the count of fields that the town gets.
+size_t AddFields(Town& town, Axis along, Axis across, float reach, size_t count, const Grid<uint8_t>& keepClear,
+                 const Settings& settings)
 {
+	size_t added = 0;
 	const float fieldDistance = reach + settings.fieldGap + (k_FieldSide * 0.5f);
 	const float firstX = OnFieldLine(town.x + (along.x * fieldDistance));
 	const float firstZ = OnFieldLine(town.z + (along.z * fieldDistance));
@@ -237,8 +238,10 @@ void AddFields(Town& town, Axis along, Axis across, float reach, size_t count, c
 		if (IsFree(keepClear, x, z))
 		{
 			town.fields.push_back({.x = x, .z = z});
+			++added;
 		}
 	}
+	return added;
 }
 
 /// The count of fields of the full block of the settings
@@ -269,10 +272,10 @@ bool AddExtra(Town& town, Building building, std::optional<bool> planned, const 
 	return true;
 }
 
-/// The places of the town of a player for the buildings whose slots are not free, nearest to the centre first. A spare
-/// place is on the grid of the slots, no farther from the centre than the houses of a town of the story. It is not
-/// nearer to the temple than the slots of a wonder, and not on the fields past the last row of buildings. It is not the
-/// centre, a slot of the town, or a slot of a workshop, a graveyard or a wonder.
+/// The places of the town of a player for the buildings and the fields whose places are not free, nearest to the centre
+/// first. A spare place is on the grid of the slots, no farther from the centre than the houses of a town of the story.
+/// It is not nearer to the temple than the slots of a wonder, and not on the fields past the last row of buildings. It
+/// is not the centre, a slot of the town, or a slot of a workshop, a graveyard or a wonder.
 class SpareSlots
 {
 public:
@@ -299,6 +302,27 @@ public:
 			}
 		}
 		std::ranges::stable_sort(_slots, {}, [](Slot slot) { return (slot.across * slot.across) + (slot.along * slot.along); });
+	}
+
+	/// Puts a field on the square of the nearest spare place that is free. The square is the 10 metre square of the
+	/// fields that holds the middle of the place. A place that is not free stays unused. Returns false when no spare
+	/// place is free.
+	bool AddField(Town& town, Axis along, Axis across, const Grid<uint8_t>& keepClear, const Settings& settings)
+	{
+		while (_next < _slots.size())
+		{
+			const auto slot = _slots[_next++];
+			const float stepAcross = static_cast<float>(slot.across) * settings.buildingSpacing;
+			const float stepAlong = static_cast<float>(slot.along) * settings.buildingSpacing;
+			const float x = OnFieldLine(town.x + (across.x * stepAcross) + (along.x * stepAlong));
+			const float z = OnFieldLine(town.z + (across.z * stepAcross) + (along.z * stepAlong));
+			if (IsFree(keepClear, x, z))
+			{
+				town.fields.push_back({.x = x, .z = z});
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// Puts the building at the nearest spare place that is free. A place that is not free stays unused. Returns false
@@ -396,7 +420,17 @@ void Lay(Town& town, Axis along, const StartTown& start, const Grid<uint8_t>& ke
 		}
 	}
 	AddStartPeople(town, start, added, random);
-	AddFields(town, along, across, static_cast<float>(lastRow) * settings.buildingSpacing, start.fields, keepClear, settings);
+	// The town has all the fields of its skirmish town. A field whose square is near the water or on a river takes a
+	// spare place of the town, as the towns of the story put some fields apart from the block.
+	const auto fields = AddFields(town, along, across, static_cast<float>(lastRow) * settings.buildingSpacing, start.fields,
+	                              keepClear, settings);
+	for (size_t i = fields; i < start.fields; ++i)
+	{
+		if (!spare.AddField(town, along, across, keepClear, settings))
+		{
+			break;
+		}
+	}
 
 	// The workshop and the graveyard come last
 	const std::optional<bool> workshop = start.workshopWood.has_value() ? std::optional(false) : std::nullopt;

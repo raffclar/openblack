@@ -1549,8 +1549,8 @@ TEST(LandgenPlayers, ThePathsJoinTheStartsOfEachSmallLandForFourPlayers)
 namespace
 {
 /// The differences between the town of a player and its town of the skirmish land, as text. The text is empty when the
-/// town has each house, each planned house, the workshop, the graveyard, the storage pit, the creche and the people of
-/// the skirmish town.
+/// town has each house, each planned house, the workshop, the graveyard, the storage pit, the creche, the people and the
+/// fields of the skirmish town.
 std::string DifferencesOf(const settlement::Plan& plan, const settlement::StartTown& start)
 {
 	using settlement::Building;
@@ -1592,6 +1592,7 @@ std::string DifferencesOf(const settlement::Plan& plan, const settlement::StartT
 	const size_t graveyards = start.graveyard.has_value() ? 1 : 0;
 	expect(static_cast<size_t>(countOf(Building::Graveyard)) == graveyards, "graveyards",
 	       static_cast<size_t>(countOf(Building::Graveyard)), graveyards);
+	expect(plan.town.fields.size() == start.fields, "fields", plan.town.fields.size(), start.fields);
 	return differences;
 }
 
@@ -1617,8 +1618,8 @@ size_t SeaNear(const GeneratedLand& land, const settlement::Town& town, int reac
 }
 } // namespace
 
-// Each town of a player has the buildings and the people of the same player on the skirmish land with the same count of
-// players, also when the town stands near the water. The seeds include towns with the sea within 100 m.
+// Each town of a player has the buildings, the people and the fields of the same player on the skirmish land with the
+// same count of players, also when the town stands near the water. The seeds include towns with the sea within 100 m.
 TEST(LandgenPlayers, EachTownOfAPlayerHasAllTheBuildingsOfItsSkirmishTown)
 {
 	constexpr uint64_t k_LastSeed = 16;
