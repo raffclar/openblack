@@ -1228,10 +1228,12 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	}
 	// A land holds no more lakes on the hills than a land of the story does. The count includes the lakes that the
 	// basins of the land hold already, so the hollows only add lakes to a land that has too few. A basin whose rim is a
-	// wall stays dry, but it is a basin on the hills all the same, so the count includes it.
+	// wall stays dry, but it is a basin on the hills all the same, so the count includes it. For the same reason, the count
+	// includes a basin that goes lower or stays dry because it has low ground in its rim.
 	auto hillSettings = settings;
 	hillSettings.highLakes.highestRim = 0.0f;
 	hillSettings.highLakes.steepestRim = 0.0f;
+	hillSettings.highLakes.rimReach = 0;
 	std::vector<lakes::Keep> hillDry;
 	hillDry.reserve(starts.size() * 2);
 	for (size_t i = 0; i < starts.size(); ++i)
