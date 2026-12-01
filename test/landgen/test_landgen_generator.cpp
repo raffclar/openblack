@@ -2042,6 +2042,8 @@ TEST(LandgenGenerator, EveryBlockHasTheSameDiagonals)
 TEST(LandgenGenerator, TheTownOfThePlayerStandsOffTheFlatTopOfItsTemple)
 {
 	// The temple stands in the middle of the flat top of the start. The town stands off the top, on its own flat ground.
+	// The flat ground in the shore steps of the sea or a river keeps the steps, so the check skips the corners near the
+	// water.
 	const StartSettings start;
 	const settlement::Settings rules;
 	const settlement::SiteSettings sites;
@@ -2050,6 +2052,21 @@ TEST(LandgenGenerator, TheTownOfThePlayerStandsOffTheFlatTopOfItsTemple)
 	{
 		const auto land = Generate(SmallSettings(seed));
 		const auto& plan = land.settlement;
+		Grid<uint8_t> water(land.cells.side, 0);
+		for (size_t i = 0; i < water.values.size(); ++i)
+		{
+			water.values[i] = static_cast<uint8_t>(land.cells.values[i].altitude <= 3 ? 1 : 0);
+		}
+		for (const auto& river : land.rivers)
+		{
+			for (const auto corner : river.corners)
+			{
+				water.values[corner] = 1;
+			}
+		}
+		const auto toWater = climate::DistanceToWater(water);
+		// One corner more than the shore steps, because the sea at the town stage can be one corner larger or smaller
+		const auto nearWater = static_cast<float>(terrain::k_ShoreSteps.size() + 1);
 		EXPECT_NEAR(plan.citadelX, land.start.x * 10.0f, 0.01f) << seed;
 		EXPECT_NEAR(plan.citadelZ, land.start.z * 10.0f, 0.01f) << seed;
 		const float distance = std::hypot(plan.town.x - plan.citadelX, plan.town.z - plan.citadelZ);
@@ -2071,7 +2088,8 @@ TEST(LandgenGenerator, TheTownOfThePlayerStandsOffTheFlatTopOfItsTemple)
 				const float topZ = static_cast<float>(cz + dz) - land.start.z;
 				const bool onTop = std::hypot(topX, topZ) <= start.flatRadius + 1.0f;
 				const auto most = static_cast<float>(radius * radius);
-				if ((offX * offX) + (offZ * offZ) <= most && land.heightUnits.Contains(cx + dx, cz + dz) && !onTop)
+				if ((offX * offX) + (offZ * offZ) <= most && land.heightUnits.Contains(cx + dx, cz + dz) && !onTop &&
+				    toWater.At(cx + dx, cz + dz) > nearWater)
 				{
 					const auto units = land.heightUnits.At(cx + dx, cz + dz);
 					middle = middle.value_or(units);
