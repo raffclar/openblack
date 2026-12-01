@@ -456,6 +456,41 @@ void RollGround(Grid<float>& heights, uint64_t seed, const RollSettings& setting
 /// draws the first three at the sea level, and the fourth is the first ground above the water.
 constexpr std::array<float, 4> k_ShoreSteps {2.0f, 3.0f, 3.2f, 4.0f};
 
+/// The first rings of corners round the water always hold the shore steps. A ring holds the corners that are the same
+/// number of corners away from the water along the two axes, so the diagonal corner three corners away is in ring 3.
+constexpr int k_StepRings = 3;
+
+/// A point of the spread of the end of the flat strip along a coast
+struct StripEdge
+{
+	/// The distance from the water, in corners
+	float distance;
+	/// The part of the coast where the flat strip goes to this distance or farther
+	float share;
+};
+
+/// The end of the flat strip on the lands of the story, on the coasts that have no beach. Past ring 3, the part of the
+/// ground at altitude 4 or lower at each distance from the sea, less the part of the land 12 to 40 corners from the sea
+/// at altitude 4 or lower (1.4%). The data is from the 8 lands of the story, with no change where the part increases
+/// with the distance.
+constexpr std::array k_StripEdges {
+    StripEdge {.distance = 3.606f, .share = 1.0f},    StripEdge {.distance = 4.0f, .share = 0.618f},
+    StripEdge {.distance = 4.123f, .share = 0.618f},  StripEdge {.distance = 4.472f, .share = 0.331f},
+    StripEdge {.distance = 5.102f, .share = 0.163f},  StripEdge {.distance = 5.764f, .share = 0.094f},
+    StripEdge {.distance = 6.193f, .share = 0.081f},  StripEdge {.distance = 6.708f, .share = 0.059f},
+    StripEdge {.distance = 7.116f, .share = 0.054f},  StripEdge {.distance = 7.709f, .share = 0.04f},
+    StripEdge {.distance = 8.138f, .share = 0.031f},  StripEdge {.distance = 8.708f, .share = 0.029f},
+    StripEdge {.distance = 9.223f, .share = 0.02f},   StripEdge {.distance = 9.866f, .share = 0.012f},
+    StripEdge {.distance = 10.156f, .share = 0.012f}, StripEdge {.distance = 10.732f, .share = 0.01f},
+    StripEdge {.distance = 11.198f, .share = 0.005f}, StripEdge {.distance = 11.682f, .share = 0.005f},
+    StripEdge {.distance = 12.0f, .share = 0.0f},
+};
+
+/// The distance where the flat strip ends on the given part of the coast. The edges go from the nearest to the farthest,
+/// and the share of each edge is not more than the share of the edge before it. A share of 1 gives the nearest edge, a
+/// share of 0 gives the farthest edge, and the distance between two edges is along the line between them.
+[[nodiscard]] float StripEdgeAt(std::span<const StripEdge> edges, float share);
+
 struct ShelfSettings
 {
 	/// The sea next to the land is this high or lower, so that each corner of the sea holds water. At the end, the sea
@@ -483,6 +518,9 @@ struct ShelfSettings
 	float bankLow {10.0f};
 	float bankHigh {22.0f};
 	float frequency {9.0f};
+	/// The spread of the end of the flat strip along the coast, as on the lands of the story. The noise of the shore puts
+	/// each part of the coast at its place in the spread. A beach can make the strip wider.
+	std::span<const StripEdge> stripEdges {k_StripEdges};
 	/// The cliffs: the rise of the face for each corner, and the altitude of the top, from the lowest to the highest
 	/// that the noise gives
 	float cliffRise {28.0f};
@@ -507,8 +545,9 @@ struct ShelfSettings
 /// Makes the coast as on the lands of the story: the sea, the shore steps, then a beach, a bank or a cliff. The noise
 /// divides the coast into sectors. A beach is a long flat strip of low ground with dunes behind it. A cliff rises
 /// steeply from the shore steps, also where the land behind is low, but not at the rivers. On a bank, the ground near
-/// the water goes down to the strip. The result is the width of the flat strip at each corner, in corners from the
-/// water. riverDistance can be null. When seaCliffs is not null, it gets 1 at each corner that a cliff lifts.
+/// the water goes down to the strip. The flat strip ends at a different distance on each part of the coast
+/// (stripEdges). The result is the width of the flat strip at each corner, in corners from the water. riverDistance can be
+/// null. When seaCliffs is not null, it gets 1 at each corner that a cliff lifts.
 [[nodiscard]] Grid<float> ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
                                      const ShelfSettings& settings, Grid<uint8_t>* seaCliffs = nullptr);
 
