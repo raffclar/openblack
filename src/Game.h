@@ -38,6 +38,7 @@
 #include "Common/Zoomer.h"
 #include "Creature/BonusCreatures.h"
 #include "Creature/CreatureFight.h"
+#include "Debug/ScreenshotSeries.h"
 #include "Debug/SimRun.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Debug/TestbedScenarioChecks.h"
@@ -244,6 +245,8 @@ struct Arguments
 	/// A testbed scenario to run as the game starts, by its id, and how to measure its crowd if it has one
 	std::optional<ScenarioRequest> scenario;
 	std::optional<std::pair</* frame number */ uint32_t, /* output */ std::filesystem::path>> requestScreenshot;
+	/// For tools: more pictures after the first picture of requestScreenshot, to record the game in motion
+	std::optional<screenshot_series::Series> screenshotSeries;
 	/// For tests: the frame at which the renderer makes the graphics device again, as after a lost device
 	std::optional<uint32_t> deviceRestoreFrame;
 	/// For tests: the frame at which the renderer loses the graphics device, finds the loss and makes the device again
@@ -1012,6 +1015,8 @@ private:
 	void PlaceScreenLabels();
 
 	std::optional<std::pair</* frame number */ uint32_t, /* output */ std::filesystem::path>> _requestScreenshot;
+	/// For tools: the series of pictures that gives the next picture after each picture of it
+	std::optional<screenshot_series::Series> _screenshotSeries;
 	/// For tests: the frame at which the renderer makes the graphics device again
 	std::optional<uint32_t> _deviceRestoreFrame;
 	/// For tests: the frame at which the renderer loses the graphics device

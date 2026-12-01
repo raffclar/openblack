@@ -61,7 +61,7 @@ using generated_land::ChoiceRange;
 using generated_land::Choices;
 
 /// The ranges keep the land inside the limits of the map. Above the highest altitude, the crests of the land are flat.
-constexpr std::array<ChoiceRange, 17> k_ChoiceRanges {{
+constexpr std::array<ChoiceRange, 18> k_ChoiceRanges {{
     {"land", "land amount", &Choices::landAmount, -30, 30},
     {"ranges", "mountain ranges", &Choices::ranges, 0, 6},
     {"mountains", "mountain height", &Choices::mountainHeight, 100, 450},
@@ -79,6 +79,7 @@ constexpr std::array<ChoiceRange, 17> k_ChoiceRanges {{
     {"players", "players", &Choices::players, 1, static_cast<int32_t>(landgen::players::k_MostPlayers)},
     {"type", "land type (-1 seed)", &Choices::landType, -1, static_cast<int32_t>(landgen::landtypes::k_TypeCount) - 1},
     {"archipelago", "archipelago (1 on)", &Choices::archipelago, 0, 1},
+    {"apart", "stands apart (1 on)", &Choices::standsApart, 0, 1},
 }};
 
 /// Reads a whole number that fills all of the text, or gives false
@@ -240,6 +241,7 @@ landgen::Settings generated_land::SettingsOf(const Choices& choices)
 	// More stands of trees also let the land keep more features
 	const float density = static_cast<float>(clamped.trees) / k_Hundredths;
 	settings.features.treeDensity = density;
+	settings.features.keepStandsApart = clamped.standsApart != 0;
 	settings.features.most = static_cast<size_t>(static_cast<float>(settings.features.most) * density);
 	settings.players.count = static_cast<uint32_t>(clamped.players);
 	return settings;
@@ -306,6 +308,30 @@ std::optional<uint64_t> generated_land::SeedOf(std::string_view path)
 {
 	const auto choices = ChoicesOf(path);
 	return choices.has_value() ? std::optional(choices->seed) : std::nullopt;
+}
+
+std::string generated_land::HashText(uint64_t hash)
+{
+	return fmt::format("{:016x}", hash);
+}
+
+std::optional<std::string> generated_land::HashRefusal(std::optional<uint64_t> own, std::string_view server)
+{
+	if (server.empty())
+	{
+		return std::nullopt;
+	}
+	if (!own.has_value())
+	{
+		return fmt::format("this computer made no generated land, and the land of the game server has the hash {}", server);
+	}
+	if (HashText(*own) != server)
+	{
+		return fmt::format("the generated land of this computer has the hash {}, and the land of the game server has the "
+		                   "hash {}",
+		                   HashText(*own), server);
+	}
+	return std::nullopt;
 }
 
 const std::array<generated_land::MaterialSource, landgen::countries::k_SurfaceCount>& generated_land::MaterialSources()

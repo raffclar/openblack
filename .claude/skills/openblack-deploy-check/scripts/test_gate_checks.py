@@ -215,6 +215,84 @@ class DeployLogItemTest(unittest.TestCase):
         self.assertFalse(state)
 
 
+class ServiceDeployLogTest(unittest.TestCase):
+    """A log of the Deploy service workflow is checked for the service ref, with no game labels and no crash."""
+
+    NEW = "d02813608a413a131a7c85dde81eecfc73ebefe6"
+    OLD = "0123456789abcdef0123456789abcdef01234567"
+    LOG = ("[Deploy service/plan] set-output:: service_sha=" + NEW + "\n"
+           "[Deploy service/deploy   ]   | live_service_sha=" + OLD + "\n"
+           "[Deploy service/deploy   ]   | every check passed\n[Deploy service/deploy   ] Job succeeded\n")
+
+    def test_detects_a_service_log_only(self):
+        import post_deploy_check as check
+        self.assertTrue(check.is_service_log(self.LOG))
+        self.assertFalse(check.is_service_log("[Deploy game/deploy] web_build=20261126-232642-eeb5582ce\n"))
+        self.assertFalse(check.is_service_log(None))
+
+    def test_passes_with_the_service_ref_and_every_check_passed(self):
+        import post_deploy_check as check
+        _, state, detail = check.service_log_result(self.LOG, self.NEW[:9])
+        self.assertTrue(state, detail)
+        self.assertTrue(check.service_log_result(self.LOG)[1])
+
+    def test_fails_for_another_ref_or_failed_checks_or_no_ref(self):
+        import post_deploy_check as check
+        self.assertFalse(check.service_log_result(self.LOG, self.OLD)[1])
+        self.assertFalse(check.service_log_result(self.LOG.replace("every check passed", "a check failed"))[1])
+        self.assertFalse(check.service_log_result(self.LOG.replace("Job succeeded", "Job failed"))[1])
+        self.assertFalse(check.service_log_result("[Deploy service/plan] nothing\n")[1])
+
+    def test_rollback_note_names_the_earlier_commit(self):
+        import contextlib
+        import io
+        import post_deploy_check as check
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            check.service_rollback_note(self.LOG)
+            check.service_rollback_note(self.LOG.replace(self.OLD, self.NEW))
+            check.service_rollback_note("[Deploy service/plan] nothing\n")
+        text = out.getvalue()
+        self.assertIn(self.OLD, text)
+        self.assertIn("no earlier service commit", text)
+        self.assertIn("names no service commit", text)
+
+    def test_game_rollback_note_does_not_crash_without_a_commit(self):
+        import contextlib
+        import io
+        import post_deploy_check as check
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            check.rollback_note("E:/no/such/out", None)
+        self.assertIn("no game rollback note", out.getvalue())
+
+    def test_main_on_a_service_log_does_not_crash(self):
+        import contextlib
+        import io
+        import tempfile
+        import post_deploy_check as check
+        check.results.clear()
+        saved = check.one_request, check.sentry_item
+        answers = {"/": (302, {"Location": "/account/login/"}, b""), "/play/openblack.wasm": (401, {}, b"")}
+        check.one_request = lambda url, **_: answers[url.replace("https://site", "")]
+        check.sentry_item = lambda _since: check.item("Sentry: no new issue since the deploy", True, "none")
+        out = io.StringIO()
+        try:
+            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(out):
+                log = os.path.join(folder, "act-service-live.log")
+                with open(log, "w", encoding="utf-8") as handle:
+                    handle.write(self.LOG)
+                sys.argv = ["x", "--since", "2026-11-30T00:00:00Z", "--site", "https://site",
+                            "--tars", os.path.join(folder, "none"), "--deploy-log", log]
+                code = check.main()
+        finally:
+            check.one_request, check.sentry_item = saved
+        text = out.getvalue()
+        self.assertEqual(code, 0, text)
+        self.assertIn("PASS: 4 of 4 items pass", text)
+        self.assertIn("earlier service commit: " + self.OLD, text)
+
+
 if __name__ == "__main__":
     try:
         import PIL  # noqa: F401

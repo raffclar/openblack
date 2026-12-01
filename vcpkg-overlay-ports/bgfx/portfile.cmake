@@ -71,6 +71,31 @@ vcpkg_download_distfile(
 #   The submit copies the program uniforms into the stage blocks only when a value or the program changed. On the
 #   32-god map, 91% of the uniform values that the draws set are the same as before, and about 46% of the draws
 #   change no value. The values that the shaders read do not change.
+# - webgpu-bind-groups-per-resource: when a texture or a buffer is destroyed, only the cached bind groups that use it
+#   are released. Before, each destroyed texture, buffer or frame buffer released all the cached bind groups, and the
+#   next frame made all of its bind groups again. With 100 creatures, the render frames after such a destroy took 4 to
+#   38 ms, and 42 to 44% of that time was the new bind groups (1.6% in the other frames). The game thread then waited
+#   for the render thread at the end of its frame. A texture whose size changes also releases its bind groups, which
+#   kept the old texture before. The textures and buffers that the draws use do not change.
+# - webgpu-bind-groups-full-key: the bind group cache keeps the full key of each bind group (the bindings, the layout,
+#   the uniform buffer and the sizes of the uniform blocks) and compares it when it finds a bind group. Before, the
+#   cache found a bind group only by a 32-bit hash of the key, thus two keys with the same hash used the same bind
+#   group (the textures of another draw). A reset of the renderer and a change of the wireframe mode release the
+#   pipelines and their layouts, thus they now release the cached bind groups too: a new layout can get the address
+#   of a released layout. The textures and buffers that the draws use do not change.
+# - webgpu-pipeline-views-full-key: the render and compute pipeline caches and the texture view cache keep the full
+#   key of each entry and compare it when they find an entry. A pipeline key is the bytes that make its hash; a
+#   texture view key is the texture and the values of the view. Before, these caches found an entry only by a 32-bit
+#   hash, thus two keys with the same hash used the same pipeline or texture view. The two bgfx caches (StateCacheLru
+#   and StateCacheT) get a key type; the other renderers keep the 64-bit key. The hashes do not change.
+# - webgpu-pipeline-layouts-safe-release: a pipeline that a full pipeline cache removes keeps its bind group layout
+#   until the next submit starts. Then the renderer releases the cached bind groups that use that layout, and then
+#   the layout. Before, the cache released the layout at once, and a new layout could get its address (the web
+#   handles are table indexes), thus a draw could get a bind group of the released layout. A renderer reset and a
+#   wireframe change release the bind groups after the pipelines. A debug build traces the number of the removals.
+# - webgpu-shader-key-second-hash: the pipeline key identifies each shader by its 32-bit content hash, a second hash
+#   (CRC-32) of the same values and the size of its code. Before, two shaders with the same content hash used the
+#   same pipeline.
 # A change to shaderc's ESSL output (the WebGL 2 shaders). It does not change the SPIR-V, WGSL, Metal or Direct3D
 # shaders:
 # - essl-no-inline: the ESSL shaders do not get the passes that inline functions. The inline of a function that
@@ -81,6 +106,9 @@ vcpkg_download_distfile(
 #   program link when it makes them. The driver links in the background, and the first draw with a program reads
 #   the link result. Thus the browser links the programs in parallel while the game loads its resources.
 #   Without the extension, the renderer links as before.
+# - gl-update-all-layers: an update of many layers of a texture array, without UNPACK_ROW_LENGTH (WebGL 2), copies
+#   all the layers into its own buffer. Before, it copied only the first layer, and the other layers got bytes that
+#   nobody wrote. The land gives its block textures to WebGL 2 in a small number of updates of many layers.
 # Changes to the Vulkan renderer:
 # - vulkan-one-pipeline-cache: the renderer reads the application's kept pipeline cache one time, when it starts, and
 #   makes all pipelines in that one cache. It gives the cache back one time, when it stops. Before, each new pipeline
@@ -146,6 +174,7 @@ vcpkg_extract_source_archive(
     webgpu-prefetch-keep-pipelines.patch
     webgpu-pipeline-key-by-layout.patch
     gl-parallel-link.patch
+    gl-update-all-layers.patch
     webgpu-uniform-reuse.patch
     webgpu-lose-device.patch
     depth-ties-submit-order.patch
@@ -153,6 +182,11 @@ vcpkg_extract_source_archive(
     webgpu-submit-recent-states.patch
     webgpu-uniform-changes.patch
     sampler-uniforms-gl-only.patch
+    webgpu-bind-groups-per-resource.patch
+    webgpu-bind-groups-full-key.patch
+    webgpu-pipeline-views-full-key.patch
+    webgpu-pipeline-layouts-safe-release.patch
+    webgpu-shader-key-second-hash.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx

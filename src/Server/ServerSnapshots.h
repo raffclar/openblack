@@ -115,6 +115,11 @@ struct Room
 	/// game compares this start with its command line, and loads the land of `start` before the world. Empty when the land
 	/// of the room did not change. A file of format 8 or older has none.
 	std::string firstStart;
+	/// The land that the room played before its first generated land, as the text of an "editor.land" frame, and how the
+	/// game on it started (its opening). The exit of the land generator goes back to it. Empty when the room has no such
+	/// land. A file of format 10 or older has none.
+	std::string landBefore;
+	std::string openingBefore;
 
 	bool operator==(const Room&) const = default;
 };

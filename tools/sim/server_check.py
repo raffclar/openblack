@@ -101,6 +101,14 @@ def wsl_path(path):
     return path
 
 
+def wsl_server_command(distro, server, arguments):
+    """The command that starts the Linux server in WSL. WSL does not give the Windows environment to the Linux
+    program, so the command gives SENTRY_DSN itself. With no SENTRY_DSN, the value is "off": a shipping server has the
+    DSN of the live Sentry project in it, and a test run must not send a report to that project."""
+    dsn = os.environ.get("SENTRY_DSN") or sim_paths.NO_REPORTS_DSN
+    return ["wsl", "-d", distro, "--", "env", f"SENTRY_DSN={dsn}", server] + list(arguments)
+
+
 def split_by_land(turns):
     """The (turn, value) pairs in order, as one dict of the turns for each land. A turn that is not more than the turn
     before it starts the next land: a load starts the turn count again."""
@@ -339,8 +347,8 @@ def main():
                       "--seed", str(options.seed), "-n", str(options.turns), "--frame-ms", str(options.frame_ms),
                       "-l", local(server_log), "--log-checksums"]
     if options.wsl_server:
-        server_command = ["wsl", "-d", options.wsl_distro, "--", options.wsl_server, "-g",
-                          local(options.game_path)] + server_command[3:]
+        server_command = wsl_server_command(options.wsl_distro, options.wsl_server,
+                                            ["-g", local(options.game_path)] + server_command[3:])
     server_command += options.server_args.split()
     if options.all_computer_gods:
         server_command.append("--all-computer-gods")

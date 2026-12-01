@@ -34,8 +34,16 @@ constexpr std::string_view k_TestErrorText = "Sentry test error";
 /// The name of the folder of the reports that wait, next to the log file
 constexpr std::string_view k_DatabaseFolderName = ".sentry-native";
 
-/// The DSN to use: the SENTRY_DSN environment variable when it is set and not empty, else the DSN of the build. None when
-/// both are empty.
+/// The value of the SENTRY_DSN environment variable that stops all the reports, also the reports to the DSN of the build.
+/// Local runs of a shipping build (the deploy gate, the test tools) give this value.
+constexpr std::string_view k_ReportsOffValue = "off";
+
+/// Whether the value is the value that stops all the reports. The case of the letters does not matter.
+[[nodiscard]] bool IsReportsOff(std::string_view value) noexcept;
+/// The DSN to use:
+/// - none when the SENTRY_DSN environment variable has the value that stops the reports (k_ReportsOffValue),
+/// - else the SENTRY_DSN environment variable when it is set and not empty,
+/// - else the DSN of the build. None when the DSN of the build is empty.
 [[nodiscard]] std::optional<std::string> ChooseDsn(std::optional<std::string_view> fromEnvironment, std::string_view fromBuild);
 /// The release of the reports: "openblack@" with the semantic version, a "+" and the commit
 [[nodiscard]] std::string ReleaseName(std::string_view semanticVersion, std::string_view commit);

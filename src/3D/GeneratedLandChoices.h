@@ -56,6 +56,9 @@ struct Choices
 	/// 1 lets the land be an archipelago: the seed can pick it, and the archipelago type makes it. With 0, the seed picks
 	/// another type. The archipelago is an option that is off by default, so the first value is 0.
 	int32_t archipelago {0};
+	/// 1 keeps the stands of trees apart, as on the lands of the story. 0 lets the stands touch, so that a land with
+	/// many more stands gets all of them. Only for tests of the frame rate.
+	int32_t standsApart {1};
 
 	bool operator==(const Choices&) const = default;
 };
@@ -87,4 +90,9 @@ constexpr std::string_view k_PathPrefix = "landgen:";
 [[nodiscard]] std::optional<Choices> ChoicesOf(std::string_view path);
 /// The seed of the path of a generated land, or nothing for another path
 [[nodiscard]] std::optional<uint64_t> SeedOf(std::string_view path);
+/// The hash of a whole generated land as 16 hexadecimal digits, as the start of a network game sends it
+[[nodiscard]] std::string HashText(uint64_t hash);
+/// Why a computer does not play the generated land of a network game, or nothing when its land has the hash of the land
+/// of the game server. An empty hash of the server checks nothing.
+[[nodiscard]] std::optional<std::string> HashRefusal(std::optional<uint64_t> own, std::string_view server);
 } // namespace openblack::generated_land

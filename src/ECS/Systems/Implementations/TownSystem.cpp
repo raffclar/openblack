@@ -1489,35 +1489,12 @@ void TownSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, bool landD
 			_symbolCentres.push_back(entity);
 		}
 	});
-	// The memory of the symbols comes in while the symbols of the centres before them take their step. Before the step
-	// of a centre, each of the next centres gets one level of its memory: the nearest centre gets the last level. The
-	// first centres get their first levels at the start.
-	constexpr auto k_Levels = static_cast<std::ptrdiff_t>(ParticleRuleSystemInterface::k_PrefetchLevels);
+	// Each centre that shows the symbols has a running effect. A centre whose effect ended, or that has none, starts a
+	// new effect. A start draws no random number and changes nothing that a step reads. Thus all the starts can come
+	// before the steps.
 	_symbolEffects.clear();
-	std::ranges::transform(_symbolCentres, std::back_inserter(_symbolEffects), [this](entt::entity centre) {
-		const auto found = _beliefSymbols.find(centre);
-		return found != _beliefSymbols.end() ? found->second : ParticleRuleSystemInterface::k_NoEffect;
-	});
-	const auto prefetchAfter = [this, &particles](std::ptrdiff_t stepped) {
-		const auto first = std::max(stepped + 1, std::ptrdiff_t {0});
-		const auto last = std::min(stepped + k_Levels, static_cast<std::ptrdiff_t>(_symbolEffects.size()) - 1);
-		if (first <= last)
-		{
-			particles.PrefetchSteps(
-			    std::span(_symbolEffects).subspan(static_cast<size_t>(first), static_cast<size_t>(last - first + 1)),
-			    static_cast<size_t>(k_Levels + stepped - first));
-		}
-	};
-	if (step.has_value())
+	for (const auto entity : _symbolCentres)
 	{
-		for (std::ptrdiff_t before = -k_Levels; before < 0; ++before)
-		{
-			prefetchAfter(before);
-		}
-	}
-	for (size_t i = 0; i < _symbolCentres.size(); ++i)
-	{
-		const auto entity = _symbolCentres[i];
 		auto found = _beliefSymbols.find(entity);
 		if (found == _beliefSymbols.end() || !particles.IsRunning(found->second))
 		{
@@ -1528,16 +1505,15 @@ void TownSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, bool landD
 			}
 			particles.AddTarget(effect, entity);
 			found = _beliefSymbols.insert_or_assign(entity, effect).first;
-			_symbolEffects[i] = effect;
 		}
 		// The world's particle draw leaves the symbols out, also after a load. The renderer draws them just after the
 		// centre's column.
 		particles.SetDrawnAlone(found->second);
-		if (step.has_value())
-		{
-			prefetchAfter(static_cast<std::ptrdiff_t>(i));
-			particles.ProcessByFrame(found->second, *step);
-		}
+		_symbolEffects.push_back(found->second);
+	}
+	if (step.has_value())
+	{
+		particles.ProcessManyByFrame(_symbolEffects, *step);
 	}
 	_frameLinks.reset();
 	_frameDrawnPlaces.reset();

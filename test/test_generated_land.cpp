@@ -72,8 +72,16 @@ TEST(GeneratedLand, TheFirstChoicesGiveTheFirstSettingsOfTheGenerator)
 	EXPECT_EQ(settings.topHeight, first.topHeight);
 	EXPECT_EQ(settings.features.treeDensity, first.features.treeDensity);
 	EXPECT_EQ(settings.features.most, first.features.most);
+	EXPECT_TRUE(settings.features.keepStandsApart);
 	EXPECT_FALSE(settings.landType.type.has_value());
 	EXPECT_FALSE(settings.landType.archipelago);
+}
+
+TEST(GeneratedLand, TheStandsApartChoiceCanLetTheStandsTouch)
+{
+	EXPECT_FALSE(generated_land::SettingsOf({.seed = 7, .trees = 5000, .standsApart = 0}).features.keepStandsApart);
+	EXPECT_EQ(generated_land::PathOf({.seed = 7, .trees = 5000, .standsApart = 0}), "landgen:7;trees=5000;apart=0");
+	EXPECT_EQ(generated_land::ChoicesOf("landgen:7;apart=0"), (generated_land::Choices {.seed = 7, .standsApart = 0}));
 }
 
 TEST(GeneratedLand, TheLandTypeNeedsTheArchipelagoChoiceForAnArchipelago)
@@ -176,6 +184,26 @@ TEST(GeneratedLand, APathWithAnUnknownOrBadChoiceIsNotAGeneratedLand)
 	EXPECT_FALSE(generated_land::ChoicesOf("landgen:7;ranges=").has_value());
 	EXPECT_FALSE(generated_land::ChoicesOf("landgen:7;").has_value());
 	EXPECT_FALSE(generated_land::ChoicesOf("landgen:;ranges=4").has_value());
+}
+
+TEST(GeneratedLand, TheHashTextHasSixteenDigits)
+{
+	EXPECT_EQ(generated_land::HashText(0), "0000000000000000");
+	EXPECT_EQ(generated_land::HashText(0x4B6F2735EE622750ULL), "4b6f2735ee622750");
+}
+
+TEST(GeneratedLand, AComputerPlaysTheGeneratedLandOnlyWithTheHashOfTheServer)
+{
+	EXPECT_FALSE(generated_land::HashRefusal(0x4B6F2735EE622750ULL, "4b6f2735ee622750").has_value());
+	const auto other = generated_land::HashRefusal(0x4B6F2735EE622751ULL, "4b6f2735ee622750");
+	ASSERT_TRUE(other.has_value());
+	// The log line gives both hashes
+	EXPECT_NE(other->find("4b6f2735ee622751"), std::string::npos);
+	EXPECT_NE(other->find("4b6f2735ee622750"), std::string::npos);
+	EXPECT_TRUE(generated_land::HashRefusal(std::nullopt, "4b6f2735ee622750").has_value());
+	// A server with no hash checks nothing
+	EXPECT_FALSE(generated_land::HashRefusal(0x1ULL, "").has_value());
+	EXPECT_FALSE(generated_land::HashRefusal(std::nullopt, "").has_value());
 }
 
 TEST(GeneratedLand, EachSurfaceTakesAMaterialOfTheStory)

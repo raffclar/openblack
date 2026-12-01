@@ -1,0 +1,176 @@
+diff --git a/bgfx/src/renderer_webgpu.cpp b/bgfx/src/renderer_webgpu.cpp
+index ccd9833..626a238 100644
+--- a/bgfx/src/renderer_webgpu.cpp
++++ b/bgfx/src/renderer_webgpu.cpp
+@@ -1691,7 +1691,7 @@ WGPU_IMPORT
+ 
+ 		void destroyIndexBuffer(IndexBufferHandle _handle) override
+ 		{
+-			invalidateBindGroupCache();
++			invalidateBindGroups(Binding::IndexBuffer, _handle.idx);
+ 			m_indexBuffers[_handle.idx].destroy();
+ 			m_indexBuffers.release(_handle.idx);
+ 		}
+@@ -1714,7 +1714,7 @@ WGPU_IMPORT
+ 
+ 		void destroyVertexBuffer(VertexBufferHandle _handle) override
+ 		{
+-			invalidateBindGroupCache();
++			invalidateBindGroups(Binding::VertexBuffer, _handle.idx);
+ 			m_vertexBuffers[_handle.idx].destroy();
+ 			m_vertexBuffers.release(_handle.idx);
+ 		}
+@@ -1731,7 +1731,7 @@ WGPU_IMPORT
+ 
+ 		void destroyDynamicIndexBuffer(IndexBufferHandle _handle) override
+ 		{
+-			invalidateBindGroupCache();
++			invalidateBindGroups(Binding::IndexBuffer, _handle.idx);
+ 			m_indexBuffers[_handle.idx].destroy();
+ 			m_indexBuffers.release(_handle.idx);
+ 		}
+@@ -1749,7 +1749,7 @@ WGPU_IMPORT
+ 
+ 		void destroyDynamicVertexBuffer(VertexBufferHandle _handle) override
+ 		{
+-			invalidateBindGroupCache();
++			invalidateBindGroups(Binding::VertexBuffer, _handle.idx);
+ 			m_vertexBuffers[_handle.idx].destroy();
+ 			m_vertexBuffers.release(_handle.idx);
+ 		}
+@@ -2160,6 +2160,9 @@ WGPU_IMPORT
+ 			tc.m_mem       = NULL;
+ 			bx::write(&writer, tc, bx::ErrorAssert{});
+ 
++			// The bind groups that use the texture keep the old texture
++			invalidateBindGroups(Binding::Texture, _handle.idx);
++
+ 			texture.destroy();
+ 			texture.create(mem, texture.m_flags, 0);
+ 
+@@ -2174,7 +2177,7 @@ WGPU_IMPORT
+ 
+ 		void destroyTexture(TextureHandle _handle) override
+ 		{
+-			invalidateBindGroupCache();
++			invalidateBindGroups(Binding::Texture, _handle.idx);
+ 			m_textures[_handle.idx].destroy();
+ 			m_textures.release(_handle.idx);
+ 		}
+@@ -2208,7 +2211,8 @@ WGPU_IMPORT
+ 
+ 		void destroyFrameBuffer(FrameBufferHandle _handle) override
+ 		{
+-			invalidateBindGroupCache();
++			// A bind group does not use the views of a frame buffer. The textures of the frame buffer release their
++			// bind groups when they are destroyed.
+ 
+ 			FrameBufferWGPU& frameBuffer = m_frameBuffers[_handle.idx];
+ 
+@@ -2961,6 +2965,25 @@ WGPU_IMPORT
+ 			m_bindGroupMap.clear();
+ 		}
+ 
++		// Release only the cached bind groups that use the texture or the buffer. A new resource can get the same
++		// handle, and the old bind group keeps the old resource. The other bind groups stay, so that the next frame
++		// does not make all of its bind groups again after one resource is destroyed.
++		void invalidateBindGroups(Binding::Enum _type, uint16_t _idx)
++		{
++			BindGroupMap::iterator it = m_bindGroupMap.begin();
++			while (it != m_bindGroupMap.end() )
++			{
++				BindGroupMap::iterator current = it;
++				++it;
++
++				if (current->second.uses(_type, _idx) )
++				{
++					release(current->second);
++					m_bindGroupMap.erase(current);
++				}
++			}
++		}
++
+ 		bool updateResolution(const SwapChain& _swapChain, uint32_t _reset)
+ 		{
+ 			const bool suspended = !!(_reset & BGFX_RESET_SUSPEND);
+@@ -4104,6 +4127,9 @@ WGPU_IMPORT
+ 			uint32_t entryCount = 0;
+ 			uint32_t numOffsets = 0;
+ 
++			BindGroup::Resource resources[BGFX_CONFIG_MAX_TEXTURE_SAMPLERS];
++			uint32_t numResources = 0;
++
+ 			if (0 < vsSize)
+ 			{
+ 				bindGroupEntry[entryCount++] =
+@@ -4144,6 +4170,12 @@ WGPU_IMPORT
+ 				if (isValid(shaderBind.uniformHandle)
+ 				&&  kInvalidHandle != bind.m_idx)
+ 				{
++					resources[numResources++] =
++					{
++						.idx  = bind.m_idx,
++						.type = uint8_t(Binding::Image == bind.m_type ? Binding::Texture : bind.m_type),
++					};
++
+ 					switch (bind.m_type)
+ 					{
+ 					case Binding::Image:
+@@ -4276,10 +4308,16 @@ WGPU_IMPORT
+ 
+ 			WGPUBindGroup bindGroup = WGPU_CHECK(wgpuDeviceCreateBindGroup(m_device, &bindGroupDesc) );
+ 
+-			return {
+-					.bindGroup  = bindGroup,
+-					.numOffsets = numOffsets,
+-				};
++			BindGroup result =
++			{
++				.bindGroup    = bindGroup,
++				.numOffsets   = numOffsets,
++				.numResources = numResources,
++				.resources    = {},
++			};
++			bx::memCopy(result.resources, resources, numResources*sizeof(BindGroup::Resource) );
++
++			return result;
+ 		}
+ 
+ 		void setDebugWireframe(bool _wireframe)
+diff --git a/bgfx/src/renderer_webgpu.h b/bgfx/src/renderer_webgpu.h
+index c7bd325..03b6b7f 100644
+--- a/bgfx/src/renderer_webgpu.h
++++ b/bgfx/src/renderer_webgpu.h
+@@ -563,8 +563,32 @@ namespace wgpu {
+ 			wgpuRelease(bindGroup);
+ 		}
+ 
++		// A texture, an index buffer or a vertex buffer that the bind group uses. An image binding is a texture.
++		struct Resource
++		{
++			uint16_t idx;
++			uint8_t  type;
++		};
++
++		// True when the bind group uses the resource of this type and handle
++		bool uses(Binding::Enum _type, uint16_t _idx) const
++		{
++			for (uint32_t ii = 0; ii < numResources; ++ii)
++			{
++				if (resources[ii].idx  == _idx
++				&&  resources[ii].type == _type)
++				{
++					return true;
++				}
++			}
++
++			return false;
++		}
++
+ 		WGPUBindGroup bindGroup;
+ 		uint32_t      numOffsets;
++		uint32_t      numResources;
++		Resource      resources[BGFX_CONFIG_MAX_TEXTURE_SAMPLERS];
+ 	};
+ 
+ 	inline void release(BindGroup& _bindGroup)

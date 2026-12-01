@@ -90,6 +90,10 @@ class CloseErrorReportsTest(unittest.TestCase):
             sim_paths.close_error_reports()
             self.assertEqual(os.environ["SENTRY_DSN"], sim_paths.NO_REPORTS_DSN)
 
+    def test_the_closed_address_is_the_off_value(self):
+        # The game stops all the reports for this value, also the reports to the DSN of the build
+        self.assertEqual(sim_paths.NO_REPORTS_DSN, "off")
+
     def test_an_address_that_the_caller_set_stays(self):
         with unittest.mock.patch.dict(os.environ, {"SENTRY_DSN": "http://k@127.0.0.1:5/1"}):
             sim_paths.close_error_reports()
