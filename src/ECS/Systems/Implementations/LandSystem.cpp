@@ -61,6 +61,7 @@
 #include "Debug/ThreadCpuTime.h"
 #include "ECS/Archetypes/BigForestArchetype.h"
 #include "ECS/Archetypes/CloudArchetype.h"
+#include "ECS/Archetypes/DeadTreeArchetype.h"
 #include "ECS/Archetypes/FeatureArchetype.h"
 #include "ECS/Archetypes/MistArchetype.h"
 #include "ECS/Archetypes/MobileObjectArchetype.h"
@@ -165,6 +166,7 @@
 #include "ECS/Systems/WaterRingSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/WorldObjects.h"
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Help/HelpProfile.h"
@@ -604,6 +606,13 @@ void PlaceGeneratedThings(const landgen::GeneratedLand& land)
 			{
 				Locator::entitiesRegistry::value().AssignOrReplace<components::Indestructible>(made);
 			}
+		}
+		else if (feature.kind == landgen::features::Kind::DeadTree)
+		{
+			// A standing dead tree has the size of its model and a full life, as CREATE_DEAD_TREE of a land script makes it
+			const auto deadTree = archetypes::DeadTreeArchetype::Create(position, static_cast<TreeInfo>(feature.type),
+			                                                            feature.xAngle, feature.angle, feature.zAngle, 1.0f);
+			world_objects::SetLife(deadTree, 1.0f);
 		}
 		else if (feature.kind == landgen::features::Kind::Mobile)
 		{
