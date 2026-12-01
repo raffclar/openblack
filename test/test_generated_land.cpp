@@ -252,7 +252,7 @@ TEST(GeneratedLand, TheTownIsTheLinesOfALandScript)
 	EXPECT_EQ(names, expected);
 	EXPECT_NE(script.find(R"(CREATE_TOWN(0, "195.00,200.00", "PLAYER_ONE", 7, "NORSE"))"), std::string::npos);
 	EXPECT_NE(script.find(R"(SET_TOWN_BELIEF(0, "PLAYER_ONE", 1.000000))"), std::string::npos);
-	EXPECT_NE(script.find(R"(CREATE_ABODE(0, "195.00,222.50", "NORSE_ABODE_STORAGE_PIT", 20, 1000, 20000, 30000))"),
+	EXPECT_NE(script.find(R"(CREATE_ABODE(0, "195.00,222.50", "NORSE_ABODE_STORAGE_PIT", 20, 1000, 8000, 3000))"),
 	          std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_ABODE(0, "217.00,200.00", "NORSE_ABODE_C", 30, 1000, 0, 0))"), std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_TOWN_CENTRE(0, "195.00,200.00", "NORSE_ABODE_TOWN_CENTRE", 10, 1000, 0))"),
@@ -378,10 +378,10 @@ TEST(GeneratedLand, EachPlayerGetsATownAndATempleBeforeTheNeutralTowns)
 	const auto read = lhscriptx::Script::Read(script);
 	ASSERT_FALSE(read.error.has_value()) << *read.error;
 	// The towns of players two and three have the numbers after the town of player one, with the start values of player
-	// one, and each player has a temple and a worship site
+	// two and three on Three Gods, and each player has a temple and a worship site
 	EXPECT_NE(script.find(R"(CREATE_TOWN(1, "1095.00,100.00", "PLAYER_TWO", 0, "CELTIC"))"), std::string::npos);
-	EXPECT_NE(script.find(R"(SET_TOWN_BELIEF(1, "PLAYER_TWO", 1.000000))"), std::string::npos);
-	EXPECT_NE(script.find(R"(CREATE_ABODE(1, "1095.00,122.00", "CELTIC_ABODE_STORAGE_PIT", 2, 1000, 20000, 30000))"),
+	EXPECT_NE(script.find(R"(SET_TOWN_BELIEF(1, "PLAYER_TWO", 1.500000))"), std::string::npos);
+	EXPECT_NE(script.find(R"(CREATE_ABODE(1, "1095.00,122.00", "CELTIC_ABODE_STORAGE_PIT", 2, 1000, 4040, 3232))"),
 	          std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_CITADEL("1000.00,100.00", 0, "PLAYER_TWO", 50, 1000))"), std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_WORSHIP_SITE("1000.00,100.00", 0, "PLAYER_TWO", "CELTIC", 0, 1000))"), std::string::npos);
@@ -494,6 +494,49 @@ TEST(GeneratedLand, TheComputerGodsTakeTheCreaturesOfTheSkirmishLandWithTheSameC
 	EXPECT_EQ(CountOf(fourScript, "SET_COMPUTER_PLAYER_CREATURE_LIKE"), 3u);
 	EXPECT_EQ(CountOf(fourScript, "SET_TOWN_BELIEF_CAP"), 12u);
 	EXPECT_NE(fourScript.find(R"(SET_TOWN_BELIEF_CAP(3, "PLAYER_FOUR", 1.000000))"), std::string::npos);
+}
+
+TEST(GeneratedLand, EachPlayerTownTakesTheStartValuesOfTheSkirmishLandWithTheSameCountOfPlayers)
+{
+	using landgen::settlement::Building;
+	// The town of player N is 1000 m past the town of the player before it
+	const auto startAt = [](float x) {
+		auto plan = StartAt(x);
+		plan.town.buildings = {{.building = Building::StoragePit, .x = x + 95.0f, .z = 122.0f, .rotation = 2}};
+		return plan;
+	};
+	const auto plan = startAt(100.0f);
+	// The belief and the storage pit of the town of each player, player one first
+	const auto expect = [](const std::string& script, const std::vector<std::string>& beliefs,
+	                       const std::vector<std::string>& pits) {
+		const std::array<std::string, 4> players {"PLAYER_ONE", "PLAYER_TWO", "PLAYER_THREE", "PLAYER_FOUR"};
+		const std::array<std::string, 4> pitPlaces {"195.00", "1195.00", "2195.00", "3195.00"};
+		ASSERT_EQ(beliefs.size(), pits.size());
+		for (size_t i = 0; i < beliefs.size(); ++i)
+		{
+			const auto number = std::to_string(i);
+			EXPECT_NE(script.find("SET_TOWN_BELIEF(" + number + ", \"" + players.at(i) + "\", " + beliefs[i] + ")"),
+			          std::string::npos)
+			    << "player " << i + 1;
+			EXPECT_NE(script.find("CREATE_ABODE(" + number + ", \"" + pitPlaces.at(i) +
+			                      ",122.00\", \"CELTIC_ABODE_STORAGE_PIT\", 2, 1000, " + pits[i] + ")"),
+			          std::string::npos)
+			    << "player " << i + 1;
+		}
+	};
+	// Only the player: player one of Two Gods
+	expect(generated_land::SettlementScript(plan), {"1.000000"}, {"8000, 3000"});
+	// Two Gods
+	const std::array two {startAt(1100.0f)};
+	expect(generated_land::SettlementScript(plan, two), {"1.000000", "1.000000"}, {"8000, 3000", "8000, 3000"});
+	// Three Gods: each player has its own pit
+	const std::array three {startAt(1100.0f), startAt(2100.0f)};
+	expect(generated_land::SettlementScript(plan, three), {"1.500000", "1.500000", "1.500000"},
+	       {"3838, 3838", "4040, 3232", "3636, 3838"});
+	// Four Gods
+	const std::array four {startAt(1100.0f), startAt(2100.0f), startAt(3100.0f)};
+	expect(generated_land::SettlementScript(plan, four), {"1.000000", "1.000000", "1.000000", "1.000000"},
+	       {"500, 500", "500, 500", "500, 500", "500, 500"});
 }
 
 TEST(GeneratedLand, ALandForMoreThanOnePlayerIsASkirmish)
