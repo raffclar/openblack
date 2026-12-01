@@ -198,6 +198,30 @@ std::string_view BuildingName(landgen::settlement::Building building)
 	return "A";
 }
 
+/// The end of the name of a kind of villager, after the tribe
+std::string_view VillagerName(landgen::settlement::Villager villager)
+{
+	using landgen::settlement::Villager;
+	switch (villager)
+	{
+	case Villager::Forester:
+		return "FORESTER";
+	case Villager::Housewife:
+		return "HOUSEWIFE";
+	case Villager::Farmer:
+		return "FARMER";
+	case Villager::Fisherman:
+		return "FISHERMAN";
+	case Villager::Shepherd:
+		return "SHEPHERD";
+	case Villager::Leader:
+		return "LEADER";
+	case Villager::Trader:
+		return "TRADER";
+	}
+	return "HOUSEWIFE";
+}
+
 std::string Place(float x, float z)
 {
 	return fmt::format("\"{:.2f},{:.2f}\"", x, z);
@@ -497,16 +521,16 @@ std::string generated_land::SettlementScript(const landgen::settlement::Plan& pl
 			{
 				continue;
 			}
+			// The storage pit holds the food and the wood of the start values. A workshop can hold wood of its own.
 			const bool store = placed.building == Building::StoragePit;
 			line(fmt::format(R"(CREATE_ABODE({}, {}, "{}_ABODE_{}", {}, {}, {}, {}))", number, Place(placed.x, placed.z), tribe,
 			                 BuildingName(placed.building), placed.rotation, k_FullSize, store ? start.food : 0,
-			                 store ? start.wood : 0));
+			                 store ? start.wood : placed.wood));
 		}
 		for (const auto& person : entry.villagers)
 		{
-			const std::string_view kind = person.kind == landgen::settlement::Villager::Forester ? "FORESTER" : "HOUSEWIFE";
-			line(fmt::format(R"(CREATE_TOWN_VILLAGER({}, {}, "{}_{}", {}))", number, Place(person.x, person.z), tribe, kind,
-			                 person.age));
+			line(fmt::format(R"(CREATE_TOWN_VILLAGER({}, {}, "{}_{}", {}))", number, Place(person.x, person.z), tribe,
+			                 VillagerName(person.kind), person.age));
 		}
 		for (const auto& farm : entry.fishFarms)
 		{
