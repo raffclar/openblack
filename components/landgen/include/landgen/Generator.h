@@ -96,6 +96,8 @@ struct Settings
 	cliffs::FaceSettings faces;
 	terrain::ShelfSettings shelf;
 	hydrology::LakeSettings lakes;
+	/// The ponds at the sea level that add coast to a land whose bays cannot give the coast its length
+	terrain::PondSettings ponds;
 	hydrology::RiverSettings rivers;
 	/// The streams that the land keeps from its rivers, and the trees on their banks
 	streams::Settings streams;
