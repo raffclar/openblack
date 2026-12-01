@@ -205,6 +205,8 @@ TEST(LandgenSettlement, EachPersonOfTheStartTownLivesInItsHouse)
 	{
 		const auto building = plan.town.buildings[home].building;
 		const bool ofTheStart = std::ranges::any_of(start.houses, [&people, building](const auto& house) {
+			// The analyzer does not see that the people of a home are all set.
+			// NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
 			return house.building == building && std::ranges::equal(house.people, people, {}, [](const auto& person) {
 				       return std::pair {person.kind, person.age};
 			       });

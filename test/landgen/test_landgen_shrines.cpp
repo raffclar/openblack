@@ -430,8 +430,12 @@ TEST(LandgenShrines, NoShrineStandsUnderTheCanopyOfABigForest)
 	// Big forests of the third kind at scale 2 cover all of the plateau: their square canopies are 200 m across and
 	// 190 m apart. A circle of 33 m for each scale round each big forest does not cover it all.
 	std::vector<Feature> forests;
+	// The test grid steps a float place on purpose, as a land is measured in metres.
+	// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
 	for (float x = 1105.0f; x <= 1900.0f; x += 190.0f)
 	{
+		// The test grid steps a float place on purpose, as a land is measured in metres.
+		// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
 		for (float z = 505.0f; z <= 1300.0f; z += 190.0f)
 		{
 			forests.push_back(

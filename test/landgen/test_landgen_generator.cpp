@@ -1305,8 +1305,12 @@ TEST(LandgenCursed, NoThingOfAPlaceStandsUnderTheCanopyOfABigForest)
 	const auto grid = [](uint8_t kind, float scale, float first, float step) {
 		std::vector<features::Feature> forests;
 		constexpr float k_Last = (CursedLand::k_Side * 10.0f) + 100.0f;
+		// The test grid steps a float place on purpose, as a land is measured in metres.
+		// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
 		for (float x = first; x <= k_Last; x += step)
 		{
+			// The test grid steps a float place on purpose, as a land is measured in metres.
+			// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
 			for (float z = first; z <= k_Last; z += step)
 			{
 				forests.push_back({.kind = features::Kind::BigForest,

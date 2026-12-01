@@ -95,8 +95,12 @@ constexpr formations::Settings k_ManyPillars = ManyPillars(0);
 std::vector<Feature> BigForestGrid(uint8_t kind, float scale, float first, float step, float last)
 {
 	std::vector<Feature> forests;
+	// The test grid steps a float place on purpose, as a land is measured in metres.
+	// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
 	for (float x = first; x <= last; x += step)
 	{
+		// The test grid steps a float place on purpose, as a land is measured in metres.
+		// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
 		for (float z = first; z <= last; z += step)
 		{
 			forests.push_back(
