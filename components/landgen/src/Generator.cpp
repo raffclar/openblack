@@ -1275,17 +1275,23 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	                                         settings.sites, &townKeepOff, &townParts);
 	const StartSettings townGround {.flatRadius = settings.sites.flatRadius, .blendRadius = settings.sites.blendRadius};
 	// The flat ground of each town, which the later stages keep. The town of a player becomes flat at the height of its
-	// own ground. The flat top of each start and the streams do not change.
+	// own ground. The flat top of each start and the streams do not change. The top of each temple and the step at its
+	// edge also do not change, so that the flat ground of a town next to a temple does not join the edge to the top.
 	std::vector<lakes::Keep> keptGround;
-	std::vector<lakes::Keep> startTops;
-	startTops.reserve(starts.size());
+	std::vector<lakes::Keep> startTops = templeTops;
+	startTops.reserve(templeTops.size() + starts.size());
 	for (const auto& start : starts)
 	{
 		startTops.push_back({.x = start.x, .z = start.z, .radius = startSettings.flatRadius});
 	}
-	auto keepTops = CircleMask(side, startTops);
-	std::ranges::transform(keepTops.values, riverCorners.values, keepTops.values.begin(),
-	                       [](uint8_t top, uint8_t river) { return static_cast<uint8_t>(top | river); });
+	const auto townFixed = [&riverCorners, side](std::span<const lakes::Keep> circles) {
+		auto fixed = CircleMask(side, circles);
+		std::ranges::transform(fixed.values, riverCorners.values, fixed.values.begin(),
+		                       [](uint8_t kept, uint8_t river) { return static_cast<uint8_t>(kept | river); });
+		return fixed;
+	};
+	const auto keepTops = townFixed(startTops);
+	const auto keepTemples = townFixed(templeTops);
 	for (const auto& town : firstTowns)
 	{
 		FlattenStartArea(heights, {.x = town.x, .z = town.z, .radius = townGround.flatRadius}, townGround, keepTops.values);
@@ -1293,7 +1299,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	}
 	for (const auto& site : sites)
 	{
-		FlattenStartArea(heights, {.x = site.x, .z = site.z, .radius = townGround.flatRadius}, townGround, riverCorners.values);
+		FlattenStartArea(heights, {.x = site.x, .z = site.z, .radius = townGround.flatRadius}, townGround, keepTemples.values);
 		keptGround.push_back({.x = site.x, .z = site.z, .radius = townGround.flatRadius});
 	}
 	clock.Done("town places");
