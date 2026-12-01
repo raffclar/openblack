@@ -9,6 +9,7 @@
 
 #include "landgen/Biomes.h"
 
+#include <algorithm>
 #include <array>
 #include <utility>
 #include <vector>
@@ -26,7 +27,7 @@ Biome biomes::Classify(const Conditions& c, const Thresholds& t)
 	{
 		return Biome::Alpine;
 	}
-	if (c.drawnTemperature < t.nordicTemperature)
+	if (c.coldTemperature < t.nordicTemperature)
 	{
 		return Biome::NordicWastes;
 	}
@@ -56,6 +57,45 @@ Biome biomes::Classify(const Conditions& c, const Thresholds& t)
 		return Biome::TemperateForest;
 	}
 	return Biome::Grassland;
+}
+
+Grid<float> biomes::LandMean(const Grid<float>& values, const Grid<uint8_t>& land, int reach)
+{
+	// The sums of the values and of the land corners in the rectangle from the corner (0, 0) to each corner. The sums use
+	// doubles in a fixed order, so that each platform gets the same land.
+	const int side = values.side;
+	const auto stride = static_cast<size_t>(side) + 1;
+	std::vector<double> sums(stride * stride, 0.0);
+	std::vector<int> counts(stride * stride, 0);
+	const auto at = [stride](int x, int z) { return (static_cast<size_t>(x) * stride) + static_cast<size_t>(z); };
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			const bool isLand = land.At(x, z) != 0;
+			const double value = isLand ? static_cast<double>(values.At(x, z)) : 0.0;
+			sums[at(x + 1, z + 1)] = value + sums[at(x, z + 1)] + sums[at(x + 1, z)] - sums[at(x, z)];
+			counts[at(x + 1, z + 1)] = (isLand ? 1 : 0) + counts[at(x, z + 1)] + counts[at(x + 1, z)] - counts[at(x, z)];
+		}
+	}
+	Grid<float> result = values;
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			const int x0 = std::max(x - reach, 0);
+			const int z0 = std::max(z - reach, 0);
+			const int x1 = std::min(x + reach, side - 1) + 1;
+			const int z1 = std::min(z + reach, side - 1) + 1;
+			const int count = counts[at(x1, z1)] - counts[at(x0, z1)] - counts[at(x1, z0)] + counts[at(x0, z0)];
+			if (count > 0)
+			{
+				const double sum = sums[at(x1, z1)] - sums[at(x0, z1)] - sums[at(x1, z0)] + sums[at(x0, z0)];
+				result.At(x, z) = static_cast<float>(sum / static_cast<double>(count));
+			}
+		}
+	}
+	return result;
 }
 
 Grid<Biome> biomes::Smooth(const Grid<Biome>& biomes, int passes)
