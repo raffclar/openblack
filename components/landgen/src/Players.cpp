@@ -153,21 +153,28 @@ struct Candidate
 	return part != 0 && ground.parts->Contains(x, z) && ground.parts->At(x, z) == part;
 }
 
+/// The place of the town of a start, and whether the place passed the test of the ground
+struct TownChoice
+{
+	Start place;
+	bool fits;
+};
+
 /// The town of a player at a start. The first place of the town of the player is `firstOffset` from the start. The
 /// town takes the first place, from that place round the places of Ground::townPlaces, that is in `fits` and for which
 /// `apart` is true. This is the order in which the plan of the start turns the town. Without the test of the ground,
 /// each place is in `fits`. When no place in `fits` obeys `apart`, the town takes the first place for which `apart` is
-/// true. Without the places, the town takes its first place when `apart` is true for it. The value is empty when no
-/// place obeys `apart`.
+/// true, and that place does not fit. Without the places, the town takes its first place when `apart` is true for it.
+/// The value is empty when no place obeys `apart`.
 template <typename Apart>
-[[nodiscard]] std::optional<Start> TownAt(const Ground& ground, Start start, uint32_t fits, Start firstOffset,
-                                          const Apart& apart)
+[[nodiscard]] std::optional<TownChoice> TownAt(const Ground& ground, Start start, uint32_t fits, Start firstOffset,
+                                               const Apart& apart)
 {
 	const auto places = ground.townPlaces;
 	if (places.empty())
 	{
 		const Start town {.x = start.x + firstOffset.x, .z = start.z + firstOffset.z};
-		return apart(town) ? std::optional<Start> {town} : std::nullopt;
+		return apart(town) ? std::optional<TownChoice> {{.place = town, .fits = true}} : std::nullopt;
 	}
 	if (!HasTownRule(ground))
 	{
@@ -189,7 +196,7 @@ template <typename Apart>
 			const Start town {.x = start.x + places[index].x, .z = start.z + places[index].z};
 			if ((needed & (1u << index)) != 0 && apart(town))
 			{
-				return town;
+				return TownChoice {.place = town, .fits = (fits & (1u << index)) != 0};
 			}
 		}
 	}
@@ -546,13 +553,22 @@ struct Partial
 	/// True when the arrangement comes from its start of player one alone: each start is the best start for the starts
 	/// before it
 	bool line;
+	/// The count of the towns that are not on the part of player one
+	uint32_t offPart;
+	/// One bit for each start whose town passed the test of the ground
+	uint32_t fitting;
 };
 
-/// True when the arrangement `a` comes before the arrangement `b`. An arrangement that keeps each town in reach comes
-/// first. Of these, an arrangement nearer to the ranges comes first. In the two ranges, the arrangement that keeps the
-/// fairness farthest from the limits comes first, and then the cost decides.
+/// True when the arrangement `a` comes before the arrangement `b`. An arrangement with fewer towns off the part of player
+/// one comes first. Then an arrangement that keeps each town in reach comes first. Of these, an arrangement nearer to
+/// the ranges comes first. In the two ranges, the arrangement that keeps the fairness farthest from the limits comes
+/// first, and then the cost decides.
 [[nodiscard]] bool ComesBefore(const Partial& a, const Partial& b)
 {
+	if (a.offPart != b.offPart)
+	{
+		return a.offPart < b.offPart;
+	}
 	if (a.inReach != b.inReach)
 	{
 		return a.inReach;
@@ -630,7 +646,7 @@ private:
 std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<float>& rises,
                                         std::span<const Candidate> candidates, std::span<const Start> firsts,
                                         std::span<const Start> townOffsets, const Ground& ground, const Settings& settings,
-                                        uint32_t count)
+                                        uint32_t count, bool offPart)
 {
 	const float last = static_cast<float>(std::max(heights.side - 1, 1));
 	const auto partOf = [&ground](float x, float z) {
@@ -655,14 +671,26 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 		                 .cost = 0.0f,
 		                 .off = 0.0f,
 		                 .margin = 0.0f,
-		                 .line = true};
+		                 .line = true,
+		                 .offPart = 0,
+		                 .fitting = 0};
 		partial.starts[0] = firsts[i];
 		// When no place of the town of player one passes the test of the ground and is on the part of its start, the
-		// town takes the first place on that part. When no place is on that part, the town takes its first place.
+		// town takes the first place on that part. When no place is on that part, the town takes its first place, and
+		// the town is off the part.
 		const auto firstPart = partOf(firsts[i].x, firsts[i].z);
 		const auto onFirstPart = [&](const Start& town) { return TownOnPart(ground, town, firstPart); };
 		const auto firstTown = TownAt(ground, firsts[i], references.back().townFits, townOffsets[0], onFirstPart);
-		partial.towns[0] = firstTown.value_or(Start {.x = firsts[i].x + townOffsets[0].x, .z = firsts[i].z + townOffsets[0].z});
+		if (firstTown.has_value())
+		{
+			partial.towns[0] = firstTown->place;
+			partial.fitting = firstTown->fits ? 1u : 0u;
+		}
+		else
+		{
+			partial.towns[0] = Start {.x = firsts[i].x + townOffsets[0].x, .z = firsts[i].z + townOffsets[0].z};
+			partial.offPart = offPart ? 1 : 0;
+		}
 		parents.push_back(partial);
 	}
 
@@ -696,8 +724,9 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 				}
 				// The town takes the first place that passes the test of the ground, keeps its distance from the towns before
 				// it and is on the part of player one. When no place passes the test, the town takes the first place that
-				// obeys the other two rules. The finished land then gives the town its place. A start with no place of that
-				// kind is not kept: its town would stand in the water or off the land of the other towns.
+				// obeys the other two rules. When no place obeys these two rules, the search does not keep the start. When
+				// `offPart` is true, the town then takes its first place if that place keeps its distance. Then the town is
+				// off the part, and the arrangement comes after the arrangements with fewer towns off the part.
 				const auto closestTo = [&parent](const Start& town) {
 					float closest = std::numeric_limits<float>::max();
 					for (uint32_t i = 0; i < parent.count; ++i)
@@ -709,11 +738,13 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 				const auto chosen = TownAt(ground, candidate.place, candidate.townFits, offset, [&](const Start& town) {
 					return closestTo(town) >= nearest && TownOnPart(ground, town, firstPart);
 				});
-				if (!chosen.has_value())
+				const Start town = chosen.has_value()
+				                       ? chosen->place
+				                       : Start {.x = candidate.place.x + offset.x, .z = candidate.place.z + offset.z};
+				if (!chosen.has_value() && (!offPart || closestTo(town) < nearest))
 				{
 					continue;
 				}
-				const Start town = *chosen;
 				const float closest = closestTo(town);
 				Partial child = parent;
 				child.span = parent.span.With(candidate.ground);
@@ -723,6 +754,8 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 				child.towns[player] = town;
 				child.count = player + 1;
 				child.line = false;
+				child.offPart = parent.offPart + (chosen.has_value() ? 0u : 1u);
+				child.fitting = parent.fitting | (chosen.has_value() && chosen->fits ? 1u << player : 0u);
 				// The line takes the start that is best for the starts up to this player, as with the real values of the
 				// whole arrangement
 				if (parent.line && !complete)
@@ -780,7 +813,7 @@ float players::MarginInRanges(std::span<const StartGround> grounds, const Settin
 std::vector<Arrangement> players::FindArrangements(const Grid<float>& heights, const Grid<float>& seaDistance,
                                                    const Grid<float>& riverDistance, std::span<const Start> firsts,
                                                    std::span<const Start> townOffsets, const Ground& ground,
-                                                   const Settings& settings, size_t most)
+                                                   const Settings& settings, size_t most, bool offPartTowns)
 {
 	const uint32_t count = PlayersOf(settings, townOffsets);
 	if (firsts.empty() || most == 0)
@@ -806,9 +839,15 @@ std::vector<Arrangement> players::FindArrangements(const Grid<float>& heights, c
 		                 static_cast<int>(ground.flatRadius),
 		                 ground.templeOffsets.empty() ? Start {.x = 0.0f, .z = 0.0f} : ground.templeOffsets.front(), settings);
 	});
-	const auto found =
-	    SearchArrangements(heights, rises, candidates, offFlanks.empty() ? firsts : std::span<const Start>(offFlanks),
-	                       townOffsets, ground, settings, count);
+	// The search first keeps only the towns on the part of player one. When this gives no arrangement with all the
+	// starts, the search also takes towns off the part. Thus a land with no room on the part still gets all its starts,
+	// as each skirmish land has a start for each player.
+	const auto playerOnes = offFlanks.empty() ? firsts : std::span<const Start>(offFlanks);
+	auto found = SearchArrangements(heights, rises, candidates, playerOnes, townOffsets, ground, settings, count, offPartTowns);
+	if (!offPartTowns && (found.empty() || found.front().count < count))
+	{
+		found = SearchArrangements(heights, rises, candidates, playerOnes, townOffsets, ground, settings, count, true);
+	}
 	// Each arrangement that the list keeps has the start of one player far from the start of that player in each
 	// arrangement before it
 	const float gap = settings.arrangementGap / k_MetresPerCorner;
@@ -838,7 +877,9 @@ std::vector<Arrangement> players::FindArrangements(const Grid<float>& heights, c
 		                        .off = partial.off,
 		                        .margin = partial.margin,
 		                        .cost = partial.cost,
-		                        .towns = {partial.towns.begin(), partial.towns.begin() + partial.count}});
+		                        .towns = {partial.towns.begin(), partial.towns.begin() + partial.count},
+		                        .fittingTowns = partial.fitting,
+		                        .townsOffPart = partial.offPart});
 	}
 	return arrangements;
 }
@@ -847,7 +888,7 @@ std::vector<Arrangement> players::MovesOfOneStart(const Grid<float>& heights, co
                                                   const Grid<float>& riverDistance, std::span<const Start> starts,
                                                   std::span<const Start> townOffsets, const Ground& ground,
                                                   const FinishedGround& finished, const Settings& settings, size_t most,
-                                                  std::span<const Start> towns)
+                                                  std::span<const Start> towns, uint32_t fittingTowns)
 {
 	const auto count = static_cast<uint32_t>(std::min(starts.size(), townOffsets.size()));
 	if (count < 2 || count > k_MostPlayers || most == 0)
@@ -893,7 +934,7 @@ std::vector<Arrangement> players::MovesOfOneStart(const Grid<float>& heights, co
 			}
 			// The town of the moved start takes the first place that passes the test of the ground, keeps its distance
 			// from each other town and is on the part of player one. When no place obeys these rules, the town takes its
-			// first place.
+			// first place, and that place does not fit.
 			const auto farFromOthers = [&](const Start& town) {
 				if (!TownOnPart(ground, town, firstPart))
 				{
@@ -910,7 +951,11 @@ std::vector<Arrangement> players::MovesOfOneStart(const Grid<float>& heights, co
 			};
 			const auto chosen = TownAt(onFinished, candidate.place, candidate.townFits, offset, farFromOthers);
 			auto moved = current;
-			moved.at(player) = chosen.value_or(Start {.x = candidate.place.x + offset.x, .z = candidate.place.z + offset.z});
+			moved.at(player) = chosen.has_value()
+			                       ? chosen->place
+			                       : Start {.x = candidate.place.x + offset.x, .z = candidate.place.z + offset.z};
+			const uint32_t fitting = ((towns.size() >= count ? fittingTowns : ~0u) & ~(1u << player)) |
+			                         (chosen.has_value() && chosen->fits ? 1u << player : 0u);
 			// As in the search, each town keeps its distance from the towns before it, and the nearest of them is in reach
 			bool apart = true;
 			bool inReach = true;
@@ -942,7 +987,9 @@ std::vector<Arrangement> players::MovesOfOneStart(const Grid<float>& heights, co
 			                 .cost = Distance(candidate.place.x, candidate.place.z, starts[player].x, starts[player].z),
 			                 .off = 0.0f,
 			                 .margin = 0.0f,
-			                 .line = false};
+			                 .line = false,
+			                 .offPart = 0,
+			                 .fitting = fitting};
 			std::copy_n(starts.begin(), count, partial.starts.begin());
 			partial.starts.at(player) = candidate.place;
 			Rate(partial, settings, true);
@@ -958,7 +1005,8 @@ std::vector<Arrangement> players::MovesOfOneStart(const Grid<float>& heights, co
 		                 .off = partial.off,
 		                 .margin = partial.margin,
 		                 .cost = partial.cost,
-		                 .towns = {partial.towns.begin(), partial.towns.begin() + partial.count}});
+		                 .towns = {partial.towns.begin(), partial.towns.begin() + partial.count},
+		                 .fittingTowns = partial.fitting});
 	}
 	return moves;
 }
@@ -966,8 +1014,9 @@ std::vector<Arrangement> players::MovesOfOneStart(const Grid<float>& heights, co
 bool players::MoveBestToFront(std::vector<Arrangement>& arrangements, uint32_t players,
                               const std::function<bool(const Arrangement&)>& joined)
 {
+	// More starts come first, then fewer towns off the part of player one, then a joined arrangement
 	const auto rankOf = [](const Arrangement& a, bool isJoined) {
-		return std::tuple {a.starts.size(), isJoined, a.inReach, -a.off, a.margin};
+		return std::tuple {a.starts.size(), -static_cast<int64_t>(a.townsOffPart), isJoined, a.inReach, -a.off, a.margin};
 	};
 	size_t bestIndex = 0;
 	bool bestJoined = false;

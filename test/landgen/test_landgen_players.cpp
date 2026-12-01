@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <initializer_list>
 #include <iterator>
 #include <limits>
@@ -19,10 +20,12 @@
 #include <set>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <landgen/Generator.h>
+#include <landgen/LandHash.h>
 #include <landgen/Paths.h>
 #include <landgen/Players.h>
 #include <landgen/Settlement.h>
@@ -1720,4 +1723,73 @@ TEST(LandgenPlayers, EachTownOfAPlayerHasAllTheBuildingsOfItsSkirmishTown)
 		}
 	}
 	EXPECT_GT(townsNearWater, 0u);
+}
+
+// Each skirmish land has a start for each player. The small lands of the hash test have little dry land on the part of
+// player one, but each of them gets all the starts that it asks for.
+TEST(LandgenPlayers, EachSmallHashLandGetsAStartForEachPlayer)
+{
+	constexpr uint64_t k_LastSeed = 8;
+	for (uint64_t seed = 1; seed <= k_LastSeed; ++seed)
+	{
+		for (uint32_t count = 2; count <= players::k_MostPlayers; ++count)
+		{
+			const auto land = Generate(SmallHashSettings(seed, count));
+			EXPECT_EQ(land.otherStarts.size(), count - 1) << "seed " << seed << ", " << count << " players";
+			EXPECT_EQ(land.otherPlayers.size(), count - 1) << "seed " << seed << ", " << count << " players";
+		}
+	}
+}
+
+// Each town of a player on the full lands for four players has the buildings, the people and the fields of its skirmish
+// town, and the paths join the starts. The full lands take too long in a build with no optimisation, so the test runs
+// only in an optimised build. Four lands at a time get their own threads, because the generator has no shared state.
+TEST(LandgenPlayers, EachPlayerTownOfTheFullLandsForFourPlayersIsComplete)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	constexpr uint64_t k_LastSeed = 40;
+	constexpr uint32_t k_Players = 4;
+	constexpr size_t k_Threads = 4;
+	std::vector<std::string> differences(k_LastSeed);
+	std::atomic<uint64_t> next {1};
+	{
+		std::vector<std::jthread> threads;
+		for (size_t thread = 0; thread < k_Threads; ++thread)
+		{
+			threads.emplace_back([&] {
+				for (uint64_t seed = next++; seed <= k_LastSeed; seed = next++)
+				{
+					Settings settings;
+					settings.seed = seed;
+					settings.players.count = k_Players;
+					const auto land = Generate(settings);
+					auto& text = differences[seed - 1];
+					if (land.otherPlayers.size() != k_Players - 1)
+					{
+						text += "players " + std::to_string(land.otherPlayers.size() + 1) + "; ";
+					}
+					if (!PathsJoinThePlayers(land))
+					{
+						text += "the paths do not join the starts; ";
+					}
+					for (size_t player = 0; player <= land.otherPlayers.size(); ++player)
+					{
+						const auto& plan = player == 0 ? land.settlement : land.otherPlayers[player - 1];
+						const auto town = DifferencesOf(plan, settlement::SkirmishTown(land.otherPlayers.size() + 1, player));
+						if (!town.empty())
+						{
+							text += "player " + std::to_string(player + 1) + ": " + town;
+						}
+					}
+				}
+			});
+		}
+	}
+	for (uint64_t seed = 1; seed <= k_LastSeed; ++seed)
+	{
+		EXPECT_EQ(differences[seed - 1], "") << "seed " << seed;
+	}
+#endif
 }
