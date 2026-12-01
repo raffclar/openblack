@@ -121,30 +121,39 @@ constexpr int k_Town = 0;
 /// The names of the players of a generated land in a land script, player one first
 constexpr std::array<std::string_view, landgen::players::k_MostPlayers> k_PlayerNames {"PLAYER_ONE", "PLAYER_TWO",
                                                                                        "PLAYER_THREE", "PLAYER_FOUR"};
-/// The start values of one town: the belief in its player and the food and wood in its storage pit
+/// The miracles of the town of each player on the skirmish lands, in the order of the land script. On each land, the
+/// first town of each player has the same miracles.
+constexpr std::array<std::string_view, 4> k_TwoGodsSpells {"HEAL", "TELEPORT", "WATER", "WATER_PU1"};
+constexpr std::array<std::string_view, 3> k_ThreeGodsSpells {"HEAL", "TELEPORT", "WATER"};
+constexpr std::array<std::string_view, 5> k_FourGodsSpells {"HEAL", "TELEPORT", "FOOD", "WATER", "CREATURE_SPELL_FREEZE"};
+/// The start values of one town: the belief in its player, the food and wood in its storage pit, and the names of the
+/// miracles that the town has
 struct TownStart
 {
 	float belief;
 	int food;
 	int wood;
+	std::span<const std::string_view> spells;
 };
 /// The start values of the town of each player, player one first. Each value comes from the skirmish land with the same
 /// count of players: Two Gods, Three Gods or Four Gods. A land with only the player takes the values of player one on
 /// Two Gods, the skirmish land with the fewest players.
 using PlayerStarts = std::array<TownStart, landgen::players::k_MostPlayers>;
 constexpr std::array<PlayerStarts, landgen::players::k_MostPlayers> k_PlayerStarts {{
-    {{{.belief = 1.0f, .food = 8000, .wood = 3000}}},
-    {{{.belief = 1.0f, .food = 8000, .wood = 3000}, {.belief = 1.0f, .food = 8000, .wood = 3000}}},
-    {{{.belief = 1.5f, .food = 3838, .wood = 3838},
-      {.belief = 1.5f, .food = 4040, .wood = 3232},
-      {.belief = 1.5f, .food = 3636, .wood = 3838}}},
-    {{{.belief = 1.0f, .food = 500, .wood = 500},
-      {.belief = 1.0f, .food = 500, .wood = 500},
-      {.belief = 1.0f, .food = 500, .wood = 500},
-      {.belief = 1.0f, .food = 500, .wood = 500}}},
+    {{{.belief = 1.0f, .food = 8000, .wood = 3000, .spells = k_TwoGodsSpells}}},
+    {{{.belief = 1.0f, .food = 8000, .wood = 3000, .spells = k_TwoGodsSpells},
+      {.belief = 1.0f, .food = 8000, .wood = 3000, .spells = k_TwoGodsSpells}}},
+    {{{.belief = 1.5f, .food = 3838, .wood = 3838, .spells = k_ThreeGodsSpells},
+      {.belief = 1.5f, .food = 4040, .wood = 3232, .spells = k_ThreeGodsSpells},
+      {.belief = 1.5f, .food = 3636, .wood = 3838, .spells = k_ThreeGodsSpells}}},
+    {{{.belief = 1.0f, .food = 500, .wood = 500, .spells = k_FourGodsSpells},
+      {.belief = 1.0f, .food = 500, .wood = 500, .spells = k_FourGodsSpells},
+      {.belief = 1.0f, .food = 500, .wood = 500, .spells = k_FourGodsSpells},
+      {.belief = 1.0f, .food = 500, .wood = 500, .spells = k_FourGodsSpells}}},
 }};
-/// A neutral town has the start values of the neutral towns on the skirmish lands
-constexpr TownStart k_NeutralStart {.belief = 0.5f, .food = 500, .wood = 500};
+/// A neutral town has the start values of the neutral towns on the skirmish lands. The miracles of each neutral town of
+/// the skirmish and story lands are set by hand, with no rule for a new town, so a neutral town has no miracles.
+constexpr TownStart k_NeutralStart {.belief = 0.5f, .food = 500, .wood = 500, .spells = {}};
 /// The full size of a building, in thousandths
 constexpr int k_FullSize = 1000;
 
@@ -528,6 +537,11 @@ std::string generated_land::SettlementScript(const landgen::settlement::Plan& pl
 		{
 			const float cap = owner == god ? gods->ownTownCap : k_ComputerTownCap;
 			line(fmt::format(R"(SET_TOWN_BELIEF_CAP({}, "{}", {:.6f}))", number, k_PlayerNames.at(god), cap));
+		}
+		// The miracles of the town come after the limits of belief, as on the skirmish lands
+		for (const auto spell : start.spells)
+		{
+			line(fmt::format(R"(CREATE_NEW_TOWN_SPELL({}, "{}"))", number, spell));
 		}
 		line(fmt::format(R"(SET_TOWN_BELIEF({}, "{}", {:.6f}))", number, player, start.belief));
 		for (const auto& field : entry.fields)

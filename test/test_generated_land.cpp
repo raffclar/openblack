@@ -247,10 +247,13 @@ TEST(GeneratedLand, TheTownIsTheLinesOfALandScript)
 	{
 		names.push_back(command.name);
 	}
-	// The town first, the town centre before the other buildings, then the people, the temple and its site
-	const std::vector<std::string> expected {"CREATE_TOWN",          "SET_TOWN_BELIEF", "CREATE_NEW_TOWN_FIELD",
-	                                         "CREATE_TOWN_CENTRE",   "CREATE_ABODE",    "CREATE_ABODE",
-	                                         "CREATE_TOWN_VILLAGER", "CREATE_CITADEL",  "CREATE_WORSHIP_SITE"};
+	// The town first, with its miracles, the town centre before the other buildings, then the people, the temple and its
+	// site
+	const std::vector<std::string> expected {"CREATE_TOWN",           "CREATE_NEW_TOWN_SPELL", "CREATE_NEW_TOWN_SPELL",
+	                                         "CREATE_NEW_TOWN_SPELL", "CREATE_NEW_TOWN_SPELL", "SET_TOWN_BELIEF",
+	                                         "CREATE_NEW_TOWN_FIELD", "CREATE_TOWN_CENTRE",    "CREATE_ABODE",
+	                                         "CREATE_ABODE",          "CREATE_TOWN_VILLAGER",  "CREATE_CITADEL",
+	                                         "CREATE_WORSHIP_SITE"};
 	EXPECT_EQ(names, expected);
 	EXPECT_NE(script.find(R"(CREATE_TOWN(0, "195.00,200.00", "PLAYER_ONE", 7, "NORSE"))"), std::string::npos);
 	EXPECT_NE(script.find(R"(SET_TOWN_BELIEF(0, "PLAYER_ONE", 1.000000))"), std::string::npos);
@@ -613,6 +616,65 @@ TEST(GeneratedLand, EachPlayerTownTakesTheStartValuesOfTheSkirmishLandWithTheSam
 	const std::array four {startAt(1100.0f), startAt(2100.0f), startAt(3100.0f)};
 	expect(generated_land::SettlementScript(plan, four), {"1.000000", "1.000000", "1.000000", "1.000000"},
 	       {"500, 500", "500, 500", "500, 500", "500, 500"});
+}
+
+TEST(GeneratedLand, EachPlayerTownTakesTheMiraclesOfTheSkirmishTownWithTheSameCountOfPlayers)
+{
+	// The names of the miracles of the town with the number, in the order of the script
+	const auto spellsOf = [](const std::string& script, int number) {
+		const auto start = "CREATE_NEW_TOWN_SPELL(" + std::to_string(number) + ", \"";
+		std::vector<std::string> spells;
+		for (auto at = script.find(start); at != std::string::npos; at = script.find(start, at + 1))
+		{
+			const auto name = at + start.size();
+			spells.push_back(script.substr(name, script.find('"', name) - name));
+		}
+		return spells;
+	};
+	const std::vector<std::string> twoGods {"HEAL", "TELEPORT", "WATER", "WATER_PU1"};
+	const std::vector<std::string> threeGods {"HEAL", "TELEPORT", "WATER"};
+	const std::vector<std::string> fourGods {"HEAL", "TELEPORT", "FOOD", "WATER", "CREATURE_SPELL_FREEZE"};
+	const auto plan = StartAt(100.0f);
+	// Only the player: player one of Two Gods
+	EXPECT_EQ(spellsOf(generated_land::SettlementScript(plan), 0), twoGods);
+	const std::array two {StartAt(1100.0f)};
+	const std::array three {StartAt(1100.0f), StartAt(2100.0f)};
+	const std::array four {StartAt(1100.0f), StartAt(2100.0f), StartAt(3100.0f)};
+	const auto twoScript = generated_land::SettlementScript(plan, two);
+	const auto threeScript = generated_land::SettlementScript(plan, three);
+	const auto fourScript = generated_land::SettlementScript(plan, four);
+	for (int player = 0; player < 4; ++player)
+	{
+		if (player < 2)
+		{
+			EXPECT_EQ(spellsOf(twoScript, player), twoGods) << player;
+		}
+		if (player < 3)
+		{
+			EXPECT_EQ(spellsOf(threeScript, player), threeGods) << player;
+		}
+		EXPECT_EQ(spellsOf(fourScript, player), fourGods) << player;
+	}
+	// The miracles come after the limits of belief and before the belief, as on the skirmish lands
+	EXPECT_LT(fourScript.find(R"(SET_TOWN_BELIEF_CAP(0, "PLAYER_FOUR", )"),
+	          fourScript.find(R"(CREATE_NEW_TOWN_SPELL(0, "HEAL"))"));
+	EXPECT_LT(fourScript.find(R"(CREATE_NEW_TOWN_SPELL(0, "CREATURE_SPELL_FREEZE"))"),
+	          fourScript.find(R"(SET_TOWN_BELIEF(0, "PLAYER_ONE", )"));
+}
+
+TEST(GeneratedLand, ANeutralTownHasNoMiracles)
+{
+	// The skirmish and story lands set the miracles of each neutral town by hand, with no rule for a new town
+	auto plan = StartAt(100.0f);
+	landgen::settlement::Town neutral;
+	neutral.tribe = landgen::settlement::Tribe::Japanese;
+	neutral.x = 600.0f;
+	neutral.z = 400.0f;
+	plan.neutral.push_back(neutral);
+	const auto script = generated_land::SettlementScript(plan);
+	ASSERT_NE(script.find(R"(CREATE_TOWN(1, "600.00,400.00", "NEUTRAL", 3, "JAPANESE"))"), std::string::npos);
+	EXPECT_EQ(script.find("CREATE_NEW_TOWN_SPELL(1, "), std::string::npos);
+	EXPECT_NE(script.find("CREATE_NEW_TOWN_SPELL(0, "), std::string::npos);
 }
 
 TEST(GeneratedLand, ALandForMoreThanOnePlayerIsASkirmish)
