@@ -107,6 +107,11 @@ public:
 	{
 		Keep(Made::Kind::TextureUpdate, texels);
 	}
+	[[nodiscard]] bool UpdatesLayerRuns() const override { return false; }
+	void UpdateTexture2DLayers(TextureHandle, uint16_t, uint16_t, glm::u16vec2, const DeviceMemory* texels) const override
+	{
+		Keep(Made::Kind::TextureUpdate, texels);
+	}
 	void ReadTexture(TextureHandle, uint16_t, void*) const override {}
 	void SetName(TextureHandle, std::string_view) const override {}
 	void SetTexelsGivenAgain(TextureHandle) const override {}

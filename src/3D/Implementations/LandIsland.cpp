@@ -1035,17 +1035,43 @@ void LandIsland::DumpMaps() const
 void LandIsland::PaintBlockTextures(const block_texture::Sources& sources)
 {
 	// A pool of threads paints the blocks, each block straight into the memory that the device then takes
-	std::vector<const graphics::DeviceMemory*> painted(_landBlocks.size());
-	const auto blockBytes = static_cast<uint32_t>(block_texture::BlockBytesOf(_textureResolution));
-	std::ranges::generate(painted, [blockBytes] { return Locator::graphicsDevice::value().Alloc(blockBytes); });
-	std::vector<std::span<uint8_t>> paintedBytes(painted.size());
-	std::ranges::transform(painted, paintedBytes.begin(),
-	                       [](const auto* memory) { return Locator::graphicsDevice::value().Bytes(memory); });
+	const auto& device = Locator::graphicsDevice::value();
+	const auto blockBytes = block_texture::BlockBytesOf(_textureResolution);
 	const auto painters = MakeWorkerPool();
-	block_texture::BuildBlocks(
-	    _landBlocks.size(),
-	    [this](size_t block) { return std::span<const lnd::LNDCell>(_landBlocks[block].GetLndBlock()->cells); }, sources,
-	    *painters, [&paintedBytes](size_t block) { return paintedBytes[block]; });
+	const auto cellsOf = [this](size_t block) {
+		return std::span<const lnd::LNDCell>(_landBlocks[block].GetLndBlock()->cells);
+	};
+	if (device.UpdatesLayerRuns())
+	{
+		// The OpenGL renderer gives a run of blocks to the device in one update. In Firefox with WebGL 2, one update
+		// for each block kept the game waiting for the GPU process for more than 10 seconds when Land 1 loaded.
+		const auto runs = block_texture::RunsOf(_landBlocks.size(), blockBytes, block_texture::k_MaxRunBytes);
+		std::vector<const graphics::DeviceMemory*> painted(runs.size());
+		std::vector<std::span<uint8_t>> paintedBytes(_landBlocks.size());
+		for (size_t i = 0; i < runs.size(); ++i)
+		{
+			painted[i] = device.Alloc(static_cast<uint32_t>(runs[i].count * blockBytes));
+			const auto bytes = device.Bytes(painted[i]);
+			for (size_t j = 0; j < runs[i].count; ++j)
+			{
+				paintedBytes[runs[i].first + j] = bytes.subspan(j * blockBytes, blockBytes);
+			}
+		}
+		block_texture::BuildBlocks(_landBlocks.size(), cellsOf, sources, *painters,
+		                           [&paintedBytes](size_t block) { return paintedBytes[block]; });
+		for (size_t i = 0; i < runs.size(); ++i)
+		{
+			_blockTextures->UpdateLayersFromMemory(static_cast<uint16_t>(runs[i].first), static_cast<uint16_t>(runs[i].count),
+			                                       painted[i]);
+		}
+		return;
+	}
+	std::vector<const graphics::DeviceMemory*> painted(_landBlocks.size());
+	std::ranges::generate(painted, [&device, blockBytes] { return device.Alloc(static_cast<uint32_t>(blockBytes)); });
+	std::vector<std::span<uint8_t>> paintedBytes(painted.size());
+	std::ranges::transform(painted, paintedBytes.begin(), [&device](const auto* memory) { return device.Bytes(memory); });
+	block_texture::BuildBlocks(_landBlocks.size(), cellsOf, sources, *painters,
+	                           [&paintedBytes](size_t block) { return paintedBytes[block]; });
 	for (size_t block = 0; block < painted.size(); ++block)
 	{
 		_blockTextures->UpdateLayerFromMemory(static_cast<uint16_t>(block), painted[block]);

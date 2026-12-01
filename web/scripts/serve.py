@@ -14,8 +14,9 @@ of the site sends wss://<site>/game/<id> to the game server. --tls serves the pa
 server at that origin (wss://127.0.0.1:<port>, TLS with no check of its certificate, as it is on this computer), and
 then passes the bytes both ways until one side closes. The page then joins the game with the path /game/<id>.
 
-The server sends the headers that the game threads need (COOP and COEP) and the content policy of the page. It
-writes its process number first, so that the caller can stop it by that number.
+The server sends the headers that the site sends with the files of the build: the headers that the game threads need
+(COOP and COEP), the content policy of the page and its workers, and the file types. It writes its process number
+first, so that the caller can stop it by that number.
 """
 import functools
 import http.server
@@ -73,6 +74,15 @@ def pass_bytes(source, target):
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    # The types that the site sends for the files of the build. The browser does not guess a type (nosniff), thus a
+    # type from the system list of this computer must not be used.
+    extensions_map = {
+        **http.server.SimpleHTTPRequestHandler.extensions_map,
+        ".js": "text/javascript; charset=utf-8",
+        ".wasm": "application/wasm",
+        ".json": "application/json",
+    }
+
     def translate_path(self, path):
         found = super().translate_path(path)
         if overlay is not None:
@@ -83,14 +93,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return found
 
     def end_headers(self):
+        # The same headers as the site sends with each file of the build (the play block of the site's Caddyfile).
+        # The policy header applies also to the workers of the page, which do not get the policy of the page's meta
+        # tag. Only Cache-Control is different: this server keeps no copy, so that each test gets the new build.
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'" + extra_connect + "; "
-            "img-src 'self' data: blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'",
+            "img-src 'self' data: blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; "
+            "frame-ancestors 'self'",
         )
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 

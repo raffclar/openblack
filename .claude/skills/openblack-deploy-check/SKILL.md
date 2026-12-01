@@ -34,8 +34,9 @@ python -I .claude/skills/openblack-deploy-check/scripts/pre_deploy_gate.py \
 - It takes about 25 minutes: two Chrome runs (WebGPU and WebGL 2, each Land 1 then a skirmish) and one network game
   of 300 turns.
 - No test report reaches the live Sentry project. The shipping server and web builds have the live DSN in them. The
-  gate gives the server and the desktop client a closed local DSN (`SENTRY_DSN`), and the content policy of the
-  local page blocks the browser reports. Never run a shipping server tar outside the gate without such a DSN: a
+  gate gives the server and the desktop client `SENTRY_DSN=off`, which stops all the reports, also the reports to the
+  DSN of the build. The content policy of the local page blocks the browser reports. Never run a shipping server tar
+  outside the gate without `SENTRY_DSN=off`: an empty value uses the DSN of the build. A
   local test on 2026-11-18 made the Sentry issue OPENBLACK-P ("Desync: GameStanding") that way.
 - The merge train runs the web items of the gate for each car on WebGPU, on the page folder of a web build in place of
   the tar (`--web-page <web build>/bin/Release --renderers webgpu --reference <the reference>`, through `web_check.sh` of the skill

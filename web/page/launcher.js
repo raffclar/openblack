@@ -3,7 +3,7 @@
 // The page sends nothing to a server. It gets the game data in one of these ways:
 // - the game files of the site (launcher-assets.js), for an account with the mark for them, with no folder picker,
 // - the folder picker (Chrome, Edge), which reads the install in place and keeps the choice of the folder,
-// - a file input or a dropped folder (all browsers), which give local File objects,
+// - a file input or a dropped folder (all browsers, launcher-drop.js), which give local File objects,
 // - an optional copy in the private storage of the site (OPFS), for browsers that cannot keep the choice of a folder.
 'use strict';
 
@@ -411,27 +411,6 @@ function readFileList(files) {
   return entries;
 }
 
-/** The files of a dropped folder, with their paths relative to the folder. */
-async function readDroppedFolder(folder, prefix = '', entries = []) {
-  const reader = folder.createReader();
-  for (;;) {
-    const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
-    if (batch.length === 0) {
-      return entries;
-    }
-    for (const child of batch) {
-      const path = prefix + child.name;
-      if (child.isDirectory) {
-        if (prefix !== '' || k_GameFolders.has(child.name.toLowerCase())) {
-          await readDroppedFolder(child, path + '/', entries);
-        }
-      } else if (isGameFile(path)) {
-        entries.push({ path, file: await new Promise((resolve, reject) => child.file(resolve, reject)) });
-      }
-    }
-  }
-}
-
 // ------------------------------------------------------------------------------------------------ kept choices
 
 function openDatabase() {
@@ -443,10 +422,23 @@ function openDatabase() {
   });
 }
 
+// Write the folder handle to the database, or remove it when the handle is undefined. The page waits until the
+// database completes the write, so that a reload at once still gets the choice.
 async function keepHandle(handle) {
   try {
     const database = await openDatabase();
-    database.transaction(k_HandleStore, 'readwrite').objectStore(k_HandleStore).put(handle, k_FolderKey);
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction(k_HandleStore, 'readwrite');
+      const store = transaction.objectStore(k_HandleStore);
+      if (handle) {
+        store.put(handle, k_FolderKey);
+      } else {
+        store.delete(k_FolderKey);
+      }
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
   } catch (error) {
     log(`The page cannot keep the choice of the folder: ${error}`);
   }
@@ -621,6 +613,37 @@ function gameThreadNotLoaded() {
     'then load the page again.', [], { stop: true });
 }
 
+// The name of the copy in the private storage of the site as a source of the game files
+const k_CopySource = 'the copy in this browser';
+
+// The hold of this page on the lock of the copy (launcher-copy-lock.js): a promise of the function that lets it go
+let copyHold = null;
+function letCopyGo() {
+  if (copyHold) {
+    const hold = copyHold;
+    copyHold = null;
+    hold.then((letGo) => letGo());
+  }
+}
+
+/**
+ * Chooses the copy in the private storage of the site. While the page uses the copy, it holds the lock of the copy, so
+ * that a page in another tab does not write the copy while the game reads it. When a page in another tab writes the
+ * copy at this time, the page waits until that copy is complete, and then reads the folder again.
+ */
+async function useKeptCopy() {
+  copyHold ??= holdCopyForReading(globalThis.navigator?.locks);
+  await copyHold;
+  const copy = await keptCopy();
+  if (!copy) {
+    letCopyGo();
+    showMessage('The copy of the game data is not complete',
+      'The copy in this browser is not complete. Choose the folder of the game again.');
+    return;
+  }
+  await choose(await readHandle(copy), k_CopySource);
+}
+
 async function keptCopy() {
   const root = await storageRoot();
   if (!root) {
@@ -635,10 +658,24 @@ async function keptCopy() {
   }
 }
 
-/** Copy the files into the private storage of the site. A worker does the copy, as only workers write in place. */
-function copyToStorage(entries) {
+/**
+ * Copy the files into the private storage of the site. A worker does the copy, as only workers write in place. When a
+ * page in another tab plays from the copy, the page does not write the copy (launcher-copy-lock.js).
+ */
+async function copyToStorage(entries) {
   const progress = element('copy-progress');
   progress.hidden = false;
+  const copy = await writeCopyAlone(globalThis.navigator?.locks, () => writeCopy(entries, progress));
+  if (!copy.written) {
+    progress.textContent = 'Another page of the game in this browser uses the copy of the game data, thus this page ' +
+      'does not make the copy again. The game reads the folder that you chose.';
+    log('The page did not make the copy again: another page of the game uses it.');
+    return false;
+  }
+  return copy.result;
+}
+
+function writeCopy(entries, progress) {
   const total = entries.reduce((sum, entry) => sum + entry.file.size, 0);
   return new Promise((resolve) => {
     const worker = new Worker('copy-worker.js');
@@ -1023,7 +1060,10 @@ function showFrame(frame) {
   screenContext.transferFromImageBitmap(frame);
 }
 
-async function choose(entries, source, { copyAllowed = source !== 'the copy in this browser' } = {}) {
+async function choose(entries, source, { copyAllowed = source !== k_CopySource } = {}) {
+  if (source !== k_CopySource) {
+    letCopyGo();
+  }
   chosen = entries;
   const check = checkInstall(entries);
   const list = element('check-list');
@@ -1052,6 +1092,7 @@ async function choose(entries, source, { copyAllowed = source !== 'the copy in t
   if (check.missing.length === 0 && new URLSearchParams(location.search).has('autoplay')) {
     start();
   }
+  return check.missing.length === 0;
 }
 
 // The Play button starts the game as the desktop game starts. The Join Online Game button starts the game at the
@@ -1545,30 +1586,55 @@ async function main() {
 
   const pick = element('pick-folder');
   if ('showDirectoryPicker' in globalThis) {
+    const again = element('use-last-folder');
+    // The folder that the page keeps for the next visit
+    let kept = await keptHandle();
+    const showKept = () => {
+      again.hidden = !kept;
+      if (kept) {
+        again.textContent = `Use the folder ${kept.name} again`;
+      }
+    };
+    // The page keeps a folder only when the folder has all the parts of the game. Thus the next visit does not show
+    // a wrong folder, and a wrong choice does not remove the last correct folder.
+    const useFolder = async (folder) => {
+      if (await choose(await readHandle(folder), `the folder ${folder.name}`)) {
+        kept = folder;
+        await keepHandle(folder);
+        showKept();
+      }
+    };
     pick.addEventListener('click', async () => {
       try {
-        const folder = await showDirectoryPicker({ id: 'black-and-white', mode: 'read' });
-        await keepHandle(folder);
-        await choose(await readHandle(folder), `the folder ${folder.name}`);
+        await useFolder(await showDirectoryPicker({ id: 'black-and-white', mode: 'read' }));
       } catch (error) {
         if (error.name !== 'AbortError') {
           showMessage('The page cannot read the folder', String(error));
         }
       }
     });
-    const kept = await keptHandle();
-    if (kept) {
-      const again = element('use-last-folder');
-      again.textContent = `Use the folder ${kept.name} again`;
-      again.hidden = false;
-      again.addEventListener('click', async () => {
-        if ((await kept.requestPermission({ mode: 'read' })) === 'granted') {
-          await choose(await readHandle(kept), `the folder ${kept.name}`);
-        } else {
+    again.addEventListener('click', async () => {
+      try {
+        // The browser asks the player only when the permission of the last visit has stopped
+        if ((await kept.requestPermission({ mode: 'read' })) !== 'granted') {
           showMessage('No permission', 'The browser did not give the page permission to read the folder.');
+          return;
         }
-      });
-    }
+        await useFolder(kept);
+      } catch (error) {
+        if (error.name === 'NotFoundError') {
+          // The player moved or deleted the folder after the last visit
+          showMessage('The folder is not there',
+            `The page cannot find the folder ${kept.name}. Choose the folder again.`);
+          kept = undefined;
+          await keepHandle(undefined);
+          showKept();
+        } else {
+          showMessage('The page cannot read the folder', String(error));
+        }
+      }
+    });
+    showKept();
   } else {
     pick.addEventListener('click', () => element('folder-input').click());
   }
@@ -1577,23 +1643,16 @@ async function main() {
     choose(readFileList(event.target.files), 'the file dialog'));
 
   const drop = element('drop-zone');
-  drop.addEventListener('dragover', (event) => {
-    event.preventDefault();
-    drop.classList.add('active');
-  });
-  drop.addEventListener('dragleave', () => drop.classList.remove('active'));
-  drop.addEventListener('drop', async (event) => {
-    event.preventDefault();
-    drop.classList.remove('active');
-    // Get the folders before the first wait: the list of dropped items is empty after the event
-    const folders = [...event.dataTransfer.items]
-      .map((item) => item.webkitGetAsEntry && item.webkitGetAsEntry())
-      .filter((entry) => entry && entry.isDirectory);
-    const entries = [];
-    for (const folder of folders) {
-      await readDroppedFolder(folder, '', entries);
+  listenForDrops(globalThis, drop, async (dropped) => {
+    if (dropped.length === 0) {
+      showMessage('The page cannot read the drop', 'Drop the Black & White folder, or the folders of the install.');
+      return;
     }
-    await choose(entries, 'the dropped folder');
+    try {
+      await choose(await readDroppedEntries(dropped, isGameFile, k_GameFolders), 'the dropped folder');
+    } catch (error) {
+      showMessage('The page cannot read the dropped folder', String(error));
+    }
   });
 
   showCrashReports('Crash reports', 'The browser keeps these crash reports of earlier games.');
@@ -1602,11 +1661,10 @@ async function main() {
     cloudSaves = startCloudSaves({ log });
   }
 
-  const copy = await keptCopy();
-  if (copy) {
+  if (await keptCopy()) {
     const useCopy = element('use-copy');
     useCopy.hidden = false;
-    useCopy.addEventListener('click', async () => choose(await readHandle(copy), 'the copy in this browser'));
+    useCopy.addEventListener('click', useKeptCopy);
   }
   if (!(await storageRoot())) {
     element('keep-copy-label').hidden = true;

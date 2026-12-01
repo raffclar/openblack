@@ -24,14 +24,14 @@ else:
     DEFAULT_RUNS = "E:/openblack/sim-runs"
 
 
-# The address of the error reports for test runs: a closed port of the loopback, so that no report of a test run of a
-# shipping build reaches the live Sentry project (the SENTRY_DSN of the environment comes first in the game)
-NO_REPORTS_DSN = "http://test@127.0.0.1:9/0"
+# The SENTRY_DSN value that stops all the error reports of the test runs. A shipping build has the DSN of the live Sentry
+# project in it, and this value also stops the reports to that DSN.
+NO_REPORTS_DSN = "off"
 
 
 def close_error_reports():
-    """Gives the programs that this script starts a closed error report address, unless the caller set SENTRY_DSN
-    on purpose. A shipping build has the address of the live reports in it."""
+    """Stops the error reports of the programs that this script starts (SENTRY_DSN "off"), unless the caller set
+    SENTRY_DSN on purpose. A shipping build has the address of the live reports in it."""
     if not os.environ.get("SENTRY_DSN"):
         os.environ["SENTRY_DSN"] = NO_REPORTS_DSN
 
