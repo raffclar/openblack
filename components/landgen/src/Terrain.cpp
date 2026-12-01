@@ -1946,9 +1946,7 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 	// The flat strip ends at a different distance on each part of the coast. The noise of each land corner gives its
 	// place in the spread: the corners of the coast with a higher noise have a wider strip.
 	const float farthestEdge = settings.stripEdges.empty() ? stepCount : settings.stripEdges.back().distance;
-	// The search also reaches the diagonal corner of the last step ring, which can be farther than the last edge
-	const float ringReach = std::sqrt(2.0f * static_cast<float>(k_StepRings * k_StepRings));
-	const auto nearest = FindNearestWater(sea, distance, std::max(farthestEdge, ringReach));
+	const auto nearest = FindNearestWater(sea, distance, farthestEdge);
 	Grid<float> edgeWaves(side, 0.0f);
 	std::vector<float> coastWaves;
 	for (int x = 0; x < side; ++x)
