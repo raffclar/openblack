@@ -19,9 +19,12 @@
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
+#include "3D/MapCoords.h"
 #include "Common/IntegerSteps.h"
+#include "ECS/AbodeDoor.h"
 #include "Enums.h"
 #include "FileSystem/FileSystemInterface.h"
+#include "LHScriptX/ScriptPlaceText.h"
 
 using namespace openblack;
 
@@ -225,6 +228,39 @@ std::string_view VillagerName(landgen::settlement::Villager villager)
 std::string Place(float x, float z)
 {
 	return fmt::format("\"{:.2f},{:.2f}\"", x, z);
+}
+
+/// The home place of a person of a town, as a line that makes the person with its home gives it: the middle of the map
+/// cell of the door of the house. The game finds the house by the cell of its door, so the middle of the cell gives the
+/// same house as the door. No value for a person with no home, or with a home that does not stand.
+std::optional<std::string> HomePlace(const landgen::settlement::Town& town, const landgen::settlement::Person& person,
+                                     std::string_view tribe, const generated_land::DoorOf& doorOf)
+{
+	if (!person.home.has_value() || *person.home >= town.buildings.size())
+	{
+		return std::nullopt;
+	}
+	const auto& house = town.buildings[*person.home];
+	if (house.planned)
+	{
+		return std::nullopt;
+	}
+	// The game reads the place of the house from the text of its line
+	const auto read = lhscriptx::ReadScriptPlace(fmt::format("{:.2f},{:.2f}", house.x, house.z));
+	if (!read.has_value())
+	{
+		return std::nullopt;
+	}
+	std::optional<glm::vec2> door;
+	if (doorOf)
+	{
+		door = doorOf(fmt::format("{}_ABODE_{}", tribe, BuildingName(house.building)), read->metres, house.rotation);
+	}
+	const auto place = ecs::abode_door::DoorPlace(ecs::abode_door::Door::Model, door, map_coords::FromMetres(read->metres));
+	const auto cell = map_coords::Cell(place);
+	constexpr float k_HalfCell = map_coords::k_CellSize * 0.5f;
+	return Place((static_cast<float>(cell.x) * map_coords::k_CellSize) + k_HalfCell,
+	             (static_cast<float>(cell.y) * map_coords::k_CellSize) + k_HalfCell);
 }
 } // namespace
 
@@ -467,7 +503,7 @@ std::string_view generated_land::TribeName(landgen::settlement::Tribe tribe)
 }
 
 std::string generated_land::SettlementScript(const landgen::settlement::Plan& plan,
-                                             std::span<const landgen::settlement::Plan> otherPlayers)
+                                             std::span<const landgen::settlement::Plan> otherPlayers, const DoorOf& doorOf)
 {
 	using landgen::settlement::Building;
 	std::string script;
@@ -481,8 +517,9 @@ std::string generated_land::SettlementScript(const landgen::settlement::Plan& pl
 	// The lines of one town, as a land of the story gives them. The centre of each town comes before its other
 	// buildings, as in many towns of the story: the centre goes up only where it has room, but a house always goes up.
 	// The owner is the number of the player from 0, or no value for a neutral town.
-	const auto town = [&line, others, gods](const landgen::settlement::Town& entry, int number, std::string_view player,
-	                                        const TownStart& start, std::optional<size_t> owner) {
+	const auto town = [&line, others, gods, &doorOf](const landgen::settlement::Town& entry, int number,
+	                                                 std::string_view player, const TownStart& start,
+	                                                 std::optional<size_t> owner) {
 		const auto tribe = TribeName(entry.tribe);
 		line(fmt::format(R"(CREATE_TOWN({}, {}, "{}", {}, "{}"))", number, Place(entry.x, entry.z), player,
 		                 static_cast<int>(entry.tribe), tribe));
@@ -527,8 +564,16 @@ std::string generated_land::SettlementScript(const landgen::settlement::Plan& pl
 			                 BuildingName(placed.building), placed.rotation, k_FullSize, store ? start.food : 0,
 			                 store ? start.wood : placed.wood));
 		}
+		// A person with a home comes into the world with the place of its house, as on the lands of the story. The person
+		// lives in the house and joins the town of the house. A person with no home joins the town with the number.
 		for (const auto& person : entry.villagers)
 		{
+			if (const auto home = HomePlace(entry, person, tribe, doorOf); home.has_value())
+			{
+				line(fmt::format(R"(CREATE_VILLAGER_POS({}, {}, "{}_{}", {}))", *home, Place(person.x, person.z), tribe,
+				                 VillagerName(person.kind), person.age));
+				continue;
+			}
 			line(fmt::format(R"(CREATE_TOWN_VILLAGER({}, {}, "{}_{}", {}))", number, Place(person.x, person.z), tribe,
 			                 VillagerName(person.kind), person.age));
 		}

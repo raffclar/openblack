@@ -12,10 +12,12 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <map>
 #include <numbers>
 #include <optional>
 #include <set>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -177,6 +179,56 @@ TEST(LandgenSettlement, EachHouseHasThePeopleOfItsHouseOfTheStartTown)
 		EXPECT_TRUE(nearHouse);
 	}
 	EXPECT_EQ(got, wanted);
+}
+
+TEST(LandgenSettlement, EachPersonOfTheStartTownLivesInItsHouse)
+{
+	const settlement::Settings settings;
+	const auto start = Start();
+	const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), 11, settings, start);
+	ASSERT_FALSE(plan.town.villagers.empty());
+	// The people of each home, in order, are the people of a house of the start town with the same kind
+	std::map<size_t, std::vector<std::pair<settlement::Villager, int32_t>>> homes;
+	for (const auto& person : plan.town.villagers)
+	{
+		ASSERT_TRUE(person.home.has_value());
+		ASSERT_LT(*person.home, plan.town.buildings.size());
+		const auto& house = plan.town.buildings[*person.home];
+		EXPECT_FALSE(house.planned);
+		EXPECT_NE(std::ranges::find(settlement::k_AllHouses, house.building), settlement::k_AllHouses.end());
+		EXPECT_LE(std::abs(house.x - person.x), 4.0f);
+		EXPECT_LE(std::abs(house.z - person.z), 4.0f);
+		homes[*person.home].emplace_back(person.kind, person.age);
+	}
+	for (const auto& [home, people] : homes)
+	{
+		const auto building = plan.town.buildings[home].building;
+		const bool ofTheStart = std::ranges::any_of(start.houses, [&people, building](const auto& house) {
+			return house.building == building && std::ranges::equal(house.people, people, {}, [](const auto& person) {
+				       return std::pair {person.kind, person.age};
+			       });
+		});
+		EXPECT_TRUE(ofTheStart) << home;
+	}
+}
+
+TEST(LandgenTowns, EachPersonOfANeutralTownLivesInAHouseOfTheTown)
+{
+	const settlement::Settings settings;
+	const settlement::TownMix mix;
+	for (uint32_t number = 0; number < 20; ++number)
+	{
+		const auto town =
+		    settlement::MakeTown({.x = k_StartX, .z = k_StartZ}, settlement::Tribe::Aztec, Clear(), 7, number, settings, mix);
+		for (const auto& person : town.villagers)
+		{
+			ASSERT_TRUE(person.home.has_value());
+			ASSERT_LT(*person.home, town.buildings.size());
+			const auto& house = town.buildings[*person.home];
+			EXPECT_FALSE(house.planned);
+			EXPECT_NE(std::ranges::find(settlement::k_AllHouses, house.building), settlement::k_AllHouses.end());
+		}
+	}
 }
 
 TEST(LandgenSettlement, TheBuildingsDoNotTouch)

@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -288,6 +290,52 @@ TEST(GeneratedLand, TheTownWritesEachKindOfVillagerAndTheWoodOfTheWorkshop)
 		const auto line = std::string(R"(CREATE_TOWN_VILLAGER(0, "218.00,201.00", "CELTIC_)") + name + R"(", 21))";
 		EXPECT_NE(script.find(line), std::string::npos) << name;
 	}
+}
+
+TEST(GeneratedLand, APersonWithAHomeComesWithThePlaceOfTheDoorOfItsHouse)
+{
+	using landgen::settlement::Building;
+	using landgen::settlement::Villager;
+	landgen::settlement::Plan plan;
+	plan.town.tribe = landgen::settlement::Tribe::Norse;
+	plan.town.x = 195.0f;
+	plan.town.z = 200.0f;
+	plan.town.buildings = {{.building = Building::TownCentre, .x = 195.0f, .z = 200.0f, .rotation = 10},
+	                       {.building = Building::AbodeC, .x = 217.0f, .z = 200.0f, .rotation = 30},
+	                       {.building = Building::AbodeA, .x = 240.0f, .z = 200.0f, .rotation = 50, .planned = true}};
+	plan.town.villagers = {{.kind = Villager::Forester, .x = 218.0f, .z = 201.0f, .age = 30, .home = 1},
+	                       {.kind = Villager::Housewife, .x = 239.0f, .z = 201.0f, .age = 25, .home = 2},
+	                       {.kind = Villager::Leader, .x = 196.0f, .z = 201.0f, .age = 40}};
+	struct Asked
+	{
+		std::string building;
+		glm::vec2 place;
+		int32_t rotation;
+	};
+	std::vector<Asked> asked;
+	// A fake door: 3 metres along x and 7 metres back along z from the place of the house
+	const generated_land::DoorOf doorOf = [&asked](std::string_view building, glm::vec2 place, int32_t rotation) {
+		asked.push_back({.building = std::string(building), .place = place, .rotation = rotation});
+		return std::optional(place + glm::vec2(3.0f, -7.0f));
+	};
+	const auto script = generated_land::SettlementScript(plan, {}, doorOf);
+	ASSERT_FALSE(lhscriptx::Script::Read(script).error.has_value());
+	// Only the house that stands gives its door
+	ASSERT_EQ(asked.size(), 1u);
+	EXPECT_EQ(asked[0].building, "NORSE_ABODE_C");
+	EXPECT_EQ(asked[0].place, glm::vec2(217.0f, 200.0f));
+	EXPECT_EQ(asked[0].rotation, 30);
+	// The door at 220, 193 is in the cell 22, 19: the line gives the middle of that cell
+	EXPECT_NE(script.find(R"(CREATE_VILLAGER_POS("225.00,195.00", "218.00,201.00", "NORSE_FORESTER", 30))"), std::string::npos);
+	// A planned house does not stand, and a person with no home joins the town
+	EXPECT_NE(script.find(R"(CREATE_TOWN_VILLAGER(0, "239.00,201.00", "NORSE_HOUSEWIFE", 25))"), std::string::npos);
+	EXPECT_NE(script.find(R"(CREATE_TOWN_VILLAGER(0, "196.00,201.00", "NORSE_LEADER", 40))"), std::string::npos);
+	// The people come after the buildings of the town
+	EXPECT_GT(script.find("CREATE_VILLAGER_POS"), script.rfind("CREATE_ABODE"));
+
+	// With no door, the home is the cell of the place of the house
+	const auto noDoor = generated_land::SettlementScript(plan);
+	EXPECT_NE(noDoor.find(R"(CREATE_VILLAGER_POS("215.00,205.00", "218.00,201.00", "NORSE_FORESTER", 30))"), std::string::npos);
 }
 
 TEST(GeneratedLand, EachTribeHasItsNameOfTheGame)

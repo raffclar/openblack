@@ -180,11 +180,13 @@ std::vector<size_t> AddInSlots(Town& town, std::span<const Wanted> buildings, st
 	return added;
 }
 
-/// Adds the adults of each house that stands: a housewife first, then a forester, then each kind in turn
+/// Adds the adults of each house that stands: a housewife first, then a forester, then each kind in turn. Each adult
+/// lives in its house.
 void AddPeople(Town& town, Random& random, const Settings& settings)
 {
-	for (const auto& placed : town.buildings)
+	for (size_t home = 0; home < town.buildings.size(); ++home)
 	{
+		const auto& placed = town.buildings[home];
 		if (placed.planned || std::ranges::find(k_AllHouses, placed.building) == k_AllHouses.end())
 		{
 			continue;
@@ -197,7 +199,8 @@ void AddPeople(Town& town, Random& random, const Settings& settings)
 			town.villagers.push_back({.kind = i % 2 == 0 ? Villager::Housewife : Villager::Forester,
 			                          .x = placed.x + random.NextRange(-k_PersonShift, k_PersonShift),
 			                          .z = placed.z + random.NextRange(-k_PersonShift, k_PersonShift),
-			                          .age = age});
+			                          .age = age,
+			                          .home = home});
 		}
 	}
 }
@@ -250,7 +253,8 @@ void AddExtra(Town& town, Building building, std::optional<bool> planned, const 
 }
 
 /// Adds the people of each house of the town of a player that stands. Each house gets the people of its house of the
-/// start town, near the house. `added` gives the index in `buildings` of each building of the town after the centre.
+/// start town, near the house, and these people live in the house. `added` gives the index in `buildings` of each building of
+/// the town after the centre.
 void AddStartPeople(Town& town, const StartTown& start, std::span<const size_t> added, Random& random)
 {
 	for (size_t i = 0; i < added.size(); ++i)
@@ -261,12 +265,13 @@ void AddStartPeople(Town& town, const StartTown& start, std::span<const size_t> 
 			continue;
 		}
 		// The town centre is the first building of the town
-		const auto& placed = town.buildings.at(1 + i);
+		const auto home = 1 + i;
+		const auto& placed = town.buildings.at(home);
 		for (const auto& person : start.houses[wanted - k_FixedBuildings].people)
 		{
 			const float x = placed.x + random.NextRange(-k_PersonShift, k_PersonShift);
 			const float z = placed.z + random.NextRange(-k_PersonShift, k_PersonShift);
-			town.villagers.push_back({.kind = person.kind, .x = x, .z = z, .age = person.age});
+			town.villagers.push_back({.kind = person.kind, .x = x, .z = z, .age = person.age, .home = home});
 		}
 	}
 }
