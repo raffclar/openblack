@@ -405,11 +405,13 @@ bool LowerNearLowGround(Candidate& lake, const Grid<float>& heights, float seaLe
 }
 
 /// Lowers each lake that has low ground near its water (see LowerNearLowGround). A lake that becomes dry gets the heights
-/// of its basin back from `ground`. Gives true when a level changed.
+/// of its basin back from `ground`. `waterLevels` is a work buffer with one value for each corner. Gives true when a level
+/// changed.
 bool LowerAllNearLowGround(std::vector<Candidate>& candidates, Grid<float>& heights, float seaLevel, const Settings& settings,
-                           std::span<const float> ground, RimMarks& marks, std::vector<int32_t>& mark, int32_t& stamp)
+                           std::span<const float> ground, RimMarks& marks, std::vector<int32_t>& mark, int32_t& stamp,
+                           std::span<float> waterLevels)
 {
-	std::vector<float> waterLevels(heights.values.size(), k_NoWater);
+	std::ranges::fill(waterLevels, k_NoWater);
 	for (const auto& candidate : candidates)
 	{
 		for (const auto corner : candidate.water)
@@ -517,6 +519,9 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 	                   .stamp = 0};
 	// The heights before a join lowers a bed. A basin that becomes dry gets these heights back, so that no dry hole stays.
 	const auto ground = heights.values;
+	// The water level of each corner. The passes use the same buffer, so that GCC 13 at -O3 gives no false warning about
+	// the release of the memory.
+	std::vector<float> waterLevels(count, k_NoWater);
 	// Each pass fills the lakes, joins the lakes that touch and lowers the lakes that have low ground near their water.
 	// The levels only go down and the count of lakes only goes down, so the passes stop.
 	for (bool again = true; again;)
@@ -594,7 +599,7 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 		{
 			// The ground near the water of each lake is not under its level. A lake that gets a lower level fills again in
 			// the next pass, which also checks its rim and its joins again.
-			again = LowerAllNearLowGround(candidates, heights, seaLevel, settings, ground, rimMarks, mark, stamp);
+			again = LowerAllNearLowGround(candidates, heights, seaLevel, settings, ground, rimMarks, mark, stamp, waterLevels);
 			continue;
 		}
 
