@@ -176,6 +176,34 @@ constexpr float k_ComputerTownCap = 1.0f;
 /// The mind file of the creature of a computer god on the skirmish lands
 constexpr std::string_view k_ComputerMind = "ComputerControlledCreature";
 
+/// The global climate that a land script makes. It covers the whole map with the first climate type.
+struct GlobalClimate
+{
+	float centre;
+	float radius;
+	float rainDesire;
+	int dryDays;
+	int rainingDays;
+	int raining;
+	float temperature;
+	float targetTemperature;
+	float windX;
+	float windZ;
+	float windAngle;
+};
+/// The global climate of Four Gods. Land 2, Land 3, Land 5 and Death Comes To Those That Wait have the same values.
+constexpr GlobalClimate k_GlobalClimate {.centre = 2560.0f,
+                                         .radius = 5120.0f,
+                                         .rainDesire = 0.0f,
+                                         .dryDays = 0,
+                                         .rainingDays = 0,
+                                         .raining = 0,
+                                         .temperature = 12.0f,
+                                         .targetTemperature = 12.0f,
+                                         .windX = 0.0f,
+                                         .windZ = 0.0f,
+                                         .windAngle = 0.0f};
+
 /// The end of the name of a kind of building, after the tribe
 std::string_view BuildingName(landgen::settlement::Building building)
 {
@@ -627,6 +655,15 @@ std::string generated_land::SettlementScript(const landgen::settlement::Plan& pl
 	{
 		town(plan.neutral[i], k_Town + 1 + static_cast<int>(others + i), "NEUTRAL", k_NeutralStart, std::nullopt);
 	}
+	// The global climate comes last, as on the lands of the story
+	const auto& climate = k_GlobalClimate;
+	line(fmt::format("CREATE_WEATHER_CLIMATE(0, 0, {}, {:.6f}, {:.6f})", Place(climate.centre, climate.centre), climate.radius,
+	                 climate.radius));
+	line(fmt::format("CREATE_WEATHER_CLIMATE_RAIN(0, {:.6f}, {}, {}, {})", climate.rainDesire, climate.dryDays,
+	                 climate.rainingDays, climate.raining));
+	line(fmt::format("CREATE_WEATHER_CLIMATE_TEMP(0, {:.6f}, {:.6f})", climate.temperature, climate.targetTemperature));
+	line(
+	    fmt::format("CREATE_WEATHER_CLIMATE_WIND(0, {:.6f}, {:.6f}, {:.6f})", climate.windX, climate.windZ, climate.windAngle));
 	return script;
 }
 

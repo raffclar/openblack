@@ -86,9 +86,10 @@ using DoorOf = std::function<std::optional<glm::vec2>(std::string_view building,
 /// a land of the story makes them. The town of the start has the number 0 and belongs to player one. The start towns of
 /// the other players (`otherPlayers`, player two first) have the next numbers, and each player also gets its temple. Each
 /// other player is a computer god with a creature, and each town limits the belief in each computer god, with the values
-/// of the skirmish land that has the same count of players. The neutral towns have the numbers after them. The lines use
-/// only kinds of the game. A person with a home comes into the world with the place of the door of its house, which
-/// `doorOf` gives. With no `doorOf`, or for a model with no door, the door is the place of the house on the map.
+/// of the skirmish land that has the same count of players. The neutral towns have the numbers after them. The last lines
+/// make the global climate of Four Gods. The lines use only kinds of the game. A person with a home comes into the world
+/// with the place of the door of its house, which `doorOf` gives. With no `doorOf`, or for a model with no door, the door
+/// is the place of the house on the map.
 [[nodiscard]] std::string SettlementScript(const landgen::settlement::Plan& plan,
                                            std::span<const landgen::settlement::Plan> otherPlayers = {},
                                            const DoorOf& doorOf = {});

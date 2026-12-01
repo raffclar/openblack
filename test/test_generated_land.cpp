@@ -248,12 +248,24 @@ TEST(GeneratedLand, TheTownIsTheLinesOfALandScript)
 		names.push_back(command.name);
 	}
 	// The town first, with its miracles, the town centre before the other buildings, then the people, the temple and its
-	// site
-	const std::vector<std::string> expected {"CREATE_TOWN",           "CREATE_NEW_TOWN_SPELL", "CREATE_NEW_TOWN_SPELL",
-	                                         "CREATE_NEW_TOWN_SPELL", "CREATE_NEW_TOWN_SPELL", "SET_TOWN_BELIEF",
-	                                         "CREATE_NEW_TOWN_FIELD", "CREATE_TOWN_CENTRE",    "CREATE_ABODE",
-	                                         "CREATE_ABODE",          "CREATE_TOWN_VILLAGER",  "CREATE_CITADEL",
-	                                         "CREATE_WORSHIP_SITE"};
+	// site. The global climate comes last.
+	const std::vector<std::string> expected {"CREATE_TOWN",
+	                                         "CREATE_NEW_TOWN_SPELL",
+	                                         "CREATE_NEW_TOWN_SPELL",
+	                                         "CREATE_NEW_TOWN_SPELL",
+	                                         "CREATE_NEW_TOWN_SPELL",
+	                                         "SET_TOWN_BELIEF",
+	                                         "CREATE_NEW_TOWN_FIELD",
+	                                         "CREATE_TOWN_CENTRE",
+	                                         "CREATE_ABODE",
+	                                         "CREATE_ABODE",
+	                                         "CREATE_TOWN_VILLAGER",
+	                                         "CREATE_CITADEL",
+	                                         "CREATE_WORSHIP_SITE",
+	                                         "CREATE_WEATHER_CLIMATE",
+	                                         "CREATE_WEATHER_CLIMATE_RAIN",
+	                                         "CREATE_WEATHER_CLIMATE_TEMP",
+	                                         "CREATE_WEATHER_CLIMATE_WIND"};
 	EXPECT_EQ(names, expected);
 	EXPECT_NE(script.find(R"(CREATE_TOWN(0, "195.00,200.00", "PLAYER_ONE", 7, "NORSE"))"), std::string::npos);
 	EXPECT_NE(script.find(R"(SET_TOWN_BELIEF(0, "PLAYER_ONE", 1.000000))"), std::string::npos);
@@ -675,6 +687,29 @@ TEST(GeneratedLand, ANeutralTownHasNoMiracles)
 	ASSERT_NE(script.find(R"(CREATE_TOWN(1, "600.00,400.00", "NEUTRAL", 3, "JAPANESE"))"), std::string::npos);
 	EXPECT_EQ(script.find("CREATE_NEW_TOWN_SPELL(1, "), std::string::npos);
 	EXPECT_NE(script.find("CREATE_NEW_TOWN_SPELL(0, "), std::string::npos);
+}
+
+TEST(GeneratedLand, EachLandMakesTheGlobalClimateOfTheStoryLandsAtTheEnd)
+{
+	// The last four lines of Four Gods, also of Land 2, Land 3 and Land 5
+	const std::string climate = "CREATE_WEATHER_CLIMATE(0, 0, \"2560.00,2560.00\", 5120.000000, 5120.000000)\n"
+	                            "CREATE_WEATHER_CLIMATE_RAIN(0, 0.000000, 0, 0, 0)\n"
+	                            "CREATE_WEATHER_CLIMATE_TEMP(0, 12.000000, 12.000000)\n"
+	                            "CREATE_WEATHER_CLIMATE_WIND(0, 0.000000, 0.000000, 0.000000)\n";
+	auto plan = StartAt(100.0f);
+	plan.neutral.push_back(StartAt(3000.0f).town);
+	const std::array one {StartAt(1000.0f)};
+	const std::array three {StartAt(1000.0f), StartAt(2000.0f), StartAt(2500.0f)};
+	for (const auto& script : {generated_land::SettlementScript(plan), generated_land::SettlementScript(plan, one),
+	                           generated_land::SettlementScript(plan, three)})
+	{
+		const auto read = lhscriptx::Script::Read(script);
+		ASSERT_FALSE(read.error.has_value()) << *read.error;
+		ASSERT_GE(script.size(), climate.size());
+		EXPECT_EQ(script.substr(script.size() - climate.size()), climate);
+		// The land makes no local climate
+		EXPECT_EQ(CountOf(script, "CREATE_WEATHER_CLIMATE("), 1u);
+	}
 }
 
 TEST(GeneratedLand, ALandForMoreThanOnePlayerIsASkirmish)
