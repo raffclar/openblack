@@ -199,6 +199,9 @@ struct StartSettings
 	/// place of the town in corners and the altitude of the flat ground of the start.
 	std::span<const players::Start> townPlaces {};
 	const std::function<bool(players::Start, float)>* townFits {nullptr};
+	/// The distance from each corner to the water, in corners. When it is given, the ground near the water keeps the
+	/// shore steps of the lands of the story (see ShoreBlendWeight).
+	std::span<const float> waterDistance {};
 	/// The temple of player one on the five lands of the story: 0.428 to 0.872 of the dry land is lower, at 19.43 to
 	/// 86.43 m, and 101.98 to 130.38 m from the sea. A land for one player uses these values. The temple stands in the
 	/// middle of a flat top. On the lands where the ground round the temple is level (lands 1, 4 and 5), the ground three
@@ -282,9 +285,16 @@ constexpr size_t k_TempleBandCount = 4;
 /// The height of the flat ground of a start whose temple is at `top`: the inverse of TempleTopOf
 [[nodiscard]] float StartLevelOf(float top, const StartSettings& settings);
 
+/// The most weight of the flat ground at a corner out of the flat ground, from its distance to the water in corners. On
+/// the lands of the story, the ground in k_ShoreSteps corners of the water has the shore steps, also next to a town.
+/// These lands have no house or field in that ground. Thus the weight is 0 there. Then the weight rises to 1 over the
+/// width of the blend of the flat ground, as at the edge of the blend.
+[[nodiscard]] float ShoreBlendWeight(float waterDistance, const StartSettings& settings);
+
 /// Flattens the start area to the mean height of its middle, and blends the ground round it into the land. The top of
 /// the temple (see StartSettings) rises from the flat ground. The corners that are not 0 in `fixed` (for example the
-/// corners of the streams) do not change.
+/// corners of the streams) do not change. With `settings.waterDistance`, the blend out of the flat ground keeps the
+/// shore steps near the water (see ShoreBlendWeight).
 void FlattenStartArea(Grid<float>& heights, const StartArea& start, const StartSettings& settings,
                       std::span<const uint8_t> fixed = {});
 
