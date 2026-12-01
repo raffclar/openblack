@@ -2190,13 +2190,30 @@ TEST(LandgenGenerator, TheTownOfThePlayerStandsOffTheFlatTopOfItsTemple)
 TEST(LandgenGenerator, TheFlatGroundOfEachNeutralTownKeepsOneHeight)
 {
 	// The stages after the search of the towns (the cliff faces, the lakes above the sea and the road beds) do not change
-	// the flat ground of a neutral town.
+	// the flat ground of a neutral town. The flat ground in the shore steps of the sea or a river keeps the steps, so the
+	// check skips the corners near the water.
 	const settlement::SiteSettings sites;
 	const auto radius = static_cast<int>(sites.flatRadius);
 	size_t towns = 0;
 	for (const uint64_t seed : {77ull, 99ull, 1234ull})
 	{
 		const auto land = Generate(SmallSettings(seed));
+		const int side = land.cells.side;
+		Grid<uint8_t> water(side, 0);
+		for (size_t i = 0; i < water.values.size(); ++i)
+		{
+			water.values[i] = static_cast<uint8_t>(land.cells.values[i].altitude <= 3 ? 1 : 0);
+		}
+		for (const auto& river : land.rivers)
+		{
+			for (const auto corner : river.corners)
+			{
+				water.values[corner] = 1;
+			}
+		}
+		const auto toWater = climate::DistanceToWater(water);
+		// One corner more than the shore steps, because the sea at the town stage can be one corner larger or smaller
+		const auto nearWater = static_cast<float>(terrain::k_ShoreSteps.size() + 1);
 		for (const auto& town : land.settlement.neutral)
 		{
 			const auto cx = static_cast<int>(town.x / 10.0f);
@@ -2206,7 +2223,8 @@ TEST(LandgenGenerator, TheFlatGroundOfEachNeutralTownKeepsOneHeight)
 			{
 				for (int dz = -radius; dz <= radius; ++dz)
 				{
-					if ((dx * dx) + (dz * dz) <= radius * radius && land.heightUnits.Contains(cx + dx, cz + dz))
+					if ((dx * dx) + (dz * dz) <= radius * radius && land.heightUnits.Contains(cx + dx, cz + dz) &&
+					    toWater.At(cx + dx, cz + dz) > nearWater)
 					{
 						EXPECT_EQ(land.heightUnits.At(cx + dx, cz + dz), middle)
 						    << "seed " << seed << " town " << cx << ", " << cz << " corner " << dx << ", " << dz;
@@ -2289,6 +2307,68 @@ TEST(LandgenGenerator, TheGroundOfATownNearTheSeaKeepsTheShoreSteps)
 	auto plain = heights;
 	FlattenStartArea(plain, town, {.flatRadius = 6.0f, .blendRadius = 10.0f});
 	EXPECT_NE(plain.At(k_Coast + 4, 20), heights.At(k_Coast + 4, 20));
+}
+
+TEST(LandgenGenerator, TheShoreStepsEndAtTheFourthCornerFromTheWater)
+{
+	for (const float distance : {0.0f, 1.0f, 1.4142135f, 2.0f, 3.0f, 3.6055512f, 4.0f})
+	{
+		EXPECT_TRUE(InShoreSteps(distance)) << distance;
+	}
+	for (const float distance : {4.1231055f, 5.0f, 20.0f})
+	{
+		EXPECT_FALSE(InShoreSteps(distance)) << distance;
+	}
+}
+
+TEST(LandgenGenerator, TheFlatGroundOfATownNearTheSeaKeepsTheShoreSteps)
+{
+	// The sea is at x 3 and lower, and the shore steps are on the next four corners. The middle of the town is 8 corners
+	// from the sea, so that its flat ground reaches to 2 corners from the sea.
+	constexpr int k_Side = 40;
+	constexpr int k_Coast = 3;
+	constexpr int k_Middle = k_Coast + 8;
+	constexpr int k_Row = 20;
+	Grid<float> heights(k_Side, 0.0f);
+	Grid<uint8_t> sea(k_Side, 0);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			const auto fromSea = static_cast<size_t>(std::max(x - k_Coast, 0));
+			if (fromSea == 0)
+			{
+				sea.At(x, z) = 1;
+			}
+			else
+			{
+				heights.At(x, z) = fromSea <= terrain::k_ShoreSteps.size() ? terrain::k_ShoreSteps.at(fromSea - 1)
+				                                                           : 10.0f + static_cast<float>(x);
+			}
+		}
+	}
+	const auto toSea = climate::DistanceToWater(sea);
+	const StartSettings settings {.flatRadius = 6.0f, .blendRadius = 10.0f, .waterDistance = toSea.values};
+	const StartArea town {.x = static_cast<float>(k_Middle), .z = static_cast<float>(k_Row), .radius = settings.flatRadius};
+	auto flat = heights;
+	FlattenStartArea(flat, town, settings);
+	// The corners of the flat ground in the shore steps keep their steps
+	for (int x = k_Middle - 6; x <= k_Coast + static_cast<int>(terrain::k_ShoreSteps.size()); ++x)
+	{
+		EXPECT_FLOAT_EQ(flat.At(x, k_Row), heights.At(x, k_Row)) << x;
+	}
+	// The rest of the flat ground keeps one height, which is the mean of all the flat ground
+	const float level = flat.At(k_Middle, k_Row);
+	EXPECT_GT(level, terrain::k_ShoreSteps.back());
+	for (int x = k_Coast + static_cast<int>(terrain::k_ShoreSteps.size()) + 1; x <= k_Middle + 6; ++x)
+	{
+		EXPECT_FLOAT_EQ(flat.At(x, k_Row), level) << x;
+	}
+	// With no distance to the water, the flat ground covers the steps
+	auto plain = heights;
+	FlattenStartArea(plain, town, {.flatRadius = 6.0f, .blendRadius = 10.0f});
+	EXPECT_FLOAT_EQ(plain.At(k_Middle - 6, k_Row), plain.At(k_Middle, k_Row));
+	EXPECT_NE(plain.At(k_Middle - 6, k_Row), heights.At(k_Middle - 6, k_Row));
 }
 
 TEST(LandgenGenerator, NoBigForestCoversABuildingOfATown)
