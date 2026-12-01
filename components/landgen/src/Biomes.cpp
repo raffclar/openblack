@@ -27,7 +27,8 @@ Biome biomes::Classify(const Conditions& c, const Thresholds& t)
 	{
 		return Biome::Alpine;
 	}
-	if (c.coldTemperature < t.nordicTemperature)
+	const bool coldZone = c.coldTemperature < t.nordicTemperature && c.coldShare >= t.coldZoneShare;
+	if (c.drawnTemperature < t.nordicTemperature || coldZone)
 	{
 		return Biome::NordicWastes;
 	}

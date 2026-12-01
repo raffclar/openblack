@@ -46,7 +46,9 @@ biomes::Conditions Temperate()
 	return {.altitude = 40.0f,
 	        .drawnAltitude = 40.0f,
 	        .temperature = 0.5f,
+	        .drawnTemperature = 0.5f,
 	        .coldTemperature = 0.5f,
+	        .coldShare = 0.0f,
 	        .moisture = 0.4f,
 	        .slope = 2.0f,
 	        .seaDistance = 50.0f,
@@ -132,7 +134,7 @@ TEST(LandgenBiomes, EachRuleGivesItsBiome)
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Alpine);
 	c = Temperate();
 	c.temperature = 0.1f;
-	c.coldTemperature = 0.1f;
+	c.drawnTemperature = 0.1f;
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::NordicWastes);
 	c = Temperate();
 	c.altitude = 8.0f;
@@ -170,14 +172,30 @@ TEST(LandgenBiomes, TheMountainsAndTheColdComeFromTheDrawnHeight)
 	c.altitude = 200.0f;
 	c.drawnAltitude = 100.0f;
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Grassland);
-	// The cold of the cold zone makes the nordic wastes, not the temperature of the altitude byte
+	// The cold of the drawn height makes the nordic wastes, not the temperature of the altitude byte
 	c = Temperate();
 	c.temperature = 0.5f;
-	c.coldTemperature = 0.1f;
+	c.drawnTemperature = 0.1f;
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::NordicWastes);
 	c = Temperate();
 	c.temperature = 0.1f;
-	c.coldTemperature = 0.5f;
+	c.drawnTemperature = 0.5f;
+	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Grassland);
+}
+
+TEST(LandgenBiomes, AColdZoneIsColdOnlyWhereMostOfItsLandIsColdOrMountains)
+{
+	const biomes::Thresholds thresholds;
+	auto c = Temperate();
+	c.coldTemperature = 0.1f;
+	c.coldShare = 0.5f;
+	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::NordicWastes);
+	// Few cold corners or mountains in the zone: the low ground keeps the temperature of its own height
+	c.coldShare = 0.3f;
+	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Grassland);
+	// Most of the zone is mountains, but the zone is warm
+	c.coldTemperature = 0.3f;
+	c.coldShare = 0.9f;
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Grassland);
 }
 
@@ -202,19 +220,24 @@ TEST(LandgenBiomes, TheColdZoneIsTheMeanOfTheLandInTheSquare)
 
 TEST(LandgenBiomes, TheLowGroundAtTheFootOfColdMountainsIsCold)
 {
-	// A cold mountain in the middle and warm low ground round it, all in one cold zone
-	const auto drawn = MakeGrid<float>(21, [](int x, int z) { return std::abs(x - 10) + std::abs(z - 10) < 4 ? 0.0f : 0.25f; });
+	// A wide cold mountain in the middle and warm low ground round it, all in one cold zone
+	const auto drawn =
+	    MakeGrid<float>(21, [](int x, int z) { return std::abs(x - 10) + std::abs(z - 10) < 12 ? 0.0f : 0.25f; });
+	const auto coldOrMountain = MakeGrid<float>(21, [&drawn](int x, int z) { return drawn.At(x, z) < 0.24f ? 1.0f : 0.0f; });
 	const Grid<uint8_t> land(21, 1);
 	biomes::Thresholds thresholds;
 	thresholds.coldZoneReach = 10;
 	const auto cold = biomes::LandMean(drawn, land, thresholds.coldZoneReach);
+	const auto share = biomes::LandMean(coldOrMountain, land, thresholds.coldZoneReach);
 	auto c = Temperate();
 	c.altitude = 6.0f;
 	c.drawnAltitude = 6.0f;
-	c.coldTemperature = cold.At(10, 3);
+	c.drawnTemperature = drawn.At(3, 5);
+	c.coldTemperature = cold.At(3, 5);
+	c.coldShare = share.At(3, 5);
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::NordicWastes);
 	// With no cold zone, the same low ground is warm
-	c.coldTemperature = drawn.At(10, 3);
+	c.coldTemperature = drawn.At(3, 5);
 	EXPECT_NE(biomes::Classify(c, thresholds), Biome::NordicWastes);
 }
 

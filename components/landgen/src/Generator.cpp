@@ -1589,10 +1589,19 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	// so that the alpine stands start on ground where their kinds of tree grow.
 	const auto drawnUnits = MakeDrawnUnits(heights, land.heightCurve);
 	const auto drawnTemperature = climate::Temperature(drawnUnits, seed, climateSettings, &cache.climate);
-	// The cold of the biomes is the mean cold of the land in the cold zone round each corner. Thus the cold ground goes
-	// from the cold mountains down to the water, as in the cold zones of the lands of the story.
+	// The cold of the biomes is the mean cold of the land in the cold zone round each corner. Where most of the land of
+	// the zone is cold or mountains, the cold ground goes from the cold mountains down to the water, as in the cold zone
+	// of Land 2.
 	const auto landNow = Mask(side, [&seaNow](size_t i) { return seaNow.values[i] == 0; });
 	const auto coldTemperature = biomes::LandMean(drawnTemperature, landNow, settings.thresholds.coldZoneReach);
+	Grid<float> coldOrMountain(side, 0.0f);
+	for (size_t i = 0; i < coldOrMountain.values.size(); ++i)
+	{
+		const bool cold = drawnTemperature.values[i] < settings.thresholds.nordicTemperature;
+		const bool mountain = drawnUnits.values[i] >= settings.thresholds.alpineAltitude;
+		coldOrMountain.values[i] = cold || mountain ? 1.0f : 0.0f;
+	}
+	const auto coldShare = biomes::LandMean(coldOrMountain, landNow, settings.thresholds.coldZoneReach);
 	const auto moisture = climate::Moisture(heights, water, seed, climateSettings, &cache.climate);
 	const auto seaDistance = climate::DistanceToWater(seaNow);
 	const auto slopes = terrain::Slopes(heights);
@@ -1626,7 +1635,9 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			    .altitude = static_cast<float>(altitudes.values[index]),
 			    .drawnAltitude = drawnUnits.values[index],
 			    .temperature = temperature.values[index],
+			    .drawnTemperature = drawnTemperature.values[index],
 			    .coldTemperature = coldTemperature.values[index],
+			    .coldShare = coldShare.values[index],
 			    .moisture = moisture.values[index],
 			    .slope = slopes.values[index],
 			    .seaDistance = seaDistance.values[index],

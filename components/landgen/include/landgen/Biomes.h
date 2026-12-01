@@ -55,12 +55,16 @@ struct Thresholds
 	float seaLevel {3.0f};
 	/// The land at and above this drawn height, in height units, is alpine
 	float alpineAltitude {135.0f};
-	/// The land below this temperature of its cold zone is the nordic wastes
+	/// The land below this temperature of its drawn height, or of its cold zone, is the nordic wastes
 	float nordicTemperature {0.24f};
 	/// The cold zone of a corner is a square that reaches this number of corners to each side. On the lands of the story,
 	/// the ground of a cold weather zone is cold at all heights, from the water to the tops, out to its inner radius of
 	/// 500 m (50 corners).
 	int coldZoneReach {50};
+	/// A cold zone makes cold ground only where most of its land is cold or mountains. On Land 2, this share is 0.66 at
+	/// the middle cold corner, and the squares of this share hold most of the cold ground and the snowy mountain country
+	/// round it. On the other lands of the story, the mountains are 0.31 or less of a square, and no land is cold.
+	float coldZoneShare {0.5f};
 	/// A beach is lower than this altitude, gentler than this slope and warmer than this temperature
 	float beachAltitude {16.0f};
 	float beachSlope {4.0f};
@@ -94,9 +98,14 @@ struct Conditions
 	/// it is the altitude.
 	float drawnAltitude;
 	float temperature;
+	/// The temperature that the drawn height gives. The cold comes from the drawn height, so that the nordic trees stand
+	/// on ground where they can grow.
+	float drawnTemperature;
 	/// The mean temperature that the drawn height gives on the land of the cold zone round the corner. Thus the low
 	/// ground at the foot of cold mountains is as cold as the mountains, as in the cold zones of the lands of the story.
 	float coldTemperature;
+	/// The part of the land in the cold zone round the corner that is cold or mountains, from 0 to 1
+	float coldShare;
 	float moisture;
 	/// The largest difference of altitude to the next corner
 	float slope;
@@ -110,8 +119,8 @@ struct Conditions
 };
 
 /// The biome of a corner, by the first rule that the conditions meet: the sea, the mountains, the cold, the coast, the
-/// wet land, the hot land and then the temperate land. The mountains use the drawn height, and the cold uses the cold
-/// zone.
+/// wet land, the hot land and then the temperate land. The mountains use the drawn height. The cold uses the drawn
+/// height, or the cold zone where most of the land of the zone is cold or mountains.
 [[nodiscard]] Biome Classify(const Conditions& conditions, const Thresholds& thresholds);
 
 /// The mean of the values of the land corners in a square round each corner. The square reaches the given number of
