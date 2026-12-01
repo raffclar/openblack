@@ -14,6 +14,7 @@
 #include <array>
 #include <numeric>
 #include <ranges>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -161,6 +162,113 @@ TEST(LandgenTerrain, TheCoastOfASquareIslandIsItsRing)
 	EXPECT_EQ(coast.stray, 0.0f);
 }
 
+namespace
+{
+/// An outline before the bays: an island of 30 by 30 corners, a piece of 10 by 10 corners to its side, and a band of
+/// land from x 35 to 39 between them on the rows from the first row to the last row
+Grid<uint8_t> TwoPiecesAndABand(int firstRow, int lastRow, int pieceSide)
+{
+	Grid<uint8_t> uncut(60, 0);
+	for (int x = 5; x < 35; ++x)
+	{
+		for (int z = 5; z < 35; ++z)
+		{
+			uncut.At(x, z) = 1;
+		}
+	}
+	for (int x = 40; x < 40 + pieceSide; ++x)
+	{
+		for (int z = 5; z < 5 + pieceSide; ++z)
+		{
+			uncut.At(x, z) = 1;
+		}
+	}
+	for (int x = 35; x < 40; ++x)
+	{
+		for (int z = firstRow; z <= lastRow; ++z)
+		{
+			uncut.At(x, z) = 1;
+		}
+	}
+	return uncut;
+}
+
+/// The outline with the band cut by the bays
+Grid<uint8_t> WithoutTheBand(const Grid<uint8_t>& uncut)
+{
+	auto dry = uncut;
+	for (int x = 35; x < 40; ++x)
+	{
+		for (int z = 0; z < dry.side; ++z)
+		{
+			dry.At(x, z) = 0;
+		}
+	}
+	return dry;
+}
+
+} // namespace
+
+TEST(LandgenTerrain, ANeckKeepsThePieceThatTheBaysCutOffJoinedToTheIsland)
+{
+	const terrain::BaseSettings settings;
+	const auto uncut = TwoPiecesAndABand(8, 11, 10);
+	auto dry = WithoutTheBand(uncut);
+	ASSERT_GT(terrain::CoastOf(dry, 1, settings.smallestPiece).stray, settings.strayLand);
+
+	const auto necks = terrain::KeepNecks(dry, uncut, 1, settings);
+	EXPECT_EQ(terrain::CoastOf(dry, 1, settings.smallestPiece).stray, 0.0f);
+	// Each corner of the band is 3 rows or less from the line of the neck, so the neck is the whole band
+	ASSERT_EQ(necks.size(), 20u);
+	for (const auto corner : necks)
+	{
+		EXPECT_EQ(uncut.values[corner], 1);
+		EXPECT_EQ(dry.values[corner], 1);
+		EXPECT_GE(dry.XOf(corner), 35);
+		EXPECT_LT(dry.XOf(corner), 40);
+	}
+	auto sorted = necks;
+	std::ranges::sort(sorted);
+	EXPECT_EQ(std::ranges::adjacent_find(sorted), sorted.end());
+}
+
+TEST(LandgenTerrain, ANeckIsNoWiderThanTwoHalfWidthsAndTheLine)
+{
+	terrain::BaseSettings settings;
+	settings.neckHalfWidth = 2;
+	const auto uncut = TwoPiecesAndABand(5, 14, 10);
+	auto dry = WithoutTheBand(uncut);
+
+	const auto necks = terrain::KeepNecks(dry, uncut, 1, settings);
+	EXPECT_EQ(terrain::CoastOf(dry, 1, settings.smallestPiece).stray, 0.0f);
+	ASSERT_FALSE(necks.empty());
+	const auto rows = necks | std::views::transform([&dry](uint32_t corner) { return dry.ZOf(corner); });
+	const auto [lowest, highest] = std::ranges::minmax(rows);
+	EXPECT_LE(highest - lowest, 2 * settings.neckHalfWidth);
+	EXPECT_LT(necks.size(), 50u);
+}
+
+TEST(LandgenTerrain, NoNeckJoinsAPieceThatTheOutlineDidNotJoin)
+{
+	const terrain::BaseSettings settings;
+	// No band of land between the pieces before the bays
+	const auto uncut = WithoutTheBand(TwoPiecesAndABand(8, 11, 10));
+	auto dry = uncut;
+	EXPECT_TRUE(terrain::KeepNecks(dry, uncut, 1, settings).empty());
+	EXPECT_EQ(dry.values, uncut.values);
+	// Two islands keep both pieces as main land
+	EXPECT_TRUE(terrain::KeepNecks(dry, TwoPiecesAndABand(8, 11, 10), 2, settings).empty());
+}
+
+TEST(LandgenTerrain, NoNeckJoinsAPieceSmallerThanTheSmallestPiece)
+{
+	const terrain::BaseSettings settings;
+	const auto uncut = TwoPiecesAndABand(5, 7, 3);
+	auto dry = WithoutTheBand(uncut);
+	EXPECT_TRUE(terrain::KeepNecks(dry, uncut, 1, settings).empty());
+	EXPECT_EQ(dry.values, WithoutTheBand(uncut).values);
+}
+
 TEST(LandgenTerrain, TheBaysCutTheOutlineUntilTheCoastHasItsLength)
 {
 	terrain::BaseSettings settings;
@@ -209,6 +317,147 @@ TEST(LandgenTerrain, TheSeedPicksTheCoastLengthInsideTheRangeOfTheStory)
 	}
 }
 
+namespace
+{
+/// A square island of 200 by 200 corners of low land in a map of 257 corners: 7.96 km of coast on 4 km2
+constexpr int k_PondSide = 257;
+constexpr int k_PondIslandLow = 28;
+constexpr int k_PondIslandHigh = 228;
+
+Grid<float> PondIsland()
+{
+	Grid<float> heights(k_PondSide, -5.0f);
+	for (int x = k_PondIslandLow; x < k_PondIslandHigh; ++x)
+	{
+		for (int z = k_PondIslandLow; z < k_PondIslandHigh; ++z)
+		{
+			heights.At(x, z) = 10.0f;
+		}
+	}
+	return heights;
+}
+
+Grid<uint8_t> DryOf(const Grid<float>& heights)
+{
+	Grid<uint8_t> dry(heights.side, 0);
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		dry.values[i] = heights.values[i] > terrain::k_SeaLevel ? 1 : 0;
+	}
+	return dry;
+}
+} // namespace
+
+TEST(LandgenTerrain, PondsAtTheSeaLevelGiveAShortCoastItsLength)
+{
+	const terrain::PondSettings settings;
+	const auto before = PondIsland();
+	EXPECT_NEAR(terrain::CoastOf(DryOf(before), 1, 100).kmPerKm2, 1.99f, 1e-4f);
+	// The ponds keep out of a band on one side of the island
+	Grid<uint8_t> keep(k_PondSide, 0);
+	for (int x = k_PondIslandLow; x < 60; ++x)
+	{
+		for (int z = 0; z < k_PondSide; ++z)
+		{
+			keep.At(x, z) = 1;
+		}
+	}
+	constexpr float k_Wanted = 2.3f;
+	auto heights = before;
+	const auto dug = terrain::DigPonds(heights, 7, k_Wanted, 100, keep.values, settings);
+	EXPECT_GT(dug.count, 0);
+	EXPECT_GE(dug.kmPerKm2, k_Wanted);
+	// The coast counts as CoastOf counts it, and the land stays in one piece with no island in a pond
+	const auto dry = DryOf(heights);
+	EXPECT_NEAR(dug.kmPerKm2, terrain::CoastOf(dry, 1, 100).kmPerKm2, 1e-4f);
+	EXPECT_EQ(terrain::CoastOf(dry, 1, 1).stray, 0.0f);
+
+	size_t changed = 0;
+	for (int x = 0; x < k_PondSide; ++x)
+	{
+		for (int z = 0; z < k_PondSide; ++z)
+		{
+			if (heights.At(x, z) == before.At(x, z))
+			{
+				continue;
+			}
+			++changed;
+			EXPECT_EQ(heights.At(x, z), settings.bed);
+			EXPECT_EQ(keep.At(x, z), 0) << x << ' ' << z;
+			EXPECT_GT(before.At(x, z), terrain::k_SeaLevel);
+			// The pond is near the sea, but at least one dry corner stays between the pond and the sea
+			const int toSea =
+			    std::min({x - k_PondIslandLow, k_PondIslandHigh - 1 - x, z - k_PondIslandLow, k_PondIslandHigh - 1 - z}) + 1;
+			EXPECT_LE(static_cast<float>(toSea), settings.farthestWater + 1.0f) << x << ' ' << z;
+			for (int dx = -1; dx <= 1; ++dx)
+			{
+				for (int dz = -1; dz <= 1; ++dz)
+				{
+					EXPECT_GT(before.At(x + dx, z + dz), terrain::k_SeaLevel) << x << ' ' << z;
+				}
+			}
+		}
+	}
+	EXPECT_EQ(changed, dug.corners);
+
+	// The same seed digs the same ponds
+	auto again = before;
+	const auto dugAgain = terrain::DigPonds(again, 7, k_Wanted, 100, keep.values, settings);
+	EXPECT_EQ(dugAgain.count, dug.count);
+	EXPECT_EQ(again.values, heights.values);
+}
+
+TEST(LandgenTerrain, ACoastWithItsLengthGetsNoPond)
+{
+	const auto before = PondIsland();
+	auto heights = before;
+	const auto dug = terrain::DigPonds(heights, 7, 1.9f, 100, {}, terrain::PondSettings {});
+	EXPECT_EQ(dug.count, 0);
+	EXPECT_NEAR(dug.kmPerKm2, 1.99f, 1e-4f);
+	EXPECT_EQ(heights.values, before.values);
+}
+
+TEST(LandgenTerrain, ThePondsStopAtTheLimitsOfTheStory)
+{
+	const terrain::PondSettings settings;
+	const auto before = PondIsland();
+	auto heights = before;
+	// No land of the story has a coast this long, so only the limits stop the ponds
+	const auto dug = terrain::DigPonds(heights, 11, 50.0f, 100, {}, settings);
+	EXPECT_GT(dug.count, 0);
+	EXPECT_LT(dug.kmPerKm2, 50.0f);
+	// The island has 4 km2 of land, 40000 corners
+	EXPECT_LE(static_cast<float>(dug.count), settings.mostPerKm2 * 4.0f);
+	EXPECT_LE(static_cast<float>(dug.corners), settings.mostWater * 40000.0f);
+	// The coast next to the ponds is not more than the most part of the coast
+	const auto dry = DryOf(heights);
+	size_t coast = 0;
+	size_t pondCoast = 0;
+	for (int x = 1; x < k_PondSide - 1; ++x)
+	{
+		for (int z = 1; z < k_PondSide - 1; ++z)
+		{
+			if (dry.At(x, z) == 0)
+			{
+				continue;
+			}
+			bool shore = false;
+			bool pondShore = false;
+			for (const auto [dx, dz] : {std::pair {1, 0}, std::pair {-1, 0}, std::pair {0, 1}, std::pair {0, -1}})
+			{
+				if (dry.At(x + dx, z + dz) == 0)
+				{
+					shore = true;
+					pondShore = pondShore || heights.At(x + dx, z + dz) != before.At(x + dx, z + dz);
+				}
+			}
+			coast += shore ? 1 : 0;
+			pondCoast += pondShore ? 1 : 0;
+		}
+	}
+	EXPECT_LE(static_cast<float>(pondCoast), settings.mostCoast * static_cast<float>(coast));
+}
+
 TEST(LandgenTerrain, HollowsGoBelowTheSea)
 {
 	terrain::BaseSettings settings;
@@ -237,6 +486,86 @@ TEST(LandgenTerrain, HollowsGoBelowTheSea)
 	EXPECT_GT(lowered, 0);
 	EXPECT_LT(lowered, 400);
 	EXPECT_TRUE(belowSea);
+}
+
+namespace
+{
+/// Base settings for a large island with no bays, no hollows and no noise on the outline. Thus the inland ground is
+/// far from the coast, and only the plains, the hills and the mountain ranges give its heights.
+terrain::BaseSettings InlandSettings()
+{
+	terrain::BaseSettings settings;
+	settings.seaMargin = 8;
+	settings.hollows = 0;
+	settings.deepestCove = 0.0f;
+	settings.outlineNoise = 0.0f;
+	settings.landAmount = 0.3f;
+	return settings;
+}
+} // namespace
+
+TEST(LandgenTerrain, ThePlainsHaveTheirHeightAndTheHillsGoUpAndDown)
+{
+	constexpr int k_Side = 129;
+	for (const uint64_t seed : {1u, 7u, 23u})
+	{
+		auto settings = InlandSettings();
+		settings.ranges = 0;
+		settings.hillHeight = 0.0f;
+		const auto plains = terrain::BaseHeights(k_Side, seed, settings);
+		// With no hills and no ranges, the ground rises from the coast to the height of the plains and stays there
+		const float plain = settings.plainHeight + 0.5f;
+		EXPECT_FLOAT_EQ(*std::ranges::max_element(plains.values), plain) << seed;
+
+		// The hills go above and below the plains
+		settings.hillHeight = 100.0f;
+		const auto hills = terrain::BaseHeights(k_Side, seed, settings);
+		int above = 0;
+		int below = 0;
+		for (size_t i = 0; i < hills.values.size(); ++i)
+		{
+			if (plains.values[i] < plain)
+			{
+				continue;
+			}
+			above += hills.values[i] > plain + 20.0f ? 1 : 0;
+			below += hills.values[i] < plain - 20.0f ? 1 : 0;
+		}
+		EXPECT_GT(above, 0) << seed;
+		EXPECT_GT(below, 0) << seed;
+	}
+}
+
+TEST(LandgenTerrain, AMountainRangeRaisesTheLandAndNotTheSea)
+{
+	constexpr int k_Side = 129;
+	for (const uint64_t seed : {1u, 7u, 23u})
+	{
+		auto settings = InlandSettings();
+		// With no hills, only the sea is under the sea level. The hills can put dry ground under it.
+		settings.hillHeight = 0.0f;
+		settings.ranges = 0;
+		const auto without = terrain::BaseHeights(k_Side, seed, settings);
+		settings.ranges = 1;
+		const auto with = terrain::BaseHeights(k_Side, seed, settings);
+		float highest = 0.0f;
+		bool sea = false;
+		for (size_t i = 0; i < with.values.size(); ++i)
+		{
+			const float rise = with.values[i] - without.values[i];
+			EXPECT_GE(rise, 0.0f) << seed;
+			if (without.values[i] < 0.0f)
+			{
+				// The sea bed does not change
+				sea = true;
+				EXPECT_EQ(rise, 0.0f) << seed;
+			}
+			highest = std::max(highest, rise);
+		}
+		EXPECT_TRUE(sea) << seed;
+		// The middle of the line of the range is on high land, so the crest there gets a large part of the mountain height
+		EXPECT_GT(highest, 0.15f * settings.mountainHeight) << seed;
+	}
 }
 
 TEST(LandgenTerrain, HydraulicErosionCutsASlope)
@@ -268,6 +597,48 @@ TEST(LandgenTerrain, ThermalErosionLowersSteepSlopesAndKeepsTheGround)
 	EXPECT_NEAR(Sum(heights), before, 0.01f * before);
 	const auto slopes = terrain::Slopes(heights);
 	EXPECT_LT(*std::ranges::max_element(slopes.values), 12.0f);
+}
+
+TEST(LandgenTerrain, HydraulicErosionPutsTheSedimentDownWhereTheSlopeStops)
+{
+	// A slope from 60 down to a plain at 24 along x, all above the sea
+	auto heights = MakeGrid(48, [](int x, int /*z*/) { return std::max(60.0f - (static_cast<float>(x) * 1.5f), 24.0f); });
+	const auto before = heights;
+	terrain::HydraulicSettings settings;
+	settings.drops = 3000;
+	terrain::ErodeHydraulic(heights, 11, settings);
+	// The sum of the ground in the columns from firstX to lastX
+	const auto sumOf = [](const Grid<float>& grid, int firstX, int lastX) {
+		float sum = 0.0f;
+		for (int x = firstX; x <= lastX; ++x)
+		{
+			for (int z = 0; z < grid.side; ++z)
+			{
+				sum += grid.At(x, z);
+			}
+		}
+		return sum;
+	};
+	// The drops take ground from the slope and put it down on the plain, away from the foot of the slope
+	EXPECT_LT(sumOf(heights, 0, 20), sumOf(before, 0, 20));
+	EXPECT_GT(sumOf(heights, 28, 46), sumOf(before, 28, 46));
+}
+
+TEST(LandgenTerrain, ThermalErosionKeepsSteeperSlopesOnTheMountains)
+{
+	const terrain::ThermalSettings settings {.passes = 2000, .plainTalus = 5.0f, .mountainTalus = 20.0f, .rate = 0.4f};
+	// A step of 40 on the plains slides down to the limit of the plains
+	auto low = MakeGrid(16, [](int x, int /*z*/) { return x < 8 ? 40.0f : 0.0f; });
+	terrain::ErodeThermal(low, settings);
+	const auto lowSlopes = terrain::Slopes(low);
+	EXPECT_LT(*std::ranges::max_element(lowSlopes.values), 6.0f);
+	// The same step high on the mountains keeps the steeper limit of the mountains
+	auto high = MakeGrid(16, [](int x, int /*z*/) { return x < 8 ? 240.0f : 200.0f; });
+	terrain::ErodeThermal(high, settings);
+	const auto highSlopes = terrain::Slopes(high);
+	const float steepest = *std::ranges::max_element(highSlopes.values);
+	EXPECT_GT(steepest, 15.0f);
+	EXPECT_LT(steepest, 20.5f);
 }
 
 TEST(LandgenTerrain, SlopesAreTheLargestStepAlongAnAxis)

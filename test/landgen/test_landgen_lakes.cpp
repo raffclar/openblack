@@ -135,7 +135,7 @@ TEST(LandgenLakes, ALakeThatTouchesALowerLakeJoinsItAtTheLowerLevel)
 
 TEST(LandgenLakes, ALakeOnACliffTopAndALakeAtItsFootStayTwo)
 {
-	// The high ground ends at a cliff 30 high. A bowl lies at its top edge, and a bowl lies at its foot.
+	// The high ground ends at a cliff 30 high. A bowl lies on the top, 8 corners from the edge, and a bowl lies at its foot.
 	auto heights = Plateau(10.0f);
 	for (int x = 32; x < k_Side; ++x)
 	{
@@ -144,13 +144,79 @@ TEST(LandgenLakes, ALakeOnACliffTopAndALakeAtItsFootStayTwo)
 			heights.At(x, z) = 40.0f;
 		}
 	}
-	Bowl(heights, 40.0f, 32.0f, 8.0f, 5.0f);
+	Bowl(heights, 46.0f, 32.0f, 8.0f, 5.0f);
 	Bowl(heights, 24.0f, 32.0f, 8.0f, 5.0f);
 	const auto found = lakes::Find(heights, k_SeaLevel, {});
 	ASSERT_EQ(found.size(), 2u);
 	EXPECT_GT(std::abs(found[0].level - found[1].level), 20.0f);
 	// No bed went down
-	EXPECT_GT(heights.At(40, 28), 30.0f);
+	EXPECT_GT(heights.At(46, 28), 30.0f);
+}
+
+namespace
+{
+/// High ground at 40 from column 32, over a cliff down to low ground at 10
+Grid<float> CliffTop()
+{
+	auto heights = Plateau(10.0f);
+	for (int x = 32; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			heights.At(x, z) = 40.0f;
+		}
+	}
+	return heights;
+}
+} // namespace
+
+TEST(LandgenLakes, ALakeOnAThinRimOverACliffStaysDryWhenItCannotGoLower)
+{
+	// The water of the bowl comes to one corner from the edge of the cliff. The water that keeps four corners from the
+	// edge is not deep enough for a lake.
+	auto heights = CliffTop();
+	Bowl(heights, 40.0f, 32.0f, 8.0f, 5.0f);
+	const auto before = heights;
+	EXPECT_TRUE(lakes::Find(heights, k_SeaLevel, {}).empty());
+	EXPECT_EQ(heights.values, before.values);
+}
+
+TEST(LandgenLakes, ALakeNearLowGroundGetsALowerLevelThatKeepsItsWaterAway)
+{
+	// A deep bowl near the edge of the cliff. At the level under its rim, its water comes to one corner from the edge.
+	// The level goes down until the water is more than four corners from the edge: a quarter unit under the corner at
+	// (35, 32), which is four corners from the edge.
+	auto heights = CliffTop();
+	Bowl(heights, 42.0f, 32.0f, 10.0f, 12.0f);
+	const lakes::Settings settings;
+	const auto found = lakes::Find(heights, k_SeaLevel, settings);
+	ASSERT_EQ(found.size(), 1u);
+	EXPECT_NEAR(found[0].level, heights.At(35, 32) - settings.freeboard, 0.001f);
+	EXPECT_TRUE(Holds(found[0], heights, 42, 32));
+	EXPECT_TRUE(Holds(found[0], heights, 36, 32));
+	EXPECT_FALSE(Holds(found[0], heights, 31, 32));
+}
+
+TEST(LandgenLakes, AHigherLakeNearALowerLakeGoesDownToItsLevel)
+{
+	// Low ground at 38 holds the first bowl, and high ground at 40 holds the second bowl. Their water is four corners
+	// apart, and the low ground between them is under the level of the higher lake.
+	auto heights = Plateau(38.0f);
+	for (int x = 28; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			heights.At(x, z) = 40.0f;
+		}
+	}
+	Bowl(heights, 18.0f, 32.0f, 8.0f, 5.0f);
+	Bowl(heights, 36.0f, 32.0f, 8.0f, 6.0f);
+	const lakes::Settings settings;
+	const auto found = lakes::Find(heights, k_SeaLevel, settings);
+	ASSERT_EQ(found.size(), 2u);
+	EXPECT_NEAR(found[0].level, 38.0f - settings.freeboard, k_FlatRiseError);
+	EXPECT_NEAR(found[1].level, found[0].level, k_FlatRiseError);
+	EXPECT_TRUE(Holds(found[1], heights, 36, 32));
 }
 
 TEST(LandgenLakes, ASmallLakeOnTheShoreOfALakeJoinsIt)

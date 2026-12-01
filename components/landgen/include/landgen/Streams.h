@@ -95,6 +95,18 @@ struct Settings
 /// lower the head of a stream under the ground lower down. A stream keeps two corners or more.
 void StartAtHighest(std::vector<hydrology::River>& streams, const Grid<float>& heights);
 
+/// Ends a stream that joins another stream in the water, if it gets to the water before the join. A later stage, such as
+/// the shore, can move the coast to the side of a stream. No stream of the story goes down to the shore steps and then
+/// climbs to another stream.
+/// - Each corner that is not 0 in `water` is in the water. A stream whose last corner is in the water or next to it does
+///   not change.
+/// - Such a stream ends at its first corner in the water. Else it ends at the lowest corner in the water next to its
+///   first corner on the shore. `heights` gives the lowest corner.
+/// - The streams that do not change keep their points. A stream that changes gets its points again from the seed.
+/// - A later stream that joins a corner that a stream gives up keeps the rest of that course, so that it joins as before.
+void EndAtWater(std::vector<hydrology::River>& streams, const Grid<float>& heights, const Grid<uint8_t>& water, uint64_t seed,
+                const Settings& settings);
+
 /// Whether the last corner of a river is in the water, or is a corner of one of the other rivers
 [[nodiscard]] bool Reaches(const hydrology::River& river, std::span<const hydrology::River> rivers, const Grid<uint8_t>& water);
 

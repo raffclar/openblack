@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <utility>
@@ -172,8 +173,6 @@ constexpr float k_CraterClearing = 20.0f;
 constexpr float k_PartGap = 25.0f;
 /// A part of a place tries this many points before it stops
 constexpr uint32_t k_Tries = 12;
-/// A big forest keeps a circle of this radius clear at scale 1, in metres
-constexpr float k_BigForestClearing = 33.0f;
 
 /// The random numbers of a point of a grid, from the seed of the stage and the place of the point only
 Random RandomAt(uint64_t stageSeed, int i, int j)
@@ -231,12 +230,19 @@ bool CursedIn(biomes::Biome biome)
 /// country starts at 117 m or higher.
 constexpr float k_PartHighest = 110.0f;
 
-/// A place in metres can hold a part of a cursed place
-bool FreeAt(const features::Ground& ground, float x, float z)
+/// Whether the canopy of a big forest covers a place in metres
+bool UnderCanopy(std::span<const Feature> bigForests, float x, float z)
+{
+	return std::ranges::any_of(bigForests, [x, z](const Feature& forest) { return features::UnderBigForest(forest, x, z); });
+}
+
+/// A place in metres can hold a part of a cursed place. No cursed thing of the story stands under the canopy of a big
+/// forest.
+bool FreeAt(const features::Ground& ground, std::span<const Feature> bigForests, float x, float z)
 {
 	const float cx = x / k_MetresPerCorner;
 	const float cz = z / k_MetresPerCorner;
-	if (!features::IsFree(ground, cx, cz))
+	if (!features::IsFree(ground, cx, cz) || UnderCanopy(bigForests, x, z))
 	{
 		return false;
 	}
@@ -274,8 +280,8 @@ void ClearCircle(std::vector<Feature>& placed, const Circle& circle)
 }
 
 /// A stack of dark mist with its boulders. Gives true when the stack fits.
-bool PlaceStack(const features::Ground& ground, const Patch& patch, const Stamp& stamp, Random& random,
-                std::vector<Feature>& placed, std::vector<Mist>& mists, std::vector<Circle>& circles)
+bool PlaceStack(const features::Ground& ground, std::span<const Feature> bigForests, const Patch& patch, const Stamp& stamp,
+                Random& random, std::vector<Feature>& placed, std::vector<Mist>& mists, std::vector<Circle>& circles)
 {
 	const float reach = ReachOf(stamp);
 	// The first tries look for ground with the slope of the stack of the story. The later tries take any slope.
@@ -284,7 +290,8 @@ bool PlaceStack(const features::Ground& ground, const Patch& patch, const Stamp&
 		const auto [ux, uz] = InCircle(random);
 		const float x = patch.x + (ux * (patch.radius - reach));
 		const float z = patch.z + (uz * (patch.radius - reach));
-		if (!FreeAt(ground, x, z) || InAny(circles, x, z) || std::ranges::any_of(circles, [x, z](const Circle& circle) {
+		if (!FreeAt(ground, bigForests, x, z) || InAny(circles, x, z) ||
+		    std::ranges::any_of(circles, [x, z](const Circle& circle) {
 			    return Distance(x, z, circle.x, circle.z) < circle.radius + k_PartGap;
 		    }))
 		{
@@ -297,15 +304,18 @@ bool PlaceStack(const features::Ground& ground, const Patch& patch, const Stamp&
 		}
 		// Each boulder lies on ground that is not steeper than the ground of the boulders of the story, and near the
 		// height of the stack, so that the clump does not hang on a cliff
-		const bool fits = std::ranges::all_of(stamp.rocks, [&ground, &spot, x, z](const StampRock& rock) {
-			if (!FreeAt(ground, x + rock.dx, z + rock.dz))
+		const bool fits = std::ranges::all_of(stamp.rocks, [&ground, bigForests, &spot, x, z](const StampRock& rock) {
+			if (!FreeAt(ground, bigForests, x + rock.dx, z + rock.dz))
 			{
 				return false;
 			}
 			const auto at = features::SpotAt(ground, (x + rock.dx) / k_MetresPerCorner, (z + rock.dz) / k_MetresPerCorner);
 			return at.slope <= k_BoulderSteepest && std::fabs(at.height - spot.height) <= k_StampRise;
 		});
-		if (!fits)
+		const bool puffsCovered = std::ranges::any_of(stamp.puffs, [bigForests, x, z](const StampPuff& puff) {
+			return UnderCanopy(bigForests, x + puff.dx, z + puff.dz);
+		});
+		if (!fits || puffsCovered)
 		{
 			continue;
 		}
@@ -341,8 +351,9 @@ bool PlaceStack(const features::Ground& ground, const Patch& patch, const Stamp&
 
 /// A crater with its puff of smoke. The second crater of a place stands at the distance of the craters of the story
 /// from the first. Gives true when the crater fits.
-bool PlaceCrater(const features::Ground& ground, const Patch& patch, const std::optional<Circle>& previous, Random& random,
-                 std::vector<Feature>& placed, std::vector<Mist>& mists, std::vector<Circle>& circles)
+bool PlaceCrater(const features::Ground& ground, std::span<const Feature> bigForests, const Patch& patch,
+                 const std::optional<Circle>& previous, Random& random, std::vector<Feature>& placed, std::vector<Mist>& mists,
+                 std::vector<Circle>& circles)
 {
 	for (uint32_t attempt = 0; attempt < k_Tries; ++attempt)
 	{
@@ -362,7 +373,7 @@ bool PlaceCrater(const features::Ground& ground, const Patch& patch, const std::
 			z = patch.z + (uz * (patch.radius - k_CraterClearing));
 		}
 		const auto& crater = k_Craters[random.NextBelow(static_cast<uint32_t>(k_Craters.size()))];
-		if (Distance(x, z, patch.x, patch.z) > patch.radius || !FreeAt(ground, x, z) ||
+		if (Distance(x, z, patch.x, patch.z) > patch.radius || !FreeAt(ground, bigForests, x, z) ||
 		    std::ranges::any_of(circles, [x, z](const Circle& circle) {
 			    return Distance(x, z, circle.x, circle.z) < circle.radius + k_PartGap;
 		    }))
@@ -401,8 +412,9 @@ struct DeadCount
 
 /// The groups of dead trees of a place, outside its stacks and craters. The first trees are burnt trees that stand, up to
 /// the burnt trees that the land has left. The other trees are dead trees that lie on the ground.
-DeadCount PlaceDeadTrees(const features::Ground& ground, const Patch& patch, uint32_t target, uint32_t burntLeft,
-                         Random& random, std::span<const Circle> circles, std::vector<Feature>& placed)
+DeadCount PlaceDeadTrees(const features::Ground& ground, std::span<const Feature> bigForests, const Patch& patch,
+                         uint32_t target, uint32_t burntLeft, Random& random, std::span<const Circle> circles,
+                         std::vector<Feature>& placed)
 {
 	DeadCount count {.burnt = 0, .lying = 0};
 	uint32_t grown = 0;
@@ -423,7 +435,8 @@ DeadCount PlaceDeadTrees(const features::Ground& ground, const Patch& patch, uin
 			// The group of the story turns as a whole
 			const float tx = x + (tree.dx * cosine) - (tree.dz * sine);
 			const float tz = z + (tree.dx * sine) + (tree.dz * cosine);
-			if (Distance(tx, tz, patch.x, patch.z) > patch.radius || !FreeAt(ground, tx, tz) || InAny(circles, tx, tz))
+			if (Distance(tx, tz, patch.x, patch.z) > patch.radius || !FreeAt(ground, bigForests, tx, tz) ||
+			    InAny(circles, tx, tz))
 			{
 				continue;
 			}
@@ -555,14 +568,10 @@ Result cursed::Place(const features::Ground& ground, std::vector<Feature>& place
 		return a.key != b.key ? a.key < b.key : (a.i != b.i ? a.i < b.i : a.j < b.j);
 	});
 
-	std::vector<Circle> bigForests;
-	for (const auto& feature : placed)
-	{
-		if (feature.kind == Kind::BigForest)
-		{
-			bigForests.push_back({.x = feature.x, .z = feature.z, .radius = k_BigForestClearing * feature.size});
-		}
-	}
+	// The things of a place keep out of the canopy of each big forest
+	std::vector<Feature> bigForests;
+	std::ranges::copy_if(placed, std::back_inserter(bigForests),
+	                     [](const Feature& feature) { return feature.kind == Kind::BigForest; });
 	// The land is each corner out of the sea
 	const auto landCorners = std::ranges::count_if(ground.seaDistance.values, [](float sea) { return sea > 0.0f; });
 	constexpr float k_SquareKilometresPerCorner = k_MetresPerCorner * k_MetresPerCorner / 1.0e6f;
@@ -585,7 +594,7 @@ Result cursed::Place(const features::Ground& ground, std::vector<Feature>& place
 		const float x = (static_cast<float>(candidate.i) + random.NextUnit()) * settings.spacing;
 		const float z = (static_cast<float>(candidate.j) + random.NextUnit()) * settings.spacing;
 		const float radius = random.NextRange(settings.smallestRadius, settings.largestRadius);
-		if (!FreeAt(ground, x * k_MetresPerCorner, z * k_MetresPerCorner))
+		if (!FreeAt(ground, bigForests, x * k_MetresPerCorner, z * k_MetresPerCorner))
 		{
 			continue;
 		}
@@ -601,13 +610,10 @@ Result cursed::Place(const features::Ground& ground, std::vector<Feature>& place
 		{
 			continue;
 		}
-		const bool nearForest = std::ranges::any_of(bigForests, [metresX, metresZ, radius](const Circle& forest) {
-			return Distance(metresX, metresZ, forest.x, forest.z) < forest.radius + radius;
-		});
 		const bool nearPatch = std::ranges::any_of(result.patches, [&](const Patch& other) {
 			return Distance(metresX, metresZ, other.x, other.z) < other.radius + radius + settings.gap;
 		});
-		if (nearForest || nearPatch)
+		if (nearPatch)
 		{
 			continue;
 		}
@@ -631,7 +637,7 @@ Result cursed::Place(const features::Ground& ground, std::vector<Feature>& place
 		std::vector<Circle> circles;
 		for (uint32_t k = 0; k < stacks; ++k)
 		{
-			if (PlaceStack(ground, patch, StampOf(patch.stack), parts, placed, result.mists, circles))
+			if (PlaceStack(ground, bigForests, patch, StampOf(patch.stack), parts, placed, result.mists, circles))
 			{
 				++patch.stacks;
 			}
@@ -644,14 +650,14 @@ Result cursed::Place(const features::Ground& ground, std::vector<Feature>& place
 		std::optional<Circle> previous;
 		for (uint32_t k = 0; k < craters; ++k)
 		{
-			if (PlaceCrater(ground, patch, previous, parts, placed, result.mists, circles))
+			if (PlaceCrater(ground, bigForests, patch, previous, parts, placed, result.mists, circles))
 			{
 				++patch.craters;
 				previous = circles.back();
 				addHeight(placed.back().x, placed.back().z);
 			}
 		}
-		const auto trees = PlaceDeadTrees(ground, patch, dead, burntLeft, parts, circles, placed);
+		const auto trees = PlaceDeadTrees(ground, bigForests, patch, dead, burntLeft, parts, circles, placed);
 		const auto grownTrees = std::span(placed).last(trees.burnt + trees.lying);
 		for (const auto& tree : grownTrees)
 		{

@@ -276,6 +276,24 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 23, .object = k_BigIsland}},
 	});
 
+	// The land load sets the clock to noon, thus the hour changes after the load. From midnight, the night continues
+	// for about a minute of game time before the dawn starts.
+	all.push_back({
+	    .id = "editor.generated_lanterns_night",
+	    .name = "The lantern lights of a generated land at night",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the land of seed 23 and the game loads it. A second "
+	                   "later, the clock goes to midnight. Fly over the paths of the land. Use this scenario to measure "
+	                   "the frame time while the lights of the path lanterns are on.",
+	    .expected = "It is night. Each street lantern and each lantern on a fire along the paths gives light, and the "
+	                "light shows on the ground round it. The lights of the towns are on. After the load, no frame takes "
+	                "10 ms or more.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 23, .object = k_BigIsland},
+	                 AtHour(0.0f, 1.0f)},
+	});
+
 	all.push_back({
 	    .id = "editor.generated_road_beds_shore",
 	    .name = "The paths and road beds of a generated land next to the sea",
@@ -746,15 +764,17 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	    .name = "The coast, the summits and the cold ground of a generated land",
 	    .facet = Facet::Editor,
 	    .description = "After a second, the land generator makes the land of seed 42 as an island of the size of a land "
-	                   "of the story, and the game loads it. Fly round the coast, then over the hills. Then load the "
-	                   "land of seed 11 (a land of valleys with cold ground) and fly over its nordic ground.",
+	                   "of the story, and the game loads it. Fly round the coast, then over the hills. After 60 seconds, "
+	                   "the game loads the land of seed 11 (a land of valleys with cold ground). Fly over its nordic "
+	                   "ground. The scenario editor.generated_valleys shows the valleys of seed 7.",
 	    .expected = "The coast is not round: it has bays and long points, as the lands of the story have, and a flat "
 	                "low strip goes round most of it. No small island of less than one hectare stands near the coast. "
 	                "Hills and terraces away from the big mountains also have summits. On the cold land of seed 11, "
 	                "the low ground has gravel, rock and ice, and the snow starts only high up.",
 	    .environment = {.clockRuns = true},
 	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
-	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 42, .object = k_StoryIsland}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 42, .object = k_StoryIsland},
+	                 {.kind = Kind::LoadGeneratedLand, .delaySeconds = 60.0f, .value = 11, .object = k_Valleys}},
 	});
 
 	all.push_back({

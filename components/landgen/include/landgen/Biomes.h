@@ -55,8 +55,12 @@ struct Thresholds
 	float seaLevel {3.0f};
 	/// The land at and above this drawn height, in height units, is alpine
 	float alpineAltitude {135.0f};
-	/// The land below this temperature of the drawn height is the nordic wastes
+	/// The land below this temperature of its cold zone is the nordic wastes
 	float nordicTemperature {0.24f};
+	/// The cold zone of a corner is a square that reaches this number of corners to each side. On the lands of the story,
+	/// the ground of a cold weather zone is cold at all heights, from the water to the tops, out to its inner radius of
+	/// 500 m (50 corners).
+	int coldZoneReach {50};
 	/// A beach is lower than this altitude, gentler than this slope and warmer than this temperature
 	float beachAltitude {16.0f};
 	float beachSlope {4.0f};
@@ -90,9 +94,9 @@ struct Conditions
 	/// it is the altitude.
 	float drawnAltitude;
 	float temperature;
-	/// The temperature that the drawn height gives. The cold and the mountains come from the drawn height, so that the
-	/// nordic and alpine trees stand on ground where they can grow.
-	float drawnTemperature;
+	/// The mean temperature that the drawn height gives on the land of the cold zone round the corner. Thus the low
+	/// ground at the foot of cold mountains is as cold as the mountains, as in the cold zones of the lands of the story.
+	float coldTemperature;
 	float moisture;
 	/// The largest difference of altitude to the next corner
 	float slope;
@@ -106,8 +110,13 @@ struct Conditions
 };
 
 /// The biome of a corner, by the first rule that the conditions meet: the sea, the mountains, the cold, the coast, the
-/// wet land, the hot land and then the temperate land. The mountains and the cold use the drawn height.
+/// wet land, the hot land and then the temperate land. The mountains use the drawn height, and the cold uses the cold
+/// zone.
 [[nodiscard]] Biome Classify(const Conditions& conditions, const Thresholds& thresholds);
+
+/// The mean of the values of the land corners in a square round each corner. The square reaches the given number of
+/// corners to each side and stops at the edge of the map. A corner with no land in its square keeps its own value.
+[[nodiscard]] Grid<float> LandMean(const Grid<float>& values, const Grid<uint8_t>& land, int reach);
 
 /// Gives each corner the biome that most of the corners round it have, so that small patches go
 [[nodiscard]] Grid<Biome> Smooth(const Grid<Biome>& biomes, int passes);

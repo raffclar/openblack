@@ -343,3 +343,99 @@ std::vector<uint32_t> lakeshore::ShoreSteps(Grid<float>& heights, std::span<cons
 	}
 	return lowered;
 }
+
+namespace
+{
+/// The lake whose water covers each corner, from 1. Zero is no water of a lake.
+Grid<uint32_t> WaterOf(const Grid<float>& heights, std::span<const lakes::Lake> lakes)
+{
+	Grid<uint32_t> waterOf(heights.side, 0u);
+	for (size_t number = 0; number < lakes.size(); ++number)
+	{
+		for (const auto corner : lakes[number].corners)
+		{
+			if (heights.values[corner] <= lakes[number].level)
+			{
+				waterOf.values[corner] = static_cast<uint32_t>(number + 1);
+			}
+		}
+	}
+	return waterOf;
+}
+
+/// True when a corner touches a corner that is not water of the lake `own` (one of its eight neighbours)
+bool TouchesLand(const Grid<uint32_t>& waterOf, uint32_t corner, uint32_t own)
+{
+	const int x = waterOf.XOf(corner);
+	const int z = waterOf.ZOf(corner);
+	return std::ranges::any_of(k_Nears, [&](const Near& near) {
+		return waterOf.Contains(x + near.dx, z + near.dz) && waterOf.At(x + near.dx, z + near.dz) != own;
+	});
+}
+} // namespace
+
+std::vector<uint32_t> lakeshore::EdgeTheBeds(Grid<float>& heights, std::span<const lakes::Lake> lakes,
+                                             const StepSettings& settings)
+{
+	std::vector<uint32_t> raised;
+	if (lakes.empty() || heights.values.empty())
+	{
+		return raised;
+	}
+	const auto waterOf = WaterOf(heights, lakes);
+	// The height of the water next to the land, which stays under the level
+	const auto edgeOf = [&settings](const lakes::Lake& lake) {
+		return std::min(lake.level + settings.freeboard - settings.edgeBelow, lake.level);
+	};
+	for (size_t number = 0; number < lakes.size(); ++number)
+	{
+		const auto& lake = lakes[number];
+		const float edge = edgeOf(lake);
+		const auto own = static_cast<uint32_t>(number + 1);
+		for (const auto corner : lake.corners)
+		{
+			if (waterOf.values[corner] == own && heights.values[corner] < edge && TouchesLand(waterOf, corner, own))
+			{
+				raised.push_back(corner);
+			}
+		}
+	}
+	for (const auto corner : raised)
+	{
+		heights.values[corner] = edgeOf(lakes[waterOf.values[corner] - 1]);
+	}
+	return raised;
+}
+
+std::vector<uint32_t> lakeshore::FloorTheBeds(Grid<float>& heights, std::span<const lakes::Lake> lakes,
+                                              const StepSettings& settings)
+{
+	std::vector<uint32_t> changed;
+	if (lakes.empty() || heights.values.empty())
+	{
+		return changed;
+	}
+	const auto waterOf = WaterOf(heights, lakes);
+	// The height of the water far from the land, which stays under the level
+	const auto floorOf = [&settings](const lakes::Lake& lake) {
+		return std::min(lake.level + settings.freeboard - settings.floorBelow, lake.level);
+	};
+	for (size_t number = 0; number < lakes.size(); ++number)
+	{
+		const auto& lake = lakes[number];
+		const float floorHeight = floorOf(lake);
+		const auto own = static_cast<uint32_t>(number + 1);
+		for (const auto corner : lake.corners)
+		{
+			if (waterOf.values[corner] == own && heights.values[corner] != floorHeight && !TouchesLand(waterOf, corner, own))
+			{
+				changed.push_back(corner);
+			}
+		}
+	}
+	for (const auto corner : changed)
+	{
+		heights.values[corner] = floorOf(lakes[waterOf.values[corner] - 1]);
+	}
+	return changed;
+}

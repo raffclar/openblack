@@ -221,6 +221,23 @@ class CursedMeasures(unittest.TestCase):
         self.assertFalse(measure.is_dark(0x7E50632F))
 
 
+class DeadTreeMeasures(unittest.TestCase):
+    def test_the_share_of_dead_conifers_and_their_neighbours(self):
+        trees = [(0, 0, "Pine", False), (100, 0, "Conifer", False), (200, 0, "Oak", False), (300, 0, "Burnt", False)]
+        dead = [(3, 0, "Pine"), (198, 0, "ConiferA"), (302, 0, "ConiferA")]
+        out = measure.dead_tree_measures(dead, trees)
+        self.assertEqual(out["dead_trees"], 3)
+        self.assertAlmostEqual(out["dead_conifer_share_pct"], 60.0)
+        # The second and the third dead tree stand nearest the oak. The burnt tree is not a living tree.
+        self.assertAlmostEqual(out["dead_trees_among_conifers_pct"], 100.0 / 3.0)
+
+    def test_no_dead_trees(self):
+        out = measure.dead_tree_measures([], [(0, 0, "Pine", False)])
+        self.assertEqual(out["dead_trees"], 0)
+        self.assertEqual(out["dead_conifer_share_pct"], 0.0)
+        self.assertNotIn("dead_trees_among_conifers_pct", out)
+
+
 class FormationMeasures(unittest.TestCase):
     def test_a_ring_of_mushrooms_is_a_fairy_ring(self):
         ring = [(100 + 7 * np.cos(a), 200 + 7 * np.sin(a)) for a in np.linspace(0, 2 * np.pi, 10, endpoint=False)]

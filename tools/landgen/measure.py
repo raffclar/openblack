@@ -65,6 +65,10 @@ LONE_PILLAR_FEATURES = set(range(23, 27)) | set(range(29, 41))
 # A generated feature of kind 4 is a loose object. Loose objects 17, 18 and 19 are the Champi mushroom, the magic
 # mushroom and the toadstool.
 MOBILE_FEATURE = 4
+# A generated feature of kind 5 is a standing dead tree, as CREATE_DEAD_TREE makes it. Its type is the kind of tree.
+DEAD_TREE_FEATURE = 5
+# The pines and conifers: a dead tree of the story stands among them
+CONIFERS = ("Pine", "Conifer", "ConiferA")
 CHAMPI_OBJECT = 17
 MAGIC_MUSHROOM_OBJECT = 18
 TOADSTOOL_OBJECT = 19
@@ -621,6 +625,23 @@ def cursed_measures(things, dark_mists):
     return {"cursed_patches": len(set(groups.tolist())), "dark_mists": dark_mists}
 
 
+def dead_tree_measures(dead_trees, trees):
+    """The numbers of the standing dead trees. dead_trees is a list of (x, z, kind) and trees a list of (x, z, kind, ...)
+    of the living trees, in metres. The share is of the pines and conifers, dead and living. A dead tree is among
+    conifers when its nearest living tree that is not burnt is a pine or a conifer."""
+    living = [t for t in trees if t[2] != BURNT]
+    conifers = sum(1 for t in living if t[2] in CONIFERS)
+    out = {"dead_trees": len(dead_trees)}
+    if conifers + len(dead_trees):
+        out["dead_conifer_share_pct"] = len(dead_trees) * 100.0 / (conifers + len(dead_trees))
+    if dead_trees and living:
+        pts = np.array([(t[0], t[1]) for t in living], dtype=float)
+        _, nearest = cKDTree(pts).query(np.array([(d[0], d[1]) for d in dead_trees], dtype=float))
+        among = sum(1 for i in np.atleast_1d(nearest) if living[int(i)][2] in CONIFERS)
+        out["dead_trees_among_conifers_pct"] = among * 100.0 / len(dead_trees)
+    return out
+
+
 def swamp_measures(wet, land_mask, trees, mists):
     """The numbers of the wet ground and the green mist. wet and land_mask are masks of the corners, trees a list of
     (x, z) in metres and mists a list of (x, z, colour)."""
@@ -832,6 +853,7 @@ def measure_land(land):
     out.update(town_measures(land.get("town_list", []), land["heights"], land["land"], area))
     out.update(big_forest_measures(land.get("big_forests", []), land.get("trees", []), area))
     out.update(cursed_measures(land.get("cursed_things", []), land.get("dark_mists", 0)))
+    out.update(dead_tree_measures(land.get("dead_trees", []), trees))
     out.update(path_measures(land.get("path_list", []), land.get("lantern_list", [])))
     out.update(stream_measures(land.get("streams", []), land["heights"], land["land"], [(t[0], t[1]) for t in trees],
                                area))
@@ -879,7 +901,7 @@ def load_dump(path):
     sand = sand_mask(country, alt, tables, surface_of, SURFACE_SAND)
     wet = sand_mask(country, alt, tables, surface_of, SURFACE_WET)
     trees, rocks, rock_poses, pillars, big_forests, cursed = [], [], [], [], [], []
-    mushrooms, lone_pillars, small_mushrooms = [], [], []
+    mushrooms, lone_pillars, small_mushrooms, dead_trees = [], [], [], []
     shrines = {name: [] for name in SHRINE_FEATURES.values()}
     for feature in d["features"]:
         kind, typ, x, z, _angle, _size, _max, forest = feature[:8]
@@ -900,6 +922,8 @@ def load_dump(path):
                 cursed.append((x, z))
             elif typ in SHRINE_FEATURES:
                 shrines[SHRINE_FEATURES[typ]].append((x, z))
+        elif kind == DEAD_TREE_FEATURE:
+            dead_trees.append((x, z, TREES[typ] if typ < len(TREES) else f"#{typ}"))
         elif kind == MOBILE_FEATURE:
             if typ == MAGIC_MUSHROOM_OBJECT:
                 mushrooms.append((x, z))
@@ -912,15 +936,15 @@ def load_dump(path):
     dark = [(m[0], m[1]) for m in d["mists"] if len(m) >= 4 and is_dark(int(m[3]))]
     cursed += dark
     # A newer dump marks the water of the lakes: the still fresh water at the sea level, and the high lakes at their
-    # own levels
+    # own levels. The level of a high lake is in height units (0.67 m each), not an altitude: above the knee of the
+    # curve, one altitude is many units.
     lake_water = np.zeros_like(land)
     lake_level_m = np.zeros(alt.shape, dtype=float)
     if "fresh" in d and "lake_level" in d:
         fresh = np.array(d["fresh"], dtype=int).reshape(side, side) != 0
         level = np.array(d["lake_level"], dtype=float).reshape(side, side)
         high = level >= 0
-        metres = curve if curve is not None else np.arange(256) * HEIGHT_UNIT
-        lake_level_m = np.where(high, np.interp(level, np.arange(256), metres), 0.0)
+        lake_level_m = np.where(high, level * HEIGHT_UNIT, 0.0)
         lake_water = (water != 0) & (fresh | high)
     extra = {"water": water != 0, "lake_water": lake_water, "lake_level_m": lake_level_m} if lake_water.any() else {}
     # The temples (the first two values of each start) and the buildings of the towns (x and z are the third and fourth
@@ -935,7 +959,7 @@ def load_dump(path):
             "heights": units * HEIGHT_UNIT, "curve": None if plain else curve, "land": land,
             "sand": sand, "trees": trees, "rocks": rocks, "rock_poses": rock_poses, "pillars": pillars,
             "lone_pillars": lone_pillars, "mushrooms": mushrooms, "small_mushrooms": small_mushrooms,
-            "shrines": shrines, "big_forests": big_forests, "forests": len(d["forests"]),
+            "shrines": shrines, "big_forests": big_forests, "forests": len(d["forests"]), "dead_trees": dead_trees,
             "footpaths": d["footpaths"],
             "path_list": [list(zip(p[1::2], p[2::2])) for p in d.get("path_list", [])],
             "lantern_list": [(m[1], m[2]) for m in d.get("lanterns", [])],
@@ -1053,6 +1077,9 @@ def vanilla_models():
         cursed = [o["pos"] for o in objs if (o["cls"] == "tree" and o["kind"] == BURNT) or (
             o["cls"] == "feature" and o["kind"] == "Crater")] + dark
         big_forests = [o["pos"] for o in objs if o["cls"] == "bigforest"]
+        # A dead tree of a land script has the kind DeadTree and the game's number of its kind of tree
+        dead_trees = [(o["pos"][0], o["pos"][1], TREES[int(o["kind"][len("DeadTree"):])]) for o in objs
+                      if o["cls"] == "deadtree"]
         shrine_names = {"Aztec Statue Feature": "aztec_statues", "Aztec Suntemple Feature": "sun_temples",
                         "Tibetan Large Pillar Feature": "summit_pillars"}
         shrines = {name: [o["pos"] for o in objs if o["cls"] == "feature" and shrine_names.get(o["kind"]) == name]
@@ -1068,7 +1095,7 @@ def vanilla_models():
         yield {"temples": temples, "town_list": town_list, "name": name, "buildings": buildings, "heights": land.H, "land": land.land, "sand": sand, "trees": trees, "rocks": rocks,
                "rock_poses": rock_poses, "pillars": pillars,
                "lone_pillars": lone_pillars, "mushrooms": mushrooms, "small_mushrooms": small_mushrooms,
-               "shrines": shrines, "big_forests": big_forests,
+               "shrines": shrines, "big_forests": big_forests, "dead_trees": dead_trees,
                "forests": len(forests), "footpaths": len(paths), "mists": mists, "towns": len(towns),
                "cursed_things": cursed, "dark_mists": len(dark), "wet": wet, "mist_list": mist_list,
                "path_list": path_list, "lantern_list": lantern_list, "streams": [s for s in streams.values()]}

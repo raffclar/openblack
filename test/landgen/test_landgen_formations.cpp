@@ -91,6 +91,28 @@ constexpr formations::Settings k_Both {.land = 0, .ringsPerKm2 = 1.0f, .pillarGr
 constexpr formations::Settings k_ManyRings = ManyRings(0);
 constexpr formations::Settings k_ManyPillars = ManyPillars(0);
 
+/// Big forests of a kind and a scale on a square grid in metres, from the first place to the last place on the two axes
+std::vector<Feature> BigForestGrid(uint8_t kind, float scale, float first, float step, float last)
+{
+	std::vector<Feature> forests;
+	for (float x = first; x <= last; x += step)
+	{
+		for (float z = first; z <= last; z += step)
+		{
+			forests.push_back(
+			    {.kind = Kind::BigForest, .type = kind, .x = x, .z = z, .angle = 0.0f, .size = scale, .maxSize = scale});
+		}
+	}
+	return forests;
+}
+
+bool UnderAnyBigForest(const std::vector<Feature>& placed, float x, float z)
+{
+	return std::ranges::any_of(placed, [x, z](const Feature& forest) {
+		return forest.kind == Kind::BigForest && features::UnderBigForest(forest, x, z);
+	});
+}
+
 std::vector<const Feature*> Near(const std::vector<Feature>& placed, float x, float z, float radius)
 {
 	std::vector<const Feature*> near;
@@ -440,4 +462,53 @@ TEST(LandgenFormations, TheSameSeedGivesTheSameFormations)
 		EXPECT_EQ(first[k].z, second[k].z);
 		EXPECT_EQ(first[k].type, second[k].type);
 	}
+}
+
+TEST(LandgenFormations, NoRingPillarOrMagicMushroomStandsUnderTheCanopyOfABigForest)
+{
+	const FlatLand land;
+	// Big forests of the first kind 250 m apart: the canopy of each is about 68 m from its middle at the most, so the
+	// formations can stand in the gaps between them
+	size_t things = 0;
+	for (uint64_t seed = 1; seed <= 6; ++seed)
+	{
+		auto placed = BigForestGrid(0, 1.0f, 200.0f, 250.0f, 1950.0f);
+		const auto forests = placed.size();
+		static_cast<void>(formations::Place(land.Ground(), placed, {}, seed, k_Both));
+		things += placed.size() - forests;
+		for (const auto& feature : placed)
+		{
+			if (feature.kind == Kind::BigForest ||
+			    (feature.kind == Kind::Mobile && feature.type == formations::k_ToadstoolObject))
+			{
+				continue;
+			}
+			EXPECT_FALSE(UnderAnyBigForest(placed, feature.x, feature.z)) << seed << " " << feature.x << " " << feature.z;
+		}
+	}
+	EXPECT_GT(things, 0u);
+}
+
+TEST(LandgenFormations, AToadstoolCanStandUnderTheCanopyOfABigForest)
+{
+	const FlatLand land;
+	// Big forests of the third kind at scale 2 cover all the land: their square canopies are 200 m across, 190 m apart
+	size_t clumps = 0;
+	for (uint64_t seed = 1; seed <= 6; ++seed)
+	{
+		auto placed = BigForestGrid(2, 2.0f, 95.0f, 190.0f, 2000.0f);
+		const auto forests = placed.size();
+		const auto result = formations::Place(land.Ground(), placed, {}, seed, k_Both);
+		EXPECT_TRUE(result.rings.empty());
+		EXPECT_TRUE(result.pillarGroups.empty());
+		clumps += result.clumps.size();
+		// Only the clumps of toadstools of the first land stand: no magic mushroom stands under a canopy
+		for (size_t k = forests; k < placed.size(); ++k)
+		{
+			EXPECT_EQ(placed[k].kind, Kind::Mobile);
+			EXPECT_EQ(placed[k].type, formations::k_ToadstoolObject);
+			EXPECT_TRUE(UnderAnyBigForest(placed, placed[k].x, placed[k].z));
+		}
+	}
+	EXPECT_GT(clumps, 0u);
 }

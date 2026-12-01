@@ -313,6 +313,43 @@ TEST(LandgenStreams, AStreamThatEndsOnDryGroundDoesNotReach)
 	EXPECT_TRUE(streams::Reaches(rivers[1], rivers, water));
 }
 
+TEST(LandgenStreams, AStreamThatGetsToTheShoreEndsInTheWaterThere)
+{
+	auto heights = Flat();
+	Grid<uint8_t> water(k_Side, 0);
+	// A small water at the side of the first stream, which goes on past it to join another stream on dry ground
+	heights.At(35, 49) = 2.0f;
+	water.At(35, 49) = 1;
+	std::vector<River> streams {Line(50, 60, 20), River {}, Line(80, 60, 20)};
+	// The second stream joins the first stream on the course after the water
+	for (int z = 58; z >= 50; --z)
+	{
+		streams[1].corners.push_back(static_cast<uint32_t>(heights.Index(30, z)));
+	}
+	constexpr uint64_t k_Seed = 7;
+	for (auto& stream : streams)
+	{
+		stream.points.resize(stream.corners.size());
+	}
+	const auto farStream = Line(80, 60, 20).corners;
+	streams::EndAtWater(streams, heights, water, k_Seed, {});
+
+	// The first stream ends at the water, next to its last corner on the land
+	ASSERT_EQ(streams[0].corners.size(), 26u);
+	EXPECT_EQ(streams[0].corners[24], static_cast<uint32_t>(heights.Index(36, 50)));
+	EXPECT_EQ(streams[0].corners.back(), static_cast<uint32_t>(heights.Index(35, 49)));
+	ASSERT_EQ(streams[0].points.size(), 26u);
+	EXPECT_EQ(streams[0].points.back().x, 35.0f);
+	EXPECT_EQ(streams[0].points.back().z, 49.0f);
+	// The second stream keeps the course of the first stream from its join, so that it does not end on dry ground
+	ASSERT_EQ(streams[1].corners.size(), 19u);
+	EXPECT_EQ(streams[1].corners.back(), static_cast<uint32_t>(heights.Index(20, 50)));
+	EXPECT_EQ(streams[1].points.size(), 19u);
+	// A stream far from the water does not change
+	EXPECT_EQ(streams[2].corners, farStream);
+	EXPECT_EQ(streams[2].points.size(), farStream.size());
+}
+
 TEST(LandgenStreams, TheWarmBanksHaveCedarFirst)
 {
 	const auto warm = streams::BankTreesOf(Biome::DenseJungle);
