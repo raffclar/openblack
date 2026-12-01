@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <bit>
 #include <numbers>
-#include <numeric>
 
 #include "Common/ExactRemainder.h"
 #include "Common/PortableMath.h"
@@ -94,14 +93,32 @@ RankList Ranks(std::span<const float> beliefs)
 		return ranks;
 	}
 	// The most believed first, and of equal beliefs the later player first: a player's place in this order is the
-	// count of players that rank above it
+	// count of players that rank above it. A village believes in most players not at all. Thus only the players with a
+	// belief go through the sort. All the others share the belief 0, so they come after them, the later player first.
 	std::array<size_t, k_MostPlayers> orderOf {};
-	const auto order = std::span(orderOf).first(count);
-	std::iota(order.begin(), order.end(), size_t {0});
+	size_t believed = 0;
+	for (size_t player = 0; player < count; ++player)
+	{
+		if (shown[player] > 0.0f)
+		{
+			orderOf.at(believed) = player;
+			++believed;
+		}
+	}
+	const auto order = std::span(orderOf).first(believed);
 	std::ranges::sort(order, [&shown](size_t a, size_t b) { return shown[a] > shown[b] || (shown[a] == shown[b] && a > b); });
-	for (size_t place = 0; place < count; ++place)
+	for (size_t place = 0; place < believed; ++place)
 	{
 		ranks.at(order[place]) = static_cast<int>(place);
+	}
+	auto place = static_cast<int>(believed);
+	for (size_t player = count; player > 0; --player)
+	{
+		if (!(shown[player - 1] > 0.0f))
+		{
+			ranks.at(player - 1) = place;
+			++place;
+		}
 	}
 	return ranks;
 }

@@ -49,6 +49,9 @@ namespace lobby_times
 {
 /// The client gets a new access token this long before the old one stops, so that a call does not arrive late
 constexpr std::chrono::seconds k_RefreshMargin {30};
+/// The shortest time between two refreshes that AccessTokenFor starts, so that a failed refresh does not go again at each
+/// frame
+constexpr std::chrono::seconds k_TokenRefreshWait {10};
 /// The first wait before the push channel opens again after a loss. Each loss after it doubles the wait, to the most.
 constexpr std::chrono::seconds k_FirstReconnectWait {1};
 constexpr std::chrono::seconds k_MostReconnectWait {60};
@@ -98,6 +101,7 @@ public:
 	[[nodiscard]] bool IsSignedInFromSite() const override { return _state == LobbySessionState::LoggedIn && _fromSite; }
 	void SignInFromSite(LobbyCallback<lobby_api::AccountRef> callback) override;
 	void SignInAtStart() override;
+	[[nodiscard]] std::optional<std::string> AccessTokenFor(std::chrono::seconds margin) override;
 	void Logout(bool everywhere, LobbyCallback<LobbyDone> callback) override;
 
 	void GetMe(LobbyCallback<lobby_api::Me> callback) override;
@@ -241,6 +245,8 @@ private:
 	/// The number of the session. An answer that comes after the session ended is ignored.
 	uint32_t _generation {0};
 	bool _refreshing {false};
+	/// The time of the last refresh that AccessTokenFor started
+	std::optional<std::chrono::system_clock::time_point> _tokenRefreshStart;
 	std::vector<std::function<void(const LobbyError&)>> _afterRefresh;
 	bool _loggingOut {false};
 

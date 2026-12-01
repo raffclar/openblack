@@ -526,6 +526,8 @@ public:
 	/// The code that the program ends with. A run of a scenario's checks sets it from the verdict.
 	void SetExitCode(int code) { _exitCode = code; }
 	[[nodiscard]] int GetExitCode() const { return _exitCode; }
+	/// True when Initialize stopped because the player closed the first-start window, and not because of a failure
+	[[nodiscard]] bool ClosedBeforeStart() const noexcept { return _closedBeforeStart; }
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	/// The verdict of the scenario that ran last, as the inspector tells it. None until a scenario has a verdict.
 	void SetScenarioChecks(testbed_scenarios::checks::Report report) { _scenarioChecks = std::move(report); }
@@ -606,6 +608,9 @@ private:
 	/// A first start: the new player's box asks for the player's name before the first land loads. False when the
 	/// window was closed meanwhile
 	bool AskForNewPlayer();
+	/// The desktop game with no install: the first-start window signs in to the site and gets the game files (deviation
+	/// 313). Gives the folder of the game files, or nothing when the player closed the window.
+	std::optional<std::filesystem::path> RunFirstStartWindow();
 	/// Gives the current profile of the new player to the game interface and to its page of players
 	void ShowNewPlayerProfile();
 	/// The -SKIRMISH switch: the skirmish box asks for the land before the first land loads. Gives the land picked, or
@@ -653,8 +658,8 @@ private:
 	/// The openblack commit of this build, from the version file next to the game
 	build_version::BuildVersion _buildVersion;
 
-	/// path to Lionhead Studios Ltd/Black & White folder
-	const std::filesystem::path _gamePath;
+	/// path to Lionhead Studios Ltd/Black & White folder, or the folder of the game files that the first-start window got
+	std::filesystem::path _gamePath;
 
 	std::filesystem::path _startMap;
 	std::string _playVideo;
@@ -740,6 +745,8 @@ private:
 	bool _testbedWindow {true};
 #endif
 	bool _quitRequested {false};
+	/// The player closed the first-start window, so the game stops with no failure
+	bool _closedBeforeStart {false};
 	/// The player closed the window. The game ends at the end of a frame outside a script's cut scene.
 	bool _closeAsked {false};
 

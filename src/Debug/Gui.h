@@ -52,6 +52,8 @@ public:
 	[[nodiscard]] std::string WindowTakingEvent(const SDL_Event& event) const noexcept override;
 	bool PressButton(std::string_view window, std::span<const ButtonPathStep> path) noexcept override;
 	bool Loop() noexcept override;
+	void LoopWith(const std::function<void()>& content) noexcept override;
+	void ProcessContentEvent(const SDL_Event& event) noexcept override;
 	void Draw() noexcept override;
 	void WarmUp() noexcept override;
 

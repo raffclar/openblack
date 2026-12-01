@@ -1555,6 +1555,12 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, const Play
 	    .gods = {},
 	    .randomAlignmentSlots = settings.randomAlignmentSlots,
 	};
+	// A client with no file of the map for 32 gods from a lobby makes the file from its own game data. It plays the file
+	// only when the file has the SHA-256 of the server's file.
+	if (settings.godsRingMap)
+	{
+		start.mapSha256 = commandLineLand.sha256;
+	}
 	for (const auto& pick : world.ConditionPicks())
 	{
 		start.conditions.push_back(
@@ -1656,6 +1662,9 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, const Play
 	// The row dump of the tools writes the rows of the turn at which the world of a client parts
 	host.SetPartListener([](uint8_t seat, uint32_t turn) {
 		Locator::syncChecksumSystem::value().DumpPart(turn, fmt::format("slot {} parts", seat), seat);
+		// The log gets the synced draws of the server for the turns of the part, to compare with the log of the client
+		draw_trace::AskForPartLog(Locator::gameRandom::value(), turn, Locator::syncChecksumSystem::value().GetInterval(),
+		                          fmt::format("the server for slot {}", seat));
 	});
 #endif
 	// The lobby gets the end of the game one time, with the figures of the turn that decided it

@@ -4049,7 +4049,10 @@ def web_join_path(join_url):
 def web_join_plan(options, join_url, ticket, turns):
     """What the web client needs to play: the address of the game server, the arguments of the game in the page, the
     steps of its input, the turns and the time limit of the run. A remote web client gets it as web/join.json."""
-    arguments = ["--skip-logos", "--sim-frame-ms", str(options.frame_ms or 20.0), "--sim-until-turn", str(turns),
+    # With --frame-ms 0 the page plays at its real frame time, as the page of a player does
+    frame_ms = getattr(options, "frame_ms", 20.0)
+    frame_time = ["--sim-frame-ms", str(frame_ms if frame_ms is not None else 20.0)] if frame_ms != 0 else []
+    arguments = ["--skip-logos", *frame_time, "--sim-until-turn", str(turns),
                  "--sim-still-hand", "--sim-checksums", "-", "--join", web_join_path(join_url), "--join-ticket", ticket]
     if getattr(options, "web_part_at", None) is not None:
         arguments += ["--join-part-at", str(options.web_part_at)]
@@ -4072,6 +4075,8 @@ def web_join_plan(options, join_url, ticket, turns):
     if getattr(options, "web_creature", None):
         # The page reads the game folder at its own path
         arguments += ["--join-creature", "/game/" + options.web_creature.replace("\\", "/")]
+    # More arguments of the game in the page, such as the frame statistics of a measured run
+    arguments += list(getattr(options, "web_arg", None) or [])
     seconds = run_limit_seconds(turns)
     chats = [(int(value.split(":", 1)[0]), value.split(":", 1)[1]) for value in options.web_chat]
     leashes = [leash for leash in parse_leash(getattr(options, "leash", []), getattr(options, "clients", 0))
@@ -4084,7 +4089,8 @@ def web_join_plan(options, join_url, ticket, turns):
             "actions": actions,
             "turns": turns,
             "seconds": seconds,
-            "sentry_sink": sink_port}
+            "sentry_sink": sink_port,
+            "cpu_profile": getattr(options, "web_cpu_profile", None)}
 
 
 SENTRY_SINK_KEY = "0123456789abcdef0123456789abcdef"
@@ -4170,6 +4176,9 @@ def run_web_plan(plan, folder, page, chrome, game_path, processes, size=f"{WEB_W
                "--trust-spki", spki_hash(certs["server.pem"]), "--size", size]
     if gpu:
         command.append("--gpu")
+    if plan.get("cpu_profile") is not None:
+        # The CPU profiles of the page and of its workers go to cpu-<n>.cpuprofile in the folder of the run
+        command += ["--cpu-profile", str(plan["cpu_profile"])]
     if plan["actions"]:
         actions = os.path.join(folder, "web_actions.json")
         with open(actions, "w", encoding="utf-8") as file:
@@ -4509,6 +4518,12 @@ def main():
     parser.add_argument("--web-hide", action="append", default=[], metavar="TURNS:SECONDS",
                         help="with --web-client, the tab of the web client goes behind a second tab after that many "
                              "turns (a multiple of 100) for SECONDS, then shows again; the game must stay in step")
+    parser.add_argument("--web-arg", action="append", default=[], metavar="ARGUMENT",
+                        help="with --web-client, one more argument for the game in the page, such as --frame-stats=500; "
+                             "give the option more times for more arguments")
+    parser.add_argument("--web-cpu-profile", type=float, metavar="SECONDS",
+                        help="with --web-client, record a CPU profile of the page and of its workers this many seconds "
+                             "after the page started the game (cdp-run --cpu-profile, 10 seconds long)")
     parser.add_argument("--web-creature", metavar="FILE",
                         help="with --web-god, the creature file that the web god sends before the start, as a path in "
                              "the game folder of the page, such as Scripts/CreatureMind/C643e7b7f.erc")

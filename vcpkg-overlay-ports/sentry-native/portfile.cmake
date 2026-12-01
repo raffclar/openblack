@@ -13,6 +13,9 @@ vcpkg_extract_source_archive(
         fix-wer-define.patch
         fix-usage-runtime.patch
         fix-cmake4.patch
+        # The crashpad handler on Linux links the libcurl of the build. A
+        # container with no libcurl of the system can then send the minidumps.
+        crashpad-link-libcurl.patch
 )
 file(REMOVE_RECURSE "${SOURCE_PATH}/external/crashpad/third_party/zlib/zlib")
 

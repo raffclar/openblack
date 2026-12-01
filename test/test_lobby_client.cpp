@@ -393,6 +393,43 @@ TEST_F(LobbyClientTest, TheTokenIsRefreshedBeforeItStops)
 	EXPECT_EQ(_http.Next().url, "https://bw.example/api/v1/sessions/refresh");
 }
 
+TEST_F(LobbyClientTest, TheAccessTokenForADownloadStartsARefreshBeforeItStops)
+{
+	Make();
+	// With no session there is no token, and no call goes
+	EXPECT_EQ(_client->AccessTokenFor(120s), std::nullopt);
+	LogIn();
+	EXPECT_EQ(_client->AccessTokenFor(120s), "access1");
+	EXPECT_TRUE(_http.sent.empty());
+	// Within the margin, the client starts one refresh, and the old token stays usable until the new one comes
+	_now += 900s - 100s;
+	EXPECT_EQ(_client->AccessTokenFor(120s), "access1");
+	EXPECT_EQ(_client->AccessTokenFor(120s), "access1");
+	ASSERT_EQ(_http.sent.size(), 1u);
+	EXPECT_EQ(_http.Next().url, "https://bw.example/api/v1/sessions/refresh");
+	_http.Answer(200, k_Rotated);
+	EXPECT_EQ(_client->AccessTokenFor(120s), "access2");
+	EXPECT_TRUE(_http.sent.empty());
+}
+
+TEST_F(LobbyClientTest, AFailedRefreshForADownloadWaitsBeforeTheNextTry)
+{
+	Make();
+	LogIn();
+	_now += 900s - 100s;
+	EXPECT_EQ(_client->AccessTokenFor(120s), "access1");
+	_http.Fail(online::HttpError::Timeout);
+	// The next frame does not send a refresh again at once
+	EXPECT_EQ(_client->AccessTokenFor(120s), "access1");
+	EXPECT_TRUE(_http.sent.empty());
+	_now += lobby_times::k_TokenRefreshWait;
+	EXPECT_EQ(_client->AccessTokenFor(120s), "access1");
+	EXPECT_EQ(_http.sent.size(), 1u);
+	// A token that stopped is not given
+	_now += 1h;
+	EXPECT_EQ(_client->AccessTokenFor(120s), std::nullopt);
+}
+
 TEST_F(LobbyClientTest, ARefusedAccessTokenGetsOneRefreshAndOneRetry)
 {
 	Make();

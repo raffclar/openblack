@@ -143,6 +143,7 @@
 #include "LHScriptX/Script.h"
 #include "LivingTurnOrder.h"
 #include "Locator.h"
+#include "Online/FirstStartRules.h"
 #include "Online/HttpClientInterface.h"
 #include "Online/LanDiscoveryInterface.h"
 #include "Online/NetworkLand.h"
@@ -837,10 +838,29 @@ bool Game::Initialize() noexcept
 
 	if (!fileSystem.IsPathValid(_gamePath))
 	{
-		// no key, don't guess, let the user know to set the command param
-		ShowFatalMessage("Game Path missing", "Game path was not supplied, use the -g command parameter to set it.");
-		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Failed to find the GameDir.");
-		return false;
+		// The desktop game with no install gets the game files from the site (deviation 313)
+		const online::first_start::StartFacts facts {
+		    .web = online::first_start::k_WebBuild,
+		    .window = Locator::windowing::has_value() && config.graphicsBackend != GraphicsBackend::Noop,
+		    .gamePathValid = false,
+		    .siteConfigured = config.lobbyOrigin.has_value(),
+		    .automated = _automatedRun,
+		};
+		if (!online::first_start::ShowsWindow(facts))
+		{
+			// no key, don't guess, let the user know to set the command param
+			ShowFatalMessage("Game Path missing", "Game path was not supplied, use the -g command parameter to set it.");
+			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Failed to find the GameDir.");
+			return false;
+		}
+		auto folder = RunFirstStartWindow();
+		if (!folder.has_value())
+		{
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The player closed the first-start window: the game stops");
+			_closedBeforeStart = true;
+			return false;
+		}
+		_gamePath = std::move(*folder);
 	}
 
 	fileSystem.SetGamePath(_gamePath);

@@ -264,9 +264,10 @@ struct ShapeCache
 	Grid<float> massifs;
 };
 
-/// The height of the massifs for the peaks. Peaks that are the same as the peaks of the try before give the same heights.
-const Grid<float>& MassifsOf(ShapeCache& cache, std::vector<terrain::Peak> peaks, int side, uint64_t seed,
-                             const terrain::MassifSettings& settings)
+/// Puts the height of the massifs for the peaks into the cache. Peaks that are the same as the peaks of the try before
+/// keep the same heights.
+void UpdateMassifs(ShapeCache& cache, std::vector<terrain::Peak> peaks, int side, uint64_t seed,
+                   const terrain::MassifSettings& settings)
 {
 	const auto samePeak = [](const terrain::Peak& a, const terrain::Peak& b) {
 		return a.x == b.x && a.z == b.z && a.radius == b.radius && a.summit == b.summit;
@@ -276,7 +277,6 @@ const Grid<float>& MassifsOf(ShapeCache& cache, std::vector<terrain::Peak> peaks
 		cache.massifs = terrain::MassifHeights(side, peaks, seed, settings);
 		cache.peaks = std::move(peaks);
 	}
-	return cache.massifs;
 }
 
 /// The shape of the land from an outline: the erosion, the terraces, the massifs, the rolling ground and the lakes
@@ -288,8 +288,8 @@ LandShape MakeShape(ShapeCache& cache, int side, uint64_t seed, const Settings& 
 	terrain::ErodeThermal(heights, settings.thermal);
 	// The terraces and cliffs come after the erosion, which would wear the cliffs down. Away from the massifs the edge
 	// noise lifts the ground by a limited height, so that no high tower stands on the plains.
-	const auto& massifs =
-	    MassifsOf(cache, terrain::PlaceMassifs(heights, seed, settings.massifs), side, seed, settings.massifs);
+	UpdateMassifs(cache, terrain::PlaceMassifs(heights, seed, settings.massifs), side, seed, settings.massifs);
+	const auto& massifs = cache.massifs;
 	std::vector<float> highestEdge(massifs.values.size());
 	for (size_t i = 0; i < highestEdge.size(); ++i)
 	{

@@ -800,6 +800,11 @@ if (Python3_Interpreter_FOUND)
     NAME test_web_asset_tiers
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/web-asset-tiers/test_make_tiers.py
   )
+  # The tool that records the traces of the web game, and the check of its list of runs
+  add_test(
+    NAME test_web_asset_trace_runs
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/web-asset-tiers/test_record_trace.py
+  )
 endif ()
 # The tests talking over loopback sockets with threads of their own take turns, so that on a machine busy with a
 # parallel ctest they don't also crowd each other
@@ -1979,6 +1984,9 @@ openblack_setup_and_add_test(test_game_files_index test_game_files_index.cpp)
 openblack_setup_and_add_test(
   test_game_files_download online/test_game_files_download.cpp
 )
+openblack_setup_and_add_test(
+  test_first_start_rules online/test_first_start_rules.cpp
+)
 openblack_setup_and_add_test(test_http_policy test_http_policy.cpp)
 openblack_setup_and_add_test(test_token_store test_token_store.cpp)
 openblack_setup_and_add_test(test_real_weather test_real_weather.cpp)
@@ -2107,6 +2115,9 @@ add_test(NAME test_row_dump_compare
 )
 add_test(NAME test_sentry_sink
          COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_sentry_sink.py
+)
+add_test(NAME test_server_crash_check
+         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_server_crash_check.py
 )
 add_test(NAME test_ai_soak
          COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_ai_soak.py
