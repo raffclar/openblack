@@ -451,7 +451,11 @@ hand_send_wait::OwnAction HandSystem::GetOwnAction() const
 	const bool hasMagic = Locator::magicSystem::has_value();
 	const bool hasGrab = Locator::handGrabSystem::has_value();
 	const auto taking = hasGrab ? Locator::handGrabSystem::value().GetTaking() : std::nullopt;
-	const auto useWait = hasMagic ? Locator::magicSystem::value().GetUseWait() : std::nullopt;
+	std::optional<MagicSystemInterface::UseWait> useWait;
+	if (hasMagic)
+	{
+		useWait = Locator::magicSystem::value().GetUseWait();
+	}
 	const auto giveWait = hasGrab ? Locator::handGrabSystem::value().GetGiveWait() : std::nullopt;
 	const auto townTotem =
 	    Locator::villageTotemSystem::has_value() ? Locator::villageTotemSystem::value().GetGripped() : std::nullopt;
