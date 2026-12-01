@@ -372,6 +372,19 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 			base.outlineCoast = outline * std::clamp(scale, 1.0f / k_LargestOutlineStep, k_LargestOutlineStep);
 		}
 	}
+	// On a big island, the bays cannot give the coast its length before the land breaks into parts. The lands of the
+	// story also have coast around ponds at the sea level, so ponds in the low land near the water add the coast that is
+	// missing. The ponds keep out of the cliffs of the terraces and the wet basins. A coast in the tolerance gets no pond.
+	if (bestWhole && bestMiss > wanted * settings.base.coastTolerance)
+	{
+		auto& shape = *best;
+		const auto keep = Mask(side, [&shape](size_t i) {
+			return (i < shape.cliffs.values.size() && shape.cliffs.values[i] != 0) ||
+			       (i < shape.basins.wet.values.size() && shape.basins.wet.values[i] != 0);
+		});
+		static_cast<void>(
+		    terrain::DigPonds(shape.heights, seed, wanted, settings.base.smallestPiece, keep.values, settings.ponds));
+	}
 	return std::move(*best);
 }
 
@@ -2317,6 +2330,13 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor));
 	static_cast<void>(
 	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), behindSeaCliffs.values));
+	// The rivers, the slide and the shore can move the coast to the side of a stream. Such a stream ends in the water
+	// there, as the streams of the story do, and does not climb to another stream. Thus its bed does not lower the
+	// ground of that other stream.
+	// The game draws a corner at the sea level when its height rounds to the sea level or lower.
+	const auto drawnWater = Mask(
+	    side, [&heights](size_t i) { return std::floor(heights.values[i] + 0.5f) <= static_cast<float>(k_SeaLevelAltitude); });
+	streams::EndAtWater(land.rivers, heights, drawnWater, seed, settings.streams);
 	clock.Done("shore");
 
 	const auto sea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
