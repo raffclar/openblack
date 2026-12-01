@@ -239,6 +239,19 @@ TEST(LandgenFeatures, BurntTreesStandOnlyOnHighGroundFarFromTheTown)
 	EXPECT_FALSE(features::Suits(features::Tree::Burnt, {.height = 60.0f, .slope = 0.5f, .sea = 400.0f, .town = 300.0f}));
 }
 
+TEST(LandgenFeatures, NoDeadTreeLiesOnTheGroundOfABiome)
+{
+	// No land of the story has the dead tree of the statics. Only a cursed place puts it on the land.
+	const auto isLying = [](const features::Feature& feature) {
+		return feature.kind == features::Kind::Static && feature.type == features::k_DeadTreeStatic;
+	};
+	for (const auto biome : {Biome::DeadWoods, Biome::Swamp, Biome::TemperateForest, Biome::NordicWastes})
+	{
+		const auto placed = PlaceOn(biome, 60.0f, 3, {}, 128);
+		EXPECT_EQ(std::ranges::count_if(placed, isLying), 0);
+	}
+}
+
 TEST(LandgenFeatures, TheMostKeepsAnEvenShare)
 {
 	features::Settings settings;
