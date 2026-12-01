@@ -2380,7 +2380,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values,
 			                   CircleMask(side, dry).values);
 		}
-		Foreseen foreseen {.lakes = Grid<uint8_t>(side, 0), .units = Grid<float>(side, 0.0f)};
+		Foreseen foreseen {.lakes = Grid<uint8_t>(side, 0), .units = Grid<float>(side, 0.0f), .heights = Grid<float>(0, 0.0f)};
 		for (size_t i = 0; i < ahead.values.size(); ++i)
 		{
 			foreseen.units.values[i] = static_cast<float>(WholeUnitsOfHeight(ahead.values[i], land.heightCurve));
