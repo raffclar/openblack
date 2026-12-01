@@ -99,6 +99,9 @@ SHEET_LINK = 70.0
 # stream is the ground this near the stream.
 STREAM_REACH = 20.0
 STREAM_BANK = 10.0
+# The near ground of a stream is the ring from the bank out to this distance, in metres. The woods of the story come
+# to the banks, so this ring has more trees than the land.
+STREAM_NEAR = 20.0
 # The numbers that the tool prints but that are not vanilla targets. On the lands of the story, some streams end on dry
 # ground. Each stream of a generated land reaches the sea, a lake or another stream (the user, 2026-11-19).
 NOT_TARGETS = ("stream_reach_pct", "wet_trees_per_km2", "wet_tree_density_ratio", "wet_tree_count", "wet_corner_count",
@@ -731,12 +734,16 @@ def stream_measures(streams, heights, land_mask, trees, area_km2):
     if trees:
         tree = cKDTree(dense[:, 1:])
         ii, jj = np.nonzero(land_mask)
-        bank = tree.query(np.stack([ii, jj], 1) * CELL)[0] <= STREAM_BANK
-        near = tree.query(np.array(trees, dtype=float).reshape(-1, 2))[0] <= STREAM_BANK
-        bank_ha = bank.sum() * CELL * CELL / 1e4
+        cells = tree.query(np.stack([ii, jj], 1) * CELL)[0]
+        gaps = tree.query(np.array(trees, dtype=float).reshape(-1, 2))[0]
         land_ha = land_mask.sum() * CELL * CELL / 1e4
+        bank_ha = (cells <= STREAM_BANK).sum() * CELL * CELL / 1e4
+        near_ha = ((cells > STREAM_BANK) & (cells <= STREAM_NEAR)).sum() * CELL * CELL / 1e4
         if bank_ha and land_ha:
-            out["stream_bank_tree_ratio"] = (near.sum() / bank_ha) / (len(trees) / land_ha)
+            out["stream_bank_tree_ratio"] = ((gaps <= STREAM_BANK).sum() / bank_ha) / (len(trees) / land_ha)
+        if near_ha and land_ha:
+            near = ((gaps > STREAM_BANK) & (gaps <= STREAM_NEAR)).sum()
+            out["stream_near_tree_ratio"] = (near / near_ha) / (len(trees) / land_ha)
     return out
 
 

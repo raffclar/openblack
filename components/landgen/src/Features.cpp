@@ -297,6 +297,11 @@ constexpr uint32_t k_WoodTries = 8;
 /// and a wood does not start in reach of another wood. With this factor on the chance of a wood, the generated lands have
 /// the woods of the lands of the story: 332 woods on 18.5 km2 of land, thus 17.9 woods in each square kilometre.
 constexpr float k_WoodStarts = 1.93f;
+/// On the lands of the story with streams, the ground 10 m to 50 m from a stream has 1.83 to 2.47 times the tree density
+/// of the land (the four lands together, in rings of 10-15, 15-20, 20-30 and 30-50 m). A wood that starts this near a
+/// stream, in corners, has k_StreamWoods times the chance of a wood that starts farther away.
+constexpr float k_StreamWoodsReach = 5.0f;
+constexpr float k_StreamWoods = 1.9f;
 /// No two trees stand nearer than this, in metres
 constexpr float k_TreeGap = 1.0f;
 /// On the lands of the story, a group of trees links the trees that are 15 m or less apart. The sizes of the stands
@@ -1058,6 +1063,17 @@ public:
 
 	[[nodiscard]] const Ground& GroundOf() const { return _ground; }
 
+	/// Whether a place in corners is in the reach of the woods of a stream
+	[[nodiscard]] bool NearStream(float x, float z) const
+	{
+		if (_ground.streamDistance == nullptr)
+		{
+			return false;
+		}
+		const auto [cx, cz] = CornerOf(x, z);
+		return _ground.streamDistance->At(cx, cz) <= k_StreamWoodsReach;
+	}
+
 	[[nodiscard]] Biome BiomeAt(float x, float z) const
 	{
 		const auto [cx, cz] = CornerOf(x, z);
@@ -1510,6 +1526,7 @@ void PlaceStands(const Placement& placement, uint64_t seed, const Settings& sett
 	// Each point starts a wood, which holds a number of stands. Thus a wood starts with the chance of a stand divided by
 	// the mean number of stands of a wood, and multiplied by k_WoodStarts.
 	const float woodChance = k_WoodStarts / MeanWoodSize();
+	const auto streamWoods = StreamWoodsOf(placement.GroundOf());
 	PointSquares stands(k_GroupLink);
 	PointSquares woods(k_WoodLink);
 	// A higher density puts the woods closer together too, so that the land has that many more stands. The stands keep
@@ -1540,6 +1557,7 @@ void PlaceStands(const Placement& placement, uint64_t seed, const Settings& sett
 			{
 				chance *= WoodsAt(seed, x, z, last);
 			}
+			chance *= placement.NearStream(x, z) ? streamWoods.near : streamWoods.far;
 			if (roll >= chance)
 			{
 				continue;
@@ -1964,6 +1982,37 @@ bool AmongConifers(std::span<const Feature> features, size_t index)
 	return nearest && IsLivingConifer(features[*nearest]);
 }
 } // namespace
+
+features::StreamWoods features::StreamWoodsOf(const Ground& ground)
+{
+	if (ground.streamDistance == nullptr)
+	{
+		return {};
+	}
+	// The part of the free ground near the streams
+	const Placement placement(ground);
+	size_t free = 0;
+	size_t near = 0;
+	for (int x = 0; x < ground.heights.side; ++x)
+	{
+		for (int z = 0; z < ground.heights.side; ++z)
+		{
+			if (placement.Free(static_cast<float>(x), static_cast<float>(z)))
+			{
+				++free;
+				near += placement.NearStream(static_cast<float>(x), static_cast<float>(z)) ? 1 : 0;
+			}
+		}
+	}
+	if (free == 0)
+	{
+		return {};
+	}
+	// The mean factor over the free ground is 1, so the land keeps its number of woods
+	const float share = static_cast<float>(near) / static_cast<float>(free);
+	const float mean = (share * k_StreamWoods) + (1.0f - share);
+	return {.near = k_StreamWoods / mean, .far = 1.0f / mean};
+}
 
 std::array<float, biomes::k_BiomeCount> features::StandFill(const Ground& ground)
 {

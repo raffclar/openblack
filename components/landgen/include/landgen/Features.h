@@ -173,6 +173,9 @@ struct Ground
 	/// A corner that is not 0 is on a river or its bank. Without it, the features on the shore keep off the corners
 	/// of keepClear.
 	const Grid<uint8_t>* rivers {nullptr};
+	/// The distance from each corner to the nearest corner of a stream, in corners. With it, more woods start near the
+	/// streams, as on the lands of the story.
+	const Grid<float>* streamDistance {nullptr};
 	/// The middles of the other towns of the land, in corners. The distance to the town is the distance to the nearest
 	/// town.
 	std::span<const Clearing> towns {};
@@ -216,6 +219,16 @@ struct Spot
 /// wet ground, the groups of trees stay off the wet ground. Thus only a stand that starts in the swamp grows on the
 /// swamp, and no stand grows on the sea.
 [[nodiscard]] bool StandGrowsOn(biomes::Biome start, biomes::Biome ground);
+
+/// The factors on the chance of a wood near the streams and farther away. A wood near a stream has 1.9 times
+/// the chance of a wood farther away, and the mean factor over the free ground is 1. With no stream distance in `ground`,
+/// both factors are 1.
+struct StreamWoods
+{
+	float near {1.0f};
+	float far {1.0f};
+};
+[[nodiscard]] StreamWoods StreamWoodsOf(const Ground& ground);
 
 /// For each biome, how many times more often a stand starts: the free ground of the biome divided by its free ground
 /// where one of its main kinds can grow (Suits: the height, the slope, and the distances from the sea and the towns).
