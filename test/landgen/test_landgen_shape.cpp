@@ -628,11 +628,13 @@ TEST(LandgenTerrain, ThermalErosionKeepsSteeperSlopesOnTheMountains)
 	// A step of 40 on the plains slides down to the limit of the plains
 	auto low = MakeGrid(16, [](int x, int /*z*/) { return x < 8 ? 40.0f : 0.0f; });
 	terrain::ErodeThermal(low, settings);
-	EXPECT_LT(*std::ranges::max_element(terrain::Slopes(low).values), 6.0f);
+	const auto lowSlopes = terrain::Slopes(low);
+	EXPECT_LT(*std::ranges::max_element(lowSlopes.values), 6.0f);
 	// The same step high on the mountains keeps the steeper limit of the mountains
 	auto high = MakeGrid(16, [](int x, int /*z*/) { return x < 8 ? 240.0f : 200.0f; });
 	terrain::ErodeThermal(high, settings);
-	const float steepest = *std::ranges::max_element(terrain::Slopes(high).values);
+	const auto highSlopes = terrain::Slopes(high);
+	const float steepest = *std::ranges::max_element(highSlopes.values);
 	EXPECT_GT(steepest, 15.0f);
 	EXPECT_LT(steepest, 20.5f);
 }
