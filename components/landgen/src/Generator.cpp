@@ -2322,6 +2322,13 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor));
 	static_cast<void>(
 	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), behindSeaCliffs.values));
+	// The rivers, the slide and the shore can move the coast to the side of a stream. Such a stream ends in the water
+	// there, as the streams of the story do, and does not climb to another stream. Thus its bed does not lower the
+	// ground of that other stream.
+	// The game draws a corner at the sea level when its height rounds to the sea level or lower.
+	const auto drawnWater = Mask(
+	    side, [&heights](size_t i) { return std::floor(heights.values[i] + 0.5f) <= static_cast<float>(k_SeaLevelAltitude); });
+	streams::EndAtWater(land.rivers, heights, drawnWater, seed, settings.streams);
 	clock.Done("shore");
 
 	const auto sea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });

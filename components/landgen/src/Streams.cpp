@@ -498,6 +498,93 @@ void streams::StartAtHighest(std::vector<hydrology::River>& streams, const Grid<
 	}
 }
 
+void streams::EndAtWater(std::vector<hydrology::River>& streams, const Grid<float>& heights, const Grid<uint8_t>& water,
+                         uint64_t seed, const Settings& settings)
+{
+	const auto inWater = [&water](uint32_t corner) { return water.values[corner] != 0; };
+	// The lowest corner of the water of the eight corners round a corner. Of two corners at the same height, the first
+	// in the order of the grid.
+	const auto waterNextTo = [&](uint32_t corner) {
+		std::optional<uint32_t> lowest;
+		const int x = heights.XOf(corner);
+		const int z = heights.ZOf(corner);
+		for (int dx = -1; dx <= 1; ++dx)
+		{
+			for (int dz = -1; dz <= 1; ++dz)
+			{
+				if ((dx == 0 && dz == 0) || !heights.Contains(x + dx, z + dz))
+				{
+					continue;
+				}
+				const auto next = static_cast<uint32_t>(heights.Index(x + dx, z + dz));
+				if (inWater(next) && (!lowest || heights.values[next] < heights.values[*lowest]))
+				{
+					lowest = next;
+				}
+			}
+		}
+		return lowest;
+	};
+	const auto pointSeed = StageSeed(seed, Stage::StreamPoints);
+	for (size_t s = 0; s < streams.size(); ++s)
+	{
+		auto& corners = streams[s].corners;
+		// A stream that ends at the water, or whose source is in the water, stays as it is
+		if (corners.empty() || inWater(corners.front()) || NearWater(water, corners.back()))
+		{
+			continue;
+		}
+		// The number of corners that the stream keeps, and the corner of the water that it gets as its new end
+		size_t keep = corners.size();
+		std::optional<uint32_t> mouth;
+		for (size_t i = 0; i + 1 < corners.size(); ++i)
+		{
+			if (inWater(corners[i]))
+			{
+				keep = i + 1;
+				break;
+			}
+			if (inWater(corners[i + 1]))
+			{
+				continue;
+			}
+			mouth = waterNextTo(corners[i]);
+			if (mouth)
+			{
+				keep = i + 1;
+				break;
+			}
+		}
+		if (keep == corners.size() && !mouth)
+		{
+			continue;
+		}
+		// A later stream joins a stream that stays before it. If it joins a corner that this stream gives up, it keeps the
+		// rest of that course.
+		const std::vector<uint32_t> course(corners.begin() + static_cast<std::ptrdiff_t>(keep), corners.end());
+		for (size_t t = s + 1; t < streams.size(); ++t)
+		{
+			auto& later = streams[t].corners;
+			if (later.empty())
+			{
+				continue;
+			}
+			const auto join = std::ranges::find(course, later.back());
+			if (join != course.end())
+			{
+				later.insert(later.end(), join + 1, course.end());
+				streams[t].points = PointsOf(streams[t], heights.side, pointSeed, settings.wander);
+			}
+		}
+		corners.resize(keep);
+		if (mouth)
+		{
+			corners.push_back(*mouth);
+		}
+		streams[s].points = PointsOf(streams[s], heights.side, pointSeed, settings.wander);
+	}
+}
+
 bool streams::Reaches(const hydrology::River& river, std::span<const hydrology::River> rivers, const Grid<uint8_t>& water)
 {
 	if (river.corners.empty())
