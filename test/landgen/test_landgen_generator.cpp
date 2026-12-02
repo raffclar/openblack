@@ -2164,8 +2164,8 @@ TEST(LandgenGenerator, EveryBlockHasTheSameDiagonals)
 TEST(LandgenGenerator, TheTownOfThePlayerStandsOffTheFlatTopOfItsTemple)
 {
 	// The temple stands in the middle of the flat top of the start. The town stands off the top, on its own flat ground.
-	// The flat ground in the shore steps of the sea or a river keeps the steps, so the check skips the corners near the
-	// water.
+	// The flat ground in the shore steps of the sea, a river or a lake keeps the steps, so the check skips the corners
+	// near the water.
 	const StartSettings start;
 	const settlement::Settings rules;
 	const settlement::SiteSettings sites;
@@ -2182,6 +2182,13 @@ TEST(LandgenGenerator, TheTownOfThePlayerStandsOffTheFlatTopOfItsTemple)
 		for (const auto& river : land.rivers)
 		{
 			for (const auto corner : river.corners)
+			{
+				water.values[corner] = 1;
+			}
+		}
+		for (const auto& lake : land.highLakes)
+		{
+			for (const auto corner : lake.corners)
 			{
 				water.values[corner] = 1;
 			}
@@ -2226,8 +2233,8 @@ TEST(LandgenGenerator, TheTownOfThePlayerStandsOffTheFlatTopOfItsTemple)
 TEST(LandgenGenerator, TheFlatGroundOfEachNeutralTownKeepsOneHeight)
 {
 	// The stages after the search of the towns (the cliff faces, the lakes above the sea and the road beds) do not change
-	// the flat ground of a neutral town. The flat ground in the shore steps of the sea or a river keeps the steps, so the
-	// check skips the corners near the water.
+	// the flat ground of a neutral town. The flat ground in the shore steps of the sea, a river or a lake keeps the
+	// steps, so the check skips the corners near the water.
 	const settlement::SiteSettings sites;
 	const auto radius = static_cast<int>(sites.flatRadius);
 	size_t towns = 0;
@@ -2243,6 +2250,13 @@ TEST(LandgenGenerator, TheFlatGroundOfEachNeutralTownKeepsOneHeight)
 		for (const auto& river : land.rivers)
 		{
 			for (const auto corner : river.corners)
+			{
+				water.values[corner] = 1;
+			}
+		}
+		for (const auto& lake : land.highLakes)
+		{
+			for (const auto corner : lake.corners)
 			{
 				water.values[corner] = 1;
 			}

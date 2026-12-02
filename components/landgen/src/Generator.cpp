@@ -450,10 +450,11 @@ struct HighLakeGround
 
 /// Finds the lakes above the sea in the height units that the game draws. A joined lake lowers the bed of the higher
 /// lake, and each lake gets the shore steps of the sea, so that a steep rim has a flat shore for the sand. No lake
-/// covers a circle of `dry`, and the ground in a circle of `flat` gets no shore step. Each changed corner of `units`
-/// gets whole units.
+/// covers a circle of `dry`, and the ground in a circle of `flat` gets no shore step. The ground in a circle of
+/// `stepped` gets the shore steps but does not go down behind them. Each changed corner of `units` gets whole units.
 HighLakeGround FormHighLakes(Grid<float>& units, const Settings& settings, std::span<const lakes::Keep> dry,
-                             std::span<const lakes::Keep> flat, std::span<const uint8_t> dryGround)
+                             std::span<const lakes::Keep> flat, std::span<const uint8_t> dryGround,
+                             std::span<const lakes::Keep> stepped = {})
 {
 	const auto whole = [](float value) { return std::clamp(std::floor(value + 0.5f), 0.0f, k_MostUnits); };
 	const auto before = units;
@@ -468,7 +469,7 @@ HighLakeGround FormHighLakes(Grid<float>& units, const Settings& settings, std::
 		}
 	}
 	const lakeshore::StepSettings steps {.freeboard = settings.highLakes.freeboard};
-	ground.steps = lakeshore::ShoreSteps(units, ground.lakes, flat, steps);
+	ground.steps = lakeshore::ShoreSteps(units, ground.lakes, flat, steps, stepped);
 	// The water next to the land is one step under the shore, and the water farther out is two steps under it, as the sea
 	const auto edges = lakeshore::EdgeTheBeds(units, ground.lakes, steps);
 	ground.steps.insert(ground.steps.end(), edges.begin(), edges.end());
@@ -1606,12 +1607,13 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		pitKeep.values[i] = static_cast<uint8_t>(pitKeep.values[i] | streamBanks.values[i]);
 	}
-	// The flat ground of the starts and the towns gets no shore step. The ground where a town or a start blends into the
-	// land gets the shore steps, so that the ground near the water of a lake has the steps of the sea shore.
+	// The flat ground of the starts gets no shore step. The flat ground of a town gets the shore steps of a lake near it,
+	// as the towns of the story have the shore steps of the sea, but the rest of it keeps its height. The ground where a
+	// town or a start blends into the land gets the shore steps, so that the ground near the water of a lake has the steps
+	// of the sea shore.
 	std::vector<lakes::Keep> flatGround = startKeep;
-	flatGround.insert(flatGround.end(), keptGround.begin(), keptGround.end());
 	flatGround.insert(flatGround.end(), streamGround.begin(), streamGround.end());
-	const auto lakeGround = FormHighLakes(drawn, settings, dryGround, flatGround, behindSeaCliffs);
+	const auto lakeGround = FormHighLakes(drawn, settings, dryGround, flatGround, behindSeaCliffs, keptGround);
 	land.highLakes = lakeGround.lakes;
 	for (const auto corner : lakeGround.beds)
 	{
