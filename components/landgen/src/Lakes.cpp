@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <numbers>
 #include <numeric>
 
 #include "landgen/Hydrology.h"
@@ -714,6 +715,11 @@ std::vector<uint32_t> lakes::RaiseDeepPits(Grid<float>& heights, float seaLevel,
 	return raised;
 }
 
+float lakes::RadiusOfCorners(int corners)
+{
+	return std::sqrt(static_cast<float>(std::max(corners, 0)) / std::numbers::pi_v<float>);
+}
+
 std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& keepAway, const std::vector<Keep>& keep,
                                     uint64_t seed, const DigSettings& settings)
 {
@@ -723,7 +729,8 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& k
 	std::vector<Keep> dug;
 	for (int hollow = 0; hollow < settings.count; ++hollow)
 	{
-		const float radius = random.NextRange(settings.smallest, settings.largest);
+		const auto& shape = settings.shapes.at(random.NextBelow(static_cast<uint32_t>(settings.shapes.size())));
+		const float radius = RadiusOfCorners(shape.corners);
 		const float outer = radius + 2.0f;
 		const float reach = radius + settings.clearance;
 		const auto apart = [&](const Keep& other, float x, float z) {
@@ -808,7 +815,7 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& k
 				if (part < 1.0f)
 				{
 					auto& height = heights.At(x + dx, z + dz);
-					height = std::min(height, rim - (settings.depth * (1.0f - part)));
+					height = std::min(height, rim - (shape.depth * (1.0f - part)));
 				}
 			}
 		}
