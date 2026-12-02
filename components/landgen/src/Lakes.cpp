@@ -800,7 +800,9 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const 
 		// The long axis turns from the line to the sea to one side or the other. The seed picks the side.
 		const float sign = random.NextBelow(2) == 0 ? 1.0f : -1.0f;
 		const float turn = sign * shape.seaAngle * (std::numbers::pi_v<float> / 180.0f);
-		const auto [turnCos, turnSin] = CosineAndSine(turn);
+		const auto cosineAndSine = CosineAndSine(turn);
+		const float turnCos = cosineAndSine.first;
+		const float turnSin = cosineAndSine.second;
 		// An ellipse with the area of the shape. Its long half-axis divided by the radius of the circle of the same area
 		// is the elongation of the shape.
 		const float radius = RadiusOfCorners(shape.corners);
