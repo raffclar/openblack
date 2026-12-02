@@ -85,7 +85,12 @@ struct Settings
 ///   nearest to the median come first, and the seed puts the place below or above the median first in each spread. The
 ///   stream is the one whose largest distance from its five places is the smallest. Thus the
 ///   streams of a land have the spreads of the streams of the story, where the land has such places. The distance to
-///   the water goes to the nearest corner of `heights` at the sea level or lower.
+///   the water goes to the nearest corner of `heights` that the game draws at the sea level or lower, as the measure of
+///   the lands of the story does.
+/// - The median of each spread of the land is in the range of the medians of the lands of the story. The middle places
+///   take streams in that range, the places below the middle take no stream above it, and the places above the middle
+///   take no stream below it. When no stream keeps these ranges, the pick starts again with fewer streams, but not
+///   fewer than the fewest streams for the area.
 /// - A stream that stays takes the free place nearest to its own place in each spread, and gives its place to a later
 ///   stream. Thus a stream far from its places does not move the median of the land.
 /// - A stream does not climb on `heights` more than the highest rise of the settings.
@@ -100,8 +105,10 @@ struct Settings
                                                    uint64_t seed, const Settings& settings, const HeightCurve& curve = {});
 
 /// Starts each stream at its highest corner: the corners before it go. A later stage, such as the shore of a lake, can
-/// lower the head of a stream under the ground lower down. A stream keeps two corners or more.
-void StartAtHighest(std::vector<hydrology::River>& streams, const Grid<float>& heights);
+/// lower the head of a stream under the ground lower down. A stream keeps two corners or more. Another stream that joins
+/// a corner that a stream gives up keeps the rest of that course to the new source, so that it joins as before.
+void StartAtHighest(std::vector<hydrology::River>& streams, const Grid<float>& heights, uint64_t seed,
+                    const Settings& settings);
 
 /// Ends a stream that joins another stream in the water, if it gets to the water before the join. A later stage, such as
 /// the shore, can move the coast to the side of a stream. No stream of the story goes down to the shore steps and then
@@ -117,6 +124,10 @@ void EndAtWater(std::vector<hydrology::River>& streams, const Grid<float>& heigh
 
 /// Whether the last corner of a river is in the water, or is a corner of one of the other rivers
 [[nodiscard]] bool Reaches(const hydrology::River& river, std::span<const hydrology::River> rivers, const Grid<uint8_t>& water);
+
+/// Takes out each stream that does not get to the water or to another stream (see Reaches). The shore can make dry land
+/// of the water at the end of a stream. Then a stream that joins that stream goes too.
+void KeepReaching(std::vector<hydrology::River>& streams, const Grid<uint8_t>& water);
 
 /// One kind of tree on the banks of the streams, with its weight
 struct BankTree

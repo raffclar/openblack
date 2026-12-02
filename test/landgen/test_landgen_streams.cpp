@@ -335,11 +335,51 @@ TEST(LandgenStreams, AStreamStartsAtItsHighestCorner)
 	std::vector<River> streams {Line(50, 40, 9)};
 	streams[0].points.resize(streams[0].corners.size());
 	streams[0].points[2] = {.x = 38.0f, .z = 50.0f};
-	streams::StartAtHighest(streams, heights);
+	streams::StartAtHighest(streams, heights, 1, {});
 	ASSERT_EQ(streams[0].corners.size(), 30u);
 	EXPECT_EQ(streams[0].corners.front(), static_cast<uint32_t>(heights.Index(38, 50)));
 	ASSERT_EQ(streams[0].points.size(), 30u);
 	EXPECT_EQ(streams[0].points.front().x, 38.0f);
+}
+
+TEST(LandgenStreams, AStreamThatJoinsTheHeadThatAStreamGivesUpKeepsTheCourseToTheNewHead)
+{
+	// The shore of a lake lowered the first two corners of the first stream. The second stream joins its first corner.
+	Grid<float> heights(k_Side, 30.0f);
+	heights.At(40, 50) = 10.0f;
+	heights.At(39, 50) = 20.0f;
+	std::vector<River> streams {Line(50, 40, 9), River {}};
+	for (int z = 55; z >= 50; --z)
+	{
+		streams[1].corners.push_back(static_cast<uint32_t>(heights.Index(40, z)));
+	}
+	for (auto& stream : streams)
+	{
+		stream.points.resize(stream.corners.size());
+	}
+	streams::StartAtHighest(streams, heights, 1, {});
+	EXPECT_EQ(streams[0].corners.front(), static_cast<uint32_t>(heights.Index(38, 50)));
+	// The second stream goes on over the corners that the first stream gave up, and joins its new head
+	ASSERT_EQ(streams[1].corners.size(), 8u);
+	EXPECT_EQ(streams[1].corners[6], static_cast<uint32_t>(heights.Index(39, 50)));
+	EXPECT_EQ(streams[1].corners.back(), static_cast<uint32_t>(heights.Index(38, 50)));
+	EXPECT_EQ(streams[1].points.size(), 8u);
+	EXPECT_TRUE(streams::Reaches(streams[1], streams, SeaOnOneSide()));
+}
+
+TEST(LandgenStreams, AStreamThatDoesNotReachTheWaterOrAStreamThatReachesItGoes)
+{
+	const auto water = SeaOnOneSide();
+	// The first stream ends on dry ground, the second stream joins it, and the third stream ends in the sea
+	std::vector<River> streams {Line(50, 60, 40), River {}, Line(70, 40, 9)};
+	for (int z = 55; z >= 50; --z)
+	{
+		streams[1].corners.push_back(static_cast<uint32_t>(water.Index(50, z)));
+	}
+	const auto sea = streams[2].corners;
+	streams::KeepReaching(streams, water);
+	ASSERT_EQ(streams.size(), 1u);
+	EXPECT_EQ(streams.front().corners, sea);
 }
 
 TEST(LandgenStreams, AStreamThatEndsOnDryGroundDoesNotReach)

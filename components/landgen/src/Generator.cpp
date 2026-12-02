@@ -1890,7 +1890,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 		}
 	}
 	// The shore steps of a lake can lower the head of a stream. Each stream starts at its highest corner.
-	streams::StartAtHighest(land.rivers, heights);
+	streams::StartAtHighest(land.rivers, heights, seed, settings.streams);
 	clock.Done("high lakes");
 
 	// The climate and the biomes
@@ -2690,6 +2690,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto drawnWater = Mask(
 	    side, [&heights](size_t i) { return std::floor(heights.values[i] + 0.5f) <= static_cast<float>(k_SeaLevelAltitude); });
 	streams::EndAtWater(land.rivers, heights, drawnWater, seed, settings.streams);
+	// The shore can make dry land of the water at the end of a stream. Such a stream does not stay.
+	streams::KeepReaching(land.rivers, drawnWater);
 	// A channel through a bar of the shore and the end of a stream move the coast after the shore shelf. The ground near
 	// the new water gets the shore steps of the lands of the story.
 	static_cast<void>(terrain::KeepShoreSteps(heights, k_LandFrom));
