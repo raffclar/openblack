@@ -2487,8 +2487,15 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	startSettings.topStepUpMetres = firstTemple.topStepUpMetres;
 	startSettings.curve = land.heightCurve;
 	// The temple of a start stands on the ground of a band. The search tries the narrow band first, and a wider band when
-	// it finds no complete arrangement of the starts.
-	const auto templeBands = TempleBands(heights, land.heightCurve, terrain::k_SeaLevel, startSettings, playerCount);
+	// it finds no complete arrangement of the starts. On a land for more than one player, the bands and the share of a
+	// temple come from the land after the limit of the cliff faces, which the search foresees. The limit lowers much
+	// ground, so the share of the land before it is too low.
+	auto bandHeights = heights;
+	if (playerCount > 1)
+	{
+		cliffs::LimitFaces(bandHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
+	}
+	const auto templeBands = TempleBands(bandHeights, land.heightCurve, terrain::k_SeaLevel, startSettings, playerCount);
 	// The band gives the altitudes of the temple. The flat ground of the start is lower than the top of the temple.
 	const auto useBand = [&startSettings](const TempleBand& band) {
 		startSettings.lowest = StartLevelOf(band.altitudes.first, startSettings);
@@ -2647,11 +2654,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		flat.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 	};
 	const Grid<uint8_t> noRivers(side, 0);
-	// The altitudes of a band come from the share of the land before the start becomes flat. The share of a place also
-	// gets a count on the land after the flat start, as the measure of the lands of the story counts it. The flat ground
-	// of the start and the corners in the unit of the temple are not lower, so a place near the lowest altitude of the
-	// band can have a share below the range.
-	const TempleShareCount shareCount(heights, land.heightCurve, terrain::k_SeaLevel);
+	// The altitudes of a band come from the share of the land before the start becomes flat. On a land for more than one
+	// player, this land comes after the limit of the cliff faces. The share of a place also gets a count on the land
+	// after the flat start, as the measure of the lands of the story counts it. The flat ground of the start and the
+	// corners in the unit of the temple are not lower, so a place near the lowest altitude of the band can have a share
+	// below the range.
+	const TempleShareCount shareCount(bandHeights, land.heightCurve, terrain::k_SeaLevel);
 	// The share range that the search tests now. Without a range, the altitudes alone decide.
 	std::optional<players::ShareRange> shareRange;
 	// The test of the share of a temple on the land `from`, which `count` counted
