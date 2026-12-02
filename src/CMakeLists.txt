@@ -733,10 +733,16 @@ else ()
   add_dependencies(openblack openblack_version_file)
   openblack_copy_crashpad_handler(openblack)
 
-  if (WIN32)
+  if (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The zip of the desktop game that the site gives at /downloads/, and its SHA-256 (tools/deploy/package_desktop.py).
     # It is not part of the normal build: "cmake --build <folder> --target openblack_desktop_zip --config Release". The
-    # result is in <build folder>/desktop-package/<config>.
+    # result is in <build folder>/desktop-package/<config>. Windows uses the preset msvc-17-vcpkg-shipping, Linux the
+    # preset ninja-multi-vcpkg-shipping.
+    if (WIN32)
+      set(OPENBLACK_DESKTOP_OS windows)
+    else ()
+      set(OPENBLACK_DESKTOP_OS linux)
+    endif ()
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if (Python3_Interpreter_FOUND)
       set(OPENBLACK_VCPKG_INSTALLED_ARGUMENT "")
@@ -752,9 +758,10 @@ else ()
           ${CMAKE_SOURCE_DIR}/tools/deploy/package_desktop.py --build-dir
           $<TARGET_FILE_DIR:openblack> --out-dir
           ${CMAKE_BINARY_DIR}/desktop-package/$<CONFIG> --license
-          ${CMAKE_SOURCE_DIR}/license ${OPENBLACK_VCPKG_INSTALLED_ARGUMENT}
+          ${CMAKE_SOURCE_DIR}/license ${OPENBLACK_VCPKG_INSTALLED_ARGUMENT} --os
+          ${OPENBLACK_DESKTOP_OS}
         DEPENDS openblack
-        COMMENT "Pack the desktop game into openblack-windows-x64.zip"
+        COMMENT "Pack the desktop game into openblack-${OPENBLACK_DESKTOP_OS}-x64.zip"
         VERBATIM
       )
     endif ()

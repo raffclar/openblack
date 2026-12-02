@@ -129,5 +129,93 @@ class PackageDesktopTest(unittest.TestCase):
         self.assertTrue(json.loads((out / "desktop-package.json").read_text(encoding="utf-8"))["signed"])
 
 
+def fake_linux_build(root: Path) -> Path:
+    build = root / "linux-build"
+    build.mkdir()
+    for name, data in {
+        "openblack": b"linux program",
+        "crashpad_handler": b"linux handler",
+        "version.txt": COMMIT.encode() + b"\n",
+        "libopenal.so.1": b"openal",
+        "libSDL2-2.0.so": b"sdl",
+        "libgtest.so": b"test",
+        "libbgfx.a": b"static",
+        "openblack.debug": b"debug",
+        "openblack-server": b"server",
+        "openblack.log": b"log",
+    }.items():
+        (build / name).write_bytes(data)
+    (build / "Profiles").mkdir()
+    return build
+
+
+class PackageDesktopLinuxTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.licence = self.root / "license"
+        self.licence.write_text("GPL text", encoding="utf-8")
+        os.environ.pop(package_desktop.SIGN_ENVIRONMENT, None)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def run_tool(self, build, *extra):
+        out = self.root / "out"
+        code = package_desktop.main(["--build-dir", str(build), "--out-dir", str(out), "--license", str(self.licence),
+                                     "--os", "linux", *extra])
+        return code, out
+
+    def test_the_linux_zip_holds_the_program_the_handler_and_the_shared_libraries_only(self):
+        code, out = self.run_tool(fake_linux_build(self.root))
+        self.assertEqual(code, 0)
+        with zipfile.ZipFile(out / "openblack-linux-x64.zip") as archive:
+            self.assertEqual(sorted(archive.namelist(), key=str.lower), [
+                "crashpad_handler", "libopenal.so.1", "libSDL2-2.0.so", "license.txt", "openblack", "source.txt",
+                "THIRD-PARTY-NOTICES.txt", "version.txt"])
+
+    def test_the_linux_programs_are_executable_and_the_other_files_are_not(self):
+        _, out = self.run_tool(fake_linux_build(self.root))
+        with zipfile.ZipFile(out / "openblack-linux-x64.zip") as archive:
+            modes = {info.filename: (info.create_system, info.external_attr >> 16) for info in archive.infolist()}
+        self.assertEqual(modes["openblack"], (3, 0o100755))
+        self.assertEqual(modes["crashpad_handler"], (3, 0o100755))
+        self.assertEqual(modes["libopenal.so.1"], (3, 0o100644))
+        self.assertEqual(modes["license.txt"], (3, 0o100644))
+
+    def test_the_linux_result_has_the_hash_of_the_linux_program(self):
+        _, out = self.run_tool(fake_linux_build(self.root))
+        result = json.loads((out / "desktop-package.json").read_text(encoding="utf-8"))
+        self.assertEqual(result["os"], "linux")
+        self.assertEqual(result["program"], "openblack")
+        self.assertEqual(result["program_sha256"], hashlib.sha256(b"linux program").hexdigest())
+        zip_bytes = (out / "openblack-linux-x64.zip").read_bytes()
+        self.assertEqual(result["zip_sha256"], hashlib.sha256(zip_bytes).hexdigest())
+        line = (out / "openblack-linux-x64.zip.sha256").read_text(encoding="utf-8")
+        self.assertEqual(line, f"{result['zip_sha256']}  openblack-linux-x64.zip\n")
+
+    def test_two_linux_runs_give_the_same_zip(self):
+        build = fake_linux_build(self.root)
+        _, out = self.run_tool(build)
+        first = (out / "openblack-linux-x64.zip").read_bytes()
+        self.run_tool(build)
+        self.assertEqual(first, (out / "openblack-linux-x64.zip").read_bytes())
+
+    def test_a_linux_folder_with_only_the_windows_program_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.run_tool(fake_build(self.root))
+
+    def test_the_file_list_of_each_platform(self):
+        linux = package_desktop.PLATFORMS["linux"]
+        windows = package_desktop.PLATFORMS["windows"]
+        self.assertTrue(package_desktop.wanted_name(linux, "libz.so.1.3"))
+        self.assertFalse(package_desktop.wanted_name(linux, "libgmock.so"))
+        self.assertFalse(package_desktop.wanted_name(linux, "openblack.exe"))
+        self.assertFalse(package_desktop.wanted_name(linux, "libbgfx.a"))
+        self.assertTrue(package_desktop.wanted_name(windows, "SDL2.dll"))
+        self.assertFalse(package_desktop.wanted_name(windows, "libz.so.1"))
+        self.assertFalse(package_desktop.wanted_name(windows, "openblack"))
+
+
 if __name__ == "__main__":
     unittest.main()
