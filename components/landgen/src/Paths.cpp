@@ -13,9 +13,12 @@
 
 #include <algorithm>
 #include <array>
+#include <deque>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <queue>
+#include <ranges>
 #include <tuple>
 #include <utility>
 
@@ -58,9 +61,18 @@ bool HoldsWater(const Ground& ground, int x, int z)
 	       ground.water.At(x1, z1) != 0;
 }
 
+/// The parts of the land that the walk map marks
+enum class WalkReach : uint8_t
+{
+	/// Only the part of the walk from the seed of the scan, as the game marks it
+	Main,
+	/// Each part of the land, one walk for each part
+	Every,
+};
+
 /// The walk map of the ground, from the metres of each corner. The steps of the work: a blocked cell, an open cell that
 /// the walk did not get to yet, an open cell that waits in the walk, and a blocked cell next to the land of the walk.
-Grid<WalkCell> WalkMapOf(const Ground& ground, const Grid<float>& metres, const Settings& settings)
+Grid<WalkCell> WalkMapOf(const Ground& ground, const Grid<float>& metres, const Settings& settings, WalkReach parts)
 {
 	constexpr uint8_t k_Blocked = 1;
 	constexpr uint8_t k_Open = 4;
@@ -116,32 +128,50 @@ Grid<WalkCell> WalkMapOf(const Ground& ground, const Grid<float>& metres, const 
 		}
 		return walk;
 	}
-	std::vector<Cell> waiting {seed};
-	cells.At(seed.x, seed.z) = k_Waits;
-	while (!waiting.empty())
-	{
-		const auto here = waiting.back();
-		waiting.pop_back();
-		for (const auto& step : k_WalkSteps)
+	std::vector<Cell> waiting;
+	const auto walkFrom = [&](Cell first) {
+		waiting.assign(1, first);
+		cells.At(first.x, first.z) = k_Waits;
+		while (!waiting.empty())
 		{
-			const int x = here.x + step.dx;
-			const int z = here.z + step.dz;
-			if (!cells.Contains(x, z))
+			const auto here = waiting.back();
+			waiting.pop_back();
+			for (const auto& step : k_WalkSteps)
 			{
-				continue;
+				const int x = here.x + step.dx;
+				const int z = here.z + step.dz;
+				if (!cells.Contains(x, z))
+				{
+					continue;
+				}
+				auto& value = cells.At(x, z);
+				if (value == k_Blocked)
+				{
+					value = k_BlockedNextToLand;
+				}
+				else if (value == k_Open)
+				{
+					value = k_Waits;
+					waiting.push_back({.x = x, .z = z});
+				}
 			}
-			auto& value = cells.At(x, z);
-			if (value == k_Blocked)
+			walk.At(here.x, here.z) = HoldsWater(ground, here.x, here.z) ? WalkCell::Water : WalkCell::Land;
+		}
+	};
+	walkFrom(seed);
+	// Each part that the first walk did not get to gets its own walk
+	if (parts == WalkReach::Every)
+	{
+		for (int x = 0; x < side; ++x)
+		{
+			for (int z = 0; z < side; ++z)
 			{
-				value = k_BlockedNextToLand;
-			}
-			else if (value == k_Open)
-			{
-				value = k_Waits;
-				waiting.push_back({.x = x, .z = z});
+				if (cells.At(x, z) == k_Open)
+				{
+					walkFrom({.x = x, .z = z});
+				}
 			}
 		}
-		walk.At(here.x, here.z) = HoldsWater(ground, here.x, here.z) ? WalkCell::Water : WalkCell::Land;
 	}
 	for (size_t i = 0; i < cells.values.size(); ++i)
 	{
@@ -154,16 +184,18 @@ Grid<WalkCell> WalkMapOf(const Ground& ground, const Grid<float>& metres, const 
 }
 
 /// The cells of the walk map that a way keeps away from: all the avoided cells, as the footpath planner of the game has
-/// them, or only the cells that hold water
+/// them, or only the cells that hold water. With `Fewest`, the way also keeps away from the other avoided cells where it
+/// can: it goes into the fewest of their circles.
 enum class Avoid : uint8_t
 {
 	All,
 	Water,
+	Fewest,
 };
 
 bool IsAvoided(WalkCell cell, Avoid avoid)
 {
-	return cell == WalkCell::Water || (avoid == Avoid::All && cell == WalkCell::Avoided);
+	return cell == WalkCell::Water || (avoid != Avoid::Water && cell == WalkCell::Avoided);
 }
 
 /// The point (in corners) is in the circle of a cell that the walk map avoids. A circle that holds one of the two ends
@@ -229,7 +261,9 @@ Costs CostsOf(const Ground& ground, uint64_t seed, const Settings& settings)
 		}
 	}
 	// The corners in the circle of a cell that the walk map avoids, as the footpath planner of the game has them
-	costs.walk = WalkMapOf(ground, costs.metres, settings);
+	// The way keeps away from the steep cells next to each part of the land. The footpaths of the story lands keep
+	// 7.1 m from these cells on every part, but on a generated land the walk of the game reaches only a part of the land.
+	costs.walk = WalkMapOf(ground, costs.metres, settings, WalkReach::Every);
 	const float radius = settings.avoidRadius / k_MetresPerCorner;
 	const Point nowhere {.x = -1.0e6f, .z = -1.0e6f};
 	for (int x = 0; x < side; ++x)
@@ -245,15 +279,17 @@ Costs CostsOf(const Ground& ground, uint64_t seed, const Settings& settings)
 	return costs;
 }
 
-/// A corner that waits in the search, with the cost of the way through it and the guess of the cost to the end
+/// A corner that waits in the search, with the cost of the way through it and the guess of the cost to the end. The
+/// number of steps into the circles of avoided cells comes before the cost.
 struct Open
 {
+	uint32_t broken;
 	float estimate;
 	uint32_t index;
 
 	bool operator>(const Open& other) const
 	{
-		return estimate > other.estimate || (estimate == other.estimate && index > other.index);
+		return std::tie(broken, estimate, index) > std::tie(other.broken, other.estimate, other.index);
 	}
 };
 
@@ -283,11 +319,13 @@ std::optional<std::vector<Point>> Search(const Ground& ground, const Costs& cost
 	};
 
 	std::vector<float> cost(grid.values.size(), std::numeric_limits<float>::max());
+	std::vector<uint32_t> broken(grid.values.size(), std::numeric_limits<uint32_t>::max());
 	std::vector<int32_t> before(grid.values.size(), -1);
 	std::vector<uint8_t> done(grid.values.size(), 0);
 	std::priority_queue<Open, std::vector<Open>, std::greater<>> open;
 	cost[start] = 0.0f;
-	open.push({.estimate = guess(startX, startZ), .index = static_cast<uint32_t>(start)});
+	broken[start] = 0;
+	open.push({.broken = 0, .estimate = guess(startX, startZ), .index = static_cast<uint32_t>(start)});
 	while (!open.empty())
 	{
 		const auto here = open.top().index;
@@ -316,12 +354,19 @@ std::optional<std::vector<Point>> Search(const Ground& ground, const Costs& cost
 			{
 				continue;
 			}
-			// No step goes into the circle of a cell that the walk map avoids, but a circle that holds an end does not count
+			// No step goes into the circle of a cell that the walk map avoids, but a circle that holds an end does not count.
+			// With `Fewest`, a step into the circle of a dry avoided cell counts as one broken step.
+			uint32_t breaks = 0;
 			if (costs.nearAvoided.values[next] != 0 &&
 			    InAvoidedCircle(costs.walk, static_cast<float>(nx), static_cast<float>(nz),
 			                    settings.avoidRadius / k_MetresPerCorner, from, to, avoid))
 			{
-				continue;
+				if (avoid != Avoid::Fewest || InAvoidedCircle(costs.walk, static_cast<float>(nx), static_cast<float>(nz),
+				                                              settings.avoidRadius / k_MetresPerCorner, from, to, Avoid::Water))
+				{
+					continue;
+				}
+				breaks = 1;
 			}
 			const float length = k_NeighbourDistances[n];
 			const float slope = std::abs(costs.metres.values[next] - costs.metres.values[here]) / (length * k_MetresPerCorner);
@@ -346,11 +391,13 @@ std::optional<std::vector<Point>> Search(const Ground& ground, const Costs& cost
 				step *= settings.reuse;
 			}
 			const float total = cost[here] + step;
-			if (total < cost[next])
+			const uint32_t totalBroken = broken[here] + breaks;
+			if (std::tie(totalBroken, total) < std::tie(broken[next], cost[next]))
 			{
 				cost[next] = total;
+				broken[next] = totalBroken;
 				before[next] = static_cast<int32_t>(here);
-				open.push({.estimate = total + guess(nx, nz), .index = static_cast<uint32_t>(next)});
+				open.push({.broken = totalBroken, .estimate = total + guess(nx, nz), .index = static_cast<uint32_t>(next)});
 			}
 		}
 	}
@@ -370,14 +417,14 @@ std::optional<std::vector<Point>> Search(const Ground& ground, const Costs& cost
 
 /// The way of least cost that keeps away from all the cells that the walk map avoids. The ground of a generated land is
 /// often steeper than the ground of a story land. Where the cells that are too steep close every way, the way keeps away
-/// only from the cells that hold water, and the costs of the slopes keep it off the steep ground.
+/// from the cells that hold water, and it goes into the fewest circles of the other avoided cells.
 std::optional<std::vector<Point>> SearchByTheRule(const Ground& ground, const Costs& costs, const Grid<uint8_t>& laid,
                                                   Point from, Point to, const Settings& settings)
 {
 	auto way = Search(ground, costs, laid, from, to, settings, Avoid::All);
 	if (!way.has_value())
 	{
-		way = Search(ground, costs, laid, from, to, settings, Avoid::Water);
+		way = Search(ground, costs, laid, from, to, settings, Avoid::Fewest);
 	}
 	return way;
 }
@@ -525,12 +572,710 @@ Grid<WalkCell> paths::WalkMap(const Ground& ground, const Settings& settings)
 	{
 		metres.values[i] = ground.curve.MetresOf(ground.heights.values[i]);
 	}
-	return WalkMapOf(ground, metres, settings);
+	return WalkMapOf(ground, metres, settings, WalkReach::Main);
 }
 
 Grid<uint32_t> paths::Parts(const Ground& ground, const Settings& settings)
 {
 	return PartsOf(ground, CostsOf(ground, 0, settings), settings);
+}
+
+Grid<uint32_t> paths::WalkParts(const Ground& ground, const Settings& settings)
+{
+	const auto& grid = ground.heights;
+	const int side = grid.side;
+	const auto corner = [side](int value) { return std::min(value, side - 1); };
+	// A cell is open when the heights of its four corners differ by the steepest rise or less and no corner is in the
+	// water. The water of the ground divides the land, as it does for the ways.
+	Grid<uint8_t> open(side, 0);
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			const std::array<std::pair<int, int>, 4> corners {
+			    {{x, z}, {x, corner(z + 1)}, {corner(x + 1), z}, {corner(x + 1), corner(z + 1)}}};
+			float highest = std::numeric_limits<float>::lowest();
+			float lowest = std::numeric_limits<float>::max();
+			bool wet = false;
+			for (const auto& [cx, cz] : corners)
+			{
+				const float metres = ground.curve.MetresOf(grid.At(cx, cz));
+				highest = std::max(highest, metres);
+				lowest = std::min(lowest, metres);
+				wet = wet || ground.water.At(cx, cz) != 0;
+			}
+			open.At(x, z) = highest - lowest <= settings.steepestCellRise && !wet ? 1 : 0;
+		}
+	}
+	constexpr std::array<Step, 4> k_WalkSteps {{{-1, 0}, {0, -1}, {1, 0}, {0, 1}}};
+	Grid<uint32_t> parts(side, 0);
+	uint32_t count = 0;
+	std::vector<size_t> next;
+	for (size_t first = 0; first < parts.values.size(); ++first)
+	{
+		if (parts.values[first] != 0 || open.values[first] == 0)
+		{
+			continue;
+		}
+		++count;
+		parts.values[first] = count;
+		next.assign(1, first);
+		while (!next.empty())
+		{
+			const auto here = next.back();
+			next.pop_back();
+			for (const auto& step : k_WalkSteps)
+			{
+				const int x = grid.XOf(here) + step.dx;
+				const int z = grid.ZOf(here) + step.dz;
+				if (!grid.Contains(x, z))
+				{
+					continue;
+				}
+				const auto there = grid.Index(x, z);
+				if (parts.values[there] == 0 && open.values[there] != 0)
+				{
+					parts.values[there] = count;
+					next.push_back(there);
+				}
+			}
+		}
+	}
+	return parts;
+}
+
+void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const Grid<uint8_t>& water,
+                          std::span<const uint8_t> fixed, std::span<const Place> places, const Settings& settings)
+{
+	const int side = heights.side;
+	if (side < 2)
+	{
+		return;
+	}
+	// The rise of a cell in whole height units, as the game draws the corners. A cell is too steep when its corners
+	// differ by more than this.
+	const auto steepestUnits = static_cast<int>(std::floor(settings.steepestCellRise / k_MetresPerUnit));
+	// The rise of a cell of a ramp in whole height units. No step of a way across the cell is then steeper than the
+	// steepest step of a way, so that the paths can climb the ramp.
+	const auto climbUnits = static_cast<int>(std::floor(settings.steepest * k_MetresPerCorner / k_MetresPerUnit));
+	Grid<int> units(side, 0);
+	std::ranges::transform(heights.values, units.values.begin(),
+	                       [&curve](float height) { return static_cast<int>(curve.WholeUnitsOf(std::max(height, 0.0f))); });
+	const auto unitsOf = [&units](size_t corner) { return units.values[corner]; };
+	const auto isFixed = [&](size_t corner) { return !fixed.empty() && fixed[corner] != 0; };
+	// The four corners of a cell, by the corner at its lowest x and z
+	const auto cornersOf = [&](int x, int z) {
+		return std::array<size_t, 4> {heights.Index(x, z), heights.Index(x, z + 1), heights.Index(x + 1, z),
+		                              heights.Index(x + 1, z + 1)};
+	};
+	const auto isWet = [&](int x, int z) {
+		return std::ranges::any_of(cornersOf(x, z), [&](size_t corner) { return water.values[corner] != 0; });
+	};
+	const auto riseOf = [&](int x, int z) {
+		int lowest = std::numeric_limits<int>::max();
+		int highest = std::numeric_limits<int>::lowest();
+		for (const auto corner : cornersOf(x, z))
+		{
+			lowest = std::min(lowest, unitsOf(corner));
+			highest = std::max(highest, unitsOf(corner));
+		}
+		return highest - lowest;
+	};
+	// Each changed corner, with its old height and units
+	std::vector<std::tuple<size_t, float, int>> changed;
+	const auto setUnits = [&](size_t corner, int newUnits) {
+		changed.emplace_back(corner, heights.values[corner], units.values[corner]);
+		heights.values[corner] = curve.AltitudeOf(static_cast<float>(newUnits));
+		units.values[corner] = newUnits;
+	};
+	// The corners that a ramp lifted to a fixed corner. They do not go down again, so the ramp has an end.
+	Grid<uint8_t> lifted(side, 0);
+	const auto isHeld = [&](size_t corner) { return isFixed(corner) || lifted.values[corner] != 0; };
+	// Makes one cell of a ramp a slope that a way can climb. The corners that are too far below the highest held corner go
+	// up and are then held. The corners that are too high above the lowest corner go down. True when a corner moved.
+	const auto level = [&](int x, int z) {
+		const auto corners = cornersOf(x, z);
+		bool moved = false;
+		int highestHeld = std::numeric_limits<int>::lowest();
+		for (const auto corner : corners)
+		{
+			if (isHeld(corner))
+			{
+				highestHeld = std::max(highestHeld, unitsOf(corner));
+			}
+		}
+		for (const auto corner : corners)
+		{
+			if (!isHeld(corner) && highestHeld > std::numeric_limits<int>::lowest() &&
+			    unitsOf(corner) < highestHeld - climbUnits)
+			{
+				setUnits(corner, highestHeld - climbUnits);
+				lifted.values[corner] = 1;
+				moved = true;
+			}
+		}
+		int lowest = std::numeric_limits<int>::max();
+		for (const auto corner : corners)
+		{
+			lowest = std::min(lowest, unitsOf(corner));
+		}
+		for (const auto corner : corners)
+		{
+			if (!isHeld(corner) && unitsOf(corner) > lowest + climbUnits)
+			{
+				setUnits(corner, lowest + climbUnits);
+				moved = true;
+			}
+		}
+		return moved;
+	};
+	Grid<uint8_t> tried(side, 0);
+	constexpr std::array<std::pair<int, int>, 4> k_Axes {{{-1, 0}, {0, -1}, {1, 0}, {0, 1}}};
+	const auto inside = [side](int x, int z) { return x >= 0 && z >= 0 && x < side - 1 && z < side - 1; };
+	// The cells that hold water. The water does not change here.
+	Grid<uint8_t> wet(side, 0);
+	for (int x = 0; x < side - 1; ++x)
+	{
+		for (int z = 0; z < side - 1; ++z)
+		{
+			wet.At(x, z) = isWet(x, z) ? 1 : 0;
+		}
+	}
+	// A cell is open when it holds no water and its whole height units differ by the steepest rise or less, as the game
+	// draws the corners
+	const auto isOpen = [&](int x, int z) { return inside(x, z) && wet.At(x, z) == 0 && riseOf(x, z) <= steepestUnits; };
+	// The walk parts. Each part has a size and a first cell, which is its cell with the lowest index. The first cell puts
+	// the parts in order, as a scan of the cells finds them. A part that is gone has the size 0.
+	Grid<uint32_t> parts(side, 0);
+	std::vector<uint32_t> sizes(1, 0);
+	std::vector<size_t> firstCell(1, 0);
+	std::vector<size_t> next;
+	// Gives a new part to the open cells that touch a cell along the axes and have no part
+	const auto flood = [&](size_t start) {
+		const auto part = static_cast<uint32_t>(sizes.size());
+		sizes.push_back(0);
+		firstCell.push_back(start);
+		parts.values[start] = part;
+		next.assign(1, start);
+		while (!next.empty())
+		{
+			const auto here = next.back();
+			next.pop_back();
+			++sizes[part];
+			firstCell[part] = std::min(firstCell[part], here);
+			for (const auto& [dx, dz] : k_Axes)
+			{
+				const int x = parts.XOf(here) + dx;
+				const int z = parts.ZOf(here) + dz;
+				if (isOpen(x, z) && parts.At(x, z) == 0)
+				{
+					parts.At(x, z) = part;
+					next.push_back(parts.Index(x, z));
+				}
+			}
+		}
+	};
+	for (size_t first = 0; first < parts.values.size(); ++first)
+	{
+		if (parts.values[first] == 0 && isOpen(parts.XOf(first), parts.ZOf(first)))
+		{
+			flood(first);
+		}
+	}
+	// The cells of a part from one of its cells, in the order of their index
+	std::vector<size_t> partCells;
+	Grid<uint32_t> collected(side, 0);
+	uint32_t collect = 0;
+	const auto cellsOf = [&](uint32_t part, size_t start) {
+		++collect;
+		collected.values[start] = collect;
+		partCells.assign(1, start);
+		for (size_t i = 0; i < partCells.size(); ++i)
+		{
+			for (const auto& [dx, dz] : k_Axes)
+			{
+				const int x = parts.XOf(partCells[i]) + dx;
+				const int z = parts.ZOf(partCells[i]) + dz;
+				if (inside(x, z) && parts.At(x, z) == part && collected.At(x, z) != collect)
+				{
+					collected.At(x, z) = collect;
+					partCells.push_back(parts.Index(x, z));
+				}
+			}
+		}
+		std::ranges::sort(partCells);
+	};
+	// Each search marks the cells that it reached with its own number. Thus no search clears the grids of the whole land.
+	constexpr auto k_Unreached = std::numeric_limits<uint32_t>::max();
+	Grid<uint32_t> cost(side, k_Unreached);
+	Grid<size_t> from(side, 0);
+	Grid<uint32_t> searched(side, 0);
+	Grid<uint32_t> owner(side, 0);
+	uint32_t search = 0;
+	const auto costOf = [&](size_t cell) { return searched.values[cell] == search ? cost.values[cell] : k_Unreached; };
+	const auto setCost = [&](size_t cell, uint32_t value, size_t before) {
+		searched.values[cell] = search;
+		cost.values[cell] = value;
+		from.values[cell] = before;
+	};
+	while (true)
+	{
+		// The largest part. Of two parts of the same size, the part with the lower first cell comes first.
+		const auto before = [&](uint32_t a, uint32_t b) {
+			return sizes[a] > sizes[b] || (sizes[a] == sizes[b] && firstCell[a] < firstCell[b]);
+		};
+		uint32_t largest = 0;
+		uint32_t count = 0;
+		uint64_t openCells = 0;
+		for (uint32_t part = 1; part < sizes.size(); ++part)
+		{
+			if (sizes[part] == 0)
+			{
+				continue;
+			}
+			++count;
+			openCells += sizes[part];
+			if (largest == 0 || before(part, largest))
+			{
+				largest = part;
+			}
+		}
+		if (count < 2)
+		{
+			return;
+		}
+		// The parts of the places must join
+		std::vector<uint32_t> placeParts;
+		for (const auto& place : places)
+		{
+			const auto x = static_cast<int>(std::floor(place.x));
+			const auto z = static_cast<int>(std::floor(place.z));
+			if (parts.Contains(x, z))
+			{
+				placeParts.push_back(parts.At(x, z));
+			}
+		}
+		// The largest part that must join and that no ramp tried to join. The large parts must join. When the largest part
+		// holds less than the least share of the open cells, the largest other part joins.
+		const bool fewOpen = static_cast<float>(sizes[largest]) < settings.leastLargestShare * static_cast<float>(openCells);
+		uint32_t apart = 0;
+		for (uint32_t part = 1; part < sizes.size(); ++part)
+		{
+			if (sizes[part] == 0 || part == largest || tried.values[firstCell[part]] != 0)
+			{
+				continue;
+			}
+			const bool mustJoin =
+			    sizes[part] > settings.largestApartPart || std::ranges::find(placeParts, part) != placeParts.end();
+			if ((mustJoin || fewOpen) && (apart == 0 || before(part, apart)))
+			{
+				apart = part;
+			}
+		}
+		if (apart == 0)
+		{
+			return;
+		}
+		tried.values[firstCell[apart]] = 1;
+		// The row of cells from the part to the largest part that crosses the fewest cells that are not open. The row
+		// does not cross a cell that holds water, or a steep cell with a fixed corner.
+		++search;
+		std::deque<size_t> queue;
+		cellsOf(apart, firstCell[apart]);
+		for (const auto cell : partCells)
+		{
+			setCost(cell, 0, cell);
+			queue.push_back(cell);
+		}
+		std::optional<size_t> reached;
+		while (!queue.empty() && !reached)
+		{
+			const auto here = queue.front();
+			queue.pop_front();
+			for (const auto& [dx, dz] : k_Axes)
+			{
+				const int x = parts.XOf(here) + dx;
+				const int z = parts.ZOf(here) + dz;
+				if (!inside(x, z) || wet.At(x, z) != 0)
+				{
+					continue;
+				}
+				const auto there = parts.Index(x, z);
+				const bool open = parts.values[there] != 0;
+				// A cell whose fixed corners differ by more than the steepest rise cannot become open
+				int highestFixed = std::numeric_limits<int>::lowest();
+				int lowestFixed = std::numeric_limits<int>::max();
+				for (const auto corner : cornersOf(x, z))
+				{
+					if (isFixed(corner))
+					{
+						highestFixed = std::max(highestFixed, unitsOf(corner));
+						lowestFixed = std::min(lowestFixed, unitsOf(corner));
+					}
+				}
+				if (highestFixed >= lowestFixed && highestFixed - lowestFixed > steepestUnits)
+				{
+					continue;
+				}
+				const auto step = costOf(here) + (open ? 0u : 1u);
+				if (step >= costOf(there))
+				{
+					continue;
+				}
+				setCost(there, step, here);
+				if (parts.values[there] == largest)
+				{
+					reached = there;
+					break;
+				}
+				if (open)
+				{
+					queue.push_front(there);
+				}
+				else
+				{
+					queue.push_back(there);
+				}
+			}
+		}
+		if (!reached)
+		{
+			continue;
+		}
+		// The row starts at the last cell of the part
+		std::deque<size_t> row;
+		for (auto cell = *reached;; cell = from.values[cell])
+		{
+			row.push_front(cell);
+			if (parts.values[cell] == apart)
+			{
+				break;
+			}
+		}
+		changed.clear();
+		const auto cellCount = static_cast<size_t>(side) * static_cast<size_t>(side);
+		for (size_t pass = 0; pass < cellCount; ++pass)
+		{
+			bool moved = false;
+			// The cells next to the row along the axes are also a part of the ramp. Thus the corners of the row keep the
+			// avoid radius from the steep cells, and a way can go up the ramp.
+			for (const auto cell : row)
+			{
+				moved = level(parts.XOf(cell), parts.ZOf(cell)) || moved;
+				for (const auto& [dx, dz] : k_Axes)
+				{
+					const int x = parts.XOf(cell) + dx;
+					const int z = parts.ZOf(cell) + dz;
+					if (inside(x, z) && wet.At(x, z) == 0)
+					{
+						moved = level(x, z) || moved;
+					}
+				}
+			}
+			// Each end of the row continues in its direction while the next cell was open and is now too steep
+			for (const bool atFront : {true, false})
+			{
+				if (row.size() < 2)
+				{
+					break;
+				}
+				const auto end = atFront ? row.front() : row.back();
+				const auto inner = atFront ? row[1] : row[row.size() - 2];
+				const int x = (2 * parts.XOf(end)) - parts.XOf(inner);
+				const int z = (2 * parts.ZOf(end)) - parts.ZOf(inner);
+				if (!inside(x, z) || wet.At(x, z) != 0 || riseOf(x, z) <= steepestUnits || parts.At(x, z) == 0)
+				{
+					continue;
+				}
+				const auto beyond = parts.Index(x, z);
+				if (std::ranges::find(row, beyond) != row.end())
+				{
+					continue;
+				}
+				if (atFront)
+				{
+					row.push_front(beyond);
+				}
+				else
+				{
+					row.push_back(beyond);
+				}
+				moved = true;
+			}
+			if (!moved)
+			{
+				break;
+			}
+		}
+		// The cells that touch a changed corner
+		std::vector<size_t> touched;
+		for (const auto& [corner, height, oldUnits] : changed)
+		{
+			lifted.values[corner] = 0;
+			for (const int x : {heights.XOf(corner) - 1, heights.XOf(corner)})
+			{
+				for (const int z : {heights.ZOf(corner) - 1, heights.ZOf(corner)})
+				{
+					if (inside(x, z))
+					{
+						touched.push_back(parts.Index(x, z));
+					}
+				}
+			}
+		}
+		std::ranges::sort(touched);
+		touched.erase(std::ranges::unique(touched).begin(), touched.end());
+		// The open cells among the touched cells and the cells next to them along the axes, and the old parts of these
+		// cells. Only these parts can change.
+		std::vector<size_t> seeds;
+		std::vector<uint32_t> redo;
+		const auto addSeed = [&](int x, int z) {
+			redo.push_back(parts.At(x, z));
+			if (isOpen(x, z))
+			{
+				seeds.push_back(parts.Index(x, z));
+			}
+		};
+		for (const auto cell : touched)
+		{
+			addSeed(parts.XOf(cell), parts.ZOf(cell));
+			for (const auto& [dx, dz] : k_Axes)
+			{
+				if (inside(parts.XOf(cell) + dx, parts.ZOf(cell) + dz))
+				{
+					addSeed(parts.XOf(cell) + dx, parts.ZOf(cell) + dz);
+				}
+			}
+		}
+		std::ranges::sort(seeds);
+		seeds.erase(std::ranges::unique(seeds).begin(), seeds.end());
+		std::ranges::sort(redo);
+		redo.erase(std::ranges::unique(redo).begin(), redo.end());
+		std::erase(redo, 0u);
+		// A search goes from each seed at the same time, one cell for each search in turn. Two searches that meet are in
+		// one group. A group stops when its searches have no more cells to go to: its cells are then one new part. The
+		// searches stop when one group or none can go on. The group that goes on holds the largest new part, and no
+		// search goes through all of it.
+		++search;
+		std::vector<uint32_t> group(seeds.size());
+		std::iota(group.begin(), group.end(), 0u);
+		const auto rootOf = [&group](uint32_t member) {
+			while (group[member] != member)
+			{
+				group[member] = group[group[member]];
+				member = group[member];
+			}
+			return member;
+		};
+		std::vector<std::vector<size_t>> found(seeds.size());
+		std::vector<size_t> heads(seeds.size(), 0);
+		for (uint32_t member = 0; member < seeds.size(); ++member)
+		{
+			searched.values[seeds[member]] = search;
+			owner.values[seeds[member]] = member;
+			found[member].assign(1, seeds[member]);
+		}
+		std::vector<uint8_t> going(seeds.size(), 0);
+		std::optional<uint32_t> goesOn;
+		while (true)
+		{
+			std::ranges::fill(going, uint8_t {0});
+			for (uint32_t member = 0; member < seeds.size(); ++member)
+			{
+				if (heads[member] < found[member].size())
+				{
+					going[rootOf(member)] = 1;
+				}
+			}
+			if (std::ranges::count(going, uint8_t {1}) <= 1)
+			{
+				const auto first = std::ranges::find(going, uint8_t {1});
+				if (first != going.end())
+				{
+					goesOn = static_cast<uint32_t>(first - going.begin());
+				}
+				break;
+			}
+			for (uint32_t member = 0; member < seeds.size(); ++member)
+			{
+				if (heads[member] >= found[member].size())
+				{
+					continue;
+				}
+				const auto here = found[member][heads[member]++];
+				for (const auto& [dx, dz] : k_Axes)
+				{
+					const int x = parts.XOf(here) + dx;
+					const int z = parts.ZOf(here) + dz;
+					if (!isOpen(x, z))
+					{
+						continue;
+					}
+					const auto there = parts.Index(x, z);
+					if (searched.values[there] == search)
+					{
+						const auto a = rootOf(owner.values[there]);
+						const auto b = rootOf(member);
+						if (a != b)
+						{
+							group[std::max(a, b)] = std::min(a, b);
+						}
+						continue;
+					}
+					searched.values[there] = search;
+					owner.values[there] = member;
+					found[member].push_back(there);
+				}
+			}
+		}
+		if (goesOn)
+		{
+			goesOn = rootOf(*goesOn);
+		}
+		// The new part of a cell: the group of its search, or the group that goes on for an open cell that no search
+		// reached in a part that can change. Another cell keeps its part.
+		const auto groupOf = [&](size_t cell) -> std::optional<uint32_t> {
+			if (!isOpen(parts.XOf(cell), parts.ZOf(cell)))
+			{
+				return std::nullopt;
+			}
+			if (searched.values[cell] == search)
+			{
+				return rootOf(owner.values[cell]);
+			}
+			if (std::ranges::binary_search(redo, parts.values[cell]))
+			{
+				return goesOn;
+			}
+			return std::nullopt;
+		};
+		// The ramp joins the part to the largest part when the first cell of the part and the reached cell are in one new
+		// part. A ramp that does not join them is taken away.
+		const auto startGroup = groupOf(firstCell[apart]);
+		if (!startGroup || startGroup != groupOf(*reached))
+		{
+			for (const auto& [corner, height, oldUnits] : std::views::reverse(changed))
+			{
+				heights.values[corner] = height;
+				units.values[corner] = oldUnits;
+			}
+			continue;
+		}
+		std::vector<std::vector<uint32_t>> members(seeds.size());
+		for (uint32_t member = 0; member < seeds.size(); ++member)
+		{
+			members[rootOf(member)].push_back(member);
+		}
+		// The group that goes on keeps the old part that has the most cells in it
+		uint32_t kept = 0;
+		if (goesOn)
+		{
+			for (const auto member : members[*goesOn])
+			{
+				for (const auto cell : found[member])
+				{
+					const auto part = parts.values[cell];
+					if (part != 0 && (kept == 0 || sizes[part] > sizes[kept] ||
+					                  (sizes[part] == sizes[kept] && firstCell[part] < firstCell[kept])))
+					{
+						kept = part;
+					}
+				}
+			}
+		}
+		// A group that goes on with no old part has no more cells to go to. It is a new part, as a group that stopped.
+		if (kept == 0)
+		{
+			goesOn.reset();
+		}
+		// The cells of the kept part that go to another part or close
+		uint32_t lost = 0;
+		for (const auto cell : touched)
+		{
+			if (parts.values[cell] != 0 && !isOpen(parts.XOf(cell), parts.ZOf(cell)))
+			{
+				lost += parts.values[cell] == kept ? 1 : 0;
+				parts.values[cell] = 0;
+			}
+		}
+		// Each group that stopped is a new part
+		for (uint32_t root = 0; root < seeds.size(); ++root)
+		{
+			if (members[root].empty() || (goesOn && root == *goesOn))
+			{
+				continue;
+			}
+			const auto part = static_cast<uint32_t>(sizes.size());
+			sizes.push_back(0);
+			firstCell.push_back(std::numeric_limits<size_t>::max());
+			for (const auto member : members[root])
+			{
+				for (const auto cell : found[member])
+				{
+					lost += parts.values[cell] == kept && kept != 0 ? 1 : 0;
+					parts.values[cell] = part;
+					++sizes[part];
+					firstCell[part] = std::min(firstCell[part], cell);
+				}
+			}
+		}
+		// The other cells of the group that goes on go to the kept part
+		if (goesOn)
+		{
+			uint32_t added = 0;
+			size_t lowestAdded = std::numeric_limits<size_t>::max();
+			next.clear();
+			for (const auto member : members[*goesOn])
+			{
+				for (const auto cell : found[member])
+				{
+					if (parts.values[cell] != kept)
+					{
+						parts.values[cell] = kept;
+						++added;
+						lowestAdded = std::min(lowestAdded, cell);
+						next.push_back(cell);
+					}
+				}
+			}
+			while (!next.empty())
+			{
+				const auto here = next.back();
+				next.pop_back();
+				for (const auto& [dx, dz] : k_Axes)
+				{
+					const int x = parts.XOf(here) + dx;
+					const int z = parts.ZOf(here) + dz;
+					if (isOpen(x, z) && parts.At(x, z) != kept)
+					{
+						parts.At(x, z) = kept;
+						++added;
+						lowestAdded = std::min(lowestAdded, parts.Index(x, z));
+						next.push_back(parts.Index(x, z));
+					}
+				}
+			}
+			sizes[kept] = sizes[kept] - lost + added;
+			if (parts.values[firstCell[kept]] == kept)
+			{
+				firstCell[kept] = std::min(firstCell[kept], lowestAdded);
+			}
+			else
+			{
+				// The first cell of the kept part closed or went to another part. The cells of the part give the new first
+				// cell.
+				cellsOf(kept, found[members[*goesOn].front()].front());
+				firstCell[kept] = partCells.front();
+			}
+		}
+		for (const auto part : redo)
+		{
+			if (part != kept)
+			{
+				sizes[part] = 0;
+			}
+		}
+	}
 }
 
 std::optional<std::vector<Point>> paths::FindWay(const Ground& ground, const Grid<uint8_t>& laid, Point from, Point to,

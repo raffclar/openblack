@@ -1087,7 +1087,9 @@ TEST(LandgenPlayers, NoTownOfAnArrangementStandsInTheWater)
 		}
 	}
 	const std::array<players::Start, 2> places {{{.x = 5.0f, .z = 0.0f}, {.x = -5.0f, .z = 0.0f}}};
-	const std::function<bool(players::Start, float)> noFit = [](players::Start, float) { return false; };
+	const std::function<bool(players::Start, players::Start, float)> noFit = [](players::Start, players::Start, float) {
+		return false;
+	};
 	auto ground = k_Ground;
 	ground.parts = &parts;
 	ground.townPlaces = places;

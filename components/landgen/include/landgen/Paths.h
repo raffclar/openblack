@@ -97,6 +97,12 @@ struct Settings
 	/// A cell of the walk map is too steep when the heights of its four corners differ by more than this value, in
 	/// metres
 	float steepestCellRise {10.0f};
+	/// On the eight story and skirmish lands, no walk part other than the largest has more than 320 cells (the skirmish
+	/// land for two players has the largest). On a generated land, a larger walk part gets a ramp to the largest part.
+	uint32_t largestApartPart {320};
+	/// On the eight story and skirmish lands, the largest walk part holds 86.7% to 97.5% of the open cells. On a generated
+	/// land, ramps join the other parts, the largest first, until the largest part holds the least of these shares.
+	float leastLargestShare {0.867f};
 	/// The cost of a step grows by up to this share with a noise over the land, so that a path winds
 	float wander {2.5f};
 	/// The size of the bumps of that noise, in corners
@@ -164,14 +170,32 @@ enum class WalkCell : uint8_t
 /// corners in the water get 0.
 [[nodiscard]] Grid<uint32_t> Parts(const Ground& ground, const Settings& settings);
 
+/// The parts of the land that the walk map of the game joins. Each cell that is not too steep and has no corner in the
+/// water gets the number of its part, from 1, by the corner at its lowest x and z. Two cells have the same number when a
+/// walk along the axes goes from one to the other on such cells. The other cells get 0. On the lands of the story, the
+/// towns and the temples of the players stand on one such part, so that the footpaths do not cross the steep cells.
+[[nodiscard]] Grid<uint32_t> WalkParts(const Ground& ground, const Settings& settings);
+
+/// Cuts ramps through the cells that are too steep, so that each walk part (see WalkParts) with more cells than
+/// `largestApartPart`, and each walk part that holds one of `places`, joins the largest walk part. A ramp is a row of
+/// cells along the axes that crosses the fewest steep cells. In each cell of the row, the corners that are too far below
+/// a fixed corner go up, and the corners that are too high above the lowest corner go down, so that the cell is not too
+/// steep. At each end, the ramp continues while the next cell of open ground became too steep. The parts join, the largest
+/// first, until no part apart is larger than `largestApartPart` and the largest part holds `leastLargestShare` of the
+/// open cells. The heights are altitudes. The fixed corners and the corners in the water do not change. A part that no
+/// ramp can join keeps its heights.
+void JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const Grid<uint8_t>& water, std::span<const uint8_t> fixed,
+                   std::span<const Place> places, const Settings& settings);
+
 /// The links that join each place after the first to the nearest place before it. The places of the towns of a land
 /// make a chain from the first town, so these links join all the towns.
 [[nodiscard]] std::vector<Link> ChainLinks(std::span<const Place> places);
 
 /// The way of least cost from one corner to another, as a list of corners from the first to the last. A step costs
 /// its length, more on slopes, on river banks and where the wander noise is high, and less on the corners of `laid`
-/// that are not 0. No step goes into the water, up a cliff, or near a cell that the walk map avoids. Where the cells that
-/// are too steep close every way, the way keeps away only from the cells that hold water. Without such a way, nothing.
+/// that are not 0. No step goes into the water, up a cliff, or near a cell that the walk map avoids, on each part of the
+/// land. Where the cells that are too steep close every way, the way keeps away from the cells that hold water and goes
+/// near the fewest steep cells. Without such a way, nothing.
 [[nodiscard]] std::optional<std::vector<Point>> FindWay(const Ground& ground, const Grid<uint8_t>& laid, Point from, Point to,
                                                         uint64_t seed, const Settings& settings);
 

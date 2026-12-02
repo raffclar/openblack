@@ -98,6 +98,64 @@ Settings SmallSettings(uint64_t seed)
 }
 } // namespace
 
+TEST(LandgenSettlement, ATownOnClearGroundHasRoom)
+{
+	const settlement::Settings settings;
+	const settlement::Site start {.x = 60.0f, .z = 64.0f};
+	const settlement::Site town {.x = 60.0f + (settings.townDistance / 10.0f), .z = 64.0f};
+	for (size_t player = 0; player < 4; ++player)
+	{
+		EXPECT_TRUE(settlement::HasRoom(start, town, settlement::SkirmishTown(4, player), Clear(), 1, settings));
+	}
+}
+
+TEST(LandgenSettlement, ATownWithNoFreeGroundHasNoRoom)
+{
+	const settlement::Settings settings;
+	const settlement::Site start {.x = 60.0f, .z = 64.0f};
+	const settlement::Site town {.x = 60.0f + (settings.townDistance / 10.0f), .z = 64.0f};
+	const Grid<uint8_t> blocked(129, 1);
+	EXPECT_FALSE(settlement::HasRoom(start, town, settlement::SkirmishTown(4, 0), blocked, 1, settings));
+}
+
+TEST(LandgenSettlement, ATownWithTheWaterOnItsFieldsUsesTheSparePlaces)
+{
+	// The water covers the ground past the town, where its fields are. The spare places on the two sides of the town hold
+	// the fields, as Make puts them. The test gives the same result as Make.
+	const settlement::Settings settings;
+	const settlement::Site start {.x = 50.0f, .z = 64.0f};
+	const settlement::Site town {.x = 50.0f + (settings.townDistance / 10.0f), .z = 64.0f};
+	Grid<uint8_t> water(129, 0);
+	for (int x = static_cast<int>(town.x) + 4; x < 129; ++x)
+	{
+		for (int z = 0; z < 129; ++z)
+		{
+			water.At(x, z) = 1;
+		}
+	}
+	const auto wanted = settlement::SkirmishTown(2, 0);
+	EXPECT_TRUE(settlement::HasRoom(start, town, wanted, water, 1, settings));
+	Grid<uint8_t> ground(129, 0);
+	ground.At(static_cast<int>(std::lround(town.x)), static_cast<int>(town.z)) = 1;
+	const auto plan = settlement::Make(start.x, start.z, water, 1, settings, wanted, std::span(&ground, 1));
+	EXPECT_NEAR(plan.town.x, town.x * 10.0f, 0.01f);
+	EXPECT_EQ(plan.town.fields.size(), wanted.fields);
+	// The water also covers the spare places past the side of the town: the fields have no room
+	for (int x = 0; x < 129; ++x)
+	{
+		for (int z = 0; z < 129; ++z)
+		{
+			if (z < static_cast<int>(town.z) - 2 || z > static_cast<int>(town.z) + 2 || x < static_cast<int>(start.x) + 8)
+			{
+				water.At(x, z) = 1;
+			}
+		}
+	}
+	EXPECT_FALSE(settlement::HasRoom(start, town, wanted, water, 1, settings));
+	EXPECT_LT(settlement::Make(start.x, start.z, water, 1, settings, wanted, std::span(&ground, 1)).town.fields.size(),
+	          wanted.fields);
+}
+
 TEST(LandgenSettlement, TheTempleAndTheTownAreOnTwoSidesOfTheStart)
 {
 	const settlement::Settings settings;
@@ -464,6 +522,40 @@ TEST(LandgenTowns, EachTownIsInTheReachOfATownBeforeItAndNotTooNear)
 		}
 		EXPECT_LE(before * 10.0f, settings.farthestTown + 0.01f);
 	}
+}
+
+TEST(LandgenTowns, TheSearchDoesNotTryThePlacesToSkip)
+{
+	const FakeLand land;
+	const settlement::SiteSettings settings;
+	const settlement::Site first {.x = 256.0f, .z = 256.0f};
+	const auto sites = settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, first, {}, 5, settings);
+	ASSERT_FALSE(sites.empty());
+	const std::vector<settlement::Site> firsts {first};
+	const auto again = settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, firsts, {}, 5, settings,
+	                                         nullptr, nullptr, std::span(sites.data(), 1));
+	EXPECT_TRUE(std::ranges::none_of(
+	    again, [&sites](const settlement::Site& site) { return site.x == sites.front().x && site.z == sites.front().z; }));
+}
+
+TEST(LandgenTowns, TheFlatGroundOfATownIsOnThePartWithTheMostOfItsCorners)
+{
+	Grid<uint32_t> parts(64, 0);
+	// Part 2 covers the middle and the half of the land at the higher x, and part 1 the rest
+	for (int x = 0; x < 64; ++x)
+	{
+		for (int z = 0; z < 64; ++z)
+		{
+			parts.At(x, z) = x >= 31 ? 2 : 1;
+		}
+	}
+	EXPECT_EQ(settlement::PartOfFlatGround(parts, {.x = 32.0f, .z = 32.0f}, 6.0f), 2U);
+	EXPECT_EQ(settlement::PartOfFlatGround(parts, {.x = 29.0f, .z = 32.0f}, 6.0f), 1U);
+	// The corners on no part do not count
+	Grid<uint32_t> none(64, 0);
+	EXPECT_EQ(settlement::PartOfFlatGround(none, {.x = 32.0f, .z = 32.0f}, 6.0f), 0U);
+	none.At(36, 32) = 5;
+	EXPECT_EQ(settlement::PartOfFlatGround(none, {.x = 32.0f, .z = 32.0f}, 6.0f), 5U);
 }
 
 TEST(LandgenTowns, NoTownStandsOnGroundOutOfTheRules)
@@ -1352,17 +1444,47 @@ TEST(LandgenTowns, TheTownsOfAGeneratedLandKeepTheirRules)
 {
 	const auto land = Generate(SmallSettings(77));
 	const settlement::SiteSettings rules;
+	// The flat ground of a town keeps the shore steps of the sea and the banks of the rivers. One corner more than the
+	// shore steps, because the sea at the town stage can be one corner larger or smaller.
+	const int side = land.cells.side;
+	Grid<uint8_t> sea(side, 0);
+	Grid<uint8_t> water(side, 0);
+	for (size_t i = 0; i < water.values.size(); ++i)
+	{
+		sea.values[i] = static_cast<uint8_t>(land.cells.values[i].altitude <= 3 ? 1 : 0);
+		water.values[i] = sea.values[i];
+	}
+	for (const auto& river : land.rivers)
+	{
+		for (const auto corner : river.corners)
+		{
+			water.values[corner] = 1;
+		}
+	}
+	const auto toSea = climate::DistanceToWater(sea);
+	const auto toWater = climate::DistanceToWater(water);
+	const auto nearWater = static_cast<float>(terrain::k_ShoreSteps.size() + 1);
 	for (const auto& town : land.settlement.neutral)
 	{
 		EXPECT_GE(Distance(town.x, town.z, land.settlement.town.x, land.settlement.town.z), rules.nearestTown - 0.01f);
-		// The ground of the town is flat
+		// The ground of the town is flat. Near the sea, no corner is higher than the town, as on the lands of the story.
 		const auto cx = static_cast<int>(town.x / 10.0f);
 		const auto cz = static_cast<int>(town.z / 10.0f);
 		const auto centre = land.cells.At(cx, cz).altitude;
 		for (int d = -4; d <= 4; ++d)
 		{
-			EXPECT_NEAR(land.cells.At(cx + d, cz).altitude, centre, 1);
-			EXPECT_NEAR(land.cells.At(cx, cz + d).altitude, centre, 1);
+			for (const auto& [x, z] : {std::pair {cx + d, cz}, std::pair {cx, cz + d}})
+			{
+				const auto altitude = land.cells.At(x, z).altitude;
+				if (toWater.At(x, z) > nearWater)
+				{
+					EXPECT_NEAR(altitude, centre, 1) << "town " << cx << ", " << cz << " corner " << x << ", " << z;
+				}
+				else if (toSea.At(x, z) <= nearWater && toWater.At(x, z) == toSea.At(x, z))
+				{
+					EXPECT_LE(altitude, centre + 1) << "town " << cx << ", " << cz << " corner " << x << ", " << z;
+				}
+			}
 		}
 	}
 	// No tree grows on the ground of a town. Only the idol of a ring village stands at its middle.

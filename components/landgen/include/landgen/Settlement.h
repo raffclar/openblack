@@ -375,6 +375,11 @@ struct SiteSettings
 	float blendRadius {10.0f};
 	/// The step between two places that the search tries, in corners
 	int step {4};
+	/// When true, the generator keeps only the towns whose flat ground is on the walk part of the town of player one,
+	/// after the towns become flat. This is the rule of the story lands: the towns of a story land stand on one walk part,
+	/// so that the people of each town can walk to the other towns. The ramps join the walk parts of a generated land, as
+	/// on the lands of the story, so the rule keeps the count of towns.
+	bool oneWalkPart {true};
 };
 
 /// The tribes of a land: the tribe of the player's town first, then the other tribes that the seed picks with the
@@ -399,10 +404,16 @@ struct SiteSettings
 /// is given, the ground of a town (the circle where it blends into the land) covers no corner that it marks, such as a
 /// lake or ground that a later stage lowers. When `parts` is given, each town is on the part of the land of the first town, so
 /// that a path can join the towns.
+/// The search does not try a place of `skip`.
 [[nodiscard]] std::vector<Site> FindSites(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
                                           const Grid<float>& riverDistance, std::span<const Site> firsts,
                                           std::span<const Area> keepOut, uint64_t seed, const SiteSettings& settings,
-                                          const Grid<uint8_t>* keepOff = nullptr, const Grid<uint32_t>* parts = nullptr);
+                                          const Grid<uint8_t>* keepOff = nullptr, const Grid<uint32_t>* parts = nullptr,
+                                          std::span<const Site> skip = {});
+
+/// The part of `parts` that holds the most corners of the flat ground of a town at `site`, or 0 when no corner of the
+/// flat ground is on a part. Of two parts with the same count, the part with the lower number wins.
+[[nodiscard]] uint32_t PartOfFlatGround(const Grid<uint32_t>& parts, Site site, float flatRadius);
 
 /// The tribe of each neutral town: each other tribe of the land once, then tribes of the land that the seed picks
 [[nodiscard]] std::vector<Tribe> TribesOfTowns(std::span<const Tribe> landTribes, size_t towns, uint64_t seed);
@@ -424,6 +435,11 @@ struct SiteSettings
 /// The places in corners that the centre of the player's town can take round a start, one in each direction along the
 /// axes of the map
 [[nodiscard]] std::array<Site, 4> TownPlaces(float startX, float startZ, const Settings& settings);
+
+/// True when Make, with the same seed, settings and `keepClear`, gives the town of a player at `town` all the buildings
+/// and the fields of `wanted`. The town reaches away from the start at `start`. Both places are in corners.
+[[nodiscard]] bool HasRoom(Site start, Site town, const StartTown& wanted, const Grid<uint8_t>& keepClear, uint64_t seed,
+                           const Settings& settings);
 
 /// The place in corners of the temple of the player that Make gives for the same start, seed and settings
 [[nodiscard]] Site TempleOfStart(float startX, float startZ, uint64_t seed, const Settings& settings);

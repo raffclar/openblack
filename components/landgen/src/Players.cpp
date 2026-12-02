@@ -131,7 +131,7 @@ struct Candidate
 	for (size_t i = 0; i < ground.townPlaces.size(); ++i)
 	{
 		const auto& place = ground.townPlaces[i];
-		if ((*ground.townFits)({.x = x + place.x, .z = z + place.z}, level))
+		if ((*ground.townFits)({.x = x + place.x, .z = z + place.z}, {.x = x, .z = z}, level))
 		{
 			fits |= 1u << i;
 		}
