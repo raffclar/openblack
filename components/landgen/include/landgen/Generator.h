@@ -249,6 +249,12 @@ struct StartSettings
 /// lowest dry corner, and the share 1 gives the highest. Without dry land, the value is seaLevel.
 [[nodiscard]] float HeightOfShare(const Grid<float>& heights, float seaLevel, float share);
 
+/// The lowest and the highest altitude of the temple of a start: the altitudes where the share of the dry land and the
+/// height in metres are both in the ranges of `temple`. Without such an altitude, the value is empty. A corner above
+/// seaLevel is dry land.
+[[nodiscard]] std::optional<std::pair<float, float>> TempleAltitudesInBoth(const Grid<float>& heights, const HeightCurve& curve,
+                                                                           float seaLevel, const TempleGround& temple);
+
 /// The lowest and the highest altitude of the temple of a start, as `lowest` and `highest`: the altitudes where the
 /// share of the dry land and the height in metres are both in the ranges of `temple`. When no altitude meets the two
 /// rules, the share of the dry land decides. A corner above seaLevel is dry land.
@@ -274,8 +280,9 @@ constexpr size_t k_TempleBandCount = 4;
 /// - 2: the same distance from the sea, and each share of the dry land.
 /// - 3: the same distance from the sea, and all the dry land.
 /// On a land for more than one player, bands 0 to 2 keep the temple at the heights of the skirmish temples (35.51 to
-/// 133.33 m), as on each skirmish land. On a land for one player, band 1 has the heights of all these temples, and band
-/// 2 is the same as band 3.
+/// 133.33 m), as on each skirmish land. A band of these three whose share range has no altitude at these heights has no
+/// ground: its lowest altitude is higher than its highest. On a land for one player, band 1 has the heights of all these
+/// temples, and band 2 is the same as band 3.
 [[nodiscard]] std::array<TempleBand, k_TempleBandCount> TempleBands(const Grid<float>& heights, const HeightCurve& curve,
                                                                     float seaLevel, const StartSettings& settings,
                                                                     uint32_t playerCount);

@@ -1897,6 +1897,31 @@ TEST(LandgenGenerator, TheTemplesOfALandForMorePlayersKeepTheHeightsOfTheSkirmis
 	EXPECT_FLOAT_EQ(bands.at(2).sea.first, settings.storyTemple.nearestSeaMetres / 10.0f);
 }
 
+TEST(LandgenGenerator, ABandWithNoShareAtTheSkirmishHeightsHasNoGround)
+{
+	// The dry heights 100 to 324, one corner each. The skirmish share range starts above 133.33 m, but the wider share
+	// range of band 1 starts below it.
+	Grid<float> heights(15, 0.0f);
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		heights.values[i] = 100.0f + static_cast<float>(i);
+	}
+	const HeightCurve curve {};
+	const StartSettings settings;
+	const float highest = curve.AltitudeOf(settings.skirmishTemple.highestMetres / k_MetresPerUnit);
+	ASSERT_GT(HeightOfShare(heights, 3.0f, settings.skirmishTemple.share.least), highest);
+	EXPECT_FALSE(TempleAltitudesInBoth(heights, curve, 3.0f, settings.skirmishTemple).has_value());
+	const auto bands = TempleBands(heights, curve, 3.0f, settings, 4);
+	// Band 0 has no ground, so the search continues with band 1
+	EXPECT_GT(bands.at(0).altitudes.first, bands.at(0).altitudes.second);
+	EXPECT_LE(bands.at(1).altitudes.first, bands.at(1).altitudes.second);
+	EXPECT_LE(bands.at(1).altitudes.second, highest);
+	// On a land for one player the share range still decides
+	const auto [shareLowest, shareHighest] = TempleAltitudes(heights, curve, 3.0f, settings.skirmishTemple);
+	EXPECT_FLOAT_EQ(shareLowest, HeightOfShare(heights, 3.0f, settings.skirmishTemple.share.least));
+	EXPECT_LE(shareLowest, shareHighest);
+}
+
 TEST(LandgenGenerator, TheTempleBandsOfALandForOnePlayerDoNotChange)
 {
 	Grid<float> heights(15, 0.0f);
