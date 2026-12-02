@@ -2074,18 +2074,18 @@ TEST(LandgenPlayers, AFinishedLandThatIsJoinedAndFairKeepsTheTemplesOnTheNarrowe
 #endif
 }
 
-// The fairness comes before the temple share. On this full land, each finished land of the narrowest band is out of the
-// fairness ranges after the tries and the moves, but the search found the arrangements fair. A finished land of the next
-// band is fair, so it replaces the kept land. The full land takes too long in a build with no optimisation, so the test
-// runs only in an optimised build.
-TEST(LandgenPlayers, AFairLandOfAWiderBandReplacesAnUnfairLandOfTheNarrowestBand)
+// The complete towns come before the temple share. On this full land, each finished land of the narrowest band has a
+// player town with no room for all its buildings after the tries and the moves. A finished land of the next band has
+// complete towns, so it replaces the kept land. The test of the complete towns of the full lands for four players checks
+// the towns. The full land takes too long in a build with no optimisation, so the test runs only in an optimised build.
+TEST(LandgenPlayers, ALandOfAWiderBandWithCompleteTownsReplacesALandOfTheNarrowestBand)
 {
 #ifndef NDEBUG
 	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
 #else
 	Settings settings;
-	settings.seed = 22;
-	settings.players.count = 2;
+	settings.seed = 16;
+	settings.players.count = 4;
 	const auto land = Generate(settings);
 	EXPECT_EQ(land.templeBand, 1U);
 	EXPECT_EQ(land.otherPlayers.size() + 1, settings.players.count);
@@ -2148,15 +2148,16 @@ TEST(LandgenPlayers, TheShareOfTheTemplesComesFromTheLandAfterTheLimitOfTheCliff
 }
 
 // The town of each player on the skirmish lands is at most 46.9 m lower and at most 8.0 m higher than its temple. On
-// these full lands, the search keeps the starts with a town that has no rule. Such a town passed no test, so the finished
-// land tries the rules of the town for it, and each town gets that height from its temple. The full lands take too
-// long in a build with no optimisation, so the test runs only in an optimised build.
+// these full lands, the search keeps the starts with a town that has no rule for each player. Such a town passed no
+// test, so the finished land tries the rules of the town for it. Each start has a place at that height, so each town
+// gets that height from its temple. The full lands take too long in a build with no optimisation, so the test runs only
+// in an optimised build.
 TEST(LandgenPlayers, ATownWithNoRuleInTheSearchGetsTheHeightOfTheTownsFromTheirTemple)
 {
 #ifndef NDEBUG
 	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
 #else
-	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{1, 4}, {34, 4}}};
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{6, 4}, {10, 4}}};
 	std::vector<std::string> differences(k_Lands.size());
 	{
 		std::vector<std::jthread> threads;

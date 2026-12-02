@@ -1131,6 +1131,11 @@ constexpr std::array k_TownRuleSets {
 /// The index in k_TownRuleSets of the set of rules for dry ground on the largest part of the land
 constexpr size_t k_DryJoinedRules = 9;
 static_assert(k_TownRuleSets.at(k_DryJoinedRules) == RulesOf({TownRule::Dry, TownRule::Joined}));
+/// The index in k_TownRuleSets of the last set of rules with the room for the town: dry ground with the room on the
+/// largest part of the land. The sets before it also need the room, and the sets after it do not.
+constexpr size_t k_DryJoinedRoomRules = 4;
+static_assert(k_TownRuleSets.at(k_DryJoinedRoomRules) == RulesOf({TownRule::Dry, TownRule::Joined, TownRule::Room}));
+static_assert((k_TownRuleSets.at(k_DryJoinedRoomRules + 1) & static_cast<uint8_t>(TownRule::Room)) == 0);
 
 /// The rules of k_TownRuleSets, except TownRule::Joined, that the ground at a place of the town of a player meets. The
 /// place is a corner, and the temple stands at `templeMetres`.
@@ -1359,10 +1364,9 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	// the town that the search of the starts chose, or else the town in the first direction from the seed. The search
 	// keeps the expected towns apart. Thus the town of a player can always take its expected place. When the search
 	// chose the towns, the town first takes the place that the search chose, if that place passed the test of the ground
-	// in the search and is still dry ground on the largest part of the land. Otherwise the town tries the sets of rules in
-	// turn. It takes a place other than the
-	// expected place only when the town is then far from the towns before it, and far from the expected towns of the
-	// later players.
+	// in the search and is still dry ground with the room on the largest part of the land. Otherwise the town tries the
+	// sets of rules in turn, and that place comes after the sets with the room. It takes a place other than the expected
+	// place only when the town is then far from the towns before it, and far from the expected towns of the later players.
 	auto townGrounds =
 	    PlayerTownGrounds(heights, land.heightCurve, sea, startSea, riverDistance, starts, playerSeeds, settings);
 	const bool townsChosen = chosenTowns.size() == starts.size();
@@ -1407,15 +1411,21 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 		}
 		if (townsChosen)
 		{
+			// The place that the search chose comes first when it has the room for the town. Else it comes after the sets
+			// with the room, so that the town takes another place with the room when the start has one.
 			Grid<uint8_t> chosen(side, 0);
+			Grid<uint8_t> chosenWithRoom(side, 0);
 			const auto x = static_cast<int>(std::lround(expected.x));
 			const auto z = static_cast<int>(std::lround(expected.z));
 			if ((fittingTowns & (1u << player)) != 0 && chosen.Contains(x, z) &&
 			    townGrounds[player][k_DryJoinedRules].At(x, z) != 0 && std::ranges::none_of(firstTowns, near(expected)))
 			{
 				chosen.At(x, z) = 1;
+				chosenWithRoom.At(x, z) = townGrounds[player][k_DryJoinedRoomRules].At(x, z);
 			}
-			townGrounds[player].insert(townGrounds[player].begin(), std::move(chosen));
+			auto& grounds = townGrounds[player];
+			grounds.insert(grounds.begin() + static_cast<std::ptrdiff_t>(k_DryJoinedRoomRules + 1), std::move(chosen));
+			grounds.insert(grounds.begin(), std::move(chosenWithRoom));
 		}
 		firstTowns.push_back(settlement::TownOfStart(starts[player].x, starts[player].z, playerSeeds[player],
 		                                             settings.settlement, townGrounds[player]));
@@ -3608,12 +3618,13 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 		moveStarts();
 	}
-	// The fairness comes before the temple share. The search judges the fairness on the land before the later stages, and
-	// the finished land of the kept band can be out of the ranges. Then the generator also makes the land for the complete
-	// arrangements of each wider band in turn. A fairer land of a wider band replaces the kept land.
+	// The fairness and the complete towns come before the temple share. The search judges the fairness and the room of the
+	// towns on the land before the later stages, and the finished land of the kept band can be out of the ranges or have a
+	// town that is not complete. Each town of a player on the skirmish lands is complete. Then the generator also makes the
+	// land for the complete arrangements of each wider band in turn. A better land of a wider band replaces the kept land.
 	for (size_t band = kept.has_value() ? kept->templeBand + 1 : templeBands.size();
-	     band < templeBands.size() && kept.has_value() && keptStarts == playerCount && keptJoined && keptComplete &&
-	     keptOff > 0.0f;
+	     band < templeBands.size() && kept.has_value() && keptStarts == playerCount && keptJoined &&
+	     (!keptComplete || keptOff > 0.0f);
 	     ++band)
 	{
 		std::optional<Ranked> wider;
