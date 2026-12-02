@@ -1836,28 +1836,25 @@ constexpr float ShoreMix(float from, float to, float part)
 	return from + ((to - from) * part);
 }
 
-/// The exact distance from each land corner to the nearest water corner, and the ring of that water corner
+/// The exact distance from each land corner to the nearest water corner
 struct NearestWater
 {
 	Grid<float> reach;
-	Grid<uint8_t> ring;
 };
 
 /// Finds the nearest water corner of each land corner that is within the reach, in corners. The other corners keep
-/// their distance on the chamfer, which is never less than the exact distance, and no ring.
+/// their distance on the chamfer, which is never less than the exact distance.
 NearestWater FindNearestWater(const Grid<uint8_t>& water, const Grid<float>& chamfer, float within)
 {
 	// The chamfer distance is at most 8.3% more than the exact distance
 	constexpr float k_ChamferExcess = 1.083f;
-	constexpr uint8_t k_NoRing = std::numeric_limits<uint8_t>::max();
 	const int side = water.side;
-	NearestWater nearest {.reach = chamfer, .ring = Grid<uint8_t>(side, k_NoRing)};
+	NearestWater nearest {.reach = chamfer};
 	struct Offset
 	{
 		int dx;
 		int dz;
 		int squared;
-		int ring;
 	};
 	const int radius = static_cast<int>(std::ceil(within));
 	std::vector<Offset> offsets;
@@ -1868,14 +1865,11 @@ NearestWater FindNearestWater(const Grid<uint8_t>& water, const Grid<float>& cha
 			const int squared = (dx * dx) + (dz * dz);
 			if (squared > 0 && squared <= radius * radius)
 			{
-				offsets.push_back({.dx = dx, .dz = dz, .squared = squared, .ring = std::max(std::abs(dx), std::abs(dz))});
+				offsets.push_back({.dx = dx, .dz = dz, .squared = squared});
 			}
 		}
 	}
-	// Of two water corners at the same distance, the corner in the nearer ring comes first
-	std::ranges::sort(offsets, [](const Offset& first, const Offset& second) {
-		return first.squared != second.squared ? first.squared < second.squared : first.ring < second.ring;
-	});
+	std::ranges::sort(offsets, [](const Offset& first, const Offset& second) { return first.squared < second.squared; });
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -1893,7 +1887,6 @@ NearestWater FindNearestWater(const Grid<uint8_t>& water, const Grid<float>& cha
 			if (found != offsets.end())
 			{
 				nearest.reach.values[index] = std::sqrt(static_cast<float>(found->squared));
-				nearest.ring.values[index] = static_cast<uint8_t>(found->ring);
 			}
 		}
 	}
@@ -1946,9 +1939,8 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 	// The flat strip ends at a different distance on each part of the coast. The noise of each land corner gives its
 	// place in the spread: the corners of the coast with a higher noise have a wider strip.
 	const float farthestEdge = settings.stripEdges.empty() ? stepCount : settings.stripEdges.back().distance;
-	// The search also reaches the diagonal corner of the last step ring, which can be farther than the last edge
-	const float ringReach = std::sqrt(2.0f * static_cast<float>(k_StepRings * k_StepRings));
-	const auto nearest = FindNearestWater(sea, distance, std::max(farthestEdge, ringReach));
+	const auto nearest = FindNearestWater(sea, distance, farthestEdge);
+	const auto rings = StepRings(sea);
 	Grid<float> edgeWaves(side, 0.0f);
 	std::vector<float> coastWaves;
 	for (int x = 0; x < side; ++x)
@@ -1964,7 +1956,7 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			const float v = static_cast<float>(z) / last;
 			const float wave = noise::Fractal(edgeSeed, u * settings.frequency, v * settings.frequency, 2);
 			edgeWaves.values[index] = wave;
-			if (nearest.ring.values[index] > k_StepRings && nearest.reach.values[index] <= farthestEdge)
+			if (rings.values[index] == 0 && nearest.reach.values[index] <= farthestEdge)
 			{
 				coastWaves.push_back(wave);
 			}
@@ -2013,7 +2005,7 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			// The highest that the ground can be: the shore steps and the flat strip, then the beach, then the bank, dunes
 			// or cliff. The strip holds the first rings and each corner as near to the water as the edge.
 			const float away = distance.values[index];
-			const bool onStrip = nearest.ring.values[index] <= k_StepRings || nearest.reach.values[index] <= edge;
+			const bool onStrip = rings.values[index] != 0 || nearest.reach.values[index] <= edge;
 			float highest = ShoreStepAt(away);
 			if (!onStrip)
 			{
@@ -2125,6 +2117,71 @@ void terrain::EdgeTheSea(Grid<float>& heights, float seaFloor)
 			height = touchesLand ? seaFloor : 0.0f;
 		}
 	}
+}
+
+Grid<uint8_t> terrain::StepRings(const Grid<float>& heights, float landFrom)
+{
+	Grid<uint8_t> water(heights.side, 0);
+	std::ranges::transform(heights.values, water.values.begin(),
+	                       [landFrom](float height) { return height < landFrom ? uint8_t {1} : uint8_t {0}; });
+	return StepRings(water);
+}
+
+Grid<uint8_t> terrain::StepRings(const Grid<uint8_t>& water)
+{
+	const int side = water.side;
+	// The rings grow along one axis, then along the other, so that each corner in the square round the water is in them
+	Grid<uint8_t> along(side, 0);
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			for (int k = std::max(z - k_StepRings, 0); k <= std::min(z + k_StepRings, side - 1) && along.At(x, z) == 0; ++k)
+			{
+				along.At(x, z) = water.At(x, k);
+			}
+		}
+	}
+	Grid<uint8_t> rings(side, 0);
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			for (int k = std::max(x - k_StepRings, 0); k <= std::min(x + k_StepRings, side - 1) && rings.At(x, z) == 0; ++k)
+			{
+				rings.At(x, z) = along.At(k, z);
+			}
+		}
+	}
+	return rings;
+}
+
+size_t terrain::KeepShoreSteps(Grid<float>& heights, float landFrom)
+{
+	const int side = heights.side;
+	Grid<uint8_t> water(side, 0);
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		water.values[i] = heights.values[i] < landFrom ? 1 : 0;
+	}
+	const auto distance = climate::DistanceToWater(water);
+	const auto rings = StepRings(water);
+	size_t lowered = 0;
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		if (water.values[i] != 0 || rings.values[i] == 0)
+		{
+			continue;
+		}
+		// The same step as the shore shelf gives at this distance from the water
+		const float step = ShoreStepAt(distance.values[i]);
+		if (heights.values[i] > step)
+		{
+			heights.values[i] = step;
+			++lowered;
+		}
+	}
+	return lowered;
 }
 
 namespace

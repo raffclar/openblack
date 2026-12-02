@@ -1103,11 +1103,11 @@ TEST(LandgenTerrain, TheStripEdgeFollowsTheSpreadOfTheLandsOfTheStory)
 	// All the coast has the steps of the first three rings, and no strip goes farther than the last edge
 	EXPECT_EQ(terrain::StripEdgeAt(edges, 1.0f), edges.front().distance);
 	EXPECT_EQ(terrain::StripEdgeAt(edges, 0.0f), edges.back().distance);
-	// On 61.8% of the coast the strip goes four corners from the water or farther
-	EXPECT_NEAR(terrain::StripEdgeAt(edges, 0.618f), 4.0f, 1e-4f);
+	// Out of the first three rings, on 50.7% of the coast the strip goes four corners from the water or farther
+	EXPECT_NEAR(terrain::StripEdgeAt(edges, 0.507f), 4.0f, 1e-4f);
 	// Between two edges the distance is along the line between them
-	const float part = (0.618f - 0.5f) / (0.618f - 0.331f);
-	EXPECT_NEAR(terrain::StripEdgeAt(edges, 0.5f), 4.123f + ((4.472f - 4.123f) * part), 1e-4f);
+	const float part = (0.507f - 0.4f) / (0.507f - 0.331f);
+	EXPECT_NEAR(terrain::StripEdgeAt(edges, 0.4f), 4.123f + ((4.472f - 4.123f) * part), 1e-4f);
 	// A smaller part of the coast has a strip that goes farther
 	float before = terrain::StripEdgeAt(edges, 1.0f);
 	for (int i = 99; i >= 0; --i)
@@ -1129,6 +1129,50 @@ TEST(LandgenTerrain, ShoreShelfKeepsTheDiagonalCornerOfTheThirdRingOnTheStrip)
 	EXPECT_NEAR(heights.At(12, 12), 4.0f, 1e-4f);
 	// The next corner along x is in ring 4 and farther than the edge, so the bank rises there
 	EXPECT_GT(heights.At(13, 12), 4.5f);
+}
+
+TEST(LandgenTerrain, ShoreShelfKeepsEachCornerOfTheFirstThreeRingsOnTheStrip)
+{
+	// The sea fills the square under x = 11 and z = 11, and one more corner of sea is at (17, 12)
+	auto heights = MakeGrid(30, [](int x, int z) { return (x < 11 && z < 11) || (x == 17 && z == 12) ? 0.0f : 100.0f; });
+	static_cast<void>(terrain::ShoreShelf(heights, nullptr, 1, OneCoast(false, false)));
+	// The nearest water of (13, 13) is the single corner, 4.12 corners away in ring 4. The square is 4.24 corners away,
+	// but in ring 3, so the corner is on the strip.
+	EXPECT_LE(heights.At(13, 13), 4.0f + 1e-4f);
+}
+
+TEST(LandgenTerrain, TheStepRingsHoldTheWaterAndTheSquareOfThreeCornersRoundIt)
+{
+	Grid<uint8_t> water(12, 0);
+	water.At(5, 5) = 1;
+	const auto rings = terrain::StepRings(water);
+	for (int x = 0; x < 12; ++x)
+	{
+		for (int z = 0; z < 12; ++z)
+		{
+			const bool inside = std::abs(x - 5) <= terrain::k_StepRings && std::abs(z - 5) <= terrain::k_StepRings;
+			EXPECT_EQ(rings.At(x, z), inside ? 1 : 0) << x << "," << z;
+		}
+	}
+}
+
+TEST(LandgenTerrain, KeepShoreStepsLowersTheFirstThreeRingsToTheSteps)
+{
+	// The water is at x 0 and 1, and all the land is at 50
+	auto heights = MakeGrid(20, [](int x, int) { return x < 2 ? 1.0f : 50.0f; });
+	const auto lowered = terrain::KeepShoreSteps(heights, 1.5f);
+	constexpr int k_Z = 10;
+	EXPECT_EQ(heights.At(1, k_Z), 1.0f);
+	EXPECT_NEAR(heights.At(2, k_Z), terrain::k_ShoreSteps.at(0), 1e-4f);
+	EXPECT_NEAR(heights.At(3, k_Z), terrain::k_ShoreSteps.at(1), 1e-4f);
+	EXPECT_NEAR(heights.At(4, k_Z), terrain::k_ShoreSteps.at(2), 1e-4f);
+	// The fourth ring and the ground behind it do not change
+	EXPECT_EQ(heights.At(5, k_Z), 50.0f);
+	EXPECT_EQ(lowered, static_cast<size_t>(3 * 20));
+	// Ground lower than the steps does not go up
+	auto low = MakeGrid(20, [](int x, int) { return x < 2 ? 1.0f : 1.6f; });
+	EXPECT_EQ(terrain::KeepShoreSteps(low, 1.5f), size_t {0});
+	EXPECT_EQ(low.At(3, k_Z), 1.6f);
 }
 
 TEST(LandgenTerrain, ShoreShelfEndsTheStripAtADifferentDistanceAlongTheCoast)

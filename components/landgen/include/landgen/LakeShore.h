@@ -17,6 +17,7 @@
 #include "landgen/Biomes.h"
 #include "landgen/Grid.h"
 #include "landgen/Lakes.h"
+#include "landgen/Terrain.h"
 
 /// The sand round the lakes above the sea. Each lake gets the same edge as the sea shore: wet sand on its bed and its
 /// shore, then a beach of the same width rule as the beaches of the sea. The rule measures each height from the level of
@@ -76,6 +77,15 @@ struct StepSettings
 	/// The water farther from the land is this far under the shore, in height units. On the eight vanilla lands, the
 	/// water two or more corners from the land is at altitude 0, two altitudes under the first shore step.
 	float floorBelow {2.0f};
+	/// The spread of the end of the flat strip round a lake. Out of the first terrain::k_StepRings rings, a corner is in
+	/// the steps when it is as near to the water as the edge of its part of the shore (see terrain::StripEdgeAt). On the
+	/// eight vanilla lands, the ground round the lakes has the spread of the sea coasts: 66% and 69% at altitude 4 or lower
+	/// four corners from the water, against 65% and 63% round the sea. With no edges, the steps end four corners from the
+	/// water.
+	std::span<const terrain::StripEdge> stripEdges {};
+	/// The seed and the waves across the map of the noise that puts each corner of a shore at its place in the spread
+	uint64_t seed {0};
+	float frequency {9.0f};
 };
 
 /// Gives each lake the shore steps of the sea, measured from the shore of the lake. The rule lowers the ground near the

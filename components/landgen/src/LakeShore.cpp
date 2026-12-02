@@ -16,6 +16,8 @@
 #include <deque>
 #include <limits>
 
+#include "landgen/Noise.h"
+#include "landgen/Stages.h"
 #include "landgen/Terrain.h"
 
 using namespace openblack::landgen;
@@ -302,23 +304,69 @@ std::vector<uint32_t> lakeshore::ShoreSteps(Grid<float>& heights, std::span<cons
 	};
 	mark(keep, k_Kept);
 	mark(stepped, k_StepsOnly);
+	// The flat strip ends at a different distance on each part of a shore, as round the sea. The noise of each corner
+	// gives its place in the spread: the corners of the shores with a higher noise have a wider strip.
+	const bool spread = !settings.stripEdges.empty();
+	const float farthestEdge = spread ? std::max(settings.stripEdges.back().distance, k_ShoreRings) : k_ShoreRings;
+	const auto reach = static_cast<int>(std::ceil(farthestEdge));
+	const float last = static_cast<float>(std::max(side - 1, 1));
+	const auto edgeSeed = StageSeed(settings.seed, Stage::ShoreEdges);
+	const auto waveAt = [&](int x, int z) {
+		return noise::Fractal(edgeSeed, static_cast<float>(x) / last * settings.frequency,
+		                      static_cast<float>(z) / last * settings.frequency, 2);
+	};
+	std::vector<LakeDistance> boxes;
+	boxes.reserve(lakes.size());
+	std::vector<float> shoreWaves;
 	for (const auto& lake : lakes)
 	{
+		boxes.push_back(lake.corners.empty() ? LakeDistance {} : DistanceOf(heights, lake, reach));
+		const auto& box = boxes.back();
+		for (int x = box.x0; spread && x < box.x0 + box.width; ++x)
+		{
+			for (int z = box.z0; z < box.z0 + box.depth; ++z)
+			{
+				if (box.RingAt(x, z) > terrain::k_StepRings && box.At(x, z) <= farthestEdge)
+				{
+					shoreWaves.push_back(waveAt(x, z));
+				}
+			}
+		}
+	}
+	std::ranges::sort(shoreWaves);
+	const auto edgeAt = [&](int x, int z) {
+		if (!spread)
+		{
+			return k_ShoreRings;
+		}
+		// With no shore to compare, the strip ends at the middle of the spread
+		float share = 0.5f;
+		if (!shoreWaves.empty())
+		{
+			const auto higher = shoreWaves.end() - std::ranges::upper_bound(shoreWaves, waveAt(x, z));
+			share = static_cast<float>(higher) / static_cast<float>(shoreWaves.size());
+		}
+		return terrain::StripEdgeAt(settings.stripEdges, share);
+	};
+	for (size_t number = 0; number < lakes.size(); ++number)
+	{
+		const auto& lake = lakes[number];
 		if (lake.corners.empty())
 		{
 			continue;
 		}
 		const float shore = lake.level + settings.freeboard;
-		const auto box = DistanceOf(heights, lake, static_cast<int>(k_ShoreRings));
+		const auto& box = boxes[number];
 		for (int x = box.x0; x < box.x0 + box.width; ++x)
 		{
 			for (int z = box.z0; z < box.z0 + box.depth; ++z)
 			{
 				// Round the lakes and the sea of the lands of the story, each corner of the first three rings is in the
-				// shore steps, also the diagonal corner three corners away. That corner gets the last step. The shore of a
-				// lake holds the corners in four corners of its water, so that the lake does not spill over.
+				// shore steps, also the diagonal corner three corners away. That corner gets the last step. Farther out,
+				// a corner is in the steps when it is as near to the water as the edge of its part of the shore. The
+				// shore of a lake holds the corners in four corners of its water, so that the lake does not spill over.
 				const float distance = box.At(x, z);
-				const bool inSteps = distance <= k_ShoreRings || box.RingAt(x, z) <= terrain::k_StepRings;
+				const bool inSteps = box.RingAt(x, z) <= terrain::k_StepRings || distance <= edgeAt(x, z);
 				if (!inSteps)
 				{
 					continue;
