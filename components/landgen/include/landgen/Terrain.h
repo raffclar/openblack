@@ -547,9 +547,11 @@ struct ShelfSettings
 /// steeply from the shore steps, also where the land behind is low, but not at the rivers. On a bank, the ground near
 /// the water goes down to the strip. The flat strip ends at a different distance on each part of the coast
 /// (stripEdges). The result is the width of the flat strip at each corner, in corners from the water. riverDistance can be
-/// null. When seaCliffs is not null, it gets 1 at each corner that a cliff lifts.
+/// null. When seaCliffs is not null, it gets 1 at each corner that a cliff lifts. A low corner with 1 in dry is land, not
+/// water: the shore makes no steps round it.
 [[nodiscard]] Grid<float> ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
-                                     const ShelfSettings& settings, Grid<uint8_t>* seaCliffs = nullptr);
+                                     const ShelfSettings& settings, Grid<uint8_t>* seaCliffs = nullptr,
+                                     std::span<const uint8_t> dry = {});
 
 /// Puts each piece of land with fewer than smallest corners under the sea, at the sea floor. A piece is the corners above
 /// the sea floor that join along the sides of the corners, so the low shore steps are a part of the land. Returns the
@@ -580,6 +582,9 @@ struct ClosedWaterChange
 /// water: the land along the way goes to the sea floor. Otherwise, each corner of the body goes to the first shore step
 /// and becomes dry land. On the lands of the story, the low ground behind a sea cliff holds almost no closed water.
 ClosedWaterChange OpenOrDryClosedWater(Grid<float>& heights, std::span<const uint8_t> mask, float landFrom, float seaFloor);
+
+/// Gives 1 at each corner of the bodies of water that OpenOrDryClosedWater makes dry land, with the same mask and landFrom
+[[nodiscard]] Grid<uint8_t> ClosedWaterToDry(const Grid<float>& heights, std::span<const uint8_t> mask, float landFrom);
 
 /// The largest difference of height to the next corner along an axis, at each corner
 [[nodiscard]] Grid<float> Slopes(const Grid<float>& heights);

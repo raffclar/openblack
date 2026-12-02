@@ -2382,16 +2382,6 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// The corners of the streams and the corners next to them. The face limit does not lift them, so that no cone round a
 	// summit lifts a corner of a bank above the bed of its stream.
 	const auto streamBanks = Mask(side, [&riverDistance](size_t i) { return riverDistance.values[i] <= k_StreamBankReach; });
-	Grid<uint8_t> seaCliffs(side, 0);
-	const auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs);
-	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
-	terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
-	// The sea cliffs and the banks of the shore can close the low ground behind them, and the terraces and the massifs
-	// leave hollows on the hills. A land of the story has zero to four basins as large as a lake, so the other basins fill.
-	// The ground behind a sea cliff of a land of the story holds almost no water, so no basin there holds a lake.
-	const auto seaCliffDistance = climate::DistanceToWater(seaCliffs);
-	const auto behindSeaCliffs =
-	    Mask(side, [&](size_t i) { return seaCliffDistance.values[i] <= settings.shelf.cliffBasinReach; });
 	// The sea can also stay in a low hollow that the shore closes off from the open sea. A low bar of the shore opens
 	// again, and the other hollows near a sea cliff become dry. A sea cliff is a cliff that the shore lifts, or a steep
 	// face that it does not lift: a slope of 40 degrees or more. On the lands of the story, a sea cliff is 6 corners or
@@ -2401,18 +2391,45 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	constexpr float k_SteepFaceSea = 6.0f;
 	// The rise over one corner of a slope of 40 degrees, as a constant so that the land is the same on every platform
 	constexpr float k_SteepRise = 0.83909963f * k_MetresPerCorner;
-	const auto waterNow = Mask(side, [&heights](size_t i) { return heights.values[i] < k_LandFrom; });
-	const auto waterDistance = climate::DistanceToWater(terrain::OpenSea(heights, k_LandFrom));
-	Grid<float> metres(side, 0.0f);
-	std::ranges::transform(heights.values, metres.values.begin(),
-	                       [&land](float height) { return land.heightCurve.MetresOf(height); });
-	const auto rises = terrain::Slopes(metres);
-	const auto faces = Mask(side, [&](size_t i) {
-		return waterNow.values[i] == 0 && waterDistance.values[i] <= k_SteepFaceSea &&
-		       (seaCliffs.values[i] != 0 || rises.values[i] >= k_SteepRise);
-	});
-	const auto faceDistance = climate::DistanceToWater(faces);
-	const auto nearFaces = Mask(side, [&](size_t i) { return faceDistance.values[i] <= settings.shelf.cliffBasinReach; });
+	const auto nearSeaFaces = [&](const Grid<uint8_t>& seaCliffs) {
+		const auto waterNow = Mask(side, [&heights](size_t i) { return heights.values[i] < k_LandFrom; });
+		const auto waterDistance = climate::DistanceToWater(terrain::OpenSea(heights, k_LandFrom));
+		Grid<float> metres(side, 0.0f);
+		std::ranges::transform(heights.values, metres.values.begin(),
+		                       [&land](float height) { return land.heightCurve.MetresOf(height); });
+		const auto rises = terrain::Slopes(metres);
+		const auto faces = Mask(side, [&](size_t i) {
+			return waterNow.values[i] == 0 && waterDistance.values[i] <= k_SteepFaceSea &&
+			       (seaCliffs.values[i] != 0 || rises.values[i] >= k_SteepRise);
+		});
+		const auto faceDistance = climate::DistanceToWater(faces);
+		return Mask(side, [&](size_t i) { return faceDistance.values[i] <= settings.shelf.cliffBasinReach; });
+	};
+	const Grid<float> beforeShore = heights;
+	Grid<uint8_t> seaCliffs(side, 0);
+	auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs);
+	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
+	terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
+	auto nearFaces = nearSeaFaces(seaCliffs);
+	// A hollow that becomes dry holds no water, so it has no shore. The shore steps and the flat strip are only along
+	// the water, as on the lands of the story: a low closed hollow there is a bowl with almost no flat ground. Thus the
+	// shore starts again, and this time the hollows that become dry are land.
+	const auto dryWater = terrain::ClosedWaterToDry(heights, nearFaces.values, k_LandFrom);
+	if (std::ranges::any_of(dryWater.values, [](uint8_t corner) { return corner != 0; }))
+	{
+		heights = beforeShore;
+		std::ranges::fill(seaCliffs.values, uint8_t {0});
+		shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, dryWater.values);
+		terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
+		terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
+		nearFaces = nearSeaFaces(seaCliffs);
+	}
+	// The sea cliffs and the banks of the shore can close the low ground behind them, and the terraces and the massifs
+	// leave hollows on the hills. A land of the story has zero to four basins as large as a lake, so the other basins fill.
+	// The ground behind a sea cliff of a land of the story holds almost no water, so no basin there holds a lake.
+	const auto seaCliffDistance = climate::DistanceToWater(seaCliffs);
+	const auto behindSeaCliffs =
+	    Mask(side, [&](size_t i) { return seaCliffDistance.values[i] <= settings.shelf.cliffBasinReach; });
 	static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor));
 	// A channel that opens closed water can cut a small piece of land off. The lands of the story have one to four
 	// islands, so these pieces also go under the sea.
