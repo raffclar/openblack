@@ -3445,6 +3445,42 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		tryArrangements(rankSearch(true).arrangements, true);
 		moveStarts();
 	}
+	// The fairness comes before the temple share. The search judges the fairness on the land before the later stages, and
+	// the finished land of the kept band can be out of the ranges. Then the generator also makes the land for the complete
+	// arrangements of each wider band in turn. A fairer land of a wider band replaces the kept land.
+	for (size_t band = kept.has_value() ? kept->templeBand + 1 : templeBands.size();
+	     band < templeBands.size() && kept.has_value() && keptStarts == playerCount && keptJoined && keptComplete &&
+	     keptOff > 0.0f;
+	     ++band)
+	{
+		std::optional<Ranked> wider;
+		for (const auto& step : searchSteps)
+		{
+			for (const bool withShare : {true, false})
+			{
+				if (step.band != band || wider.has_value() || (withShare && !templeBands.at(band).share.has_value()))
+				{
+					continue;
+				}
+				useStep(step);
+				shareRange = withShare ? templeBands.at(band).share : std::nullopt;
+				rankedAreas = rankBand();
+				auto found = rankSearch(false);
+				if (complete(found))
+				{
+					wider = std::move(found);
+				}
+			}
+		}
+		if (!wider.has_value())
+		{
+			continue;
+		}
+		land.templeBand = band;
+		fullSearch = false;
+		tryArrangements(wider->arrangements, false);
+		moveStarts();
+	}
 	if (!kept.has_value())
 	{
 		FlattenStartArea(heights, land.start, startSettings, riverCorners.values);
