@@ -450,10 +450,11 @@ struct HighLakeGround
 
 /// Finds the lakes above the sea in the height units that the game draws. A joined lake lowers the bed of the higher
 /// lake, and each lake gets the shore steps of the sea, so that a steep rim has a flat shore for the sand. No lake
-/// covers a circle of `dry`, and the ground in a circle of `flat` gets no shore step. Each changed corner of `units`
-/// gets whole units.
+/// covers a circle of `dry`, and the ground in a circle of `flat` gets no shore step. The ground in a circle of
+/// `stepped` gets the shore steps but does not go down behind them. Each changed corner of `units` gets whole units.
 HighLakeGround FormHighLakes(Grid<float>& units, const Settings& settings, std::span<const lakes::Keep> dry,
-                             std::span<const lakes::Keep> flat, std::span<const uint8_t> dryGround)
+                             std::span<const lakes::Keep> flat, std::span<const uint8_t> dryGround,
+                             std::span<const lakes::Keep> stepped = {})
 {
 	const auto whole = [](float value) { return std::clamp(std::floor(value + 0.5f), 0.0f, k_MostUnits); };
 	const auto before = units;
@@ -468,7 +469,7 @@ HighLakeGround FormHighLakes(Grid<float>& units, const Settings& settings, std::
 		}
 	}
 	const lakeshore::StepSettings steps {.freeboard = settings.highLakes.freeboard};
-	ground.steps = lakeshore::ShoreSteps(units, ground.lakes, flat, steps);
+	ground.steps = lakeshore::ShoreSteps(units, ground.lakes, flat, steps, stepped);
 	// The water next to the land is one step under the shore, and the water farther out is two steps under it, as the sea
 	const auto edges = lakeshore::EdgeTheBeds(units, ground.lakes, steps);
 	ground.steps.insert(ground.steps.end(), edges.begin(), edges.end());
@@ -589,14 +590,23 @@ float openblack::landgen::HeightOfShare(const Grid<float>& heights, float seaLev
 	return *nth;
 }
 
+std::optional<std::pair<float, float>> openblack::landgen::TempleAltitudesInBoth(const Grid<float>& heights,
+                                                                                 const HeightCurve& curve, float seaLevel,
+                                                                                 const TempleGround& temple)
+{
+	const float lowest =
+	    std::max(HeightOfShare(heights, seaLevel, temple.share.least), curve.AltitudeOf(temple.lowestMetres / k_MetresPerUnit));
+	const float highest =
+	    std::min(HeightOfShare(heights, seaLevel, temple.share.most), curve.AltitudeOf(temple.highestMetres / k_MetresPerUnit));
+	return lowest <= highest ? std::optional {std::pair {lowest, highest}} : std::nullopt;
+}
+
 std::pair<float, float> openblack::landgen::TempleAltitudes(const Grid<float>& heights, const HeightCurve& curve,
                                                             float seaLevel, const TempleGround& temple)
 {
-	const float leastShare = HeightOfShare(heights, seaLevel, temple.share.least);
-	const float mostShare = HeightOfShare(heights, seaLevel, temple.share.most);
-	const float lowest = std::max(leastShare, curve.AltitudeOf(temple.lowestMetres / k_MetresPerUnit));
-	const float highest = std::min(mostShare, curve.AltitudeOf(temple.highestMetres / k_MetresPerUnit));
-	return lowest <= highest ? std::pair {lowest, highest} : std::pair {leastShare, mostShare};
+	return TempleAltitudesInBoth(heights, curve, seaLevel, temple)
+	    .value_or(std::pair {HeightOfShare(heights, seaLevel, temple.share.least),
+	                         HeightOfShare(heights, seaLevel, temple.share.most)});
 }
 
 std::array<TempleBand, k_TempleBandCount> openblack::landgen::TempleBands(const Grid<float>& heights, const HeightCurve& curve,
@@ -626,13 +636,17 @@ std::array<TempleBand, k_TempleBandCount> openblack::landgen::TempleBands(const 
 		return std::pair {temple.nearestSeaMetres / k_MetresPerCorner, temple.farthestSeaMetres / k_MetresPerCorner};
 	};
 	const auto allDry = std::pair {std::nextafter(seaLevel, k_TopAltitude), k_TopAltitude};
-	return {
-	    TempleBand {.altitudes = TempleAltitudes(heights, curve, seaLevel, first), .sea = seaOf(first), .share = first.share},
-	    TempleBand {.altitudes = TempleAltitudes(heights, curve, seaLevel, each), .sea = seaOf(each), .share = each.share},
-	    TempleBand {.altitudes = onePlayer ? allDry : TempleAltitudes(heights, curve, seaLevel, anyShare),
-	                .sea = seaOf(each),
-	                .share = std::nullopt},
-	    TempleBand {.altitudes = allDry, .sea = seaOf(each), .share = std::nullopt}};
+	// On a land for more than one player, a band whose share range has no altitude at the heights of the skirmish temples
+	// has no ground. Thus the search continues with the next band, which keeps these heights.
+	const auto noGround = std::pair {k_TopAltitude, seaLevel};
+	const auto altitudesOf = [&](const TempleGround& temple) {
+		return onePlayer ? TempleAltitudes(heights, curve, seaLevel, temple)
+		                 : TempleAltitudesInBoth(heights, curve, seaLevel, temple).value_or(noGround);
+	};
+	return {TempleBand {.altitudes = altitudesOf(first), .sea = seaOf(first), .share = first.share},
+	        TempleBand {.altitudes = altitudesOf(each), .sea = seaOf(each), .share = each.share},
+	        TempleBand {.altitudes = onePlayer ? allDry : altitudesOf(anyShare), .sea = seaOf(each), .share = std::nullopt},
+	        TempleBand {.altitudes = allDry, .sea = seaOf(each), .share = std::nullopt}};
 }
 
 namespace
@@ -1204,9 +1218,12 @@ struct FinishNoise
 };
 
 /// Makes the rest of the land on the flat start areas of `land`: the hill hollows, the towns, the lakes above the sea,
-/// the climate and the biomes, the paths and their beds, and what the landscape holds
-GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> heights, FinishNoise& cache,
-                         std::span<const players::Start> chosenTowns = {}, uint32_t fittingTowns = ~0u)
+/// the climate and the biomes, the paths and their beds, and what the landscape holds. After the paths, the stages do not
+/// change the towns or the paths. When `losesAfterPaths` gives true for the land at that time, FinishLand stops and gives
+/// no land.
+std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> heights, FinishNoise& cache,
+                                        std::span<const players::Start> chosenTowns = {}, uint32_t fittingTowns = ~0u,
+                                        const std::function<bool(const GeneratedLand&)>& losesAfterPaths = {})
 {
 	StageClock clock(land.times);
 	const auto& settings = shaped.settings;
@@ -1344,12 +1361,18 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	// ground of a town.
 	hydrology::KeepFalling(heights, land.rivers, flow, settings.rivers);
 
-	// The neutral towns stand on flat ground, as the towns of the story do, so the ground of each town becomes flat. The
-	// ground of a neutral town stays off the start areas and off the towns of the players.
+	// The neutral towns stand on flat ground, as the towns of the story do, so the ground of each town becomes flat. On a
+	// land for one player, the ground of a neutral town stays off the start area and off the town of the player. On a land
+	// for more than one player, a neutral town keeps the distances of the neutral towns of the skirmish lands from each
+	// temple and each player town.
+	const bool skirmishRoom = std::min(settings.players.count, players::k_MostPlayers) > 1;
 	std::vector<settlement::Area> startAreas;
-	for (const auto& start : starts)
+	if (!skirmishRoom)
 	{
-		startAreas.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
+		for (const auto& start : starts)
+		{
+			startAreas.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
+		}
 	}
 	// The top of the temple of each start and the step at its edge (see FlattenStartArea)
 	std::vector<lakes::Keep> templeTops;
@@ -1360,10 +1383,20 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		const auto place = settlement::TempleOfStart(std::floor(starts[player].x), std::floor(starts[player].z),
 		                                             playerSeeds[player], settings.settlement);
 		templeTops.push_back({.x = place.x, .z = place.z, .radius = temple.topRadius + 1.0f});
+		// The test of the area adds the blend radius of the town to the radius
+		if (skirmishRoom)
+		{
+			startAreas.push_back({.x = place.x,
+			                      .z = place.z,
+			                      .radius = (settings.sites.nearestTemple / k_MetresPerCorner) - settings.sites.blendRadius});
+		}
 	}
-	for (const auto& town : firstTowns)
+	if (!skirmishRoom)
 	{
-		startAreas.push_back({.x = town.x, .z = town.z, .radius = settings.sites.blendRadius});
+		for (const auto& town : firstTowns)
+		{
+			startAreas.push_back({.x = town.x, .z = town.z, .radius = settings.sites.blendRadius});
+		}
 	}
 	// The dry circles of the starts and of their towns
 	std::vector<lakes::Keep> startDry;
@@ -1606,12 +1639,13 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	{
 		pitKeep.values[i] = static_cast<uint8_t>(pitKeep.values[i] | streamBanks.values[i]);
 	}
-	// The flat ground of the starts and the towns gets no shore step. The ground where a town or a start blends into the
-	// land gets the shore steps, so that the ground near the water of a lake has the steps of the sea shore.
+	// The flat ground of the starts gets no shore step. The flat ground of a town gets the shore steps of a lake near it,
+	// as the towns of the story have the shore steps of the sea, but the rest of it keeps its height. The ground where a
+	// town or a start blends into the land gets the shore steps, so that the ground near the water of a lake has the steps
+	// of the sea shore.
 	std::vector<lakes::Keep> flatGround = startKeep;
-	flatGround.insert(flatGround.end(), keptGround.begin(), keptGround.end());
 	flatGround.insert(flatGround.end(), streamGround.begin(), streamGround.end());
-	const auto lakeGround = FormHighLakes(drawn, settings, dryGround, flatGround, behindSeaCliffs);
+	const auto lakeGround = FormHighLakes(drawn, settings, dryGround, flatGround, behindSeaCliffs, keptGround);
 	land.highLakes = lakeGround.lakes;
 	for (const auto corner : lakeGround.beds)
 	{
@@ -1838,6 +1872,10 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	land.paths = paths::Lay(pathGround, places, paths::ChainLinks(places), seed, settings.paths);
 	land.lanterns = paths::PlaceLanterns(land.paths, places, pathWater, pathClear, seed, settings.paths);
 	clock.Done("paths");
+	if (losesAfterPaths && losesAfterPaths(land))
+	{
+		return std::nullopt;
+	}
 
 	// The bed of each path, cut and filled into the land as a built road, with a bank on each side. The bed and the banks
 	// do not change the water, the rivers, the buildings, the fields or the temple, and do not cut a shore.
@@ -2413,6 +2451,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto faceDistance = climate::DistanceToWater(faces);
 	const auto nearFaces = Mask(side, [&](size_t i) { return faceDistance.values[i] <= settings.shelf.cliffBasinReach; });
 	static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor));
+	// A channel that opens closed water can cut a small piece of land off. The lands of the story have one to four
+	// islands, so these pieces also go under the sea.
+	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
+	terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
 	static_cast<void>(
 	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), behindSeaCliffs.values));
 	// The rivers, the slide and the shore can move the coast to the side of a stream. Such a stream ends in the water
@@ -2505,21 +2547,25 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto townFitsShort = townFitsFor(RulesOf({TownRule::Dry, TownRule::Smooth}));
 	startSettings.townPlaces = townPlaces;
 	// Each step of the search of the starts: a band of the temple, and the rule for the place of the town. The rule of the
-	// town gives way before the band of the temple becomes wider.
+	// town gives way before the band of the temple becomes wider. The temple share comes before the height of the town
+	// from its temple. Thus on each band, the search also tries the town with no rule before the band becomes wider.
 	struct SearchStep
 	{
 		size_t band;
 		const std::function<bool(players::Start, float)>* town;
 	};
-	const std::array<SearchStep, 9> searchSteps {{{.band = 0, .town = &townFits},
-	                                              {.band = 0, .town = &townFitsShort},
-	                                              {.band = 1, .town = &townFits},
-	                                              {.band = 1, .town = &townFitsShort},
-	                                              {.band = 2, .town = &townFits},
-	                                              {.band = 2, .town = &townFitsShort},
-	                                              {.band = 3, .town = &townFits},
-	                                              {.band = 3, .town = &townFitsShort},
-	                                              {.band = 3, .town = nullptr}}};
+	const std::array<SearchStep, 12> searchSteps {{{.band = 0, .town = &townFits},
+	                                               {.band = 0, .town = &townFitsShort},
+	                                               {.band = 0, .town = nullptr},
+	                                               {.band = 1, .town = &townFits},
+	                                               {.band = 1, .town = &townFitsShort},
+	                                               {.band = 1, .town = nullptr},
+	                                               {.band = 2, .town = &townFits},
+	                                               {.band = 2, .town = &townFitsShort},
+	                                               {.band = 2, .town = nullptr},
+	                                               {.band = 3, .town = &townFits},
+	                                               {.band = 3, .town = &townFitsShort},
+	                                               {.band = 3, .town = nullptr}}};
 	const auto useStep = [&](const SearchStep& step) {
 		useBand(templeBands.at(step.band));
 		startSettings.townFits = step.town;
@@ -2675,7 +2721,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	{
 		FlattenStartArea(heights, land.start, startSettings, riverCorners.values);
 		clock.Done("start area");
-		return FinishLand(shaped, std::move(land), std::move(heights), finishNoise);
+		return *FinishLand(shaped, std::move(land), std::move(heights), finishNoise);
 	}
 
 	// On a land for more than one player, the search puts whole arrangements of the starts. Player one can take each
@@ -2879,9 +2925,22 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			otherTries += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
 			return;
 		}
-		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights), finishNoise, towns, fitting);
 		// The generator keeps a try where the paths do not join the starts only when no other try is joined. The paths of
-		// the finished land decide, because the stages after the search can still cut a start off the land.
+		// the finished land decide, because the stages after the search can still cut a start off the land. The paths and
+		// the towns do not change after the stage of the paths. Thus a try with fewer joins or complete towns than the kept
+		// land cannot be better at the end, and the generator does not make the rest of its land.
+		const auto losesAfterPaths = [&](const GeneratedLand& partLand) {
+			return kept.has_value() && std::tuple {PathsJoinThePlayers(partLand), TownsAreComplete(partLand)} <
+			                               std::tuple {keptJoined, keptComplete};
+		};
+		auto finishedOrNot =
+		    FinishLand(shaped, std::move(tryLand), std::move(tryHeights), finishNoise, towns, fitting, losesAfterPaths);
+		if (!finishedOrNot.has_value())
+		{
+			otherTries += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
+			return;
+		}
+		auto finished = std::move(*finishedOrNot);
 		const bool isJoined = PathsJoinThePlayers(finished);
 		const bool isComplete = TownsAreComplete(finished);
 		const size_t neutral = finished.settlement.neutral.size();
@@ -3038,7 +3097,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	if (!kept.has_value())
 	{
 		FlattenStartArea(heights, land.start, startSettings, riverCorners.values);
-		return FinishLand(shaped, std::move(land), std::move(heights), finishNoise);
+		return *FinishLand(shaped, std::move(land), std::move(heights), finishNoise);
 	}
 	kept->times.push_back({.stage = "other start tries", .milliseconds = otherTries});
 	return std::move(*kept);

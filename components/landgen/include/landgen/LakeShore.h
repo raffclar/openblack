@@ -81,15 +81,20 @@ struct StepSettings
 /// Gives each lake the shore steps of the sea, measured from the shore of the lake. The rule lowers the ground near the
 /// water and does not lift it:
 /// - The first three corners from the water are at the height of the shore. The game draws them flush with the water.
-/// - The fourth corner is one altitude over the shore, as the first ground above the sea.
+/// - The fourth corner is one altitude over the shore, as the first ground above the sea. Each corner of the first three
+///   rings round the water (see terrain::k_StepRings) is in the steps, so the diagonal corner three corners away gets
+///   the fourth step.
 /// - Behind the steps, a corner goes down only when its face to a lower corner is steeper than the steepest face of the
 ///   settings. Round the lakes of the vanilla lands, the ground behind the fourth corner rises as the land does, often in a
 ///   steep wall.
 /// No corner of a lake changes, and no corner goes under the shore of a lake that is near it. Thus no lake spills over.
-/// The ground in the places to keep (for example the flat ground of the towns) does not change.
+/// The ground in the places to keep (for example the flat ground of a start) does not change. The ground in the places
+/// of `stepped` (for example the flat ground of the towns) gets the shore steps, but does not go down behind them. On
+/// the lands of the story, the ground in the shore steps has the steps, also next to a town.
 /// The result is the list of the corners that went down.
 [[nodiscard]] std::vector<uint32_t> ShoreSteps(Grid<float>& heights, std::span<const lakes::Lake> lakes,
-                                               std::span<const lakes::Keep> keep, const StepSettings& settings);
+                                               std::span<const lakes::Keep> keep, const StepSettings& settings,
+                                               std::span<const lakes::Keep> stepped = {});
 
 /// Gives the bed of each lake the edge of the sea bed. A corner of water (at or under the level of its lake) that
 /// touches a corner that is not water of that lake (one of its eight neighbours) goes up to edgeBelow under the shore,

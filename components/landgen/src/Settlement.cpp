@@ -1363,6 +1363,8 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 	size_t nextTenth = tenths.size();
 	const float nearest = settings.nearestTown / k_MetresPerCorner;
 	const float farthest = settings.farthestTown / k_MetresPerCorner;
+	const size_t playerTowns = firsts.size() > 1 ? firsts.size() : 0;
+	const float nearestPlayer = settings.nearestPlayerTown / k_MetresPerCorner;
 	while (placed.size() < towns && !candidates.empty())
 	{
 		// A place in the reach of a town of the land, and not too near any town
@@ -1374,10 +1376,18 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 		std::vector<float> closests(candidates.size());
 		for (size_t i = 0; i < candidates.size(); ++i)
 		{
+			// The towns of the players of a land for more than one player have the nearest distance of the skirmish lands.
+			// A place nearer to one of them is never usable.
 			float closest = std::numeric_limits<float>::max();
-			for (const auto& town : placed)
+			for (size_t town = 0; town < placed.size(); ++town)
 			{
-				closest = std::min(closest, Distance(candidates[i].x, candidates[i].z, town.x, town.z));
+				const float distance = Distance(candidates[i].x, candidates[i].z, placed[town].x, placed[town].z);
+				if (town < playerTowns && distance < nearestPlayer)
+				{
+					closest = -1.0f;
+					break;
+				}
+				closest = std::min(closest, town < playerTowns ? std::max(distance, nearest) : distance);
 			}
 			closests[i] = closest;
 			if (closest >= nearest && closest <= farthest)

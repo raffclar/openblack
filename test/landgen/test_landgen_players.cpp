@@ -1794,6 +1794,101 @@ TEST(LandgenPlayers, EachPlayerTownOfTheFullLandsForFourPlayersIsComplete)
 #endif
 }
 
+// Each temple of the skirmish lands stands 35.51 to 133.33 m high. On these full lands the share range of the skirmish
+// temples is higher than 133.33 m, or no arrangement at these heights holds a town that meets a town rule. Each temple
+// of these lands stays at the heights of the skirmish temples. The full lands take too long in a build with no
+// optimisation, so the test runs only in an optimised build.
+TEST(LandgenPlayers, TheTemplesOfHighFullLandsStayAtTheHeightsOfTheSkirmishTemples)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	const StartSettings start;
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 4> k_Lands {{{8, 2}, {35, 2}, {15, 3}, {18, 4}}};
+	std::vector<std::string> differences(k_Lands.size());
+	{
+		std::vector<std::jthread> threads;
+		for (size_t index = 0; index < k_Lands.size(); ++index)
+		{
+			threads.emplace_back([&, index] {
+				Settings settings;
+				settings.seed = k_Lands.at(index).first;
+				settings.players.count = k_Lands.at(index).second;
+				const auto land = Generate(settings);
+				for (size_t player = 0; player <= land.otherPlayers.size(); ++player)
+				{
+					const auto& plan = player == 0 ? land.settlement : land.otherPlayers[player - 1];
+					const auto x = static_cast<int>(std::lround(plan.citadelX / 10.0f));
+					const auto z = static_cast<int>(std::lround(plan.citadelZ / 10.0f));
+					const float metres = static_cast<float>(land.heightUnits.At(x, z)) * k_MetresPerUnit;
+					if (metres < start.skirmishTemple.lowestMetres || metres > start.skirmishTemple.highestMetres)
+					{
+						differences[index] += "player " + std::to_string(player + 1) + ": " + std::to_string(metres) + " m; ";
+					}
+				}
+			});
+		}
+	}
+	for (size_t index = 0; index < k_Lands.size(); ++index)
+	{
+		EXPECT_EQ(differences[index], "") << "seed " << k_Lands.at(index).first << ", players " << k_Lands.at(index).second;
+	}
+#endif
+}
+
+// Each temple of the skirmish lands has 64.0 to 97.8% of the dry land below it. On these full lands, no place round a
+// temple on the ground of the skirmish temples holds a town that meets a town rule. The temple share comes before the
+// height of the town from its temple. Thus the town takes a place with no rule, and each temple keeps the skirmish
+// share. The full lands take too long in a build with no optimisation, so the test runs only in an optimised build.
+TEST(LandgenPlayers, ATownWithNoRuleKeepsTheTemplesOnTheGroundOfTheSkirmishTemples)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	const StartSettings start;
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{7, 2}, {7, 3}}};
+	std::vector<std::string> differences(k_Lands.size());
+	{
+		std::vector<std::jthread> threads;
+		for (size_t index = 0; index < k_Lands.size(); ++index)
+		{
+			threads.emplace_back([&, index] {
+				Settings settings;
+				settings.seed = k_Lands.at(index).first;
+				settings.players.count = k_Lands.at(index).second;
+				const auto land = Generate(settings);
+				std::vector<float> dry;
+				for (size_t corner = 0; corner < land.cells.values.size(); ++corner)
+				{
+					const auto& cell = land.cells.values[corner];
+					if (cell.properties.hasWater == 0 && cell.altitude > 0)
+					{
+						dry.push_back(static_cast<float>(land.heightUnits.values[corner]));
+					}
+				}
+				for (size_t player = 0; player <= land.otherPlayers.size(); ++player)
+				{
+					const auto& plan = player == 0 ? land.settlement : land.otherPlayers[player - 1];
+					const auto x = static_cast<int>(std::lround(plan.citadelX / 10.0f));
+					const auto z = static_cast<int>(std::lround(plan.citadelZ / 10.0f));
+					const auto temple = static_cast<float>(land.heightUnits.At(x, z));
+					const auto below = std::ranges::count_if(dry, [temple](float units) { return units < temple; });
+					const float share = static_cast<float>(below) / static_cast<float>(dry.size());
+					if (share < start.skirmishTemple.share.least || share > start.skirmishTemple.share.most)
+					{
+						differences[index] += "player " + std::to_string(player + 1) + ": " + std::to_string(share) + "; ";
+					}
+				}
+			});
+		}
+	}
+	for (size_t index = 0; index < k_Lands.size(); ++index)
+	{
+		EXPECT_EQ(differences[index], "") << "seed " << k_Lands.at(index).first << ", players " << k_Lands.at(index).second;
+	}
+#endif
+}
+
 // Each land of the story and each skirmish land has neutral towns: 2 to 9 on the lands of the story, 6 on the land for
 // two players, 10, 19 and 22 on the lands for three players, and 7 and 9 on the lands for four players. A generated
 // land for 2-4 players asks for the count of neutral towns of a land for one player. Each full land for 2-4 players
@@ -1810,6 +1905,9 @@ TEST(LandgenPlayers, EachFullLandForTwoToFourPlayersHasNeutralTowns)
 	constexpr size_t k_Threads = 8;
 	std::vector<size_t> neutral(k_Lands);
 	std::vector<uint32_t> asked(k_Lands);
+	// The nearest neutral town of each land to a temple and to a player town, in metres
+	std::vector<float> toTemple(k_Lands, std::numeric_limits<float>::max());
+	std::vector<float> toPlayerTown(k_Lands, std::numeric_limits<float>::max());
 	std::atomic<size_t> next {0};
 	{
 		std::vector<std::jthread> threads;
@@ -1821,8 +1919,28 @@ TEST(LandgenPlayers, EachFullLandForTwoToFourPlayersHasNeutralTowns)
 					Settings settings;
 					settings.seed = 1 + (index % k_LastSeed);
 					settings.players.count = k_FirstPlayers + static_cast<uint32_t>(index / k_LastSeed);
-					neutral[index] = Generate(settings).settlement.neutral.size();
+					const auto land = Generate(settings);
+					neutral[index] = land.settlement.neutral.size();
 					asked[index] = settlement::NeutralTownCount(settings.seed, settings.sites);
+					std::vector<const settlement::Town*> playerTowns {&land.settlement.town};
+					std::vector<std::pair<float, float>> temples {{land.settlement.citadelX, land.settlement.citadelZ}};
+					for (const auto& other : land.otherPlayers)
+					{
+						playerTowns.push_back(&other.town);
+						temples.emplace_back(other.citadelX, other.citadelZ);
+					}
+					for (const auto& town : land.settlement.neutral)
+					{
+						for (const auto* player : playerTowns)
+						{
+							toPlayerTown[index] =
+							    std::min(toPlayerTown[index], std::hypot(town.x - player->x, town.z - player->z));
+						}
+						for (const auto& [x, z] : temples)
+						{
+							toTemple[index] = std::min(toTemple[index], std::hypot(town.x - x, town.z - z));
+						}
+					}
 				}
 			});
 		}
@@ -1832,6 +1950,14 @@ TEST(LandgenPlayers, EachFullLandForTwoToFourPlayersHasNeutralTowns)
 		const auto players = k_FirstPlayers + (index / k_LastSeed);
 		EXPECT_GT(neutral[index], 0u) << "seed " << 1 + (index % k_LastSeed) << ", " << players << " players";
 		EXPECT_LE(neutral[index], asked[index]) << "seed " << 1 + (index % k_LastSeed) << ", " << players << " players";
+		// Each neutral town keeps the nearest distances of the neutral towns of the skirmish lands. The places of the
+		// towns are on a grid of corners, so the distances can be a little less than the limits.
+		const settlement::SiteSettings sites;
+		constexpr float k_CornerMetres = 10.0f;
+		EXPECT_GE(toPlayerTown[index], sites.nearestPlayerTown - k_CornerMetres)
+		    << "seed " << 1 + (index % k_LastSeed) << ", " << players << " players";
+		EXPECT_GE(toTemple[index], sites.nearestTemple - k_CornerMetres)
+		    << "seed " << 1 + (index % k_LastSeed) << ", " << players << " players";
 	}
 #endif
 }
