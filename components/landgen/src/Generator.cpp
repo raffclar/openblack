@@ -2849,6 +2849,19 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	Ranked best {.arrangements = {}, .joined = false};
 	std::optional<players::ShareRange> bestShare;
 	size_t bestBand = land.templeBand;
+	// The step on the narrowest band with the fairest arrangement that has all the starts, with the towns on the part and
+	// in reach, when no arrangement of the step is complete: the ground of that step and these arrangements, fairest first
+	struct Narrow
+	{
+		StartSettings settings;
+		std::optional<players::ShareRange> share;
+		std::vector<players::Arrangement> arrangements;
+	};
+	// True when the arrangement a is farther inside the fairness ranges than b
+	const auto fairer = [](const players::Arrangement& a, const players::Arrangement& b) {
+		return std::tuple {-a.off, a.margin} > std::tuple {-b.off, b.margin};
+	};
+	std::optional<Narrow> narrow;
 	// Searches the starts on the ground of a band, with or without the test of the share of the temples. The generator
 	// keeps the result when it is better than the best arrangement.
 	const auto searchBand = [&](const SearchStep& step, bool withShare) {
@@ -2857,6 +2870,20 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		shareRange = withShare ? templeBands.at(step.band).share : std::nullopt;
 		rankedAreas = rankBand();
 		auto found = rankSearch(false);
+		if (step.band == 0 && !complete(found))
+		{
+			Narrow first {.settings = startSettings, .share = shareRange, .arrangements = {}};
+			std::ranges::copy_if(found.arrangements, std::back_inserter(first.arrangements),
+			                     [playerCount](const players::Arrangement& a) {
+				                     return a.starts.size() == playerCount && a.townsOffPart == 0 && a.inReach;
+			                     });
+			std::ranges::stable_sort(first.arrangements, fairer);
+			if (!first.arrangements.empty() &&
+			    (!narrow.has_value() || fairer(first.arrangements.front(), narrow->arrangements.front())))
+			{
+				narrow = std::move(first);
+			}
+		}
 		if (!found.arrangements.empty() && (best.arrangements.empty() || rank(found) > rank(best)))
 		{
 			best = std::move(found);
@@ -3098,7 +3125,52 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			      "start move", tryBegin);
 		}
 	};
-	tryArrangements(best.arrangements, false);
+	// The search judges the join and the fairness on the land before the later stages, and the finished land can differ.
+	// Its paths can join a start that the join test refused, and the moves of the starts can bring the fairness into the
+	// ranges. Thus, when the search kept a wider band, the generator first makes the land for the arrangements of the
+	// narrowest band that it kept, and then tries the moves. It keeps the narrowest band when that land is as good as the
+	// tries look for: all the starts, joined, complete towns, all the neutral towns and inside the ranges. Else it forgets
+	// these lands.
+	bool keptNarrow = false;
+	if (bestBand != 0 && narrow.has_value())
+	{
+		const auto wider = startSettings;
+		startSettings = narrow->settings;
+		shareRange = narrow->share;
+		land.templeBand = 0;
+		fullSearch = true;
+		tryArrangements(narrow->arrangements, false);
+		moveStarts();
+		keptNarrow = kept.has_value() && keptStarts == playerCount && keptJoined && keptComplete &&
+		             keptNeutral >= askedNeutral && keptOff == 0.0f;
+		if (keptNarrow)
+		{
+			bestBand = 0;
+		}
+		else
+		{
+			otherTries += kept.has_value() ? keptMilliseconds : 0.0;
+			kept.reset();
+			keptTowns.clear();
+			keptFitting = ~0u;
+			keptMilliseconds = 0.0;
+			keptStarts = 0;
+			keptJoined = false;
+			keptComplete = false;
+			keptNeutral = 0;
+			keptOff = 0.0f;
+			keptMargin = 0.0f;
+			tried.clear();
+			startSettings = wider;
+			shareRange = bestShare;
+			land.templeBand = bestBand;
+			fullSearch = false;
+		}
+	}
+	if (!keptNarrow)
+	{
+		tryArrangements(best.arrangements, false);
+	}
 	moveStarts();
 	// The search sees the parts of the land before the later stages, which can join a town to the part of player one.
 	// Thus, when no land has joined starts with complete towns, the generator also tries the arrangements with towns off
