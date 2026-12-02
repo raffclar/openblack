@@ -2763,28 +2763,48 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 			drawInstances(rootsPileMesh, placers, false, instance, 1, nullptr, nullptr, renderCtx.rootsPileInstanceBuffer);
 		}
 	};
-	// The state and the draw helpers that the parts below share
+	// The state and the draw helpers that the parts below share. The type names come first, so that a member name
+	// does not hide the variable of the same name in its own type.
+	using SubmitDescType = decltype(submitDesc);
+	using RenderCtxType = decltype(renderCtx);
+	using DrawingCreaturesType = decltype(drawingCreatures);
+	using FlatReflectionType = decltype(flatReflection);
+	using HeldReflectionType = decltype(heldReflection);
+	using DrawInstancesType = decltype(drawInstances);
+	using InSegmentType = decltype(inSegment);
+	using InSegmentsType = decltype(inSegments);
+	using MirroredWithHandType = decltype(mirroredWithHand);
+	using InstanceSeenType = decltype(instanceSeen);
+	using DrawPlacedType = decltype(drawPlaced);
+	using DrawPartialBuildType = decltype(drawPartialBuild);
+	using DrawAnimalType = decltype(drawAnimal);
+	using DrawVillagerType = decltype(drawVillager);
+	using DrawPosedStillType = decltype(drawPosedStill);
+	using DrawDrawnPosedStillsType = decltype(drawDrawnPosedStills);
+	using DrawHeldType = decltype(drawHeld);
+	using DrawRootsPilesType = decltype(drawRootsPiles);
+	using HandReflectedType = decltype(handReflected);
 	struct EntityDraws
 	{
-		decltype(submitDesc)& submitDesc;
-		decltype(renderCtx)& renderCtx;
-		decltype(drawingCreatures)& drawingCreatures;
-		decltype(flatReflection)& flatReflection;
-		decltype(heldReflection)& heldReflection;
-		decltype(drawInstances)& drawInstances;
-		decltype(inSegment)& inSegment;
-		decltype(inSegments)& inSegments;
-		decltype(mirroredWithHand)& mirroredWithHand;
-		decltype(instanceSeen)& instanceSeen;
-		decltype(drawPlaced)& drawPlaced;
-		decltype(drawPartialBuild)& drawPartialBuild;
-		decltype(drawAnimal)& drawAnimal;
-		decltype(drawVillager)& drawVillager;
-		decltype(drawPosedStill)& drawPosedStill;
-		decltype(drawDrawnPosedStills)& drawDrawnPosedStills;
-		decltype(drawHeld)& drawHeld;
-		decltype(drawRootsPiles)& drawRootsPiles;
-		decltype(handReflected)& handReflected;
+		SubmitDescType& submitDesc;
+		RenderCtxType& renderCtx;
+		DrawingCreaturesType& drawingCreatures;
+		FlatReflectionType& flatReflection;
+		HeldReflectionType& heldReflection;
+		DrawInstancesType& drawInstances;
+		InSegmentType& inSegment;
+		InSegmentsType& inSegments;
+		MirroredWithHandType& mirroredWithHand;
+		InstanceSeenType& instanceSeen;
+		DrawPlacedType& drawPlaced;
+		DrawPartialBuildType& drawPartialBuild;
+		DrawAnimalType& drawAnimal;
+		DrawVillagerType& drawVillager;
+		DrawPosedStillType& drawPosedStill;
+		DrawDrawnPosedStillsType& drawDrawnPosedStills;
+		DrawHeldType& drawHeld;
+		DrawRootsPilesType& drawRootsPiles;
+		HandReflectedType& handReflected;
 	};
 	EntityDraws draws {
 	    .submitDesc = submitDesc,
