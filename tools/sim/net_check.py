@@ -3858,6 +3858,36 @@ def linux_server_command(command, linux_folder, image, out, game_path, name):
             "-p", f"127.0.0.1:{port}:{port}", image] + inner
 
 
+# A server build without the developer tools writes this line for each option of the tools that it ignores
+# (apps/openblack-server/main.cpp)
+NO_DEVELOPER_TOOLS_TEXT = "This build has no developer tools"
+
+
+def linux_server_tools_probe(linux_folder, image):
+    """The command that asks the Linux game server of linux_folder for its version with a developer option (--seed). A
+    server with the developer tools takes the option; a shipping server says that it ignores it."""
+    return ["docker", "run", "--rm", "--pull=never", "-v", f"{os.path.abspath(linux_folder)}:/srv:ro", image,
+            "/srv/openblack-server", "--seed", "1", "--version"]
+
+
+def developer_tools_of_probe(returncode, output):
+    """True when the output of linux_server_tools_probe shows a server with the developer tools, False for a shipping
+    server, and None when the server did not answer (no docker, no image, or no server in the folder)"""
+    if returncode != 0 or "openblack-server" not in output:
+        return None
+    return NO_DEVELOPER_TOOLS_TEXT not in output
+
+
+def linux_server_has_developer_tools(linux_folder, image):
+    """Starts the probe of the Linux game server once and gives the result of developer_tools_of_probe"""
+    try:
+        result = subprocess.run(linux_server_tools_probe(linux_folder, image), capture_output=True, text=True,
+                                timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return developer_tools_of_probe(result.returncode, result.stdout + result.stderr)
+
+
 class ContainerProcess:
     """A program in a container: it stops as a program of this computer does, and its container goes too"""
 
@@ -4679,7 +4709,16 @@ def main():
     desktop_clients = options.clients + options.observers
     if options.part_second_at is not None and not 1 <= options.part_client <= desktop_clients:
         parser.error(f"--part-client takes a client from 1 to {desktop_clients}")
-    client_inputs = ([options.input, options.input2, options.input3, options.input4] + [None] * 8)[:max(desktop_clients, 4)]
+    if options.server_linux and options.editor_desync:
+        # A shipping server ignores --skip-opening, --seed and --gods-need-no-temple: the room parts at turn 10
+        tools = linux_server_has_developer_tools(options.server_linux, options.server_image)
+        if tools is None:
+            parser.error(f"--server-linux: the server of {options.server_linux} did not give its version in a "
+                         f"container of {options.server_image}")
+        if not tools:
+            parser.error("--editor-desync needs a Linux server with the developer tools: the server of "
+                         f"{options.server_linux} is a shipping build. Build it with OPENBLACK_DEVELOPER_TOOLS=ON")
+    client_inputs =([options.input, options.input2, options.input3, options.input4] + [None] * 8)[:max(desktop_clients, 4)]
     client_cameras = ([options.camera1, options.camera2, options.camera3, options.camera4] + [None] * 8)[:max(desktop_clients, 4)]
     if (any(client_cameras) or options.hold_creature) and not os.path.isfile(INSPECTOR_ADAPTER):
         # A copy of tools/sim alone cannot move the cameras: the inputs would play at the start camera

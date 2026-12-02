@@ -62,6 +62,21 @@ class SwitchSafeCommandTest(unittest.TestCase):
         executable, _ = sim_paths.switch_safe_command(["no-such-program-ob", "--version"], os.getcwd())
         self.assertEqual(executable, "no-such-program-ob")
 
+    def test_the_folders_of_a_container_program_stay(self):
+        mount = "E:/runs/island-landgen-1/server:/srv:ro"
+        _, arguments = sim_paths.switch_safe_command(
+            ["docker", "run", "-v", mount, f"--volume={mount}", "-w", "/out/server", "image", "/srv/openblack-server",
+             "--log-file", "/out/server/log.txt"], os.getcwd())
+        self.assertEqual(arguments[2:7], ["-v", mount, f"--volume={mount}", "-w", "/out/server"])
+        self.assertEqual(arguments[-2:], ["--log-file", "/out/server/log.txt"])
+
+    def test_the_folders_of_a_game_option_named_as_a_container_option_still_change(self):
+        with tempfile.TemporaryDirectory() as root:
+            run = os.path.join(root, "flow-land-1")
+            os.makedirs(run)
+            _, arguments = sim_paths.switch_safe_command(["openblack", "-v", run.replace("\\", "/") + "/a.txt"], run)
+            self.assertEqual(arguments[2], "a.txt")
+
     def test_arguments_that_are_not_paths_stay(self):
         _, arguments = sim_paths.switch_safe_command(["openblack", "-SKIRMISH", "--scenario", "a.b"], os.getcwd())
         self.assertEqual(arguments[1:], ["-SKIRMISH", "--scenario", "a.b"])
