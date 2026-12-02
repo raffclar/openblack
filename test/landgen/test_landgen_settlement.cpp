@@ -1356,17 +1356,47 @@ TEST(LandgenTowns, TheTownsOfAGeneratedLandKeepTheirRules)
 {
 	const auto land = Generate(SmallSettings(77));
 	const settlement::SiteSettings rules;
+	// The flat ground of a town keeps the shore steps of the sea and the banks of the rivers. One corner more than the
+	// shore steps, because the sea at the town stage can be one corner larger or smaller.
+	const int side = land.cells.side;
+	Grid<uint8_t> sea(side, 0);
+	Grid<uint8_t> water(side, 0);
+	for (size_t i = 0; i < water.values.size(); ++i)
+	{
+		sea.values[i] = static_cast<uint8_t>(land.cells.values[i].altitude <= 3 ? 1 : 0);
+		water.values[i] = sea.values[i];
+	}
+	for (const auto& river : land.rivers)
+	{
+		for (const auto corner : river.corners)
+		{
+			water.values[corner] = 1;
+		}
+	}
+	const auto toSea = climate::DistanceToWater(sea);
+	const auto toWater = climate::DistanceToWater(water);
+	const auto nearWater = static_cast<float>(terrain::k_ShoreSteps.size() + 1);
 	for (const auto& town : land.settlement.neutral)
 	{
 		EXPECT_GE(Distance(town.x, town.z, land.settlement.town.x, land.settlement.town.z), rules.nearestTown - 0.01f);
-		// The ground of the town is flat
+		// The ground of the town is flat. Near the sea, no corner is higher than the town, as on the lands of the story.
 		const auto cx = static_cast<int>(town.x / 10.0f);
 		const auto cz = static_cast<int>(town.z / 10.0f);
 		const auto centre = land.cells.At(cx, cz).altitude;
 		for (int d = -4; d <= 4; ++d)
 		{
-			EXPECT_NEAR(land.cells.At(cx + d, cz).altitude, centre, 1);
-			EXPECT_NEAR(land.cells.At(cx, cz + d).altitude, centre, 1);
+			for (const auto& [x, z] : {std::pair {cx + d, cz}, std::pair {cx, cz + d}})
+			{
+				const auto altitude = land.cells.At(x, z).altitude;
+				if (toWater.At(x, z) > nearWater)
+				{
+					EXPECT_NEAR(altitude, centre, 1) << "town " << cx << ", " << cz << " corner " << x << ", " << z;
+				}
+				else if (toSea.At(x, z) <= nearWater && toWater.At(x, z) == toSea.At(x, z))
+				{
+					EXPECT_LE(altitude, centre + 1) << "town " << cx << ", " << cz << " corner " << x << ", " << z;
+				}
+			}
 		}
 	}
 	// No tree grows on the ground of a town. Only the idol of a ring village stands at its middle.

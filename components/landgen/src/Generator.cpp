@@ -713,21 +713,24 @@ void FlattenCorners(const Grid<float>& heights, const StartArea& start, const St
 		}
 		const float distance = std::sqrt(squared);
 		float weight = noise::SmoothStep(settings.blendRadius, settings.flatRadius, distance);
+		const float old = heights.At(x, z);
 		// The ground in the shore steps does not change, also in the flat ground. Out of the flat ground, the blend rises
-		// behind the steps.
+		// behind the steps. A corner of the flat ground in the shore steps of the sea that is higher than the flat ground,
+		// such as the top of a sea cliff, comes down to the flat ground.
 		if (!settings.waterDistance.empty())
 		{
 			const float toWater = settings.waterDistance[heights.Index(x, z)];
+			const bool aboveSeaSteps =
+			    !settings.seaDistance.empty() && InShoreSteps(settings.seaDistance[heights.Index(x, z)]) && old > level;
 			if (distance > inner)
 			{
 				weight = std::min(weight, ShoreBlendWeight(toWater, settings));
 			}
-			else if (InShoreSteps(toWater))
+			else if (InShoreSteps(toWater) && !aboveSeaSteps)
 			{
 				weight = 0.0f;
 			}
 		}
-		const float old = heights.At(x, z);
 		float height = old + ((level - old) * weight);
 		if (hasTop)
 		{
@@ -1445,7 +1448,8 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	                       [](float toSea, float toRiver) { return std::min(toSea, toRiver); });
 	const StartSettings townGround {.flatRadius = settings.sites.flatRadius,
 	                                .blendRadius = settings.sites.blendRadius,
-	                                .waterDistance = townWaterDistance.values};
+	                                .waterDistance = townWaterDistance.values,
+	                                .seaDistance = townSea.values};
 	// The flat ground of each town, which the later stages keep. The town of a player becomes flat at the height of its
 	// own ground. The flat top of each start and the streams do not change. The top of each temple and the step at its
 	// edge also do not change, so that the flat ground of a town next to a temple does not join the edge to the top.
@@ -2832,11 +2836,21 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			bandOrder.push_back(band);
 		}
 	}
+	// The steps that the search did not use, because a step before them gave a complete arrangement
+	std::vector<std::pair<size_t, bool>> laterSteps;
 	for (const size_t band : bandOrder)
 	{
 		for (const bool withShare : {true, false})
 		{
-			if (!complete(best) && (!withShare || templeBands.at(searchSteps.at(band).band).share.has_value()))
+			if (withShare && !templeBands.at(searchSteps.at(band).band).share.has_value())
+			{
+				continue;
+			}
+			if (complete(best))
+			{
+				laterSteps.emplace_back(band, withShare);
+			}
+			else
 			{
 				searchBand(searchSteps.at(band), withShare);
 			}
@@ -2865,6 +2879,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	double otherTries = 0.0;
 	double keptMilliseconds = 0.0;
 	std::vector<std::vector<players::Start>> tried;
+	// The arrangements of the second search that are fairer than the arrangement of their try, but that the join test of
+	// the search refused
+	std::vector<std::pair<players::Arrangement, size_t>> fairerUnjoined;
 	const auto sameStarts = [](const std::vector<players::Start>& a, const std::vector<players::Start>& b) {
 		return std::ranges::equal(a, b,
 		                          [](const players::Start& p, const players::Start& q) { return p.x == q.x && p.z == q.z; });
@@ -2981,6 +2998,13 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			const bool refinedAll = !refined.empty() && refined.front().starts.size() >= arrangement.starts.size() &&
 			                        refined.front().townsOffPart <= arrangement.townsOffPart &&
 			                        (joined(refined.front()) || !joined(arrangement));
+			// The search sees the parts of the land before the later stages, so the join test of the search can be wrong. A
+			// second search that the join test refuses, but that is fairer, can be a later try.
+			if (!refinedAll && !refined.empty() && refined.front().starts.size() >= arrangement.starts.size() &&
+			    refined.front().townsOffPart <= arrangement.townsOffPart && refined.front().off < arrangement.off)
+			{
+				fairerUnjoined.emplace_back(refined.front(), land.templeBand);
+			}
 			const auto& starts = refinedAll ? refined.front().starts : arrangement.starts;
 			const auto& towns = refinedAll ? refined.front().towns : arrangement.towns;
 			const uint32_t fitting = refinedAll ? refined.front().fittingTowns : arrangement.fittingTowns;
@@ -3085,6 +3109,64 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		startSettings = keptSettings;
 		shareRange = keptShare;
 		land.templeBand = bestBand;
+	}
+	// The search stops at the first step that gives a complete arrangement, also when the arrangement is only just inside
+	// the ranges. The stages after the search can then move the fairness of each try out of the ranges. The skirmish
+	// lands are inside the ranges. Thus, when the kept land has all the starts, joined, with complete towns, but is out of
+	// the ranges, the generator also tries the complete arrangements of the later steps of the search, in the same order.
+	// It stops when a land is inside the ranges.
+	if (kept.has_value() && keptStarts == playerCount && keptJoined && keptComplete && keptOff > 0.0f)
+	{
+		const auto keptSettings = startSettings;
+		const auto keptShare = shareRange;
+		for (const auto& [step, withShare] : laterSteps)
+		{
+			if (keptOff == 0.0f)
+			{
+				break;
+			}
+			useStep(searchSteps.at(step));
+			shareRange = withShare ? templeBands.at(searchSteps.at(step).band).share : std::nullopt;
+			rankedAreas = rankBand();
+			const auto found = rankSearch(players::TownRoom::OnPart);
+			if (complete(found))
+			{
+				// Each try copies the land, so a kept try has the band of its starts
+				land.templeBand = searchSteps.at(step).band;
+				tryArrangements(found.arrangements, players::TownRoom::OnPart);
+				moveStarts();
+			}
+		}
+		startSettings = keptSettings;
+		shareRange = keptShare;
+		land.templeBand = bestBand;
+		// The paths of the finished land decide which starts they join. Thus the generator then also tries the fairer
+		// arrangements of the second search that the join test of the search refused, the fairest first. Each keeps the
+		// band of the try that found it.
+		std::ranges::stable_sort(fairerUnjoined, {}, [](const auto& pair) { return pair.first.off; });
+		for (const auto& [arrangement, band] : fairerUnjoined)
+		{
+			if (keptOff == 0.0f)
+			{
+				break;
+			}
+			if (std::ranges::any_of(tried, [&](const auto& other) { return sameStarts(arrangement.starts, other); }))
+			{
+				continue;
+			}
+			const auto tryBegin = std::chrono::steady_clock::now();
+			auto tryHeights = heights;
+			auto tryLand = land;
+			tryLand.templeBand = band;
+			StageClock tryClock(tryLand.times);
+			tryLand.start.x = arrangement.starts.front().x;
+			tryLand.start.z = arrangement.starts.front().z;
+			FlattenStartArea(tryHeights, tryLand.start, startSettings, riverCorners.values);
+			tried.push_back(arrangement.starts);
+			offer(arrangement.starts, arrangement.towns, arrangement.fittingTowns, std::move(tryLand), std::move(tryHeights),
+			      tryClock, "start second search", tryBegin);
+		}
+		moveStarts();
 	}
 	if (!kept.has_value())
 	{
