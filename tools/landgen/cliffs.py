@@ -16,6 +16,8 @@ GORGE_REACH = 8
 # A band is on the coast when this part of its corners is within 60 m of the sea
 COAST_PART = 0.3
 COAST_REACH = 60.0
+# The high ground starts at this height in metres
+HIGH_GROUND = 50.0
 
 
 def gorge_mask(heights, land, cliff):
@@ -94,6 +96,13 @@ def cliff_measures(heights, land, slope, sea, high):
         out["cliff_rise_p90_m"] = float(np.percentile(rises, 90))
         # The part of the cliff corners in the largest band. A high value shows one wall that joins all the cliffs.
         out["cliff_largest_band_pct"] = max(sizes) * 100.0 / count
+        # The same part for the cliff corners at 50 m or higher only. A high value shows that the cliffs of the high
+        # ground are one wall. A low value with a high cliff_largest_band_pct shows that low cliffs join the plateaus.
+        high_cliff = cliff & (heights >= HIGH_GROUND)
+        if high_cliff.any():
+            high_labels, high_count = ndimage.label(high_cliff)
+            high_sizes = ndimage.sum(high_cliff, high_labels, range(1, high_count + 1))
+            out["cliff_largest_band_above_50m_pct"] = float(np.max(high_sizes) * 100.0 / high_cliff.sum())
         total = sum(shares.values())
         for name, corners in shares.items():
             out[f"cliff_{name}_pct"] = corners * 100.0 / total
