@@ -284,6 +284,24 @@ class LinuxServerCommand(unittest.TestCase):
                 os.environ["SENTRY_DSN"] = saved
         self.assertIn(f"SENTRY_DSN={net_check.NO_REPORTS_DSN}", result)
 
+    def test_the_probe_asks_the_server_for_its_version_with_a_developer_option(self):
+        result = net_check.linux_server_tools_probe("E:/srv", "image:1")
+        inner = result[result.index("image:1") + 1:]
+        self.assertEqual(inner, ["/srv/openblack-server", "--seed", "1", "--version"])
+        self.assertIn(f"{os.path.abspath('E:/srv')}:/srv:ro", result)
+
+    def test_a_shipping_server_has_no_developer_tools(self):
+        output = ("This build has no developer tools: it ignores the option --seed\n"
+                  "openblack-server 0.1.0 (build id abc)\n")
+        self.assertIs(net_check.developer_tools_of_probe(0, output), False)
+
+    def test_a_server_with_the_developer_tools_takes_the_option(self):
+        self.assertIs(net_check.developer_tools_of_probe(0, "openblack-server 0.1.0 (build id abc)\n"), True)
+
+    def test_a_server_that_did_not_answer_is_not_known(self):
+        self.assertIsNone(net_check.developer_tools_of_probe(125, "Unable to find image 'image:1' locally\n"))
+        self.assertIsNone(net_check.developer_tools_of_probe(0, ""))
+
 
 def rejoin_server_lines(back_at=500, defeated=False):
     lines = ["The player of slot 1 lost the connection; the god waits"]

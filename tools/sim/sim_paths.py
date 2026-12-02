@@ -112,6 +112,18 @@ def _switch_safe_path(path, cwd):
     return next((form for form in forms if launch_switch_in(form) is None), None)
 
 
+# The programs that start the game in a container, and their options that take a folder of this computer. The game in
+# the container does not see the value of these options: it sees only the folder in the container.
+CONTAINER_PROGRAMS = ("docker",)
+CONTAINER_FOLDER_OPTIONS = ("-v", "--volume", "--mount", "-w", "--workdir")
+
+
+def _is_container_program(executable):
+    """True when the program starts the game in a container (docker)"""
+    name = os.path.splitext(os.path.basename(executable))[0].lower()
+    return name in CONTAINER_PROGRAMS
+
+
 def switch_safe_command(command, cwd):
     """The program and the arguments to start a game with, so that no path starts a switch of the original game.
 
@@ -130,7 +142,13 @@ def switch_safe_command(command, cwd):
     if not os.path.dirname(executable):
         executable = shutil.which(executable) or executable
     arguments = [os.path.basename(executable)]
-    for argument in command[1:]:
+    container = _is_container_program(executable)
+    for index, argument in enumerate(command[1:], start=1):
+        # The container program reads its folder options itself and gives the game only the paths in the container
+        if container and (command[index - 1] in CONTAINER_FOLDER_OPTIONS
+                          or argument.split("=", 1)[0] in CONTAINER_FOLDER_OPTIONS):
+            arguments.append(argument)
+            continue
         prefix, value = "", argument
         if argument.startswith("--") and "=" in argument:
             prefix, value = argument.split("=", 1)
