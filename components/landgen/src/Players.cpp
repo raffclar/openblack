@@ -163,9 +163,10 @@ struct TownChoice
 /// The town of a player at a start. The first place of the town of the player is `firstOffset` from the start. The
 /// town takes the first place, from that place round the places of Ground::townPlaces, that is in `fits` and for which
 /// `apart` is true. This is the order in which the plan of the start turns the town. Without the test of the ground,
-/// each place is in `fits`. When no place in `fits` obeys `apart`, the town takes the first place for which `apart` is
-/// true, and that place does not fit. Without the places, the town takes its first place when `apart` is true for it.
-/// The value is empty when no place obeys `apart`.
+/// each place is in `fits`, but the place that the town takes does not fit, because it passed no test. Then the
+/// finished land tries the rules of the town in turn, as for a town that did not pass the test. When no place in `fits`
+/// obeys `apart`, the town takes the first place for which `apart` is true, and that place does not fit. Without the
+/// places, the town takes its first place when `apart` is true for it. The value is empty when no place obeys `apart`.
 template <typename Apart>
 [[nodiscard]] std::optional<TownChoice> TownAt(const Ground& ground, Start start, uint32_t fits, Start firstOffset,
                                                const Apart& apart)
@@ -196,7 +197,7 @@ template <typename Apart>
 			const Start town {.x = start.x + places[index].x, .z = start.z + places[index].z};
 			if ((needed & (1u << index)) != 0 && apart(town))
 			{
-				return TownChoice {.place = town, .fits = (fits & (1u << index)) != 0};
+				return TownChoice {.place = town, .fits = HasTownRule(ground) && (fits & (1u << index)) != 0};
 			}
 		}
 	}

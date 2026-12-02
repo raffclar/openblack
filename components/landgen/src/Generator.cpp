@@ -2548,7 +2548,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	startSettings.townPlaces = townPlaces;
 	// Each step of the search of the starts: a band of the temple, and the rule for the place of the town. The rule of the
 	// town gives way before the band of the temple becomes wider. The temple share comes before the height of the town
-	// from its temple. Thus on each band, the search also tries the town with no rule before the band becomes wider.
+	// from its temple. Thus on each band, the search also tries the town with no rule before the band becomes wider. A town
+	// of that step passed no test, so the finished land tries the sets of rules of the town in turn for it. The first sets
+	// include the height of the town from its temple.
 	struct SearchStep
 	{
 		size_t band;
