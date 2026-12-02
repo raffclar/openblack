@@ -1689,9 +1689,14 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 			facesKept.push_back({.x = firstTowns[i].x, .z = firstTowns[i].z, .radius = settings.sites.flatRadius});
 		}
 	}
+	// A stream of the story does not climb. The limit can take a corner of a stream down when the ground next to it is
+	// lower, and then the stream climbs after that corner. Thus the corners of the streams also do not change.
+	auto facesKeptMask = CircleMask(side, facesKept);
+	std::ranges::transform(facesKeptMask.values, riverCorners.values, facesKeptMask.values.begin(),
+	                       [](uint8_t kept, uint8_t river) { return static_cast<uint8_t>(kept | river); });
 	const auto limitFaces = [&](Grid<float> from) {
 		cliffs::LimitFaces(from, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, faceFixed.values,
-		                   CircleMask(side, facesKept).values);
+		                   facesKeptMask.values);
 		return from;
 	};
 	auto limited = limitFaces(heights);
