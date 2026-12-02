@@ -2156,7 +2156,7 @@ WaterBodies FindWaterBodies(const Grid<float>& heights, std::span<const uint8_t>
 		{
 			const size_t here = open.back();
 			open.pop_back();
-			if (mask[here] != 0)
+			if (!mask.empty() && mask[here] != 0)
 			{
 				bodies.inMask[id] = 1;
 			}
@@ -2266,6 +2266,18 @@ Pass FindPass(const Grid<float>& heights, const WaterBodies& bodies, uint32_t id
 	return {};
 }
 } // namespace
+
+Grid<uint8_t> terrain::OpenSea(const Grid<float>& heights, float landFrom)
+{
+	const auto bodies = FindWaterBodies(heights, {}, landFrom);
+	Grid<uint8_t> open(heights.side, 0);
+	for (size_t i = 0; i < open.values.size(); ++i)
+	{
+		const auto id = bodies.body[i];
+		open.values[i] = id != 0 && bodies.atEdge[id] != 0 ? 1 : 0;
+	}
+	return open;
+}
 
 terrain::ClosedWaterChange terrain::OpenOrDryClosedWater(Grid<float>& heights, std::span<const uint8_t> mask, float landFrom,
                                                          float seaFloor)

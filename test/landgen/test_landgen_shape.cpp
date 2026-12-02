@@ -1716,6 +1716,32 @@ TEST(LandgenShore, AClosedWaterNearASeaCliffOpensOverALowBarOrBecomesDry)
 	EXPECT_EQ(heights.At(1, 1), 0.0f);
 }
 
+TEST(LandgenShore, TheOpenSeaIsTheWaterThatTouchesTheEdgeOfTheMap)
+{
+	// The open sea at x 0-3 with a bay at z 9-10 to x 6. A pond at x 10-12, z 3-5, and a pond that touches the bay only
+	// at a diagonal, at x 7-8, z 11-12.
+	auto heights = MakeGrid(16, [](int x, int z) {
+		if (x <= 3 || (x <= 6 && z >= 9 && z <= 10))
+		{
+			return 0.0f;
+		}
+		if ((x >= 10 && x <= 12 && z >= 3 && z <= 5) || (x >= 7 && x <= 8 && z >= 11 && z <= 12))
+		{
+			return 1.0f;
+		}
+		return 20.0f;
+	});
+	const auto open = terrain::OpenSea(heights, 1.5f);
+	EXPECT_EQ(open.At(0, 0), 1);
+	EXPECT_EQ(open.At(3, 15), 1);
+	EXPECT_EQ(open.At(6, 9), 1);
+	// The ponds and the land are not the open sea
+	EXPECT_EQ(open.At(11, 4), 0);
+	EXPECT_EQ(open.At(7, 11), 0);
+	EXPECT_EQ(open.At(9, 9), 0);
+	EXPECT_EQ(std::ranges::count(open.values, uint8_t {1}), (4 * 16) + (3 * 2));
+}
+
 TEST(LandgenTerrain, ACornerCacheMakesEachValueOneTime)
 {
 	CornerCache cache;

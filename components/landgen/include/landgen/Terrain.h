@@ -561,6 +561,10 @@ size_t SinkSmallIslands(Grid<float>& heights, int smallest, float seaFloor);
 /// step. All the other water goes to altitude 0. Thus the first corner of land is flat, as on the lands of the story.
 void EdgeTheSea(Grid<float>& heights, float seaFloor);
 
+/// Gives 1 at each corner of the open sea: the water that touches the edge of the map. The water joins along the sides of
+/// the corners, and a corner lower than landFrom is water. A pond or a lake inland is not the open sea.
+[[nodiscard]] Grid<uint8_t> OpenSea(const Grid<float>& heights, float landFrom);
+
 /// The corners that OpenOrDryClosedWater changes
 struct ClosedWaterChange
 {

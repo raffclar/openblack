@@ -2393,22 +2393,23 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto behindSeaCliffs =
 	    Mask(side, [&](size_t i) { return seaCliffDistance.values[i] <= settings.shelf.cliffBasinReach; });
 	// The sea can also stay in a low hollow that the shore closes off from the open sea. A low bar of the shore opens
-	// again, and the other hollows near a sea cliff become dry. Here a sea cliff is also a steep face near the sea that
-	// the shore does not lift: a slope of 40 degrees or more, 6 corners or nearer to the sea. A height of 1.5 or more
-	// rounds to altitude 2 or more, which is land.
+	// again, and the other hollows near a sea cliff become dry. A sea cliff is a cliff that the shore lifts, or a steep
+	// face that it does not lift: a slope of 40 degrees or more. On the lands of the story, a sea cliff is 6 corners or
+	// nearer to the open sea. A pond inland is not the sea, so the steep bank of a pond is not a sea cliff, and the pond
+	// does not change. A height of 1.5 or more rounds to altitude 2 or more, which is land.
 	constexpr float k_LandFrom = 1.5f;
 	constexpr float k_SteepFaceSea = 6.0f;
 	// The rise over one corner of a slope of 40 degrees, as a constant so that the land is the same on every platform
 	constexpr float k_SteepRise = 0.83909963f * k_MetresPerCorner;
 	const auto waterNow = Mask(side, [&heights](size_t i) { return heights.values[i] < k_LandFrom; });
-	const auto waterDistance = climate::DistanceToWater(waterNow);
+	const auto waterDistance = climate::DistanceToWater(terrain::OpenSea(heights, k_LandFrom));
 	Grid<float> metres(side, 0.0f);
 	std::ranges::transform(heights.values, metres.values.begin(),
 	                       [&land](float height) { return land.heightCurve.MetresOf(height); });
 	const auto rises = terrain::Slopes(metres);
 	const auto faces = Mask(side, [&](size_t i) {
-		return seaCliffs.values[i] != 0 ||
-		       (waterNow.values[i] == 0 && waterDistance.values[i] <= k_SteepFaceSea && rises.values[i] >= k_SteepRise);
+		return waterNow.values[i] == 0 && waterDistance.values[i] <= k_SteepFaceSea &&
+		       (seaCliffs.values[i] != 0 || rises.values[i] >= k_SteepRise);
 	});
 	const auto faceDistance = climate::DistanceToWater(faces);
 	const auto nearFaces = Mask(side, [&](size_t i) { return faceDistance.values[i] <= settings.shelf.cliffBasinReach; });
