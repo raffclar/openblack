@@ -1111,6 +1111,23 @@ static_assert(k_TownRuleSets.at(k_DryJoinedRules) == RulesOf({TownRule::Dry, Tow
 	return met;
 }
 
+/// The number of the part of `parts` with the most corners, or 0 when no corner is on a part. Of two parts with the
+/// same count, the part with the lower number wins.
+[[nodiscard]] uint32_t LargestPart(const Grid<uint32_t>& parts)
+{
+	std::vector<size_t> sizes;
+	for (const auto part : parts.values)
+	{
+		if (part >= sizes.size())
+		{
+			sizes.resize(static_cast<size_t>(part) + 1, 0);
+		}
+		++sizes[part];
+	}
+	return sizes.size() <= 1 ? 0U
+	                         : static_cast<uint32_t>(std::ranges::max_element(sizes.begin() + 1, sizes.end()) - sizes.begin());
+}
+
 /// The ground that can hold the town of each player, for settlement::TownOfStart: one grid for each set of rules of
 /// k_TownRuleSets, where only the places of the town round the start that meet all the rules of the set are 1
 std::vector<std::vector<Grid<uint8_t>>> PlayerTownGrounds(const Grid<float>& heights, const HeightCurve& curve,
@@ -1121,18 +1138,7 @@ std::vector<std::vector<Grid<uint8_t>>> PlayerTownGrounds(const Grid<float>& hei
 	const int side = heights.side;
 	const Grid<uint8_t> noRivers(side, 0);
 	const auto parts = paths::Parts({.heights = heights, .curve = curve, .water = sea, .rivers = noRivers}, settings.paths);
-	std::vector<size_t> sizes;
-	for (const auto part : parts.values)
-	{
-		if (part >= sizes.size())
-		{
-			sizes.resize(static_cast<size_t>(part) + 1, 0);
-		}
-		++sizes[part];
-	}
-	const auto largest = sizes.size() <= 1
-	                         ? 0U
-	                         : static_cast<uint32_t>(std::ranges::max_element(sizes.begin() + 1, sizes.end()) - sizes.begin());
+	const auto largest = LargestPart(parts);
 	std::vector<std::vector<Grid<uint8_t>>> grounds;
 	grounds.reserve(starts.size());
 	for (const auto& start : starts)
@@ -2705,8 +2711,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		    settings.players, static_cast<size_t>(mostTries) * k_ArrangementsForEachTry, room);
 	};
 	// True when each start and its town are on the part of the land of player one after the starts become flat and the
-	// cliff faces get their limit. The flat ground of a start on a high step can stand above a cliff all round, and then
-	// no path joins it to the land.
+	// cliff faces get their limit, and that part is the largest part of the land. The flat ground of a start on a high
+	// step can stand above a cliff all round, and then no path joins it to the land. On the lands of the story and of the
+	// skirmish, each temple and each town with five buildings or more is on the largest land. A start on a small part
+	// also leaves no room for the neutral towns, which go on the part of the towns of the players.
 	const auto joinedOn = [&](Grid<float> flatHeights, std::span<const players::Start> starts,
 	                          std::span<const players::Start> towns) {
 		cliffs::LimitFaces(flatHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values,
@@ -2721,6 +2729,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			return parts.Contains(cornerX, cornerZ) ? parts.At(cornerX, cornerZ) : 0;
 		};
 		const auto first = partAt(starts.front().x, starts.front().z);
+		if (first == 0 || first != LargestPart(parts))
+		{
+			return false;
+		}
 		// The town of a start takes its expected place first. When that place is off the part, the town of the finished
 		// land takes another place round the start that is far from the expected towns of the other players. Thus a town
 		// is on the part when one of these places is on it.
