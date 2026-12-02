@@ -1716,6 +1716,111 @@ TEST(LandgenShore, AClosedWaterNearASeaCliffOpensOverALowBarOrBecomesDry)
 	EXPECT_EQ(heights.At(1, 1), 0.0f);
 }
 
+TEST(LandgenShore, TheOpenSeaIsTheWaterThatTouchesTheEdgeOfTheMap)
+{
+	// The open sea at x 0-3 with a bay at z 9-10 to x 6. A pond at x 10-12, z 3-5, and a pond that touches the bay only
+	// at a diagonal, at x 7-8, z 11-12.
+	auto heights = MakeGrid(16, [](int x, int z) {
+		if (x <= 3 || (x <= 6 && z >= 9 && z <= 10))
+		{
+			return 0.0f;
+		}
+		if ((x >= 10 && x <= 12 && z >= 3 && z <= 5) || (x >= 7 && x <= 8 && z >= 11 && z <= 12))
+		{
+			return 1.0f;
+		}
+		return 20.0f;
+	});
+	const auto open = terrain::OpenSea(heights, 1.5f);
+	EXPECT_EQ(open.At(0, 0), 1);
+	EXPECT_EQ(open.At(3, 15), 1);
+	EXPECT_EQ(open.At(6, 9), 1);
+	// The ponds and the land are not the open sea
+	EXPECT_EQ(open.At(11, 4), 0);
+	EXPECT_EQ(open.At(7, 11), 0);
+	EXPECT_EQ(open.At(9, 9), 0);
+	EXPECT_EQ(std::ranges::count(open.values, uint8_t {1}), (4 * 16) + (3 * 2));
+}
+
+TEST(LandgenShore, OnlyTheClosedWaterThatBecomesDryIsInTheDryMask)
+{
+	// The same open sea, ponds and mask as in the test of the closed water near a sea cliff
+	const auto heights = MakeGrid(20, [](int x, int z) {
+		if (x <= 3)
+		{
+			return 0.0f;
+		}
+		if (x >= 8 && x <= 10 && ((z >= 3 && z <= 5) || (z >= 12 && z <= 14) || (z >= 17 && z <= 18)))
+		{
+			return 1.0f;
+		}
+		if (z >= 2 && z <= 6)
+		{
+			return 3.0f;
+		}
+		return 20.0f;
+	});
+	Grid<uint8_t> mask(20, 0);
+	mask.At(10, 5) = 1;
+	mask.At(10, 14) = 1;
+	mask.At(1, 1) = 1;
+	const auto dry = terrain::ClosedWaterToDry(heights, mask.values, 1.5f);
+	// Only the pond behind the high ground: the pond behind the low bar opens, the other pond is out of the mask
+	EXPECT_EQ(std::ranges::count(dry.values, uint8_t {1}), 9);
+	EXPECT_EQ(dry.At(9, 13), 1);
+	EXPECT_EQ(dry.At(9, 4), 0);
+	EXPECT_EQ(dry.At(9, 17), 0);
+	EXPECT_EQ(dry.At(1, 1), 0);
+	auto copy = heights;
+	terrain::OpenOrDryClosedWater(copy, mask.values, 1.5f, 1.0f);
+	for (size_t i = 0; i < dry.values.size(); ++i)
+	{
+		EXPECT_EQ(dry.values[i] != 0, heights.values[i] < 1.5f && copy.values[i] == terrain::k_ShoreSteps.front()) << i;
+	}
+}
+
+TEST(LandgenShore, TheShoreMakesNoStepsRoundAHollowThatBecomesDry)
+{
+	// The sea at x 0 and 1, land at 100, and a low hollow at x 30-32, z 19-21
+	const auto hollow = [](int x, int z) { return x >= 30 && x <= 32 && z >= 19 && z <= 21; };
+	const auto ground = MakeGrid(40, [&](int x, int z) {
+		if (x < 2)
+		{
+			return 0.0f;
+		}
+		return hollow(x, z) ? 2.5f : 100.0f;
+	});
+	// With no dry mask the hollow is sea: it goes to the sea floor, and the shore steps and the bank go round it
+	auto wet = ground;
+	static_cast<void>(terrain::ShoreShelf(wet, nullptr, 1, OneCoast(false, false)));
+	EXPECT_EQ(wet.At(31, 20), 1.0f);
+	EXPECT_NEAR(wet.At(33, 20), 2.0f, 1e-4f);
+	EXPECT_NEAR(wet.At(36, 20), 4.0f, 1e-4f);
+	// In the dry mask the hollow is land far from the water: it goes up to the last shore step, and the ground round it
+	// does not change
+	Grid<uint8_t> dry(40, 0);
+	for (int x = 0; x < 40; ++x)
+	{
+		for (int z = 0; z < 40; ++z)
+		{
+			dry.At(x, z) = hollow(x, z) ? 1 : 0;
+		}
+	}
+	auto drained = ground;
+	static_cast<void>(terrain::ShoreShelf(drained, nullptr, 1, OneCoast(false, false), nullptr, dry.values));
+	EXPECT_EQ(drained.At(31, 20), terrain::k_ShoreSteps.back());
+	EXPECT_EQ(drained.At(33, 20), 100.0f);
+	EXPECT_EQ(drained.At(36, 20), 100.0f);
+	// The shore of the sea does not change
+	for (int z = 0; z < 40; ++z)
+	{
+		for (int x = 0; x < 12; ++x)
+		{
+			EXPECT_EQ(drained.At(x, z), wet.At(x, z)) << x << "," << z;
+		}
+	}
+}
+
 TEST(LandgenTerrain, ACornerCacheMakesEachValueOneTime)
 {
 	CornerCache cache;

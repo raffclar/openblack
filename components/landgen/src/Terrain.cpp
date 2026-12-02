@@ -1924,7 +1924,7 @@ float terrain::StripEdgeAt(std::span<const StripEdge> edges, float share)
 }
 
 Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
-                                const ShelfSettings& settings, Grid<uint8_t>* seaCliffs)
+                                const ShelfSettings& settings, Grid<uint8_t>* seaCliffs, std::span<const uint8_t> dry)
 {
 	const int side = heights.side;
 	const float last = static_cast<float>(std::max(side - 1, 1));
@@ -1933,7 +1933,7 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 	Grid<uint8_t> sea(side, 0);
 	for (size_t i = 0; i < heights.values.size(); ++i)
 	{
-		sea.values[i] = heights.values[i] <= k_SeaLevel ? 1 : 0;
+		sea.values[i] = heights.values[i] <= k_SeaLevel && (dry.empty() || dry[i] == 0) ? 1 : 0;
 	}
 	const auto distance = climate::DistanceToWater(sea);
 	Grid<float> widths(side, stepCount);
@@ -1988,7 +1988,7 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 		{
 			const auto index = heights.Index(x, z);
 			auto& height = heights.values[index];
-			if (height <= k_SeaLevel)
+			if (sea.values[index] != 0)
 			{
 				height = std::min(height, settings.seaFloor);
 				continue;
@@ -2156,7 +2156,7 @@ WaterBodies FindWaterBodies(const Grid<float>& heights, std::span<const uint8_t>
 		{
 			const size_t here = open.back();
 			open.pop_back();
-			if (mask[here] != 0)
+			if (!mask.empty() && mask[here] != 0)
 			{
 				bodies.inMask[id] = 1;
 			}
@@ -2267,6 +2267,18 @@ Pass FindPass(const Grid<float>& heights, const WaterBodies& bodies, uint32_t id
 }
 } // namespace
 
+Grid<uint8_t> terrain::OpenSea(const Grid<float>& heights, float landFrom)
+{
+	const auto bodies = FindWaterBodies(heights, {}, landFrom);
+	Grid<uint8_t> open(heights.side, 0);
+	for (size_t i = 0; i < open.values.size(); ++i)
+	{
+		const auto id = bodies.body[i];
+		open.values[i] = id != 0 && bodies.atEdge[id] != 0 ? 1 : 0;
+	}
+	return open;
+}
+
 terrain::ClosedWaterChange terrain::OpenOrDryClosedWater(Grid<float>& heights, std::span<const uint8_t> mask, float landFrom,
                                                          float seaFloor)
 {
@@ -2299,6 +2311,22 @@ terrain::ClosedWaterChange terrain::OpenOrDryClosedWater(Grid<float>& heights, s
 		}
 	}
 	return change;
+}
+
+Grid<uint8_t> terrain::ClosedWaterToDry(const Grid<float>& heights, std::span<const uint8_t> mask, float landFrom)
+{
+	const auto bodies = FindWaterBodies(heights, mask, landFrom);
+	std::vector<uint8_t> dries(bodies.atEdge.size(), 0);
+	for (uint32_t id = 1; id < bodies.atEdge.size(); ++id)
+	{
+		dries[id] = bodies.atEdge[id] == 0 && bodies.inMask[id] != 0 &&
+		                    FindPass(heights, bodies, id, landFrom).height > k_ShoreSteps.back()
+		                ? 1
+		                : 0;
+	}
+	Grid<uint8_t> dry(heights.side, 0);
+	std::ranges::transform(bodies.body, dry.values.begin(), [&dries](uint32_t id) { return dries[id]; });
+	return dry;
 }
 
 Grid<float> terrain::Slopes(const Grid<float>& heights)
