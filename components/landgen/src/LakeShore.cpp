@@ -220,7 +220,8 @@ LakeDistance DistanceOf(const Grid<float>& heights, const lakes::Lake& lake, int
 			const int x = (static_cast<int>(corner) / side) - box.x0;
 			const int z = (static_cast<int>(corner) % side) - box.z0;
 			local(x, z) = 0.0f;
-			box.nearest[static_cast<size_t>((x * box.depth) + z)] = (x * box.depth) + z;
+			const int index = (x * box.depth) + z;
+			box.nearest[static_cast<size_t>(index)] = index;
 		}
 	}
 	// Two passes of a chamfer, as for the distance to the sea. Each corner also keeps the water corner that gives its
@@ -233,7 +234,9 @@ LakeDistance DistanceOf(const Grid<float>& heights, const lakes::Lake& lake, int
 		if (local(nx, nz) + step < local(x, z))
 		{
 			local(x, z) = local(nx, nz) + step;
-			box.nearest[static_cast<size_t>((x * box.depth) + z)] = box.nearest[static_cast<size_t>((nx * box.depth) + nz)];
+			const int index = (x * box.depth) + z;
+			const int from = (nx * box.depth) + nz;
+			box.nearest[static_cast<size_t>(index)] = box.nearest[static_cast<size_t>(from)];
 		}
 	};
 	for (int x = 0; x < box.width; ++x)
