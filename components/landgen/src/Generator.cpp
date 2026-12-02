@@ -143,13 +143,13 @@ Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 /// Joins the walk parts of the land with ramps (see paths::JoinWalkParts). The sea divides the land. The ground in the
 /// kept circles, the streams and their banks do not change. The part of each place joins whatever its size.
 void JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, std::span<const lakes::Keep> kept,
-                   const Grid<uint8_t>& streams, const Grid<uint8_t>& banks, std::span<const lakes::Keep> places,
+                   const Grid<uint8_t>& riverCorners, const Grid<uint8_t>& streamBanks, std::span<const lakes::Keep> places,
                    const paths::Settings& settings)
 {
 	const int side = heights.side;
 	const auto keptGround = CircleMask(side, kept);
-	const auto fixed =
-	    Mask(side, [&](size_t i) { return keptGround.values[i] != 0 || streams.values[i] != 0 || banks.values[i] != 0; });
+	const auto fixed = Mask(
+	    side, [&](size_t i) { return keptGround.values[i] != 0 || riverCorners.values[i] != 0 || streamBanks.values[i] != 0; });
 	const auto sea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
 	std::vector<paths::Place> joined;
 	joined.reserve(places.size());
