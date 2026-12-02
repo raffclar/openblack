@@ -2518,21 +2518,23 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto townFitsShort = townFitsFor(RulesOf({TownRule::Dry, TownRule::Smooth}));
 	startSettings.townPlaces = townPlaces;
 	// Each step of the search of the starts: a band of the temple, and the rule for the place of the town. The rule of the
-	// town gives way before the band of the temple becomes wider.
+	// town gives way before the band of the temple becomes wider. On band 2, the last band at the heights of the skirmish
+	// temples, the search also tries the town with no rule before the temple leaves these heights.
 	struct SearchStep
 	{
 		size_t band;
 		const std::function<bool(players::Start, float)>* town;
 	};
-	const std::array<SearchStep, 9> searchSteps {{{.band = 0, .town = &townFits},
-	                                              {.band = 0, .town = &townFitsShort},
-	                                              {.band = 1, .town = &townFits},
-	                                              {.band = 1, .town = &townFitsShort},
-	                                              {.band = 2, .town = &townFits},
-	                                              {.band = 2, .town = &townFitsShort},
-	                                              {.band = 3, .town = &townFits},
-	                                              {.band = 3, .town = &townFitsShort},
-	                                              {.band = 3, .town = nullptr}}};
+	const std::array<SearchStep, 10> searchSteps {{{.band = 0, .town = &townFits},
+	                                               {.band = 0, .town = &townFitsShort},
+	                                               {.band = 1, .town = &townFits},
+	                                               {.band = 1, .town = &townFitsShort},
+	                                               {.band = 2, .town = &townFits},
+	                                               {.band = 2, .town = &townFitsShort},
+	                                               {.band = 2, .town = nullptr},
+	                                               {.band = 3, .town = &townFits},
+	                                               {.band = 3, .town = &townFitsShort},
+	                                               {.band = 3, .town = nullptr}}};
 	const auto useStep = [&](const SearchStep& step) {
 		useBand(templeBands.at(step.band));
 		startSettings.townFits = step.town;
