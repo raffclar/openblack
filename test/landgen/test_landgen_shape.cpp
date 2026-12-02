@@ -1060,6 +1060,7 @@ terrain::ShelfSettings OneCoast(bool beach, bool cliff)
 	    .bankLow = 10.0f,
 	    .bankHigh = 10.0f,
 	    .stripEdges = k_FourCornerStrip,
+	    .beachFlatEdges = {},
 	    .cliffRise = 28.0f,
 	    .cliffTopLow = 60.0f,
 	    .cliffTopHigh = 60.0f,
@@ -1223,6 +1224,49 @@ TEST(LandgenTerrain, ShoreShelfMakesALongBeachWithDunesBehindIt)
 	// The dunes rise 4 for each corner
 	EXPECT_NEAR(heights.At(15, k_Z), 14.0f, 1e-4f);
 	EXPECT_EQ(widths.At(10, k_Z), 12.0f);
+}
+
+TEST(LandgenTerrain, TheFlatGroundOfABeachEndsInTheSpreadOfTheBeachesOfTheStory)
+{
+	const auto& edges = terrain::k_BeachFlatEdges;
+	// The flat ground of a beach goes past the third shore step on 90% of the beach coast, and never past 8 corners
+	EXPECT_EQ(terrain::StripEdgeAt(edges, 1.0f), edges.front().distance);
+	EXPECT_EQ(terrain::StripEdgeAt(edges, 0.0f), 8.0f);
+	EXPECT_NEAR(terrain::StripEdgeAt(edges, 0.5f), 4.472f + ((5.385f - 4.472f) * (0.668f - 0.5f) / (0.668f - 0.492f)), 1e-4f);
+	float before = terrain::StripEdgeAt(edges, 1.0f);
+	for (int i = 99; i >= 0; --i)
+	{
+		const float edge = terrain::StripEdgeAt(edges, static_cast<float>(i) / 100.0f);
+		EXPECT_GE(edge, before) << i;
+		before = edge;
+	}
+}
+
+TEST(LandgenTerrain, ShoreShelfEndsTheFlatGroundOfABeachBeforeItsWidthAndPutsDunesThere)
+{
+	// The flat ground of the beach always ends seven corners from the water. The sand continues to the width of 12.
+	constexpr std::array k_SevenCorners {
+	    terrain::StripEdge {.distance = 7.0f, .share = 1.0f},
+	    terrain::StripEdge {.distance = 7.0f, .share = 0.0f},
+	};
+	auto settings = OneCoast(true, false);
+	settings.beachFlatEdges = k_SevenCorners;
+	auto heights = MakeGrid(30, [](int x, int) { return x < 2 ? 0.0f : 100.0f; });
+	Grid<uint8_t> dunes(30, 0);
+	const auto widths = terrain::ShoreShelf(heights, nullptr, 1, settings, nullptr, {}, &dunes);
+	constexpr int k_Z = 20;
+	EXPECT_NEAR(heights.At(5, k_Z), 4.0f, 1e-4f);
+	// From the fourth step the beach rises to its back at 6, seven corners from the water
+	EXPECT_NEAR(heights.At(7, k_Z), 4.0f + (2.0f * 2.0f / 3.0f), 1e-4f);
+	EXPECT_NEAR(heights.At(8, k_Z), 6.0f, 1e-4f);
+	// Then the dunes rise 4 for each corner, also before the width of the beach
+	EXPECT_NEAR(heights.At(10, k_Z), 14.0f, 1e-4f);
+	EXPECT_EQ(widths.At(10, k_Z), 12.0f);
+	// The dunes are between the end of the flat ground and the width of the beach
+	EXPECT_EQ(dunes.At(8, k_Z), 0);
+	EXPECT_EQ(dunes.At(9, k_Z), 1);
+	EXPECT_EQ(dunes.At(13, k_Z), 1);
+	EXPECT_EQ(dunes.At(14, k_Z), 0);
 }
 
 TEST(LandgenTerrain, ShoreShelfLiftsACliffButNotAtARiver)

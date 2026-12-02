@@ -1283,6 +1283,8 @@ struct Shaped
 	Grid<uint8_t> faceFixed;
 	Grid<float> riverDistance;
 	Grid<float> shoreWidths;
+	/// The dunes of the beaches, which hold sand
+	Grid<uint8_t> shoreDunes;
 	/// The ground near the sea cliffs, which holds no lake
 	Grid<uint8_t> behindSeaCliffs;
 	hydrology::Lakes basins;
@@ -1335,6 +1337,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	                       [](uint8_t shore, uint8_t bank) { return static_cast<uint8_t>(shore | bank); });
 	const auto& riverDistance = shaped.riverDistance;
 	const auto& shoreWidths = shaped.shoreWidths;
+	const auto& shoreDunes = shaped.shoreDunes;
 	const auto& behindSeaCliffs = shaped.behindSeaCliffs.values;
 	const auto& basins = shaped.basins;
 	const auto& flow = shaped.flow;
@@ -1960,6 +1963,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 			    .beachWidth = beachWidths.values[index],
 			    .wet = wet,
 			    .blight = cache.blight.Get(index, [&] { return noise::Fractal(blightSeed, u * 6.0f, v * 6.0f, 3); }),
+			    .dune = shoreDunes.values[index] != 0,
 			};
 			biomes.At(x, z) = biomes::Classify(conditions, settings.thresholds);
 			conditions.wet = false;
@@ -2663,7 +2667,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	};
 	const Grid<float> beforeShore = heights;
 	Grid<uint8_t> seaCliffs(side, 0);
-	auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs);
+	Grid<uint8_t> shoreDunes(side, 0);
+	auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, {}, &shoreDunes);
 	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
 	terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
 	auto nearFaces = nearSeaFaces(seaCliffs);
@@ -2675,7 +2680,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	{
 		heights = beforeShore;
 		std::ranges::fill(seaCliffs.values, uint8_t {0});
-		shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, dryWater.values);
+		std::ranges::fill(shoreDunes.values, uint8_t {0});
+		shoreWidths =
+		    terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, dryWater.values, &shoreDunes);
 		terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
 		terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
 		nearFaces = nearSeaFaces(seaCliffs);
@@ -3011,6 +3018,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	                     .faceFixed = faceFixed,
 	                     .riverDistance = riverDistance,
 	                     .shoreWidths = shoreWidths,
+	                     .shoreDunes = shoreDunes,
 	                     .behindSeaCliffs = behindSeaCliffs,
 	                     .basins = std::move(basins),
 	                     .flow = flow};
