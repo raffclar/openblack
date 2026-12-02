@@ -19,10 +19,13 @@
 #include <numeric>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <utility>
 
+#include "landgen/Climate.h"
 #include "landgen/Random.h"
 #include "landgen/Stages.h"
+#include "landgen/Terrain.h"
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::streams;
@@ -31,6 +34,9 @@ using openblack::landgen::features::Tree;
 
 namespace
 {
+// The count of spreads of the stream pick: the source, the slope, the length, the winding and the distance from the
+// source to the water
+constexpr size_t k_Spreads = 5;
 constexpr float k_MetresPerCorner = 10.0f;
 /// The area of the land round one corner, in square kilometres
 constexpr float k_SquareKmPerCorner = k_MetresPerCorner * k_MetresPerCorner / 1.0e6f;
@@ -119,6 +125,17 @@ constexpr std::array<float, 7> k_Slopes {0.0f, 3.4f, 12.6f, 20.3f, 29.1f, 40.7f,
 /// The winding of the streams of the story at the same steps: the length of the line through the points, over the
 /// straight distance from the first point to the last
 constexpr std::array<float, 7> k_Windings {1.001f, 1.072f, 1.122f, 1.195f, 1.334f, 1.792f, 4.461f};
+/// The distances from the sources of the streams of the story to the nearest water in metres, at the same steps
+constexpr std::array<float, 7> k_SourceSeas {42.4f, 112.2f, 133.6f, 170.1f, 212.2f, 402.7f, 458.8f};
+/// The lowest and the highest median of one land of the story with streams, for the sources, the slopes, the lengths,
+/// the windings and the distances from the source to the water. These are the spreads of the pick, in the same order.
+constexpr std::array<std::array<float, 2>, 5> k_LandMedians {{
+    {28.81f, 49.58f},
+    {18.27f, 22.0f},
+    {91.65f, 219.46f},
+    {1.0789f, 1.2351f},
+    {141.6f, 236.1f},
+}};
 
 /// The number of corners of a stream, from a random number from 0 to below 1
 size_t StreamCorners(float unit, float metresPerCorner);
@@ -147,22 +164,21 @@ size_t StreamCorners(float unit, float metresPerCorner)
 	return static_cast<size_t>(std::floor((metres / metresPerCorner) + 0.5f)) + 1;
 }
 
-/// Whether a corner of a stream that stays is this many corners or less from a corner, along each axis
-bool NearStream(const Grid<uint8_t>& kept, uint32_t corner, int gap)
+/// Marks the corners that are this many corners or less from a corner, along each axis
+void MarkNear(Grid<uint8_t>& near, uint32_t corner, int gap)
 {
-	const int x = kept.XOf(corner);
-	const int z = kept.ZOf(corner);
+	const int x = near.XOf(corner);
+	const int z = near.ZOf(corner);
 	for (int dx = -gap; dx <= gap; ++dx)
 	{
 		for (int dz = -gap; dz <= gap; ++dz)
 		{
-			if (kept.Contains(x + dx, z + dz) && kept.At(x + dx, z + dz) != 0)
+			if (near.Contains(x + dx, z + dz))
 			{
-				return true;
+				near.At(x + dx, z + dz) = 1;
 			}
 		}
 	}
-	return false;
 }
 
 /// The place of a corner of a line in corners, without the move of the seed: the corner itself at the two ends, and
@@ -240,11 +256,16 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 	const float density = random.NextRange(settings.fewestPerKm2, settings.mostPerKm2);
 	const float area = static_cast<float>(landCorners) * k_SquareKmPerCorner;
 	const auto wanted = std::max(static_cast<size_t>(std::floor((area * density) + 0.5f)), settings.fewest);
+	// The fewest streams for the area of the land
+	const auto fewest =
+	    std::min(std::max(static_cast<size_t>(std::ceil(area * settings.fewestPerKm2)), settings.fewest), wanted);
 
 	// The places where a stream can start, each with the most corners of its stream:
 	// - a spring on a hill, at a point of a grid that the seed moves a little;
 	// - a corner of a river. A longer river starts lower down, so that the stream keeps the end of the river.
-	// Each place is as high as a spring or higher.
+	// A spring is between the lowest and the highest spring of the settings on the drawn heights. A stream on a river
+	// starts as high as the lowest spring or higher, and not higher than the highest source of the story. On a higher
+	// river, it starts at the first corner lower down that is not too high.
 	// Each stream has a length from the spread of the streams of the story.
 	struct Start
 	{
@@ -252,6 +273,10 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		size_t most;
 	};
 	std::vector<Start> starts;
+	// The height units of a corner that the game draws, in metres
+	const auto drawnMetres = [&](uint32_t corner) {
+		return curve.UnitsOf(std::max(heights.values[corner], 0.0f)) * k_MetresPerAltitude;
+	};
 	const auto step = std::max(settings.springSpacing, 1);
 	for (int gx = 0; gx < heights.side; gx += step)
 	{
@@ -260,11 +285,11 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			Random place(Hash(StageSeed(seed, Stage::StreamSprings), gx, gz));
 			const int x = std::min(gx + static_cast<int>(place.NextBelow(static_cast<uint32_t>(step))), heights.side - 1);
 			const int z = std::min(gz + static_cast<int>(place.NextBelow(static_cast<uint32_t>(step))), heights.side - 1);
-			const float metres = heights.At(x, z) * k_MetresPerAltitude;
+			const auto corner = static_cast<uint32_t>(heights.Index(x, z));
+			const float metres = drawnMetres(corner);
 			if (water.At(x, z) == 0 && metres >= settings.springLowest && metres <= settings.springHighest)
 			{
-				starts.push_back(
-				    {static_cast<uint32_t>(heights.Index(x, z)), StreamCorners(place.NextUnit(), settings.metresPerCorner)});
+				starts.push_back({corner, StreamCorners(place.NextUnit(), settings.metresPerCorner)});
 			}
 		}
 	}
@@ -274,10 +299,12 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		if (!river.corners.empty())
 		{
 			const auto skip = river.corners.size() > most ? river.corners.size() - most : 0;
-			const auto corner = river.corners[skip];
-			if (heights.values[corner] * k_MetresPerAltitude >= settings.springLowest)
+			const auto below =
+			    std::ranges::find_if(river.corners.begin() + static_cast<std::ptrdiff_t>(skip), river.corners.end(),
+			                         [&](uint32_t corner) { return drawnMetres(corner) <= k_Sources.back(); });
+			if (below != river.corners.end() && drawnMetres(*below) >= settings.springLowest)
 			{
-				starts.push_back({corner, most});
+				starts.push_back({*below, most});
 			}
 		}
 	}
@@ -312,134 +339,256 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		paths.push_back(std::move(path));
 	}
 
-	// The height units of a corner that the game draws, in metres
-	const auto drawnMetres = [&](uint32_t corner) {
-		return curve.UnitsOf(std::max(heights.values[corner], 0.0f)) * k_MetresPerAltitude;
-	};
+	// The distance from each corner to the nearest water of `heights`, in corners. The measure of the lands of the story
+	// takes the water from the drawn heights: a corner is water when its height rounds to the sea level or lower. Thus
+	// the low shore steps above the sea level are water too.
+	Grid<uint8_t> sea(heights.side, 0);
+	std::ranges::transform(heights.values, sea.values.begin(), [](float height) {
+		return static_cast<uint8_t>(std::floor(height + 0.5f) <= terrain::k_SeaLevel ? 1 : 0);
+	});
+	const auto seaDistance = climate::DistanceToWater(sea);
 
-	// The streams that stay. Each stream has a place in the spread of the sources, of the slopes, of the lengths and of
-	// the windings of the streams of the story. The places of the streams are evenly apart in each spread, and the seed mixes
-	// their order in each spread. Thus the streams of a land have the spreads of the streams of the story, and the median
-	// stream has the median place. The stream that stays is the one whose source, slope, length and winding are the
-	// nearest to its places. A path ends at its first corner on a stream that stays.
-	Random targets(StageSeed(seed, Stage::StreamTargets));
-	const auto evenPlaces = [&targets, wanted]() {
-		std::vector<float> places(wanted);
-		for (size_t i = 0; i < wanted; ++i)
-		{
-			places[i] = (static_cast<float>(i) + 0.5f) / static_cast<float>(wanted);
-		}
-		for (size_t i = wanted; i > 1; --i)
-		{
-			std::swap(places[i - 1], places[targets.NextBelow(static_cast<uint32_t>(i))]);
-		}
-		return places;
-	};
-	// The places in the spreads of the sources, the slopes, the lengths and the windings
-	std::array<std::vector<float>, 4> places {evenPlaces(), evenPlaces(), evenPlaces(), evenPlaces()};
+	// The streams that stay. Each stream has a place in the spread of the sources, of the slopes, of the lengths, of the
+	// windings and of the distances from the source to the water of the streams of the story. The places of the streams
+	// are evenly apart in each spread. Thus the streams of a land have the spreads of the streams of the story, and the
+	// median stream has the median place. The places nearest to the median come first, because the first streams have
+	// the most free starts. Thus the median of each spread of a land with few streams is near the median of the story. Of
+	// the two places at the same distance from the median, the seed picks the first in each spread. The stream that stays
+	// is the one whose values are the nearest to its places. A path ends at its first corner on a stream that stays.
 	const auto pointSeed = StageSeed(seed, Stage::StreamPoints);
-	Grid<uint8_t> keptCorners(water.side, 0);
-	std::vector<uint8_t> used(starts.size(), 0);
-	std::vector<hydrology::River> chosen;
 	const auto shortest = std::max(settings.shortest, size_t {2});
-	while (chosen.size() < wanted)
+	// The places of a path in the spreads, for the length that the path had when the pick last measured it. A path keeps
+	// its places until a stream that stays cuts it shorter.
+	struct Measured
 	{
-		const std::array<float, 4> wantedPlaces {places[0][chosen.size()], places[1][chosen.size()], places[2][chosen.size()],
-		                                         places[3][chosen.size()]};
-		size_t best = starts.size();
-		size_t bestLength = 0;
-		std::array<float, 4> bestPlaces {};
-		Distance bestDistance {.largest = std::numeric_limits<float>::max(), .sum = std::numeric_limits<float>::max()};
-		for (size_t index = 0; index < starts.size(); ++index)
+		size_t length;
+		bool climbs;
+		std::array<float, k_Spreads> places;
+	};
+	std::vector<Measured> measured(starts.size(), Measured {.length = 0, .climbs = false, .places = {}});
+	const auto measure = [&](const std::vector<uint32_t>& corners, size_t length) {
+		// The length of the line of the stream, as its points give it. The winding is the length of the line through the
+		// points after the move of the seed, over the straight distance from the first point to the last.
+		const std::span<const uint32_t> kept(corners.data(), length);
+		float metres = 0.0f;
+		float wound = 0.0f;
+		float lowest = drawnMetres(corners.front());
+		float rise = 0.0f;
+		auto movedFrom = StreamPoint(kept, 0, heights.side, pointSeed, settings.wander);
+		const auto first = movedFrom;
+		for (size_t i = 1; i < length; ++i)
 		{
-			if (used[index] != 0 || NearStream(keptCorners, starts[index].corner, settings.sourceGap))
-			{
-				continue;
-			}
-			const auto& corners = paths[index].corners;
-			const auto join = std::find_if(corners.begin() + 1, corners.end(),
-			                               [&keptCorners](uint32_t corner) { return keptCorners.values[corner] != 0; });
-			if (join == corners.end() && !paths[index].reaches)
-			{
-				continue;
-			}
-			const auto length = join == corners.end() ? corners.size() : static_cast<size_t>(join - corners.begin()) + 1;
-			if (length < shortest)
-			{
-				continue;
-			}
-			// The length of the line of the stream, as its points give it. The winding is the length of the line through
-			// the points after the move of the seed, over the straight distance from the first point to the last.
-			const std::span<const uint32_t> kept(corners.data(), length);
-			float metres = 0.0f;
-			float wound = 0.0f;
-			float lowest = drawnMetres(corners.front());
-			float rise = 0.0f;
-			auto movedFrom = StreamPoint(kept, 0, heights.side, pointSeed, settings.wander);
-			const auto first = movedFrom;
-			for (size_t i = 1; i < length; ++i)
-			{
-				const auto from = LinePoint(kept, i - 1, heights.side);
-				const auto to = LinePoint(kept, i, heights.side);
-				const float dx = to.x - from.x;
-				const float dz = to.z - from.z;
-				metres += std::sqrt((dx * dx) + (dz * dz)) * k_MetresPerCorner;
-				const auto movedTo = StreamPoint(kept, i, heights.side, pointSeed, settings.wander);
-				const float mx = movedTo.x - movedFrom.x;
-				const float mz = movedTo.z - movedFrom.z;
-				wound += std::sqrt((mx * mx) + (mz * mz));
-				movedFrom = movedTo;
-				const float ground = drawnMetres(corners[i]);
-				lowest = std::min(lowest, ground);
-				rise = std::max(rise, ground - lowest);
-			}
-			if (rise > settings.highestRise)
-			{
-				continue;
-			}
-			const float sx = movedFrom.x - first.x;
-			const float sz = movedFrom.z - first.z;
-			const float straight = std::sqrt((sx * sx) + (sz * sz));
-			const float winding = straight > 0.0f ? wound / straight : 1.0f;
-			const float source = drawnMetres(corners.front());
-			const float slope = (drawnMetres(corners.front()) - drawnMetres(corners[length - 1])) / metres * 100.0f;
-			const std::array<float, 4> own {PlaceInSpread(k_Sources, source), PlaceInSpread(k_Slopes, slope),
-			                                PlaceInSpread(k_StreamLengths, metres), PlaceInSpread(k_Windings, winding)};
-			std::array<float, 4> errors {};
-			std::ranges::transform(own, wantedPlaces, errors.begin(), [](float a, float b) { return std::abs(a - b); });
-			const Distance distance {.largest = std::ranges::max(errors),
-			                         .sum = std::accumulate(errors.begin(), errors.end(), 0.0f)};
-			if (distance < bestDistance)
-			{
-				best = index;
-				bestLength = length;
-				bestDistance = distance;
-				bestPlaces = own;
-			}
+			const auto from = LinePoint(kept, i - 1, heights.side);
+			const auto to = LinePoint(kept, i, heights.side);
+			const float dx = to.x - from.x;
+			const float dz = to.z - from.z;
+			metres += std::sqrt((dx * dx) + (dz * dz)) * k_MetresPerCorner;
+			const auto movedTo = StreamPoint(kept, i, heights.side, pointSeed, settings.wander);
+			const float mx = movedTo.x - movedFrom.x;
+			const float mz = movedTo.z - movedFrom.z;
+			wound += std::sqrt((mx * mx) + (mz * mz));
+			movedFrom = movedTo;
+			const float ground = drawnMetres(corners[i]);
+			lowest = std::min(lowest, ground);
+			rise = std::max(rise, ground - lowest);
 		}
-		if (best == starts.size())
+		Measured result {.length = length, .climbs = rise > settings.highestRise, .places = {}};
+		if (result.climbs)
 		{
-			break;
+			return result;
 		}
-		used[best] = 1;
-		// The stream takes the free place that is nearest to its own place in each spread. The place that the stream had
-		// goes back to the free places, and a later stream takes it. Thus the streams of a land fill all the places of
-		// each spread, also when the stream nearest to a place is far from it.
-		for (size_t spread = 0; spread < places.size(); ++spread)
+		const float sx = movedFrom.x - first.x;
+		const float sz = movedFrom.z - first.z;
+		const float straight = std::sqrt((sx * sx) + (sz * sz));
+		const float winding = straight > 0.0f ? wound / straight : 1.0f;
+		const float source = drawnMetres(corners.front());
+		const float slope = (drawnMetres(corners.front()) - drawnMetres(corners[length - 1])) / metres * 100.0f;
+		const float sourceSea = seaDistance.values[corners.front()] * k_MetresPerCorner;
+		result.places = {PlaceInSpread(k_Sources, source), PlaceInSpread(k_Slopes, slope),
+		                 PlaceInSpread(k_StreamLengths, metres), PlaceInSpread(k_Windings, winding),
+		                 PlaceInSpread(k_SourceSeas, sourceSea)};
+		return result;
+	};
+	// The pick of `count` streams
+	const auto pick = [&](size_t count) {
+		Random targets(StageSeed(seed, Stage::StreamTargets));
+		const auto evenPlaces = [&targets, count]() {
+			const auto place = [count](size_t i) { return (static_cast<float>(i) + 0.5f) / static_cast<float>(count); };
+			std::vector<float> places;
+			places.reserve(count);
+			const size_t pairs = count / 2;
+			if (count % 2 == 1)
+			{
+				places.push_back(place(pairs));
+			}
+			for (size_t pair = 0; pair < pairs; ++pair)
+			{
+				const size_t below = pairs - 1 - pair;
+				const size_t above = count - pairs + pair;
+				const bool belowFirst = targets.NextBelow(2) == 0;
+				places.push_back(place(belowFirst ? below : above));
+				places.push_back(place(belowFirst ? above : below));
+			}
+			return places;
+		};
+		// The places in the spreads of the sources, the slopes, the lengths, the windings and the distances to the water
+		std::array<std::vector<float>, k_Spreads> places {evenPlaces(), evenPlaces(), evenPlaces(), evenPlaces(), evenPlaces()};
+		Grid<uint8_t> keptCorners(water.side, 0);
+		// The corners that are near a stream that stays. No stream starts there.
+		Grid<uint8_t> nearKept(water.side, 0);
+		std::vector<uint8_t> used(starts.size(), 0);
+		std::vector<hydrology::River> chosen;
+		// The median of each spread of a land is in the range of the medians of the lands of the story. The middle place of
+		// the land, or each of the two middle places of an even count, takes a stream whose value is in that range. A place
+		// below the middle takes a stream whose value is not above the range, and a place above the middle takes a stream
+		// whose value is not below it. Then the median of the land is in the range when each place has a stream.
+		const auto placeOf = [count](size_t i) { return (static_cast<float>(i) + 0.5f) / static_cast<float>(count); };
+		const float lowMiddle = placeOf((count - 1) / 2);
+		const float highMiddle = placeOf(count / 2);
+		const std::array<std::span<const float, 7>, k_Spreads> spreads {k_Sources, k_Slopes, k_StreamLengths, k_Windings,
+		                                                                k_SourceSeas};
+		std::array<std::array<float, 2>, k_Spreads> medianPlaces {};
+		for (size_t spread = 0; spread < k_Spreads; ++spread)
 		{
-			const auto firstFree = places.at(spread).begin() + static_cast<std::ptrdiff_t>(chosen.size());
-			const float own = bestPlaces.at(spread);
-			std::iter_swap(firstFree, std::ranges::min_element(firstFree, places.at(spread).end(), {},
-			                                                   [own](float place) { return std::abs(place - own); }));
+			medianPlaces.at(spread) = {PlaceInSpread(spreads.at(spread), k_LandMedians.at(spread)[0]),
+			                           PlaceInSpread(spreads.at(spread), k_LandMedians.at(spread)[1])};
 		}
-		hydrology::River stream;
-		stream.corners.assign(paths[best].corners.begin(),
-		                      paths[best].corners.begin() + static_cast<std::ptrdiff_t>(bestLength));
-		for (const auto corner : stream.corners)
+		const auto keepsMedian = [&](size_t spread, float own, float place) {
+			const auto& range = medianPlaces.at(spread);
+			const bool notBelow = own >= range[0];
+			const bool notAbove = own <= range[1];
+			if (place < lowMiddle)
+			{
+				return notAbove;
+			}
+			if (place > highMiddle)
+			{
+				return notBelow;
+			}
+			return notBelow && notAbove;
+		};
+		// The free place of a spread that a stream takes: the free place nearest to the own place of the stream. With
+		// `keep`, only a place that keeps the median of the land in its range. The end of the places when no place fits.
+		const auto placeFor = [&](size_t spread, float own, bool keep) {
+			auto& spreadPlaces = places.at(spread);
+			auto nearest = spreadPlaces.end();
+			float nearestGap = std::numeric_limits<float>::max();
+			for (auto place = spreadPlaces.begin() + static_cast<std::ptrdiff_t>(chosen.size()); place != spreadPlaces.end();
+			     ++place)
+			{
+				const float gap = std::abs(*place - own);
+				if ((!keep || keepsMedian(spread, own, *place)) && gap < nearestGap)
+				{
+					nearest = place;
+					nearestGap = gap;
+				}
+			}
+			return nearest;
+		};
+		while (chosen.size() < count)
 		{
-			keptCorners.values[corner] = 1;
+			std::array<float, k_Spreads> wantedPlaces {};
+			std::ranges::transform(places, wantedPlaces.begin(),
+			                       [&chosen](const std::vector<float>& spread) { return spread[chosen.size()]; });
+			// The nearest stream of all, and the nearest stream that keeps the median of the land in each spread
+			struct Candidate
+			{
+				size_t index;
+				size_t length;
+				Distance distance;
+				std::array<float, k_Spreads> places;
+			};
+			const Candidate none {
+			    .index = starts.size(),
+			    .length = 0,
+			    .distance = {.largest = std::numeric_limits<float>::max(), .sum = std::numeric_limits<float>::max()},
+			    .places = {}};
+			Candidate nearest = none;
+			Candidate nearestKeeping = none;
+			for (size_t index = 0; index < starts.size(); ++index)
+			{
+				if (used[index] != 0 || nearKept.values[starts[index].corner] != 0)
+				{
+					continue;
+				}
+				const auto& corners = paths[index].corners;
+				const auto join = std::find_if(corners.begin() + 1, corners.end(),
+				                               [&keptCorners](uint32_t corner) { return keptCorners.values[corner] != 0; });
+				if (join == corners.end() && !paths[index].reaches)
+				{
+					continue;
+				}
+				const auto length = join == corners.end() ? corners.size() : static_cast<size_t>(join - corners.begin()) + 1;
+				if (length < shortest)
+				{
+					continue;
+				}
+				auto& own = measured[index];
+				if (own.length != length)
+				{
+					own = measure(corners, length);
+				}
+				if (own.climbs)
+				{
+					continue;
+				}
+				std::array<float, k_Spreads> errors {};
+				std::ranges::transform(own.places, wantedPlaces, errors.begin(),
+				                       [](float a, float b) { return std::abs(a - b); });
+				const Distance distance {.largest = std::ranges::max(errors),
+				                         .sum = std::accumulate(errors.begin(), errors.end(), 0.0f)};
+				const Candidate candidate {.index = index, .length = length, .distance = distance, .places = own.places};
+				if (distance < nearest.distance)
+				{
+					nearest = candidate;
+				}
+				if (distance < nearestKeeping.distance &&
+				    std::ranges::all_of(std::views::iota(size_t {0}, k_Spreads), [&](size_t spread) {
+					    return placeFor(spread, own.places.at(spread), true) != places.at(spread).end();
+				    }))
+				{
+					nearestKeeping = candidate;
+				}
+			}
+			// A stream that keeps the medians comes first. When no stream keeps them, the pick stops, and the pick starts
+			// again with fewer streams. A land with fewer streams than the fewest for its area takes the nearest stream
+			// of all.
+			const bool keep = nearestKeeping.index != starts.size();
+			const auto& taken = keep ? nearestKeeping : nearest;
+			if (taken.index == starts.size() || (!keep && chosen.size() >= fewest))
+			{
+				break;
+			}
+			const auto best = taken.index;
+			const auto bestLength = taken.length;
+			used[best] = 1;
+			// The stream takes the free place that is nearest to its own place in each spread, of the places that keep the
+			// medians. The place that the stream had goes back to the free places, and a later stream takes it. Thus the
+			// streams of a land fill all the places of each spread, also when the stream nearest to a place is far from it.
+			for (size_t spread = 0; spread < places.size(); ++spread)
+			{
+				const auto firstFree = places.at(spread).begin() + static_cast<std::ptrdiff_t>(chosen.size());
+				std::iter_swap(firstFree, placeFor(spread, taken.places.at(spread), keep));
+			}
+			hydrology::River stream;
+			stream.corners.assign(paths[best].corners.begin(),
+			                      paths[best].corners.begin() + static_cast<std::ptrdiff_t>(bestLength));
+			for (const auto corner : stream.corners)
+			{
+				keptCorners.values[corner] = 1;
+				MarkNear(nearKept, corner, settings.sourceGap);
+			}
+			chosen.push_back(std::move(stream));
 		}
-		chosen.push_back(std::move(stream));
+		return chosen;
+	};
+	// The land can have room for fewer streams than the seed wants. The places of the streams are then evenly apart
+	// for the streams that the land has room for, and the pick starts again with that number.
+	auto chosen = pick(wanted);
+	for (auto count = wanted; !chosen.empty() && chosen.size() < count;)
+	{
+		count = chosen.size();
+		chosen = pick(count);
 	}
 	for (auto& stream : chosen)
 	{
@@ -475,10 +624,18 @@ std::span<const float, 7> streams::SlopeSpread()
 	return k_Slopes;
 }
 
-void streams::StartAtHighest(std::vector<hydrology::River>& streams, const Grid<float>& heights)
+std::span<const float, 7> streams::SourceSeaSpread()
 {
-	for (auto& stream : streams)
+	return k_SourceSeas;
+}
+
+void streams::StartAtHighest(std::vector<hydrology::River>& streams, const Grid<float>& heights, uint64_t seed,
+                             const Settings& settings)
+{
+	const auto pointSeed = StageSeed(seed, Stage::StreamPoints);
+	for (size_t s = 0; s < streams.size(); ++s)
 	{
+		auto& stream = streams[s];
 		if (stream.corners.size() <= 2)
 		{
 			continue;
@@ -491,6 +648,25 @@ void streams::StartAtHighest(std::vector<hydrology::River>& streams, const Grid<
 		if (cut == 0)
 		{
 			continue;
+		}
+		// Another stream that joins a corner that this stream gives up keeps the rest of that course to the new source,
+		// so that it joins as before
+		const std::vector<uint32_t> course(stream.corners.begin(), highest + 1);
+		for (size_t t = 0; t < streams.size(); ++t)
+		{
+			auto& other = streams[t].corners;
+			if (t == s || other.empty())
+			{
+				continue;
+			}
+			const auto join = std::ranges::find(course.begin(), course.end() - 1, other.back());
+			if (join != course.end() - 1)
+			{
+				const auto rest = std::ranges::subrange(join + 1, course.end());
+				other.reserve(other.size() + rest.size());
+				std::ranges::copy(rest, std::back_inserter(other));
+				streams[t].points = PointsOf(streams[t], heights.side, pointSeed, settings.wander);
+			}
 		}
 		stream.corners.erase(stream.corners.begin(), highest);
 		if (stream.points.size() > static_cast<size_t>(cut))
@@ -588,6 +764,20 @@ void streams::EndAtWater(std::vector<hydrology::River>& streams, const Grid<floa
 			corners.push_back(*mouth);
 		}
 		streams[s].points = PointsOf(streams[s], heights.side, pointSeed, settings.wander);
+	}
+}
+
+void streams::KeepReaching(std::vector<hydrology::River>& streams, const Grid<uint8_t>& water)
+{
+	while (true)
+	{
+		const auto dry =
+		    std::ranges::find_if(streams, [&](const hydrology::River& stream) { return !Reaches(stream, streams, water); });
+		if (dry == streams.end())
+		{
+			break;
+		}
+		streams.erase(dry);
 	}
 }
 

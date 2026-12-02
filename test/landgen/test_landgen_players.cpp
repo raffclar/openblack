@@ -972,6 +972,42 @@ TEST(LandgenPlayers, TheSearchPutsWholeArrangementsOfTheStarts)
 	EXPECT_GT(margin({squares[0], starts[0], starts[1]}), 0.0f);
 }
 
+TEST(LandgenPlayers, TheFullSearchFindsTheCompleteArrangementThatTheShortSearchMisses)
+{
+	// Player one is on square A. Squares B, C and E have the same ground, so the cost decides. B is nearest to A from
+	// north to south, so it costs the least. A search that keeps one arrangement after each player keeps B for player two,
+	// and then finds no place for player three, because the town of B is too near to the towns of C and E. The full
+	// search tries each arrangement and finds C and E.
+	const SquareLand land({0, 0, 0});
+	const auto& squares = SquareLand::k_Squares;
+	const std::array firsts {squares[0]};
+	auto settings = WithPlayers(3);
+	settings.landShare.most = 1.0f;
+	settings.flatShare.most = 1.0f;
+	settings.beamWidth = 1;
+	settings.branchWidth = 1;
+	auto ground = land.Ground();
+	const auto shortSearch =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, settings, 3);
+	ASSERT_FALSE(shortSearch.empty());
+	EXPECT_LT(shortSearch.front().starts.size(), 3u);
+
+	ground.fullSearch = true;
+	const auto fullSearch =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, settings, 3);
+	ASSERT_FALSE(fullSearch.empty());
+	const auto& best = fullSearch.front();
+	ASSERT_EQ(best.starts.size(), 3u);
+	EXPECT_TRUE(best.inReach);
+	EXPECT_EQ(best.off, 0.0f);
+	EXPECT_EQ(best.townsOffPart, 0u);
+	const auto isAt = [](const players::Start& start, const players::Start& square) {
+		return start.x == square.x && start.z == square.z;
+	};
+	EXPECT_TRUE((isAt(best.starts[1], squares[2]) && isAt(best.starts[2], squares[3])) ||
+	            (isAt(best.starts[1], squares[3]) && isAt(best.starts[2], squares[2])));
+}
+
 TEST(LandgenPlayers, TheArrangementsToTryAreFarApart)
 {
 	const FakeLand land;
@@ -1051,7 +1087,9 @@ TEST(LandgenPlayers, NoTownOfAnArrangementStandsInTheWater)
 		}
 	}
 	const std::array<players::Start, 2> places {{{.x = 5.0f, .z = 0.0f}, {.x = -5.0f, .z = 0.0f}}};
-	const std::function<bool(players::Start, float)> noFit = [](players::Start, float) { return false; };
+	const std::function<bool(players::Start, players::Start, float)> noFit = [](players::Start, players::Start, float) {
+		return false;
+	};
 	auto ground = k_Ground;
 	ground.parts = &parts;
 	ground.townPlaces = places;
@@ -1065,6 +1103,89 @@ TEST(LandgenPlayers, NoTownOfAnArrangementStandsInTheWater)
 		for (const auto& town : arrangement.towns)
 		{
 			EXPECT_NE(parts.At(static_cast<int>(town.x), static_cast<int>(town.z)), 0u) << town.x << "," << town.z;
+		}
+	}
+}
+
+TEST(LandgenPlayers, ATownWithNoTestOfTheGroundDoesNotFit)
+{
+	// With the places of the town and no test of the ground, each town takes a place, but it passed no test. Thus the
+	// finished land tries the rules of the town for it. With a test that each place passes, each town fits.
+	const FakeLand land;
+	const std::array<players::Start, 2> places {{{.x = 5.0f, .z = 0.0f}, {.x = -5.0f, .z = 0.0f}}};
+	const std::function<bool(players::Start, players::Start, float)> allFit = [](players::Start, players::Start, float) {
+		return true;
+	};
+	const std::array firsts {players::Start {.x = 40.0f, .z = 128.0f}};
+	auto ground = k_Ground;
+	ground.townPlaces = places;
+	for (const auto* test : {static_cast<const std::function<bool(players::Start, players::Start, float)>*>(nullptr), &allFit})
+	{
+		ground.townFits = test;
+		const auto arrangements =
+		    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, WithPlayers(2), 8);
+		ASSERT_FALSE(arrangements.empty());
+		for (const auto& arrangement : arrangements)
+		{
+			ASSERT_EQ(arrangement.starts.size(), 2u);
+			EXPECT_EQ(arrangement.fittingTowns & 0b11u, test == nullptr ? 0u : 0b11u);
+		}
+	}
+}
+
+TEST(LandgenPlayers, TheSearchForFittingTownsKeepsEachTownOnGroundThatPassesTheTest)
+{
+	// Only a strip of the land from x = 120 to x = 136 meets the rules of a start. The town of a start is 10 corners east
+	// or west of it, and only the places from x = 128 to the east pass the test of the ground: each east place passes it,
+	// and no west place. A start west of the town of another start can have its east place too near that town and its
+	// west place far enough. Without the limit, the town then takes the west place. With the limit, each town is at an
+	// east place.
+	FakeLand land;
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			if (x < 120 || x > 136)
+			{
+				land.heights.At(x, z) = 90.0f;
+			}
+		}
+	}
+	constexpr float k_FirstFittingX = 128.0f;
+	const std::array<players::Start, 2> places {{{.x = 10.0f, .z = 0.0f}, {.x = -10.0f, .z = 0.0f}}};
+	const std::function<bool(players::Start, players::Start, float)> eastFits =
+	    [](players::Start place, players::Start, float) { return place.x >= k_FirstFittingX; };
+	auto ground = k_Ground;
+	ground.townPlaces = places;
+	ground.townFits = &eastFits;
+	const std::array firsts {players::Start {.x = 136.0f, .z = 128.0f}};
+	const auto settings = WithPlayers(4);
+	const auto unfitting = [](const players::Arrangement& arrangement) {
+		return std::ranges::count_if(arrangement.towns, [](const players::Start& town) { return town.x < k_FirstFittingX; });
+	};
+
+	const auto any = players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, settings, 8);
+	ASSERT_FALSE(any.empty());
+	EXPECT_TRUE(std::ranges::any_of(any, [&](const players::Arrangement& arrangement) { return unfitting(arrangement) > 0; }));
+
+	const auto fitting = players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, settings, 8,
+	                                               players::TownRoom::Fitting);
+	ASSERT_FALSE(fitting.empty());
+	EXPECT_EQ(fitting.front().starts.size(), 4u);
+	for (const auto& arrangement : fitting)
+	{
+		EXPECT_EQ(unfitting(arrangement), 0);
+		const auto all = (1u << arrangement.starts.size()) - 1u;
+		EXPECT_EQ(arrangement.fittingTowns & all, all);
+		for (size_t i = 0; i < arrangement.towns.size(); ++i)
+		{
+			for (size_t j = 0; j < i; ++j)
+			{
+				EXPECT_GE(
+				    Distance(arrangement.towns[i].x, arrangement.towns[i].z, arrangement.towns[j].x, arrangement.towns[j].z) *
+				        k_MetresPerCorner,
+				    settings.nearestRival);
+			}
 		}
 	}
 }
@@ -1796,15 +1917,16 @@ TEST(LandgenPlayers, EachPlayerTownOfTheFullLandsForFourPlayersIsComplete)
 
 // Each temple of the skirmish lands stands 35.51 to 133.33 m high. On these full lands the share range of the skirmish
 // temples is higher than 133.33 m, or no arrangement at these heights holds a town that meets a town rule. Each temple
-// of these lands stays at the heights of the skirmish temples. The full lands take too long in a build with no
-// optimisation, so the test runs only in an optimised build.
+// of these lands stays at the heights of the skirmish temples. On 3 players seed 10 and 15 and 4 players seed 24, the
+// search at these heights is a little out of the fairness ranges, but the finished land is inside them. The full lands
+// take too long in a build with no optimisation, so the test runs only in an optimised build.
 TEST(LandgenPlayers, TheTemplesOfHighFullLandsStayAtTheHeightsOfTheSkirmishTemples)
 {
 #ifndef NDEBUG
 	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
 #else
 	const StartSettings start;
-	constexpr std::array<std::pair<uint64_t, uint32_t>, 4> k_Lands {{{8, 2}, {35, 2}, {15, 3}, {18, 4}}};
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 6> k_Lands {{{8, 2}, {35, 2}, {15, 3}, {18, 4}, {10, 3}, {24, 4}}};
 	std::vector<std::string> differences(k_Lands.size());
 	{
 		std::vector<std::jthread> threads;
@@ -1877,6 +1999,187 @@ TEST(LandgenPlayers, ATownWithNoRuleKeepsTheTemplesOnTheGroundOfTheSkirmishTempl
 					if (share < start.skirmishTemple.share.least || share > start.skirmishTemple.share.most)
 					{
 						differences[index] += "player " + std::to_string(player + 1) + ": " + std::to_string(share) + "; ";
+					}
+				}
+			});
+		}
+	}
+	for (size_t index = 0; index < k_Lands.size(); ++index)
+	{
+		EXPECT_EQ(differences[index], "") << "seed " << k_Lands.at(index).first << ", players " << k_Lands.at(index).second;
+	}
+#endif
+}
+
+// Each temple of the skirmish lands has 64.0 to 97.8% of the dry land below it. On these full lands the join test of
+// the search refused each fair arrangement on the ground of the skirmish temples, or the search found none of them fair.
+// The finished land of such an arrangement is joined, complete and fair after the moves of the starts. Thus the land
+// keeps the narrowest band, and each temple keeps the skirmish share. The full lands take too long in a build with no
+// optimisation, so the test runs only in an optimised build.
+TEST(LandgenPlayers, AFinishedLandThatIsJoinedAndFairKeepsTheTemplesOnTheNarrowestBand)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	const StartSettings start;
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{8, 3}, {4, 4}}};
+	std::vector<std::string> differences(k_Lands.size());
+	{
+		std::vector<std::jthread> threads;
+		for (size_t index = 0; index < k_Lands.size(); ++index)
+		{
+			threads.emplace_back([&, index] {
+				Settings settings;
+				settings.seed = k_Lands.at(index).first;
+				settings.players.count = k_Lands.at(index).second;
+				const auto land = Generate(settings);
+				auto& text = differences[index];
+				if (land.templeBand != 0)
+				{
+					text += "band " + std::to_string(land.templeBand) + "; ";
+				}
+				if (land.otherPlayers.size() + 1 != settings.players.count || !PathsJoinThePlayers(land))
+				{
+					text += "the starts are not all joined; ";
+				}
+				std::vector<float> dry;
+				for (size_t corner = 0; corner < land.cells.values.size(); ++corner)
+				{
+					const auto& cell = land.cells.values[corner];
+					if (cell.properties.hasWater == 0 && cell.altitude > 0)
+					{
+						dry.push_back(static_cast<float>(land.heightUnits.values[corner]));
+					}
+				}
+				for (size_t player = 0; player <= land.otherPlayers.size(); ++player)
+				{
+					const auto& plan = player == 0 ? land.settlement : land.otherPlayers[player - 1];
+					const auto x = static_cast<int>(std::lround(plan.citadelX / 10.0f));
+					const auto z = static_cast<int>(std::lround(plan.citadelZ / 10.0f));
+					const auto temple = static_cast<float>(land.heightUnits.At(x, z));
+					const auto below = std::ranges::count_if(dry, [temple](float units) { return units < temple; });
+					const float share = static_cast<float>(below) / static_cast<float>(dry.size());
+					if (share < start.skirmishTemple.share.least || share > start.skirmishTemple.share.most)
+					{
+						text += "player " + std::to_string(player + 1) + ": " + std::to_string(share) + "; ";
+					}
+				}
+			});
+		}
+	}
+	for (size_t index = 0; index < k_Lands.size(); ++index)
+	{
+		EXPECT_EQ(differences[index], "") << "seed " << k_Lands.at(index).first << ", players " << k_Lands.at(index).second;
+	}
+#endif
+}
+
+// The complete towns come before the temple share. On this full land, each finished land of the narrowest band has a
+// player town with no room for all its buildings after the tries and the moves. A finished land of the next band has
+// complete towns, so it replaces the kept land. The test of the complete towns of the full lands for four players checks
+// the towns. The full land takes too long in a build with no optimisation, so the test runs only in an optimised build.
+TEST(LandgenPlayers, ALandOfAWiderBandWithCompleteTownsReplacesALandOfTheNarrowestBand)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	Settings settings;
+	settings.seed = 16;
+	settings.players.count = 4;
+	const auto land = Generate(settings);
+	EXPECT_EQ(land.templeBand, 1U);
+	EXPECT_EQ(land.otherPlayers.size() + 1, settings.players.count);
+	EXPECT_TRUE(PathsJoinThePlayers(land));
+#endif
+}
+
+// Each temple of the skirmish lands has 64.0 to 97.8% of the dry land below it. The limit of the cliff faces lowers much
+// ground after the search of the starts. On these full lands, the share on the land before the limit put the lowest
+// skirmish temple too high, and the search found no complete arrangement on that ground. The search now counts the share
+// on the land after the limit, which it foresees, so each temple keeps the skirmish share. The full lands take too long
+// in a build with no optimisation, so the test runs only in an optimised build.
+TEST(LandgenPlayers, TheShareOfTheTemplesComesFromTheLandAfterTheLimitOfTheCliffFaces)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	const StartSettings start;
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{23, 2}, {7, 4}}};
+	std::vector<std::string> differences(k_Lands.size());
+	{
+		std::vector<std::jthread> threads;
+		for (size_t index = 0; index < k_Lands.size(); ++index)
+		{
+			threads.emplace_back([&, index] {
+				Settings settings;
+				settings.seed = k_Lands.at(index).first;
+				settings.players.count = k_Lands.at(index).second;
+				const auto land = Generate(settings);
+				std::vector<float> dry;
+				for (size_t corner = 0; corner < land.cells.values.size(); ++corner)
+				{
+					const auto& cell = land.cells.values[corner];
+					if (cell.properties.hasWater == 0 && cell.altitude > 0)
+					{
+						dry.push_back(static_cast<float>(land.heightUnits.values[corner]));
+					}
+				}
+				for (size_t player = 0; player <= land.otherPlayers.size(); ++player)
+				{
+					const auto& plan = player == 0 ? land.settlement : land.otherPlayers[player - 1];
+					const auto x = static_cast<int>(std::lround(plan.citadelX / 10.0f));
+					const auto z = static_cast<int>(std::lround(plan.citadelZ / 10.0f));
+					const auto temple = static_cast<float>(land.heightUnits.At(x, z));
+					const auto below = std::ranges::count_if(dry, [temple](float units) { return units < temple; });
+					const float share = static_cast<float>(below) / static_cast<float>(dry.size());
+					if (share < start.skirmishTemple.share.least || share > start.skirmishTemple.share.most)
+					{
+						differences[index] += "player " + std::to_string(player + 1) + ": " + std::to_string(share) + "; ";
+					}
+				}
+			});
+		}
+	}
+	for (size_t index = 0; index < k_Lands.size(); ++index)
+	{
+		EXPECT_EQ(differences[index], "") << "seed " << k_Lands.at(index).first << ", players " << k_Lands.at(index).second;
+	}
+#endif
+}
+
+// The town of each player on the skirmish lands is at most 46.9 m lower and at most 8.0 m higher than its temple. On
+// these full lands, the search keeps the starts with a town that has no rule for each player. Such a town passed no
+// test, so the finished land tries the rules of the town for it. Each start has a place at that height, so each town
+// gets that height from its temple. The full lands take too long in a build with no optimisation, so the test runs only
+// in an optimised build.
+TEST(LandgenPlayers, ATownWithNoRuleInTheSearchGetsTheHeightOfTheTownsFromTheirTemple)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{6, 4}, {10, 4}}};
+	std::vector<std::string> differences(k_Lands.size());
+	{
+		std::vector<std::jthread> threads;
+		for (size_t index = 0; index < k_Lands.size(); ++index)
+		{
+			threads.emplace_back([&, index] {
+				Settings settings;
+				settings.seed = k_Lands.at(index).first;
+				settings.players.count = k_Lands.at(index).second;
+				const auto land = Generate(settings);
+				const auto metresAt = [&land](float x, float z) {
+					return static_cast<float>(land.heightUnits.At(static_cast<int>(std::lround(x / 10.0f)),
+					                                              static_cast<int>(std::lround(z / 10.0f)))) *
+					       k_MetresPerUnit;
+				};
+				for (size_t player = 0; player <= land.otherPlayers.size(); ++player)
+				{
+					const auto& plan = player == 0 ? land.settlement : land.otherPlayers[player - 1];
+					const float rise = metresAt(plan.town.x, plan.town.z) - metresAt(plan.citadelX, plan.citadelZ);
+					if (rise < -settings.settlement.townLowest || rise > settings.settlement.townHighest)
+					{
+						differences[index] += "player " + std::to_string(player + 1) + ": " + std::to_string(rise) + " m; ";
 					}
 				}
 			});
