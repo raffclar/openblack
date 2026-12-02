@@ -107,6 +107,9 @@ struct Conditions
 	bool wet;
 	/// A noise from about -1 to 1 that marks where the woods died
 	float blight;
+	/// The dunes of a beach, past its flat ground. On the beach coasts of the lands of the story, the sand continues up
+	/// the slope past the flat ground, so these corners are beach also where they are high or steep.
+	bool dune {false};
 };
 
 /// The biome of a corner, by the first rule that the conditions meet: the sea, the mountains, the cold, the coast, the
