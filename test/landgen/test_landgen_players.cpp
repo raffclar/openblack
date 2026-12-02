@@ -1113,11 +1113,13 @@ TEST(LandgenPlayers, ATownWithNoTestOfTheGroundDoesNotFit)
 	// finished land tries the rules of the town for it. With a test that each place passes, each town fits.
 	const FakeLand land;
 	const std::array<players::Start, 2> places {{{.x = 5.0f, .z = 0.0f}, {.x = -5.0f, .z = 0.0f}}};
-	const std::function<bool(players::Start, float)> allFit = [](players::Start, float) { return true; };
+	const std::function<bool(players::Start, players::Start, float)> allFit = [](players::Start, players::Start, float) {
+		return true;
+	};
 	const std::array firsts {players::Start {.x = 40.0f, .z = 128.0f}};
 	auto ground = k_Ground;
 	ground.townPlaces = places;
-	for (const auto* test : {static_cast<const std::function<bool(players::Start, float)>*>(nullptr), &allFit})
+	for (const auto* test : {static_cast<const std::function<bool(players::Start, players::Start, float)>*>(nullptr), &allFit})
 	{
 		ground.townFits = test;
 		const auto arrangements =
