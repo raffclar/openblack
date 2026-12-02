@@ -1249,29 +1249,24 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 	const auto reach = static_cast<int>(settings.blendRadius);
 	const auto flat = static_cast<int>(settings.flatRadius);
 	const int step = std::max(settings.step, 1);
-	// The part of the land of the towns of the players. The generator makes the ground of each town flat later, so the
-	// part is the part that has the most corners of the flat ground of these towns. The middle of a town on steep ground
-	// can be on a small part of its own before the ground becomes flat. A town of a player next to a stream can also be
-	// on a small part, because the banks of the stream stay steep. The paths join the town of each player, so the
-	// neutral towns go on the part of most of these towns. Towns in the water or off the map give no part, and then the
+	// The part of the land of the first town. The generator makes the ground of the town flat later, so the town is on
+	// the part that has the most corners of its flat ground. The middle of a town on steep ground can be on a small part
+	// of its own before the ground becomes flat. A first town in the water or off the map gives no part, and then the
 	// towns can be on any part.
 	uint32_t firstPart = 0;
 	if (parts != nullptr && !firsts.empty())
 	{
+		const auto firstX = static_cast<int>(std::floor(firsts.front().x + 0.5f));
+		const auto firstZ = static_cast<int>(std::floor(firsts.front().z + 0.5f));
 		std::map<uint32_t, int> cornersOfPart;
-		for (const auto& town : firsts)
+		for (int dx = -flat; dx <= flat; ++dx)
 		{
-			const auto townX = static_cast<int>(std::floor(town.x + 0.5f));
-			const auto townZ = static_cast<int>(std::floor(town.z + 0.5f));
-			for (int dx = -flat; dx <= flat; ++dx)
+			for (int dz = -flat; dz <= flat; ++dz)
 			{
-				for (int dz = -flat; dz <= flat; ++dz)
+				if ((dx * dx) + (dz * dz) <= flat * flat && parts->Contains(firstX + dx, firstZ + dz) &&
+				    parts->At(firstX + dx, firstZ + dz) != 0)
 				{
-					if ((dx * dx) + (dz * dz) <= flat * flat && parts->Contains(townX + dx, townZ + dz) &&
-					    parts->At(townX + dx, townZ + dz) != 0)
-					{
-						++cornersOfPart[parts->At(townX + dx, townZ + dz)];
-					}
+					++cornersOfPart[parts->At(firstX + dx, firstZ + dz)];
 				}
 			}
 		}

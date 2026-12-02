@@ -646,10 +646,8 @@ private:
 std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<float>& rises,
                                         std::span<const Candidate> candidates, std::span<const Start> firsts,
                                         std::span<const Start> townOffsets, const Ground& ground, const Settings& settings,
-                                        uint32_t count, TownRoom room)
+                                        uint32_t count, bool offPart)
 {
-	const bool offPart = room == TownRoom::OffPart;
-	const bool fittingOnly = room == TownRoom::Fitting;
 	const float last = static_cast<float>(std::max(heights.side - 1, 1));
 	const auto partOf = [&ground](float x, float z) {
 		return ground.parts == nullptr ? 0u : ground.parts->At(static_cast<int>(x), static_cast<int>(z));
@@ -683,10 +681,6 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 		const auto firstPart = partOf(firsts[i].x, firsts[i].z);
 		const auto onFirstPart = [&](const Start& town) { return TownOnPart(ground, town, firstPart); };
 		const auto firstTown = TownAt(ground, firsts[i], references.back().townFits, townOffsets[0], onFirstPart);
-		if (fittingOnly && (!firstTown.has_value() || !firstTown->fits))
-		{
-			continue;
-		}
 		if (firstTown.has_value())
 		{
 			partial.towns[0] = firstTown->place;
@@ -732,8 +726,7 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 				// it and is on the part of player one. When no place passes the test, the town takes the first place that
 				// obeys the other two rules. When no place obeys these two rules, the search does not keep the start. When
 				// `offPart` is true, the town then takes its first place if that place keeps its distance. Then the town is
-				// off the part, and the arrangement comes after the arrangements with fewer towns off the part. When only the
-				// fitting towns count, the search does not keep a start whose town does not pass the test.
+				// off the part, and the arrangement comes after the arrangements with fewer towns off the part.
 				const auto closestTo = [&parent](const Start& town) {
 					float closest = std::numeric_limits<float>::max();
 					for (uint32_t i = 0; i < parent.count; ++i)
@@ -748,8 +741,7 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 				const Start town = chosen.has_value()
 				                       ? chosen->place
 				                       : Start {.x = candidate.place.x + offset.x, .z = candidate.place.z + offset.z};
-				if ((!chosen.has_value() && (!offPart || closestTo(town) < nearest)) ||
-				    (fittingOnly && (!chosen.has_value() || !chosen->fits)))
+				if (!chosen.has_value() && (!offPart || closestTo(town) < nearest))
 				{
 					continue;
 				}
@@ -821,7 +813,7 @@ float players::MarginInRanges(std::span<const StartGround> grounds, const Settin
 std::vector<Arrangement> players::FindArrangements(const Grid<float>& heights, const Grid<float>& seaDistance,
                                                    const Grid<float>& riverDistance, std::span<const Start> firsts,
                                                    std::span<const Start> townOffsets, const Ground& ground,
-                                                   const Settings& settings, size_t most, TownRoom room)
+                                                   const Settings& settings, size_t most, bool offPartTowns)
 {
 	const uint32_t count = PlayersOf(settings, townOffsets);
 	if (firsts.empty() || most == 0)
@@ -849,14 +841,12 @@ std::vector<Arrangement> players::FindArrangements(const Grid<float>& heights, c
 	});
 	// The search first keeps only the towns on the part of player one. When this gives no arrangement with all the
 	// starts, the search also takes towns off the part. Thus a land with no room on the part still gets all its starts,
-	// as each skirmish land has a start for each player. The search for fitting towns only does not take towns off the
-	// part.
+	// as each skirmish land has a start for each player.
 	const auto playerOnes = offFlanks.empty() ? firsts : std::span<const Start>(offFlanks);
-	auto found = SearchArrangements(heights, rises, candidates, playerOnes, townOffsets, ground, settings, count, room);
-	if (room == TownRoom::OnPart && (found.empty() || found.front().count < count))
+	auto found = SearchArrangements(heights, rises, candidates, playerOnes, townOffsets, ground, settings, count, offPartTowns);
+	if (!offPartTowns && (found.empty() || found.front().count < count))
 	{
-		found =
-		    SearchArrangements(heights, rises, candidates, playerOnes, townOffsets, ground, settings, count, TownRoom::OffPart);
+		found = SearchArrangements(heights, rises, candidates, playerOnes, townOffsets, ground, settings, count, true);
 	}
 	// Each arrangement that the list keeps has the start of one player far from the start of that player in each
 	// arrangement before it
