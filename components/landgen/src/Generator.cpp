@@ -2604,18 +2604,14 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto traced = hydrology::TraceRivers(drainage, flow, settings.rivers);
 	const auto streamWater = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
 	const auto landCorners = static_cast<size_t>(std::ranges::count(streamWater.values, uint8_t {0}));
-	// The streams use the ground that the slide, the shore and the face limit make. The shore makes a flat strip and banks
-	// near the water, and at a stream it lifts no cliff. The face limit lowers the walls. These stages do not lift the
-	// corners of a stream on the land, because the bed of a stream does not go up. Thus no corner of the ground that the
-	// streams use is higher than the ground before these stages.
+	// The streams use the ground that the slide and the shore make. The shore makes a flat strip and banks near the
+	// water, and at a stream it lifts no cliff. These stages do not lift the corners of a stream on the land, because the
+	// bed of a stream does not go up. Thus no corner of the ground that the streams use is higher than the ground before
+	// these stages. The last limit of the cliff faces does not change the corners of a stream, so it is not in this view.
 	auto shoreView = heights;
 	terrain::ErodeThermal(shoreView, afterRivers, cliffs.values);
 	const Grid<float> onStream(side, 0.0f);
 	static_cast<void>(terrain::ShoreShelf(shoreView, &onStream, seed, settings.shelf));
-	// In this face limit, no corner goes up, because the later face limit does not lift a corner of a stream. A cone
-	// round a summit would keep the ground of a source high here, and the later face limit would cut it.
-	const Grid<uint8_t> noLift(side, 1);
-	cliffs::LimitFaces(shoreView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, noLift.values);
 	for (size_t i = 0; i < shoreView.values.size(); ++i)
 	{
 		shoreView.values[i] = std::min(shoreView.values[i], heights.values[i]);

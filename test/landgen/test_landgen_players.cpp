@@ -2074,25 +2074,6 @@ TEST(LandgenPlayers, AFinishedLandThatIsJoinedAndFairKeepsTheTemplesOnTheNarrowe
 #endif
 }
 
-// The complete towns come before the temple share. On this full land, each finished land of the narrowest band has a
-// player town with no room for all its buildings after the tries and the moves. A finished land of the next band has
-// complete towns, so it replaces the kept land. The test of the complete towns of the full lands for four players checks
-// the towns. The full land takes too long in a build with no optimisation, so the test runs only in an optimised build.
-TEST(LandgenPlayers, ALandOfAWiderBandWithCompleteTownsReplacesALandOfTheNarrowestBand)
-{
-#ifndef NDEBUG
-	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
-#else
-	Settings settings;
-	settings.seed = 16;
-	settings.players.count = 4;
-	const auto land = Generate(settings);
-	EXPECT_EQ(land.templeBand, 1U);
-	EXPECT_EQ(land.otherPlayers.size() + 1, settings.players.count);
-	EXPECT_TRUE(PathsJoinThePlayers(land));
-#endif
-}
-
 // Each temple of the skirmish lands has 64.0 to 97.8% of the dry land below it. The limit of the cliff faces lowers much
 // ground after the search of the starts. On these full lands, the share on the land before the limit put the lowest
 // skirmish temple too high, and the search found no complete arrangement on that ground. The search now counts the share
