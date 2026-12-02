@@ -247,7 +247,9 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 	// The places where a stream can start, each with the most corners of its stream:
 	// - a spring on a hill, at a point of a grid that the seed moves a little;
 	// - a corner of a river. A longer river starts lower down, so that the stream keeps the end of the river.
-	// Each place is as high as a spring or higher.
+	// A spring is between the lowest and the highest spring of the settings on the drawn heights. A stream on a river
+	// starts as high as the lowest spring or higher, and not higher than the highest source of the story. On a higher
+	// river, it starts at the first corner lower down that is not too high.
 	// Each stream has a length from the spread of the streams of the story.
 	struct Start
 	{
@@ -255,6 +257,10 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		size_t most;
 	};
 	std::vector<Start> starts;
+	// The height units of a corner that the game draws, in metres
+	const auto drawnMetres = [&](uint32_t corner) {
+		return curve.UnitsOf(std::max(heights.values[corner], 0.0f)) * k_MetresPerAltitude;
+	};
 	const auto step = std::max(settings.springSpacing, 1);
 	for (int gx = 0; gx < heights.side; gx += step)
 	{
@@ -263,11 +269,11 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			Random place(Hash(StageSeed(seed, Stage::StreamSprings), gx, gz));
 			const int x = std::min(gx + static_cast<int>(place.NextBelow(static_cast<uint32_t>(step))), heights.side - 1);
 			const int z = std::min(gz + static_cast<int>(place.NextBelow(static_cast<uint32_t>(step))), heights.side - 1);
-			const float metres = heights.At(x, z) * k_MetresPerAltitude;
+			const auto corner = static_cast<uint32_t>(heights.Index(x, z));
+			const float metres = drawnMetres(corner);
 			if (water.At(x, z) == 0 && metres >= settings.springLowest && metres <= settings.springHighest)
 			{
-				starts.push_back(
-				    {static_cast<uint32_t>(heights.Index(x, z)), StreamCorners(place.NextUnit(), settings.metresPerCorner)});
+				starts.push_back({corner, StreamCorners(place.NextUnit(), settings.metresPerCorner)});
 			}
 		}
 	}
@@ -277,10 +283,12 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		if (!river.corners.empty())
 		{
 			const auto skip = river.corners.size() > most ? river.corners.size() - most : 0;
-			const auto corner = river.corners[skip];
-			if (heights.values[corner] * k_MetresPerAltitude >= settings.springLowest)
+			const auto below =
+			    std::ranges::find_if(river.corners.begin() + static_cast<std::ptrdiff_t>(skip), river.corners.end(),
+			                         [&](uint32_t corner) { return drawnMetres(corner) <= k_Sources.back(); });
+			if (below != river.corners.end() && drawnMetres(*below) >= settings.springLowest)
 			{
-				starts.push_back({corner, most});
+				starts.push_back({*below, most});
 			}
 		}
 	}
@@ -315,10 +323,6 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		paths.push_back(std::move(path));
 	}
 
-	// The height units of a corner that the game draws, in metres
-	const auto drawnMetres = [&](uint32_t corner) {
-		return curve.UnitsOf(std::max(heights.values[corner], 0.0f)) * k_MetresPerAltitude;
-	};
 	// The distance from each corner to the nearest water of `heights`, in corners
 	Grid<uint8_t> sea(heights.side, 0);
 	std::ranges::transform(heights.values, sea.values.begin(),
@@ -327,19 +331,28 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 
 	// The streams that stay. Each stream has a place in the spread of the sources, of the slopes, of the lengths, of the
 	// windings and of the distances from the source to the water of the streams of the story. The places of the streams
-	// are evenly apart in each spread, and the seed mixes their order in each spread. Thus the streams of a land have the
-	// spreads of the streams of the story, and the median stream has the median place. The stream that stays is the one
-	// whose values are the nearest to its places. A path ends at its first corner on a stream that stays.
+	// are evenly apart in each spread. Thus the streams of a land have the spreads of the streams of the story, and the
+	// median stream has the median place. The places nearest to the median come first, because the first streams have
+	// the most free starts. Thus the median of each spread of a land with few streams is near the median of the story. Of
+	// the two places at the same distance from the median, the seed picks the first in each spread. The stream that stays
+	// is the one whose values are the nearest to its places. A path ends at its first corner on a stream that stays.
 	Random targets(StageSeed(seed, Stage::StreamTargets));
 	const auto evenPlaces = [&targets, wanted]() {
-		std::vector<float> places(wanted);
-		for (size_t i = 0; i < wanted; ++i)
+		const auto place = [wanted](size_t i) { return (static_cast<float>(i) + 0.5f) / static_cast<float>(wanted); };
+		std::vector<float> places;
+		places.reserve(wanted);
+		const size_t pairs = wanted / 2;
+		if (wanted % 2 == 1)
 		{
-			places[i] = (static_cast<float>(i) + 0.5f) / static_cast<float>(wanted);
+			places.push_back(place(pairs));
 		}
-		for (size_t i = wanted; i > 1; --i)
+		for (size_t pair = 0; pair < pairs; ++pair)
 		{
-			std::swap(places[i - 1], places[targets.NextBelow(static_cast<uint32_t>(i))]);
+			const size_t below = pairs - 1 - pair;
+			const size_t above = wanted - pairs + pair;
+			const bool belowFirst = targets.NextBelow(2) == 0;
+			places.push_back(place(belowFirst ? below : above));
+			places.push_back(place(belowFirst ? above : below));
 		}
 		return places;
 	};

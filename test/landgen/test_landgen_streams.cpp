@@ -146,6 +146,41 @@ TEST(LandgenStreams, TheSpringsAreOnTheHills)
 	}
 }
 
+TEST(LandgenStreams, NoStreamStartsHigherThanTheHighestSourceOfTheStoryOnTheDrawnHeights)
+{
+	const auto water = SeaOnOneSide();
+	const auto receivers = TowardsTheSea();
+	// The land rises 3 altitude units each corner from the sea. Above the knee at altitude 60, each altitude unit is 4
+	// drawn height units, so that the drawn heights rise above the highest source of the story far below altitude 150.
+	Grid<float> slope(k_Side, 0.0f);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			slope.At(x, z) = static_cast<float>(std::max(x - 9, 0)) * 3.0f;
+		}
+	}
+	const HeightCurve curve {.knee = 60.0f, .stretch = 4.0f};
+	// Rivers from the top of the land down to the sea
+	std::vector<River> rivers;
+	for (int z = 5; z < 95; z += 10)
+	{
+		rivers.push_back(Line(z, 95, 9));
+	}
+	for (uint64_t seed = 1; seed <= 10; ++seed)
+	{
+		const auto streams = streams::Choose(rivers, receivers, slope, water, 90 * 100, seed,
+		                                     {.fewestPerKm2 = 30.0f, .mostPerKm2 = 30.0f}, curve);
+		ASSERT_FALSE(streams.empty());
+		for (const auto& stream : streams)
+		{
+			const float source = curve.MetresOf(slope.values[stream.corners.front()]);
+			EXPECT_LE(source, streams::SourceSpread().back()) << "seed " << seed;
+			EXPECT_GE(source, streams::Settings {}.springLowest) << "seed " << seed;
+		}
+	}
+}
+
 TEST(LandgenStreams, ThePlaceInASpreadIsTheStepOfTheValue)
 {
 	const auto spread = streams::SlopeSpread();

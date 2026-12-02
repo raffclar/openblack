@@ -42,9 +42,10 @@ struct Settings
 	/// The springs are at the points of a grid with this spacing in corners, which the seed moves inside their squares.
 	/// Each corner is a spring, so that the pick finds streams for all five spreads of the streams of the story.
 	int springSpacing {1};
-	/// A spring is between these heights in metres of the lands of the story, 0.67 m for each altitude unit. A
-	/// generated land with high mountains has its springs at the same altitudes. A tenth of the streams of the story
-	/// start below 16 m, and the highest starts at 100 m. A stream on a river also starts at springLowest or higher.
+	/// A spring is between these heights in metres of the lands of the story, 0.67 m for each drawn height unit. A
+	/// generated land with high mountains has its springs at the same drawn heights. A tenth of the streams of the story
+	/// start below 16 m, and the highest starts at 100.5 m. A stream on a river also starts at springLowest or higher,
+	/// and not higher than the highest source of the story.
 	float springLowest {16.0f};
 	float springHighest {100.0f};
 	/// A stream starts this many corners or more from the streams that stay, along each axis. On the lands of the
@@ -72,15 +73,17 @@ struct Settings
 [[nodiscard]] std::span<const float, 7> SourceSeaSpread();
 
 /// The streams of a land:
-/// - A stream starts at a spring on a hill, or on a river. A stream from a river keeps the end of the river.
+/// - A stream starts at a spring on a hill, or on a river. A stream from a river keeps the end of the river. No stream
+///   starts higher on the drawn heights than the highest source of the story.
 /// - The water of a stream flows down along `receivers`: the corner that the water of each corner flows to, or below 0
 ///   in the sea. A stream ends in the water or on a corner of another stream.
 /// - Each start has a longest length from the spread of the streams of the story. A stream that does not get to the
 ///   water or to another stream in that length does not stay.
 /// - The seed picks the number of streams for the area of the land.
 /// - Each stream has a place in the spreads of the sources, the slopes, the lengths, the windings and the distances from
-///   the source to the water of the streams of the story. The places are evenly apart in each spread, in an order that
-///   the seed mixes. The stream is the one whose largest distance from its five places is the smallest. Thus the
+///   the source to the water of the streams of the story. The places are evenly apart in each spread. The places
+///   nearest to the median come first, and the seed puts the place below or above the median first in each spread. The
+///   stream is the one whose largest distance from its five places is the smallest. Thus the
 ///   streams of a land have the spreads of the streams of the story, where the land has such places. The distance to
 ///   the water goes to the nearest corner of `heights` at the sea level or lower.
 /// - A stream that stays takes the free place nearest to its own place in each spread, and gives its place to a later
