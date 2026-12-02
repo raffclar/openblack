@@ -32,7 +32,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0xE4567942E58D06DAull;
+constexpr uint64_t k_SmallLandHash = 0xEFC122D3C21220F0ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -2444,6 +2444,52 @@ TEST(LandgenGenerator, TheFlatGroundOfATownNearTheSeaKeepsTheShoreSteps)
 	FlattenStartArea(plain, town, {.flatRadius = 6.0f, .blendRadius = 10.0f});
 	EXPECT_FLOAT_EQ(plain.At(k_Middle - 6, k_Row), plain.At(k_Middle, k_Row));
 	EXPECT_NE(plain.At(k_Middle - 6, k_Row), heights.At(k_Middle - 6, k_Row));
+}
+
+TEST(LandgenGenerator, TheShoreStepsInTheFlatGroundOfATownAreNotHigherThanTheTown)
+{
+	// The sea is at x 3 and lower. The shore steps are on the next four corners, and a sea cliff lifts the last step of
+	// one row to 60. The middle of the town is 8 corners from the sea, on ground at 20.
+	constexpr int k_Side = 40;
+	constexpr int k_Coast = 3;
+	constexpr int k_Middle = k_Coast + 8;
+	constexpr int k_Row = 20;
+	constexpr int k_Cliff = k_Coast + static_cast<int>(terrain::k_ShoreSteps.size());
+	Grid<float> heights(k_Side, 20.0f);
+	Grid<uint8_t> sea(k_Side, 0);
+	for (int x = 0; x <= k_Coast; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			sea.At(x, z) = 1;
+			heights.At(x, z) = 0.0f;
+		}
+	}
+	for (int x = k_Coast + 1; x <= k_Cliff; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			heights.At(x, z) = terrain::k_ShoreSteps.at(static_cast<size_t>(x - k_Coast - 1));
+		}
+	}
+	heights.At(k_Cliff, k_Row) = 60.0f;
+	const auto toSea = climate::DistanceToWater(sea);
+	const StartArea town {.x = static_cast<float>(k_Middle), .z = static_cast<float>(k_Row), .radius = 6.0f};
+	auto flat = heights;
+	FlattenStartArea(flat, town,
+	                 {.flatRadius = 6.0f, .blendRadius = 10.0f, .waterDistance = toSea.values, .seaDistance = toSea.values});
+	// The top of the cliff comes down to the flat ground. The lower steps keep their heights.
+	const float level = flat.At(k_Middle, k_Row);
+	EXPECT_FLOAT_EQ(flat.At(k_Cliff, k_Row), level);
+	EXPECT_LT(level, 60.0f);
+	for (int x = k_Middle - 6; x < k_Cliff; ++x)
+	{
+		EXPECT_FLOAT_EQ(flat.At(x, k_Row), heights.At(x, k_Row)) << x;
+	}
+	// Without the distance to the sea, as at a river, the corner keeps its height
+	auto kept = heights;
+	FlattenStartArea(kept, town, {.flatRadius = 6.0f, .blendRadius = 10.0f, .waterDistance = toSea.values});
+	EXPECT_FLOAT_EQ(kept.At(k_Cliff, k_Row), 60.0f);
 }
 
 TEST(LandgenGenerator, NoBigForestCoversABuildingOfATown)

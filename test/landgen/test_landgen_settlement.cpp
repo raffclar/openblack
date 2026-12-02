@@ -1005,6 +1005,36 @@ TEST(LandgenTowns, AFirstTownIsOnThePartOfMostOfItsFlatGround)
 	}
 }
 
+// The town of player one can be on a small part, for example next to a stream with steep banks. The paths join the
+// town of each player, so the neutral towns go on the part of most of the towns of the players.
+TEST(LandgenTowns, TheTownsAreOnThePartOfMostOfTheTownsOfThePlayers)
+{
+	const FakeLand land;
+	const settlement::SiteSettings settings;
+	// A cliff divides the land in two parts at x = 300. The town of player one is on the west part, and the towns of
+	// players two and three are on the east part.
+	Grid<uint32_t> parts(land.heights.side, 1);
+	for (int x = 300; x < land.heights.side; ++x)
+	{
+		for (int z = 0; z < land.heights.side; ++z)
+		{
+			parts.At(x, z) = 2;
+		}
+	}
+	const std::array<settlement::Site, 3> firsts {
+	    {{.x = 280.0f, .z = 256.0f}, {.x = 340.0f, .z = 150.0f}, {.x = 340.0f, .z = 360.0f}}};
+	for (uint64_t seed = 1; seed <= 10; ++seed)
+	{
+		const auto sites = settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, firsts, {}, seed,
+		                                         settings, nullptr, &parts);
+		ASSERT_FALSE(sites.empty()) << "seed " << seed;
+		for (const auto& site : sites)
+		{
+			EXPECT_GE(site.x, 300.0f) << "seed " << seed;
+		}
+	}
+}
+
 TEST(LandgenTowns, TheHousesOfANeutralTownAreTheKindsOfItsTribe)
 {
 	const settlement::Settings settings;

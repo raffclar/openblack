@@ -1071,6 +1071,63 @@ TEST(LandgenPlayers, NoTownOfAnArrangementStandsInTheWater)
 	}
 }
 
+TEST(LandgenPlayers, TheSearchForFittingTownsKeepsEachTownOnGroundThatPassesTheTest)
+{
+	// Only a strip of the land from x = 120 to x = 136 meets the rules of a start. The town of a start is 10 corners east
+	// or west of it, and only the places from x = 128 to the east pass the test of the ground: each east place passes it,
+	// and no west place. A start west of the town of another start can have its east place too near that town and its
+	// west place far enough. Without the limit, the town then takes the west place. With the limit, each town is at an
+	// east place.
+	FakeLand land;
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			if (x < 120 || x > 136)
+			{
+				land.heights.At(x, z) = 90.0f;
+			}
+		}
+	}
+	constexpr float k_FirstFittingX = 128.0f;
+	const std::array<players::Start, 2> places {{{.x = 10.0f, .z = 0.0f}, {.x = -10.0f, .z = 0.0f}}};
+	const std::function<bool(players::Start, players::Start, float)> eastFits =
+	    [](players::Start place, players::Start, float) { return place.x >= k_FirstFittingX; };
+	auto ground = k_Ground;
+	ground.townPlaces = places;
+	ground.townFits = &eastFits;
+	const std::array firsts {players::Start {.x = 136.0f, .z = 128.0f}};
+	const auto settings = WithPlayers(4);
+	const auto unfitting = [](const players::Arrangement& arrangement) {
+		return std::ranges::count_if(arrangement.towns, [](const players::Start& town) { return town.x < k_FirstFittingX; });
+	};
+
+	const auto any = players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, settings, 8);
+	ASSERT_FALSE(any.empty());
+	EXPECT_TRUE(std::ranges::any_of(any, [&](const players::Arrangement& arrangement) { return unfitting(arrangement) > 0; }));
+
+	const auto fitting = players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, settings, 8,
+	                                               players::TownRoom::Fitting);
+	ASSERT_FALSE(fitting.empty());
+	EXPECT_EQ(fitting.front().starts.size(), 4u);
+	for (const auto& arrangement : fitting)
+	{
+		EXPECT_EQ(unfitting(arrangement), 0);
+		const auto all = (1u << arrangement.starts.size()) - 1u;
+		EXPECT_EQ(arrangement.fittingTowns & all, all);
+		for (size_t i = 0; i < arrangement.towns.size(); ++i)
+		{
+			for (size_t j = 0; j < i; ++j)
+			{
+				EXPECT_GE(
+				    Distance(arrangement.towns[i].x, arrangement.towns[i].z, arrangement.towns[j].x, arrangement.towns[j].z) *
+				        k_MetresPerCorner,
+				    settings.nearestRival);
+			}
+		}
+	}
+}
+
 namespace
 {
 /// A flat dry land with three places for a start: A, B and C. On the finished land, a large lake is near B and a
@@ -1798,15 +1855,16 @@ TEST(LandgenPlayers, EachPlayerTownOfTheFullLandsForFourPlayersIsComplete)
 
 // Each temple of the skirmish lands stands 35.51 to 133.33 m high. On these full lands the share range of the skirmish
 // temples is higher than 133.33 m, or no arrangement at these heights holds a town that meets a town rule. Each temple
-// of these lands stays at the heights of the skirmish temples. The full lands take too long in a build with no
-// optimisation, so the test runs only in an optimised build.
+// of these lands stays at the heights of the skirmish temples. On 3 players seed 10 and 15 and 4 players seed 24, the
+// search at these heights is a little out of the fairness ranges, but the finished land is inside them. The full lands
+// take too long in a build with no optimisation, so the test runs only in an optimised build.
 TEST(LandgenPlayers, TheTemplesOfHighFullLandsStayAtTheHeightsOfTheSkirmishTemples)
 {
 #ifndef NDEBUG
 	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
 #else
 	const StartSettings start;
-	constexpr std::array<std::pair<uint64_t, uint32_t>, 4> k_Lands {{{8, 2}, {35, 2}, {15, 3}, {18, 4}}};
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 6> k_Lands {{{8, 2}, {35, 2}, {15, 3}, {18, 4}, {10, 3}, {24, 4}}};
 	std::vector<std::string> differences(k_Lands.size());
 	{
 		std::vector<std::jthread> threads;

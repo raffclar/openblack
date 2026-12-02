@@ -402,8 +402,8 @@ struct SiteSettings
 /// chain. The land gets the neutral towns of a land for one player. With two or more towns at `firsts`, a neutral town
 /// keeps settings.nearestPlayerTown from each of them, and they count only for the reach of the chain. When `keepOff`
 /// is given, the ground of a town (the circle where it blends into the land) covers no corner that it marks, such as a
-/// lake or ground that a later stage lowers. When `parts` is given, each town is on the part of the land of the first town, so
-/// that a path can join the towns.
+/// lake or ground that a later stage lowers. When `parts` is given, each town is on the part of the land that holds the
+/// most of the flat ground of the towns at `firsts`, so that a path can join the towns.
 /// The search does not try a place of `skip`.
 [[nodiscard]] std::vector<Site> FindSites(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
                                           const Grid<float>& riverDistance, std::span<const Site> firsts,
@@ -414,6 +414,9 @@ struct SiteSettings
 /// The part of `parts` that holds the most corners of the flat ground of a town at `site`, or 0 when no corner of the
 /// flat ground is on a part. Of two parts with the same count, the part with the lower number wins.
 [[nodiscard]] uint32_t PartOfFlatGround(const Grid<uint32_t>& parts, Site site, float flatRadius);
+/// The part of `parts` that holds the most corners of the flat ground of all the towns at `sites` together, or 0 when
+/// no such corner is on a part. Of two parts with the same count, the part with the lower number wins.
+[[nodiscard]] uint32_t PartOfFlatGround(const Grid<uint32_t>& parts, std::span<const Site> sites, float flatRadius);
 
 /// The tribe of each neutral town: each other tribe of the land once, then tribes of the land that the seed picks
 [[nodiscard]] std::vector<Tribe> TribesOfTowns(std::span<const Tribe> landTribes, size_t towns, uint64_t seed);
