@@ -88,32 +88,39 @@ struct Keep
 [[nodiscard]] std::vector<Lake> Find(Grid<float>& heights, float seaLevel, const Settings& settings,
                                      std::span<const Keep> dry = {}, std::span<const uint8_t> dryGround = {});
 
-/// The size and the depth of a dry basin on the hills of a vanilla land
+/// The size, the depth and the outline of a dry basin on the hills of a vanilla land
 struct HollowShape
 {
 	/// The corners of the basin under the height where it spills over
 	int corners;
 	/// The depth from the height where the basin spills over to its floor, in height units
 	float depth;
+	/// The largest distance from the middle of the basin to a corner of it, divided by the radius of the circle with the
+	/// same area. A value of 1 or less gives a round hollow.
+	float elongation;
+	/// The angle in degrees between the long axis of the basin and the line from its middle to the nearest sea
+	float seaAngle;
 };
 
 struct DigSettings
 {
-	/// How many round hollows the high flat ground gets, to hold lakes on the hills
+	/// How many hollows the high flat ground gets, to hold lakes on the hills
 	int count {3};
 	/// The dry basins on the hills of the vanilla lands that can hold a lake: 40 corners or more, the floor at altitude 30
 	/// or higher, and 2 units deep or more. Land 4 has the same ground as Land 1 in some areas, so its copy of a basin of
-	/// Land 1 is not in the list. Each hollow gets the size and the depth of one of these basins, which the seed picks.
-	std::array<HollowShape, 10> shapes {{{40, 2.0f},
-	                                     {51, 26.0f},
-	                                     {206, 3.0f},
-	                                     {55, 30.0f},
-	                                     {200, 19.0f},
-	                                     {151, 12.0f},
-	                                     {53, 14.0f},
-	                                     {93, 23.0f},
-	                                     {55, 15.0f},
-	                                     {69, 49.0f}}};
+	/// Land 1 is not in the list. Each hollow gets the size, the depth and the outline of one of these basins, which the
+	/// seed picks. Most of the long basins lie along the coast: their long axis is 70 to 82 degrees from the line to the
+	/// sea.
+	std::array<HollowShape, 10> shapes {{{40, 2.0f, 1.51f, 18.0f},
+	                                     {51, 26.0f, 1.99f, 77.0f},
+	                                     {206, 3.0f, 1.73f, 79.0f},
+	                                     {55, 30.0f, 2.03f, 82.0f},
+	                                     {200, 19.0f, 1.39f, 70.0f},
+	                                     {151, 12.0f, 1.00f, 46.0f},
+	                                     {53, 14.0f, 1.57f, 70.0f},
+	                                     {93, 23.0f, 1.64f, 73.0f},
+	                                     {55, 15.0f, 1.43f, 29.0f},
+	                                     {69, 49.0f, 0.95f, 90.0f}}};
 	/// A hollow is on ground this high at least
 	float lowest {30.0f};
 	/// The ground round a hollow differs by at most this much
@@ -179,10 +186,12 @@ std::vector<uint32_t> RaiseDeepPits(Grid<float>& heights, float seaLevel, float 
 /// Gives the radius in corners of a circle with the area of this many corners
 [[nodiscard]] float RadiusOfCorners(int corners);
 
-/// Digs round hollows into high, flat ground, which then hold lakes on the hills. A hollow keeps away from the corners
-/// that keepAway marks, from the places to keep and from the hollows before it. For each hollow, the seed picks one of
-/// the shapes and then one of the places where it fits. The hollow has the area of the shape. Its middle is the depth of
-/// the shape under the lowest point of its rim. Gives the circle of each hollow.
-std::vector<Keep> DigHollows(Grid<float>& heights, const Grid<uint8_t>& keepAway, const std::vector<Keep>& keep, uint64_t seed,
-                             const DigSettings& settings);
+/// Digs hollows into high, flat ground, which then hold lakes on the hills. A hollow keeps away from the corners that
+/// keepAway marks, from the places to keep and from the hollows before it. For each hollow, the seed picks one of the
+/// shapes, then the side of the line to the sea for its long axis, and then one of the places where it fits. The hollow
+/// is an ellipse with the area and the elongation of the shape. Its long axis has the angle of the shape to the line
+/// from the middle to the nearest corner at `seaLevel` or lower. Its middle is the depth of the shape under the lowest
+/// point of its rim. Gives the circle round each hollow.
+std::vector<Keep> DigHollows(Grid<float>& heights, float seaLevel, const Grid<uint8_t>& keepAway, const std::vector<Keep>& keep,
+                             uint64_t seed, const DigSettings& settings);
 } // namespace openblack::landgen::lakes

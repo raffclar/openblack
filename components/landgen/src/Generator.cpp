@@ -1354,7 +1354,8 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	    [&](const auto& lake) { return land.heightCurve.AltitudeOf(lake.level) >= settings.hillHollows.lowest; });
 	auto hollowSettings = settings.hillHollows;
 	hollowSettings.count = lakes::HollowsToDig(static_cast<int>(hillLakes), settings.hillHollows);
-	lakes::DigHollows(heights, awayFromHollows, keepFromHollows, StageSeed(seed, Stage::HillHollows), hollowSettings);
+	lakes::DigHollows(heights, terrain::k_SeaLevel, awayFromHollows, keepFromHollows, StageSeed(seed, Stage::HillHollows),
+	                  hollowSettings);
 	clock.Done("hill hollows");
 	// The slide of the ground, the shore and the flat ground round the starts can make a step in the bed of a stream.
 	// Each stream falls again from its source. The towns come after this, so that no bank of a stream cuts the flat
