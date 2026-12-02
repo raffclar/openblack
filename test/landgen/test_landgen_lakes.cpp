@@ -34,6 +34,17 @@ Grid<float> Plateau(float height)
 	return {k_Side, height};
 }
 
+/// Flat ground at this height, with the sea along the low x edge
+Grid<float> PlateauBySea(float height)
+{
+	auto heights = Plateau(height);
+	for (int z = 0; z < k_Side; ++z)
+	{
+		heights.At(0, z) = 0.0f;
+	}
+	return heights;
+}
+
 /// Digs a round bowl of this radius and depth at its middle, under the ground round it
 void Bowl(Grid<float>& heights, float cx, float cz, float radius, float depth)
 {
@@ -318,7 +329,7 @@ TEST(LandgenLakes, LandAtTheSeaLevelHoldsNoLake)
 
 TEST(LandgenLakes, HollowsGoOnlyOnHighFlatGround)
 {
-	auto high = Plateau(50.0f);
+	auto high = PlateauBySea(50.0f);
 	const Grid<uint8_t> nothingToKeep(k_Side, 0);
 	lakes::DigSettings settings;
 	settings.count = 1;
@@ -327,9 +338,10 @@ TEST(LandgenLakes, HollowsGoOnlyOnHighFlatGround)
 	ASSERT_EQ(found.size(), 1u);
 	EXPECT_NEAR(found[0].level, 50.0f - lakes::Settings {}.freeboard, k_FlatRiseError);
 
-	auto low = Plateau(10.0f);
+	auto low = PlateauBySea(10.0f);
+	const auto before = low;
 	lakes::DigHollows(low, k_SeaLevel, nothingToKeep, {}, 7, settings);
-	EXPECT_TRUE(std::ranges::all_of(low.values, [](float height) { return height == 10.0f; }));
+	EXPECT_EQ(low.values, before.values);
 }
 
 TEST(LandgenLakes, AHollowHasTheAreaAndTheDepthOfAVanillaBasin)
@@ -338,14 +350,15 @@ TEST(LandgenLakes, AHollowHasTheAreaAndTheDepthOfAVanillaBasin)
 	EXPECT_NEAR(lakes::RadiusOfCorners(206), 8.098f, 0.001f);
 	for (uint64_t seed = 1; seed <= 6; ++seed)
 	{
-		auto heights = Plateau(50.0f);
+		auto heights = PlateauBySea(50.0f);
 		const Grid<uint8_t> nothingToKeep(k_Side, 0);
 		lakes::DigSettings settings;
 		settings.count = 1;
 		const auto dug = lakes::DigHollows(heights, k_SeaLevel, nothingToKeep, {}, seed, settings);
 		ASSERT_EQ(dug.size(), 1u);
-		// The flat ground keeps the bowl as dug: the middle is the depth of one shape under the rim
-		const float deepest = 50.0f - std::ranges::min(heights.values);
+		// The flat ground keeps the bowl as dug: the middle is the depth of one shape under the rim. The first row of
+		// corners is the sea.
+		const float deepest = 50.0f - std::ranges::min(std::span(heights.values).subspan(k_Side));
 		const auto shape = std::ranges::find_if(
 		    settings.shapes, [&](const lakes::HollowShape& candidate) { return std::abs(candidate.depth - deepest) < 0.001f; });
 		ASSERT_NE(shape, settings.shapes.end());
@@ -387,6 +400,41 @@ TEST(LandgenLakes, AHollowHasTheOutlineOfAVanillaBasinAlongTheCoast)
 	const float radius = lakes::RadiusOfCorners(100);
 	EXPECT_EQ(mostZ, static_cast<int>(radius * 2.0f));
 	EXPECT_EQ(mostX, static_cast<int>(radius / 2.0f));
+}
+
+TEST(LandgenLakes, TheMiddleOfAHollowIsAsFarFromTheSeaAsTheMiddleOfAVanillaBasin)
+{
+	// The sea is along the low x edge. The plateau is 63 corners wide, but the middle of each hollow is 14.0 to 40.3
+	// corners from the sea, as the middles of the vanilla basins on the hills are.
+	const Grid<uint8_t> nothingToKeep(k_Side, 0);
+	for (uint64_t seed = 1; seed <= 6; ++seed)
+	{
+		auto heights = PlateauBySea(50.0f);
+		lakes::DigSettings settings;
+		settings.count = 1;
+		settings.shapes.fill({.corners = 50, .depth = 10.0f, .elongation = 1.0f, .seaAngle = 0.0f});
+		const auto dug = lakes::DigHollows(heights, k_SeaLevel, nothingToKeep, {}, seed, settings);
+		ASSERT_EQ(dug.size(), 1u);
+		EXPECT_GE(dug[0].x, settings.nearestSea);
+		EXPECT_LE(dug[0].x, settings.farthestSea);
+	}
+	// A land with no sea gets no hollow
+	auto noSea = Plateau(50.0f);
+	EXPECT_TRUE(lakes::DigHollows(noSea, k_SeaLevel, nothingToKeep, {}, 7, {}).empty());
+}
+
+TEST(LandgenLakes, AHollowIsAsDeepInHeightUnitsAsItsVanillaBasin)
+{
+	// Above the knee of the curve each altitude unit is four height units. The plateau is at altitude 80, 140 units.
+	const HeightCurve curve {.knee = 60.0f, .stretch = 4.0f};
+	auto heights = PlateauBySea(80.0f);
+	const Grid<uint8_t> nothingToKeep(k_Side, 0);
+	lakes::DigSettings settings;
+	settings.count = 1;
+	settings.shapes.fill({.corners = 50, .depth = 12.0f, .elongation = 1.0f, .seaAngle = 0.0f});
+	ASSERT_EQ(lakes::DigHollows(heights, k_SeaLevel, nothingToKeep, {}, 7, settings, curve).size(), 1u);
+	const float deepest = std::ranges::min(std::span(heights.values).subspan(k_Side));
+	EXPECT_NEAR(curve.UnitsOf(80.0f) - curve.UnitsOf(deepest), 12.0f, 0.01f);
 }
 
 TEST(LandgenLakes, HollowsAddLakesOnTheHillsOnlyUpToTheMostThatALandHolds)

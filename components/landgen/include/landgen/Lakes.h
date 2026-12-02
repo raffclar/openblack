@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "landgen/Grid.h"
+#include "landgen/HeightCurve.h"
 
 /// The lakes above the sea level of a generated land. Each lake has its own water level and the corners that its water
 /// and its shore cover. The game draws the water of each lake at its level.
@@ -123,8 +124,15 @@ struct DigSettings
 	                                     {69, 49.0f, 0.95f, 90.0f}}};
 	/// A hollow is on ground this high at least
 	float lowest {30.0f};
-	/// The ground round a hollow differs by at most this much
+	/// The ground round a hollow differs by at most this much. No vanilla data gives this value. The dry basins on the
+	/// hills of the vanilla lands are not on flat ground. But a hollow holds a lake, and the rim of a lake follows the rule
+	/// of the vanilla lakes.
 	float roughest {6.0f};
+	/// The middle of a hollow is this many corners from the sea at least. The middles of the ten vanilla basins are 14.0
+	/// to 40.3 corners from the sea.
+	float nearestSea {14.0f};
+	/// The middle of a hollow is this many corners from the sea at most
+	float farthestSea {40.3f};
 	/// A hollow keeps this many corners from the sea, a river and the start area
 	float clearance {6.0f};
 	/// The step in corners between two places that the search for a hollow tries
@@ -186,12 +194,13 @@ std::vector<uint32_t> RaiseDeepPits(Grid<float>& heights, float seaLevel, float 
 /// Gives the radius in corners of a circle with the area of this many corners
 [[nodiscard]] float RadiusOfCorners(int corners);
 
-/// Digs hollows into high, flat ground, which then hold lakes on the hills. A hollow keeps away from the corners that
-/// keepAway marks, from the places to keep and from the hollows before it. For each hollow, the seed picks one of the
-/// shapes, then the side of the line to the sea for its long axis, and then one of the places where it fits. The hollow
-/// is an ellipse with the area and the elongation of the shape. Its long axis has the angle of the shape to the line
-/// from the middle to the nearest corner at `seaLevel` or lower. Its middle is the depth of the shape under the lowest
-/// point of its rim. Gives the circle round each hollow.
+/// Digs hollows into high, flat ground, which then hold lakes on the hills. The middle of a hollow is in the band of
+/// distances from the sea of the vanilla basins on the hills. A hollow keeps away from the corners that keepAway marks,
+/// from the places to keep and from the hollows before it. For each hollow, the seed picks one of the shapes, then the
+/// side of the line to the sea for its long axis, and then one of the places where it fits. The hollow is an ellipse
+/// with the area and the elongation of the shape. Its long axis has the angle of the shape to the line from the middle to
+/// the nearest corner at `seaLevel` or lower. Its middle is the depth of the shape under the lowest point of its rim. The
+/// heights are altitudes; the curve gives their height units for the depth. Gives the circle round each hollow.
 std::vector<Keep> DigHollows(Grid<float>& heights, float seaLevel, const Grid<uint8_t>& keepAway, const std::vector<Keep>& keep,
-                             uint64_t seed, const DigSettings& settings);
+                             uint64_t seed, const DigSettings& settings, const HeightCurve& curve = {});
 } // namespace openblack::landgen::lakes
