@@ -436,6 +436,11 @@ struct SiteSettings
 /// axes of the map
 [[nodiscard]] std::array<Site, 4> TownPlaces(float startX, float startZ, const Settings& settings);
 
+/// True when Make, with the same seed, settings and `keepClear`, gives the town of a player at `town` all the buildings
+/// and the fields of `wanted`. The town reaches away from the start at `start`. Both places are in corners.
+[[nodiscard]] bool HasRoom(Site start, Site town, const StartTown& wanted, const Grid<uint8_t>& keepClear, uint64_t seed,
+                           const Settings& settings);
+
 /// The place in corners of the temple of the player that Make gives for the same start, seed and settings
 [[nodiscard]] Site TempleOfStart(float startX, float startZ, uint64_t seed, const Settings& settings);
 

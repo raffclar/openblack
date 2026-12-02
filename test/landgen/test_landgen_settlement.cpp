@@ -98,6 +98,64 @@ Settings SmallSettings(uint64_t seed)
 }
 } // namespace
 
+TEST(LandgenSettlement, ATownOnClearGroundHasRoom)
+{
+	const settlement::Settings settings;
+	const settlement::Site start {.x = 60.0f, .z = 64.0f};
+	const settlement::Site town {.x = 60.0f + (settings.townDistance / 10.0f), .z = 64.0f};
+	for (size_t player = 0; player < 4; ++player)
+	{
+		EXPECT_TRUE(settlement::HasRoom(start, town, settlement::SkirmishTown(4, player), Clear(), 1, settings));
+	}
+}
+
+TEST(LandgenSettlement, ATownWithNoFreeGroundHasNoRoom)
+{
+	const settlement::Settings settings;
+	const settlement::Site start {.x = 60.0f, .z = 64.0f};
+	const settlement::Site town {.x = 60.0f + (settings.townDistance / 10.0f), .z = 64.0f};
+	const Grid<uint8_t> blocked(129, 1);
+	EXPECT_FALSE(settlement::HasRoom(start, town, settlement::SkirmishTown(4, 0), blocked, 1, settings));
+}
+
+TEST(LandgenSettlement, ATownWithTheWaterOnItsFieldsUsesTheSparePlaces)
+{
+	// The water covers the ground past the town, where its fields are. The spare places on the two sides of the town hold
+	// the fields, as Make puts them. The test gives the same result as Make.
+	const settlement::Settings settings;
+	const settlement::Site start {.x = 50.0f, .z = 64.0f};
+	const settlement::Site town {.x = 50.0f + (settings.townDistance / 10.0f), .z = 64.0f};
+	Grid<uint8_t> water(129, 0);
+	for (int x = static_cast<int>(town.x) + 4; x < 129; ++x)
+	{
+		for (int z = 0; z < 129; ++z)
+		{
+			water.At(x, z) = 1;
+		}
+	}
+	const auto wanted = settlement::SkirmishTown(2, 0);
+	EXPECT_TRUE(settlement::HasRoom(start, town, wanted, water, 1, settings));
+	Grid<uint8_t> ground(129, 0);
+	ground.At(static_cast<int>(std::lround(town.x)), static_cast<int>(town.z)) = 1;
+	const auto plan = settlement::Make(start.x, start.z, water, 1, settings, wanted, std::span(&ground, 1));
+	EXPECT_NEAR(plan.town.x, town.x * 10.0f, 0.01f);
+	EXPECT_EQ(plan.town.fields.size(), wanted.fields);
+	// The water also covers the spare places past the side of the town: the fields have no room
+	for (int x = 0; x < 129; ++x)
+	{
+		for (int z = 0; z < 129; ++z)
+		{
+			if (z < static_cast<int>(town.z) - 2 || z > static_cast<int>(town.z) + 2 || x < static_cast<int>(start.x) + 8)
+			{
+				water.At(x, z) = 1;
+			}
+		}
+	}
+	EXPECT_FALSE(settlement::HasRoom(start, town, wanted, water, 1, settings));
+	EXPECT_LT(settlement::Make(start.x, start.z, water, 1, settings, wanted, std::span(&ground, 1)).town.fields.size(),
+	          wanted.fields);
+}
+
 TEST(LandgenSettlement, TheTempleAndTheTownAreOnTwoSidesOfTheStart)
 {
 	const settlement::Settings settings;

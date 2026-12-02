@@ -198,9 +198,9 @@ struct StartSettings
 	float riverDistance {10.0f};
 	/// The places that the town of the player can take from the middle of the start, in corners, and the test of the
 	/// ground at a place. With the places and the test, a start needs one place that passes the test. The test gets the
-	/// place of the town in corners and the altitude of the flat ground of the start.
+	/// place of the town and the middle of the start in corners, and the altitude of the flat ground of the start.
 	std::span<const players::Start> townPlaces {};
-	const std::function<bool(players::Start, float)>* townFits {nullptr};
+	const std::function<bool(players::Start, players::Start, float)>* townFits {nullptr};
 	/// The distance from each corner to the water, in corners. When it is given, the ground near the water keeps the
 	/// shore steps of the lands of the story (see ShoreBlendWeight).
 	std::span<const float> waterDistance {};

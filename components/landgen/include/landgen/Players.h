@@ -71,12 +71,12 @@ struct Ground
 	std::function<bool(int x, int z, size_t player)> templeSea {};
 	/// The places that the town of a player can take from the middle of its start, in corners, and the test of the ground
 	/// at a place. With the places and the test, a start needs one place that passes the test. The test gets the place of
-	/// the town in corners and the altitude of the flat ground of the start. The town of a start takes the first place,
-	/// from the first place of the player round the list, that passes the test, keeps settings.nearestRival from the
-	/// other towns and is on the part of player one. Without the test, each place passes it. The places go round the start
-	/// in the order that the plan of the start uses.
+	/// the town and the middle of the start in corners, and the altitude of the flat ground of the start. The town of a start
+	/// takes the first place, from the first place of the player round the list, that passes the test, keeps
+	/// settings.nearestRival from the other towns and is on the part of player one. Without the test, each place passes it. The
+	/// places go round the start in the order that the plan of the start uses.
 	std::span<const Start> townPlaces {};
-	const std::function<bool(Start, float)>* townFits {nullptr};
+	const std::function<bool(Start, Start, float)>* townFits {nullptr};
 };
 
 /// The least and the most value of a share

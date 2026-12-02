@@ -945,6 +945,31 @@ std::array<Site, 4> settlement::TownPlaces(float startX, float startZ, const Set
 	return places;
 }
 
+bool settlement::HasRoom(Site start, Site town, const StartTown& wanted, const Grid<uint8_t>& keepClear, uint64_t seed,
+                         const Settings& settings)
+{
+	const float dx = town.x - start.x;
+	const float dz = town.z - start.z;
+	const float length = std::sqrt((dx * dx) + (dz * dz));
+	if (length <= 0.0f)
+	{
+		return true;
+	}
+	// The direction of the town takes no random numbers, so the lay gets the same numbers as in Make: the tribe, the first
+	// direction and the turn of the temple come first
+	Random random(StageSeed(seed, Stage::StartTown));
+	static_cast<void>(DrawStart(random, start.x, start.z, settings, {}));
+	static_cast<void>(random.NextBelow(k_FullTurn));
+	Town plan;
+	plan.x = town.x * k_MetresPerCorner;
+	plan.z = town.z * k_MetresPerCorner;
+	Lay(plan, {.x = dx / length, .z = dz / length}, wanted, keepClear, random, settings);
+	const size_t extras = (wanted.workshopWood.has_value() ? 1U : 0U) + (wanted.graveyard.has_value() ? 1U : 0U);
+	// The town centre, the storage pit and the creche come before the houses
+	const size_t buildings = 1 + k_FixedBuildings + wanted.houses.size() + wanted.plannedHouses.size() + extras;
+	return plan.buildings.size() == buildings && plan.fields.size() == wanted.fields;
+}
+
 Site settlement::TempleOfStart(float startX, float startZ, uint64_t seed, const Settings& settings)
 {
 	Random random(StageSeed(seed, Stage::StartTown));
