@@ -2516,3 +2516,66 @@ TEST(LandgenGenerator, TheLakesOfTheHighGroundHaveTheirLevelsInHeightUnits)
 	}
 	ASSERT_GT(aboveKnee, 0u);
 }
+
+// The lands of the story have one to four islands. A channel that opens closed water to the sea can cut a small piece of
+// land off, and such a piece goes under the sea as the other small pieces do. On seeds 23 and 99 (big islands) the
+// channels cut such pieces off. The full lands take too long in a build with no optimisation, so the test runs only in
+// an optimised build.
+TEST(LandgenGenerator, AGeneratedLandHasOneToFourIslands)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	// The land measure counts a piece of land with five corners or more as an island
+	constexpr size_t k_SmallestIsland = 5;
+	constexpr size_t k_MostIslands = 4;
+	for (const uint64_t seed : {uint64_t {23}, uint64_t {99}})
+	{
+		Settings settings;
+		settings.seed = seed;
+		const auto land = Generate(settings);
+		const auto& cells = land.cells;
+		const auto isLand = [&cells](size_t index) {
+			return cells.values[index].altitude > 0 && cells.values[index].properties.hasWater == 0;
+		};
+		std::vector<uint8_t> seen(cells.values.size(), 0);
+		std::vector<size_t> open;
+		size_t islands = 0;
+		for (size_t start = 0; start < cells.values.size(); ++start)
+		{
+			if (seen[start] != 0 || !isLand(start))
+			{
+				continue;
+			}
+			size_t size = 0;
+			seen[start] = 1;
+			open.assign(1, start);
+			while (!open.empty())
+			{
+				const size_t here = open.back();
+				open.pop_back();
+				++size;
+				const int x = cells.XOf(here);
+				const int z = cells.ZOf(here);
+				for (const auto& [dx, dz] :
+				     std::array {std::pair {1, 0}, std::pair {-1, 0}, std::pair {0, 1}, std::pair {0, -1}})
+				{
+					if (!cells.Contains(x + dx, z + dz))
+					{
+						continue;
+					}
+					const size_t next = cells.Index(x + dx, z + dz);
+					if (seen[next] == 0 && isLand(next))
+					{
+						seen[next] = 1;
+						open.push_back(next);
+					}
+				}
+			}
+			islands += size >= k_SmallestIsland ? 1 : 0;
+		}
+		EXPECT_GE(islands, 1u) << "seed " << seed;
+		EXPECT_LE(islands, k_MostIslands) << "seed " << seed;
+	}
+#endif
+}

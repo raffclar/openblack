@@ -2413,6 +2413,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto faceDistance = climate::DistanceToWater(faces);
 	const auto nearFaces = Mask(side, [&](size_t i) { return faceDistance.values[i] <= settings.shelf.cliffBasinReach; });
 	static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor));
+	// A channel that opens closed water can cut a small piece of land off. The lands of the story have one to four
+	// islands, so these pieces also go under the sea.
+	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
+	terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
 	static_cast<void>(
 	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), behindSeaCliffs.values));
 	// The rivers, the slide and the shore can move the coast to the side of a stream. Such a stream ends in the water
