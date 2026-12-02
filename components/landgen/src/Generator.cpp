@@ -2790,7 +2790,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// The second search can give the same starts for two arrangements. Thus the list has more arrangements than tries.
 	const uint32_t tries = std::max(settings.players.tries, 1u);
 	const uint32_t mostTries = std::max(settings.players.mostTries, tries);
-	const auto searchStarts = [&](bool offPartTowns) {
+	const auto searchStarts = [&](players::TownRoom room) {
 		std::vector<players::Start> firsts;
 		if (rankedAreas.empty())
 		{
@@ -2803,7 +2803,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		return players::FindArrangements(
 		    heights, templeSea, riverDistance, firsts, townOffsets,
 		    startGround(heights, &firstParts, &firstView.lakes, &firstView.units, shareTest(heights, shareCount)),
-		    settings.players, static_cast<size_t>(mostTries) * k_ArrangementsForEachTry, offPartTowns);
+		    settings.players, static_cast<size_t>(mostTries) * k_ArrangementsForEachTry, room);
 	};
 	// True when each start and its town are on the part of the land of player one after the starts become flat and the
 	// cliff faces get their limit. The flat ground of a start on a high step can stand above a cliff all round, and then
@@ -2876,8 +2876,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	};
 	// The search gives the arrangements in the order of reach and fairness only. Thus the best arrangement can come after
 	// arrangements that a path does not join.
-	const auto rankSearch = [&](bool offPartTowns) {
-		auto found = searchStarts(offPartTowns);
+	const auto rankSearch = [&](players::TownRoom room) {
+		auto found = searchStarts(room);
 		const bool isJoined = players::MoveBestToFront(found, playerCount, joined);
 		return Ranked {.arrangements = std::move(found), .joined = isJoined};
 	};
@@ -2897,7 +2897,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		useStep(step);
 		shareRange = withShare ? templeBands.at(step.band).share : std::nullopt;
 		rankedAreas = rankBand();
-		auto found = rankSearch(false);
+		auto found = rankSearch(players::TownRoom::OnPart);
 		if (!found.arrangements.empty() && (best.arrangements.empty() || rank(found) > rank(best)))
 		{
 			best = std::move(found);
@@ -3033,7 +3033,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	};
 	// Makes the land for each arrangement of the list in turn. The first tries always run. The later tries run only while
 	// no land has all the starts, joined, with complete towns, all the neutral towns and inside the ranges.
-	const auto tryArrangements = [&](const std::vector<players::Arrangement>& arrangements, bool offPartTowns) {
+	const auto tryArrangements = [&](const std::vector<players::Arrangement>& arrangements, players::TownRoom room) {
 		const size_t triedBefore = tried.size();
 		for (const auto& arrangement : arrangements)
 		{
@@ -3082,7 +3082,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			    players::FindArrangements(tryHeights, templeSea, riverDistance, std::span(&first, 1), townOffsets,
 			                              startGround(tryHeights, &parts, &view.lakes, &view.units,
 			                                          tryCount.has_value() ? shareTest(tryHeights, *tryCount) : nullptr),
-			                              settings.players, 1, offPartTowns);
+			                              settings.players, 1, room);
 			// The second search can find no place for a start that the first search found. Then the try keeps the starts of
 			// the first search, and the count of the finished land judges them. The try also keeps the starts of the first
 			// search when a path joins them and no path joins the starts of the second search, and when the second search
@@ -3145,7 +3145,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			      "start move", tryBegin);
 		}
 	};
-	tryArrangements(best.arrangements, false);
+	tryArrangements(best.arrangements, players::TownRoom::OnPart);
 	moveStarts();
 	// The search sees the parts of the land before the later stages, which can join a town to the part of player one.
 	// Thus, when no land has joined starts with complete towns, the generator also tries the arrangements with towns off
@@ -3153,8 +3153,47 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	if (kept.has_value() && keptStarts == playerCount && (!keptJoined || !keptComplete))
 	{
 		rankedAreas = rankBand();
-		tryArrangements(rankSearch(true).arrangements, true);
+		tryArrangements(rankSearch(players::TownRoom::OffPart).arrangements, players::TownRoom::OffPart);
 		moveStarts();
+	}
+	// The search can put a town at a place that does not pass the test of the ground, when the towns of the other players
+	// are near the places that pass it. Each town of a player on the skirmish lands is complete. Thus, when no land has
+	// all the starts, joined, with complete towns, the generator also tries the arrangements where each town is at a place
+	// that passes the test. It takes the steps of the search in the same order, and stops at the first step that gives
+	// all the starts.
+	if (kept.has_value() && keptStarts == playerCount && (!keptJoined || !keptComplete))
+	{
+		const auto keptSettings = startSettings;
+		const auto keptShare = shareRange;
+		const auto tryFittingTowns = [&] {
+			for (const size_t band : bandOrder)
+			{
+				const auto& step = searchSteps.at(band);
+				for (const bool withShare : {true, false})
+				{
+					if (withShare && !templeBands.at(step.band).share.has_value())
+					{
+						continue;
+					}
+					useStep(step);
+					shareRange = withShare ? templeBands.at(step.band).share : std::nullopt;
+					rankedAreas = rankBand();
+					const auto found = rankSearch(players::TownRoom::Fitting);
+					if (!found.arrangements.empty() && found.arrangements.front().starts.size() == playerCount)
+					{
+						// Each try copies the land, so a kept try has the band of its starts
+						land.templeBand = step.band;
+						tryArrangements(found.arrangements, players::TownRoom::Fitting);
+						moveStarts();
+						return;
+					}
+				}
+			}
+		};
+		tryFittingTowns();
+		startSettings = keptSettings;
+		shareRange = keptShare;
+		land.templeBand = bestBand;
 	}
 	if (!kept.has_value())
 	{
