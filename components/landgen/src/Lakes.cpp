@@ -12,11 +12,14 @@
 #include <cmath>
 
 #include <algorithm>
+#include <functional>
 #include <limits>
+#include <numbers>
 #include <numeric>
 
 #include "landgen/Hydrology.h"
 #include "landgen/Random.h"
+#include "landgen/Turn.h"
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::lakes;
@@ -455,6 +458,68 @@ size_t Root(std::vector<size_t>& parents, size_t index)
 	}
 	return index;
 }
+/// For each corner, the index of the nearest corner that `marked` gives, or -1 when no corner is marked. Two passes carry
+/// the nearest marked corner from each neighbour along the axes and the diagonals, and each corner keeps the nearest one.
+std::vector<int32_t> NearestMarked(int side, const std::function<bool(size_t)>& marked)
+{
+	const auto count = static_cast<size_t>(side) * static_cast<size_t>(side);
+	std::vector<int32_t> nearest(count, -1);
+	for (size_t i = 0; i < count; ++i)
+	{
+		if (marked(i))
+		{
+			nearest[i] = static_cast<int32_t>(i);
+		}
+	}
+	const auto squared = [side](int x, int z, int32_t index) {
+		const int dx = (index / side) - x;
+		const int dz = (index % side) - z;
+		return (dx * dx) + (dz * dz);
+	};
+	const auto take = [&](int x, int z, int nx, int nz) {
+		if (nx < 0 || nz < 0 || nx >= side || nz >= side)
+		{
+			return;
+		}
+		const int fromIndex = (nx * side) + nz;
+		const int toIndex = (x * side) + z;
+		const auto from = nearest[static_cast<size_t>(fromIndex)];
+		auto& to = nearest[static_cast<size_t>(toIndex)];
+		if (from >= 0 && (to < 0 || squared(x, z, from) < squared(x, z, to)))
+		{
+			to = from;
+		}
+	};
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			take(x, z, x - 1, z);
+			take(x, z, x, z - 1);
+			take(x, z, x - 1, z - 1);
+			take(x, z, x - 1, z + 1);
+		}
+		for (int z = side - 1; z >= 0; --z)
+		{
+			take(x, z, x, z + 1);
+		}
+	}
+	for (int x = side - 1; x >= 0; --x)
+	{
+		for (int z = side - 1; z >= 0; --z)
+		{
+			take(x, z, x + 1, z);
+			take(x, z, x, z + 1);
+			take(x, z, x + 1, z + 1);
+			take(x, z, x + 1, z - 1);
+		}
+		for (int z = 0; z < side; ++z)
+		{
+			take(x, z, x, z - 1);
+		}
+	}
+	return nearest;
+}
 } // namespace
 
 std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settings& settings, std::span<const Keep> dry,
@@ -714,33 +779,81 @@ std::vector<uint32_t> lakes::RaiseDeepPits(Grid<float>& heights, float seaLevel,
 	return raised;
 }
 
-std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& keepAway, const std::vector<Keep>& keep,
-                                    uint64_t seed, const DigSettings& settings)
+float lakes::RadiusOfCorners(int corners)
+{
+	return std::sqrt(static_cast<float>(std::max(corners, 0)) / std::numbers::pi_v<float>);
+}
+
+std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const Grid<uint8_t>& keepAway,
+                                    const std::vector<Keep>& keep, uint64_t seed, const DigSettings& settings,
+                                    const HeightCurve& curve)
 {
 	const int side = heights.side;
 	const int step = std::max(settings.step, 1);
+	// The nearest sea corner of each corner. The hollows are on high ground, so the sea does not change while they are dug.
+	const auto nearestSea = NearestMarked(side, [&](size_t i) { return heights.values[i] <= seaLevel; });
 	Random random(seed);
 	std::vector<Keep> dug;
 	for (int hollow = 0; hollow < settings.count; ++hollow)
 	{
-		const float radius = random.NextRange(settings.smallest, settings.largest);
-		const float outer = radius + 2.0f;
-		const float reach = radius + settings.clearance;
+		const auto& shape = settings.shapes.at(random.NextBelow(static_cast<uint32_t>(settings.shapes.size())));
+		// The long axis turns from the line to the sea to one side or the other. The seed picks the side.
+		const float sign = random.NextBelow(2) == 0 ? 1.0f : -1.0f;
+		const float turn = sign * shape.seaAngle * (std::numbers::pi_v<float> / 180.0f);
+		const auto cosineAndSine = CosineAndSine(turn);
+		const float turnCos = cosineAndSine.first;
+		const float turnSin = cosineAndSine.second;
+		// An ellipse with the area of the shape. Its long half-axis divided by the radius of the circle of the same area
+		// is the elongation of the shape.
+		const float radius = RadiusOfCorners(shape.corners);
+		const float elongation = std::max(shape.elongation, 1.0f);
+		const float along = radius * elongation;
+		const float across = radius / elongation;
+		const float outerAlong = along + 2.0f;
+		const float outerAcross = across + 2.0f;
+		const float reachAlong = along + settings.clearance;
+		const float reachAcross = across + settings.clearance;
 		const auto apart = [&](const Keep& other, float x, float z) {
 			const float dx = other.x - x;
 			const float dz = other.z - z;
-			const float distance = other.radius + reach;
+			const float distance = other.radius + reachAlong;
 			return (dx * dx) + (dz * dz) > distance * distance;
 		};
-		// Each place where the hollow fits: high, flat ground, away from the corners to keep away from, the places to keep
-		// and the hollows before it. The lowest point of the rim of the place is in `rims`.
+		// The direction of the long axis of a hollow with its middle at this corner. With no sea on the land, the line to
+		// the sea is the x axis.
+		const auto axisAt = [&](int x, int z) {
+			const int index = (x * side) + z;
+			const auto sea = nearestSea[static_cast<size_t>(index)];
+			float toX = 1.0f;
+			float toZ = 0.0f;
+			if (sea >= 0 && sea != index)
+			{
+				const int seaX = sea / side;
+				const int seaZ = sea % side;
+				toX = static_cast<float>(seaX - x);
+				toZ = static_cast<float>(seaZ - z);
+				const float length = std::sqrt((toX * toX) + (toZ * toZ));
+				toX /= length;
+				toZ /= length;
+			}
+			return std::pair {(toX * turnCos) - (toZ * turnSin), (toX * turnSin) + (toZ * turnCos)};
+		};
+		// How far out in an ellipse with these half-axes an offset is: less than 1 is in the ellipse
+		const auto part = [](std::pair<float, float> axis, int dx, int dz, float halfAlong, float halfAcross) {
+			const float a = (static_cast<float>(dx) * axis.first) + (static_cast<float>(dz) * axis.second);
+			const float b = (static_cast<float>(dz) * axis.first) - (static_cast<float>(dx) * axis.second);
+			return ((a * a) / (halfAlong * halfAlong)) + ((b * b) / (halfAcross * halfAcross));
+		};
+		// Each place where the hollow fits: high, flat ground in the band of distances from the sea, away from the corners to
+		// keep away from, the places to keep and the hollows before it. The lowest point of the rim of the place is in
+		// `rims`.
 		std::vector<Keep> places;
 		std::vector<float> rims;
-		const auto first = static_cast<int>(std::ceil(reach));
-		const auto end = static_cast<int>(std::floor(static_cast<float>(side - 1) - reach));
-		for (int x = first; x < end; x += step)
+		const auto whole = static_cast<int>(std::ceil(reachAlong));
+		const auto end = static_cast<int>(std::floor(static_cast<float>(side - 1) - reachAlong));
+		for (int x = whole; x < end; x += step)
 		{
-			for (int z = first; z < end; z += step)
+			for (int z = whole; z < end; z += step)
 			{
 				const auto cx = static_cast<float>(x);
 				const auto cz = static_cast<float>(z);
@@ -750,7 +863,22 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& k
 				{
 					continue;
 				}
-				const auto whole = static_cast<int>(std::ceil(reach));
+				const int index = (x * side) + z;
+				const auto sea = nearestSea[static_cast<size_t>(index)];
+				if (sea < 0)
+				{
+					continue;
+				}
+				const int seaX = sea / side;
+				const int seaZ = sea % side;
+				const auto seaDx = static_cast<float>(seaX - x);
+				const auto seaDz = static_cast<float>(seaZ - z);
+				const float seaDistance = std::sqrt((seaDx * seaDx) + (seaDz * seaDz));
+				if (seaDistance < settings.nearestSea || seaDistance > settings.farthestSea)
+				{
+					continue;
+				}
+				const auto axis = axisAt(x, z);
 				bool fits = true;
 				float low = std::numeric_limits<float>::max();
 				float high = 0.0f;
@@ -759,8 +887,7 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& k
 				{
 					for (int dz = -whole; dz <= whole; ++dz)
 					{
-						const float distance = std::sqrt(static_cast<float>((dx * dx) + (dz * dz)));
-						if (distance > reach)
+						if (part(axis, dx, dz, reachAlong, reachAcross) > 1.0f)
 						{
 							continue;
 						}
@@ -769,12 +896,12 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& k
 							fits = false;
 							break;
 						}
-						if (distance <= outer)
+						if (part(axis, dx, dz, outerAlong, outerAcross) <= 1.0f)
 						{
 							const float height = heights.At(x + dx, z + dz);
 							low = std::min(low, height);
 							high = std::max(high, height);
-							if (distance >= radius)
+							if (part(axis, dx, dz, along, across) >= 1.0f)
 							{
 								rim = std::min(rim, height);
 							}
@@ -783,7 +910,7 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& k
 				}
 				if (fits && low >= settings.lowest && high - low <= settings.roughest)
 				{
-					places.push_back({.x = cx, .z = cz, .radius = radius});
+					places.push_back({.x = cx, .z = cz, .radius = along});
 					rims.push_back(rim);
 				}
 			}
@@ -793,22 +920,23 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& k
 			continue;
 		}
 		// The seed picks one of the places. The ground goes down from the lowest point of the rim to the depth at the
-		// middle, as a bowl.
+		// middle, as a bowl. The depth is in height units.
 		const auto pick = random.NextBelow(static_cast<uint32_t>(places.size()));
 		const auto& place = places[pick];
-		const float rim = rims[pick];
+		const float rim = curve.UnitsOf(rims[pick]);
 		const auto x = static_cast<int>(place.x);
 		const auto z = static_cast<int>(place.z);
-		const auto whole = static_cast<int>(std::ceil(radius));
-		for (int dx = -whole; dx <= whole; ++dx)
+		const auto axis = axisAt(x, z);
+		const auto reach = static_cast<int>(std::ceil(along));
+		for (int dx = -reach; dx <= reach; ++dx)
 		{
-			for (int dz = -whole; dz <= whole; ++dz)
+			for (int dz = -reach; dz <= reach; ++dz)
 			{
-				const float part = static_cast<float>((dx * dx) + (dz * dz)) / (radius * radius);
-				if (part < 1.0f)
+				const float inside = part(axis, dx, dz, along, across);
+				if (inside < 1.0f)
 				{
 					auto& height = heights.At(x + dx, z + dz);
-					height = std::min(height, rim - (settings.depth * (1.0f - part)));
+					height = std::min(height, curve.AltitudeOf(rim - (shape.depth * (1.0f - inside))));
 				}
 			}
 		}
