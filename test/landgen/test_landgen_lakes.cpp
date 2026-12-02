@@ -332,6 +332,27 @@ TEST(LandgenLakes, HollowsGoOnlyOnHighFlatGround)
 	EXPECT_TRUE(std::ranges::all_of(low.values, [](float height) { return height == 10.0f; }));
 }
 
+TEST(LandgenLakes, AHollowHasTheAreaAndTheDepthOfAVanillaBasin)
+{
+	EXPECT_FLOAT_EQ(lakes::RadiusOfCorners(0), 0.0f);
+	EXPECT_NEAR(lakes::RadiusOfCorners(206), 8.098f, 0.001f);
+	for (uint64_t seed = 1; seed <= 6; ++seed)
+	{
+		auto heights = Plateau(50.0f);
+		const Grid<uint8_t> nothingToKeep(k_Side, 0);
+		lakes::DigSettings settings;
+		settings.count = 1;
+		const auto dug = lakes::DigHollows(heights, nothingToKeep, {}, seed, settings);
+		ASSERT_EQ(dug.size(), 1u);
+		// The flat ground keeps the bowl as dug: the middle is the depth of one shape under the rim
+		const float deepest = 50.0f - std::ranges::min(heights.values);
+		const auto shape = std::ranges::find_if(
+		    settings.shapes, [&](const lakes::HollowShape& candidate) { return std::abs(candidate.depth - deepest) < 0.001f; });
+		ASSERT_NE(shape, settings.shapes.end());
+		EXPECT_FLOAT_EQ(dug[0].radius, lakes::RadiusOfCorners(shape->corners));
+	}
+}
+
 TEST(LandgenLakes, HollowsAddLakesOnTheHillsOnlyUpToTheMostThatALandHolds)
 {
 	lakes::DigSettings settings;
