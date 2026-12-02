@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
+#include <ranges>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -579,6 +581,102 @@ TEST(LandgenPaths, TheWalkPartsDivideTheLandAtTheCellsThatAreTooSteepAndAtTheWat
 	EXPECT_EQ(walkParts.At(9, 39), 0U);
 	EXPECT_EQ(walkParts.At(10, 40), 0U);
 	EXPECT_NE(walkParts.At(11, 41), 0U);
+}
+
+namespace
+{
+/// Lifts the square of corners from `low` to `high` on each axis to 60 altitude units. The cells round the square are
+/// too steep, so the square is a walk part apart from the land round it.
+void LiftSquare(FlatLand& land, int low, int high)
+{
+	for (int x = low; x <= high; ++x)
+	{
+		for (int z = low; z <= high; ++z)
+		{
+			land.heights.At(x, z) = 60.0f;
+		}
+	}
+}
+} // namespace
+
+TEST(LandgenPaths, ARampJoinsALargePartToTheLargestWalkPart)
+{
+	FlatLand land;
+	LiftSquare(land, 20, 40);
+	const auto before = land.heights;
+	const auto settings = Straight();
+	const auto apart = WalkParts(land.GroundOf(), settings);
+	ASSERT_NE(apart.At(30, 30), apart.At(5, 5));
+	JoinWalkParts(land.heights, land.curve, land.water, {}, {}, settings);
+	const auto joined = WalkParts(land.GroundOf(), settings);
+	EXPECT_NE(joined.At(30, 30), 0U);
+	EXPECT_EQ(joined.At(30, 30), joined.At(5, 5));
+	// The ramp only cuts the ground down, and most of the square keeps its height
+	EXPECT_TRUE(std::ranges::equal(land.heights.values, before.values, std::less_equal<>()));
+	EXPECT_GT(std::ranges::count(land.heights.values, 60.0f), 21 * 21 / 2);
+}
+
+TEST(LandgenPaths, ASmallWalkPartStaysApartWhenTheLargestPartHoldsTheShareOfTheStory)
+{
+	FlatLand land;
+	LiftSquare(land, 20, 28);
+	const auto before = land.heights;
+	const auto settings = Straight();
+	JoinWalkParts(land.heights, land.curve, land.water, {}, {}, settings);
+	EXPECT_EQ(land.heights.values, before.values);
+	// A place on the small part makes it join
+	const std::array<Place, 1> places {{{.x = 24.0f, .z = 24.0f}}};
+	JoinWalkParts(land.heights, land.curve, land.water, {}, places, settings);
+	const auto joined = WalkParts(land.GroundOf(), settings);
+	EXPECT_EQ(joined.At(24, 24), joined.At(5, 5));
+}
+
+TEST(LandgenPaths, NoRampCrossesACellWhoseFixedCornersAreTooSteep)
+{
+	FlatLand land;
+	LiftSquare(land, 20, 40);
+	// The square and the ring of corners round it are fixed, so each cell round the square has fixed corners at the two
+	// heights
+	Grid<uint8_t> fixed(k_Side, 0);
+	for (int x = 19; x <= 41; ++x)
+	{
+		for (int z = 19; z <= 41; ++z)
+		{
+			fixed.At(x, z) = 1;
+		}
+	}
+	const auto before = land.heights;
+	JoinWalkParts(land.heights, land.curve, land.water, fixed.values, {}, Straight());
+	EXPECT_EQ(land.heights.values, before.values);
+}
+
+TEST(LandgenPaths, ARampLiftsTheGroundToAFixedSquare)
+{
+	FlatLand land;
+	LiftSquare(land, 20, 40);
+	// The square is fixed, but the ring of corners round it is not
+	Grid<uint8_t> fixed(k_Side, 0);
+	for (int x = 20; x <= 40; ++x)
+	{
+		for (int z = 20; z <= 40; ++z)
+		{
+			fixed.At(x, z) = 1;
+		}
+	}
+	const auto before = land.heights;
+	const auto settings = Straight();
+	JoinWalkParts(land.heights, land.curve, land.water, fixed.values, {}, settings);
+	const auto joined = WalkParts(land.GroundOf(), settings);
+	EXPECT_EQ(joined.At(30, 30), joined.At(5, 5));
+	for (size_t i = 0; i < fixed.values.size(); ++i)
+	{
+		if (fixed.values[i] != 0)
+		{
+			EXPECT_EQ(land.heights.values[i], before.values[i]);
+		}
+	}
+	EXPECT_TRUE(std::ranges::any_of(std::views::iota(size_t {0}, land.heights.values.size()),
+	                                [&](size_t i) { return land.heights.values[i] > before.values[i]; }));
 }
 
 TEST(LandgenPaths, TheWalkMapAvoidsTheBlockedCellsNextToTheLandOfTheWalk)

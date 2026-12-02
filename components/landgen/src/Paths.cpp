@@ -13,9 +13,12 @@
 
 #include <algorithm>
 #include <array>
+#include <deque>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <queue>
+#include <ranges>
 #include <tuple>
 #include <utility>
 
@@ -639,6 +642,322 @@ Grid<uint32_t> paths::WalkParts(const Ground& ground, const Settings& settings)
 		}
 	}
 	return parts;
+}
+
+void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const Grid<uint8_t>& water,
+                          std::span<const uint8_t> fixed, std::span<const Place> places, const Settings& settings)
+{
+	const int side = heights.side;
+	if (side < 2)
+	{
+		return;
+	}
+	// The rise of a cell in whole height units, as the game draws the corners. A cell is too steep when its corners
+	// differ by more than this.
+	const auto steepestUnits = static_cast<int>(std::floor(settings.steepestCellRise / k_MetresPerUnit));
+	Grid<int> units(side, 0);
+	std::ranges::transform(heights.values, units.values.begin(),
+	                       [&curve](float height) { return static_cast<int>(curve.WholeUnitsOf(std::max(height, 0.0f))); });
+	const auto unitsOf = [&units](size_t corner) { return units.values[corner]; };
+	const auto isFixed = [&](size_t corner) { return !fixed.empty() && fixed[corner] != 0; };
+	// The four corners of a cell, by the corner at its lowest x and z
+	const auto cornersOf = [&](int x, int z) {
+		return std::array<size_t, 4> {heights.Index(x, z), heights.Index(x, z + 1), heights.Index(x + 1, z),
+		                              heights.Index(x + 1, z + 1)};
+	};
+	const auto isWet = [&](int x, int z) {
+		return std::ranges::any_of(cornersOf(x, z), [&](size_t corner) { return water.values[corner] != 0; });
+	};
+	const auto riseOf = [&](int x, int z) {
+		int lowest = std::numeric_limits<int>::max();
+		int highest = std::numeric_limits<int>::lowest();
+		for (const auto corner : cornersOf(x, z))
+		{
+			lowest = std::min(lowest, unitsOf(corner));
+			highest = std::max(highest, unitsOf(corner));
+		}
+		return highest - lowest;
+	};
+	// Each changed corner, with its old height and units
+	std::vector<std::tuple<size_t, float, int>> changed;
+	const auto setUnits = [&](size_t corner, int newUnits) {
+		changed.emplace_back(corner, heights.values[corner], units.values[corner]);
+		heights.values[corner] = curve.AltitudeOf(static_cast<float>(newUnits));
+		units.values[corner] = newUnits;
+	};
+	// The corners that a ramp lifted to a fixed corner. They do not go down again, so the ramp has an end.
+	Grid<uint8_t> lifted(side, 0);
+	const auto isHeld = [&](size_t corner) { return isFixed(corner) || lifted.values[corner] != 0; };
+	// Makes one cell not too steep. The corners that are too far below the highest held corner go up and are then held.
+	// The corners that are too high above the lowest corner go down. True when a corner moved.
+	const auto level = [&](int x, int z) {
+		const auto corners = cornersOf(x, z);
+		bool moved = false;
+		int highestHeld = std::numeric_limits<int>::lowest();
+		for (const auto corner : corners)
+		{
+			if (isHeld(corner))
+			{
+				highestHeld = std::max(highestHeld, unitsOf(corner));
+			}
+		}
+		for (const auto corner : corners)
+		{
+			if (!isHeld(corner) && highestHeld > std::numeric_limits<int>::lowest() &&
+			    unitsOf(corner) < highestHeld - steepestUnits)
+			{
+				setUnits(corner, highestHeld - steepestUnits);
+				lifted.values[corner] = 1;
+				moved = true;
+			}
+		}
+		int lowest = std::numeric_limits<int>::max();
+		for (const auto corner : corners)
+		{
+			lowest = std::min(lowest, unitsOf(corner));
+		}
+		for (const auto corner : corners)
+		{
+			if (!isHeld(corner) && unitsOf(corner) > lowest + steepestUnits)
+			{
+				setUnits(corner, lowest + steepestUnits);
+				moved = true;
+			}
+		}
+		return moved;
+	};
+	Grid<uint8_t> tried(side, 0);
+	constexpr std::array<std::pair<int, int>, 4> k_Axes {{{-1, 0}, {0, -1}, {1, 0}, {0, 1}}};
+	const auto inside = [side](int x, int z) { return x >= 0 && z >= 0 && x < side - 1 && z < side - 1; };
+	// The walk parts as WalkParts finds them, but from the whole height units, as the game draws the corners
+	const auto walkParts = [&]() {
+		Grid<uint32_t> parts(side, 0);
+		uint32_t count = 0;
+		std::vector<size_t> next;
+		const auto open = [&](int x, int z) { return inside(x, z) && !isWet(x, z) && riseOf(x, z) <= steepestUnits; };
+		for (size_t first = 0; first < parts.values.size(); ++first)
+		{
+			if (parts.values[first] != 0 || !open(parts.XOf(first), parts.ZOf(first)))
+			{
+				continue;
+			}
+			++count;
+			parts.values[first] = count;
+			next.assign(1, first);
+			while (!next.empty())
+			{
+				const auto here = next.back();
+				next.pop_back();
+				for (const auto& [dx, dz] : k_Axes)
+				{
+					const int x = parts.XOf(here) + dx;
+					const int z = parts.ZOf(here) + dz;
+					if (open(x, z) && parts.At(x, z) == 0)
+					{
+						parts.At(x, z) = count;
+						next.push_back(parts.Index(x, z));
+					}
+				}
+			}
+		}
+		return parts;
+	};
+	auto parts = walkParts();
+	while (true)
+	{
+		std::vector<uint32_t> sizes;
+		std::vector<size_t> firstCell;
+		for (size_t i = 0; i < parts.values.size(); ++i)
+		{
+			const auto part = parts.values[i];
+			if (part >= sizes.size())
+			{
+				sizes.resize(part + 1, 0);
+				firstCell.resize(part + 1, i);
+			}
+			++sizes[part];
+		}
+		if (sizes.size() < 3)
+		{
+			return;
+		}
+		sizes[0] = 0;
+		const auto largest = static_cast<uint32_t>(std::ranges::max_element(sizes) - sizes.begin());
+		// The parts that must join: the large parts and the parts of the places
+		std::vector<bool> mustJoin(sizes.size(), false);
+		for (size_t part = 1; part < sizes.size(); ++part)
+		{
+			mustJoin[part] = sizes[part] > settings.largestApartPart;
+		}
+		for (const auto& place : places)
+		{
+			const auto x = static_cast<int>(std::floor(place.x));
+			const auto z = static_cast<int>(std::floor(place.z));
+			if (parts.Contains(x, z))
+			{
+				mustJoin[parts.At(x, z)] = true;
+			}
+		}
+		// The largest part that must join and that no ramp tried to join. When the largest part holds less than the least
+		// share of the open cells, the largest other part joins.
+		const auto openCells = std::accumulate(sizes.begin(), sizes.end(), uint64_t {0});
+		const bool fewOpen = static_cast<float>(sizes[largest]) < settings.leastLargestShare * static_cast<float>(openCells);
+		uint32_t apart = 0;
+		for (uint32_t part = 1; part < sizes.size(); ++part)
+		{
+			if (part != largest && (mustJoin[part] || fewOpen) && tried.values[firstCell[part]] == 0 &&
+			    (apart == 0 || sizes[part] > sizes[apart]))
+			{
+				apart = part;
+			}
+		}
+		if (apart == 0)
+		{
+			return;
+		}
+		tried.values[firstCell[apart]] = 1;
+		// The row of cells from the part to the largest part that crosses the fewest cells that are not open. The row
+		// does not cross a cell that holds water, or a steep cell with a fixed corner.
+		constexpr auto k_Unreached = std::numeric_limits<uint32_t>::max();
+		Grid<uint32_t> cost(side, k_Unreached);
+		Grid<size_t> from(side, 0);
+		std::deque<size_t> next;
+		for (size_t i = 0; i < parts.values.size(); ++i)
+		{
+			if (parts.values[i] == apart)
+			{
+				cost.values[i] = 0;
+				from.values[i] = i;
+				next.push_back(i);
+			}
+		}
+		std::optional<size_t> reached;
+		while (!next.empty() && !reached)
+		{
+			const auto here = next.front();
+			next.pop_front();
+			for (const auto& [dx, dz] : k_Axes)
+			{
+				const int x = parts.XOf(here) + dx;
+				const int z = parts.ZOf(here) + dz;
+				if (!inside(x, z) || isWet(x, z))
+				{
+					continue;
+				}
+				const auto there = parts.Index(x, z);
+				const bool open = parts.values[there] != 0;
+				// A cell whose fixed corners differ by more than the steepest rise cannot become open
+				int highestFixed = std::numeric_limits<int>::lowest();
+				int lowestFixed = std::numeric_limits<int>::max();
+				for (const auto corner : cornersOf(x, z))
+				{
+					if (isFixed(corner))
+					{
+						highestFixed = std::max(highestFixed, unitsOf(corner));
+						lowestFixed = std::min(lowestFixed, unitsOf(corner));
+					}
+				}
+				if (highestFixed >= lowestFixed && highestFixed - lowestFixed > steepestUnits)
+				{
+					continue;
+				}
+				const auto step = cost.values[here] + (open ? 0u : 1u);
+				if (step >= cost.values[there])
+				{
+					continue;
+				}
+				cost.values[there] = step;
+				from.values[there] = here;
+				if (parts.values[there] == largest)
+				{
+					reached = there;
+					break;
+				}
+				if (open)
+				{
+					next.push_front(there);
+				}
+				else
+				{
+					next.push_back(there);
+				}
+			}
+		}
+		if (!reached)
+		{
+			continue;
+		}
+		// The row starts at the last cell of the part
+		std::deque<size_t> row;
+		for (auto cell = *reached;; cell = from.values[cell])
+		{
+			row.push_front(cell);
+			if (parts.values[cell] == apart)
+			{
+				break;
+			}
+		}
+		changed.clear();
+		std::ranges::fill(lifted.values, uint8_t {0});
+		const auto cellCount = static_cast<size_t>(side) * static_cast<size_t>(side);
+		for (size_t pass = 0; pass < cellCount; ++pass)
+		{
+			bool moved = false;
+			for (const auto cell : row)
+			{
+				moved = level(parts.XOf(cell), parts.ZOf(cell)) || moved;
+			}
+			// Each end of the row continues in its direction while the next cell was open and is now too steep
+			for (const bool atFront : {true, false})
+			{
+				if (row.size() < 2)
+				{
+					break;
+				}
+				const auto end = atFront ? row.front() : row.back();
+				const auto inner = atFront ? row[1] : row[row.size() - 2];
+				const int x = (2 * parts.XOf(end)) - parts.XOf(inner);
+				const int z = (2 * parts.ZOf(end)) - parts.ZOf(inner);
+				if (!inside(x, z) || isWet(x, z) || riseOf(x, z) <= steepestUnits || parts.At(x, z) == 0)
+				{
+					continue;
+				}
+				const auto beyond = parts.Index(x, z);
+				if (std::ranges::find(row, beyond) != row.end())
+				{
+					continue;
+				}
+				if (atFront)
+				{
+					row.push_front(beyond);
+				}
+				else
+				{
+					row.push_back(beyond);
+				}
+				moved = true;
+			}
+			if (!moved)
+			{
+				break;
+			}
+		}
+		// A ramp that does not join the part to the largest part is taken away
+		auto joined = walkParts();
+		const auto first = joined.values[firstCell[apart]];
+		if (first != 0 && first == joined.values[*reached])
+		{
+			parts = std::move(joined);
+		}
+		else
+		{
+			for (const auto& [corner, height, oldUnits] : std::views::reverse(changed))
+			{
+				heights.values[corner] = height;
+				units.values[corner] = oldUnits;
+			}
+		}
+	}
 }
 
 std::optional<std::vector<Point>> paths::FindWay(const Ground& ground, const Grid<uint8_t>& laid, Point from, Point to,

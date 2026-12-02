@@ -137,6 +137,26 @@ Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 	return mask;
 }
 
+/// Joins the walk parts of the land with ramps (see paths::JoinWalkParts). The sea divides the land. The ground in the
+/// kept circles, the streams and their banks do not change. The part of each place joins whatever its size.
+void JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, std::span<const lakes::Keep> kept,
+                   const Grid<uint8_t>& streams, const Grid<uint8_t>& banks, std::span<const lakes::Keep> places,
+                   const paths::Settings& settings)
+{
+	const int side = heights.side;
+	const auto keptGround = CircleMask(side, kept);
+	const auto fixed =
+	    Mask(side, [&](size_t i) { return keptGround.values[i] != 0 || streams.values[i] != 0 || banks.values[i] != 0; });
+	const auto sea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
+	std::vector<paths::Place> joined;
+	joined.reserve(places.size());
+	for (const auto& place : places)
+	{
+		joined.push_back({.x = place.x, .z = place.z});
+	}
+	paths::JoinWalkParts(heights, curve, sea, fixed.values, joined, settings);
+}
+
 /// The flat ground of each start and of its town: a circle round the start, and a circle round the town of the start.
 /// The places of the towns are in corners.
 Grid<uint8_t> StartGroundMask(int side, std::span<const players::Start> starts, std::span<const players::Start> towns,
@@ -1360,6 +1380,20 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	// Each stream falls again from its source. The towns come after this, so that no bank of a stream cuts the flat
 	// ground of a town.
 	hydrology::KeepFalling(heights, land.rivers, flow, settings.rivers);
+	// On the lands of the story, almost all the open ground is on one walk part. The terraces of a generated land close
+	// pockets of open ground with lines of steep cells, so ramps join the large pockets and the parts of the starts and
+	// their towns to the largest part. The ground of the starts and their towns does not change.
+	{
+		std::vector<lakes::Keep> startPlaces;
+		std::vector<lakes::Keep> joinKept = keepFromHollows;
+		for (size_t player = 0; player < starts.size(); ++player)
+		{
+			startPlaces.push_back({.x = starts[player].x, .z = starts[player].z, .radius = 0.0f});
+			startPlaces.push_back({.x = firstTowns[player].x, .z = firstTowns[player].z, .radius = 0.0f});
+			joinKept.push_back({.x = firstTowns[player].x, .z = firstTowns[player].z, .radius = settings.sites.flatRadius});
+		}
+		JoinWalkParts(heights, land.heightCurve, joinKept, riverCorners, streamBanks, startPlaces, settings.paths);
+	}
 
 	// The neutral towns stand on flat ground, as the towns of the story do, so the ground of each town becomes flat. On a
 	// land for one player, the ground of a neutral town stays off the start area and off the town of the player. On a land
@@ -1512,14 +1546,45 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 			FlattenStartArea(flatView, {.x = site.x, .z = site.z, .radius = townGround.flatRadius}, townGround,
 			                 keepTemples.values);
 		}
+		// The ramps after the limit of the cliff faces join the part of each town where they can, so the rule examines
+		// the land after such ramps
+		{
+			std::vector<paths::Place> townPlaces;
+			std::vector<lakes::Keep> townCircles = startTops;
+			for (const auto* towns : {&firstTowns, &sites})
+			{
+				for (const auto& town : *towns)
+				{
+					townPlaces.push_back({.x = town.x, .z = town.z});
+					townCircles.push_back({.x = town.x, .z = town.z, .radius = townGround.flatRadius});
+				}
+			}
+			const auto townKept = townFixed(townCircles);
+			const auto rampFixed = Mask(side, [&](size_t i) { return townKept.values[i] != 0 || streamBanks.values[i] != 0; });
+			const auto rampWater =
+			    Mask(side, [&](size_t i) { return walkWater.values[i] != 0 || flatView.values[i] <= terrain::k_SeaLevel; });
+			paths::JoinWalkParts(flatView, land.heightCurve, rampWater, rampFixed.values, townPlaces, settings.paths);
+		}
 		const auto walkParts = paths::WalkParts(
 		    {.heights = flatView, .curve = land.heightCurve, .water = walkWater, .rivers = noRiverBanks}, settings.paths);
 		const auto firstPart = settlement::PartOfFlatGround(walkParts, firstTowns.front(), townGround.flatRadius);
+		// When no ramp joins the town of player one to the largest part, the rule cannot keep the towns on one part
+		std::vector<size_t> partSizes;
+		for (const auto part : walkParts.values)
+		{
+			partSizes.resize(std::max<size_t>(partSizes.size(), part + 1), 0);
+			++partSizes[part];
+		}
+		partSizes[0] = 0;
+		if (firstPart == 0 || partSizes[firstPart] != *std::ranges::max_element(partSizes))
+		{
+			break;
+		}
 		const auto before = skippedSites.size();
 		std::ranges::copy_if(sites, std::back_inserter(skippedSites), [&](const settlement::Site& site) {
 			return settlement::PartOfFlatGround(walkParts, site, townGround.flatRadius) != firstPart;
 		});
-		if (firstPart == 0 || skippedSites.size() == before)
+		if (skippedSites.size() == before)
 		{
 			break;
 		}
@@ -1601,6 +1666,26 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 		}
 		players::LowerNearGround(heights, land.heightCurve, startPlaces, templePlaces, startSettings.flatRadius,
 		                         settings.faces.steepestLow, settings.players);
+	}
+	// The flat ground of the towns and the limit of the cliff faces close more pockets of open ground. Ramps join them,
+	// and the part of each start and each town, to the largest part again.
+	{
+		auto joinKept = facesKept;
+		std::vector<lakes::Keep> places;
+		for (const auto& start : starts)
+		{
+			joinKept.push_back({.x = start.x, .z = start.z, .radius = startSettings.flatRadius});
+			places.push_back({.x = start.x, .z = start.z, .radius = 0.0f});
+		}
+		for (const auto& town : firstTowns)
+		{
+			places.push_back({.x = town.x, .z = town.z, .radius = 0.0f});
+		}
+		for (const auto& site : sites)
+		{
+			places.push_back({.x = site.x, .z = site.z, .radius = 0.0f});
+		}
+		JoinWalkParts(heights, land.heightCurve, joinKept, riverCorners, streamBanks, places, settings.paths);
 	}
 	// The flat ground of the starts and the towns and the limit of the cliff faces can close more basins. The basins of a
 	// land stay at the most that a land of the story has before the lakes fill them. A basin next to the top of a temple
