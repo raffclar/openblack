@@ -95,7 +95,7 @@ MakeLakeMesh(const LandIslandInterface& island, const LandHeights& heights, cons
 	    k_ShoreReach);
 	if (surface.indices.empty())
 	{
-		return {nullptr, {}};
+		return {};
 	}
 	// Each level draws its own triangles, with its own mirror
 	auto levels = lake_mirrors::GroupByLevel(surface);
