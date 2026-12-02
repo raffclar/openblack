@@ -1794,6 +1794,48 @@ TEST(LandgenPlayers, EachPlayerTownOfTheFullLandsForFourPlayersIsComplete)
 #endif
 }
 
+// Each temple of the skirmish lands stands 35.51 to 133.33 m high. On these full lands the share range of the skirmish
+// temples is higher than 133.33 m, or no arrangement at these heights holds a town that meets a town rule. Each temple
+// of these lands stays at the heights of the skirmish temples. The full lands take too long in a build with no
+// optimisation, so the test runs only in an optimised build.
+TEST(LandgenPlayers, TheTemplesOfHighFullLandsStayAtTheHeightsOfTheSkirmishTemples)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	const StartSettings start;
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 4> k_Lands {{{8, 2}, {35, 2}, {15, 3}, {18, 4}}};
+	std::vector<std::string> differences(k_Lands.size());
+	{
+		std::vector<std::jthread> threads;
+		for (size_t index = 0; index < k_Lands.size(); ++index)
+		{
+			threads.emplace_back([&, index] {
+				Settings settings;
+				settings.seed = k_Lands.at(index).first;
+				settings.players.count = k_Lands.at(index).second;
+				const auto land = Generate(settings);
+				for (size_t player = 0; player <= land.otherPlayers.size(); ++player)
+				{
+					const auto& plan = player == 0 ? land.settlement : land.otherPlayers[player - 1];
+					const auto x = static_cast<int>(std::lround(plan.citadelX / 10.0f));
+					const auto z = static_cast<int>(std::lround(plan.citadelZ / 10.0f));
+					const float metres = static_cast<float>(land.heightUnits.At(x, z)) * k_MetresPerUnit;
+					if (metres < start.skirmishTemple.lowestMetres || metres > start.skirmishTemple.highestMetres)
+					{
+						differences[index] += "player " + std::to_string(player + 1) + ": " + std::to_string(metres) + " m; ";
+					}
+				}
+			});
+		}
+	}
+	for (size_t index = 0; index < k_Lands.size(); ++index)
+	{
+		EXPECT_EQ(differences[index], "") << "seed " << k_Lands.at(index).first << ", players " << k_Lands.at(index).second;
+	}
+#endif
+}
+
 // Each land of the story and each skirmish land has neutral towns: 2 to 9 on the lands of the story, 6 on the land for
 // two players, 10, 19 and 22 on the lands for three players, and 7 and 9 on the lands for four players. A generated
 // land for 2-4 players asks for the count of neutral towns of a land for one player. Each full land for 2-4 players

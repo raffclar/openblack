@@ -590,14 +590,23 @@ float openblack::landgen::HeightOfShare(const Grid<float>& heights, float seaLev
 	return *nth;
 }
 
+std::optional<std::pair<float, float>> openblack::landgen::TempleAltitudesInBoth(const Grid<float>& heights,
+                                                                                 const HeightCurve& curve, float seaLevel,
+                                                                                 const TempleGround& temple)
+{
+	const float lowest =
+	    std::max(HeightOfShare(heights, seaLevel, temple.share.least), curve.AltitudeOf(temple.lowestMetres / k_MetresPerUnit));
+	const float highest =
+	    std::min(HeightOfShare(heights, seaLevel, temple.share.most), curve.AltitudeOf(temple.highestMetres / k_MetresPerUnit));
+	return lowest <= highest ? std::optional {std::pair {lowest, highest}} : std::nullopt;
+}
+
 std::pair<float, float> openblack::landgen::TempleAltitudes(const Grid<float>& heights, const HeightCurve& curve,
                                                             float seaLevel, const TempleGround& temple)
 {
-	const float leastShare = HeightOfShare(heights, seaLevel, temple.share.least);
-	const float mostShare = HeightOfShare(heights, seaLevel, temple.share.most);
-	const float lowest = std::max(leastShare, curve.AltitudeOf(temple.lowestMetres / k_MetresPerUnit));
-	const float highest = std::min(mostShare, curve.AltitudeOf(temple.highestMetres / k_MetresPerUnit));
-	return lowest <= highest ? std::pair {lowest, highest} : std::pair {leastShare, mostShare};
+	return TempleAltitudesInBoth(heights, curve, seaLevel, temple)
+	    .value_or(std::pair {HeightOfShare(heights, seaLevel, temple.share.least),
+	                         HeightOfShare(heights, seaLevel, temple.share.most)});
 }
 
 std::array<TempleBand, k_TempleBandCount> openblack::landgen::TempleBands(const Grid<float>& heights, const HeightCurve& curve,
@@ -627,13 +636,17 @@ std::array<TempleBand, k_TempleBandCount> openblack::landgen::TempleBands(const 
 		return std::pair {temple.nearestSeaMetres / k_MetresPerCorner, temple.farthestSeaMetres / k_MetresPerCorner};
 	};
 	const auto allDry = std::pair {std::nextafter(seaLevel, k_TopAltitude), k_TopAltitude};
-	return {
-	    TempleBand {.altitudes = TempleAltitudes(heights, curve, seaLevel, first), .sea = seaOf(first), .share = first.share},
-	    TempleBand {.altitudes = TempleAltitudes(heights, curve, seaLevel, each), .sea = seaOf(each), .share = each.share},
-	    TempleBand {.altitudes = onePlayer ? allDry : TempleAltitudes(heights, curve, seaLevel, anyShare),
-	                .sea = seaOf(each),
-	                .share = std::nullopt},
-	    TempleBand {.altitudes = allDry, .sea = seaOf(each), .share = std::nullopt}};
+	// On a land for more than one player, a band whose share range has no altitude at the heights of the skirmish temples
+	// has no ground. Thus the search continues with the next band, which keeps these heights.
+	const auto noGround = std::pair {k_TopAltitude, seaLevel};
+	const auto altitudesOf = [&](const TempleGround& temple) {
+		return onePlayer ? TempleAltitudes(heights, curve, seaLevel, temple)
+		                 : TempleAltitudesInBoth(heights, curve, seaLevel, temple).value_or(noGround);
+	};
+	return {TempleBand {.altitudes = altitudesOf(first), .sea = seaOf(first), .share = first.share},
+	        TempleBand {.altitudes = altitudesOf(each), .sea = seaOf(each), .share = each.share},
+	        TempleBand {.altitudes = onePlayer ? allDry : altitudesOf(anyShare), .sea = seaOf(each), .share = std::nullopt},
+	        TempleBand {.altitudes = allDry, .sea = seaOf(each), .share = std::nullopt}};
 }
 
 namespace
@@ -2511,21 +2524,23 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto townFitsShort = townFitsFor(RulesOf({TownRule::Dry, TownRule::Smooth}));
 	startSettings.townPlaces = townPlaces;
 	// Each step of the search of the starts: a band of the temple, and the rule for the place of the town. The rule of the
-	// town gives way before the band of the temple becomes wider.
+	// town gives way before the band of the temple becomes wider. On band 2, the last band at the heights of the skirmish
+	// temples, the search also tries the town with no rule before the temple leaves these heights.
 	struct SearchStep
 	{
 		size_t band;
 		const std::function<bool(players::Start, float)>* town;
 	};
-	const std::array<SearchStep, 9> searchSteps {{{.band = 0, .town = &townFits},
-	                                              {.band = 0, .town = &townFitsShort},
-	                                              {.band = 1, .town = &townFits},
-	                                              {.band = 1, .town = &townFitsShort},
-	                                              {.band = 2, .town = &townFits},
-	                                              {.band = 2, .town = &townFitsShort},
-	                                              {.band = 3, .town = &townFits},
-	                                              {.band = 3, .town = &townFitsShort},
-	                                              {.band = 3, .town = nullptr}}};
+	const std::array<SearchStep, 10> searchSteps {{{.band = 0, .town = &townFits},
+	                                               {.band = 0, .town = &townFitsShort},
+	                                               {.band = 1, .town = &townFits},
+	                                               {.band = 1, .town = &townFitsShort},
+	                                               {.band = 2, .town = &townFits},
+	                                               {.band = 2, .town = &townFitsShort},
+	                                               {.band = 2, .town = nullptr},
+	                                               {.band = 3, .town = &townFits},
+	                                               {.band = 3, .town = &townFitsShort},
+	                                               {.band = 3, .town = nullptr}}};
 	const auto useStep = [&](const SearchStep& step) {
 		useBand(templeBands.at(step.band));
 		startSettings.townFits = step.town;
