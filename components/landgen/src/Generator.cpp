@@ -2836,15 +2836,18 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 
 	// The stages after the search change the ground of the starts a little. Thus the generator makes the rest of the land
 	// for each of the best arrangements. It keeps the land with the most starts, then a land where a path can join each
-	// start, then a land where each town of a player is complete, then the land whose fairness at the end is farthest
-	// inside the ranges. A town is not complete when the stages after the search took the ground of some of its
-	// buildings or fields. Each player town of the skirmish lands is complete.
+	// start, then a land where each town of a player is complete, then the land whose fairness at the end is nearest to
+	// the ranges, then the land with more neutral towns, then the land whose fairness is farthest inside the ranges. A
+	// town is not complete when the stages after the search took the ground of some of its buildings or fields. Each
+	// player town of the skirmish lands is complete, and each skirmish land has neutral towns (6 to 22).
+	const uint32_t askedNeutral = settlement::NeutralTownCount(seed, settings.sites);
 	std::optional<GeneratedLand> kept;
 	std::vector<players::Start> keptTowns;
 	uint32_t keptFitting = ~0u;
 	size_t keptStarts = 0;
 	bool keptJoined = false;
 	bool keptComplete = false;
+	size_t keptNeutral = 0;
 	float keptOff = 0.0f;
 	float keptMargin = 0.0f;
 	double otherTries = 0.0;
@@ -2881,13 +2884,14 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		// the finished land decide, because the stages after the search can still cut a start off the land.
 		const bool isJoined = PathsJoinThePlayers(finished);
 		const bool isComplete = TownsAreComplete(finished);
+		const size_t neutral = finished.settlement.neutral.size();
 		const auto grounds = FinalGrounds(finished, settings.players);
 		const float off = players::DistanceToRanges(grounds, settings.players);
 		const float margin = off == 0.0f ? players::MarginInRanges(grounds, settings.players) : 0.0f;
 		const double milliseconds =
 		    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
-		if (!kept.has_value() || std::tuple {starts.size(), isJoined, isComplete, -off, margin} >
-		                             std::tuple {keptStarts, keptJoined, keptComplete, -keptOff, keptMargin})
+		if (!kept.has_value() || std::tuple {starts.size(), isJoined, isComplete, -off, neutral, margin} >
+		                             std::tuple {keptStarts, keptJoined, keptComplete, -keptOff, keptNeutral, keptMargin})
 		{
 			otherTries += kept.has_value() ? keptMilliseconds : 0.0;
 			kept = std::move(finished);
@@ -2897,6 +2901,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			keptStarts = starts.size();
 			keptJoined = isJoined;
 			keptComplete = isComplete;
+			keptNeutral = neutral;
 			keptOff = off;
 			keptMargin = margin;
 		}
@@ -2906,14 +2911,14 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 	};
 	// Makes the land for each arrangement of the list in turn. The first tries always run. The later tries run only while
-	// no land has all the starts, joined, with complete towns and inside the ranges.
+	// no land has all the starts, joined, with complete towns, all the neutral towns and inside the ranges.
 	const auto tryArrangements = [&](const std::vector<players::Arrangement>& arrangements, bool offPartTowns) {
 		const size_t triedBefore = tried.size();
 		for (const auto& arrangement : arrangements)
 		{
 			const size_t triesNow = tried.size() - triedBefore;
 			if (triesNow == mostTries || (triesNow >= tries && kept.has_value() && keptStarts == playerCount && keptJoined &&
-			                              keptComplete && keptOff == 0.0f))
+			                              keptComplete && keptNeutral >= askedNeutral && keptOff == 0.0f))
 			{
 				break;
 			}
@@ -2977,11 +2982,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 	};
 	// The stages after the search can move the fairness of a land out of the ranges, also when the search found it inside.
-	// They can also take the ground of a town. Then the generator moves one start to the place that the finished land
-	// shows as the fairest, and makes the rest of the land again. It keeps the better land.
+	// They can also take the ground of a town, or leave no place for some neutral towns. Then the generator moves one
+	// start to the place that the finished land shows as the fairest, and makes the rest of the land again. It keeps the
+	// better land.
 	const auto moveStarts = [&] {
 		for (uint32_t move = 0; move < settings.players.mostMoves && kept.has_value() && keptStarts == playerCount &&
-		                        keptJoined && (keptOff > 0.0f || !keptComplete);
+		                        keptJoined && (keptOff > 0.0f || !keptComplete || keptNeutral < askedNeutral);
 		     ++move)
 		{
 			std::vector<players::Start> current {{.x = kept->start.x, .z = kept->start.z}};
@@ -2995,9 +3001,11 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			    {.water = finalView.water, .rises = finalView.rises, .lakes = finalView.lakes}, settings.players,
 			    k_MovesToCompare, keptTowns, keptFitting);
 			// The best move that the generator did not try, when the finished land shows that it is fairer. When a town of the
-			// kept land is not complete, a move that is as fair can also give a better land.
+			// kept land is not complete or the land has fewer neutral towns than the seed asks, a move that is as fair can
+			// also give a better land.
+			const bool lacking = !keptComplete || keptNeutral < askedNeutral;
 			const auto next = std::ranges::find_if(moves, [&](const players::Arrangement& candidate) {
-				return candidate.inReach && (candidate.off < keptOff || (!keptComplete && candidate.off <= keptOff)) &&
+				return candidate.inReach && (candidate.off < keptOff || (lacking && candidate.off <= keptOff)) &&
 				       std::ranges::none_of(tried, [&](const auto& other) { return sameStarts(candidate.starts, other); });
 			});
 			if (next == moves.end())

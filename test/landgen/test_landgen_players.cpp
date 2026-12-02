@@ -1793,3 +1793,45 @@ TEST(LandgenPlayers, EachPlayerTownOfTheFullLandsForFourPlayersIsComplete)
 	}
 #endif
 }
+
+// Each land of the story and each skirmish land has neutral towns: 2 to 9 on the lands of the story, 6 on the land for
+// two players, 10, 19 and 22 on the lands for three players, and 7 and 9 on the lands for four players. A generated
+// land for 2-4 players asks for the count of neutral towns of a land for one player. Each full land for 2-4 players
+// has neutral towns, and not more than the count that its seed asks for. The full lands take too long in a build with
+// no optimisation, so the test runs only in an optimised build. Eight lands at a time get their own threads.
+TEST(LandgenPlayers, EachFullLandForTwoToFourPlayersHasNeutralTowns)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	constexpr uint64_t k_LastSeed = 40;
+	constexpr uint32_t k_FirstPlayers = 2;
+	constexpr size_t k_Lands = k_LastSeed * (players::k_MostPlayers - k_FirstPlayers + 1);
+	constexpr size_t k_Threads = 8;
+	std::vector<size_t> neutral(k_Lands);
+	std::vector<uint32_t> asked(k_Lands);
+	std::atomic<size_t> next {0};
+	{
+		std::vector<std::jthread> threads;
+		for (size_t thread = 0; thread < k_Threads; ++thread)
+		{
+			threads.emplace_back([&] {
+				for (size_t index = next++; index < k_Lands; index = next++)
+				{
+					Settings settings;
+					settings.seed = 1 + (index % k_LastSeed);
+					settings.players.count = k_FirstPlayers + static_cast<uint32_t>(index / k_LastSeed);
+					neutral[index] = Generate(settings).settlement.neutral.size();
+					asked[index] = settlement::NeutralTownCount(settings.seed, settings.sites);
+				}
+			});
+		}
+	}
+	for (size_t index = 0; index < k_Lands; ++index)
+	{
+		const auto players = k_FirstPlayers + (index / k_LastSeed);
+		EXPECT_GT(neutral[index], 0u) << "seed " << 1 + (index % k_LastSeed) << ", " << players << " players";
+		EXPECT_LE(neutral[index], asked[index]) << "seed " << 1 + (index % k_LastSeed) << ", " << players << " players";
+	}
+#endif
+}
