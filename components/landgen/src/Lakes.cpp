@@ -19,6 +19,7 @@
 
 #include "landgen/Hydrology.h"
 #include "landgen/Random.h"
+#include "landgen/Turn.h"
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::lakes;
@@ -799,8 +800,7 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const 
 		// The long axis turns from the line to the sea to one side or the other. The seed picks the side.
 		const float sign = random.NextBelow(2) == 0 ? 1.0f : -1.0f;
 		const float turn = sign * shape.seaAngle * (std::numbers::pi_v<float> / 180.0f);
-		const float turnCos = std::cos(turn);
-		const float turnSin = std::sin(turn);
+		const auto [turnCos, turnSin] = CosineAndSine(turn);
 		// An ellipse with the area of the shape. Its long half-axis divided by the radius of the circle of the same area
 		// is the elongation of the shape.
 		const float radius = RadiusOfCorners(shape.corners);
@@ -830,7 +830,7 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const 
 				const int seaZ = sea % side;
 				toX = static_cast<float>(seaX - x);
 				toZ = static_cast<float>(seaZ - z);
-				const float length = std::hypot(toX, toZ);
+				const float length = std::sqrt((toX * toX) + (toZ * toZ));
 				toX /= length;
 				toZ /= length;
 			}
@@ -869,7 +869,9 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const 
 				}
 				const int seaX = sea / side;
 				const int seaZ = sea % side;
-				const float seaDistance = std::hypot(static_cast<float>(seaX - x), static_cast<float>(seaZ - z));
+				const auto seaDx = static_cast<float>(seaX - x);
+				const auto seaDz = static_cast<float>(seaZ - z);
+				const float seaDistance = std::sqrt((seaDx * seaDx) + (seaDz * seaDz));
 				if (seaDistance < settings.nearestSea || seaDistance > settings.farthestSea)
 				{
 					continue;
