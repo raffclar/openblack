@@ -292,6 +292,16 @@ constexpr float k_NoLongerCoast = 1.01f;
 constexpr float k_LargestOutlineStep = 2.0f;
 constexpr float k_SplitOutlineStep = 0.8f;
 
+/// The short slide of the ground after the rivers. It also moves ground into the sea, so that the coast moves out a
+/// little.
+terrain::ThermalSettings SlideAfterRivers(const Settings& settings)
+{
+	return {.passes = 4,
+	        .plainTalus = settings.thermal.plainTalus,
+	        .mountainTalus = settings.thermal.mountainTalus,
+	        .rate = settings.thermal.rate};
+}
+
 /// The shape of the land before the rivers: the heights, the cliffs of the terraces and the lakes at the sea level
 struct LandShape
 {
@@ -392,13 +402,19 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	// The nearest tries below and above the wanted length. A shape that is not whole counts as above.
 	std::optional<ShapeTry> shorter;
 	std::optional<ShapeTry> longer;
+	// The slide after the rivers makes the coast shorter, and the shore keeps the coast that the slide makes. Thus the
+	// coast of a shape is the coast after the slide.
+	const auto coastAfterSlide = [&](const LandShape& shape) {
+		auto heights = shape.heights;
+		terrain::ErodeThermal(heights, SlideAfterRivers(settings), shape.cliffs.values);
+		const auto dry = Mask(side, [&heights](size_t i) { return heights.values[i] > terrain::k_SeaLevel; });
+		return terrain::CoastOf(dry, mainPieces, settings.base.smallestPiece);
+	};
 	for (int attempt = 0; attempt < k_CoastTries; ++attempt)
 	{
 		const float outline = *base.outlineCoast;
 		auto shape = MakeShape(cache, side, seed, settings, base);
-		const auto& heights = shape.heights;
-		const auto dry = Mask(side, [&heights](size_t i) { return heights.values[i] > terrain::k_SeaLevel; });
-		const auto coast = terrain::CoastOf(dry, mainPieces, settings.base.smallestPiece);
+		const auto coast = coastAfterSlide(shape);
 		const bool whole = coast.stray <= settings.base.strayLand;
 		const float miss = std::fabs(coast.kmPerKm2 - wanted);
 		if (!best || (whole && !bestWhole) || (whole == bestWhole && miss < bestMiss))
@@ -443,6 +459,8 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	// On a big island, the bays cannot give the coast its length before the land breaks into parts. The lands of the
 	// story also have coast around ponds at the sea level, so ponds in the low land near the water add the coast that is
 	// missing. The ponds keep out of the cliffs of the terraces and the wet basins. A coast in the tolerance gets no pond.
+	// The slide also makes the coast of the ponds shorter, so the ponds go again for a coast that is longer by the part
+	// that the slide took, until the coast after the slide is in the tolerance or a limit of the ponds stops them.
 	if (bestWhole && bestMiss > wanted * settings.base.coastTolerance)
 	{
 		auto& shape = *best;
@@ -450,8 +468,20 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 			return (i < shape.cliffs.values.size() && shape.cliffs.values[i] != 0) ||
 			       (i < shape.basins.wet.values.size() && shape.basins.wet.values[i] != 0);
 		});
-		static_cast<void>(
-		    terrain::DigPonds(shape.heights, seed, wanted, settings.base.smallestPiece, keep.values, settings.ponds));
+		const Grid<float> beforePonds = shape.heights;
+		float target = wanted;
+		for (int attempt = 0; attempt < k_CoastTries; ++attempt)
+		{
+			shape.heights = beforePonds;
+			const auto dug =
+			    terrain::DigPonds(shape.heights, seed, target, settings.base.smallestPiece, keep.values, settings.ponds);
+			const float slid = coastAfterSlide(shape).kmPerKm2;
+			if (dug.kmPerKm2 < target || std::fabs(slid - wanted) <= wanted * settings.base.coastTolerance)
+			{
+				break;
+			}
+			target *= wanted / std::max(slid, 0.1f);
+		}
 	}
 	return std::move(*best);
 }
@@ -2597,12 +2627,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 	}
 	const auto drainage = hydrology::Drain(bent, terrain::k_SeaLevel);
-	// The short slide of the ground after the rivers. It also moves ground into the sea, so that the coast moves out a
-	// little. The shore steps start at the new coast.
-	const terrain::ThermalSettings afterRivers {.passes = 4,
-	                                            .plainTalus = settings.thermal.plainTalus,
-	                                            .mountainTalus = settings.thermal.mountainTalus,
-	                                            .rate = settings.thermal.rate};
+	// The short slide of the ground after the rivers. The shore steps start at the new coast.
+	const auto afterRivers = SlideAfterRivers(settings);
 	const auto flow = hydrology::Accumulate(drainage, Grid<float>(side, 1.0f));
 	// The streams start at springs on the hills and on the rivers, as many for the area as the lands of the story have
 	const auto traced = hydrology::TraceRivers(drainage, flow, settings.rivers);
