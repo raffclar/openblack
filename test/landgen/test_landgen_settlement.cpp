@@ -854,6 +854,39 @@ TEST(LandgenTowns, EachTownIsOnThePartOfTheLandOfTheFirstTown)
 	EXPECT_TRUE(eastWithoutParts);
 }
 
+// The ground of a town becomes flat later, so the middle of a town on steep ground can be on a small part of its own.
+// The town is on the part that has the most corners of its flat ground.
+TEST(LandgenTowns, AFirstTownIsOnThePartOfMostOfItsFlatGround)
+{
+	const FakeLand land;
+	const settlement::SiteSettings settings;
+	// A cliff divides the land in two parts at x = 300. The first town is on the west part, but its middle corner is a
+	// part of its own.
+	Grid<uint32_t> parts(land.heights.side, 1);
+	for (int x = 300; x < land.heights.side; ++x)
+	{
+		for (int z = 0; z < land.heights.side; ++z)
+		{
+			parts.At(x, z) = 2;
+		}
+	}
+	const settlement::Site first {.x = 280.0f, .z = 256.0f};
+	parts.At(280, 256) = 3;
+	const std::span<const settlement::Site> firsts(&first, 1);
+	for (uint64_t seed = 1; seed <= 10; ++seed)
+	{
+		const auto sites = settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, firsts, {}, seed,
+		                                         settings, nullptr, &parts);
+		// Without the rule, the part of the middle corner has no place for a town
+		ASSERT_FALSE(sites.empty()) << "seed " << seed;
+		EXPECT_LE(sites.size(), settlement::NeutralTownCount(seed, settings)) << "seed " << seed;
+		for (const auto& site : sites)
+		{
+			EXPECT_LT(site.x, 300.0f) << "seed " << seed;
+		}
+	}
+}
+
 TEST(LandgenTowns, TheHousesOfANeutralTownAreTheKindsOfItsTribe)
 {
 	const settlement::Settings settings;
