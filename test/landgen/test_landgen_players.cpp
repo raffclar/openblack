@@ -2074,6 +2074,25 @@ TEST(LandgenPlayers, AFinishedLandThatIsJoinedAndFairKeepsTheTemplesOnTheNarrowe
 #endif
 }
 
+// The fairness comes before the temple share. On this full land, each finished land of the narrowest band is out of the
+// fairness ranges after the tries and the moves, but the search found the arrangements fair. A finished land of the next
+// band is fair, so it replaces the kept land. The full land takes too long in a build with no optimisation, so the test
+// runs only in an optimised build.
+TEST(LandgenPlayers, AFairLandOfAWiderBandReplacesAnUnfairLandOfTheNarrowestBand)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	Settings settings;
+	settings.seed = 22;
+	settings.players.count = 2;
+	const auto land = Generate(settings);
+	EXPECT_EQ(land.templeBand, 1U);
+	EXPECT_EQ(land.otherPlayers.size() + 1, settings.players.count);
+	EXPECT_TRUE(PathsJoinThePlayers(land));
+#endif
+}
+
 // Each temple of the skirmish lands has 64.0 to 97.8% of the dry land below it. The limit of the cliff faces lowers much
 // ground after the search of the starts. On these full lands, the share on the land before the limit put the lowest
 // skirmish temple too high, and the search found no complete arrangement on that ground. The search now counts the share
