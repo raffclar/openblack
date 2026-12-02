@@ -469,13 +469,13 @@ struct StripEdge
 	float share;
 };
 
-/// The end of the flat strip on the lands of the story, on the coasts that have no beach. Past ring 3, the part of the
-/// ground at altitude 4 or lower at each distance from the sea, less the part of the land 12 to 40 corners from the sea
-/// at altitude 4 or lower (1.4%). The data is from the 8 lands of the story, with no change where the part increases
-/// with the distance.
+/// The end of the flat strip on the lands of the story, on the coasts that have no beach. Out of the first k_StepRings
+/// rings, the part of the ground at altitude 4 or lower at each distance from the sea, less the part of the land 12 to 40
+/// corners from the sea at altitude 4 or lower (1.4%). The data is from the 8 lands of the story, with no change where
+/// the part increases with the distance.
 constexpr std::array k_StripEdges {
-    StripEdge {.distance = 3.606f, .share = 1.0f},    StripEdge {.distance = 4.0f, .share = 0.618f},
-    StripEdge {.distance = 4.123f, .share = 0.618f},  StripEdge {.distance = 4.472f, .share = 0.331f},
+    StripEdge {.distance = 3.606f, .share = 1.0f},    StripEdge {.distance = 4.0f, .share = 0.507f},
+    StripEdge {.distance = 4.123f, .share = 0.507f},  StripEdge {.distance = 4.472f, .share = 0.331f},
     StripEdge {.distance = 5.102f, .share = 0.163f},  StripEdge {.distance = 5.764f, .share = 0.094f},
     StripEdge {.distance = 6.193f, .share = 0.081f},  StripEdge {.distance = 6.708f, .share = 0.059f},
     StripEdge {.distance = 7.116f, .share = 0.054f},  StripEdge {.distance = 7.709f, .share = 0.04f},
@@ -566,6 +566,18 @@ void EdgeTheSea(Grid<float>& heights, float seaFloor);
 /// Gives 1 at each corner of the open sea: the water that touches the edge of the map. The water joins along the sides of
 /// the corners, and a corner lower than landFrom is water. A pond or a lake inland is not the open sea.
 [[nodiscard]] Grid<uint8_t> OpenSea(const Grid<float>& heights, float landFrom);
+
+/// A mask with 1 for each corner of the water and each corner in the first k_StepRings rings round it. The water is each
+/// corner lower than landFrom.
+[[nodiscard]] Grid<uint8_t> StepRings(const Grid<float>& heights, float landFrom);
+
+/// A mask with 1 for each corner of the water and each corner in the first k_StepRings rings round it
+[[nodiscard]] Grid<uint8_t> StepRings(const Grid<uint8_t>& water);
+
+/// Lowers the land in the first k_StepRings rings round the water to the shore steps, as on the lands of the story. The
+/// water is each corner lower than landFrom. A stage after the shore shelf can move the coast, for example a channel
+/// through a bar of the shore, and then leave high ground in these rings. Returns the count of corners that went down.
+size_t KeepShoreSteps(Grid<float>& heights, float landFrom);
 
 /// The corners that OpenOrDryClosedWater changes
 struct ClosedWaterChange
