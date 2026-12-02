@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds openblack-server of the car commit on Linux with GCC 13 (WSL), as the server nightly and the deploy do:
+# Builds openblack-server and the desktop game openblack of the car commit on Linux with GCC 13 (WSL), as the server
+# nightly and the desktop pack do:
 # preset ninja-multi-vcpkg-shipping, Release, the -Werror of the components, the overlay ports of the repository.
 # A Linux-only compiler error stops the car and not the deploy.
 #
@@ -28,7 +29,7 @@ t0=$(date +%s)
 sha=$(git -C "$WT" rev-parse HEAD) || exit 19
 vsha=$(git -C "$WT" ls-tree HEAD vcpkg | awk '{print $3}')
 [ -n "$vsha" ] || { echo "gcc: STOP: the commit has no vcpkg pin"; exit 19; }
-echo "gcc: openblack-server of ${sha:0:9} on WSL GCC 13 (cache $DIR)"
+echo "gcc: openblack-server and openblack of ${sha:0:9} on WSL GCC 13 (cache $DIR)"
 # The car's files go to a stage folder in the WSL file system; the build script syncs them into src
 "${W[@]}" -e bash -c "rm -rf '$DIR/stage' && mkdir -p '$DIR/stage'" || { echo "gcc: STOP: WSL does not run"; exit 19; }
 git -C "$WT" archive --format=tar HEAD | "${W[@]}" -e tar -x -C "$DIR/stage" || { echo "gcc: STOP: cannot copy the files into WSL"; exit 19; }

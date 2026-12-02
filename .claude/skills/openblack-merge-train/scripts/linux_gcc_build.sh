@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs inside WSL (linux_gcc_server.sh copies it to <dir>/build.sh). Arguments: <dir> <vcpkg commit> [jobs].
-# <dir>/stage holds the car's files. Exit 0: openblack-server builds; 1: it does not.
+# <dir>/stage holds the car's files. Exit 0: openblack-server and the desktop game openblack build; 1: one does not.
 set -u
 DIR=$1 VSHA=$2 JOBS=${3:-}
 SRC=$DIR/src
@@ -24,14 +24,16 @@ export VCPKG_ROOT=$SRC/vcpkg VCPKG_DEFAULT_BINARY_CACHE=$DIR/vcpkg-binary
 export VCPKG_BINARY_SOURCES="clear;files,$DIR/vcpkg-binary,readwrite" VCPKG_DISABLE_METRICS=1
 cd "$SRC" || exit 1
 cmake --preset "$PRESET" -DCMAKE_MAKE_PROGRAM="$(command -v ninja)" > "$DIR/configure.log" 2>&1 || { note "STOP: configure"; grep -E "error|Error" "$DIR/configure.log" | head -20; tail -5 "$DIR/configure.log"; exit 1; }
-cmake --build --preset "$PRESET-release" --target openblack-server ${JOBS:+--parallel "$JOBS"} > "$DIR/build.log" 2>&1
+cmake --build --preset "$PRESET-release" --target openblack-server openblack ${JOBS:+--parallel "$JOBS"} > "$DIR/build.log" 2>&1
 rc=$?
 w=$(grep -cE ': warning:' "$DIR/build.log")
 if [ $rc != 0 ]; then
-  note "STOP: openblack-server does not build with GCC 13 (log $DIR/build.log in WSL); the errors:"
+  note "STOP: openblack-server or openblack does not build with GCC 13 (log $DIR/build.log in WSL); the errors:"
   grep -E "error:|FAILED:" "$DIR/build.log" | head -20
   exit 1
 fi
-[ -x "$SRC/cmake-build-presets/$PRESET/bin/Release/openblack-server" ] || { note "STOP: no openblack-server program"; exit 1; }
-note "openblack-server builds with GCC 13, $w warnings; build tree $(du -sh "$SRC/cmake-build-presets" | cut -f1), vcpkg cache $(du -sh "$DIR/vcpkg-binary" | cut -f1)"
+for program in openblack-server openblack; do
+  [ -x "$SRC/cmake-build-presets/$PRESET/bin/Release/$program" ] || { note "STOP: no $program program"; exit 1; }
+done
+note "openblack-server and openblack build with GCC 13, $w warnings; build tree $(du -sh "$SRC/cmake-build-presets" | cut -f1), vcpkg cache $(du -sh "$DIR/vcpkg-binary" | cut -f1)"
 exit 0
