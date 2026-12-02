@@ -59,12 +59,14 @@ if (EMSCRIPTEN OR ANDROID)
 endif ()
 # The web build can write the debug information of the game code to a file next to the build folder (not into it, so
 # that the files of the page stay the only files that go to the players). The file has the build id of the WebAssembly,
-# which the reports give to Sentry.
+# which the reports give to Sentry. Sentry needs only the function names and the source lines, so the compile keeps only
+# the line tables. The full debug information (with the types and the variables) made the final link need about 25 GB of
+# memory, more than the build machine of the deploy has.
 if (EMSCRIPTEN AND OPENBLACK_WEB_DEBUG_INFO)
   set(OPENBLACK_WEB_DEBUG_FILE
       "${CMAKE_BINARY_DIR}/web-debug/openblack.debug.wasm"
   )
-  add_compile_options(-g)
+  add_compile_options(-gline-tables-only)
 endif ()
 # The reports to Sentry are built only with the option: through sentry-native on the desktop, and through the browser
 # SDK of the page on the web
