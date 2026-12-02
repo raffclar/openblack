@@ -782,7 +782,8 @@ float lakes::RadiusOfCorners(int corners)
 }
 
 std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const Grid<uint8_t>& keepAway,
-                                    const std::vector<Keep>& keep, uint64_t seed, const DigSettings& settings)
+                                    const std::vector<Keep>& keep, uint64_t seed, const DigSettings& settings,
+                                    const HeightCurve& curve)
 {
 	const int side = heights.side;
 	const int step = std::max(settings.step, 1);
@@ -836,8 +837,9 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const 
 			const float b = (static_cast<float>(dz) * axis.first) - (static_cast<float>(dx) * axis.second);
 			return ((a * a) / (halfAlong * halfAlong)) + ((b * b) / (halfAcross * halfAcross));
 		};
-		// Each place where the hollow fits: high, flat ground, away from the corners to keep away from, the places to keep
-		// and the hollows before it. The lowest point of the rim of the place is in `rims`.
+		// Each place where the hollow fits: high, flat ground in the band of distances from the sea, away from the corners to
+		// keep away from, the places to keep and the hollows before it. The lowest point of the rim of the place is in
+		// `rims`.
 		std::vector<Keep> places;
 		std::vector<float> rims;
 		const auto whole = static_cast<int>(std::ceil(reachAlong));
@@ -851,6 +853,17 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const 
 				if (heights.At(x, z) < settings.lowest ||
 				    !std::ranges::all_of(keep, [&](const Keep& other) { return apart(other, cx, cz); }) ||
 				    !std::ranges::all_of(dug, [&](const Keep& other) { return apart(other, cx, cz); }))
+				{
+					continue;
+				}
+				const auto sea = nearestSea[static_cast<size_t>((x * side) + z)];
+				if (sea < 0)
+				{
+					continue;
+				}
+				const float seaDistance =
+				    std::hypot(static_cast<float>((sea / side) - x), static_cast<float>((sea % side) - z));
+				if (seaDistance < settings.nearestSea || seaDistance > settings.farthestSea)
 				{
 					continue;
 				}
@@ -896,10 +909,10 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const 
 			continue;
 		}
 		// The seed picks one of the places. The ground goes down from the lowest point of the rim to the depth at the
-		// middle, as a bowl.
+		// middle, as a bowl. The depth is in height units.
 		const auto pick = random.NextBelow(static_cast<uint32_t>(places.size()));
 		const auto& place = places[pick];
-		const float rim = rims[pick];
+		const float rim = curve.UnitsOf(rims[pick]);
 		const auto x = static_cast<int>(place.x);
 		const auto z = static_cast<int>(place.z);
 		const auto axis = axisAt(x, z);
@@ -912,7 +925,7 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const 
 				if (inside < 1.0f)
 				{
 					auto& height = heights.At(x + dx, z + dz);
-					height = std::min(height, rim - (shape.depth * (1.0f - inside)));
+					height = std::min(height, curve.AltitudeOf(rim - (shape.depth * (1.0f - inside))));
 				}
 			}
 		}
