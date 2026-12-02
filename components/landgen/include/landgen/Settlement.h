@@ -414,6 +414,9 @@ struct SiteSettings
 /// The part of `parts` that holds the most corners of the flat ground of a town at `site`, or 0 when no corner of the
 /// flat ground is on a part. Of two parts with the same count, the part with the lower number wins.
 [[nodiscard]] uint32_t PartOfFlatGround(const Grid<uint32_t>& parts, Site site, float flatRadius);
+/// The part of `parts` that holds the most corners of the flat ground of all the towns at `sites` together, or 0 when
+/// no such corner is on a part. Of two parts with the same count, the part with the lower number wins.
+[[nodiscard]] uint32_t PartOfFlatGround(const Grid<uint32_t>& parts, std::span<const Site> sites, float flatRadius);
 
 /// The tribe of each neutral town: each other tribe of the land once, then tribes of the land that the seed picks
 [[nodiscard]] std::vector<Tribe> TribesOfTowns(std::span<const Tribe> landTribes, size_t towns, uint64_t seed);

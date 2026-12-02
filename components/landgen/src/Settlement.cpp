@@ -1260,18 +1260,26 @@ uint32_t settlement::NeutralTownCount(uint64_t seed, const SiteSettings& setting
 
 uint32_t settlement::PartOfFlatGround(const Grid<uint32_t>& parts, Site site, float flatRadius)
 {
-	const auto middleX = static_cast<int>(std::floor(site.x + 0.5f));
-	const auto middleZ = static_cast<int>(std::floor(site.z + 0.5f));
+	return PartOfFlatGround(parts, std::span<const Site>(&site, 1), flatRadius);
+}
+
+uint32_t settlement::PartOfFlatGround(const Grid<uint32_t>& parts, std::span<const Site> sites, float flatRadius)
+{
 	const auto flat = static_cast<int>(flatRadius);
 	std::map<uint32_t, int> cornersOfPart;
-	for (int dx = -flat; dx <= flat; ++dx)
+	for (const auto& site : sites)
 	{
-		for (int dz = -flat; dz <= flat; ++dz)
+		const auto middleX = static_cast<int>(std::floor(site.x + 0.5f));
+		const auto middleZ = static_cast<int>(std::floor(site.z + 0.5f));
+		for (int dx = -flat; dx <= flat; ++dx)
 		{
-			if ((dx * dx) + (dz * dz) <= flat * flat && parts.Contains(middleX + dx, middleZ + dz) &&
-			    parts.At(middleX + dx, middleZ + dz) != 0)
+			for (int dz = -flat; dz <= flat; ++dz)
 			{
-				++cornersOfPart[parts.At(middleX + dx, middleZ + dz)];
+				if ((dx * dx) + (dz * dz) <= flat * flat && parts.Contains(middleX + dx, middleZ + dz) &&
+				    parts.At(middleX + dx, middleZ + dz) != 0)
+				{
+					++cornersOfPart[parts.At(middleX + dx, middleZ + dz)];
+				}
 			}
 		}
 	}
@@ -1301,32 +1309,7 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 	// on a small part, because the banks of the stream stay steep. The paths join the town of each player, so the
 	// neutral towns go on the part of most of these towns. Towns in the water or off the map give no part, and then the
 	// towns can be on any part.
-	uint32_t firstPart = 0;
-	if (parts != nullptr && !firsts.empty())
-	{
-		std::map<uint32_t, int> cornersOfPart;
-		for (const auto& town : firsts)
-		{
-			const auto townX = static_cast<int>(std::floor(town.x + 0.5f));
-			const auto townZ = static_cast<int>(std::floor(town.z + 0.5f));
-			for (int dx = -flat; dx <= flat; ++dx)
-			{
-				for (int dz = -flat; dz <= flat; ++dz)
-				{
-					if ((dx * dx) + (dz * dz) <= flat * flat && parts->Contains(townX + dx, townZ + dz) &&
-					    parts->At(townX + dx, townZ + dz) != 0)
-					{
-						++cornersOfPart[parts->At(townX + dx, townZ + dz)];
-					}
-				}
-			}
-		}
-		const auto most = std::ranges::max_element(cornersOfPart, {}, [](const auto& part) { return part.second; });
-		if (most != cornersOfPart.end())
-		{
-			firstPart = most->first;
-		}
-	}
+	const uint32_t firstPart = parts != nullptr && !firsts.empty() ? PartOfFlatGround(*parts, firsts, settings.flatRadius) : 0;
 
 	// Each place that meets the rules of a town centre, and its height in metres
 	const float lowest = settings.heightTenths.front();

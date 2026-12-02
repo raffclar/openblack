@@ -1531,6 +1531,42 @@ TEST(LandgenTowns, TheTownsOfAGeneratedLandKeepTheirRules)
 	}
 }
 
+TEST(LandgenTowns, NoShoreCornerInTheFlatGroundOfATownIsHigherThanTheTown)
+{
+	// On these lands a river comes to the sea next to a town. The banks of the river are also in the shore steps of the
+	// sea, and the low shore steps have the altitude of the sea level.
+	for (const uint64_t seed : {8u, 41u})
+	{
+		const auto land = Generate(SmallSettings(seed));
+		const int side = land.cells.side;
+		Grid<uint8_t> sea(side, 0);
+		for (size_t i = 0; i < sea.values.size(); ++i)
+		{
+			sea.values[i] = static_cast<uint8_t>(land.cells.values[i].altitude <= 3 ? 1 : 0);
+		}
+		const auto toSea = climate::DistanceToWater(sea);
+		const auto steps = static_cast<float>(terrain::k_ShoreSteps.size());
+		for (const auto& town : land.settlement.neutral)
+		{
+			const float middleX = town.x / 10.0f;
+			const float middleZ = town.z / 10.0f;
+			const int centre = land.cells.At(static_cast<int>(middleX), static_cast<int>(middleZ)).altitude;
+			for (int x = static_cast<int>(middleX) - 6; x <= static_cast<int>(middleX) + 6; ++x)
+			{
+				for (int z = static_cast<int>(middleZ) - 6; z <= static_cast<int>(middleZ) + 6; ++z)
+				{
+					if (land.cells.Contains(x, z) &&
+					    Distance(static_cast<float>(x), static_cast<float>(z), middleX, middleZ) <= 6.0f && sea.At(x, z) == 0 &&
+					    toSea.At(x, z) <= steps)
+					{
+						EXPECT_LE(land.cells.At(x, z).altitude, centre + 1) << "seed " << seed << " corner " << x << ", " << z;
+					}
+				}
+			}
+		}
+	}
+}
+
 TEST(LandgenTowns, ASmallGeneratedLandHasARingVillageWithItsIdol)
 {
 	const auto land = Generate(SmallSettings(77));
