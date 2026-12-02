@@ -972,6 +972,42 @@ TEST(LandgenPlayers, TheSearchPutsWholeArrangementsOfTheStarts)
 	EXPECT_GT(margin({squares[0], starts[0], starts[1]}), 0.0f);
 }
 
+TEST(LandgenPlayers, TheFullSearchFindsTheCompleteArrangementThatTheShortSearchMisses)
+{
+	// Player one is on square A. Squares B, C and E have the same ground, so the cost decides. B is nearest to A from
+	// north to south, so it costs the least. A search that keeps one arrangement after each player keeps B for player two,
+	// and then finds no place for player three, because the town of B is too near to the towns of C and E. The full
+	// search tries each arrangement and finds C and E.
+	const SquareLand land({0, 0, 0});
+	const auto& squares = SquareLand::k_Squares;
+	const std::array firsts {squares[0]};
+	auto settings = WithPlayers(3);
+	settings.landShare.most = 1.0f;
+	settings.flatShare.most = 1.0f;
+	settings.beamWidth = 1;
+	settings.branchWidth = 1;
+	auto ground = land.Ground();
+	const auto shortSearch =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, settings, 3);
+	ASSERT_FALSE(shortSearch.empty());
+	EXPECT_LT(shortSearch.front().starts.size(), 3u);
+
+	ground.fullSearch = true;
+	const auto fullSearch =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, settings, 3);
+	ASSERT_FALSE(fullSearch.empty());
+	const auto& best = fullSearch.front();
+	ASSERT_EQ(best.starts.size(), 3u);
+	EXPECT_TRUE(best.inReach);
+	EXPECT_EQ(best.off, 0.0f);
+	EXPECT_EQ(best.townsOffPart, 0u);
+	const auto isAt = [](const players::Start& start, const players::Start& square) {
+		return start.x == square.x && start.z == square.z;
+	};
+	EXPECT_TRUE((isAt(best.starts[1], squares[2]) && isAt(best.starts[2], squares[3])) ||
+	            (isAt(best.starts[1], squares[3]) && isAt(best.starts[2], squares[2])));
+}
+
 TEST(LandgenPlayers, TheArrangementsToTryAreFarApart)
 {
 	const FakeLand land;

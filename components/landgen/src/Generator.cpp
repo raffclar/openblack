@@ -2575,9 +2575,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	                                               {.band = 3, .town = &townFits},
 	                                               {.band = 3, .town = &townFitsShort},
 	                                               {.band = 3, .town = nullptr}}};
+	// The search tries each arrangement of the places only on the narrowest band, which has the fewest places
+	bool fullSearch = false;
 	const auto useStep = [&](const SearchStep& step) {
 		useBand(templeBands.at(step.band));
 		startSettings.townFits = step.town;
+		fullSearch = step.band == 0;
 	};
 	useStep(searchSteps.front());
 	// The ground rules of a start, for the search of the starts of the players. The distance from each temple to the sea
@@ -2600,7 +2603,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		                        .templeShare = std::move(templeShare),
 		                        .templeSea = seaTest(from),
 		                        .townPlaces = townPlaces,
-		                        .townFits = startSettings.townFits};
+		                        .townFits = startSettings.townFits,
+		                        .fullSearch = fullSearch};
 	};
 	// The ground that a search of the starts sees: the land after the cliff faces and the lakes above the sea, in
 	// altitudes and in the height units that the game draws. The start areas that the search knows are flat in it, and
@@ -2888,6 +2892,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	}
 	shareRange = bestShare;
 	land.templeBand = bestBand;
+	fullSearch = bestBand == 0;
 	clock.Done("start area");
 
 	// The stages after the search change the ground of the starts a little. Thus the generator makes the rest of the land
