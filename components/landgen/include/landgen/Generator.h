@@ -204,6 +204,11 @@ struct StartSettings
 	/// The distance from each corner to the water, in corners. When it is given, the ground near the water keeps the
 	/// shore steps of the lands of the story (see ShoreBlendWeight).
 	std::span<const float> waterDistance {};
+	/// The distance from each corner to the sea, in corners. When it is given, a corner of the flat ground in the shore
+	/// steps of the sea that is higher than the flat ground comes down to the flat ground. On the lands of the story and
+	/// of the skirmish, no corner in 4 corners of the sea and in 60 m of a town is higher than the middle of the town
+	/// (11 towns).
+	std::span<const float> seaDistance {};
 	/// The temple of player one on the five lands of the story: 0.428 to 0.872 of the dry land is lower, at 19.43 to
 	/// 86.43 m, and 101.98 to 130.38 m from the sea. A land for one player uses these values. The temple stands in the
 	/// middle of a flat top. On the lands where the ground round the temple is level (lands 1, 4 and 5), the ground three
