@@ -60,11 +60,11 @@ function (openblack_link_test_libraries)
 endfunction ()
 cmake_language(DEFER CALL openblack_link_test_libraries)
 
-# Macro for setting up and adding a simple test.
-# TEST_NAME is the name of the test: its ctest test and its target, an object library of the test program that
-# target_link_libraries, target_include_directories, target_compile_definitions and add_dependencies apply to.
+# Macro for setting up a test source in the test program, with no ctest test.
+# TEST_NAME is the name of its target, an object library of the test program that target_link_libraries,
+# target_include_directories, target_compile_definitions and add_dependencies apply to.
 # TEST_SOURCE is the source file of the test, relative to this folder.
-macro (OPENBLACK_SETUP_AND_ADD_TEST TEST_NAME TEST_SOURCE)
+macro (OPENBLACK_SETUP_TEST TEST_NAME TEST_SOURCE)
   add_library(${TEST_NAME} OBJECT ${TEST_SOURCE})
   add_dependencies(${TEST_NAME} generate_mock_game_data)
   target_link_libraries(${TEST_NAME} PRIVATE GTest::gtest openblack_lib)
@@ -75,9 +75,35 @@ macro (OPENBLACK_SETUP_AND_ADD_TEST TEST_NAME TEST_SOURCE)
   set_property(TARGET ${TEST_NAME} PROPERTY FOLDER "tests")
   target_sources(openblack_tests PRIVATE $<TARGET_OBJECTS:${TEST_NAME}>)
   set_property(GLOBAL APPEND PROPERTY OPENBLACK_TESTS_IN_PROGRAM ${TEST_NAME})
+endmacro ()
+
+# Macro for setting up and adding a simple test.
+# TEST_NAME is the name of the test: its ctest test and its target (see openblack_setup_test).
+# TEST_SOURCE is the source file of the test, relative to this folder.
+macro (OPENBLACK_SETUP_AND_ADD_TEST TEST_NAME TEST_SOURCE)
+  openblack_setup_test(${TEST_NAME} ${TEST_SOURCE})
   add_test(NAME ${TEST_NAME} COMMAND openblack_tests
                                      --openblack-test-source=${TEST_SOURCE}
   )
+endmacro ()
+
+# Macro for setting up a slow test source and adding it as SHARDS ctest tests, TEST_NAME_1 to TEST_NAME_<SHARDS>.
+# Each ctest test runs one Google Test shard of the source: the source's tests in turn go to shard 1, 2 and so on.
+# Thus each test of the source runs in exactly one ctest test, and no ctest test gets near the ctest time limit.
+# Give SHARDS a value that is not less than the number of slow tests that are adjacent in the source.
+macro (OPENBLACK_SETUP_AND_ADD_SHARDED_TEST TEST_NAME TEST_SOURCE SHARDS)
+  openblack_setup_test(${TEST_NAME} ${TEST_SOURCE})
+  foreach (shard_number RANGE 1 ${SHARDS})
+    math(EXPR shard_index "${shard_number} - 1")
+    add_test(NAME ${TEST_NAME}_${shard_number}
+             COMMAND openblack_tests --openblack-test-source=${TEST_SOURCE}
+    )
+    set_tests_properties(
+      ${TEST_NAME}_${shard_number}
+      PROPERTIES ENVIRONMENT
+                 "GTEST_TOTAL_SHARDS=${SHARDS};GTEST_SHARD_INDEX=${shard_index}"
+    )
+  endforeach ()
 endmacro ()
 
 # Macro for setting up a test that uses JSON scenario files for validation.
@@ -2928,7 +2954,10 @@ openblack_setup_and_add_test(
   test_landgen_settlement landgen/test_landgen_settlement.cpp
 )
 target_link_libraries(test_landgen_settlement PRIVATE landgen)
-openblack_setup_and_add_test(test_landgen_players landgen/test_landgen_players.cpp)
+# The tests that generate whole lands take minutes each in a Debug build, so they go into separate ctest tests
+openblack_setup_and_add_sharded_test(
+  test_landgen_players landgen/test_landgen_players.cpp 8
+)
 target_link_libraries(test_landgen_players PRIVATE landgen)
 openblack_setup_and_add_test(test_page_runs test_page_runs.cpp)
 openblack_setup_and_add_test(test_loaded_reports hand/test_loaded_reports.cpp)
