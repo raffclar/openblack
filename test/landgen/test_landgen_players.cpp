@@ -1852,6 +1852,9 @@ TEST(LandgenPlayers, EachFullLandForTwoToFourPlayersHasNeutralTowns)
 	constexpr size_t k_Threads = 8;
 	std::vector<size_t> neutral(k_Lands);
 	std::vector<uint32_t> asked(k_Lands);
+	// The nearest neutral town of each land to a temple and to a player town, in metres
+	std::vector<float> toTemple(k_Lands, std::numeric_limits<float>::max());
+	std::vector<float> toPlayerTown(k_Lands, std::numeric_limits<float>::max());
 	std::atomic<size_t> next {0};
 	{
 		std::vector<std::jthread> threads;
@@ -1863,8 +1866,28 @@ TEST(LandgenPlayers, EachFullLandForTwoToFourPlayersHasNeutralTowns)
 					Settings settings;
 					settings.seed = 1 + (index % k_LastSeed);
 					settings.players.count = k_FirstPlayers + static_cast<uint32_t>(index / k_LastSeed);
-					neutral[index] = Generate(settings).settlement.neutral.size();
+					const auto land = Generate(settings);
+					neutral[index] = land.settlement.neutral.size();
 					asked[index] = settlement::NeutralTownCount(settings.seed, settings.sites);
+					std::vector<const settlement::Town*> playerTowns {&land.settlement.town};
+					std::vector<std::pair<float, float>> temples {{land.settlement.citadelX, land.settlement.citadelZ}};
+					for (const auto& other : land.otherPlayers)
+					{
+						playerTowns.push_back(&other.town);
+						temples.emplace_back(other.citadelX, other.citadelZ);
+					}
+					for (const auto& town : land.settlement.neutral)
+					{
+						for (const auto* player : playerTowns)
+						{
+							toPlayerTown[index] =
+							    std::min(toPlayerTown[index], std::hypot(town.x - player->x, town.z - player->z));
+						}
+						for (const auto& [x, z] : temples)
+						{
+							toTemple[index] = std::min(toTemple[index], std::hypot(town.x - x, town.z - z));
+						}
+					}
 				}
 			});
 		}
@@ -1874,6 +1897,14 @@ TEST(LandgenPlayers, EachFullLandForTwoToFourPlayersHasNeutralTowns)
 		const auto players = k_FirstPlayers + (index / k_LastSeed);
 		EXPECT_GT(neutral[index], 0u) << "seed " << 1 + (index % k_LastSeed) << ", " << players << " players";
 		EXPECT_LE(neutral[index], asked[index]) << "seed " << 1 + (index % k_LastSeed) << ", " << players << " players";
+		// Each neutral town keeps the nearest distances of the neutral towns of the skirmish lands. The places of the
+		// towns are on a grid of corners, so the distances can be a little less than the limits.
+		const settlement::SiteSettings sites;
+		constexpr float k_CornerMetres = 10.0f;
+		EXPECT_GE(toPlayerTown[index], sites.nearestPlayerTown - k_CornerMetres)
+		    << "seed " << 1 + (index % k_LastSeed) << ", " << players << " players";
+		EXPECT_GE(toTemple[index], sites.nearestTemple - k_CornerMetres)
+		    << "seed " << 1 + (index % k_LastSeed) << ", " << players << " players";
 	}
 #endif
 }
