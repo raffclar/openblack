@@ -655,6 +655,9 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 	// The rise of a cell in whole height units, as the game draws the corners. A cell is too steep when its corners
 	// differ by more than this.
 	const auto steepestUnits = static_cast<int>(std::floor(settings.steepestCellRise / k_MetresPerUnit));
+	// The rise of a cell of a ramp in whole height units. No step of a way across the cell is then steeper than the
+	// steepest step of a way, so that the paths can climb the ramp.
+	const auto climbUnits = static_cast<int>(std::floor(settings.steepest * k_MetresPerCorner / k_MetresPerUnit));
 	Grid<int> units(side, 0);
 	std::ranges::transform(heights.values, units.values.begin(),
 	                       [&curve](float height) { return static_cast<int>(curve.WholeUnitsOf(std::max(height, 0.0f))); });
@@ -688,8 +691,8 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 	// The corners that a ramp lifted to a fixed corner. They do not go down again, so the ramp has an end.
 	Grid<uint8_t> lifted(side, 0);
 	const auto isHeld = [&](size_t corner) { return isFixed(corner) || lifted.values[corner] != 0; };
-	// Makes one cell not too steep. The corners that are too far below the highest held corner go up and are then held.
-	// The corners that are too high above the lowest corner go down. True when a corner moved.
+	// Makes one cell of a ramp a slope that a way can climb. The corners that are too far below the highest held corner go
+	// up and are then held. The corners that are too high above the lowest corner go down. True when a corner moved.
 	const auto level = [&](int x, int z) {
 		const auto corners = cornersOf(x, z);
 		bool moved = false;
@@ -704,9 +707,9 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 		for (const auto corner : corners)
 		{
 			if (!isHeld(corner) && highestHeld > std::numeric_limits<int>::lowest() &&
-			    unitsOf(corner) < highestHeld - steepestUnits)
+			    unitsOf(corner) < highestHeld - climbUnits)
 			{
-				setUnits(corner, highestHeld - steepestUnits);
+				setUnits(corner, highestHeld - climbUnits);
 				lifted.values[corner] = 1;
 				moved = true;
 			}
@@ -718,9 +721,9 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 		}
 		for (const auto corner : corners)
 		{
-			if (!isHeld(corner) && unitsOf(corner) > lowest + steepestUnits)
+			if (!isHeld(corner) && unitsOf(corner) > lowest + climbUnits)
 			{
-				setUnits(corner, lowest + steepestUnits);
+				setUnits(corner, lowest + climbUnits);
 				moved = true;
 			}
 		}
@@ -954,9 +957,20 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 		for (size_t pass = 0; pass < cellCount; ++pass)
 		{
 			bool moved = false;
+			// The cells next to the row along the axes are also a part of the ramp. Thus the corners of the row keep the
+			// avoid radius from the steep cells, and a way can go up the ramp.
 			for (const auto cell : row)
 			{
 				moved = level(parts.XOf(cell), parts.ZOf(cell)) || moved;
+				for (const auto& [dx, dz] : k_Axes)
+				{
+					const int x = parts.XOf(cell) + dx;
+					const int z = parts.ZOf(cell) + dz;
+					if (inside(x, z) && wet.At(x, z) == 0)
+					{
+						moved = level(x, z) || moved;
+					}
+				}
 			}
 			// Each end of the row continues in its direction while the next cell was open and is now too steep
 			for (const bool atFront : {true, false})

@@ -32,6 +32,157 @@ using namespace openblack::landgen;
 
 namespace
 {
+/// The distance between two corners along an axis, in metres
+constexpr float k_MetresPerCorner = 10.0f;
+
+/// The height of a corner after the high ground goes down (see LowerHighGround)
+float Lowered(float height, float knee, float ceiling)
+{
+	if (ceiling <= knee || height <= knee)
+	{
+		return height;
+	}
+	const float over = (height - knee) / (ceiling - knee);
+	return knee + ((ceiling - knee) * over / (1.0f + over));
+}
+
+/// The height before the high ground goes down of a lowered height below the ceiling: the inverse of Lowered
+float Unlowered(float lowered, float knee, float ceiling)
+{
+	if (ceiling <= knee || lowered <= knee)
+	{
+		return lowered;
+	}
+	const float over = (lowered - knee) / std::max(ceiling - lowered, std::numeric_limits<float>::min());
+	return knee + ((ceiling - knee) * over);
+}
+
+/// A gap in the cliffs of the terraces: the corner above the cliff where the gap is, and the steps of the ground below
+/// and above the cliff
+struct TerraceGap
+{
+	uint32_t top;
+	uint8_t lowStep;
+	uint8_t highStep;
+};
+
+/// The gaps that join the areas of the steps. Each area is the corners of one step that touch along the axes. Two areas
+/// that touch can join through a gap at the two corners, one in each area, that touch with the least rise between
+/// them. The joins with the least rise come first, and a join of two areas that the gaps join already is not made. Thus
+/// each group of areas that touch becomes one walk with the fewest gaps.
+std::vector<TerraceGap> FindTerraceGaps(const Grid<uint8_t>& steps, const Grid<float>& heights, const Grid<float>& terraced)
+{
+	const auto size = steps.values.size();
+	std::vector<uint32_t> area(size, 0);
+	std::vector<uint32_t> stack;
+	uint32_t areas = 0;
+	for (size_t start = 0; start < size; ++start)
+	{
+		if (area[start] != 0 || heights.values[start] <= terrain::k_SeaLevel)
+		{
+			continue;
+		}
+		++areas;
+		area[start] = areas;
+		stack.assign(1, static_cast<uint32_t>(start));
+		while (!stack.empty())
+		{
+			const auto index = stack.back();
+			stack.pop_back();
+			const int x = steps.XOf(index);
+			const int z = steps.ZOf(index);
+			for (size_t i = 0; i < 4; ++i)
+			{
+				const int nx = x + k_Neighbours[i].dx;
+				const int nz = z + k_Neighbours[i].dz;
+				if (!steps.Contains(nx, nz))
+				{
+					continue;
+				}
+				const auto next = steps.Index(nx, nz);
+				if (area[next] == 0 && heights.values[next] > terrain::k_SeaLevel && steps.values[next] == steps.values[index])
+				{
+					area[next] = areas;
+					stack.push_back(static_cast<uint32_t>(next));
+				}
+			}
+		}
+	}
+
+	// The best place of a join for each two areas that touch: the lower corner with the highest ground
+	struct Join
+	{
+		float rise;
+		uint32_t low;
+		uint32_t high;
+	};
+	std::vector<std::pair<uint64_t, Join>> joins;
+	for (size_t index = 0; index < size; ++index)
+	{
+		if (area[index] == 0)
+		{
+			continue;
+		}
+		const int x = steps.XOf(index);
+		const int z = steps.ZOf(index);
+		for (size_t i = 0; i < 4; ++i)
+		{
+			const int nx = x + k_Neighbours[i].dx;
+			const int nz = z + k_Neighbours[i].dz;
+			if (!steps.Contains(nx, nz))
+			{
+				continue;
+			}
+			const auto next = steps.Index(nx, nz);
+			if (area[next] == 0 || steps.values[next] <= steps.values[index])
+			{
+				continue;
+			}
+			const auto key = (static_cast<uint64_t>(area[index]) << 32U) | area[next];
+			joins.push_back({key,
+			                 {.rise = terraced.values[next] - terraced.values[index],
+			                  .low = static_cast<uint32_t>(index),
+			                  .high = static_cast<uint32_t>(next)}});
+		}
+	}
+	const auto better = [](const Join& a, const Join& b) {
+		return a.rise != b.rise ? a.rise < b.rise : (a.low != b.low ? a.low < b.low : a.high < b.high);
+	};
+	std::ranges::sort(joins, [&better](const auto& a, const auto& b) {
+		return a.first != b.first ? a.first < b.first : better(a.second, b.second);
+	});
+	auto [last, end] = std::ranges::unique(joins, {}, &std::pair<uint64_t, Join>::first);
+	joins.erase(last, end);
+	std::ranges::sort(joins, [](const auto& a, const auto& b) {
+		return a.second.rise != b.second.rise ? a.second.rise < b.second.rise : a.first < b.first;
+	});
+
+	// The joins with the least rise first, as a spanning tree of the areas
+	std::vector<uint32_t> parent(areas + 1);
+	std::iota(parent.begin(), parent.end(), 0U);
+	const auto root = [&parent](uint32_t a) {
+		while (parent[a] != a)
+		{
+			parent[a] = parent[parent[a]];
+			a = parent[a];
+		}
+		return a;
+	};
+	std::vector<TerraceGap> gaps;
+	for (const auto& [key, join] : joins)
+	{
+		const auto a = root(area[join.low]);
+		const auto b = root(area[join.high]);
+		if (a == b)
+		{
+			continue;
+		}
+		parent[b] = a;
+		gaps.push_back({.top = join.high, .lowStep = steps.values[join.low], .highStep = steps.values[join.high]});
+	}
+	return gaps;
+}
+
 struct Direction
 {
 	float x;
@@ -1308,7 +1459,7 @@ Grid<uint8_t> terrain::TerraceSteps(const Grid<float>& heights, std::span<const 
 }
 
 Grid<uint8_t> terrain::Terrace(Grid<float>& heights, uint64_t seed, const TerraceSettings& settings,
-                               std::span<const float> highestEdge, TerraceNoise* cache)
+                               std::span<const float> highestEdge, TerraceNoise* cache, const std::optional<TerraceGaps>& gaps)
 {
 	const int side = heights.side;
 	Grid<uint8_t> cliffs(side, 0);
@@ -1361,6 +1512,7 @@ Grid<uint8_t> terrain::Terrace(Grid<float>& heights, uint64_t seed, const Terrac
 	}
 
 	// The cliffs: the ground on the low side of each edge rises to the edge
+	const auto gapList = gaps ? FindTerraceGaps(steps, heights, terraced) : std::vector<TerraceGap> {};
 	Grid<uint8_t> higher(side, 0);
 	for (size_t level = 1; level <= levels.size(); ++level)
 	{
@@ -1394,6 +1546,45 @@ Grid<uint8_t> terrain::Terrace(Grid<float>& heights, uint64_t seed, const Terrac
 				}
 				height = face;
 				cliffs.values[index] = 1;
+			}
+		}
+	}
+
+	// The gaps: the ground below each gap rises to its top corner in a cone at the climb of the gaps. The cone goes down
+	// to the lowest ground that the step below can have: its edge, or the sea level below the first edge.
+	for (const auto& gap : gapList)
+	{
+		const auto metresOf = [&gaps](float height) {
+			return gaps->curve.MetresOf(Lowered(height, gaps->lowKnee, gaps->lowCeiling));
+		};
+		const float top = metresOf(terraced.values[gap.top]);
+		const float floor = metresOf(gap.lowStep >= 1 ? levels[gap.lowStep - 1U] : k_SeaLevel);
+		const float reach = (top - floor) / (gaps->climb * k_MetresPerCorner);
+		const int span = static_cast<int>(std::ceil(reach));
+		const int cx = terraced.XOf(gap.top);
+		const int cz = terraced.ZOf(gap.top);
+		for (int dx = -span; dx <= span; ++dx)
+		{
+			for (int dz = -span; dz <= span; ++dz)
+			{
+				if (!terraced.Contains(cx + dx, cz + dz))
+				{
+					continue;
+				}
+				const auto index = terraced.Index(cx + dx, cz + dz);
+				if (steps.values[index] >= gap.highStep || heights.values[index] <= k_SeaLevel)
+				{
+					continue;
+				}
+				const float run = std::sqrt(static_cast<float>((dx * dx) + (dz * dz)));
+				const float cone =
+				    Unlowered(gaps->curve.AltitudeOf((top - (gaps->climb * k_MetresPerCorner * run)) / k_MetresPerUnit),
+				              gaps->lowKnee, gaps->lowCeiling);
+				if (cone > terraced.values[index])
+				{
+					terraced.values[index] = cone;
+					cliffs.values[index] = 0;
+				}
 			}
 		}
 	}
@@ -1687,11 +1878,7 @@ void terrain::LowerHighGround(Grid<float>& heights, float knee, float ceiling)
 	}
 	for (auto& height : heights.values)
 	{
-		if (height > knee)
-		{
-			const float over = (height - knee) / (ceiling - knee);
-			height = knee + ((ceiling - knee) * over / (1.0f + over));
-		}
+		height = Lowered(height, knee, ceiling);
 	}
 }
 

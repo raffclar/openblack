@@ -19,6 +19,7 @@
 
 #include "landgen/CornerCache.h"
 #include "landgen/Grid.h"
+#include "landgen/HeightCurve.h"
 #include "landgen/Random.h"
 
 /// The shape of the land: the first heights and the erosion that wears them. Heights are in the altitude units of a
@@ -323,13 +324,32 @@ struct TerraceNoise
 	CornerCache cliffRises;
 };
 
+/// The gaps in the cliffs of the terraces. On the lands of the story, the lines of steep ground end in the open ground,
+/// so that a walk can go round them. Each terrace gets a gap in its cliff, where the ground rises to the edge as a slope
+/// that a way can climb.
+struct TerraceGaps
+{
+	/// The curve that gives the metres of an altitude
+	HeightCurve curve;
+	/// The high ground goes down after the terraces (see LowerHighGround) with this knee and ceiling. The climb of a gap
+	/// is the climb on the lowered ground.
+	float lowKnee;
+	float lowCeiling;
+	/// The rise over run of the slope of a gap
+	float climb;
+};
+
 /// Cuts the land above the first edge into flat terraces with sharp cliffs between them, as on the lands of the story.
 /// Each terrace keeps a part of the shape of its ground. The cliff is on the low side of an edge: the ground rises to the
 /// edge in the width of the cliff. The land below the first edge, and the sea, do not change. The result has 1 for each
 /// corner of a cliff, so that the erosion after this stage can keep the cliffs.
 /// The highest edge span limits the steps as TerraceSteps does.
+/// With gaps, each area of one step gets one gap in the cliff down from its edge. The gap is at the corner below the edge
+/// with the highest ground. In a circle round that corner, the ground rises to the edge at the climb of the gaps, and the
+/// circle is large enough for this slope to come down to the step below. The corners of a gap are not cliff corners.
 [[nodiscard]] Grid<uint8_t> Terrace(Grid<float>& heights, uint64_t seed, const TerraceSettings& settings,
-                                    std::span<const float> highestEdge = {}, TerraceNoise* cache = nullptr);
+                                    std::span<const float> highestEdge = {}, TerraceNoise* cache = nullptr,
+                                    const std::optional<TerraceGaps>& gaps = std::nullopt);
 
 struct MassifSettings
 {

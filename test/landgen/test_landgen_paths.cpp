@@ -616,6 +616,31 @@ TEST(LandgenPaths, ARampJoinsALargePartToTheLargestWalkPart)
 	EXPECT_GT(std::ranges::count(land.heights.values, 60.0f), 21 * 21 / 2);
 }
 
+TEST(LandgenPaths, RampsJoinEachLargePartToTheLargestWalkPart)
+{
+	FlatLand land;
+	// Two raised squares, each a large walk part apart from the land round them
+	for (const int low : {4, 36})
+	{
+		for (int x = low; x <= low + 20; ++x)
+		{
+			for (int z = 4; z <= 24; ++z)
+			{
+				land.heights.At(x, z) = 60.0f;
+			}
+		}
+	}
+	const auto settings = Straight();
+	const auto apart = WalkParts(land.GroundOf(), settings);
+	ASSERT_NE(apart.At(14, 14), apart.At(46, 14));
+	ASSERT_NE(apart.At(14, 14), apart.At(30, 50));
+	JoinWalkParts(land.heights, land.curve, land.water, {}, {}, settings);
+	const auto joined = WalkParts(land.GroundOf(), settings);
+	EXPECT_NE(joined.At(30, 50), 0U);
+	EXPECT_EQ(joined.At(14, 14), joined.At(30, 50));
+	EXPECT_EQ(joined.At(46, 14), joined.At(30, 50));
+}
+
 TEST(LandgenPaths, ASmallWalkPartStaysApartWhenTheLargestPartHoldsTheShareOfTheStory)
 {
 	FlatLand land;

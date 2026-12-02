@@ -347,7 +347,16 @@ LandShape MakeShape(ShapeCache& cache, int side, uint64_t seed, const Settings& 
 		highestEdge[i] =
 		    massifs.values[i] > 0.0f ? terrain::k_HighestAltitude : heights.values[i] + settings.massifs.lowlandRise;
 	}
-	shape.cliffs = terrain::Terrace(heights, seed, settings.terraces, highestEdge, &cache.terraces);
+	// On the lands of the story, the lines of steep ground end in the open ground. Each terrace gets a gap in its cliff
+	// that the paths can climb. The game draws whole height units, so the slope of a gap is one unit for each corner less
+	// than the steepest step of a path.
+	const terrain::TerraceGaps gaps {
+	    .curve = HeightCurve::WithTop(settings.heightKnee, settings.topHeight),
+	    .lowKnee = settings.massifs.lowlandKnee,
+	    .lowCeiling = settings.massifs.lowlandCeiling,
+	    .climb = settings.paths.steepest - (k_MetresPerUnit / k_MetresPerCorner),
+	};
+	shape.cliffs = terrain::Terrace(heights, seed, settings.terraces, highestEdge, &cache.terraces, gaps);
 	// The high land is on the massifs only
 	terrain::LowerHighGround(heights, settings.massifs.lowlandKnee, settings.massifs.lowlandCeiling);
 	terrain::RaiseMassifs(heights, massifs, shape.cliffs);
