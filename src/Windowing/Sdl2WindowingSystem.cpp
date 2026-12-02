@@ -16,6 +16,11 @@
 
 #include <SDL_syswm.h>
 #include <spdlog/spdlog.h>
+// On Linux, SDL_syswm.h includes the X11 headers, which define None as a macro. The lobby headers below use None as
+// a name, so remove the macro. This file does not use it.
+#if defined(None)
+#undef None
+#endif
 
 #include "Common/Platform.h"
 #include "DisplayScaling.h"
