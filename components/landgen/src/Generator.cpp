@@ -1251,13 +1251,22 @@ struct FinishNoise
 	CornerCache blight;
 };
 
+/// The tests that stop a try of the starts in FinishLand, when the try cannot be better than the kept land
+struct LosingTry
+{
+	/// Gives true when a land with this count of neutral towns cannot be better
+	std::function<bool(size_t)> afterTownPlaces;
+	/// Gives true when the land after the paths cannot be better
+	std::function<bool(const GeneratedLand&)> afterPaths;
+};
+
 /// Makes the rest of the land on the flat start areas of `land`: the hill hollows, the towns, the lakes above the sea,
-/// the climate and the biomes, the paths and their beds, and what the landscape holds. After the paths, the stages do not
-/// change the towns or the paths. When `losesAfterPaths` gives true for the land at that time, FinishLand stops and gives
-/// no land.
+/// the climate and the biomes, the paths and their beds, and what the landscape holds. After the town places, the stages
+/// do not change the count of neutral towns. After the paths, the stages do not change the towns or the paths. When a
+/// test of `losing` gives true at that stage, FinishLand stops and gives no land.
 std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> heights, FinishNoise& cache,
                                         std::span<const players::Start> chosenTowns = {}, uint32_t fittingTowns = ~0u,
-                                        const std::function<bool(const GeneratedLand&)>& losesAfterPaths = {})
+                                        const LosingTry& losing = {})
 {
 	StageClock clock(land.times);
 	const auto& settings = shaped.settings;
@@ -1604,6 +1613,11 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 		}
 		sites = settlement::FindSites(townView, land.heightCurve, startSea, riverDistance, firstTowns, startAreas, seed,
 		                              settings.sites, &townKeepOff, &townParts, skippedSites);
+	}
+	// Each site becomes a neutral town
+	if (losing.afterTownPlaces && losing.afterTownPlaces(sites.size()))
+	{
+		return std::nullopt;
 	}
 	for (const auto& town : firstTowns)
 	{
@@ -2006,7 +2020,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	land.paths = paths::Lay(pathGround, places, paths::ChainLinks(places), seed, settings.paths);
 	land.lanterns = paths::PlaceLanterns(land.paths, places, pathWater, pathClear, seed, settings.paths);
 	clock.Done("paths");
-	if (losesAfterPaths && losesAfterPaths(land))
+	if (losing.afterPaths && losing.afterPaths(land))
 	{
 		return std::nullopt;
 	}
@@ -3086,8 +3100,15 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			return kept.has_value() && std::tuple {PathsJoinThePlayers(partLand), TownsAreComplete(partLand)} <
 			                               std::tuple {keptJoined, keptComplete};
 		};
-		auto finishedOrNot =
-		    FinishLand(shaped, std::move(tryLand), std::move(tryHeights), finishNoise, towns, fitting, losesAfterPaths);
+		// When the kept land has the starts of the try, joined, with complete towns and inside the ranges, a try can be
+		// better only with more neutral towns, or with the same count and a larger margin. The count of neutral towns does not
+		// change after the town places. Thus a try with fewer neutral towns than the kept land stops at that stage.
+		const auto losesAfterTownPlaces = [&](size_t neutral) {
+			return kept.has_value() && starts.size() == keptStarts && keptJoined && keptComplete && keptOff == 0.0f &&
+			       neutral < keptNeutral;
+		};
+		auto finishedOrNot = FinishLand(shaped, std::move(tryLand), std::move(tryHeights), finishNoise, towns, fitting,
+		                                {.afterTownPlaces = losesAfterTownPlaces, .afterPaths = losesAfterPaths});
 		if (!finishedOrNot.has_value())
 		{
 			otherTries += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
