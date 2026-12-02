@@ -480,8 +480,10 @@ std::vector<int32_t> NearestMarked(int side, const std::function<bool(size_t)>& 
 		{
 			return;
 		}
-		const auto from = nearest[static_cast<size_t>((nx * side) + nz)];
-		auto& to = nearest[static_cast<size_t>((x * side) + z)];
+		const int fromIndex = (nx * side) + nz;
+		const int toIndex = (x * side) + z;
+		const auto from = nearest[static_cast<size_t>(fromIndex)];
+		auto& to = nearest[static_cast<size_t>(toIndex)];
 		if (from >= 0 && (to < 0 || squared(x, z, from) < squared(x, z, to)))
 		{
 			to = from;
@@ -818,13 +820,16 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const 
 		// The direction of the long axis of a hollow with its middle at this corner. With no sea on the land, the line to
 		// the sea is the x axis.
 		const auto axisAt = [&](int x, int z) {
-			const auto sea = nearestSea[static_cast<size_t>((x * side) + z)];
+			const int index = (x * side) + z;
+			const auto sea = nearestSea[static_cast<size_t>(index)];
 			float toX = 1.0f;
 			float toZ = 0.0f;
-			if (sea >= 0 && sea != (x * side) + z)
+			if (sea >= 0 && sea != index)
 			{
-				toX = static_cast<float>((sea / side) - x);
-				toZ = static_cast<float>((sea % side) - z);
+				const int seaX = sea / side;
+				const int seaZ = sea % side;
+				toX = static_cast<float>(seaX - x);
+				toZ = static_cast<float>(seaZ - z);
 				const float length = std::hypot(toX, toZ);
 				toX /= length;
 				toZ /= length;
@@ -856,13 +861,15 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const 
 				{
 					continue;
 				}
-				const auto sea = nearestSea[static_cast<size_t>((x * side) + z)];
+				const int index = (x * side) + z;
+				const auto sea = nearestSea[static_cast<size_t>(index)];
 				if (sea < 0)
 				{
 					continue;
 				}
-				const float seaDistance =
-				    std::hypot(static_cast<float>((sea / side) - x), static_cast<float>((sea % side) - z));
+				const int seaX = sea / side;
+				const int seaZ = sea % side;
+				const float seaDistance = std::hypot(static_cast<float>(seaX - x), static_cast<float>(seaZ - z));
 				if (seaDistance < settings.nearestSea || seaDistance > settings.farthestSea)
 				{
 					continue;
