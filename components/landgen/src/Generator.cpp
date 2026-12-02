@@ -361,6 +361,11 @@ LandShape MakeShape(ShapeCache& cache, int side, uint64_t seed, const Settings& 
 	terrain::LowerHighGround(heights, settings.massifs.lowlandKnee, settings.massifs.lowlandCeiling);
 	terrain::RaiseMassifs(heights, massifs, shape.cliffs);
 	terrain::RollGround(heights, seed, settings.roll, &cache.roll);
+	// The spurs of the massifs and the ridges of the rolled ground close pockets of open ground again. On the lands of the
+	// story, a line of steep ground closes no pocket of more than 320 cells, and the largest walk part holds most of the
+	// open ground. Thus ramps join the walk parts of the shape here, with the same rule as the ramps after the starts.
+	const auto shapeSea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
+	paths::JoinWalkParts(heights, gaps.curve, shapeSea, {}, {}, settings.paths);
 	// The lakes at the sea level join the sea, so their shores are coast too
 	shape.basins = hydrology::FormLakes(heights, hydrology::Drain(heights, terrain::k_SeaLevel), settings.lakes);
 	return shape;
@@ -2831,6 +2836,25 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			shareRange = templeBands.at(searchSteps.at(firstBand).band).share;
 		}
 		rankedAreas = rankBand();
+	}
+	// On the lands of the story, the start and the towns are on the largest part of the land, as the paths see it. A land
+	// for one player takes a place on that part first. The neutral towns are on the part of the town of the player, so a
+	// start on a small part gets no room for them.
+	if (playerCount <= 1 && rankedAreas.size() > 1)
+	{
+		const auto parts = paths::Parts(
+		    {.heights = heights, .curve = land.heightCurve, .water = PathSea(heights), .rivers = noRivers}, settings.paths);
+		std::vector<size_t> sizes;
+		for (const auto part : parts.values)
+		{
+			sizes.resize(std::max<size_t>(sizes.size(), part + 1), 0);
+			++sizes[part];
+		}
+		sizes.front() = 0;
+		const auto largest = static_cast<uint32_t>(std::ranges::max_element(sizes) - sizes.begin());
+		std::ranges::stable_partition(rankedAreas, [&](const StartArea& area) {
+			return parts.At(static_cast<int>(area.x), static_cast<int>(area.z)) == largest;
+		});
 	}
 	land.start = rankedAreas.empty() ? FindStartArea(heights, templeSea, riverDistance, startSettings) : rankedAreas.front();
 	land.templeBand = searchSteps.at(firstBand).band;
