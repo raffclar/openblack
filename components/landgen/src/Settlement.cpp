@@ -1233,6 +1233,27 @@ uint32_t settlement::NeutralTownCount(uint64_t seed, const SiteSettings& setting
 	return NeutralCountOf(random, settings);
 }
 
+uint32_t settlement::PartOfFlatGround(const Grid<uint32_t>& parts, Site site, float flatRadius)
+{
+	const auto middleX = static_cast<int>(std::floor(site.x + 0.5f));
+	const auto middleZ = static_cast<int>(std::floor(site.z + 0.5f));
+	const auto flat = static_cast<int>(flatRadius);
+	std::map<uint32_t, int> cornersOfPart;
+	for (int dx = -flat; dx <= flat; ++dx)
+	{
+		for (int dz = -flat; dz <= flat; ++dz)
+		{
+			if ((dx * dx) + (dz * dz) <= flat * flat && parts.Contains(middleX + dx, middleZ + dz) &&
+			    parts.At(middleX + dx, middleZ + dz) != 0)
+			{
+				++cornersOfPart[parts.At(middleX + dx, middleZ + dz)];
+			}
+		}
+	}
+	const auto most = std::ranges::max_element(cornersOfPart, {}, [](const auto& part) { return part.second; });
+	return most == cornersOfPart.end() ? 0U : most->first;
+}
+
 std::vector<Site> settlement::FindSites(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
                                         const Grid<float>& riverDistance, Site first, std::span<const Area> keepOut,
                                         uint64_t seed, const SiteSettings& settings)
@@ -1243,7 +1264,7 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 std::vector<Site> settlement::FindSites(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
                                         const Grid<float>& riverDistance, std::span<const Site> firsts,
                                         std::span<const Area> keepOut, uint64_t seed, const SiteSettings& settings,
-                                        const Grid<uint8_t>* keepOff, const Grid<uint32_t>* parts)
+                                        const Grid<uint8_t>* keepOff, const Grid<uint32_t>* parts, std::span<const Site> skip)
 {
 	const int side = heights.side;
 	const auto reach = static_cast<int>(settings.blendRadius);
@@ -1253,29 +1274,8 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 	// the part that has the most corners of its flat ground. The middle of a town on steep ground can be on a small part
 	// of its own before the ground becomes flat. A first town in the water or off the map gives no part, and then the
 	// towns can be on any part.
-	uint32_t firstPart = 0;
-	if (parts != nullptr && !firsts.empty())
-	{
-		const auto firstX = static_cast<int>(std::floor(firsts.front().x + 0.5f));
-		const auto firstZ = static_cast<int>(std::floor(firsts.front().z + 0.5f));
-		std::map<uint32_t, int> cornersOfPart;
-		for (int dx = -flat; dx <= flat; ++dx)
-		{
-			for (int dz = -flat; dz <= flat; ++dz)
-			{
-				if ((dx * dx) + (dz * dz) <= flat * flat && parts->Contains(firstX + dx, firstZ + dz) &&
-				    parts->At(firstX + dx, firstZ + dz) != 0)
-				{
-					++cornersOfPart[parts->At(firstX + dx, firstZ + dz)];
-				}
-			}
-		}
-		const auto most = std::ranges::max_element(cornersOfPart, {}, [](const auto& part) { return part.second; });
-		if (most != cornersOfPart.end())
-		{
-			firstPart = most->first;
-		}
-	}
+	const uint32_t firstPart =
+	    parts != nullptr && !firsts.empty() ? PartOfFlatGround(*parts, firsts.front(), settings.flatRadius) : 0;
 
 	// Each place that meets the rules of a town centre, and its height in metres
 	const float lowest = settings.heightTenths.front();
@@ -1295,6 +1295,10 @@ std::vector<Site> settlement::FindSites(const Grid<float>& heights, const Height
 			}
 			const auto fx = static_cast<float>(x);
 			const auto fz = static_cast<float>(z);
+			if (std::ranges::any_of(skip, [&](const Site& site) { return site.x == fx && site.z == fz; }))
+			{
+				continue;
+			}
 			if (std::ranges::any_of(keepOut, [&](const Area& area) {
 				    return Distance(fx, fz, area.x, area.z) < area.radius + settings.blendRadius;
 			    }))

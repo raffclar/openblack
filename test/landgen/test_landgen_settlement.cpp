@@ -466,6 +466,40 @@ TEST(LandgenTowns, EachTownIsInTheReachOfATownBeforeItAndNotTooNear)
 	}
 }
 
+TEST(LandgenTowns, TheSearchDoesNotTryThePlacesToSkip)
+{
+	const FakeLand land;
+	const settlement::SiteSettings settings;
+	const settlement::Site first {.x = 256.0f, .z = 256.0f};
+	const auto sites = settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, first, {}, 5, settings);
+	ASSERT_FALSE(sites.empty());
+	const std::vector<settlement::Site> firsts {first};
+	const auto again = settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, firsts, {}, 5, settings,
+	                                         nullptr, nullptr, std::span(sites.data(), 1));
+	EXPECT_TRUE(std::ranges::none_of(
+	    again, [&sites](const settlement::Site& site) { return site.x == sites.front().x && site.z == sites.front().z; }));
+}
+
+TEST(LandgenTowns, TheFlatGroundOfATownIsOnThePartWithTheMostOfItsCorners)
+{
+	Grid<uint32_t> parts(64, 0);
+	// Part 2 covers the middle and the half of the land at the higher x, and part 1 the rest
+	for (int x = 0; x < 64; ++x)
+	{
+		for (int z = 0; z < 64; ++z)
+		{
+			parts.At(x, z) = x >= 31 ? 2 : 1;
+		}
+	}
+	EXPECT_EQ(settlement::PartOfFlatGround(parts, {.x = 32.0f, .z = 32.0f}, 6.0f), 2U);
+	EXPECT_EQ(settlement::PartOfFlatGround(parts, {.x = 29.0f, .z = 32.0f}, 6.0f), 1U);
+	// The corners on no part do not count
+	Grid<uint32_t> none(64, 0);
+	EXPECT_EQ(settlement::PartOfFlatGround(none, {.x = 32.0f, .z = 32.0f}, 6.0f), 0U);
+	none.At(36, 32) = 5;
+	EXPECT_EQ(settlement::PartOfFlatGround(none, {.x = 32.0f, .z = 32.0f}, 6.0f), 5U);
+}
+
 TEST(LandgenTowns, NoTownStandsOnGroundOutOfTheRules)
 {
 	FakeLand land;

@@ -375,6 +375,11 @@ struct SiteSettings
 	float blendRadius {10.0f};
 	/// The step between two places that the search tries, in corners
 	int step {4};
+	/// When true, the generator keeps only the towns whose flat ground is on the walk part of the town of player one,
+	/// after the towns become flat. The towns of seven of the eight lands of the story stand on one such part. On a
+	/// generated land the steep cells divide the open ground into more parts, so this rule gives fewer towns. The value
+	/// stays false until the user selects the rule.
+	bool oneWalkPart {false};
 };
 
 /// The tribes of a land: the tribe of the player's town first, then the other tribes that the seed picks with the
@@ -399,10 +404,16 @@ struct SiteSettings
 /// is given, the ground of a town (the circle where it blends into the land) covers no corner that it marks, such as a
 /// lake or ground that a later stage lowers. When `parts` is given, each town is on the part of the land of the first town, so
 /// that a path can join the towns.
+/// The search does not try a place of `skip`.
 [[nodiscard]] std::vector<Site> FindSites(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
                                           const Grid<float>& riverDistance, std::span<const Site> firsts,
                                           std::span<const Area> keepOut, uint64_t seed, const SiteSettings& settings,
-                                          const Grid<uint8_t>* keepOff = nullptr, const Grid<uint32_t>* parts = nullptr);
+                                          const Grid<uint8_t>* keepOff = nullptr, const Grid<uint32_t>* parts = nullptr,
+                                          std::span<const Site> skip = {});
+
+/// The part of `parts` that holds the most corners of the flat ground of a town at `site`, or 0 when no corner of the
+/// flat ground is on a part. Of two parts with the same count, the part with the lower number wins.
+[[nodiscard]] uint32_t PartOfFlatGround(const Grid<uint32_t>& parts, Site site, float flatRadius);
 
 /// The tribe of each neutral town: each other tribe of the land once, then tribes of the land that the seed picks
 [[nodiscard]] std::vector<Tribe> TribesOfTowns(std::span<const Tribe> landTribes, size_t towns, uint64_t seed);

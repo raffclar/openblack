@@ -1462,8 +1462,6 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	    Mask(side, [&](size_t i) { return sea.values[i] != 0 || townSeaSteps.values[i] != 0 || townLakes.values[i] != 0; });
 	const auto townParts = paths::Parts(
 	    {.heights = townView, .curve = land.heightCurve, .water = townWater, .rivers = noRiverBanks}, settings.paths);
-	const auto sites = settlement::FindSites(townView, land.heightCurve, startSea, riverDistance, firstTowns, startAreas, seed,
-	                                         settings.sites, &townKeepOff, &townParts);
 	// The ground of a town keeps the shore steps of the sea and the banks of the rivers, as the towns of the story do
 	const auto townSea =
 	    climate::DistanceToWater(Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; }));
@@ -1491,6 +1489,43 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	};
 	const auto keepTops = townFixed(startTops);
 	const auto keepTemples = townFixed(templeTops);
+	// With the rule of one walk part, the generator examines the land after all the towns become flat. The edge of the
+	// flat ground of a town can be a cliff that divides the town from the land. When the flat ground of a town is not on
+	// the walk part of the town of player one, the search finds the towns again and does not try that place. Only the
+	// sea and the lakes divide the land here, as on the walk map of the game.
+	std::vector<settlement::Site> skippedSites;
+	auto sites = settlement::FindSites(townView, land.heightCurve, startSea, riverDistance, firstTowns, startAreas, seed,
+	                                   settings.sites, &townKeepOff, &townParts);
+	const auto walkWater = settings.sites.oneWalkPart
+	                           ? Mask(side, [&](size_t i) { return sea.values[i] != 0 || townLakes.values[i] != 0; })
+	                           : Grid<uint8_t>(side, 0);
+	while (settings.sites.oneWalkPart && !sites.empty() && !firstTowns.empty())
+	{
+		auto flatView = townView;
+		for (const auto& town : firstTowns)
+		{
+			FlattenStartArea(flatView, {.x = town.x, .z = town.z, .radius = townGround.flatRadius}, townGround,
+			                 keepTops.values);
+		}
+		for (const auto& site : sites)
+		{
+			FlattenStartArea(flatView, {.x = site.x, .z = site.z, .radius = townGround.flatRadius}, townGround,
+			                 keepTemples.values);
+		}
+		const auto walkParts = paths::WalkParts(
+		    {.heights = flatView, .curve = land.heightCurve, .water = walkWater, .rivers = noRiverBanks}, settings.paths);
+		const auto firstPart = settlement::PartOfFlatGround(walkParts, firstTowns.front(), townGround.flatRadius);
+		const auto before = skippedSites.size();
+		std::ranges::copy_if(sites, std::back_inserter(skippedSites), [&](const settlement::Site& site) {
+			return settlement::PartOfFlatGround(walkParts, site, townGround.flatRadius) != firstPart;
+		});
+		if (firstPart == 0 || skippedSites.size() == before)
+		{
+			break;
+		}
+		sites = settlement::FindSites(townView, land.heightCurve, startSea, riverDistance, firstTowns, startAreas, seed,
+		                              settings.sites, &townKeepOff, &townParts, skippedSites);
+	}
 	for (const auto& town : firstTowns)
 	{
 		FlattenStartArea(heights, {.x = town.x, .z = town.z, .radius = townGround.flatRadius}, townGround, keepTops.values);

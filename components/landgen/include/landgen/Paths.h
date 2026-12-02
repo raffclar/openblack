@@ -164,6 +164,12 @@ enum class WalkCell : uint8_t
 /// corners in the water get 0.
 [[nodiscard]] Grid<uint32_t> Parts(const Ground& ground, const Settings& settings);
 
+/// The parts of the land that the walk map of the game joins. Each cell that is not too steep and has no corner in the
+/// water gets the number of its part, from 1, by the corner at its lowest x and z. Two cells have the same number when a
+/// walk along the axes goes from one to the other on such cells. The other cells get 0. On the lands of the story, the
+/// towns and the temples of the players stand on one such part, so that the footpaths do not cross the steep cells.
+[[nodiscard]] Grid<uint32_t> WalkParts(const Ground& ground, const Settings& settings);
+
 /// The links that join each place after the first to the nearest place before it. The places of the towns of a land
 /// make a chain from the first town, so these links join all the towns.
 [[nodiscard]] std::vector<Link> ChainLinks(std::span<const Place> places);

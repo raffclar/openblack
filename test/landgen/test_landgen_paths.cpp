@@ -554,6 +554,33 @@ TEST(LandgenPaths, AWayCrossesTheSteepCellsWhereTheyCloseEveryWay)
 	EXPECT_TRUE(std::ranges::any_of(*way, [](const Point& point) { return point.x == 30.0f; }));
 }
 
+TEST(LandgenPaths, TheWalkPartsDivideTheLandAtTheCellsThatAreTooSteepAndAtTheWater)
+{
+	FlatLand land;
+	// A line of high corners across the whole land makes a wall of cells that are too steep
+	for (int z = 0; z < k_Side; ++z)
+	{
+		land.heights.At(30, z) = 50.0f;
+	}
+	land.water.At(10, 40) = 1;
+	auto settings = Straight();
+	settings.steepest = 100.0f;
+	// The ways can climb the wall, but a walk cannot cross its cells
+	const auto stepParts = Parts(land.GroundOf(), settings);
+	EXPECT_EQ(stepParts.At(10, 10), stepParts.At(50, 10));
+	const auto walkParts = WalkParts(land.GroundOf(), settings);
+	EXPECT_NE(walkParts.At(10, 10), 0U);
+	EXPECT_NE(walkParts.At(50, 10), 0U);
+	EXPECT_NE(walkParts.At(10, 10), walkParts.At(50, 10));
+	EXPECT_EQ(walkParts.At(10, 10), walkParts.At(10, 60));
+	// The two cells that touch the wall and the four cells that touch the water are on no part
+	EXPECT_EQ(walkParts.At(29, 10), 0U);
+	EXPECT_EQ(walkParts.At(30, 10), 0U);
+	EXPECT_EQ(walkParts.At(9, 39), 0U);
+	EXPECT_EQ(walkParts.At(10, 40), 0U);
+	EXPECT_NE(walkParts.At(11, 41), 0U);
+}
+
 TEST(LandgenPaths, TheWalkMapAvoidsTheBlockedCellsNextToTheLandOfTheWalk)
 {
 	FlatLand land;

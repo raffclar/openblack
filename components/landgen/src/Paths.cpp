@@ -59,7 +59,7 @@ bool HoldsWater(const Ground& ground, int x, int z)
 }
 
 /// The parts of the land that the walk map marks
-enum class WalkParts : uint8_t
+enum class WalkReach : uint8_t
 {
 	/// Only the part of the walk from the seed of the scan, as the game marks it
 	Main,
@@ -69,7 +69,7 @@ enum class WalkParts : uint8_t
 
 /// The walk map of the ground, from the metres of each corner. The steps of the work: a blocked cell, an open cell that
 /// the walk did not get to yet, an open cell that waits in the walk, and a blocked cell next to the land of the walk.
-Grid<WalkCell> WalkMapOf(const Ground& ground, const Grid<float>& metres, const Settings& settings, WalkParts parts)
+Grid<WalkCell> WalkMapOf(const Ground& ground, const Grid<float>& metres, const Settings& settings, WalkReach parts)
 {
 	constexpr uint8_t k_Blocked = 1;
 	constexpr uint8_t k_Open = 4;
@@ -157,7 +157,7 @@ Grid<WalkCell> WalkMapOf(const Ground& ground, const Grid<float>& metres, const 
 	};
 	walkFrom(seed);
 	// Each part that the first walk did not get to gets its own walk
-	if (parts == WalkParts::Every)
+	if (parts == WalkReach::Every)
 	{
 		for (int x = 0; x < side; ++x)
 		{
@@ -260,7 +260,7 @@ Costs CostsOf(const Ground& ground, uint64_t seed, const Settings& settings)
 	// The corners in the circle of a cell that the walk map avoids, as the footpath planner of the game has them
 	// The way keeps away from the steep cells next to each part of the land. The footpaths of the story lands keep
 	// 7.1 m from these cells on every part, but on a generated land the walk of the game reaches only a part of the land.
-	costs.walk = WalkMapOf(ground, costs.metres, settings, WalkParts::Every);
+	costs.walk = WalkMapOf(ground, costs.metres, settings, WalkReach::Every);
 	const float radius = settings.avoidRadius / k_MetresPerCorner;
 	const Point nowhere {.x = -1.0e6f, .z = -1.0e6f};
 	for (int x = 0; x < side; ++x)
@@ -569,12 +569,76 @@ Grid<WalkCell> paths::WalkMap(const Ground& ground, const Settings& settings)
 	{
 		metres.values[i] = ground.curve.MetresOf(ground.heights.values[i]);
 	}
-	return WalkMapOf(ground, metres, settings, WalkParts::Main);
+	return WalkMapOf(ground, metres, settings, WalkReach::Main);
 }
 
 Grid<uint32_t> paths::Parts(const Ground& ground, const Settings& settings)
 {
 	return PartsOf(ground, CostsOf(ground, 0, settings), settings);
+}
+
+Grid<uint32_t> paths::WalkParts(const Ground& ground, const Settings& settings)
+{
+	const auto& grid = ground.heights;
+	const int side = grid.side;
+	const auto corner = [side](int value) { return std::min(value, side - 1); };
+	// A cell is open when the heights of its four corners differ by the steepest rise or less and no corner is in the
+	// water. The water of the ground divides the land, as it does for the ways.
+	Grid<uint8_t> open(side, 0);
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			const std::array<std::pair<int, int>, 4> corners {
+			    {{x, z}, {x, corner(z + 1)}, {corner(x + 1), z}, {corner(x + 1), corner(z + 1)}}};
+			float highest = std::numeric_limits<float>::lowest();
+			float lowest = std::numeric_limits<float>::max();
+			bool wet = false;
+			for (const auto& [cx, cz] : corners)
+			{
+				const float metres = ground.curve.MetresOf(grid.At(cx, cz));
+				highest = std::max(highest, metres);
+				lowest = std::min(lowest, metres);
+				wet = wet || ground.water.At(cx, cz) != 0;
+			}
+			open.At(x, z) = highest - lowest <= settings.steepestCellRise && !wet ? 1 : 0;
+		}
+	}
+	constexpr std::array<Step, 4> k_WalkSteps {{{-1, 0}, {0, -1}, {1, 0}, {0, 1}}};
+	Grid<uint32_t> parts(side, 0);
+	uint32_t count = 0;
+	std::vector<size_t> next;
+	for (size_t first = 0; first < parts.values.size(); ++first)
+	{
+		if (parts.values[first] != 0 || open.values[first] == 0)
+		{
+			continue;
+		}
+		++count;
+		parts.values[first] = count;
+		next.assign(1, first);
+		while (!next.empty())
+		{
+			const auto here = next.back();
+			next.pop_back();
+			for (const auto& step : k_WalkSteps)
+			{
+				const int x = grid.XOf(here) + step.dx;
+				const int z = grid.ZOf(here) + step.dz;
+				if (!grid.Contains(x, z))
+				{
+					continue;
+				}
+				const auto there = grid.Index(x, z);
+				if (parts.values[there] == 0 && open.values[there] != 0)
+				{
+					parts.values[there] = count;
+					next.push_back(there);
+				}
+			}
+		}
+	}
+	return parts;
 }
 
 std::optional<std::vector<Point>> paths::FindWay(const Ground& ground, const Grid<uint8_t>& laid, Point from, Point to,
