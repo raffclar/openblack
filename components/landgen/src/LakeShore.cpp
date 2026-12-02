@@ -198,7 +198,12 @@ LakeDistance DistanceOf(const Grid<float>& heights, const lakes::Lake& lake, int
 		highX = std::max(highX, x);
 		highZ = std::max(highZ, z);
 	}
-	LakeDistance box {.x0 = std::max(lowX - reach, 0), .z0 = std::max(lowZ - reach, 0), .width = 0, .depth = 0, .distance = {}};
+	LakeDistance box {.x0 = std::max(lowX - reach, 0),
+	                  .z0 = std::max(lowZ - reach, 0),
+	                  .width = 0,
+	                  .depth = 0,
+	                  .distance = {},
+	                  .nearest = {}};
 	box.width = std::min(highX + reach, side - 1) - box.x0 + 1;
 	box.depth = std::min(highZ + reach, side - 1) - box.z0 + 1;
 	const int cells = box.width * box.depth;
