@@ -2541,8 +2541,15 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	startSettings.topStepUpMetres = firstTemple.topStepUpMetres;
 	startSettings.curve = land.heightCurve;
 	// The temple of a start stands on the ground of a band. The search tries the narrow band first, and a wider band when
-	// it finds no complete arrangement of the starts.
-	const auto templeBands = TempleBands(heights, land.heightCurve, terrain::k_SeaLevel, startSettings, playerCount);
+	// it finds no complete arrangement of the starts. On a land for more than one player, the bands and the share of a
+	// temple come from the land after the limit of the cliff faces, which the search foresees. The limit lowers much
+	// ground, so the share of the land before it is too low.
+	auto bandHeights = heights;
+	if (playerCount > 1)
+	{
+		cliffs::LimitFaces(bandHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
+	}
+	const auto templeBands = TempleBands(bandHeights, land.heightCurve, terrain::k_SeaLevel, startSettings, playerCount);
 	// The band gives the altitudes of the temple. The flat ground of the start is lower than the top of the temple.
 	const auto useBand = [&startSettings](const TempleBand& band) {
 		startSettings.lowest = StartLevelOf(band.altitudes.first, startSettings);
@@ -2602,7 +2609,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	startSettings.townPlaces = townPlaces;
 	// Each step of the search of the starts: a band of the temple, and the rule for the place of the town. The rule of the
 	// town gives way before the band of the temple becomes wider. The temple share comes before the height of the town
-	// from its temple. Thus on each band, the search also tries the town with no rule before the band becomes wider.
+	// from its temple. Thus on each band, the search also tries the town with no rule before the band becomes wider. A town
+	// of that step passed no test, so the finished land tries the sets of rules of the town in turn for it. The first sets
+	// include the height of the town from its temple.
 	struct SearchStep
 	{
 		size_t band;
@@ -2620,9 +2629,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	                                               {.band = 3, .town = &townFits},
 	                                               {.band = 3, .town = &townFitsShort},
 	                                               {.band = 3, .town = nullptr}}};
+	// The search tries each arrangement of the places only on the narrowest band, which has the fewest places
+	bool fullSearch = false;
 	const auto useStep = [&](const SearchStep& step) {
 		useBand(templeBands.at(step.band));
 		startSettings.townFits = step.town;
+		fullSearch = step.band == 0;
 	};
 	useStep(searchSteps.front());
 	// The ground rules of a start, for the search of the starts of the players. The distance from each temple to the sea
@@ -2645,7 +2657,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		                        .templeShare = std::move(templeShare),
 		                        .templeSea = seaTest(from),
 		                        .townPlaces = townPlaces,
-		                        .townFits = startSettings.townFits};
+		                        .townFits = startSettings.townFits,
+		                        .fullSearch = fullSearch};
 	};
 	// The ground that a search of the starts sees: the land after the cliff faces and the lakes above the sea, in
 	// altitudes and in the height units that the game draws. The start areas that the search knows are flat in it, and
@@ -2699,11 +2712,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		flat.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
 	};
 	const Grid<uint8_t> noRivers(side, 0);
-	// The altitudes of a band come from the share of the land before the start becomes flat. The share of a place also
-	// gets a count on the land after the flat start, as the measure of the lands of the story counts it. The flat ground
-	// of the start and the corners in the unit of the temple are not lower, so a place near the lowest altitude of the
-	// band can have a share below the range.
-	const TempleShareCount shareCount(heights, land.heightCurve, terrain::k_SeaLevel);
+	// The altitudes of a band come from the share of the land before the start becomes flat. On a land for more than one
+	// player, this land comes after the limit of the cliff faces. The share of a place also gets a count on the land
+	// after the flat start, as the measure of the lands of the story counts it. The flat ground of the start and the
+	// corners in the unit of the temple are not lower, so a place near the lowest altitude of the band can have a share
+	// below the range.
+	const TempleShareCount shareCount(bandHeights, land.heightCurve, terrain::k_SeaLevel);
 	// The share range that the search tests now. Without a range, the altitudes alone decide.
 	std::optional<players::ShareRange> shareRange;
 	// The test of the share of a temple on the land `from`, which `count` counted
@@ -2890,6 +2904,19 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	Ranked best {.arrangements = {}, .joined = false};
 	std::optional<players::ShareRange> bestShare;
 	size_t bestBand = land.templeBand;
+	// The step on the narrowest band with the fairest arrangement that has all the starts, with the towns on the part and
+	// in reach, when no arrangement of the step is complete: the ground of that step and these arrangements, fairest first
+	struct Narrow
+	{
+		StartSettings settings;
+		std::optional<players::ShareRange> share;
+		std::vector<players::Arrangement> arrangements;
+	};
+	// True when the arrangement a is farther inside the fairness ranges than b
+	const auto fairer = [](const players::Arrangement& a, const players::Arrangement& b) {
+		return std::tuple {-a.off, a.margin} > std::tuple {-b.off, b.margin};
+	};
+	std::optional<Narrow> narrow;
 	// Searches the starts on the ground of a band, with or without the test of the share of the temples. The generator
 	// keeps the result when it is better than the best arrangement.
 	const auto searchBand = [&](const SearchStep& step, bool withShare) {
@@ -2898,6 +2925,20 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		shareRange = withShare ? templeBands.at(step.band).share : std::nullopt;
 		rankedAreas = rankBand();
 		auto found = rankSearch(false);
+		if (step.band == 0 && !complete(found))
+		{
+			Narrow first {.settings = startSettings, .share = shareRange, .arrangements = {}};
+			std::ranges::copy_if(found.arrangements, std::back_inserter(first.arrangements),
+			                     [playerCount](const players::Arrangement& a) {
+				                     return a.starts.size() == playerCount && a.townsOffPart == 0 && a.inReach;
+			                     });
+			std::ranges::stable_sort(first.arrangements, fairer);
+			if (!first.arrangements.empty() &&
+			    (!narrow.has_value() || fairer(first.arrangements.front(), narrow->arrangements.front())))
+			{
+				narrow = std::move(first);
+			}
+		}
 		if (!found.arrangements.empty() && (best.arrangements.empty() || rank(found) > rank(best)))
 		{
 			best = std::move(found);
@@ -2933,6 +2974,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	}
 	shareRange = bestShare;
 	land.templeBand = bestBand;
+	fullSearch = bestBand == 0;
 	clock.Done("start area");
 
 	// The stages after the search change the ground of the starts a little. Thus the generator makes the rest of the land
@@ -3145,7 +3187,52 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			      "start move", tryBegin);
 		}
 	};
-	tryArrangements(best.arrangements, false);
+	// The search judges the join and the fairness on the land before the later stages, and the finished land can differ.
+	// Its paths can join a start that the join test refused, and the moves of the starts can bring the fairness into the
+	// ranges. Thus, when the search kept a wider band, the generator first makes the land for the arrangements of the
+	// narrowest band that it kept, and then tries the moves. It keeps the narrowest band when that land is as good as the
+	// tries look for: all the starts, joined, complete towns, all the neutral towns and inside the ranges. Else it forgets
+	// these lands.
+	bool keptNarrow = false;
+	if (bestBand != 0 && narrow.has_value())
+	{
+		const auto wider = startSettings;
+		startSettings = narrow->settings;
+		shareRange = narrow->share;
+		land.templeBand = 0;
+		fullSearch = true;
+		tryArrangements(narrow->arrangements, false);
+		moveStarts();
+		keptNarrow = kept.has_value() && keptStarts == playerCount && keptJoined && keptComplete &&
+		             keptNeutral >= askedNeutral && keptOff == 0.0f;
+		if (keptNarrow)
+		{
+			bestBand = 0;
+		}
+		else
+		{
+			otherTries += kept.has_value() ? keptMilliseconds : 0.0;
+			kept.reset();
+			keptTowns.clear();
+			keptFitting = ~0u;
+			keptMilliseconds = 0.0;
+			keptStarts = 0;
+			keptJoined = false;
+			keptComplete = false;
+			keptNeutral = 0;
+			keptOff = 0.0f;
+			keptMargin = 0.0f;
+			tried.clear();
+			startSettings = wider;
+			shareRange = bestShare;
+			land.templeBand = bestBand;
+			fullSearch = false;
+		}
+	}
+	if (!keptNarrow)
+	{
+		tryArrangements(best.arrangements, false);
+	}
 	moveStarts();
 	// The search sees the parts of the land before the later stages, which can join a town to the part of player one.
 	// Thus, when no land has joined starts with complete towns, the generator also tries the arrangements with towns off

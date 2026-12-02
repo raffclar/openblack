@@ -77,6 +77,10 @@ struct Ground
 	/// in the order that the plan of the start uses.
 	std::span<const Start> townPlaces {};
 	const std::function<bool(Start, float)>* townFits {nullptr};
+	/// True when the search also tries each arrangement of the places when it finds no complete arrangement (see
+	/// FindArrangements). The narrowest ground of the temples has few places, so a search that keeps only a few
+	/// arrangements after each player can miss the complete arrangements there.
+	bool fullSearch {false};
 };
 
 /// The least and the most value of a share
@@ -253,7 +257,9 @@ struct Arrangement
 /// arrangement in the list has the start of one player settings.arrangementGap or more from the start of that player in
 /// each arrangement before it. The search first keeps only the towns on the part of player one, and takes towns off
 /// the part when this gives no arrangement with all the starts. When `offPartTowns` is true, the search takes towns off
-/// the part at once.
+/// the part at once. When ground.fullSearch is true and the search gives no arrangement with all the starts, each town
+/// on the part and in reach and the fairness in the ranges, a full search of the places looks for such arrangements.
+/// They come first.
 [[nodiscard]] std::vector<Arrangement> FindArrangements(const Grid<float>& heights, const Grid<float>& seaDistance,
                                                         const Grid<float>& riverDistance, std::span<const Start> firsts,
                                                         std::span<const Start> townOffsets, const Ground& ground,
