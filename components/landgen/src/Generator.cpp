@@ -1204,9 +1204,12 @@ struct FinishNoise
 };
 
 /// Makes the rest of the land on the flat start areas of `land`: the hill hollows, the towns, the lakes above the sea,
-/// the climate and the biomes, the paths and their beds, and what the landscape holds
-GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> heights, FinishNoise& cache,
-                         std::span<const players::Start> chosenTowns = {}, uint32_t fittingTowns = ~0u)
+/// the climate and the biomes, the paths and their beds, and what the landscape holds. After the paths, the stages do not
+/// change the towns or the paths. When `losesAfterPaths` gives true for the land at that time, FinishLand stops and gives
+/// no land.
+std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> heights, FinishNoise& cache,
+                                        std::span<const players::Start> chosenTowns = {}, uint32_t fittingTowns = ~0u,
+                                        const std::function<bool(const GeneratedLand&)>& losesAfterPaths = {})
 {
 	StageClock clock(land.times);
 	const auto& settings = shaped.settings;
@@ -1344,12 +1347,18 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	// ground of a town.
 	hydrology::KeepFalling(heights, land.rivers, flow, settings.rivers);
 
-	// The neutral towns stand on flat ground, as the towns of the story do, so the ground of each town becomes flat. The
-	// ground of a neutral town stays off the start areas and off the towns of the players.
+	// The neutral towns stand on flat ground, as the towns of the story do, so the ground of each town becomes flat. On a
+	// land for one player, the ground of a neutral town stays off the start area and off the town of the player. On a land
+	// for more than one player, a neutral town keeps the distances of the neutral towns of the skirmish lands from each
+	// temple and each player town.
+	const bool skirmishRoom = std::min(settings.players.count, players::k_MostPlayers) > 1;
 	std::vector<settlement::Area> startAreas;
-	for (const auto& start : starts)
+	if (!skirmishRoom)
 	{
-		startAreas.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
+		for (const auto& start : starts)
+		{
+			startAreas.push_back({.x = start.x, .z = start.z, .radius = startSettings.blendRadius});
+		}
 	}
 	// The top of the temple of each start and the step at its edge (see FlattenStartArea)
 	std::vector<lakes::Keep> templeTops;
@@ -1360,10 +1369,20 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 		const auto place = settlement::TempleOfStart(std::floor(starts[player].x), std::floor(starts[player].z),
 		                                             playerSeeds[player], settings.settlement);
 		templeTops.push_back({.x = place.x, .z = place.z, .radius = temple.topRadius + 1.0f});
+		// The test of the area adds the blend radius of the town to the radius
+		if (skirmishRoom)
+		{
+			startAreas.push_back({.x = place.x,
+			                      .z = place.z,
+			                      .radius = (settings.sites.nearestTemple / k_MetresPerCorner) - settings.sites.blendRadius});
+		}
 	}
-	for (const auto& town : firstTowns)
+	if (!skirmishRoom)
 	{
-		startAreas.push_back({.x = town.x, .z = town.z, .radius = settings.sites.blendRadius});
+		for (const auto& town : firstTowns)
+		{
+			startAreas.push_back({.x = town.x, .z = town.z, .radius = settings.sites.blendRadius});
+		}
 	}
 	// The dry circles of the starts and of their towns
 	std::vector<lakes::Keep> startDry;
@@ -1838,6 +1857,10 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	land.paths = paths::Lay(pathGround, places, paths::ChainLinks(places), seed, settings.paths);
 	land.lanterns = paths::PlaceLanterns(land.paths, places, pathWater, pathClear, seed, settings.paths);
 	clock.Done("paths");
+	if (losesAfterPaths && losesAfterPaths(land))
+	{
+		return std::nullopt;
+	}
 
 	// The bed of each path, cut and filled into the land as a built road, with a bank on each side. The bed and the banks
 	// do not change the water, the rivers, the buildings, the fields or the temple, and do not cut a shore.
@@ -2675,7 +2698,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	{
 		FlattenStartArea(heights, land.start, startSettings, riverCorners.values);
 		clock.Done("start area");
-		return FinishLand(shaped, std::move(land), std::move(heights), finishNoise);
+		return *FinishLand(shaped, std::move(land), std::move(heights), finishNoise);
 	}
 
 	// On a land for more than one player, the search puts whole arrangements of the starts. Player one can take each
@@ -2879,9 +2902,22 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			otherTries += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
 			return;
 		}
-		auto finished = FinishLand(shaped, std::move(tryLand), std::move(tryHeights), finishNoise, towns, fitting);
 		// The generator keeps a try where the paths do not join the starts only when no other try is joined. The paths of
-		// the finished land decide, because the stages after the search can still cut a start off the land.
+		// the finished land decide, because the stages after the search can still cut a start off the land. The paths and
+		// the towns do not change after the stage of the paths. Thus a try with fewer joins or complete towns than the kept
+		// land cannot be better at the end, and the generator does not make the rest of its land.
+		const auto losesAfterPaths = [&](const GeneratedLand& partLand) {
+			return kept.has_value() && std::tuple {PathsJoinThePlayers(partLand), TownsAreComplete(partLand)} <
+			                               std::tuple {keptJoined, keptComplete};
+		};
+		auto finishedOrNot =
+		    FinishLand(shaped, std::move(tryLand), std::move(tryHeights), finishNoise, towns, fitting, losesAfterPaths);
+		if (!finishedOrNot.has_value())
+		{
+			otherTries += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
+			return;
+		}
+		auto finished = std::move(*finishedOrNot);
 		const bool isJoined = PathsJoinThePlayers(finished);
 		const bool isComplete = TownsAreComplete(finished);
 		const size_t neutral = finished.settlement.neutral.size();
@@ -3038,7 +3074,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	if (!kept.has_value())
 	{
 		FlattenStartArea(heights, land.start, startSettings, riverCorners.values);
-		return FinishLand(shaped, std::move(land), std::move(heights), finishNoise);
+		return *FinishLand(shaped, std::move(land), std::move(heights), finishNoise);
 	}
 	kept->times.push_back({.stage = "other start tries", .milliseconds = otherTries});
 	return std::move(*kept);

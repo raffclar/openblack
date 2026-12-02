@@ -365,6 +365,11 @@ struct SiteSettings
 	/// The farthest town of the story from its nearest town, in metres. A town can go this far from the chain to stand at
 	/// the height that the seed picks.
 	float farthestNearest {841.0f};
+	/// On a land for more than one player, the centre of a neutral town keeps these distances in metres from each player
+	/// town and from each temple: the 5th percentiles of the neutral towns of the skirmish lands. Thus the flat ground of
+	/// a neutral town does not touch the flat ground of a player town or of a start.
+	float nearestPlayerTown {136.6f};
+	float nearestTemple {185.8f};
 	/// The flat ground of a town, and the ground beyond it that slopes back to the land, in corners
 	float flatRadius {6.0f};
 	float blendRadius {10.0f};
@@ -389,10 +394,11 @@ struct SiteSettings
                                           const Grid<float>& riverDistance, Site first, std::span<const Area> keepOut,
                                           uint64_t seed, const SiteSettings& settings);
 /// The places for the neutral towns of a land for more than one player. The towns of the players at `firsts` start the
-/// chain. The land gets the neutral towns of a land for one player. When `keepOff` is given, the ground of a town (the
-/// circle where it blends into the land) covers no corner that it marks, such as a lake or ground that a later stage
-/// lowers. When `parts` is given, each town is on the part of the land of the first town, so that a path can join the
-/// towns.
+/// chain. The land gets the neutral towns of a land for one player. With two or more towns at `firsts`, a neutral town
+/// keeps settings.nearestPlayerTown from each of them, and they count only for the reach of the chain. When `keepOff`
+/// is given, the ground of a town (the circle where it blends into the land) covers no corner that it marks, such as a
+/// lake or ground that a later stage lowers. When `parts` is given, each town is on the part of the land of the first town, so
+/// that a path can join the towns.
 [[nodiscard]] std::vector<Site> FindSites(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
                                           const Grid<float>& riverDistance, std::span<const Site> firsts,
                                           std::span<const Area> keepOut, uint64_t seed, const SiteSettings& settings,
