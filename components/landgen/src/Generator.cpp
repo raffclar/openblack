@@ -2937,8 +2937,24 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			bandOrder.push_back(band);
 		}
 	}
-	// The steps that the search did not use, because a step before them gave a complete arrangement
-	std::vector<std::pair<size_t, bool>> laterSteps;
+	// Each temple of the skirmish lands stands at the heights of the skirmish temples, and the last band has all the dry
+	// ground. The fairness of the search is not the fairness of the finished land. Thus, when the narrower bands give an
+	// arrangement with all the starts, joined, with the towns on the part and in reach, the search does not use the
+	// last band. The fairness of the finished land then decides. When that land is out of the ranges, the generator
+	// tries the steps of the last band with the other later steps.
+	const auto allStartsJoined = [playerCount](const Ranked& ranked) {
+		return !ranked.arrangements.empty() && ranked.arrangements.front().starts.size() == playerCount &&
+		       ranked.arrangements.front().townsOffPart == 0 && ranked.joined && ranked.arrangements.front().inReach;
+	};
+	// A step that the search did not use, because a step before it gave a complete arrangement, or because it is on the
+	// last band and the narrower bands gave all the starts, joined
+	struct LaterStep
+	{
+		size_t step;
+		bool withShare;
+		bool lastBand;
+	};
+	std::vector<LaterStep> laterSteps;
 	for (const size_t band : bandOrder)
 	{
 		for (const bool withShare : {true, false})
@@ -2949,7 +2965,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			}
 			if (complete(best))
 			{
-				laterSteps.emplace_back(band, withShare);
+				laterSteps.push_back({.step = band, .withShare = withShare, .lastBand = false});
+			}
+			else if (searchSteps.at(band).band + 1 == templeBands.size() && bestBand + 1 < templeBands.size() &&
+			         allStartsJoined(best))
+			{
+				laterSteps.push_back({.step = band, .withShare = withShare, .lastBand = true});
 			}
 			else
 			{
@@ -3235,12 +3256,14 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// the ranges. The stages after the search can then move the fairness of each try out of the ranges. The skirmish
 	// lands are inside the ranges. Thus, when the kept land has all the starts, joined, with complete towns, but is out of
 	// the ranges, the generator also tries the complete arrangements of the later steps of the search, in the same order.
-	// It stops when a land is inside the ranges.
+	// It stops when a land is inside the ranges. The fairness of the search is not the fairness of the finished land.
+	// Thus, when the search did not use the last band, an arrangement of that band with all the starts, joined, also
+	// gets a try when the search finds it out of the ranges.
 	if (kept.has_value() && keptStarts == playerCount && keptJoined && keptComplete && keptOff > 0.0f)
 	{
 		const auto keptSettings = startSettings;
 		const auto keptShare = shareRange;
-		for (const auto& [step, withShare] : laterSteps)
+		for (const auto& [step, withShare, lastBand] : laterSteps)
 		{
 			if (keptOff == 0.0f)
 			{
@@ -3250,7 +3273,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			shareRange = withShare ? templeBands.at(searchSteps.at(step).band).share : std::nullopt;
 			rankedAreas = rankBand();
 			const auto found = rankSearch(players::TownRoom::OnPart);
-			if (complete(found))
+			if (complete(found) || (lastBand && allStartsJoined(found)))
 			{
 				// Each try copies the land, so a kept try has the band of its starts
 				land.templeBand = searchSteps.at(step).band;

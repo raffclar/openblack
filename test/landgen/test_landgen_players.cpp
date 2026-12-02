@@ -1854,15 +1854,16 @@ TEST(LandgenPlayers, EachPlayerTownOfTheFullLandsForFourPlayersIsComplete)
 
 // Each temple of the skirmish lands stands 35.51 to 133.33 m high. On these full lands the share range of the skirmish
 // temples is higher than 133.33 m, or no arrangement at these heights holds a town that meets a town rule. Each temple
-// of these lands stays at the heights of the skirmish temples. The full lands take too long in a build with no
-// optimisation, so the test runs only in an optimised build.
+// of these lands stays at the heights of the skirmish temples. On 3 players seed 10 and 15 and 4 players seed 24, the
+// search at these heights is a little out of the fairness ranges, but the finished land is inside them. The full lands
+// take too long in a build with no optimisation, so the test runs only in an optimised build.
 TEST(LandgenPlayers, TheTemplesOfHighFullLandsStayAtTheHeightsOfTheSkirmishTemples)
 {
 #ifndef NDEBUG
 	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
 #else
 	const StartSettings start;
-	constexpr std::array<std::pair<uint64_t, uint32_t>, 4> k_Lands {{{8, 2}, {35, 2}, {15, 3}, {18, 4}}};
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 6> k_Lands {{{8, 2}, {35, 2}, {15, 3}, {18, 4}, {10, 3}, {24, 4}}};
 	std::vector<std::string> differences(k_Lands.size());
 	{
 		std::vector<std::jthread> threads;
