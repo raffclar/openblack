@@ -376,10 +376,10 @@ struct SiteSettings
 	/// The step between two places that the search tries, in corners
 	int step {4};
 	/// When true, the generator keeps only the towns whose flat ground is on the walk part of the town of player one,
-	/// after the towns become flat. The towns of seven of the eight lands of the story stand on one such part. On a
-	/// generated land the steep cells divide the open ground into more parts, so this rule gives fewer towns. The value
-	/// stays false until the user selects the rule.
-	bool oneWalkPart {false};
+	/// after the towns become flat. This is the rule of the story lands: the towns of a story land stand on one walk part,
+	/// so that the people of each town can walk to the other towns. The ramps join the walk parts of a generated land, as
+	/// on the lands of the story, so the rule keeps the count of towns.
+	bool oneWalkPart {true};
 };
 
 /// The tribes of a land: the tribe of the player's town first, then the other tribes that the seed picks with the
