@@ -1576,10 +1576,14 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	Grid<float> townWaterDistance(side, 0.0f);
 	std::ranges::transform(townSea.values, riverDistance.values, townWaterDistance.values.begin(),
 	                       [](float toSea, float toRiver) { return std::min(toSea, toRiver); });
+	// The rule that no shore corner is higher than the town measures from the edge of the sea on the finished land. There,
+	// a corner whose altitude byte is the sea level, such as a low shore step, is at the edge of the water.
+	const auto townSeaEdge = climate::DistanceToWater(Mask(
+	    side, [&heights](size_t i) { return std::floor(heights.values[i] + 0.5f) <= static_cast<float>(k_SeaLevelAltitude); }));
 	const StartSettings townGround {.flatRadius = settings.sites.flatRadius,
 	                                .blendRadius = settings.sites.blendRadius,
 	                                .waterDistance = townWaterDistance.values,
-	                                .seaDistance = townSea.values};
+	                                .seaDistance = townSeaEdge.values};
 	// The flat ground of each town, which the later stages keep. The town of a player becomes flat at the height of its
 	// own ground. The flat top of each start and the streams do not change. The top of each temple and the step at its
 	// edge also do not change, so that the flat ground of a town next to a temple does not join the edge to the top.
