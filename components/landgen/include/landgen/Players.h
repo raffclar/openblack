@@ -239,18 +239,6 @@ struct Arrangement
 	uint32_t townsOffPart {0};
 };
 
-/// The places that the search lets the town of a start take
-enum class TownRoom : uint8_t
-{
-	/// The towns on the part of player one first. The towns off the part when this gives no arrangement with all the
-	/// starts.
-	OnPart,
-	/// The towns off the part of player one at once
-	OffPart,
-	/// Only the towns on the part of player one at a place that passes the test of the ground
-	Fitting,
-};
-
 /// The best arrangements of the starts of all players, at most `most` of them, the best first. `firsts` gives the places
 /// that player one can have, the best place first. The search puts whole arrangements, not one start at a time. The
 /// rules for each start are the rules of FindStarts:
@@ -264,14 +252,12 @@ enum class TownRoom : uint8_t
 /// fairness comes first, and in the ranges, the arrangement farthest inside the ranges. Then the cost decides. Each
 /// arrangement in the list has the start of one player settings.arrangementGap or more from the start of that player in
 /// each arrangement before it. The search first keeps only the towns on the part of player one, and takes towns off
-/// the part when this gives no arrangement with all the starts. `room` can let the towns go off the part at once, or
-/// keep each town at a place that passes the test of the ground. With TownRoom::Fitting, a start whose town has no such
-/// place is not in the list.
+/// the part when this gives no arrangement with all the starts. When `offPartTowns` is true, the search takes towns off
+/// the part at once.
 [[nodiscard]] std::vector<Arrangement> FindArrangements(const Grid<float>& heights, const Grid<float>& seaDistance,
                                                         const Grid<float>& riverDistance, std::span<const Start> firsts,
                                                         std::span<const Start> townOffsets, const Ground& ground,
-                                                        const Settings& settings, size_t most,
-                                                        TownRoom room = TownRoom::OnPart);
+                                                        const Settings& settings, size_t most, bool offPartTowns = false);
 
 /// The ground of a land after all its stages, as the count of the fairness at the end sees it
 struct FinishedGround

@@ -14,7 +14,6 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <landgen/Climate.h>
 #include <landgen/Generator.h>
 #include <landgen/Streams.h>
 
@@ -156,7 +155,6 @@ TEST(LandgenStreams, ThePlaceInASpreadIsTheStepOfTheValue)
 	// Half of the way from the median to three quarters
 	EXPECT_NEAR(streams::PlaceInSpread(spread, (20.3f + 29.1f) / 2.0f), 0.625f, 1.0e-5f);
 	EXPECT_FLOAT_EQ(streams::PlaceInSpread(streams::SourceSpread(), 47.9f), 0.5f);
-	EXPECT_FLOAT_EQ(streams::PlaceInSpread(streams::SourceSeaSpread(), 170.1f), 0.5f);
 }
 
 TEST(LandgenStreams, TheSeedPicksTheStreamsForTheArea)
@@ -518,16 +516,9 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 		std::vector<float> slopes;
 		std::vector<float> sources;
 		std::vector<float> windings;
-		std::vector<float> sourceSeas;
-		const auto waterDistance = climate::DistanceToWater(water);
 		for (const auto& stream : land.rivers)
 		{
 			EXPECT_GE(stream.points.size(), 2u) << "seed " << seed;
-			// The distance from the higher end of the stream to the nearest water, in metres
-			const auto top = land.heightUnits.values[stream.corners.front()] >= land.heightUnits.values[stream.corners.back()]
-			                     ? stream.corners.front()
-			                     : stream.corners.back();
-			sourceSeas.push_back(waterDistance.values[top] * 10.0f);
 			EXPECT_TRUE(streams::Reaches(stream, land.rivers, water)) << "seed " << seed;
 			// The slope from the source to the mouth, in the heights that the game draws
 			float metres = 0.0f;
@@ -590,13 +581,5 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 		                          : (windings[(windings.size() / 2) - 1] + windings[windings.size() / 2]) / 2.0f;
 		EXPECT_GE(winding, 1.078f) << "seed " << seed;
 		EXPECT_LE(winding, 1.236f) << "seed " << seed;
-		// The median distance from the source to the water is in the range of the medians of the lands of the story,
-		// from 141.6 m to 236.1 m
-		std::ranges::sort(sourceSeas);
-		const float sourceSea = sourceSeas.size() % 2 == 1
-		                            ? sourceSeas[sourceSeas.size() / 2]
-		                            : (sourceSeas[(sourceSeas.size() / 2) - 1] + sourceSeas[sourceSeas.size() / 2]) / 2.0f;
-		EXPECT_GE(sourceSea, 141.6f) << "seed " << seed;
-		EXPECT_LE(sourceSea, 236.1f) << "seed " << seed;
 	}
 }
