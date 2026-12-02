@@ -154,7 +154,7 @@ float StepOver(float distance)
 }
 
 /// The distance in corners from the water of one lake, in a box round the lake. The box holds each corner that the
-/// rule can lower.
+/// rule can lower. The ring of a corner is the larger of the two axis offsets to its nearest corner of water.
 struct LakeDistance
 {
 	int x0;
@@ -162,11 +162,23 @@ struct LakeDistance
 	int width;
 	int depth;
 	std::vector<float> distance;
+	std::vector<int> nearest;
 
 	[[nodiscard]] float At(int x, int z) const
 	{
 		const int index = (x - x0) * depth + (z - z0);
 		return distance[static_cast<size_t>(index)];
+	}
+
+	[[nodiscard]] int RingAt(int x, int z) const
+	{
+		const int index = (x - x0) * depth + (z - z0);
+		const int from = nearest[static_cast<size_t>(index)];
+		if (from < 0)
+		{
+			return std::numeric_limits<int>::max();
+		}
+		return std::max(std::abs((x - x0) - (from / depth)), std::abs((z - z0) - (from % depth)));
 	}
 };
 
@@ -186,11 +198,17 @@ LakeDistance DistanceOf(const Grid<float>& heights, const lakes::Lake& lake, int
 		highX = std::max(highX, x);
 		highZ = std::max(highZ, z);
 	}
-	LakeDistance box {.x0 = std::max(lowX - reach, 0), .z0 = std::max(lowZ - reach, 0), .width = 0, .depth = 0, .distance = {}};
+	LakeDistance box {.x0 = std::max(lowX - reach, 0),
+	                  .z0 = std::max(lowZ - reach, 0),
+	                  .width = 0,
+	                  .depth = 0,
+	                  .distance = {},
+	                  .nearest = {}};
 	box.width = std::min(highX + reach, side - 1) - box.x0 + 1;
 	box.depth = std::min(highZ + reach, side - 1) - box.z0 + 1;
 	const int cells = box.width * box.depth;
 	box.distance.assign(static_cast<size_t>(cells), k_Far);
+	box.nearest.assign(static_cast<size_t>(cells), -1);
 	const auto local = [&box](int x, int z) -> float& {
 		const int index = x * box.depth + z;
 		return box.distance[static_cast<size_t>(index)];
@@ -199,16 +217,27 @@ LakeDistance DistanceOf(const Grid<float>& heights, const lakes::Lake& lake, int
 	{
 		if (heights.values[corner] <= lake.level)
 		{
-			local((static_cast<int>(corner) / side) - box.x0, (static_cast<int>(corner) % side) - box.z0) = 0.0f;
+			const int x = (static_cast<int>(corner) / side) - box.x0;
+			const int z = (static_cast<int>(corner) % side) - box.z0;
+			local(x, z) = 0.0f;
+			const int index = (x * box.depth) + z;
+			box.nearest[static_cast<size_t>(index)] = index;
 		}
 	}
-	// Two passes of a chamfer, as for the distance to the sea
+	// Two passes of a chamfer, as for the distance to the sea. Each corner also keeps the water corner that gives its
+	// distance.
 	const auto relax = [&](int x, int z, int nx, int nz, float step) {
 		if (nx < 0 || nz < 0 || nx >= box.width || nz >= box.depth)
 		{
 			return;
 		}
-		local(x, z) = std::min(local(x, z), local(nx, nz) + step);
+		if (local(nx, nz) + step < local(x, z))
+		{
+			local(x, z) = local(nx, nz) + step;
+			const int index = (x * box.depth) + z;
+			const int from = (nx * box.depth) + nz;
+			box.nearest[static_cast<size_t>(index)] = box.nearest[static_cast<size_t>(from)];
+		}
 	};
 	for (int x = 0; x < box.width; ++x)
 	{
@@ -235,7 +264,8 @@ LakeDistance DistanceOf(const Grid<float>& heights, const lakes::Lake& lake, int
 } // namespace
 
 std::vector<uint32_t> lakeshore::ShoreSteps(Grid<float>& heights, std::span<const lakes::Lake> lakes,
-                                            std::span<const lakes::Keep> keep, const StepSettings& settings)
+                                            std::span<const lakes::Keep> keep, const StepSettings& settings,
+                                            std::span<const lakes::Keep> stepped)
 {
 	std::vector<uint32_t> lowered;
 	if (lakes.empty() || heights.values.empty())
@@ -243,8 +273,11 @@ std::vector<uint32_t> lakeshore::ShoreSteps(Grid<float>& heights, std::span<cons
 		return lowered;
 	}
 	const int side = heights.side;
-	// The corners of the lakes and of the places to keep do not change. The highest that each corner near the water can
-	// be, from the nearest lake, and the lowest, from the shores of all the lakes near it
+	// The corners of the lakes and of the places to keep do not change. The corners of the stepped places change only in
+	// the steps. The highest that each corner near the water can be, from the nearest lake, and the lowest, from the
+	// shores of all the lakes near it
+	constexpr uint8_t k_Kept = 1;
+	constexpr uint8_t k_StepsOnly = 2;
 	Grid<float> ceiling(side, k_Far);
 	Grid<float> bottom(side, -k_Far);
 	Grid<uint8_t> fixed(side, 0);
@@ -252,27 +285,31 @@ std::vector<uint32_t> lakeshore::ShoreSteps(Grid<float>& heights, std::span<cons
 	{
 		for (const auto corner : lake.corners)
 		{
-			fixed.values[corner] = 1;
+			fixed.values[corner] = k_Kept;
 		}
 	}
-	for (const auto& place : keep)
-	{
-		const auto reach = static_cast<int>(std::ceil(place.radius));
-		const auto cx = static_cast<int>(std::floor(place.x + 0.5f));
-		const auto cz = static_cast<int>(std::floor(place.z + 0.5f));
-		for (int x = cx - reach; x <= cx + reach; ++x)
+	const auto mark = [&fixed](std::span<const lakes::Keep> places, uint8_t value) {
+		for (const auto& place : places)
 		{
-			for (int z = cz - reach; z <= cz + reach; ++z)
+			const auto reach = static_cast<int>(std::ceil(place.radius));
+			const auto cx = static_cast<int>(std::floor(place.x + 0.5f));
+			const auto cz = static_cast<int>(std::floor(place.z + 0.5f));
+			for (int x = cx - reach; x <= cx + reach; ++x)
 			{
-				const auto dx = static_cast<float>(x) - place.x;
-				const auto dz = static_cast<float>(z) - place.z;
-				if (fixed.Contains(x, z) && (dx * dx) + (dz * dz) <= place.radius * place.radius)
+				for (int z = cz - reach; z <= cz + reach; ++z)
 				{
-					fixed.At(x, z) = 1;
+					const auto dx = static_cast<float>(x) - place.x;
+					const auto dz = static_cast<float>(z) - place.z;
+					if (fixed.Contains(x, z) && fixed.At(x, z) == 0 && (dx * dx) + (dz * dz) <= place.radius * place.radius)
+					{
+						fixed.At(x, z) = value;
+					}
 				}
 			}
 		}
-	}
+	};
+	mark(keep, k_Kept);
+	mark(stepped, k_StepsOnly);
 	for (const auto& lake : lakes)
 	{
 		if (lake.corners.empty())
@@ -285,13 +322,20 @@ std::vector<uint32_t> lakeshore::ShoreSteps(Grid<float>& heights, std::span<cons
 		{
 			for (int z = box.z0; z < box.z0 + box.depth; ++z)
 			{
+				// Round the lakes and the sea of the lands of the story, each corner of the first three rings is in the
+				// shore steps, also the diagonal corner three corners away. That corner gets the last step. The shore of a
+				// lake holds the corners in four corners of its water, so that the lake does not spill over.
 				const float distance = box.At(x, z);
-				if (distance > k_ShoreRings)
+				const bool inSteps = distance <= k_ShoreRings || box.RingAt(x, z) <= terrain::k_StepRings;
+				if (!inSteps)
 				{
 					continue;
 				}
-				ceiling.At(x, z) = std::min(ceiling.At(x, z), shore + StepOver(distance));
-				bottom.At(x, z) = std::max(bottom.At(x, z), shore);
+				ceiling.At(x, z) = std::min(ceiling.At(x, z), shore + StepOver(std::min(distance, k_ShoreRings)));
+				if (distance <= k_ShoreRings)
+				{
+					bottom.At(x, z) = std::max(bottom.At(x, z), shore);
+				}
 			}
 		}
 	}
@@ -300,7 +344,8 @@ std::vector<uint32_t> lakeshore::ShoreSteps(Grid<float>& heights, std::span<cons
 	for (size_t i = 0; i < heights.values.size(); ++i)
 	{
 		const float top = std::max(ceiling.values[i], bottom.values[i]);
-		if (fixed.values[i] == 0 && heights.values[i] > top)
+		const bool free = fixed.values[i] == 0 || (fixed.values[i] == k_StepsOnly && ceiling.values[i] < k_Far);
+		if (free && heights.values[i] > top)
 		{
 			heights.values[i] = top;
 			moved.values[i] = 1;

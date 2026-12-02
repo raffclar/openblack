@@ -537,6 +537,32 @@ TEST(LandgenTowns, NoTownMakesTheGroundOfTheStartFlat)
 	}
 }
 
+// On a land for more than one player, a neutral town keeps the nearest distance of the skirmish lands from each player
+// town, which is less than the nearest distance of the towns of the story
+TEST(LandgenTowns, ANeutralTownKeepsTheSkirmishDistanceFromEachPlayerTown)
+{
+	const FakeLand land;
+	const settlement::SiteSettings settings;
+	const std::array firsts {settlement::Site {.x = 200.0f, .z = 256.0f}, settlement::Site {.x = 312.0f, .z = 256.0f}};
+	bool nearerThanTheStory = false;
+	for (uint64_t seed = 1; seed <= 20; ++seed)
+	{
+		const auto sites =
+		    settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, firsts, {}, seed, settings);
+		ASSERT_FALSE(sites.empty());
+		for (const auto& site : sites)
+		{
+			for (const auto& first : firsts)
+			{
+				const float metres = Distance(site.x, site.z, first.x, first.z) * 10.0f;
+				EXPECT_GE(metres, settings.nearestPlayerTown - 0.01f) << "seed " << seed;
+				nearerThanTheStory = nearerThanTheStory || metres < settings.nearestTown;
+			}
+		}
+	}
+	EXPECT_TRUE(nearerThanTheStory);
+}
+
 TEST(LandgenTowns, NoTownStandsInALakeOrOnItsRim)
 {
 	const FakeLand land;

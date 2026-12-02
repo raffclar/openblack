@@ -13,10 +13,12 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <utility>
 
 #include "landgen/Random.h"
@@ -572,7 +574,11 @@ void streams::EndAtWater(std::vector<hydrology::River>& streams, const Grid<floa
 			const auto join = std::ranges::find(course, later.back());
 			if (join != course.end())
 			{
-				later.insert(later.end(), join + 1, course.end());
+				// Copy the corners to the end of the later stream. A range insert here makes GCC 13 at -O2 give a
+				// false warning.
+				const auto rest = std::ranges::subrange(join + 1, course.end());
+				later.reserve(later.size() + rest.size());
+				std::ranges::copy(rest, std::back_inserter(later));
 				streams[t].points = PointsOf(streams[t], heights.side, pointSeed, settings.wander);
 			}
 		}

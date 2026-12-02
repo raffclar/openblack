@@ -71,10 +71,12 @@ class TerrainMeasures(unittest.TestCase):
         out = measure.terrain_measures(heights, land, np.zeros_like(land))
         self.assertGreater(out["cliff_below_50m_pct"], 0.0)
         self.assertAlmostEqual(out["cliff_behind_shore_pct"], 0.0)
+        self.assertAlmostEqual(out["flat_behind_shore_pct"], 100.0)
         # A step to 45 m that starts 110 m from the sea is in the band
         heights[20:60, 20:60] = 45.0
         out = measure.terrain_measures(heights, land, np.zeros_like(land))
         self.assertGreater(out["cliff_behind_shore_pct"], 0.0)
+        self.assertLess(out["flat_behind_shore_pct"], 100.0)
 
     def test_the_ground_behind_the_top_of_a_sea_cliff(self):
         # A square island at 40 m: its edge is a sea cliff, and the ground behind the top stays level
@@ -346,6 +348,21 @@ class CliffMeasures(unittest.TestCase):
         # Each wall is about 600 m long
         self.assertGreater(out["cliff_length_median_m"], 500.0)
         self.assertAlmostEqual(out["cliff_terrace_pct"] + out["cliff_coast_pct"] + out["cliff_mountain_pct"], 100.0)
+
+    def test_low_cliffs_that_join_two_plateaus(self):
+        """Two plateaus at 100 m on a low island at 20 m, and a ridge at 40 m between them. The cliffs of the ridge
+        join the cliff rings of the plateaus into one band, but above 50 m the plateaus are two bands of the same size."""
+        side = 100
+        heights = np.zeros((side, side))
+        land = np.zeros((side, side), dtype=bool)
+        land[10:90, 10:90] = True
+        heights[10:90, 10:90] = 20.0
+        heights[35:65, 25:40] = 100.0
+        heights[35:65, 60:75] = 100.0
+        heights[45:55, 40:60] = 40.0
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["cliff_largest_band_above_50m_pct"], 50.0)
+        self.assertGreater(out["cliff_largest_band_pct"], out["cliff_largest_band_above_50m_pct"])
 
     def test_a_single_wall_is_no_gorge(self):
         """A step from 2 m to 60 m across the island: one cliff with no wall that faces it."""

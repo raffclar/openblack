@@ -273,6 +273,44 @@ TEST(LandgenLakeShore, TheShoreStepsKeepTheGroundOfThePlacesToKeep)
 	EXPECT_FLOAT_EQ(fake.altitudes.At(23, 15), 60.2f);
 }
 
+TEST(LandgenLakeShore, TheDiagonalCornerOfTheThirdRingGetsTheLastShoreStep)
+{
+	// Round the lakes and the sea of the lands of the story, each corner of the first three rings is low, also the corner
+	// three corners away along both axes
+	Fake fake(90.0f);
+	std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 59.75f)};
+	const auto lowered = lakeshore::ShoreSteps(fake.altitudes, lakes, {}, {});
+	EXPECT_FALSE(lowered.empty());
+	EXPECT_FLOAT_EQ(fake.altitudes.At(23, 23), 61.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(12, 12), 61.0f);
+	// The corners of the fourth ring that are more than four corners away keep their ground
+	EXPECT_FLOAT_EQ(fake.altitudes.At(24, 24), 90.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(24, 22), 90.0f);
+}
+
+TEST(LandgenLakeShore, TheFlatGroundOfATownGetsTheShoreStepsButNotTheGroundBehindThem)
+{
+	// A lake at 59.75 in a plateau at 90, with a limit of 20 altitudes for each corner. Without the town, the ground
+	// behind the steps goes down to the limit of its faces.
+	Fake open(90.0f);
+	std::vector<lakes::Lake> openLakes {SquareLake(open, 15, 20, 59.75f)};
+	(void)lakeshore::ShoreSteps(open.altitudes, openLakes, {}, {.steepest = 20.0f});
+	EXPECT_FLOAT_EQ(open.altitudes.At(25, 17), 81.0f);
+
+	Fake fake(90.0f);
+	std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 59.75f)};
+	const std::vector<lakes::Keep> town {{.x = 25.0f, .z = 17.0f, .radius = 3.0f}};
+	const auto lowered = lakeshore::ShoreSteps(fake.altitudes, lakes, {}, {.steepest = 20.0f}, town);
+	EXPECT_FALSE(lowered.empty());
+	// The flat ground of the town in the shore steps has the steps
+	EXPECT_FLOAT_EQ(fake.altitudes.At(22, 17), 60.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(23, 17), 60.2f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(24, 17), 61.0f);
+	// The rest of the flat ground keeps its height
+	EXPECT_FLOAT_EQ(fake.altitudes.At(25, 17), 90.0f);
+	EXPECT_FLOAT_EQ(fake.altitudes.At(28, 17), 90.0f);
+}
+
 TEST(LandgenLakeShore, NoLakeGivesNoEdgeOfTheBed)
 {
 	Fake fake(60.0f);

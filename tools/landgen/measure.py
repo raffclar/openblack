@@ -304,6 +304,8 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     behind = land & (heights < 50.0) & (sea > 59.9) & (sea < 199.9)
     if behind.any():
         out["cliff_behind_shore_pct"] = float(cliff_all[behind].mean() * 100)
+        # The flat share of the same band (slope under 5 degrees)
+        out["flat_behind_shore_pct"] = float((slope[behind] < 5).mean() * 100)
     out.update(sea_cliff_back_measures(heights, land, slope, sea))
     beach = land & sand
     out["sand_pct"] = float(beach.sum() * 100.0 / n)
