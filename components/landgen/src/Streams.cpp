@@ -34,6 +34,9 @@ using openblack::landgen::features::Tree;
 
 namespace
 {
+// The count of spreads of the stream pick: the source, the slope, the length, the winding and the distance from the
+// source to the water
+constexpr size_t k_Spreads = 5;
 constexpr float k_MetresPerCorner = 10.0f;
 /// The area of the land round one corner, in square kilometres
 constexpr float k_SquareKmPerCorner = k_MetresPerCorner * k_MetresPerCorner / 1.0e6f;
@@ -352,7 +355,6 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 	// the most free starts. Thus the median of each spread of a land with few streams is near the median of the story. Of
 	// the two places at the same distance from the median, the seed picks the first in each spread. The stream that stays
 	// is the one whose values are the nearest to its places. A path ends at its first corner on a stream that stays.
-	constexpr size_t k_Spreads = 5;
 	const auto pointSeed = StageSeed(seed, Stage::StreamPoints);
 	const auto shortest = std::max(settings.shortest, size_t {2});
 	// The places of a path in the spreads, for the length that the path had when the pick last measured it. A path keeps
