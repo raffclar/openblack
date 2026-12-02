@@ -1836,6 +1836,59 @@ TEST(LandgenPlayers, TheTemplesOfHighFullLandsStayAtTheHeightsOfTheSkirmishTempl
 #endif
 }
 
+// Each temple of the skirmish lands has 64.0 to 97.8% of the dry land below it. On these full lands, no place round a
+// temple on the ground of the skirmish temples holds a town that meets a town rule. The temple share comes before the
+// height of the town from its temple. Thus the town takes a place with no rule, and each temple keeps the skirmish
+// share. The full lands take too long in a build with no optimisation, so the test runs only in an optimised build.
+TEST(LandgenPlayers, ATownWithNoRuleKeepsTheTemplesOnTheGroundOfTheSkirmishTemples)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
+#else
+	const StartSettings start;
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{7, 2}, {7, 3}}};
+	std::vector<std::string> differences(k_Lands.size());
+	{
+		std::vector<std::jthread> threads;
+		for (size_t index = 0; index < k_Lands.size(); ++index)
+		{
+			threads.emplace_back([&, index] {
+				Settings settings;
+				settings.seed = k_Lands.at(index).first;
+				settings.players.count = k_Lands.at(index).second;
+				const auto land = Generate(settings);
+				std::vector<float> dry;
+				for (size_t corner = 0; corner < land.cells.values.size(); ++corner)
+				{
+					const auto& cell = land.cells.values[corner];
+					if (cell.properties.hasWater == 0 && cell.altitude > 0)
+					{
+						dry.push_back(static_cast<float>(land.heightUnits.values[corner]));
+					}
+				}
+				for (size_t player = 0; player <= land.otherPlayers.size(); ++player)
+				{
+					const auto& plan = player == 0 ? land.settlement : land.otherPlayers[player - 1];
+					const auto x = static_cast<int>(std::lround(plan.citadelX / 10.0f));
+					const auto z = static_cast<int>(std::lround(plan.citadelZ / 10.0f));
+					const auto temple = static_cast<float>(land.heightUnits.At(x, z));
+					const auto below = std::ranges::count_if(dry, [temple](float units) { return units < temple; });
+					const float share = static_cast<float>(below) / static_cast<float>(dry.size());
+					if (share < start.skirmishTemple.share.least || share > start.skirmishTemple.share.most)
+					{
+						differences[index] += "player " + std::to_string(player + 1) + ": " + std::to_string(share) + "; ";
+					}
+				}
+			});
+		}
+	}
+	for (size_t index = 0; index < k_Lands.size(); ++index)
+	{
+		EXPECT_EQ(differences[index], "") << "seed " << k_Lands.at(index).first << ", players " << k_Lands.at(index).second;
+	}
+#endif
+}
+
 // Each land of the story and each skirmish land has neutral towns: 2 to 9 on the lands of the story, 6 on the land for
 // two players, 10, 19 and 22 on the lands for three players, and 7 and 9 on the lands for four players. A generated
 // land for 2-4 players asks for the count of neutral towns of a land for one player. Each full land for 2-4 players

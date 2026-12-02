@@ -2547,17 +2547,19 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto townFitsShort = townFitsFor(RulesOf({TownRule::Dry, TownRule::Smooth}));
 	startSettings.townPlaces = townPlaces;
 	// Each step of the search of the starts: a band of the temple, and the rule for the place of the town. The rule of the
-	// town gives way before the band of the temple becomes wider. On band 2, the last band at the heights of the skirmish
-	// temples, the search also tries the town with no rule before the temple leaves these heights.
+	// town gives way before the band of the temple becomes wider. The temple share comes before the height of the town
+	// from its temple. Thus on each band, the search also tries the town with no rule before the band becomes wider.
 	struct SearchStep
 	{
 		size_t band;
 		const std::function<bool(players::Start, float)>* town;
 	};
-	const std::array<SearchStep, 10> searchSteps {{{.band = 0, .town = &townFits},
+	const std::array<SearchStep, 12> searchSteps {{{.band = 0, .town = &townFits},
 	                                               {.band = 0, .town = &townFitsShort},
+	                                               {.band = 0, .town = nullptr},
 	                                               {.band = 1, .town = &townFits},
 	                                               {.band = 1, .town = &townFitsShort},
+	                                               {.band = 1, .town = nullptr},
 	                                               {.band = 2, .town = &townFits},
 	                                               {.band = 2, .town = &townFitsShort},
 	                                               {.band = 2, .town = nullptr},
