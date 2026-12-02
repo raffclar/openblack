@@ -580,3 +580,47 @@ TEST(LandgenPaths, TheWalkMapAvoidsTheBlockedCellsNextToTheLandOfTheWalk)
 	EXPECT_EQ(walk.At(30, 30), WalkCell::OutOfReach);
 	EXPECT_EQ(walk.At(25, 25), WalkCell::OutOfReach);
 }
+
+TEST(LandgenPaths, AWayInAPartThatTheWalkDoesNotReachGoesRoundTheCellsThatAreTooSteep)
+{
+	FlatLand land;
+	// A square of high corners closes a level yard that the walk of the game does not reach. One high corner in the yard
+	// makes the four cells round it too steep.
+	for (int i = 10; i <= 50; ++i)
+	{
+		land.heights.At(i, 10) = 50.0f;
+		land.heights.At(i, 50) = 50.0f;
+		land.heights.At(10, i) = 50.0f;
+		land.heights.At(50, i) = 50.0f;
+	}
+	land.heights.At(30, 30) = 50.0f;
+	auto settings = Straight();
+	settings.steepest = 100.0f;
+	settings.slopeWeight = 0.0f;
+	settings.sideWeight = 0.0f;
+	ASSERT_EQ(WalkMap(land.GroundOf(), settings).At(29, 29), WalkCell::OutOfReach);
+	const auto way = FindWay(land.GroundOf(), land.laid, {20.0f, 30.0f}, {40.0f, 30.0f}, 1, settings);
+	ASSERT_TRUE(way.has_value());
+	EXPECT_FALSE(std::ranges::any_of(
+	    *way, [](const Point& point) { return point.x >= 29.0f && point.x <= 31.0f && point.z >= 29.0f && point.z <= 31.0f; }));
+}
+
+TEST(LandgenPaths, AWayThatMustCrossTheSteepCellsGoesRoundTheOtherSteepCells)
+{
+	FlatLand land;
+	// A wall of cells that are too steep closes every way. One high corner stands on the straight line before the wall.
+	for (int z = 0; z < k_Side; ++z)
+	{
+		land.heights.At(36, z) = 50.0f;
+	}
+	land.heights.At(28, 30) = 50.0f;
+	auto settings = Straight();
+	settings.steepest = 100.0f;
+	settings.slopeWeight = 0.0f;
+	settings.sideWeight = 0.0f;
+	const auto way = FindWay(land.GroundOf(), land.laid, {20.0f, 30.0f}, {44.0f, 30.0f}, 1, settings);
+	ASSERT_TRUE(way.has_value());
+	EXPECT_TRUE(std::ranges::any_of(*way, [](const Point& point) { return point.x == 36.0f; }));
+	EXPECT_FALSE(std::ranges::any_of(
+	    *way, [](const Point& point) { return point.x >= 27.0f && point.x <= 29.0f && point.z >= 29.0f && point.z <= 31.0f; }));
+}

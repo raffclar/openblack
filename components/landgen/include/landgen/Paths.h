@@ -170,8 +170,9 @@ enum class WalkCell : uint8_t
 
 /// The way of least cost from one corner to another, as a list of corners from the first to the last. A step costs
 /// its length, more on slopes, on river banks and where the wander noise is high, and less on the corners of `laid`
-/// that are not 0. No step goes into the water, up a cliff, or near a cell that the walk map avoids. Where the cells that
-/// are too steep close every way, the way keeps away only from the cells that hold water. Without such a way, nothing.
+/// that are not 0. No step goes into the water, up a cliff, or near a cell that the walk map avoids, on each part of the
+/// land. Where the cells that are too steep close every way, the way keeps away from the cells that hold water and goes
+/// near the fewest steep cells. Without such a way, nothing.
 [[nodiscard]] std::optional<std::vector<Point>> FindWay(const Ground& ground, const Grid<uint8_t>& laid, Point from, Point to,
                                                         uint64_t seed, const Settings& settings);
 
