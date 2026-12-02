@@ -486,6 +486,20 @@ constexpr std::array k_StripEdges {
     StripEdge {.distance = 12.0f, .share = 0.0f},
 };
 
+/// The end of the flat ground behind a beach on the lands of the story. On the coast where the highest land within 50 m
+/// is lower than 6 m, the part of the ground at each distance from the sea that is flat (a slope under 5 degrees) and
+/// 5 m high or lower, less the part of the land 12 to 40 corners from the sea that is flat and low (0.8%). The data is
+/// from the 8 lands of the story, with no change where the part increases with the distance. Past this end, the sand
+/// of a beach goes up the dunes.
+constexpr std::array k_BeachFlatEdges {
+    StripEdge {.distance = 3.162f, .share = 0.899f}, StripEdge {.distance = 4.0f, .share = 0.898f},
+    StripEdge {.distance = 4.123f, .share = 0.840f}, StripEdge {.distance = 4.243f, .share = 0.776f},
+    StripEdge {.distance = 4.472f, .share = 0.668f}, StripEdge {.distance = 5.385f, .share = 0.492f},
+    StripEdge {.distance = 5.831f, .share = 0.353f}, StripEdge {.distance = 6.708f, .share = 0.284f},
+    StripEdge {.distance = 7.0f, .share = 0.152f},   StripEdge {.distance = 7.616f, .share = 0.092f},
+    StripEdge {.distance = 8.0f, .share = 0.0f},
+};
+
 /// The distance where the flat strip ends on the given part of the coast. The edges go from the nearest to the farthest,
 /// and the share of each edge is not more than the share of the edge before it. A share of 1 gives the nearest edge, a
 /// share of 0 gives the farthest edge, and the distance between two edges is along the line between them.
@@ -521,6 +535,9 @@ struct ShelfSettings
 	/// The spread of the end of the flat strip along the coast, as on the lands of the story. The noise of the shore puts
 	/// each part of the coast at its place in the spread. A beach can make the strip wider.
 	std::span<const StripEdge> stripEdges {k_StripEdges};
+	/// The spread of the end of the flat ground of a beach along the coast, as on the lands of the story. An empty span
+	/// keeps the beach flat to its width.
+	std::span<const StripEdge> beachFlatEdges {k_BeachFlatEdges};
 	/// The cliffs: the rise of the face for each corner, and the altitude of the top, from the lowest to the highest
 	/// that the noise gives
 	float cliffRise {28.0f};
@@ -547,9 +564,11 @@ struct ShelfSettings
 /// steeply from the shore steps, also where the land behind is low, but not at the rivers. On a bank, the ground near
 /// the water goes down to the strip. The flat strip ends at a different distance on each part of the coast
 /// (stripEdges). The result is the width of the flat strip at each corner, in corners from the water. riverDistance can be
-/// null. When seaCliffs is not null, it gets 1 at each corner that a cliff lifts.
+/// null. When seaCliffs is not null, it gets 1 at each corner that a cliff lifts. When dunes is not null, it gets 1 at
+/// each corner of a beach between the end of its flat ground and its width, where the sand goes up the dunes.
 [[nodiscard]] Grid<float> ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
-                                     const ShelfSettings& settings, Grid<uint8_t>* seaCliffs = nullptr);
+                                     const ShelfSettings& settings, Grid<uint8_t>* seaCliffs = nullptr,
+                                     Grid<uint8_t>* dunes = nullptr);
 
 /// Puts each piece of land with fewer than smallest corners under the sea, at the sea floor. A piece is the corners above
 /// the sea floor that join along the sides of the corners, so the low shore steps are a part of the land. Returns the

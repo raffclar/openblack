@@ -1187,6 +1187,8 @@ struct Shaped
 	Grid<uint8_t> streamBanks;
 	Grid<float> riverDistance;
 	Grid<float> shoreWidths;
+	/// The dunes of the beaches, which hold sand
+	Grid<uint8_t> shoreDunes;
 	/// The ground near the sea cliffs, which holds no lake
 	Grid<uint8_t> behindSeaCliffs;
 	hydrology::Lakes basins;
@@ -1221,6 +1223,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 	const auto& streamBanks = shaped.streamBanks;
 	const auto& riverDistance = shaped.riverDistance;
 	const auto& shoreWidths = shaped.shoreWidths;
+	const auto& shoreDunes = shaped.shoreDunes;
 	const auto& behindSeaCliffs = shaped.behindSeaCliffs.values;
 	const auto& basins = shaped.basins;
 	const auto& flow = shaped.flow;
@@ -1707,6 +1710,7 @@ GeneratedLand FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> h
 			    .beachWidth = beachWidths.values[index],
 			    .wet = wet,
 			    .blight = cache.blight.Get(index, [&] { return noise::Fractal(blightSeed, u * 6.0f, v * 6.0f, 3); }),
+			    .dune = shoreDunes.values[index] != 0,
 			};
 			biomes.At(x, z) = biomes::Classify(conditions, settings.thresholds);
 			conditions.wet = false;
@@ -2383,7 +2387,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// summit lifts a corner of a bank above the bed of its stream.
 	const auto streamBanks = Mask(side, [&riverDistance](size_t i) { return riverDistance.values[i] <= k_StreamBankReach; });
 	Grid<uint8_t> seaCliffs(side, 0);
-	const auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs);
+	Grid<uint8_t> shoreDunes(side, 0);
+	const auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, &shoreDunes);
 	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
 	terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
 	// The sea cliffs and the banks of the shore can close the low ground behind them, and the terraces and the massifs
@@ -2672,6 +2677,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	                     .streamBanks = streamBanks,
 	                     .riverDistance = riverDistance,
 	                     .shoreWidths = shoreWidths,
+	                     .shoreDunes = shoreDunes,
 	                     .behindSeaCliffs = behindSeaCliffs,
 	                     .basins = std::move(basins),
 	                     .flow = flow};

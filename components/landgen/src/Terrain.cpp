@@ -1924,7 +1924,7 @@ float terrain::StripEdgeAt(std::span<const StripEdge> edges, float share)
 }
 
 Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
-                                const ShelfSettings& settings, Grid<uint8_t>* seaCliffs)
+                                const ShelfSettings& settings, Grid<uint8_t>* seaCliffs, Grid<uint8_t>* dunes)
 {
 	const int side = heights.side;
 	const float last = static_cast<float>(std::max(side - 1, 1));
@@ -1971,7 +1971,7 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 		}
 	}
 	std::ranges::sort(coastWaves);
-	const auto edgeOf = [&](size_t index) {
+	const auto shareOf = [&](size_t index) {
 		// With no coast to compare, the strip ends at the middle of the spread
 		float share = 0.5f;
 		if (!coastWaves.empty())
@@ -1979,7 +1979,7 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			const auto higher = coastWaves.end() - std::ranges::upper_bound(coastWaves, edgeWaves.values[index]);
 			share = static_cast<float>(higher) / static_cast<float>(coastWaves.size());
 		}
-		return StripEdgeAt(settings.stripEdges, share);
+		return share;
 	};
 
 	for (int x = 0; x < side; ++x)
@@ -2004,9 +2004,16 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			const float beachWidth = ShoreMix(
 			    settings.beachLow, settings.beachHigh,
 			    noise::SmoothStep(-0.5f, 0.5f, noise::Fractal(beachSeed, u * settings.frequency, v * settings.frequency, 2)));
-			const float edge = edgeOf(index);
+			const float share = shareOf(index);
+			const float edge = StripEdgeAt(settings.stripEdges, share);
 			const float width = ShoreMix(edge, std::max(beachWidth, edge), beach);
 			widths.values[index] = width;
+			// The flat ground of a beach ends at its place in the spread of the story beaches, and the sand of the beach
+			// continues up the dunes to its width
+			const float flatEnd =
+			    settings.beachFlatEdges.empty()
+			        ? width
+			        : ShoreMix(edge, std::clamp(StripEdgeAt(settings.beachFlatEdges, share), edge, width), beach);
 			const float back = ShoreMix(front, settings.beachBack, beach);
 			const float rise = ShoreMix(ShoreMix(bank, settings.duneRise, beach), settings.cliffRise, cliff);
 
@@ -2017,8 +2024,12 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			float highest = ShoreStepAt(away);
 			if (!onStrip)
 			{
-				highest =
-				    away <= width ? ShoreMix(front, back, (away - edge) / (width - edge)) : back + (rise * (away - width));
+				highest = away <= flatEnd ? ShoreMix(front, back, (away - edge) / (flatEnd - edge))
+				                          : back + (rise * (away - flatEnd));
+				if (dunes != nullptr && beach > 0.0f && away > flatEnd && away <= width)
+				{
+					dunes->values[index] = 1;
+				}
 			}
 
 			// A cliff lifts the ground behind the strip to its top, also where the land is low
