@@ -17,6 +17,12 @@ It adds license.txt (the licence of openblack), THIRD-PARTY-NOTICES.txt (the lic
 the build used), and source.txt (the commit of openblack and the versions of the packages). It never holds game data,
 a debug file, a log, a profile folder or a tool. It refuses a build folder with no shipping game.
 
+Symbols (Linux): the programs and the shared libraries in the zip have no symbols. The tool first copies the debug
+information of each of them to <out-dir>/symbols/<name>.debug (objcopy --only-keep-debug), strips the copy that goes in
+the zip, and adds a link to the debug file (objcopy --add-gnu-debuglink). Sentry and crashpad use the .debug files with
+the build id of the program. The zip does not hold them, and the build folder does not change. The result file lists
+them under "symbols". The option --no-strip keeps the symbols in the zip (for a folder with no binutils).
+
 Signing: when the environment variable OPENBLACK_SIGN_COMMAND is set, the script runs it for the program and
 crashpad_handler before it makes the hashes. The text "{file}" in the command becomes the path of the file. Without
 the variable the program is not signed, and the result file says so ("signed": false). The script does not make the
@@ -24,6 +30,7 @@ detached signature of a Linux zip: the release pipeline makes it from the finish
 
 Usage: package_desktop.py --build-dir <folder with the program> --out-dir <folder> [--license <file>]
        [--vcpkg-installed <folder>] [--commit <sha>] [--os windows|linux] [--arch x64]
+       [--objcopy <program>] [--strip <program>] [--no-strip]
 """
 import argparse
 import hashlib
@@ -31,8 +38,10 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +56,8 @@ class Platform:
     library: re.Pattern
     # True when the members keep their Unix modes (the programs are executable on Linux)
     unix_modes: bool
+    # True when the symbols of the binaries go to separate debug files
+    split_symbols: bool = False
 
     @property
     def signed_files(self) -> tuple[str, str]:
@@ -55,7 +66,7 @@ class Platform:
 
 PLATFORMS = {
     "windows": Platform("openblack.exe", "crashpad_handler.exe", re.compile(r"\.dll$", re.IGNORECASE), False),
-    "linux": Platform("openblack", "crashpad_handler", re.compile(r"\.so(\.[0-9]+)*$"), True),
+    "linux": Platform("openblack", "crashpad_handler", re.compile(r"\.so(\.[0-9]+)*$"), True, True),
 }
 # The libraries of the tests that the build puts beside the game
 TEST_LIBRARIES = re.compile(r"^(lib)?(gtest|gmock)", re.IGNORECASE)
@@ -74,6 +85,7 @@ FILE_MODE = 0o644
 # The "made by" value of Unix in a zip header. With it, unzip on Linux uses the modes of the members.
 ZIP_MADE_BY_UNIX = 3
 RESULT_FORMAT = 1
+SYMBOLS_FOLDER = "symbols"
 
 
 def sha256_of(path: Path) -> str:
@@ -122,6 +134,51 @@ def sign(files: list[Path], platform: Platform) -> bool:
         if subprocess.run(command, check=False).returncode != 0:
             raise SystemExit(f"the signing command failed for {path.name}")
     return True
+
+
+def tool_command(text: str) -> list[str]:
+    """The command of a tool option: a program name or path, and maybe some arguments (POSIX quoting)."""
+    return shlex.split(text)
+
+
+def run_tool(command: list[str]) -> None:
+    """Runs a binutils command. Stops with the text of the command when it fails."""
+    try:
+        done = subprocess.run(command, check=False, capture_output=True, text=True)
+    except OSError as error:
+        raise SystemExit(f"cannot run {command[0]}: {error}") from error
+    if done.returncode != 0:
+        raise SystemExit(f"{' '.join(command)} failed: {done.stderr.strip()}")
+
+
+def split_symbols(
+    files: list[Path], platform: Platform, work_dir: Path, symbols_dir: Path, objcopy: str, strip: str
+) -> tuple[list[Path], dict[str, dict]]:
+    """Gives the files of the zip with no symbols, and writes their debug information to symbols_dir.
+
+    The files of the build folder do not change. Libraries get --strip-unneeded and programs --strip-all. A file that
+    is not a binary of the platform (version.txt) is passed on as it is.
+    """
+    if not platform.split_symbols:
+        return files, {}
+    symbols_dir.mkdir(parents=True, exist_ok=True)
+    objcopy_command, strip_command = tool_command(objcopy), tool_command(strip)
+    kept: list[Path] = []
+    symbols: dict[str, dict] = {}
+    for path in files:
+        if path.name == "version.txt":
+            kept.append(path)
+            continue
+        stripped = work_dir / path.name
+        debug = symbols_dir / (path.name + ".debug")
+        shutil.copyfile(path, stripped)
+        run_tool([*objcopy_command, "--only-keep-debug", str(path), str(debug)])
+        mode = "--strip-all" if path.name in (platform.program, platform.handler) else "--strip-unneeded"
+        run_tool([*strip_command, mode, str(stripped)])
+        run_tool([*objcopy_command, f"--add-gnu-debuglink={debug}", str(stripped)])
+        kept.append(stripped)
+        symbols[debug.name] = {"size": debug.stat().st_size, "sha256": sha256_of(debug)}
+    return kept, symbols
 
 
 def package_versions(vcpkg_installed: Path | None) -> dict[str, str]:
@@ -203,6 +260,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--commit", default="")
     parser.add_argument("--os", default="windows", choices=sorted(PLATFORMS))
     parser.add_argument("--arch", default="x64")
+    parser.add_argument("--objcopy", default="objcopy", help="the objcopy program (Linux)")
+    parser.add_argument("--strip", default="strip", help="the strip program (Linux)")
+    parser.add_argument("--no-strip", action="store_true", help="keep the symbols in the zip (Linux)")
     args = parser.parse_args(argv)
 
     platform = PLATFORMS[args.os]
@@ -212,17 +272,27 @@ def main(argv: list[str]) -> int:
         commit = (args.build_dir / "version.txt").read_text(encoding="utf-8").split()[0]
     if not re.fullmatch(r"[0-9a-f]{7,40}", commit or ""):
         raise SystemExit("give the commit of the build with --commit, or put it in version.txt")
-    signed = sign(files, platform)
-
-    extra = {
-        "license.txt": args.license.read_bytes(),
-        "THIRD-PARTY-NOTICES.txt": third_party_notices(args.vcpkg_installed).encode("utf-8"),
-        "source.txt": source_text(commit, package_versions(args.vcpkg_installed)).encode("utf-8"),
-    }
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    if platform.split_symbols and not args.no_strip:
+        for tool in (args.objcopy, args.strip):
+            if shutil.which(tool_command(tool)[0]) is None:
+                raise SystemExit(f"{tool_command(tool)[0]} is not installed: install binutils, or use --no-strip")
     zip_name = f"openblack-{args.os}-{args.arch}.zip"
     zip_path = args.out_dir / zip_name
-    members = build_zip(files, extra, zip_path, platform)
+    symbols_dir = args.out_dir / SYMBOLS_FOLDER
+    if symbols_dir.is_dir():
+        shutil.rmtree(symbols_dir)
+    with tempfile.TemporaryDirectory(dir=args.out_dir) as work:
+        symbols: dict[str, dict] = {}
+        if not args.no_strip:
+            files, symbols = split_symbols(files, platform, Path(work), symbols_dir, args.objcopy, args.strip)
+        signed = sign(files, platform)
+        extra = {
+            "license.txt": args.license.read_bytes(),
+            "THIRD-PARTY-NOTICES.txt": third_party_notices(args.vcpkg_installed).encode("utf-8"),
+            "source.txt": source_text(commit, package_versions(args.vcpkg_installed)).encode("utf-8"),
+        }
+        members = build_zip(files, extra, zip_path, platform)
     zip_sha = sha256_of(zip_path)
     (args.out_dir / (zip_name + ".sha256")).write_text(f"{zip_sha}  {zip_name}\n", encoding="utf-8")
     result = {
@@ -237,6 +307,7 @@ def main(argv: list[str]) -> int:
         "program": platform.program,
         "program_sha256": members[platform.program]["sha256"],
         "files": members,
+        "symbols": symbols,
     }
     (args.out_dir / "desktop-package.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(f"{zip_name} {zip_sha}")
