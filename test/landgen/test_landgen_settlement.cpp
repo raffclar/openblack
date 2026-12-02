@@ -1005,6 +1005,36 @@ TEST(LandgenTowns, AFirstTownIsOnThePartOfMostOfItsFlatGround)
 	}
 }
 
+// The town of player one can be on a small part, for example next to a stream with steep banks. The paths join the
+// town of each player, so the neutral towns go on the part of most of the towns of the players.
+TEST(LandgenTowns, TheTownsAreOnThePartOfMostOfTheTownsOfThePlayers)
+{
+	const FakeLand land;
+	const settlement::SiteSettings settings;
+	// A cliff divides the land in two parts at x = 300. The town of player one is on the west part, and the towns of
+	// players two and three are on the east part.
+	Grid<uint32_t> parts(land.heights.side, 1);
+	for (int x = 300; x < land.heights.side; ++x)
+	{
+		for (int z = 0; z < land.heights.side; ++z)
+		{
+			parts.At(x, z) = 2;
+		}
+	}
+	const std::array<settlement::Site, 3> firsts {
+	    {{.x = 280.0f, .z = 256.0f}, {.x = 340.0f, .z = 150.0f}, {.x = 340.0f, .z = 360.0f}}};
+	for (uint64_t seed = 1; seed <= 10; ++seed)
+	{
+		const auto sites = settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, firsts, {}, seed,
+		                                         settings, nullptr, &parts);
+		ASSERT_FALSE(sites.empty()) << "seed " << seed;
+		for (const auto& site : sites)
+		{
+			EXPECT_GE(site.x, 300.0f) << "seed " << seed;
+		}
+	}
+}
+
 TEST(LandgenTowns, TheHousesOfANeutralTownAreTheKindsOfItsTribe)
 {
 	const settlement::Settings settings;
@@ -1497,6 +1527,42 @@ TEST(LandgenTowns, TheTownsOfAGeneratedLandKeepTheirRules)
 				continue;
 			}
 			EXPECT_GE(Distance(feature.x, feature.z, town.x, town.z), rules.blendRadius * 10.0f - 0.01f);
+		}
+	}
+}
+
+TEST(LandgenTowns, NoShoreCornerInTheFlatGroundOfATownIsHigherThanTheTown)
+{
+	// On these lands a river comes to the sea next to a town. The banks of the river are also in the shore steps of the
+	// sea, and the low shore steps have the altitude of the sea level.
+	for (const uint64_t seed : {8u, 41u})
+	{
+		const auto land = Generate(SmallSettings(seed));
+		const int side = land.cells.side;
+		Grid<uint8_t> sea(side, 0);
+		for (size_t i = 0; i < sea.values.size(); ++i)
+		{
+			sea.values[i] = static_cast<uint8_t>(land.cells.values[i].altitude <= 3 ? 1 : 0);
+		}
+		const auto toSea = climate::DistanceToWater(sea);
+		const auto steps = static_cast<float>(terrain::k_ShoreSteps.size());
+		for (const auto& town : land.settlement.neutral)
+		{
+			const float middleX = town.x / 10.0f;
+			const float middleZ = town.z / 10.0f;
+			const int centre = land.cells.At(static_cast<int>(middleX), static_cast<int>(middleZ)).altitude;
+			for (int x = static_cast<int>(middleX) - 6; x <= static_cast<int>(middleX) + 6; ++x)
+			{
+				for (int z = static_cast<int>(middleZ) - 6; z <= static_cast<int>(middleZ) + 6; ++z)
+				{
+					if (land.cells.Contains(x, z) &&
+					    Distance(static_cast<float>(x), static_cast<float>(z), middleX, middleZ) <= 6.0f && sea.At(x, z) == 0 &&
+					    toSea.At(x, z) <= steps)
+					{
+						EXPECT_LE(land.cells.At(x, z).altitude, centre + 1) << "seed " << seed << " corner " << x << ", " << z;
+					}
+				}
+			}
 		}
 	}
 }
