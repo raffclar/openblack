@@ -1405,6 +1405,22 @@ TEST(LandgenTerrain, WidenJoinsMakesAShortJoinOfTwoWidePartsAsWideAsTheJoinsOfTh
 	// A join that is 4 corners or more from the water does not change
 	auto wide = landOf(7);
 	EXPECT_EQ(terrain::WidenJoins(wide), size_t {0});
+	// A later step sinks the land in gone, next to the corner of the first water. Thus the join of the land that stays
+	// is too narrow, and the line lifts the water and the land in gone. No corner goes down.
+	Grid<uint8_t> gone(k_Side, 0);
+	for (int x = 22; x <= 23; ++x)
+	{
+		for (int z = 22; z <= 23; ++z)
+		{
+			gone.At(x, z) = 1;
+		}
+	}
+	const auto stays = wide;
+	EXPECT_GT(terrain::WidenJoins(wide, {}, gone.values), size_t {0});
+	for (size_t i = 0; i < wide.values.size(); ++i)
+	{
+		EXPECT_GE(wide.values[i], stays.values[i]) << i;
+	}
 }
 
 TEST(LandgenTerrain, TheCoastCanRiseWhenLandOutOfTheStepRingsIsWithin50Metres)
@@ -2195,6 +2211,53 @@ TEST(LandgenShore, OnlyTheClosedWaterThatBecomesDryIsInTheDryMask)
 	{
 		EXPECT_EQ(dry.values[i] != 0, heights.values[i] < 1.5f && copy.values[i] == terrain::k_ShoreSteps.front()) << i;
 	}
+}
+
+TEST(LandgenShore, AChannelThatMakesAJoinOfTheLandTooNarrowDoesNotOpen)
+{
+	// The open sea at x 0-3 and from x `east`. A closed pond at x 16-18, z 19-21, and a low bar from the pond to the sea
+	// at x 0-3 along z 20. A channel over the bar cuts the land along z 20 up to the pond, so that the land north and
+	// south of it joins only between the pond and the sea in the east.
+	const auto landOf = [](int east) {
+		return MakeGrid(40, [east](int x, int z) {
+			if (x <= 3 || x >= east)
+			{
+				return 0.0f;
+			}
+			if (x >= 16 && x <= 18 && z >= 19 && z <= 21)
+			{
+				return 1.0f;
+			}
+			return z == 20 && x < 16 ? 2.0f : 20.0f;
+		});
+	};
+	Grid<uint8_t> mask(40, 0);
+	mask.At(17, 20) = 1;
+	// The join between the pond and the sea at x 24 is 3 corners from the water, so the channel does not open and the
+	// pond becomes dry land
+	auto narrow = landOf(24);
+	const auto before = narrow;
+	const auto dry = terrain::ClosedWaterToDry(narrow, mask.values, 1.5f);
+	const auto change = terrain::OpenOrDryClosedWater(narrow, mask.values, 1.5f, 1.0f);
+	EXPECT_EQ(change.opened, 0u);
+	EXPECT_EQ(change.dried, 9u);
+	EXPECT_EQ(narrow.At(17, 20), terrain::k_ShoreSteps.front());
+	EXPECT_EQ(dry.At(17, 20), 1);
+	EXPECT_EQ(std::ranges::count(dry.values, uint8_t {1}), 9);
+	for (size_t i = 0; i < narrow.values.size(); ++i)
+	{
+		if (before.values[i] >= 1.5f)
+		{
+			EXPECT_EQ(narrow.values[i], before.values[i]) << i;
+		}
+	}
+	// With the sea at x 32, the join is 6 corners from the water, so the channel opens over the bar
+	auto wide = landOf(32);
+	EXPECT_EQ(std::ranges::count(terrain::ClosedWaterToDry(wide, mask.values, 1.5f).values, uint8_t {1}), 0);
+	const auto opened = terrain::OpenOrDryClosedWater(wide, mask.values, 1.5f, 1.0f);
+	EXPECT_EQ(opened.opened, 12u);
+	EXPECT_EQ(opened.dried, 0u);
+	EXPECT_EQ(wide.At(10, 20), 1.0f);
 }
 
 TEST(LandgenShore, TheShoreMakesNoStepsRoundAHollowThatBecomesDry)
