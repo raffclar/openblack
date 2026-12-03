@@ -2046,9 +2046,8 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 		}
 	}
 	// The lakes above the sea get the same beaches as the sea, with the heights from the level of each lake
-	const lakeshore::Shores lakeShores =
-	    lakeshore::Find({.altitudes = drawn, .slopes = slopes, .temperature = temperature, .beachWidths = beachWidths},
-	                    land.highLakes, settings.thresholds);
+	const lakeshore::Shores lakeShores = lakeshore::Find(
+	    {.altitudes = drawn, .temperature = temperature, .beachWidths = beachWidths}, land.highLakes, settings.thresholds);
 	for (size_t i = 0; i < biomes.values.size(); ++i)
 	{
 		// A shore in a cold zone keeps its cold ground. On the lands of the story, ice covers most shores of a cold zone.

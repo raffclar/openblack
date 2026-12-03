@@ -564,9 +564,10 @@ struct ShelfSettings
 	float seaFloor {1.0f};
 	/// The waves across the map of the noise that divides the coast into beaches, banks and cliffs
 	float sectorFrequency {7.0f};
-	/// The part of the coast that is a beach. The corners of the coast with the highest noise are the beach. On the 8
-	/// lands of the story, 959 of the 10431 corners of the coast have no land 6 m or higher within 50 m.
-	float beachShare {0.0919f};
+	/// The part of the coast that can rise (RisingCoast) that is a beach. The corners of that coast with the highest
+	/// noise are the beach. On the 8 lands of the story, 775 of the 10227 corners of the coast that can rise have no land
+	/// 6 m or higher within 50 m. The other coast is low because it is only shore steps.
+	float beachShare {0.0758f};
 	/// The width of the noise where a bank changes into a beach. The middle of this width is at the noise that gives the
 	/// beach share.
 	float beachBlend {0.1f};
@@ -654,6 +655,15 @@ void EdgeTheSea(Grid<float>& heights, float seaFloor);
 
 /// A mask with 1 for each corner of the water and each corner in the first k_StepRings rings round it
 [[nodiscard]] Grid<uint8_t> StepRings(const Grid<uint8_t>& water);
+
+/// The reach of the coast that can rise, in corners (50 m)
+constexpr int k_RiseReach = 5;
+
+/// A mask with 1 for each corner of the coast that can rise. The coast is the land next to the water along the sides of
+/// the corners. A corner of the coast can rise when a land corner out of the first k_StepRings rings round the water is
+/// k_RiseReach corners or nearer. The other coast is only shore steps, so it stays low. water has 1 for each corner of
+/// the water.
+[[nodiscard]] Grid<uint8_t> RisingCoast(const Grid<uint8_t>& water);
 
 /// A mask with 1 for each corner of thin land. The wide land is each corner out of the first k_StepRings rings round
 /// the water, and the step rings round these corners. The other land is only shore steps. A piece of this other land
