@@ -128,6 +128,14 @@ struct River
 /// a river that it joins.
 [[nodiscard]] std::vector<River> TraceRivers(const Drainage& drainage, const Grid<float>& flow, const RiverSettings& settings);
 
+/// The depth of the bed that CarveRivers cuts at a corner with `flow` corners of water
+[[nodiscard]] float CutDepth(float flow, const RiverSettings& settings);
+
+/// The next corner of the bed of a river: the bed never rises downstream, and stays above the sea where the ground is
+/// above it. `bed` is the bed of the corner higher up, and `original` is the ground of the corner. A deep cut goes the
+/// depth below the ground.
+[[nodiscard]] float NextBed(float bed, float original, float depth, float lowestBed, bool deep);
+
 /// Cuts the bed of each river into the land, deeper for more water, always down from the source, with sloped banks.
 /// Each bank slopes up from the nearest corner of the bed, so that a steep river keeps its fall. A bank does not lower a
 /// corner of another river.

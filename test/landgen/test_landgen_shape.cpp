@@ -869,6 +869,47 @@ TEST(LandgenHydrology, TheBankOfAStreamDoesNotCutTheSourceOfAnotherStream)
 	EXPECT_GT(heights.At(9, 5), heights.At(8, 5));
 }
 
+TEST(LandgenHydrology, AStreamThatJoinsAnotherStreamCutsTheCornerOfTheJoinOnce)
+{
+	// Ground that falls one unit a corner to the west, from altitude 59. The first stream flows west along z = 10. The
+	// second stream flows south along x = 12 and joins the first stream at (12, 10). Each corner has the water of 900
+	// corners, so each cut goes the depth of the settings.
+	auto heights = MakeGrid(20, [](int x, int /*z*/) { return 40.0f + static_cast<float>(x); });
+	hydrology::River first;
+	for (int x = 18; x >= 2; --x)
+	{
+		first.corners.push_back(static_cast<uint32_t>(heights.Index(x, 10)));
+	}
+	hydrology::River second;
+	for (int z = 16; z >= 10; --z)
+	{
+		second.corners.push_back(static_cast<uint32_t>(heights.Index(12, z)));
+	}
+	const Grid<float> flow(20, 900.0f);
+	const hydrology::RiverSettings settings;
+	const auto before = heights;
+	hydrology::CarveRivers(heights, {first, second}, flow, settings);
+	// The corner of the join goes the depth below the ground once, as the other corners of the first stream do
+	EXPECT_FLOAT_EQ(heights.At(12, 10), before.At(12, 10) - settings.depth);
+	// Thus the bed of the first stream does not rise after the join
+	EXPECT_LE(heights.At(11, 10), heights.At(12, 10));
+	EXPECT_FLOAT_EQ(hydrology::CutDepth(900.0f, settings), settings.depth);
+	EXPECT_FLOAT_EQ(hydrology::CutDepth(1.0e6f, settings), settings.maxDepth);
+}
+
+TEST(LandgenHydrology, TheNextBedNeverRisesAndStaysAtTheLowestBedOnTheLand)
+{
+	// A deep cut goes the depth below the ground, and not higher than the bed higher up
+	EXPECT_FLOAT_EQ(hydrology::NextBed(50.0f, 40.0f, 1.5f, 4.0f, true), 38.5f);
+	EXPECT_FLOAT_EQ(hydrology::NextBed(30.0f, 40.0f, 1.5f, 4.0f, true), 30.0f);
+	// On the land, the bed stays at the lowest bed. In the water, the bed goes the depth below the ground.
+	EXPECT_FLOAT_EQ(hydrology::NextBed(10.0f, 5.0f, 2.0f, 4.0f, true), 4.0f);
+	EXPECT_FLOAT_EQ(hydrology::NextBed(10.0f, -2.0f, 2.0f, 4.0f, true), -4.0f);
+	// A cut that is not deep only keeps the bed down from the bed higher up
+	EXPECT_FLOAT_EQ(hydrology::NextBed(50.0f, 40.0f, 1.5f, 4.0f, false), 40.0f);
+	EXPECT_FLOAT_EQ(hydrology::NextBed(30.0f, 40.0f, 1.5f, 4.0f, false), 30.0f);
+}
+
 TEST(LandgenHydrology, TheBanksOfTheMouthOfAStreamDoNotCutTheCoastIntoTheSea)
 {
 	// Land of altitude 40 for x below 11, and the sea floor at altitude -10 from x = 11. The sea also comes into the land

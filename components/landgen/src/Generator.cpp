@@ -2674,39 +2674,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto flow = hydrology::Accumulate(drainage, Grid<float>(side, 1.0f));
 	// The streams start at springs on the hills and on the rivers, as many for the area as the lands of the story have
 	const auto traced = hydrology::TraceRivers(drainage, flow, settings.rivers);
-	const auto streamWater = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
-	const auto landCorners = static_cast<size_t>(std::ranges::count(streamWater.values, uint8_t {0}));
-	// The streams use the ground that the slide and the shore make. The shore makes a flat strip and banks near the
-	// water, and at a stream it lifts no cliff. These stages do not lift the corners of a stream on the land, because the
-	// bed of a stream does not go up. Thus no corner of the ground that the streams use is higher than the ground before
-	// these stages. The last limit of the cliff faces does not change the corners of a stream, so it is not in this view.
-	auto shoreView = heights;
-	terrain::ErodeThermal(shoreView, afterRivers, cliffs.values);
-	const Grid<float> onStream(side, 0.0f);
-	static_cast<void>(terrain::ShoreShelf(shoreView, &onStream, seed, settings.shelf));
-	for (size_t i = 0; i < shoreView.values.size(); ++i)
-	{
-		shoreView.values[i] = std::min(shoreView.values[i], heights.values[i]);
-	}
-	// The streams end in the sea at the height that the sea next to the land has at the end
-	terrain::EdgeTheSea(shoreView, settings.shelf.seaFloor);
-	land.rivers = streams::Choose(traced, drainage.receivers, shoreView, streamWater, landCorners, seed, settings.streams,
-	                              land.heightCurve);
-	hydrology::CarveRivers(heights, land.rivers, flow, settings.rivers);
-	clock.Done("rivers");
-	terrain::ErodeThermal(heights, afterRivers, cliffs.values);
-	Grid<uint8_t> riverCorners(side, 0);
-	for (const auto& river : land.rivers)
-	{
-		for (const auto corner : river.corners)
-		{
-			riverCorners.values[corner] = 1;
-		}
-	}
-	const auto riverDistance = climate::DistanceToWater(riverCorners);
-	// The corners of the streams and the corners next to them. The face limit does not lift them, so that no cone round a
-	// summit lifts a corner of a bank above the bed of its stream.
-	const auto streamBanks = Mask(side, [&riverDistance](size_t i) { return riverDistance.values[i] <= k_StreamBankReach; });
+	const auto landCorners =
+	    static_cast<size_t>(std::ranges::count_if(heights.values, [](float height) { return height > terrain::k_SeaLevel; }));
 	// The sea can also stay in a low hollow that the shore closes off from the open sea. A low bar of the shore opens
 	// again, and the other hollows near a sea cliff become dry. A sea cliff is a cliff that the shore lifts, or a steep
 	// face that it does not lift: a slope of 40 degrees or more. On the lands of the story, a sea cliff is 6 corners or
@@ -2729,50 +2698,125 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		const auto faceDistance = climate::DistanceToWater(faces);
 		return Mask(side, [&](size_t i) { return faceDistance.values[i] <= settings.shelf.cliffBasinReach; });
 	};
-	const Grid<float> beforeShore = heights;
+	// The shore can close the sea at the end of a stream into a low hollow near a sea cliff. Such a hollow becomes dry
+	// land, and a stream that ends there does not stay. When a stream does not stay and the shore made new land of the
+	// water, the pick takes this water as land. Then it picks the streams again on the ground before the streams.
+	const Grid<float> beforeStreams = heights;
+	// The depth of the cut of the bed at each corner. The pick measures the streams on their beds after the cut.
+	Grid<float> cutDepths(side, 0.0f);
+	std::ranges::transform(flow.values, cutDepths.values.begin(),
+	                       [&settings](float water) { return hydrology::CutDepth(water, settings.rivers); });
+	// The water before the streams that the shore of an earlier pick made land
+	Grid<uint8_t> landBefore(side, 0);
+	Grid<uint8_t> riverCorners(side, 0);
+	Grid<float> riverDistance;
+	Grid<uint8_t> streamBanks;
 	Grid<uint8_t> seaCliffs(side, 0);
 	Grid<uint8_t> shoreDunes(side, 0);
-	auto shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, {}, &shoreDunes);
-	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
-	terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
-	auto nearFaces = nearSeaFaces(seaCliffs);
-	// A hollow that becomes dry holds no water, so it has no shore. The shore steps and the flat strip are only along
-	// the water, as on the lands of the story: a low closed hollow there is a bowl with almost no flat ground. Thus the
-	// shore starts again, and this time the hollows that become dry are land.
-	const auto dryWater = terrain::ClosedWaterToDry(heights, nearFaces.values, k_LandFrom);
-	if (std::ranges::any_of(dryWater.values, [](uint8_t corner) { return corner != 0; }))
+	Grid<float> shoreWidths;
+	Grid<uint8_t> nearFaces;
+	Grid<uint8_t> behindSeaCliffs;
+	// The streams use the ground that the slide and the shore make. The shore makes a flat strip and banks near the
+	// water, and at a stream it lifts no cliff. These stages do not lift the corners of a stream on the land, because
+	// the bed of a stream does not go up. Thus no corner of the ground that the streams use is higher than the ground
+	// before these stages. The last limit of the cliff faces does not change the corners of a stream, so it is not in
+	// this view. In the water, the view keeps the steps that the shore makes, because the end of a stream in the
+	// water gets the height of its step.
+	auto shoreView = heights;
+	terrain::ErodeThermal(shoreView, afterRivers, cliffs.values);
+	const Grid<float> onStream(side, 0.0f);
+	static_cast<void>(terrain::ShoreShelf(shoreView, &onStream, seed, settings.shelf));
+	for (size_t i = 0; i < shoreView.values.size(); ++i)
 	{
-		heights = beforeShore;
+		if (heights.values[i] > terrain::k_SeaLevel)
+		{
+			shoreView.values[i] = std::min(shoreView.values[i], heights.values[i]);
+		}
+	}
+	// The streams end in the sea at the height that the sea next to the land has at the end
+	terrain::EdgeTheSea(shoreView, settings.shelf.seaFloor);
+	while (true)
+	{
+		heights = beforeStreams;
+		const auto streamWater = Mask(side, [&heights, &landBefore](size_t i) {
+			return heights.values[i] <= terrain::k_SeaLevel && landBefore.values[i] == 0;
+		});
+		land.rivers = streams::Choose(traced, drainage.receivers, shoreView, streamWater, landCorners, seed, settings.streams,
+		                              land.heightCurve, {.depths = cutDepths.values, .lowestBed = settings.rivers.lowestBed});
+		hydrology::CarveRivers(heights, land.rivers, flow, settings.rivers);
+		terrain::ErodeThermal(heights, afterRivers, cliffs.values);
+		std::ranges::fill(riverCorners.values, uint8_t {0});
+		for (const auto& river : land.rivers)
+		{
+			for (const auto corner : river.corners)
+			{
+				riverCorners.values[corner] = 1;
+			}
+		}
+		riverDistance = climate::DistanceToWater(riverCorners);
+		// The corners of the streams and the corners next to them. The face limit does not lift them, so that no cone
+		// round a summit lifts a corner of a bank above the bed of its stream.
+		streamBanks = Mask(side, [&riverDistance](size_t i) { return riverDistance.values[i] <= k_StreamBankReach; });
+		const Grid<float> beforeShore = heights;
 		std::ranges::fill(seaCliffs.values, uint8_t {0});
 		std::ranges::fill(shoreDunes.values, uint8_t {0});
-		shoreWidths =
-		    terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, dryWater.values, &shoreDunes);
+		shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, {}, &shoreDunes);
 		terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
 		terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
 		nearFaces = nearSeaFaces(seaCliffs);
+		// A hollow that becomes dry holds no water, so it has no shore. The shore steps and the flat strip are only along
+		// the water, as on the lands of the story: a low closed hollow there is a bowl with almost no flat ground. Thus
+		// the shore starts again, and this time the hollows that become dry are land.
+		const auto dryWater = terrain::ClosedWaterToDry(heights, nearFaces.values, k_LandFrom);
+		if (std::ranges::any_of(dryWater.values, [](uint8_t corner) { return corner != 0; }))
+		{
+			heights = beforeShore;
+			std::ranges::fill(seaCliffs.values, uint8_t {0});
+			std::ranges::fill(shoreDunes.values, uint8_t {0});
+			shoreWidths =
+			    terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, dryWater.values, &shoreDunes);
+			terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
+			terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
+			nearFaces = nearSeaFaces(seaCliffs);
+		}
+		// The sea cliffs and the banks of the shore can close the low ground behind them, and the terraces and the
+		// massifs leave hollows on the hills. A land of the story has zero to four basins as large as a lake, so the other
+		// basins fill. The ground behind a sea cliff of a land of the story holds almost no water, so no basin there holds
+		// a lake.
+		const auto seaCliffDistance = climate::DistanceToWater(seaCliffs);
+		behindSeaCliffs = Mask(side, [&](size_t i) { return seaCliffDistance.values[i] <= settings.shelf.cliffBasinReach; });
+		static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor));
+		// A channel that opens closed water can cut a small piece of land off. The lands of the story have one to four
+		// islands, so these pieces also go under the sea.
+		terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
+		terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
+		static_cast<void>(hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings),
+		                                         behindSeaCliffs.values));
+		// The rivers, the slide and the shore can move the coast to the side of a stream. Such a stream ends in the water
+		// there, as the streams of the story do, and does not climb to another stream. Thus its bed does not lower the
+		// ground of that other stream.
+		// The game draws a corner at the sea level when its height rounds to the sea level or lower.
+		const auto drawnWater = Mask(side, [&heights](size_t i) {
+			return std::floor(heights.values[i] + 0.5f) <= static_cast<float>(k_SeaLevelAltitude);
+		});
+		streams::EndAtWater(land.rivers, heights, drawnWater, seed, settings.streams);
+		// The shore can make dry land of the water at the end of a stream. Such a stream does not stay.
+		const auto picked = land.rivers.size();
+		streams::KeepReaching(land.rivers, drawnWater);
+		// The water before the streams that is land after the shore
+		const auto shoreLand =
+		    Mask(side, [&](size_t i) { return beforeStreams.values[i] <= terrain::k_SeaLevel && drawnWater.values[i] == 0; });
+		const bool newLand = std::ranges::any_of(std::views::iota(size_t {0}, shoreLand.values.size()), [&](size_t i) {
+			return shoreLand.values[i] != 0 && landBefore.values[i] == 0;
+		});
+		if (land.rivers.size() == picked || !newLand)
+		{
+			break;
+		}
+		std::ranges::transform(landBefore.values, shoreLand.values, landBefore.values.begin(),
+		                       [](uint8_t done, uint8_t now) { return static_cast<uint8_t>(done | now); });
 	}
-	// The sea cliffs and the banks of the shore can close the low ground behind them, and the terraces and the massifs
-	// leave hollows on the hills. A land of the story has zero to four basins as large as a lake, so the other basins fill.
-	// The ground behind a sea cliff of a land of the story holds almost no water, so no basin there holds a lake.
-	const auto seaCliffDistance = climate::DistanceToWater(seaCliffs);
-	const auto behindSeaCliffs =
-	    Mask(side, [&](size_t i) { return seaCliffDistance.values[i] <= settings.shelf.cliffBasinReach; });
-	static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor));
-	// A channel that opens closed water can cut a small piece of land off. The lands of the story have one to four
-	// islands, so these pieces also go under the sea.
-	terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
-	terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
-	static_cast<void>(
-	    hydrology::LimitBasins(heights, terrain::k_SeaLevel, land.heightCurve, BasinLimitOf(settings), behindSeaCliffs.values));
-	// The rivers, the slide and the shore can move the coast to the side of a stream. Such a stream ends in the water
-	// there, as the streams of the story do, and does not climb to another stream. Thus its bed does not lower the
-	// ground of that other stream.
-	// The game draws a corner at the sea level when its height rounds to the sea level or lower.
-	const auto drawnWater = Mask(
-	    side, [&heights](size_t i) { return std::floor(heights.values[i] + 0.5f) <= static_cast<float>(k_SeaLevelAltitude); });
-	streams::EndAtWater(land.rivers, heights, drawnWater, seed, settings.streams);
-	// The shore can make dry land of the water at the end of a stream. Such a stream does not stay.
-	streams::KeepReaching(land.rivers, drawnWater);
+	clock.Done("rivers");
 	// A channel through a bar of the shore and the end of a stream move the coast after the shore shelf. The ground near
 	// the new water gets the shore steps of the lands of the story.
 	static_cast<void>(terrain::KeepShoreSteps(heights, k_LandFrom));
