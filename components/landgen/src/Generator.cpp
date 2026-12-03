@@ -2938,7 +2938,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 		const std::span<const float> lastHeights =
 		    lastLand.has_value() ? std::span<const float>(madeLands[*lastLand].heights.values) : std::span<const float> {};
-		const auto chosen =
+		const auto pickedRivers =
 		    streams::Choose(*sources, shoreView, streamWater, landCorners, seed, settings.streams, land.heightCurve,
 		                    {.depths = cutDepths.values,
 		                     .lowestBed = settings.rivers.lowestBed,
@@ -2946,8 +2946,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		                     .streamHeights = streamHeights.values,
 		                     .streamCorners = streamCorners.values});
 		std::vector<std::vector<uint32_t>> thisPick;
-		thisPick.reserve(chosen.size());
-		std::ranges::transform(chosen, std::back_inserter(thisPick),
+		thisPick.reserve(pickedRivers.size());
+		std::ranges::transform(pickedRivers, std::back_inserter(thisPick),
 		                       [](const hydrology::River& river) { return river.corners; });
 		const auto made = std::ranges::find(madeLands, thisPick, &MadeLand::pick);
 		// The same streams make the same land, so the land of the last pick is the land of this pick
@@ -2960,7 +2960,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			}
 			else
 			{
-				static_cast<void>(makeLand(chosen));
+				static_cast<void>(makeLand(pickedRivers));
 			}
 			break;
 		}
@@ -2983,7 +2983,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 		else
 		{
-			picked = makeLand(chosen);
+			picked = makeLand(pickedRivers);
 			gridsOfLand = true;
 			lastLand = madeLands.size();
 			madeLands.push_back({.pick = thisPick, .heights = heights, .rivers = land.rivers, .picked = picked});
@@ -3006,7 +3006,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		{
 			if (!gridsOfLand)
 			{
-				static_cast<void>(makeLand(chosen));
+				static_cast<void>(makeLand(pickedRivers));
 			}
 			break;
 		}
