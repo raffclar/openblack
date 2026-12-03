@@ -207,6 +207,9 @@ private:
 	/// keeps the necks of land open.
 	[[nodiscard]] Cut CutAt(float depth, const BaseSettings& settings);
 
+	/// The cut of the outline at a depth of the bays. The shape keeps the cut of each depth that it tried.
+	[[nodiscard]] const Cut& CutOf(float depth, const BaseSettings& settings);
+
 	/// The coast of the outline at a depth of the bays
 	[[nodiscard]] float CoastAt(float depth, const BaseSettings& settings);
 
@@ -215,8 +218,8 @@ private:
 	std::vector<Corner> _corners;
 	/// The random numbers after the mountain ranges, which the hollows use
 	Random _random;
-	/// The depths of the bays that the outline tried, and the coast of each
-	std::vector<std::pair<float, float>> _coasts;
+	/// The depths of the bays that the outline tried, and the cut of each
+	std::vector<std::pair<float, Cut>> _cuts;
 	Grid<uint8_t> _dry;
 	/// The dry corners of the outline before the bays
 	Grid<uint8_t> _uncut;

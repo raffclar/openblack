@@ -12,14 +12,19 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <functional>
 #include <numeric>
+#include <queue>
 #include <ranges>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <landgen/Cliffs.h>
 #include <landgen/HeightCurve.h>
+#include <landgen/HeightQueue.h>
 #include <landgen/Hydrology.h>
 #include <landgen/Noise.h>
 #include <landgen/Random.h>
@@ -1925,5 +1930,211 @@ TEST(LandgenTerrain, TheNoiseCachesOfTheTerracesAndTheRollingGroundGiveTheSameGr
 		terrain::RollGround(cached, 7, roll, &rollNoise);
 		terrain::RollGround(plain, 7, roll);
 		EXPECT_EQ(cached.values, plain.values);
+	}
+}
+
+namespace
+{
+/// A rough grid with flat parts, pits and sea, from the seed
+Grid<float> RoughGrid(int side, uint64_t seed)
+{
+	Random random(seed);
+	Grid<float> grid(side, 0.0f);
+	for (auto& height : grid.values)
+	{
+		// Whole steps make many corners of the same height, as on flat ground
+		height = std::floor(random.NextRange(-4.0f, 40.0f) / 4.0f) * 4.0f;
+	}
+	return grid;
+}
+
+/// The bits of each height, so that a test also sees a change of the sign of a zero
+std::vector<uint32_t> BitsOf(const Grid<float>& grid)
+{
+	std::vector<uint32_t> bits;
+	bits.reserve(grid.values.size());
+	for (const float height : grid.values)
+	{
+		bits.push_back(std::bit_cast<uint32_t>(height));
+	}
+	return bits;
+}
+
+/// The flood that fills the pits, with a queue of the heights of all the corners
+void FillToSpillWithOneQueue(Grid<float>& heights, std::span<const uint8_t> mask, float seaLevel)
+{
+	const int side = heights.side;
+	using Entry = std::pair<float, uint32_t>;
+	std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
+	std::vector<uint8_t> reached(heights.values.size(), 0);
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			const auto index = heights.Index(x, z);
+			if (heights.values[index] <= seaLevel || x == 0 || z == 0 || x == side - 1 || z == side - 1)
+			{
+				reached[index] = 1;
+				open.emplace(heights.values[index], static_cast<uint32_t>(index));
+			}
+		}
+	}
+	while (!open.empty())
+	{
+		const auto [level, index] = open.top();
+		open.pop();
+		for (const auto& neighbour : k_Neighbours)
+		{
+			const int x = heights.XOf(index) + neighbour.dx;
+			const int z = heights.ZOf(index) + neighbour.dz;
+			if (!heights.Contains(x, z) || reached[heights.Index(x, z)] != 0)
+			{
+				continue;
+			}
+			const auto other = heights.Index(x, z);
+			reached[other] = 1;
+			auto& height = heights.values[other];
+			if (mask[other] != 0)
+			{
+				height = std::max(height, level);
+			}
+			open.emplace(std::max(height, level), static_cast<uint32_t>(other));
+		}
+	}
+}
+
+/// The thermal erosion that looks at all the corners in each pass
+void ErodeThermalAllCorners(Grid<float>& heights, const terrain::ThermalSettings& settings, std::span<const uint8_t> fixed)
+{
+	const auto isFixed = [fixed](size_t index) { return !fixed.empty() && fixed[index] != 0; };
+	Grid<float> change(heights.side, 0.0f);
+	for (int pass = 0; pass < settings.passes; ++pass)
+	{
+		std::ranges::fill(change.values, 0.0f);
+		for (int x = 0; x < heights.side; ++x)
+		{
+			for (int z = 0; z < heights.side; ++z)
+			{
+				if (isFixed(heights.Index(x, z)))
+				{
+					continue;
+				}
+				const float height = heights.At(x, z);
+				const float talus = settings.plainTalus +
+				                    ((settings.mountainTalus - settings.plainTalus) * noise::SmoothStep(60.0f, 180.0f, height));
+				for (size_t i = 0; i < 4; ++i)
+				{
+					const int nx = x + k_Neighbours[i].dx;
+					const int nz = z + k_Neighbours[i].dz;
+					if (!heights.Contains(nx, nz) || isFixed(heights.Index(nx, nz)))
+					{
+						continue;
+					}
+					const float difference = height - heights.At(nx, nz);
+					if (difference > talus)
+					{
+						const float move = settings.rate * (difference - talus) * 0.25f;
+						change.At(x, z) -= move;
+						change.At(nx, nz) += move;
+					}
+				}
+			}
+		}
+		for (size_t i = 0; i < heights.values.size(); ++i)
+		{
+			heights.values[i] += change.values[i];
+		}
+	}
+}
+} // namespace
+
+TEST(LandgenTerrain, TheHeightQueueGivesTheLowestHeightAndThenTheLowestIndex)
+{
+	HeightQueue queue;
+	queue.Push(3.0f, 1);
+	queue.Push(-2.0f, 9);
+	queue.Push(0.0f, 7);
+	queue.Push(-0.0f, 4);
+	queue.Push(3.0f, 0);
+	queue.Push(-5.5f, 2);
+	std::vector<uint32_t> order;
+	while (!queue.Empty())
+	{
+		order.push_back(queue.Pop());
+	}
+	// The two zeros are the same height, so the lower index comes first
+	EXPECT_EQ(order, (std::vector<uint32_t> {2, 9, 4, 7, 0, 1}));
+}
+
+TEST(LandgenTerrain, TheRisingQueueGivesTheLevelsInTheirOrder)
+{
+	RisingQueue queue;
+	Random random(5);
+	for (uint32_t i = 0; i < 200; ++i)
+	{
+		queue.Push(random.NextRange(-10.0f, 10.0f), i);
+	}
+	size_t pushed = 200;
+	float last = -100.0f;
+	size_t count = 0;
+	while (!queue.Empty())
+	{
+		const auto entry = queue.Pop();
+		EXPECT_GE(entry.level, last);
+		last = entry.level;
+		++count;
+		// A level that is not below the last level can enter the queue while the queue gives the levels
+		if (count % 3 == 0)
+		{
+			queue.Push(last + random.NextRange(0.0f, 4.0f), static_cast<uint32_t>(pushed));
+			++pushed;
+		}
+	}
+	EXPECT_EQ(count, pushed);
+	EXPECT_GT(pushed, 290);
+}
+
+TEST(LandgenTerrain, TheSpillFloodGivesTheHeightsOfAFloodWithOneQueue)
+{
+	for (uint64_t seed = 1; seed <= 6; ++seed)
+	{
+		const auto rough = RoughGrid(48, seed);
+		Random random(seed + 100);
+		std::vector<uint8_t> mask(rough.values.size());
+		for (auto& corner : mask)
+		{
+			corner = random.NextUnit() < 0.7f ? 1 : 0;
+		}
+		auto fast = rough;
+		auto plain = rough;
+		FillToSpill(fast, mask, 0.0f);
+		FillToSpillWithOneQueue(plain, mask, 0.0f);
+		EXPECT_EQ(BitsOf(fast), BitsOf(plain)) << "seed " << seed;
+		EXPECT_NE(BitsOf(fast), BitsOf(rough)) << "seed " << seed;
+	}
+}
+
+TEST(LandgenTerrain, ThermalErosionGivesTheHeightsOfAPassOverAllTheCorners)
+{
+	const terrain::ThermalSettings settings {.passes = 30, .plainTalus = 3.0f, .mountainTalus = 6.0f, .rate = 0.4f};
+	for (uint64_t seed = 1; seed <= 4; ++seed)
+	{
+		const auto rough = RoughGrid(40, seed);
+		Random random(seed + 200);
+		std::vector<uint8_t> fixed(rough.values.size());
+		for (auto& corner : fixed)
+		{
+			corner = random.NextUnit() < 0.1f ? 1 : 0;
+		}
+		for (const bool withFixed : {false, true})
+		{
+			const std::span<const uint8_t> fixedCorners =
+			    withFixed ? std::span<const uint8_t>(fixed) : std::span<const uint8_t> {};
+			auto fast = rough;
+			auto plain = rough;
+			terrain::ErodeThermal(fast, settings, fixedCorners);
+			ErodeThermalAllCorners(plain, settings, fixedCorners);
+			EXPECT_EQ(BitsOf(fast), BitsOf(plain)) << "seed " << seed << " fixed " << withFixed;
+		}
 	}
 }

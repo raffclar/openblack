@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <functional>
 #include <initializer_list>
@@ -333,10 +334,11 @@ void UpdateMassifs(ShapeCache& cache, std::vector<terrain::Peak> peaks, int side
 	}
 }
 
-/// The shape of the land from an outline: the erosion, the terraces, the massifs, the rolling ground and the lakes
-LandShape MakeShape(ShapeCache& cache, int side, uint64_t seed, const Settings& settings, const terrain::BaseSettings& base)
+/// The shape of the land from the first heights of an outline: the erosion, the terraces, the massifs, the rolling
+/// ground and the lakes
+LandShape MakeShape(ShapeCache& cache, int side, uint64_t seed, const Settings& settings, Grid<float> first)
 {
-	LandShape shape {.heights = cache.base.Heights(base), .cliffs = {}, .basins = {}};
+	LandShape shape {.heights = std::move(first), .cliffs = {}, .basins = {}};
 	auto& heights = shape.heights;
 	terrain::ErodeHydraulic(heights, seed, settings.hydraulic);
 	terrain::ErodeThermal(heights, settings.thermal);
@@ -386,7 +388,16 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	auto base = settings.base;
 	base.outlineCoast = wanted;
 	ShapeCache cache {.base = terrain::BaseShape(side, seed, base), .terraces = {}, .roll = {}, .peaks = {}, .massifs = {}};
-	std::optional<LandShape> best;
+	// The shapes of the tries, each with its first heights. Two outline coasts can give the same cut of the bays, and
+	// thus the same first heights. The same first heights give the same shape, so the generator does not make it again.
+	struct MadeShape
+	{
+		Grid<float> first;
+		LandShape shape;
+	};
+	std::vector<MadeShape> made;
+	const auto sameBits = [](float a, float b) { return std::bit_cast<uint32_t>(a) == std::bit_cast<uint32_t>(b); };
+	std::optional<size_t> best;
 	bool bestWhole = false;
 	float bestMiss = 0.0f;
 	// The nearest tries below and above the wanted length. A shape that is not whole counts as above.
@@ -395,15 +406,25 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	for (int attempt = 0; attempt < k_CoastTries; ++attempt)
 	{
 		const float outline = *base.outlineCoast;
-		auto shape = MakeShape(cache, side, seed, settings, base);
-		const auto& heights = shape.heights;
+		auto first = cache.base.Heights(base);
+		auto known = std::ranges::find_if(made, [&first, &sameBits](const MadeShape& other) {
+			return std::ranges::equal(other.first.values, first.values, sameBits);
+		});
+		if (known == made.end())
+		{
+			auto shape = MakeShape(cache, side, seed, settings, first);
+			made.push_back({.first = std::move(first), .shape = std::move(shape)});
+			known = std::prev(made.end());
+		}
+		const auto current = static_cast<size_t>(std::distance(made.begin(), known));
+		const auto& heights = made[current].shape.heights;
 		const auto dry = Mask(side, [&heights](size_t i) { return heights.values[i] > terrain::k_SeaLevel; });
 		const auto coast = terrain::CoastOf(dry, mainPieces, settings.base.smallestPiece);
 		const bool whole = coast.stray <= settings.base.strayLand;
 		const float miss = std::fabs(coast.kmPerKm2 - wanted);
 		if (!best || (whole && !bestWhole) || (whole == bestWhole && miss < bestMiss))
 		{
-			best = std::move(shape);
+			best = current;
 			bestWhole = whole;
 			bestMiss = miss;
 		}
@@ -445,7 +466,7 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	// missing. The ponds keep out of the cliffs of the terraces and the wet basins. A coast in the tolerance gets no pond.
 	if (bestWhole && bestMiss > wanted * settings.base.coastTolerance)
 	{
-		auto& shape = *best;
+		auto& shape = made[*best].shape;
 		const auto keep = Mask(side, [&shape](size_t i) {
 			return (i < shape.cliffs.values.size() && shape.cliffs.values[i] != 0) ||
 			       (i < shape.basins.wet.values.size() && shape.basins.wet.values[i] != 0);
@@ -453,7 +474,7 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 		static_cast<void>(
 		    terrain::DigPonds(shape.heights, seed, wanted, settings.base.smallestPiece, keep.values, settings.ponds));
 	}
-	return std::move(*best);
+	return std::move(made[*best].shape);
 }
 
 /// The height units that the game draws at each corner, from the heights through the curve
