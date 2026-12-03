@@ -2416,10 +2416,6 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	    // the sea than the towns of the players of the story and the skirmish. Thus the town took dry ground that is 2.8 m
 	    // too high.
 	    Town {.seed = 6, .players = 4, .player = 1},
-	    // Progress row 382: the town took the place that the search of the starts chose, because that place has the room
-	    // for the town and comes first. Another place round the start has the height and the room, but the town does not
-	    // take it. The town is 12.8 m too low.
-	    Town {.seed = 11, .players = 4, .player = 3},
 	};
 	constexpr uint64_t k_LastSeed = 40;
 	constexpr uint32_t k_FirstPlayers = 2;
