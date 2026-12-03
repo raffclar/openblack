@@ -18,6 +18,7 @@
 #include <string>
 
 #include "Common/FrameStats.h"
+#include "Graphics/DrawCounts.h"
 
 #include "../Profiler.h"
 
@@ -57,7 +58,9 @@ public:
 
 	/// After each frame, with how long the frame took, the profiler that timed its stages and how many pipelines the
 	/// renderer made since it started
-	void Frame(FrameTime time, const openblack::Profiler& profiler, uint32_t pipelinesMade);
+	/// draws: the draws that the renderer encoded in the frame, by group and by view, for the line of a slow frame
+	void Frame(FrameTime time, const openblack::Profiler& profiler, uint32_t pipelinesMade,
+	           const openblack::graphics::DrawCounts& draws = {});
 
 	/// The log shows each frame whose work takes this time or more, with its stages
 	static constexpr float k_SpikeMilliseconds = frame_stats::k_SlowMilliseconds;
@@ -82,6 +85,8 @@ private:
 	double _submitTotal {0.0};
 	double _waitRenderTotal {0.0};
 	uint64_t _drawCallTotal {0};
+	/// The draws that the renderer counted itself, to set beside the draws that bgfx reports
+	uint64_t _drawEncodedTotal {0};
 	uint32_t _reports {0};
 	uint64_t _frameNumber {0};
 	int64_t _lastResourceCount {0};

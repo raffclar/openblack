@@ -475,6 +475,7 @@ void Renderer::DrawPass(const DrawSceneDesc& desc) const
 
 void Renderer::DrawPassSky(const DrawSceneDesc& desc, const ScenePass& pass) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Land);
 	auto& profiler = Locator::profiler::value();
 	const auto skyViewId = pass.skyViewId;
 	// The dome of the debug menu's sky pack has more than 8 bits for each channel. Its program adds a dither before the
@@ -529,6 +530,7 @@ void Renderer::DrawPassSky(const DrawSceneDesc& desc, const ScenePass& pass) con
 
 void Renderer::DrawPassWater(const DrawSceneDesc& desc, const ScenePass& pass) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Land);
 	auto& profiler = Locator::profiler::value();
 	const auto skyViewId = pass.skyViewId;
 	const auto* waterShader = _shaderManager->GetShader("Water");
@@ -562,6 +564,7 @@ void Renderer::DrawPassWater(const DrawSceneDesc& desc, const ScenePass& pass) c
 
 void Renderer::DrawPassLand(const DrawSceneDesc& desc, const ScenePass& pass) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Land);
 	auto& profiler = Locator::profiler::value();
 	const auto landViewId = pass.landViewId;
 	const auto cameraOrigin = pass.cameraOrigin;
@@ -852,6 +855,7 @@ void Renderer::DrawPassModels(const DrawSceneDesc& desc, const ScenePass& pass) 
 
 void Renderer::DrawPassPlacedModels(const DrawSceneDesc& desc, auto& draws, temple_room_order::Step step) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Placed);
 	const auto& meshManager = Locator::resources::value().GetMeshes();
 	auto& submitDesc = draws.submitDesc;
 	auto& renderCtx = draws.renderCtx;
@@ -1012,6 +1016,7 @@ void Renderer::CollectDrawnCreatures(DrawnFrame& frame, const DrawSceneDesc& dra
 
 void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pass, auto& draws) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Posed);
 	const auto& meshManager = Locator::resources::value().GetMeshes();
 	const auto translucentViewId = pass.translucentViewId;
 	const auto mirroredViewId = pass.mirroredViewId;
@@ -1291,6 +1296,7 @@ void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pas
 
 void Renderer::DrawPassAnimals(const DrawSceneDesc& desc, auto& draws) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Posed);
 	auto& submitDesc = draws.submitDesc;
 	auto& renderCtx = draws.renderCtx;
 	auto& drawInstances = draws.drawInstances;
@@ -1351,6 +1357,7 @@ void Renderer::DrawPassAnimals(const DrawSceneDesc& desc, auto& draws) const
 
 void Renderer::DrawPassMirroredHeld(const DrawSceneDesc& desc, const ScenePass& pass, auto& draws) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Posed);
 	const auto mirroredViewId = pass.mirroredViewId;
 	auto& submitDesc = draws.submitDesc;
 	auto& renderCtx = draws.renderCtx;
@@ -1397,6 +1404,7 @@ void Renderer::DrawPassMirroredHeld(const DrawSceneDesc& desc, const ScenePass& 
 
 void Renderer::DrawPassPaletteVillagers(const DrawSceneDesc& desc, auto& draws) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Posed);
 	auto& renderCtx = draws.renderCtx;
 	auto& drawInstances = draws.drawInstances;
 	auto& inSegments = draws.inSegments;
@@ -1419,6 +1427,7 @@ void Renderer::DrawPassPaletteVillagers(const DrawSceneDesc& desc, auto& draws) 
 
 void Renderer::DrawPassTranslucent(const DrawSceneDesc& desc, const ScenePass& pass, auto& draws) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Translucent);
 	const auto& meshManager = Locator::resources::value().GetMeshes();
 	const auto translucentViewId = pass.translucentViewId;
 	const auto cameraOrigin = pass.cameraOrigin;
@@ -1453,6 +1462,7 @@ void Renderer::DrawPassTranslucent(const DrawSceneDesc& desc, const ScenePass& p
 	// The things fading out in the distance, each blended by its alpha in its own place in the sort: the
 	// villagers posed from the bone palette, the things posed one by one with them
 	{
+		const DrawGroupScope fadingGroup(_shaderManager->GetMainEncoder(), DrawGroup::Fading);
 		const EntityPose palettePose {.bones = {}, .morphTargets = nullptr, .bonePalette = true};
 		const auto drawFading = [&](entt::id_type meshId, const RenderContext::InstancedDrawDesc& placers, uint32_t instance) {
 			submitDesc.sortDepth = blendDepth(instance);
@@ -1642,6 +1652,7 @@ void Renderer::DrawPassBlendedPlaced(const DrawSceneDesc& desc, auto& draws, tem
 
 void Renderer::DrawPassOtherTempleRooms(const DrawSceneDesc& desc, const ScenePass& pass, auto& draws) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Translucent);
 	// The game draws the other rooms after the whole room that the player is in, and before the hand
 	if (!pass.inTemple)
 	{
@@ -1657,6 +1668,7 @@ void Renderer::DrawPassOtherTempleRooms(const DrawSceneDesc& desc, const ScenePa
 
 void Renderer::DrawPassEffects(const DrawSceneDesc& desc) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Effects);
 	// The main room's pool, the map over it and its markers, ahead of the hand, whose faded wrist they show
 	// through
 	DrawTemplePool(desc);
@@ -1790,6 +1802,7 @@ void Renderer::EndListedTurns() const
 
 void Renderer::DrawPassEffectsAfterParticles(const DrawSceneDesc& desc) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Effects);
 	// The game adds these to its sort after the particles. Thus at an equal distance each comes after the things before it.
 	using effects_after_particles::Step;
 	for (const auto step : effects_after_particles::k_Order)
@@ -2863,6 +2876,7 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 
 void Renderer::DrawPassVegetation(const DrawSceneDesc& desc, const ScenePass& pass) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Vegetation);
 	const auto& meshManager = Locator::resources::value().GetMeshes();
 	auto& profiler = Locator::profiler::value();
 	const bool inTemple = pass.inTemple;
@@ -3126,6 +3140,7 @@ void Renderer::CollectSprites(DrawnFrame& frame, const DrawSceneDesc& drawDesc) 
 
 void Renderer::DrawPassSprites(const DrawSceneDesc& desc, const ScenePass& pass) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Sprites);
 	auto& profiler = Locator::profiler::value();
 	const auto translucentViewId = pass.translucentViewId;
 	const auto cameraOrigin = pass.cameraOrigin;

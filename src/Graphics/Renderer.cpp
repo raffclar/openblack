@@ -1104,6 +1104,16 @@ device_restore::Kept Renderer::GetDeviceRestoreKept() const noexcept
 	};
 }
 
+void Renderer::SetCountDraws(bool value) noexcept
+{
+	_shaderManager->SetCountDraws(value);
+}
+
+DrawCounts Renderer::TakeDrawCounts() noexcept
+{
+	return _shaderManager->TakeDrawCounts();
+}
+
 uint32_t Renderer::GetDrawsOfLastFrame() const noexcept
 {
 	return bgfx::getStats()->numDraw;
