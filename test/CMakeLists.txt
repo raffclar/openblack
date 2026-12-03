@@ -522,6 +522,7 @@ openblack_setup_and_add_test(
   test_temple_map_spells temple/test_temple_map_spells.cpp
 )
 openblack_setup_and_add_test(test_frame_stats test_frame_stats.cpp)
+openblack_setup_and_add_test(test_draw_counts test_draw_counts.cpp)
 if (OPENBLACK_DEVELOPER_TOOLS)
   openblack_setup_and_add_test(test_benchmark test_benchmark.cpp)
   target_link_libraries(test_benchmark PRIVATE lnd)

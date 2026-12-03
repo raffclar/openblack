@@ -1147,7 +1147,7 @@ void Renderer::EncodeInOrder(size_t count, const EncodeDraw& draw) const
 		}
 	};
 	const auto encodeRunOn = [&](size_t run, bgfx::Encoder* encoder) {
-		DrawEncoder to {.encoder = encoder};
+		DrawEncoder to {.encoder = encoder, .group = main.group, .counter = main.counter};
 		encodeRun(run, to);
 	};
 

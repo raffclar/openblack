@@ -1185,6 +1185,8 @@ Game::RunStart Game::StartRun() noexcept
 		{
 			Locator::rendererInterface::value().SetProfile(true);
 		}
+		// The slow frames' lines tell the draws by group and by view
+		Locator::rendererInterface::value().SetCountDraws(true);
 		// The frame statistics log the stages of the frames
 		Locator::profiler::value().SetReader(Profiler::Reader::FrameStats, true);
 	}
@@ -1572,7 +1574,8 @@ bool Game::RunFrame() noexcept
 			                   .workMilliseconds = std::chrono::duration<float, std::milli>(workEnd - workStart).count(),
 			                   .playedTurn = Locator::time::has_value() && turnBefore != Locator::time::value().GetTurn(),
 			                   .turn = Locator::time::value().GetTurn()},
-			                  profiler, Locator::rendererInterface::value().GetPipelinesMade());
+			                  profiler, Locator::rendererInterface::value().GetPipelinesMade(),
+			                  Locator::rendererInterface::value().TakeDrawCounts());
 		}
 		frameStart = frameEnd;
 		// A close of the window ends the game here, at the end of the frame, but not during a script's cut scene

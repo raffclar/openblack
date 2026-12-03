@@ -67,6 +67,8 @@ public:
 	void SetDebug(bool value) noexcept override { _debug = value; }
 	[[nodiscard]] bool GetProfile() const noexcept override { return _profile; }
 	void SetProfile(bool value) noexcept override { _profile = value; }
+	void SetCountDraws(bool /*value*/) noexcept override {}
+	[[nodiscard]] graphics::DrawCounts TakeDrawCounts() noexcept override { return {}; }
 	void DrawMesh(const L3DMesh& /*mesh*/, const L3DMeshSubmitDesc& /*desc*/, uint8_t /*subMeshIndex*/) const noexcept override
 	{
 	}
