@@ -8,6 +8,7 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <compare>
 
 #include <algorithm>
 #include <array>
@@ -2235,48 +2236,98 @@ TEST(LandgenPlayers, TheShareOfTheTemplesComesFromTheLandAfterTheLimitOfTheCliff
 #endif
 }
 
-// The town of each player on the skirmish lands is at most 46.9 m lower and at most 8.0 m higher than its temple. On
-// these full lands, the search keeps the starts with a town that has no rule for each player. Such a town passed no
-// test, so the finished land tries the rules of the town for it. Each start has a place at that height, so each town
-// gets that height from its temple. The full lands take too long in a build with no optimisation, so the test runs only
-// in an optimised build.
-TEST(LandgenPlayers, ATownWithNoRuleInTheSearchGetsTheHeightOfTheTownsFromTheirTemple)
+// The town of each player on the skirmish lands is at most 46.9 m lower and at most 8.0 m higher than its temple. On a
+// land with high mountains, these heights are in the metres of the lands of the story: the altitude before the stretch of
+// the height curve. The test examines the town of each player on each full land of seeds 1-40 for 2-4 players, also the
+// towns that the search of the starts placed with no town rule. The finished land tries the rules of the town in turn, and
+// the first sets include the height from the temple. Only the towns in k_Out are out of the height. For each of them,
+// either each place round the start at that height is too near the town of another player, or the place had the height
+// when the town took it, and the later stages moved the town less than 0.5 m out of the height. The full lands take too
+// long in a build with no optimisation, so the test runs only in an optimised build. Eight lands at a time get their own
+// threads.
+TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromItsTemple)
 {
 #ifndef NDEBUG
 	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
 #else
-	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{1, 2}, {7, 3}}};
-	std::vector<std::string> differences(k_Lands.size());
+	struct Town
+	{
+		uint64_t seed;
+		uint32_t players;
+		size_t player;
+		auto operator<=>(const Town&) const = default;
+	};
+	// The towns out of the height (seed, count of players, player from 1)
+	constexpr std::array k_Out {
+	    // Each place round the start at the height is too near the town of another player
+	    Town {.seed = 29, .players = 2, .player = 2},
+	    Town {.seed = 6, .players = 4, .player = 2},
+	    Town {.seed = 7, .players = 4, .player = 2},
+	    Town {.seed = 8, .players = 4, .player = 3},
+	    Town {.seed = 12, .players = 4, .player = 4},
+	    Town {.seed = 24, .players = 4, .player = 2},
+	    Town {.seed = 38, .players = 4, .player = 4},
+	    // The place had the height when the town took it, and the later stages moved the town 0.2 and 0.3 m out of it
+	    Town {.seed = 5, .players = 4, .player = 4},
+	    Town {.seed = 39, .players = 4, .player = 1},
+	};
+	constexpr uint64_t k_LastSeed = 40;
+	constexpr uint32_t k_FirstPlayers = 2;
+	constexpr size_t k_Lands = k_LastSeed * (players::k_MostPlayers - k_FirstPlayers + 1);
+	constexpr size_t k_Threads = 8;
+	std::vector<std::vector<std::pair<Town, float>>> out(k_Lands);
+	std::atomic<size_t> next {0};
 	{
 		std::vector<std::jthread> threads;
-		for (size_t index = 0; index < k_Lands.size(); ++index)
+		for (size_t thread = 0; thread < k_Threads; ++thread)
 		{
-			threads.emplace_back([&, index] {
-				Settings settings;
-				settings.seed = k_Lands.at(index).first;
-				settings.players.count = k_Lands.at(index).second;
-				const auto land = Generate(settings);
-				const auto metresAt = [&land](float x, float z) {
-					return static_cast<float>(land.heightUnits.At(static_cast<int>(std::lround(x / 10.0f)),
-					                                              static_cast<int>(std::lround(z / 10.0f)))) *
-					       k_MetresPerUnit;
-				};
-				for (size_t player = 0; player <= land.otherPlayers.size(); ++player)
+			threads.emplace_back([&] {
+				for (size_t index = next++; index < k_Lands; index = next++)
 				{
-					const auto& plan = player == 0 ? land.settlement : land.otherPlayers[player - 1];
-					const float rise = metresAt(plan.town.x, plan.town.z) - metresAt(plan.citadelX, plan.citadelZ);
-					if (rise < -settings.settlement.townLowest || rise > settings.settlement.townHighest)
+					Settings settings;
+					settings.seed = 1 + (index % k_LastSeed);
+					settings.players.count = k_FirstPlayers + static_cast<uint32_t>(index / k_LastSeed);
+					const auto land = Generate(settings);
+					// The height of a corner in the metres of the lands of the story
+					const auto storyMetresAt = [&land](float x, float z) {
+						const auto units = land.heightUnits.At(static_cast<int>(std::lround(x / 10.0f)),
+						                                       static_cast<int>(std::lround(z / 10.0f)));
+						return land.heightCurve.AltitudeOf(static_cast<float>(units)) * k_MetresPerUnit;
+					};
+					for (size_t player = 0; player <= land.otherPlayers.size(); ++player)
 					{
-						differences[index] += "player " + std::to_string(player + 1) + ": " + std::to_string(rise) + " m; ";
+						const auto& plan = player == 0 ? land.settlement : land.otherPlayers[player - 1];
+						const float rise =
+						    storyMetresAt(plan.town.x, plan.town.z) - storyMetresAt(plan.citadelX, plan.citadelZ);
+						if (rise < -settings.settlement.townLowest || rise > settings.settlement.townHighest)
+						{
+							out[index].emplace_back(
+							    Town {.seed = settings.seed, .players = settings.players.count, .player = player + 1}, rise);
+						}
 					}
 				}
 			});
 		}
 	}
-	for (size_t index = 0; index < k_Lands.size(); ++index)
+	std::set<Town> expected(k_Out.begin(), k_Out.end());
+	std::string differences;
+	for (const auto& land : out)
 	{
-		EXPECT_EQ(differences[index], "") << "seed " << k_Lands.at(index).first << ", players " << k_Lands.at(index).second;
+		for (const auto& [town, rise] : land)
+		{
+			if (expected.erase(town) == 0)
+			{
+				differences += "seed " + std::to_string(town.seed) + " players " + std::to_string(town.players) + " player " +
+				               std::to_string(town.player) + ": " + std::to_string(rise) + " m; ";
+			}
+		}
 	}
+	for (const auto& town : expected)
+	{
+		differences += "seed " + std::to_string(town.seed) + " players " + std::to_string(town.players) + " player " +
+		               std::to_string(town.player) + " is in the height; ";
+	}
+	EXPECT_EQ(differences, "");
 #endif
 }
 
