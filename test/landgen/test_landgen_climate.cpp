@@ -186,10 +186,14 @@ TEST(LandgenBiomes, EachRuleGivesItsBiome)
 	c.altitude = 8.0f;
 	c.seaDistance = 3.0f;
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Beach);
-	// The dunes of a beach are beach also where they are high and steep
-	c = Temperate();
-	c.slope = 6.0f;
+	// The sand goes up the steep banks near the sea, to the top of the sand
+	c.slope = 30.0f;
+	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Beach);
+	c.altitude = 31.0f;
+	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Beach);
+	c.altitude = 32.0f;
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Grassland);
+	// The dunes of a beach are beach also where they are high and steep
 	c.dune = true;
 	EXPECT_EQ(biomes::Classify(c, thresholds), Biome::Beach);
 	c = Temperate();

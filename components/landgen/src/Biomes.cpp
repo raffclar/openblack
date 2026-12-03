@@ -31,8 +31,7 @@ Biome biomes::Classify(const Conditions& c, const Thresholds& t)
 	{
 		return Biome::NordicWastes;
 	}
-	if ((c.dune || (c.seaDistance <= c.beachWidth && c.altitude < t.beachAltitude && c.slope < t.beachSlope)) &&
-	    c.temperature > t.beachTemperature)
+	if ((c.dune || (c.seaDistance <= c.beachWidth && c.altitude < t.beachAltitude)) && c.temperature > t.beachTemperature)
 	{
 		return Biome::Beach;
 	}
