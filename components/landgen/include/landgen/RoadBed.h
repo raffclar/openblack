@@ -155,6 +155,10 @@ public:
 	/// The land with the bed cut and filled into it, as Grade gives it for the fixed corners of the ground at this call
 	[[nodiscard]] Grid<float> Grade(const Bed& bed);
 
+	/// The next call grades this ground from the start, as a new grader does. The grader keeps the memory of its grids, so
+	/// that the tries of one land do not make them again. The grader keeps the settings that it got first.
+	void Use(const Ground& ground);
+
 private:
 	struct Work;
 	std::unique_ptr<Work> m_Work;
@@ -193,4 +197,31 @@ struct Spill
 /// The dams as Dams gives them, with the spill of the land before the change. A caller that compares more than one
 /// change with the same land thus finds the spill of that land one time only.
 [[nodiscard]] std::vector<size_t> Dams(const Grid<float>& before, const Spill& old, const Grid<float>& after);
+
+/// The dams as Dams gives them, with the water levels of the land after the change, as SpillLevelsOf gives them
+[[nodiscard]] std::vector<size_t> Dams(const Grid<float>& before, const Spill& old, const Grid<float>& after,
+                                       const Grid<float>& now);
+
+/// The water levels of heights that change at a few corners from one call to the next, as the passes that remove the dams
+/// change the graded land. Each call gives the same levels as SpillLevelsOf. A call works only from the corners whose
+/// height changed since the last call.
+class SpillLevels
+{
+public:
+	/// Starts from the heights and their spill, as SpillOf gives it
+	SpillLevels(const Grid<float>& heights, const Spill& spill);
+
+	/// The water levels of the new heights
+	[[nodiscard]] const Grid<float>& Of(const Grid<float>& heights);
+
+private:
+	/// The heights of the last call
+	Grid<float> m_Heights;
+	/// The water levels of the last heights, and for each corner the next corner on a way of the water out to the edge.
+	/// The water level of a corner is the larger of its height and the water level of its next corner.
+	Spill m_Spill;
+	/// The corners whose water level a call finds again
+	std::vector<uint8_t> m_Again;
+	std::vector<uint32_t> m_List;
+};
 } // namespace openblack::landgen::roads

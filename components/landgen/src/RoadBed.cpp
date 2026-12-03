@@ -18,6 +18,7 @@
 #include <initializer_list>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -658,10 +659,10 @@ struct roads::Grader::Work
 	using Three = std::array<Grid<float>, 3>;
 	using Four = std::array<Grid<float>, 4>;
 
-	Ground ground;
+	std::optional<Ground> ground;
 	Settings settings;
-	int side;
-	size_t count;
+	int side {0};
+	size_t count {0};
 	float cutRise;
 	float fillRise;
 	float reachOfBank;
@@ -694,8 +695,13 @@ struct roads::Grader::Work
 	Three changeAgain;
 	// The graded land before the passes that remove the new cliffs
 	Grid<float> graded;
+	// The graded land after the passes that remove the new cliffs, and the corners of the new cliffs in each pass. A corner
+	// is in the list of a pass one time for each changed corner next to it or at it.
+	Grid<float> result;
+	std::vector<std::vector<uint32_t>> cliffLists;
 
 	// The corners that a call works on again
+	Marks gradedChanged;
 	Marks bedChanged;
 	Marks fixedChanged;
 	Marks passStart;
@@ -711,25 +717,42 @@ struct roads::Grader::Work
 	Marks noChange;
 
 	Work(const Ground& landGround, const Settings& gradeSettings)
-	    : ground(landGround)
-	    , settings(gradeSettings)
-	    , side(landGround.metres.side)
-	    , count(landGround.metres.values.size())
+	    : settings(gradeSettings)
 	    , cutRise(gradeSettings.cutSlope * k_MetresPerCorner)
 	    , fillRise(gradeSettings.fillSlope * k_MetresPerCorner)
 	    , reachOfBank(gradeSettings.deepestBank / std::min(cutRise, fillRise))
 	    , steepestFace(gradeSettings.cliffSlope - (2.0f * k_CliffMargin))
 	    , farthest(gradeSettings.farthestChange / k_MetresPerCorner)
-	    , landSlopes(SlopesOf(landGround.metres))
-	    , fixedRate(side, 0.0f)
-	    , ringRate(side, 0.0f)
 	{
+		Use(landGround);
+	}
+
+	/// Makes the grid the size of the land. A grid that has the size keeps its values.
+	template <typename T>
+	void Fit(Grid<T>& grid) const
+	{
+		if (grid.side != side)
+		{
+			grid = Grid<T>(side, T {});
+		}
+	}
+
+	/// The next call grades this ground from the start. The grids keep their memory.
+	void Use(const Ground& landGround)
+	{
+		ground.emplace(landGround);
+		side = landGround.metres.side;
+		count = landGround.metres.values.size();
+		landSlopes = SlopesOf(landGround.metres);
+		Fit(fixedRate);
+		Fit(ringRate);
 		for (size_t i = 0; i < count; ++i)
 		{
 			const float slope = landSlopes.values[i];
 			fixedRate.values[i] = TaperOf(slope, settings.fixedTaper) * k_MetresPerCorner;
 			ringRate.values[i] = TaperOf(slope, settings.ringTaper) * k_MetresPerCorner;
 		}
+		done = false;
 	}
 
 	/// The largest taper at a corner that keeps the new ground less steep than a cliff, where the land is not a cliff
@@ -765,7 +788,7 @@ struct roads::Grader::Work
 	/// also starts where the land between the bed and the bank meets a steep side, such as the foot of a cliff.
 	void StartBank(size_t i, Four& values) const
 	{
-		const float land = ground.metres.values[i];
+		const float land = ground->metres.values[i];
 		float toMetCut = k_Infinity;
 		float toMetFill = k_Infinity;
 		const float toBed = bed[k_ToBed].values[i];
@@ -824,7 +847,7 @@ struct roads::Grader::Work
 	/// meets the land. Where the land is steeper, it becomes less by the taper, or by less where the taper makes a cliff.
 	void Rate(size_t i)
 	{
-		const float land = ground.metres.values[i];
+		const float land = ground->metres.values[i];
 		float slopeOfBank = 0.0f;
 		if (land > highest.values[i])
 		{
@@ -845,7 +868,7 @@ struct roads::Grader::Work
 	void StartChange(size_t i, Three& values) const
 	{
 		const bool onBed = covered.values[i] != 0;
-		const float land = ground.metres.values[i];
+		const float land = ground->metres.values[i];
 		float most = onBed ? std::fabs(bedHeight.values[i] - land) : 0.0f;
 		if (!onBed && fixed.values[i] == 0 && bed[k_ToBed].values[i] <= reachOfBank)
 		{
@@ -881,7 +904,7 @@ struct roads::Grader::Work
 	/// The height of the corner from the bed, the banks and the largest change
 	void Graded(size_t i)
 	{
-		const float land = ground.metres.values[i];
+		const float land = ground->metres.values[i];
 		const auto& passed = changeAgain;
 		const float most = passed[k_Change].values[i];
 		if (fixed.values[i] != 0 || most <= 0.0f)
@@ -908,7 +931,7 @@ struct roads::Grader::Work
 		// The change stops at the farthest change from the bed, with the slope of a cut bank before it
 		largest = std::min(largest, std::max(0.0f, farthest - bed[k_ToBed].values[i]) * cutRise);
 		float height = std::clamp(target, land - largest, land + largest);
-		height = std::max(height, std::min(land, ground.lowest.values[i]));
+		height = std::max(height, std::min(land, ground->lowest.values[i]));
 		graded.values[i] = height;
 	}
 
@@ -916,17 +939,13 @@ struct roads::Grader::Work
 	{
 		bedHeight = newBed.height;
 		covered = newBed.covered;
-		fixed = ground.fixed;
-		const auto make3 = [this]() {
-			return Three {Grid<float>(side, 0.0f), Grid<float>(side, 0.0f), Grid<float>(side, 0.0f)};
-		};
-		bedUp = make3();
-		bankUp = Four {Grid<float>(side, 0.0f), Grid<float>(side, 0.0f), Grid<float>(side, 0.0f), Grid<float>(side, 0.0f)};
-		changeUp = make3();
-		lowest = Grid<float>(side, 0.0f);
-		highest = Grid<float>(side, 0.0f);
-		rate = Grid<float>(side, 0.0f);
-		graded = Grid<float>(side, 0.0f);
+		fixed = ground->fixed;
+		// Each value of these grids gets a new value below
+		for (auto* grid : {&bedUp[0], &bedUp[1], &bedUp[2], &bankUp[0], &bankUp[1], &bankUp[2], &bankUp[3], &changeUp[0],
+		                   &changeUp[1], &changeUp[2], &lowest, &highest, &rate, &graded})
+		{
+			Fit(*grid);
+		}
 
 		for (size_t i = 0; i < count; ++i)
 		{
@@ -962,11 +981,20 @@ struct roads::Grader::Work
 		{
 			Graded(i);
 		}
-		for (auto* list : {&bedChanged, &fixedChanged, &passStart, &passUp, &passDown, &bedPass, &bankPass, &boundsChanged,
-		                   &rateChanged, &changePass, &changeAgainPass, &noChange})
+		for (auto* list : {&gradedChanged, &bedChanged, &fixedChanged, &passStart, &passUp, &passDown, &bedPass, &bankPass,
+		                   &boundsChanged, &rateChanged, &changePass, &changeAgainPass, &noChange})
 		{
-			list->Start(static_cast<size_t>(side));
+			if (list->side != static_cast<size_t>(side))
+			{
+				list->Start(static_cast<size_t>(side));
+			}
+			else
+			{
+				list->Clear();
+			}
 		}
+		Fit(cliffMarks);
+		Fit(oldCount);
 		done = true;
 	}
 
@@ -1029,15 +1057,15 @@ struct roads::Grader::Work
 					bedHeight.values[i] = newBed.height.values[i];
 				}
 			}
-			if (!sameRow(ground.fixed.values, fixed.values))
+			if (!sameRow(ground->fixed.values, fixed.values))
 			{
 				for (size_t i = row * rowCount; i < (row + 1) * rowCount; ++i)
 				{
-					if (ground.fixed.values[i] != fixed.values[i])
+					if (ground->fixed.values[i] != fixed.values[i])
 					{
 						fixedChanged.marks[i] = 1;
 						fixedChanged.AddRow(row);
-						fixed.values[i] = ground.fixed.values[i];
+						fixed.values[i] = ground->fixed.values[i];
 					}
 				}
 			}
@@ -1045,11 +1073,13 @@ struct roads::Grader::Work
 		return bedChanged.rows.first < bedChanged.rows.end || fixedChanged.rows.first < fixedChanged.rows.end;
 	}
 
-	void Again(const Bed& newBed)
+	/// Gives true when the bed or the fixed corners changed since the last call
+	bool Again(const Bed& newBed)
 	{
+		gradedChanged.Clear();
 		if (!FindChanges(newBed))
 		{
-			return;
+			return false;
 		}
 		PassesAgain(
 		    bedUp, bed, bedChanged, noChange, bedPass, [this](size_t i, Three& values) { StartBed(i, values); },
@@ -1108,11 +1138,269 @@ struct roads::Grader::Work
 		passStart.Join({&changeAgainPass, &boundsChanged, &bedPass, &bedChanged, &fixedChanged});
 		for (size_t i = passStart.rows.first * passStart.side; i < passStart.rows.end * passStart.side; ++i)
 		{
-			if (passStart.marks[i] != 0)
+			if (passStart.marks[i] == 0)
 			{
-				Graded(i);
+				continue;
+			}
+			const float before = graded.values[i];
+			Graded(i);
+			if (std::bit_cast<uint32_t>(before) != std::bit_cast<uint32_t>(graded.values[i]))
+			{
+				gradedChanged.marks[i] = 1;
+				gradedChanged.AddRow(i / passStart.side);
 			}
 		}
+		return true;
+	}
+
+	// The passes that remove the new cliffs. The bed and the banks make no new cliff. The change at a new cliff and next
+	// to it becomes half as large in each pass. The first passes change only the banks, so that the bed stays level where
+	// it can. After the last of these passes, each pass puts the land back at each new cliff that stays and next to it. The
+	// land that comes back can make a new cliff next to it, so these passes continue until no new cliff stays.
+	static constexpr int k_CliffPasses = 12;
+	static constexpr int k_BedPasses = 4;
+	static constexpr std::array<Step, 5> k_Cross {{{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+
+	/// A corner where the land changed: only these corners and the corners next to them can become a new cliff
+	[[nodiscard]] bool Changed(size_t i) const { return graded.values[i] != ground->metres.values[i]; }
+
+	/// The test of a new cliff at a corner in a pass
+	[[nodiscard]] bool NewCliff(int x, int z, int pass) const
+	{
+		// The game rounds the heights, so the check keeps a margin on each side of the cliff slope. A corner that was in
+		// the margin can become a cliff when the game rounds its new heights. The passes that put the land back thus also
+		// give such a corner its old slope.
+		const float now = SlopeAt(result, x, z);
+		const float was = landSlopes.At(x, z);
+		const bool inMargin = pass >= k_CliffPasses && was >= settings.cliffSlope - k_CliffMargin;
+		return now >= settings.cliffSlope - k_CliffMargin && was < settings.cliffSlope + k_CliffMargin &&
+		       (now > was || (inMargin && now != was));
+	}
+
+	/// Makes the change less at each new cliff of the list and next to it
+	void LessAtCliffs(std::span<const uint32_t> cliffs, int pass)
+	{
+		for (const auto i : cliffs)
+		{
+			const int cx = result.XOf(i);
+			const int cz = result.ZOf(i);
+			for (const auto& step : k_Cross)
+			{
+				const int x = cx + step.dx;
+				const int z = cz + step.dz;
+				if (!result.Contains(x, z))
+				{
+					continue;
+				}
+				if (pass < k_BedPasses && covered.At(x, z) != 0)
+				{
+					continue;
+				}
+				const float land = ground->metres.At(x, z);
+				auto& height = result.At(x, z);
+				height = pass >= k_CliffPasses ? land : land + ((height - land) / 2.0f);
+			}
+		}
+	}
+
+	/// The changed corners of the graded land
+	[[nodiscard]] std::vector<size_t> ChangedCorners() const
+	{
+		std::vector<size_t> changed;
+		for (size_t i = 0; i < count; ++i)
+		{
+			if (Changed(i))
+			{
+				changed.push_back(i);
+			}
+		}
+		return changed;
+	}
+
+	/// The new cliffs of a pass next to each changed corner and at it
+	[[nodiscard]] std::vector<uint32_t> CliffsOf(std::span<const size_t> changed, int pass) const
+	{
+		std::vector<uint32_t> cliffs;
+		for (const auto i : changed)
+		{
+			const int cx = result.XOf(i);
+			const int cz = result.ZOf(i);
+			for (const auto& step : k_Cross)
+			{
+				const int x = cx + step.dx;
+				const int z = cz + step.dz;
+				if (result.Contains(x, z) && NewCliff(x, z, pass))
+				{
+					cliffs.push_back(static_cast<uint32_t>(result.Index(x, z)));
+				}
+			}
+		}
+		return cliffs;
+	}
+
+	/// All the passes from the graded land. Each pass keeps its list of new cliffs.
+	void CliffPasses()
+	{
+		result = graded;
+		const auto changed = ChangedCorners();
+		cliffLists.clear();
+		for (int pass = 0;; ++pass)
+		{
+			auto cliffs = CliffsOf(changed, pass);
+			if (cliffs.empty())
+			{
+				break;
+			}
+			LessAtCliffs(cliffs, pass);
+			cliffLists.push_back(std::move(cliffs));
+		}
+	}
+
+	// The corners where the land of a pass can be different from the land of the same pass in the last call, and these
+	// corners with the corners next to them
+	static constexpr uint8_t k_Different = 1;
+	static constexpr uint8_t k_Near = 2;
+	Grid<uint8_t> cliffMarks;
+	std::vector<uint32_t> nearList;
+	// The count of each corner in a list of the last call
+	Grid<uint8_t> oldCount;
+
+	/// Adds a corner where the land can be different
+	void AddDifferent(size_t i)
+	{
+		if ((cliffMarks.values[i] & k_Different) != 0)
+		{
+			return;
+		}
+		cliffMarks.values[i] = static_cast<uint8_t>(cliffMarks.values[i] | k_Different);
+		const int cx = result.XOf(i);
+		const int cz = result.ZOf(i);
+		for (const auto& step : k_Cross)
+		{
+			const int x = cx + step.dx;
+			const int z = cz + step.dz;
+			if (!result.Contains(x, z))
+			{
+				continue;
+			}
+			auto& mark = cliffMarks.At(x, z);
+			if ((mark & k_Near) == 0)
+			{
+				mark = static_cast<uint8_t>(mark | k_Near);
+				nearList.push_back(static_cast<uint32_t>(result.Index(x, z)));
+			}
+		}
+	}
+
+	/// The passes again after a change of the graded land or of the bed. The test of a new cliff at a corner gives the
+	/// result of the last call while the corner and the corners next to it have the land of the last call in that pass,
+	/// and the same changed corners next to it. Thus each pass tests again only near the corners where the land can be
+	/// different, and keeps the other new cliffs of the last call. A corner where the new cliffs next to it are different
+	/// can have a different land in the next pass.
+	///
+	/// The passes that put the land back use a different test. When the last call stopped before these passes, it has no
+	/// result for them. A pass of this type then tests all the changed corners again.
+	void CliffPassesAgain()
+	{
+		result = graded;
+		nearList.clear();
+		for (const auto* list : {&gradedChanged, &bedChanged})
+		{
+			for (size_t i = list->rows.first * list->side; i < list->rows.end * list->side; ++i)
+			{
+				if (list->marks[i] != 0)
+				{
+					AddDifferent(i);
+				}
+			}
+		}
+		std::vector<std::vector<uint32_t>> lists;
+		std::vector<uint32_t> differentCliffs;
+		std::optional<std::vector<size_t>> changed;
+		for (int pass = 0;; ++pass)
+		{
+			if (pass >= k_CliffPasses && cliffLists.size() < static_cast<size_t>(k_CliffPasses))
+			{
+				if (!changed.has_value())
+				{
+					changed = ChangedCorners();
+				}
+				auto cliffs = CliffsOf(*changed, pass);
+				if (cliffs.empty())
+				{
+					break;
+				}
+				LessAtCliffs(cliffs, pass);
+				lists.push_back(std::move(cliffs));
+				continue;
+			}
+			const auto passIndex = static_cast<size_t>(pass);
+			const std::span<const uint32_t> old =
+			    passIndex < cliffLists.size() ? std::span<const uint32_t>(cliffLists[passIndex]) : std::span<const uint32_t> {};
+			std::vector<uint32_t> cliffs;
+			for (const auto i : old)
+			{
+				if ((cliffMarks.values[i] & k_Near) == 0)
+				{
+					cliffs.push_back(i);
+				}
+				else
+				{
+					++oldCount.values[i];
+				}
+			}
+			differentCliffs.clear();
+			for (const auto i : nearList)
+			{
+				const int x = result.XOf(i);
+				const int z = result.ZOf(i);
+				// The count of the changed corners next to the corner or at it
+				uint8_t times = 0;
+				for (const auto& step : k_Cross)
+				{
+					if (result.Contains(x + step.dx, z + step.dz) && Changed(result.Index(x + step.dx, z + step.dz)))
+					{
+						++times;
+					}
+				}
+				if (times == 0 || !NewCliff(x, z, pass))
+				{
+					times = 0;
+				}
+				cliffs.insert(cliffs.end(), times, i);
+				if (times != oldCount.values[i])
+				{
+					differentCliffs.push_back(i);
+				}
+			}
+			for (const auto i : old)
+			{
+				oldCount.values[i] = 0;
+			}
+			if (cliffs.empty())
+			{
+				break;
+			}
+			LessAtCliffs(cliffs, pass);
+			for (const auto i : differentCliffs)
+			{
+				const int cx = result.XOf(i);
+				const int cz = result.ZOf(i);
+				for (const auto& step : k_Cross)
+				{
+					if (result.Contains(cx + step.dx, cz + step.dz))
+					{
+						AddDifferent(result.Index(cx + step.dx, cz + step.dz));
+					}
+				}
+			}
+			lists.push_back(std::move(cliffs));
+		}
+		for (const auto i : nearList)
+		{
+			cliffMarks.values[i] = 0;
+		}
+		cliffLists = std::move(lists);
 	}
 };
 
@@ -1132,89 +1420,21 @@ Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& s
 Grid<float> roads::Grader::Grade(const Bed& bed)
 {
 	auto& work = *m_Work;
-	if (work.done)
-	{
-		work.Again(bed);
-	}
-	else
+	if (!work.done)
 	{
 		work.First(bed);
+		work.CliffPasses();
 	}
-	const auto& ground = work.ground;
-	const auto& settings = work.settings;
-	const auto& landSlopes = work.landSlopes;
-	Grid<float> graded = work.graded;
+	else if (work.Again(bed))
+	{
+		work.CliffPassesAgain();
+	}
+	return work.result;
+}
 
-	// The bed and the banks make no new cliff. The change at a new cliff and next to it becomes half as large in each
-	// pass. The first passes change only the banks, so that the bed stays level where it can. After the last of these
-	// passes, each pass puts the land back at each new cliff that stays and next to it. The land that comes back can make a
-	// new cliff next to it, so these passes continue until no new cliff stays.
-	constexpr int k_CliffPasses = 12;
-	constexpr int k_BedPasses = 4;
-	std::vector<size_t> changed;
-	for (size_t i = 0; i < graded.values.size(); ++i)
-	{
-		if (graded.values[i] != ground.metres.values[i])
-		{
-			changed.push_back(i);
-		}
-	}
-	std::vector<size_t> cliffs;
-	for (int pass = 0;; ++pass)
-	{
-		cliffs.clear();
-		for (const auto i : changed)
-		{
-			const int cx = graded.XOf(i);
-			const int cz = graded.ZOf(i);
-			for (const auto& step : std::array<Step, 5> {{{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}})
-			{
-				const int x = cx + step.dx;
-				const int z = cz + step.dz;
-				if (!graded.Contains(x, z))
-				{
-					continue;
-				}
-				// The game rounds the heights, so the check keeps a margin on each side of the cliff slope. A corner that
-				// was in the margin can become a cliff when the game rounds its new heights. The passes that put the land
-				// back thus also give such a corner its old slope.
-				const float now = SlopeAt(graded, x, z);
-				const float was = landSlopes.At(x, z);
-				const bool inMargin = pass >= k_CliffPasses && was >= settings.cliffSlope - k_CliffMargin;
-				if (now >= settings.cliffSlope - k_CliffMargin && was < settings.cliffSlope + k_CliffMargin &&
-				    (now > was || (inMargin && now != was)))
-				{
-					cliffs.push_back(graded.Index(x, z));
-				}
-			}
-		}
-		if (cliffs.empty())
-		{
-			break;
-		}
-		for (const auto i : cliffs)
-		{
-			const int cx = graded.XOf(i);
-			const int cz = graded.ZOf(i);
-			for (const auto& step : std::array<Step, 5> {{{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}})
-			{
-				const int x = cx + step.dx;
-				const int z = cz + step.dz;
-				if (!graded.Contains(x, z))
-				{
-					continue;
-				}
-				if (pass < k_BedPasses && bed.covered.At(x, z) != 0)
-				{
-					continue;
-				}
-				const float land = ground.metres.At(x, z);
-				auto& height = graded.At(x, z);
-				height = pass >= k_CliffPasses ? land : land + ((height - land) / 2.0f);
-			}
-		}
-	}
-	return graded;
+void roads::Grader::Use(const Ground& ground)
+{
+	m_Work->Use(ground);
 }
 
 std::vector<size_t> roads::Dams(const Grid<float>& before, const Grid<float>& after)
@@ -1224,7 +1444,11 @@ std::vector<size_t> roads::Dams(const Grid<float>& before, const Grid<float>& af
 
 std::vector<size_t> roads::Dams(const Grid<float>& before, const Spill& old, const Grid<float>& after)
 {
-	const auto now = SpillLevelsOf(after);
+	return Dams(before, old, after, SpillLevelsOf(after));
+}
+
+std::vector<size_t> roads::Dams(const Grid<float>& before, const Spill& old, const Grid<float>& after, const Grid<float>& now)
+{
 	// A corner of a new basin: it holds water now, and it held none before, or a cut lowered it, or its water is higher
 	// now
 	const auto inNewBasin = [&](size_t i) {
@@ -1301,4 +1525,148 @@ std::vector<size_t> roads::Dams(const Grid<float>& before, const Spill& old, con
 		}
 	}
 	return dams;
+}
+
+roads::SpillLevels::SpillLevels(const Grid<float>& heights, const Spill& spill)
+    : m_Heights(heights)
+    , m_Spill(spill)
+    , m_Again(heights.values.size(), 0)
+{
+}
+
+const Grid<float>& roads::SpillLevels::Of(const Grid<float>& heights)
+{
+	auto& level = m_Spill.level.values;
+	auto& out = m_Spill.out;
+	const int side = heights.side;
+	const auto rowCount = static_cast<size_t>(side);
+	const auto onEdge = [&](size_t i) {
+		const int x = heights.XOf(i);
+		const int z = heights.ZOf(i);
+		return x == 0 || z == 0 || x == side - 1 || z == side - 1;
+	};
+	constexpr std::array<Step, 4> k_AxisSteps {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+	// The corners that are higher now, and the corners that are lower now
+	m_List.clear();
+	std::vector<uint32_t> lower;
+	for (size_t row = 0; row < rowCount; ++row)
+	{
+		const size_t first = row * rowCount;
+		if (std::memcmp(heights.values.data() + first, m_Heights.values.data() + first, rowCount * sizeof(float)) == 0)
+		{
+			continue;
+		}
+		for (size_t i = first; i < first + rowCount; ++i)
+		{
+			if (heights.values[i] > m_Heights.values[i])
+			{
+				m_Again[i] = 1;
+				m_List.push_back(static_cast<uint32_t>(i));
+			}
+			else if (heights.values[i] < m_Heights.values[i])
+			{
+				lower.push_back(static_cast<uint32_t>(i));
+			}
+			m_Heights.values[i] = heights.values[i];
+		}
+	}
+	// The way out of a higher corner can now be higher. Thus each corner whose way out goes through a higher corner finds
+	// its water level again. The way out of each other corner is the same, and it is not higher, so its water level can
+	// only become lower.
+	for (size_t k = 0; k < m_List.size(); ++k)
+	{
+		const size_t here = m_List[k];
+		const int x = heights.XOf(here);
+		const int z = heights.ZOf(here);
+		for (const auto& step : k_AxisSteps)
+		{
+			if (!heights.Contains(x + step.dx, z + step.dz))
+			{
+				continue;
+			}
+			const auto next = heights.Index(x + step.dx, z + step.dz);
+			if (m_Again[next] == 0 && out[next] == static_cast<int32_t>(here))
+			{
+				m_Again[next] = 1;
+				m_List.push_back(static_cast<uint32_t>(next));
+			}
+		}
+	}
+	for (const auto i : m_List)
+	{
+		level[i] = k_Infinity;
+	}
+	// The water level of a corner is never higher than its height and the water level of a corner next to it. A corner
+	// that finds its level again, and a lower corner, starts from the corners next to it.
+	RisingQueue open;
+	const auto start = [&](size_t i) {
+		if (onEdge(i))
+		{
+			if (heights.values[i] < level[i])
+			{
+				level[i] = heights.values[i];
+				out[i] = -1;
+				open.Push(level[i], static_cast<uint32_t>(i));
+			}
+			return;
+		}
+		const int x = heights.XOf(i);
+		const int z = heights.ZOf(i);
+		for (const auto& step : k_AxisSteps)
+		{
+			const auto next = heights.Index(x + step.dx, z + step.dz);
+			const float value = std::max(heights.values[i], level[next]);
+			if (value < level[i])
+			{
+				level[i] = value;
+				out[i] = static_cast<int32_t>(next);
+			}
+		}
+		if (level[i] < k_Infinity)
+		{
+			open.Push(level[i], static_cast<uint32_t>(i));
+		}
+	};
+	for (const auto i : m_List)
+	{
+		start(i);
+	}
+	for (const auto i : lower)
+	{
+		if (m_Again[i] == 0)
+		{
+			start(i);
+		}
+	}
+	// A corner whose water level becomes lower can make the levels of the corners next to it lower
+	while (!open.Empty())
+	{
+		const auto [here, index] = open.Pop();
+		if (here != level[index])
+		{
+			continue;
+		}
+		const int x = heights.XOf(index);
+		const int z = heights.ZOf(index);
+		for (const auto& step : k_AxisSteps)
+		{
+			if (!heights.Contains(x + step.dx, z + step.dz))
+			{
+				continue;
+			}
+			const auto next = heights.Index(x + step.dx, z + step.dz);
+			const float value = std::max(heights.values[next], here);
+			if (value < level[next])
+			{
+				level[next] = value;
+				out[next] = static_cast<int32_t>(index);
+				open.Push(value, static_cast<uint32_t>(next));
+			}
+		}
+	}
+	for (const auto i : m_List)
+	{
+		m_Again[i] = 0;
+	}
+	return m_Spill.level;
 }
