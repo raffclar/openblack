@@ -1620,6 +1620,21 @@ TEST(LandgenPlayers, ALandOutOfTheRangesAlsoSearchesWithTheFlatCirclesOfTheOther
 	EXPECT_EQ(OffOfLand(land, settings.players), 0.0f);
 }
 
+TEST(LandgenPlayers, TheSearchWithTheFlatCirclesAlsoTriesTheStartsThatTheSecondSearchMoved)
+{
+	// On the small land of seed 9 for four players, the second search moves the starts of each fair arrangement of the
+	// search with the flat circles, and each land of the moved starts has a town that is not complete or not joined. The
+	// starts as the search with the flat circles found them give a land inside the ranges.
+	auto settings = SmallSettings(9);
+	settings.players.count = 4;
+	settings.players.nearestRival = 300.0f;
+	settings.players.farthestRival = 700.0f;
+	settings.players.groundRadius = 250.0f;
+	const auto land = Generate(settings);
+	ASSERT_EQ(land.otherStarts.size(), 3u);
+	EXPECT_EQ(OffOfLand(land, settings.players), 0.0f);
+}
+
 TEST(LandgenPlayers, ALandForOnePlayerIsTheLandOfBefore)
 {
 	auto one = SmallSettings(11);
@@ -2381,17 +2396,16 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	constexpr std::array k_Out {
 	    // Each place round the start at the height is too near the town of another player
 	    Town {.seed = 6, .players = 3, .player = 2},
-	    Town {.seed = 9, .players = 3, .player = 2},
+	    Town {.seed = 9, .players = 3, .player = 3},
 	    Town {.seed = 1, .players = 4, .player = 4},
 	    Town {.seed = 12, .players = 4, .player = 3},
+	    Town {.seed = 21, .players = 4, .player = 2},
 	    Town {.seed = 30, .players = 4, .player = 2},
-	    Town {.seed = 31, .players = 4, .player = 3},
 	    Town {.seed = 39, .players = 4, .player = 3},
-	    // Progress row 363: the place had the height when the town took it, but the later stages moved the town 4.2 m
-	    // out of it
+	    // Progress row 368: no place round the start is dry ground at the height. The places at the height are nearer to
+	    // the sea than the towns of the players of the story and the skirmish. Thus the town took dry ground that is out
+	    // of the height: 4.2 m too low on seed 9 and 1.8 m too high on seed 6.
 	    Town {.seed = 9, .players = 4, .player = 1},
-	    // Progress row 368: no place round the start is dry ground at the height, so the town took dry ground that is
-	    // 1.8 m too high
 	    Town {.seed = 6, .players = 4, .player = 1},
 	};
 	constexpr uint64_t k_LastSeed = 40;

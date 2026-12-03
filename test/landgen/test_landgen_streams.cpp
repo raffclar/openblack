@@ -736,3 +736,40 @@ TEST(LandgenStreams, EachLandOfTheMeasureSeedsHasTheStreamsOfTheStory)
 		EXPECT_LE(sourceSea, 236.1f) << "seed " << seed;
 	}
 }
+
+// The pick of the streams on the land of seed 64 takes the same streams as an earlier pick, but not as the last pick.
+// The last pick changed the height of a source of these streams, so the next pick measures them again on their own
+// land. Thus the median slope of the streams on the finished land is in the range of the medians of the lands of the
+// story, from 18.27% to 22.0%. Before this rule, the land kept a source that was 20.2 m lower than the pick measured,
+// and the median was 16.9%. The full land takes too long in a build with no optimisation, so the test runs only in an
+// optimised build.
+TEST(LandgenStreams, APickOfTheStreamsOfAnEarlierPickMeasuresThemAgainOnTheirOwnLand)
+{
+#ifndef NDEBUG
+	GTEST_SKIP() << "The full land takes too long in a build with no optimisation";
+#else
+	const auto land = Generate(openblack::generated_land::SettingsOf({.seed = 64}));
+	std::vector<float> slopes;
+	for (const auto& stream : land.rivers)
+	{
+		float metres = 0.0f;
+		for (size_t i = 1; i < stream.corners.size(); ++i)
+		{
+			const auto from = stream.corners[i - 1];
+			const auto to = stream.corners[i];
+			const bool diagonal = land.heightUnits.XOf(from) != land.heightUnits.XOf(to) &&
+			                      land.heightUnits.ZOf(from) != land.heightUnits.ZOf(to);
+			metres += diagonal ? 14.142f : 10.0f;
+		}
+		const float source = static_cast<float>(land.heightUnits.values[stream.corners.front()]) * 0.67f;
+		const float mouth = static_cast<float>(land.heightUnits.values[stream.corners.back()]) * 0.67f;
+		slopes.push_back(std::fabs(source - mouth) / metres * 100.0f);
+	}
+	ASSERT_FALSE(slopes.empty());
+	std::ranges::sort(slopes);
+	const float median = slopes.size() % 2 == 1 ? slopes[slopes.size() / 2]
+	                                            : (slopes[(slopes.size() / 2) - 1] + slopes[slopes.size() / 2]) / 2.0f;
+	EXPECT_GE(median, 18.27f);
+	EXPECT_LE(median, 22.0f);
+#endif
+}
