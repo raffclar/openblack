@@ -126,6 +126,14 @@ Grid<uint8_t> DrawnSea(const Grid<float>& heights)
 	});
 }
 
+/// The corners that the game draws at the sea level: their height rounds to the sea level or lower
+Grid<uint8_t> DrawnWater(const Grid<float>& heights)
+{
+	return Mask(heights.side, [&heights](size_t i) {
+		return std::floor(heights.values[i] + 0.5f) <= static_cast<float>(k_SeaLevelAltitude);
+	});
+}
+
 /// A mask with 1 for each corner in one of the circles
 Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 {
@@ -393,6 +401,9 @@ LandShape MakeShape(ShapeCache& cache, int side, uint64_t seed, const Settings& 
 	paths::JoinWalkParts(heights, gaps.curve, shapeSea, {}, {}, settings.paths);
 	// The lakes at the sea level join the sea, so their shores are coast too
 	shape.basins = hydrology::FormLakes(heights, hydrology::Drain(heights, terrain::k_SeaLevel), settings.lakes);
+	// The erosion and the lakes at the sea level leave narrow necks of land between wide parts. The lands of the story
+	// have no such neck.
+	static_cast<void>(terrain::WidenNecks(heights));
 	return shape;
 }
 
@@ -516,6 +527,8 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 			shape.heights = beforePonds;
 			const auto dug =
 			    terrain::DigPonds(shape.heights, seed, target, settings.base.smallestPiece, keep.values, settings.ponds);
+			// A pond near the water can leave a neck of land between the pond and the sea
+			static_cast<void>(terrain::WidenNecks(shape.heights));
 			const float slid = coastAfterSlide(shape).kmPerKm2;
 			if (dug.kmPerKm2 < target || std::fabs(slid - wanted) <= wanted * settings.base.coastTolerance)
 			{
@@ -2799,10 +2812,14 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// before these stages. The last limit of the cliff faces does not change the corners of a stream, so it is not in
 	// this view. In the water, the view keeps the steps that the shore makes, because the end of a stream in the
 	// water gets the height of its step.
-	auto shoreView = heights;
-	terrain::ErodeThermal(shoreView, afterRivers, cliffs.values);
+	// The passes of the slide on the ground before the streams. The streams change the ground only near their beds, so
+	// the slide after the cut of the beds uses these passes.
+	const auto slidePasses = terrain::ThermalPassesOf(heights, afterRivers, cliffs.values);
+	auto shoreView = slidePasses.passes.empty() ? heights : slidePasses.passes.back();
 	const Grid<float> onStream(side, 0.0f);
-	static_cast<void>(terrain::ShoreShelf(shoreView, &onStream, seed, settings.shelf));
+	// The noise of the shore is the same for each shore of the land
+	auto shoreNoise = terrain::ShoreNoiseOf(side, seed, settings.shelf);
+	static_cast<void>(terrain::ShoreShelf(shoreView, &onStream, seed, settings.shelf, nullptr, {}, nullptr, &shoreNoise));
 	for (size_t i = 0; i < shoreView.values.size(); ++i)
 	{
 		if (heights.values[i] > terrain::k_SeaLevel)
@@ -2821,37 +2838,29 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// - When a pick takes the same streams as an earlier pick but not the last pick, a later pick can have changed
 	//   the values of their corners. Thus the next pick measures them again on the land of this pick.
 	// - When a pick takes the same streams as two earlier picks, the land keeps them, so that the loop stops.
-	Grid<float> pickedLand;
-	std::vector<hydrology::River> pickedRivers;
 	Grid<float> streamHeights(side, 0.0f);
 	Grid<uint8_t> streamCorners(side, 0);
 	std::vector<std::vector<std::vector<uint32_t>>> earlierPicks;
-	while (true)
+	// The land that the streams of a pick make. The same streams make the same land, so the land of a pick that takes
+	// the same streams as an earlier pick comes from this list.
+	struct MadeLand
 	{
+		std::vector<std::vector<uint32_t>> pick;
+		Grid<float> heights;
+		std::vector<hydrology::River> rivers;
+		size_t picked;
+	};
+	std::vector<MadeLand> madeLands;
+	// The land of the last pick, in madeLands
+	std::optional<size_t> lastLand;
+	// The streams of the pick make the land: the cut, the slide and the shore. The grids of the streams and of the shore
+	// then hold the values of this land. The result is the count of the streams before the streams that do not reach the
+	// water go.
+	const auto makeLand = [&](const std::vector<hydrology::River>& chosen) {
 		heights = beforeStreams;
-		const auto streamWater = Mask(side, [&heights, &landBefore](size_t i) {
-			return heights.values[i] <= terrain::k_SeaLevel && landBefore.values[i] == 0;
-		});
-		land.rivers = streams::Choose(traced, drainage.receivers, shoreView, streamWater, landCorners, seed, settings.streams,
-		                              land.heightCurve,
-		                              {.depths = cutDepths.values,
-		                               .lowestBed = settings.rivers.lowestBed,
-		                               .land = pickedLand.values,
-		                               .streamHeights = streamHeights.values,
-		                               .streamCorners = streamCorners.values});
-		std::vector<std::vector<uint32_t>> thisPick;
-		thisPick.reserve(land.rivers.size());
-		std::ranges::transform(land.rivers, std::back_inserter(thisPick),
-		                       [](const hydrology::River& river) { return river.corners; });
-		// The same streams make the same land, so the land of the last pick is the land of this pick
-		if (!earlierPicks.empty() && earlierPicks.back() == thisPick)
-		{
-			heights = std::move(pickedLand);
-			land.rivers = std::move(pickedRivers);
-			break;
-		}
+		land.rivers = chosen;
 		hydrology::CarveRivers(heights, land.rivers, flow, settings.rivers);
-		terrain::ErodeThermal(heights, afterRivers, cliffs.values);
+		terrain::ErodeThermalNear(heights, slidePasses, afterRivers, cliffs.values);
 		std::ranges::fill(riverCorners.values, uint8_t {0});
 		for (const auto& river : land.rivers)
 		{
@@ -2867,7 +2876,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		const Grid<float> beforeShore = heights;
 		std::ranges::fill(seaCliffs.values, uint8_t {0});
 		std::ranges::fill(shoreDunes.values, uint8_t {0});
-		shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, {}, &shoreDunes);
+		shoreWidths =
+		    terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, {}, &shoreDunes, &shoreNoise);
 		terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
 		terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
 		nearFaces = nearSeaFaces(seaCliffs);
@@ -2880,8 +2890,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			heights = beforeShore;
 			std::ranges::fill(seaCliffs.values, uint8_t {0});
 			std::ranges::fill(shoreDunes.values, uint8_t {0});
-			shoreWidths =
-			    terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, dryWater.values, &shoreDunes);
+			shoreWidths = terrain::ShoreShelf(heights, &riverDistance, seed, settings.shelf, &seaCliffs, dryWater.values,
+			                                  &shoreDunes, &shoreNoise);
 			terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
 			terrain::EdgeTheSea(heights, settings.shelf.seaFloor);
 			nearFaces = nearSeaFaces(seaCliffs);
@@ -2903,14 +2913,83 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		// there, as the streams of the story do, and does not climb to another stream. Thus its bed does not lower the
 		// ground of that other stream.
 		// The game draws a corner at the sea level when its height rounds to the sea level or lower.
-		const auto drawnWater = Mask(side, [&heights](size_t i) {
-			return std::floor(heights.values[i] + 0.5f) <= static_cast<float>(k_SeaLevelAltitude);
-		});
+		const auto drawnWater = DrawnWater(heights);
 		streams::EndAtWater(land.rivers, heights, drawnWater, seed, settings.streams);
 		// The shore can make dry land of the water at the end of a stream. Such a stream does not stay.
 		const auto picked = land.rivers.size();
 		streams::KeepReaching(land.rivers, drawnWater);
+		return picked;
+	};
+	// The grids of the streams and of the shore hold the values of the land of the last pass. They do not when that land
+	// came from madeLands.
+	bool gridsOfLand = true;
+	// The places where the streams start come from the ground and the water before the streams. The water changes only
+	// when the shore of a pick makes land of it.
+	std::optional<streams::Sources> sources;
+	while (true)
+	{
+		const auto streamWater = Mask(side, [&beforeStreams, &landBefore](size_t i) {
+			return beforeStreams.values[i] <= terrain::k_SeaLevel && landBefore.values[i] == 0;
+		});
+		if (!sources.has_value())
+		{
+			sources = streams::FindSources(traced, drainage.receivers, shoreView, streamWater, seed, settings.streams,
+			                               land.heightCurve);
+		}
+		const std::span<const float> lastHeights =
+		    lastLand.has_value() ? std::span<const float>(madeLands[*lastLand].heights.values) : std::span<const float> {};
+		const auto chosen =
+		    streams::Choose(*sources, shoreView, streamWater, landCorners, seed, settings.streams, land.heightCurve,
+		                    {.depths = cutDepths.values,
+		                     .lowestBed = settings.rivers.lowestBed,
+		                     .land = lastHeights,
+		                     .streamHeights = streamHeights.values,
+		                     .streamCorners = streamCorners.values});
+		std::vector<std::vector<uint32_t>> thisPick;
+		thisPick.reserve(chosen.size());
+		std::ranges::transform(chosen, std::back_inserter(thisPick),
+		                       [](const hydrology::River& river) { return river.corners; });
+		const auto made = std::ranges::find(madeLands, thisPick, &MadeLand::pick);
+		// The same streams make the same land, so the land of the last pick is the land of this pick
+		if (!earlierPicks.empty() && earlierPicks.back() == thisPick)
+		{
+			if (gridsOfLand)
+			{
+				heights = made->heights;
+				land.rivers = made->rivers;
+			}
+			else
+			{
+				static_cast<void>(makeLand(chosen));
+			}
+			break;
+		}
+		size_t picked = 0;
+		if (made != madeLands.end())
+		{
+			heights = made->heights;
+			land.rivers = made->rivers;
+			picked = made->picked;
+			std::ranges::fill(riverCorners.values, uint8_t {0});
+			for (const auto& corners : thisPick)
+			{
+				for (const auto corner : corners)
+				{
+					riverCorners.values[corner] = 1;
+				}
+			}
+			gridsOfLand = false;
+			lastLand = static_cast<size_t>(made - madeLands.begin());
+		}
+		else
+		{
+			picked = makeLand(chosen);
+			gridsOfLand = true;
+			lastLand = madeLands.size();
+			madeLands.push_back({.pick = thisPick, .heights = heights, .rivers = land.rivers, .picked = picked});
+		}
 		// The water before the streams that is land after the shore
+		const auto drawnWater = DrawnWater(heights);
 		const auto shoreLand =
 		    Mask(side, [&](size_t i) { return beforeStreams.values[i] <= terrain::k_SeaLevel && drawnWater.values[i] == 0; });
 		const bool newLand = std::ranges::any_of(std::views::iota(size_t {0}, shoreLand.values.size()), [&](size_t i) {
@@ -2921,13 +3000,16 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		{
 			std::ranges::transform(landBefore.values, shoreLand.values, landBefore.values.begin(),
 			                       [](uint8_t done, uint8_t now) { return static_cast<uint8_t>(done | now); });
+			sources.reset();
 		}
 		if (!lost && std::ranges::count(earlierPicks, thisPick) >= 2)
 		{
+			if (!gridsOfLand)
+			{
+				static_cast<void>(makeLand(chosen));
+			}
 			break;
 		}
-		pickedLand = heights;
-		pickedRivers = land.rivers;
 		for (size_t i = 0; i < riverCorners.values.size(); ++i)
 		{
 			if (riverCorners.values[i] != 0)

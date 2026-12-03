@@ -125,6 +125,47 @@ struct BedCut
                                                    uint64_t seed, const Settings& settings, const HeightCurve& curve = {},
                                                    const BedCut& cut = {});
 
+/// The places where a stream can start, and the path of the water down from each place. They come from the ground, the
+/// water and the rivers, and not from the cut. Thus a pick on the same ground and water uses them again.
+struct Sources
+{
+	/// A place where a stream can start, with the most corners of its stream
+	struct Start
+	{
+		uint32_t corner;
+		size_t most;
+	};
+	/// The path of the water from a start down. It stops at its first corner in the water, or after the most corners.
+	struct Path
+	{
+		std::vector<uint32_t> corners;
+		bool reaches;
+	};
+	/// A path through a corner, and the position of the corner in the path
+	struct OnPath
+	{
+		uint32_t path;
+		uint32_t position;
+	};
+	std::vector<Start> starts;
+	std::vector<Path> paths;
+	/// The paths through each corner after their first corner: the entries of corner `i` are from `firstOnCorner[i]` to
+	/// `firstOnCorner[i + 1]` in `onCorner`. A stream that stays finds the paths that join it here.
+	std::vector<uint32_t> firstOnCorner;
+	std::vector<OnPath> onCorner;
+};
+
+/// The sources of the streams of `Choose`, for the same arguments
+[[nodiscard]] Sources FindSources(std::span<const hydrology::River> rivers, std::span<const int32_t> receivers,
+                                  const Grid<float>& heights, const Grid<uint8_t>& water, uint64_t seed,
+                                  const Settings& settings, const HeightCurve& curve = {});
+
+/// The streams of `Choose`, from the sources that FindSources found for the same ground, water and rivers
+[[nodiscard]] std::vector<hydrology::River> Choose(const Sources& sources, const Grid<float>& heights,
+                                                   const Grid<uint8_t>& water, size_t landCorners, uint64_t seed,
+                                                   const Settings& settings, const HeightCurve& curve = {},
+                                                   const BedCut& cut = {});
+
 /// Starts each stream at its highest corner: the corners before it go. A later stage, such as the shore of a lake, can
 /// lower the head of a stream under the ground lower down. A stream keeps two corners or more. Another stream that joins
 /// a corner that a stream gives up keeps the rest of that course to the new source, so that it joins as before.

@@ -1202,6 +1202,44 @@ TEST(LandgenTerrain, ShoreShelfKeepsTheDiagonalCornerOfTheThirdRingOnTheStrip)
 	EXPECT_GT(heights.At(13, 12), 4.5f);
 }
 
+TEST(LandgenTerrain, TheFirstCornerOffTheStripOfABankIsAFullCornerOfRiseAboveTheStrip)
+{
+	// The strip ends 4.5 corners from the water on all the coast. Land at 100 from x = 2, the sea at x = 0 and 1.
+	constexpr std::array k_Strip {
+	    terrain::StripEdge {.distance = 4.5f, .share = 1.0f},
+	    terrain::StripEdge {.distance = 4.5f, .share = 0.0f},
+	};
+	auto settings = OneCoast(false, false);
+	settings.stripEdges = k_Strip;
+	auto heights = MakeGrid(30, [](int x, int /*z*/) { return x < 2 ? (x == 1 ? 2.5f : 0.0f) : 100.0f; });
+	static_cast<void>(terrain::ShoreShelf(heights, nullptr, 1, settings));
+	constexpr int k_Z = 20;
+	// The corner 4 corners from the water is on the strip
+	EXPECT_NEAR(heights.At(5, k_Z), 4.0f, 1e-4f);
+	// The corner 5 corners from the water is half a corner past the edge, but the face rises a full corner there
+	EXPECT_NEAR(heights.At(6, k_Z), 14.0f, 1e-4f);
+	// Farther, the face rises 10 for each corner from the edge
+	EXPECT_NEAR(heights.At(7, k_Z), 19.0f, 1e-4f);
+}
+
+TEST(LandgenTerrain, ShoreShelfMeasuresTheBankByTheExactDistanceToTheWater)
+{
+	// The strip ends at 4 on all the coast. The last edge at 6 sets the reach of the exact distance.
+	constexpr std::array k_Strip {
+	    terrain::StripEdge {.distance = 4.0f, .share = 1.0f},
+	    terrain::StripEdge {.distance = 4.0f, .share = 0.0f},
+	    terrain::StripEdge {.distance = 6.0f, .share = 0.0f},
+	};
+	auto settings = OneCoast(false, false);
+	settings.stripEdges = k_Strip;
+	// The sea fills the square under x = 10 and z = 10, and the land is at 100
+	auto heights = MakeGrid(30, [](int x, int z) { return x < 10 && z < 10 ? 0.0f : 100.0f; });
+	static_cast<void>(terrain::ShoreShelf(heights, nullptr, 1, settings));
+	// The nearest water of (13, 12) is (9, 9), exactly 5 corners away (5.24 on the chamfer), so the bank is one corner of
+	// rise above the strip
+	EXPECT_NEAR(heights.At(13, 12), 14.0f, 1e-4f);
+}
+
 TEST(LandgenTerrain, ShoreShelfKeepsEachCornerOfTheFirstThreeRingsOnTheStrip)
 {
 	// The sea fills the square under x = 11 and z = 11, and one more corner of sea is at (17, 12)
@@ -1262,6 +1300,64 @@ TEST(LandgenTerrain, ThinLandIsASpurOrAnIsletInTheStepRingsButNotANeckBetweenTwo
 			EXPECT_EQ(thin.At(x, z), spur || islet ? 1 : 0) << x << "," << z;
 		}
 	}
+}
+
+TEST(LandgenTerrain, WidenNecksMakesANeckBetweenTwoPiecesOfWideLandAsWideAsTheNarrowestLandOfTheStory)
+{
+	// The blocks are high and the neck is low, so that the new land shows the height of the neck
+	constexpr int k_Side = 50;
+	constexpr float k_Neck = 7.0f;
+	const auto neckAt = [](int x, int z) { return x >= 17 && x <= 29 && z >= 8 && z <= 9; };
+	auto heights = MakeGrid(k_Side, [&neckAt](int x, int z) {
+		if (neckAt(x, z))
+		{
+			return k_Neck;
+		}
+		return ThinLandTestLand(x, z) ? 100.0f : 0.0f;
+	});
+	const auto before = heights;
+	EXPECT_GT(terrain::WidenNecks(heights), size_t {0});
+	Grid<uint8_t> water(k_Side, 0);
+	for (size_t i = 0; i < water.values.size(); ++i)
+	{
+		water.values[i] = heights.values[i] <= terrain::k_SeaLevel ? 1 : 0;
+	}
+	const auto rings = terrain::StepRings(water);
+	for (int x = 17; x <= 29; ++x)
+	{
+		// Each place along the neck has a corner out of the step rings
+		bool core = false;
+		for (int z = 0; z < k_Side; ++z)
+		{
+			core = core || rings.At(x, z) == 0;
+		}
+		EXPECT_TRUE(core) << x;
+	}
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			const float was = before.At(x, z);
+			const float now = heights.At(x, z);
+			// Only water becomes land, at the height of the neck. The land, the spur and the islet do not change.
+			if (was > terrain::k_SeaLevel || z >= 14)
+			{
+				EXPECT_EQ(now, was) << x << "," << z;
+			}
+			else if (now != was)
+			{
+				EXPECT_EQ(now, k_Neck) << x << "," << z;
+			}
+		}
+	}
+	// A land with no neck does not change
+	auto noNeck = before;
+	for (int x = 17; x <= 29; ++x)
+	{
+		noNeck.At(x, 8) = 0.0f;
+		noNeck.At(x, 9) = 0.0f;
+	}
+	EXPECT_EQ(terrain::WidenNecks(noNeck), size_t {0});
 }
 
 TEST(LandgenTerrain, TheCoastCanRiseWhenLandOutOfTheStepRingsIsWithin50Metres)
@@ -2361,6 +2457,94 @@ TEST(LandgenTerrain, ThermalErosionGivesTheHeightsOfAPassOverAllTheCorners)
 			terrain::ErodeThermal(fast, settings, fixedCorners);
 			ErodeThermalAllCorners(plain, settings, fixedCorners);
 			EXPECT_EQ(BitsOf(fast), BitsOf(plain)) << "seed " << seed << " fixed " << withFixed;
+		}
+	}
+}
+
+TEST(LandgenTerrain, TheShoreWithTheNoiseOfTheLandIsTheShoreThatMakesItsOwnNoise)
+{
+	constexpr int k_IslandSide = 64;
+	const terrain::ShelfSettings settings {};
+	for (uint64_t seed = 1; seed <= 4; ++seed)
+	{
+		// An island with rough ground, so that the shore has bays, steep faces and low land
+		const auto rough = RoughGrid(k_IslandSide, seed);
+		Grid<float> island(k_IslandSide, 0.0f);
+		for (int x = 0; x < k_IslandSide; ++x)
+		{
+			for (int z = 0; z < k_IslandSide; ++z)
+			{
+				const float dx = static_cast<float>(x - (k_IslandSide / 2));
+				const float dz = static_cast<float>(z - (k_IslandSide / 2));
+				island.At(x, z) = (60.0f - (2.5f * std::sqrt((dx * dx) + (dz * dz)))) + (0.25f * rough.At(x, z));
+			}
+		}
+		Grid<float> riverDistance(k_IslandSide, 0.0f);
+		for (size_t i = 0; i < riverDistance.values.size(); ++i)
+		{
+			riverDistance.values[i] = static_cast<float>(i % 7);
+		}
+		std::vector<uint8_t> dry(island.values.size(), 0);
+		dry[island.Index(2, 2)] = 1;
+		// The second shore uses the noise that the first shore made, on lower ground with more coast
+		auto noise = terrain::ShoreNoiseOf(k_IslandSide, seed, settings);
+		for (const float lower : {0.0f, 6.0f})
+		{
+			auto own = island;
+			std::ranges::transform(own.values, own.values.begin(), [lower](float height) { return height - lower; });
+			auto shared = own;
+			const auto before = own;
+			Grid<uint8_t> ownCliffs(k_IslandSide, 0);
+			Grid<uint8_t> sharedCliffs(k_IslandSide, 0);
+			Grid<uint8_t> ownDunes(k_IslandSide, 0);
+			Grid<uint8_t> sharedDunes(k_IslandSide, 0);
+			const auto ownWidths = terrain::ShoreShelf(own, &riverDistance, seed, settings, &ownCliffs, dry, &ownDunes);
+			const auto sharedWidths =
+			    terrain::ShoreShelf(shared, &riverDistance, seed, settings, &sharedCliffs, dry, &sharedDunes, &noise);
+			EXPECT_EQ(BitsOf(own), BitsOf(shared)) << "seed " << seed << " lower " << lower;
+			EXPECT_NE(BitsOf(own), BitsOf(before)) << "seed " << seed << " lower " << lower;
+			EXPECT_EQ(BitsOf(ownWidths), BitsOf(sharedWidths)) << "seed " << seed << " lower " << lower;
+			EXPECT_EQ(ownCliffs.values, sharedCliffs.values) << "seed " << seed << " lower " << lower;
+			EXPECT_EQ(ownDunes.values, sharedDunes.values) << "seed " << seed << " lower " << lower;
+		}
+	}
+}
+
+TEST(LandgenTerrain, ThermalErosionNearAnotherLandGivesTheHeightsOfThermalErosion)
+{
+	const terrain::ThermalSettings settings {.passes = 4, .plainTalus = 3.0f, .mountainTalus = 6.0f, .rate = 0.4f};
+	for (uint64_t seed = 1; seed <= 6; ++seed)
+	{
+		for (const bool withFixed : {false, true})
+		{
+			const auto rough = RoughGrid(48, seed);
+			Random random(seed + 200);
+			std::vector<uint8_t> fixedCorners(rough.values.size(), 0);
+			if (withFixed)
+			{
+				for (auto& corner : fixedCorners)
+				{
+					corner = random.NextUnit() < 0.1f ? 1 : 0;
+				}
+			}
+			const auto passes = terrain::ThermalPassesOf(rough, settings, fixedCorners);
+			// The other land: a few corners lower, as the cut of a bed makes them, and one corner at a negative zero
+			auto cut = rough;
+			for (int i = 0; i < 12; ++i)
+			{
+				cut.values[random.NextBelow(static_cast<uint32_t>(cut.values.size()))] -= random.NextRange(1.0f, 12.0f);
+			}
+			cut.values[cut.Index(0, 0)] = -0.0f;
+			auto near = cut;
+			auto plain = cut;
+			terrain::ErodeThermalNear(near, passes, settings, fixedCorners);
+			terrain::ErodeThermal(plain, settings, fixedCorners);
+			EXPECT_EQ(BitsOf(near), BitsOf(plain)) << "seed " << seed << " fixed " << withFixed;
+			EXPECT_NE(BitsOf(near), BitsOf(passes.passes.back())) << "seed " << seed << " fixed " << withFixed;
+			// With no change, the heights are the heights of the last pass
+			auto same = rough;
+			terrain::ErodeThermalNear(same, passes, settings, fixedCorners);
+			EXPECT_EQ(BitsOf(same), BitsOf(passes.passes.back())) << "seed " << seed << " fixed " << withFixed;
 		}
 	}
 }
