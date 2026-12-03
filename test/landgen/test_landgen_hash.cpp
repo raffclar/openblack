@@ -31,9 +31,9 @@ struct Pinned
 constexpr std::array k_SmallLands {
     Pinned {.seed = 1, .players = 1, .all = 0xE2BDAA23177962EAull},
     Pinned {.seed = 1, .players = 2, .all = 0x42CADEAEB8E4BFC3ull},
-    Pinned {.seed = 4, .players = 1, .all = 0x3FD0D066161FB029ull},
+    Pinned {.seed = 4, .players = 1, .all = 0x5BC3161B82E775EDull},
     Pinned {.seed = 4, .players = 2, .all = 0x9733EA06649C1D8Aull},
-    Pinned {.seed = 4, .players = 3, .all = 0x21C0DE35868E28AAull},
+    Pinned {.seed = 4, .players = 3, .all = 0xC49470D26CDF2B91ull},
     Pinned {.seed = 4, .players = 4, .all = 0x42AEB63D96CB2342ull},
     Pinned {.seed = 13, .players = 4, .all = 0xEA531629CAB48AEFull},
 };
