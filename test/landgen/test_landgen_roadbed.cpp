@@ -8,14 +8,17 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include "Common/IntegerSteps.h"
+#include "landgen/Chamfer.h"
 #include "landgen/Generator.h"
 #include "landgen/RoadBed.h"
 
@@ -785,4 +788,122 @@ TEST(LandgenRoadBed, ACutIntoAPitKeepsTheLandWhenALowFillIsOnTheWayOut)
 		after.values[corner] = before.values[corner];
 	}
 	EXPECT_TRUE(roads::Dams(before, after).empty());
+}
+
+namespace
+{
+/// A grid of values from a fixed sequence of numbers, with whole steps so that many corners have the same value
+Grid<float> SteppedGrid(int side, uint32_t seed, float step, int steps)
+{
+	Grid<float> grid(side, 0.0f);
+	uint32_t state = seed;
+	for (auto& value : grid.values)
+	{
+		state = (state * 1664525U) + 1013904223U;
+		value = static_cast<float>((state >> 8U) % static_cast<uint32_t>(steps)) * step;
+	}
+	return grid;
+}
+} // namespace
+
+TEST(LandgenRoadBed, TheChamferPassesGiveTheValuesOfAPassCornerByCorner)
+{
+	// The passes of the grade before, corner by corner with a check of the map edge for each neighbour
+	const auto cornerByCorner = [](int side, auto&& visit) {
+		constexpr float k_Diagonal = 1.41421356f;
+		for (int x = 0; x < side; ++x)
+		{
+			for (int z = 0; z < side; ++z)
+			{
+				visit(x, z, x - 1, z - 1, k_Diagonal);
+				visit(x, z, x - 1, z, 1.0f);
+				visit(x, z, x - 1, z + 1, k_Diagonal);
+				visit(x, z, x, z - 1, 1.0f);
+			}
+		}
+		for (int x = side - 1; x >= 0; --x)
+		{
+			for (int z = side - 1; z >= 0; --z)
+			{
+				visit(x, z, x + 1, z + 1, k_Diagonal);
+				visit(x, z, x + 1, z, 1.0f);
+				visit(x, z, x + 1, z - 1, k_Diagonal);
+				visit(x, z, x, z + 1, 1.0f);
+			}
+		}
+	};
+	for (const int side : {1, 2, 3, 37})
+	{
+		// A change that becomes less by a rate of each corner, and a distance that grows by a rate of each corner
+		const auto rate = SteppedGrid(side, 7U, 0.37f, 9);
+		const auto startChange = SteppedGrid(side, 11U, 1.3f, 5);
+		auto startDistance = SteppedGrid(side, 13U, 1.0f, 4);
+		for (auto& value : startDistance.values)
+		{
+			value = value == 0.0f ? 0.0f : std::numeric_limits<float>::infinity();
+		}
+		auto change = startChange;
+		auto distance = startDistance;
+		const auto relax = [&](size_t here, size_t there, float length) {
+			change.values[here] = std::max(change.values[here], change.values[there] - (rate.values[here] * length));
+			distance.values[here] = std::min(distance.values[here], distance.values[there] + (rate.values[here] * length));
+		};
+		ChamferPasses(side, relax);
+		auto oldChange = startChange;
+		auto oldDistance = startDistance;
+		cornerByCorner(side, [&](int x, int z, int nx, int nz, float length) {
+			if (!rate.Contains(nx, nz))
+			{
+				return;
+			}
+			const auto here = rate.Index(x, z);
+			const auto there = rate.Index(nx, nz);
+			oldChange.values[here] = std::max(oldChange.values[here], oldChange.values[there] - (rate.values[here] * length));
+			oldDistance.values[here] =
+			    std::min(oldDistance.values[here], oldDistance.values[there] + (rate.values[here] * length));
+		});
+		EXPECT_EQ(change.values, oldChange.values) << "side " << side;
+		EXPECT_EQ(distance.values, oldDistance.values) << "side " << side;
+	}
+}
+
+TEST(LandgenRoadBed, TheSlopesOfTheGridAreTheSlopesOfEachCorner)
+{
+	// The slope of one corner, with the corner itself in place of a neighbour that is not on the map
+	const auto slopeAt = [](const Grid<float>& metres, int x, int z) {
+		const int side = metres.side;
+		const auto along = [&](int x0, int z0, int x1, int z1) {
+			const float run = static_cast<float>((x1 - x0) + (z1 - z0)) * k_Corner;
+			return (metres.At(x1, z1) - metres.At(x0, z0)) / run;
+		};
+		const float gx = along(std::max(x - 1, 0), z, std::min(x + 1, side - 1), z);
+		const float gz = along(x, std::max(z - 1, 0), x, std::min(z + 1, side - 1));
+		return std::sqrt((gx * gx) + (gz * gz));
+	};
+	for (const int side : {2, 3, 4, 37})
+	{
+		const auto metres = SteppedGrid(side, 17U, 0.73f, 50);
+		const auto slopes = roads::SlopesOf(metres);
+		for (int x = 0; x < side; ++x)
+		{
+			for (int z = 0; z < side; ++z)
+			{
+				EXPECT_EQ(slopes.At(x, z), slopeAt(metres, x, z)) << "side " << side << " corner " << x << ", " << z;
+			}
+		}
+	}
+}
+
+TEST(LandgenRoadBed, TheSpillLevelsAreTheLevelsOfTheSpill)
+{
+	for (const int side : {1, 2, 3, 37, 64})
+	{
+		for (const uint32_t seed : {3U, 5U, 19U})
+		{
+			// Few different heights, so that the basins have flat floors and the flood reaches many corners of one level
+			const auto heights = SteppedGrid(side, seed, 2.5f, 6);
+			EXPECT_EQ(roads::SpillLevelsOf(heights).values, roads::SpillOf(heights).level.values)
+			    << "side " << side << " seed " << seed;
+		}
+	}
 }
