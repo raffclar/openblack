@@ -1148,6 +1148,7 @@ TEST(LandgenTerrain, TheBeachesTakeTheShareOfTheCoastOfTheLandsOfTheStory)
 {
 	// The noise of 1000 corners of a coast, in a mixed order
 	std::vector<float> coast;
+	coast.reserve(1000);
 	for (int i = 0; i < 1000; ++i)
 	{
 		coast.push_back(static_cast<float>((i * 389) % 1000) / 1000.0f);
