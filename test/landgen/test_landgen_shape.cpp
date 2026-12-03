@@ -1049,8 +1049,7 @@ constexpr std::array k_FourCornerStrip {
 terrain::ShelfSettings OneCoast(bool beach, bool cliff)
 {
 	return {
-	    .beachStart = beach ? -6.0f : 5.0f,
-	    .beachFull = beach ? -5.0f : 6.0f,
+	    .beachShare = beach ? 1.0f : 0.0f,
 	    .cliffStart = cliff ? 6.0f : -5.0f,
 	    .cliffFull = cliff ? 5.0f : -6.0f,
 	    .beachLow = 12.0f,
@@ -1096,6 +1095,29 @@ TEST(LandgenTerrain, ShoreShelfMakesTheShoreStepsAndABank)
 	EXPECT_EQ(widths.At(10, k_Z), 4.0f);
 	// Ground lower than the bank does not change
 	EXPECT_EQ(heights.At(10, 10), 4.0f);
+}
+
+TEST(LandgenTerrain, TheBeachesTakeTheShareOfTheCoastOfTheLandsOfTheStory)
+{
+	// The noise of 1000 corners of a coast, in a mixed order
+	std::vector<float> coast;
+	for (int i = 0; i < 1000; ++i)
+	{
+		coast.push_back(static_cast<float>((i * 389) % 1000) / 1000.0f);
+	}
+	const terrain::ShelfSettings settings;
+	const auto beaches = terrain::FindBeachSectors(coast, settings.beachShare, settings.beachBlend);
+	// On the lands of the story, 9.19% of the coast is a beach: no land 6 m or higher is within 50 m
+	const auto half = std::ranges::count_if(coast, [&beaches](float sector) { return beaches.Weight(sector) >= 0.5f; });
+	EXPECT_NEAR(static_cast<float>(half) / 1000.0f, 0.0919f, 0.001f);
+	// The weight goes from no beach to all beach across the blend
+	EXPECT_EQ(beaches.Weight(beaches.middle - (settings.beachBlend * 0.5f)), 0.0f);
+	EXPECT_EQ(beaches.Weight(beaches.middle + (settings.beachBlend * 0.5f)), 1.0f);
+	EXPECT_LT(beaches.Weight(0.5f), beaches.Weight(0.95f));
+	// A share of 1 makes all the land a beach, and a share of 0 or no coast makes no beach
+	EXPECT_EQ(terrain::FindBeachSectors(coast, 1.0f, settings.beachBlend).Weight(-10.0f), 1.0f);
+	EXPECT_EQ(terrain::FindBeachSectors(coast, 0.0f, settings.beachBlend).Weight(10.0f), 0.0f);
+	EXPECT_EQ(terrain::FindBeachSectors({}, settings.beachShare, settings.beachBlend).Weight(10.0f), 0.0f);
 }
 
 TEST(LandgenTerrain, TheStripEdgeFollowsTheSpreadOfTheLandsOfTheStory)

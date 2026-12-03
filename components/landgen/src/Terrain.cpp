@@ -2081,6 +2081,33 @@ NearestWater FindNearestWater(const Grid<uint8_t>& water, const Grid<float>& cha
 }
 } // namespace
 
+float terrain::BeachSectors::Weight(float sector) const
+{
+	if (std::isinf(middle))
+	{
+		return middle < 0.0f ? 1.0f : 0.0f;
+	}
+	return noise::SmoothStep(middle - (blend * 0.5f), middle + (blend * 0.5f), sector);
+}
+
+terrain::BeachSectors terrain::FindBeachSectors(std::vector<float> coast, float share, float blend)
+{
+	BeachSectors beaches {.middle = std::numeric_limits<float>::infinity(), .blend = blend};
+	if (share >= 1.0f)
+	{
+		beaches.middle = -std::numeric_limits<float>::infinity();
+	}
+	else if (share > 0.0f && !coast.empty())
+	{
+		// The corners of the coast above the middle are the given share of the coast
+		const auto count = static_cast<float>(coast.size());
+		const auto below = std::min(static_cast<size_t>((1.0f - share) * count), coast.size() - 1);
+		std::ranges::nth_element(coast, coast.begin() + static_cast<std::ptrdiff_t>(below));
+		beaches.middle = coast[below];
+	}
+	return beaches;
+}
+
 float terrain::StripEdgeAt(std::span<const StripEdge> edges, float share)
 {
 	if (edges.empty())
@@ -2130,7 +2157,9 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 	const auto nearest = FindNearestWater(sea, distance, farthestEdge);
 	const auto rings = StepRings(sea);
 	Grid<float> edgeWaves(side, 0.0f);
+	Grid<float> sectorWaves(side, 0.0f);
 	std::vector<float> coastWaves;
+	std::vector<float> coastSectors;
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -2148,9 +2177,16 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			{
 				coastWaves.push_back(wave);
 			}
+			const float sector = noise::Fractal(sectorSeed, u * settings.sectorFrequency, v * settings.sectorFrequency, 2);
+			sectorWaves.values[index] = sector;
+			if (distance.values[index] <= 1.0f)
+			{
+				coastSectors.push_back(sector);
+			}
 		}
 	}
 	std::ranges::sort(coastWaves);
+	const auto beaches = FindBeachSectors(std::move(coastSectors), settings.beachShare, settings.beachBlend);
 	const auto shareOf = [&](size_t index) {
 		// With no coast to compare, the strip ends at the middle of the spread
 		float share = 0.5f;
@@ -2175,8 +2211,8 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			}
 			const float u = static_cast<float>(x) / last;
 			const float v = static_cast<float>(z) / last;
-			const float sector = noise::Fractal(sectorSeed, u * settings.sectorFrequency, v * settings.sectorFrequency, 2);
-			const float beach = noise::SmoothStep(settings.beachStart, settings.beachFull, sector);
+			const float sector = sectorWaves.values[index];
+			const float beach = beaches.Weight(sector);
 			const float cliff = 1.0f - noise::SmoothStep(settings.cliffFull, settings.cliffStart, sector);
 			const float bank = ShoreMix(
 			    settings.bankLow, settings.bankHigh,
