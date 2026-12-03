@@ -429,6 +429,7 @@ void Renderer::SetLakeUniforms(const ShaderProgram& lakeShader) const
 
 void Renderer::DrawPassLakes(const DrawSceneDesc& desc) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Land);
 	// Only the view itself has the lakes' water
 	if (desc.viewId != RenderPass::Main || !desc.drawWater || !desc.drawIsland || _warmingUp ||
 	    desc.frame->sea.reflection == nullptr || !_lakesReady)
@@ -487,6 +488,7 @@ void Renderer::DrawPassLakes(const DrawSceneDesc& desc) const
 			{
 				query = bgfx::createOcclusionQuery();
 			}
+			_shaderManager->GetMainEncoder().Count(static_cast<uint16_t>(desc.viewId));
 			bgfx::submit(static_cast<bgfx::ViewId>(desc.viewId), toBgfx(lakeShader->GetRawHandle()), query);
 		}
 		else

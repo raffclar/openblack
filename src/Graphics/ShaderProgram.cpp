@@ -158,6 +158,7 @@ void ShaderProgram::Submit(DrawEncoder& to, uint16_t viewId, uint32_t depth, uin
 		to.stages.Discarded(discardFlags);
 		return;
 	}
+	to.Count(viewId);
 	to.encoder->submit(viewId, toBgfx(_program), depth, discardFlags);
 	to.stages.Discarded(discardFlags);
 }

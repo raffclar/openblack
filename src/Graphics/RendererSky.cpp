@@ -422,6 +422,7 @@ void Renderer::AskGlareSampleDrawn(const Camera& camera, bgfx::OcclusionQueryHan
 	bgfx::setVertexBuffer(0, &buffer);
 	bgfx::setState(BGFX_STATE_DEPTH_TEST_GREATER | BGFX_STATE_MSAA);
 	const auto* program = _shaderManager->GetShader("DebugLine");
+	_shaderManager->GetMainEncoder().Count(static_cast<uint16_t>(TranslucentView(RenderPass::Main)));
 	bgfx::submit(static_cast<bgfx::ViewId>(TranslucentView(RenderPass::Main)), toBgfx(program->GetRawHandle()), query);
 }
 
