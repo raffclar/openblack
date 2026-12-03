@@ -2192,7 +2192,7 @@ TEST(LandgenPlayers, TheShareOfTheTemplesComesFromTheLandAfterTheLimitOfTheCliff
 	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
 #else
 	const StartSettings start;
-	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{23, 2}, {7, 4}}};
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{23, 2}, {1, 4}}};
 	std::vector<std::string> differences(k_Lands.size());
 	{
 		std::vector<std::jthread> threads;
