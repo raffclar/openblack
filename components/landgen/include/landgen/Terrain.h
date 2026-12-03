@@ -359,32 +359,43 @@ struct MassifSettings
 	/// How many massifs the land has, from the lowest to the highest that the seed can pick
 	int countLow {9};
 	int countHigh {13};
-	/// The radius of the main peak of a massif as a part of the side of the map, from the lowest to the highest that the
-	/// seed can pick
-	float radiusLow {0.45f};
-	float radiusHigh {0.5f};
-	/// The altitude of the main summit of a massif, from the lowest to the highest that the seed can pick
+	/// The high ground of each massif is a plateau: the ground in its 50 m line. The first massif of the land is the
+	/// largest plateau. The part of the land in its 50 m line is from the lowest to the highest that the seed can pick.
+	/// On the lands of the story, the largest plateau takes 3.68% to 21.99% of the land.
+	float mainShareLow {0.0368f};
+	float mainShareHigh {0.2199f};
+	/// The same part for each other plateau: the other massifs and the lower peaks. On the lands of the story, the
+	/// other plateaus take 0.31% to 14.43% of the land.
+	float sideShareLow {0.0031f};
+	float sideShareHigh {0.1443f};
+	/// The altitude of the 50 m line, where the high ground of a plateau starts
+	float plateauLine {74.627f};
+	/// The narrowest gap between the 50 m lines of two plateaus, in corners. On the lands of the story it is 20 m.
+	float plateauGap {2.0f};
+	/// The altitude of the summit of the largest plateau, from the lowest to the highest that the seed can pick. The
+	/// summit of each other plateau rises above the 50 m line by the rise of the largest plateau, times the ratio of the
+	/// two radii of the 50 m lines to the power below (as in the profile of a peak). The plateaus of the story give this
+	/// power: a small plateau is steeper than a large plateau.
 	float summitLow {240.0f};
 	float summitHigh {254.0f};
-	/// The power of the profile of a peak: 1 is a straight cone, more is steep at the summit and gentle at the foot
-	float profile {1.244f};
-	/// How many lower peaks stand next to the main peak of a massif, from the lowest to the highest that the seed can pick
+	float risePower {0.649f};
+	/// The power of the profile of a peak: 1 is a straight cone, more is steep at the summit and gentle at the foot, and
+	/// less is gentle at the summit and steep at the foot. On the plateaus of the story, the part of each plateau above
+	/// the 75 m and 100 m lines agrees with a power of 0.8 for the summit of the plateau.
+	float profile {0.8f};
+	/// How many lower peaks stand next to the main peak of a massif, from the lowest to the highest that the seed can pick.
+	/// Each lower peak is a plateau of its own, out of the 50 m line of the main peak.
 	int sidePeaksLow {1};
 	int sidePeaksHigh {2};
-	/// The radius and the summit of a lower peak, as parts of those of the main peak
-	float sideRadius {0.6f};
-	float sideSummit {0.8f};
-	/// The distance of a lower peak from the main peak, from the lowest to the highest part of the main radius
-	float sideDistanceLow {0.35f};
-	float sideDistanceHigh {0.7f};
 	/// The main peak of a massif is at least this many of its radii from the sea
 	float seaClearance {0.3f};
 	/// How many places the seed tries for each massif. The place farthest from the sea takes the massif.
 	int tries {12};
 	/// The spurs: the waves of the spur noise round a peak, and the depth of the gullies between the spurs as a part of
-	/// the height of the peak
+	/// the height of the peak. The plateaus of the lands of the story have no gullies: the walls of a gully would join
+	/// the cliff rings of a plateau into one band.
 	float spurWaves {2.5f};
-	float gullyDepth {0.473f};
+	float gullyDepth {0.0f};
 	/// How much the spurs turn from the summit to the foot, in waves of the spur noise
 	float spurBend {5.0f};
 	/// How much the noise moves the outline of a peak, as a part of its radius, and the waves of that noise across the map
@@ -392,12 +403,14 @@ struct MassifSettings
 	float outlineFrequency {6.0f};
 	/// The cliff bands of the massifs: the rise of a band in altitude units, from the lowest to the highest that the seed
 	/// can pick, the part of the width of a band that its cliff takes, and the part of the rise of the band that the cliff
-	/// takes. The rest of the band is a slope.
+	/// takes. The rest of the band is a slope. The cliff takes all the rise, so that the bench between two cliff rings is
+	/// flat, as the tops of the plateaus of the story.
 	float bandLow {44.184f};
 	float bandHigh {55.541f};
 	float faceWidth {0.1f};
-	float faceRise {0.72f};
-	/// How far the noise moves the cliff bands up or down in altitude units, and the waves of that noise across the map
+	float faceRise {1.0f};
+	/// How far the noise moves the cliff bands up or down in altitude units, and the waves of that noise across the map.
+	/// The noise moves a band by half the bench at most, so that a cliff ring never touches the next ring.
 	float bandNoise {35.0f};
 	float bandFrequency {14.0f};
 	/// Away from the massifs, the edge noise of the terraces lifts the ground by this many altitude units at most
@@ -416,12 +429,13 @@ struct Peak
 	float summit;
 };
 
-/// The peaks of the massifs of the land. The main peak of each massif is on the place farthest from the sea of the
-/// places that the seed tries, away from the other massifs. The lower peaks stand next to it.
+/// The peaks of the massifs of the land. Each peak is a plateau: the size of its 50 m line is a part of the land, and the
+/// 50 m lines of two peaks never touch. The main peak of each massif is on the place farthest from the sea of the places
+/// that the seed tries. The lower peaks stand next to it.
 [[nodiscard]] std::vector<Peak> PlaceMassifs(const Grid<float>& heights, uint64_t seed, const MassifSettings& settings);
 
-/// The height of the massifs at each corner, and 0 away from them. Each peak is a cone that is steep at the summit and
-/// gentle at the foot. Spurs go out from the summit with gullies between them. The height always goes down from a summit
+/// The height of the massifs at each corner, and 0 away from them. Each peak is a cone with the profile of the settings.
+/// Spurs go out from the summit with gullies between them. The height always goes down from a summit
 /// to the foot, so that the water can flow off a massif.
 [[nodiscard]] Grid<float> MassifHeights(int side, std::span<const Peak> peaks, uint64_t seed, const MassifSettings& settings);
 
@@ -528,6 +542,21 @@ constexpr std::array k_BeachFlatEdges {
 /// share of 0 gives the farthest edge, and the distance between two edges is along the line between them.
 [[nodiscard]] float StripEdgeAt(std::span<const StripEdge> edges, float share);
 
+/// The beach sectors of a coast. The noise of the sectors divides the coast into beaches, banks and cliffs.
+struct BeachSectors
+{
+	/// The noise where a corner is half beach. Plus infinity gives no beach, and minus infinity gives all beach.
+	float middle;
+	/// The width of the noise where a bank changes into a beach
+	float blend;
+	/// The beach weight of a corner with the given noise, from 0 (no beach) to 1 (all beach)
+	[[nodiscard]] float Weight(float sector) const;
+};
+
+/// The beach sectors that put the given share of the coast above the middle. coast holds the noise of each corner of
+/// the coast.
+[[nodiscard]] BeachSectors FindBeachSectors(std::vector<float> coast, float share, float blend);
+
 struct ShelfSettings
 {
 	/// The sea next to the land is this high or lower, so that each corner of the sea holds water. At the end, the sea
@@ -535,9 +564,13 @@ struct ShelfSettings
 	float seaFloor {1.0f};
 	/// The waves across the map of the noise that divides the coast into beaches, banks and cliffs
 	float sectorFrequency {7.0f};
-	/// The coast is a beach where the noise is above the start, and all beach above the full value
-	float beachStart {0.17f};
-	float beachFull {0.27f};
+	/// The part of the coast that can rise (RisingCoast) that is a beach. The corners of that coast with the highest
+	/// noise are the beach. On the 8 lands of the story, 775 of the 10227 corners of the coast that can rise have no land
+	/// 6 m or higher within 50 m. The other coast is low because it is only shore steps.
+	float beachShare {0.0758f};
+	/// The width of the noise where a bank changes into a beach. The middle of this width is at the noise that gives the
+	/// beach share.
+	float beachBlend {0.1f};
 	/// The coast is a cliff where the noise is below the start, and all cliff below the full value
 	float cliffStart {0.15f};
 	float cliffFull {-0.05f};
@@ -555,6 +588,11 @@ struct ShelfSettings
 	float bankLow {10.0f};
 	float bankHigh {22.0f};
 	float frequency {9.0f};
+	/// The waves across the map of the noise that puts each part of the coast at its place in the spread of the end of
+	/// the flat strip. Thus the low ground 5 to 6 corners from the sea changes along the coast as on the lands of the
+	/// story. The value is the least-squares fit of the correlation of this low ground 1 to 8 corners apart, on 20 seeds
+	/// against the 8 lands of the story. With the old 9 waves, a low part held for 20 corners or more along the coast.
+	float stripFrequency {44.0f};
 	/// The spread of the end of the flat strip along the coast, as on the lands of the story. The noise of the shore puts
 	/// each part of the coast at its place in the spread. A beach can make the strip wider.
 	std::span<const StripEdge> stripEdges {k_StripEdges};
@@ -580,6 +618,9 @@ struct ShelfSettings
 	/// A piece of land with fewer corners than this, apart from the other land, goes under the sea. The lands of the story
 	/// have one to four islands.
 	int smallestIsland {100};
+	/// The thin land (ThinLand) goes under the sea. Thin land is only shore steps, so its coast is low. On the 8 lands of
+	/// the story, 98% of the coast has land out of the step rings within 50 m.
+	bool sinkThinLand {true};
 };
 
 /// Makes the coast as on the lands of the story: the sea, the shore steps, then a beach, a bank or a cliff. The noise
@@ -614,6 +655,20 @@ void EdgeTheSea(Grid<float>& heights, float seaFloor);
 
 /// A mask with 1 for each corner of the water and each corner in the first k_StepRings rings round it
 [[nodiscard]] Grid<uint8_t> StepRings(const Grid<uint8_t>& water);
+
+/// The reach of the coast that can rise, in corners (50 m)
+constexpr int k_RiseReach = 5;
+
+/// A mask with 1 for each corner of the coast that can rise. The coast is the land next to the water along the sides of
+/// the corners. A corner of the coast can rise when a land corner out of the first k_StepRings rings round the water is
+/// k_RiseReach corners or nearer. The other coast is only shore steps, so it stays low. water has 1 for each corner of
+/// the water.
+[[nodiscard]] Grid<uint8_t> RisingCoast(const Grid<uint8_t>& water);
+
+/// A mask with 1 for each corner of thin land. The wide land is each corner out of the first k_StepRings rings round
+/// the water, and the step rings round these corners. The other land is only shore steps. A piece of this other land
+/// that joins no two pieces of wide land is thin land. water has 1 for each corner of the water.
+[[nodiscard]] Grid<uint8_t> ThinLand(const Grid<uint8_t>& water);
 
 /// Lowers the land in the first k_StepRings rings round the water to the shore steps, as on the lands of the story. The
 /// water is each corner lower than landFrom. A stage after the shore shelf can move the coast, for example a channel

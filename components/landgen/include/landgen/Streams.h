@@ -72,6 +72,23 @@ struct Settings
 /// The distances from the sources of the streams of the story to the nearest water in metres, at the steps of a spread
 [[nodiscard]] std::span<const float, 7> SourceSeaSpread();
 
+/// The cut of the beds of the streams after the pick, as hydrology::CarveRivers cuts them: the depth at each corner and
+/// the lowest bed. With no depths, the pick measures the streams on `heights`.
+///
+/// `land` is the land that the last pick made, after the cut, the slide and the shore of its streams. The distance
+/// from a source to the water goes to the water of this land. `streamCorners` has the corners of the streams of all
+/// the earlier picks, and `streamHeights` has the height of each such corner on the land of the last pick that took
+/// it. The pick measures the source and the bed of these corners at these heights. Thus a stream that an earlier pick
+/// took gets the values that its land gave it.
+struct BedCut
+{
+	std::span<const float> depths;
+	float lowestBed {0.0f};
+	std::span<const float> land;
+	std::span<const float> streamHeights;
+	std::span<const uint8_t> streamCorners;
+};
+
 /// The streams of a land:
 /// - A stream starts at a spring on a hill, or on a river. A stream from a river keeps the end of the river. No stream
 ///   starts higher on the drawn heights than the highest source of the story.
@@ -89,8 +106,11 @@ struct Settings
 ///   the lands of the story does.
 /// - The median of each spread of the land is in the range of the medians of the lands of the story. The middle places
 ///   take streams in that range, the places below the middle take no stream above it, and the places above the middle
-///   take no stream below it. When no stream keeps these ranges, the pick starts again with fewer streams, but not
-///   fewer than the fewest streams for the area.
+///   take no stream below it. The median of two streams is the mean of their values, so the second of two streams
+///   keeps the median when that mean is in the range. When no stream keeps these ranges, the pick starts again with
+///   fewer streams, but not fewer than the fewest streams for the area.
+/// - The pick measures the source and the end of a stream on its bed after the cut (`cut`). A stream that joins a
+///   stream that stays ends on the bed of that stream.
 /// - A stream that stays takes the free place nearest to its own place in each spread, and gives its place to a later
 ///   stream. Thus a stream far from its places does not move the median of the land.
 /// - A stream does not climb on `heights` more than the highest rise of the settings.
@@ -102,7 +122,8 @@ struct Settings
 /// takes them from the drawn heights too.
 [[nodiscard]] std::vector<hydrology::River> Choose(std::span<const hydrology::River> rivers, std::span<const int32_t> receivers,
                                                    const Grid<float>& heights, const Grid<uint8_t>& water, size_t landCorners,
-                                                   uint64_t seed, const Settings& settings, const HeightCurve& curve = {});
+                                                   uint64_t seed, const Settings& settings, const HeightCurve& curve = {},
+                                                   const BedCut& cut = {});
 
 /// Starts each stream at its highest corner: the corners before it go. A later stage, such as the shore of a lake, can
 /// lower the head of a stream under the ground lower down. A stream keeps two corners or more. Another stream that joins

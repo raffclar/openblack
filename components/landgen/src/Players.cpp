@@ -330,6 +330,83 @@ StartGround players::GroundAt(const Grid<float>& heights, const Grid<float>& ris
 
 namespace
 {
+/// A flat circle of the finished land: the start area or the town of a player
+struct FlatCircle
+{
+	Start middle;
+	float radius;
+};
+
+/// The ground of the start at `place` when the flat circles also are flat ground. The finished land makes the start
+/// area and the town of each player flat, so the ground of a start can hold a part of the flat circle of another start
+/// or of a town. `ground` is the ground that GroundAt gives with its own flat circle of `flatRadius` corners. A corner
+/// in a flat circle is flat land, and no lake covers it.
+[[nodiscard]] StartGround WithFlatCircles(const Grid<float>& heights, const Grid<float>& rises, Start place, StartGround ground,
+                                          std::span<const FlatCircle> circles, const Settings& settings,
+                                          const Grid<uint8_t>* lakes, float flatRadius)
+{
+	const float reach = settings.groundRadius / k_MetresPerCorner;
+	const int whole = static_cast<int>(reach);
+	const int step = std::max(settings.countStep, 1);
+	const auto cx = static_cast<int>(place.x);
+	const auto cz = static_cast<int>(place.z);
+	const auto cell = static_cast<float>(step * step);
+	// The corners that GroundAt counts are on the steps from the middle. Only the steps in the box round the circles
+	// can change.
+	int lowX = whole;
+	int highX = -whole;
+	int lowZ = whole;
+	int highZ = -whole;
+	for (const auto& circle : circles)
+	{
+		const float dx = circle.middle.x - static_cast<float>(cx);
+		const float dz = circle.middle.z - static_cast<float>(cz);
+		lowX = std::min(lowX, static_cast<int>(std::floor(dx - circle.radius)));
+		highX = std::max(highX, static_cast<int>(std::ceil(dx + circle.radius)));
+		lowZ = std::min(lowZ, static_cast<int>(std::floor(dz - circle.radius)));
+		highZ = std::max(highZ, static_cast<int>(std::ceil(dz + circle.radius)));
+	}
+	const auto firstStep = [step, whole](int low) {
+		const int clamped = std::max(low, -whole);
+		// The first step at or after the low edge, on the steps from -whole
+		return -whole + (((clamped + whole + step - 1) / step) * step);
+	};
+	for (int dx = firstStep(lowX); dx <= std::min(highX, whole); dx += step)
+	{
+		for (int dz = firstStep(lowZ); dz <= std::min(highZ, whole); dz += step)
+		{
+			const int px = cx + dx;
+			const int pz = cz + dz;
+			const auto square = static_cast<float>((dx * dx) + (dz * dz));
+			if (square <= flatRadius * flatRadius || square > reach * reach || !heights.Contains(px, pz) ||
+			    std::floor(heights.At(px, pz) + 0.5f) <= k_WaterAltitude)
+			{
+				continue;
+			}
+			const bool inCircle = std::ranges::any_of(circles, [px, pz](const FlatCircle& circle) {
+				const float x = static_cast<float>(px) - circle.middle.x;
+				const float z = static_cast<float>(pz) - circle.middle.z;
+				return (x * x) + (z * z) <= circle.radius * circle.radius;
+			});
+			if (!inCircle)
+			{
+				continue;
+			}
+			// GroundAt did not count a corner under a lake. A flat circle keeps the lakes off.
+			if (lakes != nullptr && lakes->At(px, pz) != 0)
+			{
+				ground.land += cell;
+				ground.flat += cell;
+			}
+			else if (rises.At(px, pz) >= settings.flatRise)
+			{
+				ground.flat += cell;
+			}
+		}
+	}
+	return ground;
+}
+
 /// The places that meet the rules of a start, as for the start of player one, on any part of the land
 std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& seaDistance, const Grid<float>& riverDistance,
                                 const Grid<float>& rises, const Ground& ground, const Settings& settings)
@@ -551,6 +628,8 @@ struct Partial
 {
 	std::array<Start, k_MostPlayers> starts;
 	std::array<Start, k_MostPlayers> towns;
+	/// The ground of each start as GroundAt gives it, without the flat circles of the other starts and the towns
+	std::array<StartGround, k_MostPlayers> grounds {};
 	uint32_t count;
 	/// The place of player one in the list of the places of player one
 	size_t first;
@@ -593,6 +672,37 @@ struct Partial
 		return a.margin > b.margin;
 	}
 	return a.cost < b.cost;
+}
+
+/// The span of the ground of the starts of an arrangement. When the ground has a flat radius for the towns, the ground
+/// of each start also counts the flat circles of the other starts and of all the towns.
+[[nodiscard]] GroundSpan SpanOf(const Partial& partial, const Grid<float>& heights, const Grid<float>& rises,
+                                const Ground& ground, const Settings& settings)
+{
+	const std::span<const StartGround> grounds(partial.grounds.data(), partial.count);
+	if (ground.townFlatRadius <= 0.0f)
+	{
+		return SpanOf(grounds);
+	}
+	std::vector<FlatCircle> circles;
+	circles.reserve(static_cast<size_t>(partial.count) * 2);
+	std::optional<GroundSpan> span;
+	for (uint32_t i = 0; i < partial.count; ++i)
+	{
+		circles.clear();
+		for (uint32_t j = 0; j < partial.count; ++j)
+		{
+			if (j != i)
+			{
+				circles.push_back({.middle = partial.starts[j], .radius = ground.flatRadius});
+			}
+			circles.push_back({.middle = partial.towns[j], .radius = ground.townFlatRadius});
+		}
+		const auto withCircles =
+		    WithFlatCircles(heights, rises, partial.starts[i], grounds[i], circles, settings, ground.lakes, ground.flatRadius);
+		span = span.has_value() ? span->With(withCircles) : GroundSpan::Of(withCircles);
+	}
+	return span.value_or(SpanOf(grounds));
 }
 
 /// Sets the distance to the ranges and the margin that the order of the arrangements uses
@@ -688,6 +798,7 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 		                 .offPart = 0,
 		                 .fitting = 0};
 		partial.starts[0] = firsts[i];
+		partial.grounds[0] = references.back().ground;
 		// When no place of the town of player one passes the test of the ground and is on the part of its start, the
 		// town takes the first place on that part. When no place is on that part, the town takes its first place, and
 		// the town is off the part.
@@ -766,6 +877,7 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 				child.inReach = parent.inReach && closest <= farthest;
 				child.cost = parent.cost + cost(candidate, reference);
 				child.starts[player] = candidate.place;
+				child.grounds[player] = candidate.ground;
 				child.towns[player] = town;
 				child.count = player + 1;
 				child.line = false;
@@ -782,6 +894,10 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 						real.line = true;
 						lineChild = real;
 					}
+				}
+				if (complete)
+				{
+					child.span = SpanOf(child, heights, rises, ground, settings);
 				}
 				Rate(child, settings, complete);
 				kept.Offer(child);
@@ -844,6 +960,7 @@ std::vector<Partial> CompleteArrangements(const Grid<float>& heights, const Grid
 		if (player == count)
 		{
 			Partial whole = parent;
+			whole.span = SpanOf(whole, heights, rises, ground, settings);
 			Rate(whole, settings, true);
 			if (IsComplete(whole, count))
 			{
@@ -873,6 +990,8 @@ std::vector<Partial> CompleteArrangements(const Grid<float>& heights, const Grid
 				continue;
 			}
 			Partial child = parent;
+			// The test of a branch uses the ground of each start without the flat circles. Only a whole arrangement
+			// counts them.
 			child.span = parent.span.With(candidate.ground);
 			if (child.span.OffWithMore(settings) > 0.0f)
 			{
@@ -881,6 +1000,7 @@ std::vector<Partial> CompleteArrangements(const Grid<float>& heights, const Grid
 			child.cost = parent.cost + CostOf(candidate, reference, settings, last);
 			child.starts[player] = candidate.place;
 			child.towns[player] = chosen->place;
+			child.grounds[player] = candidate.ground;
 			child.count = player + 1;
 			child.fitting = parent.fitting | (chosen->fits ? 1u << player : 0u);
 			extend(child);
@@ -909,6 +1029,7 @@ std::vector<Partial> CompleteArrangements(const Grid<float>& heights, const Grid
 		               .offPart = 0,
 		               .fitting = firstTown->fits ? 1u : 0u};
 		first.starts[0] = firsts[i];
+		first.grounds[0] = reference.ground;
 		first.towns[0] = firstTown->place;
 		extend(first);
 	}

@@ -237,7 +237,13 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     out["height_max_m"] = float(h.max())
     out["height_median_m"] = percentile(h, 50)
     out["above_100m_pct"] = float((h >= curve_metres(curve, 100)).mean() * 100)
-    peaks = np.argwhere((heights == ndimage.maximum_filter(heights, size=31)) & land &
+    # The land between the 50 m and 75 m lines, and the part of the land at 50 m or higher that is at 75 m or higher. On
+    # the lands of the story, the plateaus rise steeply from the 50 m line, so little land stays between the two lines.
+    line50, line75 = curve_metres(curve, 50), curve_metres(curve, 75)
+    out["land_50_75m_pct"] = float(((h >= line50) & (h < line75)).mean() * 100)
+    if (h >= line50).any():
+        out["above_75m_of_50m_pct"] = float((h >= line75).sum() * 100.0 / (h >= line50).sum())
+    peaks =np.argwhere((heights == ndimage.maximum_filter(heights, size=31)) & land &
                         (heights >= curve_metres(curve, 60)))
     out["peaks_60m"] = int(len(peaks))
     out["flat_pct"] = float((s < 5).mean() * 100)
@@ -326,18 +332,36 @@ SMALLEST_PLATEAU = 100
 
 def plateau_measures(heights, land, curve=None):
     """The plateaus of the high ground: how many for each square kilometre of land, the share of the high ground in the
-    largest plateau and the median area. On the lands of the story the high ground is separate plateaus."""
+    largest plateau and the median area. On the lands of the story the high ground is separate plateaus.
+    plateau_rim_m is the median distance from the 75 m line to the 50 m line on the plateaus: on the lands of the story,
+    one cliff ring at the edge of a plateau goes up through the two lines. plateau_ha_per_summit is the area of the
+    plateaus for each summit of 60 m or more on them (the summits of peaks_60m, a group of touching corners is one
+    summit): on the lands of the story a large plateau has more than one summit."""
+    eight = np.ones((3, 3), dtype=bool)
     high = land & (heights >= curve_metres(curve, PLATEAU_HEIGHT))
     if not high.any():
         return {"plateaus_per_km2": 0.0}
-    labels, _count = ndimage.label(high, structure=np.ones((3, 3), dtype=bool))
+    labels, _count = ndimage.label(high, structure=eight)
     sizes = np.bincount(labels.ravel())[1:]
     plateaus = sizes[sizes >= SMALLEST_PLATEAU]
     km2 = land.sum() * CELL * CELL / 1e6
     out = {"plateaus_per_km2": float(len(plateaus) / km2),
            "plateau_largest_pct": float(sizes.max() * 100.0 / high.sum())}
-    if len(plateaus):
-        out["plateau_area_median_ha"] = float(np.median(plateaus) * CELL * CELL / 1e4)
+    if not len(plateaus):
+        return out
+    out["plateau_area_median_ha"] = float(np.median(plateaus) * CELL * CELL / 1e4)
+    on_plateau = np.isin(labels, np.flatnonzero(sizes >= SMALLEST_PLATEAU) + 1)
+    top = on_plateau & (heights >= curve_metres(curve, 75))
+    rim = top & ~ndimage.binary_erosion(top, structure=eight)
+    if rim.any():
+        out["plateau_rim_m"] = percentile(ndimage.distance_transform_edt(on_plateau)[rim] * CELL, 50)
+    peaks = (heights == ndimage.maximum_filter(heights, size=31)) & land & (heights >= curve_metres(curve, 60))
+    summit_labels, summit_count = ndimage.label(peaks, structure=eight)
+    if summit_count:
+        firsts = ndimage.minimum_position(summit_labels, summit_labels, range(1, summit_count + 1))
+        summits = sum(1 for row, col in firsts if on_plateau[row, col])
+        if summits:
+            out["plateau_ha_per_summit"] = float(plateaus.sum() * CELL * CELL / 1e4 / summits)
     return out
 
 

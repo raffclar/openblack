@@ -365,14 +365,14 @@ TEST(LandgenDump, WritesTheLandOfEachSeedWhenTheEnvironmentAsksForIt)
 			         {"massifFaceWidth", &settings.massifs.faceWidth},
 			         {"massifFaceRise", &settings.massifs.faceRise},
 			         {"massifSeaClearance", &settings.massifs.seaClearance},
-			         {"massifRadiusLow", &settings.massifs.radiusLow},
-			         {"massifRadiusHigh", &settings.massifs.radiusHigh},
+			         {"massifMainShareLow", &settings.massifs.mainShareLow},
+			         {"massifMainShareHigh", &settings.massifs.mainShareHigh},
 			         {"massifSummitLow", &settings.massifs.summitLow},
 			         {"massifSummitHigh", &settings.massifs.summitHigh},
-			         {"massifSideRadius", &settings.massifs.sideRadius},
-			         {"massifSideSummit", &settings.massifs.sideSummit},
-			         {"massifSideDistanceLow", &settings.massifs.sideDistanceLow},
-			         {"massifSideDistanceHigh", &settings.massifs.sideDistanceHigh},
+			         {"massifSideShareLow", &settings.massifs.sideShareLow},
+			         {"massifSideShareHigh", &settings.massifs.sideShareHigh},
+			         {"massifPlateauGap", &settings.massifs.plateauGap},
+			         {"massifPlateauLine", &settings.massifs.plateauLine},
 			         {"massifBandNoise", &settings.massifs.bandNoise},
 			         {"massifOutline", &settings.massifs.outline},
 			         {"massifSpurWaves", &settings.massifs.spurWaves},
@@ -390,6 +390,8 @@ TEST(LandgenDump, WritesTheLandOfEachSeedWhenTheEnvironmentAsksForIt)
 			         {"cliffStart", &settings.shelf.cliffStart},
 			         {"cliffFull", &settings.shelf.cliffFull},
 			         {"bankLow", &settings.shelf.bankLow},
+			         {"stripFrequency", &settings.shelf.stripFrequency},
+			         {"beachAltitude", &settings.thresholds.beachAltitude},
 			         {"bankHigh", &settings.shelf.bankHigh},
 			         {"cliffRise", &settings.shelf.cliffRise},
 			         {"cliffTopLow", &settings.shelf.cliffTopLow},
@@ -429,6 +431,10 @@ TEST(LandgenDump, WritesTheLandOfEachSeedWhenTheEnvironmentAsksForIt)
 				{
 					*field = static_cast<int>(value);
 				}
+			}
+			if (name == "sinkThinLand")
+			{
+				settings.shelf.sinkThinLand = value != 0.0f;
 			}
 		}
 		// A land with no fairy rings and no lone pillars, for a comparison with the land before them

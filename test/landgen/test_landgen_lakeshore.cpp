@@ -22,11 +22,10 @@ namespace
 constexpr int k_Side = 40;
 constexpr float k_Warm = 0.6f;
 
-/// A fake land: flat ground, warm, gentle, with the same beach width everywhere
+/// A fake land: flat ground, warm, with the same beach width everywhere
 struct Fake
 {
 	Grid<float> altitudes;
-	Grid<float> slopes {k_Side, 0.5f};
 	Grid<float> temperature {k_Side, k_Warm};
 	Grid<float> widths {k_Side, 6.0f};
 
@@ -37,7 +36,7 @@ struct Fake
 
 	[[nodiscard]] lakeshore::Ground Ground() const
 	{
-		return {.altitudes = altitudes, .slopes = slopes, .temperature = temperature, .beachWidths = widths};
+		return {.altitudes = altitudes, .temperature = temperature, .beachWidths = widths};
 	}
 };
 
@@ -67,7 +66,7 @@ TEST(LandgenLakeShore, NoLakeGivesNoEdge)
 	}
 }
 
-TEST(LandgenLakeShore, TheLakeIsBedAndTheGentleGroundRoundItIsBeachToTheWidth)
+TEST(LandgenLakeShore, TheLakeIsBedAndTheGroundRoundItIsBeachToTheWidth)
 {
 	Fake fake(60.5f);
 	const std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 60.0f)};
@@ -84,11 +83,11 @@ TEST(LandgenLakeShore, TheLakeIsBedAndTheGentleGroundRoundItIsBeachToTheWidth)
 
 TEST(LandgenLakeShore, TheBeachHeightComesFromTheLevelOfTheLake)
 {
-	// The sea beach goes up to 13 altitudes over the drawn sea (16 less the sea level of 3)
+	// The sea beach goes up to 29 altitudes over the drawn sea (32 less the sea level of 3)
 	Fake fake(60.5f);
 	const std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 60.0f)};
-	fake.altitudes.At(22, 17) = 72.9f;
-	fake.altitudes.At(23, 17) = 73.1f;
+	fake.altitudes.At(22, 17) = 88.9f;
+	fake.altitudes.At(23, 17) = 89.1f;
 	fake.altitudes.At(17, 22) = 59.5f;
 	const auto shores = lakeshore::Find(fake.Ground(), lakes, {});
 	EXPECT_EQ(shores.shore.At(22, 17), Shore::Beach);
@@ -97,13 +96,13 @@ TEST(LandgenLakeShore, TheBeachHeightComesFromTheLevelOfTheLake)
 	EXPECT_EQ(shores.shore.At(17, 22), Shore::Land);
 }
 
-TEST(LandgenLakeShore, SteepOrColdGroundNearTheWaterIsWetSand)
+TEST(LandgenLakeShore, ColdGroundNearTheWaterIsWetSand)
 {
 	Fake fake(60.5f);
 	const std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 60.0f)};
-	fake.slopes.At(21, 17) = 4.0f;
+	fake.temperature.At(21, 17) = 0.35f;
 	fake.temperature.At(17, 21) = 0.35f;
-	fake.slopes.At(25, 17) = 4.0f;
+	fake.temperature.At(25, 17) = 0.35f;
 	const auto shores = lakeshore::Find(fake.Ground(), lakes, {});
 	EXPECT_EQ(shores.shore.At(21, 17), Shore::Bed);
 	EXPECT_EQ(shores.shore.At(17, 21), Shore::Bed);
@@ -117,7 +116,7 @@ TEST(LandgenLakeShore, TheWetSandGoesUpToTheTopOfTheWetSandOfTheCoast)
 	// The wet sand of the coast goes up to altitude 8, which is 5 over the drawn sea
 	Fake fake(60.5f);
 	const std::vector<lakes::Lake> lakes {SquareLake(fake, 15, 20, 60.0f)};
-	fake.slopes = Grid<float>(k_Side, 6.0f);
+	fake.temperature = Grid<float>(k_Side, 0.35f);
 	fake.altitudes.At(22, 17) = 64.9f;
 	fake.altitudes.At(23, 17) = 65.1f;
 	const auto shores = lakeshore::Find(fake.Ground(), lakes, {});
@@ -150,7 +149,7 @@ TEST(LandgenLakeShore, EachCornerUsesTheLevelOfTheNearestLake)
 	fake.altitudes.At(8, 4) = 25.0f;
 	fake.altitudes.At(28, 32) = 65.0f;
 	// Nearer to the low lake, but too high over its level
-	fake.altitudes.At(4, 9) = 40.0f;
+	fake.altitudes.At(4, 9) = 55.0f;
 	const auto shores = lakeshore::Find(fake.Ground(), lakes, {});
 	EXPECT_EQ(shores.shore.At(8, 4), Shore::Beach);
 	EXPECT_EQ(shores.shore.At(28, 32), Shore::Beach);

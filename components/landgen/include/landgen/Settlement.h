@@ -177,6 +177,11 @@ struct Settings
 	/// higher
 	float townLowest {46.9f};
 	float townHighest {8.0f};
+	/// The centre of the town of a player is this far from the water in metres or farther: the 5th percentile of the
+	/// towns of the players with five buildings or more on the lands of the story and the skirmish (85 to 250 m). The
+	/// measure is the straight distance to the nearest corner that is not land, thus the sea and the lakes. The neutral
+	/// towns can be nearer to the sea (see SiteSettings::nearestSea).
+	float townNearestSea {90.3f};
 	/// The distance between two places for buildings, in metres. Each building moves by a random amount up to the second
 	/// value from its place.
 	float buildingSpacing {22.0f};

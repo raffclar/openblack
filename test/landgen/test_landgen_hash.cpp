@@ -29,13 +29,13 @@ struct Pinned
 
 // clang-format off
 constexpr std::array k_SmallLands {
-    Pinned {.seed = 1, .players = 1, .all = 0x4613F68BE0A83990ull},
-    Pinned {.seed = 1, .players = 2, .all = 0x27D094DBFE297469ull},
-    Pinned {.seed = 4, .players = 1, .all = 0xE163CCA73F4B6F65ull},
-    Pinned {.seed = 4, .players = 2, .all = 0x9EDFEBA7F04843FAull},
-    Pinned {.seed = 4, .players = 3, .all = 0x78BB1B1C11DE70BAull},
-    Pinned {.seed = 4, .players = 4, .all = 0x3B70DE71D3B20426ull},
-    Pinned {.seed = 13, .players = 4, .all = 0x7A6FCFD8DF5795D9ull},
+    Pinned {.seed = 1, .players = 1, .all = 0xFEDEA66B726EA70Full},
+    Pinned {.seed = 1, .players = 2, .all = 0x267875ECFDFFBDC9ull},
+    Pinned {.seed = 4, .players = 1, .all = 0xC58EB26341466257ull},
+    Pinned {.seed = 4, .players = 2, .all = 0x6BC00945A3F1832Bull},
+    Pinned {.seed = 4, .players = 3, .all = 0x1768923874F36E1Bull},
+    Pinned {.seed = 4, .players = 4, .all = 0x71EE768651713A62ull},
+    Pinned {.seed = 13, .players = 4, .all = 0xDB5A371D1C2E7981ull},
 };
 // clang-format on
 

@@ -29,8 +29,6 @@ struct Ground
 {
 	/// The altitudes that the game draws
 	const Grid<float>& altitudes;
-	/// The largest difference of altitude to the next corner
-	const Grid<float>& slopes;
 	const Grid<float>& temperature;
 	/// The width of a beach at each corner, in corners from the water, as the beaches of the sea have
 	const Grid<float>& beachWidths;
@@ -56,7 +54,7 @@ struct Shores
 /// Finds the edge of each lake. A corner is a beach when all of these conditions are true:
 /// - It is not more than the beach width from the water of a lake.
 /// - It is above the level of that lake, by less than the beach altitude over the sea level of the thresholds.
-/// - It is gentler than the beach slope and warmer than the beach temperature.
+/// - It is warmer than the beach temperature.
 /// - It is below the alpine altitude.
 /// Other ground near the water is wet sand, as the coast of the sea: the ground on the corners of the shore steps of the
 /// sea, lower than the top of the wet sand of the coast over the level.
