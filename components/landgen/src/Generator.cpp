@@ -116,6 +116,16 @@ Grid<uint8_t> PathSea(const Grid<float>& heights)
 	});
 }
 
+/// The corners that the game draws as the sea: each corner whose altitude byte (its height rounded) is the sea level or
+/// lower
+Grid<uint8_t> DrawnSea(const Grid<float>& heights)
+{
+	return Mask(heights.side, [&heights](size_t i) {
+		return std::floor(std::clamp(heights.values[i], 0.0f, terrain::k_HighestAltitude) + 0.5f) <=
+		       static_cast<float>(k_SeaLevelAltitude);
+	});
+}
+
 /// A mask with 1 for each corner in one of the circles
 Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 {
@@ -534,6 +544,15 @@ Grid<float> MakeDrawnUnits(const Grid<float>& heights, const HeightCurve& curve)
 	const float clamped = std::clamp(height, 0.0f, terrain::k_HighestAltitude);
 	const auto altitude = static_cast<uint16_t>(std::floor(clamped + 0.5f));
 	return clamped <= curve.knee ? altitude : curve.WholeUnitsOf(clamped);
+}
+
+/// The water as the measure of the lands of the story counts it: each corner at altitude 1 or lower. The shore steps
+/// down from the sea level to this water.
+Grid<uint8_t> MeasuredSea(const Grid<float>& heights, const HeightCurve& curve)
+{
+	return Mask(heights.side, [&](size_t i) {
+		return WholeUnitsOfHeight(heights.values[i], curve) <= static_cast<uint16_t>(k_WaterAltitude);
+	});
 }
 
 /// The lakes above the sea and the corners that they change
@@ -1146,7 +1165,7 @@ namespace
 /// The rules that a place of the town of a player meets
 enum class TownRule : uint8_t
 {
-	/// Dry land as far from the sea as a town of the story
+	/// Dry land as far from the sea as a town of a player on the lands of the story and the skirmish
 	Dry = 1U << 0U,
 	/// On the largest part of the land that a path can cross, so that a path joins the town to the other towns
 	Joined = 1U << 1U,
@@ -1198,12 +1217,32 @@ constexpr size_t k_DryJoinedRoomRules = 4;
 static_assert(k_TownRuleSets.at(k_DryJoinedRoomRules) == RulesOf({TownRule::Dry, TownRule::Joined, TownRule::Room}));
 static_assert((k_TownRuleSets.at(k_DryJoinedRoomRules + 1) & static_cast<uint8_t>(TownRule::Room)) == 0);
 
+/// True when a corner of `water` is nearer to the corner (x, z) than `reach` corners. The distance is the straight
+/// distance between the corners, as the measure of the lands of the story counts it.
+[[nodiscard]] bool WaterNearer(const Grid<uint8_t>& water, int x, int z, float reach)
+{
+	const auto most = static_cast<int>(std::ceil(reach));
+	const float reachSquared = reach * reach;
+	for (int dx = -most; dx <= most; ++dx)
+	{
+		for (int dz = -most; dz <= most; ++dz)
+		{
+			if (static_cast<float>((dx * dx) + (dz * dz)) < reachSquared && water.Contains(x + dx, z + dz) &&
+			    water.At(x + dx, z + dz) != 0)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 /// The rules of k_TownRuleSets, except TownRule::Joined, that the ground at a place of the town of a player meets. The
 /// place is a corner, and the temple stands at the altitude `templeAltitude`. The rise or fall from the temple is in the
 /// metres of the lands of the story: the altitude before the stretch of the height curve. On a land with high mountains,
 /// one metre of the story is more than one metre above the knee of the curve, and the town heights of the skirmish lands
-/// are in the metres of the story.
-[[nodiscard]] uint8_t TownRulesAt(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
+/// are in the metres of the story. The Dry rule measures the straight distance to the corners of `townWater`.
+[[nodiscard]] uint8_t TownRulesAt(const Grid<float>& heights, const HeightCurve& curve, const Grid<uint8_t>& townWater,
                                   const Grid<float>& riverDistance, int x, int z, float templeAltitude,
                                   const Settings& settings)
 {
@@ -1232,9 +1271,13 @@ static_assert((k_TownRuleSets.at(k_DryJoinedRoomRules + 1) & static_cast<uint8_t
 			}
 		}
 	}
-	const float rise = ((sum / static_cast<float>(count)) - templeAltitude) * k_MetresPerUnit;
+	// The flat ground does not change the corners in the banks of a stream (see FlattenCorners). When the centre is in
+	// these banks, the centre of the town keeps its own height, and the rule measures that height.
+	const float townAltitude = InShoreSteps(riverDistance.At(x, z)) ? heights.At(x, z) : sum / static_cast<float>(count);
+	const float rise = (townAltitude - templeAltitude) * k_MetresPerUnit;
 	const std::array<std::pair<TownRule, bool>, 4> checks {{
-	    {TownRule::Dry, heights.At(x, z) > terrain::k_SeaLevel && seaDistance.At(x, z) * k_MetresPerCorner >= sites.nearestSea},
+	    {TownRule::Dry, heights.At(x, z) > terrain::k_SeaLevel &&
+	                        !WaterNearer(townWater, x, z, settings.settlement.townNearestSea / k_MetresPerCorner)},
 	    {TownRule::OffStreams, riverDistance.At(x, z) >= sites.riverDistance},
 	    {TownRule::Smooth, rough <= sites.roughest},
 	    {TownRule::Level, rise >= -settings.settlement.townLowest && rise <= settings.settlement.townHighest},
@@ -1248,12 +1291,14 @@ static_assert((k_TownRuleSets.at(k_DryJoinedRoomRules + 1) & static_cast<uint8_t
 }
 
 /// The corners where no building or field of a town stands: the corners nearer to the sea or to a river than the shore
-/// steps. On the lands of the story, each house and each field is k_ShoreSteps corners or more from the water.
-[[nodiscard]] Grid<uint8_t> RoomClear(const Grid<float>& seaDistance, const Grid<float>& riverDistance)
+/// steps. On the lands of the story, each house and each field is k_ShoreSteps corners or more from the water. The sea
+/// is the water that the town gets on the finished land: each corner whose altitude byte is the sea level or lower, so
+/// that the test and the town keep the same corners clear.
+[[nodiscard]] Grid<uint8_t> RoomClear(const Grid<float>& heights, const Grid<float>& riverDistance)
 {
 	constexpr auto k_Steps = static_cast<float>(terrain::k_ShoreSteps.size());
-	return Mask(seaDistance.side,
-	            [&](size_t i) { return seaDistance.values[i] < k_Steps || riverDistance.values[i] < k_Steps; });
+	const auto seaDistance = climate::DistanceToWater(DrawnSea(heights));
+	return Mask(heights.side, [&](size_t i) { return seaDistance.values[i] < k_Steps || riverDistance.values[i] < k_Steps; });
 }
 
 /// The number of the part of `parts` with the most corners, or 0 when no corner is on a part. Of two parts with the
@@ -1276,7 +1321,7 @@ static_assert((k_TownRuleSets.at(k_DryJoinedRoomRules + 1) & static_cast<uint8_t
 /// The ground that can hold the town of each player, for settlement::TownOfStart: one grid for each set of rules of
 /// k_TownRuleSets, where only the places of the town round the start that meet all the rules of the set are 1
 std::vector<std::vector<Grid<uint8_t>>> PlayerTownGrounds(const Grid<float>& heights, const HeightCurve& curve,
-                                                          const Grid<uint8_t>& sea, const Grid<float>& seaDistance,
+                                                          const Grid<uint8_t>& sea, const Grid<uint8_t>& townWater,
                                                           const Grid<float>& riverDistance, std::span<const StartArea> starts,
                                                           std::span<const uint64_t> playerSeeds, const Settings& settings)
 {
@@ -1284,7 +1329,7 @@ std::vector<std::vector<Grid<uint8_t>>> PlayerTownGrounds(const Grid<float>& hei
 	const Grid<uint8_t> noRivers(side, 0);
 	const auto parts = paths::Parts({.heights = heights, .curve = curve, .water = sea, .rivers = noRivers}, settings.paths);
 	const auto largest = LargestPart(parts);
-	const auto clear = RoomClear(seaDistance, riverDistance);
+	const auto clear = RoomClear(heights, riverDistance);
 	std::vector<std::vector<Grid<uint8_t>>> grounds;
 	grounds.reserve(starts.size());
 	for (size_t player = 0; player < starts.size(); ++player)
@@ -1301,7 +1346,7 @@ std::vector<std::vector<Grid<uint8_t>>> PlayerTownGrounds(const Grid<float>& hei
 			{
 				continue;
 			}
-			auto met = TownRulesAt(heights, curve, seaDistance, riverDistance, x, z, temple, settings);
+			auto met = TownRulesAt(heights, curve, townWater, riverDistance, x, z, temple, settings);
 			if (met != 0 && largest != 0 && parts.At(x, z) == largest)
 			{
 				met |= static_cast<uint8_t>(TownRule::Joined);
@@ -1435,8 +1480,12 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	// in the search and is still dry ground with the room on the largest part of the land. Otherwise the town tries the
 	// sets of rules in turn, and that place comes after the sets with the room. It takes a place other than the expected
 	// place only when the town is then far from the towns before it, and far from the expected towns of the later players.
-	auto townGrounds =
-	    PlayerTownGrounds(heights, land.heightCurve, sea, startSea, riverDistance, starts, playerSeeds, settings);
+	// The Dry rule measures the distance to the water as the measure of the lands of the story does. That measure also
+	// counts the lakes as water, but the lakes come after the towns. Thus no lake comes nearer to the town of a player
+	// than the Dry rule, in townDryRadius corners.
+	const float townDryRadius = std::max(settings.sites.flatRadius, settings.settlement.townNearestSea / k_MetresPerCorner);
+	auto townGrounds = PlayerTownGrounds(heights, land.heightCurve, sea, MeasuredSea(heights, land.heightCurve), riverDistance,
+	                                     starts, playerSeeds, settings);
 	const bool townsChosen = chosenTowns.size() == starts.size();
 	std::vector<settlement::Site> expectedTowns;
 	expectedTowns.reserve(starts.size());
@@ -1521,7 +1570,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	for (size_t i = 0; i < starts.size(); ++i)
 	{
 		hillDry.push_back({.x = starts[i].x, .z = starts[i].z, .radius = startSettings.flatRadius});
-		hillDry.push_back({.x = firstTowns[i].x, .z = firstTowns[i].z, .radius = settings.sites.flatRadius});
+		hillDry.push_back({.x = firstTowns[i].x, .z = firstTowns[i].z, .radius = townDryRadius});
 	}
 	auto hillView = heights;
 	cliffs::LimitFaces(hillView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, faceFixed.values);
@@ -1603,7 +1652,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	}
 	for (const auto& town : firstTowns)
 	{
-		startDry.push_back({.x = town.x, .z = town.z, .radius = settings.sites.flatRadius});
+		startDry.push_back({.x = town.x, .z = town.z, .radius = townDryRadius});
 	}
 	// The search of the towns sees the land after the limit of the cliff faces and the lakes above the sea, with their
 	// joined beds and shore steps. These stages come later and can lower much ground. The ground of a town keeps out of
@@ -1666,8 +1715,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	                       [](float toSea, float toRiver) { return std::min(toSea, toRiver); });
 	// The rule that no shore corner is higher than the town measures from the edge of the sea on the finished land. There,
 	// a corner whose altitude byte is the sea level, such as a low shore step, is at the edge of the water.
-	const auto townSeaEdge = climate::DistanceToWater(Mask(
-	    side, [&heights](size_t i) { return std::floor(heights.values[i] + 0.5f) <= static_cast<float>(k_SeaLevelAltitude); }));
+	const auto townSeaEdge = climate::DistanceToWater(DrawnSea(heights));
 	const StartSettings townGround {.flatRadius = settings.sites.flatRadius,
 	                                .blendRadius = settings.sites.blendRadius,
 	                                .waterDistance = townWaterDistance.values,
@@ -1942,7 +1990,13 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	// of the sea shore.
 	std::vector<lakes::Keep> flatGround = startKeep;
 	flatGround.insert(flatGround.end(), streamGround.begin(), streamGround.end());
-	const auto lakeGround = FormHighLakes(drawn, settings, dryGround, flatGround, behindSeaCliffs, keptGround);
+	// No lake comes nearer to the town of a player than the Dry rule of the town
+	auto lakeDry = dryGround;
+	for (const auto& town : firstTowns)
+	{
+		lakeDry.push_back({.x = town.x, .z = town.z, .radius = townDryRadius});
+	}
+	const auto lakeGround = FormHighLakes(drawn, settings, lakeDry, flatGround, behindSeaCliffs, keptGround);
 	land.highLakes = lakeGround.lakes;
 	for (const auto corner : lakeGround.beds)
 	{
@@ -2762,9 +2816,13 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// pick. Thus the pick sees the land that it made, and picks again:
 	// - The next pick measures the distance to the water on the land of the last pick.
 	// - It measures each corner of a stream of an earlier pick at its height on the land of the last pick that took it.
-	// - When a pick takes the same streams as an earlier pick, the land of that pick gave their values, and the land
-	//   keeps them.
+	// - When a pick takes the same streams as the last pick, the land of the last pick gave all their values. The land
+	//   then keeps these streams and the land of the last pick.
+	// - When a pick takes the same streams as an earlier pick but not the last pick, a later pick can have changed
+	//   the values of their corners. Thus the next pick measures them again on the land of this pick.
+	// - When a pick takes the same streams as two earlier picks, the land keeps them, so that the loop stops.
 	Grid<float> pickedLand;
+	std::vector<hydrology::River> pickedRivers;
 	Grid<float> streamHeights(side, 0.0f);
 	Grid<uint8_t> streamCorners(side, 0);
 	std::vector<std::vector<std::vector<uint32_t>>> earlierPicks;
@@ -2785,6 +2843,13 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		thisPick.reserve(land.rivers.size());
 		std::ranges::transform(land.rivers, std::back_inserter(thisPick),
 		                       [](const hydrology::River& river) { return river.corners; });
+		// The same streams make the same land, so the land of the last pick is the land of this pick
+		if (!earlierPicks.empty() && earlierPicks.back() == thisPick)
+		{
+			heights = std::move(pickedLand);
+			land.rivers = std::move(pickedRivers);
+			break;
+		}
 		hydrology::CarveRivers(heights, land.rivers, flow, settings.rivers);
 		terrain::ErodeThermal(heights, afterRivers, cliffs.values);
 		std::ranges::fill(riverCorners.values, uint8_t {0});
@@ -2857,11 +2922,12 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			std::ranges::transform(landBefore.values, shoreLand.values, landBefore.values.begin(),
 			                       [](uint8_t done, uint8_t now) { return static_cast<uint8_t>(done | now); });
 		}
-		if (!lost && std::ranges::find(earlierPicks, thisPick) != earlierPicks.end())
+		if (!lost && std::ranges::count(earlierPicks, thisPick) >= 2)
 		{
 			break;
 		}
 		pickedLand = heights;
+		pickedRivers = land.rivers;
 		for (size_t i = 0; i < riverCorners.values.size(); ++i)
 		{
 			if (riverCorners.values[i] != 0)
@@ -2885,12 +2951,10 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 
 	const auto sea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
 	const auto startSea = climate::DistanceToWater(sea);
-	// The distance from a temple to the sea, as the measure of the lands of the story counts it: the sea is the water at
-	// altitude 1 or lower. The shore steps down from the sea level to this water, so this distance is longer than the
-	// distance to the coast.
-	const auto templeSea = climate::DistanceToWater(Mask(side, [&](size_t i) {
-		return WholeUnitsOfHeight(heights.values[i], land.heightCurve) <= static_cast<uint16_t>(k_WaterAltitude);
-	}));
+	// The distance from a temple to the sea, as the measure of the lands of the story counts it (see MeasuredSea). This
+	// distance is longer than the distance to the coast.
+	const auto measuredSea = MeasuredSea(heights, land.heightCurve);
+	const auto templeSea = climate::DistanceToWater(measuredSea);
 	// The other players of a land for more than one player. The town of each player is on its start area.
 	const auto playerCount = std::min(settings.players.count, players::k_MostPlayers);
 	// The temple of a player stands on the ground of the temples of the story, or of the skirmish lands. A land with no
@@ -2960,7 +3024,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		townPlaces.push_back({.x = place.x, .z = place.z});
 	}
 	// Each player can take the start, so the room test passes when the town of one of the players has the room
-	const auto roomClear = RoomClear(startSea, riverDistance);
+	const auto roomClear = RoomClear(heights, riverDistance);
 	std::vector<settlement::StartTown> roomTowns;
 	for (size_t player = 0; player < std::max<size_t>(playerCount, 1); ++player)
 	{
@@ -2971,7 +3035,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		    [&, needs](players::Start place, players::Start start, float level) {
 			    const auto x = static_cast<int>(std::lround(place.x));
 			    const auto z = static_cast<int>(std::lround(place.z));
-			    auto met = TownRulesAt(heights, land.heightCurve, startSea, riverDistance, x, z, level, settings);
+			    auto met = TownRulesAt(heights, land.heightCurve, measuredSea, riverDistance, x, z, level, settings);
 			    if ((needs & static_cast<uint8_t>(TownRule::Room)) != 0 &&
 			        std::ranges::any_of(std::views::iota(size_t {0}, roomTowns.size()), [&](size_t player) {
 				        return settlement::HasRoom({.x = start.x, .z = start.z}, {.x = place.x, .z = place.z},
@@ -3599,8 +3663,29 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			{
 				continue;
 			}
+			// The second search cannot see the paths and the towns of the finished land. Thus, in the search with the flat
+			// circles, the starts of the arrangement before the second search also get a try when the second search moved
+			// them. The finished land decides, as for a fairer second search that the join test refused.
+			const bool ownStartsToo =
+			    flatCircles && refinedAll && !sameStarts(starts, arrangement.starts) &&
+			    std::ranges::none_of(tried, [&](const auto& other) { return sameStarts(arrangement.starts, other); });
+			std::optional<GeneratedLand> ownLand;
+			std::optional<Grid<float>> ownHeights;
+			if (ownStartsToo)
+			{
+				ownLand = tryLand;
+				ownHeights = tryHeights;
+			}
 			tried.push_back(starts);
 			offer(starts, towns, fitting, std::move(tryLand), std::move(tryHeights), tryClock, "start second search", tryBegin);
+			if (ownStartsToo)
+			{
+				const auto ownBegin = std::chrono::steady_clock::now();
+				StageClock ownClock(ownLand->times);
+				tried.push_back(arrangement.starts);
+				offer(arrangement.starts, arrangement.towns, arrangement.fittingTowns, std::move(*ownLand),
+				      std::move(*ownHeights), ownClock, "start first search", ownBegin);
+			}
 		}
 	};
 	// The stages after the search can move the fairness of a land out of the ranges, also when the search found it inside.
