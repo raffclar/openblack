@@ -490,7 +490,7 @@ void ShaderManager::LoadShaders()
 	{
 		_mainEncoder = std::make_unique<DrawEncoder>();
 	}
-	*_mainEncoder = {.encoder = bgfx::begin()};
+	*_mainEncoder = {.encoder = bgfx::begin(), .counter = _countDraws ? &_drawCounter : nullptr};
 	std::map<std::string_view, ShaderProgram*> made;
 	for (const auto& shader : k_Shaders)
 	{
@@ -531,6 +531,15 @@ const ShaderProgram* ShaderManager::GetShader(std::string_view name) const
 
 	// todo: return an empty shader?
 	return nullptr;
+}
+
+void ShaderManager::SetCountDraws(bool value)
+{
+	_countDraws = value;
+	if (_mainEncoder)
+	{
+		_mainEncoder->counter = value ? &_drawCounter : nullptr;
+	}
 }
 
 void ShaderManager::DiscardBindings() const

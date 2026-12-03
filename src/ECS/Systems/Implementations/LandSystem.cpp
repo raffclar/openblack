@@ -1172,8 +1172,10 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 	if (use == SavedLandUse::SavedGame)
 	{
 		// The player is as good or evil as their profile keeps them, not as the save keeps them. A network game does not
-		// use the profile of this computer, so that each computer loads the same world.
-		if (land_change::LoadTakesProfileAlignment(Locator::time::value().IsNetworkGame()))
+		// use the profile of this computer, so that each computer loads the same world. In the AI soak a computer god
+		// plays the god of this computer, and that god keeps the alignment of the save.
+		if (land_change::LoadTakesProfileAlignment(Locator::time::value().IsNetworkGame()) &&
+		    profile_alignment::ProfilePlaysHere(_allComputerGods))
 		{
 			SetPlayerAlignmentFromProfile();
 		}
@@ -1614,7 +1616,8 @@ void LandSystem::KeepAlignmentInProfile()
 	// changes the profile, also after the player left the network game.
 	_networkLand.See(Locator::time::value().IsNetworkGame());
 	if (_landPath.empty() || _landPath == k_TestbedLandPath || !Locator::playerProfileSystem::has_value() ||
-	    !Locator::playerSystem::has_value() || !profile_alignment::KeptInOwnProfile(_networkLand.Is()))
+	    !Locator::playerSystem::has_value() || !profile_alignment::KeptInOwnProfile(_networkLand.Is()) ||
+	    !profile_alignment::ProfilePlaysHere(_allComputerGods))
 	{
 		return;
 	}

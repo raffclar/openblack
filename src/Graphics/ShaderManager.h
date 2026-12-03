@@ -61,6 +61,10 @@ public:
 	void DiscardBindings() const;
 	/// Where the game's thread draws: bgfx's own encoder
 	[[nodiscard]] DrawEncoder& GetMainEncoder() const { return *_mainEncoder; }
+	/// Starts or stops the count of the draws that the game's thread and the threads that it hands draws to encode
+	void SetCountDraws(bool value);
+	/// The draws counted since the last call, which start again from zero
+	[[nodiscard]] DrawCounts TakeDrawCounts() { return _drawCounter.Take(); }
 	/// bgfx dropped every binding with the frame
 	void FrameEnded() const;
 	/// Sets how a view orders its draws, through bgfx
@@ -90,6 +94,9 @@ private:
 	std::unique_ptr<SamplerDefaults> _samplerDefaults;
 	/// The game thread's encoder, which the programs draw with when they are given no other
 	std::unique_ptr<DrawEncoder> _mainEncoder;
+	/// The draws counted for the frame statistics, while they count
+	DrawCounter _drawCounter;
+	bool _countDraws {false};
 	/// Under Vulkan, the window that can divide a frame's draws between some frames
 	std::unique_ptr<DrawWindow> _drawWindow;
 };

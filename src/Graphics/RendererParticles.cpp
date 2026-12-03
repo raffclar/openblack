@@ -956,6 +956,7 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 
 void Renderer::DrawParticles(const DrawSceneDesc& desc, particles::draw::DrawStage stage) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Particles);
 	const bool reflection = IsMirrorScene(desc.viewId);
 	if (desc.viewId != RenderPass::Main && !reflection)
 	{

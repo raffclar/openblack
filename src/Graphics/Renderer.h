@@ -182,6 +182,8 @@ public:
 	[[nodiscard]] uint32_t GetDrawsOfLastFrame() const noexcept final;
 	[[nodiscard]] bool GetProfile() const noexcept final { return _bgfxProfile; }
 	void SetProfile(bool value) noexcept final { _bgfxProfile = value; }
+	void SetCountDraws(bool value) noexcept final;
+	[[nodiscard]] DrawCounts TakeDrawCounts() noexcept final;
 
 	void Reset(glm::u16vec2 resolution) const noexcept final;
 	void FollowWindow(glm::ivec2 size, bool minimised) noexcept final;
