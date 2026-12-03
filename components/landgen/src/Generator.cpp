@@ -1406,6 +1406,8 @@ struct Shaped
 	Grid<uint8_t> streamBanks;
 	/// The corners that the face limit does not lift: the streams and their banks, and the shore steps of the sea
 	Grid<uint8_t> faceFixed;
+	/// The limit of the faces at each corner, from the seed of the land
+	Grid<float> faceLimits;
 	Grid<float> riverDistance;
 	Grid<float> shoreWidths;
 	/// The dunes of the beaches, which hold sand
@@ -1433,12 +1435,16 @@ struct LosingTry
 	std::function<bool(size_t)> afterTownPlaces;
 	/// Gives true when the land after the paths cannot be better
 	std::function<bool(const GeneratedLand&)> afterPaths;
+	/// Gives true when the land after the road beds cannot be better. The land has its final heights, its lakes above
+	/// the sea and the water of its cells, but not the light of its cells.
+	std::function<bool(const GeneratedLand&)> afterRoadBeds;
 };
 
 /// Makes the rest of the land on the flat start areas of `land`: the hill hollows, the towns, the lakes above the sea,
 /// the climate and the biomes, the paths and their beds, and what the landscape holds. After the town places, the stages
-/// do not change the count of neutral towns. After the paths, the stages do not change the towns or the paths. When a
-/// test of `losing` gives true at that stage, FinishLand stops and gives no land.
+/// do not change the count of neutral towns. After the paths, the stages do not change the towns or the paths. After
+/// the road beds, the stages do not change the heights, the lakes or the water of the cells. When a test of `losing`
+/// gives true at that stage, FinishLand stops and gives no land.
 std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land, Grid<float> heights, FinishNoise& cache,
                                         std::span<const players::Start> chosenTowns = {}, uint32_t fittingTowns = ~0u,
                                         const LosingTry& losing = {})
@@ -1461,6 +1467,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	std::ranges::transform(faceFixed.values, streamBanks.values, faceFixed.values.begin(),
 	                       [](uint8_t shore, uint8_t bank) { return static_cast<uint8_t>(shore | bank); });
 	const auto& riverDistance = shaped.riverDistance;
+	const auto& faceLimits = shaped.faceLimits;
 	const auto& shoreWidths = shaped.shoreWidths;
 	const auto& shoreDunes = shaped.shoreDunes;
 	const auto& behindSeaCliffs = shaped.behindSeaCliffs.values;
@@ -1588,7 +1595,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 		hillDry.push_back({.x = firstTowns[i].x, .z = firstTowns[i].z, .radius = townDryRadius});
 	}
 	auto hillView = heights;
-	cliffs::LimitFaces(hillView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, faceFixed.values);
+	cliffs::LimitFaces(hillView, land.heightCurve, terrain::k_SeaLevel, faceLimits, settings.faces, faceFixed.values);
 	Grid<float> hillUnits(side, 0.0f);
 	for (size_t i = 0; i < hillView.values.size(); ++i)
 	{
@@ -1675,7 +1682,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	// the land. The later limit of the cliff faces keeps the flat ground of each town. The lakes and the steep ground
 	// divide the land into parts, as the paths see it.
 	auto townView = heights;
-	cliffs::LimitFaces(townView, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, faceFixed.values);
+	cliffs::LimitFaces(townView, land.heightCurve, terrain::k_SeaLevel, faceLimits, settings.faces, faceFixed.values);
 	Grid<float> townUnits(side, 0.0f);
 	for (size_t i = 0; i < townView.values.size(); ++i)
 	{
@@ -1860,7 +1867,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	std::ranges::transform(facesKeptMask.values, riverCorners.values, facesKeptMask.values.begin(),
 	                       [](uint8_t kept, uint8_t river) { return static_cast<uint8_t>(kept | river); });
 	const auto limitFaces = [&](Grid<float> from) {
-		cliffs::LimitFaces(from, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, faceFixed.values,
+		cliffs::LimitFaces(from, land.heightCurve, terrain::k_SeaLevel, faceLimits, settings.faces, faceFixed.values,
 		                   facesKeptMask.values);
 		return from;
 	};
@@ -2354,10 +2361,6 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	// next to a path at its foot, keeps its country.
 	const auto drawnPaths = paths::Draw(land.paths, pathWater, pathClear, graded, settings.roads.cliffSlope);
 	clock.Done("road beds");
-
-	// What the landscape holds
-	const auto luminosity = lighting::Luminosity(land.heightUnits, settings.lighting);
-	clock.Done("light");
 	Grid<uint8_t> freshWater(side, 0);
 	for (const auto& lake : basins.seaLakes)
 	{
@@ -2366,6 +2369,19 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 			freshWater.values[corner] = 1;
 		}
 	}
+	// The light of a cell does not change its water. Thus the test gets cells with no light.
+	if (losing.afterRoadBeds)
+	{
+		land.cells = MakeCells(altitudes, Grid<uint8_t>(side, 0), land.biomes, freshWater, &lakeLevels, &land.heightUnits);
+		if (losing.afterRoadBeds(land))
+		{
+			return std::nullopt;
+		}
+	}
+
+	// What the landscape holds
+	const auto luminosity = lighting::Luminosity(land.heightUnits, settings.lighting);
+	clock.Done("light");
 	land.cells = MakeCells(altitudes, luminosity, land.biomes, freshWater, &lakeLevels, &land.heightUnits);
 	land.materials = countries::UsedSurfaces();
 	for (size_t biome = 0; biome < biomes::k_BiomeCount; ++biome)
@@ -2735,6 +2751,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	land.heightCurve = HeightCurve::WithTop(settings.heightKnee, settings.topHeight);
 	const int side = settings.side;
 	const auto seed = settings.seed;
+	// The limit of the faces comes only from the seed. The stages and the tries of the starts limit the faces many times.
+	const auto faceLimits = cliffs::FaceLimits(side, seed, settings.faces);
 
 	// The shape of the land
 	auto shape = ShapeWithCoast(side, seed, settings);
@@ -3058,7 +3076,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	auto bandHeights = heights;
 	if (playerCount > 1)
 	{
-		cliffs::LimitFaces(bandHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, streamBanks.values);
+		cliffs::LimitFaces(bandHeights, land.heightCurve, terrain::k_SeaLevel, faceLimits, settings.faces, streamBanks.values);
 	}
 	const auto templeBands = TempleBands(bandHeights, land.heightCurve, terrain::k_SeaLevel, startSettings, playerCount);
 	// The band gives the altitudes of the temple. The flat ground of the start is lower than the top of the temple.
@@ -3211,11 +3229,11 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		// dry circles, which are the same ground.
 		if (dry.empty())
 		{
-			cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, faceFixed.values);
+			cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, faceLimits, settings.faces, faceFixed.values);
 		}
 		else
 		{
-			cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, faceFixed.values,
+			cliffs::LimitFaces(ahead, land.heightCurve, terrain::k_SeaLevel, faceLimits, settings.faces, faceFixed.values,
 			                   CircleMask(side, dry).values);
 		}
 		Foreseen foreseen {.lakes = Grid<uint8_t>(side, 0), .units = Grid<float>(side, 0.0f), .heights = Grid<float>(0, 0.0f)};
@@ -3330,6 +3348,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	                     .riverCorners = riverCorners,
 	                     .streamBanks = streamBanks,
 	                     .faceFixed = faceFixed,
+	                     .faceLimits = faceLimits,
 	                     .riverDistance = riverDistance,
 	                     .shoreWidths = shoreWidths,
 	                     .shoreDunes = shoreDunes,
@@ -3376,7 +3395,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// also leaves no room for the neutral towns, which go on the part of the towns of the players.
 	const auto joinedOn = [&](Grid<float> flatHeights, std::span<const players::Start> starts,
 	                          std::span<const players::Start> towns) {
-		cliffs::LimitFaces(flatHeights, land.heightCurve, terrain::k_SeaLevel, seed, settings.faces, faceFixed.values,
+		cliffs::LimitFaces(flatHeights, land.heightCurve, terrain::k_SeaLevel, faceLimits, settings.faces, faceFixed.values,
 		                   StartGroundMask(side, starts, towns, startSettings.flatRadius, settings.sites.flatRadius).values);
 		const auto parts =
 		    paths::Parts({.heights = flatHeights, .curve = land.heightCurve, .water = PathSea(flatHeights), .rivers = noRivers},
@@ -3627,46 +3646,53 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			return kept.has_value() && starts.size() == keptStarts && keptJoined && keptComplete && keptOff == 0.0f &&
 			       neutral < keptNeutral;
 		};
-		auto finishedOrNot = FinishLand(shaped, std::move(tryLand), std::move(tryHeights), finishNoise, towns, fitting,
-		                                {.afterTownPlaces = losesAfterTownPlaces, .afterPaths = losesAfterPaths});
+		// After the road beds, the rank of a try does not change. The later stages do not change the paths, the towns, the
+		// heights, the lakes or the water. Thus a try that is not better than the kept land stops at that stage.
+		const auto keptRank = [&] {
+			return TryRank {.starts = keptStarts,
+			                .joined = keptJoined,
+			                .complete = keptComplete,
+			                .off = keptOff,
+			                .neutral = keptNeutral,
+			                .margin = keptMargin};
+		};
+		std::optional<TryRank> rankOrNot;
+		const auto losesAfterRoadBeds = [&](const GeneratedLand& bedLand) {
+			const auto grounds = FinalGrounds(bedLand, settings.players);
+			const float off = players::DistanceToRanges(grounds, settings.players);
+			rankOrNot = TryRank {.starts = starts.size(),
+			                     .joined = PathsJoinThePlayers(bedLand),
+			                     .complete = TownsAreComplete(bedLand),
+			                     .off = off,
+			                     .neutral = bedLand.settlement.neutral.size(),
+			                     .margin = off == 0.0f ? players::MarginInRanges(grounds, settings.players) : 0.0f};
+			return kept.has_value() && !rankOrNot->BetterThan(keptRank());
+		};
+		auto finishedOrNot = FinishLand(
+		    shaped, std::move(tryLand), std::move(tryHeights), finishNoise, towns, fitting,
+		    {.afterTownPlaces = losesAfterTownPlaces, .afterPaths = losesAfterPaths, .afterRoadBeds = losesAfterRoadBeds});
 		if (!finishedOrNot.has_value())
 		{
 			otherTries += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
 			return;
 		}
 		auto finished = std::move(*finishedOrNot);
-		const bool isJoined = PathsJoinThePlayers(finished);
-		const bool isComplete = TownsAreComplete(finished);
-		const size_t neutral = finished.settlement.neutral.size();
-		const auto grounds = FinalGrounds(finished, settings.players);
-		const float off = players::DistanceToRanges(grounds, settings.players);
-		const float margin = off == 0.0f ? players::MarginInRanges(grounds, settings.players) : 0.0f;
 		const double milliseconds =
 		    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
-		const TryRank rank {.starts = starts.size(),
-		                    .joined = isJoined,
-		                    .complete = isComplete,
-		                    .off = off,
-		                    .neutral = neutral,
-		                    .margin = margin};
-		if (!kept.has_value() || rank.BetterThan({.starts = keptStarts,
-		                                          .joined = keptJoined,
-		                                          .complete = keptComplete,
-		                                          .off = keptOff,
-		                                          .neutral = keptNeutral,
-		                                          .margin = keptMargin}))
+		const auto rank = *rankOrNot;
+		if (!kept.has_value() || rank.BetterThan(keptRank()))
 		{
 			otherTries += kept.has_value() ? keptMilliseconds : 0.0;
 			kept = std::move(finished);
 			keptTowns = towns;
 			keptFitting = fitting;
 			keptMilliseconds = milliseconds;
-			keptStarts = starts.size();
-			keptJoined = isJoined;
-			keptComplete = isComplete;
-			keptNeutral = neutral;
-			keptOff = off;
-			keptMargin = margin;
+			keptStarts = rank.starts;
+			keptJoined = rank.joined;
+			keptComplete = rank.complete;
+			keptNeutral = rank.neutral;
+			keptOff = rank.off;
+			keptMargin = rank.margin;
 		}
 		else
 		{
