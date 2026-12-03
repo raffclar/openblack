@@ -107,6 +107,7 @@ class QuadIndices;
 class LandShadowBake;
 class L3DSubMesh;
 class OffscreenScreenshots;
+class RenderThread;
 class ScreenGlowPass;
 class MorphStreamLayouts;
 class ShaderProgram;
@@ -119,7 +120,8 @@ struct Frustum;
 class Renderer final: public RendererInterface
 {
 public:
-	Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallback) noexcept;
+	Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallback,
+	         std::unique_ptr<RenderThread>&& renderThread) noexcept;
 	~Renderer() noexcept final;
 
 	[[nodiscard]] ShaderManager* GetShaderManager() const noexcept final;
@@ -817,6 +819,8 @@ private:
 
 	std::unique_ptr<ShaderManager> _shaderManager;
 	std::unique_ptr<BgfxCallback> _bgfxCallback;
+	/// The thread that draws the frames of bgfx, when the game owns it. It reads the callback, thus it stops first.
+	std::unique_ptr<RenderThread> _renderThread;
 	uint32_t _bgfxReset;
 	/// Pictures of frames drawn aside, while the window has no buffers to read
 	std::unique_ptr<OffscreenScreenshots> _offscreenShots;

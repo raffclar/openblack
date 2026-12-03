@@ -58,6 +58,7 @@
 #include "Common/CrashHandler.h"
 #include "Common/MainThreadQueue.h"
 #include "Common/PlayerProfiles.h"
+#include "Common/ThreadPriority.h"
 #include "Common/UserData.h"
 #include "Common/WorkerPools.h"
 #include "Creature/CreatureHairLight.h"
@@ -101,6 +102,7 @@
 #include "Graphics/PipelineCache.h"
 #include "Graphics/Primitive.h"
 #include "Graphics/QuadIndices.h"
+#include "Graphics/RenderThread.h"
 #include "Graphics/RendererDetail.h"
 #include "Graphics/ScreenGlow.h"
 #include "Graphics/ScreenGlowPass.h"
@@ -435,6 +437,7 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 	init.swapChain.numBackBuffers = k_BackBuffers;
 	init.callback = dynamic_cast<bgfx::CallbackI*>(bgfxCallback.get());
 
+	std::unique_ptr<graphics::RenderThread> renderThread;
 #if defined(__EMSCRIPTEN__)
 	// In the browser, only the thread that owns the canvas can draw into it. The web platform gives the canvas to a
 	// render thread of its own, which then draws the frames of bgfx while this thread prepares the next frame. When that
@@ -442,6 +445,17 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 	if (!web::StartRenderThread())
 	{
 		bgfx::renderFrame();
+	}
+#elif defined(_WIN32)
+	// On Windows, the game owns the render thread of bgfx and gives it the level of the game thread. When other programs
+	// load the machine, the system then does not stop the render thread for many milliseconds while the game thread
+	// waits for it.
+	// bgfx keeps the first thread that draws its frames until the process ends. Thus a new thread cannot draw when bgfx
+	// starts again. The renderer with no device draws nothing, and some processes, such as the tests, start it many
+	// times. Thus that renderer uses the thread that bgfx makes.
+	if (backend != GraphicsBackend::Noop)
+	{
+		renderThread = graphics::RenderThread::ForBgfx(thread_priority::k_GameThreadLevel);
 	}
 #endif
 	if (!bgfx::init(init))
@@ -464,12 +478,14 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 		return nullptr;
 	}
 
-	return std::make_unique<Renderer>(bgfxReset, std::move(bgfxCallback));
+	return std::make_unique<Renderer>(bgfxReset, std::move(bgfxCallback), std::move(renderThread));
 }
 
-Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallback) noexcept
+Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallback,
+                   std::unique_ptr<RenderThread>&& renderThread) noexcept
     : _shaderManager(std::make_unique<ShaderManager>())
     , _bgfxCallback(std::move(bgfxCallback))
+    , _renderThread(std::move(renderThread))
     , _bgfxReset(bgfxReset)
     , _offscreenShots(std::make_unique<OffscreenScreenshots>())
     , _screenGlow(std::make_unique<ScreenGlowPass>())
@@ -604,6 +620,8 @@ Renderer::~Renderer() noexcept
 	_shaderManager.reset();
 	bgfx::frame();
 	bgfx::shutdown();
+	// The render thread ends after the renderer stopped
+	_renderThread.reset();
 #if defined(__EMSCRIPTEN__)
 	web::WaitForRenderThreadStop();
 #endif

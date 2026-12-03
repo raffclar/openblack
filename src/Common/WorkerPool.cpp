@@ -13,6 +13,8 @@
 #include <ranges>
 #include <utility>
 
+#include "ThreadPriority.h"
+
 using namespace openblack;
 
 WorkerThreads::WorkerThreads(size_t threads)
@@ -87,6 +89,8 @@ void WorkerThreads::DoJobs(Batch& batch, size_t lane)
 
 void WorkerThreads::Work(const std::stop_token& stop, size_t lane)
 {
+	// The game thread waits for the jobs of its frame. Thus the threads run at the level of the game thread.
+	const thread_priority::Scope priority(thread_priority::k_GameThreadLevel);
 	while (true)
 	{
 		Batch* batch = nullptr;
