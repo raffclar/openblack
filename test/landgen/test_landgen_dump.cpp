@@ -391,6 +391,7 @@ TEST(LandgenDump, WritesTheLandOfEachSeedWhenTheEnvironmentAsksForIt)
 			         {"cliffFull", &settings.shelf.cliffFull},
 			         {"bankLow", &settings.shelf.bankLow},
 			         {"stripFrequency", &settings.shelf.stripFrequency},
+			         {"beachAltitude", &settings.thresholds.beachAltitude},
 			         {"bankHigh", &settings.shelf.bankHigh},
 			         {"cliffRise", &settings.shelf.cliffRise},
 			         {"cliffTopLow", &settings.shelf.cliffTopLow},

@@ -21,6 +21,7 @@
 #include <numeric>
 #include <optional>
 #include <queue>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -2204,10 +2205,13 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 	const float farthestEdge = settings.stripEdges.empty() ? stepCount : settings.stripEdges.back().distance;
 	const auto nearest = FindNearestWater(sea, distance, farthestEdge);
 	const auto rings = StepRings(sea);
+	const auto rising = RisingCoast(sea);
 	Grid<float> edgeWaves(side, 0.0f);
 	Grid<float> sectorWaves(side, 0.0f);
 	std::vector<float> coastWaves;
+	// The noise of the coast that can rise, and of all the coast
 	std::vector<float> coastSectors;
+	std::vector<float> allSectors;
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -2229,12 +2233,18 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			sectorWaves.values[index] = sector;
 			if (distance.values[index] <= 1.0f)
 			{
+				allSectors.push_back(sector);
+			}
+			if (rising.values[index] != 0)
+			{
 				coastSectors.push_back(sector);
 			}
 		}
 	}
 	std::ranges::sort(coastWaves);
-	const auto beaches = FindBeachSectors(std::move(coastSectors), settings.beachShare, settings.beachBlend);
+	// With no coast that can rise, the beaches take their share of all the coast
+	const auto beaches = FindBeachSectors(coastSectors.empty() ? std::move(allSectors) : std::move(coastSectors),
+	                                      settings.beachShare, settings.beachBlend);
 	const auto shareOf = [&](size_t index) {
 		// With no coast to compare, the strip ends at the middle of the spread
 		float share = 0.5f;
@@ -2437,6 +2447,45 @@ Grid<uint8_t> terrain::StepRings(const Grid<uint8_t>& water)
 		}
 	}
 	return rings;
+}
+
+Grid<uint8_t> terrain::RisingCoast(const Grid<uint8_t>& water)
+{
+	const int side = water.side;
+	const auto rings = StepRings(water);
+	Grid<uint8_t> rising(side, 0);
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			if (water.At(x, z) != 0)
+			{
+				continue;
+			}
+			const bool coast = std::ranges::any_of(std::span(k_Neighbours).first(4), [&](const auto& step) {
+				const int nx = x + step.dx;
+				const int nz = z + step.dz;
+				return water.Contains(nx, nz) && water.At(nx, nz) != 0;
+			});
+			if (!coast)
+			{
+				continue;
+			}
+			bool core = false;
+			for (int dx = -k_RiseReach; dx <= k_RiseReach && !core; ++dx)
+			{
+				for (int dz = -k_RiseReach; dz <= k_RiseReach && !core; ++dz)
+				{
+					const int nx = x + dx;
+					const int nz = z + dz;
+					core =
+					    (dx * dx) + (dz * dz) <= k_RiseReach * k_RiseReach && water.Contains(nx, nz) && rings.At(nx, nz) == 0;
+				}
+			}
+			rising.At(x, z) = core ? 1 : 0;
+		}
+	}
+	return rising;
 }
 
 Grid<uint8_t> terrain::ThinLand(const Grid<uint8_t>& water)

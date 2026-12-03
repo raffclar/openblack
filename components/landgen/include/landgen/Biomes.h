@@ -61,9 +61,11 @@ struct Thresholds
 	/// the ground of a cold weather zone is cold at all heights, from the water to the tops, out to its inner radius of
 	/// 500 m (50 corners).
 	int coldZoneReach {50};
-	/// A beach is lower than this altitude, gentler than this slope and warmer than this temperature
-	float beachAltitude {16.0f};
-	float beachSlope {4.0f};
+	/// A beach is lower than this altitude and warmer than this temperature. On the lands of the story, the sand of a
+	/// country is the band of its altitudes from 0 to the top of the sand, and the slope does not change it. Thus the sand
+	/// goes up the steep banks. Near the sea, the top of the sand of the beach countries has a median of 32 altitude units
+	/// (the median of their land corners within 220 m of the sea).
+	float beachAltitude {32.0f};
 	float beachTemperature {0.35f};
 	/// Swamps are wetter, lower and gentler than this
 	float swampMoisture {0.8f};

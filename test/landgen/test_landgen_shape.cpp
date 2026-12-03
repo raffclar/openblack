@@ -1144,7 +1144,7 @@ TEST(LandgenTerrain, ShoreShelfMakesTheShoreStepsAndABank)
 	EXPECT_EQ(heights.At(10, 10), 4.0f);
 }
 
-TEST(LandgenTerrain, TheBeachesTakeTheShareOfTheCoastOfTheLandsOfTheStory)
+TEST(LandgenTerrain, TheBeachesTakeTheShareOfTheCoastThatCanRiseOnTheLandsOfTheStory)
 {
 	// The noise of 1000 corners of a coast, in a mixed order
 	std::vector<float> coast;
@@ -1155,9 +1155,9 @@ TEST(LandgenTerrain, TheBeachesTakeTheShareOfTheCoastOfTheLandsOfTheStory)
 	}
 	const terrain::ShelfSettings settings;
 	const auto beaches = terrain::FindBeachSectors(coast, settings.beachShare, settings.beachBlend);
-	// On the lands of the story, 9.19% of the coast is a beach: no land 6 m or higher is within 50 m
+	// On the lands of the story, 7.58% of the coast that can rise is a beach: no land 6 m or higher is within 50 m
 	const auto half = std::ranges::count_if(coast, [&beaches](float sector) { return beaches.Weight(sector) >= 0.5f; });
-	EXPECT_NEAR(static_cast<float>(half) / 1000.0f, 0.0919f, 0.001f);
+	EXPECT_NEAR(static_cast<float>(half) / 1000.0f, 0.0758f, 0.001f);
 	// The weight goes from no beach to all beach across the blend
 	EXPECT_EQ(beaches.Weight(beaches.middle - (settings.beachBlend * 0.5f)), 0.0f);
 	EXPECT_EQ(beaches.Weight(beaches.middle + (settings.beachBlend * 0.5f)), 1.0f);
@@ -1262,6 +1262,30 @@ TEST(LandgenTerrain, ThinLandIsASpurOrAnIsletInTheStepRingsButNotANeckBetweenTwo
 			EXPECT_EQ(thin.At(x, z), spur || islet ? 1 : 0) << x << "," << z;
 		}
 	}
+}
+
+TEST(LandgenTerrain, TheCoastCanRiseWhenLandOutOfTheStepRingsIsWithin50Metres)
+{
+	// The sea is under x = 10, and a spur of land one corner wide goes into the sea along z = 20
+	constexpr int k_Side = 40;
+	Grid<uint8_t> water(k_Side, 0);
+	for (int x = 0; x < 10; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			water.At(x, z) = z == 20 ? 0 : 1;
+		}
+	}
+	const auto rising = terrain::RisingCoast(water);
+	// The straight coast has land out of the step rings 3 corners away
+	EXPECT_EQ(rising.At(10, 30), 1);
+	// On the spur, the nearest land out of the step rings is (13, 20)
+	EXPECT_EQ(rising.At(8, 20), 1);
+	EXPECT_EQ(rising.At(7, 20), 0);
+	EXPECT_EQ(rising.At(0, 20), 0);
+	// Land away from the water and the water are not coast
+	EXPECT_EQ(rising.At(20, 30), 0);
+	EXPECT_EQ(rising.At(5, 30), 0);
 }
 
 TEST(LandgenTerrain, ShoreShelfPutsTheThinLandUnderTheSea)
