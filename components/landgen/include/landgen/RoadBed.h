@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -135,6 +136,29 @@ struct Bed
 
 /// The land with the bed cut and filled into it, and with the banks that join the bed to the land, in metres
 [[nodiscard]] Grid<float> Grade(const Bed& bed, const Ground& ground, const Settings& settings);
+
+/// The grade of one ground for a caller that grades it again after small changes of the bed or of the fixed corners, as
+/// the passes that remove the dams do. Each call gives the same heights as Grade to the bit. After the first call, a call
+/// works again only on the corners that a change of the bed or of the fixed corners can reach.
+class Grader
+{
+public:
+	/// The heights and the lowest heights of the ground must not change while the grader is in use. The fixed corners can
+	/// change between two calls.
+	Grader(const Ground& ground, const Settings& settings);
+	~Grader();
+	Grader(const Grader&) = delete;
+	Grader& operator=(const Grader&) = delete;
+	Grader(Grader&&) noexcept;
+	Grader& operator=(Grader&&) = delete;
+
+	/// The land with the bed cut and filled into it, as Grade gives it for the fixed corners of the ground at this call
+	[[nodiscard]] Grid<float> Grade(const Bed& bed);
+
+private:
+	struct Work;
+	std::unique_ptr<Work> m_Work;
+};
 
 /// The slope of each corner, from the heights in metres of the corners next to it on each axis, as the measure of the
 /// lands has it. A corner on the edge uses itself in place of the corner that is not on the map.

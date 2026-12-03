@@ -10,10 +10,15 @@
 #include "landgen/RoadBed.h"
 
 #include <cmath>
+#include <cstring>
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <initializer_list>
 #include <limits>
+#include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -546,172 +551,349 @@ Grid<float> roads::SpillLevelsOf(const Grid<float>& heights)
 	return level;
 }
 
-Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& settings)
+namespace
 {
-	const int side = ground.metres.side;
-	// For each corner: the lowest and the highest height that the banks of the bed let it have, the largest change from
-	// the land that the bed lets it have, and the largest change that the nearest fixed corner and the nearest ring let it
-	// have
-	Grid<float> lowest(side, -k_Infinity);
-	Grid<float> highest(side, k_Infinity);
-	Grid<float> change(side, 0.0f);
-	Grid<float> fromFixed(side, k_Infinity);
-	Grid<float> fromRing(side, k_Infinity);
-	Grid<float> toBed(side, k_Infinity);
-	for (size_t i = 0; i < bed.covered.values.size(); ++i)
+/// The values of a few grids at one corner, and the test that they are the same to the bit
+template <size_t N>
+std::array<float, N> ValuesAt(const std::array<Grid<float>, N>& grids, size_t index)
+{
+	std::array<float, N> values {};
+	for (size_t k = 0; k < N; ++k)
 	{
-		if (bed.covered.values[i] != 0)
-		{
-			toBed.values[i] = 0.0f;
-			lowest.values[i] = bed.height.values[i];
-			highest.values[i] = bed.height.values[i];
-			change.values[i] = std::fabs(bed.height.values[i] - ground.metres.values[i]);
-		}
-		if (ground.fixed.values[i] == k_Ring)
-		{
-			fromRing.values[i] = 0.0f;
-		}
-		else if (ground.fixed.values[i] != 0)
-		{
-			fromFixed.values[i] = 0.0f;
-		}
+		values[k] = grids[k].values[index];
 	}
-	const float cutRise = settings.cutSlope * k_MetresPerCorner;
-	const float fillRise = settings.fillSlope * k_MetresPerCorner;
-	const float taperRise = settings.taper * k_MetresPerCorner;
-	ChamferPasses(side, [&](size_t here, size_t there, float length) {
-		lowest.values[here] = std::max(lowest.values[here], lowest.values[there] - (fillRise * length));
-		highest.values[here] = std::min(highest.values[here], highest.values[there] + (cutRise * length));
-		toBed.values[here] = std::min(toBed.values[here], toBed.values[there] + length);
-	});
+	return values;
+}
 
-	// A steep side next to the bed that is not too high, such as a low cliff or the side of a small hill, gets a bank of
-	// the fixed slope back to where the bank meets the land. A corner gets the full bank when the bank meets the land
-	// within the reach of the deepest bank and the cut or the fill at the corner is no more than the deepest bank.
-	const float reachOfBank = settings.deepestBank / std::min(cutRise, fillRise);
-	Grid<float> toMetCut(side, k_Infinity);
-	Grid<float> toMetFill(side, k_Infinity);
-	for (size_t i = 0; i < toBed.values.size(); ++i)
+template <size_t N>
+bool SameBits(const std::array<Grid<float>, N>& grids, size_t index, const std::array<float, N>& before)
+{
+	for (size_t k = 0; k < N; ++k)
 	{
-		if (bed.covered.values[i] != 0 || toBed.values[i] > 2.0f * reachOfBank)
+		if (std::bit_cast<uint32_t>(grids[k].values[index]) != std::bit_cast<uint32_t>(before[k]))
 		{
-			continue;
-		}
-		const float land = ground.metres.values[i];
-		const float bedCut = highest.values[i] - (cutRise * toBed.values[i]);
-		const float bedFill = lowest.values[i] + (fillRise * toBed.values[i]);
-		if (land <= highest.values[i] && land >= bedCut)
-		{
-			toMetCut.values[i] = 0.0f;
-		}
-		if (land >= lowest.values[i] && land <= bedFill)
-		{
-			toMetFill.values[i] = 0.0f;
+			return false;
 		}
 	}
-	// A bank also starts where the land between the bed and the bank meets a steep side, such as the foot of a cliff
-	Grid<float> bankHigh(side, k_Infinity);
-	Grid<float> bankLow(side, -k_Infinity);
-	for (size_t i = 0; i < toBed.values.size(); ++i)
+	return true;
+}
+
+/// A mark for each corner of a grid, and the rows that have marks
+struct Marks
+{
+	std::vector<uint8_t> marks;
+	ChamferRows rows;
+	size_t side {0};
+
+	void Start(size_t gridSide)
 	{
-		if (toMetCut.values[i] == 0.0f)
-		{
-			bankHigh.values[i] = ground.metres.values[i];
-		}
-		if (toMetFill.values[i] == 0.0f)
-		{
-			bankLow.values[i] = ground.metres.values[i];
-		}
+		side = gridSide;
+		marks.assign(gridSide * gridSide, 0);
+		rows = {};
 	}
-	ChamferPasses(side, [&](size_t here, size_t there, float length) {
-		toMetCut.values[here] = std::min(toMetCut.values[here], toMetCut.values[there] + length);
-		toMetFill.values[here] = std::min(toMetFill.values[here], toMetFill.values[there] + length);
-		bankHigh.values[here] = std::min(bankHigh.values[here], bankHigh.values[there] + (cutRise * length));
-		bankLow.values[here] = std::max(bankLow.values[here], bankLow.values[there] - (fillRise * length));
-	});
-	for (size_t i = 0; i < toBed.values.size(); ++i)
+
+	/// Removes all the marks
+	void Clear()
 	{
-		if (bed.covered.values[i] == 0)
-		{
-			highest.values[i] = std::min(highest.values[i], bankHigh.values[i]);
-			lowest.values[i] = std::max(lowest.values[i], bankLow.values[i]);
-		}
+		std::fill(marks.begin() + static_cast<std::ptrdiff_t>(rows.first * side),
+		          marks.begin() + static_cast<std::ptrdiff_t>(rows.end * side), uint8_t {0});
+		rows = {};
 	}
-	for (size_t i = 0; i < change.values.size(); ++i)
+
+	/// Marks each corner that has a mark in one of the other lists
+	void Join(std::initializer_list<const Marks*> lists)
 	{
-		if (bed.covered.values[i] != 0 || ground.fixed.values[i] != 0 || toBed.values[i] > reachOfBank)
+		Clear();
+		rows = {.first = side, .end = 0};
+		for (const auto* list : lists)
 		{
-			continue;
+			if (list->rows.first >= list->rows.end)
+			{
+				continue;
+			}
+			rows.first = std::min(rows.first, list->rows.first);
+			rows.end = std::max(rows.end, list->rows.end);
+			for (size_t i = list->rows.first * side; i < list->rows.end * side; ++i)
+			{
+				marks[i] = static_cast<uint8_t>(marks[i] | list->marks[i]);
+			}
 		}
-		const float land = ground.metres.values[i];
-		const float cut = land - highest.values[i];
-		const float fill = lowest.values[i] - land;
-		if (cut > 0.0f && cut <= settings.deepestBank && toMetCut.values[i] <= reachOfBank)
+		if (rows.first >= rows.end)
 		{
-			change.values[i] = std::max(change.values[i], cut);
-		}
-		else if (fill > 0.0f && fill <= settings.deepestBank && toMetFill.values[i] <= reachOfBank)
-		{
-			change.values[i] = std::max(change.values[i], fill);
+			rows = {};
 		}
 	}
 
-	// The change from the land becomes less away from the bed. Where the land is less steep than the bank, it becomes
-	// less by the slope of the bank minus the slope of the land, so that the bank keeps its fixed slope until it meets
-	// the land. Where the land is steeper, it becomes less by the taper, or by less where the taper makes a cliff.
-	const float steepestFace = settings.cliffSlope - (2.0f * k_CliffMargin);
-	// The largest taper at a corner that keeps the new ground less steep than a cliff, where the land is not a cliff
-	const auto taperOf = [&](float slope, float taper) {
+	/// Adds the row of a mark
+	void AddRow(size_t row)
+	{
+		if (rows.first >= rows.end)
+		{
+			rows = {.first = row, .end = row + 1};
+			return;
+		}
+		rows.first = std::min(rows.first, row);
+		rows.end = std::max(rows.end, row + 1);
+	}
+};
+} // namespace
+
+/// The grids of the last grade. The bed gives the first chamfer, the bed and the first chamfer give the second chamfer,
+/// and these give the change at each corner. The change and the distances from the fixed corners make a third chamfer
+/// two times. Each chamfer keeps the values after its first pass and after its second pass, so that a call can do the
+/// passes again only where a change reaches.
+struct roads::Grader::Work
+{
+	// The fields of each chamfer
+	static constexpr size_t k_Lowest = 0;
+	static constexpr size_t k_Highest = 1;
+	static constexpr size_t k_ToBed = 2;
+	static constexpr size_t k_ToMetCut = 0;
+	static constexpr size_t k_ToMetFill = 1;
+	static constexpr size_t k_BankHigh = 2;
+	static constexpr size_t k_BankLow = 3;
+	static constexpr size_t k_Change = 0;
+	static constexpr size_t k_FromFixed = 1;
+	static constexpr size_t k_FromRing = 2;
+	using Three = std::array<Grid<float>, 3>;
+	using Four = std::array<Grid<float>, 4>;
+
+	Ground ground;
+	Settings settings;
+	int side;
+	size_t count;
+	float cutRise;
+	float fillRise;
+	float reachOfBank;
+	float steepestFace;
+	float farthest;
+	Grid<float> landSlopes;
+	Grid<float> fixedRate;
+	Grid<float> ringRate;
+
+	// The bed and the fixed corners of the last call
+	bool done {false};
+	Grid<float> bedHeight;
+	Grid<uint8_t> covered;
+	Grid<uint8_t> fixed;
+
+	// The lowest and the highest heights that the bed lets each corner have, and the distance to the bed
+	Three bedUp;
+	Three bed;
+	// The distances to where the banks meet the land, and the heights that the banks from there let each corner have
+	Four bankUp;
+	Four bank;
+	// The lowest and the highest heights from the bed and the banks together, and the rate at which a change becomes less
+	Grid<float> lowest;
+	Grid<float> highest;
+	Grid<float> rate;
+	// The change at each corner and the largest change that the fixed corners and the rings let it have, after each pass
+	Three changeUp;
+	Three change;
+	Three changeAgainUp;
+	Three changeAgain;
+	// The graded land before the passes that remove the new cliffs
+	Grid<float> graded;
+
+	// The corners that a call works on again
+	Marks bedChanged;
+	Marks fixedChanged;
+	Marks passStart;
+	Marks passUp;
+	Marks passDown;
+	Marks bedPass;
+	Marks bankPass;
+	Marks boundsChanged;
+	Marks rateChanged;
+	Marks changePass;
+	Marks changeAgainPass;
+	// A list with no marks, for a chamfer whose relax data does not change
+	Marks noChange;
+
+	Work(const Ground& landGround, const Settings& gradeSettings)
+	    : ground(landGround)
+	    , settings(gradeSettings)
+	    , side(landGround.metres.side)
+	    , count(landGround.metres.values.size())
+	    , cutRise(gradeSettings.cutSlope * k_MetresPerCorner)
+	    , fillRise(gradeSettings.fillSlope * k_MetresPerCorner)
+	    , reachOfBank(gradeSettings.deepestBank / std::min(cutRise, fillRise))
+	    , steepestFace(gradeSettings.cliffSlope - (2.0f * k_CliffMargin))
+	    , farthest(gradeSettings.farthestChange / k_MetresPerCorner)
+	    , landSlopes(SlopesOf(landGround.metres))
+	    , fixedRate(side, 0.0f)
+	    , ringRate(side, 0.0f)
+	{
+		for (size_t i = 0; i < count; ++i)
+		{
+			const float slope = landSlopes.values[i];
+			fixedRate.values[i] = TaperOf(slope, settings.fixedTaper) * k_MetresPerCorner;
+			ringRate.values[i] = TaperOf(slope, settings.ringTaper) * k_MetresPerCorner;
+		}
+	}
+
+	/// The largest taper at a corner that keeps the new ground less steep than a cliff, where the land is not a cliff
+	[[nodiscard]] float TaperOf(float slope, float taper) const
+	{
 		return slope < settings.cliffSlope ? std::clamp(steepestFace - slope, k_LeastTaper, taper) : taper;
-	};
-	const auto landSlopes = SlopesOf(ground.metres);
-	Grid<float> rate(side, taperRise);
-	Grid<float> fixedRate(side, 0.0f);
-	Grid<float> ringRate(side, 0.0f);
-	for (size_t i = 0; i < rate.values.size(); ++i)
+	}
+
+	/// The start of the chamfer from the bed
+	void StartBed(size_t i, Three& values) const
+	{
+		const bool onBed = covered.values[i] != 0;
+		values[k_Lowest].values[i] = onBed ? bedHeight.values[i] : -k_Infinity;
+		values[k_Highest].values[i] = onBed ? bedHeight.values[i] : k_Infinity;
+		values[k_ToBed].values[i] = onBed ? 0.0f : k_Infinity;
+	}
+
+	[[nodiscard]] auto RelaxBed(Three& values) const
+	{
+		return [&values, this](size_t here, size_t there, float length) {
+			auto& low = values[k_Lowest].values;
+			auto& high = values[k_Highest].values;
+			auto& toBed = values[k_ToBed].values;
+			low[here] = std::max(low[here], low[there] - (fillRise * length));
+			high[here] = std::min(high[here], high[there] + (cutRise * length));
+			toBed[here] = std::min(toBed[here], toBed[there] + length);
+		};
+	}
+
+	/// A steep side next to the bed that is not too high, such as a low cliff or the side of a small hill, gets a bank of
+	/// the fixed slope back to where the bank meets the land. A corner gets the full bank when the bank meets the land
+	/// within the reach of the deepest bank and the cut or the fill at the corner is no more than the deepest bank. A bank
+	/// also starts where the land between the bed and the bank meets a steep side, such as the foot of a cliff.
+	void StartBank(size_t i, Four& values) const
 	{
 		const float land = ground.metres.values[i];
-		float bank = 0.0f;
+		float toMetCut = k_Infinity;
+		float toMetFill = k_Infinity;
+		const float toBed = bed[k_ToBed].values[i];
+		if (covered.values[i] == 0 && toBed <= 2.0f * reachOfBank)
+		{
+			const float high = bed[k_Highest].values[i];
+			const float low = bed[k_Lowest].values[i];
+			const float bedCut = high - (cutRise * toBed);
+			const float bedFill = low + (fillRise * toBed);
+			if (land <= high && land >= bedCut)
+			{
+				toMetCut = 0.0f;
+			}
+			if (land >= low && land <= bedFill)
+			{
+				toMetFill = 0.0f;
+			}
+		}
+		values[k_ToMetCut].values[i] = toMetCut;
+		values[k_ToMetFill].values[i] = toMetFill;
+		values[k_BankHigh].values[i] = toMetCut == 0.0f ? land : k_Infinity;
+		values[k_BankLow].values[i] = toMetFill == 0.0f ? land : -k_Infinity;
+	}
+
+	[[nodiscard]] auto RelaxBank(Four& values) const
+	{
+		return [&values, this](size_t here, size_t there, float length) {
+			auto& toMetCut = values[k_ToMetCut].values;
+			auto& toMetFill = values[k_ToMetFill].values;
+			auto& bankHigh = values[k_BankHigh].values;
+			auto& bankLow = values[k_BankLow].values;
+			toMetCut[here] = std::min(toMetCut[here], toMetCut[there] + length);
+			toMetFill[here] = std::min(toMetFill[here], toMetFill[there] + length);
+			bankHigh[here] = std::min(bankHigh[here], bankHigh[there] + (cutRise * length));
+			bankLow[here] = std::max(bankLow[here], bankLow[there] - (fillRise * length));
+		};
+	}
+
+	/// The lowest and the highest heights from the bed and the banks together
+	void Bounds(size_t i)
+	{
+		if (covered.values[i] == 0)
+		{
+			highest.values[i] = std::min(bed[k_Highest].values[i], bank[k_BankHigh].values[i]);
+			lowest.values[i] = std::max(bed[k_Lowest].values[i], bank[k_BankLow].values[i]);
+		}
+		else
+		{
+			highest.values[i] = bed[k_Highest].values[i];
+			lowest.values[i] = bed[k_Lowest].values[i];
+		}
+	}
+
+	/// The rate at which the change from the land becomes less. Where the land is less steep than the bank, the change
+	/// becomes less by the slope of the bank minus the slope of the land, so that the bank keeps its fixed slope until it
+	/// meets the land. Where the land is steeper, it becomes less by the taper, or by less where the taper makes a cliff.
+	void Rate(size_t i)
+	{
+		const float land = ground.metres.values[i];
+		float slopeOfBank = 0.0f;
 		if (land > highest.values[i])
 		{
-			bank = settings.cutSlope;
+			slopeOfBank = settings.cutSlope;
 		}
 		else if (land < lowest.values[i])
 		{
-			bank = settings.fillSlope;
+			slopeOfBank = settings.fillSlope;
 		}
 		const float slope = landSlopes.values[i];
 		// On a cliff, the change becomes less as fast as the steepest cliff face lets it. Thus a cut or a fill on a cliff
 		// does not go far along the cliff.
 		const float cliffFace = slope >= settings.cliffSlope ? settings.steepestFace - slope : 0.0f;
-		rate.values[i] = std::max({taperOf(slope, settings.taper), bank - slope, cliffFace}) * k_MetresPerCorner;
-		fixedRate.values[i] = taperOf(slope, settings.fixedTaper) * k_MetresPerCorner;
-		ringRate.values[i] = taperOf(slope, settings.ringTaper) * k_MetresPerCorner;
-	}
-	constexpr int k_ChangePasses = 2;
-	for (int pass = 0; pass < k_ChangePasses; ++pass)
-	{
-		ChamferPasses(side, [&](size_t here, size_t there, float length) {
-			change.values[here] = std::max(change.values[here], change.values[there] - (rate.values[here] * length));
-			fromFixed.values[here] =
-			    std::min(fromFixed.values[here], fromFixed.values[there] + (fixedRate.values[here] * length));
-			fromRing.values[here] = std::min(fromRing.values[here], fromRing.values[there] + (ringRate.values[here] * length));
-		});
+		rate.values[i] = std::max({TaperOf(slope, settings.taper), slopeOfBank - slope, cliffFace}) * k_MetresPerCorner;
 	}
 
-	const float farthest = settings.farthestChange / k_MetresPerCorner;
-	Grid<float> graded = ground.metres;
-	for (size_t i = 0; i < graded.values.size(); ++i)
+	/// The start of the chamfer of the change: the change at the bed and at the banks, and the fixed corners and the rings
+	void StartChange(size_t i, Three& values) const
 	{
-		if (ground.fixed.values[i] != 0 || change.values[i] <= 0.0f)
-		{
-			continue;
-		}
+		const bool onBed = covered.values[i] != 0;
 		const float land = ground.metres.values[i];
-		const float target = [&]() {
-			if (bed.covered.values[i] != 0)
+		float most = onBed ? std::fabs(bedHeight.values[i] - land) : 0.0f;
+		if (!onBed && fixed.values[i] == 0 && bed[k_ToBed].values[i] <= reachOfBank)
+		{
+			const float cut = land - highest.values[i];
+			const float fill = lowest.values[i] - land;
+			if (cut > 0.0f && cut <= settings.deepestBank && bank[k_ToMetCut].values[i] <= reachOfBank)
 			{
-				return bed.height.values[i];
+				most = std::max(most, cut);
+			}
+			else if (fill > 0.0f && fill <= settings.deepestBank && bank[k_ToMetFill].values[i] <= reachOfBank)
+			{
+				most = std::max(most, fill);
+			}
+		}
+		values[k_Change].values[i] = most;
+		values[k_FromFixed].values[i] = fixed.values[i] != 0 && fixed.values[i] != k_Ring ? 0.0f : k_Infinity;
+		values[k_FromRing].values[i] = fixed.values[i] == k_Ring ? 0.0f : k_Infinity;
+	}
+
+	/// The change from the land becomes less away from the bed
+	[[nodiscard]] auto RelaxChange(Three& values) const
+	{
+		return [&values, this](size_t here, size_t there, float length) {
+			auto& most = values[k_Change].values;
+			auto& fromFixed = values[k_FromFixed].values;
+			auto& fromRing = values[k_FromRing].values;
+			most[here] = std::max(most[here], most[there] - (rate.values[here] * length));
+			fromFixed[here] = std::min(fromFixed[here], fromFixed[there] + (fixedRate.values[here] * length));
+			fromRing[here] = std::min(fromRing[here], fromRing[there] + (ringRate.values[here] * length));
+		};
+	}
+
+	/// The height of the corner from the bed, the banks and the largest change
+	void Graded(size_t i)
+	{
+		const float land = ground.metres.values[i];
+		const auto& passed = changeAgain;
+		const float most = passed[k_Change].values[i];
+		if (fixed.values[i] != 0 || most <= 0.0f)
+		{
+			graded.values[i] = land;
+			return;
+		}
+		const bool onBed = covered.values[i] != 0;
+		const float target = [&]() {
+			if (onBed)
+			{
+				return bedHeight.values[i];
 			}
 			if (lowest.values[i] > highest.values[i])
 			{
@@ -721,14 +903,247 @@ Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& s
 			return std::clamp(land, lowest.values[i], highest.values[i]);
 		}();
 		// The bed itself is level up to the shores and the rivers. Only the banks become less near them.
-		float most = bed.covered.values[i] != 0 ? std::min(change.values[i], fromRing.values[i])
-		                                        : std::min({change.values[i], fromFixed.values[i], fromRing.values[i]});
+		float largest = onBed ? std::min(most, passed[k_FromRing].values[i])
+		                      : std::min({most, passed[k_FromFixed].values[i], passed[k_FromRing].values[i]});
 		// The change stops at the farthest change from the bed, with the slope of a cut bank before it
-		most = std::min(most, std::max(0.0f, farthest - toBed.values[i]) * cutRise);
-		float height = std::clamp(target, land - most, land + most);
+		largest = std::min(largest, std::max(0.0f, farthest - bed[k_ToBed].values[i]) * cutRise);
+		float height = std::clamp(target, land - largest, land + largest);
 		height = std::max(height, std::min(land, ground.lowest.values[i]));
 		graded.values[i] = height;
 	}
+
+	void First(const Bed& newBed)
+	{
+		bedHeight = newBed.height;
+		covered = newBed.covered;
+		fixed = ground.fixed;
+		const auto make3 = [this]() {
+			return Three {Grid<float>(side, 0.0f), Grid<float>(side, 0.0f), Grid<float>(side, 0.0f)};
+		};
+		bedUp = make3();
+		bankUp = Four {Grid<float>(side, 0.0f), Grid<float>(side, 0.0f), Grid<float>(side, 0.0f), Grid<float>(side, 0.0f)};
+		changeUp = make3();
+		lowest = Grid<float>(side, 0.0f);
+		highest = Grid<float>(side, 0.0f);
+		rate = Grid<float>(side, 0.0f);
+		graded = Grid<float>(side, 0.0f);
+
+		for (size_t i = 0; i < count; ++i)
+		{
+			StartBed(i, bedUp);
+		}
+		ChamferUp(side, RelaxBed(bedUp));
+		bed = bedUp;
+		ChamferDown(side, RelaxBed(bed));
+
+		for (size_t i = 0; i < count; ++i)
+		{
+			StartBank(i, bankUp);
+		}
+		ChamferUp(side, RelaxBank(bankUp));
+		bank = bankUp;
+		ChamferDown(side, RelaxBank(bank));
+
+		for (size_t i = 0; i < count; ++i)
+		{
+			Bounds(i);
+			Rate(i);
+			StartChange(i, changeUp);
+		}
+		ChamferUp(side, RelaxChange(changeUp));
+		change = changeUp;
+		ChamferDown(side, RelaxChange(change));
+		changeAgainUp = change;
+		ChamferUp(side, RelaxChange(changeAgainUp));
+		changeAgain = changeAgainUp;
+		ChamferDown(side, RelaxChange(changeAgain));
+
+		for (size_t i = 0; i < count; ++i)
+		{
+			Graded(i);
+		}
+		for (auto* list : {&bedChanged, &fixedChanged, &passStart, &passUp, &passDown, &bedPass, &bankPass, &boundsChanged,
+		                   &rateChanged, &changePass, &changeAgainPass, &noChange})
+		{
+			list->Start(static_cast<size_t>(side));
+		}
+		done = true;
+	}
+
+	/// One chamfer again: its first pass from the start where `starts` has marks, then its second pass. The relax data
+	/// changed where `relaxChanged` has marks.
+	template <size_t N, typename Start, typename Relax>
+	void PassesAgain(std::array<Grid<float>, N>& up, std::array<Grid<float>, N>& both, const Marks& starts,
+	                 const Marks& relaxChanged, Marks& changed, Start&& start, Relax&& relax)
+	{
+		passUp.Clear();
+		passUp.rows = ChamferPassAgain(
+		    ChamferPass::Up, side, starts.marks, starts.rows, passUp.marks,
+		    [&](size_t i) {
+			    const auto before = ValuesAt(up, i);
+			    start(i, up);
+			    return before;
+		    },
+		    relax(up), [&](size_t i, const std::array<float, N>& before) { return SameBits(up, i, before); });
+		passDown.Join({&passUp, &relaxChanged});
+		changed.Clear();
+		changed.rows = ChamferPassAgain(
+		    ChamferPass::Down, side, passDown.marks, passDown.rows, changed.marks,
+		    [&](size_t i) {
+			    const auto before = ValuesAt(both, i);
+			    for (size_t k = 0; k < N; ++k)
+			    {
+				    both[k].values[i] = up[k].values[i];
+			    }
+			    return before;
+		    },
+		    relax(both), [&](size_t i, const std::array<float, N>& before) { return SameBits(both, i, before); });
+	}
+
+	/// Finds the corners where the bed or the fixed corners changed since the last call, and keeps the new values
+	[[nodiscard]] bool FindChanges(const Bed& newBed)
+	{
+		bedChanged.Clear();
+		fixedChanged.Clear();
+		const auto rowCount = static_cast<size_t>(side);
+		for (size_t row = 0; row < rowCount; ++row)
+		{
+			// The bits of a row of two grids are the same
+			const auto sameRow = [&](const auto& now, const auto& kept) {
+				const auto bytes = rowCount * sizeof(now[0]);
+				return std::memcmp(now.data() + (row * rowCount), kept.data() + (row * rowCount), bytes) == 0;
+			};
+			if (!sameRow(newBed.covered.values, covered.values) || !sameRow(newBed.height.values, bedHeight.values))
+			{
+				for (size_t i = row * rowCount; i < (row + 1) * rowCount; ++i)
+				{
+					const uint8_t onBed = newBed.covered.values[i];
+					const bool heightChanged =
+					    std::bit_cast<uint32_t>(newBed.height.values[i]) != std::bit_cast<uint32_t>(bedHeight.values[i]);
+					if (onBed != covered.values[i] || (onBed != 0 && heightChanged))
+					{
+						bedChanged.marks[i] = 1;
+						bedChanged.AddRow(row);
+					}
+					covered.values[i] = onBed;
+					bedHeight.values[i] = newBed.height.values[i];
+				}
+			}
+			if (!sameRow(ground.fixed.values, fixed.values))
+			{
+				for (size_t i = row * rowCount; i < (row + 1) * rowCount; ++i)
+				{
+					if (ground.fixed.values[i] != fixed.values[i])
+					{
+						fixedChanged.marks[i] = 1;
+						fixedChanged.AddRow(row);
+						fixed.values[i] = ground.fixed.values[i];
+					}
+				}
+			}
+		}
+		return bedChanged.rows.first < bedChanged.rows.end || fixedChanged.rows.first < fixedChanged.rows.end;
+	}
+
+	void Again(const Bed& newBed)
+	{
+		if (!FindChanges(newBed))
+		{
+			return;
+		}
+		PassesAgain(
+		    bedUp, bed, bedChanged, noChange, bedPass, [this](size_t i, Three& values) { StartBed(i, values); },
+		    [this](Three& values) { return RelaxBed(values); });
+
+		passStart.Join({&bedPass, &bedChanged});
+		PassesAgain(
+		    bankUp, bank, passStart, noChange, bankPass, [this](size_t i, Four& values) { StartBank(i, values); },
+		    [this](Four& values) { return RelaxBank(values); });
+
+		passStart.Join({&bedPass, &bankPass, &bedChanged});
+		boundsChanged.Clear();
+		rateChanged.Clear();
+		for (size_t i = passStart.rows.first * passStart.side; i < passStart.rows.end * passStart.side; ++i)
+		{
+			if (passStart.marks[i] == 0)
+			{
+				continue;
+			}
+			const float oldLowest = lowest.values[i];
+			const float oldHighest = highest.values[i];
+			Bounds(i);
+			if (std::bit_cast<uint32_t>(oldLowest) == std::bit_cast<uint32_t>(lowest.values[i]) &&
+			    std::bit_cast<uint32_t>(oldHighest) == std::bit_cast<uint32_t>(highest.values[i]))
+			{
+				continue;
+			}
+			const size_t row = i / passStart.side;
+			boundsChanged.marks[i] = 1;
+			boundsChanged.AddRow(row);
+			const float oldRate = rate.values[i];
+			Rate(i);
+			if (std::bit_cast<uint32_t>(oldRate) != std::bit_cast<uint32_t>(rate.values[i]))
+			{
+				rateChanged.marks[i] = 1;
+				rateChanged.AddRow(row);
+			}
+		}
+
+		passStart.Join({&bedChanged, &fixedChanged, &bedPass, &bankPass, &boundsChanged, &rateChanged});
+		PassesAgain(
+		    changeUp, change, passStart, rateChanged, changePass, [this](size_t i, Three& values) { StartChange(i, values); },
+		    [this](Three& values) { return RelaxChange(values); });
+
+		passStart.Join({&changePass, &rateChanged});
+		PassesAgain(
+		    changeAgainUp, changeAgain, passStart, rateChanged, changeAgainPass,
+		    [this](size_t i, Three& values) {
+			    for (size_t k = 0; k < values.size(); ++k)
+			    {
+				    values[k].values[i] = change[k].values[i];
+			    }
+		    },
+		    [this](Three& values) { return RelaxChange(values); });
+
+		passStart.Join({&changeAgainPass, &boundsChanged, &bedPass, &bedChanged, &fixedChanged});
+		for (size_t i = passStart.rows.first * passStart.side; i < passStart.rows.end * passStart.side; ++i)
+		{
+			if (passStart.marks[i] != 0)
+			{
+				Graded(i);
+			}
+		}
+	}
+};
+
+roads::Grader::Grader(const Ground& ground, const Settings& settings)
+    : m_Work(std::make_unique<Work>(ground, settings))
+{
+}
+
+roads::Grader::~Grader() = default;
+roads::Grader::Grader(Grader&&) noexcept = default;
+
+Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& settings)
+{
+	return Grader(ground, settings).Grade(bed);
+}
+
+Grid<float> roads::Grader::Grade(const Bed& bed)
+{
+	auto& work = *m_Work;
+	if (work.done)
+	{
+		work.Again(bed);
+	}
+	else
+	{
+		work.First(bed);
+	}
+	const auto& ground = work.ground;
+	const auto& settings = work.settings;
+	const auto& landSlopes = work.landSlopes;
+	Grid<float> graded = work.graded;
 
 	// The bed and the banks make no new cliff. The change at a new cliff and next to it becomes half as large in each
 	// pass. The first passes change only the banks, so that the bed stays level where it can. After the last of these
