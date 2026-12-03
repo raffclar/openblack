@@ -12,10 +12,10 @@
 #include <cmath>
 
 #include <algorithm>
-#include <functional>
-#include <queue>
 #include <ranges>
 #include <span>
+
+#include "landgen/HeightQueue.h"
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::hydrology;
@@ -28,14 +28,6 @@ constexpr float k_FlatRise = 0.001f;
 constexpr int k_ChannelBank = 4;
 constexpr float k_BankRise = 4.0f;
 
-struct Entry
-{
-	float height;
-	uint32_t index;
-	/// The lower height first, then the lower index, so that the order is the same on every platform
-	bool operator>(const Entry& other) const { return height != other.height ? height > other.height : index > other.index; }
-};
-
 /// Fills the pits from the edge of the map up, as Drain does, but the water flows only along the axes. The corners at or
 /// below the sea level that the sea reaches stay as they are.
 Grid<float> FillAlongAxes(const Grid<float>& heights, float seaLevel)
@@ -43,7 +35,7 @@ Grid<float> FillAlongAxes(const Grid<float>& heights, float seaLevel)
 	const int side = heights.side;
 	Grid<float> filled = heights;
 	std::vector<uint8_t> done(heights.values.size(), 0);
-	std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
+	HeightQueue open;
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -52,16 +44,16 @@ Grid<float> FillAlongAxes(const Grid<float>& heights, float seaLevel)
 			{
 				const auto index = heights.Index(x, z);
 				done[index] = 1;
-				open.push({.height = heights.values[index], .index = static_cast<uint32_t>(index)});
+				open.Push(heights.values[index], static_cast<uint32_t>(index));
 			}
 		}
 	}
-	while (!open.empty())
+	while (!open.Empty())
 	{
-		const auto entry = open.top();
-		open.pop();
-		const int x = heights.XOf(entry.index);
-		const int z = heights.ZOf(entry.index);
+		const auto index = open.Pop();
+		const float level = filled.values[index];
+		const int x = heights.XOf(index);
+		const int z = heights.ZOf(index);
 		for (const auto& step : std::span(k_Neighbours).first(4))
 		{
 			if (!heights.Contains(x + step.dx, z + step.dz))
@@ -75,11 +67,11 @@ Grid<float> FillAlongAxes(const Grid<float>& heights, float seaLevel)
 			}
 			done[next] = 1;
 			auto& height = filled.values[next];
-			if (height > seaLevel || entry.height > seaLevel)
+			if (height > seaLevel || level > seaLevel)
 			{
-				height = std::max(height, entry.height + k_FlatRise);
+				height = std::max(height, level + k_FlatRise);
 			}
-			open.push({.height = height, .index = static_cast<uint32_t>(next)});
+			open.Push(height, static_cast<uint32_t>(next));
 		}
 	}
 	return filled;
@@ -92,7 +84,7 @@ Drainage hydrology::Drain(const Grid<float>& heights, float seaLevel)
 	Drainage drainage {.filled = heights, .receivers = std::vector<int32_t>(heights.values.size(), -1), .order = {}};
 	drainage.order.reserve(heights.values.size());
 	std::vector<uint8_t> done(heights.values.size(), 0);
-	std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
+	HeightQueue open;
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -101,17 +93,17 @@ Drainage hydrology::Drain(const Grid<float>& heights, float seaLevel)
 			{
 				const auto index = heights.Index(x, z);
 				done[index] = 1;
-				open.push({.height = heights.values[index], .index = static_cast<uint32_t>(index)});
+				open.Push(heights.values[index], static_cast<uint32_t>(index));
 			}
 		}
 	}
-	while (!open.empty())
+	while (!open.Empty())
 	{
-		const auto entry = open.top();
-		open.pop();
-		drainage.order.push_back(entry.index);
-		const int x = heights.XOf(entry.index);
-		const int z = heights.ZOf(entry.index);
+		const auto index = open.Pop();
+		const float level = drainage.filled.values[index];
+		drainage.order.push_back(index);
+		const int x = heights.XOf(index);
+		const int z = heights.ZOf(index);
 		for (const auto& step : k_Neighbours)
 		{
 			const int nx = x + step.dx;
@@ -129,11 +121,11 @@ Drainage hydrology::Drain(const Grid<float>& heights, float seaLevel)
 			auto& filled = drainage.filled.values[next];
 			// Ground at or below the sea level that the sea reaches stays as it is: it is the sea
 			// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
-			if (!(filled <= seaLevel && entry.height <= seaLevel))
+			if (!(filled <= seaLevel && level <= seaLevel))
 			{
-				filled = std::max(filled, entry.height + k_FlatRise);
+				filled = std::max(filled, level + k_FlatRise);
 			}
-			open.push({.height = filled, .index = static_cast<uint32_t>(next)});
+			open.Push(filled, static_cast<uint32_t>(next));
 		}
 	}
 

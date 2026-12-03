@@ -13,10 +13,11 @@
 
 #include <algorithm>
 #include <array>
-#include <functional>
 #include <limits>
-#include <queue>
 #include <utility>
+#include <vector>
+
+#include "landgen/HeightQueue.h"
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::roads;
@@ -202,8 +203,7 @@ roads::Spill roads::SpillOf(const Grid<float>& heights)
 	const int side = heights.side;
 	Spill spill {.level = heights, .out = std::vector<int32_t>(heights.values.size(), -1)};
 	std::vector<uint8_t> done(heights.values.size(), 0);
-	using Corner = std::pair<float, size_t>;
-	std::priority_queue<Corner, std::vector<Corner>, std::greater<>> open;
+	HeightQueue open;
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -212,15 +212,15 @@ roads::Spill roads::SpillOf(const Grid<float>& heights)
 			{
 				const auto index = heights.Index(x, z);
 				done[index] = 1;
-				open.emplace(heights.values[index], index);
+				open.Push(heights.values[index], static_cast<uint32_t>(index));
 			}
 		}
 	}
 	constexpr std::array<Step, 4> k_AxisSteps {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
-	while (!open.empty())
+	while (!open.Empty())
 	{
-		const auto [level, here] = open.top();
-		open.pop();
+		const size_t here = open.Pop();
+		const float level = spill.level.values[here];
 		const int x = heights.XOf(here);
 		const int z = heights.ZOf(here);
 		for (const auto& step : k_AxisSteps)
@@ -237,7 +237,7 @@ roads::Spill roads::SpillOf(const Grid<float>& heights)
 			done[next] = 1;
 			spill.level.values[next] = std::max(heights.values[next], level);
 			spill.out[next] = static_cast<int32_t>(here);
-			open.emplace(spill.level.values[next], next);
+			open.Push(spill.level.values[next], static_cast<uint32_t>(next));
 		}
 	}
 	return spill;

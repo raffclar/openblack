@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <set>
 
 #include <gtest/gtest.h>
@@ -75,6 +76,53 @@ TEST(LandgenClimate, DistanceToWaterCountsAlongTheAxesAndTheDiagonals)
 	EXPECT_EQ(distance.At(0, 0), 0.0f);
 	EXPECT_FLOAT_EQ(distance.At(4, 0), 4.0f);
 	EXPECT_NEAR(distance.At(3, 3), 3.0f * 1.41421356f, 1e-4f);
+}
+
+TEST(LandgenClimate, DistanceToWaterGivesTheDistancesOfAChamferCornerByCorner)
+{
+	// Each corner takes the smallest of its distance and the distance through each neighbour, in the order of the passes
+	const auto chamfer = [](const Grid<uint8_t>& water) {
+		constexpr float k_Diagonal = 1.41421356f;
+		Grid<float> distance(water.side, std::numeric_limits<float>::max() / 4.0f);
+		for (size_t i = 0; i < water.values.size(); ++i)
+		{
+			distance.values[i] = water.values[i] != 0 ? 0.0f : distance.values[i];
+		}
+		const auto relax = [&distance](int x, int z, int nx, int nz, float step) {
+			if (distance.Contains(nx, nz))
+			{
+				distance.At(x, z) = std::min(distance.At(x, z), distance.At(nx, nz) + step);
+			}
+		};
+		for (int x = 0; x < water.side; ++x)
+		{
+			for (int z = 0; z < water.side; ++z)
+			{
+				relax(x, z, x - 1, z, 1.0f);
+				relax(x, z, x, z - 1, 1.0f);
+				relax(x, z, x - 1, z - 1, k_Diagonal);
+				relax(x, z, x - 1, z + 1, k_Diagonal);
+			}
+		}
+		for (int x = water.side - 1; x >= 0; --x)
+		{
+			for (int z = water.side - 1; z >= 0; --z)
+			{
+				relax(x, z, x + 1, z, 1.0f);
+				relax(x, z, x, z + 1, 1.0f);
+				relax(x, z, x + 1, z + 1, k_Diagonal);
+				relax(x, z, x + 1, z - 1, k_Diagonal);
+			}
+		}
+		return distance;
+	};
+	for (const int side : {1, 2, 3, 37})
+	{
+		const auto water = MakeGrid<uint8_t>(side, [side](int x, int z) {
+			return static_cast<uint8_t>(((x * 7) + (z * 13)) % 29 == 0 || (side < 4 && x == 0 && z == 0) ? 1 : 0);
+		});
+		EXPECT_EQ(climate::DistanceToWater(water).values, chamfer(water).values) << "side " << side;
+	}
 }
 
 TEST(LandgenClimate, TheLandBehindTheMountainsIsDry)
