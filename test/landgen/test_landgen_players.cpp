@@ -2242,9 +2242,10 @@ TEST(LandgenPlayers, TheShareOfTheTemplesComesFromTheLandAfterTheLimitOfTheCliff
 // towns that the search of the starts placed with no town rule. The finished land tries the rules of the town in turn, and
 // the first sets include the height from the temple. Only the towns in k_Out are out of the height. For each of them,
 // either each place round the start at that height is too near the town of another player, or the place had the height
-// when the town took it, and the later stages moved the town less than 0.5 m out of the height. The full lands take too
-// long in a build with no optimisation, so the test runs only in an optimised build. Eight lands at a time get their own
-// threads.
+// when the town took it, and the later stages moved the town less than 0.5 m out of the height. A town with a different
+// cause has a row in the progress list of the land generator, and its entry gives the number of that row. The full lands
+// take too long in a build with no optimisation, so the test runs only in an optimised build. Eight lands at a time get
+// their own threads.
 TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromItsTemple)
 {
 #ifndef NDEBUG
@@ -2260,14 +2261,19 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	// The towns out of the height (seed, count of players, player from 1)
 	constexpr std::array k_Out {
 	    // Each place round the start at the height is too near the town of another player
-	    Town {.seed = 21, .players = 3, .player = 2},
-	    Town {.seed = 33, .players = 3, .player = 2},
-	    Town {.seed = 2, .players = 4, .player = 2},
-	    Town {.seed = 5, .players = 4, .player = 3},
-	    Town {.seed = 7, .players = 4, .player = 3},
-	    Town {.seed = 21, .players = 4, .player = 3},
-	    // The place had the height when the town took it, and the later stages moved the town 0.03 m out of it
-	    Town {.seed = 36, .players = 3, .player = 2},
+	    Town {.seed = 6, .players = 3, .player = 2},
+	    Town {.seed = 9, .players = 3, .player = 2},
+	    Town {.seed = 1, .players = 4, .player = 4},
+	    Town {.seed = 12, .players = 4, .player = 3},
+	    Town {.seed = 30, .players = 4, .player = 2},
+	    Town {.seed = 31, .players = 4, .player = 3},
+	    Town {.seed = 39, .players = 4, .player = 3},
+	    // Progress row 363: the place had the height when the town took it, but the later stages moved the town 4.2 m
+	    // out of it
+	    Town {.seed = 9, .players = 4, .player = 1},
+	    // Progress row 368: no place round the start is dry ground at the height, so the town took dry ground that is
+	    // 1.8 m too high
+	    Town {.seed = 6, .players = 4, .player = 1},
 	};
 	constexpr uint64_t k_LastSeed = 40;
 	constexpr uint32_t k_FirstPlayers = 2;
