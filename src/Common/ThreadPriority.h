@@ -25,7 +25,8 @@ enum class Level : uint8_t
 
 /// The priority of the game thread on Windows. When the machine is busy, Windows can stop a thread of normal priority
 /// for 3 ms to 8 ms to run other programs. Thus a frame goes past 10 ms. One small step above normal keeps the game
-/// thread on a processor. The game thread waits for its frames, thus it does not take all of a processor.
+/// thread on a processor. The game thread waits for its frames, thus it does not take all of a processor. The threads
+/// that the game thread waits for in each frame use the same level: the render thread, the workers and the side thread.
 inline constexpr Level k_GameThreadLevel = Level::AboveNormal;
 
 /// Gives the thread that makes the scope a different priority, and gives the thread its previous priority when the scope
