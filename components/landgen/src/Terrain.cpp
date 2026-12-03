@@ -17,6 +17,7 @@
 #include <array>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <numeric>
 #include <optional>
 #include <queue>
@@ -277,6 +278,39 @@ float ProfileOf(float rest, float profile)
 	const auto low = std::min(static_cast<size_t>(position), size_t {2});
 	const float part = position - static_cast<float>(low);
 	return powers[low] + ((powers[low + 1] - powers[low]) * part);
+}
+
+/// The 50 m line of a plateau: its middle and radius in corners, and its summit
+struct Plateau
+{
+	float x;
+	float z;
+	float line;
+	float summit;
+};
+
+/// The radius of a cone whose 50 m line has the given radius. The cone is above the 50 m line where the rest of its
+/// radius gives a profile higher than the part of the summit that the line is at.
+float ConeRadius(float line, float summit, const terrain::MassifSettings& settings)
+{
+	const float part = std::clamp(settings.plateauLine / summit, 0.0f, 1.0f);
+	float low = 0.0f;
+	float high = 1.0f;
+	for (int step = 0; step < 32; ++step)
+	{
+		const float middle = (low + high) * 0.5f;
+		if (ProfileOf(middle, settings.profile) < part)
+		{
+			low = middle;
+		}
+		else
+		{
+			high = middle;
+		}
+	}
+	// The rest at the 50 m line is high, and the distance from the summit is 1 less the rest
+	const float distance = std::max(1.0f - high, 0.05f);
+	return line / distance;
 }
 
 std::vector<BrushPoint> MakeBrush(int radius)
@@ -1651,15 +1685,38 @@ std::vector<terrain::Peak> terrain::PlaceMassifs(const Grid<float>& heights, uin
 		sea.values[i] = heights.values[i] <= k_SeaLevel ? 1 : 0;
 	}
 	const auto seaDistance = climate::DistanceToWater(sea);
+	const auto landCorners = static_cast<float>(std::ranges::count(sea.values, uint8_t {0}));
 
 	Random random(StageSeed(seed, Stage::MassifPlaces));
 	const int lowest = std::max(settings.countLow, 0);
 	const int count =
 	    lowest + static_cast<int>(random.NextBelow(static_cast<uint32_t>(std::max(settings.countHigh - lowest, 0) + 1)));
-	std::vector<Peak> mains;
+	// The 50 m line of each plateau, with the outline noise, and the summit of the largest plateau
+	std::vector<Plateau> plateaus;
+	std::optional<Plateau> largest;
+	const auto apart = [&plateaus, &settings](float x, float z, float line) {
+		return std::ranges::none_of(plateaus, [x, z, line, &settings](const Plateau& other) {
+			const float reach = ((other.line + line) * (1.0f + settings.outline)) + settings.plateauGap;
+			return ((other.x - x) * (other.x - x)) + ((other.z - z) * (other.z - z)) < reach * reach;
+		});
+	};
+	const auto peakOf = [&settings, &largest](float x, float z, float line, float summit) {
+		// The summit of a plateau rises above the 50 m line in proportion to the radius of its 50 m line
+		if (largest.has_value())
+		{
+			summit = settings.plateauLine + ((largest->summit - settings.plateauLine) * line / largest->line);
+		}
+		summit = std::min(summit, k_HighestAltitude);
+		return Peak {.x = x, .z = z, .radius = ConeRadius(line, summit, settings), .summit = summit};
+	};
 	for (int massif = 0; massif < count; ++massif)
 	{
-		const float radius = random.NextRange(settings.radiusLow, settings.radiusHigh) * last;
+		const bool first = !largest.has_value();
+		const float share = first ? random.NextRange(settings.mainShareLow, settings.mainShareHigh)
+		                          : random.NextRange(settings.sideShareLow, settings.sideShareHigh);
+		const float line = std::sqrt(share * landCorners / std::numbers::pi_v<float>);
+		const float summit = random.NextRange(settings.summitLow, settings.summitHigh);
+		const auto main = peakOf(0.0f, 0.0f, line, summit);
 		std::optional<Peak> best;
 		float bestInland = 0.0f;
 		for (int attempt = 0; attempt < settings.tries; ++attempt)
@@ -1667,33 +1724,32 @@ std::vector<terrain::Peak> terrain::PlaceMassifs(const Grid<float>& heights, uin
 			const float x = random.NextRange(0.1f, 0.9f) * last;
 			const float z = random.NextRange(0.1f, 0.9f) * last;
 			const float inland = seaDistance.At(static_cast<int>(x), static_cast<int>(z));
-			if (inland < radius * settings.seaClearance)
+			if (inland < main.radius * settings.seaClearance)
 			{
 				continue;
 			}
-			const bool apart = std::ranges::none_of(mains, [x, z, radius](const Peak& other) {
-				const float dx = other.x - x;
-				const float dz = other.z - z;
-				const float reach = (other.radius + radius) * 0.9f;
-				return (dx * dx) + (dz * dz) < reach * reach;
-			});
-			if (apart && (!best.has_value() || inland > bestInland))
+			if (apart(x, z, line) && (!best.has_value() || inland > bestInland))
 			{
-				best = Peak {.x = x, .z = z, .radius = radius, .summit = 0.0f};
+				best = main;
+				best->x = x;
+				best->z = z;
 				bestInland = inland;
 			}
 		}
 		// The random numbers of the massif come after the search, so that each massif takes the same numbers
-		const float summit = random.NextRange(settings.summitLow, settings.summitHigh);
 		const int sidePeaks = settings.sidePeaksLow + static_cast<int>(random.NextBelow(static_cast<uint32_t>(
 		                                                  std::max(settings.sidePeaksHigh - settings.sidePeaksLow, 0) + 1)));
 		if (!best.has_value())
 		{
 			continue;
 		}
-		best->summit = std::min(summit, k_HighestAltitude);
-		mains.push_back(*best);
 		peaks.push_back(*best);
+		plateaus.push_back({.x = best->x, .z = best->z, .line = line, .summit = best->summit});
+		if (first)
+		{
+			largest = plateaus.back();
+		}
+		const auto mainPlateau = plateaus.back();
 		for (int i = 0; i < sidePeaks; ++i)
 		{
 			// A direction from a point in the square that is not too near its middle or its corners
@@ -1706,12 +1762,18 @@ std::vector<terrain::Peak> terrain::PlaceMassifs(const Grid<float>& heights, uin
 				dz = random.NextRange(-1.0f, 1.0f);
 				length = std::sqrt((dx * dx) + (dz * dz));
 			} while (length < 0.25f || length > 1.0f);
-			const float distance = random.NextRange(settings.sideDistanceLow, settings.sideDistanceHigh) * best->radius;
-			const float x = std::clamp(best->x + (dx / length * distance), 0.0f, last);
-			const float z = std::clamp(best->z + (dz / length * distance), 0.0f, last);
-			const float sideRadius = best->radius * settings.sideRadius * random.NextRange(0.8f, 1.2f);
-			const float sideSummit = best->summit * settings.sideSummit * random.NextRange(0.85f, 1.1f);
-			peaks.push_back({.x = x, .z = z, .radius = sideRadius, .summit = std::min(sideSummit, k_HighestAltitude)});
+			const float sideLine = std::sqrt(random.NextRange(settings.sideShareLow, settings.sideShareHigh) * landCorners /
+			                                 std::numbers::pi_v<float>);
+			// The lower peak stands just out of the 50 m line of the main peak
+			const float distance = ((mainPlateau.line + sideLine) * (1.0f + settings.outline)) + settings.plateauGap;
+			const float x = std::clamp(mainPlateau.x + (dx / length * distance), 0.0f, last);
+			const float z = std::clamp(mainPlateau.z + (dz / length * distance), 0.0f, last);
+			if (sea.At(static_cast<int>(x), static_cast<int>(z)) != 0 || !apart(x, z, sideLine))
+			{
+				continue;
+			}
+			peaks.push_back(peakOf(x, z, sideLine, 0.0f));
+			plateaus.push_back({.x = x, .z = z, .line = sideLine, .summit = peaks.back().summit});
 		}
 	}
 	return peaks;
@@ -1768,6 +1830,8 @@ Grid<float> terrain::MassifHeights(int side, std::span<const Peak> peaks, uint64
 		const auto bandSeed = StageSeed(seed, Stage::MassifBandNoise);
 		const float faceSlope = settings.faceRise / settings.faceWidth;
 		const float slope = (1.0f - settings.faceRise) / (1.0f - settings.faceWidth);
+		// The noise moves a band by half its bench at most, so that a cliff ring never touches the next ring
+		const float bandNoise = std::min(settings.bandNoise, band * (1.0f - settings.faceWidth) * 0.5f);
 		for (int x = 0; x < side; ++x)
 		{
 			for (int z = 0; z < side; ++z)
@@ -1777,9 +1841,8 @@ Grid<float> terrain::MassifHeights(int side, std::span<const Peak> peaks, uint64
 				{
 					continue;
 				}
-				const float shift =
-				    settings.bandNoise * noise::Fractal(bandSeed, static_cast<float>(x) / last * settings.bandFrequency,
-				                                        static_cast<float>(z) / last * settings.bandFrequency, 3);
+				const float shift = bandNoise * noise::Fractal(bandSeed, static_cast<float>(x) / last * settings.bandFrequency,
+				                                               static_cast<float>(z) / last * settings.bandFrequency, 3);
 				const float moved = value + shift + band;
 				const float index = std::floor(moved / band);
 				const float part = (moved / band) - index;
