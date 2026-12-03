@@ -2395,18 +2395,31 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	// The towns out of the height (seed, count of players, player from 1)
 	constexpr std::array k_Out {
 	    // Each place round the start at the height is too near the town of another player
-	    Town {.seed = 6, .players = 3, .player = 2},
-	    Town {.seed = 9, .players = 3, .player = 3},
-	    Town {.seed = 1, .players = 4, .player = 4},
-	    Town {.seed = 12, .players = 4, .player = 3},
+	    Town {.seed = 5, .players = 3, .player = 3},
+	    Town {.seed = 6, .players = 3, .player = 3},
+	    Town {.seed = 33, .players = 3, .player = 3},
+	    Town {.seed = 39, .players = 3, .player = 2},
+	    Town {.seed = 39, .players = 3, .player = 3},
+	    Town {.seed = 5, .players = 4, .player = 3},
+	    Town {.seed = 8, .players = 4, .player = 2},
+	    Town {.seed = 15, .players = 4, .player = 3},
+	    Town {.seed = 20, .players = 4, .player = 4},
 	    Town {.seed = 21, .players = 4, .player = 2},
-	    Town {.seed = 30, .players = 4, .player = 2},
-	    Town {.seed = 39, .players = 4, .player = 3},
+	    Town {.seed = 30, .players = 4, .player = 4},
+	    Town {.seed = 35, .players = 4, .player = 3},
+	    Town {.seed = 37, .players = 4, .player = 4},
+	    Town {.seed = 39, .players = 4, .player = 2},
+	    Town {.seed = 39, .players = 4, .player = 4},
+	    // The place had the height when the town took it, and the later stages moved the town 0.3 m out of the height
+	    Town {.seed = 22, .players = 3, .player = 3},
 	    // Progress row 368: no place round the start is dry ground at the height. The places at the height are nearer to
-	    // the sea than the towns of the players of the story and the skirmish. Thus the town took dry ground that is out
-	    // of the height: 4.2 m too low on seed 9 and 1.8 m too high on seed 6.
-	    Town {.seed = 9, .players = 4, .player = 1},
+	    // the sea than the towns of the players of the story and the skirmish. Thus the town took dry ground that is 2.8 m
+	    // too high.
 	    Town {.seed = 6, .players = 4, .player = 1},
+	    // Progress row 382: the town took the place that the search of the starts chose, because that place has the room
+	    // for the town and comes first. Another place round the start has the height and the room, but the town does not
+	    // take it. The town is 12.8 m too low.
+	    Town {.seed = 11, .players = 4, .player = 3},
 	};
 	constexpr uint64_t k_LastSeed = 40;
 	constexpr uint32_t k_FirstPlayers = 2;

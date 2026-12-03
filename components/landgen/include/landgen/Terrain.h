@@ -269,6 +269,23 @@ struct ThermalSettings
 /// corners that have a value other than 0 in the fixed span do not move, and no ground slides to or from them.
 void ErodeThermal(Grid<float>& heights, const ThermalSettings& settings, std::span<const uint8_t> fixed = {});
 
+/// The heights of a land before the thermal erosion, and after each of its passes
+struct ThermalPasses
+{
+	Grid<float> start;
+	std::vector<Grid<float>> passes;
+};
+
+/// The heights of ErodeThermal after each pass, for `heights` and the same settings and fixed corners
+[[nodiscard]] ThermalPasses ThermalPassesOf(const Grid<float>& heights, const ThermalSettings& settings,
+                                            std::span<const uint8_t> fixed = {});
+
+/// Gives `heights` the heights of ErodeThermal, with the passes of another land of the same size, settings and fixed
+/// corners. In each pass, only the corners where the two lands differ and their neighbours get other heights than the
+/// other land. Thus a land that differs from the other land at few corners erodes quickly.
+void ErodeThermalNear(Grid<float>& heights, const ThermalPasses& passes, const ThermalSettings& settings,
+                      std::span<const uint8_t> fixed = {});
+
 struct TerraceSettings
 {
 	/// The altitude of the lowest edge of a terrace, from the lowest to the highest that the seed can pick
@@ -623,6 +640,34 @@ struct ShelfSettings
 	bool sinkThinLand {true};
 };
 
+/// The noise of the shore at each corner of a land. It comes from the seed and the place of the corner, and not from the
+/// heights. Thus each shore of the land can use the same noise. ShoreShelf makes the noise other than the edge noise the
+/// first time that it needs the noise of a corner.
+struct ShoreNoise
+{
+	/// The bits of `made` for the noise that a corner has
+	static constexpr uint8_t k_Sector = 1;
+	static constexpr uint8_t k_Bank = 2;
+	static constexpr uint8_t k_BeachWidth = 4;
+	static constexpr uint8_t k_CliffTop = 8;
+	/// The noise that gives the place of the end of the flat strip in its spread
+	Grid<float> edges;
+	/// The rank of the edge noise of each corner in the edge noise of all the corners. Equal values have the same rank.
+	std::vector<uint32_t> edgeRanks;
+	uint32_t edgeRankCount {0};
+	/// The noise that divides the coast into sectors
+	Grid<float> sectors;
+	/// The rise of a bank, the width of a beach and the height of the top of a cliff
+	Grid<float> banks;
+	Grid<float> beachWidths;
+	Grid<float> cliffTops;
+	/// The noise that each corner has, in the bits above
+	Grid<uint8_t> made;
+};
+
+/// The noise of the shore of ShoreShelf for each corner of a land with `side` corners along each axis
+[[nodiscard]] ShoreNoise ShoreNoiseOf(int side, uint64_t seed, const ShelfSettings& settings);
+
 /// Makes the coast as on the lands of the story: the sea, the shore steps, then a beach, a bank or a cliff. The noise
 /// divides the coast into sectors. A beach is a long flat strip of low ground with dunes behind it. A cliff rises
 /// steeply from the shore steps, also where the land behind is low, but not at the rivers. On a bank, the ground near
@@ -630,10 +675,12 @@ struct ShelfSettings
 /// (stripEdges). The result is the width of the flat strip at each corner, in corners from the water. riverDistance can be
 /// null. When seaCliffs is not null, it gets 1 at each corner that a cliff lifts. A low corner with 1 in dry is land, not
 /// water: the shore makes no steps round it. When dunes is not null, it gets 1 at each corner of a beach between the end
-/// of its flat ground and its width, where the sand goes up the dunes.
+/// of its flat ground and its width, where the sand goes up the dunes. When shoreNoise is not null, it holds the noise of
+/// ShoreNoiseOf for this land, so that the shore does not make the noise again. The shore adds the noise that it makes.
 [[nodiscard]] Grid<float> ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
                                      const ShelfSettings& settings, Grid<uint8_t>* seaCliffs = nullptr,
-                                     std::span<const uint8_t> dry = {}, Grid<uint8_t>* dunes = nullptr);
+                                     std::span<const uint8_t> dry = {}, Grid<uint8_t>* dunes = nullptr,
+                                     ShoreNoise* shoreNoise = nullptr);
 
 /// Puts each piece of land with fewer than smallest corners under the sea, at the sea floor. A piece is the corners above
 /// the sea floor that join along the sides of the corners, so the low shore steps are a part of the land. Returns the
@@ -669,6 +716,14 @@ constexpr int k_RiseReach = 5;
 /// the water, and the step rings round these corners. The other land is only shore steps. A piece of this other land
 /// that joins no two pieces of wide land is thin land. water has 1 for each corner of the water.
 [[nodiscard]] Grid<uint8_t> ThinLand(const Grid<uint8_t>& water);
+
+/// Makes each neck of the land as wide as the narrowest land of the lands of the story. A neck is a piece of the land
+/// that is not wide land (see ThinLand) and that joins two or more pieces of wide land. The lands of the story have no
+/// such piece. Where two parts of wide land join, a corner of the join is 4 corners or more from the nearest water,
+/// thus out of the step rings. A line goes along each neck from one piece of wide land to each other piece that it
+/// joins. The water in the step rings round each corner of the line becomes land at the height of that corner. The
+/// water is each corner at the sea level or lower. Returns the count of the corners that became land.
+size_t WidenNecks(Grid<float>& heights);
 
 /// Lowers the land in the first k_StepRings rings round the water to the shore steps, as on the lands of the story. The
 /// water is each corner lower than landFrom. A stage after the shore shelf can move the coast, for example a channel
