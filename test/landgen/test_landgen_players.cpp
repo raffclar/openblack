@@ -2382,14 +2382,16 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	    // Each place round the start at the height is too near the town of another player
 	    Town {.seed = 6, .players = 3, .player = 2},
 	    Town {.seed = 9, .players = 3, .player = 2},
+	    Town {.seed = 24, .players = 3, .player = 2},
 	    Town {.seed = 1, .players = 4, .player = 4},
 	    Town {.seed = 12, .players = 4, .player = 3},
+	    Town {.seed = 21, .players = 4, .player = 2},
 	    Town {.seed = 30, .players = 4, .player = 2},
-	    Town {.seed = 31, .players = 4, .player = 3},
 	    Town {.seed = 39, .players = 4, .player = 3},
+	    Town {.seed = 40, .players = 4, .player = 3},
 	    // Progress row 368: no place round the start is dry ground at the height. The places at the height are nearer to
-	    // the sea than the towns of the story. Thus the town took dry ground that is out of the height: 4.2 m too low on
-	    // seed 9 and 1.8 m too high on seed 6.
+	    // the sea than the towns of the players of the story and the skirmish. Thus the town took dry ground that is out
+	    // of the height: 4.2 m too low on seed 9 and 1.8 m too high on seed 6.
 	    Town {.seed = 9, .players = 4, .player = 1},
 	    Town {.seed = 6, .players = 4, .player = 1},
 	};
