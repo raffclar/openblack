@@ -2074,6 +2074,113 @@ TEST(LandgenPlayers, AFinishedLandThatIsJoinedAndFairKeepsTheTemplesOnTheNarrowe
 #endif
 }
 
+namespace
+{
+/// Fake start tries of the wider bands: each band gives one finished land, or none. A land replaces the kept land when it
+/// is better, as in the generator.
+struct FakeBandTries
+{
+	std::optional<KeptTry> kept;
+	std::vector<std::optional<TryRank>> lands;
+	std::vector<size_t> tried;
+
+	void Run(size_t playerCount)
+	{
+		TryWiderBands(
+		    lands.size(), playerCount, [this] { return kept; },
+		    [this](size_t band) {
+			    tried.push_back(band);
+			    const auto& land = lands.at(band);
+			    if (land.has_value() && (!kept.has_value() || land->BetterThan(kept->rank)))
+			    {
+				    kept = KeptTry {.band = band, .rank = *land};
+			    }
+		    });
+	}
+};
+
+constexpr TryRank k_Incomplete {.starts = 4, .joined = true, .complete = false, .off = 0.0f, .neutral = 7, .margin = 0.01f};
+constexpr TryRank k_Complete {.starts = 4, .joined = true, .complete = true, .off = 0.0f, .neutral = 5, .margin = 0.005f};
+} // namespace
+
+// The complete towns come before the temple share. A fake land of the narrowest band has a player town with no room for
+// all its buildings. The next band gives a land with complete towns, so that land replaces the kept land, also with
+// fewer neutral towns. The tries then stop, and the widest band gets no try.
+TEST(LandgenPlayers, ALandOfAWiderBandWithCompleteTownsReplacesALandOfTheNarrowestBand)
+{
+	FakeBandTries tries {.kept = KeptTry {.band = 0, .rank = k_Incomplete},
+	                     .lands = {std::nullopt, k_Complete, k_Complete, k_Complete},
+	                     .tried = {}};
+	tries.Run(4);
+	ASSERT_TRUE(tries.kept.has_value());
+	EXPECT_EQ(tries.kept->band, 1U);
+	EXPECT_TRUE(tries.kept->rank.complete);
+	EXPECT_EQ(tries.tried, (std::vector<size_t> {1}));
+}
+
+// A band with no complete land does not replace the kept land, and the next band gets a try
+TEST(LandgenPlayers, TheTriesOfTheWiderBandsGoOnUntilALandHasCompleteTowns)
+{
+	TryRank fewerNeutral = k_Incomplete;
+	fewerNeutral.neutral = 3;
+	FakeBandTries tries {.kept = KeptTry {.band = 0, .rank = k_Incomplete},
+	                     .lands = {std::nullopt, fewerNeutral, std::nullopt, k_Complete},
+	                     .tried = {}};
+	tries.Run(4);
+	ASSERT_TRUE(tries.kept.has_value());
+	EXPECT_EQ(tries.kept->band, 3U);
+	EXPECT_EQ(tries.tried, (std::vector<size_t> {1, 2, 3}));
+}
+
+// A kept land with complete towns inside the fairness ranges keeps its band. A kept land with fewer starts or with
+// starts that the paths do not join gets no try of the wider bands, because a wider band cannot fix the fairness or the
+// towns of such a land first.
+TEST(LandgenPlayers, OnlyAJoinedLandWithAllStartsThatIsIncompleteOrUnfairTriesTheWiderBands)
+{
+	FakeBandTries good {.kept = KeptTry {.band = 0, .rank = k_Complete},
+	                    .lands = {std::nullopt, k_Complete, k_Complete, k_Complete},
+	                    .tried = {}};
+	good.Run(4);
+	EXPECT_TRUE(good.tried.empty());
+
+	TryRank fewer = k_Incomplete;
+	fewer.starts = 3;
+	FakeBandTries fewerStarts {.kept = KeptTry {.band = 0, .rank = fewer}, .lands = {std::nullopt, k_Complete}, .tried = {}};
+	fewerStarts.Run(4);
+	EXPECT_TRUE(fewerStarts.tried.empty());
+
+	TryRank unjoined = k_Incomplete;
+	unjoined.joined = false;
+	FakeBandTries apart {.kept = KeptTry {.band = 0, .rank = unjoined}, .lands = {std::nullopt, k_Complete}, .tried = {}};
+	apart.Run(4);
+	EXPECT_TRUE(apart.tried.empty());
+
+	FakeBandTries none {.kept = std::nullopt, .lands = {std::nullopt, k_Complete}, .tried = {}};
+	none.Run(4);
+	EXPECT_TRUE(none.tried.empty());
+
+	// An unfair land with complete towns tries the next band, and a fair land of that band replaces it
+	TryRank unfair = k_Complete;
+	unfair.off = 0.0072f;
+	unfair.margin = 0.0f;
+	FakeBandTries fair {.kept = KeptTry {.band = 0, .rank = unfair}, .lands = {std::nullopt, k_Complete}, .tried = {}};
+	fair.Run(4);
+	ASSERT_TRUE(fair.kept.has_value());
+	EXPECT_EQ(fair.kept->band, 1U);
+	EXPECT_EQ(fair.tried, (std::vector<size_t> {1}));
+}
+
+// A kept land of the widest band has no wider band to try
+TEST(LandgenPlayers, ALandOfTheWidestBandTriesNoOtherBand)
+{
+	FakeBandTries tries {.kept = KeptTry {.band = 3, .rank = k_Incomplete},
+	                     .lands = {k_Complete, k_Complete, k_Complete, k_Complete},
+	                     .tried = {}};
+	tries.Run(4);
+	EXPECT_TRUE(tries.tried.empty());
+	EXPECT_EQ(tries.kept->band, 3U);
+}
+
 // Each temple of the skirmish lands has 64.0 to 97.8% of the dry land below it. The limit of the cliff faces lowers much
 // ground after the search of the starts. On these full lands, the share on the land before the limit put the lowest
 // skirmish temple too high, and the search found no complete arrangement on that ground. The search now counts the share
@@ -2138,7 +2245,7 @@ TEST(LandgenPlayers, ATownWithNoRuleInTheSearchGetsTheHeightOfTheTownsFromTheirT
 #ifndef NDEBUG
 	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
 #else
-	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{1, 2}, {62, 4}}};
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{1, 2}, {7, 3}}};
 	std::vector<std::string> differences(k_Lands.size());
 	{
 		std::vector<std::jthread> threads;

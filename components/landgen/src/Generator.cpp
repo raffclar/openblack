@@ -2611,6 +2611,27 @@ std::vector<players::StartGround> FinalGrounds(const GeneratedLand& land, const 
 }
 } // namespace
 
+bool openblack::landgen::TryRank::BetterThan(const TryRank& other) const
+{
+	return std::tuple {starts, joined, complete, -off, neutral, margin} >
+	       std::tuple {other.starts, other.joined, other.complete, -other.off, other.neutral, other.margin};
+}
+
+void openblack::landgen::TryWiderBands(size_t bandCount, size_t playerCount,
+                                       const std::function<std::optional<KeptTry>()>& kept,
+                                       const std::function<void(size_t band)>& tryBand)
+{
+	const auto wantsWider = [playerCount](const std::optional<KeptTry>& now) {
+		return now.has_value() && now->rank.starts == playerCount && now->rank.joined &&
+		       (!now->rank.complete || now->rank.off > 0.0f);
+	};
+	const auto first = kept();
+	for (size_t band = first.has_value() ? first->band + 1 : bandCount; band < bandCount && wantsWider(kept()); ++band)
+	{
+		tryBand(band);
+	}
+}
+
 GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 {
 	GeneratedLand land;
@@ -3372,8 +3393,18 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		const float margin = off == 0.0f ? players::MarginInRanges(grounds, settings.players) : 0.0f;
 		const double milliseconds =
 		    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tryBegin).count();
-		if (!kept.has_value() || std::tuple {starts.size(), isJoined, isComplete, -off, neutral, margin} >
-		                             std::tuple {keptStarts, keptJoined, keptComplete, -keptOff, keptNeutral, keptMargin})
+		const TryRank rank {.starts = starts.size(),
+		                    .joined = isJoined,
+		                    .complete = isComplete,
+		                    .off = off,
+		                    .neutral = neutral,
+		                    .margin = margin};
+		if (!kept.has_value() || rank.BetterThan({.starts = keptStarts,
+		                                          .joined = keptJoined,
+		                                          .complete = keptComplete,
+		                                          .off = keptOff,
+		                                          .neutral = keptNeutral,
+		                                          .margin = keptMargin}))
 		{
 			otherTries += kept.has_value() ? keptMilliseconds : 0.0;
 			kept = std::move(finished);
@@ -3673,11 +3704,20 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	// towns on the land before the later stages, and the finished land of the kept band can be out of the ranges or have a
 	// town that is not complete. Each town of a player on the skirmish lands is complete. Then the generator also makes the
 	// land for the complete arrangements of each wider band in turn. A better land of a wider band replaces the kept land.
-	for (size_t band = kept.has_value() ? kept->templeBand + 1 : templeBands.size();
-	     band < templeBands.size() && kept.has_value() && keptStarts == playerCount && keptJoined &&
-	     (!keptComplete || keptOff > 0.0f);
-	     ++band)
-	{
+	const auto keptTry = [&]() -> std::optional<KeptTry> {
+		if (!kept.has_value())
+		{
+			return std::nullopt;
+		}
+		return KeptTry {.band = kept->templeBand,
+		                .rank = {.starts = keptStarts,
+		                         .joined = keptJoined,
+		                         .complete = keptComplete,
+		                         .off = keptOff,
+		                         .neutral = keptNeutral,
+		                         .margin = keptMargin}};
+	};
+	TryWiderBands(templeBands.size(), playerCount, keptTry, [&](size_t band) {
 		std::optional<Ranked> wider;
 		for (const auto& step : searchSteps)
 		{
@@ -3699,13 +3739,13 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		}
 		if (!wider.has_value())
 		{
-			continue;
+			return;
 		}
 		land.templeBand = band;
 		fullSearch = false;
 		tryArrangements(wider->arrangements, players::TownRoom::OnPart);
 		moveStarts();
-	}
+	});
 	if (!kept.has_value())
 	{
 		FlattenStartArea(heights, land.start, startSettings, riverCorners.values);
