@@ -1202,6 +1202,44 @@ TEST(LandgenTerrain, ShoreShelfKeepsTheDiagonalCornerOfTheThirdRingOnTheStrip)
 	EXPECT_GT(heights.At(13, 12), 4.5f);
 }
 
+TEST(LandgenTerrain, TheFirstCornerOffTheStripOfABankIsAFullCornerOfRiseAboveTheStrip)
+{
+	// The strip ends 4.5 corners from the water on all the coast. Land at 100 from x = 2, the sea at x = 0 and 1.
+	constexpr std::array k_Strip {
+	    terrain::StripEdge {.distance = 4.5f, .share = 1.0f},
+	    terrain::StripEdge {.distance = 4.5f, .share = 0.0f},
+	};
+	auto settings = OneCoast(false, false);
+	settings.stripEdges = k_Strip;
+	auto heights = MakeGrid(30, [](int x, int /*z*/) { return x < 2 ? (x == 1 ? 2.5f : 0.0f) : 100.0f; });
+	static_cast<void>(terrain::ShoreShelf(heights, nullptr, 1, settings));
+	constexpr int k_Z = 20;
+	// The corner 4 corners from the water is on the strip
+	EXPECT_NEAR(heights.At(5, k_Z), 4.0f, 1e-4f);
+	// The corner 5 corners from the water is half a corner past the edge, but the face rises a full corner there
+	EXPECT_NEAR(heights.At(6, k_Z), 14.0f, 1e-4f);
+	// Farther, the face rises 10 for each corner from the edge
+	EXPECT_NEAR(heights.At(7, k_Z), 19.0f, 1e-4f);
+}
+
+TEST(LandgenTerrain, ShoreShelfMeasuresTheBankByTheExactDistanceToTheWater)
+{
+	// The strip ends at 4 on all the coast. The last edge at 6 sets the reach of the exact distance.
+	constexpr std::array k_Strip {
+	    terrain::StripEdge {.distance = 4.0f, .share = 1.0f},
+	    terrain::StripEdge {.distance = 4.0f, .share = 0.0f},
+	    terrain::StripEdge {.distance = 6.0f, .share = 0.0f},
+	};
+	auto settings = OneCoast(false, false);
+	settings.stripEdges = k_Strip;
+	// The sea fills the square under x = 10 and z = 10, and the land is at 100
+	auto heights = MakeGrid(30, [](int x, int z) { return x < 10 && z < 10 ? 0.0f : 100.0f; });
+	static_cast<void>(terrain::ShoreShelf(heights, nullptr, 1, settings));
+	// The nearest water of (13, 12) is (9, 9), exactly 5 corners away (5.24 on the chamfer), so the bank is one corner of
+	// rise above the strip
+	EXPECT_NEAR(heights.At(13, 12), 14.0f, 1e-4f);
+}
+
 TEST(LandgenTerrain, ShoreShelfKeepsEachCornerOfTheFirstThreeRingsOnTheStrip)
 {
 	// The sea fills the square under x = 11 and z = 11, and one more corner of sea is at (17, 12)

@@ -2591,14 +2591,20 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 
 			// The highest that the ground can be: the shore steps and the flat strip, then the beach, then the bank, dunes
 			// or cliff. The strip holds the first rings and each corner as near to the water as the edge.
+			// The edges of the story are exact distances, thus the shore measures each corner by its exact distance to the
+			// water. Past the reach of the edges, the distance on the chamfer is near enough.
 			const float away = distance.values[index];
-			const bool onStrip = rings.values[index] != 0 || nearest.reach.values[index] <= edge;
+			const float exact = nearest.reach.values[index];
+			const bool onStrip = rings.values[index] != 0 || exact <= edge;
 			float highest = ShoreStepAt(away);
 			if (!onStrip)
 			{
-				highest = away <= flatEnd ? ShoreMix(front, back, (away - edge) / (flatEnd - edge))
-				                          : back + (rise * (away - flatEnd));
-				if (dunes != nullptr && beach > 0.0f && away > flatEnd && away <= width)
+				// The face of a bank starts at the last corner of the strip, thus the first corner off the strip is a full
+				// corner of rise above the strip. On the lands of the story, the median of that corner is 14.7 m. The dunes
+				// of a beach rise from the end of its flat ground.
+				highest = exact <= flatEnd ? ShoreMix(front, back, (exact - edge) / (flatEnd - edge))
+				                           : back + (rise * std::max(exact - flatEnd, 1.0f - beach));
+				if (dunes != nullptr && beach > 0.0f && exact > flatEnd && away <= width)
 				{
 					dunes->values[index] = 1;
 				}
