@@ -426,6 +426,10 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 	std::vector<float> depths;
 	std::vector<uint8_t> lowered;
 	std::vector<Bank> banks;
+	// A deep cut goes down from the ground before the cuts. Thus a corner where a river joins another river goes down
+	// the depth of its water once, and the bed of the other river does not rise after the join.
+	const Grid<float> uncut = deep ? heights : Grid<float> {};
+	const auto ground = [&](uint32_t corner) { return deep ? uncut.values[corner] : heights.values[corner]; };
 	Grid<uint8_t> onRiver(heights.side, 0);
 	for (const auto& river : rivers)
 	{
@@ -444,18 +448,12 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 		beds.clear();
 		depths.clear();
 		lowered.clear();
-		float bed = heights.values[river.corners.front()];
+		float bed = ground(river.corners.front());
 		for (const auto corner : river.corners)
 		{
-			const float original = heights.values[corner];
-			const float depth =
-			    std::min(settings.depth * std::sqrt(flow.values[corner] / settings.sourceFlow), settings.maxDepth);
-			// The bed never rises downstream, and stays above the sea where the ground is above it
-			float target = std::min(bed, deep ? original - depth : original);
-			if (original > settings.lowestBed)
-			{
-				target = std::max(target, std::min(settings.lowestBed, original));
-			}
+			const float original = ground(corner);
+			const float depth = hydrology::CutDepth(flow.values[corner], settings);
+			const float target = hydrology::NextBed(bed, original, depth, settings.lowestBed, deep);
 			bed = target;
 			beds.push_back(bed);
 			depths.push_back(depth);
@@ -515,6 +513,21 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 	}
 }
 } // namespace
+
+float hydrology::CutDepth(float flow, const RiverSettings& settings)
+{
+	return std::min(settings.depth * std::sqrt(flow / settings.sourceFlow), settings.maxDepth);
+}
+
+float hydrology::NextBed(float bed, float original, float depth, float lowestBed, bool deep)
+{
+	float target = std::min(bed, deep ? original - depth : original);
+	if (original > lowestBed)
+	{
+		target = std::max(target, std::min(lowestBed, original));
+	}
+	return target;
+}
 
 void hydrology::CarveRivers(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow,
                             const RiverSettings& settings)

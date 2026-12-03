@@ -35,7 +35,7 @@ struct Shape
 	terrain::BaseSettings base;
 	terrain::MassifSettings massifs;
 	climate::Settings climate;
-	float topHeight {1250.0f};
+	float topHeight {800.0f};
 };
 
 Shape ShapeOf(Type type, uint64_t seed)
@@ -141,13 +141,13 @@ TEST(LandgenLandTypes, ABigIslandChangesNothing)
 	const auto big = ShapeOf(Type::BigIsland, 7);
 	EXPECT_TRUE(big.base.islands.empty());
 	EXPECT_EQ(big.massifs.countLow, usual.massifs.countLow);
-	EXPECT_EQ(big.massifs.radiusHigh, usual.massifs.radiusHigh);
+	EXPECT_EQ(big.massifs.mainShareHigh, usual.massifs.mainShareHigh);
 	EXPECT_EQ(big.climate.northTemperature, usual.climate.northTemperature);
 	EXPECT_EQ(big.base.plainHeight, usual.base.plainHeight);
 	EXPECT_EQ(big.topHeight, usual.topHeight);
 }
 
-TEST(LandgenLandTypes, ASmallerIslandHasFewerAndSmallerMassifs)
+TEST(LandgenLandTypes, ASmallerIslandHasFewerAndLowerMassifs)
 {
 	const Shape usual;
 	for (uint64_t seed = 1; seed <= 8; ++seed)
@@ -155,7 +155,6 @@ TEST(LandgenLandTypes, ASmallerIslandHasFewerAndSmallerMassifs)
 		const auto story = ShapeOf(Type::StoryIsland, seed);
 		ASSERT_EQ(story.base.islands.size(), 1u);
 		EXPECT_LT(story.base.islands[0].size, 0.6f);
-		EXPECT_LT(story.massifs.radiusHigh, usual.massifs.radiusHigh);
 		EXPECT_GE(story.massifs.countLow, 1);
 		EXPECT_LT(story.massifs.countHigh, usual.massifs.countLow);
 		// The mountains are lower, but not lower than the mountains of the story

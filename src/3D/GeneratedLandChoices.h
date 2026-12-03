@@ -46,7 +46,7 @@ struct Choices
 	/// How many massifs the island has, or -1 when the seed picks the number
 	int32_t massifs {-1};
 	/// The height in metres of the highest ground that the land can have. The lands of the story stop at 171 m.
-	int32_t topHeight {1250};
+	int32_t topHeight {800};
 	/// How many stands of trees the land has, in hundredths of the usual stands. Only for tests of the frame rate.
 	int32_t trees {100};
 	/// How many players the land has, from 1 to 4. Each player gets a temple and a town, as on the skirmish lands.
