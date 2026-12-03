@@ -1477,7 +1477,17 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 				chosen.At(x, z) = 1;
 				chosenWithRoom.At(x, z) = townGrounds[player][k_DryJoinedRoomRules].At(x, z);
 			}
+			// When no set of rules with a rule has a place, the town takes the place that the search chose, also when that
+			// place did not pass the test of the ground. The join test of the search joined the town at that place. Without
+			// this place, the town takes the first direction from the seed, which can be in the water or on a part of the
+			// land that no path gets to.
+			Grid<uint8_t> searched(side, 0);
+			if (searched.Contains(x, z) && std::ranges::none_of(firstTowns, near(expected)))
+			{
+				searched.At(x, z) = 1;
+			}
 			auto& grounds = townGrounds[player];
+			grounds.insert(grounds.end() - 1, std::move(searched));
 			grounds.insert(grounds.begin() + static_cast<std::ptrdiff_t>(k_DryJoinedRoomRules + 1), std::move(chosen));
 			grounds.insert(grounds.begin(), std::move(chosenWithRoom));
 		}

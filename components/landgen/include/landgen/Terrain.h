@@ -542,6 +542,21 @@ constexpr std::array k_BeachFlatEdges {
 /// share of 0 gives the farthest edge, and the distance between two edges is along the line between them.
 [[nodiscard]] float StripEdgeAt(std::span<const StripEdge> edges, float share);
 
+/// The beach sectors of a coast. The noise of the sectors divides the coast into beaches, banks and cliffs.
+struct BeachSectors
+{
+	/// The noise where a corner is half beach. Plus infinity gives no beach, and minus infinity gives all beach.
+	float middle;
+	/// The width of the noise where a bank changes into a beach
+	float blend;
+	/// The beach weight of a corner with the given noise, from 0 (no beach) to 1 (all beach)
+	[[nodiscard]] float Weight(float sector) const;
+};
+
+/// The beach sectors that put the given share of the coast above the middle. coast holds the noise of each corner of
+/// the coast.
+[[nodiscard]] BeachSectors FindBeachSectors(std::vector<float> coast, float share, float blend);
+
 struct ShelfSettings
 {
 	/// The sea next to the land is this high or lower, so that each corner of the sea holds water. At the end, the sea
@@ -549,9 +564,12 @@ struct ShelfSettings
 	float seaFloor {1.0f};
 	/// The waves across the map of the noise that divides the coast into beaches, banks and cliffs
 	float sectorFrequency {7.0f};
-	/// The coast is a beach where the noise is above the start, and all beach above the full value
-	float beachStart {0.17f};
-	float beachFull {0.27f};
+	/// The part of the coast that is a beach. The corners of the coast with the highest noise are the beach. On the 8
+	/// lands of the story, 959 of the 10431 corners of the coast have no land 6 m or higher within 50 m.
+	float beachShare {0.0919f};
+	/// The width of the noise where a bank changes into a beach. The middle of this width is at the noise that gives the
+	/// beach share.
+	float beachBlend {0.1f};
 	/// The coast is a cliff where the noise is below the start, and all cliff below the full value
 	float cliffStart {0.15f};
 	float cliffFull {-0.05f};
