@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "landgen/Chamfer.h"
 #include "landgen/HeightQueue.h"
 
 using namespace openblack::landgen;
@@ -164,34 +165,6 @@ float SlopeAt(const Grid<float>& metres, int x, int z)
 	const float gx = along(std::max(x - 1, 0), z, std::min(x + 1, side - 1), z);
 	const float gz = along(x, std::max(z - 1, 0), x, std::min(z + 1, side - 1));
 	return std::sqrt((gx * gx) + (gz * gz));
-}
-
-/// The two passes of a chamfer distance over the grid. The visit function gets each corner and each of its neighbours
-/// that the pass has already done, with the length of the step in corners.
-template <typename Visit>
-void ChamferPasses(int side, Visit&& visit)
-{
-	constexpr float k_Diagonal = 1.41421356f;
-	for (int x = 0; x < side; ++x)
-	{
-		for (int z = 0; z < side; ++z)
-		{
-			visit(x, z, x - 1, z - 1, k_Diagonal);
-			visit(x, z, x - 1, z, 1.0f);
-			visit(x, z, x - 1, z + 1, k_Diagonal);
-			visit(x, z, x, z - 1, 1.0f);
-		}
-	}
-	for (int x = side - 1; x >= 0; --x)
-	{
-		for (int z = side - 1; z >= 0; --z)
-		{
-			visit(x, z, x + 1, z + 1, k_Diagonal);
-			visit(x, z, x + 1, z, 1.0f);
-			visit(x, z, x + 1, z - 1, k_Diagonal);
-			visit(x, z, x, z + 1, 1.0f);
-		}
-	}
 }
 
 /// The least depth of water that makes a corner part of a basin, in metres
@@ -500,6 +473,79 @@ Bed roads::BedOf(std::span<const paths::Path> paths, const Ground& ground, const
 	return bed;
 }
 
+Grid<float> roads::SlopesOf(const Grid<float>& metres)
+{
+	const int side = metres.side;
+	Grid<float> slopes(side, 0.0f);
+	const auto count = static_cast<size_t>(side);
+	const float run = 2.0f * k_MetresPerCorner;
+	for (int x = 0; x < side; ++x)
+	{
+		if (x == 0 || x == side - 1)
+		{
+			for (int z = 0; z < side; ++z)
+			{
+				slopes.At(x, z) = SlopeAt(metres, x, z);
+			}
+			continue;
+		}
+		const size_t row = metres.Index(x, 0);
+		slopes.values[row] = SlopeAt(metres, x, 0);
+		// The corners inside the edge use the sums of SlopeAt, in a loop that the compiler can do as a vector
+		for (size_t i = row + 1; i + 1 < row + count; ++i)
+		{
+			const float gx = (metres.values[i + count] - metres.values[i - count]) / run;
+			const float gz = (metres.values[i + 1] - metres.values[i - 1]) / run;
+			slopes.values[i] = std::sqrt((gx * gx) + (gz * gz));
+		}
+		slopes.values[row + count - 1] = SlopeAt(metres, x, side - 1);
+	}
+	return slopes;
+}
+
+Grid<float> roads::SpillLevelsOf(const Grid<float>& heights)
+{
+	const int side = heights.side;
+	Grid<float> level = heights;
+	std::vector<uint8_t> done(heights.values.size(), 0);
+	RisingQueue open;
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			if (x == 0 || z == 0 || x == side - 1 || z == side - 1)
+			{
+				const auto index = heights.Index(x, z);
+				done[index] = 1;
+				open.Push(heights.values[index], static_cast<uint32_t>(index));
+			}
+		}
+	}
+	constexpr std::array<Step, 4> k_AxisSteps {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+	while (!open.Empty())
+	{
+		const auto [here, index] = open.Pop();
+		const int x = heights.XOf(index);
+		const int z = heights.ZOf(index);
+		for (const auto& step : k_AxisSteps)
+		{
+			if (!heights.Contains(x + step.dx, z + step.dz))
+			{
+				continue;
+			}
+			const auto next = heights.Index(x + step.dx, z + step.dz);
+			if (done[next] != 0)
+			{
+				continue;
+			}
+			done[next] = 1;
+			level.values[next] = std::max(heights.values[next], here);
+			open.Push(level.values[next], static_cast<uint32_t>(next));
+		}
+	}
+	return level;
+}
+
 Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& settings)
 {
 	const int side = ground.metres.side;
@@ -533,13 +579,7 @@ Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& s
 	const float cutRise = settings.cutSlope * k_MetresPerCorner;
 	const float fillRise = settings.fillSlope * k_MetresPerCorner;
 	const float taperRise = settings.taper * k_MetresPerCorner;
-	ChamferPasses(side, [&](int x, int z, int nx, int nz, float length) {
-		if (!ground.metres.Contains(nx, nz))
-		{
-			return;
-		}
-		const auto here = ground.metres.Index(x, z);
-		const auto there = ground.metres.Index(nx, nz);
+	ChamferPasses(side, [&](size_t here, size_t there, float length) {
 		lowest.values[here] = std::max(lowest.values[here], lowest.values[there] - (fillRise * length));
 		highest.values[here] = std::min(highest.values[here], highest.values[there] + (cutRise * length));
 		toBed.values[here] = std::min(toBed.values[here], toBed.values[there] + length);
@@ -583,13 +623,7 @@ Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& s
 			bankLow.values[i] = ground.metres.values[i];
 		}
 	}
-	ChamferPasses(side, [&](int x, int z, int nx, int nz, float length) {
-		if (!ground.metres.Contains(nx, nz))
-		{
-			return;
-		}
-		const auto here = ground.metres.Index(x, z);
-		const auto there = ground.metres.Index(nx, nz);
+	ChamferPasses(side, [&](size_t here, size_t there, float length) {
 		toMetCut.values[here] = std::min(toMetCut.values[here], toMetCut.values[there] + length);
 		toMetFill.values[here] = std::min(toMetFill.values[here], toMetFill.values[there] + length);
 		bankHigh.values[here] = std::min(bankHigh.values[here], bankHigh.values[there] + (cutRise * length));
@@ -630,6 +664,7 @@ Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& s
 	const auto taperOf = [&](float slope, float taper) {
 		return slope < settings.cliffSlope ? std::clamp(steepestFace - slope, k_LeastTaper, taper) : taper;
 	};
+	const auto landSlopes = SlopesOf(ground.metres);
 	Grid<float> rate(side, taperRise);
 	Grid<float> fixedRate(side, 0.0f);
 	Grid<float> ringRate(side, 0.0f);
@@ -645,7 +680,7 @@ Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& s
 		{
 			bank = settings.fillSlope;
 		}
-		const float slope = SlopeAt(ground.metres, rate.XOf(i), rate.ZOf(i));
+		const float slope = landSlopes.values[i];
 		// On a cliff, the change becomes less as fast as the steepest cliff face lets it. Thus a cut or a fill on a cliff
 		// does not go far along the cliff.
 		const float cliffFace = slope >= settings.cliffSlope ? settings.steepestFace - slope : 0.0f;
@@ -656,13 +691,7 @@ Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& s
 	constexpr int k_ChangePasses = 2;
 	for (int pass = 0; pass < k_ChangePasses; ++pass)
 	{
-		ChamferPasses(side, [&](int x, int z, int nx, int nz, float length) {
-			if (!ground.metres.Contains(nx, nz))
-			{
-				return;
-			}
-			const auto here = ground.metres.Index(x, z);
-			const auto there = ground.metres.Index(nx, nz);
+		ChamferPasses(side, [&](size_t here, size_t there, float length) {
 			change.values[here] = std::max(change.values[here], change.values[there] - (rate.values[here] * length));
 			fromFixed.values[here] =
 			    std::min(fromFixed.values[here], fromFixed.values[there] + (fixedRate.values[here] * length));
@@ -735,7 +764,7 @@ Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& s
 				// was in the margin can become a cliff when the game rounds its new heights. The passes that put the land
 				// back thus also give such a corner its old slope.
 				const float now = SlopeAt(graded, x, z);
-				const float was = SlopeAt(ground.metres, x, z);
+				const float was = landSlopes.At(x, z);
 				const bool inMargin = pass >= k_CliffPasses && was >= settings.cliffSlope - k_CliffMargin;
 				if (now >= settings.cliffSlope - k_CliffMargin && was < settings.cliffSlope + k_CliffMargin &&
 				    (now > was || (inMargin && now != was)))
@@ -780,14 +809,14 @@ std::vector<size_t> roads::Dams(const Grid<float>& before, const Grid<float>& af
 
 std::vector<size_t> roads::Dams(const Grid<float>& before, const Spill& old, const Grid<float>& after)
 {
-	const auto now = SpillOf(after);
+	const auto now = SpillLevelsOf(after);
 	// A corner of a new basin: it holds water now, and it held none before, or a cut lowered it, or its water is higher
 	// now
 	const auto inNewBasin = [&](size_t i) {
-		const bool wet = now.level.values[i] - after.values[i] > k_LeastDepth;
+		const bool wet = now.values[i] - after.values[i] > k_LeastDepth;
 		const bool wasDry = old.level.values[i] - before.values[i] <= k_LeastDepth;
 		const bool deeper = after.values[i] < before.values[i] - k_LeastDepth;
-		return wet && (wasDry || deeper || now.level.values[i] > old.level.values[i] + k_LeastDepth);
+		return wet && (wasDry || deeper || now.values[i] > old.level.values[i] + k_LeastDepth);
 	};
 	std::vector<uint8_t> seen(after.values.size(), 0);
 	std::vector<uint8_t> dam(after.values.size(), 0);

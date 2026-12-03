@@ -136,6 +136,10 @@ struct Bed
 /// The land with the bed cut and filled into it, and with the banks that join the bed to the land, in metres
 [[nodiscard]] Grid<float> Grade(const Bed& bed, const Ground& ground, const Settings& settings);
 
+/// The slope of each corner, from the heights in metres of the corners next to it on each axis, as the measure of the
+/// lands has it. A corner on the edge uses itself in place of the corner that is not on the map.
+[[nodiscard]] Grid<float> SlopesOf(const Grid<float>& metres);
+
 /// The corners where the change to the land makes a basin that the land did not have. A basin is a group of corners
 /// under the height where its water spills out to the edge of the map, along the axes. A new basin holds water where the
 /// land held none, where a cut lowered the land, or higher than before. For each new basin, the corners are:
@@ -156,6 +160,11 @@ struct Spill
 
 /// The basins of the heights and the way of the water out of each corner, in metres
 [[nodiscard]] Spill SpillOf(const Grid<float>& heights);
+
+/// The water levels of the spill of the heights, without the ways out, in metres. These levels are the same as the levels
+/// of SpillOf. The water level of a corner is the lowest of the highest heights on all the paths along the axes from the
+/// corner to the edge. Thus the order in which the flood reaches the corners of the same level does not change it.
+[[nodiscard]] Grid<float> SpillLevelsOf(const Grid<float>& heights);
 
 /// The dams as Dams gives them, with the spill of the land before the change. A caller that compares more than one
 /// change with the same land thus finds the spill of that land one time only.
