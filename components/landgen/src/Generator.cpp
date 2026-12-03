@@ -1232,7 +1232,10 @@ static_assert((k_TownRuleSets.at(k_DryJoinedRoomRules + 1) & static_cast<uint8_t
 			}
 		}
 	}
-	const float rise = ((sum / static_cast<float>(count)) - templeAltitude) * k_MetresPerUnit;
+	// The flat ground does not change the corners in the banks of a stream (see FlattenCorners). When the centre is in
+	// these banks, the centre of the town keeps its own height, and the rule measures that height.
+	const float townAltitude = InShoreSteps(riverDistance.At(x, z)) ? heights.At(x, z) : sum / static_cast<float>(count);
+	const float rise = (townAltitude - templeAltitude) * k_MetresPerUnit;
 	const std::array<std::pair<TownRule, bool>, 4> checks {{
 	    {TownRule::Dry, heights.At(x, z) > terrain::k_SeaLevel && seaDistance.At(x, z) * k_MetresPerCorner >= sites.nearestSea},
 	    {TownRule::OffStreams, riverDistance.At(x, z) >= sites.riverDistance},
