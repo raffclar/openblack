@@ -237,7 +237,13 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     out["height_max_m"] = float(h.max())
     out["height_median_m"] = percentile(h, 50)
     out["above_100m_pct"] = float((h >= curve_metres(curve, 100)).mean() * 100)
-    peaks = np.argwhere((heights == ndimage.maximum_filter(heights, size=31)) & land &
+    # The land between the 50 m and 75 m lines, and the part of the land at 50 m or higher that is at 75 m or higher. On
+    # the lands of the story, the plateaus rise steeply from the 50 m line, so little land stays between the two lines.
+    line50, line75 = curve_metres(curve, 50), curve_metres(curve, 75)
+    out["land_50_75m_pct"] = float(((h >= line50) & (h < line75)).mean() * 100)
+    if (h >= line50).any():
+        out["above_75m_of_50m_pct"] = float((h >= line75).sum() * 100.0 / (h >= line50).sum())
+    peaks =np.argwhere((heights == ndimage.maximum_filter(heights, size=31)) & land &
                         (heights >= curve_metres(curve, 60)))
     out["peaks_60m"] = int(len(peaks))
     out["flat_pct"] = float((s < 5).mean() * 100)
