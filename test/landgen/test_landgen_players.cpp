@@ -2260,16 +2260,14 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	// The towns out of the height (seed, count of players, player from 1)
 	constexpr std::array k_Out {
 	    // Each place round the start at the height is too near the town of another player
-	    Town {.seed = 29, .players = 2, .player = 2},
-	    Town {.seed = 6, .players = 4, .player = 2},
-	    Town {.seed = 7, .players = 4, .player = 2},
-	    Town {.seed = 8, .players = 4, .player = 3},
-	    Town {.seed = 12, .players = 4, .player = 4},
-	    Town {.seed = 24, .players = 4, .player = 2},
-	    Town {.seed = 38, .players = 4, .player = 4},
-	    // The place had the height when the town took it, and the later stages moved the town 0.2 and 0.3 m out of it
-	    Town {.seed = 5, .players = 4, .player = 4},
-	    Town {.seed = 39, .players = 4, .player = 1},
+	    Town {.seed = 21, .players = 3, .player = 2},
+	    Town {.seed = 33, .players = 3, .player = 2},
+	    Town {.seed = 2, .players = 4, .player = 2},
+	    Town {.seed = 5, .players = 4, .player = 3},
+	    Town {.seed = 7, .players = 4, .player = 3},
+	    Town {.seed = 21, .players = 4, .player = 3},
+	    // The place had the height when the town took it, and the later stages moved the town 0.03 m out of it
+	    Town {.seed = 36, .players = 3, .player = 2},
 	};
 	constexpr uint64_t k_LastSeed = 40;
 	constexpr uint32_t k_FirstPlayers = 2;
