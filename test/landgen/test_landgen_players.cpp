@@ -1070,6 +1070,7 @@ TEST(LandgenPlayers, TheSearchWithoutTheFlatRadiusOfTheTownsCountsOnlyTheOwnFlat
 	ASSERT_EQ(best.starts.size(), 3u);
 	const auto rises = players::Rises(land.heights);
 	std::vector<players::StartGround> grounds;
+	grounds.reserve(best.starts.size());
 	for (const auto& start : best.starts)
 	{
 		grounds.push_back(players::GroundAt(land.heights, rises, start.x, start.z, settings, &land.lakes, ground.flatRadius));
