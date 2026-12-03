@@ -717,6 +717,14 @@ constexpr int k_RiseReach = 5;
 /// that joins no two pieces of wide land is thin land. water has 1 for each corner of the water.
 [[nodiscard]] Grid<uint8_t> ThinLand(const Grid<uint8_t>& water);
 
+/// Makes each neck of the land as wide as the narrowest land of the lands of the story. A neck is a piece of the land
+/// that is not wide land (see ThinLand) and that joins two or more pieces of wide land. The lands of the story have no
+/// such piece. Where two parts of wide land join, a corner of the join is 4 corners or more from the nearest water,
+/// thus out of the step rings. A line goes along each neck from one piece of wide land to each other piece that it
+/// joins. The water in the step rings round each corner of the line becomes land at the height of that corner. The
+/// water is each corner at the sea level or lower. Returns the count of the corners that became land.
+size_t WidenNecks(Grid<float>& heights);
+
 /// Lowers the land in the first k_StepRings rings round the water to the shore steps, as on the lands of the story. The
 /// water is each corner lower than landFrom. A stage after the shore shelf can move the coast, for example a channel
 /// through a bar of the shore, and then leave high ground in these rings. Returns the count of corners that went down.

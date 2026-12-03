@@ -1302,6 +1302,64 @@ TEST(LandgenTerrain, ThinLandIsASpurOrAnIsletInTheStepRingsButNotANeckBetweenTwo
 	}
 }
 
+TEST(LandgenTerrain, WidenNecksMakesANeckBetweenTwoPiecesOfWideLandAsWideAsTheNarrowestLandOfTheStory)
+{
+	// The blocks are high and the neck is low, so that the new land shows the height of the neck
+	constexpr int k_Side = 50;
+	constexpr float k_Neck = 7.0f;
+	const auto neckAt = [](int x, int z) { return x >= 17 && x <= 29 && z >= 8 && z <= 9; };
+	auto heights = MakeGrid(k_Side, [&neckAt](int x, int z) {
+		if (neckAt(x, z))
+		{
+			return k_Neck;
+		}
+		return ThinLandTestLand(x, z) ? 100.0f : 0.0f;
+	});
+	const auto before = heights;
+	EXPECT_GT(terrain::WidenNecks(heights), size_t {0});
+	Grid<uint8_t> water(k_Side, 0);
+	for (size_t i = 0; i < water.values.size(); ++i)
+	{
+		water.values[i] = heights.values[i] <= terrain::k_SeaLevel ? 1 : 0;
+	}
+	const auto rings = terrain::StepRings(water);
+	for (int x = 17; x <= 29; ++x)
+	{
+		// Each place along the neck has a corner out of the step rings
+		bool core = false;
+		for (int z = 0; z < k_Side; ++z)
+		{
+			core = core || rings.At(x, z) == 0;
+		}
+		EXPECT_TRUE(core) << x;
+	}
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			const float was = before.At(x, z);
+			const float now = heights.At(x, z);
+			// Only water becomes land, at the height of the neck. The land, the spur and the islet do not change.
+			if (was > terrain::k_SeaLevel || z >= 14)
+			{
+				EXPECT_EQ(now, was) << x << "," << z;
+			}
+			else if (now != was)
+			{
+				EXPECT_EQ(now, k_Neck) << x << "," << z;
+			}
+		}
+	}
+	// A land with no neck does not change
+	auto noNeck = before;
+	for (int x = 17; x <= 29; ++x)
+	{
+		noNeck.At(x, 8) = 0.0f;
+		noNeck.At(x, 9) = 0.0f;
+	}
+	EXPECT_EQ(terrain::WidenNecks(noNeck), size_t {0});
+}
+
 TEST(LandgenTerrain, TheCoastCanRiseWhenLandOutOfTheStepRingsIsWithin50Metres)
 {
 	// The sea is under x = 10, and a spur of land one corner wide goes into the sea along z = 20

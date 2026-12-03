@@ -401,6 +401,9 @@ LandShape MakeShape(ShapeCache& cache, int side, uint64_t seed, const Settings& 
 	paths::JoinWalkParts(heights, gaps.curve, shapeSea, {}, {}, settings.paths);
 	// The lakes at the sea level join the sea, so their shores are coast too
 	shape.basins = hydrology::FormLakes(heights, hydrology::Drain(heights, terrain::k_SeaLevel), settings.lakes);
+	// The erosion and the lakes at the sea level leave narrow necks of land between wide parts. The lands of the story
+	// have no such neck.
+	static_cast<void>(terrain::WidenNecks(heights));
 	return shape;
 }
 
@@ -524,6 +527,8 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 			shape.heights = beforePonds;
 			const auto dug =
 			    terrain::DigPonds(shape.heights, seed, target, settings.base.smallestPiece, keep.values, settings.ponds);
+			// A pond near the water can leave a neck of land between the pond and the sea
+			static_cast<void>(terrain::WidenNecks(shape.heights));
 			const float slid = coastAfterSlide(shape).kmPerKm2;
 			if (dug.kmPerKm2 < target || std::fabs(slid - wanted) <= wanted * settings.base.coastTolerance)
 			{
