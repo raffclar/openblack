@@ -1608,10 +1608,9 @@ TEST(LandgenPlayers, TheMovesOfOneStartNeverMoveTheLandFartherFromTheRanges)
 
 TEST(LandgenPlayers, ALandOutOfTheRangesAlsoSearchesWithTheFlatCirclesOfTheOtherStartsAndTheTowns)
 {
-	// On the small land of seed 9 for four players, three starts stand near each other and share their flat circles.
-	// Each try of the first searches ends out of the ranges. The search that counts these circles finds a land inside
-	// the ranges.
-	auto settings = SmallSettings(9);
+	// On the small land of seed 313 for four players, each try of the first searches ends out of the ranges. The search
+	// that counts the flat circles of the other starts and of the towns finds a land inside the ranges.
+	auto settings = SmallSettings(313);
 	settings.players.count = 4;
 	settings.players.nearestRival = 300.0f;
 	settings.players.farthestRival = 700.0f;
