@@ -2625,6 +2625,11 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 				// of a beach rise from the end of its flat ground.
 				highest = exact <= flatEnd ? ShoreMix(front, back, (exact - edge) / (flatEnd - edge))
 				                           : back + (rise * std::max(exact - flatEnd, 1.0f - beach));
+				// The dunes near the water stay under the top of the low beach coast
+				if (beach > 0.0f && exact <= k_BeachLowReach)
+				{
+					highest = ShoreMix(highest, std::min(highest, k_BeachLowTop), beach);
+				}
 				if (dunes != nullptr && beach > 0.0f && exact > flatEnd && away <= width)
 				{
 					dunes->values[index] = 1;

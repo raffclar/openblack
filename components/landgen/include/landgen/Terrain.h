@@ -540,19 +540,27 @@ constexpr std::array k_StripEdges {
     StripEdge {.distance = 12.0f, .share = 0.0f},
 };
 
-/// The end of the flat ground behind a beach on the lands of the story. On the coast where the highest land within 50 m
-/// is lower than 6 m, the part of the ground at each distance from the sea that is flat (a slope under 5 degrees) and
-/// 5 m high or lower, less the part of the land 12 to 40 corners from the sea that is flat and low (0.8%). The data is
-/// from the 8 lands of the story, with no change where the part increases with the distance. Past this end, the sand
-/// of a beach goes up the dunes.
+/// The end of the low ground behind a beach on the lands of the story. The ground of a beach goes up to the back of the
+/// beach at this end, thus the data counts the ground at the altitude of the back. On the coast where the highest land
+/// within 50 m is lower than 6 m, the data is the part of the ground at each distance from the sea at altitude 6 or
+/// lower. It is less the part of the land 12 to 40 corners from the sea at altitude 6 or lower (1.45%). The data is
+/// from the 8 lands of the story, with no change where the part increases with the distance. Past this end, the sand of
+/// a beach goes up the dunes.
 constexpr std::array k_BeachFlatEdges {
-    StripEdge {.distance = 3.162f, .share = 0.899f}, StripEdge {.distance = 4.0f, .share = 0.898f},
-    StripEdge {.distance = 4.123f, .share = 0.840f}, StripEdge {.distance = 4.243f, .share = 0.776f},
-    StripEdge {.distance = 4.472f, .share = 0.668f}, StripEdge {.distance = 5.385f, .share = 0.492f},
-    StripEdge {.distance = 5.831f, .share = 0.353f}, StripEdge {.distance = 6.708f, .share = 0.284f},
-    StripEdge {.distance = 7.0f, .share = 0.152f},   StripEdge {.distance = 7.616f, .share = 0.092f},
-    StripEdge {.distance = 8.0f, .share = 0.0f},
+    StripEdge {.distance = 3.606f, .share = 1.0f},   StripEdge {.distance = 4.0f, .share = 0.976f},
+    StripEdge {.distance = 4.123f, .share = 0.939f}, StripEdge {.distance = 5.0f, .share = 0.923f},
+    StripEdge {.distance = 5.385f, .share = 0.865f}, StripEdge {.distance = 5.657f, .share = 0.846f},
+    StripEdge {.distance = 5.831f, .share = 0.775f}, StripEdge {.distance = 6.325f, .share = 0.539f},
+    StripEdge {.distance = 6.708f, .share = 0.493f}, StripEdge {.distance = 7.616f, .share = 0.239f},
+    StripEdge {.distance = 8.0f, .share = 0.206f},   StripEdge {.distance = 8.062f, .share = 0.162f},
+    StripEdge {.distance = 10.0f, .share = 0.0f},
 };
+
+/// The beach coast of the lands of the story has no land 6 m or higher within 50 m of the coast corner, and the beach
+/// share counts this coast. Thus a beach keeps its ground at altitude 8 or lower (5.36 m, the highest altitude under
+/// 6 m) up to 6 corners from the water. The coast corner is 1 corner from the water, and 50 m is 5 corners.
+constexpr float k_BeachLowTop = 8.0f;
+constexpr float k_BeachLowReach = 6.0f;
 
 /// The distance where the flat strip ends on the given part of the coast. The edges go from the nearest to the farthest,
 /// and the share of each edge is not more than the share of the edge before it. A share of 1 gives the nearest edge, a
