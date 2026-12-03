@@ -35,7 +35,7 @@ struct Shape
 	terrain::BaseSettings base;
 	terrain::MassifSettings massifs;
 	climate::Settings climate;
-	float topHeight {1250.0f};
+	float topHeight {800.0f};
 };
 
 Shape ShapeOf(Type type, uint64_t seed)
