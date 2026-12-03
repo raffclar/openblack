@@ -363,14 +363,15 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 	{
 		size_t length;
 		bool climbs;
+		std::array<float, k_Spreads> values;
 		std::array<float, k_Spreads> places;
 	};
-	std::vector<Measured> measured(starts.size(), Measured {.length = 0, .climbs = false, .places = {}});
+	std::vector<Measured> measured(starts.size(), Measured {.length = 0, .climbs = false, .values = {}, .places = {}});
 	const auto measure = [&](const std::vector<uint32_t>& corners, size_t length) {
-		// The length of the line of the stream, as its points give it. The winding is the length of the line through the
-		// points after the move of the seed, over the straight distance from the first point to the last.
+		// The length of the line through the points after the move of the seed. The land keeps these points, and the
+		// measure of the streams of the story takes the length of the line through their points. The winding is that
+		// length over the straight distance from the first point to the last.
 		const std::span<const uint32_t> kept(corners.data(), length);
-		float metres = 0.0f;
 		float wound = 0.0f;
 		float lowest = drawnMetres(corners.front());
 		float rise = 0.0f;
@@ -378,11 +379,6 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		const auto first = movedFrom;
 		for (size_t i = 1; i < length; ++i)
 		{
-			const auto from = LinePoint(kept, i - 1, heights.side);
-			const auto to = LinePoint(kept, i, heights.side);
-			const float dx = to.x - from.x;
-			const float dz = to.z - from.z;
-			metres += std::sqrt((dx * dx) + (dz * dz)) * k_MetresPerCorner;
 			const auto movedTo = StreamPoint(kept, i, heights.side, pointSeed, settings.wander);
 			const float mx = movedTo.x - movedFrom.x;
 			const float mz = movedTo.z - movedFrom.z;
@@ -392,7 +388,7 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			lowest = std::min(lowest, ground);
 			rise = std::max(rise, ground - lowest);
 		}
-		Measured result {.length = length, .climbs = rise > settings.highestRise, .places = {}};
+		Measured result {.length = length, .climbs = rise > settings.highestRise, .values = {}, .places = {}};
 		if (result.climbs)
 		{
 			return result;
@@ -401,13 +397,21 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		const float sz = movedFrom.z - first.z;
 		const float straight = std::sqrt((sx * sx) + (sz * sz));
 		const float winding = straight > 0.0f ? wound / straight : 1.0f;
+		const float metres = wound * k_MetresPerCorner;
 		const float source = drawnMetres(corners.front());
 		const float slope = (drawnMetres(corners.front()) - drawnMetres(corners[length - 1])) / metres * 100.0f;
 		const float sourceSea = seaDistance.values[corners.front()] * k_MetresPerCorner;
+		result.values = {source, slope, metres, winding, sourceSea};
 		result.places = {PlaceInSpread(k_Sources, source), PlaceInSpread(k_Slopes, slope),
 		                 PlaceInSpread(k_StreamLengths, metres), PlaceInSpread(k_Windings, winding),
 		                 PlaceInSpread(k_SourceSeas, sourceSea)};
 		return result;
+	};
+	// The streams of a pick, and whether the median of each spread of these streams is in the range of the story
+	struct Picked
+	{
+		std::vector<hydrology::River> streams;
+		bool keepsMedians;
 	};
 	// The pick of `count` streams
 	const auto pick = [&](size_t count) {
@@ -438,6 +442,8 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		Grid<uint8_t> nearKept(water.side, 0);
 		std::vector<uint8_t> used(starts.size(), 0);
 		std::vector<hydrology::River> chosen;
+		// The values of the streams that stay in each spread
+		std::array<std::vector<float>, k_Spreads> chosenValues;
 		// The median of each spread of a land is in the range of the medians of the lands of the story. The middle place of
 		// the land, or each of the two middle places of an even count, takes a stream whose value is in that range. A place
 		// below the middle takes a stream whose value is not above the range, and a place above the middle takes a stream
@@ -579,17 +585,42 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 				MarkNear(nearKept, corner, settings.sourceGap);
 			}
 			chosen.push_back(std::move(stream));
+			for (size_t spread = 0; spread < k_Spreads; ++spread)
+			{
+				chosenValues.at(spread).push_back(measured[best].values.at(spread));
+			}
 		}
-		return chosen;
+		// Whether the median of each spread of the streams that stay is in the range of the medians of the lands of the
+		// story. The median of an even count is the mean of the two middle values.
+		const bool keepsMedians = std::ranges::all_of(std::views::iota(size_t {0}, k_Spreads), [&](size_t spread) {
+			auto values = chosenValues.at(spread);
+			if (values.empty())
+			{
+				return false;
+			}
+			std::ranges::sort(values);
+			const size_t middle = values.size() / 2;
+			const float median = values.size() % 2 == 1 ? values[middle] : 0.5f * (values[middle - 1] + values[middle]);
+			return median >= k_LandMedians.at(spread)[0] && median <= k_LandMedians.at(spread)[1];
+		});
+		return Picked {.streams = std::move(chosen), .keepsMedians = keepsMedians};
 	};
 	// The land can have room for fewer streams than the seed wants. The places of the streams are then evenly apart
-	// for the streams that the land has room for, and the pick starts again with that number.
-	auto chosen = pick(wanted);
-	for (auto count = wanted; !chosen.empty() && chosen.size() < count;)
+	// for the streams that the land has room for, and the pick starts again with that number. The places for fewer
+	// streams are not the same places, so that the last pick can fail to keep the medians of the land in the ranges of
+	// the story where an earlier pick kept them. The land then keeps the last pick that kept them.
+	auto picked = pick(wanted);
+	std::optional<std::vector<hydrology::River>> lastKeeping;
+	for (auto count = wanted; !picked.streams.empty() && picked.streams.size() < count;)
 	{
-		count = chosen.size();
-		chosen = pick(count);
+		count = picked.streams.size();
+		if (picked.keepsMedians)
+		{
+			lastKeeping = std::move(picked.streams);
+		}
+		picked = pick(count);
 	}
+	auto chosen = picked.keepsMedians || !lastKeeping ? std::move(picked.streams) : std::move(*lastKeeping);
 	for (auto& stream : chosen)
 	{
 		stream.points = PointsOf(stream, water.side, pointSeed, settings.wander);
