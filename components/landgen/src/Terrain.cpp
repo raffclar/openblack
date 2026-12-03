@@ -1701,10 +1701,11 @@ std::vector<terrain::Peak> terrain::PlaceMassifs(const Grid<float>& heights, uin
 		});
 	};
 	const auto peakOf = [&settings, &largest](float x, float z, float line, float summit) {
-		// The summit of a plateau rises above the 50 m line in proportion to the radius of its 50 m line
+		// The summit of a plateau rises above the 50 m line with the radius of its 50 m line to the rise power
 		if (largest.has_value())
 		{
-			summit = settings.plateauLine + ((largest->summit - settings.plateauLine) * line / largest->line);
+			summit = settings.plateauLine +
+			         ((largest->summit - settings.plateauLine) * ProfileOf(line / largest->line, settings.risePower));
 		}
 		summit = std::min(summit, k_HighestAltitude);
 		return Peak {.x = x, .z = z, .radius = ConeRadius(line, summit, settings), .summit = summit};
@@ -1832,6 +1833,12 @@ Grid<float> terrain::MassifHeights(int side, std::span<const Peak> peaks, uint64
 		const float slope = (1.0f - settings.faceRise) / (1.0f - settings.faceWidth);
 		// The noise moves a band by half its bench at most, so that a cliff ring never touches the next ring
 		const float bandNoise = std::min(settings.bandNoise, band * (1.0f - settings.faceWidth) * 0.5f);
+		// On the plateaus of the story, the ground above each height line is equal to or more than the ground of the cone.
+		// Thus the steps of the bands keep the mean height of the cone: the steps move up by the mean drop of a band.
+		const float meanRise = ((1.0f - settings.faceRise) * (1.0f - settings.faceWidth) * 0.5f) +
+		                       ((1.0f - settings.faceRise) * settings.faceWidth) +
+		                       (settings.faceRise * settings.faceWidth * 0.5f);
+		const float centre = (0.5f - meanRise) * band;
 		for (int x = 0; x < side; ++x)
 		{
 			for (int z = 0; z < side; ++z)
@@ -1843,14 +1850,14 @@ Grid<float> terrain::MassifHeights(int side, std::span<const Peak> peaks, uint64
 				}
 				const float shift = bandNoise * noise::Fractal(bandSeed, static_cast<float>(x) / last * settings.bandFrequency,
 				                                               static_cast<float>(z) / last * settings.bandFrequency, 3);
-				const float moved = value + shift + band;
+				const float moved = value + centre + shift + band;
 				const float index = std::floor(moved / band);
 				const float part = (moved / band) - index;
-				// The slope comes first and the cliff last, so that the bands never raise the cone
+				// The slope comes first and the cliff last
 				const float rest = 1.0f - settings.faceWidth;
 				const float rise = part < rest ? part * slope : (1.0f - settings.faceRise) + ((part - rest) * faceSlope);
-				// The bands only lower the cone, so that no summit goes above its peak
-				value = std::clamp((index * band) + (rise * band) - shift - band, 0.0f, value);
+				// A step is at most the mean drop above the cone, and never above the highest altitude
+				value = std::clamp((index * band) + (rise * band) - shift - band, 0.0f, k_HighestAltitude);
 			}
 		}
 	}

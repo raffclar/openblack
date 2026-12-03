@@ -1348,9 +1348,14 @@ TEST(LandgenTerrain, AMassifHasLowerPlateausNextToItsMainPeak)
 		// The lower peak stands just out of the 50 m line of the main peak
 		EXPECT_NEAR(std::hypot(peaks[i].x - peaks[0].x, peaks[i].z - peaks[0].z),
 		            ((mainLine + sideLine) * (1.0f + settings.outline)) + settings.plateauGap, 1e-2f);
-		// Its summit rises above the 50 m line in proportion to the radius of its 50 m line
-		EXPECT_NEAR((peaks[i].summit - settings.plateauLine) / (peaks[0].summit - settings.plateauLine), sideLine / mainLine,
-		            1e-3f);
+		// Its summit rises above the 50 m line with the radius of its 50 m line to the rise power. The power is between
+		// 0.5 and 1, so the part changes in a straight line between the square root and the ratio itself.
+		const float ratio = sideLine / mainLine;
+		const float part = (settings.risePower - 0.5f) * 2.0f;
+		const float rise = std::sqrt(ratio) + ((ratio - std::sqrt(ratio)) * part);
+		EXPECT_NEAR((peaks[i].summit - settings.plateauLine) / (peaks[0].summit - settings.plateauLine), rise, 1e-3f);
+		// A smaller plateau is steeper: its rise is a larger part of the rise of the main plateau than its radius
+		EXPECT_GT(rise, ratio);
 	}
 }
 

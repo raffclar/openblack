@@ -370,10 +370,12 @@ struct MassifSettings
 	/// The narrowest gap between the 50 m lines of two plateaus, in corners. On the lands of the story it is 20 m.
 	float plateauGap {2.0f};
 	/// The altitude of the summit of the largest plateau, from the lowest to the highest that the seed can pick. The
-	/// summit of each other plateau rises above the 50 m line in proportion to the radius of its 50 m line, as on the
-	/// lands of the story, so that all the plateaus of a land have the same mean slope.
+	/// summit of each other plateau rises above the 50 m line by the rise of the largest plateau, times the ratio of the
+	/// two radii of the 50 m lines to the power below (as in the profile of a peak). The plateaus of the story give this
+	/// power: a small plateau is steeper than a large plateau.
 	float summitLow {240.0f};
 	float summitHigh {254.0f};
+	float risePower {0.649f};
 	/// The power of the profile of a peak: 1 is a straight cone, more is steep at the summit and gentle at the foot
 	float profile {1.244f};
 	/// How many lower peaks stand next to the main peak of a massif, from the lowest to the highest that the seed can pick.
