@@ -344,7 +344,8 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 	// takes the water from the drawn heights: a corner is water when its height rounds to the sea level or lower. Thus
 	// the low shore steps above the sea level are water too.
 	Grid<uint8_t> sea(heights.side, 0);
-	std::ranges::transform(heights.values, sea.values.begin(), [](float height) {
+	const bool onLand = !cut.land.empty();
+	std::ranges::transform(onLand ? cut.land : std::span<const float>(heights.values), sea.values.begin(), [](float height) {
 		return static_cast<uint8_t>(std::floor(height + 0.5f) <= terrain::k_SeaLevel ? 1 : 0);
 	});
 	const auto seaDistance = climate::DistanceToWater(sea);
@@ -369,9 +370,16 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 		float bed = heights.values[corners.front()];
 		for (const auto corner : corners)
 		{
-			const float depth = cut.depths.empty() ? 0.0f : cut.depths[corner];
-			bed = cut.depths.empty() ? heights.values[corner]
-			                         : hydrology::NextBed(bed, heights.values[corner], depth, cut.lowestBed, true);
+			if (onLand && cut.streamCorners[corner] != 0)
+			{
+				bed = cut.streamHeights[corner];
+			}
+			else
+			{
+				const float depth = cut.depths.empty() ? 0.0f : cut.depths[corner];
+				bed = cut.depths.empty() ? heights.values[corner]
+				                         : hydrology::NextBed(bed, heights.values[corner], depth, cut.lowestBed, true);
+			}
 			visit(corner, bed);
 		}
 	};
@@ -430,7 +438,9 @@ std::vector<hydrology::River> streams::Choose(std::span<const hydrology::River> 
 			}
 			ownEnd = bed;
 		});
-		const float end = endBed == k_NoBed ? heights.values[corners[length - 1]] : std::min(ownEnd, endBed);
+		const auto last = corners[length - 1];
+		const float waterEnd = onLand && cut.streamCorners[last] != 0 ? cut.streamHeights[last] : heights.values[last];
+		const float end = endBed == k_NoBed ? waterEnd : std::min(ownEnd, endBed);
 		const float source = metresOf(sourceBed);
 		const float slope = (source - metresOf(end)) / metres * 100.0f;
 		const float sourceSea = seaDistance.values[corners.front()] * k_MetresPerCorner;

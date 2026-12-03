@@ -74,10 +74,19 @@ struct Settings
 
 /// The cut of the beds of the streams after the pick, as hydrology::CarveRivers cuts them: the depth at each corner and
 /// the lowest bed. With no depths, the pick measures the streams on `heights`.
+///
+/// `land` is the land that the last pick made, after the cut, the slide and the shore of its streams. The distance
+/// from a source to the water goes to the water of this land. `streamCorners` has the corners of the streams of all
+/// the earlier picks, and `streamHeights` has the height of each such corner on the land of the last pick that took
+/// it. The pick measures the source and the bed of these corners at these heights. Thus a stream that an earlier pick
+/// took gets the values that its land gave it.
 struct BedCut
 {
 	std::span<const float> depths;
 	float lowestBed {0.0f};
+	std::span<const float> land;
+	std::span<const float> streamHeights;
+	std::span<const uint8_t> streamCorners;
 };
 
 /// The streams of a land:
