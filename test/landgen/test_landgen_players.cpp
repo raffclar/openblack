@@ -1620,6 +1620,21 @@ TEST(LandgenPlayers, ALandOutOfTheRangesAlsoSearchesWithTheFlatCirclesOfTheOther
 	EXPECT_EQ(OffOfLand(land, settings.players), 0.0f);
 }
 
+TEST(LandgenPlayers, TheSearchWithTheFlatCirclesAlsoTriesTheStartsThatTheSecondSearchMoved)
+{
+	// On the small land of seed 9 for four players, the second search moves the starts of each fair arrangement of the
+	// search with the flat circles, and each land of the moved starts has a town that is not complete or not joined. The
+	// starts as the search with the flat circles found them give a land inside the ranges.
+	auto settings = SmallSettings(9);
+	settings.players.count = 4;
+	settings.players.nearestRival = 300.0f;
+	settings.players.farthestRival = 700.0f;
+	settings.players.groundRadius = 250.0f;
+	const auto land = Generate(settings);
+	ASSERT_EQ(land.otherStarts.size(), 3u);
+	EXPECT_EQ(OffOfLand(land, settings.players), 0.0f);
+}
+
 TEST(LandgenPlayers, ALandForOnePlayerIsTheLandOfBefore)
 {
 	auto one = SmallSettings(11);
