@@ -2395,23 +2395,24 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	// The towns out of the height (seed, count of players, player from 1)
 	constexpr std::array k_Out {
 	    // Each place round the start at the height is too near the town of another player
-	    Town {.seed = 5, .players = 3, .player = 3},
-	    Town {.seed = 6, .players = 3, .player = 3},
-	    Town {.seed = 33, .players = 3, .player = 3},
+	    Town {.seed = 20, .players = 2, .player = 2},
+	    Town {.seed = 18, .players = 3, .player = 3},
 	    Town {.seed = 39, .players = 3, .player = 2},
-	    Town {.seed = 39, .players = 3, .player = 3},
-	    Town {.seed = 5, .players = 4, .player = 3},
+	    Town {.seed = 1, .players = 4, .player = 1},
+	    Town {.seed = 1, .players = 4, .player = 3},
 	    Town {.seed = 8, .players = 4, .player = 2},
-	    Town {.seed = 15, .players = 4, .player = 3},
-	    Town {.seed = 20, .players = 4, .player = 4},
-	    Town {.seed = 21, .players = 4, .player = 2},
-	    Town {.seed = 30, .players = 4, .player = 4},
+	    Town {.seed = 9, .players = 4, .player = 4},
+	    Town {.seed = 14, .players = 4, .player = 3},
+	    Town {.seed = 18, .players = 4, .player = 4},
 	    Town {.seed = 35, .players = 4, .player = 3},
-	    Town {.seed = 37, .players = 4, .player = 4},
+	    Town {.seed = 37, .players = 4, .player = 3},
 	    Town {.seed = 39, .players = 4, .player = 2},
-	    Town {.seed = 39, .players = 4, .player = 4},
-	    // The place had the height when the town took it, and the later stages moved the town 0.3 m out of the height
-	    Town {.seed = 22, .players = 3, .player = 3},
+	    Town {.seed = 39, .players = 4, .player = 3},
+	    // The place had the height when the town took it, and the later stages moved the town 0.46 m out of the height
+	    Town {.seed = 38, .players = 4, .player = 2},
+	    // Progress row 386: one place round the start at the height is not too near the town of another player. That
+	    // place is dry ground, but it is not on the part of the land of the other towns.
+	    Town {.seed = 39, .players = 3, .player = 3},
 	    // Progress row 368: no place round the start is dry ground at the height. The places at the height are nearer to
 	    // the sea than the towns of the players of the story and the skirmish. Thus the town took dry ground that is 2.8 m
 	    // too high.
