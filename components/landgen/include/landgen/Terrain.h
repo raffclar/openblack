@@ -587,6 +587,11 @@ struct ShelfSettings
 	float bankLow {10.0f};
 	float bankHigh {22.0f};
 	float frequency {9.0f};
+	/// The waves across the map of the noise that puts each part of the coast at its place in the spread of the end of
+	/// the flat strip. Thus the low ground 5 to 6 corners from the sea changes along the coast as on the lands of the
+	/// story. The value is the least-squares fit of the correlation of this low ground 1 to 8 corners apart, on 20 seeds
+	/// against the 8 lands of the story. With the old 9 waves, a low part held for 20 corners or more along the coast.
+	float stripFrequency {44.0f};
 	/// The spread of the end of the flat strip along the coast, as on the lands of the story. The noise of the shore puts
 	/// each part of the coast at its place in the spread. A beach can make the strip wider.
 	std::span<const StripEdge> stripEdges {k_StripEdges};
@@ -612,6 +617,9 @@ struct ShelfSettings
 	/// A piece of land with fewer corners than this, apart from the other land, goes under the sea. The lands of the story
 	/// have one to four islands.
 	int smallestIsland {100};
+	/// The thin land (ThinLand) goes under the sea. Thin land is only shore steps, so its coast is low. On the 8 lands of
+	/// the story, 98% of the coast has land out of the step rings within 50 m.
+	bool sinkThinLand {true};
 };
 
 /// Makes the coast as on the lands of the story: the sea, the shore steps, then a beach, a bank or a cliff. The noise
@@ -646,6 +654,11 @@ void EdgeTheSea(Grid<float>& heights, float seaFloor);
 
 /// A mask with 1 for each corner of the water and each corner in the first k_StepRings rings round it
 [[nodiscard]] Grid<uint8_t> StepRings(const Grid<uint8_t>& water);
+
+/// A mask with 1 for each corner of thin land. The wide land is each corner out of the first k_StepRings rings round
+/// the water, and the step rings round these corners. The other land is only shore steps. A piece of this other land
+/// that joins no two pieces of wide land is thin land. water has 1 for each corner of the water.
+[[nodiscard]] Grid<uint8_t> ThinLand(const Grid<uint8_t>& water);
 
 /// Lowers the land in the first k_StepRings rings round the water to the shore steps, as on the lands of the story. The
 /// water is each corner lower than landFrom. A stage after the shore shelf can move the coast, for example a channel

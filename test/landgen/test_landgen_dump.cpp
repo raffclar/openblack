@@ -390,6 +390,7 @@ TEST(LandgenDump, WritesTheLandOfEachSeedWhenTheEnvironmentAsksForIt)
 			         {"cliffStart", &settings.shelf.cliffStart},
 			         {"cliffFull", &settings.shelf.cliffFull},
 			         {"bankLow", &settings.shelf.bankLow},
+			         {"stripFrequency", &settings.shelf.stripFrequency},
 			         {"bankHigh", &settings.shelf.bankHigh},
 			         {"cliffRise", &settings.shelf.cliffRise},
 			         {"cliffTopLow", &settings.shelf.cliffTopLow},
@@ -429,6 +430,10 @@ TEST(LandgenDump, WritesTheLandOfEachSeedWhenTheEnvironmentAsksForIt)
 				{
 					*field = static_cast<int>(value);
 				}
+			}
+			if (name == "sinkThinLand")
+			{
+				settings.shelf.sinkThinLand = value != 0.0f;
 			}
 		}
 		// A land with no fairy rings and no lone pillars, for a comparison with the land before them

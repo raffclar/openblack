@@ -2179,6 +2179,18 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 	{
 		sea.values[i] = heights.values[i] <= k_SeaLevel && (dry.empty() || dry[i] == 0) ? 1 : 0;
 	}
+	if (settings.sinkThinLand)
+	{
+		// Thin land goes under the sea. A dry corner stays land.
+		const auto thin = ThinLand(sea);
+		for (size_t i = 0; i < heights.values.size(); ++i)
+		{
+			if (thin.values[i] != 0 && (dry.empty() || dry[i] == 0))
+			{
+				sea.values[i] = 1;
+			}
+		}
+	}
 	const auto distance = climate::DistanceToWater(sea);
 	Grid<float> widths(side, stepCount);
 	const auto bankSeed = StageSeed(seed, Stage::ShoreBanks);
@@ -2207,7 +2219,7 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			}
 			const float u = static_cast<float>(x) / last;
 			const float v = static_cast<float>(z) / last;
-			const float wave = noise::Fractal(edgeSeed, u * settings.frequency, v * settings.frequency, 2);
+			const float wave = noise::Fractal(edgeSeed, u * settings.stripFrequency, v * settings.stripFrequency, 2);
 			edgeWaves.values[index] = wave;
 			if (rings.values[index] == 0 && nearest.reach.values[index] <= farthestEdge)
 			{
@@ -2425,6 +2437,109 @@ Grid<uint8_t> terrain::StepRings(const Grid<uint8_t>& water)
 		}
 	}
 	return rings;
+}
+
+Grid<uint8_t> terrain::ThinLand(const Grid<uint8_t>& water)
+{
+	const int side = water.side;
+	// The core is the land out of the step rings. The wide land is the core and its step rings.
+	const auto rings = StepRings(water);
+	Grid<uint8_t> core(side, 0);
+	std::ranges::transform(rings.values, core.values.begin(),
+	                       [](uint8_t ring) { return ring == 0 ? uint8_t {1} : uint8_t {0}; });
+	const auto nearCore = StepRings(core);
+	// Each piece of wide land and each piece of the other land gets its number. The corners of a piece join along the
+	// sides of the corners.
+	constexpr uint32_t k_None = 0;
+	std::vector<uint32_t> piece(water.values.size(), k_None);
+	uint32_t pieces = 0;
+	std::vector<size_t> open;
+	const auto wideAt = [&](size_t i) { return water.values[i] == 0 && nearCore.values[i] != 0; };
+	const auto narrowAt = [&](size_t i) { return water.values[i] == 0 && nearCore.values[i] == 0; };
+	const auto fill = [&](size_t start, auto&& member) {
+		++pieces;
+		piece[start] = pieces;
+		open.assign(1, start);
+		while (!open.empty())
+		{
+			const size_t here = open.back();
+			open.pop_back();
+			const int x = water.XOf(here);
+			const int z = water.ZOf(here);
+			for (size_t k = 0; k < 4; ++k)
+			{
+				const int nx = x + k_Neighbours[k].dx;
+				const int nz = z + k_Neighbours[k].dz;
+				if (!water.Contains(nx, nz))
+				{
+					continue;
+				}
+				const size_t next = water.Index(nx, nz);
+				if (piece[next] == k_None && member(next))
+				{
+					piece[next] = pieces;
+					open.push_back(next);
+				}
+			}
+		}
+	};
+	for (size_t i = 0; i < water.values.size(); ++i)
+	{
+		if (piece[i] == k_None && wideAt(i))
+		{
+			fill(i, wideAt);
+		}
+	}
+	const uint32_t widePieces = pieces;
+	for (size_t i = 0; i < water.values.size(); ++i)
+	{
+		if (piece[i] == k_None && narrowAt(i))
+		{
+			fill(i, narrowAt);
+		}
+	}
+	// A narrow piece that joins two or more pieces of wide land stays, so that the land does not break into parts. The
+	// other narrow pieces are thin land.
+	std::vector<uint32_t> firstWide(pieces + 1, k_None);
+	std::vector<uint8_t> joins(pieces + 1, 0);
+	for (size_t i = 0; i < water.values.size(); ++i)
+	{
+		const uint32_t narrow = piece[i];
+		if (narrow <= widePieces)
+		{
+			continue;
+		}
+		const int x = water.XOf(i);
+		const int z = water.ZOf(i);
+		for (size_t k = 0; k < 4; ++k)
+		{
+			const int nx = x + k_Neighbours[k].dx;
+			const int nz = z + k_Neighbours[k].dz;
+			if (!water.Contains(nx, nz))
+			{
+				continue;
+			}
+			const uint32_t other = piece[water.Index(nx, nz)];
+			if (other == k_None || other > widePieces)
+			{
+				continue;
+			}
+			if (firstWide[narrow] == k_None)
+			{
+				firstWide[narrow] = other;
+			}
+			else if (firstWide[narrow] != other)
+			{
+				joins[narrow] = 1;
+			}
+		}
+	}
+	Grid<uint8_t> thin(side, 0);
+	for (size_t i = 0; i < thin.values.size(); ++i)
+	{
+		thin.values[i] = piece[i] > widePieces && joins[piece[i]] == 0 ? 1 : 0;
+	}
+	return thin;
 }
 
 size_t terrain::KeepShoreSteps(Grid<float>& heights, float landFrom)
