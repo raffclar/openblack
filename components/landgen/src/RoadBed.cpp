@@ -941,8 +941,8 @@ struct roads::Grader::Work
 		covered = newBed.covered;
 		fixed = ground->fixed;
 		// Each value of these grids gets a new value below
-		for (auto* grid : {&bedUp[0], &bedUp[1], &bedUp[2], &bankUp[0], &bankUp[1], &bankUp[2], &bankUp[3], &changeUp[0],
-		                   &changeUp[1], &changeUp[2], &lowest, &highest, &rate, &graded})
+		for (auto* grid : {bedUp.data(), &bedUp[1], &bedUp[2], bankUp.data(), &bankUp[1], &bankUp[2], &bankUp[3],
+		                   changeUp.data(), &changeUp[1], &changeUp[2], &lowest, &highest, &rate, &graded})
 		{
 			Fit(*grid);
 		}
@@ -1405,7 +1405,7 @@ struct roads::Grader::Work
 };
 
 roads::Grader::Grader(const Ground& ground, const Settings& settings)
-    : m_Work(std::make_unique<Work>(ground, settings))
+    : _work(std::make_unique<Work>(ground, settings))
 {
 }
 
@@ -1419,7 +1419,7 @@ Grid<float> roads::Grade(const Bed& bed, const Ground& ground, const Settings& s
 
 Grid<float> roads::Grader::Grade(const Bed& bed)
 {
-	auto& work = *m_Work;
+	auto& work = *_work;
 	if (!work.done)
 	{
 		work.First(bed);
@@ -1434,7 +1434,7 @@ Grid<float> roads::Grader::Grade(const Bed& bed)
 
 void roads::Grader::Use(const Ground& ground)
 {
-	m_Work->Use(ground);
+	_work->Use(ground);
 }
 
 std::vector<size_t> roads::Dams(const Grid<float>& before, const Grid<float>& after)
@@ -1527,17 +1527,17 @@ std::vector<size_t> roads::Dams(const Grid<float>& before, const Spill& old, con
 	return dams;
 }
 
-roads::SpillLevels::SpillLevels(const Grid<float>& heights, const Spill& spill)
-    : m_Heights(heights)
-    , m_Spill(spill)
-    , m_Again(heights.values.size(), 0)
+roads::SpillLevels::SpillLevels(Grid<float> heights, Spill spill)
+    : _heights(std::move(heights))
+    , _spill(std::move(spill))
+    , _again(_heights.values.size(), 0)
 {
 }
 
 const Grid<float>& roads::SpillLevels::Of(const Grid<float>& heights)
 {
-	auto& level = m_Spill.level.values;
-	auto& out = m_Spill.out;
+	auto& level = _spill.level.values;
+	auto& out = _spill.out;
 	const int side = heights.side;
 	const auto rowCount = static_cast<size_t>(side);
 	const auto onEdge = [&](size_t i) {
@@ -1547,35 +1547,35 @@ const Grid<float>& roads::SpillLevels::Of(const Grid<float>& heights)
 	};
 	constexpr std::array<Step, 4> k_AxisSteps {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
 	// The corners that are higher now, and the corners that are lower now
-	m_List.clear();
+	_list.clear();
 	std::vector<uint32_t> lower;
 	for (size_t row = 0; row < rowCount; ++row)
 	{
 		const size_t first = row * rowCount;
-		if (std::memcmp(heights.values.data() + first, m_Heights.values.data() + first, rowCount * sizeof(float)) == 0)
+		if (std::memcmp(heights.values.data() + first, _heights.values.data() + first, rowCount * sizeof(float)) == 0)
 		{
 			continue;
 		}
 		for (size_t i = first; i < first + rowCount; ++i)
 		{
-			if (heights.values[i] > m_Heights.values[i])
+			if (heights.values[i] > _heights.values[i])
 			{
-				m_Again[i] = 1;
-				m_List.push_back(static_cast<uint32_t>(i));
+				_again[i] = 1;
+				_list.push_back(static_cast<uint32_t>(i));
 			}
-			else if (heights.values[i] < m_Heights.values[i])
+			else if (heights.values[i] < _heights.values[i])
 			{
 				lower.push_back(static_cast<uint32_t>(i));
 			}
-			m_Heights.values[i] = heights.values[i];
+			_heights.values[i] = heights.values[i];
 		}
 	}
 	// The way out of a higher corner can now be higher. Thus each corner whose way out goes through a higher corner finds
 	// its water level again. The way out of each other corner is the same, and it is not higher, so its water level can
 	// only become lower.
-	for (size_t k = 0; k < m_List.size(); ++k)
+	for (size_t k = 0; k < _list.size(); ++k)
 	{
-		const size_t here = m_List[k];
+		const size_t here = _list[k];
 		const int x = heights.XOf(here);
 		const int z = heights.ZOf(here);
 		for (const auto& step : k_AxisSteps)
@@ -1585,14 +1585,14 @@ const Grid<float>& roads::SpillLevels::Of(const Grid<float>& heights)
 				continue;
 			}
 			const auto next = heights.Index(x + step.dx, z + step.dz);
-			if (m_Again[next] == 0 && out[next] == static_cast<int32_t>(here))
+			if (_again[next] == 0 && out[next] == static_cast<int32_t>(here))
 			{
-				m_Again[next] = 1;
-				m_List.push_back(static_cast<uint32_t>(next));
+				_again[next] = 1;
+				_list.push_back(static_cast<uint32_t>(next));
 			}
 		}
 	}
-	for (const auto i : m_List)
+	for (const auto i : _list)
 	{
 		level[i] = k_Infinity;
 	}
@@ -1627,13 +1627,13 @@ const Grid<float>& roads::SpillLevels::Of(const Grid<float>& heights)
 			open.Push(level[i], static_cast<uint32_t>(i));
 		}
 	};
-	for (const auto i : m_List)
+	for (const auto i : _list)
 	{
 		start(i);
 	}
 	for (const auto i : lower)
 	{
-		if (m_Again[i] == 0)
+		if (_again[i] == 0)
 		{
 			start(i);
 		}
@@ -1664,9 +1664,9 @@ const Grid<float>& roads::SpillLevels::Of(const Grid<float>& heights)
 			}
 		}
 	}
-	for (const auto i : m_List)
+	for (const auto i : _list)
 	{
-		m_Again[i] = 0;
+		_again[i] = 0;
 	}
-	return m_Spill.level;
+	return _spill.level;
 }

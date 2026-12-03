@@ -161,7 +161,7 @@ public:
 
 private:
 	struct Work;
-	std::unique_ptr<Work> m_Work;
+	std::unique_ptr<Work> _work;
 };
 
 /// The slope of each corner, from the heights in metres of the corners next to it on each axis, as the measure of the
@@ -209,19 +209,19 @@ class SpillLevels
 {
 public:
 	/// Starts from the heights and their spill, as SpillOf gives it
-	SpillLevels(const Grid<float>& heights, const Spill& spill);
+	SpillLevels(Grid<float> heights, Spill spill);
 
 	/// The water levels of the new heights
 	[[nodiscard]] const Grid<float>& Of(const Grid<float>& heights);
 
 private:
 	/// The heights of the last call
-	Grid<float> m_Heights;
+	Grid<float> _heights;
 	/// The water levels of the last heights, and for each corner the next corner on a way of the water out to the edge.
 	/// The water level of a corner is the larger of its height and the water level of its next corner.
-	Spill m_Spill;
+	Spill _spill;
 	/// The corners whose water level a call finds again
-	std::vector<uint8_t> m_Again;
-	std::vector<uint32_t> m_List;
+	std::vector<uint8_t> _again;
+	std::vector<uint32_t> _list;
 };
 } // namespace openblack::landgen::roads
