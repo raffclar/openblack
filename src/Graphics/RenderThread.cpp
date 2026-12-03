@@ -42,11 +42,12 @@ RenderThread::RenderThread(thread_priority::Level level, Step first, Step step)
 		const thread_priority::Scope priority(level);
 		state.priorityChanged.store(priority.Changed());
 		const bool stoppedFirst = first() == RenderStep::Stopped;
+		// Set the stop before the constructor continues. Thus the constructor's caller sees the stop at once.
+		state.stopped.store(stoppedFirst);
 		state.firstDone.store(true);
 		state.firstDone.notify_all();
 		if (stoppedFirst)
 		{
-			state.stopped.store(true);
 			return;
 		}
 		while (!stop.stop_requested())

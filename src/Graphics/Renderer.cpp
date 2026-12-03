@@ -450,7 +450,13 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 	// On Windows, the game owns the render thread of bgfx and gives it the level of the game thread. When other programs
 	// load the machine, the system then does not stop the render thread for many milliseconds while the game thread
 	// waits for it.
-	renderThread = graphics::RenderThread::ForBgfx(thread_priority::k_GameThreadLevel);
+	// bgfx keeps the first thread that draws its frames until the process ends. Thus a new thread cannot draw when bgfx
+	// starts again. The renderer with no device draws nothing, and some processes, such as the tests, start it many
+	// times. Thus that renderer uses the thread that bgfx makes.
+	if (backend != GraphicsBackend::Noop)
+	{
+		renderThread = graphics::RenderThread::ForBgfx(thread_priority::k_GameThreadLevel);
+	}
 #endif
 	if (!bgfx::init(init))
 	{

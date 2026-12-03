@@ -58,7 +58,8 @@ public:
 	/// The last step returned Stopped
 	[[nodiscard]] bool Stopped() const noexcept;
 
-	/// A thread that draws the frames of bgfx. Make it before bgfx::init.
+	/// A thread that draws the frames of bgfx. Make it before bgfx::init. Make only one in a process: bgfx keeps the
+	/// first thread that draws its frames until the process ends.
 	[[nodiscard]] static std::unique_ptr<RenderThread> ForBgfx(thread_priority::Level level);
 
 private:
