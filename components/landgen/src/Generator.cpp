@@ -1144,7 +1144,7 @@ enum class TownRule : uint8_t
 	OffStreams = 1U << 2U,
 	/// No rougher than the ground of a town of the story
 	Smooth = 1U << 3U,
-	/// At the height of the towns of the players from their temples
+	/// At the height of the towns of the players from their temples, in the metres of the lands of the story
 	Level = 1U << 4U,
 	/// With room for all the buildings and the fields of the skirmish town off the shore steps (see settlement::HasRoom)
 	Room = 1U << 5U,
@@ -1189,9 +1189,13 @@ static_assert(k_TownRuleSets.at(k_DryJoinedRoomRules) == RulesOf({TownRule::Dry,
 static_assert((k_TownRuleSets.at(k_DryJoinedRoomRules + 1) & static_cast<uint8_t>(TownRule::Room)) == 0);
 
 /// The rules of k_TownRuleSets, except TownRule::Joined, that the ground at a place of the town of a player meets. The
-/// place is a corner, and the temple stands at `templeMetres`.
+/// place is a corner, and the temple stands at the altitude `templeAltitude`. The rise or fall from the temple is in the
+/// metres of the lands of the story: the altitude before the stretch of the height curve. On a land with high mountains,
+/// one metre of the story is more than one metre above the knee of the curve, and the town heights of the skirmish lands
+/// are in the metres of the story.
 [[nodiscard]] uint8_t TownRulesAt(const Grid<float>& heights, const HeightCurve& curve, const Grid<float>& seaDistance,
-                                  const Grid<float>& riverDistance, int x, int z, float templeMetres, const Settings& settings)
+                                  const Grid<float>& riverDistance, int x, int z, float templeAltitude,
+                                  const Settings& settings)
 {
 	const auto& sites = settings.sites;
 	const auto flat = static_cast<int>(sites.flatRadius);
@@ -1218,7 +1222,7 @@ static_assert((k_TownRuleSets.at(k_DryJoinedRoomRules + 1) & static_cast<uint8_t
 			}
 		}
 	}
-	const float rise = curve.MetresOf(sum / static_cast<float>(count)) - templeMetres;
+	const float rise = ((sum / static_cast<float>(count)) - templeAltitude) * k_MetresPerUnit;
 	const std::array<std::pair<TownRule, bool>, 4> checks {{
 	    {TownRule::Dry, heights.At(x, z) > terrain::k_SeaLevel && seaDistance.At(x, z) * k_MetresPerCorner >= sites.nearestSea},
 	    {TownRule::OffStreams, riverDistance.At(x, z) >= sites.riverDistance},
@@ -1278,7 +1282,7 @@ std::vector<std::vector<Grid<uint8_t>>> PlayerTownGrounds(const Grid<float>& hei
 		const auto& start = starts[player];
 		const auto wanted = settlement::SkirmishTown(starts.size(), player);
 		auto& ground = grounds.emplace_back(k_TownRuleSets.size(), Grid<uint8_t>(side, 0));
-		const float temple = curve.MetresOf(heights.At(static_cast<int>(start.x), static_cast<int>(start.z)));
+		const float temple = heights.At(static_cast<int>(start.x), static_cast<int>(start.z));
 		for (const auto& place : settlement::TownPlaces(start.x, start.z, settings.settlement))
 		{
 			const auto x = static_cast<int>(std::lround(place.x));
@@ -2871,8 +2875,7 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		    [&, needs](players::Start place, players::Start start, float level) {
 			    const auto x = static_cast<int>(std::lround(place.x));
 			    const auto z = static_cast<int>(std::lround(place.z));
-			    const float temple = land.heightCurve.MetresOf(level);
-			    auto met = TownRulesAt(heights, land.heightCurve, startSea, riverDistance, x, z, temple, settings);
+			    auto met = TownRulesAt(heights, land.heightCurve, startSea, riverDistance, x, z, level, settings);
 			    if ((needs & static_cast<uint8_t>(TownRule::Room)) != 0 &&
 			        std::ranges::any_of(std::views::iota(size_t {0}, roomTowns.size()), [&](size_t player) {
 				        return settlement::HasRoom({.x = start.x, .z = start.z}, {.x = place.x, .z = place.z},
