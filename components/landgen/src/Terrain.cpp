@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "landgen/Climate.h"
+#include "landgen/HeightQueue.h"
 #include "landgen/Noise.h"
 #include "landgen/Random.h"
 #include "landgen/Stages.h"
@@ -475,16 +476,20 @@ terrain::BaseShape::Cut terrain::BaseShape::CutAt(float depth, const BaseSetting
 	return cut;
 }
 
-float terrain::BaseShape::CoastAt(float depth, const BaseSettings& settings)
+const terrain::BaseShape::Cut& terrain::BaseShape::CutOf(float depth, const BaseSettings& settings)
 {
-	const auto known = std::ranges::find(_coasts, depth, &std::pair<float, float>::first);
-	if (known != _coasts.end())
+	const auto known = std::ranges::find(_cuts, depth, &std::pair<float, Cut>::first);
+	if (known != _cuts.end())
 	{
 		return known->second;
 	}
-	const float coast = CutAt(depth, settings).coast.kmPerKm2;
-	_coasts.emplace_back(depth, coast);
-	return coast;
+	_cuts.emplace_back(depth, CutAt(depth, settings));
+	return _cuts.back().second;
+}
+
+float terrain::BaseShape::CoastAt(float depth, const BaseSettings& settings)
+{
+	return CutOf(depth, settings).coast.kmPerKm2;
 }
 
 Grid<float> terrain::BaseShape::Heights(const BaseSettings& settings)
@@ -539,7 +544,7 @@ Grid<float> terrain::BaseShape::Heights(const BaseSettings& settings)
 		heights.values[i] = HeightOf(corners[i], depth, settings);
 	}
 	// A neck keeps the ground of the outline before the bays
-	for (const auto corner : CutAt(depth, settings).necks)
+	for (const auto corner : CutOf(depth, settings).necks)
 	{
 		heights.values[corner] = HeightOf(corners[corner], 0.0f, settings);
 	}
@@ -1141,6 +1146,15 @@ void terrain::ErodeHydraulic(Grid<float>& heights, uint64_t seed, const Hydrauli
 		wholeBrush += point.weight;
 	}
 	const auto limit = static_cast<float>(heights.side - 1);
+	// The place of each point of the brush in the grid, from the centre of the brush, and the weight of the point
+	std::vector<size_t> offsets;
+	std::vector<float> weights;
+	for (const auto& point : brush)
+	{
+		offsets.push_back(static_cast<size_t>((static_cast<std::ptrdiff_t>(point.dx) * heights.side) + point.dz));
+		weights.push_back(point.weight);
+	}
+	std::vector<float> taken(weights.size());
 
 	Random random(StageSeed(seed, Stage::HydraulicErosion));
 	for (int drop = 0; drop < settings.drops; ++drop)
@@ -1201,10 +1215,15 @@ void terrain::ErodeHydraulic(Grid<float>& heights, uint64_t seed, const Hydrauli
 				if (ix >= settings.radius && iz >= settings.radius && ix < scaled.side - settings.radius &&
 				    iz < scaled.side - settings.radius)
 				{
-					// The whole brush is on the map
-					for (const auto& point : brush)
+					// The whole brush is on the map. The parts of the ground come first, all in one loop.
+					for (size_t i = 0; i < weights.size(); ++i)
 					{
-						scaled.At(ix + point.dx, iz + point.dz) -= amount * point.weight / wholeBrush;
+						taken[i] = amount * weights[i] / wholeBrush;
+					}
+					const auto centre = scaled.Index(ix, iz);
+					for (size_t i = 0; i < offsets.size(); ++i)
+					{
+						scaled.values[centre + offsets[i]] -= taken[i];
 					}
 				}
 				else
@@ -1240,42 +1259,115 @@ void terrain::ErodeHydraulic(Grid<float>& heights, uint64_t seed, const Hydrauli
 void terrain::ErodeThermal(Grid<float>& heights, const ThermalSettings& settings, std::span<const uint8_t> fixed)
 {
 	const auto isFixed = [fixed](size_t index) { return !fixed.empty() && fixed[index] != 0; };
-	Grid<float> change(heights.side, 0.0f);
-	for (int pass = 0; pass < settings.passes; ++pass)
-	{
-		std::ranges::fill(change.values, 0.0f);
-		for (int x = 0; x < heights.side; ++x)
+	const int side = heights.side;
+	const auto count = heights.values.size();
+	Grid<float> change(side, 0.0f);
+	// A corner can move ground in a pass only if it moved ground in the pass before, or if its ground or the ground of a
+	// neighbour changed. Else its slopes are the same, and it moves no ground again. Thus a pass looks only at these
+	// corners, in the order of the grid. The first pass looks at all the corners.
+	std::vector<uint32_t> active(count);
+	std::iota(active.begin(), active.end(), uint32_t {0});
+	std::vector<uint32_t> written;
+	std::vector<uint32_t> touched;
+	std::vector<uint8_t> marks(count, 0);
+	constexpr uint8_t k_Written = 1;
+	constexpr uint8_t k_Touched = 2;
+	constexpr uint8_t k_Active = 4;
+	const auto mark = [&marks](std::vector<uint32_t>& list, size_t index, uint8_t flag) {
+		if ((marks[index] & flag) == 0)
 		{
-			for (int z = 0; z < heights.side; ++z)
+			marks[index] |= flag;
+			list.push_back(static_cast<uint32_t>(index));
+		}
+	};
+	for (int pass = 0; pass < settings.passes && !active.empty(); ++pass)
+	{
+		written.clear();
+		touched.clear();
+		for (const auto index : active)
+		{
+			if (isFixed(index))
 			{
-				if (isFixed(heights.Index(x, z)))
+				continue;
+			}
+			const int x = heights.XOf(index);
+			const int z = heights.ZOf(index);
+			const float height = heights.values[index];
+			const float talus = settings.plainTalus +
+			                    ((settings.mountainTalus - settings.plainTalus) * noise::SmoothStep(60.0f, 180.0f, height));
+			for (size_t i = 0; i < 4; ++i)
+			{
+				const int nx = x + k_Neighbours[i].dx;
+				const int nz = z + k_Neighbours[i].dz;
+				if (!heights.Contains(nx, nz) || isFixed(heights.Index(nx, nz)))
 				{
 					continue;
 				}
-				const float height = heights.At(x, z);
-				const float talus = settings.plainTalus +
-				                    ((settings.mountainTalus - settings.plainTalus) * noise::SmoothStep(60.0f, 180.0f, height));
-				for (size_t i = 0; i < 4; ++i)
+				const auto next = heights.Index(nx, nz);
+				const float difference = height - heights.values[next];
+				if (difference > talus)
 				{
-					const int nx = x + k_Neighbours[i].dx;
-					const int nz = z + k_Neighbours[i].dz;
-					if (!heights.Contains(nx, nz) || isFixed(heights.Index(nx, nz)))
-					{
-						continue;
-					}
-					const float difference = height - heights.At(nx, nz);
-					if (difference > talus)
-					{
-						const float move = settings.rate * (difference - talus) * 0.25f;
-						change.At(x, z) -= move;
-						change.At(nx, nz) += move;
-					}
+					const float move = settings.rate * (difference - talus) * 0.25f;
+					change.values[index] -= move;
+					change.values[next] += move;
+					mark(written, index, k_Written);
+					mark(written, next, k_Written);
+					mark(touched, index, k_Touched);
 				}
 			}
 		}
-		for (size_t i = 0; i < heights.values.size(); ++i)
+		// All the corners take their change in the first pass, also a change of zero, which makes a negative zero
+		// positive. After that, only the corners with a change can change.
+		const auto take = [&](size_t index) {
+			const float before = heights.values[index];
+			heights.values[index] += change.values[index];
+			if (heights.values[index] != before)
+			{
+				mark(touched, index, k_Touched);
+			}
+		};
+		if (pass == 0)
 		{
-			heights.values[i] += change.values[i];
+			for (size_t i = 0; i < count; ++i)
+			{
+				take(i);
+			}
+		}
+		else
+		{
+			for (const auto index : written)
+			{
+				take(index);
+			}
+		}
+		for (const auto index : written)
+		{
+			change.values[index] = 0.0f;
+			marks[index] &= static_cast<uint8_t>(~k_Written);
+		}
+		// The corners for the next pass: each corner that changed or moved ground, and its neighbours
+		active.clear();
+		for (const auto index : touched)
+		{
+			mark(active, index, k_Active);
+			const int x = heights.XOf(index);
+			const int z = heights.ZOf(index);
+			for (size_t i = 0; i < 4; ++i)
+			{
+				if (heights.Contains(x + k_Neighbours[i].dx, z + k_Neighbours[i].dz))
+				{
+					mark(active, heights.Index(x + k_Neighbours[i].dx, z + k_Neighbours[i].dz), k_Active);
+				}
+			}
+		}
+		std::ranges::sort(active);
+		for (const auto index : touched)
+		{
+			marks[index] &= static_cast<uint8_t>(~k_Touched);
+		}
+		for (const auto index : active)
+		{
+			marks[index] &= static_cast<uint8_t>(~k_Active);
 		}
 	}
 }
@@ -1591,47 +1683,12 @@ Grid<uint8_t> terrain::Terrace(Grid<float>& heights, uint64_t seed, const Terrac
 
 	// A terrace floor that keeps a hollow of its ground would become a wet basin. A flood from the sea and the edges of
 	// the map fills each hollow of the terraces and cliffs to the height where it spills over.
-	using Entry = std::pair<float, uint32_t>;
-	std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
-	std::vector<uint8_t> reached(terraced.values.size(), 0);
-	for (int x = 0; x < side; ++x)
+	std::vector<uint8_t> raised(terraced.values.size(), 0);
+	for (size_t i = 0; i < raised.size(); ++i)
 	{
-		for (int z = 0; z < side; ++z)
-		{
-			const auto index = terraced.Index(x, z);
-			if (terraced.values[index] <= k_SeaLevel || x == 0 || z == 0 || x == side - 1 || z == side - 1)
-			{
-				reached[index] = 1;
-				open.emplace(terraced.values[index], static_cast<uint32_t>(index));
-			}
-		}
+		raised[i] = steps.values[i] != 0 || cliffs.values[i] != 0 ? 1 : 0;
 	}
-	while (!open.empty())
-	{
-		const auto [level, index] = open.top();
-		open.pop();
-		const int x = terraced.XOf(index);
-		const int z = terraced.ZOf(index);
-		for (const auto& neighbour : k_Neighbours)
-		{
-			if (!terraced.Contains(x + neighbour.dx, z + neighbour.dz))
-			{
-				continue;
-			}
-			const auto other = terraced.Index(x + neighbour.dx, z + neighbour.dz);
-			if (reached[other] != 0)
-			{
-				continue;
-			}
-			reached[other] = 1;
-			auto& height = terraced.values[other];
-			if (steps.values[other] != 0 || cliffs.values[other] != 0)
-			{
-				height = std::max(height, level);
-			}
-			open.emplace(std::max(height, level), static_cast<uint32_t>(other));
-		}
-	}
+	FillToSpill(terraced, raised, k_SeaLevel);
 	heights = std::move(terraced);
 	return cliffs;
 }
@@ -1827,47 +1884,7 @@ void terrain::RaiseMassifs(Grid<float>& heights, const Grid<float>& massifs, Gri
 			}
 		}
 	}
-	using Entry = std::pair<float, uint32_t>;
-	std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
-	std::vector<uint8_t> reached(heights.values.size(), 0);
-	for (int x = 0; x < side; ++x)
-	{
-		for (int z = 0; z < side; ++z)
-		{
-			const auto index = heights.Index(x, z);
-			if (heights.values[index] <= k_SeaLevel || x == 0 || z == 0 || x == side - 1 || z == side - 1)
-			{
-				reached[index] = 1;
-				open.emplace(heights.values[index], static_cast<uint32_t>(index));
-			}
-		}
-	}
-	while (!open.empty())
-	{
-		const auto [level, index] = open.top();
-		open.pop();
-		const int x = heights.XOf(index);
-		const int z = heights.ZOf(index);
-		for (const auto& neighbour : k_Neighbours)
-		{
-			if (!heights.Contains(x + neighbour.dx, z + neighbour.dz))
-			{
-				continue;
-			}
-			const auto other = heights.Index(x + neighbour.dx, z + neighbour.dz);
-			if (reached[other] != 0)
-			{
-				continue;
-			}
-			reached[other] = 1;
-			auto& height = heights.values[other];
-			if (onMassif[other] != 0)
-			{
-				height = std::max(height, level);
-			}
-			open.emplace(std::max(height, level), static_cast<uint32_t>(other));
-		}
-	}
+	FillToSpill(heights, onMassif, k_SeaLevel);
 }
 
 void terrain::LowerHighGround(Grid<float>& heights, float knee, float ceiling)
@@ -1881,57 +1898,6 @@ void terrain::LowerHighGround(Grid<float>& heights, float knee, float ceiling)
 		height = Lowered(height, knee, ceiling);
 	}
 }
-
-namespace
-{
-/// A flood from the sea and the edges of the map: each corner that the mask has goes up to the height where the water
-/// spills over, so that no pit holds water
-void FillPits(Grid<float>& heights, std::span<const uint8_t> mask)
-{
-	const int side = heights.side;
-	using Entry = std::pair<float, uint32_t>;
-	std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
-	std::vector<uint8_t> reached(heights.values.size(), 0);
-	for (int x = 0; x < side; ++x)
-	{
-		for (int z = 0; z < side; ++z)
-		{
-			const auto index = heights.Index(x, z);
-			if (heights.values[index] <= terrain::k_SeaLevel || x == 0 || z == 0 || x == side - 1 || z == side - 1)
-			{
-				reached[index] = 1;
-				open.emplace(heights.values[index], static_cast<uint32_t>(index));
-			}
-		}
-	}
-	while (!open.empty())
-	{
-		const auto [level, index] = open.top();
-		open.pop();
-		const int x = heights.XOf(index);
-		const int z = heights.ZOf(index);
-		for (const auto& neighbour : k_Neighbours)
-		{
-			if (!heights.Contains(x + neighbour.dx, z + neighbour.dz))
-			{
-				continue;
-			}
-			const auto other = heights.Index(x + neighbour.dx, z + neighbour.dz);
-			if (reached[other] != 0)
-			{
-				continue;
-			}
-			reached[other] = 1;
-			auto& height = heights.values[other];
-			if (mask[other] != 0)
-			{
-				height = std::max(height, level);
-			}
-			open.emplace(std::max(height, level), static_cast<uint32_t>(other));
-		}
-	}
-}
-} // namespace
 
 void terrain::RollGround(Grid<float>& heights, uint64_t seed, const RollSettings& settings, RollNoise* cache)
 {
@@ -1995,7 +1961,7 @@ void terrain::RollGround(Grid<float>& heights, uint64_t seed, const RollSettings
 			moved[index] = 1;
 		}
 	}
-	FillPits(heights, moved);
+	FillToSpill(heights, moved, k_SeaLevel);
 }
 
 namespace
@@ -2104,7 +2070,8 @@ float terrain::StripEdgeAt(std::span<const StripEdge> edges, float share)
 }
 
 Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDistance, uint64_t seed,
-                                const ShelfSettings& settings, Grid<uint8_t>* seaCliffs, std::span<const uint8_t> dry)
+                                const ShelfSettings& settings, Grid<uint8_t>* seaCliffs, std::span<const uint8_t> dry,
+                                Grid<uint8_t>* dunes)
 {
 	const int side = heights.side;
 	const float last = static_cast<float>(std::max(side - 1, 1));
@@ -2150,7 +2117,7 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 		}
 	}
 	std::ranges::sort(coastWaves);
-	const auto edgeOf = [&](size_t index) {
+	const auto shareOf = [&](size_t index) {
 		// With no coast to compare, the strip ends at the middle of the spread
 		float share = 0.5f;
 		if (!coastWaves.empty())
@@ -2158,7 +2125,7 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			const auto higher = coastWaves.end() - std::ranges::upper_bound(coastWaves, edgeWaves.values[index]);
 			share = static_cast<float>(higher) / static_cast<float>(coastWaves.size());
 		}
-		return StripEdgeAt(settings.stripEdges, share);
+		return share;
 	};
 
 	for (int x = 0; x < side; ++x)
@@ -2183,9 +2150,16 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			const float beachWidth = ShoreMix(
 			    settings.beachLow, settings.beachHigh,
 			    noise::SmoothStep(-0.5f, 0.5f, noise::Fractal(beachSeed, u * settings.frequency, v * settings.frequency, 2)));
-			const float edge = edgeOf(index);
+			const float share = shareOf(index);
+			const float edge = StripEdgeAt(settings.stripEdges, share);
 			const float width = ShoreMix(edge, std::max(beachWidth, edge), beach);
 			widths.values[index] = width;
+			// The flat ground of a beach ends at its place in the spread of the story beaches, and the sand of the beach
+			// continues up the dunes to its width
+			const float flatEnd =
+			    settings.beachFlatEdges.empty()
+			        ? width
+			        : ShoreMix(edge, std::clamp(StripEdgeAt(settings.beachFlatEdges, share), edge, width), beach);
 			const float back = ShoreMix(front, settings.beachBack, beach);
 			const float rise = ShoreMix(ShoreMix(bank, settings.duneRise, beach), settings.cliffRise, cliff);
 
@@ -2196,8 +2170,12 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			float highest = ShoreStepAt(away);
 			if (!onStrip)
 			{
-				highest =
-				    away <= width ? ShoreMix(front, back, (away - edge) / (width - edge)) : back + (rise * (away - width));
+				highest = away <= flatEnd ? ShoreMix(front, back, (away - edge) / (flatEnd - edge))
+				                          : back + (rise * (away - flatEnd));
+				if (dunes != nullptr && beach > 0.0f && away > flatEnd && away <= width)
+				{
+					dunes->values[index] = 1;
+				}
 			}
 
 			// A cliff lifts the ground behind the strip to its top, also where the land is low

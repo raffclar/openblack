@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <span>
 
 #include "landgen/Noise.h"
 #include "landgen/Random.h"
@@ -106,31 +107,56 @@ Grid<float> climate::DistanceToWater(const Grid<uint8_t>& water)
 			distance.values[i] = 0.0f;
 		}
 	}
-	const auto relax = [&distance](int x, int z, int nx, int nz, float step) {
-		if (distance.Contains(nx, nz))
+	if (side <= 0)
+	{
+		return distance;
+	}
+	const auto width = static_cast<size_t>(side);
+	// A distance is the smallest of the distances through the neighbours. The order of the comparisons does not change
+	// the smallest value, so the three corners of the row before come first, for all the row, and then the corner before
+	// in the same row.
+	const auto fromRow = [width](std::span<float> row, std::span<const float> other) {
+		row[0] = std::min(row[0], other[0] + 1.0f);
+		if (width > 1)
 		{
-			distance.At(x, z) = std::min(distance.At(x, z), distance.At(nx, nz) + step);
+			row[0] = std::min(row[0], other[1] + k_Diagonal);
+		}
+		for (size_t z = 1; z + 1 < width; ++z)
+		{
+			float value = std::min(row[z], other[z] + 1.0f);
+			value = std::min(value, other[z - 1] + k_Diagonal);
+			row[z] = std::min(value, other[z + 1] + k_Diagonal);
+		}
+		if (width > 1)
+		{
+			row[width - 1] = std::min(row[width - 1], other[width - 1] + 1.0f);
+			row[width - 1] = std::min(row[width - 1], other[width - 2] + k_Diagonal);
 		}
 	};
+	const auto rowOf = [&distance, width](size_t x) { return std::span(distance.values).subspan(x * width, width); };
 	// Two passes of a chamfer: from the low corner forwards, then from the high corner back
-	for (int x = 0; x < side; ++x)
+	for (size_t x = 0; x < width; ++x)
 	{
-		for (int z = 0; z < side; ++z)
+		const auto row = rowOf(x);
+		if (x > 0)
 		{
-			relax(x, z, x - 1, z, 1.0f);
-			relax(x, z, x, z - 1, 1.0f);
-			relax(x, z, x - 1, z - 1, k_Diagonal);
-			relax(x, z, x - 1, z + 1, k_Diagonal);
+			fromRow(row, rowOf(x - 1));
+		}
+		for (size_t z = 1; z < width; ++z)
+		{
+			row[z] = std::min(row[z], row[z - 1] + 1.0f);
 		}
 	}
-	for (int x = side - 1; x >= 0; --x)
+	for (size_t x = width; x-- > 0;)
 	{
-		for (int z = side - 1; z >= 0; --z)
+		const auto row = rowOf(x);
+		if (x + 1 < width)
 		{
-			relax(x, z, x + 1, z, 1.0f);
-			relax(x, z, x, z + 1, 1.0f);
-			relax(x, z, x + 1, z + 1, k_Diagonal);
-			relax(x, z, x + 1, z - 1, k_Diagonal);
+			fromRow(row, rowOf(x + 1));
+		}
+		for (size_t z = width - 1; z-- > 0;)
+		{
+			row[z] = std::min(row[z], row[z + 1] + 1.0f);
 		}
 	}
 	return distance;

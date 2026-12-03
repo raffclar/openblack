@@ -406,6 +406,39 @@ struct GeneratedLand
 	Grid<uint16_t> heightUnits;
 };
 
+/// How good the finished land of a start try is. The generator keeps the better land. In order: more starts, the paths
+/// join the starts, the towns of the players are complete, nearer to the fairness ranges, more neutral towns, and a
+/// larger margin inside the ranges.
+struct TryRank
+{
+	size_t starts {0};
+	bool joined {false};
+	bool complete {false};
+	/// The distance of the land from the fairness ranges, 0 inside them
+	float off {0.0f};
+	size_t neutral {0};
+	/// The margin of the land inside the fairness ranges, 0 out of them
+	float margin {0.0f};
+
+	/// True when this land is better than `other`
+	[[nodiscard]] bool BetterThan(const TryRank& other) const;
+};
+
+/// The kept land of the start tries: the band of its temple ground (see TempleBands) and how good it is
+struct KeptTry
+{
+	size_t band {0};
+	TryRank rank;
+};
+
+/// The tries of the wider bands. The fairness and the complete towns come before the temple share. When the kept land
+/// has all `playerCount` starts and its paths join them, but a town of a player is not complete or the land is out of
+/// the fairness ranges, `tryBand` makes the lands of each band after the band of the kept land, in turn. A better land
+/// of a wider band replaces the kept land. The tries stop when the kept land is complete and inside the ranges. `kept`
+/// gives the kept land before each band, or no value when no land is kept.
+void TryWiderBands(size_t bandCount, size_t playerCount, const std::function<std::optional<KeptTry>()>& kept,
+                   const std::function<void(size_t band)>& tryBand);
+
 /// Makes a land: the type of the land, the base heights, the erosion, the lakes and rivers, the start area and the places of
 /// the towns, the climate, the biomes, the light, the cells and countries, the temple and town of the start, the neutral
 /// towns, the paths between them and their lanterns, the features, the cursed places, the mist of the swamps, the shrines,
