@@ -2470,12 +2470,13 @@ TEST(LandgenTerrain, TheShoreWithTheNoiseOfTheLandIsTheShoreThatMakesItsOwnNoise
 		// An island with rough ground, so that the shore has bays, steep faces and low land
 		const auto rough = RoughGrid(k_IslandSide, seed);
 		Grid<float> island(k_IslandSide, 0.0f);
+		constexpr int k_Centre = k_IslandSide / 2;
 		for (int x = 0; x < k_IslandSide; ++x)
 		{
 			for (int z = 0; z < k_IslandSide; ++z)
 			{
-				const float dx = static_cast<float>(x - (k_IslandSide / 2));
-				const float dz = static_cast<float>(z - (k_IslandSide / 2));
+				const auto dx = static_cast<float>(x - k_Centre);
+				const auto dz = static_cast<float>(z - k_Centre);
 				island.At(x, z) = (60.0f - (2.5f * std::sqrt((dx * dx) + (dz * dz)))) + (0.25f * rough.At(x, z));
 			}
 		}

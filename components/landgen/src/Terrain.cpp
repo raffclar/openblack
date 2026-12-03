@@ -2940,10 +2940,10 @@ size_t terrain::WidenNecks(Grid<float>& heights)
 	const auto pieces = PiecesOfLand(water);
 	const auto& piece = pieces.piece;
 	constexpr size_t k_NoCorner = std::numeric_limits<size_t>::max();
-	// The wide piece next to a corner along the sides of the corners, or k_None
-	const auto wideNextTo = [&](size_t index, uint32_t other) {
-		const int x = water.XOf(index);
-		const int z = water.ZOf(index);
+	// The wide piece next to a corner along the sides of the corners that is not the skipped piece, or k_None
+	const auto wideNextTo = [&](size_t place, uint32_t skipped) {
+		const int x = water.XOf(place);
+		const int z = water.ZOf(place);
 		for (size_t k = 0; k < 4; ++k)
 		{
 			const int nx = x + k_Neighbours[k].dx;
@@ -2953,7 +2953,7 @@ size_t terrain::WidenNecks(Grid<float>& heights)
 				continue;
 			}
 			const uint32_t next = piece[water.Index(nx, nz)];
-			if (next != LandPieces::k_None && next <= pieces.widePieces && next != other)
+			if (next != LandPieces::k_None && next <= pieces.widePieces && next != skipped)
 			{
 				return next;
 			}
