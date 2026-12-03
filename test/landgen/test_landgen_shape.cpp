@@ -1369,8 +1369,8 @@ TEST(LandgenTerrain, AMassifIsHighestAtItsSummitAndEndsAtItsFoot)
 	EXPECT_NEAR(massifs.At(32, 32), 200.0f, 1e-3f);
 	EXPECT_EQ(massifs.At(32, 53), 0.0f);
 	EXPECT_EQ(massifs.At(0, 0), 0.0f);
-	// The cone is steeper near the summit than near the foot
-	EXPECT_GT(massifs.At(32, 32) - massifs.At(32, 34), massifs.At(32, 48) - massifs.At(32, 50));
+	// The profile of the plateaus of the story is less than 1, so the cone is gentler near the summit than near the foot
+	EXPECT_LT(massifs.At(32, 32) - massifs.At(32, 34), massifs.At(32, 48) - massifs.At(32, 50));
 	EXPECT_LE(*std::ranges::max_element(massifs.values), 200.0f);
 }
 

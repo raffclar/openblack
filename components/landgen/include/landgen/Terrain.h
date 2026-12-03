@@ -376,8 +376,10 @@ struct MassifSettings
 	float summitLow {240.0f};
 	float summitHigh {254.0f};
 	float risePower {0.649f};
-	/// The power of the profile of a peak: 1 is a straight cone, more is steep at the summit and gentle at the foot
-	float profile {1.244f};
+	/// The power of the profile of a peak: 1 is a straight cone, more is steep at the summit and gentle at the foot, and
+	/// less is gentle at the summit and steep at the foot. On the plateaus of the story, the part of each plateau above
+	/// the 75 m and 100 m lines agrees with a power of 0.8 for the summit of the plateau.
+	float profile {0.8f};
 	/// How many lower peaks stand next to the main peak of a massif, from the lowest to the highest that the seed can pick.
 	/// Each lower peak is a plateau of its own, out of the 50 m line of the main peak.
 	int sidePeaksLow {1};
@@ -429,8 +431,8 @@ struct Peak
 /// that the seed tries. The lower peaks stand next to it.
 [[nodiscard]] std::vector<Peak> PlaceMassifs(const Grid<float>& heights, uint64_t seed, const MassifSettings& settings);
 
-/// The height of the massifs at each corner, and 0 away from them. Each peak is a cone that is steep at the summit and
-/// gentle at the foot. Spurs go out from the summit with gullies between them. The height always goes down from a summit
+/// The height of the massifs at each corner, and 0 away from them. Each peak is a cone with the profile of the settings.
+/// Spurs go out from the summit with gullies between them. The height always goes down from a summit
 /// to the foot, so that the water can flow off a massif.
 [[nodiscard]] Grid<float> MassifHeights(int side, std::span<const Peak> peaks, uint64_t seed, const MassifSettings& settings);
 

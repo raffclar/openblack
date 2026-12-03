@@ -1807,7 +1807,7 @@ Grid<float> terrain::MassifHeights(int side, std::span<const Peak> peaks, uint64
 				{
 					continue;
 				}
-				// The cone is steep at the summit and gentle at the foot
+				// The profile of the cone gives the height at each distance from the summit
 				const float rest = 1.0f - d;
 				float height = peak.summit * ProfileOf(rest, settings.profile);
 				if (distance > 0.0f)
