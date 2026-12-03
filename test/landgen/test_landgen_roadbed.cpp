@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <span>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -904,6 +906,290 @@ TEST(LandgenRoadBed, TheSpillLevelsAreTheLevelsOfTheSpill)
 			const auto heights = SteppedGrid(side, seed, 2.5f, 6);
 			EXPECT_EQ(roads::SpillLevelsOf(heights).values, roads::SpillOf(heights).level.values)
 			    << "side " << side << " seed " << seed;
+		}
+	}
+}
+
+TEST(LandgenRoadBed, AChamferPassAgainGivesTheValuesOfAFullPassAfterAChange)
+{
+	for (const int side : {2, 3, 37})
+	{
+		for (const uint32_t seed : {5U, 23U, 41U})
+		{
+			const auto count = static_cast<size_t>(side);
+			// A change that becomes less by a rate of each corner, and a distance that grows by a rate of each corner
+			auto rate = SteppedGrid(side, seed, 0.37f, 9);
+			auto startChange = SteppedGrid(side, seed + 1U, 1.3f, 5);
+			auto startDistance = SteppedGrid(side, seed + 2U, 1.0f, 4);
+			for (auto& value : startDistance.values)
+			{
+				value = value == 0.0f ? 0.0f : std::numeric_limits<float>::infinity();
+			}
+			// The two values of each corner after a pass
+			struct Values
+			{
+				Grid<float> change;
+				Grid<float> distance;
+			};
+			const auto relaxOf = [&rate](Values& values) {
+				return [&values, &rate](size_t here, size_t there, float length) {
+					auto& change = values.change.values;
+					auto& distance = values.distance.values;
+					change[here] = std::max(change[here], change[there] - (rate.values[here] * length));
+					distance[here] = std::min(distance[here], distance[there] + (rate.values[here] * length));
+				};
+			};
+			const auto fullPasses = [&]() {
+				Values up {.change = startChange, .distance = startDistance};
+				ChamferUp(side, relaxOf(up));
+				Values down = up;
+				ChamferDown(side, relaxOf(down));
+				return std::pair {up, down};
+			};
+			auto [up, down] = fullPasses();
+
+			// Change the start values and the rates of a few corners in a band of rows
+			const auto changes = SteppedGrid(side, seed + 3U, 1.0f, 7);
+			const ChamferRows starts {.first = count / 3, .end = std::max(count / 3 + 1, (2 * count) / 3)};
+			std::vector<uint8_t> startChanged(count * count, 0);
+			for (size_t x = starts.first; x < starts.end; ++x)
+			{
+				for (size_t z = 0; z < count; ++z)
+				{
+					const size_t i = (x * count) + z;
+					if (changes.values[i] == 0.0f)
+					{
+						startChange.values[i] += 2.6f;
+						startChanged[i] = 1;
+					}
+					else if (changes.values[i] == 1.0f)
+					{
+						startDistance.values[i] =
+						    startDistance.values[i] == 0.0f ? std::numeric_limits<float>::infinity() : 0.0f;
+						startChanged[i] = 1;
+					}
+					else if (changes.values[i] == 2.0f)
+					{
+						rate.values[i] += 0.37f;
+						startChanged[i] = 1;
+					}
+				}
+			}
+
+			const auto same = [](const Values& values) {
+				return [&values](size_t i, const std::pair<float, float>& before) {
+					return values.change.values[i] == before.first && values.distance.values[i] == before.second;
+				};
+			};
+			std::vector<uint8_t> changedUp(count * count, 0);
+			const auto upRows = ChamferPassAgain(
+			    ChamferPass::Up, side, startChanged, starts, changedUp,
+			    [&](size_t i) {
+				    const std::pair before {up.change.values[i], up.distance.values[i]};
+				    up.change.values[i] = startChange.values[i];
+				    up.distance.values[i] = startDistance.values[i];
+				    return before;
+			    },
+			    relaxOf(up), same(up));
+			// The second pass starts from the values of the first pass, so a changed corner of the first pass is a changed
+			// start of the second pass. A changed rate is a change of the relax data of the second pass too.
+			std::vector<uint8_t> downStarts(count * count, 0);
+			ChamferRows downStartRows {.first = std::min(starts.first, upRows.first), .end = std::max(starts.end, upRows.end)};
+			if (upRows.first >= upRows.end)
+			{
+				downStartRows = starts;
+			}
+			for (size_t i = 0; i < downStarts.size(); ++i)
+			{
+				downStarts[i] = static_cast<uint8_t>(startChanged[i] | changedUp[i]);
+			}
+			std::vector<uint8_t> changedDown(count * count, 0);
+			ChamferPassAgain(
+			    ChamferPass::Down, side, downStarts, downStartRows, changedDown,
+			    [&](size_t i) {
+				    const std::pair before {down.change.values[i], down.distance.values[i]};
+				    down.change.values[i] = up.change.values[i];
+				    down.distance.values[i] = up.distance.values[i];
+				    return before;
+			    },
+			    relaxOf(down), same(down));
+
+			const auto [freshUp, freshDown] = fullPasses();
+			EXPECT_EQ(up.change.values, freshUp.change.values) << "side " << side << " seed " << seed;
+			EXPECT_EQ(up.distance.values, freshUp.distance.values) << "side " << side << " seed " << seed;
+			EXPECT_EQ(down.change.values, freshDown.change.values) << "side " << side << " seed " << seed;
+			EXPECT_EQ(down.distance.values, freshDown.distance.values) << "side " << side << " seed " << seed;
+		}
+	}
+}
+
+TEST(LandgenRoadBed, AGraderGivesTheGradeOfAFreshCallAfterTheFixedCornersChange)
+{
+	const roads::Settings settings;
+	SideSlope land(0.25f);
+	// Bumps on the slope, so that the banks meet the land at many heights
+	const auto bumps = SteppedGrid(k_Side, 29U, 1.7f, 6);
+	for (size_t i = 0; i < land.metres.values.size(); ++i)
+	{
+		land.metres.values[i] += bumps.values[i];
+	}
+	const int middle = k_Side / 2;
+	paths::Path second {.link = {.from = 1, .to = 2}, .points = {}};
+	for (int z = 4; z <= middle; ++z)
+	{
+		second.points.push_back({.x = static_cast<float>(middle) - 0.5f, .z = static_cast<float>(z) - 0.5f});
+	}
+	const std::array<paths::Path, 2> both {StraightPath(), second};
+	const auto ground = land.GroundOf();
+	roads::Grader grader(ground, settings);
+	const auto first = grader.Grade(BedOf(both, ground, settings));
+	EXPECT_EQ(first.values, Grade(BedOf(both, ground, settings), ground, settings).values);
+	// Each step fixes a few more corners near the beds, as the passes that remove the dams do, then a ring
+	const std::array<std::array<int, 3>, 4> steps {{{10, middle - 1, roads::k_Fixed},
+	                                                {30, middle + 1, roads::k_Fixed},
+	                                                {middle, 8, roads::k_Fixed},
+	                                                {40, middle + 3, roads::k_Ring}}};
+	for (const auto& [x, z, value] : steps)
+	{
+		land.fixed.At(x, z) = static_cast<uint8_t>(value);
+		land.fixed.At(x + 1, z) = static_cast<uint8_t>(value);
+		const auto bed = BedOf(both, ground, settings);
+		const auto again = grader.Grade(bed);
+		EXPECT_EQ(again.values, Grade(bed, ground, settings).values) << "corner " << x << ", " << z;
+		// The new fixed corners change the grade, so the grader works again on a part of the land
+		EXPECT_NE(again.values, first.values) << "corner " << x << ", " << z;
+	}
+}
+
+TEST(LandgenRoadBed, TheSpillLevelsAfterAChangeAreTheLevelsOfAFreshSpill)
+{
+	for (const int side : {1, 2, 3, 37, 64})
+	{
+		for (const uint32_t seed : {3U, 5U, 19U})
+		{
+			// Few different heights, so that the basins have flat floors and many ways out have the same height
+			auto heights = SteppedGrid(side, seed, 2.5f, 6);
+			roads::SpillLevels levels(heights, roads::SpillOf(heights));
+			// Each step makes some corners higher and some corners lower, on the edge too
+			for (uint32_t step = 0; step < 6; ++step)
+			{
+				const auto changes = SteppedGrid(side, seed + (7U * step) + 1U, 1.0f, 9);
+				for (size_t i = 0; i < heights.values.size(); ++i)
+				{
+					if (changes.values[i] == 0.0f)
+					{
+						heights.values[i] += 2.5f * static_cast<float>(1U + (step % 3U));
+					}
+					else if (changes.values[i] == 1.0f)
+					{
+						heights.values[i] -= 2.5f * static_cast<float>(1U + (step % 2U));
+					}
+				}
+				EXPECT_EQ(levels.Of(heights).values, roads::SpillLevelsOf(heights).values)
+				    << "side " << side << " seed " << seed << " step " << step;
+			}
+		}
+	}
+}
+
+TEST(LandgenRoadBed, AGraderGivesTheGradeOfAFreshCallOnSteepLandAndANewGround)
+{
+	const roads::Settings settings;
+	// Steep land with bumps, so that the banks make new cliffs and the passes that remove them run
+	const auto roughLand = [](float slope, uint32_t seed) {
+		SideSlope land(slope);
+		const auto bumps = SteppedGrid(k_Side, seed, 3.1f, 7);
+		for (size_t i = 0; i < land.metres.values.size(); ++i)
+		{
+			land.metres.values[i] += bumps.values[i];
+		}
+		return land;
+	};
+	auto first = roughLand(0.55f, 31U);
+	auto second = roughLand(0.7f, 37U);
+	const int middle = k_Side / 2;
+	paths::Path across {.link = {.from = 1, .to = 2}, .points = {}};
+	for (int z = 4; z <= middle; ++z)
+	{
+		across.points.push_back({.x = static_cast<float>(middle) - 0.5f, .z = static_cast<float>(z) - 0.5f});
+	}
+	const std::array<paths::Path, 2> both {StraightPath(), across};
+	const auto firstGround = first.GroundOf();
+	roads::Grader grader(firstGround, settings);
+	for (auto* land : {&first, &second})
+	{
+		const auto ground = land->GroundOf();
+		if (land == &second)
+		{
+			grader.Use(ground);
+		}
+		// One path, then both paths, then more fixed corners near the beds and a ring
+		const auto onePath = BedOf(std::span(both.data(), 1), ground, settings);
+		EXPECT_EQ(grader.Grade(onePath).values, Grade(onePath, ground, settings).values);
+		const auto bothPaths = BedOf(both, ground, settings);
+		const auto graded = grader.Grade(bothPaths);
+		EXPECT_EQ(graded.values, Grade(bothPaths, ground, settings).values);
+		// The rule of the new cliffs changes this grade
+		roads::Settings noCliffs = settings;
+		noCliffs.cliffSlope = 100.0f;
+		EXPECT_NE(graded.values, Grade(bothPaths, ground, noCliffs).values);
+		const std::array<std::array<int, 3>, 4> steps {{{10, middle - 1, roads::k_Fixed},
+		                                                {30, middle + 1, roads::k_Fixed},
+		                                                {middle, 8, roads::k_Fixed},
+		                                                {40, middle + 3, roads::k_Ring}}};
+		for (const auto& [x, z, value] : steps)
+		{
+			land->fixed.At(x, z) = static_cast<uint8_t>(value);
+			land->fixed.At(x, z + 1) = static_cast<uint8_t>(value);
+			const auto bed = BedOf(both, ground, settings);
+			EXPECT_EQ(grader.Grade(bed).values, Grade(bed, ground, settings).values) << "corner " << x << ", " << z;
+		}
+	}
+}
+
+TEST(LandgenRoadBed, AGraderGivesTheGradeOfAFreshCallOnManyRoughLands)
+{
+	const roads::Settings settings;
+	const int middle = k_Side / 2;
+	paths::Path across {.link = {.from = 1, .to = 2}, .points = {}};
+	for (int z = 4; z <= middle; ++z)
+	{
+		across.points.push_back({.x = static_cast<float>(middle) - 0.5f, .z = static_cast<float>(z) - 0.5f});
+	}
+	const std::array<paths::Path, 2> both {StraightPath(), across};
+	// Low bumps on gentle land: on some of these lands, the passes that put the land back run only after a change
+	for (const float slope : {0.3f, 0.45f, 0.75f})
+	{
+		for (uint32_t seed = 1; seed <= 12; ++seed)
+		{
+			SideSlope land(slope);
+			const auto bumps = SteppedGrid(k_Side, seed * 101U, slope < 0.5f ? 1.1f : 3.7f, 9);
+			for (size_t i = 0; i < land.metres.values.size(); ++i)
+			{
+				land.metres.values[i] += bumps.values[i];
+			}
+			const auto ground = land.GroundOf();
+			roads::Grader grader(ground, settings);
+			const auto bed = BedOf(both, ground, settings);
+			EXPECT_EQ(grader.Grade(bed).values, Grade(bed, ground, settings).values) << "slope " << slope << " seed " << seed;
+			// Each step fixes a few corners near the beds, as the passes that remove the dams do
+			for (uint32_t step = 0; step < 6; ++step)
+			{
+				const auto picks = SteppedGrid(k_Side, (seed * 13U) + step, 1.0f, 40);
+				for (int x = 0; x < k_Side; ++x)
+				{
+					for (int z = middle - 4; z <= middle + 4; ++z)
+					{
+						if (picks.At(x, z) == 0.0f)
+						{
+							land.fixed.At(x, z) = roads::k_Fixed;
+						}
+					}
+				}
+				const auto again = BedOf(both, ground, settings);
+				EXPECT_EQ(grader.Grade(again).values, Grade(again, ground, settings).values)
+				    << "slope " << slope << " seed " << seed << " step " << step;
+			}
 		}
 	}
 }

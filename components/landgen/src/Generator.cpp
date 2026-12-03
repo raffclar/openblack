@@ -1433,6 +1433,8 @@ struct FinishNoise
 	climate::Noise climate;
 	CornerCache beaches;
 	CornerCache blight;
+	/// The grader of the road beds. Each try of the land grades its own ground with it, and the grids keep their memory.
+	std::optional<roads::Grader> grader;
 };
 
 /// The tests that stop a try of the starts in FinishLand, when the try cannot be better than the kept land
@@ -2325,20 +2327,35 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 		}
 	}
 	const roads::Ground roadGround {.metres = roadMetres, .fixed = roadFixed, .lowest = roadLowest};
-	auto graded = settings.roads.grade
-	                  ? roads::Grade(roads::BedOf(land.paths, roadGround, settings.roads), roadGround, settings.roads)
-	                  : roadMetres;
+	// The passes below grade the same land again with a few more fixed corners. The grader works again only where these
+	// corners change the grade.
+	auto& grader = cache.grader;
+	if (settings.roads.grade)
+	{
+		if (grader.has_value())
+		{
+			grader->Use(roadGround);
+		}
+		else
+		{
+			grader.emplace(roadGround, settings.roads);
+		}
+	}
+	auto graded = settings.roads.grade ? grader->Grade(roads::BedOf(land.paths, roadGround, settings.roads)) : roadMetres;
 	// A footpath of the game does not change the land, so it closes no basin. Where the bed closes a basin, the bed keeps
 	// the land at the corners that close it, and the bed is made again. Each pass compares the bed with the same land.
 	// After the last pass, the corners that still close a basin get the height of the land, so that no bed leaves a pit.
+	// Each pass finds the water levels of the graded land again only from the corners that the pass changed.
 	std::optional<roads::Spill> landSpill;
+	std::optional<roads::SpillLevels> gradedLevels;
 	for (int pass = 0; settings.roads.grade && pass <= k_DamPasses; ++pass)
 	{
 		if (!landSpill.has_value())
 		{
 			landSpill = roads::SpillOf(roadMetres);
+			gradedLevels.emplace(roadMetres, *landSpill);
 		}
-		const auto dams = roads::Dams(roadMetres, *landSpill, graded);
+		const auto dams = roads::Dams(roadMetres, *landSpill, graded, gradedLevels->Of(graded));
 		if (dams.empty())
 		{
 			break;
@@ -2355,7 +2372,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 		{
 			roadFixed.values[corner] = roads::k_Fixed;
 		}
-		graded = roads::Grade(roads::BedOf(land.paths, roadGround, settings.roads), roadGround, settings.roads);
+		graded = grader->Grade(roads::BedOf(land.paths, roadGround, settings.roads));
 	}
 	for (size_t i = 0; i < graded.values.size(); ++i)
 	{
