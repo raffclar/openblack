@@ -2245,7 +2245,7 @@ TEST(LandgenPlayers, ATownWithNoRuleInTheSearchGetsTheHeightOfTheTownsFromTheirT
 #ifndef NDEBUG
 	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
 #else
-	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{1, 3}, {21, 4}}};
+	constexpr std::array<std::pair<uint64_t, uint32_t>, 2> k_Lands {{{1, 3}, {38, 4}}};
 	std::vector<std::string> differences(k_Lands.size());
 	{
 		std::vector<std::jthread> threads;
