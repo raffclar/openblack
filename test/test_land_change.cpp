@@ -112,6 +112,22 @@ TEST(ProfileAlignment, ANetworkGameDoesNotUseTheProfileOfThisComputer)
 	EXPECT_FALSE(KeptInOwnProfile(true));
 }
 
+// In the AI soak a computer god plays the god of this computer. A load of a saved soak keeps the alignment of that god
+// from the save, and the profile does not keep the alignment of that god.
+TEST(ProfileAlignment, TheAiSoakDoesNotUseTheProfileOfThisComputer)
+{
+	using namespace openblack;
+	EXPECT_TRUE(profile_alignment::ProfilePlaysHere(false));
+	EXPECT_FALSE(profile_alignment::ProfilePlaysHere(true));
+	const auto loadTakesProfile = [](bool networkGame, bool allComputerGods) {
+		return land_change::LoadTakesProfileAlignment(networkGame) && profile_alignment::ProfilePlaysHere(allComputerGods);
+	};
+	EXPECT_TRUE(loadTakesProfile(false, false));
+	EXPECT_FALSE(loadTakesProfile(false, true));
+	EXPECT_FALSE(loadTakesProfile(true, false));
+	EXPECT_FALSE(loadTakesProfile(true, true));
+}
+
 // A player who leaves a network game for the skirmish box stays on the network land under the box. That land never
 // changes the profile, because the god of this computer on it can be the god of another human. The next land of this
 // computer alone changes the profile again.
