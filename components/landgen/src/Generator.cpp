@@ -3599,8 +3599,29 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			{
 				continue;
 			}
+			// The second search cannot see the paths and the towns of the finished land. Thus, in the search with the flat
+			// circles, the starts of the arrangement before the second search also get a try when the second search moved
+			// them. The finished land decides, as for a fairer second search that the join test refused.
+			const bool ownStartsToo =
+			    flatCircles && refinedAll && !sameStarts(starts, arrangement.starts) &&
+			    std::ranges::none_of(tried, [&](const auto& other) { return sameStarts(arrangement.starts, other); });
+			std::optional<GeneratedLand> ownLand;
+			std::optional<Grid<float>> ownHeights;
+			if (ownStartsToo)
+			{
+				ownLand = tryLand;
+				ownHeights = tryHeights;
+			}
 			tried.push_back(starts);
 			offer(starts, towns, fitting, std::move(tryLand), std::move(tryHeights), tryClock, "start second search", tryBegin);
+			if (ownStartsToo)
+			{
+				const auto ownBegin = std::chrono::steady_clock::now();
+				StageClock ownClock(ownLand->times);
+				tried.push_back(arrangement.starts);
+				offer(arrangement.starts, arrangement.towns, arrangement.fittingTowns, std::move(*ownLand),
+				      std::move(*ownHeights), ownClock, "start first search", ownBegin);
+			}
 		}
 	};
 	// The stages after the search can move the fairness of a land out of the ranges, also when the search found it inside.
