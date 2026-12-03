@@ -152,7 +152,9 @@ side or a corner. `plateaus_per_km2` counts them for each square kilometre of la
 of the land at 50 m or higher in the largest group, and `plateau_area_median_ha` is the median area of the plateaus. On
 the lands of the story the high ground is separate plateaus (0.51 to 4.65 for each km2), each with its own ring of
 cliffs. The plateaus join at 11 to 49 m (median 36 m), and their summits rise above the 50 m line about in proportion to
-the radius of the plateau (rise over radius 0.33 to 0.81, median 0.48).
+the radius of the plateau (rise over radius 0.33 to 0.81, median 0.48). `land_50_75m_pct` is the share of the land
+between the 50 m and 75 m lines (4.1% to 19.6% on the eight lands), and `above_75m_of_50m_pct` is the part of the land
+at 50 m or higher that is at 75 m or higher (45.9% to 70.4%): the plateaus rise steeply from the 50 m line.
 
 `cursed_patches` counts the cursed places: the groups of burnt trees, craters and dark mists that are 150 m or less
 apart. A dark mist has no colour channel above 0x50 (the near black mist of Land 1, the dark mist of Land 4 and the grey

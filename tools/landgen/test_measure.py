@@ -107,6 +107,21 @@ class TerrainMeasures(unittest.TestCase):
         out = measure.terrain_measures(heights, land, np.zeros_like(land))
         self.assertNotIn("sea_cliff_back_level_pct", out)
 
+    def test_the_land_between_the_50_m_and_75_m_lines_is_counted(self):
+        # An island of 60 x 60 corners at 20 m with a plateau of 20 x 20 corners at 60 m and a top of 10 x 10 corners at
+        # 80 m in it
+        heights, land = square_island(side=80, height=20.0)
+        heights[20:40, 20:40] = 60.0
+        heights[25:35, 25:35] = 80.0
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["land_50_75m_pct"], 300 * 100.0 / land.sum())
+        self.assertAlmostEqual(out["above_75m_of_50m_pct"], 25.0)
+        # Land with no ground at 50 m or higher has no share above the 75 m line
+        heights, land = square_island(height=20.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertEqual(out["land_50_75m_pct"], 0.0)
+        self.assertNotIn("above_75m_of_50m_pct", out)
+
     def test_the_high_ground_is_counted_in_plateaus(self):
         # A low island of 60 x 60 corners (36 ha) with two plateaus of 12 x 12 corners (1.44 ha) at 80 m and one hill of
         # 5 x 5 corners at 60 m, which is less than 1 ha
