@@ -2449,6 +2449,7 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 	{
 		// The stages after the shape can leave new necks, for example where a stream reaches the sea
 		static_cast<void>(WidenNecks(heights));
+		static_cast<void>(WidenJoins(heights, dry));
 	}
 	Grid<uint8_t> sea(side, 0);
 	for (size_t i = 0; i < heights.values.size(); ++i)
@@ -2913,6 +2914,40 @@ LandPieces PiecesOfLand(const Grid<uint8_t>& water)
 	}
 	return result;
 }
+
+/// The water in the step rings round the corners of a line becomes land, so that each corner of the line is out of the
+/// step rings. A corner of water gets the height of the highest corner of the line near it. Returns the count of the
+/// corners that became land.
+size_t RaiseStepRingsOfLine(Grid<float>& heights, const Grid<uint8_t>& water, std::span<const size_t> line)
+{
+	Grid<float> raised(heights.side, -std::numeric_limits<float>::infinity());
+	for (const auto corner : line)
+	{
+		const int x = water.XOf(corner);
+		const int z = water.ZOf(corner);
+		for (int dx = -terrain::k_StepRings; dx <= terrain::k_StepRings; ++dx)
+		{
+			for (int dz = -terrain::k_StepRings; dz <= terrain::k_StepRings; ++dz)
+			{
+				if (heights.Contains(x + dx, z + dz))
+				{
+					auto& height = raised.At(x + dx, z + dz);
+					height = std::max(height, heights.values[corner]);
+				}
+			}
+		}
+	}
+	size_t widened = 0;
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		if (water.values[i] != 0 && raised.values[i] > terrain::k_SeaLevel)
+		{
+			heights.values[i] = raised.values[i];
+			++widened;
+		}
+	}
+	return widened;
+}
 } // namespace
 
 Grid<uint8_t> terrain::ThinLand(const Grid<uint8_t>& water)
@@ -3026,35 +3061,203 @@ size_t terrain::WidenNecks(Grid<float>& heights)
 			}
 		}
 	}
-	// The water in the step rings round the corners of a line becomes land, so that each corner of the line is out of
-	// the step rings. A corner of water gets the height of the highest corner of the line near it.
-	Grid<float> raised(side, -std::numeric_limits<float>::infinity());
-	for (const auto corner : line)
+	return RaiseStepRingsOfLine(heights, water, line);
+}
+
+size_t terrain::WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry)
+{
+	const int side = heights.side;
+	Grid<uint8_t> water(side, 0);
+	for (size_t i = 0; i < heights.values.size(); ++i)
 	{
-		const int x = water.XOf(corner);
-		const int z = water.ZOf(corner);
-		for (int dx = -k_StepRings; dx <= k_StepRings; ++dx)
+		water.values[i] = heights.values[i] <= k_SeaLevel && (dry.empty() || dry[i] == 0) ? 1 : 0;
+	}
+	// The square of the exact distance to the nearest water, in corners, up to the square of k_JoinPartReach
+	constexpr int k_PartSquare = k_JoinPartReach * k_JoinPartReach;
+	constexpr int k_JoinSquare = k_JoinWidth * k_JoinWidth;
+	const auto width = static_cast<size_t>(std::max(side, 0));
+	// The square of the distance along the second axis to the nearest water on the same line, up to k_PartSquare
+	std::vector<uint8_t> across(heights.values.size(), static_cast<uint8_t>(k_PartSquare));
+	for (size_t x = 0; x < width; ++x)
+	{
+		const auto line = std::span(water.values).subspan(x * width, width);
+		const auto out = std::span(across).subspan(x * width, width);
+		int last = -k_JoinPartReach - 1;
+		for (size_t z = 0; z < width; ++z)
 		{
-			for (int dz = -k_StepRings; dz <= k_StepRings; ++dz)
+			last = line[z] != 0 ? static_cast<int>(z) : last;
+			const int gap = std::min(static_cast<int>(z) - last, k_JoinPartReach);
+			out[z] = static_cast<uint8_t>(gap * gap);
+		}
+		last = static_cast<int>(width) + k_JoinPartReach;
+		for (size_t z = width; z-- > 0;)
+		{
+			last = line[z] != 0 ? static_cast<int>(z) : last;
+			const int gap = std::min(last - static_cast<int>(z), k_JoinPartReach);
+			out[z] = std::min(out[z], static_cast<uint8_t>(gap * gap));
+		}
+	}
+	// The square of the distance is the least of the squares through the lines near the corner
+	std::vector<uint8_t> square(heights.values.size(), static_cast<uint8_t>(k_PartSquare));
+	for (size_t x = 0; x < width; ++x)
+	{
+		const auto out = std::span(square).subspan(x * width, width);
+		for (int dx = -k_JoinPartReach + 1; dx < k_JoinPartReach; ++dx)
+		{
+			const auto nx = static_cast<int>(x) + dx;
+			if (nx < 0 || nx >= side)
 			{
-				if (heights.Contains(x + dx, z + dz))
-				{
-					auto& height = raised.At(x + dx, z + dz);
-					height = std::max(height, heights.values[corner]);
-				}
+				continue;
+			}
+			const auto step = static_cast<uint8_t>(dx * dx);
+			const auto other = std::span(across).subspan(static_cast<size_t>(nx) * width, width);
+			for (size_t z = 0; z < width; ++z)
+			{
+				out[z] = std::min(out[z], static_cast<uint8_t>(step + other[z]));
 			}
 		}
 	}
-	size_t widened = 0;
+	// The corners of the land in the order of the square of the distance, the farthest first
+	std::array<size_t, k_PartSquare + 2> firstOf {};
 	for (size_t i = 0; i < heights.values.size(); ++i)
 	{
-		if (water.values[i] != 0 && raised.values[i] > k_SeaLevel)
+		if (water.values[i] == 0)
 		{
-			heights.values[i] = raised.values[i];
-			++widened;
+			++firstOf[static_cast<size_t>(k_PartSquare - square[i]) + 1];
 		}
 	}
-	return widened;
+	std::partial_sum(firstOf.begin(), firstOf.end(), firstOf.begin());
+	std::vector<size_t> byDistance(firstOf.back());
+	auto next = firstOf;
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		if (water.values[i] == 0)
+		{
+			byDistance[next[static_cast<size_t>(k_PartSquare - square[i])]++] = i;
+		}
+	}
+	// The step rings are only necessary when the land has a join that is too narrow
+	std::optional<Grid<uint8_t>> rings;
+	// The land comes in from the corners farthest from the water. Where two parts of the land meet at a corner,
+	// that corner is the narrowest place of the join. `part` gives the part of each corner that came in, or k_Out.
+	constexpr int32_t k_Out = -1;
+	std::vector<int32_t> part(heights.values.size(), k_Out);
+	std::vector<int> widest(heights.values.size(), 0);
+	const auto find = [&part](size_t corner) {
+		auto root = static_cast<int32_t>(corner);
+		while (part[static_cast<size_t>(root)] != root)
+		{
+			root = part[static_cast<size_t>(root)];
+		}
+		for (auto at = static_cast<int32_t>(corner); part[static_cast<size_t>(at)] != root;)
+		{
+			const int32_t next = part[static_cast<size_t>(at)];
+			part[static_cast<size_t>(at)] = root;
+			at = next;
+		}
+		return root;
+	};
+	// The line of a join goes from the narrowest corner to the nearest corner out of the step rings in each of the
+	// two parts
+	std::vector<size_t> line;
+	std::vector<size_t> from(heights.values.size(), 0);
+	std::vector<uint32_t> seen(heights.values.size(), 0);
+	uint32_t search = 0;
+	std::vector<size_t> open;
+	const auto lineOfJoin = [&](size_t narrowest, int32_t first, int32_t second) {
+		if (!rings)
+		{
+			rings = StepRings(water);
+		}
+		++search;
+		seen[narrowest] = search;
+		from[narrowest] = narrowest;
+		open.assign(1, narrowest);
+		std::array<bool, 2> reached {false, false};
+		for (size_t head = 0; head < open.size() && !(reached[0] && reached[1]); ++head)
+		{
+			const size_t here = open[head];
+			const int32_t root = here == narrowest ? k_Out : find(here);
+			const size_t which = root == first ? 0 : 1;
+			if (root != k_Out && !reached[which] && rings->values[here] == 0)
+			{
+				reached[which] = true;
+				for (size_t corner = here; corner != narrowest; corner = from[corner])
+				{
+					line.push_back(corner);
+				}
+			}
+			const int x = water.XOf(here);
+			const int z = water.ZOf(here);
+			for (size_t k = 0; k < 4; ++k)
+			{
+				const int nx = x + k_Neighbours[k].dx;
+				const int nz = z + k_Neighbours[k].dz;
+				if (!water.Contains(nx, nz))
+				{
+					continue;
+				}
+				const size_t next = water.Index(nx, nz);
+				if (seen[next] == search || part[next] == k_Out)
+				{
+					continue;
+				}
+				const int32_t nextRoot = find(next);
+				if (nextRoot == first || nextRoot == second)
+				{
+					seen[next] = search;
+					from[next] = here;
+					open.push_back(next);
+				}
+			}
+		}
+		line.push_back(narrowest);
+	};
+	std::vector<int32_t> roots;
+	for (const size_t corner : byDistance)
+	{
+		const int value = square[corner];
+		roots.clear();
+		const int x = water.XOf(corner);
+		const int z = water.ZOf(corner);
+		for (size_t k = 0; k < 4; ++k)
+		{
+			const int nx = x + k_Neighbours[k].dx;
+			const int nz = z + k_Neighbours[k].dz;
+			if (!water.Contains(nx, nz) || part[water.Index(nx, nz)] == k_Out)
+			{
+				continue;
+			}
+			const int32_t root = find(water.Index(nx, nz));
+			if (std::ranges::find(roots, root) == roots.end())
+			{
+				roots.push_back(root);
+			}
+		}
+		// The part with the widest land joins first
+		std::ranges::stable_sort(roots, std::greater {}, [&widest](int32_t root) { return widest[static_cast<size_t>(root)]; });
+		part[corner] = static_cast<int32_t>(corner);
+		widest[corner] = value;
+		for (const int32_t root : roots)
+		{
+			const int32_t here = find(corner);
+			const int both = std::min(widest[static_cast<size_t>(here)], widest[static_cast<size_t>(root)]);
+			// On the lands of the story, where both parts reach k_JoinPartReach corners from the water, the
+			// join is k_JoinWidth corners or wider
+			if (both >= k_PartSquare && value < k_JoinSquare)
+			{
+				lineOfJoin(corner, here, root);
+			}
+			const bool hereWider = widest[static_cast<size_t>(here)] >= widest[static_cast<size_t>(root)];
+			const int32_t top = hereWider ? here : root;
+			part[static_cast<size_t>(hereWider ? root : here)] = top;
+		}
+	}
+	if (line.empty())
+	{
+		return 0;
+	}
+	return RaiseStepRingsOfLine(heights, water, line);
 }
 
 size_t terrain::KeepShoreSteps(Grid<float>& heights, float landFrom)
