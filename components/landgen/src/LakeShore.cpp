@@ -122,7 +122,7 @@ Shores lakeshore::Find(const Ground& ground, std::span<const lakes::Lake> lakes,
 		const float altitude = ground.altitudes.values[i];
 		const float above = altitude - level.values[i];
 		if (distance <= ground.beachWidths.values[i] && above >= 0.0f && above < highest &&
-		    ground.slopes.values[i] < thresholds.beachSlope && ground.temperature.values[i] > thresholds.beachTemperature &&
+		    ground.temperature.values[i] > thresholds.beachTemperature &&
 		    ground.temperature.values[i] >= thresholds.nordicTemperature && altitude < thresholds.alpineAltitude)
 		{
 			shores.shore.values[i] = Shore::Beach;

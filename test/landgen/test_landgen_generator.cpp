@@ -32,7 +32,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0xE7F509FEC14E6FC3ull;
+constexpr uint64_t k_SmallLandHash = 0x2708A13BB58BD81Dull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -2531,10 +2531,10 @@ TEST(LandgenGenerator, NoBigForestCoversABuildingOfATown)
 TEST(LandgenGenerator, NoTreeOrRockStandsOnTheWetSandOfALake)
 {
 	int beds = 0;
-	for (const uint64_t seed : {81u, 85u, 87u, 93u})
+	for (const uint64_t seed : {60u, 108u, 114u, 115u})
 	{
 		auto settings = SmallSettings(seed);
-		// Seeds 81, 85, 87 and 93 keep a high lake: the lakes keep four corners from lower ground
+		// Seeds 60, 108, 114 and 115 keep a high lake: the lakes keep four corners from lower ground
 		// A small land is mostly near its sea cliffs, where no lake forms. This test needs lakes.
 		settings.shelf.cliffBasinReach = -1.0f;
 		const auto land = Generate(settings);

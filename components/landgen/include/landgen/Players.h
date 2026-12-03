@@ -81,6 +81,11 @@ struct Ground
 	/// FindArrangements). The narrowest ground of the temples has few places, so a search that keeps only a few
 	/// arrangements after each player can miss the complete arrangements there.
 	bool fullSearch {false};
+	/// The radius in corners of the flat ground of the town of a start. The finished land makes the start area and the
+	/// town of each player flat. When the value is above 0, the search counts the flat circles of the other starts and of
+	/// all the towns of a whole arrangement as flat ground in the ground of each start. At 0, a start counts only its own
+	/// flat circle.
+	float townFlatRadius {0.0f};
 };
 
 /// The least and the most value of a share

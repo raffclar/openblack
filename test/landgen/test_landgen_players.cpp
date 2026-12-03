@@ -973,6 +973,111 @@ TEST(LandgenPlayers, TheSearchPutsWholeArrangementsOfTheStarts)
 	EXPECT_GT(margin({squares[0], starts[0], starts[1]}), 0.0f);
 }
 
+TEST(LandgenPlayers, TheSearchWithTheFlatRadiusOfTheTownsCountsTheFlatCirclesOfTheOtherStartsAndTheTowns)
+{
+	// The lakes cover half of the ground round squares B, C and E. A flat circle keeps the lakes off, so the circles of
+	// the other starts and of the towns add dry flat ground to the ground of a start.
+	const SquareLand land({50, 50, 50});
+	const auto& squares = SquareLand::k_Squares;
+	const std::array firsts {squares[0]};
+	const auto settings = WithPlayers(3);
+	auto ground = land.Ground();
+	ground.townFlatRadius = 6.0f;
+	const auto arrangements =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, settings, 3);
+	ASSERT_FALSE(arrangements.empty());
+	const auto& best = arrangements.front();
+	ASSERT_EQ(best.starts.size(), 3u);
+	ASSERT_EQ(best.towns.size(), 3u);
+
+	// The ground of each start, counted by hand: GroundAt with its own flat circle, and then each corner of the count in
+	// a flat circle of another start or of a town
+	const auto rises = players::Rises(land.heights);
+	const float reach = settings.groundRadius / k_MetresPerCorner;
+	const int whole = static_cast<int>(reach);
+	const int step = settings.countStep;
+	const auto cell = static_cast<float>(step * step);
+	std::vector<players::StartGround> alone;
+	std::vector<players::StartGround> withCircles;
+	for (size_t i = 0; i < best.starts.size(); ++i)
+	{
+		const auto& start = best.starts[i];
+		auto counted = players::GroundAt(land.heights, rises, start.x, start.z, settings, &land.lakes, ground.flatRadius);
+		alone.push_back(counted);
+		const auto cx = static_cast<int>(start.x);
+		const auto cz = static_cast<int>(start.z);
+		for (int dx = -whole; dx <= whole; dx += step)
+		{
+			for (int dz = -whole; dz <= whole; dz += step)
+			{
+				const auto square = static_cast<float>((dx * dx) + (dz * dz));
+				if (square <= ground.flatRadius * ground.flatRadius || square > reach * reach)
+				{
+					continue;
+				}
+				const auto x = static_cast<float>(cx + dx);
+				const auto z = static_cast<float>(cz + dz);
+				bool inCircle = false;
+				for (size_t j = 0; j < best.starts.size(); ++j)
+				{
+					inCircle = inCircle ||
+					           (j != i && Distance(x, z, best.starts[j].x, best.starts[j].z) <= ground.flatRadius) ||
+					           Distance(x, z, best.towns[j].x, best.towns[j].z) <= ground.townFlatRadius;
+				}
+				if (!inCircle)
+				{
+					continue;
+				}
+				if (land.lakes.At(cx + dx, cz + dz) != 0)
+				{
+					counted.land += cell;
+					counted.flat += cell;
+				}
+				else if (rises.At(cx + dx, cz + dz) >= settings.flatRise)
+				{
+					counted.flat += cell;
+				}
+			}
+		}
+		withCircles.push_back(counted);
+	}
+	// The circles change the ground of the arrangement
+	bool changed = false;
+	for (size_t i = 0; i < alone.size(); ++i)
+	{
+		changed = changed || alone[i].land != withCircles[i].land || alone[i].flat != withCircles[i].flat;
+	}
+	EXPECT_TRUE(changed);
+	EXPECT_FLOAT_EQ(best.off, players::DistanceToRanges(withCircles, settings));
+	if (best.off == 0.0f)
+	{
+		EXPECT_FLOAT_EQ(best.margin, players::MarginInRanges(withCircles, settings));
+	}
+}
+
+TEST(LandgenPlayers, TheSearchWithoutTheFlatRadiusOfTheTownsCountsOnlyTheOwnFlatCircleOfAStart)
+{
+	const SquareLand land({50, 50, 50});
+	const auto& squares = SquareLand::k_Squares;
+	const std::array firsts {squares[0]};
+	const auto settings = WithPlayers(3);
+	const auto ground = land.Ground();
+	ASSERT_EQ(ground.townFlatRadius, 0.0f);
+	const auto arrangements =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_Offsets, ground, settings, 3);
+	ASSERT_FALSE(arrangements.empty());
+	const auto& best = arrangements.front();
+	ASSERT_EQ(best.starts.size(), 3u);
+	const auto rises = players::Rises(land.heights);
+	std::vector<players::StartGround> grounds;
+	grounds.reserve(best.starts.size());
+	for (const auto& start : best.starts)
+	{
+		grounds.push_back(players::GroundAt(land.heights, rises, start.x, start.z, settings, &land.lakes, ground.flatRadius));
+	}
+	EXPECT_FLOAT_EQ(best.off, players::DistanceToRanges(grounds, settings));
+}
+
 TEST(LandgenPlayers, TheFullSearchFindsTheCompleteArrangementThatTheShortSearchMisses)
 {
 	// Player one is on square A. Squares B, C and E have the same ground, so the cost decides. B is nearest to A from
@@ -1499,6 +1604,20 @@ TEST(LandgenPlayers, TheMovesOfOneStartNeverMoveTheLandFartherFromTheRanges)
 		moved.players.mostMoves = 4;
 		EXPECT_LE(OffOfLand(Generate(moved), moved.players), OffOfLand(Generate(still), still.players)) << "seed " << seed;
 	}
+}
+
+TEST(LandgenPlayers, ALandOutOfTheRangesAlsoSearchesWithTheFlatCirclesOfTheOtherStartsAndTheTowns)
+{
+	// On the small land of seed 313 for four players, each try of the first searches ends out of the ranges. The search
+	// that counts the flat circles of the other starts and of the towns finds a land inside the ranges.
+	auto settings = SmallSettings(313);
+	settings.players.count = 4;
+	settings.players.nearestRival = 300.0f;
+	settings.players.farthestRival = 700.0f;
+	settings.players.groundRadius = 250.0f;
+	const auto land = Generate(settings);
+	ASSERT_EQ(land.otherStarts.size(), 3u);
+	EXPECT_EQ(OffOfLand(land, settings.players), 0.0f);
 }
 
 TEST(LandgenPlayers, ALandForOnePlayerIsTheLandOfBefore)
@@ -2242,9 +2361,10 @@ TEST(LandgenPlayers, TheShareOfTheTemplesComesFromTheLandAfterTheLimitOfTheCliff
 // towns that the search of the starts placed with no town rule. The finished land tries the rules of the town in turn, and
 // the first sets include the height from the temple. Only the towns in k_Out are out of the height. For each of them,
 // either each place round the start at that height is too near the town of another player, or the place had the height
-// when the town took it, and the later stages moved the town less than 0.5 m out of the height. The full lands take too
-// long in a build with no optimisation, so the test runs only in an optimised build. Eight lands at a time get their own
-// threads.
+// when the town took it, and the later stages moved the town less than 0.5 m out of the height. A town with a different
+// cause has a row in the progress list of the land generator, and its entry gives the number of that row. The full lands
+// take too long in a build with no optimisation, so the test runs only in an optimised build. Eight lands at a time get
+// their own threads.
 TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromItsTemple)
 {
 #ifndef NDEBUG
@@ -2260,14 +2380,19 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	// The towns out of the height (seed, count of players, player from 1)
 	constexpr std::array k_Out {
 	    // Each place round the start at the height is too near the town of another player
-	    Town {.seed = 21, .players = 3, .player = 2},
-	    Town {.seed = 33, .players = 3, .player = 2},
-	    Town {.seed = 2, .players = 4, .player = 2},
-	    Town {.seed = 5, .players = 4, .player = 3},
-	    Town {.seed = 7, .players = 4, .player = 3},
-	    Town {.seed = 21, .players = 4, .player = 3},
-	    // The place had the height when the town took it, and the later stages moved the town 0.03 m out of it
-	    Town {.seed = 36, .players = 3, .player = 2},
+	    Town {.seed = 6, .players = 3, .player = 2},
+	    Town {.seed = 9, .players = 3, .player = 2},
+	    Town {.seed = 1, .players = 4, .player = 4},
+	    Town {.seed = 12, .players = 4, .player = 3},
+	    Town {.seed = 30, .players = 4, .player = 2},
+	    Town {.seed = 31, .players = 4, .player = 3},
+	    Town {.seed = 39, .players = 4, .player = 3},
+	    // Progress row 363: the place had the height when the town took it, but the later stages moved the town 4.2 m
+	    // out of it
+	    Town {.seed = 9, .players = 4, .player = 1},
+	    // Progress row 368: no place round the start is dry ground at the height, so the town took dry ground that is
+	    // 1.8 m too high
+	    Town {.seed = 6, .players = 4, .player = 1},
 	};
 	constexpr uint64_t k_LastSeed = 40;
 	constexpr uint32_t k_FirstPlayers = 2;

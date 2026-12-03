@@ -413,12 +413,22 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	// The nearest tries below and above the wanted length. A shape that is not whole counts as above.
 	std::optional<ShapeTry> shorter;
 	std::optional<ShapeTry> longer;
-	// The slide after the rivers makes the coast shorter, and the shore keeps the coast that the slide makes. Thus the
-	// coast of a shape is the coast after the slide.
+	// The slide after the rivers makes the coast shorter, and the shore keeps the coast that the slide makes, less the
+	// thin land. Thus the coast of a shape is the coast after the slide, with no thin land.
 	const auto coastAfterSlide = [&](const LandShape& shape) {
 		auto heights = shape.heights;
 		terrain::ErodeThermal(heights, SlideAfterRivers(settings), shape.cliffs.values);
-		const auto dry = Mask(side, [&heights](size_t i) { return heights.values[i] > terrain::k_SeaLevel; });
+		auto dry = Mask(side, [&heights](size_t i) { return heights.values[i] > terrain::k_SeaLevel; });
+		// The shore puts the thin land under the sea, so the thin land has no coast
+		if (settings.shelf.sinkThinLand)
+		{
+			const auto water = Mask(side, [&dry](size_t i) { return dry.values[i] == 0; });
+			const auto thin = terrain::ThinLand(water);
+			for (size_t i = 0; i < dry.values.size(); ++i)
+			{
+				dry.values[i] = thin.values[i] != 0 ? 0 : dry.values[i];
+			}
+		}
 		return terrain::CoastOf(dry, mainPieces, settings.base.smallestPiece);
 	};
 	for (int attempt = 0; attempt < k_CoastTries; ++attempt)
@@ -2036,9 +2046,8 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 		}
 	}
 	// The lakes above the sea get the same beaches as the sea, with the heights from the level of each lake
-	const lakeshore::Shores lakeShores =
-	    lakeshore::Find({.altitudes = drawn, .slopes = slopes, .temperature = temperature, .beachWidths = beachWidths},
-	                    land.highLakes, settings.thresholds);
+	const lakeshore::Shores lakeShores = lakeshore::Find(
+	    {.altitudes = drawn, .temperature = temperature, .beachWidths = beachWidths}, land.highLakes, settings.thresholds);
 	for (size_t i = 0; i < biomes.values.size(); ++i)
 	{
 		// A shore in a cold zone keeps its cold ground. On the lands of the story, ice covers most shores of a cold zone.
@@ -2749,6 +2758,16 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	}
 	// The streams end in the sea at the height that the sea next to the land has at the end
 	terrain::EdgeTheSea(shoreView, settings.shelf.seaFloor);
+	// The view cannot cut the beds, so the cut, the slide and the shore can lower a source or move the water after the
+	// pick. Thus the pick sees the land that it made, and picks again:
+	// - The next pick measures the distance to the water on the land of the last pick.
+	// - It measures each corner of a stream of an earlier pick at its height on the land of the last pick that took it.
+	// - When a pick takes the same streams as an earlier pick, the land of that pick gave their values, and the land
+	//   keeps them.
+	Grid<float> pickedLand;
+	Grid<float> streamHeights(side, 0.0f);
+	Grid<uint8_t> streamCorners(side, 0);
+	std::vector<std::vector<std::vector<uint32_t>>> earlierPicks;
 	while (true)
 	{
 		heights = beforeStreams;
@@ -2756,7 +2775,16 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 			return heights.values[i] <= terrain::k_SeaLevel && landBefore.values[i] == 0;
 		});
 		land.rivers = streams::Choose(traced, drainage.receivers, shoreView, streamWater, landCorners, seed, settings.streams,
-		                              land.heightCurve, {.depths = cutDepths.values, .lowestBed = settings.rivers.lowestBed});
+		                              land.heightCurve,
+		                              {.depths = cutDepths.values,
+		                               .lowestBed = settings.rivers.lowestBed,
+		                               .land = pickedLand.values,
+		                               .streamHeights = streamHeights.values,
+		                               .streamCorners = streamCorners.values});
+		std::vector<std::vector<uint32_t>> thisPick;
+		thisPick.reserve(land.rivers.size());
+		std::ranges::transform(land.rivers, std::back_inserter(thisPick),
+		                       [](const hydrology::River& river) { return river.corners; });
 		hydrology::CarveRivers(heights, land.rivers, flow, settings.rivers);
 		terrain::ErodeThermal(heights, afterRivers, cliffs.values);
 		std::ranges::fill(riverCorners.values, uint8_t {0});
@@ -2823,12 +2851,26 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		const bool newLand = std::ranges::any_of(std::views::iota(size_t {0}, shoreLand.values.size()), [&](size_t i) {
 			return shoreLand.values[i] != 0 && landBefore.values[i] == 0;
 		});
-		if (land.rivers.size() == picked || !newLand)
+		const bool lost = land.rivers.size() != picked && newLand;
+		if (lost)
+		{
+			std::ranges::transform(landBefore.values, shoreLand.values, landBefore.values.begin(),
+			                       [](uint8_t done, uint8_t now) { return static_cast<uint8_t>(done | now); });
+		}
+		if (!lost && std::ranges::find(earlierPicks, thisPick) != earlierPicks.end())
 		{
 			break;
 		}
-		std::ranges::transform(landBefore.values, shoreLand.values, landBefore.values.begin(),
-		                       [](uint8_t done, uint8_t now) { return static_cast<uint8_t>(done | now); });
+		pickedLand = heights;
+		for (size_t i = 0; i < riverCorners.values.size(); ++i)
+		{
+			if (riverCorners.values[i] != 0)
+			{
+				streamCorners.values[i] = 1;
+				streamHeights.values[i] = heights.values[i];
+			}
+		}
+		earlierPicks.push_back(std::move(thisPick));
 	}
 	clock.Done("rivers");
 	// A channel through a bar of the shore and the end of a stream move the coast after the shore shelf. The ground near
@@ -2974,6 +3016,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		fullSearch = step.band == 0;
 	};
 	useStep(searchSteps.front());
+	// True when the search counts the flat circles of the other starts and of the towns in the ground of each start
+	bool flatCircles = false;
 	// The ground rules of a start, for the search of the starts of the players. The distance from each temple to the sea
 	// gets a count on the land `from` after the start becomes flat. The map of the distances before the flat start is a
 	// chamfer, which is at most k_ChamferStretch times the straight distance. Thus the first test keeps each place that
@@ -2995,7 +3039,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		                        .templeSea = seaTest(from),
 		                        .townPlaces = townPlaces,
 		                        .townFits = startSettings.townFits,
-		                        .fullSearch = fullSearch};
+		                        .fullSearch = fullSearch,
+		                        .townFlatRadius = flatCircles ? settings.sites.flatRadius : 0.0f};
 	};
 	// The ground that a search of the starts sees: the land after the cliff faces and the lakes above the sea, in
 	// altitudes and in the height units that the game draws. The start areas that the search knows are flat in it, and
@@ -3803,6 +3848,60 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		tryArrangements(wider->arrangements, players::TownRoom::OnPart);
 		moveStarts();
 	});
+	// The search counts only the flat circle of a start in the ground of that start. The finished land also makes the
+	// start areas and the towns of the other players flat, and the ground of a start can hold a part of them. Starts near
+	// each other then get more flat ground than a start far from the others, and the finished land can be out of the
+	// ranges. Thus, when the kept land has all the starts, joined, but is out of the ranges, the search also counts these
+	// flat circles. It takes the steps of the search in the same order, with the places of the towns in the order of the
+	// tries before it: the towns on the part of player one, then the towns off the part, then only the towns at a place
+	// that passes the test of the ground. For each step that gives all the starts, joined, with the towns in reach, the
+	// generator makes the land for its arrangements and tries the moves. Only the search with the towns off the part keeps
+	// a town off the part. The paths and the fairness of the finished land decide, as for the last band. The generator
+	// stops when a land is inside the ranges.
+	if (kept.has_value() && keptStarts == playerCount && keptJoined && keptOff > 0.0f)
+	{
+		const auto keptSettings = startSettings;
+		const auto keptShare = shareRange;
+		flatCircles = true;
+		const auto worthATry = [playerCount](const Ranked& ranked, players::TownRoom room) {
+			if (ranked.arrangements.empty())
+			{
+				return false;
+			}
+			const auto& front = ranked.arrangements.front();
+			return front.starts.size() == playerCount && ranked.joined && front.inReach &&
+			       (room == players::TownRoom::OffPart || front.townsOffPart == 0);
+		};
+		for (const auto room : {players::TownRoom::OnPart, players::TownRoom::OffPart, players::TownRoom::Fitting})
+		{
+			for (const size_t band : bandOrder)
+			{
+				const auto& step = searchSteps.at(band);
+				for (const bool withShare : {true, false})
+				{
+					if (keptOff == 0.0f || (withShare && !templeBands.at(step.band).share.has_value()))
+					{
+						continue;
+					}
+					useStep(step);
+					shareRange = withShare ? templeBands.at(step.band).share : std::nullopt;
+					rankedAreas = rankBand();
+					const auto found = rankSearch(room);
+					if (worthATry(found, room))
+					{
+						// Each try copies the land, so a kept try has the band of its starts
+						land.templeBand = step.band;
+						tryArrangements(found.arrangements, room);
+						moveStarts();
+					}
+				}
+			}
+		}
+		flatCircles = false;
+		startSettings = keptSettings;
+		shareRange = keptShare;
+		land.templeBand = bestBand;
+	}
 	if (!kept.has_value())
 	{
 		FlattenStartArea(heights, land.start, startSettings, riverCorners.values);

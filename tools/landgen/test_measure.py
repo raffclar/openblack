@@ -107,6 +107,21 @@ class TerrainMeasures(unittest.TestCase):
         out = measure.terrain_measures(heights, land, np.zeros_like(land))
         self.assertNotIn("sea_cliff_back_level_pct", out)
 
+    def test_the_land_between_the_50_m_and_75_m_lines_is_counted(self):
+        # An island of 60 x 60 corners at 20 m with a plateau of 20 x 20 corners at 60 m and a top of 10 x 10 corners at
+        # 80 m in it
+        heights, land = square_island(side=80, height=20.0)
+        heights[20:40, 20:40] = 60.0
+        heights[25:35, 25:35] = 80.0
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["land_50_75m_pct"], 300 * 100.0 / land.sum())
+        self.assertAlmostEqual(out["above_75m_of_50m_pct"], 25.0)
+        # Land with no ground at 50 m or higher has no share above the 75 m line
+        heights, land = square_island(height=20.0)
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertEqual(out["land_50_75m_pct"], 0.0)
+        self.assertNotIn("above_75m_of_50m_pct", out)
+
     def test_the_high_ground_is_counted_in_plateaus(self):
         # A low island of 60 x 60 corners (36 ha) with two plateaus of 12 x 12 corners (1.44 ha) at 80 m and one hill of
         # 5 x 5 corners at 60 m, which is less than 1 ha
@@ -121,6 +136,31 @@ class TerrainMeasures(unittest.TestCase):
         # Land with no high ground has no plateaus
         heights, land = square_island(height=20.0)
         self.assertEqual(measure.plateau_measures(heights, land), {"plateaus_per_km2": 0.0})
+
+    def test_the_rim_and_the_summits_of_the_plateaus_are_measured(self):
+        # A low island with a plateau of 20 x 20 corners (4 ha) at 60 m. A top of 10 x 10 corners at 80 m stands 5
+        # corners in from the edge of the plateau, so the 75 m line is 6 corners from the 50 m line.
+        heights, land = square_island(side=80, height=20.0)
+        heights[20:40, 20:40] = 60.0
+        heights[25:35, 25:35] = 80.0
+        out = measure.plateau_measures(heights, land)
+        self.assertAlmostEqual(out["plateau_rim_m"], 60.0)
+        # The window of 31 corners round the highest corner holds all of the plateau, so the plateau has one summit
+        heights[30, 30] = 90.0
+        heights[27, 27] = 85.0
+        self.assertAlmostEqual(measure.plateau_measures(heights, land)["plateau_ha_per_summit"], 4.0)
+        # A plateau of 40 x 20 corners (8 ha) with two summits 20 corners apart: two summits
+        heights, land = square_island(side=80, height=20.0)
+        heights[20:60, 20:40] = 60.0
+        heights[30, 30] = 90.0
+        heights[50, 30] = 85.0
+        self.assertAlmostEqual(measure.plateau_measures(heights, land)["plateau_ha_per_summit"], 4.0)
+        # A plateau with no ground at 60 m or more has no summit and no 75 m line
+        heights, land = square_island(side=80, height=20.0)
+        heights[20:40, 20:40] = 55.0
+        out = measure.plateau_measures(heights, land)
+        self.assertNotIn("plateau_ha_per_summit", out)
+        self.assertNotIn("plateau_rim_m", out)
 
     def test_two_islands_are_counted(self):
         heights, land = square_island(side=80, edge=10)
