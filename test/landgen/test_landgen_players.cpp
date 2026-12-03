@@ -1213,6 +1213,65 @@ TEST(LandgenPlayers, NoTownOfAnArrangementStandsInTheWater)
 	}
 }
 
+TEST(LandgenPlayers, ATownOffThePartTakesAPlaceOnLandBeforeAPlaceInTheSea)
+{
+	// Only a strip of the land from x = 136 to x = 144 meets the rules of a start, and only this strip is on the part of
+	// player one. The town of a start is 10 corners east or west of it, so no town is on the part. The east place is the
+	// first place, and it is in the sea. The west place is on high land off the part. Thus each town takes the west place.
+	// When the west place is also in the sea, each start still gets its town at the first place.
+	constexpr int k_StripWest = 136;
+	constexpr int k_StripEast = 144;
+	FakeLand land;
+	Grid<uint32_t> parts(k_Side, 1);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			if (x < k_StripWest)
+			{
+				land.heights.At(x, z) = 90.0f;
+				parts.At(x, z) = 2;
+			}
+			else if (x > k_StripEast)
+			{
+				land.heights.At(x, z) = 0.0f;
+				parts.At(x, z) = 0;
+			}
+		}
+	}
+	const std::array<players::Start, 2> places {{{.x = 10.0f, .z = 0.0f}, {.x = -10.0f, .z = 0.0f}}};
+	constexpr std::array<players::Start, players::k_MostPlayers> k_EastFirst {
+	    {{.x = 10.0f, .z = 0.0f}, {.x = 10.0f, .z = 0.0f}, {.x = 10.0f, .z = 0.0f}, {.x = 10.0f, .z = 0.0f}}};
+	auto ground = k_Ground;
+	ground.parts = &parts;
+	ground.townPlaces = places;
+	const std::array firsts {players::Start {.x = 140.0f, .z = 40.0f}};
+	const auto arrangements =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_EastFirst, ground, WithPlayers(2), 8);
+	ASSERT_FALSE(arrangements.empty());
+	for (const auto& arrangement : arrangements)
+	{
+		ASSERT_EQ(arrangement.starts.size(), 2u);
+		for (const auto& town : arrangement.towns)
+		{
+			EXPECT_LT(town.x, static_cast<float>(k_StripWest)) << town.x << "," << town.z;
+		}
+	}
+
+	for (int x = 0; x < k_StripWest; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			land.heights.At(x, z) = 0.0f;
+			parts.At(x, z) = 0;
+		}
+	}
+	const auto inTheSea =
+	    players::FindArrangements(land.heights, land.sea, land.rivers, firsts, k_EastFirst, ground, WithPlayers(2), 8);
+	ASSERT_FALSE(inTheSea.empty());
+	EXPECT_EQ(inTheSea.front().starts.size(), 2u);
+}
+
 TEST(LandgenPlayers, ATownWithNoTestOfTheGroundDoesNotFit)
 {
 	// With the places of the town and no test of the ground, each town takes a place, but it passed no test. Thus the
