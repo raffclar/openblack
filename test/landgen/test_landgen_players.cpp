@@ -2074,9 +2074,9 @@ TEST(LandgenPlayers, AFinishedLandThatIsJoinedAndFairKeepsTheTemplesOnTheNarrowe
 #endif
 }
 
-// The complete towns come before the temple share. On this full land, each finished land of the narrowest band has a
-// player town with no room for all its buildings after the tries and the moves. A finished land of the next band has
-// complete towns, so it replaces the kept land. The test of the complete towns of the full lands for four players checks
+// The complete towns come before the temple share. On this full land, no finished land of the narrowest band passes
+// all the tests that the generator keeps a land by. A finished land of the next band passes them, with complete towns,
+// so it replaces the kept land. The test of the complete towns of the full lands for four players checks
 // the towns. The full land takes too long in a build with no optimisation, so the test runs only in an optimised build.
 TEST(LandgenPlayers, ALandOfAWiderBandWithCompleteTownsReplacesALandOfTheNarrowestBand)
 {
@@ -2084,7 +2084,7 @@ TEST(LandgenPlayers, ALandOfAWiderBandWithCompleteTownsReplacesALandOfTheNarrowe
 	GTEST_SKIP() << "The full lands take too long in a build with no optimisation";
 #else
 	Settings settings;
-	settings.seed = 16;
+	settings.seed = 94;
 	settings.players.count = 4;
 	const auto land = Generate(settings);
 	EXPECT_EQ(land.templeBand, 1U);
