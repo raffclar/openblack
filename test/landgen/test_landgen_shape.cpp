@@ -1227,6 +1227,64 @@ TEST(LandgenTerrain, TheStepRingsHoldTheWaterAndTheSquareOfThreeCornersRoundIt)
 	}
 }
 
+namespace
+{
+/// Two wide blocks of land in the sea, a neck that joins them, a spur from the first block and an islet
+bool ThinLandTestLand(int x, int z)
+{
+	const bool blockA = x >= 5 && x <= 16 && z >= 5 && z <= 20;
+	const bool blockB = x >= 30 && x <= 41 && z >= 5 && z <= 20;
+	const bool neck = x >= 17 && x <= 29 && z >= 8 && z <= 9;
+	const bool spur = x >= 17 && x <= 26 && z >= 17 && z <= 18;
+	const bool islet = x >= 44 && x <= 45 && z >= 30 && z <= 31;
+	return blockA || blockB || neck || spur || islet;
+}
+} // namespace
+
+TEST(LandgenTerrain, ThinLandIsASpurOrAnIsletInTheStepRingsButNotANeckBetweenTwoPiecesOfWideLand)
+{
+	constexpr int k_Side = 50;
+	Grid<uint8_t> water(k_Side, 0);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			water.At(x, z) = ThinLandTestLand(x, z) ? 0 : 1;
+		}
+	}
+	const auto thin = terrain::ThinLand(water);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			const bool spur = x >= 17 && x <= 26 && z >= 17 && z <= 18;
+			const bool islet = x >= 44 && x <= 45 && z >= 30 && z <= 31;
+			EXPECT_EQ(thin.At(x, z), spur || islet ? 1 : 0) << x << "," << z;
+		}
+	}
+}
+
+TEST(LandgenTerrain, ShoreShelfPutsTheThinLandUnderTheSea)
+{
+	const auto make = [] { return MakeGrid(50, [](int x, int z) { return ThinLandTestLand(x, z) ? 100.0f : 0.0f; }); };
+	auto sunk = make();
+	auto settings = OneCoast(false, false);
+	static_cast<void>(terrain::ShoreShelf(sunk, nullptr, 1, settings));
+	auto kept = make();
+	settings.sinkThinLand = false;
+	static_cast<void>(terrain::ShoreShelf(kept, nullptr, 1, settings));
+	for (const auto& [x, z] : {std::pair {20, 17}, std::pair {26, 18}, std::pair {44, 30}})
+	{
+		EXPECT_LE(sunk.At(x, z), settings.seaFloor) << x << "," << z;
+		EXPECT_GT(kept.At(x, z), settings.seaFloor) << x << "," << z;
+	}
+	// The neck between the two blocks and the blocks stay land
+	for (const auto& [x, z] : {std::pair {23, 8}, std::pair {10, 10}, std::pair {35, 12}})
+	{
+		EXPECT_GT(sunk.At(x, z), settings.seaFloor) << x << "," << z;
+	}
+}
+
 TEST(LandgenTerrain, KeepShoreStepsLowersTheFirstThreeRingsToTheSteps)
 {
 	// The water is at x 0 and 1, and all the land is at 50

@@ -413,12 +413,22 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	// The nearest tries below and above the wanted length. A shape that is not whole counts as above.
 	std::optional<ShapeTry> shorter;
 	std::optional<ShapeTry> longer;
-	// The slide after the rivers makes the coast shorter, and the shore keeps the coast that the slide makes. Thus the
-	// coast of a shape is the coast after the slide.
+	// The slide after the rivers makes the coast shorter, and the shore keeps the coast that the slide makes, less the
+	// thin land. Thus the coast of a shape is the coast after the slide, with no thin land.
 	const auto coastAfterSlide = [&](const LandShape& shape) {
 		auto heights = shape.heights;
 		terrain::ErodeThermal(heights, SlideAfterRivers(settings), shape.cliffs.values);
-		const auto dry = Mask(side, [&heights](size_t i) { return heights.values[i] > terrain::k_SeaLevel; });
+		auto dry = Mask(side, [&heights](size_t i) { return heights.values[i] > terrain::k_SeaLevel; });
+		// The shore puts the thin land under the sea, so the thin land has no coast
+		if (settings.shelf.sinkThinLand)
+		{
+			const auto water = Mask(side, [&dry](size_t i) { return dry.values[i] == 0; });
+			const auto thin = terrain::ThinLand(water);
+			for (size_t i = 0; i < dry.values.size(); ++i)
+			{
+				dry.values[i] = thin.values[i] != 0 ? 0 : dry.values[i];
+			}
+		}
 		return terrain::CoastOf(dry, mainPieces, settings.base.smallestPiece);
 	};
 	for (int attempt = 0; attempt < k_CoastTries; ++attempt)
