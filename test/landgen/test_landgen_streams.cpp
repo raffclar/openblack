@@ -773,3 +773,62 @@ TEST(LandgenStreams, APickOfTheStreamsOfAnEarlierPickMeasuresThemAgainOnTheirOwn
 	EXPECT_LE(median, 22.0f);
 #endif
 }
+
+TEST(LandgenStreams, TheSourcesListEachCornerOfAPathAfterItsStart)
+{
+	const auto water = SeaOnOneSide();
+	const auto receivers = TowardsTheSea();
+	std::vector<River> rivers;
+	for (int z = 10; z < 90; z += 10)
+	{
+		rivers.push_back(Line(z, 95, 41));
+	}
+	for (uint64_t seed = 1; seed <= 4; ++seed)
+	{
+		const auto sources = streams::FindSources(rivers, receivers, Flat(), water, seed, {.springHighest = 30.0f});
+		ASSERT_FALSE(sources.paths.empty());
+		ASSERT_EQ(sources.firstOnCorner.size(), (static_cast<size_t>(k_Side) * k_Side) + 1);
+		size_t entries = 0;
+		for (size_t path = 0; path < sources.paths.size(); ++path)
+		{
+			const auto& corners = sources.paths[path].corners;
+			for (size_t position = 1; position < corners.size(); ++position)
+			{
+				const auto corner = corners[position];
+				const auto first = sources.onCorner.begin() + sources.firstOnCorner[corner];
+				const auto end = sources.onCorner.begin() + sources.firstOnCorner[corner + 1];
+				EXPECT_EQ(std::count_if(
+				              first, end,
+				              [&](const streams::Sources::OnPath& on) { return on.path == path && on.position == position; }),
+				          1);
+				++entries;
+			}
+		}
+		EXPECT_EQ(sources.onCorner.size(), entries);
+	}
+}
+
+TEST(LandgenStreams, ThePickFromTheSourcesIsThePickOfChoose)
+{
+	const auto water = SeaOnOneSide();
+	const auto receivers = TowardsTheSea();
+	std::vector<River> rivers;
+	for (int z = 10; z < 90; z += 10)
+	{
+		rivers.push_back(Line(z, 40, 9));
+		rivers.push_back(Line(z, 95, 41));
+	}
+	const streams::Settings settings {.fewestPerKm2 = 30.0f, .mostPerKm2 = 30.0f, .springHighest = 18.0f};
+	for (uint64_t seed = 1; seed <= 6; ++seed)
+	{
+		const auto sources = streams::FindSources(rivers, receivers, Flat(), water, seed, settings);
+		const auto fromSources = streams::Choose(sources, Flat(), water, 90 * 100, seed, settings);
+		const auto chosen = streams::Choose(rivers, receivers, Flat(), water, 90 * 100, seed, settings);
+		ASSERT_EQ(fromSources.size(), chosen.size()) << "seed " << seed;
+		ASSERT_FALSE(chosen.empty());
+		for (size_t i = 0; i < chosen.size(); ++i)
+		{
+			EXPECT_EQ(fromSources[i].corners, chosen[i].corners) << "seed " << seed;
+		}
+	}
+}

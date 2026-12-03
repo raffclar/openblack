@@ -2364,3 +2364,91 @@ TEST(LandgenTerrain, ThermalErosionGivesTheHeightsOfAPassOverAllTheCorners)
 		}
 	}
 }
+
+TEST(LandgenTerrain, TheShoreWithTheNoiseOfTheLandIsTheShoreThatMakesItsOwnNoise)
+{
+	constexpr int k_IslandSide = 64;
+	const terrain::ShelfSettings settings {};
+	for (uint64_t seed = 1; seed <= 4; ++seed)
+	{
+		// An island with rough ground, so that the shore has bays, steep faces and low land
+		const auto rough = RoughGrid(k_IslandSide, seed);
+		Grid<float> island(k_IslandSide, 0.0f);
+		for (int x = 0; x < k_IslandSide; ++x)
+		{
+			for (int z = 0; z < k_IslandSide; ++z)
+			{
+				const float dx = static_cast<float>(x - (k_IslandSide / 2));
+				const float dz = static_cast<float>(z - (k_IslandSide / 2));
+				island.At(x, z) = (60.0f - (2.5f * std::sqrt((dx * dx) + (dz * dz)))) + (0.25f * rough.At(x, z));
+			}
+		}
+		Grid<float> riverDistance(k_IslandSide, 0.0f);
+		for (size_t i = 0; i < riverDistance.values.size(); ++i)
+		{
+			riverDistance.values[i] = static_cast<float>(i % 7);
+		}
+		std::vector<uint8_t> dry(island.values.size(), 0);
+		dry[island.Index(2, 2)] = 1;
+		// The second shore uses the noise that the first shore made, on lower ground with more coast
+		auto noise = terrain::ShoreNoiseOf(k_IslandSide, seed, settings);
+		for (const float lower : {0.0f, 6.0f})
+		{
+			auto own = island;
+			std::ranges::transform(own.values, own.values.begin(), [lower](float height) { return height - lower; });
+			auto shared = own;
+			const auto before = own;
+			Grid<uint8_t> ownCliffs(k_IslandSide, 0);
+			Grid<uint8_t> sharedCliffs(k_IslandSide, 0);
+			Grid<uint8_t> ownDunes(k_IslandSide, 0);
+			Grid<uint8_t> sharedDunes(k_IslandSide, 0);
+			const auto ownWidths = terrain::ShoreShelf(own, &riverDistance, seed, settings, &ownCliffs, dry, &ownDunes);
+			const auto sharedWidths =
+			    terrain::ShoreShelf(shared, &riverDistance, seed, settings, &sharedCliffs, dry, &sharedDunes, &noise);
+			EXPECT_EQ(BitsOf(own), BitsOf(shared)) << "seed " << seed << " lower " << lower;
+			EXPECT_NE(BitsOf(own), BitsOf(before)) << "seed " << seed << " lower " << lower;
+			EXPECT_EQ(BitsOf(ownWidths), BitsOf(sharedWidths)) << "seed " << seed << " lower " << lower;
+			EXPECT_EQ(ownCliffs.values, sharedCliffs.values) << "seed " << seed << " lower " << lower;
+			EXPECT_EQ(ownDunes.values, sharedDunes.values) << "seed " << seed << " lower " << lower;
+		}
+	}
+}
+
+TEST(LandgenTerrain, ThermalErosionNearAnotherLandGivesTheHeightsOfThermalErosion)
+{
+	const terrain::ThermalSettings settings {.passes = 4, .plainTalus = 3.0f, .mountainTalus = 6.0f, .rate = 0.4f};
+	for (uint64_t seed = 1; seed <= 6; ++seed)
+	{
+		for (const bool withFixed : {false, true})
+		{
+			const auto rough = RoughGrid(48, seed);
+			Random random(seed + 200);
+			std::vector<uint8_t> fixedCorners(rough.values.size(), 0);
+			if (withFixed)
+			{
+				for (auto& corner : fixedCorners)
+				{
+					corner = random.NextUnit() < 0.1f ? 1 : 0;
+				}
+			}
+			const auto passes = terrain::ThermalPassesOf(rough, settings, fixedCorners);
+			// The other land: a few corners lower, as the cut of a bed makes them, and one corner at a negative zero
+			auto cut = rough;
+			for (int i = 0; i < 12; ++i)
+			{
+				cut.values[random.NextBelow(static_cast<uint32_t>(cut.values.size()))] -= random.NextRange(1.0f, 12.0f);
+			}
+			cut.values[cut.Index(0, 0)] = -0.0f;
+			auto near = cut;
+			auto plain = cut;
+			terrain::ErodeThermalNear(near, passes, settings, fixedCorners);
+			terrain::ErodeThermal(plain, settings, fixedCorners);
+			EXPECT_EQ(BitsOf(near), BitsOf(plain)) << "seed " << seed << " fixed " << withFixed;
+			EXPECT_NE(BitsOf(near), BitsOf(passes.passes.back())) << "seed " << seed << " fixed " << withFixed;
+			// With no change, the heights are the heights of the last pass
+			auto same = rough;
+			terrain::ErodeThermalNear(same, passes, settings, fixedCorners);
+			EXPECT_EQ(BitsOf(same), BitsOf(passes.passes.back())) << "seed " << seed << " fixed " << withFixed;
+		}
+	}
+}
