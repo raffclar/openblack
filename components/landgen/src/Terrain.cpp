@@ -17,11 +17,13 @@
 #include <array>
 #include <bit>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <numeric>
 #include <optional>
 #include <queue>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -2449,24 +2451,37 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 	{
 		// The stages after the shape can leave new necks, for example where a stream reaches the sea
 		static_cast<void>(WidenNecks(heights));
-		static_cast<void>(WidenJoins(heights, dry));
 	}
 	Grid<uint8_t> sea(side, 0);
-	for (size_t i = 0; i < heights.values.size(); ++i)
-	{
-		sea.values[i] = heights.values[i] <= k_SeaLevel && (dry.empty() || dry[i] == 0) ? 1 : 0;
-	}
-	if (settings.sinkThinLand)
-	{
-		// Thin land goes under the sea. A dry corner stays land.
-		const auto thin = ThinLand(sea);
+	Grid<uint8_t> thin(side, 0);
+	// The water, and the thin land that goes under the sea. A dry corner stays land.
+	const auto findSea = [&]() {
 		for (size_t i = 0; i < heights.values.size(); ++i)
 		{
-			if (thin.values[i] != 0 && (dry.empty() || dry[i] == 0))
-			{
-				sea.values[i] = 1;
-			}
+			sea.values[i] = heights.values[i] <= k_SeaLevel && (dry.empty() || dry[i] == 0) ? 1 : 0;
 		}
+		if (!settings.sinkThinLand)
+		{
+			return;
+		}
+		thin = ThinLand(sea);
+		for (size_t i = 0; i < heights.values.size(); ++i)
+		{
+			thin.values[i] = thin.values[i] != 0 && (dry.empty() || dry[i] == 0) ? 1 : 0;
+		}
+	};
+	findSea();
+	if (settings.sinkThinLand)
+	{
+		// The joins of the land are as wide as on the lands of the story on the land that stays after the thin land goes
+		// under the sea. A join can make a part of the land wider, so that this part then reaches k_JoinPartReach
+		// corners. Thus a second search finds the joins of that part.
+		for (int search = 0; search < 2 && WidenJoins(heights, dry, thin.values) > 0; ++search)
+		{
+			findSea();
+		}
+		std::ranges::transform(sea.values, thin.values, sea.values.begin(),
+		                       [](uint8_t water, uint8_t sinks) { return static_cast<uint8_t>(water | sinks); });
 	}
 	const auto distance = climate::DistanceToWater(sea);
 	Grid<float> widths(side, stepCount);
@@ -2940,7 +2955,8 @@ size_t RaiseStepRingsOfLine(Grid<float>& heights, const Grid<uint8_t>& water, st
 	size_t widened = 0;
 	for (size_t i = 0; i < heights.values.size(); ++i)
 	{
-		if (water.values[i] != 0 && raised.values[i] > terrain::k_SeaLevel)
+		// A corner of land that a later step sinks only goes up
+		if (water.values[i] != 0 && raised.values[i] > terrain::k_SeaLevel && raised.values[i] > heights.values[i])
 		{
 			heights.values[i] = raised.values[i];
 			++widened;
@@ -3064,45 +3080,45 @@ size_t terrain::WidenNecks(Grid<float>& heights)
 	return RaiseStepRingsOfLine(heights, water, line);
 }
 
-size_t terrain::WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry)
+namespace
 {
-	const int side = heights.side;
-	Grid<uint8_t> water(side, 0);
-	for (size_t i = 0; i < heights.values.size(); ++i)
-	{
-		water.values[i] = heights.values[i] <= k_SeaLevel && (dry.empty() || dry[i] == 0) ? 1 : 0;
-	}
+/// Finds the joins of the land that are narrower than the joins of the lands of the story (see WidenJoins) and widens
+/// them in heights. When found is not null, the land does not change: found gets the narrowest corner of each join, and
+/// heights can be null.
+size_t SearchJoins(const Grid<uint8_t>& water, std::vector<size_t>* found, Grid<float>* heights)
+{
+	const int side = water.side;
 	// The square of the exact distance to the nearest water, in corners, up to the square of k_JoinPartReach
-	constexpr int k_PartSquare = k_JoinPartReach * k_JoinPartReach;
-	constexpr int k_JoinSquare = k_JoinWidth * k_JoinWidth;
+	constexpr int k_PartSquare = terrain::k_JoinPartReach * terrain::k_JoinPartReach;
+	constexpr int k_JoinSquare = terrain::k_JoinWidth * terrain::k_JoinWidth;
 	const auto width = static_cast<size_t>(std::max(side, 0));
 	// The square of the distance along the second axis to the nearest water on the same line, up to k_PartSquare
-	std::vector<uint8_t> across(heights.values.size(), static_cast<uint8_t>(k_PartSquare));
+	std::vector<uint8_t> across(water.values.size(), static_cast<uint8_t>(k_PartSquare));
 	for (size_t x = 0; x < width; ++x)
 	{
 		const auto line = std::span(water.values).subspan(x * width, width);
 		const auto out = std::span(across).subspan(x * width, width);
-		int last = -k_JoinPartReach - 1;
+		int last = -terrain::k_JoinPartReach - 1;
 		for (size_t z = 0; z < width; ++z)
 		{
 			last = line[z] != 0 ? static_cast<int>(z) : last;
-			const int gap = std::min(static_cast<int>(z) - last, k_JoinPartReach);
+			const int gap = std::min(static_cast<int>(z) - last, terrain::k_JoinPartReach);
 			out[z] = static_cast<uint8_t>(gap * gap);
 		}
-		last = static_cast<int>(width) + k_JoinPartReach;
+		last = static_cast<int>(width) + terrain::k_JoinPartReach;
 		for (size_t z = width; z-- > 0;)
 		{
 			last = line[z] != 0 ? static_cast<int>(z) : last;
-			const int gap = std::min(last - static_cast<int>(z), k_JoinPartReach);
+			const int gap = std::min(last - static_cast<int>(z), terrain::k_JoinPartReach);
 			out[z] = std::min(out[z], static_cast<uint8_t>(gap * gap));
 		}
 	}
 	// The square of the distance is the least of the squares through the lines near the corner
-	std::vector<uint8_t> square(heights.values.size(), static_cast<uint8_t>(k_PartSquare));
+	std::vector<uint8_t> square(water.values.size(), static_cast<uint8_t>(k_PartSquare));
 	for (size_t x = 0; x < width; ++x)
 	{
 		const auto out = std::span(square).subspan(x * width, width);
-		for (int dx = -k_JoinPartReach + 1; dx < k_JoinPartReach; ++dx)
+		for (int dx = -terrain::k_JoinPartReach + 1; dx < terrain::k_JoinPartReach; ++dx)
 		{
 			const auto nx = static_cast<int>(x) + dx;
 			if (nx < 0 || nx >= side)
@@ -3119,7 +3135,7 @@ size_t terrain::WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry)
 	}
 	// The corners of the land in the order of the square of the distance, the farthest first
 	std::array<size_t, k_PartSquare + 2> firstOf {};
-	for (size_t i = 0; i < heights.values.size(); ++i)
+	for (size_t i = 0; i < water.values.size(); ++i)
 	{
 		if (water.values[i] == 0)
 		{
@@ -3129,7 +3145,7 @@ size_t terrain::WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry)
 	std::partial_sum(firstOf.begin(), firstOf.end(), firstOf.begin());
 	std::vector<size_t> byDistance(firstOf.back());
 	auto next = firstOf;
-	for (size_t i = 0; i < heights.values.size(); ++i)
+	for (size_t i = 0; i < water.values.size(); ++i)
 	{
 		if (water.values[i] == 0)
 		{
@@ -3141,8 +3157,8 @@ size_t terrain::WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry)
 	// The land comes in from the corners farthest from the water. Where two parts of the land meet at a corner,
 	// that corner is the narrowest place of the join. `part` gives the part of each corner that came in, or k_Out.
 	constexpr int32_t k_Out = -1;
-	std::vector<int32_t> part(heights.values.size(), k_Out);
-	std::vector<int> widest(heights.values.size(), 0);
+	std::vector<int32_t> part(water.values.size(), k_Out);
+	std::vector<int> widest(water.values.size(), 0);
 	const auto find = [&part](size_t corner) {
 		auto root = static_cast<int32_t>(corner);
 		while (part[static_cast<size_t>(root)] != root)
@@ -3160,14 +3176,14 @@ size_t terrain::WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry)
 	// The line of a join goes from the narrowest corner to the nearest corner out of the step rings in each of the
 	// two parts
 	std::vector<size_t> line;
-	std::vector<size_t> from(heights.values.size(), 0);
-	std::vector<uint32_t> seen(heights.values.size(), 0);
+	std::vector<size_t> from(water.values.size(), 0);
+	std::vector<uint32_t> seen(water.values.size(), 0);
 	uint32_t search = 0;
 	std::vector<size_t> open;
 	const auto lineOfJoin = [&](size_t narrowest, int32_t first, int32_t second) {
 		if (!rings)
 		{
-			rings = StepRings(water);
+			rings = terrain::StepRings(water);
 		}
 		++search;
 		seen[narrowest] = search;
@@ -3246,7 +3262,14 @@ size_t terrain::WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry)
 			// join is k_JoinWidth corners or wider
 			if (both >= k_PartSquare && value < k_JoinSquare)
 			{
-				lineOfJoin(corner, here, root);
+				if (found != nullptr)
+				{
+					found->push_back(corner);
+				}
+				else
+				{
+					lineOfJoin(corner, here, root);
+				}
 			}
 			const bool hereWider = widest[static_cast<size_t>(here)] >= widest[static_cast<size_t>(root)];
 			const int32_t top = hereWider ? here : root;
@@ -3257,7 +3280,130 @@ size_t terrain::WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry)
 	{
 		return 0;
 	}
-	return RaiseStepRingsOfLine(heights, water, line);
+	return RaiseStepRingsOfLine(*heights, water, line);
+}
+
+/// Gives 1 for each closed body of water whose channel to the open sea makes a join of the land narrower than the
+/// joins of the lands of the story (see WidenJoins). channels holds the land corners of the channel of each body. The
+/// water is each corner lower than landFrom, and each corner of an open channel. A channel can make a new join, because the
+/// land round the closed water is then open on one side. pondOf gives the corners of the closed water of a body.
+template <typename PondOf>
+std::vector<uint8_t> ChannelsInJoins(const Grid<float>& heights, float landFrom,
+                                     const std::vector<std::vector<size_t>>& channels, PondOf&& pondOf)
+{
+	std::vector<uint8_t> narrow(channels.size(), 0);
+	if (std::ranges::all_of(channels, [](const auto& channel) { return channel.empty(); }))
+	{
+		return narrow;
+	}
+	Grid<uint8_t> water(heights.side, 0);
+	std::ranges::transform(heights.values, water.values.begin(),
+	                       [landFrom](float height) { return static_cast<uint8_t>(height < landFrom ? 1 : 0); });
+	// Each corner of a channel is land before the channel, also when heights already holds the channel
+	for (const auto& channel : channels)
+	{
+		for (const auto corner : channel)
+		{
+			water.values[corner] = 0;
+		}
+	}
+	// The narrowest corners of the joins with the given channels, in order
+	const auto joinsWith = [&water, &channels](auto&& open) {
+		auto opened = water;
+		for (size_t id = 0; id < channels.size(); ++id)
+		{
+			if (open(id))
+			{
+				for (const auto corner : channels[id])
+				{
+					opened.values[corner] = 1;
+				}
+			}
+		}
+		std::vector<size_t> joins;
+		static_cast<void>(SearchJoins(opened, &joins, nullptr));
+		std::ranges::sort(joins);
+		return joins;
+	};
+	// Most lands have no narrow join, so the search without the channels is only necessary when the search with the
+	// channels finds a join
+	const auto withChannels = joinsWith([](size_t) { return true; });
+	if (withChannels.empty())
+	{
+		return narrow;
+	}
+	const auto before = joinsWith([](size_t) { return false; });
+	std::vector<size_t> made;
+	std::ranges::set_difference(withChannels, before, std::back_inserter(made));
+	if (made.empty())
+	{
+		return narrow;
+	}
+	// A new join is nearer than k_JoinWidth corners to the water. Thus first only the channels with a corner or a corner
+	// of their closed water that near to a new join show which channel makes it. When none of them makes a new join,
+	// each other channel shows it.
+	constexpr int k_Reach = terrain::k_JoinWidth - 1;
+	constexpr int k_JoinSquare = terrain::k_JoinWidth * terrain::k_JoinWidth;
+	std::vector<uint8_t> nearJoin(heights.values.size(), 0);
+	for (const auto join : made)
+	{
+		const int x = water.XOf(join);
+		const int z = water.ZOf(join);
+		for (int dx = -k_Reach; dx <= k_Reach; ++dx)
+		{
+			for (int dz = -k_Reach; dz <= k_Reach; ++dz)
+			{
+				if (dx * dx + dz * dz < k_JoinSquare && water.Contains(x + dx, z + dz))
+				{
+					nearJoin[water.Index(x + dx, z + dz)] = 1;
+				}
+			}
+		}
+	}
+	std::vector<uint8_t> near(channels.size(), 0);
+	for (size_t id = 0; id < channels.size(); ++id)
+	{
+		if (channels[id].empty())
+		{
+			continue;
+		}
+		const auto isNear = [&nearJoin](auto corner) { return nearJoin[static_cast<size_t>(corner)] != 0; };
+		near[id] = std::ranges::any_of(channels[id], isNear) || std::ranges::any_of(pondOf(id), isNear) ? 1 : 0;
+	}
+	const auto test = [&](size_t id) {
+		const auto joins = joinsWith([id](size_t other) { return other == id; });
+		narrow[id] = std::ranges::any_of(joins, [&](size_t join) { return std::ranges::binary_search(made, join); }) ? 1 : 0;
+	};
+	for (size_t id = 0; id < channels.size(); ++id)
+	{
+		if (near[id] != 0)
+		{
+			test(id);
+		}
+	}
+	if (std::ranges::none_of(narrow, [](uint8_t value) { return value != 0; }))
+	{
+		for (size_t id = 0; id < channels.size(); ++id)
+		{
+			if (near[id] == 0 && !channels[id].empty())
+			{
+				test(id);
+			}
+		}
+	}
+	return narrow;
+}
+} // namespace
+
+size_t terrain::WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry, std::span<const uint8_t> gone)
+{
+	Grid<uint8_t> water(heights.side, 0);
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		const bool sea = heights.values[i] <= k_SeaLevel && (dry.empty() || dry[i] == 0);
+		water.values[i] = sea || (!gone.empty() && gone[i] != 0) ? 1 : 0;
+	}
+	return SearchJoins(water, nullptr, &heights);
 }
 
 size_t terrain::KeepShoreSteps(Grid<float>& heights, float landFrom)
@@ -3496,6 +3642,16 @@ terrain::ClosedWaterChange terrain::OpenOrDryClosedWater(Grid<float>& heights, s
 	const auto bodies = FindWaterBodies(heights, mask, landFrom);
 	PassFinder finder(heights, bodies);
 	ClosedWaterChange change;
+	std::vector<std::vector<size_t>> channels(bodies.atEdge.size());
+	// The height of each corner of a channel before the channel, in the order of the channels
+	std::vector<std::pair<size_t, float>> before;
+	const auto dry = [&](uint32_t id) {
+		for (const auto i : finder.CornersOf(id))
+		{
+			heights.values[i] = k_ShoreSteps.front();
+			++change.dried;
+		}
+	};
 	for (uint32_t id = 1; id < bodies.atEdge.size(); ++id)
 	{
 		if (bodies.atEdge[id] != 0 || bodies.inMask[id] == 0)
@@ -3508,15 +3664,45 @@ terrain::ClosedWaterChange terrain::OpenOrDryClosedWater(Grid<float>& heights, s
 			// A bar of the shore closes the water: a channel at the sea floor opens it to the sea again
 			for (const auto corner : pass.land)
 			{
+				before.emplace_back(corner, heights.values[corner]);
 				heights.values[corner] = seaFloor;
 			}
+			channels[id] = pass.land;
 			change.opened += pass.land.size();
 			continue;
 		}
-		for (const auto i : finder.CornersOf(id))
+		dry(id);
+	}
+	// A channel that makes a join of the land narrower than on the lands of the story goes through wide land, and not
+	// through a bar of the shore. The land of such a channel stays, and the water becomes dry land.
+	const auto narrow = ChannelsInJoins(heights, landFrom, channels,
+	                                    [&finder](size_t id) { return finder.CornersOf(static_cast<uint32_t>(id)); });
+	if (std::ranges::none_of(narrow, [](uint8_t value) { return value != 0; }))
+	{
+		return change;
+	}
+	std::vector<uint8_t> kept(heights.values.size(), 0);
+	for (size_t id = 0; id < channels.size(); ++id)
+	{
+		for (const auto corner : channels[id])
 		{
-			heights.values[i] = k_ShoreSteps.front();
-			++change.dried;
+			kept[corner] = narrow[id] == 0 ? 1 : kept[corner];
+		}
+	}
+	// The first height of a corner is the height before all the channels
+	for (const auto& [corner, height] : std::views::reverse(before))
+	{
+		if (kept[corner] == 0)
+		{
+			heights.values[corner] = height;
+		}
+	}
+	for (uint32_t id = 1; id < narrow.size(); ++id)
+	{
+		if (narrow[id] != 0)
+		{
+			change.opened -= channels[id].size();
+			dry(id);
 		}
 	}
 	return change;
@@ -3527,11 +3713,25 @@ Grid<uint8_t> terrain::ClosedWaterToDry(const Grid<float>& heights, std::span<co
 	const auto bodies = FindWaterBodies(heights, mask, landFrom);
 	PassFinder finder(heights, bodies);
 	std::vector<uint8_t> dries(bodies.atEdge.size(), 0);
+	std::vector<std::vector<size_t>> channels(bodies.atEdge.size());
 	for (uint32_t id = 1; id < bodies.atEdge.size(); ++id)
 	{
-		dries[id] =
-		    bodies.atEdge[id] == 0 && bodies.inMask[id] != 0 && finder.Find(id, landFrom).height > k_ShoreSteps.back() ? 1 : 0;
+		if (bodies.atEdge[id] != 0 || bodies.inMask[id] == 0)
+		{
+			continue;
+		}
+		auto pass = finder.Find(id, landFrom);
+		dries[id] = pass.height > k_ShoreSteps.back() ? 1 : 0;
+		if (dries[id] == 0)
+		{
+			channels[id] = std::move(pass.land);
+		}
 	}
+	// A channel that makes a join too narrow does not open, as in OpenOrDryClosedWater
+	const auto narrow = ChannelsInJoins(heights, landFrom, channels,
+	                                    [&finder](size_t id) { return finder.CornersOf(static_cast<uint32_t>(id)); });
+	std::ranges::transform(dries, narrow, dries.begin(),
+	                       [](uint8_t high, uint8_t inJoin) { return static_cast<uint8_t>(high | inJoin); });
 	Grid<uint8_t> dry(heights.side, 0);
 	std::ranges::transform(bodies.body, dry.values.begin(), [&dries](uint32_t id) { return dries[id]; });
 	return dry;

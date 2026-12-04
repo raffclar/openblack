@@ -429,10 +429,21 @@ std::optional<std::vector<Point>> SearchByTheRule(const Ground& ground, const Co
 	return way;
 }
 
+/// The height of each corner of the ground in metres
+Grid<float> MetresOf(const Ground& ground)
+{
+	Grid<float> metres(ground.heights.side, 0.0f);
+	for (size_t i = 0; i < metres.values.size(); ++i)
+	{
+		metres.values[i] = ground.curve.MetresOf(ground.heights.values[i]);
+	}
+	return metres;
+}
+
 /// The parts of the land that the ways can join. Each corner out of the water gets the number of its part, from 1. Two
 /// corners have the same number when a way can go from one to the other with no step into the water or up a cliff. The
-/// corners in the water get 0.
-Grid<uint32_t> PartsOf(const Ground& ground, const Costs& costs, const Settings& settings)
+/// corners in the water get 0. The parts need only the heights in metres, not the other costs of the ways.
+Grid<uint32_t> PartsOf(const Ground& ground, const Grid<float>& metres, const Settings& settings)
 {
 	const auto& grid = ground.heights;
 	Grid<uint32_t> parts(grid.side, 0);
@@ -467,7 +478,7 @@ Grid<uint32_t> PartsOf(const Ground& ground, const Costs& costs, const Settings&
 					continue;
 				}
 				const float run = k_NeighbourDistances[n] * k_MetresPerCorner;
-				if (std::abs(costs.metres.values[there] - costs.metres.values[here]) / run > settings.steepest)
+				if (std::abs(metres.values[there] - metres.values[here]) / run > settings.steepest)
 				{
 					continue;
 				}
@@ -567,17 +578,12 @@ std::vector<Link> paths::ChainLinks(std::span<const Place> places)
 
 Grid<WalkCell> paths::WalkMap(const Ground& ground, const Settings& settings)
 {
-	Grid<float> metres(ground.heights.side, 0.0f);
-	for (size_t i = 0; i < metres.values.size(); ++i)
-	{
-		metres.values[i] = ground.curve.MetresOf(ground.heights.values[i]);
-	}
-	return WalkMapOf(ground, metres, settings, WalkReach::Main);
+	return WalkMapOf(ground, MetresOf(ground), settings, WalkReach::Main);
 }
 
 Grid<uint32_t> paths::Parts(const Ground& ground, const Settings& settings)
 {
-	return PartsOf(ground, CostsOf(ground, 0, settings), settings);
+	return PartsOf(ground, MetresOf(ground), settings);
 }
 
 Grid<uint32_t> paths::WalkParts(const Ground& ground, const Settings& settings)
@@ -1363,7 +1369,7 @@ std::vector<Path> paths::Lay(const Ground& ground, std::span<const Place> places
 	const auto othersOnPart = [&](const Link& link) {
 		if (!parts.has_value())
 		{
-			parts = PartsOf(ground, costs, settings);
+			parts = PartsOf(ground, costs.metres, settings);
 		}
 		const auto& end = places[link.to];
 		const auto part = PartAt(*parts, end);

@@ -583,6 +583,28 @@ TEST(LandgenPaths, TheWalkPartsDivideTheLandAtTheCellsThatAreTooSteepAndAtTheWat
 	EXPECT_NE(walkParts.At(11, 41), 0U);
 }
 
+TEST(LandgenPaths, ThePartsComeOnlyFromTheHeightsAndTheWater)
+{
+	FlatLand land;
+	// A wall that is too steep for a way, a lake and a river
+	for (int z = 0; z < k_Side; ++z)
+	{
+		land.heights.At(30, z) = 50.0f + static_cast<float>(z % 3);
+		land.rivers.At(45, z) = 1;
+	}
+	land.water.At(10, 40) = 1;
+	const auto parts = Parts(land.GroundOf(), Straight());
+	EXPECT_NE(parts.At(10, 10), parts.At(50, 10));
+	EXPECT_EQ(parts.At(10, 40), 0U);
+	// The costs of the ways (the wander, the weights of the slopes and the rivers) do not change the parts
+	auto costly = Straight();
+	costly.wander = 5.0f;
+	costly.slopeWeight = 90.0f;
+	costly.sideWeight = 12.0f;
+	costly.riverCost = 400.0f;
+	EXPECT_EQ(Parts(land.GroundOf(), costly).values, parts.values);
+}
+
 namespace
 {
 /// Lifts the square of corners from `low` to `high` on each axis to 60 altitude units. The cells round the square are
