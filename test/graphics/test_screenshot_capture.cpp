@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -143,6 +144,30 @@ TEST(ScreenshotCapture, PixelsAreWrittenWhole)
 
 	const auto shortOf = folder / "short.png";
 	EXPECT_NE(WriteScreenshotPng(shortOf, k_Width, k_Height + 1, k_Width * 4, pixels, false), "");
+	EXPECT_FALSE(std::filesystem::exists(shortOf));
+	std::filesystem::remove_all(folder, error);
+}
+
+// Rows with padding after them, as Direct3D 12 gives them for a window whose rows are not a multiple of 256 bytes: the
+// last row has no padding, and the picture is written
+TEST(ScreenshotCapture, LastRowNeedsNoPadding)
+{
+	const auto folder = openblack::test::UniqueTempPath("screenshot_capture_pitch");
+	std::error_code error;
+	std::filesystem::remove_all(folder, error);
+	std::filesystem::create_directories(folder);
+	constexpr uint32_t k_Width = 3;
+	constexpr uint32_t k_Height = 2;
+	constexpr uint32_t k_Pitch = 16;
+	const std::vector<uint8_t> pixels(k_Pitch * (k_Height - 1) + k_Width * 4, 0x40);
+
+	const auto path = folder / "padded.png";
+	EXPECT_EQ(WriteScreenshotPng(path, k_Width, k_Height, k_Pitch, pixels, false), "");
+	EXPECT_TRUE(std::filesystem::exists(path));
+
+	const auto shortOf = folder / "short.png";
+	const std::span<const uint8_t> lessThanLastRow(pixels.data(), pixels.size() - 1);
+	EXPECT_NE(WriteScreenshotPng(shortOf, k_Width, k_Height, k_Pitch, lessThanLastRow, false), "");
 	EXPECT_FALSE(std::filesystem::exists(shortOf));
 	std::filesystem::remove_all(folder, error);
 }

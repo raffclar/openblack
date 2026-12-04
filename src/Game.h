@@ -25,6 +25,7 @@
 
 #include <ComputerSettings.h>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <spdlog/common.h>
 
@@ -251,6 +252,9 @@ struct Arguments
 	std::optional<uint32_t> deviceRestoreFrame;
 	/// For tests: the frame at which the renderer loses the graphics device, finds the loss and makes the device again
 	std::optional<uint32_t> deviceLossFrame;
+	/// For tests: the frame after which the window gets a new size, and that size, so that two runs change the size at
+	/// the same frame
+	std::optional<std::pair</* frame number */ uint32_t, /* size */ glm::ivec2>> resizeWindow;
 	/// For developers: what the check does when turn code uses the graphics, the renderer or the audio directly (see
 	/// MainThreadQueue). Off by default.
 	TurnApiCheck turnApiCheck {};
@@ -1030,6 +1034,8 @@ private:
 	std::optional<uint32_t> _deviceRestoreFrame;
 	/// For tests: the frame at which the renderer loses the graphics device
 	std::optional<uint32_t> _deviceLossFrame;
+	/// For tests: the frame after which the window gets a new size, and that size
+	std::optional<std::pair<uint32_t, glm::ivec2>> _resizeWindow;
 	/// What the check of the turn's calls does
 	TurnApiCheck _turnApiCheck {};
 	/// Counts the reads of the registries that the draw makes (see ecs::DrawReadWatch)

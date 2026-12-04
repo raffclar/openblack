@@ -330,6 +330,7 @@ Game::Game(Arguments&& args) noexcept
     , _screenshotSeries(args.screenshotSeries)
     , _deviceRestoreFrame(args.deviceRestoreFrame)
     , _deviceLossFrame(args.deviceLossFrame)
+    , _resizeWindow(args.resizeWindow)
     , _turnApiCheck(args.turnApiCheck)
     , _drawReadWatch(args.drawReadCheck)
     , _turnBesideDraw(args.turnBesideDraw)
@@ -1447,6 +1448,11 @@ bool Game::RunFrame() noexcept
 			if (_deviceLossFrame == _frameCount)
 			{
 				Locator::rendererInterface::value().RequestDeviceRestore(graphics::device_restore::Request::Lose);
+			}
+			// The next frame finds the new size of the window and follows it, as when the player changes the size
+			if (_resizeWindow.has_value() && _resizeWindow->first == _frameCount && Locator::windowing::has_value())
+			{
+				Locator::windowing::value().SetSize(_resizeWindow->second);
 			}
 			// The pictures of a challenge, of the creature's page and of a saved game are of the frame that the game draws
 			// next, without the debug windows. The renderer draws that frame aside and shows it in the window, so the debug
