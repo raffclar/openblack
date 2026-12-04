@@ -1052,6 +1052,9 @@ int main(int argc, char* argv[]) noexcept
 #endif
 	// Other programs must not stop the game thread for long, because then a frame goes past its time
 	const openblack::thread_priority::Scope gameThreadPriority(openblack::thread_priority::k_GameThreadLevel);
+	// When all processors are busy, the game threads must run before the threads of other programs
+	const openblack::thread_priority::ProcessScope gameProcessPriority(openblack::thread_priority::ProcessLevel(
+	    openblack::thread_priority::CurrentSystem(), openblack::thread_priority::Program::DesktopGame));
 	const bool crashDialogs = openblack::crash_handler::WantsCrashDialogs(std::span(argv, static_cast<size_t>(argc)));
 	if (!crashDialogs)
 	{
