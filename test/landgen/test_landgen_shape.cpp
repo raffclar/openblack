@@ -1360,6 +1360,53 @@ TEST(LandgenTerrain, WidenNecksMakesANeckBetweenTwoPiecesOfWideLandAsWideAsTheNa
 	EXPECT_EQ(terrain::WidenNecks(noNeck), size_t {0});
 }
 
+TEST(LandgenTerrain, WidenJoinsMakesAShortJoinOfTwoWidePartsAsWideAsTheJoinsOfTheStory)
+{
+	// Two corners of water face each other across the land. The land between the two parts is low, so that the new
+	// land shows the height of the join.
+	constexpr int k_Side = 50;
+	constexpr float k_Join = 7.0f;
+	constexpr float k_High = 100.0f;
+	const auto landOf = [&](int gap) {
+		const int near = (k_Side - gap) / 2;
+		const int far = near + gap;
+		return MakeGrid(k_Side, [&](int x, int z) {
+			if ((x <= near && z <= near) || (x >= far && z >= far))
+			{
+				return 0.0f;
+			}
+			const bool between = (x > near && x < far) || (z > near && z < far);
+			return between ? k_Join : k_High;
+		});
+	};
+	// The corners of the water are 5 corners apart along the two axes, so the narrowest place is 3.54 corners from
+	// the water. The land on the two sides of it is one piece of wide land, so it is not a neck.
+	auto heights = landOf(5);
+	const auto before = heights;
+	EXPECT_EQ(terrain::WidenNecks(heights), size_t {0});
+	EXPECT_GT(terrain::WidenJoins(heights), size_t {0});
+	// No join is too narrow after the change
+	auto again = heights;
+	EXPECT_EQ(terrain::WidenJoins(again), size_t {0});
+	for (size_t i = 0; i < heights.values.size(); ++i)
+	{
+		const float was = before.values[i];
+		const float now = heights.values[i];
+		// Only water becomes land, at the height of the land of the join
+		if (was > terrain::k_SeaLevel)
+		{
+			EXPECT_EQ(now, was) << i;
+		}
+		else if (now != was)
+		{
+			EXPECT_TRUE(now == k_Join || now == k_High) << i << " " << now;
+		}
+	}
+	// A join that is 4 corners or more from the water does not change
+	auto wide = landOf(7);
+	EXPECT_EQ(terrain::WidenJoins(wide), size_t {0});
+}
+
 TEST(LandgenTerrain, TheCoastCanRiseWhenLandOutOfTheStepRingsIsWithin50Metres)
 {
 	// The sea is under x = 10, and a spur of land one corner wide goes into the sea along z = 20

@@ -404,6 +404,7 @@ LandShape MakeShape(ShapeCache& cache, int side, uint64_t seed, const Settings& 
 	// The erosion and the lakes at the sea level leave narrow necks of land between wide parts. The lands of the story
 	// have no such neck.
 	static_cast<void>(terrain::WidenNecks(heights));
+	static_cast<void>(terrain::WidenJoins(heights));
 	return shape;
 }
 
@@ -529,6 +530,7 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 			    terrain::DigPonds(shape.heights, seed, target, settings.base.smallestPiece, keep.values, settings.ponds);
 			// A pond near the water can leave a neck of land between the pond and the sea
 			static_cast<void>(terrain::WidenNecks(shape.heights));
+			static_cast<void>(terrain::WidenJoins(shape.heights));
 			const float slid = coastAfterSlide(shape).kmPerKm2;
 			if (dug.kmPerKm2 < target || std::fabs(slid - wanted) <= wanted * settings.base.coastTolerance)
 			{
@@ -1204,13 +1206,14 @@ enum class TownRule : uint8_t
 
 /// The sets of rules that the town of a player tries in turn: all the rules first, then fewer. The town always stays on
 /// dry land on the part of the land of the other towns when such a place is round the start. The sets with the room for
-/// the buildings and the fields come first, so that the town is complete when the ground has the room. The last set has
-/// no rule, so that the town can always take its first direction.
+/// the buildings and the fields come first, so that the town is complete when the ground has the room. Of the sets with
+/// the room, the sets with the height come first: the towns of the story have both the room and the height. The last
+/// set has no rule, so that the town can always take its first direction.
 constexpr std::array k_TownRuleSets {
     RulesOf({TownRule::Dry, TownRule::Joined, TownRule::OffStreams, TownRule::Smooth, TownRule::Level, TownRule::Room}),
+    RulesOf({TownRule::Dry, TownRule::Joined, TownRule::Level, TownRule::Room}),
     RulesOf({TownRule::Dry, TownRule::Joined, TownRule::OffStreams, TownRule::Smooth, TownRule::Room}),
     RulesOf({TownRule::Dry, TownRule::Joined, TownRule::Smooth, TownRule::Room}),
-    RulesOf({TownRule::Dry, TownRule::Joined, TownRule::Level, TownRule::Room}),
     RulesOf({TownRule::Dry, TownRule::Joined, TownRule::Room}),
     RulesOf({TownRule::Dry, TownRule::Joined, TownRule::OffStreams, TownRule::Smooth, TownRule::Level}),
     RulesOf({TownRule::Dry, TownRule::Joined, TownRule::OffStreams, TownRule::Smooth}),
@@ -1224,6 +1227,12 @@ constexpr std::array k_TownRuleSets {
 /// The index in k_TownRuleSets of the set of rules for dry ground on the largest part of the land
 constexpr size_t k_DryJoinedRules = 9;
 static_assert(k_TownRuleSets.at(k_DryJoinedRules) == RulesOf({TownRule::Dry, TownRule::Joined}));
+/// The index in k_TownRuleSets of the last set of rules with the room and the height for the town. The sets before it
+/// also need the room and the height.
+constexpr size_t k_DryJoinedLevelRoomRules = 1;
+static_assert(k_TownRuleSets.at(k_DryJoinedLevelRoomRules) ==
+              RulesOf({TownRule::Dry, TownRule::Joined, TownRule::Level, TownRule::Room}));
+static_assert((k_TownRuleSets.at(k_DryJoinedLevelRoomRules + 1) & static_cast<uint8_t>(TownRule::Level)) == 0);
 /// The index in k_TownRuleSets of the last set of rules with the room for the town: dry ground with the room on the
 /// largest part of the land. The sets before it also need the room, and the sets after it do not.
 constexpr size_t k_DryJoinedRoomRules = 4;
@@ -1490,7 +1499,8 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	// the town that the search of the starts chose, or else the town in the first direction from the seed. The search
 	// keeps the expected towns apart. Thus the town of a player can always take its expected place. When the search
 	// chose the towns, the town first takes the place that the search chose, if that place passed the test of the ground
-	// in the search and is still dry ground with the room on the largest part of the land. Otherwise the town tries the
+	// in the search and is still dry ground with the room and the height on the largest part of the land. When that place
+	// has the room but not the height, it comes after the sets with the room and the height. Otherwise the town tries the
 	// sets of rules in turn, and that place comes after the sets with the room. It takes a place other than the expected
 	// place only when the town is then far from the towns before it, and far from the expected towns of the later players.
 	// The Dry rule measures the distance to the water as the measure of the lands of the story does. That measure also
@@ -1541,10 +1551,13 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 		}
 		if (townsChosen)
 		{
-			// The place that the search chose comes first when it has the room for the town. Else it comes after the sets
-			// with the room, so that the town takes another place with the room when the start has one.
+			// The place that the search chose comes first when it has the room and the height for the town. When it has
+			// only the room, it comes after the sets with the room and the height, so that the town takes another place
+			// with the room and the height when the start has one. Else it comes after the sets with the room, so that the
+			// town takes another place with the room when the start has one.
 			Grid<uint8_t> chosen(side, 0);
 			Grid<uint8_t> chosenWithRoom(side, 0);
+			Grid<uint8_t> chosenWithLevel(side, 0);
 			const auto x = static_cast<int>(std::lround(expected.x));
 			const auto z = static_cast<int>(std::lround(expected.z));
 			if ((fittingTowns & (1u << player)) != 0 && chosen.Contains(x, z) &&
@@ -1552,6 +1565,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 			{
 				chosen.At(x, z) = 1;
 				chosenWithRoom.At(x, z) = townGrounds[player][k_DryJoinedRoomRules].At(x, z);
+				chosenWithLevel.At(x, z) = townGrounds[player][k_DryJoinedLevelRoomRules].At(x, z);
 			}
 			// When no set of rules with a rule has a place, the town takes the place that the search chose, also when that
 			// place did not pass the test of the ground. The join test of the search joined the town at that place. Without
@@ -1565,7 +1579,9 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 			auto& grounds = townGrounds[player];
 			grounds.insert(grounds.end() - 1, std::move(searched));
 			grounds.insert(grounds.begin() + static_cast<std::ptrdiff_t>(k_DryJoinedRoomRules + 1), std::move(chosen));
-			grounds.insert(grounds.begin(), std::move(chosenWithRoom));
+			grounds.insert(grounds.begin() + static_cast<std::ptrdiff_t>(k_DryJoinedLevelRoomRules + 1),
+			               std::move(chosenWithRoom));
+			grounds.insert(grounds.begin(), std::move(chosenWithLevel));
 		}
 		firstTowns.push_back(settlement::TownOfStart(starts[player].x, starts[player].z, playerSeeds[player],
 		                                             settings.settlement, townGrounds[player]));

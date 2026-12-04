@@ -725,6 +725,20 @@ constexpr int k_RiseReach = 5;
 /// water is each corner at the sea level or lower. Returns the count of the corners that became land.
 size_t WidenNecks(Grid<float>& heights);
 
+/// On the lands of the story, where two parts of the land both reach k_JoinPartReach corners from the water, the
+/// narrowest place of the land between them is k_JoinWidth corners or more from the nearest water
+constexpr int k_JoinPartReach = 5;
+constexpr int k_JoinWidth = 4;
+
+/// Makes each short join of two parts of the land as wide as the joins of the lands of the story. The land comes in
+/// from the corners farthest from the water, by the exact distance to the water. Where two parts that both reach
+/// k_JoinPartReach corners meet nearer than k_JoinWidth corners to the water, a line goes from the corner where they
+/// meet to the nearest corner out of the step rings in each part. The water in the step rings round each corner of the
+/// line becomes land at the height of that corner. These joins are not necks (see WidenNecks), because the wide land on
+/// the two sides is one piece. A corner of dry (when it is not empty) is land. Returns the count of the corners that
+/// became land.
+size_t WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry = {});
+
 /// Lowers the land in the first k_StepRings rings round the water to the shore steps, as on the lands of the story. The
 /// water is each corner lower than landFrom. A stage after the shore shelf can move the coast, for example a channel
 /// through a bar of the shore, and then leave high ground in these rings. Returns the count of corners that went down.
