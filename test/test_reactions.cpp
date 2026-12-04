@@ -715,6 +715,24 @@ TEST_F(Reactions, VillagersInReachTakeUpANiceMiracleAndBelieveOnce)
 	EXPECT_FLOAT_EQ(town.pending.at(static_cast<size_t>(PlayerNames::PLAYER_ONE)), 0.0f);
 }
 
+// The share of the town counts the people of the town at the time of the impression. The statistics of the town that
+// its turn counts are not there yet during the land script, as when a new creature spreads its reaction at once.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(Reactions, TheTownShareCountsItsPeopleBeforeTheTownTurnCountsThem)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.AssignOrReplace<TownStats>(_town, TownStats {});
+	_reactions.Create(Miracle());
+	const auto* impression = registry.TryGet<const TownImpression>(_town);
+	ASSERT_NE(impression, nullptr);
+	// Two villagers are in reach. Each impression is a share of the three people of the town, not of no people.
+	const float belief = impression->belief.pending.at(static_cast<size_t>(PlayerNames::PLAYER_ONE));
+	const float share = (30.0f + 0.001f) / (3.0f + 0.001f);
+	EXPECT_GT(belief, 2.0f * share);
+	EXPECT_LT(belief, 4.0f * share);
+	EXPECT_FLOAT_EQ(ecs::systems::villager_reactions::TownShare(_town), share);
+}
+
 // A hand that holds the thing stops the spread of its reactions whose kind a hand ends. The reaction stays. It spreads
 // again when the hand lets go of the thing.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
