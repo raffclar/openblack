@@ -507,5 +507,37 @@ class LandgenHashLines(unittest.TestCase):
             self.assertFalse(net_check.landgen_hash_lines(empty, [good])["same"])
 
 
+@unittest.skipIf(net_check is None, "net_check needs the cryptography package")
+class WindowSizeChanges(unittest.TestCase):
+    def write_log(self, folder, lines):
+        log = os.path.join(folder, "client.log")
+        with open(log, "w", encoding="utf-8") as file:
+            file.write("".join(line + "\n" for line in lines))
+        return log
+
+    def test_a_log_with_no_change_of_the_window_gives_no_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = self.write_log(folder, ["[game] [info] net: Network game: 100 turns compared with the server"])
+            self.assertEqual(net_check.window_size_changes(log), [])
+
+    def test_each_change_of_the_window_gives_one_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = self.write_log(folder, [
+                "[game] [info] [GameView.cpp:327] The game draws at the new window size 2076x1143",
+                "[game] [info] net: Network game: 400 turns compared with the server, 400 the same",
+                "[game] [info] [GameView.cpp:327] The game draws at the new window size 216x1355",
+            ])
+            changes = net_check.window_size_changes(log)
+            self.assertEqual(len(changes), 2)
+            self.assertTrue(changes[1].endswith("216x1355"))
+
+    def test_a_missing_log_gives_no_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(net_check.window_size_changes(os.path.join(folder, "client.log")), [])
+
+    def test_the_exit_code_of_an_input_that_is_not_judged_is_not_a_pass_or_a_fault(self):
+        self.assertNotIn(net_check.EXIT_INPUT_NOT_JUDGED, (0, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

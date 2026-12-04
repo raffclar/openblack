@@ -155,6 +155,11 @@ its output folder and refuses an output folder with such a name.
 
 Every program starts with no console window of its own, the clients with --background. The script stops only the
 processes that it started, by their own process ids.
+
+A client plays its input at points of its window. When the window of a client changes size while the client runs (a
+person or another program on the desk), the hand goes to other points and can miss the deeds of the input. The missing
+deeds of that slot are then not judged: the run gives exit 3 when all else is the same, and net_check.json names the
+window changes of each client ("window_changed").
 """
 
 import argparse
@@ -872,6 +877,20 @@ def parted_parts(first, other, turn):
     ours, theirs = synced(first), synced(other)
     names = set(ours.get("parts", {})) | set(theirs.get("parts", {}))
     return sorted(name for name in names if ours.get("parts", {}).get(name) != theirs.get("parts", {}).get(name))
+
+
+# A client writes this line each time that its window changes size after the window opened
+WINDOW_SIZE_CHANGE = "The game draws at the new window size"
+
+# The exit code of a run in which all is the same, but the hand of a slot missed deeds of its input after the window of
+# its client changed size
+EXIT_INPUT_NOT_JUDGED = 3
+
+
+def window_size_changes(log):
+    """The lines of a client log that show a change of the size of its window. Each change moves the points of the
+    input against the land."""
+    return lines_with(log, [WINDOW_SIZE_CHANGE])
 
 
 def lines_with(log, words):
@@ -5550,12 +5569,23 @@ def main():
                 print(f"the web client did not get god slot {options.clients}: {joins[:2]}")
                 all_same = False
     summary["missing_deeds"] = {}
+    summary["window_changed"] = {}
+    input_not_judged = False
     for index, client_dir in enumerate(client_dirs):
+        changes = window_size_changes(os.path.join(client_dir, "client.log"))
+        if changes:
+            summary["window_changed"][str(index)] = changes[:20]
         missing = sim_report.missing_deeds(server_deeds.get(index, {}), sim_report.expected_deeds(client_inputs[index]))
         if missing:
             summary["missing_deeds"][str(index)] = missing
             print(f"the hand of slot {index} did not do what its input expects: {missing}")
-            all_same = False
+            if changes:
+                # The input played at other points of the land: the missing deeds are not a fault of the game
+                print(f"the window of client {index + 1} changed size {len(changes)} times while it ran (first: "
+                      f"{changes[0][-60:]}): the input of slot {index} is not judged")
+                input_not_judged = True
+            else:
+                all_same = False
         # Only the deeds up to the last turn that the server and the client both reported are compared: a deed on the
         # last turn of one of them is not a difference
         last_common = summary["clients"][index].get("last_compared")
@@ -5803,10 +5833,13 @@ def main():
                     print(f"client {client} sent commands in the silence: {seen}")
                     all_same = False
     summary["same"] = all_same
+    summary["input_not_judged"] = input_not_judged
     with open(os.path.join(out, "net_check.json"), "w", encoding="utf-8") as file:
         json.dump(summary, file, indent=2)
     print(json.dumps(summary, indent=2))
-    return 0 if all_same else 1
+    if not all_same:
+        return 1
+    return EXIT_INPUT_NOT_JUDGED if input_not_judged else 0
 
 
 def try_wrong_build_join(options, game_exe, url, signer, certs, server_log, processes, folder):
