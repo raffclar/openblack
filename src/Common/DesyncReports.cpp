@@ -122,7 +122,7 @@ void DesyncReportRule::Resolve(uint8_t source, std::span<const std::string> part
 	}
 	_counts.emplace_back(key, 1);
 	std::vector<std::string> names;
-	for (const auto& part : parts | std::views::take(k_MostDesyncPartsInEvent))
+	for (const auto& part : parts.first(std::min(parts.size(), k_MostDesyncPartsInEvent)))
 	{
 		names.push_back(CleanPartName(part));
 	}

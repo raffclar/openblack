@@ -461,7 +461,7 @@ void SaveGameSystem::ImportVanillaStatics(const gamesave::VanillaWorld& world, V
 		{
 			if (registry.Valid(thing))
 			{
-				const auto at = ecs::thing_map_place::Of(registry, thing);
+				[[maybe_unused]] const auto at = ecs::thing_map_place::Of(registry, thing);
 				SPDLOG_LOGGER_DEBUG(ImportLog(), "The thing {} of kind {} and row {} of the land at {}, {} is not in the file",
 				                    entt::to_integral(thing), static_cast<int>(key.first), key.second, at.x, at.z);
 				ecs::world_objects::Remove(thing);
