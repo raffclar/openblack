@@ -49,4 +49,67 @@ private:
 	bool _changed {false};
 };
 
+/// The system that the program runs on
+enum class System : uint8_t
+{
+	Windows,
+	Linux,
+	MacOS,
+	Web,
+};
+
+/// The program that the process runs
+enum class Program : uint8_t
+{
+	/// The desktop game that a player plays
+	DesktopGame,
+	/// The dedicated server of the multiplayer games
+	DedicatedServer,
+	/// A unit test or a tool
+	Other,
+};
+
+/// The system that this build is for
+[[nodiscard]] constexpr System CurrentSystem() noexcept
+{
+#if defined(__EMSCRIPTEN__)
+	return System::Web;
+#elif defined(_WIN32)
+	return System::Windows;
+#elif defined(__APPLE__)
+	return System::MacOS;
+#else
+	return System::Linux;
+#endif
+}
+
+/// The priority class of the process. Only the desktop game on Windows uses the class one small step above normal.
+/// When all processors are busy, this class keeps the game threads before the threads of other programs. The game
+/// thread waits for its frames, thus the game does not take all of the processors. The other systems need extra
+/// rights for a raise. The server and the tools must not take processor time from the game.
+[[nodiscard]] constexpr Level ProcessLevel(System system, Program program) noexcept
+{
+	return system == System::Windows && program == Program::DesktopGame ? Level::AboveNormal : Level::Normal;
+}
+
+/// Gives the process a different priority class, and gives the process its previous class when the scope ends. Only
+/// Windows changes the class. On the other systems, and in a web browser, the scope does nothing.
+class ProcessScope
+{
+public:
+	explicit ProcessScope(Level level) noexcept;
+	~ProcessScope();
+	ProcessScope(const ProcessScope&) = delete;
+	ProcessScope& operator=(const ProcessScope&) = delete;
+	ProcessScope(ProcessScope&&) = delete;
+	ProcessScope& operator=(ProcessScope&&) = delete;
+
+	/// Whether the scope changed the priority class of the process
+	[[nodiscard]] bool Changed() const noexcept { return _changed; }
+
+private:
+	uint32_t _previous {0};
+	bool _changed {false};
+};
+
 } // namespace openblack::thread_priority
