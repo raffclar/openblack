@@ -40,6 +40,7 @@
 #include "ECS/Systems/DanceSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/TownCensus.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "ObjectMeasures.h"
@@ -135,9 +136,10 @@ bool Summon([[maybe_unused]] entt::entity creature, CreatureDance& record, std::
 	std::vector<uint32_t> free;
 	free.reserve(order.size());
 	std::ranges::transform(order, std::back_inserter(free), [](entt::entity entity) { return entt::to_integral(entity); });
-	const auto* stats = registry.TryGet<const TownStats>(town);
+	// The adults of the town now, as the game counts each villager that joins or leaves the town
+	const auto adults = ecs::town_census::CountOf(registry, town).adults;
 	const auto dance = DanceOf(record);
-	const auto joined = creature_dance::Summon(free, fewest, stats != nullptr ? stats->adults : 0, [dance](uint32_t id) {
+	const auto joined = creature_dance::Summon(free, fewest, adults, [dance](uint32_t id) {
 		return dance != entt::null &&
 		       ecs::villager_creature_dance::StartWorshippingCreature(static_cast<entt::entity>(id), dance);
 	});

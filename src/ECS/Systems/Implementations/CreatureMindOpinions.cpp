@@ -171,6 +171,7 @@
 #include "ECS/TempleConstruction.h"
 #include "ECS/TempleHeartOf.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownDesire.h"
 #include "ECS/WallHugRules.h"
 #include "ECS/WorldObjects.h"
@@ -453,8 +454,8 @@ void SetKindAttributes(const ecs::Registry& registry, entt::entity entity, const
 		const auto* wants = registry.TryGet<const TownDesire>(entity);
 		belief.Set(Attribute::TownNeedsMost,
 		           town_compassion::NeedsMost(wants != nullptr ? ecs::town_desire::GetMostDesired(*wants) : -1));
-		const auto* stats = registry.TryGet<const TownStats>(entity);
-		belief.Set(Attribute::TownSize, town_compassion::TownSize(stats != nullptr ? stats->adults + stats->children : 0));
+		// The size of the town is its adults and children now, as the game counts each villager that joins or leaves it
+		belief.Set(Attribute::TownSize, town_compassion::TownSize(ecs::town_census::CountOf(registry, entity).people));
 		const auto* tribe = registry.TryGet<const Tribe>(entity);
 		// No tribe counts as the last
 		belief.Set(Attribute::Tribe,

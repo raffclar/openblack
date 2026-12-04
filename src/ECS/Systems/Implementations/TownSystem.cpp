@@ -940,11 +940,10 @@ void TownSystem::ProcessTurn()
 
 namespace
 {
-/// The adults and children that the town counted for its desires this turn
+/// The adults and children of the town now. The game counts each villager that joins or leaves the town.
 uint32_t CountedPeopleOf(const ecs::Registry& registry, entt::entity town)
 {
-	const auto* stats = registry.TryGet<const TownStats>(town);
-	return stats != nullptr ? stats->adults + stats->children : 0;
+	return registry.Valid(town) ? ecs::town_census::CountOf(registry, town).people : 0;
 }
 
 /// The town's wants that stay over their levels move its player's alignment, by the share of all the players' people
@@ -1301,10 +1300,7 @@ void TownSystem::ClaimTown(entt::entity town, PlayerNames player)
 		Locator::wonderSystem::value().TownJoinsPlayer(town);
 	}
 	// Its people count as converted to the player
-	if (const auto* stats = registry.TryGet<const TownStats>(town))
-	{
-		player_statistics::CountConverted(registry, player, stats->adults + stats->children);
-	}
+	player_statistics::CountConverted(registry, player, CountedPeopleOf(registry, town));
 	// The miracles it offers go from its old player to its new one
 	if (Locator::spellIconSystem::has_value())
 	{
