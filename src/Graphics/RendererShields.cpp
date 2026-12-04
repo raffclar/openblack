@@ -49,10 +49,10 @@ void Renderer::DrawShieldDomes(const DrawSceneDesc& desc) const
 	// A warm-up draws a dome at no size, as the first dome draws
 	if (_warmingUp)
 	{
-		domes = {{.mesh = resources::HashIdentifier(ecs::components::ShieldDome::k_MeshId),
-		          .position = glm::vec3(0.0f),
-		          .angle = 0.0f,
-		          .scale = 0.0f}};
+		domes.assign(1, {.mesh = resources::HashIdentifier(ecs::components::ShieldDome::k_MeshId),
+		                 .position = glm::vec3(0.0f),
+		                 .angle = 0.0f,
+		                 .scale = 0.0f});
 	}
 	if (domes.empty())
 	{
