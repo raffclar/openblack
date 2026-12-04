@@ -114,6 +114,11 @@ vcpkg_download_distfile(
 #   Such a browser links one program at a time, and each read of a result waits for all the earlier links. Before,
 #   the start of the renderer waited about 5 s for the links of all the programs. A program that no frame uses
 #   is never linked. The pictures do not change.
+# - gl-link-ahead: bgfx::linkProgramsAhead(max, wait) makes the next frame link, after its draws, up to max programs
+#   that no frame used yet. With wait, the frame also reads the results of all the links that it started before.
+#   bgfx::getProgramsNotLinked() gives the number of programs that wait for their first use. The game links them
+#   behind the loading screen, thus the first draw of a program during play does not wait for a link of about 75 ms.
+#   The other renderers have no such programs and do nothing.
 # Changes to the Vulkan renderer:
 # - vulkan-one-pipeline-cache: the renderer reads the application's kept pipeline cache one time, when it starts, and
 #   makes all pipelines in that one cache. It gives the cache back one time, when it stops. Before, each new pipeline
@@ -193,6 +198,7 @@ vcpkg_extract_source_archive(
     webgpu-pipeline-layouts-safe-release.patch
     webgpu-shader-key-second-hash.patch
     gl-link-at-first-use.patch
+    gl-link-ahead.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx

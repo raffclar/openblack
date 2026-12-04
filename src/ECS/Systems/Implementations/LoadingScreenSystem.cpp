@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -73,6 +74,10 @@ constexpr auto k_LongestFrameWait = std::chrono::seconds(25);
 /// The colour the screen is cleared to between the game's own frames, and the sky's while the game runs
 constexpr uint32_t k_StartupClearColour = 0x000000ff;
 constexpr uint32_t k_GameClearColour = 0x274659ff;
+// The number of programs that each loading frame links before their first draw
+constexpr uint16_t k_ProgramsLinkedEachLoadingFrame = 2;
+// The number of programs that the frame after the fade of the tips screen links. The load after it takes about 0.7 s.
+constexpr uint16_t k_ProgramsLinkedAfterTipFade = 8;
 
 constexpr std::string_view k_LionheadLogo = "Data/lhlogo.raw";
 constexpr std::string_view k_LogoSky = "Data/D_SKY.l3d";
@@ -592,12 +597,23 @@ void LoadingScreenSystem::StartTipOfTheDay()
 	// The first time, the screen fades in over about a second. This stops all other work until the fade is complete.
 	_tipFadedIn = true;
 	startup::TipFadeIn fadeIn(Milliseconds());
+	std::optional<float> lastFade;
 	while (!fadeIn.Over() && !QuitRequested())
 	{
 		const float fade = fadeIn.Fade();
 		PresentStartupFrame([this, fade](glm::u16vec2 resolution) { _loadingScreen->DrawTips(resolution, fade, 0.0f); });
+		lastFade = fade;
 		fadeIn.Step(Milliseconds());
 		TakeStartupInput(_hooks);
+	}
+	// After the fade, the game loads for some time with no frame. One more frame with the same picture links some
+	// programs that no frame used yet, while the game loads. Only a browser without parallel links has such programs.
+	if (lastFade.has_value() && !QuitRequested() && Locator::rendererInterface::has_value() &&
+	    Locator::rendererInterface::value().GetProgramsNotLinked() > 0)
+	{
+		Locator::rendererInterface::value().LinkProgramsAhead(k_ProgramsLinkedAfterTipFade, false);
+		PresentStartupFrame(
+		    [this, fade = *lastFade](glm::u16vec2 resolution) { _loadingScreen->DrawTips(resolution, fade, 0.0f); });
 	}
 	// A tool asked for a picture: hold one frame at full fade, and ask the renderer for its picture
 	if (startup::TipPictureDue(_tipsScreenshot.has_value(), false, 1.0f) && !QuitRequested())
@@ -655,6 +671,12 @@ bool LoadingScreenSystem::RenderLoadingFrame(bool drawNow, const std::function<v
 	const bool shown = !Locator::windowing::value().IsMinimised();
 	if (shown)
 	{
+		// In a browser without parallel links, a link of a program takes about 80 ms. The loading screen draws again after
+		// 150 ms. Thus each loading frame links two programs that no frame used yet, while the game loads.
+		if (Locator::rendererInterface::has_value())
+		{
+			Locator::rendererInterface::value().LinkProgramsAhead(k_ProgramsLinkedEachLoadingFrame, false);
+		}
 		const float progress = clock.Progress();
 		const auto time = clock.Time();
 		PresentStartupFrame([this, look, progress, time, &drawUnder](glm::u16vec2 resolution) {

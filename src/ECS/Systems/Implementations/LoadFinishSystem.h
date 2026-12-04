@@ -34,6 +34,9 @@ private:
 	/// Starts in the background the pipelines of the land, the sky and the sea, before the other resources load. The
 	/// pipelines of the land take the longest time to make. Only renderers that make pipelines in the background do it.
 	void StartLandPipelines();
+	/// Links the programs that no frame used yet, behind the loading screen. Only a renderer that links each program
+	/// at its first draw has such programs. Then the first draw of such a program during play does not wait for a link.
+	void LinkProgramsBeforePlay();
 
 	LoadFinishHooks _hooks;
 };

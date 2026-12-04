@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <future>
+#include <limits>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -55,6 +56,9 @@ namespace
 /// The renderer does the work of a frame on its own thread while the game makes the next frame. Thus the work that a
 /// frame asks for is complete when the frame after it ends.
 constexpr uint32_t k_FramesToReleaseGpuWorkMemory = 2;
+/// A link of a program takes about 80 ms in a browser without parallel links, and a loading frame links two programs
+/// each 150 ms. After this time for each program, one frame links all the remaining programs.
+constexpr auto k_LinkTimeLimitEachProgram = std::chrono::milliseconds(150);
 
 /// A redraw point inside the loading: the loading screen system draws and shows its screen if it is due, or at once
 /// when drawNow is true. Gives true when a frame showed.
@@ -111,6 +115,7 @@ void LoadFinishSystem::FinishBehindScreen()
 	_hooks.sizeSceneToWindow();
 	PrepareFirstFrames();
 	WarmUpFirstFrame();
+	LinkProgramsBeforePlay();
 	// The renderer makes the last resources in one more loading frame, so that the first frame of the game does not
 	// make them
 	RenderLoadingFrame(true);
@@ -132,6 +137,37 @@ void LoadFinishSystem::FinishBehindScreen()
 	                   count, std::chrono::duration<double, std::milli>(loaded - start).count(),
 	                   std::chrono::duration<double, std::milli>(prepared - loaded).count(),
 	                   Locator::rendererInterface::has_value() ? Locator::rendererInterface::value().GetPipelinesMade() : 0);
+}
+
+void LoadFinishSystem::LinkProgramsBeforePlay()
+{
+	if (!Locator::rendererInterface::has_value())
+	{
+		return;
+	}
+	auto& renderer = Locator::rendererInterface::value();
+	const auto notLinked = renderer.GetProgramsNotLinked();
+	if (notLinked == 0)
+	{
+		return;
+	}
+	// The loading frames link the programs that no frame used yet, two in each frame. Thus the loading screen
+	// continues to draw. The time limit stops the loop when the screen does not draw.
+	const auto start = std::chrono::steady_clock::now();
+	const auto limit = start + notLinked * k_LinkTimeLimitEachProgram;
+	while (renderer.GetProgramsNotLinked() > 0 && !_hooks.quitRequested() && std::chrono::steady_clock::now() < limit)
+	{
+		RenderLoadingFrame();
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	// The next frame links the remaining programs and waits for all the links. Thus the first draw of such a program
+	// during play does not wait for its link.
+	renderer.LinkProgramsAhead(std::numeric_limits<uint16_t>::max(), true);
+	SPDLOG_LOGGER_INFO(spdlog::get("game"),
+	                   "Load: {} programs that no frame used yet link behind the loading screen; {} remain for the next "
+	                   "frame after {:.1f} ms",
+	                   notLinked, renderer.GetProgramsNotLinked(),
+	                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 }
 
 void LoadFinishSystem::PrepareFirstFrames()
