@@ -96,6 +96,11 @@ vcpkg_download_distfile(
 # - webgpu-shader-key-second-hash: the pipeline key identifies each shader by its 32-bit content hash, a second hash
 #   (CRC-32) of the same values and the size of its code. Before, two shaders with the same content hash used the
 #   same pipeline.
+# - webgpu-canvas-size-change: in the browser, a frame whose canvas texture does not have the size of the swap chain
+#   draws nothing into the window. The browser changes the size of the canvas on the render thread at the resize
+#   event, and the render thread can then draw a frame that the game made before the resize. The depth and MSAA
+#   textures of the swap chain then keep the old size. Before, the device refused the passes into the window and
+#   the submit of the whole frame. The next reset configures the new size.
 # A change to shaderc's ESSL output (the WebGL 2 shaders). It does not change the SPIR-V, WGSL, Metal or Direct3D
 # shaders:
 # - essl-no-inline: the ESSL shaders do not get the passes that inline functions. The inline of a function that
@@ -187,6 +192,7 @@ vcpkg_extract_source_archive(
     webgpu-pipeline-views-full-key.patch
     webgpu-pipeline-layouts-safe-release.patch
     webgpu-shader-key-second-hash.patch
+    webgpu-canvas-size-change.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx
