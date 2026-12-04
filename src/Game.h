@@ -257,9 +257,9 @@ struct Arguments
 	/// For developers: what the check does when the draw reads the registries of the world, not the drawn copy (see
 	/// ecs::DrawReadWatch). Off by default.
 	ecs::DrawReadCheck drawReadCheck {};
-	/// When the turns of the next frame play on another thread beside the end of the draw of this frame (deviation row
-	/// 153). By default only on the map for 32 gods. Developers can make it always or never.
-	turn_beside_draw::Mode turnBesideDraw {turn_beside_draw::Mode::ByLand};
+	/// When the turns of the next frame play on another thread beside the draw of this frame (deviation row 153). By
+	/// default on all lands. Developers can make it never, or only on the map for 32 gods.
+	turn_beside_draw::Mode turnBesideDraw {turn_beside_draw::Mode::On};
 	/// The port of 127.0.0.1 the debug inspector's server listens on, in builds with it; none to not start it
 	std::optional<uint16_t> inspectPort;
 	/// The fight autopilot to start with the inspector, and the folder for the files of the fight transcript
@@ -640,9 +640,12 @@ private:
 	/// windows have names of their own.
 	void WatchDrawReads(bool drawing, bool debugWindows = false);
 	void ReportDrawReadCheck() const;
-	/// The turns of the next frame start on another thread, beside the end of the draw of this frame, when nothing that
-	/// the end of the frame does changes what they read. Gives true when they started.
-	bool StartTurnsBesideDraw();
+	/// The switch and the land let the turns of the next frame play beside the draw of this frame
+	[[nodiscard]] bool TurnsPlayBesideDraw() const;
+	/// The turns of the next frame start on another thread, beside the draw of this frame, when nothing that the end of
+	/// the frame does changes what they read. Gives true when they started. Beside the encode, the draw reads only the
+	/// drawn copy, and the thread of the turns first finishes the checksum that waits for the draw.
+	bool StartTurnsBesideDraw(bool besideEncode);
 	/// The main thread waits for the turns that started beside the draw, and does the work that they gave it
 	void FinishTurnsBesideDraw();
 	/// In a run that a tool steps, a frame while the tool holds the game only gives the answers to the tool. Gives true
@@ -1035,7 +1038,7 @@ private:
 	/// Counts the reads of the registries that the draw makes (see ecs::DrawReadWatch)
 	ecs::DrawReadWatch _drawReadWatch;
 	/// When the turns of the next frame play beside the draw of this frame (deviation row 153)
-	turn_beside_draw::Mode _turnBesideDraw {turn_beside_draw::Mode::ByLand};
+	turn_beside_draw::Mode _turnBesideDraw {turn_beside_draw::Mode::On};
 	/// The inspector gave its answers before this frame, while the tool held the game, so the frame does not ask it again
 	bool _inspectorServedEarly {false};
 	/// The requested screenshot leaves the debug windows out

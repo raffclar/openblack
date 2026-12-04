@@ -378,11 +378,17 @@ public:
 	virtual ~Registry();
 
 	/// The watch counts the reads of the draw of this registry, with the name of the registry, until the next call. Give
-	/// no watch to stop.
+	/// no watch to stop. The turns can read the registry on their own thread meanwhile, thus the watch is atomic. The name
+	/// changes only while no watch is set.
 	void WatchReads(DrawReadWatch* watch, std::string_view name) noexcept
 	{
-		_readWatch = watch;
+		if (watch == nullptr)
+		{
+			_readWatch.store(nullptr, std::memory_order_release);
+			return;
+		}
 		_readWatchName = name;
+		_readWatch.store(watch, std::memory_order_release);
 	}
 
 protected:
@@ -391,7 +397,7 @@ protected:
 	void NoteRead([[maybe_unused]] std::string_view call) const noexcept
 	{
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
-		if (_readWatch != nullptr) [[unlikely]]
+		if (_readWatch.load(std::memory_order_relaxed) != nullptr) [[unlikely]]
 		{
 			NoteReadOf(call, {entt::type_name<Components>::value()...});
 		}
@@ -416,7 +422,7 @@ protected:
 	entt::registry _registry;
 
 private:
-	DrawReadWatch* _readWatch {nullptr};
+	std::atomic<DrawReadWatch*> _readWatch {nullptr};
 	std::string_view _readWatchName;
 	void EntityMade(entt::registry& /*registry*/, entt::entity /*entity*/) { ++_entitiesMade; }
 	void EntityGone(entt::registry& /*registry*/, entt::entity /*entity*/) { ++_entitiesGone; }
