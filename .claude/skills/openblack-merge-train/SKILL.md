@@ -126,7 +126,9 @@ main hash. Its steps:
    Also run `scripts/net_plain_check.sh <worktree> <bin folder> <out folder>` once (exit 0 needed). It is the
    mpm_2p_1 net_check with no `--hash-parts` or `--hash-fields`, so the clients hash as the live clients do. Only
    this run finds a frame step that changes the synced world (Sentry OPENBLACK-N). The runs with the hash options
-   hash in the turn and do not find it.
+   hash in the turn and do not find it. When the window of a client changes size in the run (a person or a program
+   on the desk), the hand input plays at other points: net_check gives exit 3 and the script runs one time more in
+   `<out folder>/again`. Only the result of that run counts.
 5. Write one "Batch <n>" section in `merge-train_handover.md`. Remove the merge worktree, its build (also
    `prm-wtb<batch>-web` and `prm-wtb<batch>-ship` if they stay) and the local batch branch (keep the remote branches).
    No `rm -rf` on globs.
