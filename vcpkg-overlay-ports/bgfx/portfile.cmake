@@ -109,6 +109,11 @@ vcpkg_download_distfile(
 # - gl-update-all-layers: an update of many layers of a texture array, without UNPACK_ROW_LENGTH (WebGL 2), copies
 #   all the layers into its own buffer. Before, it copied only the first layer, and the other layers got bytes that
 #   nobody wrote. The land gives its block textures to WebGL 2 in a small number of updates of many layers.
+# - gl-link-at-first-use: in the browser without KHR_parallel_shader_compile (Firefox on Windows), the renderer links
+#   each program at its first draw, not when it makes the program. It also does not read the compile results then.
+#   Such a browser links one program at a time, and each read of a result waits for all the earlier links. Before,
+#   the start of the renderer waited about 5 s for the links of all the programs. A program that no frame uses
+#   is never linked. The pictures do not change.
 # Changes to the Vulkan renderer:
 # - vulkan-one-pipeline-cache: the renderer reads the application's kept pipeline cache one time, when it starts, and
 #   makes all pipelines in that one cache. It gives the cache back one time, when it stops. Before, each new pipeline
@@ -187,6 +192,7 @@ vcpkg_extract_source_archive(
     webgpu-pipeline-views-full-key.patch
     webgpu-pipeline-layouts-safe-release.patch
     webgpu-shader-key-second-hash.patch
+    gl-link-at-first-use.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx
