@@ -755,6 +755,11 @@ if (Python3_Interpreter_FOUND)
       ${Python3_EXECUTABLE}
       ${CMAKE_SOURCE_DIR}/tools/inspector/generate_component_fields.py --check
   )
+  # The web test tool that finds the WGSL text in the shaders of a web build, on made-up shader files
+  add_test(
+    NAME test_web_wgsl_shaders
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/web_wgsl_shaders_test.py
+  )
   # Every type that the game assigns to an entity has a registration with the reflection: a component without one is left
   # out of the sync checksum and the saves, so the list of unregistered components must stay empty
   add_test(
