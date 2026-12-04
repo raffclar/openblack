@@ -235,7 +235,10 @@ const RegistryContext& Registry::Context() const
 
 void Registry::NoteReadOf(std::string_view call, std::initializer_list<std::string_view> components) const noexcept
 {
-	_readWatch->Note(_readWatchName, call, components);
+	if (auto* watch = _readWatch.load(std::memory_order_acquire); watch != nullptr)
+	{
+		watch->Note(_readWatchName, call, components);
+	}
 }
 
 void Registry::Reset()

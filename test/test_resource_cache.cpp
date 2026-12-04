@@ -10,6 +10,7 @@
 #include <cstddef>
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <stdexcept>
 #include <thread>
@@ -408,6 +409,38 @@ TEST(ResourceCache, ABlockOfTheLoadsFindsOnlyTheLoadedResources)
 	ASSERT_NE(cache.Find(k_First), nullptr);
 	EXPECT_EQ(cache.Find(k_First)->value, 1);
 	EXPECT_EQ(runs, 2);
+}
+
+TEST(ResourceCache, ABlockOfTheLoadsDoesNotChangeWhatAnotherThreadFinds)
+{
+	FakeCache cache;
+	std::atomic<int> runs = 0;
+	cache.Register(k_First, Counted(1, runs));
+	cache.BlockLoads(true);
+	EXPECT_FALSE(cache.Contains(k_First));
+
+	// The turns on their own thread find the resource as without a block. Its load waits until the block ends.
+	std::atomic<bool> found = false;
+	std::atomic<bool> loaded = false;
+	std::thread turn([&cache, &found, &loaded] {
+		found = cache.Contains(k_First);
+		const auto* resource = cache.Find(k_First);
+		loaded = resource != nullptr && resource->value == 1;
+	});
+	// The other thread finds the resource, but does not load it while the block stays
+	for (int tries = 0; tries < 200 && !found; ++tries)
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	EXPECT_TRUE(found);
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	EXPECT_FALSE(loaded);
+	EXPECT_EQ(runs, 0);
+	cache.BlockLoads(false);
+	turn.join();
+	EXPECT_TRUE(loaded);
+	EXPECT_EQ(runs, 1);
+	EXPECT_TRUE(cache.Contains(k_First));
 }
 
 TEST(ResourceCache, LoadPendingLoadsAllButTheHeldResources)

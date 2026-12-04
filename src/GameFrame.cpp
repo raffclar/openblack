@@ -127,6 +127,7 @@
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
 #include "ECS/Systems/ScriptMusicSystemInterface.h"
 #include "ECS/Systems/SnowSystemInterface.h"
+#include "ECS/Systems/SyncChecksumSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TornadoSystemInterface.h"
@@ -432,16 +433,17 @@ bool Game::PlayTurns()
 	return true;
 }
 
-bool Game::StartTurnsBesideDraw()
+bool Game::TurnsPlayBesideDraw() const
 {
-	if (_frameLoop == nullptr || !Locator::mainThreadQueue::has_value())
-	{
-		return false;
-	}
-	// By default, only the turns of the map for 32 gods play beside the draw
+	// With the switch "auto", only the turns of the map for 32 gods play beside the draw
 	const bool landPlaysBeside = _turnBesideDraw == turn_beside_draw::Mode::ByLand && Locator::landSystem::has_value() &&
 	                             turn_beside_draw::LandPlaysBeside(Locator::landSystem::value().GetLandPath());
-	if (!turn_beside_draw::PlaysBeside(_turnBesideDraw, landPlaysBeside))
+	return turn_beside_draw::PlaysBeside(_turnBesideDraw, landPlaysBeside);
+}
+
+bool Game::StartTurnsBesideDraw(bool besideEncode)
+{
+	if (_frameLoop == nullptr || !Locator::mainThreadQueue::has_value() || !TurnsPlayBesideDraw())
 	{
 		return false;
 	}
@@ -457,8 +459,9 @@ bool Game::StartTurnsBesideDraw()
 	// frame. The next turns play in the world that
 	// it loads.
 	const bool loadAsked = Locator::saveGameSystem::has_value() && Locator::saveGameSystem::value().LoadAsked();
-	// The draw blocks the loads only while it encodes, and the turns start after that. If a block did not end, a turn
-	// beside the draw can find a resource as not there. Thus the turns then play in the next frame.
+	// The draw blocks the loads of its own thread only while it encodes. A turn beside the encode that needs a load waits
+	// until that block ends (see ResourceManager::BlockLoads). A block that did not end before the turns start is not of
+	// this encode. Thus the turns then play in the next frame.
 	const bool loadsBlocked = Locator::resources::has_value() && Locator::resources::value().LoadsBlocked();
 	auto& loop = *_frameLoop;
 	// A turn that waits between two players to continue (deviation row 288) continues beside the draw when it stopped
@@ -472,8 +475,8 @@ bool Game::StartTurnsBesideDraw()
 	if (!loop.turnThread)
 	{
 		loop.turnThread = std::make_unique<SideThread>();
-		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The turns play on their own thread, beside the end of the draw of the frame "
-		                                        "before (deviation row 153)");
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The turns play on their own thread, beside the draw of the frame before "
+		                                        "(deviation row 153)");
 	}
 	// The turns read the camera of the game, not the camera that the inspector shows
 	ShowInspectorCamera(false);
@@ -491,8 +494,13 @@ bool Game::StartTurnsBesideDraw()
 	auto& queue = Locator::mainThreadQueue::value();
 	loop.turnsElsewhere.emplace(queue);
 	loop.turnThread->Start(
-	    [this, &loop] {
+	    [this, &loop, besideEncode] {
 		    const auto cpuStart = debug::ThreadCpuMilliseconds();
+		    // The checksum of the last turn reads the world. Thus it ends before the next turn changes the world.
+		    if (besideEncode)
+		    {
+			    Locator::syncChecksumSystem::value().FinishHash();
+		    }
 		    Locator::landSystem::value().PlayTurnSteps(*this);
 		    loop.turnsEnd = std::chrono::steady_clock::now();
 		    loop.turnsCpuMs = debug::CpuMillisecondsBetween(cpuStart, debug::ThreadCpuMilliseconds());

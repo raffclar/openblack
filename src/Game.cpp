@@ -1353,6 +1353,9 @@ bool Game::RunFrame() noexcept
 		const bool pictureWanted = _requestScreenshot.has_value() && _requestScreenshot->first == _frameCount;
 		const bool drawsFrame =
 		    sim_run::DrawsFrame(Locator::simulation::value().GetSettings(), _frameCount, pictureWanted) && DoesFrameGraphics();
+		// The turns of the next frame that play on their own thread, beside the encode or beside the end of the draw
+		bool turnsBeside = false;
+		bool screenShapesResolved = false;
 		if (drawsFrame && Locator::gameInterface::has_value() && Locator::windowing::has_value())
 		{
 			const auto mouse = Locator::gameActionSystem::value().GetPointerPosition();
@@ -1415,6 +1418,14 @@ bool Game::RunFrame() noexcept
 				// The effects step their walks and copy what they draw before the checksum reads the world beside the draw
 				Locator::rendererInterface::value().FillDrawnEffects(*_drawnFrame, drawDesc);
 				Locator::syncChecksumSystem::value().StartHashBesideDraw();
+				// The draw reads only the drawn copy now. Thus the turns of the next frame can play beside the encode of
+				// the draw (deviation row 153). The pick's last step does not read the draw, so it goes before the turns.
+				if (TurnsPlayBesideDraw())
+				{
+					ResolveScreenShapes();
+					screenShapesResolved = true;
+					turnsBeside = StartTurnsBesideDraw(true);
+				}
 				WatchDrawReads(true);
 				Locator::rendererInterface::value().DrawScene(drawDesc);
 				WatchDrawReads(false);
@@ -1425,13 +1436,18 @@ bool Game::RunFrame() noexcept
 				Locator::gameInterface::value().SubmitWaitingWorldLabels();
 			}
 		}
-		// The checksum of the turns of this frame is complete before anything changes the world again
+		// The checksum of the turns of this frame is complete before anything changes the world again. The turns beside
+		// the encode finish it on their thread before they start.
+		if (!turnsBeside)
 		{
 			auto section = profiler.BeginScoped(Profiler::Stage::SyncChecksum);
 			Locator::syncChecksumSystem::value().FinishHash();
 		}
 
-		ResolveScreenShapes();
+		if (!screenShapesResolved)
+		{
+			ResolveScreenShapes();
+		}
 
 		{
 			auto section = profiler.BeginScoped(Profiler::Stage::GuiDraw);
@@ -1465,8 +1481,12 @@ bool Game::RunFrame() noexcept
 			}
 		}
 
-		// The turns of the next frame may play beside the end of the draw (deviation row 153)
-		const bool turnsBeside = StartTurnsBesideDraw();
+		// The turns of the next frame may play beside the end of the draw (deviation row 153), when they did not start
+		// beside the encode
+		if (!turnsBeside)
+		{
+			turnsBeside = StartTurnsBesideDraw(false);
+		}
 		{
 			auto section = profiler.BeginScoped(Profiler::Stage::RendererFrame);
 			Locator::rendererInterface::value().Frame();
