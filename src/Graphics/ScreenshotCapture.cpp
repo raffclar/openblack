@@ -236,7 +236,10 @@ std::vector<uint8_t> RgbaToBgra(std::span<const uint8_t> rgba)
 std::string WriteScreenshotPng(const std::filesystem::path& path, uint32_t width, uint32_t height, uint32_t pitch,
                                std::span<const uint8_t> bgra, bool yflip)
 {
-	if (static_cast<uint64_t>(pitch) * height > bgra.size() || pitch < width * k_BytesPerPixel)
+	// The last row needs only the bytes of its pixels: Direct3D 12 gives no padding after it when a row of the window is
+	// not a multiple of 256 bytes
+	const uint64_t rowBytes = static_cast<uint64_t>(width) * k_BytesPerPixel;
+	if (height == 0 || pitch < rowBytes || static_cast<uint64_t>(pitch) * (height - 1) + rowBytes > bgra.size())
 	{
 		return "the pixels don't fill a " + std::to_string(width) + "x" + std::to_string(height) + " picture";
 	}

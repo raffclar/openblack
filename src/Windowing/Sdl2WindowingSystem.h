@@ -65,7 +65,7 @@ private:
 	Sdl2WindowingSystem& Show();
 
 	Sdl2WindowingSystem& SetPosition(glm::ivec2 position);
-	Sdl2WindowingSystem& SetSize(glm::ivec2 size);
+	Sdl2WindowingSystem& SetSize(glm::ivec2 size) final;
 
 	Sdl2WindowingSystem& Restore();
 	Sdl2WindowingSystem& SetFullscreen(bool f = true);

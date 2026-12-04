@@ -96,6 +96,11 @@ vcpkg_download_distfile(
 # - webgpu-shader-key-second-hash: the pipeline key identifies each shader by its 32-bit content hash, a second hash
 #   (CRC-32) of the same values and the size of its code. Before, two shaders with the same content hash used the
 #   same pipeline.
+# - webgpu-canvas-size-change: in the browser, a frame whose canvas texture does not have the size of the swap chain
+#   draws nothing into the window. The browser changes the size of the canvas on the render thread at the resize
+#   event, and the render thread can then draw a frame that the game made before the resize. The depth and MSAA
+#   textures of the swap chain then keep the old size. Before, the device refused the passes into the window and
+#   the submit of the whole frame. The next reset configures the new size.
 # A change to shaderc's ESSL output (the WebGL 2 shaders). It does not change the SPIR-V, WGSL, Metal or Direct3D
 # shaders:
 # - essl-no-inline: the ESSL shaders do not get the passes that inline functions. The inline of a function that
@@ -109,6 +114,16 @@ vcpkg_download_distfile(
 # - gl-update-all-layers: an update of many layers of a texture array, without UNPACK_ROW_LENGTH (WebGL 2), copies
 #   all the layers into its own buffer. Before, it copied only the first layer, and the other layers got bytes that
 #   nobody wrote. The land gives its block textures to WebGL 2 in a small number of updates of many layers.
+# - gl-link-at-first-use: in the browser without KHR_parallel_shader_compile (Firefox on Windows), the renderer links
+#   each program at its first draw, not when it makes the program. It also does not read the compile results then.
+#   Such a browser links one program at a time, and each read of a result waits for all the earlier links. Before,
+#   the start of the renderer waited about 5 s for the links of all the programs. A program that no frame uses
+#   is never linked. The pictures do not change.
+# - gl-link-ahead: bgfx::linkProgramsAhead(max, wait) makes the next frame link, after its draws, up to max programs
+#   that no frame used yet. With wait, the frame also reads the results of all the links that it started before.
+#   bgfx::getProgramsNotLinked() gives the number of programs that wait for their first use. The game links them
+#   behind the loading screen, thus the first draw of a program during play does not wait for a link of about 75 ms.
+#   The other renderers have no such programs and do nothing.
 # Changes to the Vulkan renderer:
 # - vulkan-one-pipeline-cache: the renderer reads the application's kept pipeline cache one time, when it starts, and
 #   makes all pipelines in that one cache. It gives the cache back one time, when it stops. Before, each new pipeline
@@ -187,6 +202,9 @@ vcpkg_extract_source_archive(
     webgpu-pipeline-views-full-key.patch
     webgpu-pipeline-layouts-safe-release.patch
     webgpu-shader-key-second-hash.patch
+    gl-link-at-first-use.patch
+    gl-link-ahead.patch
+    webgpu-canvas-size-change.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx

@@ -46,6 +46,8 @@ public:
 	virtual void AskForAttention() {}
 
 	virtual WindowingInterface& SetDisplayMode(DisplayMode mode) = 0;
+	/// Changes the size of the window. A window with no size of its own, such as in a test, does not change.
+	virtual WindowingInterface& SetSize(glm::ivec2 /*size*/) { return *this; }
 };
 
 } // namespace openblack::windowing
