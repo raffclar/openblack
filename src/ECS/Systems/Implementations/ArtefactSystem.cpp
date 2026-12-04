@@ -49,6 +49,7 @@
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
+#include "ECS/TownCensus.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -112,11 +113,10 @@ float ImpressivenessOf(entt::entity object)
 	return info != nullptr ? LandBalance(k_ImpressivenessBalance) * info->impressiveValue : 0.0f;
 }
 
-/// A town's adults and children, as last counted
+/// The adults and children of a town now. The game counts each villager that joins or leaves the town.
 uint32_t PopulationOf(entt::entity town)
 {
-	const auto* stats = Entities().TryGet<const TownStats>(town);
-	return stats != nullptr ? stats->adults + stats->children : 0;
+	return Entities().Valid(town) ? ecs::town_census::CountOf(Entities(), town).people : 0;
 }
 
 bool IsTown(entt::entity town)

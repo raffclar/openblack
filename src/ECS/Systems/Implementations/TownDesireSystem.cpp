@@ -344,9 +344,9 @@ uint32_t TownDesireSystem::OfferVillager(entt::entity town, bool child, float tr
 		return 0;
 	}
 	const auto& desire = registry.Get<const TownDesire>(town);
-	const auto& stats = registry.Get<const TownStats>(town);
-	return town_desire::CheckVillagerNeeded(desire, Locator::infoConstants::value().townDesire, stats.adults + stats.children,
-	                                        child, trigger,
+	// The people of the town now, as the game counts each villager that joins or leaves the town
+	const auto people = ecs::town_census::CountOf(registry, town).people;
+	return town_desire::CheckVillagerNeeded(desire, Locator::infoConstants::value().townDesire, people, child, trigger,
 	                                        [&satisfy](size_t d) { return satisfy(static_cast<TownDesireInfo>(d)); });
 }
 

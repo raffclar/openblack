@@ -64,6 +64,7 @@
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/WonderSystemInterface.h"
 #include "ECS/TempleConstruction.h"
+#include "ECS/TownCensus.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -123,8 +124,10 @@ planned_building::TownForPlans TownForPlans(entt::entity town)
 	if (const auto* stats = registry.TryGet<const TownStats>(town))
 	{
 		plans.adultRoom = stats->adultRoom;
-		plans.adults = stats->adults;
-		plans.children = stats->children;
+		// The people of the town now, as the game counts each villager that joins or leaves the town
+		const auto people = ecs::town_census::CountOf(registry, town);
+		plans.adults = people.adults;
+		plans.children = people.people - people.adults;
 		plans.built = stats->abodesByNumber;
 	}
 	if (Locator::townDesireSystem::has_value())
