@@ -155,7 +155,32 @@ float cliffs::SteepestRiseAt(uint64_t seed, float u, float v, const FaceSettings
 	return settings.steepestLow + ((settings.steepestHigh - settings.steepestLow) * noise::SmoothStep(-0.5f, 0.5f, wave));
 }
 
+Grid<float> cliffs::FaceLimits(int side, uint64_t seed, const FaceSettings& settings)
+{
+	Grid<float> limits(side, 0.0f);
+	const auto last = static_cast<float>(side - 1);
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			const float rise = SteepestRiseAt(seed, static_cast<float>(x) / last, static_cast<float>(z) / last, settings);
+			limits.At(x, z) = rise * k_MetresPerCorner / k_MetresPerUnit;
+		}
+	}
+	return limits;
+}
+
 void cliffs::LimitFaces(Grid<float>& heights, const HeightCurve& curve, float seaLevel, uint64_t seed,
+                        const FaceSettings& settings, std::span<const uint8_t> fixed, std::span<const uint8_t> kept)
+{
+	if (heights.side < 2)
+	{
+		return;
+	}
+	LimitFaces(heights, curve, seaLevel, FaceLimits(heights.side, seed, settings), settings, fixed, kept);
+}
+
+void cliffs::LimitFaces(Grid<float>& heights, const HeightCurve& curve, float seaLevel, const Grid<float>& limits,
                         const FaceSettings& settings, std::span<const uint8_t> fixed, std::span<const uint8_t> kept)
 {
 	const int side = heights.side;
@@ -163,23 +188,16 @@ void cliffs::LimitFaces(Grid<float>& heights, const HeightCurve& curve, float se
 	{
 		return;
 	}
-	const auto last = static_cast<float>(side - 1);
 	// The work is in height units, so that a rise is the same on the low land and on the mountains
 	std::vector<float> units(heights.values.size());
-	std::vector<float> limit(heights.values.size());
+	const std::span<const float> limit = limits.values;
 	std::vector<uint8_t> sea(heights.values.size(), 0);
 
-	for (int x = 0; x < side; ++x)
+	for (size_t index = 0; index < heights.values.size(); ++index)
 	{
-		for (int z = 0; z < side; ++z)
-		{
-			const auto index = heights.Index(x, z);
-			const float height = heights.values[index];
-			sea[index] = height <= seaLevel ? 1 : 0;
-			units[index] = curve.UnitsOf(height);
-			const float rise = SteepestRiseAt(seed, static_cast<float>(x) / last, static_cast<float>(z) / last, settings);
-			limit[index] = rise * k_MetresPerCorner / k_MetresPerUnit;
-		}
+		const float height = heights.values[index];
+		sea[index] = height <= seaLevel ? 1 : 0;
+		units[index] = curve.UnitsOf(height);
 	}
 	const auto start = units;
 	const float seaUnits = curve.UnitsOf(seaLevel);

@@ -735,9 +735,9 @@ constexpr int k_JoinWidth = 4;
 /// k_JoinPartReach corners meet nearer than k_JoinWidth corners to the water, a line goes from the corner where they
 /// meet to the nearest corner out of the step rings in each part. The water in the step rings round each corner of the
 /// line becomes land at the height of that corner. These joins are not necks (see WidenNecks), because the wide land on
-/// the two sides is one piece. A corner of dry (when it is not empty) is land. Returns the count of the corners that
-/// became land.
-size_t WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry = {});
+/// the two sides is one piece. A corner of dry (when it is not empty) is land. A corner of gone (when it is not empty)
+/// is water, because a later step sinks it, and the line can lift it. Returns the count of the corners that became land.
+size_t WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry = {}, std::span<const uint8_t> gone = {});
 
 /// Lowers the land in the first k_StepRings rings round the water to the shore steps, as on the lands of the story. The
 /// water is each corner lower than landFrom. A stage after the shore shelf can move the coast, for example a channel
@@ -757,7 +757,9 @@ struct ClosedWaterChange
 /// body joins along the sides of the corners, and a corner lower than landFrom is water. The lowest way from the body to
 /// the open sea goes over a pass. When the pass is not higher than the last shore step, a bar of the shore closes the
 /// water: the land along the way goes to the sea floor. Otherwise, each corner of the body goes to the first shore step
-/// and becomes dry land. On the lands of the story, the low ground behind a sea cliff holds almost no closed water.
+/// and becomes dry land. On the lands of the story, the low ground behind a sea cliff holds almost no closed water. A
+/// channel that makes a join of the land narrower than the joins of the lands of the story (see WidenJoins) does not go
+/// through a bar of the shore, so that water also becomes dry land.
 ClosedWaterChange OpenOrDryClosedWater(Grid<float>& heights, std::span<const uint8_t> mask, float landFrom, float seaFloor);
 
 /// Gives 1 at each corner of the bodies of water that OpenOrDryClosedWater makes dry land, with the same mask and landFrom
