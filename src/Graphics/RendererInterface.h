@@ -381,7 +381,8 @@ public:
 	/// that links each program at its first draw has such programs. A browser without parallel links does this. With
 	/// `wait`, the frame also waits for these links. Then the first draw of the program does not wait for its link.
 	virtual void LinkProgramsAhead(uint16_t count, bool wait) noexcept = 0;
-	/// The number of programs that wait for their first draw to link
+	/// The number of programs of the link order that wait for their first draw to link. The shader manager gives the
+	/// link order.
 	[[nodiscard]] virtual uint32_t GetProgramsNotLinked() const noexcept = 0;
 	/// Makes the next frame wait until the GPU did all the work that the renderer sent before it. Then the renderer
 	/// releases all the memory that it kept for that work. Without this, some backends keep that memory for hundreds of
