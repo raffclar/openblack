@@ -62,6 +62,7 @@
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/TownCensus.h"
+#include "ECS/TownStatsNow.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerBreedingRules.h"
 #include "ECS/VillagerSkeletons.h"
@@ -678,15 +679,16 @@ bool villager_breeding::SetupBreederDisciple(LivingAction& action)
 		return true;
 	}
 	const auto town = TownOf(villager);
-	const auto* stats = town != entt::null ? registry.TryGet<const TownStats>(town) : nullptr;
-	// The people of the town are its people now, as the game counts each villager that joins or leaves the town
-	const auto people = stats != nullptr ? ecs::town_census::CountOf(registry, town) : ecs::town_census::TownCount {};
-	if (stats == nullptr ||
-	    !BreederMayBreed({.children = people.people - people.adults,
-	                      .childPlaces = stats->childPlaces,
-	                      .adults = people.adults,
-	                      .adultPlaces = stats->adultPlaces},
-	                     Locator::infoConstants::value().town.amountOverCapacityThatDiscipleBreedersBreedUntil))
+	const bool inTown = town != entt::null && registry.AllOf<TownStats>(town);
+	// The people of the town and the places in its homes are those of now. The game changes them at each villager that
+	// joins or leaves the town, and at each home that starts to work or goes.
+	const auto people = inTown ? ecs::town_census::CountOf(registry, town) : ecs::town_census::TownCount {};
+	const auto stats = inTown ? ecs::town_stats::Now(registry, town) : TownStats {};
+	if (!inTown || !BreederMayBreed({.children = people.people - people.adults,
+	                                 .childPlaces = stats.childPlaces,
+	                                 .adults = people.adults,
+	                                 .adultPlaces = stats.adultPlaces},
+	                                Locator::infoConstants::value().town.amountOverCapacityThatDiscipleBreedersBreedUntil))
 	{
 		return false;
 	}
