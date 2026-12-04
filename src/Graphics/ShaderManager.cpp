@@ -32,6 +32,7 @@
 
 #include <cstdint> // Shaders below need uint8_t
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include <string_view>
@@ -401,6 +402,114 @@ constexpr std::array k_Shaders {
     ShaderDefinition {"ShadowCasterFewBones", "vs_object_few_bones", "fs_shadow_caster"},
 };
 
+/// The programs that a browser without parallel links links before play, the first to link first. That browser
+/// links each program at its first draw, and one link stops all frames for about 80 ms. The loading frames link these
+/// programs ahead. The first list has the programs that Land 1 and a skirmish land drew in their first 10 minutes, in
+/// the order of their first draw. The second list has the other programs that play can draw.
+constexpr std::array k_LinkSoon {
+    std::string_view {"Interface"},
+    std::string_view {"Video"},
+    std::string_view {"Advisor"},
+    std::string_view {"AdvisorQuad"},
+    std::string_view {"Celestial"},
+    std::string_view {"CreatureHair"},
+    std::string_view {"Fragment"},
+    std::string_view {"GhostPatternSingleBone"},
+    std::string_view {"HairLightKept"},
+    std::string_view {"InfluenceBorder"},
+    std::string_view {"InterfaceSorted"},
+    std::string_view {"LandCoarseEdges"},
+    std::string_view {"LandCoarseTextures"},
+    std::string_view {"LandColour"},
+    std::string_view {"Mist"},
+    std::string_view {"ObjectEnvironment"},
+    std::string_view {"ObjectEnvironmentStaticInstanced"},
+    std::string_view {"ObjectFewBones"},
+    std::string_view {"ObjectFewBonesInstanced"},
+    std::string_view {"ObjectHeightMapStaticInstanced"},
+    std::string_view {"ObjectInstanced"},
+    std::string_view {"ObjectPaletteInstanced"},
+    std::string_view {"ObjectPosedInstanced"},
+    std::string_view {"ObjectSingleBone"},
+    std::string_view {"ObjectStaticInstanced"},
+    std::string_view {"ParticleChain"},
+    std::string_view {"ParticleInstanced"},
+    std::string_view {"ParticleSurface"},
+    std::string_view {"ParticleSymbol"},
+    std::string_view {"SkyDome"},
+    std::string_view {"SkySingleBone"},
+    std::string_view {"Sprite"},
+    std::string_view {"Terrain"},
+    std::string_view {"Vegetation"},
+    std::string_view {"Water"},
+    std::string_view {"WorldTextured"},
+    std::string_view {"DebugLine"},
+    std::string_view {"Beam"},
+    std::string_view {"ReflectionSingleBone"},
+    std::string_view {"Text3D"},
+    std::string_view {"ScreenCopy"},
+    std::string_view {"Blob"},
+    std::string_view {"ObjectMorphPosedInstanced"},
+    std::string_view {"Leash"},
+};
+constexpr std::array k_LinkLater {
+    std::string_view {"Object"},
+    std::string_view {"ObjectMorphInstanced"},
+    std::string_view {"ObjectMorphEnvironmentInstanced"},
+    std::string_view {"ObjectMorphEnvironmentPosedInstanced"},
+    std::string_view {"ObjectHeightMapInstanced"},
+    std::string_view {"ObjectLightmapInstanced"},
+    std::string_view {"Reflection"},
+    std::string_view {"ObjectReflectiveLightmapInstanced"},
+    std::string_view {"Sky"},
+    std::string_view {"SkyPack"},
+    std::string_view {"Lake"},
+    std::string_view {"VolumeGlow"},
+    std::string_view {"SkyDomeFull"},
+    std::string_view {"ScreenGlow"},
+    std::string_view {"ScreenGlowStep"},
+    std::string_view {"GhostPattern"},
+    std::string_view {"VegetationHeightMapInstanced"},
+    std::string_view {"ShadowCaster"},
+    std::string_view {"ObjectShadowInstanced"},
+    std::string_view {"ObjectShadowStaticInstanced"},
+    std::string_view {"ReflectionFewBones"},
+    std::string_view {"SkyFewBones"},
+    std::string_view {"SkyPackSingleBone"},
+    std::string_view {"SkyPackFewBones"},
+    std::string_view {"GhostPatternFewBones"},
+    std::string_view {"ShadowCasterSingleBone"},
+    std::string_view {"ShadowCasterFewBones"},
+};
+/// Only the debug tools draw these programs, or nothing draws them. They link at their first draw.
+constexpr std::array k_LinkNever {
+    std::string_view {"DebugLineInstanced"},
+    std::string_view {"Silhouette"},
+    std::string_view {"ShadowCasterMorph"},
+};
+/// The link order: the programs of the first list, then the programs of the second list
+constexpr std::array<std::string_view, k_LinkSoon.size() + k_LinkLater.size()> k_LinkAheadOrder = [] {
+	std::array<std::string_view, k_LinkSoon.size() + k_LinkLater.size()> order {};
+	std::ranges::copy(k_LinkLater, std::ranges::copy(k_LinkSoon, order.begin()).out);
+	return order;
+}();
+
+/// True when each program is in exactly one of the link lists, and each name of the lists is the name of a program
+constexpr bool LinkListsHoldEachProgram()
+{
+	const auto count = [](std::string_view name) {
+		return std::ranges::count(k_LinkSoon, name) + std::ranges::count(k_LinkLater, name) +
+		       std::ranges::count(k_LinkNever, name);
+	};
+	const auto isProgram = [](std::string_view name) {
+		return std::ranges::any_of(k_Shaders, [name](const ShaderDefinition& shader) { return shader.name == name; });
+	};
+	return std::ranges::all_of(k_Shaders, [&count](const ShaderDefinition& shader) { return count(shader.name) == 1; }) &&
+	       std::ranges::all_of(k_LinkSoon, isProgram) && std::ranges::all_of(k_LinkLater, isProgram) &&
+	       std::ranges::all_of(k_LinkNever, isProgram);
+}
+static_assert(LinkListsHoldEachProgram(), "Each program must be in exactly one link list");
+
 /// A program that draws a mesh with all of its bones, and its programs with the same fragment shader for a mesh with
 /// one bone and with a few bones
 struct BoneVariants
@@ -508,6 +617,11 @@ void ShaderManager::LoadShaders()
 	{
 		made.at(variants.program)->SetBoneVariants(made.at(variants.singleBone), made.at(variants.fewBones));
 	}
+	// Only these programs link ahead of their first draw, in this order
+	std::array<bgfx::ProgramHandle, k_LinkAheadOrder.size()> linkOrder {};
+	std::ranges::transform(k_LinkAheadOrder, linkOrder.begin(),
+	                       [&made](std::string_view name) { return toBgfx(made.at(name)->GetRawHandle()); });
+	bgfx::setProgramLinkOrder(linkOrder.data(), static_cast<uint16_t>(linkOrder.size()));
 }
 
 std::vector<std::pair<std::string, std::vector<shader_samplers::Sampler>>> ShaderManager::ProgramSamplers()
