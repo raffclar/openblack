@@ -72,6 +72,7 @@
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownHomes.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
@@ -155,10 +156,10 @@ float PowerOf(entt::entity player)
 	return power != nullptr ? power->power : 0.0f;
 }
 
+/// The adults and children of a town now. The game counts each villager that joins or leaves the town.
 uint32_t PeopleOf(entt::entity town)
 {
-	const auto* stats = Entities().TryGet<const TownStats>(town);
-	return stats != nullptr ? stats->adults + stats->children : 0;
+	return Entities().Valid(town) ? ecs::town_census::CountOf(Entities(), town).people : 0;
 }
 
 /// The belief of the town in each player of the game, by number. A land has 8 players, the neutral player last.
@@ -283,12 +284,10 @@ std::span<const entt::entity> KnownTownsOf(RuleContext& context, PlayerNames pla
 /// The search of MostWantedTownOf, with no known answer
 std::pair<float, entt::entity> FindMostWantedTownOf(RuleContext& context, PlayerNames owner, entt::entity ownerEntity)
 {
-	uint32_t people = 0;
-	for (const auto town : KnownTownsOf(context, context.player))
-	{
-		people += PeopleOf(town);
-	}
-	const float godPeople = computer_mind_rules::PeopleCount(people);
+	// The people of the god are the people that its towns counted in its last turn, each town after its own turn
+	const auto& counted = Entities().Context().peopleCountedInTurn;
+	const auto god = static_cast<size_t>(context.player);
+	const float godPeople = computer_mind_rules::PeopleCount(god < counted.size() ? counted.at(god) : 0);
 	const auto towns = KnownTownsOf(context, owner);
 	std::vector<float> worths;
 	worths.reserve(towns.size());

@@ -54,6 +54,7 @@
 #include "ECS/TownDesireFlags.h"
 #include "ECS/TownHomes.h"
 #include "ECS/TownPlanning.h"
+#include "ECS/TownStatsNow.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -84,17 +85,6 @@ const GAbodeInfo* FindAbodeInfo(Tribe tribe, AbodeNumber number)
 	const auto found = std::ranges::find_if(
 	    abodes, [tribe, number](const GAbodeInfo& info) { return info.tribeType == tribe && info.abodeNumber == number; });
 	return found != abodes.end() ? &*found : nullptr;
-}
-
-/// The info of the row that a villager uses, or none when the table has no such row
-const GVillagerInfo* VillagerInfoOf(const Villager& villager)
-{
-	const auto& villagers = Locator::infoConstants::value().villager;
-	const auto row = RowOf(villager, [&villagers](Tribe tribe, VillagerNumber number) {
-		return GVillagerInfo::FindIn(villagers, tribe, number).value_or(VillagerInfo::None);
-	});
-	const auto index = static_cast<size_t>(row);
-	return row != VillagerInfo::None && index < villagers.size() ? &villagers.at(index) : nullptr;
 }
 
 /// A town's people and buildings this turn, and what its desires read of them and the world
@@ -130,49 +120,17 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 		return index < tribeAbodes.size() ? tribeAbodes.at(index) : FindAbodeInfo(tribe, number);
 	};
 
-	// The town's people, abodes and miracle dispensers come from the census in the order of a walk of the world. The
-	// last storage pit of that order gives the food and the wood in store.
-	for (const auto entity : ecs::town_census::PeopleOf(registry, townEntity))
-	{
-		const auto& villager = registry.Get<const Villager>(entity);
-		++(villager.sex == Villager::Sex::MALE ? stats.men : stats.women);
-		if (villager.lifeStage == Villager::LifeStage::Child)
-		{
-			++stats.children;
-		}
-		else
-		{
-			++stats.adults;
-		}
-		if (const auto* disciple = registry.TryGet<const Disciple>(entity); disciple != nullptr)
-		{
-			++stats.disciples.at(static_cast<size_t>(disciple->type));
-		}
-		if (const auto* info = VillagerInfoOf(villager); info != nullptr)
-		{
-			stats.foodForDinner += static_cast<float>(info->foodReqiredForDinner);
-		}
-	}
-
+	// The town's people and buildings as they are now. The last storage pit of the census order gives the food and the
+	// wood in store.
+	stats = ecs::town_stats::Now(registry, townEntity);
 	for (const auto entity : ecs::town_census::AbodesOf(registry, town.id))
 	{
 		const auto& abode = registry.Get<const Abode>(entity);
-		const auto* info = abodeInfoOf(abode.type);
-		// A building counts among the town's buildings and their places once it is built
+		// A building counts among the town's buildings once it is built
 		const auto* progress = registry.TryGet<const BuildProgress>(entity);
 		if (progress == nullptr || progress->built >= 1.0f)
 		{
-			ecs::town_desire::CountBuiltBuilding(in, abode.type, info != nullptr ? info->abodeType : AbodeType {});
-			if (info != nullptr && info->maxVillagersInAbode + info->maxChildrenInAbode != 0)
-			{
-				++stats.abodesWithPlaces;
-				stats.adultPlaces += info->maxVillagersInAbode;
-				stats.childPlaces += info->maxChildrenInAbode;
-				stats.totalPlaces += info->maxVillagersInAbode + info->maxChildrenInAbode;
-				const auto household = openblack::ecs::town_homes::HouseholdOf(registry, entity);
-				stats.adultRoom += static_cast<int32_t>(info->maxVillagersInAbode) - static_cast<int32_t>(household.adults);
-				stats.childRoom += static_cast<int32_t>(info->maxChildrenInAbode) - static_cast<int32_t>(household.children);
-			}
+			++in.abodeCount;
 		}
 		if (abode.type == AbodeNumber::StoragePit)
 		{
@@ -193,13 +151,7 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 		}
 	}
 	// Its miracle dispensers count among its buildings
-	for (const auto entity : ecs::town_census::DispensersOf(registry, townEntity))
-	{
-		const auto* info = ecs::world_objects::AbodeInfoOf(entity);
-		// It is always built, thus it counts among the town's buildings, by its number, and among its civic buildings
-		ecs::town_desire::CountBuiltBuilding(in, info != nullptr ? info->abodeNumber : AbodeNumber::SpellDispenser,
-		                                     info != nullptr ? info->abodeType : AbodeType::SpellDispenser);
-	}
+	in.abodeCount += static_cast<uint32_t>(ecs::town_census::DispensersOf(registry, townEntity).size());
 	// Each of its buildings as worn as it is, by how much its kind wants mending, in the order of the town's own list
 	// (the newest first), so that the sum of their wants rounds as in the game. Nobody lives in a miracle dispenser.
 	in.abodes.reserve(town.abodes.size());
@@ -255,14 +207,6 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 		in.siteBuilders.push_back(static_cast<uint32_t>(construction::SiteOf(townEntity, building)->workerCount));
 		in.sitePlaces.push_back(construction::MaxBuilders(building));
 	}
-	// What its people carry and the wood at its sites, as it has kept count
-	if (const auto* tally = registry.TryGet<const TownResourceTally>(townEntity))
-	{
-		stats.foodCarried = tally->foodCarried;
-		stats.woodCarried = tally->woodCarried;
-		stats.woodAtSites = tally->woodAtSites;
-	}
-
 	// The game counts the sky from 2 at night to 0 by day
 	if (Locator::skyClockSystem::has_value())
 	{
@@ -344,9 +288,9 @@ uint32_t TownDesireSystem::OfferVillager(entt::entity town, bool child, float tr
 		return 0;
 	}
 	const auto& desire = registry.Get<const TownDesire>(town);
-	const auto& stats = registry.Get<const TownStats>(town);
-	return town_desire::CheckVillagerNeeded(desire, Locator::infoConstants::value().townDesire, stats.adults + stats.children,
-	                                        child, trigger,
+	// The people of the town now, as the game counts each villager that joins or leaves the town
+	const auto people = ecs::town_census::CountOf(registry, town).people;
+	return town_desire::CheckVillagerNeeded(desire, Locator::infoConstants::value().townDesire, people, child, trigger,
 	                                        [&satisfy](size_t d) { return satisfy(static_cast<TownDesireInfo>(d)); });
 }
 

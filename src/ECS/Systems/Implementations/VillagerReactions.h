@@ -120,7 +120,8 @@ uint32_t WaitForMate(components::LivingAction& action);
 [[nodiscard]] uint8_t BurningInHandPriority(entt::entity villager, entt::entity thing, uint32_t tablePriority);
 [[nodiscard]] uint32_t BurningInHandAgainTurns(entt::entity villager, entt::entity thing, uint32_t tableTurns);
 
-/// The share of an impression a villager's town takes: its population for unchanged belief over its adults and children
+/// The share of an impression a villager's town takes: its population for unchanged belief over the count of its adults
+/// and children now
 [[nodiscard]] float TownShare(entt::entity town);
 
 /// The villager goes at its speed for the state it is to end up in, as the game works it out at each change of state
