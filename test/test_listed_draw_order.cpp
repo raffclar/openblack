@@ -105,6 +105,18 @@ TEST(ListedDrawOrder, TheStoneHandsOfACentreDrawOneAfterTheOther)
 	EXPECT_LT(IconRingSlot(5), k_Slots);
 }
 
+TEST(ListedDrawOrder, AVillageCentreDrawsItsBuildingBeforeItsStoneHands)
+{
+	using openblack::particles::draw::IconSeedSlot;
+	// The centre draws its building, its fire, its smoke and its read-out first. Then the first stone hand draws its seed.
+	const auto fire = Effect(0);
+	const auto smoke = ChimneySmokeStep(false);
+	const auto readout = AfterEffect(0, 1);
+	EXPECT_LT(fire, smoke);
+	EXPECT_LT(smoke, readout);
+	EXPECT_LT(readout, BeforeEffect(IconSeedSlot(0)));
+}
+
 TEST(ListedDrawOrder, ACreatureDrawsItsSmokeAfterAllItsOtherParts)
 {
 	EXPECT_GT(ChimneySmokeStep(true), AfterEffect(k_Slots - 1, 2));
