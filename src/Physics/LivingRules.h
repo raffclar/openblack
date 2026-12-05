@@ -63,6 +63,12 @@ inline constexpr float k_LyingLean = 0.5f;
 [[nodiscard]] AnimId VillagerThrownClip(bool alive, bool flungFromArrivalVortex);
 /// The clip a villager plays as it lands, by its pose, and whether it carries something on its feet
 [[nodiscard]] AnimId VillagerLandedClip(LandingPose pose, bool carrying);
+/// Whether a villager in a hand can go to this state: flying, landing, or a state of death. The states of death go from
+/// the start of death to the fall that a wolf causes, and include drowning.
+[[nodiscard]] bool VillagerLeavesHandFor(VillagerStates next);
+/// Whether a villager in the air can go to this state: a hand, landing, dying, death or drowning. The start of death and
+/// the fall that a wolf causes do not stop a flight.
+[[nodiscard]] bool VillagerLeavesFlightFor(VillagerStates next);
 
 /// An animal kind's clips while thrown, held, and landed in each pose; none keeps its current clip
 struct AnimalClips
