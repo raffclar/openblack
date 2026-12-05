@@ -84,6 +84,7 @@
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/ComputerPlayerStart.h"
 #include "ECS/CreatureReactionNotice.h"
+#include "ECS/CreatureRemoval.h"
 #include "ECS/Dances.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
@@ -562,6 +563,8 @@ std::string Runner::GiveFightCommand(entt::entity creature, const Command& comma
 	case Kind::FightAbort:
 		fights.AbortFight(creature);
 		return {};
+	case Kind::RemoveCreature:
+		return ecs::creature_removal::RemoveFromGame(creature).has_value() ? "removed" : "not removed";
 	case Kind::TieLeashToCreature:
 		if (const auto other = CreatureAt(command.value); other.has_value() && Locator::leashSystem::has_value())
 		{
@@ -880,6 +883,7 @@ void Runner::GiveCreatureCommand(const Command& command)
 	case Kind::KnockOut:
 	case Kind::BringRound:
 	case Kind::FightAbort:
+	case Kind::RemoveCreature:
 	case Kind::TieLeashToCreature:
 		result = GiveFightCommand(*entity, command);
 		break;

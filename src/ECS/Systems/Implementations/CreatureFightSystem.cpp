@@ -220,6 +220,29 @@ void LetGoOfArena(ecs::Registry& registry, entt::entity creature)
 	});
 }
 
+/// A stop reached the removed opponent of the creature through the partner in the mind of the creature. The stop of the
+/// removed opponent releases the arena that it made, as each stop of the creature that started the fight does.
+void ReleaseRemovedOpponentsArena(ecs::Registry& registry, entt::entity creature)
+{
+	auto* fighting = registry.TryGet<CreatureFighting>(creature);
+	if (fighting == nullptr || !fighting->removedOpponent.has_value() || fighting->removedOpponent->arena == entt::null)
+	{
+		return;
+	}
+	const auto arena = fighting->removedOpponent->arena;
+	ReleaseArena(registry, arena);
+	fighting->removedOpponent->arena = entt::null;
+	if (fighting->arenaEntity == arena)
+	{
+		fighting->arenaEntity = entt::null;
+	}
+	fight_transcript::Note(creature, "arena_released", [&] {
+		return fight_transcript::Fields {{"creature", fight_transcript::Id(fighting->opponent)},
+		                                 {"arena", fight_transcript::Id(arena)},
+		                                 {"stage", "removed"}};
+	});
+}
+
 /// The plan of the creature stopped, so the plan of its partner stops as a failure too. The creature that started the
 /// fight gives up its plan. The other creature gives up its plan to obey.
 void PartnerPlanFails(entt::entity partner, entt::entity creature, bool partnerStarted)
@@ -907,22 +930,68 @@ void CreatureFightSystem::Withdraw(entt::entity creature)
 	}
 	const auto opponent = fighting->opponent;
 	const auto arena = fighting->arenaEntity;
-	AbortFight(creature);
-	// What it fought and where forget it: the opponent plays out the end of its fight alone. The opponent forgets it
-	// first, so that its departure does not stop the opponent.
+	// The removal stops neither creature. The opponent continues its fight, and its mind finds on its next turn that
+	// this creature is gone. It keeps what this creature was in the fight. An arena that this creature made stays until
+	// a stop reaches this creature through the partner in the mind of the opponent.
 	if (auto* other = registry.Valid(opponent) ? registry.TryGet<CreatureFighting>(opponent) : nullptr;
 	    other != nullptr && other->opponent == creature)
 	{
-		other->opponent = entt::null;
+		other->removedOpponent = CreatureFighting::RemovedOpponent {
+		    .duels = BodyInDuel(registry, creature),
+		    .hasPartner = fighting->partnerInMind,
+		    .arena = fighting->madeArena ? arena : entt::null,
+		};
 	}
-	// It leaves at once, rather than finishing and standing, and lets go of an arena it made
-	Leave(creature);
+	NoteFightOver(creature, "removed");
+	// Its fight health stays as the fight left it
+	auto& record = registry.AllOf<CreatureFightRecord>(creature) ? registry.Get<CreatureFightRecord>(creature)
+	                                                             : registry.Assign<CreatureFightRecord>(creature);
+	record.health = registry.Get<const CreatureFighting>(creature).fighter.health;
+	if (_pressed.has_value() && _pressed->creature == creature)
+	{
+		_pressed.reset();
+	}
+	registry.Remove<CreatureFighting>(creature);
 	if (auto* taken = registry.Valid(arena) ? registry.TryGet<CreatureArena>(arena) : nullptr; taken != nullptr)
 	{
 		taken->first = taken->first == creature ? entt::null : taken->first;
 		taken->second = taken->second == creature ? entt::null : taken->second;
 	}
 	// The fight view of the camera does not end at once. Its next update finds that the arena does not hold the fight.
+}
+
+void CreatureFightSystem::NoticeRemovedOpponent(entt::entity creature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* fighting = registry.Valid(creature) ? registry.TryGet<CreatureFighting>(creature) : nullptr;
+	if (fighting == nullptr || !fighting->removedOpponent.has_value())
+	{
+		return;
+	}
+	// The mind forgets the removed partner. A stop of this creature after this does not reach the removed creature, so
+	// an arena that the removed creature made and that is still there stays for good.
+	fighting->removedOpponent.reset();
+	if (!fighting->partnerInMind)
+	{
+		return;
+	}
+	fighting->partnerInMind = false;
+	const auto outcome = fight::WhenOpponentRemoved(false, fighting->part == CreatureFighting::Part::StandsStill);
+	fight_transcript::Note(creature, "opponent_removed", [&] {
+		return fight_transcript::Fields {{"creature", fight_transcript::Id(creature)},
+		                                 {"stage", Name(fighting->stage)},
+		                                 {"stands_still", outcome == fight::OpponentRemoved::ForgetStandingStill}};
+	});
+	// Only a stop with the partner frees a mind that stands still. No partner is left, so the mind stays still.
+	if (outcome == fight::OpponentRemoved::ForgetStandingStill)
+	{
+		registry.AssignOrReplace<CreatureDemobilised>(creature);
+	}
+	// Before the order to obey, the other creature takes part in the fight only by the partner in its mind
+	if (!fighting->madeArena && fighting->part != CreatureFighting::Part::Obeys)
+	{
+		Leave(creature);
+	}
 }
 
 bool CreatureFightSystem::IsFighting(entt::entity creature) const
@@ -1138,6 +1207,11 @@ void CreatureFightSystem::StageTurn(entt::entity entity)
 		{
 			HandTookHold(entity);
 		}
+		return;
+	}
+	// The game removed the opponent. The fight steps wait until the mind of the creature finds that the opponent is gone.
+	if (fighting->removedOpponent.has_value())
+	{
 		return;
 	}
 	fighting->stageSeconds += k_TurnSeconds;
@@ -1791,12 +1865,17 @@ fight::StopChainResult CreatureFightSystem::RunStops(entt::entity stopper, std::
 	const auto partner = fighting->opponent;
 	auto* other = registry.Valid(partner) ? registry.TryGet<CreatureFighting>(partner) : nullptr;
 	const bool together = other != nullptr && other->opponent == stopper;
-	const auto result = fight::RunStopChain(
-	    {
-	        .duels = {together && BodyInDuel(registry, stopper), together && BodyInDuel(registry, partner)},
-	        .partners = {together && fighting->partnerInMind, together && other->partnerInMind},
-	    },
-	    steps);
+	// After the game removed the partner, the partner keeps what it was in the fight when it went
+	const auto& removed = fighting->removedOpponent;
+	const auto sides =
+	    removed.has_value() && !together
+	        ? fight::SidesAfterRemoval(BodyInDuel(registry, stopper), fighting->partnerInMind, removed->duels,
+	                                   removed->hasPartner)
+	        : fight::StopSides {
+	              .duels = {together && BodyInDuel(registry, stopper), together && BodyInDuel(registry, partner)},
+	              .partners = {together && fighting->partnerInMind, together && other->partnerInMind},
+	          };
+	const auto result = fight::RunStopChain(sides, steps);
 	// A creature that stops what it did no longer leads its fight, and takes leash orders again
 	fighting->leadEnded = fighting->leadEnded || result.stopped[0];
 	if (together)
@@ -1804,6 +1883,17 @@ fight::StopChainResult CreatureFightSystem::RunStops(entt::entity stopper, std::
 		fighting->partnerInMind = result.after.partners[0];
 		other->partnerInMind = result.after.partners[1];
 		other->leadEnded = other->leadEnded || result.stopped[1];
+	}
+	else if (removed.has_value())
+	{
+		fighting->partnerInMind = result.after.partners[0];
+		fighting->removedOpponent->hasPartner = result.after.partners[1];
+		fighting->removedOpponent->duels = result.after.duels[1];
+		// The stop reached the removed creature. Its stop releases the arena that it made.
+		if (result.stopped[1] && removed->arena != entt::null)
+		{
+			ReleaseRemovedOpponentsArena(registry, stopper);
+		}
 	}
 	// A creature that started the fight and stops releases its arena at once. Thus at a knock-out the arena goes in
 	// the same turn, also when the winner started the fight.

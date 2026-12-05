@@ -1726,3 +1726,19 @@ float creature_fight::LifeAfterPayments(float life, float fightHealth, uint32_t 
 	}
 	return life;
 }
+
+OpponentRemoved creature_fight::WhenOpponentRemoved(bool usesOpponent, bool mindStandsStill)
+{
+	if (usesOpponent)
+	{
+		return OpponentRemoved::GiveUp;
+	}
+	// The mind forgets its partner with no stop. Only a stop with the partner frees a mind that stands still.
+	return mindStandsStill ? OpponentRemoved::ForgetStandingStill : OpponentRemoved::Forget;
+}
+
+StopSides creature_fight::SidesAfterRemoval(bool stopperDuels, bool stopperHasPartner, bool removedDuels,
+                                            bool removedHasPartner)
+{
+	return {.duels = {stopperDuels, removedDuels}, .partners = {stopperHasPartner, removedHasPartner}};
+}

@@ -1609,3 +1609,27 @@ TEST(CreatureFight, EachPaymentTakesAQuarterOfTheLostFightHealthFromTheLife)
 	EXPECT_FLOAT_EQ(creature_fight::LifeAfterPayments(0.2f, 0.0f, 1, true), 0.2f);
 	EXPECT_FLOAT_EQ(creature_fight::LifeAfterPayments(1.0f, 0.0f, 2, true), 0.5f);
 }
+
+TEST(CreatureFight, TheCreatureThatStaysGivesUpOnlyWhenItsPlanUsesTheRemovedOpponent)
+{
+	using creature_fight::OpponentRemoved;
+	using creature_fight::WhenOpponentRemoved;
+	EXPECT_EQ(WhenOpponentRemoved(true, false), OpponentRemoved::GiveUp);
+	EXPECT_EQ(WhenOpponentRemoved(true, true), OpponentRemoved::GiveUp);
+	EXPECT_EQ(WhenOpponentRemoved(false, false), OpponentRemoved::Forget);
+	// Only a stop with the partner frees a mind that stands still
+	EXPECT_EQ(WhenOpponentRemoved(false, true), OpponentRemoved::ForgetStandingStill);
+}
+
+TEST(CreatureFight, AStopAfterARemovalReachesTheRemovedOpponentOnlyThroughThePartnerInTheMind)
+{
+	const auto steps = creature_fight::StepsOf(creature_fight::CallOffStart::Failure);
+	// The removed creature keeps what it was in the duel, so the stop is the same as with the creature there
+	const auto inDuel = creature_fight::RunStopChain(creature_fight::SidesAfterRemoval(true, true, true, true), steps);
+	EXPECT_EQ(inDuel.gains, (std::array<uint32_t, 2> {2, 2}));
+	EXPECT_EQ(inDuel.stopped, (std::array<bool, 2> {true, true}));
+	// With no partner in either mind and no duel, the stop does not reach the removed creature
+	const auto forgotten = creature_fight::RunStopChain(creature_fight::SidesAfterRemoval(false, false, false, false), steps);
+	EXPECT_EQ(forgotten.stopped, (std::array<bool, 2> {true, false}));
+	EXPECT_EQ(forgotten.gains, (std::array<uint32_t, 2> {0, 0}));
+}

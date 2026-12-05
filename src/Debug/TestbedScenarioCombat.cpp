@@ -575,6 +575,21 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 	                 Fight(Kind::KnockOut, 1, 0, 12.8f)},
 	});
 
+	all.push_back({
+	    .id = "combat.first_creature_removed_in_duel",
+	    .name = "The first creature goes from the game in the duel",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight: the player's red tiger starts the fight, so it makes the arena. Nineteen "
+	                   "seconds after the start, in the duel, the game removes the red tiger, as a script that deletes "
+	                   "it does.",
+	    .expected = "The red tiger goes at once. On its next turn the blue tiger stops its fight with no happy or sad "
+	                "response, and the ring of light of the arena goes in the same turn.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 Fight(Kind::RemoveCreature, 0, 1, 17.8f)},
+	});
+
 	const auto enterTemple = [](float delaySeconds) {
 		return Command {
 		    .kind = Kind::EnterTemple, .delaySeconds = delaySeconds, .value = static_cast<size_t>(TempleRoom::Main)};

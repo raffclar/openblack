@@ -59,6 +59,7 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureCasting.h"
+#include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
@@ -110,6 +111,7 @@
 #include "ECS/PhysicsClasses.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureHelpSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
@@ -761,10 +763,21 @@ void CreatureMindSystem::ForgetGoneThings(entt::entity creature, components::Cre
 			    creature, {.kind = creature_help::Kind::FailureExplanation, .parameter = creature_lost_thing::k_LostThing});
 		}
 		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} lost a thing that it used", entt::to_integral(creature));
+		// The give-up stops a fight that the creature is in, with the strength gains of the stop. The stop also reaches
+		// an opponent that the game removed, through the partner in the mind.
+		if (registry.AllOf<CreatureFighting>(creature) && Locator::creatureFightSystem::has_value())
+		{
+			Locator::creatureFightSystem::value().CallOffForPlan(creature);
+		}
 		Abandon(creature, mind);
 		idle.step = idle.agenda.size();
 		idle.stepStarted = false;
 		idle.gaveUp = true;
+	}
+	// The mind forgets an opponent that the game removed, also when the creature did not stop for it
+	if (Locator::creatureFightSystem::has_value())
+	{
+		Locator::creatureFightSystem::value().NoticeRemovedOpponent(creature);
 	}
 	mind.beliefs.ForgetIfAnyWent(registry.GetEntitiesGone(),
 	                             [&registry](entt::entity thing) { return !registry.Valid(thing); });
