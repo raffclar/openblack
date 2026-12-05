@@ -36,6 +36,7 @@
 #include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Common/FixedFormat.h"
+#include "Common/FramePace.h"
 #include "Common/GameRandom.h"
 #include "Common/IntegerSteps.h"
 #include "Common/MachineClock.h"
@@ -968,8 +969,9 @@ void GameInterface::DrawNewPlayerScreen(glm::u16vec2 resolution, glm::ivec2 mous
 	_canvas.Begin(resolution);
 	_pointerCanvas.Begin(resolution);
 	_painter.Begin(resolution);
-	_newPlayerBox->Update(frameMilliseconds / 1000.0f);
-	_skirmishBox->Update(frameMilliseconds / 1000.0f);
+	const float frameSeconds = frame_pace::Seconds(std::chrono::duration<float, std::milli>(frameMilliseconds));
+	_newPlayerBox->Update(frameSeconds);
+	_skirmishBox->Update(frameSeconds);
 	DrawMenuBackdrop(resolution, frameMilliseconds);
 	_newPlayerBox->Draw(_painter);
 	_skirmishBox->Draw(_painter);

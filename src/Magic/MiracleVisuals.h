@@ -56,8 +56,8 @@ inline constexpr float k_GlobeSeedScale = 0.6f;
 /// the camera by the dome's radius. The game finds the way to the camera with the inverse square root of its 3D engine.
 [[nodiscard]] glm::vec3 GlobeSortPoint(const glm::vec3& middle, const glm::vec3& camera, float radius);
 
-/// The glint's frame after some seconds more
-[[nodiscard]] float StepGlint(float frame, float seconds);
+/// The glint's frame after some milliseconds more of the game's time
+[[nodiscard]] float StepGlint(float frame, float milliseconds);
 /// The corner of the glint's cell in the sheet: a quarter across for each of its column and row
 [[nodiscard]] glm::vec2 GlintUvOffset(float frame);
 

@@ -1415,7 +1415,7 @@ void TempleInterior::UpdateMapMarkers(float seconds)
 			                       .glow = at + glm::vec3(0.0f, 0.1f, 0.0f)});
 		});
 	}
-	// The markers turn a radian a second while the map is drawn
+	// The markers turn a radian a second of the real time while the map is drawn
 	_mapMarkerTurn += seconds;
 }
 
@@ -1513,8 +1513,7 @@ void TempleInterior::UpdateMapSpells()
 		    });
 	    });
 	// The seeds turn by the game's time, which stops while the player is in the temple
-	const auto gameTime =
-	    Locator::time::has_value() ? std::chrono::duration<float>(Locator::time::value().GetFrameGameTime()).count() : 0.0f;
+	const auto gameTime = Locator::time::has_value() ? frame_pace::Seconds(Locator::time::value().GetFrameGameTime()) : 0.0f;
 	auto effects = GameMapSpellEffects();
 	_mapSpells.Update(casts, gameTime, _mapEffectStep, effects);
 }
@@ -1926,7 +1925,7 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 				           return island.HeightUnitsOf(cell, corner.x, corner.y);
 			           });
 		}
-		UpdateMapMarkers(milliseconds / 1000.0f);
+		UpdateMapMarkers(frame_pace::Seconds(realTime));
 		// The temple is lit by the alignment, pulsing with the time
 		_light = TempleLight::At(Locator::alignmentSystem::value().GetTempleLightAlignment(),
 		                         static_cast<uint32_t>(machine_clock::Ticks()));
@@ -1943,10 +1942,10 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 			_caveTrophies.clear();
 			_caveSeeds.clear();
 		}
-		// The main room moves the pool's shimmer on while the main room is drawn
+		// The main room moves the pool's shimmer on by the real time of the frame while the main room is drawn
 		if (IsRoomDrawn(TempleRoom::Main))
 		{
-			_poolTime += milliseconds / 1000.0f;
+			_poolTime += frame_pace::Seconds(realTime);
 		}
 		if (_cameraModel != nullptr)
 		{

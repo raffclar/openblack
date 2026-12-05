@@ -46,6 +46,7 @@
 #include "Sound/ScriptSoundEffect.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
+#include "Common/FramePace.h"
 #endif
 #include "Common/GameLanguage.h"
 #include "Common/GameRandom.h"
@@ -1163,8 +1164,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				}
 				updateDrawnScenery();
 				// The static of each fizzing creature slides only when the frame draws its body on the screen
-				Locator::creatureFizzSystem::value().SlideDrawnStatic(
-				    std::chrono::duration<float>(clock.GetFrameGameTime()).count());
+				Locator::creatureFizzSystem::value().SlideDrawnStatic(frame_pace::Seconds(clock.GetFrameGameTime()));
 				// The fast simulation mode makes every frame ready, also the ones it does not draw: the game's things go
 				// by what the frames make ready, so a frame left out would change the run
 				Locator::rendereringSystem::value().PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths,

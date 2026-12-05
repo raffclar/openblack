@@ -35,6 +35,7 @@
 #include "Camera/NearClipping.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Camera/WorldCamera.h"
+#include "Common/FramePace.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/CarriedByTornado.h"
 #include "ECS/Components/Creature.h"
@@ -179,7 +180,7 @@ void Game::UpdateCamera()
 	// The lens glides on the game's time, and holds while the player is in the temple, whose own lens it has
 	if (!(Locator::temple::has_value() && Locator::temple::value().Active()))
 	{
-		camera.UpdateLens(std::chrono::duration<float>(Locator::time::value().GetFrameGameTime()).count());
+		camera.UpdateLens(frame_pace::Seconds(Locator::time::value().GetFrameGameTime()));
 	}
 	if (demoCamera.has_value())
 	{
