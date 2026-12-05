@@ -1008,7 +1008,8 @@ void AddSingingStones(std::vector<Scenario>& all)
 	                .look = {k_Ring.x, 10.0f, k_Ring.y}},
 	    .objects = {{.type = AnimalInfo::Cow, .offset = k_Ring + glm::vec2 {3.0f, 0.0f}, .life = 0.0f},
 	                {.type = VillagerInfo::CelticFarmerMale, .offset = k_Ring + glm::vec2 {-6.0f, 0.0f}, .life = 0.0f}},
-	    .commands = {{.kind = Kind::RunScript,
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
+	                 {.kind = Kind::RunScript,
 	                  .delaySeconds = 4.0f,
 	                  .script = "BringBackTheDead",
 	                  .scriptGlobals = {{"SSBringBackToLifeActive", {.number = 0.0f}}}}},
@@ -1029,7 +1030,8 @@ void AddSingingStones(std::vector<Scenario>& all)
 	    .framing = {.shot = Shot::Placed,
 	                .eye = {k_Ring.x - 7.0f, 14.0f, k_Ring.y + 3.0f},
 	                .look = {k_Ring.x + 9.0f, 10.0f, k_Ring.y - 1.0f}},
-	    .commands = {{.kind = Kind::RunScript,
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
+	                 {.kind = Kind::RunScript,
 	                  .delaySeconds = 2.0f,
 	                  .script = "TwinkleSequence",
 	                  .scriptGlobals = {{"SSDoneBats", {.number = 0.0f}}}}},
@@ -1048,7 +1050,8 @@ void AddSingingStones(std::vector<Scenario>& all)
 	                "scene, the snow continues to fall.",
 	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
 	    .framing = {.shot = Shot::Placed, .eye = {k_Ring.x, 20.0f, k_Ring.y - 40.0f}, .look = {k_Ring.x, 10.0f, k_Ring.y}},
-	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 2.0f, .script = "WhiteChristmasSequence"}},
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
+	                 {.kind = Kind::RunScript, .delaySeconds = 2.0f, .script = "WhiteChristmasSequence"}},
 	});
 }
 
