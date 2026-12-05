@@ -218,3 +218,15 @@ TEST(EndGameBox, TheBandHasHalfTheOpacityOfTheBoxInWholeSteps)
 	EXPECT_EQ(BandOpacity(1), 0);
 	EXPECT_EQ(BandOpacity(0), 0);
 }
+
+// The box shows in whole steps of 255: the part of a step is cut off, not rounded
+TEST(EndGameBox, TheBoxOpacityIsCutOffToAWholeStep)
+{
+	EXPECT_EQ(BoxOpacity(1.0f), 255);
+	EXPECT_EQ(BoxOpacity(0.0f), 0);
+	EXPECT_EQ(BoxOpacity(0.5f), 127);
+	EXPECT_EQ(BoxOpacity(0.99f), 252);
+	EXPECT_EQ(BoxOpacity(0.003f), 0);
+	EXPECT_EQ(BoxOpacity(1.5f), 255);
+	EXPECT_EQ(BoxOpacity(-0.5f), 0);
+}
