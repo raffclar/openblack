@@ -517,6 +517,7 @@ void CreatureMindSystem::Abandon(entt::entity creature, CreatureMindState& mind)
 	// The sweep of its eyes starts again if an action stopped it
 	mind.eyesSweep = true;
 	mind.ownPlanSinceStop = false;
+	mind.showingDesire = false;
 	mind.planForced = false;
 	mind.forcedPlanCounts = false;
 	mind.leashLead = creature_leash::Lead::None;
