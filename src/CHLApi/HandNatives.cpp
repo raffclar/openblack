@@ -248,8 +248,8 @@ void GetObjectClicked() // 421 GET_OBJECT_CLICKED
 
 void SetHandDemoKeys() // 459 SET_HAND_DEMO_KEYS
 {
-	// The game does nothing with it
-	static_cast<void>(Pop());
+	// The game does nothing, and it does not remove the value from the stack (see docs/vanilla-bugs.md)
+	Locator::vm::value().LeaveArguments();
 }
 
 } // namespace openblack::chlapi
