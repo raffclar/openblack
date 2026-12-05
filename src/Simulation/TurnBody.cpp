@@ -440,7 +440,7 @@ void PlayCreatureTurnStep(game_turn::Step step, entt::entity creature)
 		Locator::leashSystem::value().CreatureTurn(creature);
 		break;
 	}
-	case Step::CreaturePhysiology:
+	case Step::CreatureMapMove:
 	{
 		// What it carries takes its place in the world, but not the place of its hand. The thing gets the map position
 		// that the creature kept from its last turn.
@@ -455,6 +455,17 @@ void PlayCreatureTurnStep(game_turn::Step step, entt::entity creature)
 		{
 			Locator::entitiesMap::value().Moved(creature);
 		}
+		break;
+	}
+	case Step::CreatureMindStart:
+	{
+		// It forgets the things that went, and the move of its map position makes it look at the land
+		auto creatureMind = profiler.BeginScoped(Profiler::Stage::CreatureMindUpdate);
+		Locator::creatureMindSystem::value().MindTurnStart(creature);
+		break;
+	}
+	case Step::CreaturePhysiology:
+	{
 		// It ages, grows, gets hungry, tired and thirsty, and heals while it sleeps
 		auto creaturePhysiology = profiler.BeginScoped(Profiler::Stage::CreaturePhysiologyUpdate);
 		Locator::creaturePhysiologySystem::value().CreatureTurn(creature);
@@ -884,6 +895,8 @@ void PlayTurnStep(game_turn::Step step, TurnViewInterface& view)
 		Locator::creatureMindSystem::value().BeginTurn();
 		Locator::creatureObjectActionSystem::value().BeginTurn();
 		break;
+	case Step::CreatureMapMove:
+	case Step::CreatureMindStart:
 	case Step::CreaturePhysiology:
 	case Step::CreaturePens:
 	case Step::CreatureBreath:

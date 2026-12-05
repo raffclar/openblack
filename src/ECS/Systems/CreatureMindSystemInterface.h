@@ -67,7 +67,10 @@ public:
 	/// Once a game turn, before the creatures' own turns: the feedback of a release reaches each mind when its wait is
 	/// over
 	virtual void BeginTurn() {}
-	/// The first part of the mind in the creature's own turn: it looks about and sees to its emergencies
+	/// The start of the mind in the creature's own turn, before its body lives the turn. It forgets the things that
+	/// went. Then, when its turn moved its map position, it looks at the land and far about.
+	virtual void MindTurnStart(entt::entity /*creature*/) {}
+	/// The next part of the mind in the creature's own turn: it looks about and sees to its emergencies
 	virtual void MindTurn(entt::entity /*creature*/) {}
 	/// The second part of the mind in the creature's own turn: its desires change, and it decides when it has no plan
 	virtual void DesiresTurn(entt::entity /*creature*/) {}

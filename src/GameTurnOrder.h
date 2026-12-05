@@ -149,6 +149,10 @@ enum class Step : uint8_t
 	ForestGrowth,
 	/// The parts of the creatures' turns that are not for one creature, before the turn of the living
 	CreaturesTurnStart,
+	/// What a creature carries follows it, and its map position moves to where its body stands
+	CreatureMapMove,
+	/// The start of a creature's mind: it forgets the things that went, and it looks at the land as its map position moves
+	CreatureMindStart,
 	CreaturePhysiology,
 	CreaturePens,
 	/// The breath of a creature goes back to the resting period of its size
@@ -156,7 +160,7 @@ enum class Step : uint8_t
 	CreatureBodies,
 	CreatureSkin,
 	Leashes,
-	/// The first part of a creature's mind: it looks about and sees to its emergencies
+	/// The next part of a creature's mind: it looks about and sees to its emergencies
 	CreatureMinds,
 	/// The second part of a creature's mind: its desires change, and it decides when it has no plan
 	CreatureDesires,
@@ -421,6 +425,9 @@ inline constexpr std::array k_CreaturesTurn = std::to_array<Step>({
     Step::CreatureBreath,
     // The leash pulls it and keeps it near, before its body lives the turn
     Step::Leashes,
+    // Its map position moves, and the move makes it look at the land, before its body grows in the turn
+    Step::CreatureMapMove,
+    Step::CreatureMindStart,
     Step::CreaturePhysiology,
     Step::CreatureMinds,
     // The advisor tells of it before its desires change
