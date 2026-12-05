@@ -37,6 +37,7 @@
 #include "ECS/Systems/CameraPathSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
+#include "ECS/Systems/GatheringBoxSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpMessageSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
@@ -44,6 +45,7 @@
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/SaveGameSystemInterface.h"
 #include "GameActionMapInterface.h"
+#include "Gui/ChatControlsRules.h"
 #include "Gui/VillagerLabels.h"
 #include "Help/HelpProfile.h"
 #include "Help/HelpQuery.h"
@@ -177,6 +179,16 @@ void ShortcutKeys::Update()
 	    help_query::HelpPressAsks(inTemple, PressedByMouse(actions, BindableActionMap::HELP)))
 	{
 		Locator::helpMessageSystem::value().HelpQuery();
+	}
+
+	// The Talk key opens the chat line, with the typed queue empty
+	if (acts(BindableActionMap::TALK) && Locator::gatheringBoxSystem::has_value())
+	{
+		const auto& director = Locator::cinematicDirectorSystem::value();
+		if (gui::chat_controls::TalkOpensChat(director.IsWideScreenOn() && director.GetWideScreenOwner() != 0))
+		{
+			Locator::gatheringBoxSystem::value().Talk();
+		}
 	}
 
 	// The quick save and the quick load keys check their rules now. Their commands save or load at a later turn.

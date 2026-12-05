@@ -111,6 +111,8 @@ public:
 	/// The typed queue becomes empty, as the game does when it resets the input: before the first frame of a game and
 	/// after a save
 	void ClearTypedQueue() noexcept;
+	/// The Talk key acts: the typed queue becomes empty, then the chat line opens. The line closes after it sends.
+	void Talk();
 	/// The game's menu opens, as Escape in play opens it
 	void OpenMenu();
 	/// Makes the symbols' picture again, with the player's own pictures in the places of their symbols
