@@ -11,6 +11,7 @@
 
 #include <array>
 #include <bit>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -60,6 +61,24 @@ TEST(ArtefactRules, AnArtefactOfAnotherTownGoesToTheFrontOfItsNewTown)
 	EXPECT_TRUE(JoinsFrontOfTown(true, false));
 	// An artefact among this town's artefacts keeps its place
 	EXPECT_FALSE(JoinsFrontOfTown(true, true));
+}
+
+TEST(ArtefactRules, OnlyAKindWithAMultiplierCanBecomeAnArtefact)
+{
+	// A rock has a small multiplier above zero
+	EXPECT_TRUE(CanBecomeArtefact(0.0002f, false));
+	// A tree has a multiplier of zero
+	EXPECT_FALSE(CanBecomeArtefact(0.0f, false));
+	EXPECT_FALSE(CanBecomeArtefact(-1.0f, false));
+	EXPECT_FALSE(CanBecomeArtefact(std::numeric_limits<float>::quiet_NaN(), false));
+	// A thing that a script holds cannot become an artefact
+	EXPECT_FALSE(CanBecomeArtefact(0.0002f, true));
+}
+
+TEST(ArtefactRules, ATreeArtefactShowsNoDeedToTheCreature)
+{
+	EXPECT_TRUE(ShowsDeedToCreature(false));
+	EXPECT_FALSE(ShowsDeedToCreature(true));
 }
 
 TEST(ArtefactRules, VillagersWantADanceLessTheFartherAndFullerItIs)
