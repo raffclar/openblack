@@ -159,6 +159,14 @@ void JoinLine(Flock& flock, entt::entity animal)
 {
 	flock.members.insert(flock.members.begin(), animal);
 }
+
+/// The distance in metres from an animal to a thing, as the game measures it: from map position to map position, with
+/// the square root of the game's table. The altitude does not count.
+float MapDistanceTo(const ecs::Registry& registry, const Animal& animal, entt::entity thing)
+{
+	const map_coords::MapCoords here {.x = animal.move.position.x, .z = animal.move.position.y};
+	return gutils::GetDistanceInMetres(here, ecs::thing_map_place::Of(registry, thing));
+}
 } // namespace
 
 entt::entity AnimalSystem::CreateFlock(glm::vec2 centre, float domainRadius, float flockDistance)
@@ -347,7 +355,7 @@ uint16_t AnimalSystem::TurnPieceTowards(entt::entity entity, uint16_t angle)
 		return angle;
 	}
 	// It turns harder when it is near the place that it goes to, so an animal on that place turns at once
-	const float distance = glm::length(glm::vec2(animal->move.goal - animal->move.position)) * map_coords::k_MetresPerFixed;
+	const float distance = gutils::GetDistanceInMetres(animal->move.position, animal->move.goal);
 	const auto turn = animals::TurnTowards(animal->move.angle, angle, TurnAngleOf(*animal), animal->move.speed, distance);
 	animal->move.angle = turn.angle;
 	SyncWorld(*animal);
@@ -1089,7 +1097,7 @@ void AnimalSystem::SpecialMoveToPos(entt::entity entity, Animal& animal)
 	}
 	// Close to its goal it takes its usual speed
 	if (animal.move.stage == animals::MoveStage::StepThrough &&
-	    glm::distance(Metres(animal.move.position), Metres(animal.move.goal)) <= k_SpecialMoveSlowing)
+	    gutils::GetDistanceInMetres(animal.move.position, animal.move.goal) <= k_SpecialMoveSlowing)
 	{
 		SetSpeed(animal, 0);
 	}
@@ -1510,7 +1518,7 @@ bool AnimalSystem::PreyStillValid(entt::entity entity, const Animal& animal)
 		    action->states[static_cast<size_t>(LivingAction::Index::Top)] == static_cast<uint8_t>(VillagerStates::Dying);
 		valid = !dying && transform.position.y - Ground(Xz(transform.position)) <= flock_rules::k_PreyMaxHeight &&
 		        ScriptAllowsHunt(entity, hunt.prey) &&
-		        glm::distance(Metres(animal.move.position), Xz(transform.position)) < InfoOf(animal.type).huntingDistance;
+		        MapDistanceTo(registry, animal, hunt.prey) < InfoOf(animal.type).huntingDistance;
 	}
 	if (!valid)
 	{
@@ -1653,7 +1661,7 @@ void AnimalSystem::Chase(entt::entity wolf, Animal& animal)
 	// It heads straight for the prey, unless within a step of it already
 	const auto prey = hunt.prey;
 	const auto preyPoint = Xz(registry.Get<const Transform>(prey).position);
-	if (!(glm::distance(Metres(animal.move.position), preyPoint) < map_coords::ToMetres(animal.move.speed)))
+	if (!(MapDistanceTo(registry, animal, prey) < map_coords::ToMetres(animal.move.speed)))
 	{
 		// The chase is a walk step to the prey that keeps the height of the hunter
 		animal.move.goal = Fixed(preyPoint);
@@ -1665,7 +1673,7 @@ void AnimalSystem::Chase(entt::entity wolf, Animal& animal)
 		return;
 	}
 	// Close enough and facing it, it leaps. Not facing it, it gives up the prey
-	const float distance = glm::distance(Metres(animal.move.position), preyPoint);
+	const float distance = MapDistanceTo(registry, animal, prey);
 	const float scale = registry.Get<const Transform>(wolf).scale.x;
 	const auto pounceClip = animals::hunters::ClipsOf(animal.type).transform([](const auto& clips) { return clips.pounce; });
 	const float reach =
@@ -1723,8 +1731,7 @@ void AnimalSystem::Pounce(entt::entity wolf, Animal& animal)
 		return;
 	}
 	const auto prey = hunt.prey;
-	if (glm::distance(Metres(animal.move.position), Xz(registry.Get<const Transform>(prey).position)) <=
-	    flock_rules::k_PounceReach)
+	if (MapDistanceTo(registry, animal, prey) <= flock_rules::k_PounceReach)
 	{
 		BringDown(wolf, prey);
 	}
