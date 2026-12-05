@@ -286,6 +286,8 @@ struct RenderContext
 		float zoom;
 		glm::vec2 slide;
 		glm::vec3 position;
+		/// The size of the glow for the far cull: the scale of the creed object, times the scale of the glow
+		float size;
 	};
 	std::vector<CreedGlowDraw> creedGlowDraws;
 	/// The villagers a script draws in high detail this frame, with the model each wears and the matrix it is drawn by:

@@ -2222,10 +2222,10 @@ void CreatureAnimationSystem::PlaceHandGlows(Registry& things, entt::entity crea
 		glm::vec3 point(0.0f);
 		if (place == Place::Circling)
 		{
-			// It turns about the up axis above the body
+			// It turns about the up axis above the body, where the frame draws the body
 			creature_hand_glow::Turn(motion, gameMs);
 			axes = creature_hand_glow::CirclingAxes(motion.turn);
-			point = creature_hand_glow::CirclingPoint(transform->position, body->size);
+			point = creature_hand_glow::CirclingPoint(drawn.position, body->size);
 		}
 		else
 		{
@@ -2266,6 +2266,7 @@ void CreatureAnimationSystem::PlaceHandGlows(Registry& things, entt::entity crea
 		    .model = creature_hand_glow::ModelMatrix(axes, point, transform->scale.x, glow->scale),
 		    .zoom = zoom,
 		    .slide = motion.slide,
+		    .size = creature_hand_glow::Size(transform->scale.x, glow->scale),
 		};
 	}
 }

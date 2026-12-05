@@ -249,3 +249,8 @@ glm::mat4 creature_hand_glow::ModelMatrix(const glm::mat3& unitAxes, const glm::
 	model[3] = glm::vec4(point, 1.0f);
 	return model;
 }
+
+float creature_hand_glow::Size(float bodyScale, float glowScale)
+{
+	return (k_BodyScale * bodyScale) * glowScale;
+}
