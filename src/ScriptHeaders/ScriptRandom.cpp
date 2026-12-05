@@ -10,6 +10,7 @@
 #include "ScriptRandom.h"
 
 #include "Common/GameRandom.h"
+#include "Common/X87.h"
 
 namespace openblack::script::random
 {
@@ -25,8 +26,8 @@ float NumberFrom(float low, float high, GameRandomInterface& random)
 	const float span = high - low;
 	const float width = span + 1.0f;
 	const float drawn = random.GameFloatRand(width) + low;
-	// Cut towards zero, and kept to the low 32 bits
-	return static_cast<float>(static_cast<int32_t>(static_cast<int64_t>(drawn)));
+	// Remove the fraction by the game's rule. A value that is not a number or is out of range gives 0 on each target.
+	return static_cast<float>(x87::ToInteger(drawn));
 }
 
 } // namespace openblack::script::random
