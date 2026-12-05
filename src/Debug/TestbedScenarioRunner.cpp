@@ -645,6 +645,7 @@ void Runner::Start(const Scenario& scenario)
 			    std::string(storm.clouds), std::string(storm.weather), storm.speed, {to.x, land.GetHeightAt(to), to.y});
 		}
 	}
+	ForceEnvironmentWeather(scenario.environment);
 	for (size_t i = 0; i < scenario.particles.size(); ++i)
 	{
 		_particles.push_back({StartParticle(i), 0.0f});
