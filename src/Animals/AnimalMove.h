@@ -46,6 +46,9 @@ struct Move
 	uint16_t angle {0};
 	uint16_t speed {0};
 	MoveStage stage {MoveStage::AtGoal};
+	/// The place of the thing that it hunts, if it has one. Near its goal, it measures its turn to this place, not to
+	/// its goal. The goal can be a different place, for example a point at the side of the thing.
+	std::optional<glm::ivec2> target;
 };
 
 /// The stage of a move from the number of its move state in the game's table of the move states: arrived, the last step

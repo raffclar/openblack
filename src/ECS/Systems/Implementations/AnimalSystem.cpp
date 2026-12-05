@@ -580,6 +580,7 @@ void AnimalSystem::ScriptMoveTo(entt::entity entity, glm::vec2 point)
 		return;
 	}
 	// TODO(town-script-natives): the game also leaves one drowning where it is; openblack's animals don't drown yet
+	KeepTarget(entity, *animal);
 	const auto goal = Fixed(point);
 	if (animals::AreWeThere(animal->move.position, goal, animal->move.speed))
 	{
@@ -760,8 +761,8 @@ void AnimalSystem::SetupMoveRoundToFixed(entt::entity entity, Animal& animal, gl
 	walk.gameAngle = animal.move.angle;
 	walk.yAngle = animal.heading;
 	walk.speed = 0.0f;
-	registry.AssignOrReplace<TurningWalker>(entity,
-	                                        TurningWalker {.turnAngle = TurnAngleOf(animal), .speed = animal.move.speed});
+	registry.AssignOrReplace<TurningWalker>(
+	    entity, TurningWalker {.turnAngle = TurnAngleOf(animal), .speed = animal.move.speed, .target = animal.move.target});
 	auto& transform = registry.Get<Transform>(entity);
 	transform.position.x = walk.placedAt.x;
 	transform.position.z = walk.placedAt.y;
@@ -907,6 +908,8 @@ void AnimalSystem::AnimalTurn(entt::entity entity)
 	animal.previousPosition = animal.position;
 	animal.previousHeading = animal.heading;
 	++animal.turnsInState;
+	// Its prey can have moved since its last turn
+	KeepTarget(entity, animal);
 	// An animal of a puzzle game has no needs and decides nothing. It only moves to where its puzzle sends it.
 	if (registry.AllOf<PuzzlePiece>(entity))
 	{
@@ -1487,6 +1490,7 @@ bool AnimalSystem::ReactToFoodNeeds(entt::entity entity, Animal& animal)
 		return true;
 	}
 	hunt.prey = FindPrey(entity, animal);
+	KeepTarget(entity, animal);
 	if (hunt.prey == entt::null && hunt.remembered.has_value())
 	{
 		// None now: it goes at its hunting speed to where it last found some
@@ -1553,6 +1557,7 @@ void AnimalSystem::SetupMoveToTarget(entt::entity wolf, Animal& animal, entt::en
 {
 	auto& registry = EntityRegistry();
 	HuntOf(wolf)->prey = prey;
+	KeepTarget(wolf, animal);
 	// It makes for where it can reach the prey
 	const auto preyPoint = Xz(registry.Get<const Transform>(prey).position);
 	const auto goal = animals::WorkingPosition(preyPoint, RadiusOf(prey), Metres(animal.move.position), RadiusOf(wolf));
@@ -1574,6 +1579,7 @@ void AnimalSystem::Abandon(entt::entity wolf, Animal& animal)
 	auto& hunt = *HuntOf(wolf);
 	hunt.prey = entt::null;
 	hunt.remembered.reset();
+	KeepTarget(wolf, animal);
 	// A spell wolf runs on. A wild hunter wanders off at its usual speed
 	if (EntityRegistry().AllOf<SpellWolf>(wolf))
 	{
@@ -1663,8 +1669,9 @@ void AnimalSystem::Chase(entt::entity wolf, Animal& animal)
 	const auto preyPoint = Xz(registry.Get<const Transform>(prey).position);
 	if (!(MapDistanceTo(registry, animal, prey) < map_coords::ToMetres(animal.move.speed)))
 	{
-		// The chase is a walk step to the prey that keeps the height of the hunter
-		animal.move.goal = Fixed(preyPoint);
+		// The chase is a walk step to the map place of the prey that keeps the height of the hunter
+		const auto preyPlace = ecs::thing_map_place::Of(registry, prey);
+		animal.move.goal = {preyPlace.x, preyPlace.z};
 		MoveToKeepingHeight(animal);
 	}
 	if (_turn - hunt.huntStart >= info.chaseTime || !IsHuntingTargetValid(wolf, animal, prey))
@@ -1713,6 +1720,7 @@ void AnimalSystem::Pounce(entt::entity wolf, Animal& animal)
 	{
 		hunt.prey = entt::null;
 		hunt.remembered.reset();
+		KeepTarget(wolf, animal);
 	}
 	// The leap continues along its last step
 	animal.move.position += animal.move.step;
@@ -1870,6 +1878,7 @@ void AnimalSystem::FinishPouncing(entt::entity wolf, Animal& animal, entt::entit
 	Fed(wolf, animal);
 	hunt.prey = entt::null;
 	hunt.remembered.reset();
+	KeepTarget(wolf, animal);
 	// It goes its scale short of the prey to eat it
 	const auto& preyTransform = registry.Get<const Transform>(prey);
 	const auto preyPoint = Xz(preyTransform.position);

@@ -83,6 +83,46 @@ TEST(AnimalMove, NearItsGoalItMeasuresTheDistanceAsTheGameDoes)
 	EXPECT_TRUE(differs);
 }
 
+TEST(AnimalMove, WithATargetItMeasuresTheTurnToTheTarget)
+{
+	// The goal is 2 m behind and to the side, near enough to make it turn harder. The target is 20 m from the animal,
+	// thus the turn is less hard. The animal turns towards the goal, but the distance is to the target.
+	const glm::ivec2 goal {map_coords::ToFixed(-1.0f), map_coords::ToFixed(1.5f)};
+	const glm::ivec2 target {map_coords::ToFixed(-12.0f), map_coords::ToFixed(16.0f)};
+	const auto heading = gutils::GetAngleFromXZ(glm::ivec2(0, 0), goal);
+	const float preyMetres = gutils::GetDistanceInMetres(glm::ivec2(0, 0), target);
+	const float goalMetres = gutils::GetDistanceInMetres(glm::ivec2(0, 0), goal);
+
+	Move withTarget {.position = {0, 0}, .angle = 0, .speed = k_Speed, .target = target};
+	const auto turn = SetUpMove(withTarget, goal, k_TurnAngle);
+	EXPECT_EQ(turn.step, TurnTowards(0, heading, k_TurnAngle, k_Speed, preyMetres).step);
+	EXPECT_NE(turn.step, TurnTowards(0, heading, k_TurnAngle, k_Speed, goalMetres).step);
+
+	// The same move with no target measures the turn to the goal
+	Move noTarget {.position = {0, 0}, .angle = 0, .speed = k_Speed};
+	EXPECT_EQ(SetUpMove(noTarget, goal, k_TurnAngle).step, TurnTowards(0, heading, k_TurnAngle, k_Speed, goalMetres).step);
+}
+
+TEST(AnimalMove, EachStepOfAMoveWithATargetMeasuresTheTurnToTheTarget)
+{
+	// The animal faces away from its goal, which is far. It gets a target at its side after the start of the move, so
+	// its next turn is harder.
+	const glm::ivec2 goal {map_coords::ToFixed(-60.0f), map_coords::ToFixed(10.0f)};
+	const glm::ivec2 target {map_coords::ToFixed(0.5f), map_coords::ToFixed(0.5f)};
+	Move move {.position = {0, 0}, .angle = 0, .speed = k_Speed};
+	(void)SetUpMove(move, goal, k_TurnAngle);
+	move.target = target;
+	const auto before = move;
+	const auto heading = gutils::GetAngleFromXZ(before.position, goal);
+	const float preyMetres = gutils::GetDistanceInMetres(before.position, target);
+	const float goalMetres = gutils::GetDistanceInMetres(before.position, goal);
+	const auto result = StepMove(move, k_TurnAngle);
+	ASSERT_TRUE(result.turned);
+	EXPECT_EQ(result.turn.step, TurnTowards(before.angle, heading, k_TurnAngle, k_Speed, preyMetres).step);
+	EXPECT_NE(result.turn.step, TurnTowards(before.angle, heading, k_TurnAngle, k_Speed, goalMetres).step);
+	EXPECT_GT(std::abs(result.turn.step), static_cast<int32_t>(k_TurnAngle));
+}
+
 TEST(AnimalMove, ItStepsItsSpeedAndArrivesTheTurnAfterComingWithinAStep)
 {
 	Move move {.position = {0, 0}, .speed = k_Speed};

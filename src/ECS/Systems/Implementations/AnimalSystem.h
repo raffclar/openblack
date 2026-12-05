@@ -248,6 +248,9 @@ private:
 	void ChooseLair(entt::entity entity, components::Animal& animal);
 	/// The hunt of a spell wolf or of a wild hunter, none for another animal
 	[[nodiscard]] static components::HuntState* HuntOf(entt::entity hunter);
+	/// The move of a hunter keeps the place of its prey as its target, which the turn near its goal measures to. An
+	/// animal with no prey has no target
+	static void KeepTarget(entt::entity entity, components::Animal& animal);
 	/// A hunter that eats is hungry no more
 	static void Fed(entt::entity hunter, components::Animal& animal);
 	/// A wild hunter's speed by its place in its kind's speed group, and its clip at that speed. A spell wolf keeps its
