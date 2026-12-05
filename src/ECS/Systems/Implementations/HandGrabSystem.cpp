@@ -2485,6 +2485,19 @@ std::optional<entt::entity> HandGrabSystem::GetLockedOn() const
 	return LockedOnNow();
 }
 
+bool HandGrabSystem::WaitsForLockTurn() const
+{
+	// The input and the frames of this computer act with its own hand
+	const hand_grab::HandGrabWorldInterface::ActingPlayer own(*_world, _world->OwnHandPlayer());
+	const auto* grab = Grab();
+	if (grab == nullptr)
+	{
+		return false;
+	}
+	// The end that the end of the interface lock sent does not count: the interface does not wait for it
+	return grab->locking != entt::null || (LockedOnNow().has_value() && grab->scoopEnd == HandGrab::ScoopEnd::LetGo);
+}
+
 std::optional<entt::entity> HandGrabSystem::GetLockedOnOf(PlayerNames player) const
 {
 	const hand_grab::HandGrabWorldInterface::ActingPlayer acting(*_world, player);

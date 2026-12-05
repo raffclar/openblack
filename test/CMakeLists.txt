@@ -2048,6 +2048,9 @@ openblack_setup_and_add_test(
   test_instance_walk graphics/test_instance_walk.cpp
 )
 openblack_setup_and_add_test(test_hand_reports test_hand_reports.cpp)
+if(MSVC)
+  target_compile_options(test_hand_reports PRIVATE /bigobj)
+endif()
 openblack_setup_and_add_test(test_magic_pile_height test_magic_pile_height.cpp)
 openblack_setup_and_add_test(test_build_version test_build_version.cpp)
 openblack_setup_and_add_test(test_gods_ring_map online/test_gods_ring_map.cpp)

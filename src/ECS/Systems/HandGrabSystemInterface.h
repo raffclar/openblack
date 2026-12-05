@@ -170,6 +170,10 @@ public:
 	/// The field, fish farm or pile that the hand of a player scoops from. The turns read this, because it is the same on
 	/// every computer.
 	[[nodiscard]] virtual std::optional<entt::entity> GetLockedOnOf(PlayerNames /*player*/) const { return std::nullopt; }
+	/// Whether the hand of this computer waits for a turn to do a lock on a field, a fish farm or a pile, or its end: the
+	/// press sent the lock and no turn did it yet, or the let go of the button sent the end of the scoop and no turn did
+	/// it yet
+	[[nodiscard]] virtual bool WaitsForLockTurn() const { return false; }
 	/// Whether the Action button is down to throw what the hand holds
 	[[nodiscard]] virtual bool IsAboutToThrow() const { return false; }
 	/// Whether the creature under the pointer can take what the hand holds as a gift
