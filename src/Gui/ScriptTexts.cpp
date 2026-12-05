@@ -112,12 +112,19 @@ std::vector<script_text::DrawnLine> script_text::Lay(const ScreenBox& box, std::
 	auto top = box.min.y;
 	for (const auto& line : lines)
 	{
-		drawn.push_back({
-		    .words = line,
-		    .at = {((boxWidth - width(line)) * 0.5f) + box.min.x, top},
-		    .topShare = box.max.y < top ? 0.0f : 1.0f,
-		    .bottomShare = box.max.y < top + box.size ? 0.0f : 1.0f,
-		});
+		// The bottom of the box cuts the line. A line that starts at the bottom shows nothing.
+		const float bottom = top + box.size;
+		const float height = box.max.y < bottom ? box.max.y - top : box.size;
+		if (height > 0.0f)
+		{
+			drawn.push_back({
+			    .words = line,
+			    .at = {((boxWidth - width(line)) * 0.5f) + box.min.x, top},
+			    .topShare = box.max.y < top ? 0.0f : 1.0f,
+			    .bottomShare = box.max.y < bottom ? 0.0f : 1.0f,
+			    .height = height,
+			});
+		}
 		top += box.size;
 		if (box.max.y < top)
 		{

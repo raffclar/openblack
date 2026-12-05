@@ -923,6 +923,10 @@ struct Command
 		/// A script fades the picture to black (value 1), or back to normal (value 0), over whole seconds (amount), as
 		/// the script commands that set the fade do. Needs no creature
 		ScriptFade,
+		/// A script writes words (action, in ASCII) across the screen, as GAME_DRAW_TEXT does. The corner of the box is
+		/// point, its width and height are velocity x and y, the height of a line is amount, all as shares of the
+		/// screen. There is no fade. Needs no creature
+		ScriptScreenText,
 		/// A script sets the interface level (value), as the script command that sets the interface interaction does:
 		/// the camera's features, its keys and the hand's reach. Needs no creature
 		SetInterfaceLevel,

@@ -1257,6 +1257,25 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	});
 
 	// A saved game loads with no fade of the scripts: the load ends the fade first, and the save does not keep it
+	// The bottom of the box of a script's text cuts the line that runs past it
+	all.push_back({
+	    .id = "interface.script_text_cut",
+	    .name = "The box of a script's text cuts its last line",
+	    .facet = Facet::Interface,
+	    .description = "After a second a script writes words across the screen, as GAME_DRAW_TEXT does. The box starts a "
+	                   "quarter across and 0.4 down, half the screen wide and 0.1 high. A line is 0.075 high, so the box "
+	                   "holds one line and a third of the next.",
+	    .expected = "The first line shows in full. Only the top third of the second line shows, and it fades out down to "
+	                "the bottom of the box. Nothing shows under the box. The lines start at the exact point of the box.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::ScriptScreenText,
+	                  .delaySeconds = 1.0f,
+	                  .point = {0.25f, 0.4f},
+	                  .velocity = {0.5f, 0.1f, 0.0f},
+	                  .action = "The bottom of the box cuts the second line of these words",
+	                  .amount = 0.075f}},
+	});
+
 	all.push_back({
 	    .id = "interface.fade_after_load",
 	    .name = "A loaded game shows no fade of the scripts",
