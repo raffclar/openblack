@@ -124,6 +124,84 @@ TEST(TypedQueueKeys, TheCharactersGiveTheirKeysBack)
 	EXPECT_FALSE(KeyOfCharacter(u' ').has_value());
 }
 
+TEST(TypedQueueRoutes, ATextBoxTakesEachKeyOnlyThroughTheQueue)
+{
+	for (const auto character : {k_Return, k_Backspace, k_Escape})
+	{
+		EXPECT_EQ(RouteOfKey(Taker::TextBox, character), (KeyRoute {.emptyFirst = false, .queue = true, .atOnce = false}));
+		EXPECT_FALSE(EmptiesAfter(Taker::TextBox, character));
+	}
+}
+
+TEST(TypedQueueRoutes, EscapeClosesTheChatLineAtOnceAndEmptiesTheQueue)
+{
+	EXPECT_EQ(RouteOfKey(Taker::ChatLine, k_Escape), (KeyRoute {.emptyFirst = true, .queue = false, .atOnce = true}));
+	EXPECT_EQ(RouteOfKey(Taker::ChatLine, k_Return), (KeyRoute {.emptyFirst = false, .queue = true, .atOnce = false}));
+	EXPECT_EQ(RouteOfKey(Taker::ChatLine, k_Backspace), (KeyRoute {.emptyFirst = false, .queue = true, .atOnce = false}));
+}
+
+TEST(TypedQueueRoutes, TheChatLineEmptiesTheQueueWhenReturnSends)
+{
+	EXPECT_TRUE(EmptiesAfter(Taker::ChatLine, k_Return));
+	EXPECT_FALSE(EmptiesAfter(Taker::ChatLine, k_Backspace));
+	EXPECT_FALSE(EmptiesAfter(Taker::ChatLine, u'a'));
+
+	// A line typed after Return waits behind it and goes with the queue
+	TypedQueue queue;
+	queue.Push({.character = k_Return});
+	queue.PushText(u"next");
+	const auto taken = queue.Take();
+	ASSERT_TRUE(taken.has_value());
+	if (EmptiesAfter(Taker::ChatLine, taken->character))
+	{
+		queue.Clear();
+	}
+	EXPECT_TRUE(queue.Empty());
+}
+
+TEST(TypedQueueRoutes, ABoxWithNoTextGetsTheKeyAtOnceAndItsCharacterThroughTheQueue)
+{
+	for (const auto character : {k_Return, k_Backspace, k_Escape})
+	{
+		EXPECT_EQ(RouteOfKey(Taker::CharacterBox, character), (KeyRoute {.emptyFirst = false, .queue = true, .atOnce = true}));
+		EXPECT_FALSE(EmptiesAfter(Taker::CharacterBox, character));
+	}
+	// Escape waits behind the letters typed before it, one character in each frame
+	TypedQueue queue;
+	queue.PushText(u"ab");
+	queue.Push({.character = k_Escape});
+	EXPECT_EQ(queue.TakeCharacter(), u"a");
+	EXPECT_EQ(queue.TakeCharacter(), u"b");
+	EXPECT_EQ(queue.TakeCharacter(), std::u16string(1, k_Escape));
+}
+
+TEST(TypedQueue, AFullQueueDropsTheSecondHalfOfASurrogatePair)
+{
+	// As in the game, each entry is one UTF-16 unit and the queue keeps no pair together
+	TypedQueue queue;
+	queue.PushText(std::u16string(k_MostWaiting - 1, u'a'));
+	EXPECT_EQ(queue.PushText(u"\U0001F600"), 1u);
+	EXPECT_EQ(queue.Size(), k_MostWaiting);
+	for (size_t i = 0; i + 1 < k_MostWaiting; ++i)
+	{
+		static_cast<void>(queue.Take());
+	}
+	EXPECT_EQ(queue.TakeCharacter(), std::u16string(1, char16_t {0xD83D}));
+}
+
+TEST(TypedQueue, ClearEmptiesTheQueueForAResetOfTheInput)
+{
+	TypedQueue queue;
+	queue.PushText(u"name");
+	queue.Push({.character = k_Return});
+	queue.Clear();
+	EXPECT_TRUE(queue.Empty());
+	EXPECT_FALSE(queue.Front().has_value());
+	// The queue takes characters again after the reset
+	EXPECT_TRUE(queue.Push({.character = u'x'}));
+	EXPECT_EQ(queue.Front()->character, u'x');
+}
+
 static_assert(
     [] {
 	    TypedQueue queue;

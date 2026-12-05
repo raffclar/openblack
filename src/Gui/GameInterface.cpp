@@ -1852,6 +1852,20 @@ bool GameInterface::ProcessEvent(const SDL_Event& event, glm::u16vec2 resolution
 	}
 }
 
+openblack::input::typed_queue::Taker GameInterface::TakerOf(TypedHandler handler) noexcept
+{
+	using input::typed_queue::Taker;
+	switch (handler)
+	{
+	case TypedHandler::Chat:
+		return Taker::ChatLine;
+	case TypedHandler::TattooEditor:
+		return Taker::CharacterBox;
+	default:
+		return Taker::TextBox;
+	}
+}
+
 std::optional<GameInterface::TypedBox> GameInterface::TypedTarget() const
 {
 	// The same order of the boxes as ProcessEvent
@@ -1882,9 +1896,11 @@ std::optional<GameInterface::TypedBox> GameInterface::TypedTarget() const
 		                 .page = frontEnd != nullptr ? static_cast<int>(frontEnd->GetBox()) : 0,
 		                 .covered = !_multiplayerBoxes->GetMessageText().empty()};
 	}
+	// The tattoo editor takes no text, but Return and Escape act on it as typed characters. The warning over it takes
+	// the keys at once.
 	if (_tattooEditor->IsOpen() && Locator::tattooEditorSystem::has_value())
 	{
-		return std::nullopt;
+		return TypedBox {.handler = TypedHandler::TattooEditor, .covered = _tattooEditor->IsShowingMessage()};
 	}
 	if (!_menu->IsOpen())
 	{
@@ -1936,8 +1952,16 @@ bool GameInterface::QueueTyped(const SDL_Event& event, glm::u16vec2 resolution)
 	_typedResolution = resolution;
 	if (keyCharacter.has_value())
 	{
-		_typed.Push({.character = *keyCharacter, .modifiers = event.key.keysym.mod});
-		return true;
+		const auto route = input::typed_queue::RouteOfKey(TakerOf(target->handler), *keyCharacter);
+		if (route.emptyFirst)
+		{
+			_typed.Clear();
+		}
+		if (route.queue)
+		{
+			_typed.Push({.character = *keyCharacter, .modifiers = event.key.keysym.mod});
+		}
+		return !route.atOnce;
 	}
 	// The inspector can type more letters in one frame than the queue holds. The characters that wait go to the box
 	// first, then the letters of the inspector go to the box at once.
@@ -1967,8 +1991,18 @@ void GameInterface::TakeTypedCharacter()
 		_typedBox = target;
 		return;
 	}
-	SDL_Event event {};
 	const auto front = *_typed.Front();
+	if (_typedBox->handler == TypedHandler::TattooEditor)
+	{
+		// The editor takes no text. The warning takes no character.
+		const auto text = _typed.TakeCharacter();
+		if (!_typedBox->covered && text.size() == 1)
+		{
+			static_cast<void>(_tattooEditor->Character(text.front(), Locator::tattooEditorSystem::value()));
+		}
+		return;
+	}
+	SDL_Event event {};
 	if (const auto key = input::typed_queue::KeyOfCharacter(front.character); key.has_value())
 	{
 		static_cast<void>(_typed.Take());
@@ -1989,6 +2023,15 @@ void GameInterface::TakeTypedCharacter()
 	_typedDelivery = true;
 	ProcessEvent(event, _typedResolution);
 	_typedDelivery = false;
+	if (_typedBox.has_value() && input::typed_queue::EmptiesAfter(TakerOf(_typedBox->handler), front.character))
+	{
+		_typed.Clear();
+	}
+}
+
+void GameInterface::ClearTypedQueue() noexcept
+{
+	_typed.Clear();
 }
 
 void GameInterface::TakeMenuAction(GameMenu::Action action)
@@ -2037,6 +2080,14 @@ bool GameInterface::ProcessTattooEditorEvent(const SDL_Event& event)
 		return true;
 	case SDL_KEYDOWN:
 		_tattooEditor->KeyDown(event.key.keysym.sym, editor);
+		// The web page has no typed queue: Return and Escape act at once
+		if (!k_QueueTyped)
+		{
+			if (const auto character = input::typed_queue::CharacterOfKey(event.key.keysym.sym); character.has_value())
+			{
+				static_cast<void>(_tattooEditor->Character(*character, editor));
+			}
+		}
 		return true;
 	default:
 		return false;

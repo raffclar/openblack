@@ -168,16 +168,35 @@ TEST(TattooEditorWarning, InAGameAloneOrWithNoChangeOkCloses)
 TEST(TattooEditorWarning, ReturnAndEscapePressTheOkOfTheWarning)
 {
 	EditorFixture f(true);
-	EXPECT_TRUE(f.dialog.KeyDown(SDLK_RETURN, f.editor));
+	// The typed Return is OK of the editor
+	EXPECT_TRUE(f.dialog.Character(u'\r', f.editor));
 	EXPECT_TRUE(f.dialog.IsShowingMessage());
-	// Escape answers the warning. It does not cancel the editor.
+	// The warning takes no typed character
+	EXPECT_FALSE(f.dialog.Character(u'\x1b', f.editor));
+	EXPECT_TRUE(f.dialog.IsShowingMessage());
+	// The Escape key answers the warning. It does not cancel the editor.
 	EXPECT_TRUE(f.dialog.KeyDown(SDLK_ESCAPE, f.editor));
 	EXPECT_FALSE(f.dialog.IsShowingMessage());
 	EXPECT_TRUE(f.editor.IsOpen());
 	EXPECT_EQ(f.editor.answers, 1);
-	// With the change cleared, Return is OK of the editor again, and it closes the editor
-	EXPECT_TRUE(f.dialog.KeyDown(SDLK_RETURN, f.editor));
+	// With the change cleared, the typed Return is OK of the editor again, and it closes the editor
+	EXPECT_TRUE(f.dialog.Character(u'\r', f.editor));
 	EXPECT_FALSE(f.editor.IsOpen());
+}
+
+TEST(TattooEditorWarning, TheReturnAndEscapeKeysDoNotActBeforeTheirCharacters)
+{
+	EditorFixture f(true);
+	// The keys go down at once; the editor acts on their characters from the typed queue
+	static_cast<void>(f.dialog.KeyDown(SDLK_RETURN, f.editor));
+	static_cast<void>(f.dialog.KeyDown(SDLK_ESCAPE, f.editor));
+	EXPECT_FALSE(f.dialog.IsShowingMessage());
+	EXPECT_TRUE(f.editor.IsOpen());
+	// The typed Escape is Cancel, and it closes the editor
+	EXPECT_TRUE(f.dialog.Character(u'\x1b', f.editor));
+	EXPECT_FALSE(f.editor.IsOpen());
+	// A letter does nothing
+	EXPECT_FALSE(f.dialog.Character(u'a', f.editor));
 }
 
 TEST(TattooEditorWarning, TheControlsBehindTheWarningDoNotAct)
