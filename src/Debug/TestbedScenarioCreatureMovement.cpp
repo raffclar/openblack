@@ -407,6 +407,28 @@ void testbed_scenarios::AddMovement(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "movement.map_place_after_the_turn",
+	    .name = "Other things see the walker where its last turn started",
+	    .facet = Facet::Movement,
+	    .description = "A tiger walks 60 metres in a straight line, then stands. The checks compare its body with the map "
+	                   "position that other things see of it.",
+	    .expected = "While it walks, its map position is one turn of its walk behind its body. When it stands, its map "
+	                "position is at its body.",
+	    .framing = {.shot = Shot::Overview, .include = {{40.0f, 40.0f}, {-40.0f, -40.0f}}},
+	    .creatures = {Posed(CreatureType::Tiger, {-30.0f, 0.0f}, 90.0f)},
+	    .commands = {Go(Kind::WalkTo, 0, {30.0f, 0.0f}, 1.0f)},
+	    .checks = {{.label = "the map position stays behind the body while it walks",
+	                .quantity = checks::Quantity::CreatureMapPlaceLag,
+	                .afterTurns = 30,
+	                .byTurn = 150,
+	                .atLeast = 0.05},
+	               {.label = "the map position is at the body when it stands",
+	                .quantity = checks::Quantity::CreatureMapPlaceLag,
+	                .afterTurns = 600,
+	                .atMost = 0.01}},
+	});
+
+	all.push_back({
 	    .id = "movement.freeze_while_walking_to_a_thing",
 	    .name = "Freeze while walking to a thing",
 	    .facet = Facet::Movement,

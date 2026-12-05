@@ -51,6 +51,9 @@ enum class Quantity : uint8_t
 	CreatureLife,
 	/// The distance in metres from the scenario's creature at the index to the point, on the ground
 	CreatureDistance,
+	/// The distance in metres on the ground from the body of the scenario's creature at the index to the map position
+	/// that other things see of it
+	CreatureMapPlaceLag,
 	/// The food and the wood that the scenario's object at the index holds together: a pile or a pot its own, a store
 	/// all of its piles
 	ObjectResource,
