@@ -1745,6 +1745,19 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 		}
 		return nearest->dancing ? 1.0 : 0.0;
 	}
+	case checks::Quantity::ArtefactsNear:
+	{
+		const auto point = MapPoint(_middle, check.point);
+		double count = 0.0;
+		registry.Each<const ecs::components::TownArtefact, const ecs::components::Transform>(
+		    [&](const ecs::components::TownArtefact&, const ecs::components::Transform& transform) {
+			    if (glm::distance(glm::xz(transform.position), point) <= check.radius)
+			    {
+				    count += 1.0;
+			    }
+		    });
+		return count;
+	}
 	case checks::Quantity::TownBeliefInPlayer:
 	{
 		const auto& towns = registry.Context().towns;

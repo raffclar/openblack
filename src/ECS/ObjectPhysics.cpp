@@ -658,7 +658,8 @@ void object_physics::ConsiderArtefact(const PhysicsEntry* entry, entt::entity ob
 	const auto* info = world_objects::InfoOf(object);
 	const auto* transform = registry.TryGet<const Transform>(object);
 	// Nor a thing a script holds
-	if (info == nullptr || transform == nullptr || !(info->artifactMultiplier > 0.0f) || registry.AllOf<InScript>(object) ||
+	if (info == nullptr || transform == nullptr ||
+	    !artefact_rules::CanBecomeArtefact(info->artifactMultiplier, registry.AllOf<InScript>(object)) ||
 	    !Locator::artefactSystem::has_value())
 	{
 		return;

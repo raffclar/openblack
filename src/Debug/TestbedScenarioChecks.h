@@ -139,6 +139,8 @@ enum class Quantity : uint8_t
 	ArtefactDancing,
 	/// The belief of the town with the number (index), as a land's script gives it, in the first player
 	TownBeliefInPlayer,
+	/// How many artefacts are within the radius of the point
+	ArtefactsNear,
 };
 
 /// One statement about the world. It is read once at its turn; with byTurn it is read again at each frame from its
@@ -154,10 +156,10 @@ struct Check
 	std::string_view kind;
 	/// For ScriptLocal: the name of the local variable
 	std::string_view variable;
-	/// For CreatureDistance, ObjectDistance, FireNear, FootprintsNear, ShieldSphereAt, ArtefactWorth and ArtefactDancing:
-	/// the point, from the middle of the map, x east and y north in metres
+	/// For CreatureDistance, ObjectDistance, FireNear, FootprintsNear, ShieldSphereAt, ArtefactWorth, ArtefactDancing and
+	/// ArtefactsNear: the point, from the middle of the map, x east and y north in metres
 	glm::vec2 point {0.0f};
-	/// For FireNear, FootprintsNear, ArtefactWorth and ArtefactDancing: the radius in metres
+	/// For FireNear, FootprintsNear, ArtefactWorth, ArtefactDancing and ArtefactsNear: the radius in metres
 	float radius {0.0f};
 	/// The game turns after the scenario starts. A turn is a tenth of a second.
 	uint32_t afterTurns {0};
