@@ -160,5 +160,7 @@ void Turn(Motion& motion, int32_t gameMs);
 /// The matrix that the glow's model is drawn with: unit axes and a point, scaled by the body's scale and by the glow's
 /// scale, the back axis in mirror image
 [[nodiscard]] glm::mat4 ModelMatrix(const glm::mat3& unitAxes, const glm::vec3& point, float bodyScale, float glowScale);
+/// The size of the glow's model for the far cull: the body's scale, times the glow's scale
+[[nodiscard]] float Size(float bodyScale, float glowScale);
 
 } // namespace openblack::creature_hand_glow

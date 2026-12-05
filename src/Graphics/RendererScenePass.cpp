@@ -1174,12 +1174,11 @@ void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pas
 				DrawCreatureHair(desc, *drawn.hair, drawn.hairOrigin);
 			}
 		}
-		// The glows on its body, where its pose put them
+		// The glows on its body, where its pose put them, each sorted at its own place
 		if (drawn.handGlows.has_value() && drawn.position.has_value())
 		{
 			DrawCreatureHandGlows(static_cast<uint16_t>(TranslucentView(desc.viewId)), *drawn.handGlows,
-			                      desc.camera->GetProjectionMatrix(), IsMirrorScene(desc.viewId),
-			                      zsort::Depth(*drawn.position, cameraOrigin));
+			                      desc.camera->GetProjectionMatrix(), IsMirrorScene(desc.viewId), cameraOrigin);
 		}
 	}
 	// The glows of the creed objects, which show no model of their own

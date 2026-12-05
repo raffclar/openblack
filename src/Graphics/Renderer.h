@@ -415,9 +415,12 @@ private:
 	                  const DrawnCreatures::Film& copy) const;
 	/// The motes, the stars and the burst of light of the falling spell's film, in the film's view
 	void DrawFilmEffects(const interface_creatures::FilmCreature& film) const;
-	/// The glows on a creature's body where its pose put them, in a view (a bgfx view id)
+	/// The glows on a creature's body where its pose put them, in a view (a bgfx view id). With a camera, the draw sorts
+	/// each glow at its own place, and the far cull can cut it. With no camera, each glow gets the depth 0.
 	void DrawCreatureHandGlows(uint16_t viewId, const ecs::components::CreatureHandGlows& glows, const glm::mat4& projection,
-	                           bool reflection, uint32_t depth) const;
+	                           bool reflection, std::optional<glm::vec3> cameraOrigin) const;
+	/// The half diagonal of the box of the creed model, which the far cull of a glow uses
+	[[nodiscard]] float GlowShellHalfDiagonal() const;
 	/// The glows of the creed objects, each sorted by the distance of its object from the camera, in a view (a bgfx view id)
 	void DrawCreedGlows(uint16_t viewId, const ecs::systems::RenderContext& context, const glm::mat4& projection,
 	                    bool reflection, const glm::vec3& cameraOrigin) const;

@@ -560,7 +560,8 @@ void Renderer::DrawFilmCopy(const DrawSceneDesc& desc, const interface_creatures
 	// The glows on its hands
 	if (copy.handGlows.has_value())
 	{
-		DrawCreatureHandGlows(static_cast<uint16_t>(RenderPass::FilmCreature), *copy.handGlows, shown.projection, false, 0);
+		DrawCreatureHandGlows(static_cast<uint16_t>(RenderPass::FilmCreature), *copy.handGlows, shown.projection, false,
+		                      std::nullopt);
 	}
 }
 
