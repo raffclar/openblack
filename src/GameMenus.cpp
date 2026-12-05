@@ -275,11 +275,13 @@ const gui::TextDatabase* Game::MakeInterface()
 		}
 		if (Locator::gatheringBoxSystem::has_value())
 		{
-			auto* controls = &Locator::gameInterface::value().GetChatControls();
+			auto* gameInterface = &Locator::gameInterface::value();
+			auto* controls = &gameInterface->GetChatControls();
 			Locator::gatheringBoxSystem::value().SetBox({
 			    .people = [controls]() { return &controls->GetPeople(); },
 			    .peopleChanged = [controls]() { controls->PeopleChanged(); },
 			    .open = [controls]() { controls->Open(); },
+			    .talk = [gameInterface]() { gameInterface->Talk(); },
 			    .setFriendsOn = [controls](bool on) { controls->SetFriendsOn(on); },
 			    .takeChangedFriends = [controls]() { return controls->TakeChangedFriends(); },
 			    .setFriends =

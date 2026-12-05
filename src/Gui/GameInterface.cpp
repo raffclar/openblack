@@ -2034,6 +2034,13 @@ void GameInterface::ClearTypedQueue() noexcept
 	_typed.Clear();
 }
 
+void GameInterface::Talk()
+{
+	// The character of the Talk key itself does not go into the line
+	ClearTypedQueue();
+	_chatControls->Talk();
+}
+
 void GameInterface::TakeMenuAction(GameMenu::Action action)
 {
 	// A key or a letter that chose nothing leaves what the mouse chose in this frame
