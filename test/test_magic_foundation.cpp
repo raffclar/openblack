@@ -692,7 +692,7 @@ TEST(AreaEffect, HeatCountsOnlyWithAChangeOfLifeAndInFull)
 	const auto table = AlignmentTable();
 	auto receiver = Villager(static_cast<entt::entity>(1), {}, 1.0f);
 	receiver.defence.combustionTemperature = 100.0f;
-	receiver.defence.multipliers.at(static_cast<size_t>(EffectKind::Burn)) = 1.0f;
+	receiver.defence.heatMultiplier = 1.0f;
 	// Heat alone heats, taking no life, so the caster's alignment doesn't move
 	EffectValues burn;
 	burn[EffectKind::Burn] = 1100.0f;
@@ -702,6 +702,23 @@ TEST(AreaEffect, HeatCountsOnlyWithAChangeOfLifeAndInFull)
 	const auto outcome = ApplyEffectTo(burn, receiver, table, 0.75f, 0.0f);
 	const float weight = 0.1f + 0.75f;
 	EXPECT_NEAR(outcome.alignmentChange, (0.1f * -0.8f * weight) + (1.0f * -1.0f * weight), k_Epsilon);
+}
+
+TEST(AreaEffect, AnyHarmThatIsNotZeroAttacksTheTown)
+{
+	const auto table = AlignmentTable();
+	auto receiver = Villager(static_cast<entt::entity>(1), {}, 1.0f);
+	receiver.defence.combustionTemperature = 100.0f;
+	// A burn multiplier below zero gives a heat harm below zero. The game tests the harm for zero, so this still counts.
+	receiver.defence.heatMultiplier = -1.0f;
+	EffectValues burn;
+	burn[EffectKind::Burn] = 1100.0f;
+	const auto outcome = ApplyEffectTo(burn, receiver, table, 0.75f, 0.0f);
+	EXPECT_LT(outcome.burnt, 0.0f);
+	EXPECT_TRUE(outcome.aggression);
+	// With no harm there is no attack
+	receiver.defence.heatMultiplier = 0.0f;
+	EXPECT_FALSE(ApplyEffectTo(burn, receiver, table, 0.75f, 0.0f).aggression);
 }
 
 TEST(AreaEffect, TheChangeIsDampedByHowFarTheCasterLeans)

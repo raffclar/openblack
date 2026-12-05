@@ -228,7 +228,8 @@ EffectOutcome magic::ApplyEffectTo(const EffectValues& values, const EffectRecei
 		}
 		outcome = WithLifeAfter(outcome, values, life, alignmentTable, alignmentAddition, casterAlignment);
 	}
-	outcome.aggression = values.IsDestructive() && (outcome.damaged + outcome.burnt) > 0.0f;
+	// Any harm that is not zero counts, as the game tests it
+	outcome.aggression = values.IsDestructive() && (outcome.burnt + outcome.damaged) != 0.0f;
 	return outcome;
 }
 
