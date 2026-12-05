@@ -442,3 +442,20 @@ void creature_spells::SetOwnSize(Spells& spells, float& now, float size)
 		spells[Spell::Small].before = size;
 	}
 }
+
+void creature_spells::SetOwnStrength(Spells& spells, float& now, float strength)
+{
+	if (!spells.IsKindActive(Kind::Strength))
+	{
+		now = strength;
+		return;
+	}
+	if (spells.IsActive(Spell::Strong))
+	{
+		spells[Spell::Strong].before = strength;
+	}
+	else if (spells.IsActive(Spell::Weak))
+	{
+		spells[Spell::Weak].before = strength;
+	}
+}

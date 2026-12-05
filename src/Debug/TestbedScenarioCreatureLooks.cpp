@@ -223,6 +223,28 @@ void testbed_scenarios::AddGrowth(std::vector<Scenario>& all)
 	    .commands = {Act(Kind::WalkHome, 0, 1.0f, true), Go(Kind::WalkTo, 0, k_OutOfThePen, 4.0f)},
 	    .repeatFrom = 0,
 	});
+
+	all.push_back({
+	    .id = "growth.temple_pen_load",
+	    .name = "Save and load in the temple's pen",
+	    .facet = Facet::Growth,
+	    .description = "As the temple pen scenario, the tiger of size 2 walks home to the temple's pen. 20 seconds after it "
+	                   "starts to walk, the game saves into slot 0. 3 seconds after the save, the game loads slot 0.",
+	    .expected = "In the pen the tiger shows a newborn's size (0.22), before the save and after the load. The load gives "
+	                "it its own size (2), as the game does, and its next turn gives it the newborn's size again before the "
+	                "next frame shows it.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = glm::vec3(-330.0f, 70.0f, -40.0f), .look = glm::vec3(-350.0f, 0.0f, 100.0f)},
+	    .creatures = {[&] {
+		    auto tiger = Posed(CreatureType::Tiger, k_OutOfThePen, 90.0f);
+		    tiger.size = 2.0f;
+		    return tiger;
+	    }()},
+	    .temples = {{.offset = k_Temple, .angle = k_TempleTurn}},
+	    .commands = {Act(Kind::WalkHome, 0, 1.0f, true),
+	                 {.kind = Kind::SaveGame, .delaySeconds = 20.0f, .value = 0},
+	                 {.kind = Kind::LoadGame, .delaySeconds = 3.0f, .value = 0}},
+	});
 }
 
 void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
