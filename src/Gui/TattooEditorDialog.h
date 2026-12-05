@@ -69,8 +69,11 @@ public:
 	void MouseDown(glm::ivec2 point);
 	/// True when a control acted, which the game's dialogs answer with the menu button sound
 	bool MouseUp(glm::ivec2 point, ecs::systems::TattooEditorSystemInterface& editor);
-	/// Enter is OK and Escape Cancel; true when the key was taken
+	/// A key goes down. The warning takes Return and Escape. Tab moves the focus. True when the key was taken.
 	bool KeyDown(int key, ecs::systems::TattooEditorSystemInterface& editor);
+	/// A typed character from the typed queue: Return is OK and Escape is Cancel. The warning takes no character. True
+	/// when the character acted.
+	bool Character(char16_t character, ecs::systems::TattooEditorSystemInterface& editor);
 
 	/// Every frame: what the held controls do, and lifting a tattoo off the place the mouse button is down on. The
 	/// palette is the tattoo palette's colours.

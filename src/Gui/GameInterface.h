@@ -108,6 +108,9 @@ public:
 	bool ProcessEvent(const SDL_Event& event, glm::u16vec2 resolution);
 	/// The text box that has the keyboard takes one character of the typed queue. Call this once in each frame.
 	void TakeTypedCharacter();
+	/// The typed queue becomes empty, as the game does when it resets the input: before the first frame of a game and
+	/// after a save
+	void ClearTypedQueue() noexcept;
 	/// The game's menu opens, as Escape in play opens it
 	void OpenMenu();
 	/// Makes the symbols' picture again, with the player's own pictures in the places of their symbols
@@ -681,6 +684,7 @@ private:
 		Multiplayer,
 		Chat,
 		Menu,
+		TattooEditor,
 	};
 	/// The text box that has the keyboard. Two different values are two different boxes.
 	struct TypedBox
@@ -691,6 +695,8 @@ private:
 
 		[[nodiscard]] bool operator==(const TypedBox&) const noexcept = default;
 	};
+	/// How a box takes the characters of the typed queue
+	[[nodiscard]] static input::typed_queue::Taker TakerOf(TypedHandler handler) noexcept;
 	/// The text box that takes the typed characters now, as ProcessEvent chooses it. None when no text box has the
 	/// keyboard.
 	[[nodiscard]] std::optional<TypedBox> TypedTarget() const;

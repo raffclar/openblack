@@ -24,7 +24,9 @@
 /// The game keeps the typed characters in one queue. Return, Backspace and Escape also go into this queue, as
 /// characters. The box that has the keyboard takes one character from the queue in each frame. The other characters
 /// wait for the next frames. The queue holds 15 characters: the game drops a character that comes while 15 wait. The
-/// queue becomes empty when a different box gets the keyboard.
+/// queue becomes empty when a different box gets the keyboard, when the game resets the input (before the first frame
+/// of a game and after a save), and when the chat line closes on Escape or sends on Return. Each entry is one UTF-16
+/// unit. The game keeps no surrogate pair together, so a full queue can drop the second half of a pair.
 namespace openblack::input::typed_queue
 {
 
@@ -45,6 +47,57 @@ struct Typed
 
 	[[nodiscard]] constexpr bool operator==(const Typed&) const noexcept = default;
 };
+
+/// How a box takes the characters of the queue
+enum class Taker : uint8_t
+{
+	/// A text box: Return, Backspace and Escape reach it only through the queue
+	TextBox,
+	/// The chat line: Escape closes it at once as a key, and the line empties the queue when it sends on Return
+	ChatLine,
+	/// A box with no text, such as the tattoo editor: each key reaches it at once, and its character also goes through
+	/// the queue
+	CharacterBox,
+};
+
+/// What the game does with a key that puts a character, while a box takes the characters
+struct KeyRoute
+{
+	/// The queue becomes empty before the key acts
+	bool emptyFirst {false};
+	/// The character goes into the queue
+	bool queue {false};
+	/// The key also goes to the box at once
+	bool atOnce {false};
+
+	[[nodiscard]] constexpr bool operator==(const KeyRoute&) const noexcept = default;
+};
+
+/// What the game does with the character of a key (Return, Backspace or Escape) for a box that takes the characters
+[[nodiscard]] constexpr KeyRoute RouteOfKey(Taker taker, char16_t character) noexcept
+{
+	switch (taker)
+	{
+	case Taker::ChatLine:
+		if (character == k_Escape)
+		{
+			return {.emptyFirst = true, .queue = false, .atOnce = true};
+		}
+		return {.queue = true};
+	case Taker::CharacterBox:
+		return {.queue = true, .atOnce = true};
+	case Taker::TextBox:
+		break;
+	}
+	return {.queue = true};
+}
+
+/// Whether the queue becomes empty after a box took a character from it. The chat line empties the queue when Return
+/// sends its text.
+[[nodiscard]] constexpr bool EmptiesAfter(Taker taker, char16_t character) noexcept
+{
+	return taker == Taker::ChatLine && character == k_Return;
+}
 
 /// The character that a key puts into the queue. Only Return, the Enter key of the keypad, Backspace and Escape put a
 /// character. The other keys do not.
