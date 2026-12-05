@@ -122,6 +122,31 @@ void testbed_scenarios::AddComputerGodCoreScenarios(std::vector<Scenario>& all)
 	                         .first = {.kind = ComputerActionThing::Kind::Object, .object = 0},
 	                         .second = {.kind = ComputerActionThing::Kind::Marker, .point = {30.0f, -50.0f}}}},
 	});
+	{
+		// The same carry, but the god stops for some turns with the man in its hand. A fixed camera looks at the place of
+		// the stop, so the slow movement after the single step is clear.
+		auto idle = all.back();
+		idle.id = "mind.computer_god_carry_idle_then_step";
+		idle.name = "A computer god that stops its carry for 10 turns, does one step, and stops again";
+		idle.description = "As the carry with the camera on the hand, but a fixed camera looks at the place where the hand "
+		                   "stops, about 90 metres north of the middle. At turn 64 a testbed tool switches the mind of "
+		                   "player two off, as ENABLE_DISABLE_COMPUTER_PLAYER does, while its hand holds the man. At turn "
+		                   "74 the tool switches it on for one turn, and at turn 75 off again. At turn 87 the tool "
+		                   "switches it on, and the god completes the carry.";
+		idle.expected = "The hand picks up the man at about turn 58 and carries him. The last step before the stop is at "
+		                "turn 64. Then the hand stops for 10 turns, and the man stays at the hand. The single step is at "
+		                "turn 75: in its frames the man stays where the hand was before the step. After it, the man "
+		                "slides slowly to the hand after the step, until turn 86. The slide lasts as long as the time from "
+		                "the step before the stop to the single step, 11 turns, as in the original game. From turn 88 the "
+		                "carry continues, and the man stays where the hand was at the start of each turn.";
+		idle.commands.clear();
+		idle.framing = {.shot = Shot::Placed, .eye = {28.0f, 22.0f, 62.0f}, .look = {5.0f, 10.0f, 88.0f}};
+		idle.computerActions.push_back({.afterTurns = 64, .switchOn = false});
+		idle.computerActions.push_back({.afterTurns = 74, .switchOn = true});
+		idle.computerActions.push_back({.afterTurns = 75, .switchOn = false});
+		idle.computerActions.push_back({.afterTurns = 87, .switchOn = true});
+		all.push_back(idle);
+	}
 	all.push_back({
 	    .id = "mind.computer_god_carry_puts_down_held_thing",
 	    .name = "A computer god that must carry a villager while its hand holds a pot",
