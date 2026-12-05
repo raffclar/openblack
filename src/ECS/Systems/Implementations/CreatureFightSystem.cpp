@@ -980,12 +980,13 @@ void CreatureFightSystem::NoticeRemovedOpponent(entt::entity creature)
 	fight_transcript::Note(creature, "opponent_removed", [&] {
 		return fight_transcript::Fields {{"creature", fight_transcript::Id(creature)},
 		                                 {"stage", Name(fighting->stage)},
-		                                 {"stands_still", outcome == fight::OpponentRemoved::ForgetStandingStill}};
+		                                 {"stands_still", outcome == fight::OpponentRemoved::ForgetAndFreeMind}};
 	});
-	// Only a stop with the partner frees a mind that stands still. No partner is left, so the mind stays still.
-	if (outcome == fight::OpponentRemoved::ForgetStandingStill)
+	// Only a stop with the partner frees a mind that stands still, and no partner is left. The mind frees itself, so the
+	// creature chooses its own plans again.
+	if (outcome == fight::OpponentRemoved::ForgetAndFreeMind)
 	{
-		registry.AssignOrReplace<CreatureDemobilised>(creature);
+		registry.Remove<CreatureDemobilised>(creature);
 	}
 	// Before the order to obey, the other creature takes part in the fight only by the partner in its mind
 	if (!fighting->madeArena && fighting->part != CreatureFighting::Part::Obeys)

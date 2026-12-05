@@ -139,6 +139,9 @@ enum class Quantity : uint8_t
 	ArtefactDancing,
 	/// The belief of the town with the number (index), as a land's script gives it, in the first player
 	TownBeliefInPlayer,
+	/// 1 when the mind of the scenario's creature at the index stands still, as for the asker of a joint action or of a
+	/// fight, else 0. A mind that stands still chooses no plan of its own.
+	CreatureMindStill,
 };
 
 /// One statement about the world. It is read once at its turn; with byTurn it is read again at each frame from its
