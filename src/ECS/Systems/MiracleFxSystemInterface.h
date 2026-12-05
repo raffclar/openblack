@@ -86,8 +86,9 @@ public:
 	virtual void TribalPowerColumn(Tribe /*tribe*/, glm::vec3 /*position*/, PlayerNames /*player*/) {}
 	/// Once a frame, once the hand is drawn: the tribes' names some seconds of game time on
 	virtual void UpdateTribalPower(float /*gameSeconds*/) {}
-	/// The letters of the tribes' names to draw, and the font's texture they are cut from (none without a font)
-	[[nodiscard]] virtual std::vector<OrientedTextVertex> GetTribalPowerText() const { return {}; }
+	/// The letters of each tribe's name to draw, the newest name first, and the font's texture they are cut from (none
+	/// without a font). Each name sorts by the newest place of its ring.
+	[[nodiscard]] virtual std::vector<SortedOrientedText> GetTribalPowerText() const { return {}; }
 	[[nodiscard]] virtual const graphics::Texture2D* GetTextTexture() const { return nullptr; }
 
 	/// The models the globes and the hand's bands are drawn with, loaded once
