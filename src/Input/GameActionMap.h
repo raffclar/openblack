@@ -237,6 +237,8 @@ private:
 	/// Whether the mouse of the player moved over the page. A web browser tells the position of the cursor only then.
 	bool _pageMouseMoved {false};
 	bool _playerMouseBlocked {false};
+	/// Whether the window has the focus, from the last focus event that came. Until one comes, the window tells it.
+	std::optional<bool> _windowFocus;
 	std::optional<glm::ivec2> _cursorWarp;
 	BindableActionMap _blocked = BindableActionMap::NONE;
 	/// While a box has the keyboard, no action reads as held

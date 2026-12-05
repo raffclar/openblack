@@ -48,6 +48,11 @@ bool openblack::input::IsDeskMouseEvent(const SDL_Event& event)
 	return mouse && !IsInjected(event);
 }
 
+bool openblack::input::DeskWheelReachesGame(Platform platform, bool windowHasFocus)
+{
+	return platform == Platform::Web || windowHasFocus;
+}
+
 glm::ivec2 openblack::input::RestingPointer(glm::ivec2 windowSize)
 {
 	return glm::max(windowSize, glm::ivec2(1)) / 2;

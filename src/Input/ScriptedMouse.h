@@ -48,6 +48,11 @@ using ScriptedPointer = GameActionInterface::ScriptedPointer;
 /// only with the first movement of the mouse over the page. Until then, SDL reports the top left corner.
 [[nodiscard]] bool PlayerCursorSeen(Platform platform, bool background, bool windowHasMouse, bool pageMouseMoved);
 
+/// Whether a turn of the wheel of the desk mouse goes to the game. On the desktop the game reads the wheel only while its
+/// window has the focus, as the original game does. A window that is in the background gets no wheel, also when the
+/// cursor is over it. A web page gets the wheel as the browser gives it.
+[[nodiscard]] bool DeskWheelReachesGame(Platform platform, bool windowHasFocus);
+
 /// Whether the event is a move, a button or a wheel turn of the mouse of the desk, not of the inspector's mouse
 [[nodiscard]] bool IsDeskMouseEvent(const SDL_Event& event);
 
