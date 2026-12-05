@@ -1047,7 +1047,7 @@ void SetPlayerWindResistance() // 399 SET_PLAYER_WIND_RESISTANCE
 	{
 		player->windResistance = resistance;
 	}
-	Pushi(0);
+	// The function table says that the native gives a value, but the game gives none (see docs/vanilla-bugs.md)
 }
 
 void GetPlayerWindResistance() // 400 GET_PLAYER_WIND_RESISTANCE
