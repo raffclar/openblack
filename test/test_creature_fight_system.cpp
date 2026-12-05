@@ -1011,6 +1011,112 @@ TEST_F(CreatureFightSystemTest, AFaintForcedInTheDuelStopsTheFirstCreatureAndRel
 	EXPECT_FALSE(registry.Valid(arena));
 }
 
+TEST_F(CreatureFightSystemTest, TheRemovalOfTheFirstCreatureInTheDuelStopsNeitherCreatureAtOnce)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto arena = registry.Get<const CreatureFighting>(_first).arenaEntity;
+	registry.Assign<CreatureArena>(
+	    arena, CreatureArena {.radius = 40.0f, .temporary = true, .fightOn = true, .first = _first, .second = _second});
+	_fights.Withdraw(_first);
+	registry.Destroy(_first);
+	// The other creature stays in its duel, and the arena stays
+	ASSERT_TRUE(registry.AllOf<CreatureFighting>(_second));
+	const auto& other = registry.Get<const CreatureFighting>(_second);
+	EXPECT_EQ(other.stage, CreatureFighting::Stage::Duel);
+	ASSERT_TRUE(other.removedOpponent.has_value());
+	EXPECT_TRUE(other.removedOpponent->duels);
+	EXPECT_TRUE(other.removedOpponent->hasPartner);
+	EXPECT_TRUE(other.removedOpponent->arena == arena);
+	EXPECT_TRUE(registry.Valid(arena));
+	// Its fight steps wait for its mind
+	const auto seconds = other.stageSeconds;
+	_fights.FightTurn(_second);
+	EXPECT_FLOAT_EQ(registry.Get<const CreatureFighting>(_second).stageSeconds, seconds);
+}
+
+TEST_F(CreatureFightSystemTest, AGiveUpForTheRemovedFirstCreatureStopsTheOtherCreatureAndReleasesTheArena)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto arena = registry.Get<const CreatureFighting>(_first).arenaEntity;
+	registry.Assign<CreatureArena>(
+	    arena, CreatureArena {.radius = 40.0f, .temporary = true, .fightOn = true, .first = _first, .second = _second});
+	_fights.Withdraw(_first);
+	registry.Destroy(_first);
+	// The mind of the other creature finds that the creature of its plan is gone, and gives up its action
+	_fights.CallOffForPlan(_second);
+	_fights.NoticeRemovedOpponent(_second);
+	// It stops with no response. The stop reaches the removed creature through the partner, so its arena goes.
+	ASSERT_TRUE(registry.AllOf<CreatureFighting>(_second));
+	const auto& other = registry.Get<const CreatureFighting>(_second);
+	EXPECT_EQ(other.stage, CreatureFighting::Stage::Respond);
+	EXPECT_TRUE(other.played);
+	EXPECT_FALSE(other.partnerInMind);
+	EXPECT_FALSE(other.removedOpponent.has_value());
+	EXPECT_FALSE(registry.Valid(arena));
+}
+
+TEST_F(CreatureFightSystemTest, AMindThatForgetsTheRemovedFirstCreatureWithNoStopKeepsItsArenaForGood)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto arena = registry.Get<const CreatureFighting>(_first).arenaEntity;
+	registry.Assign<CreatureArena>(
+	    arena, CreatureArena {.radius = 40.0f, .temporary = true, .fightOn = true, .first = _first, .second = _second});
+	_fights.Withdraw(_first);
+	registry.Destroy(_first);
+	_fights.NoticeRemovedOpponent(_second);
+	ASSERT_TRUE(registry.AllOf<CreatureFighting>(_second));
+	EXPECT_FALSE(registry.Get<const CreatureFighting>(_second).partnerInMind);
+	// A later stop does not reach the removed creature
+	_fights.CallOffForPlan(_second);
+	EXPECT_TRUE(registry.Valid(arena));
+}
+
+TEST_F(CreatureFightSystemTest, TheRemovalOfTheOtherCreatureLetsTheFirstCreatureReleaseItsOwnArenaAtItsGiveUp)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto arena = registry.Get<const CreatureFighting>(_first).arenaEntity;
+	registry.Assign<CreatureArena>(
+	    arena, CreatureArena {.radius = 40.0f, .temporary = true, .fightOn = true, .first = _first, .second = _second});
+	_fights.Withdraw(_second);
+	registry.Destroy(_second);
+	ASSERT_TRUE(registry.Get<const CreatureFighting>(_first).removedOpponent.has_value());
+	EXPECT_TRUE(registry.Get<const CreatureFighting>(_first).removedOpponent->arena == entt::null);
+	EXPECT_TRUE(registry.Valid(arena));
+	_fights.CallOffForPlan(_first);
+	EXPECT_FALSE(registry.Valid(arena));
+}
+
+TEST_F(CreatureFightSystemTest, AnAskedCreatureWhoseMindStandsStillStaysStillWhenTheFirstCreatureGoes)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	for (const auto self : {_first, _second})
+	{
+		registry.Get<CreatureFighting>(self).stage = CreatureFighting::Stage::FaceOff;
+	}
+	registry.Get<CreatureFighting>(_second).part = CreatureFighting::Part::StandsStill;
+	_fights.Withdraw(_first);
+	registry.Destroy(_first);
+	_fights.NoticeRemovedOpponent(_second);
+	// It leaves the fight with no stop. Nothing frees its mind again.
+	EXPECT_FALSE(registry.AllOf<CreatureFighting>(_second));
+	EXPECT_TRUE(registry.AllOf<CreatureDemobilised>(_second));
+}
+
+TEST_F(CreatureFightSystemTest, AnAskedCreatureForgetsTheFirstCreatureThatGoesBeforeItsMindStandsStill)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	for (const auto self : {_first, _second})
+	{
+		registry.Get<CreatureFighting>(self).stage = CreatureFighting::Stage::FaceOff;
+	}
+	registry.Get<CreatureFighting>(_second).part = CreatureFighting::Part::Asked;
+	_fights.Withdraw(_first);
+	registry.Destroy(_first);
+	_fights.NoticeRemovedOpponent(_second);
+	EXPECT_FALSE(registry.AllOf<CreatureFighting>(_second));
+	EXPECT_FALSE(registry.AllOf<CreatureDemobilised>(_second));
+}
+
 TEST_F(CreatureFightSystemTest, AScriptHandsAFighterToTheComputerOrToNobody)
 {
 	auto& registry = Locator::entitiesRegistry::value();

@@ -842,6 +842,8 @@ struct Command
 		BringRound,
 		/// The debug tools stop the fight of the creature with no knock-out: each fighter finishes, then is happy or sad
 		FightAbort,
+		/// The game removes the creature at once, as a script that deletes it does. A fight that it is in stops nobody at once.
+		RemoveCreature,
 		/// The hand of the player ties the leash that the creature wears to the other creature, as an order on it
 		TieLeashToCreature,
 		/// A desire (by value) is set to a fraction (amount) of its maximum; the creature grows up to a stage (by value)
