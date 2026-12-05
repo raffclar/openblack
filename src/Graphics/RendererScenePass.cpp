@@ -851,6 +851,11 @@ void Renderer::DrawPassModels(const DrawSceneDesc& desc, const ScenePass& pass) 
 	}
 
 	DrawPassSprites(desc, pass);
+	// In the sea's reflection the game draws the boat of the film after the mirrored land, before the hand
+	if (desc.drawEntities)
+	{
+		DrawFilmReflections(desc);
+	}
 }
 
 void Renderer::DrawPassPlacedModels(const DrawSceneDesc& desc, auto& draws, temple_room_order::Step step) const
@@ -1679,11 +1684,13 @@ void Renderer::DrawPassEffects(const DrawSceneDesc& desc) const
 	DrawGroundBlobs(desc);
 	DrawFarVillagerSmudges(desc);
 	DrawVillagerEyes(desc);
-	// The land draws the columns over the temples, then the ghosts of the things that went, then the objects of its draw
-	// list. Each object draws its parts in turn: its models, the effects that it draws and its other parts. The turns of
-	// the draws give this order to the draws at an equal key, whatever the order that they are submitted in here.
+	// The land draws the columns over the temples, then the rings on the water, then the ghosts of the things that went,
+	// then the objects of its draw list. Each object draws its parts in turn: its models, the effects that it draws and
+	// its other parts. The turns of the draws give this order to the draws at an equal key, whatever the order that they
+	// are submitted in here.
 	GiveListedTurns(desc);
 	DrawTempleColumns(desc);
+	DrawWaterRings(desc);
 	DrawDestructionGhosts(desc);
 	DrawParticles(desc, particles::draw::DrawStage::ListedObjects);
 	DrawRewardSeeds(desc);
@@ -1703,9 +1710,6 @@ void Renderer::DrawPassEffects(const DrawSceneDesc& desc) const
 	DrawLearningBulbs(desc);
 	SubmitWorldLabels(desc, WorldLabelGroup::LearningWords);
 	DrawParticles(desc, particles::draw::DrawStage::LearningMarks);
-	DrawTribalPower(desc);
-	DrawWaterRings(desc);
-	DrawFilmReflections(desc);
 	// The mists blend over the rest, the farthest first. The game adds them to its sort as it draws the land, before
 	// the hand and the particles, so a mist comes before them at an equal distance.
 	DrawMists(desc);
@@ -1777,9 +1781,13 @@ void Renderer::GiveListedTurns(const DrawSceneDesc& desc) const
 	{
 		turns.Add(Key(effects.knockRows[i].listPlace, AfterEffect(0, 1)), Source::KnockReadout, i);
 	}
-	_templeColumnsTurn = ++_submitOrder;
-	_ghostsTurn = ++_submitOrder;
-	_afterListTurn = turns.Give(_submitOrder + 1);
+	using listed_draw_order::BeforeList;
+	using listed_draw_order::TurnBeforeList;
+	const auto firstTurn = _submitOrder + 1;
+	_templeColumnsTurn = TurnBeforeList(firstTurn, BeforeList::TempleColumns);
+	_waterRingsTurn = TurnBeforeList(firstTurn, BeforeList::WaterRings);
+	_ghostsTurn = TurnBeforeList(firstTurn, BeforeList::Ghosts);
+	_afterListTurn = turns.Give(firstTurn + listed_draw_order::k_TurnsBeforeList);
 	_submitOrder = _afterListTurn;
 	TakeTurn(_afterListTurn);
 }
@@ -1824,6 +1832,9 @@ void Renderer::DrawPassEffectsAfterParticles(const DrawSceneDesc& desc) const
 			break;
 		case Step::Snowfall:
 			DrawSnowfall(desc);
+			break;
+		case Step::TribalPowerNames:
+			DrawTribalPower(desc);
 			break;
 		default:
 			break;

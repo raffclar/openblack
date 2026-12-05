@@ -139,3 +139,20 @@ TEST(TribalPowerSpin, TheColumnOfAnotherPlayerRisesAtTheAltitudeOfTheCast)
 	EXPECT_FLOAT_EQ(place.y, 4.5f);
 	EXPECT_FLOAT_EQ(place.z, 1200.0f);
 }
+
+TEST(TribalPowerSpin, TheNameSortsByTheNewestPlaceOfItsRing)
+{
+	Spin spin(u"Celtic Power", {1.0f, 2.0f, 3.0f});
+	EXPECT_EQ(spin.Place(), glm::vec3(1.0f, 2.0f, 3.0f));
+	// Less than a whole step records no sample, so the place stays
+	spin.Record({.position = {4.0f, 5.0f, 6.0f}}, 0.5f);
+	EXPECT_EQ(spin.Place(), glm::vec3(1.0f, 2.0f, 3.0f));
+	spin.Record({.position = {7.0f, 8.0f, 9.0f}}, 2.0f);
+	EXPECT_EQ(spin.Place(), glm::vec3(7.0f, 8.0f, 9.0f));
+	// The place follows the newest sample also after the samples go round
+	for (int i = 0; i < 70; ++i)
+	{
+		spin.Record({.position = {static_cast<float>(i), 0.0f, 0.0f}}, 1.0f);
+	}
+	EXPECT_EQ(spin.Place(), glm::vec3(69.0f, 0.0f, 0.0f));
+}

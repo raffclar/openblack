@@ -276,8 +276,8 @@ struct DrawnEffects
 	/// The words over the land while the game pauses, and their texture, when the game has them
 	std::vector<OrientedTextVertex> pauseText;
 	const Texture2D* pauseTextTexture {nullptr};
-	/// The words of the tribal power over the land, and their texture, when the game has them
-	std::vector<OrientedTextVertex> tribalPowerText;
+	/// The names of the tribal power over the land, the newest first, and their texture, when the game has them
+	std::vector<SortedOrientedText> tribalPowerText;
 	const Texture2D* tribalPowerTexture {nullptr};
 	/// What the light of the game's start draws, while there is a light
 	std::optional<ecs::intro_rules::light::Frame> introLight;

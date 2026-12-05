@@ -866,6 +866,9 @@ void Renderer::DrawFilmReflections(const DrawSceneDesc& desc) const
 	{
 		return;
 	}
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Effects);
+	// The boat comes after all of the mirrored world that is drawn at once, at an equal key too
+	TakeTurn(++_submitOrder);
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	for (const auto& boat : renderCtx.filmReflections)
 	{

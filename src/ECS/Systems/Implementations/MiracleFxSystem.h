@@ -48,7 +48,7 @@ public:
 	void ReleaseTribalPowerRing(Tribe tribe, glm::vec3 handPosition) override;
 	void TribalPowerColumn(Tribe tribe, glm::vec3 position, PlayerNames player) override;
 	void UpdateTribalPower(float gameSeconds) override;
-	[[nodiscard]] std::vector<OrientedTextVertex> GetTribalPowerText() const override;
+	[[nodiscard]] std::vector<SortedOrientedText> GetTribalPowerText() const override;
 	[[nodiscard]] const graphics::Texture2D* GetTextTexture() const override;
 	[[nodiscard]] entt::id_type BubbleMesh() override;
 	[[nodiscard]] entt::id_type BandMesh() override;

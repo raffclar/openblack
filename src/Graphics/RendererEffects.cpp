@@ -771,6 +771,9 @@ void Renderer::DrawWaterRings(const DrawSceneDesc& desc) const
 			indices[(i * 6) + t] = static_cast<uint16_t>((i * 4) + k_Triangles.at(t));
 		}
 	}
+	// The land draws the rings at once after the columns over the temples, before the ghosts and the objects of its list
+	const ListedTurnsEnd end(*this);
+	TakeTurn(_waterRingsTurn);
 	const auto* program = _shaderManager->GetShader("WorldTextured");
 	program->SetTextureSampler("s_diffuse", 0, *textures.Handle(water_rings::k_TextureId.value()));
 	program->SetTextureSampler("s_alpha", 1, *textures.Handle(water_rings::k_AlphaTextureId.value()));

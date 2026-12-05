@@ -70,6 +70,11 @@ void Spin::Record(const Sample& now, float steps)
 	}
 }
 
+glm::vec3 Spin::Place() const
+{
+	return _samples.at(static_cast<size_t>((_head - 1) & static_cast<int>(k_SampleCount - 1))).position;
+}
+
 std::vector<Letter> Spin::Letters() const
 {
 	std::vector<Letter> letters;
