@@ -91,6 +91,13 @@ void StoppedShowing(State& state);
 /// cannot watch
 [[nodiscard]] bool StopsTheGame(const Box& box, const State& state);
 
+/// The opacity of the band under the title, in steps of 255: half the opacity of the box, with the part of a step cut
+/// off. The colour of the god gives no opacity to the band.
+[[nodiscard]] constexpr int BandOpacity(int boxOpacity) noexcept
+{
+	return boxOpacity / 2;
+}
+
 /// True when the player of this computer only looks on. In a skirmish, players five to eight never win or lose. In a
 /// network game, every god wins or loses, and an observer has the neutral player, which is no god.
 [[nodiscard]] constexpr bool LooksOn(PlayerNames local, bool networkGame)

@@ -124,6 +124,13 @@ public:
 	Layout layout;
 	int size;
 	bool takesClicks {false};
+	/// Wrapped text that is not as high as the control starts lower, so that its lines are in the middle from top to
+	/// bottom
+	bool centredDown {false};
+
+	/// The top of wrapped text in its rectangle: in the middle from top to bottom, with the part of a unit cut off, when
+	/// the text is not as high as the rectangle. Else the top of the rectangle.
+	[[nodiscard]] static int CentredTop(const DialogRect& rect, float textHeight);
 };
 
 /// A button: a dark box with a label, orange under the pointer
