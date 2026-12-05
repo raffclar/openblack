@@ -47,6 +47,7 @@
 #include "Sound/GameSoundEffects.h"
 #include "Sound/HelpSpeech.h"
 #include "Sound/ScriptSoundEffect.h"
+#include "Sound/SoundRequestInterface.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
 #endif
@@ -542,6 +543,14 @@ bool Game::Update() noexcept
 {
 	// The frame's steps go in the game's order, because many systems depend on it (see game_frame::k_Frame)
 	FrameState frame;
+	// As the game stops for a minimised window, all sound stops. No sound starts again at the restore.
+	const bool gameStops = game_frame::StopsGame(FrameGraphicsWindow());
+	if (_frameLoop != nullptr && game_frame::StopsAllSound(std::exchange(_frameLoop->gameStopped, gameStops), gameStops) &&
+	    Locator::sounds::has_value())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("audio"), "The window is minimised: all sound stops");
+		Locator::sounds::value().StopAllSounds();
+	}
 	auto& toolRun = Locator::toolRunSystem::value();
 	if (!game_frame::PlayFrame([this, &frame, &toolRun](game_frame::Step step) {
 		    return toolRun.PlayFrameStep(step, [this, &frame, step] { return PlayFrameStep(step, frame); });
@@ -1346,6 +1355,12 @@ bool Game::RunFrame() noexcept
 		// The frame is drawn from where the inspector shows the camera (an override, a picture's), while everything the
 		// game did this frame went by its own camera, which it gets back once the frame is drawn
 		ShowInspectorCamera(true);
+		// A held frame with a new camera, such as the camera of a picture, first makes the things in view ready for it
+		if (sim_run::RefreshesHeldView(_onlyDrawsHeldFrame, config.drawEntities, _entitiesReadyFor,
+		                               Locator::camera::value().GetViewProjectionMatrix()))
+		{
+			RefreshHeldView();
+		}
 		// The game's interface over the scene, its labels over things placed from the camera the scene is drawn from. It
 		// is laid out before the scene, so that the creatures it shows over itself are drawn in the same frame as it.
 		PlaceScreenLabels();
@@ -1577,6 +1592,14 @@ bool Game::RunFrame() noexcept
 		Locator::loadingScreenSystem::value().FinishStartupTimer("first frame");
 
 		const auto workEnd = std::chrono::steady_clock::now();
+#if !defined(__EMSCRIPTEN__)
+		// While the game stops for a minimised window, the loop waits a short time, so that it does not use all of the
+		// processor
+		if (game_frame::StopsGame(FrameGraphicsWindow()))
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+#endif
 		// A simulation run at the normal speed waits until the frame took its fixed game time in real time too
 		auto& simulation = Locator::simulation::value();
 		if (const auto wait = sim_run::PaceWait(
@@ -1608,9 +1631,11 @@ bool Game::RunFrame() noexcept
 			                  Locator::rendererInterface::value().TakeDrawCounts());
 		}
 		frameStart = frameEnd;
-		// A close of the window ends the game here, at the end of the frame, but not during a script's cut scene
+		// A close of the window ends the game here, at the end of the frame. The close waits while a script's cut scene
+		// runs, and while the game stops for a minimised window.
 		const auto& director = Locator::cinematicDirectorSystem::value();
-		if (game_session::CloseEndsGame(_closeAsked, director.IsWideScreenOn() && director.GetWideScreenOwner() != 0))
+		if (game_session::CloseEndsGame(_closeAsked, director.IsWideScreenOn() && director.GetWideScreenOwner() != 0,
+		                                game_frame::StopsGame(FrameGraphicsWindow())))
 		{
 			return false;
 		}

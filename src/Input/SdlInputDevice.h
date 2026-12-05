@@ -26,6 +26,7 @@ public:
 	[[nodiscard]] MouseState Mouse() const override;
 	[[nodiscard]] uint32_t Ticks() const override;
 
+	void PumpEvents() override;
 	void PushEvent(SDL_Event& event) override;
 	int PeepEvents(std::span<SDL_Event> events, SDL_eventaction action) override;
 

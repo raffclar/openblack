@@ -199,10 +199,16 @@ bool PlayerInTemple()
 bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 {
 	using game_frame::Step;
-	// While the window is minimised the turns, the keys and the film's clock continue, but the camera, the start of the draw,
-	// the hand and the world's draw stop
-	if (!game_frame::DoesStep(step, FrameGraphicsWindow()))
+	// While the window is minimised, a desktop game with one player stops its turns, its keys and its input. A network game
+	// and the web game continue their turns and their keys. In each case the camera, the start of the draw, the hand and
+	// the world's draw stop, and the film's clock continues.
+	if (const auto window = FrameGraphicsWindow(); !game_frame::DoesStep(step, window))
 	{
+		// The game reads the events of the window, so that it sees the restore and the request to close
+		if (step == Step::Input && game_frame::StopsGame(window))
+		{
+			ReadWindowEvents();
+		}
 		return true;
 	}
 	// While a turn waits between two players to continue, the frame draws the world as the turn left it. The steps that
@@ -468,7 +474,9 @@ bool Game::StartTurnsBesideDraw(bool besideEncode)
 	// A turn that waits between two players to continue (deviation row 288) continues beside the draw when it stopped
 	// beside the draw. A turn that stopped in the turns step of a frame continues in the turns step of the next frame.
 	const bool turnWaits = Locator::landSystem::has_value() && Locator::landSystem::value().IsTurnSplit();
-	if (_scenarioRequest.has_value() || templeEntry || pictureWaits || loadAsked || loadsBlocked || _closeAsked ||
+	// While the game stops for a minimised window, no turn plays
+	const bool gameStops = game_frame::StopsGame(FrameGraphicsWindow());
+	if (_scenarioRequest.has_value() || templeEntry || pictureWaits || loadAsked || loadsBlocked || _closeAsked || gameStops ||
 	    !turn_beside_draw::PlaysBesideWhileTurnWaits(turnWaits, loop.turnStoppedBeside))
 	{
 		return false;
@@ -534,9 +542,17 @@ void Game::FinishTurnsBesideDraw()
 
 game_frame::GraphicsWindow Game::FrameGraphicsWindow() const
 {
+#if defined(__EMSCRIPTEN__)
+	// The web game continues in a hidden tab (deviation row 305)
+	constexpr bool k_WebGame = true;
+#else
+	constexpr bool k_WebGame = false;
+#endif
 	game_frame::GraphicsWindow window {
 	    .minimised = Locator::windowing::has_value() && Locator::windowing::value().IsMinimised(),
 	    .fixedFrameTime = Locator::time::has_value() && Locator::time::value().GetFixedFrameTime().has_value(),
+	    // A network game continues while its window is minimised, because the other players continue (deviation row 315)
+	    .stopsWhenMinimised = !k_WebGame && !(Locator::time::has_value() && Locator::time::value().IsNetworkGame()),
 	};
 	if (window.minimised)
 	{
@@ -1060,6 +1076,23 @@ void Game::CloseMenuForCinema()
 	}
 }
 
+void Game::RefreshHeldView()
+{
+	auto& config = Locator::config::value();
+	_entitiesReadyFor = Locator::camera::value().GetViewProjectionMatrix();
+	// The villagers in view get the poses of the held frame again, for this camera
+	Locator::livingActionSystem::value().PoseVillagersInView(*_entitiesReadyFor);
+	// The land's draw list goes by this camera, at the same turn
+	if (Locator::objectDrawListSystem::has_value())
+	{
+		Locator::objectDrawListSystem::value().Update(Locator::time::value().GetTurn(), simulation::LandDrawn());
+		ecs::villager_disciple::KeepDrawnGlows();
+	}
+	// The draw lists of the renderer follow. Each thing in a hand keeps its light, as in a draw before the first frame.
+	Locator::rendereringSystem::value().PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths, config.drawStreams,
+	                                                ecs::systems::DrawUse::WarmUp);
+}
+
 void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 {
 	auto& profiler = Locator::profiler::value();
@@ -1096,7 +1129,8 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 			{
 				// The villagers in view are posed for the camera the frame is drawn from
 				ShowInspectorCamera(true);
-				Locator::livingActionSystem::value().PoseVillagersInView(Locator::camera::value().GetViewProjectionMatrix());
+				_entitiesReadyFor = Locator::camera::value().GetViewProjectionMatrix();
+				Locator::livingActionSystem::value().PoseVillagersInView(*_entitiesReadyFor);
 				// The eyes of the villagers in high detail blink and turn by the game time of the frame, once each frame
 				Locator::highDetailSystem::value().PlaceEyes(static_cast<uint32_t>(clock.GetFrameGameTime().count()),
 				                                             Locator::camera::value().GetViewProjectionMatrix());

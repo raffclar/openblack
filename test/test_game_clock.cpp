@@ -100,6 +100,40 @@ TEST(GameClock, FarBehindGivesUpTheLostTime)
 	EXPECT_FALSE(clock.Frame());
 }
 
+// While the window is minimised, a game alone plays no frame, but its timer continues. After a restore within 2 seconds,
+// the game plays the turns that it missed, one in each frame.
+TEST(GameClock, AfterAShortMinimiseTheGameAlonePlaysTheMissedTurnsOneAFrame)
+{
+	Clock clock;
+	clock.time.StartGameClock(false);
+	clock.Frame();
+	// No frame for 1.5 seconds: turns 1 to 15 are due
+	clock.now += 1500;
+	for (uint32_t turn = 2; turn <= 16; ++turn)
+	{
+		EXPECT_TRUE(clock.Frame());
+		EXPECT_EQ(clock.time.GetTurn(), turn);
+	}
+	EXPECT_FALSE(clock.Frame());
+}
+
+// After a restore of more than 2 seconds, the game alone gives up the time that it lost. It plays one turn at once and
+// the next turn 100 ms after it.
+TEST(GameClock, AfterALongMinimiseTheGameAloneGivesUpTheLostTime)
+{
+	Clock clock;
+	clock.time.StartGameClock(false);
+	clock.Frame();
+	clock.now += 60000;
+	EXPECT_TRUE(clock.Frame());
+	EXPECT_EQ(clock.time.GetTurn(), 2);
+	clock.now += 99;
+	EXPECT_FALSE(clock.Frame());
+	clock.now += 1;
+	EXPECT_TRUE(clock.Frame());
+	EXPECT_EQ(clock.time.GetTurn(), 3);
+}
+
 TEST(GameClock, PausingStopsTheClock)
 {
 	Clock clock;

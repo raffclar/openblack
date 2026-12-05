@@ -295,6 +295,100 @@ TEST(GameFrameOrder, APictureForAMinimisedWindowDoesNotMoveTheCameraOrTheHand)
 	EXPECT_TRUE(DoesStep(Step::SendCommands, picture));
 }
 
+// While its window is minimised, a desktop game with one player stops all of its loop: no turn, key, input of the frame
+// or draw. Only openblack's own steps continue: the clock of the frame, the debug windows, the film's clock, the sound
+// library and the network library.
+TEST(GameFrameOrder, AMinimisedGameAloneStopsAllOfItsLoop)
+{
+	const GraphicsWindow alone {.minimised = true, .stopsWhenMinimised = true};
+	EXPECT_TRUE(StopsGame(alone));
+	for (const auto& place : k_Frame)
+	{
+		EXPECT_EQ(DoesStep(place.step, alone), !place.stage.has_value()) << static_cast<int>(place.step);
+	}
+	for (const auto step : {Step::Input, Step::KeyCommands, Step::Interface, Step::Turns, Step::SendCommands, Step::FrameTime,
+	                        Step::CameraKeys, Step::ProfileAlignment})
+	{
+		EXPECT_FALSE(DoesStep(step, alone)) << static_cast<int>(step);
+	}
+	for (const auto step : {Step::FrameClock, Step::DebugGui, Step::FilmClock, Step::Audio, Step::Online})
+	{
+		EXPECT_TRUE(DoesStep(step, alone)) << static_cast<int>(step);
+	}
+}
+
+// All sound stops in the frame where the game stops for a minimised window. Nothing more happens while the game stays
+// stopped, and no sound starts again at the restore.
+TEST(GameFrameOrder, AllSoundStopsOnceAsTheGameAloneStops)
+{
+	EXPECT_TRUE(StopsAllSound(false, true));
+	EXPECT_FALSE(StopsAllSound(true, true));
+	EXPECT_FALSE(StopsAllSound(true, false));
+	EXPECT_FALSE(StopsAllSound(false, false));
+}
+
+// A minimised network game, a minimised web game and a run with a fixed frame time do not stop, thus their sound
+// continues
+TEST(GameFrameOrder, TheSoundContinuesWhenAMinimisedGameDoesNotStop)
+{
+	for (const GraphicsWindow window : {GraphicsWindow {.minimised = true, .stopsWhenMinimised = false},
+	                                    GraphicsWindow {.minimised = true, .fixedFrameTime = true, .stopsWhenMinimised = true}})
+	{
+		EXPECT_FALSE(StopsAllSound(false, StopsGame(window)));
+	}
+	EXPECT_TRUE(StopsAllSound(false, StopsGame({.minimised = true, .stopsWhenMinimised = true})));
+}
+
+// After the restore, the game alone does all of its steps again
+TEST(GameFrameOrder, ARestoredGameAloneDoesAllOfItsSteps)
+{
+	const GraphicsWindow restored {.minimised = false, .stopsWhenMinimised = true};
+	EXPECT_FALSE(StopsGame(restored));
+	for (const auto& place : k_Frame)
+	{
+		EXPECT_TRUE(DoesStep(place.step, restored)) << static_cast<int>(place.step);
+	}
+}
+
+// A picture that is necessary while the game alone stops is drawn, but no turn, key or camera step runs for it
+TEST(GameFrameOrder, APictureWhileTheGameAloneStopsRunsNoTurnAndNoKey)
+{
+	const GraphicsWindow picture {.minimised = true, .pictureWanted = true, .stopsWhenMinimised = true};
+	for (const auto step : {Step::DrawClock, Step::Video, Step::CreaturePoses, Step::HighDetail, Step::Entities,
+	                        Step::ScreenFade, Step::PauseText, Step::FilmClock})
+	{
+		EXPECT_TRUE(DoesStep(step, picture)) << static_cast<int>(step);
+	}
+	for (const auto step : {Step::Input, Step::KeyCommands, Step::Turns, Step::SendCommands, Step::FrameTime, Step::Camera,
+	                        Step::Hand, Step::CameraKeys})
+	{
+		EXPECT_FALSE(DoesStep(step, picture)) << static_cast<int>(step);
+	}
+}
+
+// A run with a fixed frame time does not stop while the desktop minimises its window, so that two runs give the same turns
+TEST(GameFrameOrder, ARunWithAFixedFrameTimeDoesNotStopWhileTheWindowIsMinimised)
+{
+	const GraphicsWindow run {.minimised = true, .fixedFrameTime = true, .stopsWhenMinimised = true};
+	EXPECT_FALSE(StopsGame(run));
+	for (const auto& place : k_Frame)
+	{
+		EXPECT_TRUE(DoesStep(place.step, run)) << static_cast<int>(place.step);
+	}
+}
+
+// A network game and the web game continue their turns and keys while minimised, and stop only their graphics
+// (deviation rows 305 and 315)
+TEST(GameFrameOrder, AMinimisedNetworkOrWebGameContinuesItsTurns)
+{
+	const GraphicsWindow network {.minimised = true, .stopsWhenMinimised = false};
+	EXPECT_FALSE(StopsGame(network));
+	EXPECT_TRUE(DoesStep(Step::Turns, network));
+	EXPECT_TRUE(DoesStep(Step::KeyCommands, network));
+	EXPECT_TRUE(DoesStep(Step::Input, network));
+	EXPECT_FALSE(DoesStep(Step::Camera, network));
+}
+
 TEST(GameFrameOrder, TheKeysSendTheirCommandsBeforeTheTurnsAndTheBlockGoesAfterThem)
 {
 	const auto recorder = PlayOneFrame();

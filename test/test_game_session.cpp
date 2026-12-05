@@ -78,11 +78,22 @@ TEST(GameSession, OnlyAContinuedGameShowsTheMenuAsItStarts)
 
 TEST(GameSession, AWindowCloseWaitsForTheEndOfAScriptsCutScene)
 {
-	EXPECT_TRUE(CloseEndsGame(true, false));
+	EXPECT_TRUE(CloseEndsGame(true, false, false));
 	// The game continues until the cut scene ends, and keeps the close until then
-	EXPECT_FALSE(CloseEndsGame(true, true));
-	EXPECT_FALSE(CloseEndsGame(false, false));
-	EXPECT_FALSE(CloseEndsGame(false, true));
+	EXPECT_FALSE(CloseEndsGame(true, true, false));
+	EXPECT_FALSE(CloseEndsGame(false, false, false));
+	EXPECT_FALSE(CloseEndsGame(false, true, false));
+}
+
+// A close of a minimised window waits for the restore, because the game stops until then. The game ends at the end of
+// the frame where the window is restored.
+TEST(GameSession, AWindowCloseWaitsWhileTheGameStopsForAMinimisedWindow)
+{
+	EXPECT_FALSE(CloseEndsGame(true, false, true));
+	EXPECT_FALSE(CloseEndsGame(true, true, true));
+	EXPECT_FALSE(CloseEndsGame(false, false, true));
+	// The restore
+	EXPECT_TRUE(CloseEndsGame(true, false, false));
 }
 
 TEST(GameSession, AGameSavesAsItEndsIntoTheProfilePlayed)

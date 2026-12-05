@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -223,19 +224,25 @@ void Game::UpdateInput()
 		{
 			_controllers.OpenConnected();
 		}
+		// The game reads the turn of the wheel of this frame before it reads the events
+		actions.ReadWheelOfFrame();
+		const std::function<void(SDL_Event&)> giveEvent = [&actions](SDL_Event& event) {
+			actions.PointPlayerEvent(event);
+			// The presses get the count of clicks of the game's double click rule
+			actions.PairClicks(event);
+			Locator::events::value().Create<SDL_Event>(event);
+		};
 		SDL_Event e;
 		while (SDL_PollEvent(&e) != 0)
 		{
 			_controllers.Handle(e);
 			// While an agent drives the game, the player's mouse and keyboard are kept out of it
-			if (!actions.AdmitEvent(e))
+			if (actions.AdmitEvent(e))
 			{
-				continue;
+				giveEvent(e);
 			}
-			actions.PointPlayerEvent(e);
-			// The presses get the count of clicks of the game's double click rule
-			actions.PairClicks(e);
-			Locator::events::value().Create<SDL_Event>(e);
+			// When the desktop window loses the focus, the game lets go of the held mouse buttons
+			actions.TakeFocusReleases(giveEvent);
 		}
 		// The hand gets the frame's mouse events after all of them came. While Alt is held, the presses and the let goes of
 		// the hand's buttons wait.
@@ -292,6 +299,19 @@ void Game::UpdateInput()
 		auto& keys = Locator::gameKeysSystem::value();
 		keys.UpdateTempleRoomKeys();
 		keys.UpdateShortcutKeys();
+	}
+}
+
+void Game::ReadWindowEvents()
+{
+	SDL_Event e;
+	while (SDL_PollEvent(&e) != 0)
+	{
+		_controllers.Handle(e);
+		if (e.type == SDL_QUIT || e.type == SDL_WINDOWEVENT)
+		{
+			Locator::events::value().Create<SDL_Event>(e);
+		}
 	}
 }
 

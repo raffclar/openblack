@@ -87,6 +87,10 @@ struct Rules
 	bool profileCreatureBrought;
 	/// What becomes of the commands that wait for a turn. The load of a saved game keeps its commands in its own way.
 	Commands commands;
+	/// The entities, the reactions and the particle rules get the ids of a program that loaded no land before. The count
+	/// of the synced draws starts at 0. Thus a load in a running program makes the same world, with the same ids and
+	/// checksums, as the first load of a new program.
+	bool freshIds;
 };
 
 [[nodiscard]] constexpr Rules RulesFor(Kind kind)
@@ -104,7 +108,8 @@ struct Rules
 		        .helpTextsKept = true,
 		        .gameClockRunsOn = true,
 		        .profileCreatureBrought = false,
-		        .commands = Commands::OpenBlockStays};
+		        .commands = Commands::OpenBlockStays,
+		        .freshIds = false};
 	case Kind::FreshScripts:
 		return {.advisors = Advisors::SentHome,
 		        .scriptScreenKept = false,
@@ -116,7 +121,8 @@ struct Rules
 		        .helpTextsKept = false,
 		        .gameClockRunsOn = false,
 		        .profileCreatureBrought = false,
-		        .commands = Commands::OpenBlockSent};
+		        .commands = Commands::OpenBlockSent,
+		        .freshIds = false};
 	case Kind::NewGame:
 	case Kind::Skirmish:
 		return {.advisors = Advisors::Afresh,
@@ -129,7 +135,8 @@ struct Rules
 		        .helpTextsKept = false,
 		        .gameClockRunsOn = false,
 		        .profileCreatureBrought = kind == Kind::Skirmish,
-		        .commands = Commands::OpenBlockSent};
+		        .commands = Commands::OpenBlockSent,
+		        .freshIds = false};
 	case Kind::SavedGame:
 		return {.advisors = Advisors::Afresh,
 		        .scriptScreenKept = false,
@@ -141,7 +148,8 @@ struct Rules
 		        .helpTextsKept = false,
 		        .gameClockRunsOn = false,
 		        .profileCreatureBrought = false,
-		        .commands = Commands::Removed};
+		        .commands = Commands::Removed,
+		        .freshIds = false};
 	case Kind::Testbed:
 		break;
 	}
@@ -155,7 +163,8 @@ struct Rules
 	        .helpTextsKept = false,
 	        .gameClockRunsOn = false,
 	        .profileCreatureBrought = false,
-	        .commands = Commands::Removed};
+	        .commands = Commands::Removed,
+	        .freshIds = true};
 }
 
 /// Whether the god of the player brings the creature that the profile keeps, in the first turn after a saved game

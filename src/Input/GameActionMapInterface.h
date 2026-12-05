@@ -193,6 +193,16 @@ public:
 	[[nodiscard]] virtual bool IsPlayerInputBlocked() const { return false; }
 	/// Whether an event from the window's queue reaches the game, under the lock
 	[[nodiscard]] virtual bool AdmitEvent([[maybe_unused]] const SDL_Event& event) { return true; }
+	/// Just before the frame takes its events from the window's queue: reads the turn of the wheel of the desk mouse that
+	/// waits in the queue. On the desktop the game ignores a forward turn of about 17 notches or more in one frame (see
+	/// focus_loss::KeptWheelUnits), and AdmitEvent then drops the frame's wheel events of the desk mouse.
+	virtual void ReadWheelOfFrame() {}
+	/// The let goes of the desk mouse's held buttons that the game makes when the desktop window loses the focus. Read
+	/// them after each event from the window's queue, and give them to the game as the window's own events.
+	virtual void TakeFocusReleases([[maybe_unused]] const std::function<void(SDL_Event&)>& take) {}
+	/// The buttons of the desk mouse that the game reads as held, as SDL's masks. A button that the game let go of at a
+	/// lost focus reads up until the window system sends its let go or a new press.
+	[[nodiscard]] virtual uint32_t GetDeskButtons() const { return 0; }
 	/// Puts the player's mouse events at the pointer the game follows: while the window has the mouse, the pointer moves
 	/// at the screen's pointer speed, so the same mouse movement sweeps the same share of the view as on the game's
 	/// 800x600 screen. Called for each admitted event before the game sees it

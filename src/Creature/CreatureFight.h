@@ -1061,4 +1061,23 @@ enum class CallOffStart : uint8_t
 /// a protected creature (a creature that a script holds in a cutscene, or an indestructible creature) does not change at
 /// a payment that would bring it to 0.01 or less.
 [[nodiscard]] float LifeAfterPayments(float life, float fightHealth, uint32_t payments, bool protectedLife = false);
+/// What the creature that stays in a fight does on its next turn, after the game removed its opponent. The removal itself
+/// stops no creature.
+enum class OpponentRemoved : uint8_t
+{
+	/// Its plan or the steps of its agenda use the removed creature. It gives up its action as a failure. The stop then
+	/// reaches the removed creature through the partner in its mind, and the arena of the removed creature goes.
+	GiveUp,
+	/// It forgets its partner and continues with what it does
+	Forget,
+	/// It forgets its partner and continues with what it does. Its mind stays still, and nothing frees the mind again.
+	ForgetStandingStill,
+};
+/// What the creature that stays does after the game removed its opponent: it gives up when its plan or its steps use the
+/// removed creature, else it forgets the partner. A mind that the first creature made stand still, before the order to
+/// obey, stays still.
+[[nodiscard]] OpponentRemoved WhenOpponentRemoved(bool usesOpponent, bool mindStandsStill);
+/// The two creatures of a fight as the creature that stays stops, after the game removed its opponent. The removed
+/// creature keeps what it was in the fight when it went.
+[[nodiscard]] StopSides SidesAfterRemoval(bool stopperDuels, bool stopperHasPartner, bool removedDuels, bool removedHasPartner);
 } // namespace openblack::creature_fight

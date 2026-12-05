@@ -56,8 +56,10 @@ openblack::creature_object_beliefs::Tested openblack::creature_object_beliefs::T
 
 bool openblack::creature_object_beliefs::SightChangesTests(const std::optional<Tested>& before, const Belief& after)
 {
+	// The compare reads the belief and makes no copy of what the tests read
 	return !before.has_value() || after.kind == creature_tree::belief_types::k_Villager ||
-	       after.kind == creature_tree::belief_types::k_Creature || TestedOf(after) != *before;
+	       after.kind == creature_tree::belief_types::k_Creature || after.place != before->place ||
+	       after.attributes != before->attributes;
 }
 
 bool openblack::creature_object_beliefs::BlockedRecently(const Belief& belief, uint32_t turn, bool fixed)
@@ -408,10 +410,20 @@ const Store::KeptOrders& Store::Orders() const
 		auto newest = NewestFirstOf(_contents.pools, _contents.index.size());
 		// The list of whole things comes first, then the list of all other things. Each list keeps the newest first.
 		auto listed = newest;
-		std::ranges::stable_partition(listed, [this](const Place& at) {
+		const auto others = std::ranges::stable_partition(listed, [this](const Place& at) {
 			return InListOfWholeThings(_contents.pools.at(at.kind).slots.at(at.slot)->kind);
 		});
-		_orders = KeptOrders {.newestFirst = std::move(newest), .inListOrder = std::move(listed)};
+		const auto wholeThings = static_cast<size_t>(std::distance(listed.begin(), others.begin()));
+		std::vector<entt::entity> things;
+		things.reserve(listed.size());
+		std::ranges::transform(listed, std::back_inserter(things),
+		                       [this](const Place& at) { return _contents.pools.at(at.kind).slots.at(at.slot)->thing; });
+		_orders = KeptOrders {
+		    .newestFirst = std::move(newest),
+		    .inListOrder = std::move(listed),
+		    .inListThings = std::move(things),
+		    .wholeThings = wholeThings,
+		};
 	}
 	return *_orders;
 }
@@ -437,11 +449,8 @@ std::vector<const Belief*> Store::HeldInListOrder() const
 
 void Store::ThingsInListOrder(std::vector<entt::entity>& things) const
 {
-	const auto& places = Orders().inListOrder;
-	things.clear();
-	things.reserve(places.size());
-	std::ranges::transform(places, std::back_inserter(things),
-	                       [this](const Place& at) { return _contents.pools.at(at.kind).slots.at(at.slot)->thing; });
+	const auto& kept = Orders().inListThings;
+	things.assign(kept.begin(), kept.end());
 }
 
 void Store::ThingsInListOrder(std::vector<entt::entity>& things, std::vector<BeliefPlace>& places) const

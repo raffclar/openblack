@@ -222,3 +222,15 @@ TEST(LandChange, OnlyTheOpenBlockOfTheCommandsStaysForTheNewLand)
 	EXPECT_EQ(RulesFor(Kind::SavedGame).commands, Commands::Removed);
 	EXPECT_EQ(RulesFor(Kind::Testbed).commands, Commands::Removed);
 }
+
+TEST(LandChange, OnlyTheTestbedGivesTheIdsOfANewProgram)
+{
+	// Two loads of a testbed scenario in one program make the same world, with the same ids, as a load in a new program
+	EXPECT_TRUE(RulesFor(Kind::Testbed).freshIds);
+	// The other changes keep the store of the ids. A network game and a saved game start it again in their own way.
+	EXPECT_FALSE(RulesFor(Kind::Story).freshIds);
+	EXPECT_FALSE(RulesFor(Kind::FreshScripts).freshIds);
+	EXPECT_FALSE(RulesFor(Kind::NewGame).freshIds);
+	EXPECT_FALSE(RulesFor(Kind::Skirmish).freshIds);
+	EXPECT_FALSE(RulesFor(Kind::SavedGame).freshIds);
+}

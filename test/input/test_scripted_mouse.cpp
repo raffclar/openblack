@@ -279,6 +279,41 @@ TEST(PlayerCursorSeen, WaitsForTheFirstMovementOnThePage)
 	EXPECT_FALSE(PlayerCursorSeen(Platform::Web, true, true, true));
 }
 
+// On the desktop a window in the background gets no wheel, as the original game reads the wheel only while its window
+// has the focus. A web page gets the wheel as the browser gives it.
+TEST(DeskWheelReachesGame, OnlyWhileTheDesktopWindowHasTheFocus)
+{
+	using input::DeskWheelReachesGame;
+	EXPECT_TRUE(DeskWheelReachesGame(Platform::Desktop, true));
+	EXPECT_FALSE(DeskWheelReachesGame(Platform::Desktop, false));
+	EXPECT_TRUE(DeskWheelReachesGame(Platform::Web, true));
+	EXPECT_TRUE(DeskWheelReachesGame(Platform::Web, false));
+}
+
+// The action map follows the focus events of the window. After a lost focus it lets in no wheel of the desk mouse, until
+// the window gets the focus again. The inspector's wheel always comes in.
+TEST_F(ScriptedMouse, AWindowInTheBackgroundGetsNoWheelOfTheDeskMouse)
+{
+	SDL_Event wheel {};
+	wheel.type = SDL_MOUSEWHEEL;
+	wheel.wheel.y = 1;
+	SDL_Event focus {};
+	focus.type = SDL_WINDOWEVENT;
+
+	EXPECT_TRUE(_actions->AdmitEvent(wheel));
+	focus.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+	EXPECT_TRUE(_actions->AdmitEvent(focus));
+	EXPECT_EQ(_actions->AdmitEvent(wheel), k_Platform == Platform::Web);
+
+	SDL_Event injected = wheel;
+	input::MarkInjected(injected);
+	EXPECT_TRUE(_actions->AdmitEvent(injected));
+
+	focus.window.event = SDL_WINDOWEVENT_FOCUS_GAINED;
+	EXPECT_TRUE(_actions->AdmitEvent(focus));
+	EXPECT_TRUE(_actions->AdmitEvent(wheel));
+}
+
 // The inspector's first press, before any move, lands where the pointer rests, and a step goes on from there
 TEST_F(ScriptedMouse, TheInspectorTakesThePointerWhereItRests)
 {

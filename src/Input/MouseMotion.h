@@ -30,6 +30,8 @@ public:
 	}
 	/// The window reports the pointer moving by so much
 	void Moved(glm::ivec2 by) { _delta += by; }
+	/// Removes the movement of the frame up to now, as when the window loses the focus
+	void Clear() { _delta = glm::ivec2(0); }
 	/// The game put the cursor somewhere, so far from where it was
 	void Put(glm::ivec2 jump) { _putBy += jump; }
 

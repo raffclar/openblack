@@ -1257,6 +1257,27 @@ void LandSystem::PrepareNewLand(land_change::Kind change)
 	_networkLand.StartLand(Locator::time::value().IsNetworkGame());
 	const bool toTestbed = change == land_change::Kind::Testbed;
 	const auto rules = land_change::RulesFor(change);
+	// The resets below give the entities, the reactions and the particle rules the ids of a new program. Thus two loads
+	// of a testbed scenario in one program make the same world, with the same ids, as a load in a new program. The count
+	// of the synced draws also starts again, as the checksum of each turn mixes it. The C runtime's numbers start again
+	// from the seed of a new program, so that the flicker of the lights and the clouds also start as in a new program.
+	if (rules.freshIds)
+	{
+		Locator::entitiesRegistry::value().SetFreshIdsAtNextReset();
+		if (Locator::gameRandom::has_value())
+		{
+			Locator::gameRandom::value().SetSyncedDraws(0);
+			Locator::gameRandom::value().CrtSrand(1);
+		}
+		if (Locator::particleRuleSystem::has_value())
+		{
+			Locator::particleRuleSystem::value().SetFreshIdsAtNextReset();
+		}
+		if (Locator::reactionSystem::has_value())
+		{
+			Locator::reactionSystem::value().SetFreshIdsAtNextReset();
+		}
+	}
 	// The start-of-game question is about the land that goes now. Close the question with no answer. Then release the
 	// pause that the question holds. If the question stays open, the hand stays hidden on the next land. A new game
 	// asks the question again.

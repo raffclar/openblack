@@ -165,6 +165,38 @@ TEST(CreatureRouteSearch, CirclesAreKeptOnlyWhereTheyAddSomething)
 	}));
 }
 
+TEST(CreatureRouteSearch, AResetForgetsEveryCircleOfEachBlock)
+{
+	auto obstacles = Empty({1000.0f, 1000.0f});
+	// A large circle overlaps many blocks, a small one overlaps one
+	ASSERT_TRUE(obstacles.Add(7u, {1100.0f, 1000.0f}, 200.0f));
+	ASSERT_TRUE(obstacles.Add(std::nullopt, {1500.0f, 1500.0f}, 7.1f));
+	for (const auto reset : {0, 1})
+	{
+		if (reset == 0)
+		{
+			obstacles.Reset({1000.0f, 1000.0f}, 2.0f);
+		}
+		else
+		{
+			ASSERT_TRUE(obstacles.Add(7u, {1100.0f, 1000.0f}, 200.0f));
+			obstacles.Clear();
+		}
+		EXPECT_TRUE(obstacles.All().empty());
+		for (int32_t x = 100; x <= 160; x += 4)
+		{
+			for (int32_t z = 90; z <= 160; z += 4)
+			{
+				EXPECT_FALSE(obstacles.BlockHas(7u, {x, z})) << x << " " << z;
+			}
+		}
+		// The same circles are kept again, as in an empty store
+		EXPECT_TRUE(obstacles.Add(std::nullopt, {1500.0f, 1500.0f}, 7.1f));
+		EXPECT_TRUE(obstacles.Add(8u, {1102.0f, 1000.0f}, 5.0f));
+		obstacles.Reset({1000.0f, 1000.0f}, 2.0f);
+	}
+}
+
 TEST(CreatureRouteSearch, ALineMeetsTheNearestCircleOnItsWay)
 {
 	auto obstacles = Empty({1000.0f, 1000.0f});

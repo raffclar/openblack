@@ -54,6 +54,7 @@ public:
 	StartResult StartForcedFight(entt::entity creature, entt::entity opponent) override;
 	StartResult StartPlannedFight(entt::entity creature, entt::entity opponent, bool agreed) override;
 	void Withdraw(entt::entity creature) override;
+	void NoticeRemovedOpponent(entt::entity creature) override;
 	void AbortFight(entt::entity creature) override;
 	void CallOff(entt::entity creature) override;
 	void CallOffForWalkBack(entt::entity creature) override;
