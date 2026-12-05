@@ -64,6 +64,7 @@ EndGameBox::EndGameBox(const TextDatabase& texts, const GameFont& font)
 		}
 		const auto colour = glm::vec4(glm::vec3(_contents.colour), 1.0f);
 		const auto boxAlpha = painter.GetAlpha();
+		// The box already has a whole step of opacity, so the nearest step is the step of the box
 		const auto boxOpacity = static_cast<int>(std::lround(std::clamp(boxAlpha, 0.0f, 1.0f) * 255.0f));
 		painter.SetAlpha(static_cast<float>(end_game_box::BandOpacity(boxOpacity)) / 255.0f);
 		const auto& rect = k_TitleRect;
@@ -265,7 +266,8 @@ void EndGameBox::Draw(const DialogPainter& painter) const
 	{
 		return;
 	}
-	painter.SetAlpha(fade);
+	// The box shows in whole steps of 255, cut off and not rounded
+	painter.SetAlpha(static_cast<float>(end_game_box::BoxOpacity(fade)) / 255.0f);
 	CurrentDialog().Draw(painter, _open);
 	painter.SetAlpha(1.0f);
 }
