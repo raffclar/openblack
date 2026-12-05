@@ -260,7 +260,10 @@ void Renderer::CollectGroundBlobs(DrawnEffects& effects, const DrawSceneDesc& de
 	        const ecs::components::Mesh& mesh) {
 		    // A villager in a creature's hand is where the frame draws the hand
 		    const auto transform = drawnPlaces.Of(entity, placed);
-		    if (transform.position.y <= ground_blobs::k_LowestHeight || !meshes.Contains(mesh.id) || isFar(entity))
+		    // The height is that of the body as it is drawn this frame, between its turns
+		    const auto drawnAt = ecs::components::DrawnPosition(
+		        transform.position, desc.entities.TryGet<const ecs::components::VillagerPose>(entity));
+		    if (!ground_blobs::CastsBlobs(drawnAt.y) || !meshes.Contains(mesh.id) || isFar(entity))
 		    {
 			    return;
 		    }
@@ -281,21 +284,22 @@ void Renderer::CollectGroundBlobs(DrawnEffects& effects, const DrawSceneDesc& de
 		// The feet are no farther from where the body is drawn than the origins of their bones, at the largest scale
 		const auto firstReach = ground_blobs::BoneReach(bones[ground_blobs::k_FootBones[0]], transform.scale);
 		const auto secondReach = ground_blobs::BoneReach(bones[ground_blobs::k_FootBones[1]], transform.scale);
+		// Where its body is drawn this frame, gliding between its turns
+		const auto drawnAt = ecs::components::DrawnPosition(transform.position, pose);
 		if (firstReach.has_value() && secondReach.has_value() &&
-		    !seesColumn(ecs::components::DrawnPosition(transform.position, pose),
-		                ground_blobs::FeetReach(*firstReach, *secondReach, transform.scale.x), ground_blobs::k_Lift))
+		    !seesColumn(drawnAt, ground_blobs::FeetReach(*firstReach, *secondReach, transform.scale.x), ground_blobs::k_Lift))
 		{
 			return;
 		}
-		// Where its body is drawn this frame, gliding between its turns
-		const auto model = glm::translate(ecs::components::DrawnPosition(transform.position, pose)) *
-		                   glm::mat4(ecs::components::DrawnRotation(transform.rotation, pose)) * glm::scale(transform.scale);
+		const auto model = glm::translate(drawnAt) * glm::mat4(ecs::components::DrawnRotation(transform.rotation, pose)) *
+		                   glm::scale(transform.scale);
 		const auto foot = [&](size_t bone) {
 			auto position = glm::vec3(model * bones[bone] * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
 			position.y = island.GetHeightAt(glm::vec2(position.x, position.z)) + ground_blobs::k_Lift;
 			return position;
 		};
-		const auto normal = island.GetNormalAt(glm::vec2(transform.position.x, transform.position.z));
+		// The shadows fall by the slope of the land under the drawn body
+		const auto normal = island.GetNormalAt(glm::vec2(drawnAt.x, drawnAt.z));
 		const auto fall = ground_blobs::Fall(normal, transform.scale.x);
 		for (const auto& quad :
 		     ground_blobs::Feet(foot(ground_blobs::k_FootBones[0]), foot(ground_blobs::k_FootBones[1]), fall))
@@ -336,7 +340,7 @@ void Renderer::CollectGroundBlobs(DrawnEffects& effects, const DrawSceneDesc& de
 	for (const auto& [entity, meshId, model] : animalDraws)
 	{
 		const auto* transform = desc.entities.TryGet<const ecs::components::Transform>(entity);
-		if (transform == nullptr || model[3].y <= ground_blobs::k_LowestHeight || !meshes.Contains(meshId))
+		if (transform == nullptr || !ground_blobs::CastsBlobs(model[3].y) || !meshes.Contains(meshId))
 		{
 			continue;
 		}
