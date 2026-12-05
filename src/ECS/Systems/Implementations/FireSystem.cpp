@@ -30,6 +30,7 @@
 #include "3D/MapCoords.h"
 #include "3D/PlayersSymbols.h"
 #include "Camera/Camera.h"
+#include "Common/FramePace.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
 #include "Creature/CreatureRig.h"
@@ -1734,7 +1735,7 @@ void FireSystem::StopSound(entt::entity object)
 void FireSystem::Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime)
 {
 	const auto step = frame_pace::Step(_pace, frameRealTime, frameGameTime);
-	const float seconds = std::chrono::duration<float>(step).count();
+	const float seconds = frame_pace::Seconds(step);
 	if (!Locator::entitiesRegistry::has_value() || seconds <= 0.0f)
 	{
 		return;

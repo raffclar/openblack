@@ -53,11 +53,10 @@ namespace openblack::particles::drawn_steps
 /// not always equal to a division by a thousand.
 [[nodiscard]] inline float FrameSeconds(std::chrono::duration<float, std::milli> frameGameTime)
 {
-	constexpr float k_SecondsPerMillisecond = 0.001f;
-	return frameGameTime.count() * k_SecondsPerMillisecond;
+	return frame_pace::Seconds(frameGameTime);
 }
 
-/// The same steps as StepTime, in seconds
+/// The same steps as StepTime, in seconds as the game gets them: the whole milliseconds times a thousandth
 [[nodiscard]] inline std::optional<float> StepSeconds(frame_pace::Pace& pace, std::chrono::milliseconds frameRealTime,
                                                       std::chrono::milliseconds frameGameTime, bool landDrawn)
 {
@@ -66,7 +65,7 @@ namespace openblack::particles::drawn_steps
 	{
 		return std::nullopt;
 	}
-	return std::chrono::duration<float>(*step).count();
+	return frame_pace::Seconds(*step);
 }
 
 /// The seconds by which an effect moves on after a frame, for an effect that the game moves on by a whole turn's time

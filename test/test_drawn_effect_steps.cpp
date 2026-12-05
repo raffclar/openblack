@@ -168,3 +168,26 @@ TEST(DrawnEffectSteps, TheGameTimeOfAFrameIsTheMillisecondsTimesAThousandth)
 	          std::bit_cast<uint32_t>(10.0f / 1000.0f));
 	EXPECT_EQ(particles::drawn_steps::FrameSeconds(FloatMilliseconds(0.0f)), 0.0f);
 }
+
+TEST(DrawnEffectSteps, AStepInSecondsIsTheMillisecondsTimesAThousandth)
+{
+	frame_pace::Pace pace;
+	// A step of 10 ms gives other bits as a product than as a division
+	const auto seconds = particles::drawn_steps::StepSeconds(pace, milliseconds(20), milliseconds(10), true);
+	ASSERT_TRUE(seconds.has_value());
+	EXPECT_EQ(std::bit_cast<uint32_t>(*seconds), std::bit_cast<uint32_t>(10.0f * 0.001f));
+	EXPECT_NE(std::bit_cast<uint32_t>(*seconds), std::bit_cast<uint32_t>(10.0f / 1000.0f));
+}
+
+TEST(FramePace, SecondsAreTheMillisecondsTimesAThousandth)
+{
+	using FloatMilliseconds = std::chrono::duration<float, std::milli>;
+	// The leash, the hand effects, the piles, the fields, the fires and the flags use this conversion
+	for (int ms = 0; ms <= 1000; ++ms)
+	{
+		const auto value = static_cast<float>(ms);
+		EXPECT_EQ(std::bit_cast<uint32_t>(frame_pace::Seconds(FloatMilliseconds(value))),
+		          std::bit_cast<uint32_t>(value * 0.001f));
+	}
+	static_assert(frame_pace::Seconds(FloatMilliseconds(0.0f)) == 0.0f);
+}
