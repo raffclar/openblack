@@ -367,6 +367,17 @@ TEST(TempleCamera, APictureRoomTurnsByItselfUnderADialogSpeedingUpOverASecond)
 	EXPECT_FLOAT_EQ(*TempleCameraModel::PictureTurnByItself(time, 0.5f, true, false, false), 0.5f * 0.25f);
 }
 
+TEST(TempleCamera, APictureRoomSpeedsUpItsTurnAgainAfterACloseLook)
+{
+	// The room turned at full speed under a dialog before the look
+	float time = 2.0f;
+	EXPECT_FLOAT_EQ(*TempleCameraModel::PictureTurnByItself(time, 0.5f, true, false, false), 0.5f * 0.25f);
+	// The camera comes back from a close look: the next turn under a dialog starts again with no speed
+	time = TempleCameraModel::PictureTurnTimeAfterLook();
+	EXPECT_FLOAT_EQ(*TempleCameraModel::PictureTurnByItself(time, 0.5f, true, false, false), 0.0f);
+	EXPECT_FLOAT_EQ(*TempleCameraModel::PictureTurnByItself(time, 0.5f, true, false, false), 0.5f * 0.5f * 0.25f);
+}
+
 TEST(TempleCamera, TheLibraryKeepsStillUnderADialog)
 {
 	float time = 2.0f;

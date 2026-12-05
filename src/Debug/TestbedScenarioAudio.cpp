@@ -13,6 +13,7 @@
 
 #include <array>
 
+#include <SDL_keycode.h>
 #include <SDL_scancode.h>
 
 #include "3D/CreatureCaveTargets.h"
@@ -1478,6 +1479,29 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	                 {.kind = Kind::PressKey,
 	                  .delaySeconds = 2.0f,
 	                  .value = static_cast<size_t>(input::BindableActionMap::MOVE_LEFT)}},
+	});
+
+	all.push_back({
+	    .id = "temple.save_room_turn_after_look",
+	    .name = "The save game room speeds up its turn again after a close look",
+	    .facet = Facet::Story,
+	    .description = "The player goes through the temple's main room into the save game room. After four seconds the "
+	                   "menu opens and the room turns under it for three seconds. Escape closes the menu. The camera "
+	                   "looks at the scroll, and after two and a half seconds the left arrow key sends it back. Two "
+	                   "seconds later the menu opens again.",
+	    .expected = "Each time the menu opens, the room starts to turn slowly and gets faster over about a second, to a "
+	                "quarter turn in about six seconds. The second time also starts slowly, because the close look at "
+	                "the scroll started the turn again.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = static_cast<size_t>(TempleRoom::SaveGame)},
+	                 {.kind = Kind::OpenMenuPage, .delaySeconds = 4.0f, .value = 0},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 3.0f, .value = static_cast<size_t>(SDLK_ESCAPE)},
+	                 {.kind = Kind::LookAtTempleScroll, .delaySeconds = 1.0f, .value = 0},
+	                 {.kind = Kind::PressKey,
+	                  .delaySeconds = 2.5f,
+	                  .value = static_cast<size_t>(input::BindableActionMap::MOVE_LEFT)},
+	                 {.kind = Kind::OpenMenuPage, .delaySeconds = 2.0f, .value = 0}},
 	});
 
 	all.push_back({

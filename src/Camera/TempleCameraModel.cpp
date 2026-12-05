@@ -1778,6 +1778,11 @@ void TempleCameraModel::RestartOrbit()
 void TempleCameraModel::LeaveSubMesh(bool byPlayer)
 {
 	_lookingAtSubMesh = false;
+	// A room of pictures that comes back from a close look starts its turn under a dialog again from no speed
+	if (IsPictureRoom(GetRoom()))
+	{
+		_pictureOrbitTime = PictureTurnTimeAfterLook();
+	}
 	// A room of pictures turns to face where its camera's aim looked when the player sends the camera back. The press
 	// that did this does not drag the room until the player lets go of it.
 	if (byPlayer && IsPictureRoom(GetRoom()) && _state == State::PictureOrbit && _subMeshLook.has_value())
