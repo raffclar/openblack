@@ -444,15 +444,13 @@ uint32_t villager_physics::Flying([[maybe_unused]] LivingAction& action)
 bool villager_physics::ExitFlying([[maybe_unused]] LivingAction& action, VillagerStates next)
 {
 	// Only the hand, landing, death or the water take it out of the air
-	return next != VillagerStates::InHand && next != VillagerStates::Landed && next != VillagerStates::Dying &&
-	       next != VillagerStates::Dead && next != VillagerStates::Drowning;
+	return !living::VillagerLeavesFlightFor(next);
 }
 
 bool villager_physics::ExitInHand(LivingAction& action, VillagerStates next)
 {
-	// Only flying, landing, death or the water take it out of the hand
-	const bool refused = next != VillagerStates::Flying && next != VillagerStates::Landed && next != VillagerStates::Dying &&
-	                     next != VillagerStates::Dead && next != VillagerStates::Drowning;
+	// Only flying, landing or a state of death take it out of the hand
+	const bool refused = !living::VillagerLeavesHandFor(next);
 	// When it can go, its home stops the mark that shows that a hand holds it
 	auto& registry = Entities();
 	const auto villager = registry.ToEntity(action);
