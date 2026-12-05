@@ -689,7 +689,6 @@ void CreatureFightSystem::Reset()
 	_actionCause.clear();
 	_flightPlace.reset();
 	_screenCentre.reset();
-	_fightExit = true;
 	if (Locator::effectRequestSystem::has_value())
 	{
 		Locator::effectRequestSystem::value().SetFightMarks({});

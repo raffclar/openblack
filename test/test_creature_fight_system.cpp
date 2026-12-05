@@ -685,7 +685,8 @@ TEST_F(CreatureFightSystemTest, ANewLandForgetsThePressAndTheView)
 	_fights.Reset();
 	EXPECT_FALSE(_fights.IsPressed());
 	EXPECT_FALSE(_fights.IsCameraOnFight());
-	EXPECT_TRUE(_fights.GetFightExit());
+	// Only a script changes whether the player may leave the fight view. A new land keeps it.
+	EXPECT_FALSE(_fights.GetFightExit());
 	// The creatures of the old land are gone; letting go of the button touches nothing
 	Locator::entitiesRegistry::value().Destroy(_first);
 	_fights.Release(400, 5);
@@ -752,6 +753,20 @@ TEST_F(CreatureFightSystemTest, AFightThatIsOverWhenThePlayerComesOutOfTheTemple
 	_fights.ComeOutOfTemple(false);
 	EXPECT_FALSE(_fights.IsCameraOnFight());
 	EXPECT_NE(dynamic_cast<const DefaultWorldCameraModel*>(&Locator::camera::value().GetModel()), nullptr);
+}
+
+TEST_F(CreatureFightSystemTest, TheFightViewEndsThreeSecondsAfterTheFightAlsoWhenAScriptForbidsTheExit)
+{
+	ASSERT_TRUE(_fights.IsCameraOnFight());
+	_fights.SetFightExit(false);
+	// The duel is over: the arena is no longer on, and the view stays for three seconds
+	Locator::entitiesRegistry::value().Get<CreatureFighting>(_first).stage = CreatureFighting::Stage::Celebrate;
+	_fights.Update(std::chrono::duration<float, std::milli>(16.0f));
+	EXPECT_TRUE(_fights.IsCameraOnFight());
+	_fights.Update(std::chrono::duration<float, std::milli>(2900.0f));
+	EXPECT_TRUE(_fights.IsCameraOnFight());
+	_fights.Update(std::chrono::duration<float, std::milli>(200.0f));
+	EXPECT_FALSE(_fights.IsCameraOnFight());
 }
 
 TEST_F(CreatureFightSystemTest, AScriptHandsAFighterToTheComputerOrToNobody)
