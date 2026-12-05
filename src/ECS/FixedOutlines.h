@@ -122,7 +122,8 @@ struct SiteCandidate
 /// - The game marks it as fixed to the land.
 /// - It is not built, or its life is not full.
 /// - It has no outline, or a circle of 0.3 units at the place touches its outline.
-/// The last site of the cell is the site at the place. None when the cell has no site.
+/// The last site of the cell is the site at the place. A building goes to the front of its cells, so this is the site
+/// that went into the cell first. None when the cell has no site.
 [[nodiscard]] std::optional<entt::entity> SiteAt(std::span<const SiteCandidate> cell, glm::vec2 place);
 
 /// Whether the game makes a thing at a place: the place is free of the fixed things, or it is water

@@ -9,6 +9,10 @@
 
 #define LOCATOR_IMPLEMENTATIONS 1
 
+#include <algorithm>
+#include <iterator>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 #include "3D/MapCoords.h"
@@ -17,6 +21,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
 #include "ECS/FixedOutlines.h"
+#include "ECS/MapCells.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/Implementations/FixedOutlineSystem.h"
 
@@ -157,6 +162,26 @@ TEST(FixedOutlines, TheSiteIsTheLastThingOfTheCellThatGoesUpUnderThePlace)
 	// The circle of 0.3 units reaches just past the outline
 	EXPECT_EQ(SiteAt(cell, {2.29f, 0.0f}), std::optional(second));
 	EXPECT_EQ(SiteAt(cell, {2.31f, 0.0f}), std::nullopt);
+}
+
+TEST(FixedOutlines, TheOldestSiteOfTheCellTakesTheThing)
+{
+	// A building goes to the front of the cell. The search sees the newest building first, so the last site that it
+	// sees is the building that went into the cell first.
+	const Outline outline {.bounds = CircleOf({0.0f, 0.0f}, 2.0f), .parts = {}};
+	const auto older = static_cast<entt::entity>(1);
+	const auto newer = static_cast<entt::entity>(2);
+	map_cells::CellThings things;
+	things.Insert(map_cells::Placement::FixedFront, older);
+	things.Insert(map_cells::Placement::FixedFront, newer);
+	const auto fixed = things.Fixed();
+	ASSERT_EQ(fixed.size(), 2u);
+	EXPECT_EQ(fixed[0], newer);
+	std::vector<SiteCandidate> cell;
+	std::ranges::transform(fixed, std::back_inserter(cell), [&outline](entt::entity thing) {
+		return SiteCandidate {.thing = thing, .fixedKind = true, .whole = false, .outline = &outline};
+	});
+	EXPECT_EQ(SiteAt(cell, {1.0f, 0.0f}), std::optional(older));
 }
 
 TEST(FixedOutlines, AThingWithNoOutlineIsASiteAnywhereInTheCell)
