@@ -83,6 +83,7 @@ void Pushv(float value);
 void Pushi(int32_t value);
 void Pusho(uint32_t value);
 void Pushb(bool value);
+void Push(VMValue value, DataType type);
 void PushObject(entt::entity object);
 void RemakeDrawList();
 std::optional<ecs::systems::HandSystemInterface::ReportedView> ScriptView();
