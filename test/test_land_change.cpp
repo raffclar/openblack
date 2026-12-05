@@ -234,3 +234,15 @@ TEST(LandChange, OnlyTheTestbedGivesTheIdsOfANewProgram)
 	EXPECT_FALSE(RulesFor(Kind::Skirmish).freshIds);
 	EXPECT_FALSE(RulesFor(Kind::SavedGame).freshIds);
 }
+
+TEST(LandChange, OnlyTheTestbedStartsTheCameraAsANewProgram)
+{
+	// A testbed load in a running program moves the camera and the hand as the first load of a new program does
+	EXPECT_TRUE(RulesFor(Kind::Testbed).cameraAfresh);
+	// The other changes keep the camera where it is and give it only a new world model, as the game does
+	EXPECT_FALSE(RulesFor(Kind::Story).cameraAfresh);
+	EXPECT_FALSE(RulesFor(Kind::FreshScripts).cameraAfresh);
+	EXPECT_FALSE(RulesFor(Kind::NewGame).cameraAfresh);
+	EXPECT_FALSE(RulesFor(Kind::Skirmish).cameraAfresh);
+	EXPECT_FALSE(RulesFor(Kind::SavedGame).cameraAfresh);
+}
