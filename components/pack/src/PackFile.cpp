@@ -126,6 +126,7 @@
 #include <cassert>
 #include <cstring>
 
+#include <algorithm>
 #include <fstream>
 #include <optional>
 #include <span>
@@ -247,7 +248,7 @@ PackResult PackFile::ReadBlocks(std::istream& stream, const std::set<std::string
 	}
 
 	std::array<char, k_Magic.size()> magic;
-	if (fsize < magic.size() + sizeof(PackBlockHeader))
+	if (fsize < magic.size())
 	{
 		return PackResult::ErrFileTooSmall;
 	}
@@ -259,29 +260,32 @@ PackResult PackFile::ReadBlocks(std::istream& stream, const std::set<std::string
 		return PackResult::ErrUnrecognizedHeader;
 	}
 
-	if (fsize < static_cast<std::size_t>(stream.tellg()) + sizeof(PackBlockHeader))
-	{
-		return PackResult::ErrFileTooSmall;
-	}
-
+	// The game reads block headers until the file has no space for one more. A file with no blocks is not an error.
 	PackBlockHeader header;
-	while (fsize - sizeof(PackBlockHeader) > static_cast<std::size_t>(stream.tellg()))
+	while (static_cast<std::size_t>(stream.tellg()) + sizeof(PackBlockHeader) <= fsize)
 	{
 		stream.read(reinterpret_cast<char*>(&header), sizeof(PackBlockHeader));
 
-		const std::string name(header.blockName.data());
-		if (_blocks.contains(name) || _unreadBlocks.contains(name))
+		const std::string name(header.blockName.begin(), std::ranges::find(header.blockName, '\0'));
+		// The game finds the last block with a name, so a later block replaces an earlier block with the same name
+		_blocks.erase(name);
+		_unreadBlocks.erase(name);
+
+		const auto offset = static_cast<uint64_t>(stream.tellg());
+		if (fsize < offset + header.blockSize)
 		{
-			return PackResult::ErrDuplicateBlockName;
+			// The sample data of a sound pack stays in the file. When this block is not complete, the read stops, as it
+			// does when a sample is past the end of the data.
+			if (unread.contains(name))
+			{
+				return PackResult::ErrFileTooSmall;
+			}
+			// The game cannot read a block that is not complete, and continues as if the block is not in the file
+			break;
 		}
 
 		if (unread.contains(name))
 		{
-			const auto offset = static_cast<uint64_t>(stream.tellg());
-			if (fsize < offset + header.blockSize)
-			{
-				return PackResult::ErrFileTooSmall;
-			}
 			_unreadBlocks[name] = UnreadBlock {.offset = offset, .size = header.blockSize};
 			stream.seekg(static_cast<std::streamoff>(offset + header.blockSize));
 			continue;
@@ -291,13 +295,20 @@ PackResult PackFile::ReadBlocks(std::istream& stream, const std::set<std::string
 		stream.read(reinterpret_cast<char*>(_blocks[name].data()), header.blockSize);
 	}
 
-	if (fsize < static_cast<std::size_t>(stream.tellg()))
-	{
-		return PackResult::ErrFileNotEvenlySplit;
-	}
-
 	return PackResult::Success;
 }
+
+namespace
+{
+/// The number of entries of a table that the block holds after the count and `skip` bytes. A count larger than the
+/// block reads past the block in the game. Only the entries in the block are kept.
+template <typename Entry>
+[[nodiscard]] std::size_t EntriesInBlock(uint32_t count, std::size_t blockSize, std::size_t skip) noexcept
+{
+	const auto start = skip + sizeof(uint32_t);
+	return blockSize < start ? 0 : std::min<std::size_t>(count, (blockSize - start) / sizeof(Entry));
+}
+} // namespace
 
 PackResult PackFile::ResolveInfoBlock() noexcept
 {
@@ -306,14 +317,14 @@ PackResult PackFile::ResolveInfoBlock() noexcept
 		return PackResult::ErrMissingInfoBlock;
 	}
 
-	auto data = GetBlock("INFO");
+	const auto& data = GetBlock("INFO");
 	imemstream stream(reinterpret_cast<const char*>(data.data()), data.size());
 
-	uint32_t totalTextures;
+	uint32_t totalTextures = 0;
 	stream.read(reinterpret_cast<char*>(&totalTextures), sizeof(uint32_t));
 
 	// Read lookup
-	_infoBlockLookup.resize(totalTextures);
+	_infoBlockLookup.resize(EntriesInBlock<InfoBlockLookup>(totalTextures, data.size(), 0));
 	stream.read(reinterpret_cast<char*>(_infoBlockLookup.data()), _infoBlockLookup.size() * sizeof(_infoBlockLookup[0]));
 
 	return PackResult::Success;
@@ -326,22 +337,17 @@ PackResult PackFile::ResolveBodyBlock() noexcept
 		return PackResult::ErrMissingBodyBlock;
 	}
 
-	auto data = GetBlock("Body");
+	const auto& data = GetBlock("Body");
 	imemstream stream(reinterpret_cast<const char*>(data.data()), data.size());
 
-	// Greetings Jean-Claude Cottier
-	std::array<char, k_BlockMagic.size()> magic;
-	stream.read(magic.data(), magic.size());
-	if (std::memcmp(magic.data(), k_BlockMagic.data(), magic.size()) != 0)
-	{
-		return PackResult::ErrUnrecognizedBlockHeader;
-	}
+	// The game does not examine the four bytes before the count (MKJC in every pack of the game)
+	stream.seekg(k_BlockMagic.size());
 
-	uint32_t totalAnimations;
+	uint32_t totalAnimations = 0;
 	stream.read(reinterpret_cast<char*>(&totalAnimations), sizeof(uint32_t));
 
 	// Read lookup offsets
-	_bodyBlockLookup.resize(totalAnimations);
+	_bodyBlockLookup.resize(EntriesInBlock<BodyBlockLookup>(totalAnimations, data.size(), k_BlockMagic.size()));
 	stream.read(reinterpret_cast<char*>(_bodyBlockLookup.data()), _bodyBlockLookup.size() * sizeof(_bodyBlockLookup[0]));
 
 	return PackResult::Success;
@@ -436,7 +442,6 @@ std::optional<std::pair<DdsHeader, std::vector<uint8_t>>> ReadDds(std::span<cons
 
 PackResult PackFile::ExtractTexturesFromBlock() noexcept
 {
-	G3DTextureHeader header;
 	constexpr uint32_t k_BlockNameSize = 0x20;
 	std::array<char, k_BlockNameSize> blockName;
 	for (const auto& item : _infoBlockLookup)
@@ -444,31 +449,34 @@ PackResult PackFile::ExtractTexturesFromBlock() noexcept
 		// Convert int id to string representation as hexadecimal key
 		std::snprintf(blockName.data(), blockName.size(), "%x", item.blockId);
 
-		if (!HasBlock(blockName.data()))
+		// The INFO list can give a texture two times. The game reads the same block for the two entries.
+		if (_textures.contains(blockName.data()))
 		{
-			return PackResult::ErrMissingTextureBlock;
+			continue;
+		}
+
+		// The game keeps a texture with no block and continues the load
+		if (!HasBlock(blockName.data()) || GetBlock(blockName.data()).size() < sizeof(G3DTextureHeader))
+		{
+			_segmentsNotRead.emplace_back(blockName.data());
+			continue;
 		}
 
 		auto stream = GetBlockAsStream(blockName.data());
 
+		G3DTextureHeader header;
 		stream->read(reinterpret_cast<char*>(&header), sizeof(header));
 		std::vector<uint8_t> dds(header.size);
 		stream->read(reinterpret_cast<char*>(dds.data()), dds.size() * sizeof(dds[0]));
 
-		if (header.id != item.blockId)
-		{
-			return PackResult::ErrTextureBlockIdMismatch;
-		}
-
-		if (_textures.contains(blockName.data()))
-		{
-			return PackResult::ErrTextureDuplicate;
-		}
+		// The game gives the texture the number from the INFO list. It does not read the number in the block.
+		header.id = item.blockId;
 
 		auto read = ReadDds(dds);
 		if (!read)
 		{
-			return PackResult::ErrTextureInvalidDDSHeaderSize;
+			_segmentsNotRead.emplace_back(blockName.data());
+			continue;
 		}
 		_textures[blockName.data()] = {header, read->first, std::move(read->second)};
 
@@ -494,7 +502,7 @@ PackResult PackFile::ExtractTexturesFromBlock() noexcept
 
 PackResult PackFile::ExtractAnimationsFromBlock() noexcept
 {
-	auto data = GetBlock("Body");
+	const auto& data = GetBlock("Body");
 	imemstream stream(reinterpret_cast<const char*>(data.data()), data.size());
 
 	// Read lookup
@@ -506,14 +514,17 @@ PackResult PackFile::ExtractAnimationsFromBlock() noexcept
 	for (uint32_t i = 0; i < _bodyBlockLookup.size(); ++i)
 	{
 		snprintf(blockName.data(), k_BlockNameSize, "Julien%d", i);
+		// The game keeps the animation with no keyframes and continues the load. The animation stays empty here.
 		if (!HasBlock(blockName.data()))
 		{
-			return PackResult::ErrMissingTextureBlock;
+			_segmentsNotRead.emplace_back(blockName.data());
+			continue;
 		}
 
-		auto animationData = GetBlock(blockName.data());
+		const auto& animationData = GetBlock(blockName.data());
 		_animations[i].resize(k_AnimationHeaderSize + animationData.size());
 
+		stream.clear();
 		stream.seekg(_bodyBlockLookup[i].offset);
 		stream.read(reinterpret_cast<char*>(_animations[i].data()), k_AnimationHeaderSize);
 		memcpy(_animations[i].data() + k_AnimationHeaderSize, animationData.data(), animationData.size());
@@ -585,28 +596,29 @@ PackResult PackFile::ResolveMeshBlock() noexcept
 	{
 		return PackResult::ErrMissingMeshBlock;
 	}
-	auto data = GetBlock("MESHES");
+	const auto& data = GetBlock("MESHES");
 
 	imemstream stream(reinterpret_cast<const char*>(data.data()), data.size());
-	// Greetings Jean-Claude Cottier
-	std::array<char, k_BlockMagic.size()> magic;
-	stream.read(magic.data(), magic.size());
-	if (std::memcmp(magic.data(), k_BlockMagic.data(), magic.size()) != 0)
-	{
-		return PackResult::ErrMeshBlockHeaderMalformed;
-	}
+	// The game does not examine the four bytes before the count (MKJC in every pack of the game)
+	stream.seekg(k_BlockMagic.size());
 
-	uint32_t meshCount;
+	uint32_t meshCount = 0;
 	stream.read(reinterpret_cast<char*>(&meshCount), sizeof(meshCount));
-	std::vector<uint32_t> meshOffsets(meshCount);
+	std::vector<uint32_t> meshOffsets(EntriesInBlock<uint32_t>(meshCount, data.size(), k_BlockMagic.size()));
 	stream.read(reinterpret_cast<char*>(meshOffsets.data()), meshOffsets.size() * sizeof(meshOffsets[0]));
 
+	// Each mesh goes from its offset to the next offset, or to the end of the block. A mesh with an offset outside the
+	// block, or after the next offset, stays empty.
 	_meshes.resize(meshOffsets.size());
 	for (std::size_t i = 0; i < _meshes.size(); i++)
 	{
-		auto size = (i == _meshes.size() - 1 ? data.size() : meshOffsets[i + 1]) - meshOffsets[i];
-		_meshes[i].resize(size);
-		stream.read(reinterpret_cast<char*>(_meshes[i].data()), _meshes[i].size() * sizeof(_meshes[i][0]));
+		const std::size_t start = meshOffsets[i];
+		const std::size_t end = i == _meshes.size() - 1 ? data.size() : meshOffsets[i + 1];
+		if (start >= end || end > data.size())
+		{
+			continue;
+		}
+		_meshes[i].assign(data.begin() + static_cast<std::ptrdiff_t>(start), data.begin() + static_cast<std::ptrdiff_t>(end));
 	}
 
 	return PackResult::Success;
@@ -752,7 +764,7 @@ PackResult PackFile::ReadFile(std::istream& stream, const std::set<std::string>&
 		return result;
 	}
 
-	// Mesh pack
+	// Mesh pack. The game loads the meshes when the pack has no INFO block, and the textures when it has no MESHES block.
 	if (HasBlock("INFO"))
 	{
 		result = ResolveInfoBlock();
@@ -766,7 +778,9 @@ PackResult PackFile::ReadFile(std::istream& stream, const std::set<std::string>&
 		{
 			return result;
 		}
-
+	}
+	if (HasBlock("MESHES"))
+	{
 		result = ResolveMeshBlock();
 		if (result != PackResult::Success)
 		{

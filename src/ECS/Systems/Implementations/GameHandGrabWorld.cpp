@@ -38,6 +38,7 @@
 #include "Creature/LeashOwnership.h"
 #include "ECS/AltarOffering.h"
 #include "ECS/Archetypes/PotArchetype.h"
+#include "ECS/BuildingSites.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/BuildingDamage.h"
@@ -45,8 +46,10 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureLeash.h"
+#include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
+#include "ECS/Components/FixedOutline.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/GodHand.h"
 #include "ECS/Components/HandGrab.h"
@@ -76,6 +79,8 @@
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/TurnAngles.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/FixedKinds.h"
+#include "ECS/FixedOutlines.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/LivingFacing.h"
 #include "ECS/Map.h"
@@ -1446,6 +1451,53 @@ std::optional<uint32_t> GameHandGrabWorld::PourPot(entt::entity pot, PlayerNames
 	UseUp(pot);
 	PourAt(facts->resource, hand, facts->amount, player, facts->poisoned);
 	return pour;
+}
+
+bool GameHandGrabWorld::TakeIntoSiteUnderHand(entt::entity object, PlayerNames player)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	// Only a tree, a dead tree, a static thing or a pot looks for a site. A static thing that is not a fence has no
+	// resource, so no site takes it.
+	if (!registry.Valid(object) || !registry.AnyOf<Tree, DeadTree, MobileStatic, Pot>(object) ||
+	    !Locator::resourceStoreSystem::has_value() || !Locator::entitiesMap::has_value() ||
+	    !Locator::terrainSystem::has_value())
+	{
+		return false;
+	}
+	// The turn keeps the thing at the map position of the place where the last report put the hand
+	const auto hand = Hand();
+	const auto mind = MindTurnPlaceOf(hand);
+	const auto place = map_coords::HeldPlace(Locator::terrainSystem::value(), mind.has_value() ? *mind : ReportedPlaceOf(hand));
+	if (!map_coords::InBounds(place))
+	{
+		return false;
+	}
+	const auto cell = map_coords::Cell(place);
+	const auto fixed = Locator::entitiesMap::value().GetFixedInGridCell(MapInterface::CellId(cell.x, cell.y));
+	std::vector<ecs::fixed_outlines::SiteCandidate> candidates;
+	candidates.reserve(fixed.size());
+	std::ranges::transform(fixed, std::back_inserter(candidates), [&registry](entt::entity thing) {
+		const bool fixedKind = ecs::fixed_kinds::IsFixedKind(registry, thing);
+		const auto* outline = registry.TryGet<const FixedOutline>(thing);
+		return ecs::fixed_outlines::SiteCandidate {
+		    .thing = thing,
+		    .fixedKind = fixedKind,
+		    .whole = !fixedKind || ecs::construction::IsBuiltAndRepaired(thing),
+		    .outline = outline != nullptr ? &outline->outline : nullptr,
+		};
+	});
+	const auto site = ecs::fixed_outlines::SiteAt(candidates, {map_coords::ToMetres(place.x), map_coords::ToMetres(place.z)});
+	if (!site.has_value())
+	{
+		return false;
+	}
+	// Only the last site of the cell can take the thing, and only when it stores the resource of the thing
+	auto& stores = Locator::resourceStoreSystem::value();
+	if (!stores.IsStore(*site, stores.ResourceOf(object).type))
+	{
+		return false;
+	}
+	return stores.TakeObject(*site, object, player);
 }
 
 std::optional<hand_grab::HandGrabWorldInterface::PotFacts> GameHandGrabWorld::PotFactsOf(entt::entity pot) const

@@ -61,10 +61,20 @@ public:
 	/// The clip holds its last pose rather than playing round and round
 	void StopLooping() noexcept { _unknown_0x50 &= ~k_Looping; }
 
-private:
 	static constexpr uint32_t k_Looping = 0x100;
 	static constexpr uint32_t k_PlayedByTime = 0x200;
+	/// A clip whose stride is shorter than this, in either direction, does not move its animal
+	static constexpr float k_StationaryStride = 0.05f;
 
+	/// The flags of a clip when the game loads it. The game marks each clip with almost no stride to play by the clock,
+	/// also when its file does not have this mark. A stride that is not a number gets the mark too.
+	[[nodiscard]] static constexpr uint32_t FlagsWhenLoaded(uint32_t fileFlags, float stride) noexcept
+	{
+		const float length = stride < 0.0f ? -stride : stride;
+		return length >= k_StationaryStride ? fileFlags : fileFlags | k_PlayedByTime;
+	}
+
+private:
 	std::string _name;
 	uint32_t _unknown_0x20; // The play time in milliseconds
 	float _unknown_0x24;    // TODO(#471)

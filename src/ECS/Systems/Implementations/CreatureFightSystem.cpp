@@ -196,10 +196,39 @@ std::optional<entt::entity> PartnerAfterDuel(const ecs::Registry& registry, entt
 	return fighting.opponent;
 }
 
+/// Each stop of the creature that started the fight releases its arena at once, also while its body finishes its move.
+/// An arena made for the fight goes, and the fight in any other arena ends. Then neither fighter has an arena.
+void LetGoOfArena(ecs::Registry& registry, entt::entity creature)
+{
+	auto* fighting = registry.Valid(creature) ? registry.TryGet<CreatureFighting>(creature) : nullptr;
+	if (fighting == nullptr || !fighting->madeArena || fighting->arenaEntity == entt::null)
+	{
+		return;
+	}
+	const auto arena = fighting->arenaEntity;
+	ReleaseArena(registry, arena);
+	fighting->arenaEntity = entt::null;
+	if (auto* other = registry.Valid(fighting->opponent) ? registry.TryGet<CreatureFighting>(fighting->opponent) : nullptr;
+	    other != nullptr && other->arenaEntity == arena)
+	{
+		other->arenaEntity = entt::null;
+	}
+	fight_transcript::Note(creature, "arena_released", [&] {
+		return fight_transcript::Fields {{"creature", fight_transcript::Id(creature)},
+		                                 {"arena", fight_transcript::Id(arena)},
+		                                 {"stage", Name(fighting->stage)}};
+	});
+}
+
 /// The plan of the creature stopped, so the plan of its partner stops as a failure too. The creature that started the
 /// fight gives up its plan. The other creature gives up its plan to obey.
 void PartnerPlanFails(entt::entity partner, entt::entity creature, bool partnerStarted)
 {
+	// The creature that started the fight stops, and its arena goes with the stop
+	if (partnerStarted)
+	{
+		LetGoOfArena(Locator::entitiesRegistry::value(), partner);
+	}
 	if (!Locator::creatureMindSystem::has_value())
 	{
 		return;
@@ -893,10 +922,7 @@ void CreatureFightSystem::Withdraw(entt::entity creature)
 		taken->first = taken->first == creature ? entt::null : taken->first;
 		taken->second = taken->second == creature ? entt::null : taken->second;
 	}
-	if (_view.has_value() && (_view->first == creature || _view->second == creature))
-	{
-		EndView("creature_withdrawn");
-	}
+	// The fight view of the camera does not end at once. Its next update finds that the arena does not hold the fight.
 }
 
 bool CreatureFightSystem::IsFighting(entt::entity creature) const
@@ -1779,6 +1805,16 @@ fight::StopChainResult CreatureFightSystem::RunStops(entt::entity stopper, std::
 		other->partnerInMind = result.after.partners[1];
 		other->leadEnded = other->leadEnded || result.stopped[1];
 	}
+	// A creature that started the fight and stops releases its arena at once. Thus at a knock-out the arena goes in
+	// the same turn, also when the winner started the fight.
+	if (result.stopped[0])
+	{
+		LetGoOfArena(registry, stopper);
+	}
+	if (together && result.stopped[1])
+	{
+		LetGoOfArena(registry, partner);
+	}
 	if (result.gains[0] != 0 || result.gains[1] != 0)
 	{
 		fight_transcript::Note(stopper, "strength_gain", [&] {
@@ -2033,6 +2069,12 @@ void CreatureFightSystem::WinByOpponentsLife(entt::entity winner, entt::entity l
 	NoteFightOver(winner, "opponent_out_of_life");
 	// Only the body of the winner ends its fight, one time
 	EndFightFor(winner, true, LifePaymentsOf(registry, winner, 1));
+	// For a creature of the player, the fight view of the camera also ends in three seconds when the body of the winner
+	// is not in a fight state
+	if (owner == OwnPlayer())
+	{
+		EndViewSoon();
+	}
 	NoteStage(winner, fighting.stage, CreatureFighting::Stage::Respond);
 	fighting.stage = CreatureFighting::Stage::Respond;
 	fighting.played = false;
@@ -2069,6 +2111,12 @@ void CreatureFightSystem::EndFightFor(entt::entity creature, std::optional<bool>
 			    return fields;
 		    },
 		    ended);
+	}
+	// When the body of a creature ends its fight in a fight state, the fight view of the camera ends in three seconds.
+	// This is also true for a fight that the camera does not watch, as in the game.
+	if (lifePayments > 0)
+	{
+		EndViewSoon();
 	}
 	auto& record = registry.AllOf<CreatureFightRecord>(creature) ? registry.Get<CreatureFightRecord>(creature)
 	                                                             : registry.Assign<CreatureFightRecord>(creature);

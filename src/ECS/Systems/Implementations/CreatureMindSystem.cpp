@@ -269,6 +269,7 @@ void CreatureMindSystem::ProcessTurn()
 	                 CreatureAnimation& /*animation*/, const Transform& /*transform*/) { creatures.push_back(entity); });
 	for (const auto creature : creatures)
 	{
+		MindTurnStart(creature);
 		MindTurn(creature);
 		DesiresTurn(creature);
 		AgendaTurn(creature);

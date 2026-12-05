@@ -342,3 +342,136 @@ TEST(ThingMapPlace, AThingWithAltitudeKeepsItsMapPositionAndItsHeightAboveTheLan
 	// A thing with no metres is at the corner of the map, on the land
 	EXPECT_EQ(ecs::thing_map_place::OfWithAltitude(registry, registry.Create()), MapCoords {});
 }
+
+TEST(ThingMapPlace, TheTurnOfACreatureMovesItsMapPositionOnlyOnTheMapAndWhenNoCreatureCarriesIt)
+{
+	EXPECT_TRUE(ecs::thing_map_place::TurnMovesPlace(map_coords::FromMetres({100.0f, 200.0f}), false));
+	EXPECT_FALSE(ecs::thing_map_place::TurnMovesPlace(map_coords::FromMetres({100.0f, 200.0f}), true));
+	// A negative position is a cell of 0xFFFF, off the map
+	EXPECT_FALSE(ecs::thing_map_place::TurnMovesPlace(MapCoords {.x = -1, .z = 0}, false));
+	EXPECT_FALSE(ecs::thing_map_place::TurnMovesPlace(
+	    MapCoords {.x = 0, .z = static_cast<int32_t>(map_coords::k_MapCells) << 16}, false));
+}
+
+TEST(ThingMapPlace, ACreatureKeepsTheMapPositionOfItsTurnWhileItWalks)
+{
+	ecs::Registry registry;
+	const auto creature = registry.Create();
+	Stand(registry, creature, {100.3f, 4.0f, 200.7f});
+	ASSERT_TRUE(ecs::thing_map_place::TakeFromBody(registry, creature, false));
+	const MapCoords turn {.x = map_coords::ToFixed(100.3f), .z = map_coords::ToFixed(200.7f)};
+	EXPECT_EQ(ecs::thing_map_place::Of(registry, creature), turn);
+	// With no land, the land is at height 0, so the altitude is the height of the body
+	EXPECT_EQ(ecs::thing_map_place::OfWithAltitude(registry, creature),
+	          (MapCoords {.x = turn.x, .z = turn.z, .altitude = 4.0f}));
+
+	// Its walk takes it on, but other things see it where its turn left it, at the height of that turn
+	auto& at = registry.Get<Transform>(creature).position;
+	const auto from = glm::vec2(at.x, at.z);
+	at = {103.0f, 9.0f, 205.0f};
+	ecs::thing_map_place::FollowWalk(registry, creature, from);
+	EXPECT_EQ(ecs::thing_map_place::Of(registry, creature), turn);
+	EXPECT_EQ(ecs::thing_map_place::OfWithAltitude(registry, creature),
+	          (MapCoords {.x = turn.x, .z = turn.z, .altitude = 4.0f}));
+
+	// Its next turn takes the map position of where it now stands
+	ASSERT_TRUE(ecs::thing_map_place::TakeFromBody(registry, creature, false));
+	EXPECT_EQ(ecs::thing_map_place::OfWithAltitude(registry, creature),
+	          (MapCoords {.x = map_coords::ToFixed(103.0f), .z = map_coords::ToFixed(205.0f), .altitude = 9.0f}));
+
+	// Something else that moves it puts it where its metres are
+	at = {50.0f, 0.0f, 60.0f};
+	ecs::thing_map_place::FollowWalk(registry, creature, {0.0f, 0.0f});
+	EXPECT_EQ(ecs::thing_map_place::Of(registry, creature),
+	          (MapCoords {.x = map_coords::ToFixed(50.0f), .z = map_coords::ToFixed(60.0f)}));
+}
+
+TEST(ThingMapPlace, ACreatureOffTheMapOrCarriedKeepsItsLastMapPosition)
+{
+	ecs::Registry registry;
+	const auto creature = registry.Create();
+	Stand(registry, creature, {100.0f, 0.0f, 200.0f});
+	ASSERT_TRUE(ecs::thing_map_place::TakeFromBody(registry, creature, false));
+	const auto last = ecs::thing_map_place::Of(registry, creature);
+
+	// Off the map, its turn leaves the map position as it was
+	auto& at = registry.Get<Transform>(creature).position;
+	auto from = glm::vec2(at.x, at.z);
+	at = {-3.0f, 0.0f, 200.0f};
+	ecs::thing_map_place::FollowWalk(registry, creature, from);
+	EXPECT_FALSE(ecs::thing_map_place::TakeFromBody(registry, creature, false));
+	EXPECT_EQ(ecs::thing_map_place::Of(registry, creature), last);
+
+	// Carried by another creature, the same
+	from = glm::vec2(at.x, at.z);
+	at = {120.0f, 30.0f, 220.0f};
+	ecs::thing_map_place::FollowWalk(registry, creature, from);
+	EXPECT_FALSE(ecs::thing_map_place::TakeFromBody(registry, creature, true));
+	EXPECT_EQ(ecs::thing_map_place::Of(registry, creature), last);
+}
+
+TEST(ThingMapPlace, TheMapPositionOfABodyTruncatesItsMetres)
+{
+	ecs::Registry registry;
+	const auto thing = registry.Create();
+	Stand(registry, thing, {0.00001f, -2.5f, 1.0f});
+	EXPECT_EQ(ecs::thing_map_place::FromBody(registry, thing),
+	          (MapCoords {.x = map_coords::ToFixed(0.00001f), .z = map_coords::ToFixed(1.0f), .altitude = -2.5f}));
+	EXPECT_EQ(ecs::thing_map_place::FromBody(registry, registry.Create()), MapCoords {});
+}
+
+TEST(ThingMapPlace, TheLooksOfATurnSeeFromTheMapPositionBeforeTheMove)
+{
+	ecs::Registry registry;
+	const auto creature = registry.Create();
+	Stand(registry, creature, {100.3f, 0.0f, 200.7f});
+	ASSERT_TRUE(ecs::thing_map_place::TakeFromBody(registry, creature, false));
+	const MapCoords first {.x = map_coords::ToFixed(100.3f), .z = map_coords::ToFixed(200.7f)};
+
+	// The walk takes it on, and its next turn moves the map position. The looks see from the map position of the last turn.
+	auto& at = registry.Get<Transform>(creature).position;
+	auto from = glm::vec2(at.x, at.z);
+	at = {103.0f, 0.0f, 205.0f};
+	ecs::thing_map_place::FollowWalk(registry, creature, from);
+	ASSERT_TRUE(ecs::thing_map_place::TakeFromBody(registry, creature, false));
+	EXPECT_EQ(ecs::thing_map_place::TurnLooksFrom(registry, creature), first);
+
+	// A side step moves only the body. The map position stays, and the next turn looks from it.
+	from = glm::vec2(at.x, at.z);
+	at = {104.5f, 0.0f, 205.0f};
+	ecs::thing_map_place::FollowWalk(registry, creature, from);
+	EXPECT_EQ(ecs::thing_map_place::Of(registry, creature),
+	          (MapCoords {.x = map_coords::ToFixed(103.0f), .z = map_coords::ToFixed(205.0f)}));
+	ASSERT_TRUE(ecs::thing_map_place::TakeFromBody(registry, creature, false));
+	EXPECT_EQ(ecs::thing_map_place::TurnLooksFrom(registry, creature),
+	          (MapCoords {.x = map_coords::ToFixed(103.0f), .z = map_coords::ToFixed(205.0f)}));
+}
+
+TEST(ThingMapPlace, ACreatureThatItsTurnDidNotMoveDoesNotLook)
+{
+	ecs::Registry registry;
+	const auto creature = registry.Create();
+	Stand(registry, creature, {100.0f, 0.0f, 200.0f});
+	// No turn took a map position yet
+	EXPECT_FALSE(ecs::thing_map_place::TurnLooksFrom(registry, creature).has_value());
+	ASSERT_TRUE(ecs::thing_map_place::TakeFromBody(registry, creature, false));
+	EXPECT_TRUE(ecs::thing_map_place::TurnLooksFrom(registry, creature).has_value());
+
+	// Off the map, its turn does not move the map position, so it does not look
+	auto& at = registry.Get<Transform>(creature).position;
+	auto from = glm::vec2(at.x, at.z);
+	at = {-3.0f, 0.0f, 200.0f};
+	ecs::thing_map_place::FollowWalk(registry, creature, from);
+	EXPECT_FALSE(ecs::thing_map_place::TakeFromBody(registry, creature, false));
+	EXPECT_FALSE(ecs::thing_map_place::TurnLooksFrom(registry, creature).has_value());
+
+	// Back on the map it looks again; carried by another creature or held in a hand, it does not
+	at = {100.0f, 0.0f, 200.0f};
+	ASSERT_TRUE(ecs::thing_map_place::TakeFromBody(registry, creature, false));
+	EXPECT_TRUE(ecs::thing_map_place::TurnLooksFrom(registry, creature).has_value());
+	registry.Assign<HeldByCreature>(creature);
+	EXPECT_FALSE(ecs::thing_map_place::TurnLooksFrom(registry, creature).has_value());
+	registry.Remove<HeldByCreature>(creature);
+	registry.Assign<InHand>(creature);
+	EXPECT_FALSE(ecs::thing_map_place::TurnLooksFrom(registry, creature).has_value());
+}

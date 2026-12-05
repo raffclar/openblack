@@ -35,7 +35,7 @@ void L3DAnim::Load(const anm::ANMFile& anm) noexcept
 	_dataSize = anm.GetHeader().animationDataSize;
 	_unknown_0x44 = anm.GetHeader().unknown0x44;
 	_unknown_0x48 = anm.GetHeader().unknown0x48;
-	_unknown_0x50 = anm.GetHeader().unknown0x50;
+	_unknown_0x50 = FlagsWhenLoaded(anm.GetHeader().unknown0x50, _unknown_0x28);
 
 	_frames.reserve(anm.GetKeyframes().size());
 	for (const auto& keyframe : anm.GetKeyframes())

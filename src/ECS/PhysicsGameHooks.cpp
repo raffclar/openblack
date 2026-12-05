@@ -360,7 +360,8 @@ void StartFlying(World& world, entt::entity object)
 	if (auto* animal = registry.TryGet<Animal>(object))
 	{
 		// It flies, and stops what it did, also when it dies or lies dead. Its mark of a kill stays, so that it lies
-		// dead when it comes down
+		// dead when it comes down. A hunter clears the prey of its chase
+		world.ExitFinalState(object);
 		animal->state = AnimalState::Flying;
 		animal->turnsInState = 0;
 		if (const auto clip = living::ClipsOf(animal->type).thrown)

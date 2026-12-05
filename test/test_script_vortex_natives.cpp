@@ -569,3 +569,21 @@ TEST_F(ScriptVortexNatives, OnlyAVortexFadesOut)
 	EXPECT_EQ(vortices.fadeOuts.size(), 2u);
 	sinks.pop_back();
 }
+
+// A script that sets a creature's size shows that size at once, kept within the sizes that the game draws. A script that
+// sets its height shows the size of that height at once, with no limit. The next turn of the creature sets the size
+// that it shows again.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, AScriptSizesACreatureAtOnce)
+{
+	using script::ObjectPropertyType;
+	const auto creature = MakeCreature(CreatureType::Ogre);
+	auto& body = Locator::entitiesRegistry::value().Get<ecs::components::Creature>(creature);
+	body.shownSize = 1.0f;
+	SetProperty(ObjectPropertyType::Scale, creature, 6.0f);
+	EXPECT_EQ(body.size, 6.0f);
+	EXPECT_EQ(ecs::components::ShownSize(body), 4.0f);
+	SetProperty(ObjectPropertyType::Height, creature, 90.0f);
+	EXPECT_NEAR(body.size, 6.0f, 1e-5f);
+	EXPECT_NEAR(ecs::components::ShownSize(body), 6.0f, 1e-5f);
+}

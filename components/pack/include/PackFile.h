@@ -263,6 +263,9 @@ protected:
 	uint16_t _audioBankAtmosCount {0};
 	/// Start of the LHFileSegmentBankInfo block of a sound pack (all zero if the pack has none)
 	AudioBankInfo _audioBankInfo {};
+	/// The names of the texture and keyframe blocks that the game cannot read: not in the file, not complete, or with a
+	/// picture that is not correct. The game continues the load without them.
+	std::vector<std::string> _segmentsNotRead;
 
 	/// Read blocks from pack, only noting where those named in `unread` lie
 	PackResult ReadBlocks(std::istream& stream, const std::set<std::string>& unread) noexcept;
@@ -354,6 +357,7 @@ public:
 	[[nodiscard]] const G3DTexture& GetTexture(const std::string& name) const noexcept { return _textures.at(name); }
 	/// The low resolution textures, by the names of the textures they stand in for
 	[[nodiscard]] const std::map<std::string, G3DTexture>& GetLowTextures() const noexcept { return _lowTextures; }
+	[[nodiscard]] const std::vector<std::string>& GetSegmentsNotRead() const noexcept { return _segmentsNotRead; }
 	[[nodiscard]] const std::vector<std::vector<uint8_t>>& GetMeshes() const noexcept { return _meshes; }
 	[[nodiscard]] const std::vector<uint8_t>& GetMesh(uint32_t index) const noexcept { return _meshes[index]; }
 	[[nodiscard]] const std::vector<std::vector<uint8_t>>& GetAnimations() const noexcept { return _animations; }

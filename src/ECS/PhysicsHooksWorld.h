@@ -144,6 +144,8 @@ public:
 	virtual void CountHelpEvent([[maybe_unused]] uint32_t event) {}
 
 	virtual void SetDying(entt::entity animal) = 0;
+	/// An animal leaves the state that it is to end up in, before it takes a new state
+	virtual void ExitFinalState([[maybe_unused]] entt::entity animal) {}
 
 	/// Whether creatures have minds
 	[[nodiscard]] virtual bool HasMinds() const = 0;

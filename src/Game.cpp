@@ -32,6 +32,7 @@
 #include "3D/HandAnimation.h"
 #include "3D/L3DMesh.h"
 #include "3D/LandLightTable.h"
+#include "3D/SkyFrame.h"
 #include "3D/TempleInteriorInterface.h"
 #include "3D/WaterRings.h"
 #include "Audio/AudioManagerInterface.h"
@@ -1366,10 +1367,13 @@ bool Game::RunFrame() noexcept
 		}
 		if (drawsFrame)
 		{
-			// The sun, the moon and the dome's blend of this frame, for drawing it
+			// The sun, the moon and the dome's blend of this frame, for drawing it. Under a film that hides the world, the
+			// dome does not follow the sky, thus the dome loses no rows.
 			if (Locator::skySystem::has_value())
 			{
-				Locator::skySystem::value().UpdateFrame(config.drawSky);
+				const auto& films = Locator::videoSystem::value();
+				Locator::skySystem::value().UpdateFrame(
+				    sky_frame::DrawsSky(config.drawSky, films.CoversScreen(), films.HidesWorld()));
 			}
 			// The draw reads the world only through the drawn copy
 			FillDrawnFrame(*_drawnFrame, config, drawMs);

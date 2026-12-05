@@ -1651,6 +1651,10 @@ struct ComputerActionSetup
 	/// The tool gives no action. It marks the temple of the player as hit, as a thrown thing does when it harms the
 	/// heart, and the god chooses what to do by itself.
 	bool templeHit {false};
+	/// With a value, the tool gives no action. It switches the mind of the god on (true) or off (false), as the land
+	/// script command ENABLE_DISABLE_COMPUTER_PLAYER does. A god that is off does no step of its action, and its hand
+	/// keeps what it holds.
+	std::optional<bool> switchOn;
 };
 
 struct Scenario

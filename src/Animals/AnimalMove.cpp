@@ -108,8 +108,9 @@ namespace
 animals::Turn TurnAndStep(animals::Move& move, uint16_t turnAngle)
 {
 	const auto target = gutils::GetAngleFromXZ(move.position, move.goal);
-	// The game measures the distance to the goal with the square root of its table
-	const float distance = gutils::GetDistanceInMetres(move.position, move.goal);
+	// It measures the distance to the thing that it hunts, if it has one, else to the goal. The game uses the square
+	// root of its table for this distance
+	const float distance = gutils::GetDistanceInMetres(move.position, move.target.value_or(move.goal));
 	const auto turn = animals::TurnTowards(move.angle, target, turnAngle, move.speed, distance);
 	move.angle = turn.angle;
 	move.step = animals::StepAlong(move.angle, move.speed);
@@ -215,11 +216,11 @@ glm::ivec2 animals::FlyingPlace(glm::ivec2 position)
 	return {map_coords::ToFixed(map_coords::ToMetres(position.x)), map_coords::ToFixed(map_coords::ToMetres(position.y))};
 }
 
-glm::vec2 animals::WorkingPosition(glm::vec2 prey, float preyRadius, glm::vec2 hunter, float hunterRadius)
+glm::ivec2 animals::WorkingPosition(glm::ivec2 prey, float preyRadius, glm::ivec2 hunter, float hunterRadius)
 {
 	const float angle = gutils::Get3DAngleFromXZ(prey, hunter);
-	const auto offset = gutils::GetPointFromAngle(angle, hunterRadius + preyRadius);
-	return prey + glm::vec2(offset.x, offset.z);
+	const auto offset = gutils::GetPosFromAngle(angle, preyRadius + hunterRadius);
+	return prey + glm::ivec2(offset.x, offset.z);
 }
 
 bool animals::OutsideTurningCircles(glm::vec2 animal, uint16_t angle, uint16_t speed, uint16_t turnAngle, glm::vec2 point)

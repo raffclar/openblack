@@ -24,14 +24,24 @@
 #include "Common/GameRandom.h"
 #include "ECS/ArtefactRules.h"
 #include "ECS/Components/Abode.h"
+#include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/Dance.h"
+#include "ECS/Components/DeadTree.h"
+#include "ECS/Components/Feature.h"
+#include "ECS/Components/Field.h"
+#include "ECS/Components/Forest.h"
 #include "ECS/Components/LivingAction.h"
+#include "ECS/Components/MagicForest.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/MiracleImpression.h"
+#include "ECS/Components/Mobile.h"
+#include "ECS/Components/ScriptControl.h"
+#include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/TownArtefact.h"
 #include "ECS/Components/TownDesire.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/Tree.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Dances.h"
@@ -119,6 +129,14 @@ uint32_t PopulationOf(entt::entity town)
 	return Entities().Valid(town) ? ecs::town_census::CountOf(Entities(), town).people : 0;
 }
 
+/// Whether a thing is of a kind that stays in its place: a building, a field, a tree, a dead tree, a rock or other
+/// static, a feature or a big forest. A villager, a creature, a pot, a loose object, the football and a scaffold move.
+bool StaysInPlace(entt::entity thing)
+{
+	return Entities().AnyOf<Abode, SpellDispenser, Field, Tree, DeadTree, MobileStatic, Feature, AnimatedStatic, BigForest>(
+	    thing);
+}
+
 bool IsTown(entt::entity town)
 {
 	return town != entt::null && Entities().Valid(town) && Entities().AllOf<Town>(town);
@@ -150,7 +168,9 @@ void ArtefactSystem::AddToTown(entt::entity object, entt::entity town, PlayerNam
 		artefact->inTown = true;
 		artefact->joined = ++_joined;
 	}
-	if (Locator::creatureMindSystem::has_value())
+	// The player always has a value here: the hand and the land's script both give a player, the neutral one at least
+	if (artefact_rules::ShowsDeedToCreature(registry.AnyOf<Tree, MagicTree>(object)) &&
+	    Locator::creatureMindSystem::has_value())
 	{
 		Locator::creatureMindSystem::value().PlayerDid(physics::objects::k_DeedMakeArtefact, PositionOf(object), object,
 		                                               player);
@@ -523,6 +543,13 @@ void ArtefactSystem::MakeArtefact(entt::entity object, std::optional<entt::entit
 {
 	auto& registry = Entities();
 	if (!registry.Valid(object) || !registry.AllOf<Transform>(object) || world_objects::InfoOf(object) == nullptr)
+	{
+		return;
+	}
+	// The script makes an artefact only of a kind of thing that stays in its place, and only of a thing that can become an
+	// artefact
+	const auto* kind = world_objects::InfoOf(object);
+	if (!StaysInPlace(object) || !rules::CanBecomeArtefact(kind->artifactMultiplier, registry.AllOf<InScript>(object)))
 	{
 		return;
 	}

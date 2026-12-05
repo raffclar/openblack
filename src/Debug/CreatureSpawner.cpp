@@ -352,6 +352,7 @@ void CreatureSpawner::DrawSelected() noexcept
 	           ImGuiSliderFlags_Logarithmic))
 	{
 		creature->size = creature_morph::ClampScale(creature->size);
+		ecs::components::ShowAtSize(*creature, creature->size);
 		transform->scale = glm::vec3(CreatureArchetype::DrawnScale(creature->species, creature->size));
 		registry.SetDirty();
 	}

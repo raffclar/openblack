@@ -130,14 +130,15 @@ struct Shape
 	float fatness {0.5f};
 	float strength {0.5f};
 	float size {1.0f};
-	/// The smaller size it is shown at while in its temple's pen; none elsewhere
-	std::optional<float> penSize;
+	/// The size it is shown at, which follows its size at the start of its turn (smaller in its temple's pen); none
+	/// before its first turn
+	std::optional<float> shownSize;
 	/// The strength just after it last changed by an amount, which the body then shows; none when it did not change so
 	std::optional<float> shownStrength {};
 };
 
-/// The size its body is shown at, which sets how fast it uses up its energy and how much it can hold: its own size, or
-/// the smaller one in its pen, kept within the sizes a creature can be drawn at
+/// The size its body is shown at, which sets how fast it uses up its energy and how much it can hold: its own size at the
+/// start of its turn, or the smaller one in its pen, kept within the sizes a creature can be drawn at
 [[nodiscard]] float ShownSize(const Shape& shape);
 
 /// What else the body goes through this turn

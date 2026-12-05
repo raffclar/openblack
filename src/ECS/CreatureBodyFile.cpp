@@ -133,10 +133,13 @@ void creature_body_file::Apply(Registry& registry, entt::entity creature, const 
 		if (body.size.has_value())
 		{
 			self->size = *body.size;
-			if (auto* transform = registry.TryGet<Transform>(creature))
-			{
-				transform->scale = glm::vec3(archetypes::CreatureArchetype::DrawnScale(self->species, self->size));
-			}
+		}
+		// The loaded mind shows the body at its size at once
+		components::ShowAtSize(*self, self->size);
+		if (auto* transform = registry.TryGet<Transform>(creature))
+		{
+			transform->scale =
+			    glm::vec3(archetypes::CreatureArchetype::DrawnScale(self->species, components::ShownSize(*self)));
 		}
 	}
 	if (auto* morph = registry.TryGet<CreatureMorph>(creature))

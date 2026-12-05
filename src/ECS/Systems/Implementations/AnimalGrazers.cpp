@@ -193,6 +193,7 @@ bool AnimalSystem::GroundMoveTo(entt::entity entity, Animal& animal)
 		auto& turning = registry.Get<TurningWalker>(entity);
 		turning.speed = animal.move.speed;
 		turning.turnAngle = TurnAngleOf(animal);
+		turning.target = animal.move.target;
 		walk.goalPlace = animal.move.goal;
 		walk.position = animal.move.position;
 		walk.placedAt = Metres(animal.move.position);

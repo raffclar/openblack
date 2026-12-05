@@ -139,6 +139,7 @@
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -496,28 +497,15 @@ void Satisfied(entt::entity creature, creature_desires::Desires& desires, std::s
 
 using namespace openblack::ecs::systems::mind_detail;
 
-void CreatureMindSystem::MindTurn(entt::entity entity)
+void CreatureMindSystem::MindTurnStart(entt::entity entity)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	std::erase(_thinking, entity);
 	if (!Thinks(registry, entity))
 	{
 		return;
 	}
 	const auto& creature = registry.Get<const Creature>(entity);
 	auto& mind = registry.Get<CreatureMindState>(entity);
-	auto& animation = registry.Get<CreatureAnimation>(entity);
-	const auto& transform = registry.Get<const Transform>(entity);
-	// Where the player's camera is and looks, which tells whether it is looking at the player's creatures
-	// Where the camera of the creature's own player is and looks, which tells whether that player looks at it
-	struct View
-	{
-		glm::vec3 origin;
-		glm::vec3 focus;
-	};
-	const auto reported = openblack::ecs::ReportedCameraOfItsPlayer(entity);
-	const auto view =
-	    reported.has_value() ? std::optional(View {.origin = reported->origin, .focus = reported->focus}) : std::nullopt;
 	SetUpMind(entity, creature, mind);
 	if (mind.pendingFile != nullptr)
 	{
@@ -559,15 +547,48 @@ void CreatureMindSystem::MindTurn(entt::entity entity)
 	    Locator::playgroundTripSystem::has_value() && Locator::playgroundTripSystem::value().InfluenceEverywhere();
 	// What it believed about things now gone is forgotten
 	ForgetGoneThings(entity, mind);
+	// As its turn moves its map position, the mountains and the water that it finds on its map can catch its eye, and
+	// it looks far about. It sees from the map position before the move. A body off the map, or a body that the hand
+	// holds, does not look. The looks come before the body grows in this turn, so the size of the last turn sets the
+	// range of the looks.
+	if (HeldByHand(entity))
+	{
+		return;
+	}
+	if (const auto from = ecs::thing_map_place::TurnLooksFrom(registry, entity); from.has_value())
+	{
+		LookAtLand(entity, creature, mind, *from);
+		LookFarAbout(entity, mind, *from);
+	}
+}
+
+void CreatureMindSystem::MindTurn(entt::entity entity)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	std::erase(_thinking, entity);
+	if (!Thinks(registry, entity))
+	{
+		return;
+	}
+	const auto& creature = registry.Get<const Creature>(entity);
+	auto& mind = registry.Get<CreatureMindState>(entity);
+	auto& animation = registry.Get<CreatureAnimation>(entity);
+	const auto& transform = registry.Get<const Transform>(entity);
+	// Where the camera of the creature's own player is and looks, which tells whether that player looks at it
+	struct View
+	{
+		glm::vec3 origin;
+		glm::vec3 focus;
+	};
+	const auto reported = openblack::ecs::ReportedCameraOfItsPlayer(entity);
+	const auto view =
+	    reported.has_value() ? std::optional(View {.origin = reported->origin, .focus = reported->focus}) : std::nullopt;
 	const bool held = HeldByHand(entity);
 	// Only a creature's own player pays it attention, and not while the hand holds it; nor do its eyes sweep about
 	// it then
 	if (!held)
 	{
-		// As it moves, the mountains and the water that it finds on its map can catch its eye. Then it notes the
-		// region of the land where it stands, for its map of the places it went to.
-		LookAtLand(entity, creature, mind, transform);
-		LookFarAbout(entity, mind, transform);
+		// It notes the region of the land where it stands, for its map of the places it went to
 		ecs::creature_exploration_land::Visit(entity, {transform.position.x, transform.position.z});
 		const bool lookedAt =
 		    view.has_value() && creature_attention::IsLookingAt(view->origin, view->focus, transform.position);

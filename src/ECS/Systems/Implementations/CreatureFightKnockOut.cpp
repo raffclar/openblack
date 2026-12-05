@@ -424,10 +424,23 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 					to.x = map_coords::ToMetres(homeOnMap->x);
 					to.z = map_coords::ToMetres(homeOnMap->z);
 				}
+				const auto before = ecs::thing_map_place::Of(registry, entity);
 				PlaceAt(*locomotion, registry.Get<Transform>(entity), to);
+				// The body shows its own size at once, also in its temple's pen
+				ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, entity);
 				// The move cuts the faint: the body stands at home with no action, and its eyes stay shut
 				animation.body = creature_layers::BodyAction {};
 				ecs::thing_map_place::Keep(registry, entity, homeOnMap.value_or(map_coords::FromMetres({to.x, to.z})));
+				// Its map position moves at once: it looks from the map position before the move, then goes into the map
+				// cell of its home
+				if (Locator::creatureMindSystem::has_value())
+				{
+					Locator::creatureMindSystem::value().LookOnMapMove(entity, before);
+				}
+				if (Locator::entitiesMap::has_value())
+				{
+					Locator::entitiesMap::value().Moved(entity);
+				}
 				registry.SetDirty();
 				fight_transcript::Note(entity, "taken_home", [&] {
 					return fight_transcript::Fields {{"creature", fight_transcript::Id(entity)},

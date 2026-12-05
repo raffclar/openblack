@@ -45,6 +45,7 @@
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "Locator.h"
 #include "ObjectMeasures.h"
@@ -149,7 +150,10 @@ void StepFrame(ecs::Registry& registry, entt::entity creature, CreatureAnimation
 				position.z = valid->y;
 			}
 		}
+		const auto from = glm::xz(registry.Get<const Transform>(creature).position);
 		locomotion.Place(creature, position);
+		// The step moves only the body. The map position stays where the turn of the creature put it.
+		ecs::thing_map_place::FollowWalk(registry, creature, from);
 	}
 	action.timeMs += step;
 	animation.slots.clear();

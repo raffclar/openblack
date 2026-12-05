@@ -23,6 +23,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Creature/CreatureDecisionTree.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureFace.h"
@@ -66,7 +67,10 @@ public:
 	/// Once a game turn, before the creatures' own turns: the feedback of a release reaches each mind when its wait is
 	/// over
 	virtual void BeginTurn() {}
-	/// The first part of the mind in the creature's own turn: it looks about and sees to its emergencies
+	/// The start of the mind in the creature's own turn, before its body lives the turn. It forgets the things that
+	/// went. Then, when its turn moved its map position, it looks at the land and far about.
+	virtual void MindTurnStart(entt::entity /*creature*/) {}
+	/// The next part of the mind in the creature's own turn: it looks about and sees to its emergencies
 	virtual void MindTurn(entt::entity /*creature*/) {}
 	/// The second part of the mind in the creature's own turn: its desires change, and it decides when it has no plan
 	virtual void DesiresTurn(entt::entity /*creature*/) {}
@@ -517,6 +521,10 @@ public:
 	/// A script makes the creature stop what it does at once, as a failure. The action that its body plays ends at two
 	/// times the usual speed, and the creature stops where it is.
 	virtual void ForceFinish(entt::entity /*creature*/) {}
+	/// Something put the creature at a new map position at once: a teleport, a script or the return home after it was
+	/// knocked out. As the map position moves, the creature looks at the mountains and the water, and far about for the
+	/// towns and the temples. It sees them from `from`, the map position before the move.
+	virtual void LookOnMapMove(entt::entity /*creature*/, const map_coords::MapCoords& /*from*/) {}
 };
 
 } // namespace openblack::ecs::systems

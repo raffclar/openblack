@@ -580,6 +580,7 @@ void AnimalSystem::ScriptMoveTo(entt::entity entity, glm::vec2 point)
 		return;
 	}
 	// TODO(town-script-natives): the game also leaves one drowning where it is; openblack's animals don't drown yet
+	KeepTarget(entity, *animal);
 	const auto goal = Fixed(point);
 	if (animals::AreWeThere(animal->move.position, goal, animal->move.speed))
 	{
@@ -596,14 +597,7 @@ std::optional<uint8_t> AnimalSystem::FinalGameStateOf(entt::entity entity) const
 	{
 		return std::nullopt;
 	}
-	const auto current = GameStateOf(animal->state);
-	if (Locator::infoConstants::value().animalStateTable.at(current).isFinalState != 0)
-	{
-		return static_cast<uint8_t>(current);
-	}
-	// Waiting for a clip to end, it is on its way into the state after the clip; otherwise into where it is going's
-	return static_cast<uint8_t>(
-	    GameStateOf(animal->state == AnimalState::WaitForClip ? animal->afterClip : animal->finalState));
+	return animal_detail::FinalGameStateOf(*animal);
 }
 
 entt::entity AnimalSystem::CreateSpellAnimal(AnimalInfo type, glm::vec2 position, float heightAboveLand, uint16_t angle,
@@ -690,6 +684,8 @@ void AnimalSystem::SetupMoveTo(Animal& animal, glm::vec2 goal, float goalHeight,
 
 void AnimalSystem::SetupMoveToFixed(Animal& animal, glm::ivec2 goal, float goalHeight, AnimalState finalState)
 {
+	// It leaves the state that it was to end up in before it starts the move
+	LeaveFinalState(animal);
 	animal.walksRound = false;
 	animal.goalHeight = goalHeight;
 	Banked(animal, animals::SetUpMove(animal.move, goal, TurnAngleOf(animal)));
@@ -707,7 +703,7 @@ void AnimalSystem::TakeMoveState(Animal& animal)
 	}
 	else
 	{
-		SetTopState(animal, AnimalState::MoveToPos);
+		EnterTopState(animal, AnimalState::MoveToPos);
 	}
 }
 
@@ -750,6 +746,8 @@ void AnimalSystem::SetupMoveRoundToFixed(entt::entity entity, Animal& animal, gl
 		SetupMoveToFixed(animal, goal, goalHeight, finalState);
 		return;
 	}
+	// It leaves the state that it was to end up in before it starts the move
+	LeaveFinalState(animal);
 	animal.goalHeight = goalHeight;
 	animal.move.goal = goal;
 	// The walk goes from where it is, facing as it faces, at its speed, and turns as its kind turns
@@ -760,8 +758,8 @@ void AnimalSystem::SetupMoveRoundToFixed(entt::entity entity, Animal& animal, gl
 	walk.gameAngle = animal.move.angle;
 	walk.yAngle = animal.heading;
 	walk.speed = 0.0f;
-	registry.AssignOrReplace<TurningWalker>(entity,
-	                                        TurningWalker {.turnAngle = TurnAngleOf(animal), .speed = animal.move.speed});
+	registry.AssignOrReplace<TurningWalker>(
+	    entity, TurningWalker {.turnAngle = TurnAngleOf(animal), .speed = animal.move.speed, .target = animal.move.target});
 	auto& transform = registry.Get<Transform>(entity);
 	transform.position.x = walk.placedAt.x;
 	transform.position.z = walk.placedAt.y;
@@ -907,6 +905,8 @@ void AnimalSystem::AnimalTurn(entt::entity entity)
 	animal.previousPosition = animal.position;
 	animal.previousHeading = animal.heading;
 	++animal.turnsInState;
+	// Its prey can have moved since its last turn
+	KeepTarget(entity, animal);
 	// An animal of a puzzle game has no needs and decides nothing. It only moves to where its puzzle sends it.
 	if (registry.AllOf<PuzzlePiece>(entity))
 	{
@@ -1451,6 +1451,7 @@ void AnimalSystem::Wolf(entt::entity entity, Animal& animal)
 
 void AnimalSystem::WaitForClip(Animal& animal, AnimalState next)
 {
+	LeaveFinalState(animal);
 	animal.afterClip = next;
 	SetState(animal, AnimalState::WaitForClip);
 }
@@ -1487,6 +1488,7 @@ bool AnimalSystem::ReactToFoodNeeds(entt::entity entity, Animal& animal)
 		return true;
 	}
 	hunt.prey = FindPrey(entity, animal);
+	KeepTarget(entity, animal);
 	if (hunt.prey == entt::null && hunt.remembered.has_value())
 	{
 		// None now: it goes at its hunting speed to where it last found some
@@ -1553,10 +1555,12 @@ void AnimalSystem::SetupMoveToTarget(entt::entity wolf, Animal& animal, entt::en
 {
 	auto& registry = EntityRegistry();
 	HuntOf(wolf)->prey = prey;
-	// It makes for where it can reach the prey
-	const auto preyPoint = Xz(registry.Get<const Transform>(prey).position);
-	const auto goal = animals::WorkingPosition(preyPoint, RadiusOf(prey), Metres(animal.move.position), RadiusOf(wolf));
-	Banked(animal, animals::SetUpMove(animal.move, Fixed(goal), TurnAngleOf(animal)));
+	KeepTarget(wolf, animal);
+	// It makes for where it can reach the prey, from the map position of the prey
+	const auto preyPlace = ecs::thing_map_place::Of(registry, prey);
+	const auto goal =
+	    animals::WorkingPosition({preyPlace.x, preyPlace.z}, RadiusOf(prey), animal.move.position, RadiusOf(wolf));
+	Banked(animal, animals::SetUpMove(animal.move, goal, TurnAngleOf(animal)));
 	animal.goalHeight = 0.0f;
 	// The hunter eats prey that a hunter brought down before, and goes to it at its hunting speed. It chases all other
 	// prey, in the clip that it has
@@ -1574,6 +1578,7 @@ void AnimalSystem::Abandon(entt::entity wolf, Animal& animal)
 	auto& hunt = *HuntOf(wolf);
 	hunt.prey = entt::null;
 	hunt.remembered.reset();
+	KeepTarget(wolf, animal);
 	// A spell wolf runs on. A wild hunter wanders off at its usual speed
 	if (EntityRegistry().AllOf<SpellWolf>(wolf))
 	{
@@ -1663,8 +1668,9 @@ void AnimalSystem::Chase(entt::entity wolf, Animal& animal)
 	const auto preyPoint = Xz(registry.Get<const Transform>(prey).position);
 	if (!(MapDistanceTo(registry, animal, prey) < map_coords::ToMetres(animal.move.speed)))
 	{
-		// The chase is a walk step to the prey that keeps the height of the hunter
-		animal.move.goal = Fixed(preyPoint);
+		// The chase is a walk step to the map place of the prey that keeps the height of the hunter
+		const auto preyPlace = ecs::thing_map_place::Of(registry, prey);
+		animal.move.goal = {preyPlace.x, preyPlace.z};
 		MoveToKeepingHeight(animal);
 	}
 	if (_turn - hunt.huntStart >= info.chaseTime || !IsHuntingTargetValid(wolf, animal, prey))
@@ -1683,7 +1689,10 @@ void AnimalSystem::Chase(entt::entity wolf, Animal& animal)
 		const auto toPrey = gutils::GetAngleFromXZ(Metres(animal.move.position), preyPoint);
 		if (gutils::GetAngleDifference(animal.move.angle, toPrey) <= k_PounceAngle)
 		{
+			// The end of the chase clears the prey. The hunter keeps the prey for the pounce
 			SetTopState(animal, AnimalState::Pounce);
+			hunt.prey = prey;
+			KeepTarget(wolf, animal);
 			return;
 		}
 		Abandon(wolf, animal);
@@ -1713,6 +1722,7 @@ void AnimalSystem::Pounce(entt::entity wolf, Animal& animal)
 	{
 		hunt.prey = entt::null;
 		hunt.remembered.reset();
+		KeepTarget(wolf, animal);
 	}
 	// The leap continues along its last step
 	animal.move.position += animal.move.step;
@@ -1759,6 +1769,14 @@ void AnimalSystem::IntoHand(entt::entity animal)
 	// stays, so that it lies dead when it comes down
 	SetTopState(*data, AnimalState::InHand);
 	data->clipPlace = 0;
+}
+
+void AnimalSystem::ExitFinalState(entt::entity animal)
+{
+	if (auto* data = EntityRegistry().TryGet<Animal>(animal))
+	{
+		LeaveFinalState(*data);
+	}
 }
 
 void AnimalSystem::BringDown([[maybe_unused]] entt::entity wolf, entt::entity prey)
@@ -1821,6 +1839,7 @@ bool AnimalSystem::CommonStateTurn(entt::entity entity, Animal& animal)
 
 void AnimalSystem::WaitForClipOfState(Animal& animal, AnimalState next)
 {
+	LeaveFinalState(animal);
 	animal.afterClip = next;
 	animal.state = AnimalState::WaitForClip;
 }
@@ -1870,6 +1889,7 @@ void AnimalSystem::FinishPouncing(entt::entity wolf, Animal& animal, entt::entit
 	Fed(wolf, animal);
 	hunt.prey = entt::null;
 	hunt.remembered.reset();
+	KeepTarget(wolf, animal);
 	// It goes its scale short of the prey to eat it
 	const auto& preyTransform = registry.Get<const Transform>(prey);
 	const auto preyPoint = Xz(preyTransform.position);
@@ -2076,6 +2096,7 @@ void AnimalSystem::StartDyingWithoutDeath(entt::entity entity)
 	// Only its state changes. It plays its fall again even when it was dying or dead already. Its count of turns stays,
 	// so that its body lies dead for the turns that its earlier states left. The fall stops its reaction.
 	EndReactionForState(entity, AnimalState::Dying);
+	LeaveFinalState(*animal);
 	animal->state = AnimalState::Dying;
 	animal->turnsInState = 0;
 	if (const auto clip = animals::DyingClip(animal->type))
@@ -2108,6 +2129,7 @@ void AnimalSystem::SetDying(entt::entity entity)
 	animal->life = 0.0f;
 	// It lies dead on its left side, unless a landing after this shows how it lies
 	animal->landingPose = physics::living::LandingPose::None;
+	LeaveFinalState(*animal);
 	animal->state = AnimalState::Dying;
 	animal->turnsInState = 0;
 	if (const auto clip = animals::DyingClip(animal->type))
@@ -2330,6 +2352,7 @@ bool AnimalSystem::SetupFleeFromObject(entt::entity entity, entt::entity object,
 	// It takes up the flee whatever the object; with the object gone its next step gives the flee up
 	animal->reactingTo = object;
 	animal->reaction = reaction;
+	LeaveFinalState(*animal);
 	SetState(*animal, AnimalState::FleeingFromObject);
 	return true;
 }
@@ -2461,6 +2484,7 @@ bool AnimalSystem::SetupReactToFlyingObject(entt::entity entity, entt::entity ob
 	}
 	animal->reactingTo = object;
 	animal->reaction = Reaction::ReactToFlyingObject;
+	LeaveFinalState(*animal);
 	SetState(*animal, AnimalState::FleeingFromObject);
 	return true;
 }

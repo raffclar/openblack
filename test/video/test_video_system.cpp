@@ -348,6 +348,33 @@ TEST(VideoSystem, TheIntroEndsAtSixtySeconds)
 	EXPECT_FALSE(videos.IsPlaying());
 }
 
+TEST(VideoSystem, WhileTheWindowIsMinimisedTheFilmEndsButThePauseAndTheBarsWaitForTheDraw)
+{
+	FakeGame game;
+	game.files["intro.bik"] = MakeVideo(1601, 24);
+	VideoSystem videos(game.Hooks(), video::DecodeMode::Inline);
+	videos.Play("intro.bik");
+	videos.ScheduleIntro();
+	videos.Update(k_Start);
+	ASSERT_TRUE(game.paused);
+	ASSERT_TRUE(game.wideScreen);
+	// The window is minimised: only the clock of the film counts. The fade does not give the pause back
+	videos.CountDueFrames(k_Start + 59s);
+	ASSERT_TRUE(videos.IsPlaying());
+	EXPECT_GT(videos.GetStatus()->frame, videos.GetStatus()->schedule.fadeStart);
+	EXPECT_TRUE(game.paused);
+	// The clock ends the film after its last frame and closes the file
+	videos.CountDueFrames(k_Start + 61s);
+	EXPECT_FALSE(videos.IsPlaying());
+	EXPECT_EQ(game.closed, std::vector<std::filesystem::path> {"intro.bik"});
+	// The pause and the bars stay until the window draws again
+	EXPECT_TRUE(game.paused);
+	EXPECT_TRUE(game.wideScreen);
+	videos.Update(k_Start + 120s);
+	EXPECT_FALSE(game.paused);
+	EXPECT_FALSE(game.wideScreen);
+}
+
 TEST(VideoSystem, AMissingIntroWaitsForEscape)
 {
 	FakeGame game;

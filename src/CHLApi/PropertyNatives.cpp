@@ -1150,13 +1150,10 @@ void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, float v
 		}
 		if (auto* creature = registry.TryGet<ecs::components::Creature>(object); creature != nullptr)
 		{
-			// It grows or shrinks to that height at once
+			// It grows or shrinks to that height at once, and shows that size with no limit. Its body is drawn at the new
+			// size only from the start of its next turn.
 			creature->size = script::property_rules::CreatureSizeForHeight(value);
-			if (auto* transform = registry.TryGet<Transform>(object); transform != nullptr)
-			{
-				transform->scale = glm::vec3(ecs::archetypes::CreatureArchetype::DrawnScale(creature->species, creature->size));
-				registry.SetDirty();
-			}
+			creature->shownSize = creature->size;
 		}
 		// Nothing else takes a height
 		return;
@@ -1195,10 +1192,11 @@ void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, float v
 		return;
 	case script::ObjectPropertyType::Scale:
 		// A creature grows or shrinks to that size at once, its body shown at it (within the sizes a creature can be
-		// drawn at) unless it is in its pen
+		// drawn at), also in its pen until the start of its next turn
 		if (auto* creature = registry.TryGet<ecs::components::Creature>(object); creature != nullptr)
 		{
 			creature->size = value;
+			ecs::components::ShowAtSize(*creature, value);
 			if (auto* transform = registry.TryGet<Transform>(object); transform != nullptr)
 			{
 				transform->scale = glm::vec3(
@@ -1404,8 +1402,14 @@ void SetPosition() // 024 SET_POSITION
 		// A creature goes there at once, without a walk. Its walk stops, and the plan continues from the new place.
 		if (registry.AllOf<ecs::components::Creature>(object) && Locator::creatureLocomotionSystem::has_value())
 		{
+			const auto before = ecs::thing_map_place::Of(registry, object);
 			Locator::creatureLocomotionSystem::value().PlaceWithoutWalking(object, position);
 			ecs::thing_map_place::Keep(registry, object, place);
+			// As its map position moves, it looks from the map position before the move
+			if (Locator::creatureMindSystem::has_value())
+			{
+				Locator::creatureMindSystem::value().LookOnMapMove(object, before);
+			}
 			if (Locator::entitiesMap::has_value())
 			{
 				Locator::entitiesMap::value().Moved(object);
