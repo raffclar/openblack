@@ -1150,13 +1150,10 @@ void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, float v
 		}
 		if (auto* creature = registry.TryGet<ecs::components::Creature>(object); creature != nullptr)
 		{
-			// It grows or shrinks to that height at once
+			// It grows or shrinks to that height at once, and shows that size with no limit. Its body is drawn at the new
+			// size only from the start of its next turn.
 			creature->size = script::property_rules::CreatureSizeForHeight(value);
-			if (auto* transform = registry.TryGet<Transform>(object); transform != nullptr)
-			{
-				transform->scale = glm::vec3(ecs::archetypes::CreatureArchetype::DrawnScale(creature->species, creature->size));
-				registry.SetDirty();
-			}
+			creature->shownSize = creature->size;
 		}
 		// Nothing else takes a height
 		return;
@@ -1195,10 +1192,11 @@ void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, float v
 		return;
 	case script::ObjectPropertyType::Scale:
 		// A creature grows or shrinks to that size at once, its body shown at it (within the sizes a creature can be
-		// drawn at) unless it is in its pen
+		// drawn at), also in its pen until the start of its next turn
 		if (auto* creature = registry.TryGet<ecs::components::Creature>(object); creature != nullptr)
 		{
 			creature->size = value;
+			ecs::components::ShowAtSize(*creature, value);
 			if (auto* transform = registry.TryGet<Transform>(object); transform != nullptr)
 			{
 				transform->scale = glm::vec3(

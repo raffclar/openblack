@@ -426,6 +426,8 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 				}
 				const auto before = ecs::thing_map_place::Of(registry, entity);
 				PlaceAt(*locomotion, registry.Get<Transform>(entity), to);
+				// The body shows its own size at once, also in its temple's pen
+				ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, entity);
 				// The move cuts the faint: the body stands at home with no action, and its eyes stay shut
 				animation.body = creature_layers::BodyAction {};
 				ecs::thing_map_place::Keep(registry, entity, homeOnMap.value_or(map_coords::FromMetres({to.x, to.z})));

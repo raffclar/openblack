@@ -198,9 +198,9 @@ TEST(CreaturePhysiology, ItIsShownNoSmallerOrBiggerThanACreatureCanBeDrawn)
 	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 1.5f}), 1.5f);
 	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 4.0f}), 4.0f);
 	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 6.0f}), 4.0f);
-	// In its pen too
-	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 6.0f, .penSize = 5.0f}), 4.0f);
-	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 2.0f, .penSize = 0.0f}), 0.05f);
+	// Once its turn set the size that it shows, that size stays until its next turn, whatever its own size becomes
+	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 6.0f, .shownSize = 0.22f}), 0.22f);
+	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 0.5f, .shownSize = 1.5f}), 1.5f);
 }
 
 TEST(CreaturePhysiology, EnergyRunsDownSlowerForBigOrSleepingCreatures)
@@ -406,7 +406,7 @@ TEST(CreaturePhysiology, ShrunkInItsPenItUsesUpEnergyAsTheSizeItIsShownAt)
 {
 	const auto species = Fake();
 	auto needs = Start(species);
-	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 2.0f, .penSize = 0.22f};
+	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 2.0f, .shownSize = 0.22f};
 	EXPECT_FLOAT_EQ(ShownSize(shape), 0.22f);
 	TickTurn(needs, shape, species, Standing());
 	EXPECT_NEAR(needs.energy, 1.0f - (0.01f / 1.11f), k_Tolerance);
@@ -418,7 +418,7 @@ TEST(CreaturePhysiology, ShrunkInItsPenAMealGoesByItsOwnSizeButFillsItOnlyToItsS
 {
 	const auto species = Fake();
 	auto needs = Start(species);
-	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.5f, .penSize = 0.22f};
+	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.5f, .shownSize = 0.22f};
 	// The meal is 1500 / 800 for its own size, and fills it only up to 1, not to its own size
 	EXPECT_FLOAT_EQ(Eat(needs, shape, species, 1500.0f), 1.875f);
 	EXPECT_FLOAT_EQ(needs.energy, 1.0f);
@@ -428,7 +428,7 @@ TEST(CreaturePhysiology, ShrunkInItsPenAMealGoesByItsOwnSizeButFillsItOnlyToItsS
 TEST(CreaturePhysiology, ShrunkInItsPenActionsStillCostByItsOwnSize)
 {
 	auto needs = Start(Fake());
-	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.0f, .penSize = 0.22f};
+	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.0f, .shownSize = 0.22f};
 	ApplyActionCost(needs, shape, {.strengthGain = 0.0f, .energyCost = 0.03f, .exhaustionCost = 0.16f}, 13);
 	EXPECT_NEAR(needs.energy, 1.0f - 0.015f, k_Tolerance);
 	EXPECT_NEAR(needs.exhaustion, 0.08f, k_Tolerance);

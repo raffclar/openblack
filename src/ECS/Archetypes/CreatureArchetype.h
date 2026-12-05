@@ -59,6 +59,9 @@ public:
 	/// The creature's body takes the weak to strong look of its strength now, as when its strength is set or changed by an
 	/// amount
 	static void ShowStrength(entt::entity creature);
+	/// The creature's body shows its own size at once, and is drawn at that size, as when it moves without a walk. The
+	/// start of its next turn sets the size again, smaller in its temple's pen.
+	static void ShowOwnSize(Registry& registry, entt::entity creature);
 	/// The creature's body takes its looks: its shown fatness moves one step, and it shows its alignment and strength as
 	/// they are now. This occurs at the end of each turn that the hand does not hold it, when a mind file loads into
 	/// it, and when a swap of minds changes it.

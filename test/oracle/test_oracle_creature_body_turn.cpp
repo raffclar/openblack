@@ -93,7 +93,7 @@ TEST(OracleCreatureBodyTurn, TheBodyTurnIsTheGames)
 		Shape shape {.fatness = table->Float(row, fatness),
 		             .strength = table->Float(row, strength),
 		             .size = table->Float(row, size),
-		             .penSize = table->Float(row, shown)};
+		             .shownSize = table->Float(row, shown)};
 		const auto plan = table->Bits(row, action);
 		const Turn turn {.moving = table->Bits(row, moving) != 0,
 		                 .slowEnergyUse = plan == k_SleepAtHome || plan == k_RestToGetBetter,
