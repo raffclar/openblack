@@ -71,8 +71,9 @@ void Measure(State& state, const Danger& danger)
 	state.stress = std::clamp(stress, 0.0f, 1.0f);
 }
 
-void Step(State& state, float secondsPerTurn)
+void Step(State& state, uint32_t turnMilliseconds)
 {
+	constexpr float k_SecondsPerMillisecond = 0.001f;
 	if (state.destructionBeats == 0.0f)
 	{
 		const float wanted = state.stress * k_DangerRate + k_CalmRate;
@@ -80,9 +81,11 @@ void Step(State& state, float secondsPerTurn)
 	}
 	else
 	{
-		state.rate = state.destructionBeats * k_OverrideRate;
+		state.rate =
+		    static_cast<float>(static_cast<double>(state.destructionBeats * k_OverrideRateFirst) * k_OverrideRateSecond);
 	}
-	state.phase += state.rate * k_BeatsPerRate * secondsPerTurn;
+	// The game multiplies the beats a second by the milliseconds of the turn, then by the seconds in a millisecond
+	state.phase += ((state.rate * k_BeatsPerRate) * static_cast<float>(turnMilliseconds)) * k_SecondsPerMillisecond;
 	while (state.phase > 1.0f)
 	{
 		state.phase -= 1.0f;

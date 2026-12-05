@@ -41,8 +41,10 @@ inline constexpr float k_ShareFloor = 0.001f;
 /// it can within the near distance, less beyond, and nothing from the far distance on
 inline constexpr uint32_t k_CreatureNearCells = 100;
 inline constexpr uint32_t k_CreatureFarCells = 400;
-/// A destruction clock turns to beats a second through this rate per beat a second
-inline constexpr float k_OverrideRate = 100.0f * 0.4f;
+/// A destruction clock turns to beats a second through these two rates per beat a second. The game multiplies by the
+/// first as a float and then by the second as a double, in this sequence.
+inline constexpr float k_OverrideRateFirst = 100.0f;
+inline constexpr double k_OverrideRateSecond = 0.4;
 
 struct State
 {
@@ -91,8 +93,8 @@ struct Danger
 void Measure(State& state, const Danger& danger);
 
 /// A turn of the beat: the rate eases towards the danger's (or is held by the destruction), the beat goes on by the
-/// turn's length and the pulse is taken
-void Step(State& state, float secondsPerTurn);
+/// turn's length in milliseconds and the pulse is taken
+void Step(State& state, uint32_t turnMilliseconds);
 
 /// The pulse between the last turn and this one, a fraction of the way through the turn
 [[nodiscard]] float Pulse(const State& state, float turnFraction);

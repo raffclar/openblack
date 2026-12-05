@@ -84,7 +84,7 @@ public:
 	BufferId beforeRegionBufferId {0};
 	BufferId regionBufferId {0};
 	BufferId afterRegionBufferId {0};
-	float duration;
+	float duration {0.0f};
 	std::vector<std::vector<uint8_t>> buffer;
 	/// The length of the sample in seconds, when the load kept the length and not the bytes (see KeepLengthOnly). A
 	/// world that plays no sound uses only the length.
