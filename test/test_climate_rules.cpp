@@ -12,6 +12,8 @@
 
 #include <array>
 #include <bit>
+#include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -230,4 +232,22 @@ TEST(ClimateRulesTest, ClimatesWithTheSameSerialKeepTheirOrder)
 	std::vector<std::pair<uint32_t, char>> climates {{0, 'b'}, {0, 'a'}, {1, 'c'}};
 	climate_rules::SortClimatesNewestFirst(climates);
 	EXPECT_EQ(climates, (std::vector<std::pair<uint32_t, char>> {{1, 'c'}, {0, 'b'}, {0, 'a'}}));
+}
+
+TEST(ClimateRulesTest, OnlyANewGlobalClimateRemovesTheOldOne)
+{
+	EXPECT_TRUE(climate_rules::NewClimateRemovesOld(0));
+	EXPECT_FALSE(climate_rules::NewClimateRemovesOld(1));
+	EXPECT_FALSE(climate_rules::NewClimateRemovesOld(-1));
+}
+
+TEST(ClimateRulesTest, AScriptNamesTheNewestClimateWithTheIndex)
+{
+	// A script made the local climate 2 two times. The two climates stay, and the index names the newer one.
+	const std::vector<std::pair<uint32_t, char>> climates {{4, 'n'}, {3, 'b'}, {2, 'o'}, {1, 'g'}};
+	const auto indexOf = [](char name) { return name == 'n' || name == 'o' ? 2 : (name == 'b' ? 1 : 0); };
+	const std::span<const std::pair<uint32_t, char>> newestFirst = climates;
+	EXPECT_EQ(climate_rules::FindNewestWithIndex(newestFirst, 2, indexOf), 'n');
+	EXPECT_EQ(climate_rules::FindNewestWithIndex(newestFirst, 1, indexOf), 'b');
+	EXPECT_EQ(climate_rules::FindNewestWithIndex(newestFirst, 3, indexOf), std::nullopt);
 }
