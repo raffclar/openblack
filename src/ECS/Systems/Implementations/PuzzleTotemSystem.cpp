@@ -291,6 +291,7 @@ void PuzzleTotemSystem::LetGo()
 	if (Locator::playerCommandSystem::has_value())
 	{
 		Locator::playerCommandSystem::value().Submit(player_commands::HandUnlock {.object = totem});
+		_letGo = totem;
 	}
 	else
 	{
@@ -301,6 +302,22 @@ void PuzzleTotemSystem::LetGo()
 std::optional<entt::entity> PuzzleTotemSystem::GetGripped() const
 {
 	return _gripped != entt::null ? std::optional(_gripped) : std::nullopt;
+}
+
+bool PuzzleTotemSystem::WaitsForLockTurn() const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	// The press sent the lock, and no turn did it yet
+	if (_gripped != entt::null && registry.Valid(_gripped))
+	{
+		const auto* component = registry.TryGet<const PuzzleTotem>(_gripped);
+		if (component != nullptr && !component->held)
+		{
+			return true;
+		}
+	}
+	// The let go sent the end of the lock, and no turn did it yet. A totem that went from the world gets no turn.
+	return _letGo != entt::null && registry.Valid(_letGo) && registry.AllOf<PuzzleTotem>(_letGo);
 }
 
 std::optional<VillageTotemSystemInterface::HandHold> PuzzleTotemSystem::GetHandHold() const
@@ -330,6 +347,10 @@ void PuzzleTotemSystem::DoHeld(entt::entity totem, bool held)
 	if (auto* component = registry.Valid(totem) ? registry.TryGet<PuzzleTotem>(totem) : nullptr; component != nullptr)
 	{
 		component->held = held;
+	}
+	if (!held && totem == _letGo)
+	{
+		_letGo = entt::null;
 	}
 }
 

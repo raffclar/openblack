@@ -86,8 +86,13 @@ void StaticText::Draw(const DialogPainter& painter, bool /*hovered*/, bool /*foc
 	if (wrapped)
 	{
 		const bool centred = layout == Layout::Wrapped;
-		painter.DrawTextWrapped({.min = rect.min + 2, .max = rect.max + 2}, centred, text, fitted, shadow);
-		painter.DrawTextWrapped(rect, centred, text, fitted, white);
+		auto shown = rect;
+		if (centredDown)
+		{
+			shown.min.y = CentredTop(rect, painter.GetTextHeight(rect.Width(), text, fitted));
+		}
+		painter.DrawTextWrapped({.min = shown.min + 2, .max = shown.max + 2}, centred, text, fitted, shadow);
+		painter.DrawTextWrapped(shown, centred, text, fitted, white);
 		return;
 	}
 	const auto y = rect.Centre().y - (fitted / 2);
@@ -105,6 +110,16 @@ void StaticText::Draw(const DialogPainter& painter, bool /*hovered*/, bool /*foc
 	}
 	painter.DrawText({x + 2, y + 2}, rect.Width(), justify, text, fitted, shadow);
 	painter.DrawText({x, y}, rect.Width(), justify, text, fitted, white);
+}
+
+int StaticText::CentredTop(const DialogRect& rect, float textHeight)
+{
+	const auto height = static_cast<float>(rect.Height());
+	if (!(textHeight < height))
+	{
+		return rect.min.y;
+	}
+	return static_cast<int>(((height - textHeight) * 0.5f) + static_cast<float>(rect.min.y));
 }
 
 Button::Button(DialogRect rect, std::u16string label, int size)

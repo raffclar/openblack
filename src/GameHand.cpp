@@ -356,6 +356,11 @@ void StepEase(Ease& ease)
 	// The waits of the interface that hide the cross
 	facts.waitHides = boxTakesMouse || bubbleGripped ||
 	                  (grab != nullptr && (grab->GetGiveWait().has_value() || grab->GetTaking().has_value()));
+	// The waits for the turn of a lock on a thing, or its end, that the hand sent
+	facts.lockWaits = (Locator::creatureHandSystem::has_value() && Locator::creatureHandSystem::value().WaitsForLockTurn()) ||
+	                  (grab != nullptr && grab->WaitsForLockTurn()) ||
+	                  (Locator::villageTotemSystem::has_value() && Locator::villageTotemSystem::value().WaitsForLockTurn()) ||
+	                  (Locator::puzzleTotemSystem::has_value() && Locator::puzzleTotemSystem::value().WaitsForLockTurn());
 	// The states of the interface that keep it: the grip of the land, a locked hold, a throw, the fight with no press
 	const bool directsFight = Locator::creatureFightSystem::has_value() &&
 	                          Locator::creatureFightSystem::value().DirectsFight() &&

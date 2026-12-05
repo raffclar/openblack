@@ -194,18 +194,16 @@ void CreatureFightSystem::UpdateView(float seconds)
 				EndView("zoomed_out");
 				return;
 			}
-			// The player who drags the land far enough from the arena leaves the fight
-			if (DraggedAway(*model))
+			// The player who drags the land far enough from the arena leaves the fight, if a script lets them
+			if (DraggedAway(*model) && _fightExit)
 			{
 				EndView("dragged_away");
 			}
 			return;
 		}
-		// Once the fight is over the view lingers a little, if it may end by itself
-		if (_fightExit)
-		{
-			_view->lingerSeconds = fight_view::k_EndSoonSeconds;
-		}
+		// When the fight is over, the view stays for three seconds and then ends. A script that forbids the exit does
+		// not stop this end.
+		_view->lingerSeconds = fight_view::k_EndSoonSeconds;
 		return;
 	}
 	if (!_cameraWatches)

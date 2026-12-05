@@ -398,6 +398,20 @@ void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "appearance.creature_hand_glows_far_off",
+	    .name = "The glows on a creature's hands seen from far off",
+	    .facet = Facet::Appearance,
+	    .description = "The ape and the four glows of appearance.creature_hand_glows, seen from about 500 units. Move the "
+	                   "camera forward and back to see the glows come back and go.",
+	    .expected = "At the start, the ape shows but no glow shows: a glow further than about 1300 units times the scale "
+	                "of the ape does not show. When the camera comes nearer, the glows show again.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .distance = 4.5f},
+	    .creatures = {CreatureSetup {.species = CreatureType::GiantApe, .needs = Content(), .hold = true, .pauseMind = true}},
+	    .commands = {Command {.kind = Kind::GiveHandGlows, .delaySeconds = 1.0f, .value = 2}},
+	});
+
+	all.push_back({
 	    .id = "appearance.creed_glow",
 	    .name = "A creature gets a creed power",
 	    .facet = Facet::Appearance,

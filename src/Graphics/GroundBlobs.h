@@ -29,6 +29,11 @@ namespace openblack::graphics::ground_blobs
 inline constexpr std::array<size_t, 2> k_FootBones = {21, 18};
 /// Things this low, in the sea, have none
 inline constexpr float k_LowestHeight = 0.2f;
+/// Whether a body casts blobs at the height where it is drawn this frame. A height that is not a number casts none.
+[[nodiscard]] constexpr bool CastsBlobs(float drawnHeight) noexcept
+{
+	return drawnHeight > k_LowestHeight;
+}
 /// How far over the land a blob lies
 inline constexpr float k_Lift = 0.2f;
 /// How far over the land the blob of a villager too far away to be drawn lies, and how many times as wide it is

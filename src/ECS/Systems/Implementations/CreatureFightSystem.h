@@ -308,7 +308,8 @@ private:
 		glm::vec3 focus;
 	};
 	std::optional<Flight> _flightPlace;
-	/// Whether the player may leave the fight view, and it ends by itself (scripts may forbid it)
+	/// Whether the player may leave the fight view with a zoom or a drag. A script can forbid this. A new land keeps
+	/// the value.
 	bool _fightExit {true};
 	/// A press on a body is held: the sparkle added last charges
 	bool _markHeld {false};

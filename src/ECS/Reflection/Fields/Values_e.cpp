@@ -177,7 +177,8 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	Reflect<openblack::ecs::components::CreatureHandGlows::Placed>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::model>("model")
 	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::zoom>("zoom")
-	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::slide>("slide");
+	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::slide>("slide")
+	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::size>("size");
 	Reflect<openblack::ecs::components::CreatureLeash::Order>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureLeash::Order::serial>("serial")
 	    .Field<&openblack::ecs::components::CreatureLeash::Order::fight>("fight")

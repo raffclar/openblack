@@ -60,6 +60,18 @@ inline constexpr uint32_t k_SortedWholeFlag = 0x200u;
 	return (far * far) < zsort::Key(place, camera);
 }
 
+/// The sort depth of a shell of light, or none when the far cull cuts it. The game sorts each shell at the place of
+/// its own matrix and cuts it by the half diagonal of its mesh, times its size.
+[[nodiscard]] inline std::optional<uint32_t> GlowShellDepth(float halfDiagonal, float size, const glm::vec3& place,
+                                                            const glm::vec3& camera, bool maximumDetail) noexcept
+{
+	if (FarCulled(halfDiagonal, size, place, camera, maximumDetail))
+	{
+		return std::nullopt;
+	}
+	return zsort::Depth(place, camera);
+}
+
 /// What the object draw draws: the mesh of the band and the alpha
 struct Banded
 {

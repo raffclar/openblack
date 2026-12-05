@@ -675,6 +675,36 @@ bool CreatureHandSystem::WaitsForLockEnd() const
 	return sent == nullptr || !sent->atLockEnd || sent->creature != locked->creature;
 }
 
+bool CreatureHandSystem::WaitsForLockTurn() const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!Locator::handSystem::has_value())
+	{
+		return false;
+	}
+	const auto hand = PlayerHand();
+	if (!registry.Valid(hand))
+	{
+		return false;
+	}
+	const auto* locked = registry.TryGet<const HandLockedCreature>(hand);
+	// The press sent the lock, and the world does not hold the creature for this hand yet. Or the button let go, and the
+	// hand lets go when the camera of the hold is taken.
+	if (const auto* contact = registry.TryGet<const HandOnCreature>(hand); contact != nullptr)
+	{
+		const auto* pose = registry.TryGet<const HandCreaturePose>(hand);
+		return locked == nullptr || locked->creature != contact->creature || (pose != nullptr && pose->releaseWaits);
+	}
+	if (locked == nullptr)
+	{
+		return false;
+	}
+	// The button let go, and the world still holds the creature: the hand waits for the turn of the release and then
+	// for the turn that ends the lock. After the end of the interface lock stopped the hold, the hand does not wait.
+	const auto* sent = registry.TryGet<const HandLockEndSent>(hand);
+	return sent == nullptr || !sent->atLockEnd || sent->creature != locked->creature;
+}
+
 entt::entity CreatureHandSystem::GetPressCreature() const
 {
 	const auto& registry = Locator::entitiesRegistry::value();

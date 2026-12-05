@@ -275,9 +275,9 @@ private:
 	/// Moves the pointer to the next pixel of the rope, after a pick that was not the rope. Gives false when no pixel is
 	/// left.
 	bool NextRopePixel();
-	/// Where the middle of the foot of the scenario's town's worship site altar, or of the site's food pot, is on the
-	/// screen
-	[[nodiscard]] std::optional<glm::ivec2> AltarOnScreen(glm::vec2 size, bool foodPot) const;
+	/// Where a part of the scenario's town's worship site is on the screen: the middle of the foot of the altar (part 0),
+	/// the middle of the food pot (part 1), or the first miracle icon of the site (part 2), at a height over the part
+	[[nodiscard]] std::optional<glm::ivec2> AltarOnScreen(glm::vec2 size, size_t part, float height = 0.0f) const;
 	[[nodiscard]] std::optional<glm::ivec2> ObjectOnScreen(size_t object, float height, glm::vec2 size, size_t pile = 0) const;
 	/// A pixel over the body of the creature in the Creature Cave, as the cave finds it under the pointer, on a screen
 	/// of a size

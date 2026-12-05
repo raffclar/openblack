@@ -33,6 +33,7 @@ public:
 	void Slide(float upPixels, float screenHeight) override;
 	void LetGo() override;
 	[[nodiscard]] std::optional<entt::entity> GetGripped() const override;
+	[[nodiscard]] bool WaitsForLockTurn() const override;
 	[[nodiscard]] std::optional<VillageTotemSystemInterface::HandHold> GetHandHold() const override;
 	void DoHeld(entt::entity totem, bool held) override;
 	void DoShare(entt::entity totem, float share) override;
@@ -43,6 +44,8 @@ private:
 
 	/// The totem the hand of this computer holds
 	entt::entity _gripped {entt::null};
+	/// The totem that the hand of this computer let go of, until the turn does the end of the lock
+	entt::entity _letGo {entt::null};
 	/// Where the hand holds it, as an offset below its place, and the height that this gives
 	float _hold {0.0f};
 	int32_t _heldHeight {0};

@@ -109,6 +109,7 @@ EffectDefence EffectDefence::From(const GObjectInfo& info)
 	                    info.defenceMultiplierHeal, info.defenceMultiplierFlyAway, info.defenceMultiplierAlignmentModification,
 	                    info.defenceMultiplierBeliefModification},
 	    .combustionTemperature = info.combustionTemperature,
+	    .heatMultiplier = info.defenceMultiplierBurn,
 	};
 }
 
@@ -144,8 +145,7 @@ float magic::HeatDamage(float temperature, const EffectDefence& defence)
 	{
 		return 0.0f;
 	}
-	return (temperature - combustion) / combustion * defence.multipliers.at(static_cast<size_t>(EffectKind::Burn)) *
-	       k_HeatDamageScale;
+	return (temperature - combustion) / combustion * defence.heatMultiplier * k_HeatDamageScale;
 }
 
 float magic::LifeAfter(float life, const EffectValues& values, const EffectDefence& defence)

@@ -180,6 +180,14 @@ public:
 	void EmpathiseWithPlayer(PlayerNames player, glm::vec3 position) override { empathies.push_back({player, position}); }
 	void Reinsert(entt::entity totem) override { reinserted.push_back(totem); }
 	[[nodiscard]] bool DrawnThisFrame(entt::entity /*unused*/) const override { return drawn; }
+	bool SendCommand(const player_commands::Action& action) override
+	{
+		if (sends)
+		{
+			sent.push_back(action);
+		}
+		return sends;
+	}
 	void FloatNumber(glm::vec3 position, float value, uint32_t colour) override
 	{
 		numbers.push_back({position, value, colour});
@@ -213,6 +221,9 @@ public:
 	std::vector<entt::entity> reinserted;
 	entt::id_type playerOneIcon {k_ApeIcon};
 	int bells {0};
+	/// The world keeps the commands for a later turn, as a game with turns does
+	bool sends {false};
+	std::vector<player_commands::Action> sent;
 };
 
 struct Village
@@ -369,6 +380,26 @@ TEST(VillageTotemSystem, TheHandSlidesItAndLettingGoSetsTheTownsShare)
 	system.ProcessTurn(1040);
 	system.ProcessTurn(1140);
 	EXPECT_EQ(village.world->bells, 1);
+}
+
+TEST(VillageTotemSystem, TheHandWaitsForTheTurnsOfTheLockAndItsEnd)
+{
+	auto village = MakeVillage(true);
+	village.world->sends = true;
+	auto& system = *village.system;
+	EXPECT_FALSE(system.WaitsForLockTurn());
+	ASSERT_TRUE(system.Grip(village.totem, PlayerNames::PLAYER_ONE));
+	EXPECT_TRUE(system.WaitsForLockTurn());
+	// The turn of the lock of another player does not stop the wait
+	system.DoLockTurn(PlayerNames::PLAYER_TWO, village.totem, true);
+	EXPECT_TRUE(system.WaitsForLockTurn());
+	system.DoLockTurn(PlayerNames::PLAYER_ONE, village.totem, true);
+	EXPECT_FALSE(system.WaitsForLockTurn());
+	// The let go sends the share and the end of the lock: the hand waits for the turn of the end
+	system.LetGo();
+	EXPECT_TRUE(system.WaitsForLockTurn());
+	system.DoLockTurn(PlayerNames::PLAYER_ONE, village.totem, false);
+	EXPECT_FALSE(system.WaitsForLockTurn());
 }
 
 TEST(VillageTotemSystem, OnlyTheTownsPlayerWithTheirTempleAndAWorshipSiteMayTakeIt)

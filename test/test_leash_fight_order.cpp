@@ -17,10 +17,12 @@
 #include <spdlog/spdlog.h>
 
 #include "Creature/CreatureFight.h"
+#include "Creature/LeashOrders.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
+#include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
@@ -199,4 +201,28 @@ TEST_F(LeashFightOrder, ALeashThatDoesNotWorkGivesNoLead)
 	EXPECT_FALSE(_leashes.OrderAt(PlayerNames::PLAYER_ONE, {120.0f, 0.0f, 100.0f}));
 	EXPECT_FALSE(_leashes.OrderOn(PlayerNames::PLAYER_ONE, _other));
 	EXPECT_EQ(mind.leashLead, creature_leash::Lead::None);
+}
+
+// A miracle icon at a worship site and a stone hand of a village centre are not targets of the leash. The leash does not
+// take a tap on them, so the tap of the icon occurs. The hand does not show the tooltip that attaches the leash.
+TEST_F(LeashFightOrder, TheLeashDoesNotActOnAMiracleIcon)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	ASSERT_TRUE(_leashes.PutOn(_creature, LeashType::Evil));
+	const auto make = [&registry](glm::vec3 at) {
+		const auto entity = registry.Create();
+		registry.Assign<components::Transform>(entity, at, glm::mat3(1.0f), glm::vec3(1.0f));
+		return entity;
+	};
+	const auto siteIcon = make({110.0f, 0.0f, 100.0f});
+	registry.Assign<components::WorshipIcon>(siteIcon);
+	const auto stoneHand = make({112.0f, 0.0f, 100.0f});
+	registry.Assign<components::TownCentreIcon>(stoneHand);
+	const auto thing = make({114.0f, 0.0f, 100.0f});
+	EXPECT_FALSE(_leashes.TakesTap(PlayerNames::PLAYER_ONE, siteIcon));
+	EXPECT_FALSE(_leashes.TakesTap(PlayerNames::PLAYER_ONE, stoneHand));
+	EXPECT_TRUE(_leashes.TakesTap(PlayerNames::PLAYER_ONE, thing));
+	EXPECT_EQ(_leashes.ToolTip(PlayerNames::PLAYER_ONE, siteIcon), std::nullopt);
+	EXPECT_EQ(_leashes.ToolTip(PlayerNames::PLAYER_ONE, stoneHand), std::nullopt);
+	EXPECT_EQ(_leashes.ToolTip(PlayerNames::PLAYER_ONE, thing), creature_leash_orders::k_AttachLeashTip);
 }
