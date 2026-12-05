@@ -25,11 +25,14 @@
 #include "Creature/CreatureMindFileBody.h"
 #include "Creature/CreatureMindModel.h"
 #include "Creature/CreaturePhysiology.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureMind.h"
+#include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/CreatureTallies.h"
+#include "ECS/Components/Transform.h"
 #include "ECS/CreatureBodyFile.h"
 #include "ECS/Reflection/ComponentReflection.h"
 #include "ECS/Reflection/WorldArchive.h"
@@ -265,4 +268,67 @@ TEST(CreatureLoadAfterDraws, TheBodyTakesTheMagicMushroomsOfTheFile)
 	ecs::creature_body_file::Apply(registry, creature, saved);
 	EXPECT_EQ(body.magicMushroomsEaten, 205u);
 	EXPECT_EQ(ecs::creature_body_file::Capture(registry, creature).magicMushroomsEaten, std::optional<uint32_t>(205u));
+}
+
+// After a load, the creature shows its size now at once, held to the limits of a shown size. It does not show the size
+// that it showed at the save, such as the small size in its pen. The step at the start of its next turn sets the shown
+// size again.
+TEST(CreatureLoadAfterDraws, TheLoadShowsTheSizeNow)
+{
+	ecs::Registry registry;
+	const auto creature = registry.Create();
+	registry.Assign<ecs::components::Creature>(creature, ecs::components::Creature {.size = 1.0f, .shownSize = 0.22f});
+	const auto& body = registry.Get<const ecs::components::Creature>(creature);
+
+	creature_mind_body::Body saved {.species = CreatureType::Tiger};
+	saved.size = 1.5f;
+	ecs::creature_body_file::Apply(registry, creature, saved);
+	EXPECT_EQ(body.size, 1.5f);
+	EXPECT_EQ(body.shownSize, std::optional<float>(1.5f));
+
+	saved.size = 6.0f;
+	ecs::creature_body_file::Apply(registry, creature, saved);
+	EXPECT_EQ(body.size, 6.0f);
+	EXPECT_EQ(body.shownSize, std::optional<float>(4.0f));
+}
+
+// While a size spell or a strength spell is on the creature, the spell keeps the size and the strength of the file. The
+// creature keeps the size and the strength that the spell gave it, and shows that size.
+TEST(CreatureLoadAfterDraws, ASpellKeepsTheSizeAndTheStrengthOfTheFile)
+{
+	ecs::Registry registry;
+	const auto creature = registry.Create();
+	registry.Assign<ecs::components::Creature>(creature, ecs::components::Creature {.strength = 0.25f, .size = 2.5f});
+	auto& spells = registry.Assign<ecs::components::CreatureSpells>(creature);
+	spells.spells[creature_spells::Spell::Big].phase = creature_spells::Phase::Holding;
+	spells.spells[creature_spells::Spell::Big].before = 1.0f;
+	spells.spells[creature_spells::Spell::Weak].phase = creature_spells::Phase::Holding;
+	spells.spells[creature_spells::Spell::Weak].before = 0.5f;
+	const auto& body = registry.Get<const ecs::components::Creature>(creature);
+
+	creature_mind_body::Body saved {.species = CreatureType::Tiger};
+	saved.size = 1.25f;
+	saved.strength = 0.75f;
+	ecs::creature_body_file::Apply(registry, creature, saved);
+	EXPECT_EQ(body.size, 2.5f);
+	EXPECT_EQ(body.strength, 0.25f);
+	EXPECT_EQ(spells.spells[creature_spells::Spell::Big].before, 1.25f);
+	EXPECT_EQ(spells.spells[creature_spells::Spell::Weak].before, 0.75f);
+	EXPECT_EQ(body.shownSize, std::optional<float>(2.5f));
+}
+
+// The load of a saved game of openblack keeps the shown size of the save, such as the small size in the pen. After the
+// load each creature shows its own size again, as after the load of its mind file.
+TEST(CreatureLoadAfterDraws, AfterALoadTheBodyShowsItsOwnSize)
+{
+	ecs::Registry registry;
+	const auto creature = registry.Create();
+	registry.Assign<ecs::components::Creature>(
+	    creature, ecs::components::Creature {.species = CreatureType::Cow, .size = 2.0f, .shownSize = 0.22f});
+	registry.Assign<ecs::components::Transform>(creature);
+	ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, creature);
+	const auto& body = registry.Get<const ecs::components::Creature>(creature);
+	EXPECT_EQ(body.shownSize, std::optional<float>(2.0f));
+	EXPECT_EQ(registry.Get<const ecs::components::Transform>(creature).scale,
+	          glm::vec3(ecs::archetypes::CreatureArchetype::DrawnScale(CreatureType::Cow, 2.0f)));
 }
