@@ -2514,13 +2514,14 @@ void GameInterface::DrawScriptTexts(glm::u16vec2 resolution)
 		const auto laid =
 		    script_text::Lay(box, lines, [this, &box](std::u16string_view words) { return _font.GetWidth(words, box.size); });
 		// The text is drawn in the scripts' colour at its fade's alpha. The game also draws it a pixel down and right
-		// first, as a shadow, but with no alpha at all, so that nothing of it shows.
+		// first, as a shadow, but with no alpha at all, so that nothing of it shows. The lines start exactly where the
+		// box puts them, and the bottom of the box cuts the last line.
 		const auto colour = glm::vec3(text.colour) / 255.0f;
 		const auto alpha = static_cast<float>(script_text::AlphaByte(text.alpha)) / 255.0f;
 		for (const auto& line : laid)
 		{
-			_painter.DrawString(line.at, line.words, box.size, glm::vec4(colour, alpha * line.topShare),
-			                    glm::vec4(colour, alpha * line.bottomShare));
+			_painter.DrawCutString(line.at, line.words, box.size, line.height, glm::vec4(colour, alpha * line.topShare),
+			                       glm::vec4(colour, alpha * line.bottomShare));
 		}
 	}
 }
