@@ -200,12 +200,12 @@ constexpr uint32_t k_NotListed = std::numeric_limits<uint32_t>::max() >> k_SlotB
 	return {.drawer = Drawer::ListedObject, .object = object};
 }
 
-/// The slot of the effect of the seed of an icon in the thing that draws it. A village centre draws its stone hands in the
-/// order of their places, and each hand draws the effect of its seed and then its ring. An icon at a worship site is the
-/// first hand of its own.
+/// The slot of the effect of the seed of an icon in the thing that draws it. A village centre first draws its building
+/// with its fire in slot 0. Then it draws its stone hands in the order of their places. Each hand draws the effect of its
+/// seed and then its ring. An icon at a worship site is the first hand of its own.
 [[nodiscard]] constexpr uint32_t IconSeedSlot(uint32_t hand)
 {
-	return hand * 2;
+	return (hand * 2) + 1;
 }
 
 /// The slot of the ring of light of an icon in the thing that draws it, just after the effect of its seed
