@@ -407,6 +407,11 @@ void LHVM::Pushb(bool value)
 	Push(VMValue(value ? 1 : 0), DataType::Boolean);
 }
 
+void LHVM::LeaveArguments()
+{
+	_nativeLeavesArguments = true;
+}
+
 void LHVM::Reboot()
 {
 	StopAllTasks();
@@ -1201,13 +1206,16 @@ void LHVM::Opcode05Sys(VMTask& /*task*/, const VMInstruction& instruction)
 		{
 			_currentStack->pushCount = 0;
 			_currentStack->popCount = 0;
+			_nativeLeavesArguments = false;
 			InvokeNativeCallEnterCallback(id);
 			func.impl();
-			// The game's functions always take their arguments off the stack. One that hasn't been written yet may leave
-			// them, which would shift every argument after it, so they are taken from under whatever it pushed.
+			// Nearly all of the game's functions take their arguments off the stack. A function that openblack does not
+			// have yet can leave them, and then each argument after it moves. Thus the machine takes them from below the
+			// values that the function pushed. A function that leaves them on purpose, as the game's function does,
+			// keeps them.
 			auto& stack = *_currentStack;
 			const auto in = static_cast<uint32_t>(std::max(func.stackIn, 0));
-			if (stack.popCount == 0 && in > 0 && stack.count >= in + stack.pushCount)
+			if (!_nativeLeavesArguments && stack.popCount == 0 && in > 0 && stack.count >= in + stack.pushCount)
 			{
 				const auto top = stack.count - stack.pushCount;
 				for (uint32_t i = 0; i < stack.pushCount; ++i)

@@ -266,7 +266,7 @@ void MiracleFxSystem::PlacePilesOnLand()
 void MiracleFxSystem::UpdateGlobes(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
                                    bool landDrawn)
 {
-	const float seconds = std::chrono::duration<float>(std::chrono::duration<float, std::milli>(frameGameTime)).count();
+	const float seconds = frame_pace::Seconds(frameGameTime);
 	// The effects in the globes step at the pace of the screen's refresh
 	const auto holderStep = particles::drawn_steps::StepSeconds(_holderPace, frameRealTime, frameGameTime, landDrawn);
 	if (!Locator::infoConstants::has_value() || !Locator::entitiesRegistry::has_value() || !Locator::resources::has_value())

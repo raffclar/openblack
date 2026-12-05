@@ -60,6 +60,7 @@
 #include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
+#include "Common/X87.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureHandGlow.h"
 #include "Creature/CreatureScriptAgendas.h"
@@ -133,6 +134,7 @@
 #include "ECS/ScriptDestination.h"
 #include "ECS/ScriptFind.h"
 #include "ECS/ScriptFlocks.h"
+#include "ECS/ScriptWeatherRules.h"
 #include "ECS/SpellCreator.h"
 #include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/AnimatedStaticSystemInterface.h"
@@ -1404,12 +1406,11 @@ void SetHeadingAndSpeed() // 127 SET_HEADING_AND_SPEED
 	const auto* transform = registry.TryGet<const Transform>(object);
 	const auto velocity =
 	    script::property_rules::HeadingVelocity(transform != nullptr ? transform->position : glm::vec3(0.0f), place, speed);
+	// A weather thing takes the velocity as the wind of its storm
 	if (Locator::weatherSystem::has_value() &&
-	    Locator::weatherSystem::value().ChangeWeatherThing(object, [](ecs::components::Storm&) {}))
+	    Locator::weatherSystem::value().ChangeWeatherThing(
+	        object, [velocity](ecs::components::Storm& storm) { ecs::script_weather::SetMovement(storm, velocity); }))
 	{
-		// TODO(vortex-leave): a weather thing takes the velocity as the way it drifts each turn; openblack's weather
-		// things drift towards a destination instead
-		NotImplemented();
 		return;
 	}
 	if (!IsWorldObject(object) || transform == nullptr || !Locator::dynamicsSystem::has_value())
@@ -2316,13 +2317,8 @@ void SetObjectFadeIn() // 384 SET_OBJECT_FADE_IN
 
 void SquareRoot() // 397 SQUARE_ROOT
 {
-	const auto value = Popf();
-	auto root = 0.0f;
-	if (value > 0.0f)
-	{
-		root = std::sqrt(value);
-	}
-	Pushf(root);
+	// The game does not check the value: a negative value gives the FPU's NaN
+	Pushf(x87::SqrtAsFpu(Popf()));
 }
 
 void RestartObject() // 406 RESTART_OBJECT

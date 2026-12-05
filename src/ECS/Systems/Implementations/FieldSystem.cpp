@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <vector>
 
+#include "Common/FramePace.h"
 #include "Common/GUtilsDistance.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Field.h"
@@ -139,7 +140,7 @@ void FieldSystem::ProcessField(entt::entity field, uint32_t turn)
 
 void FieldSystem::Update(std::chrono::duration<float, std::milli> gameTime)
 {
-	const float seconds = std::chrono::duration<float>(gameTime).count();
+	const float seconds = frame_pace::Seconds(gameTime);
 	Locator::entitiesRegistry::value().Each<Field>([this, seconds](Field& field) {
 		if (const auto look = GetLook(field); look.has_value())
 		{
