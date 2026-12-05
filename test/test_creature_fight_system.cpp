@@ -939,6 +939,78 @@ TEST_F(CreatureFightSystemTest, AWinByTheLackOfLifeKeepsTheArenaUntilTheWinnersF
 	EXPECT_EQ(registry.Get<const CreatureFighting>(_first).arenaEntity, arena);
 }
 
+TEST_F(CreatureFightSystemTest, AKnockOutOfTheOtherCreatureBeforeTheDuelReleasesTheArenaOfTheFirstCreatureAtOnce)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto arena = registry.Get<const CreatureFighting>(_first).arenaEntity;
+	registry.Assign<CreatureArena>(
+	    arena, CreatureArena {.radius = 40.0f, .temporary = true, .fightOn = true, .first = _first, .second = _second});
+	for (const auto self : {_first, _second})
+	{
+		registry.Get<CreatureFighting>(self).stage = CreatureFighting::Stage::Square;
+	}
+	_fights.KnockOut(_second);
+	// The faint stops the plan of the first creature too: both leave the fight, and the arena goes in the same turn
+	EXPECT_TRUE(_fights.IsKnockedOut(_second));
+	EXPECT_FALSE(registry.AllOf<CreatureFighting>(_second));
+	EXPECT_FALSE(registry.AllOf<CreatureFighting>(_first));
+	EXPECT_FALSE(registry.Valid(arena));
+}
+
+TEST_F(CreatureFightSystemTest, AKnockOutOfTheFirstCreatureBeforeTheDuelAlsoStopsTheOtherCreature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto arena = registry.Get<const CreatureFighting>(_first).arenaEntity;
+	registry.Assign<CreatureArena>(
+	    arena, CreatureArena {.radius = 40.0f, .temporary = true, .fightOn = true, .first = _first, .second = _second});
+	for (const auto self : {_first, _second})
+	{
+		registry.Get<CreatureFighting>(self).stage = CreatureFighting::Stage::Approach;
+	}
+	_fights.KnockOut(_first);
+	EXPECT_TRUE(_fights.IsKnockedOut(_first));
+	EXPECT_FALSE(registry.AllOf<CreatureFighting>(_first));
+	EXPECT_FALSE(registry.AllOf<CreatureFighting>(_second));
+	EXPECT_FALSE(registry.Valid(arena));
+}
+
+TEST_F(CreatureFightSystemTest, ADeathForGoodInTheDuelStopsTheFirstCreatureAndReleasesItsArenaAtOnce)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto arena = registry.Get<const CreatureFighting>(_first).arenaEntity;
+	registry.Assign<CreatureArena>(
+	    arena, CreatureArena {.radius = 40.0f, .temporary = true, .fightOn = true, .first = _first, .second = _second});
+	for (const auto self : {_first, _second})
+	{
+		fight::Enter(registry.Get<CreatureFighting>(self).fighter, fight::State::Stance);
+	}
+	_fights.KillPermanently(_second);
+	// Neither wins. The first creature finishes its move with no arena.
+	EXPECT_TRUE(_fights.IsKnockedOut(_second));
+	EXPECT_FALSE(registry.AllOf<CreatureFighting>(_second));
+	ASSERT_TRUE(registry.AllOf<CreatureFighting>(_first));
+	EXPECT_EQ(registry.Get<const CreatureFighting>(_first).stage, CreatureFighting::Stage::Respond);
+	EXPECT_TRUE(registry.Get<const CreatureFighting>(_first).arenaEntity == entt::null);
+	EXPECT_FALSE(registry.Valid(arena));
+}
+
+TEST_F(CreatureFightSystemTest, AFaintForcedInTheDuelStopsTheFirstCreatureAndReleasesItsArenaAtOnce)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto arena = registry.Get<const CreatureFighting>(_first).arenaEntity;
+	registry.Assign<CreatureArena>(
+	    arena, CreatureArena {.radius = 40.0f, .temporary = true, .fightOn = true, .first = _first, .second = _second});
+	for (const auto self : {_first, _second})
+	{
+		fight::Enter(registry.Get<CreatureFighting>(self).fighter, fight::State::Stance);
+	}
+	_fights.ForceFaint(_second);
+	EXPECT_TRUE(_fights.IsKnockedOut(_second));
+	ASSERT_TRUE(registry.AllOf<CreatureFighting>(_first));
+	EXPECT_EQ(registry.Get<const CreatureFighting>(_first).stage, CreatureFighting::Stage::Respond);
+	EXPECT_FALSE(registry.Valid(arena));
+}
+
 TEST_F(CreatureFightSystemTest, AScriptHandsAFighterToTheComputerOrToNobody)
 {
 	auto& registry = Locator::entitiesRegistry::value();
