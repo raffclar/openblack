@@ -125,7 +125,10 @@ void Game::UpdateCameraControllers(std::chrono::microseconds deltaTime)
 	}
 	if (Locator::tattooEditorSystem::has_value())
 	{
-		Locator::tattooEditorSystem::value().Update(std::chrono::duration<float, std::milli>(deltaTime).count());
+		// The view of the tattoo editor turns by the whole milliseconds of the frame's real time
+		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
+		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(deltaTime);
+		Locator::tattooEditorSystem::value().Update(static_cast<float>(realTime.count()));
 	}
 }
 

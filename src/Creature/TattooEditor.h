@@ -136,8 +136,9 @@ constexpr glm::vec3 k_MenuFocus {0.0f, 7.0f, 0.0f};
 [[nodiscard]] bool OfferedInCave(bool networkGame, bool decided);
 
 /// Holding the rotation button down and moving away from where it was pressed speeds the turning up for as long as it
-/// is held: sideways turns it round, up and down tips it, by how far from that point the pointer is
-void Steer(Orbit& orbit, glm::ivec2 grab, glm::ivec2 pointer, float milliseconds);
+/// is held: sideways turns it round, up and down tips it, by how far from that point the pointer is. The time is the
+/// frame's real time in seconds, as the game gets it: the whole milliseconds times a thousandth.
+void Steer(Orbit& orbit, glm::ivec2 grab, glm::ivec2 pointer, float seconds);
 
 /// Every frame the view turns round its focus and tips up or down by its speeds, staying between a quarter of and as
 /// high above the focus as it is far from it across the ground; both speeds die away
