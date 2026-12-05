@@ -126,6 +126,7 @@ public:
 	void DrawThrownPose(entt::entity object, const physics::Pose& pose) override;
 	void StartThrowFrom(entt::entity object, const player_commands::ThrowStart& start) override;
 	std::optional<uint32_t> PourPot(entt::entity pot, PlayerNames player) override;
+	bool TakeIntoSiteUnderHand(entt::entity object, PlayerNames player) override;
 	[[nodiscard]] std::optional<PotFacts> PotFactsOf(entt::entity pot) const override;
 	[[nodiscard]] hand_grab::ScoopFacts ScoopFactsOf(PotInfo handful) const override;
 	uint32_t TakeFromPile(entt::entity pile, uint32_t amount) override;

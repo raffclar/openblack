@@ -333,6 +333,13 @@ public:
 	/// A pot let go slowly is poured out where it is: what it holds goes to what takes it there or into a pile, and the
 	/// pot goes
 	virtual std::optional<uint32_t> PourPot(entt::entity pot, PlayerNames player) = 0;
+	/// The hand lets go of a tree, a dead tree, a static thing or a pot over a building site, at the place where the turn
+	/// keeps the thing (see fixed_outlines::SiteAt). When the site stores the resource of the thing, the site takes all of
+	/// the thing, and the thing goes. Whether the site took the thing.
+	virtual bool TakeIntoSiteUnderHand([[maybe_unused]] entt::entity object, [[maybe_unused]] PlayerNames player)
+	{
+		return false;
+	}
 
 	/// What a pile or pot holds, and what its handful's table says of scooping it
 	struct PotFacts
