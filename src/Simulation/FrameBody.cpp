@@ -92,7 +92,7 @@ void PlayCreaturePoses()
 	auto& clock = Locator::time::value();
 	const auto gameTime = std::chrono::duration<float, std::milli>(clock.GetFrameGameTime());
 	// The static that the eyes of all the creatures fizz through continues to slide as the draw starts
-	Locator::creatureFizzSystem::value().UpdateFrame(std::chrono::duration<float>(gameTime).count());
+	Locator::creatureFizzSystem::value().UpdateFrame(frame_pace::Seconds(gameTime));
 	{
 		// The fight's camera follows the fighters. The fights themselves move on only in the game turns.
 		auto creatureCombat = profiler.BeginScoped(Profiler::Stage::CreatureCombatUpdate);
@@ -150,8 +150,7 @@ void PlayFrameEffects(FrameViewInterface& view)
 	// The rain falls as the storm nearest the camera has it. Only a computer that draws the world has rain.
 	if (Locator::rainSystem::has_value())
 	{
-		Locator::rainSystem::value().Update(std::chrono::duration<float>(gameTime).count(), clock.GetFrameRealTime(),
-		                                    camera.GetOrigin());
+		Locator::rainSystem::value().Update(frame_pace::Seconds(gameTime), clock.GetFrameRealTime(), camera.GetOrigin());
 	}
 	// The rings on the water grow and fade
 	if (Locator::waterRingSystem::has_value())
@@ -269,8 +268,7 @@ void PlayFrameEffects(FrameViewInterface& view)
 	// The snow falls as the rain does. Only a computer that draws the world has snow and rain.
 	if (Locator::snowfallSystem::has_value() && Locator::rainSystem::has_value())
 	{
-		Locator::snowfallSystem::value().Update(std::chrono::duration<float>(gameTime).count(),
-		                                        Locator::rainSystem::value().GetFall());
+		Locator::snowfallSystem::value().Update(frame_pace::Seconds(gameTime), Locator::rainSystem::value().GetFall());
 	}
 	// The homes' smoke rises while someone is in
 	Locator::chimneySmokeSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime());
@@ -337,8 +335,7 @@ void PlayFrameEffects(FrameViewInterface& view)
 	}
 	Locator::fieldSystem::value().Update(gameTime);
 	// The shoals near the camera swim, and dart from what scared them
-	Locator::fishFarmSystem::value().Update(std::chrono::duration<float>(gameTime).count(),
-	                                        Locator::camera::value().GetOrigin());
+	Locator::fishFarmSystem::value().Update(frame_pace::Seconds(gameTime), Locator::camera::value().GetOrigin());
 	Locator::cinematicDirectorSystem::value().Update(gameTime);
 	// The scripts' words on the screen fade by the game's time, and stand still while a video plays
 	if (!Locator::videoSystem::has_value() || !Locator::videoSystem::value().IsPlaying())

@@ -46,6 +46,7 @@
 #include "Sound/ScriptSoundEffect.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
+#include "Common/FramePace.h"
 #endif
 #include "Common/GameLanguage.h"
 #include "Common/GameRandom.h"
@@ -873,11 +874,15 @@ void Game::UpdateInterfaceFrame(std::chrono::microseconds deltaTime)
 			roundTrip = session != nullptr ? session->RoundTrip() : std::nullopt;
 		}
 		Locator::gameInterface::value().SetPingLine(gui::ping_display::Text(roundTrip));
-		Locator::gameInterface::value().Update(std::chrono::duration_cast<std::chrono::duration<float>>(deltaTime).count());
+		// The boxes, the tooltips and the creature of the main menu move by the whole milliseconds of the frame's real
+		// time, also while the game is paused
+		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
+		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(deltaTime);
+		Locator::gameInterface::value().Update(frame_pace::Seconds(realTime));
 		HandleInterfaceAction();
 		FollowPlaygroundTrip();
 		FollowNewGameQuestion();
-		UpdateTattooMenu(std::chrono::duration<float, std::milli>(deltaTime).count());
+		UpdateTattooMenu(static_cast<float>(realTime.count()));
 #if defined(__EMSCRIPTEN__)
 		if (web::TakeJoinOnlineRequest())
 		{
@@ -1163,8 +1168,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				}
 				updateDrawnScenery();
 				// The static of each fizzing creature slides only when the frame draws its body on the screen
-				Locator::creatureFizzSystem::value().SlideDrawnStatic(
-				    std::chrono::duration<float>(clock.GetFrameGameTime()).count());
+				Locator::creatureFizzSystem::value().SlideDrawnStatic(frame_pace::Seconds(clock.GetFrameGameTime()));
 				// The fast simulation mode makes every frame ready, also the ones it does not draw: the game's things go
 				// by what the frames make ready, so a frame left out would change the run
 				Locator::rendereringSystem::value().PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths,

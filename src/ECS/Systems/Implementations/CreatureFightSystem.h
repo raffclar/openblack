@@ -219,7 +219,7 @@ private:
 	void StartFaint(entt::entity creature);
 	/// The camera's fight view: started by looking at an arena with a fight on, it follows the fight and lingers a little
 	/// after it, unless the player zooms out of it
-	void UpdateView(float seconds);
+	void UpdateView(int32_t gameMilliseconds);
 	/// How names the way into the view for the transcript: "look" or "double_click". The camera's place and focus for
 	/// the test of distance are the ones given, or else the camera's now.
 	void TryStartView(entt::entity first, entt::entity second, const creature_fight::Arena& arena, std::string_view how,
@@ -277,7 +277,7 @@ private:
 	{
 		entt::entity first;
 		entt::entity second;
-		std::optional<float> lingerSeconds;
+		std::optional<int32_t> lingerMilliseconds;
 	};
 	std::optional<Watched> _view;
 	/// How long the camera has looked at an arena from within it, in whole milliseconds of real time
