@@ -427,7 +427,7 @@ void PlayCreatureTurnStep(game_turn::Step step, entt::entity creature)
 	switch (step)
 	{
 	case Step::CreaturePens:
-		// Its home is its temple's pen, and in the pen it is shown smaller so that it fits
+		// Its home is its temple's pen, and its body shows its size now, smaller in the pen so that it fits
 		Locator::creaturePenSystem::value().CreatureTurn(creature);
 		break;
 	case Step::CreatureBreath:

@@ -208,7 +208,7 @@ void creature_physiology::TickTurn(Needs& needs, Shape& shape, const Species& sp
 
 float creature_physiology::ShownSize(const Shape& shape)
 {
-	return creature_morph::ClampScale(shape.penSize.value_or(shape.size));
+	return shape.shownSize.value_or(creature_morph::ClampScale(shape.size));
 }
 
 float creature_physiology::AutoScaledSize(float size, float playersSize, float share)

@@ -45,6 +45,7 @@
 #include "Creature/CreatureRouteFollow.h"
 #include "Creature/CreatureRouteSearch.h"
 #include "Creature/CreatureWalkPlanner.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/BuildingSiteList.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
@@ -1448,12 +1449,14 @@ void CreatureLocomotionSystem::Place(entt::entity creature, glm::vec3 position)
 void CreatureLocomotionSystem::PlaceWithoutWalking(entt::entity creature, glm::vec3 position)
 {
 	Place(creature, position);
+	auto& registry = Locator::entitiesRegistry::value();
+	// The body shows its own size at once, also when it lands in its temple's pen
+	ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, creature);
 	// The body keeps its last pose as both poses, at its old place, until its next turn
 	if (Locator::creatureAnimationSystem::has_value())
 	{
 		Locator::creatureAnimationSystem::value().HoldTurnPose(creature);
 	}
-	auto& registry = Locator::entitiesRegistry::value();
 	// The route starts again at the new place, and the walk or turn stops. A walk step of the plan is then complete.
 	if (auto* self = registry.TryGet<CreatureLocomotion>(creature))
 	{
