@@ -564,12 +564,16 @@ private:
 	/// It forgets what it believed about things gone from the world, and its last try that fizzled when the thing of
 	/// that try goes
 	void ForgetGoneThings(entt::entity creature, components::CreatureMindState& mind);
-	/// Each turn it comes across the nearest town other than the last it came across, with its storage pit, and the
-	/// nearest temple if that is another than the last
-	void LookFarAbout(entt::entity creature, components::CreatureMindState& mind, const components::Transform& transform);
-	/// As it moves, the nearest mountains and water on its map may take over what it watches
+	/// Each move of its map position, it comes across the nearest town to `from` other than the last it came across, with
+	/// its storage pit, and the nearest temple if that is another than the last
+	void LookFarAbout(entt::entity creature, components::CreatureMindState& mind, const map_coords::MapCoords& from);
+	/// Each move of its map position, the nearest mountains and water on its map from `from` may take over what it
+	/// watches
 	void LookAtLand(entt::entity entity, const components::Creature& creature, components::CreatureMindState& mind,
-	                const components::Transform& transform);
+	                const map_coords::MapCoords& from);
+	/// The creature looks as its map position moves: at the land, then far about. `from` is the map position before the
+	/// move.
+	void LookOnMapMove(entt::entity creature, const map_coords::MapCoords& from) override;
 	/// As a new sweep of its eyes starts, during an action that the game's table marks so: the beliefs about the things
 	/// of its plan take the places of the things now, when the last sweep missed them where it believed they were
 	void TellPlanThingsWhereNow(components::CreatureMindState& mind, const creature_object_beliefs::PlanThings& things,

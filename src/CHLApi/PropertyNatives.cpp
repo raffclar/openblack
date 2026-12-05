@@ -1404,8 +1404,14 @@ void SetPosition() // 024 SET_POSITION
 		// A creature goes there at once, without a walk. Its walk stops, and the plan continues from the new place.
 		if (registry.AllOf<ecs::components::Creature>(object) && Locator::creatureLocomotionSystem::has_value())
 		{
+			const auto before = ecs::thing_map_place::Of(registry, object);
 			Locator::creatureLocomotionSystem::value().PlaceWithoutWalking(object, position);
 			ecs::thing_map_place::Keep(registry, object, place);
+			// As its map position moves, it looks from the map position before the move
+			if (Locator::creatureMindSystem::has_value())
+			{
+				Locator::creatureMindSystem::value().LookOnMapMove(object, before);
+			}
 			if (Locator::entitiesMap::has_value())
 			{
 				Locator::entitiesMap::value().Moved(object);

@@ -111,10 +111,30 @@ bool thing_map_place::TakeFromBody(Registry& registry, entt::entity creature, bo
 	{
 		return false;
 	}
+	// The looks of the turn see the land from the map position that the creature had before this move
+	const auto before = Of(registry, creature);
 	registry.AssignOrReplace<components::MapPlace>(creature, components::MapPlace {.place = {.x = place.x, .z = place.z},
 	                                                                               .placedAt = glm::xz(at->position),
-	                                                                               .altitude = place.altitude});
+	                                                                               .altitude = place.altitude,
+	                                                                               .before = before});
 	return true;
+}
+
+std::optional<map_coords::MapCoords> thing_map_place::TurnLooksFrom(const Registry& registry, entt::entity creature)
+{
+	if (registry.AllOf<components::InHand>(creature))
+	{
+		return std::nullopt;
+	}
+	const auto* kept = registry.TryGet<const components::MapPlace>(creature);
+	const auto* at = registry.TryGet<const components::Transform>(creature);
+	// The body has not moved since its turn took the map position, so the same test tells whether the turn moved it
+	if (kept == nullptr || at == nullptr || kept->placedAt != glm::xz(at->position) ||
+	    !TurnMovesPlace(FromBody(registry, creature), registry.AllOf<components::HeldByCreature>(creature)))
+	{
+		return std::nullopt;
+	}
+	return kept->before;
 }
 
 void thing_map_place::FollowWalk(Registry& registry, entt::entity thing, glm::vec2 from)
