@@ -49,6 +49,7 @@
 #include "3D/TempleInteriorInterface.h"
 #include "CHLApi.h"
 #include "Camera/Camera.h"
+#include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/StartCamera.h"
 #include "Common/DeveloperTools.h"
 #include "Common/LoadTimer.h"
@@ -111,6 +112,7 @@
 #include "ECS/Systems/DesignedWaterfallSystemInterface.h"
 #include "ECS/Systems/DialogueControlSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EditorSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FightTranscriptSystemInterface.h"
@@ -141,6 +143,7 @@
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/MiracleFxSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
+#include "ECS/Systems/OwnReportSystemInterface.h"
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
@@ -170,6 +173,7 @@
 #include "ECS/WorldObjects.h"
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
+#include "Hand/OwnHandReport.h"
 #include "Help/HelpProfile.h"
 #include "Help/Spirits.h"
 #include "InfoConstants.h"
@@ -1401,6 +1405,38 @@ void LandSystem::PrepareNewLand(land_change::Kind change)
 		}
 		// Each land starts with a new camera, which keeps its eye above the land
 		Locator::camera::value().SetEyeMayGoBelowLand(false);
+		// The editor gives back the player's camera model first, so that the new model below replaces that model
+		if (Locator::editorSystem::has_value() &&
+		    Locator::editorSystem::value().GetCameraMode() != ecs::systems::EditorSystemInterface::CameraMode::Free)
+		{
+			Locator::editorSystem::value().SetCameraMode(ecs::systems::EditorSystemInterface::CameraMode::Free);
+		}
+		// Each land gives the camera a new world model, as the game does: the model forgets its glides, its flight and
+		// any view that followed a thing. The camera stays where it is, for the land to put it. The testbed starts the
+		// whole camera as a new program does, so that a load in a running program moves the camera and the hand as the
+		// first load of a new program does.
+		if (rules.cameraAfresh)
+		{
+			Locator::camera::value().StartAfresh(glm::zero<glm::vec3>());
+		}
+		else
+		{
+			auto& camera = Locator::camera::value();
+			std::ignore = camera.SetModel(std::make_unique<DefaultWorldCameraModel>(camera.GetOrigin(), camera.GetFocus()));
+		}
+	}
+	// The testbed's hands get the ids of the last load's hands, so the reports cannot see a new hand there. Thus the
+	// reports of the hand and the view also start again as in a new program.
+	if (rules.cameraAfresh)
+	{
+		if (auto* reporter = Locator::handSystem::value().GetOwnReporter(); reporter != nullptr)
+		{
+			*reporter = hand_report::OwnReporter {};
+		}
+		if (Locator::ownReportSystem::has_value())
+		{
+			Locator::ownReportSystem::value().StartAfresh();
+		}
 	}
 	scriptControl.Reset();
 	Locator::dialogueControlSystem::value().Reset();
