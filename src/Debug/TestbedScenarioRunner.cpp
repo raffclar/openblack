@@ -969,6 +969,19 @@ bool Runner::IsFree(size_t creature) const
 	return animation == nullptr || !creature_layers::IsPlaying(animation->body);
 }
 
+bool Runner::IsMindStill(size_t creature) const
+{
+	const auto entity = CreatureAt(creature);
+	if (!entity.has_value())
+	{
+		return false;
+	}
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* fighting = registry.TryGet<const ecs::components::CreatureFighting>(*entity);
+	const bool stillForFight = fighting != nullptr && fighting->part == ecs::components::CreatureFighting::Part::StandsStill;
+	return registry.AllOf<ecs::components::CreatureDemobilised>(*entity) || stillForFight;
+}
+
 void Runner::Give(const Command& command)
 {
 	if (command.kind == Kind::HoldSeed || command.kind == Kind::DrawGesture || command.kind == Kind::SummonSeed ||
@@ -1248,6 +1261,11 @@ void Runner::Update(float seconds)
 		{
 			return !Locator::cinematicDirectorSystem::has_value() ||
 			       !Locator::cinematicDirectorSystem::value().IsWideScreenOn();
+		}
+		// A command that waits for a mind that stands still does not wait for its own creature
+		if (command.waitUntilMindStill.has_value())
+		{
+			return IsMindStill(*command.waitUntilMindStill);
 		}
 		return IsFree(command.creature);
 	});
@@ -1761,15 +1779,11 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 	}
 	case checks::Quantity::CreatureMindStill:
 	{
-		const auto creature = CreatureAt(creatureIndex());
-		if (!creature.has_value())
+		if (!CreatureAt(creatureIndex()).has_value())
 		{
 			return std::nullopt;
 		}
-		const auto* fighting = registry.TryGet<const ecs::components::CreatureFighting>(*creature);
-		const bool stillForFight =
-		    fighting != nullptr && fighting->part == ecs::components::CreatureFighting::Part::StandsStill;
-		return registry.AllOf<ecs::components::CreatureDemobilised>(*creature) || stillForFight ? 1.0 : 0.0;
+		return IsMindStill(creatureIndex()) ? 1.0 : 0.0;
 	}
 	}
 	return std::nullopt;

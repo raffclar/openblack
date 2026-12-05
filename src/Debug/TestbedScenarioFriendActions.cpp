@@ -15,6 +15,7 @@
 
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "TestbedScenarioRegistry.h"
@@ -161,6 +162,35 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 	all.push_back(TwoFriends("friends.dance", "Dance with a friend", "DanceWithFriend",
 	                         "The tiger walks near the lion, faces it and plays its happy action. The lion stands still in "
 	                         "its mind and turns to the tiger. Then both dance alone side by side for 20 seconds."));
+	{
+		// The game removes the tiger on the turn after it made the mind of the lion stand still, before its order
+		// reaches the lion
+		auto removed = TwoFriends("friends.asker_removed_while_partner_stands_still",
+		                          "The asker goes while the mind of its partner stands still", "DanceWithFriend",
+		                          "The tiger goes at once. On its next turn the lion forgets its partner and does not "
+		                          "stop. Its mind stays still, as in the game (vanilla-bugs 2920): it does not choose a "
+		                          "plan of its own again.");
+		removed.description = "As Dance with a friend: a script tells the lion to smile at the tiger, then tells the tiger "
+		                      "to dance with the lion. When the tiger makes the mind of the lion stand still, the game "
+		                      "removes the tiger on that turn, as a script that deletes it does. The order of the tiger "
+		                      "does not come.";
+		removed.commands.push_back({.kind = Kind::RemoveCreature,
+		                            .creature = 0,
+		                            .delaySeconds = 0.0f,
+		                            .waitUntilFree = true,
+		                            .waitUntilMindStill = 1});
+		constexpr uint32_t k_AfterRemovalTurns = 600;
+		removed.checks = {{.label = "the tiger is gone",
+		                   .quantity = checks::Quantity::CreaturesAlive,
+		                   .afterTurns = k_AfterRemovalTurns,
+		                   .atMost = 1.0},
+		                  {.label = "the mind of the lion stands still",
+		                   .quantity = checks::Quantity::CreatureMindStill,
+		                   .index = 1,
+		                   .afterTurns = k_AfterRemovalTurns,
+		                   .atLeast = 1.0}};
+		all.push_back(std::move(removed));
+	}
 	all.push_back(TwoFriends("friends.argue", "Argue with a friend", "ArgueWithFriend",
 	                         "The two walk near each other and face each other. The tiger becomes angry, points at the "
 	                         "lion and plays its angry action, and the lion plays its angry action. Both wait, then the "
