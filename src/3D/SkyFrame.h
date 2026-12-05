@@ -67,4 +67,11 @@ void Update(const Inputs& inputs, ecs::components::SkyDome& dome, ecs::component
 /// the sky is drawn
 void AdvanceDome(ecs::components::SkyDome& dome, float skyType, bool drawn);
 
+/// Tells if the frame draws the sky. A film that covers the screen and the film of the falling spell hide the world, and
+/// the frame then draws no sky.
+[[nodiscard]] constexpr bool DrawsSky(bool skyOn, bool filmCoversScreen, bool filmHidesWorld) noexcept
+{
+	return skyOn && !filmCoversScreen && !filmHidesWorld;
+}
+
 } // namespace openblack::sky_frame

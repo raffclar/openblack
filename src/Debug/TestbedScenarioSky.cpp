@@ -315,6 +315,21 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 		});
 	}
 
+	// A film that covers the screen in the same frame as the clock jumps. The dome builds again after the film.
+	all.push_back({
+	    .id = "sky.dome_after_film",
+	    .name = "The sky dome after a film",
+	    .facet = Facet::Sky,
+	    .description = "The clock stands at noon under a clear sky, and the camera looks up at the sky. After two seconds "
+	                   "the clock jumps to midnight, and in the same frame the intro film starts. The film plays for 58 "
+	                   "seconds and fades out for two seconds.",
+	    .expected = "When the film fades out, the dome shows the dark sky of the night, as in the scenario of the dome at "
+	                "four hours. No band of the dome keeps the blue sky of noon.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, 0.0f}, .look = {-100.0f, 90.0f, 100.0f}},
+	    .commands = {AtHour(0.0f, 2.0f), {.kind = Command::Kind::PlayIntroFilm, .delaySeconds = 0.0f}},
+	});
+
 	// The two sets of pictures of the debug menu at dusk: the game's own pictures and the larger pictures of the sky pack
 	const auto pictures = [](size_t upscaled, float delay) {
 		return Command {.kind = Command::Kind::SetSkyPictures, .delaySeconds = delay, .value = upscaled};
