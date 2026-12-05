@@ -23,6 +23,7 @@
 #include "GameFont.h"
 #include "Input/KeyRebinding.h"
 #include "Input/PlatformKeys.h"
+#include "SetupMessage.h"
 #include "StatisticsBox.h"
 #include "TextDatabase.h"
 
@@ -1483,12 +1484,15 @@ void GameMenu::Draw(const DialogPainter& painter) const
 	{
 		return;
 	}
-	painter.SetAlpha(fade);
+	// Both boxes draw with a whole step of opacity. The menu dims behind the question as it fades in, and the
+	// question has the opacity of its own fade
+	const auto questionFade = _question.has_value() ? std::clamp(_question->fade.GetValue(), 0.0f, 1.0f) : 0.0f;
+	painter.SetAlpha(static_cast<float>(SetupMessage::BehindSteps(fade, questionFade)) / 255.0f);
 	CurrentDialog().Draw(painter, _open && !_question && !_covered);
 	if (_question)
 	{
 		// The question: an opaque box over the menu, fading in
-		painter.SetAlpha(fade * std::clamp(_question->fade.GetValue(), 0.0f, 1.0f));
+		painter.SetAlpha(static_cast<float>(SetupMessage::MessageSteps(questionFade)) / 255.0f);
 		painter.DrawBackground(GetQuestionRect(), glm::vec3(1.0f), true, DialogPainter::All);
 		_question->answers->Draw(painter, _open);
 	}

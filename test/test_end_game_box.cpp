@@ -18,6 +18,7 @@
 #include "Gui/Controls.h"
 #include "Gui/EndGameBox.h"
 #include "Gui/EndGameBoxRules.h"
+#include "Gui/SetupMessage.h"
 
 using namespace openblack;
 using namespace openblack::end_game_box;
@@ -229,4 +230,16 @@ TEST(EndGameBox, TheBoxOpacityIsCutOffToAWholeStep)
 	EXPECT_EQ(BoxOpacity(0.003f), 0);
 	EXPECT_EQ(BoxOpacity(1.5f), 255);
 	EXPECT_EQ(BoxOpacity(-0.5f), 0);
+}
+
+TEST(SetupMessageOpacity, ABoxBehindAMessageDimsByThreeQuartersOfTheMessageFade)
+{
+	using openblack::gui::SetupMessage;
+	EXPECT_EQ(SetupMessage::BehindSteps(1.0f, 0.0f), 255);
+	EXPECT_EQ(SetupMessage::BehindSteps(1.0f, 1.0f), 63);
+	EXPECT_EQ(SetupMessage::BehindSteps(1.0f, 0.5f), 159);
+	EXPECT_EQ(SetupMessage::BehindSteps(0.5f, 0.0f), 127);
+	EXPECT_EQ(SetupMessage::BehindSteps(0.0f, 1.0f), 0);
+	EXPECT_EQ(SetupMessage::MessageSteps(1.0f), 255);
+	EXPECT_EQ(SetupMessage::MessageSteps(0.5f), 127);
 }
