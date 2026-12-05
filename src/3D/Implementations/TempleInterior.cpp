@@ -1215,7 +1215,7 @@ void TempleInterior::FadeIntoRoom()
 	}
 }
 
-void TempleInterior::UpdateCaveTrophies(float gameSeconds)
+void TempleInterior::UpdateCaveTrophies(float realSeconds)
 {
 	using namespace CreatureCaveTrophies;
 	_caveTrophies.clear();
@@ -1326,7 +1326,7 @@ void TempleInterior::UpdateCaveTrophies(float gameSeconds)
 			receiveType = spell != nullptr ? static_cast<int>(spell->creatureReceiveSpellType) : 0;
 		}
 		const auto turn = magic::visuals::TurnSeed(
-		    {.spin = seed.spin, .phialFrame = seed.phialFrame, .phialPhase = seed.phialPhase}, receiveType, gameSeconds);
+		    {.spin = seed.spin, .phialFrame = seed.phialFrame, .phialPhase = seed.phialPhase}, receiveType, realSeconds);
 		seed.spin = turn.spin;
 		seed.phialFrame = turn.phialFrame;
 		seed.phialPhase = turn.phialPhase;
@@ -1824,16 +1824,16 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 		{
 			_roomsOpened = true;
 		}
-		const float milliseconds = std::chrono::duration_cast<std::chrono::duration<float, std::milli>>(dt).count();
 		// The effects of the seeds step at the pace of the screen's refresh: in the creature's room by the real time, over
-		// the map by the game's time. The seeds themselves turn by the game's time in both.
+		// the map by the game's time. The seeds themselves turn by the same time as their effects.
 		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
 		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(dt);
 		const auto gameTime =
 		    Locator::time::has_value() ? Locator::time::value().GetFrameGameTime() : std::chrono::milliseconds {0};
 		_caveEffectStep = particles::drawn_steps::StepSeconds(_caveEffectPace, realTime, realTime, true);
 		_mapEffectStep = particles::drawn_steps::StepSeconds(_mapEffectPace, realTime, gameTime, true);
-		_waterfallSlide += milliseconds * k_WaterfallSlidePerMillisecond;
+		// The creature's room moves its waterfall on by the whole milliseconds of the frame's real time
+		_waterfallSlide += static_cast<float>(realTime.count()) * k_WaterfallSlidePerMillisecond;
 		_waterfallSlide -= std::floor(_waterfallSlide);
 
 		// While the player is in it, the creature's room plays the sounds of its water and fire every frame, which
@@ -1854,11 +1854,12 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 			}
 		}
 
-		UpdateOptionsAndFutureRooms(milliseconds);
+		// The words of the room of the future fade in by the whole milliseconds of the frame's real time
+		UpdateOptionsAndFutureRooms(static_cast<float>(realTime.count()));
 
 		// The glow of the control under the cursor runs out each frame, and drawing the room sets it off
 		// again as the cursor moves onto another submesh, while no press is held
-		_hoverGlow = std::max(0.0f, _hoverGlow - std::floor(milliseconds));
+		_hoverGlow = std::max(0.0f, _hoverGlow - static_cast<float>(realTime.count()));
 		if (_roomPress.FollowsHover() && !IsControlHeld())
 		{
 			const auto hit = GetCursorHit();
@@ -1931,11 +1932,11 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 		                         static_cast<uint32_t>(machine_clock::Ticks()));
 		// The room the player is in sets how thick the fog is, and the light its colour
 		_fog = TempleFog::In(_currentRoom == TempleRoom::CreatureCave, _light);
-		// The creature's room chooses the belts and medals every frame. Its seeds turn and pulse by the game's time of the
-		// frame, which stops while the player is in the temple.
+		// The creature's room chooses the belts and medals every frame. Its seeds turn and pulse by the real time of the
+		// frame, so they move also while the game is stopped in the temple.
 		if (IsRoomDrawn(TempleRoom::CreatureCave))
 		{
-			UpdateCaveTrophies(static_cast<float>(gameTime.count()) * 0.001f);
+			UpdateCaveTrophies(frame_pace::Seconds(realTime));
 		}
 		else
 		{
@@ -1955,11 +1956,13 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 			}
 		}
 
-		// The player's worshippers walk on about the floors, and those the camera sees are posed
+		// The player's worshippers walk on about the floors by the whole milliseconds of the frame's real time, and those
+		// the camera sees are posed
 		if (_people != nullptr)
 		{
 			const auto& camera = Locator::camera::value();
-			_people->Update(milliseconds, GetPlacement(), camera.GetViewProjectionMatrix(), camera.GetNearClip());
+			_people->Update(static_cast<float>(realTime.count()), GetPlacement(), camera.GetViewProjectionMatrix(),
+			                camera.GetNearClip());
 			// They move every frame, so the draw lists are made again
 			if (_people->GetCount() > 0)
 			{
@@ -1967,11 +1970,12 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 			}
 		}
 
-		// The creature's room moves its effects on while the room is drawn
+		// The creature's room moves its effects on by the whole milliseconds of the frame's real time while the room is
+		// drawn
 		if (_creatureCaveEffects != nullptr && IsRoomDrawn(TempleRoom::CreatureCave))
 		{
 			const auto tickCount = machine_clock::Ticks();
-			_creatureCaveEffects->Update(static_cast<uint32_t>(milliseconds), tickCount);
+			_creatureCaveEffects->Update(static_cast<uint32_t>(realTime.count()), tickCount);
 		}
 	}
 

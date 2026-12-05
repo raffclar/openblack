@@ -874,11 +874,15 @@ void Game::UpdateInterfaceFrame(std::chrono::microseconds deltaTime)
 			roundTrip = session != nullptr ? session->RoundTrip() : std::nullopt;
 		}
 		Locator::gameInterface::value().SetPingLine(gui::ping_display::Text(roundTrip));
-		Locator::gameInterface::value().Update(std::chrono::duration_cast<std::chrono::duration<float>>(deltaTime).count());
+		// The boxes, the tooltips and the creature of the main menu move by the whole milliseconds of the frame's real
+		// time, also while the game is paused
+		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
+		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(deltaTime);
+		Locator::gameInterface::value().Update(frame_pace::Seconds(realTime));
 		HandleInterfaceAction();
 		FollowPlaygroundTrip();
 		FollowNewGameQuestion();
-		UpdateTattooMenu(std::chrono::duration<float, std::milli>(deltaTime).count());
+		UpdateTattooMenu(static_cast<float>(realTime.count()));
 #if defined(__EMSCRIPTEN__)
 		if (web::TakeJoinOnlineRequest())
 		{

@@ -118,7 +118,10 @@ void Game::UpdateCameraControllers(std::chrono::microseconds deltaTime)
 	if (Locator::creatureCaveSystem::has_value())
 	{
 		auto creatureCave = profiler.BeginScoped(Profiler::Stage::CreatureCaveUpdate);
-		Locator::creatureCaveSystem::value().Update(std::chrono::duration<float, std::milli>(deltaTime));
+		// The creature in its room moves by the whole milliseconds of the frame's real time
+		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
+		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(deltaTime);
+		Locator::creatureCaveSystem::value().Update(std::chrono::duration<float, std::milli>(realTime));
 	}
 	if (Locator::tattooEditorSystem::has_value())
 	{
