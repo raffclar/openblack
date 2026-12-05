@@ -867,6 +867,78 @@ TEST_F(CreatureFightSystemTest, AWinByLifeOfThePlayersCreatureEndsTheViewThreeSe
 	EXPECT_FALSE(_fights.IsCameraOnFight());
 }
 
+TEST_F(CreatureFightSystemTest, AKnockOutReleasesTheArenaThatTheWinnerMadeInTheSameTurn)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto arena = registry.Get<const CreatureFighting>(_first).arenaEntity;
+	registry.Assign<CreatureArena>(
+	    arena, CreatureArena {.radius = 40.0f, .temporary = true, .fightOn = true, .first = _first, .second = _second});
+	_fights.KnockOut(_second);
+	// The winner finishes its move and stays in its fight, but the arena made for the fight goes at once
+	ASSERT_EQ(registry.Get<const CreatureFighting>(_first).stage, CreatureFighting::Stage::Celebrate);
+	EXPECT_FALSE(registry.Valid(arena));
+	EXPECT_TRUE(registry.Get<const CreatureFighting>(_first).arenaEntity == entt::null);
+	EXPECT_FALSE(registry.AllOf<CreatureFighting>(_second));
+}
+
+TEST_F(CreatureFightSystemTest, AKnockOutEndsTheFightInALastingArenaThatTheWinnerTook)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto arena = registry.Get<const CreatureFighting>(_first).arenaEntity;
+	registry.Assign<CreatureArena>(arena, CreatureArena {.radius = 40.0f, .fightOn = true, .first = _first, .second = _second});
+	_fights.KnockOut(_second);
+	ASSERT_EQ(registry.Get<const CreatureFighting>(_first).stage, CreatureFighting::Stage::Celebrate);
+	// The arena of the land stays, free for the next fight
+	ASSERT_TRUE(registry.Valid(arena));
+	const auto& taken = registry.Get<const CreatureArena>(arena);
+	EXPECT_FALSE(taken.fightOn);
+	EXPECT_TRUE(taken.first == entt::null);
+	EXPECT_TRUE(taken.second == entt::null);
+	// The end of the fight of the winner later does not change the arena again
+	registry.Get<CreatureArena>(arena).fightOn = true;
+	fight::Enter(registry.Get<CreatureFighting>(_first).fighter, fight::State::Idle);
+	_fights.FightTurn(_first);
+	EXPECT_FALSE(registry.AllOf<CreatureFighting>(_first));
+	EXPECT_TRUE(registry.Get<const CreatureArena>(arena).fightOn);
+}
+
+TEST_F(CreatureFightSystemTest, AFightCalledOffByTheOtherCreatureReleasesTheArenaWhileBothFinishTheirMoves)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto arena = registry.Get<const CreatureFighting>(_first).arenaEntity;
+	registry.Assign<CreatureArena>(
+	    arena, CreatureArena {.radius = 40.0f, .temporary = true, .fightOn = true, .first = _first, .second = _second});
+	for (const auto self : {_first, _second})
+	{
+		fight::Enter(registry.Get<CreatureFighting>(self).fighter, fight::State::Stance);
+	}
+	_fights.CallOff(_second);
+	// The plan of the first creature fails with the stop, so its arena goes at once
+	for (const auto self : {_first, _second})
+	{
+		ASSERT_EQ(registry.Get<const CreatureFighting>(self).stage, CreatureFighting::Stage::Respond);
+		EXPECT_TRUE(registry.Get<const CreatureFighting>(self).arenaEntity == entt::null);
+	}
+	EXPECT_FALSE(registry.Valid(arena));
+}
+
+TEST_F(CreatureFightSystemTest, AWinByTheLackOfLifeKeepsTheArenaUntilTheWinnersFightEnds)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto arena = registry.Get<const CreatureFighting>(_first).arenaEntity;
+	registry.Assign<CreatureArena>(
+	    arena, CreatureArena {.radius = 40.0f, .temporary = true, .fightOn = true, .first = _first, .second = _second});
+	fight::Enter(registry.Get<CreatureFighting>(_first).fighter, fight::State::Finish);
+	fight::Enter(registry.Get<CreatureFighting>(_second).fighter, fight::State::Stance);
+	registry.Assign<CreatureNeeds>(_first).needs.life = 1.0f;
+	registry.Assign<CreatureNeeds>(_second).needs.life = 0.0f;
+	_fights.FightTurn(_first);
+	// The win does not stop the winner: the arena stays
+	ASSERT_EQ(registry.Get<const CreatureFighting>(_first).stage, CreatureFighting::Stage::Respond);
+	EXPECT_TRUE(registry.Valid(arena));
+	EXPECT_EQ(registry.Get<const CreatureFighting>(_first).arenaEntity, arena);
+}
+
 TEST_F(CreatureFightSystemTest, AScriptHandsAFighterToTheComputerOrToNobody)
 {
 	auto& registry = Locator::entitiesRegistry::value();
