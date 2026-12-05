@@ -373,7 +373,7 @@ float computer_world::ChargeLevel(RuleContext& context, MagicType type, entt::en
 	{
 		return 0.0f;
 	}
-	++context.state.mind.castRequested.at(static_cast<size_t>(type));
+	context.AddCastRequest(static_cast<size_t>(type));
 	const float level = computer_mind_rules::ChargeShare(FactsOf(found));
 	if (level < 1.0f)
 	{

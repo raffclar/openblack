@@ -114,6 +114,18 @@ struct RuleContext
 	/// about the towns since the world last changed.
 	std::optional<std::unordered_map<PlayerNames, std::vector<entt::entity>>> towns {};
 
+	/// Add one to the requests of the god for a cast of the magic type. The worth of a town counts only the types that
+	/// have a request. Thus the first request of a type makes the god forget the towns that it wants.
+	void AddCastRequest(size_t type)
+	{
+		auto& count = state.mind.castRequested.at(type);
+		if (count == 0)
+		{
+			wantedTowns.clear();
+		}
+		++count;
+	}
+
 	/// Forget what the searches found, because the world can change after this
 	void ForgetSearches()
 	{

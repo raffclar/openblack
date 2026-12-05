@@ -143,4 +143,20 @@ TEST_F(ComputerMindHandTake, TheContextForgetsItsKeptAnswersWhenTheWorldCanChang
 	EXPECT_FALSE(context.largestThreat.has_value());
 }
 
+TEST_F(ComputerMindHandTake, TheFirstCastRequestOfATypeForgetsTheWantedTowns)
+{
+	auto context = Context();
+	const auto food = static_cast<size_t>(MagicType::Food);
+	context.wantedTowns.push_back({.owner = PlayerNames::PLAYER_ONE, .worth = 0.5f, .town = Things().Create()});
+	context.AddCastRequest(food);
+	EXPECT_EQ(_state.mind.castRequested.at(food), 1U);
+	EXPECT_TRUE(context.wantedTowns.empty());
+
+	// A later request of the same type does not change the worth of a town
+	context.wantedTowns.push_back({.owner = PlayerNames::PLAYER_ONE, .worth = 0.5f, .town = Things().Create()});
+	context.AddCastRequest(food);
+	EXPECT_EQ(_state.mind.castRequested.at(food), 2U);
+	EXPECT_EQ(context.wantedTowns.size(), 1U);
+}
+
 } // namespace
