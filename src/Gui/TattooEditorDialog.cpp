@@ -136,7 +136,7 @@ TattooEditorDialog::TattooEditorDialog(const TextDatabase& texts, const GameFont
 		}
 		if (_editor != nullptr)
 		{
-			_editor->Steer(*_grab, point, _frameMilliseconds);
+			_editor->Steer(*_grab, point, _frameSeconds);
 		}
 	});
 }
@@ -300,7 +300,7 @@ void TattooEditorDialog::Update(float deltaSeconds, ecs::systems::TattooEditorSy
 		return;
 	}
 	_editor = &editor;
-	_frameMilliseconds = deltaSeconds * 1000.0f;
+	_frameSeconds = deltaSeconds;
 	_dialog.Update(deltaSeconds);
 
 	const auto site = editor.GetHoveredSite();

@@ -43,8 +43,8 @@ struct Pace
 /// steps while the game is paused too, such as the splashes that the rain makes.
 [[nodiscard]] bool Due(Pace& pace, std::chrono::milliseconds frameRealTime);
 
-/// The game time of a frame or a step in seconds, as the game gets it: the whole milliseconds times a thousandth. The game
-/// does not divide by a thousand, and that division gives a different result for about half of the values.
+/// The time of a frame or a step in seconds, as the game gets it: the whole milliseconds times a thousandth. The game does
+/// not divide by a thousand, and that division gives a different result for about half of the values.
 [[nodiscard]] constexpr float Seconds(std::chrono::duration<float, std::milli> gameTime)
 {
 	constexpr float k_SecondsPerMillisecond = 0.001f;

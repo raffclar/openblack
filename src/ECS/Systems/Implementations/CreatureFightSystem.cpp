@@ -1750,7 +1750,7 @@ void CreatureFightSystem::DuelTurn(entt::entity entity)
 
 void CreatureFightSystem::Update(std::chrono::duration<float, std::milli> gameTime)
 {
-	UpdateView(gameTime.count() / 1000.0f);
+	UpdateView(static_cast<int32_t>(gameTime.count()));
 	NoteActions();
 }
 

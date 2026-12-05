@@ -230,7 +230,7 @@ void MiracleFxSystem::UpdateDrawnGlobes(ObjectDrawListSystemInterface& drawList,
 	const auto bubble = OneOffSpellSeed::k_MeshId.value();
 	const bool haveBubble = meshes.Contains(bubble);
 	const auto eye = Locator::camera::has_value() ? Locator::camera::value().GetOrigin() : glm::vec3(0.0f);
-	const float seconds = std::chrono::duration<float>(std::chrono::duration<float, std::milli>(frameGameTime)).count();
+	const auto milliseconds = static_cast<float>(frameGameTime.count());
 	const bool fullFrame = drawList.GetFrame().drawAll;
 	registry.Each<OneOffSpellSeed, const Transform>(
 	    [&](entt::entity entity, OneOffSpellSeed& globe, const Transform& transform) {
@@ -239,7 +239,7 @@ void MiracleFxSystem::UpdateDrawnGlobes(ObjectDrawListSystemInterface& drawList,
 		    {
 			    return;
 		    }
-		    globe.glintFrame = visuals::StepGlint(globe.glintFrame, seconds);
+		    globe.glintFrame = visuals::StepGlint(globe.glintFrame, milliseconds);
 		    // The draw of a globe tests its sphere, pulled towards the camera by its radius, and no fade
 		    if (fullFrame && drawList.Listed(entity))
 		    {

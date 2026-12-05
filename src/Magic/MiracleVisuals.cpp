@@ -118,9 +118,11 @@ void Tip(Rows& rows, float angle)
 }
 } // namespace
 
-float visuals::StepGlint(float frame, float seconds)
+float visuals::StepGlint(float frame, float milliseconds)
 {
-	return Wrap(frame + seconds * k_GlintFrameRate, static_cast<float>(k_GlintCells));
+	// The game multiplies the milliseconds by the rate first, then by a thousandth
+	constexpr float k_SecondsPerMillisecond = 0.001f;
+	return Wrap(frame + ((milliseconds * k_GlintFrameRate) * k_SecondsPerMillisecond), static_cast<float>(k_GlintCells));
 }
 
 glm::vec2 visuals::GlintUvOffset(float frame)

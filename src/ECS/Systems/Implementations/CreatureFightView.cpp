@@ -149,7 +149,7 @@ void CreatureFightSystem::DrawMarks(float realMs, const glm::vec3& eye)
 	}
 }
 
-void CreatureFightSystem::UpdateView(float seconds)
+void CreatureFightSystem::UpdateView(int32_t gameMilliseconds)
 {
 	// Only this update uses the double click and the look kept before the camera moved
 	const auto flightPlace = std::exchange(_flightPlace, std::nullopt);
@@ -176,10 +176,10 @@ void CreatureFightSystem::UpdateView(float seconds)
 			return;
 		}
 		_lookMilliseconds = 0;
-		if (_view->lingerSeconds.has_value())
+		if (_view->lingerMilliseconds.has_value())
 		{
-			*_view->lingerSeconds -= seconds;
-			if (*_view->lingerSeconds < 0.0f)
+			*_view->lingerMilliseconds -= gameMilliseconds;
+			if (*_view->lingerMilliseconds < 0)
 			{
 				EndView("fight_over");
 			}
@@ -203,7 +203,7 @@ void CreatureFightSystem::UpdateView(float seconds)
 		}
 		// When the fight is over, the view stays for three seconds and then ends. A script that forbids the exit does
 		// not stop this end.
-		_view->lingerSeconds = fight_view::k_EndSoonSeconds;
+		_view->lingerMilliseconds = fight_view::k_EndSoonMilliseconds;
 		return;
 	}
 	if (!_cameraWatches)
@@ -320,7 +320,7 @@ void CreatureFightSystem::TryStartView(entt::entity first, entt::entity second, 
 	const auto modelSeconds = camera.GetModelSeconds();
 	view->SetPlayerModel(camera.SetModel(std::move(model)));
 	camera.SetModelSeconds(modelSeconds);
-	_view = Watched {.first = first, .second = second, .lingerSeconds = std::nullopt};
+	_view = Watched {.first = first, .second = second, .lingerMilliseconds = std::nullopt};
 	_lookMilliseconds = 0;
 }
 
@@ -393,7 +393,7 @@ void CreatureFightSystem::ComeOutOfTemple(bool placePicked)
 	}
 	// The view stays only when no place was picked on the map, and the fight continues in its arena
 	const auto& registry = Locator::entitiesRegistry::value();
-	if (!placePicked && !_view->lingerSeconds.has_value() && ArenaOn(registry, _view->first) &&
+	if (!placePicked && !_view->lingerMilliseconds.has_value() && ArenaOn(registry, _view->first) &&
 	    ArenaOn(registry, _view->second))
 	{
 		model->StartAgain();
@@ -452,7 +452,7 @@ void CreatureFightSystem::FlewTo(const glm::vec3& place)
 bool CreatureFightSystem::IsCameraOnFightInArena() const
 {
 	const auto& registry = Locator::entitiesRegistry::value();
-	return _view.has_value() && !_view->lingerSeconds.has_value() && registry.Valid(_view->first) &&
+	return _view.has_value() && !_view->lingerMilliseconds.has_value() && registry.Valid(_view->first) &&
 	       registry.Valid(_view->second);
 }
 

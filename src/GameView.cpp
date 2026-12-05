@@ -35,6 +35,7 @@
 #include "Camera/NearClipping.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Camera/WorldCamera.h"
+#include "Common/FramePace.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/CarriedByTornado.h"
 #include "ECS/Components/Creature.h"
@@ -117,11 +118,17 @@ void Game::UpdateCameraControllers(std::chrono::microseconds deltaTime)
 	if (Locator::creatureCaveSystem::has_value())
 	{
 		auto creatureCave = profiler.BeginScoped(Profiler::Stage::CreatureCaveUpdate);
-		Locator::creatureCaveSystem::value().Update(std::chrono::duration<float, std::milli>(deltaTime));
+		// The creature in its room moves by the whole milliseconds of the frame's real time
+		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
+		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(deltaTime);
+		Locator::creatureCaveSystem::value().Update(std::chrono::duration<float, std::milli>(realTime));
 	}
 	if (Locator::tattooEditorSystem::has_value())
 	{
-		Locator::tattooEditorSystem::value().Update(std::chrono::duration<float, std::milli>(deltaTime).count());
+		// The view of the tattoo editor turns by the whole milliseconds of the frame's real time
+		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
+		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(deltaTime);
+		Locator::tattooEditorSystem::value().Update(static_cast<float>(realTime.count()));
 	}
 }
 
@@ -179,7 +186,7 @@ void Game::UpdateCamera()
 	// The lens glides on the game's time, and holds while the player is in the temple, whose own lens it has
 	if (!(Locator::temple::has_value() && Locator::temple::value().Active()))
 	{
-		camera.UpdateLens(std::chrono::duration<float>(Locator::time::value().GetFrameGameTime()).count());
+		camera.UpdateLens(frame_pace::Seconds(Locator::time::value().GetFrameGameTime()));
 	}
 	if (demoCamera.has_value())
 	{

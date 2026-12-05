@@ -152,9 +152,11 @@ TEST(TattooEditor, ThePlaceUnderThePointerIsTheNearestFacingOne)
 TEST(TattooEditor, SteeringSpeedsTheViewUpByHowFarThePointerIs)
 {
 	Orbit orbit;
-	Steer(orbit, {100, 100}, {90, 120}, 10.0f);
-	EXPECT_FLOAT_EQ(orbit.turnSpeed, 10.0f * 10.0f * 0.001f * 0.2f);
-	EXPECT_FLOAT_EQ(orbit.tipSpeed, 20.0f * 10.0f * 0.001f * 0.1f);
+	// The frame of 10 milliseconds comes as the game gets it: the milliseconds times a thousandth
+	const float seconds = 10.0f * 0.001f;
+	Steer(orbit, {100, 100}, {90, 120}, seconds);
+	EXPECT_EQ(orbit.turnSpeed, 10.0f * seconds * 0.2f);
+	EXPECT_EQ(orbit.tipSpeed, 20.0f * seconds * 0.1f);
 }
 
 TEST(TattooEditor, TheViewTurnsRoundItsFocusAndSlowsDown)

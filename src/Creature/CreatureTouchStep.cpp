@@ -14,6 +14,8 @@
 #include <glm/common.hpp>
 #include <glm/gtx/vec_swizzle.hpp>
 
+#include "Common/FramePace.h"
+
 using namespace openblack;
 namespace feedback = openblack::creature_feedback;
 
@@ -29,7 +31,7 @@ bool creature_hand::WeighTouchStep(ecs::components::HandOnCreature& contact, con
 	// How fast the hand moves across the land, up and down not counting: between the lines through the cursor now and
 	// at the last step, both at the hand's distance
 	// The game multiplies each part by one over the seconds before it finds the length
-	const float perSecond = 1.0f / (input.stepMs / 1000.0f);
+	const float perSecond = 1.0f / frame_pace::Seconds(std::chrono::duration<float, std::milli>(input.stepMs));
 	const auto moved = (glm::xz(input.here) - glm::xz(input.before)) * perSecond;
 	contact.speed = std::sqrt((moved.x * moved.x) + (moved.y * moved.y));
 	const bool cursorMoved = input.cursor.x != contact.lastCursor.x;
