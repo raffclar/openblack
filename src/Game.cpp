@@ -1573,6 +1573,14 @@ bool Game::RunFrame() noexcept
 		Locator::loadingScreenSystem::value().FinishStartupTimer("first frame");
 
 		const auto workEnd = std::chrono::steady_clock::now();
+#if !defined(__EMSCRIPTEN__)
+		// While the game stops for a minimised window, the loop waits a short time, so that it does not use all of the
+		// processor
+		if (game_frame::StopsGame(FrameGraphicsWindow()))
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+#endif
 		// A simulation run at the normal speed waits until the frame took its fixed game time in real time too
 		auto& simulation = Locator::simulation::value();
 		if (const auto wait = sim_run::PaceWait(

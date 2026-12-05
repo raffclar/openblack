@@ -384,6 +384,9 @@ public:
 	void StartFrame(FrameState& frame);
 	/// The keys, the mouse buttons and the pointer of the frame
 	void UpdateInput();
+	/// While the game stops for a minimised window, it reads only the events of the window and the request to close. The
+	/// other events go away, because a minimised window gets no input.
+	void ReadWindowEvents();
 	/// The debug windows. It returns false when the game must stop.
 	bool UpdateDebugGui();
 	/// The editor's camera, the creature's camera and the creature's cave
