@@ -1032,6 +1032,22 @@ void AddSingingStones(std::vector<Scenario>& all)
 	                  .script = "TwinkleSequence",
 	                  .scriptGlobals = {{"SSDoneBats", {.number = 0.0f}}}}},
 	});
+
+	// The third tune of the second land's singing stones, White Christmas, as the stones start it when the player taps
+	// the tune. The script makes its snow storm at a fixed place of the second land.
+	all.push_back({
+	    .id = "story.singing_stones_white_christmas",
+	    .name = "The singing stones play White Christmas",
+	    .facet = Facet::Story,
+	    .description = "Two seconds in, the game's WhiteChristmasSequence script runs, as a tap of the tune on the second "
+	                   "land's stones starts it. It is a cut scene with its own music and camera.",
+	    .expected = "The Christmas music starts. A storm with a radius of 200 comes over the ring, with full snow and no "
+	                "rain. The flakes tumble down round the ring, and the snow starts to lie on the land. After the cut "
+	                "scene, the snow continues to fall.",
+	    .environment = {.dispenserGrid = false, .landNumber = 2},
+	    .framing = {.shot = Shot::Placed, .eye = {k_Ring.x, 14.0f, k_Ring.y - 40.0f}, .look = {k_Ring.x, 0.0f, k_Ring.y}},
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 2.0f, .script = "WhiteChristmasSequence"}},
+	});
 }
 
 /// The beach temple puzzle of the second land, as its script makes it: turned a half turn, at its normal size
