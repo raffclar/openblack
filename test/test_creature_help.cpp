@@ -300,6 +300,26 @@ TEST(CreatureHelp, TheHandsHoldShowsTheCreditedDesireElseThePlans)
 	EXPECT_FALSE(DesireShownOnHold(std::nullopt, std::nullopt).has_value());
 }
 
+TEST(CreatureHelp, TellingWhatItWantsMarksTheMind)
+{
+	// What it wants: the newest action is seen, and it shows its desire, but not in a network game
+	EXPECT_TRUE(MarksOfTelling(Kind::CurrentDesire, false).newestSeen);
+	EXPECT_TRUE(MarksOfTelling(Kind::CurrentDesire, false).showsDesire);
+	EXPECT_TRUE(MarksOfTelling(Kind::CurrentDesire, true).newestSeen);
+	EXPECT_FALSE(MarksOfTelling(Kind::CurrentDesire, true).showsDesire);
+	// The message about something off the screen is told in the same way
+	EXPECT_TRUE(MarksOfTelling(Kind::SomethingInterestingOffScreen, false).newestSeen);
+	EXPECT_TRUE(MarksOfTelling(Kind::SomethingInterestingOffScreen, false).showsDesire);
+	// Why it acts: it shows its desire, but the newest action is not marked
+	EXPECT_FALSE(MarksOfTelling(Kind::CurrentSource, false).newestSeen);
+	EXPECT_TRUE(MarksOfTelling(Kind::CurrentSource, false).showsDesire);
+	EXPECT_FALSE(MarksOfTelling(Kind::CurrentSource, true).showsDesire);
+	// The other messages do not mark the mind
+	EXPECT_FALSE(MarksOfTelling(Kind::Tutorial, false).newestSeen);
+	EXPECT_FALSE(MarksOfTelling(Kind::Tutorial, false).showsDesire);
+	EXPECT_FALSE(MarksOfTelling(Kind::PhysicalProblem, false).showsDesire);
+}
+
 TEST(CreatureHelp, FeedbackTooYoungToLearnFrom)
 {
 	EXPECT_EQ(TooYoungToLearn(0.5f).kind, Kind::MiscellaneousStacked);

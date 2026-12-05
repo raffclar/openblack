@@ -301,6 +301,17 @@ void CreatureHelpSystem::Tell(entt::entity creature, const help::Message& messag
 			Say(info.telling == help::Telling::PointAtCreature ? "HelpForCreaturePointAtCreature" : "HelpForCreatureJustText",
 			    *text);
 		}
+		// The help about what the creature wants or why it acts also marks its mind
+		const auto marks =
+		    help::MarksOfTelling(message.kind, Locator::time::has_value() && Locator::time::value().IsNetworkGame());
+		if (auto* mind = registry.TryGet<CreatureMindState>(creature); mind != nullptr)
+		{
+			if (marks.newestSeen && mind->learnt.has_value() && !mind->learnt->contexts.empty())
+			{
+				mind->learnt->contexts.back().seen = true;
+			}
+			mind->showingDesire = mind->showingDesire || marks.showsDesire;
+		}
 		break;
 	}
 	}

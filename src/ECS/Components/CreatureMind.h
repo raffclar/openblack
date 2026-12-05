@@ -132,6 +132,10 @@ struct CreatureMindState
 	bool mayAttackOwnPlayer {false};
 	/// The player's hand took hold of it: once it has turned to the player it shows what it wants, and the help says it
 	bool showDesireOnHold {false};
+	/// It showed its player the desire of its plan: in the hand, or when the help told what it wants or why it acts. Then
+	/// each step of its agenda counts as the main step. The mark goes when it stops what it does. The stop that a
+	/// stroke or a slap makes first keeps the mark.
+	bool showingDesire {false};
 	/// The hand held it since the last time a plan started again after a hold
 	bool heldSinceRestart {false};
 	/// The feedback of the last release of the hand, which reaches the mind after the turns that are left
