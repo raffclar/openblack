@@ -530,7 +530,7 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 	    .id = "combat.fight_view_after_knock_out",
 	    .name = "The camera in the three seconds after a fight",
 	    .facet = Facet::Combat,
-	    .description = "As Watching a fight. Fourteen seconds after the start, while the camera shows the duel, the blue "
+	    .description = "As Watching a fight. Nineteen seconds after the start, while the camera shows the duel, the blue "
 	                   "tiger is knocked out as a fight's loser is. Half a second later the left arrow key (Move Left) goes "
 	                   "down for two seconds.",
 	    .expected = "At the knock-out the fight panel goes and the view stops. It does not follow the tigers or turn "
@@ -539,10 +539,25 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
 	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
 	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
-	                 Fight(Kind::KnockOut, 1, 0, 12.8f),
+	                 Fight(Kind::KnockOut, 1, 0, 17.8f),
 	                 Command {
 	                     .kind = Kind::PlainKeyDown, .delaySeconds = 0.5f, .value = static_cast<size_t>(SDL_SCANCODE_LEFT)},
 	                 Command {.kind = Kind::PlainKeyUp, .delaySeconds = 2.0f, .value = static_cast<size_t>(SDL_SCANCODE_LEFT)}},
+	});
+
+	all.push_back({
+	    .id = "combat.arena_goes_at_knock_out",
+	    .name = "The arena goes at the knock-out",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight: the player's red tiger starts the fight, so it makes the arena. Nineteen "
+	                   "seconds after the start, while the tigers duel, the blue tiger is knocked out as a fight's loser "
+	                   "is. The red tiger wins.",
+	    .expected = "At the knock-out the ring of light of the arena goes at once. The red tiger then finishes its move "
+	                "and shows off at the blue tiger, with no ring round them.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 Fight(Kind::KnockOut, 1, 0, 17.8f)},
 	});
 
 	const auto enterTemple = [](float delaySeconds) {
