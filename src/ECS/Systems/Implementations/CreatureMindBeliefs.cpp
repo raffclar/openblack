@@ -260,13 +260,13 @@ bool IsTownCentre(const Abode& abode)
 }
 
 /// The temple nearest a point, of every player's in turn and then the neutral one's; the first of equals
-entt::entity NearestTemple(const ecs::Registry& registry, glm::vec2 point)
+entt::entity NearestTemple(const ecs::Registry& registry, const map_coords::MapCoords& from)
 {
 	if (!Locator::worshipSiteSystem::has_value())
 	{
 		return entt::null;
 	}
-	const auto from = map_coords::FromMetres(point);
+	const glm::vec2 point {map_coords::ToMetres(from.x), map_coords::ToMetres(from.z)};
 	entt::entity nearest = entt::null;
 	auto within = std::numeric_limits<float>::max();
 	const auto players = ecs::game_players::All();
@@ -787,10 +787,9 @@ void CreatureMindSystem::ForgetGoneThings(entt::entity creature, components::Cre
 	}
 }
 
-void CreatureMindSystem::LookFarAbout(entt::entity creature, CreatureMindState& mind, const Transform& transform)
+void CreatureMindSystem::LookFarAbout(entt::entity creature, CreatureMindState& mind, const map_coords::MapCoords& from)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
-	const auto from = map_coords::FromMetres(glm::xz(transform.position));
 	// The nearest town but the one it came across last, and that town's storage pit. The towns come in the order of each
 	// player's list in turn and the neutral list last, so the first of towns equally near counts.
 	auto& towns = _farTowns;
@@ -813,7 +812,7 @@ void CreatureMindSystem::LookFarAbout(entt::entity creature, CreatureMindState& 
 		}
 	}
 	// The nearest temple, if it is another than the last that it came across
-	const auto temple = NearestTemple(registry, glm::xz(transform.position));
+	const auto temple = NearestTemple(registry, from);
 	if (temple != entt::null && temple != mind.nearestTemple)
 	{
 		mind.nearestTemple = temple;
@@ -858,14 +857,14 @@ std::optional<glm::vec2> WatchedPlace(const ecs::Registry& registry, const creat
 } // namespace
 
 void CreatureMindSystem::LookAtLand(entt::entity entity, const Creature& creature, CreatureMindState& mind,
-                                    const Transform& transform)
+                                    const map_coords::MapCoords& at)
 {
-	if (!map_coords::InBounds(transform.position))
+	if (!map_coords::InBounds(at))
 	{
 		return;
 	}
 	const auto& registry = Locator::entitiesRegistry::value();
-	const glm::vec2 from = glm::xz(transform.position);
+	const glm::vec2 from {map_coords::ToMetres(at.x), map_coords::ToMetres(at.z)};
 	const auto range = creature_look::LookRange(ShownSize(creature));
 	const auto weights = LookWeightsOf(mind);
 	// Each turn that it moves it finds on its map the nearest mountains, then the nearest water, and prefers the regions
@@ -884,6 +883,19 @@ void CreatureMindSystem::LookAtLand(entt::entity entity, const Creature& creatur
 		                            {.sight = sight, .place = *place, .distance = gutils::GetDistanceInMetres(*place, from)},
 		                            watchedDistance, range, weights, k_TurnsPerSecond);
 	}
+}
+
+void CreatureMindSystem::LookOnMapMove(entt::entity creature, const map_coords::MapCoords& from)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* body = registry.TryGet<const Creature>(creature);
+	auto* mind = registry.TryGet<CreatureMindState>(creature);
+	if (body == nullptr || mind == nullptr)
+	{
+		return;
+	}
+	LookAtLand(creature, *body, *mind, from);
+	LookFarAbout(creature, *mind, from);
 }
 
 void CreatureMindSystem::TellPlanThingsWhereNow(CreatureMindState& mind, const beliefs::PlanThings& things, bool bodyActs)

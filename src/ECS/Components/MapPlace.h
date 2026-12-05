@@ -30,6 +30,8 @@ struct MapPlace
 	/// The height above the land that a creature's turn took with the map position. Other map positions have no
 	/// altitude.
 	std::optional<float> altitude {};
+	/// The map position that a creature had before its turn took this one. The looks of that turn see the land from it.
+	map_coords::MapCoords before {};
 };
 
 } // namespace openblack::ecs::components

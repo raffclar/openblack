@@ -23,6 +23,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Creature/CreatureDecisionTree.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureFace.h"
@@ -517,6 +518,10 @@ public:
 	/// A script makes the creature stop what it does at once, as a failure. The action that its body plays ends at two
 	/// times the usual speed, and the creature stops where it is.
 	virtual void ForceFinish(entt::entity /*creature*/) {}
+	/// Something put the creature at a new map position at once: a teleport, a script or the return home after it was
+	/// knocked out. As the map position moves, the creature looks at the mountains and the water, and far about for the
+	/// towns and the temples. It sees them from `from`, the map position before the move.
+	virtual void LookOnMapMove(entt::entity /*creature*/, const map_coords::MapCoords& /*from*/) {}
 };
 
 } // namespace openblack::ecs::systems

@@ -139,6 +139,7 @@
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -564,10 +565,14 @@ void CreatureMindSystem::MindTurn(entt::entity entity)
 	// it then
 	if (!held)
 	{
-		// As it moves, the mountains and the water that it finds on its map can catch its eye. Then it notes the
-		// region of the land where it stands, for its map of the places it went to.
-		LookAtLand(entity, creature, mind, transform);
-		LookFarAbout(entity, mind, transform);
+		// As its turn moves its map position, the mountains and the water that it finds on its map can catch its eye,
+		// and it looks far about. It sees from the map position before the move. A body off the map does not look.
+		if (const auto from = ecs::thing_map_place::TurnLooksFrom(registry, entity); from.has_value())
+		{
+			LookAtLand(entity, creature, mind, *from);
+			LookFarAbout(entity, mind, *from);
+		}
+		// Then it notes the region of the land where it stands, for its map of the places it went to
 		ecs::creature_exploration_land::Visit(entity, {transform.position.x, transform.position.z});
 		const bool lookedAt =
 		    view.has_value() && creature_attention::IsLookingAt(view->origin, view->focus, transform.position);

@@ -10,6 +10,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 
 #include <entt/entity/entity.hpp>
 #include <glm/vec2.hpp>
@@ -48,12 +49,19 @@ namespace openblack::ecs::thing_map_place
 }
 
 /// The turn of a creature takes its map position from where its body stands (see FromBody and TurnMovesPlace). The
-/// creature keeps this map position and its altitude until its next turn, also while its walk moves it (see
-/// FollowWalk). Gives true when the map position moved.
+/// creature keeps this map position and its altitude until its next turn, also while its walk or its side step moves it
+/// (see FollowWalk). The map position before the move stays in MapPlace::before for the looks of the turn (see
+/// TurnLooksFrom). Gives true when the map position moved.
 bool TakeFromBody(Registry& registry, entt::entity creature, bool carriedByCreature);
 
-/// A thing that its walk moved keeps the map position that it had. `from` is the x and z of its metres before the walk
-/// moved it. A thing that something else moved since it got its map position keeps nothing.
+/// The map position that the looks of the turn of a creature see the land from: the map position that the creature had
+/// before its turn moved it. The looks come with that move, so a creature that its turn did not move does not look: its
+/// body is off the map, another creature carries it, or a hand holds it.
+[[nodiscard]] std::optional<map_coords::MapCoords> TurnLooksFrom(const Registry& registry, entt::entity creature);
+
+/// A thing that only its body moved keeps the map position that it had: its walk, or the side step before a catch.
+/// `from` is the x and z of its metres before the body moved. A thing that something else moved since it got its map
+/// position keeps nothing.
 void FollowWalk(Registry& registry, entt::entity thing, glm::vec2 from);
 
 /// Gives a thing the exact map position that the game puts it at, where its metres are now. A walker's walk and an

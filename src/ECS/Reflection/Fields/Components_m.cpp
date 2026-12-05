@@ -105,7 +105,8 @@ void openblack::ecs::reflection::RegisterFields_Components_m(entt::meta_ctx& con
 	Reflect<components::MapPlace>(context)
 	    .Field<&components::MapPlace::place>("place")
 	    .Field<&components::MapPlace::placedAt>("placedAt")
-	    .Field<&components::MapPlace::altitude>("altitude");
+	    .Field<&components::MapPlace::altitude>("altitude")
+	    .Field<&components::MapPlace::before>("before");
 	Reflect<components::Mesh>(context)
 	    .Field<&components::Mesh::id>("id")
 	    .Field<&components::Mesh::submeshId>("submeshId")
