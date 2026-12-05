@@ -352,7 +352,8 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	                "Players two and three are computer gods with a lion and a horse at their temples, as on Three Gods. "
 	                "In the first turn, player one brings the ape Matey to its temple. The lion and the horse take a "
 	                "size like the size of the ape. In a network game for two humans, player one brings no creature, and "
-	                "player three also gets a computer god with a creature at its temple.",
+	                "player three also gets a computer god with a creature at its temple. The worship site of each "
+	                "temple is a building site at the start, as on Three Gods. The villagers of its town build it.",
 	    .environment = {.clockRuns = true},
 	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
 	    .commands = {{.kind = Kind::LoadGeneratedLand,
@@ -377,7 +378,8 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	                "them. Players two, three and four are computer gods with a horse, a tortoise and a zebra at their "
 	                "temples, as on Four Gods. In the first turn, player one brings the ape Matey to its temple. The "
 	                "three creatures take a size like the size of the ape. A path joins the town of each player to the "
-	                "nearest town or temple, and a path joins each temple to its town.",
+	                "nearest town or temple, and a path joins each temple to its town. The worship site of each temple "
+	                "is a building site at the start, as on Four Gods. The villagers of its town build it.",
 	    .environment = {.clockRuns = true},
 	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
 	    .commands = {{.kind = Kind::LoadGeneratedLand,

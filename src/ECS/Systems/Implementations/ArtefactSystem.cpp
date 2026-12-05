@@ -129,6 +129,9 @@ void ArtefactSystem::AddToTown(entt::entity object, entt::entity town, PlayerNam
 {
 	auto& registry = Entities();
 	auto* artefact = registry.TryGet<TownArtefact>(object);
+	// An artefact that is not among the artefacts of this town now becomes its newest, also when it was among the
+	// artefacts of another town
+	const bool joinsFront = artefact == nullptr || artefact_rules::JoinsFrontOfTown(artefact->inTown, artefact->town == town);
 	if (artefact == nullptr)
 	{
 		// A new artefact is worth what its kind impresses villagers
@@ -142,7 +145,7 @@ void ArtefactSystem::AddToTown(entt::entity object, entt::entity town, PlayerNam
 	{
 		artefact->town = town;
 	}
-	if (!artefact->inTown)
+	if (joinsFront)
 	{
 		artefact->inTown = true;
 		artefact->joined = ++_joined;

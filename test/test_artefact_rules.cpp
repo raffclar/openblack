@@ -52,6 +52,16 @@ TEST(ArtefactRules, AnArtefactImpressesOnlyATownItDidntLastBelongTo)
 	EXPECT_FALSE(WillImpress(1.0f, false));
 }
 
+TEST(ArtefactRules, AnArtefactOfAnotherTownGoesToTheFrontOfItsNewTown)
+{
+	// An artefact among no town's artefacts, or among another town's, becomes the newest of the town
+	EXPECT_TRUE(JoinsFrontOfTown(false, false));
+	EXPECT_TRUE(JoinsFrontOfTown(false, true));
+	EXPECT_TRUE(JoinsFrontOfTown(true, false));
+	// An artefact among this town's artefacts keeps its place
+	EXPECT_FALSE(JoinsFrontOfTown(true, true));
+}
+
 TEST(ArtefactRules, VillagersWantADanceLessTheFartherAndFullerItIs)
 {
 	// Not at all while it is dancing
