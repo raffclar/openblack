@@ -346,6 +346,14 @@ void GamePhysicsHooksWorld::SetDying(entt::entity animal)
 	}
 }
 
+void GamePhysicsHooksWorld::ExitFinalState(entt::entity animal)
+{
+	if (Locator::animalSystem::has_value())
+	{
+		Locator::animalSystem::value().ExitFinalState(animal);
+	}
+}
+
 bool GamePhysicsHooksWorld::HasMinds() const
 {
 	return Locator::creatureMindSystem::has_value();

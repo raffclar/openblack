@@ -101,6 +101,7 @@ public:
 	void SetDying(entt::entity entity) override;
 	void StartDyingWithoutDeath(entt::entity entity) override;
 	void IntoHand(entt::entity animal) override;
+	void ExitFinalState(entt::entity animal) override;
 	[[nodiscard]] entt::entity LeaderOf(entt::entity flock) const override;
 	[[nodiscard]] std::vector<entt::entity> MembersOf(entt::entity flock) const override;
 	[[nodiscard]] glm::vec2 GoalOf(entt::entity animal) const override;

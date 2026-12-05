@@ -60,6 +60,7 @@ public:
 	void AnswerDrop(entt::entity pile, PlayerNames giver) override;
 	void CountHelpEvent(uint32_t event) override;
 	void SetDying(entt::entity animal) override;
+	void ExitFinalState(entt::entity animal) override;
 	[[nodiscard]] bool HasMinds() const override;
 	[[nodiscard]] const creature_mind_tables::Tables* MindTables() const override;
 	void PlayerDid(size_t deed, glm::vec3 point, entt::entity object, PlayerNames player) override;

@@ -159,10 +159,24 @@ TEST(AnimalMove, BirdsClimbSlowlyAndKeepOffTheLand)
 
 TEST(AnimalMove, AHunterMakesForTheNearSideOfItsPrey)
 {
-	// Prey 1 m wide at the origin, a hunter 0.5 m wide 10 m along +x: it makes for 1.5 m along +x
-	const auto goal = WorkingPosition({0.0f, 0.0f}, 1.0f, {10.0f, 0.0f}, 0.5f);
-	EXPECT_NEAR(goal.x, 1.5f, 0.01f);
-	EXPECT_NEAR(goal.y, 0.0f, 0.01f);
+	// Prey 1 m wide 100 m along +x, a hunter 0.5 m wide 10 m beyond it: it makes for 1.5 m along +x from the prey
+	const glm::ivec2 prey {map_coords::ToFixed(100.0f), 0};
+	const auto goal = WorkingPosition(prey, 1.0f, {map_coords::ToFixed(110.0f), 0}, 0.5f);
+	EXPECT_EQ(goal, prey + glm::ivec2(gutils::GetPosFromAngle(0.0f, 1.5f).x, 0));
+	EXPECT_NEAR(map_coords::ToMetres(goal.x), 101.5f, 0.01f);
+}
+
+TEST(AnimalMove, AHunterMakesForAPlaceWholeMapUnitsFromThePrey)
+{
+	// The offset is whole map units, which the game adds to the map position of the prey. It does not go through metres,
+	// so the same offset applies far from the corner of the map
+	for (const auto& prey : {glm::ivec2 {12345, 67890}, glm::ivec2 {98765432, 321}})
+	{
+		const auto hunter = prey + glm::ivec2(3000, 4000);
+		const auto offset = gutils::GetPosFromAngle(gutils::Get3DAngleFromXZ(prey, hunter), 2.0f);
+		const auto goal = WorkingPosition(prey, 1.25f, hunter, 0.75f);
+		EXPECT_EQ(goal, prey + glm::ivec2(offset.x, offset.z));
+	}
 }
 
 TEST(AnimalMove, WhatItCanReachWithoutCircling)
