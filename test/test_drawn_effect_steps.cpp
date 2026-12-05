@@ -7,6 +7,9 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdint>
+
+#include <bit>
 #include <chrono>
 #include <vector>
 
@@ -153,4 +156,15 @@ TEST(DrawnEffectSteps, TheThingsOffTheDrawOrderAreLeftOut)
 	const auto order = particles::drawn_steps::DrawOrder(list, things, true, [](entt::entity thing) { return thing != k_D; });
 	EXPECT_EQ(particles::drawn_steps::LeftOut(things, order), (std::vector {k_B}));
 	EXPECT_TRUE(particles::drawn_steps::LeftOut(things, things).empty());
+}
+
+TEST(DrawnEffectSteps, TheGameTimeOfAFrameIsTheMillisecondsTimesAThousandth)
+{
+	using FloatMilliseconds = std::chrono::duration<float, std::milli>;
+	// The product rounds to other bits than the division for many frames, such as a frame of 10 ms at 100 frames a second
+	EXPECT_EQ(std::bit_cast<uint32_t>(particles::drawn_steps::FrameSeconds(FloatMilliseconds(10.0f))),
+	          std::bit_cast<uint32_t>(10.0f * 0.001f));
+	EXPECT_NE(std::bit_cast<uint32_t>(particles::drawn_steps::FrameSeconds(FloatMilliseconds(10.0f))),
+	          std::bit_cast<uint32_t>(10.0f / 1000.0f));
+	EXPECT_EQ(particles::drawn_steps::FrameSeconds(FloatMilliseconds(0.0f)), 0.0f);
 }

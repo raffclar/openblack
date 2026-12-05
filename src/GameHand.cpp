@@ -189,6 +189,7 @@
 #include "Online/NetworkLand.h"
 #include "Online/NetworkSession.h"
 #include "Online/OnlineMapLand.h"
+#include "Particles/DrawnEffectSteps.h"
 #include "Particles/LiquidParticles.h"
 #include "Profiler.h"
 #include "Resources/GameAssets.h"
@@ -1740,9 +1741,10 @@ void Game::BlendHeldSeed(const Camera& camera, const std::chrono::duration<float
 			Locator::pickingSystem::value().FindBehindHand(camera.GetOrigin(), middle);
 		}
 		_handHold.PlaceHandEffect(heldSeed, _handAnimation.get(), *handTransform, handSize);
-		// The trails' sheets of light and the chain behind the gesturing hand move on every frame
+		// The trails' sheets of light and the chain behind the gesturing hand move on every frame, by the game time of
+		// the frame in the form that the game uses
 		Locator::particleRuleSystem::value().UpdateFrame(
-		    std::chrono::duration<float>(gameTime).count(),
+		    particles::drawn_steps::FrameSeconds(gameTime),
 		    {.position = handTransform->position,
 		     .size = handSize,
 		     .cameraPosition = camera.GetOrigin(),
