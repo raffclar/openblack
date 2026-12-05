@@ -11,6 +11,7 @@
 
 #include <array>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -99,8 +100,11 @@ private:
 	static constexpr int k_GridSize = 128;
 	static constexpr float k_CellSize = 40.0f;
 
-	[[nodiscard]] entt::entity FindClimate(int32_t index) const;
+	/// The newest climate with the index, as the game finds it in its list
+	[[nodiscard]] entt::entity FindClimate(int32_t index);
 	entt::entity GetGlobalClimate();
+	/// The global climate for the land commands that change it with no test. Makes it when there is none.
+	entt::entity GlobalClimateForSetter(std::string_view command);
 	[[nodiscard]] uint32_t NextClimateSerial() const;
 	/// The climates with their serials, the newest first, as the game walks its list
 	const std::vector<std::pair<uint32_t, entt::entity>>& ClimatesNewestFirst();

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -70,6 +71,25 @@ template <typename T>
 void SortClimatesNewestFirst(std::vector<std::pair<uint32_t, T>>& climates)
 {
 	std::ranges::stable_sort(climates, std::greater {}, &std::pair<uint32_t, T>::first);
+}
+
+/// Whether a new climate removes the climate that has the same index. Only a new global climate removes the old one,
+/// with its storms. A new local climate does not remove an old local climate with the same index. The two climates
+/// then both take their turns.
+[[nodiscard]] constexpr bool NewClimateRemovesOld(int32_t index)
+{
+	return index == 0;
+}
+
+/// Finds the climate that has an index, in climates in the order of the list of the game, the newest first. The game
+/// takes the first climate with the index, thus the newest climate with the index.
+template <typename T, typename IndexOf>
+[[nodiscard]] std::optional<T> FindNewestWithIndex(std::span<const std::pair<uint32_t, T>> newestFirst, int32_t index,
+                                                   IndexOf&& indexOf)
+{
+	const auto found =
+	    std::ranges::find_if(newestFirst, [index, &indexOf](const auto& entry) { return indexOf(entry.second) == index; });
+	return found != newestFirst.end() ? std::optional<T> {found->second} : std::nullopt;
 }
 
 /// Walks the list of the storms of a climate in the order of the game, the newest first, and returns true when the

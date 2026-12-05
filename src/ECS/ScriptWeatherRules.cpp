@@ -121,6 +121,17 @@ void script_weather::SetInnerOuter(components::Storm& storm, float inner, float 
 	storm.outerRadius = outer;
 }
 
+void script_weather::SetMovement(components::Storm& storm, const glm::vec3& velocity)
+{
+	static constexpr float k_WindPerSpeed = 8.0f;
+	static constexpr int32_t k_MostWind = 127;
+	const auto wind = [](float speed) {
+		return static_cast<int8_t>(std::clamp(openblack::x87::ToInteger(speed * k_WindPerSpeed), -k_MostWind, k_MostWind));
+	};
+	storm.effect.windX = wind(velocity.x);
+	storm.effect.windZ = wind(velocity.z);
+}
+
 std::optional<float> script_weather::ClimateShare(const ClimateWind& climate, glm::vec2 point)
 {
 	// Within the square round its reach, then within its reach
