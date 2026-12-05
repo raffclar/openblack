@@ -163,6 +163,7 @@
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Help/Spirits.h"
@@ -1362,6 +1363,18 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 		}
 		const auto goal = MapPoint(_middle, check.point);
 		return static_cast<double>(glm::distance(glm::vec2(transform->position.x, transform->position.z), goal));
+	}
+	case checks::Quantity::CreatureMapPlaceLag:
+	{
+		const auto creature = CreatureAt(creatureIndex());
+		const auto* transform = creature.has_value() ? registry.TryGet<const Transform>(*creature) : nullptr;
+		if (transform == nullptr)
+		{
+			return std::nullopt;
+		}
+		const auto place = ecs::thing_map_place::Of(registry, *creature);
+		const glm::vec2 seen {map_coords::ToMetres(place.x), map_coords::ToMetres(place.z)};
+		return static_cast<double>(glm::distance(glm::vec2(transform->position.x, transform->position.z), seen));
 	}
 	case checks::Quantity::ObjectResource:
 	{

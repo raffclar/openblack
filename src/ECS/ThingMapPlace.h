@@ -12,6 +12,7 @@
 #include <functional>
 
 #include <entt/entity/entity.hpp>
+#include <glm/vec2.hpp>
 
 #include "3D/MapCoords.h"
 
@@ -31,9 +32,29 @@ namespace openblack::ecs::thing_map_place
 /// thing with no place is at the corner of the map.
 [[nodiscard]] map_coords::MapCoords Of(const Registry& registry, entt::entity thing);
 
-/// Where a thing is, as Of gives it, with the height of the thing above the land as the altitude. A thing with no metres
-/// has altitude 0.
+/// Where a thing is, as Of gives it, with the height of the thing above the land as the altitude. A creature that keeps
+/// the map position of its turn has the altitude of that turn (see TakeFromBody). A thing with no metres has altitude 0.
 [[nodiscard]] map_coords::MapCoords OfWithAltitude(const Registry& registry, entt::entity thing);
+
+/// The map position of where a body stands: x and z by ToFixed, and the height of the body above the land at that map
+/// position as the altitude. A thing with no metres is at the corner of the map.
+[[nodiscard]] map_coords::MapCoords FromBody(const Registry& registry, entt::entity thing);
+
+/// Whether the turn of a creature moves its map position to where its body stands. The map position stays when the body
+/// is off the map, and when another creature carries the creature.
+[[nodiscard]] constexpr bool TurnMovesPlace(const map_coords::MapCoords& body, bool carriedByCreature)
+{
+	return map_coords::InBounds(body) && !carriedByCreature;
+}
+
+/// The turn of a creature takes its map position from where its body stands (see FromBody and TurnMovesPlace). The
+/// creature keeps this map position and its altitude until its next turn, also while its walk moves it (see
+/// FollowWalk). Gives true when the map position moved.
+bool TakeFromBody(Registry& registry, entt::entity creature, bool carriedByCreature);
+
+/// A thing that its walk moved keeps the map position that it had. `from` is the x and z of its metres before the walk
+/// moved it. A thing that something else moved since it got its map position keeps nothing.
+void FollowWalk(Registry& registry, entt::entity thing, glm::vec2 from);
 
 /// Gives a thing the exact map position that the game puts it at, where its metres are now. A walker's walk and an
 /// animal's turn also start from this map position. A thing with no metres gets nothing.

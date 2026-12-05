@@ -99,6 +99,7 @@
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/ThingModel.h"
 #include "ECS/WallHugRules.h"
 #include "InfoConstants.h"
@@ -1889,9 +1890,12 @@ void CreatureLocomotionSystem::ShowTurnEnds()
 	auto& registry = Locator::entitiesRegistry::value();
 	bool moved = false;
 	registry.Each<CreatureLocomotion, Transform, CreatureAnimation>(
-	    [&](CreatureLocomotion& self, Transform& transform, CreatureAnimation& animation) {
+	    [&](entt::entity entity, CreatureLocomotion& self, Transform& transform, CreatureAnimation& animation) {
+		    const auto from = glm::xz(transform.position);
 		    if (self.started && ShowTurnEndOf(self, transform, animation))
 		    {
+			    // The walk does not move its map position, which stays until its next turn
+			    ecs::thing_map_place::FollowWalk(registry, entity, from);
 			    moved = true;
 		    }
 	    });
@@ -1907,9 +1911,15 @@ void CreatureLocomotionSystem::ShowTurnEnd(entt::entity creature)
 	auto* self = registry.TryGet<CreatureLocomotion>(creature);
 	auto* transform = registry.TryGet<Transform>(creature);
 	auto* animation = registry.TryGet<CreatureAnimation>(creature);
-	if (self != nullptr && transform != nullptr && animation != nullptr && self->started &&
-	    ShowTurnEndOf(*self, *transform, *animation))
+	if (self == nullptr || transform == nullptr || animation == nullptr || !self->started)
 	{
+		return;
+	}
+	const auto from = glm::xz(transform->position);
+	if (ShowTurnEndOf(*self, *transform, *animation))
+	{
+		// The walk does not move its map position, which stays until its next turn
+		ecs::thing_map_place::FollowWalk(registry, creature, from);
 		registry.SetDirty();
 	}
 }
