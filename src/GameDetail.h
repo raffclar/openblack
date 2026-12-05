@@ -49,6 +49,8 @@ struct Game::FrameLoop
 	bool turnsPlayedBeside {false};
 	/// The turn beside the draw stopped between two players. It continues beside the draw of the next frames.
 	bool turnStoppedBeside {false};
+	/// The game stopped in the last frame for a minimised window
+	bool gameStopped {false};
 	/// The clock of the machine for the statistics of this frame, read before the clock of the next frame moved on
 	std::optional<uint32_t> statisticsTicks;
 	/// Open while the turns play beside the draw: the main thread then does not use the services that the turns hold

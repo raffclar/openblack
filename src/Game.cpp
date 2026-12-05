@@ -47,6 +47,7 @@
 #include "Sound/GameSoundEffects.h"
 #include "Sound/HelpSpeech.h"
 #include "Sound/ScriptSoundEffect.h"
+#include "Sound/SoundRequestInterface.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
 #endif
@@ -542,6 +543,14 @@ bool Game::Update() noexcept
 {
 	// The frame's steps go in the game's order, because many systems depend on it (see game_frame::k_Frame)
 	FrameState frame;
+	// As the game stops for a minimised window, all sound stops. No sound starts again at the restore.
+	const bool gameStops = game_frame::StopsGame(FrameGraphicsWindow());
+	if (_frameLoop != nullptr && game_frame::StopsAllSound(std::exchange(_frameLoop->gameStopped, gameStops), gameStops) &&
+	    Locator::sounds::has_value())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("audio"), "The window is minimised: all sound stops");
+		Locator::sounds::value().StopAllSounds();
+	}
 	auto& toolRun = Locator::toolRunSystem::value();
 	if (!game_frame::PlayFrame([this, &frame, &toolRun](game_frame::Step step) {
 		    return toolRun.PlayFrameStep(step, [this, &frame, step] { return PlayFrameStep(step, frame); });
@@ -1622,9 +1631,11 @@ bool Game::RunFrame() noexcept
 			                  Locator::rendererInterface::value().TakeDrawCounts());
 		}
 		frameStart = frameEnd;
-		// A close of the window ends the game here, at the end of the frame, but not during a script's cut scene
+		// A close of the window ends the game here, at the end of the frame. The close waits while a script's cut scene
+		// runs, and while the game stops for a minimised window.
 		const auto& director = Locator::cinematicDirectorSystem::value();
-		if (game_session::CloseEndsGame(_closeAsked, director.IsWideScreenOn() && director.GetWideScreenOwner() != 0))
+		if (game_session::CloseEndsGame(_closeAsked, director.IsWideScreenOn() && director.GetWideScreenOwner() != 0,
+		                                game_frame::StopsGame(FrameGraphicsWindow())))
 		{
 			return false;
 		}
