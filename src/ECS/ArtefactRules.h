@@ -62,6 +62,9 @@ inline constexpr uint32_t k_SitePowerUpTurns = 1000;
 /// Whether an artefact, worth so much, impresses the town (or site) it is put down by: only when it glows and it last
 /// belonged to another
 [[nodiscard]] bool WillImpress(float worth, bool sameTown);
+/// Whether an artefact goes to the front of a town's artefacts, as the newest, when it becomes the artefact of the town.
+/// It does unless it is among the artefacts of this same town now. An artefact of another town also goes to the front.
+[[nodiscard]] bool JoinsFrontOfTown(bool inTown, bool sameTown);
 
 /// What a villager's wish to join an artefact's dance comes from
 struct JoiningInputs

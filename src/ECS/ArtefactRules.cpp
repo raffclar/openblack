@@ -54,6 +54,11 @@ bool artefact_rules::WillImpress(float worth, bool sameTown)
 	return Glows(worth) && !sameTown;
 }
 
+bool artefact_rules::JoinsFrontOfTown(bool inTown, bool sameTown)
+{
+	return !(inTown && sameTown);
+}
+
 float artefact_rules::JoiningDesire(const JoiningInputs& in, float distanceModifier)
 {
 	if (in.dancing)
