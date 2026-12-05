@@ -8,6 +8,7 @@
  *******************************************************************************/
 
 #include <array>
+#include <limits>
 #include <vector>
 
 #include <glm/geometric.hpp>
@@ -32,6 +33,15 @@ TEST(GroundBlobs, FallsAlongTheDiagonalOnFlatLand)
 {
 	ExpectNear(ground_blobs::Fall({0.0f, 1.0f, 0.0f}, 1.0f), {1.41421356f, 0.0f, 1.41421356f});
 	ExpectNear(ground_blobs::Fall({0.0f, 1.0f, 0.0f}, 2.0f), {2.82842712f, 0.0f, 2.82842712f});
+}
+
+TEST(GroundBlobs, OnlyABodyDrawnAboveTheLowestHeightCastsBlobs)
+{
+	EXPECT_TRUE(ground_blobs::CastsBlobs(0.21f));
+	EXPECT_FALSE(ground_blobs::CastsBlobs(0.2f));
+	EXPECT_FALSE(ground_blobs::CastsBlobs(-1.0f));
+	// A height that is not a number casts none
+	EXPECT_FALSE(ground_blobs::CastsBlobs(std::numeric_limits<float>::quiet_NaN()));
 }
 
 TEST(GroundBlobs, FallLiesOnASlope)
