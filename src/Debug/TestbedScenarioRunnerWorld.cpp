@@ -449,6 +449,24 @@ void Runner::SetUpDate(const std::optional<RealDate>& date)
 	Log(fmt::format("Date set to {:04}-{:02}-{:02} {:02}:{:02}", date->year, date->month, date->day, date->hour, date->minute));
 }
 
+void Runner::ForceEnvironmentWeather(const Environment& environment)
+{
+	if (environment.land == Land::Story || !Locator::weatherSystem::has_value())
+	{
+		return;
+	}
+	auto& weather = Locator::weatherSystem::value();
+	const auto thunder = environment.weather == Weather::Thunderstorm;
+	// A clear day keeps the mild temperature of its storm, but the storm shows no clouds and no shadow
+	const auto clear = environment.weather == Weather::Clear;
+	weather.ForceStorm({.effect = WeatherOf(environment.weather),
+	                    .seconds = k_WeatherSeconds,
+	                    .fadeSeconds = 0.5f,
+	                    .thunderWait = thunder ? glm::vec2(3.0f, 15.0f) : glm::vec2(0.0f),
+	                    .boltWait = thunder ? environment.boltSeconds.value_or(glm::vec2(2.0f, 8.0f)) : glm::vec2(0.0f),
+	                    .cloudCount = clear ? 0 : ecs::systems::ForcedStorm {}.cloudCount});
+}
+
 void Runner::SetUpEnvironment(const Environment& environment)
 {
 	SetUpDate(environment.realDate);
@@ -471,15 +489,6 @@ void Runner::SetUpEnvironment(const Environment& environment)
 		auto& weather = Locator::weatherSystem::value();
 		weather.ClearStorms();
 		weather.SetStormCreationEnabled(false);
-		const auto thunder = environment.weather == Weather::Thunderstorm;
-		// A clear day keeps the mild temperature of its storm, but the storm shows no clouds and no shadow
-		const auto clear = environment.weather == Weather::Clear;
-		weather.ForceStorm({.effect = WeatherOf(environment.weather),
-		                    .seconds = k_WeatherSeconds,
-		                    .fadeSeconds = 0.5f,
-		                    .thunderWait = thunder ? glm::vec2(3.0f, 15.0f) : glm::vec2(0.0f),
-		                    .boltWait = thunder ? environment.boltSeconds.value_or(glm::vec2(2.0f, 8.0f)) : glm::vec2(0.0f),
-		                    .cloudCount = clear ? 0 : ecs::systems::ForcedStorm {}.cloudCount});
 	}
 	if (environment.snowDepth.has_value() && Locator::snowSystem::has_value())
 	{
