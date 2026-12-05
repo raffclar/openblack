@@ -1035,7 +1035,8 @@ struct Command
 		/// creature
 		HandGripTotem,
 		/// The pointer moves onto the scenario's town's worship site on the screen, as the mouse moves it: onto the middle
-		/// of the foot of its altar (value 0), or onto the middle of its food pot (value 1). Needs no creature
+		/// of the foot of its altar (value 0), onto the middle of its food pot (value 1), or onto the first miracle icon of
+		/// the site at a height (amount) over its place (value 2). Needs no creature
 		PointerOnAltar,
 		/// The pointer moves onto the rope of the leash of the creature, tied to a thing, as the mouse moves it. It tries
 		/// points along the rope from its middle out, one each few frames, until the pick of the hand is the rope. A
