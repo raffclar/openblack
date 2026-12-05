@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
 #include "Debug/SimRun.h"
@@ -117,6 +118,22 @@ TEST(SimRun, AFrameHeldAfterAFixedStepOnlyDraws)
 	// A scenario that waits to be laid out plays its frame
 	EXPECT_FALSE(OnlyDrawsHeldFrame(true, true));
 	EXPECT_FALSE(OnlyDrawsHeldFrame(false, false));
+}
+
+TEST(SimRun, AHeldFrameWithANewCameraMakesTheThingsInViewReadyAgain)
+{
+	const glm::mat4 stepped(1.0f);
+	const glm::mat4 picture = glm::translate(glm::mat4(1.0f), glm::vec3(10.0f, 0.0f, 0.0f));
+	// The camera of a picture is not the camera of the last stepped frame
+	EXPECT_TRUE(RefreshesHeldView(true, true, stepped, picture));
+	// The camera of the last stepped frame already made the things ready
+	EXPECT_FALSE(RefreshesHeldView(true, true, stepped, stepped));
+	// No frame made the things ready yet
+	EXPECT_TRUE(RefreshesHeldView(true, true, std::nullopt, stepped));
+	// A frame that plays makes the things ready in its own steps
+	EXPECT_FALSE(RefreshesHeldView(false, true, stepped, picture));
+	// A frame that does not draw the things does not make them ready
+	EXPECT_FALSE(RefreshesHeldView(true, false, stepped, picture));
 }
 
 TEST(SimRun, AFrameAfterHeldFramesTakesTheTimeOfTheLastFrameThatPlayed)

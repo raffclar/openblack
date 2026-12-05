@@ -1345,6 +1345,12 @@ bool Game::RunFrame() noexcept
 		// The frame is drawn from where the inspector shows the camera (an override, a picture's), while everything the
 		// game did this frame went by its own camera, which it gets back once the frame is drawn
 		ShowInspectorCamera(true);
+		// A held frame with a new camera, such as the camera of a picture, first makes the things in view ready for it
+		if (sim_run::RefreshesHeldView(_onlyDrawsHeldFrame, config.drawEntities, _entitiesReadyFor,
+		                               Locator::camera::value().GetViewProjectionMatrix()))
+		{
+			RefreshHeldView();
+		}
 		// The game's interface over the scene, its labels over things placed from the camera the scene is drawn from. It
 		// is laid out before the scene, so that the creatures it shows over itself are drawn in the same frame as it.
 		PlaceScreenLabels();

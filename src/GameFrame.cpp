@@ -1060,6 +1060,23 @@ void Game::CloseMenuForCinema()
 	}
 }
 
+void Game::RefreshHeldView()
+{
+	auto& config = Locator::config::value();
+	_entitiesReadyFor = Locator::camera::value().GetViewProjectionMatrix();
+	// The villagers in view get the poses of the held frame again, for this camera
+	Locator::livingActionSystem::value().PoseVillagersInView(*_entitiesReadyFor);
+	// The land's draw list goes by this camera, at the same turn
+	if (Locator::objectDrawListSystem::has_value())
+	{
+		Locator::objectDrawListSystem::value().Update(Locator::time::value().GetTurn(), simulation::LandDrawn());
+		ecs::villager_disciple::KeepDrawnGlows();
+	}
+	// The draw lists of the renderer follow. Each thing in a hand keeps its light, as in a draw before the first frame.
+	Locator::rendereringSystem::value().PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths, config.drawStreams,
+	                                                ecs::systems::DrawUse::WarmUp);
+}
+
 void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 {
 	auto& profiler = Locator::profiler::value();
@@ -1096,7 +1113,8 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 			{
 				// The villagers in view are posed for the camera the frame is drawn from
 				ShowInspectorCamera(true);
-				Locator::livingActionSystem::value().PoseVillagersInView(Locator::camera::value().GetViewProjectionMatrix());
+				_entitiesReadyFor = Locator::camera::value().GetViewProjectionMatrix();
+				Locator::livingActionSystem::value().PoseVillagersInView(*_entitiesReadyFor);
 				// The eyes of the villagers in high detail blink and turn by the game time of the frame, once each frame
 				Locator::highDetailSystem::value().PlaceEyes(static_cast<uint32_t>(clock.GetFrameGameTime().count()),
 				                                             Locator::camera::value().GetViewProjectionMatrix());
