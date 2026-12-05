@@ -318,6 +318,15 @@ struct GraphicsWindow
 	return window.minimised && window.stopsWhenMinimised && !window.fixedFrameTime;
 }
 
+/// True when all sound stops in this frame: the frame where the game stops for a minimised window (see StopsGame). The
+/// sound effects, the voices, the atmosphere and the music stop at once, with no fade. At the restore, no sound starts
+/// again by itself. The turns that follow start the sounds that they choose, as at all other times. A network game and
+/// the web game do not stop, thus their sound continues.
+[[nodiscard]] constexpr bool StopsAllSound(bool gameStoppedBefore, bool gameStops)
+{
+	return gameStops && !gameStoppedBefore;
+}
+
 /// Whether the frame does this step. While the window is minimised, a desktop game with one player stops all of its
 /// game steps (see StopsGame). A minimised network game or web game stops only its graphics, and its turns continue.
 ///

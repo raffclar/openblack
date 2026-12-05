@@ -138,10 +138,11 @@ struct FirstStartFacts
 }
 
 /// A close of the window ends the game at the end of a frame. While a script's cut scene runs, the game continues, and
-/// the game ends at the end of the first frame after the cut scene. The game keeps the close until then.
-[[nodiscard]] constexpr bool CloseEndsGame(bool closeAsked, bool scriptCutScene) noexcept
+/// the game ends at the end of the first frame after the cut scene. While the game stops for a minimised window, the
+/// game also keeps the close. The game then ends at the end of the frame where the window is restored.
+[[nodiscard]] constexpr bool CloseEndsGame(bool closeAsked, bool scriptCutScene, bool gameStops) noexcept
 {
-	return closeAsked && !scriptCutScene;
+	return closeAsked && !scriptCutScene && !gameStops;
 }
 
 /// The profile that the save on exit goes to, as a game ends

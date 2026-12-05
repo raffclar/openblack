@@ -317,6 +317,28 @@ TEST(GameFrameOrder, AMinimisedGameAloneStopsAllOfItsLoop)
 	}
 }
 
+// All sound stops in the frame where the game stops for a minimised window. Nothing more happens while the game stays
+// stopped, and no sound starts again at the restore.
+TEST(GameFrameOrder, AllSoundStopsOnceAsTheGameAloneStops)
+{
+	EXPECT_TRUE(StopsAllSound(false, true));
+	EXPECT_FALSE(StopsAllSound(true, true));
+	EXPECT_FALSE(StopsAllSound(true, false));
+	EXPECT_FALSE(StopsAllSound(false, false));
+}
+
+// A minimised network game, a minimised web game and a run with a fixed frame time do not stop, thus their sound
+// continues
+TEST(GameFrameOrder, TheSoundContinuesWhenAMinimisedGameDoesNotStop)
+{
+	for (const GraphicsWindow window : {GraphicsWindow {.minimised = true, .stopsWhenMinimised = false},
+	                                    GraphicsWindow {.minimised = true, .fixedFrameTime = true, .stopsWhenMinimised = true}})
+	{
+		EXPECT_FALSE(StopsAllSound(false, StopsGame(window)));
+	}
+	EXPECT_TRUE(StopsAllSound(false, StopsGame({.minimised = true, .stopsWhenMinimised = true})));
+}
+
 // After the restore, the game alone does all of its steps again
 TEST(GameFrameOrder, ARestoredGameAloneDoesAllOfItsSteps)
 {
