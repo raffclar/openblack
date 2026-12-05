@@ -21,11 +21,7 @@
 
 using namespace openblack::input;
 
-namespace
-{
-
-/// The events waiting in the window's queue, left there
-std::vector<SDL_Event> PeekQueue()
+std::vector<SDL_Event> openblack::input::PeekQueue()
 {
 	auto& device = Device();
 	const auto count = device.PeepEvents({}, SDL_PEEKEVENT);
@@ -38,8 +34,6 @@ std::vector<SDL_Event> PeekQueue()
 	events.resize(static_cast<size_t>(std::max(peeked, 0)));
 	return events;
 }
-
-} // namespace
 
 bool openblack::input::IsDeskMouseEvent(const SDL_Event& event)
 {

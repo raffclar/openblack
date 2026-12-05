@@ -24,6 +24,7 @@
 #include "AltHeldPresses.h"
 #include "BoxKeyboard.h"
 #include "CursorFreeze.h"
+#include "FocusLoss.h"
 #include "GameActionMapInterface.h"
 #include "HandButtonMessages.h"
 #include "Help/MouseMoves.h"
@@ -88,6 +89,9 @@ public:
 	void UpdateInputLock(bool clientConnected, float seconds) final;
 	[[nodiscard]] bool IsPlayerInputBlocked() const final { return _lock.Locked(); }
 	[[nodiscard]] bool AdmitEvent(const SDL_Event& event) final;
+	void ReadWheelOfFrame() final;
+	void TakeFocusReleases(const std::function<void(SDL_Event&)>& take) final;
+	[[nodiscard]] uint32_t GetDeskButtons() const final;
 	void PointPlayerEvent(SDL_Event& event) final;
 	void PairClicks(SDL_Event& event) final;
 	[[nodiscard]] uint32_t PlainHeldButtons() const final { return _clicks.HeldButtons(); }
@@ -130,6 +134,8 @@ private:
 	void ReleaseKeysNoLongerHeld();
 	/// The buttons held and where the pointer is, the mouse's or the scripted pointer's
 	uint32_t PointerState(glm::ivec2* position) const;
+	/// The window lost the focus: the frame's wheel and movement go, and the game lets go of the held buttons
+	void LoseFocus();
 	/// Makes the presses queued for testing, and lets go of last frame's
 	void ApplyQueuedPresses();
 	/// True while Alt is down, on either side
@@ -239,6 +245,12 @@ private:
 	bool _playerMouseBlocked {false};
 	/// Whether the window has the focus, from the last focus event that came. Until one comes, the window tells it.
 	std::optional<bool> _windowFocus;
+	/// The buttons of the desk mouse that the game let go of at a lost focus
+	focus_loss::ReleasedButtons _releasedButtons;
+	/// The let goes of the buttons at a lost focus, for the game to read after the focus event
+	std::vector<SDL_Event> _focusReleases;
+	/// Whether the game keeps the turn of the wheel of the desk mouse in this frame
+	bool _deskWheelKept {true};
 	std::optional<glm::ivec2> _cursorWarp;
 	BindableActionMap _blocked = BindableActionMap::NONE;
 	/// While a box has the keyboard, no action reads as held
