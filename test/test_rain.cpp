@@ -12,6 +12,8 @@
 
 #include <array>
 #include <bit>
+#include <chrono>
+#include <optional>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -217,4 +219,16 @@ TEST(Rain, PlacedTwoTimesAtOpen)
 
 	FakeRandom again {.values = {1.0f, 2.0f, 3.0f}, .next = 7u * rain::k_Streaks};
 	EXPECT_FLOAT_EQ(streaks.front().x, rain::Place(again.Get()).x);
+}
+
+// The rain and the snow move on by the game time on the land. In the temple and behind the falling spell's film they move
+// on by the real time, so that they continue when the game stops. Under a video that covers the screen they do not change.
+TEST(Rain, TheSceneSetsTheTimeThatTheWeatherMovesOnBy)
+{
+	using std::chrono::milliseconds;
+	EXPECT_EQ(rain::StepSeconds(rain::Scene::Land, milliseconds(0), milliseconds(17)), 0.0f);
+	EXPECT_EQ(rain::StepSeconds(rain::Scene::Land, milliseconds(33), milliseconds(17)), 33.0f * 0.001f);
+	EXPECT_EQ(rain::StepSeconds(rain::Scene::TempleOrFilm, milliseconds(0), milliseconds(17)), 17.0f * 0.001f);
+	EXPECT_EQ(rain::StepSeconds(rain::Scene::TempleOrFilm, milliseconds(33), milliseconds(17)), 17.0f * 0.001f);
+	EXPECT_EQ(rain::StepSeconds(rain::Scene::CoveringVideo, milliseconds(33), milliseconds(17)), std::nullopt);
 }

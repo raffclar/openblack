@@ -66,10 +66,14 @@ void RainSystem::Open()
 	_splashCount = 0;
 }
 
-void RainSystem::Update(float seconds, std::chrono::milliseconds frameRealTime, const glm::vec3& camera)
+void RainSystem::Update(std::optional<float> seconds, std::chrono::milliseconds frameRealTime, const glm::vec3& camera)
 {
 	// The game made its splashes on each frame that it drew
 	_splashesDue = frame_pace::Due(_splashPace, frameRealTime) || _splashesDue;
+	if (!seconds)
+	{
+		return;
+	}
 	// The live storm nearest the camera across the land sets how high and fast the rain falls
 	std::optional<rain::Fall> nearest;
 	float nearestDistance = 0.0f;
@@ -90,7 +94,7 @@ void RainSystem::Update(float seconds, std::chrono::milliseconds frameRealTime, 
 	if (_drawn)
 	{
 		_drawn = false;
-		rain::Step(_streaks, seconds, _fall.speed, GameRandom());
+		rain::Step(_streaks, *seconds, _fall.speed, GameRandom());
 	}
 }
 

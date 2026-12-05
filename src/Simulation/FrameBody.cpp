@@ -10,6 +10,7 @@
 #include "FrameBody.h"
 
 #include <chrono>
+#include <optional>
 
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
@@ -86,6 +87,29 @@ bool LandDrawn()
 	return !inTemple && !landHidden;
 }
 
+namespace
+{
+/// The time by which the rain and the snow move on in this frame. Under a video that covers the screen they do not
+/// change. In the temple and behind the falling spell's film they move on by the real time, and on the land by the game
+/// time.
+std::optional<float> WeatherStepSeconds()
+{
+	const auto* videos = Locator::videoSystem::has_value() ? &Locator::videoSystem::value() : nullptr;
+	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+	auto scene = rain::Scene::Land;
+	if (videos != nullptr && videos->CoversScreen())
+	{
+		scene = rain::Scene::CoveringVideo;
+	}
+	else if (inTemple || (videos != nullptr && videos->HidesWorld()))
+	{
+		scene = rain::Scene::TempleOrFilm;
+	}
+	const auto& clock = Locator::time::value();
+	return rain::StepSeconds(scene, clock.GetFrameGameTime(), clock.GetFrameRealTime());
+}
+} // namespace
+
 void PlayCreaturePoses()
 {
 	auto& profiler = Locator::profiler::value();
@@ -150,7 +174,7 @@ void PlayFrameEffects(FrameViewInterface& view)
 	// The rain falls as the storm nearest the camera has it. Only a computer that draws the world has rain.
 	if (Locator::rainSystem::has_value())
 	{
-		Locator::rainSystem::value().Update(frame_pace::Seconds(gameTime), clock.GetFrameRealTime(), camera.GetOrigin());
+		Locator::rainSystem::value().Update(WeatherStepSeconds(), clock.GetFrameRealTime(), camera.GetOrigin());
 	}
 	// The rings on the water grow and fade
 	if (Locator::waterRingSystem::has_value())
@@ -268,7 +292,10 @@ void PlayFrameEffects(FrameViewInterface& view)
 	// The snow falls as the rain does. Only a computer that draws the world has snow and rain.
 	if (Locator::snowfallSystem::has_value() && Locator::rainSystem::has_value())
 	{
-		Locator::snowfallSystem::value().Update(frame_pace::Seconds(gameTime), Locator::rainSystem::value().GetFall());
+		if (const auto seconds = WeatherStepSeconds())
+		{
+			Locator::snowfallSystem::value().Update(*seconds, Locator::rainSystem::value().GetFall());
+		}
 	}
 	// The homes' smoke rises while someone is in
 	Locator::chimneySmokeSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime());

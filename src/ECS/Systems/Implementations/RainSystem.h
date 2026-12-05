@@ -28,7 +28,7 @@ public:
 	explicit RainSystem(bool weatherOn);
 
 	void Open() override;
-	void Update(float seconds, std::chrono::milliseconds frameRealTime, const glm::vec3& camera) override;
+	void Update(std::optional<float> seconds, std::chrono::milliseconds frameRealTime, const glm::vec3& camera) override;
 	[[nodiscard]] std::vector<rain::Tile> TakeTiles(const rain::View& view) override;
 	[[nodiscard]] uint64_t GetSplashCount() const override { return _splashCount; }
 	[[nodiscard]] std::span<const rain::Streak> GetStreaks() const override { return _streaks; }
