@@ -216,11 +216,11 @@ glm::ivec2 animals::FlyingPlace(glm::ivec2 position)
 	return {map_coords::ToFixed(map_coords::ToMetres(position.x)), map_coords::ToFixed(map_coords::ToMetres(position.y))};
 }
 
-glm::vec2 animals::WorkingPosition(glm::vec2 prey, float preyRadius, glm::vec2 hunter, float hunterRadius)
+glm::ivec2 animals::WorkingPosition(glm::ivec2 prey, float preyRadius, glm::ivec2 hunter, float hunterRadius)
 {
 	const float angle = gutils::Get3DAngleFromXZ(prey, hunter);
-	const auto offset = gutils::GetPointFromAngle(angle, hunterRadius + preyRadius);
-	return prey + glm::vec2(offset.x, offset.z);
+	const auto offset = gutils::GetPosFromAngle(angle, preyRadius + hunterRadius);
+	return prey + glm::ivec2(offset.x, offset.z);
 }
 
 bool animals::OutsideTurningCircles(glm::vec2 animal, uint16_t angle, uint16_t speed, uint16_t turnAngle, glm::vec2 point)
