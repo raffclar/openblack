@@ -136,6 +136,8 @@ std::string_view Name(Quantity quantity)
 		return "the belief of the town in the player";
 	case Quantity::CreatureMindStill:
 		return "the mind of the creature stands still";
+	case Quantity::CreatureStoodStillOutsidePartnerPlan:
+		return "the mind of the creature stood still and its plan was not about its partner";
 	}
 	return "";
 }

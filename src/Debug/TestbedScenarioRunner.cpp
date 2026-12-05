@@ -46,6 +46,7 @@
 #include "Creature/CreatureFight.h"
 #include "Creature/CreatureLayers.h"
 #include "Creature/CreatureLearning.h"
+#include "Creature/CreatureLostThing.h"
 #include "Creature/CreatureMindTables.h"
 #include "Creature/CreatureObjectActions.h"
 #include "Creature/CreatureRig.h"
@@ -1237,6 +1238,7 @@ void Runner::Update(float seconds)
 	UpdateMiracles(seconds);
 	UpdateVillagerWalks();
 	UpdateTurnsAsked();
+	UpdateStillMinds();
 	UpdateDeviceRestore();
 	UpdateThrows();
 	UpdateComputerActions();
@@ -1785,6 +1787,15 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 		}
 		return IsMindStill(creatureIndex()) ? 1.0 : 0.0;
 	}
+	case checks::Quantity::CreatureStoodStillOutsidePartnerPlan:
+	{
+		if (!CreatureAt(creatureIndex()).has_value() && !_stillMinds.contains(creatureIndex()))
+		{
+			return std::nullopt;
+		}
+		const auto seen = _stillMinds.find(creatureIndex());
+		return seen != _stillMinds.end() && seen->second.stoodStill && !seen->second.planUsedPartner ? 1.0 : 0.0;
+	}
 	}
 	return std::nullopt;
 }
@@ -1874,6 +1885,36 @@ void Runner::UpdateTurnsAsked()
 	std::erase_if(_turnsAsked, [&](const std::pair<entt::entity, glm::vec2>& asked) {
 		return !registry.Valid(asked.first) || locomotion.TurnToFace(asked.first, asked.second);
 	});
+}
+
+void Runner::UpdateStillMinds()
+{
+	if (!Locator::entitiesRegistry::has_value())
+	{
+		return;
+	}
+	const auto& registry = Locator::entitiesRegistry::value();
+	for (size_t index = 0; index < _scenario->creatures.size(); ++index)
+	{
+		const auto entity = CreatureAt(index);
+		const auto* fighting = entity.has_value() ? registry.TryGet<const ecs::components::CreatureFighting>(*entity) : nullptr;
+		const auto* mind = entity.has_value() ? registry.TryGet<const CreatureMindState>(*entity) : nullptr;
+		if (fighting == nullptr || mind == nullptr || fighting->part != ecs::components::CreatureFighting::Part::StandsStill)
+		{
+			continue;
+		}
+		// The things that the creature uses, as the mind finds them when a thing goes
+		auto things = creature_lost_thing::StepThings(mind->idle.agenda, mind->idle.step);
+		if (mind->planActive && mind->planner.current.has_value() && mind->idle.step < mind->idle.agenda.size())
+		{
+			const auto planThings = creature_lost_thing::PlanThings(*mind->planner.current);
+			things.insert(things.end(), planThings.begin(), planThings.end());
+		}
+		auto& seen = _stillMinds[index];
+		seen.stoodStill = true;
+		const auto partner = static_cast<uint32_t>(entt::to_integral(fighting->opponent));
+		seen.planUsedPartner = seen.planUsedPartner || std::ranges::find(things, partner) != things.end();
+	}
 }
 
 void Runner::UpdateDeviceRestore()
