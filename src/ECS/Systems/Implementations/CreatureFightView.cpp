@@ -95,6 +95,24 @@ bool ArenaOn(const ecs::Registry& registry, entt::entity creature)
 	return fighting != nullptr && fighting->arenaEntity != entt::null && fighting->stage <= CreatureFighting::Stage::Duel;
 }
 
+/// Whether the arena still holds the fight of the two creatures. After a win by the lack of life of the loser, the
+/// winner leaves the duel, but the arena holds the fight until the winner's fight ends. The loser stays in its duel
+/// against the winner until then.
+bool ArenaHolds(const ecs::Registry& registry, entt::entity first, entt::entity second)
+{
+	if (ArenaOn(registry, first) && ArenaOn(registry, second))
+	{
+		return true;
+	}
+	const auto wonByLife = [&registry](entt::entity loser, entt::entity winner) {
+		const auto* lost = registry.Valid(loser) ? registry.TryGet<const CreatureFighting>(loser) : nullptr;
+		return lost != nullptr && ArenaOn(registry, loser) && lost->opponent == winner &&
+		       lost->partnerLeft == CreatureFighting::PartnerLeft::Won && registry.Valid(winner) &&
+		       registry.AllOf<CreatureFighting>(winner);
+	};
+	return wonByLife(first, second) || wonByLife(second, first);
+}
+
 fight_view::Fighter ViewedFighter(const ecs::Registry& registry, entt::entity creature)
 {
 	const auto* locomotion = registry.TryGet<const CreatureLocomotion>(creature);
@@ -176,16 +194,21 @@ void CreatureFightSystem::UpdateView(float seconds)
 			return;
 		}
 		_lookMilliseconds = 0;
+		// When the end of the view started, the view counts its last seconds first
 		if (_view->lingerSeconds.has_value())
 		{
 			*_view->lingerSeconds -= seconds;
 			if (*_view->lingerSeconds < 0.0f)
 			{
 				EndView("fight_over");
+				return;
 			}
+		}
+		if (!_view->arenaHeld)
+		{
 			return;
 		}
-		if (ArenaOn(registry, _view->first) && ArenaOn(registry, _view->second))
+		if (ArenaHolds(registry, _view->first, _view->second))
 		{
 			model->SetFighters(ViewedFighter(registry, _view->first), ViewedFighter(registry, _view->second));
 			// Zoomed far enough out, the player leaves the fight, if they may
@@ -201,9 +224,13 @@ void CreatureFightSystem::UpdateView(float seconds)
 			}
 			return;
 		}
-		// When the fight is over, the view stays for three seconds and then ends. A script that forbids the exit does
-		// not stop this end.
-		_view->lingerSeconds = fight_view::k_EndSoonSeconds;
+		// When the arena does not hold the fight, the view does not follow the fighters. The player's own camera moves
+		// the camera, and the view ends three seconds after the fight. A script that forbids the exit does not stop this
+		// end. A fighter that the game takes away also ends the fight in the arena in this way.
+		_view->arenaHeld = false;
+		model->LoseFighters();
+		fight_transcript::Note(_view->first, "view_arena_lost", [] { return fight_transcript::Fields {}; });
+		EndViewSoon();
 		return;
 	}
 	if (!_cameraWatches)
@@ -320,7 +347,7 @@ void CreatureFightSystem::TryStartView(entt::entity first, entt::entity second, 
 	const auto modelSeconds = camera.GetModelSeconds();
 	view->SetPlayerModel(camera.SetModel(std::move(model)));
 	camera.SetModelSeconds(modelSeconds);
-	_view = Watched {.first = first, .second = second, .lingerSeconds = std::nullopt};
+	_view = Watched {.first = first, .second = second, .arenaHeld = true, .lingerSeconds = std::nullopt};
 	_lookMilliseconds = 0;
 }
 
@@ -380,6 +407,16 @@ void CreatureFightSystem::EndView(std::string_view why)
 	}
 }
 
+void CreatureFightSystem::EndViewSoon()
+{
+	if (!_view.has_value() || _view->lingerSeconds.has_value() || !Locator::camera::has_value() ||
+	    dynamic_cast<const FightCameraModel*>(&world_camera::Get().GetModel()) == nullptr)
+	{
+		return;
+	}
+	_view->lingerSeconds = fight_view::k_EndSoonSeconds;
+}
+
 void CreatureFightSystem::ComeOutOfTemple(bool placePicked)
 {
 	if (!_view.has_value() || !Locator::camera::has_value())
@@ -393,8 +430,7 @@ void CreatureFightSystem::ComeOutOfTemple(bool placePicked)
 	}
 	// The view stays only when no place was picked on the map, and the fight continues in its arena
 	const auto& registry = Locator::entitiesRegistry::value();
-	if (!placePicked && !_view->lingerSeconds.has_value() && ArenaOn(registry, _view->first) &&
-	    ArenaOn(registry, _view->second))
+	if (!placePicked && _view->arenaHeld && ArenaOn(registry, _view->first) && ArenaOn(registry, _view->second))
 	{
 		model->StartAgain();
 		return;
@@ -452,8 +488,7 @@ void CreatureFightSystem::FlewTo(const glm::vec3& place)
 bool CreatureFightSystem::IsCameraOnFightInArena() const
 {
 	const auto& registry = Locator::entitiesRegistry::value();
-	return _view.has_value() && !_view->lingerSeconds.has_value() && registry.Valid(_view->first) &&
-	       registry.Valid(_view->second);
+	return _view.has_value() && _view->arenaHeld && registry.Valid(_view->first) && registry.Valid(_view->second);
 }
 
 std::optional<creature_fight_hud::Values> CreatureFightSystem::GetPanel() const

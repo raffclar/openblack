@@ -769,6 +769,104 @@ TEST_F(CreatureFightSystemTest, TheFightViewEndsThreeSecondsAfterTheFightAlsoWhe
 	EXPECT_FALSE(_fights.IsCameraOnFight());
 }
 
+TEST_F(CreatureFightSystemTest, WhenTheArenaDoesNotHoldTheFightTheViewStopsAndEndsThreeSecondsLater)
+{
+	ASSERT_TRUE(_fights.IsCameraOnFightInArena());
+	Locator::entitiesRegistry::value().Get<CreatureFighting>(_first).stage = CreatureFighting::Stage::Celebrate;
+	_fights.Update(std::chrono::duration<float, std::milli>(16.0f));
+	// The view stays, but it does not watch a fight in the arena: no fight panel, and the hand cannot draw while the
+	// camera moves
+	EXPECT_TRUE(_fights.IsCameraOnFight());
+	EXPECT_FALSE(_fights.IsCameraOnFightInArena());
+	EXPECT_FALSE(_fights.GetPanel().has_value());
+	// The fight in the arena does not start again for the view
+	Locator::entitiesRegistry::value().Get<CreatureFighting>(_first).stage = CreatureFighting::Stage::Duel;
+	_fights.Update(std::chrono::duration<float, std::milli>(16.0f));
+	EXPECT_FALSE(_fights.IsCameraOnFightInArena());
+	_fights.Update(std::chrono::duration<float, std::milli>(3000.0f));
+	EXPECT_FALSE(_fights.IsCameraOnFight());
+}
+
+TEST_F(CreatureFightSystemTest, AfterAWinByTheLackOfLifeTheViewFollowsUntilTheWinnersFightEnds)
+{
+	ASSERT_TRUE(_fights.IsCameraOnFightInArena());
+	auto& registry = Locator::entitiesRegistry::value();
+	// The winner leaves the duel; the loser stays in its duel against the winner
+	registry.Get<CreatureFighting>(_first).stage = CreatureFighting::Stage::Respond;
+	registry.Get<CreatureFighting>(_second).partnerLeft = CreatureFighting::PartnerLeft::Won;
+	_fights.Update(std::chrono::duration<float, std::milli>(16.0f));
+	EXPECT_TRUE(_fights.IsCameraOnFightInArena());
+	// The fight of the winner ends: the arena does not hold the fight
+	registry.Remove<CreatureFighting>(_first);
+	_fights.Update(std::chrono::duration<float, std::milli>(16.0f));
+	EXPECT_TRUE(_fights.IsCameraOnFight());
+	EXPECT_FALSE(_fights.IsCameraOnFightInArena());
+}
+
+TEST_F(CreatureFightSystemTest, AFighterTakenAwayEndsTheFightViewThreeSecondsLater)
+{
+	ASSERT_TRUE(_fights.IsCameraOnFight());
+	_fights.Withdraw(_second);
+	EXPECT_TRUE(_fights.IsCameraOnFight());
+	_fights.Update(std::chrono::duration<float, std::milli>(16.0f));
+	EXPECT_TRUE(_fights.IsCameraOnFight());
+	EXPECT_FALSE(_fights.IsCameraOnFightInArena());
+	_fights.Update(std::chrono::duration<float, std::milli>(2900.0f));
+	EXPECT_TRUE(_fights.IsCameraOnFight());
+	_fights.Update(std::chrono::duration<float, std::milli>(200.0f));
+	EXPECT_FALSE(_fights.IsCameraOnFight());
+}
+
+TEST_F(CreatureFightSystemTest, TheEndOfAnyDuelEndsTheFightViewThreeSecondsLater)
+{
+	ASSERT_TRUE(_fights.IsCameraOnFightInArena());
+	// Two other creatures fight in another arena, which the camera does not watch
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto third = MakeCreature(registry, PlayerNames::PLAYER_THREE, {500.0f, 0.0f, 0.0f});
+	const auto fourth = MakeCreature(registry, PlayerNames::PLAYER_FOUR, {530.0f, 0.0f, 0.0f});
+	const auto arena = registry.Create();
+	for (const auto& [self, other] : {std::pair(third, fourth), std::pair(fourth, third)})
+	{
+		auto& fighting = registry.Assign<CreatureFighting>(self, CreatureFighting {
+		                                                             .stage = CreatureFighting::Stage::Duel,
+		                                                             .opponent = other,
+		                                                             .arena = {.centre = {515.0f, 0.0f}, .radius = 40.0f},
+		                                                             .madeArena = self == third,
+		                                                             .arenaEntity = arena,
+		                                                         });
+		fight::Enter(fighting.fighter, fight::State::Stance);
+	}
+	// That fight ends: the view of the watched fight still follows it, and ends three seconds later
+	_fights.CallOff(third);
+	_fights.Update(std::chrono::duration<float, std::milli>(16.0f));
+	EXPECT_TRUE(_fights.IsCameraOnFightInArena());
+	_fights.Update(std::chrono::duration<float, std::milli>(2900.0f));
+	EXPECT_TRUE(_fights.IsCameraOnFightInArena());
+	_fights.Update(std::chrono::duration<float, std::milli>(200.0f));
+	EXPECT_FALSE(_fights.IsCameraOnFight());
+}
+
+TEST_F(CreatureFightSystemTest, AWinByLifeOfThePlayersCreatureEndsTheViewThreeSecondsLaterInAnyBodyState)
+{
+	ASSERT_TRUE(_fights.IsCameraOnFightInArena());
+	auto& registry = Locator::entitiesRegistry::value();
+	// The body of the winner finishes a blow, which is not a fight state, so its life does not pay
+	fight::Enter(registry.Get<CreatureFighting>(_first).fighter, fight::State::Finish);
+	fight::Enter(registry.Get<CreatureFighting>(_second).fighter, fight::State::Stance);
+	registry.Assign<CreatureNeeds>(_first).needs.life = 1.0f;
+	registry.Assign<CreatureNeeds>(_second).needs.life = 0.0f;
+	_fights.FightTurn(_first);
+	ASSERT_EQ(registry.Get<const CreatureFighting>(_first).stage, CreatureFighting::Stage::Respond);
+	EXPECT_FLOAT_EQ(registry.Get<const CreatureNeeds>(_first).needs.life, 1.0f);
+	// The view follows the live fighters, and ends three seconds after the win
+	_fights.Update(std::chrono::duration<float, std::milli>(16.0f));
+	EXPECT_TRUE(_fights.IsCameraOnFightInArena());
+	_fights.Update(std::chrono::duration<float, std::milli>(2900.0f));
+	EXPECT_TRUE(_fights.IsCameraOnFight());
+	_fights.Update(std::chrono::duration<float, std::milli>(200.0f));
+	EXPECT_FALSE(_fights.IsCameraOnFight());
+}
+
 TEST_F(CreatureFightSystemTest, AScriptHandsAFighterToTheComputerOrToNobody)
 {
 	auto& registry = Locator::entitiesRegistry::value();

@@ -526,6 +526,25 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 	                 Command {.kind = Kind::PlainKeyUp, .delaySeconds = 2.3f, .value = static_cast<size_t>(SDL_SCANCODE_LEFT)}},
 	});
 
+	all.push_back({
+	    .id = "combat.fight_view_after_knock_out",
+	    .name = "The camera in the three seconds after a fight",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight. Fourteen seconds after the start, while the camera shows the duel, the blue "
+	                   "tiger is knocked out as a fight's loser is. Half a second later the left arrow key (Move Left) goes "
+	                   "down for two seconds.",
+	    .expected = "At the knock-out the fight panel goes and the view stops. It does not follow the tigers or turn "
+	                "round them. The player's own camera moves the camera with the arrow key. Three seconds after the "
+	                "knock-out the view ends.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 Fight(Kind::KnockOut, 1, 0, 12.8f),
+	                 Command {
+	                     .kind = Kind::PlainKeyDown, .delaySeconds = 0.5f, .value = static_cast<size_t>(SDL_SCANCODE_LEFT)},
+	                 Command {.kind = Kind::PlainKeyUp, .delaySeconds = 2.0f, .value = static_cast<size_t>(SDL_SCANCODE_LEFT)}},
+	});
+
 	const auto enterTemple = [](float delaySeconds) {
 		return Command {
 		    .kind = Kind::EnterTemple, .delaySeconds = delaySeconds, .value = static_cast<size_t>(TempleRoom::Main)};
