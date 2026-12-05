@@ -13,6 +13,7 @@
 
 #include <optional>
 #include <span>
+#include <vector>
 
 #include <glm/vec2.hpp>
 
@@ -52,6 +53,9 @@ using ScriptedPointer = GameActionInterface::ScriptedPointer;
 /// window has the focus, as the original game does. A window that is in the background gets no wheel, also when the
 /// cursor is over it. A web page gets the wheel as the browser gives it.
 [[nodiscard]] bool DeskWheelReachesGame(Platform platform, bool windowHasFocus);
+
+/// The events that wait in the window's queue. The queue keeps them.
+[[nodiscard]] std::vector<SDL_Event> PeekQueue();
 
 /// Whether the event is a move, a button or a wheel turn of the mouse of the desk, not of the inspector's mouse
 [[nodiscard]] bool IsDeskMouseEvent(const SDL_Event& event);
