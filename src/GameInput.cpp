@@ -295,6 +295,19 @@ void Game::UpdateInput()
 	}
 }
 
+void Game::ReadWindowEvents()
+{
+	SDL_Event e;
+	while (SDL_PollEvent(&e) != 0)
+	{
+		_controllers.Handle(e);
+		if (e.type == SDL_QUIT || e.type == SDL_WINDOWEVENT)
+		{
+			Locator::events::value().Create<SDL_Event>(e);
+		}
+	}
+}
+
 bool Game::UpdateDebugGui()
 {
 	auto& profiler = Locator::profiler::value();
