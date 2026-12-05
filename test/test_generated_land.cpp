@@ -497,13 +497,12 @@ TEST(GeneratedLand, EachPlayerGetsATownAndATempleBeforeTheNeutralTowns)
 	const auto read = lhscriptx::Script::Read(script);
 	ASSERT_FALSE(read.error.has_value()) << *read.error;
 	// The towns of players two and three have the numbers after the town of player one, with the start values of player
-	// two and three on Three Gods, and each player has a temple and a worship site
+	// two and three on Three Gods, and each player has a temple
 	EXPECT_NE(script.find(R"(CREATE_TOWN(1, "1095.00,100.00", "PLAYER_TWO", 0, "CELTIC"))"), std::string::npos);
 	EXPECT_NE(script.find(R"(SET_TOWN_BELIEF(1, "PLAYER_TWO", 1.500000))"), std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_ABODE(1, "1095.00,122.00", "CELTIC_ABODE_STORAGE_PIT", 2, 1000, 4040, 3232))"),
 	          std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_CITADEL("1000.00,100.00", 0, "PLAYER_TWO", 50, 1000))"), std::string::npos);
-	EXPECT_NE(script.find(R"(CREATE_WORSHIP_SITE("1000.00,100.00", 0, "PLAYER_TWO", "CELTIC", 0, 1000))"), std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_TOWN(2, "2095.00,100.00", "PLAYER_THREE", 3, "JAPANESE"))"), std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_CITADEL("2000.00,100.00", 0, "PLAYER_THREE", 50, 1000))"), std::string::npos);
 	// The town centre of each player comes before its other buildings, so that they leave room for it
@@ -512,7 +511,7 @@ TEST(GeneratedLand, EachPlayerGetsATownAndATempleBeforeTheNeutralTowns)
 	EXPECT_LT(centreTwo, script.find(R"(CREATE_ABODE(1, "1095.00,122.00")"));
 	EXPECT_LT(script.find(R"(CREATE_TOWN_CENTRE(0, )"), script.find(R"(CREATE_ABODE(0, )"));
 	// The neutral town comes last, with the next number
-	const auto third = script.find(R"(CREATE_WORSHIP_SITE("2000.00,100.00", 0, "PLAYER_THREE", "JAPANESE", 0, 1000))");
+	const auto third = script.find(R"(CREATE_CITADEL("2000.00,100.00", 0, "PLAYER_THREE", 50, 1000))");
 	const auto neutralTown = script.find(R"(CREATE_TOWN(3, "3000.00,3000.00", "NEUTRAL", 6, "GREEK"))");
 	ASSERT_NE(third, std::string::npos);
 	ASSERT_NE(neutralTown, std::string::npos);
@@ -588,6 +587,30 @@ TEST(GeneratedLand, EachOtherPlayerIsAComputerGodAsOnTheSkirmishLands)
 	// The cap comes just after the town, before its belief
 	EXPECT_LT(script.find(R"(SET_TOWN_BELIEF_CAP(1, )"), script.find(R"(SET_TOWN_BELIEF(1, )"));
 	EXPECT_GT(script.find(R"(SET_TOWN_BELIEF_CAP(1, )"), town);
+}
+
+TEST(GeneratedLand, OnlyALandForOneOrTwoPlayersStartsWithBuiltWorshipSites)
+{
+	// Two Gods makes a built worship site for each player, and a land with only the player takes the start of Two Gods.
+	// Three Gods and Four Gods make none: the villagers build the site that the temple asks for.
+	EXPECT_TRUE(generated_land::StartsWithBuiltWorshipSite(0));
+	EXPECT_TRUE(generated_land::StartsWithBuiltWorshipSite(1));
+	EXPECT_FALSE(generated_land::StartsWithBuiltWorshipSite(2));
+	EXPECT_FALSE(generated_land::StartsWithBuiltWorshipSite(3));
+
+	auto plan = StartAt(100.0f);
+	plan.neutral.push_back(StartAt(4000.0f).town);
+	EXPECT_EQ(CountOf(generated_land::SettlementScript(plan), "CREATE_WORSHIP_SITE"), 1u);
+	const std::array two {StartAt(1000.0f)};
+	EXPECT_EQ(CountOf(generated_land::SettlementScript(plan, two), "CREATE_WORSHIP_SITE"), 2u);
+	const std::array three {StartAt(1000.0f), StartAt(2000.0f)};
+	const auto threeScript = generated_land::SettlementScript(plan, three);
+	EXPECT_EQ(CountOf(threeScript, "CREATE_WORSHIP_SITE"), 0u);
+	EXPECT_EQ(CountOf(threeScript, "CREATE_CITADEL"), 3u);
+	const std::array four {StartAt(1000.0f), StartAt(2000.0f), StartAt(3000.0f)};
+	const auto fourScript = generated_land::SettlementScript(plan, four);
+	EXPECT_EQ(CountOf(fourScript, "CREATE_WORSHIP_SITE"), 0u);
+	EXPECT_EQ(CountOf(fourScript, "CREATE_CITADEL"), 4u);
 }
 
 TEST(GeneratedLand, TheComputerGodsTakeTheCreaturesOfTheSkirmishLandWithTheSameCountOfPlayers)
