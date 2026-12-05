@@ -16,6 +16,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <queue>
@@ -307,6 +308,23 @@ void HoldCreatureRig(const std::filesystem::path& path, const std::filesystem::p
 		Locator::creatureArtSystem::value().HoldSpecies(species);
 	}
 }
+
+/// Write a warning for each block of a pack that the game cannot read. The game makes the same message and does not
+/// show it. The load continues without the blocks.
+void LogSegmentsNotRead(const pack::PackFile& pack, std::initializer_list<std::string_view> mainBlocks)
+{
+	for (const auto name : mainBlocks)
+	{
+		if (!pack.HasBlock(std::string(name)))
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("game"), "Cannot load segment {}", name);
+		}
+	}
+	for (const auto& name : pack.GetSegmentsNotRead())
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "Cannot load segment {}", name);
+	}
+}
 } // namespace
 
 void StartLogs(const std::string& logFile, const LogLevels& levels)
@@ -517,11 +535,17 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "Unable to load AllMeshes.g3d: {}", pack::ResultToStr(packResult));
 		return false;
 	}
+	LogSegmentsNotRead(*pack, {"INFO", "MESHES"});
 
 	view.StartupStep("mesh pack read");
 	const auto& meshes = pack->GetMeshes();
 	for (uint32_t i = 0; i < meshes.size(); ++i)
 	{
+		// A mesh with an offset outside the MESHES block stays out of the cache
+		if (meshes[i].empty())
+		{
+			continue;
+		}
 		meshManager.Register(
 		    static_cast<MeshId>(i),
 		    [pack, i, packPath] {
@@ -573,12 +597,17 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "Unable to load AllAnims.anm: {}", pack::ResultToStr(packResult));
 		return false;
 	}
+	LogSegmentsNotRead(animationPack, {"Body"});
 
 	const auto& animations = animationPack.GetAnimations();
 	// TODO (#749) use std::views::enumerate
 	for (size_t i = 0; i < animations.size(); i++)
 	{
-		animationManager.Load(i, resources::L3DAnimLoader::FromBufferTag {}, animations[i]);
+		// An animation with no keyframes block stays out of the cache
+		if (!animations[i].empty())
+		{
+			animationManager.Load(i, resources::L3DAnimLoader::FromBufferTag {}, animations[i]);
+		}
 	}
 	view.StartupStep("animation pack");
 	// The game stops one of the packed clips playing round and round as it loads them
