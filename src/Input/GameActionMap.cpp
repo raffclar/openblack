@@ -508,6 +508,20 @@ bool GameActionMap::AdmitEvent(const SDL_Event& event)
 	{
 		return false;
 	}
+	if (event.type == SDL_WINDOWEVENT &&
+	    (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || event.window.event == SDL_WINDOWEVENT_FOCUS_LOST))
+	{
+		_windowFocus = event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED;
+	}
+	// A window in the background gets no turn of the wheel of the desk mouse
+	if (event.type == SDL_MOUSEWHEEL && IsDeskMouseEvent(event))
+	{
+		const bool focus = _windowFocus.value_or(!Locator::windowing::has_value() || Locator::windowing::value().HasFocus());
+		if (!DeskWheelReachesGame(k_Platform, focus))
+		{
+			return false;
+		}
+	}
 	const bool was = _lock.Locked();
 	const auto verdict = _lock.Filter(event);
 	if (verdict == LockVerdict::Release)
