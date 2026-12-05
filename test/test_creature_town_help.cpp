@@ -166,6 +166,13 @@ TEST(CreatureTownHelp, AVillagerIsMadeABreeder)
 	EXPECT_FALSE(help::CanMakeBreeder({.available = true, .hasTown = false}));
 }
 
+// A walking skeleton cannot become a breeder, but a villager that follows a disciple can
+TEST(CreatureTownHelp, ASkeletonIsNoBreederButAFollowerCanBeOne)
+{
+	EXPECT_FALSE(help::CanMakeBreeder({.available = true, .skeleton = true, .hasTown = true}));
+	EXPECT_TRUE(help::CanMakeBreeder({.available = true, .hasTown = true, .disciple = false, .townBreeders = 0}));
+}
+
 // A villager far from home is carried to two metres from its home and put down
 TEST(CreatureTownHelp, AVillagerIsTakenHome)
 {

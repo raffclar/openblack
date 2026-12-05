@@ -309,7 +309,7 @@ bool creature_town_help::FarFromHome(float distanceFromHome)
 
 bool creature_town_help::CanMakeBreeder(const BreederFacts& facts)
 {
-	return facts.available && facts.hasTown && !facts.disciple && !facts.follower && facts.townBreeders < k_MostBreeders;
+	return facts.available && !facts.skeleton && facts.hasTown && !facts.disciple && facts.townBreeders < k_MostBreeders;
 }
 
 std::optional<PlayerNames> creature_town_help::WatchingPlayer(PlayerNames owner, bool networkGame, PlayerNames localPlayer)
