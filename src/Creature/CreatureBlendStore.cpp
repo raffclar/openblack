@@ -432,16 +432,57 @@ void creature_blends::BackgroundPrepare::Finish()
 
 void creature_blends::ForgetOld(Stores& stores, uint32_t shaping)
 {
-	std::erase_if(stores.prepared, [shaping](const auto& kept) { return kept.second.shaping + 2 < shaping; });
-	const auto unused = [shaping](uint32_t used) { return used + k_UnusedShapesKept < shaping; };
-	// The turns of a forgotten adjusted animation go with it, because no blend can find the animation again
-	std::erase_if(stores.adjusted, [&stores, &unused](const auto& kept) {
-		if (!kept.second.has_value() || !unused(kept.second->shaping))
-		{
+	// A walk of a store finds the lowest count of shapes of the entries that stay. Until an entry with that count can go,
+	// the next walks of the store forget nothing, so they do not occur.
+	const auto mayForget = [shaping](const std::optional<uint32_t>& lowest, uint32_t kept) {
+		return !lowest.has_value() || *lowest + kept < shaping;
+	};
+	constexpr uint32_t k_PreparedShapesKept = 2;
+	if (mayForget(stores.lowest.prepared, k_PreparedShapesKept))
+	{
+		auto lowest = shaping;
+		std::erase_if(stores.prepared, [shaping, &lowest](const auto& kept) {
+			if (kept.second.shaping + k_PreparedShapesKept < shaping)
+			{
+				return true;
+			}
+			lowest = std::min(lowest, kept.second.shaping);
 			return false;
-		}
-		stores.turns.erase(&kept.second->animation);
-		return true;
-	});
-	std::erase_if(stores.turns, [&unused](const auto& kept) { return unused(kept.second.shaping); });
+		});
+		stores.lowest.prepared = lowest;
+	}
+	const auto unused = [shaping](uint32_t used) { return used + k_UnusedShapesKept < shaping; };
+	if (mayForget(stores.lowest.adjusted, k_UnusedShapesKept))
+	{
+		// The turns of a forgotten adjusted animation go with it, because no blend can find the animation again. An entry
+		// with no animation never goes.
+		auto lowest = shaping;
+		std::erase_if(stores.adjusted, [&stores, &unused, &lowest](const auto& kept) {
+			if (!kept.second.has_value())
+			{
+				return false;
+			}
+			if (!unused(kept.second->shaping))
+			{
+				lowest = std::min(lowest, kept.second->shaping);
+				return false;
+			}
+			stores.turns.erase(&kept.second->animation);
+			return true;
+		});
+		stores.lowest.adjusted = lowest;
+	}
+	if (mayForget(stores.lowest.turns, k_UnusedShapesKept))
+	{
+		auto lowest = shaping;
+		std::erase_if(stores.turns, [&unused, &lowest](const auto& kept) {
+			if (unused(kept.second.shaping))
+			{
+				return true;
+			}
+			lowest = std::min(lowest, kept.second.shaping);
+			return false;
+		});
+		stores.lowest.turns = lowest;
+	}
 }
