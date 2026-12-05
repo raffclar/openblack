@@ -60,6 +60,7 @@
 #include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
+#include "Common/X87.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureHandGlow.h"
 #include "Creature/CreatureScriptAgendas.h"
@@ -2316,13 +2317,8 @@ void SetObjectFadeIn() // 384 SET_OBJECT_FADE_IN
 
 void SquareRoot() // 397 SQUARE_ROOT
 {
-	const auto value = Popf();
-	auto root = 0.0f;
-	if (value > 0.0f)
-	{
-		root = std::sqrt(value);
-	}
-	Pushf(root);
+	// The game does not check the value: a negative value gives the FPU's NaN
+	Pushf(x87::SqrtAsFpu(Popf()));
 }
 
 void RestartObject() // 406 RESTART_OBJECT
