@@ -11,6 +11,8 @@
 
 #include <SaveSlots.h>
 
+#include "Controls.h"
+
 using namespace openblack::gui;
 
 namespace
@@ -61,12 +63,7 @@ saving_box::Layout saving_box::LayoutFor(int left, int right)
 
 int saving_box::TextTop(const DialogRect& rect, float textHeight)
 {
-	const auto height = static_cast<float>(rect.Height());
-	if (!(textHeight < height))
-	{
-		return rect.min.y;
-	}
-	return static_cast<int>(((height - textHeight) * 0.5f) + static_cast<float>(rect.min.y));
+	return StaticText::CentredTop(rect, textHeight);
 }
 
 void saving_box::Draw(const DialogPainter& painter, glm::u16vec2 resolution, std::u16string_view text, bool darken)
