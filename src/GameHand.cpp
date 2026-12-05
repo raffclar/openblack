@@ -1066,7 +1066,7 @@ void Game::UpdateHandFrame(std::chrono::microseconds deltaTime)
 		// The leashes' ropes swing from where the hand now is
 		{
 			auto creatureLeash = profiler.BeginScoped(Profiler::Stage::CreatureLeashUpdate);
-			Locator::leashSystem::value().Update(std::chrono::duration<float>(gameTime).count());
+			Locator::leashSystem::value().Update(frame_pace::Seconds(gameTime));
 		}
 
 		// Holding a miracle's seed, the hand takes the still pose of its hold, sways with the seed and tips with a pour. A
@@ -1550,7 +1550,7 @@ void Game::UpdateDrawnHand(std::chrono::microseconds deltaTime, Profiler& profil
 		auto miracleFx = profiler.BeginScoped(Profiler::Stage::MiracleFxUpdate);
 		const bool insideTemple = Locator::temple::has_value() && Locator::temple::value().Active();
 		Locator::miracleFxSystem::value().Update(std::chrono::duration_cast<std::chrono::duration<float>>(deltaTime).count(),
-		                                         std::chrono::duration<float>(gameTime).count(),
+		                                         frame_pace::Seconds(gameTime),
 		                                         hand_visibility::ShowsMiracleEffects(IsHandDrawn(), insideTemple));
 	}
 	Locator::entitiesRegistry::value().SetDirty();

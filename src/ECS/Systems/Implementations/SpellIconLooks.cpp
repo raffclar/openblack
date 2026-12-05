@@ -274,7 +274,7 @@ void SpellIconSystem::UpdateHolderEffects(std::chrono::milliseconds frameRealTim
 	                             [&registry, drawList](entt::entity entity) { return drawList->Decides(registry, entity); })
 	                       : drawers;
 	const auto* sites = Locator::worshipSiteSystem::has_value() ? &Locator::worshipSiteSystem::value() : nullptr;
-	const float gameSeconds = std::chrono::duration<float>(frameGameTime).count();
+	const float gameSeconds = frame_pace::Seconds(frameGameTime);
 	// The seed turns, and the effect of its holder continues, only in a frame that draws the seed
 	const auto drawSeed = [this, particles, step, gameSeconds](entt::entity seed, bool drawn, std::optional<uint8_t> alpha) {
 		TurnSeedOf(seed, gameSeconds, drawn);
