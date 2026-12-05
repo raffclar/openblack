@@ -45,11 +45,12 @@ TEST(EffectsAfterParticles, TheFloatingNumbersComeAfterTheVillageCentresAndBefor
 	EXPECT_LT(PlaceOf(Step::FloatingNumbers), PlaceOf(Step::Rain));
 }
 
-TEST(EffectsAfterParticles, TheNamesComeAfterTheWeatherAndTheTipBubbleLast)
+TEST(EffectsAfterParticles, TheNamesComeAfterTheWeatherAndTheTribalPowerNamesLast)
 {
 	EXPECT_LT(PlaceOf(Step::Rain), PlaceOf(Step::Snowfall));
 	EXPECT_GT(PlaceOf(Step::VillagerNames), PlaceOf(Step::Snowfall));
-	EXPECT_EQ(PlaceOf(Step::TipBubble), static_cast<std::ptrdiff_t>(k_Order.size()) - 1);
+	EXPECT_GT(PlaceOf(Step::TipBubble), PlaceOf(Step::VillagerNames));
+	EXPECT_EQ(PlaceOf(Step::TribalPowerNames), static_cast<std::ptrdiff_t>(k_Order.size()) - 1);
 }
 
 TEST(EffectsAfterParticles, EachGroupOfLabelsComesOneTimeInTheOrderOfTheGroups)
