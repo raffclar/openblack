@@ -69,6 +69,7 @@
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
+#include "ECS/Components/CreaturePartner.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Fire.h"
@@ -1783,6 +1784,18 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 		return impression != nullptr
 		           ? static_cast<double>(impression->belief.belief.at(static_cast<size_t>(PlayerNames::PLAYER_ONE)))
 		           : 0.0;
+	}
+	case checks::Quantity::CreatureMindStill:
+	{
+		const auto creature = CreatureAt(creatureIndex());
+		if (!creature.has_value())
+		{
+			return std::nullopt;
+		}
+		const auto* fighting = registry.TryGet<const ecs::components::CreatureFighting>(*creature);
+		const bool stillForFight =
+		    fighting != nullptr && fighting->part == ecs::components::CreatureFighting::Part::StandsStill;
+		return registry.AllOf<ecs::components::CreatureDemobilised>(*creature) || stillForFight ? 1.0 : 0.0;
 	}
 	}
 	return std::nullopt;

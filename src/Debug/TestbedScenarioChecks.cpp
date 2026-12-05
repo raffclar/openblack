@@ -136,6 +136,8 @@ std::string_view Name(Quantity quantity)
 		return "the dance of the artefact is under way";
 	case Quantity::TownBeliefInPlayer:
 		return "the belief of the town in the player";
+	case Quantity::CreatureMindStill:
+		return "the mind of the creature stands still";
 	case Quantity::ArtefactsNear:
 		return "the artefacts near the point";
 	}

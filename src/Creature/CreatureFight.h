@@ -1070,12 +1070,13 @@ enum class OpponentRemoved : uint8_t
 	GiveUp,
 	/// It forgets its partner and continues with what it does
 	Forget,
-	/// It forgets its partner and continues with what it does. Its mind stays still, and nothing frees the mind again.
-	ForgetStandingStill,
+	/// It forgets its partner and continues with what it does. Its mind stood still for the partner. The mind does not
+	/// stand still after this, so the creature chooses its own plans again.
+	ForgetAndFreeMind,
 };
 /// What the creature that stays does after the game removed its opponent: it gives up when its plan or its steps use the
 /// removed creature, else it forgets the partner. A mind that the first creature made stand still, before the order to
-/// obey, stays still.
+/// obey, does not stand still after this.
 [[nodiscard]] OpponentRemoved WhenOpponentRemoved(bool usesOpponent, bool mindStandsStill);
 /// The two creatures of a fight as the creature that stays stops, after the game removed its opponent. The removed
 /// creature keeps what it was in the fight when it went.

@@ -1086,7 +1086,7 @@ TEST_F(CreatureFightSystemTest, TheRemovalOfTheOtherCreatureLetsTheFirstCreature
 	EXPECT_FALSE(registry.Valid(arena));
 }
 
-TEST_F(CreatureFightSystemTest, AnAskedCreatureWhoseMindStandsStillStaysStillWhenTheFirstCreatureGoes)
+TEST_F(CreatureFightSystemTest, AnAskedCreatureWhoseMindStandsStillIsFreeWhenTheFirstCreatureGoes)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	for (const auto self : {_first, _second})
@@ -1094,12 +1094,14 @@ TEST_F(CreatureFightSystemTest, AnAskedCreatureWhoseMindStandsStillStaysStillWhe
 		registry.Get<CreatureFighting>(self).stage = CreatureFighting::Stage::FaceOff;
 	}
 	registry.Get<CreatureFighting>(_second).part = CreatureFighting::Part::StandsStill;
+	registry.AssignOrReplace<CreatureDemobilised>(_second);
 	_fights.Withdraw(_first);
 	registry.Destroy(_first);
 	_fights.NoticeRemovedOpponent(_second);
-	// It leaves the fight with no stop. Nothing frees its mind again.
+	// It leaves the fight with no stop. Its mind does not stand still, so it chooses its own plans again.
 	EXPECT_FALSE(registry.AllOf<CreatureFighting>(_second));
-	EXPECT_TRUE(registry.AllOf<CreatureDemobilised>(_second));
+	EXPECT_FALSE(registry.AllOf<CreatureDemobilised>(_second));
+	EXPECT_FALSE(_fights.IsFighting(_second));
 }
 
 TEST_F(CreatureFightSystemTest, AnAskedCreatureForgetsTheFirstCreatureThatGoesBeforeItsMindStandsStill)
