@@ -698,32 +698,27 @@ CreatureMindSystem::ChooseActivity(entt::entity creature, const CreatureMindStat
 		return std::nullopt;
 	}
 	const auto& rules = tables->rules.at(static_cast<size_t>(desire));
-	const auto beliefs = mind.beliefs.HeldNewestFirst();
-	// The lists get their memory one time, not again as they grow
+	// Only a belief about a whole thing can give an activity. The store keeps these beliefs together, the newest first.
 	std::vector<ChosenActivity> found;
-	found.reserve(beliefs.size());
 	std::vector<float> worth;
-	worth.reserve(beliefs.size());
 	const bool lookedAt = LookedAtByItsPlayer(creature);
-	for (const auto* held : beliefs)
-	{
-		const auto& belief = *held;
+	mind.beliefs.ForEachWholeThingNewestFirst([&](const creature_object_beliefs::Belief& belief) {
 		const auto kind = creature_activity::WholeOf(belief.kind);
 		if (!kind.has_value() || belief.thing == creature || !registry.Valid(belief.thing))
 		{
-			continue;
+			return;
 		}
 		const auto facts = WholeFactsOf(registry, creature, belief.thing, *kind, *tables, lookedAt);
 		if (!creature_activity::CanBeAbout(desire, facts, mind.mayAttackOwnPlayer))
 		{
-			continue;
+			return;
 		}
 		const auto usefulness =
 		    ActivityUsefulness(creature, mind, desire, belief.thing) *
 		    mind_detail::Nearness(registry, creature, at->position, belief.thing, belief.place, rules.distanceWeight);
 		found.push_back({.whole = belief.thing, .kind = *kind, .usefulness = usefulness});
 		worth.push_back(usefulness);
-	}
+	});
 	const auto best = creature_activity::MostUseful(worth);
 	return best.has_value() ? std::optional(found.at(*best)) : std::nullopt;
 }
