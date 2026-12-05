@@ -10,8 +10,11 @@
 #pragma once
 
 #include <array>
+#include <optional>
+#include <span>
 #include <vector>
 
+#include <entt/entity/entity.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
@@ -56,6 +59,8 @@ inline constexpr float k_RoundBoxRatio = 1.4f;
 inline constexpr float k_TrunkRadius = 0.3f;
 /// The radius of the circle that the free place test puts at the place
 inline constexpr float k_ProbeRadius = 0.5f;
+/// The radius of the circle that the search for a building site puts at the place where the hand lets go of a thing
+inline constexpr float k_SiteProbeRadius = 0.3f;
 
 /// The three rows of a thing's turn and scale: where the model's x, y and z axes go
 using Rows = std::array<glm::vec3, 3>;
@@ -95,6 +100,30 @@ using Rows = std::array<glm::vec3, 3>;
 
 /// Whether a circle touches an outline: its bounding circle and, when the outline has parts, one of the parts
 [[nodiscard]] bool Collides(const Outline& outline, const Circle& other);
+
+/// Whether a circle touches an outline, when the circle asks. The game then puts the circle first in the test of the
+/// bounding circle, and each part first in the test of a part. This order changes the last bit of the sums.
+[[nodiscard]] bool Touches(const Circle& circle, const Outline& outline);
+
+/// A thing of a cell, as the search for a building site under a let go of the hand sees it
+struct SiteCandidate
+{
+	entt::entity thing {entt::null};
+	/// The game marks the thing as fixed to the land (see FixedKinds.h)
+	bool fixedKind {false};
+	/// The thing is built and its life is full
+	bool whole {false};
+	/// The outline of the thing, none when the thing has no outline
+	const Outline* outline {nullptr};
+};
+
+/// The building site at a place where the hand lets go of a thing. The search looks at each thing of the place's cell
+/// in the order of the cell. A thing is a site when all these conditions are true:
+/// - The game marks it as fixed to the land.
+/// - It is not built, or its life is not full.
+/// - It has no outline, or a circle of 0.3 units at the place touches its outline.
+/// The last site of the cell is the site at the place. None when the cell has no site.
+[[nodiscard]] std::optional<entt::entity> SiteAt(std::span<const SiteCandidate> cell, glm::vec2 place);
 
 /// Whether the game makes a thing at a place: the place is free of the fixed things, or it is water
 [[nodiscard]] constexpr bool OkToCreate(bool collidesWithFixed, bool water)

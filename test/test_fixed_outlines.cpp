@@ -117,3 +117,51 @@ TEST(FixedOutlines, PilesAndModelsNotLoadedHaveNone)
 	registry.Assign<components::Feature>(feature);
 	EXPECT_FALSE(systems::FixedOutlineSystem::OutlineOf(registry, feature).has_value());
 }
+
+TEST(FixedOutlines, ACircleThatAsksPutsItselfFirstInTheSums)
+{
+	// On this edge the two orders of the sums give two answers
+	const Outline outline {.bounds = CircleOf({0.0f, 0.0f}, 3.29562116f), .parts = {}};
+	const auto probe = CircleOf({3.59562135f, 0.0f}, k_SiteProbeRadius);
+	EXPECT_TRUE(Touches(probe, outline));
+	EXPECT_FALSE(Collides(outline, probe));
+}
+
+TEST(FixedOutlines, ASiteProbeNeedsAPartOfALongBox)
+{
+	const auto outline = OfModelBox(Unturned(1.0f), {0.0f, 0.0f}, 0.0f, 1.0f, glm::vec3(0.0f), {7.0f, 1.0f, 1.0f});
+	EXPECT_FALSE(Touches(CircleOf({0.0f, 5.0f}, k_SiteProbeRadius), outline));
+	EXPECT_TRUE(Touches(CircleOf({6.0f, 1.2f}, k_SiteProbeRadius), outline));
+}
+
+TEST(FixedOutlines, TheSiteIsTheLastThingOfTheCellThatGoesUpUnderThePlace)
+{
+	const Outline near {.bounds = CircleOf({0.0f, 0.0f}, 2.0f), .parts = {}};
+	const Outline far {.bounds = CircleOf({20.0f, 0.0f}, 2.0f), .parts = {}};
+	const auto first = static_cast<entt::entity>(1);
+	const auto second = static_cast<entt::entity>(2);
+	const auto whole = static_cast<entt::entity>(3);
+	const auto loose = static_cast<entt::entity>(4);
+	const auto away = static_cast<entt::entity>(5);
+	const std::array cell {
+	    SiteCandidate {.thing = first, .fixedKind = true, .whole = false, .outline = &near},
+	    SiteCandidate {.thing = second, .fixedKind = true, .whole = false, .outline = &near},
+	    // Built with its full life, not marked as fixed, or away from the place: no site
+	    SiteCandidate {.thing = whole, .fixedKind = true, .whole = true, .outline = &near},
+	    SiteCandidate {.thing = loose, .fixedKind = false, .whole = false, .outline = &near},
+	    SiteCandidate {.thing = away, .fixedKind = true, .whole = false, .outline = &far},
+	};
+	EXPECT_EQ(SiteAt(cell, {1.0f, 0.0f}), std::optional(second));
+	EXPECT_EQ(SiteAt(std::span(cell).first(1), {1.0f, 0.0f}), std::optional(first));
+	EXPECT_EQ(SiteAt(std::span(cell).subspan(2), {1.0f, 0.0f}), std::nullopt);
+	// The circle of 0.3 units reaches just past the outline
+	EXPECT_EQ(SiteAt(cell, {2.29f, 0.0f}), std::optional(second));
+	EXPECT_EQ(SiteAt(cell, {2.31f, 0.0f}), std::nullopt);
+}
+
+TEST(FixedOutlines, AThingWithNoOutlineIsASiteAnywhereInTheCell)
+{
+	const auto site = static_cast<entt::entity>(7);
+	const std::array cell {SiteCandidate {.thing = site, .fixedKind = true, .whole = false, .outline = nullptr}};
+	EXPECT_EQ(SiteAt(cell, {100.0f, 100.0f}), std::optional(site));
+}

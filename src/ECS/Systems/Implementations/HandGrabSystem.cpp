@@ -1655,6 +1655,14 @@ void HandGrabSystem::LetGo(HandGrab& grab, glm::vec3 velocity, const std::option
 	// Out of the hand it keeps no light of the hand, on every computer
 	registry.Remove<InHand>(object);
 	registry.Remove<HeldLight>(object);
+	const auto player = _world->HandPlayer();
+	// A tree, a dead tree, a fence or a pot over a building site that stores its resource goes into the site at once. The
+	// thing goes from the game, so it is not thrown or poured, and the help does not count it.
+	if (!forced && _world->TakeIntoSiteUnderHand(object, player))
+	{
+		registry.SetDirty();
+		return;
+	}
 	// Its reactions spread again
 	_world->SpreadReactionsAgain(object);
 	// The help counts each thing that the local hand lets go of, also a pour or a drop that the hand must do
@@ -1673,7 +1681,6 @@ void HandGrabSystem::LetGo(HandGrab& grab, glm::vec3 velocity, const std::option
 		// It starts from the start that the player's computer sent
 		_world->StartThrowFrom(object, *start);
 	}
-	const auto player = _world->HandPlayer();
 	if (!forced && registry.AllOf<Pot>(object))
 	{
 		// Let go over the land, a pot calls the people to it again before it is poured or thrown
