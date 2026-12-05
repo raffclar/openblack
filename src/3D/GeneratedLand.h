@@ -126,6 +126,15 @@ struct PlayerStart
 	return {.change = change, .skirmish = skirmish, .slotsFilled = networkGame || allComputerGods};
 }
 
+/// Whether the temple of each player starts with a built worship site, for a land with this count of computer gods. The
+/// land takes the start of the skirmish land with the same count of players. Two Gods makes a built site for each
+/// player. Three Gods and Four Gods make none: there, each temple asks for the site of its town and the villagers build
+/// it. A land with only the player takes the start of Two Gods.
+[[nodiscard]] constexpr bool StartsWithBuiltWorshipSite(size_t computerGods)
+{
+	return computerGods <= 1;
+}
+
 /// Whether the land at a path keeps the alignment of the player in the profile as the player plays. A generated land for
 /// one player loads as the testbed, so it keeps nothing in the profile: not the creature and not the alignment. A saved
 /// game of that land keeps nothing too. Every other land keeps the alignment.
