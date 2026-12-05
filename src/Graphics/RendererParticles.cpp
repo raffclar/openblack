@@ -62,6 +62,7 @@
 #include "ECS/Systems/TownSystemInterface.h"
 #include "EngineConfig.h"
 #include "Graphics/DrawnFrame.h"
+#include "Graphics/FilmGlows.h"
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/IndexBuffer.h"
 #include "Graphics/InterfaceCreatures.h"
@@ -785,12 +786,8 @@ float Renderer::GlowShellHalfDiagonal() const
 }
 
 void Renderer::DrawCreatureHandGlows(uint16_t viewId, const ecs::components::CreatureHandGlows& glows,
-                                     const glm::mat4& projection, bool reflection, std::optional<glm::vec3> cameraOrigin) const
+                                     const glm::mat4& projection, bool reflection, const glm::vec3& cameraOrigin) const
 {
-	// Each glow is the shell over the creed model, in white, with its texture
-	const auto name = std::string("raw/") + std::string(particles::volume_glow::k_Textures.at(creature_hand_glow::k_Texture));
-	const auto texture = entt::hashed_string(name.c_str()).value();
-	const auto alpha = entt::hashed_string((name + "a").c_str()).value();
 	const float halfDiagonal = GlowShellHalfDiagonal();
 	const bool maximumDetail = Locator::config::value().maximumDetail;
 	// The game puts each glow into the sort at the place of its own matrix, in the order of the places
@@ -800,27 +797,14 @@ void Renderer::DrawCreatureHandGlows(uint16_t viewId, const ecs::components::Cre
 		{
 			continue;
 		}
-		uint32_t depth = 0;
-		if (cameraOrigin.has_value())
+		const auto depth =
+		    object_draw::GlowShellDepth(halfDiagonal, placed->size, glm::vec3(placed->model[3]), cameraOrigin, maximumDetail);
+		if (!depth.has_value())
 		{
-			const auto sorted = object_draw::GlowShellDepth(halfDiagonal, placed->size, glm::vec3(placed->model[3]),
-			                                                *cameraOrigin, maximumDetail);
-			if (!sorted.has_value())
-			{
-				continue;
-			}
-			depth = *sorted;
+			continue;
 		}
-		const particles::draw::ShellDraw shell {
-		    .object = entt::null,
-		    .zoom = placed->zoom,
-		    .argb = creature_hand_glow::k_Argb,
-		    .texture = texture,
-		    .alphaTexture = alpha,
-		    .uvOffset = placed->slide,
-		    .textureFraction = creature_hand_glow::k_TextureFraction,
-		};
-		SubmitGlowShell(viewId, resources::HashIdentifier(MeshId::Creed), placed->model, shell, projection, reflection, depth);
+		SubmitGlowShell(viewId, resources::HashIdentifier(MeshId::Creed), placed->model, film_glows::ShellOf(*placed),
+		                projection, reflection, *depth);
 	}
 }
 
@@ -864,8 +848,8 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 	};
 	const auto& textures = Locator::resources::value().GetTextures();
 
-	// The motes and the other puffs, which the fill collected, and the stars, sorted by how far they are from the film's
-	// camera
+	// The motes and the other puffs and the glows of the copy, which the fill collected, and the stars, sorted by how far
+	// they are from the film's camera
 	auto& frame = _filmParticleFrame;
 	if (!film.stars.empty())
 	{
@@ -911,6 +895,16 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 			const auto* program = _shaderManager->GetShader("ParticleInstanced");
 			for (const auto& command : _filmParticleCommands)
 			{
+				// A glow of the copy takes its place in the sort
+				if (command.kind == ItemKind::Shell)
+				{
+					if (command.first < _filmGlowModels.size() && _filmGlowModels[command.first].has_value())
+					{
+						SubmitGlowShell(viewId, resources::HashIdentifier(MeshId::Creed), *_filmGlowModels[command.first],
+						                frame.shells[command.first], film.projection, false, 0);
+					}
+					continue;
+				}
 				const auto& material = frame.materials[command.material];
 				if (command.kind != ItemKind::Sprite || !textures.Contains(material.texture))
 				{

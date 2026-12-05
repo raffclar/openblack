@@ -413,12 +413,12 @@ private:
 	/// The copy of the creature in the falling spell's film, in the film's view
 	void DrawFilmCopy(const DrawSceneDesc& desc, const interface_creatures::FilmCreature& shown,
 	                  const DrawnCreatures::Film& copy) const;
-	/// The motes, the stars and the burst of light of the falling spell's film, in the film's view
+	/// The motes, the stars, the glows of the copy and the burst of light of the falling spell's film, in the film's view
 	void DrawFilmEffects(const interface_creatures::FilmCreature& film) const;
-	/// The glows on a creature's body where its pose put them, in a view (a bgfx view id). With a camera, the draw sorts
-	/// each glow at its own place, and the far cull can cut it. With no camera, each glow gets the depth 0.
+	/// The glows on a creature's body where its pose put them, in a view (a bgfx view id). The draw sorts each glow at its
+	/// own place, and the far cull can cut it.
 	void DrawCreatureHandGlows(uint16_t viewId, const ecs::components::CreatureHandGlows& glows, const glm::mat4& projection,
-	                           bool reflection, std::optional<glm::vec3> cameraOrigin) const;
+	                           bool reflection, const glm::vec3& cameraOrigin) const;
 	/// The half diagonal of the box of the creed model, which the far cull of a glow uses
 	[[nodiscard]] float GlowShellHalfDiagonal() const;
 	/// The glows of the creed objects, each sorted by the distance of its object from the camera, in a view (a bgfx view id)
@@ -1364,6 +1364,8 @@ private:
 	mutable particles::draw::Frame _filmParticleFrame;
 	mutable std::vector<particles::draw::Command> _filmParticleCommands;
 	mutable std::vector<uint32_t> _filmSpriteOrder;
+	/// The matrix of each glow of the film's copy, by the index of its shell in the film's frame
+	mutable std::vector<std::optional<glm::mat4>> _filmGlowModels;
 	/// The particle light maps' frames stamped so far, by light map and frame
 	mutable std::unordered_map<uint64_t, std::unique_ptr<Texture2D>> _particleLightMaps;
 	/// The glowing shells' bands made so far, by model and part; none for a part that has no triangles to glow
