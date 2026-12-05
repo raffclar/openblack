@@ -108,7 +108,8 @@ namespace
 animals::Turn TurnAndStep(animals::Move& move, uint16_t turnAngle)
 {
 	const auto target = gutils::GetAngleFromXZ(move.position, move.goal);
-	const float distance = glm::length(glm::vec2(move.goal - move.position)) * map_coords::k_MetresPerFixed;
+	// The game measures the distance to the goal with the square root of its table
+	const float distance = gutils::GetDistanceInMetres(move.position, move.goal);
 	const auto turn = animals::TurnTowards(move.angle, target, turnAngle, move.speed, distance);
 	move.angle = turn.angle;
 	move.step = animals::StepAlong(move.angle, move.speed);

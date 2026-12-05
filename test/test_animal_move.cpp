@@ -15,6 +15,8 @@
 #include "3D/MapCoords.h"
 #include "Animals/AnimalMove.h"
 #include "Animals/Zoomer.h"
+#include "Common/GUtilsAngle.h"
+#include "Common/GUtilsDistance.h"
 
 using namespace openblack;
 using namespace openblack::animals;
@@ -56,6 +58,29 @@ TEST(AnimalMove, CloseToItsGoalItTurnsHarder)
 	EXPECT_EQ(far.step, k_TurnAngle);
 	EXPECT_GT(near.step, 0x1C0);
 	EXPECT_LE(near.step, 0x200);
+}
+
+TEST(AnimalMove, NearItsGoalItMeasuresTheDistanceAsTheGameDoes)
+{
+	// The animal faces +x. Each goal is behind it and to one side, near enough to make it turn harder. The turn uses the
+	// distance of the game's table, which can differ from the exact distance in its last digits.
+	bool differs = false;
+	for (int32_t x = -40; x <= -1; ++x)
+	{
+		for (int32_t z = 1; z <= 40; ++z)
+		{
+			const glm::ivec2 goal {x * 977, z * 1013};
+			Move move {.position = {0, 0}, .angle = 0, .speed = k_Speed};
+			const auto turn = SetUpMove(move, goal, k_TurnAngle);
+			const auto target = gutils::GetAngleFromXZ(glm::ivec2(0, 0), goal);
+			const float tableDistance = gutils::GetDistanceInMetres(glm::ivec2(0, 0), goal);
+			ASSERT_EQ(turn.step, TurnTowards(0, target, k_TurnAngle, k_Speed, tableDistance).step);
+			const float exactDistance = glm::length(glm::vec2(goal)) * map_coords::k_MetresPerFixed;
+			differs = differs || turn.step != TurnTowards(0, target, k_TurnAngle, k_Speed, exactDistance).step;
+		}
+	}
+	// At least one goal shows the difference, so the test can see the exact distance
+	EXPECT_TRUE(differs);
 }
 
 TEST(AnimalMove, ItStepsItsSpeedAndArrivesTheTurnAfterComingWithinAStep)
