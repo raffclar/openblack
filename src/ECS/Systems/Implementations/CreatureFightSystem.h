@@ -228,6 +228,9 @@ private:
 	[[nodiscard]] bool DraggedAway(const FightCameraModel& model) const;
 	/// Why names the end of the view for the transcript
 	void EndView(std::string_view why);
+	/// The view ends in three seconds, if it does not end already. Only the fight view of the player's camera counts
+	/// these seconds, so a view that waits under the camera of the hand does not start them.
+	void EndViewSoon();
 	/// Leaves the fight for good, its mind taking over again
 	void Leave(entt::entity creature);
 	/// Where the line from the player's fighter to its opponent meets the opponent's skin, as gestures need
@@ -271,12 +274,16 @@ private:
 	/// The player holds the button of a press on a body that the fight took. This stays true after the fight ends, until
 	/// the player lets go of the button.
 	bool _bodyPressHeld {false};
-	/// The fight the camera watches: the creature that made the arena and the other, and once the fight is over how
-	/// long the view lingers
+	/// The fight the camera watches: the creature that made the arena and the other.
+	/// - While the arena holds the fight, the view follows the fighters.
+	/// - When the end of the view starts, the view stays for three seconds and then ends. The arena can still hold the
+	///   fight at the start of these seconds.
+	/// - When the arena does not hold the fight, the camera is the player's own camera until the view ends.
 	struct Watched
 	{
 		entt::entity first;
 		entt::entity second;
+		bool arenaHeld {true};
 		std::optional<int32_t> lingerMilliseconds;
 	};
 	std::optional<Watched> _view;

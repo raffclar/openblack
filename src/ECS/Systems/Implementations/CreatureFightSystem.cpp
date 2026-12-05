@@ -893,10 +893,7 @@ void CreatureFightSystem::Withdraw(entt::entity creature)
 		taken->first = taken->first == creature ? entt::null : taken->first;
 		taken->second = taken->second == creature ? entt::null : taken->second;
 	}
-	if (_view.has_value() && (_view->first == creature || _view->second == creature))
-	{
-		EndView("creature_withdrawn");
-	}
+	// The fight view of the camera does not end at once. Its next update finds that the arena does not hold the fight.
 }
 
 bool CreatureFightSystem::IsFighting(entt::entity creature) const
@@ -2033,6 +2030,12 @@ void CreatureFightSystem::WinByOpponentsLife(entt::entity winner, entt::entity l
 	NoteFightOver(winner, "opponent_out_of_life");
 	// Only the body of the winner ends its fight, one time
 	EndFightFor(winner, true, LifePaymentsOf(registry, winner, 1));
+	// For a creature of the player, the fight view of the camera also ends in three seconds when the body of the winner
+	// is not in a fight state
+	if (owner == OwnPlayer())
+	{
+		EndViewSoon();
+	}
 	NoteStage(winner, fighting.stage, CreatureFighting::Stage::Respond);
 	fighting.stage = CreatureFighting::Stage::Respond;
 	fighting.played = false;
@@ -2069,6 +2072,12 @@ void CreatureFightSystem::EndFightFor(entt::entity creature, std::optional<bool>
 			    return fields;
 		    },
 		    ended);
+	}
+	// When the body of a creature ends its fight in a fight state, the fight view of the camera ends in three seconds.
+	// This is also true for a fight that the camera does not watch, as in the game.
+	if (lifePayments > 0)
+	{
+		EndViewSoon();
 	}
 	auto& record = registry.AllOf<CreatureFightRecord>(creature) ? registry.Get<CreatureFightRecord>(creature)
 	                                                             : registry.Assign<CreatureFightRecord>(creature);
