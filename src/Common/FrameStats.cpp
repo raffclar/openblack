@@ -53,6 +53,12 @@ std::string ToCsv(std::span<const FrameRecord> frames)
 	return text;
 }
 
+std::string SpikeText::Complete(std::optional<double> waitMilliseconds) const
+{
+	return waitMilliseconds.has_value() ? fmt::format("{}{:.2f}{}", head, *waitMilliseconds, tail)
+	                                    : fmt::format("{}unknown{}", head, tail);
+}
+
 Summary Window::Peek() const
 {
 	return Summarise(_times);
