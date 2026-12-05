@@ -211,6 +211,9 @@ private:
 		TakeOff,
 		Keep,
 	};
+	/// A faint forces a new plan on a creature in a fight. The creature gives up its action as a failure, its partner
+	/// stops, and the creature leaves its fight.
+	void StopFightForFaint(entt::entity creature);
 	/// Faints and lies out cold, to be taken home later
 	void Faint(entt::entity creature, Leash leash = Leash::TakeOff);
 	/// A knocked-out creature that is not dead for good gets up where it lies. Returns whether it got up.

@@ -42,6 +42,7 @@ enum class PackResult : uint8_t
 	ErrMissingBodyBlock,
 	ErrMissingAudioBankSampleTableBlock,
 	ErrMissingAudioWaveDataBlock,
+	ErrMissingFileSegmentBankInfoBlock,
 	ErrMissingTextureBlock,
 	ErrTextureBlockIdMismatch,
 	ErrTextureDuplicate,
@@ -261,11 +262,23 @@ protected:
 	std::vector<std::vector<uint8_t>> _audioSampleData;
 	/// High word of the LHAudioBankSampleTable header: non-zero marks an atmosphere bank
 	uint16_t _audioBankAtmosCount {0};
-	/// Start of the LHFileSegmentBankInfo block of a sound pack (all zero if the pack has none)
+	/// Start of the LHFileSegmentBankInfo block of a sound pack
 	AudioBankInfo _audioBankInfo {};
 	/// The names of the texture and keyframe blocks that the game cannot read: not in the file, not complete, or with a
 	/// picture that is not correct. The game continues the load without them.
 	std::vector<std::string> _segmentsNotRead;
+
+	/// The names of the blocks in the file that are not complete. The game cannot read them.
+	std::set<std::string> _incompleteBlocks;
+	/// The blocks that a sound bank needs
+	static constexpr std::array<const char*, 3> k_SoundBankBlocks = {"LHFileSegmentBankInfo", "LHAudioWaveData",
+	                                                                 "LHAudioBankSampleTable"};
+
+	/// Whether the file has one of the blocks of a sound bank, also one that is not complete
+	[[nodiscard]] bool HasSoundBankBlock() const noexcept;
+
+	/// The result of the checks that the game does for the blocks of a sound bank, in its order
+	[[nodiscard]] PackResult CheckSoundBankBlocks() const noexcept;
 
 	/// Read blocks from pack, only noting where those named in `unread` lie
 	PackResult ReadBlocks(std::istream& stream, const std::set<std::string>& unread) noexcept;

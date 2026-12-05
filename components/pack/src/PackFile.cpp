@@ -217,6 +217,8 @@ std::string_view openblack::pack::ResultToStr(PackResult result)
 		return "No LHAudioBankSampleTable block in pack.";
 	case PackResult::ErrMissingAudioWaveDataBlock:
 		return "No LHAudioWaveData block in sad pack.";
+	case PackResult::ErrMissingFileSegmentBankInfoBlock:
+		return "No LHFileSegmentBankInfo block in sad pack.";
 	case PackResult::ErrMissingTextureBlock:
 		return "Required texture block missing.";
 	case PackResult::ErrTextureBlockIdMismatch:
@@ -270,6 +272,7 @@ PackResult PackFile::ReadBlocks(std::istream& stream, const std::set<std::string
 		// The game finds the last block with a name, so a later block replaces an earlier block with the same name
 		_blocks.erase(name);
 		_unreadBlocks.erase(name);
+		_incompleteBlocks.erase(name);
 
 		const auto offset = static_cast<uint64_t>(stream.tellg());
 		if (fsize < offset + header.blockSize)
@@ -280,7 +283,9 @@ PackResult PackFile::ReadBlocks(std::istream& stream, const std::set<std::string
 			{
 				return PackResult::ErrFileTooSmall;
 			}
-			// The game cannot read a block that is not complete, and continues as if the block is not in the file
+			// The game cannot read a block that is not complete, and continues as if the block is not in the file. It still
+			// knows the name: a sound pack with a block of the bank that is not complete is a bank that fails to load.
+			_incompleteBlocks.insert(name);
 			break;
 		}
 
@@ -379,15 +384,13 @@ PackResult PackFile::ResolveAudioBankSampleTableBlock() noexcept
 
 	stream.read(reinterpret_cast<char*>(&_audioBankAtmosCount), sizeof(_audioBankAtmosCount));
 
-	if (sampleCount == 0)
-	{
-		return PackResult::ErrNoEntries;
-	}
-
 	_audioSampleHeaders.resize(sampleCount);
 
-	if (fsize != sizeof(uint32_t) + _audioSampleHeaders.size() * sizeof(_audioSampleHeaders[0]))
+	// The game reads the headers of all the samples after the count. A block with more bytes is not a fault, and a
+	// block with no samples is a bank with no samples.
+	if (fsize < sizeof(uint32_t) + _audioSampleHeaders.size() * sizeof(_audioSampleHeaders[0]))
 	{
+		_audioSampleHeaders.clear();
 		return PackResult::ErrFileTooSmall;
 	}
 
@@ -535,12 +538,10 @@ PackResult PackFile::ExtractAnimationsFromBlock() noexcept
 
 PackResult PackFile::ResolveFileSegmentBankInfoBlock() noexcept
 {
-	// The game won't load a sound bank without this block; here it stays optional so that the packs that only have a
-	// sample table keep loading.
 	_audioBankInfo = {};
 	if (!HasBlock("LHFileSegmentBankInfo"))
 	{
-		return PackResult::Success;
+		return PackResult::ErrMissingFileSegmentBankInfoBlock;
 	}
 
 	const auto& data = GetBlock("LHFileSegmentBankInfo");
@@ -749,6 +750,31 @@ PackResult PackFile::CreateBodyBlock() noexcept
 PackFile::PackFile() noexcept = default;
 PackFile::~PackFile() noexcept = default;
 
+bool PackFile::HasSoundBankBlock() const noexcept
+{
+	return std::ranges::any_of(k_SoundBankBlocks, [this](const char* name) {
+		return HasBlock(name) || _unreadBlocks.contains(name) || _incompleteBlocks.contains(name);
+	});
+}
+
+PackResult PackFile::CheckSoundBankBlocks() const noexcept
+{
+	// The game checks the blocks in this order and drops the whole bank at the first one that it cannot read
+	if (!HasBlock("LHFileSegmentBankInfo"))
+	{
+		return PackResult::ErrMissingFileSegmentBankInfoBlock;
+	}
+	if (!HasBlock("LHAudioWaveData") && !_unreadBlocks.contains("LHAudioWaveData"))
+	{
+		return PackResult::ErrMissingAudioWaveDataBlock;
+	}
+	if (!HasBlock("LHAudioBankSampleTable"))
+	{
+		return PackResult::ErrMissingAudioBankSampleTableBlock;
+	}
+	return PackResult::Success;
+}
+
 PackResult PackFile::ReadFile(std::istream& stream) noexcept
 {
 	return ReadFile(stream, {});
@@ -804,9 +830,16 @@ PackResult PackFile::ReadFile(std::istream& stream, const std::set<std::string>&
 		}
 	}
 
-	// Sound pack
-	if (HasBlock("LHAudioBankSampleTable"))
+	// Sound pack. The game drops the whole bank when the bank info, the sample data or the sample table is missing or
+	// not complete, and logs an error.
+	if (HasSoundBankBlock())
 	{
+		result = CheckSoundBankBlocks();
+		if (result != PackResult::Success)
+		{
+			return result;
+		}
+
 		result = ResolveAudioBankSampleTableBlock();
 		if (result != PackResult::Success)
 		{
@@ -838,7 +871,7 @@ PackResult PackFile::ReadAudioHeaders(std::istream& stream) noexcept
 {
 	const auto result = ReadFile(stream, {"LHAudioWaveData"});
 	const auto waveData = GetUnreadBlock("LHAudioWaveData");
-	if (result != PackResult::Success || !waveData.has_value() || !HasBlock("LHAudioBankSampleTable"))
+	if (result != PackResult::Success || !waveData.has_value())
 	{
 		return result;
 	}
@@ -890,11 +923,12 @@ PackResult PackFile::OpenAudioIndex(const std::filesystem::path& filepath) noexc
 	{
 		return result;
 	}
-	const auto waveData = GetUnreadBlock("LHAudioWaveData");
-	if (!waveData)
+	result = CheckSoundBankBlocks();
+	if (result != PackResult::Success)
 	{
-		return PackResult::ErrMissingAudioWaveDataBlock;
+		return result;
 	}
+	const auto waveData = GetUnreadBlock("LHAudioWaveData");
 	result = ResolveAudioBankSampleTableBlock();
 	if (result != PackResult::Success)
 	{

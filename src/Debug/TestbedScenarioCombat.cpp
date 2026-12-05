@@ -560,6 +560,21 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 	                 Fight(Kind::KnockOut, 1, 0, 17.8f)},
 	});
 
+	all.push_back({
+	    .id = "combat.arena_goes_at_knock_out_before_duel",
+	    .name = "The arena goes at a knock-out before the duel",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight: the player's red tiger starts the fight, so it makes the arena. Fourteen "
+	                   "seconds after the start, while the tigers turn to face each other in the arena before the duel, "
+	                   "the blue tiger is knocked out.",
+	    .expected = "At the knock-out the ring of light of the arena goes at once. The red tiger stops its fight in the "
+	                "same turn and does not wait in the arena.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 Fight(Kind::KnockOut, 1, 0, 12.8f)},
+	});
+
 	const auto enterTemple = [](float delaySeconds) {
 		return Command {
 		    .kind = Kind::EnterTemple, .delaySeconds = delaySeconds, .value = static_cast<size_t>(TempleRoom::Main)};

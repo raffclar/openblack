@@ -183,6 +183,7 @@
 #include "MagicLiving.h"
 #include "ObjectMeasures.h"
 #include "Resources/ResourcesInterface.h"
+#include "ScriptHeaders/ScriptPropertyRules.h"
 #include "Sound/MusicMood.h"
 
 using namespace openblack;
@@ -194,9 +195,8 @@ using creature_plan_actions::Target;
 
 namespace
 {
-/// The land's script that curses the player's creature, and how tall a creature of size 1 is
+/// The land's script that curses the player's creature
 constexpr std::string_view k_CurseScript = "CreatureCurse";
-constexpr float k_HeightOfSizeOne = 15.0f;
 
 /// The leash word of a mind file for a leash type: the word of the type's number
 size_t LeashWordOf(LeashType type)
@@ -589,7 +589,7 @@ std::optional<creaturemind::MindFileData> CreatureMindSystem::SaveMind(entt::ent
 				const auto found = std::ranges::find(variables, name, &lhvm::VMVar::name);
 				return found != variables.end() ? found->value.floatVal : 0.0f;
 			};
-			saved.size = global("OriginalSizeOfMyCreature") / k_HeightOfSizeOne;
+			saved.size = script::property_rules::CreatureSizeForHeight(global("OriginalSizeOfMyCreature"));
 			saved.strength = global("OriginalStrengthOfMyCreature");
 			saved.alignment = global("OriginalAlignmentOfMyCreature");
 		}

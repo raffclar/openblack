@@ -113,10 +113,23 @@ void CreatureFightSystem::KnockOut(entt::entity creature)
 			Win(fighting->opponent, creature, false);
 			return;
 		}
-		Leave(creature);
 	}
+	StopFightForFaint(creature);
 	Faint(creature);
 	MarkFainted(registry, creature);
+}
+
+void CreatureFightSystem::StopFightForFaint(entt::entity creature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.AllOf<CreatureFighting>(creature))
+	{
+		return;
+	}
+	// The faint forces a new plan, so the creature gives up its action as a failure. This stops its partner too. The
+	// creature that started the fight stops, and its arena goes at once, also before the duel.
+	CallOffWith(creature, fight::CallOffStart::Failure);
+	Leave(creature);
 }
 
 void CreatureFightSystem::ForceFaint(entt::entity creature)
@@ -127,10 +140,7 @@ void CreatureFightSystem::ForceFaint(entt::entity creature)
 	{
 		return;
 	}
-	if (registry.AllOf<CreatureFighting>(creature))
-	{
-		Leave(creature);
-	}
+	StopFightForFaint(creature);
 	Faint(creature);
 	MarkFainted(registry, creature);
 }
@@ -143,10 +153,7 @@ void CreatureFightSystem::FaintForScript(entt::entity creature)
 	{
 		return;
 	}
-	if (registry.AllOf<CreatureFighting>(creature))
-	{
-		Leave(creature);
-	}
+	StopFightForFaint(creature);
 	Faint(creature, Leash::Keep);
 }
 
@@ -255,11 +262,8 @@ void CreatureFightSystem::KillPermanently(entt::entity creature)
 	{
 		return;
 	}
-	if (registry.AllOf<CreatureFighting>(creature))
-	{
-		AbortFight(creature);
-		Leave(creature);
-	}
+	// The death for good forces a new plan, as a faint does
+	StopFightForFaint(creature);
 	// A creature killed for good lies dead, also when it got up from a faint a short time before
 	if (auto* needs = registry.TryGet<CreatureNeeds>(creature))
 	{
