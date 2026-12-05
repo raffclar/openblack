@@ -64,6 +64,7 @@ public:
 	void PlanTurn() override;
 	void LearnTurn() override;
 	void BeginTurn() override;
+	void MindTurnStart(entt::entity entity) override;
 	void MindTurn(entt::entity entity) override;
 	void DesiresTurn(entt::entity entity) override;
 	void PlanCreatureTurn(entt::entity creature) override;
