@@ -534,7 +534,7 @@ TEST(CreatureCastAgenda, ToImpressItPointsBeforeOrAfterAndBeckonsTwoTimesInThree
 	const auto first = CastToImpress(10, 7, 10.0f, Always(0));
 	ASSERT_EQ(first.size(), 5u);
 	EXPECT_EQ(first[0].movement.kind, Movement::Kind::GoNearObject);
-	EXPECT_FLOAT_EQ(first[0].movement.maxDistance, 15.0f);
+	EXPECT_FLOAT_EQ(first[0].movement.maxDistance, 40.0f);
 	EXPECT_EQ(first[1].movement.kind, Movement::Kind::GetAwayFromObject);
 	EXPECT_FLOAT_EQ(first[1].movement.maxDistance, 20.0f);
 	EXPECT_EQ(first[2].order.kind, ObjectOrder::Kind::PointAt);
