@@ -27,6 +27,7 @@
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
+#include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
@@ -141,7 +142,15 @@ void FieldSystem::ProcessField(entt::entity field, uint32_t turn)
 void FieldSystem::Update(std::chrono::duration<float, std::milli> gameTime)
 {
 	const float seconds = frame_pace::Seconds(gameTime);
-	Locator::entitiesRegistry::value().Each<Field>([this, seconds](Field& field) {
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* drawList = Locator::objectDrawListSystem::has_value() ? &Locator::objectDrawListSystem::value() : nullptr;
+	registry.Each<Field>([this, seconds, &registry, drawList](entt::entity entity, Field& field) {
+		// The crop moves to its height only in a frame that draws its field. A field out of the land's draw list keeps
+		// its height until the frames draw it again.
+		if (drawList != nullptr && !drawList->Drawn(registry, entity))
+		{
+			return;
+		}
 		if (const auto look = GetLook(field); look.has_value())
 		{
 			field.height = field_crop::Advance(field.height, look->height, seconds);
