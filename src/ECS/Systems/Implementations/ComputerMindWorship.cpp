@@ -27,7 +27,6 @@
 #include "ComputerMindRuleTable.h"
 #include "ComputerMindScaffolds.h"
 #include "ComputerMindTowns.h"
-#include "ECS/BuildingSiteList.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/AtHome.h"
@@ -862,11 +861,7 @@ bool MakeDisciple(RuleContext& context, computer_mind::Mind& mind, uint16_t node
 /// The building sites of a town, the newest first
 std::vector<entt::entity> NewestSitesOf(entt::entity town)
 {
-	auto sites = ecs::construction::SitesOfTown(town);
-	std::ranges::stable_sort(sites, std::greater {}, [town](entt::entity building) {
-		return ecs::building_site_list::NumberFor(*ecs::construction::SiteOf(town, building), town);
-	});
-	return sites;
+	return ecs::construction::SitesOfTownNewestFirst(town);
 }
 
 /// What the god knows of a town's site at a building

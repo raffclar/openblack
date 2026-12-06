@@ -145,6 +145,24 @@ std::vector<entt::entity> construction::SitesOfTown(entt::entity town)
 	return sites;
 }
 
+std::vector<entt::entity> construction::SitesOfTownNewestFirst(entt::entity town)
+{
+	const auto sites = SitesOfTown(town);
+	std::vector<uint32_t> numbers;
+	numbers.reserve(sites.size());
+	for (const auto building : sites)
+	{
+		numbers.push_back(building_site_list::NumberFor(*SiteOf(town, building), town));
+	}
+	std::vector<entt::entity> ordered;
+	ordered.reserve(sites.size());
+	for (const auto place : building_site::NewestFirst(numbers))
+	{
+		ordered.push_back(sites[place]);
+	}
+	return ordered;
+}
+
 entt::entity construction::TownOfSite(entt::entity building)
 {
 	const auto id = TownIdOf(building);
