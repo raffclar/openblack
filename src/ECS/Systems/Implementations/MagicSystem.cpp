@@ -32,6 +32,7 @@
 #include "ECS/ReportedCamera.h"
 #include "ECS/SpellCreator.h"
 #include "ECS/Statistics.h"
+#include "ECS/Systems/BuildingDamageSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ForestSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
@@ -868,8 +869,11 @@ void MagicSystem::UpdateDispenserFrame(const ObjectDrawListSystemInterface& draw
 		{
 			return;
 		}
-		// The swirl shows and moves on only in the frames that draw its dispenser
-		const bool drawn = drawList.Drawn(registry, entity);
+		// The swirl shows and moves only in the frames that draw its dispenser. A dispenser that has a site and none of
+		// it built hides its swirl, and the swirl does not move.
+		const bool siteEmpty =
+		    Locator::buildingDamageSystem::has_value() && Locator::buildingDamageSystem::value().SiteShowsNothing(entity);
+		const bool drawn = drawList.Drawn(registry, entity) && !siteEmpty;
 		particles.SetShown(dispenser->effect, drawn);
 		if (drawn && seconds.has_value())
 		{

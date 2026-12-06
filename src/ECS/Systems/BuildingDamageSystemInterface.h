@@ -82,6 +82,9 @@ public:
 	[[nodiscard]] virtual std::optional<float> PartialShare(entt::entity building) const = 0;
 	/// Whether the object is drawn whole as any other: not a building drawn only as far up as it is built or repaired
 	[[nodiscard]] virtual bool DrawsWhole(entt::entity object) const = 0;
+	/// Whether a building has a site for its building or repair and none of it stands yet. The game then draws no part
+	/// of it, and a miracle dispenser also hides its swirl.
+	[[nodiscard]] virtual bool SiteShowsNothing(entt::entity building) const = 0;
 	/// A building repaired whole is drawn whole again: what was broken off it is mended
 	virtual void Repaired(entt::entity building) = 0;
 	/// A new land: every building whole again

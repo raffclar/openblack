@@ -88,6 +88,7 @@
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/FishFarmSystemInterface.h"
@@ -1261,6 +1262,13 @@ void world_objects::Remove(entt::entity object)
 	if (registry.AllOf<Abode>(object) && Locator::villageTotemSystem::has_value())
 	{
 		Locator::villageTotemSystem::value().CentreRemoved(object);
+	}
+	// A miracle dispenser that goes removes its swirl at once. Its globe stays in the world.
+	if (auto* dispenser = registry.TryGet<SpellDispenser>(object);
+	    dispenser != nullptr && dispenser->effect != systems::k_NoEffectHandle && Locator::effectRequestSystem::has_value())
+	{
+		Locator::effectRequestSystem::value().Remove(dispenser->effect);
+		dispenser->effect = systems::k_NoEffectHandle;
 	}
 	// A town's building going is planned again by its town, where it stood, and the things it put round itself go. A
 	// miracle dispenser is one of the buildings of its town.

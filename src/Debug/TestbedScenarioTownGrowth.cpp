@@ -1064,9 +1064,9 @@ void openblack::testbed_scenarios::AddTownGrowthScenarios(std::vector<Scenario>&
 	                   "a miracle dispenser that holds no miracle. Three seconds in, the dispenser goes from the world. "
 	                   "Best watched at game speed 4.",
 	    .expected = "The town plans the dispenser again where it stood: the inspector lists the Town with one entry in "
-	                "planned. At a later town turn the town puts it up for mending: a dispenser appears there with "
-	                "nothing built, its swirl and a site. Builders fetch wood from the pit and raise it. The new "
-	                "dispenser holds no miracle and floats no globe.",
+	                "planned. At a later town turn the town puts it up for mending: a site appears there with nothing "
+	                "built and no swirl. Builders fetch wood from the pit and raise it. The swirl shows when the "
+	                "first part of the dispenser stands. The new dispenser holds no miracle and floats no globe.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {k_Pit, k_Hut, k_PlannedHuts[1]}, .distance = 0.6f},
 	    .objects = dispenserTown,
