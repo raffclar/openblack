@@ -139,7 +139,7 @@ void TempleExteriorSystem::UpdateTurn()
 		    // of its player gave it. An older temple of the player keeps its look.
 		    if (ecs::own_temple::Of(registry, temple.owner) == entity)
 		    {
-			    exterior.alignmentTarget = (alignment.GetPlayerAlignment(temple.owner) + 1.0f) * 0.5f;
+			    exterior.alignmentTarget = TempleExteriorMorph::AlignmentTarget(alignment.GetPlayerAlignment(temple.owner));
 			    exterior.alignment = TempleExteriorMorph::Step(exterior.alignment, exterior.alignmentTarget);
 			    exterior.size = TempleExteriorMorph::Step(exterior.size, exterior.sizeTarget);
 		    }
@@ -186,14 +186,16 @@ void TempleExteriorSystem::FindAfterLoad()
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	MadeBlends made;
-	registry.Each<const Temple, const TempleExterior, Mesh>(
-	    [this, &meshes, &made](const entt::entity entity, const Temple& temple, const TempleExterior& exterior, Mesh& mesh) {
+	registry.Each<const Temple, TempleExterior, Mesh>(
+	    [this, &meshes, &made](const entt::entity entity, const Temple& temple, TempleExterior& exterior, Mesh& mesh) {
 		    const auto kept = _blends.find(mesh.id);
 		    const bool inCache = kept != _blends.end() && mesh.id == OwnMeshId(entity) && meshes.Contains(mesh.id);
 		    if (TempleExteriorMorph::BlendsAfterLoad(exterior.morphed, inCache ? std::optional(kept->second) : std::nullopt,
 		                                             BlendOf(exterior, temple.owner)))
 		    {
 			    Morph(entity, mesh, exterior, temple.owner, made);
+			    // The mesh is now the blend of the look that the temple has
+			    exterior.morphed = glm::vec2 {exterior.size, exterior.alignment};
 		    }
 	    });
 	FinishMorphs(made);
@@ -252,28 +254,49 @@ void TempleExteriorSystem::Morph(entt::entity entity, Mesh& mesh, const TempleEx
 		{
 			_spareShapes.pop_back();
 		}
-		// The sum of the meshes by their weights goes into the vertices, which start at zero. Each value of a vertex
-		// (its place, its texture coordinates and its normal) is a float that takes the same weight, so the sum reads
-		// the vertices as one row of floats.
+		// The blend reads the vertices as one row of floats. Each value of a vertex (its place, its texture coordinates
+		// and its normal) is a float that takes the same weight.
 		static_assert(std::is_standard_layout_v<l3d::L3DVertex> && sizeof(l3d::L3DVertex) == 8 * sizeof(float));
 		auto vertices = blended.EditVertices();
-		const std::span<float> sum(reinterpret_cast<float*>(vertices.data()), vertices.size() * 8);
-		std::ranges::fill(sum, 0.0f);
-		for (const auto& corner : Corners(exterior.size, exterior.alignment))
-		{
-			const auto id = CornerMeshId(corner.size, corner.stage);
-			if (corner.weight == 0.0f || !files.Contains(id))
+		const std::span<float> into(reinterpret_cast<float*>(vertices.data()), vertices.size() * 8);
+		const auto valuesOf = [&files, &vertices](uint32_t size, uint32_t stage) -> std::optional<std::span<const float>> {
+			const auto id = CornerMeshId(size, stage);
+			if (!files.Contains(id))
 			{
-				continue;
+				SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The temple's mesh {} isn't loaded", MeshName(size, stage));
+				return std::nullopt;
 			}
 			const auto& source = files.Handle(id)->GetVertices();
 			if (source.size() != vertices.size())
 			{
 				SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The temple's mesh {} isn't the shape of the first temple's",
-				                    MeshName(corner.size, corner.stage));
+				                    MeshName(size, stage));
+				return std::nullopt;
+			}
+			return std::span(reinterpret_cast<const float*>(source.data()), source.size() * 8);
+		};
+		// As the game does, the two sizes of the stage below first, then the two sizes of the stage above when it is
+		// another stage, and then the two stages. The weight of each blend is how much of the second mesh.
+		const auto grid = GridOf(exterior.size, exterior.alignment);
+		const float sizeWeight = 1.0f - grid.sizeWeight;
+		const auto lowFirst = valuesOf(grid.sizeLow, grid.stageLow);
+		const auto lowSecond = valuesOf(grid.sizeHigh, grid.stageLow);
+		if (!lowFirst.has_value() || !lowSecond.has_value())
+		{
+			return;
+		}
+		BlendPair(into, *lowFirst, *lowSecond, sizeWeight);
+		if (grid.stageHigh != grid.stageLow)
+		{
+			const auto highFirst = valuesOf(grid.sizeLow, grid.stageHigh);
+			const auto highSecond = valuesOf(grid.sizeHigh, grid.stageHigh);
+			if (!highFirst.has_value() || !highSecond.has_value())
+			{
 				return;
 			}
-			AddWeighted(sum, std::span(reinterpret_cast<const float*>(source.data()), source.size() * 8), corner.weight);
+			std::vector<float> high(into.size());
+			BlendPair(high, *highFirst, *highSecond, sizeWeight);
+			BlendPair(into, into, high, 1.0f - grid.stageWeight);
 		}
 		made.shapes.emplace_back(look, std::move(blended));
 		shape = std::prev(made.shapes.end());
