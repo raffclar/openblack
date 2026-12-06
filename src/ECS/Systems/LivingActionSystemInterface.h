@@ -97,8 +97,6 @@ public:
 	virtual void VillagerSetScriptNumbers(entt::entity villager, uint32_t first, uint32_t second) const = 0;
 	/// Whether the villager has played the clip a script asked for
 	[[nodiscard]] virtual bool VillagerHasPlayedScriptAnimation(entt::entity villager) const = 0;
-	/// The villager turns at once to face a point
-	virtual void VillagerFace(entt::entity villager, glm::vec2 point) const = 0;
 	/// The way the villager faces, as an angle about the upright; none for a thing that isn't one
 	[[nodiscard]] virtual std::optional<float> VillagerYAngle(entt::entity villager) const = 0;
 	/// The villager turns at once to face the way of an angle about the upright

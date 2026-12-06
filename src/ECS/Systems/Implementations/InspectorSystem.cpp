@@ -280,9 +280,14 @@ InspectorSystem::InspectorSystem(std::unique_ptr<inspector::Server> server, std:
 	    .startTime =
 	        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(),
 	};
-	_inspector.SetIdentity(discovery::ToJson(record));
 	_discovery = std::make_unique<discovery::DiscoveryFile>(discovery::DefaultFolder(), std::move(record));
-	if (!_discovery->Written())
+	_inspector.SetIdentity(_discovery->Identity());
+	if (_discovery->Written())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The inspector wrote its discovery file {}",
+		                   player_profiles::PathForLog(_discovery->Path()));
+	}
+	else
 	{
 		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The inspector couldn't write its discovery file {}",
 		                   player_profiles::PathForLog(_discovery->Path()));
@@ -572,8 +577,7 @@ void InspectorSystem::AnswerRequests()
 	if (land != _discovery->Record().land)
 	{
 		_discovery->SetLand(land);
-		auto identity = inspector::discovery::ToJson(_discovery->Record());
-		_inspector.SetIdentity(std::move(identity));
+		_inspector.SetIdentity(_discovery->Identity());
 	}
 }
 

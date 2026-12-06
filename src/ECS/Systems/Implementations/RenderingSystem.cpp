@@ -142,6 +142,7 @@
 #include "Graphics/MeshDetail.h"
 #include "Graphics/ObjectDrawWay.h"
 #include "Graphics/ObjectLandLight.h"
+#include "Graphics/ObjectSnow.h"
 #include "Graphics/ObjectTint.h"
 #include "Graphics/ShaderManager.h"
 #include "Graphics/TempleHeartLook.h"
@@ -2998,15 +2999,17 @@ bool RenderingSystem::UploadTreeInstances(bool drawBoundingBox)
 			burning.z = 1.0f - (static_cast<float>(*fade) / 255.0f);
 			group = Group::Fading;
 		}
-		const auto* snow = stores.TryGet<SnowLevel>(entity);
-		burning.w = static_cast<float>(snow != nullptr ? snow->level : 0);
 		// In its least detail a tree is a paper cut-out standing turned to the camera, which neither sways nor bends,
 		// unless it moves in the physics. Otherwise out of the land it neither sways nor bends: it is drawn as it is held
 		// or as the physics places it.
 		glm::mat4 drawnMatrix;
 		// With the player's "maximum detail" option, a tree that fades out keeps its full shape
 		const bool paper = group == Group::Low || (group == Group::Fading && !maximumDetail);
-		if (camera != nullptr && paper && !stores.AllOf<InPhysics>(entity))
+		const bool paperCard = camera != nullptr && paper && !stores.AllOf<InPhysics>(entity);
+		// A paper card shows no snow
+		const auto* snow = stores.TryGet<SnowLevel>(entity);
+		burning.w = static_cast<float>(object_snow::TreeLevel(snow != nullptr ? snow->level : 0, paperCard));
+		if (paperCard)
 		{
 			drawnMatrix = graphics::mesh_detail::PaperMatrix(glm::vec3(modelMatrix[3]), transform.scale.x, paperTurn);
 		}

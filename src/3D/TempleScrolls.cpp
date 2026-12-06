@@ -201,10 +201,10 @@ TempleScrolls::KeptTextures TempleScrolls::TakeTextures()
 	return kept;
 }
 
-void TempleScrolls::Create(const Facts& facts, KeptTextures kept)
+void TempleScrolls::Create(const Facts& facts, KeptTextures kept, const temple_scrolls::KeptScrolls& keptScrolls)
 {
-	// Each visit starts with the text of the save game room on its scroll
-	_saveGameInFront = false;
+	// The text of the save game room's scroll stays where the last frame that drew the room put it
+	_saveGameInFront = keptScrolls.saveGameInFront;
 	_saveGameDrawnInFront = false;
 	auto& meshes = Locator::resources::value().GetMeshes();
 	_halfSize = Locator::config::has_value() && Locator::config::value().detail.lowResTextures;
@@ -212,6 +212,8 @@ void TempleScrolls::Create(const Facts& facts, KeptTextures kept)
 	for (const auto& place : k_ScrollPlaces)
 	{
 		Scroll scroll {.room = place.room, .content = place.content, .subMesh = std::nullopt, .texture = std::nullopt};
+		// Each scroll stays turned as far as the player left it, also when its text is now shorter
+		scroll.position = keptScrolls.PositionOf(place.content);
 		const entt::id_type meshId = entt::hashed_string(fmt::format("temple/interior/{}_l3d", place.mesh).c_str()).value();
 		if (meshes.Contains(meshId))
 		{
@@ -264,6 +266,16 @@ void TempleScrolls::Create(const Facts& facts, KeptTextures kept)
 		Redraw(scroll, facts);
 	}
 	Locator::graphicsDevice::value().GetDataGivers().Add(this, [this](resources::Rereads&) { PaintAgain(); });
+}
+
+temple_scrolls::KeptScrolls TempleScrolls::GetKeptScrolls() const
+{
+	temple_scrolls::KeptScrolls kept {.positions = {}, .saveGameInFront = _saveGameInFront};
+	for (const auto& scroll : _scrolls)
+	{
+		kept.SetPosition(scroll.content, scroll.position);
+	}
+	return kept;
 }
 
 void TempleScrolls::PaintAgain()
@@ -422,7 +434,11 @@ bool TempleScrolls::Hold(bool pressed, float mouseY, const std::optional<TempleC
 		return true;
 	}
 	const auto previous = scroll.position;
-	scroll.position = TempleScrollTexture::ClampPosition(scroll.position - delta, scroll.textHeight);
+	const auto rule = temple_scrolls::DragRuleOf(scroll.content);
+	const auto from = std::ranges::find(_scrolls, rule.from, &Scroll::content);
+	const auto& source = from != _scrolls.end() ? *from : scroll;
+	scroll.position =
+	    TempleScrollTexture::ClampPosition(rule.followsMouse ? source.position - delta : source.position, source.textHeight);
 	Redraw(scroll, facts);
 	if (Squeaks(_squeaked, scroll.position != previous))
 	{

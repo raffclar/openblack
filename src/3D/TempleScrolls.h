@@ -137,8 +137,11 @@ public:
 	};
 
 	/// As the rooms are set up: finds each scroll's submesh, makes its texture and writes it. The textures of an earlier
-	/// visit are used again, and a scroll that shows the same as it did then is not written again.
-	void Create(const Facts& facts, KeptTextures kept = {});
+	/// visit are used again, and a scroll that shows the same as it did then is not written again. Each scroll starts as
+	/// the temple kept it.
+	void Create(const Facts& facts, KeptTextures kept = {}, const temple_scrolls::KeptScrolls& keptScrolls = {});
+	/// How far each scroll is turned now, for the temple to keep for the next visit
+	[[nodiscard]] temple_scrolls::KeptScrolls GetKeptScrolls() const;
 	/// Gives up the textures of the scrolls for the next visit. The scrolls then have none.
 	[[nodiscard]] KeptTextures TakeTextures();
 
@@ -151,6 +154,7 @@ public:
 	/// A press on a scroll takes hold of it, and while held the mouse moving up and down turns it, rewriting it, with a
 	/// squeak each time it starts to turn. True while a scroll has the press, which the camera then doesn't see. A
 	/// press on a scroll gives where the camera is to look at it from in focus.
+	/// A drag of the library's story history does not follow the mouse (see temple_scrolls::DragRuleOf).
 	bool Hold(bool pressed, float mouseY, const std::optional<TempleCursorHit>& hit, const Facts& facts,
 	          std::optional<Focus>& focus);
 	/// Whether a held scroll squeaks in this frame. It squeaks when it starts to move. A frame in which it does not move,

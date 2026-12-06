@@ -1751,6 +1751,26 @@ void testbed_scenarios::AddLight(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "light.snow_far_trees",
+	    .name = "No snow on far trees",
+	    .facet = Facet::Light,
+	    .description = "Deep snow lies over the whole island on a clear day at noon. A line of large conifers goes from "
+	                   "near the camera to far away.",
+	    .expected = "In about four seconds the snow shows on the near trees. The far trees, which show as flat cards "
+	                "that turn with the camera, show no snow. The trees that fade out show no snow. A tree shows its "
+	                "snow again when the camera comes near and it gets its full shape.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .snowDepth = 200.0f},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 14.0f, -12.0f}, .look = {0.0f, 6.0f, 80.0f}},
+	    .objects = {{.type = TreeInfo::Conifer, .offset = {-4.0f, 14.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {6.0f, 40.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {-8.0f, 90.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {10.0f, 170.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {-14.0f, 280.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {16.0f, 400.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {-18.0f, 540.0f}, .scale = 1.5f}},
+	});
+
+	all.push_back({
 	    .id = "light.snow_on_carried_things",
 	    .name = "Snow on villagers, not on what they carry",
 	    .facet = Facet::Light,

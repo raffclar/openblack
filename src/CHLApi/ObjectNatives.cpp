@@ -703,13 +703,12 @@ std::optional<uint8_t> FinalGameStateOf(const ecs::Registry& registry, entt::ent
 	return std::nullopt;
 }
 
-/// The place from which the scripts' searches measure a thing: the altar of a worship site, else the thing itself
+/// The map position from which the scripts' searches measure a thing: the altar of a worship site, else the thing
+/// itself
 map_coords::MapCoords ScriptFindPosition(const ecs::Registry& registry, entt::entity entity)
 {
 	const auto measured = ecs::script_find::MeasuredFrom(registry, entity);
-	const auto* transform = registry.TryGet<const Transform>(measured);
-	const auto& position = (transform != nullptr ? transform : &registry.Get<const Transform>(entity))->position;
-	return map_coords::FromMetres({position.x, position.z});
+	return ecs::thing_map_place::Of(registry, registry.AllOf<Transform>(measured) ? measured : entity);
 }
 
 /// The things in a cell of the map that a search asks for
@@ -775,11 +774,11 @@ entt::entity FindCreatureForScript(uint32_t subtype, const glm::vec3& position, 
 	std::vector<std::pair<uint64_t, ecs::script_find::CreatureCandidate>> made;
 	registry.Each<const ecs::components::Creature, const ecs::components::LivingListPlace, const Transform>(
 	    [&registry, &made](entt::entity entity, const ecs::components::Creature& /*creature*/,
-	                       const ecs::components::LivingListPlace& place, const Transform& transform) {
+	                       const ecs::components::LivingListPlace& place, const Transform& /*transform*/) {
 		    const auto kind = ecs::script_find::KindOf(registry, entity);
 		    made.emplace_back(place.made, ecs::script_find::CreatureCandidate {
 		                                      .entity = entity,
-		                                      .at = map_coords::FromMetres({transform.position.x, transform.position.z}),
+		                                      .at = ecs::thing_map_place::Of(registry, entity),
 		                                      .subtype = kind.has_value() ? kind->subtype : std::nullopt,
 		                                  });
 	    });
@@ -960,7 +959,6 @@ void MoveGameThing() // 033 MOVE_GAME_THING
 	{
 		// One in the map walks there in two goes under the script's control; one in a hand or in the air stays put
 		const auto& registry = Locator::entitiesRegistry::value();
-		const auto& transform = registry.Get<const Transform>(object);
 		const bool inMap =
 		    ecs::InMapCells(registry, object) &&
 		    !registry.AnyOf<ecs::components::InHand, ecs::components::InPhysics, ecs::components::CarriedByTornado>(object);
@@ -968,7 +966,7 @@ void MoveGameThing() // 033 MOVE_GAME_THING
 		{
 			Locator::creatureMindSystem::value().CarryOutForScript(
 			    object, creature_mind::MoveForScript(
-			                glm::vec2(transform.position.x, transform.position.z), position,
+			                ecs::thing_map_place::FlatOf(registry, object), position,
 			                script::property_rules::CreatureHeight(ecs::components::ShownSize(*creature)), radius));
 		}
 		return;
@@ -1036,8 +1034,8 @@ void ObjectDelete() // 048 OBJECT_DELETE
 	                                               .creature = registry.AllOf<ecs::components::Creature>(object),
 	                                               .temple = temple != nullptr,
 	                                               .templeDestroying = temple != nullptr && temple->destroying});
-	const auto* transform = registry.TryGet<const Transform>(object);
-	const auto position = transform != nullptr ? transform->position : glm::vec3(0.0f);
+	// The pieces fly out from the map position of the thing, at the height of the land there plus its altitude
+	const auto position = registry.AllOf<Transform>(object) ? ecs::thing_map_place::PointOf(registry, object) : glm::vec3(0.0f);
 	switch (step)
 	{
 	case script_delete::Step::Remove:
@@ -1278,15 +1276,16 @@ void CreateReaction() // 090 CREATE_REACTION
 		ScriptMessage("no reaction for thing");
 		return;
 	}
-	const auto* transform = registry.TryGet<const Transform>(object);
-	if (type == std::numeric_limits<uint8_t>::max() || transform == nullptr || !Locator::reactionSystem::has_value())
+	if (type == std::numeric_limits<uint8_t>::max() || !registry.AllOf<Transform>(object) ||
+	    !Locator::reactionSystem::has_value())
 	{
 		return;
 	}
+	// The reaction starts at the map position of the thing
 	Locator::reactionSystem::value().Create({.initiator = object,
 	                                         .type = static_cast<Reaction>(type),
 	                                         .player = PlayerNames::NEUTRAL,
-	                                         .position = transform->position,
+	                                         .position = ecs::thing_map_place::PointOf(registry, object),
 	                                         .playerless = true});
 }
 
@@ -1404,8 +1403,9 @@ void SetHeadingAndSpeed() // 127 SET_HEADING_AND_SPEED
 		return;
 	}
 	const auto* transform = registry.TryGet<const Transform>(object);
+	// The velocity starts at the map position of the thing, at its height above the land there
 	const auto velocity =
-	    script::property_rules::HeadingVelocity(transform != nullptr ? transform->position : glm::vec3(0.0f), place, speed);
+	    script::property_rules::HeadingVelocity(ecs::thing_map_place::PointOf(registry, object), place, speed);
 	// A weather thing takes the velocity as the wind of its storm
 	if (Locator::weatherSystem::has_value() &&
 	    Locator::weatherSystem::value().ChangeWeatherThing(
@@ -1611,7 +1611,9 @@ void SetTarget() // 176 SET_TARGET
 	{
 		return;
 	}
-	const auto velocity = script::property_rules::TargetVelocity(transform->position, place, seconds);
+	// The arc starts at the map position of the thing, at its height above the land there
+	const auto velocity =
+	    script::property_rules::TargetVelocity(ecs::thing_map_place::PointOf(registry, object), place, seconds);
 	// The game takes the three draws of the spin before it looks at the physics, so it also takes them for a flying thing
 	auto& random = Locator::gameRandom::value();
 	glm::vec3 spin;

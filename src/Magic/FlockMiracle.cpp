@@ -16,6 +16,7 @@
 #include "3D/MapCoords.h"
 #include "Common/GUtilsAngle.h"
 #include "ECS/Components/Animal.h"
+#include "ECS/Components/Flock.h"
 #include "ECS/Components/FlockSpell.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/Transform.h"
@@ -128,6 +129,11 @@ void FlockMiracle::Start(SpellServicesInterface& services, Spell& spell)
 	{
 		// The flock is made at the map position of the cast. Its domain and how far its followers range are the same.
 		data.flock = Locator::animalSystem::value().CreateFlockAt(spell.castPlace, k_FlockDomainRadius, k_FlockDomainRadius);
+		// The flock belongs to the player of the miracle
+		if (auto* flock = registry.TryGet<ecs::components::Flock>(data.flock))
+		{
+			flock->player = spell.caster.player;
+		}
 	}
 }
 

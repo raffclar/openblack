@@ -133,6 +133,23 @@ TEST(InspectorDiscovery, TheFileIsWrittenRewrittenAndRemoved)
 	EXPECT_FALSE(std::filesystem::exists(path));
 }
 
+TEST(InspectorDiscovery, TheIdentityNamesTheFileOfTheGame)
+{
+	const Folder folder("identity");
+	DiscoveryFile file(folder.Path(), Record(4321, 47801));
+	auto identity = file.Identity();
+	EXPECT_EQ(identity["discovery_file"], FileFor(folder.Path(), 4321).generic_string());
+	EXPECT_EQ(identity["port"], 47801);
+	EXPECT_EQ(identity["land"], "Land1");
+
+	// The file holds the record only, and the identity follows a change of land
+	EXPECT_FALSE(Parse(ReadFile(file.Path())).value_or(Json()).contains("discovery_file"));
+	file.SetLand("Land2");
+	identity = file.Identity();
+	EXPECT_EQ(identity["land"], "Land2");
+	EXPECT_EQ(identity["discovery_file"], FileFor(folder.Path(), 4321).generic_string());
+}
+
 TEST(InspectorDiscovery, TheFolderIsMadeWhenMissing)
 {
 	const Folder folder("missing");

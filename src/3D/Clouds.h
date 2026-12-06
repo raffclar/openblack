@@ -25,21 +25,23 @@ inline constexpr int k_Count = 70;
 /// The track runs this far either side of its middle
 inline constexpr float k_TrackHalfLength = 8000.0f;
 
-/// A cloud as it is laid out: where it is on the track (x along it), its size and how much it shrinks edge on
+/// A cloud as it is laid out: where it is on the track (x along it), its size, how much it shrinks edge on and where
+/// its mist's animation starts
 struct Layout
 {
 	glm::vec3 track;
 	float size;
 	float edgeShrink;
 	bool pinned;
+	int counter;
 };
 
 /// A random number between two others
 using Random = std::function<float(float low, float high)>;
 
-/// The clouds of a new land: each at random along the track, 300 to 500 high and up to 5000 either side of it, 13 to
-/// 50 times the mist's size and shrinking 2.5 to 5 times edge on; the first two then pinned at the track's ends,
-/// 300 times the size and shrinking 20 times
+/// The clouds of a new land: each at random along the track, 300 to 500 high and up to 5000 either side of it, its
+/// mist's animation at a random start, 13 to 50 times the mist's size and shrinking 2.5 to 5 times edge on; the first
+/// two then pinned at the track's ends, 300 times the size and shrinking 20 times
 [[nodiscard]] std::vector<Layout> MakeLayout(const Random& random);
 
 /// Moves a cloud along the track by the milliseconds of game time, 70 units a second, back to its start past its end.
