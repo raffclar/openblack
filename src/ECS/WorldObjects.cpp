@@ -172,7 +172,8 @@ const GObjectInfo* Row(const Array& rows, Index index)
 }
 
 /// A building hurt below its full life brings everyone inside out, as a knock does. One that stops working through it
-/// calls an emergency in its town when it is the town's storage pit or village centre.
+/// calls an emergency in its town when it is the town's storage pit or village centre. A village centre also stops the
+/// worship of its town.
 void BuildingHurt(entt::entity abode, float before, float after)
 {
 	auto& registry = Locator::entitiesRegistry::value();
@@ -192,6 +193,16 @@ void BuildingHurt(entt::entity abode, float before, float after)
 	    Locator::resourceStoreSystem::has_value())
 	{
 		Locator::resourceStoreSystem::value().StoreStopsWorking(abode);
+	}
+	// A village centre that stops working sets the worship share of its town to none, before the emergency starts
+	if (abode_knock::HurtStopsWorship(info->abodeType, before, after, stops) && Locator::villageTotemSystem::has_value())
+	{
+		const auto& towns = registry.Context().towns;
+		if (const auto town = towns.find(registry.Get<const Abode>(abode).townId);
+		    town != towns.end() && registry.Valid(town->second) && registry.AllOf<Town>(town->second))
+		{
+			Locator::villageTotemSystem::value().SetTownShare(town->second, 0.0f);
+		}
 	}
 	if (abode_knock::HurtCallsEmergency(info->abodeType, before, after, info->thresholdForStopBeingFunctional) &&
 	    Locator::townSystem::has_value())
