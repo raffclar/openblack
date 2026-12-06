@@ -170,25 +170,17 @@ namespace
 class JointSlots
 {
 public:
-	JointSlots(std::span<const uint32_t> joints, size_t count)
+	JointSlots(std::span<const uint32_t> joints, size_t count) { Build(joints, count); }
+	/// The table that a store of keyframe turns keeps for the same list and count, when it keeps one. The store makes
+	/// the same table.
+	JointSlots(std::span<const uint32_t> joints, size_t count, std::span<const uint32_t> kept)
 	{
-		if (count > k_InlineBones)
+		if (kept.size() == count)
 		{
-			_heap.assign(count, k_None);
-			_table = _heap.data();
+			_table = kept.data();
+			return;
 		}
-		else
-		{
-			std::fill_n(_onStack.begin(), count, k_None);
-			_table = _onStack.data();
-		}
-		for (size_t i = 0; i < joints.size(); ++i)
-		{
-			if (joints[i] < count)
-			{
-				_table[joints[i]] = static_cast<uint32_t>(i);
-			}
-		}
+		Build(joints, count);
 	}
 	JointSlots(const JointSlots&) = delete;
 	JointSlots& operator=(const JointSlots&) = delete;
@@ -205,10 +197,33 @@ public:
 private:
 	// A creature's skeleton can have more than 128 bones, and each pose sample makes four tables
 	static constexpr size_t k_InlineBones = 256;
-	static constexpr uint32_t k_None = 0xFFFFFFFF;
+	void Build(std::span<const uint32_t> joints, size_t count)
+	{
+		uint32_t* table = nullptr;
+		if (count > k_InlineBones)
+		{
+			_heap.assign(count, k_None);
+			table = _heap.data();
+		}
+		else
+		{
+			std::fill_n(_onStack.begin(), count, k_None);
+			table = _onStack.data();
+		}
+		for (size_t i = 0; i < joints.size(); ++i)
+		{
+			if (joints[i] < count)
+			{
+				table[joints[i]] = static_cast<uint32_t>(i);
+			}
+		}
+		_table = table;
+	}
+
+	static constexpr uint32_t k_None = KeyframeTurns::k_NoJoint;
 	std::array<uint32_t, k_InlineBones> _onStack;
 	std::vector<uint32_t> _heap;
-	uint32_t* _table {nullptr};
+	const uint32_t* _table {nullptr};
 };
 
 /// Mirrored keyframe angles: y and z negated
@@ -301,11 +316,11 @@ private:
 
 } // namespace
 
-std::span<const Matrix> KeyframeTurns::Of(const Animation& animation, size_t frame, bool mirrored)
+KeyframeTurns::AnimationTurns& KeyframeTurns::PlaceOf(const Animation& animation)
 {
 	// The animation keeps the place of its turns. An animation with no place, or with the place of another animation,
 	// gets the place of its address, so that the store keeps one place for each address. When the list grows, the frames
-	// move with their memory, thus the spans stay valid.
+	// and the tables move with their memory, thus the spans stay valid.
 	auto& place = animation.turnsPlace.index;
 	if (place >= _animations.size() || _animations[place].animation != &animation)
 	{
@@ -317,7 +332,41 @@ std::span<const Matrix> KeyframeTurns::Of(const Animation& animation, size_t fra
 		place = found->second;
 	}
 	_animations[place].used = _window;
-	auto& frames = _animations[place].frames;
+	return _animations[place];
+}
+
+std::optional<KeyframeTurns::JointTables> KeyframeTurns::JointsOf(const Animation& animation, size_t count)
+{
+	const auto mark = animation.mark.value;
+	if (mark == 0)
+	{
+		return std::nullopt;
+	}
+	auto& kept = PlaceOf(animation);
+	if (kept.jointsMark != mark || kept.jointsCount != count)
+	{
+		// The last place of a bone in the list counts, as in the table that a pose sample makes
+		const auto fill = [count](std::span<const uint32_t> joints, std::vector<uint32_t>& table) {
+			table.assign(count, k_NoJoint);
+			for (size_t i = 0; i < joints.size(); ++i)
+			{
+				if (joints[i] < count)
+				{
+					table[joints[i]] = static_cast<uint32_t>(i);
+				}
+			}
+		};
+		fill(animation.rotatedJoints, kept.rotatedJoints);
+		fill(animation.translatedJoints, kept.translatedJoints);
+		kept.jointsMark = mark;
+		kept.jointsCount = count;
+	}
+	return JointTables {.rotated = kept.rotatedJoints, .translated = kept.translatedJoints};
+}
+
+std::span<const Matrix> KeyframeTurns::Of(const Animation& animation, size_t frame, bool mirrored)
+{
+	auto& frames = PlaceOf(animation).frames;
 	if (frames.size() != animation.frames.size())
 	{
 		frames.assign(animation.frames.size(), {});
@@ -466,6 +515,16 @@ void MirrorPoses(std::span<Pose> poses, const Skeleton& skeleton, std::span<cons
 
 namespace
 {
+/// The joint tables that the store keeps for an animation, or empty tables when there is no store or no kept table
+KeyframeTurns::JointTables KeptJoints(KeyframeTurns* turns, const Animation& animation, size_t count)
+{
+	if (turns == nullptr)
+	{
+		return {};
+	}
+	return turns->JointsOf(animation, count).value_or(KeyframeTurns::JointTables {});
+}
+
 /// Gives the pose of each bone at a time of a cycle, one bone at a time. The pose of a bone does not read the poses of
 /// the other bones. Thus a pose has the same bits when the caller asks only for some bones. The animation must have
 /// frames.
@@ -477,10 +536,12 @@ public:
 	    : _animation(animation)
 	    , _skeleton(skeleton)
 	    , _standFrame(stand.frames.empty() ? nullptr : &stand.frames.front())
-	    , _standRotated(stand.rotatedJoints, skeleton.parents.size())
-	    , _standTranslated(stand.translatedJoints, skeleton.parents.size())
-	    , _rotated(animation.rotatedJoints, skeleton.parents.size())
-	    , _translated(animation.translatedJoints, skeleton.parents.size())
+	    , _standJoints(KeptJoints(turns, stand, skeleton.parents.size()))
+	    , _joints(KeptJoints(turns, animation, skeleton.parents.size()))
+	    , _standRotated(stand.rotatedJoints, skeleton.parents.size(), _standJoints.rotated)
+	    , _standTranslated(stand.translatedJoints, skeleton.parents.size(), _standJoints.translated)
+	    , _rotated(animation.rotatedJoints, skeleton.parents.size(), _joints.rotated)
+	    , _translated(animation.translatedJoints, skeleton.parents.size(), _joints.translated)
 	    , _span(FindFrames(animation, timeMs))
 	    , _keyframes(turns, animation, _span.from, _span.to, false)
 	    , _standTurns(turns != nullptr && _standFrame != nullptr ? turns->Of(stand, 0, false) : std::span<const Matrix> {})
@@ -527,6 +588,8 @@ private:
 	const Animation& _animation;
 	const Skeleton& _skeleton;
 	const Animation::Frame* _standFrame;
+	KeyframeTurns::JointTables _standJoints;
+	KeyframeTurns::JointTables _joints;
 	JointSlots _standRotated;
 	JointSlots _standTranslated;
 	JointSlots _rotated;

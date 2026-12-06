@@ -124,8 +124,14 @@ TEST(CameraTrack, TheFileHoldsItsNumberedCamerasAndTracks)
 
 TEST(CameraTrack, AWayCutShortIsRefused)
 {
-	auto bytes = File();
-	bytes.resize(bytes.size() - 4);
+	// The block is whole in the file, but the way in it is short of its last four bytes
+	std::vector<uint8_t> track;
+	Append(track, 0u);
+	AppendWay(track, {0.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f});
+	AppendWay(track, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 20.0f});
+	track.resize(track.size() - 4);
+	std::vector<uint8_t> bytes {'L', 'i', 'O', 'n', 'H', 'e', 'A', 'd'};
+	AppendBlock(bytes, "Track7", track);
 	edt::EDTFile file;
 	EXPECT_NE(file.Open(bytes), edt::EDTResult::Success);
 }

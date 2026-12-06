@@ -290,9 +290,45 @@ struct GraphicsWindow
 	bool pictureWanted {false};
 	/// Each frame takes a fixed game time, as in a tool's simulation run
 	bool fixedFrameTime {false};
+	/// A desktop game with one player. While its window is minimised, it stops all of its loop. A network game and the
+	/// web game continue their turns, because the other players and the server continue (deviation rows 305 and 315).
+	bool stopsWhenMinimised {false};
 };
 
-/// Whether the frame does this step. A minimised window stops the graphics, but the turns continue.
+/// The stage of the game that a step does, or none for openblack's own steps
+[[nodiscard]] constexpr std::optional<Stage> StageOf(Step step)
+{
+	for (const auto& place : k_Frame)
+	{
+		if (place.step == step)
+		{
+			return place.stage;
+		}
+	}
+	return std::nullopt;
+}
+
+/// True when the game stops all of its loop in this frame: the turns, the keys, the input of the frame and the draw. The
+/// game does this while its window is minimised, and continues after the window is restored. The turn timer continues
+/// to count during the stop. After the restore, the game plays the turns that are due, one in each frame, when the timer
+/// is no more than 2 seconds in front of the turns. Else the game gives up the lost time and starts again from the
+/// next turn (see TimeSystem::IsTurnDue). A run with a fixed frame time does not stop.
+[[nodiscard]] constexpr bool StopsGame(GraphicsWindow window)
+{
+	return window.minimised && window.stopsWhenMinimised && !window.fixedFrameTime;
+}
+
+/// True when all sound stops in this frame: the frame where the game stops for a minimised window (see StopsGame). The
+/// sound effects, the voices, the atmosphere and the music stop at once, with no fade. At the restore, no sound starts
+/// again by itself. The turns that follow start the sounds that they choose, as at all other times. A network game and
+/// the web game do not stop, thus their sound continues.
+[[nodiscard]] constexpr bool StopsAllSound(bool gameStoppedBefore, bool gameStops)
+{
+	return gameStops && !gameStoppedBefore;
+}
+
+/// Whether the frame does this step. While the window is minimised, a desktop game with one player stops all of its
+/// game steps (see StopsGame). A minimised network game or web game stops only its graphics, and its turns continue.
 ///
 /// The camera steps and the hand step make the camera and the hand that the player reports to the turns. Thus:
 /// - A frame that only draws a picture for a minimised window does not move the camera or the hand. The time when the
@@ -301,22 +337,23 @@ struct GraphicsWindow
 ///   with the same seed give the same turns.
 [[nodiscard]] constexpr bool DoesStep(Step step, GraphicsWindow window)
 {
+	const auto stage = StageOf(step);
+	if (StopsGame(window))
+	{
+		// While the game stops, only openblack's own steps continue: the clock of the frame, the debug windows, the film's
+		// clock, the sound library and the network library. A picture that is necessary is drawn, but no turn, key or
+		// input of the frame runs.
+		if (!stage.has_value())
+		{
+			return true;
+		}
+		return window.pictureWanted && (*stage == Stage::DrawStart || *stage == Stage::Draw);
+	}
 	if (!IsGraphics(step) || !window.minimised || window.fixedFrameTime)
 	{
 		return true;
 	}
-	if (!window.pictureWanted)
-	{
-		return false;
-	}
-	for (const auto& place : k_Frame)
-	{
-		if (place.step == step)
-		{
-			return place.stage == Stage::DrawStart || place.stage == Stage::Draw;
-		}
-	}
-	return false;
+	return window.pictureWanted && stage.has_value() && (*stage == Stage::DrawStart || *stage == Stage::Draw);
 }
 
 /// Does each step of the frame, in the order of the frame. A step that returns false stops the frame.

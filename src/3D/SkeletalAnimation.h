@@ -170,6 +170,20 @@ public:
 	void Trim();
 	[[nodiscard]] size_t Size() const { return _animations.size(); }
 
+	/// The value of a joint table for a bone that the list of bones does not have
+	static constexpr uint32_t k_NoJoint = 0xFFFFFFFF;
+	/// The tables of where each bone of a skeleton is in the lists of the bones that an animation turns and moves
+	struct JointTables
+	{
+		std::span<const uint32_t> rotated;
+		std::span<const uint32_t> translated;
+	};
+	/// The joint tables of an animation for a skeleton of a count of bones. Each entry is the last place of the bone in
+	/// the list, or k_NoJoint. The store keeps the tables only for an animation with a mark, because the contents of a
+	/// marked animation do not change. None for an animation with no mark. The spans stay valid until the next call for
+	/// the same animation with another count of bones, or until Trim removes the store.
+	[[nodiscard]] std::optional<JointTables> JointsOf(const Animation& animation, size_t count);
+
 	/// The calls of Trim in one window
 	static constexpr uint32_t k_TrimsAWindow = 4096;
 
@@ -191,7 +205,14 @@ private:
 		std::vector<FrameTurns> frames;
 		/// The window in which a call of Of last used these turns
 		uint32_t used {0};
+		/// The joint tables, the mark of the animation when the store made them, and their count of bones
+		std::vector<uint32_t> rotatedJoints;
+		std::vector<uint32_t> translatedJoints;
+		uint64_t jointsMark {0};
+		size_t jointsCount {0};
 	};
+	/// The turns of an animation at the place that the animation keeps, which the store marks as used in this window
+	[[nodiscard]] AnimationTurns& PlaceOf(const Animation& animation);
 	std::vector<AnimationTurns> _animations;
 	/// The number of the window now, and the calls of Trim in it
 	uint32_t _window {0};

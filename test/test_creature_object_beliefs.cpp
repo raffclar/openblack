@@ -231,12 +231,30 @@ TEST(CreatureObjectBeliefs, TheKeptNewestFirstListFollowsEachBeliefThatComesOrGo
 		{
 			EXPECT_EQ(held[i]->thing, all[i].thing);
 		}
+		// The walk of the whole things gives the beliefs about whole things of the newest first list, in its order
+		std::vector<entt::entity> wholes;
+		store.ForEachWholeThingNewestFirst([&wholes](const Belief& belief) { wholes.push_back(belief.thing); });
+		std::vector<entt::entity> wholesOfAll;
+		for (const auto& belief : all)
+		{
+			if (InListOfWholeThings(belief.kind))
+			{
+				wholesOfAll.push_back(belief.thing);
+			}
+		}
+		EXPECT_EQ(wholes, wholesOfAll);
 		const auto listed = store.HeldInListOrder();
 		ASSERT_EQ(listed.size(), all.size());
 		std::ranges::stable_partition(all, [](const Belief& belief) { return InListOfWholeThings(belief.kind); });
+		std::vector<entt::entity> things {Thing(1000)};
+		std::vector<BeliefPlace> places;
+		store.ThingsInListOrder(things, places);
+		ASSERT_EQ(things.size(), all.size());
+		ASSERT_EQ(places.size(), all.size());
 		for (size_t i = 0; i < all.size(); ++i)
 		{
 			EXPECT_EQ(listed[i]->thing, all[i].thing);
+			EXPECT_EQ(things[i], all[i].thing);
 		}
 	};
 	Store store;

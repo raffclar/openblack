@@ -1154,6 +1154,17 @@ uint32_t Renderer::GetPipelinePrefetchPending() const noexcept
 	return bgfx::getPipelinePrefetchPending();
 }
 
+void Renderer::LinkProgramsAhead(uint16_t count, bool wait) noexcept
+{
+	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::LinkProgramsAhead");
+	bgfx::linkProgramsAhead(count, wait);
+}
+
+uint32_t Renderer::GetProgramsNotLinked() const noexcept
+{
+	return bgfx::getProgramsNotLinked();
+}
+
 void Renderer::ReleaseGpuWorkMemory() noexcept
 {
 	// The read of a texture waits until the GPU did all the work before it, and then the backend releases the memory

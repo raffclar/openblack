@@ -1607,6 +1607,7 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 				            {.power = openblack::ecs::mobile_object_class::k_CreedGlowPower, .scale = creed->glowScale}),
 				        .slide = creed->motion.slide,
 				        .position = glm::vec3(modelMatrix[3]),
+				        .size = transform.scale.x * creed->glowScale,
 				    });
 			    }
 			    return;

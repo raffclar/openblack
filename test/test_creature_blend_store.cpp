@@ -227,6 +227,29 @@ TEST(CreatureBlendStore, ABlendThatATurnTookStaysForTwoMoreShapes)
 	EXPECT_TRUE(stores.prepared.empty());
 }
 
+TEST(CreatureBlendStore, AWalkThatTheStoresSkipForgetsEachBlendAtTheSameShape)
+{
+	const auto rig = Species();
+	creature_blends::Stores stores;
+	const auto keep = [&](float thin, uint32_t shaping) {
+		stores.shaping = shaping;
+		const auto body = Body(thin, 0.4f);
+		const auto blend = creature_blends::Blend(stores, rig, body, k_Walk);
+		ASSERT_TRUE(blend.has_value());
+		creature_blends::Keep(stores, rig, body, k_Walk, *blend);
+	};
+	keep(0.1f, 5);
+	creature_blends::ForgetOld(stores, 6);
+	keep(0.3f, 6);
+	// The first blend goes after the count of shapes 7, the second after 8, also when a walk does not occur
+	creature_blends::ForgetOld(stores, 7);
+	EXPECT_EQ(stores.prepared.size(), 2u);
+	creature_blends::ForgetOld(stores, 8);
+	EXPECT_EQ(stores.prepared.size(), 1u);
+	creature_blends::ForgetOld(stores, 9);
+	EXPECT_TRUE(stores.prepared.empty());
+}
+
 TEST(CreatureBlendStore, TheThreadsMakeEachBlendOnceAndNoneThatTheSpeciesDoesNotHave)
 {
 	const auto rig = Species();

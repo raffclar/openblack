@@ -10,9 +10,11 @@
 #include "FrameBody.h"
 
 #include <chrono>
+#include <optional>
 
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
+#include "Common/FramePace.h"
 #include "ECS/MobileObjectClassRules.h"
 #include "ECS/OtherPlayerSparkles.h"
 #include "ECS/Systems/AdvisorVoiceSystemInterface.h"
@@ -85,13 +87,36 @@ bool LandDrawn()
 	return !inTemple && !landHidden;
 }
 
+namespace
+{
+/// The time by which the rain and the snow move on in this frame. Under a video that covers the screen they do not
+/// change. In the temple and behind the falling spell's film they move on by the real time, and on the land by the game
+/// time.
+std::optional<float> WeatherStepSeconds()
+{
+	const auto* videos = Locator::videoSystem::has_value() ? &Locator::videoSystem::value() : nullptr;
+	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+	auto scene = rain::Scene::Land;
+	if (videos != nullptr && videos->CoversScreen())
+	{
+		scene = rain::Scene::CoveringVideo;
+	}
+	else if (inTemple || (videos != nullptr && videos->HidesWorld()))
+	{
+		scene = rain::Scene::TempleOrFilm;
+	}
+	const auto& clock = Locator::time::value();
+	return rain::StepSeconds(scene, clock.GetFrameGameTime(), clock.GetFrameRealTime());
+}
+} // namespace
+
 void PlayCreaturePoses()
 {
 	auto& profiler = Locator::profiler::value();
 	auto& clock = Locator::time::value();
 	const auto gameTime = std::chrono::duration<float, std::milli>(clock.GetFrameGameTime());
 	// The static that the eyes of all the creatures fizz through continues to slide as the draw starts
-	Locator::creatureFizzSystem::value().UpdateFrame(std::chrono::duration<float>(gameTime).count());
+	Locator::creatureFizzSystem::value().UpdateFrame(frame_pace::Seconds(gameTime));
 	{
 		// The fight's camera follows the fighters. The fights themselves move on only in the game turns.
 		auto creatureCombat = profiler.BeginScoped(Profiler::Stage::CreatureCombatUpdate);
@@ -149,8 +174,7 @@ void PlayFrameEffects(FrameViewInterface& view)
 	// The rain falls as the storm nearest the camera has it. Only a computer that draws the world has rain.
 	if (Locator::rainSystem::has_value())
 	{
-		Locator::rainSystem::value().Update(std::chrono::duration<float>(gameTime).count(), clock.GetFrameRealTime(),
-		                                    camera.GetOrigin());
+		Locator::rainSystem::value().Update(WeatherStepSeconds(), clock.GetFrameRealTime(), camera.GetOrigin());
 	}
 	// The rings on the water grow and fade
 	if (Locator::waterRingSystem::has_value())
@@ -268,8 +292,10 @@ void PlayFrameEffects(FrameViewInterface& view)
 	// The snow falls as the rain does. Only a computer that draws the world has snow and rain.
 	if (Locator::snowfallSystem::has_value() && Locator::rainSystem::has_value())
 	{
-		Locator::snowfallSystem::value().Update(std::chrono::duration<float>(gameTime).count(),
-		                                        Locator::rainSystem::value().GetFall());
+		if (const auto seconds = WeatherStepSeconds())
+		{
+			Locator::snowfallSystem::value().Update(*seconds, Locator::rainSystem::value().GetFall());
+		}
 	}
 	// The homes' smoke rises while someone is in
 	Locator::chimneySmokeSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime());
@@ -301,11 +327,11 @@ void PlayFrameEffects(FrameViewInterface& view)
 	// The owners' symbols float over their worthiest artefacts
 	Locator::artefactSystem::value().UpdateFrame(static_cast<float>(gameTime.count()));
 	// The flags over the towns' stores ease to their desires and turn to the camera
-	Locator::townDesireSystem::value().UpdateFlags(std::chrono::duration<float>(gameTime).count());
+	Locator::townDesireSystem::value().UpdateFlags(frame_pace::Seconds(gameTime));
 	// The wood flags of the workshops ease to the wood that their workshops need and turn to the camera
 	if (Locator::workshopSystem::has_value())
 	{
-		Locator::workshopSystem::value().UpdateFlagsForFrame(std::chrono::duration<float>(gameTime).count());
+		Locator::workshopSystem::value().UpdateFlagsForFrame(frame_pace::Seconds(gameTime));
 	}
 	// The worship sites' need flags ease to their needs, the rings round their dances show how full they are, and the
 	// straining sites throb. Only a computer that shows the world shows the rings and the throbs. A world state keeps
@@ -336,8 +362,7 @@ void PlayFrameEffects(FrameViewInterface& view)
 	}
 	Locator::fieldSystem::value().Update(gameTime);
 	// The shoals near the camera swim, and dart from what scared them
-	Locator::fishFarmSystem::value().Update(std::chrono::duration<float>(gameTime).count(),
-	                                        Locator::camera::value().GetOrigin());
+	Locator::fishFarmSystem::value().Update(frame_pace::Seconds(gameTime), Locator::camera::value().GetOrigin());
 	Locator::cinematicDirectorSystem::value().Update(gameTime);
 	// The scripts' words on the screen fade by the game's time, and stand still while a video plays
 	if (!Locator::videoSystem::has_value() || !Locator::videoSystem::value().IsPlaying())

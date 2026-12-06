@@ -83,6 +83,7 @@ public:
 
 	[[nodiscard]] std::optional<entt::entity> GetHeld() const override;
 	[[nodiscard]] std::optional<entt::entity> GetLockedOn() const override;
+	[[nodiscard]] bool WaitsForLockTurn() const override;
 	[[nodiscard]] std::optional<entt::entity> GetLockedOnOf(PlayerNames player) const override;
 	[[nodiscard]] bool IsAboutToThrow() const override;
 	[[nodiscard]] bool CreatureTakesHeld(entt::entity creature) const override;

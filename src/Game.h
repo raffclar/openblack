@@ -25,6 +25,7 @@
 
 #include <ComputerSettings.h>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <spdlog/common.h>
 
@@ -251,15 +252,18 @@ struct Arguments
 	std::optional<uint32_t> deviceRestoreFrame;
 	/// For tests: the frame at which the renderer loses the graphics device, finds the loss and makes the device again
 	std::optional<uint32_t> deviceLossFrame;
+	/// For tests: the frame after which the window gets a new size, and that size, so that two runs change the size at
+	/// the same frame
+	std::optional<std::pair</* frame number */ uint32_t, /* size */ glm::ivec2>> resizeWindow;
 	/// For developers: what the check does when turn code uses the graphics, the renderer or the audio directly (see
 	/// MainThreadQueue). Off by default.
 	TurnApiCheck turnApiCheck {};
 	/// For developers: what the check does when the draw reads the registries of the world, not the drawn copy (see
 	/// ecs::DrawReadWatch). Off by default.
 	ecs::DrawReadCheck drawReadCheck {};
-	/// When the turns of the next frame play on another thread beside the end of the draw of this frame (deviation row
-	/// 153). By default only on the map for 32 gods. Developers can make it always or never.
-	turn_beside_draw::Mode turnBesideDraw {turn_beside_draw::Mode::ByLand};
+	/// When the turns of the next frame play on another thread beside the draw of this frame (deviation row 153). By
+	/// default on all lands. Developers can make it never, or only on the map for 32 gods.
+	turn_beside_draw::Mode turnBesideDraw {turn_beside_draw::Mode::On};
 	/// The port of 127.0.0.1 the debug inspector's server listens on, in builds with it; none to not start it
 	std::optional<uint16_t> inspectPort;
 	/// The fight autopilot to start with the inspector, and the folder for the files of the fight transcript
@@ -380,6 +384,9 @@ public:
 	void StartFrame(FrameState& frame);
 	/// The keys, the mouse buttons and the pointer of the frame
 	void UpdateInput();
+	/// While the game stops for a minimised window, it reads only the events of the window and the request to close. The
+	/// other events go away, because a minimised window gets no input.
+	void ReadWindowEvents();
 	/// The debug windows. It returns false when the game must stop.
 	bool UpdateDebugGui();
 	/// The editor's camera, the creature's camera and the creature's cave
@@ -447,6 +454,9 @@ public:
 	[[nodiscard]] bool DialogueSkipKeyDown() const;
 	/// The things in view are made ready for the draw of this frame
 	void UpdateEntitiesFrame(std::chrono::microseconds deltaTime);
+	/// A held frame makes the things in view ready again for the camera that it draws from. It does again only the parts
+	/// that depend on the camera: the animations get no time, and no thing of the world changes.
+	void RefreshHeldView();
 	/// The keys of the camera, after the camera moved. They move the camera in the next frame.
 	void UpdateCameraKeys(std::chrono::microseconds deltaTime);
 	/// Whether the camera reads its keys in this frame. In the temple, without the interface or while a box has the
@@ -640,9 +650,12 @@ private:
 	/// windows have names of their own.
 	void WatchDrawReads(bool drawing, bool debugWindows = false);
 	void ReportDrawReadCheck() const;
-	/// The turns of the next frame start on another thread, beside the end of the draw of this frame, when nothing that
-	/// the end of the frame does changes what they read. Gives true when they started.
-	bool StartTurnsBesideDraw();
+	/// The switch and the land let the turns of the next frame play beside the draw of this frame
+	[[nodiscard]] bool TurnsPlayBesideDraw() const;
+	/// The turns of the next frame start on another thread, beside the draw of this frame, when nothing that the end of
+	/// the frame does changes what they read. Gives true when they started. Beside the encode, the draw reads only the
+	/// drawn copy, and the thread of the turns first finishes the checksum that waits for the draw.
+	bool StartTurnsBesideDraw(bool besideEncode);
 	/// The main thread waits for the turns that started beside the draw, and does the work that they gave it
 	void FinishTurnsBesideDraw();
 	/// In a run that a tool steps, a frame while the tool holds the game only gives the answers to the tool. Gives true
@@ -684,6 +697,8 @@ private:
 	bool _frameWithoutTime {false};
 	/// The frame only draws a picture while the tool holds the run after a step with a fixed frame time
 	bool _onlyDrawsHeldFrame {false};
+	/// The view and projection of the camera that last made the things in view ready for a draw
+	std::optional<glm::mat4> _entitiesReadyFor;
 	/// The tool held the run in the frames before this frame, so they did not play
 	bool _heldBefore {false};
 	/// The time that the last frame that played gave to the animations of the frames
@@ -1030,12 +1045,14 @@ private:
 	std::optional<uint32_t> _deviceRestoreFrame;
 	/// For tests: the frame at which the renderer loses the graphics device
 	std::optional<uint32_t> _deviceLossFrame;
+	/// For tests: the frame after which the window gets a new size, and that size
+	std::optional<std::pair<uint32_t, glm::ivec2>> _resizeWindow;
 	/// What the check of the turn's calls does
 	TurnApiCheck _turnApiCheck {};
 	/// Counts the reads of the registries that the draw makes (see ecs::DrawReadWatch)
 	ecs::DrawReadWatch _drawReadWatch;
 	/// When the turns of the next frame play beside the draw of this frame (deviation row 153)
-	turn_beside_draw::Mode _turnBesideDraw {turn_beside_draw::Mode::ByLand};
+	turn_beside_draw::Mode _turnBesideDraw {turn_beside_draw::Mode::On};
 	/// The inspector gave its answers before this frame, while the tool held the game, so the frame does not ask it again
 	bool _inspectorServedEarly {false};
 	/// The requested screenshot leaves the debug windows out

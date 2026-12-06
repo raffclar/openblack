@@ -377,6 +377,13 @@ public:
 	virtual bool SetPipelinePrefetch(bool enabled) noexcept = 0;
 	/// The number of pipelines that a prefetch started and that are not ready
 	[[nodiscard]] virtual uint32_t GetPipelinePrefetchPending() const noexcept = 0;
+	/// Makes the next frame link, after its draws, a maximum of `count` programs that no frame used yet. Only a renderer
+	/// that links each program at its first draw has such programs. A browser without parallel links does this. With
+	/// `wait`, the frame also waits for these links. Then the first draw of the program does not wait for its link.
+	virtual void LinkProgramsAhead(uint16_t count, bool wait) noexcept = 0;
+	/// The number of programs of the link order that wait for their first draw to link. The shader manager gives the
+	/// link order.
+	[[nodiscard]] virtual uint32_t GetProgramsNotLinked() const noexcept = 0;
 	/// Makes the next frame wait until the GPU did all the work that the renderer sent before it. Then the renderer
 	/// releases all the memory that it kept for that work. Without this, some backends keep that memory for hundreds of
 	/// command lists and then release all of it in one frame of the game. Call it behind the loading screen.

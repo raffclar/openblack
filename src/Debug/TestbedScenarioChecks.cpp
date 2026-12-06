@@ -58,6 +58,8 @@ std::string_view Name(Quantity quantity)
 		return "life";
 	case Quantity::CreatureDistance:
 		return "distance to the point";
+	case Quantity::CreatureMapPlaceLag:
+		return "distance from the body to the map position";
 	case Quantity::ObjectResource:
 		return "food and wood held";
 	case Quantity::ObjectDistance:
@@ -134,6 +136,8 @@ std::string_view Name(Quantity quantity)
 		return "the dance of the artefact is under way";
 	case Quantity::TownBeliefInPlayer:
 		return "the belief of the town in the player";
+	case Quantity::ArtefactsNear:
+		return "the artefacts near the point";
 	}
 	return "";
 }

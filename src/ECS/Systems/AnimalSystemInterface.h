@@ -222,6 +222,9 @@ public:
 	/// An animal is taken into a hand, the player's or a creature's: it plays its kind's clip for being held, if its
 	/// kind has one
 	virtual void IntoHand([[maybe_unused]] entt::entity animal) {}
+	/// An animal leaves the state that it is to end up in, before it takes a new state. When that state is a move, it
+	/// clears its target: the prey of a hunter
+	virtual void ExitFinalState([[maybe_unused]] entt::entity animal) {}
 
 	/// Whether an animal may take up a reaction: not held, flying or carried, and not dying, dead, brought down or holding
 	/// still while a clip plays

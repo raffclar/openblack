@@ -157,7 +157,9 @@ Sdl2WindowingSystem::Sdl2WindowingSystem(const std::string& title, int width, in
 		SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "1");
 	}
 
-	uint32_t flags = (background ? 0 : SDL_WINDOW_INPUT_FOCUS) | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | extraFlags;
+	// A person on the desk cannot change the size of a background window. A tool plays its input at points of the
+	// window, so a different size moves the hand off these points.
+	uint32_t flags = (background ? 0 : SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_RESIZABLE) | SDL_WINDOW_ALLOW_HIGHDPI | extraFlags;
 	if (displayMode == DisplayMode::Fullscreen)
 	{
 		flags |= SDL_WINDOW_FULLSCREEN;

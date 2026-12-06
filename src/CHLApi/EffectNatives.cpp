@@ -1047,15 +1047,15 @@ void SetPlayerWindResistance() // 399 SET_PLAYER_WIND_RESISTANCE
 	{
 		player->windResistance = resistance;
 	}
-	Pushi(0);
+	// The function table says that the native gives a value, but the game gives none (see docs/vanilla-bugs.md)
 }
 
 void GetPlayerWindResistance() // 400 GET_PLAYER_WIND_RESISTANCE
 {
+	// The function table says that the native takes two values, but the game takes only the player off the stack (see
+	// docs/vanilla-bugs.md). The game gives the value that the player keeps, as it is, as a true or false value.
 	const auto* player = ScriptPlayer(Popf());
-	// Of its two arguments the game reads only the player
-	Pop();
-	Pushi(player != nullptr ? static_cast<int32_t>(player->windResistance) : 0);
+	Push(VMValue(player != nullptr ? player->windResistance : 0u), DataType::Boolean);
 }
 
 void PauseUnpauseClimateSystem() // 401 PAUSE_UNPAUSE_CLIMATE_SYSTEM

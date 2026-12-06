@@ -755,6 +755,11 @@ if (Python3_Interpreter_FOUND)
       ${Python3_EXECUTABLE}
       ${CMAKE_SOURCE_DIR}/tools/inspector/generate_component_fields.py --check
   )
+  # The web test tool that finds the WGSL text in the shaders of a web build, on made-up shader files
+  add_test(
+    NAME test_web_wgsl_shaders
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/web_wgsl_shaders_test.py
+  )
   # Every type that the game assigns to an entity has a registration with the reflection: a component without one is left
   # out of the sync checksum and the saves, so the list of unregistered components must stay empty
   add_test(
@@ -928,6 +933,8 @@ openblack_setup_and_add_test(test_hand_demo test_hand_demo.cpp)
 target_link_libraries(test_hand_demo PRIVATE hnd)
 openblack_setup_and_add_test(test_villager_clips test_villager_clips.cpp)
 target_link_libraries(test_villager_clips PRIVATE anm)
+openblack_setup_and_add_test(test_anim_clip_flags test_anim_clip_flags.cpp)
+target_link_libraries(test_anim_clip_flags PRIVATE anm)
 openblack_setup_and_add_test(test_lip_sync test_lip_sync.cpp)
 openblack_setup_and_add_test(test_wave_cue_labels test_wave_cue_labels.cpp)
 openblack_setup_and_add_test(
@@ -955,6 +962,7 @@ target_link_libraries(test_script_challenge_snapshots PRIVATE ScriptLibrary)
 openblack_setup_and_add_test(test_hand_tricons hand/test_hand_tricons.cpp)
 openblack_setup_and_add_test(test_double_click input/test_double_click.cpp)
 openblack_setup_and_add_test(test_mouse_clicks input/test_mouse_clicks.cpp)
+openblack_setup_and_add_test(test_focus_loss input/test_focus_loss.cpp)
 openblack_setup_and_add_test(test_force_field camera/test_force_field.cpp)
 openblack_setup_and_add_test(test_intro_rules test_intro_rules.cpp)
 openblack_setup_and_add_test(test_boat_launch_rules test_boat_launch_rules.cpp)
@@ -2043,6 +2051,9 @@ openblack_setup_and_add_test(
   test_instance_walk graphics/test_instance_walk.cpp
 )
 openblack_setup_and_add_test(test_hand_reports test_hand_reports.cpp)
+if(MSVC)
+  target_compile_options(test_hand_reports PRIVATE /bigobj)
+endif()
 openblack_setup_and_add_test(test_magic_pile_height test_magic_pile_height.cpp)
 openblack_setup_and_add_test(test_build_version test_build_version.cpp)
 openblack_setup_and_add_test(test_gods_ring_map online/test_gods_ring_map.cpp)
@@ -2233,6 +2244,10 @@ openblack_setup_and_add_test(
 )
 openblack_setup_and_add_test(test_pack_low_textures pack/test_pack_low_textures.cpp)
 target_link_libraries(test_pack_low_textures PRIVATE pack)
+openblack_setup_and_add_test(test_pack_segment_errors pack/test_pack_segment_errors.cpp)
+target_link_libraries(test_pack_segment_errors PRIVATE pack)
+openblack_setup_and_add_test(test_pack_sound_bank_drop pack/test_pack_sound_bank_drop.cpp)
+target_link_libraries(test_pack_sound_bank_drop PRIVATE pack)
 openblack_setup_and_add_test(test_low_resolution_textures test_low_resolution_textures.cpp)
 openblack_setup_and_add_test(
   test_creature_upload_cfg test_creature_upload_cfg.cpp
@@ -2685,6 +2700,7 @@ openblack_setup_and_add_test(test_night_whisper test_night_whisper.cpp)
 openblack_setup_and_add_test(test_creature_learn_every_leash test_creature_learn_every_leash.cpp)
 openblack_setup_and_add_test(test_creature_fishing_adopt test_creature_fishing_adopt.cpp)
 openblack_setup_and_add_test(test_creature_kept_plans test_creature_kept_plans.cpp)
+openblack_setup_and_add_test(test_creature_turn_looks test_creature_turn_looks.cpp)
 openblack_setup_and_add_test(test_worship_site_food_pot test_worship_site_food_pot.cpp)
 openblack_setup_and_add_test(test_creature_hand_draw test_creature_hand_draw.cpp)
 openblack_setup_and_add_test(test_script_sound_stop audio/test_script_sound_stop.cpp)
@@ -2779,6 +2795,8 @@ openblack_setup_and_add_test(test_creature_hair_light test_creature_hair_light.c
 openblack_setup_and_add_test(test_turn_step_times test_turn_step_times.cpp)
 openblack_setup_and_add_test(test_registry_draw_marks test_registry_draw_marks.cpp)
 openblack_setup_and_add_test(test_town_census test_town_census.cpp)
+openblack_setup_and_add_test(test_town_people_now test_town_people_now.cpp)
+openblack_setup_and_add_test(test_town_stats_now test_town_stats_now.cpp)
 openblack_setup_and_add_test(test_script_natives_rows_7 test_script_natives_rows_7.cpp)
 openblack_setup_and_add_test(test_world_turn camera/test_world_turn.cpp)
 openblack_setup_and_add_test(test_mobile_object_record test_mobile_object_record.cpp)
@@ -2860,6 +2878,7 @@ openblack_setup_and_add_test(test_script_line_values test_script_line_values.cpp
 openblack_setup_and_add_test(test_screen_pixels gui/test_screen_pixels.cpp)
 openblack_setup_and_add_test(test_alpha_test graphics/test_alpha_test.cpp)
 openblack_setup_and_add_test(test_object_draw_way graphics/test_object_draw_way.cpp)
+openblack_setup_and_add_test(test_film_glows graphics/test_film_glows.cpp)
 openblack_setup_and_add_test(test_temple_pool temple/test_temple_pool.cpp)
 # The mouse events that the debug windows take while the inspector or a scenario drives the pointer
 openblack_setup_and_add_test(test_debug_window_mouse debug/test_debug_window_mouse.cpp)

@@ -325,6 +325,27 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.1f, .value = 3}},
 	});
 
+	// The tiger stands out of the player's influence, so that the faint red cross shows by the hand. The interface
+	// waits for the turn of the lock at the press, and for the turn of its end after the let go.
+	all.push_back({
+	    .id = "interface.red_cross_creature_lock",
+	    .name = "The red cross while the hand waits for the lock on a creature",
+	    .facet = Facet::Interface,
+	    .description = "Your tiger faces the camera, out past the north edge of your influence. The hand rests on the "
+	                   "tiger. The action button holds the tiger for three seconds and then lets go. This occurs again "
+	                   "every eight seconds.",
+	    .expected = "Out of the influence the faint red cross shows by the hand. At the press the cross goes at once. It "
+	                "stays away until a quarter of a second after the turn that holds the tiger. After the let go the "
+	                "cross goes again, until a quarter of a second after the turn that ends the hold.",
+	    .environment = {.dispenserGrid = false, .cursor = glm::vec2(0.5f, 0.5f)},
+	    .framing = {.shot = Shot::Follow, .distance = 1.2f},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 420.0f})},
+	    .commands = {{.kind = Kind::PointerPress, .delaySeconds = 2.0f, .value = 3},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 3.0f, .value = 3},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 3.0f, .point = {0.5f, 0.5f}}},
+	    .repeatFrom = 0,
+	});
+
 	// The real button on the own creature while the leash is held loose: a short press is a tap, a long one holds
 	all.push_back({
 	    .id = "hand.loose_leash_tap_then_hold",

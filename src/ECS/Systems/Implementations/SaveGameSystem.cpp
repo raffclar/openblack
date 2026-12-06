@@ -1598,6 +1598,17 @@ bool SaveGameSystem::LoadWholeWorld(uint32_t slot, const gamesave::WorldFile& wo
 	{
 		Locator::cameraBookmarkSystem::value().KeepPlayerBookmarks(*bookmarks);
 	}
+	// The load of a saved game gives each creature its mind file again, and the body then shows its own size. The shown
+	// size of the save, such as the small size in a temple's pen, comes back only at the next turn of the creature. A
+	// world state keeps the shown size, so that the computer that joins shows what the host shows.
+	if (kind == ecs::world_save::LoadKind::SavedGame)
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		for (const auto creature : CreaturesInOrder())
+		{
+			ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, creature);
+		}
+	}
 	// After the load of a saved game, only the open block of the game before the load waits for the next turn
 	if (kind == ecs::world_save::LoadKind::SavedGame)
 	{

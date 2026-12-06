@@ -1644,7 +1644,8 @@ void CreatureAnimationSystem::BreatheForTurn(entt::entity creature, float millis
 	animation->breathPeriod =
 	    creature_animation::EaseBreathPeriod(animation->breathPeriod, animation->breathTarget, resting, k_TurnSeconds);
 	// A frozen creature plays slower, down to not at all
-	const auto seconds = milliseconds * animation->playbackScale / 1000.0f;
+	const auto turnMs = creature_walk_planner::TurnMs(animation->playbackScale, static_cast<int32_t>(milliseconds));
+	const auto seconds = frame_pace::Seconds(std::chrono::duration<float, std::milli>(turnMs));
 	animation->breathPhase = creature_animation::AdvanceBreath(animation->breathPhase, seconds, animation->breathPeriod);
 }
 
@@ -1715,7 +1716,7 @@ void CreatureAnimationSystem::PoseCopy(Registry& copies, entt::entity copy, floa
 	const auto base = meshes.Handle(bodyMeshes.base);
 	const auto rigId = creature::GetRigId(creature->species);
 	const CreatureRig* rig = rigs.Contains(rigId) ? &*rigs.Handle(rigId) : nullptr;
-	const float seconds = milliseconds / 1000.0f;
+	const float seconds = frame_pace::Seconds(std::chrono::duration<float, std::milli>(milliseconds));
 
 	// The rest pose and the animations of the copy follow the shape that it is drawn with
 	if (animation->builtRevision != morph->revision || animation->skeleton.Empty())
@@ -2222,10 +2223,10 @@ void CreatureAnimationSystem::PlaceHandGlows(Registry& things, entt::entity crea
 		glm::vec3 point(0.0f);
 		if (place == Place::Circling)
 		{
-			// It turns about the up axis above the body
+			// It turns about the up axis above the body, where the frame draws the body
 			creature_hand_glow::Turn(motion, gameMs);
 			axes = creature_hand_glow::CirclingAxes(motion.turn);
-			point = creature_hand_glow::CirclingPoint(transform->position, body->size);
+			point = creature_hand_glow::CirclingPoint(drawn.position, body->size);
 		}
 		else
 		{
@@ -2266,6 +2267,7 @@ void CreatureAnimationSystem::PlaceHandGlows(Registry& things, entt::entity crea
 		    .model = creature_hand_glow::ModelMatrix(axes, point, transform->scale.x, glow->scale),
 		    .zoom = zoom,
 		    .slide = motion.slide,
+		    .size = creature_hand_glow::Size(transform->scale.x, glow->scale),
 		};
 	}
 }

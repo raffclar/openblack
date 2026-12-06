@@ -162,6 +162,31 @@ TEST_F(HandGrabSystemWithWorld, APileIsScoopedIntoAHandfulThatGrowsWhileTheButto
 	EXPECT_TRUE(_system->GetHeld().has_value());
 }
 
+// The interface waits for the turn of the lock on the pile, and then for the turn of the end of the scoop. The red cross
+// stays hidden in these waits.
+TEST_F(HandGrabSystemWithWorld, TheHandWaitsForTheTurnsOfTheLockAndTheEndOfTheScoop)
+{
+	_deferCommands = true;
+	const auto pile = _world->registry.Create();
+	_world->registry.Assign<Transform>(pile, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	_world->registry.Assign<Pot>(pile, Pot {.amount = 1000, .maxAmount = 2000, .type = PotInfo::FoodPile});
+	_world->sizes[pile] = {.radius = 2.0f, .height = 3.0f};
+	_world->underCursor = pile;
+	EXPECT_FALSE(_system->WaitsForLockTurn());
+	EXPECT_TRUE(Press());
+	EXPECT_TRUE(_system->WaitsForLockTurn());
+	// The turn does the lock: the hand scoops, and does not wait
+	RunWaiting();
+	ASSERT_TRUE(_system->GetLockedOn().has_value());
+	EXPECT_FALSE(_system->WaitsForLockTurn());
+	// The let go sends the end of the scoop: the hand waits for its turn
+	Release();
+	EXPECT_TRUE(_system->WaitsForLockTurn());
+	RunWaiting();
+	EXPECT_FALSE(_system->GetLockedOn().has_value());
+	EXPECT_FALSE(_system->WaitsForLockTurn());
+}
+
 // The new handful of a scoop leaves the map's cells as the hand takes it, as a thing taken from the world does. The
 // pile stays in its cells.
 TEST_F(HandGrabSystemWithWorld, AScoopedHandfulLeavesTheMapCells)

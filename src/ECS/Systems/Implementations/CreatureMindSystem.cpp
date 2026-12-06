@@ -269,6 +269,7 @@ void CreatureMindSystem::ProcessTurn()
 	                 CreatureAnimation& /*animation*/, const Transform& /*transform*/) { creatures.push_back(entity); });
 	for (const auto creature : creatures)
 	{
+		MindTurnStart(creature);
 		MindTurn(creature);
 		DesiresTurn(creature);
 		AgendaTurn(creature);
@@ -555,13 +556,14 @@ void CreatureMindSystem::ShowDesireOnHold(entt::entity creature, CreatureMindSta
 			credited = mind.learnt->contexts.at(*best).desire;
 		}
 	}
-	const auto planned =
-	    mind.planActive && mind.planner.current.has_value() ? std::optional(mind.planner.current->desire) : std::nullopt;
+	// The plan counts also when it has no agenda, as a forced plan that made no steps
+	const auto planned = mind.planner.current.has_value() ? std::optional(mind.planner.current->desire) : std::nullopt;
 	const auto desire = creature_help::DesireShownOnHold(credited, planned);
 	if (!desire.has_value())
 	{
 		return;
 	}
+	mind.showingDesire = true;
 	PlayAction(creature, *creature_desires::EmoteFor(*desire));
 	// The help says what it wants, even though the hand is on it
 	if (Locator::creatureHelpSystem::has_value())

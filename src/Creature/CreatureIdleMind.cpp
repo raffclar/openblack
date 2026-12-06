@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <iterator>
 #include <numbers>
+#include <type_traits>
 
 #include <glm/geometric.hpp>
 
@@ -151,7 +152,7 @@ void WatchCamera(IdleMind& mind, const Step& step, const Senses& senses, Command
 			commands.move = Movement {.kind = Movement::Kind::TurnToFace, .point = senses.camera->point};
 		}
 		const auto turns = std::lround(mind.stepSeconds / senses.seconds) + 1;
-		if (turns > static_cast<decltype(turns)>(*step.turns))
+		if (turns > static_cast<std::remove_const_t<decltype(turns)>>(*step.turns))
 		{
 			FinishStep(mind);
 		}
@@ -168,10 +169,10 @@ void WatchCamera(IdleMind& mind, const Step& step, const Senses& senses, Command
 	}
 	const auto turnsPerSecond = std::lround(1.0f / senses.seconds);
 	const auto turns = std::lround(mind.stepSeconds / senses.seconds) + 1;
-	const auto stillLimit = turnsPerSecond * static_cast<decltype(turnsPerSecond)>(step.seconds);
-	if (turns / turnsPerSecond > static_cast<decltype(turnsPerSecond)>(step.seconds) ||
+	const auto stillLimit = turnsPerSecond * static_cast<std::remove_const_t<decltype(turnsPerSecond)>>(step.seconds);
+	if (turns / turnsPerSecond > static_cast<std::remove_const_t<decltype(turnsPerSecond)>>(step.seconds) ||
 	    senses.camera->distance > k_WatchCameraFurthest ||
-	    static_cast<decltype(stillLimit)>(senses.camera->handStillTurns) > stillLimit)
+	    static_cast<std::remove_const_t<decltype(stillLimit)>>(senses.camera->handStillTurns) > stillLimit)
 	{
 		FinishStep(mind);
 	}
@@ -1618,6 +1619,8 @@ creature_sub_states::SubState creature_mind::SubStateOf(const Step& step)
 		return SubState::TransportedByTeleport;
 	case Step::Kind::StopTeleportControl:
 		return SubState::StopControlledByTeleport;
+	case Step::Kind::Empty:
+		break;
 	}
 	return SubState::Wait;
 }

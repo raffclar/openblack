@@ -36,6 +36,7 @@
 #include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Common/FixedFormat.h"
+#include "Common/FramePace.h"
 #include "Common/GameRandom.h"
 #include "Common/IntegerSteps.h"
 #include "Common/MachineClock.h"
@@ -192,6 +193,14 @@ std::unique_ptr<openblack::graphics::Texture2D> MakeFontTexture(const GameFont& 
 	return openblack::gui::MakeGlyphTexture(font.GetAtlas(), font.GetAtlasSize(), std::string("Font ") + std::string(name),
 	                                        FontSource(name, false));
 }
+
+/// The buttons of the desk mouse that the game reads as held. A button that the game let go of at a lost focus reads up.
+uint32_t HeldDeskButtons()
+{
+	return Locator::gameActionSystem::has_value() ? Locator::gameActionSystem::value().GetDeskButtons()
+	                                              : SDL_GetMouseState(nullptr, nullptr);
+}
+
 } // namespace
 
 namespace
@@ -968,8 +977,9 @@ void GameInterface::DrawNewPlayerScreen(glm::u16vec2 resolution, glm::ivec2 mous
 	_canvas.Begin(resolution);
 	_pointerCanvas.Begin(resolution);
 	_painter.Begin(resolution);
-	_newPlayerBox->Update(frameMilliseconds / 1000.0f);
-	_skirmishBox->Update(frameMilliseconds / 1000.0f);
+	const float frameSeconds = frame_pace::Seconds(std::chrono::duration<float, std::milli>(frameMilliseconds));
+	_newPlayerBox->Update(frameSeconds);
+	_skirmishBox->Update(frameSeconds);
 	DrawMenuBackdrop(resolution, frameMilliseconds);
 	_newPlayerBox->Draw(_painter);
 	_skirmishBox->Draw(_painter);
@@ -1207,7 +1217,7 @@ glm::ivec2 GameInterface::FromMusicControls(glm::ivec2 layout, glm::u16vec2 reso
 
 bool GameInterface::ProcessMusicControlsEvent(const SDL_Event& event, glm::u16vec2 resolution)
 {
-	const auto mouseButtonDown = (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
+	const auto mouseButtonDown = (HeldDeskButtons() & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
 	switch (event.type)
 	{
 	// The game also sees the pointer move
@@ -1284,7 +1294,7 @@ glm::ivec2 GameInterface::FromIncomingMessages(glm::ivec2 layout, glm::u16vec2 r
 
 bool GameInterface::ProcessIncomingMessagesEvent(const SDL_Event& event, glm::u16vec2 resolution)
 {
-	const auto mouseButtonDown = (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
+	const auto mouseButtonDown = (HeldDeskButtons() & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
 	const auto isLeftOrRight = [](uint8_t button) { return button == SDL_BUTTON_LEFT || button == SDL_BUTTON_RIGHT; };
 	switch (event.type)
 	{
@@ -1472,7 +1482,7 @@ glm::ivec2 GameInterface::FromChatControls(glm::ivec2 layout, glm::u16vec2 resol
 
 bool GameInterface::ProcessChatEvent(const SDL_Event& event, glm::u16vec2 resolution)
 {
-	const auto mouseButtonDown = (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
+	const auto mouseButtonDown = (HeldDeskButtons() & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
 	const bool keys = ChatWantsKeys();
 	switch (event.type)
 	{
@@ -1869,7 +1879,7 @@ void GameInterface::Update(float deltaSeconds)
 	if (_menu->IsCapturing())
 	{
 		// The box that asks for a new input reads the mouse buttons held once a frame
-		const auto buttons = SDL_GetMouseState(nullptr, nullptr);
+		const auto buttons = HeldDeskButtons();
 		const auto mouse = input::WindowPointer();
 		_menu->PollCapture((buttons & SDL_BUTTON_LMASK) != 0u, (buttons & SDL_BUTTON_RMASK) != 0u,
 		                   (buttons & SDL_BUTTON_MMASK) != 0u, _painter.ToDialog(mouse));
@@ -2374,7 +2384,7 @@ bool GameInterface::IsFrontEndBoxActive() const
 
 bool GameInterface::FrontEndPointerOn() const
 {
-	const auto mouseButtonDown = (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
+	const auto mouseButtonDown = (HeldDeskButtons() & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
 	return front_end_pointer::IsOn({
 	    .boxUp = DialogBoxOpen(),
 	    .controlsTakeMouse = _chatControls->WantsMouse(mouseButtonDown) || _musicControls->WantsMouse(mouseButtonDown) ||

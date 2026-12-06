@@ -559,10 +559,11 @@ void CreatureMindSystem::MarkNewestActionDone(entt::entity creature, CreatureMin
 
 void CreatureMindSystem::NoteStepSeen(entt::entity creature, CreatureMindState& mind)
 {
-	// The creature does not show the player what it wants yet, so only the steps at or after the main step count
+	// Only the steps at or after the main step count, but each step counts when the creature showed its player the
+	// desire of its plan
 	const auto& idle = mind.idle;
 	if (!mind.learnt.has_value() || !idle.movedOn.has_value() ||
-	    !creature_mind::AtOrPastMainStep(idle.agenda, *idle.movedOn, false) || !LookedAtByItsPlayer(creature))
+	    !creature_mind::AtOrPastMainStep(idle.agenda, *idle.movedOn, mind.showingDesire) || !LookedAtByItsPlayer(creature))
 	{
 		return;
 	}

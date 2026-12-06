@@ -58,6 +58,7 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "ECS/ThingOnScreen.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownDesire.h"
 #include "Graphics/Moon.h"
 #include "Gui/TextDatabase.h"
@@ -171,13 +172,18 @@ bool OwnTown(entt::entity town)
 	return data != nullptr && data->owner == OwnPlayer();
 }
 
+/// Whether the town has people now. The game counts each villager that joins or leaves the town.
+bool HasPeople(const ecs::Registry& registry, entt::entity town)
+{
+	return registry.Valid(town) && registry.AllOf<Town>(town) && ecs::town_census::CountOf(registry, town).people != 0;
+}
+
 /// Whether the advisors can warn of a need of a town: it has people, its storage pit works and it is near the point
 /// under the cursor
 bool TownNeedCanBeWarned(entt::entity town)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
-	const auto* stats = registry.TryGet<const TownStats>(town);
-	if (stats == nullptr || stats->adults + stats->children == 0)
+	if (!HasPeople(registry, town))
 	{
 		return false;
 	}
@@ -447,8 +453,7 @@ void GuidanceSystem::TownAttacked(entt::entity town, PlayerNames attacker, entt:
 		return;
 	}
 	// Only a town with people in it
-	const auto* stats = registry.TryGet<const TownStats>(town);
-	if (stats == nullptr || stats->adults + stats->children == 0)
+	if (!HasPeople(registry, town))
 	{
 		return;
 	}
@@ -499,7 +504,6 @@ void GuidanceSystem::OurTownAttacked(entt::entity town, std::optional<PlayerName
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto* owned = registry.TryGet<const Town>(town);
-	const auto* stats = registry.TryGet<const TownStats>(town);
 	if (owned == nullptr)
 	{
 		return;
@@ -508,7 +512,7 @@ void GuidanceSystem::OurTownAttacked(entt::entity town, std::optional<PlayerName
 	    .townOwner = owned->owner,
 	    .causedBy = causedBy,
 	    .here = OwnPlayer(),
-	    .hasPeople = stats != nullptr && stats->adults + stats->children != 0,
+	    .hasPeople = HasPeople(registry, town),
 	};
 	// This remark waits only for its own kind, not for the wait of any remark
 	if (!guidance::OurTownAttackAsks(facts) || !PlayNow(guidance::Kind::OurTownAttacked))
@@ -529,9 +533,8 @@ void GuidanceSystem::CryOut(entt::entity town, const guidance::TownAttackVoice& 
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	// Only a town with people in it cries out
-	const auto* stats = registry.TryGet<const TownStats>(town);
 	const auto* at = registry.TryGet<const Transform>(town);
-	if (stats == nullptr || stats->adults + stats->children == 0 || at == nullptr)
+	if (!HasPeople(registry, town) || at == nullptr)
 	{
 		return;
 	}
@@ -764,8 +767,7 @@ void GuidanceSystem::LowOnPeople(entt::entity town)
 	{
 		return;
 	}
-	const auto* stats = Locator::entitiesRegistry::value().TryGet<const TownStats>(town);
-	if (stats != nullptr && stats->adults + stats->children != 0 && NearPointUnderCursor(town))
+	if (HasPeople(Locator::entitiesRegistry::value(), town) && NearPointUnderCursor(town))
 	{
 		SayRemark(guidance::Kind::LowOnPeople);
 	}
@@ -870,8 +872,7 @@ void GuidanceSystem::LosingBeliefTurn()
 		return;
 	}
 	// The advisors do not remark on a town with no people
-	const auto* stats = registry.TryGet<const TownStats>(towns.at(*found));
-	if (stats != nullptr && stats->adults + stats->children != 0)
+	if (HasPeople(registry, towns.at(*found)))
 	{
 		SayRemark(guidance::Kind::LosingBelief);
 	}
@@ -984,8 +985,7 @@ void GuidanceSystem::TownDesireVoices()
 	for (const auto candidate : PlayersTowns(registry))
 	{
 		const auto pit = ecs::construction::StoragePitOf(candidate);
-		const auto* stats = registry.TryGet<const TownStats>(candidate);
-		if (!pit.has_value() || stats == nullptr || stats->adults + stats->children == 0 || !registry.AllOf<Transform>(*pit))
+		if (!pit.has_value() || !HasPeople(registry, candidate) || !registry.AllOf<Transform>(*pit))
 		{
 			continue;
 		}

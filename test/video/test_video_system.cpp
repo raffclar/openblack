@@ -348,6 +348,33 @@ TEST(VideoSystem, TheIntroEndsAtSixtySeconds)
 	EXPECT_FALSE(videos.IsPlaying());
 }
 
+TEST(VideoSystem, WhileTheWindowIsMinimisedTheFilmEndsButThePauseAndTheBarsWaitForTheDraw)
+{
+	FakeGame game;
+	game.files["intro.bik"] = MakeVideo(1601, 24);
+	VideoSystem videos(game.Hooks(), video::DecodeMode::Inline);
+	videos.Play("intro.bik");
+	videos.ScheduleIntro();
+	videos.Update(k_Start);
+	ASSERT_TRUE(game.paused);
+	ASSERT_TRUE(game.wideScreen);
+	// The window is minimised: only the clock of the film counts. The fade does not give the pause back
+	videos.CountDueFrames(k_Start + 59s);
+	ASSERT_TRUE(videos.IsPlaying());
+	EXPECT_GT(videos.GetStatus()->frame, videos.GetStatus()->schedule.fadeStart);
+	EXPECT_TRUE(game.paused);
+	// The clock ends the film after its last frame and closes the file
+	videos.CountDueFrames(k_Start + 61s);
+	EXPECT_FALSE(videos.IsPlaying());
+	EXPECT_EQ(game.closed, std::vector<std::filesystem::path> {"intro.bik"});
+	// The pause and the bars stay until the window draws again
+	EXPECT_TRUE(game.paused);
+	EXPECT_TRUE(game.wideScreen);
+	videos.Update(k_Start + 120s);
+	EXPECT_FALSE(game.paused);
+	EXPECT_FALSE(game.wideScreen);
+}
+
 TEST(VideoSystem, AMissingIntroWaitsForEscape)
 {
 	FakeGame game;
@@ -637,6 +664,65 @@ TEST(VideoSystem, AStreamThatStopsHoldsTheClockAtTheFrameAndContinuesFromIt)
 	EXPECT_EQ(videos.GetStatus()->frame, 10);
 	videos.Update(resume + 1s);
 	EXPECT_EQ(videos.GetStatus()->frame, 34);
+}
+
+TEST(VideoSystem, EscapeWhileAStreamWaitsFadesByTheClock)
+{
+	FakeGame game;
+	const auto data = VideoBytes(240, 24);
+	bink::test::GatedBytes bytes(data);
+	const auto file = StreamVideo(bytes, 240);
+	game.files["s.bik"] = file;
+	VideoSystem videos(game.Hooks(), video::DecodeMode::Inline);
+	EXPECT_TRUE(videos.Play("s.bik"));
+	bytes.Open(file->FrameOffset(10));
+	ASSERT_TRUE(file->WaitForFrame(9));
+	videos.Update(k_Start);
+	videos.Update(k_Start + 1s);
+	videos.Update(k_Start + 2s);
+	ASSERT_EQ(videos.GetStatus()->frame, 10);
+
+	// No more packets arrive. Escape fades the video over 48 frames by the clock, on the last frame that arrived
+	EXPECT_TRUE(videos.Escape(false, false));
+	EXPECT_FALSE(game.paused);
+	const auto escape = k_Start + 3s;
+	videos.Update(escape);
+	EXPECT_EQ(videos.GetStatus()->frame, 10);
+	videos.Update(escape + 1s);
+	EXPECT_EQ(videos.GetStatus()->frame, 34);
+	EXPECT_LT(videos.GetStatus()->alpha, 1.0f);
+	EXPECT_EQ(videos.GetPicture()->serial, 10u);
+	videos.Update(escape + 3s);
+	EXPECT_FALSE(videos.IsPlaying());
+	bytes.Open(data.size());
+}
+
+TEST(VideoSystem, AStreamThatFailsPlaysOnToItsEnd)
+{
+	FakeGame game;
+	const auto data = VideoBytes(240, 24);
+	bink::test::GatedBytes bytes(data);
+	const auto file = StreamVideo(bytes, 240);
+	game.files["s.bik"] = file;
+	VideoSystem videos(game.Hooks(), video::DecodeMode::Inline);
+	EXPECT_TRUE(videos.Play("s.bik"));
+	bytes.Open(file->FrameOffset(10));
+	ASSERT_TRUE(file->WaitForFrame(9));
+	videos.Update(k_Start);
+	videos.Update(k_Start + 1s);
+	ASSERT_EQ(videos.GetStatus()->frame, 10);
+
+	// The stream stops: the clock continues from frame 10, and the picture stays on the last frame that arrived
+	bytes.Fail();
+	ASSERT_FALSE(file->WaitForFrame(10));
+	const auto failed = k_Start + 2s;
+	videos.Update(failed);
+	EXPECT_EQ(videos.GetStatus()->frame, 10);
+	videos.Update(failed + 1s);
+	EXPECT_EQ(videos.GetStatus()->frame, 34);
+	EXPECT_EQ(videos.GetPicture()->serial, 10u);
+	videos.Update(failed + 11s);
+	EXPECT_FALSE(videos.IsPlaying());
 }
 
 TEST(VideoSystem, AStreamThatWaitsCanStop)

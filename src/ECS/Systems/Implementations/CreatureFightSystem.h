@@ -54,6 +54,7 @@ public:
 	StartResult StartForcedFight(entt::entity creature, entt::entity opponent) override;
 	StartResult StartPlannedFight(entt::entity creature, entt::entity opponent, bool agreed) override;
 	void Withdraw(entt::entity creature) override;
+	void NoticeRemovedOpponent(entt::entity creature) override;
 	void AbortFight(entt::entity creature) override;
 	void CallOff(entt::entity creature) override;
 	void CallOffForWalkBack(entt::entity creature) override;
@@ -211,6 +212,9 @@ private:
 		TakeOff,
 		Keep,
 	};
+	/// A faint forces a new plan on a creature in a fight. The creature gives up its action as a failure, its partner
+	/// stops, and the creature leaves its fight.
+	void StopFightForFaint(entt::entity creature);
 	/// Faints and lies out cold, to be taken home later
 	void Faint(entt::entity creature, Leash leash = Leash::TakeOff);
 	/// A knocked-out creature that is not dead for good gets up where it lies. Returns whether it got up.
@@ -219,7 +223,7 @@ private:
 	void StartFaint(entt::entity creature);
 	/// The camera's fight view: started by looking at an arena with a fight on, it follows the fight and lingers a little
 	/// after it, unless the player zooms out of it
-	void UpdateView(float seconds);
+	void UpdateView(int32_t gameMilliseconds);
 	/// How names the way into the view for the transcript: "look" or "double_click". The camera's place and focus for
 	/// the test of distance are the ones given, or else the camera's now.
 	void TryStartView(entt::entity first, entt::entity second, const creature_fight::Arena& arena, std::string_view how,
@@ -228,6 +232,9 @@ private:
 	[[nodiscard]] bool DraggedAway(const FightCameraModel& model) const;
 	/// Why names the end of the view for the transcript
 	void EndView(std::string_view why);
+	/// The view ends in three seconds, if it does not end already. Only the fight view of the player's camera counts
+	/// these seconds, so a view that waits under the camera of the hand does not start them.
+	void EndViewSoon();
 	/// Leaves the fight for good, its mind taking over again
 	void Leave(entt::entity creature);
 	/// Where the line from the player's fighter to its opponent meets the opponent's skin, as gestures need
@@ -271,13 +278,17 @@ private:
 	/// The player holds the button of a press on a body that the fight took. This stays true after the fight ends, until
 	/// the player lets go of the button.
 	bool _bodyPressHeld {false};
-	/// The fight the camera watches: the creature that made the arena and the other, and once the fight is over how
-	/// long the view lingers
+	/// The fight the camera watches: the creature that made the arena and the other.
+	/// - While the arena holds the fight, the view follows the fighters.
+	/// - When the end of the view starts, the view stays for three seconds and then ends. The arena can still hold the
+	///   fight at the start of these seconds.
+	/// - When the arena does not hold the fight, the camera is the player's own camera until the view ends.
 	struct Watched
 	{
 		entt::entity first;
 		entt::entity second;
-		std::optional<float> lingerSeconds;
+		bool arenaHeld {true};
+		std::optional<int32_t> lingerMilliseconds;
 	};
 	std::optional<Watched> _view;
 	/// How long the camera has looked at an arena from within it, in whole milliseconds of real time
@@ -308,7 +319,8 @@ private:
 		glm::vec3 focus;
 	};
 	std::optional<Flight> _flightPlace;
-	/// Whether the player may leave the fight view, and it ends by itself (scripts may forbid it)
+	/// Whether the player may leave the fight view with a zoom or a drag. A script can forbid this. A new land keeps
+	/// the value.
 	bool _fightExit {true};
 	/// A press on a body is held: the sparkle added last charges
 	bool _markHeld {false};

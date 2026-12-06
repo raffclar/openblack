@@ -152,8 +152,9 @@ void CreaturePenSystem::CreatureTurn(ecs::Registry& registry, entt::entity entit
 				}
 			}
 		}
-		creature.penSize = penSize;
-		const auto shown = ShownSize(creature);
-		transform.scale = glm::vec3(_world.drawnScale(creature.species, shown));
+		// Once a turn, at the start of its turn, its body shows its own size, or the smaller size in its pen. What changes
+		// its size later in the turn shows from its next turn.
+		ShowAtSize(creature, penSize.value_or(creature.size));
+		transform.scale = glm::vec3(_world.drawnScale(creature.species, ShownSize(creature)));
 	}
 }

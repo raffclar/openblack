@@ -122,8 +122,9 @@ public:
 	/// that are saved sum up all the frames kept.
 	static constexpr size_t k_LiveFrames = 600;
 	[[nodiscard]] size_t GetMeasuredFrames() const { return _recorder ? _recorder->Count() : 0; }
-	/// The frames measured so far, summed up every so often as they are
-	[[nodiscard]] const benchmark::Results& GetLiveResults() const { return _liveResults; }
+	/// The frames measured so far. The runner sums them up again when the window asks and the last sum is old. Thus a
+	/// run with the window closed does not pay for the sums.
+	[[nodiscard]] const benchmark::Results& GetLiveResults();
 	[[nodiscard]] std::span<const benchmark::StageInfo> GetStages() const;
 	/// How many entities there are of each kind
 	[[nodiscard]] std::vector<std::pair<std::string, size_t>> EntityCounts() const;
@@ -274,9 +275,9 @@ private:
 	/// Moves the pointer to the next pixel of the rope, after a pick that was not the rope. Gives false when no pixel is
 	/// left.
 	bool NextRopePixel();
-	/// Where the middle of the foot of the scenario's town's worship site altar, or of the site's food pot, is on the
-	/// screen
-	[[nodiscard]] std::optional<glm::ivec2> AltarOnScreen(glm::vec2 size, bool foodPot) const;
+	/// Where a part of the scenario's town's worship site is on the screen: the middle of the foot of the altar (part 0),
+	/// the middle of the food pot (part 1), or the first miracle icon of the site (part 2), at a height over the part
+	[[nodiscard]] std::optional<glm::ivec2> AltarOnScreen(glm::vec2 size, size_t part, float height = 0.0f) const;
 	[[nodiscard]] std::optional<glm::ivec2> ObjectOnScreen(size_t object, float height, glm::vec2 size, size_t pile = 0) const;
 	/// A pixel over the body of the creature in the Creature Cave, as the cave finds it under the pointer, on a screen
 	/// of a size

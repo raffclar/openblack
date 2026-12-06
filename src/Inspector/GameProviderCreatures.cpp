@@ -213,7 +213,7 @@ std::unique_ptr<ProviderInterface> CreaturesProvider()
 			              result["web_page_captions"] = captions;
 			              result["web_page_picture_waiting"] = page.AnyPictureWaiting();
 		              }
-		              // The temples' pens: each creature's shrunk size there is its Creature component's penSize
+		              // The temples' pens: the size that a creature shows is its Creature component's shownSize
 		              result["pens"] = Locator::creaturePenSystem::has_value();
 		              if (Locator::creatureFizzSystem::has_value())
 		              {

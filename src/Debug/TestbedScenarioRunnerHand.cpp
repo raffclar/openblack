@@ -848,7 +848,7 @@ std::optional<glm::ivec2> Runner::BodyOnScreen(entt::entity creature, glm::vec2 
 	return glm::ivec2(glm::round(glm::vec2(screen)));
 }
 
-std::optional<glm::ivec2> Runner::AltarOnScreen(glm::vec2 size, bool foodPot) const
+std::optional<glm::ivec2> Runner::AltarOnScreen(glm::vec2 size, size_t part, float height) const
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto& towns = registry.Context().towns;
@@ -859,16 +859,27 @@ std::optional<glm::ivec2> Runner::AltarOnScreen(glm::vec2 size, bool foodPot) co
 	}
 	const auto site = registry.Get<const ecs::components::Town>(found->second).worshipSite;
 	const auto* worship = registry.Valid(site) ? registry.TryGet<const ecs::components::WorshipSite>(site) : nullptr;
-	const auto target = worship != nullptr ? (foodPot ? worship->foodPot : worship->altar) : entt::null;
+	entt::entity target = entt::null;
+	if (worship != nullptr)
+	{
+		target = part == 0 ? worship->altar : worship->foodPot;
+	}
+	// The first miracle icon that the site made
+	if (part == 2)
+	{
+		const auto* icons = registry.Valid(site) ? registry.TryGet<const ecs::components::SiteIcons>(site) : nullptr;
+		target = icons != nullptr && !icons->icons.empty() ? icons->icons.front() : entt::null;
+	}
 	if (!registry.Valid(target) || !registry.AllOf<ecs::components::Transform>(target))
 	{
 		return std::nullopt;
 	}
 	// The middle of the altar's foot: the line from the camera to it meets the altar's low top first. The food pot is
-	// low, so its middle is the place where it stands.
+	// low, so its middle is the place where it stands. The point on an icon is at a height over its place.
 	const auto& foot = registry.Get<const ecs::components::Transform>(target).position;
 	glm::vec3 screen;
-	if (!Locator::camera::value().ProjectWorldToScreen(foot, {0.0f, 0.0f, size.x, size.y}, screen))
+	if (!Locator::camera::value().ProjectWorldToScreen(foot + glm::vec3(0.0f, height, 0.0f), {0.0f, 0.0f, size.x, size.y},
+	                                                   screen))
 	{
 		return std::nullopt;
 	}
@@ -1190,10 +1201,13 @@ std::string Runner::GivePointerCommand(const Command& command)
 	}
 	case Kind::PointerOnAltar:
 	{
-		const auto to = AltarOnScreen(size, command.value == 1);
+		// Only the point on an icon takes the height
+		const auto to = AltarOnScreen(size, command.value, command.value == 2 ? command.amount : 0.0f);
 		if (!to.has_value())
 		{
-			return command.value == 1 ? "no food pot on the screen" : "no altar on the screen";
+			return command.value == 2   ? "no site icon on the screen"
+			       : command.value == 1 ? "no food pot on the screen"
+			                            : "no altar on the screen";
 		}
 		const auto moved = *to - pointer.position;
 		pointer.position = *to;

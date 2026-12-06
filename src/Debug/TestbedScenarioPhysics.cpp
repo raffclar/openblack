@@ -377,6 +377,40 @@ void AddCreatureCatch(std::vector<Scenario>& all)
 	});
 }
 
+/// A villager passes beside a tiger that stands, so that the tiger steps across to catch it
+void AddCreatureCatchSideStep(std::vector<Scenario>& all)
+{
+	all.push_back({
+	    .id = "physics.creature_side_step_keeps_map_place",
+	    .name = "Other things see a creature where its turn put it during a side step",
+	    .facet = Facet::Physics,
+	    .description = "One villager is thrown from in front of a tiger that stands, to pass beside it. The checks compare "
+	                   "the body of the tiger with the map position that other things see of it.",
+	    .expected = "Before the throw, its map position is at its body. While it steps across to the villager, its body "
+	                "moves but its map position stays where its last turn put it.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = glm::vec3(k_Field.x + 45.0f, 18.0f, k_Field.y + 4.0f),
+	                .look = glm::vec3(k_Field.x, 10.0f, k_Field.y + 12.0f)},
+	    .creatures = {{.species = CreatureType::Tiger, .offset = k_Field, .facingDegrees = 180.0f}},
+	    .objects = {{.type = VillagerInfo::CelticFarmerMale, .offset = k_Field + glm::vec2 {0.0f, 34.0f}}},
+	    .throws = {{.object = 0,
+	                .from = k_Field + glm::vec2 {0.0f, 40.0f},
+	                .height = 14.0f,
+	                .velocity = {-6.0f, 8.0f, -24.0f},
+	                .delaySeconds = 8.0f}},
+	    .checks = {{.label = "the map position is at the body before the throw",
+	                .quantity = checks::Quantity::CreatureMapPlaceLag,
+	                .afterTurns = 70,
+	                .atMost = 0.01},
+	               {.label = "the map position stays behind the body while it steps",
+	                .quantity = checks::Quantity::CreatureMapPlaceLag,
+	                .afterTurns = 80,
+	                .byTurn = 130,
+	                .atLeast = 0.05}},
+	});
+}
+
 /// Boulders from the south break a creche, and the pieces fly north towards a tiger near the creche
 Scenario CatchBuildingPieceStage()
 {
@@ -836,6 +870,7 @@ void testbed_scenarios::AddPhysicsScenarios(std::vector<Scenario>& all)
 	AddRockSplit(all);
 	AddCreatureHit(all);
 	AddCreatureCatch(all);
+	AddCreatureCatchSideStep(all);
 	AddCreatureCatchWhileWalking(all);
 	AddCreatureCatchesBuildingPiece(all);
 	AddCreatureIgnoringReactions(all);

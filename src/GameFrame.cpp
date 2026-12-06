@@ -46,6 +46,7 @@
 #include "Sound/ScriptSoundEffect.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
+#include "Common/FramePace.h"
 #endif
 #include "Common/GameLanguage.h"
 #include "Common/GameRandom.h"
@@ -127,6 +128,7 @@
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
 #include "ECS/Systems/ScriptMusicSystemInterface.h"
 #include "ECS/Systems/SnowSystemInterface.h"
+#include "ECS/Systems/SyncChecksumSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TornadoSystemInterface.h"
@@ -197,10 +199,16 @@ bool PlayerInTemple()
 bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 {
 	using game_frame::Step;
-	// While the window is minimised the turns, the keys and the film's clock continue, but the camera, the start of the draw,
-	// the hand and the world's draw stop
-	if (!game_frame::DoesStep(step, FrameGraphicsWindow()))
+	// While the window is minimised, a desktop game with one player stops its turns, its keys and its input. A network game
+	// and the web game continue their turns and their keys. In each case the camera, the start of the draw, the hand and
+	// the world's draw stop, and the film's clock continues.
+	if (const auto window = FrameGraphicsWindow(); !game_frame::DoesStep(step, window))
 	{
+		// The game reads the events of the window, so that it sees the restore and the request to close
+		if (step == Step::Input && game_frame::StopsGame(window))
+		{
+			ReadWindowEvents();
+		}
 		return true;
 	}
 	// While a turn waits between two players to continue, the frame draws the world as the turn left it. The steps that
@@ -432,16 +440,17 @@ bool Game::PlayTurns()
 	return true;
 }
 
-bool Game::StartTurnsBesideDraw()
+bool Game::TurnsPlayBesideDraw() const
 {
-	if (_frameLoop == nullptr || !Locator::mainThreadQueue::has_value())
-	{
-		return false;
-	}
-	// By default, only the turns of the map for 32 gods play beside the draw
+	// With the switch "auto", only the turns of the map for 32 gods play beside the draw
 	const bool landPlaysBeside = _turnBesideDraw == turn_beside_draw::Mode::ByLand && Locator::landSystem::has_value() &&
 	                             turn_beside_draw::LandPlaysBeside(Locator::landSystem::value().GetLandPath());
-	if (!turn_beside_draw::PlaysBeside(_turnBesideDraw, landPlaysBeside))
+	return turn_beside_draw::PlaysBeside(_turnBesideDraw, landPlaysBeside);
+}
+
+bool Game::StartTurnsBesideDraw(bool besideEncode)
+{
+	if (_frameLoop == nullptr || !Locator::mainThreadQueue::has_value() || !TurnsPlayBesideDraw())
 	{
 		return false;
 	}
@@ -457,14 +466,17 @@ bool Game::StartTurnsBesideDraw()
 	// frame. The next turns play in the world that
 	// it loads.
 	const bool loadAsked = Locator::saveGameSystem::has_value() && Locator::saveGameSystem::value().LoadAsked();
-	// The draw blocks the loads only while it encodes, and the turns start after that. If a block did not end, a turn
-	// beside the draw can find a resource as not there. Thus the turns then play in the next frame.
+	// The draw blocks the loads of its own thread only while it encodes. A turn beside the encode that needs a load waits
+	// until that block ends (see ResourceManager::BlockLoads). A block that did not end before the turns start is not of
+	// this encode. Thus the turns then play in the next frame.
 	const bool loadsBlocked = Locator::resources::has_value() && Locator::resources::value().LoadsBlocked();
 	auto& loop = *_frameLoop;
 	// A turn that waits between two players to continue (deviation row 288) continues beside the draw when it stopped
 	// beside the draw. A turn that stopped in the turns step of a frame continues in the turns step of the next frame.
 	const bool turnWaits = Locator::landSystem::has_value() && Locator::landSystem::value().IsTurnSplit();
-	if (_scenarioRequest.has_value() || templeEntry || pictureWaits || loadAsked || loadsBlocked || _closeAsked ||
+	// While the game stops for a minimised window, no turn plays
+	const bool gameStops = game_frame::StopsGame(FrameGraphicsWindow());
+	if (_scenarioRequest.has_value() || templeEntry || pictureWaits || loadAsked || loadsBlocked || _closeAsked || gameStops ||
 	    !turn_beside_draw::PlaysBesideWhileTurnWaits(turnWaits, loop.turnStoppedBeside))
 	{
 		return false;
@@ -472,8 +484,8 @@ bool Game::StartTurnsBesideDraw()
 	if (!loop.turnThread)
 	{
 		loop.turnThread = std::make_unique<SideThread>();
-		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The turns play on their own thread, beside the end of the draw of the frame "
-		                                        "before (deviation row 153)");
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The turns play on their own thread, beside the draw of the frame before "
+		                                        "(deviation row 153)");
 	}
 	// The turns read the camera of the game, not the camera that the inspector shows
 	ShowInspectorCamera(false);
@@ -491,8 +503,13 @@ bool Game::StartTurnsBesideDraw()
 	auto& queue = Locator::mainThreadQueue::value();
 	loop.turnsElsewhere.emplace(queue);
 	loop.turnThread->Start(
-	    [this, &loop] {
+	    [this, &loop, besideEncode] {
 		    const auto cpuStart = debug::ThreadCpuMilliseconds();
+		    // The checksum of the last turn reads the world. Thus it ends before the next turn changes the world.
+		    if (besideEncode)
+		    {
+			    Locator::syncChecksumSystem::value().FinishHash();
+		    }
 		    Locator::landSystem::value().PlayTurnSteps(*this);
 		    loop.turnsEnd = std::chrono::steady_clock::now();
 		    loop.turnsCpuMs = debug::CpuMillisecondsBetween(cpuStart, debug::ThreadCpuMilliseconds());
@@ -525,9 +542,17 @@ void Game::FinishTurnsBesideDraw()
 
 game_frame::GraphicsWindow Game::FrameGraphicsWindow() const
 {
+#if defined(__EMSCRIPTEN__)
+	// The web game continues in a hidden tab (deviation row 305)
+	constexpr bool k_WebGame = true;
+#else
+	constexpr bool k_WebGame = false;
+#endif
 	game_frame::GraphicsWindow window {
 	    .minimised = Locator::windowing::has_value() && Locator::windowing::value().IsMinimised(),
 	    .fixedFrameTime = Locator::time::has_value() && Locator::time::value().GetFixedFrameTime().has_value(),
+	    // A network game continues while its window is minimised, because the other players continue (deviation row 315)
+	    .stopsWhenMinimised = !k_WebGame && !(Locator::time::has_value() && Locator::time::value().IsNetworkGame()),
 	};
 	if (window.minimised)
 	{
@@ -865,11 +890,15 @@ void Game::UpdateInterfaceFrame(std::chrono::microseconds deltaTime)
 			roundTrip = session != nullptr ? session->RoundTrip() : std::nullopt;
 		}
 		Locator::gameInterface::value().SetPingLine(gui::ping_display::Text(roundTrip));
-		Locator::gameInterface::value().Update(std::chrono::duration_cast<std::chrono::duration<float>>(deltaTime).count());
+		// The boxes, the tooltips and the creature of the main menu move by the whole milliseconds of the frame's real
+		// time, also while the game is paused
+		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
+		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(deltaTime);
+		Locator::gameInterface::value().Update(frame_pace::Seconds(realTime));
 		HandleInterfaceAction();
 		FollowPlaygroundTrip();
 		FollowNewGameQuestion();
-		UpdateTattooMenu(std::chrono::duration<float, std::milli>(deltaTime).count());
+		UpdateTattooMenu(static_cast<float>(realTime.count()));
 #if defined(__EMSCRIPTEN__)
 		if (web::TakeJoinOnlineRequest())
 		{
@@ -1047,6 +1076,23 @@ void Game::CloseMenuForCinema()
 	}
 }
 
+void Game::RefreshHeldView()
+{
+	auto& config = Locator::config::value();
+	_entitiesReadyFor = Locator::camera::value().GetViewProjectionMatrix();
+	// The villagers in view get the poses of the held frame again, for this camera
+	Locator::livingActionSystem::value().PoseVillagersInView(*_entitiesReadyFor);
+	// The land's draw list goes by this camera, at the same turn
+	if (Locator::objectDrawListSystem::has_value())
+	{
+		Locator::objectDrawListSystem::value().Update(Locator::time::value().GetTurn(), simulation::LandDrawn());
+		ecs::villager_disciple::KeepDrawnGlows();
+	}
+	// The draw lists of the renderer follow. Each thing in a hand keeps its light, as in a draw before the first frame.
+	Locator::rendereringSystem::value().PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths, config.drawStreams,
+	                                                ecs::systems::DrawUse::WarmUp);
+}
+
 void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 {
 	auto& profiler = Locator::profiler::value();
@@ -1083,7 +1129,8 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 			{
 				// The villagers in view are posed for the camera the frame is drawn from
 				ShowInspectorCamera(true);
-				Locator::livingActionSystem::value().PoseVillagersInView(Locator::camera::value().GetViewProjectionMatrix());
+				_entitiesReadyFor = Locator::camera::value().GetViewProjectionMatrix();
+				Locator::livingActionSystem::value().PoseVillagersInView(*_entitiesReadyFor);
 				// The eyes of the villagers in high detail blink and turn by the game time of the frame, once each frame
 				Locator::highDetailSystem::value().PlaceEyes(static_cast<uint32_t>(clock.GetFrameGameTime().count()),
 				                                             Locator::camera::value().GetViewProjectionMatrix());
@@ -1155,8 +1202,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				}
 				updateDrawnScenery();
 				// The static of each fizzing creature slides only when the frame draws its body on the screen
-				Locator::creatureFizzSystem::value().SlideDrawnStatic(
-				    std::chrono::duration<float>(clock.GetFrameGameTime()).count());
+				Locator::creatureFizzSystem::value().SlideDrawnStatic(frame_pace::Seconds(clock.GetFrameGameTime()));
 				// The fast simulation mode makes every frame ready, also the ones it does not draw: the game's things go
 				// by what the frames make ready, so a frame left out would change the run
 				Locator::rendereringSystem::value().PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths,

@@ -85,7 +85,8 @@ public:
 	virtual void Reset() = 0;
 
 	// Land script commands (CREATE_WEATHER_CLIMATE*). Index 0 is the global climate. A climate keeps the exact map
-	// position that the script gives as its middle.
+	// position that the script gives as its middle. A new global climate removes the old one. A new local climate
+	// stays next to an old one with the same index, and the commands that name the index change the newest one.
 	virtual void CreateClimate(int32_t index, uint32_t info, const map_coords::MapCoords& centre, float radius1,
 	                           float radius2) = 0;
 	virtual void SetClimateRain(int32_t index, float desire, int32_t dryDays, int32_t rainingDays, int32_t raining) = 0;

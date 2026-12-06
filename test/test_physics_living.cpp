@@ -90,6 +90,29 @@ TEST(PhysicsLiving, ThrownAndLandedClips)
 	EXPECT_EQ(VillagerLandedClip(LandingPose::None, false), AnimId::PLandedFromBack);
 }
 
+TEST(PhysicsLiving, VillagerHandAndFlightExits)
+{
+	using S = VillagerStates;
+	// The hand lets the villager go to each state of death, also the start of death and the fall that a wolf causes
+	for (const auto next : {S::Flying, S::Landed, S::SetDying, S::Dying, S::Dead, S::Drowning, S::Downed})
+	{
+		EXPECT_TRUE(VillagerLeavesHandFor(next)) << static_cast<int>(next);
+	}
+	for (const auto next : {S::InHand, S::DecideWhatToDo, S::BeingEaten, S::LookAtFlyingObjectReaction})
+	{
+		EXPECT_FALSE(VillagerLeavesHandFor(next)) << static_cast<int>(next);
+	}
+	// A flight stops only for the hand, landing, dying, death or the water
+	for (const auto next : {S::InHand, S::Landed, S::Dying, S::Dead, S::Drowning})
+	{
+		EXPECT_TRUE(VillagerLeavesFlightFor(next)) << static_cast<int>(next);
+	}
+	for (const auto next : {S::Flying, S::SetDying, S::Downed, S::DecideWhatToDo})
+	{
+		EXPECT_FALSE(VillagerLeavesFlightFor(next)) << static_cast<int>(next);
+	}
+}
+
 TEST(PhysicsLiving, AnimalsHaveTheirKindsClips)
 {
 	EXPECT_EQ(AnimalLandedClip(AnimalInfo::Cow, LandingPose::Front), AnimId::ACowLandedRightSide);

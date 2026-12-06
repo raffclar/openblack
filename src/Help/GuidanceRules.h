@@ -35,7 +35,8 @@ enum class Kind : uint8_t
 	TotemRaisedSound = 3,
 	NewDiscipleSound = 4,
 	BeliefSound = 5,
-	/// Not traced to what plays it
+	/// The heartbeat of the temple. Each turn that the heart sounds, the game records the turn for this kind, but no sound
+	/// waits for it.
 	Sound6 = 6,
 	DeathInVillageSound = 7,
 	/// Any of the advisors' remarks below: each must wait for this one as well as for its own

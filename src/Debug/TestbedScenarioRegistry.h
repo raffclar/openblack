@@ -842,6 +842,8 @@ struct Command
 		BringRound,
 		/// The debug tools stop the fight of the creature with no knock-out: each fighter finishes, then is happy or sad
 		FightAbort,
+		/// The game removes the creature at once, as a script that deletes it does. A fight that it is in stops nobody at once.
+		RemoveCreature,
 		/// The hand of the player ties the leash that the creature wears to the other creature, as an order on it
 		TieLeashToCreature,
 		/// A desire (by value) is set to a fraction (amount) of its maximum; the creature grows up to a stage (by value)
@@ -1035,7 +1037,8 @@ struct Command
 		/// creature
 		HandGripTotem,
 		/// The pointer moves onto the scenario's town's worship site on the screen, as the mouse moves it: onto the middle
-		/// of the foot of its altar (value 0), or onto the middle of its food pot (value 1). Needs no creature
+		/// of the foot of its altar (value 0), onto the middle of its food pot (value 1), or onto the first miracle icon of
+		/// the site at a height (amount) over its place (value 2). Needs no creature
 		PointerOnAltar,
 		/// The pointer moves onto the rope of the leash of the creature, tied to a thing, as the mouse moves it. It tries
 		/// points along the rope from its middle out, one each few frames, until the pick of the hand is the rope. A
@@ -1650,6 +1653,10 @@ struct ComputerActionSetup
 	/// The tool gives no action. It marks the temple of the player as hit, as a thrown thing does when it harms the
 	/// heart, and the god chooses what to do by itself.
 	bool templeHit {false};
+	/// With a value, the tool gives no action. It switches the mind of the god on (true) or off (false), as the land
+	/// script command ENABLE_DISABLE_COMPUTER_PLAYER does. A god that is off does no step of its action, and its hand
+	/// keeps what it holds.
+	std::optional<bool> switchOn;
 };
 
 struct Scenario

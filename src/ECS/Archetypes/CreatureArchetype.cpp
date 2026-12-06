@@ -91,6 +91,11 @@ StartSpread SpreadStartBody(const GCreatureInfo& info, const Rand& rand, const U
 
 float CreatureArchetype::DrawnScale(CreatureType species, float size)
 {
+	// With no meshes loaded the scale is as for a mesh that is not there
+	if (!Locator::resources::has_value())
+	{
+		return creature_morph::DrawnScale(size, 0.0f);
+	}
 	const auto meshId = creature::GetIdFromType(species, CreatureBody::Appearance::Base);
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	const auto restHeight =
@@ -158,6 +163,21 @@ void CreatureArchetype::ShowStrength(entt::entity creature)
 	if (body != nullptr && morph != nullptr)
 	{
 		morph->strengthLook = creature_morph::StrengthLook(body->strength, SpeciesStrength(body->species));
+	}
+}
+
+void CreatureArchetype::ShowOwnSize(Registry& registry, entt::entity creature)
+{
+	auto* body = registry.TryGet<Creature>(creature);
+	if (body == nullptr)
+	{
+		return;
+	}
+	ShowAtSize(*body, body->size);
+	if (auto* transform = registry.TryGet<Transform>(creature))
+	{
+		transform->scale = glm::vec3(DrawnScale(body->species, ShownSize(*body)));
+		registry.SetDirty();
 	}
 }
 

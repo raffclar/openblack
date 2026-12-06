@@ -120,6 +120,15 @@ struct ReactionFacts
 {
 	return IsReactionState(finalGameState) && !IsReactionState(nextGameState);
 }
+/// Whether an animal clears its target when it leaves a state, by the number of the state that it is to end up in. The
+/// move states have the same exit: a walk to a place (1 and 28), to an object (2), on a structure (3), in a flock (27),
+/// on a footpath (29), the chase of a hunter (41), the walk that looks about (42) and the special move of a bird (44).
+/// This exit clears the target. Only a hunter has a target: its prey.
+[[nodiscard]] constexpr bool ExitClearsTarget(uint8_t finalGameState)
+{
+	return (finalGameState >= 1 && finalGameState <= 3) || (finalGameState >= 27 && finalGameState <= 29) ||
+	       finalGameState == 41 || finalGameState == 42 || finalGameState == 44;
+}
 /// Whether a state, by its number in the game's animal state table, has a start of its own: wandering (32), sleep (35),
 /// hiding in a lair (51) and looking for food (52)
 [[nodiscard]] constexpr bool StateHasOwnStart(size_t gameState)

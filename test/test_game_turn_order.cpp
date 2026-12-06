@@ -334,6 +334,16 @@ TEST(GameTurnOrder, TheLeashPullsACreatureBeforeItsBodyLivesTheTurn)
 	EXPECT_TRUE(recorder.Before(Step::CreaturePhysiology, Step::CreatureMinds));
 }
 
+// The map move of a creature looks at the mountains, the water and far about before the body grows in the turn. The
+// creature forgets the things that went before these looks.
+TEST(GameTurnOrder, TheMapMoveOfACreatureLooksAtTheLandBeforeItsBodyGrows)
+{
+	const auto recorder = PlayOneTurn();
+	EXPECT_TRUE(recorder.Before(Step::Leashes, Step::CreatureMapMove));
+	EXPECT_TRUE(recorder.Before(Step::CreatureMapMove, Step::CreatureMindStart));
+	EXPECT_TRUE(recorder.Before(Step::CreatureMindStart, Step::CreaturePhysiology));
+}
+
 TEST(GameTurnOrder, TheAdvisorTellsOfACreatureBeforeItsDesiresChange)
 {
 	const auto recorder = PlayOneTurn();

@@ -1,0 +1,338 @@
+diff --git a/bgfx/include/bgfx/bgfx.h b/bgfx/include/bgfx/bgfx.h
+index e816318..c31b8c8 100644
+--- a/bgfx/include/bgfx/bgfx.h
++++ b/bgfx/include/bgfx/bgfx.h
+@@ -2870,6 +2870,34 @@ namespace bgfx
+ 	///
+ 	uint32_t getPipelinePrefetchPending();
+ 
++	/// The next frame links, after its draws, up to `_max` programs that no frame used yet. Only a renderer that
++	/// links each program at its first use has such programs (WebGL without KHR_parallel_shader_compile). The
++	/// other renderers do nothing.
++	///
++	/// @param[in] _max The largest number of programs that the frame links.
++	/// @param[in] _wait True makes the frame wait for these links and read their results. Then no later frame
++	///   waits for them.
++	///
++	/// More than one call before the same frame keeps the largest `_max`, and a wait when one of the calls asks for it.
++	///
++	void linkProgramsAhead(uint16_t _max, bool _wait);
++
++	/// Sets the programs that `linkProgramsAhead` links, in the order of the list. The other programs then link only
++	/// at their first use. With no programs, `linkProgramsAhead` links all programs in the order of their handles
++	/// (the default).
++	///
++	/// @param[in] _handles The programs, the first to link first.
++	/// @param[in] _num The number of programs in the list.
++	///
++	void setProgramLinkOrder(const ProgramHandle* _handles, uint16_t _num);
++
++	/// The number of programs that `linkProgramsAhead` can link: the programs of the link order (all programs
++	/// when there is no order) that wait for their first use to link.
++	///
++	/// @returns Zero for renderers that link each program when they make it.
++	///
++	uint32_t getProgramsNotLinked();
++
+ 	/// Clear internal debug text buffer.
+ 	///
+ 	/// @param[in] _attr Background color.
+diff --git a/bgfx/src/bgfx.cpp b/bgfx/src/bgfx.cpp
+index c84b7fb..e521e9b 100644
+--- a/bgfx/src/bgfx.cpp
++++ b/bgfx/src/bgfx.cpp
+@@ -2590,6 +2590,10 @@ namespace bgfx
+ 		m_flipped = true;
+ 		m_debug   = BGFX_DEBUG_NONE;
+ 		m_pipelinePrefetch = false;
++		m_linkProgramsAhead = 0;
++		m_linkProgramsWait  = false;
++		m_linkOrderNum      = 0;
++		m_linkOrderChanged  = false;
+ 		m_debugFrameBuffer = BGFX_INVALID_HANDLE;
+ 		m_debugTextScale   = 1;
+ 		m_frameTimeLast = bx::getHPCounter();
+@@ -3332,6 +3336,17 @@ namespace bgfx
+ 		m_init.reset &= ~BGFX_RESET_INTERNAL_FORCE;
+ 		m_submit->m_debug            = m_debug;
+ 		m_submit->m_pipelinePrefetch = m_pipelinePrefetch;
++		m_submit->m_linkProgramsAhead = m_linkProgramsAhead;
++		m_submit->m_linkProgramsWait  = m_linkProgramsWait;
++		m_linkProgramsAhead = 0;
++		m_linkProgramsWait  = false;
++		m_submit->m_linkOrderChanged = m_linkOrderChanged;
++		if (m_linkOrderChanged)
++		{
++			m_submit->m_linkOrderNum = m_linkOrderNum;
++			bx::memCopy(m_submit->m_linkOrder, m_linkOrder, m_linkOrderNum*sizeof(ProgramHandle) );
++			m_linkOrderChanged = false;
++		}
+ 		bx::memCopy(m_submit->m_viewDepthTies, m_viewDepthTies, sizeof(m_viewDepthTies) );
+ 		m_submit->m_debugFrameBuffer = m_debugFrameBuffer;
+ 		m_submit->m_debugTextScale   = m_debugTextScale;
+@@ -6051,6 +6066,31 @@ namespace bgfx
+ 			;
+ 	}
+ 
++	void linkProgramsAhead(uint16_t _max, bool _wait)
++	{
++		BGFX_CHECK_API_THREAD();
++		s_ctx->m_linkProgramsAhead = bx::max(s_ctx->m_linkProgramsAhead, _max);
++		s_ctx->m_linkProgramsWait  = s_ctx->m_linkProgramsWait || _wait;
++	}
++
++	void setProgramLinkOrder(const ProgramHandle* _handles, uint16_t _num)
++	{
++		BGFX_CHECK_API_THREAD();
++		const uint16_t num = bx::min<uint16_t>(_num, BGFX_CONFIG_MAX_PROGRAMS);
++		bx::memCopy(s_ctx->m_linkOrder, _handles, num*sizeof(ProgramHandle) );
++		s_ctx->m_linkOrderNum     = num;
++		s_ctx->m_linkOrderChanged = true;
++	}
++
++	uint32_t getProgramsNotLinked()
++	{
++		BGFX_CHECK_API_THREAD();
++		return NULL != s_ctx->m_renderCtx
++			? s_ctx->m_renderCtx->getProgramsNotLinked()
++			: 0
++			;
++	}
++
+ 	void dbgTextClear(uint8_t _attr, bool _small)
+ 	{
+ 		BGFX_CHECK_API_THREAD();
+diff --git a/bgfx/src/bgfx_p.h b/bgfx/src/bgfx_p.h
+index 44a783c..4d4fad5 100644
+--- a/bgfx/src/bgfx_p.h
++++ b/bgfx/src/bgfx_p.h
+@@ -4579,6 +4579,12 @@ namespace bgfx
+ 		uint32_t  m_reset;
+ 		uint32_t m_debug;
+ 		bool     m_pipelinePrefetch = false;
++		uint16_t m_linkProgramsAhead = 0;
++		bool     m_linkProgramsWait  = false;
++		// A new link order for the renderer when m_linkOrderChanged is true
++		bool     m_linkOrderChanged  = false;
++		uint16_t m_linkOrderNum      = 0;
++		ProgramHandle m_linkOrder[BGFX_CONFIG_MAX_PROGRAMS];
+ 
+ 		FrameBufferHandle m_debugFrameBuffer;
+ 		uint8_t m_debugTextScale;
+@@ -6043,6 +6049,16 @@ namespace bgfx
+ 			return 0;
+ 		}
+ 
++		virtual uint32_t getProgramsNotLinked()
++		{
++			return 0;
++		}
++
++		virtual void setProgramLinkOrder(const ProgramHandle* _handles, uint16_t _num)
++		{
++			BX_UNUSED(_handles, _num);
++		}
++
+ 		virtual void setLatencyMarker(LatencyMarker::Enum _marker, uint64_t _frameId)
+ 		{
+ 			BX_UNUSED(_marker, _frameId);
+@@ -9141,6 +9157,11 @@ namespace bgfx
+ 		uint32_t m_frames;
+ 		uint32_t m_debug;
+ 		bool     m_pipelinePrefetch;
++		uint16_t m_linkProgramsAhead;
++		bool     m_linkProgramsWait;
++		ProgramHandle m_linkOrder[BGFX_CONFIG_MAX_PROGRAMS];
++		uint16_t m_linkOrderNum;
++		bool     m_linkOrderChanged;
+ 		FrameBufferHandle m_debugFrameBuffer;
+ 		uint8_t  m_debugTextScale;
+ 
+diff --git a/bgfx/src/renderer_gl.cpp b/bgfx/src/renderer_gl.cpp
+index f694a68..59a982e 100644
+--- a/bgfx/src/renderer_gl.cpp
++++ b/bgfx/src/renderer_gl.cpp
+@@ -5316,6 +5316,92 @@ namespace bgfx { namespace gl
+ 			}
+ 		}
+ 
++		uint32_t getProgramsNotLinked() override
++		{
++			if (0 == m_programsNotLinked
++			||  0 == m_linkOrderNum)
++			{
++				return m_programsNotLinked;
++			}
++
++			uint32_t notLinked = 0;
++			for (uint16_t ii = 0; ii < m_linkOrderNum; ++ii)
++			{
++				if (linkAheadPossible(m_linkOrder[ii]) )
++				{
++					++notLinked;
++				}
++			}
++
++			return notLinked;
++		}
++
++		void setProgramLinkOrder(const ProgramHandle* _handles, uint16_t _num) override
++		{
++			bx::memCopy(m_linkOrder, _handles, _num*sizeof(ProgramHandle) );
++			m_linkOrderNum = _num;
++		}
++
++		// True when the program waits for its first use to link
++		bool linkAheadPossible(ProgramHandle _handle)
++		{
++			if (!isValid(_handle) )
++			{
++				return false;
++			}
++
++			const ProgramGL& program = m_program[_handle.idx];
++			return 0 != program.m_id
++				&& program.m_linkPending
++				&& !program.m_linkIssued
++				;
++		}
++
++		// Links up to _max programs that no frame used yet, in the link order when there is one. Without a wait, the
++		// browser links them while the game does other work, and their first use reads the result. With a wait, the
++		// frame reads the results now.
++		void linkProgramsAhead(uint16_t _max, bool _wait)
++		{
++			uint16_t linked = 0;
++			if (0 != m_linkOrderNum)
++			{
++				for (uint16_t ii = 0; ii < m_linkOrderNum && linked < _max; ++ii)
++				{
++					if (linkAheadPossible(m_linkOrder[ii]) )
++					{
++						m_program[m_linkOrder[ii].idx].issueLink();
++						++linked;
++					}
++				}
++			}
++			else
++			{
++				m_program.each([&](ProgramGL& _program)
++				{
++					if (linked < _max
++					&&  0 != _program.m_id
++					&&  _program.m_linkPending
++					&&  !_program.m_linkIssued)
++					{
++						_program.issueLink();
++						++linked;
++					}
++				});
++			}
++
++			if (_wait)
++			{
++				m_program.each([](ProgramGL& _program)
++				{
++					if (_program.m_linkPending
++					&&  _program.m_linkIssued)
++					{
++						_program.finishLink();
++					}
++				});
++			}
++		}
++
+ 		ProgramGL& readyProgram(ProgramHandle _handle)
+ 		{
+ 			ProgramGL& program = m_program[_handle.idx];
+@@ -5426,6 +5512,11 @@ namespace bgfx { namespace gl
+ 		HandleArenaT<VertexBufferGL, BGFX_CONFIG_MAX_VERTEX_BUFFERS> m_vertexBuffers;
+ 		HandleArenaT<ShaderGL,       BGFX_CONFIG_MAX_SHADERS>        m_shaders;
+ 		HandleArenaT<ProgramGL,      BGFX_CONFIG_MAX_PROGRAMS>       m_program;
++		// The number of programs that wait for their first use to link
++		uint32_t m_programsNotLinked = 0;
++		// The programs that linkProgramsAhead links, in order. None: all programs.
++		ProgramHandle m_linkOrder[BGFX_CONFIG_MAX_PROGRAMS];
++		uint16_t m_linkOrderNum = 0;
+ 		HandleArenaT<TextureGL,      BGFX_CONFIG_MAX_TEXTURES>       m_textures;
+ 		VertexLayout m_vertexLayouts[BGFX_CONFIG_MAX_VERTEX_LAYOUTS];
+ 		HandleArenaT<FrameBufferGL,  BGFX_CONFIG_MAX_FRAME_BUFFERS>  m_frameBuffers;
+@@ -5758,6 +5849,7 @@ namespace bgfx { namespace gl
+ 					m_pendingCacheId = id;
+ 					m_linkIssued = false;
+ 					m_linkPending = true;
++					++s_renderGL->m_programsNotLinked;
+ 					return;
+ 				}
+ 
+@@ -5830,15 +5922,21 @@ namespace bgfx { namespace gl
+ 		}
+ 	}
+ 
+-	void ProgramGL::finishLink()
++	void ProgramGL::issueLink()
+ 	{
+-		m_linkPending = false;
+-
+ 		if (!m_linkIssued)
+ 		{
+ 			m_linkIssued = true;
++			--s_renderGL->m_programsNotLinked;
+ 			GL_CHECK(glLinkProgram(m_id) );
+ 		}
++	}
++
++	void ProgramGL::finishLink()
++	{
++		m_linkPending = false;
++
++		issueLink();
+ 
+ 		GLint linked = 0;
+ 		GL_CHECK(glGetProgramiv(m_id, GL_LINK_STATUS, &linked) );
+@@ -5875,7 +5973,14 @@ namespace bgfx { namespace gl
+ 
+ 	void ProgramGL::destroy()
+ 	{
++		if (m_linkPending
++		&&  !m_linkIssued)
++		{
++			--s_renderGL->m_programsNotLinked;
++		}
++
+ 		m_linkPending = false;
++		m_linkIssued  = true;
+ 
+ 		if (NULL != m_constantBuffer)
+ 		{
+@@ -10427,6 +10532,17 @@ namespace bgfx { namespace gl
+ 
+ 		BGFX_GL_PROFILER_END();
+ 
++		if (_render->m_linkOrderChanged)
++		{
++			setProgramLinkOrder(_render->m_linkOrder, _render->m_linkOrderNum);
++		}
++
++		if (0 != _render->m_linkProgramsAhead)
++		{
++			// After the draws, thus the draws of this frame do not wait for these links
++			linkProgramsAhead(_render->m_linkProgramsAhead, _render->m_linkProgramsWait);
++		}
++
+ 		m_glctx.makeCurrent(NULL);
+ 		int64_t timeEnd = bx::getHPCounter();
+ 		int64_t frameTime = timeEnd - timeBegin;
+diff --git a/bgfx/src/renderer_gl.h b/bgfx/src/renderer_gl.h
+index dab7b83..9a863f9 100644
+--- a/bgfx/src/renderer_gl.h
++++ b/bgfx/src/renderer_gl.h
+@@ -1664,6 +1664,8 @@ namespace bgfx { namespace gl
+ 		bool m_linkPending = false;
+ 		// False while the program waits for its first use to link it (in the browser without the extension).
+ 		bool m_linkIssued = true;
++		// Links the program when it did not link before. The result is read later.
++		void issueLink();
+ 		GLuint m_pendingVsh = 0;
+ 		GLuint m_pendingFsh = 0;
+ 		uint64_t m_pendingCacheId = 0;

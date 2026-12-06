@@ -397,7 +397,10 @@ void VideoSystem::DecodeDue(std::chrono::steady_clock::time_point now)
 	const auto due = static_cast<int32_t>(video::FramesDue(elapsed, header.fpsNumerator > 0 ? header.fpsNumerator : 1,
 	                                                       header.fpsDenominator > 0 ? header.fpsDenominator : 1));
 	// Every frame due is counted, however late; the picture is the newest of them decoded so far. A file that streams
-	// stops the count at the first frame whose packet did not arrive, and the next update holds the clock there
+	// stops the count at the first frame whose packet did not arrive, and the next update holds the clock there. After
+	// a skip, or when the stream stopped, the count does not stop
+	const bool streams = !video.frameEnds.empty() && !video.file->HasFailed();
+	const bool holds = streams && !video.freeClock;
 	while (_video->frame < due)
 	{
 		if (_video->frame > _schedule.end)
@@ -405,7 +408,7 @@ void VideoSystem::DecodeDue(std::chrono::steady_clock::time_point now)
 			Delete();
 			return;
 		}
-		if (!_video->frameEnds.empty() && !_video->file->HasFrame(static_cast<uint32_t>(_video->frame)))
+		if (holds && !_video->file->HasFrame(static_cast<uint32_t>(_video->frame)))
 		{
 			break;
 		}
@@ -414,7 +417,13 @@ void VideoSystem::DecodeDue(std::chrono::steady_clock::time_point now)
 	}
 	if (_video->frames && _video->frame > 0)
 	{
-		_video->shown = _video->frames->Latest(static_cast<uint32_t>(_video->frame - 1));
+		// The picture does not wait for a packet that did not arrive: it is the newest frame that has its packet
+		auto shown = static_cast<uint32_t>(_video->frame - 1);
+		while (streams && shown > 0 && !_video->file->HasFrame(shown))
+		{
+			--shown;
+		}
+		_video->shown = _video->frames->Latest(shown);
 	}
 }
 
@@ -428,7 +437,8 @@ bool VideoSystem::HoldsForStream(std::chrono::steady_clock::time_point now)
 	}
 	// The next frame to count shows the packet with the same number
 	const auto next = static_cast<uint32_t>(video.frame);
-	if (!video.buffering && video.start && file.HasFrame(next))
+	// After a skip, or after the stream stopped, the clock does not wait
+	if (!video.buffering && video.start && (video.freeClock || file.HasFrame(next)))
 	{
 		return false;
 	}
@@ -443,12 +453,18 @@ bool VideoSystem::HoldsForStream(std::chrono::steady_clock::time_point now)
 		}
 	}
 	// A stream that stopped gives no more packets: the video plays on, and each frame that is not there fails
-	if (!file.HasFailed() && !video::StreamCoversPlay(video.frameEnds, next, file.BytesRead(), file.ReadSpeed(),
-	                                                  header.fpsNumerator, header.fpsDenominator))
+	// After a skip, the fade runs by the clock at once
+	if (!video.freeClock && !file.HasFailed() &&
+	    !video::StreamCoversPlay(video.frameEnds, next, file.BytesRead(), file.ReadSpeed(), header.fpsNumerator,
+	                             header.fpsDenominator))
 	{
 		return true;
 	}
 	video.buffering = false;
+	if (file.HasFailed())
+	{
+		video.freeClock = true;
+	}
 	// The clock continues from the frame where it stopped
 	if (video.start)
 	{
@@ -525,6 +541,7 @@ void VideoSystem::Skip()
 		return;
 	}
 	_schedule = *schedule;
+	_video->freeClock = true;
 	if (_hooks.isPaused() != _previousPause)
 	{
 		_hooks.setPaused(_previousPause);

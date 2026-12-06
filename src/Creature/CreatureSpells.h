@@ -284,5 +284,8 @@ struct SavedBody
 /// small) changes, and the size now stays. The spell then eases the creature to the new size as it ends. Else the size
 /// now changes.
 void SetOwnSize(Spells& spells, float& now, float size);
+/// A new strength goes to the creature's own strength. While a strength spell is on the creature, the strength before
+/// strong (else before weak) changes, and the strength now stays. Else the strength now changes.
+void SetOwnStrength(Spells& spells, float& now, float strength);
 
 } // namespace openblack::creature_spells

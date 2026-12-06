@@ -1139,6 +1139,12 @@ void Run(const Command& command, uint32_t turn, const TurnCommandSourceInterface
 			    // A town's totem: the world sees the hand take hold of it, and its end needs nothing more
 			    if (registry.Valid(action.object) && registry.AllOf<openblack::ecs::components::VillageTotem>(action.object))
 			    {
+				    // The hand of the player stops its wait for this turn, also when the turn refuses the lock
+				    if (openblack::Locator::villageTotemSystem::has_value())
+				    {
+					    openblack::Locator::villageTotemSystem::value().DoLockTurn(command.player, action.object,
+					                                                               std::is_same_v<Kind, HandLock>);
+				    }
 				    if constexpr (std::is_same_v<Kind, HandLock>)
 				    {
 					    if (!MayUseTotem(command.player, action.object))

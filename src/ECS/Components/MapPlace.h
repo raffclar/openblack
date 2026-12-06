@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include <glm/vec2.hpp>
 
 #include "3D/MapCoords.h"
@@ -21,10 +23,15 @@ namespace openblack::ecs::components
 /// stays while the thing stays at the metres that it was put at.
 struct MapPlace
 {
-	/// x and z in 16.16 fixed point; the altitude is not used
+	/// x and z in 16.16 fixed point; the altitude of this value is not used
 	map_coords::MapCoords place;
 	/// The x and z of the thing's metres when it got the map position
 	glm::vec2 placedAt {-1.0f, -1.0f};
+	/// The height above the land that a creature's turn took with the map position. Other map positions have no
+	/// altitude.
+	std::optional<float> altitude {};
+	/// The map position that a creature had before its turn took this one. The looks of that turn see the land from it.
+	map_coords::MapCoords before {};
 };
 
 } // namespace openblack::ecs::components

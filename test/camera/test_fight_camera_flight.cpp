@@ -162,3 +162,46 @@ TEST_F(FightCameraFlight, ThePlayersCameraTellsTheFightViewWhenThePlayerMovesThe
 	_fight->HandleActions(k_Frame);
 	EXPECT_FALSE(_fight->MovedByPlayer());
 }
+
+namespace
+{
+/// The player's own camera: it counts its steps and puts the camera at a place of its own
+class StepCountingCamera final: public CameraModel
+{
+public:
+	explicit StepCountingCamera(int& steps)
+	    : _steps(steps)
+	{
+	}
+	std::optional<CameraInterpolationUpdateInfo> Update(std::chrono::microseconds /*dt*/, const Camera& /*camera*/) override
+	{
+		++_steps;
+		return CameraInterpolationUpdateInfo {
+		    .origin = k_PlaceOrigin, .focus = k_PlaceFocus, .duration = std::chrono::microseconds::zero()};
+	}
+	void HandleActions(std::chrono::microseconds /*dt*/) override {}
+	void SetFlight(glm::vec3 /*origin*/, glm::vec3 /*focus*/, float /*rise*/) override {}
+	[[nodiscard]] glm::vec3 GetTargetOrigin() const override { return k_PlaceOrigin; }
+	[[nodiscard]] glm::vec3 GetTargetFocus() const override { return k_PlaceFocus; }
+
+private:
+	int& _steps;
+};
+} // namespace
+
+TEST_F(FightCameraFlight, WithNoFightInTheArenaThePlayersOwnCameraMovesTheCamera)
+{
+	int steps = 0;
+	_fight->SetPlayerModel(std::make_unique<StepCountingCamera>(steps));
+	// The camera flies to the fight and follows it. The player's own camera does not move the camera.
+	Run(6000ms);
+	EXPECT_EQ(steps, 0);
+	EXPECT_TRUE(_fight->EndsForcedTurnPoint());
+	// The arena does not hold the fight: the view does not follow the fighters again, and the player's own camera moves
+	// the camera
+	_fight->LoseFighters();
+	Run(100ms);
+	EXPECT_EQ(steps, 5);
+	EXPECT_FALSE(_fight->EndsForcedTurnPoint());
+	EXPECT_EQ(_camera->GetOrigin(), k_PlaceOrigin);
+}

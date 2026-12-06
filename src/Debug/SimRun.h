@@ -20,6 +20,8 @@
 #include <utility>
 #include <vector>
 
+#include <glm/mat4x4.hpp>
+
 #include "Common/DeveloperTools.h"
 #include "ECS/GameEndConditions.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
@@ -213,6 +215,13 @@ constexpr uint32_t k_LongestFrameMs = 1000;
 /// gives a picture to the tool. It gets no time, and the steps of the frame that move the world, the hand and the
 /// camera wait. Thus a picture shows the last stepped frame again. A scenario that waits to be laid out plays its frame.
 [[nodiscard]] bool OnlyDrawsHeldFrame(bool holdsFixedStep, bool scenarioWaits);
+
+/// Whether a frame that only draws a held run makes the things in view ready again before its picture. The frame does
+/// this when it draws the things and its camera is not the camera that last made them ready, for example the camera of
+/// a picture. Then the picture shows what its own camera sees, not the list of the camera of the last stepped frame.
+/// None for the last camera means that no frame made the things ready yet.
+[[nodiscard]] bool RefreshesHeldView(bool onlyDrawsHeldFrame, bool drawsEntities, const std::optional<glm::mat4>& readyFor,
+                                     const glm::mat4& drawnFrom);
 
 /// The time that a frame gives to the hand, the camera and the other animations of the frames:
 /// - the fixed frame time, when the frames take a fixed time;

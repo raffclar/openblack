@@ -164,6 +164,7 @@ void CreatureSpawner::DrawBody(entt::entity entity) noexcept
 	        "Grows while standing still, fast while young"))
 	{
 		creature->size = creature_morph::ClampScale(creature->size);
+		ecs::components::ShowAtSize(*creature, creature->size);
 		transform->scale = glm::vec3(ecs::archetypes::CreatureArchetype::DrawnScale(creature->species, creature->size));
 		registry.SetDirty();
 	}

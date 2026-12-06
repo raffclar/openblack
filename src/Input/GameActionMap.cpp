@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -367,12 +368,12 @@ uint32_t GameActionMap::PointerState(glm::ivec2* position) const
 			*position = RestingPointer(WindowSize());
 		}
 		// A background run holds no buttons of the mouse of the desk
-		return IsBackground() ? 0 : Device().Mouse().buttons;
+		return IsBackground() ? 0 : _releasedButtons.Held(Device().Mouse().buttons);
 	}
 	if (position != nullptr && _pointerScaled)
 	{
 		*position = _scaledPointer.Position();
-		return Device().Mouse().buttons;
+		return _releasedButtons.Held(Device().Mouse().buttons);
 	}
 	if (position != nullptr)
 	{
@@ -382,9 +383,9 @@ uint32_t GameActionMap::PointerState(glm::ivec2* position) const
 		{
 			*position = WindowPointToPixels(*position);
 		}
-		return buttons;
+		return _releasedButtons.Held(buttons);
 	}
-	return Device().Mouse().buttons;
+	return _releasedButtons.Held(Device().Mouse().buttons);
 }
 
 void GameActionMap::RestPointerUntilCursorSeen()
@@ -508,6 +509,36 @@ bool GameActionMap::AdmitEvent(const SDL_Event& event)
 	{
 		return false;
 	}
+	if (event.type == SDL_WINDOWEVENT &&
+	    (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || event.window.event == SDL_WINDOWEVENT_FOCUS_LOST))
+	{
+		_windowFocus = event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED;
+		if constexpr (k_Platform != Platform::Web)
+		{
+			if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+			{
+				LoseFocus();
+			}
+		}
+	}
+	// The game let go of the buttons at a lost focus. The let go that the window system sends later does not come in.
+	if constexpr (k_Platform != Platform::Web)
+	{
+		if ((event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) && IsDeskMouseEvent(event) &&
+		    !_releasedButtons.Admit(event.type == SDL_MOUSEBUTTONDOWN, event.button.button))
+		{
+			return false;
+		}
+	}
+	// A window in the background gets no turn of the wheel of the desk mouse
+	if (event.type == SDL_MOUSEWHEEL && IsDeskMouseEvent(event))
+	{
+		const bool focus = _windowFocus.value_or(!Locator::windowing::has_value() || Locator::windowing::value().HasFocus());
+		if (!DeskWheelReachesGame(k_Platform, focus) || !_deskWheelKept)
+		{
+			return false;
+		}
+	}
 	const bool was = _lock.Locked();
 	const auto verdict = _lock.Filter(event);
 	if (verdict == LockVerdict::Release)
@@ -516,6 +547,85 @@ bool GameActionMap::AdmitEvent(const SDL_Event& event)
 		LogLock(was);
 	}
 	return verdict == LockVerdict::Pass;
+}
+
+void GameActionMap::ReadWheelOfFrame()
+{
+	_deskWheelKept = true;
+	if constexpr (k_Platform != Platform::Web)
+	{
+		// The game reads the wheel once a frame. The window system sends each turn as an event, so the events in the queue
+		// make the reading of this frame.
+		Device().PumpEvents();
+		float notches = 0.0f;
+		for (const auto& event : PeekQueue())
+		{
+			if (event.type == SDL_MOUSEWHEEL && IsDeskMouseEvent(event))
+			{
+				notches += event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.preciseY : event.wheel.preciseY;
+			}
+		}
+		_deskWheelKept = focus_loss::KeepsWheelReading(notches);
+		if (const auto logger = spdlog::get("input"); !_deskWheelKept && logger != nullptr)
+		{
+			SPDLOG_LOGGER_DEBUG(logger, "The game ignores a turn of the wheel of {} notches in one frame", notches);
+		}
+	}
+}
+
+void GameActionMap::LoseFocus()
+{
+	// A background run, a scripted pointer or the input lock keeps the desk mouse out of the game
+	if (IsBackground() || _scriptedPointer.has_value() || _lock.Locked() || _playerMouseBlocked)
+	{
+		return;
+	}
+	// The frame's turn of the wheel and movement of the mouse go
+	_mouseWheelDelta = 0.0f;
+	_wheelActions = 0;
+	_bindableMap =
+	    static_cast<BindableActionMap>(static_cast<uint64_t>(_bindableMap) &
+	                                   ~(static_cast<uint64_t>(_mouseWheelBinding[0].value_or(BindableActionMap::NONE)) |
+	                                     static_cast<uint64_t>(_mouseWheelBinding[1].value_or(BindableActionMap::NONE))));
+	_mouseMotion.Clear();
+	_pushMotion = glm::ivec2(0);
+	// The game lets go of each held button
+	const auto letGo = _releasedButtons.LoseFocus(Device().Mouse().buttons);
+	const uint32_t windowId = Locator::windowing::has_value() ? Locator::windowing::value().GetID() : 0;
+	const auto position = GetPointerPosition();
+	for (uint8_t button = SDL_BUTTON_LEFT; button <= SDL_BUTTON_X2; ++button)
+	{
+		if ((letGo & SDL_BUTTON(button)) == 0)
+		{
+			continue;
+		}
+		SDL_Event release {};
+		release.type = SDL_MOUSEBUTTONUP;
+		release.button.windowID = windowId;
+		release.button.button = button;
+		release.button.state = SDL_RELEASED;
+		release.button.clicks = mouse_clicks::k_PlainPress;
+		release.button.x = position.x;
+		release.button.y = position.y;
+		_focusReleases.push_back(release);
+	}
+	if (const auto logger = spdlog::get("game"); letGo != 0 && logger != nullptr)
+	{
+		SPDLOG_LOGGER_INFO(logger, "The window lost the focus: the game lets go of the mouse buttons {:#x}", letGo);
+	}
+}
+
+void GameActionMap::TakeFocusReleases(const std::function<void(SDL_Event&)>& take)
+{
+	for (auto& release : std::exchange(_focusReleases, {}))
+	{
+		take(release);
+	}
+}
+
+uint32_t GameActionMap::GetDeskButtons() const
+{
+	return _releasedButtons.Held(Device().Mouse().buttons);
 }
 
 bool GameActionMap::CanScalePointer() const

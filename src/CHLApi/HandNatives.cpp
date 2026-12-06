@@ -133,7 +133,13 @@ void PositionClicked() // 158 POSITION_CLICKED
 	const auto* clicked = LocalHandClicked();
 	// Along the ground: the position's height doesn't count
 	const map_coords::MapCoords at {.x = map_coords::ToFixed(position.x), .z = map_coords::ToFixed(position.z)};
-	Pushb(clicked != nullptr && hand_click::IsPlaceClicked(*clicked, at, radius));
+	// In a network game the game warns the script, and then gives the answer true for every position
+	const bool networkGame = Locator::time::has_value() && Locator::time::value().IsNetworkGame();
+	if (networkGame)
+	{
+		ScriptMessage("This is not multiplayer friendly");
+	}
+	Pushb(hand_click::ScriptPlaceClicked(networkGame, clicked, at, radius));
 }
 
 void GetObjectHandIsOver() // 160 GET_OBJECT_HAND_IS_OVER
@@ -242,8 +248,8 @@ void GetObjectClicked() // 421 GET_OBJECT_CLICKED
 
 void SetHandDemoKeys() // 459 SET_HAND_DEMO_KEYS
 {
-	// The game does nothing with it
-	static_cast<void>(Pop());
+	// The game does nothing, and it does not remove the value from the stack (see docs/vanilla-bugs.md)
+	Locator::vm::value().LeaveArguments();
 }
 
 } // namespace openblack::chlapi

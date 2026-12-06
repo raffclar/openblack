@@ -62,6 +62,15 @@ inline constexpr uint32_t k_SitePowerUpTurns = 1000;
 /// Whether an artefact, worth so much, impresses the town (or site) it is put down by: only when it glows and it last
 /// belonged to another
 [[nodiscard]] bool WillImpress(float worth, bool sameTown);
+/// Whether an artefact goes to the front of a town's artefacts, as the newest, when it becomes the artefact of the town.
+/// It does unless it is among the artefacts of this same town now. An artefact of another town also goes to the front.
+[[nodiscard]] bool JoinsFrontOfTown(bool inTown, bool sameTown);
+/// Whether a thing can become an artefact. Its kind must have an artefact multiplier above zero, and no script must
+/// hold it.
+[[nodiscard]] bool CanBecomeArtefact(float artefactMultiplier, bool inScript);
+/// Whether a new artefact of a town shows the deed to the creature of its player. The creature can copy this deed. A
+/// tree that becomes an artefact of a town does not show the deed.
+[[nodiscard]] bool ShowsDeedToCreature(bool isTree);
 
 /// What a villager's wish to join an artefact's dance comes from
 struct JoiningInputs

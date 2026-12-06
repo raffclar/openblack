@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <charconv>
+
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -19,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <typeinfo>
 #include <utility>
 #include <vector>
@@ -224,6 +227,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("screenshot-every", "Tools: with --screenshot-count, the frames from one picture to the next (1 for each frame).", cxxopts::value<uint32_t>()->default_value("1"))
 		("device-restore-frame", "For tests: make the graphics device again at this frame, as after a lost device.", cxxopts::value<uint32_t>())
 		("device-loss-frame", "For tests: lose the graphics device at this frame, then find the loss and make the device again.", cxxopts::value<uint32_t>())
+		("resize-window", "For tests: give the window a new size after this frame, as FRAME:WIDTHxHEIGHT (for example 300:1600x900), so that two runs change the size of the window at the same frame.", cxxopts::value<std::string>())
 		("frame-stats", "Log the average and 95th percentile frame time, the profiler stages and the memory in use every so many frames (0 for never), and each frame of 10 ms or more with its stages.", cxxopts::value<uint32_t>()->default_value("0"))
 		("frame-stats-views", "With --frame-stats, also profile and log the GPU time of each render view.")
 		("lake-mirrors", "Developer switch: how the lakes above the sea draw their mirrors, in words that commas divide: off, no-floor, no-rects, occlusion, no-share, half=<share of the screen>, join=<height>, alternate=<share of the screen>.", cxxopts::value<std::string>()->default_value(""))
@@ -307,7 +311,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("sentry-test-trap", "Developers: after the start, stop the game with a trap of the processor (in the web game, a trap of the WebAssembly code), to test the crash reports. The player's option for the reports must be on.")
 		("turn-api-check", "Developers: find the turn code that uses the graphics, the renderer or the audio directly, not through the queue of the main thread. report: the log gets each place and its count as the game ends. fail: the first such call stops the game.", cxxopts::value<std::string>())
 		("draw-read-check", "Developers: find the reads of the registries of the world in the draw of the scene and of the film. The draw must read only the drawn copy. report: the log gets each kind of read and its count as the game ends. fail: the first such read stops the game.", cxxopts::value<std::string>())
-		("turn-beside-draw", "Developers: on: the turns of the next frame play on another thread beside the end of the draw of this frame, on all lands (deviation row 153). A pause, a speed change, an inspector edit or a hand click then acts one turn later. off: the turns always play in their frame. auto (the default): beside the draw on the map for 32 gods only. Give the value after a \"=\" or as the next word. With no value, the switch is on.", cxxopts::value<std::string>()->default_value("auto")->implicit_value("on"));
+		("turn-beside-draw", "Developers: on (the default): the turns of the next frame play on another thread beside the encode of the draw of this frame, on all lands (deviation row 153). A pause, a speed change, an inspector edit or a hand click then acts one turn later. off: the turns always play in their frame. auto: beside the draw on the map for 32 gods only. Give the value after a \"=\" or as the next word. With no value, the switch is on.", cxxopts::value<std::string>()->default_value("on")->implicit_value("on"));
 #endif
 	options.add_options("Developer")
 		("sim-record", "Tools: write the run record to this file, as JSON lines: the player's creature, the counts, the times and the problems that the stability checks find. Starts the inspector on a free port when --inspect-port is not given.", cxxopts::value<std::string>())
@@ -748,6 +752,31 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		{
 			args.deviceLossFrame = result["device-loss-frame"].as<uint32_t>();
 		}
+		if (result.count("resize-window") != 0)
+		{
+			const auto text = result["resize-window"].as<std::string>();
+			uint32_t frame = 0;
+			int width = 0;
+			int height = 0;
+			const auto* const end = text.data() + text.size();
+			auto read = std::from_chars(text.data(), end, frame);
+			bool parsed = read.ec == std::errc() && read.ptr != end && *read.ptr == ':';
+			if (parsed)
+			{
+				read = std::from_chars(read.ptr + 1, end, width);
+				parsed = read.ec == std::errc() && read.ptr != end && *read.ptr == 'x';
+			}
+			if (parsed)
+			{
+				read = std::from_chars(read.ptr + 1, end, height);
+				parsed = read.ec == std::errc() && read.ptr == end;
+			}
+			if (!parsed || width <= 0 || height <= 0)
+			{
+				throw cxxopts::exceptions::parsing("--resize-window is FRAME:WIDTHxHEIGHT, for example 300:1600x900");
+			}
+			args.resizeWindow = std::make_pair(frame, glm::ivec2(width, height));
+		}
 
 		args.windowWidth = result["width"].as<uint16_t>();
 		args.windowHeight = result["height"].as<uint16_t>();
@@ -1052,6 +1081,9 @@ int main(int argc, char* argv[]) noexcept
 #endif
 	// Other programs must not stop the game thread for long, because then a frame goes past its time
 	const openblack::thread_priority::Scope gameThreadPriority(openblack::thread_priority::k_GameThreadLevel);
+	// When all processors are busy, the game threads must run before the threads of other programs
+	const openblack::thread_priority::ProcessScope gameProcessPriority(openblack::thread_priority::ProcessLevel(
+	    openblack::thread_priority::CurrentSystem(), openblack::thread_priority::Program::DesktopGame));
 	const bool crashDialogs = openblack::crash_handler::WantsCrashDialogs(std::span(argv, static_cast<size_t>(argc)));
 	if (!crashDialogs)
 	{

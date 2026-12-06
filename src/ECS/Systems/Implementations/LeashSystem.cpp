@@ -82,6 +82,7 @@
 #include "ECS/Components/PuzzleGame.h"
 #include "ECS/Components/ReportedHand.h"
 #include "ECS/Components/ScriptControl.h"
+#include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/Sprite.h"
 #include "ECS/Components/TeleportStone.h"
 #include "ECS/Components/Temple.h"
@@ -140,6 +141,15 @@ using creature_desires::Desire;
 
 namespace
 {
+/// Whether the leash may act on a thing. A tap sends the creature to a target, and a double tap ties the leash to it.
+/// Over a target, the hand shows the tooltip that attaches the leash. These things are not targets:
+/// - the leash posts, the temple and the marker of the leash;
+/// - the miracle icons at a worship site and the stone hands of a village centre. A tap on an icon is the tap of the icon.
+[[nodiscard]] bool IsLeashTarget(const Registry& registry, entt::entity object)
+{
+	return !registry.AnyOf<LeashPost, Temple, LeashMarker, WorshipIcon, TownCentreIcon>(object);
+}
+
 /// The creature of the player of this computer gets a leash, loses it, or its leash changes: the hand forgets the path
 /// of the gesture that it draws
 void ForgetLocalGesturePath(PlayerNames player)
@@ -2505,7 +2515,7 @@ orders::Tap LeashSystem::ActOnTap(PlayerNames player, entt::entity creature, con
 	// The temple's taps are its own: on its entrance they take the player inside
 	const orders::Tapped tapped {
 	    .object = object.has_value() ? std::optional(entt::to_integral(*object)) : std::nullopt,
-	    .leashTarget = !object.has_value() || !registry.AnyOf<LeashPost, Temple, LeashMarker>(*object),
+	    .leashTarget = !object.has_value() || IsLeashTarget(registry, *object),
 	    .miracleBubble = object.has_value() && registry.AllOf<OneOffSpellSeed>(*object),
 	};
 	// The tap sends the order. The world does it at the start of a later turn.
@@ -2640,7 +2650,7 @@ bool LeashSystem::TakesTap(PlayerNames player, entt::entity object) const
 	}
 	const orders::Tapped tapped {
 	    .object = entt::to_integral(object),
-	    .leashTarget = !registry.AnyOf<LeashPost, Temple, LeashMarker>(object),
+	    .leashTarget = IsLeashTarget(registry, object),
 	    .miracleBubble = registry.AllOf<OneOffSpellSeed>(object),
 	};
 	return orders::OnTap(
@@ -3271,7 +3281,7 @@ std::optional<uint32_t> LeashSystem::ToolTip(PlayerNames player, std::optional<e
 	                                                         : std::nullopt,
 	     .creature = entt::to_integral(*creature)},
 	    {.object = hovered.has_value() ? std::optional(entt::to_integral(*hovered)) : std::nullopt,
-	     .leashTarget = hovered.has_value() && !registry.AnyOf<LeashPost, Temple, LeashMarker>(*hovered),
+	     .leashTarget = hovered.has_value() && IsLeashTarget(registry, *hovered),
 	     .miracleBubble = hovered.has_value() && registry.AllOf<OneOffSpellSeed>(*hovered),
 	     .developmentPhase = mind != nullptr ? mind->developmentPhase : CreatureMindState::k_FullyGrownUp});
 }

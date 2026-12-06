@@ -653,12 +653,17 @@ std::string generated_land::SettlementScript(const landgen::settlement::Plan& pl
 	// The town, the temple and the worship site of a player. Each player gets the start values of the same player on the
 	// skirmish land with the same count of players.
 	const auto& starts = k_PlayerStarts.at(others);
-	const auto start = [&line, &town, &starts](const landgen::settlement::Plan& entry, size_t owner) {
+	const auto start = [&line, &town, &starts, others](const landgen::settlement::Plan& entry, size_t owner) {
 		const auto number = k_Town + static_cast<int>(owner);
 		const auto player = k_PlayerNames.at(owner);
 		town(entry.town, number, player, starts.at(owner), owner);
 		line(fmt::format(R"(CREATE_CITADEL({}, 0, "{}", {}, {}))", Place(entry.citadelX, entry.citadelZ), player,
 		                 entry.citadelRotation, k_FullSize));
+		if (!generated_land::StartsWithBuiltWorshipSite(others))
+		{
+			// The temple asks for the worship site of its town when the land is ready. The villagers then build it.
+			return;
+		}
 		// The worship site goes to the place of its tribe round the temple, whatever place the line gives
 		line(fmt::format(R"(CREATE_WORSHIP_SITE({}, 0, "{}", "{}", 0, {}))", Place(entry.citadelX, entry.citadelZ), player,
 		                 TribeName(entry.town.tribe), k_FullSize));

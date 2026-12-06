@@ -113,10 +113,23 @@ void CreatureFightSystem::KnockOut(entt::entity creature)
 			Win(fighting->opponent, creature, false);
 			return;
 		}
-		Leave(creature);
 	}
+	StopFightForFaint(creature);
 	Faint(creature);
 	MarkFainted(registry, creature);
+}
+
+void CreatureFightSystem::StopFightForFaint(entt::entity creature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.AllOf<CreatureFighting>(creature))
+	{
+		return;
+	}
+	// The faint forces a new plan, so the creature gives up its action as a failure. This stops its partner too. The
+	// creature that started the fight stops, and its arena goes at once, also before the duel.
+	CallOffWith(creature, fight::CallOffStart::Failure);
+	Leave(creature);
 }
 
 void CreatureFightSystem::ForceFaint(entt::entity creature)
@@ -127,10 +140,7 @@ void CreatureFightSystem::ForceFaint(entt::entity creature)
 	{
 		return;
 	}
-	if (registry.AllOf<CreatureFighting>(creature))
-	{
-		Leave(creature);
-	}
+	StopFightForFaint(creature);
 	Faint(creature);
 	MarkFainted(registry, creature);
 }
@@ -143,10 +153,7 @@ void CreatureFightSystem::FaintForScript(entt::entity creature)
 	{
 		return;
 	}
-	if (registry.AllOf<CreatureFighting>(creature))
-	{
-		Leave(creature);
-	}
+	StopFightForFaint(creature);
 	Faint(creature, Leash::Keep);
 }
 
@@ -255,11 +262,8 @@ void CreatureFightSystem::KillPermanently(entt::entity creature)
 	{
 		return;
 	}
-	if (registry.AllOf<CreatureFighting>(creature))
-	{
-		AbortFight(creature);
-		Leave(creature);
-	}
+	// The death for good forces a new plan, as a faint does
+	StopFightForFaint(creature);
 	// A creature killed for good lies dead, also when it got up from a faint a short time before
 	if (auto* needs = registry.TryGet<CreatureNeeds>(creature))
 	{
@@ -424,10 +428,23 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 					to.x = map_coords::ToMetres(homeOnMap->x);
 					to.z = map_coords::ToMetres(homeOnMap->z);
 				}
+				const auto before = ecs::thing_map_place::Of(registry, entity);
 				PlaceAt(*locomotion, registry.Get<Transform>(entity), to);
+				// The body shows its own size at once, also in its temple's pen
+				ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, entity);
 				// The move cuts the faint: the body stands at home with no action, and its eyes stay shut
 				animation.body = creature_layers::BodyAction {};
 				ecs::thing_map_place::Keep(registry, entity, homeOnMap.value_or(map_coords::FromMetres({to.x, to.z})));
+				// Its map position moves at once: it looks from the map position before the move, then goes into the map
+				// cell of its home
+				if (Locator::creatureMindSystem::has_value())
+				{
+					Locator::creatureMindSystem::value().LookOnMapMove(entity, before);
+				}
+				if (Locator::entitiesMap::has_value())
+				{
+					Locator::entitiesMap::value().Moved(entity);
+				}
 				registry.SetDirty();
 				fight_transcript::Note(entity, "taken_home", [&] {
 					return fight_transcript::Fields {{"creature", fight_transcript::Id(entity)},

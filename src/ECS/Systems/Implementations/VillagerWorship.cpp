@@ -45,6 +45,8 @@
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
+#include "ECS/TownStatsNow.h"
 #include "ECS/VillagerCarry.h"
 #include "ECS/WallHugRules.h"
 #include "ECS/WorldObjects.h"
@@ -623,11 +625,8 @@ rules::Headcount villager_worship::HeadcountOf(entt::entity town)
 {
 	const auto& registry = Entities();
 	const auto& data = registry.Get<const Town>(town);
-	uint32_t population = 0;
-	if (const auto* stats = registry.TryGet<const TownStats>(town))
-	{
-		population = stats->adults + stats->children;
-	}
+	// The people of the town now, as the game counts each villager that joins or leaves the town
+	const uint32_t population = ecs::town_census::CountOf(registry, town).people;
 	// The site lets its worshippers go home in turn as they ask; nothing asks in this version of the game
 	return {.population = population,
 	        .worshipping = static_cast<uint32_t>(data.worshippers.size()),
@@ -1047,8 +1046,9 @@ int32_t FoodForSite(entt::entity villager)
 	{
 		pitFood = Locator::resourceStoreSystem::value().GetResource(*pit, ResourceType::Food);
 	}
-	const auto* stats = Entities().TryGet<const TownStats>(town);
-	const auto spare = rules::FoodSpareForWorship(pitFood, stats != nullptr ? stats->foodForDinner : 0.0f);
+	// The food that the town's people need for their dinner now, as the game changes it at each villager that joins or
+	// leaves the town
+	const auto spare = rules::FoodSpareForWorship(pitFood, ecs::town_stats::Now(Entities(), town).foodForDinner);
 	return rules::FoodForSiteIfEnough(Sites().FoodNeededFromTown(site), spare);
 }
 } // namespace

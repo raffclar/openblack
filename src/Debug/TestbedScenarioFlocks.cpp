@@ -358,6 +358,25 @@ void testbed_scenarios::AddFlockScenarios(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "animals.lion_taken_in_its_chase",
+	    .name = "The hand takes a lion in its chase",
+	    .facet = Facet::Animals,
+	    .description = "At noon a hungry lion, made as a land's script makes one, stands 30 m south of three cows. Two "
+	                   "seconds later, while it chases a cow, the hand takes it. Three seconds later the hand lets it go.",
+	    .expected = "The lion goes after the nearest cow. When the hand takes it, it forgets that cow: the inspector shows "
+	                "no prey on the lion while the hand holds it. Let go, it lands and gets up. Then it looks again for "
+	                "the nearest prey in the map cells about it before it chases one.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-35.0f, 15.0f}, {35.0f, 90.0f}}, .distance = 0.7f},
+	    .objects = {{.type = AnimalInfo::Lion, .offset = {0.0f, 30.0f}, .living = true, .hungry = true},
+	                {.type = AnimalInfo::Cow, .offset = {-8.0f, 60.0f}, .living = true},
+	                {.type = AnimalInfo::Cow, .offset = {8.0f, 62.0f}, .living = true},
+	                {.type = AnimalInfo::Cow, .offset = {0.0f, 70.0f}, .living = true}},
+	    .commands = {{.kind = Command::Kind::HandTake, .delaySeconds = 2.0f, .object = 0},
+	                 {.kind = Command::Kind::HandRelease, .delaySeconds = 3.0f}},
+	});
+
+	all.push_back({
 	    .id = "animals.wolf_hunts_at_night",
 	    .name = "A wolf leaves its lair late at night",
 	    .facet = Facet::Animals,

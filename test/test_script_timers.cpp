@@ -7,6 +7,10 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdint>
+
+#include <limits>
+
 #include <gtest/gtest.h>
 
 #include "ScriptHeaders/ScriptTimers.h"
@@ -22,6 +26,17 @@ TEST(ScriptTimers, ATimerRunsForWholeTurns)
 	EXPECT_EQ(TurnsFor(-1.0f), -10);
 	// The turns are a float product: 0.7 as a float is a little under, but ten times it rounds to 7
 	EXPECT_EQ(TurnsFor(0.7f), 7);
+}
+
+TEST(ScriptTimers, ATimeOutOfRangeGivesTheSameTurnsOnEachTarget)
+{
+	// The game keeps the low 32 bits of the whole number
+	EXPECT_EQ(TurnsFor(429496729.6f), 0);
+	EXPECT_EQ(TurnsFor(214748364.8f), static_cast<int32_t>(0x80000000u));
+	// A value past the 64-bit range, and a value that is not a number, give 0
+	EXPECT_EQ(TurnsFor(1.0e30f), 0);
+	EXPECT_EQ(TurnsFor(std::numeric_limits<float>::quiet_NaN()), 0);
+	EXPECT_EQ(TurnsFor(std::numeric_limits<float>::infinity()), 0);
 }
 
 TEST(ScriptTimers, AZeroTimeLeavesADispenserAsItWas)

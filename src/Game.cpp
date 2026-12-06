@@ -32,6 +32,7 @@
 #include "3D/HandAnimation.h"
 #include "3D/L3DMesh.h"
 #include "3D/LandLightTable.h"
+#include "3D/SkyFrame.h"
 #include "3D/TempleInteriorInterface.h"
 #include "3D/WaterRings.h"
 #include "Audio/AudioManagerInterface.h"
@@ -46,6 +47,7 @@
 #include "Sound/GameSoundEffects.h"
 #include "Sound/HelpSpeech.h"
 #include "Sound/ScriptSoundEffect.h"
+#include "Sound/SoundRequestInterface.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
 #endif
@@ -330,6 +332,7 @@ Game::Game(Arguments&& args) noexcept
     , _screenshotSeries(args.screenshotSeries)
     , _deviceRestoreFrame(args.deviceRestoreFrame)
     , _deviceLossFrame(args.deviceLossFrame)
+    , _resizeWindow(args.resizeWindow)
     , _turnApiCheck(args.turnApiCheck)
     , _drawReadWatch(args.drawReadCheck)
     , _turnBesideDraw(args.turnBesideDraw)
@@ -540,6 +543,14 @@ bool Game::Update() noexcept
 {
 	// The frame's steps go in the game's order, because many systems depend on it (see game_frame::k_Frame)
 	FrameState frame;
+	// As the game stops for a minimised window, all sound stops. No sound starts again at the restore.
+	const bool gameStops = game_frame::StopsGame(FrameGraphicsWindow());
+	if (_frameLoop != nullptr && game_frame::StopsAllSound(std::exchange(_frameLoop->gameStopped, gameStops), gameStops) &&
+	    Locator::sounds::has_value())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("audio"), "The window is minimised: all sound stops");
+		Locator::sounds::value().StopAllSounds();
+	}
 	auto& toolRun = Locator::toolRunSystem::value();
 	if (!game_frame::PlayFrame([this, &frame, &toolRun](game_frame::Step step) {
 		    return toolRun.PlayFrameStep(step, [this, &frame, step] { return PlayFrameStep(step, frame); });
@@ -1344,6 +1355,12 @@ bool Game::RunFrame() noexcept
 		// The frame is drawn from where the inspector shows the camera (an override, a picture's), while everything the
 		// game did this frame went by its own camera, which it gets back once the frame is drawn
 		ShowInspectorCamera(true);
+		// A held frame with a new camera, such as the camera of a picture, first makes the things in view ready for it
+		if (sim_run::RefreshesHeldView(_onlyDrawsHeldFrame, config.drawEntities, _entitiesReadyFor,
+		                               Locator::camera::value().GetViewProjectionMatrix()))
+		{
+			RefreshHeldView();
+		}
 		// The game's interface over the scene, its labels over things placed from the camera the scene is drawn from. It
 		// is laid out before the scene, so that the creatures it shows over itself are drawn in the same frame as it.
 		PlaceScreenLabels();
@@ -1353,6 +1370,9 @@ bool Game::RunFrame() noexcept
 		const bool pictureWanted = _requestScreenshot.has_value() && _requestScreenshot->first == _frameCount;
 		const bool drawsFrame =
 		    sim_run::DrawsFrame(Locator::simulation::value().GetSettings(), _frameCount, pictureWanted) && DoesFrameGraphics();
+		// The turns of the next frame that play on their own thread, beside the encode or beside the end of the draw
+		bool turnsBeside = false;
+		bool screenShapesResolved = false;
 		if (drawsFrame && Locator::gameInterface::has_value() && Locator::windowing::has_value())
 		{
 			const auto mouse = Locator::gameActionSystem::value().GetPointerPosition();
@@ -1362,10 +1382,13 @@ bool Game::RunFrame() noexcept
 		}
 		if (drawsFrame)
 		{
-			// The sun, the moon and the dome's blend of this frame, for drawing it
+			// The sun, the moon and the dome's blend of this frame, for drawing it. Under a film that hides the world, the
+			// dome does not follow the sky, thus the dome loses no rows.
 			if (Locator::skySystem::has_value())
 			{
-				Locator::skySystem::value().UpdateFrame(config.drawSky);
+				const auto& films = Locator::videoSystem::value();
+				Locator::skySystem::value().UpdateFrame(
+				    sky_frame::DrawsSky(config.drawSky, films.CoversScreen(), films.HidesWorld()));
 			}
 			// The draw reads the world only through the drawn copy
 			FillDrawnFrame(*_drawnFrame, config, drawMs);
@@ -1415,6 +1438,14 @@ bool Game::RunFrame() noexcept
 				// The effects step their walks and copy what they draw before the checksum reads the world beside the draw
 				Locator::rendererInterface::value().FillDrawnEffects(*_drawnFrame, drawDesc);
 				Locator::syncChecksumSystem::value().StartHashBesideDraw();
+				// The draw reads only the drawn copy now. Thus the turns of the next frame can play beside the encode of
+				// the draw (deviation row 153). The pick's last step does not read the draw, so it goes before the turns.
+				if (TurnsPlayBesideDraw())
+				{
+					ResolveScreenShapes();
+					screenShapesResolved = true;
+					turnsBeside = StartTurnsBesideDraw(true);
+				}
 				WatchDrawReads(true);
 				Locator::rendererInterface::value().DrawScene(drawDesc);
 				WatchDrawReads(false);
@@ -1425,13 +1456,18 @@ bool Game::RunFrame() noexcept
 				Locator::gameInterface::value().SubmitWaitingWorldLabels();
 			}
 		}
-		// The checksum of the turns of this frame is complete before anything changes the world again
+		// The checksum of the turns of this frame is complete before anything changes the world again. The turns beside
+		// the encode finish it on their thread before they start.
+		if (!turnsBeside)
 		{
 			auto section = profiler.BeginScoped(Profiler::Stage::SyncChecksum);
 			Locator::syncChecksumSystem::value().FinishHash();
 		}
 
-		ResolveScreenShapes();
+		if (!screenShapesResolved)
+		{
+			ResolveScreenShapes();
+		}
 
 		{
 			auto section = profiler.BeginScoped(Profiler::Stage::GuiDraw);
@@ -1447,6 +1483,11 @@ bool Game::RunFrame() noexcept
 			if (_deviceLossFrame == _frameCount)
 			{
 				Locator::rendererInterface::value().RequestDeviceRestore(graphics::device_restore::Request::Lose);
+			}
+			// The next frame finds the new size of the window and follows it, as when the player changes the size
+			if (_resizeWindow.has_value() && _resizeWindow->first == _frameCount && Locator::windowing::has_value())
+			{
+				Locator::windowing::value().SetSize(_resizeWindow->second);
 			}
 			// The pictures of a challenge, of the creature's page and of a saved game are of the frame that the game draws
 			// next, without the debug windows. The renderer draws that frame aside and shows it in the window, so the debug
@@ -1465,8 +1506,12 @@ bool Game::RunFrame() noexcept
 			}
 		}
 
-		// The turns of the next frame may play beside the end of the draw (deviation row 153)
-		const bool turnsBeside = StartTurnsBesideDraw();
+		// The turns of the next frame may play beside the end of the draw (deviation row 153), when they did not start
+		// beside the encode
+		if (!turnsBeside)
+		{
+			turnsBeside = StartTurnsBesideDraw(false);
+		}
 		{
 			auto section = profiler.BeginScoped(Profiler::Stage::RendererFrame);
 			Locator::rendererInterface::value().Frame();
@@ -1547,6 +1592,14 @@ bool Game::RunFrame() noexcept
 		Locator::loadingScreenSystem::value().FinishStartupTimer("first frame");
 
 		const auto workEnd = std::chrono::steady_clock::now();
+#if !defined(__EMSCRIPTEN__)
+		// While the game stops for a minimised window, the loop waits a short time, so that it does not use all of the
+		// processor
+		if (game_frame::StopsGame(FrameGraphicsWindow()))
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+#endif
 		// A simulation run at the normal speed waits until the frame took its fixed game time in real time too
 		auto& simulation = Locator::simulation::value();
 		if (const auto wait = sim_run::PaceWait(
@@ -1578,9 +1631,11 @@ bool Game::RunFrame() noexcept
 			                  Locator::rendererInterface::value().TakeDrawCounts());
 		}
 		frameStart = frameEnd;
-		// A close of the window ends the game here, at the end of the frame, but not during a script's cut scene
+		// A close of the window ends the game here, at the end of the frame. The close waits while a script's cut scene
+		// runs, and while the game stops for a minimised window.
 		const auto& director = Locator::cinematicDirectorSystem::value();
-		if (game_session::CloseEndsGame(_closeAsked, director.IsWideScreenOn() && director.GetWideScreenOwner() != 0))
+		if (game_session::CloseEndsGame(_closeAsked, director.IsWideScreenOn() && director.GetWideScreenOwner() != 0,
+		                                game_frame::StopsGame(FrameGraphicsWindow())))
 		{
 			return false;
 		}

@@ -189,6 +189,7 @@
 #include "Online/NetworkLand.h"
 #include "Online/NetworkSession.h"
 #include "Online/OnlineMapLand.h"
+#include "Particles/DrawnEffectSteps.h"
 #include "Particles/LiquidParticles.h"
 #include "Profiler.h"
 #include "Resources/GameAssets.h"
@@ -356,6 +357,11 @@ void StepEase(Ease& ease)
 	// The waits of the interface that hide the cross
 	facts.waitHides = boxTakesMouse || bubbleGripped ||
 	                  (grab != nullptr && (grab->GetGiveWait().has_value() || grab->GetTaking().has_value()));
+	// The waits for the turn of a lock on a thing, or its end, that the hand sent
+	facts.lockWaits = (Locator::creatureHandSystem::has_value() && Locator::creatureHandSystem::value().WaitsForLockTurn()) ||
+	                  (grab != nullptr && grab->WaitsForLockTurn()) ||
+	                  (Locator::villageTotemSystem::has_value() && Locator::villageTotemSystem::value().WaitsForLockTurn()) ||
+	                  (Locator::puzzleTotemSystem::has_value() && Locator::puzzleTotemSystem::value().WaitsForLockTurn());
 	// The states of the interface that keep it: the grip of the land, a locked hold, a throw, the fight with no press
 	const bool directsFight = Locator::creatureFightSystem::has_value() &&
 	                          Locator::creatureFightSystem::value().DirectsFight() &&
@@ -1060,7 +1066,7 @@ void Game::UpdateHandFrame(std::chrono::microseconds deltaTime)
 		// The leashes' ropes swing from where the hand now is
 		{
 			auto creatureLeash = profiler.BeginScoped(Profiler::Stage::CreatureLeashUpdate);
-			Locator::leashSystem::value().Update(std::chrono::duration<float>(gameTime).count());
+			Locator::leashSystem::value().Update(frame_pace::Seconds(gameTime));
 		}
 
 		// Holding a miracle's seed, the hand takes the still pose of its hold, sways with the seed and tips with a pour. A
@@ -1544,7 +1550,7 @@ void Game::UpdateDrawnHand(std::chrono::microseconds deltaTime, Profiler& profil
 		auto miracleFx = profiler.BeginScoped(Profiler::Stage::MiracleFxUpdate);
 		const bool insideTemple = Locator::temple::has_value() && Locator::temple::value().Active();
 		Locator::miracleFxSystem::value().Update(std::chrono::duration_cast<std::chrono::duration<float>>(deltaTime).count(),
-		                                         std::chrono::duration<float>(gameTime).count(),
+		                                         frame_pace::Seconds(gameTime),
 		                                         hand_visibility::ShowsMiracleEffects(IsHandDrawn(), insideTemple));
 	}
 	Locator::entitiesRegistry::value().SetDirty();
@@ -1740,9 +1746,10 @@ void Game::BlendHeldSeed(const Camera& camera, const std::chrono::duration<float
 			Locator::pickingSystem::value().FindBehindHand(camera.GetOrigin(), middle);
 		}
 		_handHold.PlaceHandEffect(heldSeed, _handAnimation.get(), *handTransform, handSize);
-		// The trails' sheets of light and the chain behind the gesturing hand move on every frame
+		// The trails' sheets of light and the chain behind the gesturing hand move on every frame, by the game time of
+		// the frame in the form that the game uses
 		Locator::particleRuleSystem::value().UpdateFrame(
-		    std::chrono::duration<float>(gameTime).count(),
+		    particles::drawn_steps::FrameSeconds(gameTime),
 		    {.position = handTransform->position,
 		     .size = handSize,
 		     .cameraPosition = camera.GetOrigin(),

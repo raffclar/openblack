@@ -138,10 +138,11 @@ struct BreederFacts
 {
 	/// The villager is about, grown up, alive, and not under a script's control
 	bool available {false};
-	/// It belongs to a town, is no disciple and follows no disciple
+	/// A script made the villager a walking skeleton
+	bool skeleton {false};
+	/// It belongs to a town and is no disciple. A villager that follows a disciple can become a breeder.
 	bool hasTown {false};
 	bool disciple {false};
-	bool follower {false};
 	/// The breeders that its town has now
 	uint32_t townBreeders {0};
 };

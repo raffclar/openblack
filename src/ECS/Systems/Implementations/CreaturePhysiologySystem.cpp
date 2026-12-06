@@ -153,11 +153,12 @@ bool IsMoving(const CreatureLocomotion* locomotion)
 /// The creature's body as its needs see it, and back
 physiology::Shape ShapeOf(const Creature& creature)
 {
-	return {.fatness = creature.fatness, .strength = creature.strength, .size = creature.size, .penSize = creature.penSize};
+	return {.fatness = creature.fatness, .strength = creature.strength, .size = creature.size, .shownSize = creature.shownSize};
 }
 
-/// Takes on a changed shape; returns whether its drawn size changed
-bool TakeShape(Creature& creature, CreatureMorph* morph, Transform* transform, const physiology::Shape& shape)
+/// Takes on a changed shape; returns whether its own size changed. The size that it shows follows at the start of its
+/// next turn.
+bool TakeShape(Creature& creature, CreatureMorph* morph, const physiology::Shape& shape)
 {
 	creature.fatness = shape.fatness;
 	creature.strength = shape.strength;
@@ -172,11 +173,6 @@ bool TakeShape(Creature& creature, CreatureMorph* morph, Transform* transform, c
 		return false;
 	}
 	creature.size = shape.size;
-	// In its pen the pen sets how big it is drawn
-	if (transform != nullptr && !creature.penSize.has_value())
-	{
-		transform->scale = glm::vec3(ecs::archetypes::CreatureArchetype::DrawnScale(creature.species, creature.size));
-	}
 	return true;
 }
 
@@ -360,7 +356,7 @@ void CreaturePhysiologySystem::CreatureTurn(entt::entity entity)
 				    physiology::SleepTurn(needs.needs, species, shape.size, needs.restTurns, night, dayLength) || needs.rested;
 			}
 		}
-		resized = TakeShape(creature, registry.TryGet<CreatureMorph>(entity), transform, shape) || resized;
+		resized = TakeShape(creature, registry.TryGet<CreatureMorph>(entity), shape) || resized;
 
 		needs.faint.reset();
 		if (_fainting && needs.rest != CreatureNeeds::Rest::Unconscious)
@@ -496,7 +492,7 @@ float CreaturePhysiologySystem::Eat(entt::entity creature, float foodValue)
 	StartNeeds(*needs, species);
 	auto shape = ShapeOf(*self);
 	const auto energy = physiology::Eat(needs->needs, shape, species, foodValue);
-	if (TakeShape(*self, registry.TryGet<CreatureMorph>(creature), registry.TryGet<Transform>(creature), shape))
+	if (TakeShape(*self, registry.TryGet<CreatureMorph>(creature), shape))
 	{
 		registry.SetDirty();
 	}
@@ -624,7 +620,7 @@ void CreaturePhysiologySystem::FinishAction(entt::entity creature, std::string_v
 	    needs->needs, shape,
 	    {.strengthGain = found->strengthGain, .energyCost = found->energyCost, .exhaustionCost = found->exhaustionCost},
 	    PhaseOf(registry, creature));
-	if (TakeShape(*self, registry.TryGet<CreatureMorph>(creature), registry.TryGet<Transform>(creature), shape))
+	if (TakeShape(*self, registry.TryGet<CreatureMorph>(creature), shape))
 	{
 		registry.SetDirty();
 	}

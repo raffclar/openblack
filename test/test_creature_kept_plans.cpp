@@ -80,6 +80,7 @@ protected:
 		auto& mind = Mind();
 		mind.planner.round.fill(false);
 		mind.turn = mind.plannedTurn + 1;
+		_minds.MindTurnStart(_creature);
 		_minds.MindTurn(_creature);
 		_minds.DesiresTurn(_creature);
 	}

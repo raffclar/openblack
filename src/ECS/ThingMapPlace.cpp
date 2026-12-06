@@ -72,13 +72,80 @@ map_coords::MapCoords thing_map_place::Of(const Registry& registry, entt::entity
 map_coords::MapCoords thing_map_place::OfWithAltitude(const Registry& registry, entt::entity thing)
 {
 	auto place = Of(registry, thing);
-	if (const auto* at = registry.TryGet<const components::Transform>(thing))
+	const auto* at = registry.TryGet<const components::Transform>(thing);
+	// A creature keeps the height above the land that its turn took with its map position
+	if (const auto* kept = registry.TryGet<const components::MapPlace>(thing);
+	    at != nullptr && kept != nullptr && kept->altitude.has_value() && kept->placedAt == glm::xz(at->position))
+	{
+		place.altitude = *kept->altitude;
+		return place;
+	}
+	if (at != nullptr)
 	{
 		const float ground =
 		    Locator::terrainSystem::has_value() ? map_coords::GroundAt(Locator::terrainSystem::value(), place) : 0.0f;
 		place.altitude = at->position.y - ground;
 	}
 	return place;
+}
+
+map_coords::MapCoords thing_map_place::FromBody(const Registry& registry, entt::entity thing)
+{
+	const auto* at = registry.TryGet<const components::Transform>(thing);
+	if (at == nullptr)
+	{
+		return {};
+	}
+	if (!Locator::terrainSystem::has_value())
+	{
+		return map_coords::FromWorld(at->position, [](const map_coords::MapCoords& /*coords*/) { return 0.0f; });
+	}
+	return map_coords::FromWorld(Locator::terrainSystem::value(), at->position);
+}
+
+bool thing_map_place::TakeFromBody(Registry& registry, entt::entity creature, bool carriedByCreature)
+{
+	const auto* at = registry.TryGet<const components::Transform>(creature);
+	const auto place = FromBody(registry, creature);
+	if (at == nullptr || !TurnMovesPlace(place, carriedByCreature))
+	{
+		return false;
+	}
+	// The looks of the turn see the land from the map position that the creature had before this move
+	const auto before = Of(registry, creature);
+	registry.AssignOrReplace<components::MapPlace>(creature, components::MapPlace {.place = {.x = place.x, .z = place.z},
+	                                                                               .placedAt = glm::xz(at->position),
+	                                                                               .altitude = place.altitude,
+	                                                                               .before = before});
+	return true;
+}
+
+std::optional<map_coords::MapCoords> thing_map_place::TurnLooksFrom(const Registry& registry, entt::entity creature)
+{
+	if (registry.AllOf<components::InHand>(creature))
+	{
+		return std::nullopt;
+	}
+	const auto* kept = registry.TryGet<const components::MapPlace>(creature);
+	const auto* at = registry.TryGet<const components::Transform>(creature);
+	// The body has not moved since its turn took the map position, so the same test tells whether the turn moved it
+	if (kept == nullptr || at == nullptr || kept->placedAt != glm::xz(at->position) ||
+	    !TurnMovesPlace(FromBody(registry, creature), registry.AllOf<components::HeldByCreature>(creature)))
+	{
+		return std::nullopt;
+	}
+	return kept->before;
+}
+
+void thing_map_place::FollowWalk(Registry& registry, entt::entity thing, glm::vec2 from)
+{
+	const auto* kept = registry.TryGet<const components::MapPlace>(thing);
+	const auto* at = registry.TryGet<const components::Transform>(thing);
+	if (kept != nullptr && at != nullptr && kept->placedAt == from)
+	{
+		const auto metres = glm::xz(at->position);
+		registry.Write<components::MapPlace>(thing, [metres](components::MapPlace& place) { place.placedAt = metres; });
+	}
 }
 
 void thing_map_place::Keep(Registry& registry, entt::entity thing, const map_coords::MapCoords& place)

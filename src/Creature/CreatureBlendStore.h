@@ -117,6 +117,16 @@ struct Stores
 	std::unordered_map<const skeletal_animation::Animation*, KeptTurns> turns;
 	/// The count of the shapes of the bodies now
 	uint32_t shaping {0};
+	/// The lowest count of shapes that an entry of each store can have, from the last walk of ForgetOld. A store gets
+	/// entries only with the count of shapes of that walk or a higher count. Thus ForgetOld does not walk a store in which
+	/// no entry can be old enough to go. None before the first walk.
+	struct LowestShaping
+	{
+		std::optional<uint32_t> prepared;
+		std::optional<uint32_t> adjusted;
+		std::optional<uint32_t> turns;
+	};
+	LowestShaping lowest;
 	/// The marks of the animations that the bodies keep, so that the store of keyframe turns trusts their angles
 	skeletal_animation::ContentMarks marks;
 };

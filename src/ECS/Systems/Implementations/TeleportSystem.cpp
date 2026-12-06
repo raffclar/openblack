@@ -24,6 +24,7 @@
 #include "3D/LandIslandInterface.h"
 #include "Creature/CreatureTeleportAgendas.h"
 #include "Creature/LeashRules.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Archetypes/Utils.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/AnimatedStatic.h"
@@ -897,6 +898,8 @@ TeleportSystemInterface::Carry TeleportSystem::CarryTurn(entt::entity creature)
 			moving->fromPosition = at;
 			moving->toPosition = at;
 		}
+		// The body shows its own size at once at the far stone
+		ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, creature);
 		registry.SetDirty();
 		traveller->fadingIn = true;
 		traveller->transportTurns = turns;

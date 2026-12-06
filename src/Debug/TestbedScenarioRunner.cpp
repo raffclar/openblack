@@ -163,6 +163,7 @@
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Help/Spirits.h"
@@ -1363,6 +1364,18 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 		const auto goal = MapPoint(_middle, check.point);
 		return static_cast<double>(glm::distance(glm::vec2(transform->position.x, transform->position.z), goal));
 	}
+	case checks::Quantity::CreatureMapPlaceLag:
+	{
+		const auto creature = CreatureAt(creatureIndex());
+		const auto* transform = creature.has_value() ? registry.TryGet<const Transform>(*creature) : nullptr;
+		if (transform == nullptr)
+		{
+			return std::nullopt;
+		}
+		const auto place = ecs::thing_map_place::Of(registry, *creature);
+		const glm::vec2 seen {map_coords::ToMetres(place.x), map_coords::ToMetres(place.z)};
+		return static_cast<double>(glm::distance(glm::vec2(transform->position.x, transform->position.z), seen));
+	}
 	case checks::Quantity::ObjectResource:
 	{
 		const auto object = ObjectAt(check.index);
@@ -1744,6 +1757,19 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 			return static_cast<double>(nearest->value);
 		}
 		return nearest->dancing ? 1.0 : 0.0;
+	}
+	case checks::Quantity::ArtefactsNear:
+	{
+		const auto point = MapPoint(_middle, check.point);
+		double count = 0.0;
+		registry.Each<const ecs::components::TownArtefact, const ecs::components::Transform>(
+		    [&](const ecs::components::TownArtefact&, const ecs::components::Transform& transform) {
+			    if (glm::distance(glm::xz(transform.position), point) <= check.radius)
+			    {
+				    count += 1.0;
+			    }
+		    });
+		return count;
 	}
 	case checks::Quantity::TownBeliefInPlayer:
 	{

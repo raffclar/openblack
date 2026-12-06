@@ -177,3 +177,31 @@ bool fixed_outlines::Collides(const Outline& outline, const Circle& other)
 	return outline.parts.empty() ||
 	       std::ranges::any_of(outline.parts, [&other](const Circle& part) { return Meets(part, other); });
 }
+
+bool fixed_outlines::Touches(const Circle& circle, const Outline& outline)
+{
+	if (!Meets(circle, outline.bounds))
+	{
+		return false;
+	}
+	return outline.parts.empty() ||
+	       std::ranges::any_of(outline.parts, [&circle](const Circle& part) { return Meets(part, circle); });
+}
+
+std::optional<entt::entity> fixed_outlines::SiteAt(std::span<const SiteCandidate> cell, glm::vec2 place)
+{
+	const auto probe = CircleOf(place, k_SiteProbeRadius);
+	std::optional<entt::entity> site;
+	for (const auto& candidate : cell)
+	{
+		if (!candidate.fixedKind || candidate.whole)
+		{
+			continue;
+		}
+		if (candidate.outline == nullptr || Touches(probe, *candidate.outline))
+		{
+			site = candidate.thing;
+		}
+	}
+	return site;
+}

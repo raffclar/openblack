@@ -64,6 +64,8 @@
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/WonderSystemInterface.h"
 #include "ECS/TempleConstruction.h"
+#include "ECS/TownCensus.h"
+#include "ECS/TownStatsNow.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -120,12 +122,16 @@ planned_building::TownForPlans TownForPlans(entt::entity town)
 	    .football = Locator::footballSystem::has_value() && Locator::footballSystem::value().IsOn(),
 	    .homeless = static_cast<uint32_t>(data.homelessVillagers.size()),
 	};
-	if (const auto* stats = registry.TryGet<const TownStats>(town))
+	if (registry.AllOf<TownStats>(town))
 	{
-		plans.adultRoom = stats->adultRoom;
-		plans.adults = stats->adults;
-		plans.children = stats->children;
-		plans.built = stats->abodesByNumber;
+		// The people of the town, the room in its homes and its buildings now. The game changes them at each villager
+		// that joins, leaves or moves home, and at each building that starts to work or goes.
+		const auto stats = ecs::town_stats::Now(registry, town);
+		plans.adultRoom = stats.adultRoom;
+		const auto people = ecs::town_census::CountOf(registry, town);
+		plans.adults = people.adults;
+		plans.children = people.people - people.adults;
+		plans.built = stats.abodesByNumber;
 	}
 	if (Locator::townDesireSystem::has_value())
 	{
