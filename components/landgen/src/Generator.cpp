@@ -2969,6 +2969,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		// The shore can make dry land of the water at the end of a stream. Such a stream does not stay.
 		const auto picked = land.rivers.size();
 		streams::KeepReaching(land.rivers, drawnWater);
+		// The slide and the shore can make a step up in the bed of a stream. Each stream falls again from its source, so
+		// that the pick sees the beds that the land keeps.
+		hydrology::KeepFalling(heights, land.rivers, flow, settings.rivers);
 		return picked;
 	};
 	// The grids of the streams and of the shore hold the values of the land of the last pass. They do not when that land
