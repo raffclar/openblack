@@ -7,8 +7,11 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdint>
+
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <string>
 #include <string_view>
 
@@ -118,6 +121,17 @@ TEST(VortexCrossing, AThingThatCantBeDestroyedIsThrownBackOut)
 	EXPECT_FLOAT_EQ(throwOut.velocity.z, -16.0f);
 	EXPECT_FLOAT_EQ(throwOut.spin.x, 8.0f);
 	EXPECT_FLOAT_EQ(throwOut.spin.z, 0.0f);
+}
+
+TEST(VortexCrossing, TheThrowOutSpeedRoundsOneTimeAfterTheWideSineAndCosine)
+{
+	// The game keeps the sine and the cosine wide and rounds once at the multiply by the speed out. A sine rounded to a
+	// float first gives a velocity one float step away here: 0x3caaf27a for x and 0xc1006a62 for z.
+	const auto angle = std::bit_cast<float>(0x3b2a64c3u);
+	const auto outRandom = std::bit_cast<float>(0x3cd4fe00u);
+	const auto throwOut = ThrowOutOf(angle, outRandom, 0.0f, 1.0f, 4.0f);
+	EXPECT_EQ(std::bit_cast<uint32_t>(throwOut.velocity.x), 0x3caaf27bu);
+	EXPECT_EQ(std::bit_cast<uint32_t>(throwOut.velocity.z), 0xc1006a63u);
 }
 
 TEST(VortexCrossing, TheCommandsAreWrittenAsTheLandScriptsRead)
