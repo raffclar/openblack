@@ -1033,6 +1033,7 @@ void Runner::GiveCreatureCommand(const Command& command)
 	case Kind::ScaffoldStartsSite:
 	case Kind::DestroyScaffoldSite:
 	case Kind::DestroyObjectByEffect:
+	case Kind::HurtObject:
 	case Kind::ScaffoldClearsGround:
 	case Kind::PauseGame:
 	case Kind::SetGameSpeed:

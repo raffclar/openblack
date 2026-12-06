@@ -209,6 +209,22 @@ TEST(CameraLimits, TheEaseDoublesForEachWayTheLimitsMovedTheCamera)
 	EXPECT_FLOAT_EQ(EaseSeconds(1.5f, false, false), 0.3f);
 }
 
+TEST(CameraLimits, ACameraVeryNearToWhatItLooksAtMovesOneAlongX)
+{
+	using openblack::camera_limits::AwayFromFocus;
+	const glm::vec3 focus {1000.0f, 50.0f, 1000.0f};
+	// A square of the distance of 0.09 is too near: the camera moves 1 along x and keeps its height and z
+	const glm::vec3 near {1000.0f, 50.3f, 1000.0f};
+	EXPECT_EQ(AwayFromFocus(near, focus), glm::vec3(1001.0f, 50.3f, 1000.0f));
+	// On the camera's focus it also moves
+	EXPECT_EQ(AwayFromFocus(focus, focus), glm::vec3(1001.0f, 50.0f, 1000.0f));
+	// A square of the distance of 0.1 or more is far enough
+	const glm::vec3 far {1000.0f, 50.0f, 1000.4f};
+	EXPECT_EQ(AwayFromFocus(far, focus), far);
+	const glm::vec3 usual {1000.0f, 150.0f, 900.0f};
+	EXPECT_EQ(AwayFromFocus(usual, focus), usual);
+}
+
 TEST(CameraZoneFiles, NamesThatDifferOnlyInCaseHaveOneId)
 {
 	using openblack::camera_zones::FileId;

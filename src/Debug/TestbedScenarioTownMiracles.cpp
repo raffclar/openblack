@@ -712,6 +712,28 @@ void openblack::testbed_scenarios::AddTownMiracleScenarios(std::vector<Scenario>
 	    .townMiracles = {MagicType::Heal, MagicType::Water},
 	});
 	all.push_back({
+	    .id = "town.centre_hurt_stops_worship",
+	    .name = "A village centre that a blow stops stops the worship of its town",
+	    .facet = Facet::Miracles,
+	    .description = "The town and temple of town.miracle_debug_given, with the heal stone hand. The worship site is "
+	                   "built, and the totem sends half of the people to worship. After eight seconds, a blow takes 0.9 "
+	                   "of the life of the village centre, with no fire.",
+	    .expected = "The village centre stops working. At once the worship share of the town goes to 0 (the inspector's "
+	                "Town worshipShare), the totem goes down and the worshippers go home. The town is in an emergency. "
+	                "When the emergency ends, the share stays at 0 and no person goes back to worship. A storage pit "
+	                "that stops working does not do this: after its emergency, the share comes back.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Centre.x + 45.0f, 35.0f, k_Centre.y + 15.0f},
+	                .look = {k_Centre.x - 5.0f, 2.0f, k_Centre.y - 45.0f}},
+	    .objects = Town(),
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Kind::HurtObject, .delaySeconds = 8.0f, .object = 0, .amount = 0.9f}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal},
+	    .worshipShare = 0.5f,
+	});
+	all.push_back({
 	    .id = "town.centre_removed_paused",
 	    .name = "A village centre removed while the game is paused",
 	    .facet = Facet::Miracles,

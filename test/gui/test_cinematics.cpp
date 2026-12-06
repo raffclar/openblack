@@ -88,6 +88,23 @@ TEST(ScriptFade, FadesBackToClear)
 }
 
 // A new game resets the bars to off at once: no bars show, and none slide out
+TEST(CinemaBars, InTheTempleWithTheWorldStoppedTheDrawnBarsSlideByTheRealTime)
+{
+	// The world stops in the temple, so the game time of the frame is 0 and the real time moves the bars
+	EXPECT_FLOAT_EQ(CinemaBars::FrameMilliseconds(true, 0.0f, 16.0f), 16.0f);
+	// Outside the temple, or in the temple of a network game, the game time of the frame moves them
+	EXPECT_FLOAT_EQ(CinemaBars::FrameMilliseconds(false, 10.0f, 16.0f), 10.0f);
+	EXPECT_FLOAT_EQ(CinemaBars::FrameMilliseconds(false, 0.0f, 16.0f), 0.0f);
+	// The drawn bars of the temple slide all the way in by the real time
+	CinemaBars bars;
+	bars.Set(true, 2.0f);
+	for (int frame = 0; frame < 125; ++frame)
+	{
+		bars.Update(CinemaBars::FrameMilliseconds(true, 0.0f, 16.0f), 2.0f);
+	}
+	EXPECT_FLOAT_EQ(bars.GetFraction(), 1.0f);
+}
+
 TEST(CinemaBars, ANewGameStartsWithoutThem)
 {
 	CinemaBars bars;

@@ -53,8 +53,11 @@ public:
 	[[nodiscard]] virtual bool Built(entt::entity building) const = 0;
 	/// The totem's moving sound loops while on
 	virtual void SetMovingSound(entt::entity totem, bool on) = 0;
-	/// The village bell sounds once at a point
-	virtual void RingBell(glm::vec3 position) = 0;
+	/// The village bell of the totem rings at its point. A bell of the totem that rings already continues, and no second
+	/// bell starts.
+	virtual void RingBell(entt::entity totem, glm::vec3 position) = 0;
+	/// The village bell of the totem stops its repeats: the ring that plays now continues to its end
+	virtual void EndBell(entt::entity totem) = 0;
 	/// The hand takes hold of a player's totem: the living near it react to the hand using it
 	virtual void ReactToHandUsingTotem(entt::entity totem, PlayerNames player, glm::vec3 position) = 0;
 	/// The player's creature, if it can see the totem, takes it the player wants to impress, by half

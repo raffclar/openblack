@@ -266,6 +266,16 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		ecs::world_objects::DestroyedByEffect(*object, {.killer = std::nullopt, .weight = 0.0f});
 		return Locator::entitiesRegistry::value().Valid(*object) ? "the object stays" : "the object is destroyed";
 	}
+	case Kind::HurtObject:
+	{
+		const auto object = ObjectAt(command.object);
+		if (!object.has_value())
+		{
+			return "nothing to hurt";
+		}
+		const float life = ecs::world_objects::ReduceLife(*object, command.amount, std::nullopt, false);
+		return fmt::format("the object has {:.3f} of its life", life);
+	}
 	case Kind::CreateReaction:
 	{
 		const auto object = ObjectAt(command.object);

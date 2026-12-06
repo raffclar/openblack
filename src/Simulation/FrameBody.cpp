@@ -72,6 +72,7 @@
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "EngineConfig.h"
 #include "Gestures/GestureHints.h"
+#include "Gui/CinemaBars.h"
 #include "Locator.h"
 #include "Particles/LiquidParticles.h"
 #include "Profiler.h"
@@ -363,7 +364,14 @@ void PlayFrameEffects(FrameViewInterface& view)
 	Locator::fieldSystem::value().Update(gameTime);
 	// The shoals near the camera swim, and dart from what scared them
 	Locator::fishFarmSystem::value().Update(frame_pace::Seconds(gameTime), Locator::camera::value().GetOrigin());
-	Locator::cinematicDirectorSystem::value().Update(gameTime);
+	// In the temple, where the world stops, the drawn bars slide by the real time of the frame
+	{
+		const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+		const bool worldStopped = clock.IsPaused() || clock.IsHeld();
+		const auto realTime = std::chrono::duration<float, std::milli>(clock.GetFrameRealTime());
+		Locator::cinematicDirectorSystem::value().Update(std::chrono::duration<float, std::milli>(
+		    gui::CinemaBars::FrameMilliseconds(inTemple && worldStopped, gameTime.count(), realTime.count())));
+	}
 	// The scripts' words on the screen fade by the game's time, and stand still while a video plays
 	if (!Locator::videoSystem::has_value() || !Locator::videoSystem::value().IsPlaying())
 	{

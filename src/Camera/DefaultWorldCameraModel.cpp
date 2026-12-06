@@ -765,6 +765,8 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 		_targetFocus = view.focus;
 		_focusAtClick = view.focus;
 	}
+	// A camera very near to what it looks at moves aside, after all the other changes of the step
+	_targetOrigin = camera_limits::AwayFromFocus(_targetOrigin, _targetFocus);
 
 	// The self-tilting camera eases over a second while it keeps to its place, or is tilted, unless a flight's first frame
 	// was pushed

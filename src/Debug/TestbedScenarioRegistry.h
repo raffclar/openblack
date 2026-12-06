@@ -1412,6 +1412,9 @@ struct Command
 		/// This is as a land script, the editor or an undo of a removal makes it. It joins the scenario's temples. Needs
 		/// no creature
 		MakeTemple,
+		/// An effect takes the amount of life from the scenario's object at once, as a blow does. The life does not go
+		/// below none. Needs no creature
+		HurtObject,
 	};
 	Kind kind {Kind::Stop};
 	/// Which creature, by its place in the scenario's creatures

@@ -57,4 +57,9 @@ bool DrawnOnScreen(const Registry& registry, entt::entity entity)
 	return object_draw_list::SphereOnScreen(*view, transform->position, centre, radius);
 }
 
+bool DrawnInList(const Registry& registry, entt::entity entity)
+{
+	return !Locator::objectDrawListSystem::has_value() || Locator::objectDrawListSystem::value().Drawn(registry, entity);
+}
+
 } // namespace openblack::ecs
