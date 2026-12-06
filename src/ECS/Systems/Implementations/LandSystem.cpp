@@ -481,6 +481,12 @@ bool LandSystem::LoadTestbed()
 {
 	// A turn that waits to continue ends in the land that it started in
 	FinishSplitTurn();
+	// A land loads on the main thread, because the end of the load draws the first frame
+	if (InTurnOnOtherThread())
+	{
+		return CallOnMainThread(MainThreadApi::Renderer, [this] { return LoadTestbed(); });
+	}
+	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "LandSystem::LoadTestbed");
 	const InspectorLoading loading("testbed");
 	// No script runs on the testbed: the story's would set its time of day and stop its clock a few turns in
 	if (Locator::vm::has_value())
@@ -708,6 +714,13 @@ bool LandSystem::LoadGeneratedLand(const generated_land::Choices& choices)
 {
 	// A turn that waits to continue ends in the land that it started in
 	FinishSplitTurn();
+	// A land loads on the main thread, because the end of the load draws the first frame. A turn on another thread, such
+	// as a testbed scenario, waits while the main thread loads the land.
+	if (InTurnOnOtherThread())
+	{
+		return CallOnMainThread(MainThreadApi::Renderer, [this, &choices] { return LoadGeneratedLand(choices); });
+	}
+	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "LandSystem::LoadGeneratedLand");
 	const InspectorLoading loading("generated land");
 	const auto parts = generated_land::ReadStoryParts(Locator::filesystem::value());
 	if (!parts.has_value())
@@ -834,6 +847,12 @@ bool LandSystem::LoadGodsRingMapFile(std::span<const uint8_t> file)
 {
 	// A turn that waits to continue ends in the land that it started in
 	FinishSplitTurn();
+	// A land loads on the main thread, because the end of the load draws the first frame
+	if (InTurnOnOtherThread())
+	{
+		return CallOnMainThread(MainThreadApi::Renderer, [this, file] { return LoadGodsRingMapFile(file); });
+	}
+	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "LandSystem::LoadGodsRingMapFile");
 	const InspectorLoading loading {std::string(gods_ring_map::k_File)};
 	// The log names the map at each step of the load, as for a land. The web page reads the log, because no file of the
 	// game folder tells it that this map loads.

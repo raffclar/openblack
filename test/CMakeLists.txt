@@ -718,6 +718,8 @@ openblack_setup_and_add_test(
 # Full-screen pictures kept to their own shape on any screen
 openblack_setup_and_add_test(test_screen_fit gui/test_screen_fit.cpp)
 openblack_setup_and_add_test(test_story_land_change test_story_land_change.cpp)
+# A land that a turn on another thread loads, loads on the main thread
+openblack_setup_and_add_test(test_land_load_thread test_land_load_thread.cpp)
 openblack_setup_and_add_test(test_dance_file test_dance_file.cpp)
 target_link_libraries(test_dance_file PRIVATE dance)
 target_link_libraries(test_story_land_change PRIVATE ScriptLibrary)
