@@ -58,22 +58,21 @@ constexpr float k_FaceSeconds = 0.1f;
 
 /// Giving a handful to a store. Unless its hand holds what it gives, it walks to the source, turns to face it a tenth of
 /// a second and takes a handful from it. Then it goes to where it can throw into the store, and turns to face the store
-/// a tenth of a second (where the action counts as done), both with a look of compassion; then it throws the handful in.
+/// a tenth of a second, both with a look of compassion; then it throws the handful in.
 [[nodiscard]] std::vector<Step> GiveHandfulToStore(const std::optional<HandfulSource>& take, uint32_t store, float height);
 
 /// Putting food from a field by a worship site. Unless its hand holds food, it walks to within its height of the field,
 /// turns to face the field a tenth of a second, makes the plan act on itself, and takes a handful of wheat. Then it walks
-/// to within its height of the place where the site keeps its food, and puts down what it holds there (where the action
-/// counts as done).
+/// to within its height of the place where the site keeps its food, and puts down what it holds there.
 [[nodiscard]] std::vector<Step> PutFieldFoodBySite(const std::optional<HandfulSource>& take, glm::vec2 siteFood, float height);
 
 /// Dropping a cow in a store: unless it holds a cow, it picks the cow up. It turns to face the store a tenth of a second,
-/// goes to where it can throw into the store with a look of compassion (where the action counts as done), and throws the
-/// cow in. The place to throw from keeps the creature's height clear of the store, as for the other throws into a store.
+/// goes to where it can throw into the store with a look of compassion, and throws the cow in. The place to throw from keeps
+/// the creature's height clear of the store, as for the other throws into a store.
 [[nodiscard]] std::vector<Step> DropCowInStore(std::optional<uint32_t> pickUp, uint32_t store, float height);
 
-/// Making a villager a breeder: it picks the villager up, strokes it with a look of compassion (where the action counts
-/// as done), makes it a breeder and puts it down
+/// Making a villager a breeder: it picks the villager up, strokes it with a look of compassion, makes it a breeder and
+/// puts it down
 [[nodiscard]] std::vector<Step> MakeBreeder(uint32_t villager);
 
 /// Taking a villager home to sleep: unless it holds a villager, it picks the villager up. It goes near the villager's
@@ -86,8 +85,7 @@ constexpr float k_NearHome = 2.0f;
 [[nodiscard]] std::vector<Step> BringVillagerToSite(std::optional<uint32_t> pickUp, uint32_t site);
 
 /// Raising or lowering a totem: it goes near the totem, to twelve metres from it, turns to face it a tenth of a second,
-/// plays the summoning clip with a playful look, then moves the totem up or down turn by turn (where the action counts
-/// as done)
+/// plays the summoning clip with a playful look, then moves the totem up or down turn by turn
 [[nodiscard]] std::vector<Step> MoveTotem(uint32_t totem, bool raise);
 constexpr float k_NearTotem = 12.0f;
 /// The player who watches a creature, for the rule of the totem that it may move:
@@ -115,8 +113,8 @@ constexpr float k_FrightenFaceSeconds = 2.0f;
 
 /// Playing with a villager: it goes near the villager, to two times its height from it, and turns to face it a tenth of
 /// a second. Two times in three it plays the playful clip. It pulls a face picked from the first ten, points at the
-/// villager for five seconds with a smile (where the action counts as done), and pulls another face. The head looks at
-/// the villager from the turn to the end.
+/// villager for five seconds with a smile, and pulls another face. The head looks at the villager from the turn to the
+/// end.
 [[nodiscard]] std::vector<Step> PlayWithVillager(uint32_t villager, float height, const Random& random);
 constexpr float k_PlayHeights = 2.0f;
 constexpr float k_PlayPointSeconds = 5.0f;

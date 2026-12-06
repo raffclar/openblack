@@ -51,7 +51,7 @@ constexpr float k_BeachClearRadii = 4.0f;
 [[nodiscard]] std::vector<Step> GoToHillAndLook(glm::vec2 hill, float height);
 /// Going to a hill. The creature does not sit down there.
 [[nodiscard]] std::vector<Step> GoToHillAndSit(glm::vec2 hill, float height);
-/// Going to a hill, then walking along its ridge. The action is complete when the creature is at the hill.
+/// Going to a hill, then walking along its ridge
 [[nodiscard]] std::vector<Step> GoToHillAndWalkAlongRidge(glm::vec2 hill, float height);
 /// Going to a coast or a town that the creature explores
 [[nodiscard]] std::vector<Step> Explore(glm::vec2 place, float height);

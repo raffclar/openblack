@@ -1861,8 +1861,8 @@ TEST(CreaturePlanActions, GivingFishToAStorePitFishesTurnsToThePitAndThrowsItIn)
 	EXPECT_EQ(agenda->at(2).face, creature_face::Cue::Compassion);
 	EXPECT_EQ(agenda->at(3).movement.kind, creature_mind::Movement::Kind::TurnToFaceObject);
 	EXPECT_FLOAT_EQ(agenda->at(3).seconds, 0.1f);
-	// Counted as done as it turns, before it throws
-	EXPECT_EQ(agenda->at(3).effect, creature_mind::Effect::Completed);
+	// The steps before the throw count the action as done, not the turn
+	EXPECT_EQ(agenda->at(3).effect, creature_mind::Effect::None);
 	EXPECT_EQ(agenda->at(4).order.kind, creature_mind::ObjectOrder::Kind::ThrowInStore);
 	EXPECT_EQ(agenda->at(4).order.object, std::optional<uint32_t>(k_Pit));
 	// With food already in its hand it goes straight to the pit
