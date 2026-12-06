@@ -720,6 +720,35 @@ constexpr int k_RiseReach = 5;
 /// the water.
 [[nodiscard]] Grid<uint8_t> RisingCoast(const Grid<uint8_t>& water);
 
+/// The lowest altitude that is 6 m or higher (6.03 m)
+constexpr float k_CoastHighFrom = 9.0f;
+
+/// The beach weight from which a corner of the coast is in the beach class
+constexpr float k_BeachClassFrom = 0.5f;
+
+/// A mask with 1 for each corner within k_RiseReach corners of a corner of the beach coast. The beach coast is the
+/// coast that can rise (rising) with a beach weight of k_BeachClassFrom or more. On the lands of the story, no land
+/// within 50 m of the beach coast is 6 m or higher, by the definition of the beach class. Thus the shore keeps this
+/// ground under k_CoastHighFrom.
+[[nodiscard]] Grid<uint8_t> BeachGround(const Grid<uint8_t>& rising, const Grid<float>& beach);
+
+/// Makes sure that each corner of the coast that can rise and that is not a beach has land of 6 m or higher within
+/// 50 m. The spread of the strip edge (k_StripEdges) comes from the story coast outside the beach class. On the lands
+/// of the story, each corner of that coast has land of 6 m or higher within 50 m, by the definition of the class.
+/// Where the strip covers all the land within k_RiseReach corners of such a coast corner, the strip ends before one
+/// land corner, and the bank rises there. That corner is the highest ground out of the step rings that has a beach
+/// weight of 0 and that is not beach ground (BeachGround). Of two corners with the same height, the corner farther
+/// from the water rises.
+///
+/// heights holds the ground before the shore caps it. sea and rings are the masks of the water and of the step rings.
+/// rising is the mask of the coast that can rise, and reach is the exact distance of each corner to the water. beach is
+/// the beach weight of each corner, and beachGround is the mask of BeachGround. edges holds the strip edge of each
+/// corner. The edge of the corner that rises
+/// changes to one corner less than its reach. The coast corners go in the order of their index.
+void RaiseBankCoast(const Grid<float>& heights, const Grid<uint8_t>& sea, const Grid<uint8_t>& rings,
+                    const Grid<uint8_t>& rising, const Grid<float>& reach, const Grid<float>& beach,
+                    const Grid<uint8_t>& beachGround, Grid<float>& edges);
+
 /// A mask with 1 for each corner of thin land. The wide land is each corner out of the first k_StepRings rings round
 /// the water, and the step rings round these corners. The other land is only shore steps. A piece of this other land
 /// that joins no two pieces of wide land is thin land. water has 1 for each corner of the water.

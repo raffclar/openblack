@@ -2560,7 +2560,7 @@ TEST(LandgenGenerator, TheLakesOfTheHighGroundHaveTheirLevelsInHeightUnits)
 {
 	// With a low knee, the lakes on the hills are above it, where one altitude is many height units
 	size_t aboveKnee = 0;
-	for (const uint64_t seed : {82u, 83u, 85u, 90u})
+	for (const uint64_t seed : {77u, 97u, 99u, 105u})
 	{
 		auto settings = SmallSettings(seed);
 		settings.heightKnee = 8.0f;

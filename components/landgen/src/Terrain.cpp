@@ -2578,6 +2578,22 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 		return share;
 	};
 
+	// The place of each land corner in the spread of the strip, its strip edge and its beach weight
+	Grid<float> shares(side, 0.0f);
+	Grid<float> edges(side, 0.0f);
+	Grid<float> beachWeights(side, 0.0f);
+	for (size_t index = 0; index < heights.values.size(); ++index)
+	{
+		if (sea.values[index] == 0)
+		{
+			shares.values[index] = shareOf(index);
+			edges.values[index] = StripEdgeAt(settings.stripEdges, shares.values[index]);
+			beachWeights.values[index] = beaches.Weight(sectorWaves.values[index]);
+		}
+	}
+	const auto beachGround = BeachGround(rising, beachWeights);
+	RaiseBankCoast(heights, sea, rings, rising, nearest.reach, beachWeights, beachGround, edges);
+
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -2592,13 +2608,13 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 			const float u = static_cast<float>(x) / last;
 			const float v = static_cast<float>(z) / last;
 			const float sector = sectorWaves.values[index];
-			const float beach = beaches.Weight(sector);
+			const float beach = beachWeights.values[index];
 			const float cliff = 1.0f - noise::SmoothStep(settings.cliffFull, settings.cliffStart, sector);
 			const float bank = noiseOf(&ShoreNoise::banks, ShoreNoise::k_Bank, index, [&] { return at.Bank(u, v); });
 			const float beachWidth =
 			    noiseOf(&ShoreNoise::beachWidths, ShoreNoise::k_BeachWidth, index, [&] { return at.BeachWidth(u, v); });
-			const float share = shareOf(index);
-			const float edge = StripEdgeAt(settings.stripEdges, share);
+			const float share = shares.values[index];
+			const float edge = edges.values[index];
 			const float width = ShoreMix(edge, std::max(beachWidth, edge), beach);
 			widths.values[index] = width;
 			// The flat ground of a beach ends at its place in the spread of the story beaches, and the sand of the beach
@@ -2629,6 +2645,11 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 				if (beach > 0.0f && exact <= k_BeachLowReach)
 				{
 					highest = ShoreMix(highest, std::min(highest, k_BeachLowTop), beach);
+				}
+				// No land within 50 m of a corner of the beach coast is 6 m or higher
+				if (beachGround.values[index] != 0)
+				{
+					highest = std::min(highest, k_BeachLowTop);
 				}
 				if (dunes != nullptr && beach > 0.0f && exact > flatEnd && away <= width)
 				{
@@ -2823,6 +2844,89 @@ Grid<uint8_t> terrain::RisingCoast(const Grid<uint8_t>& water)
 		}
 	}
 	return rising;
+}
+
+Grid<uint8_t> terrain::BeachGround(const Grid<uint8_t>& rising, const Grid<float>& beach)
+{
+	const int side = rising.side;
+	constexpr int k_Reach = k_RiseReach * k_RiseReach;
+	Grid<uint8_t> ground(side, 0);
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			const auto here = rising.Index(x, z);
+			if (rising.values[here] == 0 || beach.values[here] < k_BeachClassFrom)
+			{
+				continue;
+			}
+			for (int dx = -k_RiseReach; dx <= k_RiseReach; ++dx)
+			{
+				for (int dz = -k_RiseReach; dz <= k_RiseReach; ++dz)
+				{
+					if ((dx * dx) + (dz * dz) <= k_Reach && rising.Contains(x + dx, z + dz))
+					{
+						ground.At(x + dx, z + dz) = 1;
+					}
+				}
+			}
+		}
+	}
+	return ground;
+}
+
+void terrain::RaiseBankCoast(const Grid<float>& heights, const Grid<uint8_t>& sea, const Grid<uint8_t>& rings,
+                             const Grid<uint8_t>& rising, const Grid<float>& reach, const Grid<float>& beach,
+                             const Grid<uint8_t>& beachGround, Grid<float>& edges)
+{
+	const int side = heights.side;
+	constexpr int k_Reach = k_RiseReach * k_RiseReach;
+	// A land corner of a bank or cliff out of the step rings, with ground that can be 6 m or higher. The ground with a
+	// beach weight above 0 has flat ground behind the strip, so it can stay low.
+	const auto canRise = [&](size_t index) {
+		return sea.values[index] == 0 && rings.values[index] == 0 && beach.values[index] == 0.0f &&
+		       beachGround.values[index] == 0 && heights.values[index] >= k_CoastHighFrom;
+	};
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			const auto here = heights.Index(x, z);
+			if (rising.values[here] == 0 || beach.values[here] >= k_BeachClassFrom)
+			{
+				continue;
+			}
+			bool high = false;
+			std::optional<size_t> best;
+			for (int dx = -k_RiseReach; dx <= k_RiseReach && !high; ++dx)
+			{
+				for (int dz = -k_RiseReach; dz <= k_RiseReach && !high; ++dz)
+				{
+					const int nx = x + dx;
+					const int nz = z + dz;
+					if ((dx * dx) + (dz * dz) > k_Reach || !heights.Contains(nx, nz))
+					{
+						continue;
+					}
+					const auto there = heights.Index(nx, nz);
+					if (!canRise(there))
+					{
+						continue;
+					}
+					high = reach.values[there] > edges.values[there];
+					if (!best || heights.values[there] > heights.values[*best] ||
+					    (heights.values[there] == heights.values[*best] && reach.values[there] > reach.values[*best]))
+					{
+						best = there;
+					}
+				}
+			}
+			if (!high && best)
+			{
+				edges.values[*best] = reach.values[*best] - 1.0f;
+			}
+		}
+	}
 }
 
 namespace
