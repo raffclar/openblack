@@ -1626,6 +1626,20 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "temple.cinema_bars_slide",
+	    .name = "The cinema bars slide in the temple, where the world stops",
+	    .facet = Facet::Story,
+	    .description = "The player is put in the temple's main room. Then a script puts the cinema bars in, and four "
+	                   "seconds later it takes them out again.",
+	    .expected = "The world stops in the temple, but the bars slide in and out by the real time, each slide over the "
+	                "time from the game's info.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = 3},
+	                 {.kind = Kind::WideScreen, .delaySeconds = 3.0f, .value = 1},
+	                 {.kind = Kind::WideScreen, .delaySeconds = 4.0f, .value = 0}},
+	});
+
+	all.push_back({
 	    .id = "temple.tap_entry",
 	    .name = "The hand's tap on the temple's entrance stops the world in its turn",
 	    .facet = Facet::Story,

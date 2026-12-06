@@ -47,7 +47,6 @@
 #include "Audio/AudioManagerInterface.h"
 #include "CHLApi.h"
 #include "Camera/Camera.h"
-#include "Camera/CreatureCameraModel.h"
 #include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/FightCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
@@ -429,13 +428,13 @@ ecs::systems::GestureSystemInterface::Frame GestureFrameOf(const Camera& camera,
 	// The places of the pointer that came since the last pass of the interface
 	const auto places = Locator::gameActionSystem::value().TakeInterfacePlaces();
 	frame.places.assign(places.begin(), places.end());
-	// The fight view that shows a fight in its arena, and the camera of Creature Mode, let the hand draw on while they
-	// move
+	// The fight view that shows a fight in its arena, the camera of Creature Mode and the camera of a dance let the hand
+	// draw on while they move
 	const auto& model = camera.GetModel();
 	const bool fights = Locator::creatureFightSystem::has_value();
 	frame.cameraLetsHandDraw = (dynamic_cast<const FightCameraModel*>(&model) != nullptr && fights &&
 	                            Locator::creatureFightSystem::value().IsCameraOnFightInArena()) ||
-	                           dynamic_cast<const CreatureCameraModel*>(&model) != nullptr;
+	                           model.LetsHandDrawWhileMoving();
 	frame.moveHeldInFight = fights && Locator::creatureFightSystem::value().DirectsFight() &&
 	                        Locator::gameActionSystem::value().Get(input::BindableActionMap::MOVE);
 	// The land or the sea under a point of the screen, as the interface takes it to be under the cursor
