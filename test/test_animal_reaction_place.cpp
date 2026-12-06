@@ -13,6 +13,7 @@
 
 #include <entt/entity/entity.hpp>
 #include <glm/mat3x3.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <gtest/gtest.h>
 #include <spdlog/sinks/null_sink.h>
@@ -140,4 +141,17 @@ TEST_F(AnimalReactionPlace, ABroughtDownVillagerKeepsTheGoalOfItsWalk)
 	EXPECT_FLOAT_EQ(registry.Get<const Villager>(villager).life, 0.05f);
 	// The walk waits while the villager is down, and keeps the place that it went to
 	EXPECT_EQ(registry.Get<const WallHug>(villager).goalPlace, goal);
+}
+
+TEST_F(AnimalReactionPlace, ARememberedPlaceOfZeroIsNoPlace)
+{
+	ecs::components::HuntState hunt;
+	EXPECT_FALSE(hunt.HasRememberedPlace());
+	hunt.remembered = glm::ivec2(0, 0);
+	EXPECT_FALSE(hunt.HasRememberedPlace());
+	// A place with one map unit away from the corner is a place
+	hunt.remembered = glm::ivec2(0, 1);
+	EXPECT_TRUE(hunt.HasRememberedPlace());
+	hunt.remembered = glm::ivec2(1, 0);
+	EXPECT_TRUE(hunt.HasRememberedPlace());
 }

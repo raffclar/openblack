@@ -1491,7 +1491,7 @@ bool AnimalSystem::ReactToFoodNeeds(entt::entity entity, Animal& animal)
 	}
 	hunt.prey = FindPrey(entity, animal);
 	KeepTarget(entity, animal);
-	if (hunt.prey == entt::null && hunt.remembered.has_value())
+	if (hunt.prey == entt::null && hunt.HasRememberedPlace())
 	{
 		// None now: it goes at its hunting speed to where it last found some
 		SetHunterSpeed(entity, animal, animals::hunters::k_HuntSpeed);
@@ -2011,8 +2011,7 @@ entt::entity AnimalSystem::FindPrey(entt::entity wolf, const Animal& animal)
 		    // take instead. It measures from the map position of the prey, and it remembers that place.
 		    const auto preyPlace = ecs::thing_map_place::Of(registry, entity);
 		    const glm::ivec2 place {preyPlace.x, preyPlace.z};
-		    if (hunt.remembered.has_value() &&
-		        !flock_rules::CloserThanRemembered(animal.move.position, place, *hunt.remembered))
+		    if (hunt.HasRememberedPlace() && !flock_rules::CloserThanRemembered(animal.move.position, place, *hunt.remembered))
 		    {
 			    return false;
 		    }
