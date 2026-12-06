@@ -19,6 +19,7 @@
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
+#include "Common/X87Angle.h"
 #include "Hand/HandGrabRules.h"
 #include "Magic/HandHoldPose.h"
 
@@ -515,6 +516,28 @@ TEST(HandGrab, PeopleFencesAndUprightTreesLeaveThePhysicsOnLanding)
 	EXPECT_EQ(OutcomeOfLanding({.tree = true, .burning = true, .onLand = true}), LandedOutcome::Settles);
 	EXPECT_EQ(OutcomeOfLanding({.tree = true}), LandedOutcome::Settles);
 	EXPECT_EQ(OutcomeOfLanding({}), LandedOutcome::Settles);
+}
+
+TEST(HandGrab, ThePutDownTiltComesFromTheScaledTurnAsTheGameTakesIt)
+{
+	constexpr glm::vec3 k_Scale(2.5f);
+	// The angles come off the rows of the turn with the scale in them, with the game's own steps
+	const auto turn = x87::GameTurnMatrix(0.19f, 1.0f, -0.05f);
+	const auto tilt = HeldTilt(turn, k_Scale);
+	const auto game = x87::GameAnglesYxz(turn[0] * k_Scale.x, turn[2] * k_Scale.z);
+	EXPECT_EQ(std::bit_cast<uint32_t>(tilt.x), std::bit_cast<uint32_t>(game.x));
+	EXPECT_EQ(std::bit_cast<uint32_t>(tilt.y), std::bit_cast<uint32_t>(game.z));
+	EXPECT_NEAR(tilt.x, 0.19f, 1e-5f);
+	EXPECT_NEAR(tilt.y, -0.05f, 1e-5f);
+	EXPECT_EQ(OutcomeOfLanding({.tree = true, .onLand = true, .tiltX = tilt.x, .tiltZ = tilt.y}), LandedOutcome::LeavesPhysics);
+	// Past 0.2 about x or z, the tree falls
+	const auto overX = HeldTilt(x87::GameTurnMatrix(0.21f, 1.0f, 0.0f), k_Scale);
+	EXPECT_EQ(OutcomeOfLanding({.tree = true, .onLand = true, .tiltX = overX.x, .tiltZ = overX.y}), LandedOutcome::Falls);
+	const auto overZ = HeldTilt(x87::GameTurnMatrix(0.0f, -2.0f, -0.21f), k_Scale);
+	EXPECT_EQ(OutcomeOfLanding({.tree = true, .onLand = true, .tiltX = overZ.x, .tiltZ = overZ.y}), LandedOutcome::Falls);
+	// A tilt that is not a number counts as upright
+	EXPECT_EQ(OutcomeOfLanding({.tree = true, .onLand = true, .tiltX = std::numeric_limits<float>::quiet_NaN()}),
+	          LandedOutcome::LeavesPhysics);
 }
 
 TEST(HandGrab, AScoopRampsUpOverItsTimeAsASquare)

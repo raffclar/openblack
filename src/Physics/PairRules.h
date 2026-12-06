@@ -11,7 +11,6 @@
 
 #include <cstdint>
 
-#include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
 
 namespace openblack::physics
@@ -57,9 +56,11 @@ struct PairMember
 	{
 		return false;
 	}
+	// The game adds the squares from z to x, and the second body's radius first
 	const auto offset = a.centre - b.centre;
-	const float reach = a.radius + b.radius;
-	return glm::dot(offset, offset) < reach * reach;
+	const float distanceSquared = ((offset.z * offset.z) + (offset.y * offset.y)) + (offset.x * offset.x);
+	const float reach = b.radius + a.radius;
+	return reach * reach > distanceSquared;
 }
 
 } // namespace openblack::physics

@@ -133,6 +133,16 @@ creature_sway::BodyFacts SwayFactsOf(const ecs::Registry& registry, entt::entity
 	                          !animation.body.timedByPlayer;
 	const auto* walk = registry.TryGet<const CreatureLocomotion>(creature);
 	facts.turnsOnTheSpot = walk != nullptr && walk->motion == CreatureLocomotion::Motion::Turning;
+	// The turn to get a thing in reach, the turn to a point and the turn of a catch belong to the action on the thing
+	if (const auto* action = registry.TryGet<const CreatureObjectAction>(creature);
+	    action != nullptr && (action->status == creature_object_actions::Status::Running ||
+	                          action->status == creature_object_actions::Status::Contact))
+	{
+		using creature_object_actions::Kind;
+		const bool reachTurn = (action->kind == Kind::PickUp || action->kind == Kind::Destroy) && action->turnedToReach;
+		const bool pointTurn = action->kind == Kind::Point && action->pointTurned;
+		facts.turnIsPartOfAction = reachTurn || pointTurn || action->kind == Kind::Catch;
+	}
 	return facts;
 }
 

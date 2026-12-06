@@ -56,6 +56,9 @@ void SetupReactToFlyingObject(entt::entity villager, entt::entity object);
 /// The same among given entities: the player of the hand that let it go last. When the hands of more players let it go
 /// last, the first player in the order of the players is the dropper.
 [[nodiscard]] std::optional<PlayerNames> DropperOf(const Registry& registry, entt::entity object);
+/// The player that the death of a villager killed in the air goes to when it comes down on a water cell: the player
+/// of its throw. One let go with no body dies for the neutral player.
+[[nodiscard]] std::optional<PlayerNames> WaterDeathKillerOf(bool hadBody, std::optional<PlayerNames> thrower);
 /// The player that the drowning of a villager goes to: only the player whose throw put it on a water cell, kept at its
 /// landing. The hand that dropped it does not count, so a villager that sank after it floated drowns to no player.
 [[nodiscard]] std::optional<PlayerNames> DrowningKillerOf(const Registry& registry, entt::entity villager);

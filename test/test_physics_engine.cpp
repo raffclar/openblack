@@ -8,8 +8,10 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 
 #include <algorithm>
+#include <bit>
 #include <limits>
 #include <numbers>
 #include <sstream>
@@ -609,6 +611,18 @@ TEST(PhysicsPairs, WhoTestsAgainstWhom)
 	const PairMember load {.radius = 1.0f, .noObjectCollision = true, .object = 7};
 	EXPECT_FALSE(TestsPoints(load, stone));
 	EXPECT_TRUE(TestsPoints(PairMember {.radius = 1.0f, .object = 8}, load));
+}
+
+TEST(PhysicsPairs, TheReachTestAddsTheSquaresFromZToXAsTheGameDoes)
+{
+	const auto value = [](uint32_t bits) { return std::bit_cast<float>(bits); };
+	// The squares added from x to z come out one step lower than from z to x, so only the game's order puts these two
+	// bodies out of reach
+	const PairMember first {
+	    .centre = {value(1084365853u), value(3237916604u), value(1049908760u)}, .radius = value(1086430416u), .object = 1};
+	const PairMember second {
+	    .centre = {value(3230799704u), value(3233732007u), value(1079626283u)}, .radius = value(1082689030u), .object = 2};
+	EXPECT_FALSE(TestsPoints(first, second));
 }
 
 TEST(PhysicsConstantsFile, KeepsThePartOfARowReadBeforeABadNumber)

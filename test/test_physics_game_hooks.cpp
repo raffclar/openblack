@@ -952,6 +952,40 @@ TEST(PhysicsGameHooks, ADrowningGoesOnlyToThePlayerWhoseThrowPutTheVillagerOnAWa
 	EXPECT_EQ(villager_physics::DrowningKillerOf(registry, villager), PlayerNames::PLAYER_THREE);
 }
 
+TEST(PhysicsGameHooks, AThrowsCreditPassesOnOnlyFromABodyThatIsInThePhysicsNow)
+{
+	FakeDynamics dynamics;
+	auto& stone = dynamics.AddRock(static_cast<entt::entity>(1), glm::vec3(0.0f), PlayerNames::PLAYER_TWO);
+	auto& pot = dynamics.AddRock(static_cast<entt::entity>(2), glm::vec3(0.0f), std::nullopt);
+	auto& tree = dynamics.AddRock(static_cast<entt::entity>(3), glm::vec3(0.0f), std::nullopt);
+	// The pot was hit by the stone: the stone hit it and its credit passes on
+	TakeHitter(pot, stone.body.get(), dynamics.entries);
+	EXPECT_EQ(pot.hitBy, &stone);
+	EXPECT_EQ(pot.player, PlayerNames::PLAYER_TWO);
+	// A body that has its own player keeps it
+	TakeHitter(stone, pot.body.get(), dynamics.entries);
+	EXPECT_EQ(stone.player, PlayerNames::PLAYER_TWO);
+	// The tree was hit by the stone before. The body it hit last is gone: the stone stays as the hitter, with no credit
+	tree.hitBy = &stone;
+	FakeDynamics elsewhere;
+	const auto& gone = elsewhere.AddRock(static_cast<entt::entity>(4), glm::vec3(0.0f), PlayerNames::PLAYER_THREE);
+	TakeHitter(tree, gone.body.get(), dynamics.entries);
+	EXPECT_EQ(tree.hitBy, &stone);
+	EXPECT_FALSE(tree.player.has_value());
+	// Hit by nothing, it was hit by nobody
+	TakeHitter(tree, nullptr, dynamics.entries);
+	EXPECT_EQ(tree.hitBy, nullptr);
+}
+
+TEST(PhysicsGameHooks, AVillagerKilledInTheAirThatComesDownInWaterWithNoBodyDiesForTheNeutralPlayer)
+{
+	// With a body, the death goes to the player of the throw, or to no player
+	EXPECT_EQ(villager_physics::WaterDeathKillerOf(true, PlayerNames::PLAYER_TWO), PlayerNames::PLAYER_TWO);
+	EXPECT_FALSE(villager_physics::WaterDeathKillerOf(true, std::nullopt).has_value());
+	// With no body, it goes to the neutral player
+	EXPECT_EQ(villager_physics::WaterDeathKillerOf(false, std::nullopt), PlayerNames::NEUTRAL);
+}
+
 TEST(PhysicsGameHooks, ThePlayersCreatureLearnsFromWhatTheHandThrewOnlyWhenItIsAliveOrARock)
 {
 	Fixture f;
