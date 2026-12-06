@@ -566,6 +566,11 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 				const glm::vec4 u_glow {glow != glm::vec3(0.0f) ? glow : desc.lightAdd, desc.environmentOnlyAlpha};
 				setUniform(MeshUniform::Glow, &u_glow);
 			}
+			if (has(MeshUniform::ReflectionCover))
+			{
+				const glm::vec4 u_reflectionCover {desc.reflectionCoverAlpha, 0.0f, 0.0f, 0.0f};
+				setUniform(MeshUniform::ReflectionCover, &u_reflectionCover);
+			}
 			if (has(MeshUniform::Darkening))
 			{
 				// w: 1 for a control, whose colour the white of its control takes down a step

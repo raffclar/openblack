@@ -137,6 +137,7 @@
 #include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
 #include "Scenery/ObjectDrawList.h"
+#include "Temple/TempleFloorReflection.h"
 #include "Visual/DetailLevel.h"
 #include "Visual/LandDetail.h"
 #include "entt/locator/locator.hpp"
@@ -2188,6 +2189,7 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		sd.lightmapProgram = sd.morphWithTerrain       ? nullptr
 		                     : placers.showsReflection ? objectShaderReflectiveLightmapInstanced
 		                                               : objectShaderLightmapInstanced;
+		sd.reflectionCoverAlpha = static_cast<float>(placers.reflectionCoverAlpha) / 255.0f;
 		if (placers.showsReflection)
 		{
 			objectShaderReflectiveLightmapInstanced->SetTextureSampler(
@@ -3089,15 +3091,16 @@ void Renderer::CollectSprites(DrawnFrame& frame, const DrawSceneDesc& drawDesc) 
 			{
 				return;
 			}
-			// The temple draws the glows of the rooms it draws whole, and the main room reflects its own glows alone in its
-			// floor
+			// The temple draws the glows of the rooms it draws whole. A room that reflects draws its own glows again,
+			// mirrored, in its floor.
 			bool inMainView = true;
 			bool inReflection = true;
 			if (const auto* templePart = templeParts.TryGet(entity); templePart != nullptr)
 			{
-				inMainView =
-				    Locator::temple::value().IsRoomDrawn(templePart->room) && detail_level::TempleGlowsShown(detail, false);
-				inReflection = templePart->room == TempleRoom::Main && detail_level::TempleGlowsShown(detail, true);
+				const bool roomDrawn = Locator::temple::value().IsRoomDrawn(templePart->room);
+				inMainView = roomDrawn && detail_level::TempleGlowsShown(detail, false);
+				inReflection = roomDrawn && openblack::temple::floor_reflection::Reflects(templePart->room) &&
+				               detail_level::TempleGlowsShown(detail, true);
 				if (!inMainView && !inReflection)
 				{
 					return;
