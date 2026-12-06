@@ -497,3 +497,29 @@ TEST(OwnHandReport, ANewHandStartsWithNoReport)
 	ASSERT_TRUE(full.report.has_value());
 	EXPECT_EQ(*full.report, Resting());
 }
+
+// A testbed load gives its hand the id of the last load's hand. The reporter that starts again then sends as the
+// reporter of a new program does: the full report at once, with no wait from the last load.
+TEST(OwnHandReport, AReporterThatStartsAgainSendsAsANewOne)
+{
+	constexpr auto k_Hand = static_cast<entt::entity>(4);
+	OwnReporter reporter;
+	auto start = reporter.Start(1, k_Hand, Resting().handPoint);
+	ASSERT_TRUE(start.has_value());
+	std::ignore = reporter.Finish(RestingInputs(*start));
+	EXPECT_NE(reporter.TurnsToWait(), 0);
+
+	reporter = OwnReporter {};
+	OwnReporter fresh;
+	const auto again = reporter.Start(1, k_Hand, Resting().handPoint);
+	const auto first = fresh.Start(1, k_Hand, Resting().handPoint);
+	ASSERT_TRUE(again.has_value());
+	ASSERT_TRUE(first.has_value());
+	EXPECT_EQ(again->newHand, first->newHand);
+	const auto sent = reporter.Finish(RestingInputs(*again));
+	const auto expected = fresh.Finish(RestingInputs(*first));
+	ASSERT_TRUE(sent.report.has_value());
+	ASSERT_TRUE(expected.report.has_value());
+	EXPECT_EQ(*sent.report, *expected.report);
+	EXPECT_EQ(reporter.TurnsToWait(), fresh.TurnsToWait());
+}

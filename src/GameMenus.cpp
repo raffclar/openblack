@@ -275,11 +275,13 @@ const gui::TextDatabase* Game::MakeInterface()
 		}
 		if (Locator::gatheringBoxSystem::has_value())
 		{
-			auto* controls = &Locator::gameInterface::value().GetChatControls();
+			auto* gameInterface = &Locator::gameInterface::value();
+			auto* controls = &gameInterface->GetChatControls();
 			Locator::gatheringBoxSystem::value().SetBox({
 			    .people = [controls]() { return &controls->GetPeople(); },
 			    .peopleChanged = [controls]() { controls->PeopleChanged(); },
 			    .open = [controls]() { controls->Open(); },
+			    .talk = [gameInterface]() { gameInterface->Talk(); },
 			    .setFriendsOn = [controls](bool on) { controls->SetFriendsOn(on); },
 			    .takeChangedFriends = [controls]() { return controls->TakeChangedFriends(); },
 			    .setFriends =
@@ -292,6 +294,12 @@ const gui::TextDatabase* Game::MakeInterface()
 
 void Game::ShowSavingBox(bool loading, bool darken)
 {
+	// The game resets the input after a save: the typed characters that wait go. No character goes to a box while the
+	// game saves, so the queue can become empty as the save starts.
+	if (!loading && Locator::gameInterface::has_value())
+	{
+		Locator::gameInterface::value().ClearTypedQueue();
+	}
 	// A run that draws no frame shows no box
 	if (!Locator::gameInterface::has_value() || !Locator::windowing::has_value() ||
 	    !sim_run::DrawsFrame(Locator::simulation::value().GetSettings(), _frameCount))

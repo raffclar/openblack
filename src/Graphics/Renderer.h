@@ -981,6 +981,7 @@ private:
 	/// The turns of the draws of the land's draw in the pass that draws now
 	mutable listed_draw_order::Turns _listedTurns;
 	mutable uint32_t _templeColumnsTurn {0};
+	mutable uint32_t _waterRingsTurn {0};
 	mutable uint32_t _ghostsTurn {0};
 	mutable uint32_t _afterListTurn {0};
 	/// The turn of each command of the particles of the listed objects in the pass that draws now

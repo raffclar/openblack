@@ -83,7 +83,10 @@ private:
 	std::array<double, static_cast<size_t>(openblack::Profiler::Stage::_count)> _stageMax {};
 	std::map<std::string, double> _viewTotals;
 	double _submitTotal {0.0};
+	/// The sum of the waits that the renderer reported. Each is the wait of the frame before the one that read it.
 	double _waitRenderTotal {0.0};
+	/// The line of the last slow frame, which waits for the wait of its frame
+	frame_stats::SpikeHold _spikeHold;
 	uint64_t _drawCallTotal {0};
 	/// The draws that the renderer counted itself, to set beside the draws that bgfx reports
 	uint64_t _drawEncodedTotal {0};

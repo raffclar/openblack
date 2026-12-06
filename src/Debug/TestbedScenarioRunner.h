@@ -142,6 +142,9 @@ public:
 
 private:
 	void SetUpEnvironment(const Environment& environment);
+	/// Lays the scenario's weather over the whole island as a forced storm. It comes after the storms of the scenario's
+	/// land, so it is the newest and every storm made before it keeps its own effect where it reaches, as in the game.
+	void ForceEnvironmentWeather(const Environment& environment);
 	/// The machine's clock gives the scenario's date, or the date it gave before a scenario set one
 	void SetUpDate(const std::optional<RealDate>& date);
 	void PlaceHighlights(const Scenario& scenario, glm::vec2 middle);

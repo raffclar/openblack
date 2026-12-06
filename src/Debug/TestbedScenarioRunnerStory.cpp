@@ -671,6 +671,17 @@ bool Runner::GiveStoryCommand(const Command& command)
 		                seconds));
 		return true;
 	}
+	if (command.kind == Kind::ScriptScreenText)
+	{
+		if (Locator::cinematicDirectorSystem::has_value())
+		{
+			const std::u16string words(command.action.begin(), command.action.end());
+			Locator::cinematicDirectorSystem::value().WriteText(
+			    words, command.point, glm::vec2(command.velocity.x, command.velocity.y), command.amount, 0.0f);
+		}
+		Log(fmt::format("{:.1f}s: a script writes \"{}\" across the screen", _seconds, command.action));
+		return true;
+	}
 	// With a value of 1, the scenario's object catches fire, with or without a creature. With a value of 2, it catches
 	// at the most heat of its fire, so that it burns for a time.
 	if (command.kind == Kind::SetAlight && (command.value == 1 || command.value == 2))

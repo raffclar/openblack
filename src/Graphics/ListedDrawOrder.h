@@ -69,6 +69,24 @@ constexpr uint32_t k_NotListed = particles::draw::k_NotListed;
 	return ofCreature ? EndOfObject() : AfterEffect(0, 0);
 }
 
+/// The draws that the land makes before the objects of its draw list, in the game's order. The land draws the columns
+/// over the temples, then the rings on the water at once, then it adds the ghosts of the things that went to its sort.
+enum class BeforeList : uint8_t
+{
+	TempleColumns,
+	WaterRings,
+	Ghosts,
+};
+
+/// The count of the turns that the draws before the list take
+constexpr uint32_t k_TurnsBeforeList = static_cast<uint32_t>(BeforeList::Ghosts) + 1;
+
+/// The turn of a draw before the list, from the first turn of the pass. The draws of the list take the turns after them.
+[[nodiscard]] constexpr uint32_t TurnBeforeList(uint32_t firstTurn, BeforeList step)
+{
+	return firstTurn + static_cast<uint32_t>(step);
+}
+
 /// The key of a draw: the place of its object in the land's draw list, then the step of the draw in its object
 [[nodiscard]] constexpr uint64_t Key(uint32_t listPlace, uint32_t step)
 {

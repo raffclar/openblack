@@ -1617,8 +1617,8 @@ TEST(CreatureFight, TheCreatureThatStaysGivesUpOnlyWhenItsPlanUsesTheRemovedOppo
 	EXPECT_EQ(WhenOpponentRemoved(true, false), OpponentRemoved::GiveUp);
 	EXPECT_EQ(WhenOpponentRemoved(true, true), OpponentRemoved::GiveUp);
 	EXPECT_EQ(WhenOpponentRemoved(false, false), OpponentRemoved::Forget);
-	// Only a stop with the partner frees a mind that stands still
-	EXPECT_EQ(WhenOpponentRemoved(false, true), OpponentRemoved::ForgetStandingStill);
+	// No partner is left to free a mind that stands still, so the mind frees itself
+	EXPECT_EQ(WhenOpponentRemoved(false, true), OpponentRemoved::ForgetAndFreeMind);
 }
 
 TEST(CreatureFight, AStopAfterARemovalReachesTheRemovedOpponentOnlyThroughThePartnerInTheMind)

@@ -590,6 +590,34 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 	                 Fight(Kind::RemoveCreature, 0, 1, 17.8f)},
 	});
 
+	// The blue tiger chooses its own plans again well before this turn
+	constexpr uint32_t k_AfterRemovalTurns = 250;
+	all.push_back({
+	    .id = "combat.first_creature_removed_while_other_stands_still",
+	    .name = "The first creature goes while the mind of the other creature stands still",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight: the player's red tiger asks the blue tiger to fight. The red tiger makes the "
+	                   "mind of the blue tiger stand still, and gives the order to obey on the next turn. On the turn "
+	                   "between these two steps, the game removes the red tiger, as a script that deletes it does.",
+	    .expected = "The red tiger goes at once. On its next turn the blue tiger forgets the fight. Its mind does not "
+	                "stand still, and it chooses its own plans again (deviation 319).",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f),
+	                 // Two turns after the start, the mind of the blue tiger stands still. The order to obey comes on
+	                 // the next turn.
+	                 Fight(Kind::RemoveCreature, 0, 1, 0.2f)},
+	    .checks = {{.label = "the red tiger is gone",
+	                .quantity = checks::Quantity::CreaturesAlive,
+	                .afterTurns = k_AfterRemovalTurns,
+	                .atMost = 1.0},
+	               {.label = "the mind of the blue tiger does not stand still",
+	                .quantity = checks::Quantity::CreatureMindStill,
+	                .index = 1,
+	                .afterTurns = k_AfterRemovalTurns,
+	                .atMost = 0.0}},
+	});
+
 	const auto enterTemple = [](float delaySeconds) {
 		return Command {
 		    .kind = Kind::EnterTemple, .delaySeconds = delaySeconds, .value = static_cast<size_t>(TempleRoom::Main)};

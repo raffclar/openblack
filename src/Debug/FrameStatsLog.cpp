@@ -13,6 +13,7 @@
 #include <chrono>
 #include <fstream>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -108,6 +109,14 @@ FrameStatsLog::FrameStatsLog(uint32_t interval, bool views, uint32_t pipelinesMa
 
 FrameStatsLog::~FrameStatsLog()
 {
+	// The last slow frame has no later frame, so its wait is not known
+	if (auto held = _spikeHold.Exchange(std::nullopt); held.has_value())
+	{
+		if (auto logger = spdlog::get("game"))
+		{
+			SPDLOG_LOGGER_INFO(logger, "{}", held->Complete(std::nullopt));
+		}
+	}
 	const auto run = _run.Peek();
 	if (auto logger = spdlog::get("game"); logger && run.count > 0)
 	{
@@ -184,20 +193,27 @@ void FrameStatsLog::Frame(FrameTime time, const openblack::Profiler& profiler, u
 	_lastResourceCount = made;
 	const auto newPipelines = pipelinesMade - std::exchange(_lastPipelinesMade, pipelinesMade);
 	_pipelinesSinceReport += newPipelines;
+	// The renderer reports the wait of a frame one frame late: this read is the wait of the frame before. So the line of
+	// a slow frame is held until the next frame, and shows its own wait then.
+	if (auto held = _spikeHold.Exchange(std::nullopt); held.has_value())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", held->Complete(static_cast<double>(stats->waitRender) * toMsCpu));
+	}
 	if (spike)
 	{
 		// A slow frame: which stages took its time, and what the renderer waited for. Only such a frame makes this text.
 		// A paced frame that only waits does not make it, so the text does not slow each frame of a paced run.
 		const auto onCpu =
 		    onCpuMilliseconds.has_value() ? fmt::format("{:.2f} ms", *onCpuMilliseconds) : std::string("unknown");
-		SPDLOG_LOGGER_INFO(
-		    spdlog::get("game"),
-		    "Frame spike: frame {} took {:.2f} ms, {} of it on the processor, {:.2f} ms of work; turn {}{}; "
-		    "render submit {:.2f} wait {:.2f}; {} draws; encoded {} ({}); {} new resources; {} new pipelines; stages (ms):{}",
-		    _frameNumber, milliseconds, onCpu, time.workMilliseconds, time.turn, turnFrame ? " played" : "",
-		    static_cast<double>(stats->cpuTimeEnd - stats->cpuTimeBegin) * toMsCpu,
-		    static_cast<double>(stats->waitRender) * toMsCpu, stats->numDraw, draws.Total(), draws.Format(), newResources,
-		    newPipelines, spikeStages);
+		std::ignore = _spikeHold.Exchange(frame_stats::SpikeText {
+		    .head =
+		        fmt::format("Frame spike: frame {} took {:.2f} ms, {} of it on the processor, {:.2f} ms of work; turn {}{}; "
+		                    "render submit {:.2f} wait ",
+		                    _frameNumber, milliseconds, onCpu, time.workMilliseconds, time.turn, turnFrame ? " played" : "",
+		                    static_cast<double>(stats->cpuTimeEnd - stats->cpuTimeBegin) * toMsCpu),
+		    .tail = fmt::format("; {} draws; encoded {} ({}); {} new resources; {} new pipelines; stages (ms):{}",
+		                        stats->numDraw, draws.Total(), draws.Format(), newResources, newPipelines, spikeStages),
+		});
 	}
 	if (_views)
 	{

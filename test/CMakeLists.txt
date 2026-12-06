@@ -492,6 +492,9 @@ openblack_setup_and_add_test(test_temple_camera camera/test_temple_camera.cpp)
 openblack_setup_and_add_test(
   test_camera_projection camera/test_camera_projection.cpp
 )
+openblack_setup_and_add_test(
+  test_camera_start_afresh camera/test_camera_start_afresh.cpp
+)
 openblack_setup_and_add_test(test_camera_lens camera/test_camera_lens.cpp)
 openblack_setup_and_add_test(test_script_camera camera/test_script_camera.cpp)
 target_link_libraries(test_script_camera PRIVATE edt)
@@ -715,6 +718,8 @@ openblack_setup_and_add_test(
 # Full-screen pictures kept to their own shape on any screen
 openblack_setup_and_add_test(test_screen_fit gui/test_screen_fit.cpp)
 openblack_setup_and_add_test(test_story_land_change test_story_land_change.cpp)
+# A land that a turn on another thread loads, loads on the main thread
+openblack_setup_and_add_test(test_land_load_thread test_land_load_thread.cpp)
 openblack_setup_and_add_test(test_dance_file test_dance_file.cpp)
 target_link_libraries(test_dance_file PRIVATE dance)
 target_link_libraries(test_story_land_change PRIVATE ScriptLibrary)
@@ -963,6 +968,7 @@ openblack_setup_and_add_test(test_hand_tricons hand/test_hand_tricons.cpp)
 openblack_setup_and_add_test(test_double_click input/test_double_click.cpp)
 openblack_setup_and_add_test(test_mouse_clicks input/test_mouse_clicks.cpp)
 openblack_setup_and_add_test(test_focus_loss input/test_focus_loss.cpp)
+openblack_setup_and_add_test(test_typed_queue input/test_typed_queue.cpp)
 openblack_setup_and_add_test(test_force_field camera/test_force_field.cpp)
 openblack_setup_and_add_test(test_intro_rules test_intro_rules.cpp)
 openblack_setup_and_add_test(test_boat_launch_rules test_boat_launch_rules.cpp)

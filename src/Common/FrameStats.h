@@ -12,8 +12,10 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace openblack::frame_stats
@@ -44,6 +46,32 @@ constexpr float k_SlowMilliseconds = 10.0f;
 {
 	return workMilliseconds >= k_SlowMilliseconds;
 }
+
+/// The text of the line for a slow frame, in two parts around the wait of the renderer. The renderer reports the wait of
+/// a frame one frame late: a read after a frame gives the wait of the frame before it. So the line is held back until the
+/// next frame, and its wait is filled in then.
+struct SpikeText
+{
+	std::string head;
+	std::string tail;
+
+	/// The whole line. A wait that is not known shows as "unknown".
+	[[nodiscard]] std::string Complete(std::optional<double> waitMilliseconds) const;
+};
+
+/// Holds the line of a slow frame until the wait of that frame is known
+class SpikeHold
+{
+public:
+	/// Takes the line that was held, if any, and holds the new one, if any
+	[[nodiscard]] std::optional<SpikeText> Exchange(std::optional<SpikeText> next)
+	{
+		return std::exchange(_held, std::move(next));
+	}
+
+private:
+	std::optional<SpikeText> _held;
+};
 
 /// One frame of a run: how long it took, its time on the processor, the game turn at its end, and its work time
 struct FrameRecord

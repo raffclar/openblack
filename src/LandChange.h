@@ -91,6 +91,10 @@ struct Rules
 	/// of the synced draws starts at 0. Thus a load in a running program makes the same world, with the same ids and
 	/// checksums, as the first load of a new program.
 	bool freshIds;
+	/// The camera, and the reports of the hand and the view that this computer sends, start again as in a new program. On
+	/// every other change of land, the camera stays where it is, as in the game, but it gets a new world model, which
+	/// forgets its glides and its flight.
+	bool cameraAfresh;
 };
 
 [[nodiscard]] constexpr Rules RulesFor(Kind kind)
@@ -109,7 +113,8 @@ struct Rules
 		        .gameClockRunsOn = true,
 		        .profileCreatureBrought = false,
 		        .commands = Commands::OpenBlockStays,
-		        .freshIds = false};
+		        .freshIds = false,
+		        .cameraAfresh = false};
 	case Kind::FreshScripts:
 		return {.advisors = Advisors::SentHome,
 		        .scriptScreenKept = false,
@@ -122,7 +127,8 @@ struct Rules
 		        .gameClockRunsOn = false,
 		        .profileCreatureBrought = false,
 		        .commands = Commands::OpenBlockSent,
-		        .freshIds = false};
+		        .freshIds = false,
+		        .cameraAfresh = false};
 	case Kind::NewGame:
 	case Kind::Skirmish:
 		return {.advisors = Advisors::Afresh,
@@ -136,7 +142,8 @@ struct Rules
 		        .gameClockRunsOn = false,
 		        .profileCreatureBrought = kind == Kind::Skirmish,
 		        .commands = Commands::OpenBlockSent,
-		        .freshIds = false};
+		        .freshIds = false,
+		        .cameraAfresh = false};
 	case Kind::SavedGame:
 		return {.advisors = Advisors::Afresh,
 		        .scriptScreenKept = false,
@@ -149,7 +156,8 @@ struct Rules
 		        .gameClockRunsOn = false,
 		        .profileCreatureBrought = false,
 		        .commands = Commands::Removed,
-		        .freshIds = false};
+		        .freshIds = false,
+		        .cameraAfresh = false};
 	case Kind::Testbed:
 		break;
 	}
@@ -164,7 +172,8 @@ struct Rules
 	        .gameClockRunsOn = false,
 	        .profileCreatureBrought = false,
 	        .commands = Commands::Removed,
-	        .freshIds = true};
+	        .freshIds = true,
+	        .cameraAfresh = true};
 }
 
 /// Whether the god of the player brings the creature that the profile keeps, in the first turn after a saved game

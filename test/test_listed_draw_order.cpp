@@ -7,11 +7,13 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <algorithm>
 #include <array>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "Graphics/EffectsAfterParticles.h"
 #include "Graphics/ListedDrawOrder.h"
 #include "Particles/ParticleDrawer.h"
 
@@ -105,6 +107,18 @@ TEST(ListedDrawOrder, TheStoneHandsOfACentreDrawOneAfterTheOther)
 	EXPECT_LT(IconRingSlot(5), k_Slots);
 }
 
+TEST(ListedDrawOrder, AVillageCentreDrawsItsBuildingBeforeItsStoneHands)
+{
+	using openblack::particles::draw::IconSeedSlot;
+	// The centre draws its building, its fire, its smoke and its read-out first. Then the first stone hand draws its seed.
+	const auto fire = Effect(0);
+	const auto smoke = ChimneySmokeStep(false);
+	const auto readout = AfterEffect(0, 1);
+	EXPECT_LT(fire, smoke);
+	EXPECT_LT(smoke, readout);
+	EXPECT_LT(readout, BeforeEffect(IconSeedSlot(0)));
+}
+
 TEST(ListedDrawOrder, ACreatureDrawsItsSmokeAfterAllItsOtherParts)
 {
 	EXPECT_GT(ChimneySmokeStep(true), AfterEffect(k_Slots - 1, 2));
@@ -121,4 +135,33 @@ TEST(ListedDrawOrder, ASmokeOfACreatureComesAfterItsGroupEffectAtTheSameKeyPlace
 	turns.Add(EffectKey((3u << openblack::particles::draw::k_SlotBits) | 5u), Source::ParticleGroup, 0);
 	turns.Give(1);
 	EXPECT_LT(turns.TurnOf(Source::ParticleGroup, 0), turns.TurnOf(Source::ChimneySmoke, 0));
+}
+
+TEST(ListedDrawOrder, TheRingsOnTheWaterComeBetweenTheTempleColumnsAndTheGhosts)
+{
+	// The land draws the rings at once after the columns over the temples and before it adds the ghosts to its sort
+	constexpr uint32_t k_First = 10;
+	const auto columns = TurnBeforeList(k_First, BeforeList::TempleColumns);
+	const auto rings = TurnBeforeList(k_First, BeforeList::WaterRings);
+	const auto ghosts = TurnBeforeList(k_First, BeforeList::Ghosts);
+	EXPECT_EQ(columns, k_First);
+	EXPECT_LT(columns, rings);
+	EXPECT_LT(rings, ghosts);
+	// The objects of the list take the turns after the ghosts
+	Turns turns;
+	turns.Add(Key(0, BeforeEffect(0)), Source::RewardSeed, 0);
+	turns.Give(k_First + k_TurnsBeforeList);
+	EXPECT_GT(turns.TurnOf(Source::RewardSeed, 0), ghosts);
+}
+
+TEST(ListedDrawOrder, TheTribalPowerNamesGoIntoTheSortAfterTheTipBubble)
+{
+	using openblack::graphics::effects_after_particles::k_Order;
+	using openblack::graphics::effects_after_particles::Step;
+	const auto tip = std::ranges::find(k_Order, Step::TipBubble);
+	const auto names = std::ranges::find(k_Order, Step::TribalPowerNames);
+	ASSERT_NE(names, k_Order.end());
+	EXPECT_EQ(tip + 1, names);
+	EXPECT_EQ(names + 1, k_Order.end());
+	EXPECT_FALSE(openblack::graphics::effects_after_particles::LabelsOf(Step::TribalPowerNames).has_value());
 }
