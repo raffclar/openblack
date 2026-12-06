@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <optional>
+#include <span>
 
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
@@ -75,6 +76,30 @@ struct PhysicsEntry
 	[[nodiscard]] bool Has(Flags flag) const { return (flags & flag) != 0; }
 	[[nodiscard]] bool IsFlying() const { return body != nullptr && !body->resting; }
 };
+
+/// At the end of a turn that knocked an entry, it finds the body it last hit among the entries: that body hit it, and an
+/// entry with no player takes the hitter's player. Hit by nothing, it was hit by nobody. When the body it last hit is
+/// not an entry now, the entry that hit it before stays, and no player passes on.
+inline void TakeHitter(PhysicsEntry& entry, const physics::Body* lastHit,
+                       std::span<const std::unique_ptr<PhysicsEntry>> entries)
+{
+	if (lastHit == nullptr)
+	{
+		entry.hitBy = nullptr;
+		return;
+	}
+	for (const auto& other : entries)
+	{
+		if (other->body.get() == lastHit)
+		{
+			if (!entry.player.has_value())
+			{
+				entry.player = other->player;
+			}
+			entry.hitBy = other.get();
+		}
+	}
+}
 
 /// What a body knows of its last turn's knock, for its object's kind to react to
 struct ImpactInfo

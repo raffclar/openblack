@@ -1444,26 +1444,8 @@ void DynamicsSystem::EndTurn()
 			continue;
 		}
 		entry.impact = *impact;
-		// The body it last hit is the one that hit it; one hit by nothing was hit by nobody
-		if (body.lastHit == nullptr)
-		{
-			entry.hitBy = nullptr;
-		}
-		else
-		{
-			for (auto& other : _entries)
-			{
-				if (other->body.get() == body.lastHit)
-				{
-					entry.hitBy = other.get();
-				}
-			}
-		}
-		// Credit for a throw passes on through what it hits
-		if (!entry.player.has_value() && entry.hitBy != nullptr)
-		{
-			entry.player = entry.hitBy->player;
-		}
+		// The body it last hit is the one that hit it, and credit for a throw passes on through what it hits
+		TakeHitter(entry, body.lastHit, _entries);
 		if (!available)
 		{
 			continue;
