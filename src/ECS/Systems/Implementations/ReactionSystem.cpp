@@ -363,11 +363,13 @@ reaction_timing::PredatorWatch PredatorWatchOf(const ecs::Registry& registry, en
 	{
 		return watch;
 	}
-	// Both at their map positions: a hunter that walked this turn is where its walk took it
-	const auto predatorAt = MapPlaceInMetres(registry, predator);
-	const auto livingAt = MapPlaceInMetres(registry, living);
+	// Both at their map positions: a hunter that walked this turn is where its walk took it. Each point has the height
+	// of the land at the map position plus the altitude
+	const auto predatorAt = ecs::thing_map_place::PointOf(registry, predator);
+	const auto livingAt = ecs::thing_map_place::PointOf(registry, living);
 	watch.animal = registry.AllOf<Animal>(predator);
-	watch.distance = gutils::GetDistanceInMetres(livingAt, predatorAt);
+	watch.distance =
+	    gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, living), ecs::thing_map_place::Of(registry, predator));
 	if (watch.animal && Locator::animalSystem::has_value())
 	{
 		// An animal by its own speed and step
@@ -732,8 +734,9 @@ uint8_t PredatorPriority(const ecs::Registry& registry, entt::entity living, ent
 		}
 		const auto& states = Locator::livingActionSystem::value();
 		const auto& animalSystem = Locator::animalSystem::value();
-		const auto hunterAt = MapPlaceInMetres(registry, hunter);
-		const auto livingAt = MapPlaceInMetres(registry, living);
+		// Both at their map positions, with the height of the land there plus the altitude
+		const auto hunterAt = ecs::thing_map_place::PointOf(registry, hunter);
+		const auto livingAt = ecs::thing_map_place::PointOf(registry, living);
 		const auto hunterState = animalSystem.TopGameStateOf(hunter).value_or(0);
 		const auto step = animalSystem.MovementOf(hunter);
 		const auto* memory = registry.TryGet<const VillagerReactionMemory>(living);
@@ -744,7 +747,8 @@ uint8_t PredatorPriority(const ecs::Registry& registry, entt::entity living, ent
 		constexpr uint8_t k_InLair = 51;
 		return predators::VillagerPriority({
 		    .animal = true,
-		    .distance = gutils::GetDistanceInMetres(livingAt, hunterAt),
+		    .distance = gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, living),
+		                                            ecs::thing_map_place::Of(registry, hunter)),
 		    .leastRunDistance = info.minDistanceToRunAwayFromObject,
 		    .atHome = registry.AllOf<AtHome>(living),
 		    .hiding = states.VillagerGetState(*action, LivingAction::Index::Top) == VillagerStates::GoAndHideInNearbyBuilding,

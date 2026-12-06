@@ -22,12 +22,14 @@
 #include "3D/MapCoords.h"
 #include "Common/GUtilsDistance.h"
 #include "ECS/Components/Animal.h"
+#include "ECS/Components/CarriedByTornado.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/Firefly.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/MapPlace.h"
+#include "ECS/Components/Physics.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/WallHug.h"
@@ -140,6 +142,28 @@ TEST(ThingMapPlace, AnAnimalIsWhereItsTurnPutItNotWhereItIsDrawn)
 	Stand(registry, sheep, {100.0f, 0.0f, 200.0f});
 	registry.Assign<Animal>(sheep).move.position = {k_FarX, k_FarZ};
 	EXPECT_EQ(ecs::thing_map_place::Of(registry, sheep), (MapCoords {.x = k_FarX, .z = k_FarZ}));
+}
+
+TEST(ThingMapPlace, AnAnimalThatMovesByItselfHasItsOwnHeightAsTheAltitude)
+{
+	ecs::Registry registry;
+	const auto dove = registry.Create();
+	// The body stays at the height of the last turn end. The animal flies 6 m above the land now
+	Stand(registry, dove, {100.0f, 1.5f, 200.0f});
+	auto& animal = registry.Assign<Animal>(dove);
+	animal.move.position = {k_FarX, k_FarZ};
+	animal.height = 6.0f;
+	EXPECT_EQ(ecs::thing_map_place::OfWithAltitude(registry, dove), (MapCoords {.x = k_FarX, .z = k_FarZ, .altitude = 6.0f}));
+	EXPECT_FLOAT_EQ(ecs::thing_map_place::PointOf(registry, dove).y, 6.0f);
+	// The physics, a tornado or a hand put the body where the animal is
+	registry.Assign<InPhysics>(dove);
+	EXPECT_FLOAT_EQ(ecs::thing_map_place::OfWithAltitude(registry, dove).altitude, 1.5f);
+	registry.Remove<InPhysics>(dove);
+	registry.Assign<CarriedByTornado>(dove);
+	EXPECT_FLOAT_EQ(ecs::thing_map_place::OfWithAltitude(registry, dove).altitude, 1.5f);
+	registry.Remove<CarriedByTornado>(dove);
+	registry.Assign<InHand>(dove);
+	EXPECT_FLOAT_EQ(ecs::thing_map_place::OfWithAltitude(registry, dove).altitude, 1.5f);
 }
 
 TEST(ThingMapPlace, AnAnimalInAHandIsWhereTheHandHoldsIt)

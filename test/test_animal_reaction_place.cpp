@@ -92,3 +92,25 @@ TEST_F(AnimalReactionPlace, AnAnimalThatItsWalkTookAwayDoesNotRunFromAFlyingThin
 	EXPECT_FALSE(animals.SetupReactToFlyingObject(animal, thing, 3.0f));
 	EXPECT_TRUE(Locator::entitiesRegistry::value().Get<const Animal>(animal).reactingTo == entt::null);
 }
+
+TEST_F(AnimalReactionPlace, AHunterSeesAPreyAnimalAtItsMapPositionAndItsOwnHeight)
+{
+	// The body of the dove stays at the last turn end, 1 m above the land. Its walk took it to 30 m and 5 m up
+	const auto dove = AnimalWalkedTo({0.0f, 1.0f, 0.0f}, 30.0f, 0.0f);
+	Locator::entitiesRegistry::value().Get<Animal>(dove).height = 5.0f;
+	const auto place = ecs::systems::AnimalSystem::PreyPlaceOf(dove);
+	EXPECT_EQ(place.x, map_coords::ToFixed(30.0f));
+	EXPECT_EQ(place.z, map_coords::ToFixed(0.0f));
+	// Too high for the hunter now, although the body is low
+	EXPECT_FLOAT_EQ(place.altitude, 5.0f);
+}
+
+TEST_F(AnimalReactionPlace, AHunterSeesAnyOtherPreyAtTheHeightOfItsBodyAboveTheLand)
+{
+	const auto villager = ThingAt({12.0f, 3.0f, 8.0f});
+	const auto place = ecs::systems::AnimalSystem::PreyPlaceOf(villager);
+	EXPECT_EQ(place.x, map_coords::ToFixed(12.0f));
+	EXPECT_EQ(place.z, map_coords::ToFixed(8.0f));
+	// With no land, the land is at height 0
+	EXPECT_FLOAT_EQ(place.altitude, 3.0f);
+}
