@@ -124,9 +124,9 @@ struct OtherBuilding
 	bool takesOver {false};
 };
 
-/// The town's crèche once one of its crèches goes: when it was the town's own, the first of its other working buildings
-/// that takes over as one does so; otherwise the town keeps the crèche it has. The index of the one taking over, none
-/// when the town is left without.
+/// The town's crèche after one of its crèches goes. When the town used that crèche, the first of its other working
+/// buildings that can take over does so. When the town used a different crèche, the town has no crèche after it, as in
+/// the original game. The index of the building that takes over, or none when the town has no crèche.
 [[nodiscard]] std::optional<size_t> CrecheAfterLoss(bool lostWasTheTowns, std::span<const OtherBuilding> others);
 
 } // namespace openblack::creche
