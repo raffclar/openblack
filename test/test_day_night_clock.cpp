@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <limits>
+
 #include <gtest/gtest.h>
 
 #include "3D/DayNightClock.h"
@@ -130,6 +132,25 @@ TEST(DayNightClock, MovesToAnHourInItsSeconds)
 		clock.ProcessTurn();
 	}
 	EXPECT_NEAR(clock.GetVisualTime(), 0.0f, 1e-3f);
+}
+
+TEST(DayNightClock, AnHourThatIsNotANumberBecomesMidnight)
+{
+	auto clock = ResetClock();
+	clock.ForceVisualTime(std::numeric_limits<float>::quiet_NaN());
+	EXPECT_EQ(clock.GetVisualTime(), 0.0f);
+}
+
+TEST(DayNightClock, SecondsThatAreNotANumberStartNoMove)
+{
+	auto clock = ResetClock();
+	clock.SetRunning(false);
+	clock.MoveScriptTime(0.0f, std::numeric_limits<float>::quiet_NaN());
+	for (int turn = 0; turn < 10; ++turn)
+	{
+		clock.ProcessTurn();
+	}
+	EXPECT_EQ(clock.GetVisualTime(), 12.0f);
 }
 
 TEST(DayNightClock, ALandsCycleIsClamped)
