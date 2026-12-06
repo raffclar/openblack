@@ -45,7 +45,6 @@
 #include "ECS/Components/MapPlace.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
-#include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Pot.h"
@@ -542,7 +541,7 @@ std::unique_ptr<physics::Body> DynamicsSystem::MakeBody(entt::entity object, con
 			// A model that lies over the land's shape has its points lifted with it. The lift of each point is the land
 			// under its vertex against the land under the model's origin.
 			std::vector<float> lifts;
-			if (facts.body == BodyKind::Model && registry.AllOf<MorphWithTerrain>(object))
+			if (facts.followsLand)
 			{
 				if (const auto* land = Land())
 				{

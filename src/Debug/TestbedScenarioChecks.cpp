@@ -140,6 +140,10 @@ std::string_view Name(Quantity quantity)
 		return "the mind of the creature stands still";
 	case Quantity::ArtefactsNear:
 		return "the artefacts near the point";
+	case Quantity::DomeBaseSpread:
+		return "the spread of the heights over the land of the base of the dome's body";
+	case Quantity::DomeBaseLandSpread:
+		return "the spread of the heights of the land under the base of the dome's body";
 	}
 	return "";
 }

@@ -147,6 +147,13 @@ enum class Quantity : uint8_t
 	CreatureMindStill,
 	/// How many artefacts are within the radius of the point
 	ArtefactsNear,
+	/// The spread in metres of the heights over the land of the lowest points of the first physical dome's body: the most
+	/// less the least. These points come from the lowest vertices of the dome's model. A body that follows the land
+	/// gives no spread. None when no dome has a body.
+	DomeBaseSpread,
+	/// The spread in metres of the heights of the land under the same points: the most less the least. On flat land
+	/// there is no spread. None when no dome has a body.
+	DomeBaseLandSpread,
 };
 
 /// One statement about the world. It is read once at its turn; with byTurn it is read again at each frame from its

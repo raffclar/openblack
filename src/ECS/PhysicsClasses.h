@@ -90,6 +90,9 @@ struct ClassFacts
 	bool unclampedMass {false};
 	/// The model a gate, the piper's cave, the phone box or a vortex collides with
 	std::optional<uint32_t> collisionMesh;
+	/// Its body lies over the shape of the land: each point of its model goes up by the land under it, less the land
+	/// under the model's origin. A model that follows the land does this, and the physical shield's dome too.
+	bool followsLand {false};
 };
 
 /// What deciding an object's kind needs from the rest of the game

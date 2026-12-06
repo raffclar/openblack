@@ -13,6 +13,7 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -30,6 +31,7 @@
 
 #include "3D/FlatLand.h"
 #include "3D/L3DMesh.h"
+#include "3D/L3DSubMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "3D/SkyDome.h"
@@ -79,6 +81,7 @@
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/LivingReaction.h"
+#include "ECS/Components/MagicShield.h"
 #include "ECS/Components/MapCellResident.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/MiracleImpression.h"
@@ -102,6 +105,7 @@
 #include "ECS/Dances.h"
 #include "ECS/Map.h"
 #include "ECS/ObserverInterfaceRules.h"
+#include "ECS/PhysicsEntry.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/AdvisorSystemInterface.h"
@@ -123,6 +127,7 @@
 #include "ECS/Systems/CreaturePhysiologySystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
+#include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/FightTranscriptSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
@@ -173,6 +178,8 @@
 #include "LHScriptX/Script.h"
 #include "Locator.h"
 #include "Magic/TownBelief.h"
+#include "Physics/Body.h"
+#include "Physics/BodyShapes.h"
 #include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptInterfaceLevels.h"
@@ -228,6 +235,74 @@ glm::vec2 FieldsOfView(const Camera& camera)
 	constexpr uint64_t k_Step = 8'000;
 	constexpr uint64_t k_Steps = 4;
 	return k_First + (k_Step * (static_cast<uint64_t>(seconds) % k_Steps));
+}
+
+/// The spreads of the lowest points of the first physical dome's body: of their heights over the land, and of the land
+/// under them
+struct DomeBase
+{
+	float overLand {0.0f};
+	float land {0.0f};
+};
+/// The body has one point for each vertex of its model's body parts, in the same order
+[[nodiscard]] std::optional<DomeBase> DomeBaseSpreads(ecs::Registry& registry)
+{
+	if (!Locator::dynamicsSystem::has_value() || !Locator::resources::has_value() || !Locator::terrainSystem::has_value())
+	{
+		return std::nullopt;
+	}
+	auto& dynamics = Locator::dynamicsSystem::value();
+	const auto& land = Locator::terrainSystem::value();
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	std::optional<DomeBase> spread;
+	registry.Each<const ecs::components::ShieldDome, const ecs::components::MagicShield>(
+	    [&](entt::entity entity, const ecs::components::ShieldDome& dome, const ecs::components::MagicShield& shield) {
+		    if (spread.has_value() || shield.kind != ecs::components::MagicShield::Kind::Physical ||
+		        !meshes.Contains(dome.mesh))
+		    {
+			    return;
+		    }
+		    const auto* entry = dynamics.Find(entity);
+		    if (entry == nullptr || entry->body == nullptr)
+		    {
+			    return;
+		    }
+		    const auto mesh = meshes.Handle(dome.mesh);
+		    std::vector<physics::shapes::ModelPart> parts;
+		    for (const auto& subMesh : mesh->GetSubMeshes())
+		    {
+			    parts.push_back({.positions = subMesh->GetBodyGeometry().positions,
+			                     .isPhysics = subMesh->IsPhysics(),
+			                     .nearestDetail = (subMesh->GetFlags().lodMask & 1u) != 0});
+		    }
+		    std::vector<glm::vec3> vertices;
+		    for (const auto index : physics::shapes::BodyParts(parts))
+		    {
+			    vertices.insert(vertices.end(), parts[index].positions.begin(), parts[index].positions.end());
+		    }
+		    const auto& body = *entry->body;
+		    const auto& points = body.Points();
+		    if (vertices.empty() || vertices.size() != points.size())
+		    {
+			    return;
+		    }
+		    const float lowest = std::ranges::min(vertices, {}, &glm::vec3::y).y;
+		    glm::vec2 overLand {std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()};
+		    glm::vec2 under = overLand;
+		    for (size_t i = 0; i < vertices.size(); ++i)
+		    {
+			    if (vertices[i].y != lowest)
+			    {
+				    continue;
+			    }
+			    const auto world = body.Centre() + (body.Axes() * points[i].local);
+			    const float height = land.GetHeightAt(glm::xz(world));
+			    overLand = {std::min(overLand.x, world.y - height), std::max(overLand.y, world.y - height)};
+			    under = {std::min(under.x, height), std::max(under.y, height)};
+		    }
+		    spread = DomeBase {.overLand = overLand.y - overLand.x, .land = under.y - under.x};
+	    });
+	return spread;
 }
 
 } // namespace
@@ -1772,6 +1847,16 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 			    }
 		    });
 		return count;
+	}
+	case checks::Quantity::DomeBaseSpread:
+	case checks::Quantity::DomeBaseLandSpread:
+	{
+		const auto spreads = DomeBaseSpreads(registry);
+		if (!spreads.has_value())
+		{
+			return std::nullopt;
+		}
+		return static_cast<double>(check.quantity == checks::Quantity::DomeBaseSpread ? spreads->overLand : spreads->land);
 	}
 	case checks::Quantity::TownBeliefInPlayer:
 	{

@@ -30,6 +30,7 @@
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
+#include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/PuzzleGame.h"
 #include "ECS/Components/Scaffold.h"
@@ -469,6 +470,33 @@ TEST_F(PhysicsClassesTest, OnlyThePhysicalShieldIsAnObstacle)
 	_registry.Assign<MagicShield>(spiritual, MagicShield {.kind = MagicShield::Kind::Spiritual});
 	_registry.Assign<ShieldDome>(spiritual);
 	EXPECT_FALSE(Classify(spiritual).interacts);
+}
+
+// The physical shield's dome follows the land, as a building that follows the land does. Its body follows the land too.
+TEST_F(PhysicsClassesTest, TheBodiesOfTheDomeAndOfModelsThatFollowTheLandFollowIt)
+{
+	const auto physical = _registry.Create();
+	_registry.Assign<MagicShield>(physical, MagicShield {.kind = MagicShield::Kind::Physical});
+	_registry.Assign<ShieldDome>(physical);
+	EXPECT_TRUE(Classify(physical).followsLand);
+
+	const auto pit = _registry.Create();
+	_registry.Assign<Abode>(pit, Abode {.type = AbodeNumber::StoragePit});
+	EXPECT_FALSE(Classify(pit).followsLand);
+	_registry.Assign<MorphWithTerrain>(pit);
+	EXPECT_TRUE(Classify(pit).followsLand);
+
+	// A thing with no body never follows the land
+	const auto field = _registry.Create();
+	_registry.Assign<Field>(field);
+	_registry.Assign<MorphWithTerrain>(field);
+	EXPECT_FALSE(Classify(field).followsLand);
+
+	// The spiritual shield has no dome to follow the land
+	const auto spiritual = _registry.Create();
+	_registry.Assign<MagicShield>(spiritual, MagicShield {.kind = MagicShield::Kind::Spiritual});
+	_registry.Assign<ShieldDome>(spiritual);
+	EXPECT_FALSE(Classify(spiritual).followsLand);
 }
 
 TEST_F(PhysicsClassesTest, FieldsAreNeverInThePhysics)
