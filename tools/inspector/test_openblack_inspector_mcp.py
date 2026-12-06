@@ -33,9 +33,10 @@ class FakeGame:
     old: answers as a game built before answers named their game and before the ready state (no "game", no "ready").
     loading: how many requests (other than pings) are answered "loading" first; pings say not ready meanwhile.
     delay: seconds before each answer other than a ping, as an older game busy loading a land.
-    claims: the pid its answers name, when it isn't its own (a crossed answer)."""
+    claims: the pid its answers name, when it isn't its own (a crossed answer).
+    discovery_file: the path of its discovery file that its ping names, as newer games do."""
 
-    def __init__(self, pid, name, old=False, loading=0, delay=0.0, claims=None, worktree=None):
+    def __init__(self, pid, name, old=False, loading=0, delay=0.0, claims=None, worktree=None, discovery_file=None):
         self.pid = pid
         self.name = name
         self.old = old
@@ -43,6 +44,7 @@ class FakeGame:
         self.delay = delay
         self.claims = claims
         self.worktree = worktree
+        self.discovery_file = discovery_file
         self.requests = []
         # Answers of particular queries: query -> function(request) -> result, or an error string
         self.handlers = {}
@@ -80,6 +82,8 @@ class FakeGame:
             result = {"pong": True, "pid": self.pid, "port": self.port}
             if self.worktree is not None:
                 result["worktree"] = self.worktree
+            if self.discovery_file is not None:
+                result["discovery_file"] = self.discovery_file
             if not self.old:
                 result["ready"] = self.loading == 0
                 if self.loading:
@@ -211,6 +215,42 @@ class ReadGamesTest(unittest.TestCase):
         self.assertIn(os.path.join("E:/openblack/other", "openblack-inspector"), folders)
         self.assertIn(os.path.join(mcp.LANE_TEMP_FOLDER, "openblack-inspector"), folders)
         self.assertEqual(len(folders), len(set(os.path.normcase(os.path.normpath(f)) for f in folders)))
+
+    def test_lane_folders_one_level_down_are_searched(self):
+        # A lane that starts its game with TMP=E:/openblack/tmp/<lane> keeps the file one level down
+        lane_root = tempfile.mkdtemp(prefix="openblack-inspector-mcp-root-")
+        try:
+            with_games = os.path.join(lane_root, "lane-a", "openblack-inspector")
+            os.makedirs(with_games)
+            os.makedirs(os.path.join(lane_root, "lane-b"))
+            with open(os.path.join(lane_root, "notes.txt"), "w", encoding="utf-8") as file:
+                file.write("not a folder")
+            folders = mcp.discovery_folders({}, default_temp="C:/user-temp", lane_root=lane_root)
+            self.assertIn(with_games, folders)
+            self.assertIn(os.path.join(lane_root, "openblack-inspector"), folders)
+            self.assertNotIn(os.path.join(lane_root, "lane-b", "openblack-inspector"), folders)
+            self.assertEqual(mcp.lane_folders(os.path.join(lane_root, "absent")), [])
+            # A folder made after the session started is found at the next search
+            write_record(with_games, 100, 47801, "C:/projects/ob-wt-a")
+            later = os.path.join(lane_root, "lane-c", "openblack-inspector")
+            os.makedirs(later)
+            write_record(later, 200, 47802, "C:/projects/ob-wt-b")
+            folders = mcp.discovery_folders({}, default_temp="C:/user-temp", lane_root=lane_root)
+            games = mcp.read_all_games(folders, lambda pid: True)
+            self.assertEqual([game["pid"] for game in games], [100, 200])
+        finally:
+            shutil.rmtree(lane_root, ignore_errors=True)
+
+    def test_a_server_older_than_its_file_says_so(self):
+        path = os.path.join(self.folder, "adapter.py")
+        with open(path, "w", encoding="utf-8") as file:
+            file.write("# code")
+        changed = os.path.getmtime(path)
+        self.assertIsNone(mcp.outdated_note(path, loaded=changed))
+        note = mcp.outdated_note(path, loaded=changed - 60.0)
+        self.assertIn("older code than its file", note)
+        self.assertIn("/mcp", note)
+        self.assertIsNone(mcp.outdated_note(os.path.join(self.folder, "absent.py"), loaded=changed))
 
     def test_this_process_is_alive(self):
         self.assertTrue(mcp.pid_alive(os.getpid()))
@@ -431,6 +471,29 @@ class SessionTest(SessionBase):
         self.assertEqual(self.first.controlling_clients(), 1)
         self.assertEqual(self.second.controlling_clients(), 0)
 
+    def test_a_call_to_a_game_that_has_ended_says_so(self):
+        self.assertEqual(self.moon(port=self.second.port), "second")
+        self.stop(self.second)
+        for selection in ({"port": self.second.port}, {"pid": 1002}, {"worktree": "ob-wt-second"}):
+            answer = self.session.call("game_moon", selection)
+            self.assertFalse(answer["ok"])
+            self.assertIn("has ended: its process is gone", answer["error"])
+            self.assertIn("-n", answer["error"])
+        # Connecting to it is refused at once, not after the wait for a game that starts
+        started = time.monotonic()
+        connected = self.session.call("inspector_connect", {"port": self.second.port})
+        self.assertFalse(connected["ok"])
+        self.assertIn("has ended", connected["error"])
+        self.assertLess(time.monotonic() - started, 5.0)
+        # The other game still answers every call by its port
+        for _ in range(5):
+            self.assertEqual(self.moon(port=self.first.port), "first")
+
+    def test_a_game_never_seen_is_not_called_ended(self):
+        answer = self.session.call("game_moon", {"pid": 4242})
+        self.assertFalse(answer["ok"])
+        self.assertNotIn("has ended", answer["error"])
+
     def test_a_named_game_not_running_is_refused(self):
         answer = self.session.call("game_moon", {"worktree": "ob-wt-none"})
         self.assertFalse(answer["ok"])
@@ -471,6 +534,41 @@ class SessionTest(SessionBase):
         self.session.pinned = {"worktree": "ob-wt-second"}
         self.assertEqual(self.moon(), "second")
         self.assertEqual(self.moon(pid=1001), "first")
+
+
+class ElsewhereFolderTest(unittest.TestCase):
+    """A game whose file is in a folder that no search covers: found by its port, then listed from the folder that its
+    ping names"""
+
+    def setUp(self):
+        self.searched = tempfile.mkdtemp(prefix="openblack-inspector-mcp-test-")
+        self.elsewhere = tempfile.mkdtemp(prefix="openblack-inspector-mcp-elsewhere-")
+        self.game = FakeGame(3001, "elsewhere", worktree="C:/projects/ob-wt-far",
+                             discovery_file=os.path.join(self.elsewhere, "3001.json").replace("\\", "/"))
+        write_record(self.elsewhere, 3001, self.game.port, "C:/projects/ob-wt-far")
+        self.session = mcp.Session(47800, 5.0, folder=self.searched, alive=lambda pid: pid == 3001,
+                                   ping_timeout=5.0, ready_timeout=5.0, load_timeout=5.0)
+
+    def tearDown(self):
+        self.session.close()
+        self.game.close()
+        shutil.rmtree(self.searched, ignore_errors=True)
+        shutil.rmtree(self.elsewhere, ignore_errors=True)
+
+    def test_a_call_by_port_teaches_the_folder(self):
+        self.assertEqual(self.session.call("inspector_games", {})["result"]["games"], [])
+        for _ in range(5):
+            answer = self.session.call("game_moon", {"port": self.game.port})
+            self.assertTrue(answer["ok"], answer)
+            self.assertEqual(answer["result"]["who"], "elsewhere")
+        listed = self.session.call("inspector_games", {})["result"]
+        self.assertEqual([game["pid"] for game in listed["games"]], [3001])
+        self.assertTrue(listed["games"][0]["responding"])
+        self.assertTrue(any(os.path.normcase(os.path.normpath(folder)) ==
+                            os.path.normcase(os.path.normpath(self.elsewhere)) for folder in listed["folders"]))
+        # It is found by its pid and its worktree too now
+        self.assertTrue(self.session.call("game_moon", {"pid": 3001})["ok"])
+        self.assertTrue(self.session.call("game_moon", {"worktree": "ob-wt-far"})["ok"])
 
 
 class OldGameSessionTest(SessionTest):

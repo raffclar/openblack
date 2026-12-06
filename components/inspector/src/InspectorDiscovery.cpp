@@ -141,6 +141,13 @@ Json discovery::ToJson(const GameRecord& record)
 	};
 }
 
+Json discovery::DiscoveryFile::Identity() const
+{
+	auto identity = ToJson(_record);
+	identity["discovery_file"] = _path.generic_string();
+	return identity;
+}
+
 std::optional<GameRecord> discovery::FromJson(const Json& value)
 {
 	if (!value.is_object())
