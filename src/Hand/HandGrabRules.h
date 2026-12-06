@@ -16,6 +16,7 @@
 #include <string_view>
 
 #include <glm/mat3x3.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include "3D/AllMeshes.h"
@@ -401,6 +402,9 @@ struct LandedThing
 	bool byCreature {false};
 };
 [[nodiscard]] LandedOutcome OutcomeOfLanding(const LandedThing& thing);
+/// The tilt of a thing put down, as the game measures it: the angles about x and z, taken off the drawn turn with its
+/// scale in it. The result is (about x, about z).
+[[nodiscard]] glm::vec2 HeldTilt(const glm::mat3& rotation, const glm::vec3& scale);
 
 /// What a handful's table says of scooping it up
 struct ScoopFacts
