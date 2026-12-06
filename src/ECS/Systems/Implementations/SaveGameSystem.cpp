@@ -989,6 +989,11 @@ std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::S
 	}
 	// The box shows first, as a frame of its own, and stays on the screen while the game saves
 	ShowSaveBox(slot, false);
+	// Each save also writes the help record of the player to its file in the profile folder
+	if (_helpRecordFile.write)
+	{
+		_helpRecordFile.write();
+	}
 	const auto started = std::chrono::steady_clock::now();
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto land = LandNumber();
@@ -1248,6 +1253,12 @@ void SaveGameSystem::ReportWriteProblems()
 bool SaveGameSystem::Load(uint32_t slot)
 {
 	const bool loaded = LoadSlot(slot);
+	// The help record of the player comes from its file again. The help that the player got after the last write of
+	// the file goes.
+	if (loaded && _helpRecordFile.read)
+	{
+		_helpRecordFile.read();
+	}
 	// A game that loads makes the hand forget the path of its gesture
 	if (loaded && Locator::gestureSystem::has_value())
 	{

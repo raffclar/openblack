@@ -168,6 +168,17 @@ public:
 	using ReportProblem = std::function<void()>;
 	/// The game gives the function that tells the player
 	virtual void SetReportProblem(ReportProblem /*report*/) {}
+	/// Writes and reads the help record of the player in their profile folder
+	struct HelpRecordFile
+	{
+		/// Writes the help record to the file
+		std::function<void()> write;
+		/// Reads the help record from the file. Without a file, the record stays as it is.
+		std::function<void()> read;
+	};
+	/// The game gives the functions. Each save writes the help record to its file. Each load reads the record from the
+	/// file again, so the help that the player got after the last write goes.
+	virtual void SetHelpRecordFile(HelpRecordFile /*file*/) {}
 	/// Once a frame, on the game's thread: the player is told of the saves whose world files did not write completely
 	/// since the last frame
 	virtual void ReportWriteProblems() {}
