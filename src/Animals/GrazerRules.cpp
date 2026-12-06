@@ -385,6 +385,11 @@ float grazers::GrownScale(float scale, uint32_t age, std::span<const float> ageT
 	return scale + random(towards);
 }
 
+bool grazers::MayMerge(const MergeCandidate& candidate, uint32_t maxFlockSize)
+{
+	return candidate.samePlayer && !candidate.otherHerded && !candidate.bothScripted && candidate.together <= maxFlockSize;
+}
+
 bool grazers::MergeKeepsLooker(uint32_t looker, uint32_t other, bool otherScripted)
 {
 	return other <= looker && !otherScripted;

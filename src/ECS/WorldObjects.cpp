@@ -38,6 +38,7 @@
 #include "ECS/Components/Fire.h"
 #include "ECS/Components/Firefly.h"
 #include "ECS/Components/FishFarm.h"
+#include "ECS/Components/Flock.h"
 #include "ECS/Components/Flowers.h"
 #include "ECS/Components/Forest.h"
 #include "ECS/Components/HandGrab.h"
@@ -1635,6 +1636,11 @@ std::optional<PlayerNames> world_objects::PlayerOf(entt::entity object)
 	if (const auto* temple = registry.TryGet<const Temple>(object))
 	{
 		return temple->owner;
+	}
+	// A flock is the player's that it belongs to
+	if (const auto* flock = registry.TryGet<const Flock>(object))
+	{
+		return flock->player;
 	}
 	// A worship site is its temple's player's
 	if (const auto* site = registry.TryGet<const WorshipSite>(object))
