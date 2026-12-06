@@ -95,8 +95,8 @@ struct Rules
 	/// every other change of land, the camera stays where it is, as in the game, but it gets a new world model, which
 	/// forgets its glides and its flight.
 	bool cameraAfresh;
-	/// The game makes a new temple, as at the start of each game and at each load. The save game room's scroll then
-	/// starts at its top again. A change of land in the same game keeps the temple.
+	/// The game makes a new temple, as at the start of each game and at each load. Every scroll of the temple's rooms
+	/// then starts at its top again. A change of land in the same game keeps the temple.
 	bool newTemple;
 };
 

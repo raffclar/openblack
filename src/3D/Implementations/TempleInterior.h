@@ -195,8 +195,8 @@ private:
 	std::optional<RoomPictures> _roomPictures;
 	/// The textures of the scrolls between visits
 	TempleScrolls::KeptTextures _keptScrolls;
-	/// The save game room's scroll as the player left it, which the temple keeps from one visit to the next
-	temple::save_game_room::KeptScroll _keptSaveGameScroll;
+	/// How far the player turned each scroll, which the temple keeps from one visit to the next
+	temple_scrolls::KeptScrolls _keptScrollPositions;
 	/// The room that the player goes into after the frame that is drawn now
 	std::optional<TempleRoom> _activateAfterFrame;
 	/// True when a tap on the entrance did the world part of the entry in its turn, before the player goes in
