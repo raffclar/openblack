@@ -59,6 +59,12 @@ bool UpdateState(ecs::components::ChimneySmoke& smoke, bool lit);
 /// Moves the puffs by one step of game time. The drift of the step pushes them
 void Advance(ecs::components::ChimneySmoke& smoke, std::chrono::milliseconds step, const glm::vec3& drift);
 
+/// One frame of the smoke of a building. The game moves the smoke only when the frame draws the building on the screen.
+/// Off the screen, the puffs and the state of the smoke do not change, and the frame takes no drift. Returns true when
+/// the smoke moved.
+bool StepOnBuilding(ecs::components::ChimneySmoke& smoke, bool buildingOnScreen, bool lit, std::chrono::milliseconds step,
+                    const std::function<glm::vec3()>& drift);
+
 /// How a puff looks: the frame of the smoke texture it shows, its half width and its colour with its opacity
 struct Look
 {

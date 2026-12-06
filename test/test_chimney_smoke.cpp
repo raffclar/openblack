@@ -123,6 +123,47 @@ TEST(ChimneySmoke, DyingSmokeGoesOut)
 	EXPECT_EQ(smoke.state, Smoke::State::Out);
 }
 
+// Off the screen, the smoke of a building holds still: its puffs, its state and the random drift do not change
+TEST(ChimneySmoke, TheSmokeOfABuildingOffTheScreenHoldsStill)
+{
+	auto smoke = chimney_smoke::Create({0.0f, 0.0f, 0.0f}, chimney_smoke::k_HomeSmoke, Fixed(0.0f));
+	smoke.state = Smoke::State::Dying;
+	const auto before = smoke.puffs;
+	int drifts = 0;
+	const auto drift = [&drifts]() {
+		++drifts;
+		return glm::vec3(1.0f, 0.0f, 0.0f);
+	};
+	EXPECT_FALSE(chimney_smoke::StepOnBuilding(smoke, false, true, std::chrono::milliseconds {500}, drift));
+	EXPECT_EQ(smoke.state, Smoke::State::Dying);
+	EXPECT_EQ(drifts, 0);
+	for (size_t i = 0; i < Smoke::k_Puffs; ++i)
+	{
+		EXPECT_EQ(smoke.puffs[i].age, before[i].age);
+		EXPECT_EQ(smoke.puffs[i].position, before[i].position);
+	}
+
+	// On the screen, the smoke is lit again and moves with one drift
+	EXPECT_TRUE(chimney_smoke::StepOnBuilding(smoke, true, true, std::chrono::milliseconds {500}, drift));
+	EXPECT_EQ(smoke.state, Smoke::State::Smoking);
+	EXPECT_EQ(drifts, 1);
+	EXPECT_EQ(smoke.puffs[0].age, before[0].age + 127);
+}
+
+// On the screen, a smoke that went out stays out while nobody is home, and takes no drift
+TEST(ChimneySmoke, ASmokeThatWentOutTakesNoDrift)
+{
+	Smoke smoke;
+	smoke.state = Smoke::State::Out;
+	int drifts = 0;
+	const auto drift = [&drifts]() {
+		++drifts;
+		return glm::vec3(0.0f);
+	};
+	EXPECT_FALSE(chimney_smoke::StepOnBuilding(smoke, true, false, std::chrono::milliseconds {16}, drift));
+	EXPECT_EQ(drifts, 0);
+}
+
 TEST(ChimneySmoke, HandStirsTheSmokeNearby)
 {
 	const auto hand = chimney_smoke::WindOf({5.0f, 0.0f, 0.0f}, {30.0f, 0.0f, 40.0f});
