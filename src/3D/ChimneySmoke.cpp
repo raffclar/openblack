@@ -147,6 +147,17 @@ void Advance(ChimneySmoke& smoke, std::chrono::milliseconds step, const glm::vec
 	}
 }
 
+bool StepOnBuilding(ChimneySmoke& smoke, bool buildingOnScreen, bool lit, std::chrono::milliseconds step,
+                    const std::function<glm::vec3()>& drift)
+{
+	if (!buildingOnScreen || !UpdateState(smoke, lit))
+	{
+		return false;
+	}
+	Advance(smoke, step, drift());
+	return true;
+}
+
 Look LookOf(int32_t age, uint32_t rgb)
 {
 	const int32_t opacity =

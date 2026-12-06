@@ -17,6 +17,7 @@
 #include "ECS/Components/ChimneySmoke.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Workshop.h"
+#include "ECS/DrawnOnScreen.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
@@ -95,11 +96,10 @@ void ChimneySmokeSystem::Update(std::chrono::milliseconds frameRealTime, std::ch
 		    // Lit while someone is home, or while a workshop makes a scaffold
 		    const auto* workshop = registry.TryGet<const Workshop>(entity);
 		    const bool makes = workshop != nullptr && workshop->makingTurns != 0;
-		    if (!chimney_smoke::UpdateState(smoke, chimney_smoke::IsLit(abode.presentAtHome > 0, makes)))
-		    {
-			    return;
-		    }
-		    chimney_smoke::Advance(smoke, step, chimney_smoke::Drift(smoke.chimney, _handWind, random));
+		    // The smoke of a building that the frame does not draw on the screen holds still
+		    chimney_smoke::StepOnBuilding(smoke, ecs::DrawnOnScreen(registry, entity),
+		                                  chimney_smoke::IsLit(abode.presentAtHome > 0, makes), step,
+		                                  [&]() { return chimney_smoke::Drift(smoke.chimney, _handWind, random); });
 	    });
 	// A smoke that is not on a home (for example, the smoke of a creature fart) continues until something removes it
 	Locator::entitiesRegistry::value().Each<ChimneySmoke>(
