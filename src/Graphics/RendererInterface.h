@@ -186,6 +186,9 @@ public:
 		/// Above 0, the mesh is drawn as its environment map alone in its light, at this alpha, where its program takes
 		/// one: a frozen thing's ice shining over it
 		float environmentOnlyAlpha {0.0f};
+		/// The alpha that a floor that shows the reflection covers it by, times the alpha of its texture, where its program
+		/// shows the reflection (u_reflectionCover)
+		float reflectionCoverAlpha {1.0f};
 		/// Textures some of the submeshes are drawn with in place of their skins, by submesh
 		std::span<const std::pair<uint32_t, TextureHandle>> subMeshTextures;
 		/// The submeshes of subMeshTextures that are the temple's pictures: each is drawn in one colour, fogged once at
