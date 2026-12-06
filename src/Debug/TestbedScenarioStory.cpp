@@ -1053,6 +1053,39 @@ void AddSingingStones(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
 	                 {.kind = Kind::RunScript, .delaySeconds = 2.0f, .script = "WhiteChristmasSequence"}},
 	});
+
+	// The songs script of the second land changes the stones into tombstones at night. It starts its night loop only
+	// after the scroll of the stones, so the scenario stops the scroll script and lets the keeper's introduction play.
+	// The hour goes to 23:00 at turn 612 and to 7:00 at turn 812.
+	constexpr double k_Tombstones = 9.0;
+	all.push_back({
+	    .id = "story.singing_stones_night_tombstones",
+	    .name = "The singing stones change into tombstones at night",
+	    .facet = Facet::Story,
+	    .description = "The second land's SingingStonesSongsMain script runs, and the scenario stops the scroll script "
+	                   "that it waits for. After the keeper's introduction, the hour goes to 23:00 and then to 7:00.",
+	    .expected = "At night the nine stones of the ring fade out and nine tombstones stand in their places. In the "
+	                "morning the tombstones go and the stones come back.",
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {k_Ring.x, 25.0f, k_Ring.y - 40.0f}, .look = {k_Ring.x, 10.0f, k_Ring.y}},
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
+	                 {.kind = Kind::StopScript, .delaySeconds = 1.0f, .script = "ChallengeHighlightNotify"},
+	                 {.kind = Kind::SetHour, .delaySeconds = 60.0f, .hour = 23.0f},
+	                 {.kind = Kind::SetHour, .delaySeconds = 20.0f, .hour = 7.0f}},
+	    .checks = {{.label = "nine tombstones stand at night",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "tombstones",
+	                .afterTurns = 620,
+	                .byTurn = 800,
+	                .atLeast = k_Tombstones,
+	                .atMost = k_Tombstones},
+	               {.label = "the tombstones go in the morning",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "tombstones",
+	                .afterTurns = 820,
+	                .byTurn = 1000,
+	                .atMost = 0.0}},
+	});
 }
 
 /// The beach temple puzzle of the second land, as its script makes it: turned a half turn, at its normal size
