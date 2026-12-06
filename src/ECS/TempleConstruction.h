@@ -81,9 +81,13 @@ void CloseSite(entt::entity building);
 /// A town's site at a building goes, the same way. From then on none of the building's other sites takes wood brought by
 /// a hand or a creature, until another site opens.
 void CloseTownsSite(entt::entity building, entt::entity town);
+/// Each site in the town's list goes, the newest first, when the town goes from the game. This includes the sites that a
+/// script gave to the town.
+void CloseSitesOfTown(entt::entity town);
 
 /// At the start of its turn the town removes each of its sites that has no use: the site's building is built and has
-/// its full life. A building that has gone takes its sites with it.
+/// its full life. A building that has gone takes its sites with it. The town examines its sites in the order of its
+/// list, the newest first.
 void PruneSites(entt::entity town);
 
 } // namespace openblack::ecs::construction

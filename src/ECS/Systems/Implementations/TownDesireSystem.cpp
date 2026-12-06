@@ -196,17 +196,11 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 	in.worshipping = static_cast<int32_t>(town.worshippers.size());
 	in.onWayToWorship = static_cast<int32_t>(town.onWayToWorship.size());
 
-	// Its building sites: how much each wants villagers, the builders at it and the most it takes
-	const auto sites = construction::SitesOfTown(townEntity);
-	in.siteDesires.reserve(sites.size());
-	in.siteBuilders.reserve(sites.size());
-	in.sitePlaces.reserve(sites.size());
-	for (const auto building : sites)
-	{
-		in.siteDesires.push_back(construction::DesireForVillagers(townEntity, building));
-		in.siteBuilders.push_back(static_cast<uint32_t>(construction::SiteOf(townEntity, building)->workerCount));
-		in.sitePlaces.push_back(construction::MaxBuilders(building));
-	}
+	// Its building sites, the newest first: how much each wants villagers, the builders at it and the most it takes
+	auto siteNeeds = construction::SiteNeedsOfTown(townEntity);
+	in.siteDesires = std::move(siteNeeds.desires);
+	in.siteBuilders = std::move(siteNeeds.builders);
+	in.sitePlaces = std::move(siteNeeds.places);
 	// The game counts the sky from 2 at night to 0 by day
 	if (Locator::skyClockSystem::has_value())
 	{
