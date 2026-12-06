@@ -47,8 +47,7 @@ constexpr float k_SadWaitExtraSeconds = 3.0f;
 
 /// Pulling silly faces at a villager: going near it (two times its own height away), turning to face it for a tenth of
 /// a second, two times in three the playful clip, then three faces picked at random from the first ten, one each turn,
-/// each held for five seconds. The head looks at the villager from the turn to the end. The second face completes the
-/// action.
+/// each held for five seconds. The head looks at the villager from the turn to the end.
 [[nodiscard]] std::vector<Step> PullSillyFaces(uint32_t villager, float height, const Random& random);
 constexpr float k_SillyFacesHeights = 2.0f;
 constexpr float k_SillyFacesFaceSeconds = 0.1f;
@@ -121,8 +120,8 @@ struct RunLookBack
 /// looks the old way.
 [[nodiscard]] bool RunLooksBack(RunLookBack& state, float turnsPerSecond, float backSeconds, float aheadSeconds);
 
-/// Stroking a hurt thing: picking it up unless it holds something it can stroke already, stroking what it holds (which
-/// completes the action), healing the thing, then putting down what it holds. The face is of compassion all along.
+/// Stroking a hurt thing: picking it up unless it holds something it can stroke already, stroking what it holds,
+/// healing the thing, then putting down what it holds. The face is of compassion all along.
 [[nodiscard]] std::vector<Step> StrokeAndHeal(uint32_t thing, bool holdingStrokeable);
 
 /// Looking at the sun or the moon: turning to face the point, with the head on it, then one time in two pointing at it

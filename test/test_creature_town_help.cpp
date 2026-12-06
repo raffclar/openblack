@@ -7,10 +7,16 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <algorithm>
+#include <vector>
+
 #include <gtest/gtest.h>
 
+#include "Creature/CreatureEmoteAgendas.h"
+#include "Creature/CreatureExplorationAgendas.h"
 #include "Creature/CreatureIdleMind.h"
 #include "Creature/CreaturePlanActions.h"
+#include "Creature/CreatureRestAndHome.h"
 #include "Creature/CreatureTownHelp.h"
 
 using namespace openblack;
@@ -123,7 +129,7 @@ TEST(CreatureTownHelp, FieldFoodIsPutByTheWorshipSite)
 	EXPECT_FLOAT_EQ((*agenda)[4].movement.maxDistance, 10.0f);
 	EXPECT_EQ((*agenda)[5].order.kind, ObjectOrder::Kind::Discard);
 	EXPECT_EQ((*agenda)[5].order.animation, 97u);
-	EXPECT_EQ((*agenda)[5].effect, Effect::Completed);
+	EXPECT_EQ((*agenda)[5].effect, Effect::None);
 }
 
 // A cow: picked up unless held, the store faced, the throw place reached and the cow thrown in
@@ -148,7 +154,7 @@ TEST(CreatureTownHelp, ACowIsDroppedInTheStore)
 	EXPECT_FALSE(help::IsCowKind(AnimalInfo::Lion));
 }
 
-// A breeder: picked up, stroked (done there), made a breeder and put down
+// A breeder: picked up, stroked, made a breeder and put down
 TEST(CreatureTownHelp, AVillagerIsMadeABreeder)
 {
 	const auto agenda = plan_actions::Agenda(ActionNamed("MakeBreederDisciple"), 5, {}, {.height = 10.0f}, First);
@@ -156,7 +162,7 @@ TEST(CreatureTownHelp, AVillagerIsMadeABreeder)
 	ASSERT_EQ(agenda->size(), 4);
 	EXPECT_EQ((*agenda)[1].order.kind, ObjectOrder::Kind::Keep);
 	EXPECT_EQ((*agenda)[1].order.animation, 100u);
-	EXPECT_EQ((*agenda)[1].effect, Effect::Completed);
+	EXPECT_EQ((*agenda)[1].effect, Effect::None);
 	EXPECT_EQ((*agenda)[2].kind, Step::Kind::MakeDisciple);
 	EXPECT_EQ((*agenda)[2].object, 5u);
 	EXPECT_EQ((*agenda)[3].order.kind, ObjectOrder::Kind::Discard);
@@ -221,8 +227,14 @@ TEST(CreatureTownHelp, TheTotemStepMovesTheTownShare)
 	commands = Think(mind, senses, First);
 	ASSERT_TRUE(commands.totem.has_value());
 	EXPECT_FLOAT_EQ(commands.totem->share, 1.0f);
-	EXPECT_EQ(commands.effect, Effect::Completed);
+	// The totem step does not count the action as done. Its last stage has no code, so the agenda ends on the next
+	// turn, and the end of the agenda counts the action as done in that turn.
+	EXPECT_EQ(commands.effect, Effect::None);
 	EXPECT_EQ(mind.step, 4u);
+	EXPECT_FALSE(AgendaOver(mind));
+	commands = Think(mind, senses, First);
+	EXPECT_EQ(commands.effect, Effect::None);
+	EXPECT_TRUE(AgendaOver(mind));
 
 	IdleMind gone;
 	gone.agenda = help::MoveTotem(4, false);
@@ -252,7 +264,7 @@ TEST(CreatureTownHelp, PlayingWithVillagers)
 	EXPECT_EQ(play[4].order.kind, ObjectOrder::Kind::PointAt);
 	ASSERT_TRUE(play[4].order.seconds.has_value());
 	EXPECT_FLOAT_EQ(*play[4].order.seconds, 5.0f);
-	EXPECT_EQ(play[4].effect, Effect::Completed);
+	EXPECT_EQ(play[4].effect, Effect::None);
 	EXPECT_EQ(play[4].face, creature_face::Cue::Smile);
 	EXPECT_EQ(help::PlayWithVillager(3, 10.0f, First).size(), 5);
 
@@ -273,4 +285,30 @@ TEST(CreatureTownHelp, ThePlayerOfACreatureWatchesIt)
 	EXPECT_EQ(WatchingPlayer(PlayerNames::PLAYER_THREE, true, PlayerNames::PLAYER_ONE), PlayerNames::PLAYER_THREE);
 	EXPECT_EQ(WatchingPlayer(PlayerNames::NEUTRAL, false, PlayerNames::PLAYER_ONE), PlayerNames::PLAYER_ONE);
 	EXPECT_FALSE(WatchingPlayer(PlayerNames::NEUTRAL, true, PlayerNames::PLAYER_ONE).has_value());
+}
+
+// In the game, only the end of the last step and the step that counts the action as done before a throw into a store
+// see to the desire. No step of these agendas counts the action as done, so the end of the agenda counts it one time.
+TEST(CreatureTownHelp, OnlyTheEndOfTheseAgendasCountsTheActionAsDone)
+{
+	const std::vector<std::vector<Step>> agendas {
+	    creature_emote::PullSillyFaces(3, 10.0f, Last),
+	    creature_emote::StrokeAndHeal(3, false),
+	    creature_emote::LookAtSky({4000.0f, 900.0f, 0.0f}, true, First),
+	    creature_exploration::GoToHillAndWalkAlongRidge({100.0f, 200.0f}, 10.0f),
+	    creature_exploration::LookAtMountains({50.0f, 60.0f}, First),
+	    RestToGetBetter(),
+	    GoHomeToRecover({1.0f, 2.0f}, 10.0f),
+	    PrayAtTemple({1.0f, 2.0f}, 10.0f),
+	    help::MakeBreeder(3),
+	    help::PlayWithVillager(3, 10.0f, Last),
+	    help::PutFieldFoodBySite(help::HandfulSource {.thing = 9, .point = {7.0f, 8.0f}}, {1.0f, 2.0f}, 10.0f),
+	    help::MoveTotem(4, true),
+	    help::MoveTotem(4, false),
+	};
+	for (size_t i = 0; i < agendas.size(); ++i)
+	{
+		EXPECT_TRUE(std::ranges::none_of(agendas[i], [](const Step& step) { return step.effect == Effect::Completed; }))
+		    << "agenda " << i;
+	}
 }

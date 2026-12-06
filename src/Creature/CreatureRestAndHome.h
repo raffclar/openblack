@@ -42,7 +42,7 @@ constexpr float k_FurthestFromHome = 1000.0f;
 [[nodiscard]] bool IsBetter(float life, float exhaustion);
 
 /// The rest itself: the sleep clips, mirrored half the time, with the eyes closed. The loop lasts until the creature is
-/// better. The action counts as done once it is up.
+/// better.
 [[nodiscard]] Step RestStep();
 
 /// Resting to get better where it is: facing down the slope, resting, then a dazed look about with a grimace
@@ -93,7 +93,7 @@ constexpr float k_TempleStopRoutes = 1.3f;
 /// to the place where it stops
 [[nodiscard]] std::vector<Step> EnterTemple(glm::vec2 home, glm::vec3 heart, glm::vec2 stop, float height);
 
-/// Praying at its temple: walking home until within its height, then praying. The action counts as done as it arrives.
+/// Praying at its temple: walking home until within its height, then praying
 [[nodiscard]] std::vector<Step> PrayAtTemple(glm::vec2 home, float height);
 constexpr size_t k_PrayAnimation = 221;
 
