@@ -38,7 +38,8 @@ constexpr float k_RecognisedShownSeconds = 2.0f;
 /// From the screen the path is measured on to ImGui's
 float ToDisplay()
 {
-	return ImGui::GetIO().DisplaySize.y / gesture::k_ReferenceHeight;
+	const auto& size = ImGui::GetIO().DisplaySize;
+	return 1.0f / gesture::ReferencePerPixel({size.x, size.y});
 }
 
 ImVec2 Display(glm::vec2 point, float scale)
@@ -218,7 +219,7 @@ void Gestures::DrawTools() noexcept
 	if (ImGui::Button("Draw it"))
 	{
 		const auto aspect = system.GetScreenAspect();
-		const glm::vec2 middle {gesture::k_ReferenceHeight * aspect * 0.5f, gesture::k_ReferenceHeight * 0.5f};
+		const glm::vec2 middle = gesture::ReferenceScreen(aspect) * 0.5f;
 		if (auto path =
 		        gesture::TraceGesture(system.GetTemplates(), static_cast<GestureType>(_gesture), middle, 320.0f, aspect))
 		{

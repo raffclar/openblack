@@ -510,7 +510,7 @@ void Game::UpdateGestures(const Camera& camera, glm::ivec2 screenSize, float del
 	// message at the place.
 	if (const auto drawing = Locator::gestureSystem::value().GetDrawingPoint())
 	{
-		const auto pixel = glm::ivec2(*drawing * (size.y / gesture::k_ReferenceHeight));
+		const auto pixel = glm::ivec2(*drawing / gesture::ReferencePerPixel(size));
 		Locator::handPressSystem::value().MovePointer(pixel);
 		Locator::gameActionSystem::value().DrawnMouseMessage(pixel);
 	}

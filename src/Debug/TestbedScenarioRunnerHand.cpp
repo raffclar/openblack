@@ -716,11 +716,10 @@ std::string Runner::DrawGesture(GestureType gesture, glm::vec2 offset)
 		return "no gestures";
 	}
 	auto& gestures = Locator::gestureSystem::value();
-	// Across the middle of the screen, or moved from it by a part of the screen's width and height, a little under half
-	// its height across
+	// Across the middle of the screen, or moved from it by a part of the screen's width and height. The shape is 320
+	// pixels of the path across, about half the height of the screen's 4:3 middle.
 	const auto aspect = gestures.GetScreenAspect();
-	const glm::vec2 middle {gesture::k_ReferenceHeight * aspect * (0.5f + offset.x),
-	                        gesture::k_ReferenceHeight * (0.5f + offset.y)};
+	const glm::vec2 middle = gesture::ReferenceScreen(aspect) * (glm::vec2(0.5f) + offset);
 	constexpr float k_Size = 320.0f;
 	auto path = gesture::TraceGesture(gestures.GetTemplates(), gesture, middle, k_Size, aspect);
 	if (!path.has_value())
