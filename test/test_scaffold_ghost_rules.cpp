@@ -151,3 +151,14 @@ TEST(ScaffoldGhostRules, TheScaffoldOnASiteBecomesSmallToALimit)
 	EXPECT_EQ(scaffold_ghost::ScaleOnSite(0.2f, 0.7f), left * 0.7f);
 	EXPECT_EQ(scaffold_ghost::ScaleOnSite(0.9f, 0.7f), scaffold_ghost::k_SmallestOnSite);
 }
+
+TEST(ScaffoldGhostRules, OnlyThePhantomOnASiteTakesTheShapeOfTheLand)
+{
+	// The phantom on a building site takes the shape of the land, also the phantom of a house
+	EXPECT_TRUE(scaffold_ghost::FollowsLand(false, false));
+	// The phantom in the hand stays rigid
+	EXPECT_FALSE(scaffold_ghost::FollowsLand(false, true));
+	// The copy at a yard place stays rigid
+	EXPECT_FALSE(scaffold_ghost::FollowsLand(true, false));
+	EXPECT_FALSE(scaffold_ghost::FollowsLand(true, true));
+}

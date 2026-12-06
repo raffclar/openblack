@@ -2078,6 +2078,9 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_instance_walk graphics/test_instance_walk.cpp
 )
+openblack_setup_and_add_test(
+  test_instance_list_key graphics/test_instance_list_key.cpp
+)
 openblack_setup_and_add_test(test_hand_reports test_hand_reports.cpp)
 if(MSVC)
   target_compile_options(test_hand_reports PRIVATE /bigobj)

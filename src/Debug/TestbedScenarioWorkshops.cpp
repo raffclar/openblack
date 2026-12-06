@@ -963,4 +963,44 @@ void testbed_scenarios::AddWorkshopScenarios(std::vector<Scenario>& all)
 	                  .script = "TheWorkshopComplete",
 	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 0}}}},
 	});
+
+	// A hill south of the first land's village, with a workshop on its west side
+	constexpr glm::vec2 k_LandOneMiddle {2240.0f, 2640.0f};
+	const auto onLandOne = [k_LandOneMiddle](float x, float z) { return glm::vec2(x, z) - k_LandOneMiddle; };
+	const auto hillWorkshop = onLandOne(1810.0f, 2598.0f);
+	const auto hillScaffold = onLandOne(1835.0f, 2605.0f);
+	all.push_back({
+	    .id = "objects.scaffold_phantom_follows_land",
+	    .name = "The phantom of a building on a site on a hill takes the shape of the land",
+	    .facet = Facet::Objects,
+	    .description = "The first land of the story. A workshop of the home town stands on the west side of a hill south "
+	                   "of the village. After one second, CREATE makes a scaffold 25 m east of the workshop, on the "
+	                   "hill. SET_SCAFFOLD_PROPERTIES gives it the workshop (abode number 9), the size 3 and the order "
+	                   "to clear its ground. Then SET_ACTIVE starts its site.",
+	    .expected = "The phantom of the workshop over the site takes the shape of the hill, as the workshop beside it "
+	                "does: no part of the phantom goes into the hill. The workshop beside it also keeps the shape of the "
+	                "hill while the phantom shows. Pick the scaffold up: the phantom in the hand stays rigid.",
+	    .environment = {.land = Land::Story, .storyLand = "Land1.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {hillWorkshop - glm::vec2 {20.0f}, hillScaffold + glm::vec2 {20.0f}}},
+	    .objects = {{.type = AbodeInfo::NorseWorkshop, .offset = hillWorkshop, .landTown = k_HomeTown}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 1.0f,
+	                  .script = "CREATE",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Integer,
+	                                       .number = static_cast<float>(script::ObjectType::Scaffold)},
+	                                      {.kind = ScriptArgument::Kind::Integer, .number = 5000.0f},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = hillScaffold}}},
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 0.0f,
+	                  .script = "SET_SCAFFOLD_PROPERTIES",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Made, .index = 0},
+	                                      {.kind = ScriptArgument::Kind::Integer, .number = k_WorkshopNumber},
+	                                      {.kind = ScriptArgument::Kind::Number, .number = k_WorkshopSize},
+	                                      {.kind = ScriptArgument::Kind::Integer, .number = 1.0f}}},
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 0.0f,
+	                  .script = "SET_ACTIVE",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Integer, .number = 1.0f},
+	                                      {.kind = ScriptArgument::Kind::Made, .index = 0}}}},
+	});
 }

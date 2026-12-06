@@ -21,6 +21,8 @@
 #include <entt/entity/entity.hpp>
 #include <glm/mat4x4.hpp>
 
+#include "Graphics/InstanceListKey.h"
+
 /// The walk over the things with a model that fills their instances in each frame. Most of the things that it visits are
 /// outside the land's draw list: they show nothing, or they only keep a slot for a thing too far off. The walk keeps,
 /// in the order of its visits, what it found for each thing. A later frame then visits only the things that can show,
@@ -41,10 +43,10 @@ enum class Kind : uint8_t
 	Gone,
 };
 
-/// The slot that a thing too far off keeps at the back of the instances of its model
+/// The slot that a thing too far off keeps at the back of the instances of its list
 struct GoneSlot
 {
-	entt::id_type mesh {0};
+	InstanceListKey list;
 	glm::mat4 model {1.0f};
 };
 
@@ -242,14 +244,14 @@ public:
 	[[nodiscard]] std::span<const Entry> Entries() const noexcept { return _entries; }
 
 	/// The thing keeps a slot for a thing too far off
-	void SetGone(Entry& entry, entt::id_type mesh, const glm::mat4& model)
+	void SetGone(Entry& entry, InstanceListKey list, const glm::mat4& model)
 	{
 		if (entry.gone == k_NoSlot)
 		{
 			entry.gone = static_cast<uint32_t>(_slots.size());
 			_slots.emplace_back();
 		}
-		_slots[entry.gone] = {.mesh = mesh, .model = model};
+		_slots[entry.gone] = {.list = list, .model = model};
 		entry.kind = Kind::Gone;
 	}
 
