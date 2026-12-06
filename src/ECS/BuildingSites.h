@@ -34,6 +34,8 @@ namespace openblack::ecs::construction
 
 /// The buildings at which a town has a site
 [[nodiscard]] std::vector<entt::entity> SitesOfTown(entt::entity town);
+/// The buildings at which a town has a site, in the order of the town's list: the newest site first
+[[nodiscard]] std::vector<entt::entity> SitesOfTownNewestFirst(entt::entity town);
 
 /// The town a building going up was planned by, none if none
 [[nodiscard]] entt::entity TownOfSite(entt::entity building);
