@@ -244,9 +244,9 @@ TEST(TempleExteriorMorph, TheMeshIsBlendedAgainOnlyWhenTheLookMovesMoreThanThree
 TEST(TempleExteriorMorph, EveryTempleWithALookIsBlendedAgainAfterALoad)
 {
 	const Blend wanted {.look = {0.2f, 0.5f}, .textureSet = 1};
-	EXPECT_TRUE(BlendsAfterLoad(glm::vec2 {0.2f, 0.5f}, std::nullopt, wanted));
-	EXPECT_TRUE(BlendsAfterLoad(glm::vec2 {0.0f, 0.0f}, std::nullopt, wanted));
-	EXPECT_FALSE(BlendsAfterLoad(std::nullopt, std::nullopt, wanted));
+	EXPECT_EQ(BlendAfterLoad(glm::vec2 {0.2f, 0.5f}, std::nullopt, 1), wanted);
+	EXPECT_EQ(BlendAfterLoad(glm::vec2 {0.0f, 0.0f}, std::nullopt, 1), (Blend {.look = {0.0f, 0.0f}, .textureSet = 1}));
+	EXPECT_EQ(BlendAfterLoad(std::nullopt, std::nullopt, 1), std::nullopt);
 }
 
 // A load of a world state over the same world keeps each mesh that the cache blended for the same look and textures.
@@ -254,10 +254,60 @@ TEST(TempleExteriorMorph, EveryTempleWithALookIsBlendedAgainAfterALoad)
 TEST(TempleExteriorMorph, AMeshInTheCacheOfTheSameBlendStaysAfterALoad)
 {
 	const Blend wanted {.look = {0.2f, 0.5f}, .textureSet = 1};
-	EXPECT_FALSE(BlendsAfterLoad(glm::vec2 {0.2f, 0.5f}, wanted, wanted));
-	EXPECT_TRUE(BlendsAfterLoad(glm::vec2 {0.2f, 0.5f}, Blend {.look = {0.2f, 0.6f}, .textureSet = 1}, wanted));
-	EXPECT_TRUE(BlendsAfterLoad(glm::vec2 {0.2f, 0.5f}, Blend {.look = {0.3f, 0.5f}, .textureSet = 1}, wanted));
-	EXPECT_TRUE(BlendsAfterLoad(glm::vec2 {0.2f, 0.5f}, Blend {.look = {0.2f, 0.5f}, .textureSet = 2}, wanted));
+	EXPECT_EQ(BlendAfterLoad(glm::vec2 {0.2f, 0.5f}, wanted, 1), std::nullopt);
+	EXPECT_EQ(BlendAfterLoad(glm::vec2 {0.2f, 0.5f}, Blend {.look = {0.2f, 0.6f}, .textureSet = 1}, 1), wanted);
+	EXPECT_EQ(BlendAfterLoad(glm::vec2 {0.2f, 0.5f}, Blend {.look = {0.3f, 0.5f}, .textureSet = 1}, 1), wanted);
+	EXPECT_EQ(BlendAfterLoad(glm::vec2 {0.2f, 0.5f}, Blend {.look = {0.2f, 0.5f}, .textureSet = 2}, 1), wanted);
+}
+
+// After a load the mesh is the blend of the look of the last blend, not of the look that the temple has now. The gate
+// then blends again at the same turn as in the game with no load.
+TEST(TempleExteriorMorph, ALoadContinuesTheBlendsOfTheGameWithNoLoad)
+{
+	constexpr float k_Target = 0.6f;
+	constexpr int k_Turns = 20;
+	constexpr int k_SaveTurn = 7;
+	struct State
+	{
+		float size;
+		std::optional<glm::vec2> blendedFor;
+	};
+	// One turn of the temple: a step toward the target, then a blend when the gate opens. It gives the look of a blend.
+	const auto turn = [](State& state) -> std::optional<glm::vec2> {
+		state.size = Step(state.size, k_Target);
+		const glm::vec2 look {state.size, 0.5f};
+		if (NeedsBlend(state.blendedFor, look, true))
+		{
+			state.blendedFor = look;
+			return look;
+		}
+		return std::nullopt;
+	};
+
+	State played {.size = 0.0f, .blendedFor = std::nullopt};
+	std::vector<std::optional<glm::vec2>> playedBlends;
+	State saved {};
+	for (int i = 0; i < k_Turns; ++i)
+	{
+		playedBlends.push_back(turn(played));
+		if (i == k_SaveTurn)
+		{
+			saved = played;
+		}
+	}
+	// The save comes between two blends, so the look of the last blend is not the look of the temple
+	ASSERT_TRUE(saved.blendedFor.has_value());
+	ASSERT_NE(saved.blendedFor->x, saved.size);
+
+	State loaded = saved;
+	const auto blend = BlendAfterLoad(loaded.blendedFor, std::nullopt, 1);
+	ASSERT_TRUE(blend.has_value());
+	EXPECT_EQ(blend->look, *saved.blendedFor);
+	EXPECT_EQ(loaded.blendedFor, saved.blendedFor);
+	for (int i = k_SaveTurn + 1; i < k_Turns; ++i)
+	{
+		EXPECT_EQ(turn(loaded), playedBlends[static_cast<size_t>(i)]) << "turn " << i;
+	}
 }
 
 // The meshes made for a temple are its own mesh and the mesh of its worship sites in its skin. A land change lets go of
