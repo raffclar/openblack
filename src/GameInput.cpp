@@ -232,6 +232,8 @@ void Game::UpdateInput()
 			actions.PairClicks(event);
 			Locator::events::value().Create<SDL_Event>(event);
 		};
+		// The key downs of this frame start with none
+		actions.StartKeyFrame();
 		SDL_Event e;
 		while (SDL_PollEvent(&e) != 0)
 		{

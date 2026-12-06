@@ -262,6 +262,11 @@ public:
 	/// A key goes down, a repeat of a held key too: whether a box on the screen takes the keyboard now. The answer
 	/// stays until the next key goes down. While a box has the keyboard, every action reads as not held
 	virtual void BoxKeyDown([[maybe_unused]] bool boxWantsKeys) {}
+	/// A new frame of input starts: no key went down in it yet
+	virtual void StartKeyFrame() {}
+	/// A key goes down, a repeat of a held key too. False when the key does nothing: it is the same key, with the same
+	/// modifiers, as the last key down that the frame keeps, or the frame keeps the full number of key downs
+	[[nodiscard]] virtual bool KeepKeyDown([[maybe_unused]] const SDL_Event& event) { return true; }
 	/// The player answers a message box of the game, which gives the keyboard back at once
 	virtual void BoxAnswered() {}
 	/// Whether a box has the keyboard, as the last key that went down found it
