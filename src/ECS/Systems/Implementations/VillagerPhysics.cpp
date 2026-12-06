@@ -176,6 +176,11 @@ std::optional<PlayerNames> villager_physics::DropperOf(const Registry& registry,
 	return dropper;
 }
 
+std::optional<PlayerNames> villager_physics::WaterDeathKillerOf(bool hadBody, std::optional<PlayerNames> thrower)
+{
+	return hadBody ? thrower : std::optional(PlayerNames::NEUTRAL);
+}
+
 std::optional<PlayerNames> villager_physics::DrowningKillerOf(const Registry& registry, entt::entity villager)
 {
 	const auto* last = registry.TryGet<const LastInteractingPlayer>(villager);
@@ -283,9 +288,10 @@ void villager_physics::Land(PhysicsEntry* entry, entt::entity villager)
 			else
 			{
 				// Killed in the air, it drowns as it lands, put down to the thrower's player
-				villager_fire::DieByEffect(villager, villager_fire::DeathCause {.reason = DeathReason::PlayerInteractionDrown,
-				                                                                .killer = player,
-				                                                                .weight = k_DrowningDeathWeight});
+				villager_fire::DieByEffect(villager,
+				                           villager_fire::DeathCause {.reason = DeathReason::PlayerInteractionDrown,
+				                                                      .killer = WaterDeathKillerOf(entry != nullptr, player),
+				                                                      .weight = k_DrowningDeathWeight});
 			}
 			return;
 		}
