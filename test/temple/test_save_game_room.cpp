@@ -372,15 +372,3 @@ TEST(SaveGameRoom, TheScrollTextMovesInFrontOneFrameAfterTheCameraComesPastHalfW
 	EXPECT_EQ(StepScrollSwitch(true, 0.0f),
 	          (ScrollSwitch {.drawInFront = true, .inFrontAfter = false, .writeOnTexture = true}));
 }
-
-TEST(SaveGameRoom, OnlyANewTemplePutsTheScrollBackToItsTop)
-{
-	using rules::KeptScroll;
-	using rules::ScrollAfterLandChange;
-	const KeptScroll turned {.position = 120, .inFront = true};
-	// A new temple has the scroll at its top, with its text on the scroll
-	EXPECT_EQ(KeptScroll {}, (KeptScroll {.position = 0, .inFront = false}));
-	EXPECT_EQ(ScrollAfterLandChange(turned, true), KeptScroll {});
-	// A change of land in the same game keeps the scroll as the player left it
-	EXPECT_EQ(ScrollAfterLandChange(turned, false), turned);
-}

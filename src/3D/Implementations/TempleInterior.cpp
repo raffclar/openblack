@@ -421,7 +421,7 @@ void TempleInterior::CreateScrolls()
 	// Each visit reads the saved games of the player's folder again
 	_scrollSavedGames.Forget();
 	_scrolls = std::make_unique<TempleScrolls>(_interface->GetTexts(), _interface->GetFont(), _roomPictures->parchment);
-	_scrolls->Create(ScrollFacts(), std::move(_keptScrolls), _keptSaveGameScroll);
+	_scrolls->Create(ScrollFacts(), std::move(_keptScrolls), _keptScrollPositions);
 	_signs = std::make_unique<TempleSigns>(_interface->GetTexts(), _interface->GetFont());
 
 	// The main room finds the buttons of what the map shows as it is set up
@@ -539,7 +539,7 @@ void TempleInterior::PrepareScrolls()
 	}
 	ReadRoomPictures();
 	TempleScrolls scrolls(_interface->GetTexts(), _interface->GetFont(), _roomPictures->parchment);
-	scrolls.Create(ScrollFacts(), std::move(_keptScrolls), _keptSaveGameScroll);
+	scrolls.Create(ScrollFacts(), std::move(_keptScrolls), _keptScrollPositions);
 	_keptScrolls = scrolls.TakeTextures();
 }
 
@@ -2359,8 +2359,8 @@ void TempleInterior::CloseForNewLand(bool newTemple)
 		Close();
 		_leaveTo.reset();
 	}
-	// The close above keeps the scroll first, thus a new temple forgets it after the close
-	_keptSaveGameScroll = temple::save_game_room::ScrollAfterLandChange(_keptSaveGameScroll, newTemple);
+	// The close above keeps the scrolls first, thus a new temple forgets them after the close
+	_keptScrollPositions = temple_scrolls::ScrollsAfterLandChange(_keptScrollPositions, newTemple);
 }
 
 void TempleInterior::SaveState(ecs::reflection::BinaryWriter& out) const
@@ -2477,10 +2477,10 @@ void TempleInterior::Close()
 	// The creature's room's flames, smoke and mist are entities of the land's registry, so they go before the land
 	_creatureCaveEffects.reset();
 	_people.reset();
-	// The next visit uses the scrolls' textures again. It also shows the save game room's scroll as the player left it.
+	// The next visit uses the scrolls' textures again. It also shows each scroll as the player left it.
 	if (_scrolls != nullptr)
 	{
-		_keptSaveGameScroll = _scrolls->GetSaveGameScroll();
+		_keptScrollPositions = _scrolls->GetKeptScrolls();
 		_keptScrolls = _scrolls->TakeTextures();
 	}
 	_scrolls.reset();

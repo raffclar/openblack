@@ -285,7 +285,7 @@ public:
 	virtual void Deactivate() = 0;
 	/// Closes the temple at once as its land goes, before the land's entities do: everything its rooms made goes with
 	/// it, and the island's camera and drawing come back, without the walk out to the island. A new temple, at the start
-	/// of each game and at each load, also puts the save game room's scroll back to its top.
+	/// of each game and at each load, also puts every scroll of the rooms back to its top.
 	virtual void CloseForNewLand(bool newTemple) = 0;
 	/// The multiplayer front end starts: the player goes straight into the future room, open or not, with the camera
 	/// past the room's path. While the front end is up, the room shows no words and turns slowly by itself behind the
