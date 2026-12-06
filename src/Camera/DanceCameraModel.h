@@ -45,6 +45,8 @@ public:
 	void SetFlight(glm::vec3 /*origin*/, glm::vec3 /*focus*/, float /*rise*/) override {}
 	[[nodiscard]] glm::vec3 GetTargetOrigin() const override { return _origin; }
 	[[nodiscard]] glm::vec3 GetTargetFocus() const override { return _focus; }
+	/// The hand can continue to draw a gesture while the camera moves to the dance
+	[[nodiscard]] bool LetsHandDrawWhileMoving() const override { return true; }
 
 private:
 	entt::entity _dance;

@@ -1018,6 +1018,7 @@ openblack_setup_and_add_test(
 )
 openblack_setup_and_add_test(test_artefact_rules test_artefact_rules.cpp)
 openblack_setup_and_add_test(test_camera_limits camera/test_camera_limits.cpp)
+openblack_setup_and_add_test(test_camera_hand_draw camera/test_camera_hand_draw.cpp)
 openblack_setup_and_add_test(test_ground_shadow graphics/test_ground_shadow.cpp)
 openblack_setup_and_add_test(
   test_throw_lead_shadow graphics/test_throw_lead_shadow.cpp
