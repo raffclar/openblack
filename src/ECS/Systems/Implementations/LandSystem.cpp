@@ -1310,10 +1310,11 @@ void LandSystem::PrepareNewLand(land_change::Kind change)
 	}
 	View().CloseMenuForNewLand();
 	// A land that goes while the player is in the temple closes it first, so that nothing of its rooms, such as the
-	// creature's room's flames and smoke, keeps entities of the land after they have gone
+	// creature's room's flames and smoke, keeps entities of the land after they have gone. The start of a game and a
+	// load also make a new temple.
 	if (Locator::temple::has_value())
 	{
-		Locator::temple::value().CloseForNewLand();
+		Locator::temple::value().CloseForNewLand(rules.newTemple);
 	}
 	// The player's creature is kept with its mind and body before anything of the land goes, for a later land's script
 	// to load it again, a new game's included: it is the creature the profile keeps. The players keep what is theirs

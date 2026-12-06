@@ -421,7 +421,7 @@ void TempleInterior::CreateScrolls()
 	// Each visit reads the saved games of the player's folder again
 	_scrollSavedGames.Forget();
 	_scrolls = std::make_unique<TempleScrolls>(_interface->GetTexts(), _interface->GetFont(), _roomPictures->parchment);
-	_scrolls->Create(ScrollFacts(), std::move(_keptScrolls));
+	_scrolls->Create(ScrollFacts(), std::move(_keptScrolls), _keptSaveGameScroll);
 	_signs = std::make_unique<TempleSigns>(_interface->GetTexts(), _interface->GetFont());
 
 	// The main room finds the buttons of what the map shows as it is set up
@@ -539,7 +539,7 @@ void TempleInterior::PrepareScrolls()
 	}
 	ReadRoomPictures();
 	TempleScrolls scrolls(_interface->GetTexts(), _interface->GetFont(), _roomPictures->parchment);
-	scrolls.Create(ScrollFacts(), std::move(_keptScrolls));
+	scrolls.Create(ScrollFacts(), std::move(_keptScrolls), _keptSaveGameScroll);
 	_keptScrolls = scrolls.TakeTextures();
 }
 
@@ -2349,17 +2349,18 @@ void TempleInterior::LeaveMultiplayerFrontEnd()
 	Deactivate();
 }
 
-void TempleInterior::CloseForNewLand()
+void TempleInterior::CloseForNewLand(bool newTemple)
 {
-	if (!_active)
+	if (_active)
 	{
-		return;
+		// The new land places the camera and starts its own help, so nothing of the walk out is wanted
+		_lock.Clear();
+		_heldDialogue.reset();
+		Close();
+		_leaveTo.reset();
 	}
-	// The new land places the camera and starts its own help, so nothing of the walk out is wanted
-	_lock.Clear();
-	_heldDialogue.reset();
-	Close();
-	_leaveTo.reset();
+	// The close above keeps the scroll first, thus a new temple forgets it after the close
+	_keptSaveGameScroll = temple::save_game_room::ScrollAfterLandChange(_keptSaveGameScroll, newTemple);
 }
 
 void TempleInterior::SaveState(ecs::reflection::BinaryWriter& out) const
@@ -2476,9 +2477,10 @@ void TempleInterior::Close()
 	// The creature's room's flames, smoke and mist are entities of the land's registry, so they go before the land
 	_creatureCaveEffects.reset();
 	_people.reset();
-	// The next visit uses the scrolls' textures again
+	// The next visit uses the scrolls' textures again. It also shows the save game room's scroll as the player left it.
 	if (_scrolls != nullptr)
 	{
+		_keptSaveGameScroll = _scrolls->GetSaveGameScroll();
 		_keptScrolls = _scrolls->TakeTextures();
 	}
 	_scrolls.reset();

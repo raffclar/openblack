@@ -28,6 +28,7 @@
 #include "Graphics/GraphicsHandle.h"
 #include "Help/StoryHistory.h"
 #include "Input/KeyBindings.h"
+#include "Temple/SaveGameRoomRules.h"
 #include "Temple/ScrollFacts.h"
 #include "Temple/ScrollPictureLine.h"
 
@@ -137,8 +138,11 @@ public:
 	};
 
 	/// As the rooms are set up: finds each scroll's submesh, makes its texture and writes it. The textures of an earlier
-	/// visit are used again, and a scroll that shows the same as it did then is not written again.
-	void Create(const Facts& facts, KeptTextures kept = {});
+	/// visit are used again, and a scroll that shows the same as it did then is not written again. The save game room's
+	/// scroll starts as the temple kept it.
+	void Create(const Facts& facts, KeptTextures kept = {}, temple::save_game_room::KeptScroll saveGame = {});
+	/// The save game room's scroll now, for the temple to keep for the next visit
+	[[nodiscard]] temple::save_game_room::KeptScroll GetSaveGameScroll() const;
 	/// Gives up the textures of the scrolls for the next visit. The scrolls then have none.
 	[[nodiscard]] KeptTextures TakeTextures();
 
