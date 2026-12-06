@@ -76,7 +76,7 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerAge.h"
-#include "ECS/VillagerRoutine.h"
+#include "ECS/VillagerWorkRules.h"
 #include "ECS/WallHugRules.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
@@ -1623,7 +1623,8 @@ bool AnimalSystem::IsHuntingTargetValid(entt::entity wolf, const Animal& animal,
 	{
 		return false;
 	}
-	const auto point = Xz(registry.Get<const Transform>(prey).position);
+	// The corridor and the turning circles test the map position of the prey
+	const auto point = ecs::thing_map_place::FlatOf(registry, prey);
 	return flock_rules::IsOnCorridor(run->corridor, point, Metres(animal.move.position)) &&
 	       animals::OutsideTurningCircles(Metres(animal.move.position), animal.move.angle, animal.move.speed,
 	                                      TurnAngleOf(animal), point);
@@ -1668,7 +1669,6 @@ void AnimalSystem::Chase(entt::entity wolf, Animal& animal)
 	const auto& info = InfoOf(animal.type);
 	// It heads straight for the prey, unless within a step of it already
 	const auto prey = hunt.prey;
-	const auto preyPoint = Xz(registry.Get<const Transform>(prey).position);
 	if (!(MapDistanceTo(registry, animal, prey) < map_coords::ToMetres(animal.move.speed)))
 	{
 		// The chase is a walk step to the map place of the prey that keeps the height of the hunter
@@ -1689,7 +1689,10 @@ void AnimalSystem::Chase(entt::entity wolf, Animal& animal)
 	    distance < info.attackDistance ? scale * StrideOf(pounceClip.value_or(AnimId::AWolfPounce)) * 0.5f : k_PounceFromFar;
 	if (distance <= reach)
 	{
-		const auto toPrey = gutils::GetAngleFromXZ(Metres(animal.move.position), preyPoint);
+		// It faces the map position of the prey: a prey animal is where its walk took it in this turn
+		const auto toPrey =
+		    gutils::GetAngleFromXZ(map_coords::MapCoords {.x = animal.move.position.x, .z = animal.move.position.y},
+		                           ecs::thing_map_place::Of(registry, prey));
 		if (gutils::GetAngleDifference(animal.move.angle, toPrey) <= k_PounceAngle)
 		{
 			// The end of the chase clears the prey. The hunter keeps the prey for the pounce
@@ -2473,9 +2476,11 @@ bool AnimalSystem::SetupReactToFlyingObject(entt::entity entity, entt::entity ob
 	{
 		return false;
 	}
-	// Measured across the map, against how far the thing flies in two seconds
-	const auto& here = registry.Get<const Transform>(entity).position;
-	if (!living::AnimalFleesFlyingObject(living::MapDistance(here, at->position), speed))
+	// Measured across the map between the map positions of the two, against how far the thing flies in two seconds. The
+	// map position of the animal is where its walk took it in this turn.
+	const float distance =
+	    gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, entity), ecs::thing_map_place::Of(registry, object));
+	if (!living::AnimalFleesFlyingObject(distance, speed))
 	{
 		return false;
 	}
@@ -2533,9 +2538,8 @@ uint32_t AnimalSystem::ReactToFoodPriority(entt::entity entity, entt::entity foo
 {
 	const auto& registry = EntityRegistry();
 	const auto* animal = registry.TryGet<const Animal>(entity);
-	const auto* here = registry.TryGet<const Transform>(entity);
 	const auto* there = food != entt::null && registry.Valid(food) ? registry.TryGet<const Transform>(food) : nullptr;
-	if (animal == nullptr || here == nullptr || there == nullptr)
+	if (animal == nullptr || there == nullptr)
 	{
 		return 0;
 	}
@@ -2559,8 +2563,10 @@ uint32_t AnimalSystem::ReactToFoodPriority(entt::entity entity, entt::entity foo
 	    .eats = info.needsFoodTypes,
 	    .food = foodInfo != nullptr ? foodInfo->foodType : FoodType::None,
 	});
-	return animals::FoodPriority(holdsFood, gutils::GetDistanceInMetres(here->position, there->position),
-	                             reactionInfo.maxDistanceToRunAwayFromObject, interested, tablePriority);
+	// Measured between the map positions of the two: the animal is where its walk took it in this turn
+	const float distance =
+	    gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, entity), ecs::thing_map_place::Of(registry, food));
+	return animals::FoodPriority(holdsFood, distance, reactionInfo.maxDistanceToRunAwayFromObject, interested, tablePriority);
 }
 
 bool AnimalSystem::LookOrGoToFood(entt::entity entity, Animal& animal)
@@ -2573,19 +2579,19 @@ bool AnimalSystem::LookOrGoToFood(entt::entity entity, Animal& animal)
 		return true;
 	case AnimalState::GotoFood:
 	{
-		// It goes to the edge of the food on its own side. With the food gone it stops the reaction
+		// It goes to the edge of the food on its own side, as a villager does. With the food gone it stops the reaction.
 		const auto food = animal.reactingTo;
-		const auto* there = food != entt::null && registry.Valid(food) ? registry.TryGet<const Transform>(food) : nullptr;
-		if (there == nullptr)
+		if (food == entt::null || !registry.Valid(food) || !registry.AllOf<Transform>(food))
 		{
 			GiveUpReaction(entity);
 			return true;
 		}
-		const auto at = Xz(there->position);
-		const auto here = Metres(animal.move.position);
-		const float angle = gutils::Get3DAngleFromXZ(at, here);
-		const float gap = object_measures::TwoDRadius(registry, food) + object_measures::TwoDRadius(registry, entity);
-		SetupMoveRoundTo(entity, animal, villager_routine::Polar(at, angle, gap), AnimalState::ArrivesAtFood);
+		// The edge is out from the map position of the food towards the map position of the animal. The edge keeps the
+		// height of the food above the land.
+		const auto edge = ecs::villager_work::EdgeWorkingPosition(
+		    ecs::thing_map_place::OfWithAltitude(registry, food), ecs::thing_map_place::Of(registry, entity),
+		    object_measures::TwoDRadius(registry, food), object_measures::TwoDRadius(registry, entity));
+		SetupMoveRoundToFixed(entity, animal, {edge.x, edge.z}, AnimalState::ArrivesAtFood, edge.altitude);
 		return true;
 	}
 	case AnimalState::ArrivesAtFood:
