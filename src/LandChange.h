@@ -95,6 +95,9 @@ struct Rules
 	/// every other change of land, the camera stays where it is, as in the game, but it gets a new world model, which
 	/// forgets its glides and its flight.
 	bool cameraAfresh;
+	/// The game makes a new temple, as at the start of each game and at each load. The save game room's scroll then
+	/// starts at its top again. A change of land in the same game keeps the temple.
+	bool newTemple;
 };
 
 [[nodiscard]] constexpr Rules RulesFor(Kind kind)
@@ -114,7 +117,8 @@ struct Rules
 		        .profileCreatureBrought = false,
 		        .commands = Commands::OpenBlockStays,
 		        .freshIds = false,
-		        .cameraAfresh = false};
+		        .cameraAfresh = false,
+		        .newTemple = false};
 	case Kind::FreshScripts:
 		return {.advisors = Advisors::SentHome,
 		        .scriptScreenKept = false,
@@ -128,7 +132,8 @@ struct Rules
 		        .profileCreatureBrought = false,
 		        .commands = Commands::OpenBlockSent,
 		        .freshIds = false,
-		        .cameraAfresh = false};
+		        .cameraAfresh = false,
+		        .newTemple = false};
 	case Kind::NewGame:
 	case Kind::Skirmish:
 		return {.advisors = Advisors::Afresh,
@@ -143,7 +148,8 @@ struct Rules
 		        .profileCreatureBrought = kind == Kind::Skirmish,
 		        .commands = Commands::OpenBlockSent,
 		        .freshIds = false,
-		        .cameraAfresh = false};
+		        .cameraAfresh = false,
+		        .newTemple = true};
 	case Kind::SavedGame:
 		return {.advisors = Advisors::Afresh,
 		        .scriptScreenKept = false,
@@ -157,7 +163,8 @@ struct Rules
 		        .profileCreatureBrought = false,
 		        .commands = Commands::Removed,
 		        .freshIds = false,
-		        .cameraAfresh = false};
+		        .cameraAfresh = false,
+		        .newTemple = true};
 	case Kind::Testbed:
 		break;
 	}
@@ -173,7 +180,8 @@ struct Rules
 	        .profileCreatureBrought = false,
 	        .commands = Commands::Removed,
 	        .freshIds = true,
-	        .cameraAfresh = true};
+	        .cameraAfresh = true,
+	        .newTemple = true};
 }
 
 /// Whether the god of the player brings the creature that the profile keeps, in the first turn after a saved game

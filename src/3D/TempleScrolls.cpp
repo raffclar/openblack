@@ -201,10 +201,10 @@ TempleScrolls::KeptTextures TempleScrolls::TakeTextures()
 	return kept;
 }
 
-void TempleScrolls::Create(const Facts& facts, KeptTextures kept)
+void TempleScrolls::Create(const Facts& facts, KeptTextures kept, temple::save_game_room::KeptScroll saveGame)
 {
-	// Each visit starts with the text of the save game room on its scroll
-	_saveGameInFront = false;
+	// The text of the save game room's scroll stays where the last frame that drew the room put it
+	_saveGameInFront = saveGame.inFront;
 	_saveGameDrawnInFront = false;
 	auto& meshes = Locator::resources::value().GetMeshes();
 	_halfSize = Locator::config::has_value() && Locator::config::value().detail.lowResTextures;
@@ -212,6 +212,11 @@ void TempleScrolls::Create(const Facts& facts, KeptTextures kept)
 	for (const auto& place : k_ScrollPlaces)
 	{
 		Scroll scroll {.room = place.room, .content = place.content, .subMesh = std::nullopt, .texture = std::nullopt};
+		// The save game room's scroll stays turned as far as the player left it
+		if (place.content == Content::SaveGame)
+		{
+			scroll.position = saveGame.position;
+		}
 		const entt::id_type meshId = entt::hashed_string(fmt::format("temple/interior/{}_l3d", place.mesh).c_str()).value();
 		if (meshes.Contains(meshId))
 		{
@@ -264,6 +269,16 @@ void TempleScrolls::Create(const Facts& facts, KeptTextures kept)
 		Redraw(scroll, facts);
 	}
 	Locator::graphicsDevice::value().GetDataGivers().Add(this, [this](resources::Rereads&) { PaintAgain(); });
+}
+
+temple::save_game_room::KeptScroll TempleScrolls::GetSaveGameScroll() const
+{
+	temple::save_game_room::KeptScroll kept {.position = 0, .inFront = _saveGameInFront};
+	if (const auto it = std::ranges::find(_scrolls, Content::SaveGame, &Scroll::content); it != _scrolls.end())
+	{
+		kept.position = it->position;
+	}
+	return kept;
 }
 
 void TempleScrolls::PaintAgain()

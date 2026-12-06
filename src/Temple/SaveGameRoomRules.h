@@ -287,4 +287,22 @@ struct ScrollSwitch
 	return {.drawInFront = true, .inFrontAfter = close, .writeOnTexture = !close};
 }
 
+/// What the temple keeps of the room's scroll from one visit to the next. A new temple has the scroll at its top, with
+/// its text on the scroll.
+struct KeptScroll
+{
+	/// How far the player turned the scroll, in texels from its top
+	int32_t position {0};
+	/// The text of the scroll is in front of the scroll, as the switch of the last frame that drew the room left it
+	bool inFront {false};
+
+	bool operator==(const KeptScroll&) const = default;
+};
+/// The scroll that the next visit shows after a change of land. The start of each game and each load make a new temple,
+/// which puts the scroll back to its top. A change of land in the same game keeps the scroll as it was.
+[[nodiscard]] constexpr KeptScroll ScrollAfterLandChange(KeptScroll kept, bool newTemple) noexcept
+{
+	return newTemple ? KeptScroll {} : kept;
+}
+
 } // namespace openblack::temple::save_game_room

@@ -246,3 +246,15 @@ TEST(LandChange, OnlyTheTestbedStartsTheCameraAsANewProgram)
 	EXPECT_FALSE(RulesFor(Kind::Skirmish).cameraAfresh);
 	EXPECT_FALSE(RulesFor(Kind::SavedGame).cameraAfresh);
 }
+
+TEST(LandChange, TheStartOfAGameAndALoadMakeANewTemple)
+{
+	// The start of each game and each load make a new temple, so that the save game room's scroll is at its top again
+	EXPECT_TRUE(RulesFor(Kind::NewGame).newTemple);
+	EXPECT_TRUE(RulesFor(Kind::Skirmish).newTemple);
+	EXPECT_TRUE(RulesFor(Kind::SavedGame).newTemple);
+	EXPECT_TRUE(RulesFor(Kind::Testbed).newTemple);
+	// A change of land in the same game keeps the temple
+	EXPECT_FALSE(RulesFor(Kind::Story).newTemple);
+	EXPECT_FALSE(RulesFor(Kind::FreshScripts).newTemple);
+}
