@@ -476,6 +476,7 @@ Game::~Game() noexcept
 	{
 		Locator::saveGameSystem::value().SetShowBox({});
 		Locator::saveGameSystem::value().SetReportProblem({});
+		Locator::saveGameSystem::value().SetHelpRecordFile({});
 	}
 	Locator::screenFade::reset();
 	Locator::gameInterface::reset();
@@ -748,6 +749,12 @@ bool Game::Initialize() noexcept
 		// If gui captures this input, do not propagate
 		if (!Locator::debugGui::value().ProcessEvents(event))
 		{
+			// In one frame, a key that goes down again with the same modifiers, and no other key down between, does
+			// nothing. A repeat of a held key is a key down too.
+			if (event.type == SDL_KEYDOWN && !Locator::gameActionSystem::value().KeepKeyDown(event))
+			{
+				return;
+			}
 			// At each key that goes down, a repeat of a held key too, the game finds again whether a box has the keyboard
 			if (event.type == SDL_KEYDOWN)
 			{
@@ -1246,6 +1253,12 @@ void Game::StartPlayView()
 	// The game loop starts: the help record of the player comes from their profile, and the game writes it back at once
 	LoadHelpRecord();
 	SaveHelpRecord();
+	// Each save writes the help record, and each load reads it again
+	if (Locator::saveGameSystem::has_value())
+	{
+		Locator::saveGameSystem::value().SetHelpRecordFile(
+		    {.write = [this]() { SaveHelpRecord(); }, .read = [this]() { LoadHelpRecord(); }});
+	}
 }
 
 void Game::BeforeFirstFrame(bool continued)

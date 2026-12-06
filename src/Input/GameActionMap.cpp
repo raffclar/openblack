@@ -168,6 +168,15 @@ bool GameActionMap::TakeDoubleClick()
 	return marked;
 }
 
+bool GameActionMap::KeepKeyDown(const SDL_Event& event)
+{
+	const auto mod = event.key.keysym.mod;
+	return _keyBuffer.Add({
+	    .key = static_cast<uint32_t>(event.key.keysym.scancode),
+	    .modifiers = key_buffer::Modifiers((mod & KMOD_SHIFT) != 0, (mod & KMOD_CTRL) != 0, (mod & KMOD_ALT) != 0),
+	});
+}
+
 bool GameActionMap::HasQueuedPresses() const
 {
 	return !_queuedPresses.empty() || !_queuedReleases.empty() || _queuedHeld != BindableActionMap::NONE;

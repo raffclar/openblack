@@ -210,6 +210,10 @@ constexpr float k_HomeRange = 140.0f;
 constexpr float k_HomeConfinement = 12.0f;
 /// Kept within an area: a radius is set, unless it is on a leash that doesn't work
 [[nodiscard]] bool IsConfined(float radius, bool leashed, bool leashWorks);
+/// Whether the area that holds the creature stops it from acting on a thing outside the area. A creature that wants to
+/// hang around at home can still act on a part of a temple outside the area: a temple's heart, a worship site or an
+/// altar. The rule applies to the temple of each player.
+[[nodiscard]] bool AreaStopsAct(bool wantsToHangAroundAtHome, bool templePart);
 
 /// What decides whether the area that holds the creature refuses a walk of a new agenda
 struct AgendaArea

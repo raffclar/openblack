@@ -296,9 +296,20 @@ void construction::CloseTownsSite(entt::entity building, entt::entity town)
 	}
 }
 
+void construction::CloseSitesOfTown(entt::entity town)
+{
+	for (const auto building : SitesOfTownNewestFirst(town))
+	{
+		while (SiteOf(town, building) != nullptr)
+		{
+			CloseTownsSite(building, town);
+		}
+	}
+}
+
 void construction::PruneSites(entt::entity town)
 {
-	for (const auto building : SitesOfTown(town))
+	for (const auto building : SitesOfTownNewestFirst(town))
 	{
 		const bool there = Entities().Valid(building);
 		if (building_site::HasNoUse(there, there && IsBuilt(building), there && world_objects::LifeOf(building) >= 1.0f))

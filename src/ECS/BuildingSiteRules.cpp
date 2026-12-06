@@ -12,8 +12,10 @@
 #include <cmath>
 
 #include <algorithm>
+#include <functional>
 #include <limits>
 #include <numbers>
+#include <numeric>
 
 #include <glm/geometric.hpp>
 
@@ -332,6 +334,14 @@ glm::vec3 building_site::WonderPilePoint(glm::vec3 position, const glm::mat3& ro
 	const float y = (back.y * -k_WonderPileBack + side.y * k_WonderPileSide) + position.y;
 	const float z = (back.z * -k_WonderPileBack + side.z * k_WonderPileSide) + position.z;
 	return {x, y, z};
+}
+
+std::vector<size_t> building_site::NewestFirst(std::span<const uint32_t> numbers)
+{
+	std::vector<size_t> order(numbers.size());
+	std::iota(order.begin(), order.end(), size_t {0});
+	std::ranges::stable_sort(order, std::greater {}, [numbers](size_t place) { return numbers[place]; });
+	return order;
 }
 
 std::optional<size_t> building_site::BestRepairSite(std::span<const RepairCandidate> sites)

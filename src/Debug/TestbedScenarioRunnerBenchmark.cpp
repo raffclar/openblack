@@ -372,6 +372,11 @@ std::vector<std::pair<std::string, size_t>> Runner::EntityCounts() const
 	registry.Each<const ecs::components::WorshipIcon>([&shownIcons](entt::entity icon, const ecs::components::WorshipIcon&) {
 		shownIcons += !Locator::spellIconSystem::has_value() || Locator::spellIconSystem::value().Shown(icon) ? 1 : 0;
 	});
+	// The features that are tombstones, such as the singing stones at night
+	size_t tombstones = 0;
+	registry.Each<const ecs::components::Feature>([&tombstones](const ecs::components::Feature& feature) {
+		tombstones += feature.type == FeatureInfo::Tombstone ? 1 : 0;
+	});
 	return {
 	    {"placed", registry.Size<Transform>()},
 	    {"creatures", registry.Size<Creature>()},
@@ -382,6 +387,7 @@ std::vector<std::pair<std::string, size_t>> Runner::EntityCounts() const
 	    {"highlights", registry.Size<ecs::components::ScriptHighlight>()},
 	    {"street lanterns", registry.Size<ecs::components::StreetLantern>()},
 	    {"features", registry.Size<ecs::components::Feature>()},
+	    {"tombstones", tombstones},
 	    {"shield miracles", shieldMiracles},
 	    {"closed shield miracles", closedShieldMiracles},
 	    {"domes", registry.Size<ecs::components::ShieldDome>()},
