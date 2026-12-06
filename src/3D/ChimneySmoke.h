@@ -54,6 +54,13 @@ struct HandWind
 	return someoneAtHome || makesScaffold;
 }
 
+/// Whether the frame draws a smoke. The smoke shows only when it did not go out and the frame draws its building or its
+/// creature on the screen.
+[[nodiscard]] constexpr bool IsDrawn(const ecs::components::ChimneySmoke& smoke, bool ownerOnScreen)
+{
+	return ownerOnScreen && smoke.state != ecs::components::ChimneySmoke::State::Out;
+}
+
 /// Whether a smoke is lit, its home having someone in. Returns whether there is anything left of it to draw.
 bool UpdateState(ecs::components::ChimneySmoke& smoke, bool lit);
 /// Moves the puffs by one step of game time. The drift of the step pushes them

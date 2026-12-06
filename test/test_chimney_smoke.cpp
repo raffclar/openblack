@@ -176,6 +176,20 @@ TEST(ChimneySmoke, TheSmokeOfACreatureMovesOnlyWhileTheCreatureIsOnTheScreen)
 	EXPECT_EQ(smoke.puffs[0].age, before[0].age + 127);
 }
 
+// A smoke shows only on the frames that draw its building or its creature on the screen, and only until it goes out
+TEST(ChimneySmoke, ASmokeShowsOnlyWhileTheFrameDrawsItsOwner)
+{
+	auto smoke = chimney_smoke::Create({0.0f, 0.0f, 0.0f}, chimney_smoke::k_HomeSmoke, Fixed(0.0f));
+	EXPECT_TRUE(chimney_smoke::IsDrawn(smoke, true));
+	EXPECT_FALSE(chimney_smoke::IsDrawn(smoke, false));
+	smoke.state = Smoke::State::Dying;
+	EXPECT_TRUE(chimney_smoke::IsDrawn(smoke, true));
+	EXPECT_FALSE(chimney_smoke::IsDrawn(smoke, false));
+	smoke.state = Smoke::State::Out;
+	EXPECT_FALSE(chimney_smoke::IsDrawn(smoke, true));
+	EXPECT_FALSE(chimney_smoke::IsDrawn(smoke, false));
+}
+
 // On the screen, a smoke that went out stays out while nobody is home, and takes no drift
 TEST(ChimneySmoke, ASmokeThatWentOutTakesNoDrift)
 {
