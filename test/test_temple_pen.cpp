@@ -28,6 +28,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/Implementations/CreaturePenSystem.h"
+#include "ECS/ThingMapPlace.h"
 
 using namespace openblack;
 using namespace openblack::temple_pen;
@@ -286,6 +287,28 @@ TEST_F(CreaturePenSystemTest, AGrowthInThePenShowsFromTheNextTurn)
 	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), before);
 	_system.ProcessTurn(_registry);
 	EXPECT_LT(ShownSize(_registry.Get<const Creature>(creature)), before);
+}
+
+// The shrink goes by the map position that the last turn of the creature gave it, not by the place of its body now
+TEST_F(CreaturePenSystemTest, TheShrinkGoesByTheMapPositionOfTheLastTurn)
+{
+	const auto creature = MakeCreature(PlayerNames::PLAYER_ONE, {k_Pen.x, 0.0f, k_Pen.y});
+	_system.ProcessTurn(_registry);
+	ecs::thing_map_place::Keep(_registry, creature, {.x = map_coords::ToFixed(k_Pen.x), .z = map_coords::ToFixed(k_Pen.y)});
+
+	// The walk moves the body 15 m out, between the walls; the map position stays at the pen until the next turn
+	const glm::vec2 from {k_Pen.x, k_Pen.y};
+	const auto out = k_Pen + glm::vec2(-1.0f, -2.0f) * (15.0f / std::sqrt(5.0f));
+	_registry.Get<Transform>(creature).position = {out.x, 0.0f, out.y};
+	ecs::thing_map_place::FollowWalk(_registry, creature, from);
+	_system.ProcessTurn(_registry);
+	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), k_PenSize);
+
+	// Out of the walls, the body place stops the shrink at once
+	_registry.Get<Transform>(creature).position = {4.0f, 0.0f, 0.0f};
+	ecs::thing_map_place::FollowWalk(_registry, creature, out);
+	_system.ProcessTurn(_registry);
+	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), 2.0f);
 }
 
 TEST(CreatureShownSize, BeforeItsFirstTurnItShowsItsOwnSize)

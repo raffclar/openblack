@@ -578,8 +578,11 @@ std::optional<uint32_t> mind_detail::LessonActivity(const creature_mind_tables::
 
 namespace
 {
-/// Whether a creature kept within an area by its leash has the thing farther from it than the area's radius
-bool OutsideConfinement(const ecs::Registry& registry, entt::entity creature, entt::entity object)
+/// Whether a creature kept within an area by its leash believes that the thing is farther from it than the area's radius.
+/// The distance goes from the map position of the creature to the place where it believes the thing is. With no belief,
+/// the place of the thing now counts, because a new belief takes that place.
+bool OutsideConfinement(const ecs::Registry& registry, const CreatureMindState& mind, entt::entity creature,
+                        entt::entity object)
 {
 	const auto* leashes = registry.TryGet<const CreatureLeash>(creature);
 	if (leashes == nullptr)
@@ -588,10 +591,13 @@ bool OutsideConfinement(const ecs::Registry& registry, entt::entity creature, en
 	}
 	const bool leashed = leashes->worn.has_value();
 	const bool works = !leashed || leashes->worn->works;
-	const auto* at = registry.TryGet<const Transform>(creature);
-	const auto* objectAt = registry.TryGet<const Transform>(object);
-	return creature_leash::IsConfined(leashes->confinementRadius, leashed, works) && at != nullptr && objectAt != nullptr &&
-	       gutils::GetDistanceInMetres(at->position, objectAt->position) > leashes->confinementRadius;
+	if (!creature_leash::IsConfined(leashes->confinementRadius, leashed, works))
+	{
+		return false;
+	}
+	const auto* known = mind.beliefs.Find(object);
+	const auto place = known != nullptr ? known->place : ecs::thing_map_place::Of(registry, object);
+	return gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, creature), place) > leashes->confinementRadius;
 }
 } // namespace
 
@@ -640,22 +646,20 @@ float ObjectUsefulness(const ecs::Registry& registry, const creature_mind_model:
 }
 } // namespace
 
-float mind_detail::Nearness(const ecs::Registry& registry, entt::entity creature, const glm::vec3& at, entt::entity object,
+float mind_detail::Nearness(const ecs::Registry& registry, entt::entity creature, entt::entity object,
                             const map_coords::MapCoords& place, float distanceWeight)
 {
-	glm::vec3 from = at;
+	// The distance starts at a map position: the one that the last turn of the creature gave it, or the one of the tied
+	// thing
+	auto from = ecs::thing_map_place::Of(registry, creature);
 	const auto* leashes = registry.TryGet<const CreatureLeash>(creature);
 	if (leashes != nullptr && leashes->worn.has_value() && leashes->worn->tiedTo.has_value() &&
-	    registry.Valid(*leashes->worn->tiedTo))
+	    registry.Valid(*leashes->worn->tiedTo) && registry.AllOf<Transform>(*leashes->worn->tiedTo))
 	{
-		if (const auto* tied = registry.TryGet<const Transform>(*leashes->worn->tiedTo))
-		{
-			from = tied->position;
-		}
+		from = ecs::thing_map_place::Of(registry, *leashes->worn->tiedTo);
 	}
 	return creature_planner::DistancePriority(ecs::creature_carried::Carries(registry, creature, object),
-	                                          gutils::GetDistanceInMetres(place, map_coords::FromMetres(glm::xz(from))),
-	                                          distanceWeight);
+	                                          gutils::GetDistanceInMetres(place, from), distanceWeight);
 }
 
 float CreatureMindSystem::ActivityUsefulness(entt::entity creature, const CreatureMindState& mind, Desire desire,
@@ -679,8 +683,8 @@ float CreatureMindSystem::ActivityUsefulness(entt::entity creature, const Creatu
 				return 0.0f;
 			}
 		}
-		// Kept within an area, it doesn't act on what lies farther from it than the area's radius
-		if (OutsideConfinement(registry, creature, object))
+		// Kept within an area, it does not act on what it believes lies farther from it than the area's radius
+		if (OutsideConfinement(registry, mind, creature, object))
 		{
 			return 0.0f;
 		}
@@ -703,9 +707,8 @@ float CreatureMindSystem::ObjectToActOnUsefulness(entt::entity creature, const C
 	{
 		return 0.0f;
 	}
-	const auto& at = registry.Get<const Transform>(creature).position;
 	const auto* leashes = registry.TryGet<const CreatureLeash>(creature);
-	// Kept within an area, it doesn't act on what it believes lies farther from it than the area's radius
+	// Kept within an area, it does not act on what it believes lies farther from its map position than the area's radius
 	// TODO(creature-reactions-2): the game makes one exception, for one desire and a sort of thing that answers a test of
 	// its own; no creature, villager, animal or other living thing answers it, and the rest aren't mapped yet
 	if (leashes != nullptr)
@@ -713,7 +716,7 @@ float CreatureMindSystem::ObjectToActOnUsefulness(entt::entity creature, const C
 		const bool leashed = leashes->worn.has_value();
 		const bool works = !leashed || leashes->worn->works;
 		if (creature_leash::IsConfined(leashes->confinementRadius, leashed, works) &&
-		    gutils::GetDistanceInMetres(map_coords::FromMetres(glm::xz(at)), *place) > leashes->confinementRadius)
+		    gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, creature), *place) > leashes->confinementRadius)
 		{
 			return 0.0f;
 		}
@@ -731,7 +734,7 @@ float CreatureMindSystem::ObjectToActOnUsefulness(entt::entity creature, const C
 	                                   .playingFootball = desire == Desire::Play && mind_football::IsPlaying(registry, object),
 	                                   .toy = desire == Desire::Play && ToyOf(registry, object).has_value()});
 	const auto distance =
-	    Nearness(registry, creature, at, object, *place, tables->rules.at(static_cast<size_t>(desire)).distanceWeight);
+	    Nearness(registry, creature, object, *place, tables->rules.at(static_cast<size_t>(desire)).distanceWeight);
 	float learnt = creature_planner::k_DefaultUsefulness;
 	if (belief.has_value())
 	{

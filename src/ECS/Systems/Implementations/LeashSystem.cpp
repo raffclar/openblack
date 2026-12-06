@@ -614,6 +614,13 @@ bool TravelsByTeleport(const Registry& registry, entt::entity creature)
 	return registry.AllOf<TeleportTraveller>(creature) && mind != nullptr && creature_mind::StoneControls(mind->idle);
 }
 
+/// The distance in metres from the map position of the creature to the centre of its area. The last turn of the creature
+/// gave it this map position, thus a walk since then does not change the distance.
+float DistanceFromCentre(const Registry& registry, entt::entity creature, glm::vec2 centre)
+{
+	return gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, creature), map_coords::FromMetres(centre));
+}
+
 /// The plan of the creature is a fight with itself. The creature asked for that fight, and the fight never starts.
 bool FightsItself(const Registry& registry, entt::entity creature)
 {
@@ -1930,7 +1937,6 @@ bool LeashSystem::ShouldWalkBack(entt::entity creature) const
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto& leashes = registry.Get<const CreatureLeash>(creature);
-	const auto& transform = registry.Get<const Transform>(creature);
 	// The creature that the hand holds does nothing until the hand lets go of it
 	if (Locator::creatureHandSystem::has_value() && Locator::creatureHandSystem::value().IsLocked(creature))
 	{
@@ -1953,7 +1959,7 @@ bool LeashSystem::ShouldWalkBack(entt::entity creature) const
 	    .mimicking = mind != nullptr && mind->learnt.has_value() && mind->learnt->mimicry.has_value(),
 	    .scriptControlled = registry.AllOf<ScriptControlled>(creature),
 	    .teleporting = TravelsByTeleport(registry, creature),
-	    .distance = gutils::GetDistanceInMetres(glm::vec2(transform.position.x, transform.position.z), centre),
+	    .distance = DistanceFromCentre(registry, creature, centre),
 	    .centreOpen = centreOpen,
 	    .returnToCentre = leashes.returnTo.has_value() ? std::optional(gutils::GetDistanceInMetres(
 	                                                         glm::vec2(leashes.returnTo->x, leashes.returnTo->z), centre))
@@ -1971,9 +1977,8 @@ void LeashSystem::WalkBack(entt::entity creature)
 	auto& registry = Locator::entitiesRegistry::value();
 	auto& leashes = registry.Get<CreatureLeash>(creature);
 	const auto& body = registry.Get<const Creature>(creature);
-	const auto& transform = registry.Get<const Transform>(creature);
 	const auto centre = glm::vec2(leashes.confinementCentre.x, leashes.confinementCentre.z);
-	const auto distance = gutils::GetDistanceInMetres(glm::vec2(transform.position.x, transform.position.z), centre);
+	const auto distance = DistanceFromCentre(registry, creature, centre);
 	// The creature stops what it does and walks to the centre. It is faster when it is further away.
 	creature_mind::Step walk {.kind = creature_mind::Step::Kind::Move};
 	walk.movement = {
