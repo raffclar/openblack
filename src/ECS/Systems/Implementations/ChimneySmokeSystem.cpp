@@ -102,10 +102,10 @@ void ChimneySmokeSystem::Update(std::chrono::milliseconds frameRealTime, std::ch
 		                                  [&]() { return chimney_smoke::Drift(smoke.chimney, _handWind, random); });
 	    });
 	// A smoke that is not on a home (for example, the smoke of a creature fart) continues until something removes it.
-	// It moves only on the frames that draw its creature on the screen.
+	// It moves only on the frames when the land's list draws its creature, also when the body is off the screen.
 	Locator::entitiesRegistry::value().Each<ChimneySmoke>(
 	    [&](entt::entity entity, ChimneySmoke& smoke) {
-		    chimney_smoke::StepOnCreature(smoke, ecs::DrawnOnScreen(registry, entity), step,
+		    chimney_smoke::StepOnCreature(smoke, ecs::DrawnInList(registry, entity), step,
 		                                  [&]() { return chimney_smoke::Drift(smoke.chimney, _handWind, random); });
 	    },
 	    entt::exclude<Abode>);

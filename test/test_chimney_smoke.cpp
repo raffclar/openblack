@@ -150,8 +150,8 @@ TEST(ChimneySmoke, TheSmokeOfABuildingOffTheScreenHoldsStill)
 	EXPECT_EQ(smoke.puffs[0].age, before[0].age + 127);
 }
 
-// The smoke of a creature fart moves only on the frames that draw the creature on the screen
-TEST(ChimneySmoke, TheSmokeOfACreatureMovesOnlyWhileTheCreatureIsOnTheScreen)
+// The smoke of a creature fart moves only on the frames when the land's list draws the creature
+TEST(ChimneySmoke, TheSmokeOfACreatureMovesOnlyWhileTheListDrawsTheCreature)
 {
 	auto smoke = chimney_smoke::Create({0.0f, 0.0f, 0.0f}, chimney_smoke::k_HomeSmoke, Fixed(0.0f));
 	const auto before = smoke.puffs;
@@ -176,7 +176,19 @@ TEST(ChimneySmoke, TheSmokeOfACreatureMovesOnlyWhileTheCreatureIsOnTheScreen)
 	EXPECT_EQ(smoke.puffs[0].age, before[0].age + 127);
 }
 
-// A smoke shows only on the frames that draw its building or its creature on the screen, and only until it goes out
+// A building draws its smoke only while the frame draws the building on the screen. A creature draws its smoke in each
+// draw that the land's list gives it, also when its body is off the screen.
+TEST(ChimneySmoke, ACreatureDrawsItsSmokeInEachDrawOfTheListAndABuildingOnlyOnTheScreen)
+{
+	EXPECT_TRUE(chimney_smoke::OwnerDrawsSmoke(false, true, true));
+	EXPECT_FALSE(chimney_smoke::OwnerDrawsSmoke(false, true, false));
+	EXPECT_FALSE(chimney_smoke::OwnerDrawsSmoke(false, false, false));
+	EXPECT_TRUE(chimney_smoke::OwnerDrawsSmoke(true, true, true));
+	EXPECT_TRUE(chimney_smoke::OwnerDrawsSmoke(true, true, false));
+	EXPECT_FALSE(chimney_smoke::OwnerDrawsSmoke(true, false, false));
+}
+
+// A smoke shows only on the frames that draw its owner, and only until it goes out
 TEST(ChimneySmoke, ASmokeShowsOnlyWhileTheFrameDrawsItsOwner)
 {
 	auto smoke = chimney_smoke::Create({0.0f, 0.0f, 0.0f}, chimney_smoke::k_HomeSmoke, Fixed(0.0f));

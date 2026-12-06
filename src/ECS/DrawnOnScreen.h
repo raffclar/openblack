@@ -19,4 +19,8 @@ class Registry;
 /// on the screen. A game without the list or without the model's mesh counts every thing as drawn.
 [[nodiscard]] bool DrawnOnScreen(const Registry& registry, entt::entity entity);
 
+/// Whether this frame draws a thing from the list of things to draw, with no test of the screen. On a frame of a still
+/// camera, the list draws only the things that it keeps. A game without the list counts every thing as drawn.
+[[nodiscard]] bool DrawnInList(const Registry& registry, entt::entity entity);
+
 } // namespace openblack::ecs
