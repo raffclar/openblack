@@ -578,11 +578,24 @@ std::optional<uint32_t> mind_detail::LessonActivity(const creature_mind_tables::
 
 namespace
 {
+/// Whether the thing is a part of a temple: a temple's heart, a worship site or an altar
+bool IsTemplePart(const ecs::Registry& registry, entt::entity object)
+{
+	return registry.AnyOf<TempleHeart, WorshipSite, WorshipAltar>(object);
+}
+
+/// Whether the area that holds the creature stops it from acting on the thing for the desire
+bool AreaStopsAct(const ecs::Registry& registry, Desire desire, entt::entity object)
+{
+	return creature_leash::AreaStopsAct(desire == Desire::HangAroundAtHome, IsTemplePart(registry, object));
+}
+
 /// Whether a creature kept within an area by its leash believes that the thing is farther from it than the area's radius.
 /// The distance goes from the map position of the creature to the place where it believes the thing is. With no belief,
-/// the place of the thing now counts, because a new belief takes that place.
+/// the place of the thing now counts, because a new belief takes that place. A creature that wants to hang around at
+/// home still acts on a part of a temple out of the area.
 bool OutsideConfinement(const ecs::Registry& registry, const CreatureMindState& mind, entt::entity creature,
-                        entt::entity object)
+                        entt::entity object, Desire desire)
 {
 	const auto* leashes = registry.TryGet<const CreatureLeash>(creature);
 	if (leashes == nullptr)
@@ -597,7 +610,8 @@ bool OutsideConfinement(const ecs::Registry& registry, const CreatureMindState& 
 	}
 	const auto* known = mind.beliefs.Find(object);
 	const auto place = known != nullptr ? known->place : ecs::thing_map_place::Of(registry, object);
-	return gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, creature), place) > leashes->confinementRadius;
+	return gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, creature), place) > leashes->confinementRadius &&
+	       AreaStopsAct(registry, desire, object);
 }
 } // namespace
 
@@ -684,7 +698,7 @@ float CreatureMindSystem::ActivityUsefulness(entt::entity creature, const Creatu
 			}
 		}
 		// Kept within an area, it does not act on what it believes lies farther from it than the area's radius
-		if (OutsideConfinement(registry, mind, creature, object))
+		if (OutsideConfinement(registry, mind, creature, object, desire))
 		{
 			return 0.0f;
 		}
@@ -708,15 +722,15 @@ float CreatureMindSystem::ObjectToActOnUsefulness(entt::entity creature, const C
 		return 0.0f;
 	}
 	const auto* leashes = registry.TryGet<const CreatureLeash>(creature);
-	// Kept within an area, it does not act on what it believes lies farther from its map position than the area's radius
-	// TODO(creature-reactions-2): the game makes one exception, for one desire and a sort of thing that answers a test of
-	// its own; no creature, villager, animal or other living thing answers it, and the rest aren't mapped yet
+	// Kept within an area, it does not act on what it believes lies farther from its map position than the area's radius.
+	// A creature that wants to hang around at home still acts on a part of a temple out of the area.
 	if (leashes != nullptr)
 	{
 		const bool leashed = leashes->worn.has_value();
 		const bool works = !leashed || leashes->worn->works;
 		if (creature_leash::IsConfined(leashes->confinementRadius, leashed, works) &&
-		    gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, creature), *place) > leashes->confinementRadius)
+		    gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, creature), *place) > leashes->confinementRadius &&
+		    AreaStopsAct(registry, desire, object))
 		{
 			return 0.0f;
 		}
