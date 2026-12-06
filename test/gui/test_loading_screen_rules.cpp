@@ -9,6 +9,7 @@
 
 #include <cstdint>
 
+#include <bit>
 #include <optional>
 #include <set>
 #include <utility>
@@ -427,36 +428,87 @@ TEST(Startup, PreIntro)
 	EXPECT_FLOAT_EQ(NextTipFade(0.0f, 16), 0.016f);
 }
 
-// A fake clock moves the first fade in of the tips screen by the time between its steps, until the fade is complete
-TEST(Startup, TipFadeInFollowsTheClock)
+// The fade adds the time multiplied first, then the fade, with each result kept as a float
+TEST(Startup, TipFadeStepKeepsTheFloatOrder)
 {
-	constexpr uint32_t k_Start = 5000;
-	TipFadeIn fadeIn(k_Start);
-	EXPECT_FLOAT_EQ(fadeIn.Fade(), 0.0f);
-	EXPECT_FALSE(fadeIn.Over());
-
-	// The frames of the fake clock: 16 ms, 17 ms, then a slow frame of 500 ms
-	float expected = 0.0f;
-	uint32_t now = k_Start;
-	for (const uint32_t frame : {16u, 17u, 500u})
-	{
-		now += frame;
-		fadeIn.Step(now);
-		expected = NextTipFade(expected, static_cast<int32_t>(frame));
-		EXPECT_EQ(fadeIn.Fade(), expected);
-		EXPECT_FALSE(fadeIn.Over());
-	}
-	// The fade stops after it gets to one
-	fadeIn.Step(now + 600);
-	EXPECT_EQ(fadeIn.Fade(), NextTipFade(expected, 600));
-	EXPECT_TRUE(fadeIn.Over());
+	EXPECT_EQ(std::bit_cast<uint32_t>(NextTipFade(0.0f, 7)), 0x3be56042u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(NextTipFade(std::bit_cast<float>(0x3be56042u), 13)), 0x3ca3d70au);
 }
 
-// The fake clock can go past the end of its 32-bit count, as the count of milliseconds of the program does
+// The time of a frame is at least one millisecond, and the clock can go past the end of its 32-bit count
+TEST(Startup, TipFrameMillisecondsAreAtLeastOne)
+{
+	EXPECT_EQ(TipFrameMilliseconds(1000, 1016), 16);
+	EXPECT_EQ(TipFrameMilliseconds(1000, 1000), 1);
+	EXPECT_EQ(TipFrameMilliseconds(1000, 990), 1);
+	EXPECT_EQ(TipFrameMilliseconds(0xfffffff0u, 0x10u), 32);
+	// More than the biggest signed count is a time below zero, thus one millisecond
+	EXPECT_EQ(TipFrameMilliseconds(0, 0x80000000u), 1);
+}
+
+// A fake clock moves the first fade in of the tips screen. Each step adds the time of the frame before the frame that
+// it follows.
+TEST(Startup, TipFadeInStepsByTheFrameBefore)
+{
+	// The game made the tip's picture in 7 ms
+	TipFadeIn fadeIn(1000, 1007);
+	EXPECT_EQ(fadeIn.Fade(), 0.0f);
+	EXPECT_FALSE(fadeIn.Over());
+
+	// The first pass draws nothing and starts no frame. Its step adds the time of the picture.
+	EXPECT_FALSE(fadeIn.CountsFrame());
+	fadeIn.Step();
+	EXPECT_EQ(std::bit_cast<uint32_t>(fadeIn.Fade()), 0x3be56042u);
+
+	// The second pass starts a frame 13 ms after the picture, and adds these 13 ms
+	ASSERT_TRUE(fadeIn.CountsFrame());
+	fadeIn.StartFrame(1020);
+	fadeIn.Step();
+	EXPECT_EQ(std::bit_cast<uint32_t>(fadeIn.Fade()), 0x3ca3d70au);
+
+	// The frame from 1020 to 1036 took 16 ms. The step after the frame that starts at 1036 adds it.
+	fadeIn.StartFrame(1036);
+	fadeIn.Step();
+	EXPECT_EQ(std::bit_cast<uint32_t>(fadeIn.Fade()), 0x3d1374bcu);
+
+	// A slow frame of 500 ms from 1036: the fade does not add it until the next frame starts
+	EXPECT_EQ(fadeIn.FrameMilliseconds(), 16);
+	fadeIn.StartFrame(1536);
+	EXPECT_EQ(fadeIn.FrameMilliseconds(), 500);
+	fadeIn.Step();
+	EXPECT_EQ(std::bit_cast<uint32_t>(fadeIn.Fade()), 0x3f09374cu);
+	EXPECT_FALSE(fadeIn.Over());
+}
+
+// With a steady fake frame of 16 ms, the fade is complete after 64 steps and 63 frames that the clock counts
+TEST(Startup, TipFadeInCompletesWithASteadyClock)
+{
+	uint32_t now = 5007;
+	TipFadeIn fadeIn(5000, now);
+	int steps = 0;
+	int frames = 0;
+	while (!fadeIn.Over())
+	{
+		if (fadeIn.CountsFrame())
+		{
+			now += 16;
+			fadeIn.StartFrame(now);
+			++frames;
+		}
+		fadeIn.Step();
+		++steps;
+	}
+	EXPECT_EQ(steps, 64);
+	EXPECT_EQ(frames, 63);
+	EXPECT_EQ(std::bit_cast<uint32_t>(fadeIn.Fade()), 0x3f81eb7fu);
+}
+
+// The fake clock can go past the end of its 32-bit count while the game makes the picture
 TEST(Startup, TipFadeInCountsOverTheEndOfTheClock)
 {
-	TipFadeIn fadeIn(0xfffffff0u);
-	fadeIn.Step(0x10u);
+	TipFadeIn fadeIn(0xfffffff0u, 0x10u);
+	EXPECT_EQ(fadeIn.FrameMilliseconds(), 32);
+	fadeIn.Step();
 	EXPECT_EQ(fadeIn.Fade(), NextTipFade(0.0f, 32));
 }
 

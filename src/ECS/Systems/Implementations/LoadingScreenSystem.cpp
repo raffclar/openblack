@@ -589,21 +589,27 @@ void LoadingScreenSystem::StartTipOfTheDay()
 	{
 		return;
 	}
-	_loadingScreen->PrepareTip(Milliseconds(), HasPlayerProfiles());
+	const auto pictureStart = Milliseconds();
+	_loadingScreen->PrepareTip(pictureStart, HasPlayerProfiles());
 	if (_tipFadedIn)
 	{
 		return;
 	}
 	// The first time, the screen fades in over about a second. This stops all other work until the fade is complete.
+	// Each step adds the time of the frame before, thus the first step adds the time to make the tip's picture.
 	_tipFadedIn = true;
-	startup::TipFadeIn fadeIn(Milliseconds());
+	startup::TipFadeIn fadeIn(pictureStart, Milliseconds());
 	std::optional<float> lastFade;
 	while (!fadeIn.Over() && !QuitRequested())
 	{
 		const float fade = fadeIn.Fade();
+		if (fadeIn.CountsFrame())
+		{
+			fadeIn.StartFrame(Milliseconds());
+		}
 		PresentStartupFrame([this, fade](glm::u16vec2 resolution) { _loadingScreen->DrawTips(resolution, fade, 0.0f); });
 		lastFade = fade;
-		fadeIn.Step(Milliseconds());
+		fadeIn.Step();
 		TakeStartupInput(_hooks);
 	}
 	// After the fade, the game loads for some time with no frame. One more frame with the same picture links some
