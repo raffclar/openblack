@@ -982,7 +982,8 @@ void GameThingCanViewCamera() // 339 GAME_THING_CAN_VIEW_CAMERA
 	{
 		// A creature looks with its head, not with the way its body faces
 		const auto look = ecs::creature_sight::LookHeading(registry, object);
-		const auto at = map_coords::FromMetres(glm::vec2(transform->position.x, transform->position.z));
+		// It looks from the map position of its last turn
+		const auto at = ecs::thing_map_place::Of(registry, object);
 		Pushb(script::lesson_natives::CreatureSeesCamera(at, map_coords::FromMetres(glm::vec2(eye.x, eye.z)), look.GameAngle(),
 		                                                 degrees));
 		return;

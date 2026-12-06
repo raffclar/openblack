@@ -44,6 +44,7 @@ public:
 	[[nodiscard]] entt::id_type DrawnMesh(entt::entity object, entt::id_type own) const override;
 	[[nodiscard]] std::optional<float> PartialShare(entt::entity building) const override;
 	[[nodiscard]] bool DrawsWhole(entt::entity object) const override;
+	[[nodiscard]] bool SiteShowsNothing(entt::entity building) const override;
 	void Repaired(entt::entity building) override;
 	void Reset() override;
 

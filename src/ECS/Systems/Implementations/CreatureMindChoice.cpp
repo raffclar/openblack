@@ -713,9 +713,8 @@ CreatureMindSystem::ChooseActivity(entt::entity creature, const CreatureMindStat
 		{
 			return;
 		}
-		const auto usefulness =
-		    ActivityUsefulness(creature, mind, desire, belief.thing) *
-		    mind_detail::Nearness(registry, creature, at->position, belief.thing, belief.place, rules.distanceWeight);
+		const auto usefulness = ActivityUsefulness(creature, mind, desire, belief.thing) *
+		                        mind_detail::Nearness(registry, creature, belief.thing, belief.place, rules.distanceWeight);
 		found.push_back({.whole = belief.thing, .kind = *kind, .usefulness = usefulness});
 		worth.push_back(usefulness);
 	});

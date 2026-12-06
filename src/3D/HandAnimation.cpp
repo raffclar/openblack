@@ -93,7 +93,7 @@ bool HandAnimation::Load(const morph::MorphFile& file, const std::vector<uint32_
 
 	_skeleton = skeletal_animation::Skeleton::FromRestMatrices(boneParents, restMatrices);
 	_restHeight = std::max(RestHeight(restMatrices), 0.001f);
-	_cycleTimes = {};
+	_cycleTime = {};
 	_springStarted = false;
 	ComposeBoneMatrices(EvaluatePoses(Cycle::Wiggle, 0, std::nullopt));
 	return true;
@@ -303,6 +303,11 @@ glm::vec3 HandAnimation::LeafBoneCentre() const
 	return count > 0 ? sum / static_cast<float>(count) : glm::vec3(0.0f);
 }
 
+uint32_t HandAnimation::GetCycleTimeMs() const
+{
+	return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(_cycleTime).count());
+}
+
 void HandAnimation::UpdateHeld(std::chrono::microseconds dt, Cycle cycle, uint32_t timeMs, glm::ivec2 cursor)
 {
 	if (!IsLoaded())
@@ -313,6 +318,8 @@ void HandAnimation::UpdateHeld(std::chrono::microseconds dt, Cycle cycle, uint32
 	StepCursorSpring(seconds, glm::vec2(cursor));
 	_lean = glm::vec2(0.0f);
 	_cycle = cycle;
+	// The hand that holds a thing is in a different state, so the next Update starts its state again
+	_left = true;
 	ComposeBoneMatrices(EvaluatePoses(cycle, timeMs, std::nullopt));
 }
 
@@ -338,22 +345,20 @@ void HandAnimation::Update(std::chrono::microseconds dt, State state, Cycle cycl
 		StepCursorSpring(seconds, mouse);
 		// Hovering, the hand leans towards where the cursor came from. Dragging the camera, it leans the other way
 		// sideways as if pulling the land along.
-		const auto sideways = state == State::Normal ? _smoothedCursor.x - mouse.x : mouse.x - _smoothedCursor.x;
+		const auto sideways = state == State::Camera ? mouse.x - _smoothedCursor.x : _smoothedCursor.x - mouse.x;
 		_lean = glm::clamp(glm::vec2(sideways, mouse.y - _smoothedCursor.y), -k_MaxCursorLag, k_MaxCursorLag);
 		lean = Lean {.lag = _lean, .smoothedHeight = _smoothedCursor.y};
 	}
 
-	auto& time = _cycleTimes.at(static_cast<size_t>(state));
-	if (state != _state || cycle != _cycle)
+	auto& time = _cycleTime;
+	// Each state starts its time again when the hand goes into it. A change of the cycle in a state keeps the time.
+	if (state != _state || _left)
 	{
-		if (state != _state && (state == State::Camera || state == State::Creature))
-		{
-			// Starting to drag the camera, or taking hold of a creature, starts the state's cycle over
-			time = std::chrono::microseconds::zero();
-		}
-		_state = state;
-		_cycle = cycle;
+		time = std::chrono::microseconds::zero();
 	}
+	_state = state;
+	_cycle = cycle;
+	_left = false;
 
 	const auto* animation = GetAnimation(static_cast<size_t>(cycle));
 	const auto duration = std::chrono::milliseconds(animation != nullptr ? std::max(animation->duration, 1u) : 1u);

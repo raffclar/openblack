@@ -14,6 +14,7 @@
 
 #include <entt/entity/entity.hpp>
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 #include "3D/MapCoords.h"
 
@@ -36,6 +37,13 @@ namespace openblack::ecs::thing_map_place
 /// Where a thing is, as Of gives it, with the height of the thing above the land as the altitude. A creature that keeps
 /// the map position of its turn has the altitude of that turn (see TakeFromBody). A thing with no metres has altitude 0.
 [[nodiscard]] map_coords::MapCoords OfWithAltitude(const Registry& registry, entt::entity thing);
+
+/// Where a thing is, as Of gives it, as a point across the land in metres
+[[nodiscard]] glm::vec2 FlatOf(const Registry& registry, entt::entity thing);
+
+/// Where a thing is, as OfWithAltitude gives it, as a point in metres. The height is the height of the land at the map
+/// position plus the altitude. Without land, the height is the altitude.
+[[nodiscard]] glm::vec3 PointOf(const Registry& registry, entt::entity thing);
 
 /// The map position of where a body stands: x and z by ToFixed, and the height of the body above the land at that map
 /// position as the altitude. A thing with no metres is at the corner of the map.

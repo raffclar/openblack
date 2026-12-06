@@ -2427,9 +2427,11 @@ void AnimalSystem::FleeFromPredator(entt::entity entity, Animal& animal)
 	auto& registry = EntityRegistry();
 	const auto hunter = animal.reactingTo;
 	const auto* at = hunter != entt::null && registry.Valid(hunter) ? registry.TryGet<const Transform>(hunter) : nullptr;
-	const auto& here = registry.Get<const Transform>(entity).position;
 	const auto& info = Locator::infoConstants::value().reaction.at(static_cast<size_t>(Reaction::FleeFromPredator));
-	const float distance = at != nullptr ? gutils::GetDistanceInMetres(here, at->position) : 0.0f;
+	// Measured between the map positions of the two, where their walks took them this turn
+	const float distance = at != nullptr ? gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, entity),
+	                                                                   ecs::thing_map_place::Of(registry, hunter))
+	                                     : 0.0f;
 	switch (
 	    animals::predators::AnimalFleeStep(hunter != entt::null, at != nullptr, distance, info.maxDistanceToRunAwayFromObject))
 	{
@@ -2624,14 +2626,15 @@ void AnimalSystem::LookAtThing(entt::entity entity, Animal& animal)
 		return;
 	}
 	const auto& info = Locator::infoConstants::value().reaction.at(static_cast<size_t>(animal.reaction));
-	const auto& here = registry.Get<const Transform>(entity).position;
-	if (info.maxDistanceToRunAwayFromObject < gutils::GetDistanceInMetres(here, there->position))
+	// Measured between the map positions of the two: a creature is where its last turn put it
+	const auto thing = ecs::thing_map_place::Of(registry, animal.reactingTo);
+	if (info.maxDistanceToRunAwayFromObject < gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, entity), thing))
 	{
 		GiveUpReaction(entity);
 		return;
 	}
-	const auto target = gutils::GetAngleFromXZ(map_coords::MapCoords {.x = animal.move.position.x, .z = animal.move.position.y},
-	                                           map_coords::FromMetres(Xz(there->position)));
+	const auto target =
+	    gutils::GetAngleFromXZ(map_coords::MapCoords {.x = animal.move.position.x, .z = animal.move.position.y}, thing);
 	animal.move.angle = animals::LookTowards(animal.move.angle, target, animals::k_LookTurnStep);
 	SyncWorld(animal);
 }
@@ -2704,9 +2707,14 @@ bool AnimalSystem::Flee(entt::entity entity, Animal& animal)
 		GiveUpReaction(entity);
 		return true;
 	}
-	auto& transform = registry.Get<Transform>(entity);
-	const auto& here = transform.position;
-	const float distance = living::MapDistance(here, at->position);
+	// Measured between the map positions of the two: a creature is where its last turn put it. The way between them has
+	// the height of the land and the height above the land of each.
+	auto own = ecs::thing_map_place::Of(registry, entity);
+	const float distance = gutils::GetDistanceInMetres(own, ecs::thing_map_place::Of(registry, animal.reactingTo));
+	own.altitude = animal.height;
+	const auto& island = Locator::terrainSystem::value();
+	const auto here = map_coords::ToWorld(island, own);
+	const auto there = map_coords::ToWorld(island, ecs::thing_map_place::OfWithAltitude(registry, animal.reactingTo));
 	// It watches the thing as it looks at any thing: it turns to the thing, and it stops once the thing is too far
 	if (animal.state == AnimalState::FleeingAndLookingAtObject)
 	{
@@ -2714,7 +2722,7 @@ bool AnimalSystem::Flee(entt::entity entity, Animal& animal)
 		return true;
 	}
 	const glm::vec3 velocity = FledThingMovement(animal.reactingTo);
-	const bool coming = magic::ComingTowards(here, at->position, velocity);
+	const bool coming = magic::ComingTowards(here, there, velocity);
 	switch (living::FleeFromObject(distance, info.minDistanceToRunAwayFromObject, info.maxDistanceToRunAwayFromObject, coming))
 	{
 	case living::FleeStep::GiveUp:

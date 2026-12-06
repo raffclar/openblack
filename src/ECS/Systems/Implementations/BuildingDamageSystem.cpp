@@ -847,6 +847,18 @@ bool BuildingDamageSystem::DrawsWhole(entt::entity object) const
 	return DrawShare(world, object) >= 1.0f;
 }
 
+bool BuildingDamageSystem::SiteShowsNothing(entt::entity building) const
+{
+	const auto& world = *_world;
+	const auto& registry = world.Entities();
+	if (!registry.Valid(building) || (!registry.AllOf<RepairSite>(building) && !DrawnGoingUp(world, building)))
+	{
+		return false;
+	}
+	// The game tests that the share is not more than none, thus a share that is not a number also shows nothing
+	return !(DrawShare(world, building) > 0.0f);
+}
+
 entt::id_type building_damage::DrawnMeshOf(const BuildingDamage* broken, entt::id_type own)
 {
 	return broken != nullptr && broken->drawMesh != 0 ? broken->drawMesh : own;

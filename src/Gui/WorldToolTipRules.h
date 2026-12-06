@@ -144,6 +144,33 @@ constexpr uint32_t k_FoodDesire = 91;
 constexpr uint32_t k_RestDesire = 140;
 /// "Wood Required: %3.0f", over the wood flag of a workshop
 constexpr uint32_t k_WoodRequired = 136;
+/// "Interact", over a creature
+constexpr uint32_t k_Interact = 18;
+
+/// The game gives no mouse of their own to some tooltips that it shows over a thing after the tip of the leash. These
+/// tooltips keep the mouse of the leash tip: the health of a temple, the belief and population of a village centre, the
+/// prayer energy of an altar, the work of a workshop, the needs signs and "Interact". A village store and the flags of
+/// a town show no mouse. The function gives true for the tooltips that keep the mouse of the leash tip.
+[[nodiscard]] constexpr bool KeepsTheLeashTipMouse(uint32_t index)
+{
+	switch (index)
+	{
+	case k_TempleHealth:
+	case k_BeliefLeft:
+	case k_BeliefNeeded:
+	case k_Population:
+	case k_PrayerEnergy:
+	case k_ProductionCompleted:
+	case k_PickUp:
+	case k_FoodDesire:
+	case k_RestDesire:
+	case k_WoodRequired:
+	case k_Interact:
+		return true;
+	default:
+		return false;
+	}
+}
 
 /// The rows of the info for the signs that show what a thing needs, in the order of the info
 enum class NeedsRow : uint8_t

@@ -80,6 +80,7 @@
 #include "ECS/TempleHeartPassOn.h"
 #include "ECS/TownHomes.h"
 #include "Help/HelpProfile.h"
+#include "Magic/AreaEffect.h"
 #include "Magic/MagicWorldInterface.h"
 #include "Magic/SpellRules.h"
 #include "Physics/Body.h"
@@ -104,15 +105,17 @@ bool IsMushroom(const ecs::Registry& registry, entt::entity object)
 	                             mobile->type == MobileObjectInfo::Toadstool);
 }
 
-/// Whether a blow can hurt a villager: not one hidden in its home or a building, nor one in a hand
+/// Whether a blow can hurt a villager: not one that goes to the dying state, not one hidden in its home or a building,
+/// nor one in a hand
 bool TakesBlows(World& world, entt::entity villager)
 {
-	if (world.Entities().AnyOf<AtHome, InHand>(villager))
-	{
-		return false;
-	}
-	const auto state = world.VillagerStateOf(villager, false);
-	return !state.has_value() || *state != VillagerStates::GoAndHideInNearbyBuilding;
+	const auto& registry = world.Entities();
+	return magic::VillagerTakesEffect(
+	    {.goesToDying = world.VillagerStateOf(villager, true) == VillagerStates::Dying,
+	     .atHome = registry.AllOf<AtHome>(villager),
+	     .inHand = registry.AllOf<InHand>(villager),
+	     .hiding = world.VillagerStateOf(villager, false) == VillagerStates::GoAndHideInNearbyBuilding},
+	    0.0f);
 }
 
 /// Where a blow's crush comes from: the thing that struck (none for a fall onto the land), and the player whose throw

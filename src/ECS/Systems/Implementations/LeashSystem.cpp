@@ -82,6 +82,7 @@
 #include "ECS/Components/PuzzleGame.h"
 #include "ECS/Components/ReportedHand.h"
 #include "ECS/Components/ScriptControl.h"
+#include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/Sprite.h"
 #include "ECS/Components/TeleportStone.h"
@@ -143,11 +144,19 @@ namespace
 {
 /// Whether the leash may act on a thing. A tap sends the creature to a target, and a double tap ties the leash to it.
 /// Over a target, the hand shows the tooltip that attaches the leash. These things are not targets:
-/// - the leash posts, the temple and the marker of the leash;
-/// - the miracle icons at a worship site and the stone hands of a village centre. A tap on an icon is the tap of the icon.
+/// - the leash posts and the marker of the leash;
+/// - the miracle icons at a worship site and the stone hands of a village centre. A tap on an icon is the tap of the icon;
+/// - the scrolls and signs of a script. A tap on a scroll is the tap of the scroll.
+/// The temple and its entrance are targets: a tap on them sends the creature to the temple.
 [[nodiscard]] bool IsLeashTarget(const Registry& registry, entt::entity object)
 {
-	return !registry.AnyOf<LeashPost, Temple, LeashMarker, WorshipIcon, TownCentreIcon>(object);
+	return !registry.AnyOf<LeashPost, LeashMarker, WorshipIcon, TownCentreIcon, ScriptHighlight>(object);
+}
+
+/// The hand offers to attach the leash to a leash on the temple too, although a tap or a double tap does nothing to it
+[[nodiscard]] bool IsLeashToolTipTarget(const Registry& registry, entt::entity object)
+{
+	return registry.AllOf<LeashPost>(object) || IsLeashTarget(registry, object);
 }
 
 /// The creature of the player of this computer gets a leash, loses it, or its leash changes: the hand forgets the path
@@ -603,6 +612,13 @@ bool TravelsByTeleport(const Registry& registry, entt::entity creature)
 {
 	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
 	return registry.AllOf<TeleportTraveller>(creature) && mind != nullptr && creature_mind::StoneControls(mind->idle);
+}
+
+/// The distance in metres from the map position of the creature to the centre of its area. The last turn of the creature
+/// gave it this map position, thus a walk since then does not change the distance.
+float DistanceFromCentre(const Registry& registry, entt::entity creature, glm::vec2 centre)
+{
+	return gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, creature), map_coords::FromMetres(centre));
 }
 
 /// The plan of the creature is a fight with itself. The creature asked for that fight, and the fight never starts.
@@ -1921,7 +1937,6 @@ bool LeashSystem::ShouldWalkBack(entt::entity creature) const
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto& leashes = registry.Get<const CreatureLeash>(creature);
-	const auto& transform = registry.Get<const Transform>(creature);
 	// The creature that the hand holds does nothing until the hand lets go of it
 	if (Locator::creatureHandSystem::has_value() && Locator::creatureHandSystem::value().IsLocked(creature))
 	{
@@ -1944,7 +1959,7 @@ bool LeashSystem::ShouldWalkBack(entt::entity creature) const
 	    .mimicking = mind != nullptr && mind->learnt.has_value() && mind->learnt->mimicry.has_value(),
 	    .scriptControlled = registry.AllOf<ScriptControlled>(creature),
 	    .teleporting = TravelsByTeleport(registry, creature),
-	    .distance = gutils::GetDistanceInMetres(glm::vec2(transform.position.x, transform.position.z), centre),
+	    .distance = DistanceFromCentre(registry, creature, centre),
 	    .centreOpen = centreOpen,
 	    .returnToCentre = leashes.returnTo.has_value() ? std::optional(gutils::GetDistanceInMetres(
 	                                                         glm::vec2(leashes.returnTo->x, leashes.returnTo->z), centre))
@@ -1962,9 +1977,8 @@ void LeashSystem::WalkBack(entt::entity creature)
 	auto& registry = Locator::entitiesRegistry::value();
 	auto& leashes = registry.Get<CreatureLeash>(creature);
 	const auto& body = registry.Get<const Creature>(creature);
-	const auto& transform = registry.Get<const Transform>(creature);
 	const auto centre = glm::vec2(leashes.confinementCentre.x, leashes.confinementCentre.z);
-	const auto distance = gutils::GetDistanceInMetres(glm::vec2(transform.position.x, transform.position.z), centre);
+	const auto distance = DistanceFromCentre(registry, creature, centre);
 	// The creature stops what it does and walks to the centre. It is faster when it is further away.
 	creature_mind::Step walk {.kind = creature_mind::Step::Kind::Move};
 	walk.movement = {
@@ -2512,7 +2526,7 @@ orders::Tap LeashSystem::ActOnTap(PlayerNames player, entt::entity creature, con
 	    .creature = entt::to_integral(creature),
 	    .carriedByTeleport = CarriedByTeleport(creature),
 	};
-	// The temple's taps are its own: on its entrance they take the player inside
+	// When the leash takes the tap, the tap does not do the usual tap of the thing
 	const orders::Tapped tapped {
 	    .object = object.has_value() ? std::optional(entt::to_integral(*object)) : std::nullopt,
 	    .leashTarget = !object.has_value() || IsLeashTarget(registry, *object),
@@ -3268,12 +3282,6 @@ std::optional<uint32_t> LeashSystem::ToolTip(PlayerNames player, std::optional<e
 	{
 		hovered.reset();
 	}
-	// Over one of the player's leashes on the temple, the hand names it
-	if (const auto* post = hovered.has_value() ? registry.TryGet<const LeashPost>(*hovered) : nullptr;
-	    post != nullptr && post->owner == player && post->hung)
-	{
-		return temple_leashes::ToolTipOf(post->type);
-	}
 	const auto* mind = registry.TryGet<const CreatureMindState>(*creature);
 	return orders::ToolTipFor(
 	    {.worn = worn,
@@ -3281,7 +3289,27 @@ std::optional<uint32_t> LeashSystem::ToolTip(PlayerNames player, std::optional<e
 	                                                         : std::nullopt,
 	     .creature = entt::to_integral(*creature)},
 	    {.object = hovered.has_value() ? std::optional(entt::to_integral(*hovered)) : std::nullopt,
-	     .leashTarget = hovered.has_value() && IsLeashTarget(registry, *hovered),
+	     .leashTarget = hovered.has_value() && IsLeashToolTipTarget(registry, *hovered),
 	     .miracleBubble = hovered.has_value() && registry.AllOf<OneOffSpellSeed>(*hovered),
 	     .developmentPhase = mind != nullptr ? mind->developmentPhase : CreatureMindState::k_FullyGrownUp});
+}
+
+std::optional<uint32_t> LeashSystem::PostToolTip(PlayerNames player, std::optional<entt::entity> hovered) const
+{
+	// Over the rope of the tied leash, or holding it, the hand shows no tip
+	if (!hovered.has_value() || RopeHand(player) != leash_snap::Hand::Away)
+	{
+		return std::nullopt;
+	}
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(*hovered))
+	{
+		return std::nullopt;
+	}
+	// Over one of the player's leashes on the temple, the hand names it
+	if (const auto* post = registry.TryGet<const LeashPost>(*hovered); post != nullptr && post->owner == player && post->hung)
+	{
+		return temple_leashes::ToolTipOf(post->type);
+	}
+	return std::nullopt;
 }

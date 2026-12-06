@@ -218,6 +218,13 @@ public:
 
 	/// The tooltip the hand shows for the leash over something, or over nothing, by its place among the game's tooltips
 	[[nodiscard]] virtual std::optional<uint32_t> ToolTip(PlayerNames player, std::optional<entt::entity> hovered) const = 0;
+	/// The name of one of the player's leashes on the temple, which the hand shows over it after the tip of the leash, by
+	/// its place among the game's tooltips
+	[[nodiscard]] virtual std::optional<uint32_t> PostToolTip([[maybe_unused]] PlayerNames player,
+	                                                          [[maybe_unused]] std::optional<entt::entity> hovered) const
+	{
+		return std::nullopt;
+	}
 
 	/// Hangs a player's three leash posts at three points, the aggression, learning and compassion leashes in turn. They
 	/// replace the player's old posts at points of their own. The posts on the temples stay.

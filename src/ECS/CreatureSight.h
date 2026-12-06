@@ -39,7 +39,7 @@ namespace openblack::ecs::creature_sight
 [[nodiscard]] GameHeading LookHeading(const Registry& registry, entt::entity creature);
 
 /// Whether a creature can see a point on the land, in metres. The point must be within two thirds of a half turn of
-/// the way that the creature looks, or in the map cell of the creature.
+/// the way that the creature looks, or in the map cell of the creature. The creature looks from its map position.
 [[nodiscard]] bool CanSeePos(const Registry& registry, entt::entity creature, glm::vec2 point);
 
 /// The mind of the player's creature when it can see the point, from where it looks: none when the player has no

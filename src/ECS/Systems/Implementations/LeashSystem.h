@@ -83,6 +83,7 @@ public:
 	void LetGoOfRope(PlayerNames player, std::optional<glm::vec3> place) override;
 	void DropRope(PlayerNames player) override;
 	[[nodiscard]] std::optional<uint32_t> ToolTip(PlayerNames player, std::optional<entt::entity> hovered) const override;
+	[[nodiscard]] std::optional<uint32_t> PostToolTip(PlayerNames player, std::optional<entt::entity> hovered) const override;
 	void PlacePosts(PlayerNames owner, const std::array<glm::vec3, 3>& points) override;
 	void HangPostsOf(entt::entity temple) override;
 	bool TapPost(PlayerNames player, entt::entity post) override;

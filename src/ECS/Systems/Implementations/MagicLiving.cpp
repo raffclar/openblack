@@ -53,6 +53,7 @@
 #include "ECS/Systems/FightTranscriptNote.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -207,13 +208,12 @@ std::vector<entt::entity> magic_living::HealTargets(const map_coords::MapCoords&
 			{
 				continue;
 			}
-			const auto* transform = registry.TryGet<const Transform>(entity);
-			if (transform == nullptr)
+			if (!registry.AllOf<Transform>(entity))
 			{
 				continue;
 			}
 			inCell.push_back({.entity = entity,
-			                  .position = transform->position,
+			                  .place = ecs::thing_map_place::Of(registry, entity),
 			                  .living = registry.AnyOf<Villager, Animal, Creature>(entity),
 			                  .healable = CanBeHealedByHeal(entity)});
 		}

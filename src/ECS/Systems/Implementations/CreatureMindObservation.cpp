@@ -352,7 +352,6 @@ void CreatureMindSystem::CopyPlayersDeed(entt::entity creature, CreatureMindStat
 		SameKind,
 		MostUseful,
 	};
-	const auto* at = registry.TryGet<const Transform>(creature);
 	const auto distanceWeight = tables->rules.at(static_cast<size_t>(desire)).distanceWeight;
 	const auto choose = [&](Pass pass, Target target) -> std::optional<entt::entity> {
 		const auto suits = [&](entt::entity thing) { return Accepts(registry, target, thing, creature); };
@@ -378,7 +377,7 @@ void CreatureMindSystem::CopyPlayersDeed(entt::entity creature, CreatureMindStat
 				things.push_back(*thing);
 				candidates.push_back({
 				    .kind = MimicKindOf(registry, *thing),
-				    .nearness = mind_detail::Nearness(registry, creature, at->position, *thing, belief.place, distanceWeight),
+				    .nearness = mind_detail::Nearness(registry, creature, *thing, belief.place, distanceWeight),
 				});
 			}
 			const auto nearest = creature_watching::NearestOfKind(candidates, *mind.copiedKind);

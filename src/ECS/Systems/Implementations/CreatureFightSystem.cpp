@@ -363,8 +363,9 @@ void FaceOpponentTurn(const ecs::Registry& registry, entt::entity creature, Crea
 		fighting.faceTurn.phase = Phase::Done;
 		return;
 	}
-	const auto here = Flat(registry.Get<const Transform>(creature).position);
-	const auto there = Flat(registry.Get<const Transform>(fighting.opponent).position);
+	// The turn measures from the map positions of both creatures, where their last turns put them
+	const auto here = ecs::thing_map_place::FlatOf(registry, creature);
+	const auto there = ecs::thing_map_place::FlatOf(registry, fighting.opponent);
 	const creature_turn_to_face::Senses senses {
 	    .onTop = creature_cast_moves::MapPointDistance(there, here) < creature_cast_moves::k_OnTopDistance,
 	    .facing = creature_cast_moves::Facing(here, HeadingOf(registry, creature), there),

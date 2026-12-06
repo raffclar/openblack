@@ -416,8 +416,9 @@ void PickingSystem::PickUnderCursor(const Frame& frame)
 		{
 			continue;
 		}
+		// A building or a miracle dispenser with none of it built shows nothing, and the cursor does not pick it
 		if (const auto* progress = registry.TryGet<const BuildProgress>(entity);
-		    progress != nullptr && registry.AllOf<Abode>(entity) && progress->built == 0.0f)
+		    progress != nullptr && registry.AnyOf<Abode, SpellDispenser>(entity) && progress->built == 0.0f)
 		{
 			continue;
 		}

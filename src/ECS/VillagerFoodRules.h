@@ -151,6 +151,22 @@ struct Meal
 /// How long a housewife gossips about the storage pit: a while, longer the fuller she is
 [[nodiscard]] uint16_t GossipTurns(uint32_t gossipTime, float food);
 
+/// The first steps of a housewife when her gossip time is up
+struct GossipEnd
+{
+	/// She starts to go home first
+	bool goesHome {false};
+	/// After that she continues with the store: she fetches food from it, or she gossips about it again
+	bool continues {false};
+};
+
+/// When her gossip time is up, a store that does not work sends a housewife home. The game then continues with that
+/// store all the same, so a later walk can replace the walk home. With no store at all she only goes home.
+[[nodiscard]] constexpr GossipEnd EndOfGossip(bool hasStore, bool storeWorks)
+{
+	return {.goesHome = !hasStore || !storeWorks, .continues = hasStore};
+}
+
 /// Food lying about catches a villager's eye when its interest passes this; sped-up food is twice as tempting
 constexpr float k_FoodInterestThreshold = 0.25f;
 constexpr float k_SpeedUpFoodInterest = 2.0f;

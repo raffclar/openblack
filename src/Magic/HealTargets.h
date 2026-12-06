@@ -17,7 +17,6 @@
 
 #include <entt/entity/entity.hpp>
 #include <glm/vec2.hpp>
-#include <glm/vec3.hpp>
 
 #include "3D/MapCoords.h"
 
@@ -38,7 +37,8 @@ namespace openblack::magic
 struct HealCandidate
 {
 	entt::entity entity {entt::null};
-	glm::vec3 position {0.0f};
+	/// Where the thing is, as the map keeps it. A creature is where its last turn put it.
+	map_coords::MapCoords place {};
 	/// Living, as a villager, animal or creature is
 	bool living {false};
 	/// May be healed by the heal: a villager or animal while alive, a creature always, a dove never

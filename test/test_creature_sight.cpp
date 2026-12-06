@@ -20,6 +20,7 @@
 #include <ECS/Components/Transform.h>
 #include <ECS/CreatureSight.h>
 #include <ECS/Registry.h>
+#include <ECS/ThingMapPlace.h>
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
 #include <gtest/gtest.h>
@@ -112,6 +113,25 @@ TEST(CreatureSight, ItSeesAheadOrInItsOwnCell)
 	// Its head turns away from the point
 	registry.Get<CreatureAnimation>(creature).lookAt = glm::vec3(-50.0f, 0.0f, 5.0f);
 	EXPECT_FALSE(sight::CanSeePos(registry, creature, {100.0f, 5.0f}));
+}
+
+// A creature looks from the map position of its last turn. Its walk since then does not move the place that it looks
+// from.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureSight, ItLooksFromTheMapPositionOfItsLastTurn)
+{
+	ecs::Registry registry;
+	const auto creature = CreatureAt(registry, {5.0f, 0.0f, 5.0f}, k_FacesPlusX);
+	ASSERT_TRUE(ecs::thing_map_place::TakeFromBody(registry, creature, false));
+	// The walk takes the body two cells along +x, past the point
+	auto& at = registry.Get<Transform>(creature).position;
+	const glm::vec2 from {at.x, at.z};
+	at = {25.0f, 0.0f, 5.0f};
+	ecs::thing_map_place::FollowWalk(registry, creature, from);
+	// The point is ahead of the map position of the turn, but behind the body and in another cell
+	EXPECT_TRUE(sight::CanSeePos(registry, creature, {15.0f, 5.0f}));
+	// The point is behind the map position of the turn and behind the body, but in the cell of the turn
+	EXPECT_TRUE(sight::CanSeePos(registry, creature, {1.0f, 5.0f}));
 }
 
 // A creature sees an object nearer than ten metres, or nearer than fifty times the height of the object. A distance

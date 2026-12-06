@@ -229,6 +229,51 @@ TEST_F(HandAnimationTest, HeldToACreatureTheHandPlaysItsCycleWithoutLeaning)
 	EXPECT_EQ(_animation.GetLean(), glm::vec2(0.0f));
 }
 
+TEST_F(HandAnimationTest, EachStateStartsItsCycleAgainWhenTheHandGoesIntoIt)
+{
+	using Cycle = HandAnimation::Cycle;
+	using State = HandAnimation::State;
+	constexpr auto k_Step = std::chrono::milliseconds(20);
+	const auto stepMs = static_cast<uint32_t>(k_Step.count());
+	// The hovering hand moves through its cycle, and a change of the cycle keeps the time
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	_animation.Update(k_Step, State::Normal, Cycle::Point, {320, 240});
+	EXPECT_EQ(_animation.GetCycleTimeMs(), 3 * stepMs);
+	// The hand that drags the camera and then hovers again starts the normal cycle again
+	_animation.Update(k_Step, State::Camera, Cycle::Grip, {320, 240});
+	EXPECT_EQ(_animation.GetCycleTimeMs(), stepMs);
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	EXPECT_EQ(_animation.GetCycleTimeMs(), stepMs);
+	// The hand that holds a thing and lets it go starts the normal cycle again
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	_animation.UpdateHeld(k_Step, Cycle::HoldAbove, 0, {320, 240});
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	EXPECT_EQ(_animation.GetCycleTimeMs(), stepMs);
+	// The hand that is not drawn and shows again starts the normal cycle again
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	_animation.Leave();
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	EXPECT_EQ(_animation.GetCycleTimeMs(), stepMs);
+	// The temple has its own state
+	_animation.Update(k_Step, State::Temple, Cycle::Wiggle, {320, 240});
+	EXPECT_EQ(_animation.GetCycleTimeMs(), stepMs);
+}
+
+TEST_F(HandAnimationTest, InTheTempleTheHandLeansAsItDoesWhenItHovers)
+{
+	using Cycle = HandAnimation::Cycle;
+	using State = HandAnimation::State;
+	for (const auto state : {State::Normal, State::Temple})
+	{
+		_animation.Update(k_Frame, state, Cycle::Wiggle, {300, 240});
+		_animation.Update(k_Frame, state, Cycle::Wiggle, {400, 240});
+		// The cursor ran to the right, so the smoothed copy is to its left and the sideways lean is negative
+		EXPECT_LT(_animation.GetLean().x, 0.0f) << static_cast<int>(state);
+		_animation.SettleCursor({300, 240});
+	}
+}
+
 TEST_F(HandAnimationTest, GrippingCrossFadesToTheGripCycle)
 {
 	using Cycle = HandAnimation::Cycle;

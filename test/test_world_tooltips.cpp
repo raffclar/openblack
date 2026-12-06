@@ -142,6 +142,22 @@ TEST(WorldToolTips, PilesAndHeldAmounts)
 	EXPECT_EQ(Compose(k_HeldAmount, u"Amount: %3.0f", 7.0, std::nullopt), u"Amount:   7");
 }
 
+TEST(WorldToolTips, TheTooltipsWithNoMouseOfTheirOwnKeepTheMouseOfTheLeashTip)
+{
+	// The temple, the village centre, the altar, the workshop, the needs signs and a creature keep the mouse of the
+	// leash tip
+	for (const auto index : {k_TempleHealth, k_BeliefLeft, k_BeliefNeeded, k_Population, k_PrayerEnergy, k_ProductionCompleted,
+	                         k_PickUp, k_FoodDesire, k_RestDesire, k_WoodRequired, k_Interact})
+	{
+		EXPECT_TRUE(KeepsTheLeashTipMouse(index)) << index;
+	}
+	// A village store gives no mouse, and a pile and the way into the temple show the Action button of their own
+	for (const auto index : {k_Stored, k_FoodAmount, k_WoodAmount, k_EnterTemple, k_GotBelief, k_HeldAmount})
+	{
+		EXPECT_FALSE(KeepsTheLeashTipMouse(index)) << index;
+	}
+}
+
 TEST(WorldToolTips, AScaffoldShowsItsWorthAsAWholeNumber)
 {
 	EXPECT_EQ(Compose(k_ScaffoldValue, u"Scaffold Value %d", 3.0, std::nullopt), u"Scaffold Value 3");
