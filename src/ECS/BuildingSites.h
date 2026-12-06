@@ -61,6 +61,19 @@ namespace openblack::ecs::construction
 /// How much the town's site wants villagers, 0 to 1
 [[nodiscard]] float DesireForVillagers(entt::entity town, entt::entity building);
 
+/// What the sites of a town ask of its villagers. Each list has one entry for each site, in the order of the town's
+/// list: the newest site first. The town adds up the entries in this order.
+struct SiteNeeds
+{
+	/// How much each site wants villagers
+	std::vector<float> desires;
+	/// The builders at each site
+	std::vector<uint32_t> builders;
+	/// The most builders that each site takes
+	std::vector<int32_t> places;
+};
+[[nodiscard]] SiteNeeds SiteNeedsOfTown(entt::entity town);
+
 /// How much a built building wants mending, 0 to 1: an abode of a town only once it is worn down to its town's mark and,
 /// where people live, while someone lives there; nothing else is mended by builders
 [[nodiscard]] float DesireToBeRepaired(entt::entity building);

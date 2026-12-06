@@ -237,6 +237,22 @@ float construction::DesireForVillagers(entt::entity town, entt::entity building)
 	return building_site::DesireForVillagers(BuildersNeeded(town, building), MaxBuilders(building), site->desire);
 }
 
+construction::SiteNeeds construction::SiteNeedsOfTown(entt::entity town)
+{
+	SiteNeeds needs;
+	const auto sites = SitesOfTownNewestFirst(town);
+	needs.desires.reserve(sites.size());
+	needs.builders.reserve(sites.size());
+	needs.places.reserve(sites.size());
+	for (const auto building : sites)
+	{
+		needs.desires.push_back(DesireForVillagers(town, building));
+		needs.builders.push_back(static_cast<uint32_t>(SiteOf(town, building)->workerCount));
+		needs.places.push_back(MaxBuilders(building));
+	}
+	return needs;
+}
+
 float construction::DesireToBeRepaired(entt::entity building)
 {
 	const auto& registry = Entities();

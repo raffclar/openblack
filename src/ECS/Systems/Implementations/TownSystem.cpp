@@ -1391,14 +1391,8 @@ void TownSystem::RemoveTown(entt::entity town)
 	{
 		Locator::worshipSiteSystem::value().TownRemoved(town);
 	}
-	// All the building sites in its list go, also the sites that a script shared with it
-	for (const auto building : construction::SitesOfTown(town))
-	{
-		while (construction::SiteOf(town, building) != nullptr)
-		{
-			construction::CloseTownsSite(building, town);
-		}
-	}
+	// All the building sites in its list go, the newest first, also the sites that a script shared with it
+	construction::CloseSitesOfTown(town);
 	// The missionaries that preach in it stop
 	villager_disciple_work::StopMissionariesIn(town);
 	// Its animals, its reward chests, its desire flags and the list of all the towns let it go
