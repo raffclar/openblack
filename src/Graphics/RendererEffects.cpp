@@ -844,13 +844,17 @@ void Renderer::CollectMistsAndSmoke(DrawnEffects& effects, const DrawSceneDesc& 
 	effects.chimneySmokeSteps.clear();
 	drawDesc.entities.Each<const ecs::components::ChimneySmoke>(
 	    [&effects, &drawDesc](entt::entity entity, const ecs::components::ChimneySmoke& smoke) {
-		    // The smoke of a building or a creature that the frame does not draw on the screen does not show
-		    if (chimney_smoke::IsDrawn(smoke, ecs::DrawnOnScreen(drawDesc.entities, entity)))
+		    // A building shows its smoke only while the frame draws it on the screen. A creature shows its smoke in each draw
+		    // that the land's list gives it.
+		    const bool ofCreature = drawDesc.entities.AllOf<ecs::components::Creature>(entity);
+		    const bool ownerDrawn =
+		        chimney_smoke::OwnerDrawsSmoke(ofCreature, ecs::DrawnInList(drawDesc.entities, entity),
+		                                       !ofCreature && ecs::DrawnOnScreen(drawDesc.entities, entity));
+		    if (chimney_smoke::IsDrawn(smoke, ownerDrawn))
 		    {
 			    effects.chimneySmokes.push_back(smoke);
 			    effects.chimneySmokePlaces.push_back(effects.listPlaces.PlaceOf(entity));
-			    effects.chimneySmokeSteps.push_back(
-			        listed_draw_order::ChimneySmokeStep(drawDesc.entities.AllOf<ecs::components::Creature>(entity)));
+			    effects.chimneySmokeSteps.push_back(listed_draw_order::ChimneySmokeStep(ofCreature));
 		    }
 	    });
 	effects.landMists.clear();

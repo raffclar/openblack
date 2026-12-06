@@ -54,11 +54,18 @@ struct HandWind
 	return someoneAtHome || makesScaffold;
 }
 
-/// Whether the frame draws a smoke. The smoke shows only when it did not go out and the frame draws its building or its
-/// creature on the screen.
-[[nodiscard]] constexpr bool IsDrawn(const ecs::components::ChimneySmoke& smoke, bool ownerOnScreen)
+/// Whether the frame draws a smoke. The smoke shows only when it did not go out and the frame draws its owner.
+[[nodiscard]] constexpr bool IsDrawn(const ecs::components::ChimneySmoke& smoke, bool ownerDrawn)
 {
-	return ownerOnScreen && smoke.state != ecs::components::ChimneySmoke::State::Out;
+	return ownerDrawn && smoke.state != ecs::components::ChimneySmoke::State::Out;
+}
+
+/// Whether the frame draws the owner of a smoke for its smoke. A building draws its smoke only when the frame draws the
+/// building on the screen. A creature draws the smoke of its fart at the end of each draw that the land's list gives it.
+/// Thus the smoke of a creature also shows when the body of the creature is off the screen.
+[[nodiscard]] constexpr bool OwnerDrawsSmoke(bool ofCreature, bool ownerListed, bool ownerOnScreen)
+{
+	return ofCreature ? ownerListed : ownerOnScreen;
 }
 
 /// Whether a smoke is lit, its home having someone in. Returns whether there is anything left of it to draw.
@@ -72,10 +79,10 @@ void Advance(ecs::components::ChimneySmoke& smoke, std::chrono::milliseconds ste
 bool StepOnBuilding(ecs::components::ChimneySmoke& smoke, bool buildingOnScreen, bool lit, std::chrono::milliseconds step,
                     const std::function<glm::vec3()>& drift);
 
-/// One frame of the smoke of a creature fart. The game moves the smoke only when the frame draws the creature on the
-/// screen. Off the screen, the puffs and the state of the smoke do not change, and the frame takes no drift. Returns true
-/// when the smoke moved.
-bool StepOnCreature(ecs::components::ChimneySmoke& smoke, bool creatureOnScreen, std::chrono::milliseconds step,
+/// One frame of the smoke of a creature fart. The game moves the smoke only when the land's list draws the creature, also
+/// when the body of the creature is off the screen. In other frames, the puffs and the state of the smoke do not change,
+/// and the frame takes no drift. Returns true when the smoke moved.
+bool StepOnCreature(ecs::components::ChimneySmoke& smoke, bool creatureDrawn, std::chrono::milliseconds step,
                     const std::function<glm::vec3()>& drift);
 
 /// How a puff looks: the frame of the smoke texture it shows, its half width and its colour with its opacity
