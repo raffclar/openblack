@@ -46,7 +46,6 @@ std::vector<Step> creature_mind::GiveWoodToStore(const std::optional<TreeToTake>
 	agenda.push_back({.kind = Step::Kind::Move,
 	                  .seconds = k_FaceStoreForWoodSeconds,
 	                  .movement = {.kind = Movement::Kind::TurnToFaceObject, .object = store},
-	                  .effect = Effect::Completed,
 	                  .face = creature_face::Cue::Compassion,
 	                  .gaze = Gaze {.object = store}});
 	agenda.push_back({.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::ThrowInStore, .object = store}});

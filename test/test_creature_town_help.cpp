@@ -75,7 +75,7 @@ TEST(CreatureTownHelp, FieldFoodGoesToTheStore)
 	EXPECT_EQ((*agenda)[2].order.object, 9u);
 	EXPECT_EQ((*agenda)[3].movement.kind, Movement::Kind::ToThrowPosition);
 	EXPECT_EQ((*agenda)[3].face, creature_face::Cue::Compassion);
-	EXPECT_EQ((*agenda)[4].effect, Effect::Completed);
+	EXPECT_EQ((*agenda)[4].effect, Effect::None);
 	EXPECT_EQ((*agenda)[5].order.kind, ObjectOrder::Kind::ThrowInStore);
 	EXPECT_EQ((*agenda)[5].order.object, 5u);
 }
@@ -126,7 +126,7 @@ TEST(CreatureTownHelp, FieldFoodIsPutByTheWorshipSite)
 	EXPECT_EQ((*agenda)[5].effect, Effect::Completed);
 }
 
-// A cow: picked up unless held, the store faced, the throw place reached (done there) and the cow thrown in
+// A cow: picked up unless held, the store faced, the throw place reached and the cow thrown in
 TEST(CreatureTownHelp, ACowIsDroppedInTheStore)
 {
 	const auto& action = ActionNamed("DropCowInStoragePit");
@@ -138,7 +138,7 @@ TEST(CreatureTownHelp, ACowIsDroppedInTheStore)
 	EXPECT_EQ((*agenda)[1].movement.kind, Movement::Kind::TurnToFaceObject);
 	EXPECT_EQ((*agenda)[2].movement.kind, Movement::Kind::ToThrowPosition);
 	EXPECT_FLOAT_EQ((*agenda)[2].movement.maxDistance, 10.0f);
-	EXPECT_EQ((*agenda)[2].effect, Effect::Completed);
+	EXPECT_EQ((*agenda)[2].effect, Effect::None);
 	EXPECT_EQ((*agenda)[3].order.kind, ObjectOrder::Kind::ThrowInStore);
 	const auto held = plan_actions::Agenda(action, 5, {}, {.instrument = 9, .height = 10.0f, .holdingCow = true}, First);
 	ASSERT_TRUE(held.has_value());

@@ -499,8 +499,7 @@ std::vector<Step> creature_mind::GiveFishToStore(const std::optional<FishingTrip
 	Step goTo {.kind = Step::Kind::Move, .face = creature_face::Cue::Compassion, .gaze = Gaze {.object = store}};
 	goTo.movement = {.kind = Movement::Kind::ToThrowPosition, .object = store, .maxDistance = height};
 	agenda.push_back(goTo);
-	Step turn {
-	    .kind = Step::Kind::Move, .seconds = k_FaceStoreSeconds, .effect = Effect::Completed, .gaze = Gaze {.object = store}};
+	Step turn {.kind = Step::Kind::Move, .seconds = k_FaceStoreSeconds, .gaze = Gaze {.object = store}};
 	turn.movement = {.kind = Movement::Kind::TurnToFaceObject, .object = store};
 	agenda.push_back(turn);
 	agenda.push_back(Object({.kind = ObjectOrder::Kind::ThrowInStore, .object = store}));
@@ -786,10 +785,31 @@ std::vector<Step> creature_mind::HangAround(const HangAroundPlaces& places, floa
 	return agenda;
 }
 
+std::vector<Step> creature_mind::WithStepsBeforeStoreThrows(std::vector<Step> agenda)
+{
+	const auto throwsIntoStore = [](const Step& step) {
+		return step.kind == Step::Kind::Object && step.order.kind == ObjectOrder::Kind::ThrowInStore;
+	};
+	std::vector<Step> steps;
+	steps.reserve(agenda.size());
+	for (auto& step : agenda)
+	{
+		// An agenda that has the two steps already does not get them again
+		const bool hasSteps = !steps.empty() && steps.back().kind == Step::Kind::UseItself;
+		if (throwsIntoStore(step) && !hasSteps)
+		{
+			steps.push_back({.kind = Step::Kind::CountActionDone});
+			steps.push_back({.kind = Step::Kind::UseItself});
+		}
+		steps.push_back(std::move(step));
+	}
+	return steps;
+}
+
 void creature_mind::Plan(IdleMind& mind, Activity activity, std::vector<Step> agenda)
 {
 	mind.activity = activity;
-	mind.agenda = std::move(agenda);
+	mind.agenda = WithStepsBeforeStoreThrows(std::move(agenda));
 	++mind.serial;
 	mind.step = 0;
 	mind.stepStarted = false;
@@ -1124,6 +1144,8 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 	case Step::Kind::Teleport:
 	case Step::Kind::Transported:
 	case Step::Kind::StopTeleportControl:
+	case Step::Kind::CountActionDone:
+	case Step::Kind::UseItself:
 	case Step::Kind::Empty:
 		break;
 	}
@@ -1581,6 +1603,10 @@ creature_sub_states::SubState creature_mind::SubStateOf(const Step& step)
 		return SubState::WatchPlayerWhileHeHasYourAttention;
 	case Step::Kind::ActOnItself:
 		return SubState::ClearObjectToActOn;
+	case Step::Kind::CountActionDone:
+		return SubState::ConsiderActionCompleted;
+	case Step::Kind::UseItself:
+		return SubState::ClearObjectToUse;
 	case Step::Kind::Fight:
 		return SubState::Fight;
 	case Step::Kind::RaiseTotem:
@@ -1673,11 +1699,13 @@ namespace
 {
 /// Whether the step starts while the body is busy, because it does not examine the body. Each of these steps is done
 /// on its first turn: it uses up a thing, puts water on a thing, cools, shatters, mends or heals, pulls a face, takes
-/// in a thing or acts on itself.
+/// in a thing, acts on itself, counts the action as done or uses itself.
 bool StartsWhileBodyIsBusy(const Step& step)
 {
 	switch (step.kind)
 	{
+	case Step::Kind::CountActionDone:
+	case Step::Kind::UseItself:
 	case Step::Kind::UseUp:
 	case Step::Kind::UseUpHeld:
 	case Step::Kind::Douse:
@@ -2018,6 +2046,14 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			break;
 		case Step::Kind::ActOnItself:
 			commands.actOnItself = true;
+			FinishStep(mind);
+			break;
+		case Step::Kind::CountActionDone:
+			commands.effect = Effect::Completed;
+			FinishStep(mind);
+			break;
+		case Step::Kind::UseItself:
+			commands.useItself = true;
 			FinishStep(mind);
 			break;
 		case Step::Kind::Observe:
@@ -2380,6 +2416,8 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 	case Step::Kind::UseUpHeld:
 	case Step::Kind::Observe:
 	case Step::Kind::ActOnItself:
+	case Step::Kind::CountActionDone:
+	case Step::Kind::UseItself:
 		// Done as it starts
 		FinishStep(mind);
 		break;

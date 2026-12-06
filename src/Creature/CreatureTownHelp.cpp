@@ -37,12 +37,11 @@ Step PickUp(uint32_t thing)
 	        .gaze = Gaze {.object = thing, .whileGoing = true}};
 }
 
-Step FaceThing(uint32_t thing, Cue face = Cue::None, Effect effect = Effect::None)
+Step FaceThing(uint32_t thing, Cue face = Cue::None)
 {
 	return {.kind = Step::Kind::Move,
 	        .seconds = k_FaceSeconds,
 	        .movement = {.kind = Movement::Kind::TurnToFaceObject, .object = thing},
-	        .effect = effect,
 	        .face = face,
 	        .gaze = Gaze {.object = thing}};
 }
@@ -138,7 +137,7 @@ std::vector<Step> creature_town_help::GiveHandfulToStore(const std::optional<Han
 	                  .movement = {.kind = Movement::Kind::ToThrowPosition, .object = store, .maxDistance = height},
 	                  .face = Cue::Compassion,
 	                  .gaze = Gaze {.object = store}});
-	agenda.push_back(FaceThing(store, Cue::Compassion, Effect::Completed));
+	agenda.push_back(FaceThing(store, Cue::Compassion));
 	agenda.push_back({.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::ThrowInStore, .object = store}});
 	return agenda;
 }
@@ -172,7 +171,6 @@ std::vector<Step> creature_town_help::DropCowInStore(std::optional<uint32_t> pic
 	agenda.push_back(FaceThing(store));
 	agenda.push_back({.kind = Step::Kind::Move,
 	                  .movement = {.kind = Movement::Kind::ToThrowPosition, .object = store, .maxDistance = height},
-	                  .effect = Effect::Completed,
 	                  .face = Cue::Compassion,
 	                  .gaze = Gaze {.object = store}});
 	agenda.push_back({.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::ThrowInStore, .object = store}});

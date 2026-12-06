@@ -516,6 +516,11 @@ struct Step
 		WatchPlayer,
 		/// After this step, the plan acts on the creature, not on the thing that it chose. The step ends at once.
 		ActOnItself,
+		/// The action of the plan counts as done at once, before the step that finishes it. The step ends at once.
+		CountActionDone,
+		/// After this step, the plan uses the creature itself as its thing to use. Thus the creature does not lose a tree
+		/// or a cow that a store takes in. The step ends at once.
+		UseItself,
 		/// Fighting another creature (the step's object): as it starts, it asks that creature to fight. If the other
 		/// creature does not agree, the rest of the agenda is given up. Else the step lasts until the fight has ended.
 		Fight,
@@ -1065,6 +1070,8 @@ struct Commands
 	bool useUpHeld {false};
 	/// The plan acts on the creature from this turn
 	bool actOnItself {false};
+	/// The plan uses the creature itself as its thing to use from this turn
+	bool useItself {false};
 	/// What the head looks at this turn, for a step that gives it something to look at
 	std::optional<Gaze> gaze;
 	/// A swap of minds: bring every spell on it to its end, start the beam to the other creature, take on a turn more of
@@ -1249,7 +1256,13 @@ constexpr uint32_t k_FewestRestTurns = 30;
 /// Whether the agenda is over: no step is left, and the last step does not wait for a turn to go past its empty last
 /// stages
 [[nodiscard]] bool AgendaOver(const IdleMind& mind);
-/// A new agenda in place of the current one
+/// The agenda with the two steps that come before each throw into a store. The agenda builders do not add these steps.
+/// Each step takes a turn of its own:
+/// - the action counts as done (see Step::Kind::CountActionDone);
+/// - the plan uses the creature itself as its thing to use (see Step::Kind::UseItself).
+[[nodiscard]] std::vector<Step> WithStepsBeforeStoreThrows(std::vector<Step> agenda);
+/// A new agenda in place of the current one. The agenda gets the steps before its throws into a store (see
+/// WithStepsBeforeStoreThrows).
 void Plan(IdleMind& mind, Activity activity, std::vector<Step> agenda);
 /// Pulls a face for a reason, if the reason calls for one, and moves the variety of faces on by a draw from gameRandom
 [[nodiscard]] std::optional<creature_face::Request> PullFace(IdleMind& mind, creature_face::Cue cue, const Senses& senses,
