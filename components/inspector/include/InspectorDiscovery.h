@@ -101,6 +101,9 @@ public:
 	[[nodiscard]] const std::filesystem::path& Path() const { return _path; }
 	/// Whether the file could be written last time it was
 	[[nodiscard]] bool Written() const { return _written; }
+	/// What the game says of itself in a ping: the record and the path of this file. A tool that found the game by its
+	/// port only then knows the folder to search for it and for other games.
+	[[nodiscard]] Json Identity() const;
 
 private:
 	void Write();

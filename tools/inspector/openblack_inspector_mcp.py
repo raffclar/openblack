@@ -956,8 +956,10 @@ GAME_TOOLS = [
         "description": "The openblack games running on this machine with their inspector on: pid, port, worktree, "
                        "build_type, land, started, whether each answers (responding), whether it is ready (not "
                        "loading), and whether inspector_connect chose it. Games are found by the files they keep in "
-                       "the temporary directory; files of games that have gone are removed. Looking doesn't lock any "
-                       "game's input.",
+                       "the temporary directory (folders: every folder searched, the lane folders of "
+                       "E:/openblack/tmp among them); files of games that have gone are removed. outdated: this "
+                       "server runs older code than its file, so start it again. Looking doesn't lock any game's "
+                       "input.",
         "inputSchema": schema(),
     },
     {
@@ -1083,19 +1085,28 @@ LANE_TEMP_FOLDER = "E:/openblack/tmp"
 FOLDER_NAME = "openblack-inspector"
 
 
-def discovery_folders(environment=None, default_temp=None):
-    """Every folder a running game can keep its file in, first the one this adapter's own temporary directory gives.
-    A game keeps its file in openblack-inspector under its own temporary directory (TMP or TEMP), or in the folder
-    named by OPENBLACK_INSPECTOR_FOLDER; lanes start games with TMP on E:, so that folder is searched too."""
-    environment = os.environ if environment is None else environment
-    roots = [default_temp if default_temp is not None else tempfile.gettempdir()]
-    roots += [environment.get(name) for name in ("TMP", "TEMP", "TMPDIR")]
-    roots.append(LANE_TEMP_FOLDER)
+def lane_folders(lane_root=LANE_TEMP_FOLDER):
+    """The discovery folders of games that a lane started with its own temporary folder under the lane root
+    (TMP=E:/openblack/tmp/<lane>): openblack-inspector in each folder one level down, where there is one"""
+    try:
+        entries = list(os.scandir(lane_root))
+    except OSError:
+        return []
     folders = []
-    explicit = environment.get("OPENBLACK_INSPECTOR_FOLDER")
-    if explicit:
-        folders.append(explicit)
-    folders += [os.path.join(root, FOLDER_NAME) for root in roots if root]
+    for entry in entries:
+        try:
+            if not entry.is_dir():
+                continue
+        except OSError:
+            continue
+        folder = os.path.join(entry.path, FOLDER_NAME)
+        if os.path.isdir(folder):
+            folders.append(folder)
+    return sorted(folders)
+
+
+def unique_folders(folders):
+    """The folders in their order, each once however it is written"""
     unique = []
     seen = set()
     for folder in folders:
@@ -1104,6 +1115,50 @@ def discovery_folders(environment=None, default_temp=None):
             seen.add(key)
             unique.append(folder)
     return unique
+
+
+def discovery_folders(environment=None, default_temp=None, lane_root=LANE_TEMP_FOLDER):
+    """Every folder a running game can keep its file in, first the one this adapter's own temporary directory gives.
+    A game keeps its file in openblack-inspector under its own temporary directory (TMP or TEMP), or in the folder
+    named by OPENBLACK_INSPECTOR_FOLDER. Lanes start games with TMP on E:, either the lane root or a folder of the lane
+    in it, so these folders are searched too. Lanes make new folders all the time: ask again for each search."""
+    environment = os.environ if environment is None else environment
+    roots = [default_temp if default_temp is not None else tempfile.gettempdir()]
+    roots += [environment.get(name) for name in ("TMP", "TEMP", "TMPDIR")]
+    roots.append(lane_root)
+    folders = []
+    explicit = environment.get("OPENBLACK_INSPECTOR_FOLDER")
+    if explicit:
+        folders.append(explicit)
+    folders += [os.path.join(root, FOLDER_NAME) for root in roots if root]
+    folders += lane_folders(lane_root)
+    return unique_folders(folders)
+
+
+# This adapter's file. An MCP server keeps the code that it loaded when it started, so a server that runs long misses
+# later fixes of its file until its client starts it again.
+ADAPTER_FILE = os.path.abspath(__file__)
+
+
+def file_time(path):
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return None
+
+
+# When the file was last changed as this process loaded it
+ADAPTER_LOADED_TIME = file_time(ADAPTER_FILE)
+
+
+def outdated_note(path=ADAPTER_FILE, loaded=None):
+    """Why the answers of this server can be wrong when its file changed after it started, else none"""
+    loaded = ADAPTER_LOADED_TIME if loaded is None else loaded
+    now = file_time(path)
+    if loaded is None or now is None or now <= loaded:
+        return None
+    return (f"this inspector server runs older code than its file {path}, which changed after the server started: "
+            f"start the MCP server again (/mcp, reconnect openblack-inspector) to use the new code")
 
 
 def discovery_folder():
@@ -1310,6 +1365,12 @@ def describe_game(game):
            f"land {game.get('land') or '-'}"
 
 
+def gone_note(game):
+    """What an error says of a game that ran and whose process has gone since"""
+    return (f"the game {describe_game(game)} has ended: its process is gone. A game started with -n stops after that "
+            f"number of frames, and with --background it can run hundreds of frames each second")
+
+
 def game_tag(game):
     """How an answer names the game it came from"""
     return {key: game[key] for key in ("pid", "port", "worktree") if game.get(key) is not None}
@@ -1474,7 +1535,12 @@ class Session:
                  load_timeout=None):
         self.default_port = default_port
         self.timeout = timeout
-        self.folders = [folder] if folder else discovery_folders()
+        # The one folder the caller named (tests), else every folder that discovery_folders finds at each search
+        self.folder = folder
+        # Folders that games told of in their pings, which no search covers: searched from then on
+        self.learned_folders = []
+        # Every game this session found, by pid, so that a call to a game that has ended says so
+        self.seen = {}
         self.alive = alive
         self.ping_timeout = ping_timeout
         self.ready_timeout = ready_timeout
@@ -1493,8 +1559,45 @@ class Session:
             connection.close()
         self.connections = {}
 
+    def folders(self):
+        """The folders searched now for the files of running games"""
+        folders = [self.folder] if self.folder else discovery_folders()
+        return unique_folders(folders + self.learned_folders)
+
+    def _read_games(self):
+        """The running games, each remembered by its pid"""
+        games = read_all_games(self.folders(), self.alive)
+        for game in games:
+            self.seen[game["pid"]] = dict(game)
+        return games
+
+    def _learn(self, identity):
+        """Searches the folder of the file that a game named in its ping from now on, when no search covers it"""
+        named = identity.get("discovery_file") if isinstance(identity, dict) else None
+        if not isinstance(named, str) or not named:
+            return
+        folder = os.path.dirname(named)
+        if folder and not any(os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(known))
+                              for known in self.folders()):
+            self.learned_folders.append(folder)
+
+    def _ended(self, selection):
+        """The games this session found that the selection names and whose processes have gone since"""
+        return [game for game in self.seen.values()
+                if select_game([game], **selection)[0] is not None and not self.alive(game["pid"])]
+
+    def _explain(self, selection, error):
+        """The error of a selection that found no game, with why: a game it named has ended, or this server is old"""
+        ended = self._ended(selection)
+        if ended:
+            error = gone_note(max(ended, key=lambda game: game.get("started") or 0)) + "; " + error
+        note = outdated_note()
+        if note is not None:
+            error += "; " + note
+        return error
+
     def _running_hint(self):
-        games = read_all_games(self.folders, self.alive)
+        games = self._read_games()
         if not games:
             return ""
         return "; running games: " + "; ".join(describe_game(game) for game in games)
@@ -1522,13 +1625,18 @@ class Session:
     def find(self, selection):
         """The game a selection names, or why there is none. A port that no file names is still a game when something
         answers a ping on it (a game too old to keep a file)."""
-        games = read_all_games(self.folders, self.alive)
+        games = self._read_games()
         game, error = select_game(games, **selection)
         if game is None and set(selection) == {"port"}:
             identity = ping(selection["port"], self.ping_timeout)
             if identity is None:
-                return None, error
+                return None, self._explain(selection, error)
+            self._learn(identity)
             game = {"port": selection["port"], "pid": identity.get("pid"), "worktree": identity.get("worktree")}
+            if isinstance(game["pid"], int):
+                self.seen.setdefault(game["pid"], dict(game))
+        elif game is None:
+            error = self._explain(selection, error)
         return game, error
 
     def target(self, arguments):
@@ -1540,7 +1648,7 @@ class Session:
             selection = self.pinned
         if selection:
             return self.find(selection)
-        games = read_all_games(self.folders, self.alive)
+        games = self._read_games()
         if len(games) > 1:
             listed = "; ".join(describe_game(game) for game in games)
             return None, (f"{len(games)} games are running: name the one meant with port, pid or worktree in every "
@@ -1554,10 +1662,11 @@ class Session:
 
     def games(self):
         """The running games, each with whether it answers, whether it is ready, and whether it is the connected one"""
-        games = read_all_games(self.folders, self.alive)
+        games = self._read_games()
         connected = self.selection or {}
         for game in games:
             identity = ping(game["port"], self.ping_timeout)
+            self._learn(identity)
             # A port answering for another process is a reused port, not this game
             game["responding"] = identity is not None and identity.get("pid", game["pid"]) == game["pid"]
             game["ready"] = game["responding"] and is_ready(identity)
@@ -1572,6 +1681,9 @@ class Session:
         deadline = time.monotonic() + self.ready_timeout
         while True:
             game, error = self.find(selection)
+            if game is None and self._ended(selection):
+                # A game that has ended does not come back: say so now, not after the wait
+                return None, error
             identity = ping(game["port"], self.ping_timeout) if game is not None else None
             if identity is not None and game.get("pid") is not None and identity.get("pid") not in (None, game["pid"]):
                 error = f"port {game['port']} is answered by pid {identity.get('pid')}, not {game['pid']}"
@@ -1598,7 +1710,7 @@ class Session:
             return {"ok": False, "error": error}
         self.selection = selection
         result = {"connected": game}
-        running = read_all_games(self.folders, self.alive)
+        running = self._read_games()
         if len(running) > 1:
             result["note"] = (f"{len(running)} games are running: every call must still name its game (port, pid or "
                               f"worktree), because this session is shared by every agent")
@@ -1606,7 +1718,11 @@ class Session:
 
     def call(self, name, arguments):
         if name == "inspector_games":
-            return {"ok": True, "result": {"games": self.games(), "selection": self.selection}}
+            result = {"games": self.games(), "selection": self.selection, "folders": self.folders()}
+            note = outdated_note()
+            if note is not None:
+                result["outdated"] = note
+            return {"ok": True, "result": result}
         if name == "inspector_connect":
             return self.connect(arguments.get("port"), arguments.get("pid"), arguments.get("worktree"))
         tool = TOOLS_BY_NAME.get(name)
