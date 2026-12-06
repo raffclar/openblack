@@ -316,8 +316,8 @@ void testbed_scenarios::AddObjects(std::vector<Scenario>& all)
 	    .description = "A grown tiger, a birch to its left and its town's empty storage pit off to the east. A script tells "
 	                   "it to give wood from the birch to the pit, as the creature does by itself out of compassion "
 	                   "for a town short of wood.",
-	    .expected = "It walks to the birch and pulls it up (the tree creaks), carries it towards the pit until it is "
-	                "near enough to throw, turns to face the pit with a look of compassion and throws the tree in. The "
+	    .expected = "It walks to the birch and pulls it up (the tree creaks), and carries it towards the pit with a look "
+	                "of compassion until it is near enough to throw. It turns to face the pit and throws the tree in. The "
 	                "pit's wood goes up.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {{-25.0f, -15.0f}, {90.0f, 0.0f}}},
@@ -336,9 +336,10 @@ void testbed_scenarios::AddObjects(std::vector<Scenario>& all)
 	    .description = "A grown tiger, a birch to its left and its town's hut off to the east, hurt to six tenths of its "
 	                   "life so that its town wants it mended. A script tells it to give wood from the birch to the "
 	                   "building's site.",
-	    .expected = "It walks to the birch and pulls it up, carries it towards the hut until it is near enough to throw, "
-	                "turns to face it with a look of compassion and throws the tree in: the tree is gone and the hut's "
-	                "site has the wood.",
+	    .expected =
+	        "It walks to the birch and pulls it up, and carries it towards the hut with a look of compassion until "
+	        "it is near enough to throw. It turns to face the hut and throws the tree in: the tree is gone and the hut's "
+	        "site has the wood.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {{-25.0f, -15.0f}, {90.0f, 0.0f}}},
 	    .creatures = {Content(CreatureType::Tiger, {0.0f, 0.0f})},

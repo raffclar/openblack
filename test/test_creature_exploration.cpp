@@ -296,6 +296,24 @@ TEST(CreatureExploration, ThrowingIntoTheSeaPicksUpOnlyWithAnEmptyHand)
 	EXPECT_EQ(ThrowInTheSea(std::nullopt, {10.0f, 0.0f}, {0.0f, 0.0f}, 5.0f).size(), 2);
 }
 
+TEST(CreatureExploration, TheCreatureLooksAboutAsItThrowsIntoTheSea)
+{
+	const auto agenda = ThrowInTheSea(7u, {10.0f, 0.0f}, {0.0f, 0.0f}, 5.0f);
+	ASSERT_EQ(agenda.size(), 3);
+	// It looks at the thing as it goes to pick it up, and at the coast as it walks there
+	const auto pickUp = creature_mind::LookOf(agenda[0]);
+	ASSERT_TRUE(pickUp.has_value());
+	EXPECT_EQ(pickUp->object, 7u);
+	EXPECT_TRUE(pickUp->whileGoing);
+	const auto walk = creature_mind::LookOf(agenda[1]);
+	ASSERT_TRUE(walk.has_value());
+	EXPECT_TRUE(walk->whileGoing);
+	EXPECT_EQ(agenda[1].face, creature_face::Cue::Playfulness);
+	// The throw at the point of the sea has no thing to look at, so the head looks about. It pulls no face.
+	EXPECT_FALSE(creature_mind::LookOf(agenda[2]).has_value());
+	EXPECT_EQ(agenda[2].face, creature_face::Cue::None);
+}
+
 TEST(CreatureExploration, TheActionsNeedTheirPlaces)
 {
 	const auto* mountains = plan_actions::For("LookAtMountains");
