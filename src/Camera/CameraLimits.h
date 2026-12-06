@@ -54,6 +54,12 @@ inline constexpr float k_FlightEaseSeconds = 1.5f;
 inline constexpr float k_EaseSettleSeconds = 1.5f;
 [[nodiscard]] float EaseSeconds(float sinceFlight, bool pushed, bool focusMoved);
 
+/// At the end of each step, a camera that is very near to what it looks at moves 1 along x, so that it has a direction
+/// to look along. Very near is a square of the distance less than 0.1.
+inline constexpr float k_NearToFocusSquared = 0.1f;
+inline constexpr float k_AwayFromFocusStep = 1.0f;
+[[nodiscard]] glm::vec3 AwayFromFocus(const glm::vec3& origin, const glm::vec3& focus);
+
 /// The furthest the camera may go in a frame: 1.6 times the distance to what it looks at each second, but at least
 /// 300
 inline constexpr float k_MinFrameMove = 300.0f;
