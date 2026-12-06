@@ -39,6 +39,7 @@
 #include "Graphics/ShaderManager.h"
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
+#include "Temple/TempleFloorReflection.h"
 #include "Temple/TemplePeople.h"
 #include "Visual/DetailLevel.h"
 
@@ -110,10 +111,10 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 		instanceCount++;
 	};
 
-	// The game mirrors the main room, without its floor or pool, through the plane of its origin and draws the
-	// floor over the reflection, blended by the floor's alpha
+	// The game mirrors the main room and each picture room, without the floor, the pool or the domes, through the plane
+	// of the room's origin. Then it draws the floor over the reflection, blended by the floor's alpha.
 	std::unordered_set<entt::id_type> mirroredMeshIds;
-	std::unordered_set<entt::id_type> reflectiveMeshIds;
+	std::unordered_map<entt::id_type, uint8_t> reflectiveMeshIds;
 	std::unordered_set<entt::id_type> doorMeshIds;
 	std::unordered_set<entt::id_type> otherRoomMeshIds;
 	std::unordered_set<entt::id_type> waterMeshIds;
@@ -162,18 +163,18 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 		    }
 		    {
 			    prep(mesh, false);
-			    // Below Maximum detail the main room's floor reflects nothing
-			    if (!templeReflected)
+			    // Below Maximum detail the floors reflect nothing
+			    if (!templeReflected || !openblack::temple::floor_reflection::Reflects(templePart.room))
 			    {
 				    return;
 			    }
-			    if (templePart.room == TempleRoom::Main && templePart.mesh == TempleInteriorMesh::Room)
+			    if (templePart.mesh == TempleInteriorMesh::Room)
 			    {
 				    mirroredMeshIds.insert(mesh.id);
 			    }
-			    else if (templePart.room == TempleRoom::Main && templePart.mesh == TempleInteriorMesh::Floor)
+			    else if (templePart.mesh == TempleInteriorMesh::Floor)
 			    {
-				    reflectiveMeshIds.insert(mesh.id);
+				    reflectiveMeshIds.emplace(mesh.id, openblack::temple::floor_reflection::FloorAlpha(templePart.room));
 			    }
 		    }
 	    });
@@ -245,7 +246,11 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 		// Every room part is drawn whole, however far off
 		drawDesc->second.filled = desc.first;
 		drawDesc->second.hiddenFromReflection = !mirroredMeshIds.contains(meshId);
-		drawDesc->second.showsReflection = reflectiveMeshIds.contains(meshId);
+		if (const auto reflective = reflectiveMeshIds.find(meshId); reflective != reflectiveMeshIds.end())
+		{
+			drawDesc->second.showsReflection = true;
+			drawDesc->second.reflectionCoverAlpha = reflective->second;
+		}
 		drawDesc->second.onlyJoints = doorMeshIds.contains(meshId);
 		// Each side room has its own copy of its door to the main room (the creature's room's "door arch03", joint 3),
 		// which is lit by the room's lightmap and pokes up above the arch of the doorway. Drawn shut, in place, it shows

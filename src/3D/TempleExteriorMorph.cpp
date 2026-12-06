@@ -35,7 +35,15 @@ constexpr float k_TextureWeight = 510.0f;
 
 bool NeedsBlend(std::optional<glm::vec2> blendedFor, glm::vec2 look, bool meshLoaded)
 {
-	return !meshLoaded || blendedFor != look;
+	if (!meshLoaded || !blendedFor.has_value())
+	{
+		return true;
+	}
+	// The game compares each difference as a double
+	const auto movedFar = [](float now, float before) {
+		return static_cast<double>(std::abs(now - before)) > static_cast<double>(k_BlendChange);
+	};
+	return movedFar(look.x, blendedFor->x) || movedFar(look.y, blendedFor->y);
 }
 
 bool BlendsAfterLoad(std::optional<glm::vec2> blendedFor, std::optional<Blend> inCache, Blend wanted)
@@ -94,10 +102,21 @@ float Step(float current, float target)
 float SizeTarget(int32_t landNumber, std::optional<float> share)
 {
 	constexpr int32_t k_FirstLand = 1;
-	return 2.0f * (landNumber == k_FirstLand || !share.has_value() ? k_ShareOfNoInfluence : *share);
+	const float target = 2.0f * (landNumber == k_FirstLand || !share.has_value() ? k_ShareOfNoInfluence : *share);
+	return std::clamp(target, 0.0f, 1.0f);
 }
 
-std::array<Corner, 4> Corners(float size, float alignment)
+float AlignmentTarget(float playerAlignment)
+{
+	const float target = (playerAlignment + 1.0f) * 0.5f;
+	if (target < 0.0f)
+	{
+		return 0.0f;
+	}
+	return target < 1.0f ? target : k_AlignmentTargetMost;
+}
+
+Grid GridOf(float size, float alignment)
 {
 	// Each the index below and the one after, as far as there are, and how much of the one below
 	const auto sizeBelow = static_cast<int32_t>(2.0f * std::min(size, k_SizeShort));
@@ -110,20 +129,27 @@ std::array<Corner, 4> Corners(float size, float alignment)
 	const auto stageHigh = static_cast<uint32_t>(std::clamp(stageBelow + 1, 0, static_cast<int32_t>(k_Stages) - 1));
 	const float stageWeight = static_cast<float>(stageHigh) - (4.0f * alignment);
 
-	return {{
-	    {sizeLow, stageLow, sizeWeight * stageWeight},
-	    {sizeHigh, stageLow, (1.0f - sizeWeight) * stageWeight},
-	    {sizeLow, stageHigh, sizeWeight * (1.0f - stageWeight)},
-	    {sizeHigh, stageHigh, (1.0f - sizeWeight) * (1.0f - stageWeight)},
-	}};
+	return {
+	    .sizeLow = sizeLow,
+	    .sizeHigh = sizeHigh,
+	    .sizeWeight = sizeWeight,
+	    .stageLow = stageLow,
+	    .stageHigh = stageHigh,
+	    .stageWeight = stageWeight,
+	};
 }
 
-void AddWeighted(std::span<float> sum, std::span<const float> source, float weight)
+void BlendPair(std::span<float> blended, std::span<const float> first, std::span<const float> second, float weight)
 {
-	assert(sum.size() == source.size());
-	for (size_t i = 0; i < sum.size(); ++i)
+	assert(blended.size() == first.size() && first.size() == second.size());
+	// The game takes the weight of the first mesh from the weight, and the weight of the second from that
+	const float ofFirst = 1.0f - weight;
+	const float ofSecond = 1.0f - ofFirst;
+	for (size_t i = 0; i < blended.size(); ++i)
 	{
-		sum[i] += source[i] * weight;
+		const float fromFirst = first[i] * ofFirst;
+		const float fromSecond = second[i] * ofSecond;
+		blended[i] = fromFirst + fromSecond;
 	}
 }
 

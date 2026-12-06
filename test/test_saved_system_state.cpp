@@ -35,6 +35,7 @@
 #include "Camera/ScriptCameraModel.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Reflection/ComponentReflection.h"
+#include "ECS/Registry.h"
 #include "ECS/Systems/AdvisorVoiceSystemInterface.h"
 #include "ECS/Systems/Implementations/AnimalSystem.h"
 #include "ECS/Systems/Implementations/CameraBookmarkSystem.h"
@@ -311,6 +312,19 @@ TEST(SavedSystemState, ALoadedGameHasCalmBackgroundWeather)
 	EXPECT_EQ(background.rain, 0);
 	EXPECT_EQ(background.snow, 0);
 	EXPECT_EQ(background.overcast, 0);
+}
+
+// The game sets its turn to 0 when it clears the land. A new land's climates then take the month of turn 0.
+TEST(SavedSystemState, ANewLandsWeatherStartsAtTurnZero)
+{
+	Locator::entitiesRegistry::emplace<ecs::Registry>();
+	WeatherSystem played;
+	played.ProcessStorms(54321);
+	played.Reset();
+	WeatherSystem fresh;
+	fresh.Reset();
+	EXPECT_EQ(StateOf(played), StateOf(fresh));
+	Locator::entitiesRegistry::reset();
 }
 
 TEST(SavedSystemState, AFireListWithNoFireComesBack)

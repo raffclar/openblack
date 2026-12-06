@@ -75,7 +75,7 @@ private:
 	static void ReadCrossingFile(components::Vortex& vortex);
 	/// Each turn it keeps what it threw, holds its fade until it is done, and every second turn throws the next thing out
 	static void ThrowOut(entt::entity entity, components::Vortex& vortex);
-	/// What comes out joins its town or flock and, but for a dove, is kept and thrown out at the angle
+	/// A thing that comes out joins its town or flock. The vortex keeps each thing but a bird and throws it out at the angle
 	static void JoinAndThrow(entt::entity entity, components::Vortex& vortex, entt::entity thing, float angle);
 	/// As it goes, what it threw out can be destroyed again
 	static void LetGoOfThrown(const components::Vortex& vortex);

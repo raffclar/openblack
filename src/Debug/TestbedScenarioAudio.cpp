@@ -632,9 +632,10 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    .facet = Facet::Story,
 	    .description = "The player's temple stands new in the middle of the land, and the player is wholly good. After "
 	                   "eight seconds the player becomes wholly evil, and ten seconds after that wholly good again.",
-	    .expected = "Each turn the temple grows a small step from no size toward its size on the land, and its shape and "
-	                "colours move a small step toward the look of its player's alignment. It changes smoothly, with no "
-	                "jumps and no holes.",
+	    .expected = "Each turn the temple grows a small step from no size toward its size on the land, and its look moves "
+	                "a small step toward the look of its player's alignment. Its shape and colours change only on each "
+	                "second turn, by two steps, because the mesh is blended again only when the look moved more than "
+	                "0.03. At the end the look can stay up to 0.03 short of where it goes. It has no holes.",
 	    .environment = {.playerAlignment = 1.0f, .temple = glm::vec2(0.0f)},
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 60.0f, -150.0f}, .look = {0.0f, 15.0f, 0.0f}},
 	    .commands = {{.kind = Kind::SetAlignment, .delaySeconds = 8.0f, .alignment = -1.0f},
@@ -1386,6 +1387,22 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    // The other rooms open after the temple draws the main room. Thus the player enters through it.
 	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = 3},
 	                 {.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = 2}},
+	});
+
+	all.push_back({
+	    .id = "temple.picture_room_reflection",
+	    .name = "The floor of the temple's save game room reflects the room and its glows",
+	    .facet = Facet::Story,
+	    .description = "The player goes through the temple's main room into the save game room, at the detail level that "
+	                   "draws the temple's reflections. The game draws each picture room mirrored through its floor, "
+	                   "with its worshippers and its glows. Then it draws the floor over them at the alpha 208.",
+	    .expected = "The edge of the floor near the walls, where the floor model shows, has the walls and the glows "
+	                "upside down in it, faint under the floor. The glows in the floor are at the mirror places of the "
+	                "glows in the room. At a detail level with no reflections the floor shows no reflection.",
+	    .framing = {.shot = Shot::Overview},
+	    // The other rooms open after the temple draws the main room. Thus the player enters through it.
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = static_cast<size_t>(TempleRoom::SaveGame)}},
 	});
 
 	all.push_back({

@@ -315,6 +315,9 @@ void WeatherSystem::Reset()
 	_climateSystemEnabled = true;
 	_stormCreationEnabled = true;
 	_forcedStorm = entt::null;
+	// The turns of a new land start at 0. The climates that the land's script makes before the first turn thus take the
+	// month of turn 0, not the month of the last turn of the land before.
+	_turn = 0;
 	// A new land starts on day 0 of the month in spring. The first turn that has another day of the month is a new day.
 	_day = 0;
 	_season = 0;

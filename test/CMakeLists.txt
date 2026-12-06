@@ -1886,6 +1886,23 @@ set_tests_properties(
              "OPENBLACK_ORACLE_DATA=${CMAKE_CURRENT_SOURCE_DIR}/oracle/data"
 )
 openblack_setup_and_add_test(
+  test_oracle_light_glow oracle/test_oracle_light_glow.cpp
+)
+target_link_libraries(test_oracle_light_glow PRIVATE glw)
+set_tests_properties(
+  test_oracle_light_glow
+  PROPERTIES ENVIRONMENT
+             "OPENBLACK_ORACLE_DATA=${CMAKE_CURRENT_SOURCE_DIR}/oracle/data"
+)
+openblack_setup_and_add_test(
+  test_oracle_model_light oracle/test_oracle_model_light.cpp
+)
+set_tests_properties(
+  test_oracle_model_light
+  PROPERTIES ENVIRONMENT
+             "OPENBLACK_ORACLE_DATA=${CMAKE_CURRENT_SOURCE_DIR}/oracle/data"
+)
+openblack_setup_and_add_test(
   test_hand_cycle_choice hand/test_hand_cycle_choice.cpp
 )
 openblack_setup_and_add_test(
@@ -1951,6 +1968,9 @@ set_tests_properties(
 openblack_setup_and_add_test(test_temple_exit_glow graphics/test_temple_exit_glow.cpp)
 openblack_setup_and_add_test(test_temple_room_meshes temple/test_temple_room_meshes.cpp)
 openblack_setup_and_add_test(test_future_room temple/test_future_room.cpp)
+openblack_setup_and_add_test(
+  test_temple_floor_reflection temple/test_temple_floor_reflection.cpp
+)
 openblack_setup_and_add_test(test_temple_controls temple/test_temple_controls.cpp)
 openblack_setup_and_add_test(test_script_value_json test_script_value_json.cpp)
 target_link_libraries(test_script_value_json PRIVATE ScriptLibrary)

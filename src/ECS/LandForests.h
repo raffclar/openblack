@@ -21,14 +21,18 @@
 namespace openblack::ecs::land_forests
 {
 
+/// The reach in metres of the search for drinking water that a tiger does before it chooses a forest for its lair
+inline constexpr float k_TigerWaterReach = 500.0f;
+
 /// A forest's worth as a home for a flock, by its distance in the map's whole units. Only the distance counts (how many
 /// trees it has is weighed and then thrown away), and anything further than a few centimetres scores the same.
 [[nodiscard]] float LairScore(int32_t distance);
 
 /// Which of the forests, met in order, a flock makes its home by: the first is taken without a score, then each one that
 /// scores strictly more than the best score so far (which starts at 0) replaces it. With every forest scoring the same,
-/// the second forest wins.
-[[nodiscard]] std::optional<size_t> LairForest(std::span<const float> scores);
+/// the second forest wins. When `onlyOneChange` is true, the search stops at the first forest that replaces another. A
+/// tiger with no drinking water near it chooses in this way.
+[[nodiscard]] std::optional<size_t> LairForest(std::span<const float> scores, bool onlyOneChange = false);
 
 /// The nearest, met in order, by whole distances: only a strictly nearer one replaces the one before
 [[nodiscard]] std::optional<size_t> Nearest(std::span<const int32_t> distances);

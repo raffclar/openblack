@@ -7,8 +7,12 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdint>
+
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -120,6 +124,17 @@ TEST(VortexCrossing, AThingThatCantBeDestroyedIsThrownBackOut)
 	EXPECT_FLOAT_EQ(throwOut.spin.z, 0.0f);
 }
 
+TEST(VortexCrossing, TheThrowOutSpeedRoundsOneTimeAfterTheWideSineAndCosine)
+{
+	// The game keeps the sine and the cosine wide and rounds once at the multiply by the speed out. A sine rounded to a
+	// float first gives a velocity one float step away here: 0x3caaf27a for x and 0xc1006a62 for z.
+	const auto angle = std::bit_cast<float>(0x3b2a64c3u);
+	const auto outRandom = std::bit_cast<float>(0x3cd4fe00u);
+	const auto throwOut = ThrowOutOf(angle, outRandom, 0.0f, 1.0f, 4.0f);
+	EXPECT_EQ(std::bit_cast<uint32_t>(throwOut.velocity.x), 0x3caaf27bu);
+	EXPECT_EQ(std::bit_cast<uint32_t>(throwOut.velocity.z), 0xc1006a63u);
+}
+
 TEST(VortexCrossing, TheCommandsAreWrittenAsTheLandScriptsRead)
 {
 	EXPECT_EQ(CommandFormat("CREATE_POT", "ANNN"), "CREATE_POT(%s, %d, %d, %d)\n");
@@ -181,6 +196,23 @@ TEST(VortexCrossing, OnlyAVortexIntoTheLandKeepsWhatItThrew)
 	EXPECT_FALSE(KeepsThrown(VortexType::Out, thrown, entt::entity {5}));
 	EXPECT_FALSE(KeepsThrown(VortexType::In, thrown, entt::entity {7}));
 	EXPECT_FALSE(KeepsThrown(VortexType::Volcano, thrown, entt::entity {7}));
+}
+
+TEST(VortexCrossing, EveryBirdThatComesOutFliesOffAndAllElseIsThrown)
+{
+	// The vortex does not keep or throw a bird of any kind
+	for (const auto bird : {AnimalInfo::Crow, AnimalInfo::Dove, AnimalInfo::Swallow, AnimalInfo::Pigeon, AnimalInfo::Seagull,
+	                        AnimalInfo::Bat, AnimalInfo::Vulture, AnimalInfo::SpellDove, AnimalInfo::SpellBat})
+	{
+		EXPECT_FALSE(ThrowsOut(bird)) << static_cast<int>(bird);
+	}
+	for (const auto beast :
+	     {AnimalInfo::Lion, AnimalInfo::Sheep, AnimalInfo::Cow, AnimalInfo::Horse, AnimalInfo::Tortoise, AnimalInfo::SpellWolf})
+	{
+		EXPECT_TRUE(ThrowsOut(beast)) << static_cast<int>(beast);
+	}
+	// The vortex throws a thing that is not an animal
+	EXPECT_TRUE(ThrowsOut(std::nullopt));
 }
 
 TEST(VortexCrossing, EveryFifthNewVillagerIsAChild)

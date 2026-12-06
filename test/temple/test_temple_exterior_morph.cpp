@@ -9,8 +9,6 @@
 
 #include <cstdint>
 
-#include <array>
-#include <numeric>
 #include <optional>
 #include <span>
 #include <string>
@@ -24,22 +22,6 @@
 #include "3D/TempleExteriorMorph.h"
 
 using namespace openblack::TempleExteriorMorph;
-
-namespace
-{
-float WeightOf(const std::array<Corner, 4>& corners, uint32_t size, uint32_t stage)
-{
-	float weight = 0.0f;
-	for (const auto& corner : corners)
-	{
-		if (corner.size == size && corner.stage == stage)
-		{
-			weight += corner.weight;
-		}
-	}
-	return weight;
-}
-} // namespace
 
 TEST(TempleExteriorMorph, StepsTowardWhereItIsToBe)
 {
@@ -59,29 +41,61 @@ TEST(TempleExteriorMorph, OnTheFirstLandEveryTempleGrowsTowardTheSameSmallSize)
 	EXPECT_FLOAT_EQ(SizeTarget(2, std::nullopt), 0.02f);
 }
 
+// The game keeps the size target from 0 to 1, so a temple with more than half of the influence grows only to 1
+TEST(TempleExteriorMorph, TheSizeTargetIsAtMostOne)
+{
+	EXPECT_FLOAT_EQ(SizeTarget(2, 0.5f), 1.0f);
+	EXPECT_FLOAT_EQ(SizeTarget(2, 0.8f), 1.0f);
+	EXPECT_FLOAT_EQ(SizeTarget(2, 1.0f), 1.0f);
+}
+
+// The alignment target is half the player's alignment plus 1, which the game keeps just less than 1
+TEST(TempleExteriorMorph, TheAlignmentTargetIsJustLessThanOneAtMost)
+{
+	EXPECT_FLOAT_EQ(AlignmentTarget(-1.0f), 0.0f);
+	EXPECT_FLOAT_EQ(AlignmentTarget(0.0f), 0.5f);
+	EXPECT_FLOAT_EQ(AlignmentTarget(0.5f), 0.75f);
+	EXPECT_EQ(AlignmentTarget(1.0f), k_AlignmentTargetMost);
+	EXPECT_FLOAT_EQ(AlignmentTarget(0.9998f), 0.9999f);
+}
+
 TEST(TempleExteriorMorph, ASmallNeutralTempleIsTheMiddleStage)
 {
-	const auto corners = Corners(0.0f, 0.5f);
-	EXPECT_FLOAT_EQ(WeightOf(corners, 0, 2), 1.0f);
-	EXPECT_FLOAT_EQ(std::accumulate(corners.begin(), corners.end(), 0.0f,
-	                                [](float sum, const Corner& corner) { return sum + corner.weight; }),
-	                1.0f);
+	const auto grid = GridOf(0.0f, 0.5f);
+	EXPECT_EQ(grid.sizeLow, 0u);
+	EXPECT_EQ(grid.sizeHigh, 1u);
+	EXPECT_FLOAT_EQ(grid.sizeWeight, 1.0f);
+	EXPECT_EQ(grid.stageLow, 2u);
+	EXPECT_EQ(grid.stageHigh, 3u);
+	EXPECT_FLOAT_EQ(grid.stageWeight, 1.0f);
 }
 
 TEST(TempleExteriorMorph, BetweenStagesAndSizesItBlendsTheFour)
 {
-	const auto corners = Corners(0.25f, 0.625f);
 	// Half of size 0 and 1, and half of stage 2 and 3
-	EXPECT_FLOAT_EQ(WeightOf(corners, 0, 2), 0.25f);
-	EXPECT_FLOAT_EQ(WeightOf(corners, 1, 2), 0.25f);
-	EXPECT_FLOAT_EQ(WeightOf(corners, 0, 3), 0.25f);
-	EXPECT_FLOAT_EQ(WeightOf(corners, 1, 3), 0.25f);
+	const auto grid = GridOf(0.25f, 0.625f);
+	EXPECT_EQ(grid.sizeLow, 0u);
+	EXPECT_EQ(grid.sizeHigh, 1u);
+	EXPECT_FLOAT_EQ(grid.sizeWeight, 0.5f);
+	EXPECT_EQ(grid.stageLow, 2u);
+	EXPECT_EQ(grid.stageHigh, 3u);
+	EXPECT_FLOAT_EQ(grid.stageWeight, 0.5f);
 }
 
 TEST(TempleExteriorMorph, TheEndsAreTheirOwnMeshes)
 {
-	EXPECT_FLOAT_EQ(WeightOf(Corners(0.0f, 0.0f), 0, 0), 1.0f);
-	EXPECT_FLOAT_EQ(WeightOf(Corners(1.0f, 1.0f), 2, 4), 1.0f);
+	const auto evilSmall = GridOf(0.0f, 0.0f);
+	EXPECT_EQ(evilSmall.sizeLow, 0u);
+	EXPECT_FLOAT_EQ(evilSmall.sizeWeight, 1.0f);
+	EXPECT_EQ(evilSmall.stageLow, 0u);
+	EXPECT_FLOAT_EQ(evilSmall.stageWeight, 1.0f);
+	// The largest size and the good stage have no index above them, so all of the one above is the same mesh
+	const auto goodLarge = GridOf(1.0f, 1.0f);
+	EXPECT_EQ(goodLarge.sizeHigh, 2u);
+	EXPECT_FLOAT_EQ(goodLarge.sizeWeight, 0.0f);
+	EXPECT_EQ(goodLarge.stageLow, 4u);
+	EXPECT_EQ(goodLarge.stageHigh, 4u);
+	EXPECT_FLOAT_EQ(goodLarge.stageWeight, 0.0f);
 }
 
 TEST(TempleExteriorMorph, MeshNames)
@@ -89,19 +103,33 @@ TEST(TempleExteriorMorph, MeshNames)
 	EXPECT_EQ(MeshName(1, 4), "b_temple14_l3d");
 }
 
-TEST(TempleExteriorMorph, AddWeightedAddsEachValueTimesTheWeight)
+// Each value is the first by one less the weight plus the second by one less that, as the game computes it
+TEST(TempleExteriorMorph, BlendPairTakesTheWeightOfTheSecondMesh)
 {
-	std::vector<float> sum {0.0f, 1.0f, -2.0f, 0.25f};
-	const std::vector<float> source {3.0f, -1.5f, 0.1f, 8.0f};
+	const std::vector<float> first {0.0f, 1.0f, -2.0f, 0.25f};
+	const std::vector<float> second {3.0f, -1.5f, 0.1f, 8.0f};
 	constexpr float k_Weight = 0.37f;
-	auto expected = sum;
+	std::vector<float> expected(first.size());
 	for (size_t i = 0; i < expected.size(); ++i)
 	{
-		const float product = source[i] * k_Weight;
-		expected[i] = expected[i] + product;
+		const float ofFirst = 1.0f - k_Weight;
+		const float ofSecond = 1.0f - ofFirst;
+		const float fromFirst = first[i] * ofFirst;
+		const float fromSecond = second[i] * ofSecond;
+		expected[i] = fromFirst + fromSecond;
 	}
-	AddWeighted(sum, source, k_Weight);
-	EXPECT_EQ(sum, expected);
+	std::vector<float> blended(first.size());
+	BlendPair(blended, first, second, k_Weight);
+	EXPECT_EQ(blended, expected);
+	// The blend can be in the place of the first mesh
+	auto inPlace = first;
+	BlendPair(inPlace, inPlace, second, k_Weight);
+	EXPECT_EQ(inPlace, expected);
+	// No weight keeps the first mesh, all of it gives the second
+	BlendPair(blended, first, second, 0.0f);
+	EXPECT_EQ(blended, first);
+	BlendPair(blended, first, second, 1.0f);
+	EXPECT_EQ(blended, second);
 }
 
 TEST(TempleExteriorMorph, EachCornerMeshIdIsTheHashOfTheMeshName)
@@ -194,6 +222,21 @@ TEST(TempleExteriorMorph, TheMeshIsBlendedAgainWhenItIsNotLoaded)
 	EXPECT_TRUE(NeedsBlend(glm::vec2 {0.1f, 0.5f}, look, true));
 	EXPECT_FALSE(NeedsBlend(look, look, true));
 	EXPECT_TRUE(NeedsBlend(look, look, false));
+}
+
+// As in the game, the mesh is not blended again until the size or the alignment moves more than 0.03 from the look of
+// the last blend. Thus a step of 0.016 a turn blends it again each second turn.
+TEST(TempleExteriorMorph, TheMeshIsBlendedAgainOnlyWhenTheLookMovesMoreThanThreeHundredths)
+{
+	const glm::vec2 blended {0.2f, 0.5f};
+	EXPECT_FALSE(NeedsBlend(blended, glm::vec2 {0.216f, 0.5f}, true));
+	EXPECT_FALSE(NeedsBlend(blended, glm::vec2 {0.2f, 0.484f}, true));
+	EXPECT_FALSE(NeedsBlend(blended, glm::vec2 {0.225f, 0.475f}, true));
+	EXPECT_TRUE(NeedsBlend(blended, glm::vec2 {0.232f, 0.5f}, true));
+	EXPECT_TRUE(NeedsBlend(blended, glm::vec2 {0.2f, 0.468f}, true));
+	// Each of the two counts alone
+	EXPECT_TRUE(NeedsBlend(blended, glm::vec2 {0.168f, 0.5f}, true));
+	EXPECT_TRUE(NeedsBlend(blended, glm::vec2 {0.2f, 0.532f}, true));
 }
 
 // After a load each temple with a kept look gets a new blend when the cache has no blend of its own. A network game

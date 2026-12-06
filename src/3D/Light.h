@@ -59,6 +59,10 @@ struct LightEmitter
 	std::optional<LightCone> cone;
 };
 
+/// The base size of a light's glow: the length of its colour times its size, times 0.05. The halo is two times this
+/// size and the centre is 1.2 times this size.
+[[nodiscard]] float GlowSize(glm::vec3 colour, float emitterSize);
+
 /// The glow and beam the game draws for a light of a .glw file
 [[nodiscard]] LightEmitter MakeLightEmitter(const glw::Glow& light);
 
