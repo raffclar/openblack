@@ -332,6 +332,24 @@ TEST(InspectorDiscovery, AGameIsNamedByTheWorktreeItWasBuiltFrom)
 	EXPECT_TRUE(std::filesystem::equivalent(*found, worktree));
 }
 
+// A stored master build was compiled in a merge worktree; the game is named by its stored folder, not by that worktree
+TEST(InspectorDiscovery, AStoredMasterBuildIsNamedByItsFolder)
+{
+	const Folder folder("stored-build");
+	const auto worktree = folder.Path() / "worktrees" / "merge-wt";
+	std::filesystem::create_directories(worktree);
+	WriteFile(worktree / ".git", "gitdir: elsewhere");
+	const auto stored = folder.Path() / "builds" / "master-bin" / "abc123def";
+	const auto executable = stored / "RelWithDebInfo" / "openblack.exe";
+	std::filesystem::create_directories(executable.parent_path());
+
+	const auto found = GameWorktree(worktree, executable);
+	ASSERT_TRUE(found.has_value());
+	EXPECT_EQ(found->lexically_normal(), stored.lexically_normal());
+	EXPECT_FALSE(StoredBuildFolder(folder.Path() / "builds" / "ob-wt-gate" / "bin" / "openblack.exe").has_value());
+	EXPECT_FALSE(StoredBuildFolder(folder.Path() / "builds" / "master-bin" / "openblack.exe").has_value());
+}
+
 TEST(InspectorDiscovery, TheEnvironmentCanNameTheDefaultFolder)
 {
 	const Folder folder("environment");

@@ -71,8 +71,13 @@ struct Revision
 };
 [[nodiscard]] Revision ReadRevision(const std::filesystem::path& worktree);
 
+/// The folder of a stored master build (the one named by its commit, inside a "master-bin" folder) that holds the
+/// executable, none for any other executable
+[[nodiscard]] std::optional<std::filesystem::path> StoredBuildFolder(const std::filesystem::path& executable);
+
 /// The worktree a game was built from: the one holding the source folder it was built from, when it was built with one
-/// that is still there (builds needn't live inside their worktree), else the one holding the executable
+/// that is still there (builds needn't live inside their worktree), else the one holding the executable; a stored master build
+/// is named by its own folder
 [[nodiscard]] std::optional<std::filesystem::path> GameWorktree(const std::filesystem::path& builtFrom,
                                                                 const std::filesystem::path& executable);
 
