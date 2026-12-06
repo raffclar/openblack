@@ -65,6 +65,12 @@ void Advance(ecs::components::ChimneySmoke& smoke, std::chrono::milliseconds ste
 bool StepOnBuilding(ecs::components::ChimneySmoke& smoke, bool buildingOnScreen, bool lit, std::chrono::milliseconds step,
                     const std::function<glm::vec3()>& drift);
 
+/// One frame of the smoke of a creature fart. The game moves the smoke only when the frame draws the creature on the
+/// screen. Off the screen, the puffs and the state of the smoke do not change, and the frame takes no drift. Returns true
+/// when the smoke moved.
+bool StepOnCreature(ecs::components::ChimneySmoke& smoke, bool creatureOnScreen, std::chrono::milliseconds step,
+                    const std::function<glm::vec3()>& drift);
+
 /// How a puff looks: the frame of the smoke texture it shows, its half width and its colour with its opacity
 struct Look
 {
