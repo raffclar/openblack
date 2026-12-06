@@ -149,4 +149,12 @@ struct OtherBuilding
 	return !holdsCreche && !heldGone;
 }
 
+/// Whether the town's crèche works, as its desire for children reads it. The town's crèche can be another civic building
+/// that stands in for it, and that building counts when it works. A crèche of the town that is not the town's own does
+/// not count. A hold on a building that went does not count: the original game reads the building that went here.
+[[nodiscard]] constexpr bool TownCrecheWorks(bool holdsBuilding, bool buildingWorks, bool heldGone)
+{
+	return holdsBuilding && buildingWorks && !heldGone;
+}
+
 } // namespace openblack::creche

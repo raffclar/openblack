@@ -37,6 +37,9 @@ void Lost(entt::entity building);
 /// The town's crèche, none when it has none or when it holds a building that went
 [[nodiscard]] entt::entity CrecheOf(entt::entity town);
 
+/// Whether the town's crèche works. The crèche can be another civic building that stands in for it.
+[[nodiscard]] bool HasWorkingCreche(entt::entity town);
+
 /// How many paths the building's model marks out for children to stroll along
 [[nodiscard]] uint32_t PathsOf(entt::entity building);
 

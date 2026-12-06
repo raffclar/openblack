@@ -957,7 +957,8 @@ TEST(VanillaWorldImport, ATownWithNoCrecheOrGraveyardHoldsNone)
 	EXPECT_EQ(imported.towns[0].graveyard, world_import::ImportedCivicRef {});
 }
 
-// Another building in the reference (a field, a storage pit) is a stand-in, and so is a creche or a graveyard that went.
+// Another building that stands in the reference (a field, a storage pit) is a stand-in. A creche or a graveyard that went
+// is a building that went.
 TEST(VanillaWorldImport, ABuildingThatIsNotACrecheOrAGraveyardIsAStandIn)
 {
 	auto fake = GameAtTurn(100);
@@ -975,10 +976,12 @@ TEST(VanillaWorldImport, ABuildingThatIsNotACrecheOrAGraveyardIsAStandIn)
 
 	ASSERT_EQ(imported.towns.size(), 1U);
 	EXPECT_EQ(imported.towns[0].creche, (world_import::ImportedCivicRef {world_import::CivicHold::StandIn, 3}));
-	EXPECT_EQ(imported.towns[0].graveyard, (world_import::ImportedCivicRef {world_import::CivicHold::StandIn, 4}));
+	EXPECT_EQ(imported.towns[0].graveyard, (world_import::ImportedCivicRef {world_import::CivicHold::Gone, 4}));
 }
 
-TEST(VanillaWorldImport, ACrecheCannotStandInForAGraveyard)
+// A creche can stand in for a graveyard, as any civic building can. A record that the file does not have is a building
+// that went.
+TEST(VanillaWorldImport, ACrecheStandsInForAGraveyardAndAMissingRecordWent)
 {
 	auto fake = GameAtTurn(100);
 	// The creche reference names a record that the file does not have, the graveyard reference names a creche
@@ -993,9 +996,10 @@ TEST(VanillaWorldImport, ACrecheCannotStandInForAGraveyard)
 	const auto imported = world_import::ReadTowns(fake.Make());
 
 	ASSERT_EQ(imported.towns.size(), 1U);
-	EXPECT_EQ(imported.towns[0].creche.hold, world_import::CivicHold::StandIn);
+	EXPECT_EQ(imported.towns[0].creche.hold, world_import::CivicHold::Gone);
 	EXPECT_EQ(imported.towns[0].graveyard.hold, world_import::CivicHold::StandIn);
-	EXPECT_EQ(world_import::CivicRefOf(0, false), world_import::ImportedCivicRef {});
+	EXPECT_EQ(world_import::CivicRefOf(0, false, false), world_import::ImportedCivicRef {});
+	EXPECT_EQ(world_import::CivicRefOf(0, true, true), world_import::ImportedCivicRef {});
 }
 
 TEST(VanillaWorldImport, ACivicReferenceGivesTheTownItsHold)
@@ -1011,7 +1015,17 @@ TEST(VanillaWorldImport, ACivicReferenceGivesTheTownItsHold)
 	EXPECT_EQ(building, made);
 	EXPECT_FALSE(holds);
 
-	// A stand-in leaves no building and holds the stand-in
+	// A building that went leaves no building and holds the stand-in
+	world_import::PutCivicRef({world_import::CivicHold::Gone, 6}, made, building, holds);
+	EXPECT_EQ(building, entt::entity {entt::null});
+	EXPECT_TRUE(holds);
+
+	// A stand-in that stands becomes the town's building and clears the hold
+	world_import::PutCivicRef({world_import::CivicHold::StandIn, 6}, made, building, holds);
+	EXPECT_EQ(building, made);
+	EXPECT_FALSE(holds);
+
+	// A stand-in that the import did not make leaves no building and holds the stand-in
 	world_import::PutCivicRef({world_import::CivicHold::StandIn, 6}, entt::null, building, holds);
 	EXPECT_EQ(building, entt::entity {entt::null});
 	EXPECT_TRUE(holds);

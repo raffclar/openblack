@@ -144,6 +144,8 @@ std::string_view Name(Quantity quantity)
 		return "what the town holds as its crèche";
 	case Quantity::TownGraveyardHold:
 		return "what the town holds as its graveyard";
+	case Quantity::TownCrecheWorks:
+		return "the crèche of the town works";
 	}
 	return "";
 }
