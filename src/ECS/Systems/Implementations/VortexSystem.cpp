@@ -1233,9 +1233,9 @@ void VortexSystem::JoinAndThrow(entt::entity entity, Vortex& vortex, entt::entit
 			}
 		}
 	}
-	bool dove = false;
-	if (const auto* animal = registry.TryGet<const components::Animal>(thing);
-	    animal != nullptr && Locator::animalSystem::has_value())
+	const auto* animal = registry.TryGet<const components::Animal>(thing);
+	const auto animalKind = animal != nullptr ? std::optional(animal->type) : std::nullopt;
+	if (animal != nullptr && Locator::animalSystem::has_value())
 	{
 		// An animal joins the flock gathering where the script said: a new one when the flock's leader is of another kind
 		auto& animals = Locator::animalSystem::value();
@@ -1249,10 +1249,9 @@ void VortexSystem::JoinAndThrow(entt::entity entity, Vortex& vortex, entt::entit
 		}
 		animals.JoinFlock(thing, progress.animalFlock);
 		registry.Get<components::Animal>(thing).town = arrival.town;
-		dove = kind == AnimalInfo::Dove || kind == AnimalInfo::SpellDove;
 	}
-	// Doves fly off on their own; everything else is kept and thrown out
-	if (dove)
+	// Birds fly off on their own. The vortex keeps all other things and throws them out.
+	if (!vortex::crossing::ThrowsOut(animalKind))
 	{
 		return;
 	}
