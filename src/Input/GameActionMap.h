@@ -28,6 +28,7 @@
 #include "GameActionMapInterface.h"
 #include "HandButtonMessages.h"
 #include "Help/MouseMoves.h"
+#include "KeyBuffer.h"
 #include "MouseClicks.h"
 #include "MouseMotion.h"
 #include "PlatformKeys.h"
@@ -106,6 +107,8 @@ public:
 	void SetBlockedActions(BindableActionMap actions) final { _blocked = actions; }
 	void SetScriptHoldsScreen(bool held) final { _scriptHoldsScreen = held; }
 	void BoxKeyDown(bool boxWantsKeys) final { _boxKeyboard.KeyDown(boxWantsKeys); }
+	void StartKeyFrame() final { _keyBuffer.StartFrame(); }
+	[[nodiscard]] bool KeepKeyDown(const SDL_Event& event) final;
 	void BoxAnswered() final { _boxKeyboard.Answered(); }
 	[[nodiscard]] bool BoxHasKeyboard() const final { return _boxKeyboard.Taken(); }
 	void AllowCursorFreeze(bool allowed) final;
@@ -255,6 +258,7 @@ private:
 	BindableActionMap _blocked = BindableActionMap::NONE;
 	/// While a box has the keyboard, no action reads as held
 	box_keyboard::Latch _boxKeyboard;
+	key_buffer::Buffer _keyBuffer;
 	/// The actions that read as not held now: the ones that the scripts block, or all while a box has the keyboard
 	[[nodiscard]] uint64_t HiddenActions() const;
 	/// Keeps the player's mouse and keyboard out while an agent drives the game

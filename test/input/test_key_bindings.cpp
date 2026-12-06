@@ -345,6 +345,21 @@ TEST(GameActionMap, HeldKeyReadsAsNotHeldWhileABoxHasTheKeyboard)
 	EXPECT_FALSE(map.GetChanged(BindableActionMap::MOVE_FORWARDS));
 }
 
+TEST(GameActionMap, TheSameKeyDownTwiceInOneFrameActsOneTime)
+{
+	GameActionMap map;
+	map.StartKeyFrame();
+	EXPECT_TRUE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P)));
+	EXPECT_FALSE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P)));
+	// The left and the right Shift give the same modifier
+	EXPECT_TRUE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P, KMOD_LSHIFT)));
+	EXPECT_FALSE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P, KMOD_RSHIFT)));
+	// The locks and the system keys are not modifiers of the game
+	EXPECT_FALSE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P, KMOD_LSHIFT | KMOD_CAPS | KMOD_NUM | KMOD_LGUI)));
+	map.StartKeyFrame();
+	EXPECT_TRUE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P, KMOD_RSHIFT)));
+}
+
 TEST(GameActionMap, ABoxWithTheKeyboardHidesTheMouseActionsToo)
 {
 	GameActionMap map;
