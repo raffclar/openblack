@@ -386,6 +386,27 @@ TEST(ThingMapPlace, ACreatureKeepsTheMapPositionOfItsTurnWhileItWalks)
 	          (MapCoords {.x = map_coords::ToFixed(50.0f), .z = map_coords::ToFixed(60.0f)}));
 }
 
+// The steps of a creature measure from the map position of its last turn, in metres. Without land, the height of this
+// place is the height of the body at that turn.
+TEST(ThingMapPlace, TheMetresOfACreatureThatWalksAreAtTheMapPositionOfItsTurn)
+{
+	ecs::Registry registry;
+	const auto creature = registry.Create();
+	Stand(registry, creature, {100.0f, 4.0f, 200.0f});
+	ASSERT_TRUE(ecs::thing_map_place::TakeFromBody(registry, creature, false));
+	auto& at = registry.Get<Transform>(creature).position;
+	const auto from = glm::vec2(at.x, at.z);
+	at = {103.0f, 9.0f, 205.0f};
+	ecs::thing_map_place::FollowWalk(registry, creature, from);
+
+	const auto turn = ecs::thing_map_place::Of(registry, creature);
+	const glm::vec2 flat {map_coords::ToMetres(turn.x), map_coords::ToMetres(turn.z)};
+	EXPECT_EQ(ecs::thing_map_place::FlatOf(registry, creature), flat);
+	EXPECT_EQ(ecs::thing_map_place::PointOf(registry, creature), glm::vec3(flat.x, 4.0f, flat.y));
+	EXPECT_NEAR(flat.x, 100.0f, 0.001f);
+	EXPECT_NEAR(flat.y, 200.0f, 0.001f);
+}
+
 TEST(ThingMapPlace, ACreatureOffTheMapOrCarriedKeepsItsLastMapPosition)
 {
 	ecs::Registry registry;

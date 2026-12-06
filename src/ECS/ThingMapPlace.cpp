@@ -69,6 +69,20 @@ map_coords::MapCoords thing_map_place::Of(const Registry& registry, entt::entity
 	return {.x = map_coords::ToFixed(metres.x), .z = map_coords::ToFixed(metres.y)};
 }
 
+glm::vec2 thing_map_place::FlatOf(const Registry& registry, entt::entity thing)
+{
+	const auto place = Of(registry, thing);
+	return {map_coords::ToMetres(place.x), map_coords::ToMetres(place.z)};
+}
+
+glm::vec3 thing_map_place::PointOf(const Registry& registry, entt::entity thing)
+{
+	const auto place = OfWithAltitude(registry, thing);
+	const float ground =
+	    Locator::terrainSystem::has_value() ? map_coords::GroundAt(Locator::terrainSystem::value(), place) : 0.0f;
+	return {map_coords::ToMetres(place.x), ground + place.altitude, map_coords::ToMetres(place.z)};
+}
+
 map_coords::MapCoords thing_map_place::OfWithAltitude(const Registry& registry, entt::entity thing)
 {
 	auto place = Of(registry, thing);
