@@ -62,6 +62,7 @@ def cliff_measures(heights, land, slope, sea, high):
     labels, _ = ndimage.label(cliff)
     lengths, widths, rises, sizes = [], [], [], []
     shares = {"coast": 0, "mountain": 0, "terrace": 0}
+    high_terrace = 0
     for i, box in enumerate(ndimage.find_objects(labels), start=1):
         if box is None:
             continue
@@ -88,6 +89,7 @@ def cliff_measures(heights, land, slope, sea, high):
             shares["mountain"] += corners
         else:
             shares["terrace"] += corners
+            high_terrace += int((mask & (heights[grown] >= HIGH_GROUND)).sum())
     if lengths:
         out["cliff_bands_per_km2"] = len(lengths) / km2
         out["cliff_length_median_m"] = float(np.median(lengths))
@@ -106,4 +108,7 @@ def cliff_measures(heights, land, slope, sea, high):
         total = sum(shares.values())
         for name, corners in shares.items():
             out[f"cliff_{name}_pct"] = corners * 100.0 / total
+        # The part of cliff_terrace_pct at 50 m or higher. On the lands of the story a cliff at this height is almost
+        # always in a wall that goes up to 100 m, so few terrace corners are this high.
+        out["cliff_terrace_above_50m_pct"] = high_terrace * 100.0 / total
     return out

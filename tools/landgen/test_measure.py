@@ -416,6 +416,21 @@ class CliffMeasures(unittest.TestCase):
         self.assertEqual(out["cliff_gorge_pct"], 0.0)
         self.assertEqual(out["cliff_mountain_pct"], 0.0)
 
+    def test_the_terrace_cliffs_at_50_m_or_higher(self):
+        """A low island at 2 m with a block at 40 m and a smaller block at 90 m on it: two rings of terrace cliffs far
+        from the sea. Only the corners of the high ring can be at 50 m or higher."""
+        side = 80
+        heights = np.zeros((side, side))
+        land = np.zeros((side, side), dtype=bool)
+        land[5:75, 5:75] = True
+        heights[5:75, 5:75] = 2.0
+        heights[20:60, 20:60] = 40.0
+        heights[30:50, 30:50] = 90.0
+        out = measure.terrain_measures(heights, land, np.zeros_like(land))
+        self.assertAlmostEqual(out["cliff_terrace_pct"], 100.0)
+        self.assertGreater(out["cliff_terrace_above_50m_pct"], 0.0)
+        self.assertLess(out["cliff_terrace_above_50m_pct"], 50.0)
+
 
 class GeneratedTargets(unittest.TestCase):
     def test_the_height_curve_moves_the_height_targets(self):
