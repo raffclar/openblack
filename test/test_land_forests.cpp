@@ -36,6 +36,19 @@ TEST(LandForests, TheSecondForestMetIsTheLairWhenAllScoreAlike)
 	EXPECT_EQ(LairForest(rising), 2u);
 }
 
+TEST(LandForests, ATigerWithNoWaterNearStopsAtTheFirstForestThatReplacesAnother)
+{
+	// The second forest beats the score of 0 that the search starts with, so the search stops there
+	const std::array<float, 3> rising {0.9f, 0.2f, 0.5f};
+	EXPECT_EQ(LairForest(rising, true), 1u);
+	// A forest that scores 0 replaces nothing, so the search continues to the next forest
+	const std::array<float, 4> late {0.9f, 0.0f, 0.3f, 0.5f};
+	EXPECT_EQ(LairForest(late, true), 2u);
+	EXPECT_EQ(LairForest(late, false), 3u);
+	const std::array<float, 1> one {0.11f};
+	EXPECT_EQ(LairForest(one, true), 0u);
+}
+
 TEST(LandForests, TheNearestKeepsTheFirstOfEquals)
 {
 	const std::array<int32_t, 4> distances {30, 10, 10, 20};

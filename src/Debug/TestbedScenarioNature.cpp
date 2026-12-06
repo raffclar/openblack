@@ -113,6 +113,21 @@ void testbed_scenarios::AddNatureScenarios(std::vector<Scenario>& all)
 	                {.type = FieldTypeInfo::Wheat, .offset = {-65.0f, 140.0f}, .ripeCrop = true}},
 	});
 
+	// A wheat field half way to ripe, out of the view of the camera. After three seconds the camera looks at the field.
+	all.push_back({
+	    .id = "nature.crop_rises_only_while_drawn",
+	    .name = "A crop rises only while the frames draw its field",
+	    .facet = Facet::Nature,
+	    .description = "A wheat field half way to ripe stands 400 m west of the camera, out of its view. After three "
+	                   "seconds the camera looks at the field.",
+	    .expected = "When the camera comes to the field, the crop is low in the ground. Then it rises smoothly to half of "
+	                "its full height in about one second.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {400.0f, 15.0f, -15.0f}, .look = {400.0f, 0.0f, 0.0f}},
+	    .objects = {{.type = FieldTypeInfo::Wheat, .offset = {0.0f, 0.0f}, .unripeCrop = true}},
+	    .commands = {{.kind = Kind::CameraLooksAt, .delaySeconds = 3.0f, .point = {0.0f, 0.0f}}},
+	});
+
 	all.push_back({
 	    .id = "nature.roots_hole",
 	    .name = "A tree pulled up leaves its roots",
