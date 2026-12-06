@@ -153,6 +153,12 @@ namespace
 	return !registry.AnyOf<LeashPost, LeashMarker, WorshipIcon, TownCentreIcon, ScriptHighlight>(object);
 }
 
+/// The hand offers to attach the leash to a leash on the temple too, although a tap or a double tap does nothing to it
+[[nodiscard]] bool IsLeashToolTipTarget(const Registry& registry, entt::entity object)
+{
+	return registry.AllOf<LeashPost>(object) || IsLeashTarget(registry, object);
+}
+
 /// The creature of the player of this computer gets a leash, loses it, or its leash changes: the hand forgets the path
 /// of the gesture that it draws
 void ForgetLocalGesturePath(PlayerNames player)
@@ -3271,12 +3277,6 @@ std::optional<uint32_t> LeashSystem::ToolTip(PlayerNames player, std::optional<e
 	{
 		hovered.reset();
 	}
-	// Over one of the player's leashes on the temple, the hand names it
-	if (const auto* post = hovered.has_value() ? registry.TryGet<const LeashPost>(*hovered) : nullptr;
-	    post != nullptr && post->owner == player && post->hung)
-	{
-		return temple_leashes::ToolTipOf(post->type);
-	}
 	const auto* mind = registry.TryGet<const CreatureMindState>(*creature);
 	return orders::ToolTipFor(
 	    {.worn = worn,
@@ -3284,7 +3284,27 @@ std::optional<uint32_t> LeashSystem::ToolTip(PlayerNames player, std::optional<e
 	                                                         : std::nullopt,
 	     .creature = entt::to_integral(*creature)},
 	    {.object = hovered.has_value() ? std::optional(entt::to_integral(*hovered)) : std::nullopt,
-	     .leashTarget = hovered.has_value() && IsLeashTarget(registry, *hovered),
+	     .leashTarget = hovered.has_value() && IsLeashToolTipTarget(registry, *hovered),
 	     .miracleBubble = hovered.has_value() && registry.AllOf<OneOffSpellSeed>(*hovered),
 	     .developmentPhase = mind != nullptr ? mind->developmentPhase : CreatureMindState::k_FullyGrownUp});
+}
+
+std::optional<uint32_t> LeashSystem::PostToolTip(PlayerNames player, std::optional<entt::entity> hovered) const
+{
+	// Over the rope of the tied leash, or holding it, the hand shows no tip
+	if (!hovered.has_value() || RopeHand(player) != leash_snap::Hand::Away)
+	{
+		return std::nullopt;
+	}
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(*hovered))
+	{
+		return std::nullopt;
+	}
+	// Over one of the player's leashes on the temple, the hand names it
+	if (const auto* post = registry.TryGet<const LeashPost>(*hovered); post != nullptr && post->owner == player && post->hung)
+	{
+		return temple_leashes::ToolTipOf(post->type);
+	}
+	return std::nullopt;
 }

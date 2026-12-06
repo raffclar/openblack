@@ -1121,4 +1121,20 @@ void testbed_scenarios::AddLeash(std::vector<Scenario>& all)
 	                 {.kind = Kind::PointerPress, .delaySeconds = 2.0f, .value = 3},
 	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.1f, .value = 3}},
 	});
+	// The tip of the leash does not stop the choice of the tip: the tip of the thing under the hand comes after it
+	all.push_back({
+	    .id = "leash.tip_takes_turns",
+	    .name = "The tip of the leash and the tip of a rock take turns",
+	    .facet = Facet::Leash,
+	    .description = "The player puts the learning leash on their tiger and holds it loose in the hand. A rock stands "
+	                   "between the camera and the tiger. The pointer moves onto the rock and stays there.",
+	    .expected = "The hand shows \"Attach Leash\" first. When its display time ends, the tip of the rock (\"Pick Up\") "
+	                "shows. The two tips have the same priority, so they continue to take turns.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 14.0f, 14.0f}, .look = {0.0f, 3.0f, 40.0f}},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 70.0f})},
+	    .objects = {{.type = MobileStaticInfo::RockChalk, .offset = {0.0f, 36.0f}}},
+	    .commands = {Leash(0, LeashType::Rope, 1.0f),
+	                 {.kind = Kind::PointerOnObject, .delaySeconds = 4.0f, .object = 0, .amount = 1.0f}},
+	});
 }

@@ -785,14 +785,19 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 		}
 		submitAll({tips::OverNothing(camera, overFish)});
 	};
-	// What a tap does with the leash. Each time the hand offers to focus on the creature, the help counts it.
-	const auto leashTip = [pointed]() {
+	// What a tap does with the leash. Each time the hand offers to focus on the creature, the help counts it. The tip of
+	// the leash does not stop the choice: the tip of the hand's state comes after it, and the priorities and display
+	// times of the two tips decide which of them shows.
+	const auto submitLeashTip = [&toolTips, pointed]() {
 		const auto tip = Locator::leashSystem::value().ToolTip(LocalInputPlayer(), pointed);
 		if (tip == creature_leash_orders::k_FocusCreatureTip && Locator::helpProfileSystem::has_value())
 		{
 			Locator::helpProfileSystem::value().Report(help::profile::k_FocusCreatureTip);
 		}
-		return tip;
+		if (tip.has_value())
+		{
+			toolTips.Submit(*tip, gui::ToolTipAction::Apply, gui::ToolTipArrows::k_None);
+		}
 	};
 	// While the hand grips the land, it shows "Zoom" when the Action button is held too. In other conditions it shows
 	// what a tap does with the leash, or how the drag moves the camera. The grip starts with a drag of the land and
@@ -814,11 +819,7 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 			submitAll({zoom});
 			return;
 		}
-		if (const auto tip = leashTip())
-		{
-			toolTips.Submit(*tip, gui::ToolTipAction::Apply, gui::ToolTipArrows::k_None);
-			return;
-		}
+		submitLeashTip();
 		overNothing();
 		return;
 	}
@@ -833,10 +834,19 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 			return;
 		}
 	}
-	// With the leash held, the hand says what a tap of the Action button does with it, before anything else
-	if (const auto tip = leashTip())
+	// With the leash held, the hand says what a tap of the Action button does with it, before anything else. Over a thing
+	// in flight that the hand can catch, the hand offers only to catch it.
+	const bool catches = pointed.has_value() && Locator::handGrabSystem::has_value() &&
+	                     Locator::handGrabSystem::value().WhyNotTake(*pointed).empty() && tips::IsMoving(*pointed) &&
+	                     HandInInfluence();
+	if (!catches)
 	{
-		toolTips.Submit(*tip, gui::ToolTipAction::Apply, gui::ToolTipArrows::k_None);
+		submitLeashTip();
+	}
+	// Over one of the player's leashes on the temple, the hand names it after the tip of the leash
+	if (const auto name = Locator::leashSystem::value().PostToolTip(LocalInputPlayer(), pointed); name.has_value())
+	{
+		toolTips.Submit(*name, gui::ToolTipAction::Apply, gui::ToolTipArrows::k_None);
 		return;
 	}
 	if (held.has_value())
