@@ -722,12 +722,12 @@ bool TownSystem::CheckForClearAreaCoords(const map_coords::MapCoords& point, flo
 		{
 			for (const auto thing : map.GetAllInCell(cell))
 			{
-				const auto* transform = registry.TryGet<const Transform>(thing);
-				if (transform == nullptr || thing == ignore)
+				if (!registry.AllOf<Transform>(thing) || thing == ignore)
 				{
 					continue;
 				}
-				const float gap = gutils::GetDistanceInMetres(map_coords::FromMetres(glm::xz(transform->position)), point) -
+				// Each thing counts from its map position: a creature is where its last turn put it
+				const float gap = gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, thing), point) -
 				                  world_objects::SizeOf(thing).radius;
 				if (gap < radius && Blocks(registry, thing, filter))
 				{

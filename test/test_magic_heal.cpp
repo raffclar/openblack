@@ -31,7 +31,10 @@ public:
 	void Add(entt::entity entity, glm::vec3 position, bool healable = true, bool living = true)
 	{
 		_cells[{static_cast<int>(std::floor(position.x / 10.0f)), static_cast<int>(std::floor(position.z / 10.0f))}].push_back(
-		    {.entity = entity, .position = position, .living = living, .healable = healable});
+		    {.entity = entity,
+		     .place = map_coords::FromMetres({position.x, position.z}),
+		     .living = living,
+		     .healable = healable});
 	}
 	[[nodiscard]] CellContents Contents() const
 	{

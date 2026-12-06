@@ -18,6 +18,7 @@
 
 #include "3D/CreatureBody.h"
 #include "3D/L3DMesh.h"
+#include "3D/MapCoords.h"
 #include "Animals/FishFarmRules.h"
 #include "Common/GUtilsDistance.h"
 #include "Creature/CreatureCastMoves.h"
@@ -287,8 +288,14 @@ glm::vec2 object_measures::FireMiddle(const Registry& registry, entt::entity ent
 	{
 		return worship_site::CentreOnLand(transform.position, transform.rotation, transform.scale.x);
 	}
-	// A dead tree without a model measures from where it stands
-	return DeadTreeModelMiddle(registry, entity).value_or(glm::xz(transform.position));
+	// Every other thing measures from its map position: a creature from where its last turn put it. A dead tree without a
+	// model does the same.
+	if (const auto middle = DeadTreeModelMiddle(registry, entity); middle.has_value())
+	{
+		return *middle;
+	}
+	const auto place = ecs::thing_map_place::Of(registry, entity);
+	return {map_coords::ToMetres(place.x), map_coords::ToMetres(place.z)};
 }
 
 glm::ivec2 object_measures::FireMiddlePlace(const Registry& registry, entt::entity entity)

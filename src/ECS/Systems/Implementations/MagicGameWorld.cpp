@@ -153,8 +153,13 @@ std::optional<magic::EffectReceiver> ReceiverOf(entt::entity entity)
 	}
 	// Each kind of thing takes an effect by the reach of its fire: from its fire middle, by its fire radius across the land
 	// and by its height up and down
+	// Its height is the land at its map position plus its height above the land there
+	const auto position =
+	    Locator::terrainSystem::has_value()
+	        ? map_coords::ToWorld(Locator::terrainSystem::value(), ecs::thing_map_place::OfWithAltitude(registry, entity))
+	        : transform->position;
 	magic::EffectReceiver receiver {.entity = entity,
-	                                .position = transform->position,
+	                                .position = position,
 	                                .middle = object_measures::FireMiddle(registry, entity),
 	                                .radius = object_measures::FireRadius(registry, entity),
 	                                .height = object_measures::Height(registry, entity)};
