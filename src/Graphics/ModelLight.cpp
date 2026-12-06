@@ -72,8 +72,9 @@ glm::vec3 model_light::LocalDirection(const glm::vec3& light, const glm::vec3& a
 
 float model_light::Factor(const glm::vec3& normal, const glm::vec3& localLight, float ambient)
 {
-	// Rounded to the nearest whole number, halves to even, as the game's FPU stores it
-	const float intensity = std::nearbyint(255.0f * glm::dot(normal, localLight));
+	// The game adds the parts in the same order as the posed models' rule. It rounds the result to the nearest whole
+	// number, halves to even, as its FPU stores it.
+	const float intensity = std::nearbyint(PosedFacing(normal, localLight) * 255.0f);
 	return intensity < 0.0f ? ambient : ambient + std::floor((255.0f - ambient) * intensity / 256.0f);
 }
 
