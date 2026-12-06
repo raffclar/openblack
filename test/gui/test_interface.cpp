@@ -771,6 +771,26 @@ TEST(GameMenu, TheOptionsHaveACrashReportsBoxOnlyWhenTheGameCanSendReports)
 	EXPECT_TRUE(without.GetSettings().pushScrolling);
 }
 
+TEST(GameMenu, InANetworkGameTheCreaturesNameCannotBeChanged)
+{
+	MenuFixture f;
+	Click(f.menu, ButtonCentre(3));
+	Click(f.menu, TabCentre(2));
+	f.menu.SetNetworkGame(true);
+	f.menu.TakeSettingsChanged();
+	Click(f.menu, {400, 390});
+	f.menu.TextInput(u"AB");
+	EXPECT_NE(f.menu.GetSettings().creatureName, u"AB");
+	EXPECT_FALSE(f.menu.TakeSettingsChanged());
+
+	// Out of the network game the name can be typed again
+	f.menu.SetNetworkGame(false);
+	const auto before = f.menu.GetSettings().creatureName;
+	f.menu.TextInput(u"AB");
+	EXPECT_NE(f.menu.GetSettings().creatureName, before);
+	EXPECT_TRUE(f.menu.TakeSettingsChanged());
+}
+
 TEST(GameMenu, PlayersNameTheirCreatureAndPickASymbol)
 {
 	MenuFixture f;
@@ -1437,6 +1457,33 @@ TEST(GameMenu, TheHelpTextSpeedSliderShowsOnlyWithoutSound)
 	Click(f.menu, {540, 380});
 	EXPECT_GT(f.menu.GetSettings().readSpeed, 0.5f);
 	EXPECT_TRUE(f.menu.TakeSettingsChanged());
+}
+
+TEST(GameMenu, WithoutSoundTheOptionsPageHasNoSlidersAndItsVideoRowsGoToTheTop)
+{
+	MenuFixture f;
+	f.menu.SetSoundInstalled(false);
+	Click(f.menu, ButtonCentre(3));
+	f.menu.TakeSettingsChanged();
+	// The SFX slider at 250, 140 is not there
+	Click(f.menu, {300, 155});
+	EXPECT_FLOAT_EQ(f.menu.GetSettings().sfxVolume, 1.0f);
+	EXPECT_FALSE(f.menu.TakeSettingsChanged());
+	// The detail's button is at 300, 120 and its arrows a pixel above it
+	EXPECT_EQ(f.menu.GetSettings().detail, 4);
+	Click(f.menu, {400, 135});
+	EXPECT_EQ(f.menu.GetSettings().detail, 0);
+	Click(f.menu, {276, 135});
+	EXPECT_EQ(f.menu.GetSettings().detail, 4);
+	Click(f.menu, {400, 365});
+	EXPECT_EQ(f.menu.GetSettings().detail, 4);
+
+	// With sound again, the rows go back
+	f.menu.SetSoundInstalled(true);
+	Click(f.menu, {400, 365});
+	EXPECT_EQ(f.menu.GetSettings().detail, 0);
+	Click(f.menu, {300, 155});
+	EXPECT_NEAR(f.menu.GetSettings().sfxVolume, 0.9f, 1e-5f);
 }
 
 TEST(ListControl, APressUnderTheLastItemRemovesTheSelectionAndADragPicksTheItemUnderThePointer)

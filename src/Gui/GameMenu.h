@@ -199,7 +199,8 @@ public:
 	void ShowPlayer(std::u16string_view creatureName, int symbol, const player_profiles::Settings& settings);
 	/// Edit Tattoo shows only while the creature can have its tattoo edited
 	void SetTattooAvailable(bool available);
-	/// The Advanced page shows the slider of the help's text speed only when the game has no sound
+	/// The Advanced page shows the slider of the help's text speed only when the game has no sound. Without sound, the
+	/// Options page shows a message in place of its sound rows and moves its video rows to the top.
 	void SetSoundInstalled(bool installed);
 	[[nodiscard]] const Slider& GetReadSpeedSlider() const noexcept { return *_readSpeed; }
 	/// Another dialog over the menu, as the tattoo editor from the Players page: the menu fades out while it stays
@@ -284,6 +285,8 @@ private:
 
 	void BuildMain(const TextDatabase& texts);
 	void BuildOptions(const TextDatabase& texts);
+	/// Shows the sound rows of the Options page or the message that there is no sound, and puts the video rows below
+	void LayOutSoundRows();
 	void BuildPlayers(const TextDatabase& texts);
 	void BuildAdvanced(const TextDatabase& texts);
 	void BuildControls(const TextDatabase& texts);
@@ -421,6 +424,15 @@ private:
 	bool _tattooAvailable {false};
 	bool _soundInstalled {true};
 	Slider* _readSpeed {nullptr};
+	/// The Options page's rows that move or show with the sound
+	StaticText* _soundTitle {nullptr};
+	Slider* _sfxVolume {nullptr};
+	Slider* _musicVolume {nullptr};
+	StaticText* _soundsOff {nullptr};
+	StaticText* _videoTitle {nullptr};
+	Button* _detailButton {nullptr};
+	BigButton* _detailLeft {nullptr};
+	BigButton* _detailRight {nullptr};
 	bool _covered {false};
 	std::optional<size_t> _pickedPlayer;
 	std::u16string _playerToDelete;
