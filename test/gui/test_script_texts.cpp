@@ -108,6 +108,7 @@ TEST(ScriptTexts, GameOverIsCentredInItsBox)
 	EXPECT_FLOAT_EQ(laid[0].at.y, 270.0f);
 	EXPECT_FLOAT_EQ(laid[0].topShare, 1.0f);
 	EXPECT_FLOAT_EQ(laid[0].bottomShare, 1.0f);
+	EXPECT_FLOAT_EQ(laid[0].height, 45.0f);
 }
 
 TEST(ScriptTexts, ALineRunningPastTheBottomFadesOutDownToIt)
@@ -120,6 +121,33 @@ TEST(ScriptTexts, ALineRunningPastTheBottomFadesOutDownToIt)
 	EXPECT_FLOAT_EQ(laid[1].at.y, 45.0f);
 	EXPECT_FLOAT_EQ(laid[1].topShare, 1.0f);
 	EXPECT_FLOAT_EQ(laid[1].bottomShare, 0.0f);
+	// The bottom of the box cuts the second line: 15 of its 45 pixels show
+	EXPECT_FLOAT_EQ(laid[0].height, 45.0f);
+	EXPECT_FLOAT_EQ(laid[1].height, 15.0f);
+}
+
+TEST(ScriptTexts, ALineThatStartsAtTheBottomOfTheBoxIsNotDrawn)
+{
+	// Two lines of 45 fill a box 90 high. The third line starts at the bottom of the box, so nothing of it shows.
+	const ScreenBox box {.min = {0.0f, 0.0f}, .max = {400.0f, 90.0f}, .size = 45.0f};
+	const std::array<std::u16string_view, 3> lines {u"one", u"two", u"three"};
+	const auto laid = Lay(box, lines, TenAChar);
+	ASSERT_EQ(laid.size(), 2);
+	EXPECT_FLOAT_EQ(laid[1].at.y, 45.0f);
+	EXPECT_FLOAT_EQ(laid[1].height, 45.0f);
+	EXPECT_FLOAT_EQ(laid[1].bottomShare, 1.0f);
+}
+
+TEST(ScriptTexts, ALineStartsAtThePointOfItsBoxAndNotAtAWholePixel)
+{
+	// The Game Over box on a screen 1024 by 768: the line starts at 345.6 down
+	const auto box = Place(GameOver(0.0f), {1024.0f, 768.0f});
+	const std::array<std::u16string_view, 1> lines {u"Game Over"};
+	const auto laid = Lay(box, lines, TenAChar);
+	ASSERT_EQ(laid.size(), 1);
+	EXPECT_FLOAT_EQ(laid[0].at.y, 768.0f * 0.45f);
+	EXPECT_FLOAT_EQ(laid[0].at.x, (1024.0f * 0.25f) + (((1024.0f * 0.5f) - 90.0f) * 0.5f));
+	EXPECT_FLOAT_EQ(laid[0].height, 768.0f * 0.075f);
 }
 
 TEST(ScriptTexts, NothingInABoxTooSmall)

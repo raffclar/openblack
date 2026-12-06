@@ -150,6 +150,14 @@ struct ShowFacts
 /// Thus after the creature leaves the hand, the speech button stays away until a message comes in (vanilla bug).
 [[nodiscard]] bool ShowsNext(bool shownBefore, const ShowFacts& facts) noexcept;
 
+/// Whether the Talk key opens the chat line. The key does nothing while a script has the cinema bars in and holds them.
+/// In a game of one player, the key also opens the line, which sends to nobody (vanilla bug 2940). Inside the temple,
+/// only a mouse button of the Talk action acts (see PressDoesAction), and the line shows when the player comes out.
+[[nodiscard]] constexpr bool TalkOpensChat(bool scriptBars) noexcept
+{
+	return !scriptBars;
+}
+
 /// Whether the chat of a network game closes in this frame: a network game was live at the last frame, and it is not
 /// live now. The player left the game, the connection to the game was lost, or the world turns alone after a desync.
 [[nodiscard]] constexpr bool NetworkGameEnded(bool liveBefore, bool liveNow) noexcept

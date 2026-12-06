@@ -20,6 +20,7 @@
 #include "Creature/CreatureTattoo.h"
 #include "Creature/TattooEditor.h"
 #include "ECS/Systems/TattooEditorSystemInterface.h"
+#include "Input/TypedQueue.h"
 #include "TextDatabase.h"
 
 using namespace openblack;
@@ -252,18 +253,27 @@ bool TattooEditorDialog::KeyDown(int key, ecs::systems::TattooEditorSystemInterf
 		_editor = nullptr;
 		return true;
 	}
-	if (key == SDLK_RETURN || key == SDLK_KP_ENTER)
+	// Tab moves the focus over the editor's controls. Return and Escape act as typed characters (Character).
+	return _dialog.KeyDown(key, (SDL_GetModState() & KMOD_SHIFT) != 0);
+}
+
+bool TattooEditorDialog::Character(char16_t character, ecs::systems::TattooEditorSystemInterface& editor)
+{
+	if (!_open || _message.IsShown())
 	{
+		return false;
+	}
+	switch (character)
+	{
+	case input::typed_queue::k_Return:
 		Ok(editor);
 		return true;
-	}
-	if (key == SDLK_ESCAPE)
-	{
+	case input::typed_queue::k_Escape:
 		Cancel(editor);
 		return true;
+	default:
+		return false;
 	}
-	// Tab moves the focus over the editor's controls
-	return _dialog.KeyDown(key, (SDL_GetModState() & KMOD_SHIFT) != 0);
 }
 
 void TattooEditorDialog::Ok(ecs::systems::TattooEditorSystemInterface& editor)

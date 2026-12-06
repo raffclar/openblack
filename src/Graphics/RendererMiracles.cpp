@@ -680,8 +680,8 @@ void Renderer::DrawTribalPower(const DrawSceneDesc& desc) const
 		return;
 	}
 	const auto* texture = desc.frame->effects.tribalPowerTexture;
-	const auto& vertices = desc.frame->effects.tribalPowerText;
-	if (vertices.empty() || texture == nullptr)
+	const auto& names = desc.frame->effects.tribalPowerText;
+	if (names.empty() || texture == nullptr)
 	{
 		return;
 	}
@@ -691,28 +691,34 @@ void Renderer::DrawTribalPower(const DrawSceneDesc& desc) const
 	    .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
 	    .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
 	    .end();
-	const auto count = static_cast<uint32_t>(vertices.size());
-	if (bgfx::getAvailTransientVertexBuffer(count, layout) < count)
-	{
-		return;
-	}
-	bgfx::TransientVertexBuffer buffer;
-	bgfx::allocTransientVertexBuffer(&buffer, count, layout);
-	std::memcpy(buffer.data, vertices.data(), count * sizeof(OrientedTextVertex));
-
 	// The game's text in the world: the glyphs blended by their coverage, tested against the depth of what is drawn,
 	// seen from both sides
 	const auto* shader = _shaderManager->GetShader("Text3D");
-	const auto model = glm::mat4(1.0f);
-	bgfx::setTransform(glm::value_ptr(model));
-	bgfx::setVertexBuffer(0, &buffer);
-	shader->SetTextureSampler("s_texture", 0, *texture);
-	bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_DEPTH_TEST_GREATER | BGFX_STATE_MSAA |
-	               BGFX_STATE_BLEND_ALPHA);
 	// The game draws all text with the alpha test of the font pages: the faintest pixels of the glyphs do not show
 	const auto alphaTest = alpha_test::Uniform(alpha_test::k_FontPageReference);
-	shader->SetUniformValue("u_alphaTestRef", alphaTest.data());
-	shader->Submit(static_cast<bgfx::ViewId>(desc.viewId));
+	const auto model = glm::mat4(1.0f);
+	const auto origin = desc.camera->GetOrigin();
+	const auto viewId = static_cast<bgfx::ViewId>(TranslucentView(desc.viewId));
+	// The game adds each name to its sort after the tip of the advisors, the newest name first. A name sorts by the
+	// newest place of its ring.
+	for (const auto& name : names)
+	{
+		const auto count = static_cast<uint32_t>(name.vertices.size());
+		if (count == 0 || bgfx::getAvailTransientVertexBuffer(count, layout) < count)
+		{
+			continue;
+		}
+		bgfx::TransientVertexBuffer buffer;
+		bgfx::allocTransientVertexBuffer(&buffer, count, layout);
+		std::memcpy(buffer.data, name.vertices.data(), count * sizeof(OrientedTextVertex));
+		bgfx::setTransform(glm::value_ptr(model));
+		bgfx::setVertexBuffer(0, &buffer);
+		shader->SetTextureSampler("s_texture", 0, *texture);
+		bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_DEPTH_TEST_GREATER | BGFX_STATE_MSAA |
+		               BGFX_STATE_BLEND_ALPHA);
+		shader->SetUniformValue("u_alphaTestRef", alphaTest.data());
+		shader->Submit(viewId, zsort::Depth(name.sortPoint, origin));
+	}
 }
 
 void Renderer::DrawHandMiracleBands(const DrawSceneDesc& desc, uint32_t handDepth) const

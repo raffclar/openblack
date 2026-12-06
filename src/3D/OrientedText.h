@@ -39,6 +39,13 @@ struct OrientedTextVertex
 	uint32_t colour;
 };
 
+/// Words laid out in the world that the game sorts as one thing among the things that blend, by a point of their own
+struct SortedOrientedText
+{
+	std::vector<OrientedTextVertex> vertices;
+	glm::vec3 sortPoint {0.0f};
+};
+
 /// The frame text is laid out in: an origin and three axes, of which the text runs along one, its letters go down
 /// another, and it stands off the page along the third
 struct TextFrame

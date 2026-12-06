@@ -51,7 +51,7 @@ of its call), and the summary shows the first draw where each client is not the 
 
 With --chat TURNS:CLIENT:TEXT a client says a line in the chat once it compared that many turns (a multiple of 100,
 as the client writes the count each 100 turns): the inspector
-presses the speech button of its chat, types the line and presses Return. At the end every client must have the line
+presses the speech button of its chat (the Talk key T with --chat-talk-key), types the line and presses Return. At the end every client must have the line
 in its log, from the god of that client, and the checksums must still agree: a line of the chat goes with the turns
 but changes nothing that the checksum has.
 With --ban-account the script also starts a fake lobby on 127.0.0.1 (HTTPS with mutual TLS, a client certificate for
@@ -1122,21 +1122,29 @@ def inspector_call(pid, query, request):
         return None
 
 
-def say_in_chat(pid, text):
-    """A client says a line in the chat as the player does: a click on the speech button at the top right corner, the
-    line typed and Return. The inspector takes only the input of the player while a network game is live. The
-    information box of the land takes every press of the buttons while it shows, so the Escape key closes it first."""
+def say_in_chat(pid, text, talk_key=False, shot=None):
+    """A client says a line in the chat as the player does: a click on the speech button at the top right corner (or a
+    press of the Talk key, T), the line typed and Return. The inspector takes only the input of the player while a
+    network game is live. The information box of the land takes every press of the buttons while it shows, so the
+    Escape key closes it first. With a shot path, the client keeps a picture of the typed line before Return."""
     close_land_info_box(pid)
-    frame = inspector_call(pid, "engine.frame", {}) or {}
-    width = (frame.get("window") or [1280, 1024])[0]
-    inspector_call(pid, "input.pointer", {"params": {"screen": [width - 8, 8]}})
-    time.sleep(0.5)
-    clicked = inspector_call(pid, "input.button", {"params": {"button": "left", "action": "click"}})
+    if talk_key:
+        opened = inspector_call(pid, "input.key", {"params": {"key": "T"}})
+    else:
+        frame = inspector_call(pid, "engine.frame", {}) or {}
+        width = (frame.get("window") or [1280, 1024])[0]
+        inspector_call(pid, "input.pointer", {"params": {"screen": [width - 8, 8]}})
+        time.sleep(0.5)
+        opened = inspector_call(pid, "input.button", {"params": {"button": "left", "action": "click"}})
     time.sleep(1.0)
     inspector_call(pid, "input.text", {"params": {"text": text}})
     time.sleep(0.5)
+    if shot is not None:
+        inspector_call(pid, "screenshot.take", {"params": {"path": shot}})
+        time.sleep(1.0)
     inspector_call(pid, "input.key", {"params": {"key": "Return"}})
-    print(f"chat: client with pid {pid} says {text!r} (click: {clicked})")
+    how = "Talk key" if talk_key else "click"
+    print(f"chat: client with pid {pid} says {text!r} ({how}: {opened})")
 
 
 # The points of the menu's buttons on a window of 1280 by 1024: Options on the first page, the Players tab, and Edit
@@ -1180,23 +1188,27 @@ def open_tattoo_menu(pid):
 
 
 def chat_lines(log_path):
-    """The lines of the chat that came to a client, as (turn, god, text)"""
+    """The lines of the chat that came to a client, as (turn, god, text). The game keeps the typed text out of its log
+    and writes only the count of its characters: then the text is that count, an int."""
     found = []
-    pattern = re.compile(r'Chat: turn (\d+) god (\d+) says "(.*)" to ')
+    pattern = re.compile(r'Chat: turn (\d+) god (\d+) says (?:"(.*)"|(\d+) characters) to ')
     try:
         with open(log_path, encoding="utf-8", errors="replace") as log:
             for line in log:
                 match = pattern.search(line)
                 if match:
-                    found.append((int(match.group(1)), int(match.group(2)), match.group(3)))
+                    text = match.group(3) if match.group(3) is not None else int(match.group(4))
+                    found.append((int(match.group(1)), int(match.group(2)), text))
     except OSError:
         pass
     return found
 
 
 def chat_came_to(received, god, text):
-    """For the lines that each client received, as chat_lines gives them, whether the line came from the god"""
-    return [any(sender == god and line == text for _, sender, line in lines) for lines in received]
+    """For the lines that each client received, as chat_lines gives them, whether the line came from the god. A line
+    whose log gives only the count of its characters agrees when the count is the count of UTF-16 units of the text."""
+    units = len(text.encode("utf-16-le")) // 2
+    return [any(sender == god and line in (text, units) for _, sender, line in lines) for lines in received]
 
 
 def client_turn(pid):
@@ -4377,6 +4389,9 @@ def main():
                              "this many times before it lets go")
     parser.add_argument("--chat", action="append", default=[],
                         help="TURNS:CLIENT:TEXT, the client (from 1) says the line in the chat after that many turns")
+    parser.add_argument("--chat-talk-key", action="store_true",
+                        help="with --chat: the client opens the line with the Talk key (T), not the speech button, and "
+                             "keeps a picture of the typed line (chatN-typed.png in its folder)")
     parser.add_argument("--tattoo-menu", action="append", default=[], metavar="TURNS:CLIENT",
                         help="the client (from 1) opens the tattoo editor from the game's menu after that many turns")
     parser.add_argument("--profile-creature", action="append", default=[], metavar="CLIENT:FOLDER",
@@ -5188,7 +5203,9 @@ def main():
             for number, (turns, index, text) in enumerate(chats):
                 if (number not in said and 0 <= index < len(clients) and clients[index].poll() is None and lines_with(
                         os.path.join(client_dirs[index], "client.log"), [f"Network game: {turns} turns compared"])):
-                    say_in_chat(clients[index].pid, text)
+                    shot = (os.path.join(client_dirs[index], f"chat{number}-typed.png") if options.chat_talk_key
+                            else None)
+                    say_in_chat(clients[index].pid, text, options.chat_talk_key, shot)
                     said.add(number)
             for number, (turns, index) in enumerate(tattoo_menus):
                 if (number not in tattooed and 0 <= index < len(clients) and clients[index].poll() is None and lines_with(

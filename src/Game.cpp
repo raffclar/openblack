@@ -1030,6 +1030,11 @@ bool Game::Run() noexcept
 	case RunStart::Play:
 		break;
 	}
+	// The game resets the input before the first frame: the typed characters that wait go
+	if (Locator::gameInterface::has_value())
+	{
+		Locator::gameInterface::value().ClearTypedQueue();
+	}
 	while (RunFrame())
 	{
 	}

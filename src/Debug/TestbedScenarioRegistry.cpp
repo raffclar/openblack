@@ -334,7 +334,8 @@ bool testbed_scenarios::NeedsNoCreature(Command::Kind kind)
 	       kind == Kind::JoinFootball || kind == Kind::GiveMagicTreesToStore || kind == Kind::HandCastAtPoint ||
 	       kind == Kind::TempleFreeCamera || kind == Kind::InfiniteInfluenceCheat || kind == Kind::LoadGeneratedLand ||
 	       kind == Kind::LoadMapLand || kind == Kind::KillVillagers || kind == Kind::SetSkyPictures ||
-	       kind == Kind::MakeTemple || kind == Kind::StormBolt || kind == Kind::HumansJoin || IsPointerCommand(kind);
+	       kind == Kind::MakeTemple || kind == Kind::StormBolt || kind == Kind::HumansJoin || kind == Kind::ScriptScreenText ||
+	       IsPointerCommand(kind);
 }
 
 std::string_view testbed_scenarios::Name(Facet facet)
@@ -362,7 +363,7 @@ std::string_view testbed_scenarios::Name(Shot shot)
 
 std::string_view testbed_scenarios::Name(Command::Kind kind)
 {
-	constexpr std::array<std::string_view, 258> k_Names {
+	constexpr std::array<std::string_view, 259> k_Names {
 	    "walk to",
 	    "run to",
 	    "follow",
@@ -471,6 +472,7 @@ std::string_view testbed_scenarios::Name(Command::Kind kind)
 	    "lay gate stone",
 	    "cinema bars",
 	    "script fade",
+	    "script screen text",
 	    "set interface level",
 	    "set fight lean",
 	    "set miracle sightings",
