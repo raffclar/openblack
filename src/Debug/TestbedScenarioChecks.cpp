@@ -140,6 +140,10 @@ std::string_view Name(Quantity quantity)
 		return "the mind of the creature stands still";
 	case Quantity::ArtefactsNear:
 		return "the artefacts near the point";
+	case Quantity::TownCrecheHold:
+		return "what the town holds as its crèche";
+	case Quantity::TownGraveyardHold:
+		return "what the town holds as its graveyard";
 	}
 	return "";
 }

@@ -1786,6 +1786,24 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 		           ? static_cast<double>(impression->belief.belief.at(static_cast<size_t>(PlayerNames::PLAYER_ONE)))
 		           : 0.0;
 	}
+	case checks::Quantity::TownCrecheHold:
+	case checks::Quantity::TownGraveyardHold:
+	{
+		const auto& towns = registry.Context().towns;
+		const auto town = towns.find(static_cast<uint32_t>(check.index));
+		if (town == towns.end() || !registry.Valid(town->second))
+		{
+			return std::nullopt;
+		}
+		const auto& data = registry.Get<const ecs::components::Town>(town->second);
+		const bool crecheCheck = check.quantity == checks::Quantity::TownCrecheHold;
+		const auto building = crecheCheck ? data.creche : data.graveyard;
+		if (crecheCheck ? data.crecheGone : data.graveyardGone)
+		{
+			return 2.0;
+		}
+		return building != entt::null && registry.Valid(building) ? 1.0 : 0.0;
+	}
 	case checks::Quantity::CreatureMindStill:
 	{
 		const auto creature = CreatureAt(creatureIndex());

@@ -129,6 +129,8 @@ void openblack::ecs::reflection::RegisterFields_Components_t(entt::meta_ctx& con
 	    .Field<&components::Town::worshipShareBeforeEmergency>("worshipShareBeforeEmergency")
 	    .Field<&components::Town::graveyard>("graveyard")
 	    .Field<&components::Town::creche>("creche")
+	    .Field<&components::Town::graveyardGone>("graveyardGone")
+	    .Field<&components::Town::crecheGone>("crecheGone")
 	    .Field<&components::Town::desiresChanged>("desiresChanged")
 	    .Field<&components::Town::desiresChangedLastTurn>("desiresChangedLastTurn")
 	    .Field<&components::Town::planned>("planned")
