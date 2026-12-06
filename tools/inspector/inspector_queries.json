@@ -3835,7 +3835,7 @@
     "type": "string"
    },
    {
-    "description": "True when the press is meant for the debug window that takes it (such as the editor's tools); else a press that a debug window would take is refused, and says which",
+    "description": "True when the press is meant for the debug window that takes it (such as the editor's tools) or that is under the pointer; else a press that a debug window would take is refused, and says which. The hand takes no press while the pointer is over a debug window",
     "name": "to_window",
     "type": "boolean"
    },
@@ -3939,7 +3939,7 @@
     "type": "point"
    },
    {
-    "description": "True when the press is meant for the debug window that takes it (such as the editor's tools); else a press that a debug window would take is refused, and says which",
+    "description": "True when the press is meant for the debug window that takes it (such as the editor's tools) or that is under the pointer; else a press that a debug window would take is refused, and says which. The hand takes no press while the pointer is over a debug window",
     "name": "to_window",
     "type": "boolean"
    },
@@ -3973,7 +3973,7 @@
     "type": "integer"
    },
    {
-    "description": "True when the press is meant for the debug window that takes it (such as the editor's tools); else a press that a debug window would take is refused, and says which",
+    "description": "True when the press is meant for the debug window that takes it (such as the editor's tools) or that is under the pointer; else a press that a debug window would take is refused, and says which. The hand takes no press while the pointer is over a debug window",
     "name": "to_window",
     "type": "boolean"
    },
