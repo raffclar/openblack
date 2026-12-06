@@ -61,8 +61,6 @@ void SetScriptNumbers(entt::entity villager, uint32_t first, uint32_t second);
 /// A script gives the villager an age: it becomes a child or an adult, its model and size follow, and it is that old by
 /// the game's clock
 void SetAge(entt::entity villager, uint32_t age);
-/// The villager turns at once to face a point
-void Face(entt::entity villager, glm::vec2 point);
 /// A script makes the villager play a clip in place of its state's own, until its state next chooses one
 void OverrideAnimation(entt::entity villager, int32_t clip);
 /// The way the villager faces, as an angle about the upright

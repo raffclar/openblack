@@ -1695,11 +1695,6 @@ bool LivingActionSystem::VillagerHasPlayedScriptAnimation(entt::entity villager)
 	return villager_script::HasPlayedScriptAnimation(villager);
 }
 
-void LivingActionSystem::VillagerFace(entt::entity villager, glm::vec2 point) const
-{
-	villager_script::Face(villager, point);
-}
-
 std::optional<float> LivingActionSystem::VillagerYAngle(entt::entity villager) const
 {
 	return villager_script::YAngle(villager);

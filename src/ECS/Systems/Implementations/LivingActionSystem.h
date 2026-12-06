@@ -80,7 +80,6 @@ public:
 	void VillagerSetScriptNumber(entt::entity villager, float number) const override;
 	void VillagerSetScriptNumbers(entt::entity villager, uint32_t first, uint32_t second) const override;
 	[[nodiscard]] bool VillagerHasPlayedScriptAnimation(entt::entity villager) const override;
-	void VillagerFace(entt::entity villager, glm::vec2 point) const override;
 	[[nodiscard]] std::optional<float> VillagerYAngle(entt::entity villager) const override;
 	void VillagerSetYAngle(entt::entity villager, float angle) const override;
 	void VillagerOverrideAnimation(entt::entity villager, int32_t clip) const override;
