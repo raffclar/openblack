@@ -15,6 +15,8 @@
 #include <array>
 #include <bit>
 
+#include "Mists.h"
+
 using namespace openblack;
 
 namespace
@@ -49,11 +51,13 @@ std::vector<clouds::Layout> clouds::MakeLayout(const Random& random)
 	layout.reserve(k_Count);
 	for (int i = 0; i < k_Count; ++i)
 	{
-		// In this order, as the game draws its numbers
+		// In this order, as the game draws its numbers: the new mist takes the number for its animation after the
+		// place and before the size
 		Layout cloud {};
 		cloud.track.x = random(-k_TrackHalfLength, k_TrackHalfLength);
 		cloud.track.y = random(300.0f, 500.0f);
 		cloud.track.z = random(-5000.0f, 5000.0f);
+		cloud.counter = mists::StartCounter(random(0.0f, 16.0f));
 		cloud.size = random(13.0f, 50.0f);
 		cloud.edgeShrink = random(2.5f, 5.0f);
 		cloud.pinned = false;
@@ -61,7 +65,9 @@ std::vector<clouds::Layout> clouds::MakeLayout(const Random& random)
 	}
 	for (const auto& [index, end] : {std::pair {0, k_TrackHalfLength}, std::pair {1, -k_TrackHalfLength}})
 	{
-		layout.at(index) = {.track = {end, 500.0f, 0.0f}, .size = 300.0f, .edgeShrink = 20.0f, .pinned = true};
+		// A pinned cloud keeps the start of its animation
+		auto& pinned = layout.at(index);
+		pinned = {.track = {end, 500.0f, 0.0f}, .size = 300.0f, .edgeShrink = 20.0f, .pinned = true, .counter = pinned.counter};
 	}
 	return layout;
 }

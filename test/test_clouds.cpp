@@ -32,6 +32,24 @@ TEST(Clouds, LayoutPinsTwoAtTheEnds)
 	EXPECT_FLOAT_EQ(layout[2].edgeShrink, 2.5f);
 }
 
+TEST(Clouds, LayoutDrawsTheAnimationStartAfterThePlace)
+{
+	// A fake random gives 1, 2, 3 and so on, so each number shows where it went
+	float next = 0.0f;
+	const auto layout = clouds::MakeLayout([&next](float /*low*/, float /*high*/) { return next += 1.0f; });
+	ASSERT_EQ(layout.size(), clouds::k_Count);
+	// Six numbers for each cloud: x, height, z, the animation start, the size and the edge shrink
+	const auto& third = layout[2];
+	EXPECT_EQ(third.track, glm::vec3(13.0f, 14.0f, 15.0f));
+	EXPECT_EQ(third.counter, 16 & 15);
+	EXPECT_FLOAT_EQ(third.size, 17.0f);
+	EXPECT_FLOAT_EQ(third.edgeShrink, 18.0f);
+	// A pinned cloud keeps the animation start that it drew
+	EXPECT_EQ(layout[1].counter, 10 & 15);
+	EXPECT_EQ(layout[0].counter, 4);
+	EXPECT_EQ(layout.back().counter, static_cast<int>((6 * (clouds::k_Count - 1)) + 4) & 15);
+}
+
 TEST(Clouds, DriftAlongTheTrack)
 {
 	// 70 units a second

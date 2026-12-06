@@ -113,6 +113,22 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	// Two storms that do not move, with pale clouds on the line from the camera to the moon at midnight: the near
 	// storm is 900 east of the eye, nearer than the moon, and the far storm is 4500 east, farther than the moon.
 	// Each storm's clouds are at the height of that line where the storm stands.
+	// The fair-weather clouds of the land: the C runtime's numbers at the land's start give each one its place, the start
+	// of its animation, its size and its edge shrink, in that order
+	all.push_back({
+	    .id = "sky.cloud_layout",
+	    .name = "The fair-weather clouds over the land",
+	    .facet = Facet::Sky,
+	    .description = "The clock stands at noon under a clear sky, and the player is neutral. The eye is low on the land, "
+	                   "1500 south-west of the middle, and looks up a little towards the middle, at the layer of clouds 300 "
+	                   "to 500 up.",
+	    .expected = "Pale grey puffs of cloud of many sizes drift slowly across the sky with the wind and change their shape. "
+	                "Each puff is flat when seen from the side and round when seen from below. The puffs fade in and out "
+	                "at the ends of their track.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .playerAlignment = 0.0f},
+	    .framing = {.shot = Shot::Placed, .eye = {-1500.0f, 30.0f, -1500.0f}, .look = {-1100.0f, 180.0f, -1100.0f}},
+	});
+
 	all.push_back({
 	    .id = "sky.moon_clouds_cross",
 	    .name = "Clouds in front of and behind the moon",
