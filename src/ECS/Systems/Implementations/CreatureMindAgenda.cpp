@@ -1190,6 +1190,7 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		    .onlyMoves = body.moving && !creature_body::ActsBesidesMoving(body),
 		    .subMove = SubMoveOf(entity),
 		    .position = glm::vec2(transform.position.x, transform.position.z),
+		    .mapPosition = ecs::thing_map_place::FlatOf(registry, entity),
 		    .communication = communication,
 		    .rested = needs != nullptr && needs->rested,
 		    .better = needs != nullptr && creature_mind::IsBetter(needs->needs.life, needs->needs.exhaustion),

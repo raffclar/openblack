@@ -1207,6 +1207,18 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "interface.options_without_sound",
+	    .name = "The Options page of a game with no sound",
+	    .facet = Facet::Interface,
+	    .description = "After a second the menu opens on its Options page as if the game had no sound.",
+	    .expected = "The page has no title and no volume sliders. \"Video Options\" is at the top of the page, with the "
+	                "detail selector under it. The words \"You currently have all sounds disabled.\" are at the middle "
+	                "of the page. The AutoSave and Push Scrolling boxes stay at the bottom.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::OpenMenuPage, .delaySeconds = 1.0f, .value = 1, .ctrl = true}},
+	});
+
+	all.push_back({
 	    .id = "interface.crash_reports_box",
 	    .name = "The Send Crash Reports box of the Options page",
 	    .facet = Facet::Interface,

@@ -16,6 +16,7 @@
 #include <glm/geometric.hpp>
 
 #include "Common/ModelInverseSquareRoot.h"
+#include "Common/X87Angle.h"
 #include "Common/X87Matrix.h"
 #include "Common/X87Vector.h"
 #include "Physics/Body.h"
@@ -465,6 +466,13 @@ LandedOutcome hand_grab::OutcomeOfLanding(const LandedThing& thing)
 		return LandedOutcome::Falls;
 	}
 	return LandedOutcome::LeavesPhysics;
+}
+
+glm::vec2 hand_grab::HeldTilt(const glm::mat3& rotation, const glm::vec3& scale)
+{
+	// The game reads the rows of its drawn matrix, where each axis of the turn carries the scale
+	const auto angles = x87::GameAnglesYxz(rotation[0] * scale.x, rotation[2] * scale.z);
+	return {angles.x, angles.z};
 }
 
 namespace
