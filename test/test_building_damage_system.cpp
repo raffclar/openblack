@@ -671,3 +671,27 @@ TEST(BuildingDamageSystem, OnlyABrokenBuildingOrOneWithARepairSiteOrABuiltAmount
 	f.world->registry.Assign<BuildProgress>(f.house, BuildProgress {.built = 0.5f});
 	EXPECT_TRUE(f.system->PartialShare(f.house).has_value());
 }
+
+TEST(BuildingDamageSystem, OnlyASiteWithNoneOfItsBuildingStandingShowsNothing)
+{
+	const Fixture f;
+	// A building with no site always shows itself, also with no life
+	for (const float life : {0.0f, 1.0f})
+	{
+		f.world->life = life;
+		EXPECT_FALSE(f.system->SiteShowsNothing(f.house));
+	}
+	// A building site with none of it built shows nothing, and some of it built shows that part
+	f.world->life = 1.0f;
+	auto& progress = f.world->registry.Assign<BuildProgress>(f.house, BuildProgress {.built = 0.0f});
+	EXPECT_TRUE(f.system->SiteShowsNothing(f.house));
+	progress.built = 0.25f;
+	EXPECT_FALSE(f.system->SiteShowsNothing(f.house));
+	// A repair site shows nothing while the building has no life, and the part that its life repairs after that
+	f.world->registry.Remove<BuildProgress>(f.house);
+	f.world->registry.Assign<RepairSite>(f.house);
+	f.world->life = 0.0f;
+	EXPECT_TRUE(f.system->SiteShowsNothing(f.house));
+	f.world->life = 0.5f;
+	EXPECT_FALSE(f.system->SiteShowsNothing(f.house));
+}
