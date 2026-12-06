@@ -71,31 +71,24 @@ ecs::Registry& computer_world::Entities()
 std::optional<map_coords::MapCoords> computer_world::CoordsOfThing(entt::entity thing)
 {
 	auto& registry = Entities();
-	if (thing == entt::null || !registry.Valid(thing) || !Locator::terrainSystem::has_value())
+	if (thing == entt::null || !registry.Valid(thing) || !Locator::terrainSystem::has_value() ||
+	    !registry.AllOf<Transform>(thing))
 	{
 		return std::nullopt;
 	}
-	const auto* transform = registry.TryGet<const Transform>(thing);
-	if (transform == nullptr)
-	{
-		return std::nullopt;
-	}
-	return map_coords::FromWorld(Locator::terrainSystem::value(), transform->position);
+	// The god sees each thing at its map position: a creature where its last turn put it, not where its walk moved it since
+	return ecs::thing_map_place::OfWithAltitude(registry, thing);
 }
 
 std::optional<map_coords::MapCoords> computer_world::FlatCoordsOfThing(entt::entity thing)
 {
 	auto& registry = Entities();
-	if (thing == entt::null || !registry.Valid(thing) || !Locator::terrainSystem::has_value())
+	if (thing == entt::null || !registry.Valid(thing) || !Locator::terrainSystem::has_value() ||
+	    !registry.AllOf<Transform>(thing))
 	{
 		return std::nullopt;
 	}
-	const auto* transform = registry.TryGet<const Transform>(thing);
-	if (transform == nullptr)
-	{
-		return std::nullopt;
-	}
-	return map_coords::FromMetres({transform->position.x, transform->position.z});
+	return ecs::thing_map_place::Of(registry, thing);
 }
 
 MagicType computer_world::PlainType(SpellSeedType seed)

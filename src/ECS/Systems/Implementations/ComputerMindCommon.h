@@ -35,7 +35,7 @@ struct RuleContext;
 
 /// The registry of the world
 [[nodiscard]] ecs::Registry& Entities();
-/// The map position of a thing that is still in the world
+/// The map position of a thing that is still in the world, as the map keeps it (see thing_map_place::OfWithAltitude)
 [[nodiscard]] std::optional<map_coords::MapCoords> CoordsOfThing(entt::entity thing);
 /// The x and z of CoordsOfThing, with an altitude of 0. A distance on the map uses only x and z, so this does not get the
 /// height of the ground.

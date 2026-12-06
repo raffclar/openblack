@@ -1713,6 +1713,8 @@ TEST_F(Reactions, AnAnimalImpressesByItsRowOfTheAnimalsTable)
 	const auto cow = registry.Create();
 	registry.Assign<Transform>(cow, k_Here, glm::mat3(1.0f), glm::vec3(1.0f));
 	registry.Assign<Animal>(cow).type = AnimalInfo::Cow;
+	// An animal is where its own map position is, as the turn of the animal keeps it
+	ecs::thing_map_place::Keep(registry, cow, map_coords::FromMetres({k_Here.x, k_Here.z}));
 	_reactions.Create({.initiator = cow,
 	                   .type = Reaction::LookAtObject,
 	                   .player = PlayerNames::PLAYER_ONE,
