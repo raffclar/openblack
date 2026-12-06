@@ -197,6 +197,16 @@ inline constexpr int16_t k_TurnsToDieOver = 600;
 /// which goes from its lowest value to its highest value: a body with a count below none lies until the count comes
 /// round to none.
 [[nodiscard]] bool DeadBodyGoes(int16_t& turnsLeft, bool scriptControlled);
+/// What a dying animal does in its turn
+enum class DyingTurn : uint8_t
+{
+	/// A bird falls out of the sky until it comes down
+	Fall,
+	/// Any other animal waits for its fall to play to the end. It starts the wait only in its first turn of the dying
+	/// state. Then it lies dead, and it leaves its flock in its first turn dead
+	WaitForTheFall,
+};
+[[nodiscard]] DyingTurn DyingTurnOf(bool bird);
 
 /// Who holds an animal or moves it this turn
 struct AnimalHolders
