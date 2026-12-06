@@ -176,6 +176,12 @@ std::optional<PlayerNames> villager_physics::DropperOf(const Registry& registry,
 	return dropper;
 }
 
+std::optional<PlayerNames> villager_physics::DrowningKillerOf(const Registry& registry, entt::entity villager)
+{
+	const auto* last = registry.TryGet<const LastInteractingPlayer>(villager);
+	return last != nullptr ? last->player : std::nullopt;
+}
+
 bool villager_physics::StartFlying(entt::entity villager)
 {
 	auto& registry = Entities();
@@ -498,17 +504,10 @@ uint32_t villager_physics::Drowning(LivingAction& action)
 	action.turnsUntilStateChange = step.left;
 	if (step.dies)
 	{
-		// It drowns, put down to the player whose hand dropped it, else the last player who did something to it
-		auto killer = DropperOf(villager);
-		if (!killer.has_value())
-		{
-			if (const auto* last = registry.TryGet<const LastInteractingPlayer>(villager))
-			{
-				killer = last->player;
-			}
-		}
+		// It drowns, put down to the player whose throw put it on a water cell. The game also asks for the hand that
+		// dropped it, but a villager never gives one, thus openblack does not ask (vanilla-bugs 2960).
 		villager_fire::DieByEffect(villager, villager_fire::DeathCause {.reason = DeathReason::PlayerInteractionDrown,
-		                                                                .killer = killer,
+		                                                                .killer = DrowningKillerOf(registry, villager),
 		                                                                .weight = k_DrowningDeathWeight});
 	}
 	return 1;
