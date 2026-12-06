@@ -1404,8 +1404,9 @@ void SetHeadingAndSpeed() // 127 SET_HEADING_AND_SPEED
 		return;
 	}
 	const auto* transform = registry.TryGet<const Transform>(object);
+	// The velocity starts at the map position of the thing, at its height above the land there
 	const auto velocity =
-	    script::property_rules::HeadingVelocity(transform != nullptr ? transform->position : glm::vec3(0.0f), place, speed);
+	    script::property_rules::HeadingVelocity(ecs::thing_map_place::PointOf(registry, object), place, speed);
 	// A weather thing takes the velocity as the wind of its storm
 	if (Locator::weatherSystem::has_value() &&
 	    Locator::weatherSystem::value().ChangeWeatherThing(
@@ -1611,7 +1612,9 @@ void SetTarget() // 176 SET_TARGET
 	{
 		return;
 	}
-	const auto velocity = script::property_rules::TargetVelocity(transform->position, place, seconds);
+	// The arc starts at the map position of the thing, at its height above the land there
+	const auto velocity =
+	    script::property_rules::TargetVelocity(ecs::thing_map_place::PointOf(registry, object), place, seconds);
 	// The game takes the three draws of the spin before it looks at the physics, so it also takes them for a flying thing
 	auto& random = Locator::gameRandom::value();
 	glm::vec3 spin;

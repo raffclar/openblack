@@ -24,6 +24,7 @@
 #include <spdlog/sinks/ringbuffer_sink.h>
 #include <spdlog/spdlog.h>
 
+#include "3D/MapCoords.h"
 #include "CHLApi.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/Creature.h"
@@ -32,6 +33,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Vortex.h"
+#include "ECS/Components/WallHug.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptSpotVisuals.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
@@ -469,6 +471,27 @@ TEST_F(ScriptVortexNatives, AThingIsThrownToGetToTheTarget)
 	EXPECT_EQ(dynamics.started->velocity, TargetVelocity({10.0f, 2.0f, 20.0f}, {14.0f, 2.0f, 26.0f}, 2.0f));
 	EXPECT_EQ(static_cast<FakeGameRandom&>(Locator::gameRandom::value()).draws, 3);
 	EXPECT_FLOAT_EQ(dynamics.started->spin.z, -0.5f);
+}
+
+// SET_TARGET and SET_HEADING_AND_SPEED start at the map position of the thing, not at the point where it shows
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, AThrowStartsAtTheMapPositionOfTheThing)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto walker = registry.Create();
+	registry.Assign<ecs::components::Transform>(walker, glm::vec3(10.3f, 2.0f, 20.7f), glm::mat3(1.0f), glm::vec3(1.0f));
+	// The walk holds the walker at 10 and 20 metres, and it shows a part of a step past that point
+	auto& walk = registry.Assign<ecs::components::WallHug>(walker);
+	walk.position = {map_coords::ToFixed(10.0f), map_coords::ToFixed(20.0f)};
+	walk.placedAt = {10.3f, 20.7f};
+	Call("SET_TARGET", {Object(walker), Float(14.0f), Float(2.0f), Float(26.0f), Float(2.0f)});
+	auto& dynamics = static_cast<FakeThrowDynamics&>(Locator::dynamicsSystem::value());
+	ASSERT_TRUE(dynamics.started.has_value());
+	EXPECT_EQ(dynamics.started->velocity, TargetVelocity({10.0f, 2.0f, 20.0f}, {14.0f, 2.0f, 26.0f}, 2.0f));
+	dynamics.started.reset();
+	Call("SET_HEADING_AND_SPEED", {Object(walker), Float(13.0f), Float(2.0f), Float(24.0f), Float(5.0f)});
+	ASSERT_TRUE(dynamics.started.has_value());
+	EXPECT_EQ(dynamics.started->velocity, HeadingVelocity({10.0f, 2.0f, 20.0f}, {13.0f, 2.0f, 24.0f}, 5.0f));
 }
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro

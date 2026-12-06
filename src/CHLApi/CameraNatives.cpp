@@ -988,9 +988,8 @@ void GameThingCanViewCamera() // 339 GAME_THING_CAN_VIEW_CAMERA
 		                                                 degrees));
 		return;
 	}
-	// The thing sees from its place on the map in the way it faces
-	const auto place = glm::vec3(map_coords::Quantise(transform->position.x), transform->position.y,
-	                             map_coords::Quantise(transform->position.z));
+	// The thing sees from its map position, at its height above the land there, in the way it faces
+	const auto place = ecs::thing_map_place::PointOf(registry, object);
 	const float yAngle =
 	    IsLivingThing(object) ? LivingAngleOf(object, *transform) : ecs::placed_turn::AnglesOf(registry, object).y;
 	Pushb(script::lesson_natives::InViewCone(place, yAngle, script::lesson_natives::HalfViewAngle(degrees), eye));
