@@ -632,9 +632,10 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    .facet = Facet::Story,
 	    .description = "The player's temple stands new in the middle of the land, and the player is wholly good. After "
 	                   "eight seconds the player becomes wholly evil, and ten seconds after that wholly good again.",
-	    .expected = "Each turn the temple grows a small step from no size toward its size on the land, and its shape and "
-	                "colours move a small step toward the look of its player's alignment. It changes smoothly, with no "
-	                "jumps and no holes.",
+	    .expected = "Each turn the temple grows a small step from no size toward its size on the land, and its look moves "
+	                "a small step toward the look of its player's alignment. Its shape and colours change only on each "
+	                "second turn, by two steps, because the mesh is blended again only when the look moved more than "
+	                "0.03. At the end the look can stay up to 0.03 short of where it goes. It has no holes.",
 	    .environment = {.playerAlignment = 1.0f, .temple = glm::vec2(0.0f)},
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 60.0f, -150.0f}, .look = {0.0f, 15.0f, 0.0f}},
 	    .commands = {{.kind = Kind::SetAlignment, .delaySeconds = 8.0f, .alignment = -1.0f},
