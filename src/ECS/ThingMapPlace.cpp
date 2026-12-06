@@ -13,12 +13,14 @@
 
 #include "3D/LandIslandInterface.h"
 #include "ECS/Components/Animal.h"
+#include "ECS/Components/CarriedByTornado.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/Firefly.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/MapPlace.h"
+#include "ECS/Components/Physics.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/Map.h"
@@ -92,6 +94,16 @@ map_coords::MapCoords thing_map_place::OfWithAltitude(const Registry& registry, 
 	    at != nullptr && kept != nullptr && kept->altitude.has_value() && kept->placedAt == glm::xz(at->position))
 	{
 		place.altitude = *kept->altitude;
+		return place;
+	}
+	// An animal that moves by itself keeps its height above the land, also after its walk moved its map position. A
+	// hand, a creature, a tornado or the physics put the body of the animal where the animal is.
+	if (const auto* animal = registry.TryGet<const components::Animal>(thing);
+	    animal != nullptr &&
+	    !registry.AnyOf<components::InHand, components::HeldByCreature, components::InPhysics, components::CarriedByTornado>(
+	        thing))
+	{
+		place.altitude = animal->height;
 		return place;
 	}
 	if (at != nullptr)

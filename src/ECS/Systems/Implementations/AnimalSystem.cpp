@@ -1503,6 +1503,22 @@ bool AnimalSystem::ReactToFoodNeeds(entt::entity entity, Animal& animal)
 	return false;
 }
 
+map_coords::MapCoords AnimalSystem::PreyPlaceOf(entt::entity prey)
+{
+	const auto& registry = EntityRegistry();
+	if (registry.AllOf<Animal>(prey))
+	{
+		return ecs::thing_map_place::OfWithAltitude(registry, prey);
+	}
+	// Any other thing has the height of its body above the land under the body
+	auto place = ecs::thing_map_place::Of(registry, prey);
+	if (const auto* body = registry.TryGet<const Transform>(prey))
+	{
+		place.altitude = body->position.y - Ground(Xz(body->position));
+	}
+	return place;
+}
+
 bool AnimalSystem::PreyStillValid(entt::entity entity, const Animal& animal)
 {
 	auto& registry = EntityRegistry();
@@ -1516,12 +1532,11 @@ bool AnimalSystem::PreyStillValid(entt::entity entity, const Animal& animal)
 	bool valid = registry.Valid(hunt.prey);
 	if (valid)
 	{
-		const auto& transform = registry.Get<const Transform>(hunt.prey);
 		const auto* action = registry.TryGet<const LivingAction>(hunt.prey);
 		const bool dying =
 		    registry.AllOf<Villager>(hunt.prey) && action != nullptr &&
 		    action->states[static_cast<size_t>(LivingAction::Index::Top)] == static_cast<uint8_t>(VillagerStates::Dying);
-		valid = !dying && transform.position.y - Ground(Xz(transform.position)) <= flock_rules::k_PreyMaxHeight &&
+		valid = !dying && PreyPlaceOf(hunt.prey).altitude <= flock_rules::k_PreyMaxHeight &&
 		        ScriptAllowsHunt(entity, hunt.prey) &&
 		        MapDistanceTo(registry, animal, hunt.prey) < InfoOf(animal.type).huntingDistance;
 	}
@@ -1896,10 +1911,10 @@ void AnimalSystem::FinishPouncing(entt::entity wolf, Animal& animal, entt::entit
 	hunt.prey = entt::null;
 	hunt.remembered.reset();
 	KeepTarget(wolf, animal);
-	// It goes its scale short of the prey to eat it
-	const auto& preyTransform = registry.Get<const Transform>(prey);
-	const auto preyPoint = Xz(preyTransform.position);
-	const glm::vec3 prey3(preyPoint.x, preyTransform.position.y - Ground(preyPoint), preyPoint.y);
+	// It goes its scale short of the prey to eat it. The way goes from the map position and the altitude of the wolf to
+	// those of the prey
+	const auto preyPlace = PreyPlaceOf(prey);
+	const glm::vec3 prey3(map_coords::ToMetres(preyPlace.x), preyPlace.altitude, map_coords::ToMetres(preyPlace.z));
 	const auto wolfPoint = Metres(animal.move.position);
 	const glm::vec3 wolf3(wolfPoint.x, animal.height, wolfPoint.y);
 	const auto goal = flock_rules::EatingPosition(prey3, wolf3, registry.Get<const Transform>(wolf).scale.x);
@@ -1937,14 +1952,16 @@ entt::entity AnimalSystem::FindPrey(entt::entity wolf, const Animal& animal)
 		flock_rules::PreyFacts facts;
 	};
 	std::vector<Candidate> candidates;
-	const auto add = [&](entt::entity entity, const Transform& transform, const auto& factsOf) {
-		const auto rank = spiral.RankOf(map_coords::CellOf(Xz(transform.position)));
+	// A thing is in the cell of its map position
+	const auto add = [&](entt::entity entity, const Transform& /*transform*/, const auto& factsOf) {
+		const auto place = ecs::thing_map_place::Of(registry, entity);
+		const auto rank = spiral.RankOf(glm::ivec2(map_coords::CellOf(place.x), map_coords::CellOf(place.z)));
 		if (!rank.has_value())
 		{
 			return;
 		}
 		auto facts = factsOf();
-		facts.heightAboveLand = transform.position.y - Ground(Xz(transform.position));
+		facts.heightAboveLand = PreyPlaceOf(entity).altitude;
 		candidates.push_back({.rank = *rank, .entity = entity, .facts = facts});
 	};
 	// What the hunter itself is
@@ -2007,14 +2024,15 @@ entt::entity AnimalSystem::FindPrey(entt::entity wolf, const Animal& animal)
 			continue;
 		}
 		// Once it remembers where it found prey, the game's mixed measure decides whether this one is near enough to
-		// take instead
-		const auto preyPoint = Xz(registry.Get<const Transform>(entity).position);
+		// take instead. It measures from the map position of the prey, and it remembers that place.
+		const auto preyPlace = ecs::thing_map_place::Of(registry, entity);
 		if (hunt.remembered.has_value() &&
-		    !flock_rules::CloserThanRemembered(animal.move.position, Fixed(preyPoint), Fixed(*hunt.remembered)))
+		    !flock_rules::CloserThanRemembered(animal.move.position, glm::ivec2(preyPlace.x, preyPlace.z),
+		                                       Fixed(*hunt.remembered)))
 		{
 			continue;
 		}
-		hunt.remembered = preyPoint;
+		hunt.remembered = ecs::thing_map_place::FlatOf(registry, entity);
 		return entity;
 	}
 	return entt::null;

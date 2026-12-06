@@ -127,6 +127,10 @@ public:
 	[[nodiscard]] std::optional<bool> BirdCanBePickedUpByCreature(entt::entity animal) const override;
 	[[nodiscard]] bool CanBeStompedOnByCreature(entt::entity animal, float creatureHeight) const override;
 
+	/// Where a hunter sees its prey: the map position of the prey. An animal has the altitude of its map position. Any
+	/// other thing has the height of its body above the land under the body as the altitude.
+	[[nodiscard]] static map_coords::MapCoords PreyPlaceOf(entt::entity prey);
+
 private:
 	// Moving
 	/// Off to a goal at a height above the land there, in its kind's move state, into a final state once there
