@@ -787,7 +787,8 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 	};
 	// What a tap does with the leash. Each time the hand offers to focus on the creature, the help counts it. The tip of
 	// the leash does not stop the choice: the tip of the hand's state comes after it, and the priorities and display
-	// times of the two tips decide which of them shows.
+	// times of the two tips decide which of them shows. The function gives true when the leash tip is for the thing under
+	// the hand.
 	const auto submitLeashTip = [&toolTips, pointed]() {
 		const auto tip = Locator::leashSystem::value().ToolTip(LocalInputPlayer(), pointed);
 		if (tip == creature_leash_orders::k_FocusCreatureTip && Locator::helpProfileSystem::has_value())
@@ -798,6 +799,14 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 		{
 			toolTips.Submit(*tip, gui::ToolTipAction::Apply, gui::ToolTipArrows::k_None);
 		}
+		return tip.has_value() && pointed.has_value();
+	};
+	// Some tooltips over the thing have no mouse of their own. After a leash tip for that thing, they show its mouse.
+	bool leashTipOverThing = false;
+	const auto actionAfterLeashTip = [&leashTipOverThing](uint32_t index, gui::ToolTipAction own) {
+		return own == gui::ToolTipAction::None && leashTipOverThing && gui::world_tooltip::KeepsTheLeashTipMouse(index)
+		           ? gui::ToolTipAction::Apply
+		           : own;
 	};
 	// While the hand grips the land, it shows "Zoom" when the Action button is held too. In other conditions it shows
 	// what a tap does with the leash, or how the drag moves the camera. The grip starts with a drag of the land and
@@ -841,7 +850,7 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 	                     HandInInfluence();
 	if (!catches)
 	{
-		submitLeashTip();
+		leashTipOverThing = submitLeashTip();
 	}
 	// Over one of the player's leashes on the temple, the hand names it after the tip of the leash
 	if (const auto name = Locator::leashSystem::value().PostToolTip(LocalInputPlayer(), pointed); name.has_value())
@@ -895,8 +904,9 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 		if (tip != creature_hand::InteractTip::None)
 		{
 			toolTips.Submit(creature_panel::k_InteractToolTip,
-			                tip == creature_hand::InteractTip::WithAction ? gui::ToolTipAction::Apply
-			                                                              : gui::ToolTipAction::None,
+			                actionAfterLeashTip(creature_panel::k_InteractToolTip, tip == creature_hand::InteractTip::WithAction
+			                                                                           ? gui::ToolTipAction::Apply
+			                                                                           : gui::ToolTipAction::None),
 			                gui::ToolTipArrows::k_None);
 			return;
 		}
@@ -947,14 +957,15 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 	{
 		for (const auto& submission : submissions)
 		{
+			const auto action = actionAfterLeashTip(submission.numbers.index, submission.action);
 			if (submission.wordsOnly)
 			{
-				toolTips.Submit(submission.numbers.index, submission.action, gui::ToolTipArrows::k_None, submission.force);
+				toolTips.Submit(submission.numbers.index, action, gui::ToolTipArrows::k_None, submission.force);
 			}
 			else
 			{
-				toolTips.SubmitNumbered(submission.numbers.index, submission.action, submission.numbers.first,
-				                        submission.numbers.second, submission.force);
+				toolTips.SubmitNumbered(submission.numbers.index, action, submission.numbers.first, submission.numbers.second,
+				                        submission.force);
 			}
 		}
 		return;
