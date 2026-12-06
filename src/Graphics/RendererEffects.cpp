@@ -67,6 +67,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/Weather.h"
+#include "ECS/DrawnOnScreen.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/PlayerColour.h"
 #include "ECS/Registry.h"
@@ -843,7 +844,8 @@ void Renderer::CollectMistsAndSmoke(DrawnEffects& effects, const DrawSceneDesc& 
 	effects.chimneySmokeSteps.clear();
 	drawDesc.entities.Each<const ecs::components::ChimneySmoke>(
 	    [&effects, &drawDesc](entt::entity entity, const ecs::components::ChimneySmoke& smoke) {
-		    if (smoke.state != ecs::components::ChimneySmoke::State::Out)
+		    // The smoke of a building or a creature that the frame does not draw on the screen does not show
+		    if (chimney_smoke::IsDrawn(smoke, ecs::DrawnOnScreen(drawDesc.entities, entity)))
 		    {
 			    effects.chimneySmokes.push_back(smoke);
 			    effects.chimneySmokePlaces.push_back(effects.listPlaces.PlaceOf(entity));
