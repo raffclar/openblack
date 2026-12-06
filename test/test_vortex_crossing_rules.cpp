@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -195,6 +196,23 @@ TEST(VortexCrossing, OnlyAVortexIntoTheLandKeepsWhatItThrew)
 	EXPECT_FALSE(KeepsThrown(VortexType::Out, thrown, entt::entity {5}));
 	EXPECT_FALSE(KeepsThrown(VortexType::In, thrown, entt::entity {7}));
 	EXPECT_FALSE(KeepsThrown(VortexType::Volcano, thrown, entt::entity {7}));
+}
+
+TEST(VortexCrossing, EveryBirdThatComesOutFliesOffAndAllElseIsThrown)
+{
+	// The vortex does not keep or throw a bird of any kind
+	for (const auto bird : {AnimalInfo::Crow, AnimalInfo::Dove, AnimalInfo::Swallow, AnimalInfo::Pigeon, AnimalInfo::Seagull,
+	                        AnimalInfo::Bat, AnimalInfo::Vulture, AnimalInfo::SpellDove, AnimalInfo::SpellBat})
+	{
+		EXPECT_FALSE(ThrowsOut(bird)) << static_cast<int>(bird);
+	}
+	for (const auto beast :
+	     {AnimalInfo::Lion, AnimalInfo::Sheep, AnimalInfo::Cow, AnimalInfo::Horse, AnimalInfo::Tortoise, AnimalInfo::SpellWolf})
+	{
+		EXPECT_TRUE(ThrowsOut(beast)) << static_cast<int>(beast);
+	}
+	// The vortex throws a thing that is not an animal
+	EXPECT_TRUE(ThrowsOut(std::nullopt));
 }
 
 TEST(VortexCrossing, EveryFifthNewVillagerIsAChild)

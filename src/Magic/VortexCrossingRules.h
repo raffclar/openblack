@@ -277,6 +277,10 @@ inline constexpr int32_t k_ArrivalTribeWithoutTown = 7;
 [[nodiscard]] bool HoldsFade(bool reading, uint32_t villagersOut);
 /// Whether a vortex still keeps a thing it threw out: only a vortex into the land throws things out and keeps them
 [[nodiscard]] bool KeepsThrown(VortexType type, std::span<const entt::entity> thrown, entt::entity thing);
+/// Whether the vortex into the land keeps and throws out a thing that comes out of it. Give the kind of the thing when it
+/// is an animal. A bird of each kind, not only a dove, joins the flock but flies off on its own. The vortex keeps and
+/// throws out all other things.
+[[nodiscard]] bool ThrowsOut(std::optional<AnimalInfo> animal);
 /// The random limit for the age of the new villager that brings the count to `count`, and its age from the number drawn
 [[nodiscard]] uint32_t NewVillagerAgeLimit(uint32_t count);
 [[nodiscard]] uint32_t NewVillagerAge(uint32_t count, uint32_t random);

@@ -18,6 +18,7 @@
 
 #include <fmt/printf.h>
 
+#include "Animals/BirdRules.h"
 #include "Common/PortableMath.h"
 #include "Common/X87.h"
 
@@ -356,6 +357,11 @@ bool HoldsFade(bool reading, uint32_t villagersOut)
 bool KeepsThrown(VortexType type, std::span<const entt::entity> thrown, entt::entity thing)
 {
 	return type == VortexType::Out && std::ranges::find(thrown, thing) != thrown.end();
+}
+
+bool ThrowsOut(std::optional<AnimalInfo> animal)
+{
+	return !animal.has_value() || !animals::birds::IsBird(*animal);
 }
 
 uint32_t NewVillagerAgeLimit(uint32_t count)
