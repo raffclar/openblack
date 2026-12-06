@@ -70,6 +70,7 @@ struct FollowCameraView
 {
 	/// The point of focus of its player's camera, on the land; none without a player
 	std::optional<glm::vec3> focus;
+	/// Where the map keeps the creature, in metres. The distance to the point of focus starts here.
 	glm::vec2 position {0.0f};
 	/// The body does an action: a walk, a turn on the spot or an animation of its own
 	bool moving {false};
