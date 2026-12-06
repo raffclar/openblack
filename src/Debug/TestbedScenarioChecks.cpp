@@ -140,6 +140,10 @@ std::string_view Name(Quantity quantity)
 		return "the mind of the creature stands still";
 	case Quantity::ArtefactsNear:
 		return "the artefacts near the point";
+	case Quantity::ObjectInPhysics:
+		return "the object moves in the physics";
+	case Quantity::ScaffoldYardPlace:
+		return "the state of the yard place of the scaffold";
 	}
 	return "";
 }

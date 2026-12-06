@@ -147,6 +147,11 @@ enum class Quantity : uint8_t
 	CreatureMindStill,
 	/// How many artefacts are within the radius of the point
 	ArtefactsNear,
+	/// 1 when the scenario's object at the index moves in the physics, else 0
+	ObjectInPhysics,
+	/// The state of the yard place of the scenario's object at the index, a scaffold, in its workshop: 0 when no
+	/// workshop counts the scaffold, 1 when the scaffold is away from its place, 2 when it stands in its place
+	ScaffoldYardPlace,
 };
 
 /// One statement about the world. It is read once at its turn; with byTurn it is read again at each frame from its
