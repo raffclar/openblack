@@ -222,6 +222,11 @@ CameraViewOf(const ecs::Registry& registry, entt::entity creature, const creatur
 /// without a player.
 [[nodiscard]] std::pair<std::optional<glm::vec3>, bool> CameraFocusOf(const ecs::Registry& registry, entt::entity creature,
                                                                       const creature_mind::IdleMind& idle);
+/// The same, with the point of focus that the caller found. The way to the point starts at the map position of the
+/// creature.
+[[nodiscard]] std::pair<std::optional<glm::vec3>, bool> CameraFocusOf(const ecs::Registry& registry, entt::entity creature,
+                                                                      const creature_mind::IdleMind& idle,
+                                                                      const std::optional<glm::vec3>& focus);
 /// The player's hand as a creature watching it sees it, only while its step watches the hand; none for a creature
 /// without a player
 [[nodiscard]] std::optional<creature_mind::Senses::CameraView> HandViewOf(const ecs::Registry& registry, entt::entity creature,

@@ -612,8 +612,15 @@ std::pair<std::optional<glm::vec3>, bool> CameraFocusOf(const ecs::Registry& reg
                                                         const creature_mind::IdleMind& idle)
 {
 	const auto camera = openblack::ecs::ReportedCameraOfItsPlayer(creature);
+	return CameraFocusOf(registry, creature, idle, camera.has_value() ? std::optional(camera->focus) : std::nullopt);
+}
+
+std::pair<std::optional<glm::vec3>, bool> CameraFocusOf(const ecs::Registry& registry, entt::entity creature,
+                                                        const creature_mind::IdleMind& idle,
+                                                        const std::optional<glm::vec3>& cameraFocus)
+{
 	if (idle.step >= idle.agenda.size() || idle.agenda[idle.step].kind != creature_mind::Step::Kind::FollowCamera ||
-	    !camera.has_value())
+	    !cameraFocus.has_value())
 	{
 		return {std::nullopt, false};
 	}
@@ -623,8 +630,9 @@ std::pair<std::optional<glm::vec3>, bool> CameraFocusOf(const ecs::Registry& reg
 	{
 		return {std::nullopt, false};
 	}
-	const auto focus = camera->focus;
-	const auto from = map_coords::FromMetres(glm::vec2(transform->position.x, transform->position.z));
+	const auto focus = *cameraFocus;
+	// The way to the point of focus starts at the map position of the creature
+	const auto from = ecs::thing_map_place::Of(registry, creature);
 	const auto to = map_coords::FromMetres(glm::vec2(focus.x, focus.z));
 	// The way the body faces: its heading, or the way its rotation faces before it walks
 	const auto* walk = registry.TryGet<const CreatureLocomotion>(creature);

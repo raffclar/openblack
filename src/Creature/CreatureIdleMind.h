@@ -851,6 +851,8 @@ struct Senses
 	/// creature's movement
 	SubMove subMove {SubMove::Running};
 	glm::vec2 position {0.0f};
+	/// Where the map keeps the creature, in metres: the place of its last turn. A walk since that turn does not move it.
+	glm::vec2 mapPosition {0.0f};
 	/// What it shows when a step communicates its state
 	creature_desires::Communication communication {};
 	/// Whether it has slept enough to wake
