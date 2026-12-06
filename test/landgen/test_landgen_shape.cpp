@@ -1447,6 +1447,121 @@ TEST(LandgenTerrain, TheCoastCanRiseWhenLandOutOfTheStepRingsIsWithin50Metres)
 	EXPECT_EQ(rising.At(5, 30), 0);
 }
 
+namespace
+{
+/// A straight coast for the tests of the bank coast: the sea is under x = 10, and the land is at altitude 50
+struct BankCoast
+{
+	static constexpr int k_Side = 40;
+	Grid<uint8_t> water {k_Side, 0};
+	Grid<float> heights {k_Side, 0.0f};
+	Grid<float> reach {k_Side, 0.0f};
+	Grid<uint8_t> rings;
+	Grid<uint8_t> rising;
+	BankCoast()
+	{
+		for (int x = 0; x < k_Side; ++x)
+		{
+			for (int z = 0; z < k_Side; ++z)
+			{
+				water.At(x, z) = x < 10 ? 1 : 0;
+				heights.At(x, z) = x < 10 ? 0.0f : 50.0f;
+				reach.At(x, z) = x < 10 ? 0.0f : static_cast<float>(x - 9);
+			}
+		}
+		rings = terrain::StepRings(water);
+		rising = terrain::RisingCoast(water);
+	}
+
+	/// Each corner of the coast that can rise and that is not beach ground has a land corner off the strip within 50 m
+	[[nodiscard]] bool EachCoastCornerHasABank(const Grid<float>& edges, const Grid<uint8_t>& beachGround) const
+	{
+		constexpr int k_Reach = terrain::k_RiseReach;
+		for (int x = 0; x < k_Side; ++x)
+		{
+			for (int z = 0; z < k_Side; ++z)
+			{
+				if (rising.At(x, z) == 0 || beachGround.At(x, z) != 0)
+				{
+					continue;
+				}
+				bool bank = false;
+				for (int dx = -k_Reach; dx <= k_Reach; ++dx)
+				{
+					for (int dz = -k_Reach; dz <= k_Reach; ++dz)
+					{
+						const int nx = x + dx;
+						const int nz = z + dz;
+						bank = bank || ((dx * dx) + (dz * dz) <= k_Reach * k_Reach && edges.Contains(nx, nz) &&
+						                rings.At(nx, nz) == 0 && reach.At(nx, nz) > edges.At(nx, nz));
+					}
+				}
+				if (!bank)
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+};
+} // namespace
+
+TEST(LandgenTerrain, TheStripLeavesABankWithin50MetresOfEachCoastCornerThatIsNotABeach)
+{
+	const BankCoast coast;
+	const Grid<float> noBeach(BankCoast::k_Side, 0.0f);
+	const auto beachGround = terrain::BeachGround(coast.rising, noBeach);
+	// The strip goes 12 corners into the land everywhere, thus no bank is within 50 m of the coast
+	Grid<float> edges(BankCoast::k_Side, 12.0f);
+	EXPECT_FALSE(coast.EachCoastCornerHasABank(edges, beachGround));
+	terrain::RaiseBankCoast(coast.heights, coast.water, coast.rings, coast.rising, coast.reach, noBeach, beachGround, edges);
+	EXPECT_TRUE(coast.EachCoastCornerHasABank(edges, beachGround));
+	// The ground is level, thus the strip ends before the corner of each disc that is farthest from the water
+	size_t raised = 0;
+	for (size_t i = 0; i < edges.values.size(); ++i)
+	{
+		if (edges.values[i] < 12.0f)
+		{
+			EXPECT_FLOAT_EQ(coast.reach.values[i], 6.0f) << i;
+			EXPECT_FLOAT_EQ(edges.values[i], 5.0f) << i;
+			++raised;
+		}
+	}
+	EXPECT_EQ(raised, static_cast<size_t>(BankCoast::k_Side));
+}
+
+TEST(LandgenTerrain, NoBankRisesWithin50MetresOfABeach)
+{
+	const BankCoast coast;
+	// The coast from z = 0 to z = 19 is a beach
+	Grid<float> beach(BankCoast::k_Side, 0.0f);
+	for (int x = 0; x < BankCoast::k_Side; ++x)
+	{
+		for (int z = 0; z < 20; ++z)
+		{
+			beach.At(x, z) = 1.0f;
+		}
+	}
+	const auto beachGround = terrain::BeachGround(coast.rising, beach);
+	// The ground of the beach goes 5 corners past the end of the beach and 5 corners into the land
+	EXPECT_EQ(beachGround.At(10, 0), 1);
+	EXPECT_EQ(beachGround.At(15, 10), 1);
+	EXPECT_EQ(beachGround.At(16, 10), 0);
+	EXPECT_EQ(beachGround.At(10, 24), 1);
+	EXPECT_EQ(beachGround.At(10, 25), 0);
+	Grid<float> edges(BankCoast::k_Side, 12.0f);
+	terrain::RaiseBankCoast(coast.heights, coast.water, coast.rings, coast.rising, coast.reach, beach, beachGround, edges);
+	EXPECT_TRUE(coast.EachCoastCornerHasABank(edges, beachGround));
+	for (size_t i = 0; i < edges.values.size(); ++i)
+	{
+		if (beachGround.values[i] != 0)
+		{
+			EXPECT_FLOAT_EQ(edges.values[i], 12.0f) << i;
+		}
+	}
+}
+
 TEST(LandgenTerrain, ShoreShelfPutsTheThinLandUnderTheSea)
 {
 	const auto make = [] { return MakeGrid(50, [](int x, int z) { return ThinLandTestLand(x, z) ? 100.0f : 0.0f; }); };
@@ -1540,10 +1655,10 @@ TEST(LandgenTerrain, ShoreShelfMakesALongBeachWithDunesBehindIt)
 TEST(LandgenTerrain, TheFlatGroundOfABeachEndsInTheSpreadOfTheBeachesOfTheStory)
 {
 	const auto& edges = terrain::k_BeachFlatEdges;
-	// The flat ground of a beach goes past the third shore step on 90% of the beach coast, and never past 8 corners
+	// The low ground of a beach goes past the fourth corner on 97.6% of the beach coast, and never past 10 corners
 	EXPECT_EQ(terrain::StripEdgeAt(edges, 1.0f), edges.front().distance);
-	EXPECT_EQ(terrain::StripEdgeAt(edges, 0.0f), 8.0f);
-	EXPECT_NEAR(terrain::StripEdgeAt(edges, 0.5f), 4.472f + ((5.385f - 4.472f) * (0.668f - 0.5f) / (0.668f - 0.492f)), 1e-4f);
+	EXPECT_EQ(terrain::StripEdgeAt(edges, 0.0f), 10.0f);
+	EXPECT_NEAR(terrain::StripEdgeAt(edges, 0.5f), 6.325f + ((6.708f - 6.325f) * (0.539f - 0.5f) / (0.539f - 0.493f)), 1e-4f);
 	float before = terrain::StripEdgeAt(edges, 1.0f);
 	for (int i = 99; i >= 0; --i)
 	{
@@ -1578,6 +1693,25 @@ TEST(LandgenTerrain, ShoreShelfEndsTheFlatGroundOfABeachBeforeItsWidthAndPutsDun
 	EXPECT_EQ(dunes.At(9, k_Z), 1);
 	EXPECT_EQ(dunes.At(13, k_Z), 1);
 	EXPECT_EQ(dunes.At(14, k_Z), 0);
+}
+
+TEST(LandgenTerrain, TheDunesOfABeachStayUnder6MetresWithin50MetresOfTheCoast)
+{
+	// The flat ground of the beach ends four corners from the water, and the dunes rise 4 for each corner after it
+	constexpr std::array k_FourCorners {
+	    terrain::StripEdge {.distance = 4.0f, .share = 1.0f},
+	    terrain::StripEdge {.distance = 4.0f, .share = 0.0f},
+	};
+	auto settings = OneCoast(true, false);
+	settings.beachFlatEdges = k_FourCorners;
+	auto heights = MakeGrid(30, [](int x, int) { return x < 2 ? 0.0f : 100.0f; });
+	static_cast<void>(terrain::ShoreShelf(heights, nullptr, 1, settings));
+	constexpr int k_Z = 20;
+	// Up to 6 corners from the water, the dunes stay at altitude 8, the highest altitude under 6 m
+	EXPECT_NEAR(heights.At(6, k_Z), 8.0f, 1e-4f);
+	EXPECT_NEAR(heights.At(7, k_Z), 8.0f, 1e-4f);
+	// Farther, the dunes rise 4 for each corner from the end of the flat ground
+	EXPECT_NEAR(heights.At(8, k_Z), 18.0f, 1e-4f);
 }
 
 TEST(LandgenTerrain, ShoreShelfLiftsACliffButNotAtARiver)
