@@ -29,6 +29,7 @@
 #include "Common/GameRandom.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/Flock.h"
+#include "ECS/Components/MapPlace.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
@@ -492,6 +493,44 @@ TEST_F(ScriptVortexNatives, AThrowStartsAtTheMapPositionOfTheThing)
 	Call("SET_HEADING_AND_SPEED", {Object(walker), Float(13.0f), Float(2.0f), Float(24.0f), Float(5.0f)});
 	ASSERT_TRUE(dynamics.started.has_value());
 	EXPECT_EQ(dynamics.started->velocity, HeadingVelocity({10.0f, 2.0f, 20.0f}, {13.0f, 2.0f, 24.0f}, 5.0f));
+}
+
+// GET_PROPERTY reads the map position of a thing and its altitude, not the point where it shows
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, APropertyOfPlaceIsTheMapPositionOfTheThing)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto walker = registry.Create();
+	registry.Assign<ecs::components::Transform>(walker, glm::vec3(10.3f, 2.0f, 20.7f), glm::mat3(1.0f), glm::vec3(1.0f));
+	auto& walk = registry.Assign<ecs::components::WallHug>(walker);
+	walk.position = {map_coords::ToFixed(10.0f), map_coords::ToFixed(20.0f)};
+	walk.placedAt = {10.3f, 20.7f};
+	// The goal is far away, so the walker is not seen at its goal
+	walk.goalPlace = {map_coords::ToFixed(500.0f), map_coords::ToFixed(500.0f)};
+	EXPECT_EQ(GetProperty(script::ObjectPropertyType::XPos, walker), map_coords::ToMetres(map_coords::ToFixed(10.0f)));
+	EXPECT_EQ(GetProperty(script::ObjectPropertyType::YPos, walker), 2.0f);
+	EXPECT_EQ(GetProperty(script::ObjectPropertyType::ZPos, walker), map_coords::ToMetres(map_coords::ToFixed(20.0f)));
+}
+
+// GET_POSITION and GET_ARSE_POSITION give the map position of a thing that is not a creature, with its altitude
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, APositionIsTheMapPositionOfTheThing)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto thing = registry.Create();
+	registry.Assign<ecs::components::Transform>(thing, glm::vec3(10.3f, 2.0f, 20.7f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::MapPlace>(
+	    thing, ecs::components::MapPlace {.place = {.x = map_coords::ToFixed(10.0f), .z = map_coords::ToFixed(20.0f)},
+	                                      .placedAt = {10.3f, 20.7f}});
+	const glm::vec3 expected {map_coords::ToMetres(map_coords::ToFixed(10.0f)), 2.0f,
+	                          map_coords::ToMetres(map_coords::ToFixed(20.0f))};
+	for (const auto* native : {"GET_POSITION", "GET_ARSE_POSITION", "GET_BELLY_POSITION"})
+	{
+		const auto results = Call(native, {Object(thing)});
+		ASSERT_EQ(results.size(), 3u) << native;
+		EXPECT_EQ(glm::vec3(results[0].first.floatVal, results[1].first.floatVal, results[2].first.floatVal), expected)
+		    << native;
+	}
 }
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro

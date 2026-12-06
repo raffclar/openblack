@@ -101,6 +101,7 @@
 #include "ECS/Systems/TutorialSkipSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/TownHomes.h"
 #include "ECS/WorldObjects.h"
 #include "Enums.h"
@@ -639,9 +640,9 @@ void PopulateContainer() // 109 POPULATE_CONTAINER
 		const float ground = map_coords::GroundAt(Locator::terrainSystem::value(), flock->place);
 		centre = {place.x, ground + flock->place.altitude, place.y};
 	}
-	else if (const auto* transform = registry.TryGet<const Transform>(container))
+	else if (registry.AllOf<Transform>(container))
 	{
-		centre = transform->position;
+		centre = ecs::thing_map_place::PointOf(registry, container);
 	}
 	const float spread = populate::SpreadOf(count);
 	const auto floatRand = [](float x) { return Locator::gameRandom::value().GameFloatRand(x); };

@@ -36,6 +36,7 @@
 #include <entt/entity/fwd.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtx/euler_angles.hpp>
+#include <glm/gtx/vec_swizzle.hpp>
 #include <glm/matrix.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -73,6 +74,7 @@
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/Indestructible.h"
 #include "ECS/Components/LivingAction.h"
+#include "ECS/Components/MapPlace.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Physics.h"
@@ -752,23 +754,19 @@ void GetProperty() // 021 GET_PROPERTY
 	case script::ObjectPropertyType::YPos:
 	case script::ObjectPropertyType::ZPos:
 	{
-		const auto* transform = registry.TryGet<const Transform>(object);
-		if (transform == nullptr)
+		if (!registry.AllOf<Transform>(object))
 		{
 			Pushf(0.0f);
 			return;
 		}
-		const auto& at = transform->position;
+		// The map position of the thing, and its altitude as the height above the land
+		const auto place = ecs::thing_map_place::OfWithAltitude(registry, object);
 		if (prop == script::ObjectPropertyType::YPos)
 		{
-			// How high above the land it is
-			const float land =
-			    Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(glm::vec2(at.x, at.z)) : 0.0f;
-			Pushf(at.y - land);
+			Pushf(place.altitude);
 			return;
 		}
-		// Across the land, as a map position holds it
-		Pushf(map_coords::Quantise(prop == script::ObjectPropertyType::XPos ? at.x : at.z));
+		Pushf(map_coords::ToMetres(prop == script::ObjectPropertyType::XPos ? place.x : place.z));
 		return;
 	}
 	case script::ObjectPropertyType::Health:
@@ -1011,12 +1009,20 @@ void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, float v
 		{
 			Locator::scriptHighlightSystem::value().SetDrawHeight(object, value);
 		}
-		// How high above the land it is: it is drawn there at once
+		// How high above the land at its map position it is: it is drawn there at once
 		if (auto* transform = registry.TryGet<Transform>(object); transform != nullptr)
 		{
-			const auto& at = transform->position;
 			const float land =
-			    Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(glm::vec2(at.x, at.z)) : 0.0f;
+			    Locator::terrainSystem::has_value()
+			        ? map_coords::GroundAt(Locator::terrainSystem::value(), ecs::thing_map_place::Of(registry, object))
+			        : 0.0f;
+			// A creature that keeps the map position of its turn also keeps the new altitude with it
+			if (const auto* kept = std::as_const(registry).TryGet<const ecs::components::MapPlace>(object);
+			    kept != nullptr && kept->altitude.has_value() && kept->placedAt == glm::xz(transform->position))
+			{
+				registry.Write<ecs::components::MapPlace>(
+				    object, [value](ecs::components::MapPlace& place) { place.altitude = value; });
+			}
 			transform->position.y = script::property_rules::HeightAboveLand(land, value);
 		}
 		return;
@@ -1282,6 +1288,13 @@ void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, float v
 		return;
 	}
 }
+
+/// Whether a walker is within a turn's step of the goal of its walk, measured from its map position
+bool WalkerNearItsGoal(const ecs::Registry& registry, entt::entity walker, glm::ivec2 goal, float walkSpeed)
+{
+	const auto place = ecs::thing_map_place::Of(registry, walker);
+	return ecs::villager_script_rules::PlaceWithinAStepOfGoal({place.x, place.z}, goal, walkSpeed);
+}
 } // namespace
 
 void GetPosition() // 023 GET_POSITION
@@ -1299,10 +1312,9 @@ void GetPosition() // 023 GET_POSITION
 		{
 			// Where its leader is, or its own place on the ground when it has nobody
 			const auto leader = ecs::script_flocks::Leader(registry, object);
-			const auto* leaderTransform = leader != entt::null ? registry.TryGet<Transform>(leader) : nullptr;
-			if (leaderTransform != nullptr)
+			if (leader != entt::null && registry.AllOf<Transform>(leader))
 			{
-				position = leaderTransform->position;
+				position = ecs::thing_map_place::PointOf(registry, leader);
 			}
 			else
 			{
@@ -1318,8 +1330,7 @@ void GetPosition() // 023 GET_POSITION
 		}
 		else if (const auto* wallHug = registry.TryGet<const ecs::components::WallHug>(object);
 		         wallHug != nullptr && transform != nullptr && !registry.AllOf<ecs::components::Creature>(object) &&
-		         ecs::villager_script_rules::WithinAStepOfGoalPlace(glm::vec2(transform->position.x, transform->position.z),
-		                                                            wallHug->goalPlace, wallHug->speed))
+		         WalkerNearItsGoal(registry, object, wallHug->goalPlace, wallHug->speed))
 		{
 			// A walker within a turn's step of where it is walking to is seen there, at the height of its goal above the
 			// land. An animal keeps the height of its goal with its move.
@@ -1330,7 +1341,8 @@ void GetPosition() // 023 GET_POSITION
 		}
 		else if (transform != nullptr)
 		{
-			position = transform->position;
+			// Anything else is at its map position, at the height of the land there plus its altitude
+			position = ecs::thing_map_place::PointOf(registry, object);
 		}
 	}
 

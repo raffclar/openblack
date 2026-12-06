@@ -224,8 +224,8 @@ void SpecialEffectObject() // 053 SPECIAL_EFFECT_OBJECT
 		PushObject(entt::null);
 		return;
 	}
-	// The effect stands on the object and ends when it goes
-	const auto position = transform->position;
+	// The effect stands at the map position of the object and ends when it goes
+	const auto position = ecs::thing_map_place::PointOf(registry, object);
 	PushObject(ScriptSpotVisualThing(StartScriptSpotVisual(effect, position, turns, object), position));
 }
 
@@ -508,8 +508,9 @@ void SpellAtThing() // 195 SPELL_AT_THING
 	// The neutral player's miracle, spun by the script's curl: on an object as its seed casts, else at the thing's place
 	const auto type = static_cast<MagicType>(spell);
 	const auto& info = Locator::infoConstants::value();
-	const auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(info, type).initialChants, transform->position, from,
-	                                        radius, duration, curl);
+	// The miracle looks towards the map position of the thing
+	const auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(info, type).initialChants,
+	                                        ecs::thing_map_place::PointOf(registry, target), from, radius, duration, curl);
 	const auto seed = magic::FindFirstSpellSeedForMagicType(info, type);
 	const bool object = IsScriptObject(registry, target);
 	const bool onObject = object && seed.has_value() && magic::GetSpellSeedInfo(info, *seed).castOnObject != 0;
