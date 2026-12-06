@@ -259,7 +259,7 @@ std::string GameInput::Apply(const InputEvent& event)
 		LetGoOfCommandHold();
 		// Drawn as the debug windows and the testbed draw it: across the middle of the screen
 		const auto aspect = gestures.GetScreenAspect();
-		const glm::vec2 middle {gesture::k_ReferenceHeight * aspect * 0.5f, gesture::k_ReferenceHeight * 0.5f};
+		const glm::vec2 middle = gesture::ReferenceScreen(aspect) * 0.5f;
 		constexpr float k_Size = 320.0f;
 		auto path = gesture::TraceGesture(gestures.GetTemplates(), *gesture, middle, k_Size, aspect);
 		if (!path.has_value() && *gesture == GestureType::Circle)

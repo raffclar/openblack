@@ -111,6 +111,25 @@ TEST(GestureAngles, AHeadingRoundsToAFloatOneTime)
 	EXPECT_EQ(HeadingOf({0.0f, -3.0f}), openblack::x87::Add(-std::numbers::pi / 2.0, 2.0f * k_Pi));
 }
 
+TEST(GestureRecorder, ThePathIsMeasuredInThePixelsOfTheDefaultScreen)
+{
+	using namespace openblack::gesture;
+	// The default screen of 800x600 keeps its pixels
+	EXPECT_FLOAT_EQ(ReferencePerPixel({800.0f, 600.0f}), 1.0f);
+	EXPECT_FLOAT_EQ(ReferencePerPixel({1600.0f, 1200.0f}), 0.5f);
+	// A wide screen is measured by its height, as its 4:3 middle fills it from top to bottom
+	EXPECT_FLOAT_EQ(ReferencePerPixel({1920.0f, 1080.0f}), 600.0f / 1080.0f);
+	// A screen narrower than 4:3 is measured by its width, as the pointer measures it
+	EXPECT_FLOAT_EQ(ReferencePerPixel({1280.0f, 1024.0f}), 600.0f / 960.0f);
+	// A screen with no size keeps its pixels
+	EXPECT_FLOAT_EQ(ReferencePerPixel({0.0f, 0.0f}), 1.0f);
+	// The size of a screen in those pixels
+	EXPECT_EQ(ReferenceScreen(4.0f / 3.0f), glm::vec2(800.0f, 600.0f));
+	EXPECT_FLOAT_EQ(ReferenceScreen(16.0f / 9.0f).y, 600.0f);
+	EXPECT_FLOAT_EQ(ReferenceScreen(1280.0f / 1024.0f).x, 800.0f);
+	EXPECT_FLOAT_EQ(ReferenceScreen(1280.0f / 1024.0f).y, 640.0f);
+}
+
 TEST(GestureRecorder, AStraightStrokeHasNoCorners)
 {
 	const std::array<glm::vec2, 2> stroke {glm::vec2 {100.0f, 100.0f}, {500.0f, 100.0f}};

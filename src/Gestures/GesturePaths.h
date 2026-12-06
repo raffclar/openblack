@@ -20,7 +20,7 @@
 #include "Gestures/GestureRecorder.h"
 
 /// Paths drawn by a program rather than a hand, for the testbed and the tests: the cursor's place at each sample, on
-/// the screen the recorder measures (768 pixels high), as a hand drawing at a steady speed would leave them.
+/// the screen the recorder measures (600 pixels high), as a hand drawing at a steady speed would leave them.
 namespace openblack::gesture
 {
 
