@@ -400,9 +400,32 @@ discovery::Revision discovery::ReadRevision(const std::filesystem::path& worktre
 	return revision;
 }
 
+std::optional<std::filesystem::path> discovery::StoredBuildFolder(const std::filesystem::path& executable)
+{
+	// A stored master build sits in <store>/master-bin/<commit>/<config>/; the folder of its commit names it
+	constexpr std::string_view k_Store = "master-bin";
+	std::filesystem::path folder;
+	bool inStore = false;
+	for (const auto& part : executable.parent_path())
+	{
+		if (inStore)
+		{
+			return folder / part;
+		}
+		folder /= part;
+		inStore = part.generic_string() == k_Store;
+	}
+	return std::nullopt;
+}
+
 std::optional<std::filesystem::path> discovery::GameWorktree(const std::filesystem::path& builtFrom,
                                                              const std::filesystem::path& executable)
 {
+	// A stored build was compiled in a short-lived merge worktree: that worktree is not the game's own
+	if (auto stored = StoredBuildFolder(executable); stored.has_value())
+	{
+		return stored;
+	}
 	if (!builtFrom.empty())
 	{
 		if (auto worktree = FindWorktree(builtFrom); worktree.has_value())
