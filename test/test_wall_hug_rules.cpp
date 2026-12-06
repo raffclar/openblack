@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <numbers>
 #include <span>
 #include <vector>
@@ -497,4 +498,57 @@ TEST(WallHugRules, ThePocketBetweenAHouseAndItsFenceShutsAWalkerIn)
 	EXPECT_TRUE(ShutInByCircles({1859.47f, 2768.59f}, circles));
 	EXPECT_FALSE(ShutInByCircles({1855.0f, 2763.0f}, circles));
 	EXPECT_FALSE(ShutInByCircles({1858.0f, 2772.0f}, circles));
+}
+
+// The game changes the step over the radius to game angles with one multiply by its constant 0.0497359 (2048 over a
+// full turn, over 6553.6). Three float steps can come out one less: 237.99998 in place of 238.
+TEST(WallHugRules, TheTurnRoundACircleUsesTheGamesOneConstant)
+{
+	EXPECT_EQ(OrbitTurn(18304, std::bit_cast<float>(0x4074CDECu)), 239);
+}
+
+// The game rounds the square root of the distance to a float before it scales it. At 32.6171875 m the root in double
+// is a little less than the float, and the truncation of the scaled double is one less.
+TEST(WallHugRules, TheEntryDistanceScalesTheRootRoundedToAFloat)
+{
+	EXPECT_EQ(EntryDistance({0, 0}, {213760, 0}), 4174u);
+	EXPECT_EQ(EntryDistance({0, 0}, {0, 0}), 0u);
+}
+
+// Past 2^24 whole units a float of each position loses its last bit. The game takes the difference exactly and rounds
+// it once, so a walker one unit past its goal leaves the circle.
+TEST(WallHugRules, TheLeaveTestTakesTheWholeDifferenceBeforeItRounds)
+{
+	constexpr int32_t k_Far = 1 << 24;
+	EXPECT_TRUE(LeavesCircle({k_Far + 1, 5000}, {k_Far, 5000}, {-100, 100}, 100, true));
+	EXPECT_FALSE(LeavesCircle({k_Far + 1, 5000}, {k_Far, 5000}, {-100, 100}, 100, false));
+}
+
+// A walker with a short step that starts 0.15 m inside a circle meets it at once. The game sets the negative turns
+// to 0. The truncation of -2.1 turns gave 254 turns.
+TEST(WallHugRules, HeadingStraightOnACircleTheWalkerStartsInIsMetAtOnce)
+{
+	const std::array circles {
+	    BlockingCircle {.centre = {100.85f, 100.0f}, .radius = 1.0f, .landscape = false, .landscapeOrFence = false}};
+	const auto scan = ScanLine(ToWhole({100.0f, 100.0f}), {459, 0}, circles);
+	EXPECT_EQ(scan.turnsToObstacle, 0);
+	ASSERT_TRUE(scan.circle.has_value());
+	EXPECT_EQ(*scan.circle, 0u);
+}
+
+// The game normalises by a multiply with the inverse length, takes the arccosine of its library and keeps the turns
+// as a float. A goal inside a 5 m circle near three fifths of a turn round is 151 turns away, not 152.
+TEST(WallHugRules, TheTurnsRoundToAGoalInsideFollowTheGamesFloatSteps)
+{
+	const auto sweep = SweepCircle({
+	    .position = {32768, 0},
+	    .goal = {-3064, 19850},
+	    .centre = {0.0f, 0.0f},
+	    .radius = 5.0f,
+	    .clockwise = true,
+	    .wholeSpeed = 655,
+	    .blockers = {},
+	});
+	EXPECT_EQ(sweep.outcome, CircleSweep::Outcome::Hug);
+	EXPECT_EQ(sweep.turnsToObstacle, 151);
 }
