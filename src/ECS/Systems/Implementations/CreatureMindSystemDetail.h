@@ -115,9 +115,9 @@ namespace openblack::ecs::systems::mind_detail
                                                      creature_desires::Desire desire, std::optional<uint32_t> object,
                                                      std::optional<uint32_t> about);
 /// The value of nearness for a thing at a known place, from the distance weight of a desire. If the leash of the
-/// player is tied to a thing, the distance starts at that thing. If not, the distance starts at the creature. A thing
-/// that the creature holds has the highest value.
-[[nodiscard]] float Nearness(const ecs::Registry& registry, entt::entity creature, const glm::vec3& at, entt::entity object,
+/// player is tied to a thing, the distance starts at the map position of that thing. If not, the distance starts at the
+/// map position of the creature, which its last turn gave it. A thing that the creature holds has the highest value.
+[[nodiscard]] float Nearness(const ecs::Registry& registry, entt::entity creature, entt::entity object,
                              const map_coords::MapCoords& place, float distanceWeight);
 /// The town nearest a point along the ground, of any player or none; none when there is no town
 [[nodiscard]] entt::entity NearestTown(const ecs::Registry& registry, glm::vec3 point);

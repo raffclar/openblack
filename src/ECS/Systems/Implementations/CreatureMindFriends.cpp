@@ -168,7 +168,7 @@ bool CreatureMindSystem::RequestPartner(entt::entity asker, entt::entity asked, 
 		const auto d = static_cast<size_t>(desire);
 		return creature_reaction::WorthAbout(
 		    askedMind->desires->desires.at(d).value, ActivityUsefulness(asked, *askedMind, desire, asker),
-		    mind_detail::Nearness(registry, asked, at->position, asker, *place, tables->rules.at(d).distanceWeight));
+		    mind_detail::Nearness(registry, asked, asker, *place, tables->rules.at(d).distanceWeight));
 	};
 	const auto answer = creature_friendship::AnswerOf({
 	    .kind = kind,
