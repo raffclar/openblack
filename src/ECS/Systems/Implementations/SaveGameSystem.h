@@ -81,6 +81,7 @@ public:
 	[[nodiscard]] gamesave::ChallengePictureCells ChallengePictureCells(uint32_t place) override;
 	void SetShowBox(ShowBox show) override { _showBox = std::move(show); }
 	void SetReportProblem(ReportProblem report) override { _reportProblem = std::move(report); }
+	void SetHelpRecordFile(HelpRecordFile file) override { _helpRecordFile = std::move(file); }
 	void ReportWriteProblems() override;
 
 private:
@@ -245,6 +246,7 @@ private:
 	[[nodiscard]] ecs::save_files::BackgroundWriter& Writer() const;
 
 	ReportProblem _reportProblem;
+	HelpRecordFile _helpRecordFile;
 	/// The saves whose world files the writer did not write completely, and that the player is not told of yet. The
 	/// writer's thread counts them.
 	std::shared_ptr<std::atomic<uint32_t>> _writeProblems {std::make_shared<std::atomic<uint32_t>>(0)};

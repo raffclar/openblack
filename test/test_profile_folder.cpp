@@ -262,6 +262,29 @@ TEST(HelpProfileSystem, TheHelpRecordGoesToTheFolderOfThePlayerAndComesBack)
 	EXPECT_EQ(help::profile::ToFileBytes(later.Get()), file);
 }
 
+TEST(HelpProfileSystem, ALoadTakesTheRecordOfTheFileAgain)
+{
+	FakeProfileFolder folder;
+	ecs::systems::HelpProfileSystem system;
+	system.Get().Trigger(k_FirstEvent);
+	system.Get().EndTurn();
+	// A save writes the record
+	ASSERT_TRUE(system.SaveRecord(folder, u"Ann"));
+	const auto saved = folder.files.at(FakeProfileFolder::Key(u"Ann", help::profile::k_FileName));
+	const auto firstAtSave = system.Get().Count(k_FirstEvent).Total();
+
+	// The player gets more help after the save
+	system.Get().Trigger(k_FirstEvent);
+	system.Get().Trigger(k_LastEvent);
+	system.Get().EndTurn();
+	ASSERT_NE(help::profile::ToFileBytes(system.Get()), saved);
+
+	// A load reads the record from the file again, and the help after the save goes
+	system.LoadRecord(folder, u"Ann");
+	EXPECT_EQ(system.Get().Count(k_FirstEvent).Total(), firstAtSave);
+	EXPECT_EQ(help::profile::ToFileBytes(system.Get()), saved);
+}
+
 TEST(HelpProfileSystem, WithNoFileTheRecordStaysAsItIs)
 {
 	const FakeProfileFolder folder;

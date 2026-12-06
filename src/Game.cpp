@@ -476,6 +476,7 @@ Game::~Game() noexcept
 	{
 		Locator::saveGameSystem::value().SetShowBox({});
 		Locator::saveGameSystem::value().SetReportProblem({});
+		Locator::saveGameSystem::value().SetHelpRecordFile({});
 	}
 	Locator::screenFade::reset();
 	Locator::gameInterface::reset();
@@ -1246,6 +1247,12 @@ void Game::StartPlayView()
 	// The game loop starts: the help record of the player comes from their profile, and the game writes it back at once
 	LoadHelpRecord();
 	SaveHelpRecord();
+	// Each save writes the help record, and each load reads it again
+	if (Locator::saveGameSystem::has_value())
+	{
+		Locator::saveGameSystem::value().SetHelpRecordFile(
+		    {.write = [this]() { SaveHelpRecord(); }, .read = [this]() { LoadHelpRecord(); }});
+	}
 }
 
 void Game::BeforeFirstFrame(bool continued)
