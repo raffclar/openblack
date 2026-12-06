@@ -86,10 +86,9 @@ private:
 		std::vector<Change> changes;
 	};
 
-	/// Blends the temple's own mesh from the four about its size and alignment, and its texture between
-	/// the two looks about its alignment, of its player's set
-	void Morph(entt::entity entity, components::Mesh& mesh, const components::TempleExterior& exterior, PlayerNames owner,
-	           MadeBlends& made);
+	/// Blends the temple's own mesh from the four about the look (a size, then an alignment), and its texture between
+	/// the two looks about the alignment, of its player's set
+	void Morph(entt::entity entity, components::Mesh& mesh, glm::vec2 look, PlayerNames owner, MadeBlends& made);
 	/// Gives the temples that Morph changed their meshes: one mesh for each blend, which the temples of that blend share.
 	/// A blend keeps a mesh that only its temples have, and changes it. For each other blend, the threads do the work of
 	/// a new mesh on the processor, and then this thread makes the objects on the graphics device.

@@ -46,9 +46,18 @@ bool NeedsBlend(std::optional<glm::vec2> blendedFor, glm::vec2 look, bool meshLo
 	return movedFar(look.x, blendedFor->x) || movedFar(look.y, blendedFor->y);
 }
 
-bool BlendsAfterLoad(std::optional<glm::vec2> blendedFor, std::optional<Blend> inCache, Blend wanted)
+std::optional<Blend> BlendAfterLoad(std::optional<glm::vec2> blendedFor, std::optional<Blend> inCache, uint32_t textureSet)
 {
-	return blendedFor.has_value() && inCache != wanted;
+	if (!blendedFor.has_value())
+	{
+		return std::nullopt;
+	}
+	const Blend wanted {.look = *blendedFor, .textureSet = textureSet};
+	if (inCache == wanted)
+	{
+		return std::nullopt;
+	}
+	return wanted;
 }
 
 std::vector<std::optional<size_t>> MeshesToKeep(std::span<const MeshChange> changes, size_t groups,

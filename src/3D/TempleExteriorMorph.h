@@ -64,11 +64,15 @@ struct Blend
 	bool operator==(const Blend&) const = default;
 };
 
-/// Whether the temple's mesh is to be blended again after a load. Each temple that the save keeps a look for gets a new
-/// blend. The cache can keep a mesh that this computer blended for another world, such as the world before a network
-/// game loads the server's world. A mesh in the cache that is the blend of the same look and textures stays.
+/// The blend that the temple's mesh gets after a load, or nothing when the mesh stays. Each temple that the save keeps a
+/// look for gets a new blend of that look, not of the look that the temple has now. Thus the mesh and the look of the
+/// last blend are the same as in the game with no load. The cache can keep a mesh that this computer blended for another
+/// world, such as the world before a network game loads the server's world. A mesh in the cache that is the blend of the
+/// same look and textures stays.
+/// @param blendedFor The look of the last blend that the save keeps
 /// @param inCache The blend of the mesh that the cache keeps for the temple, nothing when the cache keeps none
-[[nodiscard]] bool BlendsAfterLoad(std::optional<glm::vec2> blendedFor, std::optional<Blend> inCache, Blend wanted);
+[[nodiscard]] std::optional<Blend> BlendAfterLoad(std::optional<glm::vec2> blendedFor, std::optional<Blend> inCache,
+                                                  uint32_t textureSet);
 
 /// The temples whose blends change in one call get one mesh for each blend, which all the temples of that blend share.
 /// Each temple that changes has a group, which is its blend. The groups have numbers in the order of their first
