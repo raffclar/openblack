@@ -18,6 +18,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <iterator>
+#include <string_view>
 #include <tuple>
 
 #include "Graphics/EmbeddedShaders.h"
@@ -479,6 +481,50 @@ std::string Gui::WindowTakingEvent(const SDL_Event& event) const noexcept
 	const auto taking = std::ranges::find_if(
 	    _debugWindows, [this, &event](const auto& window) { return Shows(*window) && window->WouldTakeEvent(event); });
 	return taking == _debugWindows.end() ? std::string {} : (*taking)->GetName();
+}
+
+std::string Gui::WindowUnder(int x, int y) const noexcept
+{
+	if (_mode == developer_tools::GuiMode::Dormant || _imgui == nullptr)
+	{
+		return {};
+	}
+	// The windows take no mouse when a scenario or a hand demonstration drives the hand
+	ImGui::SetCurrentContext(_imgui);
+	if (MouseKeptOff())
+	{
+		return {};
+	}
+	// Find the window as Dear ImGui finds the window under its mouse: the front window first. The mouse can change the
+	// size of a window from a small margin around it, and that margin counts as part of the window.
+	const auto& context = *_imgui;
+	const ImVec2 point(static_cast<float>(x), static_cast<float>(y));
+	const auto under = [&context, point](const ImGuiWindow* window) {
+		if (!window->WasActive || window->Hidden || (window->Flags & ImGuiWindowFlags_NoMouseInputs) != 0)
+		{
+			return false;
+		}
+		const bool sizable = (window->Flags & (ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize)) == 0;
+		const float margin = sizable ? context.WindowsBorderHoverPadding : context.Style.TouchExtraPadding.x;
+		auto area = window->OuterRectClipped;
+		area.Expand(margin);
+		return area.Contains(point);
+	};
+	const auto front = std::make_reverse_iterator(context.Windows.end());
+	const auto back = std::make_reverse_iterator(context.Windows.begin());
+	const auto found = std::find_if(front, back, under);
+	if (found == back)
+	{
+		return {};
+	}
+	// A window inside another window, such as a menu bar or a list, has the name of the window that holds it
+	const auto* window = (*found)->RootWindow != nullptr ? (*found)->RootWindow : *found;
+	std::string_view name = window->Name;
+	if (const auto hidden = name.find("##"); hidden != std::string_view::npos)
+	{
+		name = hidden == 0 ? name.substr(2) : name.substr(0, hidden);
+	}
+	return std::string(name);
 }
 
 bool Gui::PressButton(std::string_view window, std::span<const ButtonPathStep> path) noexcept

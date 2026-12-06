@@ -93,23 +93,31 @@ std::optional<uint8_t> ButtonParam(const Json& params, std::string& error)
 	return found->second;
 }
 
-/// Why a press of the button would never reach the game: a debug window, such as the editor with its tools, takes it for
-/// itself. Empty when the game gets it, or when the press is meant for the window.
-std::string WindowRefusal(const InputTargetInterface& target, const Json& params, uint8_t button)
+/// Why a press of the button would never reach the game. A debug window, such as the editor with its tools, can take the
+/// press for itself. Also, the hand takes no press while the pointer is over a debug window. The press is at the pixel
+/// given, or where the pointer will be. Empty when the game gets it, or when the press is meant for the window.
+std::string WindowRefusal(const InputTargetInterface& target, const Json& params, uint8_t button,
+                          std::optional<glm::ivec2> at = std::nullopt)
 {
 	if (const auto meant = params.find("to_window"); meant != params.end() && meant->is_boolean() && meant->get<bool>())
 	{
 		return {};
 	}
-	const auto window = target.WindowTakingButton(button);
-	if (window.empty())
+	if (const auto window = target.WindowTakingButton(button); !window.empty())
 	{
-		return {};
+		return "the " + window +
+		       " debug window takes this button's presses for itself, so the game never gets them. Close it "
+		       "(gui.close, window \"" +
+		       window + "\") first; to press in the window itself, ask with to_window true";
 	}
-	return "the " + window +
-	       " debug window takes this button's presses for itself, so the game never gets them. Close it "
-	       "(gui.close, window \"" +
-	       window + "\") first; to press in the window itself, ask with to_window true";
+	if (const auto window = target.WindowUnder(at); !window.empty())
+	{
+		return "the pointer is over the " + window +
+		       " debug window, and the hand takes no press there, so the game never gets it. Move the pointer or the "
+		       "camera so that the place is clear of the window, or close it (gui.close, window \"" +
+		       window + "\"); to press in the window itself, ask with to_window true";
+	}
+	return {};
 }
 
 std::optional<uint32_t> FramesParam(const Json& params, uint32_t fallback, std::string& error)
@@ -420,7 +428,9 @@ std::vector<QueryDescription> InputProvider::Describe() const
 	const auto button = Optional("button", "string", "left (the default), middle or right");
 	const auto toWindow = Optional("to_window", "boolean",
 	                               "True when the press is meant for the debug window that takes it (such as the editor's "
-	                               "tools); else a press that a debug window would take is refused, and says which");
+	                               "tools) or that is under the pointer; else a press that a debug window would take is "
+	                               "refused, and says which. The hand takes no press while the pointer is over a debug "
+	                               "window");
 	const auto timing = Optional("timing", "string",
 	                             "mouse (the default): a real mouse's timing, the move's event this frame and the "
 	                             "pointer read there by the action map the next, steps of a drag or path going on from "
@@ -724,7 +734,7 @@ QueryResult InputProvider::Run(std::string_view query, const QueryContext& conte
 		const auto kind = action == "release" ? InputEvent::Kind::ButtonUp : InputEvent::Kind::ButtonDown;
 		if (kind == InputEvent::Kind::ButtonDown)
 		{
-			if (auto why = WindowRefusal(_target, params, *button); !why.empty())
+			if (auto why = WindowRefusal(_target, params, *button, _pointer); !why.empty())
 			{
 				return failed(std::move(why));
 			}
@@ -863,7 +873,7 @@ QueryResult InputProvider::Run(std::string_view query, const QueryContext& conte
 		{
 			return failed(error.empty() ? "input.drag needs to: {screen} or {world}" : error);
 		}
-		if (auto why = WindowRefusal(_target, params, *button); !why.empty())
+		if (auto why = WindowRefusal(_target, params, *button, *from); !why.empty())
 		{
 			return failed(std::move(why));
 		}
@@ -917,7 +927,7 @@ QueryResult InputProvider::Run(std::string_view query, const QueryContext& conte
 		}
 		if (held)
 		{
-			if (auto why = WindowRefusal(_target, params, *button); !why.empty())
+			if (auto why = WindowRefusal(_target, params, *button, pixels.front()); !why.empty())
 			{
 				return failed(std::move(why));
 			}
