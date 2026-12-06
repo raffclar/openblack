@@ -349,10 +349,14 @@ uint32_t housewife::GossipsAroundStoragePit(LivingAction& action)
 	}
 	const auto villager = EntityOf(action);
 	const auto pit = StoragePitOf(villager);
-	if (!IsFunctional(pit))
+	const auto end = rules::EndOfGossip(pit.has_value(), IsFunctional(pit));
+	if (end.goesHome)
 	{
-		// The game goes on to look at the pit it hasn't got; here she just goes home
 		villager_home::GoHome(action);
+	}
+	if (!end.continues)
+	{
+		// The game reads the store that she does not have. Here she only goes home (vanilla-bugs list).
 		return 1;
 	}
 	if (FoodIn(*pit) > RequiredForMeal(villager))
