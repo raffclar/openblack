@@ -1886,6 +1886,23 @@ set_tests_properties(
              "OPENBLACK_ORACLE_DATA=${CMAKE_CURRENT_SOURCE_DIR}/oracle/data"
 )
 openblack_setup_and_add_test(
+  test_oracle_light_glow oracle/test_oracle_light_glow.cpp
+)
+target_link_libraries(test_oracle_light_glow PRIVATE glw)
+set_tests_properties(
+  test_oracle_light_glow
+  PROPERTIES ENVIRONMENT
+             "OPENBLACK_ORACLE_DATA=${CMAKE_CURRENT_SOURCE_DIR}/oracle/data"
+)
+openblack_setup_and_add_test(
+  test_oracle_model_light oracle/test_oracle_model_light.cpp
+)
+set_tests_properties(
+  test_oracle_model_light
+  PROPERTIES ENVIRONMENT
+             "OPENBLACK_ORACLE_DATA=${CMAKE_CURRENT_SOURCE_DIR}/oracle/data"
+)
+openblack_setup_and_add_test(
   test_hand_cycle_choice hand/test_hand_cycle_choice.cpp
 )
 openblack_setup_and_add_test(

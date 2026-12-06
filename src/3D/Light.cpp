@@ -9,6 +9,8 @@
 
 #include "Light.h"
 
+#include <cmath>
+
 #include <algorithm>
 
 #include <GLWFile.h>
@@ -40,6 +42,13 @@ glm::vec4 ToColour(glm::u8vec3 bytes)
 }
 } // namespace
 
+float openblack::GlowSize(glm::vec3 colour, float emitterSize)
+{
+	// The game adds the squares of blue, green and red in that order, in floats. The order changes the last bit.
+	const float squares = (colour.b * colour.b + colour.g * colour.g) + colour.r * colour.r;
+	return std::sqrt(squares) * emitterSize * 0.05f;
+}
+
 LightEmitter openblack::MakeLightEmitter(const glw::Glow& light)
 {
 	const glm::vec3 colour {light.red, light.green, light.blue};
@@ -54,7 +63,7 @@ LightEmitter openblack::MakeLightEmitter(const glw::Glow& light)
 
 	// The glow grows with the light's brightness and size, and never quite vanishes
 	constexpr float k_MinimumSize = 0.0001f;
-	const float size = glm::length(colour) * light.emitterSize * 0.05f;
+	const float size = GlowSize(colour, light.emitterSize);
 
 	LightEmitter emitter {};
 	const glm::u8vec3 halo {ColourByte(colour.r), ColourByte(colour.g), ColourByte(colour.b)};
