@@ -1613,10 +1613,13 @@ void Game::AnimateHand(std::chrono::microseconds deltaTime, const Camera& camera
 		using HandState = HandAnimation::State;
 		using HandCycle = HandAnimation::Cycle;
 		using hand_navigation_pose::Pose;
-		// Held to a creature the hand is in its own state, which plays its cycle without leaning
-		const auto state = _handOnCreature.has_value() ? HandState::Creature
-		                   : _handCameraState          ? HandState::Camera
-		                                               : HandState::Normal;
+		// In the temple the hand is in its own state first. Held to a creature the hand is in its own state, which plays
+		// its cycle without leaning.
+		const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+		const auto state = inTemple                      ? HandState::Temple
+		                   : _handOnCreature.has_value() ? HandState::Creature
+		                   : _handCameraState            ? HandState::Camera
+		                                                 : HandState::Normal;
 		// Over the rope of the tied leash the fingers open to pinch it, and holding it they pinch it
 		const auto ropeHand = Locator::leashSystem::value().RopeHand(LocalInputPlayer());
 		const auto cycle = hand_cycle::Choose({
@@ -1675,6 +1678,11 @@ void Game::AnimateHand(std::chrono::microseconds deltaTime, const Camera& camera
 		else if (!holdingSeed)
 		{
 			_handAnimation->Update(deltaTime, state, cycle, HandCursor(), leash_snap::PinchShare(ropeHand));
+		}
+		// The hand that is not drawn is out of its state, so its state starts its time again when the hand shows
+		if (!IsHandDrawn())
+		{
+			_handAnimation->Leave();
 		}
 
 		const auto handEntity =
