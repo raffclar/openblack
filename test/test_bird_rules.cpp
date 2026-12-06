@@ -229,6 +229,14 @@ TEST(BirdRules, ADeadBodyWithACountBelowNoneLiesUntilTheCountComesRound)
 	EXPECT_EQ(left, std::numeric_limits<int16_t>::max());
 }
 
+TEST(BirdRules, ADyingBirdFallsAndAnyOtherAnimalWaitsForItsFall)
+{
+	// A bird falls out of the sky through the physics
+	EXPECT_EQ(animals::DyingTurnOf(true), animals::DyingTurn::Fall);
+	// Any other animal starts to wait for its fall in its first turn of the dying state
+	EXPECT_EQ(animals::DyingTurnOf(false), animals::DyingTurn::WaitForTheFall);
+}
+
 TEST(BirdRules, ADeadBodysSmokeRisesHalfItsHeightOutTheWayItFaces)
 {
 	const glm::vec3 lying {10.0f, 2.0f, 20.0f};

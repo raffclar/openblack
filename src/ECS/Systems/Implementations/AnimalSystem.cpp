@@ -2169,29 +2169,21 @@ void AnimalSystem::ProcessDeath(entt::entity entity, Animal& animal)
 {
 	if (animal.state == AnimalState::Dying)
 	{
-		// A dying bird falls out of the sky with the speed it flew at, tumbling, until it comes down
-		if (IsBird(animal.type))
+		switch (animals::DyingTurnOf(IsBird(animal.type)))
 		{
+		case animals::DyingTurn::Fall:
+			// A dying bird falls out of the sky with the speed it flew at, tumbling, until it comes down
 			FallDying(entity, animal);
-			return;
+			break;
+		case animals::DyingTurn::WaitForTheFall:
+			// Its fall plays on to the end. Then it lies dead in the clip of its dead state
+			SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Animals: #{} waits for its fall", static_cast<uint32_t>(entity));
+			WaitForClip(animal, AnimalState::Dead);
+			break;
 		}
-		// Its fall played out once, it lies dead, out of its flock
-		if (animal.turnsInState * k_TurnMilliseconds < PlayTimeOf(animal.animation))
-		{
-			return;
-		}
-		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Animals: #{} lies dead", static_cast<uint32_t>(entity));
-		animal.state = AnimalState::Dead;
-		animal.turnsInState = 0;
-		if (const auto clip = animals::DeadClip(animal.type, animal.landingPose == physics::living::LandingPose::Front))
-		{
-			animal.animation = *clip;
-			animal.clipPlace = 0;
-		}
-		LeaveFlock(entity, animal);
 		return;
 	}
-	// A dead animal is in no flock
+	// In its first turn dead, it leaves its flock
 	LeaveFlock(entity, animal);
 	// A land bird lies dead in its kind's clip
 	if (const auto clip = animals::birds::DeadClip(animal.type); clip.has_value() && animal.animation != *clip)

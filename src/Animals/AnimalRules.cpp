@@ -186,6 +186,11 @@ glm::ivec2 animals::FormationGoal(glm::ivec2 leader, glm::ivec2 follower, Format
 	return {map_coords::ToFixedGUtils(x), map_coords::ToFixedGUtils(z)};
 }
 
+animals::DyingTurn animals::DyingTurnOf(bool bird)
+{
+	return bird ? DyingTurn::Fall : DyingTurn::WaitForTheFall;
+}
+
 bool animals::DeadBodyGoes(int16_t& turnsLeft, bool scriptControlled)
 {
 	if (scriptControlled)
