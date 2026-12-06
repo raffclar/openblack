@@ -30,6 +30,19 @@ using gamesave::VanillaRecord;
 using gamesave::VanillaType;
 using gamesave::VanillaWorld;
 
+/// The player that a player record of the file is, the neutral player for no player record
+PlayerNames PlayerOfRecord(const VanillaWorld& world, uint32_t number)
+{
+	const auto* record = number != 0 ? world.Record(number) : nullptr;
+	const auto player =
+	    record != nullptr && record->Is(VanillaType::Player) ? world.Byte(*record, "number") : std::optional<uint8_t> {};
+	if (!player.has_value() || *player >= static_cast<uint8_t>(PlayerNames::_COUNT))
+	{
+		return PlayerNames::NEUTRAL;
+	}
+	return static_cast<PlayerNames>(*player);
+}
+
 /// The place of the list of forests among the lists of the game object
 constexpr size_t k_ForestListIndex = 4;
 
@@ -475,6 +488,7 @@ ImportedAnimals ReadAnimals(const VanillaWorld& world)
 			                     .flockDistance = *distance,
 			                     .shepherd = world.Ref(record, "shepherd").value_or(0),
 			                     .heart = world.Ref(record, "heart").value_or(0),
+			                     .player = PlayerOfRecord(world, world.Ref(record, "owner").value_or(0)),
 			                     .town = town(record.number)};
 			std::memcpy(&flock.savedPlace, saved.data(), sizeof(flock.savedPlace));
 			const auto members = world.Refs(record, "members");

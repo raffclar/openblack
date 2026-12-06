@@ -476,7 +476,10 @@ entt::entity AnimalSystem::TempleFlock(entt::entity templeEntity)
 		const auto& transform = registry.Get<const Transform>(templeEntity);
 		const glm::vec2 home {transform.position.x, transform.position.z};
 		templeBirds->flock = CreateFlock(home, animals::birds::k_TempleFlockReach, animals::birds::k_TempleFlockDistance);
-		registry.Get<Flock>(templeBirds->flock).temple = templeEntity;
+		// The flock belongs to the player of the temple
+		auto& birds = registry.Get<Flock>(templeBirds->flock);
+		birds.temple = templeEntity;
+		birds.player = registry.Get<const Temple>(templeEntity).owner;
 	}
 	return templeBirds->flock;
 }

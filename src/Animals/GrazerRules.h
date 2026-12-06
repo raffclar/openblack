@@ -165,6 +165,21 @@ enum class Need : uint8_t
 [[nodiscard]] float GrownScale(float scale, uint32_t age, std::span<const float> ageToScale,
                                const std::function<float(float)>& random);
 
+/// The other herd that an animal finds, and the herd of the animal, when the animal looks for a herd to merge with
+struct MergeCandidate
+{
+	/// The two herds belong to the same player
+	bool samePlayer {true};
+	/// A villager herds the other herd
+	bool otherHerded {false};
+	/// A script controls the two herds
+	bool bothScripted {false};
+	/// The members of the two herds together
+	uint32_t together {0};
+};
+/// Whether the two herds can merge. The two herds must belong to the same player, and a villager must not herd the
+/// other herd. A script must not control the two herds, and the members must not be more than the largest herd.
+[[nodiscard]] bool MayMerge(const MergeCandidate& candidate, uint32_t maxFlockSize);
 /// Two herds merging: whether the one looking keeps them all (it is as big or bigger and the other isn't a script's)
 [[nodiscard]] bool MergeKeepsLooker(uint32_t looker, uint32_t other, bool otherScripted);
 /// The most the keeper has had once the other's members join it: the other's most is added once for each member that
