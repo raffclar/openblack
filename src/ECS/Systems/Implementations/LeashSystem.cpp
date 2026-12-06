@@ -82,6 +82,7 @@
 #include "ECS/Components/PuzzleGame.h"
 #include "ECS/Components/ReportedHand.h"
 #include "ECS/Components/ScriptControl.h"
+#include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/Sprite.h"
 #include "ECS/Components/TeleportStone.h"
@@ -143,11 +144,13 @@ namespace
 {
 /// Whether the leash may act on a thing. A tap sends the creature to a target, and a double tap ties the leash to it.
 /// Over a target, the hand shows the tooltip that attaches the leash. These things are not targets:
-/// - the leash posts, the temple and the marker of the leash;
-/// - the miracle icons at a worship site and the stone hands of a village centre. A tap on an icon is the tap of the icon.
+/// - the leash posts and the marker of the leash;
+/// - the miracle icons at a worship site and the stone hands of a village centre. A tap on an icon is the tap of the icon;
+/// - the scrolls and signs of a script. A tap on a scroll is the tap of the scroll.
+/// The temple and its entrance are targets: a tap on them sends the creature to the temple.
 [[nodiscard]] bool IsLeashTarget(const Registry& registry, entt::entity object)
 {
-	return !registry.AnyOf<LeashPost, Temple, LeashMarker, WorshipIcon, TownCentreIcon>(object);
+	return !registry.AnyOf<LeashPost, LeashMarker, WorshipIcon, TownCentreIcon, ScriptHighlight>(object);
 }
 
 /// The creature of the player of this computer gets a leash, loses it, or its leash changes: the hand forgets the path
@@ -2512,7 +2515,7 @@ orders::Tap LeashSystem::ActOnTap(PlayerNames player, entt::entity creature, con
 	    .creature = entt::to_integral(creature),
 	    .carriedByTeleport = CarriedByTeleport(creature),
 	};
-	// The temple's taps are its own: on its entrance they take the player inside
+	// When the leash takes the tap, the tap does not do the usual tap of the thing
 	const orders::Tapped tapped {
 	    .object = object.has_value() ? std::optional(entt::to_integral(*object)) : std::nullopt,
 	    .leashTarget = !object.has_value() || IsLeashTarget(registry, *object),

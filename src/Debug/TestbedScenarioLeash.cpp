@@ -1101,4 +1101,24 @@ void testbed_scenarios::AddLeash(std::vector<Scenario>& all)
 	                .afterTurns = 90,
 	                .atLeast = 1.0}},
 	});
+	// A scroll of a script is not a target of the leash: a tap with the leash held loose is the tap of the scroll
+	all.push_back({
+	    .id = "leash.tap_scroll",
+	    .name = "A tap with the leash on the scroll of a script taps the scroll",
+	    .facet = Facet::Leash,
+	    .description = "The player puts the learning leash on their tiger and holds it loose in the hand. A gold scroll "
+	                   "of a challenge stands between the camera and the tiger. The pointer moves onto the scroll, and "
+	                   "the Action button taps it for 0.1 seconds.",
+	    .expected = "With the pointer on the scroll, the hand does not show the tooltip that attaches the leash. The tap is "
+	                "the tap of the scroll. The tiger does not nod, no marker of the order shows, and the tiger does not "
+	                "walk to the scroll.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 14.0f, 14.0f}, .look = {0.0f, 3.0f, 40.0f}},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 70.0f})},
+	    .highlights = {{.kind = 3, .offset = {0.0f, 36.0f}}},
+	    .commands = {Leash(0, LeashType::Rope, 1.0f),
+	                 {.kind = Kind::PointerOnObject, .delaySeconds = 4.0f, .object = 0, .amount = 1.5f},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 2.0f, .value = 3},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.1f, .value = 3}},
+	});
 }
