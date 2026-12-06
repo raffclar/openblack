@@ -1195,7 +1195,7 @@ struct FishingTrip
 	float arriveWithin {0.0f};
 };
 /// Fishing when it has no food in its hand, then going to where it can throw into a storage pit, turning to it and
-/// throwing the food in; the action counts as done as it turns
+/// throwing the food in; the action counts as done on its own step, one turn after the turn to the store
 [[nodiscard]] std::vector<Step> GiveFishToStore(const std::optional<FishingTrip>& trip, uint32_t store, float height);
 /// Fishing when it has no food in its hand, then walking to a place until within its height of it and letting go of the
 /// food there with the animation that puts a thing down
