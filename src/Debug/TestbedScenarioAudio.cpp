@@ -1268,7 +1268,6 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	                 {.kind = Kind::LoadGame, .delaySeconds = 4.0f, .value = 0}},
 	});
 
-	// A saved game loads with no fade of the scripts: the load ends the fade first, and the save does not keep it
 	// The bottom of the box of a script's text cuts the line that runs past it
 	all.push_back({
 	    .id = "interface.script_text_cut",
@@ -1288,6 +1287,7 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	                  .amount = 0.075f}},
 	});
 
+	// A saved game loads with no fade of the scripts: the load ends the fade first, and the save does not keep it
 	all.push_back({
 	    .id = "interface.fade_after_load",
 	    .name = "A loaded game shows no fade of the scripts",

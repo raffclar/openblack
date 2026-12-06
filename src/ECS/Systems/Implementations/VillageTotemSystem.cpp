@@ -223,6 +223,8 @@ void VillageTotemSystem::SetTotemShare(entt::entity totem, float share)
 {
 	auto& totemComponent = _world->Entities().Get<VillageTotem>(totem);
 	village_totem::SetShare(totemComponent.ease, share);
+	// The bell that rang for the last share stops its repeats, and the totem sounds as it moves again
+	_world->EndBell(totem);
 	_world->SetMovingSound(totem, true);
 }
 
@@ -418,7 +420,7 @@ void VillageTotemSystem::ProcessTurn(uint32_t realMs)
 	for (const auto totem : arrived)
 	{
 		_world->SetMovingSound(totem, false);
-		_world->RingBell(registry.Get<const Transform>(totem).position);
+		_world->RingBell(totem, registry.Get<const Transform>(totem).position);
 	}
 	for (const auto totem : gone)
 	{
