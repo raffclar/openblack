@@ -634,8 +634,10 @@ void PopulateContainer() // 109 POPULATE_CONTAINER
 	glm::vec3 centre(0.0f);
 	if (const auto* flock = registry.TryGet<const ecs::components::Flock>(container))
 	{
+		// The height is the height of the land at the map position of the flock, plus its altitude
 		const auto place = map_coords::ToMetres(flock->place);
-		centre = {place.x, Locator::terrainSystem::value().GetHeightAt(place), place.y};
+		const float ground = map_coords::GroundAt(Locator::terrainSystem::value(), flock->place);
+		centre = {place.x, ground + flock->place.altitude, place.y};
 	}
 	else if (const auto* transform = registry.TryGet<const Transform>(container))
 	{
