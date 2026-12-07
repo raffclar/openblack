@@ -46,6 +46,20 @@ bool NeedsBlend(std::optional<glm::vec2> blendedFor, glm::vec2 look, bool meshLo
 	return movedFar(look.x, blendedFor->x) || movedFar(look.y, blendedFor->y);
 }
 
+std::optional<glm::vec2> TurnBlend(std::optional<glm::vec2> blendedFor, glm::vec2 before, glm::vec2 after, bool meshLoaded)
+{
+	if (NeedsBlend(blendedFor.value_or(before), after, meshLoaded))
+	{
+		return after;
+	}
+	// When the gate stays closed, the mesh of a new temple shows its look before the turn
+	if (!blendedFor.has_value())
+	{
+		return before;
+	}
+	return std::nullopt;
+}
+
 std::optional<Blend> BlendAfterLoad(std::optional<glm::vec2> blendedFor, std::optional<Blend> inCache, uint32_t textureSet)
 {
 	if (!blendedFor.has_value())

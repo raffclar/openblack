@@ -54,6 +54,20 @@ constexpr float k_BlendChange = 0.03f;
 /// was blended for, but the blended mesh itself is made again.
 [[nodiscard]] bool NeedsBlend(std::optional<glm::vec2> blendedFor, glm::vec2 look, bool meshLoaded);
 
+/// The look of a temple that the game makes: no size and a neutral alignment. The game blends the mesh for this look
+/// when it makes the temple. The game also makes each temple again when it loads a saved file of its own, because that
+/// file keeps no look.
+constexpr glm::vec2 k_NewLook {0.0f, 0.5f};
+
+/// The look that the temple's mesh gets a blend for in one turn, or nothing when the mesh stays. A temple with no blend
+/// first gets the blend of its look before the turn, as the game blends a new temple when it makes it. Then the gate of
+/// NeedsBlend compares the look after the turn with that blend.
+/// @param blendedFor The look of the last blend, nothing when the temple has no blend
+/// @param before The look of the temple before the step of the turn
+/// @param after The look of the temple after the step of the turn
+[[nodiscard]] std::optional<glm::vec2> TurnBlend(std::optional<glm::vec2> blendedFor, glm::vec2 before, glm::vec2 after,
+                                                 bool meshLoaded);
+
 /// What a blend of a temple's mesh comes from: the temple's look (its size, then its alignment) and the set of
 /// textures of its player
 struct Blend

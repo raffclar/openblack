@@ -514,6 +514,9 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_temple_exterior_morph temple/test_temple_exterior_morph.cpp
 )
+openblack_setup_and_add_test(
+  test_temple_look_world_save temple/test_temple_look_world_save.cpp
+)
 openblack_setup_and_add_test(test_temple_light temple/test_temple_light.cpp)
 openblack_setup_and_add_test(test_temple_fog temple/test_temple_fog.cpp)
 openblack_setup_and_add_test(test_temple_scroll temple/test_temple_scroll.cpp)

@@ -25,6 +25,7 @@
 
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
+#include "3D/TempleExteriorMorph.h"
 #include "Common/GameRandom.h"
 #include "ECS/Archetypes/AbodeArchetype.h"
 #include "ECS/Archetypes/PotArchetype.h"
@@ -68,6 +69,7 @@
 #include "ECS/Components/StoragePit.h"
 #include "ECS/Components/TeleportStone.h"
 #include "ECS/Components/Temple.h"
+#include "ECS/Components/TempleExterior.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/TownArtefact.h"
 #include "ECS/Components/TownDesire.h"
@@ -96,6 +98,7 @@
 #include "ECS/Systems/SpellIconSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TempleDestructionSystemInterface.h"
+#include "ECS/Systems/TempleExteriorSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
@@ -978,8 +981,23 @@ void RaiseFileTemples(ecs::Registry& registry, const gamesave::VanillaWorld& wor
 		{
 			ecs::construction::SetBuilt(temple, file.built);
 		}
+		// The file keeps no look of the temple. The game makes the temple again, so it is small and neutral after the load
+		// and grows back from there.
+		if (auto* exterior = registry.TryGet<TempleExterior>(temple))
+		{
+			exterior->size = TempleExteriorMorph::k_NewLook.x;
+			exterior->sizeTarget = TempleExteriorMorph::k_NewLook.x;
+			exterior->alignment = TempleExteriorMorph::k_NewLook.y;
+			exterior->alignmentTarget = TempleExteriorMorph::k_NewLook.y;
+			exterior->morphed = TempleExteriorMorph::k_NewLook;
+		}
 		made.emplace(file.citadel, temple);
 		made.emplace(file.heart, temple);
+	}
+	// The game blends the mesh of each temple of the file for the new look at once
+	if (Locator::templeExteriorSystem::has_value())
+	{
+		Locator::templeExteriorSystem::value().FindAfterLoad();
 	}
 }
 
