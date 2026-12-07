@@ -2831,6 +2831,35 @@ TEST_F(Reactions, AVillagerNearADiscipleFollowsItToItsWorkOneTime)
 	Locator::reactionSystem::reset();
 }
 
+// A villager keeps its trade town and its trade resource when its work changes, stops or goes back after the hand.
+// Thus a script that makes it a trader again sends it to the same town.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(Reactions, AVillagerKeepsItsTradeWhenItsDiscipleWorkChangesOrStops)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto villager = _villagers[0];
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::Trader);
+	registry.Assign<DiscipleTrade>(villager, DiscipleTrade {.town = _town, .resource = ResourceType::Wood});
+	const auto keptTrade = [this, &registry, villager]() {
+		const auto* trade = registry.TryGet<const DiscipleTrade>(villager);
+		ASSERT_NE(trade, nullptr);
+		EXPECT_EQ(trade->town, _town);
+		EXPECT_EQ(trade->resource, ResourceType::Wood);
+	};
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::Farmer);
+	keptTrade();
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::None);
+	EXPECT_FALSE(registry.AllOf<Disciple>(villager));
+	keptTrade();
+	// The hand picks it up and lets it go near nothing: it goes back to its work and keeps its trade
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::Trader);
+	ecs::villager_disciple::PickedUp(villager);
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::Forester);
+	ecs::villager_disciple::NotPutDown(villager);
+	EXPECT_EQ(ecs::villager_disciple::TypeOf(villager), VillagerDisciple::Trader);
+	keptTrade();
+}
+
 // A creature a script has told to take no notice may take up no kind of reaction, until a script tells it to again
 TEST_F(Reactions, ACreatureToldToTakeNoNoticeIsAvailableForNoReaction)
 {

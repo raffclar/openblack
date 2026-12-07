@@ -1028,14 +1028,13 @@ void Run(const Command& command, uint32_t turn, const TurnCommandSourceInterface
 				    openblack::Locator::magicSystem::value().DoCastUnlock(command.player, action.seed);
 			    }
 		    }
-		    else if constexpr (std::is_same_v<Kind, GripDust>)
+		    else if constexpr (std::is_same_v<Kind, HandSpotVisual>)
 		    {
-			    // The puff of dust is the spot visual of a grip of the land. Each computer and the game server make it at the
-			    // same turn, so its random numbers come from the shared seed.
+			    // The hand makes the puff of a grip of the land or of a cast that failed. Each computer and the game server
+			    // make it at the same turn, so its random numbers come from the shared seed.
 			    if (openblack::Locator::effectRequestSystem::has_value())
 			    {
-				    openblack::Locator::effectRequestSystem::value().Show(
-				        {.type = openblack::SpotVisualType::GripLandscape, .position = action.point});
+				    openblack::Locator::effectRequestSystem::value().Show({.type = action.type, .position = action.point});
 			    }
 		    }
 		    else if constexpr (std::is_same_v<Kind, ChatSpeech> || std::is_same_v<Kind, ChatTaunt>)

@@ -859,17 +859,18 @@ void AddCropFliesAsATree(std::vector<Scenario>& all)
 
 void AddLandedAnimalAndAThrow(std::vector<Scenario>& all)
 {
-	// The thrown tiger comes to rest and lies in its landing at turn 27. The rock leaves the hand one turn before, so the
-	// reaction to the rock reaches the tiger while it lies in its landing. After that turn the tiger waits for its
-	// landing clip, and it can take up a reaction again.
+	// The thrown tiger comes to rest and lies in its landing at turn 27. The rock leaves the hand before the next turn,
+	// as a throw of the player's hand does. The reaction to the rock spreads at the throw, and thus reaches the tiger
+	// while it lies in its landing. At its next turn the tiger waits for its landing clip, and it can take up a reaction
+	// again.
 	const glm::vec2 tigerFrom = k_Field + glm::vec2 {-8.0f, 0.0f};
 	const glm::vec2 rockFrom = k_Field + glm::vec2 {-16.0f, 3.0f};
 	all.push_back({
 	    .id = "physics.landed_animal_and_a_throw",
 	    .name = "A landed tiger and a second throw",
 	    .facet = Facet::Physics,
-	    .description = "A tiger is thrown a short distance onto the field. As it comes to rest, a rock flies past it from "
-	                   "the west, 3 m to the north. A second tiger stands 4 m to the north of the path of the rock.",
+	    .description = "A tiger is thrown a short distance onto the field. Right after it comes to rest, a rock flies past "
+	                   "it from the west, 3 m to the north. A second tiger stands 4 m to the north of the path of the rock.",
 	    .expected = "The thrown tiger takes no notice of the rock while it flies and while it lies in its landing. After "
 	                "that, it can run from the rock while its landing clip plays, as in the game. The tiger that stands "
 	                "runs from the rock.",
@@ -878,9 +879,13 @@ void AddLandedAnimalAndAThrow(std::vector<Scenario>& all)
 	    .objects = {{.type = AnimalInfo::Tiger, .offset = tigerFrom, .living = true},
 	                {.type = MobileStaticInfo::RockChalk, .offset = rockFrom},
 	                {.type = AnimalInfo::Tiger, .offset = k_Field + glm::vec2 {-2.0f, 7.0f}, .living = true}},
-	    .throws =
-	        {{.object = 0, .from = tigerFrom, .height = 3.0f, .velocity = {3.0f, 2.0f, 0.0f}, .delaySeconds = 1.0f},
-	         {.object = 1, .from = rockFrom, .height = 2.0f, .velocity = {k_ThrowAlong, 3.0f, 0.0f}, .delaySeconds = 2.6f}},
+	    .throws = {{.object = 0, .from = tigerFrom, .height = 3.0f, .velocity = {3.0f, 2.0f, 0.0f}, .delaySeconds = 1.0f},
+	               {.object = 1,
+	                .from = rockFrom,
+	                .height = 2.0f,
+	                .velocity = {k_ThrowAlong, 3.0f, 0.0f},
+	                .delaySeconds = 2.0f,
+	                .afterLandingOf = 0}},
 	    .checks = {{.label = "the thrown tiger comes to rest and lies in its landing",
 	                .quantity = checks::Quantity::AnimalTopState,
 	                .index = 0,
@@ -892,7 +897,7 @@ void AddLandedAnimalAndAThrow(std::vector<Scenario>& all)
 	                .quantity = checks::Quantity::AnimalTopState,
 	                .index = 0,
 	                .afterTurns = 11,
-	                .byTurn = 27,
+	                .byTurn = 28,
 	                .throughout = true,
 	                .atLeast = 10.0},
 	               {.label = "the tiger that stands runs from the rock",
