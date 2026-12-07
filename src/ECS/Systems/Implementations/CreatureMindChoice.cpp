@@ -699,8 +699,9 @@ CreatureMindSystem::ChooseActivity(entt::entity creature, const CreatureMindStat
 	}
 	const auto& rules = tables->rules.at(static_cast<size_t>(desire));
 	// Only a belief about a whole thing can give an activity. The store keeps these beliefs together, the newest first.
-	std::vector<ChosenActivity> found;
-	std::vector<float> worth;
+	// The choice is the same as MostUseful gives: the first activity with the highest usefulness above zero.
+	std::optional<ChosenActivity> best;
+	float most = 0.0f;
 	const bool lookedAt = LookedAtByItsPlayer(creature);
 	mind.beliefs.ForEachWholeThingNewestFirst([&](const creature_object_beliefs::Belief& belief) {
 		const auto kind = creature_activity::WholeOf(belief.kind);
@@ -715,11 +716,13 @@ CreatureMindSystem::ChooseActivity(entt::entity creature, const CreatureMindStat
 		}
 		const auto usefulness = ActivityUsefulness(creature, mind, desire, belief.thing) *
 		                        mind_detail::Nearness(registry, creature, belief.thing, belief.place, rules.distanceWeight);
-		found.push_back({.whole = belief.thing, .kind = *kind, .usefulness = usefulness});
-		worth.push_back(usefulness);
+		if (usefulness > most)
+		{
+			best = ChosenActivity {.whole = belief.thing, .kind = *kind, .usefulness = usefulness};
+			most = usefulness;
+		}
 	});
-	const auto best = creature_activity::MostUseful(worth);
-	return best.has_value() ? std::optional(found.at(*best)) : std::nullopt;
+	return best;
 }
 
 std::vector<creature_planner::ObjectCandidate> CreatureMindSystem::PartsToActOn(entt::entity creature,

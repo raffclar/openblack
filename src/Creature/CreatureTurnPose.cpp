@@ -15,6 +15,7 @@
 
 #include <glm/matrix.hpp>
 
+#include "3D/SkeletalAnimation.h"
 #include "Common/X87.h"
 
 namespace openblack::creature_turn_pose
@@ -86,20 +87,24 @@ std::vector<glm::mat4> ToWorld(std::span<const glm::mat4> bones, const glm::mat4
 void ToWorld(std::span<const glm::mat4> bones, const glm::mat4& placement, std::vector<glm::mat4>& world)
 {
 	world.resize(bones.size());
-	std::ranges::transform(bones, world.begin(), [&placement](const glm::mat4& bone) { return placement * bone; });
+	std::ranges::transform(bones, world.begin(), [&placement](const glm::mat4& bone) {
+		return skeletal_animation::MultiplyColumns(placement, bone);
+	});
 }
 
 void FollowPlacement(std::span<glm::mat4> world, const glm::mat4& from, const glm::mat4& to)
 {
 	const auto change = to * glm::inverse(from);
-	std::ranges::transform(world, world.begin(), [&change](const glm::mat4& bone) { return change * bone; });
+	std::ranges::transform(world, world.begin(),
+	                       [&change](const glm::mat4& bone) { return skeletal_animation::MultiplyColumns(change, bone); });
 }
 
 void ToMesh(std::span<const glm::mat4> world, const glm::mat4& placement, std::span<glm::mat4> bones)
 {
 	assert(world.size() == bones.size());
 	const auto inverse = glm::inverse(placement);
-	std::ranges::transform(world, bones.begin(), [&inverse](const glm::mat4& bone) { return inverse * bone; });
+	std::ranges::transform(world, bones.begin(),
+	                       [&inverse](const glm::mat4& bone) { return skeletal_animation::MultiplyColumns(inverse, bone); });
 }
 
 } // namespace openblack::creature_turn_pose
