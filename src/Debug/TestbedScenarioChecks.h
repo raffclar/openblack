@@ -145,6 +145,10 @@ enum class Quantity : uint8_t
 	/// 1 when the mind of the scenario's creature at the index stands still, as for the asker of a joint action or of a
 	/// fight, else 0. A mind that stands still chooses no plan of its own.
 	CreatureMindStill,
+	/// 1 when the mind of the scenario's creature at the index stood still for a fight or a joint action and, at each frame
+	/// of that time, neither its plan nor its steps used its partner. Else 0. A creature that stops for a partner that the
+	/// game removes gives up its plan, which is not the case that this quantity proves.
+	CreatureStoodStillOutsidePartnerPlan,
 	/// How many artefacts are within the radius of the point
 	ArtefactsNear,
 	/// The number of the state that the scenario's animal at the index is in, as the game counts its main states: 6 when

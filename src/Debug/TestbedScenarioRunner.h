@@ -21,6 +21,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -185,6 +186,8 @@ private:
 	void UpdateThrows();
 	/// Asks again for the turns that did not start while their creatures walked to a stop
 	void UpdateTurnsAsked();
+	/// Notes, at each frame, what the plan of a creature that stands still for a fight is about
+	void UpdateStillMinds();
 	/// Asks the renderer to make the graphics device again once the dome of the sky is part way through a follow
 	void UpdateDeviceRestore();
 	void UpdateChecks(float seconds);
@@ -404,6 +407,13 @@ private:
 	std::vector<std::optional<float>> _throwsDue;
 	/// The turns to face a point that wait until their creatures stand
 	std::vector<std::pair<entt::entity, glm::vec2>> _turnsAsked;
+	/// What the frames showed of a creature whose mind stood still for a fight, by its place in the scenario's creatures
+	struct StillMind
+	{
+		bool stoodStill {false};
+		bool planUsedPartner {false};
+	};
+	std::unordered_map<size_t, StillMind> _stillMinds;
 	/// The restore of the graphics device that waits until the dome of the sky is part way through a follow
 	std::optional<graphics::device_restore::Request> _deviceRestoreAsked;
 	/// For each object, when it next walks, whether it next walks out or back, and whether it has been dropped yet; and
