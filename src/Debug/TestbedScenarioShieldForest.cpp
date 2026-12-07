@@ -33,6 +33,8 @@ constexpr glm::vec2 k_ShieldSpot {0.0f, 40.0f};
 /// On the second land, from the middle of the land: a hut east of the player's first town, and open land south east
 constexpr glm::vec2 k_LandTwoHut {1045.0f, 675.0f};
 constexpr glm::vec2 k_LandTwoDome {1100.0f, 640.0f};
+/// A slope of the second land west of the hut that rises about one metre in six
+constexpr glm::vec2 k_LandTwoSlope {885.0f, 670.0f};
 /// The first town of the player on the second land. The hut is east of it.
 constexpr uint32_t k_LandTwoFirstTown = 0;
 /// The patches of sand and snow, from the middle of the map
@@ -746,6 +748,33 @@ void AddLandTwoShields(std::vector<Scenario>& all)
 	    .hand = HandHold {.offset = k_LandTwoHut + glm::vec2(0.0f, -10.0f), .height = 8.0f},
 	});
 }
+
+void AddShieldOnSlope(std::vector<Scenario>& all)
+{
+	all.push_back({
+	    .id = "miracles.l2_physical_shield_on_slope",
+	    .name = "A physical shield on a slope of the second land",
+	    .facet = Facet::Miracles,
+	    .description = "The second land of the story. A physical shield rises on a slope west of the first town's hut.",
+	    .expected = "The dome takes the shape of the land under it while it grows, spins and bobs. Its edge stays at the "
+	                "same depth in the land all around: up the slope and down the slope. Its solid shape follows the land "
+	                "in the same way.",
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview,
+	                .include = {k_LandTwoSlope + glm::vec2(-45.0f, -45.0f), k_LandTwoSlope + glm::vec2(45.0f, 45.0f)}},
+	    .miracles = {{.type = MagicType::PhysicalShield, .point = k_LandTwoSlope, .delaySeconds = 1.0f}},
+	    .checks =
+	        {{.label = "the dome stands", .quantity = checks::Quantity::PhysicalShields, .afterTurns = 60, .atLeast = 1.0},
+	         {.label = "the land under the edge of the dome slopes",
+	          .quantity = checks::Quantity::DomeBaseLandSpread,
+	          .afterTurns = 60,
+	          .atLeast = 3.0},
+	         {.label = "the edge of the solid shape stays at one depth in the land",
+	          .quantity = checks::Quantity::DomeBaseSpread,
+	          .afterTurns = 60,
+	          .atMost = 0.05}},
+	});
+}
 } // namespace
 
 void testbed_scenarios::AddShieldForestScenarios(std::vector<Scenario>& all)
@@ -753,4 +782,5 @@ void testbed_scenarios::AddShieldForestScenarios(std::vector<Scenario>& all)
 	AddShields(all);
 	AddForests(all);
 	AddLandTwoShields(all);
+	AddShieldOnSlope(all);
 }

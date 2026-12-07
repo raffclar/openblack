@@ -75,6 +75,8 @@
 #include "ShaderIncluder.h"
 #define SHADER_NAME vs_object_hm_static_instanced
 #include "ShaderIncluder.h"
+#define SHADER_NAME vs_object_hm_single_bone
+#include "ShaderIncluder.h"
 #define SHADER_NAME fs_object
 #include "ShaderIncluder.h"
 #define SHADER_NAME vs_object_environment
@@ -235,7 +237,7 @@ struct ShaderDefinition
 	const std::string_view fragmentShaderName;
 };
 
-const std::array<bgfx::EmbeddedShader, 85> k_EmbeddedShaders = {{
+const std::array<bgfx::EmbeddedShader, 86> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(vs_line),
     BGFX_EMBEDDED_SHADER(vs_line_instanced), //
     BGFX_EMBEDDED_SHADER(fs_line),           //
@@ -250,6 +252,7 @@ const std::array<bgfx::EmbeddedShader, 85> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(vs_object_morph),
     BGFX_EMBEDDED_SHADER(vs_object_hm_instanced),
     BGFX_EMBEDDED_SHADER(vs_object_hm_static_instanced), //
+    BGFX_EMBEDDED_SHADER(vs_object_hm_single_bone),
     BGFX_EMBEDDED_SHADER(fs_object),
     BGFX_EMBEDDED_SHADER(vs_object_environment),
     BGFX_EMBEDDED_SHADER(fs_object_environment),
@@ -340,6 +343,7 @@ constexpr std::array k_Shaders {
                       "fs_object_environment"},
     ShaderDefinition {"ObjectHeightMapInstanced", "vs_object_hm_instanced", "fs_object"},
     ShaderDefinition {"ObjectHeightMapStaticInstanced", "vs_object_hm_static_instanced", "fs_object"},
+    ShaderDefinition {"ObjectHeightMapSingleBone", "vs_object_hm_single_bone", "fs_object"},
     ShaderDefinition {"ObjectStaticInstanced", "vs_object_static_instanced", "fs_object"},
     ShaderDefinition {"ObjectEnvironmentStaticInstanced", "vs_object_environment_static_instanced", "fs_object_environment"},
     ShaderDefinition {"ObjectLightmapInstanced", "vs_object_lightmap_instanced", "fs_object_lightmap"},
@@ -458,6 +462,7 @@ constexpr std::array k_LinkLater {
     std::string_view {"ObjectMorphEnvironmentInstanced"},
     std::string_view {"ObjectMorphEnvironmentPosedInstanced"},
     std::string_view {"ObjectHeightMapInstanced"},
+    std::string_view {"ObjectHeightMapSingleBone"},
     std::string_view {"ObjectLightmapInstanced"},
     std::string_view {"Reflection"},
     std::string_view {"ObjectReflectiveLightmapInstanced"},

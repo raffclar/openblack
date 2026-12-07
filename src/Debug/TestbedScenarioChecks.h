@@ -151,6 +151,13 @@ enum class Quantity : uint8_t
 	CreatureStoodStillOutsidePartnerPlan,
 	/// How many artefacts are within the radius of the point
 	ArtefactsNear,
+	/// The spread in metres of the heights over the land of the lowest points of the first physical dome's body: the most
+	/// less the least. These points come from the lowest vertices of the dome's model. A body that follows the land
+	/// gives no spread. None when no dome has a body.
+	DomeBaseSpread,
+	/// The spread in metres of the heights of the land under the same points: the most less the least. On flat land
+	/// there is no spread. None when no dome has a body.
+	DomeBaseLandSpread,
 	/// The number of the state that the scenario's animal at the index is in, as the game counts its main states: 6 when
 	/// it runs from a thing, 10 in a flight, 11 in its landing. None when the object is not an animal.
 	AnimalTopState,
