@@ -2440,6 +2440,7 @@ set_tests_properties(
 openblack_setup_and_add_test(test_workshop_rules test_workshop_rules.cpp)
 openblack_setup_and_add_test(test_scaffold_offer_rules test_scaffold_offer_rules.cpp)
 openblack_setup_and_add_test(test_scaffold_ghost_rules test_scaffold_ghost_rules.cpp)
+openblack_setup_and_add_test(test_land_follow_rules test_land_follow_rules.cpp)
 openblack_setup_and_add_test(
   test_oracle_workshop_yard oracle/test_oracle_workshop_yard.cpp
 )
