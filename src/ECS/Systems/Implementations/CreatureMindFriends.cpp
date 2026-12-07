@@ -359,17 +359,17 @@ void CreatureMindSystem::ForgetRemovedPartner(entt::entity creature, bool stoppe
 	}
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} forgets its partner {} that the game removed{}",
 	                    entt::to_integral(creature), entt::to_integral(link->partner),
-	                    !stopped && registry.AllOf<CreatureDemobilised>(creature) ? "; its mind stays still" : "");
+	                    !stopped && registry.AllOf<CreatureDemobilised>(creature) ? "; its mind goes free" : "");
 	// A stop with the partner frees the mind of the creature. The removed partner does not stop again.
 	if (stopped)
 	{
 		EndJointAction(creature);
 	}
-	// Else the mind only forgets the partner. Only a stop with a partner frees a mind that stands still, so the creature
-	// chooses no plan of its own until a new joint action ends (vanilla-bugs 2920).
+	// Else the mind forgets the partner. Only a stop with a partner frees a mind that stands still, and no partner is
+	// left. The mind frees itself, so the creature chooses its own plans again (deviation 320, vanilla-bugs 2920).
 	else
 	{
-		registry.Remove<CreaturePartner>(creature);
+		registry.Remove<CreaturePartner, CreatureDemobilised>(creature);
 	}
 }
 

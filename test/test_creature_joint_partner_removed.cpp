@@ -118,15 +118,16 @@ protected:
 
 } // namespace
 
-// Before the order, the plan of the partner does not use the asker. The mind only forgets the asker, and a mind that
-// stands still stays still (vanilla-bugs 2920, kept).
+// Before the order, the plan of the partner does not use the asker. The partner does not stop. The mind forgets the
+// asker and goes free, because no partner is left to free it (deviation 320, vanilla-bugs 2920).
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
-TEST_F(CreatureJointPartnerRemoved, BeforeTheOrderTheMindForgetsTheAskerAndStaysStill)
+TEST_F(CreatureJointPartnerRemoved, BeforeTheOrderTheMindForgetsTheAskerAndGoesFree)
 {
 	RemoveTheAskerAndThink();
 	const auto& registry = Locator::entitiesRegistry::value();
 	EXPECT_FALSE(registry.AllOf<CreaturePartner>(_partner));
-	EXPECT_TRUE(registry.AllOf<CreatureDemobilised>(_partner));
+	EXPECT_FALSE(registry.AllOf<CreatureDemobilised>(_partner));
+	EXPECT_FALSE(Mind().idle.gaveUp);
 }
 
 // After the order, the plan of the partner uses the asker. The partner stops, and the stop with its partner frees its

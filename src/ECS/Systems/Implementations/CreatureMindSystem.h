@@ -251,7 +251,7 @@ private:
 	void KeepJointAction(entt::entity creature);
 	/// When the game removed the partner of the creature's joint action, the mind of the creature forgets the partner.
 	/// When the creature stopped what it does on this turn, the stop is a stop with the partner, so the mind of the
-	/// creature goes free. Else a mind that stands still stays still.
+	/// creature goes free. Else the mind of the creature also goes free, because no partner is left to free it.
 	void ForgetRemovedPartner(entt::entity creature, bool stopped);
 	/// As a creature sees another creature again, the attention that the other creature gives it goes up when the other
 	/// creature does something with it in mind

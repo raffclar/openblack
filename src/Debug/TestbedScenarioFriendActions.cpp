@@ -168,8 +168,8 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 		auto removed = TwoFriends("friends.asker_removed_while_partner_stands_still",
 		                          "The asker goes while the mind of its partner stands still", "DanceWithFriend",
 		                          "The tiger goes at once. On its next turn the lion forgets its partner and does not "
-		                          "stop. Its mind stays still, as in the game (vanilla-bugs 2920): it does not choose a "
-		                          "plan of its own again.");
+		                          "stop. Its mind goes free (deviation 320), so it chooses plans of its own again. In the "
+		                          "game its mind stays still (vanilla-bugs 2920).");
 		removed.description = "As Dance with a friend: a script tells the lion to smile at the tiger, then tells the tiger "
 		                      "to dance with the lion. When the tiger makes the mind of the lion stand still, the game "
 		                      "removes the tiger on that turn, as a script that deletes it does. The order of the tiger "
@@ -184,11 +184,11 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 		                   .quantity = checks::Quantity::CreaturesAlive,
 		                   .afterTurns = k_AfterRemovalTurns,
 		                   .atMost = 1.0},
-		                  {.label = "the mind of the lion stands still",
+		                  {.label = "the mind of the lion does not stand still",
 		                   .quantity = checks::Quantity::CreatureMindStill,
 		                   .index = 1,
 		                   .afterTurns = k_AfterRemovalTurns,
-		                   .atLeast = 1.0}};
+		                   .atMost = 0.0}};
 		all.push_back(std::move(removed));
 	}
 	all.push_back(TwoFriends("friends.argue", "Argue with a friend", "ArgueWithFriend",
