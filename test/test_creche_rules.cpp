@@ -209,3 +209,15 @@ TEST(CrecheRules, ANewCrecheBecomesTheTownsOnlyWhenTheTownHoldsNone)
 	// A hold on a building that went stops it
 	EXPECT_FALSE(TakesNewCreche(false, true));
 }
+
+TEST(CrecheRules, TheTownsCrecheWorksForChildrenOnlyWhenItsHeldBuildingWorks)
+{
+	// The town's own crèche, or a civic building that stands in for it, that works
+	EXPECT_TRUE(TownCrecheWorks(true, true, false));
+	// It does not work, or the town holds no building
+	EXPECT_FALSE(TownCrecheWorks(true, false, false));
+	EXPECT_FALSE(TownCrecheWorks(false, false, false));
+	// A hold on a building that went
+	EXPECT_FALSE(TownCrecheWorks(false, false, true));
+	EXPECT_FALSE(TownCrecheWorks(true, true, true));
+}

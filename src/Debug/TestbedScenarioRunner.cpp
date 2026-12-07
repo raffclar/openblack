@@ -99,6 +99,7 @@
 #include "ECS/Components/Weather.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/ComputerPlayerStart.h"
+#include "ECS/Creches.h"
 #include "ECS/Dances.h"
 #include "ECS/Map.h"
 #include "ECS/ObserverInterfaceRules.h"
@@ -1803,6 +1804,16 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 			return 2.0;
 		}
 		return building != entt::null && registry.Valid(building) ? 1.0 : 0.0;
+	}
+	case checks::Quantity::TownCrecheWorks:
+	{
+		const auto& towns = registry.Context().towns;
+		const auto town = towns.find(static_cast<uint32_t>(check.index));
+		if (town == towns.end() || !registry.Valid(town->second))
+		{
+			return std::nullopt;
+		}
+		return creches::HasWorkingCreche(town->second) ? 1.0 : 0.0;
 	}
 	case checks::Quantity::CreatureMindStill:
 	{

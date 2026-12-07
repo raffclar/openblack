@@ -1255,8 +1255,9 @@ void openblack::testbed_scenarios::AddTownGrowthScenarios(std::vector<Scenario>&
 	    .description = "A Celtic town of the player's with a crèche, a graveyard and a storage pit. At three seconds the "
 	                   "crèche and the graveyard go, and the storage pit works as the town's crèche and graveyard. At six "
 	                   "seconds the storage pit goes.",
-	    .expected = "As in the original game, the town continues to hold the storage pit that went as its crèche and its "
-	                "graveyard. Thus the town wants no new crèche or graveyard, and it does not plan one.",
+	    .expected = "As in the original game, the storage pit that works as the town's crèche counts as a working crèche "
+	                "for the town's desire for children. The town continues to hold the storage pit that went as its "
+	                "crèche and its graveyard. Thus the town wants no new crèche or graveyard, and it does not plan one.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {k_LostCreche, k_LostGraveyard, k_Pit}, .distance = 0.4f},
 	    .objects = {{.type = AbodeInfo::CelticCreche, .offset = k_LostCreche},
@@ -1277,6 +1278,12 @@ void openblack::testbed_scenarios::AddTownGrowthScenarios(std::vector<Scenario>&
 	                .afterTurns = 45,
 	                .atLeast = 1.0,
 	                .atMost = 1.0},
+	               {.label = "the storage pit works as a crèche for the desire for children",
+	                .quantity = checks::Quantity::TownCrecheWorks,
+	                .index = k_ScenarioTown,
+	                .afterTurns = 45,
+	                .atLeast = 1.0,
+	                .atMost = 1.0},
 	               {.label = "the storage pit works as the graveyard of the town",
 	                .quantity = checks::Quantity::TownGraveyardHold,
 	                .index = k_ScenarioTown,
@@ -1289,6 +1296,12 @@ void openblack::testbed_scenarios::AddTownGrowthScenarios(std::vector<Scenario>&
 	                .afterTurns = 90,
 	                .atLeast = 2.0,
 	                .atMost = 2.0},
+	               {.label = "the storage pit that went does not work as a crèche",
+	                .quantity = checks::Quantity::TownCrecheWorks,
+	                .index = k_ScenarioTown,
+	                .afterTurns = 90,
+	                .atLeast = 0.0,
+	                .atMost = 0.0},
 	               {.label = "the town holds the storage pit that went as its graveyard",
 	                .quantity = checks::Quantity::TownGraveyardHold,
 	                .index = k_ScenarioTown,

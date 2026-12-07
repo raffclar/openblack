@@ -163,6 +163,23 @@ entt::entity CrecheOf(entt::entity town)
 	return data != nullptr && data->creche != entt::null && registry.Valid(data->creche) ? data->creche : entt::null;
 }
 
+bool HasWorkingCreche(entt::entity town)
+{
+	const auto& registry = Entities();
+	if (town == entt::null || !registry.Valid(town))
+	{
+		return false;
+	}
+	const auto* data = registry.TryGet<const Town>(town);
+	if (data == nullptr)
+	{
+		return false;
+	}
+	const auto creche = CrecheOf(town);
+	return creche::TownCrecheWorks(creche != entt::null, creche != entt::null && ecs::villager_home::IsFunctional(creche),
+	                               data->crecheGone);
+}
+
 uint32_t PathsOf(entt::entity building)
 {
 	const auto* model = ModelOf(building);

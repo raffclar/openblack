@@ -329,8 +329,11 @@ enum class CivicHold
 	None,
 	/// A creche (graveyard) that stands: the town's own
 	Own,
-	/// Another building, or a building that went: the town holds it as its creche (graveyard) and wants no new one
+	/// Another building that stands: it stands in as the town's creche (graveyard), and the town wants no new one
 	StandIn,
+	/// A building that went, or a building that the file does not have: the town holds it as its creche (graveyard) and
+	/// wants no new one
+	Gone,
 };
 
 struct ImportedCivicRef
@@ -344,14 +347,19 @@ struct ImportedCivicRef
 
 /// Tells what the reference of a town to its creche (graveyard) is. The save of the game writes the reference with no
 /// test of the building, so it can name another building or a building that went, and the load gives the town that
-/// building. `stands` is true when the reference names a creche (graveyard) that stands.
-[[nodiscard]] ImportedCivicRef CivicRefOf(uint32_t number, bool stands);
+/// building. `stands` is true when the reference names a building that stands, and `ownKind` is true when that building
+/// is a creche (graveyard).
+[[nodiscard]] ImportedCivicRef CivicRefOf(uint32_t number, bool stands, bool ownKind);
 
-/// Gives the town the creche (graveyard) of the file. `own` is the building that the number of the file names when the
-/// import made it, none when it did not. A building that stands replaces what the town holds. Another building, or a
-/// building that went, leaves the town holding no building and holding a stand-in, as the game's load does. No reference
-/// leaves the town as it is.
-void PutCivicRef(const ImportedCivicRef& ref, entt::entity own, entt::entity& building, bool& holdsStandIn);
+/// Gives the town the creche (graveyard) of the file. `made` is the building that the number of the file names when the
+/// import made it, none when it did not:
+/// - A creche (graveyard) that stands replaces what the town holds. When the import did not make it, the town stays as
+///   it is.
+/// - Another building that stands becomes the town's creche (graveyard), as the game's load does. Thus the town's people
+///   use it as they use it in the game. When the import did not make it, the town holds a stand-in that went.
+/// - A building that went leaves the town holding no building and holding a stand-in that went.
+/// - No reference leaves the town as it is.
+void PutCivicRef(const ImportedCivicRef& ref, entt::entity made, entt::entity& building, bool& holdsStandIn);
 
 struct ImportedTown
 {

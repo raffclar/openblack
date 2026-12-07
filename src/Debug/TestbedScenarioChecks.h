@@ -153,6 +153,9 @@ enum class Quantity : uint8_t
 	/// What the town with the number (index) holds as its graveyard: 0 for none, 1 for a building that works as its
 	/// graveyard, 2 for a building that went while it worked as its graveyard. None when the town is not there.
 	TownGraveyardHold,
+	/// 1 when the crèche of the town with the number (index) works, as the town's desire for children reads it, else 0.
+	/// The crèche can be another civic building that stands in for it. None when the town is not there.
+	TownCrecheWorks,
 };
 
 /// One statement about the world. It is read once at its turn; with byTurn it is read again at each frame from its

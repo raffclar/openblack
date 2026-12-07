@@ -40,6 +40,7 @@
 #include "ECS/Components/TownDesireFlag.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/Creches.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
 #include "ECS/StatisticsRules.h"
@@ -137,11 +138,9 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 			in.storageFood = abode.foodAmount;
 			in.storageWood = abode.woodAmount;
 		}
-		if (abode.type == AbodeNumber::Creche)
-		{
-			in.crecheFunctional = true;
-		}
 	}
+	// The town's own crèche, or the civic building that stands in for it, when it works
+	in.crecheFunctional = creches::HasWorkingCreche(townEntity);
 
 	for (size_t i = 0; i < in.populationWhenNeeded.size(); ++i)
 	{
