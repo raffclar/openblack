@@ -106,12 +106,18 @@ class ListPlaces
 public:
 	/// Takes the list as it was last made, nearest blocks first
 	void Fill(std::span<const entt::entity> list);
-	void Clear() { _places.clear(); }
+	void Clear()
+	{
+		_places.clear();
+		_list.clear();
+	}
 	/// The place of a thing in the list, k_NotListed when the list does not hold it
 	[[nodiscard]] uint32_t PlaceOf(entt::entity entity) const;
 
 private:
 	std::vector<std::pair<entt::entity, uint32_t>> _places;
+	/// The list that the places were last made from
+	std::vector<entt::entity> _list;
 };
 
 /// The kinds of draws that come among the objects of the land's draw list

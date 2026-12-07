@@ -59,8 +59,8 @@ void GameParticleWorld::AddLightSheet(const std::shared_ptr<particles::LightShee
 
 void GameParticleWorld::AddOwnedSheet(const std::shared_ptr<particles::LightSheet>& sheet)
 {
-	const bool listed = std::ranges::any_of(_ownedSheets, [&sheet](const auto& owned) { return owned.lock() == sheet; });
-	if (sheet != nullptr && !listed)
+	// A sheet is in the list one time. A sheet that went is not the same as a live sheet.
+	if (sheet != nullptr && _ownedSheetSet.insert(sheet).second)
 	{
 		_ownedSheets.push_back(sheet);
 	}
@@ -69,6 +69,7 @@ void GameParticleWorld::AddOwnedSheet(const std::shared_ptr<particles::LightShee
 std::vector<std::shared_ptr<particles::LightSheet>> GameParticleWorld::LightSheets() const
 {
 	std::vector<std::shared_ptr<particles::LightSheet>> sheets;
+	std::erase_if(_ownedSheetSet, [](const auto& sheet) { return sheet.expired(); });
 	for (auto* list : {&_lightSheets, &_ownedSheets})
 	{
 		std::erase_if(*list, [](const auto& sheet) { return sheet.expired(); });

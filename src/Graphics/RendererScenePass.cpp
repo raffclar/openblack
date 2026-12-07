@@ -2548,11 +2548,13 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 			submitDesc.statusesUpTo.reset();
 		}
 	};
+	// The holders of the instances, found one time for all the animals of the pass
+	const InstanceHolders holders(renderCtx);
 	// The animals, each posed by its own clip and in its own light, as the mesh its distance chose; one fading out,
 	// by itself or in the distance, blends over the rest
 	const auto drawAnimal = [&](const DrawnFrame::EntityLook& look, uint32_t instance, bool translucent) {
 		const auto* pose = look.animal.has_value() ? &*look.animal : nullptr;
-		const auto holder = HolderOf(renderCtx, instance);
+		const auto holder = holders.Of(instance);
 		if (pose == nullptr || !holder.has_value() || pose->bones.count == 0 ||
 		    (pose->alpha < 255 || holder->fading) != translucent || !meshManager.Contains(holder->mesh) ||
 		    (!holder->fading && _animalBoneGroups.contains(holder->mesh)))
