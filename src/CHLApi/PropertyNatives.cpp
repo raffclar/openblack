@@ -1429,6 +1429,8 @@ void SetPosition() // 024 SET_POSITION
 			return;
 		}
 		ecs::thing_map_place::Put(registry, object, place, position.y);
+		// A thing that leans stands upright at its new place, with the same angle about y
+		ecs::placed_turn::StandUprightKeepingLeans(registry, object);
 		// The place where the thing was before is now the new place. An animal under the script's control goes back to
 		// its script state.
 		if (registry.AllOf<ecs::components::Animal>(object))
