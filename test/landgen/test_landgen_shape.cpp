@@ -394,17 +394,11 @@ TEST(LandgenTerrain, PondsAtTheSeaLevelGiveAShortCoastItsLength)
 			EXPECT_EQ(heights.At(x, z), settings.bed);
 			EXPECT_EQ(keep.At(x, z), 0) << x << ' ' << z;
 			EXPECT_GT(before.At(x, z), terrain::k_SeaLevel);
-			// The pond is near the sea, but at least one dry corner stays between the pond and the sea
+			// The pond is near the sea, but out of the rings round the sea
 			const int toSea =
 			    std::min({x - k_PondIslandLow, k_PondIslandHigh - 1 - x, z - k_PondIslandLow, k_PondIslandHigh - 1 - z}) + 1;
 			EXPECT_LE(static_cast<float>(toSea), settings.farthestWater + 1.0f) << x << ' ' << z;
-			for (int dx = -1; dx <= 1; ++dx)
-			{
-				for (int dz = -1; dz <= 1; ++dz)
-				{
-					EXPECT_GT(before.At(x + dx, z + dz), terrain::k_SeaLevel) << x << ' ' << z;
-				}
-			}
+			EXPECT_GT(toSea, terrain::k_PondWaterRings) << x << ' ' << z;
 		}
 	}
 	EXPECT_EQ(changed, dug.corners);
@@ -414,6 +408,59 @@ TEST(LandgenTerrain, PondsAtTheSeaLevelGiveAShortCoastItsLength)
 	const auto dugAgain = terrain::DigPonds(again, 7, k_Wanted, 100, keep.values, settings);
 	EXPECT_EQ(dugAgain.count, dug.count);
 	EXPECT_EQ(again.values, heights.values);
+}
+
+TEST(LandgenTerrain, APondLeavesNoThinBarOfLandBetweenItAndTheSea)
+{
+	const auto before = PondIsland();
+	auto heights = before;
+	const auto dug = terrain::DigPonds(heights, 7, 2.3f, 100, {}, terrain::PondSettings {});
+	ASSERT_GT(dug.count, 0);
+	// Each piece of thin land touches the sea or a pond, but no piece touches both
+	Grid<uint8_t> water(k_PondSide, 0);
+	for (size_t i = 0; i < water.values.size(); ++i)
+	{
+		water.values[i] = heights.values[i] > terrain::k_SeaLevel ? 0 : 1;
+	}
+	const auto thin = terrain::ThinLand(water);
+	Grid<int> piece(k_PondSide, -1);
+	std::vector<size_t> open;
+	int pieces = 0;
+	for (size_t start = 0; start < thin.values.size(); ++start)
+	{
+		if (thin.values[start] == 0 || piece.values[start] >= 0)
+		{
+			continue;
+		}
+		bool sea = false;
+		bool pond = false;
+		piece.values[start] = pieces;
+		open.assign(1, start);
+		while (!open.empty())
+		{
+			const size_t here = open.back();
+			open.pop_back();
+			for (const auto& [dx, dz] : std::array {std::pair {1, 0}, std::pair {-1, 0}, std::pair {0, 1}, std::pair {0, -1}})
+			{
+				const int nx = thin.XOf(here) + dx;
+				const int nz = thin.ZOf(here) + dz;
+				const size_t next = thin.Index(nx, nz);
+				if (water.values[next] != 0)
+				{
+					// The water of the island before the ponds is the sea
+					sea = sea || before.values[next] <= terrain::k_SeaLevel;
+					pond = pond || before.values[next] > terrain::k_SeaLevel;
+				}
+				else if (thin.values[next] != 0 && piece.values[next] < 0)
+				{
+					piece.values[next] = pieces;
+					open.push_back(next);
+				}
+			}
+		}
+		EXPECT_FALSE(sea && pond) << thin.XOf(start) << ' ' << thin.ZOf(start);
+		++pieces;
+	}
 }
 
 TEST(LandgenTerrain, ACoastWithItsLengthGetsNoPond)
