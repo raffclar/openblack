@@ -37,12 +37,11 @@ Step PickUp(uint32_t thing)
 	        .gaze = Gaze {.object = thing, .whileGoing = true}};
 }
 
-Step FaceThing(uint32_t thing, Cue face = Cue::None, Effect effect = Effect::None)
+Step FaceThing(uint32_t thing, Cue face = Cue::None)
 {
 	return {.kind = Step::Kind::Move,
 	        .seconds = k_FaceSeconds,
 	        .movement = {.kind = Movement::Kind::TurnToFaceObject, .object = thing},
-	        .effect = effect,
 	        .face = face,
 	        .gaze = Gaze {.object = thing}};
 }
@@ -138,7 +137,7 @@ std::vector<Step> creature_town_help::GiveHandfulToStore(const std::optional<Han
 	                  .movement = {.kind = Movement::Kind::ToThrowPosition, .object = store, .maxDistance = height},
 	                  .face = Cue::Compassion,
 	                  .gaze = Gaze {.object = store}});
-	agenda.push_back(FaceThing(store, Cue::Compassion, Effect::Completed));
+	agenda.push_back(FaceThing(store, Cue::Compassion));
 	agenda.push_back({.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::ThrowInStore, .object = store}});
 	return agenda;
 }
@@ -158,7 +157,7 @@ std::vector<Step> creature_town_help::PutFieldFoodBySite(const std::optional<Han
 		agenda.push_back(TakeHandful(*take));
 	}
 	agenda.push_back(WalkTo(siteFood, height));
-	agenda.push_back(PutDown(Cue::None, Effect::Completed));
+	agenda.push_back(PutDown());
 	return agenda;
 }
 
@@ -172,7 +171,6 @@ std::vector<Step> creature_town_help::DropCowInStore(std::optional<uint32_t> pic
 	agenda.push_back(FaceThing(store));
 	agenda.push_back({.kind = Step::Kind::Move,
 	                  .movement = {.kind = Movement::Kind::ToThrowPosition, .object = store, .maxDistance = height},
-	                  .effect = Effect::Completed,
 	                  .face = Cue::Compassion,
 	                  .gaze = Gaze {.object = store}});
 	agenda.push_back({.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::ThrowInStore, .object = store}});
@@ -184,7 +182,6 @@ std::vector<Step> creature_town_help::MakeBreeder(uint32_t villager)
 	return {
 	    PickUp(villager),
 	    {.kind = Step::Kind::Object,
-	     .effect = Effect::Completed,
 	     .order = {.kind = ObjectOrder::Kind::Keep, .animation = k_StrokeAnimation},
 	     .face = Cue::Compassion,
 	     .gaze = Gaze {.object = villager},
@@ -226,7 +223,7 @@ std::vector<Step> creature_town_help::MoveTotem(uint32_t totem, bool raise)
 	    GoNear(totem, k_NearTotem),
 	    FaceThing(totem),
 	    {.kind = Step::Kind::Action, .animation = animations::k_Summon, .face = Cue::Playfulness},
-	    {.kind = raise ? Step::Kind::RaiseTotem : Step::Kind::LowerTotem, .effect = Effect::Completed, .object = totem},
+	    {.kind = raise ? Step::Kind::RaiseTotem : Step::Kind::LowerTotem, .object = totem},
 	};
 }
 
@@ -266,7 +263,6 @@ std::vector<Step> creature_town_help::PlayWithVillager(uint32_t villager, float 
 	}
 	agenda.push_back(PullFace(villager, random));
 	agenda.push_back({.kind = Step::Kind::Object,
-	                  .effect = Effect::Completed,
 	                  .order = {.kind = ObjectOrder::Kind::PointAt, .object = villager, .seconds = k_PlayPointSeconds},
 	                  .face = Cue::Smile,
 	                  .gaze = Gaze {.object = villager},

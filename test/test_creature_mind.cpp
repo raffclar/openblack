@@ -584,6 +584,87 @@ TEST(CreatureIdleMind, AWaitOfNoTimeEndsOnTheFirstTurnThatTheBodyIsFree)
 	EXPECT_EQ(mind.step, 1u);
 }
 
+// Each throw into a store gets the step that counts the action as done and the step that uses the creature itself
+// before it. The other steps do not change, and an agenda that has the two steps does not get them again.
+TEST(CreatureIdleMind, AThrowIntoAStoreGetsTwoStepsBeforeIt)
+{
+	using creature_mind::ObjectOrder;
+	using creature_mind::Step;
+	const Step face {.kind = Step::Kind::Move, .movement = {.kind = creature_mind::Movement::Kind::TurnToFaceObject}};
+	const Step throwIn {.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::ThrowInStore, .object = 9}};
+	const Step toss {.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::Throw, .object = 9}};
+	const auto agenda = creature_mind::WithStepsBeforeStoreThrows({face, throwIn, toss, throwIn});
+	ASSERT_EQ(agenda.size(), 8u);
+	EXPECT_EQ(agenda[0].kind, Step::Kind::Move);
+	EXPECT_EQ(agenda[1].kind, Step::Kind::CountActionDone);
+	EXPECT_EQ(agenda[2].kind, Step::Kind::UseItself);
+	EXPECT_EQ(agenda[3].order.kind, ObjectOrder::Kind::ThrowInStore);
+	EXPECT_EQ(agenda[4].order.kind, ObjectOrder::Kind::Throw);
+	EXPECT_EQ(agenda[5].kind, Step::Kind::CountActionDone);
+	EXPECT_EQ(agenda[6].kind, Step::Kind::UseItself);
+	EXPECT_EQ(agenda[7].order.kind, ObjectOrder::Kind::ThrowInStore);
+	// The steps have no thing, no face and no look, and do not need the hands
+	for (const auto& step : {agenda[1], agenda[2]})
+	{
+		EXPECT_FALSE(step.object.has_value());
+		EXPECT_EQ(step.face, creature_face::Cue::None);
+		EXPECT_FALSE(step.gaze.has_value());
+		EXPECT_EQ(creature_mind::HandsNeededFor(step), creature_mind::HandsNeed::Any);
+	}
+	EXPECT_EQ(creature_mind::SubStateOf(agenda[1]), creature_sub_states::SubState::ConsiderActionCompleted);
+	EXPECT_EQ(creature_mind::SubStateOf(agenda[2]), creature_sub_states::SubState::ClearObjectToUse);
+	EXPECT_EQ(creature_mind::WithStepsBeforeStoreThrows(agenda).size(), 8u);
+	EXPECT_EQ(creature_mind::WithStepsBeforeStoreThrows({face, toss}).size(), 2u);
+	// A new plan gets the two steps
+	creature_mind::IdleMind mind;
+	creature_mind::Plan(mind, creature_mind::Activity::Planned, {face, throwIn});
+	EXPECT_EQ(mind.agenda.size(), 4u);
+}
+
+// The two steps before a throw into a store each take a turn of their own, as in the game. They start also while the
+// body is busy. On the turn after each step, the head looks about, because the steps have no look.
+TEST(CreatureIdleMind, TheStepsBeforeAThrowIntoAStoreTakeATurnEach)
+{
+	using creature_mind::Effect;
+	using creature_mind::ObjectOrder;
+	using creature_mind::Step;
+	creature_mind::IdleMind mind;
+	creature_mind::Plan(mind, creature_mind::Activity::Planned,
+	                    {{.kind = Step::Kind::Move,
+	                      .movement = {.kind = creature_mind::Movement::Kind::TurnToFaceObject, .object = 9},
+	                      .gaze = creature_mind::Gaze {.object = 9}},
+	                     {.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::ThrowInStore, .object = 9}}});
+	creature_mind::Senses senses {.seconds = k_Turn, .held = 7};
+	// The turn to face the store starts, and it ends on the next turn
+	auto commands = creature_mind::Think(mind, senses, Always(0));
+	ASSERT_TRUE(commands.move.has_value());
+	senses.subMove = creature_mind::SubMove::Done;
+	commands = creature_mind::Think(mind, senses, Always(0));
+	EXPECT_EQ(mind.step, 1u);
+	EXPECT_NE(commands.effect, Effect::Completed);
+	// The next turn counts the action as done, also while the body is busy
+	senses.bodyBusy = true;
+	commands = creature_mind::Think(mind, senses, Always(0));
+	EXPECT_EQ(commands.effect, Effect::Completed);
+	EXPECT_FALSE(commands.useItself);
+	EXPECT_FALSE(commands.object.has_value());
+	EXPECT_EQ(mind.step, 2u);
+	EXPECT_EQ(creature_mind::TurnLook(mind), std::nullopt);
+	// The turn after that, the plan uses the creature itself
+	commands = creature_mind::Think(mind, senses, Always(0));
+	EXPECT_TRUE(commands.useItself);
+	EXPECT_EQ(commands.effect, Effect::None);
+	EXPECT_FALSE(commands.object.has_value());
+	EXPECT_EQ(mind.step, 3u);
+	EXPECT_EQ(creature_mind::TurnLook(mind), std::nullopt);
+	// The throw starts on the next turn that the body is free
+	senses.bodyBusy = false;
+	commands = creature_mind::Think(mind, senses, Always(0));
+	EXPECT_FALSE(commands.useItself);
+	ASSERT_TRUE(commands.object.has_value());
+	EXPECT_EQ(commands.object->kind, ObjectOrder::Kind::ThrowInStore);
+}
+
 TEST(CreatureIdleMind, IdleStepsPullAFaceAsTheyStartAndEveryFewSeconds)
 {
 	creature_mind::IdleMind mind;

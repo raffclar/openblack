@@ -156,7 +156,8 @@ TEST(CreatureKindActions, GivingWoodPullsUpTheTreeAndThrowsItIntoTheStore)
 	EXPECT_EQ(agenda[2].face, creature_face::Cue::Compassion);
 	EXPECT_EQ(agenda[3].movement.kind, Movement::Kind::TurnToFaceObject);
 	EXPECT_FLOAT_EQ(agenda[3].seconds, 0.1f);
-	EXPECT_EQ(agenda[3].effect, Effect::Completed);
+	// The steps before the throw count the action as done (see WithStepsBeforeStoreThrows)
+	EXPECT_EQ(agenda[3].effect, Effect::None);
 	// The turn to the store pulls no face, so the face does not change and draws no number
 	EXPECT_EQ(agenda[3].face, creature_face::Cue::None);
 	EXPECT_EQ(agenda[4].order.kind, ObjectOrder::Kind::ThrowInStore);

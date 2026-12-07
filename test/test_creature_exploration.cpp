@@ -244,11 +244,12 @@ TEST(CreatureExploration, TheRidgeIsACircleRoundTheHill)
 	}
 }
 
-TEST(CreatureExploration, GoingAlongARidgeIsCompleteAtTheHill)
+TEST(CreatureExploration, GoingAlongARidgeGoesToTheHillThenToEachPoint)
 {
 	const auto agenda = GoToHillAndWalkAlongRidge({100.0f, 200.0f}, 10.0f);
 	ASSERT_EQ(agenda.size(), 1 + k_RidgePoints);
-	EXPECT_EQ(agenda[0].effect, Effect::Completed);
+	EXPECT_EQ(agenda[0].effect, Effect::None);
+	EXPECT_TRUE(agenda[0].main);
 	EXPECT_FLOAT_EQ(agenda[0].movement.maxDistance, 30.0f);
 	EXPECT_FLOAT_EQ(agenda[1].movement.maxDistance, 20.0f);
 	EXPECT_EQ(GoToHillAndLook({0.0f, 0.0f}, 10.0f)[0].movement.maxDistance, 20.0f);
@@ -260,7 +261,7 @@ TEST(CreatureExploration, LookingAtTheMountainsPointsOneTimeInThree)
 	const auto points = LookAtMountains({50.0f, 60.0f}, First);
 	ASSERT_EQ(points.size(), 3);
 	EXPECT_EQ(points[1].order.kind, ObjectOrder::Kind::PointAt);
-	EXPECT_EQ(points[1].effect, Effect::Completed);
+	EXPECT_EQ(points[1].effect, Effect::None);
 	EXPECT_EQ(points[2].movement.kind, Movement::Kind::TurnToFace);
 	EXPECT_EQ(LookAtMountains({50.0f, 60.0f}, Second).size(), 2);
 }

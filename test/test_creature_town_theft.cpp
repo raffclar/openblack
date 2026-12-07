@@ -111,7 +111,7 @@ TEST(CreatureTownTheft, ItTakesAHandfulFromThePitOfTheOtherPlayerAndThrowsItInto
 	EXPECT_EQ(agenda.at(3).movement.object, std::optional(5u));
 	EXPECT_FLOAT_EQ(agenda.at(3).movement.maxDistance, 2.0f);
 	EXPECT_EQ(agenda.at(3).face, creature_face::Cue::Compassion);
-	EXPECT_EQ(agenda.at(4).effect, Effect::Completed);
+	EXPECT_EQ(agenda.at(4).effect, Effect::None);
 	EXPECT_EQ(agenda.at(4).face, creature_face::Cue::None);
 	EXPECT_EQ(agenda.at(5).order.kind, ObjectOrder::Kind::ThrowInStore);
 	EXPECT_EQ(agenda.at(5).order.object, std::optional(5u));

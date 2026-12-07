@@ -1506,10 +1506,9 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		{
 			CompletePlanAction(entity, mind);
 		}
-		if (commands.object.has_value() && mind.planActive && mind.planner.current.has_value())
+		if (commands.useItself && mind.planActive && mind.planner.current.has_value())
 		{
-			creature_lost_thing::StopUseBeforeThrowIntoStore(*mind.planner.current, *commands.object,
-			                                                 entt::to_integral(entity));
+			creature_lost_thing::UseItself(*mind.planner.current, entt::to_integral(entity));
 		}
 		FollowAgenda(entity, mind);
 		// The turns that the agenda runs steps for

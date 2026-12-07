@@ -276,8 +276,12 @@ TEST(CreatureCastAgenda, AMoveTheBodySaysIsDoneTakesItsEffect)
 	EXPECT_EQ(commands.move->kind, Movement::Kind::TurnToFaceObject);
 	senses.subMove = SubMove::Done;
 	commands = Think(mind, senses, Always(0));
-	EXPECT_EQ(commands.effect, Effect::Completed);
+	EXPECT_EQ(commands.effect, Effect::None);
 	EXPECT_EQ(mind.step, 2u);
+	// The next step counts the action as done in the next turn, before the throw
+	commands = Think(mind, senses, Always(0));
+	EXPECT_EQ(commands.effect, Effect::Completed);
+	EXPECT_EQ(mind.step, 3u);
 }
 
 TEST(CreatureCastAgenda, EachHelpfulMiracleIsCastAtItsOwnThings)
