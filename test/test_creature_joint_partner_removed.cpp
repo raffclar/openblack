@@ -106,7 +106,9 @@ protected:
 		auto& registry = Locator::entitiesRegistry::value();
 		registry.Destroy(_asker);
 		auto& mind = Mind();
-		mind.turn = mind.plannedTurn + 1;
+		// The start of the turn moves the turn on and makes the mind forget the things that went
+		mind.turn = mind.plannedTurn;
+		_minds.MindTurnStart(_partner);
 		_minds.MindTurn(_partner);
 	}
 
