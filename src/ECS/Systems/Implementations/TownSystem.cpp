@@ -1461,11 +1461,13 @@ void TownSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, bool landD
 		particles.Delete(entry.second);
 		return true;
 	});
-	// The step of the symbols makes and removes no totem, no town and no component that moves a drawn place. Thus one
-	// walk of their stores gives the links of all the centres, and one finder gives the drawn places of their totems.
+	// The step of the symbols makes and removes no totem, no town, no player and no component that moves a drawn place.
+	// Thus one walk of their stores gives the links of all the centres, and one finder gives the drawn places of their
+	// totems. One count of the players gives the players of all the centres.
 	_frameLinks.Refresh(*_registry);
 	_frameLinksCurrent = true;
 	_frameDrawnPlaces.emplace(*_registry);
+	_framePlayerNumbers = ecs::game_players::Count();
 	// The centres that show the symbols, in the order of the walk of the abodes. A town centre shows the symbols from
 	// when its town finishes it.
 	_symbolCentres.clear();
@@ -1508,6 +1510,7 @@ void TownSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, bool landD
 	}
 	_frameLinksCurrent = false;
 	_frameDrawnPlaces.reset();
+	_framePlayerNumbers.reset();
 }
 
 const town_centre_links::Links* TownSystem::FrameLinks() const
@@ -1518,6 +1521,11 @@ const town_centre_links::Links* TownSystem::FrameLinks() const
 const drawn_place::DrawnPlaces* TownSystem::FrameDrawnPlaces() const
 {
 	return _frameDrawnPlaces.has_value() ? &*_frameDrawnPlaces : nullptr;
+}
+
+std::optional<size_t> TownSystem::FramePlayerNumbers() const
+{
+	return _framePlayerNumbers;
 }
 
 std::span<const entt::entity> TownSystem::CentresInDrawOrder() const

@@ -225,8 +225,12 @@ std::optional<particles::TownCentreBelief> GameParticleWorld::TownCentreBeliefOf
 	static_assert(particles::TownCentreBelief::k_MostPlayerNumbers == player_slots::k_PlayerNumbers &&
 	                  particles::TownCentreBelief::k_LandPlayerNumbers == player_slots::k_LandSlots,
 	              "The symbols of belief count the player numbers of the game");
-	// The symbols show each player of the game: the 8 players of a land, or more in a network game with more gods
-	particles::TownCentreBelief belief {.totemTop = *totemTop, .players = ecs::game_players::Count()};
+	// The symbols show each player of the game: the 8 players of a land, or more in a network game with more gods. While
+	// the symbols of the frame take their step, the town system keeps the count.
+	const auto framePlayers =
+	    Locator::townSystem::has_value() ? Locator::townSystem::value().FramePlayerNumbers() : std::nullopt;
+	particles::TownCentreBelief belief {.totemTop = *totemTop,
+	                                    .players = framePlayers.has_value() ? *framePlayers : ecs::game_players::Count()};
 	const auto copyBelief = [&belief](const TownImpression& impression) {
 		static_assert(std::tuple_size_v<decltype(impression.belief.belief)> == std::tuple_size_v<decltype(belief.beliefs)>,
 		              "The town and its symbols have a place for each player number");
