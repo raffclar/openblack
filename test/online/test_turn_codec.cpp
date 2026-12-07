@@ -94,7 +94,7 @@ std::vector<Action> EachCommand()
 	    HandCastUnlock {.seed = Entity(25)},
 	    LeashPick {.type = LeashType::Good},
 	    HandShakeOff {},
-	    GripDust {.point = {2000.5f, 104.25f, -2363.0f}},
+	    HandSpotVisual {.type = SpotVisualType::SpellFailCast, .point = {2000.5f, 104.25f, -2363.0f}},
 	    HelpReport {.events = 0x0102030405060708,
 	                .boxShows = false,
 	                .cursorOnPoint = true,
@@ -411,7 +411,8 @@ Action RandomAction(std::mt19937& random)
 	case 29:
 		return HandShakeOff {};
 	case 30:
-		return GripDust {.point = vector()};
+		return HandSpotVisual {.type = bits(random) % 2 == 0 ? SpotVisualType::GripLandscape : SpotVisualType::SpellFailCast,
+		                       .point = vector()};
 	case 31:
 		return HelpReport {.events = (uint64_t {bits(random)} << 32) | bits(random),
 		                   .boxShows = bits(random) % 2 == 0,
@@ -811,7 +812,7 @@ std::vector<Action> BusyCommands()
 TEST(TurnCodec, EachCommandHasItsSize)
 {
 	const std::vector<size_t> sizes {2,   5,  9,  5,  53, 5,  10, 18, 5, 49, 17, 5,  5,  5,  9,  12, 1,  18, 11, 5,  19,
-	                                 15,  7,  5,  1,  2,  1,  61, 5,  2, 1,  13, 10, 18, 1,  58, 1,  5,  51, 5,  16, 7,
+	                                 15,  7,  5,  1,  2,  1,  61, 5,  2, 1,  14, 10, 18, 1,  58, 1,  5,  51, 5,  16, 7,
 	                                 1,   1,  13, 1,  2,  9,  13, 1,  1, 8,  1,  5,  37, 3,  10, 34, 2,  15, 78, 20, 36,
 	                                 107, 14, 85, 25, 17, 14, 14, 30, 8, 40, 36, 7,  45, 15, 35, 36, 40, 30};
 	const auto commands = EachCommand();
@@ -954,6 +955,26 @@ TEST(TurnCodec, EachCommandHasItsSize)
 		}
 		EXPECT_EQ(static_cast<size_t>(TagOf(commands[i])), tag) << i;
 	}
+}
+
+TEST(TurnCodec, TheDecoderRefusesASpotVisualThatTheHandDoesNotMake)
+{
+	auto bytes = Encode(Frame {
+	    CommandBlock {.sequence = 0,
+	                  .turn = 0,
+	                  .actions = {HandSpotVisual {.type = SpotVisualType::SpellFailCast, .point = {1.0f, 2.0f, 3.0f}}}}});
+	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
+	constexpr size_t k_FirstField = 10;
+	ASSERT_EQ(bytes.size(), k_FirstField + 1 + 12);
+	ASSERT_EQ(Decode(bytes).error, DecodeError::None);
+	bytes[k_FirstField] = static_cast<uint8_t>(SpotVisualType::GripLandscape);
+	EXPECT_EQ(Decode(bytes).error, DecodeError::None);
+	// Only the puff of a grip and the puff of a cast that failed
+	bytes[k_FirstField] = static_cast<uint8_t>(SpotVisualType::Flash);
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Value);
+	bytes[k_FirstField] = static_cast<uint8_t>(SpotVisualType::SpellFailCast);
+	bytes.pop_back();
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Truncated);
 }
 
 TEST(TurnCodec, TheDecoderRefusesABadActOfThePhysicsParticlesTempleAndPathWindows)

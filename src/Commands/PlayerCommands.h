@@ -438,11 +438,13 @@ struct CreatureFightCheat
 {
 };
 
-/// The hand of the player gripped the land: the turn makes a puff of dust at the point on the ground. Thus every computer
-/// makes the same dust at the same turn.
-struct GripDust
+/// The hand of the player makes a spot visual at a point: the puff of dust of a grip of the land, or the puff of a cast
+/// that failed. The turn makes the spot visual. Thus every computer makes the same spot visual at the same turn.
+struct HandSpotVisual
 {
-	/// The point on the ground under the hand at the grip
+	/// GripLandscape or SpellFailCast
+	SpotVisualType type {SpotVisualType::GripLandscape};
+	/// The point of the spot visual: the point on the ground under the hand at the grip, or the point of the cast
 	glm::vec3 point {0.0f};
 };
 
@@ -1339,7 +1341,7 @@ using Action =
     std::variant<LeashKey, LeashTap, CreatureFeedback, HandTake, HandLetGo, HandTap, HandGive, LeashOrder, LeashPostTap,
                  HandReport, HandTwist, HandLock, HandUnlock, HandApply, TotemShare, CreatureBruise, FightGround, FightMove,
                  FightCharge, CreatureReaction, HandClick, SeedGesture, PlayerLeft, HandPick, PlayerJoined, MiracleRequest,
-                 MiracleRepeat, HandCast, HandCastUnlock, LeashPick, HandShakeOff, GripDust, HelpReport, HelpQuery,
+                 MiracleRepeat, HandCast, HandCastUnlock, LeashPick, HandShakeOff, HandSpotVisual, HelpReport, HelpQuery,
                  CreatureFightCheat, ViewReport, TempleLeashOff, GiveCallOff, CreatureTattoo, LeashLength, ChatSpeech,
                  ChatTaunt, QuickSave, QuickLoad, MusicMood, IconChargeStop, DialogueClick, PuzzleTap, FishScare,
                  ObserversJoined, ObserversLeft, ObserverIn, ObserverOut, HandLockRelease, EditorEdit, DebugCheat,
