@@ -1208,11 +1208,11 @@ std::optional<InstanceHolder> HolderOf(const ecs::systems::RenderContext& contex
 {
 	for (const bool fading : {false, true})
 	{
-		for (const auto& [meshId, placers] : fading ? context.fadingDrawDescs : context.instancedDrawDescs)
+		for (const auto& [list, placers] : fading ? context.fadingDrawDescs : context.instancedDrawDescs)
 		{
 			if (instance >= placers.offset && instance < placers.offset + placers.count)
 			{
-				return InstanceHolder {.mesh = meshId, .placers = &placers, .fading = fading};
+				return InstanceHolder {.mesh = list.mesh, .placers = &placers, .fading = fading};
 			}
 		}
 	}
@@ -1250,7 +1250,7 @@ void Renderer::UploadPosedBones(const DrawSceneDesc& drawDesc) const
 	{
 		// Only a model all of whose instances placed this frame are animals, none fading, all in the same light and none
 		// cut
-		const auto placers = renderCtx.instancedDrawDescs.find(meshId);
+		const auto placers = renderCtx.instancedDrawDescs.find(RigidList(meshId));
 		if (placers == renderCtx.instancedDrawDescs.end() || placers->second.filled != animals.size() ||
 		    !meshes.Contains(meshId))
 		{

@@ -24,6 +24,7 @@
 #include "3D/AllMeshes.h"
 #include "3D/AxisAlignedBoundingBox.h"
 #include "ECS/BoatLaunchRules.h"
+#include "Graphics/InstanceListKey.h"
 #include "Graphics/InstanceUpload.h"
 #include "Graphics/InstanceWalk.h"
 #include "Graphics/ListPlaces.h"
@@ -94,10 +95,13 @@ private:
 		/// Where the instances of each segment after the first start (see graphics::fizz_draw_order::NoteSegment)
 		std::vector<uint32_t> segmentStarts;
 	};
-	std::unordered_map<entt::id_type, InstanceSlots> _instanceSlots;
+	/// The slots of each list of instances: a mesh has one list for its rigid instances and one for its instances that
+	/// take the shape of the land
+	using ListSlots = std::unordered_map<graphics::InstanceListKey, InstanceSlots, graphics::InstanceListKeyHash>;
+	ListSlots _instanceSlots;
 	std::unordered_map<entt::id_type, InstanceSlots> _treeSlots;
-	/// The things fading out in the distance, by the mesh they are drawn as
-	std::unordered_map<entt::id_type, InstanceSlots> _fadingSlots;
+	/// The things fading out in the distance, by the list of the mesh they are drawn as
+	ListSlots _fadingSlots;
 	/// The first villager ever seen too far away to be drawn sets the size of every far villager's smudge
 	std::optional<float> _farSmudgeScale;
 	/// A thing a villager drawn this frame holds, gathered with the instances and drawn with the others of its model
@@ -176,7 +180,7 @@ private:
 	struct WalkFind
 	{
 		graphics::instance_walk::Kind kind {graphics::instance_walk::Kind::Live};
-		entt::id_type mesh {0};
+		graphics::InstanceListKey list;
 		glm::mat4 model {1.0f};
 	};
 	/// The counts of the kept walk, which the check of the walk logs
@@ -215,9 +219,9 @@ private:
 	void EachKept(const Place& place, WalkFind& found, const Registry& registry, uint32_t& placed, const uint32_t& last,
 	              const ObjectDrawListSystemInterface& drawList, std::span<const entt::entity> parts, bool drawBoundingBox,
 	              bool& fits);
-	/// A thing too far off to be drawn keeps a place at the back of the instances of its mesh. `fits` goes false when
+	/// A thing too far off to be drawn keeps a place at the back of the instances of its list. `fits` goes false when
 	/// the draw lists have no room.
-	void PlaceGone(entt::id_type mesh, const glm::mat4& model, bool drawBoundingBox, bool& fits);
+	void PlaceGone(graphics::InstanceListKey list, const glm::mat4& model, bool drawBoundingBox, bool& fits);
 	/// What the walk filled in this frame, in parts, for the check of the kept walk
 	static constexpr size_t k_WalkDigestParts = 21;
 	[[nodiscard]] std::array<uint64_t, k_WalkDigestParts> WalkDigest(bool fits) const;
