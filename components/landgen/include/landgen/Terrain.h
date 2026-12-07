@@ -104,6 +104,8 @@ struct OutlineCoast
 	float kmPerKm2 {0.0f};
 	/// The part of the land that is outside the largest pieces
 	float stray {0.0f};
+	/// The count of the pieces with the smallest piece of corners or more
+	size_t pieces {0};
 };
 
 /// The coast of the dry corners. The largest pieces (one for each island) are the main land. The pieces smaller than

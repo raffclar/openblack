@@ -150,6 +150,7 @@ TEST(LandgenTerrain, TheCoastOfASquareIslandIsItsRing)
 	auto coast = terrain::CoastOf(dry, 1, 100);
 	EXPECT_NEAR(coast.kmPerKm2, 19.0f, 1e-4f);
 	EXPECT_EQ(coast.stray, 0.0f);
+	EXPECT_EQ(coast.pieces, 1u);
 
 	// A second piece of 3 by 4 corners is stray land for one island, but a main piece for two islands
 	for (int x = 0; x < 3; ++x)
@@ -161,11 +162,13 @@ TEST(LandgenTerrain, TheCoastOfASquareIslandIsItsRing)
 	}
 	coast = terrain::CoastOf(dry, 1, 10);
 	EXPECT_NEAR(coast.stray, 12.0f / 412.0f, 1e-5f);
+	EXPECT_EQ(coast.pieces, 2u);
 	EXPECT_EQ(terrain::CoastOf(dry, 2, 10).stray, 0.0f);
 	// A piece smaller than the smallest piece does not count
 	coast = terrain::CoastOf(dry, 1, 100);
 	EXPECT_NEAR(coast.kmPerKm2, 19.0f, 1e-4f);
 	EXPECT_EQ(coast.stray, 0.0f);
+	EXPECT_EQ(coast.pieces, 1u);
 }
 
 namespace

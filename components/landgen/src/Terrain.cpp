@@ -692,6 +692,7 @@ terrain::OutlineCoast terrain::CoastOf(const Grid<uint8_t>& dry, size_t mainPiec
 	size_t land = 0;
 	size_t coastCorners = 0;
 	size_t stray = 0;
+	size_t pieces = 0;
 	for (size_t rank = 0; rank < order.size(); ++rank)
 	{
 		const size_t i = order[rank];
@@ -699,6 +700,7 @@ terrain::OutlineCoast terrain::CoastOf(const Grid<uint8_t>& dry, size_t mainPiec
 		{
 			continue;
 		}
+		++pieces;
 		land += sizes[i];
 		coastCorners += coasts[i];
 		stray += rank < mainPieces ? 0 : sizes[i];
@@ -711,7 +713,8 @@ terrain::OutlineCoast terrain::CoastOf(const Grid<uint8_t>& dry, size_t mainPiec
 	constexpr float k_KmOfCorner = 0.01f;
 	constexpr float k_Km2OfCorner = 0.0001f;
 	return {.kmPerKm2 = static_cast<float>(coastCorners) * k_KmOfCorner / (static_cast<float>(land) * k_Km2OfCorner),
-	        .stray = static_cast<float>(stray) / static_cast<float>(land)};
+	        .stray = static_cast<float>(stray) / static_cast<float>(land),
+	        .pieces = pieces};
 }
 
 namespace
