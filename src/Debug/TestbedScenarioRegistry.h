@@ -1582,6 +1582,9 @@ struct ThrowSetup
 	float delaySeconds {1.0f};
 	/// Seconds after which it is thrown again, none for once. A throw due while it still flies waits for it to land.
 	std::optional<float> repeatSeconds;
+	/// The throw also waits until the object of this throw, by its place in the scenario's throws, lands. The throw then
+	/// comes before the turn after the landing, as a throw of the player's hand comes before the turn.
+	std::optional<size_t> afterLandingOf;
 };
 
 /// A scroll or sign as a land's script puts one up, at a point from the middle of the map; it comes after the
