@@ -77,6 +77,7 @@
 #include "ECS/Archetypes/PuzzleTotemArchetype.h"
 #include "ECS/Archetypes/ScriptMarkerArchetype.h"
 #include "ECS/Archetypes/SharkArchetype.h"
+#include "ECS/Archetypes/StreetLanternArchetype.h"
 #include "ECS/Archetypes/TreeArchetype.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
 #include "ECS/BuildingSites.h"
@@ -125,6 +126,7 @@
 #include "ECS/Dances.h"
 #include "ECS/DiscipleRules.h"
 #include "ECS/Map.h"
+#include "ECS/MobileStaticRules.h"
 #include "ECS/PhysicsEntry.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Reflection/BinaryArchive.h"
@@ -389,6 +391,13 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	case ObjectType::MobileStatic:
 	case ObjectType::Rock:
 	{
+		// The street lantern row and the country lantern row make a lantern with its light. It is not made when another
+		// static is too near it.
+		if (ecs::mobile_static_rules::IsStreetLantern(static_cast<MobileStaticInfo>(subtype)))
+		{
+			const auto place = script::create_rules::KeepsScriptHeight(type, subtype) ? position : OnGround(position);
+			return ecs::archetypes::StreetLanternArchetype::Create(place, static_cast<MobileStaticInfo>(subtype));
+		}
 		const bool rockKind = IsRockKindRow(subtype);
 		const auto made = MobileStaticArchetype::Create(
 		    script::create_rules::KeepsScriptHeight(type, subtype, rockKind) ? position : OnGround(position),

@@ -492,7 +492,9 @@ def main():
     # Only the deeds up to the last turn that the checksums were compared at are counted: the game can play on a few turns
     # after the last one that the record keeps, and a deed in those turns is not a difference (the 32 god map shows it).
     last_compared = compared[-1] if compared else None
-    game_deeds, server_deeds, deeds_same = sim_report.hand_deeds_of_both(game_log, server_log, last_compared)
+    # A deed line tells the turn number before the clock of its turn moves on (sim_report.last_deed_turn).
+    game_deeds, server_deeds, deeds_same = sim_report.hand_deeds_of_both(game_log, server_log,
+                                                                          sim_report.last_deed_turn(last_compared))
     missing = sim_report.missing_deeds(game_deeds.get(0, {}), sim_report.expected_deeds(options.input))
     summary["hand_deeds"] = {str(player): counts for player, counts in sorted(server_deeds.items())}
     summary["hand_deeds_same"] = deeds_same

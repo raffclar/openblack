@@ -5604,8 +5604,9 @@ def main():
             else:
                 all_same = False
         # Only the deeds up to the last turn that the server and the client both reported are compared: a deed on the
-        # last turn of one of them is not a difference
-        last_common = summary["clients"][index].get("last_compared")
+        # last turn of one of them is not a difference. A deed line tells the turn number before the clock of its turn,
+        # so a deed line at the last compared turn is in the next turn, which the client did not do.
+        last_common = sim_report.last_deed_turn(summary["clients"][index].get("last_compared"))
         client_deeds = sim_report.hand_deeds_in_file(os.path.join(client_dir, "client.log"), last_common)
         server_deeds_common = server_deeds_in_logs(server_log, restarted_deeds_log, last_common)
         summary["clients"][index]["hand_deeds_same"] = client_deeds == server_deeds_common
