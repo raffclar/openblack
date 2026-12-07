@@ -18,6 +18,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 
 // How a villager takes up a reaction going on near it, by the reaction's table row. A villager sees a reaction within
@@ -102,8 +103,10 @@ constexpr float k_FollowDistance = 10.0f;
 /// least running distance or the thing moves faster than 3 metres a second, else the row's turns
 [[nodiscard]] uint32_t BurningInHandAgainTurns(float distance, float leastRunDistance, float thingSpeed, uint32_t tableTurns);
 
-/// The distance a villager is from a reaction as it is spread: half the sum of how far apart they are along each axis.
-/// Each position is first taken as the game keeps it, in map units, and back to metres
+/// The distance a villager is from a reaction as it is spread: half the sum of how far apart their map positions are
+/// along each axis, in metres. Each whole map unit changes to metres before the subtraction.
+[[nodiscard]] float SpreadDistance(const map_coords::MapCoords& villager, const map_coords::MapCoords& reaction);
+/// The same for two points in metres. Each point first becomes a map position, as the game keeps it.
 [[nodiscard]] float SpreadDistance(glm::vec2 villager, glm::vec2 reaction);
 
 /// Whether a living thing can get a priority for a reaction at a distance: its kind reacts to the reaction, and the
