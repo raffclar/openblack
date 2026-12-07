@@ -7,6 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cmath>
 #include <cstdint>
 
 #include <bit>
@@ -693,6 +694,27 @@ TEST(PhysicsTurn, SinkingAndBobbing)
 	EXPECT_TRUE(turn::Bobbed(1.0f, -0.5f));
 	EXPECT_FALSE(turn::Bobbed(0.0f, 0.5f));
 	EXPECT_FLOAT_EQ(turn::PushForce(10.0f), 98.1f);
+}
+
+TEST(PhysicsTurn, APushActsAlongTheOffsetOrIsTheOffsetWhenNoPartOfItCounts)
+{
+	// The force goes along the offset: the length of the push is the force
+	const auto push = turn::PushAlong({0.0f, 3.0f, 4.0f}, 10.0f);
+	EXPECT_FLOAT_EQ(push.x, 0.0f);
+	EXPECT_FLOAT_EQ(push.y, 6.0f);
+	EXPECT_FLOAT_EQ(push.z, 8.0f);
+	// No offset gives no push
+	EXPECT_EQ(turn::PushAlong(glm::vec3(0.0f), 10.0f), glm::vec3(0.0f));
+	// A part that is not a number counts as zero in the compare, so the offset is added as it is: the zero parts stay
+	// zero and do not become a number that is not a number
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	const auto odd = turn::PushAlong({nan, 0.0f, 0.0f}, 10.0f);
+	EXPECT_TRUE(std::isnan(odd.x));
+	EXPECT_EQ(odd.y, 0.0f);
+	EXPECT_EQ(odd.z, 0.0f);
+	// With one part that counts, the push divides by the length, and each part is not a number
+	const auto scaled = turn::PushAlong({nan, 1.0f, 0.0f}, 10.0f);
+	EXPECT_TRUE(std::isnan(scaled.y));
 }
 
 TEST(PhysicsTurn, CollisionSoundsFollowWhatMadeThemButOne)
