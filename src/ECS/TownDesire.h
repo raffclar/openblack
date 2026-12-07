@@ -79,6 +79,7 @@ struct DesireInputs
 	float alignment {0.0f};
 	/// The player's tribal power over children
 	float tribalPower4 {1.0f};
+	/// The town's crèche works: its own crèche, or another civic building that stands in for it
 	bool crecheFunctional {false};
 	float belief {0.0f};
 	float protection {0.0f};

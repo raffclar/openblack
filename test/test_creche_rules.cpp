@@ -189,3 +189,35 @@ TEST(CrecheRules, LosingTheTownsCrecheHandsOverToTheFirstWorkingBuildingThatTake
 	// Losing a spare leaves the town without one
 	EXPECT_EQ(CrecheAfterLoss(false, others), std::nullopt);
 }
+
+TEST(CrecheRules, TheTownHoldsABuildingThatWorkedAsItsCrecheAfterItGoes)
+{
+	// A building that worked as the town's crèche goes: the town continues to hold it
+	EXPECT_TRUE(HoldsGoneCreche(false, true, false));
+	// A different building goes: the hold does not change
+	EXPECT_FALSE(HoldsGoneCreche(false, false, false));
+	EXPECT_TRUE(HoldsGoneCreche(false, false, true));
+	// A crèche goes: the town holds a new crèche or none, never a building that went
+	EXPECT_FALSE(HoldsGoneCreche(true, true, true));
+	EXPECT_FALSE(HoldsGoneCreche(true, false, true));
+}
+
+TEST(CrecheRules, ANewCrecheBecomesTheTownsOnlyWhenTheTownHoldsNone)
+{
+	EXPECT_TRUE(TakesNewCreche(false, false));
+	EXPECT_FALSE(TakesNewCreche(true, false));
+	// A hold on a building that went stops it
+	EXPECT_FALSE(TakesNewCreche(false, true));
+}
+
+TEST(CrecheRules, TheTownsCrecheWorksForChildrenOnlyWhenItsHeldBuildingWorks)
+{
+	// The town's own crèche, or a civic building that stands in for it, that works
+	EXPECT_TRUE(TownCrecheWorks(true, true, false));
+	// It does not work, or the town holds no building
+	EXPECT_FALSE(TownCrecheWorks(true, false, false));
+	EXPECT_FALSE(TownCrecheWorks(false, false, false));
+	// A hold on a building that went
+	EXPECT_FALSE(TownCrecheWorks(false, false, true));
+	EXPECT_FALSE(TownCrecheWorks(true, true, true));
+}

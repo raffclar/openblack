@@ -25,6 +25,7 @@
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
+#include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/PuzzleGame.h"
@@ -508,5 +509,8 @@ physics_classes::ClassFacts physics_classes::Classify(const Registry& registry, 
 	{
 		facts.dynamic = facts.canBecomePhysicsObject && !inputs.immovable;
 	}
+	// A model that follows the land has a body that follows it too. The physical shield's dome always follows the land.
+	facts.followsLand =
+	    facts.body == BodyKind::ShieldDome || (facts.body == BodyKind::Model && registry.AllOf<MorphWithTerrain>(entity));
 	return facts;
 }

@@ -83,6 +83,11 @@ struct Town
 	/// Its crèche, where its children spend their days: the first of its crèches to work, none until then. When it goes
 	/// another of the town's working civic buildings may stand in for it.
 	entt::entity creche {entt::null};
+	/// A building that worked as its graveyard (crèche) in place of a graveyard (crèche) went. As in the original game, the
+	/// town continues to hold that building as its graveyard (crèche). Thus it does not want or take a new one until one of
+	/// its graveyards (crèches) goes.
+	bool graveyardGone {false};
+	bool crecheGone {false};
 	/// Its wants have just changed (a store stocked from empty, a building site added, a death): its waiting disciples
 	/// look for work again soon. Up for the rest of the turn it is raised in and the whole of the next.
 	bool desiresChanged {false};

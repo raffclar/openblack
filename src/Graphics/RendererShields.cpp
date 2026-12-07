@@ -9,8 +9,8 @@
 
 #define LOCATOR_IMPLEMENTATIONS 1
 
-// The physical shield's domes: the solid shield model, lit where it stands, its alpha textured parts added over what is
-// behind
+// The physical shield's domes: the solid shield model on the shape of the land, lit where it stands, its alpha textured
+// parts added over what is behind
 
 #include <cstdint>
 
@@ -81,7 +81,10 @@ void Renderer::DrawShieldDomes(const DrawSceneDesc& desc) const
 		                        glm::scale(glm::vec3(dome.scale));
 		L3DMeshSubmitDesc submitDesc = {};
 		submitDesc.viewId = TranslucentPassOf(desc.viewId);
-		submitDesc.program = _shaderManager->GetShader("Object");
+		// The dome takes the shape of the land under it: each vertex goes up by the land under it, less the land under
+		// the middle of the dome. The game does this again at each draw, at the size and the angle that it draws.
+		submitDesc.program = _shaderManager->GetShader("ObjectHeightMapSingleBone");
+		submitDesc.morphWithTerrain = true;
 		submitDesc.modelMatrices = &model;
 		submitDesc.matrixCount = 1;
 		// The dome's model is depth sorted whole, by the key of a placed model at its place

@@ -182,5 +182,8 @@ inline constexpr float k_FelledSoundHeight = 10.0f;
 
 /// The force a living thing pushes an object out of its way with: the object's weight
 [[nodiscard]] float PushForce(float weight);
+/// The steady push that a living thing adds to a body: the force along the offset from the object's place to the
+/// centre of the body. When each part of the offset is zero or not a number, the push is the offset as it is.
+[[nodiscard]] glm::vec3 PushAlong(glm::vec3 offset, float force);
 
 } // namespace openblack::physics::turn

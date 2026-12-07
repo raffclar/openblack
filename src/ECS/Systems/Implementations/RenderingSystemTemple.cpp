@@ -241,7 +241,8 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 	_renderContext.instancedDrawDescs.clear();
 	for (const auto& [meshId, desc] : meshIds)
 	{
-		auto [drawDesc, _] = _renderContext.instancedDrawDescs.emplace(std::piecewise_construct, std::forward_as_tuple(meshId),
+		auto [drawDesc, _] = _renderContext.instancedDrawDescs.emplace(std::piecewise_construct,
+		                                                               std::forward_as_tuple(graphics::RigidList(meshId)),
 		                                                               std::forward_as_tuple(offset, desc.first, desc.second));
 		// Every room part is drawn whole, however far off
 		drawDesc->second.filled = desc.first;
@@ -317,7 +318,8 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 	}
 	for (const auto& [meshId, count] : peopleCounts)
 	{
-		auto [drawDesc, _] = _renderContext.instancedDrawDescs.emplace(std::piecewise_construct, std::forward_as_tuple(meshId),
+		auto [drawDesc, _] = _renderContext.instancedDrawDescs.emplace(std::piecewise_construct,
+		                                                               std::forward_as_tuple(graphics::RigidList(meshId)),
 		                                                               std::forward_as_tuple(offset, count, false));
 		drawDesc->second.perEntity = true;
 		drawDesc->second.bonePalette = true;
@@ -327,7 +329,8 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 	}
 	for (const auto& [meshId, count] : creatureCounts)
 	{
-		auto [drawDesc, _] = _renderContext.instancedDrawDescs.emplace(std::piecewise_construct, std::forward_as_tuple(meshId),
+		auto [drawDesc, _] = _renderContext.instancedDrawDescs.emplace(std::piecewise_construct,
+		                                                               std::forward_as_tuple(graphics::RigidList(meshId)),
 		                                                               std::forward_as_tuple(offset, count, false));
 		drawDesc->second.perEntity = true;
 		drawDesc->second.hiddenFromReflection = true;
@@ -352,7 +355,7 @@ void RenderingSystemTemple::PrepareDrawUploadUniforms(bool drawBoundingBox)
 		    auto l3dMesh = entt::locator<resources::ResourcesInterface>::value().GetMeshes().Handle(mesh.id);
 
 		    // The parts PrepareDrawDescs left out, as the main room's but its doors from the other rooms, have no draw
-		    auto desc = _renderContext.instancedDrawDescs.find(mesh.id);
+		    auto desc = _renderContext.instancedDrawDescs.find(graphics::RigidList(mesh.id));
 		    if (_loadedRooms.contains(templePart.room) && desc != _renderContext.instancedDrawDescs.end())
 		    {
 			    auto offset = uniformOffsets.insert(std::make_pair(mesh.id, 0));
@@ -380,7 +383,7 @@ void RenderingSystemTemple::PrepareDrawUploadUniforms(bool drawBoundingBox)
 			    return;
 		    }
 		    auto offset = uniformOffsets.insert(std::make_pair(mesh.id, 0));
-		    const auto desc = _renderContext.instancedDrawDescs.find(mesh.id);
+		    const auto desc = _renderContext.instancedDrawDescs.find(graphics::RigidList(mesh.id));
 		    auto modelMatrix = glm::mat4(transform.rotation);
 		    modelMatrix = glm::translate(modelMatrix, transform.position * transform.rotation);
 		    modelMatrix = glm::scale(modelMatrix, transform.scale);
@@ -393,7 +396,7 @@ void RenderingSystemTemple::PrepareDrawUploadUniforms(bool drawBoundingBox)
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	for (const auto& person : Locator::temple::value().GetPeople())
 	{
-		const auto desc = _renderContext.instancedDrawDescs.find(person.mesh);
+		const auto desc = _renderContext.instancedDrawDescs.find(graphics::RigidList(person.mesh));
 		if (desc == _renderContext.instancedDrawDescs.end() || !desc->second.bonePalette)
 		{
 			continue;
@@ -418,8 +421,8 @@ void RenderingSystemTemple::PrepareDrawUploadUniforms(bool drawBoundingBox)
 		    [this, &registry, &uniformOffsets](const entt::entity entity, const CreatureCopy& copy, const CaveCreature& cave,
 		                                       const Transform& transform) {
 			    const auto mesh = CopiedMesh(registry, copy);
-			    const auto desc =
-			        mesh.has_value() ? _renderContext.instancedDrawDescs.find(*mesh) : _renderContext.instancedDrawDescs.end();
+			    const auto desc = mesh.has_value() ? _renderContext.instancedDrawDescs.find(graphics::RigidList(*mesh))
+			                                       : _renderContext.instancedDrawDescs.end();
 			    if (desc == _renderContext.instancedDrawDescs.end())
 			    {
 				    return;

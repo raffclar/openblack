@@ -36,6 +36,7 @@
 #include "ECS/Components/Fixed.h"
 #include "ECS/Components/Footpath.h"
 #include "ECS/Components/Mesh.h"
+#include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Pot.h"
@@ -51,6 +52,7 @@
 #include "ECS/Dances.h"
 #include "ECS/FinishedBuildings.h"
 #include "ECS/GamePlayers.h"
+#include "ECS/LandFollowRules.h"
 #include "ECS/OwnTemple.h"
 #include "ECS/PlayerColour.h"
 #include "ECS/PlayerTowns.h"
@@ -908,6 +910,11 @@ entt::entity WorshipSiteSystem::Place(entt::entity temple, Tribe tribe, uint8_t 
 	const auto ground = glm::vec3(templePosition.x, _world->LandHeightAt(Across(templePosition)), templePosition.z);
 	registry.Assign<Transform>(site, ground, glm::mat3(portable_math::EulerAngleY(-facing)), glm::vec3(1.0f));
 	registry.Assign<Mesh>(site, _world->SiteMesh(temple), static_cast<int8_t>(0), static_cast<int8_t>(0));
+	// The site takes the shape of the land under it
+	if constexpr (ecs::land_follow::k_WorshipSiteFollowsLand)
+	{
+		registry.Assign<MorphWithTerrain>(site);
+	}
 	registry.Assign<BuildProgress>(site, 0.0f);
 	registry.Assign<WorshipChants>(site);
 	registry.Assign<WorshipSite>(site, WorshipSite {

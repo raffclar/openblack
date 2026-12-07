@@ -131,7 +131,7 @@ TEST(InstanceWalk, ASkippedThingThatTheTestAcceptsStaysSkipped)
 	walk.Start(keys.Of(1), std::vector {Entity(4), Entity(2), Entity(8)});
 	walk.Entries()[0].kind = Kind::Skipped;
 	walk.Entries()[1].kind = Kind::Skipped;
-	walk.SetGone(walk.Entries()[2], 11, glm::mat4(1.0f));
+	walk.SetGone(walk.Entries()[2], openblack::graphics::RigidList(11), glm::mat4(1.0f));
 	const std::vector<uint32_t> marks {2, 4, 8};
 	const auto gone = walk.Unknown(marks, [](entt::entity entity) { return entity == Entity(4); });
 	EXPECT_EQ(gone, 1u);
@@ -163,13 +163,13 @@ TEST(InstanceWalk, AThingTooFarOffKeepsItsSlot)
 	walk.Start(keys.Of(1), std::vector {Entity(4), Entity(2)});
 	auto& entry = walk.Entries()[1];
 	const auto model = glm::mat4(2.0f);
-	walk.SetGone(entry, 11, model);
+	walk.SetGone(entry, openblack::graphics::RigidList(11), model);
 	EXPECT_EQ(entry.kind, Kind::Gone);
-	EXPECT_EQ(walk.SlotOf(entry).mesh, 11u);
+	EXPECT_EQ(walk.SlotOf(entry).list.mesh, 11u);
 	EXPECT_EQ(walk.SlotOf(entry).model, model);
 	// A later visit that finds the thing again uses the same slot
-	walk.SetGone(entry, 12, glm::mat4(3.0f));
-	EXPECT_EQ(walk.SlotOf(entry).mesh, 12u);
+	walk.SetGone(entry, openblack::graphics::RigidList(12), glm::mat4(3.0f));
+	EXPECT_EQ(walk.SlotOf(entry).list.mesh, 12u);
 	EXPECT_EQ(walk.CountOf(Kind::Gone), 1u);
 }
 
@@ -192,9 +192,9 @@ TEST(InstanceWalk, ARestartKeepsWhatTheWalkFoundForTheThingsThatStay)
 	Walk walk;
 	walk.Start(keys.Of(1), std::vector {Entity(4), Entity(2), Entity(8), Entity(6)});
 	walk.Entries()[0].kind = Kind::Skipped;
-	walk.SetGone(walk.Entries()[1], 11, glm::mat4(2.0f));
+	walk.SetGone(walk.Entries()[1], openblack::graphics::RigidList(11), glm::mat4(2.0f));
 	walk.Entries()[2].kind = Kind::Live;
-	walk.SetGone(walk.Entries()[3], 12, glm::mat4(3.0f));
+	walk.SetGone(walk.Entries()[3], openblack::graphics::RigidList(12), glm::mat4(3.0f));
 	// Thing 8 went, thing 7 came, and thing 6 has a new version: the entity number went to another thing
 	const std::vector visits {Entity(7), Entity(6, 1), Entity(2), Entity(4)};
 	walk.Restart(keys.Of(2), visits, [](entt::entity /*entity*/) { return false; });
@@ -207,7 +207,7 @@ TEST(InstanceWalk, ARestartKeepsWhatTheWalkFoundForTheThingsThatStay)
 	EXPECT_EQ(walk.Entries()[0].kind, Kind::Unknown);
 	EXPECT_EQ(walk.Entries()[1].kind, Kind::Unknown);
 	EXPECT_EQ(walk.Entries()[2].kind, Kind::Gone);
-	EXPECT_EQ(walk.SlotOf(walk.Entries()[2]).mesh, 11u);
+	EXPECT_EQ(walk.SlotOf(walk.Entries()[2]).list.mesh, 11u);
 	EXPECT_EQ(walk.SlotOf(walk.Entries()[2]).model, glm::mat4(2.0f));
 	EXPECT_EQ(walk.Entries()[3].kind, Kind::Skipped);
 	EXPECT_EQ(walk.CountOf(Kind::Gone), 1u);

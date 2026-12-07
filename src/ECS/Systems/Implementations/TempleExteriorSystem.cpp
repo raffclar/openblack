@@ -137,6 +137,7 @@ void TempleExteriorSystem::UpdateTurn()
 		    }
 		    // Each turn the own temple of the player grows toward its player's goodness, and toward the size that the turn
 		    // of its player gave it. An older temple of the player keeps its look.
+		    const glm::vec2 before {exterior.size, exterior.alignment};
 		    if (ecs::own_temple::Of(registry, temple.owner) == entity)
 		    {
 			    exterior.alignmentTarget = TempleExteriorMorph::AlignmentTarget(alignment.GetPlayerAlignment(temple.owner));
@@ -146,10 +147,10 @@ void TempleExteriorSystem::UpdateTurn()
 		    const glm::vec2 look {exterior.size, exterior.alignment};
 		    // A loaded game has the look but not the blended mesh, which is made again
 		    const bool meshLoaded = Locator::resources::value().GetMeshes().Contains(mesh.id);
-		    if (TempleExteriorMorph::NeedsBlend(exterior.morphed, look, meshLoaded))
+		    if (const auto blend = TempleExteriorMorph::TurnBlend(exterior.morphed, before, look, meshLoaded))
 		    {
-			    Morph(entity, mesh, look, temple.owner, made);
-			    exterior.morphed = look;
+			    Morph(entity, mesh, *blend, temple.owner, made);
+			    exterior.morphed = *blend;
 		    }
 	    });
 	FinishMorphs(made);

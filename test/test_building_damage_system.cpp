@@ -200,7 +200,7 @@ public:
 		{
 			return {};
 		}
-		return {{.material = 0, .triangles = Wall(8, 2, 2.0f, -8.0f)}};
+		return {{.material = 0, .triangles = houseModel}};
 	}
 	[[nodiscard]] entt::id_type MakeModel(const std::string& name, entt::id_type source,
 	                                      std::span<const building_world::DrawnPart> parts) override
@@ -284,6 +284,8 @@ public:
 	FakeDynamics dynamics;
 	MiddleRandom random;
 	entt::entity house {entt::null};
+	/// The triangles of the model of the house
+	std::vector<std::array<damage::Corner, 3>> houseModel {Wall(8, 2, 2.0f, -8.0f)};
 	std::map<entt::entity, PlayerNames> players;
 	std::vector<std::string> made;
 	std::map<entt::id_type, size_t> models;
@@ -450,6 +452,38 @@ TEST(BuildingDamageSystem, EveryPieceOfABuildingTakesAPlaceInTheCountOfThingsMad
 	auto taken = f.world->placesTaken;
 	std::ranges::sort(taken);
 	EXPECT_EQ(taken, launched);
+}
+
+TEST(BuildingDamageSystem, AStruckPieceTakesTheSnowOfTheWholeModelAndAFallingPieceOfTheBrokenModel)
+{
+	Fixture f;
+	// A square of the house floats above the land, far from the blow. It holds on to nothing.
+	const auto floating = Wall(1, 1, 2.0f, 20.0f);
+	for (auto triangle : floating)
+	{
+		for (auto& corner : triangle)
+		{
+			corner.position.y += 10.0f;
+		}
+		f.world->houseModel.push_back(triangle);
+	}
+	f.RockStrikes(k_HousePosition + glm::vec3(0.0f, 2.0f, 0.0f), damage::k_BreakingMomentum + 1.0f, PlayerNames::PLAYER_ONE);
+	const auto pieces = f.world->Pieces();
+	ASSERT_FALSE(pieces.empty());
+	const auto& registry = f.world->registry;
+	const auto from = [&registry](PieceSnow snow) {
+		return [&registry, snow](entt::entity piece) { return registry.Get<const BuildingPiece>(piece).snow == snow; };
+	};
+	// The pieces that the blow strikes off show the snow of the whole model
+	EXPECT_TRUE(std::ranges::any_of(pieces, from(PieceSnow::BuildingModel)));
+	// The floating square falls off the broken model and shows its snow
+	const glm::vec3 square = k_HousePosition + glm::vec3(21.0f, 11.0f, 0.0f);
+	const auto fallen = std::ranges::find_if(pieces, [&registry, square](entt::entity piece) {
+		return glm::distance(registry.Get<const Transform>(piece).position, square) < 0.01f;
+	});
+	ASSERT_NE(fallen, pieces.end());
+	EXPECT_EQ(registry.Get<const BuildingPiece>(*fallen).snow, PieceSnow::BrokenModel);
+	EXPECT_FALSE(std::ranges::any_of(pieces, from(PieceSnow::None)));
 }
 
 TEST(BuildingDamageSystem, ABuildingCountsItsBrokenModelsAndARepairedOneBreaksIntoANewModel)

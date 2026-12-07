@@ -130,6 +130,9 @@ public:
 	/// Where a hunter sees its prey: the map position of the prey. An animal has the altitude of its map position. Any
 	/// other thing has the height of its body above the land under the body as the altitude.
 	[[nodiscard]] static map_coords::MapCoords PreyPlaceOf(entt::entity prey);
+	/// A wolf brings its prey down: the prey gets the mark, the life of a brought-down thing and the state Downed. The
+	/// walk of a villager keeps its goal.
+	void BringDown(entt::entity wolf, entt::entity prey);
 
 private:
 	// Moving
@@ -285,8 +288,6 @@ private:
 	void Abandon(entt::entity wolf, components::Animal& animal);
 	void Chase(entt::entity wolf, components::Animal& animal);
 	void Pounce(entt::entity wolf, components::Animal& animal);
-	/// A wolf brings its prey down
-	void BringDown(entt::entity wolf, entt::entity prey);
 	void FinishPouncing(entt::entity wolf, components::Animal& animal, entt::entity prey);
 	static void WaitForClip(components::Animal& animal, components::AnimalState next);
 	void Eat(entt::entity wolf, components::Animal& animal);

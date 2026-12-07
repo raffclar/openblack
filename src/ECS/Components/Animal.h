@@ -215,8 +215,11 @@ struct HuntState
 	entt::entity prey {entt::null};
 	/// The turn its chase started
 	uint32_t huntStart {0};
-	/// Where the prey it last found was, which it goes to if it finds none
-	std::optional<glm::vec2> remembered;
+	/// Where the prey it last found was, which it goes to if it finds none. This is the map position of the prey, in
+	/// 16.16 map units, as the game keeps it. Metres cannot keep every map position far from the corner of the map.
+	std::optional<glm::ivec2> remembered;
+	/// Whether it has a place to go back to. The game counts the place (0, 0) as no place.
+	[[nodiscard]] bool HasRememberedPlace() const { return remembered.has_value() && *remembered != glm::ivec2(0, 0); }
 	/// What it is eating. The mouthfuls left are the animal's count of turns.
 	entt::entity food {entt::null};
 };

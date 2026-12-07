@@ -1080,6 +1080,7 @@ void Game::RefreshHeldView()
 {
 	auto& config = Locator::config::value();
 	_entitiesReadyFor = Locator::camera::value().GetViewProjectionMatrix();
+	_entitiesReadyAtWrites = InspectorViewWrites();
 	// The villagers in view get the poses of the held frame again, for this camera
 	Locator::livingActionSystem::value().PoseVillagersInView(*_entitiesReadyFor);
 	// The land's draw list goes by this camera, at the same turn
@@ -1130,6 +1131,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				// The villagers in view are posed for the camera the frame is drawn from
 				ShowInspectorCamera(true);
 				_entitiesReadyFor = Locator::camera::value().GetViewProjectionMatrix();
+				_entitiesReadyAtWrites = InspectorViewWrites();
 				Locator::livingActionSystem::value().PoseVillagersInView(*_entitiesReadyFor);
 				// The eyes of the villagers in high detail blink and turn by the game time of the frame, once each frame
 				Locator::highDetailSystem::value().PlaceEyes(static_cast<uint32_t>(clock.GetFrameGameTime().count()),

@@ -48,6 +48,8 @@ TownForPlans With(std::initializer_list<AbodeNumber> built)
 	for (const auto number : built)
 	{
 		town.built.at(static_cast<size_t>(number)) = 1;
+		town.holdsCreche = town.holdsCreche || number == AbodeNumber::Creche;
+		town.holdsGraveyard = town.holdsGraveyard || number == AbodeNumber::Graveyard;
 	}
 	return town;
 }
@@ -112,6 +114,28 @@ TEST(PlannedBuildingRules, CivicBuildingsAreWantedUntilTheTownHasOne)
 	auto withPitch = With({AbodeNumber::FootballPitch});
 	withPitch.football = true;
 	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::FootballPitch, 1.0f), withPitch), 0.0f);
+}
+
+TEST(PlannedBuildingRules, ACrecheAndAGraveyardAreWantedByTheTownsHoldNotByItsBuildings)
+{
+	// A building that worked as the crèche went: the town holds it and wants no crèche, as in the original game
+	auto heldGone = With({});
+	heldGone.holdsCreche = true;
+	heldGone.holdsGraveyard = true;
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::Creche, 0.35f), heldGone), 0.0f);
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::Graveyard, 0.3f), heldGone), 0.0f);
+	// A spare crèche went and the town holds none: it wants one, also with another crèche built
+	auto spareGone = With({AbodeNumber::Creche, AbodeNumber::Graveyard});
+	spareGone.holdsCreche = false;
+	spareGone.holdsGraveyard = false;
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::Creche, 0.35f), spareGone), 0.35f);
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::Graveyard, 0.3f), spareGone), 0.3f);
+	// The miracle dispenser reads the same hold
+	auto dispenser = With({AbodeNumber::TownCentre, AbodeNumber::StoragePit, AbodeNumber::Workshop});
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::SpellDispenser, 0.3f), dispenser), 0.0f);
+	dispenser.holdsCreche = true;
+	dispenser.holdsGraveyard = true;
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::SpellDispenser, 0.3f), dispenser), 0.3f);
 }
 
 TEST(PlannedBuildingRules, AVillageCentreAndATotemShutEachOtherOut)

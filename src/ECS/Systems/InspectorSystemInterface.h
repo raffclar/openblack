@@ -90,6 +90,9 @@ public:
 	[[nodiscard]] virtual bool HoldsFixedStepAtService() const { return false; }
 	/// Tools: true while a picture that the inspector asked for needs the next frames to play
 	[[nodiscard]] virtual bool PictureWaits() const { return false; }
+	/// Tools: how many queries that can change what a held frame draws the inspector did, for example an edit that makes
+	/// or moves a thing
+	[[nodiscard]] virtual uint64_t ViewWrites() const { return 0; }
 	/// Tools: the next land or scenario that starts records the input made from its first frame on, with the frames as
 	/// ReplayOnLoad reads them. The recording goes to the file as the inspector stops.
 	virtual void RecordInputOnLoad([[maybe_unused]] const std::filesystem::path& path) {}
