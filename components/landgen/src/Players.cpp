@@ -40,6 +40,13 @@ constexpr float k_WaterAltitude = 1.0f;
 	return std::sqrt((dx * dx) + (dz * dz));
 }
 
+/// True when the start at `place` is nearer than settings.templeGap to one of `others`
+[[nodiscard]] bool NearATemple(Start place, std::span<const Start> others, const Settings& settings)
+{
+	const float gap = settings.templeGap / k_MetresPerCorner;
+	return std::ranges::any_of(others, [&](const Start& other) { return Distance(place.x, place.z, other.x, other.z) < gap; });
+}
+
 /// The most rise or fall from the middle to the ground of the flat circle, in height units of 0.67 m
 [[nodiscard]] float RoughnessAt(const Grid<float>& heights, const HeightCurve& curve, int x, int z, int reach)
 {
@@ -884,7 +891,8 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 			std::optional<Partial> lineChild;
 			for (const auto& candidate : candidates)
 			{
-				if (partOf(candidate.place.x, candidate.place.z) != firstPart || (candidate.seaPlayers & (1u << player)) == 0)
+				if (partOf(candidate.place.x, candidate.place.z) != firstPart || (candidate.seaPlayers & (1u << player)) == 0 ||
+				    NearATemple(candidate.place, std::span(parent.starts).first(parent.count), settings))
 				{
 					continue;
 				}
@@ -1021,7 +1029,8 @@ std::vector<Partial> CompleteArrangements(const Grid<float>& heights, const Grid
 		}
 		for (const auto& candidate : candidates)
 		{
-			if (partOf(candidate.place.x, candidate.place.z) != part || (candidate.seaPlayers & (1u << player)) == 0)
+			if (partOf(candidate.place.x, candidate.place.z) != part || (candidate.seaPlayers & (1u << player)) == 0 ||
+			    NearATemple(candidate.place, std::span(parent.starts).first(parent.count), settings))
 			{
 				continue;
 			}
@@ -1240,7 +1249,9 @@ std::vector<Arrangement> players::MovesOfOneStart(const Grid<float>& heights, co
 		for (const auto& candidate : candidates)
 		{
 			if (partOf(candidate.place.x, candidate.place.z) != firstPart ||
-			    (candidate.place.x == starts[player].x && candidate.place.z == starts[player].z))
+			    (candidate.place.x == starts[player].x && candidate.place.z == starts[player].z) ||
+			    NearATemple(candidate.place, starts.first(player), settings) ||
+			    NearATemple(candidate.place, starts.subspan(player + 1, count - player - 1), settings))
 			{
 				continue;
 			}
