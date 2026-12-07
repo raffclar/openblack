@@ -897,7 +897,7 @@ void AddLandedAnimalAndAThrow(std::vector<Scenario>& all)
 	                .quantity = checks::Quantity::AnimalTopState,
 	                .index = 0,
 	                .afterTurns = 11,
-	                .byTurn = 27,
+	                .byTurn = 28,
 	                .throughout = true,
 	                .atLeast = 10.0},
 	               {.label = "the tiger that stands runs from the rock",
