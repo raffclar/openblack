@@ -79,6 +79,7 @@ public:
 	[[nodiscard]] bool HoldsFixedStep() const override;
 	[[nodiscard]] bool HoldsFixedStepAtService() const override;
 	[[nodiscard]] bool PictureWaits() const override;
+	[[nodiscard]] uint64_t ViewWrites() const override { return _viewWrites; }
 	void RecordInputOnLoad(const std::filesystem::path& path) override;
 	[[nodiscard]] std::optional<std::string> StartSimRecord(const std::filesystem::path& path, uint32_t every,
 	                                                        const std::optional<std::filesystem::path>& limits,
@@ -136,6 +137,8 @@ private:
 	std::atomic<bool> _stopLoadingHelper {false};
 	/// A box waits for the player before the first land, and takes the keys and letters of the inspector
 	std::atomic<bool> _startupBoxShown {false};
+	/// The queries done that can change what a held frame draws
+	std::atomic<uint64_t> _viewWrites {0};
 	/// Wakes the helper when it must stop, so that the end of a load does not wait for its next answer
 	std::mutex _stopMutex;
 	std::condition_variable _stopSignal;

@@ -219,9 +219,20 @@ InspectorSystem::InspectorSystem(std::unique_ptr<inspector::Server> server, std:
 			Locator::landSystem::value().FinishSplitTurn();
 		}
 	});
-	_inspector.SetWriteLog([](const inspector::Request& request, const inspector::QueryResult& answer) {
+	_inspector.SetWriteLog([this](const inspector::Request& request, const inspector::QueryResult& answer) {
 		if (answer.Ok())
 		{
+			// A thing that a tool made or moved shows in the next frame, also in a picture of a held run. The land's draw
+			// list is made again for it, as for a cut of the camera.
+			if (inspector::WriteChangesHeldView(request.query))
+			{
+				++_viewWrites;
+				if (Locator::objectDrawListSystem::has_value() &&
+				    Locator::objectDrawListSystem::value().GetSummary().rebuildsAsked == 0)
+				{
+					Locator::objectDrawListSystem::value().RequestRebuild(1);
+				}
+			}
 			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Inspector wrote: {} {}", request.query, inspector::Dump(request.params));
 		}
 		else

@@ -1279,6 +1279,20 @@ TEST(InspectorRunControl, AScenarioAskedForIsLoadingUntilItsThingsAreLaidOut)
 	EXPECT_EQ(Json::parse(inspector.HandleWhileLoading(R"({"query": "game.state"})", *loading))["result"]["ready"], false);
 }
 
+// A thing that a tool makes or moves while the run holds shows in the next picture. A picture or a camera move does not
+// make the things ready again for this reason.
+TEST(InspectorRunControl, AnEditWhileTheRunHoldsChangesTheHeldView)
+{
+	EXPECT_TRUE(WriteChangesHeldView("edit.create"));
+	EXPECT_TRUE(WriteChangesHeldView("edit.move"));
+	EXPECT_TRUE(WriteChangesHeldView("edit.destroy"));
+	EXPECT_TRUE(WriteChangesHeldView("editor.act"));
+	EXPECT_TRUE(WriteChangesHeldView("creatures.move"));
+	EXPECT_FALSE(WriteChangesHeldView("screenshot.take"));
+	EXPECT_FALSE(WriteChangesHeldView("camera.set"));
+	EXPECT_FALSE(WriteChangesHeldView("input.key"));
+}
+
 // Two held pictures asked for at once take turns: the second's camera goes in place once the first's frames are free,
 // and each answer says the frame its picture is taken
 TEST(InspectorScreenshot, HeldPicturesTakeTurns)

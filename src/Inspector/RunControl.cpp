@@ -449,3 +449,9 @@ std::optional<std::string> openblack::inspector::ScenarioLoading(const std::opti
 	}
 	return "scenario " + std::string(*scenario);
 }
+
+bool openblack::inspector::WriteChangesHeldView(std::string_view query)
+{
+	// The edits make, move, turn and take out things, and the editor's acts place them
+	return query.starts_with("edit.") || query.starts_with("editor.") || query == "creatures.move";
+}
