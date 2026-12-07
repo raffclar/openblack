@@ -1326,6 +1326,11 @@ bool Game::ServeHeldRun()
 	return true;
 }
 
+uint64_t Game::InspectorViewWrites()
+{
+	return Locator::inspector::has_value() ? Locator::inspector::value().ViewWrites() : 0;
+}
+
 bool Game::RunFrame() noexcept
 {
 	// A run that a tool steps plays no frame while the tool holds it. The wall clock sets the number of these frames.
@@ -1373,9 +1378,10 @@ bool Game::RunFrame() noexcept
 		// The frame is drawn from where the inspector shows the camera (an override, a picture's), while everything the
 		// game did this frame went by its own camera, which it gets back once the frame is drawn
 		ShowInspectorCamera(true);
-		// A held frame with a new camera, such as the camera of a picture, first makes the things in view ready for it
+		// A held frame with a new camera, or after a tool changed a thing, first makes the things in view ready
 		if (sim_run::RefreshesHeldView(_onlyDrawsHeldFrame, config.drawEntities, _entitiesReadyFor,
-		                               Locator::camera::value().GetViewProjectionMatrix()))
+		                               Locator::camera::value().GetViewProjectionMatrix(),
+		                               InspectorViewWrites() != _entitiesReadyAtWrites))
 		{
 			RefreshHeldView();
 		}

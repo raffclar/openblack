@@ -457,6 +457,8 @@ public:
 	/// A held frame makes the things in view ready again for the camera that it draws from. It does again only the parts
 	/// that depend on the camera: the animations get no time, and no thing of the world changes.
 	void RefreshHeldView();
+	/// The count of the inspector's queries that can change what a held frame draws: zero without the inspector
+	[[nodiscard]] static uint64_t InspectorViewWrites();
 	/// The keys of the camera, after the camera moved. They move the camera in the next frame.
 	void UpdateCameraKeys(std::chrono::microseconds deltaTime);
 	/// Whether the camera reads its keys in this frame. In the temple, without the interface or while a box has the
@@ -699,6 +701,8 @@ private:
 	bool _onlyDrawsHeldFrame {false};
 	/// The view and projection of the camera that last made the things in view ready for a draw
 	std::optional<glm::mat4> _entitiesReadyFor;
+	/// The count of the inspector's queries that change the view when the things in view were last made ready
+	uint64_t _entitiesReadyAtWrites {0};
 	/// The tool held the run in the frames before this frame, so they did not play
 	bool _heldBefore {false};
 	/// The time that the last frame that played gave to the animations of the frames
