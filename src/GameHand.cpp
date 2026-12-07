@@ -2414,7 +2414,8 @@ void Game::PlayHandGrabSound()
 	{
 		// The next turn makes a puff of dust where the hand grips the land, on each computer of a network game. The sound
 		// plays at once, only on this computer.
-		Locator::playerCommandSystem::value().Submit(player_commands::GripDust {
+		Locator::playerCommandSystem::value().Submit(player_commands::HandSpotVisual {
+		    .type = SpotVisualType::GripLandscape,
 		    .point = {position.x, Locator::terrainSystem::value().GetHeightAt(glm::xz(position)), position.z}});
 		// One of G_HandGrabLand_01 to _06, centred on the listener. The number comes from this computer's own seed, so
 		// that the synced numbers of the world do not change.
