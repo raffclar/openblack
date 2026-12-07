@@ -297,6 +297,8 @@ private:
 	void LoadMindFile(entt::entity entity, std::string_view name);
 	void UpdateCamera();
 	[[nodiscard]] bool IsFree(size_t creature) const;
+	/// Whether the mind of the creature stands still for a joint action or a fight
+	[[nodiscard]] bool IsMindStill(size_t creature) const;
 	[[nodiscard]] std::optional<entt::entity> CreatureAt(size_t index) const;
 	/// Puts the pointer on the middle of a creature's body, where the interface picks it
 	void PointAtBody(entt::entity creature) const;

@@ -3096,3 +3096,4 @@ if (OPENBLACK_PARSER_SANITIZERS)
                                           "UBSAN_OPTIONS=print_stacktrace=1"
   )
 endif ()
+openblack_setup_and_add_test(test_creature_joint_partner_removed test_creature_joint_partner_removed.cpp)

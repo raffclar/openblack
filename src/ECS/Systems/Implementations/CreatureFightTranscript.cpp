@@ -182,9 +182,21 @@ void CreatureFightSystem::NoteFightOver(entt::entity creature, std::string_view 
 	auto& transcript = Locator::fightTranscript::value();
 	const auto fight = transcript.GetRecorder().FightOf(entt::to_integral(creature));
 	const auto* found = fight.has_value() ? transcript.GetRecorder().Find(*fight) : nullptr;
-	// Only the first reason counts, as each side of a fight ends it
-	if (found == nullptr || found->ended.has_value())
+	if (found == nullptr)
 	{
+		return;
+	}
+	// Only the first reason ends the fight, as each side of a fight ends it. The first reason of the other side is a
+	// record of its own, so that the transcript keeps what the creature that stays does, such as after the game removed
+	// its opponent.
+	if (found->ended.has_value())
+	{
+		if (transcript.LastOf(creature, "fight_over").has_value() || transcript.LastOf(creature, "side_over").has_value())
+		{
+			return;
+		}
+		transcript.Note(creature, "side_over", {{"creature", fight_transcript::Id(creature)}, {"reason", reason}},
+		                std::nullopt);
 		return;
 	}
 	transcript.Note(creature, "fight_over", {{"creature", fight_transcript::Id(creature)}, {"reason", reason}}, std::nullopt);

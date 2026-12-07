@@ -1473,6 +1473,9 @@ struct Command
 	bool ctrl {false};
 	/// A help text waits for a click
 	bool waitsForClick {false};
+	/// With waitUntilFree, waits until the mind of this creature, by its place in the scenario's creatures, stands still
+	/// for a joint action or a fight, in place of the wait for its own creature
+	std::optional<size_t> waitUntilMindStill;
 	/// The creature a miracle is cast at, or that a script's action is done to in place of the object, by its place in
 	/// the scenario's creatures
 	std::optional<size_t> atCreature;

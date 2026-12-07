@@ -320,8 +320,13 @@ void CreatureMindSystem::KeepJointAction(entt::entity creature)
 	{
 		return;
 	}
+	// The mind finds a partner that the game removed at the start of its next turn
+	if (!registry.Valid(link->partner))
+	{
+		return;
+	}
 	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
-	if (mind == nullptr || !registry.Valid(link->partner))
+	if (mind == nullptr)
 	{
 		EndJointAction(creature);
 		return;
@@ -341,6 +346,30 @@ void CreatureMindSystem::KeepJointAction(entt::entity creature)
 	else if (turn == creature_friendship::JointTurn::Ends)
 	{
 		EndJointAction(creature);
+	}
+}
+
+void CreatureMindSystem::ForgetRemovedPartner(entt::entity creature, bool stopped)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* link = registry.Valid(creature) ? registry.TryGet<const CreaturePartner>(creature) : nullptr;
+	if (link == nullptr || registry.Valid(link->partner))
+	{
+		return;
+	}
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} forgets its partner {} that the game removed{}",
+	                    entt::to_integral(creature), entt::to_integral(link->partner),
+	                    !stopped && registry.AllOf<CreatureDemobilised>(creature) ? "; its mind goes free" : "");
+	// A stop with the partner frees the mind of the creature. The removed partner does not stop again.
+	if (stopped)
+	{
+		EndJointAction(creature);
+	}
+	// Else the mind forgets the partner. Only a stop with a partner frees a mind that stands still, and no partner is
+	// left. The mind frees itself, so the creature chooses its own plans again (deviation 320, vanilla-bugs 2920).
+	else
+	{
+		registry.Remove<CreaturePartner, CreatureDemobilised>(creature);
 	}
 }
 
