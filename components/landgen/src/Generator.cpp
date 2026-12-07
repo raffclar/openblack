@@ -443,16 +443,16 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	std::optional<ShapeTry> shorter;
 	std::optional<ShapeTry> longer;
 	// The slide after the rivers makes the coast shorter, and the shore keeps the coast that the slide makes, less the
-	// thin land. Thus the coast of a shape is the coast after the slide, with no thin land.
+	// thin land that sinks. Thus the coast of a shape is the coast after the slide, with no such thin land.
 	const auto coastAfterSlide = [&](const LandShape& shape) {
 		auto heights = shape.heights;
 		terrain::ErodeThermal(heights, SlideAfterRivers(settings), shape.cliffs.values);
 		auto dry = Mask(side, [&heights](size_t i) { return heights.values[i] > terrain::k_SeaLevel; });
-		// The shore puts the thin land under the sea, so the thin land has no coast
+		// The shore puts the thin land that the story does not have under the sea, so that land has no coast
 		if (settings.shelf.sinkThinLand)
 		{
 			const auto water = Mask(side, [&dry](size_t i) { return dry.values[i] == 0; });
-			const auto thin = terrain::ThinLand(water);
+			const auto thin = terrain::SinkingThinLand(water, seed);
 			for (size_t i = 0; i < dry.values.size(); ++i)
 			{
 				dry.values[i] = thin.values[i] != 0 ? 0 : dry.values[i];
@@ -2736,6 +2736,13 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	                                    land.features, cursedCircles, seed, settings.formations);
 	clock.Done("fairy rings and pillars");
 
+	// No sea stack stands on a drawn corner of a path. The sea stacks stand on the beach, where the other ground that
+	// stays clear does not hold them. The other things already keep out of the paths.
+	std::erase_if(land.features, [&drawnPaths](const features::Feature& feature) {
+		const int x = static_cast<int>(std::floor((feature.x / k_MetresPerCorner) + 0.5f));
+		const int z = static_cast<int>(std::floor((feature.z / k_MetresPerCorner) + 0.5f));
+		return feature.kind == features::Kind::Feature && drawnPaths.Contains(x, z) && drawnPaths.At(x, z) != 0;
+	});
 	// No tree or rock stands on a fish farm
 	std::erase_if(land.features, [&fishFarms](const features::Feature& feature) {
 		return std::ranges::any_of(fishFarms, [&feature](const settlement::Field& farm) {
