@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -143,14 +145,68 @@ struct Skeleton
 [[nodiscard]] Matrix RotationYXZ(const glm::vec3& euler);
 /// The x, y and z angles of a rotation matrix made by RotationYXZ
 [[nodiscard]] glm::vec3 EulerYXZ(const Matrix& m);
+// The small matrix operations below are always inline, because the pose of each creature uses them many times
+#if defined(_MSC_VER)
+#define OPENBLACK_SKELETAL_INLINE __forceinline
+#else
+#define OPENBLACK_SKELETAL_INLINE inline __attribute__((always_inline))
+#endif
+
 /// Row vector product a * b
-[[nodiscard]] Matrix Multiply(const Matrix& a, const Matrix& b);
-[[nodiscard]] Matrix Transpose(const Matrix& m);
+[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix Multiply(const Matrix& a, const Matrix& b)
+{
+	Matrix result {};
+	for (size_t r = 0; r < 3; ++r)
+	{
+		for (size_t c = 0; c < 3; ++c)
+		{
+			result[r][c] = (a[r][0] * b[0][c]) + (a[r][1] * b[1][c]) + (a[r][2] * b[2][c]);
+		}
+	}
+	return result;
+}
+[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix Transpose(const Matrix& m)
+{
+	Matrix result {};
+	for (size_t r = 0; r < 3; ++r)
+	{
+		for (size_t c = 0; c < 3; ++c)
+		{
+			result[r][c] = m[c][r];
+		}
+	}
+	return result;
+}
 [[nodiscard]] Matrix Inverse(const Matrix& m);
 /// a moved towards b by t, element by element
-[[nodiscard]] Matrix Lerp(const Matrix& a, const Matrix& b, float t);
+[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix Lerp(const Matrix& a, const Matrix& b, float t)
+{
+	Matrix result {};
+	for (size_t r = 0; r < 3; ++r)
+	{
+		for (size_t c = 0; c < 3; ++c)
+		{
+			result[r][c] = ((b[r][c] - a[r][c]) * t) + a[r][c];
+		}
+	}
+	return result;
+}
 /// Each row made unit length again, as keyframe rotations are after being blended
-[[nodiscard]] Matrix NormaliseRows(Matrix m);
+[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix NormaliseRows(Matrix m)
+{
+	for (auto& row : m)
+	{
+		const auto length = std::sqrt((row[0] * row[0]) + (row[1] * row[1]) + (row[2] * row[2]));
+		if (length > 0.0f)
+		{
+			for (auto& value : row)
+			{
+				value /= length;
+			}
+		}
+	}
+	return m;
+}
 
 /// The keyframe turns of animations, each turn made one time. A turn comes only from its three angles, thus a kept turn
 /// has the same bits as a new one. The store keeps the turns of a frame while the angles of the frame stay the same. It
