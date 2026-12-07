@@ -267,8 +267,10 @@ Grid<uint8_t> StartGroundMask(int side, std::span<const players::Start> starts, 
 constexpr float k_RimWidening = 5.0f;
 constexpr int k_MostRimWidenings = 3;
 
-/// The players whose start or town is not on the largest part of the land, as the paths see the land. The water of the
-/// paths before the lakes divides the land.
+/// The players whose start or town is on a part of the land that is not the largest part, as the paths see the land. The
+/// water of the paths before the lakes divides the land. A start or a town in that water is not on a part that a cliff
+/// cuts off: the sea divides it, as on the skirmish land where a player has an island of his own. Also, the wider ring
+/// does not change the flat ground of a town, so it cannot lift a town out of the water.
 [[nodiscard]] std::vector<size_t> CutOffStarts(const Grid<float>& heights, const HeightCurve& curve,
                                                const paths::Settings& settings, std::span<const StartArea> starts,
                                                std::span<const settlement::Site> towns)
@@ -290,11 +292,14 @@ constexpr int k_MostRimWidenings = 3;
 		return {};
 	}
 	const auto largest = static_cast<uint32_t>(std::distance(sizes.begin(), std::max_element(sizes.begin() + 1, sizes.end())));
-	const auto partAt = [&parts](float x, float z) { return parts.At(static_cast<int>(x), static_cast<int>(z)); };
+	const auto cutOff = [&parts, largest](float x, float z) {
+		const auto part = parts.At(static_cast<int>(x), static_cast<int>(z));
+		return part != 0 && part != largest;
+	};
 	std::vector<size_t> cut;
 	for (size_t player = 0; player < starts.size(); ++player)
 	{
-		if (partAt(starts[player].x, starts[player].z) != largest || partAt(towns[player].x, towns[player].z) != largest)
+		if (cutOff(starts[player].x, starts[player].z) || cutOff(towns[player].x, towns[player].z))
 		{
 			cut.push_back(player);
 		}
@@ -2969,6 +2974,9 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 		// The shore can make dry land of the water at the end of a stream. Such a stream does not stay.
 		const auto picked = land.rivers.size();
 		streams::KeepReaching(land.rivers, drawnWater);
+		// The slide and the shore can make a step up in the bed of a stream. Each stream falls again from its source, so
+		// that the pick sees the beds that the land keeps.
+		hydrology::KeepFalling(heights, land.rivers, flow, settings.rivers);
 		return picked;
 	};
 	// The grids of the streams and of the shore hold the values of the land of the last pass. They do not when that land
