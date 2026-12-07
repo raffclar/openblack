@@ -147,6 +147,11 @@ enum class Quantity : uint8_t
 	CreatureMindStill,
 	/// How many artefacts are within the radius of the point
 	ArtefactsNear,
+	/// 1 when the scenario's object at the index moves in the physics, else 0
+	ObjectInPhysics,
+	/// The state of the yard place of the scenario's object at the index, a scaffold, in its workshop: 0 when no
+	/// workshop counts the scaffold, 1 when the scaffold is away from its place, 2 when it stands in its place
+	ScaffoldYardPlace,
 	/// What the town with the number (index) holds as its crèche: 0 for none, 1 for a building that works as its crèche, 2
 	/// for a building that went while it worked as its crèche. None when the town is not there.
 	TownCrecheHold,

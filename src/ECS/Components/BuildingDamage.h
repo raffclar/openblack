@@ -39,6 +39,19 @@ struct BrokenModels
 	uint32_t made {0};
 };
 
+/// Where a piece that broke off a building takes its snow from, one time, when the frame first sees it
+enum class PieceSnow : uint8_t
+{
+	/// The whole model of the building, as it was when the building broke. A blow gives this to a piece that it strikes
+	/// off.
+	BuildingModel,
+	/// The broken model of the building, as it is now. A piece that falls off the broken model, or off a piece that a
+	/// blow strikes off, takes this.
+	BrokenModel,
+	/// No snow. A piece that falls off a falling piece takes no snow.
+	None,
+};
+
 /// A piece broken off a building, flying or lying where it fell until its time runs out
 struct BuildingPiece
 {
@@ -52,6 +65,8 @@ struct BuildingPiece
 	uint32_t turnsLeft {0};
 	/// The model it is drawn with
 	entt::id_type drawMesh {0};
+	/// Where it takes its snow from
+	PieceSnow snow {PieceSnow::BuildingModel};
 };
 
 } // namespace openblack::ecs::components

@@ -375,7 +375,7 @@ void ShedDustAndCheck(building_world::World& world, entt::entity piece)
 
 /// A piece of a mesh: its triangles about their middle, an object of its own there
 entt::entity MakePiece(building_world::World& world, damage::Primitive primitive, glm::vec3 offset, entt::entity parent,
-                       entt::id_type sourceMesh, uint8_t snowLevel)
+                       entt::id_type sourceMesh, PieceSnow snow)
 {
 	auto& registry = world.Entities();
 	const auto centre = damage::CentreOf(primitive);
@@ -389,8 +389,8 @@ entt::entity MakePiece(building_world::World& world, damage::Primitive primitive
 	auto& part = registry.Assign<BuildingPiece>(piece);
 	part.mesh.primitives.push_back(std::move(primitive));
 	part.mesh.trianglesAtCreation = triangles;
-	part.mesh.snowLevel = snowLevel;
 	part.mesh.snowFrozen = true;
+	part.snow = snow;
 	part.parent = parent;
 	part.sourceMesh = sourceMesh;
 	part.turnsLeft = triangles * damage::k_TurnsPerTriangle;
@@ -409,9 +409,10 @@ void DrawPiece(building_world::World& world, entt::entity piece)
 	registry.SetDirty();
 }
 
-/// The parts of a mesh that no longer hold on fall away as pieces, spinning a little, from where they are
+/// The parts of a mesh that no longer hold on fall away as pieces, spinning a little, from where they are. Each piece
+/// takes its snow from `snow`.
 void SplitLooseParts(building_world::World& world, damage::Mesh& mesh, glm::vec3 offset, bool groundTest, entt::entity parent,
-                     entt::id_type sourceMesh)
+                     entt::id_type sourceMesh, PieceSnow snow)
 {
 	const auto groups = damage::LabelGroups(mesh);
 	std::optional<std::function<float(glm::vec2)>> land;
@@ -425,12 +426,12 @@ void SplitLooseParts(building_world::World& world, damage::Mesh& mesh, glm::vec3
 	auto& registry = world.Entities();
 	for (auto& part : parts)
 	{
-		const auto piece = MakePiece(world, std::move(part.primitive), offset, parent, sourceMesh, mesh.snowLevel);
-		// As every piece is made, it lets go of its own parts that don't hold on to its first, before it spins away;
-		// it stays about where it was made
+		const auto piece = MakePiece(world, std::move(part.primitive), offset, parent, sourceMesh, snow);
+		// A new piece releases its own loose parts before it spins away. It stays near the point where it starts. The
+		// game gives these parts the snow of the new piece before the piece gets its snow, so they have no snow.
 		auto childMesh = std::move(registry.Get<BuildingPiece>(piece).mesh);
 		const auto childPosition = registry.Get<const Transform>(piece).position;
-		SplitLooseParts(world, childMesh, childPosition, false, parent, sourceMesh);
+		SplitLooseParts(world, childMesh, childPosition, false, parent, sourceMesh, PieceSnow::None);
 		registry.Get<BuildingPiece>(piece).mesh = std::move(childMesh);
 		DrawPiece(world, piece);
 		const auto spin = SpreadVector(world, damage::k_FallingSpin);
@@ -449,12 +450,14 @@ void Strike(building_world::World& world, entt::entity building, BuildingDamage&
 	auto brokenOff = damage::Strike(broken.mesh, point, velocity, reach);
 	for (auto& primitive : brokenOff)
 	{
-		const auto piece = MakePiece(world, std::move(primitive), glm::vec3(0.0f), building, sourceMesh, broken.mesh.snowLevel);
-		// The piece lets go of its own parts that don't hold on to its first, then gathers about what is left of it. Its
-		// mesh is worked on apart, as the pieces falling from it are made.
+		// The piece shows the snow of the whole model. The parts that fall off it show the snow of the broken model.
+		const auto piece =
+		    MakePiece(world, std::move(primitive), glm::vec3(0.0f), building, sourceMesh, PieceSnow::BuildingModel);
+		// The piece releases its own loose parts, then moves to the centre of the part that stays. The code keeps its
+		// mesh separate while it makes the pieces that fall from it.
 		auto mesh = std::move(registry.Get<BuildingPiece>(piece).mesh);
 		auto position = registry.Get<const Transform>(piece).position;
-		SplitLooseParts(world, mesh, position, false, building, sourceMesh);
+		SplitLooseParts(world, mesh, position, false, building, sourceMesh, PieceSnow::BrokenModel);
 		if (!mesh.primitives.empty())
 		{
 			auto& kept = mesh.primitives.front();
@@ -474,7 +477,7 @@ void Strike(building_world::World& world, entt::entity building, BuildingDamage&
 		Launch(world, piece, building, velocity, spin);
 		ShedDustAndCheck(world, piece);
 	}
-	SplitLooseParts(world, broken.mesh, glm::vec3(0.0f), true, building, sourceMesh);
+	SplitLooseParts(world, broken.mesh, glm::vec3(0.0f), true, building, sourceMesh, PieceSnow::BrokenModel);
 }
 
 /// What breaking does to a building: it crashes, and loses life down to what is left of its model
