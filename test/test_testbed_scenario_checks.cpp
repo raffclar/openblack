@@ -99,6 +99,30 @@ TEST(TestbedScenarioChecks, ACheckWithALastTurnFailsWhenThatTurnGoesBy)
 	EXPECT_EQ(evaluator.GetVerdict(), Verdict::Failed);
 }
 
+TEST(TestbedScenarioChecks, ACheckThatMustHoldThroughoutPassesOnlyAtItsLastTurn)
+{
+	const std::vector<Check> list {{.afterTurns = 10, .byTurn = 100, .throughout = true, .atMost = 1.0}};
+	Evaluator evaluator;
+	evaluator.Start(list);
+	evaluator.Update(5, Gives(9.0));
+	evaluator.Update(10, Gives(0.5));
+	evaluator.Update(99, Gives(0.5));
+	EXPECT_EQ(evaluator.GetVerdict(), Verdict::Waiting);
+	evaluator.Update(100, Gives(0.5));
+	EXPECT_EQ(evaluator.GetVerdict(), Verdict::Passed);
+}
+
+TEST(TestbedScenarioChecks, ACheckThatMustHoldThroughoutFailsAtTheFirstReadThatDoesNotHold)
+{
+	const std::vector<Check> list {{.afterTurns = 0, .byTurn = 100, .throughout = true, .atMost = 1.0}};
+	Evaluator evaluator;
+	evaluator.Start(list);
+	evaluator.Update(0, Gives(0.5));
+	evaluator.Update(40, Gives(9.0));
+	EXPECT_EQ(evaluator.GetVerdict(), Verdict::Failed);
+	EXPECT_EQ(evaluator.GetResults()[0].turn, 40u);
+}
+
 TEST(TestbedScenarioChecks, AWorldWithNoValueFailsTheCheck)
 {
 	const std::vector<Check> list {{.afterTurns = 0}};

@@ -140,6 +140,8 @@ std::string_view Name(Quantity quantity)
 		return "the mind of the creature stands still";
 	case Quantity::ArtefactsNear:
 		return "the artefacts near the point";
+	case Quantity::AnimalTopState:
+		return "the main state of the animal";
 	}
 	return "";
 }
@@ -261,12 +263,20 @@ void Evaluator::Update(uint32_t turnsSinceStart, const Probe& probe)
 			_decided[i] = true;
 			continue;
 		}
+		const bool lastRead = turnsSinceStart >= std::max(*check.byTurn, check.afterTurns);
+		if (check.throughout)
+		{
+			// A read that does not hold decides the check. When each read held, the last turn decides it.
+			result.passed = holds;
+			_decided[i] = !holds || lastRead;
+			continue;
+		}
 		if (holds)
 		{
 			result.passed = true;
 			_decided[i] = true;
 		}
-		else if (turnsSinceStart >= std::max(*check.byTurn, check.afterTurns))
+		else if (lastRead)
 		{
 			result.passed = false;
 			_decided[i] = true;
