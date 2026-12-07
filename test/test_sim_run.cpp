@@ -125,15 +125,26 @@ TEST(SimRun, AHeldFrameWithANewCameraMakesTheThingsInViewReadyAgain)
 	const glm::mat4 stepped(1.0f);
 	const glm::mat4 picture = glm::translate(glm::mat4(1.0f), glm::vec3(10.0f, 0.0f, 0.0f));
 	// The camera of a picture is not the camera of the last stepped frame
-	EXPECT_TRUE(RefreshesHeldView(true, true, stepped, picture));
+	EXPECT_TRUE(RefreshesHeldView(true, true, stepped, picture, false));
 	// The camera of the last stepped frame already made the things ready
-	EXPECT_FALSE(RefreshesHeldView(true, true, stepped, stepped));
+	EXPECT_FALSE(RefreshesHeldView(true, true, stepped, stepped, false));
 	// No frame made the things ready yet
-	EXPECT_TRUE(RefreshesHeldView(true, true, std::nullopt, stepped));
+	EXPECT_TRUE(RefreshesHeldView(true, true, std::nullopt, stepped, false));
 	// A frame that plays makes the things ready in its own steps
-	EXPECT_FALSE(RefreshesHeldView(false, true, stepped, picture));
+	EXPECT_FALSE(RefreshesHeldView(false, true, stepped, picture, false));
 	// A frame that does not draw the things does not make them ready
-	EXPECT_FALSE(RefreshesHeldView(true, false, stepped, picture));
+	EXPECT_FALSE(RefreshesHeldView(true, false, stepped, picture, false));
+}
+
+TEST(SimRun, AHeldFrameAfterAToolChangedTheWorldMakesTheThingsInViewReadyAgain)
+{
+	const glm::mat4 stepped(1.0f);
+	// A tool made or moved a thing while the run held: the same camera makes the things ready again
+	EXPECT_TRUE(RefreshesHeldView(true, true, stepped, stepped, true));
+	// A frame that plays makes the things ready in its own steps
+	EXPECT_FALSE(RefreshesHeldView(false, true, stepped, stepped, true));
+	// A frame that does not draw the things does not make them ready
+	EXPECT_FALSE(RefreshesHeldView(true, false, stepped, stepped, true));
 }
 
 TEST(SimRun, AFrameAfterHeldFramesTakesTheTimeOfTheLastFrameThatPlayed)

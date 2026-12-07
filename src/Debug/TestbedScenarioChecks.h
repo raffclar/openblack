@@ -147,6 +147,9 @@ enum class Quantity : uint8_t
 	CreatureMindStill,
 	/// How many artefacts are within the radius of the point
 	ArtefactsNear,
+	/// The number of the state that the scenario's animal at the index is in, as the game counts its main states: 6 when
+	/// it runs from a thing, 10 in a flight, 11 in its landing. None when the object is not an animal.
+	AnimalTopState,
 	/// 1 when the scenario's object at the index moves in the physics, else 0
 	ObjectInPhysics,
 	/// The state of the yard place of the scenario's object at the index, a scaffold, in its workshop: 0 when no
@@ -185,6 +188,9 @@ struct Check
 	uint32_t afterTurns {0};
 	/// With a value: the check holds when it holds at any read from afterTurns to this turn, and fails after it
 	std::optional<uint32_t> byTurn;
+	/// With byTurn: the check holds only when it holds at each read from afterTurns to byTurn. It fails at the first read
+	/// that does not hold.
+	bool throughout {false};
 	/// The value holds when it is not below this and not above that
 	std::optional<double> atLeast;
 	std::optional<double> atMost;

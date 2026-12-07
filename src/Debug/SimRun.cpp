@@ -61,9 +61,9 @@ bool OnlyDrawsHeldFrame(bool holdsFixedStep, bool scenarioWaits)
 }
 
 bool RefreshesHeldView(bool onlyDrawsHeldFrame, bool drawsEntities, const std::optional<glm::mat4>& readyFor,
-                       const glm::mat4& drawnFrom)
+                       const glm::mat4& drawnFrom, bool writtenSinceReady)
 {
-	return onlyDrawsHeldFrame && drawsEntities && (!readyFor.has_value() || *readyFor != drawnFrom);
+	return onlyDrawsHeldFrame && drawsEntities && (writtenSinceReady || !readyFor.has_value() || *readyFor != drawnFrom);
 }
 
 std::chrono::microseconds FrameDeltaTime(std::chrono::microseconds measured, std::chrono::microseconds lastPlayed,
