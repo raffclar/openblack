@@ -82,15 +82,17 @@ private:
 	/// Sets from the initiator whether the deletion of the initiator stops the living things that react to the reaction
 	void SetStopsGroupWhenGone(Active& reaction) const;
 	/// How urgent a reaction is to a living thing where it stands now, by its distance to the reaction or one given
-	[[nodiscard]] uint32_t PriorityTo(const Active& reaction, entt::entity living, const glm::vec3& at) const;
-	[[nodiscard]] uint32_t PriorityTo(const Active& reaction, entt::entity living, const glm::vec3& at, float distance) const;
+	[[nodiscard]] uint32_t PriorityTo(const Active& reaction, entt::entity living, const map_coords::MapCoords& at) const;
+	[[nodiscard]] uint32_t PriorityTo(const Active& reaction, entt::entity living, const map_coords::MapCoords& at,
+	                                  float distance) const;
 	/// How urgent the reaction that a living thing holds is to it, by its distance to the middle of the reaction's map cell
-	[[nodiscard]] uint32_t HeldPriority(const Active& held, entt::entity living, const glm::vec3& at) const;
+	[[nodiscard]] uint32_t HeldPriority(const Active& held, entt::entity living, const map_coords::MapCoords& at) const;
 	/// A villager with a shield reaction weighs a reaction against it. It changes to the reaction when the reaction is
 	/// more urgent and it has kept the shield reaction long enough.
-	void ChangeFromShield(Active& reaction, entt::entity villager, const glm::vec3& at, components::LivingReaction& state);
+	void ChangeFromShield(Active& reaction, entt::entity villager, const map_coords::MapCoords& at,
+	                      components::LivingReaction& state);
 	/// The turns a living thing waits before taking up a reaction's kind again, by its distance to the reaction's thing
-	[[nodiscard]] uint32_t AgainTurns(const Active& reaction, entt::entity living, const glm::vec3& at) const;
+	[[nodiscard]] uint32_t AgainTurns(const Active& reaction, entt::entity living, const map_coords::MapCoords& at) const;
 	/// The turns a living thing keeps at the reaction it holds, by its distance to what it reacts to now; negative when it
 	/// is over at once
 	[[nodiscard]] int32_t TurnsToReact(const Active& reaction, entt::entity living, Reaction type) const;
@@ -104,15 +106,15 @@ private:
 	void Stop(entt::entity living, components::LivingReaction& state, bool resetState);
 	/// The reaction's impression on the living thing taking it up. When `symbol` is false, a villager shows no symbol of
 	/// the belief that it gives, but the voice of awe of its town can play.
-	void Impress(const Active& reaction, entt::entity living, const glm::vec3& at, bool symbol = true);
+	void Impress(const Active& reaction, entt::entity living, const map_coords::MapCoords& at, bool symbol = true);
 	/// How much a creature impresses a villager taking up its reaction, by its size and what it last did, at the town's
 	/// weariness. Only the reactions a creature makes count: seeing it, and its win of a fight. None for any other.
 	[[nodiscard]] std::optional<float> CreatureImpressiveValue(const Active& reaction, entt::entity villager, entt::entity town,
 	                                                           float boredom) const;
 	/// How much a scaffold that made the reaction impresses a watcher at a place, at the town's weariness. None when no
 	/// scaffold made the reaction.
-	[[nodiscard]] std::optional<float> ScaffoldImpressiveValue(const Active& reaction, const glm::vec3& at, float boredom,
-	                                                           float reactionMultiplier, float artefact) const;
+	[[nodiscard]] std::optional<float> ScaffoldImpressiveValue(const Active& reaction, const map_coords::MapCoords& at,
+	                                                           float boredom, float reactionMultiplier, float artefact) const;
 	/// Every living thing reacting to it stops, and it goes
 	void ShutDown(uint32_t id);
 	/// It goes, and the living things that react to it do not stop now. Each stops when it next finds the reaction gone.
