@@ -700,12 +700,12 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 				if (subMeshTexture != nullptr)
 				{
 					setSampler(MeshUniform::Diffuse, 0, *subMeshTexture);
-					bindings.diffuse = toBgfx(*subMeshTexture).idx;
+					bindings.diffuse = draw_order::k_HandleOnlyTexture;
 				}
 				else if (desc.skinTexture != nullptr && prim.skinID != 0xFFFFFFFF)
 				{
 					setSampler(MeshUniform::Diffuse, 0, *desc.skinTexture);
-					bindings.diffuse = toBgfx(*desc.skinTexture).idx;
+					bindings.diffuse = draw_order::k_HandleOnlyTexture;
 				}
 				else if (texture != nullptr)
 				{
@@ -721,19 +721,19 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 					{
 						setSampler(MeshUniform::Diffuse, 0, *texture);
 					}
-					bindings.diffuse = toBgfx(texture->GetNativeHandle()).idx;
+					bindings.diffuse = texture->GetDrawKey();
 				}
 				else if (!desc.isSky && _whiteTexture)
 				{
 					setSampler(MeshUniform::Diffuse, 0, *_whiteTexture);
-					bindings.diffuse = toBgfx(*_whiteTexture).idx;
+					bindings.diffuse = draw_order::k_HandleOnlyTexture;
 				}
 			}
 			bindings.lightmap = UINT16_MAX;
 			if (program == desc.lightmapProgram)
 			{
 				setSampler(MeshUniform::Lightmap, 3, *lightmap);
-				bindings.lightmap = toBgfx(lightmap->GetNativeHandle()).idx;
+				bindings.lightmap = lightmap->GetDrawKey();
 			}
 			if (desc.environment != nullptr && has(MeshUniform::Environment))
 			{
