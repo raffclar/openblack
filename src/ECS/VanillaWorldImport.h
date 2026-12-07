@@ -322,6 +322,37 @@ struct ImportedTally
 	float woodAtSites {0.0f};
 };
 
+/// What the creche or the graveyard of a town in the file is
+enum class CivicHold
+{
+	/// The town has none
+	None,
+	/// A creche (graveyard) that stands: the town's own
+	Own,
+	/// Another building, or a building that went: the town holds it as its creche (graveyard) and wants no new one
+	StandIn,
+};
+
+struct ImportedCivicRef
+{
+	CivicHold hold {CivicHold::None};
+	/// The number of the object in the file, 0 for none
+	uint32_t number {0};
+
+	bool operator==(const ImportedCivicRef&) const = default;
+};
+
+/// Tells what the reference of a town to its creche (graveyard) is. The save of the game writes the reference with no
+/// test of the building, so it can name another building or a building that went, and the load gives the town that
+/// building. `stands` is true when the reference names a creche (graveyard) that stands.
+[[nodiscard]] ImportedCivicRef CivicRefOf(uint32_t number, bool stands);
+
+/// Gives the town the creche (graveyard) of the file. `own` is the building that the number of the file names when the
+/// import made it, none when it did not. A building that stands replaces what the town holds. Another building, or a
+/// building that went, leaves the town holding no building and holding a stand-in, as the game's load does. No reference
+/// leaves the town as it is.
+void PutCivicRef(const ImportedCivicRef& ref, entt::entity own, entt::entity& building, bool& holdsStandIn);
+
 struct ImportedTown
 {
 	/// The number of the object in the file
@@ -342,6 +373,9 @@ struct ImportedTown
 	std::optional<ImportedBelief> belief;
 	std::optional<ImportedDesire> desire;
 	std::optional<ImportedTally> tally;
+	/// Its creche and its graveyard
+	ImportedCivicRef creche;
+	ImportedCivicRef graveyard;
 	/// The numbers of the objects of its buildings and of its homeless villagers, in the order of the file
 	std::vector<uint32_t> abodes;
 	std::vector<uint32_t> homeless;

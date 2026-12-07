@@ -327,6 +327,12 @@ const VanillaRecord* RecordOf(const VanillaWorld& world, uint32_t number, Vanill
 	const auto* record = number != 0 ? world.Record(number) : nullptr;
 	return record != nullptr && record->Is(type) ? record : nullptr;
 }
+/// True when the record is a building of the type that stands. A building that went is written like any other, with its
+/// destroyed word set.
+bool StandsAs(const VanillaRecord* record, VanillaType type)
+{
+	return record != nullptr && record->Is(type) && record->destroyed == 0;
+}
 
 /// The player of a player record of the file, none for no player
 std::optional<PlayerNames> PlayerOfRecord(const VanillaWorld& world, uint32_t number)
@@ -372,6 +378,10 @@ std::optional<ImportedTown> ReadTown(const VanillaWorld& world, const VanillaRec
 	                   .belief = ReadBelief(world, record),
 	                   .desire = ReadDesire(world, record),
 	                   .tally = ReadTally(world, record)};
+	const auto creche = world.Ref(record, "creche").value_or(0);
+	town.creche = CivicRefOf(creche, StandsAs(world.Record(creche), VanillaType::Creche));
+	const auto graveyard = world.Ref(record, "graveyard").value_or(0);
+	town.graveyard = CivicRefOf(graveyard, StandsAs(world.Record(graveyard), VanillaType::Graveyard));
 	const auto abodes = world.Refs(record, "abodes");
 	town.abodes.assign(abodes.begin(), abodes.end());
 	const auto homeless = world.Refs(record, "homeless");
@@ -1957,6 +1967,35 @@ void MarkDancersAndWorshippers(ImportedTowns& imported)
 	}
 }
 } // namespace
+
+ImportedCivicRef CivicRefOf(uint32_t number, bool stands)
+{
+	if (number == 0)
+	{
+		return {};
+	}
+	return {.hold = stands ? CivicHold::Own : CivicHold::StandIn, .number = number};
+}
+
+void PutCivicRef(const ImportedCivicRef& ref, entt::entity own, entt::entity& building, bool& holdsStandIn)
+{
+	switch (ref.hold)
+	{
+	case CivicHold::None:
+		break;
+	case CivicHold::Own:
+		if (own != entt::null)
+		{
+			building = own;
+			holdsStandIn = false;
+		}
+		break;
+	case CivicHold::StandIn:
+		building = entt::null;
+		holdsStandIn = true;
+		break;
+	}
+}
 
 ImportedTowns ReadTowns(const VanillaWorld& world)
 {

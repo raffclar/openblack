@@ -917,3 +917,114 @@ TEST(VanillaWorldImport, TheTribesCountBackFromTheirFirstRow)
 	EXPECT_EQ(world_import::k_FirstTribeRowNumber - static_cast<uint32_t>(Tribe::_COUNT) - 355,
 	          world_import::k_FirstTotemStatueRowNumber);
 }
+
+// The town keeps the creche and the graveyard that its record names. The save of the game does not test the building, so
+// the reference can name another building or a building that went.
+TEST(VanillaWorldImport, ReadsTheCrecheAndTheGraveyardOfATown)
+{
+	auto fake = GameAtTurn(100);
+	// Record 2: the town
+	fake.Record(VanillaType::Town)
+	    .Position(0, 0)
+	    .Value<uint32_t>("id", 0)
+	    .Value<uint32_t>("tribe", static_cast<uint32_t>(Tribe::AZTEC))
+	    .OwnedBy(0)
+	    .Ref("creche", 3)
+	    .Ref("graveyard", 4);
+	fake.Record(VanillaType::Creche).Position(10, 20);
+	fake.Record(VanillaType::Graveyard).Position(30, 40);
+	const auto imported = world_import::ReadTowns(fake.Make());
+
+	ASSERT_EQ(imported.towns.size(), 1U);
+	EXPECT_EQ(imported.towns[0].creche, (world_import::ImportedCivicRef {world_import::CivicHold::Own, 3}));
+	EXPECT_EQ(imported.towns[0].graveyard, (world_import::ImportedCivicRef {world_import::CivicHold::Own, 4}));
+}
+
+TEST(VanillaWorldImport, ATownWithNoCrecheOrGraveyardHoldsNone)
+{
+	auto fake = GameAtTurn(100);
+	fake.Record(VanillaType::Town)
+	    .Position(0, 0)
+	    .Value<uint32_t>("id", 0)
+	    .Value<uint32_t>("tribe", static_cast<uint32_t>(Tribe::AZTEC))
+	    .OwnedBy(0)
+	    .Ref("creche", 0)
+	    .Ref("graveyard", 0);
+	const auto imported = world_import::ReadTowns(fake.Make());
+
+	ASSERT_EQ(imported.towns.size(), 1U);
+	EXPECT_EQ(imported.towns[0].creche, world_import::ImportedCivicRef {});
+	EXPECT_EQ(imported.towns[0].graveyard, world_import::ImportedCivicRef {});
+}
+
+// Another building in the reference (a field, a storage pit) is a stand-in, and so is a creche or a graveyard that went.
+TEST(VanillaWorldImport, ABuildingThatIsNotACrecheOrAGraveyardIsAStandIn)
+{
+	auto fake = GameAtTurn(100);
+	fake.Record(VanillaType::Town)
+	    .Position(0, 0)
+	    .Value<uint32_t>("id", 0)
+	    .Value<uint32_t>("tribe", static_cast<uint32_t>(Tribe::AZTEC))
+	    .OwnedBy(0)
+	    .Ref("creche", 3)
+	    .Ref("graveyard", 4);
+	fake.Record(VanillaType::Abode).Position(10, 20);
+	// A graveyard that went, written with its destroyed word set
+	fake.Record(VanillaType::Graveyard).Position(30, 40).Destroyed();
+	const auto imported = world_import::ReadTowns(fake.Make());
+
+	ASSERT_EQ(imported.towns.size(), 1U);
+	EXPECT_EQ(imported.towns[0].creche, (world_import::ImportedCivicRef {world_import::CivicHold::StandIn, 3}));
+	EXPECT_EQ(imported.towns[0].graveyard, (world_import::ImportedCivicRef {world_import::CivicHold::StandIn, 4}));
+}
+
+TEST(VanillaWorldImport, ACrecheCannotStandInForAGraveyard)
+{
+	auto fake = GameAtTurn(100);
+	// The creche reference names a record that the file does not have, the graveyard reference names a creche
+	fake.Record(VanillaType::Town)
+	    .Position(0, 0)
+	    .Value<uint32_t>("id", 0)
+	    .Value<uint32_t>("tribe", static_cast<uint32_t>(Tribe::AZTEC))
+	    .OwnedBy(0)
+	    .Ref("creche", 99)
+	    .Ref("graveyard", 3);
+	fake.Record(VanillaType::Creche).Position(10, 20);
+	const auto imported = world_import::ReadTowns(fake.Make());
+
+	ASSERT_EQ(imported.towns.size(), 1U);
+	EXPECT_EQ(imported.towns[0].creche.hold, world_import::CivicHold::StandIn);
+	EXPECT_EQ(imported.towns[0].graveyard.hold, world_import::CivicHold::StandIn);
+	EXPECT_EQ(world_import::CivicRefOf(0, false), world_import::ImportedCivicRef {});
+}
+
+TEST(VanillaWorldImport, ACivicReferenceGivesTheTownItsHold)
+{
+	const auto made = entt::entity {7};
+	const auto other = entt::entity {3};
+	auto building = other;
+	bool holds = false;
+
+	// A creche that stands replaces the building, and clears a hold
+	holds = true;
+	world_import::PutCivicRef({world_import::CivicHold::Own, 5}, made, building, holds);
+	EXPECT_EQ(building, made);
+	EXPECT_FALSE(holds);
+
+	// A stand-in leaves no building and holds the stand-in
+	world_import::PutCivicRef({world_import::CivicHold::StandIn, 6}, entt::null, building, holds);
+	EXPECT_EQ(building, entt::entity {entt::null});
+	EXPECT_TRUE(holds);
+
+	// A creche that the import did not make leaves the town as it is
+	building = other;
+	holds = false;
+	world_import::PutCivicRef({world_import::CivicHold::Own, 5}, entt::null, building, holds);
+	EXPECT_EQ(building, other);
+	EXPECT_FALSE(holds);
+
+	// No reference leaves the town as it is
+	world_import::PutCivicRef({}, made, building, holds);
+	EXPECT_EQ(building, other);
+	EXPECT_FALSE(holds);
+}
