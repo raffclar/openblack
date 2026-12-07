@@ -108,6 +108,7 @@
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/AdvisorSystemInterface.h"
+#include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/AnimatedStaticSystemInterface.h"
 #include "ECS/Systems/BoatLaunchSystemInterface.h"
 #include "ECS/Systems/CameraZoneSystemInterface.h"
@@ -1411,6 +1412,16 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 			return std::nullopt;
 		}
 		return static_cast<double>(Locator::fireSystem::value().GetTemperature(*object));
+	}
+	case checks::Quantity::AnimalTopState:
+	{
+		const auto object = ObjectAt(check.index);
+		if (!object.has_value() || !Locator::animalSystem::has_value())
+		{
+			return std::nullopt;
+		}
+		const auto top = Locator::animalSystem::value().TopGameStateOf(*object);
+		return top.has_value() ? std::optional(static_cast<double>(*top)) : std::nullopt;
 	}
 	case checks::Quantity::ObjectInPhysics:
 	{
