@@ -492,6 +492,19 @@ TEST(PhysicsShapes, ATreeIsASpindle)
 	EXPECT_FLOAT_EQ(fallen.radius, 5.0f);
 }
 
+TEST(PhysicsShapes, ARootedTreeWithTheLowestPointOnTheLandHasItsBaseAFifthOfItsHeightUp)
+{
+	// A cedar 6.5 metres high at a scale of 1.3
+	constexpr float k_Height = 6.5f;
+	constexpr float k_Scale = 1.3f;
+	const auto tree = shapes::Tree(k_Height, 0.5f, k_Scale, true);
+	const auto lowest = std::ranges::min(tree.points, {}, [](const glm::vec3& point) { return point.y; }).y;
+	// The centre is above the base by the centre of mass times the scale. The put-down puts the lowest point on the land.
+	const float baseAboveLand = -(tree.centreOfMass.y * k_Scale + lowest);
+	EXPECT_NEAR(baseAboveLand, 0.2f * k_Height, 1e-5f);
+	EXPECT_NEAR(baseAboveLand, 1.3f, 1e-5f);
+}
+
 TEST(PhysicsShapes, LivingThingsAreTwelvePointBoxes)
 {
 	const auto villager = shapes::LivingBody(shapes::Living::Villager, 2.0f, 0.5f, 1.0f);

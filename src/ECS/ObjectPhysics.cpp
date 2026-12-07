@@ -344,7 +344,7 @@ entt::entity object_physics::EndTree(systems::DynamicsSystemInterface& dynamics,
 	                           ground.IsLand({position.x, position.z}), burning);
 	if (objects::StandsOnLandAfter(landing))
 	{
-		// It stands on the land at its foot, at no height above it
+		// A replanted tree stands on the land at its foot, at no height above it
 		auto& placed = registry.Get<Transform>(tree).position;
 		placed.y = land.GetHeightAt({placed.x, placed.z});
 	}

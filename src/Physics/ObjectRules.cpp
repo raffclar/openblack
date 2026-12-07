@@ -37,7 +37,7 @@ TreeLanding objects::TreeLandingOf(bool putDownGently, bool forestMiracleTree, b
 
 bool objects::StandsOnLandAfter(TreeLanding landing)
 {
-	return landing == TreeLanding::Replanted || landing == TreeLanding::Stays;
+	return landing == TreeLanding::Replanted;
 }
 
 bool ForestSearch::Meet(const Thing& thing)

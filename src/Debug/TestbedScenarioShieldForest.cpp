@@ -508,10 +508,12 @@ void AddForests(std::vector<Scenario>& all)
 	    .facet = Facet::Miracles,
 	    .description = "A forest seed summoned from the player's worship and cast by hand on grass north of the middle. "
 	                   "Once the camera's flight round it is over the camera looks at the forest's east edge; the hand "
-	                   "pulls up the outermost tree there and puts it down gently on the grass to the lower right.",
+	                   "pulls up the outermost tree there and puts it down gently on the grass to the lower right. One "
+	                   "second later the hand goes to the top right, so that the foot of the tree shows.",
 	    .expected = "The seed rides over the forest's tallest tree as before. The tree comes free with its roots and is "
-	                "held upright. Put down, it stands upright on the land at its foot, as in the original game, with no "
-	                "puff of smoke and no new forest: a magic tree stays the forest's and is not planted again.",
+	                "held upright. Put down, it stands upright a fifth of its height above the land, as in the original "
+	                "game, with no puff of smoke and no new forest: a magic tree stays the forest's and is not planted "
+	                "again.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Placed, .eye = {26.0f, 6.0f, 40.0f}, .look = {k_EastTree.x, 1.5f, k_EastTree.y}},
 	    .miracles = {{.type = MagicType::Forest,
@@ -528,7 +530,8 @@ void AddForests(std::vector<Scenario>& all)
 	                 {.kind = Kind::PointerRelease, .delaySeconds = 2.0f, .value = k_Action},
 	                 {.kind = Kind::PointerTo, .delaySeconds = 2.0f, .point = {0.6f, 0.62f}},
 	                 {.kind = Kind::PointerPress, .delaySeconds = 2.0f, .value = k_Action},
-	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.15f, .value = k_Action}},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.15f, .value = k_Action},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.95f, 0.15f}}},
 	});
 
 	all.push_back({

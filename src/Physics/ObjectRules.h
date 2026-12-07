@@ -39,8 +39,8 @@ enum class TreeLanding : uint8_t
 /// A tree put down gently on land and not burning takes root again; a forest miracle's tree put down gently just stays;
 /// anything else (thrown, dropped tilted, in the water, burning) dies
 [[nodiscard]] TreeLanding TreeLandingOf(bool putDownGently, bool forestMiracleTree, bool onLand, bool burning);
-/// Whether a tree whose flight ended so stands on the land at its foot afterwards: one replanted, and a forest miracle's
-/// tree put down gently, which stands on the land as a replanted tree does without being planted again
+/// Whether a tree whose flight ended so goes onto the land at its foot. Only a replanted tree does. A forest miracle's
+/// tree put down gently keeps the height that the put-down gave it, which is a fifth of its height above the land.
 [[nodiscard]] bool StandsOnLandAfter(TreeLanding landing);
 
 /// A replanted tree looks for company over this many cells of a spiral round it
