@@ -229,7 +229,7 @@ public:
 	}
 
 	/// The turn of a turned bone between the two frames
-	[[nodiscard]] Matrix Blend(size_t slot, float t) const
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix Blend(size_t slot, float t) const
 	{
 		if (slot < _fromTurns.size() && slot < _toTurns.size())
 		{
@@ -240,7 +240,7 @@ public:
 	}
 
 	/// The turn of a turned bone in the first of the two frames
-	[[nodiscard]] Matrix First(size_t slot) const
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix First(size_t slot) const
 	{
 		if (slot < _fromTurns.size())
 		{
@@ -494,7 +494,7 @@ public:
 	}
 
 	/// The pose of a bone. The bone must be in the skeleton.
-	[[nodiscard]] Pose Sample(uint32_t joint) const
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE Pose Sample(uint32_t joint) const
 	{
 		Pose pose {.rotation = k_Identity, .translation = glm::vec3(0.0f)};
 		const auto parent = _skeleton.parents[joint];
@@ -545,7 +545,7 @@ private:
 };
 
 /// The matrix of a bone relative to its parent, from its pose
-glm::mat4 LocalMatrix(const Pose& pose)
+OPENBLACK_SKELETAL_INLINE glm::mat4 LocalMatrix(const Pose& pose)
 {
 	glm::mat4 local(1.0f);
 	for (size_t r = 0; r < 3; ++r)
@@ -959,7 +959,7 @@ void ComposeBoneMatrices(std::span<const Pose> poses, std::span<const uint32_t> 
 	{
 		const auto local = LocalMatrix(poses[i]);
 		const auto parent = ComposedParent(parents, i);
-		matrices[i] = parent.has_value() ? matrices[*parent] * local : local;
+		matrices[i] = parent.has_value() ? MultiplyColumns(matrices[*parent], local) : local;
 	}
 }
 
