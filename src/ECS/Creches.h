@@ -30,11 +30,11 @@ void Made(entt::entity building);
 void StartsWorking(entt::entity building);
 
 /// A building goes. A crèche that was its town's own hands over to the first other working civic building of the town,
-/// and any crèche going leaves its town forgetting the one it had. A building standing in as the town's crèche going
-/// leaves the town with none.
+/// and any crèche going leaves its town forgetting the one it had. When another building that worked as the town's
+/// crèche goes, the town continues to hold it, as in the original game. Thus the town wants and takes no new crèche.
 void Lost(entt::entity building);
 
-/// The town's crèche, none when it has none
+/// The town's crèche, none when it has none or when it holds a building that went
 [[nodiscard]] entt::entity CrecheOf(entt::entity town);
 
 /// How many paths the building's model marks out for children to stroll along

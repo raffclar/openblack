@@ -115,6 +115,26 @@ struct OtherBuilding
 /// one taking over.
 [[nodiscard]] std::optional<size_t> GraveyardAfterLoss(bool lostWasTheTowns, std::span<const OtherBuilding> others);
 
+/// Whether the town holds a graveyard that went, after one of its buildings goes:
+/// - A graveyard that goes gives the town a new graveyard or none, and the town holds no building that went.
+/// - Another building that worked as the town's graveyard goes. As in the original game, the town continues to hold it.
+/// - When a different building goes, the hold does not change.
+[[nodiscard]] constexpr bool HoldsGoneGraveyard(bool lostIsGraveyard, bool lostWasTheTowns, bool heldGone)
+{
+	if (lostIsGraveyard)
+	{
+		return false;
+	}
+	return lostWasTheTowns || heldGone;
+}
+
+/// Whether a graveyard that starts to work becomes its town's graveyard. As in the original game, the town takes it only
+/// when it holds no graveyard. A hold on a building that went also stops it.
+[[nodiscard]] constexpr bool TakesNewGraveyard(bool holdsGraveyard, bool heldGone)
+{
+	return !holdsGraveyard && !heldGone;
+}
+
 /// The models a villager wears at its three distances (close, usual, far): the skeleton's at all three while it is a
 /// skeleton, its own otherwise
 template <typename Model>

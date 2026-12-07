@@ -147,6 +147,12 @@ enum class Quantity : uint8_t
 	CreatureMindStill,
 	/// How many artefacts are within the radius of the point
 	ArtefactsNear,
+	/// What the town with the number (index) holds as its crèche: 0 for none, 1 for a building that works as its crèche, 2
+	/// for a building that went while it worked as its crèche. None when the town is not there.
+	TownCrecheHold,
+	/// What the town with the number (index) holds as its graveyard: 0 for none, 1 for a building that works as its
+	/// graveyard, 2 for a building that went while it worked as its graveyard. None when the town is not there.
+	TownGraveyardHold,
 };
 
 /// One statement about the world. It is read once at its turn; with byTurn it is read again at each frame from its

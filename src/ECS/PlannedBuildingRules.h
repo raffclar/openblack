@@ -45,6 +45,10 @@ struct TownForPlans
 	uint32_t children {0};
 	/// Its built buildings of each abode number
 	std::array<uint8_t, static_cast<size_t>(AbodeNumber::_COUNT)> built {};
+	/// It holds a crèche (a graveyard). This is the building that works as one, or a building that went while it worked
+	/// as one. The want of a crèche, a graveyard and a miracle dispenser reads these, not the built buildings.
+	bool holdsCreche {false};
+	bool holdsGraveyard {false};
 	/// How much it wants to build a wonder, and the want at which its villagers set about it
 	float wonderDesire {0.0f};
 	float wonderTrigger {0.0f};
