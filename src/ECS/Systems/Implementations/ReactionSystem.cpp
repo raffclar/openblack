@@ -1065,11 +1065,20 @@ uint32_t ReactionSystem::PriorityTo(const Active& reaction, entt::entity living,
 	{
 		return 0;
 	}
-	// A villager flying or coming down takes no notice of what else flies
+	// A villager or an animal in a flight or in its landing takes no notice of what else flies
 	if (reaction.source.type == Reaction::ReactToFlyingObject && registry.AllOf<Villager>(living) &&
 	    !villager_physics::TakesFlyingObjectReaction(living))
 	{
 		return 0;
+	}
+	if (reaction.source.type == Reaction::ReactToFlyingObject && registry.AllOf<Animal>(living) &&
+	    Locator::animalSystem::has_value())
+	{
+		const auto top = Locator::animalSystem::value().TopGameStateOf(living);
+		if (top.has_value() && !physics::living::HeedsFlyingThings(*top))
+		{
+			return 0;
+		}
 	}
 	// A dancing villager notices a flying thing only when it comes at it
 	if (reaction.source.type == Reaction::ReactToFlyingObject && registry.AllOf<Villager, Dancer>(living))
