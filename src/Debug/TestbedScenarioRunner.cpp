@@ -82,6 +82,7 @@
 #include "ECS/Components/MapCellResident.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/MiracleImpression.h"
+#include "ECS/Components/Physics.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Reward.h"
 #include "ECS/Components/Scaffold.h"
@@ -97,8 +98,10 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/Weather.h"
+#include "ECS/Components/Workshop.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/ComputerPlayerStart.h"
+#include "ECS/Creches.h"
 #include "ECS/Dances.h"
 #include "ECS/Map.h"
 #include "ECS/ObserverInterfaceRules.h"
@@ -1409,6 +1412,31 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 		}
 		return static_cast<double>(Locator::fireSystem::value().GetTemperature(*object));
 	}
+	case checks::Quantity::ObjectInPhysics:
+	{
+		const auto object = ObjectAt(check.index);
+		if (!object.has_value())
+		{
+			return std::nullopt;
+		}
+		return registry.AllOf<ecs::components::InPhysics>(*object) ? 1.0 : 0.0;
+	}
+	case checks::Quantity::ScaffoldYardPlace:
+	{
+		const auto object = ObjectAt(check.index);
+		const auto* scaffold = object.has_value() ? registry.TryGet<const ecs::components::Scaffold>(*object) : nullptr;
+		if (scaffold == nullptr)
+		{
+			return std::nullopt;
+		}
+		const auto* workshop =
+		    registry.Valid(scaffold->workshop) ? registry.TryGet<const ecs::components::Workshop>(scaffold->workshop) : nullptr;
+		if (workshop == nullptr)
+		{
+			return 0.0;
+		}
+		return static_cast<double>(workshop->places.at(scaffold->place % workshop->places.size()));
+	}
 	case checks::Quantity::ObjectLife:
 	{
 		const auto object = ObjectAt(check.index);
@@ -1785,6 +1813,34 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 		return impression != nullptr
 		           ? static_cast<double>(impression->belief.belief.at(static_cast<size_t>(PlayerNames::PLAYER_ONE)))
 		           : 0.0;
+	}
+	case checks::Quantity::TownCrecheHold:
+	case checks::Quantity::TownGraveyardHold:
+	{
+		const auto& towns = registry.Context().towns;
+		const auto town = towns.find(static_cast<uint32_t>(check.index));
+		if (town == towns.end() || !registry.Valid(town->second))
+		{
+			return std::nullopt;
+		}
+		const auto& data = registry.Get<const ecs::components::Town>(town->second);
+		const bool crecheCheck = check.quantity == checks::Quantity::TownCrecheHold;
+		const auto building = crecheCheck ? data.creche : data.graveyard;
+		if (crecheCheck ? data.crecheGone : data.graveyardGone)
+		{
+			return 2.0;
+		}
+		return building != entt::null && registry.Valid(building) ? 1.0 : 0.0;
+	}
+	case checks::Quantity::TownCrecheWorks:
+	{
+		const auto& towns = registry.Context().towns;
+		const auto town = towns.find(static_cast<uint32_t>(check.index));
+		if (town == towns.end() || !registry.Valid(town->second))
+		{
+			return std::nullopt;
+		}
+		return creches::HasWorkingCreche(town->second) ? 1.0 : 0.0;
 	}
 	case checks::Quantity::CreatureMindStill:
 	{

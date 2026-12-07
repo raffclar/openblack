@@ -177,6 +177,13 @@ bool DrawnWhole(entt::entity entity)
 	       openblack::Locator::buildingDamageSystem::value().DrawsWhole(entity);
 }
 
+/// Whether the phantom building of a scaffold takes the shape of the land under it
+bool GhostFollowsLand(const openblack::ecs::Registry& registry, const ScaffoldGhost& ghost)
+{
+	const bool inHand = registry.Valid(ghost.scaffold) && registry.AllOf<InHand>(ghost.scaffold);
+	return openblack::ecs::scaffold_ghost::FollowsLand(ghost.yard, inHand);
+}
+
 /// The model an object is drawn with: a broken building's broken model in place of its own
 entt::id_type DrawnMeshOf(entt::entity entity, const Mesh& mesh)
 {
@@ -558,7 +565,6 @@ void RenderingSystem::PrepareDrawDescs(bool drawBoundingBox)
 	struct MeshInstances
 	{
 		uint32_t count;
-		bool morphWithTerrain;
 		bool unlit;
 		bool perEntity;
 		bool translucent;
@@ -574,26 +580,28 @@ void RenderingSystem::PrepareDrawDescs(bool drawBoundingBox)
 		bool environmentMapped;
 		std::optional<graphics::render_modes::Properties> changedMaterials;
 	};
-	std::unordered_map<entt::id_type, MeshInstances> meshIds;
-	std::unordered_map<entt::id_type, uint32_t> fadingCounts;
+	// A mesh has one list for its rigid instances and one for its instances that take the shape of the land
+	using InstanceListKey = graphics::InstanceListKey;
+	std::unordered_map<InstanceListKey, MeshInstances, graphics::InstanceListKeyHash> meshIds;
+	std::unordered_map<InstanceListKey, uint32_t, graphics::InstanceListKeyHash> fadingCounts;
 	_meshBoxes.clear();
 
 	// `from` is the registry of the thing: the land's, or the drawn registry
 	auto prepMesh = [&meshIds, &instanceCount](const Registry& from, entt::entity entity, entt::id_type drawnMesh,
 	                                           const Mesh& mesh, bool morphWithTerrain) {
-		auto count = meshIds.insert(std::make_pair(drawnMesh, MeshInstances {.count = static_cast<uint32_t>(mesh.submeshId),
-		                                                                     .morphWithTerrain = morphWithTerrain,
-		                                                                     .unlit = false,
-		                                                                     .perEntity = false,
-		                                                                     .translucent = false,
-		                                                                     .alphaTexturedAdditive = false,
-		                                                                     .shineColour = std::nullopt,
-		                                                                     .additiveShare = std::nullopt,
-		                                                                     .instanceAlpha = false,
-		                                                                     .villagers = true,
-		                                                                     .film = true,
-		                                                                     .environmentMapped = true,
-		                                                                     .changedMaterials = std::nullopt}));
+		const InstanceListKey list {.mesh = drawnMesh, .followsLand = morphWithTerrain};
+		auto count = meshIds.insert(std::make_pair(list, MeshInstances {.count = static_cast<uint32_t>(mesh.submeshId),
+		                                                                .unlit = false,
+		                                                                .perEntity = false,
+		                                                                .translucent = false,
+		                                                                .alphaTexturedAdditive = false,
+		                                                                .shineColour = std::nullopt,
+		                                                                .additiveShare = std::nullopt,
+		                                                                .instanceAlpha = false,
+		                                                                .villagers = true,
+		                                                                .film = true,
+		                                                                .environmentMapped = true,
+		                                                                .changedMaterials = std::nullopt}));
 		if (count.second)
 		{
 			count.first->second.translucent = SortedWhole(drawnMesh);
@@ -649,7 +657,7 @@ void RenderingSystem::PrepareDrawDescs(bool drawBoundingBox)
 			{
 				// A felled tree has room for both of its draws
 				const uint32_t room = FelledOnTheLand(registry, entity) ? openblack::ecs::felled_tree_draw::k_Draws : 1;
-				fadingCounts[drawnMesh] += room;
+				fadingCounts[{.mesh = drawnMesh, .followsLand = morphWithTerrain}] += room;
 				instanceCount += room;
 			}
 			return;
@@ -662,7 +670,7 @@ void RenderingSystem::PrepareDrawDescs(bool drawBoundingBox)
 				prepMesh(registry, entity, *it, mesh, morphWithTerrain);
 			}
 		}
-		++fadingCounts[fadesAsHighMesh ? detail->meshes.front() : detail->meshes.back()];
+		++fadingCounts[{.mesh = fadesAsHighMesh ? detail->meshes.front() : detail->meshes.back(), .followsLand = false}];
 		++instanceCount;
 	};
 
@@ -677,12 +685,13 @@ void RenderingSystem::PrepareDrawDescs(bool drawBoundingBox)
 		    }
 	    },
 	    entt::exclude<MorphWithTerrain, Tree, TempleInteriorPart, AtHome, HiddenByState, VillageTotemGhostHidden>);
-	// The phantom building of a scaffold keeps its model in the copy, not in a Mesh
+	// The phantom building of a scaffold keeps its model in the copy, not in a Mesh. The phantom on a building site takes
+	// the shape of the land, in a list of its own when the things of its model stay rigid.
 	registry.Each<const ScaffoldGhost, const Transform>(
-	    [&prep](entt::entity entity, const ScaffoldGhost& ghost, const Transform& /*unused*/) {
+	    [&prep, &registry](entt::entity entity, const ScaffoldGhost& ghost, const Transform& /*unused*/) {
 		    if (ghost.model.has_value())
 		    {
-			    prep(entity, *ghost.model, false);
+			    prep(entity, *ghost.model, GhostFollowsLand(registry, ghost));
 		    }
 	    },
 	    entt::exclude<MorphWithTerrain, Tree, TempleInteriorPart, AtHome, HiddenByState, VillageTotemGhostHidden>);
@@ -703,7 +712,7 @@ void RenderingSystem::PrepareDrawDescs(bool drawBoundingBox)
 			    prepMesh(drawn, entity, mesh.id, mesh, drawn.AllOf<MorphWithTerrain>(entity));
 			    if (openblack::ecs::object_detail::Banded(drawn, entity))
 			    {
-				    ++fadingCounts[mesh.id];
+				    ++fadingCounts[{.mesh = mesh.id, .followsLand = drawn.AllOf<MorphWithTerrain>(entity)}];
 				    ++instanceCount;
 			    }
 		    },
@@ -715,19 +724,19 @@ void RenderingSystem::PrepareDrawDescs(bool drawBoundingBox)
 	{
 		for (const auto& mark : Locator::explosionSystem::value().GroundMarks())
 		{
-			auto count = meshIds.insert(std::make_pair(mark.mesh, MeshInstances {.count = 0,
-			                                                                     .morphWithTerrain = mark.morphWithTerrain,
-			                                                                     .unlit = false,
-			                                                                     .perEntity = false,
-			                                                                     .translucent = false,
-			                                                                     .alphaTexturedAdditive = false,
-			                                                                     .shineColour = std::nullopt,
-			                                                                     .additiveShare = std::nullopt,
-			                                                                     .instanceAlpha = false,
-			                                                                     .villagers = true,
-			                                                                     .film = true,
-			                                                                     .environmentMapped = true,
-			                                                                     .changedMaterials = std::nullopt}));
+			const InstanceListKey list {.mesh = mark.mesh, .followsLand = mark.morphWithTerrain};
+			auto count = meshIds.insert(std::make_pair(list, MeshInstances {.count = 0,
+			                                                                .unlit = false,
+			                                                                .perEntity = false,
+			                                                                .translucent = false,
+			                                                                .alphaTexturedAdditive = false,
+			                                                                .shineColour = std::nullopt,
+			                                                                .additiveShare = std::nullopt,
+			                                                                .instanceAlpha = false,
+			                                                                .villagers = true,
+			                                                                .film = true,
+			                                                                .environmentMapped = true,
+			                                                                .changedMaterials = std::nullopt}));
 			count.first->second.count++;
 			count.first->second.villagers = false;
 			count.first->second.film = false;
@@ -738,7 +747,7 @@ void RenderingSystem::PrepareDrawDescs(bool drawBoundingBox)
 				count.first->second.translucent = true;
 				count.first->second.instanceAlpha = true;
 			}
-			++fadingCounts[mark.mesh];
+			++fadingCounts[list];
 			instanceCount += 2;
 		}
 	}
@@ -785,11 +794,11 @@ void RenderingSystem::PrepareDrawDescs(bool drawBoundingBox)
 	_instanceSlots.clear();
 	_renderContext.seeThroughRefs.clear();
 	_renderContext.sortPoints.clear();
-	for (const auto& [meshId, desc] : meshIds)
+	for (const auto& [list, desc] : meshIds)
 	{
-		const auto [drawDesc, inserted] =
-		    _renderContext.instancedDrawDescs.emplace(std::piecewise_construct, std::forward_as_tuple(meshId),
-		                                              std::forward_as_tuple(offset, desc.count, desc.morphWithTerrain));
+		const auto meshId = list.mesh;
+		const auto [drawDesc, inserted] = _renderContext.instancedDrawDescs.emplace(
+		    std::piecewise_construct, std::forward_as_tuple(list), std::forward_as_tuple(offset, desc.count, list.followsLand));
 		drawDesc->second.unlit = desc.unlit;
 		drawDesc->second.perEntity = desc.perEntity;
 		// The villagers of a mesh are drawn together, their bones read from the bone palette
@@ -815,26 +824,26 @@ void RenderingSystem::PrepareDrawDescs(bool drawBoundingBox)
 		}
 		drawDesc->second.changedMaterials = desc.changedMaterials;
 		drawDesc->second.partsByLevel = PartsDifferByLevel(meshId);
-		_instanceSlots.emplace(meshId, InstanceSlots {.offset = offset,
-		                                              .count = desc.count,
-		                                              .filled = 0,
-		                                              .perEntity = desc.perEntity,
-		                                              .height = 0.0f,
-		                                              .bonePalette = desc.villagers});
+		_instanceSlots.emplace(list, InstanceSlots {.offset = offset,
+		                                            .count = desc.count,
+		                                            .filled = 0,
+		                                            .perEntity = desc.perEntity,
+		                                            .height = 0.0f,
+		                                            .bonePalette = desc.villagers});
 		offset += desc.count;
 	}
 	// The things fading out in the distance, blended by their own alpha, drawn as the others of their mesh are
 	_renderContext.fadingDrawDescs.clear();
 	_fadingSlots.clear();
-	for (const auto& [meshId, count] : fadingCounts)
+	for (const auto& [list, count] : fadingCounts)
 	{
-		const auto found = meshIds.find(meshId);
+		const auto meshId = list.mesh;
+		const auto found = meshIds.find(list);
 		const auto desc = found != meshIds.end() ? std::optional(found->second) : std::nullopt;
 		const bool villagers = !desc.has_value() || desc->villagers;
 		const bool perEntity = !desc.has_value() || desc->perEntity;
 		const auto [drawDesc, inserted] = _renderContext.fadingDrawDescs.emplace(
-		    std::piecewise_construct, std::forward_as_tuple(meshId),
-		    std::forward_as_tuple(offset, count, desc.has_value() && desc->morphWithTerrain));
+		    std::piecewise_construct, std::forward_as_tuple(list), std::forward_as_tuple(offset, count, list.followsLand));
 		drawDesc->second.perEntity = perEntity;
 		drawDesc->second.bonePalette = villagers;
 		drawDesc->second.unlit = desc.has_value() && desc->unlit;
@@ -843,12 +852,12 @@ void RenderingSystem::PrepareDrawDescs(bool drawBoundingBox)
 		// The sea doesn't reflect villagers, nor the explorers' boat film, which it mirrors in a look of its own
 		drawDesc->second.hiddenFromReflection = villagers || (desc.has_value() && desc->film);
 		drawDesc->second.partsByLevel = PartsDifferByLevel(meshId);
-		_fadingSlots.emplace(meshId, InstanceSlots {.offset = offset,
-		                                            .count = count,
-		                                            .filled = 0,
-		                                            .perEntity = perEntity,
-		                                            .height = 0.0f,
-		                                            .bonePalette = villagers});
+		_fadingSlots.emplace(list, InstanceSlots {.offset = offset,
+		                                          .count = count,
+		                                          .filled = 0,
+		                                          .perEntity = perEntity,
+		                                          .height = 0.0f,
+		                                          .bonePalette = villagers});
 		offset += count;
 	}
 
@@ -1029,7 +1038,7 @@ void RenderingSystem::EachKept(const Place& place, WalkFind& found, const openbl
 				{
 					_goneThings.push(entity);
 					const auto& slot = _keptWalk.SlotOf(entry);
-					PlaceGone(slot.mesh, slot.model, drawBoundingBox, fits);
+					PlaceGone(slot.list, slot.model, drawBoundingBox, fits);
 				}
 				break;
 			case Kind::Live:
@@ -1065,7 +1074,7 @@ void RenderingSystem::EachKept(const Place& place, WalkFind& found, const openbl
 				visit(entity);
 				if (found.kind == Kind::Gone && !placeKinds.Any(entity))
 				{
-					_keptWalk.SetGone(entry, found.mesh, found.model);
+					_keptWalk.SetGone(entry, found.list, found.model);
 				}
 				else
 				{
@@ -1087,8 +1096,8 @@ void RenderingSystem::EachKept(const Place& place, WalkFind& found, const openbl
 
 struct RenderingSystem::WalkState
 {
-	std::unordered_map<entt::id_type, InstanceSlots> instanceSlots;
-	std::unordered_map<entt::id_type, InstanceSlots> fadingSlots;
+	ListSlots instanceSlots;
+	ListSlots fadingSlots;
 	std::vector<RenderContext::ObjectInstance> instanceUniforms;
 	std::vector<uint8_t> instanceLevels;
 	std::vector<RenderContext::DrawnObject> drawnObjects;
@@ -1183,10 +1192,11 @@ std::array<uint64_t, RenderingSystem::k_WalkDigestParts> RenderingSystem::WalkDi
 	{
 		parts[1].Add(level);
 	}
-	const auto addSlots = [](WalkHash& hash, const std::unordered_map<entt::id_type, InstanceSlots>& slotMap) {
-		for (const auto& [mesh, slots] : SortedPairs(slotMap))
+	const auto addSlots = [](WalkHash& hash, const ListSlots& slotMap) {
+		for (const auto& [list, slots] : SortedPairs(slotMap))
 		{
-			hash.Add(mesh);
+			hash.Add(list.mesh);
+			hash.Add(list.followsLand);
 			hash.Add(slots.offset);
 			hash.Add(slots.count);
 			hash.Add(slots.filled);
@@ -1366,9 +1376,9 @@ void RenderingSystem::WalkThings(const Place& place, WalkFind& found, const open
 	}
 }
 
-void RenderingSystem::PlaceGone(entt::id_type mesh, const glm::mat4& model, bool drawBoundingBox, bool& fits)
+void RenderingSystem::PlaceGone(graphics::InstanceListKey list, const glm::mat4& model, bool drawBoundingBox, bool& fits)
 {
-	const auto slots = _instanceSlots.find(mesh);
+	const auto slots = _instanceSlots.find(list);
 	if (!fits || slots == _instanceSlots.end() || slots->second.filled + slots->second.gone >= slots->second.count)
 	{
 		fits = false;
@@ -1623,6 +1633,12 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 		            ? openblack::ecs::building_damage::DrawnMeshOf(stores.TryGet<BuildingDamage>(entity), mesh.id)
 		            : mesh.id;
 		    auto drawnMesh = ownDrawnMesh;
+		    // The thing goes in the list of its mesh that takes the shape of the land, or in the rigid list
+		    const auto* ghostOf = ghosts.TryGet(entity);
+		    const bool followsLand = ghostOf != nullptr ? GhostFollowsLand(registry, *ghostOf) : terrainMorphs.Has(entity);
+		    const auto listOf = [followsLand](entt::id_type drawn) {
+			    return graphics::InstanceListKey {.mesh = drawn, .followsLand = followsLand};
+		    };
 		    auto* slotMap = &_instanceSlots;
 		    std::optional<uint8_t> fade;
 		    std::optional<uint8_t> seeThroughRef;
@@ -1648,9 +1664,9 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 			    }
 			    gone = true;
 			    _goneThings.push(entity);
-			    found = {.kind = graphics::instance_walk::Kind::Gone, .mesh = drawnMesh, .model = modelMatrix};
+			    found = {.kind = graphics::instance_walk::Kind::Gone, .list = listOf(drawnMesh), .model = modelMatrix};
 		    }
-		    else if (const auto* ghost = ghosts.TryGet(entity); ghost != nullptr && !ghost->yard)
+		    else if (const auto* ghost = ghostOf; ghost != nullptr && !ghost->yard)
 		    {
 			    // The phantom building of a scaffold is drawn whole at any distance, blended by its own alpha among the
 			    // things that fade out
@@ -1773,12 +1789,12 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 		    // the land
 		    if (gone)
 		    {
-			    PlaceGone(drawnMesh, modelMatrix, drawBoundingBox, fits);
+			    PlaceGone(listOf(drawnMesh), modelMatrix, drawBoundingBox, fits);
 			    return;
 		    }
 
 		    // A mesh the draw lists don't have room for, which has changed since they were made
-		    const auto slots = slotMap->find(drawnMesh);
+		    const auto slots = slotMap->find(listOf(drawnMesh));
 		    if (!fits || slots == slotMap->end() || slots->second.filled + slots->second.gone >= slots->second.count)
 		    {
 			    fits = false;
@@ -2118,7 +2134,7 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 		    if (slots->second.bonePalette)
 		    {
 			    const auto* pose = villagerPoses.TryGet(entity);
-			    const auto& rest = meshes.Handle(slots->first)->GetBoneMatrices();
+			    const auto& rest = meshes.Handle(slots->first.mesh)->GetBoneMatrices();
 			    const auto bones = pose != nullptr && pose->bones.size() == rest.size()
 			                           ? std::span<const glm::mat4>(pose->bones)
 			                           : std::span<const glm::mat4>(rest);
@@ -2135,7 +2151,7 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 		                                                              openblack::ecs::villager_held::DrawsHeldThing(holder))
 		    {
 			    const auto heldMesh = openblack::ecs::villager_held::MeshOf(person->carried);
-			    const auto& rest = meshes.Handle(slots->first)->GetBoneMatrices();
+			    const auto& rest = meshes.Handle(slots->first.mesh)->GetBoneMatrices();
 			    const auto& bones =
 			        villagerPose->bones.size() > openblack::ecs::villager_held::k_GripBone ? villagerPose->bones : rest;
 			    if (heldMesh.has_value() && bones.size() > openblack::ecs::villager_held::k_GripBone)
@@ -2269,7 +2285,7 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 					}
 				}
 			}
-			const auto slots = slotMap->find(mark.mesh);
+			const auto slots = slotMap->find({.mesh = mark.mesh, .followsLand = mark.morphWithTerrain});
 			if (slots == slotMap->end() || slots->second.filled + slots->second.gone >= slots->second.count)
 			{
 				fits = false;
@@ -2310,7 +2326,7 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 	}
 
 	// The roots under a tree or a crop with shown roots, at its base, turned and stretched as the object is placed
-	const auto rootsSlots = _instanceSlots.find(RootsMesh());
+	const auto rootsSlots = _instanceSlots.find(graphics::RigidList(RootsMesh()));
 	registry.Each<const Mesh, const Transform, const ShownRoots>(
 	    [this, &registry, &meshes, &fits, &rootsSlots, drawBoundingBox](entt::entity tree, const Mesh& mesh,
 	                                                                    const Transform& transform, const ShownRoots& shown) {
@@ -2350,9 +2366,9 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 		              std::span<const RenderContext::ObjectInstance>(_renderContext.instanceUniforms), _uploadedInstances,
 		              DrawnInstanceRuns(drawBoundingBox));
 	}
-	for (auto& [meshId, desc] : _renderContext.instancedDrawDescs)
+	for (auto& [list, desc] : _renderContext.instancedDrawDescs)
 	{
-		const auto slots = _instanceSlots.find(meshId);
+		const auto slots = _instanceSlots.find(list);
 		desc.filled = slots != _instanceSlots.end() ? slots->second.filled : 0;
 		desc.gone = slots != _instanceSlots.end() ? slots->second.gone : 0;
 		if (slots != _instanceSlots.end())
@@ -2364,9 +2380,9 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 			desc.segmentStarts.clear();
 		}
 	}
-	for (auto& [meshId, desc] : _renderContext.fadingDrawDescs)
+	for (auto& [list, desc] : _renderContext.fadingDrawDescs)
 	{
-		const auto slots = _fadingSlots.find(meshId);
+		const auto slots = _fadingSlots.find(list);
 		desc.filled = slots != _fadingSlots.end() ? slots->second.filled : 0;
 	}
 	std::ranges::sort(_renderContext.farVillagers, {}, &RenderContext::FarVillager::entity);
@@ -2456,7 +2472,8 @@ void RenderingSystem::UploadDrawnThings(
 			    _filmReflectionBoats[entity] = {.detailLevel = graphics::mesh_detail::LevelBit(level), .place = boatPlace};
 		    }
 		    // One too far off to be drawn keeps a place at the back of its model's instances
-		    const auto slots = (gone ? &_instanceSlots : slotMap)->find(mesh.id);
+		    const auto slots = (gone ? &_instanceSlots : slotMap)
+		                           ->find({.mesh = mesh.id, .followsLand = drawn.AllOf<MorphWithTerrain>(entity)});
 		    if (slots == (gone ? &_instanceSlots : slotMap)->end() ||
 		        slots->second.filled + slots->second.gone >= slots->second.count)
 		    {

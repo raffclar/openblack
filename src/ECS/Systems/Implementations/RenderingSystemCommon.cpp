@@ -350,10 +350,13 @@ void RenderingSystemCommon::SlideTextures()
 	    [this](const SlidingTexture& sliding, const Mesh& mesh) {
 		    for (auto* descs : {&_renderContext.instancedDrawDescs, &_renderContext.fadingDrawDescs})
 		    {
-			    if (const auto found = descs->find(mesh.id); found != descs->end())
+			    for (const bool followsLand : {false, true})
 			    {
-				    found->second.uvOffset = sliding.offset;
-				    found->second.uvOffsetByMaterial = true;
+				    if (const auto found = descs->find({.mesh = mesh.id, .followsLand = followsLand}); found != descs->end())
+				    {
+					    found->second.uvOffset = sliding.offset;
+					    found->second.uvOffsetByMaterial = true;
+				    }
 			    }
 		    }
 	    });

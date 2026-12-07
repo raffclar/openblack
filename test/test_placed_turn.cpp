@@ -362,3 +362,35 @@ TEST(PlacedTurn, KeptWorldAxesNeedTheTurnThatTheKeptAnglesMade)
 	transform.rotation = x87::GameUprightTurn(0.5f);
 	EXPECT_FALSE(ecs::placed_turn::KeptWorldAxesOf(&kept, transform, false).has_value());
 }
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(PlacedTurn, AThingThatAScriptPutsStandsUprightAndKeepsItsLeans)
+{
+	ecs::Registry registry;
+	const auto rock = registry.Create();
+	registry.Assign<ecs::components::Transform>(rock, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.5f));
+	registry.Assign<ecs::components::MobileStatic>(rock, MobileStaticInfo::Rock);
+	ecs::placed_turn::SetAngles(registry, rock, glm::vec3(0.4f, 2.0f, -0.3f));
+	ecs::placed_turn::StandUprightKeepingLeans(registry, rock);
+	const auto& transform = registry.Get<const ecs::components::Transform>(rock);
+	ExpectNear(transform.rotation, x87::GameUprightTurn(2.0f), 0.0f);
+	// The scripts read the leans still, and a pull of the hand starts from them
+	EXPECT_EQ(ecs::placed_turn::AnglesOf(registry, rock), glm::vec3(0.4f, 2.0f, -0.3f));
+	const auto axes =
+	    ecs::placed_turn::KeptWorldAxesOf(registry.TryGet<const ecs::components::TurnAngles>(rock), transform, true);
+	ASSERT_TRUE(axes.has_value());
+	EXPECT_EQ(*axes, x87::GameTurnMatrixScaled(0.4f, 2.0f, -0.3f, 1.5f));
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(PlacedTurn, AThingThatDoesNotLeanKeepsItsTurnWhenAScriptPutsIt)
+{
+	ecs::Registry registry;
+	const auto feature = registry.Create();
+	registry.Assign<ecs::components::Transform>(feature, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::Feature>(feature, FeatureInfo::Ark);
+	ecs::placed_turn::SetAngles(registry, feature, glm::vec3(0.0f, 1.0f, 0.0f));
+	const auto before = registry.Get<const ecs::components::Transform>(feature).rotation;
+	ecs::placed_turn::StandUprightKeepingLeans(registry, feature);
+	EXPECT_EQ(registry.Get<const ecs::components::Transform>(feature).rotation, before);
+}

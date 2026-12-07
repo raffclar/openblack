@@ -9,9 +9,11 @@
 
 #include "Creches.h"
 
+#include <mutex>
 #include <vector>
 
 #include <glm/gtx/vec_swizzle.hpp>
+#include <spdlog/spdlog.h>
 
 #include "3D/L3DMesh.h"
 #include "ECS/Components/Abode.h"
@@ -95,10 +97,11 @@ void StartsWorking(entt::entity building)
 	}
 	if (const auto town = TownOfBuilding(building); town != entt::null)
 	{
-		auto& own = Entities().Get<Town>(town).creche;
-		if (own == entt::null || !Entities().Valid(own))
+		auto& data = Entities().Get<Town>(town);
+		const bool holds = data.creche != entt::null && Entities().Valid(data.creche);
+		if (creche::TakesNewCreche(holds, data.crecheGone))
 		{
-			own = building;
+			data.creche = building;
 		}
 	}
 }
@@ -114,13 +117,15 @@ void Lost(entt::entity building)
 	auto& data = registry.Get<Town>(town);
 	if (!IsCreche(building))
 	{
-		// Something standing in as the town's crèche goes: the town is left with none
+		// A building that worked as the town's crèche goes. The town continues to hold it, thus it wants no new crèche.
+		data.crecheGone = creche::HoldsGoneCreche(false, data.creche == building, data.crecheGone);
 		if (data.creche == building)
 		{
 			data.creche = entt::null;
 		}
 		return;
 	}
+	data.crecheGone = creche::HoldsGoneCreche(true, data.creche == building, data.crecheGone);
 	std::vector<entt::entity> others;
 	std::vector<creche::OtherBuilding> facts;
 	for (const auto other : data.abodes)
@@ -145,7 +150,34 @@ entt::entity CrecheOf(entt::entity town)
 		return entt::null;
 	}
 	const auto* data = registry.TryGet<const Town>(town);
+	if (data != nullptr && data->crecheGone)
+	{
+		// The original game reads the building that went here. The town has no crèche to use.
+		static std::once_flag s_Logged;
+		std::call_once(s_Logged, [] {
+			SPDLOG_LOGGER_WARN(spdlog::get("game"),
+			                   "A town uses a crèche that went: the original game reads a building that is gone here");
+		});
+		return entt::null;
+	}
 	return data != nullptr && data->creche != entt::null && registry.Valid(data->creche) ? data->creche : entt::null;
+}
+
+bool HasWorkingCreche(entt::entity town)
+{
+	const auto& registry = Entities();
+	if (town == entt::null || !registry.Valid(town))
+	{
+		return false;
+	}
+	const auto* data = registry.TryGet<const Town>(town);
+	if (data == nullptr)
+	{
+		return false;
+	}
+	const auto creche = CrecheOf(town);
+	return creche::TownCrecheWorks(creche != entt::null, creche != entt::null && ecs::villager_home::IsFunctional(creche),
+	                               data->crecheGone);
 }
 
 uint32_t PathsOf(entt::entity building)

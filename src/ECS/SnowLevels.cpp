@@ -17,6 +17,7 @@
 #include "3D/SnowCover.h"
 #include "Animals/BirdRules.h"
 #include "ECS/Components/Animal.h"
+#include "ECS/Components/BuildingDamage.h"
 #include "ECS/Components/CarriedByTornado.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureObjectAction.h"
@@ -48,6 +49,7 @@ using components::InHand;
 using components::InPhysics;
 using components::MapCellResident;
 using components::PhysicsDrawPose;
+using components::PieceSnow;
 using components::SnowLevel;
 using components::TownDesireFlag;
 using components::Transform;
@@ -206,19 +208,19 @@ void StepScaffoldPhantoms(Registry& registry, const std::function<float(glm::vec
 	}
 }
 
-void TakePieceSnow(Registry& registry, entt::entity piece, entt::entity building)
+void TakePieceSnow(Registry& registry, entt::entity piece, entt::entity building, PieceSnow from)
 {
 	if (registry.AllOf<SnowLevel>(piece))
 	{
 		return;
 	}
 	int32_t level = 0;
-	if (building != entt::null && registry.Valid(building))
+	if (from != PieceSnow::None && building != entt::null && registry.Valid(building))
 	{
-		// The broken model has the snow of the building until the frame notes the break
 		if (const auto* snow = registry.TryGet<const SnowLevel>(building); snow != nullptr)
 		{
-			level = snow->broken.value_or(snow->level);
+			// The broken model has the snow of the building until the frame notes the break
+			level = from == PieceSnow::BrokenModel ? snow->broken.value_or(snow->level) : snow->level;
 		}
 	}
 	registry.Assign<SnowLevel>(piece, SnowLevel {.level = level, .piece = true});
@@ -253,6 +255,32 @@ void NoteTreesOutOfLand(Registry& registry)
 	registry.Each<const Tree, const CarriedByTornado>(
 	    [&trees](entt::entity tree, const Tree&, const CarriedByTornado&) { trees.push_back(tree); });
 	std::ranges::for_each(trees, note);
+}
+
+void StepRestingPieces(Registry& registry, std::span<const entt::entity> pieces, const std::function<float(glm::vec2)>& depthAt,
+                       int32_t step)
+{
+	if (step <= 0)
+	{
+		return;
+	}
+	for (const auto entity : pieces)
+	{
+		const auto* transform = registry.TryGet<const Transform>(entity);
+		if (transform == nullptr)
+		{
+			continue;
+		}
+		const auto target = snow_cover::BrokenModelLevel(depthAt({transform->position.x, transform->position.z}));
+		if (auto* snow = registry.TryGet<SnowLevel>(entity); snow != nullptr)
+		{
+			snow->level = snow_cover::EaseLevel(snow->level, target, step);
+		}
+		else if (target != 0)
+		{
+			registry.Assign<SnowLevel>(entity, SnowLevel {.level = snow_cover::EaseLevel(0, target, step), .piece = true});
+		}
+	}
 }
 
 void StepBroken(Registry& registry, std::span<const entt::entity> buildings, const std::function<float(glm::vec2)>& depthAt,

@@ -92,6 +92,36 @@ void testbed_scenarios::AddNatureScenarios(std::vector<Scenario>& all)
 	    .temples = {{.offset = {0.0f, 120.0f}}},
 	});
 
+	// A script puts two leaning things at a new place. The game makes their turn again from the angle about y only.
+	all.push_back({
+	    .id = "nature.script_moved_rock_stands_upright",
+	    .name = "A script move stands a leaning rock upright",
+	    .facet = Facet::Nature,
+	    .description = "A long rock and a tall fence each lean 30 degrees about x and 20 degrees about z, turned 45 "
+	                   "degrees. After two seconds, SET_POSITION puts each thing 12 to the north.",
+	    .expected = "Before the move, both things lean. After the move, both things stand upright at the new place, with "
+	                "the same turn about the vertical. Nothing stays at the old place.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-14.0f, -6.0f}, {14.0f, 18.0f}}},
+	    .objects = {{.type = MobileStaticInfo::LongrockSandstone,
+	                 .offset = {-6.0f, 0.0f},
+	                 .yawDegrees = 45.0f,
+	                 .leanDegrees = {30.0f, 20.0f}},
+	                {.type = MobileStaticInfo::CeltFenceTall,
+	                 .offset = {6.0f, 0.0f},
+	                 .yawDegrees = 45.0f,
+	                 .leanDegrees = {30.0f, 20.0f}}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 2.0f,
+	                  .script = "SET_POSITION",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 0},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {-6.0f, 12.0f}}}},
+	                 {.kind = Kind::CallNative,
+	                  .script = "SET_POSITION",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 1},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {6.0f, 12.0f}}}}},
+	});
+
 	// Ripe fields on the south bank of the lake: one on the slope, one turned on the slope, one over the edge at the top
 	// of the bank and one over the corner of the bank
 	all.push_back({

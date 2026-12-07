@@ -2079,6 +2079,9 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_instance_walk graphics/test_instance_walk.cpp
 )
+openblack_setup_and_add_test(
+  test_instance_list_key graphics/test_instance_list_key.cpp
+)
 openblack_setup_and_add_test(test_hand_reports test_hand_reports.cpp)
 if(MSVC)
   target_compile_options(test_hand_reports PRIVATE /bigobj)
@@ -2440,6 +2443,7 @@ set_tests_properties(
 openblack_setup_and_add_test(test_workshop_rules test_workshop_rules.cpp)
 openblack_setup_and_add_test(test_scaffold_offer_rules test_scaffold_offer_rules.cpp)
 openblack_setup_and_add_test(test_scaffold_ghost_rules test_scaffold_ghost_rules.cpp)
+openblack_setup_and_add_test(test_land_follow_rules test_land_follow_rules.cpp)
 openblack_setup_and_add_test(
   test_oracle_workshop_yard oracle/test_oracle_workshop_yard.cpp
 )

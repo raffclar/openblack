@@ -1355,6 +1355,16 @@ bool SaveGameSystem::ImportVanillaTowns(const gamesave::VanillaWorld& world, Van
 		}
 		made.emplace(abode.number, entity);
 	}
+	for (const auto& file : imported.towns)
+	{
+		if (const auto town = EntityOf(made, file.number); town != entt::null)
+		{
+			auto& data = registry.Get<Town>(town);
+			world_import::PutCivicRef(file.creche, EntityOf(made, file.creche.number), data.creche, data.crecheGone);
+			world_import::PutCivicRef(file.graveyard, EntityOf(made, file.graveyard.number), data.graveyard,
+			                          data.graveyardGone);
+		}
+	}
 	PutTotems(registry, imported, made);
 	PutTribalPowers(registry, imported.tribalPowers);
 

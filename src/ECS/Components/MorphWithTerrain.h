@@ -23,7 +23,7 @@ namespace openblack::ecs::components
 /// * Wonder (Depends on tribe type but defaults to morphable)
 /// * Workshop
 /// * CitadelHeart
-/// * CitadelPart
+/// * CitadelPart (the worship sites)
 /// * Creche
 /// * Football
 /// * TODO: PhysicalShield (not magic)

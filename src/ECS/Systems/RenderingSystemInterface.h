@@ -30,6 +30,7 @@
 #include "Graphics/FizzDrawOrder.h"
 #include "Graphics/GraphicsHandle.h"
 #include "Graphics/HandReflection.h"
+#include "Graphics/InstanceListKey.h"
 #include "Graphics/Mesh.h"
 #include "Graphics/ZSort.h"
 #include "Visual/RenderModes.h"
@@ -219,12 +220,13 @@ struct RenderContext
 	/// The creatures that fizz in the land's draw list this frame, and the segment of each listed thing
 	graphics::fizz_draw_order::Order fizzOrder;
 
-	/// Stores information for rendering which is prepared at \ref PrepareDraw.
-	std::map<entt::id_type, InstancedDrawDesc> instancedDrawDescs;
+	/// Stores information for rendering which is prepared at \ref PrepareDraw. A mesh has one list for its rigid
+	/// instances and one list for its instances that take the shape of the land.
+	std::map<graphics::InstanceListKey, InstancedDrawDesc> instancedDrawDescs;
 	std::map<entt::id_type, InstancedDrawDesc> treeInstancedDrawDescs;
 	/// The things fading out of sight in the distance, by the mesh they are drawn as (a villager's low mesh): blended by
 	/// each one's alpha, after the opaque things
-	std::map<entt::id_type, InstancedDrawDesc> fadingDrawDescs;
+	std::map<graphics::InstanceListKey, InstancedDrawDesc> fadingDrawDescs;
 	/// A villager too far away to be drawn as a mesh, which shows only as a dark smudge standing on a wide blob
 	struct FarVillager
 	{

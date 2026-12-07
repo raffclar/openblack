@@ -156,6 +156,14 @@ inline constexpr float k_InjuredLife = 0.7f;
 [[nodiscard]] int InjuredChange(float before, float after);
 /// Whether an animal flees a flying thing: the same nearness; otherwise it takes no notice
 [[nodiscard]] bool AnimalFleesFlyingObject(float distance, float speed);
+/// Whether a villager or an animal takes notice of a flying thing, by the number of its top state in the game. One that
+/// flies (10) or is in its landing after a flight (11) takes no notice.
+[[nodiscard]] constexpr bool HeedsFlyingThings(uint8_t topState)
+{
+	constexpr uint8_t k_Flying = 10;
+	constexpr uint8_t k_Landed = 11;
+	return topState != k_Flying && topState != k_Landed;
+}
 /// What a living thing fleeing a thing does each turn
 enum class FleeStep : uint8_t
 {
