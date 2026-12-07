@@ -855,7 +855,7 @@ VillagerDisciple villager_disciple::TypeOf(entt::entity villager)
 	return disciple != nullptr ? disciple->type : None;
 }
 
-void villager_disciple::SetType(entt::entity villager, VillagerDisciple type, entt::entity tradeTown)
+void villager_disciple::SetType(entt::entity villager, VillagerDisciple type)
 {
 	auto& registry = Entities();
 	// A new work or the end of the work also ends a follower. The glow then comes from the work alone.
@@ -866,15 +866,14 @@ void villager_disciple::SetType(entt::entity villager, VillagerDisciple type, en
 		registry.Remove<Disciple>(villager);
 		return;
 	}
-	registry.AssignOrReplace<Disciple>(villager, Disciple {.type = type, .tradeTown = tradeTown});
+	// The trade stays as it is, also when the work stops
+	registry.AssignOrReplace<Disciple>(villager, Disciple {.type = type});
 }
 
 void villager_disciple::PickedUp(entt::entity villager)
 {
-	const auto* disciple = Entities().TryGet<const Disciple>(villager);
 	Entities().AssignOrReplace<DiscipleHeld>(
-	    villager, DiscipleHeld {.atPickUp = disciple::AtPickUp(TypeOf(villager), FollowerTypeOf(villager)),
-	                            .tradeTown = disciple != nullptr ? disciple->tradeTown : entt::null});
+	    villager, DiscipleHeld {.atPickUp = disciple::AtPickUp(TypeOf(villager), FollowerTypeOf(villager))});
 }
 
 void villager_disciple::NotPutDown(entt::entity villager)
@@ -884,7 +883,7 @@ void villager_disciple::NotPutDown(entt::entity villager)
 	{
 		return;
 	}
-	SetType(villager, held->atPickUp, held->tradeTown);
+	SetType(villager, held->atPickUp);
 }
 
 void villager_disciple::LetGo(entt::entity villager, std::optional<PlayerNames> player, bool forced)
@@ -975,9 +974,17 @@ uint32_t villager_disciple::InHand(LivingAction& action)
 	// When the hand shows a trader a thing of a town, the trader trades with that town. Other work keeps the trade town.
 	if (choice.type == Trader && choice.from.has_value())
 	{
-		held->tradeTown = TownOfThing(things.at(*choice.from)).value_or(entt::null);
+		const auto town = TownOfThing(things.at(*choice.from)).value_or(entt::null);
+		if (auto* trade = registry.TryGet<DiscipleTrade>(villager); trade != nullptr)
+		{
+			trade->town = town;
+		}
+		else
+		{
+			registry.Assign<DiscipleTrade>(villager, DiscipleTrade {.town = town});
+		}
 	}
-	SetType(villager, choice.type, held->tradeTown);
+	SetType(villager, choice.type);
 	return 1;
 }
 

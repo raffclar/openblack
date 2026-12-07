@@ -1238,10 +1238,10 @@ void PutStateValues(ecs::Registry& registry, entt::entity entity, const world_im
 		}
 		if (const auto trade = world_import::TradeOf(state, villager.discipleType, *values); trade.has_value())
 		{
-			if (auto* disciple = registry.TryGet<Disciple>(entity); disciple != nullptr)
+			if (registry.AllOf<Disciple>(entity))
 			{
-				disciple->tradeResource = trade->resource;
-				disciple->tradeTown = EntityOf(made, trade->town);
+				registry.AssignOrReplace<DiscipleTrade>(
+				    entity, DiscipleTrade {.town = EntityOf(made, trade->town), .resource = trade->resource});
 			}
 		}
 	}
