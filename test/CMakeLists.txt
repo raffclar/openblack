@@ -514,6 +514,9 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_temple_exterior_morph temple/test_temple_exterior_morph.cpp
 )
+openblack_setup_and_add_test(
+  test_temple_look_world_save temple/test_temple_look_world_save.cpp
+)
 openblack_setup_and_add_test(test_temple_light temple/test_temple_light.cpp)
 openblack_setup_and_add_test(test_temple_fog temple/test_temple_fog.cpp)
 openblack_setup_and_add_test(test_temple_scroll temple/test_temple_scroll.cpp)
@@ -2209,6 +2212,7 @@ openblack_setup_and_add_test(test_computer_hand test_computer_hand.cpp)
 openblack_setup_and_add_test(test_influence_citadel_reach test_influence_citadel_reach.cpp)
 openblack_setup_and_add_test(test_debug_cheats test_debug_cheats.cpp)
 openblack_setup_and_add_test(test_editor_network_edits test_editor_network_edits.cpp)
+openblack_setup_and_add_test(test_editor_place_archetype test_editor_place_archetype.cpp)
 openblack_setup_and_add_test(test_drawn_hand graphics/test_drawn_hand.cpp)
 openblack_setup_and_add_test(test_hand_faces graphics/test_hand_faces.cpp)
 openblack_setup_and_add_test(test_player_kind test_player_kind.cpp)
@@ -3096,3 +3100,4 @@ if (OPENBLACK_PARSER_SANITIZERS)
                                           "UBSAN_OPTIONS=print_stacktrace=1"
   )
 endif ()
+openblack_setup_and_add_test(test_creature_joint_partner_removed test_creature_joint_partner_removed.cpp)

@@ -397,8 +397,9 @@ std::vector<hydrology::River> streams::Choose(const Sources& sources, const Grid
 	// is the one whose values are the nearest to its places. A path ends at its first corner on a stream that stays.
 	const auto pointSeed = StageSeed(seed, Stage::StreamPoints);
 	const auto shortest = std::max(settings.shortest, size_t {2});
-	// The height of a corner in metres, as the game draws it
-	const auto metresOf = [&curve](float height) { return curve.UnitsOf(std::max(height, 0.0f)) * k_MetresPerAltitude; };
+	// The height of a corner in metres, as the game draws it. The streams of the story are measured on the drawn heights,
+	// so the pick measures the source and the end of its streams on them too.
+	const auto metresOf = [&curve](float height) { return DrawnMetres(height, curve); };
 	// The bed of each corner of a stream that stays, after the cut. A stream that joins it ends on this bed. A corner in
 	// the water has no bed here: the shore gives the water near the land its height.
 	constexpr float k_NoBed = std::numeric_limits<float>::max();
@@ -750,6 +751,11 @@ std::vector<hydrology::River> streams::Choose(const Sources& sources, const Grid
 		stream.points = PointsOf(stream, water.side, pointSeed, settings.wander);
 	}
 	return chosen;
+}
+
+float streams::DrawnMetres(float altitude, const HeightCurve& curve)
+{
+	return static_cast<float>(curve.WholeUnitsOf(std::max(altitude, 0.0f))) * k_MetresPerAltitude;
 }
 
 float streams::PlaceInSpread(std::span<const float, 7> spread, float value)

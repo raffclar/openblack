@@ -138,8 +138,14 @@ std::string_view Name(Quantity quantity)
 		return "the belief of the town in the player";
 	case Quantity::CreatureMindStill:
 		return "the mind of the creature stands still";
+	case Quantity::CreatureStoodStillOutsidePartnerPlan:
+		return "the mind of the creature stood still and its plan was not about its partner";
 	case Quantity::ArtefactsNear:
 		return "the artefacts near the point";
+	case Quantity::DomeBaseSpread:
+		return "the spread of the heights over the land of the base of the dome's body";
+	case Quantity::DomeBaseLandSpread:
+		return "the spread of the heights of the land under the base of the dome's body";
 	case Quantity::AnimalTopState:
 		return "the main state of the animal";
 	case Quantity::ObjectInPhysics:

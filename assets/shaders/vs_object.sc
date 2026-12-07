@@ -438,9 +438,11 @@ void main()
 	vec3 modelUp = i_data1.xyz;
 	float modelScale = length(i_data0.xyz);
 #else
-	vec3 modelOrigin = u_model[modelIndex][3].xyz;
-	vec3 modelUp = u_model[modelIndex][1].xyz;
-	float modelScale = length(u_model[modelIndex][0].xyz);
+	// An index into a matrix gives a column in GLSL and a row in the other shader languages, so the model matrix moves
+	// the origin and the axes to give them
+	vec3 modelOrigin = mul(u_model[modelIndex], vec4(0.0f, 0.0f, 0.0f, 1.0f)).xyz;
+	vec3 modelUp = mul(u_model[modelIndex], vec4(0.0f, 1.0f, 0.0f, 0.0f)).xyz;
+	float modelScale = length(mul(u_model[modelIndex], vec4(1.0f, 0.0f, 0.0f, 0.0f)).xyz);
 #endif // USE_INSTANCING
 	float rise = LandAltitude(landPoint) - LandAltitude(modelOrigin.xz);
 	if (modelUp.x == 0.0f && modelUp.z == 0.0f)

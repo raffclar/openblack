@@ -145,8 +145,19 @@ enum class Quantity : uint8_t
 	/// 1 when the mind of the scenario's creature at the index stands still, as for the asker of a joint action or of a
 	/// fight, else 0. A mind that stands still chooses no plan of its own.
 	CreatureMindStill,
+	/// 1 when the mind of the scenario's creature at the index stood still for a fight or a joint action and, at each frame
+	/// of that time, neither its plan nor its steps used its partner. Else 0. A creature that stops for a partner that the
+	/// game removes gives up its plan, which is not the case that this quantity proves.
+	CreatureStoodStillOutsidePartnerPlan,
 	/// How many artefacts are within the radius of the point
 	ArtefactsNear,
+	/// The spread in metres of the heights over the land of the lowest points of the first physical dome's body: the most
+	/// less the least. These points come from the lowest vertices of the dome's model. A body that follows the land
+	/// gives no spread. None when no dome has a body.
+	DomeBaseSpread,
+	/// The spread in metres of the heights of the land under the same points: the most less the least. On flat land
+	/// there is no spread. None when no dome has a body.
+	DomeBaseLandSpread,
 	/// The number of the state that the scenario's animal at the index is in, as the game counts its main states: 6 when
 	/// it runs from a thing, 10 in a flight, 11 in its landing. None when the object is not an animal.
 	AnimalTopState,

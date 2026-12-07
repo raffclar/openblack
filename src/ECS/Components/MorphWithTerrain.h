@@ -26,7 +26,8 @@ namespace openblack::ecs::components
 /// * CitadelPart (the worship sites)
 /// * Creche
 /// * Football
-/// * TODO: PhysicalShield (not magic)
+/// * PhysicalShield (not magic): the dome does not have this component. The renderer and the physics make the dome
+///   follow the land.
 /// * TownCentre
 /// * Field
 /// * Flowers
