@@ -1773,6 +1773,12 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 		    });
 		return count;
 	}
+	case checks::Quantity::ObjectMapCells:
+	{
+		const auto object = ObjectAt(check.index);
+		const auto* resident = object.has_value() ? registry.TryGet<const ecs::components::MapCellResident>(*object) : nullptr;
+		return resident != nullptr ? std::optional(static_cast<double>(resident->cells.size())) : std::nullopt;
+	}
 	case checks::Quantity::TownBeliefInPlayer:
 	{
 		const auto& towns = registry.Context().towns;

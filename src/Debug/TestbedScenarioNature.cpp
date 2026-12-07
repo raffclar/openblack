@@ -122,6 +122,57 @@ void testbed_scenarios::AddNatureScenarios(std::vector<Scenario>& all)
 	                                      {.kind = ScriptArgument::Kind::Position, .point = {6.0f, 12.0f}}}}},
 	});
 
+	// Two long rocks with the same turn about y, 40 m apart: one leans, one stands upright. The game finds the map cells
+	// of a thing from its model with the angle about y only, thus both rocks are in the same number of cells, before and
+	// after a script moves them.
+	all.push_back({
+	    .id = "nature.leaning_rock_map_cells",
+	    .name = "A leaning rock is in the map cells of the same rock upright",
+	    .facet = Facet::Nature,
+	    .description = "Two long rocks are turned 30 degrees, 40 m apart. The west rock leans 60 degrees about x and 40 "
+	                   "degrees about z. The east rock stands upright. After two seconds, SET_POSITION puts each rock 12 "
+	                   "to the north.",
+	    .expected = "Before the move, the west rock leans and the east rock stands upright. After the move, both rocks "
+	                "stand upright at the new place, with the same turn about the vertical. In the inspector, both rocks "
+	                "are in the same number of map cells, before and after the move.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-35.0f, -10.0f}, {35.0f, 25.0f}}},
+	    .objects = {{.type = MobileStaticInfo::LongrockSandstone,
+	                 .offset = {-20.0f, 0.0f},
+	                 .yawDegrees = 30.0f,
+	                 .leanDegrees = {60.0f, 40.0f}},
+	                {.type = MobileStaticInfo::LongrockSandstone, .offset = {20.0f, 0.0f}, .yawDegrees = 30.0f}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 2.0f,
+	                  .script = "SET_POSITION",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 0},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {-20.0f, 12.0f}}}},
+	                 {.kind = Kind::CallNative,
+	                  .script = "SET_POSITION",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 1},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {20.0f, 12.0f}}}}},
+	    .checks = {{.label = "before the move, the leaning rock is in the map cells",
+	                .quantity = checks::Quantity::ObjectMapCells,
+	                .index = 0,
+	                .afterTurns = 10,
+	                .atLeast = 1.0},
+	               {.label = "before the move, the upright rock is in the map cells",
+	                .quantity = checks::Quantity::ObjectMapCells,
+	                .index = 1,
+	                .afterTurns = 10,
+	                .atLeast = 1.0},
+	               {.label = "after the move, the rock that leaned is in the map cells",
+	                .quantity = checks::Quantity::ObjectMapCells,
+	                .index = 0,
+	                .afterTurns = 60,
+	                .atLeast = 1.0},
+	               {.label = "after the move, the upright rock is in the map cells",
+	                .quantity = checks::Quantity::ObjectMapCells,
+	                .index = 1,
+	                .afterTurns = 60,
+	                .atLeast = 1.0}},
+	});
+
 	// Ripe fields on the south bank of the lake: one on the slope, one turned on the slope, one over the edge at the top
 	// of the bank and one over the corner of the bank
 	all.push_back({

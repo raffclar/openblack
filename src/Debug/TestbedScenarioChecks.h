@@ -147,6 +147,8 @@ enum class Quantity : uint8_t
 	CreatureMindStill,
 	/// How many artefacts are within the radius of the point
 	ArtefactsNear,
+	/// How many map cells the scenario's object at the index is in. None when the object is not in the map's cells.
+	ObjectMapCells,
 };
 
 /// One statement about the world. It is read once at its turn; with byTurn it is read again at each frame from its
