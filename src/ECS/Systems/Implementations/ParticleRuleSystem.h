@@ -250,6 +250,9 @@ private:
 	mutable std::vector<std::weak_ptr<particles::LightSheet>> _lightSheets;
 	/// The sheets of light that systems and entities keep
 	mutable std::vector<std::weak_ptr<particles::LightSheet>> _ownedSheets;
+	/// The same sheets, for a quick test of whether a sheet is in the list. Each sheet is found by the block that owns
+	/// it, thus a sheet that went keeps its place until the list removes it.
+	mutable std::set<std::weak_ptr<particles::LightSheet>, std::owner_less<>> _ownedSheetSet;
 	bool _arcsWanted {false};
 	/// The bolts from hands, and how many there have been
 	std::vector<std::weak_ptr<particles::BoltShare>> _bolts;

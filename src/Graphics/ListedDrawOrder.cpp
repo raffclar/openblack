@@ -16,6 +16,13 @@ namespace openblack::graphics::listed_draw_order
 
 void ListPlaces::Fill(std::span<const entt::entity> list)
 {
+	// The land makes the list again only when the view changes. Thus most frames give the same list, and the places
+	// stay as they are.
+	if (std::ranges::equal(list, _list))
+	{
+		return;
+	}
+	_list.assign(list.begin(), list.end());
 	_places.clear();
 	_places.reserve(list.size());
 	for (uint32_t place = 0; place < list.size(); ++place)

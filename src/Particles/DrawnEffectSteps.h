@@ -103,8 +103,12 @@ template <typename OnBlocks>
 	}
 	std::vector<entt::entity> order;
 	order.reserve(things.size());
+	// The list can hold many thousands of things. A sorted copy of the things lets each listed thing find its match in
+	// a binary search, and the order stays the order of the list.
+	std::vector<entt::entity> sorted(things.begin(), things.end());
+	std::ranges::sort(sorted);
 	std::ranges::copy_if(list, std::back_inserter(order),
-	                     [things](entt::entity listed) { return std::ranges::find(things, listed) != things.end(); });
+	                     [&sorted](entt::entity listed) { return std::ranges::binary_search(sorted, listed); });
 	std::ranges::copy_if(things, std::back_inserter(order), [&onBlocks](entt::entity thing) { return !onBlocks(thing); });
 	return order;
 }

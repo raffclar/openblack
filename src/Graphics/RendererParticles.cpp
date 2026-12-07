@@ -461,7 +461,8 @@ void Renderer::DrawParticleMist(const DrawSceneDesc& desc, const particles::draw
 	}
 }
 
-void Renderer::DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw::MeshDraw& draw, uint32_t depth) const
+void Renderer::DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw::MeshDraw& draw, uint32_t depth,
+                                const view_frustum::Frustum* seenBy) const
 {
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	if (!meshes.Contains(draw.mesh))
@@ -485,8 +486,14 @@ void Renderer::DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw
 	                      : draw.axes;
 	glm::mat4 model(axes);
 	model[3] = glm::vec4(draw.position, 1.0f);
-	// A model of several bones has each placed by its own rest matrix, in the particle's frame
+	// A model out of the view of the pass puts no pixel on the screen, so the pass does not draw it. The bones of a
+	// model can move its parts out of its box, thus the pass draws a model with bones.
 	const auto mesh = meshes.Handle(draw.mesh);
+	if (seenBy != nullptr && !_warmingUp && !mesh->IsBoned() && !view_frustum::SeesBox(*seenBy, model, box.minima, box.maxima))
+	{
+		return;
+	}
+	// A model of several bones has each placed by its own rest matrix, in the particle's frame
 	std::vector<glm::mat4> bones;
 	if (mesh->IsBoned() && !mesh->GetBoneMatrices().empty())
 	{
@@ -1451,6 +1458,8 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 		bgfx::setState(BlendState(material.mode));
 		return true;
 	};
+	// The view of this pass, for the test of each model
+	const auto seenBy = SceneFrustum(desc);
 	const auto submit = [&](const particles::draw::Command& command, const ParticleSpritePlace& place, bgfx::ViewId viewId) {
 		switch (command.kind)
 		{
@@ -1492,7 +1501,7 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 			break;
 		}
 		case ItemKind::Mesh:
-			DrawParticleMesh(desc, frame.meshes[command.first], command.depth);
+			DrawParticleMesh(desc, frame.meshes[command.first], command.depth, &seenBy);
 			break;
 		case ItemKind::Mist:
 			DrawParticleMist(desc, frame.mists[command.first], command.depth);

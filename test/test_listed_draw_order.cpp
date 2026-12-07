@@ -62,6 +62,26 @@ TEST(ListedDrawOrder, TheListGivesThePlaceOfEachThing)
 	EXPECT_EQ(places.PlaceOf(entt::entity {40}), k_NotListed);
 }
 
+TEST(ListedDrawOrder, TheSameListAgainKeepsThePlacesAndANewListChangesThem)
+{
+	ListPlaces places;
+	const std::array first {entt::entity {40}, entt::entity {3}, entt::entity {17}};
+	const std::array second {entt::entity {17}, entt::entity {40}};
+	places.Fill(first);
+	places.Fill(first);
+	EXPECT_EQ(places.PlaceOf(entt::entity {3}), 1u);
+	places.Fill(second);
+	EXPECT_EQ(places.PlaceOf(entt::entity {17}), 0u);
+	EXPECT_EQ(places.PlaceOf(entt::entity {40}), 1u);
+	EXPECT_EQ(places.PlaceOf(entt::entity {3}), k_NotListed);
+	// After a clear, the same list makes the places again
+	places.Clear();
+	places.Fill(second);
+	EXPECT_EQ(places.PlaceOf(entt::entity {40}), 1u);
+	places.Fill(std::span<const entt::entity> {});
+	EXPECT_EQ(places.PlaceOf(entt::entity {40}), k_NotListed);
+}
+
 TEST(ListedDrawOrder, TheTurnsFollowTheKeysAndKeepTheOrderOfEqualKeys)
 {
 	Turns turns;
