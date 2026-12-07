@@ -220,8 +220,8 @@ void StartPreaching(entt::entity villager, entt::entity town, PlayerNames player
 uint32_t villager_disciple_work::CheckTrader(LivingAction& action)
 {
 	const auto villager = EntityOf(action);
-	auto* disciple = Entities().TryGet<Disciple>(villager);
-	const auto tradeTown = disciple != nullptr ? ValidTown(disciple->tradeTown) : std::nullopt;
+	auto* trade = Entities().TryGet<DiscipleTrade>(villager);
+	const auto tradeTown = trade != nullptr ? ValidTown(trade->town) : std::nullopt;
 	if (!tradeTown.has_value() || !Locator::townDesireSystem::has_value())
 	{
 		return 0;
@@ -233,7 +233,7 @@ uint32_t villager_disciple_work::CheckTrader(LivingAction& action)
 	{
 		return SetTraderNothingToDo(action, *tradeTown);
 	}
-	disciple->tradeResource = *resource;
+	trade->resource = *resource;
 	const auto& person = Entities().Get<const Villager>(villager);
 	const auto* info = VillagerInfoOf(person);
 	if (info == nullptr)
@@ -255,25 +255,25 @@ uint32_t villager_disciple_work::CheckTrader(LivingAction& action)
 uint32_t villager_disciple_work::TraderFetch(LivingAction& action)
 {
 	const auto villager = EntityOf(action);
-	const auto* disciple = Entities().TryGet<const Disciple>(villager);
-	if (disciple == nullptr)
+	const auto* trade = Entities().TryGet<const DiscipleTrade>(villager);
+	if (trade == nullptr)
 	{
 		return 0;
 	}
 	const auto& person = Entities().Get<const Villager>(villager);
 	const auto* info = VillagerInfoOf(person);
-	if (info == nullptr || (disciple->tradeResource != ResourceType::Food && disciple->tradeResource != ResourceType::Wood))
+	if (info == nullptr || (trade->resource != ResourceType::Food && trade->resource != ResourceType::Wood))
 	{
 		return 0;
 	}
-	const auto limit = disciple->tradeResource == ResourceType::Food ? info->maxTraderFoodCarried : info->maxTraderWoodCarried;
+	const auto limit = trade->resource == ResourceType::Food ? info->maxTraderFoodCarried : info->maxTraderWoodCarried;
 	const auto [carried, held] = LargerLoad(person);
 	const auto amount = disciple_work::TradeFetchAmount(limit, held);
-	const auto tradeTown = disciple->tradeTown;
+	const auto tradeTown = trade->town;
 	// Deviation #30: vanilla asked for the resource already carried
-	const auto result = villager_build::ArrivesAtStoragePitForResource(
-	    action, disciple_work::TradeFetchResource(carried, disciple->tradeResource), amount, VillagerStates::DecideWhatToDo,
-	    VillagerStates::DecideWhatToDo);
+	const auto result =
+	    villager_build::ArrivesAtStoragePitForResource(action, disciple_work::TradeFetchResource(carried, trade->resource),
+	                                                   amount, VillagerStates::DecideWhatToDo, VillagerStates::DecideWhatToDo);
 	if (result == 0)
 	{
 		return SetTraderNothingToDo(action, tradeTown);
@@ -284,8 +284,8 @@ uint32_t villager_disciple_work::TraderFetch(LivingAction& action)
 uint32_t villager_disciple_work::TraderDeliver(LivingAction& action)
 {
 	const auto villager = EntityOf(action);
-	const auto* disciple = Entities().TryGet<const Disciple>(villager);
-	const auto tradeTown = disciple != nullptr ? ValidTown(disciple->tradeTown) : std::nullopt;
+	const auto* trade = Entities().TryGet<const DiscipleTrade>(villager);
+	const auto tradeTown = trade != nullptr ? ValidTown(trade->town) : std::nullopt;
 	// It leaves its load at the store of the town that it trades with. What it delivers leaves the count of what the
 	// people of its own town carry.
 	return villager_build::DropOffAtStoragePit(action, tradeTown.value_or(entt::null));

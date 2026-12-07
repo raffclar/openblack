@@ -163,6 +163,20 @@ void Runner::UpdateThrows()
 		{
 			continue;
 		}
+		// The other throw is not done, or its object still flies
+		if (setup.afterLandingOf.has_value())
+		{
+			const auto other = *setup.afterLandingOf;
+			const auto otherObject = other < _scenario->throws.size() && other < _throwsDue.size() &&
+			                                 !_throwsDue.at(other).has_value() &&
+			                                 _scenario->throws.at(other).object < _objects.size()
+			                             ? _objects.at(_scenario->throws.at(other).object)
+			                             : entt::null;
+			if (!registry.Valid(otherObject) || registry.AllOf<ecs::components::InPhysics>(otherObject))
+			{
+				continue;
+			}
+		}
 		auto& transform = registry.Get<ecs::components::Transform>(object);
 		// The point can be from where a creature of the scenario stands now
 		auto origin = _middle;
