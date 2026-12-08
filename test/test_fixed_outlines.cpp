@@ -17,11 +17,13 @@
 
 #include "3D/MapCoords.h"
 #include "ECS/Components/Feature.h"
+#include "ECS/Components/Mobile.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
 #include "ECS/FixedOutlines.h"
 #include "ECS/MapCells.h"
+#include "ECS/PlacedTurn.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/Implementations/FixedOutlineSystem.h"
 
@@ -189,4 +191,78 @@ TEST(FixedOutlines, AThingWithNoOutlineIsASiteAnywhereInTheCell)
 	const auto site = static_cast<entt::entity>(7);
 	const std::array cell {SiteCandidate {.thing = site, .fixedKind = true, .whole = false, .outline = nullptr}};
 	EXPECT_EQ(SiteAt(cell, {100.0f, 100.0f}), std::optional(site));
+}
+
+namespace
+{
+/// Expect two sets of rows to be the same in each bit
+void ExpectSameRows(const Rows& actual, const glm::mat3& expected)
+{
+	for (glm::length_t axis = 0; axis < 3; ++axis)
+	{
+		EXPECT_EQ(actual[axis], expected[axis]) << "axis " << axis;
+	}
+}
+} // namespace
+
+TEST(FixedOutlines, AScriptMovedRockKeepsItsLeansInItsOutline)
+{
+	Registry registry;
+	const auto rock = registry.Create();
+	registry.Assign<components::Transform>(rock, glm::vec3(10.0f, 0.0f, 20.0f), glm::mat3(1.0f), glm::vec3(1.5f));
+	registry.Assign<components::MobileStatic>(rock);
+	const glm::vec3 leans {0.3f, 1.1f, -0.2f};
+	placed_turn::SetAngles(registry, rock, leans);
+	// A script puts the rock at a new place: its turn stands upright, but it keeps its leans
+	placed_turn::StandUprightKeepingLeans(registry, rock);
+	ASSERT_EQ(registry.Get<components::Transform>(rock).rotation, x87::GameUprightTurn(leans.y));
+
+	const auto turn = systems::FixedOutlineSystem::ModelTurnOf(registry, rock);
+	ASSERT_TRUE(turn.has_value());
+	EXPECT_EQ(turn->angles, leans);
+	EXPECT_EQ(turn->scale, 1.5f);
+	ExpectSameRows(turn->rows, placed_turn::WorldAxesOf(leans, 1.5f, true));
+}
+
+TEST(FixedOutlines, ARockThatAScriptLeansHasTheTurnOfItsKeptAngles)
+{
+	Registry registry;
+	const auto rock = registry.Create();
+	registry.Assign<components::Transform>(rock, glm::vec3(10.0f, 0.0f, 20.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<components::MobileStatic>(rock);
+	const glm::vec3 leans {-0.7f, 2.9f, 0.45f};
+	placed_turn::SetAngles(registry, rock, leans);
+
+	const auto turn = systems::FixedOutlineSystem::ModelTurnOf(registry, rock);
+	ASSERT_TRUE(turn.has_value());
+	EXPECT_EQ(turn->angles, leans);
+	ExpectSameRows(turn->rows, placed_turn::WorldAxesOf(leans, 1.0f, true));
+}
+
+TEST(FixedOutlines, AnUprightKindKeepsOnlyItsAngleAboutTheVertical)
+{
+	Registry registry;
+	const auto feature = registry.Create();
+	registry.Assign<components::Transform>(feature, glm::vec3(10.0f, 0.0f, 20.0f), x87::GameUprightTurn(0.8f), glm::vec3(2.0f));
+	registry.Assign<components::Feature>(feature);
+	registry.Assign<components::TurnAngles>(
+	    feature, components::TurnAngles {.angles = {0.0f, 0.8f, 0.0f}, .turn = x87::GameUprightTurn(0.8f)});
+
+	const auto turn = systems::FixedOutlineSystem::ModelTurnOf(registry, feature);
+	ASSERT_TRUE(turn.has_value());
+	EXPECT_EQ(turn->angles, glm::vec3(0.0f, 0.8f, 0.0f));
+	ExpectSameRows(turn->rows, placed_turn::WorldAxesOf({0.0f, 0.8f, 0.0f}, 2.0f, false));
+}
+
+TEST(FixedOutlines, ATreeAndAPileHaveNoModelTurn)
+{
+	Registry registry;
+	const auto tree = registry.Create();
+	registry.Assign<components::Transform>(tree, glm::vec3(10.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<components::Tree>(tree);
+	EXPECT_FALSE(systems::FixedOutlineSystem::ModelTurnOf(registry, tree).has_value());
+	const auto pot = registry.Create();
+	registry.Assign<components::Transform>(pot, glm::vec3(10.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<components::Pot>(pot);
+	EXPECT_FALSE(systems::FixedOutlineSystem::ModelTurnOf(registry, pot).has_value());
 }
