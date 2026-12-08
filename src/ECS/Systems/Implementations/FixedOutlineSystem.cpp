@@ -17,9 +17,7 @@
 #include "3D/AllMeshes.h"
 #include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
-#include "Common/X87Angle.h"
 #include "Creature/CreatureCastMoves.h"
-#include "Creature/CreatureObstacles.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/DeadTree.h"
@@ -40,6 +38,7 @@
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Map.h"
+#include "ECS/PlacedTurn.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptHighlightRules.h"
 #include "ECS/ThingMapPlace.h"
@@ -102,6 +101,25 @@ Shape ShapeOf(const Registry& registry, entt::entity entity)
 
 } // namespace
 
+std::optional<FixedOutlineSystem::ModelTurn> FixedOutlineSystem::ModelTurnOf(const Registry& registry, entt::entity entity)
+{
+	const auto shape = ShapeOf(registry, entity);
+	const auto* transform = registry.TryGet<const Transform>(entity);
+	if (shape == Shape::None || shape == Shape::Trunk || transform == nullptr)
+	{
+		return std::nullopt;
+	}
+	// The world keeps a highlight upright at its full size. Only its draw turns it and changes its size for the camera.
+	const bool upright = registry.AllOf<ScriptHighlight>(entity);
+	const float scale = upright ? script_highlights::k_WorldScale : transform->scale.x;
+	// The game turns the model with the angles that the thing keeps. A thing that leans keeps its leans after a script
+	// stands it upright, because the game makes the outline before it stands the thing upright.
+	const bool canLean = shape == Shape::LeaningBox;
+	const auto angles = upright ? glm::vec3(0.0f) : placed_turn::KeptAngles(placed_turn::AnglesOf(registry, entity), canLean);
+	const auto axes = placed_turn::WorldAxesOf(angles, scale, canLean);
+	return ModelTurn {.angles = angles, .rows = {axes[0], axes[1], axes[2]}, .scale = scale};
+}
+
 std::optional<fixed_outlines::Outline> FixedOutlineSystem::OutlineOf(const Registry& registry, entt::entity entity)
 {
 	const auto shape = ShapeOf(registry, entity);
@@ -122,14 +140,15 @@ std::optional<fixed_outlines::Outline> FixedOutlineSystem::OutlineOf(const Regis
 	{
 		return std::nullopt;
 	}
+	const auto turn = ModelTurnOf(registry, entity);
+	if (!turn.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto& angles = turn->angles;
+	const float scale = turn->scale;
 	const auto box = Locator::resources::value().GetMeshes().Handle(*model)->GetBoundingBox();
-	// The world keeps a highlight upright at its full size. Only its draw turns it and changes its size for the camera.
-	const bool upright = registry.AllOf<ScriptHighlight>(entity);
-	const float scale = upright ? script_highlights::k_WorldScale : transform->scale.x;
-	const auto angles = upright ? glm::vec3(0.0f) : x87::GameAnglesYxz(transform->rotation[0], transform->rotation[2]);
-	const auto rows = shape == Shape::LeaningBox ? creature_obstacles::LeaningPlacement(angles.y, angles.x, angles.z, scale)
-	                                             : creature_obstacles::UprightPlacement(angles.y, scale);
-	auto outline = fixed_outlines::OfModelBox(rows, place, angles.y, scale, box.Center(), box.Size() * 0.5f);
+	auto outline = fixed_outlines::OfModelBox(turn->rows, place, angles.y, scale, box.Center(), box.Size() * 0.5f);
 	if (shape == Shape::Temple)
 	{
 		outline.parts = fixed_outlines::TempleRing(place, angles.y);

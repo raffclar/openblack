@@ -122,6 +122,34 @@ void testbed_scenarios::AddNatureScenarios(std::vector<Scenario>& all)
 	                                      {.kind = ScriptArgument::Kind::Position, .point = {6.0f, 12.0f}}}}},
 	});
 
+	// A villager walks past a leaning rock. The walkers meet the circles that the game gives the rock when it goes into
+	// the map's cells: the middle of the box goes through the leaning turn, and the row turns by the angle about y only.
+	all.push_back({
+	    .id = "nature.leaning_rock_walker",
+	    .name = "A villager walks round a leaning rock",
+	    .facet = Facet::Nature,
+	    .description = "A long rock lies across the way of a villager, 25 m north of the villager. The rock leans 60 "
+	                   "degrees about x and 40 degrees about z. After two seconds, the villager walks to a point 25 m "
+	                   "north of the rock.",
+	    .expected = "The villager walks to the rock and goes round the rock at the circles of the leaning rock. The "
+	                "villager does not walk through the rock, and it gets to the point.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-20.0f, -30.0f}, {20.0f, 30.0f}}},
+	    .objects = {{.type = MobileStaticInfo::LongrockSandstone, .offset = {0.0f, 0.0f}, .leanDegrees = {60.0f, 40.0f}},
+	                {.type = VillagerInfo::CelticForesterMale,
+	                 .offset = {0.0f, -25.0f},
+	                 .walkTo = glm::vec2(0.0f, 25.0f),
+	                 .walkAfterSeconds = 2.0f,
+	                 .walkRepeatSeconds = 300.0f}},
+	    .checks = {{.label = "the villager gets to the point north of the leaning rock",
+	                .quantity = checks::Quantity::ObjectDistance,
+	                .index = 1,
+	                .point = {0.0f, 25.0f},
+	                .afterTurns = 20,
+	                .byTurn = 900,
+	                .atMost = 2.0}},
+	});
+
 	// Two long rocks with the same turn about y, 40 m apart: one leans, one stands upright. The game finds the map cells
 	// of a thing from its model with the angle about y only, thus both rocks are in the same number of cells, before and
 	// after a script moves them.
