@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <span>
@@ -139,6 +140,13 @@ struct ThingOnMap
 	glm::vec3 boxHalfSize;
 	/// A fence, which the walkers take as they take water or the land's edge
 	bool fence;
+	/// For a model's box: where the model's x, y and z axes go, with the scale in each axis. This is the turn that the
+	/// game gives the model when the thing goes into the map's cells. For a thing that leans, this turn has the leans.
+	/// The middle of the box goes through these axes.
+	std::array<glm::vec3, 3> modelAxes {glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f)};
+	/// For a model's box: the angle of the thing about the vertical, in radians. The row of circles of a long box turns
+	/// by this angle only, also when the thing leans.
+	float yAngle {0.0f};
 };
 
 /// The circles a thing stands in the walkers' way with, in the order they come across them

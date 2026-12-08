@@ -25,6 +25,7 @@
 #include "Common/X87.h"
 #include "Common/X87Angle.h"
 #include "Creature/CreatureCastMoves.h"
+#include "ECS/FixedOutlines.h"
 #include "ECS/MapCells.h"
 
 namespace openblack::ecs::wall_hug
@@ -717,16 +718,23 @@ std::vector<BlockingCircle> CirclesOf(const ThingOnMap& thing)
 	case ThingShape::ModelBox:
 		break;
 	}
-	const auto outline = map_cells::CirclesOf(
-	    map_cells::OutlineOfBox(thing.position, thing.rotation, thing.scale, thing.boxCentre, thing.boxHalfSize));
+	// The outline that the game gives the thing when it goes into the map's cells. The middle of the box goes through the
+	// axes of the model, with the leans. The half sides do not turn, and the row of a long box turns by the angle about
+	// the vertical only.
+	const auto outline = fixed_outlines::OfModelBox(
+	    thing.modelAxes, {map_coords::Quantise(thing.position.x), map_coords::Quantise(thing.position.z)}, thing.yAngle,
+	    thing.scale, thing.boxCentre, thing.boxHalfSize);
+	const auto fromOutline = [&blocking](const fixed_outlines::Circle& circle) {
+		return blocking({.centre = circle.centre, .radius = circle.radius});
+	};
 	// A long box's own bounding circle is never in the way: only the row along it
-	if (outline.row.empty())
+	if (outline.parts.empty())
 	{
-		return {blocking(outline.bounds)};
+		return {fromOutline(outline.bounds)};
 	}
 	std::vector<BlockingCircle> circles;
-	circles.reserve(outline.row.size());
-	std::ranges::transform(outline.row, std::back_inserter(circles), blocking);
+	circles.reserve(outline.parts.size());
+	std::ranges::transform(outline.parts, std::back_inserter(circles), fromOutline);
 	return circles;
 }
 
