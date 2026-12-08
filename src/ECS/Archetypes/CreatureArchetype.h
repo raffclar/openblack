@@ -29,6 +29,7 @@ namespace openblack::ecs::components
 {
 struct Creature;
 struct CreatureMorph;
+struct Transform;
 } // namespace openblack::ecs::components
 
 namespace openblack::ecs::archetypes
@@ -62,6 +63,9 @@ public:
 	/// The creature's body shows its own size at once, and is drawn at that size, as when it moves without a walk. The
 	/// start of its next turn sets the size again, smaller in its temple's pen.
 	static void ShowOwnSize(Registry& registry, entt::entity creature);
+	/// The body shows its own size, and the transform takes the scale of that size, as ShowOwnSize does. This does not
+	/// tell the draw that the world changed. A creature with no transform takes only the size.
+	static void TakeOwnSize(components::Creature& body, components::Transform* transform);
 	/// The creature's body takes its looks: its shown fatness moves one step, and it shows its alignment and strength as
 	/// they are now. This occurs at the end of each turn that the hand does not hold it, when a mind file loads into
 	/// it, and when a swap of minds changes it.
