@@ -2491,10 +2491,10 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	    // largest part of the land
 	    Town {.seed = 20, .players = 2, .player = 2},
 	    Town {.seed = 30, .players = 2, .player = 2},
+	    Town {.seed = 14, .players = 3, .player = 3},
 	    Town {.seed = 21, .players = 3, .player = 2},
 	    Town {.seed = 22, .players = 3, .player = 3},
 	    Town {.seed = 24, .players = 3, .player = 2},
-	    Town {.seed = 35, .players = 3, .player = 2},
 	    Town {.seed = 38, .players = 3, .player = 2},
 	    Town {.seed = 9, .players = 4, .player = 4},
 	    Town {.seed = 12, .players = 4, .player = 4},

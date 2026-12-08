@@ -315,6 +315,8 @@ constexpr float k_NoLongerCoast = 1.01f;
 /// that is not whole
 constexpr float k_LargestOutlineStep = 2.0f;
 constexpr float k_SplitOutlineStep = 0.8f;
+/// The most islands of a land of the story
+constexpr size_t k_MostStoryIslands = 4;
 
 /// The short slide of the ground after the rivers. It also moves ground into the sea, so that the coast moves out a
 /// little.
@@ -527,6 +529,21 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 			       (i < shape.basins.wet.values.size() && shape.basins.wet.values[i] != 0);
 		});
 		const Grid<float> beforePonds = shape.heights;
+		// The shape keeps the try of the ponds whose coast after the slide is the nearest to the wanted length. More ponds
+		// can make a shorter coast, because the shore puts the thin land between a pond and the sea under the water.
+		// Thus the shape with no ponds also counts. A try counts only when it is whole and has no more pieces of land
+		// than the islands of the story. When no try counts, the shape keeps the last try.
+		const size_t mostPieces = std::max(mainPieces, k_MostStoryIslands);
+		const auto counts = [&](const terrain::OutlineCoast& coast) {
+			return coast.stray <= settings.base.strayLand && coast.pieces <= mostPieces;
+		};
+		std::optional<Grid<float>> nearest;
+		float nearestMiss = std::numeric_limits<float>::infinity();
+		if (counts(coastAfterSlide(shape)))
+		{
+			nearest = beforePonds;
+			nearestMiss = bestMiss;
+		}
 		float target = wanted;
 		for (int attempt = 0; attempt < k_CoastTries; ++attempt)
 		{
@@ -536,12 +553,23 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 			// A pond near the water can leave a neck of land between the pond and the sea
 			static_cast<void>(terrain::WidenNecks(shape.heights));
 			static_cast<void>(terrain::WidenJoins(shape.heights));
-			const float slid = coastAfterSlide(shape).kmPerKm2;
-			if (dug.kmPerKm2 < target || std::fabs(slid - wanted) <= wanted * settings.base.coastTolerance)
+			const auto after = coastAfterSlide(shape);
+			const float slid = after.kmPerKm2;
+			const float miss = std::fabs(slid - wanted);
+			if (counts(after) && miss < nearestMiss)
+			{
+				nearest = shape.heights;
+				nearestMiss = miss;
+			}
+			if (dug.kmPerKm2 < target || miss <= wanted * settings.base.coastTolerance)
 			{
 				break;
 			}
 			target *= wanted / std::max(slid, 0.1f);
+		}
+		if (nearest.has_value())
+		{
+			shape.heights = std::move(*nearest);
 		}
 	}
 	return std::move(made[*best].shape);
