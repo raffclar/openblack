@@ -53,6 +53,10 @@ constexpr float k_RiverBend = 3.0f;
 /// A point of a stream moves at most a quarter of a corner from the middle of its corner. Thus each point is nearest to
 /// its corner or to one of the eight corners round it. These corners are the bank of the stream, at most 1.5 corners away.
 constexpr float k_StreamBankReach = 1.5f;
+/// The most picks of the streams on one land. Each pick changes the ground that the next pick measures, so a pick does
+/// not always come again. The lands whose picks come again need 20 picks or fewer. After 20 picks, the land keeps the
+/// last pick.
+constexpr size_t k_MostStreamPicks = 20;
 constexpr float k_MetresPerCorner = 10.0f;
 /// The most that the chamfer distance to the water is longer than the straight distance: the square root of 4 - 2 * sqrt(2),
 /// rounded up
@@ -2955,6 +2959,7 @@ GeneratedLand MakeLand(const Settings& chosen)
 	// - When a pick takes the same streams as an earlier pick but not the last pick, a later pick can have changed
 	//   the values of their corners. Thus the next pick measures them again on the land of this pick.
 	// - When a pick takes the same streams as two earlier picks, the land keeps them, so that the loop stops.
+	// - When the loop did k_MostStreamPicks picks, the land keeps the last pick, so that the loop stops.
 	Grid<float> streamHeights(side, 0.0f);
 	Grid<uint8_t> streamCorners(side, 0);
 	std::vector<std::vector<std::vector<uint32_t>>> earlierPicks;
@@ -3123,7 +3128,7 @@ GeneratedLand MakeLand(const Settings& chosen)
 			                       [](uint8_t done, uint8_t now) { return static_cast<uint8_t>(done | now); });
 			sources.reset();
 		}
-		if (!lost && std::ranges::count(earlierPicks, thisPick) >= 2)
+		if (!lost && (std::ranges::count(earlierPicks, thisPick) >= 2 || earlierPicks.size() + 1 >= k_MostStreamPicks))
 		{
 			if (!gridsOfLand)
 			{
