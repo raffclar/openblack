@@ -104,6 +104,8 @@ struct OutlineCoast
 	float kmPerKm2 {0.0f};
 	/// The part of the land that is outside the largest pieces
 	float stray {0.0f};
+	/// The count of the pieces with the smallest piece of corners or more
+	size_t pieces {0};
 };
 
 /// The coast of the dry corners. The largest pieces (one for each island) are the main land. The pieces smaller than
@@ -156,9 +158,10 @@ struct DugPonds
 
 /// Digs ponds at the sea level into the low land near the water, until the coast has the wanted length or a limit
 /// stops the ponds. The seed picks each place and each size from the sizes of the ponds of the story. A pond grows
-/// from its first corner in a random order. Each pond keeps at least one dry corner between it and other water, so
-/// it does not join the sea and the land stays in its pieces. No pond takes a corner of `keep`. The coast counts as
-/// CoastOf counts it.
+/// from its first corner in a random order. A pond keeps out of the first k_PondWaterRings rings round the water of
+/// the shape, so no thin bar of land forms between the pond and the sea. Each pond keeps at least one dry corner between
+/// it and another pond, so it does not join other water and the land stays in its pieces. No pond takes a corner of
+/// `keep`. The coast counts as CoastOf counts it.
 [[nodiscard]] DugPonds DigPonds(Grid<float>& heights, uint64_t seed, float wanted, int smallestPiece,
                                 std::span<const uint8_t> keep, const PondSettings& settings);
 
@@ -514,6 +517,12 @@ constexpr std::array<float, 4> k_ShoreSteps {2.0f, 3.0f, 3.2f, 4.0f};
 /// number of corners away from the water along the two axes, so the diagonal corner three corners away is in ring 3.
 constexpr int k_StepRings = 3;
 
+/// The rings round the water of the shape that a pond keeps out of (DigPonds): the step rings of the pond, the step
+/// rings of the water and one corner more. Thus land out of the step rings of both is between them, and no bar of shore
+/// steps forms between a pond and the sea. On the lands of the story, 98% of the corners of the ponds are 7 corners or
+/// more from the sea, and each pond of more than 22 corners is 9 corners or more from the sea.
+constexpr int k_PondWaterRings = (2 * k_StepRings) + 1;
+
 /// A point of the spread of the end of the flat strip along a coast
 struct StripEdge
 {
@@ -643,8 +652,8 @@ struct ShelfSettings
 	/// A piece of land with fewer corners than this, apart from the other land, goes under the sea. The lands of the story
 	/// have one to four islands.
 	int smallestIsland {100};
-	/// The thin land (ThinLand) goes under the sea. Thin land is only shore steps, so its coast is low. On the 8 lands of
-	/// the story, 98% of the coast has land out of the step rings within 50 m.
+	/// The thin land that the story does not have goes under the sea (SinkingThinLand). Thin land is only shore steps, so
+	/// its coast is low. On the 8 lands of the story, 98% of the coast has land out of the step rings within 50 m.
 	bool sinkThinLand {true};
 };
 
@@ -753,6 +762,27 @@ void RaiseBankCoast(const Grid<float>& heights, const Grid<uint8_t>& sea, const 
 /// the water, and the step rings round these corners. The other land is only shore steps. A piece of this other land
 /// that joins no two pieces of wide land is thin land. water has 1 for each corner of the water.
 [[nodiscard]] Grid<uint8_t> ThinLand(const Grid<uint8_t>& water);
+
+/// On the 8 lands of the story, the thin land is spurs and islets of shore steps. The coast of the other land has
+/// k_StoryWideCoast corners. The coast of the thin land has k_StoryThinCoast corners, and k_StoryLowThinCoast of these
+/// cannot rise (RisingCoast).
+constexpr size_t k_StoryWideCoast = 9153;
+constexpr size_t k_StoryThinCoast = 1278;
+constexpr size_t k_StoryLowThinCoast = 204;
+/// On the lands of the story, each piece of thin land has k_LargestThinPiece corners or fewer. Each spur with coast that
+/// cannot rise is k_ThinFarthest corners or nearer to the land out of the step rings.
+constexpr size_t k_LargestThinPiece = 46;
+constexpr float k_ThinFarthest = 9.0f;
+
+/// A mask with 1 for each corner of the thin land (ThinLand) that goes under the sea. A spur that touches the wide land
+/// can stay when it has k_LargestThinPiece corners or fewer and each corner is k_ThinFarthest corners or nearer to the
+/// land out of the step rings. The spurs with coast that cannot rise stay first. In each group, the seed gives the
+/// order of the spurs. A spur stays only while the coast of the thin land and its coast that cannot rise keep the shares
+/// of the story. The islets go under the sea. water has 1 for each corner of the water.
+[[nodiscard]] Grid<uint8_t> SinkingThinLand(const Grid<uint8_t>& water, uint64_t seed);
+
+/// The part of the seed (PartSeed) that gives the order of the spurs of thin land
+constexpr uint64_t k_ThinSpurPart = 0x7468696E;
 
 /// Makes each neck of the land as wide as the narrowest land of the lands of the story. A neck is a piece of the land
 /// that is not wide land (see ThinLand) and that joins two or more pieces of wide land. The lands of the story have no

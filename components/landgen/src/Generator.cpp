@@ -315,6 +315,8 @@ constexpr float k_NoLongerCoast = 1.01f;
 /// that is not whole
 constexpr float k_LargestOutlineStep = 2.0f;
 constexpr float k_SplitOutlineStep = 0.8f;
+/// The most islands of a land of the story
+constexpr size_t k_MostStoryIslands = 4;
 
 /// The short slide of the ground after the rivers. It also moves ground into the sea, so that the coast moves out a
 /// little.
@@ -441,16 +443,17 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	std::optional<ShapeTry> shorter;
 	std::optional<ShapeTry> longer;
 	// The slide after the rivers makes the coast shorter, and the shore keeps the coast that the slide makes, less the
-	// thin land. Thus the coast of a shape is the coast after the slide, with no thin land.
+	// thin land that sinks. Thus the coast of a shape is the coast after the slide, with no such thin land.
+	const size_t mostPieces = std::max(mainPieces, k_MostStoryIslands);
 	const auto coastAfterSlide = [&](const LandShape& shape) {
 		auto heights = shape.heights;
 		terrain::ErodeThermal(heights, SlideAfterRivers(settings), shape.cliffs.values);
 		auto dry = Mask(side, [&heights](size_t i) { return heights.values[i] > terrain::k_SeaLevel; });
-		// The shore puts the thin land under the sea, so the thin land has no coast
+		// The shore puts the thin land that the story does not have under the sea, so that land has no coast
 		if (settings.shelf.sinkThinLand)
 		{
 			const auto water = Mask(side, [&dry](size_t i) { return dry.values[i] == 0; });
-			const auto thin = terrain::ThinLand(water);
+			const auto thin = terrain::SinkingThinLand(water, seed);
 			for (size_t i = 0; i < dry.values.size(); ++i)
 			{
 				dry.values[i] = thin.values[i] != 0 ? 0 : dry.values[i];
@@ -473,7 +476,9 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 		}
 		const auto current = static_cast<size_t>(std::distance(made.begin(), known));
 		const auto coast = coastAfterSlide(made[current].shape);
-		const bool whole = coast.stray <= settings.base.strayLand;
+		// A shape is whole when it puts little land outside the main pieces and has no more pieces of land than the
+		// islands of the story
+		const bool whole = coast.stray <= settings.base.strayLand && coast.pieces <= mostPieces;
 		const float miss = std::fabs(coast.kmPerKm2 - wanted);
 		if (!best || (whole && !bestWhole) || (whole == bestWhole && miss < bestMiss))
 		{
@@ -527,6 +532,20 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 			       (i < shape.basins.wet.values.size() && shape.basins.wet.values[i] != 0);
 		});
 		const Grid<float> beforePonds = shape.heights;
+		// The shape keeps the try of the ponds whose coast after the slide is the nearest to the wanted length. More ponds
+		// can make a shorter coast, because the shore puts the thin land between two ponds under the water. Thus the
+		// shape with no ponds also counts. A try counts only when it is whole and has no more pieces of land
+		// than the islands of the story. When no try counts, the shape keeps the last try.
+		const auto counts = [&](const terrain::OutlineCoast& coast) {
+			return coast.stray <= settings.base.strayLand && coast.pieces <= mostPieces;
+		};
+		std::optional<Grid<float>> nearest;
+		float nearestMiss = std::numeric_limits<float>::infinity();
+		if (counts(coastAfterSlide(shape)))
+		{
+			nearest = beforePonds;
+			nearestMiss = bestMiss;
+		}
 		float target = wanted;
 		for (int attempt = 0; attempt < k_CoastTries; ++attempt)
 		{
@@ -536,12 +555,23 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 			// A pond near the water can leave a neck of land between the pond and the sea
 			static_cast<void>(terrain::WidenNecks(shape.heights));
 			static_cast<void>(terrain::WidenJoins(shape.heights));
-			const float slid = coastAfterSlide(shape).kmPerKm2;
-			if (dug.kmPerKm2 < target || std::fabs(slid - wanted) <= wanted * settings.base.coastTolerance)
+			const auto after = coastAfterSlide(shape);
+			const float slid = after.kmPerKm2;
+			const float miss = std::fabs(slid - wanted);
+			if (counts(after) && miss < nearestMiss)
+			{
+				nearest = shape.heights;
+				nearestMiss = miss;
+			}
+			if (dug.kmPerKm2 < target || miss <= wanted * settings.base.coastTolerance)
 			{
 				break;
 			}
 			target *= wanted / std::max(slid, 0.1f);
+		}
+		if (nearest.has_value())
+		{
+			shape.heights = std::move(*nearest);
 		}
 	}
 	return std::move(made[*best].shape);
@@ -1265,27 +1295,29 @@ static_assert((k_TownRuleSets.at(k_DryJoinedRoomRules + 1) & static_cast<uint8_t
 }
 
 /// The rules of k_TownRuleSets, except TownRule::Joined, that the ground at a place of the town of a player meets. The
-/// place is a corner, and the temple stands at the altitude `templeAltitude`. The rise or fall from the temple is in the
-/// metres of the lands of the story: the altitude before the stretch of the height curve. On a land with high mountains,
-/// one metre of the story is more than one metre above the knee of the curve, and the town heights of the skirmish lands
-/// are in the metres of the story. The Dry rule measures the straight distance to the corners of `townWater`.
+/// place is in corners, and the temple stands at the altitude `templeAltitude`. The rules of the ground measure the
+/// nearest corner. The height of the town is the height that its flat ground gets: the mean of the corners round the
+/// exact place, as FlattenStartArea counts them. The rise or fall from the temple is in the metres of the lands of the
+/// story: the altitude before the stretch of the height curve. On a land with high mountains, one metre of the story is
+/// more than one metre above the knee of the curve, and the town heights of the skirmish lands are in the metres of the
+/// story. The Dry rule measures the straight distance to the corners of `townWater`.
 [[nodiscard]] uint8_t TownRulesAt(const Grid<float>& heights, const HeightCurve& curve, const Grid<uint8_t>& townWater,
-                                  const Grid<float>& riverDistance, int x, int z, float templeAltitude,
+                                  const Grid<float>& riverDistance, settlement::Site place, float templeAltitude,
                                   const Settings& settings)
 {
 	const auto& sites = settings.sites;
 	const auto flat = static_cast<int>(sites.flatRadius);
 	const int side = heights.side;
+	const auto x = static_cast<int>(std::lround(place.x));
+	const auto z = static_cast<int>(std::lround(place.z));
 	if (x < flat || z < flat || x >= side - flat || z >= side - flat)
 	{
 		return 0;
 	}
-	// The rise or fall from the centre to the flat ground, and the height that the flat ground gets: its mean
+	// The rise or fall from the centre to the flat ground
 	const auto metresAt = [&](int atX, int atZ) { return curve.MetresOf(heights.At(atX, atZ)); };
 	const float centre = metresAt(x, z);
 	float rough = 0.0f;
-	float sum = 0.0f;
-	int count = 0;
 	for (int dx = -flat; dx <= flat; ++dx)
 	{
 		for (int dz = -flat; dz <= flat; ++dz)
@@ -1293,7 +1325,24 @@ static_assert((k_TownRuleSets.at(k_DryJoinedRoomRules + 1) & static_cast<uint8_t
 			if ((dx * dx) + (dz * dz) <= flat * flat)
 			{
 				rough = std::max(rough, std::fabs(metresAt(x + dx, z + dz) - centre));
-				sum += heights.At(x + dx, z + dz);
+			}
+		}
+	}
+	// The height that the flat ground gets: the mean of the corners round the exact place (see FlattenCorners)
+	const auto inner = static_cast<float>(flat);
+	float sum = 0.0f;
+	int count = 0;
+	for (int cornerX = static_cast<int>(std::ceil(place.x - inner)); cornerX <= static_cast<int>(std::floor(place.x + inner));
+	     ++cornerX)
+	{
+		for (int cornerZ = static_cast<int>(std::ceil(place.z - inner));
+		     cornerZ <= static_cast<int>(std::floor(place.z + inner)); ++cornerZ)
+		{
+			const float dx = static_cast<float>(cornerX) - place.x;
+			const float dz = static_cast<float>(cornerZ) - place.z;
+			if (heights.Contains(cornerX, cornerZ) && (dx * dx) + (dz * dz) <= inner * inner)
+			{
+				sum += heights.At(cornerX, cornerZ);
 				++count;
 			}
 		}
@@ -1373,7 +1422,7 @@ std::vector<std::vector<Grid<uint8_t>>> PlayerTownGrounds(const Grid<float>& hei
 			{
 				continue;
 			}
-			auto met = TownRulesAt(heights, curve, townWater, riverDistance, x, z, temple, settings);
+			auto met = TownRulesAt(heights, curve, townWater, riverDistance, place, temple, settings);
 			if (met != 0 && largest != 0 && parts.At(x, z) == largest)
 			{
 				met |= static_cast<uint8_t>(TownRule::Joined);
@@ -2689,6 +2738,13 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	                                    land.features, cursedCircles, seed, settings.formations);
 	clock.Done("fairy rings and pillars");
 
+	// No sea stack stands on a drawn corner of a path. The sea stacks stand on the beach, where the other ground that
+	// stays clear does not hold them. The other things already keep out of the paths.
+	std::erase_if(land.features, [&drawnPaths](const features::Feature& feature) {
+		const int x = static_cast<int>(std::floor((feature.x / k_MetresPerCorner) + 0.5f));
+		const int z = static_cast<int>(std::floor((feature.z / k_MetresPerCorner) + 0.5f));
+		return feature.kind == features::Kind::Feature && drawnPaths.Contains(x, z) && drawnPaths.At(x, z) != 0;
+	});
 	// No tree or rock stands on a fish farm
 	std::erase_if(land.features, [&fishFarms](const features::Feature& feature) {
 		return std::ranges::any_of(fishFarms, [&feature](const settlement::Field& farm) {
@@ -2776,7 +2832,12 @@ void openblack::landgen::TryWiderBands(size_t bandCount, size_t playerCount,
 	}
 }
 
-GeneratedLand openblack::landgen::Generate(const Settings& chosen)
+namespace
+{
+/// Makes a land with the rules of `chosen` (see Generate). The stages of the land share many values, thus one long
+/// function holds them.
+// NOLINTNEXTLINE(readability-function-size,google-readability-function-size): one function holds all the stages
+GeneratedLand MakeLand(const Settings& chosen)
 {
 	GeneratedLand land;
 	StageClock clock(land.times);
@@ -3174,9 +3235,8 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	const auto townFitsFor = [&](uint8_t needs) {
 		return std::function<bool(players::Start, players::Start, float)> {
 		    [&, needs](players::Start place, players::Start start, float level) {
-			    const auto x = static_cast<int>(std::lround(place.x));
-			    const auto z = static_cast<int>(std::lround(place.z));
-			    auto met = TownRulesAt(heights, land.heightCurve, measuredSea, riverDistance, x, z, level, settings);
+			    auto met = TownRulesAt(heights, land.heightCurve, measuredSea, riverDistance, {.x = place.x, .z = place.z},
+			                           level, settings);
 			    if ((needs & static_cast<uint8_t>(TownRule::Room)) != 0 &&
 			        std::ranges::any_of(std::views::iota(size_t {0}, roomTowns.size()), [&](size_t player) {
 				        return settlement::HasRoom({.x = start.x, .z = start.z}, {.x = place.x, .z = place.z},
@@ -4143,4 +4203,32 @@ GeneratedLand openblack::landgen::Generate(const Settings& chosen)
 	}
 	kept->times.push_back({.stage = "other start tries", .milliseconds = otherTries});
 	return std::move(*kept);
+}
+} // namespace
+
+GeneratedLand openblack::landgen::Generate(const Settings& chosen)
+{
+	// The search of the starts keeps the temples of two players apart. On a small land, this rule can leave a player with
+	// no start. Then the generator makes the land again without the rule, because each skirmish land has a start for each
+	// player.
+	auto land = MakeLand(chosen);
+	const auto asked = std::min(chosen.players.count, players::k_MostPlayers);
+	if (chosen.players.templeGap <= 0.0f || land.otherStarts.size() + 1 >= asked)
+	{
+		return land;
+	}
+	auto withoutGap = chosen;
+	withoutGap.players.templeGap = 0.0f;
+	double first = 0.0;
+	for (const auto& time : land.times)
+	{
+		first += time.milliseconds;
+	}
+	auto again = MakeLand(withoutGap);
+	if (again.otherStarts.size() <= land.otherStarts.size())
+	{
+		return land;
+	}
+	again.times.push_back({.stage = "starts with the temple gap", .milliseconds = first});
+	return again;
 }

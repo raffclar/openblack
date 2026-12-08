@@ -25,6 +25,7 @@
 #include <queue>
 #include <ranges>
 #include <span>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -692,6 +693,7 @@ terrain::OutlineCoast terrain::CoastOf(const Grid<uint8_t>& dry, size_t mainPiec
 	size_t land = 0;
 	size_t coastCorners = 0;
 	size_t stray = 0;
+	size_t pieces = 0;
 	for (size_t rank = 0; rank < order.size(); ++rank)
 	{
 		const size_t i = order[rank];
@@ -699,6 +701,7 @@ terrain::OutlineCoast terrain::CoastOf(const Grid<uint8_t>& dry, size_t mainPiec
 		{
 			continue;
 		}
+		++pieces;
 		land += sizes[i];
 		coastCorners += coasts[i];
 		stray += rank < mainPieces ? 0 : sizes[i];
@@ -711,7 +714,8 @@ terrain::OutlineCoast terrain::CoastOf(const Grid<uint8_t>& dry, size_t mainPiec
 	constexpr float k_KmOfCorner = 0.01f;
 	constexpr float k_Km2OfCorner = 0.0001f;
 	return {.kmPerKm2 = static_cast<float>(coastCorners) * k_KmOfCorner / (static_cast<float>(land) * k_Km2OfCorner),
-	        .stray = static_cast<float>(stray) / static_cast<float>(land)};
+	        .stray = static_cast<float>(stray) / static_cast<float>(land),
+	        .pieces = pieces};
 }
 
 namespace
@@ -762,6 +766,45 @@ Pieces PiecesOf(const Grid<uint8_t>& dry)
 		pieces.sizes.push_back(size);
 	}
 	return pieces;
+}
+
+/// A mask with 1 for each corner of the water and each corner in the first `rings` rings round it. A ring is a square
+/// round the water, so a corner is in the rings when the water is `rings` corners or nearer along each axis.
+Grid<uint8_t> SquareRings(const Grid<uint8_t>& water, int rings)
+{
+	const int side = water.side;
+	// Each corner of a line gets the value of the first corner that is not 0 in the window of `rings` corners on each
+	// side of it, or 0. `at` gives the value at a place on the line, and `set` writes the result there.
+	std::vector<int> nextOf(static_cast<size_t>(std::max(side, 0)));
+	const auto spread = [side, rings, &nextOf](auto&& at, auto&& set) {
+		// The first place at or after each place whose value is not 0, or `side` when there is none
+		int next = side;
+		for (int k = side - 1; k >= 0; --k)
+		{
+			if (at(k) != 0)
+			{
+				next = k;
+			}
+			nextOf[static_cast<size_t>(k)] = next;
+		}
+		for (int k = 0; k < side; ++k)
+		{
+			const int first = nextOf[static_cast<size_t>(std::max(k - rings, 0))];
+			set(k, first <= std::min(k + rings, side - 1) ? at(first) : uint8_t {0});
+		}
+	};
+	// The rings grow along one axis, then along the other, so that each corner in the square round the water is in them
+	Grid<uint8_t> along(side, 0);
+	for (int x = 0; x < side; ++x)
+	{
+		spread([&](int k) { return water.At(x, k); }, [&](int k, uint8_t value) { along.At(x, k) = value; });
+	}
+	Grid<uint8_t> result(side, 0);
+	for (int z = 0; z < side; ++z)
+	{
+		spread([&](int k) { return along.At(k, z); }, [&](int k, uint8_t value) { result.At(k, z) = value; });
+	}
+	return result;
 }
 } // namespace
 
@@ -970,9 +1013,11 @@ terrain::DugPonds terrain::DigPonds(Grid<float>& heights, uint64_t seed, float w
 	const float mostPonds = settings.mostPerKm2 * static_cast<float>(land) * k_Km2OfCorner;
 	const float mostWater = settings.mostWater * static_cast<float>(land);
 	const auto distance = climate::DistanceToWater(wet);
+	// A pond keeps out of the rings round the water of the shape, so that no bar of shore steps forms between them
+	const auto nearWater = SquareRings(wet, k_PondWaterRings);
 	const auto usable = [&](size_t i) {
 		return counted.values[i] != 0 && (i >= keep.size() || keep[i] == 0) && heights.values[i] <= settings.highestGround &&
-		       distance.values[i] <= settings.farthestWater;
+		       distance.values[i] <= settings.farthestWater && nearWater.values[i] == 0;
 	};
 	// A pond corner has no water of a different body on its sides and its diagonals
 	Grid<uint8_t> pond(side, 0);
@@ -2464,7 +2509,7 @@ Grid<float> terrain::ShoreShelf(Grid<float>& heights, const Grid<float>* riverDi
 		{
 			return;
 		}
-		thin = ThinLand(sea);
+		thin = SinkingThinLand(sea, seed);
 		for (size_t i = 0; i < heights.values.size(); ++i)
 		{
 			thin.values[i] = thin.values[i] != 0 && (dry.empty() || dry[i] == 0) ? 1 : 0;
@@ -2772,39 +2817,7 @@ Grid<uint8_t> terrain::StepRings(const Grid<float>& heights, float landFrom)
 
 Grid<uint8_t> terrain::StepRings(const Grid<uint8_t>& water)
 {
-	const int side = water.side;
-	// Each corner of a line gets the value of the first corner that is not 0 in the window of k_StepRings corners on
-	// each side of it, or 0. `at` gives the value at a place on the line, and `set` writes the result there.
-	std::vector<int> nextOf(static_cast<size_t>(std::max(side, 0)));
-	const auto spread = [side, &nextOf](auto&& at, auto&& set) {
-		// The first place at or after each place whose value is not 0, or `side` when there is none
-		int next = side;
-		for (int k = side - 1; k >= 0; --k)
-		{
-			if (at(k) != 0)
-			{
-				next = k;
-			}
-			nextOf[static_cast<size_t>(k)] = next;
-		}
-		for (int k = 0; k < side; ++k)
-		{
-			const int first = nextOf[static_cast<size_t>(std::max(k - k_StepRings, 0))];
-			set(k, first <= std::min(k + k_StepRings, side - 1) ? at(first) : uint8_t {0});
-		}
-	};
-	// The rings grow along one axis, then along the other, so that each corner in the square round the water is in them
-	Grid<uint8_t> along(side, 0);
-	for (int x = 0; x < side; ++x)
-	{
-		spread([&](int k) { return water.At(x, k); }, [&](int k, uint8_t value) { along.At(x, k) = value; });
-	}
-	Grid<uint8_t> rings(side, 0);
-	for (int z = 0; z < side; ++z)
-	{
-		spread([&](int k) { return along.At(k, z); }, [&](int k, uint8_t value) { rings.At(k, z) = value; });
-	}
-	return rings;
+	return SquareRings(water, k_StepRings);
 }
 
 Grid<uint8_t> terrain::RisingCoast(const Grid<uint8_t>& water)
@@ -2941,6 +2954,8 @@ struct LandPieces
 	uint32_t widePieces {0};
 	/// 1 for each piece of the other land that joins two or more pieces of wide land, by piece
 	std::vector<uint8_t> joins;
+	/// 1 for each piece of the other land that touches a piece of wide land, by piece
+	std::vector<uint8_t> nextToWide;
 };
 
 /// The wide land is each corner out of the first k_StepRings rings round the water, and the step rings round these
@@ -2954,7 +2969,8 @@ LandPieces PiecesOfLand(const Grid<uint8_t>& water)
 	std::ranges::transform(rings.values, core.values.begin(),
 	                       [](uint8_t ring) { return ring == 0 ? uint8_t {1} : uint8_t {0}; });
 	const auto nearCore = terrain::StepRings(core);
-	LandPieces result {.piece = std::vector<uint32_t>(water.values.size(), k_None), .widePieces = 0, .joins = {}};
+	LandPieces result {
+	    .piece = std::vector<uint32_t>(water.values.size(), k_None), .widePieces = 0, .joins = {}, .nextToWide = {}};
 	auto& piece = result.piece;
 	uint32_t pieces = 0;
 	std::vector<size_t> open;
@@ -3004,6 +3020,7 @@ LandPieces PiecesOfLand(const Grid<uint8_t>& water)
 	}
 	std::vector<uint32_t> firstWide(pieces + 1, k_None);
 	result.joins.assign(pieces + 1, 0);
+	result.nextToWide.assign(pieces + 1, 0);
 	for (size_t i = 0; i < water.values.size(); ++i)
 	{
 		const uint32_t narrow = piece[i];
@@ -3029,6 +3046,7 @@ LandPieces PiecesOfLand(const Grid<uint8_t>& water)
 			if (firstWide[narrow] == k_None)
 			{
 				firstWide[narrow] = other;
+				result.nextToWide[narrow] = 1;
 			}
 			else if (firstWide[narrow] != other)
 			{
@@ -3087,6 +3105,128 @@ Grid<uint8_t> terrain::ThinLand(const Grid<uint8_t>& water)
 		thin.values[i] = piece > pieces.widePieces && pieces.joins[piece] == 0 ? 1 : 0;
 	}
 	return thin;
+}
+
+Grid<uint8_t> terrain::SinkingThinLand(const Grid<uint8_t>& water, uint64_t seed)
+{
+	const int side = water.side;
+	const auto pieces = PiecesOfLand(water);
+	const auto& piece = pieces.piece;
+	const auto thinAt = [&pieces](uint32_t number) {
+		return number != LandPieces::k_None && number > pieces.widePieces && pieces.joins[number] == 0;
+	};
+	const auto onCoast = [&water](int x, int z) {
+		return std::ranges::any_of(std::span(k_Neighbours).first(4), [&](const auto& step) {
+			return water.Contains(x + step.dx, z + step.dz) && water.At(x + step.dx, z + step.dz) != 0;
+		});
+	};
+	// The measures of each piece of thin land, by piece
+	struct ThinPiece
+	{
+		uint32_t number {LandPieces::k_None};
+		/// The place in the order of the spurs, from the seed and the first corner of the piece
+		uint32_t order {0};
+		size_t corners {0};
+		size_t coast {0};
+		size_t lowCoast {0};
+		float farthest {0.0f};
+	};
+	std::vector<ThinPiece> thin(pieces.joins.size());
+	size_t wideCoast = 0;
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			const auto index = water.Index(x, z);
+			const uint32_t number = piece[index];
+			if (number == LandPieces::k_None)
+			{
+				continue;
+			}
+			const bool coast = onCoast(x, z);
+			if (!thinAt(number))
+			{
+				wideCoast += coast ? 1 : 0;
+				continue;
+			}
+			auto& measures = thin[number];
+			if (measures.number == LandPieces::k_None)
+			{
+				measures.number = number;
+				measures.order = Hash(PartSeed(seed, k_ThinSpurPart), x, z);
+			}
+			++measures.corners;
+			measures.coast += coast ? 1 : 0;
+		}
+	}
+	// The distance of each corner of a small spur to the nearest land out of the step rings. A coast corner with no such
+	// land within k_RiseReach corners cannot rise.
+	const auto rings = StepRings(water);
+	constexpr int k_Search = static_cast<int>(k_ThinFarthest);
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			const uint32_t number = piece[water.Index(x, z)];
+			if (!thinAt(number) || pieces.nextToWide[number] == 0 || thin[number].corners > k_LargestThinPiece)
+			{
+				continue;
+			}
+			int nearest = std::numeric_limits<int>::max();
+			for (int dx = -k_Search; dx <= k_Search; ++dx)
+			{
+				for (int dz = -k_Search; dz <= k_Search; ++dz)
+				{
+					if (water.Contains(x + dx, z + dz) && rings.At(x + dx, z + dz) == 0)
+					{
+						nearest = std::min(nearest, (dx * dx) + (dz * dz));
+					}
+				}
+			}
+			auto& measures = thin[number];
+			measures.farthest = nearest == std::numeric_limits<int>::max()
+			                        ? std::numeric_limits<float>::infinity()
+			                        : std::max(measures.farthest, std::sqrt(static_cast<float>(nearest)));
+			if (nearest > k_RiseReach * k_RiseReach && onCoast(x, z))
+			{
+				++measures.lowCoast;
+			}
+		}
+	}
+	// The spurs with coast that cannot rise stay first, so that the other spurs do not take all the share of the thin
+	// coast. In each group, the seed gives the order of the spurs. Thus the spurs that stay have the spread of sizes and
+	// distances of the spurs that the land has. A spur stays while the thin coast and the coast that cannot rise stay in
+	// the shares of the story.
+	std::vector<ThinPiece> spurs;
+	std::ranges::copy_if(thin, std::back_inserter(spurs), [&](const ThinPiece& measures) {
+		return measures.number != LandPieces::k_None && pieces.nextToWide[measures.number] != 0 &&
+		       measures.corners <= k_LargestThinPiece && measures.farthest <= k_ThinFarthest;
+	});
+	std::ranges::sort(spurs, [](const ThinPiece& a, const ThinPiece& b) {
+		const bool aRises = a.lowCoast == 0;
+		const bool bRises = b.lowCoast == 0;
+		return std::tie(aRises, a.order, a.number) < std::tie(bRises, b.order, b.number);
+	});
+	std::vector<uint8_t> stays(pieces.joins.size(), 0);
+	size_t keptCoast = 0;
+	size_t keptLow = 0;
+	for (const auto& spur : spurs)
+	{
+		const bool fits = (keptCoast + spur.coast) * k_StoryWideCoast <= wideCoast * k_StoryThinCoast &&
+		                  (keptLow + spur.lowCoast) * k_StoryWideCoast <= wideCoast * k_StoryLowThinCoast;
+		if (fits)
+		{
+			stays[spur.number] = 1;
+			keptCoast += spur.coast;
+			keptLow += spur.lowCoast;
+		}
+	}
+	Grid<uint8_t> sinking(side, 0);
+	for (size_t i = 0; i < sinking.values.size(); ++i)
+	{
+		sinking.values[i] = thinAt(piece[i]) && stays[piece[i]] == 0 ? 1 : 0;
+	}
+	return sinking;
 }
 
 size_t terrain::WidenNecks(Grid<float>& heights)

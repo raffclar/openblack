@@ -1272,6 +1272,9 @@ private:
 	mutable std::unordered_map<const Modifier*, CollectionTest> _collectionTests;
 	std::unordered_map<std::string, std::unique_ptr<Creator>> _creators;
 	std::unordered_map<std::string, float> _floatValues;
+	/// The objects of the file that give a float value, in the order of the file. The file does not change, thus the
+	/// effect finds them one time.
+	std::vector<size_t> _floatProviders;
 	/// The memory of the atoms and the collections of the effect, and of their lists. The store keeps the objects of one
 	/// size together. It must stay after all the atoms and the collections go.
 	mutable std::pmr::unsynchronized_pool_resource _store;

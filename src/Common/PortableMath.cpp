@@ -250,6 +250,53 @@ struct Reduced
 	return ReduceThreeParts(x, ix);
 }
 
+/// The float sine and cosine of an angle of a size that the effects use, with fewer steps and no branch on the quarter of
+/// the circle. The angle has at most 8 radians, so one double holds the angle less the whole quarter turns with a very
+/// small error. A double result near the middle of two floats could round to the other float than the full steps give.
+/// Then this gives no result, and the caller uses the full steps. One run tried each float angle of the range.
+[[nodiscard]] std::optional<SinAndCosF> QuickSinCos(float radians)
+{
+	constexpr double k_ToInt = 1.5 / std::numeric_limits<double>::epsilon();
+	constexpr double k_InvPio2 = 6.36619772367581382433e-01;
+	constexpr double k_Pio2Part1 = 1.57079632673412561417e+00;
+	constexpr double k_Pio2Part1Tail = 6.07710050650619224932e-11;
+	constexpr float k_Least = 0x1p-20f;
+	constexpr float k_Most = 8.0f;
+	// The bits of a double under the bits of a float, the middle of two floats, and the distance from the middle that
+	// is much more than the error of the quick steps
+	constexpr uint64_t k_Under = (uint64_t {1} << 29) - 1;
+	constexpr uint64_t k_Middle = uint64_t {1} << 28;
+	constexpr uint64_t k_Guard = uint64_t {1} << 8;
+
+	const float size = std::abs(radians);
+	if (std::isnan(size) || size < k_Least || size > k_Most)
+	{
+		return std::nullopt;
+	}
+	const double x = radians;
+	const double quarters = (x * k_InvPio2 + k_ToInt) - k_ToInt;
+	// The product and the first difference are exact, because the angle is near the whole number of quarter turns
+	const double reduced = (x - quarters * k_Pio2Part1) - quarters * k_Pio2Part1Tail;
+	const std::array<double, 2> kernels {SinKernel(reduced, 0.0, false), CosKernel(reduced, 0.0)};
+	// Each quarter turn changes the sine to the cosine and the cosine to minus the sine
+	const auto quarter = static_cast<uint64_t>(static_cast<int64_t>(quarters)) & 3u;
+	const double sin = kernels.at(quarter & 1u);
+	const double cos = kernels.at((quarter & 1u) ^ 1u);
+	const auto nearMiddle = [](double value) {
+		const uint64_t under = std::bit_cast<uint64_t>(value) & k_Under;
+		return (under > k_Middle ? under - k_Middle : k_Middle - under) < k_Guard;
+	};
+	if (nearMiddle(sin) || nearMiddle(cos))
+	{
+		return std::nullopt;
+	}
+	// The sine is less than zero in the third and the fourth quarter, the cosine in the second and the third
+	const uint64_t sinSign = (quarter >> 1u) << 63u;
+	const uint64_t cosSign = (((quarter + 1u) >> 1u) & 1u) << 63u;
+	return SinAndCosF {.sin = static_cast<float>(std::bit_cast<double>(std::bit_cast<uint64_t>(sin) ^ sinSign)),
+	                   .cos = static_cast<float>(std::bit_cast<double>(std::bit_cast<uint64_t>(cos) ^ cosSign))};
+}
+
 } // namespace
 
 double Sin(double radians)
@@ -933,6 +980,10 @@ float Cos(float radians)
 
 SinAndCosF SinCos(float radians)
 {
+	if (const auto quick = QuickSinCos(radians); quick.has_value())
+	{
+		return *quick;
+	}
 	const auto both = SinCos(static_cast<double>(radians));
 	return {.sin = static_cast<float>(both.sin), .cos = static_cast<float>(both.cos)};
 }

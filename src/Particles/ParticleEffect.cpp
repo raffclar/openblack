@@ -182,6 +182,10 @@ Effect::Effect(std::shared_ptr<const psys::ParticleFile> file, EffectServices se
 	for (size_t index = 0; index < _file->objects.size(); ++index)
 	{
 		const auto& object = _file->objects[index];
+		if (object.className.ends_with("FloatProvider"))
+		{
+			_floatProviders.push_back(index);
+		}
 		if (const auto* factory = _services.classes.FindCreator(object.className))
 		{
 			_creators.insert_or_assign(object.name, (*factory)(object));
@@ -682,13 +686,10 @@ void Effect::PostUpdate(Collection& collection, const glm::vec3& parentPosition,
 void Effect::UpdateFloatProviders()
 {
 	_floatValues.clear();
-	for (const auto& object : _file->objects)
+	for (const auto index : _floatProviders)
 	{
+		const auto& object = _file->objects[index];
 		const auto& c = object.className;
-		if (!c.ends_with("FloatProvider"))
-		{
-			continue;
-		}
 		float value = 1.0f;
 		const float scaleBy = object.Float("ScaleBy", 1.0f);
 		if (c == "ConstFloatProvider")

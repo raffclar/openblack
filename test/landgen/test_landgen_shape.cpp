@@ -150,6 +150,7 @@ TEST(LandgenTerrain, TheCoastOfASquareIslandIsItsRing)
 	auto coast = terrain::CoastOf(dry, 1, 100);
 	EXPECT_NEAR(coast.kmPerKm2, 19.0f, 1e-4f);
 	EXPECT_EQ(coast.stray, 0.0f);
+	EXPECT_EQ(coast.pieces, 1u);
 
 	// A second piece of 3 by 4 corners is stray land for one island, but a main piece for two islands
 	for (int x = 0; x < 3; ++x)
@@ -161,11 +162,13 @@ TEST(LandgenTerrain, TheCoastOfASquareIslandIsItsRing)
 	}
 	coast = terrain::CoastOf(dry, 1, 10);
 	EXPECT_NEAR(coast.stray, 12.0f / 412.0f, 1e-5f);
+	EXPECT_EQ(coast.pieces, 2u);
 	EXPECT_EQ(terrain::CoastOf(dry, 2, 10).stray, 0.0f);
 	// A piece smaller than the smallest piece does not count
 	coast = terrain::CoastOf(dry, 1, 100);
 	EXPECT_NEAR(coast.kmPerKm2, 19.0f, 1e-4f);
 	EXPECT_EQ(coast.stray, 0.0f);
+	EXPECT_EQ(coast.pieces, 1u);
 }
 
 namespace
@@ -391,17 +394,11 @@ TEST(LandgenTerrain, PondsAtTheSeaLevelGiveAShortCoastItsLength)
 			EXPECT_EQ(heights.At(x, z), settings.bed);
 			EXPECT_EQ(keep.At(x, z), 0) << x << ' ' << z;
 			EXPECT_GT(before.At(x, z), terrain::k_SeaLevel);
-			// The pond is near the sea, but at least one dry corner stays between the pond and the sea
+			// The pond is near the sea, but out of the rings round the sea
 			const int toSea =
 			    std::min({x - k_PondIslandLow, k_PondIslandHigh - 1 - x, z - k_PondIslandLow, k_PondIslandHigh - 1 - z}) + 1;
 			EXPECT_LE(static_cast<float>(toSea), settings.farthestWater + 1.0f) << x << ' ' << z;
-			for (int dx = -1; dx <= 1; ++dx)
-			{
-				for (int dz = -1; dz <= 1; ++dz)
-				{
-					EXPECT_GT(before.At(x + dx, z + dz), terrain::k_SeaLevel) << x << ' ' << z;
-				}
-			}
+			EXPECT_GT(toSea, terrain::k_PondWaterRings) << x << ' ' << z;
 		}
 	}
 	EXPECT_EQ(changed, dug.corners);
@@ -411,6 +408,59 @@ TEST(LandgenTerrain, PondsAtTheSeaLevelGiveAShortCoastItsLength)
 	const auto dugAgain = terrain::DigPonds(again, 7, k_Wanted, 100, keep.values, settings);
 	EXPECT_EQ(dugAgain.count, dug.count);
 	EXPECT_EQ(again.values, heights.values);
+}
+
+TEST(LandgenTerrain, APondLeavesNoThinBarOfLandBetweenItAndTheSea)
+{
+	const auto before = PondIsland();
+	auto heights = before;
+	const auto dug = terrain::DigPonds(heights, 7, 2.3f, 100, {}, terrain::PondSettings {});
+	ASSERT_GT(dug.count, 0);
+	// Each piece of thin land touches the sea or a pond, but no piece touches both
+	Grid<uint8_t> water(k_PondSide, 0);
+	for (size_t i = 0; i < water.values.size(); ++i)
+	{
+		water.values[i] = heights.values[i] > terrain::k_SeaLevel ? 0 : 1;
+	}
+	const auto thin = terrain::ThinLand(water);
+	Grid<int> piece(k_PondSide, -1);
+	std::vector<size_t> open;
+	int pieces = 0;
+	for (size_t start = 0; start < thin.values.size(); ++start)
+	{
+		if (thin.values[start] == 0 || piece.values[start] >= 0)
+		{
+			continue;
+		}
+		bool sea = false;
+		bool pond = false;
+		piece.values[start] = pieces;
+		open.assign(1, start);
+		while (!open.empty())
+		{
+			const size_t here = open.back();
+			open.pop_back();
+			for (const auto& [dx, dz] : std::array {std::pair {1, 0}, std::pair {-1, 0}, std::pair {0, 1}, std::pair {0, -1}})
+			{
+				const int nx = thin.XOf(here) + dx;
+				const int nz = thin.ZOf(here) + dz;
+				const size_t next = thin.Index(nx, nz);
+				if (water.values[next] != 0)
+				{
+					// The water of the island before the ponds is the sea
+					sea = sea || before.values[next] <= terrain::k_SeaLevel;
+					pond = pond || before.values[next] > terrain::k_SeaLevel;
+				}
+				else if (thin.values[next] != 0 && piece.values[next] < 0)
+				{
+					piece.values[next] = pieces;
+					open.push_back(next);
+				}
+			}
+		}
+		EXPECT_FALSE(sea && pond) << thin.XOf(start) << ' ' << thin.ZOf(start);
+		++pieces;
+	}
 }
 
 TEST(LandgenTerrain, ACoastWithItsLengthGetsNoPond)
@@ -1560,6 +1610,64 @@ TEST(LandgenTerrain, NoBankRisesWithin50MetresOfABeach)
 			EXPECT_FLOAT_EQ(edges.values[i], 12.0f) << i;
 		}
 	}
+}
+
+namespace
+{
+/// The first corner of the square block of land of SpurTestWater
+constexpr int k_SpurBlockFirst = 10;
+
+/// A square block of land in the sea with a short spur, a long spur and an islet. The block is `block` corners wide.
+Grid<uint8_t> SpurTestWater(int block)
+{
+	constexpr int k_Side = 160;
+	const int last = k_SpurBlockFirst + block - 1;
+	Grid<uint8_t> water(k_Side, 1);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			const bool square = x >= k_SpurBlockFirst && x <= last && z >= k_SpurBlockFirst && z <= last;
+			const bool shortSpur = x > last && x <= last + 4 && z >= 15 && z <= 16;
+			const bool longSpur = x > last && x <= last + 12 && z >= 24 && z <= 25;
+			const bool islet = x >= last + 20 && x <= last + 21 && z >= 15 && z <= 16;
+			water.At(x, z) = square || shortSpur || longSpur || islet ? 0 : 1;
+		}
+	}
+	return water;
+}
+} // namespace
+
+TEST(LandgenTerrain, SinkingThinLandKeepsAShortSpurOfAWideLandButSinksALongSpurAndAnIslet)
+{
+	// The coast of the block has 432 corners. The short spur has 8 corners of coast, and 4 of them cannot rise. These
+	// are in the shares of the story. The long spur goes farther than k_ThinFarthest from the land out of the rings.
+	constexpr int k_Block = 108;
+	const int last = k_SpurBlockFirst + k_Block - 1;
+	const auto water = SpurTestWater(k_Block);
+	const auto sinking = terrain::SinkingThinLand(water, 1);
+	for (int x = last + 1; x <= last + 4; ++x)
+	{
+		EXPECT_EQ(sinking.At(x, 15), 0) << x;
+		EXPECT_EQ(sinking.At(x, 24), 1) << x;
+	}
+	EXPECT_EQ(sinking.At(last + 12, 24), 1);
+	EXPECT_EQ(sinking.At(last + 20, 15), 1);
+	EXPECT_EQ(sinking.At(last, 15), 0);
+	EXPECT_EQ(sinking.At(60, 60), 0);
+}
+
+TEST(LandgenTerrain, SinkingThinLandSinksASpurThatTakesTheThinCoastOutOfTheShareOfTheStory)
+{
+	// The coast of the block has 80 corners, so the coast that cannot rise can have 1 corner (80 x 204 / 9153)
+	constexpr int k_Block = 20;
+	const int last = k_SpurBlockFirst + k_Block - 1;
+	const auto sinking = terrain::SinkingThinLand(SpurTestWater(k_Block), 1);
+	for (int x = last + 1; x <= last + 4; ++x)
+	{
+		EXPECT_EQ(sinking.At(x, 15), 1) << x;
+	}
+	EXPECT_EQ(sinking.At(last, 15), 0);
 }
 
 TEST(LandgenTerrain, ShoreShelfPutsTheThinLandUnderTheSea)
