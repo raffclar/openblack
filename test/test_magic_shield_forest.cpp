@@ -601,8 +601,8 @@ TEST(VillagerReaction, NearerReactionsAreMoreUrgent)
 	EXPECT_EQ(villager_reaction::Priority(100, false, reach, 0.0f), 0);
 	EXPECT_EQ(villager_reaction::Priority(200, true, reach, 0.0f), 255);
 	// Each position goes through map units first: -4 m is -26214 units, 3.99993896484375 m
-	EXPECT_EQ(villager_reaction::SpreadDistance({0.0f, 0.0f}, {10.0f, -4.0f}), 6.999969482421875f);
-	EXPECT_EQ(villager_reaction::SpreadDistance({0.0f, 0.0f}, {10.0f, -5.0f}), 7.5f);
+	EXPECT_EQ(villager_reaction::SpreadDistance(glm::vec2 {0.0f, 0.0f}, glm::vec2 {10.0f, -4.0f}), 6.999969482421875f);
+	EXPECT_EQ(villager_reaction::SpreadDistance(glm::vec2 {0.0f, 0.0f}, glm::vec2 {10.0f, -5.0f}), 7.5f);
 }
 
 TEST(VillagerReaction, AVillagerTakesAKindUpAgainOnlyAfterItsCooldown)

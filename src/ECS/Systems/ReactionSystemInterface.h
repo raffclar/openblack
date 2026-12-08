@@ -18,6 +18,7 @@
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "ECS/Systems/SavedStateInterface.h"
 #include "Enums.h"
 
@@ -103,6 +104,10 @@ public:
 		/// a building, a magic tree, a miracle and of some other things stop in this way. The reactions of other things
 		/// go without a stop. A saved game does not keep this value, because the initiator gives it again.
 		bool stopsGroupWhenGone {false};
+		/// The map position of its place, when its place comes from the map position of its thing. Metres cannot keep every
+		/// map position far from the corner of the map, so the distances use this map position. Empty when the place is
+		/// only in metres: the distances then use the map position of the metres.
+		std::optional<map_coords::MapCoords> mapPlace;
 
 		/// Gives the values that a saved game keeps to a visitor
 		template <typename Self, typename Visitor>

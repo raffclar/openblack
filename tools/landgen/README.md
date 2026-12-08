@@ -139,6 +139,8 @@ or less. `cliff_bands_per_km2`, `cliff_length_median_m`, `cliff_length_p90_m` an
 the bands (the length along the main axis of a band), and `cliff_rise_p90_m` the rise of the high bands. Each band is on
 the coast (30% of it or more within 60 m of the sea), on a mountain side (its top at 100 m of the story or higher) or on
 a low terrace: `cliff_coast_pct`, `cliff_mountain_pct` and `cliff_terrace_pct` give the share of the cliff corners.
+`cliff_terrace_above_50m_pct` is the part of `cliff_terrace_pct` at 50 m or higher (story lands 0.1-6.0% of the
+cliff corners): on the lands of the story a cliff at this height is almost always part of a mountain wall.
 `cliff_largest_band_pct` is the share of the cliff corners in the largest band. On the lands of the story it is 11-36%:
 no band joins all the cliffs.
 

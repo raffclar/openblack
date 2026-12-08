@@ -91,7 +91,6 @@ std::vector<Step> creature_emote::PullSillyFaces(uint32_t villager, float height
 		agenda.push_back({.kind = Step::Kind::Face,
 		                  .seconds = k_SillyFaceSeconds,
 		                  .animation = animations::k_FirstFace + random(k_SillyFaceCount),
-		                  .effect = i == 1 ? Effect::Completed : Effect::None,
 		                  .gaze = look,
 		                  .main = i == 1});
 	}
@@ -198,7 +197,6 @@ std::vector<Step> creature_emote::StrokeAndHeal(uint32_t thing, bool holdingStro
 		                  .gaze = Gaze {.object = thing, .whileGoing = true}});
 	}
 	agenda.push_back({.kind = Step::Kind::Object,
-	                  .effect = Effect::Completed,
 	                  .order = {.kind = ObjectOrder::Kind::Keep, .animation = k_StrokeAnimation},
 	                  .face = Cue::Compassion,
 	                  .gaze = Gaze {.object = thing},
@@ -229,11 +227,6 @@ std::vector<Step> creature_emote::LookAtSky(glm::vec3 point, bool evilAtTheMoon,
 	}
 	if (evilAtTheMoon)
 	{
-		// When it points, the action is complete once it has pointed, before it shows its anger
-		if (points)
-		{
-			agenda.back().effect = Effect::Completed;
-		}
 		auto angry = PlayOnce(k_AngryAnimation);
 		angry.face = Cue::Amazed;
 		agenda.push_back(angry);

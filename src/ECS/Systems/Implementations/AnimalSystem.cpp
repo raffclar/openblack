@@ -77,7 +77,6 @@
 #include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerWorkRules.h"
-#include "ECS/WallHugRules.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -1492,11 +1491,11 @@ bool AnimalSystem::ReactToFoodNeeds(entt::entity entity, Animal& animal)
 	}
 	hunt.prey = FindPrey(entity, animal);
 	KeepTarget(entity, animal);
-	if (hunt.prey == entt::null && hunt.remembered.has_value())
+	if (hunt.prey == entt::null && hunt.HasRememberedPlace())
 	{
 		// None now: it goes at its hunting speed to where it last found some
 		SetHunterSpeed(entity, animal, animals::hunters::k_HuntSpeed);
-		SetupMoveTo(animal, *hunt.remembered, 0.0f, AnimalState::StartWander);
+		SetupMoveToFixed(animal, *hunt.remembered, 0.0f, AnimalState::StartWander);
 		hunt.remembered.reset();
 		return true;
 	}
@@ -1811,11 +1810,7 @@ void AnimalSystem::BringDown([[maybe_unused]] entt::entity wolf, entt::entity pr
 	if (registry.AllOf<Villager>(prey))
 	{
 		// The villager falls, then the wolf eats it. The states of the villager count the turns, but only while it stays
-		// in these states
-		if (auto* wallHug = registry.TryGet<WallHug>(prey))
-		{
-			wallHug->goalPlace = wall_hug::ToWhole(Xz(registry.Get<const Transform>(prey).position));
-		}
+		// in these states. The goal of its walk stays: its walk waits in these states
 		if (auto* action = registry.TryGet<LivingAction>(prey); action != nullptr && Locator::livingActionSystem::has_value())
 		{
 			Locator::livingActionSystem::value().VillagerSetState(*action, LivingAction::Index::Top, VillagerStates::Downed,
@@ -1941,38 +1936,49 @@ entt::entity AnimalSystem::FindPrey(entt::entity wolf, const Animal& animal)
 {
 	auto& registry = EntityRegistry();
 	auto& hunt = *HuntOf(wolf);
-	// So many cells spiralling out from its own, and the first prey met there is its prey. Only the living in these cells
-	// can be its prey, so the search looks at no other living.
+	if (!Locator::entitiesMap::has_value())
+	{
+		return entt::null;
+	}
+	const auto& map = Locator::entitiesMap::value();
+	// So many cells spiralling out from its own, and the first prey met there is its prey. In a cell, it looks at the
+	// things in the order of the cell's lists. A thing is in the cell of its map position.
 	const animals::prey_search::SpiralOrder spiral(map_coords::CellOf(Metres(animal.move.position)),
 	                                               InfoOf(animal.type).farSightDistance);
-	struct Candidate
-	{
-		uint32_t rank;
-		entt::entity entity;
-		flock_rules::PreyFacts facts;
-	};
-	std::vector<Candidate> candidates;
-	// A thing is in the cell of its map position
-	const auto add = [&](entt::entity entity, const Transform& /*transform*/, const auto& factsOf) {
-		const auto place = ecs::thing_map_place::Of(registry, entity);
-		const auto rank = spiral.RankOf(glm::ivec2(map_coords::CellOf(place.x), map_coords::CellOf(place.z)));
-		if (!rank.has_value())
-		{
-			return;
-		}
-		auto facts = factsOf();
-		facts.heightAboveLand = PreyPlaceOf(entity).altitude;
-		candidates.push_back({.rank = *rank, .entity = entity, .facts = facts});
-	};
 	// What the hunter itself is
 	const bool hunterInScript = registry.AllOf<InScript>(wolf);
 	const auto* hunterFlock = registry.TryGet<const Flock>(animal.flock);
 	const bool hunterInFlock = hunterFlock != nullptr;
 	const bool hunterFlockCalm = hunterFlock != nullptr && animals::hunters::CalmStopsTheHunt(hunterFlock->calm);
 	const bool hunterYoung = AgeOf(animal) < InfoOf(animal.type).grownUpAge;
-	// The facts that every prey has: whether a script protects or controls it, whether the hunter can get to it, and
-	// whether a hunter brought it down before
-	const auto withCommonFacts = [&](entt::entity entity, flock_rules::PreyFacts prey) {
+	// A villager or an animal has food for the hunter when the food of its kind is of a type that the hunter eats and is
+	// worth something
+	const auto eats = static_cast<uint32_t>(InfoOf(animal.type).needsFoodTypes);
+	const auto& villagerInfos = Locator::infoConstants::value().villager;
+	// What the hunter knows of a thing: only a villager or an animal of another kind can be its prey
+	const auto factsOf = [&](entt::entity entity) -> std::optional<flock_rules::PreyFacts> {
+		flock_rules::PreyFacts prey;
+		if (const auto* villager = registry.TryGet<const Villager>(entity))
+		{
+			const auto& info = villagerInfos.at(static_cast<size_t>(RowOf(*villager, GVillagerInfo::Find)));
+			prey = {.isVillager = true,
+			        .hasMeat = (eats & static_cast<uint32_t>(info.foodType)) != 0 && info.foodValue != 0.0f};
+		}
+		else if (const auto* other = registry.TryGet<const Animal>(entity); other != nullptr && entity != wolf)
+		{
+			const auto& otherInfo = InfoOf(other->type);
+			prey = {.isOtherAnimal = other->type != animal.type,
+			        .hasMeat = (eats & static_cast<uint32_t>(otherInfo.foodType)) != 0 && otherInfo.foodValue != 0.0f};
+		}
+		else
+		{
+			return std::nullopt;
+		}
+		// A walking skeleton has no meat for it, also an animal that a script made a skeleton
+		prey.skeleton = registry.AllOf<WalkingSkeleton>(entity);
+		prey.helpless = OutOfTheHunt(entity);
+		// Whether a script protects or controls it, whether the hunter can get to it, and whether a hunter brought it
+		// down before
 		prey.indestructible = registry.AllOf<Indestructible>(entity);
 		prey.reachable = PreyReachable(entity) && !registry.AnyOf<InHand, HeldByCreature, InPhysics, CarriedByTornado>(entity);
 		prey.scriptControlled = registry.AllOf<ScriptControlled>(entity);
@@ -1981,61 +1987,38 @@ entt::entity AnimalSystem::FindPrey(entt::entity wolf, const Animal& animal)
 		prey.hunterFlockCalm = hunterFlockCalm;
 		prey.hunterYoung = hunterYoung;
 		prey.broughtDown = registry.AllOf<BroughtDown>(entity);
+		prey.heightAboveLand = PreyPlaceOf(entity).altitude;
 		return prey;
 	};
-	// A villager or an animal has food for the hunter when the food of its kind is of a type that the hunter eats and is
-	// worth something
-	const auto eats = static_cast<uint32_t>(InfoOf(animal.type).needsFoodTypes);
-	const auto& villagerInfos = Locator::infoConstants::value().villager;
-	registry.Each<const Villager, const Transform>([&](entt::entity entity, const Villager& villager, const Transform& t) {
-		add(entity, t, [&]() {
-			const auto& info = villagerInfos.at(static_cast<size_t>(RowOf(villager, GVillagerInfo::Find)));
-			const bool food = (eats & static_cast<uint32_t>(info.foodType)) != 0 && info.foodValue != 0.0f;
-			// A walking skeleton has no meat for it
-			return withCommonFacts(entity, {.isVillager = true,
-			                                .hasMeat = food,
-			                                .skeleton = registry.AllOf<WalkingSkeleton>(entity),
-			                                .helpless = OutOfTheHunt(entity)});
-		});
-	});
-	registry.Each<const Animal, const Transform>([&](entt::entity entity, const Animal& other, const Transform& t) {
-		if (entity != wolf)
-		{
-			add(entity, t, [&]() {
-				const auto& otherInfo = InfoOf(other.type);
-				const bool food = (eats & static_cast<uint32_t>(otherInfo.foodType)) != 0 && otherInfo.foodValue != 0.0f;
-				// An animal that a script made a skeleton has no meat for it, as a villager skeleton
-				return withCommonFacts(entity, {.isOtherAnimal = other.type != animal.type,
-				                                .hasMeat = food,
-				                                .skeleton = registry.AllOf<WalkingSkeleton>(entity),
-				                                .helpless = OutOfTheHunt(entity)});
-			});
-		}
-	});
-	// The cells in the order of the spiral; in a cell, the villagers first and then the animals, each in the order of
-	// their store
-	std::ranges::stable_sort(candidates, {}, &Candidate::rank);
-	for (auto& candidate : candidates)
-	{
-		const auto entity = candidate.entity;
-		candidate.facts.onCorridor = IsHuntingTargetValid(wolf, animal, entity);
-		if (!flock_rules::IsPrey(candidate.facts))
-		{
-			continue;
-		}
-		// Once it remembers where it found prey, the game's mixed measure decides whether this one is near enough to
-		// take instead. It measures from the map position of the prey, and it remembers that place.
-		const auto preyPlace = ecs::thing_map_place::Of(registry, entity);
-		if (hunt.remembered.has_value() &&
-		    !flock_rules::CloserThanRemembered(animal.move.position, glm::ivec2(preyPlace.x, preyPlace.z),
-		                                       Fixed(*hunt.remembered)))
-		{
-			continue;
-		}
-		hunt.remembered = ecs::thing_map_place::FlatOf(registry, entity);
-		return entity;
-	}
-	return entt::null;
+	const auto found = animals::prey_search::FirstInSpiral<entt::entity>(
+	    spiral, [&map](glm::ivec2 cell, std::vector<entt::entity>& out) { map.AllInCellInto(cell, out); },
+	    [&](entt::entity entity) {
+		    if (!registry.Valid(entity))
+		    {
+			    return false;
+		    }
+		    auto facts = factsOf(entity);
+		    if (!facts.has_value())
+		    {
+			    return false;
+		    }
+		    facts->onCorridor = IsHuntingTargetValid(wolf, animal, entity);
+		    if (!flock_rules::IsPrey(*facts))
+		    {
+			    return false;
+		    }
+		    // Once it remembers where it found prey, the game's mixed measure decides whether this one is near enough to
+		    // take instead. It measures from the map position of the prey, and it remembers that place.
+		    const auto preyPlace = ecs::thing_map_place::Of(registry, entity);
+		    const glm::ivec2 place {preyPlace.x, preyPlace.z};
+		    if (hunt.HasRememberedPlace() && !flock_rules::CloserThanRemembered(animal.move.position, place, *hunt.remembered))
+		    {
+			    return false;
+		    }
+		    hunt.remembered = place;
+		    return true;
+	    });
+	return found.value_or(entt::null);
 }
 
 // Fading and going

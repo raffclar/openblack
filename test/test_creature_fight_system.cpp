@@ -1388,6 +1388,29 @@ TEST_F(CreatureFightSystemTest, AFightThatStopsBeforeItsDuelEndsItsTranscript)
 	Locator::fightTranscript::reset();
 }
 
+// The game removes the first creature before the duel. The fight ends with its reason. The other creature then gives up
+// its plan for the lost creature, and the transcript keeps that as a record of its own.
+TEST_F(CreatureFightSystemTest, TheTranscriptKeepsTheStopOfTheCreatureThatStaysAfterARemoval)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& transcript = Locator::fightTranscript::emplace<ecs::systems::FightTranscriptSystem>();
+	const auto fight = transcript.Begin(_first, _second, {});
+	registry.Get<CreatureFighting>(_first).stage = CreatureFighting::Stage::Approach;
+	registry.Get<CreatureFighting>(_second).stage = CreatureFighting::Stage::Approach;
+	_fights.Withdraw(_first);
+	_fights.CallOffForPlan(_second);
+	const auto* found = transcript.GetRecorder().Find(fight);
+	ASSERT_NE(found, nullptr);
+	EXPECT_TRUE(found->ended.has_value());
+	const auto over = transcript.LastOf(_first, "fight_over");
+	ASSERT_TRUE(over.has_value());
+	const auto side = transcript.LastOf(_second, "side_over");
+	ASSERT_TRUE(side.has_value());
+	EXPECT_GT(*side, *over);
+	EXPECT_FALSE(transcript.LastOf(_second, "fight_over").has_value());
+	Locator::fightTranscript::reset();
+}
+
 TEST_F(CreatureFightSystemTest, AThingThatTheMindActsOnStartsNoFightInTheTurn)
 {
 	// The thing that the mind acts on is for its planner only. A tie of the leash to a creature starts no fight.

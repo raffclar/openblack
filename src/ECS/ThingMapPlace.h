@@ -35,8 +35,14 @@ namespace openblack::ecs::thing_map_place
 [[nodiscard]] map_coords::MapCoords Of(const Registry& registry, entt::entity thing);
 
 /// Where a thing is, as Of gives it, with the height of the thing above the land as the altitude. A creature that keeps
-/// the map position of its turn has the altitude of that turn (see TakeFromBody). A thing with no metres has altitude 0.
+/// the map position of its turn has the altitude of that turn (see TakeFromBody). A walker keeps its altitude while its
+/// walk moves it, so its altitude is the height of its body above the land under the body. A thing with no metres has
+/// altitude 0.
 [[nodiscard]] map_coords::MapCoords OfWithAltitude(const Registry& registry, entt::entity thing);
+
+/// The map position of the land that OfWithAltitude measures the height of a thing from, with altitude 0. For a walker
+/// that its walk holds, this is the land under the body. For any other thing, this is the place that Of gives.
+[[nodiscard]] map_coords::MapCoords AltitudeLandOf(const Registry& registry, entt::entity thing);
 
 /// Where a thing is, as Of gives it, as a point across the land in metres
 [[nodiscard]] glm::vec2 FlatOf(const Registry& registry, entt::entity thing);

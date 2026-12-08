@@ -310,6 +310,53 @@ TEST(TempleExteriorMorph, ALoadContinuesTheBlendsOfTheGameWithNoLoad)
 	}
 }
 
+// The game blends the mesh of a new temple for its first look when it makes the temple. Thus the first step of 0.016
+// does not blend again, and the second step does. Then the gate blends at each second turn.
+TEST(TempleExteriorMorph, ANewTempleHasTheBlendOfItsFirstLookAndBlendsAgainAtTheSecondStep)
+{
+	constexpr float k_Target = 1.0f;
+	std::optional<glm::vec2> blendedFor;
+	float size = k_NewLook.x;
+	std::vector<std::optional<glm::vec2>> blends;
+	for (int i = 0; i < 6; ++i)
+	{
+		const glm::vec2 before {size, k_NewLook.y};
+		size = Step(size, k_Target);
+		const glm::vec2 after {size, k_NewLook.y};
+		const auto blend = TurnBlend(blendedFor, before, after, true);
+		if (blend.has_value())
+		{
+			blendedFor = blend;
+		}
+		blends.push_back(blend);
+	}
+	// The sizes after each step, in the order of the game
+	std::vector<float> sizes;
+	for (float each = k_NewLook.x; sizes.size() < 6;)
+	{
+		each = Step(each, k_Target);
+		sizes.push_back(each);
+	}
+	ASSERT_EQ(blends.size(), 6U);
+	EXPECT_EQ(blends[0], k_NewLook);
+	EXPECT_EQ(blends[1], (glm::vec2 {sizes[1], k_NewLook.y}));
+	EXPECT_EQ(blends[2], std::nullopt);
+	EXPECT_EQ(blends[3], (glm::vec2 {sizes[3], k_NewLook.y}));
+	EXPECT_EQ(blends[4], std::nullopt);
+	EXPECT_EQ(blends[5], (glm::vec2 {sizes[5], k_NewLook.y}));
+}
+
+// A temple with a blend keeps the gate. A temple whose mesh is not loaded gets the blend of its look after the turn.
+TEST(TempleExteriorMorph, ATurnBlendsOnlyWhenTheGateOpens)
+{
+	const glm::vec2 blended {0.2f, 0.5f};
+	EXPECT_EQ(TurnBlend(blended, blended, glm::vec2 {0.216f, 0.5f}, true), std::nullopt);
+	EXPECT_EQ(TurnBlend(blended, glm::vec2 {0.216f, 0.5f}, glm::vec2 {0.232f, 0.5f}, true), (glm::vec2 {0.232f, 0.5f}));
+	EXPECT_EQ(TurnBlend(blended, blended, blended, false), blended);
+	EXPECT_EQ(TurnBlend(std::nullopt, k_NewLook, k_NewLook, false), k_NewLook);
+	EXPECT_EQ(TurnBlend(std::nullopt, k_NewLook, glm::vec2 {0.016f, 0.5f}, false), (glm::vec2 {0.016f, 0.5f}));
+}
+
 // The meshes made for a temple are its own mesh and the mesh of its worship sites in its skin. A land change lets go of
 // both, by the names that the cache keeps them under.
 TEST(TempleExteriorMorph, TheMeshesMadeForATempleAreItsOwnAndItsSitesMesh)

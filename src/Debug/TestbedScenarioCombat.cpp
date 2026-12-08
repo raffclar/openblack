@@ -592,25 +592,36 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 
 	// The blue tiger chooses its own plans again well before this turn
 	constexpr uint32_t k_AfterRemovalTurns = 250;
+	// The blue tiger first inspects the red tiger and kisses it as a friend. At this time its plan is to look at the
+	// mountains, which is not about the red tiger
+	constexpr float k_StartAfterInspectSeconds = 9.0f;
 	all.push_back({
 	    .id = "combat.first_creature_removed_while_other_stands_still",
 	    .name = "The first creature goes while the mind of the other creature stands still",
 	    .facet = Facet::Combat,
-	    .description = "As Watching a fight: the player's red tiger asks the blue tiger to fight. The red tiger makes the "
-	                   "mind of the blue tiger stand still, and gives the order to obey on the next turn. On the turn "
-	                   "between these two steps, the game removes the red tiger, as a script that deletes it does.",
+	    .description =
+	        "As Watching a fight, but the fight starts nine seconds late, when the blue tiger looks at the mountains "
+	        "by its own plan. The player's red tiger then asks the blue tiger to fight. The red tiger makes the mind of "
+	        "the blue tiger stand still, and gives the order to obey on the next turn. On the turn between "
+	        "these two steps, the game removes the red tiger, as a script that deletes it does. The plan "
+	        "of the blue tiger is not about the red tiger.",
 	    .expected = "The red tiger goes at once. On its next turn the blue tiger forgets the fight. Its mind does not "
 	                "stand still, and it chooses its own plans again (deviation 319).",
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
 	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
-	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f),
-	                 // Two turns after the start, the mind of the blue tiger stands still. The order to obey comes on
-	                 // the next turn.
+	    .commands = {Fight(Kind::StartFight, 0, 1, k_StartAfterInspectSeconds),
+	                 // Two turns after the start, the mind of the blue tiger stands still. The order to obey comes on the
+	                 // next turn.
 	                 Fight(Kind::RemoveCreature, 0, 1, 0.2f)},
 	    .checks = {{.label = "the red tiger is gone",
 	                .quantity = checks::Quantity::CreaturesAlive,
 	                .afterTurns = k_AfterRemovalTurns,
 	                .atMost = 1.0},
+	               {.label = "the mind of the blue tiger stood still and its plan was not about the red tiger",
+	                .quantity = checks::Quantity::CreatureStoodStillOutsidePartnerPlan,
+	                .index = 1,
+	                .afterTurns = k_AfterRemovalTurns,
+	                .atLeast = 1.0},
 	               {.label = "the mind of the blue tiger does not stand still",
 	                .quantity = checks::Quantity::CreatureMindStill,
 	                .index = 1,

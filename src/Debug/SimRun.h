@@ -219,9 +219,11 @@ constexpr uint32_t k_LongestFrameMs = 1000;
 /// Whether a frame that only draws a held run makes the things in view ready again before its picture. The frame does
 /// this when it draws the things and its camera is not the camera that last made them ready, for example the camera of
 /// a picture. Then the picture shows what its own camera sees, not the list of the camera of the last stepped frame.
-/// None for the last camera means that no frame made the things ready yet.
+/// None for the last camera means that no frame made the things ready yet. The frame also does this when a tool changed
+/// the world since the things were last made ready, for example when it made or moved a thing. Then the picture shows
+/// the new thing and the thing at its new place, not only their shadows.
 [[nodiscard]] bool RefreshesHeldView(bool onlyDrawsHeldFrame, bool drawsEntities, const std::optional<glm::mat4>& readyFor,
-                                     const glm::mat4& drawnFrom);
+                                     const glm::mat4& drawnFrom, bool writtenSinceReady);
 
 /// The time that a frame gives to the hand, the camera and the other animations of the frames:
 /// - the fixed frame time, when the frames take a fixed time;

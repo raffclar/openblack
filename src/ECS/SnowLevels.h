@@ -26,7 +26,8 @@ class Registry;
 namespace openblack::ecs::components
 {
 struct SnowLevel;
-}
+enum class PieceSnow : uint8_t;
+} // namespace openblack::ecs::components
 
 /// The snow that each thing on the land shows (components::SnowLevel). When the land draws a thing, the level of the
 /// thing moves a small step towards the level of the snow where it stands. A thing that the land does not draw keeps
@@ -68,9 +69,12 @@ void Step(Registry& registry, std::span<const entt::entity> things, const std::f
 /// again at the level of the building.
 void FollowBreak(Registry& registry, entt::entity building, bool broken, uint32_t model = 0);
 
-/// A piece that broke off `building` takes the snow of the broken model of the building, one time. A piece without a
-/// building takes no snow.
-void TakePieceSnow(Registry& registry, entt::entity piece, entt::entity building);
+/// A piece that broke off `building` takes its snow one time, from the part of the building that `from` names:
+/// - BuildingModel: the level of the whole model, which does not change while the building is broken.
+/// - BrokenModel: the level of the broken model now. Before the frame notes the break, this is the level of the building.
+/// - None: no snow.
+/// A piece without a building takes no snow.
+void TakePieceSnow(Registry& registry, entt::entity piece, entt::entity building, components::PieceSnow from);
 
 /// Notes each tree that the game draws out of the land this frame: in a hand or in the physics, out of the cells of the
 /// map, and not sunk under the sea. Each one carries less snow from then on.
@@ -80,6 +84,11 @@ void NoteTreesOutOfLand(Registry& registry);
 /// - A phantom that a site shows carries no snow from then on.
 /// - A phantom in a hand moves its snow towards the snow under it by at most `step`, with no cap, until a site shows it.
 void StepScaffoldPhantoms(Registry& registry, const std::function<float(glm::vec2)>& depthAt, int32_t step);
+
+/// One step for each piece of `pieces` that lies at rest: its snow moves towards the snow where it lies, by at most `step`.
+/// The rule for the level is the rule of the broken model of a building, not the rule of other things.
+void StepRestingPieces(Registry& registry, std::span<const entt::entity> pieces, const std::function<float(glm::vec2)>& depthAt,
+                       int32_t step);
 
 /// One step for each broken building of `buildings`: the snow of its broken model moves towards the snow where it
 /// stands, by at most `step`

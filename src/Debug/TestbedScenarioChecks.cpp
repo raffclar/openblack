@@ -138,8 +138,26 @@ std::string_view Name(Quantity quantity)
 		return "the belief of the town in the player";
 	case Quantity::CreatureMindStill:
 		return "the mind of the creature stands still";
+	case Quantity::CreatureStoodStillOutsidePartnerPlan:
+		return "the mind of the creature stood still and its plan was not about its partner";
 	case Quantity::ArtefactsNear:
 		return "the artefacts near the point";
+	case Quantity::DomeBaseSpread:
+		return "the spread of the heights over the land of the base of the dome's body";
+	case Quantity::DomeBaseLandSpread:
+		return "the spread of the heights of the land under the base of the dome's body";
+	case Quantity::AnimalTopState:
+		return "the main state of the animal";
+	case Quantity::ObjectInPhysics:
+		return "the object moves in the physics";
+	case Quantity::ScaffoldYardPlace:
+		return "the state of the yard place of the scaffold";
+	case Quantity::TownCrecheHold:
+		return "what the town holds as its crèche";
+	case Quantity::TownGraveyardHold:
+		return "what the town holds as its graveyard";
+	case Quantity::TownCrecheWorks:
+		return "the crèche of the town works";
 	case Quantity::ObjectMapCells:
 		return "the map cells of the object";
 	}
@@ -263,12 +281,20 @@ void Evaluator::Update(uint32_t turnsSinceStart, const Probe& probe)
 			_decided[i] = true;
 			continue;
 		}
+		const bool lastRead = turnsSinceStart >= std::max(*check.byTurn, check.afterTurns);
+		if (check.throughout)
+		{
+			// A read that does not hold decides the check. When each read held, the last turn decides it.
+			result.passed = holds;
+			_decided[i] = !holds || lastRead;
+			continue;
+		}
 		if (holds)
 		{
 			result.passed = true;
 			_decided[i] = true;
 		}
-		else if (turnsSinceStart >= std::max(*check.byTurn, check.afterTurns))
+		else if (lastRead)
 		{
 			result.passed = false;
 			_decided[i] = true;

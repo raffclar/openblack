@@ -121,6 +121,8 @@ planned_building::TownForPlans TownForPlans(entt::entity town)
 	    .neutral = data.owner == PlayerNames::NEUTRAL,
 	    .football = Locator::footballSystem::has_value() && Locator::footballSystem::value().IsOn(),
 	    .homeless = static_cast<uint32_t>(data.homelessVillagers.size()),
+	    .holdsCreche = (data.creche != entt::null && registry.Valid(data.creche)) || data.crecheGone,
+	    .holdsGraveyard = (data.graveyard != entt::null && registry.Valid(data.graveyard)) || data.graveyardGone,
 	};
 	if (registry.AllOf<TownStats>(town))
 	{

@@ -514,6 +514,9 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_temple_exterior_morph temple/test_temple_exterior_morph.cpp
 )
+openblack_setup_and_add_test(
+  test_temple_look_world_save temple/test_temple_look_world_save.cpp
+)
 openblack_setup_and_add_test(test_temple_light temple/test_temple_light.cpp)
 openblack_setup_and_add_test(test_temple_fog temple/test_temple_fog.cpp)
 openblack_setup_and_add_test(test_temple_scroll temple/test_temple_scroll.cpp)
@@ -2079,6 +2082,9 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_instance_walk graphics/test_instance_walk.cpp
 )
+openblack_setup_and_add_test(
+  test_instance_list_key graphics/test_instance_list_key.cpp
+)
 openblack_setup_and_add_test(test_hand_reports test_hand_reports.cpp)
 if(MSVC)
   target_compile_options(test_hand_reports PRIVATE /bigobj)
@@ -2206,6 +2212,7 @@ openblack_setup_and_add_test(test_computer_hand test_computer_hand.cpp)
 openblack_setup_and_add_test(test_influence_citadel_reach test_influence_citadel_reach.cpp)
 openblack_setup_and_add_test(test_debug_cheats test_debug_cheats.cpp)
 openblack_setup_and_add_test(test_editor_network_edits test_editor_network_edits.cpp)
+openblack_setup_and_add_test(test_editor_place_archetype test_editor_place_archetype.cpp)
 openblack_setup_and_add_test(test_drawn_hand graphics/test_drawn_hand.cpp)
 openblack_setup_and_add_test(test_hand_faces graphics/test_hand_faces.cpp)
 openblack_setup_and_add_test(test_player_kind test_player_kind.cpp)
@@ -2440,6 +2447,7 @@ set_tests_properties(
 openblack_setup_and_add_test(test_workshop_rules test_workshop_rules.cpp)
 openblack_setup_and_add_test(test_scaffold_offer_rules test_scaffold_offer_rules.cpp)
 openblack_setup_and_add_test(test_scaffold_ghost_rules test_scaffold_ghost_rules.cpp)
+openblack_setup_and_add_test(test_land_follow_rules test_land_follow_rules.cpp)
 openblack_setup_and_add_test(
   test_oracle_workshop_yard oracle/test_oracle_workshop_yard.cpp
 )
@@ -3092,3 +3100,4 @@ if (OPENBLACK_PARSER_SANITIZERS)
                                           "UBSAN_OPTIONS=print_stacktrace=1"
   )
 endif ()
+openblack_setup_and_add_test(test_creature_joint_partner_removed test_creature_joint_partner_removed.cpp)

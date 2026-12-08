@@ -322,6 +322,45 @@ struct ImportedTally
 	float woodAtSites {0.0f};
 };
 
+/// What the creche or the graveyard of a town in the file is
+enum class CivicHold
+{
+	/// The town has none
+	None,
+	/// A creche (graveyard) that stands: the town's own
+	Own,
+	/// Another building that stands: it stands in as the town's creche (graveyard), and the town wants no new one
+	StandIn,
+	/// A building that went, or a building that the file does not have: the town holds it as its creche (graveyard) and
+	/// wants no new one
+	Gone,
+};
+
+struct ImportedCivicRef
+{
+	CivicHold hold {CivicHold::None};
+	/// The number of the object in the file, 0 for none
+	uint32_t number {0};
+
+	bool operator==(const ImportedCivicRef&) const = default;
+};
+
+/// Tells what the reference of a town to its creche (graveyard) is. The save of the game writes the reference with no
+/// test of the building, so it can name another building or a building that went, and the load gives the town that
+/// building. `stands` is true when the reference names a building that stands, and `ownKind` is true when that building
+/// is a creche (graveyard).
+[[nodiscard]] ImportedCivicRef CivicRefOf(uint32_t number, bool stands, bool ownKind);
+
+/// Gives the town the creche (graveyard) of the file. `made` is the building that the number of the file names when the
+/// import made it, none when it did not:
+/// - A creche (graveyard) that stands replaces what the town holds. When the import did not make it, the town stays as
+///   it is.
+/// - Another building that stands becomes the town's creche (graveyard), as the game's load does. Thus the town's people
+///   use it as they use it in the game. When the import did not make it, the town holds a stand-in that went.
+/// - A building that went leaves the town holding no building and holding a stand-in that went.
+/// - No reference leaves the town as it is.
+void PutCivicRef(const ImportedCivicRef& ref, entt::entity made, entt::entity& building, bool& holdsStandIn);
+
 struct ImportedTown
 {
 	/// The number of the object in the file
@@ -342,6 +381,9 @@ struct ImportedTown
 	std::optional<ImportedBelief> belief;
 	std::optional<ImportedDesire> desire;
 	std::optional<ImportedTally> tally;
+	/// Its creche and its graveyard
+	ImportedCivicRef creche;
+	ImportedCivicRef graveyard;
 	/// The numbers of the objects of its buildings and of its homeless villagers, in the order of the file
 	std::vector<uint32_t> abodes;
 	std::vector<uint32_t> homeless;

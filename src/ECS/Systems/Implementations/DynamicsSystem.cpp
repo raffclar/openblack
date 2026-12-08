@@ -45,7 +45,6 @@
 #include "ECS/Components/MapPlace.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
-#include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Pot.h"
@@ -66,6 +65,7 @@
 #include "ECS/Systems/LiquidParticleSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorkshopRules.h"
 #include "GameDynamicsWorld.h"
 #include "InfoConstants.h"
@@ -542,7 +542,7 @@ std::unique_ptr<physics::Body> DynamicsSystem::MakeBody(entt::entity object, con
 			// A model that lies over the land's shape has its points lifted with it. The lift of each point is the land
 			// under its vertex against the land under the model's origin.
 			std::vector<float> lifts;
-			if (facts.body == BodyKind::Model && registry.AllOf<MorphWithTerrain>(object))
+			if (facts.followsLand)
 			{
 				if (const auto* land = Land())
 				{
@@ -1074,12 +1074,14 @@ float DynamicsSystem::PushObject(entt::entity object)
 		return 0.0f;
 	}
 	entry->flags |= PhysicsEntry::k_PushedByLiving;
-	const auto offset = entry->body->Centre() - Entities().Get<const Transform>(object).position;
-	// The game divides the force by the length one time, and adds the squares from z to x
-	if (offset != glm::vec3(0.0f))
-	{
-		entry->body->externalForce += x87::Scaled<x87::SumOrder::Zyx>(offset, force);
-	}
+	// The push acts from the map position of the object: the land height there plus the altitude
+	const auto place = ecs::thing_map_place::OfWithAltitude(Entities(), object);
+	const auto* land = _world->Land();
+	const float ground = land != nullptr ? map_coords::GroundAt(*land, place) : 0.0f;
+	const glm::vec3 mapPoint {map_coords::ToMetres(place.x), ground + place.altitude, map_coords::ToMetres(place.z)};
+	const auto offset = entry->body->Centre() - mapPoint;
+	// The push stays on the body until the end of this turn
+	entry->body->externalForce += turn::PushAlong(offset, force);
 	return 0.0f;
 }
 

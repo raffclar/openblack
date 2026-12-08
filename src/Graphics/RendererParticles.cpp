@@ -165,7 +165,7 @@ std::optional<glm::vec3> HandPoint(const DrawnFrame& frame)
 		return std::nullopt;
 	}
 	const auto& context = *frame.models;
-	const auto hand = context.instancedDrawDescs.find(ecs::components::Hand::k_MeshId);
+	const auto hand = context.instancedDrawDescs.find(RigidList(ecs::components::Hand::k_MeshId));
 	if (hand == context.instancedDrawDescs.end() || hand->second.count == 0 ||
 	    hand->second.offset >= context.instanceUniforms.size())
 	{

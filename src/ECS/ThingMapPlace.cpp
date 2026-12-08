@@ -106,13 +106,29 @@ map_coords::MapCoords thing_map_place::OfWithAltitude(const Registry& registry, 
 		place.altitude = animal->height;
 		return place;
 	}
-	if (at != nullptr)
+	if (at == nullptr)
 	{
-		const float ground =
-		    Locator::terrainSystem::has_value() ? map_coords::GroundAt(Locator::terrainSystem::value(), place) : 0.0f;
-		place.altitude = at->position.y - ground;
+		return place;
 	}
+	const auto landUnder = AltitudeLandOf(registry, thing);
+	const float ground =
+	    Locator::terrainSystem::has_value() ? map_coords::GroundAt(Locator::terrainSystem::value(), landUnder) : 0.0f;
+	place.altitude = at->position.y - ground;
 	return place;
+}
+
+map_coords::MapCoords thing_map_place::AltitudeLandOf(const Registry& registry, entt::entity thing)
+{
+	// A walk moves the map position and keeps the altitude. The body stays at the place of the last turn end, so the
+	// altitude of a walker is the height of the body above the land under the body, not under the new map position.
+	const auto* at = registry.TryGet<const components::Transform>(thing);
+	const auto* walk = registry.TryGet<const components::WallHug>(thing);
+	if (at != nullptr && walk != nullptr && walk->placedAt == glm::xz(at->position))
+	{
+		const auto body = FromBody(registry, thing);
+		return {.x = body.x, .z = body.z};
+	}
+	return Of(registry, thing);
 }
 
 map_coords::MapCoords thing_map_place::FromBody(const Registry& registry, entt::entity thing)

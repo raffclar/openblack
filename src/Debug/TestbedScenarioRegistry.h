@@ -1473,6 +1473,9 @@ struct Command
 	bool ctrl {false};
 	/// A help text waits for a click
 	bool waitsForClick {false};
+	/// With waitUntilFree, waits until the mind of this creature, by its place in the scenario's creatures, stands still
+	/// for a joint action or a fight, in place of the wait for its own creature
+	std::optional<size_t> waitUntilMindStill;
 	/// The creature a miracle is cast at, or that a script's action is done to in place of the object, by its place in
 	/// the scenario's creatures
 	std::optional<size_t> atCreature;
@@ -1582,6 +1585,9 @@ struct ThrowSetup
 	float delaySeconds {1.0f};
 	/// Seconds after which it is thrown again, none for once. A throw due while it still flies waits for it to land.
 	std::optional<float> repeatSeconds;
+	/// The throw also waits until the object of this throw, by its place in the scenario's throws, lands. The throw then
+	/// comes before the turn after the landing, as a throw of the player's hand comes before the turn.
+	std::optional<size_t> afterLandingOf;
 };
 
 /// A scroll or sign as a land's script puts one up, at a point from the middle of the map; it comes after the

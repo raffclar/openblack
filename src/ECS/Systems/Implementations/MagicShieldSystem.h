@@ -17,6 +17,7 @@
 
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "ECS/Systems/MagicShieldSystemInterface.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
@@ -108,6 +109,9 @@ private:
 	/// Where a shield reaction is. The reaction to a standing shield is at the shield's object. The reactions to the
 	/// strikes and to the fall are at the place of the miracle. None when neither is there.
 	[[nodiscard]] std::optional<glm::vec3> CentreOf(const ShieldReaction& reaction) const;
+	/// Where a shield reaction is, as CentreOf gives it, as a map position with altitude 0. The place of the miracle and
+	/// the place of the object are map positions, which metres cannot keep far from the corner of the map.
+	[[nodiscard]] std::optional<map_coords::MapCoords> CentreMapPlaceOf(const ShieldReaction& reaction) const;
 	/// The world destroyed a shield's object: its reactions to the strikes and to the fall are to its miracle from now on
 	void PassToMiracle(entt::entity object, entt::entity miracle);
 	/// The reactions whose miracle has gone after the world destroyed its object go too

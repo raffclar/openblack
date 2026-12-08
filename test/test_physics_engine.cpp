@@ -995,6 +995,33 @@ TEST(PhysicsShapes, TheCentreOfMassOfATreeOrALivingThingDividesTheShareByTheScal
 	EXPECT_EQ(shapes::LivingBody(shapes::Living::Animal, k_Height, 1.0f, k_Scale).centreOfMass.y, (0.5f / k_Scale) * k_Height);
 }
 
+// The physical shield's dome makes its body at its full size and not turned. Each point then stands over the land as
+// far as the dome's middle does.
+TEST(PhysicsShapes, AnUnturnedModelOnASlopeLiftsEachPointByTheRiseOfTheLand)
+{
+	const std::vector<glm::vec3> positions {{-10.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}, {0.0f, 12.0f, 0.0f}, {0.0f, 0.0f, 9.0f}};
+	const std::vector<uint32_t> triangles {0, 1, 2, 0, 2, 3};
+	const std::vector<shapes::ModelPart> parts {
+	    {.positions = positions, .indices = triangles, .isPhysics = true, .nearestDetail = true},
+	};
+	constexpr float k_Scale = 1.7f;
+	constexpr float k_Slope = 0.25f;
+	const glm::vec3 origin {500.0f, 30.0f, 400.0f};
+	const FakeLand land(4.0f, k_Slope);
+	const auto lifts = shapes::LandLifts(parts, glm::mat3(1.0f) * k_Scale, origin, k_Scale, land);
+	ASSERT_EQ(lifts.size(), positions.size());
+	for (std::size_t i = 0; i < positions.size(); ++i)
+	{
+		// At the scale of the body, the lift is the rise of the land from the middle to the point
+		EXPECT_NEAR(lifts[i] * k_Scale, k_Slope * positions[i].x * k_Scale, 1e-3f) << i;
+	}
+	// The low side goes down and the high side goes up; the points on the line of the middle stay
+	EXPECT_LT(lifts[0], 0.0f);
+	EXPECT_GT(lifts[1], 0.0f);
+	EXPECT_EQ(lifts[2], 0.0f);
+	EXPECT_EQ(lifts[3], 0.0f);
+}
+
 TEST(PhysicsShapes, AModelOnTheLandLiftsItsVerticesInModelUnits)
 {
 	const std::vector<glm::vec3> positions {{0.3f, 0.2f, -1.1f}, {1.7f, 0.9f, 0.4f}, {-2.9f, 0.1f, 2.3f}};

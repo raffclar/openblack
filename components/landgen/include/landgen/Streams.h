@@ -63,6 +63,10 @@ struct Settings
 /// tenths and the most. The result is from 0 to 1. A value below the least gives 0, and a value above the most gives 1.
 [[nodiscard]] float PlaceInSpread(std::span<const float, 7> spread, float value);
 
+/// The height of a corner in metres as the game draws it: the height units of the altitude, rounded to a whole unit.
+/// The streams of the story are measured on these heights.
+[[nodiscard]] float DrawnMetres(float altitude, const HeightCurve& curve);
+
 /// The heights of the sources of the streams of the story in metres, at the steps of a spread
 [[nodiscard]] std::span<const float, 7> SourceSpread();
 

@@ -195,6 +195,23 @@ TEST(LandgenStreams, ThePlaceInASpreadIsTheStepOfTheValue)
 	EXPECT_FLOAT_EQ(streams::PlaceInSpread(streams::SourceSeaSpread(), 170.1f), 0.5f);
 }
 
+TEST(LandgenStreams, TheDrawnMetresAreTheWholeUnitsThatTheGameDraws)
+{
+	// The lands of the story: one height unit for each altitude unit, 0.67 m for each unit
+	const HeightCurve story;
+	EXPECT_FLOAT_EQ(streams::DrawnMetres(30.4f, story), 30.0f * 0.67f);
+	EXPECT_FLOAT_EQ(streams::DrawnMetres(30.6f, story), 31.0f * 0.67f);
+	EXPECT_FLOAT_EQ(streams::DrawnMetres(-2.0f, story), 0.0f);
+	// Above the knee of a stretched curve, the units of the curve are rounded
+	const HeightCurve tall {.knee = 60.0f, .stretch = 4.0f};
+	EXPECT_FLOAT_EQ(streams::DrawnMetres(120.3f, tall), 301.0f * 0.67f);
+	for (const float altitude : {50.2f, 120.3f, 180.71f})
+	{
+		EXPECT_FLOAT_EQ(streams::DrawnMetres(altitude, tall), static_cast<float>(tall.WholeUnitsOf(altitude)) * 0.67f)
+		    << altitude;
+	}
+}
+
 TEST(LandgenStreams, TheSeedPicksTheStreamsForTheArea)
 {
 	const auto water = SeaOnOneSide();

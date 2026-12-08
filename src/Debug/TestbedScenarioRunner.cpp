@@ -13,6 +13,7 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -30,6 +31,7 @@
 
 #include "3D/FlatLand.h"
 #include "3D/L3DMesh.h"
+#include "3D/L3DSubMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "3D/SkyDome.h"
@@ -46,6 +48,7 @@
 #include "Creature/CreatureFight.h"
 #include "Creature/CreatureLayers.h"
 #include "Creature/CreatureLearning.h"
+#include "Creature/CreatureLostThing.h"
 #include "Creature/CreatureMindTables.h"
 #include "Creature/CreatureObjectActions.h"
 #include "Creature/CreatureRig.h"
@@ -79,9 +82,11 @@
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/LivingReaction.h"
+#include "ECS/Components/MagicShield.h"
 #include "ECS/Components/MapCellResident.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/MiracleImpression.h"
+#include "ECS/Components/Physics.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Reward.h"
 #include "ECS/Components/Scaffold.h"
@@ -97,14 +102,18 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/Weather.h"
+#include "ECS/Components/Workshop.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/ComputerPlayerStart.h"
+#include "ECS/Creches.h"
 #include "ECS/Dances.h"
 #include "ECS/Map.h"
 #include "ECS/ObserverInterfaceRules.h"
+#include "ECS/PhysicsEntry.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/AdvisorSystemInterface.h"
+#include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/AnimatedStaticSystemInterface.h"
 #include "ECS/Systems/BoatLaunchSystemInterface.h"
 #include "ECS/Systems/CameraZoneSystemInterface.h"
@@ -123,6 +132,7 @@
 #include "ECS/Systems/CreaturePhysiologySystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
+#include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/FightTranscriptSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
@@ -173,6 +183,8 @@
 #include "LHScriptX/Script.h"
 #include "Locator.h"
 #include "Magic/TownBelief.h"
+#include "Physics/Body.h"
+#include "Physics/BodyShapes.h"
 #include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptInterfaceLevels.h"
@@ -228,6 +240,74 @@ glm::vec2 FieldsOfView(const Camera& camera)
 	constexpr uint64_t k_Step = 8'000;
 	constexpr uint64_t k_Steps = 4;
 	return k_First + (k_Step * (static_cast<uint64_t>(seconds) % k_Steps));
+}
+
+/// The spreads of the lowest points of the first physical dome's body: of their heights over the land, and of the land
+/// under them
+struct DomeBase
+{
+	float overLand {0.0f};
+	float land {0.0f};
+};
+/// The body has one point for each vertex of its model's body parts, in the same order
+[[nodiscard]] std::optional<DomeBase> DomeBaseSpreads(ecs::Registry& registry)
+{
+	if (!Locator::dynamicsSystem::has_value() || !Locator::resources::has_value() || !Locator::terrainSystem::has_value())
+	{
+		return std::nullopt;
+	}
+	auto& dynamics = Locator::dynamicsSystem::value();
+	const auto& land = Locator::terrainSystem::value();
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	std::optional<DomeBase> spread;
+	registry.Each<const ecs::components::ShieldDome, const ecs::components::MagicShield>(
+	    [&](entt::entity entity, const ecs::components::ShieldDome& dome, const ecs::components::MagicShield& shield) {
+		    if (spread.has_value() || shield.kind != ecs::components::MagicShield::Kind::Physical ||
+		        !meshes.Contains(dome.mesh))
+		    {
+			    return;
+		    }
+		    const auto* entry = dynamics.Find(entity);
+		    if (entry == nullptr || entry->body == nullptr)
+		    {
+			    return;
+		    }
+		    const auto mesh = meshes.Handle(dome.mesh);
+		    std::vector<physics::shapes::ModelPart> parts;
+		    for (const auto& subMesh : mesh->GetSubMeshes())
+		    {
+			    parts.push_back({.positions = subMesh->GetBodyGeometry().positions,
+			                     .isPhysics = subMesh->IsPhysics(),
+			                     .nearestDetail = (subMesh->GetFlags().lodMask & 1u) != 0});
+		    }
+		    std::vector<glm::vec3> vertices;
+		    for (const auto index : physics::shapes::BodyParts(parts))
+		    {
+			    vertices.insert(vertices.end(), parts[index].positions.begin(), parts[index].positions.end());
+		    }
+		    const auto& body = *entry->body;
+		    const auto& points = body.Points();
+		    if (vertices.empty() || vertices.size() != points.size())
+		    {
+			    return;
+		    }
+		    const float lowest = std::ranges::min(vertices, {}, &glm::vec3::y).y;
+		    glm::vec2 overLand {std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()};
+		    glm::vec2 under = overLand;
+		    for (size_t i = 0; i < vertices.size(); ++i)
+		    {
+			    if (vertices[i].y != lowest)
+			    {
+				    continue;
+			    }
+			    const auto world = body.Centre() + (body.Axes() * points[i].local);
+			    const float height = land.GetHeightAt(glm::xz(world));
+			    overLand = {std::min(overLand.x, world.y - height), std::max(overLand.y, world.y - height)};
+			    under = {std::min(under.x, height), std::max(under.y, height)};
+		    }
+		    spread = DomeBase {.overLand = overLand.y - overLand.x, .land = under.y - under.x};
+	    });
+	return spread;
 }
 
 } // namespace
@@ -971,6 +1051,19 @@ bool Runner::IsFree(size_t creature) const
 	return animation == nullptr || !creature_layers::IsPlaying(animation->body);
 }
 
+bool Runner::IsMindStill(size_t creature) const
+{
+	const auto entity = CreatureAt(creature);
+	if (!entity.has_value())
+	{
+		return false;
+	}
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* fighting = registry.TryGet<const ecs::components::CreatureFighting>(*entity);
+	const bool stillForFight = fighting != nullptr && fighting->part == ecs::components::CreatureFighting::Part::StandsStill;
+	return registry.AllOf<ecs::components::CreatureDemobilised>(*entity) || stillForFight;
+}
+
 void Runner::Give(const Command& command)
 {
 	if (command.kind == Kind::HoldSeed || command.kind == Kind::DrawGesture || command.kind == Kind::SummonSeed ||
@@ -1226,6 +1319,7 @@ void Runner::Update(float seconds)
 	UpdateMiracles(seconds);
 	UpdateVillagerWalks();
 	UpdateTurnsAsked();
+	UpdateStillMinds();
 	UpdateDeviceRestore();
 	UpdateThrows();
 	UpdateComputerActions();
@@ -1250,6 +1344,11 @@ void Runner::Update(float seconds)
 		{
 			return !Locator::cinematicDirectorSystem::has_value() ||
 			       !Locator::cinematicDirectorSystem::value().IsWideScreenOn();
+		}
+		// A command that waits for a mind that stands still does not wait for its own creature
+		if (command.waitUntilMindStill.has_value())
+		{
+			return IsMindStill(*command.waitUntilMindStill);
 		}
 		return IsFree(command.creature);
 	});
@@ -1408,6 +1507,41 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 			return std::nullopt;
 		}
 		return static_cast<double>(Locator::fireSystem::value().GetTemperature(*object));
+	}
+	case checks::Quantity::AnimalTopState:
+	{
+		const auto object = ObjectAt(check.index);
+		if (!object.has_value() || !Locator::animalSystem::has_value())
+		{
+			return std::nullopt;
+		}
+		const auto top = Locator::animalSystem::value().TopGameStateOf(*object);
+		return top.has_value() ? std::optional(static_cast<double>(*top)) : std::nullopt;
+	}
+	case checks::Quantity::ObjectInPhysics:
+	{
+		const auto object = ObjectAt(check.index);
+		if (!object.has_value())
+		{
+			return std::nullopt;
+		}
+		return registry.AllOf<ecs::components::InPhysics>(*object) ? 1.0 : 0.0;
+	}
+	case checks::Quantity::ScaffoldYardPlace:
+	{
+		const auto object = ObjectAt(check.index);
+		const auto* scaffold = object.has_value() ? registry.TryGet<const ecs::components::Scaffold>(*object) : nullptr;
+		if (scaffold == nullptr)
+		{
+			return std::nullopt;
+		}
+		const auto* workshop =
+		    registry.Valid(scaffold->workshop) ? registry.TryGet<const ecs::components::Workshop>(scaffold->workshop) : nullptr;
+		if (workshop == nullptr)
+		{
+			return 0.0;
+		}
+		return static_cast<double>(workshop->places.at(scaffold->place % workshop->places.size()));
 	}
 	case checks::Quantity::ObjectLife:
 	{
@@ -1779,6 +1913,16 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 		const auto* resident = object.has_value() ? registry.TryGet<const ecs::components::MapCellResident>(*object) : nullptr;
 		return resident != nullptr ? std::optional(static_cast<double>(resident->cells.size())) : std::nullopt;
 	}
+	case checks::Quantity::DomeBaseSpread:
+	case checks::Quantity::DomeBaseLandSpread:
+	{
+		const auto spreads = DomeBaseSpreads(registry);
+		if (!spreads.has_value())
+		{
+			return std::nullopt;
+		}
+		return static_cast<double>(check.quantity == checks::Quantity::DomeBaseSpread ? spreads->overLand : spreads->land);
+	}
 	case checks::Quantity::TownBeliefInPlayer:
 	{
 		const auto& towns = registry.Context().towns;
@@ -1792,17 +1936,50 @@ std::optional<double> Runner::ReadCheck(const checks::Check& check) const
 		           ? static_cast<double>(impression->belief.belief.at(static_cast<size_t>(PlayerNames::PLAYER_ONE)))
 		           : 0.0;
 	}
-	case checks::Quantity::CreatureMindStill:
+	case checks::Quantity::TownCrecheHold:
+	case checks::Quantity::TownGraveyardHold:
 	{
-		const auto creature = CreatureAt(creatureIndex());
-		if (!creature.has_value())
+		const auto& towns = registry.Context().towns;
+		const auto town = towns.find(static_cast<uint32_t>(check.index));
+		if (town == towns.end() || !registry.Valid(town->second))
 		{
 			return std::nullopt;
 		}
-		const auto* fighting = registry.TryGet<const ecs::components::CreatureFighting>(*creature);
-		const bool stillForFight =
-		    fighting != nullptr && fighting->part == ecs::components::CreatureFighting::Part::StandsStill;
-		return registry.AllOf<ecs::components::CreatureDemobilised>(*creature) || stillForFight ? 1.0 : 0.0;
+		const auto& data = registry.Get<const ecs::components::Town>(town->second);
+		const bool crecheCheck = check.quantity == checks::Quantity::TownCrecheHold;
+		const auto building = crecheCheck ? data.creche : data.graveyard;
+		if (crecheCheck ? data.crecheGone : data.graveyardGone)
+		{
+			return 2.0;
+		}
+		return building != entt::null && registry.Valid(building) ? 1.0 : 0.0;
+	}
+	case checks::Quantity::TownCrecheWorks:
+	{
+		const auto& towns = registry.Context().towns;
+		const auto town = towns.find(static_cast<uint32_t>(check.index));
+		if (town == towns.end() || !registry.Valid(town->second))
+		{
+			return std::nullopt;
+		}
+		return creches::HasWorkingCreche(town->second) ? 1.0 : 0.0;
+	}
+	case checks::Quantity::CreatureMindStill:
+	{
+		if (!CreatureAt(creatureIndex()).has_value())
+		{
+			return std::nullopt;
+		}
+		return IsMindStill(creatureIndex()) ? 1.0 : 0.0;
+	}
+	case checks::Quantity::CreatureStoodStillOutsidePartnerPlan:
+	{
+		if (!CreatureAt(creatureIndex()).has_value() && !_stillMinds.contains(creatureIndex()))
+		{
+			return std::nullopt;
+		}
+		const auto seen = _stillMinds.find(creatureIndex());
+		return seen != _stillMinds.end() && seen->second.stoodStill && !seen->second.planUsedPartner ? 1.0 : 0.0;
 	}
 	}
 	return std::nullopt;
@@ -1893,6 +2070,36 @@ void Runner::UpdateTurnsAsked()
 	std::erase_if(_turnsAsked, [&](const std::pair<entt::entity, glm::vec2>& asked) {
 		return !registry.Valid(asked.first) || locomotion.TurnToFace(asked.first, asked.second);
 	});
+}
+
+void Runner::UpdateStillMinds()
+{
+	if (!Locator::entitiesRegistry::has_value())
+	{
+		return;
+	}
+	const auto& registry = Locator::entitiesRegistry::value();
+	for (size_t index = 0; index < _scenario->creatures.size(); ++index)
+	{
+		const auto entity = CreatureAt(index);
+		const auto* fighting = entity.has_value() ? registry.TryGet<const ecs::components::CreatureFighting>(*entity) : nullptr;
+		const auto* mind = entity.has_value() ? registry.TryGet<const CreatureMindState>(*entity) : nullptr;
+		if (fighting == nullptr || mind == nullptr || fighting->part != ecs::components::CreatureFighting::Part::StandsStill)
+		{
+			continue;
+		}
+		// The things that the creature uses, as the mind finds them when a thing goes
+		auto things = creature_lost_thing::StepThings(mind->idle.agenda, mind->idle.step);
+		if (mind->planActive && mind->planner.current.has_value() && mind->idle.step < mind->idle.agenda.size())
+		{
+			const auto planThings = creature_lost_thing::PlanThings(*mind->planner.current);
+			things.insert(things.end(), planThings.begin(), planThings.end());
+		}
+		auto& seen = _stillMinds[index];
+		seen.stoodStill = true;
+		const auto partner = static_cast<uint32_t>(entt::to_integral(fighting->opponent));
+		seen.planUsedPartner = seen.planUsedPartner || std::ranges::find(things, partner) != things.end();
+	}
 }
 
 void Runner::UpdateDeviceRestore()

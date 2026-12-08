@@ -109,6 +109,25 @@ TEST(ThingMapPlace, AWalkerIsWhereItsWalkHoldsItUnlessItWasMovedSince)
 	EXPECT_EQ(ecs::thing_map_place::Of(registry, villager).x, map_coords::ToFixed(metres.x + 1.0f));
 }
 
+TEST(ThingMapPlace, AWalkerMeasuresItsAltitudeFromTheLandUnderItsBody)
+{
+	// The walk took the villager three cells on in this turn. The body stays at the place of the last turn end.
+	constexpr int32_t k_ThreeCells = 3 * 0x10000;
+	ecs::Registry registry;
+	const auto villager = registry.Create();
+	const glm::vec3 metres {2520.0f, 7.0f, 2490.0f};
+	Stand(registry, villager, metres);
+	auto& walk = registry.Assign<WallHug>(villager);
+	walk.position = {map_coords::ToFixed(metres.x) + k_ThreeCells, map_coords::ToFixed(metres.z)};
+	walk.placedAt = {metres.x, metres.z};
+	EXPECT_EQ(ecs::thing_map_place::Of(registry, villager).x, walk.position.x);
+	EXPECT_EQ(ecs::thing_map_place::AltitudeLandOf(registry, villager),
+	          (MapCoords {.x = map_coords::ToFixed(metres.x), .z = map_coords::ToFixed(metres.z)}));
+	// Something else moved it: it is where its metres are, and so is the land of its altitude
+	registry.Get<Transform>(villager).position.x += 1.0f;
+	EXPECT_EQ(ecs::thing_map_place::AltitudeLandOf(registry, villager), ecs::thing_map_place::Of(registry, villager));
+}
+
 TEST(ThingMapPlace, TheDistanceBetweenTwoWalkersIsBetweenTheirWalkPlacesNotTheirMetres)
 {
 	// The game measures the distance from one villager to another thing between their map positions. The walk of the

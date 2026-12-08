@@ -64,6 +64,7 @@
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureObjectAction.h"
+#include "ECS/Components/CreaturePartner.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
@@ -744,6 +745,7 @@ void CreatureMindSystem::ForgetGoneThings(entt::entity creature, components::Cre
 	const auto notThere = [&registry, &gone](uint32_t thing) {
 		return gone(thing) || registry.AllOf<VillagerDeath>(static_cast<entt::entity>(thing));
 	};
+	bool stopped = false;
 	if (creature_lost_thing::Lost(inUse, gone, notThere))
 	{
 		if (held != nullptr && gone(entt::to_integral(held->object)))
@@ -773,7 +775,12 @@ void CreatureMindSystem::ForgetGoneThings(entt::entity creature, components::Cre
 		idle.step = idle.agenda.size();
 		idle.stepStarted = false;
 		idle.gaveUp = true;
+		// The stop also reaches a partner of a joint action that the game removed, through the partner in the mind. A
+		// stop with a partner frees a mind that stands still.
+		stopped = true;
 	}
+	// The mind forgets a partner of a joint action that the game removed
+	ForgetRemovedPartner(creature, stopped);
 	// The mind forgets an opponent that the game removed, also when the creature did not stop for it
 	if (Locator::creatureFightSystem::has_value())
 	{

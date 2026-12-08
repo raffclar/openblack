@@ -138,12 +138,12 @@ void SnowSystem::StepObjects(Registry& registry, const ObjectDrawListSystemInter
 	registry.Each<const BuildingPiece>([this, &registry](entt::entity piece, const BuildingPiece& part) {
 		if (!registry.AllOf<SnowLevel>(piece))
 		{
-			_newPieces.emplace_back(piece, part.parent);
+			_newPieces.emplace_back(piece, part.parent, part.snow);
 		}
 	});
-	for (const auto& [piece, building] : _newPieces)
+	for (const auto& [piece, building, from] : _newPieces)
 	{
-		snow_levels::TakePieceSnow(registry, piece, building);
+		snow_levels::TakePieceSnow(registry, piece, building, from);
 	}
 	snow_levels::NoteTreesOutOfLand(registry);
 
@@ -159,6 +159,7 @@ void SnowSystem::StepObjects(Registry& registry, const ObjectDrawListSystemInter
 	const auto* buildings = Locator::buildingDamageSystem::has_value() ? &Locator::buildingDamageSystem::value() : nullptr;
 	_drawn.clear();
 	_broken.clear();
+	_restingPieces.clear();
 	for (const auto entity : drawList.GetList())
 	{
 		if (!drawList.Drawn(registry, entity))
@@ -175,6 +176,15 @@ void SnowSystem::StepObjects(Registry& registry, const ObjectDrawListSystemInter
 			}
 			continue;
 		}
+		// A piece keeps its snow while it flies. At rest, its snow changes by the rule of a broken model.
+		if (const auto* part = registry.TryGet<const BuildingPiece>(entity); part != nullptr)
+		{
+			if (!part->mesh.snowFrozen)
+			{
+				_restingPieces.push_back(entity);
+			}
+			continue;
+		}
 		// The site of a building draws it only as far up as it stands, and keeps its snow as it is
 		if (buildings != nullptr && !buildings->DrawsWhole(entity))
 		{
@@ -184,6 +194,7 @@ void SnowSystem::StepObjects(Registry& registry, const ObjectDrawListSystemInter
 	}
 	snow_levels::Step(registry, _drawn, depthAt, step);
 	snow_levels::StepBroken(registry, _broken, depthAt, step);
+	snow_levels::StepRestingPieces(registry, _restingPieces, depthAt, step);
 }
 
 bool SnowSystem::BrokenModelOnScreen(const Registry& registry, const object_draw_list::View& view, entt::entity building)

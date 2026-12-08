@@ -377,8 +377,7 @@ bool villager_physics::TakesFlyingObjectReaction(entt::entity villager)
 	{
 		return true;
 	}
-	const auto top = TopState(*action);
-	return top != VillagerStates::Flying && top != VillagerStates::Landed;
+	return living::HeedsFlyingThings(static_cast<uint8_t>(TopState(*action)));
 }
 
 namespace

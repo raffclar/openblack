@@ -380,6 +380,10 @@ std::string_view StepKindName(creature_mind::Step::Kind kind)
 		return "watch_player";
 	case Kind::StopTeleportControl:
 		return "stop_teleport_control";
+	case Kind::CountActionDone:
+		return "count_action_done";
+	case Kind::UseItself:
+		return "use_itself";
 	case Kind::Empty:
 		return "empty";
 	}

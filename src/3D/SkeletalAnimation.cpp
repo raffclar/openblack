@@ -68,32 +68,6 @@ glm::vec3 EulerYXZ(const Matrix& m)
 	return x87::GameAnglesYxz(glm::vec3(m[0][0], m[0][1], m[0][2]), glm::vec3(m[2][0], m[2][1], m[2][2]));
 }
 
-Matrix Multiply(const Matrix& a, const Matrix& b)
-{
-	Matrix result {};
-	for (size_t r = 0; r < 3; ++r)
-	{
-		for (size_t c = 0; c < 3; ++c)
-		{
-			result.at(r).at(c) = (a.at(r)[0] * b.at(0).at(c)) + (a.at(r)[1] * b.at(1).at(c)) + (a.at(r)[2] * b.at(2).at(c));
-		}
-	}
-	return result;
-}
-
-Matrix Transpose(const Matrix& m)
-{
-	Matrix result {};
-	for (size_t r = 0; r < 3; ++r)
-	{
-		for (size_t c = 0; c < 3; ++c)
-		{
-			result.at(r).at(c) = m.at(c).at(r);
-		}
-	}
-	return result;
-}
-
 Matrix Inverse(const Matrix& m)
 {
 	glm::mat3 matrix;
@@ -114,35 +88,6 @@ Matrix Inverse(const Matrix& m)
 		}
 	}
 	return result;
-}
-
-Matrix Lerp(const Matrix& a, const Matrix& b, float t)
-{
-	Matrix result {};
-	for (size_t r = 0; r < 3; ++r)
-	{
-		for (size_t c = 0; c < 3; ++c)
-		{
-			result.at(r).at(c) = ((b.at(r).at(c) - a.at(r).at(c)) * t) + a.at(r).at(c);
-		}
-	}
-	return result;
-}
-
-Matrix NormaliseRows(Matrix m)
-{
-	for (auto& row : m)
-	{
-		const auto length = std::sqrt((row[0] * row[0]) + (row[1] * row[1]) + (row[2] * row[2]));
-		if (length > 0.0f)
-		{
-			for (auto& value : row)
-			{
-				value /= length;
-			}
-		}
-	}
-	return m;
 }
 
 FrameSpan FindFrames(const Animation& animation, uint32_t timeMs)
@@ -195,8 +140,8 @@ public:
 	}
 
 private:
-	// A creature's skeleton can have more than 128 bones, and each pose sample makes four tables
-	static constexpr size_t k_InlineBones = 256;
+	// A creature's skeleton can have many bones, and each pose sample makes four tables
+	static constexpr size_t k_InlineBones = 512;
 	void Build(std::span<const uint32_t> joints, size_t count)
 	{
 		uint32_t* table = nullptr;
@@ -254,7 +199,7 @@ uint32_t Destination(std::span<const uint32_t> mirror, uint32_t joint)
 }
 
 /// A keyframe rotation between the turns of two frames, blended on the matrices' elements and made unit again
-Matrix BlendTurns(const Matrix& from, const Matrix& to, float t)
+OPENBLACK_SKELETAL_INLINE Matrix BlendTurns(const Matrix& from, const Matrix& to, float t)
 {
 	return NormaliseRows(Lerp(from, to, t));
 }
@@ -284,7 +229,7 @@ public:
 	}
 
 	/// The turn of a turned bone between the two frames
-	[[nodiscard]] Matrix Blend(size_t slot, float t) const
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix Blend(size_t slot, float t) const
 	{
 		if (slot < _fromTurns.size() && slot < _toTurns.size())
 		{
@@ -295,7 +240,7 @@ public:
 	}
 
 	/// The turn of a turned bone in the first of the two frames
-	[[nodiscard]] Matrix First(size_t slot) const
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix First(size_t slot) const
 	{
 		if (slot < _fromTurns.size())
 		{
@@ -426,7 +371,7 @@ glm::vec3 Times(const glm::vec3& v, const Matrix& m)
 	glm::vec3 result {0.0f};
 	for (size_t c = 0; c < 3; ++c)
 	{
-		result[static_cast<glm::length_t>(c)] = (v.x * m.at(0).at(c)) + (v.y * m.at(1).at(c)) + (v.z * m.at(2).at(c));
+		result[static_cast<glm::length_t>(c)] = (v.x * m[0][c]) + (v.y * m[1][c]) + (v.z * m[2][c]);
 	}
 	return result;
 }
@@ -440,7 +385,7 @@ Matrix Reflected(Matrix m)
 		{
 			if ((r == 0) != (c == 0))
 			{
-				m.at(r).at(c) = -m.at(r).at(c);
+				m[r][c] = -m[r][c];
 			}
 		}
 	}
@@ -549,7 +494,7 @@ public:
 	}
 
 	/// The pose of a bone. The bone must be in the skeleton.
-	[[nodiscard]] Pose Sample(uint32_t joint) const
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE Pose Sample(uint32_t joint) const
 	{
 		Pose pose {.rotation = k_Identity, .translation = glm::vec3(0.0f)};
 		const auto parent = _skeleton.parents[joint];
@@ -600,14 +545,14 @@ private:
 };
 
 /// The matrix of a bone relative to its parent, from its pose
-glm::mat4 LocalMatrix(const Pose& pose)
+OPENBLACK_SKELETAL_INLINE glm::mat4 LocalMatrix(const Pose& pose)
 {
 	glm::mat4 local(1.0f);
 	for (size_t r = 0; r < 3; ++r)
 	{
 		for (size_t c = 0; c < 3; ++c)
 		{
-			local[static_cast<glm::length_t>(r)][static_cast<glm::length_t>(c)] = pose.rotation.at(r).at(c);
+			local[static_cast<glm::length_t>(r)][static_cast<glm::length_t>(c)] = pose.rotation[r][c];
 		}
 	}
 	local[3] = glm::vec4(pose.translation, 1.0f);
@@ -832,7 +777,7 @@ void PosesFromBoneMatrices(std::span<const glm::mat4> matrices, std::span<const 
 		{
 			for (size_t c = 0; c < 3; ++c)
 			{
-				poses[i].rotation.at(r).at(c) = local[static_cast<glm::length_t>(r)][static_cast<glm::length_t>(c)];
+				poses[i].rotation[r][c] = local[static_cast<glm::length_t>(r)][static_cast<glm::length_t>(c)];
 			}
 		}
 		poses[i].translation = glm::vec3(local[3]);
@@ -855,7 +800,7 @@ std::vector<Pose> WeightedSum(std::span<const std::vector<Pose>> poses, std::spa
 			{
 				for (size_t c = 0; c < 3; ++c)
 				{
-					sum[joint].rotation.at(r).at(c) += weight * poses[i][joint].rotation.at(r).at(c);
+					sum[joint].rotation[r][c] += weight * poses[i][joint].rotation[r][c];
 				}
 			}
 			sum[joint].translation += weight * poses[i][joint].translation;
@@ -1014,7 +959,7 @@ void ComposeBoneMatrices(std::span<const Pose> poses, std::span<const uint32_t> 
 	{
 		const auto local = LocalMatrix(poses[i]);
 		const auto parent = ComposedParent(parents, i);
-		matrices[i] = parent.has_value() ? matrices[*parent] * local : local;
+		matrices[i] = parent.has_value() ? MultiplyColumns(matrices[*parent], local) : local;
 	}
 }
 

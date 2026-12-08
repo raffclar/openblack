@@ -32,7 +32,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x92E85DFC75E002D5ull;
+constexpr uint64_t k_SmallLandHash = 0x2B43AB0D30F26807ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -2560,7 +2560,7 @@ TEST(LandgenGenerator, TheLakesOfTheHighGroundHaveTheirLevelsInHeightUnits)
 {
 	// With a low knee, the lakes on the hills are above it, where one altitude is many height units
 	size_t aboveKnee = 0;
-	for (const uint64_t seed : {82u, 83u, 85u, 90u})
+	for (const uint64_t seed : {77u, 97u, 99u, 105u})
 	{
 		auto settings = SmallSettings(seed);
 		settings.heightKnee = 8.0f;

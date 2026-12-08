@@ -13,6 +13,7 @@
 #include <bit>
 #include <chrono>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -2144,6 +2145,104 @@ TEST_F(Reactions, ACreaturesReactionFollowsIt)
 
 namespace
 {
+/// Two map positions far from the corner of the map, 131072 map units (20 metres) apart along x. Metres cannot keep the
+/// first: it becomes one map unit less in metres and back.
+constexpr map_coords::MapCoords k_FarVillager {.x = 0x01000005, .z = 0x00800000};
+constexpr map_coords::MapCoords k_FarReaction {.x = 0x00FE0005, .z = 0x00800000};
+
+glm::vec3 MetresOf(const map_coords::MapCoords& place)
+{
+	return {map_coords::ToMetres(place.x), 0.0f, map_coords::ToMetres(place.z)};
+}
+} // namespace
+
+// The spread distance is half the sum of the distances along each axis. The game measures it from the whole map units of
+// the two map positions. A distance through metres is one map unit wrong here, and the reaction does not reach.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(ReactionRules, TheSpreadDistanceTakesTheWholeMapUnitsOfBothPlaces)
+{
+	ASSERT_NE(map_coords::ToFixed(map_coords::ToMetres(k_FarVillager.x)), k_FarVillager.x);
+	const float distance = magic::villager_reaction::SpreadDistance(k_FarVillager, k_FarReaction);
+	EXPECT_EQ(distance, 10.0f);
+	EXPECT_TRUE(magic::villager_reaction::PassesReachGate(true, 10.0f, distance));
+	const float throughMetres =
+	    magic::villager_reaction::SpreadDistance(map_coords::ToMetres(k_FarVillager), map_coords::ToMetres(k_FarReaction));
+	EXPECT_GT(throughMetres, 10.0f);
+	EXPECT_FALSE(magic::villager_reaction::PassesReachGate(true, 10.0f, throughMetres));
+}
+
+// A villager far from the corner of the map is at the edge of the reach of a miracle, by whole map units. It takes up the
+// miracle, as in the game.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(Reactions, AVillagerFarFromTheCornerAtTheEdgeOfTheReachTakesUpTheMiracle)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto villager = _villagers[2];
+	registry.Get<Transform>(villager).position = MetresOf(k_FarVillager);
+	ecs::thing_map_place::Keep(registry, villager, k_FarVillager);
+	Locator::entitiesMap::value().Sync();
+	// The table lets the miracle reach 10 metres, and its spread goes over the cells to 60 metres
+	_info->reaction.at(static_cast<size_t>(Reaction::LookAtNiceSpell)).maxReactionDistance = 10.0f;
+	Locator::infoConstants::emplace(*_info);
+	auto miracle = Miracle();
+	miracle.position = MetresOf(k_FarReaction);
+	miracle.reach = 60.0f;
+	ASSERT_EQ(map_coords::FromMetres({miracle.position.x, miracle.position.z}), k_FarReaction);
+	_reactions.Create(miracle);
+	EXPECT_EQ(StateOf(villager), VillagerStates::LookingAtObjectReaction);
+}
+
+// A reaction that follows its thing keeps the map position of the thing, which metres cannot keep far from the corner.
+// A save keeps this map position. A save from before the map positions still loads, and the reaction then measures from
+// its metres.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(Reactions, AReactionThatFollowsItsThingKeepsItsMapPositionAlsoInASave)
+{
+	namespace reflection = openblack::ecs::reflection;
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Get<Transform>(_creature).position = MetresOf(k_FarVillager);
+	ecs::thing_map_place::Keep(registry, _creature, k_FarVillager);
+	const auto id = _reactions.Create({.initiator = _creature,
+	                                   .type = Reaction::FleeFromObject,
+	                                   .player = PlayerNames::NEUTRAL,
+	                                   .position = k_Here,
+	                                   .playerless = true});
+	PlayTurn();
+	const auto reaction = _reactions.Find(id);
+	ASSERT_TRUE(reaction.has_value());
+	EXPECT_EQ(reaction->mapPlace, std::optional(k_FarVillager));
+
+	entt::meta_ctx context;
+	reflection::RegisterComponents(context);
+	reflection::BinaryWriter out(context);
+	_reactions.SaveState(out);
+	const reflection::EntityRemap identity;
+	{
+		ecs::systems::ReactionSystem loaded;
+		reflection::BinaryReader in(context, out.Bytes(), identity);
+		ASSERT_TRUE(loaded.LoadState(in));
+		EXPECT_EQ(in.Remaining(), 0u);
+		ASSERT_TRUE(loaded.Find(id).has_value());
+		EXPECT_EQ(loaded.Find(id)->mapPlace, std::optional(k_FarVillager));
+	}
+	// The older save ends before the map positions
+	reflection::BinaryWriter tail(context);
+	std::vector<std::optional<map_coords::MapCoords>> places;
+	std::ranges::transform(_reactions.GetReactions(), std::back_inserter(places),
+	                       &ecs::systems::ReactionSystemInterface::Active::mapPlace);
+	reflection::Save(tail, places);
+	ASSERT_LT(tail.Bytes().size(), out.Bytes().size());
+	const std::vector<uint8_t> older(out.Bytes().begin(), out.Bytes().end() - static_cast<std::ptrdiff_t>(tail.Bytes().size()));
+	ecs::systems::ReactionSystem loaded;
+	reflection::BinaryReader in(context, older, identity);
+	ASSERT_TRUE(loaded.LoadState(in));
+	EXPECT_EQ(in.Remaining(), 0u);
+	ASSERT_TRUE(loaded.Find(id).has_value());
+	EXPECT_FALSE(loaded.Find(id)->mapPlace.has_value());
+}
+
+namespace
+{
 /// A job a villager walks to, and the state it takes up again once a reaction is over
 constexpr auto k_Job = VillagerStates::InspectObject;
 constexpr auto k_JobAgain = VillagerStates::NothingToDo;
@@ -2829,6 +2928,35 @@ TEST_F(Reactions, AVillagerNearADiscipleFollowsItToItsWorkOneTime)
 	ecs::villager_disciple::SetType(_villagers[1], VillagerDisciple::Builder);
 	EXPECT_FALSE(registry.AllOf<DiscipleFollower>(_villagers[1]));
 	Locator::reactionSystem::reset();
+}
+
+// A villager keeps its trade town and its trade resource when its work changes, stops or goes back after the hand.
+// Thus a script that makes it a trader again sends it to the same town.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(Reactions, AVillagerKeepsItsTradeWhenItsDiscipleWorkChangesOrStops)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto villager = _villagers[0];
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::Trader);
+	registry.Assign<DiscipleTrade>(villager, DiscipleTrade {.town = _town, .resource = ResourceType::Wood});
+	const auto keptTrade = [this, &registry, villager]() {
+		const auto* trade = registry.TryGet<const DiscipleTrade>(villager);
+		ASSERT_NE(trade, nullptr);
+		EXPECT_EQ(trade->town, _town);
+		EXPECT_EQ(trade->resource, ResourceType::Wood);
+	};
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::Farmer);
+	keptTrade();
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::None);
+	EXPECT_FALSE(registry.AllOf<Disciple>(villager));
+	keptTrade();
+	// The hand picks it up and lets it go near nothing: it goes back to its work and keeps its trade
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::Trader);
+	ecs::villager_disciple::PickedUp(villager);
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::Forester);
+	ecs::villager_disciple::NotPutDown(villager);
+	EXPECT_EQ(ecs::villager_disciple::TypeOf(villager), VillagerDisciple::Trader);
+	keptTrade();
 }
 
 // A creature a script has told to take no notice may take up no kind of reaction, until a script tells it to again

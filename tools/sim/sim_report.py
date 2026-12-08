@@ -107,6 +107,13 @@ HAND_DEED_NAMES = {"takes": "takes", "scoops from": "scoops", "throws": "throws"
                    "pours": "pours", "uses what it holds on": "uses", "gives": "gives"}
 
 
+def last_deed_turn(last_compared):
+    """The last turn number of a deed line in the turns up to the checksum of turn last_compared, or None for no limit.
+    The player commands come first in a turn, before the clock of the turn moves on. Thus a deed line tells the number
+    of the turn before. A deed line at turn last_compared is in the next turn, and the checksums do not cover it."""
+    return None if last_compared is None else last_compared - 1
+
+
 def hand_deeds_in_text(lines, until_turn=None):
     """The count of each deed of the hand of each player that the log lines tell of, as {player: {deed: count}}. With
     until_turn, a deed that a line tells to be after that turn is not counted: the server and a client can end on

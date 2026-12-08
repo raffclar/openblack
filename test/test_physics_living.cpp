@@ -175,6 +175,18 @@ TEST(PhysicsLiving, PeopleRunFromWhatComesFastAndPointAtTheRest)
 	EXPECT_EQ(PointingClip(false, 2, 2), AnimId::PTalkingAndPointing);
 }
 
+TEST(PhysicsLiving, OnlyThoseOutOfAFlightHeedFlyingThings)
+{
+	using openblack::physics::living::HeedsFlyingThings;
+	// A villager or an animal in a flight or in its landing does not notice
+	EXPECT_FALSE(HeedsFlyingThings(10));
+	EXPECT_FALSE(HeedsFlyingThings(11));
+	// One that moves, flees or looks at a flying thing does
+	EXPECT_TRUE(HeedsFlyingThings(1));
+	EXPECT_TRUE(HeedsFlyingThings(6));
+	EXPECT_TRUE(HeedsFlyingThings(12));
+}
+
 TEST(PhysicsLiving, FlyingThingsAreMeasuredAcrossTheMap)
 {
 	// A thing high overhead is as near as the ground under it

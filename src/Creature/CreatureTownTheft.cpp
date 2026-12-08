@@ -89,7 +89,6 @@ std::vector<Step> creature_town_theft::StealFromStore(uint32_t from, uint32_t in
 	    {.kind = Step::Kind::Move,
 	     .seconds = k_FaceStoreSeconds,
 	     .movement = {.kind = Movement::Kind::TurnToFaceObject, .object = into},
-	     .effect = Effect::Completed,
 	     .gaze = Gaze {.object = into}},
 	    {.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::ThrowInStore, .object = into}, .main = true},
 	};

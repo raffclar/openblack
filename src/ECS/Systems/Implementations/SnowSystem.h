@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -16,6 +17,7 @@
 
 #include "3D/SnowCover.h"
 #include "3D/WaterRings.h"
+#include "ECS/Components/BuildingDamage.h"
 #include "ECS/Systems/SnowSystemInterface.h"
 #include "Scenery/ObjectDrawList.h"
 
@@ -65,8 +67,11 @@ private:
 	std::vector<entt::entity> _drawn;
 	/// The broken buildings that the land drew on the screen on the last step
 	std::vector<entt::entity> _broken;
-	/// The pieces without snow found this frame, each with the building that it broke off
-	std::vector<std::pair<entt::entity, entt::entity>> _newPieces;
+	/// The pieces at rest that the land drew on the screen on the last step
+	std::vector<entt::entity> _restingPieces;
+	/// The pieces without snow found this frame, each with the building that it broke off and where it takes its snow
+	/// from
+	std::vector<std::tuple<entt::entity, entt::entity, components::PieceSnow>> _newPieces;
 };
 
 } // namespace openblack::ecs::systems
