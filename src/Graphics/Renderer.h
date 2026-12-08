@@ -309,7 +309,8 @@ private:
 	/// A particle's mist, in the translucent pass at a place among what blends
 	void DrawParticleMist(const DrawSceneDesc& desc, const particles::draw::MistDraw& mist, uint32_t depth) const;
 	/// A particle's model, in the translucent pass at a place among what blends
-	void DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw::MeshDraw& draw, uint32_t depth) const;
+	void DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw::MeshDraw& draw, uint32_t depth,
+	                      const view_frustum::Frustum* seenBy = nullptr) const;
 	/// The one-shot globes, the miracles in them and the rings round the extreme ones, in the main and reflected views
 	void DrawGlobes(const DrawSceneDesc& desc) const;
 	/// The miracles' seeds spinning above the village centres' stone hands and the worship sites' icons, with a ring round

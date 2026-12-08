@@ -1204,19 +1204,17 @@ void Renderer::EncodeInOrder(size_t count, const EncodeDraw& draw) const
 
 namespace openblack::graphics::detail
 {
-std::optional<InstanceHolder> HolderOf(const ecs::systems::RenderContext& context, uint32_t instance)
+InstanceHolders::InstanceHolders(const ecs::systems::RenderContext& context)
 {
 	for (const bool fading : {false, true})
 	{
 		for (const auto& [list, placers] : fading ? context.fadingDrawDescs : context.instancedDrawDescs)
 		{
-			if (instance >= placers.offset && instance < placers.offset + placers.count)
-			{
-				return InstanceHolder {.mesh = list.mesh, .placers = &placers, .fading = fading};
-			}
+			_index.Add(placers.offset, placers.count,
+			           InstanceHolder {.mesh = list.mesh, .placers = &placers, .fading = fading});
 		}
 	}
-	return std::nullopt;
+	_index.Finish();
 }
 } // namespace openblack::graphics::detail
 
@@ -1235,12 +1233,13 @@ void Renderer::UploadPosedBones(const DrawSceneDesc& drawDesc) const
 		const DrawnFrame::AnimalLook* pose;
 	};
 	std::unordered_map<entt::id_type, std::vector<Drawn>> byModel;
+	const InstanceHolders holders(renderCtx);
 	for (size_t index = 0; index < renderCtx.entityDraws.size() && index < frame.entityLooks.size(); ++index)
 	{
 		const auto instance = renderCtx.entityDraws[index].instance;
 		const auto& look = frame.entityLooks[index].animal;
 		const auto* pose = look.has_value() ? &*look : nullptr;
-		const auto holder = HolderOf(renderCtx, instance);
+		const auto holder = holders.Of(instance);
 		if (pose != nullptr && holder.has_value() && !holder->fading)
 		{
 			byModel[holder->mesh].push_back({.instance = instance, .pose = pose});

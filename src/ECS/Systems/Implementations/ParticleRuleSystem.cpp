@@ -934,6 +934,7 @@ void GameParticleWorld::Reset()
 	_gestureTrails.clear();
 	_lightSheets.clear();
 	_ownedSheets.clear();
+	_ownedSheetSet.clear();
 	SetHandGlow(0);
 	_arcsWanted = false;
 	_bolts.clear();

@@ -2080,6 +2080,9 @@ openblack_setup_and_add_test(
   test_list_places graphics/test_list_places.cpp
 )
 openblack_setup_and_add_test(
+  test_instance_ranges graphics/test_instance_ranges.cpp
+)
+openblack_setup_and_add_test(
   test_instance_walk graphics/test_instance_walk.cpp
 )
 openblack_setup_and_add_test(

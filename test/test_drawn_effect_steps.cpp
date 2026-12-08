@@ -130,6 +130,14 @@ TEST(DrawnEffectSteps, TheListedThingsComeInTheListsOrderThenTheThingsOffTheBloc
 	EXPECT_EQ(order, (std::vector {k_C, k_A, k_D}));
 }
 
+TEST(DrawnEffectSteps, TheOrderOfTheGivenThingsDoesNotChangeTheDrawOrder)
+{
+	const std::vector list {k_A, k_Other, k_C, k_B};
+	const std::vector things {k_D, k_C, k_A};
+	const auto order = particles::drawn_steps::DrawOrder(list, things, true, [](entt::entity thing) { return thing != k_D; });
+	EXPECT_EQ(order, (std::vector {k_A, k_C, k_D}));
+}
+
 TEST(DrawnEffectSteps, WithoutACameraOrALandEveryThingComesInItsOwnOrder)
 {
 	const std::vector<entt::entity> list;
