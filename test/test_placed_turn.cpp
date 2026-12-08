@@ -21,6 +21,7 @@
 #include "Common/X87Angle.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/MapCells.h"
 #include "ECS/PlacedTurn.h"
 #include "ECS/Registry.h"
 
@@ -393,4 +394,55 @@ TEST(PlacedTurn, AThingThatDoesNotLeanKeepsItsTurnWhenAScriptPutsIt)
 	const auto before = registry.Get<const ecs::components::Transform>(feature).rotation;
 	ecs::placed_turn::StandUprightKeepingLeans(registry, feature);
 	EXPECT_EQ(registry.Get<const ecs::components::Transform>(feature).rotation, before);
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(PlacedTurn, ALeaningThingCoversTheMapCellsOfTheSameThingUpright)
+{
+	ecs::Registry registry;
+	const auto rock = registry.Create();
+	registry.Assign<ecs::components::Transform>(rock, glm::vec3(1000.0f, 0.0f, 1000.0f), glm::mat3(1.0f), glm::vec3(2.0f));
+	registry.Assign<ecs::components::MobileStatic>(rock, MobileStaticInfo::Rock);
+	ecs::placed_turn::SetAngles(registry, rock, glm::vec3(1.2f, 0.8f, -0.9f));
+	EXPECT_EQ(ecs::placed_turn::MapCellTurnOf(registry, rock), x87::GameUprightTurn(0.8f));
+
+	// A long box, offset from the middle of the model: the lean moves the middle and turns the long side
+	const auto& transform = registry.Get<const ecs::components::Transform>(rock);
+	const glm::vec3 boxCentre {3.0f, 4.0f, 0.0f};
+	const glm::vec3 boxHalfSize {12.0f, 3.0f, 2.0f};
+	const auto cellsOf = [&](const glm::mat3& turn) {
+		return ecs::map_cells::CellsCovered(
+		    ecs::map_cells::OutlineOfBox(transform.position, turn, transform.scale.x, boxCentre, boxHalfSize));
+	};
+	const auto upright = cellsOf(x87::GameUprightTurn(0.8f));
+	EXPECT_EQ(cellsOf(ecs::placed_turn::MapCellTurnOf(registry, rock)), upright);
+	EXPECT_NE(cellsOf(transform.rotation), upright);
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(PlacedTurn, AScriptMoveDoesNotChangeTheMapCellTurnOfALeaningThing)
+{
+	// The game puts the thing in the map cells before it makes its turn again. The cells use the angle about y only, so
+	// the cells are the same before and after the new turn.
+	ecs::Registry registry;
+	const auto tree = registry.Create();
+	registry.Assign<ecs::components::Transform>(tree, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::DeadTree>(tree, TreeInfo::Oak);
+	ecs::placed_turn::SetAngles(registry, tree, glm::vec3(-0.5f, 2.5f, 0.3f));
+	const auto before = ecs::placed_turn::MapCellTurnOf(registry, tree);
+	ecs::placed_turn::StandUprightKeepingLeans(registry, tree);
+	EXPECT_EQ(ecs::placed_turn::MapCellTurnOf(registry, tree), before);
+	EXPECT_EQ(before, x87::GameUprightTurn(2.5f));
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(PlacedTurn, AThingThatDoesNotLeanKeepsItsTurnForTheMapCells)
+{
+	ecs::Registry registry;
+	const auto feature = registry.Create();
+	const glm::mat3 turn = x87::GameUprightTurn(1.3f);
+	registry.Assign<ecs::components::Transform>(feature, glm::vec3(0.0f), turn, glm::vec3(1.0f));
+	registry.Assign<ecs::components::Feature>(feature, FeatureInfo::Ark);
+	EXPECT_EQ(ecs::placed_turn::MapCellTurnOf(registry, feature), turn);
+	EXPECT_EQ(ecs::placed_turn::MapCellTurnOf(registry, registry.Create()), glm::mat3(1.0f));
 }

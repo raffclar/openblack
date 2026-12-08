@@ -62,6 +62,7 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/PlacedTurn.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/FixedOutlineSystemInterface.h"
@@ -145,10 +146,12 @@ std::optional<map_cells::Outline> OutlineOf(const Transform& transform, std::opt
 	return map_cells::OutlineOfBox(transform.position, transform.rotation, transform.scale.x, box.Center(), box.Size() * 0.5f);
 }
 
-/// The outline of a thing from its model in the resources
+/// The outline of a thing from its model in the resources. A thing that leans covers the cells of the same thing upright.
 std::optional<map_cells::Outline> ModelOutlineOf(const Registry& registry, entt::entity entity)
 {
-	return OutlineOf(registry.Get<const Transform>(entity), thing_model::OutlineModelOf(registry, entity));
+	auto upright = registry.Get<const Transform>(entity);
+	upright.rotation = placed_turn::MapCellTurnOf(registry, entity);
+	return OutlineOf(upright, thing_model::OutlineModelOf(registry, entity));
 }
 } // namespace
 

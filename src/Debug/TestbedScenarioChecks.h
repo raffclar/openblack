@@ -175,6 +175,8 @@ enum class Quantity : uint8_t
 	/// 1 when the crèche of the town with the number (index) works, as the town's desire for children reads it, else 0.
 	/// The crèche can be another civic building that stands in for it. None when the town is not there.
 	TownCrecheWorks,
+	/// How many map cells the scenario's object at the index is in. None when the object is not in the map's cells.
+	ObjectMapCells,
 };
 
 /// One statement about the world. It is read once at its turn; with byTurn it is read again at each frame from its

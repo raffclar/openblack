@@ -158,6 +158,8 @@ std::string_view Name(Quantity quantity)
 		return "what the town holds as its graveyard";
 	case Quantity::TownCrecheWorks:
 		return "the crèche of the town works";
+	case Quantity::ObjectMapCells:
+		return "the map cells of the object";
 	}
 	return "";
 }
