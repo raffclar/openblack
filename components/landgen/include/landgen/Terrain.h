@@ -645,8 +645,8 @@ struct ShelfSettings
 	/// A piece of land with fewer corners than this, apart from the other land, goes under the sea. The lands of the story
 	/// have one to four islands.
 	int smallestIsland {100};
-	/// The thin land (ThinLand) goes under the sea. Thin land is only shore steps, so its coast is low. On the 8 lands of
-	/// the story, 98% of the coast has land out of the step rings within 50 m.
+	/// The thin land that the story does not have goes under the sea (SinkingThinLand). Thin land is only shore steps, so
+	/// its coast is low. On the 8 lands of the story, 98% of the coast has land out of the step rings within 50 m.
 	bool sinkThinLand {true};
 };
 
@@ -755,6 +755,27 @@ void RaiseBankCoast(const Grid<float>& heights, const Grid<uint8_t>& sea, const 
 /// the water, and the step rings round these corners. The other land is only shore steps. A piece of this other land
 /// that joins no two pieces of wide land is thin land. water has 1 for each corner of the water.
 [[nodiscard]] Grid<uint8_t> ThinLand(const Grid<uint8_t>& water);
+
+/// On the 8 lands of the story, the thin land is spurs and islets of shore steps. The coast of the other land has
+/// k_StoryWideCoast corners. The coast of the thin land has k_StoryThinCoast corners, and k_StoryLowThinCoast of these
+/// cannot rise (RisingCoast).
+constexpr size_t k_StoryWideCoast = 9153;
+constexpr size_t k_StoryThinCoast = 1278;
+constexpr size_t k_StoryLowThinCoast = 204;
+/// On the lands of the story, each piece of thin land has k_LargestThinPiece corners or fewer. Each spur with coast that
+/// cannot rise is k_ThinFarthest corners or nearer to the land out of the step rings.
+constexpr size_t k_LargestThinPiece = 46;
+constexpr float k_ThinFarthest = 9.0f;
+
+/// A mask with 1 for each corner of the thin land (ThinLand) that goes under the sea. A spur that touches the wide land
+/// can stay when it has k_LargestThinPiece corners or fewer and each corner is k_ThinFarthest corners or nearer to the
+/// land out of the step rings. The spurs with coast that cannot rise stay first. In each group, the seed gives the
+/// order of the spurs. A spur stays only while the coast of the thin land and its coast that cannot rise keep the shares
+/// of the story. The islets go under the sea. water has 1 for each corner of the water.
+[[nodiscard]] Grid<uint8_t> SinkingThinLand(const Grid<uint8_t>& water, uint64_t seed);
+
+/// The part of the seed (PartSeed) that gives the order of the spurs of thin land
+constexpr uint64_t k_ThinSpurPart = 0x7468696E;
 
 /// Makes each neck of the land as wide as the narrowest land of the lands of the story. A neck is a piece of the land
 /// that is not wide land (see ThinLand) and that joins two or more pieces of wide land. The lands of the story have no

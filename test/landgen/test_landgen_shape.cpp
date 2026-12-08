@@ -1565,6 +1565,64 @@ TEST(LandgenTerrain, NoBankRisesWithin50MetresOfABeach)
 	}
 }
 
+namespace
+{
+/// The first corner of the square block of land of SpurTestWater
+constexpr int k_SpurBlockFirst = 10;
+
+/// A square block of land in the sea with a short spur, a long spur and an islet. The block is `block` corners wide.
+Grid<uint8_t> SpurTestWater(int block)
+{
+	constexpr int k_Side = 160;
+	const int last = k_SpurBlockFirst + block - 1;
+	Grid<uint8_t> water(k_Side, 1);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			const bool square = x >= k_SpurBlockFirst && x <= last && z >= k_SpurBlockFirst && z <= last;
+			const bool shortSpur = x > last && x <= last + 4 && z >= 15 && z <= 16;
+			const bool longSpur = x > last && x <= last + 12 && z >= 24 && z <= 25;
+			const bool islet = x >= last + 20 && x <= last + 21 && z >= 15 && z <= 16;
+			water.At(x, z) = square || shortSpur || longSpur || islet ? 0 : 1;
+		}
+	}
+	return water;
+}
+} // namespace
+
+TEST(LandgenTerrain, SinkingThinLandKeepsAShortSpurOfAWideLandButSinksALongSpurAndAnIslet)
+{
+	// The coast of the block has 432 corners. The short spur has 8 corners of coast, and 4 of them cannot rise. These
+	// are in the shares of the story. The long spur goes farther than k_ThinFarthest from the land out of the rings.
+	constexpr int k_Block = 108;
+	const int last = k_SpurBlockFirst + k_Block - 1;
+	const auto water = SpurTestWater(k_Block);
+	const auto sinking = terrain::SinkingThinLand(water, 1);
+	for (int x = last + 1; x <= last + 4; ++x)
+	{
+		EXPECT_EQ(sinking.At(x, 15), 0) << x;
+		EXPECT_EQ(sinking.At(x, 24), 1) << x;
+	}
+	EXPECT_EQ(sinking.At(last + 12, 24), 1);
+	EXPECT_EQ(sinking.At(last + 20, 15), 1);
+	EXPECT_EQ(sinking.At(last, 15), 0);
+	EXPECT_EQ(sinking.At(60, 60), 0);
+}
+
+TEST(LandgenTerrain, SinkingThinLandSinksASpurThatTakesTheThinCoastOutOfTheShareOfTheStory)
+{
+	// The coast of the block has 80 corners, so the coast that cannot rise can have 1 corner (80 x 204 / 9153)
+	constexpr int k_Block = 20;
+	const int last = k_SpurBlockFirst + k_Block - 1;
+	const auto sinking = terrain::SinkingThinLand(SpurTestWater(k_Block), 1);
+	for (int x = last + 1; x <= last + 4; ++x)
+	{
+		EXPECT_EQ(sinking.At(x, 15), 1) << x;
+	}
+	EXPECT_EQ(sinking.At(last, 15), 0);
+}
+
 TEST(LandgenTerrain, ShoreShelfPutsTheThinLandUnderTheSea)
 {
 	const auto make = [] { return MakeGrid(50, [](int x, int z) { return ThinLandTestLand(x, z) ? 100.0f : 0.0f; }); };
