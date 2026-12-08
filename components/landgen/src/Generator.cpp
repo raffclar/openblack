@@ -520,7 +520,7 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 		}
 	}
 	// On a big island, the bays cannot give the coast its length before the land breaks into parts. The lands of the
-	// story also have coast around ponds at the sea level, so ponds in the low land near the water add the coast that is
+	// story also have coast around ponds at the sea level, so ponds in the plains near the water add the coast that is
 	// missing. The ponds keep out of the cliffs of the terraces and the wet basins. A coast in the tolerance gets no pond.
 	// The slide also makes the coast of the ponds shorter, so the ponds go again for a coast that is longer by the part
 	// that the slide took, until the coast after the slide is in the tolerance or a limit of the ponds stops them.
@@ -3001,7 +3001,7 @@ GeneratedLand MakeLand(const Settings& chosen)
 		// A hollow that becomes dry holds no water, so it has no shore. The shore steps and the flat strip are only along
 		// the water, as on the lands of the story: a low closed hollow there is a bowl with almost no flat ground. Thus
 		// the shore starts again, and this time the hollows that become dry are land.
-		const auto dryWater = terrain::ClosedWaterToDry(heights, nearFaces.values, k_LandFrom);
+		const auto dryWater = terrain::ClosedWaterToDry(heights, nearFaces.values, k_LandFrom, settings.shelf.smallestIsland);
 		if (std::ranges::any_of(dryWater.values, [](uint8_t corner) { return corner != 0; }))
 		{
 			heights = beforeShore;
@@ -3019,7 +3019,8 @@ GeneratedLand MakeLand(const Settings& chosen)
 		// a lake.
 		const auto seaCliffDistance = climate::DistanceToWater(seaCliffs);
 		behindSeaCliffs = Mask(side, [&](size_t i) { return seaCliffDistance.values[i] <= settings.shelf.cliffBasinReach; });
-		static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor));
+		static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor,
+		                                                settings.shelf.smallestIsland));
 		// A channel that opens closed water can cut a small piece of land off. The lands of the story have one to four
 		// islands, so these pieces also go under the sea.
 		terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);

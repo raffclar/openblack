@@ -2407,7 +2407,7 @@ TEST(LandgenShore, AClosedWaterNearASeaCliffOpensOverALowBarOrBecomesDry)
 	mask.At(10, 14) = 1;
 	// The open sea in the mask does not change
 	mask.At(1, 1) = 1;
-	const auto change = terrain::OpenOrDryClosedWater(heights, mask.values, 1.5f, 1.0f);
+	const auto change = terrain::OpenOrDryClosedWater(heights, mask.values, 1.5f, 1.0f, 100);
 	// The bar at x 4-7 opens along one row, the shortest way over the lowest pass
 	EXPECT_EQ(change.opened, 4u);
 	const auto channel = std::ranges::count_if(std::views::iota(2, 7), [&](int z) { return heights.At(5, z) == 1.0f; });
@@ -2469,7 +2469,7 @@ TEST(LandgenShore, OnlyTheClosedWaterThatBecomesDryIsInTheDryMask)
 	mask.At(10, 5) = 1;
 	mask.At(10, 14) = 1;
 	mask.At(1, 1) = 1;
-	const auto dry = terrain::ClosedWaterToDry(heights, mask.values, 1.5f);
+	const auto dry = terrain::ClosedWaterToDry(heights, mask.values, 1.5f, 100);
 	// Only the pond behind the high ground: the pond behind the low bar opens, the other pond is out of the mask
 	EXPECT_EQ(std::ranges::count(dry.values, uint8_t {1}), 9);
 	EXPECT_EQ(dry.At(9, 13), 1);
@@ -2477,7 +2477,7 @@ TEST(LandgenShore, OnlyTheClosedWaterThatBecomesDryIsInTheDryMask)
 	EXPECT_EQ(dry.At(9, 17), 0);
 	EXPECT_EQ(dry.At(1, 1), 0);
 	auto copy = heights;
-	terrain::OpenOrDryClosedWater(copy, mask.values, 1.5f, 1.0f);
+	terrain::OpenOrDryClosedWater(copy, mask.values, 1.5f, 1.0f, 100);
 	for (size_t i = 0; i < dry.values.size(); ++i)
 	{
 		EXPECT_EQ(dry.values[i] != 0, heights.values[i] < 1.5f && copy.values[i] == terrain::k_ShoreSteps.front()) << i;
@@ -2508,8 +2508,8 @@ TEST(LandgenShore, AChannelThatMakesAJoinOfTheLandTooNarrowDoesNotOpen)
 	// pond becomes dry land
 	auto narrow = landOf(24);
 	const auto before = narrow;
-	const auto dry = terrain::ClosedWaterToDry(narrow, mask.values, 1.5f);
-	const auto change = terrain::OpenOrDryClosedWater(narrow, mask.values, 1.5f, 1.0f);
+	const auto dry = terrain::ClosedWaterToDry(narrow, mask.values, 1.5f, 100);
+	const auto change = terrain::OpenOrDryClosedWater(narrow, mask.values, 1.5f, 1.0f, 100);
 	EXPECT_EQ(change.opened, 0u);
 	EXPECT_EQ(change.dried, 9u);
 	EXPECT_EQ(narrow.At(17, 20), terrain::k_ShoreSteps.front());
@@ -2524,11 +2524,48 @@ TEST(LandgenShore, AChannelThatMakesAJoinOfTheLandTooNarrowDoesNotOpen)
 	}
 	// With the sea at x 32, the join is 6 corners from the water, so the channel opens over the bar
 	auto wide = landOf(32);
-	EXPECT_EQ(std::ranges::count(terrain::ClosedWaterToDry(wide, mask.values, 1.5f).values, uint8_t {1}), 0);
-	const auto opened = terrain::OpenOrDryClosedWater(wide, mask.values, 1.5f, 1.0f);
+	EXPECT_EQ(std::ranges::count(terrain::ClosedWaterToDry(wide, mask.values, 1.5f, 100).values, uint8_t {1}), 0);
+	const auto opened = terrain::OpenOrDryClosedWater(wide, mask.values, 1.5f, 1.0f, 100);
 	EXPECT_EQ(opened.opened, 12u);
 	EXPECT_EQ(opened.dried, 0u);
 	EXPECT_EQ(wide.At(10, 20), 1.0f);
+}
+
+TEST(LandgenShore, AChannelThatCutsALargePieceOffTheLandDoesNotOpen)
+{
+	// The open sea at x 0-3, and in the south from z 36 (from z 37 at x 22 or less). A closed pond at x 20-22, z 19-35
+	// touches the sea in the south only at a diagonal, at x 22, z 35. A low bar goes from the pond to the sea at x 0-3
+	// along z 20. A channel over the bar cuts the land at x 4-19, z 21-36 and x 20-22, z 36 off the land.
+	const auto heights = MakeGrid(40, [](int x, int z) {
+		if (x <= 3 || z >= 37 || (z == 36 && x >= 23))
+		{
+			return 0.0f;
+		}
+		if (x >= 20 && x <= 22 && z >= 19 && z <= 35)
+		{
+			return 1.0f;
+		}
+		return z == 20 && x < 20 ? 2.0f : 20.0f;
+	});
+	Grid<uint8_t> mask(40, 0);
+	mask.At(21, 20) = 1;
+	// The piece has 259 corners, so with a smallest island of 100 corners the channel does not open and the pond
+	// becomes dry land
+	auto cut = heights;
+	const auto dry = terrain::ClosedWaterToDry(cut, mask.values, 1.5f, 100);
+	const auto change = terrain::OpenOrDryClosedWater(cut, mask.values, 1.5f, 1.0f, 100);
+	EXPECT_EQ(change.opened, 0u);
+	EXPECT_EQ(change.dried, 3u * 17u);
+	EXPECT_EQ(cut.At(21, 20), terrain::k_ShoreSteps.front());
+	EXPECT_EQ(cut.At(10, 20), 2.0f);
+	EXPECT_EQ(std::ranges::count(dry.values, uint8_t {1}), 3 * 17);
+	// A smaller piece goes under the sea later, so with a smallest island of more than 259 corners the channel opens
+	auto open = heights;
+	EXPECT_EQ(std::ranges::count(terrain::ClosedWaterToDry(open, mask.values, 1.5f, 260).values, uint8_t {1}), 0);
+	const auto opened = terrain::OpenOrDryClosedWater(open, mask.values, 1.5f, 1.0f, 260);
+	EXPECT_EQ(opened.opened, 16u);
+	EXPECT_EQ(opened.dried, 0u);
+	EXPECT_EQ(open.At(10, 20), 1.0f);
 }
 
 TEST(LandgenShore, TheShoreMakesNoStepsRoundAHollowThatBecomesDry)
