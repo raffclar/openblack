@@ -2969,7 +2969,8 @@ LandPieces PiecesOfLand(const Grid<uint8_t>& water)
 	std::ranges::transform(rings.values, core.values.begin(),
 	                       [](uint8_t ring) { return ring == 0 ? uint8_t {1} : uint8_t {0}; });
 	const auto nearCore = terrain::StepRings(core);
-	LandPieces result {.piece = std::vector<uint32_t>(water.values.size(), k_None), .widePieces = 0, .joins = {}};
+	LandPieces result {
+	    .piece = std::vector<uint32_t>(water.values.size(), k_None), .widePieces = 0, .joins = {}, .nextToWide = {}};
 	auto& piece = result.piece;
 	uint32_t pieces = 0;
 	std::vector<size_t> open;
