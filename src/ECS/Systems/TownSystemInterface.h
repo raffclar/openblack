@@ -193,5 +193,8 @@ public:
 	/// The finder of the drawn places of the things, while the symbols of belief take their step in a frame. At other
 	/// times it is none, and each search makes its own finder.
 	[[nodiscard]] virtual const drawn_place::DrawnPlaces* FrameDrawnPlaces() const { return nullptr; }
+	/// The count of the player numbers of the game, while the symbols of belief take their step in a frame. At other times
+	/// it is none, and each search counts the players.
+	[[nodiscard]] virtual std::optional<size_t> FramePlayerNumbers() const { return std::nullopt; }
 };
 } // namespace openblack::ecs::systems

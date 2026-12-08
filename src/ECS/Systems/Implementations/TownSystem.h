@@ -95,6 +95,7 @@ public:
 	[[nodiscard]] std::span<const entt::entity> CentresInDrawOrder() const override;
 	[[nodiscard]] const town_centre_links::Links* FrameLinks() const override;
 	[[nodiscard]] const drawn_place::DrawnPlaces* FrameDrawnPlaces() const override;
+	[[nodiscard]] std::optional<size_t> FramePlayerNumbers() const override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 
@@ -140,6 +141,8 @@ private:
 	bool _frameLinksCurrent {false};
 	/// The finder of the drawn places, kept only while the symbols take their step in a frame
 	std::optional<drawn_place::DrawnPlaces> _frameDrawnPlaces;
+	/// The count of the player numbers of the game, kept only while the symbols take their step in a frame
+	std::optional<size_t> _framePlayerNumbers;
 	/// The lists of the choice of what each town mends, kept from turn to turn for their memory
 	town_planning::MendLists _mendLists;
 };
