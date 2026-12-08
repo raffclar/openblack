@@ -173,11 +173,20 @@ void CreatureArchetype::ShowOwnSize(Registry& registry, entt::entity creature)
 	{
 		return;
 	}
-	ShowAtSize(*body, body->size);
-	if (auto* transform = registry.TryGet<Transform>(creature))
+	auto* transform = registry.TryGet<Transform>(creature);
+	TakeOwnSize(*body, transform);
+	if (transform != nullptr)
 	{
-		transform->scale = glm::vec3(DrawnScale(body->species, ShownSize(*body)));
 		registry.SetDirty();
+	}
+}
+
+void CreatureArchetype::TakeOwnSize(Creature& body, Transform* transform)
+{
+	ShowAtSize(body, body.size);
+	if (transform != nullptr)
+	{
+		transform->scale = glm::vec3(DrawnScale(body.species, ShownSize(body)));
 	}
 }
 
