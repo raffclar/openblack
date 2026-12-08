@@ -22,6 +22,7 @@
 #include <stb_image_write.h>
 
 #include "Common/MainThreadQueue.h"
+#include "DrawOrder.h"
 #include "GraphicsDeviceInterface.h"
 #include "Locator.h"
 #include "MainThreadWork.h"
@@ -89,6 +90,9 @@ void Texture2D::CreateWithinFrame(uint16_t width, uint16_t height, uint16_t laye
 	// another thread gives that work to the main thread, which makes the texture before the next draw.
 	Describe(width, height, layers, format);
 	const auto* texels = static_cast<const DeviceMemory*>(memory);
+	const auto bytes = texels != nullptr ? std::span<const uint8_t>(Locator::graphicsDevice::value().Bytes(texels))
+	                                     : std::span<const uint8_t> {};
+	_drawKey = draw_order::TextureKey(_name, width, height, layers, static_cast<uint32_t>(format), bytes);
 	PostToMainThread(MainThreadApi::Graphics, [this, width, height, layers, format, flags, texels] {
 		if (texels != nullptr)
 		{

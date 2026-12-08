@@ -211,6 +211,8 @@ public:
 
 	[[nodiscard]] const std::string& GetName() const { return _name; }
 	[[nodiscard]] const TextureHandle& GetNativeHandle() const { return _handle; }
+	/// The key that gathers the opaque draws of this texture (see draw_order::TextureKey). It is the same in each run.
+	[[nodiscard]] uint16_t GetDrawKey() const { return _drawKey; }
 	[[nodiscard]] glm::u16vec2 GetResolution() const { return _resolution; }
 	[[nodiscard]] uint16_t GetLayerCount() const { return _numLayers; }
 	[[nodiscard]] TextureFormat GetFormat() const { return _format; }
@@ -241,6 +243,7 @@ protected:
 	uint16_t _numLayers;
 	TextureFormat _format;
 	uint32_t _storageSize;
+	uint16_t _drawKey {0};
 	std::optional<tree_shadows::AlphaMask> _alphaMask;
 	std::vector<uint8_t> _texels;
 	TexelSource _source;
