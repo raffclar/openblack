@@ -444,6 +444,7 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 	std::optional<ShapeTry> longer;
 	// The slide after the rivers makes the coast shorter, and the shore keeps the coast that the slide makes, less the
 	// thin land that sinks. Thus the coast of a shape is the coast after the slide, with no such thin land.
+	const size_t mostPieces = std::max(mainPieces, k_MostStoryIslands);
 	const auto coastAfterSlide = [&](const LandShape& shape) {
 		auto heights = shape.heights;
 		terrain::ErodeThermal(heights, SlideAfterRivers(settings), shape.cliffs.values);
@@ -475,7 +476,9 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 		}
 		const auto current = static_cast<size_t>(std::distance(made.begin(), known));
 		const auto coast = coastAfterSlide(made[current].shape);
-		const bool whole = coast.stray <= settings.base.strayLand;
+		// A shape is whole when it puts little land outside the main pieces and has no more pieces of land than the
+		// islands of the story
+		const bool whole = coast.stray <= settings.base.strayLand && coast.pieces <= mostPieces;
 		const float miss = std::fabs(coast.kmPerKm2 - wanted);
 		if (!best || (whole && !bestWhole) || (whole == bestWhole && miss < bestMiss))
 		{
@@ -530,10 +533,9 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 		});
 		const Grid<float> beforePonds = shape.heights;
 		// The shape keeps the try of the ponds whose coast after the slide is the nearest to the wanted length. More ponds
-		// can make a shorter coast, because the shore puts the thin land between a pond and the sea under the water.
-		// Thus the shape with no ponds also counts. A try counts only when it is whole and has no more pieces of land
+		// can make a shorter coast, because the shore puts the thin land between two ponds under the water. Thus the
+		// shape with no ponds also counts. A try counts only when it is whole and has no more pieces of land
 		// than the islands of the story. When no try counts, the shape keeps the last try.
-		const size_t mostPieces = std::max(mainPieces, k_MostStoryIslands);
 		const auto counts = [&](const terrain::OutlineCoast& coast) {
 			return coast.stray <= settings.base.strayLand && coast.pieces <= mostPieces;
 		};

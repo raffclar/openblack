@@ -158,9 +158,10 @@ struct DugPonds
 
 /// Digs ponds at the sea level into the low land near the water, until the coast has the wanted length or a limit
 /// stops the ponds. The seed picks each place and each size from the sizes of the ponds of the story. A pond grows
-/// from its first corner in a random order. Each pond keeps at least one dry corner between it and other water, so
-/// it does not join the sea and the land stays in its pieces. No pond takes a corner of `keep`. The coast counts as
-/// CoastOf counts it.
+/// from its first corner in a random order. A pond keeps out of the first k_PondWaterRings rings round the water of
+/// the shape, so no thin bar of land forms between the pond and the sea. Each pond keeps at least one dry corner between
+/// it and another pond, so it does not join other water and the land stays in its pieces. No pond takes a corner of
+/// `keep`. The coast counts as CoastOf counts it.
 [[nodiscard]] DugPonds DigPonds(Grid<float>& heights, uint64_t seed, float wanted, int smallestPiece,
                                 std::span<const uint8_t> keep, const PondSettings& settings);
 
@@ -515,6 +516,12 @@ constexpr std::array<float, 4> k_ShoreSteps {2.0f, 3.0f, 3.2f, 4.0f};
 /// The first rings of corners round the water always hold the shore steps. A ring holds the corners that are the same
 /// number of corners away from the water along the two axes, so the diagonal corner three corners away is in ring 3.
 constexpr int k_StepRings = 3;
+
+/// The rings round the water of the shape that a pond keeps out of (DigPonds): the step rings of the pond, the step
+/// rings of the water and one corner more. Thus land out of the step rings of both is between them, and no bar of shore
+/// steps forms between a pond and the sea. On the lands of the story, 98% of the corners of the ponds are 7 corners or
+/// more from the sea, and each pond of more than 22 corners is 9 corners or more from the sea.
+constexpr int k_PondWaterRings = (2 * k_StepRings) + 1;
 
 /// A point of the spread of the end of the flat strip along a coast
 struct StripEdge

@@ -2490,9 +2490,9 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	    // Each place round the start at the height is too near the town of another player or is not dry ground on the
 	    // largest part of the land
 	    Town {.seed = 24, .players = 3, .player = 3}, Town {.seed = 30, .players = 3, .player = 1},
-	    Town {.seed = 37, .players = 3, .player = 3}, Town {.seed = 1, .players = 4, .player = 4},
+	    Town {.seed = 35, .players = 3, .player = 3}, Town {.seed = 1, .players = 4, .player = 4},
 	    Town {.seed = 8, .players = 4, .player = 3},  Town {.seed = 18, .players = 4, .player = 3},
-	    Town {.seed = 24, .players = 4, .player = 2}, Town {.seed = 37, .players = 4, .player = 3},
+	    Town {.seed = 23, .players = 4, .player = 4}, Town {.seed = 24, .players = 4, .player = 2},
 	    Town {.seed = 39, .players = 4, .player = 3},
 	};
 	constexpr uint64_t k_LastSeed = 40;

@@ -767,6 +767,45 @@ Pieces PiecesOf(const Grid<uint8_t>& dry)
 	}
 	return pieces;
 }
+
+/// A mask with 1 for each corner of the water and each corner in the first `rings` rings round it. A ring is a square
+/// round the water, so a corner is in the rings when the water is `rings` corners or nearer along each axis.
+Grid<uint8_t> SquareRings(const Grid<uint8_t>& water, int rings)
+{
+	const int side = water.side;
+	// Each corner of a line gets the value of the first corner that is not 0 in the window of `rings` corners on each
+	// side of it, or 0. `at` gives the value at a place on the line, and `set` writes the result there.
+	std::vector<int> nextOf(static_cast<size_t>(std::max(side, 0)));
+	const auto spread = [side, rings, &nextOf](auto&& at, auto&& set) {
+		// The first place at or after each place whose value is not 0, or `side` when there is none
+		int next = side;
+		for (int k = side - 1; k >= 0; --k)
+		{
+			if (at(k) != 0)
+			{
+				next = k;
+			}
+			nextOf[static_cast<size_t>(k)] = next;
+		}
+		for (int k = 0; k < side; ++k)
+		{
+			const int first = nextOf[static_cast<size_t>(std::max(k - rings, 0))];
+			set(k, first <= std::min(k + rings, side - 1) ? at(first) : uint8_t {0});
+		}
+	};
+	// The rings grow along one axis, then along the other, so that each corner in the square round the water is in them
+	Grid<uint8_t> along(side, 0);
+	for (int x = 0; x < side; ++x)
+	{
+		spread([&](int k) { return water.At(x, k); }, [&](int k, uint8_t value) { along.At(x, k) = value; });
+	}
+	Grid<uint8_t> result(side, 0);
+	for (int z = 0; z < side; ++z)
+	{
+		spread([&](int k) { return along.At(k, z); }, [&](int k, uint8_t value) { result.At(k, z) = value; });
+	}
+	return result;
+}
 } // namespace
 
 std::vector<uint32_t> terrain::KeepNecks(Grid<uint8_t>& dry, const Grid<uint8_t>& uncut, size_t mainPieces,
@@ -974,9 +1013,11 @@ terrain::DugPonds terrain::DigPonds(Grid<float>& heights, uint64_t seed, float w
 	const float mostPonds = settings.mostPerKm2 * static_cast<float>(land) * k_Km2OfCorner;
 	const float mostWater = settings.mostWater * static_cast<float>(land);
 	const auto distance = climate::DistanceToWater(wet);
+	// A pond keeps out of the rings round the water of the shape, so that no bar of shore steps forms between them
+	const auto nearWater = SquareRings(wet, k_PondWaterRings);
 	const auto usable = [&](size_t i) {
 		return counted.values[i] != 0 && (i >= keep.size() || keep[i] == 0) && heights.values[i] <= settings.highestGround &&
-		       distance.values[i] <= settings.farthestWater;
+		       distance.values[i] <= settings.farthestWater && nearWater.values[i] == 0;
 	};
 	// A pond corner has no water of a different body on its sides and its diagonals
 	Grid<uint8_t> pond(side, 0);
@@ -2776,39 +2817,7 @@ Grid<uint8_t> terrain::StepRings(const Grid<float>& heights, float landFrom)
 
 Grid<uint8_t> terrain::StepRings(const Grid<uint8_t>& water)
 {
-	const int side = water.side;
-	// Each corner of a line gets the value of the first corner that is not 0 in the window of k_StepRings corners on
-	// each side of it, or 0. `at` gives the value at a place on the line, and `set` writes the result there.
-	std::vector<int> nextOf(static_cast<size_t>(std::max(side, 0)));
-	const auto spread = [side, &nextOf](auto&& at, auto&& set) {
-		// The first place at or after each place whose value is not 0, or `side` when there is none
-		int next = side;
-		for (int k = side - 1; k >= 0; --k)
-		{
-			if (at(k) != 0)
-			{
-				next = k;
-			}
-			nextOf[static_cast<size_t>(k)] = next;
-		}
-		for (int k = 0; k < side; ++k)
-		{
-			const int first = nextOf[static_cast<size_t>(std::max(k - k_StepRings, 0))];
-			set(k, first <= std::min(k + k_StepRings, side - 1) ? at(first) : uint8_t {0});
-		}
-	};
-	// The rings grow along one axis, then along the other, so that each corner in the square round the water is in them
-	Grid<uint8_t> along(side, 0);
-	for (int x = 0; x < side; ++x)
-	{
-		spread([&](int k) { return water.At(x, k); }, [&](int k, uint8_t value) { along.At(x, k) = value; });
-	}
-	Grid<uint8_t> rings(side, 0);
-	for (int z = 0; z < side; ++z)
-	{
-		spread([&](int k) { return along.At(k, z); }, [&](int k, uint8_t value) { rings.At(k, z) = value; });
-	}
-	return rings;
+	return SquareRings(water, k_StepRings);
 }
 
 Grid<uint8_t> terrain::RisingCoast(const Grid<uint8_t>& water)
