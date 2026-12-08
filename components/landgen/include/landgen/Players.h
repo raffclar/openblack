@@ -112,6 +112,10 @@ struct Settings
 	/// the skirmish lands
 	float nearestRival {508.0f};
 	float farthestRival {1079.0f};
+	/// The least distance in metres between the starts of two players. The temple of a start stands at its middle. The
+	/// value is the least distance between the temples of two players on the lands of the story and the skirmish: 318 m
+	/// on ThreeGods. The other lands keep their temples 583 m or more apart. At 0, the search has no such rule.
+	float templeGap {318.0f};
 	/// The ground in this distance in metres from the middle of a start is the ground of that start
 	float groundRadius {500.0f};
 	/// A corner is flat when its rise over its run is below this value: the slope of 10 degrees

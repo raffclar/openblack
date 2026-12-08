@@ -129,6 +129,39 @@ TEST(LandgenPlayers, EachTownIsAsFarFromTheOtherTownsAsOnTheSkirmishLands)
 	}
 }
 
+TEST(LandgenPlayers, EachTempleIsAsFarFromTheOtherTemplesAsOnTheLandsOfTheStoryAndTheSkirmish)
+{
+	// On flat ground, with a short distance to the nearest town and to the farthest town, the search without the rule
+	// puts the temples near each other
+	const FakeLand land;
+	const players::Start first {.x = 40.0f, .z = 128.0f};
+	const auto nearestTemple = [&](const players::Settings& settings) {
+		const auto starts = players::FindStarts(land.heights, land.sea, land.rivers, first, k_Offsets, k_Ground, settings);
+		EXPECT_EQ(starts.size(), settings.count - 1);
+		std::vector<players::Start> temples {first};
+		float closest = std::numeric_limits<float>::max();
+		for (const auto& start : starts)
+		{
+			for (const auto& other : temples)
+			{
+				closest = std::min(closest, Distance(start.x, start.z, other.x, other.z) * k_MetresPerCorner);
+			}
+			temples.push_back(start);
+		}
+		return closest;
+	};
+	for (uint32_t count = 2; count <= players::k_MostPlayers; ++count)
+	{
+		auto settings = WithPlayers(count);
+		settings.nearestRival = 100.0f;
+		settings.farthestRival = 250.0f;
+		settings.templeGap = 0.0f;
+		ASSERT_LT(nearestTemple(settings), 318.0f) << count << " players";
+		settings.templeGap = 318.0f;
+		EXPECT_GE(nearestTemple(settings), settings.templeGap) << count << " players";
+	}
+}
+
 TEST(LandgenPlayers, TheSeaDistanceOfAStartIsTheDistanceAtItsTemple)
 {
 	// The sea is to the west: the distance is the x of the corner
@@ -2434,8 +2467,9 @@ TEST(LandgenPlayers, TheShareOfTheTemplesComesFromTheLandAfterTheLimitOfTheCliff
 // the height curve. The test examines the town of each player on each full land of seeds 1-40 for 2-4 players, also the
 // towns that the search of the starts placed with no town rule. The finished land tries the rules of the town in turn, and
 // the first sets include the height from the temple. Only the towns in k_Out are out of the height. For each of them,
-// either each place round the start at that height is too near the town of another player, or the place had the height
-// when the town took it, and the later stages moved the town less than 0.5 m out of the height. A town with a different
+// either each place round the start at that height is too near the town of another player or is not dry ground on the
+// largest part of the land, or the place had the height when the town took it, and the later stages moved the town less
+// than 0.5 m out of the height. A town with a different
 // cause has a row in the progress list of the land generator, and its entry gives the number of that row. The full lands
 // take too long in a build with no optimisation, so the test runs only in an optimised build. Eight lands at a time get
 // their own threads.
@@ -2453,26 +2487,26 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	};
 	// The towns out of the height (seed, count of players, player from 1)
 	constexpr std::array k_Out {
-	    // Each place round the start at the height is too near the town of another player
+	    // Each place round the start at the height is too near the town of another player or is not dry ground on the
+	    // largest part of the land
 	    Town {.seed = 20, .players = 2, .player = 2},
+	    Town {.seed = 30, .players = 2, .player = 2},
+	    Town {.seed = 21, .players = 3, .player = 2},
+	    Town {.seed = 22, .players = 3, .player = 3},
+	    Town {.seed = 24, .players = 3, .player = 2},
+	    Town {.seed = 35, .players = 3, .player = 2},
+	    Town {.seed = 38, .players = 3, .player = 2},
 	    Town {.seed = 9, .players = 4, .player = 4},
+	    Town {.seed = 12, .players = 4, .player = 4},
 	    Town {.seed = 18, .players = 4, .player = 4},
+	    Town {.seed = 21, .players = 4, .player = 2},
 	    Town {.seed = 39, .players = 4, .player = 2},
+	    Town {.seed = 39, .players = 4, .player = 4},
+	    Town {.seed = 40, .players = 4, .player = 4},
 	    // Progress row 368: no place round the start is dry ground at the height. The places at the height are nearer to
 	    // the sea than the towns of the players of the story and the skirmish. Thus the town took dry ground that is 2.8 m
 	    // too high.
 	    Town {.seed = 6, .players = 4, .player = 1},
-	    // Progress row 394: these towns went out of the height when the coast and the streams changed. Their cause is not
-	    // examined.
-	    Town {.seed = 30, .players = 2, .player = 2},
-	    Town {.seed = 22, .players = 3, .player = 3},
-	    Town {.seed = 35, .players = 3, .player = 2},
-	    Town {.seed = 8, .players = 4, .player = 3},
-	    Town {.seed = 14, .players = 4, .player = 4},
-	    Town {.seed = 20, .players = 4, .player = 2},
-	    Town {.seed = 20, .players = 4, .player = 4},
-	    Town {.seed = 21, .players = 4, .player = 2},
-	    Town {.seed = 39, .players = 4, .player = 4},
 	};
 	constexpr uint64_t k_LastSeed = 40;
 	constexpr uint32_t k_FirstPlayers = 2;
