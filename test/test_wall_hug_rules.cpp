@@ -16,8 +16,10 @@
 #include <span>
 #include <vector>
 
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
+#include "Common/X87Angle.h"
 #include "ECS/WallHugRules.h"
 
 using namespace openblack::ecs::wall_hug;
@@ -329,6 +331,58 @@ TEST(WallHugRules, ALongModelBlocksWithEachCircleOfItsRowAndASquareOneWithOne)
 		EXPECT_FALSE(circle.landscape);
 	}
 	EXPECT_NEAR(fence.front().centre.x, 1000.0f - 10.0f + 20.0f / 12.0f, 0.01f);
+}
+
+namespace
+{
+/// A long rock turned by an angle about the vertical, with the middle of its box 2 m above its base
+ThingOnMap LongRock(const glm::mat3& axes, float yAngle)
+{
+	auto rock = Placed(ThingShape::ModelBox, {10.0f, 1.0f, 2.0f});
+	rock.boxCentre = {0.0f, 2.0f, 0.0f};
+	rock.modelAxes = {axes[0], axes[1], axes[2]};
+	rock.yAngle = yAngle;
+	return rock;
+}
+} // namespace
+
+TEST(WallHugRules, ALeaningRockHasTheRowOfTheSameRockUprightMovedToItsLeaningMiddle)
+{
+	constexpr float k_YAngle = 0.5f;
+	const auto leaning = openblack::x87::GameTurnMatrix(1.0f, k_YAngle, 0.7f);
+	const auto leaningCircles = CirclesOf(LongRock(leaning, k_YAngle));
+	const auto uprightCircles = CirclesOf(LongRock(openblack::x87::GameUprightTurn(k_YAngle), k_YAngle));
+	ASSERT_EQ(leaningCircles.size(), 6U);
+	ASSERT_EQ(uprightCircles.size(), 6U);
+	// The middle of the box goes through the leaning turn: the lean moves the row across the land
+	const glm::vec2 moved {2.0f * leaning[1].x, 2.0f * leaning[1].z};
+	EXPECT_GT(glm::length(moved), 1.0f);
+	for (size_t i = 0; i < leaningCircles.size(); ++i)
+	{
+		EXPECT_FLOAT_EQ(leaningCircles[i].radius, uprightCircles[i].radius);
+		EXPECT_NEAR(leaningCircles[i].centre.x, uprightCircles[i].centre.x + moved.x, 0.001f);
+		EXPECT_NEAR(leaningCircles[i].centre.y, uprightCircles[i].centre.y + moved.y, 0.001f);
+	}
+	// The row goes along the angle about the vertical, not along the leaning x axis of the model
+	const glm::vec2 along = glm::normalize(leaningCircles.back().centre - leaningCircles.front().centre);
+	EXPECT_NEAR(along.x, std::cos(k_YAngle), 0.0001f);
+	EXPECT_NEAR(along.y, std::sin(k_YAngle), 0.0001f);
+	const glm::vec2 leaningXAxis = glm::normalize(glm::vec2(leaning[0].x, leaning[0].z));
+	EXPECT_GT(glm::length(along - leaningXAxis), 0.05f);
+}
+
+TEST(WallHugRules, AnUprightRockHasItsRowAlongItsTurnAtItsPlace)
+{
+	constexpr float k_YAngle = 0.5f;
+	const auto circles = CirclesOf(LongRock(openblack::x87::GameUprightTurn(k_YAngle), k_YAngle));
+	ASSERT_EQ(circles.size(), 6U);
+	const glm::vec2 middle = (circles.front().centre + circles.back().centre) * 0.5f;
+	EXPECT_NEAR(middle.x, 1000.0f, 0.001f);
+	EXPECT_NEAR(middle.y, 1000.0f, 0.001f);
+	// The first circle is at the back end of the row, 10 m less one circle's share of the length from the middle
+	constexpr float k_FromMiddle = 10.0f - (20.0f / 12.0f);
+	EXPECT_NEAR(circles.front().centre.x, 1000.0f - (k_FromMiddle * std::cos(k_YAngle)), 0.001f);
+	EXPECT_NEAR(circles.front().centre.y, 1000.0f - (k_FromMiddle * std::sin(k_YAngle)), 0.001f);
 }
 
 TEST(WallHugRules, ATempleIsAWideCircleAndSevenSpokesWhateverItsModel)
