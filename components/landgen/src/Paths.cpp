@@ -1081,33 +1081,37 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 			owner.values[seeds[member]] = member;
 			found[member].assign(1, seeds[member]);
 		}
-		std::vector<uint8_t> going(seeds.size(), 0);
+		// The searches that have more cells to go to, in the order of the seeds. Only a search adds cells to its own list,
+		// so a search that stops does not go on again. Each turn examines only these searches.
+		std::vector<uint32_t> active(seeds.size());
+		std::iota(active.begin(), active.end(), 0u);
 		std::optional<uint32_t> goesOn;
 		while (true)
 		{
-			std::ranges::fill(going, uint8_t {0});
-			for (uint32_t member = 0; member < seeds.size(); ++member)
+			std::erase_if(active, [&](uint32_t member) { return heads[member] >= found[member].size(); });
+			// The groups that go on. When one group or none goes on, the searches stop.
+			std::optional<uint32_t> firstGroup;
+			bool severalGroups = false;
+			for (const auto member : active)
 			{
-				if (heads[member] < found[member].size())
+				const auto root = rootOf(member);
+				if (!firstGroup)
 				{
-					going[rootOf(member)] = 1;
+					firstGroup = root;
+				}
+				else if (root != *firstGroup)
+				{
+					severalGroups = true;
+					break;
 				}
 			}
-			if (std::ranges::count(going, uint8_t {1}) <= 1)
+			if (!severalGroups)
 			{
-				const auto first = std::ranges::find(going, uint8_t {1});
-				if (first != going.end())
-				{
-					goesOn = static_cast<uint32_t>(first - going.begin());
-				}
+				goesOn = firstGroup;
 				break;
 			}
-			for (uint32_t member = 0; member < seeds.size(); ++member)
+			for (const auto member : active)
 			{
-				if (heads[member] >= found[member].size())
-				{
-					continue;
-				}
 				const auto here = found[member][heads[member]++];
 				for (const auto& [dx, dz] : k_Axes)
 				{
