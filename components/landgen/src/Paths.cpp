@@ -687,20 +687,69 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 		}
 		return highest - lowest;
 	};
+	const auto inside = [side](int x, int z) { return x >= 0 && z >= 0 && x < side - 1 && z < side - 1; };
+	// The cells that hold water. The water does not change here.
+	Grid<uint8_t> wet(side, 0);
+	for (int x = 0; x < side - 1; ++x)
+	{
+		for (int z = 0; z < side - 1; ++z)
+		{
+			wet.At(x, z) = isWet(x, z) ? 1 : 0;
+		}
+	}
+	// A cell is open when it holds no water and its whole height units differ by the steepest rise or less, as the game
+	// draws the corners. The grid keeps this for each cell, and a change of the units of a corner updates its four cells.
+	Grid<uint8_t> openGrid(side, 0);
+	const auto updateOpen = [&](int x, int z) {
+		if (inside(x, z))
+		{
+			openGrid.At(x, z) = wet.At(x, z) == 0 && riseOf(x, z) <= steepestUnits ? 1 : 0;
+		}
+	};
+	for (int x = 0; x < side - 1; ++x)
+	{
+		for (int z = 0; z < side - 1; ++z)
+		{
+			updateOpen(x, z);
+		}
+	}
+	// The count of the changes to the units and the held corners, and the count at the last change of each corner
+	uint32_t changes = 0;
+	Grid<uint32_t> changedAt(side, 0);
+	const auto writeUnits = [&](size_t corner, float height, int newUnits) {
+		heights.values[corner] = height;
+		units.values[corner] = newUnits;
+		changedAt.values[corner] = ++changes;
+		const int x = heights.XOf(corner);
+		const int z = heights.ZOf(corner);
+		updateOpen(x - 1, z - 1);
+		updateOpen(x - 1, z);
+		updateOpen(x, z - 1);
+		updateOpen(x, z);
+	};
 	// Each changed corner, with its old height and units
 	std::vector<std::tuple<size_t, float, int>> changed;
 	const auto setUnits = [&](size_t corner, int newUnits) {
 		changed.emplace_back(corner, heights.values[corner], units.values[corner]);
-		heights.values[corner] = curve.AltitudeOf(static_cast<float>(newUnits));
-		units.values[corner] = newUnits;
+		writeUnits(corner, curve.AltitudeOf(static_cast<float>(newUnits)), newUnits);
 	};
 	// The corners that a ramp lifted to a fixed corner. They do not go down again, so the ramp has an end.
 	Grid<uint8_t> lifted(side, 0);
 	const auto isHeld = [&](size_t corner) { return isFixed(corner) || lifted.values[corner] != 0; };
+	// The count of the changes, plus one, when the level of a cell last moved no corner. 0 when the cell has no level yet.
+	// The level of a cell uses only the units and the held state of its corners. Thus, while no corner of the cell
+	// changes, the level of the cell moves no corner again.
+	Grid<uint32_t> levelAt(side, 0);
 	// Makes one cell of a ramp a slope that a way can climb. The corners that are too far below the highest held corner go
 	// up and are then held. The corners that are too high above the lowest corner go down. True when a corner moved.
 	const auto level = [&](int x, int z) {
 		const auto corners = cornersOf(x, z);
+		const auto cell = heights.Index(x, z);
+		if (levelAt.values[cell] != 0 &&
+		    std::ranges::all_of(corners, [&](size_t corner) { return changedAt.values[corner] < levelAt.values[cell]; }))
+		{
+			return false;
+		}
 		bool moved = false;
 		int highestHeld = std::numeric_limits<int>::lowest();
 		for (const auto corner : corners)
@@ -733,23 +782,36 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 				moved = true;
 			}
 		}
+		if (!moved)
+		{
+			levelAt.values[cell] = changes + 1;
+		}
 		return moved;
 	};
 	Grid<uint8_t> tried(side, 0);
 	constexpr std::array<std::pair<int, int>, 4> k_Axes {{{-1, 0}, {0, -1}, {1, 0}, {0, 1}}};
-	const auto inside = [side](int x, int z) { return x >= 0 && z >= 0 && x < side - 1 && z < side - 1; };
-	// The cells that hold water. The water does not change here.
-	Grid<uint8_t> wet(side, 0);
+	const auto isOpen = [&](int x, int z) { return inside(x, z) && openGrid.At(x, z) != 0; };
+	// The cells that no row of a ramp crosses: a cell that holds water, and a cell whose fixed corners differ by more than
+	// the steepest rise, because it cannot become open. The units of a fixed corner do not change here.
+	Grid<uint8_t> closed(side, 0);
 	for (int x = 0; x < side - 1; ++x)
 	{
 		for (int z = 0; z < side - 1; ++z)
 		{
-			wet.At(x, z) = isWet(x, z) ? 1 : 0;
+			int highestFixed = std::numeric_limits<int>::lowest();
+			int lowestFixed = std::numeric_limits<int>::max();
+			for (const auto corner : cornersOf(x, z))
+			{
+				if (isFixed(corner))
+				{
+					highestFixed = std::max(highestFixed, unitsOf(corner));
+					lowestFixed = std::min(lowestFixed, unitsOf(corner));
+				}
+			}
+			closed.At(x, z) =
+			    wet.At(x, z) != 0 || (highestFixed >= lowestFixed && highestFixed - lowestFixed > steepestUnits) ? 1 : 0;
 		}
 	}
-	// A cell is open when it holds no water and its whole height units differ by the steepest rise or less, as the game
-	// draws the corners
-	const auto isOpen = [&](int x, int z) { return inside(x, z) && wet.At(x, z) == 0 && riseOf(x, z) <= steepestUnits; };
 	// The walk parts. Each part has a size and a first cell, which is its cell with the lowest index. The first cell puts
 	// the parts in order, as a scan of the cells finds them. A part that is gone has the size 0.
 	Grid<uint32_t> parts(side, 0);
@@ -817,6 +879,13 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 	Grid<size_t> from(side, 0);
 	Grid<uint32_t> searched(side, 0);
 	Grid<uint32_t> owner(side, 0);
+	// The cells that each search of the new parts found, and the searches of each group. The lists keep their memory from
+	// ramp to ramp.
+	std::vector<std::vector<size_t>> found;
+	std::vector<std::vector<uint32_t>> members;
+	// The cells of the row of each ramp, marked with the number of the ramp
+	Grid<uint32_t> inRow(side, 0);
+	uint32_t rowMark = 0;
 	uint32_t search = 0;
 	const auto costOf = [&](size_t cell) { return searched.values[cell] == search ? cost.values[cell] : k_Unreached; };
 	const auto setCost = [&](size_t cell, uint32_t value, size_t before) {
@@ -902,27 +971,12 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 			{
 				const int x = parts.XOf(here) + dx;
 				const int z = parts.ZOf(here) + dz;
-				if (!inside(x, z) || wet.At(x, z) != 0)
+				if (!inside(x, z) || closed.At(x, z) != 0)
 				{
 					continue;
 				}
 				const auto there = parts.Index(x, z);
 				const bool open = parts.values[there] != 0;
-				// A cell whose fixed corners differ by more than the steepest rise cannot become open
-				int highestFixed = std::numeric_limits<int>::lowest();
-				int lowestFixed = std::numeric_limits<int>::max();
-				for (const auto corner : cornersOf(x, z))
-				{
-					if (isFixed(corner))
-					{
-						highestFixed = std::max(highestFixed, unitsOf(corner));
-						lowestFixed = std::min(lowestFixed, unitsOf(corner));
-					}
-				}
-				if (highestFixed >= lowestFixed && highestFixed - lowestFixed > steepestUnits)
-				{
-					continue;
-				}
 				const auto step = costOf(here) + (open ? 0u : 1u);
 				if (step >= costOf(there))
 				{
@@ -950,9 +1004,11 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 		}
 		// The row starts at the last cell of the part
 		std::deque<size_t> row;
+		++rowMark;
 		for (auto cell = *reached;; cell = from.values[cell])
 		{
 			row.push_front(cell);
+			inRow.values[cell] = rowMark;
 			if (parts.values[cell] == apart)
 			{
 				break;
@@ -989,15 +1045,16 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 				const auto inner = atFront ? row[1] : row[row.size() - 2];
 				const int x = (2 * parts.XOf(end)) - parts.XOf(inner);
 				const int z = (2 * parts.ZOf(end)) - parts.ZOf(inner);
-				if (!inside(x, z) || wet.At(x, z) != 0 || riseOf(x, z) <= steepestUnits || parts.At(x, z) == 0)
+				if (!inside(x, z) || wet.At(x, z) != 0 || openGrid.At(x, z) != 0 || parts.At(x, z) == 0)
 				{
 					continue;
 				}
 				const auto beyond = parts.Index(x, z);
-				if (std::ranges::find(row, beyond) != row.end())
+				if (inRow.values[beyond] == rowMark)
 				{
 					continue;
 				}
+				inRow.values[beyond] = rowMark;
 				if (atFront)
 				{
 					row.push_front(beyond);
@@ -1018,6 +1075,7 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 		for (const auto& [corner, height, oldUnits] : changed)
 		{
 			lifted.values[corner] = 0;
+			changedAt.values[corner] = ++changes;
 			for (const int x : {heights.XOf(corner) - 1, heights.XOf(corner)})
 			{
 				for (const int z : {heights.ZOf(corner) - 1, heights.ZOf(corner)})
@@ -1073,7 +1131,10 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 			}
 			return member;
 		};
-		std::vector<std::vector<size_t>> found(seeds.size());
+		if (found.size() < seeds.size())
+		{
+			found.resize(seeds.size());
+		}
 		std::vector<size_t> heads(seeds.size(), 0);
 		for (uint32_t member = 0; member < seeds.size(); ++member)
 		{
@@ -1166,12 +1227,18 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 		{
 			for (const auto& [corner, height, oldUnits] : std::views::reverse(changed))
 			{
-				heights.values[corner] = height;
-				units.values[corner] = oldUnits;
+				writeUnits(corner, height, oldUnits);
 			}
 			continue;
 		}
-		std::vector<std::vector<uint32_t>> members(seeds.size());
+		if (members.size() < seeds.size())
+		{
+			members.resize(seeds.size());
+		}
+		for (uint32_t member = 0; member < seeds.size(); ++member)
+		{
+			members[member].clear();
+		}
 		for (uint32_t member = 0; member < seeds.size(); ++member)
 		{
 			members[rootOf(member)].push_back(member);

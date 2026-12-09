@@ -678,6 +678,26 @@ TEST(LandgenPaths, ASmallWalkPartStaysApartWhenTheLargestPartHoldsTheShareOfTheS
 	EXPECT_EQ(joined.At(24, 24), joined.At(5, 5));
 }
 
+TEST(LandgenPaths, TheOrderOfThePlacesDoesNotChangeTheRamps)
+{
+	// Three small parts, each with a place, so that each must join
+	FlatLand land;
+	LiftSquare(land, 6, 12);
+	LiftSquare(land, 20, 26);
+	LiftSquare(land, 40, 46);
+	const auto settings = Straight();
+	auto other = land;
+	const std::array<Place, 3> places {{{.x = 9.0f, .z = 9.0f}, {.x = 23.0f, .z = 23.0f}, {.x = 43.0f, .z = 43.0f}}};
+	const std::array<Place, 3> reversed {{places[2], places[1], places[0]}};
+	JoinWalkParts(land.heights, land.curve, land.water, {}, places, settings);
+	JoinWalkParts(other.heights, other.curve, other.water, {}, reversed, settings);
+	EXPECT_EQ(land.heights.values, other.heights.values);
+	const auto joined = WalkParts(land.GroundOf(), settings);
+	EXPECT_EQ(joined.At(9, 9), joined.At(30, 5));
+	EXPECT_EQ(joined.At(23, 23), joined.At(30, 5));
+	EXPECT_EQ(joined.At(43, 43), joined.At(30, 5));
+}
+
 TEST(LandgenPaths, NoRampCrossesACellWhoseFixedCornersAreTooSteep)
 {
 	FlatLand land;
