@@ -11,6 +11,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <entt/entity/entity.hpp>
@@ -24,8 +25,17 @@
 #error "ECS System implementations should only be included in Locator.cpp"
 #endif
 
+namespace openblack::ecs
+{
+class Registry;
+}
+
 namespace openblack::ecs::systems
 {
+
+/// Where an advisor sees a thing that it points at or looks at, and how tall the thing is. None for a thing that is gone
+/// or that has no place in the world.
+[[nodiscard]] std::optional<help::spirits::ObjectInfo> AdvisorSeenThing(const Registry& registry, entt::entity thing);
 
 class AdvisorSystem final: public AdvisorSystemInterface
 {

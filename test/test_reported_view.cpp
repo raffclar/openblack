@@ -16,10 +16,15 @@
 #include <glm/vec3.hpp>
 #include <gtest/gtest.h>
 
+#include "3D/MapCoords.h"
 #include "3D/ScreenPick.h"
 #include "Camera/Camera.h"
 #include "Camera/ScriptCameraModel.h"
+#include "ECS/Components/MapPlace.h"
+#include "ECS/Components/Transform.h"
+#include "ECS/Registry.h"
 #include "ECS/ThingOnScreen.h"
+#include "Locator.h"
 
 using namespace openblack;
 
@@ -83,6 +88,26 @@ TEST(ReportedView, OnlyWhatTheReportedCameraSeesIsOnTheScreen)
 	// Across the line of sight, more than the 4:3 middle's half width away at that depth
 	const glm::vec3 across {-(focus - eye).z, 0.0f, (focus - eye).x};
 	EXPECT_FALSE(screen_pick::PointOnScreen(view, focus + across * 2.0f));
+}
+
+// The place of a thing is on the screen by its map position, not by the metres where its body shows
+TEST(ReportedView, ThePlaceOfAThingIsOnTheScreenByItsMapPosition)
+{
+	const glm::vec3 eye {1000.0f, 120.0f, 900.0f};
+	const glm::vec3 focus {1100.0f, 10.0f, 1050.0f};
+	const auto view = ecs::thing_on_screen::ViewOf(InputsOf(*CameraAt(eye, focus)));
+	const glm::vec3 across {-(focus - eye).z, 0.0f, (focus - eye).x};
+	const glm::vec3 body = focus + across * 2.0f;
+	Locator::entitiesRegistry::emplace();
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto thing = registry.Create();
+	registry.Assign<ecs::components::Transform>(thing, body, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::MapPlace>(
+	    thing, ecs::components::MapPlace {.place = {.x = map_coords::ToFixed(focus.x), .z = map_coords::ToFixed(focus.z)},
+	                                      .placedAt = {body.x, body.z}});
+	EXPECT_FALSE(screen_pick::PointOnScreen(view, body));
+	EXPECT_TRUE(ecs::thing_on_screen::PlaceOnScreen(view, thing));
+	Locator::entitiesRegistry::reset();
 }
 
 // The camera has arrived only when a report after the last camera order of the scripts says so

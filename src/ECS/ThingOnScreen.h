@@ -49,8 +49,8 @@ struct ViewInputs
 /// it stands at
 [[nodiscard]] bool OnScreen(const screen_pick::View& view, entt::entity thing);
 
-/// Whether the point where a thing stands shows on the screen, across the land as a map position holds it. The
-/// model of the thing has no effect.
+/// Whether the map position of a thing shows on the screen, at the height of the land there plus the altitude of the
+/// thing. The model of the thing has no effect.
 [[nodiscard]] bool PlaceOnScreen(const screen_pick::View& view, entt::entity thing);
 
 } // namespace openblack::ecs::thing_on_screen

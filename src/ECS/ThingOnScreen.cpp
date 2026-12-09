@@ -14,12 +14,12 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "3D/L3DMesh.h"
-#include "3D/MapCoords.h"
 #include "Camera/CameraLens.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "Graphics/MeshDetail.h"
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
@@ -93,13 +93,11 @@ bool ecs::thing_on_screen::OnScreen(const screen_pick::View& view, entt::entity 
 
 bool ecs::thing_on_screen::PlaceOnScreen(const screen_pick::View& view, entt::entity thing)
 {
-	const auto* transform = Locator::entitiesRegistry::value().TryGet<const Transform>(thing);
-	if (transform == nullptr)
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.AllOf<Transform>(thing))
 	{
 		return false;
 	}
-	// Where it stands, across the land as a map position holds it
-	const auto at = glm::vec3(map_coords::Quantise(transform->position.x), transform->position.y,
-	                          map_coords::Quantise(transform->position.z));
-	return screen_pick::PointOnScreen(view, at);
+	// The map position of the thing, at the height of the land there plus its altitude
+	return screen_pick::PointOnScreen(view, thing_map_place::PointOf(registry, thing));
 }
