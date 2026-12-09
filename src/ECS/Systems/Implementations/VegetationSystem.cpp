@@ -25,6 +25,7 @@
 
 #include "3D/L3DMesh.h"
 #include "Camera/Camera.h"
+#include "Common/GameRandom.h"
 #include "Common/PortableRotations.h"
 #include "Common/RandomNumberManager.h"
 #include "ECS/Components/Mesh.h"
@@ -127,12 +128,13 @@ void VegetationSystem::Update(std::chrono::duration<float, std::milli> gameTime)
 {
 	_speedTime += gameTime;
 	const bool changeSpeeds = _speedTime > k_SpeedChangeTime;
-	auto& rng = Locator::rng::value();
+	// The sways take their new speeds from the C runtime stream, in the order of the sways
+	auto& random = Locator::gameRandom::value();
 	for (size_t i = 0; i < k_SwayCount; ++i)
 	{
 		if (changeSpeeds)
 		{
-			_speeds.at(i) = rng.NextValue(nature::tree_sway::k_MinSpeed, nature::tree_sway::k_MaxSpeed);
+			_speeds.at(i) = random.CrtRandom(nature::tree_sway::k_MinSpeed, nature::tree_sway::k_MaxSpeed);
 		}
 		_phases.at(i) = nature::tree_sway::StepPhase(_phases.at(i), _speeds.at(i), static_cast<uint32_t>(gameTime.count()));
 		_leans.at(i) = nature::tree_sway::Lean(_phases.at(i));
