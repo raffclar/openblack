@@ -2485,13 +2485,27 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 		size_t player;
 		auto operator<=>(const Town&) const = default;
 	};
-	// The towns out of the height (seed, count of players, player from 1)
+	// The towns out of the height (seed, count of players, player from 1). For each of them, each place round the start
+	// at the height is too near the town of another player or is not dry ground on the largest part of the land. The
+	// comment of each town gives the rise or fall of its places at the height when the town takes its place.
 	constexpr std::array k_Out {
-	    // Each place round the start at the height is too near the town of another player or is not dry ground on the
-	    // largest part of the land
-	    Town {.seed = 24, .players = 3, .player = 3}, Town {.seed = 30, .players = 3, .player = 1},
-	    Town {.seed = 1, .players = 4, .player = 4},  Town {.seed = 8, .players = 4, .player = 3},
-	    Town {.seed = 24, .players = 4, .player = 2}, Town {.seed = 35, .players = 4, .player = 2},
+	    // The places at -0.7, -2.5 and -35.2 m are too near the town of player one. The place at -35.8 m has the sea
+	    // nearer than the Dry rule. The town takes it as the place that the search chose. The centre of the town is in the
+	    // shore steps of the sea, so the flat ground does not change it, and the centre stays at -47.4 m.
+	    Town {.seed = 15, .players = 2, .player = 2},
+	    // The place at -29.4 m is too near the town of player one
+	    Town {.seed = 24, .players = 3, .player = 2},
+	    // The places at -18.8 and -24.8 m are too near the towns that the search chose for the later players
+	    Town {.seed = 30, .players = 3, .player = 1},
+	    // The place at -1.2 m is too near the town of another player. The place at -10.4 m is not dry ground.
+	    Town {.seed = 1, .players = 4, .player = 4},
+	    // The places at -2.7 and -18.9 m are too near the town of another player
+	    Town {.seed = 8, .players = 4, .player = 3},
+	    // The places at -18.6, -39.2 and -2.3 m are too near the town of player one
+	    Town {.seed = 24, .players = 4, .player = 2},
+	    // The places at -7.4, -23.6 and 7.3 m are too near the town of player one
+	    Town {.seed = 35, .players = 4, .player = 2},
+	    // The place at -32.5 m is too near the town of another player
 	    Town {.seed = 39, .players = 4, .player = 3},
 	};
 	constexpr uint64_t k_LastSeed = 40;
