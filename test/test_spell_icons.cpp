@@ -365,3 +365,37 @@ TEST(SpellIcons, ACentreShowsItsHandsOnlyInATownDrawnAndWithLife)
 	EXPECT_FALSE(CentreShowsHands(true, false, 1.0f));
 	EXPECT_FALSE(CentreShowsHands(false, true, 1.0f));
 }
+
+TEST(SpellIcons, TheHandOffersGiveNoneWhenNoHandOfTheTownsHoldsTheMiracle)
+{
+	const auto town = entt::entity {3};
+	const auto otherTown = entt::entity {4};
+	HandOffers offers;
+	EXPECT_EQ(offers.Offered(std::array {town}, SpellSeedType::Food), std::nullopt);
+	offers.Add(otherTown, SpellSeedType::Food, true);
+	offers.Add(town, SpellSeedType::Wood, true);
+	EXPECT_EQ(offers.Offered(std::array {town}, SpellSeedType::Food), std::nullopt);
+	EXPECT_EQ(offers.Offered({}, SpellSeedType::Food), std::nullopt);
+}
+
+TEST(SpellIcons, TheHandOffersAreTrueWhenOneHandOfTheTownsHasACentreWithLife)
+{
+	const auto town = entt::entity {3};
+	const auto otherTown = entt::entity {4};
+	HandOffers lifeLast;
+	lifeLast.Add(town, SpellSeedType::Food, false);
+	EXPECT_EQ(lifeLast.Offered(std::array {town}, SpellSeedType::Food), std::optional(false));
+	lifeLast.Add(town, SpellSeedType::Food, true);
+	EXPECT_EQ(lifeLast.Offered(std::array {town}, SpellSeedType::Food), std::optional(true));
+	HandOffers lifeFirst;
+	lifeFirst.Add(town, SpellSeedType::Food, true);
+	lifeFirst.Add(town, SpellSeedType::Food, false);
+	EXPECT_EQ(lifeFirst.Offered(std::array {town}, SpellSeedType::Food), std::optional(true));
+	// The towns of a site count together, in any order
+	HandOffers twoTowns;
+	twoTowns.Add(town, SpellSeedType::Food, false);
+	twoTowns.Add(otherTown, SpellSeedType::Food, true);
+	EXPECT_EQ(twoTowns.Offered(std::array {town, otherTown}, SpellSeedType::Food), std::optional(true));
+	EXPECT_EQ(twoTowns.Offered(std::array {otherTown, town}, SpellSeedType::Food), std::optional(true));
+	EXPECT_EQ(twoTowns.Offered(std::array {town}, SpellSeedType::Food), std::optional(false));
+}
