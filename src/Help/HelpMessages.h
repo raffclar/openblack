@@ -14,6 +14,7 @@
 #include <array>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string_view>
 
 /// The help messages the game starts by itself: sets of texts the advisors say through the help scripts, the advisors'
@@ -90,6 +91,10 @@ using SetCounts = std::array<uint32_t, k_SetCount>;
 /// The banter to say next: one at random of the banter sets not said yet, which counts as used; when all have been
 /// used (or none is left), their counts are cleared and the first is said
 [[nodiscard]] size_t PickBanter(SetCounts& sent, uint16_t& banterUsed, const std::function<uint32_t(int32_t)>& localRand);
+/// Clear the record of the help when the scripts start again for a new game or a land of the land menu. Each set
+/// counts as not said, no set and no category has a turn, and no banter set is used. The story's change of land keeps
+/// the record.
+void ClearRecord(SetCounts& sent, SetCounts& sentTurn, std::span<uint32_t> categoryTurn, uint16_t& banterUsed);
 
 /// The help's event that counts any help given or asked for, and the one counting a set said
 constexpr uint32_t k_AnyHelpEvent = 43;

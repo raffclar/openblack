@@ -68,6 +68,9 @@ public:
 	virtual void DoHelpQuery(const player_commands::HelpQuery& query) = 0;
 	/// Once a game turn: the banter, while the help system is on
 	virtual void ProcessTurn() = 0;
+	/// The scripts start again for a new game or a land of the land menu: the help forgets which sets it said and which
+	/// banter it used
+	virtual void ClearRecord() = 0;
 
 	/// The random numbers of the local help: the banter, the texts of a set, the guidance and the spirits of the scripts.
 	/// The help draws them only in the turns, and no frame draws them, thus the help says the same things at the same
