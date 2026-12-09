@@ -106,7 +106,7 @@ void SpellIconSystem::UpdateChargeLooks(int32_t gameMilliseconds, bool landDrawn
 	                                                 const Mesh&) {
 		    // An icon at a worship site that is not built shows no charge
 		    const auto* site = registry.Valid(icon.site) ? registry.TryGet<const WorshipSite>(icon.site) : nullptr;
-		    if (site != nullptr && ShownWith(entity, &offers) && ecs::DrawnOnScreen(registry, entity))
+		    if (site != nullptr && ShownWith(entity, offers) && ecs::DrawnOnScreen(registry, entity))
 		    {
 			    ShowCharge(entity, &icon, site->player, gameMilliseconds);
 		    }

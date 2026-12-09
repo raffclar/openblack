@@ -1,0 +1,97 @@
+diff --git a/bgfx/src/bgfx_p.h b/bgfx/src/bgfx_p.h
+index 4d4fad5..73ae3ee 100644
+--- a/bgfx/src/bgfx_p.h
++++ b/bgfx/src/bgfx_p.h
+@@ -24,6 +24,7 @@
+ #include "config.h"
+ 
+ #include <inttypes.h>
++#include <string.h> // memcmp
+ 
+ // Check handle, cannot be bgfx::kInvalidHandle and must be valid.
+ #define BGFX_CHECK_HANDLE(_desc, _handleAlloc, _handle) \
+@@ -2647,6 +2648,26 @@ namespace bgfx
+ 		return true;
+ 	}
+ 
++	inline bool bindingsEqualMasked(
++		  const Binding _lhs[BGFX_CONFIG_MAX_TEXTURE_SAMPLERS]
++		, const Binding _rhs[BGFX_CONFIG_MAX_TEXTURE_SAMPLERS]
++		, uint32_t _mask
++		)
++	{
++		for (bx::BitMaskToIndexIteratorT<uint32_t> it(_mask); !it.isDone(); it.next() )
++		{
++			const uint8_t idx = it.getIndex();
++
++			// A compare of a known size, which the compiler puts inline
++			if (0 != ::memcmp(&_lhs[idx], &_rhs[idx], sizeof(Binding) ) )
++			{
++				return false;
++			}
++		}
++
++		return true;
++	}
++
+ 	struct Stream
+ 	{
+ 		void clear()
+@@ -4693,6 +4714,12 @@ namespace bgfx
+ 			m_bindEmptyIdx = UINT32_MAX;
+ 			m_bindDirty    = true;
+ 
++			for (RecentBind& recent : m_bindRecent)
++			{
++				recent.idx = UINT32_MAX;
++			}
++			m_bindRecentNext = 0;
++
+ 			m_matrixBlockFirst = 0;
+ 			m_matrixBlockNum   = 0;
+ 
+@@ -4726,6 +4753,27 @@ namespace bgfx
+ 		}
+ 
+ 		uint32_t bindStateIndex()
++		{
++			// The draws of an encoder often use the bindings of one of the last draws. A compare with these
++			// bindings costs less than the hash and the map search.
++			for (const RecentBind& recent : m_bindRecent)
++			{
++				if (UINT32_MAX != recent.idx
++				&&  recent.occupied == m_bindOccupied
++				&&  bindingsEqualMasked(m_frame->m_renderBind[recent.idx].m_bind, m_bind.m_bind, m_bindOccupied) )
++				{
++					return recent.idx;
++				}
++			}
++
++			const uint32_t idx = bindStateIndexHashed();
++			m_bindRecent[m_bindRecentNext] = { idx, m_bindOccupied };
++			m_bindRecentNext = (m_bindRecentNext + 1) % kNumRecentBinds;
++
++			return idx;
++		}
++
++		uint32_t bindStateIndexHashed()
+ 		{
+ 			const uint32_t hash = hashBindings(m_bind.m_bind, m_bindOccupied);
+ 
+@@ -5304,6 +5352,16 @@ namespace bgfx
+ 		BindHashMap m_bindHashMap;
+ 		uint32_t    m_bindLlastIdx;
+ 		uint32_t    m_bindEmptyIdx;
++
++		// The bind states that the last hashed draws of this frame used, with their occupancy masks.
++		struct RecentBind
++		{
++			uint32_t idx;
++			uint32_t occupied;
++		};
++		static constexpr uint32_t kNumRecentBinds = 8;
++		RecentBind  m_bindRecent[kNumRecentBinds];
++		uint32_t    m_bindRecentNext;
+ 		uint32_t    m_bindMask;
+ 		uint32_t    m_bindOccupied;
+ 		uint32_t    m_matrixBlockFirst;

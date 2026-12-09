@@ -21,6 +21,7 @@
 #include <glm/mat4x4.hpp>
 
 #include "Enums.h"
+#include "Magic/SpellIcons.h"
 #include "Magic/WorshipBattery.h"
 
 namespace openblack::ecs::systems
@@ -78,6 +79,14 @@ public:
 	/// Whether the land shows an icon this frame: its hand, its seed and its charge. A worship site's icon shows only while
 	/// its site is built, and while a village centre with life offers its miracle (deviation 306).
 	[[nodiscard]] virtual bool Shown(entt::entity /*icon*/) const { return true; }
+	/// What each stone hand offers now. Make it one time for the icons of a frame, and give it to ShownWith.
+	[[nodiscard]] virtual magic::spell_icons::HandOffers HandOffersNow() const { return {}; }
+	/// Whether the land shows an icon, as Shown. The function uses the stone hands in `offers` (from HandOffersNow), not
+	/// a walk of all the stone hands. More threads can call it at the same time.
+	[[nodiscard]] virtual bool ShownWith(entt::entity icon, const magic::spell_icons::HandOffers& /*offers*/) const
+	{
+		return Shown(icon);
+	}
 	/// The hand taps an icon: whether the tap counted
 	virtual bool Tap(entt::entity icon, PlayerNames player) = 0;
 	/// Whether a computer god's hand may make the worshippers of an icon's site chant for the miracle. The icon must not
