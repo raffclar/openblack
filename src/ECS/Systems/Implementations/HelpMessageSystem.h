@@ -39,8 +39,6 @@ public:
 	void DoHelpQuery(const player_commands::HelpQuery& query) override;
 	void ProcessTurn() override;
 	void ClearRecord() override;
-	uint32_t HelpRand(int32_t n) override;
-	float HelpFloatRand(float x) override;
 
 	[[nodiscard]] const help_messages::SetCounts& GetSentCounts() const override { return _sent; }
 	[[nodiscard]] const std::vector<Started>& GetStarted() const override { return _started; }
@@ -60,8 +58,8 @@ private:
 	std::optional<size_t> _lastSet;
 	uint32_t _messageTurn {0};
 	std::vector<Started> _started;
-	/// The seed of the random numbers of the help
-	uint32_t _randomSeed {game_random::k_InitialSeed};
+	/// The help draws from the local random numbers that the whole game shares, as the game does
+	GameRandomSource _random;
 };
 
 } // namespace openblack::ecs::systems

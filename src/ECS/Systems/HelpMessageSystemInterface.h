@@ -72,13 +72,6 @@ public:
 	/// banter it used
 	virtual void ClearRecord() = 0;
 
-	/// The random numbers of the local help: the banter, the texts of a set, the guidance and the spirits of the scripts.
-	/// The help draws them only in the turns, and no frame draws them, thus the help says the same things at the same
-	/// turns at all frame rates. The draw is as LocalRand: 0 for 0 without a draw, else LHRand(n) on the seed of the help.
-	virtual uint32_t HelpRand(int32_t n) = 0;
-	/// FloatRand(x) on the seed of the help
-	virtual float HelpFloatRand(float x) = 0;
-
 	[[nodiscard]] virtual const help_messages::SetCounts& GetSentCounts() const = 0;
 	[[nodiscard]] virtual const std::vector<Started>& GetStarted() const = 0;
 };

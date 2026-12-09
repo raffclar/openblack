@@ -138,8 +138,8 @@ int32_t ScriptHelpSpirit(int32_t scriptSpirit)
 }
 
 /// The advisor a script's spirit means. A spirit that goes by the alignment reads the player of this computer, or the
-/// first player for a script that each computer runs. A random spirit draws from the random numbers of the help of this
-/// computer, which no frame draws, or from the synced random numbers.
+/// first player for a script that each computer runs. A random spirit draws from the local random numbers of this
+/// computer, or from the synced random numbers.
 int32_t ScriptHelpSpirit(int32_t scriptSpirit, bool readsThisComputer)
 {
 	const auto player = readsThisComputer && Locator::playerSystem::has_value()
@@ -150,7 +150,7 @@ int32_t ScriptHelpSpirit(int32_t scriptSpirit, bool readsThisComputer)
 	const auto rand100 = [readsThisComputer]() -> uint32_t {
 		if (readsThisComputer)
 		{
-			return Locator::helpMessageSystem::has_value() ? Locator::helpMessageSystem::value().HelpRand(100) : 0u;
+			return Locator::gameRandom::has_value() ? Locator::gameRandom::value().LocalRand(100) : 0u;
 		}
 		return Locator::gameRandom::has_value() ? Locator::gameRandom::value().GameRand(100) : 0u;
 	};

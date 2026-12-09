@@ -13,14 +13,12 @@
 
 #include <memory>
 #include <optional>
-#include <tuple>
 #include <vector>
 
 #include <entt/meta/context.hpp>
 #include <gtest/gtest.h>
 
 #include "Commands/PlayerCommands.h"
-#include "Common/GameRandom.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Reflection/ComponentReflection.h"
 #include "ECS/Systems/Implementations/HelpMessageSystem.h"
@@ -146,27 +144,10 @@ TEST(HelpReports, EachTurnCountsTheViewOfTheLastReport)
 	EXPECT_FALSE(help.GetLastReport().boxShows);
 }
 
-TEST(HelpReports, TheRandomNumbersOfTheHelpComeFromTheirOwnSeed)
+TEST(HelpReports, TheSaveOfTheHelpKeepsNoSeedOfItsOwn)
 {
-	HelpMessageSystem help;
-	// The draws are those of the game's generator on a seed that starts as the game's seeds start
-	uint32_t seed = game_random::k_InitialSeed;
-	for (const int32_t n : {7, 100, 1, 15})
-	{
-		EXPECT_EQ(help.HelpRand(n), game_random::LHRand(static_cast<uint32_t>(n), seed));
-	}
-	// 0 gives 0 and does not draw
-	const auto before = seed;
-	EXPECT_EQ(help.HelpRand(0), 0u);
-	EXPECT_EQ(help.HelpFloatRand(2.0f), game_random::FloatRand(2.0f, seed));
-	EXPECT_NE(seed, before);
-}
-
-TEST(HelpReports, ASavedGameKeepsTheSeedOfTheHelp)
-{
+	// The help draws from the local random numbers that the whole game shares. Its section keeps no seed
 	HelpMessageSystem saved;
-	std::ignore = saved.HelpRand(1000);
-	std::ignore = saved.HelpRand(1000);
 	reflection::BinaryWriter out(Context());
 	saved.SaveState(out);
 	const auto bytes = out.Bytes();
@@ -176,13 +157,17 @@ TEST(HelpReports, ASavedGameKeepsTheSeedOfTheHelp)
 	reflection::BinaryReader in(Context(), bytes, identity);
 	ASSERT_TRUE(loaded.LoadState(in));
 	EXPECT_EQ(in.Remaining(), 0u);
-	EXPECT_EQ(loaded.HelpRand(1000), saved.HelpRand(1000));
 
-	// A save of an older build ends before the seed: the load reads it, and the seed stays as it was
-	const std::vector<uint8_t> older(bytes.begin(), bytes.end() - sizeof(uint32_t));
+	// A save of an older build has a seed of the help at the end. The load reads it and does not use it
+	std::vector<uint8_t> older(bytes.begin(), bytes.end());
+	for (const uint8_t byte : {0x9Fu, 0xF8u, 0x88u, 0x00u})
+	{
+		older.push_back(byte);
+	}
 	HelpMessageSystem fromOlder;
 	reflection::BinaryReader olderIn(Context(), older, identity);
 	ASSERT_TRUE(fromOlder.LoadState(olderIn));
-	HelpMessageSystem fresh;
-	EXPECT_EQ(fromOlder.HelpRand(1000), fresh.HelpRand(1000));
+	EXPECT_EQ(olderIn.Remaining(), 0u);
+	EXPECT_EQ(fromOlder.GetSentCounts(), loaded.GetSentCounts());
+	EXPECT_EQ(fromOlder.GetStarted().size(), loaded.GetStarted().size());
 }

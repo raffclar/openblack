@@ -100,7 +100,6 @@ void HelpMessageSystem::SaveState(reflection::BinaryWriter& out) const
 	reflection::Save(out, _lastSet);
 	reflection::Save(out, _messageTurn);
 	reflection::Save(out, _started);
-	reflection::Save(out, _randomSeed);
 	out.EndPresentation();
 }
 
@@ -113,10 +112,12 @@ bool HelpMessageSystem::LoadState(reflection::BinaryReader& in)
 	reflection::Load(in, _lastSet);
 	reflection::Load(in, _messageTurn);
 	reflection::Load(in, _started);
-	// A save of an older build has no seed of the help
-	if (in.Remaining() > 0)
+	// A save of an older build keeps a seed of the help at the end. The help now draws from the shared local random
+	// numbers, thus the load reads this seed and does not use it
+	if (in.Remaining() >= sizeof(uint32_t))
 	{
-		reflection::Load(in, _randomSeed);
+		uint32_t olderSeed = 0;
+		reflection::Load(in, olderSeed);
 	}
 	return !in.Failed();
 }
@@ -186,7 +187,7 @@ bool HelpMessageSystem::RunMessageSet(size_t set, std::optional<messages::Texts>
 	{
 		Locator::helpProfileSystem::value().Trigger(messages::k_SetSaidEvent);
 	}
-	const auto texts = messages::TextsOf(set, thing, [this](int32_t n) { return HelpRand(n); });
+	const auto texts = messages::TextsOf(set, thing, [this](int32_t n) { return _random.LocalRand(n); });
 	if (!texts.has_value())
 	{
 		// The script alone
@@ -252,16 +253,6 @@ void HelpMessageSystem::DoHelpQuery(const player_commands::HelpQuery& query)
 	Say(help_query::AboutGround(ecs::help_query_facts::GroundAt(ground)), std::nullopt);
 }
 
-uint32_t HelpMessageSystem::HelpRand(int32_t n)
-{
-	return n == 0 ? 0 : game_random::LHRand(static_cast<uint32_t>(n), _randomSeed);
-}
-
-float HelpMessageSystem::HelpFloatRand(float x)
-{
-	return game_random::FloatRand(x, _randomSeed);
-}
-
 void HelpMessageSystem::Say(const help_query::Answer& answer, std::optional<messages::Texts> thing)
 {
 	if (const auto* set = std::get_if<help_query::SaySet>(&answer))
@@ -288,7 +279,7 @@ void HelpMessageSystem::ProcessTurn()
 	const auto since = profile.Count(messages::k_AnyHelpEvent).SecondsSince(profile.Clock());
 	if (messages::BanterDue(since, InScriptCutScene()))
 	{
-		const auto set = messages::PickBanter(_sent, _banterUsed, [this](int32_t n) { return HelpRand(n); });
+		const auto set = messages::PickBanter(_sent, _banterUsed, [this](int32_t n) { return _random.LocalRand(n); });
 		RunMessageSet(set);
 	}
 }

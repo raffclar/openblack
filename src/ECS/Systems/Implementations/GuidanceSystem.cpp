@@ -118,15 +118,15 @@ bool ComputerNight()
 	return guidance::ClockSaysNight(local.tm_hour, local.tm_min);
 }
 
-/// The random numbers of the help, which no frame draws
+/// The random numbers of the help: the local random numbers that the whole game shares, as the game does
 uint32_t HelpRand(int32_t n)
 {
-	return Locator::helpMessageSystem::has_value() ? Locator::helpMessageSystem::value().HelpRand(n) : 0;
+	return Locator::gameRandom::has_value() ? Locator::gameRandom::value().LocalRand(n) : 0;
 }
 
 float HelpFloatRand(float x)
 {
-	return Locator::helpMessageSystem::has_value() ? Locator::helpMessageSystem::value().HelpFloatRand(x) : 0.0f;
+	return Locator::gameRandom::has_value() ? Locator::gameRandom::value().LocalFloatRand(x) : 0.0f;
 }
 
 /// The advisors warn of a loss only near the point under the cursor
@@ -251,7 +251,7 @@ std::vector<entt::entity> PlayersTowns(const ecs::Registry& registry)
 
 void GuidanceSystem::SaveState(reflection::BinaryWriter& out) const
 {
-	// The guidance is of the player at this computer: it draws from the random numbers of the help and says its remarks
+	// The guidance is of the player at this computer: it draws from the local random numbers and says its remarks
 	// through the help. Thus the whole section is a presentation part.
 	out.BeginPresentation();
 	reflection::Save(out, _stampsDue);
