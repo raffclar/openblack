@@ -69,6 +69,26 @@ TEST(UndrawnPicks, AnUndrawnModelIsNotTestedWhenItsThingIsNotDrawn)
 	EXPECT_FALSE(order[1].undrawn.has_value());
 }
 
+TEST(UndrawnPicks, TheUndrawnModelsOfOneThingKeepTheirOrder)
+{
+	// The shapes of the temple are not next to each other in the list, and the temple shows two times
+	const std::array drawn {k_Temple, k_Tree, k_Temple};
+	const std::array shapes {undrawn_picks::Shape {.entity = k_OtherEntrance, .drawnWith = k_Temple},
+	                         undrawn_picks::Shape {.entity = k_Entrance, .drawnWith = k_Tree},
+	                         undrawn_picks::Shape {.entity = k_Entrance, .drawnWith = k_Temple}};
+	std::vector<undrawn_picks::Turn> order;
+	undrawn_picks::TestOrder(drawn, shapes, order);
+	ASSERT_EQ(order.size(), 8u);
+	const std::array<std::optional<entt::entity>, 8> undrawn {k_OtherEntrance, k_Entrance,      std::nullopt, k_Entrance,
+	                                                          std::nullopt,    k_OtherEntrance, k_Entrance,   std::nullopt};
+	const std::array<std::size_t, 8> drawnIndex {0u, 0u, 0u, 1u, 1u, 2u, 2u, 2u};
+	for (std::size_t i = 0; i < order.size(); ++i)
+	{
+		EXPECT_EQ(order[i].undrawn, undrawn.at(i));
+		EXPECT_EQ(order[i].drawnIndex, drawnIndex.at(i));
+	}
+}
+
 // The entrance stands in the temple's doorway: tested first, it keeps the pick on a tie and wherever its triangles are
 // nearer, and the temple's walls win wherever they are nearer
 TEST(UndrawnPicks, TheEntranceKeepsATieWithItsTempleAndLosesToANearerWall)
