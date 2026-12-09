@@ -163,11 +163,27 @@ Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 	return mask;
 }
 
+/// The ramps of one call of JoinWalkParts: the heights and the fixed corners before the ramps, the places in the order
+/// of their position, and the heights after the ramps
+struct JoinedGround
+{
+	std::vector<float> before;
+	std::vector<uint8_t> fixed;
+	std::vector<paths::Place> places;
+	std::vector<float> after;
+};
+
+/// The most calls of JoinWalkParts that the tries of the starts keep. Two tries with the same starts in a different
+/// order of the players usually give the same ground to the ramps.
+constexpr size_t k_MostJoinedGrounds = 4;
+
 /// Joins the walk parts of the land with ramps (see paths::JoinWalkParts). The sea divides the land. The ground in the
-/// kept circles, the streams and their banks do not change. The part of each place joins whatever its size.
+/// kept circles, the streams and their banks do not change. The part of each place joins whatever its size. When
+/// `memo` holds a call with the same heights, fixed corners and places, the heights after the ramps come from it.
+/// The ramps use the places only as a set, so their order does not change the result.
 void JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, std::span<const lakes::Keep> kept,
                    const Grid<uint8_t>& riverCorners, const Grid<uint8_t>& streamBanks, std::span<const lakes::Keep> places,
-                   const paths::Settings& settings)
+                   const paths::Settings& settings, std::vector<JoinedGround>* memo = nullptr)
 {
 	const int side = heights.side;
 	const auto keptGround = CircleMask(side, kept);
@@ -180,7 +196,40 @@ void JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, std::span<con
 	{
 		joined.push_back({.x = place.x, .z = place.z});
 	}
+	if (memo == nullptr)
+	{
+		paths::JoinWalkParts(heights, curve, sea, fixed.values, joined, settings);
+		return;
+	}
+	auto ordered = joined;
+	std::ranges::sort(ordered, {}, [](const paths::Place& place) { return std::pair {place.x, place.z}; });
+	const auto samePlaces = [&ordered](const std::vector<paths::Place>& other) {
+		return std::ranges::equal(ordered, other, [](const paths::Place& a, const paths::Place& b) {
+			return std::bit_cast<uint32_t>(a.x) == std::bit_cast<uint32_t>(b.x) &&
+			       std::bit_cast<uint32_t>(a.z) == std::bit_cast<uint32_t>(b.z);
+		});
+	};
+	// The heights must be the same to the bit
+	const auto sameHeights = [&heights](const std::vector<float>& other) {
+		return std::ranges::equal(heights.values, other,
+		                          [](float a, float b) { return std::bit_cast<uint32_t>(a) == std::bit_cast<uint32_t>(b); });
+	};
+	const auto earlier = std::ranges::find_if(*memo, [&](const JoinedGround& call) {
+		return samePlaces(call.places) && call.fixed == fixed.values && sameHeights(call.before);
+	});
+	if (earlier != memo->end())
+	{
+		heights.values = earlier->after;
+		return;
+	}
+	auto before = heights.values;
 	paths::JoinWalkParts(heights, curve, sea, fixed.values, joined, settings);
+	if (memo->size() == k_MostJoinedGrounds)
+	{
+		memo->erase(memo->begin());
+	}
+	memo->push_back(
+	    {.before = std::move(before), .fixed = fixed.values, .places = std::move(ordered), .after = heights.values});
 }
 
 /// The flat ground of each start and of its town: a circle round the start, and a circle round the town of the start.
@@ -1493,6 +1542,8 @@ struct FinishNoise
 	CornerCache blight;
 	/// The grader of the road beds. Each try of the land grades its own ground with it, and the grids keep their memory.
 	std::optional<roads::Grader> grader;
+	/// The last calls of JoinWalkParts in the tries of the land
+	std::vector<JoinedGround> joins;
 };
 
 /// The tests that stop a try of the starts in FinishLand, when the try cannot be better than the kept land
@@ -1699,7 +1750,8 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 			startPlaces.push_back({.x = firstTowns[player].x, .z = firstTowns[player].z, .radius = 0.0f});
 			joinKept.push_back({.x = firstTowns[player].x, .z = firstTowns[player].z, .radius = settings.sites.flatRadius});
 		}
-		JoinWalkParts(heights, land.heightCurve, joinKept, riverCorners, streamBanks, startPlaces, settings.paths);
+		JoinWalkParts(heights, land.heightCurve, joinKept, riverCorners, streamBanks, startPlaces, settings.paths,
+		              &cache.joins);
 	}
 
 	// The neutral towns stand on flat ground, as the towns of the story do, so the ground of each town becomes flat. On a
@@ -2006,7 +2058,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 		{
 			places.push_back({.x = site.x, .z = site.z, .radius = 0.0f});
 		}
-		JoinWalkParts(heights, land.heightCurve, joinKept, riverCorners, streamBanks, places, settings.paths);
+		JoinWalkParts(heights, land.heightCurve, joinKept, riverCorners, streamBanks, places, settings.paths, &cache.joins);
 	}
 	// The flat ground of the starts and the towns and the limit of the cliff faces can close more basins. The basins of a
 	// land stay at the most that a land of the story has before the lakes fill them. A basin next to the top of a temple
