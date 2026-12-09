@@ -58,6 +58,7 @@ public:
 	void SetStormCreationEnabled(bool enabled) override { _stormCreationEnabled = enabled; }
 	[[nodiscard]] bool IsClimateSystemEnabled() const override { return _climateSystemEnabled; }
 	[[nodiscard]] bool IsStormCreationEnabled() const override { return _stormCreationEnabled; }
+	void SetSavedGameForm(bool on) override { _savedGameForm = on; }
 
 	void ForceStorm(const ForcedStorm& forced) override;
 	void EndStorm(entt::entity entity) override;
@@ -137,6 +138,8 @@ private:
 
 	bool _climateSystemEnabled {true};
 	bool _stormCreationEnabled {true};
+	/// The state saves and loads in the form of a saved game (see SetSavedGameForm)
+	bool _savedGameForm {false};
 
 	uint32_t _turn {0};
 	std::optional<int32_t> _day;

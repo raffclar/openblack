@@ -101,6 +101,10 @@ public:
 	virtual void SetStormCreationEnabled(bool enabled) = 0;
 	[[nodiscard]] virtual bool IsClimateSystemEnabled() const = 0;
 	[[nodiscard]] virtual bool IsStormCreationEnabled() const = 0;
+	/// While it is on, the state saves and loads in the form of a saved game. The game keeps the two switches of the
+	/// scripts in no save, and the clear of the land before a load sets them on. Thus a saved game keeps them on, and its
+	/// load sets them on. A world state keeps them as they are.
+	virtual void SetSavedGameForm(bool /*on*/) {}
 
 	// Debug tools
 	/// Lays a storm over the whole island, in place of any forced before it

@@ -300,6 +300,46 @@ TEST(SavedSystemState, TheWeathersSwitchesComeBack)
 	EXPECT_FALSE(loaded.IsStormCreationEnabled());
 }
 
+// The game keeps the two switches of the scripts in no save, and the clear of the land before a load sets them on
+TEST(SavedSystemState, ASavedGameSetsTheWeathersSwitchesOn)
+{
+	WeatherSystem saved;
+	saved.SetClimateSystemEnabled(false);
+	saved.SetStormCreationEnabled(false);
+	saved.SetSavedGameForm(true);
+	const auto bytes = StateOf(saved);
+	saved.SetSavedGameForm(false);
+	// The form of the save changes nothing in the world that saves
+	EXPECT_FALSE(saved.IsClimateSystemEnabled());
+	EXPECT_FALSE(saved.IsStormCreationEnabled());
+
+	WeatherSystem loaded;
+	loaded.SetSavedGameForm(true);
+	LoadInto(loaded, bytes);
+	loaded.SetSavedGameForm(false);
+	EXPECT_TRUE(loaded.IsClimateSystemEnabled());
+	EXPECT_TRUE(loaded.IsStormCreationEnabled());
+}
+
+// A file of an older build keeps the switches off. The load of a saved game sets them on all the same.
+TEST(SavedSystemState, TheLoadOfAnOlderSavedGameSetsTheWeathersSwitchesOn)
+{
+	WeatherSystem saved;
+	saved.SetClimateSystemEnabled(false);
+	saved.SetStormCreationEnabled(false);
+	const auto bytes = StateOf(saved);
+
+	WeatherSystem loaded;
+	loaded.SetSavedGameForm(true);
+	const reflection::EntityRemap identity;
+	reflection::BinaryReader in(Context(), bytes, identity);
+	ASSERT_TRUE(loaded.LoadState(in));
+	EXPECT_EQ(in.Remaining(), 0u);
+	loaded.SetSavedGameForm(false);
+	EXPECT_TRUE(loaded.IsClimateSystemEnabled());
+	EXPECT_TRUE(loaded.IsStormCreationEnabled());
+}
+
 TEST(SavedSystemState, ALoadedGameHasCalmBackgroundWeather)
 {
 	WeatherSystem saved;
