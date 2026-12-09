@@ -519,6 +519,90 @@ TEST(LandgenPlayers, TheLevelOfATempleIsTheMedianOfTheGroundRoundIt)
 	EXPECT_LE(MetresAt(heights, 128, 128 - 12) - (20.0f * k_MetresPerUnit), 105.86f + (0.5f * (124.62f - 105.86f)) + 0.01f);
 }
 
+namespace
+{
+/// A fake land with hills and mountains: waves of hills, a high cone and a ridge, and the sea in one corner. Each
+/// variant has a different land.
+Grid<float> HillyLand(int variant)
+{
+	Grid<float> heights(k_Side, 0.0f);
+	const auto shift = static_cast<float>(variant);
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			const auto fx = static_cast<float>(x);
+			const auto fz = static_cast<float>(z);
+			float height = 40.0f +
+			               (30.0f * std::sin(fx * (0.07f + (0.01f * shift))) * std::cos(fz * (0.05f + (0.013f * shift)))) +
+			               (25.0f * std::sin(((fx + fz) * 0.11f) + shift));
+			const float cone = Distance(fx, fz, 60.0f + (40.0f * shift), 150.0f - (30.0f * shift));
+			height = std::max(height, 250.0f - (6.0f * cone));
+			height = std::max(height, 200.0f - (12.0f * std::fabs(fz - (90.0f + (20.0f * shift)) - (0.3f * fx))));
+			heights.At(x, z) = x + z < 40 ? 0.5f : std::clamp(height, 0.0f, 255.0f);
+		}
+	}
+	return heights;
+}
+} // namespace
+
+TEST(LandgenPlayers, TheGroundAfterTheLoweringRoundOneStartIsTheGroundAfterTheFullStep)
+{
+	const players::Settings settings {};
+	const std::array<players::Start, 3> temples {{{.x = 0.0f, .z = 0.0f}, {.x = 3.0f, .z = -2.0f}, {.x = -4.0f, .z = 5.0f}}};
+	constexpr float k_Keep = 7.0f;
+	size_t changed = 0;
+	size_t places = 0;
+	for (int variant = 0; variant < 3; ++variant)
+	{
+		const auto heights = HillyLand(variant);
+		// The first land has the curve of the story. The other lands have the curve of the generated lands.
+		const HeightCurve curve =
+		    variant == 0 ? HeightCurve {} : HeightCurve::WithTop(73.471f, 800.0f + (200.0f * static_cast<float>(variant)));
+		const float farRise = variant == 2 ? 0.5f : 1.1918f;
+		// The drawn units and their slope, as the search sees them
+		const auto unitsOf = [&curve](const Grid<float>& from) {
+			Grid<float> units(k_Side, 0.0f);
+			for (size_t i = 0; i < from.values.size(); ++i)
+			{
+				units.values[i] = static_cast<float>(curve.WholeUnitsOf(std::clamp(from.values[i], 0.0f, k_TopAltitude)));
+			}
+			return units;
+		};
+		const auto rises = players::Rises(unitsOf(heights));
+		Grid<uint8_t> lakes(k_Side, 0);
+		for (int x = 150; x < 170; ++x)
+		{
+			for (int z = 40; z < 60; ++z)
+			{
+				lakes.At(x, z) = 1;
+			}
+		}
+		for (int x = 4; x < k_Side; x += 20)
+		{
+			for (int z = 4; z < k_Side; z += 20)
+			{
+				const players::Start start {.x = static_cast<float>(x), .z = static_cast<float>(z)};
+				const auto& temple = temples.at(static_cast<size_t>((x + z) / 20) % temples.size());
+				const auto local = players::GroundAfterLowering(heights, rises, heights, curve, start, temple, k_Keep, farRise,
+				                                                settings, &lakes, k_Keep);
+				auto lowered = heights;
+				players::LowerNearGround(lowered, curve, std::span(&start, 1), std::span(&temple, 1), k_Keep, farRise,
+				                         settings);
+				const auto full =
+				    players::GroundAt(heights, players::Rises(unitsOf(lowered)), start.x, start.z, settings, &lakes, k_Keep);
+				EXPECT_EQ(local.land, full.land) << variant << ": " << x << ", " << z;
+				EXPECT_EQ(local.flat, full.flat) << variant << ": " << x << ", " << z;
+				const auto plain = players::GroundAt(heights, rises, start.x, start.z, settings, &lakes, k_Keep);
+				changed += plain.flat != full.flat ? 1 : 0;
+				++places;
+			}
+		}
+	}
+	// The step changes the flat ground of many places, so the test compares the two counts where they matter
+	EXPECT_GT(changed, places / 10);
+}
+
 TEST(LandgenPlayers, AStartIsOnThePartOfTheLandOfPlayerOne)
 {
 	// Player one is on the west square. The north square has the ground of player one, but a ring of cliffs divides it from
@@ -2493,8 +2577,8 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	    // nearer than the Dry rule. The town takes it as the place that the search chose. The centre of the town is in the
 	    // shore steps of the sea, so the flat ground does not change it, and the centre stays at -47.4 m.
 	    Town {.seed = 15, .players = 2, .player = 2},
-	    // The place at -29.4 m is too near the town of player one
-	    Town {.seed = 24, .players = 3, .player = 2},
+	    // The place at -29.4 m is too near the town of another player
+	    Town {.seed = 24, .players = 3, .player = 3},
 	    // The places at -18.8 and -24.8 m are too near the towns that the search chose for the later players
 	    Town {.seed = 30, .players = 3, .player = 1},
 	    // The place at -1.2 m is too near the town of another player. The place at -10.4 m is not dry ground.
@@ -2503,8 +2587,6 @@ TEST(LandgenPlayers, EachTownOfAPlayerOnTheFullLandsGetsTheHeightOfTheTownsFromI
 	    Town {.seed = 8, .players = 4, .player = 3},
 	    // The places at -18.6, -39.2 and -2.3 m are too near the town of player one
 	    Town {.seed = 24, .players = 4, .player = 2},
-	    // The places at -7.4, -23.6 and 7.3 m are too near the town of player one
-	    Town {.seed = 35, .players = 4, .player = 2},
 	    // The place at -32.5 m is too near the town of another player
 	    Town {.seed = 39, .players = 4, .player = 3},
 	};

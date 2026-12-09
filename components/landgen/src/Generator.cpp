@@ -3442,9 +3442,11 @@ GeneratedLand MakeLand(const Settings& chosen)
 	// The ground rules of a start, for the search of the starts of the players. The distance from each temple to the sea
 	// gets a count on the land `from` after the start becomes flat. The map of the distances before the flat start is a
 	// chamfer, which is at most k_ChamferStretch times the straight distance. Thus the first test keeps each place that
-	// can be in the range after the flat start.
+	// can be in the range after the flat start. With `drawnHeights`, the search counts the flat ground of each start after
+	// the step that lowers the ground near the temples (see players::Ground::drawnHeights).
 	const auto startGround = [&](const Grid<float>& from, const Grid<uint32_t>* parts, const Grid<uint8_t>* lakeCorners,
-	                             const Grid<float>* units, std::function<bool(int x, int z)> templeShare = {}) {
+	                             const Grid<float>* units, const Grid<float>* drawnHeights,
+	                             std::function<bool(int x, int z)> templeShare = {}) {
 		return players::Ground {.lowest = startSettings.lowest,
 		                        .highest = startSettings.highest,
 		                        .nearestSea = 0.0f,
@@ -3461,7 +3463,9 @@ GeneratedLand MakeLand(const Settings& chosen)
 		                        .townPlaces = townPlaces,
 		                        .townFits = startSettings.townFits,
 		                        .fullSearch = fullSearch,
-		                        .townFlatRadius = flatCircles ? settings.sites.flatRadius : 0.0f};
+		                        .townFlatRadius = flatCircles ? settings.sites.flatRadius : 0.0f,
+		                        .drawnHeights = drawnHeights,
+		                        .lowerFarRise = settings.faces.steepestLow};
 	};
 	// The ground that a search of the starts sees: the land after the cliff faces and the lakes above the sea, in
 	// altitudes and in the height units that the game draws. The start areas that the search knows are flat in it, and
@@ -3640,7 +3644,7 @@ GeneratedLand MakeLand(const Settings& chosen)
 		}
 		return players::FindArrangements(
 		    heights, templeSea, riverDistance, firsts, townOffsets,
-		    startGround(heights, &firstParts, &firstView.lakes, &firstView.units, shareTest(heights, shareCount)),
+		    startGround(heights, &firstParts, &firstView.lakes, &firstView.units, nullptr, shareTest(heights, shareCount)),
 		    settings.players, static_cast<size_t>(mostTries) * k_ArrangementsForEachTry, room);
 	};
 	// True when each start and its town are on the part of the land of player one after the starts become flat and the
@@ -4001,9 +4005,13 @@ GeneratedLand MakeLand(const Settings& chosen)
 			{
 				tryCount.emplace(tryHeights, land.heightCurve, terrain::k_SeaLevel);
 			}
+			// The finished land lowers the ground near each temple, and this step takes flat ground from a start near a
+			// mountain. Thus the second search counts the flat ground of each start after this step. The first search
+			// counts the ground before the step: with the step there too, more towns of the full lands were out of the
+			// height of their temple, and more small lands were out of the ranges.
 			const auto refined =
 			    players::FindArrangements(tryHeights, templeSea, riverDistance, std::span(&first, 1), townOffsets,
-			                              startGround(tryHeights, &parts, &view.lakes, &view.units,
+			                              startGround(tryHeights, &parts, &view.lakes, &view.units, &view.heights,
 			                                          tryCount.has_value() ? shareTest(tryHeights, *tryCount) : nullptr),
 			                              settings.players, 1, room);
 			// The second search can find no place for a start that the first search found. Then the try keeps the starts of
@@ -4068,10 +4076,11 @@ GeneratedLand MakeLand(const Settings& chosen)
 				current.push_back({.x = other.x, .z = other.z});
 			}
 			const auto finalView = FinalViewOf(*kept);
-			const auto moves = players::MovesOfOneStart(
-			    heights, templeSea, riverDistance, current, townOffsets, startGround(heights, &firstParts, nullptr, nullptr),
-			    {.water = finalView.water, .rises = finalView.rises, .lakes = finalView.lakes}, settings.players,
-			    k_MovesToCompare, keptTowns, keptFitting);
+			const auto moves =
+			    players::MovesOfOneStart(heights, templeSea, riverDistance, current, townOffsets,
+			                             startGround(heights, &firstParts, nullptr, nullptr, nullptr),
+			                             {.water = finalView.water, .rises = finalView.rises, .lakes = finalView.lakes},
+			                             settings.players, k_MovesToCompare, keptTowns, keptFitting);
 			// The best move that the generator did not try, when the finished land shows that it is fairer. When a town of the
 			// kept land is not complete or the land has fewer neutral towns than the seed asks, a move that is as fair can
 			// also give a better land.

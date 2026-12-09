@@ -34,8 +34,8 @@ constexpr std::array k_SmallLands {
     Pinned {.seed = 4, .players = 1, .all = 0xF07B17BB663FCA01ull},
     Pinned {.seed = 4, .players = 2, .all = 0x5CABF70C5E6F538Cull},
     Pinned {.seed = 4, .players = 3, .all = 0xC597671C517D998Bull},
-    Pinned {.seed = 4, .players = 4, .all = 0x5D4DB57F5422DC3Cull},
-    Pinned {.seed = 13, .players = 4, .all = 0x8C551AA74E3C790Eull},
+    Pinned {.seed = 4, .players = 4, .all = 0xD2D4D4B6DB1E4298ull},
+    Pinned {.seed = 13, .players = 4, .all = 0xF03F8AA94E29C83Full},
 };
 // clang-format on
 
