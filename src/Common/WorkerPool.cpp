@@ -15,7 +15,24 @@
 
 #include "ThreadPriority.h"
 
+#if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
+#include <immintrin.h>
+#elif defined(_M_ARM64)
+#include <intrin.h>
+#endif
+
 using namespace openblack;
+
+void worker_wait::PauseProcessor() noexcept
+{
+#if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
+	_mm_pause();
+#elif defined(_M_ARM64)
+	__yield();
+#elif defined(__aarch64__)
+	asm volatile("yield");
+#endif
+}
 
 WorkerThreads::WorkerThreads(size_t threads)
 {
@@ -40,7 +57,7 @@ void WorkerThreads::Give(Batch& batch)
 {
 	batch.next.store(0, std::memory_order_relaxed);
 	batch.finished.store(0, std::memory_order_relaxed);
-	batch.inside = 1;
+	batch.inside.store(1, std::memory_order_relaxed);
 	{
 		const std::scoped_lock lock(_mutex);
 		_batches.push_back(&batch);
@@ -56,9 +73,19 @@ void WorkerThreads::Help(Batch& batch)
 void WorkerThreads::Wait(Batch& batch)
 {
 	// The thread that gave the set leaves it. Return when each job is done and no other thread still reads the set.
+	const auto done = [&batch] {
+		return batch.finished.load(std::memory_order_acquire) == batch.count &&
+		       batch.inside.load(std::memory_order_acquire) == 0;
+	};
+	batch.inside.fetch_sub(1, std::memory_order_acq_rel);
+	// The last jobs usually end soon after the calling thread finishes its own jobs. A short test first keeps the
+	// thread on its processor. Then the thread that ends the last job does not have to wake it.
+	const bool doneSoon = worker_wait::SpinUntil(done, worker_wait::k_SpinBeforeSleep);
 	std::unique_lock lock(_mutex);
-	--batch.inside;
-	_done.wait(lock, [&batch] { return batch.finished.load(std::memory_order_acquire) == batch.count && batch.inside == 0; });
+	if (!doneSoon)
+	{
+		_done.wait(lock, done);
+	}
 	std::erase(_batches, &batch);
 }
 
@@ -104,12 +131,12 @@ void WorkerThreads::Work(const std::stop_token& stop, size_t lane)
 				return;
 			}
 			// The set stays while a thread is inside it
-			++batch->inside;
+			batch->inside.fetch_add(1, std::memory_order_relaxed);
 		}
 		DoJobs(*batch, lane);
 		{
 			const std::scoped_lock lock(_mutex);
-			--batch->inside;
+			batch->inside.fetch_sub(1, std::memory_order_acq_rel);
 		}
 		_done.notify_all();
 	}
