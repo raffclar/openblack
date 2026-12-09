@@ -3642,6 +3642,116 @@ std::vector<uint8_t> ChannelsInJoins(const Grid<float>& heights, float landFrom,
 	}
 	return narrow;
 }
+/// The count of the pieces of land with at least `smallest` corners. A corner is land when it is not water. The land of
+/// a piece joins along the sides of the corners.
+size_t LargePieces(const Grid<uint8_t>& water, int smallest)
+{
+	std::vector<uint8_t> seen(water.values.size(), 0);
+	std::vector<size_t> open;
+	size_t count = 0;
+	for (size_t start = 0; start < water.values.size(); ++start)
+	{
+		if (water.values[start] != 0 || seen[start] != 0)
+		{
+			continue;
+		}
+		seen[start] = 1;
+		open.assign(1, start);
+		size_t size = 0;
+		while (!open.empty())
+		{
+			const size_t here = open.back();
+			open.pop_back();
+			++size;
+			const int x = water.XOf(here);
+			const int z = water.ZOf(here);
+			for (size_t i = 0; i < 4; ++i)
+			{
+				const int nx = x + k_Neighbours[i].dx;
+				const int nz = z + k_Neighbours[i].dz;
+				if (!water.Contains(nx, nz))
+				{
+					continue;
+				}
+				const size_t next = water.Index(nx, nz);
+				if (water.values[next] == 0 && seen[next] == 0)
+				{
+					seen[next] = 1;
+					open.push_back(next);
+				}
+			}
+		}
+		count += size >= static_cast<size_t>(smallest) ? 1 : 0;
+	}
+	return count;
+}
+
+/// Gives 1 for each closed body of water whose channel to the open sea cuts a piece of land with at least `smallest`
+/// corners off the land. The lands of the story have one to four islands, and their main island holds 98.8% of the land
+/// or more. A smaller piece goes under the sea later (see SinkSmallIslands). channels holds the land corners of the channel
+/// of each body, and the channel of a body that is not 0 in `closed` does not open. The water is each corner lower than
+/// landFrom. Two channels can cut a piece off together, so the channels open one after the other in the order of the
+/// bodies, and a channel that cuts a piece off with the channels before it does not open.
+std::vector<uint8_t> ChannelsThatCutLand(const Grid<float>& heights, float landFrom,
+                                         const std::vector<std::vector<size_t>>& channels, std::span<const uint8_t> closed,
+                                         int smallest)
+{
+	std::vector<uint8_t> cuts(channels.size(), 0);
+	const auto opens = [&channels, closed](size_t id) { return !channels[id].empty() && closed[id] == 0; };
+	if (std::ranges::none_of(std::views::iota(size_t {0}, channels.size()), opens))
+	{
+		return cuts;
+	}
+	Grid<uint8_t> water(heights.side, 0);
+	std::ranges::transform(heights.values, water.values.begin(),
+	                       [landFrom](float height) { return static_cast<uint8_t>(height < landFrom ? 1 : 0); });
+	// Each corner of a channel is land before the channel, also when heights already holds the channel
+	for (const auto& channel : channels)
+	{
+		for (const auto corner : channel)
+		{
+			water.values[corner] = 0;
+		}
+	}
+	const auto withChannel = [&channels](Grid<uint8_t> land, size_t id) {
+		for (const auto corner : channels[id])
+		{
+			land.values[corner] = 1;
+		}
+		return land;
+	};
+	size_t pieces = LargePieces(water, smallest);
+	// Most channels cut no land, so the test of each channel is only necessary when all the channels together cut land
+	auto all = water;
+	for (size_t id = 0; id < channels.size(); ++id)
+	{
+		if (opens(id))
+		{
+			all = withChannel(std::move(all), id);
+		}
+	}
+	if (LargePieces(all, smallest) <= pieces)
+	{
+		return cuts;
+	}
+	for (size_t id = 0; id < channels.size(); ++id)
+	{
+		if (!opens(id))
+		{
+			continue;
+		}
+		auto opened = withChannel(water, id);
+		const size_t count = LargePieces(opened, smallest);
+		if (count > pieces)
+		{
+			cuts[id] = 1;
+			continue;
+		}
+		water = std::move(opened);
+		pieces = count;
+	}
+	return cuts;
+}
 } // namespace
 
 size_t terrain::WidenJoins(Grid<float>& heights, std::span<const uint8_t> dry, std::span<const uint8_t> gone)
@@ -3886,7 +3996,7 @@ Grid<uint8_t> terrain::OpenSea(const Grid<float>& heights, float landFrom)
 }
 
 terrain::ClosedWaterChange terrain::OpenOrDryClosedWater(Grid<float>& heights, std::span<const uint8_t> mask, float landFrom,
-                                                         float seaFloor)
+                                                         float seaFloor, int smallestIsland)
 {
 	const auto bodies = FindWaterBodies(heights, mask, landFrom);
 	PassFinder finder(heights, bodies);
@@ -3923,9 +4033,12 @@ terrain::ClosedWaterChange terrain::OpenOrDryClosedWater(Grid<float>& heights, s
 		dry(id);
 	}
 	// A channel that makes a join of the land narrower than on the lands of the story goes through wide land, and not
-	// through a bar of the shore. The land of such a channel stays, and the water becomes dry land.
-	const auto narrow = ChannelsInJoins(heights, landFrom, channels,
-	                                    [&finder](size_t id) { return finder.CornersOf(static_cast<uint32_t>(id)); });
+	// through a bar of the shore. A channel that cuts a large piece off the land does not go through a bar of the shore
+	// either. The land of such a channel stays, and the water becomes dry land.
+	auto narrow = ChannelsInJoins(heights, landFrom, channels,
+	                              [&finder](size_t id) { return finder.CornersOf(static_cast<uint32_t>(id)); });
+	std::ranges::transform(narrow, ChannelsThatCutLand(heights, landFrom, channels, narrow, smallestIsland), narrow.begin(),
+	                       [](uint8_t inJoin, uint8_t cuts) { return static_cast<uint8_t>(inJoin | cuts); });
 	if (std::ranges::none_of(narrow, [](uint8_t value) { return value != 0; }))
 	{
 		return change;
@@ -3957,7 +4070,8 @@ terrain::ClosedWaterChange terrain::OpenOrDryClosedWater(Grid<float>& heights, s
 	return change;
 }
 
-Grid<uint8_t> terrain::ClosedWaterToDry(const Grid<float>& heights, std::span<const uint8_t> mask, float landFrom)
+Grid<uint8_t> terrain::ClosedWaterToDry(const Grid<float>& heights, std::span<const uint8_t> mask, float landFrom,
+                                        int smallestIsland)
 {
 	const auto bodies = FindWaterBodies(heights, mask, landFrom);
 	PassFinder finder(heights, bodies);
@@ -3976,11 +4090,14 @@ Grid<uint8_t> terrain::ClosedWaterToDry(const Grid<float>& heights, std::span<co
 			channels[id] = std::move(pass.land);
 		}
 	}
-	// A channel that makes a join too narrow does not open, as in OpenOrDryClosedWater
+	// A channel that makes a join too narrow or cuts a large piece off the land does not open, as in OpenOrDryClosedWater
 	const auto narrow = ChannelsInJoins(heights, landFrom, channels,
 	                                    [&finder](size_t id) { return finder.CornersOf(static_cast<uint32_t>(id)); });
-	std::ranges::transform(dries, narrow, dries.begin(),
-	                       [](uint8_t high, uint8_t inJoin) { return static_cast<uint8_t>(high | inJoin); });
+	const auto cuts = ChannelsThatCutLand(heights, landFrom, channels, narrow, smallestIsland);
+	for (size_t id = 0; id < dries.size(); ++id)
+	{
+		dries[id] = static_cast<uint8_t>(dries[id] | narrow[id] | cuts[id]);
+	}
 	Grid<uint8_t> dry(heights.side, 0);
 	std::ranges::transform(bodies.body, dry.values.begin(), [&dries](uint32_t id) { return dries[id]; });
 	return dry;

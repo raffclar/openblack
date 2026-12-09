@@ -53,6 +53,10 @@ constexpr float k_RiverBend = 3.0f;
 /// A point of a stream moves at most a quarter of a corner from the middle of its corner. Thus each point is nearest to
 /// its corner or to one of the eight corners round it. These corners are the bank of the stream, at most 1.5 corners away.
 constexpr float k_StreamBankReach = 1.5f;
+/// The most picks of the streams on one land. Each pick changes the ground that the next pick measures, so a pick does
+/// not always come again. The lands whose picks come again need 20 picks or fewer. After 20 picks, the land keeps the
+/// last pick.
+constexpr size_t k_MostStreamPicks = 20;
 constexpr float k_MetresPerCorner = 10.0f;
 /// The most that the chamfer distance to the water is longer than the straight distance: the square root of 4 - 2 * sqrt(2),
 /// rounded up
@@ -520,7 +524,7 @@ LandShape ShapeWithCoast(int side, uint64_t seed, const Settings& settings)
 		}
 	}
 	// On a big island, the bays cannot give the coast its length before the land breaks into parts. The lands of the
-	// story also have coast around ponds at the sea level, so ponds in the low land near the water add the coast that is
+	// story also have coast around ponds at the sea level, so ponds in the plains near the water add the coast that is
 	// missing. The ponds keep out of the cliffs of the terraces and the wet basins. A coast in the tolerance gets no pond.
 	// The slide also makes the coast of the ponds shorter, so the ponds go again for a coast that is longer by the part
 	// that the slide took, until the coast after the slide is in the tolerance or a limit of the ponds stops them.
@@ -2955,6 +2959,7 @@ GeneratedLand MakeLand(const Settings& chosen)
 	// - When a pick takes the same streams as an earlier pick but not the last pick, a later pick can have changed
 	//   the values of their corners. Thus the next pick measures them again on the land of this pick.
 	// - When a pick takes the same streams as two earlier picks, the land keeps them, so that the loop stops.
+	// - When the loop did k_MostStreamPicks picks, the land keeps the last pick, so that the loop stops.
 	Grid<float> streamHeights(side, 0.0f);
 	Grid<uint8_t> streamCorners(side, 0);
 	std::vector<std::vector<std::vector<uint32_t>>> earlierPicks;
@@ -3001,7 +3006,7 @@ GeneratedLand MakeLand(const Settings& chosen)
 		// A hollow that becomes dry holds no water, so it has no shore. The shore steps and the flat strip are only along
 		// the water, as on the lands of the story: a low closed hollow there is a bowl with almost no flat ground. Thus
 		// the shore starts again, and this time the hollows that become dry are land.
-		const auto dryWater = terrain::ClosedWaterToDry(heights, nearFaces.values, k_LandFrom);
+		const auto dryWater = terrain::ClosedWaterToDry(heights, nearFaces.values, k_LandFrom, settings.shelf.smallestIsland);
 		if (std::ranges::any_of(dryWater.values, [](uint8_t corner) { return corner != 0; }))
 		{
 			heights = beforeShore;
@@ -3019,7 +3024,8 @@ GeneratedLand MakeLand(const Settings& chosen)
 		// a lake.
 		const auto seaCliffDistance = climate::DistanceToWater(seaCliffs);
 		behindSeaCliffs = Mask(side, [&](size_t i) { return seaCliffDistance.values[i] <= settings.shelf.cliffBasinReach; });
-		static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor));
+		static_cast<void>(terrain::OpenOrDryClosedWater(heights, nearFaces.values, k_LandFrom, settings.shelf.seaFloor,
+		                                                settings.shelf.smallestIsland));
 		// A channel that opens closed water can cut a small piece of land off. The lands of the story have one to four
 		// islands, so these pieces also go under the sea.
 		terrain::SinkSmallIslands(heights, settings.shelf.smallestIsland, settings.shelf.seaFloor);
@@ -3122,7 +3128,7 @@ GeneratedLand MakeLand(const Settings& chosen)
 			                       [](uint8_t done, uint8_t now) { return static_cast<uint8_t>(done | now); });
 			sources.reset();
 		}
-		if (!lost && std::ranges::count(earlierPicks, thisPick) >= 2)
+		if (!lost && (std::ranges::count(earlierPicks, thisPick) >= 2 || earlierPicks.size() + 1 >= k_MostStreamPicks))
 		{
 			if (!gridsOfLand)
 			{

@@ -136,8 +136,10 @@ struct PondSettings
 	/// The farthest that a pond goes from the water of the shape, in corners. On the lands of the story, the open sea is
 	/// 1.4 to 45.5 corners from the nearest corner of each pond.
 	float farthestWater {45.5f};
-	/// The highest ground that a pond can take. This is the highest ground of the hollows.
-	float highestGround {15.0f};
+	/// The highest ground that a pond can take: the height of the inland plains (see BaseSettings). A pond keeps out of
+	/// the rings round the water, and little low land is out of these rings. On ground up to the plains, the ground round
+	/// the ponds has the heights of the ground round the ponds of the story.
+	float highestGround {42.0f};
 	/// The altitude of the bed of a pond. This is the bed of a lake at the sea level.
 	float bed {-3.0f};
 	/// The most ponds for each square kilometre of land. Land 3 has 8.18.
@@ -156,7 +158,7 @@ struct DugPonds
 	float kmPerKm2 {0.0f};
 };
 
-/// Digs ponds at the sea level into the low land near the water, until the coast has the wanted length or a limit
+/// Digs ponds at the sea level into the plains near the water, until the coast has the wanted length or a limit
 /// stops the ponds. The seed picks each place and each size from the sizes of the ponds of the story. A pond grows
 /// from its first corner in a random order. A pond keeps out of the first k_PondWaterRings rings round the water of
 /// the shape, so no thin bar of land forms between the pond and the sea. Each pond keeps at least one dry corner between
@@ -826,11 +828,16 @@ struct ClosedWaterChange
 /// water: the land along the way goes to the sea floor. Otherwise, each corner of the body goes to the first shore step
 /// and becomes dry land. On the lands of the story, the low ground behind a sea cliff holds almost no closed water. A
 /// channel that makes a join of the land narrower than the joins of the lands of the story (see WidenJoins) does not go
-/// through a bar of the shore, so that water also becomes dry land.
-ClosedWaterChange OpenOrDryClosedWater(Grid<float>& heights, std::span<const uint8_t> mask, float landFrom, float seaFloor);
+/// through a bar of the shore, so that water also becomes dry land. A channel that cuts a piece of smallestIsland
+/// corners or more off the land is the same: the lands of the story have one to four islands, and their main island
+/// holds 98.8% of the land or more.
+ClosedWaterChange OpenOrDryClosedWater(Grid<float>& heights, std::span<const uint8_t> mask, float landFrom, float seaFloor,
+                                       int smallestIsland);
 
-/// Gives 1 at each corner of the bodies of water that OpenOrDryClosedWater makes dry land, with the same mask and landFrom
-[[nodiscard]] Grid<uint8_t> ClosedWaterToDry(const Grid<float>& heights, std::span<const uint8_t> mask, float landFrom);
+/// Gives 1 at each corner of the bodies of water that OpenOrDryClosedWater makes dry land, with the same mask, landFrom
+/// and smallestIsland
+[[nodiscard]] Grid<uint8_t> ClosedWaterToDry(const Grid<float>& heights, std::span<const uint8_t> mask, float landFrom,
+                                             int smallestIsland);
 
 /// The largest difference of height to the next corner along an axis, at each corner
 [[nodiscard]] Grid<float> Slopes(const Grid<float>& heights);
