@@ -16,6 +16,7 @@
 #include <tuple>
 #include <vector>
 
+#include "3D/TempleRoom.h"
 #include "TestbedScenarioBuilders.h"
 #include "TestbedScenarioRegistry.h"
 
@@ -141,6 +142,37 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	                "frame of its animation that it had at the start, and its animation then continues.",
 	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .playerAlignment = 0.0f},
 	    .framing = {.shot = Shot::Placed, .eye = {-1500.0f, 30.0f, -1500.0f}, .look = {-1450.0f, 0.0f, -1450.0f}},
+	});
+
+	// A storm's clouds over the land while the player is in the temple: only a frame that draws the land moves them
+	all.push_back({
+	    .id = "sky.storm_clouds_in_temple",
+	    .name = "A storm's clouds while the player is in the temple",
+	    .facet = Facet::Sky,
+	    .description = "The clock stands at noon. A storm 300 north of the eye has 8 clouds at 225 up, and it does not move "
+	                   "or rain. The player has a temple. After ten seconds the player goes into its main room, and ten "
+	                   "seconds later the player comes out again.",
+	    .expected = "Outside, the clouds wander about the storm. In the temple the frames do not draw the land, so the "
+	                "clouds do not gather or move: the inspector query land.storm_clouds gives the same places on each "
+	                "frame in the temple. When the player comes out, each cloud continues from the place where it stopped.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, -300.0f}, .look = {0.0f, 200.0f, 0.0f}},
+	    .temples = {{.offset = {-300.0f, 100.0f}, .angle = 36.0f}},
+	    .landStorms = {{.offset = {0.0f, 0.0f},
+	                    .destination = {0.0f, 0.0f},
+	                    .age = 70.0f,
+	                    .cloudCount = 8,
+	                    .shape = "160.00,176.00,10.00,2000000.00,1.00,1.10",
+	                    .clouds = "0.00,225.00,0.00,0.00,0.00,0.00",
+	                    .weather = "0,0,8,93,0,0",
+	                    .climate = LandClimateSetup {.index = 1,
+	                                                 .type = 5,
+	                                                 .offset = {0.0f, 0.0f},
+	                                                 .innerRadius = 330.294128f,
+	                                                 .outerRadius = 388.529419f}}},
+	    .commands =
+	        {{.kind = Command::Kind::EnterTemple, .delaySeconds = 10.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	         {.kind = Command::Kind::EnterTemple, .delaySeconds = 10.0f, .value = static_cast<size_t>(TempleRoom::Unknown)}},
 	});
 
 	all.push_back({
