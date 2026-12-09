@@ -46,6 +46,12 @@ void mists::Advance(int& counter, std::chrono::milliseconds step) noexcept
 	}
 }
 
+float mists::ScreenTestRadius(float modelHalfDiagonal, float size) noexcept
+{
+	// The game multiplies in this order, with the float 0.55
+	return (modelHalfDiagonal * size) * 0.55f;
+}
+
 mists::Fade mists::StartFade(float startSize, float endSize, float startAlpha, float endAlpha, float seconds) noexcept
 {
 	const float turns = seconds * k_FadeTurnsPerSecond;

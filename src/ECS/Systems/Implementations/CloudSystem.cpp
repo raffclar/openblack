@@ -25,9 +25,11 @@
 #include "ECS/Components/Mist.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Weather.h"
+#include "ECS/DrawnOnScreen.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/Registry.h"
 #include "Locator.h"
+#include "Particles/DrawnEffectSteps.h"
 
 using namespace openblack;
 using namespace openblack::ecs::systems;
@@ -145,11 +147,21 @@ void CloudSystem::UpdateStormClouds(std::chrono::milliseconds frameRealTime)
 	}
 }
 
-void CloudSystem::AnimateStormClouds(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime)
+void CloudSystem::AnimateStormClouds(const std::optional<object_draw_list::View>& view, std::chrono::milliseconds frameRealTime,
+                                     std::chrono::milliseconds frameGameTime, bool landDrawn)
 {
-	const auto step = frame_pace::Step(_stormCloudPace, frameRealTime, frameGameTime);
+	const auto step = particles::drawn_steps::StepTime(_stormCloudPace, frameRealTime, frameGameTime, landDrawn);
+	if (!step.has_value())
+	{
+		return;
+	}
+	// The frame draws a storm cloud only when it shows and its sphere is on the screen, and only the draw
+	// changes the frame of its animation
 	for (auto& cloud : _stormClouds)
 	{
-		mists::Advance(cloud.mist.counter, step);
+		if ((cloud.mist.colour >> 24u) != 0 && MistOnScreen(view, cloud.position, cloud.mist.size))
+		{
+			mists::Advance(cloud.mist.counter, *step);
+		}
 	}
 }

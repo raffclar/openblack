@@ -131,3 +131,9 @@ uint32_t clouds::Colour(float sky, uint32_t fullLight)
 	}
 	return result;
 }
+
+uint32_t clouds::DrawnAlpha(uint32_t edgeAlpha, float sky)
+{
+	// The light changes only the colour of the clouds, not their alpha
+	return (edgeAlpha * (Colour(sky, 0xFFFFFFu) >> 24u)) / 255u;
+}

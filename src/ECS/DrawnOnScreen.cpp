@@ -12,7 +12,9 @@
 #include <cmath>
 
 #include "3D/L3DMesh.h"
+#include "3D/Mists.h"
 #include "ECS/Components/Mesh.h"
+#include "ECS/Components/Mist.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
@@ -60,6 +62,22 @@ bool DrawnOnScreen(const Registry& registry, entt::entity entity)
 bool DrawnInList(const Registry& registry, entt::entity entity)
 {
 	return !Locator::objectDrawListSystem::has_value() || Locator::objectDrawListSystem::value().Drawn(registry, entity);
+}
+
+bool MistOnScreen(const std::optional<object_draw_list::View>& view, const glm::vec3& position, float size)
+{
+	if (!view.has_value() || !Locator::resources::has_value())
+	{
+		return true;
+	}
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	if (!meshes.Contains(components::Mist::k_MeshId))
+	{
+		return true;
+	}
+	const auto box = meshes.Handle(components::Mist::k_MeshId)->GetBoundingBox();
+	const float radius = mists::ScreenTestRadius(graphics::mesh_detail::HalfDiagonal(box.Size()), size);
+	return object_draw_list::SphereOnScreen(*view, position, position, radius);
 }
 
 } // namespace openblack::ecs
