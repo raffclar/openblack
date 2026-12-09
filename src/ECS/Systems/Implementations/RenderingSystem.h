@@ -11,6 +11,7 @@
 
 #include <array>
 #include <chrono>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -23,6 +24,7 @@
 
 #include "3D/AllMeshes.h"
 #include "3D/AxisAlignedBoundingBox.h"
+#include "Common/WorkerPool.h"
 #include "ECS/BoatLaunchRules.h"
 #include "Graphics/InstanceListKey.h"
 #include "Graphics/InstanceUpload.h"
@@ -38,6 +40,13 @@ namespace openblack::ecs
 {
 class Registry;
 }
+
+namespace openblack::ecs::components
+{
+struct CreedObject;
+struct Mesh;
+struct Transform;
+} // namespace openblack::ecs::components
 
 namespace openblack::ecs::systems
 {
@@ -113,6 +122,100 @@ private:
 		RenderContext::ObjectInstance instance;
 	};
 	std::vector<HeldThing> _heldThings;
+	/// What one thing of the walk over the things with a model shows. A worker thread finds it, then the main thread
+	/// places it in the order of the walk. Thus the instances and the lists are the same as with one thread.
+	struct ThingDraw
+	{
+		/// What the main thread does with the thing after its notes
+		enum class Step : uint8_t
+		{
+			/// The thing shows nothing and is in no segment
+			Hidden,
+			/// A village totem with no life shows nothing, but it stays drawn while the camera does not move
+			LifelessTotem,
+			/// The land's draw list leaves out a thing of several meshes or a creature
+			Skipped,
+			/// A creed object draws only its glow
+			Creed,
+			/// The thing shows nothing more
+			Done,
+			/// The thing is too far off to be drawn and keeps a place at the back of its list
+			Gone,
+			/// A building drawn only as far up as it stands keeps its place, but it is not drawn there
+			PartlyBuilt,
+			/// The thing takes the next place of its list
+			Placed,
+		};
+		entt::entity entity {entt::null};
+		Step step {Step::Hidden};
+		/// A worker could not find what the thing shows without a change of the game's state, for example a load. The
+		/// main thread then does the whole visit.
+		bool onMainThread {false};
+		uint32_t segment {0};
+		float scale {1.0f};
+		/// The land's draw list gets a note on whether the thing stays drawn (see NoteKept)
+		bool noted {false};
+		bool notedFadedOut {false};
+		entt::id_type notedBox {0};
+		/// The thing is too far off to be drawn: the walk keeps it with the gone things
+		bool gone {false};
+		/// The kept walk keeps the thing as gone
+		bool foundGone {false};
+		/// The creed object shows its glow
+		bool creedShown {false};
+		const components::CreedObject* creed {nullptr};
+		/// How opaque the thing is while it fades out
+		std::optional<uint8_t> fadingAlpha;
+		/// A villager too far off shows as a smudge
+		bool farVillager {false};
+		/// A part of a building that goes up shows, thus the cursor can find it
+		bool partlyShown {false};
+		/// The thing goes in the fading lists
+		bool fading {false};
+		graphics::InstanceListKey list {};
+		ListSlots::value_type* slots {nullptr};
+		/// The model where the thing stands, before the changes of its look
+		glm::mat4 placedModel {1.0f};
+		/// The model that the instance draws
+		glm::mat4 model {1.0f};
+		/// The looks of the first and the second draw (only a felled tree has a second draw)
+		glm::vec4 firstLook {0.0f};
+		glm::vec4 secondLook {0.0f};
+		bool drawnTwice {false};
+		uint8_t levelBit {0};
+		/// An animal keeps its place among the instances of its model in the matrix
+		bool animalPose {false};
+		bool placed {false};
+		bool mapPlaceLit {false};
+		bool drawnObject {false};
+		bool animal {false};
+		bool highDetail {false};
+		bool inHand {false};
+		std::optional<glm::vec2> lightOffset;
+		std::optional<uint8_t> seeThroughRef;
+		std::optional<uint32_t> atOncePlace;
+		std::optional<RenderContext::SortPoint> sortPoint;
+		std::span<const glm::mat4> bones;
+		std::optional<HeldThing> held;
+		glm::mat4 castModel {1.0f};
+		entt::id_type drawnMesh {0};
+		entt::id_type ownDrawnMesh {0};
+	};
+	/// A thing that the kept walk visits, with the model and the place that the visit uses
+	struct ThingVisit
+	{
+		entt::entity entity;
+		const components::Mesh* mesh;
+		const components::Transform* transform;
+	};
+	/// The visits of the kept walk in this frame and what each shows, kept to use the memory again
+	std::vector<ThingVisit> _thingVisits;
+	std::vector<ThingDraw> _thingDraws;
+	/// The visit of each entry of the kept walk, k_NoVisit for an entry that the walk does not visit
+	std::vector<uint32_t> _entryVisits;
+	static constexpr uint32_t k_NoVisit = std::numeric_limits<uint32_t>::max();
+	/// The threads that find what the things of the walk show
+	std::unique_ptr<WorkerPool> _walkWorkers;
 	/// A tree as it is drawn this frame, before the trees are laid out by mesh and detail
 	struct PlacedTree
 	{
@@ -207,16 +310,16 @@ private:
 	/// the new order and keeps what it found for the things that stay. It marks the things that changed as not known.
 	[[nodiscard]] bool UseKeptWalk(const Registry& registry, const ObjectDrawListSystemInterface* drawList,
 	                               std::span<const entt::entity> parts);
-	/// Call `place` for each thing with a model, by the walk that the config asks for (see InstanceWalkMode). `found` is
-	/// what `place` found for the thing that it visited.
-	template <typename Place>
-	void WalkThings(const Place& place, WalkFind& found, const Registry& registry, uint32_t& segmentPlaced,
+	/// Visit each thing with a model, by the walk that the config asks for (see InstanceWalkMode). `found` is what the
+	/// visit found for the thing. `visits` has the steps of a visit (see ThingVisits).
+	template <typename Visits>
+	void WalkThings(const Visits& visits, WalkFind& found, const Registry& registry, uint32_t& segmentPlaced,
 	                uint32_t& lastSegment, const ObjectDrawListSystemInterface* drawList, bool drawBoundingBox, bool& fits);
-	/// Call `place` for each thing of the walk, as EachBySegment does, but only for the things that the kept walk does not
-	/// know to show nothing. Copy the slots of the kept things too far off. `parts` are the things that the draw of
-	/// another thing draws, sorted.
-	template <typename Place>
-	void EachKept(const Place& place, WalkFind& found, const Registry& registry, uint32_t& placed, const uint32_t& last,
+	/// Visit each thing of the walk, as EachBySegment does, but only the things that the kept walk does not know to show
+	/// nothing. Copy the slots of the kept things too far off. `parts` are the things that the draw of another thing
+	/// draws, sorted. The worker threads find what the things show first, then this thread places them in order.
+	template <typename Visits>
+	void EachKept(const Visits& visits, WalkFind& found, const Registry& registry, uint32_t& placed, const uint32_t& last,
 	              const ObjectDrawListSystemInterface& drawList, std::span<const entt::entity> parts, bool drawBoundingBox,
 	              bool& fits);
 	/// A thing too far off to be drawn keeps a place at the back of the instances of its list. `fits` goes false when

@@ -1115,6 +1115,11 @@ bool SpellIconSystem::ValidToTap(entt::entity icon, PlayerNames player) const
 
 bool SpellIconSystem::Shown(entt::entity icon) const
 {
+	return ShownWith(icon, nullptr);
+}
+
+bool SpellIconSystem::ShownWith(entt::entity icon, const magic::spell_icons::HandOffers* offers) const
+{
 	const auto& registry = Entities();
 	const auto* worshipIcon = registry.Valid(icon) ? registry.TryGet<const WorshipIcon>(icon) : nullptr;
 	if (worshipIcon == nullptr || !registry.Valid(worshipIcon->site))
@@ -1124,16 +1129,21 @@ bool SpellIconSystem::Shown(entt::entity icon) const
 	const auto built = Locator::worshipSiteSystem::has_value()
 	                       ? std::optional(Locator::worshipSiteSystem::value().IsBuilt(worshipIcon->site))
 	                       : std::nullopt;
-	return icons::Shown(built, OfferedByCentreWithLife(worshipIcon->site, worshipIcon->seed));
+	return icons::Shown(built, OfferedByCentreWithLife(worshipIcon->site, worshipIcon->seed, offers));
 }
 
-std::optional<bool> SpellIconSystem::OfferedByCentreWithLife(entt::entity site, SpellSeedType seed) const
+std::optional<bool> SpellIconSystem::OfferedByCentreWithLife(entt::entity site, SpellSeedType seed,
+                                                             const icons::HandOffers* offers) const
 {
 	const auto& registry = Entities();
 	const auto* component = registry.TryGet<const WorshipSite>(site);
 	if (component == nullptr)
 	{
 		return std::nullopt;
+	}
+	if (offers != nullptr)
+	{
+		return offers->Offered(component->towns, seed);
 	}
 	std::optional<bool> offered;
 	registry.Each<const TownCentreIcon>([&](const TownCentreIcon& hand) {
@@ -1147,6 +1157,18 @@ std::optional<bool> SpellIconSystem::OfferedByCentreWithLife(entt::entity site, 
 		offered = registry.Valid(hand.centre) && (life == nullptr || life->life > 0.0f);
 	});
 	return offered;
+}
+
+icons::HandOffers SpellIconSystem::HandOffersNow() const
+{
+	const auto& registry = Entities();
+	icons::HandOffers offers;
+	registry.Each<const TownCentreIcon>([&registry, &offers](const TownCentreIcon& hand) {
+		// A centre with no life component has all of its life
+		const auto* life = registry.Valid(hand.centre) ? registry.TryGet<const ObjectLife>(hand.centre) : nullptr;
+		offers.Add(hand.town, hand.seed, registry.Valid(hand.centre) && (life == nullptr || life->life > 0.0f));
+	});
+	return offers;
 }
 
 bool SpellIconSystem::Tap(entt::entity icon, PlayerNames player)

@@ -36,6 +36,7 @@
 #include "3D/L3DMesh.h"
 #include "3D/PhysicsDrawMatrix.h"
 #include "Camera/Camera.h"
+#include "Common/WorkerPools.h"
 #include "Creature/CreatureEnvironmentMap.h"
 #include "Creature/CreatureFizzLook.h"
 #include "ECS/BoatFilmBoat.h"
@@ -171,10 +172,21 @@ static_assert(openblack::graphics::object_tint::k_MostGrainFlow == openblack::ma
 constexpr uint32_t k_IconLitColour = 0xFFFFFFu;
 
 /// Whether an object is drawn whole with the others: a building drawn as far up as it stands is drawn by itself
+bool DrawnWhole(const openblack::ecs::systems::BuildingDamageSystemInterface* buildings, entt::entity entity)
+{
+	return buildings == nullptr || buildings->DrawsWhole(entity);
+}
+
+/// The system of the broken buildings, or null when there is none
+const openblack::ecs::systems::BuildingDamageSystemInterface* Buildings()
+{
+	return openblack::Locator::buildingDamageSystem::has_value() ? &openblack::Locator::buildingDamageSystem::value() : nullptr;
+}
+
+/// Whether an object is drawn whole with the others, as above
 bool DrawnWhole(entt::entity entity)
 {
-	return !openblack::Locator::buildingDamageSystem::has_value() ||
-	       openblack::Locator::buildingDamageSystem::value().DrawsWhole(entity);
+	return DrawnWhole(Buildings(), entity);
 }
 
 /// Whether the phantom building of a scaffold takes the shape of the land under it
@@ -322,6 +334,18 @@ struct SegmentPasses
 	uint32_t& placed;
 	/// The last segment that a thing is in, found by the first pass
 	const uint32_t& last;
+};
+
+/// The steps of a visit of the walk over the things with a model
+template <typename Prepare, typename Place, typename PlaceDrawn>
+struct ThingVisits
+{
+	/// Find what a thing shows, on any thread
+	Prepare prepare;
+	/// Do the whole visit of a thing on the main thread
+	Place place;
+	/// Place what a thing shows, on the main thread, in the order of the walk
+	PlaceDrawn placeDrawn;
 };
 
 /// Call `place` for each entity with a model and a transform: in the first pass, then again in a pass for each later
@@ -1007,9 +1031,9 @@ bool RenderingSystem::UseKeptWalk(const Registry& registry, const ObjectDrawList
 	return true;
 }
 
-template <typename Place>
-void RenderingSystem::EachKept(const Place& place, WalkFind& found, const openblack::ecs::Registry& registry, uint32_t& placed,
-                               const uint32_t& last, const ObjectDrawListSystemInterface& drawList,
+template <typename Visits>
+void RenderingSystem::EachKept(const Visits& visits, WalkFind& found, const openblack::ecs::Registry& registry,
+                               uint32_t& placed, const uint32_t& last, const ObjectDrawListSystemInterface& drawList,
                                std::span<const entt::entity> parts, bool drawBoundingBox, bool& fits)
 {
 	using graphics::instance_walk::Kind;
@@ -1020,14 +1044,65 @@ void RenderingSystem::EachKept(const Place& place, WalkFind& found, const openbl
 	const InstanceWalkKinds<ComponentLookups> kinds(registry);
 	const InstanceWalkPlaceKinds<ComponentLookups> placeKinds(registry);
 	const bool drawAll = drawList.GetFrame().drawAll;
-	const auto visit = [&place, &models, &places](entt::entity entity) {
-		place(entity, *models.TryGet(entity), *places.TryGet(entity));
+	constexpr auto k_GhostsNotPlaced = entt::exclude<TempleInteriorPart, Tree, AtHome, HiddenByState, VillageTotemGhostHidden>;
+	// The walk visits each entry that is not known to show nothing and does not stay home or hidden. The phantom
+	// buildings of the scaffolds come after the entries, with the model of the copy.
+	const auto entries = _keptWalk.Entries();
+	_thingVisits.clear();
+	_entryVisits.assign(entries.size(), k_NoVisit);
+	for (size_t index = 0; index < entries.size(); ++index)
+	{
+		const auto& entry = entries[index];
+		if ((entry.kind == Kind::Live || entry.kind == Kind::Unknown) && !hidden.Any(entry.entity))
+		{
+			_entryVisits[index] = static_cast<uint32_t>(_thingVisits.size());
+			_thingVisits.push_back({entry.entity, models.TryGet(entry.entity), places.TryGet(entry.entity)});
+		}
+	}
+	const size_t firstGhost = _thingVisits.size();
+	registry.Each<const ScaffoldGhost, const Transform>(
+	    [this](entt::entity entity, const ScaffoldGhost& ghost, const Transform& transform) {
+		    if (ghost.model.has_value())
+		    {
+			    _thingVisits.push_back({entity, &*ghost.model, &transform});
+		    }
+	    },
+	    k_GhostsNotPlaced);
+	// The worker threads find what each thing shows. Each job does a run of things, as one thing is a small job.
+	constexpr size_t k_ThingsInJob = 64;
+	_thingDraws.resize(_thingVisits.size());
+	if (_walkWorkers == nullptr)
+	{
+		_walkWorkers = MakeWorkerPool();
+	}
+	_walkWorkers->ForEach((_thingVisits.size() + k_ThingsInJob - 1) / k_ThingsInJob,
+	                      [this, &visits](size_t job, size_t /*lane*/) {
+		                      const size_t end = std::min(_thingVisits.size(), (job + 1) * k_ThingsInJob);
+		                      for (size_t index = job * k_ThingsInJob; index < end; ++index)
+		                      {
+			                      const auto& thing = _thingVisits[index];
+			                      _thingDraws[index] = visits.prepare(thing.entity, *thing.mesh, *thing.transform);
+		                      }
+	                      });
+	// This thread places the things in the order of the walk. A thing that a worker could not do, it visits whole.
+	const auto placeVisit = [this, &visits](size_t index) {
+		const auto& draw = _thingDraws[index];
+		if (draw.onMainThread)
+		{
+			const auto& thing = _thingVisits[index];
+			visits.place(thing.entity, *thing.mesh, *thing.transform);
+			return;
+		}
+		visits.placeDrawn(draw);
 	};
+	const auto visitEntry = [this, &placeVisit](size_t index) { placeVisit(_entryVisits[index]); };
 	do
 	{
-		for (auto& entry : _keptWalk.Entries())
+		for (size_t index = 0; index < entries.size(); ++index)
 		{
+			auto& entry = entries[index];
 			const auto entity = entry.entity;
+			const auto visit = [&visitEntry, index](entt::entity /*entity*/) { visitEntry(index); };
 			switch (entry.kind)
 			{
 			case Kind::Skipped:
@@ -1083,14 +1158,10 @@ void RenderingSystem::EachKept(const Place& place, WalkFind& found, const openbl
 				break;
 			}
 		}
-		registry.Each<const ScaffoldGhost, const Transform>(
-		    [&place](entt::entity entity, const ScaffoldGhost& ghost, const Transform& transform) {
-			    if (ghost.model.has_value())
-			    {
-				    place(entity, *ghost.model, transform);
-			    }
-		    },
-		    entt::exclude<TempleInteriorPart, Tree, AtHome, HiddenByState, VillageTotemGhostHidden>);
+		for (size_t index = firstGhost; index < _thingVisits.size(); ++index)
+		{
+			placeVisit(index);
+		}
 	} while (placed++ < last);
 }
 
@@ -1308,8 +1379,8 @@ std::array<uint64_t, RenderingSystem::k_WalkDigestParts> RenderingSystem::WalkDi
 	return values;
 }
 
-template <typename Place>
-void RenderingSystem::WalkThings(const Place& place, WalkFind& found, const openblack::ecs::Registry& registry,
+template <typename Visits>
+void RenderingSystem::WalkThings(const Visits& visits, WalkFind& found, const openblack::ecs::Registry& registry,
                                  uint32_t& segmentPlaced, uint32_t& lastSegment, const ObjectDrawListSystemInterface* drawList,
                                  bool drawBoundingBox, bool& fits)
 {
@@ -1318,18 +1389,18 @@ void RenderingSystem::WalkThings(const Place& place, WalkFind& found, const open
 	const auto parts = TotemParts(registry);
 	if (walkMode == InstanceWalkMode::Full || !UseKeptWalk(registry, drawList, parts))
 	{
-		EachBySegment(place, passes);
+		EachBySegment(visits.place, passes);
 	}
 	else if (walkMode == InstanceWalkMode::Kept)
 	{
-		EachKept(place, found, registry, segmentPlaced, lastSegment, *drawList, parts, drawBoundingBox, fits);
+		EachKept(visits, found, registry, segmentPlaced, lastSegment, *drawList, parts, drawBoundingBox, fits);
 	}
 	else
 	{
 		// Do the kept walk, then the full walk from the same start, and keep what the full walk gives
 		const auto before = SaveWalkState();
 		const bool fitsBefore = fits;
-		EachKept(place, found, registry, segmentPlaced, lastSegment, *drawList, parts, drawBoundingBox, fits);
+		EachKept(visits, found, registry, segmentPlaced, lastSegment, *drawList, parts, drawBoundingBox, fits);
 		const auto kept = WalkDigest(fits);
 		// On a frame that draws all of the list, the full walk notes again which listed things stay drawn. A note that
 		// the kept walk did not give changes the count.
@@ -1338,7 +1409,7 @@ void RenderingSystem::WalkThings(const Place& place, WalkFind& found, const open
 		fits = fitsBefore;
 		segmentPlaced = 0;
 		lastSegment = 0;
-		EachBySegment(place, passes);
+		EachBySegment(visits.place, passes);
 		const auto full = WalkDigest(fits);
 		++_keptWalkCounts.checked;
 		const bool notesDiffer = drawList->GetSummary().kept != keptNotes;
@@ -1523,725 +1594,918 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 	const auto lifelessTotemParts = LifelessTotemParts(registry);
 	// What the visit found for the thing, for the kept walk
 	WalkFind found;
-	WalkThings(
-	    [this, &registry, &vegetation, &meshes, &fits, &fizzOrder, &segmentPlaced, &lastSegment, drawBoundingBox, camera, &view,
-	     modelDetail, drawList, drawnHand, &drawnPlaces, &villagerPoses, &highDetails, &drawnScales, &physicsPoses,
-	     &detailMeshes, &lifelessTotemParts, &hands, &highlights, &creatureMorphs, &terrainMorphs, &ghosts, &creeds, &stores,
-	     &detailStores, &drawnStores, &found](entt::entity entity, const Mesh& mesh, const Transform& transform) {
-		    // The hands of the other gods and the right hands have no model on the screen
-		    if (!graphics::drawn_hand::Drawn(hands.Has(entity), entity, drawnHand))
-		    {
-			    return;
-		    }
-		    // A script highlight that its draw list did not select in this frame is not drawn
-		    if (const auto* highlight = highlights.TryGet(entity); highlight != nullptr && highlight->hidden)
-		    {
-			    return;
-		    }
-		    // A pot that holds nothing is not drawn in a hand, and a plain pot that holds nothing is not drawn at all
-		    if (const auto* pot = stores.TryGet<Pot>(entity);
-		        pot != nullptr && !PotShown(*pot, stores.AnyOf<InHand, HeldByCreature>(entity)))
-		    {
-			    return;
-		    }
-		    // A stone hand shows only while its village centre stands in a town, is drawn and has life
-		    if (const auto* stoneHand = stores.TryGet<TownCentreIcon>(entity);
-		        stoneHand != nullptr && !openblack::ecs::stone_hands::CentreShowsHands(registry, drawList, stoneHand->centre))
-		    {
-			    return;
-		    }
-		    // A village totem with no life shows nothing. It stays drawn while the camera does not move.
-		    if (std::ranges::binary_search(lifelessTotemParts, entity))
-		    {
-			    if (drawList != nullptr && drawList->GetFrame().drawAll && drawList->NotesKept(entity))
-			    {
-				    drawList->NoteFullFrame(entity, true);
-			    }
-			    return;
-		    }
-		    const auto segment = fizzOrder.SegmentOf(entity);
-		    lastSegment = std::max(lastSegment, segment);
-		    if (segment != segmentPlaced)
-		    {
-			    return;
-		    }
-		    // Whether the land's draw list draws the thing. The walk finds it one time for each thing.
-		    std::optional<bool> listedMemo;
-		    const auto listed = [&listedMemo, drawList, &registry, entity, &drawnStores] {
-			    if (!listedMemo.has_value())
-			    {
-				    listedMemo = drawList == nullptr || drawList->DrawnWith(registry, entity, drawnStores);
-			    }
-			    return *listedMemo;
-		    };
-		    // A thing of several meshes or a creature that the land's draw list leaves out is not drawn and leaves
-		    // nothing. A creed object is noted first. Thus the walk does not find the place of the others.
-		    if (!creeds.Has(entity) && (detailMeshes.Has(entity) || creatureMorphs.Has(entity)) && !listed())
-		    {
-			    found.kind = graphics::instance_walk::Kind::Skipped;
-			    return;
-		    }
-		    // A villager is drawn gliding between its turns and turning after the way it faces; one held by the opening's
-		    // hand is drawn in its grip
-		    const auto* villagerPose = villagerPoses.TryGet(entity);
-		    // A walking creature is drawn between its last two turns, and what it holds in its drawn hand
-		    const auto drawnPlace = drawnPlaces.Of(entity, transform);
-		    const auto standsAt = DrawnPosition(drawnPlace.position, villagerPose);
-		    const auto rotation = DrawnRotation(drawnPlace.rotation, villagerPose);
-		    const auto* highDetail = highDetails.TryGet(entity);
-		    const auto drawnAt =
-		        highDetail != nullptr ? openblack::ecs::high_detail_rules::DrawnAt(highDetail->heldAt, standsAt) : standsAt;
-		    // A scaffold on a building site becomes small as the building grows
-		    const auto* drawnScale = drawnScales.TryGet(entity);
-		    auto modelMatrix =
-		        PlacedMatrix(drawnAt, rotation, drawnScale != nullptr ? glm::vec3(drawnScale->scale) : transform.scale);
-		    // A body moving in the physics is drawn between its last two turns, and not at all once sunk under the sea
-		    const auto* drawn = physicsPoses.TryGet(entity);
-		    const auto placed = physics_draw::ModelMatrix(modelMatrix, drawn);
-		    modelMatrix = placed.value_or(glm::mat4(0.0f));
+	// Find what one thing shows. This step only reads the game's state, thus a worker thread can do it. On a worker
+	// thread it does not load a resource: when a resource is not loaded, it tells the main thread to do the whole visit.
+	// The system of the broken buildings, found one time for all the things
+	const auto* buildings = Buildings();
+	const auto prepare = [this, buildings, &registry, &vegetation, &meshes, &fizzOrder, camera, &view, modelDetail, drawList,
+	                      drawnHand, &drawnPlaces, &villagerPoses, &highDetails, &drawnScales, &physicsPoses, &detailMeshes,
+	                      &lifelessTotemParts, &hands, &highlights, &creatureMorphs, &terrainMorphs, &ghosts, &creeds, &stores,
+	                      &detailStores, &drawnStores](entt::entity entity, const Mesh& mesh, const Transform& transform,
+	                                                   std::optional<uint32_t> onlySegment) {
+		using Step = ThingDraw::Step;
+		// On the main thread, a visit stops at a thing of another segment, as the pass places only one segment
+		const bool onWorker = !onlySegment.has_value();
+		ThingDraw draw {.entity = entity, .scale = transform.scale.x};
+		const auto toMainThread = [&draw] {
+			draw.onMainThread = true;
+			return draw;
+		};
+		// The box of a mesh. A worker does not add a box to the kept boxes.
+		using KnownBox = std::optional<std::optional<AxisAlignedBoundingBox>>;
+		const auto boxOf = [this, &meshes, onWorker](entt::id_type id) -> KnownBox {
+			if (!onWorker)
+			{
+				return KnownBox(std::in_place, MeshBox(id));
+			}
+			if (const auto kept = _meshBoxes.find(id); kept != _meshBoxes.end())
+			{
+				return KnownBox(std::in_place, kept->second);
+			}
+			if (const auto* loaded = meshes.FindLoaded(id); loaded != nullptr)
+			{
+				return KnownBox(std::in_place, loaded->GetBoundingBox());
+			}
+			if (!meshes.Contains(id))
+			{
+				return KnownBox(std::in_place, std::nullopt);
+			}
+			return std::nullopt;
+		};
+		// A loaded mesh. Null on a worker when the mesh is not loaded.
+		const auto meshAt = [&meshes, onWorker](entt::id_type id) -> const graphics::L3DMesh* {
+			return onWorker ? meshes.FindLoaded(id) : &*meshes.Handle(id);
+		};
+		// The hands of the other gods and the right hands have no model on the screen
+		if (!graphics::drawn_hand::Drawn(hands.Has(entity), entity, drawnHand))
+		{
+			return draw;
+		}
+		// A script highlight that its draw list did not select in this frame is not drawn
+		if (const auto* highlight = highlights.TryGet(entity); highlight != nullptr && highlight->hidden)
+		{
+			return draw;
+		}
+		// A pot that holds nothing is not drawn in a hand, and a plain pot that holds nothing is not drawn at all
+		if (const auto* pot = stores.TryGet<Pot>(entity);
+		    pot != nullptr && !PotShown(*pot, stores.AnyOf<InHand, HeldByCreature>(entity)))
+		{
+			return draw;
+		}
+		// A stone hand shows only while its village centre stands in a town, is drawn and has life
+		if (const auto* stoneHand = stores.TryGet<TownCentreIcon>(entity);
+		    stoneHand != nullptr && !openblack::ecs::stone_hands::CentreShowsHands(registry, drawList, stoneHand->centre))
+		{
+			return draw;
+		}
+		// A village totem with no life shows nothing. It stays drawn while the camera does not move.
+		if (std::ranges::binary_search(lifelessTotemParts, entity))
+		{
+			draw.step = Step::LifelessTotem;
+			return draw;
+		}
+		draw.segment = fizzOrder.SegmentOf(entity);
+		if (onlySegment.has_value() && draw.segment != *onlySegment)
+		{
+			draw.step = Step::Done;
+			return draw;
+		}
+		// Whether the land's draw list draws the thing. The walk finds it one time for each thing.
+		std::optional<bool> listedMemo;
+		const auto listed = [&listedMemo, drawList, &registry, entity, &drawnStores] {
+			if (!listedMemo.has_value())
+			{
+				listedMemo = drawList == nullptr || drawList->DrawnWith(registry, entity, drawnStores);
+			}
+			return *listedMemo;
+		};
+		// A thing of several meshes or a creature that the land's draw list leaves out is not drawn and leaves
+		// nothing. A creed object is noted first. Thus the walk does not find the place of the others.
+		if (!creeds.Has(entity) && (detailMeshes.Has(entity) || creatureMorphs.Has(entity)) && !listed())
+		{
+			draw.step = Step::Skipped;
+			return draw;
+		}
+		// A villager is drawn gliding between its turns and turning after the way it faces; one held by the opening's
+		// hand is drawn in its grip
+		const auto* villagerPose = villagerPoses.TryGet(entity);
+		// A walking creature is drawn between its last two turns, and what it holds in its drawn hand
+		const auto drawnPlace = drawnPlaces.Of(entity, transform);
+		const auto standsAt = DrawnPosition(drawnPlace.position, villagerPose);
+		const auto rotation = DrawnRotation(drawnPlace.rotation, villagerPose);
+		const auto* highDetail = highDetails.TryGet(entity);
+		const auto drawnAt =
+		    highDetail != nullptr ? openblack::ecs::high_detail_rules::DrawnAt(highDetail->heldAt, standsAt) : standsAt;
+		// A scaffold on a building site becomes small as the building grows
+		const auto* drawnScale = drawnScales.TryGet(entity);
+		auto modelMatrix =
+		    PlacedMatrix(drawnAt, rotation, drawnScale != nullptr ? glm::vec3(drawnScale->scale) : transform.scale);
+		// A body moving in the physics is drawn between its last two turns, and not at all once sunk under the sea
+		const auto* drawn = physicsPoses.TryGet(entity);
+		const auto placed = physics_draw::ModelMatrix(modelMatrix, drawn);
+		modelMatrix = placed.value_or(glm::mat4(0.0f));
+		draw.placedModel = modelMatrix;
+		draw.placed = placed.has_value();
 
-		    // A creed object draws only its glow when the land's draw list has it. Its own model is never drawn, but the
-		    // cursor finds it there.
-		    if (const auto* creed = creeds.TryGet(entity); creed != nullptr)
-		    {
-			    // On a frame that draws all of the draw list, note whether the creed stays drawn, as for other things
-			    if (drawList != nullptr && drawList->GetFrame().drawAll && drawList->NotesKept(entity))
-			    {
-				    NoteKept(*drawList, registry, entity, modelMatrix, transform.scale.x, mesh.id, false);
-			    }
-			    if (listed() && placed.has_value())
-			    {
-				    _renderContext.drawnObjects.push_back({.entity = entity, .model = modelMatrix});
-				    _renderContext.creedGlowDraws.push_back({
-				        .model = openblack::ecs::mobile_object_class::CreedGlowModel(modelMatrix, creed->glowScale),
-				        .zoom = creature_hand_glow::Zoom(
-				            {.power = openblack::ecs::mobile_object_class::k_CreedGlowPower, .scale = creed->glowScale}),
-				        .slide = creed->motion.slide,
-				        .position = glm::vec3(modelMatrix[3]),
-				        .size = transform.scale.x * creed->glowScale,
-				    });
-			    }
-			    return;
-		    }
+		// A creed object draws only its glow when the land's draw list has it. Its own model is never drawn, but the
+		// cursor finds it there.
+		const bool noteKept = drawList != nullptr && drawList->GetFrame().drawAll && drawList->NotesKept(entity);
+		if (const auto* creed = creeds.TryGet(entity); creed != nullptr)
+		{
+			draw.step = Step::Creed;
+			draw.creed = creed;
+			// On a frame that draws all of the draw list, note whether the creed stays drawn, as for other things
+			draw.noted = noteKept;
+			draw.notedBox = mesh.id;
+			draw.creedShown = listed() && placed.has_value();
+			return draw;
+		}
 
-		    // A thing on the land is drawn in less detail the further off it is, fades out, then isn't drawn; a villager
-		    // then shows only as a smudge on a blob while it stands above the sea. One flying in the physics or one that
-		    // is kept in view never fades, and one a script draws in high detail is drawn in full however far off.
-		    // A broken building is drawn with its broken model
-		    const auto ownDrawnMesh =
-		        Locator::buildingDamageSystem::has_value()
-		            ? openblack::ecs::building_damage::DrawnMeshOf(stores.TryGet<BuildingDamage>(entity), mesh.id)
-		            : mesh.id;
-		    auto drawnMesh = ownDrawnMesh;
-		    // The thing goes in the list of its mesh that takes the shape of the land, or in the rigid list
-		    const auto* ghostOf = ghosts.TryGet(entity);
-		    const bool followsLand = ghostOf != nullptr ? GhostFollowsLand(registry, *ghostOf) : terrainMorphs.Has(entity);
-		    const auto listOf = [followsLand](entt::id_type drawn) {
-			    return graphics::InstanceListKey {.mesh = drawn, .followsLand = followsLand};
-		    };
-		    auto* slotMap = &_instanceSlots;
-		    std::optional<uint8_t> fade;
-		    std::optional<uint8_t> seeThroughRef;
-		    std::optional<RenderContext::SortPoint> sortPoint;
-		    auto level = graphics::mesh_detail::Mesh::High;
-		    bool gone = false;
-		    const auto* detail = detailMeshes.TryGet(entity);
-		    // On a frame that draws all of the land's draw list, note which listed things stay drawn while the camera
-		    // stands still. The icon of a village totem is noted too: it keeps its totem drawn. A thing of several meshes
-		    // uses the box of its standard mesh. Another thing uses its own mesh, also a broken building, which shows its
-		    // broken model.
-		    const bool noteKept = drawList != nullptr && drawList->GetFrame().drawAll && drawList->NotesKept(entity);
-		    const auto keptBox =
-		        detail != nullptr ? detail->meshes.at(static_cast<size_t>(graphics::mesh_detail::Mesh::Standard)) : mesh.id;
-		    bool noted = false;
-		    if (!listed())
-		    {
-			    // Of the things on the land's blocks only those in the land's draw list are drawn. One left out leaves
-			    // what it stands on painted, as one too far off does; the living and the creatures leave nothing.
-			    if (detail != nullptr || creatureMorphs.Has(entity))
-			    {
-				    return;
-			    }
-			    gone = true;
-			    _goneThings.push(entity);
-			    found = {.kind = graphics::instance_walk::Kind::Gone, .list = listOf(drawnMesh), .model = modelMatrix};
-		    }
-		    else if (const auto* ghost = ghostOf; ghost != nullptr && !ghost->yard)
-		    {
-			    // The phantom building of a scaffold is drawn whole at any distance, blended by its own alpha among the
-			    // things that fade out
-			    slotMap = &_fadingSlots;
-			    fade = ghost->alpha;
-			    _fadingThings.emplace(entity, ghost->alpha);
-			    seeThroughRef = openblack::ecs::scaffold_ghost::SeeThroughRef(stores.AllOf<InHand>(ghost->scaffold));
-		    }
-		    else if (ghost != nullptr)
-		    {
-			    // The copy of a scaffold at its yard place is drawn in less detail the further off it is, and not at
-			    // all beyond. Where it fades out, the fade replaces the alpha of its pulse.
-			    auto alpha = ghost->alpha;
-			    if (camera != nullptr)
-			    {
-				    if (const auto& box = MeshBox(drawnMesh); box.has_value())
-				    {
-					    const auto choice = ChooseDetail(
-					        *box, 0.0f, modelMatrix, transform.scale.x, [] { return true; }, *view, modelDetail);
-					    if (!choice.mesh.has_value())
-					    {
-						    return;
-					    }
-					    level = *choice.mesh;
-					    alpha = choice.alpha.value_or(alpha);
-				    }
-			    }
-			    slotMap = &_fadingSlots;
-			    fade = alpha;
-			    _fadingThings.emplace(entity, alpha);
-			    seeThroughRef = openblack::ecs::yard_copy::SeeThroughRef(ghost->alpha);
-			    // The copy sorts by the distance of its workshop, not by its own place. The copies of one workshop come in
-			    // the order of its scaffold list.
-			    if (const auto* workshop =
-			            registry.Valid(ghost->workshop) ? registry.TryGet<const Transform>(ghost->workshop) : nullptr;
-			        workshop != nullptr)
-			    {
-				    const auto* yard = registry.TryGet<const Workshop>(ghost->workshop);
-				    const auto index =
-				        yard != nullptr ? std::ranges::find(yard->scaffolds, ghost->scaffold) - yard->scaffolds.begin() : 0;
-				    sortPoint = RenderContext::SortPoint {
-				        .point = workshop->position,
-				        .order = graphics::zsort::YardCopyOrder(ListPlace(ghost->workshop), static_cast<uint32_t>(index))};
-			    }
-		    }
-		    else if (openblack::ecs::high_detail_rules::DrawsHighMeshAtAnyDistance(detail != nullptr, highDetails.Has(entity),
-		                                                                           terrainMorphs.Has(entity)))
-		    {
-			    drawnMesh = detail->meshes.at(static_cast<size_t>(graphics::mesh_detail::Mesh::High));
-		    }
-		    else if (camera != nullptr && (detail == nullptr || !terrainMorphs.Has(entity)) && detailStores.Banded(entity) &&
-		             (detail != nullptr || detailStores.BandedNow(entity)))
-		    {
-			    // A villager's bands are by its standard mesh's box, any other thing's by its own
-			    const auto bounding = detail != nullptr
-			                              ? detail->meshes.at(static_cast<size_t>(graphics::mesh_detail::Mesh::Standard))
-			                              : drawnMesh;
-			    if (const auto& box = MeshBox(bounding); box.has_value())
-			    {
-				    const float drawImportance = detailStores.Importance(entity);
-				    const auto choice = ChooseDetail(
-				        *box, drawImportance, modelMatrix, transform.scale.x,
-				        [&registry, &detailStores, entity] {
-					        return detailStores.Disappears(entity, IsTownCentre(registry, entity));
-				        },
-				        *view, modelDetail, stores.AllOf<Villager>(entity));
-				    if (noteKept)
-				    {
-					    NoteKept(*drawList, registry, entity, modelMatrix, transform.scale.x, keptBox,
-					             !choice.mesh.has_value());
-					    noted = true;
-				    }
-				    if (!choice.mesh.has_value())
-				    {
-					    if (detail == nullptr)
-					    {
-						    gone = true;
-						    _goneThings.push(entity);
-					    }
-					    else if (!stores.AllOf<Villager>(entity))
-					    {
-						    // Any other thing of several meshes, an animal, leaves nothing behind
-						    return;
-					    }
-					    else
-					    {
-						    const auto position = glm::vec3(modelMatrix[3]);
-						    if (placed.has_value() && position.y > graphics::ground_blobs::k_LowestHeight)
-						    {
-							    _renderContext.farVillagers.push_back(
-							        {.entity = entity, .position = position, .scale = transform.scale.x});
-							    _farSmudgeScale = _farSmudgeScale.value_or(transform.scale.x);
-						    }
-						    return;
-					    }
-				    }
-				    else
-				    {
-					    level = *choice.mesh;
-					    if (detail != nullptr)
-					    {
-						    drawnMesh = detail->meshes.at(static_cast<size_t>(level));
-					    }
-					    if (choice.alpha.has_value())
-					    {
-						    slotMap = &_fadingSlots;
-						    fade = choice.alpha;
-						    _fadingThings.emplace(entity, *choice.alpha);
-					    }
-				    }
-			    }
-		    }
+		// A thing on the land is drawn in less detail the further off it is, fades out, then isn't drawn; a villager
+		// then shows only as a smudge on a blob while it stands above the sea. One flying in the physics or one that
+		// is kept in view never fades, and one a script draws in high detail is drawn in full however far off.
+		// A broken building is drawn with its broken model
+		const auto ownDrawnMesh =
+		    buildings != nullptr ? openblack::ecs::building_damage::DrawnMeshOf(stores.TryGet<BuildingDamage>(entity), mesh.id)
+		                         : mesh.id;
+		auto drawnMesh = ownDrawnMesh;
+		// The thing goes in the list of its mesh that takes the shape of the land, or in the rigid list
+		const auto* ghostOf = ghosts.TryGet(entity);
+		const bool followsLand = ghostOf != nullptr ? GhostFollowsLand(registry, *ghostOf) : terrainMorphs.Has(entity);
+		const auto listOf = [followsLand](entt::id_type id) {
+			return graphics::InstanceListKey {.mesh = id, .followsLand = followsLand};
+		};
+		auto* slotMap = &_instanceSlots;
+		std::optional<uint8_t> fade;
+		std::optional<RenderContext::SortPoint> sortPoint;
+		auto level = graphics::mesh_detail::Mesh::High;
+		bool gone = false;
+		const auto* detail = detailMeshes.TryGet(entity);
+		// On a frame that draws all of the land's draw list, note which listed things stay drawn while the camera
+		// stands still. The icon of a village totem is noted too: it keeps its totem drawn. A thing of several meshes
+		// uses the box of its standard mesh. Another thing uses its own mesh, also a broken building, which shows its
+		// broken model.
+		draw.notedBox =
+		    detail != nullptr ? detail->meshes.at(static_cast<size_t>(graphics::mesh_detail::Mesh::Standard)) : mesh.id;
+		if (!listed())
+		{
+			// Of the things on the land's blocks only those in the land's draw list are drawn. One left out leaves
+			// what it stands on painted, as one too far off does; the living and the creatures leave nothing.
+			if (detail != nullptr || creatureMorphs.Has(entity))
+			{
+				draw.step = Step::Done;
+				return draw;
+			}
+			gone = true;
+			draw.gone = true;
+			draw.foundGone = true;
+			draw.list = listOf(drawnMesh);
+		}
+		else if (const auto* ghost = ghostOf; ghost != nullptr && !ghost->yard)
+		{
+			// The phantom building of a scaffold is drawn whole at any distance, blended by its own alpha among the
+			// things that fade out
+			slotMap = &_fadingSlots;
+			fade = ghost->alpha;
+			draw.fadingAlpha = ghost->alpha;
+			draw.seeThroughRef = openblack::ecs::scaffold_ghost::SeeThroughRef(stores.AllOf<InHand>(ghost->scaffold));
+		}
+		else if (ghost != nullptr)
+		{
+			// The copy of a scaffold at its yard place is drawn in less detail the further off it is, and not at
+			// all beyond. Where it fades out, the fade replaces the alpha of its pulse.
+			auto alpha = ghost->alpha;
+			if (camera != nullptr)
+			{
+				const auto box = boxOf(drawnMesh);
+				if (!box.has_value())
+				{
+					return toMainThread();
+				}
+				if (box->has_value())
+				{
+					const auto choice = ChooseDetail(
+					    **box, 0.0f, modelMatrix, transform.scale.x, [] { return true; }, *view, modelDetail);
+					if (!choice.mesh.has_value())
+					{
+						draw.step = Step::Done;
+						return draw;
+					}
+					level = *choice.mesh;
+					alpha = choice.alpha.value_or(alpha);
+				}
+			}
+			slotMap = &_fadingSlots;
+			fade = alpha;
+			draw.fadingAlpha = alpha;
+			draw.seeThroughRef = openblack::ecs::yard_copy::SeeThroughRef(ghost->alpha);
+			// The copy sorts by the distance of its workshop, not by its own place. The copies of one workshop come in
+			// the order of its scaffold list.
+			if (const auto* workshop =
+			        registry.Valid(ghost->workshop) ? registry.TryGet<const Transform>(ghost->workshop) : nullptr;
+			    workshop != nullptr)
+			{
+				const auto* yard = registry.TryGet<const Workshop>(ghost->workshop);
+				const auto index =
+				    yard != nullptr ? std::ranges::find(yard->scaffolds, ghost->scaffold) - yard->scaffolds.begin() : 0;
+				sortPoint = RenderContext::SortPoint {
+				    .point = workshop->position,
+				    .order = graphics::zsort::YardCopyOrder(ListPlace(ghost->workshop), static_cast<uint32_t>(index))};
+			}
+		}
+		else if (openblack::ecs::high_detail_rules::DrawsHighMeshAtAnyDistance(detail != nullptr, highDetails.Has(entity),
+		                                                                       terrainMorphs.Has(entity)))
+		{
+			drawnMesh = detail->meshes.at(static_cast<size_t>(graphics::mesh_detail::Mesh::High));
+		}
+		else if (camera != nullptr && (detail == nullptr || !terrainMorphs.Has(entity)) && detailStores.Banded(entity) &&
+		         (detail != nullptr || detailStores.BandedNow(entity)))
+		{
+			// A villager's bands are by its standard mesh's box, any other thing's by its own
+			const auto bounding =
+			    detail != nullptr ? detail->meshes.at(static_cast<size_t>(graphics::mesh_detail::Mesh::Standard)) : drawnMesh;
+			const auto box = boxOf(bounding);
+			if (!box.has_value())
+			{
+				return toMainThread();
+			}
+			if (box->has_value())
+			{
+				const float drawImportance = detailStores.Importance(entity);
+				const auto choice = ChooseDetail(
+				    **box, drawImportance, modelMatrix, transform.scale.x,
+				    [&registry, &detailStores, entity] {
+					    return detailStores.Disappears(entity, IsTownCentre(registry, entity));
+				    },
+				    *view, modelDetail, stores.AllOf<Villager>(entity));
+				if (noteKept)
+				{
+					draw.noted = true;
+					draw.notedFadedOut = !choice.mesh.has_value();
+				}
+				if (!choice.mesh.has_value())
+				{
+					if (detail == nullptr)
+					{
+						gone = true;
+						draw.gone = true;
+					}
+					else if (!stores.AllOf<Villager>(entity))
+					{
+						// Any other thing of several meshes, an animal, leaves nothing behind
+						draw.step = Step::Done;
+						return draw;
+					}
+					else
+					{
+						const auto position = glm::vec3(modelMatrix[3]);
+						draw.farVillager = placed.has_value() && position.y > graphics::ground_blobs::k_LowestHeight;
+						draw.step = Step::Done;
+						return draw;
+					}
+				}
+				else
+				{
+					level = *choice.mesh;
+					if (detail != nullptr)
+					{
+						drawnMesh = detail->meshes.at(static_cast<size_t>(level));
+					}
+					if (choice.alpha.has_value())
+					{
+						slotMap = &_fadingSlots;
+						fade = choice.alpha;
+						draw.fadingAlpha = *choice.alpha;
+					}
+				}
+			}
+		}
+		draw.noted = noteKept;
 
-		    if (noteKept && !noted)
-		    {
-			    NoteKept(*drawList, registry, entity, modelMatrix, transform.scale.x, keptBox, false);
-		    }
+		// A thing too far off to be drawn keeps a place at the back of its mesh's instances, only for what it leaves on
+		// the land
+		draw.list = listOf(drawnMesh);
+		if (gone)
+		{
+			draw.step = Step::Gone;
+			return draw;
+		}
 
-		    // A thing too far off to be drawn keeps a place at the back of its mesh's instances, only for what it leaves on
-		    // the land
-		    if (gone)
-		    {
-			    PlaceGone(listOf(drawnMesh), modelMatrix, drawBoundingBox, fits);
-			    return;
-		    }
+		// The slots of the mesh. A mesh the draw lists don't have room for has changed since they were made.
+		draw.fading = slotMap == &_fadingSlots;
+		const auto slots = slotMap->find(draw.list);
+		draw.slots = slots != slotMap->end() ? &*slots : nullptr;
+		// A building drawn only as far up as it stands keeps its place in the lists, not drawn there, so the lists
+		// needn't be made again as it comes to stand whole
+		if (!DrawnWhole(buildings, entity))
+		{
+			draw.step = Step::PartlyBuilt;
+			// When a part of it shows, the cursor can point at it. The pick tests its whole model, where it stands.
+			draw.partlyShown = buildings->PartialShare(entity).has_value();
+			return draw;
+		}
+		draw.step = Step::Placed;
+		draw.drawnMesh = drawnMesh;
+		draw.ownDrawnMesh = ownDrawnMesh;
+		// A home with someone in lights its windows at night
+		const auto* abode = stores.TryGet<Abode>(entity);
+		// The w is the snow that the thing shows. A broken building shows the snow of its broken model.
+		glm::vec4 look {abode != nullptr && abode->presentAtHome > 0 ? 1.0f : 0.0f, 0.0f, 0.0f,
+		                static_cast<float>(
+		                    openblack::ecs::snow_levels::ShownLevel(stores.TryGet<SnowLevel>(entity), highDetail != nullptr))};
+		// A field's crop shows once it has grown a little, in its colour for how ripe it is, sunk into the ground by
+		// how empty it is, and sways once ripe
+		if (const auto* field = stores.TryGet<Field>(entity); field != nullptr)
+		{
+			const auto crop = Locator::fieldSystem::value().GetLook(*field);
+			if (!crop.has_value())
+			{
+				look.z = 1.0f;
+			}
+			else
+			{
+				look.y = static_cast<float>(crop->tint);
+				const auto* cropMesh = meshAt(mesh.id);
+				if (cropMesh == nullptr)
+				{
+					return toMainThread();
+				}
+				const float cropHeight = cropMesh->GetBoundingBox().Size().y * transform.scale.y;
+				modelMatrix[3].y += field_crop::Sink(field->height.position) * cropHeight;
+				// The crop follows the land at each detail level. It is never a paper cut-out turned to the camera, and
+				// it sways at each detail level when it is ripe.
+				if (const auto* swayable = stores.TryGet<Swayable>(entity); swayable != nullptr && crop->sways)
+				{
+					modelMatrix = vegetation.GetFieldMatrix(modelMatrix, transform.scale.y, swayable->swaySlot);
+				}
+			}
+		}
 
-		    // A mesh the draw lists don't have room for, which has changed since they were made
-		    const auto slots = slotMap->find(listOf(drawnMesh));
-		    if (!fits || slots == slotMap->end() || slots->second.filled + slots->second.gone >= slots->second.count)
-		    {
-			    fits = false;
-			    return;
-		    }
-		    graphics::fizz_draw_order::NoteSegment(slots->second.segmentStarts, slots->second.filled, segment);
-		    // A building drawn only as far up as it stands keeps its place in the lists, not drawn there, so the lists
-		    // needn't be made again as it comes to stand whole
-		    if (!DrawnWhole(entity))
-		    {
-			    const uint32_t idx = slots->second.offset + slots->second.filled;
-			    _renderContext.instanceUniforms[idx] = {.model = glm::mat4(0.0f), .look = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f)};
-			    if (drawBoundingBox)
-			    {
-				    _renderContext.instanceUniforms[idx + (_renderContext.instanceUniforms.size() / 2)] = {.model =
-				                                                                                               glm::mat4(0.0f)};
-			    }
-			    ++slots->second.filled;
-			    // When a part of it shows, the cursor can point at it. The pick tests its whole model, where it stands.
-			    if (Locator::buildingDamageSystem::value().PartialShare(entity).has_value())
-			    {
-				    _renderContext.drawnObjects.push_back({.entity = entity, .model = modelMatrix});
-			    }
-			    return;
-		    }
-		    // A home with someone in lights its windows at night
-		    const auto* abode = stores.TryGet<Abode>(entity);
-		    // The w is the snow that the thing shows. A broken building shows the snow of its broken model.
-		    glm::vec4 look {abode != nullptr && abode->presentAtHome > 0 ? 1.0f : 0.0f, 0.0f, 0.0f,
-		                    static_cast<float>(openblack::ecs::snow_levels::ShownLevel(stores.TryGet<SnowLevel>(entity),
-		                                                                               highDetail != nullptr))};
-		    // A field's crop shows once it has grown a little, in its colour for how ripe it is, sunk into the ground by
-		    // how empty it is, and sways once ripe
-		    if (const auto* field = stores.TryGet<Field>(entity); field != nullptr)
-		    {
-			    const auto crop = Locator::fieldSystem::value().GetLook(*field);
-			    if (!crop.has_value())
-			    {
-				    look.z = 1.0f;
-			    }
-			    else
-			    {
-				    look.y = static_cast<float>(crop->tint);
-				    const auto cropMesh = entt::locator<resources::ResourcesInterface>::value().GetMeshes().Handle(mesh.id);
-				    const float cropHeight = cropMesh->GetBoundingBox().Size().y * transform.scale.y;
-				    modelMatrix[3].y += field_crop::Sink(field->height.position) * cropHeight;
-				    // The crop follows the land at each detail level. It is never a paper cut-out turned to the camera, and
-				    // it sways at each detail level when it is ripe.
-				    if (const auto* swayable = stores.TryGet<Swayable>(entity); swayable != nullptr && crop->sways)
-				    {
-					    modelMatrix = vegetation.GetFieldMatrix(modelMatrix, transform.scale.y, swayable->swaySlot);
-				    }
-			    }
-		    }
+		// A pile of food or wood is drawn as far under the ground as it has sunk, not at all once wholly under, and the
+		// grain of a pile of food flows down it as it rises. A handful in the hand is drawn whole where it is held.
+		float grainFlow = 0.0f;
+		if (const auto* pile = stores.TryGet<ResourcePile>(entity); pile != nullptr && pile->height > 0.0f)
+		{
+			const auto sink = magic::piles::DrawnSink(pile->rise, pile->height, stores.AllOf<InHand>(entity));
+			if (!sink.has_value())
+			{
+				look.z = 1.0f;
+			}
+			else
+			{
+				modelMatrix[3].y += *sink;
+				const auto* pot = stores.TryGet<Pot>(entity);
+				if (pot != nullptr && magic::piles::GrainFlows(pot->type))
+				{
+					grainFlow = magic::piles::GrainFlow(*sink, pile->height);
+				}
+			}
+		}
 
-		    // A pile of food or wood is drawn as far under the ground as it has sunk, not at all once wholly under, and the
-		    // grain of a pile of food flows down it as it rises. A handful in the hand is drawn whole where it is held.
-		    float grainFlow = 0.0f;
-		    if (const auto* pile = stores.TryGet<ResourcePile>(entity); pile != nullptr && pile->height > 0.0f)
-		    {
-			    const auto sink = magic::piles::DrawnSink(pile->rise, pile->height, stores.AllOf<InHand>(entity));
-			    if (!sink.has_value())
-			    {
-				    look.z = 1.0f;
-			    }
-			    else
-			    {
-				    modelMatrix[3].y += *sink;
-				    const auto* pot = stores.TryGet<Pot>(entity);
-				    if (pot != nullptr && magic::piles::GrainFlows(pot->type))
-				    {
-					    grainFlow = magic::piles::GrainFlow(*sink, pile->height);
-				    }
-			    }
-		    }
+		// A frozen creature takes an icy look, tinted dark blue and sheened with ice as it freezes (one fizzing out of
+		// sight is drawn through the static by the renderer). A body with the environment map takes no icy look.
+		const auto* creatureOwn = stores.TryGet<Creature>(entity);
+		const bool frozenLookShown =
+		    creatureOwn == nullptr || creature_environment_map::FrozenLookShown(creatureOwn->environmentMap);
+		if (const auto* spells = stores.TryGet<CreatureSpells>(entity); spells != nullptr && frozenLookShown)
+		{
+			if (spells->freeze > 0.0f)
+			{
+				look.y = static_cast<float>(creature_spells::FrozenTint(spells->freeze));
+				look.w = -static_cast<float>(creature_spells::IceAlpha(spells->freeze)) / 255.0f;
+			}
+		}
 
-		    // A frozen creature takes an icy look, tinted dark blue and sheened with ice as it freezes (one fizzing out of
-		    // sight is drawn through the static by the renderer). A body with the environment map takes no icy look.
-		    const auto* creatureOwn = stores.TryGet<Creature>(entity);
-		    const bool frozenLookShown =
-		        creatureOwn == nullptr || creature_environment_map::FrozenLookShown(creatureOwn->environmentMap);
-		    if (const auto* spells = stores.TryGet<CreatureSpells>(entity); spells != nullptr && frozenLookShown)
-		    {
-			    if (spells->freeze > 0.0f)
-			    {
-				    look.y = static_cast<float>(creature_spells::FrozenTint(spells->freeze));
-				    look.w = -static_cast<float>(creature_spells::IceAlpha(spells->freeze)) / 255.0f;
-			    }
-		    }
+		// A colour added over it after its texture: the heal's glow on the people and animals it heals (not on a
+		// creature), the glow of a fire on it and the poison on a pot. A house's positive x is its windows' light, and a
+		// house's glow goes above it: 1 plus the glow while someone is home.
+		const bool onFire = stores.AllOf<Fire>(entity);
+		uint32_t added = 0;
+		if (const auto* glow = stores.TryGet<ObjectGlow>(entity);
+		    glow != nullptr && abode == nullptr && graphics::object_tint::ShowsHealGlow(creatureOwn != nullptr))
+		{
+			added = glow->Packed();
+		}
+		// A see-through copy is blended by its own alpha
+		if (const auto* seeThrough = stores.TryGet<SeeThrough>(entity))
+		{
+			look.z = -(1.0f - static_cast<float>(seeThrough->alpha) / 255.0f);
+		}
+		// A poisoned pot with no fire on it is tinted green, on the ground and in the hand
+		if (const auto* pot = stores.TryGet<Pot>(entity); pot != nullptr)
+		{
+			if (const auto poison = graphics::object_tint::PotColours(pot->poisoned, onFire))
+			{
+				look.y = static_cast<float>(poison->tint);
+				added = graphics::object_tint::SumAdded(added, poison->added);
+			}
+		}
+		// The look with no charring and no glow of a fire, which the second draw of a felled tree has
+		const float usualTint = look.y;
+		const uint32_t usualAdded = added;
+		// Something charred by fire is drawn grey. Only a thing with a fire can be charred.
+		if (look.y == 0.0f && onFire && Locator::fireSystem::has_value())
+		{
+			if (const auto charred = Locator::fireSystem::value().GetCharredColour(entity))
+			{
+				look.y = static_cast<float>(*charred);
+			}
+		}
+		// Something hot glows red-orange, a pot or a pile too
+		if (onFire && Locator::fireSystem::has_value())
+		{
+			if (const auto heat = Locator::fireSystem::value().GetGlowColour(entity); heat.has_value() && *heat != 0)
+			{
+				if (abode != nullptr)
+				{
+					look.x = graphics::object_tint::HouseLight(look.x > 0.5f, *heat);
+				}
+				else
+				{
+					added = graphics::object_tint::SumAdded(added, *heat);
+				}
+			}
+		}
+		// An icon at a worship site that shows its charge is lit through white, and it shines in its player's colour. A
+		// stone hand of a village centre is always lit through white, and it shows the shine of its miracle's site icon.
+		if (Locator::spellIconSystem::has_value() && stores.AnyOf<WorshipIcon, TownCentreIcon>(entity))
+		{
+			const auto shine = Locator::spellIconSystem::value().ShownTint(entity);
+			if (openblack::magic::icon_charge_looks::LitThroughWhite(stores.AllOf<TownCentreIcon>(entity), shine))
+			{
+				look.y = static_cast<float>(k_IconLitColour);
+				added = graphics::object_tint::SumAdded(added, shine);
+			}
+		}
+		// The heart of a temple is lit through white. In its destruction it glows in its player's colour, then fades
+		// out, and it is not drawn just before the temple goes.
+		if (const auto* temple = stores.TryGet<Temple>(entity); temple != nullptr)
+		{
+			// The glow of the heart is kept from frame to frame, thus only the main thread finds it
+			if (onWorker)
+			{
+				return toMainThread();
+			}
+			namespace heart_look = graphics::temple_heart_look;
+			if (look.y == 0.0f)
+			{
+				look.y = static_cast<float>(heart_look::k_Colour);
+			}
+			// The glow that the heart takes is the one set the frame before
+			auto& glow = _heartGlows[entity];
+			if (!temple->destroying)
+			{
+				glow = 0;
+			}
+			added = graphics::object_tint::SumAdded(added, glow);
+			if (heart_look::Glows(temple->destroying, temple->destructionClock))
+			{
+				const float turnFraction = Locator::time::has_value() ? Locator::time::value().GetTurnFraction() : 0.0f;
+				const float pulse = Locator::heartbeatSystem::has_value()
+				                        ? Locator::heartbeatSystem::value().Pulse(temple->owner, turnFraction)
+				                        : 0.0f;
+				const auto colour = ecs::game_players::Colour(temple->owner);
+				glow = heart_look::Glow(colour, heart_look::GlowStrength(temple->destructionClock, pulse));
+			}
+			if (stores.AllOf<ChangedMaterials>(entity))
+			{
+				const auto alpha = heart_look::DrawnAlpha(temple_destruction::HeartAlpha(temple->destructionClock));
+				look.z = -(1.0f - static_cast<float>(alpha) / 255.0f);
+				look.w = static_cast<float>(heart_look::FadedSnowLevel(static_cast<int32_t>(look.w), alpha));
+			}
+			if (!heart_look::Drawn(temple->destroying, temple->destructionClock))
+			{
+				look.z = 1.0f;
+				modelMatrix = glm::mat4(0.0f);
+			}
+		}
+		if (abode == nullptr)
+		{
+			look.x = graphics::object_tint::PackAdded(added, grainFlow);
+		}
 
-		    // A colour added over it after its texture: the heal's glow on the people and animals it heals (not on a
-		    // creature), the glow of a fire on it and the poison on a pot. A house's positive x is its windows' light, and a
-		    // house's glow goes above it: 1 plus the glow while someone is home.
-		    const bool onFire = stores.AllOf<Fire>(entity);
-		    uint32_t added = 0;
-		    if (const auto* glow = stores.TryGet<ObjectGlow>(entity);
-		        glow != nullptr && abode == nullptr && graphics::object_tint::ShowsHealGlow(creatureOwn != nullptr))
-		    {
-			    added = glow->Packed();
-		    }
-		    // A see-through copy is blended by its own alpha
-		    if (const auto* seeThrough = stores.TryGet<SeeThrough>(entity))
-		    {
-			    look.z = -(1.0f - static_cast<float>(seeThrough->alpha) / 255.0f);
-		    }
-		    // A poisoned pot with no fire on it is tinted green, on the ground and in the hand
-		    if (const auto* pot = stores.TryGet<Pot>(entity); pot != nullptr)
-		    {
-			    if (const auto poison = graphics::object_tint::PotColours(pot->poisoned, onFire))
-			    {
-				    look.y = static_cast<float>(poison->tint);
-				    added = graphics::object_tint::SumAdded(added, poison->added);
-			    }
-		    }
-		    // The look with no charring and no glow of a fire, which the second draw of a felled tree has
-		    const float usualTint = look.y;
-		    const uint32_t usualAdded = added;
-		    // Something charred by fire is drawn grey. Only a thing with a fire can be charred.
-		    if (look.y == 0.0f && onFire && Locator::fireSystem::has_value())
-		    {
-			    if (const auto charred = Locator::fireSystem::value().GetCharredColour(entity))
-			    {
-				    look.y = static_cast<float>(*charred);
-			    }
-		    }
-		    // Something hot glows red-orange, a pot or a pile too
-		    if (onFire && Locator::fireSystem::has_value())
-		    {
-			    if (const auto heat = Locator::fireSystem::value().GetGlowColour(entity); heat.has_value() && *heat != 0)
-			    {
-				    if (abode != nullptr)
-				    {
-					    look.x = graphics::object_tint::HouseLight(look.x > 0.5f, *heat);
-				    }
-				    else
-				    {
-					    added = graphics::object_tint::SumAdded(added, *heat);
-				    }
-			    }
-		    }
-		    // An icon at a worship site that shows its charge is lit through white, and it shines in its player's colour. A
-		    // stone hand of a village centre is always lit through white, and it shows the shine of its miracle's site icon.
-		    if (Locator::spellIconSystem::has_value() && stores.AnyOf<WorshipIcon, TownCentreIcon>(entity))
-		    {
-			    const auto shine = Locator::spellIconSystem::value().ShownTint(entity);
-			    if (openblack::magic::icon_charge_looks::LitThroughWhite(stores.AllOf<TownCentreIcon>(entity), shine))
-			    {
-				    look.y = static_cast<float>(k_IconLitColour);
-				    added = graphics::object_tint::SumAdded(added, shine);
-			    }
-		    }
-		    // The heart of a temple is lit through white. In its destruction it glows in its player's colour, then fades
-		    // out, and it is not drawn just before the temple goes.
-		    if (const auto* temple = stores.TryGet<Temple>(entity); temple != nullptr)
-		    {
-			    namespace heart_look = graphics::temple_heart_look;
-			    if (look.y == 0.0f)
-			    {
-				    look.y = static_cast<float>(heart_look::k_Colour);
-			    }
-			    // The glow that the heart takes is the one set the frame before
-			    auto& glow = _heartGlows[entity];
-			    if (!temple->destroying)
-			    {
-				    glow = 0;
-			    }
-			    added = graphics::object_tint::SumAdded(added, glow);
-			    if (heart_look::Glows(temple->destroying, temple->destructionClock))
-			    {
-				    const float turnFraction = Locator::time::has_value() ? Locator::time::value().GetTurnFraction() : 0.0f;
-				    const float pulse = Locator::heartbeatSystem::has_value()
-				                            ? Locator::heartbeatSystem::value().Pulse(temple->owner, turnFraction)
-				                            : 0.0f;
-				    const auto colour = ecs::game_players::Colour(temple->owner);
-				    glow = heart_look::Glow(colour, heart_look::GlowStrength(temple->destructionClock, pulse));
-			    }
-			    if (stores.AllOf<ChangedMaterials>(entity))
-			    {
-				    const auto alpha = heart_look::DrawnAlpha(temple_destruction::HeartAlpha(temple->destructionClock));
-				    look.z = -(1.0f - static_cast<float>(alpha) / 255.0f);
-				    look.w = static_cast<float>(heart_look::FadedSnowLevel(static_cast<int32_t>(look.w), alpha));
-			    }
-			    if (!heart_look::Drawn(temple->destroying, temple->destructionClock))
-			    {
-				    look.z = 1.0f;
-				    modelMatrix = glm::mat4(0.0f);
-			    }
-		    }
-		    if (abode == nullptr)
-		    {
-			    look.x = graphics::object_tint::PackAdded(added, grainFlow);
-		    }
+		// A flag over a town's store, the wood flag of a workshop or a need flag of a worship site is not there at all
+		// while it does not show
+		const auto* townFlag = stores.TryGet<TownDesireFlag>(entity);
+		const auto* woodFlag = stores.TryGet<WorkshopFlag>(entity);
+		const auto* needFlag = stores.TryGet<WorshipSiteFlag>(entity);
+		if ((townFlag != nullptr && !townFlag->shown) || (woodFlag != nullptr && !woodFlag->shown) ||
+		    (needFlag != nullptr && !needFlag->shown))
+		{
+			look.z = 1.0f;
+			modelMatrix = glm::mat4(0.0f);
+		}
 
-		    // A flag over a town's store, the wood flag of a workshop or a need flag of a worship site is not there at all
-		    // while it does not show
-		    const auto* townFlag = stores.TryGet<TownDesireFlag>(entity);
-		    const auto* woodFlag = stores.TryGet<WorkshopFlag>(entity);
-		    const auto* needFlag = stores.TryGet<WorshipSiteFlag>(entity);
-		    if ((townFlag != nullptr && !townFlag->shown) || (woodFlag != nullptr && !woodFlag->shown) ||
-		        (needFlag != nullptr && !needFlag->shown))
-		    {
-			    look.z = 1.0f;
-			    modelMatrix = glm::mat4(0.0f);
-		    }
+		// A lantern on the Norse gate shows only while the gate is in the draw list and on screen. It takes the land's
+		// light of the point where the gate stands, and no snow.
+		if (const auto* lantern = stores.TryGet<GateLantern>(entity); lantern != nullptr)
+		{
+			const auto* gatePose =
+			    registry.Valid(lantern->gate) ? registry.TryGet<const AnimatedStaticPose>(lantern->gate) : nullptr;
+			const auto* gateTransform =
+			    registry.Valid(lantern->gate) ? registry.TryGet<const Transform>(lantern->gate) : nullptr;
+			if (gatePose == nullptr || gateTransform == nullptr)
+			{
+				look.z = 1.0f;
+			}
+			else
+			{
+				const auto lanternLook = openblack::animated_static::GateLanternLook(
+				    gatePose->inDrawList, gatePose->onScreen, glm::vec2(gateTransform->position.x, gateTransform->position.z),
+				    glm::vec2(transform.position.x, transform.position.z));
+				look.z = lanternLook.shown ? look.z : 1.0f;
+				look.w = lanternLook.snowCap;
+				draw.lightOffset = lanternLook.lightOffset;
+			}
+		}
 
-		    // A lantern on the Norse gate shows only while the gate is in the draw list and on screen. It takes the land's
-		    // light of the point where the gate stands, and no snow.
-		    std::optional<glm::vec2> lightOffset;
-		    if (const auto* lantern = stores.TryGet<GateLantern>(entity); lantern != nullptr)
-		    {
-			    const auto* gatePose =
-			        registry.Valid(lantern->gate) ? registry.TryGet<const AnimatedStaticPose>(lantern->gate) : nullptr;
-			    const auto* gateTransform =
-			        registry.Valid(lantern->gate) ? registry.TryGet<const Transform>(lantern->gate) : nullptr;
-			    if (gatePose == nullptr || gateTransform == nullptr)
-			    {
-				    look.z = 1.0f;
-			    }
-			    else
-			    {
-				    const auto lanternLook = openblack::animated_static::GateLanternLook(
-				        gatePose->inDrawList, gatePose->onScreen,
-				        glm::vec2(gateTransform->position.x, gateTransform->position.z),
-				        glm::vec2(transform.position.x, transform.position.z));
-				    look.z = lanternLook.shown ? look.z : 1.0f;
-				    look.w = lanternLook.snowCap;
-				    lightOffset = lanternLook.lightOffset;
-			    }
-		    }
+		// A body sunk wholly under the sea isn't drawn in any pass, its shadow included. Also an icon at a worship site
+		// that is not built is not drawn, and the cursor does not find it.
+		if (!placed.has_value() || (stores.AllOf<WorshipIcon>(entity) && Locator::spellIconSystem::has_value() &&
+		                            !Locator::spellIconSystem::value().Shown(entity)))
+		{
+			look.z = 1.0f;
+			modelMatrix = glm::mat4(0.0f);
+		}
 
-		    // A body sunk wholly under the sea isn't drawn in any pass, its shadow included. Also an icon at a worship site
-		    // that is not built is not drawn, and the cursor does not find it.
-		    if (!placed.has_value() || (stores.AllOf<WorshipIcon>(entity) && Locator::spellIconSystem::has_value() &&
-		                                !Locator::spellIconSystem::value().Shown(entity)))
-		    {
-			    look.z = 1.0f;
-			    modelMatrix = glm::mat4(0.0f);
-		    }
+		// A building going up is drawn only as far up as it stands, with the broken and the unfinished ones, though
+		// what of it stands can still be pointed at. A building with all of it built is drawn whole, also before it
+		// is finished.
+		const auto* progress = stores.TryGet<BuildProgress>(entity);
+		const auto* feature = stores.TryGet<Feature>(entity);
+		const bool goingUp = ownDrawnMesh == mesh.id && building_construction::DrawnGoingUp(
+		                                                    progress != nullptr ? std::optional(progress->built) : std::nullopt,
+		                                                    feature != nullptr ? std::optional(feature->type) : std::nullopt);
+		if (goingUp)
+		{
+			look.z = 1.0f;
+		}
 
-		    // A building going up is drawn only as far up as it stands, with the broken and the unfinished ones, though
-		    // what of it stands can still be pointed at. A building with all of it built is drawn whole, also before it
-		    // is finished.
-		    const auto* progress = stores.TryGet<BuildProgress>(entity);
-		    const auto* feature = stores.TryGet<Feature>(entity);
-		    const bool goingUp =
-		        ownDrawnMesh == mesh.id &&
-		        building_construction::DrawnGoingUp(progress != nullptr ? std::optional(progress->built) : std::nullopt,
-		                                            feature != nullptr ? std::optional(feature->type) : std::nullopt);
-		    if (goingUp)
-		    {
-			    look.z = 1.0f;
-		    }
+		// Fading out in the distance
+		if (fade.has_value() && look.z != 1.0f)
+		{
+			look.z = -(1.0f - (static_cast<float>(*fade) / 255.0f));
+		}
+		// A villager that a script draws in high detail takes the land's light and colour where it stands each frame,
+		// but no distance haze
+		if (highDetail != nullptr)
+		{
+			look.z = graphics::instance_light::WithoutHaze(look.z);
+		}
 
-		    // Fading out in the distance
-		    if (fade.has_value() && look.z != 1.0f)
-		    {
-			    look.z = -(1.0f - (static_cast<float>(*fade) / 255.0f));
-		    }
-		    // A villager that a script draws in high detail takes the land's light and colour where it stands each frame,
-		    // but no distance haze
-		    if (highDetail != nullptr)
-		    {
-			    look.z = graphics::instance_light::WithoutHaze(look.z);
-		    }
+		// An animal finds its own bones by its place among its model's instances (see PlaceThing)
+		draw.animalPose = stores.AllOf<AnimalPose>(entity);
+		// A felled tree on the land is drawn two times at the same place: as it burns, then with the usual look over it
+		draw.drawnTwice = FelledOnTheLand(registry, entity);
+		auto usualLook = look;
+		usualLook.y = usualTint;
+		if (abode == nullptr)
+		{
+			usualLook.x = graphics::object_tint::PackAdded(usualAdded, grainFlow);
+		}
+		const auto lookOf = [&look, &usualLook](openblack::ecs::felled_tree_draw::Look drawnLook) {
+			return drawnLook == openblack::ecs::felled_tree_draw::Look::Usual ? usualLook : look;
+		};
+		const auto& felledLooks = openblack::ecs::felled_tree_draw::k_Looks;
+		draw.model = modelMatrix;
+		draw.firstLook = draw.drawnTwice ? lookOf(felledLooks.front()) : look;
+		draw.secondLook = lookOf(felledLooks.back());
+		draw.levelBit = graphics::mesh_detail::LevelBit(level);
+		// A thing that fades out in the distance, or a see-through copy, comes among the blended things at its place in
+		// the land's draw list, unless its own draw sorts it
+		if (fade.has_value() || stores.AllOf<SeeThrough>(entity) || SeeThroughAnimal(stores.TryGet<AnimalPose>(entity)))
+		{
+			const bool sortedByItsDraw = ghosts.Has(entity) || stores.AnyOf<InHand, HeldByCreature, ChangedMaterials>(entity) ||
+			                             registry.AnyOf<BlendedByMaterial, Translucent, AnimatedStaticPose>(entity);
+			bool sortedWhole = false;
+			if (onWorker)
+			{
+				const auto* drawnModel = meshes.FindLoaded(drawnMesh);
+				if (drawnModel == nullptr && meshes.Contains(drawnMesh))
+				{
+					return toMainThread();
+				}
+				sortedWhole = drawnModel != nullptr && graphics::object_draw::SortedWhole(drawnModel->GetFlags());
+			}
+			else
+			{
+				sortedWhole = SortedWhole(drawnMesh);
+			}
+			if (graphics::object_draw::BlendsAtOnce(
+			        {.blended = true, .sortedWhole = sortedWhole, .sortedByItsDraw = sortedByItsDraw}))
+			{
+				draw.atOncePlace = ListPlace(entity);
+			}
+		}
+		draw.sortPoint = sortPoint;
+		// The phantom building and the yard copy of a scaffold take the land's light of their place on the map
+		draw.mapPlaceLit = graphics::object_land_light::Of(ghosts.Has(entity)) == graphics::object_land_light::Rule::AtMapPlace;
+		// The slots of a mesh with no room come to nothing (see PlaceThing)
+		if (draw.slots == nullptr)
+		{
+			return draw;
+		}
+		// A villager's bones go into the palette, as its clip poses it or as its model rests, and its instance says
+		// where they start
+		const auto* listMesh = draw.slots->second.bonePalette ? meshAt(draw.slots->first.mesh) : nullptr;
+		if (draw.slots->second.bonePalette)
+		{
+			if (listMesh == nullptr)
+			{
+				return toMainThread();
+			}
+			const auto* pose = villagerPoses.TryGet(entity);
+			const auto& rest = listMesh->GetBoneMatrices();
+			draw.bones = pose != nullptr && pose->bones.size() == rest.size() ? std::span<const glm::mat4>(pose->bones)
+			                                                                  : std::span<const glm::mat4>(rest);
+		}
+		// What a villager holds is drawn on the bone at the end of its arm, as its clip poses it, with the villager's
+		// look; not while a hand or a creature holds it
+		const auto holder = stores.AllOf<InHand>(entity)           ? openblack::ecs::villager_held::Holder::PlayersHand
+		                    : stores.AllOf<HeldByCreature>(entity) ? openblack::ecs::villager_held::Holder::Creature
+		                                                           : openblack::ecs::villager_held::Holder::None;
+		if (const auto* person = stores.TryGet<Villager>(entity); person != nullptr && villagerPose != nullptr &&
+		                                                          look.z != 1.0f && placed.has_value() &&
+		                                                          openblack::ecs::villager_held::DrawsHeldThing(holder))
+		{
+			const auto heldMesh = openblack::ecs::villager_held::MeshOf(person->carried);
+			if (listMesh == nullptr)
+			{
+				listMesh = meshAt(draw.slots->first.mesh);
+			}
+			if (listMesh == nullptr)
+			{
+				return toMainThread();
+			}
+			const auto& rest = listMesh->GetBoneMatrices();
+			const auto& bones =
+			    villagerPose->bones.size() > openblack::ecs::villager_held::k_GripBone ? villagerPose->bones : rest;
+			if (heldMesh.has_value() && bones.size() > openblack::ecs::villager_held::k_GripBone)
+			{
+				const auto heldId = resources::HashIdentifier(*heldMesh);
+				const auto* heldModel = onWorker ? meshes.FindLoaded(heldId) : nullptr;
+				if (onWorker && heldModel == nullptr && meshes.Contains(heldId))
+				{
+					return toMainThread();
+				}
+				if (heldModel != nullptr || (!onWorker && meshes.Contains(heldId)))
+				{
+					const auto held = openblack::ecs::villager_held::HeldMatrix(
+					    modelMatrix, bones[openblack::ecs::villager_held::k_GripBone]);
+					// It fades out in the distance as any small thing does, by its own size
+					std::optional<uint8_t> ownFade;
+					if (camera != nullptr)
+					{
+						const auto box =
+						    heldModel != nullptr ? heldModel->GetBoundingBox() : meshes.Handle(heldId)->GetBoundingBox();
+						const auto centre = glm::vec3(held * glm::vec4(box.Center(), 1.0f));
+						const float depth = graphics::mesh_detail::ViewDepth(centre, view->eye, view->forward);
+						const float reach = graphics::mesh_detail::Reach(
+						    0.0f, graphics::mesh_detail::ScaledRadius(box.Size(), glm::length(glm::vec3(held[0]))),
+						    modelDetail);
+						const auto choice = graphics::mesh_detail::Choose(depth, reach, true);
+						ownFade = choice.alpha;
+						if (!choice.mesh.has_value())
+						{
+							ownFade = 0;
+						}
+					}
+					const auto alpha = openblack::ecs::villager_held::HeldAlpha(ownFade, fade);
+					if (alpha != std::optional<uint8_t>(0))
+					{
+						auto heldLook = look;
+						heldLook.z = alpha.has_value() ? -(1.0f - (static_cast<float>(*alpha) / 255.0f)) : 0.0f;
+						// What a villager carries is one model for all the villagers, which the land never gives
+						// snow
+						heldLook.w = 0.0f;
+						draw.held = HeldThing {.meshId = heldId,
+						                       .fading = alpha.has_value(),
+						                       .reflected = stores.AllOf<InPhysics>(entity),
+						                       .instance = {.model = held, .look = heldLook}};
+					}
+				}
+			}
+		}
+		draw.drawnObject = look.z != 1.0f || (goingUp && progress->built > 0.0f);
+		draw.animal = stores.AllOf<Animal>(entity);
+		if (openblack::ecs::high_detail_rules::ShadowOf(highDetail != nullptr) ==
+		        openblack::ecs::high_detail_rules::Shadow::Projected &&
+		    look.z != 1.0f)
+		{
+			// Its shadow is cast by its model as the villager itself turns, before the body's own easing
+			draw.highDetail = true;
+			draw.castModel = modelMatrix;
+			if (villagerPose != nullptr && villagerPose->drawnHeading.has_value() && villagerPose->easedHeading.has_value() &&
+			    drawn == nullptr)
+			{
+				const auto turned = glm::mat4(openblack::ecs::villager_draw::RotationOf(*villagerPose->easedHeading));
+				draw.castModel = glm::scale(glm::translate(turned, drawnAt * glm::mat3(turned)), transform.scale);
+			}
+		}
+		// What a hand holds joins the hand's shadow
+		draw.inHand = stores.AllOf<InHand>(entity) && look.z != 1.0f;
+		return draw;
+	};
+	// Place what one thing shows, in the order of the walk
+	const auto placeThing = [this, &registry, &meshes, &fits, &segmentPlaced, &lastSegment, drawBoundingBox, drawList,
+	                         &found](const ThingDraw& draw) {
+		using Step = ThingDraw::Step;
+		const auto entity = draw.entity;
+		if (draw.step == Step::Hidden)
+		{
+			return;
+		}
+		if (draw.step == Step::LifelessTotem)
+		{
+			if (drawList != nullptr && drawList->GetFrame().drawAll && drawList->NotesKept(entity))
+			{
+				drawList->NoteFullFrame(entity, true);
+			}
+			return;
+		}
+		lastSegment = std::max(lastSegment, draw.segment);
+		if (draw.segment != segmentPlaced)
+		{
+			return;
+		}
+		if (draw.step == Step::Skipped)
+		{
+			found.kind = graphics::instance_walk::Kind::Skipped;
+			return;
+		}
+		if (draw.noted)
+		{
+			NoteKept(*drawList, registry, entity, draw.placedModel, draw.scale, draw.notedBox, draw.notedFadedOut);
+		}
+		if (draw.step == Step::Creed)
+		{
+			if (draw.creedShown)
+			{
+				const auto& model = draw.placedModel;
+				const auto& creed = *draw.creed;
+				_renderContext.drawnObjects.push_back({.entity = entity, .model = model});
+				_renderContext.creedGlowDraws.push_back({
+				    .model = openblack::ecs::mobile_object_class::CreedGlowModel(model, creed.glowScale),
+				    .zoom = creature_hand_glow::Zoom(
+				        {.power = openblack::ecs::mobile_object_class::k_CreedGlowPower, .scale = creed.glowScale}),
+				    .slide = creed.motion.slide,
+				    .position = glm::vec3(model[3]),
+				    .size = draw.scale * creed.glowScale,
+				});
+			}
+			return;
+		}
+		if (draw.gone)
+		{
+			_goneThings.push(entity);
+		}
+		if (draw.foundGone)
+		{
+			found = {.kind = graphics::instance_walk::Kind::Gone, .list = draw.list, .model = draw.placedModel};
+		}
+		if (draw.fadingAlpha.has_value())
+		{
+			_fadingThings.emplace(entity, *draw.fadingAlpha);
+		}
+		if (draw.farVillager)
+		{
+			_renderContext.farVillagers.push_back(
+			    {.entity = entity, .position = glm::vec3(draw.placedModel[3]), .scale = draw.scale});
+			_farSmudgeScale = _farSmudgeScale.value_or(draw.scale);
+		}
+		if (draw.step == Step::Done)
+		{
+			return;
+		}
+		if (draw.step == Step::Gone)
+		{
+			PlaceGone(draw.list, draw.placedModel, drawBoundingBox, fits);
+			return;
+		}
 
-		    const uint32_t idx = slots->second.offset + slots->second.filled;
-		    // An animal finds its own bones by its place among its model's instances, kept in its first column's w, which
-		    // the model's affine matrix leaves at 0
-		    auto instanceModel = modelMatrix;
-		    if (stores.AllOf<AnimalPose>(entity))
-		    {
-			    instanceModel[0].w = static_cast<float>(slots->second.filled);
-		    }
-		    if (lightOffset.has_value())
-		    {
-			    graphics::instance_light::SetLightOffset(instanceModel, *lightOffset);
-		    }
-		    // A felled tree on the land is drawn two times at the same place: as it burns, then with the usual look over it
-		    const bool drawnTwice = FelledOnTheLand(registry, entity);
-		    if (drawnTwice && slots->second.filled + slots->second.gone + 1 >= slots->second.count)
-		    {
-			    fits = false;
-			    return;
-		    }
-		    auto usualLook = look;
-		    usualLook.y = usualTint;
-		    if (abode == nullptr)
-		    {
-			    usualLook.x = graphics::object_tint::PackAdded(usualAdded, grainFlow);
-		    }
-		    const auto lookOf = [&look, &usualLook](openblack::ecs::felled_tree_draw::Look drawnLook) {
-			    return drawnLook == openblack::ecs::felled_tree_draw::Look::Usual ? usualLook : look;
-		    };
-		    const auto& felledLooks = openblack::ecs::felled_tree_draw::k_Looks;
-		    _renderContext.instanceUniforms[idx] = {.model = instanceModel,
-		                                            .look = drawnTwice ? lookOf(felledLooks.front()) : look};
-		    _renderContext.instanceLevels[idx] = graphics::mesh_detail::LevelBit(level);
-		    if (drawnTwice)
-		    {
-			    _renderContext.instanceUniforms[idx + 1] = {.model = instanceModel, .look = lookOf(felledLooks.back())};
-			    _renderContext.instanceLevels[idx + 1] = graphics::mesh_detail::LevelBit(level);
-			    _renderContext.drawnOverInstances.insert(idx + 1);
-		    }
-		    if (seeThroughRef.has_value())
-		    {
-			    _renderContext.seeThroughRefs.emplace(idx, *seeThroughRef);
-		    }
-		    // A thing that fades out in the distance, or a see-through copy, comes among the blended things at its place in
-		    // the land's draw list, unless its own draw sorts it
-		    if (fade.has_value() || stores.AllOf<SeeThrough>(entity) || SeeThroughAnimal(stores.TryGet<AnimalPose>(entity)))
-		    {
-			    const bool sortedByItsDraw = ghosts.Has(entity) ||
-			                                 stores.AnyOf<InHand, HeldByCreature, ChangedMaterials>(entity) ||
-			                                 registry.AnyOf<BlendedByMaterial, Translucent, AnimatedStaticPose>(entity);
-			    if (graphics::object_draw::BlendsAtOnce(
-			            {.blended = true, .sortedWhole = SortedWhole(drawnMesh), .sortedByItsDraw = sortedByItsDraw}))
-			    {
-				    const auto place = ListPlace(entity);
-				    _renderContext.atOnceInstances.emplace(idx, place);
-				    if (drawnTwice)
-				    {
-					    _renderContext.atOnceInstances.emplace(idx + 1, place);
-				    }
-			    }
-		    }
-		    if (sortPoint.has_value())
-		    {
-			    _renderContext.sortPoints.emplace(idx, *sortPoint);
-		    }
-		    // The phantom building and the yard copy of a scaffold take the land's light of their place on the map
-		    if (graphics::object_land_light::Of(ghosts.Has(entity)) == graphics::object_land_light::Rule::AtMapPlace)
-		    {
-			    _renderContext.mapPlaceLitInstances.insert(idx);
-		    }
-		    // A villager's bones go into the palette, as its clip poses it or as its model rests, and its instance says
-		    // where they start
-		    if (slots->second.bonePalette)
-		    {
-			    const auto* pose = villagerPoses.TryGet(entity);
-			    const auto& rest = meshes.Handle(slots->first.mesh)->GetBoneMatrices();
-			    const auto bones = pose != nullptr && pose->bones.size() == rest.size()
-			                           ? std::span<const glm::mat4>(pose->bones)
-			                           : std::span<const glm::mat4>(rest);
-			    graphics::bone_palette::SetFirstBone(_renderContext.instanceUniforms[idx].model,
-			                                         graphics::bone_palette::Append(_renderContext.bonePalette, bones));
-		    }
-		    // What a villager holds is drawn on the bone at the end of its arm, as its clip poses it, with the villager's
-		    // look; not while a hand or a creature holds it
-		    const auto holder = stores.AllOf<InHand>(entity)           ? openblack::ecs::villager_held::Holder::PlayersHand
-		                        : stores.AllOf<HeldByCreature>(entity) ? openblack::ecs::villager_held::Holder::Creature
-		                                                               : openblack::ecs::villager_held::Holder::None;
-		    if (const auto* person = stores.TryGet<Villager>(entity); person != nullptr && villagerPose != nullptr &&
-		                                                              look.z != 1.0f && placed.has_value() &&
-		                                                              openblack::ecs::villager_held::DrawsHeldThing(holder))
-		    {
-			    const auto heldMesh = openblack::ecs::villager_held::MeshOf(person->carried);
-			    const auto& rest = meshes.Handle(slots->first.mesh)->GetBoneMatrices();
-			    const auto& bones =
-			        villagerPose->bones.size() > openblack::ecs::villager_held::k_GripBone ? villagerPose->bones : rest;
-			    if (heldMesh.has_value() && bones.size() > openblack::ecs::villager_held::k_GripBone)
-			    {
-				    const auto heldId = resources::HashIdentifier(*heldMesh);
-				    if (meshes.Contains(heldId))
-				    {
-					    const auto held = openblack::ecs::villager_held::HeldMatrix(
-					        modelMatrix, bones[openblack::ecs::villager_held::k_GripBone]);
-					    // It fades out in the distance as any small thing does, by its own size
-					    std::optional<uint8_t> ownFade;
-					    if (camera != nullptr)
-					    {
-						    const auto box = meshes.Handle(heldId)->GetBoundingBox();
-						    const auto centre = glm::vec3(held * glm::vec4(box.Center(), 1.0f));
-						    const float depth = graphics::mesh_detail::ViewDepth(centre, view->eye, view->forward);
-						    const float reach = graphics::mesh_detail::Reach(
-						        0.0f, graphics::mesh_detail::ScaledRadius(box.Size(), glm::length(glm::vec3(held[0]))),
-						        modelDetail);
-						    const auto choice = graphics::mesh_detail::Choose(depth, reach, true);
-						    ownFade = choice.alpha;
-						    if (!choice.mesh.has_value())
-						    {
-							    ownFade = 0;
-						    }
-					    }
-					    const auto alpha = openblack::ecs::villager_held::HeldAlpha(ownFade, fade);
-					    if (alpha != std::optional<uint8_t>(0))
-					    {
-						    auto heldLook = look;
-						    heldLook.z = alpha.has_value() ? -(1.0f - (static_cast<float>(*alpha) / 255.0f)) : 0.0f;
-						    // What a villager carries is one model for all the villagers, which the land never gives
-						    // snow
-						    heldLook.w = 0.0f;
-						    _heldThings.push_back({.meshId = heldId,
-						                           .fading = alpha.has_value(),
-						                           .reflected = stores.AllOf<InPhysics>(entity),
-						                           .instance = {.model = held, .look = heldLook}});
-					    }
-				    }
-			    }
-		    }
-		    if (look.z != 1.0f || (goingUp && progress->built > 0.0f))
-		    {
-			    _renderContext.drawnObjects.push_back({.entity = entity, .model = modelMatrix});
-			    if (stores.AllOf<Animal>(entity))
-			    {
-				    _renderContext.animalDraws.push_back({.entity = entity, .mesh = drawnMesh, .model = modelMatrix});
-			    }
-		    }
-		    if (openblack::ecs::high_detail_rules::ShadowOf(highDetail != nullptr) ==
-		            openblack::ecs::high_detail_rules::Shadow::Projected &&
-		        look.z != 1.0f)
-		    {
-			    // Its shadow is cast by its model as the villager itself turns, before the body's own easing
-			    auto castModel = modelMatrix;
-			    if (villagerPose != nullptr && villagerPose->drawnHeading.has_value() &&
-			        villagerPose->easedHeading.has_value() && drawn == nullptr)
-			    {
-				    const auto turned = glm::mat4(openblack::ecs::villager_draw::RotationOf(*villagerPose->easedHeading));
-				    castModel = glm::scale(glm::translate(turned, drawnAt * glm::mat3(turned)), transform.scale);
-			    }
-			    _renderContext.highDetailDraws.push_back(
-			        {.entity = entity, .mesh = drawnMesh, .model = modelMatrix, .castModel = castModel});
-		    }
-		    if (stores.AllOf<InHand>(entity) && look.z != 1.0f)
-		    {
-			    // What a hand holds joins the hand's shadow
-			    _renderContext.inHandDraws.push_back(
-			        {.entity = entity, .mesh = drawnMesh, .model = modelMatrix, .castModel = modelMatrix, .instance = idx});
-		    }
-		    if (slots->second.perEntity && placed.has_value())
-		    {
-			    _renderContext.entityDraws.push_back({.entity = entity, .instance = idx});
-		    }
-		    if (drawBoundingBox)
-		    {
-			    auto l3dMesh = entt::locator<resources::ResourcesInterface>::value().GetMeshes().Handle(ownDrawnMesh);
-			    auto box = l3dMesh->GetBoundingBox();
-			    auto boxMatrix = modelMatrix * glm::translate(box.Center()) * glm::scale(box.Size());
-			    _renderContext.instanceUniforms[idx + (_renderContext.instanceUniforms.size() / 2)] = {.model = boxMatrix};
-			    if (drawnTwice)
-			    {
-				    _renderContext.instanceUniforms[idx + 1 + (_renderContext.instanceUniforms.size() / 2)] = {.model =
-				                                                                                                   boxMatrix};
-			    }
-		    }
-		    slots->second.filled += drawnTwice ? 2 : 1;
-	    },
-	    found, registry, segmentPlaced, lastSegment, drawList, drawBoundingBox, fits);
+		// A mesh the draw lists don't have room for, which has changed since they were made
+		auto* slots = draw.slots;
+		if (!fits || slots == nullptr || slots->second.filled + slots->second.gone >= slots->second.count)
+		{
+			fits = false;
+			return;
+		}
+		graphics::fizz_draw_order::NoteSegment(slots->second.segmentStarts, slots->second.filled, draw.segment);
+		const auto boxHalf = _renderContext.instanceUniforms.size() / 2;
+		if (draw.step == Step::PartlyBuilt)
+		{
+			const uint32_t idx = slots->second.offset + slots->second.filled;
+			_renderContext.instanceUniforms[idx] = {.model = glm::mat4(0.0f), .look = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f)};
+			if (drawBoundingBox)
+			{
+				_renderContext.instanceUniforms[idx + boxHalf] = {.model = glm::mat4(0.0f)};
+			}
+			++slots->second.filled;
+			if (draw.partlyShown)
+			{
+				_renderContext.drawnObjects.push_back({.entity = entity, .model = draw.placedModel});
+			}
+			return;
+		}
+
+		const uint32_t idx = slots->second.offset + slots->second.filled;
+		// An animal finds its own bones by its place among its model's instances, kept in its first column's w, which
+		// the model's affine matrix leaves at 0
+		auto instanceModel = draw.model;
+		if (draw.animalPose)
+		{
+			instanceModel[0].w = static_cast<float>(slots->second.filled);
+		}
+		if (draw.lightOffset.has_value())
+		{
+			graphics::instance_light::SetLightOffset(instanceModel, *draw.lightOffset);
+		}
+		if (draw.drawnTwice && slots->second.filled + slots->second.gone + 1 >= slots->second.count)
+		{
+			fits = false;
+			return;
+		}
+		_renderContext.instanceUniforms[idx] = {.model = instanceModel, .look = draw.firstLook};
+		_renderContext.instanceLevels[idx] = draw.levelBit;
+		if (draw.drawnTwice)
+		{
+			_renderContext.instanceUniforms[idx + 1] = {.model = instanceModel, .look = draw.secondLook};
+			_renderContext.instanceLevels[idx + 1] = draw.levelBit;
+			_renderContext.drawnOverInstances.insert(idx + 1);
+		}
+		if (draw.seeThroughRef.has_value())
+		{
+			_renderContext.seeThroughRefs.emplace(idx, *draw.seeThroughRef);
+		}
+		if (draw.atOncePlace.has_value())
+		{
+			_renderContext.atOnceInstances.emplace(idx, *draw.atOncePlace);
+			if (draw.drawnTwice)
+			{
+				_renderContext.atOnceInstances.emplace(idx + 1, *draw.atOncePlace);
+			}
+		}
+		if (draw.sortPoint.has_value())
+		{
+			_renderContext.sortPoints.emplace(idx, *draw.sortPoint);
+		}
+		if (draw.mapPlaceLit)
+		{
+			_renderContext.mapPlaceLitInstances.insert(idx);
+		}
+		if (slots->second.bonePalette)
+		{
+			graphics::bone_palette::SetFirstBone(_renderContext.instanceUniforms[idx].model,
+			                                     graphics::bone_palette::Append(_renderContext.bonePalette, draw.bones));
+		}
+		if (draw.held.has_value())
+		{
+			_heldThings.push_back(*draw.held);
+		}
+		if (draw.drawnObject)
+		{
+			_renderContext.drawnObjects.push_back({.entity = entity, .model = draw.model});
+			if (draw.animal)
+			{
+				_renderContext.animalDraws.push_back({.entity = entity, .mesh = draw.drawnMesh, .model = draw.model});
+			}
+		}
+		if (draw.highDetail)
+		{
+			_renderContext.highDetailDraws.push_back(
+			    {.entity = entity, .mesh = draw.drawnMesh, .model = draw.model, .castModel = draw.castModel});
+		}
+		if (draw.inHand)
+		{
+			_renderContext.inHandDraws.push_back(
+			    {.entity = entity, .mesh = draw.drawnMesh, .model = draw.model, .castModel = draw.model, .instance = idx});
+		}
+		if (slots->second.perEntity && draw.placed)
+		{
+			_renderContext.entityDraws.push_back({.entity = entity, .instance = idx});
+		}
+		if (drawBoundingBox)
+		{
+			auto l3dMesh = meshes.Handle(draw.ownDrawnMesh);
+			auto box = l3dMesh->GetBoundingBox();
+			auto boxMatrix = draw.model * glm::translate(box.Center()) * glm::scale(box.Size());
+			_renderContext.instanceUniforms[idx + boxHalf] = {.model = boxMatrix};
+			if (draw.drawnTwice)
+			{
+				_renderContext.instanceUniforms[idx + 1 + boxHalf] = {.model = boxMatrix};
+			}
+		}
+		slots->second.filled += draw.drawnTwice ? 2 : 1;
+	};
+	const ThingVisits visits {
+	    .prepare = [&prepare](entt::entity entity, const Mesh& mesh,
+	                          const Transform& transform) { return prepare(entity, mesh, transform, std::nullopt); },
+	    .place = [&prepare, &placeThing,
+	              &segmentPlaced](entt::entity entity, const Mesh& mesh,
+	                              const Transform& transform) { placeThing(prepare(entity, mesh, transform, segmentPlaced)); },
+	    .placeDrawn = [&placeThing](const ThingDraw& draw) { placeThing(draw); },
+	};
+	WalkThings(visits, found, registry, segmentPlaced, lastSegment, drawList, drawBoundingBox, fits);
 	// A walk with no room in the draw lists is done again after they are made again
 	if (!fits)
 	{
