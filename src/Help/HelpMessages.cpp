@@ -203,6 +203,14 @@ size_t help_messages::PickBanter(SetCounts& sent, uint16_t& banterUsed, const st
 	return clear();
 }
 
+void help_messages::ClearRecord(SetCounts& sent, SetCounts& sentTurn, std::span<uint32_t> categoryTurn, uint16_t& banterUsed)
+{
+	sent.fill(0);
+	sentTurn.fill(0);
+	std::ranges::fill(categoryTurn, 0u);
+	banterUsed = 0;
+}
+
 float help_messages::TownNeed(float rawDesire)
 {
 	constexpr float k_Percent = 100.0f;

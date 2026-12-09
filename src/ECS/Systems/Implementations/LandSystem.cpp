@@ -461,6 +461,11 @@ void LandSystem::StartChallengeScriptsAgain()
 		{
 			Locator::chlapi::value().ResetSwitches();
 		}
+		// The help forgets the sets that it said and the banter that it used in the last game
+		if (Locator::helpMessageSystem::has_value())
+		{
+			Locator::helpMessageSystem::value().ClearRecord();
+		}
 		auto& fileSystem = Locator::filesystem::value();
 		const auto challengePath = ChallengePath();
 		try
