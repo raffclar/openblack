@@ -208,10 +208,11 @@ constexpr size_t k_MostJoinedGrounds = 4;
 /// Joins the walk parts of the land with ramps (see paths::JoinWalkParts). The water of WalkSea divides the land. The
 /// ground in the kept circles, the streams and their banks do not change. The part of each place joins whatever its
 /// size. When `memo` holds a call with the same heights, fixed corners and places, the heights after the ramps come from
-/// it. The ramps use the places only as a set, so their order does not change the result.
+/// it. The ramps use the places only as a set, so their order does not change the result. `width` gives the cells of
+/// each ramp (see paths::RampWidth).
 void JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, std::span<const lakes::Keep> kept,
                    const Grid<uint8_t>& riverCorners, const Grid<uint8_t>& streamBanks, std::span<const lakes::Keep> places,
-                   const paths::Settings& settings, std::vector<JoinedGround>* memo = nullptr)
+                   const paths::Settings& settings, paths::RampWidth width, std::vector<JoinedGround>* memo = nullptr)
 {
 	const int side = heights.side;
 	const auto keptGround = CircleMask(side, kept);
@@ -226,7 +227,7 @@ void JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, std::span<con
 	}
 	if (memo == nullptr)
 	{
-		paths::JoinWalkParts(heights, curve, sea, fixed.values, joined, settings);
+		paths::JoinWalkParts(heights, curve, sea, fixed.values, joined, settings, width);
 		return;
 	}
 	auto ordered = joined;
@@ -251,7 +252,7 @@ void JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, std::span<con
 		return;
 	}
 	auto before = heights.values;
-	paths::JoinWalkParts(heights, curve, sea, fixed.values, joined, settings);
+	paths::JoinWalkParts(heights, curve, sea, fixed.values, joined, settings, width);
 	if (memo->size() == k_MostJoinedGrounds)
 	{
 		memo->erase(memo->begin());
@@ -1762,7 +1763,7 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 			joinKept.push_back({.x = firstTowns[player].x, .z = firstTowns[player].z, .radius = settings.sites.flatRadius});
 		}
 		JoinWalkParts(heights, land.heightCurve, joinKept, riverCorners, streamBanks, startPlaces, settings.paths,
-		              &cache.joins);
+		              paths::RampWidth::Row, &cache.joins);
 	}
 
 	// The neutral towns stand on flat ground, as the towns of the story do, so the ground of each town becomes flat. On a
@@ -2070,7 +2071,8 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 		{
 			places.push_back({.x = site.x, .z = site.z, .radius = 0.0f});
 		}
-		JoinWalkParts(heights, land.heightCurve, joinKept, riverCorners, streamBanks, places, settings.paths, &cache.joins);
+		JoinWalkParts(heights, land.heightCurve, joinKept, riverCorners, streamBanks, places, settings.paths,
+		              paths::RampWidth::KeepOpen, &cache.joins);
 	}
 	// The flat ground of the starts and the towns and the limit of the cliff faces can close more basins. The basins of a
 	// land stay at the most that a land of the story has before the lakes fill them. A basin next to the top of a temple

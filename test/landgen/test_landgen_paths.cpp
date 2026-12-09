@@ -654,9 +654,9 @@ TEST(LandgenPaths, ARampDoesNotCutTheWalkPartThatItJoins)
 	const auto apart = WalkParts(land.GroundOf(), settings);
 	ASSERT_NE(apart.At(30, 33), apart.At(5, 5));
 	ASSERT_NE(apart.At(5, 5), apart.At(5, 60));
-	JoinWalkParts(land.heights, land.curve, land.water, {}, {}, settings);
-	// The cut of a ramp makes the cells of the strip next to it too steep. These cells are also a part of the ramp, so
-	// that the ramp joins the strip and does not cut it off.
+	JoinWalkParts(land.heights, land.curve, land.water, {}, {}, settings, RampWidth::KeepOpen);
+	// The cut of a wide ramp makes the cells of the strip next to it too steep. These cells are also a part of the ramp,
+	// so that the ramp joins the strip and does not cut it off.
 	const auto joined = WalkParts(land.GroundOf(), settings);
 	EXPECT_NE(joined.At(30, 33), 0U);
 	EXPECT_EQ(joined.At(30, 33), joined.At(5, 5));

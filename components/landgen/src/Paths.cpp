@@ -651,7 +651,8 @@ Grid<uint32_t> paths::WalkParts(const Ground& ground, const Settings& settings)
 }
 
 void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const Grid<uint8_t>& water,
-                          std::span<const uint8_t> fixed, std::span<const Place> places, const Settings& settings)
+                          std::span<const uint8_t> fixed, std::span<const Place> places, const Settings& settings,
+                          RampWidth width)
 {
 	const int side = heights.side;
 	if (side < 2)
@@ -1074,9 +1075,9 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 				}
 				moved = true;
 			}
-			// A cell that touches a changed corner, was open before the ramp and is now too steep is also a part of the
-			// ramp. Thus the ramp does not cut the walk part that it joins.
-			for (; examinedChanges < changed.size(); ++examinedChanges)
+			// For a wide ramp, a cell that touches a changed corner, was open before the ramp and is now too steep is also
+			// a part of the ramp. Thus the ramp does not cut the walk part that it joins.
+			for (; width == RampWidth::KeepOpen && examinedChanges < changed.size(); ++examinedChanges)
 			{
 				const auto corner = std::get<0>(changed[examinedChanges]);
 				for (const int x : {heights.XOf(corner) - 1, heights.XOf(corner)})
