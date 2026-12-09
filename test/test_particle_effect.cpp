@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -865,6 +866,47 @@ TEST_F(ParticleEffectTest, DrawnCreatorsMakeTheirAtoms)
 	EXPECT_TRUE(frame.lightStamps.empty());
 	ASSERT_EQ(frame.groups.size(), 1u);
 	EXPECT_EQ(frame.groups[0].itemCount, 4u);
+}
+
+TEST_F(ParticleEffectTest, APuffOfMistAnimatesOnlyInAFrameThatDrawsIt)
+{
+	auto effect = Make(Header() + Object("ParticleMistCreator", "Mist0", "PROPERTY InitialScale FLOAT 4\n") +
+	                   Object("CreateRuleAnAtom", "A", "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR Mist0\n"));
+	effect->Step(k_Step);
+	effect->Step(k_Step);
+	const auto counter = [&effect]() {
+		std::vector<Effect::DrawAtom> mists;
+		effect->Collect(1.0f, mists, Creator::Kind::Mist);
+		EXPECT_EQ(mists.size(), 1u);
+		return mists.empty() ? -1 : static_cast<int>(mists[0].creatorValue.y);
+	};
+	const int start = counter();
+	ASSERT_GE(start, 0);
+	ASSERT_LT(start, 16);
+	// A frame that does not draw the puff does not move its animation on
+	effect->AnimateMists(1.0f, std::chrono::milliseconds {17}, [](const Effect::DrawAtom& /*unused*/) { return false; });
+	EXPECT_EQ(counter(), start);
+	// A frame that draws it adds the whole part of 17 x 0.255, and the test sees the puff at its drawn size
+	float testedSize = 0.0f;
+	effect->AnimateMists(1.0f, std::chrono::milliseconds {17}, [&testedSize](const Effect::DrawAtom& atom) {
+		testedSize = atom.scale;
+		return true;
+	});
+	EXPECT_NEAR(testedSize, 4.0f, k_Epsilon);
+	EXPECT_EQ(counter(), start + 4);
+	// The counter starts again only once it passes 900
+	effect->AnimateMists(1.0f, std::chrono::milliseconds {4000}, [](const Effect::DrawAtom& /*unused*/) { return true; });
+	EXPECT_EQ(counter(), (start + 4 + 1020) % 900);
+	// The draw shows the frame of the counter as it is, with no time added
+	Effect::DrawWalk walk;
+	effect->Walk(1.0f, walk);
+	draw::Frame frame;
+	draw::AddEffect(frame, walk, draw::DrawPath::Sorted, glm::vec3(0.0f), -1,
+	                {.textures = [](std::string_view) { return std::optional(std::pair<entt::id_type, entt::id_type>(1, 2)); },
+	                 .playerColour = [](int) { return 0x00FF00u; },
+	                 .random = {}});
+	ASSERT_EQ(frame.mists.size(), 1u);
+	EXPECT_EQ(frame.mists[0].counter, (start + 4 + 1020) % 900);
 }
 
 namespace

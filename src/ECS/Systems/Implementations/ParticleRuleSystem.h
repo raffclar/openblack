@@ -353,6 +353,9 @@ public:
 	void AddLightSheet(const std::shared_ptr<particles::LightSheet>& sheet) override { _world.AddOwnedSheet(sheet); }
 	void UpdateFrame(float gameSeconds, const HandFrame& hand) override;
 	void ScrollChains(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) override;
+	void AnimateMists(const std::function<bool(const glm::vec3&, float)>& onScreen, float turnFraction,
+	                  std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime, bool landDrawn,
+	                  bool templeDrawn) override;
 	void CloseDown(EffectId id) override;
 	void RestoreSink(EffectId id, particles::SpellSink* sink) override;
 	void Delete(EffectId id) override;
@@ -560,6 +563,8 @@ private:
 	bool _paused {false};
 	/// When the ribbons' textures last slid on
 	water_rings::Pace _chainScrollPace;
+	/// When the puffs of mist that the frame draws last moved on their animation
+	frame_pace::Pace _mistPace;
 	/// A symbol of belief waits for its effect
 	bool _beliefWanted {false};
 	/// The symbols of belief that rose last, the newest at the front, and the count of all of them. Only the inspector

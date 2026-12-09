@@ -66,6 +66,7 @@
 #include "ECS/Components/LearningMarker.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/DrawnOnScreen.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/FloatingNumber.h"
 #include "ECS/GamePlayers.h"
@@ -1140,6 +1141,22 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				{
 					Locator::cloudSystem::value().AnimateStormClouds(view, clock.GetFrameRealTime(), clock.GetFrameGameTime(),
 					                                                 landDrawn);
+				}
+				// The puffs of mist of the particle effects animate the same way. In the temple, the camera of the temple
+				// tests the screen.
+				if (Locator::particleRuleSystem::has_value())
+				{
+					const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+					const bool templeDrawn =
+					    inTemple && !(Locator::videoSystem::has_value() && (Locator::videoSystem::value().CoversScreen() ||
+					                                                        Locator::videoSystem::value().HidesWorld()));
+					const auto puffView = templeDrawn && view.has_value() ? ecs::CameraView() : view;
+					const auto onScreen = [&puffView](const glm::vec3& position, float size) {
+						return ecs::MistOnScreen(puffView, position, size);
+					};
+					Locator::particleRuleSystem::value().AnimateMists(onScreen, clock.GetTurnFraction(),
+					                                                  clock.GetFrameRealTime(), clock.GetFrameGameTime(),
+					                                                  landDrawn, templeDrawn);
 				}
 			};
 			if (config.drawEntities)

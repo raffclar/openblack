@@ -33,4 +33,7 @@ class Registry;
 /// on the screen.
 [[nodiscard]] bool MistOnScreen(const std::optional<object_draw_list::View>& view, const glm::vec3& position, float size);
 
+/// The view of the camera that draws this frame, as the screen tests of the draw use it. None with no camera.
+[[nodiscard]] std::optional<object_draw_list::View> CameraView();
+
 } // namespace openblack::ecs
