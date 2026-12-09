@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <chrono>
+#include <optional>
 #include <span>
 
 #include <entt/entity/entity.hpp>
@@ -19,6 +20,7 @@
 
 #include "3D/StormClouds.h"
 #include "ECS/Components/Mist.h"
+#include "Scenery/ObjectDrawList.h"
 
 namespace openblack::ecs::systems
 {
@@ -57,9 +59,12 @@ public:
 	/// Every storm gathers its own clouds, one a frame up to its count, and they wander over it with the frames drawn;
 	/// those of storms that have gone go with them. The game turns do not read or change these clouds.
 	virtual void UpdateStormClouds(std::chrono::milliseconds frameRealTime) = 0;
-	/// Once a frame: moves the animation of the mist of each storm cloud on by the game time that has passed, at most 60
-	/// times a second, as for every other mist
-	virtual void AnimateStormClouds(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) = 0;
+	/// Once a frame, after the land's draw list: changes the frame of the animation of each storm cloud that the frame
+	/// draws, by the game time that has passed, at most 60 times a second, as for every other mist. The frame draws a
+	/// storm cloud only when the frame draws the land, the cloud shows, and its sphere is on the screen (see
+	/// MistSystemInterface::UpdateDrawnFrame).
+	virtual void AnimateStormClouds(const std::optional<object_draw_list::View>& view, std::chrono::milliseconds frameRealTime,
+	                                std::chrono::milliseconds frameGameTime, bool landDrawn) = 0;
 	/// The clouds of all the storms, for the draw
 	[[nodiscard]] virtual std::span<const StormCloud> GetStormClouds() const = 0;
 };

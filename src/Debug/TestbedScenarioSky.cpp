@@ -129,6 +129,20 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	    .framing = {.shot = Shot::Placed, .eye = {-1500.0f, 30.0f, -1500.0f}, .look = {-1100.0f, 180.0f, -1100.0f}},
 	});
 
+	// The same clouds out of view: the frames draw no cloud, so no cloud animates until the eye turns up to them
+	all.push_back({
+	    .id = "sky.clouds_out_of_view",
+	    .name = "The fair-weather clouds out of view",
+	    .facet = Facet::Sky,
+	    .description = "The clock stands at noon under a clear sky, and the player is neutral. The eye stands where it "
+	                   "stands in sky.cloud_layout, but it looks down at the land, so no cloud is on the screen. Turn the "
+	                   "eye up to the clouds after some seconds.",
+	    .expected = "A puff animates only while it is on the screen. Thus when the eye turns up, each puff shows the "
+	                "frame of its animation that it had at the start, and its animation then continues.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .playerAlignment = 0.0f},
+	    .framing = {.shot = Shot::Placed, .eye = {-1500.0f, 30.0f, -1500.0f}, .look = {-1450.0f, 0.0f, -1450.0f}},
+	});
+
 	all.push_back({
 	    .id = "sky.moon_clouds_cross",
 	    .name = "Clouds in front of and behind the moon",

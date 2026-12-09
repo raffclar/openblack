@@ -66,6 +66,7 @@
 #include "ECS/Components/LearningMarker.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/DrawnOnScreen.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/FloatingNumber.h"
 #include "ECS/GamePlayers.h"
@@ -84,6 +85,7 @@
 #include "ECS/Systems/CameraBookmarkSystemInterface.h"
 #include "ECS/Systems/CameraPathSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
+#include "ECS/Systems/CloudSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureFizzSystemInterface.h"
 #include "ECS/Systems/CreatureHandSystemInterface.h"
@@ -111,6 +113,7 @@
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/MiracleFxSystemInterface.h"
+#include "ECS/Systems/MistSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/OwnReportSystemInterface.h"
@@ -1126,6 +1129,36 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 					Locator::puzzleTotemSystem::value().UpdateFrame(clock.GetFrameRealTime());
 				}
 			};
+			// The mists, the sky's clouds and the storms' clouds animate only in a frame that draws them on the screen
+			const auto animateMists = [&clock](const std::optional<object_draw_list::View>& view) {
+				const bool landDrawn = simulation::LandDrawn();
+				if (Locator::mistSystem::has_value())
+				{
+					Locator::mistSystem::value().UpdateDrawnFrame(view, clock.GetFrameRealTime(), clock.GetFrameGameTime(),
+					                                              landDrawn);
+				}
+				if (Locator::cloudSystem::has_value())
+				{
+					Locator::cloudSystem::value().AnimateStormClouds(view, clock.GetFrameRealTime(), clock.GetFrameGameTime(),
+					                                                 landDrawn);
+				}
+				// The puffs of mist of the particle effects animate the same way. In the temple, the camera of the temple
+				// tests the screen.
+				if (Locator::particleRuleSystem::has_value())
+				{
+					const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+					const bool templeDrawn =
+					    inTemple && !(Locator::videoSystem::has_value() && (Locator::videoSystem::value().CoversScreen() ||
+					                                                        Locator::videoSystem::value().HidesWorld()));
+					const auto puffView = templeDrawn && view.has_value() ? ecs::CameraView() : view;
+					const auto onScreen = [&puffView](const glm::vec3& position, float size) {
+						return ecs::MistOnScreen(puffView, position, size);
+					};
+					Locator::particleRuleSystem::value().AnimateMists(onScreen, clock.GetTurnFraction(),
+					                                                  clock.GetFrameRealTime(), clock.GetFrameGameTime(),
+					                                                  landDrawn, templeDrawn);
+				}
+			};
 			if (config.drawEntities)
 			{
 				// The villagers in view are posed for the camera the frame is drawn from
@@ -1151,6 +1184,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 					Locator::objectDrawListSystem::value().Update(clock.GetTurn(), simulation::LandDrawn());
 					// The disciples glow only where the list draws their bodies, at most 1024 in the frame
 					ecs::villager_disciple::KeepDrawnGlows();
+					animateMists(Locator::objectDrawListSystem::value().GetView());
 					// The things that the list draws show a little more or less of the snow where they stand
 					if (Locator::snowSystem::has_value())
 					{
@@ -1219,6 +1253,8 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 			else
 			{
 				updateDrawnScenery();
+				// With no things drawn, no draw list tests the screen
+				animateMists(std::nullopt);
 			}
 		}
 	}

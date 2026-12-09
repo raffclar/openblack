@@ -55,6 +55,11 @@ inline constexpr float k_Rate = 0.255f;
 /// second.
 void Advance(int& counter, std::chrono::milliseconds step) noexcept;
 
+/// The radius of the sphere that a frame tests on the screen before it draws a mist: half the diagonal of the box of
+/// the mist's model, times the size of the mist, times 0.55. A mist animates only in a frame that draws it, thus only
+/// when this sphere is on the screen.
+[[nodiscard]] float ScreenTestRadius(float modelHalfDiagonal, float size) noexcept;
+
 /// The colour, 0xAARRGGBB, of a mist that a script makes: each channel the whole part of its number (0 to 255), cut to
 /// its low byte, and the alpha the whole part of 255 times the transparency
 [[nodiscard]] uint32_t ScriptColour(float red, float green, float blue, float transparency) noexcept;
