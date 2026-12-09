@@ -128,8 +128,18 @@ TEST(ResourcePiles, ThudsAreSmallUnderTwoHundred)
 	EXPECT_EQ(PileSoundSample(ResourceType::Wood, 199, 7), 0x5Cu + 1u);
 	EXPECT_EQ(PileSoundSample(ResourceType::Food, 200, 7), 0x4Bu + 1u);
 	EXPECT_EQ(PileSoundSample(ResourceType::Wood, 200, 7), 0x56u + 1u);
-	EXPECT_FALSE(Thuds(PotInfo::HandFood));
-	EXPECT_TRUE(Thuds(PotInfo::MagicFood));
+	EXPECT_FALSE(Thuds(PotInfo::HandFood, PotType::PileFood));
+	EXPECT_FALSE(Thuds(PotInfo::HandWood, PotType::PileWood));
+	EXPECT_TRUE(Thuds(PotInfo::MagicFood, PotType::PileFood));
+	EXPECT_TRUE(Thuds(PotInfo::WoodPile_1, PotType::PileWood));
+}
+
+TEST(ResourcePiles, APotThatIsNotAPileMakesNoThud)
+{
+	EXPECT_FALSE(Thuds(PotInfo::FoodPot, PotType::Pot));
+	EXPECT_FALSE(Thuds(PotInfo::WheatInHand, PotType::Pot));
+	EXPECT_FALSE(Thuds(PotInfo::TreeLogsInHand, PotType::Pot));
+	EXPECT_FALSE(Thuds(PotInfo::Fish, PotType::Pot));
 }
 
 TEST(ResourcePiles, PouringSpiralsOutFromItsCell)
