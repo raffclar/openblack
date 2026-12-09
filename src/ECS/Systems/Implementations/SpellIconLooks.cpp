@@ -99,11 +99,14 @@ void SpellIconSystem::UpdateChargeLooks(int32_t gameMilliseconds, bool landDrawn
 		}
 		return;
 	}
+	// The stone hands are found one time for all the icons
+	const auto offers = HandOffersNow();
 	registry.Each<const WorshipIcon, const Transform, const Mesh>(
-	    [this, &registry, gameMilliseconds](entt::entity entity, const WorshipIcon& icon, const Transform&, const Mesh&) {
+	    [this, &registry, &offers, gameMilliseconds](entt::entity entity, const WorshipIcon& icon, const Transform&,
+	                                                 const Mesh&) {
 		    // An icon at a worship site that is not built shows no charge
 		    const auto* site = registry.Valid(icon.site) ? registry.TryGet<const WorshipSite>(icon.site) : nullptr;
-		    if (site != nullptr && Shown(entity) && ecs::DrawnOnScreen(registry, entity))
+		    if (site != nullptr && ShownWith(entity, &offers) && ecs::DrawnOnScreen(registry, entity))
 		    {
 			    ShowCharge(entity, &icon, site->player, gameMilliseconds);
 		    }

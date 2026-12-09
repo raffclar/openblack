@@ -134,7 +134,13 @@ private:
 	[[nodiscard]] entt::entity SiteIconOf(entt::entity site, SpellSeedType seed) const;
 	/// Whether a village centre with life offers a seed to a site: a stone hand of the seed on the centre of one of the
 	/// site's towns. The value is empty when no stone hand of these towns offers the seed.
-	[[nodiscard]] std::optional<bool> OfferedByCentreWithLife(entt::entity site, SpellSeedType seed) const;
+	/// With `offers`, the function uses the stone hands in it, not a walk of all the stone hands.
+	[[nodiscard]] std::optional<bool> OfferedByCentreWithLife(entt::entity site, SpellSeedType seed,
+	                                                          const magic::spell_icons::HandOffers* offers = nullptr) const;
+	/// What each stone hand offers now (see magic::spell_icons::HandOffers)
+	[[nodiscard]] magic::spell_icons::HandOffers HandOffersNow() const;
+	/// Whether the land shows an icon, as Shown. With `offers`, the function uses the stone hands in it.
+	[[nodiscard]] bool ShownWith(entt::entity icon, const magic::spell_icons::HandOffers* offers) const;
 	/// A player's magic type is enabled, or one fewer thing enables it
 	void SetEnabled(PlayerNames player, MagicType type, bool enable) const;
 	[[nodiscard]] bool IsEnabled(PlayerNames player, MagicType type) const;

@@ -215,6 +215,31 @@ bool Shown(std::optional<bool> siteBuilt, std::optional<bool> offeredByCentreWit
 	return siteBuilt.value_or(true) && offeredByCentreWithLife.value_or(true);
 }
 
+void HandOffers::Add(entt::entity town, SpellSeedType seed, bool withLife)
+{
+	auto& offered = _offers[KeyOf(town, seed)];
+	offered = offered || withLife;
+}
+
+std::optional<bool> HandOffers::Offered(std::span<const entt::entity> towns, SpellSeedType seed) const
+{
+	std::optional<bool> offered;
+	for (const auto town : towns)
+	{
+		if (const auto found = _offers.find(KeyOf(town, seed)); found != _offers.end())
+		{
+			offered = offered.value_or(false) || found->second;
+		}
+	}
+	return offered;
+}
+
+uint64_t HandOffers::KeyOf(entt::entity town, SpellSeedType seed)
+{
+	constexpr uint32_t k_SeedShift = 32;
+	return (static_cast<uint64_t>(entt::to_integral(town)) << k_SeedShift) | static_cast<uint32_t>(seed);
+}
+
 bool TapsFor(PlayerNames iconPlayer, PlayerNames tapper, bool influenceEverywhere)
 {
 	return (influenceEverywhere && iconPlayer == PlayerNames::NEUTRAL) || iconPlayer == tapper;
