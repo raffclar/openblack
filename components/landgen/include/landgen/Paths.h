@@ -180,7 +180,8 @@ enum class WalkCell : uint8_t
 /// `largestApartPart`, and each walk part that holds one of `places`, joins the largest walk part. A ramp is a row of
 /// cells along the axes that crosses the fewest steep cells. In each cell of the row, the corners that are too far below
 /// a fixed corner go up, and the corners that are too high above the lowest corner go down, so that the cell is not too
-/// steep. At each end, the ramp continues while the next cell of open ground became too steep. The parts join, the largest
+/// steep. At each end, the ramp continues while the next cell of open ground became too steep. Each other cell of open
+/// ground next to the ramp that became too steep is also a part of the ramp. The parts join, the largest
 /// first, until no part apart is larger than `largestApartPart` and the largest part holds `leastLargestShare` of the
 /// open cells. The heights are altitudes. The fixed corners and the corners in the water do not change. A part that no
 /// ramp can join keeps its heights.

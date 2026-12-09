@@ -32,7 +32,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x737C59E046ED0D16ull;
+constexpr uint64_t k_SmallLandHash = 0xD5D64208958CA290ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -2569,10 +2569,10 @@ TEST(LandgenGenerator, NoBigForestCoversABuildingOfATown)
 TEST(LandgenGenerator, NoTreeOrRockStandsOnTheWetSandOfALake)
 {
 	int beds = 0;
-	for (const uint64_t seed : {51u, 53u, 56u, 148u})
+	for (const uint64_t seed : {90u, 137u, 143u})
 	{
 		auto settings = SmallSettings(seed);
-		// Seed 148 keeps a high lake: the lakes keep four corners from lower ground
+		// These seeds keep lakes with beds
 		// A small land is mostly near its sea cliffs, where no lake forms. This test needs lakes.
 		settings.shelf.cliffBasinReach = -1.0f;
 		const auto land = Generate(settings);
@@ -2598,7 +2598,7 @@ TEST(LandgenGenerator, TheLakesOfTheHighGroundHaveTheirLevelsInHeightUnits)
 {
 	// With a low knee, the lakes on the hills are above it, where one altitude is many height units
 	size_t aboveKnee = 0;
-	for (const uint64_t seed : {77u, 97u, 99u, 105u})
+	for (const uint64_t seed : {70u, 120u, 125u, 134u})
 	{
 		auto settings = SmallSettings(seed);
 		settings.heightKnee = 8.0f;

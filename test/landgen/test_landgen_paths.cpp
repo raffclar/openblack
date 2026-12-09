@@ -638,6 +638,32 @@ TEST(LandgenPaths, ARampJoinsALargePartToTheLargestWalkPart)
 	EXPECT_GT(std::ranges::count(land.heights.values, 60.0f), 21 * 21 / 2);
 }
 
+TEST(LandgenPaths, ARampDoesNotCutTheWalkPartThatItJoins)
+{
+	FlatLand land;
+	// A narrow raised strip across the land. It is a large walk part, and it divides the land round it into two parts.
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 30; z <= 36; ++z)
+		{
+			land.heights.At(x, z) = 75.0f;
+		}
+	}
+	const auto before = land.heights;
+	const auto settings = Straight();
+	const auto apart = WalkParts(land.GroundOf(), settings);
+	ASSERT_NE(apart.At(30, 33), apart.At(5, 5));
+	ASSERT_NE(apart.At(5, 5), apart.At(5, 60));
+	JoinWalkParts(land.heights, land.curve, land.water, {}, {}, settings);
+	// The cut of a ramp makes the cells of the strip next to it too steep. These cells are also a part of the ramp, so
+	// that the ramp joins the strip and does not cut it off.
+	const auto joined = WalkParts(land.GroundOf(), settings);
+	EXPECT_NE(joined.At(30, 33), 0U);
+	EXPECT_EQ(joined.At(30, 33), joined.At(5, 5));
+	EXPECT_EQ(joined.At(5, 60), joined.At(5, 5));
+	EXPECT_TRUE(std::ranges::equal(land.heights.values, before.values, std::less_equal<>()));
+}
+
 TEST(LandgenPaths, RampsJoinEachLargePartToTheLargestWalkPart)
 {
 	FlatLand land;
