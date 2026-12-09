@@ -1171,12 +1171,10 @@ void Game::UpdateHandFrame(std::chrono::microseconds deltaTime)
 			Locator::handSystem::value().UpdateAlignmentMorph(handPick, HandButtons().gripping || inTemple);
 		}
 
-		// The trees bend away from where the hand now is, and rustle
+		// The trees bend away from where the hand now is. They rustle later, when the land's draw list draws them.
 		{
 			auto actions = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
-			auto& vegetation = Locator::vegetation::value();
-			vegetation.UpdateBendPoints(IsHandDrawn());
-			vegetation.Rustle(gameTime);
+			Locator::vegetation::value().UpdateBendPoints(IsHandDrawn());
 		}
 
 		ShowInspectorOverride(false);

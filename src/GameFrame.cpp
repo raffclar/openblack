@@ -137,6 +137,7 @@
 #include "ECS/Systems/TornadoSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/TurnCheerSystemInterface.h"
+#include "ECS/Systems/VegetationInterface.h"
 #include "ECS/Systems/VideoSystemInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
@@ -1191,6 +1192,11 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 						Locator::snowSystem::value().StepObjects(Locator::entitiesRegistry::value(),
 						                                         Locator::objectDrawListSystem::value(),
 						                                         clock.GetFrameRealTime(), clock.GetFrameGameTime());
+					}
+					// The trees that the list draws crash about where they bend, and rustle now and then
+					{
+						auto vegetation = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
+						Locator::vegetation::value().Rustle(gameTime);
 					}
 					// The towns' buildings that the list draws can make their sounds
 					if (Locator::abodeSoundSystem::has_value())
