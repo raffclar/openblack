@@ -43,6 +43,7 @@
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
+#include "InfoConstants.h"
 #include "Locator.h"
 #include "Particles/ParticleDrawFrame.h"
 #include "ScriptHeaders/ScriptEnums.h"
@@ -563,6 +564,10 @@ TEST_F(ScriptVortexNatives, AnAdvisorSeesAThingAtItsMapPositionWithTheHeightOfTh
 TEST_F(ScriptVortexNatives, AnAdvisorDoesNotSeeAVillagerOnItsWayToDie)
 {
 	Locator::livingActionSystem::emplace<ecs::systems::LivingActionSystem>();
+	// The state of a death is a final state, as the game's table of villager states gives it
+	auto info = std::make_unique<InfoConstants>();
+	info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Dying)).isFinalState = 1;
+	Locator::infoConstants::emplace(*info);
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto villager = registry.Create();
 	registry.Assign<ecs::components::Transform>(villager, glm::vec3(10.0f, 0.0f, 20.0f), glm::mat3(1.0f), glm::vec3(1.0f));
@@ -570,10 +575,11 @@ TEST_F(ScriptVortexNatives, AnAdvisorDoesNotSeeAVillagerOnItsWayToDie)
 	auto& action =
 	    registry.Assign<ecs::components::LivingAction>(villager, VillagerStates::DecideWhatToDo, static_cast<uint16_t>(0));
 	EXPECT_TRUE(ecs::systems::AdvisorSeenThing(registry, villager).has_value());
-	// The final state of the villager is the state of its death
-	action.states.at(static_cast<size_t>(ecs::components::LivingAction::Index::Final)) =
+	// The villager starts to die: its top state is the state of its death, a final state
+	action.states.at(static_cast<size_t>(ecs::components::LivingAction::Index::Top)) =
 	    static_cast<uint8_t>(VillagerStates::Dying);
 	EXPECT_FALSE(ecs::systems::AdvisorSeenThing(registry, villager).has_value());
+	Locator::infoConstants::reset();
 	Locator::livingActionSystem::reset();
 }
 

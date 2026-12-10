@@ -163,8 +163,7 @@ std::optional<ObjectInfo> ecs::systems::AdvisorSeenThing(const ecs::Registry& re
 	if (const auto* action =
 	        registry.AllOf<components::Villager>(thing) ? registry.TryGet<const components::LivingAction>(thing) : nullptr;
 	    action != nullptr && Locator::livingActionSystem::has_value() &&
-	    Locator::livingActionSystem::value().VillagerGetState(*action, components::LivingAction::Index::Final) ==
-	        VillagerStates::Dying)
+	    Locator::livingActionSystem::value().VillagerGetFinalState(*action) == VillagerStates::Dying)
 	{
 		return std::nullopt;
 	}
