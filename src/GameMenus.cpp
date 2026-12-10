@@ -587,7 +587,8 @@ void Game::CloseMenuForNewLand()
 	{
 		Locator::gameInterface::value().GetLandInfoBox().Close();
 	}
-	// The game gets the pause that it had before the menu opened, before the next land asks for a pause of its own
+	// The closed menu lets the game run, also when the game had a pause before the menu opened. This occurs before
+	// the next land asks for a pause of its own.
 	if (const auto pause = _menuPause.Release(); pause.has_value())
 	{
 		Locator::time::value().SetPlayerPause(*pause);
