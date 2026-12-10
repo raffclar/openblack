@@ -25,6 +25,10 @@ struct TempleLight
 	glm::vec3 multiply {1.0f};
 	glm::vec3 add {0.0f};
 
+	/// The grey of the player's hand in the rooms, of 255. The hand does not take the temple's light. The game gives
+	/// the hand this colour each time that a room draws it.
+	static constexpr float k_HandGrey = 224.0f;
+
 	/// The light at an alignment, from -1, evil, to 1, good, as the system clock's milliseconds have it pulse every
 	/// 4.096 seconds
 	[[nodiscard]] static TempleLight At(float alignment, uint32_t milliseconds);

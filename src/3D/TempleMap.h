@@ -78,6 +78,9 @@ public:
 	static constexpr float k_WorldPerVertex = 80.0f;
 	/// The world units the land's texture spans, along x and z
 	static constexpr float k_TextureSpan = k_WorldPerVertex * (k_Vertices - 1);
+	/// The colour of the glow under each marker on the map: a dim, warm grey. The game gives it as blue 0x61, green
+	/// 0x6E and red 0x7C.
+	static constexpr glm::u8vec3 k_MarkerGlowColour {0x7C, 0x6E, 0x61};
 
 	/// Frames the map on the blocks the land has. False without any.
 	bool Frame(const FindCell& findCell);
