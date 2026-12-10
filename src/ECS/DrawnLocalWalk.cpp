@@ -190,3 +190,34 @@ void Walk::Clear()
 {
 	_steps.clear();
 }
+
+float openblack::ecs::local_draw_walk::SortKey(glm::vec3 point, glm::vec3 camera)
+{
+	const float dx = point.x - camera.x;
+	const float dy = point.y - camera.y;
+	const float dz = point.z - camera.z;
+	const float xy = (dx * dx) + (dy * dy);
+	return xy + (dz * dz);
+}
+
+void SortedPass::Add(float key, Step step)
+{
+	// The new step goes before the first step whose key is smaller than its key. When no key is smaller, it goes to the
+	// end. Each compare with a key that is not a number fails, so the new step goes before the first such step.
+	const auto place = std::ranges::find_if(_steps, [key](const Added& added) {
+		// The compare must stay negated, because a key that is not a number makes it true
+		return !(added.key >= key); // NOLINT(readability-simplify-boolean-expr): keys that are not numbers
+	});
+	_steps.insert(place, {.key = key, .step = std::move(step)});
+}
+
+void SortedPass::Run()
+{
+	// A step can add no step to this frame's pass, so the steps move out first
+	auto steps = std::move(_steps);
+	_steps.clear();
+	for (const auto& added : steps)
+	{
+		added.step();
+	}
+}

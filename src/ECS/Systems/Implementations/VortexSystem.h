@@ -44,8 +44,9 @@ public:
 	[[nodiscard]] float GetOpenness(entt::entity vortex) const override;
 	void ProcessTurn() override;
 	void UpdateFrame(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime, bool landDrawn) override;
-	void UpdateDrawnFrame(ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-	                      std::chrono::milliseconds frameGameTime, bool landDrawn) override;
+	void AddDrawSteps(ObjectDrawListSystemInterface& drawList, local_draw_walk::Walk& walk, local_draw_walk::SortedPass& sorted,
+	                  glm::vec3 camera, std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
+	                  bool landDrawn) override;
 	[[nodiscard]] std::span<const GroundMark> GetGroundMarks() const override { return _groundMarks; }
 	std::optional<Taken> EnterVortex(const std::shared_ptr<particles::CarriedObject>& carried) override;
 	void ThrowOutOfVortex(entt::entity object, float angle, float scale) override;
