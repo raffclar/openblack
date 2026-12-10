@@ -480,6 +480,16 @@ class GeneratedTargets(unittest.TestCase):
         self.assertAlmostEqual(out["cliff_rise_median_m"], without["cliff_rise_median_m"])
         self.assertGreater(drawn.max() - 2.0, 2.0 * without["cliff_rise_p90_m"])
 
+    def test_the_largest_band_share_above_50m_does_not_bind_a_generated_land(self):
+        targets = {"ranges": {"cliff_largest_band_above_50m_pct": [10.2, 34.5], "cliff_rise_p90_m": [61.2, 159.5]},
+                   "tree_kinds": {}}
+        m = {"name": "x", "cliff_largest_band_above_50m_pct": 60.0, "cliff_rise_p90_m": 200.0,
+             "tree_kind_counts": {}, "land_km2": 1.0}
+        _lines, bad = measure.compare_lines(m, targets, generated=True)
+        self.assertEqual(bad, ["cliff_rise_p90_m"])
+        _lines, bad = measure.compare_lines(m, targets)
+        self.assertEqual(bad, ["cliff_largest_band_above_50m_pct", "cliff_rise_p90_m"])
+
     def test_the_largest_cliff_band_and_the_mountain_share_do_not_bind_a_generated_land(self):
         targets = {"ranges": {"cliff_largest_band_pct": [11.2, 36.5], "cliff_mountain_pct": [16.1, 72.9],
                               "cliff_rise_p90_m": [61.2, 159.5]}, "tree_kinds": {}}

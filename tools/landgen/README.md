@@ -68,8 +68,9 @@ deviation 233): its dump has the height of each corner in units of 0.67 m ("unit
 altitudes put through the curve. The slope, cliff, flat and summit-count numbers keep the vanilla ranges. The rise of
 a cliff band (`cliff_rise_median_m`, `cliff_rise_p90_m`) is a height: the bands come from the drawn heights, and the
 rise comes from the heights put back into the metres of the story through the curve (the user's decision CLIFF-METRES,
-2026-12-10). `cliff_largest_band_pct` and `cliff_mountain_pct` show as `free` for a generated land: the user accepted
-the longer cliff walls of the taller mountains on 2026-12-10 (CLIFF-METRES, deviation 233). The area and
+2026-12-10). `cliff_largest_band_pct`, `cliff_mountain_pct` and `cliff_largest_band_above_50m_pct` show as `free` for a
+generated land: the user accepted the longer cliff walls of the taller mountains on 2026-12-10 (CLIFF-METRES and
+CLIFF-50M, deviation 233). The area and
 the totals that grow with the area (`land_km2`, `coast_km`, `trees`, `rocks`, `rock_clumps`, `big_forests`, `mushroom_clumps`, `toadstools`) show as
 `free` for a generated land: the user allowed lands over 4 km2 on 2026-11-17. A group of trees links trees that are 15 m or less apart. A clump of rocks links rocks that are
 20 m or less apart. The rock numbers also give the clumps on each square kilometre, the median distance to the

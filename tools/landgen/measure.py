@@ -36,10 +36,11 @@ CELL = 10.0
 # heights, and measures the rise on the heights put back into the metres of the story through the curve (the user's
 # decision CLIFF-METRES, 2026-12-10).
 HEIGHT_TARGETS = ("height_max_m", "height_median_m", "stream_source_median_m")
-# The taller mountains of a generated land make longer cliff walls: the largest band and the mountain share of the cliff
-# corners go over the story ranges, and no rule of the story brings them back. The user accepted them as part of the
-# look of the taller mountains on 2026-12-10 (CLIFF-METRES, deviation 233), so they do not bind a generated land.
-CLIFF_FREE = ("cliff_largest_band_pct", "cliff_mountain_pct")
+# The taller mountains of a generated land make longer cliff walls: the largest band, the mountain share of the cliff
+# corners and the share of the largest band above 50 m go over the story ranges, and no rule of the story brings them
+# back. The user accepted them as part of the look of the taller mountains on 2026-12-10 (CLIFF-METRES and CLIFF-50M,
+# deviation 233), so they do not bind a generated land.
+CLIFF_FREE = ("cliff_largest_band_pct", "cliff_mountain_pct", "cliff_largest_band_above_50m_pct")
 # A generated land can also be larger than the lands of the story (1.1 to 3.9 km2): the user allowed it on 2026-11-17
 # ("LGX-1: allow lands over 4 km2", deviation 233). The area and the totals that grow with the area do not bind a
 # generated land. The numbers for each km2 and the shape numbers stay the targets. The land stays one island.
