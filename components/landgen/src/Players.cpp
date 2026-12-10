@@ -92,6 +92,272 @@ constexpr float k_WaterAltitude = 1.0f;
 	        static_cast<int>(std::lround(static_cast<float>(z) + templeOffset.z))};
 }
 
+/// The corners in this distance on each side of a corner give the scale of LowerNearGround at the corner
+constexpr int k_SmoothReach = 8;
+
+/// The most rise in metres over the level of a temple at a distance in metres from the temple. Between two distances of
+/// settings.nearRises, the most rise goes up in a straight line. Past the last distance, it goes up by `farRise` metres
+/// for each metre.
+[[nodiscard]] float MostRiseAt(const Settings& settings, float farRise, float distance)
+{
+	const auto& rises = settings.nearRises;
+	if (distance <= rises.front().radiusMetres)
+	{
+		return rises.front().mostMetres;
+	}
+	for (size_t i = 1; i < rises.size(); ++i)
+	{
+		if (distance <= rises[i].radiusMetres)
+		{
+			const float part = (distance - rises[i - 1].radiusMetres) / (rises[i].radiusMetres - rises[i - 1].radiusMetres);
+			return rises[i - 1].mostMetres + (part * (rises[i].mostMetres - rises[i - 1].mostMetres));
+		}
+	}
+	return rises.back().mostMetres + ((distance - rises.back().radiusMetres) * farRise);
+}
+
+/// The level of a temple in metres: the median height of the ground above the sea in the first distance of
+/// settings.nearRises from the corner of the temple. The value is empty when no such ground is on the map.
+[[nodiscard]] std::optional<float> TempleLevelAt(const Grid<float>& heights, const HeightCurve& curve, int templeX, int templeZ,
+                                                 const Settings& settings)
+{
+	const auto inner = static_cast<int>(settings.nearRises.front().radiusMetres / k_MetresPerCorner);
+	std::vector<float> ground;
+	for (int dx = -inner; dx <= inner; ++dx)
+	{
+		for (int dz = -inner; dz <= inner; ++dz)
+		{
+			if ((dx * dx) + (dz * dz) <= inner * inner && heights.Contains(templeX + dx, templeZ + dz) &&
+			    std::round(heights.At(templeX + dx, templeZ + dz)) > k_WaterAltitude)
+			{
+				ground.push_back(curve.MetresOf(heights.At(templeX + dx, templeZ + dz)));
+			}
+		}
+	}
+	if (ground.empty())
+	{
+		return std::nullopt;
+	}
+	const auto middle = ground.begin() + static_cast<std::ptrdiff_t>(ground.size() / 2);
+	std::ranges::nth_element(ground, middle);
+	return *middle;
+}
+
+/// The distance in corners from a temple at a level in metres that LowerNearGround can change. Past this distance, the
+/// most height is above the highest ground of the curve.
+[[nodiscard]] int LowerReach(const HeightCurve& curve, float level, float farRise, const Settings& settings)
+{
+	const auto& last = settings.nearRises.back();
+	const float farthest = last.radiusMetres + (std::max(curve.HighestMetres() - level - last.mostMetres, 0.0f) / farRise);
+	return static_cast<int>(farthest / k_MetresPerCorner) + 1;
+}
+
+/// The scale that puts a corner at its most height or lower: the most rise over the level, divided by the rise of the
+/// corner. The value is 1 when the corner is not above its most height.
+[[nodiscard]] float NeededScale(float metres, float level, float mostHeight)
+{
+	const float rise = metres - level;
+	const float mostRise = mostHeight - level;
+	return rise > mostRise && rise > 0.0f ? mostRise / rise : 1.0f;
+}
+
+/// The altitude of a corner at `metres` after LowerNearGround makes its height over the level smaller by `scale`
+[[nodiscard]] float LoweredAltitude(const HeightCurve& curve, float metres, float level, float scale)
+{
+	return curve.AltitudeOf((level + ((metres - level) * scale)) / k_MetresPerUnit);
+}
+
+/// The rise over the run along one axis at the corner x, z, as Rises gives it. `at` gives the height in altitudes of a
+/// corner of the map.
+template <typename At>
+[[nodiscard]] float RiseAlong(const At& at, int side, int x, int z, int dx, int dz)
+{
+	const int lowX = std::max(x - dx, 0);
+	const int lowZ = std::max(z - dz, 0);
+	const int highX = std::min(x + dx, side - 1);
+	const int highZ = std::min(z + dz, side - 1);
+	const int run = (highX - lowX) + (highZ - lowZ);
+	if (run == 0)
+	{
+		return 0.0f;
+	}
+	return (at(highX, highZ) - at(lowX, lowZ)) * k_MetresPerAltitude / (static_cast<float>(run) * k_MetresPerCorner);
+}
+
+/// The ground of a start after LowerNearGround with this start alone, and the corners of the count whose test for flat
+/// ground changed. A corner in the list is flat after the step and not flat before it, or the opposite. The list holds
+/// only the corners outside the flat circle of the start, and it is in the order of the indices of the corners.
+struct LoweredGround
+{
+	StartGround ground;
+	std::vector<uint32_t> flips;
+};
+
+/// The ground of a start after LowerNearGround with this start alone (see players::GroundAfterLowering). `plain` is the
+/// ground that GroundAt gives without the step. The step changes only the ground near the temple, so the function works
+/// in a window round the start.
+[[nodiscard]] LoweredGround LowerLocally(const Grid<float>& heights, const Grid<float>& rises, const Grid<float>& drawnHeights,
+                                         const HeightCurve& curve, Start start, Start templeOffset, float keepRadius,
+                                         float farRise, const Settings& settings, const Grid<uint8_t>* lakes, float flatRadius,
+                                         StartGround plain)
+{
+	LoweredGround result {.ground = plain, .flips = {}};
+	const int side = drawnHeights.side;
+	const auto cx = static_cast<int>(start.x);
+	const auto cz = static_cast<int>(start.z);
+	const auto [templeX, templeZ] = TempleCorner(cx, cz, templeOffset);
+	const auto level = TempleLevelAt(drawnHeights, curve, templeX, templeZ, settings);
+	if (!level.has_value())
+	{
+		return result;
+	}
+	// The box of the corners that the count reads: the corners of the count and the corners next to them
+	const float groundReach = settings.groundRadius / k_MetresPerCorner;
+	const int whole = static_cast<int>(groundReach);
+	const int readLowX = std::max(cx - whole - 1, 0);
+	const int readHighX = std::min(cx + whole + 1, side - 1);
+	const int readLowZ = std::max(cz - whole - 1, 0);
+	const int readHighZ = std::min(cz + whole + 1, side - 1);
+	// The scale of a corner comes from the needed scales in two smooth reaches on each side
+	constexpr int k_ScaleReach = 2 * k_SmoothReach;
+	const int boxLowX = std::max(readLowX - k_ScaleReach, 0);
+	const int boxHighX = std::min(readHighX + k_ScaleReach, side - 1);
+	const int boxLowZ = std::max(readLowZ - k_ScaleReach, 0);
+	const int boxHighZ = std::min(readHighZ + k_ScaleReach, side - 1);
+	const int reach = LowerReach(curve, *level, farRise, settings);
+	const int nearLowX = std::max({templeX - reach, 0, boxLowX});
+	const int nearHighX = std::min({templeX + reach, side - 1, boxHighX});
+	const int nearLowZ = std::max({templeZ - reach, 0, boxLowZ});
+	const int nearHighZ = std::min({templeZ + reach, side - 1, boxHighZ});
+	if (nearLowX > nearHighX || nearLowZ > nearHighZ)
+	{
+		return result;
+	}
+	const int width = boxHighZ - boxLowZ + 1;
+	const auto local = [boxLowX, boxLowZ, width](int x, int z) {
+		return (static_cast<size_t>(x - boxLowX) * static_cast<size_t>(width)) + static_cast<size_t>(z - boxLowZ);
+	};
+	const size_t boxSize = static_cast<size_t>(boxHighX - boxLowX + 1) * static_cast<size_t>(width);
+	// The needed scale of each corner in the box, and the box of the corners whose needed scale is below 1
+	std::vector<float> needed(boxSize, 1.0f);
+	int lowX = side;
+	int highX = -1;
+	int lowZ = side;
+	int highZ = -1;
+	for (int x = nearLowX; x <= nearHighX; ++x)
+	{
+		for (int z = nearLowZ; z <= nearHighZ; ++z)
+		{
+			const float distance = Distance(static_cast<float>(x), static_cast<float>(z), static_cast<float>(templeX),
+			                                static_cast<float>(templeZ));
+			const float mostHeight = *level + MostRiseAt(settings, farRise, distance * k_MetresPerCorner);
+			const float scale = NeededScale(curve.MetresOf(drawnHeights.At(x, z)), *level, mostHeight);
+			needed[local(x, z)] = scale;
+			if (scale < 1.0f)
+			{
+				lowX = std::min(lowX, x);
+				highX = std::max(highX, x);
+				lowZ = std::min(lowZ, z);
+				highZ = std::max(highZ, z);
+			}
+		}
+	}
+	if (highX < 0)
+	{
+		return result;
+	}
+	// The four sweeps of LowerNearGround: the least value along x, then along z, then the mean along x, then along z. A
+	// value can be below 1 only within the smooth reaches of a needed scale below 1, so each sweep works only there. The
+	// sweep reads the corners of the box, and the edges of the box are the edges of the map or too far to change the
+	// corners that the count reads.
+	const auto sweep = [&](const std::vector<float>& from, bool alongX, bool mean, int spreadX, int spreadZ) {
+		std::vector<float> to(boxSize, 1.0f);
+		for (int x = std::max(lowX - spreadX, boxLowX); x <= std::min(highX + spreadX, boxHighX); ++x)
+		{
+			for (int z = std::max(lowZ - spreadZ, boxLowZ); z <= std::min(highZ + spreadZ, boxHighZ); ++z)
+			{
+				float value = mean ? 0.0f : 1.0f;
+				for (int k = -k_SmoothReach; k <= k_SmoothReach; ++k)
+				{
+					const int i = std::clamp(alongX ? x + k : x, boxLowX, boxHighX);
+					const int j = std::clamp(alongX ? z : z + k, boxLowZ, boxHighZ);
+					value = mean ? value + from[local(i, j)] : std::min(value, from[local(i, j)]);
+				}
+				to[local(x, z)] = mean ? value / static_cast<float>((2 * k_SmoothReach) + 1) : value;
+			}
+		}
+		return to;
+	};
+	const auto leastX = sweep(needed, true, false, k_SmoothReach, 0);
+	const auto leastZ = sweep(leastX, false, false, k_SmoothReach, k_SmoothReach);
+	const auto meanX = sweep(leastZ, true, true, k_ScaleReach, k_SmoothReach);
+	const auto scales = sweep(meanX, false, true, k_ScaleReach, k_ScaleReach);
+	// The lowered altitudes of the corners that the count reads
+	const int readWidth = readHighZ - readLowZ + 1;
+	const auto readIndex = [readLowX, readLowZ, readWidth](int x, int z) {
+		return (static_cast<size_t>(x - readLowX) * static_cast<size_t>(readWidth)) + static_cast<size_t>(z - readLowZ);
+	};
+	std::vector<float> units(static_cast<size_t>(readHighX - readLowX + 1) * static_cast<size_t>(readWidth));
+	bool changed = false;
+	for (int x = readLowX; x <= readHighX; ++x)
+	{
+		for (int z = readLowZ; z <= readHighZ; ++z)
+		{
+			float height = drawnHeights.At(x, z);
+			const float scale = scales[local(x, z)];
+			if (scale < 1.0f)
+			{
+				const float metres = curve.MetresOf(height);
+				if (metres > *level && Distance(static_cast<float>(x), static_cast<float>(z), start.x, start.z) > keepRadius)
+				{
+					height = LoweredAltitude(curve, metres, *level, scale);
+					changed = true;
+				}
+			}
+			units[readIndex(x, z)] = static_cast<float>(curve.WholeUnitsOf(std::clamp(height, 0.0f, k_TopAltitude)));
+		}
+	}
+	if (!changed)
+	{
+		return result;
+	}
+	// The count of GroundAt, with the slope of the lowered ground
+	const auto unitsAt = [&units, &readIndex](int x, int z) { return units[readIndex(x, z)]; };
+	const int step = std::max(settings.countStep, 1);
+	const auto cell = static_cast<float>(step * step);
+	result.ground = {.land = 0.0f, .flat = 0.0f};
+	for (int dx = -whole; dx <= whole; dx += step)
+	{
+		for (int dz = -whole; dz <= whole; dz += step)
+		{
+			const int px = cx + dx;
+			const int pz = cz + dz;
+			const auto square = static_cast<float>((dx * dx) + (dz * dz));
+			const bool flattened = square <= flatRadius * flatRadius;
+			if (!heights.Contains(px, pz) || square > groundReach * groundReach ||
+			    std::floor(heights.At(px, pz) + 0.5f) <= k_WaterAltitude ||
+			    (!flattened && lakes != nullptr && lakes->At(px, pz) != 0))
+			{
+				continue;
+			}
+			result.ground.land += cell;
+			const float rx = RiseAlong(unitsAt, side, px, pz, 1, 0);
+			const float rz = RiseAlong(unitsAt, side, px, pz, 0, 1);
+			const bool flat = std::sqrt((rx * rx) + (rz * rz)) < settings.flatRise;
+			if (flattened || flat)
+			{
+				result.ground.flat += cell;
+			}
+			if (!flattened && flat != (rises.At(px, pz) < settings.flatRise))
+			{
+				result.flips.push_back(static_cast<uint32_t>(rises.Index(px, pz)));
+			}
+		}
+	}
+	std::ranges::sort(result.flips);
+	return result;
+}
+
 /// True when a start at the corner x, z is on the flank of a mountain: the ground in its flat circle, or in the same
 /// distance from its temple, is more than the limits of the settings higher or lower than the level of the flat circle.
 /// The skirmish lands give the limits from the ground in 90 m of each temple.
@@ -111,7 +377,11 @@ struct Candidate
 	/// The roughness and the height of the middle, in height units of 0.67 m
 	float rough;
 	float height;
-	StartGround ground;
+	/// The ground of the start for each player, as GroundAt gives it. When the search sees the step that lowers the
+	/// ground near the temples, the ground of a player comes from the land after this step with the temple of that player.
+	std::array<StartGround, k_MostPlayers> grounds {};
+	/// For each player, the corners whose test for flat ground the step changed (see LoweredGround::flips)
+	std::array<std::vector<uint32_t>, k_MostPlayers> flips {};
 	/// One bit for each player whose temple is at the distance from the sea that the ground needs, player one in the
 	/// lowest bit
 	uint32_t seaPlayers {0};
@@ -119,6 +389,47 @@ struct Candidate
 	/// Ground::townPlaces
 	uint32_t townFits {0};
 };
+
+/// Sets the ground of each player in `players` (one bit for each player) for the candidate. When the ground has the
+/// heights of the step that lowers the ground near the temples, the ground of each player comes after that step.
+/// Players with the same place of the temple get the same ground.
+void SetGrounds(Candidate& candidate, const Grid<float>& heights, const Grid<float>& rises, const Ground& ground,
+                const Settings& settings, uint32_t players)
+{
+	const auto plain =
+	    GroundAt(heights, rises, candidate.place.x, candidate.place.z, settings, ground.lakes, ground.flatRadius);
+	candidate.grounds.fill(plain);
+	if (ground.drawnHeights == nullptr || ground.lowerFarRise <= 0.0f)
+	{
+		return;
+	}
+	const auto offsetOf = [&ground](size_t player) {
+		return player < ground.templeOffsets.size() ? ground.templeOffsets[player] : Start {.x = 0.0f, .z = 0.0f};
+	};
+	for (size_t player = 0; player < k_MostPlayers; ++player)
+	{
+		if ((players & (1u << player)) == 0)
+		{
+			continue;
+		}
+		const Start offset = offsetOf(player);
+		size_t same = 0;
+		while (same < player && ((players & (1u << same)) == 0 || offsetOf(same).x != offset.x || offsetOf(same).z != offset.z))
+		{
+			++same;
+		}
+		if (same != player)
+		{
+			candidate.grounds.at(player) = candidate.grounds.at(same);
+			candidate.flips.at(player) = candidate.flips.at(same);
+			continue;
+		}
+		auto lowered = LowerLocally(heights, rises, *ground.drawnHeights, ground.curve, candidate.place, offset,
+		                            ground.flatRadius, ground.lowerFarRise, settings, ground.lakes, ground.flatRadius, plain);
+		candidate.grounds.at(player) = lowered.ground;
+		candidate.flips.at(player) = std::move(lowered.flips);
+	}
+}
 
 /// True when the search tests the ground of the town of each start
 [[nodiscard]] bool HasTownRule(const Ground& ground)
@@ -305,26 +616,13 @@ Grid<float> players::Rises(const Grid<float>& heights)
 {
 	const int side = heights.side;
 	Grid<float> rises(side, 0.0f);
-	// The rise along one axis, in metres for each metre
-	const auto along = [&heights, side](int x, int z, int dx, int dz) {
-		const int lowX = std::max(x - dx, 0);
-		const int lowZ = std::max(z - dz, 0);
-		const int highX = std::min(x + dx, side - 1);
-		const int highZ = std::min(z + dz, side - 1);
-		const int run = (highX - lowX) + (highZ - lowZ);
-		if (run == 0)
-		{
-			return 0.0f;
-		}
-		return (heights.At(highX, highZ) - heights.At(lowX, lowZ)) * k_MetresPerAltitude /
-		       (static_cast<float>(run) * k_MetresPerCorner);
-	};
+	const auto at = [&heights](int x, int z) { return heights.At(x, z); };
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
 		{
-			const float rx = along(x, z, 1, 0);
-			const float rz = along(x, z, 0, 1);
+			const float rx = RiseAlong(at, side, x, z, 1, 0);
+			const float rz = RiseAlong(at, side, x, z, 0, 1);
 			rises.At(x, z) = std::sqrt((rx * rx) + (rz * rz));
 		}
 	}
@@ -377,10 +675,12 @@ struct FlatCircle
 /// The ground of the start at `place` when the flat circles also are flat ground. The finished land makes the start
 /// area and the town of each player flat, so the ground of a start can hold a part of the flat circle of another start
 /// or of a town. `ground` is the ground that GroundAt gives with its own flat circle of `flatRadius` corners. A corner
-/// in a flat circle is flat land, and no lake covers it.
+/// in a flat circle is flat land, and no lake covers it. `flips` holds the corners whose test for flat ground is the
+/// opposite of the test with `rises` (see LoweredGround::flips).
 [[nodiscard]] StartGround WithFlatCircles(const Grid<float>& heights, const Grid<float>& rises, Start place, StartGround ground,
                                           std::span<const FlatCircle> circles, const Settings& settings,
-                                          const Grid<uint8_t>* lakes, float flatRadius)
+                                          const Grid<uint8_t>* lakes, float flatRadius,
+                                          const std::vector<uint32_t>* flips = nullptr)
 {
 	const float reach = settings.groundRadius / k_MetresPerCorner;
 	const int whole = static_cast<int>(reach);
@@ -435,7 +735,8 @@ struct FlatCircle
 				ground.land += cell;
 				ground.flat += cell;
 			}
-			else if (rises.At(px, pz) >= settings.flatRise)
+			else if ((rises.At(px, pz) >= settings.flatRise) !=
+			         (flips != nullptr && std::ranges::binary_search(*flips, static_cast<uint32_t>(rises.Index(px, pz)))))
 			{
 				ground.flat += cell;
 			}
@@ -538,9 +839,9 @@ std::vector<Candidate> PlacesOf(const Grid<float>& heights, const Grid<float>& s
 			candidates.push_back({.place = {.x = fx, .z = fz},
 			                      .rough = RoughnessAt(heights, ground.curve, x, z, reach),
 			                      .height = ground.curve.UnitsOf(height),
-			                      .ground = GroundAt(heights, rises, fx, fz, settings, ground.lakes, ground.flatRadius),
 			                      .seaPlayers = seaPlayers,
 			                      .townFits = townFits});
+			SetGrounds(candidates.back(), heights, rises, ground, settings, seaPlayers);
 		}
 	}
 	return candidates;
@@ -641,23 +942,26 @@ Candidate ReferenceAt(const Grid<float>& heights, const Grid<float>& rises, Star
 	const auto firstX = static_cast<int>(first.x);
 	const auto firstZ = static_cast<int>(first.z);
 	const auto reach = static_cast<int>(ground.flatRadius);
-	return {
+	Candidate reference {
 	    .place = first,
 	    .rough = RoughnessAt(heights, ground.curve, firstX, firstZ, reach),
 	    .height = ground.curve.UnitsOf(heights.At(firstX, firstZ)),
-	    .ground = GroundAt(heights, rises, first.x, first.z, settings, ground.lakes, ground.flatRadius),
 	    .townFits = TownFitsAt(ground, first.x, first.z, LevelOf(heights, firstX, firstZ, reach)),
 	};
+	SetGrounds(reference, heights, rises, ground, settings, 1u);
+	return reference;
 }
 
 /// The cost of a place: its roughness, and how far its height, its climate and its ground are from those of player one.
 /// `last` is the last corner of the map on each axis.
-[[nodiscard]] float CostOf(const Candidate& candidate, const Candidate& reference, const Settings& settings, float last)
+[[nodiscard]] float CostOf(const Candidate& candidate, uint32_t player, const Candidate& reference, const Settings& settings,
+                           float last)
 {
+	const auto& ground = candidate.grounds.at(player);
+	const auto& first = reference.grounds.front();
 	return candidate.rough + (settings.heightCost * std::fabs(candidate.height - reference.height)) +
 	       (settings.climateCost * std::fabs((candidate.place.z / last) - (reference.place.z / last))) +
-	       (settings.landCost * ShareOff(candidate.ground.land, reference.ground.land)) +
-	       (settings.flatCost * ShareOff(candidate.ground.flat, reference.ground.flat));
+	       (settings.landCost * ShareOff(ground.land, first.land)) + (settings.flatCost * ShareOff(ground.flat, first.flat));
 }
 
 /// The starts of the first players of an arrangement, and how good they are
@@ -684,6 +988,9 @@ struct Partial
 	uint32_t offPart;
 	/// One bit for each start whose town passed the test of the ground
 	uint32_t fitting;
+	/// The corners of each start whose test for flat ground the step that lowers the ground near the temples changed (see
+	/// Candidate::flips). Without a list, the step changed no test.
+	std::array<const std::vector<uint32_t>*, k_MostPlayers> flips {};
 };
 
 /// True when the arrangement `a` comes before the arrangement `b`. An arrangement with fewer towns off the part of player
@@ -735,8 +1042,8 @@ struct Partial
 			}
 			circles.push_back({.middle = partial.towns[j], .radius = ground.townFlatRadius});
 		}
-		const auto withCircles =
-		    WithFlatCircles(heights, rises, partial.starts[i], grounds[i], circles, settings, ground.lakes, ground.flatRadius);
+		const auto withCircles = WithFlatCircles(heights, rises, partial.starts[i], grounds[i], circles, settings, ground.lakes,
+		                                         ground.flatRadius, partial.flips.at(i));
 		span = span.has_value() ? span->With(withCircles) : GroundSpan::Of(withCircles);
 	}
 	return span.value_or(SpanOf(grounds));
@@ -828,7 +1135,7 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 		                 .towns = {},
 		                 .count = 1,
 		                 .first = i,
-		                 .span = GroundSpan::Of(references.back().ground),
+		                 .span = GroundSpan::Of(references.back().grounds.front()),
 		                 .inReach = true,
 		                 .cost = 0.0f,
 		                 .off = 0.0f,
@@ -837,7 +1144,8 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 		                 .offPart = 0,
 		                 .fitting = 0};
 		partial.starts[0] = firsts[i];
-		partial.grounds[0] = references.back().ground;
+		partial.grounds[0] = references.back().grounds.front();
+		partial.flips[0] = &references.back().flips.front();
 		// When no place of the town of player one passes the test of the ground and is on the part of its start, the
 		// town takes the first place on that part. When no place is on that part, the town is off the part and takes its
 		// first place on land (see TownOffPart).
@@ -871,8 +1179,8 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 		parents.push_back(partial);
 	}
 
-	const auto cost = [&](const Candidate& candidate, const Candidate& reference) {
-		return CostOf(candidate, reference, settings, last);
+	const auto cost = [&](const Candidate& candidate, uint32_t player, const Candidate& reference) {
+		return CostOf(candidate, player, reference, settings, last);
 	};
 
 	const size_t beam = std::max<size_t>(settings.beamWidth, 1);
@@ -932,11 +1240,12 @@ std::vector<Partial> SearchArrangements(const Grid<float>& heights, const Grid<f
 				const Start town = chosen.has_value() ? chosen->place : *offTown;
 				const float closest = closestTo(town);
 				Partial child = parent;
-				child.span = parent.span.With(candidate.ground);
+				child.span = parent.span.With(candidate.grounds.at(player));
 				child.inReach = parent.inReach && closest <= farthest;
-				child.cost = parent.cost + cost(candidate, reference);
+				child.cost = parent.cost + cost(candidate, player, reference);
 				child.starts[player] = candidate.place;
-				child.grounds[player] = candidate.ground;
+				child.grounds[player] = candidate.grounds.at(player);
+				child.flips[player] = &candidate.flips.at(player);
 				child.towns[player] = town;
 				child.count = player + 1;
 				child.line = false;
@@ -1052,15 +1361,16 @@ std::vector<Partial> CompleteArrangements(const Grid<float>& heights, const Grid
 			Partial child = parent;
 			// The test of a branch uses the ground of each start without the flat circles. Only a whole arrangement
 			// counts them.
-			child.span = parent.span.With(candidate.ground);
+			child.span = parent.span.With(candidate.grounds.at(player));
 			if (child.span.OffWithMore(settings) > 0.0f)
 			{
 				continue;
 			}
-			child.cost = parent.cost + CostOf(candidate, reference, settings, last);
+			child.cost = parent.cost + CostOf(candidate, player, reference, settings, last);
 			child.starts[player] = candidate.place;
 			child.towns[player] = chosen->place;
-			child.grounds[player] = candidate.ground;
+			child.grounds[player] = candidate.grounds.at(player);
+			child.flips[player] = &candidate.flips.at(player);
 			child.count = player + 1;
 			child.fitting = parent.fitting | (chosen->fits ? 1u << player : 0u);
 			extend(child);
@@ -1080,7 +1390,7 @@ std::vector<Partial> CompleteArrangements(const Grid<float>& heights, const Grid
 		               .towns = {},
 		               .count = 1,
 		               .first = i,
-		               .span = GroundSpan::Of(reference.ground),
+		               .span = GroundSpan::Of(reference.grounds.front()),
 		               .inReach = true,
 		               .cost = 0.0f,
 		               .off = 0.0f,
@@ -1089,7 +1399,8 @@ std::vector<Partial> CompleteArrangements(const Grid<float>& heights, const Grid
 		               .offPart = 0,
 		               .fitting = firstTown->fits ? 1u : 0u};
 		first.starts[0] = firsts[i];
-		first.grounds[0] = reference.ground;
+		first.grounds[0] = reference.grounds.front();
+		first.flips[0] = &reference.flips.front();
 		first.towns[0] = firstTown->place;
 		extend(first);
 	}
@@ -1219,12 +1530,13 @@ std::vector<Arrangement> players::MovesOfOneStart(const Grid<float>& heights, co
 	// The places of the search, with their ground on the finished land
 	auto onFinished = ground;
 	onFinished.lakes = &finished.lakes;
+	onFinished.drawnHeights = nullptr;
 	auto candidates = PlacesOf(heights, seaDistance, riverDistance, finished.rises, onFinished, settings);
 	// The water of the finished land, as for the starts that it has
 	for (auto& candidate : candidates)
 	{
-		candidate.ground = GroundAt(finished.water, finished.rises, candidate.place.x, candidate.place.z, settings,
-		                            &finished.lakes, ground.flatRadius);
+		candidate.grounds.fill(GroundAt(finished.water, finished.rises, candidate.place.x, candidate.place.z, settings,
+		                                &finished.lakes, ground.flatRadius));
 	}
 	const auto partOf = [&ground](float x, float z) {
 		return ground.parts == nullptr ? 0u : ground.parts->At(static_cast<int>(x), static_cast<int>(z));
@@ -1312,10 +1624,10 @@ std::vector<Arrangement> players::MovesOfOneStart(const Grid<float>& heights, co
 			{
 				continue;
 			}
-			auto span = GroundSpan::Of(player == 0 ? candidate.ground : grounds.at(0));
+			auto span = GroundSpan::Of(player == 0 ? candidate.grounds.at(player) : grounds.at(0));
 			for (uint32_t i = 1; i < count; ++i)
 			{
-				span = span.With(i == player ? candidate.ground : grounds.at(i));
+				span = span.With(i == player ? candidate.grounds.at(player) : grounds.at(i));
 			}
 			Partial partial {.starts = {},
 			                 .towns = moved,
@@ -1418,27 +1730,20 @@ size_t players::TreesNear(std::span<const features::Feature> features, float tow
 	}));
 }
 
+StartGround players::GroundAfterLowering(const Grid<float>& heights, const Grid<float>& rises, const Grid<float>& drawnHeights,
+                                         const HeightCurve& curve, Start start, Start templeOffset, float keepRadius,
+                                         float farRise, const Settings& settings, const Grid<uint8_t>* lakes, float flatRadius)
+{
+	const auto plain = GroundAt(heights, rises, start.x, start.z, settings, lakes, flatRadius);
+	return LowerLocally(heights, rises, drawnHeights, curve, start, templeOffset, keepRadius, farRise, settings, lakes,
+	                    flatRadius, plain)
+	    .ground;
+}
+
 void players::LowerNearGround(Grid<float>& heights, const HeightCurve& curve, std::span<const Start> starts,
                               std::span<const Start> templeOffsets, float keepRadius, float farRise, const Settings& settings)
 {
-	const auto& rises = settings.nearRises;
 	const int side = heights.side;
-	// The most rise over the level at a distance in metres from the temple
-	const auto mostRiseAt = [&rises, farRise](float distance) {
-		if (distance <= rises.front().radiusMetres)
-		{
-			return rises.front().mostMetres;
-		}
-		for (size_t i = 1; i < rises.size(); ++i)
-		{
-			if (distance <= rises[i].radiusMetres)
-			{
-				const float part = (distance - rises[i - 1].radiusMetres) / (rises[i].radiusMetres - rises[i - 1].radiusMetres);
-				return rises[i - 1].mostMetres + (part * (rises[i].mostMetres - rises[i - 1].mostMetres));
-			}
-		}
-		return rises.back().mostMetres + ((distance - rises.back().radiusMetres) * farRise);
-	};
 	// The most height in metres of each corner, and the level of the lowest temple near it
 	Grid<float> mostHeights(side, std::numeric_limits<float>::max());
 	Grid<float> levels(side, std::numeric_limits<float>::max());
@@ -1447,39 +1752,21 @@ void players::LowerNearGround(Grid<float>& heights, const HeightCurve& curve, st
 		const Start offset = player < templeOffsets.size() ? templeOffsets[player] : Start {.x = 0.0f, .z = 0.0f};
 		const auto [templeX, templeZ] =
 		    TempleCorner(static_cast<int>(starts[player].x), static_cast<int>(starts[player].z), offset);
-		// The level of the temple: the median height of the ground above the sea in the first distance
-		const auto inner = static_cast<int>(rises.front().radiusMetres / k_MetresPerCorner);
-		std::vector<float> ground;
-		for (int dx = -inner; dx <= inner; ++dx)
-		{
-			for (int dz = -inner; dz <= inner; ++dz)
-			{
-				if ((dx * dx) + (dz * dz) <= inner * inner && heights.Contains(templeX + dx, templeZ + dz) &&
-				    std::round(heights.At(templeX + dx, templeZ + dz)) > k_WaterAltitude)
-				{
-					ground.push_back(curve.MetresOf(heights.At(templeX + dx, templeZ + dz)));
-				}
-			}
-		}
-		if (ground.empty())
+		const auto level = TempleLevelAt(heights, curve, templeX, templeZ, settings);
+		if (!level.has_value())
 		{
 			continue;
 		}
-		const auto middle = ground.begin() + static_cast<std::ptrdiff_t>(ground.size() / 2);
-		std::ranges::nth_element(ground, middle);
-		const float level = *middle;
-		// Past this distance, the most height is above the highest ground of the curve
-		const float farthest =
-		    rises.back().radiusMetres + (std::max(curve.HighestMetres() - level - rises.back().mostMetres, 0.0f) / farRise);
-		const int reach = static_cast<int>(farthest / k_MetresPerCorner) + 1;
+		const int reach = LowerReach(curve, *level, farRise, settings);
 		for (int x = std::max(templeX - reach, 0); x <= std::min(templeX + reach, side - 1); ++x)
 		{
 			for (int z = std::max(templeZ - reach, 0); z <= std::min(templeZ + reach, side - 1); ++z)
 			{
 				const float distance = Distance(static_cast<float>(x), static_cast<float>(z), static_cast<float>(templeX),
 				                                static_cast<float>(templeZ));
-				mostHeights.At(x, z) = std::min(mostHeights.At(x, z), level + mostRiseAt(distance * k_MetresPerCorner));
-				levels.At(x, z) = std::min(levels.At(x, z), level);
+				mostHeights.At(x, z) =
+				    std::min(mostHeights.At(x, z), *level + MostRiseAt(settings, farRise, distance * k_MetresPerCorner));
+				levels.At(x, z) = std::min(levels.At(x, z), *level);
 			}
 		}
 	}
@@ -1489,14 +1776,8 @@ void players::LowerNearGround(Grid<float>& heights, const HeightCurve& curve, st
 	Grid<float> needed(side, 1.0f);
 	for (size_t i = 0; i < needed.values.size(); ++i)
 	{
-		const float rise = curve.MetresOf(heights.values[i]) - levels.values[i];
-		const float mostRise = mostHeights.values[i] - levels.values[i];
-		if (rise > mostRise && rise > 0.0f)
-		{
-			needed.values[i] = mostRise / rise;
-		}
+		needed.values[i] = NeededScale(curve.MetresOf(heights.values[i]), levels.values[i], mostHeights.values[i]);
 	}
-	constexpr int k_SmoothReach = 8;
 	const auto sweep = [side](const Grid<float>& from, bool alongX, auto&& combine) {
 		Grid<float> to(side, 1.0f);
 		for (int x = 0; x < side; ++x)
@@ -1544,7 +1825,7 @@ void players::LowerNearGround(Grid<float>& heights, const HeightCurve& curve, st
 			{
 				continue;
 			}
-			height = curve.AltitudeOf((level + ((metres - level) * scale)) / k_MetresPerUnit);
+			height = LoweredAltitude(curve, metres, level, scale);
 		}
 	}
 }
