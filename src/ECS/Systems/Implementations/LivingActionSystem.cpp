@@ -1319,16 +1319,16 @@ void LivingActionSystem::VillagerTurn(entt::entity entity)
 	auto& villager = registry.Get<Villager>(entity);
 	auto& action = registry.Get<LivingAction>(entity);
 	++action.turnsSinceStateChange;
+	// The time of the magic food decreases, also while the villager flies
+	villager_food::ProcessFoodSpeedUp(entity);
 
-	// What flies in the physics does nothing of its own. Each villager in turn looks at whether its states still hold,
-	// then, unless a clip into or out of a state holds it, looks at its needs and acts. A villager in a hand does all of
-	// this too: its life goes down by what its hand state costs, and its hand state then does its part.
+	// What flies in the physics does nothing more of its own. Each villager in turn looks at whether its states still
+	// hold, then, unless a clip into or out of a state holds it, looks at its needs and acts. A villager in a hand does
+	// all of this too: its life goes down by what its hand state costs, and its hand state then does its part.
 	if (registry.AllOf<InPhysics>(entity))
 	{
 		return;
 	}
-	// Magic food wears off
-	villager_food::ProcessFoodSpeedUp(entity);
 	VillagerCallValidate(action, LivingAction::Index::Top);
 	VillagerCallValidate(action, LivingAction::Index::Final);
 	// A villager carried off by a tornado does nothing of its own
