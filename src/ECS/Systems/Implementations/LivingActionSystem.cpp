@@ -27,7 +27,6 @@
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/HiddenByState.h"
 #include "ECS/Components/LivingAction.h"
-#include "ECS/Components/Physics.h"
 #include "ECS/Components/Poisoned.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/TownDesire.h"
@@ -1322,13 +1321,10 @@ void LivingActionSystem::VillagerTurn(entt::entity entity)
 	// The time of the magic food decreases, also while the villager flies
 	villager_food::ProcessFoodSpeedUp(entity);
 
-	// What flies in the physics does nothing more of its own. Each villager in turn looks at whether its states still
-	// hold, then, unless a clip into or out of a state holds it, looks at its needs and acts. A villager in a hand does
-	// all of this too: its life goes down by what its hand state costs, and its hand state then does its part.
-	if (registry.AllOf<InPhysics>(entity))
-	{
-		return;
-	}
+	// Each villager in turn looks at whether its states still hold, then, unless a clip into or out of a state holds it,
+	// looks at its needs and acts. A villager in a hand or in the air does all of this too. Its life goes down by what
+	// its state costs, and its state then does its part. The flying state does nothing, and only a hand, a landing,
+	// a death or the water take the villager out of it.
 	VillagerCallValidate(action, LivingAction::Index::Top);
 	VillagerCallValidate(action, LivingAction::Index::Final);
 	// A villager carried off by a tornado does nothing of its own
