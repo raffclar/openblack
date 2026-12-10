@@ -99,7 +99,8 @@ public:
 	bool PlayGesture(entt::entity creature, size_t animation) override;
 	bool DrawGesture(entt::entity creature, uint32_t gesture) override;
 	void UpdateDrawnGestureChains(const ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-	                              std::chrono::milliseconds frameGameTime, bool landDrawn) override;
+	                              std::chrono::milliseconds frameGameTime, bool landDrawn,
+	                              local_draw_walk::Walk& walk) override;
 	void PullFace(entt::entity creature, size_t animation) override;
 	std::optional<creature_face::Request> ShowFeeling(entt::entity creature, creature_face::Cue cue) override;
 	bool SitDown(entt::entity creature) override;

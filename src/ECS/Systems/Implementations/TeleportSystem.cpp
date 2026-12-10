@@ -56,6 +56,7 @@
 #include "ECS/Components/WallHug.h"
 #include "ECS/Components/Wonder.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/Map.h"
 #include "ECS/ReactionGroups.h"
 #include "ECS/Reflection/BinaryArchive.h"
@@ -953,16 +954,19 @@ void TeleportSystem::StopControl(entt::entity creature)
 }
 
 void TeleportSystem::UpdateFrame(ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-                                 std::chrono::milliseconds frameGameTime, bool landDrawn)
+                                 std::chrono::milliseconds frameGameTime, bool landDrawn, local_draw_walk::Walk& walk)
 {
 	const auto seconds = particles::drawn_steps::StepSeconds(_poolPace, frameRealTime, frameGameTime, landDrawn);
 	if (!Locator::particleRuleSystem::has_value())
 	{
 		return;
 	}
-	auto& particles = Locator::particleRuleSystem::value();
-	auto& registry = EntityRegistry();
-	const auto stepPool = [&](entt::entity stone) {
+	std::vector<entt::entity> stones;
+	EntityRegistry().Each<const TeleportStone>(
+	    [&stones](entt::entity stone, const TeleportStone&) { stones.push_back(stone); });
+	const auto stepPool = [&drawList, seconds](entt::entity stone, local_draw_walk::Part /*part*/) {
+		auto& registry = Locator::entitiesRegistry::value();
+		auto& particles = Locator::particleRuleSystem::value();
 		const auto* component = registry.TryGet<const TeleportStone>(stone);
 		if (component == nullptr || component->pool == ParticleRuleSystemInterface::k_NoEffect)
 		{
@@ -985,21 +989,19 @@ void TeleportSystem::UpdateFrame(ObjectDrawListSystemInterface& drawList, std::c
 			particles.ProcessByFrame(component->pool, *seconds);
 		}
 	};
-	std::vector<entt::entity> stones;
-	registry.Each<const TeleportStone>([&stones](entt::entity stone, const TeleportStone&) { stones.push_back(stone); });
-	const auto order = particles::drawn_steps::DrawOrder(
-	    drawList.GetList(), stones, drawList.GetView().has_value(),
-	    [&registry, &drawList](entt::entity stone) { return drawList.Decides(registry, stone); });
-	std::ranges::for_each(order, stepPool);
 	// A stone that is not on the land's list is not drawn, so its pool does not show with its last step
-	for (const auto stone : particles::drawn_steps::LeftOut(stones, order))
-	{
-		const auto& component = registry.Get<const TeleportStone>(stone);
-		if (component.pool != ParticleRuleSystemInterface::k_NoEffect)
+	const auto hidePools = [](std::span<const entt::entity> leftOut) {
+		const auto& registry = Locator::entitiesRegistry::value();
+		for (const auto stone : leftOut)
 		{
-			particles.SetShown(component.pool, false);
+			const auto* component = registry.TryGet<const TeleportStone>(stone);
+			if (component != nullptr && component->pool != ParticleRuleSystemInterface::k_NoEffect)
+			{
+				Locator::particleRuleSystem::value().SetShown(component->pool, false);
+			}
 		}
-	}
+	};
+	walk.Add(local_draw_walk::Slot::AfterModel, std::move(stones), stepPool, hidePools);
 }
 
 void TeleportSystem::Reset()

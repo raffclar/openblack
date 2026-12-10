@@ -46,6 +46,11 @@ namespace openblack::creature_mind_tables
 struct Tables;
 }
 
+namespace openblack::ecs::local_draw_walk
+{
+class Walk;
+} // namespace openblack::ecs::local_draw_walk
+
 namespace openblack::ecs::systems
 {
 class ObjectDrawListSystemInterface;
@@ -178,12 +183,13 @@ public:
 	virtual bool PlayGesture(entt::entity creature, size_t animation) = 0;
 	/// Draws a gesture in the air with the hand, by the gesture's number, unless it draws one already
 	virtual bool DrawGesture(entt::entity /*creature*/, uint32_t /*gesture*/) { return false; }
-	/// Once a frame, after the frame makes the land's draw list: the chains of the creatures that the frame draws show and
-	/// move on, and the other chains do not show. They step no more often than 60 times a second, by the game time since
-	/// the last step.
+	/// Once a frame, after the frame makes the land's draw list: adds the chains to the walk of the frame. The chains of
+	/// the creatures that the frame draws show and move on, and the other chains do not show. They step no more often
+	/// than 60 times a second, by the game time since the last step.
 	virtual void UpdateDrawnGestureChains(const ObjectDrawListSystemInterface& /*drawList*/,
 	                                      std::chrono::milliseconds /*frameRealTime*/,
-	                                      std::chrono::milliseconds /*frameGameTime*/, bool /*landDrawn*/)
+	                                      std::chrono::milliseconds /*frameGameTime*/, bool /*landDrawn*/,
+	                                      local_draw_walk::Walk& /*walk*/)
 	{
 	}
 	/// Pulls a face for a few seconds, as told to by hand

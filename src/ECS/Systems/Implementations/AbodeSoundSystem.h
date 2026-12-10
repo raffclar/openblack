@@ -21,7 +21,7 @@ namespace openblack::ecs::systems
 class AbodeSoundSystem final: public AbodeSoundSystemInterface
 {
 public:
-	void Update(std::chrono::duration<float, std::milli> gameTime) override;
+	void Update(std::chrono::duration<float, std::milli> gameTime, local_draw_walk::Walk& walk) override;
 	[[nodiscard]] uint32_t GetSoundCount() const override { return _sounds; }
 
 private:

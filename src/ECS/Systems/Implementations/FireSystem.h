@@ -39,7 +39,8 @@ public:
 
 	void ProcessTurn() override;
 	void MarkBurnPoint() override;
-	void Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) override;
+	void Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
+	            local_draw_walk::Walk& walk) override;
 	void Reset() override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
