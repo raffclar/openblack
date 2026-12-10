@@ -173,6 +173,7 @@
 #include "ECS/WorldObjects.h"
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
+#include "Graphics/GraphicsDeviceInterface.h"
 #include "Hand/OwnHandReport.h"
 #include "Help/HelpProfile.h"
 #include "Help/Spirits.h"
@@ -253,6 +254,11 @@ bool LandSystem::LoadMap(const std::filesystem::path& path, loading::LoadingCloc
 	if (InTurnOnOtherThread())
 	{
 		return CallOnMainThread(MainThreadApi::Renderer, [this, &path, look, change] { return LoadMap(path, look, change); });
+	}
+	// An encode on the encode thread reads the land that goes, thus it ends first
+	if (Locator::graphicsDevice::has_value())
+	{
+		Locator::graphicsDevice::value().FinishWorkBeside();
 	}
 	auto& fileSystem = Locator::filesystem::value();
 	if (!fileSystem.Exists(path))

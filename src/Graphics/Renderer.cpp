@@ -12,15 +12,19 @@
 
 #include "Renderer.h"
 
+#include <cassert>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <filesystem>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -58,6 +62,7 @@
 #include "Common/CrashHandler.h"
 #include "Common/MainThreadQueue.h"
 #include "Common/PlayerProfiles.h"
+#include "Common/SideThread.h"
 #include "Common/ThreadPriority.h"
 #include "Common/UserData.h"
 #include "Common/WorkerPools.h"
@@ -531,6 +536,9 @@ Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallb
 
 Renderer::~Renderer() noexcept
 {
+	// An encode on the encode thread reads the renderer until it ends
+	FinishDrawBeside();
+	_encodeThread.reset();
 	_offscreenShots.reset();
 	_screenGlow.reset();
 	_creatureSkins.clear();
@@ -1073,7 +1081,8 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 	// The colours of the last hair for the next frame. A warm-up makes the target that keeps them.
 	KeepCreatureHairLight();
 	// Only the steps of the frame change the models that the drawn copy shows. A change during the draw is a fault.
-	if (Locator::rendereringSystem::has_value() &&
+	// A kept copy of the models does not change, and the steps of the next frame then change the count on the main thread
+	if (!drawDesc.frame->modelsKept && Locator::rendereringSystem::has_value() &&
 	    drawDesc.frame->ModelsChanged(Locator::rendereringSystem::value().GetContextWrites()))
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("graphics"), "The models of the drawn copy changed while the frame drew them");
@@ -1083,6 +1092,57 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 	if (!_warmingUp && !inTemple && drawDesc.viewId == RenderPass::Main)
 	{
 		_screenGlow->Want(_screenGlowStrength, drawDesc.frame->clock.frameRealTime);
+	}
+}
+
+void Renderer::DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after) noexcept
+{
+	assert(!_drawsBeside);
+	if (!_encodeThread)
+	{
+		_encodeThread = std::make_unique<SideThread>();
+	}
+	_encodeRuns = true;
+	_drawsBeside = true;
+	_encodeThread->Start([this, desc = drawDesc, after = std::move(after)] {
+		// The encode thread uses the encoder and the views of the game's thread, which encodes no draws meanwhile
+		bgfx::shareApiThread(true);
+		DrawScene(desc);
+		if (after)
+		{
+			after();
+		}
+		bgfx::shareApiThread(false);
+	});
+	// The game's thread prepares the next frame. Its creates, its updates and its destroys of resources wait for the
+	// next frame, thus the frame that the encode thread encodes reads the resources as they were.
+	bgfx::deferResourceCommands(true);
+}
+
+void Renderer::WaitForDrawBeside() noexcept
+{
+	if (!std::exchange(_encodeRuns, false))
+	{
+		return;
+	}
+	try
+	{
+		_encodeThread->Wait();
+	}
+	catch (const std::exception& e)
+	{
+		SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "The encode of the scene beside the game's thread stopped: {}",
+		                       e.what());
+		std::abort();
+	}
+}
+
+void Renderer::FinishDrawBeside() noexcept
+{
+	WaitForDrawBeside();
+	if (std::exchange(_drawsBeside, false))
+	{
+		bgfx::deferResourceCommands(false);
 	}
 }
 

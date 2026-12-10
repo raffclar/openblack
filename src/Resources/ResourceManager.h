@@ -134,12 +134,16 @@ public:
 	{
 		// One registered already is loaded as it was registered, once. A streamed resource loads here too.
 		Resolve(identifier, Wait::Always);
+		// The draw reads the cache until its block of the loads ends
+		WaitForOtherBlockEnd();
 		return _resourceCache.load(identifier, std::forward<Args>(args)...);
 	}
 
 	template <typename... Args>
 	[[maybe_unused]] decltype(auto) Erase(entt::id_type identifier, Args&&... args)
 	{
+		// The draw reads the cache until its block of the loads ends
+		WaitForOtherBlockEnd();
 		_deferred.erase(identifier);
 		return _resourceCache.erase(identifier, std::forward<Args>(args)...);
 	}
@@ -463,6 +467,8 @@ public:
 
 	void Clear()
 	{
+		// The draw reads the cache until its block of the loads ends
+		WaitForOtherBlockEnd();
 		{
 			const std::scoped_lock lock(_askedMutex);
 			_asked.clear();
@@ -609,6 +615,16 @@ private:
 	LoadQueue* _queue {nullptr};
 	/// The calling thread blocked the loads, and the block did not end (see BlockLoads)
 	[[nodiscard]] bool BlockedHere() const { return _loadBlocks.load() > 0 && std::this_thread::get_id() == _blockThread; }
+
+	/// A change of the cache on a thread that did not block the loads waits until the last block ends. The thread that
+	/// blocks the loads does not wait for itself.
+	void WaitForOtherBlockEnd() const
+	{
+		if (!BlockedHere())
+		{
+			WaitForBlockEnd();
+		}
+	}
 
 	/// A load on a thread that did not block the loads waits until the last block ends (see BlockLoads)
 	void WaitForBlockEnd() const

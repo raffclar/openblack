@@ -276,6 +276,16 @@ bool TimeSystem::IsTurnDue()
 	return timer >= due;
 }
 
+bool TimeSystem::MayPlayTurn() const
+{
+	if (Stopped() || _turnsThisFrame >= (_catchesUp ? k_MaxNetworkTurnsPerFrame : _mostTurnsInFrame))
+	{
+		return false;
+	}
+	// A computer that lost time resets its timer to the turn, and then the turn is due too
+	return _timer.Milliseconds(Ticks()) >= static_cast<int32_t>(_turn * k_TurnMs);
+}
+
 void TimeSystem::SetMostTurnsInFrame(uint32_t turns)
 {
 	_mostTurnsInFrame = std::clamp(turns, 1u, k_MaxNetworkTurnsPerFrame);

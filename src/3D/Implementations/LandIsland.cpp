@@ -865,6 +865,11 @@ void LandIsland::CommitAltitudeChanges()
 	{
 		return;
 	}
+	// An encode on the encode thread reads the blocks that change, thus it ends first
+	if (Locator::graphicsDevice::has_value())
+	{
+		Locator::graphicsDevice::value().FinishWorkBeside();
+	}
 	// With data only, the land has no vertices and no textures to change. Only the record of the changes goes.
 	if (_uploads == graphics::UploadMode::DataOnly)
 	{

@@ -1,0 +1,293 @@
+diff --git a/bgfx/include/bgfx/bgfx.h b/bgfx/include/bgfx/bgfx.h
+index c31b8c8..f4cc105 100644
+--- a/bgfx/include/bgfx/bgfx.h
++++ b/bgfx/include/bgfx/bgfx.h
+@@ -2657,6 +2657,28 @@ namespace bgfx
+ 	///
+ 	uint32_t frame(uint8_t _flags = BGFX_FRAME_NONE);
+ 
++	/// Keeps the resource commands of the calling thread for the next frame.
++	///
++	/// @param[in] _defer While true, the creates and the updates of resources that the calling thread
++	///   makes go into the frame after the next `bgfx::frame` call, and its destroys run after that call.
++	///   Another thread can then encode the current frame while this thread prepares the next frame.
++	///
++	/// @remarks
++	///   Only the calling thread changes. A destroy runs one frame later, thus the frame that another
++	///   thread encodes still reads the resource.
++	///
++	void deferResourceCommands(bool _defer);
++
++	/// Lets the calling thread use the API thread's encoder and API in place of the API thread.
++	///
++	/// @param[in] _share While true, the calling thread is an API thread too: `bgfx::begin` gives it the
++	///   API thread's encoder, and the calls of the API thread pass their thread checks.
++	///
++	/// @remarks
++	///   Only one thread may use the API thread's encoder at a time. The application keeps that order.
++	///
++	void shareApiThread(bool _share);
++
+ 	/// Returns current renderer backend API type.
+ 	///
+ 	/// @returns Renderer backend type. See: `bgfx::RendererType`
+diff --git a/bgfx/src/bgfx.cpp b/bgfx/src/bgfx.cpp
+index e521e9b..116b74c 100644
+--- a/bgfx/src/bgfx.cpp
++++ b/bgfx/src/bgfx.cpp
+@@ -318,6 +318,67 @@ namespace bgfx
+ 
+ 	static Context* s_ctx = NULL;
+ 
++	// The calling thread keeps its resource commands for the next frame (see bgfx::deferResourceCommands)
++	static BX_THREAD_LOCAL bool s_deferResourceCommands(false);
++
++	enum DeferredDestroyKind : uint8_t
++	{
++		DeferredIndexBuffer,
++		DeferredVertexBuffer,
++		DeferredDynamicIndexBuffer,
++		DeferredDynamicVertexBuffer,
++		DeferredShader,
++		DeferredProgram,
++		DeferredTexture,
++		DeferredFrameBuffer,
++		DeferredUniform,
++	};
++
++	bool Context::defersResourceCommands()
++	{
++		return s_deferResourceCommands;
++	}
++
++	void Context::deferDestroy(uint8_t _kind, uint16_t _idx)
++	{
++		BGFX_MUTEX_SCOPE(m_resourceApiLock);
++		m_deferredDestroys.push_back({ .kind = _kind, .idx = _idx });
++	}
++
++	void Context::moveDeferredCommands()
++	{
++		// The frame that starts gets the kept commands first, at the start of its buffer, so that each command keeps
++		// its alignment
++		if (0 != m_deferredCmdPre.m_pos)
++		{
++			BX_ASSERT(0 == m_submit->m_cmdPre.m_pos, "The kept resource commands must start the frame.");
++			m_submit->m_cmdPre.write(m_deferredCmdPre.m_buffer, m_deferredCmdPre.m_pos);
++			m_deferredCmdPre.reset();
++		}
++		bx::swap(m_deferredDestroys, m_deferredDestroysRun);
++	}
++
++	void Context::runDeferredDestroys()
++	{
++		for (const DeferredDestroy& destroy : m_deferredDestroysRun)
++		{
++			switch (destroy.kind)
++			{
++			case DeferredIndexBuffer:         destroyIndexBuffer({ destroy.idx });         break;
++			case DeferredVertexBuffer:        destroyVertexBuffer({ destroy.idx });        break;
++			case DeferredDynamicIndexBuffer:  destroyDynamicIndexBuffer({ destroy.idx });  break;
++			case DeferredDynamicVertexBuffer: destroyDynamicVertexBuffer({ destroy.idx }); break;
++			case DeferredShader:              destroyShader({ destroy.idx });              break;
++			case DeferredProgram:             destroyProgram({ destroy.idx });             break;
++			case DeferredTexture:             destroyTexture({ destroy.idx });             break;
++			case DeferredFrameBuffer:         destroyFrameBuffer({ destroy.idx });         break;
++			case DeferredUniform:             destroyUniform({ destroy.idx });             break;
++			default:                                                                     break;
++			}
++		}
++		m_deferredDestroysRun.clear();
++	}
++
+ 	const char* getViewName(const Frame* _frame, ViewId _view)
+ 	{
+ 		return s_ctx->m_viewNames.get(_frame->view(_view).m_nameIdx);
+@@ -2549,6 +2610,8 @@ namespace bgfx
+ 
+ 	bool Context::init(const Init& _init)
+ 	{
++		m_deferredCmdPre.start();
++
+ 		if (m_rendererInitialized)
+ 		{
+ 			BX_TRACE("Already initialized!");
+@@ -3453,6 +3516,7 @@ namespace bgfx
+ 
+ 		uint32_t nextFrameNum = m_render->m_frameNum + 1;
+ 		m_submit->start(nextFrameNum);
++		moveDeferredCommands();
+ 
+ 		if (BX_ENABLED(BGFX_CONFIG_DEBUG_TEXT) )
+ 		{
+@@ -5940,7 +6004,24 @@ namespace bgfx
+ 	uint32_t frame(uint8_t _flags)
+ 	{
+ 		BGFX_CHECK_API_THREAD();
+-		return s_ctx->frame(_flags);
++		const uint32_t frameNum = s_ctx->frame(_flags);
++		// The destroys that a thread kept run now, after the frame that read the resources
++		s_ctx->runDeferredDestroys();
++		return frameNum;
++	}
++
++	void deferResourceCommands(bool _defer)
++	{
++		s_deferResourceCommands = _defer;
++	}
++
++	void shareApiThread(bool _share)
++	{
++#if BGFX_CONFIG_MULTITHREADED
++		s_threadIndex = _share ? BGFX_API_THREAD_MAGIC : 0;
++#else
++		BX_UNUSED(_share);
++#endif // BGFX_CONFIG_MULTITHREADED
+ 	}
+ 
+ 	const Caps* getCaps()
+@@ -6134,6 +6215,11 @@ namespace bgfx
+ 
+ 	void destroy(IndexBufferHandle _handle)
+ 	{
++		if (s_deferResourceCommands && isValid(_handle) )
++		{
++			s_ctx->deferDestroy(DeferredIndexBuffer, _handle.idx);
++			return;
++		}
+ 		s_ctx->destroyIndexBuffer(_handle);
+ 	}
+ 
+@@ -6161,6 +6247,11 @@ namespace bgfx
+ 
+ 	void destroy(VertexBufferHandle _handle)
+ 	{
++		if (s_deferResourceCommands && isValid(_handle) )
++		{
++			s_ctx->deferDestroy(DeferredVertexBuffer, _handle.idx);
++			return;
++		}
+ 		s_ctx->destroyVertexBuffer(_handle);
+ 	}
+ 
+@@ -6187,6 +6278,11 @@ namespace bgfx
+ 
+ 	void destroy(DynamicIndexBufferHandle _handle)
+ 	{
++		if (s_deferResourceCommands && isValid(_handle) )
++		{
++			s_ctx->deferDestroy(DeferredDynamicIndexBuffer, _handle.idx);
++			return;
++		}
+ 		s_ctx->destroyDynamicIndexBuffer(_handle);
+ 	}
+ 
+@@ -6211,6 +6307,11 @@ namespace bgfx
+ 
+ 	void destroy(DynamicVertexBufferHandle _handle)
+ 	{
++		if (s_deferResourceCommands && isValid(_handle) )
++		{
++			s_ctx->deferDestroy(DeferredDynamicVertexBuffer, _handle.idx);
++			return;
++		}
+ 		s_ctx->destroyDynamicVertexBuffer(_handle);
+ 	}
+ 
+@@ -6345,6 +6446,11 @@ namespace bgfx
+ 
+ 	void destroy(ShaderHandle _handle)
+ 	{
++		if (s_deferResourceCommands && isValid(_handle) )
++		{
++			s_ctx->deferDestroy(DeferredShader, _handle.idx);
++			return;
++		}
+ 		s_ctx->destroyShader(_handle);
+ 	}
+ 
+@@ -6365,6 +6471,11 @@ namespace bgfx
+ 
+ 	void destroy(ProgramHandle _handle)
+ 	{
++		if (s_deferResourceCommands && isValid(_handle) )
++		{
++			s_ctx->deferDestroy(DeferredProgram, _handle.idx);
++			return;
++		}
+ 		s_ctx->destroyProgram(_handle);
+ 	}
+ 
+@@ -7271,6 +7382,11 @@ namespace bgfx
+ 
+ 	void destroy(TextureHandle _handle)
+ 	{
++		if (s_deferResourceCommands && isValid(_handle) )
++		{
++			s_ctx->deferDestroy(DeferredTexture, _handle.idx);
++			return;
++		}
+ 		s_ctx->destroyTexture(_handle);
+ 	}
+ 
+@@ -7471,6 +7587,11 @@ namespace bgfx
+ 
+ 	void destroy(FrameBufferHandle _handle)
+ 	{
++		if (s_deferResourceCommands && isValid(_handle) )
++		{
++			s_ctx->deferDestroy(DeferredFrameBuffer, _handle.idx);
++			return;
++		}
+ 		s_ctx->destroyFrameBuffer(_handle);
+ 	}
+ 
+@@ -7503,6 +7624,11 @@ namespace bgfx
+ 
+ 	void destroy(UniformHandle _handle)
+ 	{
++		if (s_deferResourceCommands && isValid(_handle) )
++		{
++			s_ctx->deferDestroy(DeferredUniform, _handle.idx);
++			return;
++		}
+ 		s_ctx->destroyUniform(_handle);
+ 	}
+ 
+diff --git a/bgfx/src/bgfx_p.h b/bgfx/src/bgfx_p.h
+index 4d4fad5..faf8b13 100644
+--- a/bgfx/src/bgfx_p.h
++++ b/bgfx/src/bgfx_p.h
+@@ -6209,7 +6209,10 @@ namespace bgfx
+ 
+ 		CommandBuffer& getCommandBuffer(CommandBuffer::Enum _cmd)
+ 		{
+-			CommandBuffer& cmdbuf = _cmd < CommandBuffer::End ? m_submit->m_cmdPre : m_submit->m_cmdPost;
++			CommandBuffer& cmdbuf = _cmd < CommandBuffer::End
++				? (defersResourceCommands() ? m_deferredCmdPre : m_submit->m_cmdPre)
++				: m_submit->m_cmdPost
++				;
+ 			uint8_t cmd = (uint8_t)_cmd;
+ 			cmdbuf.write(cmd);
+ 			return cmdbuf;
+@@ -9071,6 +9074,20 @@ namespace bgfx
+ 		Frame* m_render;
+ 		Frame* m_submit;
+ 
++		// The resource commands that a thread keeps for the next frame (see bgfx::deferResourceCommands)
++		struct DeferredDestroy
++		{
++			uint8_t  kind;
++			uint16_t idx;
++		};
++		static bool defersResourceCommands();
++		void deferDestroy(uint8_t _kind, uint16_t _idx);
++		void moveDeferredCommands();
++		void runDeferredDestroys();
++		CommandBuffer m_deferredCmdPre;
++		stl::vector<DeferredDestroy> m_deferredDestroys;
++		stl::vector<DeferredDestroy> m_deferredDestroysRun;
++
+ 		uint64_t*        m_tempKeys;
+ 		RenderItemCount* m_tempValues;
+ 		uint32_t         m_tempCapacity;

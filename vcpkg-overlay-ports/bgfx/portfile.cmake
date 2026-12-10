@@ -163,6 +163,13 @@ vcpkg_download_distfile(
 #   changed the renderer to the noop renderer for the remainder of the run. When the device cannot be made, the
 #   frames go to the noop renderer and the renderer tries again after one second. The contents that only the GPU
 #   wrote, as in render targets, are not kept: the application draws them again.
+# A change to the resource commands, for all renderers:
+# - defer-thread-resource-commands: a new call, deferResourceCommands, keeps the resource commands of the calling
+#   thread for the next frame. While it is on, the creates and the updates of that thread go into the frame after
+#   the next frame call, and its destroys run after that call. The game uses it with the "maximum detail" option:
+#   one thread encodes a frame while the main thread prepares the next frame. A thread that does not call it does
+#   not change. A second new call, shareApiThread, lets the encode thread use the encoder of the main thread while
+#   the main thread does not draw, so that the encode makes no new encoders.
 vcpkg_extract_source_archive(
   SOURCE_PATH
   ARCHIVE "${ARCHIVE_FILE}"
@@ -205,6 +212,7 @@ vcpkg_extract_source_archive(
     gl-link-at-first-use.patch
     gl-link-ahead.patch
     webgpu-canvas-size-change.patch
+    defer-thread-resource-commands.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx

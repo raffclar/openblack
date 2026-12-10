@@ -361,6 +361,23 @@ public:
 	/// the values that the effects draw. Call it once before each DrawScene, with the same description.
 	virtual void FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc) const noexcept = 0;
 	virtual void DrawScene(const DrawSceneDesc& drawDesc) const noexcept = 0;
+	/// Encodes the scene on the encode thread, and then does `after` on that thread. Meanwhile the game's thread prepares
+	/// the next frame. Until FinishDrawBeside, the game's thread must not encode draws, and its resource commands go into
+	/// the next frame. The drawn copy of the description must stay the same until then. A renderer with no encode thread
+	/// encodes the scene and does `after` at once.
+	virtual void DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after) noexcept
+	{
+		DrawScene(drawDesc);
+		if (after)
+		{
+			after();
+		}
+	}
+	/// Waits until the encode on the encode thread ends. The resource commands of the game's thread then go into the frame
+	/// again. Call it before Frame, and before a change of what the encode reads, such as the load of a land.
+	virtual void FinishDrawBeside() noexcept {}
+	/// An encode on the encode thread started, and FinishDrawBeside did not end it
+	[[nodiscard]] virtual bool DrawsBeside() const noexcept { return false; }
 	/// Bakes the shadows of the things on the land into the land, as the next scene draw does. Call it behind the
 	/// loading screen, so that the first frame of a land does not do the bake of the whole island.
 	virtual void BakeLandShadows(bool drawVegetation) const noexcept = 0;

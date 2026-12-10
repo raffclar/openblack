@@ -63,6 +63,7 @@ public:
 	[[nodiscard]] ClockPlace GetClockPlace() const override;
 	void ResumeAtPlace(uint32_t turn, const ClockPlace& place) override;
 	[[nodiscard]] bool IsTurnDue() override;
+	[[nodiscard]] bool MayPlayTurn() const override;
 	void StartTurn() override;
 	void UpdateFrame() override;
 	void CatchUpFrame() override;

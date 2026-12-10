@@ -299,6 +299,8 @@ void Game::SizeSceneToWindow()
 	{
 		return;
 	}
+	// An encode beside the game's thread reads the views and the reflection's target, thus it ends first
+	FinishFrameBeside();
 	if (Locator::windowing::has_value())
 	{
 		const auto size = static_cast<glm::u16vec2>(Locator::windowing::value().GetSize());
@@ -332,6 +334,8 @@ void Game::FollowWindowSize()
 		return;
 	}
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The game draws at the new window size {}x{}", size->x, size->y);
+	// An encode beside the game's thread reads the views and the reflection's target, thus it ends first
+	FinishFrameBeside();
 	Locator::rendererInterface::value().Reset(*size);
 	if (Locator::oceanSystem::has_value())
 	{

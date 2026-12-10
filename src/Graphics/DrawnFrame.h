@@ -235,6 +235,9 @@ struct DrawnFrame
 	const ecs::systems::RenderContext* models {nullptr};
 	/// How many times the steps of the frame had changed `models` when the frame filled this
 	uint64_t modelWrites {0};
+	/// `models` is a copy that the steps of the frame do not change, because the frame encodes on another thread while
+	/// the steps of the next frame change the models (see RenderingSystemInterface::KeepContextForDraw)
+	bool modelsKept {false};
 	/// The look of each thing of the land's posed draws, in the order of the draws
 	std::vector<EntityLook> entityLooks;
 	/// The look of each thing of the drawn registry's posed draws, in the order of the draws
@@ -263,7 +266,10 @@ struct DrawnFrame
 		return std::span<const glm::mat4>(bones).subspan(run.first, run.count);
 	}
 	/// Whether the steps of the frame changed the models after the frame filled this, of the count of changes now
-	[[nodiscard]] bool ModelsChanged(uint64_t writesNow) const { return models != nullptr && writesNow != modelWrites; }
+	[[nodiscard]] bool ModelsChanged(uint64_t writesNow) const
+	{
+		return models != nullptr && !modelsKept && writesNow != modelWrites;
+	}
 };
 
 } // namespace openblack::graphics

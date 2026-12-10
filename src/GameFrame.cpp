@@ -55,6 +55,7 @@
 #include "Common/RandomNumberManager.h"
 #include "Common/SideThread.h"
 #include "Creature/CreatureFightHud.h"
+#include "Debug/DebugGuiInterface.h"
 #include "Debug/FrameStatsLog.h"
 #include "Debug/ThreadCpuTime.h"
 #include "ECS/Archetypes/SkyArchetype.h"
@@ -254,7 +255,9 @@ bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 		// A scenario asked for is laid out on a fresh testbed before the turns, as a load is
 		if (_scenarioStager && _scenarioRequest.has_value())
 		{
-			// A turn that waits to continue ends before the scenario lays out its world
+			// A turn that waits to continue ends before the scenario lays out its world. The encode beside this frame ends
+			// before the scenario changes the world.
+			FinishFrameBeside();
 			Locator::landSystem::value().FinishSplitTurn();
 			_scenarioStager();
 		}
@@ -262,6 +265,11 @@ bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 		if (_frameLoop != nullptr && std::exchange(_frameLoop->turnsPlayedBeside, false))
 		{
 			return true;
+		}
+		// A turn can load a land or give work to the graphics, thus the encode beside this frame ends before it
+		if (TurnCanPlay())
+		{
+			FinishFrameBeside();
 		}
 		return PlayTurns();
 	}
@@ -442,6 +450,11 @@ bool Game::PlayTurns()
 
 bool Game::TurnsPlayBesideDraw() const
 {
+	// The encode beside the next frame takes the place of the turns beside the draw
+	if (EncodeOverlapOn())
+	{
+		return false;
+	}
 	// With the switch "auto", only the turns of the map for 32 gods play beside the draw
 	const bool landPlaysBeside = _turnBesideDraw == turn_beside_draw::Mode::ByLand && Locator::landSystem::has_value() &&
 	                             turn_beside_draw::LandPlaysBeside(Locator::landSystem::value().GetLandPath());
@@ -516,6 +529,82 @@ bool Game::StartTurnsBesideDraw(bool besideEncode)
 	    },
 	    [&queue] { queue.Wake(); });
 	return true;
+}
+
+bool Game::EncodeOverlapOn() const
+{
+#if defined(__EMSCRIPTEN__)
+	// The web game has no encode thread
+	return false;
+#else
+	return _encodeOverlap && Locator::config::has_value() && Locator::config::value().maximumDetail &&
+	       Locator::rendererInterface::has_value();
+#endif
+}
+
+bool Game::EncodesFrameBeside(bool pictureWanted) const
+{
+	if (_frameLoop == nullptr || !EncodeOverlapOn() || pictureWanted || _drawReadWatch.GetCheck() != ecs::DrawReadCheck::Off)
+	{
+		return false;
+	}
+	// A frame that changes the device or the window draws in its own frame
+	if (_deviceRestoreFrame == _frameCount || _deviceLossFrame == _frameCount ||
+	    (_resizeWindow.has_value() && _resizeWindow->first == _frameCount))
+	{
+		return false;
+	}
+	// A video over the screen or the falling spell's film draws no scene
+	if (const auto& videos = Locator::videoSystem::value(); videos.CoversScreen() || videos.HidesWorld())
+	{
+		return false;
+	}
+	// The end of the frame then reads the picture of the frame, loads a world or goes into the temple
+	const bool templeEntry = Locator::temple::has_value() && Locator::temple::value().GoesInAfterFrame();
+	const bool pictureWaits =
+	    ecs::challenge_pictures::AnyWaiting(Locator::entitiesRegistry::value()) ||
+	    (Locator::creatureWebPageSystem::has_value() && Locator::creatureWebPageSystem::value().AnyPictureWaiting()) ||
+	    (Locator::saveGameSystem::has_value() && Locator::saveGameSystem::value().AnyPictureWaiting());
+	const bool loadAsked = Locator::saveGameSystem::has_value() && Locator::saveGameSystem::value().LoadAsked();
+	return !_scenarioRequest.has_value() && !templeEntry && !pictureWaits && !loadAsked && !_closeAsked &&
+	       !game_frame::StopsGame(FrameGraphicsWindow());
+}
+
+void Game::FinishFrameBeside()
+{
+	if (_frameLoop == nullptr || !_frameLoop->frameBeside.has_value())
+	{
+		return;
+	}
+	const auto beside = *std::exchange(_frameLoop->frameBeside, std::nullopt);
+	auto& renderer = Locator::rendererInterface::value();
+	auto& profiler = Locator::profiler::value();
+	renderer.FinishDrawBeside();
+	// The scopes of the encode go into this frame's entry of the profiler
+	profiler.MergeThreads();
+	_frameLoop->besideDrawCounts = renderer.TakeDrawCounts();
+	static_cast<void>(renderer.ReleasePicturesForFrame());
+	// The debug windows show as the steps of this frame left them
+	if (beside.drawsDebugGui)
+	{
+		WatchDrawReads(true, true);
+		Locator::debugGui::value().Draw();
+		WatchDrawReads(false);
+	}
+	auto section = profiler.BeginScoped(Profiler::Stage::RendererFrame);
+	renderer.Frame();
+}
+
+bool Game::TurnCanPlay() const
+{
+	if (_frameLoop == nullptr || !_frameLoop->frameBeside.has_value())
+	{
+		return false;
+	}
+	// A turn that waits to continue, the turns of the temple, a network game, or a turn that the clock gives now
+	const auto& time = Locator::time::value();
+	const bool templeTurns = Locator::temple::has_value() && Locator::temple::value().Active();
+	return Locator::landSystem::value().IsTurnSplit() || templeTurns || time.IsNetworkGame() || time.MayPlayTurn();
 }
 
 void Game::FinishTurnsBesideDraw()

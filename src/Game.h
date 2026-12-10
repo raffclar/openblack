@@ -264,6 +264,9 @@ struct Arguments
 	/// When the turns of the next frame play on another thread beside the draw of this frame (deviation row 153). By
 	/// default on all lands. Developers can make it never, or only on the map for 32 gods.
 	turn_beside_draw::Mode turnBesideDraw {turn_beside_draw::Mode::On};
+	/// With the "maximum detail" option on, the encode of a frame runs beside the steps of the next frame (deviation row
+	/// 294). Developers can turn it off.
+	bool encodeOverlap {true};
 	/// The port of 127.0.0.1 the debug inspector's server listens on, in builds with it; none to not start it
 	std::optional<uint16_t> inspectPort;
 	/// The fight autopilot to start with the inspector, and the folder for the files of the fight transcript
@@ -337,9 +340,11 @@ public:
 	[[nodiscard]] int32_t FrameRate() const override { return _statisticsFrameRate.Rate(); }
 	/// The audio of a turn of the temple
 	void PlayTempleAudioTurn() override;
-	/// The tools that act before each turn: the testbed scenario of a network game
+	/// The tools that act before each turn: the testbed scenario of a network game. An encode beside the game's thread
+	/// ends first, because a turn changes the world that the encode reads.
 	void BeforeTurn() override
 	{
+		FinishFrameBeside();
 		if (_scenarioTurn)
 		{
 			_scenarioTurn();
@@ -660,6 +665,18 @@ private:
 	bool StartTurnsBesideDraw(bool besideEncode);
 	/// The main thread waits for the turns that started beside the draw, and does the work that they gave it
 	void FinishTurnsBesideDraw();
+	/// The switch and the "maximum detail" option let the encode of a frame run beside the steps of the next frame
+	/// (deviation row 294). Then the turns do not play beside the draw.
+	[[nodiscard]] bool EncodeOverlapOn() const;
+	/// The encode of this frame runs on the encode thread, beside the steps of the next frame, when the end of this frame
+	/// reads nothing of the encode: no picture, no load, no temple entry and no change of the window or the device.
+	[[nodiscard]] bool EncodesFrameBeside(bool pictureWanted) const;
+	/// The game's thread waits for the encode that runs beside it, draws the debug windows and ends the frame of that
+	/// encode. It does nothing when no encode runs beside it. Call it before a change of what that encode reads.
+	void FinishFrameBeside();
+	/// A turn can play in the turns step of this frame. A turn changes the world that the encode beside the game's
+	/// thread does not read, but it can load a land or give work to the graphics. Thus that encode ends first.
+	[[nodiscard]] bool TurnCanPlay() const;
 	/// In a run that a tool steps, a frame while the tool holds the game only gives the answers to the tool. Gives true
 	/// when the game skips the rest of the frame.
 	bool ServeHeldRun();
@@ -1057,6 +1074,9 @@ private:
 	ecs::DrawReadWatch _drawReadWatch;
 	/// When the turns of the next frame play beside the draw of this frame (deviation row 153)
 	turn_beside_draw::Mode _turnBesideDraw {turn_beside_draw::Mode::On};
+	/// With the "maximum detail" option on, the encode of a frame runs beside the steps of the next frame (deviation row
+	/// 294)
+	bool _encodeOverlap {true};
 	/// The inspector gave its answers before this frame, while the tool held the game, so the frame does not ask it again
 	bool _inspectorServedEarly {false};
 	/// The requested screenshot leaves the debug windows out

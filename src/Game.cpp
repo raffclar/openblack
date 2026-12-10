@@ -336,6 +336,7 @@ Game::Game(Arguments&& args) noexcept
     , _turnApiCheck(args.turnApiCheck)
     , _drawReadWatch(args.drawReadCheck)
     , _turnBesideDraw(args.turnBesideDraw)
+    , _encodeOverlap(args.encodeOverlap)
 {
 	Locator::camera::emplace(glm::zero<glm::vec3>());
 	_drawnFrame = std::make_unique<graphics::DrawnFrame>();
@@ -1309,6 +1310,8 @@ bool Game::ServeHeldRun()
 	{
 		return false;
 	}
+	// The tool can change what an encode beside the game's thread reads, thus that encode ends first
+	FinishFrameBeside();
 	Locator::inspector::value().ServiceHeld();
 	// The window stays responsive. The events wait in the queue for the next frame that plays.
 	SDL_PumpEvents();
@@ -1343,10 +1346,15 @@ bool Game::RunFrame() noexcept
 	const auto turnBefore = Locator::time::has_value() ? std::optional(Locator::time::value().GetTurn()) : std::nullopt;
 	if (!Update())
 	{
+		// The frame that encoded beside the steps of this frame ends
+		FinishFrameBeside();
 		// The game ends with this frame: the checksum of its last turn does not wait for a draw
 		Locator::syncChecksumSystem::value().FinishHash();
 		return false;
 	}
+	// The encode of the last frame ran beside the steps of this frame (deviation row 294). It ends, and its frame goes to
+	// the graphics, before this frame changes the caches and the drawn copy.
+	FinishFrameBeside();
 	auto& config = Locator::config::value();
 	auto& profiler = Locator::profiler::value();
 	const auto startTicks = _frameLoop->startTicks;
@@ -1396,6 +1404,8 @@ bool Game::RunFrame() noexcept
 		    sim_run::DrawsFrame(Locator::simulation::value().GetSettings(), _frameCount, pictureWanted) && DoesFrameGraphics();
 		// The turns of the next frame that play on their own thread, beside the encode or beside the end of the draw
 		bool turnsBeside = false;
+		// The encode of this frame runs on the encode thread, beside the steps of the next frame
+		bool encodesBeside = false;
 		bool screenShapesResolved = false;
 		if (drawsFrame && Locator::gameInterface::has_value() && Locator::windowing::has_value())
 		{
@@ -1414,8 +1424,11 @@ bool Game::RunFrame() noexcept
 				Locator::skySystem::value().UpdateFrame(
 				    sky_frame::DrawsSky(config.drawSky, films.CoversScreen(), films.HidesWorld()));
 			}
+			// With the "maximum detail" option, the encode of this frame runs beside the steps of the next frame (deviation
+			// row 294). The drawn copy then points to a copy of the models, which the steps of the next frame do not change.
+			encodesBeside = EncodesFrameBeside(pictureWanted);
 			// The draw reads the world only through the drawn copy
-			FillDrawnFrame(*_drawnFrame, config, drawMs);
+			FillDrawnFrame(*_drawnFrame, config, drawMs, encodesBeside);
 			// A frame that only draws a picture of a held run gives no real time to the steps of the draw, so that the
 			// next stepped frame shows the same as without the picture
 			if (_onlyDrawsHeldFrame)
@@ -1462,20 +1475,37 @@ bool Game::RunFrame() noexcept
 				// The effects step their walks and copy what they draw before the checksum reads the world beside the draw
 				Locator::rendererInterface::value().FillDrawnEffects(*_drawnFrame, drawDesc);
 				Locator::syncChecksumSystem::value().StartHashBesideDraw();
-				// The draw reads only the drawn copy now. Thus the turns of the next frame can play beside the encode of
-				// the draw (deviation row 153). The pick's last step does not read the draw, so it goes before the turns.
-				if (TurnsPlayBesideDraw())
+				if (encodesBeside)
 				{
-					ResolveScreenShapes();
-					screenShapesResolved = true;
-					turnsBeside = StartTurnsBesideDraw(true);
+					// The encode thread draws the scene, then the labels that the scene did not draw. The steps of the next
+					// frame start meanwhile.
+					Locator::rendererInterface::value().DrawSceneBeside(drawDesc, [] {
+						if (Locator::gameInterface::has_value())
+						{
+							Locator::gameInterface::value().SubmitWaitingWorldLabels();
+						}
+					});
+					_frameLoop->frameBeside.emplace();
 				}
-				WatchDrawReads(true);
-				Locator::rendererInterface::value().DrawScene(drawDesc);
-				WatchDrawReads(false);
+				else
+				{
+					// The draw reads only the drawn copy now. Thus the turns of the next frame can play beside the encode of
+					// the draw (deviation row 153). The pick's last step does not read the draw, so it goes before the
+					// turns.
+					if (TurnsPlayBesideDraw())
+					{
+						ResolveScreenShapes();
+						screenShapesResolved = true;
+						turnsBeside = StartTurnsBesideDraw(true);
+					}
+					WatchDrawReads(true);
+					Locator::rendererInterface::value().DrawScene(drawDesc);
+					WatchDrawReads(false);
+				}
 			}
-			// The labels that the scene did not draw, such as in the temple, go after it
-			if (Locator::gameInterface::has_value())
+			// The labels that the scene did not draw, such as in the temple, go after it. The encode thread draws them
+			// after an encode beside the next frame.
+			if (!encodesBeside && Locator::gameInterface::has_value())
 			{
 				Locator::gameInterface::value().SubmitWaitingWorldLabels();
 			}
@@ -1516,12 +1546,18 @@ bool Game::RunFrame() noexcept
 			// The pictures of a challenge, of the creature's page and of a saved game are of the frame that the game draws
 			// next, without the debug windows. The renderer draws that frame aside and shows it in the window, so the debug
 			// windows stay on the screen.
-			if (drawsFrame)
+			// After an encode beside the next frame, the end of that encode does these draws (see FinishFrameBeside)
+			if (drawsFrame && !encodesBeside)
 			{
 				static_cast<void>(Locator::rendererInterface::value().ReleasePicturesForFrame());
 			}
 			const bool hiddenThisFrame = _debugGuiHiddenFrame == _frameCount;
-			if (drawsFrame && (!screenshotThisFrame || !_screenshotHidesDebugGui) && !hiddenThisFrame)
+			const bool drawsDebugGui = drawsFrame && (!screenshotThisFrame || !_screenshotHidesDebugGui) && !hiddenThisFrame;
+			if (encodesBeside)
+			{
+				_frameLoop->frameBeside->drawsDebugGui = drawsDebugGui;
+			}
+			else if (drawsDebugGui)
 			{
 				// The debug windows draw after the scene. The check counts their reads with names of their own.
 				WatchDrawReads(true, true);
@@ -1536,6 +1572,8 @@ bool Game::RunFrame() noexcept
 		{
 			turnsBeside = StartTurnsBesideDraw(false);
 		}
+		// After an encode beside the next frame, the frame goes to the graphics when that encode ends (see FinishFrameBeside)
+		if (!encodesBeside)
 		{
 			auto section = profiler.BeginScoped(Profiler::Stage::RendererFrame);
 			Locator::rendererInterface::value().Frame();
@@ -1652,7 +1690,9 @@ bool Game::RunFrame() noexcept
 			                   .playedTurn = Locator::time::has_value() && turnBefore != Locator::time::value().GetTurn(),
 			                   .turn = Locator::time::value().GetTurn()},
 			                  profiler, Locator::rendererInterface::value().GetPipelinesMade(),
-			                  Locator::rendererInterface::value().TakeDrawCounts());
+			                  // While an encode runs beside the next frame, the counts are of the last encode that ended
+			                  encodesBeside ? _frameLoop->besideDrawCounts
+			                                : Locator::rendererInterface::value().TakeDrawCounts());
 		}
 		frameStart = frameEnd;
 		// A close of the window ends the game here, at the end of the frame. The close waits while a script's cut scene
@@ -1669,6 +1709,8 @@ bool Game::RunFrame() noexcept
 
 void Game::EndRun() noexcept
 {
+	// The last frame that encoded beside the game's thread ends before the end of the game reads the world
+	FinishFrameBeside();
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	// A run that ends before its scenario is laid out, or before its checks are decided, still writes its report
 	if (_scenarioRequest.has_value() && _scenarioRequest->checks)

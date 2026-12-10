@@ -56,6 +56,44 @@ TEST(GameClock, TurnsFollowTheTimer)
 	EXPECT_EQ(clock.time.GetTurn(), 2);
 }
 
+TEST(GameClock, MayPlayTurnTellsAheadWhetherATurnIsDueAndChangesNothing)
+{
+	Clock clock;
+	clock.time.StartGameClock(false);
+	EXPECT_TRUE(clock.time.MayPlayTurn());
+	EXPECT_TRUE(clock.Frame());
+	clock.now += 99;
+	EXPECT_FALSE(clock.time.MayPlayTurn());
+	EXPECT_FALSE(clock.Frame());
+	clock.now += 1;
+	EXPECT_TRUE(clock.time.MayPlayTurn());
+	EXPECT_TRUE(clock.Frame());
+	// Far behind, the check does not give up the lost time: the turn after it still follows the reset
+	clock.now += 10000;
+	EXPECT_TRUE(clock.time.MayPlayTurn());
+	EXPECT_TRUE(clock.time.MayPlayTurn());
+	EXPECT_TRUE(clock.Frame());
+	clock.now += 50;
+	EXPECT_FALSE(clock.time.MayPlayTurn());
+	EXPECT_FALSE(clock.Frame());
+}
+
+TEST(GameClock, MayPlayTurnIsFalseWhenTheFrameHasItsTurnsOrTheClockStops)
+{
+	Clock clock;
+	clock.time.StartGameClock(false);
+	clock.Frame();
+	clock.now += 500;
+	ASSERT_TRUE(clock.time.IsTurnDue());
+	clock.time.StartTurn();
+	// One turn a frame: the next turn waits for the next frame
+	EXPECT_FALSE(clock.time.MayPlayTurn());
+	clock.time.UpdateFrame();
+	EXPECT_TRUE(clock.time.MayPlayTurn());
+	clock.time.SetPaused(true);
+	EXPECT_FALSE(clock.time.MayPlayTurn());
+}
+
 TEST(GameClock, NoTurnLosesItsLeftover)
 {
 	Clock clock;
