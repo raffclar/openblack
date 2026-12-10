@@ -12,6 +12,7 @@
 #include <numbers>
 #include <vector>
 
+#include <glm/vec3.hpp>
 #include <gtest/gtest.h>
 
 #include "Help/GuidanceRules.h"
@@ -259,6 +260,18 @@ TEST(GuidanceRules, TheAdvisorsWatchTheOtherHandsOnceInTenThousandTurns)
 	EXPECT_TRUE(HandWatches(0.0f));
 	EXPECT_TRUE(HandWatches(99.99f));
 	EXPECT_FALSE(HandWatches(100.0f));
+}
+
+TEST(GuidanceRules, AWarningMeasuresFromTheOriginWhenTheCursorIsOffTheWorld)
+{
+	const glm::vec3 underCursor(1000.0f, 20.0f, 1500.0f);
+	EXPECT_EQ(WarnPoint(underCursor), underCursor);
+	// The cursor is not on a point of the world: a town near the origin of the world is near the warn point
+	EXPECT_EQ(WarnPoint(std::nullopt), glm::vec3(0.0f));
+	// A thing nearer than 300 metres is in reach
+	EXPECT_TRUE(InWarnReach(0.0f));
+	EXPECT_TRUE(InWarnReach(299.99f));
+	EXPECT_FALSE(InWarnReach(300.0f));
 }
 
 TEST(GuidanceRules, ClockNight)
