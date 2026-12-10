@@ -260,7 +260,8 @@ std::unique_ptr<ProviderInterface> MagicProvider()
 			                                   {"player", static_cast<int>(reaction.source.player)},
 			                                   {"position", Point(reaction.source.position)},
 			                                   {"age", reaction.age},
-			                                   {"reach", reaction.reach}});
+			                                   {"reach", reaction.reach},
+			                                   {"listed", reaction.listed}});
 		                  }
 		                  return items;
 	                  }));

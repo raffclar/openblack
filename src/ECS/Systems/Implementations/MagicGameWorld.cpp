@@ -577,7 +577,8 @@ void GameMagicWorld::Apply(const magic::EffectValues& values, std::span<const ma
 		                                  : ownerBefore;
 		// The people nearby react to what was crushed, once for each thing: to what applied the blow when it stands
 		// somewhere, else to the thing itself, for the thing's player
-		if (outcome.crushed && Locator::reactionSystem::has_value() && !Locator::reactionSystem::value().HasReaction(entity))
+		if (outcome.crushed && Locator::reactionSystem::has_value() &&
+		    !Locator::reactionSystem::value().HasListedReaction(entity))
 		{
 			const auto initiator = byCreature                                          ? actingCreature
 			                       : source.appliedBy.has_value() && !appliedByNothing ? *source.appliedBy

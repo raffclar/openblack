@@ -113,8 +113,10 @@ void ecs::villager_fight_watch::WatchCreaturesFight(LivingAction& action, entt::
 	}
 	auto& reactions = Locator::reactionSystem::value();
 	const auto all = reactions.GetReactions();
-	const auto found =
-	    std::ranges::find(all, fighting->arenaEntity, [](const auto& reaction) { return reaction.source.initiator; });
+	// The villager finds only a reaction in the list
+	const auto found = std::ranges::find_if(all, [arena = fighting->arenaEntity](const auto& reaction) {
+		return reaction.listed && reaction.source.initiator == arena;
+	});
 	if (found != all.end())
 	{
 		reactions.TakeUp(found->id, registry.ToEntity(action));

@@ -43,6 +43,12 @@ namespace
 {
 /// A game turn, in seconds
 constexpr float k_TurnSeconds = 0.1f;
+
+/// The repaint state with an empty list of the blocks to paint again. The change of the snow under each block stays.
+[[nodiscard]] openblack::snow_cover::BlockRepaint WithoutList(const openblack::snow_cover::BlockRepaint& repaint)
+{
+	return {.changes = repaint.changes};
+}
 } // namespace
 
 SnowSystem::SnowSystem()
@@ -55,7 +61,8 @@ void SnowSystem::SaveState(reflection::BinaryWriter& out) const
 	reflection::Save(out, _depths);
 	reflection::Save(out, _melting);
 	reflection::SavePresentation(out, _objectPace);
-	reflection::Save(out, _repaint);
+	// A saved game does not keep the list of the blocks to paint again
+	reflection::Save(out, _savedGameForm ? WithoutList(_repaint) : _repaint);
 }
 
 bool SnowSystem::LoadState(reflection::BinaryReader& in)
@@ -70,6 +77,11 @@ bool SnowSystem::LoadState(reflection::BinaryReader& in)
 		return false;
 	}
 	_depths = std::move(depths);
+	// The load of a saved game empties the list of the blocks to paint again, but keeps the snow and the melt
+	if (_savedGameForm)
+	{
+		_repaint = WithoutList(_repaint);
+	}
 	// The land of a loaded game paints each of its blocks again
 	_paintRequests.set();
 	++_revision;

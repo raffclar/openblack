@@ -34,6 +34,7 @@ public:
 	SnowSystem();
 
 	void Reset() override;
+	void SetSavedGameForm(bool on) override { _savedGameForm = on; }
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 
@@ -57,6 +58,8 @@ private:
 	/// The blocks that the melt of this turn asks to paint again
 	std::vector<uint16_t> _paintNow;
 	uint32_t _revision {0};
+	/// The state saves and loads in the form of a saved game (see SetSavedGameForm)
+	bool _savedGameForm {false};
 	/// The things show their snow at the same pace as the rings on the water: 60 steps a second at most
 	water_rings::Pace _objectPace;
 	/// Whether the whole model of a broken building shows on the screen, which its broken model must for its snow to change

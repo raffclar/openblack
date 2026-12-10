@@ -215,6 +215,12 @@ class LoadPartingTests(unittest.TestCase):
                                                           "script_music_ms": None}), [])
         self.assertEqual(sim_run.load_partings({}, [], None), [])
 
+    def test_a_reaction_in_the_list_parts_the_runs(self):
+        reactions = [{"id": 4, "type": 28, "age": 9, "listed": True}]
+        self.assertEqual(sim_run.load_partings({}, [], None, reactions),
+                         [{"rule": "reactions", "reactions": [{"id": 4, "type": 28}]}])
+        self.assertEqual(sim_run.load_partings({}, [], None, []), [])
+
 
 class FramesTests(unittest.TestCase):
     def test_each_item_gives_the_frame_time_and_the_draw_every(self):
