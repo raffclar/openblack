@@ -1115,10 +1115,15 @@ bool SpellIconSystem::ValidToTap(entt::entity icon, PlayerNames player) const
 
 bool SpellIconSystem::Shown(entt::entity icon) const
 {
-	return ShownWith(icon, nullptr);
+	return ShownFrom(icon, nullptr);
 }
 
-bool SpellIconSystem::ShownWith(entt::entity icon, const magic::spell_icons::HandOffers* offers) const
+bool SpellIconSystem::ShownWith(entt::entity icon, const magic::spell_icons::HandOffers& offers) const
+{
+	return ShownFrom(icon, &offers);
+}
+
+bool SpellIconSystem::ShownFrom(entt::entity icon, const magic::spell_icons::HandOffers* offers) const
 {
 	const auto& registry = Entities();
 	const auto* worshipIcon = registry.Valid(icon) ? registry.TryGet<const WorshipIcon>(icon) : nullptr;
