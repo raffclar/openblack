@@ -46,15 +46,16 @@ namespace openblack::animals
 /// about the way it faces. The models face -z.
 [[nodiscard]] glm::mat3 Orientation(float heading, float bank);
 
-/// Where the frame draws an animal and the heading it draws it with, at a part of the turn (clamped to 0 to 1) between
-/// the places and the headings of its last two turns. The heading turns the short way round.
-struct DrawnBetweenTurns
-{
-	glm::vec3 position;
-	float heading;
-};
-[[nodiscard]] DrawnBetweenTurns DrawnAt(const glm::vec3& previousPosition, const glm::vec3& position, float previousHeading,
-                                        float heading, float turnFraction);
+/// Whether the frame draws an animal between the places of its last two turns. This occurs only when its last turn
+/// moved it across the land and it has a clip that plays by the ground it covers. The frame draws all other animals
+/// at their place now.
+[[nodiscard]] bool GlidesBetweenTurns(const glm::vec3& previousPosition, const glm::vec3& position, bool hasClip,
+                                      bool clipPlayedByTime);
+
+/// Where the frame draws an animal at a part of the turn (clamped to 0 to 1). When it glides, this is between the
+/// places of its last two turns, else at its place now. The frame does not turn an animal between turns: it always
+/// draws it with the heading of its last turn.
+[[nodiscard]] glm::vec3 DrawnAt(const glm::vec3& previousPosition, const glm::vec3& position, float turnFraction, bool glides);
 
 /// A follower's place in its flock's formation, by its place in the flock counted from the leader (1 for the leader,
 /// up to the number of birds for the newest): its row and column of the formation
