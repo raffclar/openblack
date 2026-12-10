@@ -60,6 +60,8 @@ public:
 	[[nodiscard]] uint32_t CurrentTurn() const override { return _turn; }
 	void Reset() override;
 	void SetFreshIdsAtNextReset() override { _freshIdsAtNextReset = true; }
+	void SetSavedGameForm(bool on) override { _savedGameForm = on; }
+	[[nodiscard]] std::optional<uint32_t> NextToSpread() const override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 
@@ -133,6 +135,8 @@ private:
 	size_t _cursor {0};
 	/// The ids of the reactions, the oldest first
 	[[nodiscard]] std::vector<uint32_t> Ids() const;
+	/// The state saves and loads in the form of a saved game (see SetSavedGameForm)
+	bool _savedGameForm {false};
 	uint32_t _turn {0};
 	/// How many times villagers have taken up a reaction, which orders those holding the same one
 	uint32_t _joins {0};

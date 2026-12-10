@@ -420,6 +420,8 @@ constexpr std::array<SavedSystem, 49> k_SavedSystems {{
 /// the state of these systems exactly.
 /// - The scripts' screen (see CinematicDirectorSystemInterface::SetSavedGameForm).
 /// - The switches of the scripts for the climate (see WeatherSystemInterface::SetSavedGameForm).
+/// - The reaction that spread last (see ReactionSystemInterface::SetSavedGameForm).
+/// - The list of the blocks that the snow paints again (see SnowSystemInterface::SetSavedGameForm).
 class SavedGameSystemsForm
 {
 public:
@@ -453,6 +455,14 @@ private:
 		if (Locator::weatherSystem::has_value())
 		{
 			Locator::weatherSystem::value().SetSavedGameForm(on);
+		}
+		if (Locator::reactionSystem::has_value())
+		{
+			Locator::reactionSystem::value().SetSavedGameForm(on);
+		}
+		if (Locator::snowSystem::has_value())
+		{
+			Locator::snowSystem::value().SetSavedGameForm(on);
 		}
 	}
 

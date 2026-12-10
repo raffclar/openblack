@@ -825,6 +825,56 @@ TEST_F(Reactions, TheReactionsGoingOnComeBackFromASave)
 	EXPECT_EQ(loaded.Find(id)->source.type, _reactions.Find(id)->source.type);
 }
 
+// The game keeps the reactions in its saved game, but not the reaction that spread last. Its load starts the turns of the
+// reactions again from the newest reaction. A world state keeps the reaction that spread last.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(Reactions, TheLoadOfASavedGameStartsTheTurnsOfTheReactionsAgain)
+{
+	namespace reflection = openblack::ecs::reflection;
+	entt::meta_ctx context;
+	reflection::RegisterComponents(context);
+	auto& registry = Locator::entitiesRegistry::value();
+	auto miracle = Miracle();
+	miracle.initiator = registry.Create();
+	const auto oldest = _reactions.Create(miracle);
+	_reactions.Create(miracle);
+	const auto newest = _reactions.Create(miracle);
+	// The newest spreads in the first turn, the one before it next
+	EXPECT_EQ(_reactions.NextToSpread(), std::optional(newest));
+	PlayTurn();
+	ASSERT_NE(_reactions.NextToSpread(), std::optional(newest));
+	const auto next = _reactions.NextToSpread();
+	const reflection::EntityRemap identity;
+
+	reflection::BinaryWriter world(context);
+	_reactions.SaveState(world);
+	ecs::systems::ReactionSystem exact;
+	reflection::BinaryReader worldIn(context, world.Bytes(), identity);
+	ASSERT_TRUE(exact.LoadState(worldIn));
+	EXPECT_EQ(exact.NextToSpread(), next);
+
+	_reactions.SetSavedGameForm(true);
+	reflection::BinaryWriter saved(context);
+	_reactions.SaveState(saved);
+	_reactions.SetSavedGameForm(false);
+	// The form of the save changes nothing in the world that saves
+	EXPECT_EQ(_reactions.NextToSpread(), next);
+	ecs::systems::ReactionSystem loaded;
+	loaded.SetSavedGameForm(true);
+	reflection::BinaryReader savedIn(context, saved.Bytes(), identity);
+	ASSERT_TRUE(loaded.LoadState(savedIn));
+	EXPECT_EQ(savedIn.Remaining(), 0u);
+	// The saved game keeps what its load gives
+	reflection::BinaryWriter again(context);
+	loaded.SaveState(again);
+	EXPECT_EQ(again.Bytes(), saved.Bytes());
+	loaded.SetSavedGameForm(false);
+	// Every reaction comes back, and the newest spreads next
+	EXPECT_TRUE(loaded.IsActive(oldest));
+	EXPECT_EQ(loaded.GetReactions().size(), 3u);
+	EXPECT_EQ(loaded.NextToSpread(), std::optional(newest));
+}
+
 TEST_F(Reactions, AVillagerTooWeakToWalkTakesUpNoMiracle)
 {
 	for (auto& villager : _info->villager)
