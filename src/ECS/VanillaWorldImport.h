@@ -1186,6 +1186,22 @@ struct ImportedTeleportStone
 [[nodiscard]] std::optional<ImportedTeleportStone> ReadTeleportStone(const gamesave::VanillaWorld& world,
                                                                      const gamesave::VanillaRecord& record);
 
+/// A missionary that preaches in a town of the file: the thing that the preaching comes from
+struct ImportedMissionary
+{
+	uint32_t number {0};
+	/// The numbers of the town that it preaches in, of the missionary and of its reaction, 0 for none
+	uint32_t town {0};
+	uint32_t villager {0};
+	uint32_t reaction {0};
+	/// The point that the preaching moved to at its last turn
+	gamesave::MapCoords position {};
+};
+
+/// The missionaries that preach in the towns of the file, in the order of the list of each town. A town keeps only
+/// the missionaries that preach in it.
+[[nodiscard]] std::vector<ImportedMissionary> ReadMissionaries(const gamesave::VanillaWorld& world);
+
 /// The object of the file that cast a spell. It gives the player of the spell and who pays for the spell.
 struct ImportedSpellCaster
 {

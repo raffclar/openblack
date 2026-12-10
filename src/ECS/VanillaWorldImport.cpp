@@ -1235,6 +1235,31 @@ std::optional<ImportedTeleportStone> ReadTeleportStone(const VanillaWorld& world
 	};
 }
 
+std::vector<ImportedMissionary> ReadMissionaries(const VanillaWorld& world)
+{
+	std::vector<ImportedMissionary> missionaries;
+	for (const auto* town : world.OfType(VanillaType::Town))
+	{
+		for (const auto number : world.Refs(*town, "missionaries"))
+		{
+			const auto* record = world.Record(number);
+			const auto position = record != nullptr ? PositionOf(world, *record) : std::nullopt;
+			if (record == nullptr || !record->Is(VanillaType::MissionaryControl) || !position.has_value())
+			{
+				continue;
+			}
+			missionaries.push_back({
+			    .number = record->number,
+			    .town = town->number,
+			    .villager = world.Ref(*record, "missionaryVillager").value_or(0),
+			    .reaction = world.Ref(*record, "missionaryReaction").value_or(0),
+			    .position = *position,
+			});
+		}
+	}
+	return missionaries;
+}
+
 ImportedSpellCaster CasterOfSpell(const VanillaWorld& world, const ImportedHeldSpell& spell)
 {
 	using Kind = ImportedSpellCaster::Kind;
