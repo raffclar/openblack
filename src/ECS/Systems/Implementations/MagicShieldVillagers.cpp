@@ -381,21 +381,14 @@ void MagicShieldSystem::ProcessReactions()
 	{
 		return;
 	}
-	// One of the land's reactions a turn, in turn. A reaction out of the list does not get a turn.
-	std::vector<uint32_t> all;
-	for (const auto& reaction : Locator::reactionSystem::value().GetReactions())
-	{
-		if (reaction.listed)
-		{
-			all.push_back(reaction.id);
-		}
-	}
+	// One of the land's reactions a turn, in turn
+	const auto all = Locator::reactionSystem::value().GetReactions();
 	if (all.empty())
 	{
 		return;
 	}
 	_cursor %= all.size();
-	const auto id = all[_cursor];
+	const auto id = all[_cursor].id;
 	++_cursor;
 	const auto found = _reactions.find(id);
 	if (found == _reactions.end())

@@ -104,10 +104,6 @@ public:
 		/// a building, a magic tree, a miracle and of some other things stop in this way. The reactions of other things
 		/// go without a stop. A saved game does not keep this value, because the initiator gives it again.
 		bool stopsGroupWhenGone {false};
-		/// Whether it is in the list of the reactions that grow, end at their time and spread again in turn. The load of
-		/// a saved game gives back each reaction out of this list. The living things that react to it keep it. Only the
-		/// reactions in the list are found from their initiator.
-		bool listed {true};
 		/// The map position of its place, when its place comes from the map position of its thing. Metres cannot keep every
 		/// map position far from the corner of the map, so the distances use this map position. Empty when the place is
 		/// only in metres: the distances then use the map position of the metres.
@@ -173,10 +169,8 @@ public:
 	/// A villager or a creature is impressed by a reaction at once, but does not take it up. The people of the towns near
 	/// a new building site are impressed in this way by its scaffold. No symbol of the belief rises from a villager.
 	virtual void Impress(uint32_t /*id*/, entt::entity /*living*/) {}
-	/// Whether an initiator has a reaction going, also a reaction out of the list
+	/// Whether an initiator has a reaction going
 	[[nodiscard]] virtual bool HasReaction(entt::entity initiator) const = 0;
-	/// Whether an initiator has a reaction in the list (see Active::listed)
-	[[nodiscard]] virtual bool HasListedReaction(entt::entity initiator) const { return HasReaction(initiator); }
 	/// Whether a living thing may take up a kind of reaction now. A creature also catches a flying thing only when it may
 	/// take up a reaction, unless a desire was made its only desire.
 	[[nodiscard]] virtual bool IsAvailable(entt::entity /*living*/, Reaction /*type*/) const { return true; }
@@ -193,18 +187,21 @@ public:
 	[[nodiscard]] virtual uint32_t CurrentTurn() const { return 0; }
 	/// A new land: none going
 	virtual void Reset() = 0;
-	/// While it is on, the state saves and loads in the form of a saved game. The load of a saved game gives back each
-	/// reaction out of the list, and the next reaction to spread is the newest. A world state keeps the list as it is.
+	/// While it is on, the state saves and loads in the form of a saved game. The game keeps the reactions in its saved
+	/// game, but not the reaction that spread last. Thus the load of a saved game starts the turns of the reactions again
+	/// from the newest reaction. A world state keeps the reaction that spread last.
 	virtual void SetSavedGameForm(bool /*on*/) {}
+	/// The reaction that spreads again in the next turn of the reactions, if there is a reaction
+	[[nodiscard]] virtual std::optional<uint32_t> NextToSpread() const { return std::nullopt; }
 	/// A reaction of a saved game of the original game, with the living things that react to it, the first to join first
 	struct Restored
 	{
 		Active reaction;
 		std::vector<entt::entity> takers;
 	};
-	/// The reactions of a saved game of the original game replace the reactions that go on, the oldest first. They are
-	/// out of the list, as after the game's own load. The count of the turns continues from the turn of the saved game.
-	/// Each taker holds its reaction again, and keeps what it does. Gives the id of each reaction, in the same order.
+	/// The reactions of a saved game of the original game replace the reactions that go on, the oldest first. The count
+	/// of the turns continues from the turn of the saved game. Each taker holds its reaction again, and keeps what it
+	/// does. Gives the id of each reaction, in the same order.
 	virtual std::vector<uint32_t> Restore(std::span<const Restored> /*reactions*/, uint32_t /*turn*/) { return {}; }
 	/// The next Reset also starts the ids of the reactions again from the first, as each computer of a network game
 	/// starts its land

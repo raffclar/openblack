@@ -905,10 +905,9 @@ void ReactionSystem::SetInitiator(uint32_t id, entt::entity initiator)
 
 void ReactionSystem::SetPlayerOfNewest(entt::entity initiator, PlayerNames player)
 {
-	// The reactions are in the order that they started, so the newest in the list is the last
-	const auto newest = std::find_if(_reactions.rbegin(), _reactions.rend(), [initiator](const Active& reaction) {
-		return reaction.listed && reaction.source.initiator == initiator;
-	});
+	// The reactions are in the order that they started, so the newest is the last
+	const auto newest = std::find_if(_reactions.rbegin(), _reactions.rend(),
+	                                 [initiator](const Active& reaction) { return reaction.source.initiator == initiator; });
 	if (newest != _reactions.rend())
 	{
 		newest->source.player = player;
@@ -935,7 +934,7 @@ void ReactionSystem::RemoveFrom(entt::entity initiator, Reaction type)
 	std::vector<uint32_t> gone;
 	for (const auto& reaction : _reactions)
 	{
-		if (reaction.listed && reaction.source.initiator == initiator && reaction.source.type == type)
+		if (reaction.source.initiator == initiator && reaction.source.type == type)
 		{
 			gone.push_back(reaction.id);
 		}
@@ -951,8 +950,7 @@ void ReactionSystem::StopSpreadInHand(entt::entity initiator)
 	for (auto& reaction : _reactions)
 	{
 		const auto* info = InfoOf(reaction.source.type);
-		if (reaction.listed && reaction.source.initiator == initiator && info != nullptr &&
-		    info->whetherReactionFinishesIfInitiatorInHand != 0)
+		if (reaction.source.initiator == initiator && info != nullptr && info->whetherReactionFinishesIfInitiatorInHand != 0)
 		{
 			reaction.spreads = false;
 		}
@@ -963,7 +961,7 @@ void ReactionSystem::SpreadAgain(entt::entity initiator)
 {
 	for (auto& reaction : _reactions)
 	{
-		if (reaction.listed && reaction.source.initiator == initiator)
+		if (reaction.source.initiator == initiator)
 		{
 			reaction.spreads = true;
 		}
@@ -978,16 +976,6 @@ std::vector<uint32_t> ReactionSystem::Ids() const
 	return ids;
 }
 
-std::vector<uint32_t> ReactionSystem::ListedIds() const
-{
-	std::vector<uint32_t> ids;
-	for (const auto& reaction : _reactions | std::views::filter(&Active::listed))
-	{
-		ids.push_back(reaction.id);
-	}
-	return ids;
-}
-
 bool ReactionSystem::IsActive(uint32_t id) const
 {
 	return std::ranges::any_of(_reactions, [id](const Active& reaction) { return reaction.id == id; });
@@ -998,7 +986,7 @@ void ReactionSystem::RemoveFrom(entt::entity initiator)
 	std::vector<uint32_t> gone;
 	for (const auto& reaction : _reactions)
 	{
-		if (reaction.listed && reaction.source.initiator == initiator)
+		if (reaction.source.initiator == initiator)
 		{
 			gone.push_back(reaction.id);
 		}
@@ -1049,8 +1037,8 @@ entt::entity ReactionSystem::Unlink(uint32_t id)
 {
 	const auto found = std::ranges::find(_reactions, id, &Active::id);
 	const auto dance = found != _reactions.end() ? found->dance : entt::null;
-	// When it is the one that spread again last, the next older one in the list takes its place
-	const auto ids = ListedIds();
+	// When it is the one that spread again last, the next older one takes its place
+	const auto ids = Ids();
 	const auto cursor = _cursor != 0 ? std::optional(static_cast<uint32_t>(_cursor)) : std::nullopt;
 	_cursor = ecs::list_order::CursorAfterLeave(std::span<const uint32_t>(ids), cursor, id).value_or(0);
 	std::erase_if(_reactions, [id](const Active& reaction) { return reaction.id == id; });
@@ -1075,12 +1063,6 @@ bool ReactionSystem::HasReaction(entt::entity initiator) const
 {
 	return std::ranges::any_of(_reactions,
 	                           [initiator](const Active& reaction) { return reaction.source.initiator == initiator; });
-}
-
-bool ReactionSystem::HasListedReaction(entt::entity initiator) const
-{
-	return std::ranges::any_of(
-	    _reactions, [initiator](const Active& reaction) { return reaction.listed && reaction.source.initiator == initiator; });
 }
 
 bool ReactionSystem::IsAvailable(entt::entity living, Reaction type) const
@@ -1967,14 +1949,13 @@ void ReactionSystem::ProcessTurn()
 	// when they next find the reaction gone, and keep what they do.
 	auto& registry = Locator::entitiesRegistry::value();
 	std::vector<std::pair<uint32_t, bool>> gone;
-	// A reaction out of the list stays. The living things that react to it stop when they next find its thing gone.
 	for (const auto& reaction : std::ranges::reverse_view(_reactions))
 	{
 		const auto thing = reaction.source.initiator;
-		if (reaction.listed && thing != entt::null && ThingGone(registry, thing))
+		if (thing != entt::null && ThingGone(registry, thing))
 		{
 			const bool stops = std::ranges::any_of(_reactions, [thing](const Active& other) {
-				return other.listed && other.source.initiator == thing && other.stopsGroupWhenGone;
+				return other.source.initiator == thing && other.stopsGroupWhenGone;
 			});
 			gone.emplace_back(reaction.id, stops);
 		}
@@ -1990,8 +1971,7 @@ void ReactionSystem::ProcessTurn()
 			Drop(id);
 		}
 	}
-	// Every hunter has a reaction of its own, which belongs to no player. The game makes it only as it makes the hunter,
-	// so a hunter with a reaction out of the list does not get a new reaction.
+	// Every hunter has a reaction of its own, which belongs to no player
 	std::vector<Source> hunters;
 	registry.Each<const Animal, const Transform>(
 	    [this, &hunters](entt::entity hunter, const Animal& animal, const Transform& transform) {
@@ -2015,8 +1995,7 @@ void ReactionSystem::ProcessTurn()
 		Create(source);
 	}
 	// A reaction to a flying thing, to a villager or a burning thing held in the hand, or to a creature, is at the map
-	// position of the thing now, also when the reaction is out of the list. A creature moves the way it faces, as far as
-	// matters to those fleeing it.
+	// position of the thing now. A creature moves the way it faces, as far as matters to those fleeing it.
 	for (auto& reaction : _reactions)
 	{
 		const bool creature = registry.Valid(reaction.source.initiator) && registry.AllOf<Creature>(reaction.source.initiator);
@@ -2045,16 +2024,12 @@ void ReactionSystem::ProcessTurn()
 			reaction.velocity = {facing.x, 0.0f, facing.y};
 		}
 	}
-	// One reaction of the list a turn, in turn, grows, ends once its time is up, or spreads again. A reaction that a
-	// hand stopped does not spread.
-	if (const auto ids = ListedIds(); !ids.empty())
+	// One reaction a turn, in turn, grows, ends once its time is up, or spreads again. A reaction that a hand stopped
+	// does not spread.
+	if (const auto next = NextToSpread(); next.has_value())
 	{
 		// The newest first, one a turn
-		const auto cursor = _cursor != 0 ? std::optional(static_cast<uint32_t>(_cursor)) : std::nullopt;
-		// A list that is not empty always gives the next item
-		// NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage,bugprone-unchecked-optional-access)
-		const auto next = ids.at(*ecs::list_order::NextInTurn(std::span<const uint32_t>(ids), cursor));
-		auto& reaction = *std::ranges::find(_reactions, next, &Active::id);
+		auto& reaction = *std::ranges::find(_reactions, *next, &Active::id);
 		_cursor = reaction.id;
 		const auto* info = InfoOf(reaction.source.type);
 		if (info != nullptr && info->whetherReactionGrows != 0 && !reaction.source.reach.has_value())
@@ -2071,6 +2046,14 @@ void ReactionSystem::ProcessTurn()
 			Spread(reaction);
 		}
 	}
+}
+
+std::optional<uint32_t> ReactionSystem::NextToSpread() const
+{
+	const auto ids = Ids();
+	const auto cursor = _cursor != 0 ? std::optional(static_cast<uint32_t>(_cursor)) : std::nullopt;
+	const auto place = ecs::list_order::NextInTurn(std::span<const uint32_t>(ids), cursor);
+	return place.has_value() ? std::optional(ids.at(*place)) : std::nullopt;
 }
 
 void ReactionSystem::BelieveInTown(entt::entity entity)
@@ -2435,7 +2418,8 @@ void ReactionSystem::SaveState(reflection::BinaryWriter& out) const
 {
 	reflection::Save(out, _reactions);
 	reflection::Save(out, _nextId);
-	reflection::Save(out, _cursor);
+	// A saved game keeps no reaction that spread last, because its load starts the turns of the reactions again
+	reflection::Save(out, _savedGameForm ? size_t {0} : _cursor);
 	reflection::Save(out, _turn);
 	reflection::Save(out, _joins);
 	reflection::Save(out, _landBalances);
@@ -2443,13 +2427,6 @@ void ReactionSystem::SaveState(reflection::BinaryWriter& out) const
 	mapPlaces.reserve(_reactions.size());
 	std::ranges::transform(_reactions, std::back_inserter(mapPlaces), &Active::mapPlace);
 	reflection::Save(out, mapPlaces);
-	// The reactions out of the list. The load of a saved game puts every reaction out of the list.
-	std::vector<uint32_t> unlisted;
-	for (const auto& reaction : _reactions | std::views::filter([](const Active& reaction) { return !reaction.listed; }))
-	{
-		unlisted.push_back(reaction.id);
-	}
-	reflection::Save(out, unlisted);
 }
 
 bool ReactionSystem::LoadState(reflection::BinaryReader& in)
@@ -2474,21 +2451,9 @@ bool ReactionSystem::LoadState(reflection::BinaryReader& in)
 			_reactions[i].mapPlace = mapPlaces[i];
 		}
 	}
-	// A save from before the list keeps every reaction in the list
-	if (in.Remaining() > 0)
-	{
-		std::vector<uint32_t> unlisted;
-		reflection::Load(in, unlisted);
-		for (auto& reaction : _reactions)
-		{
-			reaction.listed = std::ranges::find(unlisted, reaction.id) == unlisted.end();
-		}
-	}
-	// The load of a saved game gives back each reaction out of the list, as the game's load does. Thus no loaded reaction
-	// grows, ends at its time or spreads again. The living things that react to it keep it until their own time ends.
+	// The load of a saved game starts the turns of the reactions again from the newest reaction, as the game's load does
 	if (_savedGameForm)
 	{
-		std::ranges::for_each(_reactions, [](Active& reaction) { reaction.listed = false; });
 		_cursor = 0;
 	}
 	return !in.Failed();
@@ -2524,8 +2489,6 @@ std::vector<uint32_t> ReactionSystem::Restore(std::span<const Restored> reaction
 	for (const auto& restored : reactions)
 	{
 		auto& reaction = _reactions.emplace_back(restored.reaction);
-		// The game's load gives back each reaction out of the list
-		reaction.listed = false;
 		reaction.id = _nextId++;
 		SetStopsGroupWhenGone(reaction);
 		ids.push_back(reaction.id);

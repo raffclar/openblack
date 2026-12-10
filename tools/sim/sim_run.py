@@ -424,8 +424,8 @@ def load_partings(dialogue, computer_gods, audio=None, reactions=None):
     - computer_gods: a computer god plays. The load starts its mind again with only the parts that a saved game keeps.
     - script_music: a channel plays the music of the scripts. The save keeps the piece but not its channel, so after
       the load the piece gives no sound and never ends (vanilla-bugs 357, Kept). The checksum part "music" differs.
-    - reactions: a reaction is in the list of the reactions. The load gives back each reaction out of the list, so it
-      does not spread, grow or end at its time again (vanilla-bugs 3022, Kept). The count of the reactions differs."""
+    - reaction_turn: the reaction that spreads next is not the newest. The save does not keep the reaction that spread
+      last, so the load gives the next turn to the newest reaction (vanilla-bugs 3022, Kept)."""
     partings = []
     dialogue = dialogue or {}
     if dialogue.get("text") and dialogue.get("started") and not dialogue.get("text_read"):
@@ -437,9 +437,10 @@ def load_partings(dialogue, computer_gods, audio=None, reactions=None):
     if audio.get("script_music_ms") is not None:
         partings.append({"rule": "script_music", "music": audio.get("script_music"),
                          "channel_ms": audio.get("script_music_ms")})
-    if reactions:
-        partings.append({"rule": "reactions", "reactions": [{"id": reaction.get("id"), "type": reaction.get("type")}
-                                                            for reaction in reactions]})
+    reactions = reactions or []
+    following = next((reaction for reaction in reactions if reaction.get("spreads_next")), None)
+    if following is not None and following is not reactions[-1]:
+        partings.append({"rule": "reaction_turn", "next": following.get("id"), "newest": reactions[-1].get("id")})
     return partings
 
 
@@ -475,18 +476,18 @@ def script_music_at(game):
 def partings_at(game):
     """The load partings of the game at its turn now (see load_partings)"""
     return load_partings(game.call("help.dialogue"), computer_gods_on(game), script_music_at(game),
-                         listed_reactions_at(game))
+                         reactions_at(game))
 
 
-def listed_reactions_at(game):
-    """The reactions in the list of the reactions that grow, end and spread again in turn"""
+def reactions_at(game):
+    """The reactions going on, the oldest first"""
     try:
         found = game.call("magic.reactions")
     except RuntimeError:
         return []
     if isinstance(found, dict):
         found = next((value for value in found.values() if isinstance(value, list)), [])
-    return [reaction for reaction in found or [] if reaction.get("listed", True)]
+    return found or []
 
 
 def partings_of_run(options, name):

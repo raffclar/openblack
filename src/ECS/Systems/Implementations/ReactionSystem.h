@@ -50,7 +50,6 @@ public:
 	void SetDance(uint32_t id, entt::entity dance) override;
 	[[nodiscard]] bool IsActive(uint32_t id) const override;
 	[[nodiscard]] bool HasReaction(entt::entity initiator) const override;
-	[[nodiscard]] bool HasListedReaction(entt::entity initiator) const override;
 	[[nodiscard]] bool IsAvailable(entt::entity living, Reaction type) const override;
 	void ProcessTurn() override;
 	void StartTurn() override;
@@ -62,6 +61,7 @@ public:
 	void Reset() override;
 	void SetFreshIdsAtNextReset() override { _freshIdsAtNextReset = true; }
 	void SetSavedGameForm(bool on) override { _savedGameForm = on; }
+	[[nodiscard]] std::optional<uint32_t> NextToSpread() const override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 
@@ -135,8 +135,6 @@ private:
 	size_t _cursor {0};
 	/// The ids of the reactions, the oldest first
 	[[nodiscard]] std::vector<uint32_t> Ids() const;
-	/// The ids of the reactions in the list, the oldest first
-	[[nodiscard]] std::vector<uint32_t> ListedIds() const;
 	/// The state saves and loads in the form of a saved game (see SetSavedGameForm)
 	bool _savedGameForm {false};
 	uint32_t _turn {0};

@@ -420,7 +420,7 @@ constexpr std::array<SavedSystem, 49> k_SavedSystems {{
 /// the state of these systems exactly.
 /// - The scripts' screen (see CinematicDirectorSystemInterface::SetSavedGameForm).
 /// - The switches of the scripts for the climate (see WeatherSystemInterface::SetSavedGameForm).
-/// - The list of the reactions (see ReactionSystemInterface::SetSavedGameForm).
+/// - The reaction that spread last (see ReactionSystemInterface::SetSavedGameForm).
 /// - The list of the blocks that the snow paints again (see SnowSystemInterface::SetSavedGameForm).
 class SavedGameSystemsForm
 {

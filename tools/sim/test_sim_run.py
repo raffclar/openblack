@@ -215,10 +215,12 @@ class LoadPartingTests(unittest.TestCase):
                                                           "script_music_ms": None}), [])
         self.assertEqual(sim_run.load_partings({}, [], None), [])
 
-    def test_a_reaction_in_the_list_parts_the_runs(self):
-        reactions = [{"id": 4, "type": 28, "age": 9, "listed": True}]
+    def test_a_turn_of_the_reactions_that_is_not_at_the_newest_parts_the_runs(self):
+        reactions = [{"id": 1, "spreads_next": False}, {"id": 2, "spreads_next": True}, {"id": 3, "spreads_next": False}]
         self.assertEqual(sim_run.load_partings({}, [], None, reactions),
-                         [{"rule": "reactions", "reactions": [{"id": 4, "type": 28}]}])
+                         [{"rule": "reaction_turn", "next": 2, "newest": 3}])
+        reactions = [{"id": 1, "spreads_next": False}, {"id": 2, "spreads_next": True}]
+        self.assertEqual(sim_run.load_partings({}, [], None, reactions), [])
         self.assertEqual(sim_run.load_partings({}, [], None, []), [])
 
 

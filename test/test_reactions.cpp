@@ -825,10 +825,10 @@ TEST_F(Reactions, TheReactionsGoingOnComeBackFromASave)
 	EXPECT_EQ(loaded.Find(id)->source.type, _reactions.Find(id)->source.type);
 }
 
-// The load of a saved game gives back each reaction out of the list. The reaction does not spread again and does not end
-// at its time. The villagers that react to it keep it until their own time ends.
+// The game keeps the reactions in its saved game, but not the reaction that spread last. Its load starts the turns of the
+// reactions again from the newest reaction. A world state keeps the reaction that spread last.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
-TEST_F(Reactions, ASavedGameGivesBackTheReactionsOutOfTheList)
+TEST_F(Reactions, TheLoadOfASavedGameStartsTheTurnsOfTheReactionsAgain)
 {
 	namespace reflection = openblack::ecs::reflection;
 	entt::meta_ctx context;
@@ -836,84 +836,43 @@ TEST_F(Reactions, ASavedGameGivesBackTheReactionsOutOfTheList)
 	auto& registry = Locator::entitiesRegistry::value();
 	auto miracle = Miracle();
 	miracle.initiator = registry.Create();
-	const auto id = _reactions.Create(miracle);
-	ASSERT_EQ(registry.Get<const LivingReaction>(_villagers[0]).reaction, id);
-	EXPECT_TRUE(_reactions.HasListedReaction(miracle.initiator));
+	const auto oldest = _reactions.Create(miracle);
+	_reactions.Create(miracle);
+	const auto newest = _reactions.Create(miracle);
+	// The newest spreads in the first turn, the one before it next
+	EXPECT_EQ(_reactions.NextToSpread(), std::optional(newest));
+	PlayTurn();
+	ASSERT_NE(_reactions.NextToSpread(), std::optional(newest));
+	const auto next = _reactions.NextToSpread();
+	const reflection::EntityRemap identity;
+
+	reflection::BinaryWriter world(context);
+	_reactions.SaveState(world);
+	ecs::systems::ReactionSystem exact;
+	reflection::BinaryReader worldIn(context, world.Bytes(), identity);
+	ASSERT_TRUE(exact.LoadState(worldIn));
+	EXPECT_EQ(exact.NextToSpread(), next);
 
 	_reactions.SetSavedGameForm(true);
-	reflection::BinaryWriter out(context);
-	_reactions.SaveState(out);
-	const reflection::EntityRemap identity;
-	reflection::BinaryReader in(context, out.Bytes(), identity);
-	ASSERT_TRUE(_reactions.LoadState(in));
-	EXPECT_EQ(in.Remaining(), 0u);
+	reflection::BinaryWriter saved(context);
+	_reactions.SaveState(saved);
 	_reactions.SetSavedGameForm(false);
-
-	ASSERT_TRUE(_reactions.Find(id).has_value());
-	EXPECT_FALSE(_reactions.Find(id)->listed);
-	// The initiator does not find the reaction, so its removal leaves the reaction
-	EXPECT_TRUE(_reactions.HasReaction(miracle.initiator));
-	EXPECT_FALSE(_reactions.HasListedReaction(miracle.initiator));
-	_reactions.RemoveFrom(miracle.initiator);
-	EXPECT_TRUE(_reactions.IsActive(id));
-	EXPECT_EQ(registry.Get<const LivingReaction>(_villagers[0]).reaction, id);
-
-	// The far villager comes into the reach, but the reaction does not spread to it
-	const auto late = _villagers[2];
-	registry.Get<Transform>(late).position = k_Here + glm::vec3(3.0f, 0.0f, 0.0f);
-	Locator::entitiesMap::value().Sync();
-	for (int turn = 0; turn < 4; ++turn)
-	{
-		PlayTurn();
-	}
-	const auto* lateReaction = registry.TryGet<const LivingReaction>(late);
-	EXPECT_TRUE(lateReaction == nullptr || lateReaction->reaction != id);
-
-	// The villagers that took it stop after their time and go back. The reaction stays, because it does not end at its time.
-	for (int turn = 0; turn < 300; ++turn)
-	{
-		PlayTurn();
-	}
-	EXPECT_EQ(StateOf(_villagers[0]), VillagerStates::DecideWhatToDo);
-	EXPECT_EQ(registry.Get<const LivingReaction>(_villagers[0]).reaction, 0u);
-	EXPECT_TRUE(_reactions.IsActive(id));
-}
-
-// A world state keeps the reactions out of the list as they are, and a new reaction is in the list
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
-TEST_F(Reactions, AWorldStateKeepsTheReactionsOutOfTheList)
-{
-	namespace reflection = openblack::ecs::reflection;
-	entt::meta_ctx context;
-	reflection::RegisterComponents(context);
-	auto& registry = Locator::entitiesRegistry::value();
-	auto miracle = Miracle();
-	miracle.initiator = registry.Create();
-	const auto loadedId = _reactions.Create(miracle);
-	const reflection::EntityRemap identity;
-	{
-		_reactions.SetSavedGameForm(true);
-		reflection::BinaryWriter out(context);
-		_reactions.SaveState(out);
-		reflection::BinaryReader in(context, out.Bytes(), identity);
-		ASSERT_TRUE(_reactions.LoadState(in));
-		_reactions.SetSavedGameForm(false);
-	}
-	const auto newId = _reactions.Create(miracle);
-
-	reflection::BinaryWriter out(context);
-	_reactions.SaveState(out);
+	// The form of the save changes nothing in the world that saves
+	EXPECT_EQ(_reactions.NextToSpread(), next);
 	ecs::systems::ReactionSystem loaded;
-	reflection::BinaryReader in(context, out.Bytes(), identity);
-	ASSERT_TRUE(loaded.LoadState(in));
-	EXPECT_EQ(in.Remaining(), 0u);
+	loaded.SetSavedGameForm(true);
+	reflection::BinaryReader savedIn(context, saved.Bytes(), identity);
+	ASSERT_TRUE(loaded.LoadState(savedIn));
+	EXPECT_EQ(savedIn.Remaining(), 0u);
+	// The saved game keeps what its load gives
 	reflection::BinaryWriter again(context);
 	loaded.SaveState(again);
-	EXPECT_EQ(again.Bytes(), out.Bytes());
-	ASSERT_TRUE(loaded.Find(loadedId).has_value());
-	ASSERT_TRUE(loaded.Find(newId).has_value());
-	EXPECT_FALSE(loaded.Find(loadedId)->listed);
-	EXPECT_TRUE(loaded.Find(newId)->listed);
+	EXPECT_EQ(again.Bytes(), saved.Bytes());
+	loaded.SetSavedGameForm(false);
+	// Every reaction comes back, and the newest spreads next
+	EXPECT_TRUE(loaded.IsActive(oldest));
+	EXPECT_EQ(loaded.GetReactions().size(), 3u);
+	EXPECT_EQ(loaded.NextToSpread(), std::optional(newest));
 }
 
 TEST_F(Reactions, AVillagerTooWeakToWalkTakesUpNoMiracle)
@@ -2316,13 +2275,12 @@ TEST_F(Reactions, AReactionThatFollowsItsThingKeepsItsMapPositionAlsoInASave)
 		ASSERT_TRUE(loaded.Find(id).has_value());
 		EXPECT_EQ(loaded.Find(id)->mapPlace, std::optional(k_FarVillager));
 	}
-	// The older save ends before the map positions and the reactions out of the list
+	// The older save ends before the map positions
 	reflection::BinaryWriter tail(context);
 	std::vector<std::optional<map_coords::MapCoords>> places;
 	std::ranges::transform(_reactions.GetReactions(), std::back_inserter(places),
 	                       &ecs::systems::ReactionSystemInterface::Active::mapPlace);
 	reflection::Save(tail, places);
-	reflection::Save(tail, std::vector<uint32_t> {});
 	ASSERT_LT(tail.Bytes().size(), out.Bytes().size());
 	const std::vector<uint8_t> older(out.Bytes().begin(), out.Bytes().end() - static_cast<std::ptrdiff_t>(tail.Bytes().size()));
 	ecs::systems::ReactionSystem loaded;
