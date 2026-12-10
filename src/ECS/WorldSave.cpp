@@ -416,44 +416,58 @@ constexpr std::array<SavedSystem, 49> k_SavedSystems {{
     {"land", &FindSystem<Locator::landSystem>},
 }};
 
-/// While it exists, the scripts' screen saves and loads in the form of a saved game (see
-/// CinematicDirectorSystemInterface::SetSavedGameForm). A world state keeps the screen of the world exactly.
-class ScriptScreenForm
+/// While it exists, the systems that a saved game keeps in another form save and load in that form. A world state keeps
+/// the state of these systems exactly.
+/// - The scripts' screen (see CinematicDirectorSystemInterface::SetSavedGameForm).
+/// - The switches of the scripts for the climate (see WeatherSystemInterface::SetSavedGameForm).
+class SavedGameSystemsForm
 {
 public:
-	explicit ScriptScreenForm(world_save::LoadKind kind)
-	    : _on(kind == world_save::LoadKind::SavedGame && Locator::cinematicDirectorSystem::has_value())
+	explicit SavedGameSystemsForm(world_save::LoadKind kind)
+	    : _on(kind == world_save::LoadKind::SavedGame)
 	{
 		if (_on)
 		{
-			Locator::cinematicDirectorSystem::value().SetSavedGameForm(true);
+			Set(true);
 		}
 	}
-	~ScriptScreenForm()
+	~SavedGameSystemsForm()
 	{
-		if (_on && Locator::cinematicDirectorSystem::has_value())
+		if (_on)
 		{
-			Locator::cinematicDirectorSystem::value().SetSavedGameForm(false);
+			Set(false);
 		}
 	}
-	ScriptScreenForm(const ScriptScreenForm&) = delete;
-	ScriptScreenForm& operator=(const ScriptScreenForm&) = delete;
-	ScriptScreenForm(ScriptScreenForm&&) = delete;
-	ScriptScreenForm& operator=(ScriptScreenForm&&) = delete;
+	SavedGameSystemsForm(const SavedGameSystemsForm&) = delete;
+	SavedGameSystemsForm& operator=(const SavedGameSystemsForm&) = delete;
+	SavedGameSystemsForm(SavedGameSystemsForm&&) = delete;
+	SavedGameSystemsForm& operator=(SavedGameSystemsForm&&) = delete;
 
 private:
+	static void Set(bool on)
+	{
+		if (Locator::cinematicDirectorSystem::has_value())
+		{
+			Locator::cinematicDirectorSystem::value().SetSavedGameForm(on);
+		}
+		if (Locator::weatherSystem::has_value())
+		{
+			Locator::weatherSystem::value().SetSavedGameForm(on);
+		}
+	}
+
 	bool _on;
 };
 
 gamesave::Chunk SystemsChunk(const entt::meta_ctx& reflection, world_save::LoadKind kind)
 {
-	const ScriptScreenForm screen(kind);
+	const SavedGameSystemsForm form(kind);
 	return {.tag = gamesave::k_SystemsTag, .bytes = reflection::SaveSections(world_save::SavedSystemSections(reflection))};
 }
 
 bool LoadSystems(const entt::meta_ctx& reflection, std::span<const uint8_t> bytes, world_save::LoadKind kind)
 {
-	const ScriptScreenForm screen(kind);
+	const SavedGameSystemsForm form(kind);
 	const auto sections = reflection::LoadSections(bytes);
 	if (!sections.has_value())
 	{
