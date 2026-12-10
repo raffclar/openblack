@@ -13,7 +13,9 @@
 
 #include <gtest/gtest.h>
 
+#include "ECS/Components/WalkPath.h"
 #include "ECS/DrawnLocalWalk.h"
+#include "ECS/Registry.h"
 
 using namespace openblack::ecs::local_draw_walk;
 
@@ -128,4 +130,73 @@ TEST(DrawnLocalWalk, TheWalkDoesTheStepsInOrderThenTellsEachStepWhatItLeftOut)
 
 	EXPECT_EQ(steps, (std::vector<std::string> {"flames 1", "rustle 1"}));
 	EXPECT_EQ(hidden, std::vector {k_Abode});
+}
+
+TEST(DrawnLocalWalk, TheDrawsOfACentreAnIconAGlobeAndAScrollStepTheirEffectsAfterTheirModels)
+{
+	constexpr auto k_Centre = entt::entity {7};
+	constexpr auto k_Icon = entt::entity {8};
+	constexpr auto k_Globe = entt::entity {9};
+	constexpr auto k_Scroll = entt::entity {10};
+	// The groups come in the order that the frame adds them: the flames, the building sound, then the seeds of the
+	// holders, the globes and the highlights
+	const std::array burning {k_Centre, k_Icon, k_Scroll};
+	const std::array abodes {k_Centre};
+	const std::array seeds {k_Centre, k_Icon};
+	const std::array globes {k_Globe};
+	const std::array highlights {k_Scroll};
+	const std::array groups {
+	    Group {.slot = Slot::Model, .things = burning},
+	    Group {.slot = Slot::AfterModel, .things = abodes, .elsewhere = false},
+	    Group {.slot = Slot::AfterModel, .things = seeds},
+	    Group {.slot = Slot::AfterModel, .things = globes},
+	    Group {.slot = Slot::AfterModel, .things = highlights},
+	};
+	const std::array list {k_Scroll, k_Globe, k_Centre, k_Icon};
+
+	const auto order = Order(list, {}, groups, true, [](entt::entity) { return true; });
+
+	const std::vector<Visit> expected {
+	    {.group = 0, .thing = k_Scroll, .part = Part::List},
+	    {.group = 4, .thing = k_Scroll, .part = Part::List},
+	    {.group = 3, .thing = k_Globe, .part = Part::List},
+	    // The centre steps its flames and rolls for its sound, then its stone hands step the effects of their seeds
+	    {.group = 0, .thing = k_Centre, .part = Part::List},
+	    {.group = 1, .thing = k_Centre, .part = Part::List},
+	    {.group = 2, .thing = k_Centre, .part = Part::List},
+	    {.group = 0, .thing = k_Icon, .part = Part::List},
+	    {.group = 2, .thing = k_Icon, .part = Part::List},
+	};
+	EXPECT_EQ(order, expected);
+}
+
+TEST(DrawnLocalWalk, AThingThatStartsAWalkGoesToTheHeadOfTheTrackList)
+{
+	using openblack::ecs::components::WalkPath;
+	openblack::ecs::Registry registry;
+	const auto first = registry.Create();
+	const auto second = registry.Create();
+	const auto third = registry.Create();
+	const auto villager = registry.Create();
+	const auto start = [&registry](entt::entity thing) {
+		const auto place = TrackListPlace(registry, thing);
+		registry.AssignOrReplace<WalkPath>(thing, WalkPath {.listPlace = place});
+	};
+	start(first);
+	start(second);
+	registry.Assign<WalkPath>(villager, WalkPath {.living = true});
+	start(third);
+	EXPECT_EQ(TrackThings(registry), (std::vector {third, second, first}));
+
+	// A new walk of a thing on the list keeps its place
+	start(first);
+	EXPECT_EQ(TrackThings(registry), (std::vector {third, second, first}));
+
+	// The end of a walk removes the thing, and the others keep their order
+	registry.Remove<WalkPath>(first);
+	EXPECT_EQ(TrackThings(registry), (std::vector {third, second}));
+
+	// A thing that walks again after the end of its walk goes to the head
+	start(first);
+	EXPECT_EQ(TrackThings(registry), (std::vector {first, third, second}));
 }

@@ -10,8 +10,10 @@
 #include "DrawnLocalWalk.h"
 
 #include <algorithm>
+#include <iterator>
 #include <numeric>
 #include <ranges>
+#include <utility>
 
 #include "ECS/Components/WalkPath.h"
 #include "ECS/Registry.h"
@@ -116,17 +118,43 @@ std::vector<entt::entity> openblack::ecs::local_draw_walk::LeftOut(std::span<con
 
 std::vector<entt::entity> openblack::ecs::local_draw_walk::TrackThings(const Registry& registry)
 {
-	// The store of the walks gives the newest walk first
-	std::vector<entt::entity> things;
+	std::vector<std::pair<uint32_t, entt::entity>> placed;
 	const auto walks = registry.Underlying().view<const components::WalkPath>();
 	for (const auto thing : walks)
 	{
-		if (!walks.get<const components::WalkPath>(thing).living)
+		const auto& walk = walks.get<const components::WalkPath>(thing);
+		if (!walk.living)
 		{
-			things.push_back(thing);
+			placed.emplace_back(walk.listPlace, thing);
 		}
 	}
+	// The end of a walk removes a thing from the list, and the other things keep their order. Thus the order comes from
+	// the places, not from the store of the walks.
+	std::ranges::stable_sort(placed, std::ranges::greater {}, &std::pair<uint32_t, entt::entity>::first);
+	std::vector<entt::entity> things;
+	things.reserve(placed.size());
+	std::ranges::transform(placed, std::back_inserter(things), &std::pair<uint32_t, entt::entity>::second);
 	return things;
+}
+
+uint32_t openblack::ecs::local_draw_walk::TrackListPlace(const Registry& registry, entt::entity thing)
+{
+	uint32_t highest = 0;
+	const auto walks = registry.Underlying().view<const components::WalkPath>();
+	for (const auto walker : walks)
+	{
+		const auto& walk = walks.get<const components::WalkPath>(walker);
+		if (walk.living)
+		{
+			continue;
+		}
+		if (walker == thing)
+		{
+			return walk.listPlace;
+		}
+		highest = std::max(highest, walk.listPlace);
+	}
+	return highest + 1;
 }
 
 void Walk::Add(Slot slot, std::vector<entt::entity> things, Step step, Done done, bool elsewhere)

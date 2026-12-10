@@ -132,6 +132,7 @@
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
 #include "ECS/Systems/ScriptMusicSystemInterface.h"
 #include "ECS/Systems/SnowSystemInterface.h"
+#include "ECS/Systems/SpellIconSystemInterface.h"
 #include "ECS/Systems/SyncChecksumSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
@@ -1229,6 +1230,22 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 					{
 						Locator::creatureMindSystem::value().UpdateDrawnGestureChains(
 						    drawList, clock.GetFrameRealTime(), clock.GetFrameGameTime(), landDrawn, drawnWalk);
+					}
+					// The village centres and the icons of the worship sites step the effects of the holders of their seeds as
+					// the land draws them. The globes step the miracles in them, and the scrolls and signs step their effects.
+					if (Locator::spellIconSystem::has_value())
+					{
+						Locator::spellIconSystem::value().AddHolderSteps(drawnWalk);
+					}
+					if (Locator::miracleFxSystem::has_value())
+					{
+						Locator::miracleFxSystem::value().AddGlobeSteps(drawnWalk);
+					}
+					if (Locator::scriptHighlightSystem::has_value())
+					{
+						Locator::scriptHighlightSystem::value().AddDrawSteps(
+						    drawnWalk, std::chrono::duration<float, std::milli>(gameTime).count(),
+						    Locator::camera::value().GetOrigin(), clock.GetFrameRealTime(), landDrawn);
 					}
 					{
 						auto vegetation = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);

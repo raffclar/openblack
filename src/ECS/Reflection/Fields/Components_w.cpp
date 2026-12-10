@@ -34,7 +34,8 @@ void openblack::ecs::reflection::RegisterFields_Components_w(entt::meta_ctx& con
 	    .Field<&components::WalkPath::track>("track")
 	    .Field<&components::WalkPath::walk>("walk")
 	    .Field<&components::WalkPath::living>("living")
-	    .Field<&components::WalkPath::speed>("speed");
+	    .Field<&components::WalkPath::speed>("speed")
+	    .Field<&components::WalkPath::listPlace>("listPlace");
 	Reflect<components::WallHugObjectReference>(context)
 	    .Field<&components::WallHugObjectReference::stepsAway>("stepsAway")
 	    .Field<&components::WallHugObjectReference::entity>("entity")

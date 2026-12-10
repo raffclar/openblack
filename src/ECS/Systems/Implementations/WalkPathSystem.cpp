@@ -22,6 +22,7 @@
 #include "ECS/Components/Shark.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/WalkPath.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/Registry.h"
 #include "ECS/ThingMapPlace.h"
 #include "Locator.h"
@@ -39,8 +40,10 @@ bool WalkPathSystem::Start(entt::entity thing, int32_t number, bool forward, flo
 		return false;
 	}
 	auto walk = camera_track::StartWalk(*track, forward, from, to);
-	Locator::entitiesRegistry::value().AssignOrReplace<WalkPath>(
-	    thing, WalkPath {.number = number, .track = std::move(track), .walk = walk});
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto listPlace = ecs::local_draw_walk::TrackListPlace(registry, thing);
+	registry.AssignOrReplace<WalkPath>(
+	    thing, WalkPath {.number = number, .track = std::move(track), .walk = walk, .listPlace = listPlace});
 	return true;
 }
 

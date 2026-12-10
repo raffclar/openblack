@@ -22,7 +22,7 @@
 /// The game draws the things one by one, so these numbers come in the order of the draw, and inside the draw of a thing in
 /// the order of its steps. The systems give their steps to one walk, and the walk does them in that order:
 /// 1. The things of the land's draw list, in the order of the list.
-/// 2. The things that the scripts walk along tracks, the newest first. The land draws them after its list.
+/// 2. The things that the scripts walk along tracks, from the head of their list. The land draws them after its list.
 /// 3. The things that the list does not decide, in the order that each system gives.
 namespace openblack::ecs
 {
@@ -74,7 +74,7 @@ struct Visit
 	bool operator==(const Visit&) const = default;
 };
 
-/// The order of the steps of a frame. `list` is the land's draw list, `tracks` the things on tracks, the newest first.
+/// The order of the steps of a frame. `list` is the land's draw list, `tracks` the things on tracks (see TrackThings).
 /// When `listDecides` is false (no camera or no land), each group visits all of its things, group by group, as things that
 /// the list does not decide. `decides` tells whether the list decides if the frame draws a thing.
 /// Inside the draw of one thing, the groups step in the order of their slots, and in the order that they come in `groups`
@@ -87,9 +87,13 @@ struct Visit
 [[nodiscard]] std::vector<entt::entity> LeftOut(std::span<const entt::entity> things, std::span<const Visit> order,
                                                 size_t group);
 
-/// The things that the scripts walk along tracks and that the land draws after its list, the newest first. A living
-/// thing walks its track in its own state, and the land's list draws it.
+/// The things that the scripts walk along tracks and that the land draws after its list, from the head of the list of
+/// the things on tracks. A living thing walks its track in its own state, and the land's list draws it.
 [[nodiscard]] std::vector<entt::entity> TrackThings(const Registry& registry);
+
+/// The place in the list of the things on tracks for a thing that starts a walk. A thing that walks a track now keeps
+/// its place. Another thing goes to the head of the list, above all the things on tracks.
+[[nodiscard]] uint32_t TrackListPlace(const Registry& registry, entt::entity thing);
 
 /// The walk of one frame. Each system adds its step and the things that it steps. Then Run does all the steps in the order
 /// of the draw.
