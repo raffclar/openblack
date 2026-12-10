@@ -75,6 +75,7 @@
 #include "Locator.h"
 #include "Particles/LiquidParticles.h"
 #include "Profiler.h"
+#include "Simulation/FrameRandomOrder.h"
 
 namespace openblack::simulation
 {
@@ -155,10 +156,6 @@ void PlayFrameEffects(FrameViewInterface& view)
 	Locator::alignmentSystem::value().Update(gameTime);
 	// The glows of the creed objects slide with the real time, as the glows of the creatures do
 	ecs::mobile_object_class::SlideCreedGlows(Locator::entitiesRegistry::value(), clock.GetFrameRealTime());
-	{
-		auto actions = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
-		Locator::vegetation::value().Update(gameTime);
-	}
 	// The clouds drift with the wind. Only a computer that draws the world moves them. The mists and clouds animate
 	// later in the frame, after the land's draw list (see MistSystemInterface::UpdateDrawnFrame).
 	if (Locator::cloudSystem::has_value())
@@ -170,25 +167,45 @@ void PlayFrameEffects(FrameViewInterface& view)
 			Locator::cloudSystem::value().Update(gameTime);
 		}
 	}
-	// The rain falls as the storm nearest the camera has it. Only a computer that draws the world has rain.
-	if (Locator::rainSystem::has_value())
+	// These effects take their random numbers from the same stream, in the order of the list
+	for (const auto effect : frame_random_order::k_Effects)
 	{
-		Locator::rainSystem::value().Update(WeatherStepSeconds(), clock.GetFrameRealTime(), camera.GetOrigin());
-	}
-	// The snow falls as the rain does, at once after the rain, as the game steps them one after the other. They take
-	// their random numbers from the same stream in that order.
-	if (Locator::snowfallSystem::has_value() && Locator::rainSystem::has_value())
-	{
-		if (const auto seconds = WeatherStepSeconds())
+		switch (effect)
 		{
-			Locator::snowfallSystem::value().Update(*seconds, Locator::rainSystem::value().GetFall());
+		case frame_random_order::Effect::Rain:
+			// The rain falls as the storm nearest the camera has it. Only a computer that draws the world has rain.
+			if (Locator::rainSystem::has_value())
+			{
+				Locator::rainSystem::value().Update(WeatherStepSeconds(), clock.GetFrameRealTime(), camera.GetOrigin());
+			}
+			break;
+		case frame_random_order::Effect::Snow:
+			// The snow falls as the rain does, at once after the rain
+			if (Locator::snowfallSystem::has_value() && Locator::rainSystem::has_value())
+			{
+				if (const auto seconds = WeatherStepSeconds())
+				{
+					Locator::snowfallSystem::value().Update(*seconds, Locator::rainSystem::value().GetFall());
+				}
+			}
+			break;
+		case frame_random_order::Effect::TreeSway:
+			// The draw of the land moves the sways of the trees. A frame that does not draw the land does not move them.
+			if (LandDrawn())
+			{
+				auto vegetation = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
+				Locator::vegetation::value().Update(gameTime);
+			}
+			break;
+		case frame_random_order::Effect::StormClouds:
+			// The storms' own clouds gather and wander over them at the screen refresh's pace. Only a frame that draws
+			// the land moves them.
+			if (Locator::cloudSystem::has_value())
+			{
+				Locator::cloudSystem::value().UpdateStormClouds(clock.GetFrameRealTime(), LandDrawn());
+			}
+			break;
 		}
-	}
-	// The storms' own clouds gather and wander over them after the rain and snow, at the screen refresh's pace. Only a
-	// frame that draws the land moves them.
-	if (Locator::cloudSystem::has_value())
-	{
-		Locator::cloudSystem::value().UpdateStormClouds(clock.GetFrameRealTime(), LandDrawn());
 	}
 	// The rings on the water grow and fade
 	if (Locator::waterRingSystem::has_value())

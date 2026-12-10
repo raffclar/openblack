@@ -26,7 +26,8 @@ public:
 	static constexpr uint8_t k_SwayCount = 16;
 
 	virtual ~VegetationInterface() = default;
-	/// Moves the trees' sway on by the game time that has passed, which stops while the game is paused
+	/// Moves the trees' sway on by the game time that has passed, which stops while the game is paused. Only a frame that
+	/// draws the land moves the sways. Every two seconds the sways take new speeds from the C runtime stream.
 	virtual void Update(std::chrono::duration<float, std::milli> gameTime) = 0;
 	/// Writes this frame's bend points and marks the trees round them, then finds how far each marked tree bends.
 	/// A hand put away (handShown false) writes no new point.
