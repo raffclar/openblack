@@ -243,8 +243,21 @@ TEST(StatisticsBoxLayout, GraphBoxesScaleToTheirMostOrTheTallest)
 
 TEST(StatisticsBoxLayout, GuideLinesDoubleUntilSpreadOut)
 {
-	EXPECT_EQ(GuideStep(1.0f, 230.0f), 0.25f);
-	EXPECT_EQ(GuideStep(100.0f, 230.0f), 2.0f);
+	EXPECT_EQ(GuideStep(1.0f, 230), 0.25f);
+	EXPECT_EQ(GuideStep(100.0f, 230), 2.0f);
+}
+
+TEST(StatisticsBoxLayout, GuideLinesCompareWithAWholeQuarterOfTheLength)
+{
+	// A graph box 230 high: the quarter is 57, not 57.5. A range of 14.3 has 57.2 lines at the first step, too many.
+	EXPECT_EQ(GuideStep(14.3f, 230), 0.5f);
+	// At exactly the quarter, the step stays
+	EXPECT_EQ(GuideStep(14.25f, 230), 0.25f);
+	EXPECT_EQ(GuideStep(14.3f, 232), 0.25f);
+}
+
+TEST(StatisticsBoxLayout, GuideLinesAreBrighterEveryFourth)
+{
 	EXPECT_EQ(GuideColour(0, true), glm::vec4(1.0f));
 	EXPECT_FLOAT_EQ(GuideColour(4, false).a, 80.0f / 255.0f);
 	EXPECT_FLOAT_EQ(GuideColour(5, false).a, 16.0f / 255.0f);

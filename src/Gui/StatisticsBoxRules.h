@@ -139,8 +139,8 @@ struct BarScale
 [[nodiscard]] BarScale VerticalScale(const Row& row);
 
 /// The gap between the graphs' guide lines: from a quarter, doubled until the lines are at least about four units
-/// apart over the length given
-[[nodiscard]] float GuideStep(float range, float length);
+/// apart over the length given. The game compares with a whole quarter of the length.
+[[nodiscard]] float GuideStep(float range, int length);
 /// Every fourth guide line is brighter; with value lines the line at nothing is opaque white
 [[nodiscard]] glm::vec4 GuideColour(int64_t index, bool zeroWhite);
 

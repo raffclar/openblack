@@ -137,16 +137,17 @@ public:
 			{
 				const auto left = static_cast<float>(rect.min.x + 2 + (static_cast<int>(i) * barWidth) + 2);
 				const auto right = static_cast<float>(rect.min.x + 2 + ((static_cast<int>(i) + 1) * barWidth) - 2);
-				const auto top = std::clamp(Cut((y1 - 2.0f) - (height * grown * (_values[i] - _scale.lowest) / range)),
+				// The game multiplies by the growth, divides by the range and then multiplies by the height
+				const auto top = std::clamp(Cut((y1 - 2.0f) - ((_values[i] - _scale.lowest) * grown / range * height)),
 				                            rect.min.y + 2, rect.max.y - 2);
-				const auto foot = Cut((y1 - 2.0f) - (height * grown * -_scale.lowest / range)) - 2;
+				const auto foot = Cut((y1 - 2.0f) - (-_scale.lowest * grown / range * height)) - 2;
 				const auto colour = _colours[i];
 				FillBox(painter, {left, static_cast<float>(top)}, {right, static_cast<float>(foot)}, colour,
 				        glm::vec4(glm::vec3(colour), k_BarFoot));
 			}
 		}
 		// The guide lines across, over the bars
-		const auto step = GuideStep(range, static_cast<float>(rect.Height()));
+		const auto step = GuideStep(range, rect.Height());
 		const auto first = static_cast<float>(static_cast<int64_t>(_scale.lowest / step)) * step;
 		auto index = static_cast<int64_t>(first / step) & 1;
 		// The original game adds the float step each pass. An integer counter changes the result.
@@ -154,7 +155,7 @@ public:
 		for (auto value = first; value < _scale.highest; value += step, ++index)
 		{
 			const auto y = static_cast<float>(
-			    std::clamp(Cut((y1 - 2.0f) - (height * (value - _scale.lowest) / range)), rect.min.y + 2, rect.max.y - 2));
+			    std::clamp(Cut((y1 - 2.0f) - ((value - _scale.lowest) / range * height)), rect.min.y + 2, rect.max.y - 2));
 			FillBox(painter, {x0 + 2.0f, y}, {static_cast<float>(rect.max.x - 2), y + 1.0f}, GuideColour(index, false),
 			        GuideColour(index, false));
 		}
@@ -357,7 +358,7 @@ private:
 			}
 		}
 		// The guide lines across, over the lines; the line at nothing white
-		const auto step = GuideStep(range, static_cast<float>(rect.Height()));
+		const auto step = GuideStep(range, rect.Height());
 		const auto first = static_cast<float>(static_cast<int64_t>(_scale.lowest / step)) * step;
 		auto index = static_cast<int64_t>(first / step);
 		// The original game adds the float step each pass. An integer counter changes the result.
@@ -728,7 +729,7 @@ void StatisticsBox::DrawRow(const DialogPainter& painter, const List::ItemPlace&
 			}
 			scale = scale == 0.0f ? 1.0f : scale;
 		}
-		const auto step = GuideStep(scale, static_cast<float>(bar.Width()));
+		const auto step = GuideStep(scale, bar.Width());
 		int64_t index = 1;
 		// The original game adds the float step each pass. An integer counter changes the result.
 		// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)

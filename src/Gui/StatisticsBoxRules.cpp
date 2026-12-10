@@ -489,10 +489,11 @@ BarScale VerticalScale(const Row& row)
 	return scale;
 }
 
-float GuideStep(float range, float length)
+float GuideStep(float range, int length)
 {
 	constexpr float k_FirstStep = 0.25f;
-	const float quarter = length / 4.0f;
+	// The quarter of the length is a whole number, cut towards nothing, as in the game
+	const auto quarter = static_cast<float>(length / 4); // NOLINT(bugprone-integer-division): the game cuts the quarter
 	float step = k_FirstStep;
 	while (range / step > quarter)
 	{
