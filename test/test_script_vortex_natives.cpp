@@ -192,8 +192,9 @@ public:
 	[[nodiscard]] float GetOpenness(entt::entity) const override { return 0.0f; }
 	void ProcessTurn() override {}
 	void UpdateFrame(std::chrono::milliseconds, std::chrono::milliseconds, bool) override {}
-	void UpdateDrawnFrame(ecs::systems::ObjectDrawListSystemInterface&, std::chrono::milliseconds, std::chrono::milliseconds,
-	                      bool) override
+	void AddDrawSteps(ecs::systems::ObjectDrawListSystemInterface&, ecs::local_draw_walk::Walk&,
+	                  ecs::local_draw_walk::SortedPass&, glm::vec3, std::chrono::milliseconds, std::chrono::milliseconds,
+	                  bool) override
 	{
 	}
 	std::optional<Taken> EnterVortex(const std::shared_ptr<particles::CarriedObject>&) override { return std::nullopt; }

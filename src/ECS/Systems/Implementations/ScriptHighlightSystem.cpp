@@ -18,6 +18,7 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -328,35 +329,28 @@ bool ScriptHighlightSystem::Drawn(const ScriptHighlight& highlight) const
 	return rules::IsTipSign(highlight.kind) || _world->ScrollsDrawn();
 }
 
-void ScriptHighlightSystem::AddDrawSteps(ecs::local_draw_walk::Walk& walk, float frameMilliseconds, glm::vec3 camera,
-                                         std::chrono::milliseconds frameRealTime, bool landDrawn)
+void ScriptHighlightSystem::AddDrawSteps(ecs::local_draw_walk::Walk& walk, ecs::local_draw_walk::SortedPass& sorted,
+                                         float frameMilliseconds, glm::vec3 camera, std::chrono::milliseconds frameRealTime,
+                                         bool landDrawn)
 {
-	DrawHighlights(frameMilliseconds, camera, frameRealTime, landDrawn, &walk);
+	DrawHighlights(frameMilliseconds, camera, frameRealTime, landDrawn, &walk, &sorted);
 }
 
 void ScriptHighlightSystem::UpdateFrame(float frameMilliseconds, float /*turnFraction*/, glm::vec3 camera,
                                         std::chrono::milliseconds frameRealTime, bool landDrawn)
 {
-	// When the walk of the land's draw did the draws of this frame, only the sparks continue. The game steps them after
-	// the land's draw.
-	if (_sparksAfterWalk.has_value())
+	// When the walk of the land's draw did the draws of this frame, the walk and the sorted pass do all the steps
+	if (_drawnInWalk)
 	{
-		const auto sparks = std::move(*_sparksAfterWalk);
-		_sparksAfterWalk.reset();
-		for (const auto& [entity, drawn] : sparks)
-		{
-			if (_world->Entities().Valid(entity) && _world->Entities().AllOf<ScriptHighlight>(entity))
-			{
-				UpdateSparks(entity, drawn, frameMilliseconds);
-			}
-		}
+		_drawnInWalk = false;
 		return;
 	}
-	DrawHighlights(frameMilliseconds, camera, frameRealTime, landDrawn, nullptr);
+	DrawHighlights(frameMilliseconds, camera, frameRealTime, landDrawn, nullptr, nullptr);
 }
 
 void ScriptHighlightSystem::DrawHighlights(float frameMilliseconds, glm::vec3 camera, std::chrono::milliseconds frameRealTime,
-                                           bool landDrawn, ecs::local_draw_walk::Walk* walk)
+                                           bool landDrawn, ecs::local_draw_walk::Walk* walk,
+                                           ecs::local_draw_walk::SortedPass* sorted)
 {
 	auto& registry = _world->Entities();
 	const auto frame = _world->DrawFrame();
@@ -367,8 +361,7 @@ void ScriptHighlightSystem::DrawHighlights(float frameMilliseconds, glm::vec3 ca
 	                                     : std::nullopt;
 	bool moved = false;
 	std::vector<entt::entity> stepped;
-	std::vector<std::pair<entt::entity, bool>> sparks;
-	registry.Each<ScriptHighlight>([this, &registry, &moved, &stepped, &sparks, walk, frame, frameMilliseconds,
+	registry.Each<ScriptHighlight>([this, &registry, &moved, &stepped, walk, frame, frameMilliseconds,
 	                                camera](entt::entity entity, ScriptHighlight& highlight) {
 		// The game draws a highlight only in the frames where its list of the things to draw selects it. In the other
 		// frames the highlight does not show, spin or step its effects.
@@ -406,11 +399,8 @@ void ScriptHighlightSystem::DrawHighlights(float frameMilliseconds, glm::vec3 ca
 			highlight.onScreen = OnScreenAfterDraw(entity, highlight, drawn);
 		}
 		UpdateGlow(highlight, drawn && rules::GlowShown(highlight.kind, highlight.active), camera);
-		if (walk != nullptr)
-		{
-			sparks.emplace_back(entity, drawn);
-		}
-		else
+		// With a walk, the draw of the highlight in the walk steps its sparks
+		if (walk == nullptr || !drawn)
 		{
 			UpdateSparks(entity, drawn, frameMilliseconds);
 		}
@@ -423,16 +413,40 @@ void ScriptHighlightSystem::DrawHighlights(float frameMilliseconds, glm::vec3 ca
 	{
 		return;
 	}
-	_sparksAfterWalk = std::move(sparks);
-	// A highlight that the walk does not visit is not in the land's draw, so its effects do not step
-	walk->Add(ecs::local_draw_walk::Slot::AfterModel, std::move(stepped),
-	          [this](entt::entity entity, ecs::local_draw_walk::Part /*part*/) {
-		          auto& entities = _world->Entities();
-		          if (auto* highlight = entities.Valid(entity) ? entities.TryGet<ScriptHighlight>(entity) : nullptr)
-		          {
-			          StepEffects(*highlight);
-		          }
-	          });
+	_drawnInWalk = true;
+	// The draw of a highlight steps its effects after its model. Then a gold scroll puts its sparks in the pass that the
+	// game sorts by depth, at the point that the sparks rise from. The sparks step in that pass.
+	const auto step = [this, sorted, camera, frameMilliseconds](entt::entity entity, ecs::local_draw_walk::Part /*part*/) {
+		auto& entities = _world->Entities();
+		auto* highlight = entities.Valid(entity) ? entities.TryGet<ScriptHighlight>(entity) : nullptr;
+		if (highlight == nullptr)
+		{
+			return;
+		}
+		StepEffects(*highlight);
+		if (highlight->sparks.has_value())
+		{
+			const auto key = ecs::local_draw_walk::SortKey(rules::SparkOrigin(highlight->centre, highlight->radius), camera);
+			sorted->Add(key, [this, entity, frameMilliseconds]() {
+				if (_world->Entities().Valid(entity) && _world->Entities().AllOf<ScriptHighlight>(entity))
+				{
+					UpdateSparks(entity, true, frameMilliseconds);
+				}
+			});
+		}
+	};
+	// A highlight that the walk does not visit is not in the land's draw, so its effects and sparks do not step, and its
+	// sparks do not show
+	const auto leftOut = [this, frameMilliseconds](std::span<const entt::entity> things) {
+		for (const auto entity : things)
+		{
+			if (_world->Entities().Valid(entity) && _world->Entities().AllOf<ScriptHighlight>(entity))
+			{
+				UpdateSparks(entity, false, frameMilliseconds);
+			}
+		}
+	};
+	walk->Add(ecs::local_draw_walk::Slot::AfterModel, std::move(stepped), step, leftOut);
 }
 
 bool ScriptHighlightSystem::OnScreenAfterDraw(entt::entity entity, const ScriptHighlight& highlight, bool drawn) const
@@ -630,7 +644,7 @@ void ScriptHighlightSystem::RemoveLoneGlows()
 void ScriptHighlightSystem::Reset()
 {
 	_pulse = {};
-	_sparksAfterWalk.reset();
+	_drawnInWalk = false;
 }
 
 void ScriptHighlightSystem::ForgetTipsRead()

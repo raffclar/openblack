@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <entt/entity/entity.hpp>
+#include <glm/vec3.hpp>
 
 /// The own draw of each thing that the land draws can take numbers from the local random stream: the flames of a thing
 /// that burns, the idle rustle of a tree, the sound of a building and the effects that a thing steps as the land draws it.
@@ -121,6 +122,36 @@ private:
 		Step step;
 		Done done;
 		bool elsewhere {true};
+	};
+	std::vector<Added> _steps;
+};
+
+/// The key of a thing in the pass that the game sorts by depth: the square of the distance from the camera to the point.
+/// The sum adds the squares of x and y, then the square of z, in single precision, as the game does.
+[[nodiscard]] float SortKey(glm::vec3 point, glm::vec3 camera);
+
+/// The pass after the land's draw that the game sorts by depth. Some draws give their effect steps to this pass, for
+/// example the sparks of a gold scroll and the effect of a vortex over the land. These steps take their local random
+/// numbers in the order of the pass:
+/// 1. The largest key steps first, thus the thing that is farthest from the camera.
+/// 2. Steps with the same key step in the order that they were added.
+/// 3. Each compare with a key that is not a number fails. Thus a new step goes before the first such step that it meets.
+class SortedPass
+{
+public:
+	using Step = std::function<void()>;
+
+	/// Adds a step with its key (see SortKey)
+	void Add(float key, Step step);
+	/// Does the steps in the order of the pass, then removes them
+	void Run();
+	[[nodiscard]] bool Empty() const { return _steps.empty(); }
+
+private:
+	struct Added
+	{
+		float key {0.0f};
+		Step step;
 	};
 	std::vector<Added> _steps;
 };

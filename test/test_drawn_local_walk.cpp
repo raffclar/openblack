@@ -8,6 +8,7 @@
  *******************************************************************************/
 
 #include <array>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -199,4 +200,61 @@ TEST(DrawnLocalWalk, AThingThatStartsAWalkGoesToTheHeadOfTheTrackList)
 	// A thing that walks again after the end of its walk goes to the head
 	start(first);
 	EXPECT_EQ(TrackThings(registry), (std::vector {first, third, second}));
+}
+
+// The game draws the sorted pass from the largest key to the smallest. A step with the same key as steps in the pass
+// goes after them.
+TEST(DrawnLocalWalk, TheSortedPassStepsTheFarthestFirstAndEqualKeysInTheOrderAdded)
+{
+	std::vector<std::string> steps;
+	SortedPass pass;
+	const auto add = [&pass, &steps](float key, std::string name) {
+		pass.Add(key, [&steps, name = std::move(name)]() { steps.push_back(name); });
+	};
+	add(4.0f, "near vortex");
+	add(9.0f, "far scroll");
+	add(4.0f, "near scroll");
+	add(9.0f, "far vortex");
+	add(1.0f, "nearest");
+	EXPECT_FALSE(pass.Empty());
+
+	pass.Run();
+
+	const std::vector<std::string> expected {"far scroll", "far vortex", "near vortex", "near scroll", "nearest"};
+	EXPECT_EQ(steps, expected);
+	EXPECT_TRUE(pass.Empty());
+	// The pass is empty for the next frame
+	pass.Run();
+	EXPECT_EQ(steps.size(), expected.size());
+}
+
+// A compare with a key that is not a number fails. Thus such a step goes before the first step that it meets, and a
+// step added after it goes before it.
+TEST(DrawnLocalWalk, AKeyThatIsNotANumberGoesBeforeTheFirstStepThatItMeets)
+{
+	std::vector<std::string> steps;
+	SortedPass pass;
+	const auto add = [&pass, &steps](float key, std::string name) {
+		pass.Add(key, [&steps, name = std::move(name)]() { steps.push_back(name); });
+	};
+	add(4.0f, "near");
+	add(std::numeric_limits<float>::quiet_NaN(), "lost");
+	add(9.0f, "far");
+	add(1.0f, "nearest");
+
+	pass.Run();
+
+	const std::vector<std::string> expected {"far", "nearest", "lost", "near"};
+	EXPECT_EQ(steps, expected);
+}
+
+// The key adds the squares of x and y first, then the square of z, each sum in single precision
+TEST(DrawnLocalWalk, TheKeyOfTheSortedPassAddsTheSquaresInTheOrderOfTheGame)
+{
+	const glm::vec3 camera {0.0f, 0.0f, 0.0f};
+	// 1 + 2^-24 is lost in x + y, but kept in y + z: the order of the sums changes the key
+	const float small = 0x1.0p-12f;
+	EXPECT_EQ(SortKey({1.0f, small, small}, camera), 1.0f);
+	EXPECT_EQ(SortKey({small, small, 1.0f}, camera), 1.0f + 0x1.0p-23f);
+	EXPECT_EQ(SortKey({13.0f, 2.0f, 4.0f}, {10.0f, 0.0f, 0.0f}), 29.0f);
 }

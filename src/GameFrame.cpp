@@ -1164,6 +1164,9 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 			};
 			if (config.drawEntities)
 			{
+				// The draws that the game sorts by depth give their steps to this pass. It does them after the other draws of
+				// the frame.
+				ecs::local_draw_walk::SortedPass sortedPass;
 				// The villagers in view are posed for the camera the frame is drawn from
 				ShowInspectorCamera(true);
 				_entitiesReadyFor = Locator::camera::value().GetViewProjectionMatrix();
@@ -1244,8 +1247,16 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 					if (Locator::scriptHighlightSystem::has_value())
 					{
 						Locator::scriptHighlightSystem::value().AddDrawSteps(
-						    drawnWalk, std::chrono::duration<float, std::milli>(gameTime).count(),
+						    drawnWalk, sortedPass, std::chrono::duration<float, std::milli>(gameTime).count(),
 						    Locator::camera::value().GetOrigin(), clock.GetFrameRealTime(), landDrawn);
+					}
+					// The vortices show their effects over the land only while the list draws them. Their effects step in the
+					// sorted pass.
+					if (Locator::vortexSystem::has_value())
+					{
+						Locator::vortexSystem::value().AddDrawSteps(
+						    drawList, drawnWalk, sortedPass, Locator::camera::value().GetOrigin(), clock.GetFrameRealTime(),
+						    clock.GetFrameGameTime(), landDrawn);
 					}
 					{
 						auto vegetation = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
@@ -1253,12 +1264,6 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 						drawnWalk.Run(drawList.GetList(), ecs::local_draw_walk::TrackThings(registry),
 						              drawList.GetView().has_value(),
 						              [&registry, &drawList](entt::entity thing) { return drawList.Decides(registry, thing); });
-					}
-					// The effects of the vortices over the land show only while the list draws them
-					if (Locator::vortexSystem::has_value())
-					{
-						Locator::vortexSystem::value().UpdateDrawnFrame(drawList, clock.GetFrameRealTime(),
-						                                                clock.GetFrameGameTime(), landDrawn);
 					}
 					// The globes that the list draws run their glint on
 					if (Locator::miracleFxSystem::has_value())
@@ -1276,6 +1281,8 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				updateDrawnScenery();
 				// The static of each fizzing creature slides only when the frame draws its body on the screen
 				Locator::creatureFizzSystem::value().SlideDrawnStatic(frame_pace::Seconds(clock.GetFrameGameTime()));
+				// The pass that the game sorts by depth comes after the other draws: the farthest thing steps first
+				sortedPass.Run();
 				// The fast simulation mode makes every frame ready, also the ones it does not draw: the game's things go
 				// by what the frames make ready, so a frame left out would change the run
 				Locator::rendereringSystem::value().PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths,
