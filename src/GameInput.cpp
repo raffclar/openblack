@@ -32,6 +32,7 @@
 #include "CHLApi.h"
 #include "Camera/Camera.h"
 #include "Camera/DefaultWorldCameraModel.h"
+#include "Camera/DualCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Camera/WorldCamera.h"
 #include "Commands/PlayerCommands.h"
@@ -399,6 +400,11 @@ void Game::UpdateCameraKeys(std::chrono::microseconds deltaTime)
 	{
 		Locator::danceSystem::value().ProcessCameraKeys(hand::script_state::StateOf(grip) ==
 		                                                hand::script_state::State::GripLandscape);
+	}
+	// A grip of the land gives the player a world camera in place of a two-thing camera that no script holds
+	if (hand::script_state::StateOf(grip) == hand::script_state::State::GripLandscape)
+	{
+		dual_camera::GripLand(camera);
 	}
 }
 

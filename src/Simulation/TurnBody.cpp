@@ -26,6 +26,7 @@
 #include "3D/MapCoords.h"
 #include "CHLApi.h"
 #include "Camera/Camera.h"
+#include "Camera/DualCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Common/GameRandom.h"
 #include "ECS/GamePlayers.h"
@@ -1179,6 +1180,8 @@ void PlayTurnStep(game_turn::Step step, TurnViewInterface& view)
 		{
 			scriptCamera->LetGoOfGoneThings();
 		}
+		// A two-thing camera with no script camera under it does the same. With none left, the camera below continues.
+		dual_camera::LetGoOfGoneThings(Locator::camera::value());
 		// The camera of a dance that ended, or whose dance went, gives the camera back
 		if (Locator::danceSystem::has_value())
 		{

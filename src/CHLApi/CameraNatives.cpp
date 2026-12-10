@@ -51,6 +51,7 @@
 #include "CHLApi/NativeHelpers.h"
 #include "CHLApi/Natives.h"
 #include "Camera/Camera.h"
+#include "Camera/DualCameraModel.h"
 #include "Camera/ForcedTurnPoint.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Common/GUtilsAngle.h"
@@ -133,6 +134,15 @@ void CountCameraOrder()
 {
 	++Locator::entitiesRegistry::value().Context().scriptCameraOrders;
 }
+
+namespace
+{
+/// The height of the land, where the cameras of the scripts stay above it
+float GroundAt(float x, float z)
+{
+	return Locator::terrainSystem::value().GetHeightAt(glm::vec2(x, z));
+}
+} // namespace
 
 /// The script's camera, for a command that gives it an order
 ScriptCameraModel* OrderedScriptCamera()
@@ -550,10 +560,19 @@ void StartDualCamera() // 093 START_DUAL_CAMERA
 {
 	const auto things = PopDualThings();
 	auto* camera = OrderedScriptCamera();
-	if (things.has_value() && camera != nullptr)
+	if (!things.has_value())
 	{
-		// The camera keeps both things in view, from the side of the line between them, until the script lets it go
+		return;
+	}
+	// The camera keeps both things in view, from the side of the line between them, until the script lets it go
+	if (camera != nullptr)
+	{
 		camera->StartDualView(DualSubjectOf(things->first), DualSubjectOf(things->second));
+	}
+	// With no script camera, the two-thing camera takes the camera from the camera that is there
+	else
+	{
+		dual_camera::Start(Locator::camera::value(), DualSubjectOf(things->first), DualSubjectOf(things->second), GroundAt);
 	}
 }
 
@@ -561,9 +580,17 @@ void UpdateDualCamera() // 094 UPDATE_DUAL_CAMERA
 {
 	const auto things = PopDualThings();
 	auto* camera = OrderedScriptCamera();
-	if (things.has_value() && camera != nullptr)
+	if (!things.has_value())
+	{
+		return;
+	}
+	if (camera != nullptr)
 	{
 		camera->UpdateDualView(DualSubjectOf(things->first), DualSubjectOf(things->second));
+	}
+	else if (auto* dual = dual_camera::Get(Locator::camera::value()); dual != nullptr)
+	{
+		dual->UpdateDualView(DualSubjectOf(things->first), DualSubjectOf(things->second));
 	}
 }
 
@@ -574,6 +601,11 @@ void ReleaseDualCamera() // 095 RELEASE_DUAL_CAMERA
 	{
 		camera->ReleaseDualView();
 	}
+	// With no script camera, the camera that the two-thing camera took over from continues when the last one lets go
+	else
+	{
+		dual_camera::Release(Locator::camera::value());
+	}
 }
 
 void CreateDualCameraWithPoint() // 105 CREATE_DUAL_CAMERA_WITH_POINT
@@ -581,11 +613,16 @@ void CreateDualCameraWithPoint() // 105 CREATE_DUAL_CAMERA_WITH_POINT
 	const auto point = PopVec();
 	const auto thing = PopObject();
 	// The game does not check the thing. A camera on a thing that is not there lets go at the next turn.
+	// The camera keeps the thing and the point in view, from the side of the line between them, until the script lets it
+	// go
 	if (auto* camera = OrderedScriptCamera(); camera != nullptr)
 	{
-		// The camera keeps the thing and the point in view, from the side of the line between them, until the script lets
-		// it go
 		camera->StartDualViewWithPoint(DualSubjectOf(thing), point);
+	}
+	// With no script camera, the two-thing camera takes the camera from the camera that is there
+	else
+	{
+		dual_camera::StartWithPoint(Locator::camera::value(), DualSubjectOf(thing), point, GroundAt);
 	}
 }
 

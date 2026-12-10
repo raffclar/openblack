@@ -454,6 +454,30 @@ void testbed_scenarios::AddLandOneScriptStubScenarios(std::vector<Scenario>& all
 	                                      {.kind = Argument::Kind::Number, .number = 0.0f}}}},
 	});
 
+	// The two-thing camera also starts when no script holds the camera. It takes the camera from the world camera, and
+	// gives it back when the script lets it go.
+	all.push_back({
+	    .id = "script.camera_dual_no_control",
+	    .name = "The two-thing camera of a script with no script camera",
+	    .facet = Facet::Story,
+	    .description = "A villager stands with an oak 30 to the north. After one second, a script gives START_DUAL_CAMERA "
+	                   "the villager and the oak, with no START_CAMERA_CONTROL. After five more seconds, the script gives "
+	                   "RELEASE_DUAL_CAMERA.",
+	    .expected = "The camera glides in two seconds to the middle between the villager and the oak, and looks from the "
+	                "side of the line between them. The player cannot move it with the mouse. After the release, the world "
+	                "camera flies back to the view of the start.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 12.0f, -24.0f}, .look = {0.0f, 1.0f, 0.0f}},
+	    .objects = {{.type = VillagerInfo::CelticFarmerMale, .offset = {0.0f, 0.0f}},
+	                {.type = TreeInfo::Oak, .offset = {0.0f, 30.0f}}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 1.0f,
+	                  .script = "START_DUAL_CAMERA",
+	                  .scriptArguments = {{.kind = Argument::Kind::Object, .index = 0},
+	                                      {.kind = Argument::Kind::Object, .index = 1}}},
+	                 {.kind = Kind::CallNative, .delaySeconds = 5.0f, .script = "RELEASE_DUAL_CAMERA"}},
+	});
+
 	// The leans of the three dead trees of Land 1, in degrees about x and z, and one tree with a large lean
 	all.push_back({
 	    .id = "nature.dead_tree_lean",
