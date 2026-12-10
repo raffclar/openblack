@@ -2144,7 +2144,13 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		{
 			sd.objectLook = L3DMeshSubmitDesc::ObjectLook {.colour = glm::vec3(TempleLight::k_HandGrey), .alpha = 1.0f};
 		}
-		sd.landLightScale = meshId == ecs::components::Hand::k_MeshId ? 1.5f : 1.0f;
+		sd.landLightScale = meshId == ecs::components::Hand::k_MeshId ? model_light::k_HandLandLightScale : 1.0f;
+		// Outside the temple, the game finds the land's light of the hand once, at the place of the hand, not at each
+		// bone. The shade of each vertex stays its own.
+		if (meshId == ecs::components::Hand::k_MeshId && !templeHand && !instances.has_value() && count > 0)
+		{
+			sd.shadeAt = glm::vec4(glm::vec3(renderCtx.instanceUniforms.at(first).model[3]), model_light::k_LitAtPoint);
+		}
 		sd.snow = !inTemple && meshId != ecs::components::Hand::k_MeshId;
 		sd.snowByFace = placers.snowByFace;
 		// The villagers a script draws in high detail take no moving shadows, nor does the hand
