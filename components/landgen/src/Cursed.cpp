@@ -33,6 +33,24 @@ namespace
 constexpr float k_MetresPerCorner = 10.0f;
 constexpr float k_FullTurn = 6.28318531f;
 
+/// The values in order from the lowest
+[[nodiscard]] std::vector<float> SortedValues(std::span<const float> values)
+{
+	std::vector<float> sorted(values.begin(), values.end());
+	std::ranges::sort(sorted);
+	return sorted;
+}
+
+/// A percentile of values in order. It interpolates between the two nearest values. The values must not be empty.
+[[nodiscard]] float PercentileOf(std::span<const float> sorted, float part)
+{
+	const float rank = part * static_cast<float>(sorted.size() - 1);
+	const auto below = static_cast<size_t>(rank);
+	const auto above = std::min(below + 1, sorted.size() - 1);
+	const float step = rank - static_cast<float>(below);
+	return sorted[below] + ((sorted[above] - sorted[below]) * step);
+}
+
 /// A thing of a place of the story, at a distance in metres from the first puff of its stack
 struct StampRock
 {
@@ -518,17 +536,18 @@ bool cursed::HeightsFit(std::span<const float> heights, const Settings& settings
 	{
 		return false;
 	}
-	std::vector<float> sorted(heights.begin(), heights.end());
-	std::ranges::sort(sorted);
-	const auto percentile = [&sorted](float part) {
-		const float rank = part * static_cast<float>(sorted.size() - 1);
-		const auto below = static_cast<size_t>(rank);
-		const auto above = std::min(below + 1, sorted.size() - 1);
-		const float step = rank - static_cast<float>(below);
-		return sorted[below] + ((sorted[above] - sorted[below]) * step);
-	};
-	return settings.medianHeight.Contains(percentile(0.5f)) && settings.upperHeight.Contains(percentile(0.9f)) &&
-	       settings.topHeight.Contains(sorted.back());
+	const auto sorted = SortedValues(heights);
+	return settings.medianHeight.Contains(PercentileOf(sorted, 0.5f)) &&
+	       settings.upperHeight.Contains(PercentileOf(sorted, 0.9f)) && settings.topHeight.Contains(sorted.back());
+}
+
+bool cursed::SlopesFit(std::span<const float> slopes, const Settings& settings)
+{
+	if (slopes.empty())
+	{
+		return false;
+	}
+	return settings.upperSlope.Contains(PercentileOf(SortedValues(slopes), 0.9f));
 }
 
 uint32_t cursed::PatchCount(float unit, const Settings& settings)
@@ -631,7 +650,7 @@ Result cursed::Place(const features::Ground& ground, std::vector<Feature>& place
 		const auto craters = parts.NextBelow(k_MostCraters + 1);
 		const auto dead = k_FewestDead + parts.NextBelow(k_MostDead - k_FewestDead + 1);
 		// A place goes away, and the land gets its features back, if it has no room for a stack or for the fewest dead
-		// trees, or if its things are out of the height ranges of the story
+		// trees, or if its things are out of the height and slope ranges of the story
 		const auto kept = placed;
 		const auto mistCount = result.mists.size();
 		std::vector<Circle> circles;
@@ -642,10 +661,13 @@ Result cursed::Place(const features::Ground& ground, std::vector<Feature>& place
 				++patch.stacks;
 			}
 		}
-		// The heights of the things of the place that must stand in the height ranges of the story
+		// The heights and the slopes of the ground of the things of the place that must stand in the ranges of the story
 		std::vector<float> heights;
-		const auto addHeight = [&ground, &heights](float x, float z) {
-			heights.push_back(features::SpotAt(ground, x / k_MetresPerCorner, z / k_MetresPerCorner).height);
+		std::vector<float> slopes;
+		const auto addGround = [&ground, &heights, &slopes](float x, float z) {
+			const auto spot = features::SpotAt(ground, x / k_MetresPerCorner, z / k_MetresPerCorner);
+			heights.push_back(spot.height);
+			slopes.push_back(spot.slope);
 		};
 		std::optional<Circle> previous;
 		for (uint32_t k = 0; k < craters; ++k)
@@ -654,7 +676,7 @@ Result cursed::Place(const features::Ground& ground, std::vector<Feature>& place
 			{
 				++patch.craters;
 				previous = circles.back();
-				addHeight(placed.back().x, placed.back().z);
+				addGround(placed.back().x, placed.back().z);
 			}
 		}
 		const auto trees = PlaceDeadTrees(ground, bigForests, patch, dead, burntLeft, parts, circles, placed);
@@ -663,14 +685,15 @@ Result cursed::Place(const features::Ground& ground, std::vector<Feature>& place
 		{
 			if (tree.kind == Kind::Tree)
 			{
-				addHeight(tree.x, tree.z);
+				addGround(tree.x, tree.z);
 			}
 		}
 		for (const auto& mist : std::span(result.mists).subspan(mistCount))
 		{
-			addHeight(mist.x, mist.z);
+			addGround(mist.x, mist.z);
 		}
-		if (patch.stacks == 0 || trees.burnt + trees.lying < k_FewestDead || !HeightsFit(heights, settings))
+		if (patch.stacks == 0 || trees.burnt + trees.lying < k_FewestDead || !HeightsFit(heights, settings) ||
+		    !SlopesFit(slopes, settings))
 		{
 			placed = kept;
 			result.mists.resize(mistCount);
