@@ -1074,27 +1074,42 @@ void Effect::GiveShower(Atom& atom, entt::entity object)
 
 void Effect::ForEachDrawnShower(const std::function<void(ObjectShower&)>& visit)
 {
+	for (const auto& shower : DrawnShowers())
+	{
+		visit(*shower);
+	}
+}
+
+std::vector<std::shared_ptr<ObjectShower>> Effect::DrawnShowers() const
+{
+	std::vector<std::shared_ptr<ObjectShower>> showers;
 	if (_hidden || !_hadShower)
 	{
-		return;
+		return showers;
 	}
-	const auto walk = [&visit](const auto& self, Collection& collection) -> void {
-		for (const auto& atom : collection.atoms)
+	// The walk goes in the order of the draw: the newest atom of a collection first, then the collections under each
+	// atom in the same order
+	const auto walk = [&showers](const auto& self, const Collection& collection) -> void {
+		for (const auto& atom : std::ranges::reverse_view(collection.atoms))
 		{
 			if (atom->shower != nullptr && IsDrawn(*atom))
 			{
-				visit(*atom->shower);
+				showers.push_back(atom->shower);
 			}
-			for (const auto& sub : atom->subCollections)
+		}
+		for (const auto& atom : std::ranges::reverse_view(collection.atoms))
+		{
+			for (const auto& sub : std::ranges::reverse_view(atom->subCollections))
 			{
 				self(self, *sub);
 			}
 		}
 	};
-	for (const auto& root : _roots)
+	for (const auto& root : std::ranges::reverse_view(_roots))
 	{
 		walk(walk, *root);
 	}
+	return showers;
 }
 
 void Effect::AnimateMists(float t, std::chrono::milliseconds step, const std::function<bool(const DrawAtom&)>& drawn)

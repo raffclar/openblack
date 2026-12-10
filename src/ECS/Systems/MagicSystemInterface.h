@@ -122,6 +122,7 @@ struct HandCast;
 
 namespace openblack::ecs::local_draw_walk
 {
+class SortedPass;
 class Walk;
 } // namespace openblack::ecs::local_draw_walk
 
@@ -525,6 +526,17 @@ public:
 	virtual void ProcessTurn() = 0;
 	/// Once a frame: the held miracle follows the hand, the bubbles' seeds spin
 	virtual void Update(float seconds) = 0;
+	/// Once a frame, after the other draws of the land: the miracle in the hand moves on in the hand's draw. The game
+	/// sorts the hand's draw by depth, so the step goes to the sorted pass at the key of the hand's origin.
+	/// - The miracle moves on only when `handDrawn` is true: the frame draws the land and the hand shows its effects.
+	/// - It moves on by the game time since its last step in whole milliseconds, at least one, also while the game is
+	///   paused.
+	/// - It steps no more often than 60 times a second. A step that is due in a frame that does not draw the hand does not
+	///   occur, and its game time is lost.
+	virtual void AddHandEffectStep(local_draw_walk::SortedPass& /*sorted*/, glm::vec3 /*handOrigin*/, glm::vec3 /*camera*/,
+	                               bool /*handDrawn*/)
+	{
+	}
 	/// Once a frame, after the frame makes the land's draw list: adds the swirls to the walk of the frame. The swirls of
 	/// the dispensers that the frame draws show and move on, before the flames of the dispensers, and the other swirls do
 	/// not show. They step no more often than 60 times a second, by the game time since the last step.

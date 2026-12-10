@@ -1122,6 +1122,27 @@ TEST_F(ParticleEffectTest, AnObjectsHighlightAsksForSparksRisingFromIt)
 	EXPECT_TRUE(walk.atoms.empty());
 }
 
+// The showers come in the order of the draw: the newest atom of a collection first
+TEST_F(ParticleEffectTest, TheDrawnShowersComeInTheOrderOfTheDraw)
+{
+	auto effect = Make(Header() + Object("CreateRule_GameObjectRef", "Create0",
+	                                     "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR NULL_STRING\n"
+	                                     "PROPERTY Alpha INTEGER 100\nPROPERTY DoShower BOOL 1\n"));
+	static constexpr auto k_Older = static_cast<entt::entity>(5);
+	static constexpr auto k_Newer = static_cast<entt::entity>(6);
+	effect->AddTarget(k_Older);
+	effect->Step(k_Step);
+	effect->AddTarget(k_Newer);
+	effect->Step(k_Step);
+	effect->Step(k_Step);
+	std::vector<entt::entity> objects;
+	for (const auto& shower : effect->DrawnShowers())
+	{
+		objects.push_back(shower->object);
+	}
+	EXPECT_EQ(objects, (std::vector {k_Newer, k_Older}));
+}
+
 TEST_F(ParticleEffectTest, ASparkShowerRisesFromItsObjectAsStrongAsItsAtom)
 {
 	auto effect = Make(Header() + Object("CreateRule_GameObjectRef", "Create0",

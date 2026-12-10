@@ -1198,8 +1198,11 @@ public:
 	/// Everything drawn, t of the way from the last step to the current one, appended to the walk. A ribbon needs two
 	/// joints; its joints are drawn whatever their alpha.
 	void Walk(float t, DrawWalk& out) const;
-	/// Each shower of sparks of an atom that is drawn, for a frame's time to pass on it
+	/// Each shower of sparks of an atom that is drawn, for a frame's time to pass on it. The showers come in the order of
+	/// the draw (see Walk).
 	void ForEachDrawnShower(const std::function<void(ObjectShower&)>& visit);
+	/// The showers of sparks of the atoms that are drawn, in the order of the draw (see Walk)
+	[[nodiscard]] std::vector<std::shared_ptr<ObjectShower>> DrawnShowers() const;
 	/// Gives an atom a shower of sparks that rises from an object. Use this function for each new shower, because the
 	/// effect looks for showers only after it gave one.
 	void GiveShower(Atom& atom, entt::entity object);
