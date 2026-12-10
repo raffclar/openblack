@@ -169,7 +169,9 @@ vcpkg_download_distfile(
 #   the next frame call, and its destroys run after that call. The game uses it with the "maximum detail" option:
 #   one thread encodes a frame while the main thread prepares the next frame. A thread that does not call it does
 #   not change. A second new call, shareApiThread, lets the encode thread use the encoder of the main thread while
-#   the main thread does not draw, so that the encode makes no new encoders.
+#   the main thread does not draw, so that the encode makes no new encoders. A third new call, setBeforeFrame, gives
+#   a function that each frame call does first: the game waits there for the end of the encode. A frame call also
+#   ends the deferral of its thread.
 vcpkg_extract_source_archive(
   SOURCE_PATH
   ARCHIVE "${ARCHIVE_FILE}"

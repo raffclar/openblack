@@ -310,6 +310,8 @@ void LoadingScreenSystem::ReleaseScreen()
 void LoadingScreenSystem::PresentStartupFrame(const Draw& draw)
 {
 	auto& renderer = Locator::rendererInterface::value();
+	// The frame of an encode on the encode thread ends first, because the screen draws on the game's thread
+	renderer.FinishDrawBeside();
 	// The window may have been resized, maximised or restored since the last frame, whose events these screens take
 	_hooks.followWindowSize();
 	const auto resolution = static_cast<glm::u16vec2>(Locator::windowing::value().GetSize());
@@ -726,6 +728,8 @@ void LoadingScreenSystem::EndLoading()
 
 void LoadingScreenSystem::ShowSavingBox(const SavingBoxFrame& box)
 {
+	// The frame of an encode on the encode thread ends first, because the box draws on the game's thread
+	Locator::rendererInterface::value().FinishDrawBeside();
 	Locator::gameInterface::value().DrawSavingBox(static_cast<glm::u16vec2>(Locator::windowing::value().GetSize()), box.loading,
 	                                              box.darken);
 	// A picture asked for this frame shows the box, as the screen does

@@ -255,11 +255,6 @@ bool LandSystem::LoadMap(const std::filesystem::path& path, loading::LoadingCloc
 	{
 		return CallOnMainThread(MainThreadApi::Renderer, [this, &path, look, change] { return LoadMap(path, look, change); });
 	}
-	// An encode on the encode thread reads the land that goes, thus it ends first
-	if (Locator::graphicsDevice::has_value())
-	{
-		Locator::graphicsDevice::value().FinishWorkBeside();
-	}
 	auto& fileSystem = Locator::filesystem::value();
 	if (!fileSystem.Exists(path))
 	{
@@ -272,6 +267,11 @@ bool LandSystem::LoadMap(const std::filesystem::path& path, loading::LoadingCloc
 bool LandSystem::LoadMapBytes(const std::filesystem::path& path, std::span<const uint8_t> data,
                               loading::LoadingClock::Mode look, land_change::Kind change)
 {
+	// An encode on the encode thread reads the land that goes, thus its frame ends first
+	if (Locator::graphicsDevice::has_value())
+	{
+		Locator::graphicsDevice::value().FinishWorkBeside();
+	}
 	const InspectorLoading loading(path.filename().generic_string());
 	LoadTimer timer(fmt::format("land {}", path.stem().string()));
 	View().BeginLoadingScreen(look);

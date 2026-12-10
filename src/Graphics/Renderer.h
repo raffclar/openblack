@@ -987,6 +987,9 @@ private:
 	/// The thread that encodes the scene while the game's thread prepares the next frame (see DrawSceneBeside). The
 	/// renderer makes it the first time that it uses it.
 	std::unique_ptr<SideThread> _encodeThread;
+	/// Waits until the encode on the encode thread ends, with no other change. The frame call that follows gives the
+	/// resource commands of the game's thread to the frame again.
+	void JoinEncodeThread() noexcept;
 	/// The game's end of the frame of the encode (see DrawSceneBeside)
 	std::function<void()> _finishFrame;
 	/// An encode started on the encode thread, and the game's thread did not wait for its end

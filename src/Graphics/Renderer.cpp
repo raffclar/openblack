@@ -497,6 +497,9 @@ Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallb
     , _workers(MakeWorkerPool())
 {
 	_shaderManager->LoadShaders();
+	// A frame that ends while the encode thread encodes, such as a frame of a load, first waits for the end of that
+	// encode
+	bgfx::setBeforeFrame([](void* renderer) { static_cast<Renderer*>(renderer)->JoinEncodeThread(); }, this);
 	// The shaders read the land's extent with one value for all the draws of a frame
 	_islandExtentUniform = fromBgfx(bgfx::createUniform("u_islandExtent", bgfx::UniformFreq::Frame, bgfx::UniformType::Vec4));
 	// Each program's mesh uniforms are found now, so that the threads that encode draws only read them
@@ -536,9 +539,10 @@ Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallb
 
 Renderer::~Renderer() noexcept
 {
-	// An encode on the encode thread reads the renderer until it ends
-	// The game is gone, thus the frame of the encode does not go to the graphics
+	// An encode on the encode thread reads the renderer until it ends. The game is gone, thus the frame of the encode does
+	// not go to the graphics.
 	WaitForDrawBeside();
+	bgfx::setBeforeFrame(nullptr, nullptr);
 	_encodeThread.reset();
 	_offscreenShots.reset();
 	_screenGlow.reset();
@@ -1122,23 +1126,32 @@ void Renderer::DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void
 	bgfx::deferResourceCommands(true);
 }
 
+void Renderer::JoinEncodeThread() noexcept
+{
+	if (!std::exchange(_encodeRuns, false))
+	{
+		return;
+	}
+	try
+	{
+		_encodeThread->Wait();
+	}
+	catch (const std::exception& e)
+	{
+		SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "The encode of the scene beside the game's thread stopped: {}",
+		                       e.what());
+		std::abort();
+	}
+	// The next frame call gives the resource commands of the game's thread to the frame again
+	_drawsBeside = false;
+}
+
 void Renderer::WaitForDrawBeside() noexcept
 {
 	_finishFrame = nullptr;
-	if (std::exchange(_encodeRuns, false))
-	{
-		try
-		{
-			_encodeThread->Wait();
-		}
-		catch (const std::exception& e)
-		{
-			SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "The encode of the scene beside the game's thread stopped: {}",
-			                       e.what());
-			std::abort();
-		}
-	}
-	if (std::exchange(_drawsBeside, false))
+	const bool defers = _drawsBeside;
+	JoinEncodeThread();
+	if (defers)
 	{
 		bgfx::deferResourceCommands(false);
 	}
