@@ -201,6 +201,8 @@ struct DrawnFrame
 		/// How long the frame took on the game's clock, which stops while the game is paused, and on the real clock
 		std::chrono::milliseconds frameGameTime {0};
 		std::chrono::milliseconds frameRealTime {0};
+		/// The real time that the effects which step at most 60 times a second count (see TimeSystemInterface)
+		std::chrono::milliseconds framePaceTime {0};
 		/// How long the game ran
 		std::chrono::milliseconds elapsed {0};
 	};

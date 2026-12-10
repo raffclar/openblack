@@ -291,7 +291,7 @@ void Renderer::SetSeaUniforms(const ShaderProgram& waterShader, const Camera& ca
 			const auto& clock = _drawnFrame->clock;
 			if (!_warmingUp)
 			{
-				_seaRipple = sea_rows::AdvanceRipple(_seaRipple, clock.frameRealTime, clock.frameGameTime.count() != 0);
+				_seaRipple = sea_rows::AdvanceRipple(_seaRipple, clock.framePaceTime, clock.frameGameTime.count() != 0);
 			}
 			driftDraw = sea_rows::DriftDraw::Rows;
 			const auto rows = sea_rows::MakeRows(*range);

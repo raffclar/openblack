@@ -269,6 +269,7 @@ void FillDrawnFrame(graphics::DrawnFrame& frame, const EngineConfig& config, uin
 		frame.clock = {.turnFraction = clock.GetTurnFraction(),
 		               .frameGameTime = clock.GetFrameGameTime(),
 		               .frameRealTime = clock.GetFrameRealTime(),
+		               .framePaceTime = clock.GetFramePaceTime(),
 		               .elapsed = clock.GetElapsedTime()};
 	}
 	else
