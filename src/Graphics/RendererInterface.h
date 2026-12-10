@@ -362,10 +362,12 @@ public:
 	virtual void FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc) const noexcept = 0;
 	virtual void DrawScene(const DrawSceneDesc& drawDesc) const noexcept = 0;
 	/// Encodes the scene on the encode thread, and then does `after` on that thread. Meanwhile the game's thread prepares
-	/// the next frame. Until FinishDrawBeside, the game's thread must not encode draws, and its resource commands go into
-	/// the next frame. The drawn copy of the description must stay the same until then. A renderer with no encode thread
-	/// encodes the scene and does `after` at once.
-	virtual void DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after) noexcept
+	/// the next frame. Until the encode ends, the game's thread must not encode draws, and its resource commands go into
+	/// the next frame. The drawn copy of the description must stay the same until then. `finishFrame` ends the frame of
+	/// the encode: it calls WaitForDrawBeside, then Frame. A renderer with no encode thread encodes the scene and does
+	/// `after` at once.
+	virtual void DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after,
+	                             [[maybe_unused]] std::function<void()> finishFrame) noexcept
 	{
 		DrawScene(drawDesc);
 		if (after)
@@ -374,7 +376,11 @@ public:
 		}
 	}
 	/// Waits until the encode on the encode thread ends. The resource commands of the game's thread then go into the frame
-	/// again. Call it before Frame, and before a change of what the encode reads, such as the load of a land.
+	/// again. The game calls it in `finishFrame`, before Frame.
+	virtual void WaitForDrawBeside() noexcept {}
+	/// Ends the frame of an encode on the encode thread with its `finishFrame`, thus the frame goes to the graphics. Then
+	/// the resource commands of the game's thread go into the frame again in their order. Call it before a change of
+	/// what the encode reads, such as the load of a land.
 	virtual void FinishDrawBeside() noexcept {}
 	/// An encode on the encode thread started, and FinishDrawBeside did not end it
 	[[nodiscard]] virtual bool DrawsBeside() const noexcept { return false; }

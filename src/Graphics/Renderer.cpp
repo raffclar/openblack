@@ -537,7 +537,8 @@ Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallb
 Renderer::~Renderer() noexcept
 {
 	// An encode on the encode thread reads the renderer until it ends
-	FinishDrawBeside();
+	// The game is gone, thus the frame of the encode does not go to the graphics
+	WaitForDrawBeside();
 	_encodeThread.reset();
 	_offscreenShots.reset();
 	_screenGlow.reset();
@@ -1095,7 +1096,8 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 	}
 }
 
-void Renderer::DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after) noexcept
+void Renderer::DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after,
+                               std::function<void()> finishFrame) noexcept
 {
 	assert(!_drawsBeside);
 	if (!_encodeThread)
@@ -1104,6 +1106,7 @@ void Renderer::DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void
 	}
 	_encodeRuns = true;
 	_drawsBeside = true;
+	_finishFrame = std::move(finishFrame);
 	_encodeThread->Start([this, desc = drawDesc, after = std::move(after)] {
 		// The encode thread uses the encoder and the views of the game's thread, which encodes no draws meanwhile
 		bgfx::shareApiThread(true);
@@ -1121,29 +1124,35 @@ void Renderer::DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void
 
 void Renderer::WaitForDrawBeside() noexcept
 {
-	if (!std::exchange(_encodeRuns, false))
+	_finishFrame = nullptr;
+	if (std::exchange(_encodeRuns, false))
 	{
-		return;
+		try
+		{
+			_encodeThread->Wait();
+		}
+		catch (const std::exception& e)
+		{
+			SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "The encode of the scene beside the game's thread stopped: {}",
+			                       e.what());
+			std::abort();
+		}
 	}
-	try
+	if (std::exchange(_drawsBeside, false))
 	{
-		_encodeThread->Wait();
-	}
-	catch (const std::exception& e)
-	{
-		SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "The encode of the scene beside the game's thread stopped: {}",
-		                       e.what());
-		std::abort();
+		bgfx::deferResourceCommands(false);
 	}
 }
 
 void Renderer::FinishDrawBeside() noexcept
 {
-	WaitForDrawBeside();
-	if (std::exchange(_drawsBeside, false))
+	// The frame of the encode goes to the graphics at once. Thus the resource commands that the game's thread kept go
+	// first into the next frame, before the commands that follow.
+	if (auto finishFrame = std::exchange(_finishFrame, nullptr))
 	{
-		bgfx::deferResourceCommands(false);
+		finishFrame();
 	}
+	WaitForDrawBeside();
 }
 
 uint32_t Renderer::GetPipelinesMade() const noexcept

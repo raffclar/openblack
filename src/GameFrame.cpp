@@ -579,7 +579,7 @@ void Game::FinishFrameBeside()
 	const auto beside = *std::exchange(_frameLoop->frameBeside, std::nullopt);
 	auto& renderer = Locator::rendererInterface::value();
 	auto& profiler = Locator::profiler::value();
-	renderer.FinishDrawBeside();
+	renderer.WaitForDrawBeside();
 	// The scopes of the encode go into this frame's entry of the profiler
 	profiler.MergeThreads();
 	_frameLoop->besideDrawCounts = renderer.TakeDrawCounts();

@@ -158,7 +158,9 @@ public:
 	/// Makes the read-outs over the houses of a knocked town for the main view
 	void CollectKnockReadout(DrawnEffects& effects, const DrawSceneDesc& drawDesc) const;
 	void DrawScene(const DrawSceneDesc& drawDesc) const noexcept final;
-	void DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after) noexcept final;
+	void DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after,
+	                     std::function<void()> finishFrame) noexcept final;
+	void WaitForDrawBeside() noexcept final;
 	void FinishDrawBeside() noexcept final;
 	[[nodiscard]] bool DrawsBeside() const noexcept final { return _drawsBeside; }
 	void BakeLandShadows(bool drawVegetation) const noexcept final;
@@ -985,8 +987,8 @@ private:
 	/// The thread that encodes the scene while the game's thread prepares the next frame (see DrawSceneBeside). The
 	/// renderer makes it the first time that it uses it.
 	std::unique_ptr<SideThread> _encodeThread;
-	/// Waits until the encode on the encode thread ends
-	void WaitForDrawBeside() noexcept;
+	/// The game's end of the frame of the encode (see DrawSceneBeside)
+	std::function<void()> _finishFrame;
 	/// An encode started on the encode thread, and the game's thread did not wait for its end
 	bool _encodeRuns {false};
 	/// The game's thread keeps its resource commands for the next frame, until FinishDrawBeside

@@ -1479,12 +1479,15 @@ bool Game::RunFrame() noexcept
 				{
 					// The encode thread draws the scene, then the labels that the scene did not draw. The steps of the next
 					// frame start meanwhile.
-					Locator::rendererInterface::value().DrawSceneBeside(drawDesc, [] {
-						if (Locator::gameInterface::has_value())
-						{
-							Locator::gameInterface::value().SubmitWaitingWorldLabels();
-						}
-					});
+					Locator::rendererInterface::value().DrawSceneBeside(
+					    drawDesc,
+					    [] {
+						    if (Locator::gameInterface::has_value())
+						    {
+							    Locator::gameInterface::value().SubmitWaitingWorldLabels();
+						    }
+					    },
+					    [this] { FinishFrameBeside(); });
 					_frameLoop->frameBeside.emplace();
 				}
 				else
