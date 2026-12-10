@@ -63,9 +63,6 @@ constexpr uint32_t k_GlowAlpha = 100;
 constexpr std::string_view k_GlowTexture = "S_SpriteSheet3";
 constexpr std::string_view k_SymbolTexture = "PlayersSymbols";
 constexpr int k_GlowCellsPerRow = 8;
-/// A mist's animation counts so many a millisecond up to 900, then starts again
-constexpr float k_MistCountRate = 0.255f;
-constexpr int k_MistCountWrap = 900;
 /// A light map lies this far across the land from its atom
 constexpr glm::vec3 k_LightMapOffset {10.0f, 0.0f, 10.0f};
 constexpr float k_MillisecondsPerSecond = 1000.0f;
@@ -439,7 +436,6 @@ void AddAtom(Frame& frame, GroupBuilder& builder, const Effect::DrawAtom& atom, 
 		{
 			shape = matrix[1][1] / matrix[0][0];
 		}
-		const auto counted = static_cast<int>(atom.age * k_MillisecondsPerSecond * k_MistCountRate);
 		const auto alpha = static_cast<uint32_t>(std::clamp(atom.alpha, 0.0f, k_ByteMax));
 		frame.items.push_back(
 		    {.kind = ItemKind::Mist, .index = static_cast<uint32_t>(frame.mists.size()), .sortPoint = atom.position});
@@ -451,7 +447,7 @@ void AddAtom(Frame& frame, GroupBuilder& builder, const Effect::DrawAtom& atom, 
 		    .specularRgb = (static_cast<uint32_t>(atom.specular[0]) << 16u) | (static_cast<uint32_t>(atom.specular[1]) << 8u) |
 		                   atom.specular[2],
 		    .shape = shape,
-		    .counter = (static_cast<int>(atom.creatorValue.y) + counted) % k_MistCountWrap,
+		    .counter = static_cast<int>(atom.creatorValue.y),
 		});
 		// A mist with a light map stamps its first frame on the land under it, as strongly as it is opaque. A grey map
 		// is a shadow, as a storm's clouds cast.

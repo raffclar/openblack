@@ -256,6 +256,30 @@ void ParticleRuleSystem::ScrollChains(std::chrono::milliseconds frameRealTime, s
 	}
 }
 
+void ParticleRuleSystem::AnimateMists(const std::function<bool(const glm::vec3&, float)>& onScreen, float turnFraction,
+                                      std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
+                                      bool landDrawn, bool templeDrawn)
+{
+	const auto step = particles::drawn_steps::StepTime(_mistPace, frameRealTime, frameGameTime, landDrawn || templeDrawn);
+	if (!step.has_value() || *step <= std::chrono::milliseconds {0})
+	{
+		return;
+	}
+	for (auto& running : _effects)
+	{
+		// The frame draws the effects of the temple only in the temple, and the other effects only on the land
+		const bool frameDraws = running.inTemple ? templeDrawn : landDrawn;
+		if (!frameDraws || !running.shown)
+		{
+			continue;
+		}
+		const auto drawn = Drawn(running);
+		running.effect->AnimateMists(
+		    particles::drawn_steps::DrawFraction(running.atLastStep, turnFraction), *step,
+		    [&](const particles::Effect::DrawAtom& atom) { return onScreen(DrawnPosition(drawn, atom), atom.scale); });
+	}
+}
+
 void ParticleRuleSystem::StepShowers(float gameSeconds)
 {
 	constexpr float k_MillisecondsPerSecond = 1000.0f;

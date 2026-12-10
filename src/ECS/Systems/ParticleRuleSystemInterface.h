@@ -80,6 +80,18 @@ public:
 		particles::draw::DrawnBy drawnBy {};
 	};
 
+	/// Where the draw shows an atom of an effect: moved by the effect's draw offset, and with the live hand of this
+	/// computer's cast when the atom follows the hand
+	[[nodiscard]] static glm::vec3 DrawnPosition(const DrawnEffect& drawn, const particles::Effect::DrawAtom& atom)
+	{
+		auto position = atom.position + (drawn.drawOffset * atom.offsetWeight);
+		if (drawn.liveHand.has_value() && atom.handOffset.has_value())
+		{
+			position += particles::LiveHandShift(*atom.handOffset, *drawn.liveHand);
+		}
+		return position;
+	}
+
 	/// What the debug window shows of an effect
 	struct EffectInfo
 	{
@@ -250,6 +262,18 @@ public:
 	/// Once a frame, by the frame's real and game time: the textures of the ribbons that show slide along them. They step
 	/// no more often than 60 times a second, and each step takes all the game time since the last.
 	virtual void ScrollChains(std::chrono::milliseconds /*frameRealTime*/, std::chrono::milliseconds /*frameGameTime*/) {}
+	/// Once a frame, before the draw: each puff of mist that the frame draws moves on its animation, as the land's mists
+	/// do. The puffs step no more often than 60 times a second, and each step takes all the game time since the last.
+	/// - The frame draws the effects of the land only when it draws the land, and the effects of the temple only when it
+	///   draws the temple.
+	/// - The frame draws an effect only while it shows (DrawnEffect::shown).
+	/// - The frame draws a puff only when `onScreen(position, size)` is true for the sphere that the frame tests.
+	/// A step that is due in a frame that draws neither does not occur, and its game time is lost.
+	virtual void AnimateMists(const std::function<bool(const glm::vec3&, float)>& /*onScreen*/, float /*turnFraction*/,
+	                          std::chrono::milliseconds /*frameRealTime*/, std::chrono::milliseconds /*frameGameTime*/,
+	                          bool /*landDrawn*/, bool /*templeDrawn*/)
+	{
+	}
 	/// The effect stops making particles and fades out as its file has it, or goes at once
 	virtual void CloseDown(EffectId id) = 0;
 	/// Puts back the miracle behind an effect after a load, with no event to the miracle

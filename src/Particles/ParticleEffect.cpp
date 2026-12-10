@@ -24,6 +24,7 @@
 
 #include <glm/matrix.hpp>
 
+#include "3D/Mists.h"
 #include "Common/GameRandom.h"
 #include "GestureTrail.h"
 #include "LightSheet.h"
@@ -235,6 +236,9 @@ Effect::Effect(std::shared_ptr<const psys::ParticleFile> file, EffectServices se
 	// Only the creators of the file make ribbons
 	_hasChains = std::ranges::any_of(_creators | std::views::values, [](const std::unique_ptr<Creator>& creator) {
 		return creator != nullptr && creator->kind == Creator::Kind::Chain;
+	});
+	_hasMists = std::ranges::any_of(_creators | std::views::values, [](const std::unique_ptr<Creator>& creator) {
+		return creator != nullptr && creator->kind == Creator::Kind::Mist;
 	});
 
 	// The groups made at the start, at the origin
@@ -1080,6 +1084,42 @@ void Effect::ForEachDrawnShower(const std::function<void(ObjectShower&)>& visit)
 			if (atom->shower != nullptr && IsDrawn(*atom))
 			{
 				visit(*atom->shower);
+			}
+			for (const auto& sub : atom->subCollections)
+			{
+				self(self, *sub);
+			}
+		}
+	};
+	for (const auto& root : _roots)
+	{
+		walk(walk, *root);
+	}
+}
+
+void Effect::AnimateMists(float t, std::chrono::milliseconds step, const std::function<bool(const DrawAtom&)>& drawn)
+{
+	if (_hidden || !_hasMists)
+	{
+		return;
+	}
+	// The walk finds the puffs that Walk draws. Only the draw of a puff moves on its animation, and only when the frame
+	// draws the puff.
+	const auto walk = [&](const auto& self, Collection& collection) -> void {
+		const float fraction = collection.interpolated ? std::clamp(t, 0.0f, 1.0f) : 1.0f;
+		for (const auto& atom : collection.atoms)
+		{
+			const bool mist = IsDrawn(*atom) && !atom->objectGlow.has_value() && atom->shower == nullptr &&
+			                  atom->creator->kind == Creator::Kind::Mist && DrawnAlpha(*atom, fraction) >= k_MinimumDrawnAlpha;
+			if (mist)
+			{
+				if (const auto puff = Interpolate(*atom, t, collection.interpolated); puff.has_value() && drawn(*puff))
+				{
+					// The counter of the animation is a whole number, kept in the creator's second value
+					auto counter = static_cast<int>(atom->creatorValue.y);
+					mists::Advance(counter, step);
+					atom->creatorValue.y = static_cast<float>(counter);
+				}
 			}
 			for (const auto& sub : atom->subCollections)
 			{

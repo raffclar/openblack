@@ -27,6 +27,7 @@
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/WalkPath.h"
+#include "ECS/DrawnOnScreen.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/LandDetailSystemInterface.h"
@@ -167,12 +168,7 @@ void ObjectDrawListSystem::Update(uint32_t turn, bool landDrawn)
 	}
 	LoadBlocks();
 	const auto& camera = Locator::camera::value();
-	const auto& projection = camera.GetProjectionMatrix();
-	_view = object_draw_list::View {.viewProjection = camera.GetViewProjectionMatrix(),
-	                                .nearPlane = camera.GetNearClip(),
-	                                .focalHeight = projection[1][1],
-	                                .aspect = projection[0][0] != 0.0f ? projection[1][1] / projection[0][0] : 1.0f,
-	                                .eye = camera.GetOrigin()};
+	_view = openblack::ecs::CameraView();
 	// A block in view that starts or stops to show triangles makes the list again. With the land mirrored in the sea,
 	// a block's box reaches as far under the water as it stands over it.
 	const bool reflected = !Locator::config::has_value() || Locator::config::value().detail.landReflection;
