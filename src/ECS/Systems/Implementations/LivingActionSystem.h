@@ -124,6 +124,8 @@ private:
 		components::VillagerPose* pose {nullptr};
 		/// The clip, found by the main thread. The villager plays no clip when it is null.
 		const L3DAnim* clip {nullptr};
+		/// False for a villager that is not drawn: the frame keeps its clip, heading and place as they are
+		bool posed {true};
 		/// The clip and its place before the frame, and how far the frame played it on
 		AnimId clipId {AnimId::Invalid};
 		uint32_t soundPlace {0};

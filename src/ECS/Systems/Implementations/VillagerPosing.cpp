@@ -25,6 +25,7 @@
 #include "Animals/AnimalAnimation.h"
 #include "Animals/AnimalRules.h"
 #include "ECS/ClipSoundPlayer.h"
+#include "ECS/Components/AtHome.h"
 #include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/HighDetail.h"
@@ -40,6 +41,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/VillagerAfterDeath.h"
+#include "ECS/VillagerAnimation.h"
 #include "ECS/VillagerDrawRules.h"
 #include "Graphics/MeshDetail.h"
 #include "Graphics/ViewFrustum.h"
@@ -64,7 +66,7 @@ constexpr float k_ViewMargin = 2.0f;
 
 /// The stores of the components that the posing walks read. The walks make no component, so the stores stay the same for
 /// all of a walk.
-using PoseStores = ecs::ComponentLookups<InPhysics, InHand, HeldByCreature, HighDetail, WallHug>;
+using PoseStores = ecs::ComponentLookups<InPhysics, InHand, HeldByCreature, HighDetail, WallHug, AtHome>;
 
 /// How far the ends of a villager's x and z axes lift to lean its model to the slope of the land, as the axes of an
 /// animal do. Only a villager at most 0.2 above the land leans. Each axis points along the eased heading and is as long
@@ -209,6 +211,9 @@ void LivingActionSystem::UpdatePoses(std::chrono::milliseconds frameGameTime, fl
 	    [&](entt::entity entity, const Villager& /*unused*/, const LivingAction& action, const Mesh& mesh,
 	        const Transform& transform, VillagerPose& pose) {
 		    ClipJob job {.entity = entity, .action = &action, .transform = &transform, .pose = &pose};
+		    const auto top = action.states.at(static_cast<size_t>(LivingAction::Index::Top));
+		    job.posed = ecs::villager_draw::Posed(stores.AllOf<AtHome>(entity), states.at(top).animation,
+		                                          ecs::villager_animation::k_HiddenClip);
 		    const auto clipId = resources::HashIdentifier(static_cast<uint32_t>(pose.clip));
 		    if (static_cast<int>(pose.clip) >= 0 && _keptClips.Contains(animations, clipId) &&
 		        _keptModels.Contains(meshes, mesh.id))
@@ -221,6 +226,11 @@ void LivingActionSystem::UpdatePoses(std::chrono::milliseconds frameGameTime, fl
 	// Then the threads play the clips on. Each job writes only the pose of its own villager.
 	const auto playOne = [&](size_t index, size_t /*lane*/) {
 		auto& job = _clipJobs[index];
+		// A villager that is not drawn keeps all of its pose
+		if (!job.posed)
+		{
+			return;
+		}
 		auto& pose = *job.pose;
 		const auto& transform = *job.transform;
 		if (job.clip == nullptr)
@@ -273,7 +283,7 @@ void LivingActionSystem::UpdatePoses(std::chrono::milliseconds frameGameTime, fl
 		const auto clipSounds = ecs::clip_sound_player::MakeGameWorld();
 		for (const auto& job : _clipJobs)
 		{
-			if (job.clip != nullptr)
+			if (job.posed && job.clip != nullptr)
 			{
 				ecs::clip_sound_player::Play(*clipSounds, job.entity, job.clipId, *job.clip, job.soundPlace, job.soundPlayed,
 				                             job.transform->position, refresh);
