@@ -78,6 +78,18 @@ TEST(LandScriptRead, StopsAtALineThatItCannotReadAndKeepsTheCommandsBefore)
 	EXPECT_EQ(read.commands[0].name, "SET_LAND_NUMBER");
 }
 
+TEST(LandScriptRead, ACommandNameInSmallLettersFindsItsCommand)
+{
+	const auto read = lhscriptx::Script::Read("set_land_number(1)\nVersion(2.3)\nnot_a_command(1)\n");
+
+	ASSERT_FALSE(read.error.has_value());
+	ASSERT_EQ(read.commands.size(), 2u);
+	EXPECT_EQ(read.commands[0].name, "SET_LAND_NUMBER");
+	EXPECT_EQ(read.commands[0].line, 1);
+	EXPECT_EQ(read.commands[1].name, "VERSION");
+	EXPECT_EQ(read.commands[1].line, 2);
+}
+
 TEST(LandScriptRead, ACommandWithTheWrongArgumentsDoesNotRun)
 {
 	lhscriptx::Script script;
