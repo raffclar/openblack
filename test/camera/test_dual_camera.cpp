@@ -19,8 +19,11 @@
 #include <Camera/DefaultWorldCameraModel.h>
 #include <Camera/DualCameraModel.h>
 #include <Camera/ScriptCameraModel.h>
+#include <Locator.h>
 #include <glm/vec3.hpp>
 #include <gtest/gtest.h>
+
+#include "scenarios/Mock.h"
 
 using namespace openblack;
 
@@ -125,6 +128,9 @@ TEST(DualCamera, WithNoScriptCameraAGoneThingGivesTheCameraBackAtTheTurnsCheck)
 
 TEST(DualCamera, TheWorldCameraGivenBackFliesBackToWhereItWasGoing)
 {
+	// The world camera reads the land and the window
+	Locator::terrainSystem::emplace<MockTerrain>();
+	Locator::windowing::emplace<MockWindowingSystem>();
 	Camera camera;
 	auto world = std::make_unique<DefaultWorldCameraModel>(k_Origin, k_Focus);
 	const auto* player = world.get();
@@ -142,6 +148,8 @@ TEST(DualCamera, TheWorldCameraGivenBackFliesBackToWhereItWasGoing)
 	ASSERT_EQ(&camera.GetModel(), player);
 	// The world camera starts again from where the camera is, and then flies back to where it was going
 	EXPECT_EQ(camera.GetModel().GetTargetOrigin(), k_Moved);
+	Locator::windowing::reset();
+	Locator::terrainSystem::reset();
 }
 
 TEST(DualCamera, TheArrowKeysMoveItByWholeStepsOfTheFrame)
