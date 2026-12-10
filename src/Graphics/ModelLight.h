@@ -58,6 +58,7 @@ constexpr float k_Ambient = 90.0f;
 constexpr float k_HandLandLightScale = 1.5f;
 /// The w of the point that shades a mesh, for a mesh that takes the land's light at that point but keeps the shade of
 /// each vertex. The hand uses it, because the game finds the light of the hand at one point: the place of the hand.
+/// A mesh with this w takes no distance haze, and the land's colour at that point is its added colour.
 constexpr float k_LitAtPoint = -1.0f;
 /// The colour of the hand outside the temple, of 255, from the land's light at its place. Each channel is half as
 /// bright again, with the fraction dropped, and not more than 255. As vs_object.sc finds it.

@@ -226,7 +226,7 @@ void main()
 	// The object takes the colour of the land's light where it stands, then the light shades it
 	vec3 colour = vec3_splat(255.0f);
 	bool shadedElsewhere = u_shadeAt.w > 0.0f;
-	// A w below 0 gives only the point of the land's light. The hand uses it, and the haze and the shade stay its own.
+	// A w below 0 gives only the point of the land's light. The hand uses it, and the shade stays its own.
 	bool litElsewhere = u_shadeAt.w < 0.0f;
 	vec3 lightOrigin = shadedElsewhere ? u_shadeAt.xyz : origin;
 	// The haze is at the object, or at the point that shades it
@@ -298,8 +298,9 @@ void main()
 		hazeT = 0.0f;
 	}
 #endif // USE_INSTANCING
-	// A model lit at its place on the map takes no distance haze
-	if (atMapPlace && !InTempleFog())
+	// A model lit at its place on the map takes no distance haze. The hand outside the temple, lit at one point, also
+	// takes no distance haze: it keeps only the land's colour of its place as the added colour.
+	if ((atMapPlace || litElsewhere) && !InTempleFog())
 	{
 		hazeT = 0.0f;
 	}
