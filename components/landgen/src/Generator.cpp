@@ -46,6 +46,9 @@ constexpr float k_LandFrom = 1.5f;
 /// The most times that the road beds are made again to open the basins that they close. The generated lands of the
 /// eight test seeds need five or fewer.
 constexpr int k_DamPasses = 16;
+/// The most times that the generator makes the lakes, the dry pits or the road beds again to keep the walk rule of the
+/// ramps. The road beds get these passes after their passes for the basins.
+constexpr int k_JoinPasses = 16;
 /// The distance along each axis in metres from the middle of a fish farm to a tree or a rock that the fish farm removes
 constexpr float k_FarmClearance = 7.5f;
 /// How far the noise that bends the rivers moves the land for the water, up or down, in altitude units
@@ -163,6 +166,31 @@ Grid<uint8_t> CircleMask(int side, std::span<const lakes::Keep> circles)
 	return mask;
 }
 
+/// The whole height units of a height, as the game draws them: below the knee of the curve, the altitude rounded
+[[nodiscard]] uint16_t WholeUnitsOfHeight(float height, const HeightCurve& curve)
+{
+	const float clamped = std::clamp(height, 0.0f, terrain::k_HighestAltitude);
+	const auto altitude = static_cast<uint16_t>(std::floor(clamped + 0.5f));
+	return clamped <= curve.knee ? altitude : curve.WholeUnitsOf(clamped);
+}
+
+/// The water as the measure of the lands of the story counts it: each corner at altitude 1 or lower. The shore steps
+/// down from the sea level to this water.
+Grid<uint8_t> MeasuredSea(const Grid<float>& heights, const HeightCurve& curve)
+{
+	return Mask(heights.side, [&](size_t i) {
+		return WholeUnitsOfHeight(heights.values[i], curve) <= static_cast<uint16_t>(k_WaterAltitude);
+	});
+}
+
+/// The water that divides the walk parts of the land for the ramps (see JoinWalkParts) and for the stages that keep the
+/// walk joins after the ramps. It is the water of the measure of the story lands (see MeasuredSea). The walk shares of
+/// the story come from this water, thus the dry beach above it does not divide the coast.
+Grid<uint8_t> WalkSea(const Grid<float>& heights, const HeightCurve& curve)
+{
+	return MeasuredSea(heights, curve);
+}
+
 /// The ramps of one call of JoinWalkParts: the heights and the fixed corners before the ramps, the places in the order
 /// of their position, and the heights after the ramps
 struct JoinedGround
@@ -177,10 +205,10 @@ struct JoinedGround
 /// order of the players usually give the same ground to the ramps.
 constexpr size_t k_MostJoinedGrounds = 4;
 
-/// Joins the walk parts of the land with ramps (see paths::JoinWalkParts). The sea divides the land. The ground in the
-/// kept circles, the streams and their banks do not change. The part of each place joins whatever its size. When
-/// `memo` holds a call with the same heights, fixed corners and places, the heights after the ramps come from it.
-/// The ramps use the places only as a set, so their order does not change the result.
+/// Joins the walk parts of the land with ramps (see paths::JoinWalkParts). The water of WalkSea divides the land. The
+/// ground in the kept circles, the streams and their banks do not change. The part of each place joins whatever its
+/// size. When `memo` holds a call with the same heights, fixed corners and places, the heights after the ramps come from
+/// it. The ramps use the places only as a set, so their order does not change the result.
 void JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, std::span<const lakes::Keep> kept,
                    const Grid<uint8_t>& riverCorners, const Grid<uint8_t>& streamBanks, std::span<const lakes::Keep> places,
                    const paths::Settings& settings, std::vector<JoinedGround>* memo = nullptr)
@@ -189,7 +217,7 @@ void JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, std::span<con
 	const auto keptGround = CircleMask(side, kept);
 	const auto fixed = Mask(
 	    side, [&](size_t i) { return keptGround.values[i] != 0 || riverCorners.values[i] != 0 || streamBanks.values[i] != 0; });
-	const auto sea = Mask(side, [&heights](size_t i) { return heights.values[i] <= terrain::k_SeaLevel; });
+	const auto sea = WalkSea(heights, curve);
 	std::vector<paths::Place> joined;
 	joined.reserve(places.size());
 	for (const auto& place : places)
@@ -639,23 +667,6 @@ Grid<float> MakeDrawnUnits(const Grid<float>& heights, const HeightCurve& curve)
 		units.values[i] = curve.UnitsOf(std::clamp(heights.values[i], 0.0f, terrain::k_HighestAltitude));
 	}
 	return units;
-}
-
-/// The whole height units of a height, as the game draws them: below the knee of the curve, the altitude rounded
-[[nodiscard]] uint16_t WholeUnitsOfHeight(float height, const HeightCurve& curve)
-{
-	const float clamped = std::clamp(height, 0.0f, terrain::k_HighestAltitude);
-	const auto altitude = static_cast<uint16_t>(std::floor(clamped + 0.5f));
-	return clamped <= curve.knee ? altitude : curve.WholeUnitsOf(clamped);
-}
-
-/// The water as the measure of the lands of the story counts it: each corner at altitude 1 or lower. The shore steps
-/// down from the sea level to this water.
-Grid<uint8_t> MeasuredSea(const Grid<float>& heights, const HeightCurve& curve)
-{
-	return Mask(heights.side, [&](size_t i) {
-		return WholeUnitsOfHeight(heights.values[i], curve) <= static_cast<uint16_t>(k_WaterAltitude);
-	});
 }
 
 /// The lakes above the sea and the corners that they change
@@ -1924,8 +1935,9 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 			}
 			const auto townKept = townFixed(townCircles);
 			const auto rampFixed = Mask(side, [&](size_t i) { return townKept.values[i] != 0 || streamBanks.values[i] != 0; });
-			const auto rampWater =
-			    Mask(side, [&](size_t i) { return walkWater.values[i] != 0 || flatView.values[i] <= terrain::k_SeaLevel; });
+			// The ramps see the water as the ramps of the land do (see WalkSea)
+			const auto flatSea = WalkSea(flatView, land.heightCurve);
+			const auto rampWater = Mask(side, [&](size_t i) { return walkWater.values[i] != 0 || flatSea.values[i] != 0; });
 			paths::JoinWalkParts(flatView, land.heightCurve, rampWater, rampFixed.values, townPlaces, settings.paths);
 		}
 		const auto walkParts = paths::WalkParts(
@@ -2144,16 +2156,71 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	{
 		lakeDry.push_back({.x = town.x, .z = town.z, .radius = townDryRadius});
 	}
-	const auto lakeGround = FormHighLakes(drawn, settings, lakeDry, flatGround, behindSeaCliffs, keptGround);
-	land.highLakes = lakeGround.lakes;
-	for (const auto corner : lakeGround.beds)
-	{
-		setUnits(corner, drawn.values[corner]);
-	}
-	for (const auto corner : lakeGround.steps)
-	{
-		setUnits(corner, drawn.values[corner]);
-	}
+	// The water that divides the walk parts: the water of the ramps and the high lakes
+	const auto walkSeaAndLakes = [&]() {
+		auto water = WalkSea(heights, land.heightCurve);
+		for (const auto& lake : land.highLakes)
+		{
+			for (const auto corner : lake.corners)
+			{
+				water.values[corner] = 1;
+			}
+		}
+		return water;
+	};
+	// The lakes and the dry pits keep the walk rule of the ramps (see paths::WalkRuleCorners). When the ground of the stage
+	// breaks the rule, the stage keeps the corners of the closed cells and makes its ground again. `form` makes the ground,
+	// and `keep` keeps one corner in the next pass.
+	const auto keepWalkRule = [&](const auto& form, const auto& keep) {
+		const auto heightsBefore = heights;
+		const auto altitudesBefore = altitudes;
+		const auto unitsBefore = land.heightUnits;
+		const auto drawnBefore = drawn;
+		const auto waterBefore = walkSeaAndLakes();
+		for (int pass = 0;; ++pass)
+		{
+			form();
+			if (pass == k_JoinPasses)
+			{
+				break;
+			}
+			const auto corners = paths::WalkRuleCorners(heightsBefore, waterBefore, heights, walkSeaAndLakes(),
+			                                            land.heightCurve, settings.paths);
+			if (corners.empty())
+			{
+				break;
+			}
+			heights = heightsBefore;
+			altitudes = altitudesBefore;
+			land.heightUnits = unitsBefore;
+			drawn = drawnBefore;
+			for (const auto corner : corners)
+			{
+				keep(corner);
+			}
+		}
+	};
+	// A lake does not cover a kept corner, and its shore steps do not change it
+	std::vector<uint8_t> lakeDryGround(behindSeaCliffs.begin(), behindSeaCliffs.end());
+	auto lakeFlat = flatGround;
+	keepWalkRule(
+	    [&]() {
+		    const auto lakeGround = FormHighLakes(drawn, settings, lakeDry, lakeFlat, lakeDryGround, keptGround);
+		    land.highLakes = lakeGround.lakes;
+		    for (const auto corner : lakeGround.beds)
+		    {
+			    setUnits(corner, drawn.values[corner]);
+		    }
+		    for (const auto corner : lakeGround.steps)
+		    {
+			    setUnits(corner, drawn.values[corner]);
+		    }
+	    },
+	    [&](uint32_t corner) {
+		    lakeDryGround[corner] = 1;
+		    lakeFlat.push_back(
+		        {.x = static_cast<float>(heights.XOf(corner)), .z = static_cast<float>(heights.ZOf(corner)), .radius = 0.0f});
+	    });
 	// A basin whose rim is a wall holds no lake. A dry basin on the hills is not deeper than the deepest vanilla basin of
 	// its size, so the floor of a deeper basin goes up.
 	Grid<uint8_t> lakeCorners(side, 0);
@@ -2164,13 +2231,17 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 			lakeCorners.values[corner] = 1;
 		}
 	}
-	const auto raisedPits =
-	    lakes::RaiseDeepPits(drawn, static_cast<float>(k_SeaLevelAltitude), land.heightCurve.UnitsOf(settings.dryPits.lowest),
-	                         lakeCorners.values, pitKeep.values, settings.dryPits);
-	for (const auto corner : raisedPits)
-	{
-		setUnits(corner, drawn.values[corner]);
-	}
+	keepWalkRule(
+	    [&]() {
+		    const auto raisedPits = lakes::RaiseDeepPits(drawn, static_cast<float>(k_SeaLevelAltitude),
+		                                                 land.heightCurve.UnitsOf(settings.dryPits.lowest), lakeCorners.values,
+		                                                 pitKeep.values, settings.dryPits);
+		    for (const auto corner : raisedPits)
+		    {
+			    setUnits(corner, drawn.values[corner]);
+		    }
+	    },
+	    [&](uint32_t corner) { pitKeep.values[corner] = 1; });
 	Grid<float> lakeLevels(side, -1.0f);
 	for (const auto& lake : land.highLakes)
 	{
@@ -2456,21 +2527,46 @@ std::optional<GeneratedLand> FinishLand(const Shaped& shaped, GeneratedLand land
 	// the land at the corners that close it, and the bed is made again. Each pass compares the bed with the same land.
 	// After the last pass, the corners that still close a basin get the height of the land, so that no bed leaves a pit.
 	// Each pass finds the water levels of the graded land again only from the corners that the pass changed.
+	// The bed also keeps the walk rule of the ramps (see paths::WalkRuleCorners). Where the bed breaks the rule, the bed
+	// keeps the land at the corners of the cells that it closed, as at a basin.
+	const auto roadSea = walkSeaAndLakes();
+	const auto bedRuleCorners = [&]() {
+		auto bedHeights = heights;
+		for (size_t i = 0; i < graded.values.size(); ++i)
+		{
+			if (graded.values[i] != roadMetres.values[i])
+			{
+				bedHeights.values[i] = std::clamp(land.heightCurve.AltitudeOf(graded.values[i] / k_MetresPerUnit), 0.0f,
+				                                  terrain::k_HighestAltitude);
+			}
+		}
+		auto bedSea = WalkSea(bedHeights, land.heightCurve);
+		for (size_t i = 0; i < bedSea.values.size(); ++i)
+		{
+			bedSea.values[i] = static_cast<uint8_t>(bedSea.values[i] | roadSea.values[i]);
+		}
+		return paths::WalkRuleCorners(heights, roadSea, bedHeights, bedSea, land.heightCurve, settings.paths);
+	};
 	std::optional<roads::Spill> landSpill;
 	std::optional<roads::SpillLevels> gradedLevels;
-	for (int pass = 0; settings.roads.grade && pass <= k_DamPasses; ++pass)
+	for (int pass = 0; settings.roads.grade && pass <= k_DamPasses + k_JoinPasses; ++pass)
 	{
 		if (!landSpill.has_value())
 		{
 			landSpill = roads::SpillOf(roadMetres);
 			gradedLevels.emplace(roadMetres, *landSpill);
 		}
-		const auto dams = roads::Dams(roadMetres, *landSpill, graded, gradedLevels->Of(graded));
+		auto dams = roads::Dams(roadMetres, *landSpill, graded, gradedLevels->Of(graded));
+		if (dams.empty())
+		{
+			const auto parted = bedRuleCorners();
+			dams.assign(parted.begin(), parted.end());
+		}
 		if (dams.empty())
 		{
 			break;
 		}
-		if (pass == k_DamPasses)
+		if (pass == k_DamPasses + k_JoinPasses)
 		{
 			for (const auto corner : dams)
 			{

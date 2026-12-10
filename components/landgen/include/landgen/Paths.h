@@ -187,6 +187,19 @@ enum class WalkCell : uint8_t
 void JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const Grid<uint8_t>& water, std::span<const uint8_t> fixed,
                    std::span<const Place> places, const Settings& settings);
 
+/// The corners that a later stage keeps, so that the land keeps the walk rule of the ramps (see JoinWalkParts). The stage
+/// goes from the heights and the water `before` to the heights and the water `after`. The cells are open as
+/// JoinWalkParts finds them. The stage breaks the walk rule when one of these conditions is true after the stage:
+/// - The largest walk part holds less than `leastLargestShare` of the open cells, and a smaller share than before.
+/// - More walk parts apart from the largest part have more than `largestApartPart` cells than before.
+/// When the stage breaks the walk rule, the result holds the four corners of each cell with one of these conditions:
+/// - The cell was open on the largest part before the stage, and the stage closed it.
+/// - The cell was not open before the stage, and the stage opened it apart from the largest part.
+/// Otherwise, the result is empty.
+[[nodiscard]] std::vector<uint32_t> WalkRuleCorners(const Grid<float>& before, const Grid<uint8_t>& waterBefore,
+                                                    const Grid<float>& after, const Grid<uint8_t>& waterAfter,
+                                                    const HeightCurve& curve, const Settings& settings);
+
 /// The links that join each place after the first to the nearest place before it. The places of the towns of a land
 /// make a chain from the first town, so these links join all the towns.
 [[nodiscard]] std::vector<Link> ChainLinks(std::span<const Place> places);
