@@ -265,9 +265,10 @@ WeatherSystem::WeatherSystem()
 
 void WeatherSystem::SaveState(reflection::BinaryWriter& out) const
 {
-	// The grid of the atmosphere is worked out again from the storms and the climates when it is next needed
-	reflection::Save(out, _climateSystemEnabled);
-	reflection::Save(out, _stormCreationEnabled);
+	// The grid of the atmosphere is worked out again from the storms and the climates when it is next needed. A saved game
+	// keeps the two switches of the scripts on, because its load sets them on.
+	reflection::Save(out, _savedGameForm || _climateSystemEnabled);
+	reflection::Save(out, _savedGameForm || _stormCreationEnabled);
 	reflection::Save(out, _turn);
 	reflection::Save(out, _day);
 	reflection::Save(out, _season);
@@ -294,6 +295,13 @@ bool WeatherSystem::LoadState(reflection::BinaryReader& in)
 	reflection::Load(in, _activeStorms);
 	reflection::Load(in, _nextStormSerial);
 	reflection::Load(in, _forcedStorm);
+	// The load of a saved game sets the two switches of the scripts on, because the game clears the land before it loads.
+	// Thus a load stops a pause of the climate that a script started.
+	if (_savedGameForm)
+	{
+		_climateSystemEnabled = true;
+		_stormCreationEnabled = true;
+	}
 	// A game that the player loads starts with calm background weather. The original game also writes the background weather in
 	// its save, but sets it to calm again after the load reads it.
 	_background = {};

@@ -289,6 +289,48 @@ TEST(SavedSystemState, TheSnowAndTheRingsOnTheWaterComeBack)
 	EXPECT_EQ(loadedRings.GetRings().front().age, rings.GetRings().front().age);
 }
 
+// The game keeps the snow, the change of the snow under each block and the melt in a saved game. Its load empties the list
+// of the blocks to paint again.
+TEST(SavedSystemState, ASavedGameKeepsTheSnowButNotTheListOfBlocksToPaint)
+{
+	SnowSystem snow;
+	snow.Cover(40.0f);
+	// The melt lists blocks to paint again after a while
+	std::vector<uint8_t> world;
+	std::vector<uint8_t> savedGame;
+	for (int turn = 0; turn < 200 && world == savedGame; ++turn)
+	{
+		snow.ProcessTurn({});
+		world = StateOf(snow);
+		snow.SetSavedGameForm(true);
+		savedGame = StateOf(snow);
+		snow.SetSavedGameForm(false);
+	}
+	ASSERT_NE(world, savedGame);
+	// The form of the save changes nothing in the world that saves
+	EXPECT_EQ(StateOf(snow), world);
+
+	SnowSystem loaded;
+	loaded.SetSavedGameForm(true);
+	LoadInto(loaded, savedGame);
+	loaded.SetSavedGameForm(false);
+	EXPECT_EQ(loaded.GetDepth({1000.0f, 1000.0f}), snow.GetDepth({1000.0f, 1000.0f}));
+	EXPECT_EQ(StateOf(loaded), savedGame);
+
+	// The load of a saved game from an older build also empties the list
+	SnowSystem older;
+	older.SetSavedGameForm(true);
+	const reflection::EntityRemap identity;
+	reflection::BinaryReader in(Context(), world, identity);
+	ASSERT_TRUE(older.LoadState(in));
+	older.SetSavedGameForm(false);
+	EXPECT_EQ(StateOf(older), savedGame);
+
+	// A world state keeps the list
+	SnowSystem exact;
+	LoadInto(exact, world);
+}
+
 TEST(SavedSystemState, TheWeathersSwitchesComeBack)
 {
 	WeatherSystem saved;
@@ -298,6 +340,46 @@ TEST(SavedSystemState, TheWeathersSwitchesComeBack)
 	LoadInto(loaded, StateOf(saved));
 	EXPECT_FALSE(loaded.IsClimateSystemEnabled());
 	EXPECT_FALSE(loaded.IsStormCreationEnabled());
+}
+
+// The game keeps the two switches of the scripts in no save, and the clear of the land before a load sets them on
+TEST(SavedSystemState, ASavedGameSetsTheWeathersSwitchesOn)
+{
+	WeatherSystem saved;
+	saved.SetClimateSystemEnabled(false);
+	saved.SetStormCreationEnabled(false);
+	saved.SetSavedGameForm(true);
+	const auto bytes = StateOf(saved);
+	saved.SetSavedGameForm(false);
+	// The form of the save changes nothing in the world that saves
+	EXPECT_FALSE(saved.IsClimateSystemEnabled());
+	EXPECT_FALSE(saved.IsStormCreationEnabled());
+
+	WeatherSystem loaded;
+	loaded.SetSavedGameForm(true);
+	LoadInto(loaded, bytes);
+	loaded.SetSavedGameForm(false);
+	EXPECT_TRUE(loaded.IsClimateSystemEnabled());
+	EXPECT_TRUE(loaded.IsStormCreationEnabled());
+}
+
+// A file of an older build keeps the switches off. The load of a saved game sets them on all the same.
+TEST(SavedSystemState, TheLoadOfAnOlderSavedGameSetsTheWeathersSwitchesOn)
+{
+	WeatherSystem saved;
+	saved.SetClimateSystemEnabled(false);
+	saved.SetStormCreationEnabled(false);
+	const auto bytes = StateOf(saved);
+
+	WeatherSystem loaded;
+	loaded.SetSavedGameForm(true);
+	const reflection::EntityRemap identity;
+	reflection::BinaryReader in(Context(), bytes, identity);
+	ASSERT_TRUE(loaded.LoadState(in));
+	EXPECT_EQ(in.Remaining(), 0u);
+	loaded.SetSavedGameForm(false);
+	EXPECT_TRUE(loaded.IsClimateSystemEnabled());
+	EXPECT_TRUE(loaded.IsStormCreationEnabled());
 }
 
 TEST(SavedSystemState, ALoadedGameHasCalmBackgroundWeather)

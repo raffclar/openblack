@@ -187,6 +187,12 @@ public:
 	[[nodiscard]] virtual uint32_t CurrentTurn() const { return 0; }
 	/// A new land: none going
 	virtual void Reset() = 0;
+	/// While it is on, the state saves and loads in the form of a saved game. The game keeps the reactions in its saved
+	/// game, but not the reaction that spread last. Thus the load of a saved game starts the turns of the reactions again
+	/// from the newest reaction. A world state keeps the reaction that spread last.
+	virtual void SetSavedGameForm(bool /*on*/) {}
+	/// The reaction that spreads again in the next turn of the reactions, if there is a reaction
+	[[nodiscard]] virtual std::optional<uint32_t> NextToSpread() const { return std::nullopt; }
 	/// A reaction of a saved game of the original game, with the living things that react to it, the first to join first
 	struct Restored
 	{

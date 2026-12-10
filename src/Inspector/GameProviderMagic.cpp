@@ -252,9 +252,11 @@ std::unique_ptr<ProviderInterface> MagicProvider()
 	              Serve<Locator::reactionSystem>(
 	                  "the reactions", [](const ecs::systems::ReactionSystemInterface& reactions, const QueryContext& /*c*/) {
 		                  Json items = Json::array();
+		                  const auto next = reactions.NextToSpread();
 		                  for (const auto& reaction : reactions.GetReactions())
 		                  {
 			                  items.push_back({{"id", reaction.id},
+			                                   {"spreads_next", next == reaction.id},
 			                                   {"type", static_cast<int>(reaction.source.type)},
 			                                   {"initiator", Id(reaction.source.initiator)},
 			                                   {"player", static_cast<int>(reaction.source.player)},

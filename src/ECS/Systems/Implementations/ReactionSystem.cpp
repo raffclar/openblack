@@ -2026,13 +2026,10 @@ void ReactionSystem::ProcessTurn()
 	}
 	// One reaction a turn, in turn, grows, ends once its time is up, or spreads again. A reaction that a hand stopped
 	// does not spread.
-	if (!_reactions.empty())
+	if (const auto next = NextToSpread(); next.has_value())
 	{
 		// The newest first, one a turn
-		const auto ids = Ids();
-		const auto cursor = _cursor != 0 ? std::optional(static_cast<uint32_t>(_cursor)) : std::nullopt;
-		// NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): a list that is not empty always gives the next item
-		auto& reaction = _reactions.at(*ecs::list_order::NextInTurn(std::span<const uint32_t>(ids), cursor));
+		auto& reaction = *std::ranges::find(_reactions, *next, &Active::id);
 		_cursor = reaction.id;
 		const auto* info = InfoOf(reaction.source.type);
 		if (info != nullptr && info->whetherReactionGrows != 0 && !reaction.source.reach.has_value())
@@ -2049,6 +2046,14 @@ void ReactionSystem::ProcessTurn()
 			Spread(reaction);
 		}
 	}
+}
+
+std::optional<uint32_t> ReactionSystem::NextToSpread() const
+{
+	const auto ids = Ids();
+	const auto cursor = _cursor != 0 ? std::optional(static_cast<uint32_t>(_cursor)) : std::nullopt;
+	const auto place = ecs::list_order::NextInTurn(std::span<const uint32_t>(ids), cursor);
+	return place.has_value() ? std::optional(ids.at(*place)) : std::nullopt;
 }
 
 void ReactionSystem::BelieveInTown(entt::entity entity)
@@ -2413,7 +2418,8 @@ void ReactionSystem::SaveState(reflection::BinaryWriter& out) const
 {
 	reflection::Save(out, _reactions);
 	reflection::Save(out, _nextId);
-	reflection::Save(out, _cursor);
+	// A saved game keeps no reaction that spread last, because its load starts the turns of the reactions again
+	reflection::Save(out, _savedGameForm ? size_t {0} : _cursor);
 	reflection::Save(out, _turn);
 	reflection::Save(out, _joins);
 	reflection::Save(out, _landBalances);
@@ -2444,6 +2450,11 @@ bool ReactionSystem::LoadState(reflection::BinaryReader& in)
 		{
 			_reactions[i].mapPlace = mapPlaces[i];
 		}
+	}
+	// The load of a saved game starts the turns of the reactions again from the newest reaction, as the game's load does
+	if (_savedGameForm)
+	{
+		_cursor = 0;
 	}
 	return !in.Failed();
 }
