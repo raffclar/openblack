@@ -229,14 +229,15 @@ public:
 	}
 
 	/// The turn of a turned bone between the two frames
-	[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix Blend(size_t slot, float t) const
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE TurnRows Blend(size_t slot, float t) const
 	{
 		if (slot < _fromTurns.size() && slot < _toTurns.size())
 		{
-			return BlendTurns(_fromTurns[slot], _toTurns[slot], t);
+			// The same operations as BlendTurns
+			return NormaliseRows(Lerp(TurnRows::Load(_fromTurns[slot]), TurnRows::Load(_toTurns[slot]), t));
 		}
-		return BlendKeyframes(_animation.frames[_from].eulerAngles[slot], _animation.frames[_to].eulerAngles[slot], t,
-		                      _mirrored);
+		return TurnRows::Load(
+		    BlendKeyframes(_animation.frames[_from].eulerAngles[slot], _animation.frames[_to].eulerAngles[slot], t, _mirrored));
 	}
 
 	/// The turn of a turned bone in the first of the two frames
@@ -499,7 +500,7 @@ public:
 		Pose pose {.rotation = k_Identity, .translation = glm::vec3(0.0f)};
 		const auto parent = _skeleton.parents[joint];
 
-		Matrix rotation = k_Identity;
+		TurnRows rotation;
 		if (const auto slot = _rotated[joint])
 		{
 			rotation = _keyframes.Blend(*slot, _span.t);
@@ -507,14 +508,19 @@ public:
 		else if (_standFrame != nullptr && _standRotated[joint])
 		{
 			const auto standSlot = *_standRotated[joint];
-			rotation =
-			    standSlot < _standTurns.size() ? _standTurns[standSlot] : RotationYXZ(_standFrame->eulerAngles[standSlot]);
+			rotation = TurnRows::Load(standSlot < _standTurns.size() ? _standTurns[standSlot]
+			                                                         : RotationYXZ(_standFrame->eulerAngles[standSlot]));
 		}
-		pose.rotation = Multiply(_skeleton.restRotations[joint], rotation);
+		else
+		{
+			rotation = TurnRows::Load(k_Identity);
+		}
+		auto turned = Multiply(TurnRows::Load(_skeleton.restRotations[joint]), rotation);
 		if (joint != 0 && parent != k_NoParent)
 		{
-			pose.rotation = Multiply(pose.rotation, _skeleton.inverseRestRotations[parent]);
+			turned = Multiply(turned, TurnRows::Load(_skeleton.inverseRestRotations[parent]));
 		}
+		pose.rotation = turned.ToMatrix();
 
 		if (const auto slot = _translated[joint])
 		{
@@ -665,12 +671,12 @@ void SetMirroredLayer(std::vector<Pose>& poses, const Animation& animation, uint
 			continue;
 		}
 		const auto parent = skeleton.parents[destination];
-		auto rotation = Multiply(skeleton.restRotations[destination], keyframes.Blend(slot, t));
+		auto rotation = Multiply(TurnRows::Load(skeleton.restRotations[destination]), keyframes.Blend(slot, t));
 		if (destination != 0 && parent != k_NoParent && parent < count)
 		{
-			rotation = Multiply(rotation, skeleton.inverseRestRotations[parent]);
+			rotation = Multiply(rotation, TurnRows::Load(skeleton.inverseRestRotations[parent]));
 		}
-		poses[destination].rotation = rotation;
+		poses[destination].rotation = rotation.ToMatrix();
 	}
 }
 } // namespace
@@ -709,22 +715,23 @@ void SetLayer(std::vector<Pose>& poses, const Animation& animation, uint32_t tim
 	{
 		auto& pose = poses[joint];
 		const auto parent = skeleton.parents[joint];
-		std::optional<Matrix> rotation;
+		std::optional<TurnRows> rotation;
 		if (const auto slot = rotated[joint])
 		{
 			rotation = keyframes.Blend(*slot, t);
 		}
 		else if (fillFrame != nullptr && fillRotated[joint])
 		{
-			rotation = fillTurns->First(*fillRotated[joint]);
+			rotation = TurnRows::Load(fillTurns->First(*fillRotated[joint]));
 		}
 		if (rotation)
 		{
-			pose.rotation = Multiply(skeleton.restRotations[joint], *rotation);
+			auto turned = Multiply(TurnRows::Load(skeleton.restRotations[joint]), *rotation);
 			if (joint != 0 && parent != k_NoParent && parent < count)
 			{
-				pose.rotation = Multiply(pose.rotation, skeleton.inverseRestRotations[parent]);
+				turned = Multiply(turned, TurnRows::Load(skeleton.inverseRestRotations[parent]));
 			}
+			pose.rotation = turned.ToMatrix();
 		}
 
 		if (const auto slot = translated[joint])
@@ -868,17 +875,17 @@ void AddLayer(std::vector<Pose>& poses, const Animation& layer, uint32_t timeMs,
 		// reference goes in straight after the keyframe
 		const auto parent = skeleton.parents[destination];
 		const bool hasParent = destination != 0 && parent != k_NoParent && parent < count;
-		auto rotation = poses[destination].rotation;
+		auto rotation = TurnRows::Load(poses[destination].rotation);
 		if (hasParent)
 		{
-			rotation = Multiply(rotation, skeleton.restRotations[parent]);
+			rotation = Multiply(rotation, TurnRows::Load(skeleton.restRotations[parent]));
 		}
-		rotation = Multiply(Multiply(rotation, Transpose(referenceTurns.First(slot))), keyframe);
+		rotation = Multiply(Multiply(rotation, Transpose(TurnRows::Load(referenceTurns.First(slot)))), keyframe);
 		if (hasParent)
 		{
-			rotation = Multiply(rotation, skeleton.inverseRestRotations[parent]);
+			rotation = Multiply(rotation, TurnRows::Load(skeleton.inverseRestRotations[parent]));
 		}
-		poses[destination].rotation = rotation;
+		poses[destination].rotation = rotation.ToMatrix();
 	}
 
 	for (size_t slot = 0; slot < layer.translatedJoints.size(); ++slot)

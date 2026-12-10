@@ -822,9 +822,11 @@ void Renderer::CollectSeeds(DrawnEffects& effects, const DrawSceneDesc& drawDesc
 	// Each icon with the player that it is for
 	effects.iconSeeds.clear();
 	const auto* iconSystem = Locator::spellIconSystem::has_value() ? &Locator::spellIconSystem::value() : nullptr;
+	// Find the stone hands one time for all the seeds
+	const auto handOffers = iconSystem != nullptr ? iconSystem->HandOffersNow() : magic::spell_icons::HandOffers {};
 	registry.Each<const IconSeed>([&](entt::entity icon, const IconSeed& shown) {
 		// The seed of an icon at a worship site that is not built does not show
-		if (iconSystem != nullptr && !iconSystem->Shown(icon))
+		if (iconSystem != nullptr && !iconSystem->ShownWith(icon, handOffers))
 		{
 			return;
 		}

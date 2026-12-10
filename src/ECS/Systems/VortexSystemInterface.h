@@ -32,6 +32,12 @@ struct CarriedObject;
 struct RestoredEffect;
 } // namespace openblack::particles
 
+namespace openblack::ecs::local_draw_walk
+{
+class Walk;
+class SortedPass;
+} // namespace openblack::ecs::local_draw_walk
+
 namespace openblack::ecs::systems
 {
 class ObjectDrawListSystemInterface;
@@ -106,12 +112,14 @@ public:
 	/// since the last, and only in a frame that draws the land.
 	virtual void UpdateFrame(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
 	                         bool landDrawn) = 0;
-	/// Once a frame, after the land's draw list is made: each open vortex that the list draws steps its effect over the
-	/// land with its openness, and its glow takes its brightness. A vortex that the list does not draw shows neither.
-	/// The effect steps no more often than 60 times a second, each step by all the game time since the last, and only in
-	/// a frame that draws the land.
-	virtual void UpdateDrawnFrame(ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-	                              std::chrono::milliseconds frameGameTime, bool landDrawn) = 0;
+	/// Once a frame, after the land's draw list is made and before the walk of the land's draw: the draw of each vortex in
+	/// the walk shows its effect over the land and its glow. Then it gives the step of its effect and the brightness of its
+	/// glow to the pass that the game sorts by depth, keyed by its distance from the camera. In that pass the effect steps
+	/// with the openness of the vortex. A vortex that the walk does not visit shows neither. The effect steps no more often
+	/// than 60 times a second, each step by all the game time since the last, and only in a frame that draws the land.
+	virtual void AddDrawSteps(ObjectDrawListSystemInterface& drawList, local_draw_walk::Walk& walk,
+	                          local_draw_walk::SortedPass& sorted, glm::vec3 camera, std::chrono::milliseconds frameRealTime,
+	                          std::chrono::milliseconds frameGameTime, bool landDrawn) = 0;
 	/// A vortex's particle starts drawing in a thing the vortex handed it: it leaves the land and its own doings and,
 	/// unless it can't be destroyed, its town or its young, and is written to the crossing file for the next land. None
 	/// when it can't be carried.

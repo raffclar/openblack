@@ -1598,11 +1598,15 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 	// thread it does not load a resource: when a resource is not loaded, it tells the main thread to do the whole visit.
 	// The system of the broken buildings, found one time for all the things
 	const auto* buildings = Buildings();
-	const auto prepare = [this, buildings, &registry, &vegetation, &meshes, &fizzOrder, camera, &view, modelDetail, drawList,
-	                      drawnHand, &drawnPlaces, &villagerPoses, &highDetails, &drawnScales, &physicsPoses, &detailMeshes,
-	                      &lifelessTotemParts, &hands, &highlights, &creatureMorphs, &terrainMorphs, &ghosts, &creeds, &stores,
-	                      &detailStores, &drawnStores](entt::entity entity, const Mesh& mesh, const Transform& transform,
-	                                                   std::optional<uint32_t> onlySegment) {
+	// The system of the icons and what each stone hand offers, found one time for all the things
+	const auto* iconSystem = Locator::spellIconSystem::has_value() ? &Locator::spellIconSystem::value() : nullptr;
+	const auto handOffers = iconSystem != nullptr ? iconSystem->HandOffersNow() : openblack::magic::spell_icons::HandOffers {};
+	const auto prepare = [this, buildings, iconSystem, &handOffers, &registry, &vegetation, &meshes, &fizzOrder, camera, &view,
+	                      modelDetail, drawList, drawnHand, &drawnPlaces, &villagerPoses, &highDetails, &drawnScales,
+	                      &physicsPoses, &detailMeshes, &lifelessTotemParts, &hands, &highlights, &creatureMorphs,
+	                      &terrainMorphs, &ghosts, &creeds, &stores, &detailStores,
+	                      &drawnStores](entt::entity entity, const Mesh& mesh, const Transform& transform,
+	                                    std::optional<uint32_t> onlySegment) {
 		using Step = ThingDraw::Step;
 		// On the main thread, a visit stops at a thing of another segment, as the pass places only one segment
 		const bool onWorker = !onlySegment.has_value();
@@ -2121,8 +2125,8 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 
 		// A body sunk wholly under the sea isn't drawn in any pass, its shadow included. Also an icon at a worship site
 		// that is not built is not drawn, and the cursor does not find it.
-		if (!placed.has_value() || (stores.AllOf<WorshipIcon>(entity) && Locator::spellIconSystem::has_value() &&
-		                            !Locator::spellIconSystem::value().Shown(entity)))
+		if (!placed.has_value() ||
+		    (stores.AllOf<WorshipIcon>(entity) && iconSystem != nullptr && !iconSystem->ShownWith(entity, handOffers)))
 		{
 			look.z = 1.0f;
 			modelMatrix = glm::mat4(0.0f);

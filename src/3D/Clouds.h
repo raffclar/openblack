@@ -60,4 +60,8 @@ using Random = std::function<float(float low, float high)>;
 /// that light, each channel then drawn a little towards 35
 [[nodiscard]] uint32_t Colour(float sky, uint32_t fullLight);
 
+/// The alpha that a cloud draws with, 0 to 255: its alpha at its place on the track times the alpha of the clouds'
+/// colour, divided by 255 and cut to a whole number. The frame does not draw a cloud with an alpha of 0.
+[[nodiscard]] uint32_t DrawnAlpha(uint32_t edgeAlpha, float sky);
+
 } // namespace openblack::clouds

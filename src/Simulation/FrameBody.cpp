@@ -39,7 +39,6 @@
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FieldSystemInterface.h"
-#include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/FireflySystemInterface.h"
 #include "ECS/Systems/FishFarmSystemInterface.h"
 #include "ECS/Systems/FootprintSystemInterface.h"
@@ -50,7 +49,6 @@
 #include "ECS/Systems/IntroSystemInterface.h"
 #include "ECS/Systems/LiquidParticleSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
-#include "ECS/Systems/MistSystemInterface.h"
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
 #include "ECS/Systems/RainSystemInterface.h"
 #include "ECS/Systems/RewardSystemInterface.h"
@@ -76,6 +74,7 @@
 #include "Locator.h"
 #include "Particles/LiquidParticles.h"
 #include "Profiler.h"
+#include "Simulation/FrameRandomOrder.h"
 
 namespace openblack::simulation
 {
@@ -156,11 +155,8 @@ void PlayFrameEffects(FrameViewInterface& view)
 	Locator::alignmentSystem::value().Update(gameTime);
 	// The glows of the creed objects slide with the real time, as the glows of the creatures do
 	ecs::mobile_object_class::SlideCreedGlows(Locator::entitiesRegistry::value(), clock.GetFrameRealTime());
-	{
-		auto actions = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
-		Locator::vegetation::value().Update(gameTime);
-	}
-	// The clouds drift with the wind, then every mist and cloud animates. Only a computer that draws the world moves them.
+	// The clouds drift with the wind. Only a computer that draws the world moves them. The mists and clouds animate
+	// later in the frame, after the land's draw list (see MistSystemInterface::UpdateDrawnFrame).
 	if (Locator::cloudSystem::has_value())
 	{
 		// The sky's clouds move only in a frame that draws the land with its clouds
@@ -169,13 +165,54 @@ void PlayFrameEffects(FrameViewInterface& view)
 		{
 			Locator::cloudSystem::value().Update(gameTime);
 		}
-		// The storms' own clouds gather and wander over them with the frames, at the screen refresh's pace
-		Locator::cloudSystem::value().UpdateStormClouds(clock.GetFrameRealTime());
 	}
-	// The rain falls as the storm nearest the camera has it. Only a computer that draws the world has rain.
-	if (Locator::rainSystem::has_value())
+	// These effects take their random numbers from the same stream, in the order of the list
+	for (const auto effect : frame_random_order::k_Effects)
 	{
-		Locator::rainSystem::value().Update(WeatherStepSeconds(), clock.GetFrameRealTime(), camera.GetOrigin());
+		switch (effect)
+		{
+		case frame_random_order::Effect::Rain:
+			// The rain falls as the storm nearest the camera has it. Only a computer that draws the world has rain.
+			if (Locator::rainSystem::has_value())
+			{
+				Locator::rainSystem::value().Update(WeatherStepSeconds(), clock.GetFrameRealTime(), camera.GetOrigin());
+			}
+			break;
+		case frame_random_order::Effect::Snow:
+			// The snow falls as the rain does, at once after the rain
+			if (Locator::snowfallSystem::has_value() && Locator::rainSystem::has_value())
+			{
+				if (const auto seconds = WeatherStepSeconds())
+				{
+					Locator::snowfallSystem::value().Update(*seconds, Locator::rainSystem::value().GetFall());
+				}
+			}
+			break;
+		case frame_random_order::Effect::TreeSway:
+			// The draw of the land moves the sways of the trees. A frame that does not draw the land does not move them.
+			if (LandDrawn())
+			{
+				auto vegetation = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
+				Locator::vegetation::value().Update(gameTime);
+			}
+			break;
+		case frame_random_order::Effect::StormClouds:
+			// The storms' own clouds gather and wander over them at the screen refresh's pace. Only a frame that draws
+			// the land moves them.
+			if (Locator::cloudSystem::has_value())
+			{
+				Locator::cloudSystem::value().UpdateStormClouds(clock.GetFrameRealTime(), LandDrawn());
+			}
+			break;
+		case frame_random_order::Effect::VillageLightFlicker:
+			// The stamps of the land flicker the village lights after the storms' clouds. A frame that does not draw the
+			// land does not flicker them.
+			if (Locator::villageLightSystem::has_value() && LandDrawn())
+			{
+				Locator::villageLightSystem::value().Flicker(gameTime);
+			}
+			break;
+		}
 	}
 	// The rings on the water grow and fade
 	if (Locator::waterRingSystem::has_value())
@@ -191,11 +228,6 @@ void PlayFrameEffects(FrameViewInterface& view)
 	if (Locator::cameraPathSystem::has_value())
 	{
 		Locator::cameraPathSystem::value().ShowPlaced(clock.GetTurnFraction());
-	}
-	{
-		// The flames, steam and smoke of what burns move on
-		auto fire = profiler.BeginScoped(Profiler::Stage::FireUpdate);
-		Locator::fireSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime());
 	}
 	// The vortices' swirls and effects step with the frame, and their marks on the ground follow their openness
 	if (Locator::vortexSystem::has_value())
@@ -290,14 +322,6 @@ void PlayFrameEffects(FrameViewInterface& view)
 		auto tornado = profiler.BeginScoped(Profiler::Stage::TornadoUpdate);
 		Locator::tornadoSystem::value().Update(clock.GetTurnFraction());
 	}
-	// The snow falls as the rain does. Only a computer that draws the world has snow and rain.
-	if (Locator::snowfallSystem::has_value() && Locator::rainSystem::has_value())
-	{
-		if (const auto seconds = WeatherStepSeconds())
-		{
-			Locator::snowfallSystem::value().Update(*seconds, Locator::rainSystem::value().GetFall());
-		}
-	}
 	// The homes' smoke rises while someone is in
 	Locator::chimneySmokeSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime());
 	Locator::influenceSystem::value().Update(gameTime);
@@ -306,15 +330,8 @@ void PlayFrameEffects(FrameViewInterface& view)
 	{
 		Locator::influenceSystem::value().ShowHandInfluence(gameTime);
 	}
-	if (Locator::mistSystem::has_value())
-	{
-		Locator::mistSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime());
-	}
-	if (Locator::cloudSystem::has_value())
-	{
-		Locator::cloudSystem::value().AnimateStormClouds(clock.GetFrameRealTime(), clock.GetFrameGameTime());
-	}
-	// The lights flicker where the computer draws the world. The turns remove the lights of the lanterns that went.
+	// The lights show their flames where the computer draws the world. The turns remove the lights of the lanterns that
+	// went.
 	if (Locator::villageLightSystem::has_value())
 	{
 		Locator::villageLightSystem::value().Update(gameTime);

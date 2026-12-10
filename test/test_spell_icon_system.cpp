@@ -599,10 +599,17 @@ TEST_F(SpellIconSystemTest, ASiteIconShowsWhileAVillageCentreWithLifeOffersItsMi
 	EXPECT_TRUE(_system.Shown(water));
 	// No stone hand offers the food miracle, thus its icon shows as before
 	EXPECT_TRUE(_system.Shown(food));
+	// The offers of the stone hands, found one time through the interface, give the same result
+	const SpellIconSystemInterface& icons = _system;
+	const auto offers = icons.HandOffersNow();
+	EXPECT_FALSE(icons.ShownWith(heal, offers));
+	EXPECT_TRUE(icons.ShownWith(water, offers));
+	EXPECT_TRUE(icons.ShownWith(food, offers));
 
 	// The builders repair the centre, and the icon comes back
 	registry.Get<ObjectLife>(firstCentre).life = 0.1f;
 	EXPECT_TRUE(_system.Shown(heal));
+	EXPECT_TRUE(icons.ShownWith(heal, icons.HandOffersNow()));
 }
 
 // The icons of the site lose their stores, but each icon continues to charge

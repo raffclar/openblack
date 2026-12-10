@@ -154,29 +154,17 @@ void ParticleSystem::WalkInto(const DrawnEffect& drawn, float turnFraction, part
 		return;
 	}
 	drawn.effect->Walk(particles::drawn_steps::DrawFraction(drawn.atLastStep, turnFraction), walk);
-	if (drawn.drawOffset != glm::vec3(0.0f))
+	if (drawn.drawOffset == glm::vec3(0.0f) && !drawn.liveHand.has_value())
 	{
-		for (auto& atom : walk.atoms)
-		{
-			atom.position += drawn.drawOffset * atom.offsetWeight;
-		}
-		for (auto& joint : walk.joints)
-		{
-			joint.position += drawn.drawOffset * joint.offsetWeight;
-		}
+		return;
 	}
-	// Move each atom that follows the hand of the cast of this computer by the move of the hand since the step
-	if (drawn.liveHand.has_value())
-	{
-		const auto followHand = [&hand = *drawn.liveHand](particles::Effect::DrawAtom& atom) {
-			if (atom.handOffset.has_value())
-			{
-				atom.position += particles::LiveHandShift(*atom.handOffset, hand);
-			}
-		};
-		std::ranges::for_each(walk.atoms, followHand);
-		std::ranges::for_each(walk.joints, followHand);
-	}
+	// Move each atom by the effect's draw offset, and each atom that follows the hand of the cast of this computer by the
+	// move of the hand since the step
+	const auto place = [&drawn](particles::Effect::DrawAtom& atom) {
+		atom.position = ParticleRuleSystemInterface::DrawnPosition(drawn, atom);
+	};
+	std::ranges::for_each(walk.atoms, place);
+	std::ranges::for_each(walk.joints, place);
 }
 
 void ParticleSystem::WalkAll(std::span<const DrawnEffect> drawn, float turnFraction) const

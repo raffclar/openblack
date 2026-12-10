@@ -267,8 +267,10 @@ public:
 
 	void ProcessTurn() override;
 	void Update(float seconds) override;
+	void AddHandEffectStep(local_draw_walk::SortedPass& sorted, glm::vec3 handOrigin, glm::vec3 camera,
+	                       bool handDrawn) override;
 	void UpdateDispenserFrame(const ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-	                          std::chrono::milliseconds frameGameTime, bool landDrawn) override;
+	                          std::chrono::milliseconds frameGameTime, bool landDrawn, local_draw_walk::Walk& walk) override;
 	void Reset() override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
@@ -485,6 +487,8 @@ private:
 	[[nodiscard]] bool PlayerHasSpellIcon(PlayerNames player, SpellSeedType seed) const;
 	/// What the held seed's in-hand effect is handed: where it sits, at full power
 	[[nodiscard]] particles::ProcessInfo HandEffectInfo() const;
+	/// The miracle in the hand moves on by a step of whole milliseconds
+	void StepHandEffect(std::chrono::milliseconds step);
 	/// The tribe whose power raises a player's miracle of a magic type, if any
 	[[nodiscard]] std::optional<Tribe> TribalPowerTribe(PlayerNames player, MagicType type) const;
 	/// A seed in the hand of a player cast a new miracle at a place: the announcer names the tribe's power behind it. The name

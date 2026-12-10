@@ -26,6 +26,7 @@
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellSeed.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
@@ -807,36 +808,10 @@ void MagicSystem::ProcessTurn()
 
 void MagicSystem::Update(float /*seconds*/)
 {
-	auto& registry = EntityRegistry();
 	TakeGestures();
 	KeepCreatureSpellSounds();
 	// A seed out of the hand stays with its miracle, shown over it or not
 	ShowSeedsWithSpells();
-	// The held seed itself is placed in the hand as the hand is posed, and its in-hand effect with it
-	// (PlaceHandEffect)
-	if (Held().has_value() && registry.Valid(*Held()))
-	{
-		// The miracle shown in the hand steps by the game time since its last step in whole milliseconds, at least one
-		// even while the game is paused. It steps no more often than 60 times a second; between its steps it is drawn
-		// where the hand moved it to (PlaceHandEffect).
-		auto& seed = registry.Get<SpellSeed>(*Held());
-		const auto step = Locator::time::has_value()
-		                      ? particles::drawn_steps::StepTime(_handEffectPace, Locator::time::value().GetFrameRealTime(),
-		                                                         Locator::time::value().GetFrameGameTime(), true)
-		                      : std::optional(std::chrono::milliseconds {0});
-		if (seed.handEffect != k_NoEffectHandle && Locator::effectRequestSystem::has_value() && step.has_value())
-		{
-			const auto milliseconds = std::max<int64_t>(step->count(), 1);
-			const auto info = HandEffectInfo();
-			auto& effects = Locator::effectRequestSystem::value();
-			if (!effects.Step(seed.handEffect, info, static_cast<float>(milliseconds) * 0.001f))
-			{
-				seed.handEffect = k_NoEffectHandle;
-			}
-			_handAtStep = info.handPosition;
-			effects.SetDrawOffset(seed.handEffect, glm::vec3(0.0f));
-		}
-	}
 	// A miracle held from this computer's hand, such as the lightning or the rain cloud, keeps up with the hand between
 	// turns. The draw shows its particles that follow the hand at the live hand, with no limit of height.
 	if (Locator::effectRequestSystem::has_value())
@@ -853,17 +828,64 @@ void MagicSystem::Update(float /*seconds*/)
 	}
 }
 
+void MagicSystem::AddHandEffectStep(local_draw_walk::SortedPass& sorted, glm::vec3 handOrigin, glm::vec3 camera, bool handDrawn)
+{
+	auto& registry = EntityRegistry();
+	if (!Held().has_value() || !registry.Valid(*Held()))
+	{
+		return;
+	}
+	// The time of the step adds the game time of each frame. Between its steps the miracle shows where the hand moved it
+	// to (PlaceHandEffect).
+	const auto step = Locator::time::has_value()
+	                      ? particles::drawn_steps::StepTime(_handEffectPace, Locator::time::value().GetFrameRealTime(),
+	                                                         Locator::time::value().GetFrameGameTime(), handDrawn)
+	                      : (handDrawn ? std::optional(std::chrono::milliseconds {0}) : std::nullopt);
+	if (!step.has_value() || registry.Get<const SpellSeed>(*Held()).handEffect == k_NoEffectHandle ||
+	    !Locator::effectRequestSystem::has_value())
+	{
+		return;
+	}
+	sorted.Add(local_draw_walk::SortKey(handOrigin, camera), [this, step = *step]() { StepHandEffect(step); });
+}
+
+void MagicSystem::StepHandEffect(std::chrono::milliseconds step)
+{
+	auto& registry = EntityRegistry();
+	if (!Held().has_value() || !registry.Valid(*Held()) || !Locator::effectRequestSystem::has_value())
+	{
+		return;
+	}
+	auto& seed = registry.Get<SpellSeed>(*Held());
+	if (seed.handEffect == k_NoEffectHandle)
+	{
+		return;
+	}
+	const auto milliseconds = std::max<int64_t>(step.count(), 1);
+	const auto info = HandEffectInfo();
+	auto& effects = Locator::effectRequestSystem::value();
+	if (!effects.Step(seed.handEffect, info, static_cast<float>(milliseconds) * 0.001f))
+	{
+		seed.handEffect = k_NoEffectHandle;
+	}
+	_handAtStep = info.handPosition;
+	effects.SetDrawOffset(seed.handEffect, glm::vec3(0.0f));
+}
+
 void MagicSystem::UpdateDispenserFrame(const ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-                                       std::chrono::milliseconds frameGameTime, bool landDrawn)
+                                       std::chrono::milliseconds frameGameTime, bool landDrawn, local_draw_walk::Walk& walk)
 {
 	const auto seconds = particles::drawn_steps::StepSeconds(_swirlPace, frameRealTime, frameGameTime, landDrawn);
 	if (!Locator::particleRuleSystem::has_value())
 	{
 		return;
 	}
-	auto& particles = Locator::particleRuleSystem::value();
-	const auto& registry = EntityRegistry();
-	const auto stepSwirl = [&](entt::entity entity) {
+	std::vector<entt::entity> dispensers;
+	EntityRegistry().Each<const SpellDispenser>(
+	    [&dispensers](entt::entity entity, const SpellDispenser&) { dispensers.push_back(entity); });
+	const auto stepSwirl = [&drawList, seconds](entt::entity entity, local_draw_walk::Part /*part*/) {
+		const auto& registry = Locator::entitiesRegistry::value();
+		auto& particles = Locator::particleRuleSystem::value();
 		const auto* dispenser = registry.TryGet<const SpellDispenser>(entity);
 		if (dispenser == nullptr || dispenser->effect == ParticleRuleSystemInterface::k_NoEffect)
 		{
@@ -880,22 +902,20 @@ void MagicSystem::UpdateDispenserFrame(const ObjectDrawListSystemInterface& draw
 			particles.ProcessByFrame(dispenser->effect, *seconds);
 		}
 	};
-	std::vector<entt::entity> dispensers;
-	registry.Each<const SpellDispenser>(
-	    [&dispensers](entt::entity entity, const SpellDispenser&) { dispensers.push_back(entity); });
-	const auto order = particles::drawn_steps::DrawOrder(
-	    drawList.GetList(), dispensers, drawList.GetView().has_value(),
-	    [&registry, &drawList](entt::entity entity) { return drawList.Decides(registry, entity); });
-	std::ranges::for_each(order, stepSwirl);
 	// A dispenser that is not on the land's list is not drawn, so its swirl does not show with its last step
-	for (const auto entity : particles::drawn_steps::LeftOut(dispensers, order))
-	{
-		const auto& dispenser = registry.Get<const SpellDispenser>(entity);
-		if (dispenser.effect != ParticleRuleSystemInterface::k_NoEffect)
+	const auto hideSwirls = [](std::span<const entt::entity> leftOut) {
+		const auto& registry = Locator::entitiesRegistry::value();
+		for (const auto entity : leftOut)
 		{
-			particles.SetShown(dispenser.effect, false);
+			const auto* dispenser = registry.TryGet<const SpellDispenser>(entity);
+			if (dispenser != nullptr && dispenser->effect != ParticleRuleSystemInterface::k_NoEffect)
+			{
+				Locator::particleRuleSystem::value().SetShown(dispenser->effect, false);
+			}
 		}
-	}
+	};
+	// The dispenser steps its swirl before it draws its building and the flames of the building
+	walk.Add(local_draw_walk::Slot::BeforeModel, std::move(dispensers), stepSwirl, hideSwirls);
 }
 
 void MagicSystem::Reset()

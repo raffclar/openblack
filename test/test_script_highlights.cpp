@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include <array>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -26,6 +27,7 @@
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Sprite.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptHighlightRules.h"
@@ -749,6 +751,76 @@ TEST(ScriptHighlights, OnlyGoldScrollsSendUpSparks)
 	world->registry.Destroy(gold);
 	system->ProcessTurn();
 	EXPECT_FALSE(world->registry.Valid(first));
+}
+
+// The walk of the land's draw steps the effects of a highlight in the order of the draw. The draw of a gold scroll gives
+// its sparks to the sorted pass, and they step in that pass.
+TEST(ScriptHighlights, TheWalkOfTheDrawStepsTheEffectsAndTheSparksStepInTheSortedPass)
+{
+	auto [world, system] = Make();
+	const auto gold = system->Create(k_Gold, {0.0f, 0.0f, 0.0f}, 52);
+	system->ProcessTurn();
+	const auto& highlight = world->registry.Get<ScriptHighlight>(gold);
+	ecs::local_draw_walk::Walk walk;
+	ecs::local_draw_walk::SortedPass sorted;
+	system->AddDrawSteps(walk, sorted, 500.0f, {0.0f, 2.0f, 20.0f}, k_FrameRealTime, true);
+	// The draw spins the scroll, but its effects wait for the walk and its sparks wait for the sorted pass
+	EXPECT_NEAR(highlight.yAngle, glm::half_pi<float>(), 1e-5f);
+	EXPECT_TRUE(world->stepped.empty());
+	EXPECT_TRUE(sorted.Empty());
+	const std::array list {gold};
+	walk.Run(list, {}, true, [](entt::entity) { return true; });
+	EXPECT_EQ(world->stepped, std::vector<uint32_t> {highlight.glints});
+	EXPECT_EQ(highlight.sparks->sparks.at(0).ageMilliseconds, 0);
+	EXPECT_FALSE(sorted.Empty());
+	// The UpdateFrame after the walk does not draw the scroll again, and does not step its sparks
+	system->UpdateFrame(500.0f, 0.0f, {0.0f, 2.0f, 20.0f}, k_FrameRealTime, true);
+	EXPECT_EQ(highlight.sparks->sparks.at(0).ageMilliseconds, 0);
+	EXPECT_NEAR(highlight.yAngle, glm::half_pi<float>(), 1e-5f);
+	EXPECT_EQ(world->stepped.size(), 1u);
+	sorted.Run();
+	EXPECT_EQ(highlight.sparks->sparks.at(0).ageMilliseconds, 500);
+}
+
+// A highlight that the walk does not visit is not in the land's draw, so its effects and sparks do not step
+TEST(ScriptHighlights, AHighlightThatTheWalkDoesNotVisitStepsNoEffect)
+{
+	auto [world, system] = Make();
+	const auto gold = system->Create(k_Gold, {0.0f, 0.0f, 0.0f}, 52);
+	system->ProcessTurn();
+	ecs::local_draw_walk::Walk walk;
+	ecs::local_draw_walk::SortedPass sorted;
+	system->AddDrawSteps(walk, sorted, 500.0f, {0.0f, 2.0f, 20.0f}, k_FrameRealTime, true);
+	walk.Run({}, {}, true, [gold](entt::entity thing) { return thing == gold; });
+	EXPECT_TRUE(world->stepped.empty());
+	EXPECT_TRUE(sorted.Empty());
+	EXPECT_EQ(world->registry.Get<ScriptHighlight>(gold).sparks->sparks.at(0).ageMilliseconds, 0);
+}
+
+// The sparks of two gold scrolls step in the sorted pass: the scroll that is farther from the camera steps first, also
+// when the land's list draws it later
+TEST(ScriptHighlights, TheSparksOfTheFartherScrollTakeTheirNumbersFirst)
+{
+	auto [world, system] = Make();
+	const auto near = system->Create(k_Gold, {0.0f, 0.0f, 10.0f}, 52);
+	const auto far = system->Create(k_Gold, {0.0f, 0.0f, -40.0f}, 52);
+	system->ProcessTurn();
+	ecs::local_draw_walk::Walk walk;
+	ecs::local_draw_walk::SortedPass sorted;
+	system->AddDrawSteps(walk, sorted, 500.0f, {0.0f, 2.0f, 20.0f}, k_FrameRealTime, true);
+	const std::array list {near, far};
+	walk.Run(list, {}, true, [](entt::entity) { return true; });
+	// A step at 35 metres from the camera sees the far sparks stepped and the near sparks not yet stepped
+	std::optional<std::pair<int, int>> ages;
+	sorted.Add(35.0f * 35.0f, [&]() {
+		ages = {world->registry.Get<ScriptHighlight>(near).sparks->sparks.at(0).ageMilliseconds,
+		        world->registry.Get<ScriptHighlight>(far).sparks->sparks.at(0).ageMilliseconds};
+	});
+	sorted.Run();
+	ASSERT_TRUE(ages.has_value());
+	EXPECT_EQ(ages->first, 0);
+	EXPECT_EQ(ages->second, 500);
+	EXPECT_EQ(world->registry.Get<ScriptHighlight>(near).sparks->sparks.at(0).ageMilliseconds, 500);
 }
 
 TEST(ScriptHighlights, AScrollOfLeavingThroughTheVortexSavesThePreviousLand)

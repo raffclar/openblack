@@ -26,8 +26,9 @@ class CloudSystem final: public CloudSystemInterface
 public:
 	void Reset() override;
 	void Update(std::chrono::duration<float, std::milli> gameTime) override;
-	void UpdateStormClouds(std::chrono::milliseconds frameRealTime) override;
-	void AnimateStormClouds(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) override;
+	void UpdateStormClouds(std::chrono::milliseconds frameRealTime, bool landDrawn) override;
+	void AnimateStormClouds(const std::optional<object_draw_list::View>& view, std::chrono::milliseconds frameRealTime,
+	                        std::chrono::milliseconds frameGameTime, bool landDrawn) override;
 	[[nodiscard]] std::span<const StormCloud> GetStormClouds() const override { return _stormClouds; }
 
 private:

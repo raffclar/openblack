@@ -66,6 +66,8 @@
 #include "ECS/Components/LearningMarker.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/DrawnLocalWalk.h"
+#include "ECS/DrawnOnScreen.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/FloatingNumber.h"
 #include "ECS/GamePlayers.h"
@@ -84,6 +86,7 @@
 #include "ECS/Systems/CameraBookmarkSystemInterface.h"
 #include "ECS/Systems/CameraPathSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
+#include "ECS/Systems/CloudSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureFizzSystemInterface.h"
 #include "ECS/Systems/CreatureHandSystemInterface.h"
@@ -111,6 +114,7 @@
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/MiracleFxSystemInterface.h"
+#include "ECS/Systems/MistSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/OwnReportSystemInterface.h"
@@ -128,12 +132,14 @@
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
 #include "ECS/Systems/ScriptMusicSystemInterface.h"
 #include "ECS/Systems/SnowSystemInterface.h"
+#include "ECS/Systems/SpellIconSystemInterface.h"
 #include "ECS/Systems/SyncChecksumSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TornadoSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/TurnCheerSystemInterface.h"
+#include "ECS/Systems/VegetationInterface.h"
 #include "ECS/Systems/VideoSystemInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
@@ -165,6 +171,7 @@
 #include "Magic/TownBelief.h"
 #include "Online/HttpClientInterface.h"
 #include "Online/NetworkSession.h"
+#include "Particles/DrawnEffectSteps.h"
 #include "Particles/LiquidParticles.h"
 #include "Profiler.h"
 #include "Resources/Loaders.h"
@@ -1126,8 +1133,41 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 					Locator::puzzleTotemSystem::value().UpdateFrame(clock.GetFrameRealTime());
 				}
 			};
+			// The mists, the sky's clouds and the storms' clouds animate only in a frame that draws them on the screen
+			const auto animateMists = [&clock](const std::optional<object_draw_list::View>& view) {
+				const bool landDrawn = simulation::LandDrawn();
+				if (Locator::mistSystem::has_value())
+				{
+					Locator::mistSystem::value().UpdateDrawnFrame(view, clock.GetFrameRealTime(), clock.GetFrameGameTime(),
+					                                              landDrawn);
+				}
+				if (Locator::cloudSystem::has_value())
+				{
+					Locator::cloudSystem::value().AnimateStormClouds(view, clock.GetFrameRealTime(), clock.GetFrameGameTime(),
+					                                                 landDrawn);
+				}
+				// The puffs of mist of the particle effects animate the same way. In the temple, the camera of the temple
+				// tests the screen.
+				if (Locator::particleRuleSystem::has_value())
+				{
+					const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+					const bool templeDrawn =
+					    inTemple && !(Locator::videoSystem::has_value() && (Locator::videoSystem::value().CoversScreen() ||
+					                                                        Locator::videoSystem::value().HidesWorld()));
+					const auto puffView = templeDrawn && view.has_value() ? ecs::CameraView() : view;
+					const auto onScreen = [&puffView](const glm::vec3& position, float size) {
+						return ecs::MistOnScreen(puffView, position, size);
+					};
+					Locator::particleRuleSystem::value().AnimateMists(onScreen, clock.GetTurnFraction(),
+					                                                  clock.GetFrameRealTime(), clock.GetFrameGameTime(),
+					                                                  landDrawn, templeDrawn);
+				}
+			};
 			if (config.drawEntities)
 			{
+				// The draws that the game sorts by depth give their steps to this pass. It does them after the other draws of
+				// the frame.
+				ecs::local_draw_walk::SortedPass sortedPass;
 				// The villagers in view are posed for the camera the frame is drawn from
 				ShowInspectorCamera(true);
 				_entitiesReadyFor = Locator::camera::value().GetViewProjectionMatrix();
@@ -1151,6 +1191,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 					Locator::objectDrawListSystem::value().Update(clock.GetTurn(), simulation::LandDrawn());
 					// The disciples glow only where the list draws their bodies, at most 1024 in the frame
 					ecs::villager_disciple::KeepDrawnGlows();
+					animateMists(Locator::objectDrawListSystem::value().GetView());
 					// The things that the list draws show a little more or less of the snow where they stand
 					if (Locator::snowSystem::has_value())
 					{
@@ -1158,36 +1199,72 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 						                                         Locator::objectDrawListSystem::value(),
 						                                         clock.GetFrameRealTime(), clock.GetFrameGameTime());
 					}
+					// The own draw of each thing takes its local random numbers in the order of the draw. The systems give
+					// their steps to one walk, and the walk does them thing by thing.
+					ecs::local_draw_walk::Walk drawnWalk;
+					const bool landDrawn = simulation::LandDrawn();
+					auto& drawList = Locator::objectDrawListSystem::value();
+					// The flames, steam and smoke of what burns move on as the frame draws it
+					{
+						auto fire = profiler.BeginScoped(Profiler::Stage::FireUpdate);
+						Locator::fireSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime(), drawnWalk);
+					}
+					// The trees that the land draws crash about where they bend, and rustle now and then
+					Locator::vegetation::value().Rustle(gameTime, drawnWalk);
 					// The towns' buildings that the list draws can make their sounds
 					if (Locator::abodeSoundSystem::has_value())
 					{
 						Locator::abodeSoundSystem::value().Update(
-						    std::chrono::duration<float, std::milli>(clock.GetFrameGameTime()));
+						    std::chrono::duration<float, std::milli>(clock.GetFrameGameTime()), drawnWalk);
 					}
-					// The pools of the teleport stones, the swirls of the dispensers and the effects of the vortices over the
-					// land show only while the list draws their things, and move on only in a frame that draws the land
-					const bool landDrawn = simulation::LandDrawn();
-					auto& drawList = Locator::objectDrawListSystem::value();
+					// The pools of the teleport stones and the swirls of the dispensers show only while the list draws their
+					// things, and move on only in a frame that draws the land
 					if (Locator::teleportSystem::has_value())
 					{
 						Locator::teleportSystem::value().UpdateFrame(drawList, clock.GetFrameRealTime(),
-						                                             clock.GetFrameGameTime(), landDrawn);
+						                                             clock.GetFrameGameTime(), landDrawn, drawnWalk);
 					}
 					if (Locator::magicSystem::has_value())
 					{
 						Locator::magicSystem::value().UpdateDispenserFrame(drawList, clock.GetFrameRealTime(),
-						                                                   clock.GetFrameGameTime(), landDrawn);
-					}
-					if (Locator::vortexSystem::has_value())
-					{
-						Locator::vortexSystem::value().UpdateDrawnFrame(drawList, clock.GetFrameRealTime(),
-						                                                clock.GetFrameGameTime(), landDrawn);
+						                                                   clock.GetFrameGameTime(), landDrawn, drawnWalk);
 					}
 					// The chains of the creatures that draw a gesture move on only in the frames that draw the creatures
 					if (Locator::creatureMindSystem::has_value())
 					{
-						Locator::creatureMindSystem::value().UpdateDrawnGestureChains(drawList, clock.GetFrameRealTime(),
-						                                                              clock.GetFrameGameTime(), landDrawn);
+						Locator::creatureMindSystem::value().UpdateDrawnGestureChains(
+						    drawList, clock.GetFrameRealTime(), clock.GetFrameGameTime(), landDrawn, drawnWalk);
+					}
+					// The village centres and the icons of the worship sites step the effects of the holders of their seeds as
+					// the land draws them. The globes step the miracles in them, and the scrolls and signs step their effects.
+					if (Locator::spellIconSystem::has_value())
+					{
+						Locator::spellIconSystem::value().AddHolderSteps(drawnWalk);
+					}
+					if (Locator::miracleFxSystem::has_value())
+					{
+						Locator::miracleFxSystem::value().AddGlobeSteps(drawnWalk);
+					}
+					if (Locator::scriptHighlightSystem::has_value())
+					{
+						Locator::scriptHighlightSystem::value().AddDrawSteps(
+						    drawnWalk, sortedPass, std::chrono::duration<float, std::milli>(gameTime).count(),
+						    Locator::camera::value().GetOrigin(), clock.GetFrameRealTime(), landDrawn);
+					}
+					// The vortices show their effects over the land only while the list draws them. Their effects step in the
+					// sorted pass.
+					if (Locator::vortexSystem::has_value())
+					{
+						Locator::vortexSystem::value().AddDrawSteps(
+						    drawList, drawnWalk, sortedPass, Locator::camera::value().GetOrigin(), clock.GetFrameRealTime(),
+						    clock.GetFrameGameTime(), landDrawn);
+					}
+					{
+						auto vegetation = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
+						auto& registry = Locator::entitiesRegistry::value();
+						drawnWalk.Run(drawList.GetList(), ecs::local_draw_walk::TrackThings(registry),
+						              drawList.GetView().has_value(),
+						              [&registry, &drawList](entt::entity thing) { return drawList.Decides(registry, thing); });
 					}
 					// The globes that the list draws run their glint on
 					if (Locator::miracleFxSystem::has_value())
@@ -1205,6 +1282,32 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				updateDrawnScenery();
 				// The static of each fizzing creature slides only when the frame draws its body on the screen
 				Locator::creatureFizzSystem::value().SlideDrawnStatic(frame_pace::Seconds(clock.GetFrameGameTime()));
+				// The hand's draw goes to the sorted pass after the draws of the land, and the miracle in the hand steps
+				// there. The hand shows its effects only while it shows and the frame draws the land.
+				const bool landDrawn = simulation::LandDrawn();
+				if (Locator::magicSystem::has_value())
+				{
+					const auto hand = Locator::handSystem::value()
+					                      .GetOwnHands()[static_cast<size_t>(ecs::systems::HandSystemInterface::Side::Left)];
+					if (const auto* handTransform =
+					        Locator::entitiesRegistry::value().TryGet<const ecs::components::Transform>(hand))
+					{
+						Locator::magicSystem::value().AddHandEffectStep(sortedPass, handTransform->position,
+						                                                Locator::camera::value().GetOrigin(),
+						                                                IsHandDrawn() && landDrawn);
+					}
+				}
+				// Then the effects draw: the showers of sparks over objects make their sparks and move on
+				if (Locator::particleRuleSystem::has_value())
+				{
+					Locator::particleRuleSystem::value().AddShowerSteps(
+					    sortedPass, Locator::camera::value().GetOrigin(),
+					    particles::drawn_steps::FrameSeconds(
+					        std::chrono::duration<float, std::milli>(clock.GetFrameGameTime())),
+					    landDrawn);
+				}
+				// The pass that the game sorts by depth comes after the other draws: the farthest thing steps first
+				sortedPass.Run();
 				// The fast simulation mode makes every frame ready, also the ones it does not draw: the game's things go
 				// by what the frames make ready, so a frame left out would change the run
 				Locator::rendereringSystem::value().PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths,
@@ -1219,6 +1322,8 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 			else
 			{
 				updateDrawnScenery();
+				// With no things drawn, no draw list tests the screen
+				animateMists(std::nullopt);
 			}
 		}
 	}

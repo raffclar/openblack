@@ -32,7 +32,15 @@ CELL = 10.0
 # altitude. All its heights come from the field. Its height numbers use the heights of the story put through that curve: the targets of height_max_m,
 # height_median_m and stream_source_median_m, and the thresholds of above_100m_pct and peaks_60m, are the vanilla altitudes in the metres of
 # the curve. The slope, cliff, flat and summit-count numbers keep the vanilla ranges, as the shape of the land.
+# The rise of a cliff band (cliff_rise_median_m and cliff_rise_p90_m) is a height: the tool finds the bands on the drawn
+# heights, and measures the rise on the heights put back into the metres of the story through the curve (the user's
+# decision CLIFF-METRES, 2026-12-10).
 HEIGHT_TARGETS = ("height_max_m", "height_median_m", "stream_source_median_m")
+# The taller mountains of a generated land make longer cliff walls: the largest band, the mountain share of the cliff
+# corners and the share of the largest band above 50 m go over the story ranges, and no rule of the story brings them
+# back. The user accepted them as part of the look of the taller mountains on 2026-12-10 (CLIFF-METRES and CLIFF-50M,
+# deviation 233), so they do not bind a generated land.
+CLIFF_FREE = ("cliff_largest_band_pct", "cliff_mountain_pct", "cliff_largest_band_above_50m_pct")
 # A generated land can also be larger than the lands of the story (1.1 to 3.9 km2): the user allowed it on 2026-11-17
 # ("LGX-1: allow lands over 4 km2", deviation 233). The area and the totals that grow with the area do not bind a
 # generated land. The numbers for each km2 and the shape numbers stay the targets. The land stays one island.
@@ -173,6 +181,14 @@ def curve_metres(curve, metres):
     return float(np.interp(metres / HEIGHT_UNIT, np.arange(len(curve)), curve))
 
 
+def story_metres(curve, heights):
+    """The heights of a land with the curve put back into the metres of the lands of the story. This is the reverse of
+    curve_metres. Without a curve, the heights do not change."""
+    if curve is None:
+        return heights
+    return np.interp(heights, curve, np.arange(len(curve))) * HEIGHT_UNIT
+
+
 def sea_cliff_back_measures(heights, land, slope, sea):
     """The ground behind the top of the sea cliffs. A sea cliff corner is a corner of land with a slope of 40 degrees
     or more, 60 m or nearer to the sea. Its top is the highest land within 2 corners. The ground behind is the land
@@ -266,6 +282,8 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
         out["terrace_levels"] = int((share >= 5).sum())
         window = np.convolve(hist, np.ones(2, dtype=int), mode="valid")
         out["terrace_top_share_pct"] = float(window.max() * 100.0 / hist.sum())
+    # The rise of each band is in the metres of the story
+    story = story_metres(curve, heights)
     cliffs, cliff_count = ndimage.label(land & (slope >= 40))
     rises = []
     for i in range(1, cliff_count + 1):
@@ -273,7 +291,7 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
         if mask.sum() < 20:
             continue
         ring = ndimage.binary_dilation(mask, iterations=2) & land
-        rises.append(heights[ring].max() - heights[ring].min())
+        rises.append(story[ring].max() - story[ring].min())
     out["cliff_rise_median_m"] = float(np.median(rises)) if rises else float("nan")
     # The coast: a strip 10 to 40 m from the sea, and the bank 40 to 60 m from it
     coast = land & (sea <= CELL)
@@ -320,7 +338,7 @@ def terrain_measures(heights, land, sand, curve=None, lake_water=None):
     else:
         out["sand_sea_median_m"] = percentile(sea[beach], 50)
         out["sand_sea_p90_m"] = percentile(sea[beach], 90)
-    out.update(cliff_numbers.cliff_measures(heights, land, slope, sea, curve_metres(curve, 100)))
+    out.update(cliff_numbers.cliff_measures(heights, land, slope, sea, curve_metres(curve, 100), story))
     out.update(plateau_measures(heights, land, curve))
     return out
 
@@ -1184,7 +1202,7 @@ def status_of(value, bounds, slack=0.1):
 def compare_lines(measures, targets, curve=None, generated=False):
     """The table that puts each number next to the vanilla range. Gives the lines and the numbers that are out. On a
     land with a height curve, the height targets are the vanilla heights put through the curve. On a generated land, the
-    area totals have the status "free" and are never out."""
+    area totals, the paths and the cliff numbers of CLIFF_FREE have the status "free" and are never out."""
     lines = [f"| number | {measures['name']} | vanilla min | vanilla max | status |", "|---|---|---|---|---|"]
     bad = []
     for key in sorted(targets["ranges"]):
@@ -1194,7 +1212,8 @@ def compare_lines(measures, targets, curve=None, generated=False):
         low, high = targets["ranges"][key]
         if key in HEIGHT_TARGETS:
             low, high = curve_metres(curve, low), curve_metres(curve, high)
-        status = "free" if generated and (key in AREA_TOTALS or key in PATH_FREE) else status_of(value, (low, high))
+        free = key in AREA_TOTALS or key in PATH_FREE or key in CLIFF_FREE
+        status = "free" if generated and free else status_of(value, (low, high))
         if status == "OUT":
             bad.append(key)
         lines.append(f"| {key} | {value:.1f} | {low:.1f} | {high:.1f} | {status} |")

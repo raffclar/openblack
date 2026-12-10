@@ -156,6 +156,11 @@ vcpkg_download_distfile(
 #   WebGPU bind each texture by the register of the shader and do not read the value. On the 32-god map these
 #   uniforms were about 35% of the uniforms of a frame. The textures and the values that the shaders read do not
 #   change.
+# A change to the encoder, for all renderers:
+# - encoder-recent-binds: each encoder keeps the bind states of its last eight hashed draws. A draw with the same
+#   textures and buffers as one of them uses that bind state and does not calculate the hash and search the map.
+#   On the 32-god map with maximum detail, the hash was about 5% of the time of the game thread. The bind states
+#   that the renderers read do not change.
 # A change to the recovery from a lost device, for all renderers:
 # - device-restore: when the device is lost, or when the application asks, the render thread makes the same
 #   renderer again on the same window, and makes each live resource again with its handle. It keeps the data of
@@ -205,6 +210,7 @@ vcpkg_extract_source_archive(
     gl-link-at-first-use.patch
     gl-link-ahead.patch
     webgpu-canvas-size-change.patch
+    encoder-recent-binds.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx

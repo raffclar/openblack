@@ -18,6 +18,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -52,6 +53,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/LandFollowers.h"
 #include "ECS/Map.h"
 #include "ECS/PlacedTurn.h"
@@ -293,8 +295,9 @@ void VortexSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, std::chr
 	});
 }
 
-void VortexSystem::UpdateDrawnFrame(ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-                                    std::chrono::milliseconds frameGameTime, bool landDrawn)
+void VortexSystem::AddDrawSteps(ObjectDrawListSystemInterface& drawList, local_draw_walk::Walk& walk,
+                                local_draw_walk::SortedPass& sorted, glm::vec3 camera, std::chrono::milliseconds frameRealTime,
+                                std::chrono::milliseconds frameGameTime, bool landDrawn)
 {
 	// The effects over the land step at the pace of the screen's refresh
 	const auto effectStep = particles::drawn_steps::StepSeconds(_drawnEffectPace, frameRealTime, frameGameTime, landDrawn);
@@ -302,16 +305,20 @@ void VortexSystem::UpdateDrawnFrame(ObjectDrawListSystemInterface& drawList, std
 	{
 		return;
 	}
-	auto& effects = Locator::effectRequestSystem::value();
 	auto& registry = Locator::entitiesRegistry::value();
-	const auto update = [&](entt::entity entity) {
-		auto* vortex = registry.TryGet<Vortex>(entity);
+	std::vector<entt::entity> vortices;
+	registry.Each<const Vortex>([&vortices](entt::entity entity, const Vortex&) { vortices.push_back(entity); });
+	// The draw of a vortex in the walk
+	const auto draw = [&drawList, &sorted, camera, effectStep](entt::entity entity, local_draw_walk::Part /*part*/) {
+		auto& entities = Locator::entitiesRegistry::value();
+		auto& effects = Locator::effectRequestSystem::value();
+		const auto* vortex = entities.Valid(entity) ? entities.TryGet<Vortex>(entity) : nullptr;
 		if (vortex == nullptr)
 		{
 			return;
 		}
 		// The effect over the land and the glow show only in the frames that draw their vortex
-		const bool drawn = drawList.Drawn(registry, entity);
+		const bool drawn = drawList.Drawn(entities, entity);
 		effects.SetShown(vortex->afterLandEffect, drawn);
 		effects.SetShown(vortex->lightMapEffect, drawn);
 		if (!drawn)
@@ -323,36 +330,49 @@ void VortexSystem::UpdateDrawnFrame(ObjectDrawListSystemInterface& drawList, std
 		{
 			drawList.NoteFullFrame(entity, true);
 		}
-		const auto seconds = SecondsInState(*vortex, ReadIn::Frame);
-		const auto openness = vortex::Openness(vortex->state, seconds);
-		// The effect over the land grows with the openness, stepped by the game time since its last step
-		const particles::ProcessInfo info {.power = openness, .enabled = true};
-		// An effect that ended keeps its number, as the swirl does
-		if (effectStep.has_value() && openness != 0.0f && vortex->afterLandEffect != k_NoEffectHandle)
-		{
-			effects.Step(vortex->afterLandEffect, info, *effectStep);
-		}
-		// The glow on the ground is as bright as the vortex's state has it
-		if (vortex->lightMapEffect != k_NoEffectHandle)
-		{
-			const auto glow = vortex::GlowBrightness(vortex->state, seconds);
-			effects.SetAlpha(vortex->lightMapEffect, static_cast<float>(static_cast<int>(glow * 255.0f)));
-		}
+		// The point of the vortex on the land: its map position, the ground there now and its height above the ground
+		const map_coords::MapCoords place {map_coords::ToFixed(vortex->centre.x), map_coords::ToFixed(vortex->centre.z),
+		                                   vortex->altitude};
+		const auto point = map_coords::ToWorld(Locator::terrainSystem::value(), place);
+		sorted.Add(local_draw_walk::SortKey(point, camera), [entity, effectStep]() {
+			auto& sortedEntities = Locator::entitiesRegistry::value();
+			auto& sortedEffects = Locator::effectRequestSystem::value();
+			const auto* sortedVortex = sortedEntities.Valid(entity) ? sortedEntities.TryGet<Vortex>(entity) : nullptr;
+			if (sortedVortex == nullptr)
+			{
+				return;
+			}
+			const auto seconds = SecondsInState(*sortedVortex, ReadIn::Frame);
+			const auto openness = vortex::Openness(sortedVortex->state, seconds);
+			// The effect over the land grows with the openness, stepped by the game time since its last step. An effect
+			// that ended keeps its number, as the swirl does.
+			const particles::ProcessInfo info {.power = openness, .enabled = true};
+			if (effectStep.has_value() && openness != 0.0f && sortedVortex->afterLandEffect != k_NoEffectHandle)
+			{
+				sortedEffects.Step(sortedVortex->afterLandEffect, info, *effectStep);
+			}
+			// The glow on the ground is as bright as the vortex's state has it
+			if (sortedVortex->lightMapEffect != k_NoEffectHandle)
+			{
+				const auto glow = vortex::GlowBrightness(sortedVortex->state, seconds);
+				sortedEffects.SetAlpha(sortedVortex->lightMapEffect, static_cast<float>(static_cast<int>(glow * 255.0f)));
+			}
+		});
 	};
-	std::vector<entt::entity> vortices;
-	registry.Each<const Vortex>([&vortices](entt::entity entity, const Vortex&) { vortices.push_back(entity); });
-	const auto order = particles::drawn_steps::DrawOrder(
-	    drawList.GetList(), vortices, drawList.GetView().has_value(),
-	    [&registry, &drawList](entt::entity entity) { return drawList.Decides(registry, entity); });
-	std::ranges::for_each(order, update);
 	// A vortex that is not on the land's list, for example far from the camera, is not drawn. Thus its effect over the
 	// land and its glow do not show, and do not stay in the picture with their last step.
-	for (const auto entity : particles::drawn_steps::LeftOut(vortices, order))
-	{
-		const auto& vortex = registry.Get<const Vortex>(entity);
-		effects.SetShown(vortex.afterLandEffect, false);
-		effects.SetShown(vortex.lightMapEffect, false);
-	}
+	const auto leftOut = [](std::span<const entt::entity> things) {
+		auto& entities = Locator::entitiesRegistry::value();
+		for (const auto entity : things)
+		{
+			if (const auto* vortex = entities.Valid(entity) ? entities.TryGet<const Vortex>(entity) : nullptr)
+			{
+				Locator::effectRequestSystem::value().SetShown(vortex->afterLandEffect, false);
+				Locator::effectRequestSystem::value().SetShown(vortex->lightMapEffect, false);
+			}
+		}
+	};
+	walk.Add(local_draw_walk::Slot::AfterModel, std::move(vortices), draw, leftOut);
 }
 
 bool VortexSystem::StartFadeOut(entt::entity vortex)

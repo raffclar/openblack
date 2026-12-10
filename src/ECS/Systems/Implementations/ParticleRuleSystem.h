@@ -352,7 +352,11 @@ public:
 	void AddGestureTrail(std::shared_ptr<particles::GestureTrail> trail) override;
 	void AddLightSheet(const std::shared_ptr<particles::LightSheet>& sheet) override { _world.AddOwnedSheet(sheet); }
 	void UpdateFrame(float gameSeconds, const HandFrame& hand) override;
+	void AddShowerSteps(local_draw_walk::SortedPass& sorted, glm::vec3 camera, float gameSeconds, bool landDrawn) override;
 	void ScrollChains(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) override;
+	void AnimateMists(const std::function<bool(const glm::vec3&, float)>& onScreen, float turnFraction,
+	                  std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime, bool landDrawn,
+	                  bool templeDrawn) override;
 	void CloseDown(EffectId id) override;
 	void RestoreSink(EffectId id, particles::SpellSink* sink) override;
 	void Delete(EffectId id) override;
@@ -460,8 +464,6 @@ private:
 	void KeepGestureTrails();
 	/// Steps the effects that follow this computer's hand, in a frame where they are due
 	void StepLocalHandEffects(const HandFrame& hand);
-	/// The sparks showers over objects move on by a frame's game time
-	void StepShowers(float gameSeconds);
 
 	/// The part of the save that keeps the effects of this computer
 	class LocalPart final: public SavedStateInterface
@@ -560,6 +562,8 @@ private:
 	bool _paused {false};
 	/// When the ribbons' textures last slid on
 	water_rings::Pace _chainScrollPace;
+	/// When the puffs of mist that the frame draws last moved on their animation
+	frame_pace::Pace _mistPace;
 	/// A symbol of belief waits for its effect
 	bool _beliefWanted {false};
 	/// The symbols of belief that rose last, the newest at the front, and the count of all of them. Only the inspector
