@@ -808,36 +808,10 @@ void MagicSystem::ProcessTurn()
 
 void MagicSystem::Update(float /*seconds*/)
 {
-	auto& registry = EntityRegistry();
 	TakeGestures();
 	KeepCreatureSpellSounds();
 	// A seed out of the hand stays with its miracle, shown over it or not
 	ShowSeedsWithSpells();
-	// The held seed itself is placed in the hand as the hand is posed, and its in-hand effect with it
-	// (PlaceHandEffect)
-	if (Held().has_value() && registry.Valid(*Held()))
-	{
-		// The miracle shown in the hand steps by the game time since its last step in whole milliseconds, at least one
-		// even while the game is paused. It steps no more often than 60 times a second; between its steps it is drawn
-		// where the hand moved it to (PlaceHandEffect).
-		auto& seed = registry.Get<SpellSeed>(*Held());
-		const auto step = Locator::time::has_value()
-		                      ? particles::drawn_steps::StepTime(_handEffectPace, Locator::time::value().GetFrameRealTime(),
-		                                                         Locator::time::value().GetFrameGameTime(), true)
-		                      : std::optional(std::chrono::milliseconds {0});
-		if (seed.handEffect != k_NoEffectHandle && Locator::effectRequestSystem::has_value() && step.has_value())
-		{
-			const auto milliseconds = std::max<int64_t>(step->count(), 1);
-			const auto info = HandEffectInfo();
-			auto& effects = Locator::effectRequestSystem::value();
-			if (!effects.Step(seed.handEffect, info, static_cast<float>(milliseconds) * 0.001f))
-			{
-				seed.handEffect = k_NoEffectHandle;
-			}
-			_handAtStep = info.handPosition;
-			effects.SetDrawOffset(seed.handEffect, glm::vec3(0.0f));
-		}
-	}
 	// A miracle held from this computer's hand, such as the lightning or the rain cloud, keeps up with the hand between
 	// turns. The draw shows its particles that follow the hand at the live hand, with no limit of height.
 	if (Locator::effectRequestSystem::has_value())
@@ -852,6 +826,50 @@ void MagicSystem::Update(float /*seconds*/)
 			}
 		}
 	}
+}
+
+void MagicSystem::AddHandEffectStep(local_draw_walk::SortedPass& sorted, glm::vec3 handOrigin, glm::vec3 camera, bool handDrawn)
+{
+	auto& registry = EntityRegistry();
+	if (!Held().has_value() || !registry.Valid(*Held()))
+	{
+		return;
+	}
+	// The time of the step adds the game time of each frame. Between its steps the miracle shows where the hand moved it
+	// to (PlaceHandEffect).
+	const auto step = Locator::time::has_value()
+	                      ? particles::drawn_steps::StepTime(_handEffectPace, Locator::time::value().GetFrameRealTime(),
+	                                                         Locator::time::value().GetFrameGameTime(), handDrawn)
+	                      : (handDrawn ? std::optional(std::chrono::milliseconds {0}) : std::nullopt);
+	if (!step.has_value() || registry.Get<const SpellSeed>(*Held()).handEffect == k_NoEffectHandle ||
+	    !Locator::effectRequestSystem::has_value())
+	{
+		return;
+	}
+	sorted.Add(local_draw_walk::SortKey(handOrigin, camera), [this, step = *step]() { StepHandEffect(step); });
+}
+
+void MagicSystem::StepHandEffect(std::chrono::milliseconds step)
+{
+	auto& registry = EntityRegistry();
+	if (!Held().has_value() || !registry.Valid(*Held()) || !Locator::effectRequestSystem::has_value())
+	{
+		return;
+	}
+	auto& seed = registry.Get<SpellSeed>(*Held());
+	if (seed.handEffect == k_NoEffectHandle)
+	{
+		return;
+	}
+	const auto milliseconds = std::max<int64_t>(step.count(), 1);
+	const auto info = HandEffectInfo();
+	auto& effects = Locator::effectRequestSystem::value();
+	if (!effects.Step(seed.handEffect, info, static_cast<float>(milliseconds) * 0.001f))
+	{
+		seed.handEffect = k_NoEffectHandle;
+	}
+	_handAtStep = info.handPosition;
+	effects.SetDrawOffset(seed.handEffect, glm::vec3(0.0f));
 }
 
 void MagicSystem::UpdateDispenserFrame(const ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,

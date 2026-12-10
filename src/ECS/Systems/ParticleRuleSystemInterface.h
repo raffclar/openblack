@@ -41,6 +41,11 @@ class ParticleWorldInterface;
 struct ShieldSphere;
 } // namespace openblack::particles
 
+namespace openblack::ecs::local_draw_walk
+{
+class SortedPass;
+} // namespace openblack::ecs::local_draw_walk
+
 namespace openblack::ecs::systems
 {
 
@@ -259,6 +264,14 @@ public:
 	/// Once a frame, by the frame's game time (none while the game is paused): the trails' sheets of light move on, and
 	/// the chain behind the hand steps
 	virtual void UpdateFrame(float gameSeconds, const HandFrame& hand) = 0;
+	/// Once a frame that draws the things of the land: the showers of sparks over objects make their sparks and move
+	/// them on by the frame's game time, in the order of the draw of their effects (see particles::shower_steps). Some
+	/// of these steps go to the pass that the game sorts by depth. Only the effects of the land that show draw their
+	/// showers.
+	virtual void AddShowerSteps(local_draw_walk::SortedPass& /*sorted*/, glm::vec3 /*camera*/, float /*gameSeconds*/,
+	                            bool /*landDrawn*/)
+	{
+	}
 	/// Once a frame, by the frame's real and game time: the textures of the ribbons that show slide along them. They step
 	/// no more often than 60 times a second, and each step takes all the game time since the last.
 	virtual void ScrollChains(std::chrono::milliseconds /*frameRealTime*/, std::chrono::milliseconds /*frameGameTime*/) {}

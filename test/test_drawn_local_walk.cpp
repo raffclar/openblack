@@ -8,7 +8,11 @@
  *******************************************************************************/
 
 #include <array>
+#include <initializer_list>
 #include <limits>
+#include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +21,7 @@
 #include "ECS/Components/WalkPath.h"
 #include "ECS/DrawnLocalWalk.h"
 #include "ECS/Registry.h"
+#include "Particles/ShowerSteps.h"
 
 using namespace openblack::ecs::local_draw_walk;
 
@@ -257,4 +262,92 @@ TEST(DrawnLocalWalk, TheKeyOfTheSortedPassAddsTheSquaresInTheOrderOfTheGame)
 	EXPECT_EQ(SortKey({1.0f, small, small}, camera), 1.0f);
 	EXPECT_EQ(SortKey({small, small, 1.0f}, camera), 1.0f + 0x1.0p-23f);
 	EXPECT_EQ(SortKey({13.0f, 2.0f, 4.0f}, {10.0f, 0.0f, 0.0f}), 29.0f);
+}
+
+namespace
+{
+namespace shower_steps = openblack::particles::shower_steps;
+using openblack::particles::ObjectShower;
+using openblack::particles::draw::DrawPath;
+
+/// Showers over objects that note what their draws do. An object that is not in the map is not there.
+struct ShowerLog
+{
+	std::map<entt::entity, glm::vec3> places;
+	std::vector<std::string> events;
+
+	[[nodiscard]] shower_steps::Actions Actions()
+	{
+		const auto name = [](const ObjectShower& shower) { return std::to_string(entt::to_integral(shower.object)); };
+		return {
+		    .objectOrigin = [this](entt::entity object) -> std::optional<glm::vec3> {
+			    const auto found = places.find(object);
+			    return found != places.end() ? std::optional(found->second) : std::nullopt;
+		    },
+		    .make =
+		        [this, name](ObjectShower& shower) {
+			        shower.sparks.emplace();
+			        events.push_back("make " + name(shower));
+		        },
+		    .step = [this, name](ObjectShower& shower) { events.push_back("step " + name(shower)); },
+		};
+	}
+};
+
+[[nodiscard]] std::vector<std::shared_ptr<ObjectShower>> Showers(std::initializer_list<uint32_t> objects)
+{
+	std::vector<std::shared_ptr<ObjectShower>> showers;
+	for (const auto object : objects)
+	{
+		showers.push_back(std::make_shared<ObjectShower>(ObjectShower {.object = static_cast<entt::entity>(object)}));
+	}
+	return showers;
+}
+} // namespace
+
+// An effect that the game sorts thing by thing makes the sparks of its new showers at its draw. Each shower then moves
+// on in the sorted pass, at the key of its object. The sparks of a shower whose object is not there do not move.
+TEST(DrawnLocalWalk, TheShowersOfASortedEffectMakeTheirSparksAtTheDrawAndStepInTheSortedPass)
+{
+	ShowerLog log;
+	log.places = {{static_cast<entt::entity>(1), {1.0f, 0.0f, 0.0f}}, {static_cast<entt::entity>(2), {3.0f, 0.0f, 0.0f}}};
+	auto showers = Showers({1, 2, 3});
+	// The second shower has its sparks from an earlier frame
+	showers[1]->sparks.emplace();
+	SortedPass pass;
+	shower_steps::Add(pass, DrawPath::Sorted, {}, {}, showers, log.Actions());
+	EXPECT_EQ(log.events, (std::vector<std::string> {"make 1", "make 3"}));
+
+	pass.Run();
+
+	EXPECT_EQ(log.events, (std::vector<std::string> {"make 1", "make 3", "step 2", "step 1"}));
+}
+
+// An effect that the game sorts as one thing draws all its showers in the sorted pass, at the key of its origin, in the
+// order of its draw
+TEST(DrawnLocalWalk, TheShowersOfAnEffectSortedAsOneThingStepAtTheKeyOfItsOrigin)
+{
+	ShowerLog log;
+	log.places = {{static_cast<entt::entity>(1), {1.0f, 0.0f, 0.0f}}, {static_cast<entt::entity>(2), {9.0f, 0.0f, 0.0f}}};
+	SortedPass pass;
+	shower_steps::Add(pass, DrawPath::Queued, {2.0f, 0.0f, 0.0f}, {}, Showers({1, 3, 2}), log.Actions());
+	pass.Add(SortKey({3.0f, 0.0f, 0.0f}, {}), [&log]() { log.events.emplace_back("farther"); });
+	pass.Add(SortKey({1.0f, 0.0f, 0.0f}, {}), [&log]() { log.events.emplace_back("nearer"); });
+	EXPECT_TRUE(log.events.empty());
+
+	pass.Run();
+
+	const std::vector<std::string> expected {"farther", "make 1", "step 1", "make 3", "make 2", "step 2", "nearer"};
+	EXPECT_EQ(log.events, expected);
+}
+
+// An effect that the game draws at once makes and moves its showers at its draw
+TEST(DrawnLocalWalk, TheShowersOfAnEffectDrawnAtOnceStepAtTheDraw)
+{
+	ShowerLog log;
+	log.places = {{static_cast<entt::entity>(1), {1.0f, 0.0f, 0.0f}}};
+	SortedPass pass;
+	shower_steps::Add(pass, DrawPath::Immediate, {}, {}, Showers({1, 2}), log.Actions());
+	EXPECT_EQ(log.events, (std::vector<std::string> {"make 1", "step 1", "make 2"}));
+	EXPECT_TRUE(pass.Empty());
 }

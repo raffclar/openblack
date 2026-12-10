@@ -171,6 +171,7 @@
 #include "Magic/TownBelief.h"
 #include "Online/HttpClientInterface.h"
 #include "Online/NetworkSession.h"
+#include "Particles/DrawnEffectSteps.h"
 #include "Particles/LiquidParticles.h"
 #include "Profiler.h"
 #include "Resources/Loaders.h"
@@ -1281,6 +1282,30 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				updateDrawnScenery();
 				// The static of each fizzing creature slides only when the frame draws its body on the screen
 				Locator::creatureFizzSystem::value().SlideDrawnStatic(frame_pace::Seconds(clock.GetFrameGameTime()));
+				// The hand's draw goes to the sorted pass after the draws of the land, and the miracle in the hand steps
+				// there. The hand shows its effects only while it shows and the frame draws the land.
+				const bool landDrawn = simulation::LandDrawn();
+				if (Locator::magicSystem::has_value())
+				{
+					const auto hand = Locator::handSystem::value()
+					                      .GetOwnHands()[static_cast<size_t>(ecs::systems::HandSystemInterface::Side::Left)];
+					if (const auto* handTransform =
+					        Locator::entitiesRegistry::value().TryGet<const ecs::components::Transform>(hand))
+					{
+						Locator::magicSystem::value().AddHandEffectStep(sortedPass, handTransform->position,
+						                                                Locator::camera::value().GetOrigin(),
+						                                                IsHandDrawn() && landDrawn);
+					}
+				}
+				// Then the effects draw: the showers of sparks over objects make their sparks and move on
+				if (Locator::particleRuleSystem::has_value())
+				{
+					Locator::particleRuleSystem::value().AddShowerSteps(
+					    sortedPass, Locator::camera::value().GetOrigin(),
+					    particles::drawn_steps::FrameSeconds(
+					        std::chrono::duration<float, std::milli>(clock.GetFrameGameTime())),
+					    landDrawn);
+				}
 				// The pass that the game sorts by depth comes after the other draws: the farthest thing steps first
 				sortedPass.Run();
 				// The fast simulation mode makes every frame ready, also the ones it does not draw: the game's things go
