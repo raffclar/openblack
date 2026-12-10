@@ -17,6 +17,11 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+namespace openblack::ecs::local_draw_walk
+{
+class Walk;
+} // namespace openblack::ecs::local_draw_walk
+
 namespace openblack::ecs::systems
 {
 class VegetationInterface
@@ -32,10 +37,10 @@ public:
 	/// Writes this frame's bend points and marks the trees round them, then finds how far each marked tree bends.
 	/// A hand put away (handShown false) writes no new point.
 	virtual void UpdateBendPoints(bool handShown) = 0;
-	/// The trees that the land's draw list draws in this frame crash about where they bend. Each of them also rolls for an
-	/// idle rustle (TreeRustle), and the trees around the camera rustle now and then. Call it after the draw list for the
-	/// frame is ready.
-	virtual void Rustle(std::chrono::duration<float, std::milli> gameTime) = 0;
+	/// Adds the rustle of the trees to the walk of the frame. Each tree that the land draws, from its list or on a track,
+	/// crashes about where it bends. Then it rolls for an idle rustle (TreeRustle), and a tree around the camera rustles
+	/// now and then. Call it after the draw list for the frame is ready.
+	virtual void Rustle(std::chrono::duration<float, std::milli> gameTime, local_draw_walk::Walk& walk) = 0;
 	/// The matrix to draw a tree with: bent when a bend point bends it this frame, else swaying.
 	/// model places the tree, which stands at position, scale times its mesh's size. swaySlot is which of the shared
 	/// sways it follows.

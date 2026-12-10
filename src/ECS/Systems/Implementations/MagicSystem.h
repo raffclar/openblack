@@ -268,7 +268,7 @@ public:
 	void ProcessTurn() override;
 	void Update(float seconds) override;
 	void UpdateDispenserFrame(const ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-	                          std::chrono::milliseconds frameGameTime, bool landDrawn) override;
+	                          std::chrono::milliseconds frameGameTime, bool landDrawn, local_draw_walk::Walk& walk) override;
 	void Reset() override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;

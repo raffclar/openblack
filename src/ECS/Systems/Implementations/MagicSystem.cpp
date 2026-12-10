@@ -26,6 +26,7 @@
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellSeed.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
@@ -854,16 +855,19 @@ void MagicSystem::Update(float /*seconds*/)
 }
 
 void MagicSystem::UpdateDispenserFrame(const ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-                                       std::chrono::milliseconds frameGameTime, bool landDrawn)
+                                       std::chrono::milliseconds frameGameTime, bool landDrawn, local_draw_walk::Walk& walk)
 {
 	const auto seconds = particles::drawn_steps::StepSeconds(_swirlPace, frameRealTime, frameGameTime, landDrawn);
 	if (!Locator::particleRuleSystem::has_value())
 	{
 		return;
 	}
-	auto& particles = Locator::particleRuleSystem::value();
-	const auto& registry = EntityRegistry();
-	const auto stepSwirl = [&](entt::entity entity) {
+	std::vector<entt::entity> dispensers;
+	EntityRegistry().Each<const SpellDispenser>(
+	    [&dispensers](entt::entity entity, const SpellDispenser&) { dispensers.push_back(entity); });
+	const auto stepSwirl = [&drawList, seconds](entt::entity entity, local_draw_walk::Part /*part*/) {
+		const auto& registry = Locator::entitiesRegistry::value();
+		auto& particles = Locator::particleRuleSystem::value();
 		const auto* dispenser = registry.TryGet<const SpellDispenser>(entity);
 		if (dispenser == nullptr || dispenser->effect == ParticleRuleSystemInterface::k_NoEffect)
 		{
@@ -880,22 +884,20 @@ void MagicSystem::UpdateDispenserFrame(const ObjectDrawListSystemInterface& draw
 			particles.ProcessByFrame(dispenser->effect, *seconds);
 		}
 	};
-	std::vector<entt::entity> dispensers;
-	registry.Each<const SpellDispenser>(
-	    [&dispensers](entt::entity entity, const SpellDispenser&) { dispensers.push_back(entity); });
-	const auto order = particles::drawn_steps::DrawOrder(
-	    drawList.GetList(), dispensers, drawList.GetView().has_value(),
-	    [&registry, &drawList](entt::entity entity) { return drawList.Decides(registry, entity); });
-	std::ranges::for_each(order, stepSwirl);
 	// A dispenser that is not on the land's list is not drawn, so its swirl does not show with its last step
-	for (const auto entity : particles::drawn_steps::LeftOut(dispensers, order))
-	{
-		const auto& dispenser = registry.Get<const SpellDispenser>(entity);
-		if (dispenser.effect != ParticleRuleSystemInterface::k_NoEffect)
+	const auto hideSwirls = [](std::span<const entt::entity> leftOut) {
+		const auto& registry = Locator::entitiesRegistry::value();
+		for (const auto entity : leftOut)
 		{
-			particles.SetShown(dispenser.effect, false);
+			const auto* dispenser = registry.TryGet<const SpellDispenser>(entity);
+			if (dispenser != nullptr && dispenser->effect != ParticleRuleSystemInterface::k_NoEffect)
+			{
+				Locator::particleRuleSystem::value().SetShown(dispenser->effect, false);
+			}
 		}
-	}
+	};
+	// The dispenser steps its swirl before it draws its building and the flames of the building
+	walk.Add(local_draw_walk::Slot::BeforeModel, std::move(dispensers), stepSwirl, hideSwirls);
 }
 
 void MagicSystem::Reset()

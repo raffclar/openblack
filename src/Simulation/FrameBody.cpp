@@ -39,7 +39,6 @@
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FieldSystemInterface.h"
-#include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/FireflySystemInterface.h"
 #include "ECS/Systems/FishFarmSystemInterface.h"
 #include "ECS/Systems/FootprintSystemInterface.h"
@@ -229,11 +228,6 @@ void PlayFrameEffects(FrameViewInterface& view)
 	if (Locator::cameraPathSystem::has_value())
 	{
 		Locator::cameraPathSystem::value().ShowPlaced(clock.GetTurnFraction());
-	}
-	{
-		// The flames, steam and smoke of what burns move on
-		auto fire = profiler.BeginScoped(Profiler::Stage::FireUpdate);
-		Locator::fireSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime());
 	}
 	// The vortices' swirls and effects step with the frame, and their marks on the ground follow their openness
 	if (Locator::vortexSystem::has_value())

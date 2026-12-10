@@ -13,6 +13,11 @@
 
 #include <chrono>
 
+namespace openblack::ecs::local_draw_walk
+{
+class Walk;
+} // namespace openblack::ecs::local_draw_walk
+
 namespace openblack::ecs::systems
 {
 
@@ -21,8 +26,9 @@ class AbodeSoundSystemInterface
 {
 public:
 	virtual ~AbodeSoundSystemInterface() = default;
-	/// Once a frame, with the game time of the frame: each building that the game draws can make its sound
-	virtual void Update(std::chrono::duration<float, std::milli> gameTime) = 0;
+	/// Once a frame, with the game time of the frame: adds the sounds to the walk of the frame. Each building that the
+	/// game draws can make its sound, after the flames of its draw.
+	virtual void Update(std::chrono::duration<float, std::milli> gameTime, local_draw_walk::Walk& walk) = 0;
 	/// The number of sounds that the buildings made since the game started, for the inspector
 	[[nodiscard]] virtual uint32_t GetSoundCount() const = 0;
 };

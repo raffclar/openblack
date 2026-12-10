@@ -66,6 +66,7 @@
 #include "ECS/Components/LearningMarker.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/DrawnOnScreen.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/FloatingNumber.h"
@@ -1193,41 +1194,54 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 						                                         Locator::objectDrawListSystem::value(),
 						                                         clock.GetFrameRealTime(), clock.GetFrameGameTime());
 					}
-					// The trees that the list draws crash about where they bend, and rustle now and then
+					// The own draw of each thing takes its local random numbers in the order of the draw. The systems give
+					// their steps to one walk, and the walk does them thing by thing.
+					ecs::local_draw_walk::Walk drawnWalk;
+					const bool landDrawn = simulation::LandDrawn();
+					auto& drawList = Locator::objectDrawListSystem::value();
+					// The flames, steam and smoke of what burns move on as the frame draws it
 					{
-						auto vegetation = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
-						Locator::vegetation::value().Rustle(gameTime);
+						auto fire = profiler.BeginScoped(Profiler::Stage::FireUpdate);
+						Locator::fireSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime(), drawnWalk);
 					}
+					// The trees that the land draws crash about where they bend, and rustle now and then
+					Locator::vegetation::value().Rustle(gameTime, drawnWalk);
 					// The towns' buildings that the list draws can make their sounds
 					if (Locator::abodeSoundSystem::has_value())
 					{
 						Locator::abodeSoundSystem::value().Update(
-						    std::chrono::duration<float, std::milli>(clock.GetFrameGameTime()));
+						    std::chrono::duration<float, std::milli>(clock.GetFrameGameTime()), drawnWalk);
 					}
-					// The pools of the teleport stones, the swirls of the dispensers and the effects of the vortices over the
-					// land show only while the list draws their things, and move on only in a frame that draws the land
-					const bool landDrawn = simulation::LandDrawn();
-					auto& drawList = Locator::objectDrawListSystem::value();
+					// The pools of the teleport stones and the swirls of the dispensers show only while the list draws their
+					// things, and move on only in a frame that draws the land
 					if (Locator::teleportSystem::has_value())
 					{
 						Locator::teleportSystem::value().UpdateFrame(drawList, clock.GetFrameRealTime(),
-						                                             clock.GetFrameGameTime(), landDrawn);
+						                                             clock.GetFrameGameTime(), landDrawn, drawnWalk);
 					}
 					if (Locator::magicSystem::has_value())
 					{
 						Locator::magicSystem::value().UpdateDispenserFrame(drawList, clock.GetFrameRealTime(),
-						                                                   clock.GetFrameGameTime(), landDrawn);
-					}
-					if (Locator::vortexSystem::has_value())
-					{
-						Locator::vortexSystem::value().UpdateDrawnFrame(drawList, clock.GetFrameRealTime(),
-						                                                clock.GetFrameGameTime(), landDrawn);
+						                                                   clock.GetFrameGameTime(), landDrawn, drawnWalk);
 					}
 					// The chains of the creatures that draw a gesture move on only in the frames that draw the creatures
 					if (Locator::creatureMindSystem::has_value())
 					{
-						Locator::creatureMindSystem::value().UpdateDrawnGestureChains(drawList, clock.GetFrameRealTime(),
-						                                                              clock.GetFrameGameTime(), landDrawn);
+						Locator::creatureMindSystem::value().UpdateDrawnGestureChains(
+						    drawList, clock.GetFrameRealTime(), clock.GetFrameGameTime(), landDrawn, drawnWalk);
+					}
+					{
+						auto vegetation = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
+						auto& registry = Locator::entitiesRegistry::value();
+						drawnWalk.Run(drawList.GetList(), ecs::local_draw_walk::TrackThings(registry),
+						              drawList.GetView().has_value(),
+						              [&registry, &drawList](entt::entity thing) { return drawList.Decides(registry, thing); });
+					}
+					// The effects of the vortices over the land show only while the list draws them
+					if (Locator::vortexSystem::has_value())
+					{
+						Locator::vortexSystem::value().UpdateDrawnFrame(drawList, clock.GetFrameRealTime(),
+						                                                clock.GetFrameGameTime(), landDrawn);
 					}
 					// The globes that the list draws run their glint on
 					if (Locator::miracleFxSystem::has_value())
