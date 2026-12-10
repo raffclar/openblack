@@ -153,6 +153,8 @@ void TimeSystem::StartDraw()
 	const auto ticks = Ticks();
 	const auto step = static_cast<int32_t>(ticks - _lastDrawTicks);
 	_frameRealMs = step > 0 ? static_cast<uint32_t>(step) : 1u;
+	// The paces of the effects count only the milliseconds that went
+	_framePaceMs = step > 0 ? static_cast<uint32_t>(step) : 0u;
 	_lastDrawTicks = ticks;
 }
 

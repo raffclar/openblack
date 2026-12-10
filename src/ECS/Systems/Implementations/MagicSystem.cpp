@@ -838,7 +838,7 @@ void MagicSystem::AddHandEffectStep(local_draw_walk::SortedPass& sorted, glm::ve
 	// The time of the step adds the game time of each frame. Between its steps the miracle shows where the hand moved it
 	// to (PlaceHandEffect).
 	const auto step = Locator::time::has_value()
-	                      ? particles::drawn_steps::StepTime(_handEffectPace, Locator::time::value().GetFrameRealTime(),
+	                      ? particles::drawn_steps::StepTime(_handEffectPace, Locator::time::value().GetFramePaceTime(),
 	                                                         Locator::time::value().GetFrameGameTime(), handDrawn)
 	                      : (handDrawn ? std::optional(std::chrono::milliseconds {0}) : std::nullopt);
 	if (!step.has_value() || registry.Get<const SpellSeed>(*Held()).handEffect == k_NoEffectHandle ||

@@ -1082,7 +1082,7 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 	const bool inTemple = drawDesc.frame->templeActive;
 	if (!_warmingUp && !inTemple && drawDesc.viewId == RenderPass::Main)
 	{
-		_screenGlow->Want(_screenGlowStrength, drawDesc.frame->clock.frameRealTime);
+		_screenGlow->Want(_screenGlowStrength, drawDesc.frame->clock.framePaceTime);
 	}
 }
 

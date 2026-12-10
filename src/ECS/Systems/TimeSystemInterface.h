@@ -98,6 +98,11 @@ public:
 	/// less those at the start of the last draw, at least 1: what the hand and the camera step by. Before the draw of the
 	/// frame starts, it is the time of the last draw.
 	[[nodiscard]] virtual std::chrono::milliseconds GetFrameRealTime() const = 0;
+	/// The real time of the frame in whole milliseconds that the effects which step at most 60 times a second count
+	/// towards their next step. It is the same as GetFrameRealTime, but it is none when the wall clock's whole
+	/// milliseconds did not change since the last draw. Thus a frame shorter than a millisecond does not bring the next
+	/// step sooner. Above 1000 frames a second, each step then takes the game time of 1000/60 milliseconds, as at 60.
+	[[nodiscard]] virtual std::chrono::milliseconds GetFramePaceTime() const { return GetFrameRealTime(); }
 	/// The input clock counts the fixed steps that the player's input takes in this frame, by the time that the hand and
 	/// the camera step by (see CameraStep)
 	virtual void StepInput(std::chrono::microseconds stepTime) = 0;

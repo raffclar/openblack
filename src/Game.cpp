@@ -1421,6 +1421,7 @@ bool Game::RunFrame() noexcept
 			if (_onlyDrawsHeldFrame)
 			{
 				_drawnFrame->clock.frameRealTime = std::chrono::milliseconds(0);
+				_drawnFrame->clock.framePaceTime = std::chrono::milliseconds(0);
 			}
 			auto section = profiler.BeginScoped(Profiler::Stage::SceneDraw);
 			auto drawDesc = SceneDrawDesc(config, *_drawnFrame, IsHandDrawn());

@@ -185,7 +185,7 @@ void ParticleRuleSystem::StepLocalHandEffects(const HandFrame& hand)
 		return;
 	}
 	const auto& time = Locator::time::value();
-	const auto step = particles::drawn_steps::StepTime(_localHandPace, time.GetFrameRealTime(), time.GetFrameGameTime(), true);
+	const auto step = particles::drawn_steps::StepTime(_localHandPace, time.GetFramePaceTime(), time.GetFrameGameTime(), true);
 	if (!step.has_value())
 	{
 		return;

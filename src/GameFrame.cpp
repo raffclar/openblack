@@ -1120,7 +1120,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				{
 					Locator::scriptHighlightSystem::value().UpdateFrame(
 					    std::chrono::duration<float, std::milli>(gameTime).count(), clock.GetTurnFraction(),
-					    Locator::camera::value().GetOrigin(), clock.GetFrameRealTime(), simulation::LandDrawn());
+					    Locator::camera::value().GetOrigin(), clock.GetFramePaceTime(), simulation::LandDrawn());
 				}
 				Locator::animatedStaticSystem::value().Update(clock.GetFrameGameTime());
 				if (Locator::villageTotemSystem::has_value())
@@ -1130,7 +1130,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				// The puzzle totems that the list draws take the steps of their slides
 				if (Locator::puzzleTotemSystem::has_value())
 				{
-					Locator::puzzleTotemSystem::value().UpdateFrame(clock.GetFrameRealTime());
+					Locator::puzzleTotemSystem::value().UpdateFrame(clock.GetFramePaceTime());
 				}
 			};
 			// The mists, the sky's clouds and the storms' clouds animate only in a frame that draws them on the screen
@@ -1138,12 +1138,12 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				const bool landDrawn = simulation::LandDrawn();
 				if (Locator::mistSystem::has_value())
 				{
-					Locator::mistSystem::value().UpdateDrawnFrame(view, clock.GetFrameRealTime(), clock.GetFrameGameTime(),
+					Locator::mistSystem::value().UpdateDrawnFrame(view, clock.GetFramePaceTime(), clock.GetFrameGameTime(),
 					                                              landDrawn);
 				}
 				if (Locator::cloudSystem::has_value())
 				{
-					Locator::cloudSystem::value().AnimateStormClouds(view, clock.GetFrameRealTime(), clock.GetFrameGameTime(),
+					Locator::cloudSystem::value().AnimateStormClouds(view, clock.GetFramePaceTime(), clock.GetFrameGameTime(),
 					                                                 landDrawn);
 				}
 				// The puffs of mist of the particle effects animate the same way. In the temple, the camera of the temple
@@ -1159,7 +1159,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 						return ecs::MistOnScreen(puffView, position, size);
 					};
 					Locator::particleRuleSystem::value().AnimateMists(onScreen, clock.GetTurnFraction(),
-					                                                  clock.GetFrameRealTime(), clock.GetFrameGameTime(),
+					                                                  clock.GetFramePaceTime(), clock.GetFrameGameTime(),
 					                                                  landDrawn, templeDrawn);
 				}
 			};
@@ -1197,7 +1197,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 					{
 						Locator::snowSystem::value().StepObjects(Locator::entitiesRegistry::value(),
 						                                         Locator::objectDrawListSystem::value(),
-						                                         clock.GetFrameRealTime(), clock.GetFrameGameTime());
+						                                         clock.GetFramePaceTime(), clock.GetFrameGameTime());
 					}
 					// The own draw of each thing takes its local random numbers in the order of the draw. The systems give
 					// their steps to one walk, and the walk does them thing by thing.
@@ -1207,7 +1207,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 					// The flames, steam and smoke of what burns move on as the frame draws it
 					{
 						auto fire = profiler.BeginScoped(Profiler::Stage::FireUpdate);
-						Locator::fireSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime(), drawnWalk);
+						Locator::fireSystem::value().Update(clock.GetFramePaceTime(), clock.GetFrameGameTime(), drawnWalk);
 					}
 					// The trees that the land draws crash about where they bend, and rustle now and then
 					Locator::vegetation::value().Rustle(gameTime, drawnWalk);
@@ -1221,19 +1221,19 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 					// things, and move on only in a frame that draws the land
 					if (Locator::teleportSystem::has_value())
 					{
-						Locator::teleportSystem::value().UpdateFrame(drawList, clock.GetFrameRealTime(),
+						Locator::teleportSystem::value().UpdateFrame(drawList, clock.GetFramePaceTime(),
 						                                             clock.GetFrameGameTime(), landDrawn, drawnWalk);
 					}
 					if (Locator::magicSystem::has_value())
 					{
-						Locator::magicSystem::value().UpdateDispenserFrame(drawList, clock.GetFrameRealTime(),
+						Locator::magicSystem::value().UpdateDispenserFrame(drawList, clock.GetFramePaceTime(),
 						                                                   clock.GetFrameGameTime(), landDrawn, drawnWalk);
 					}
 					// The chains of the creatures that draw a gesture move on only in the frames that draw the creatures
 					if (Locator::creatureMindSystem::has_value())
 					{
 						Locator::creatureMindSystem::value().UpdateDrawnGestureChains(
-						    drawList, clock.GetFrameRealTime(), clock.GetFrameGameTime(), landDrawn, drawnWalk);
+						    drawList, clock.GetFramePaceTime(), clock.GetFrameGameTime(), landDrawn, drawnWalk);
 					}
 					// The village centres and the icons of the worship sites step the effects of the holders of their seeds as
 					// the land draws them. The globes step the miracles in them, and the scrolls and signs step their effects.
@@ -1249,14 +1249,14 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 					{
 						Locator::scriptHighlightSystem::value().AddDrawSteps(
 						    drawnWalk, sortedPass, std::chrono::duration<float, std::milli>(gameTime).count(),
-						    Locator::camera::value().GetOrigin(), clock.GetFrameRealTime(), landDrawn);
+						    Locator::camera::value().GetOrigin(), clock.GetFramePaceTime(), landDrawn);
 					}
 					// The vortices show their effects over the land only while the list draws them. Their effects step in the
 					// sorted pass.
 					if (Locator::vortexSystem::has_value())
 					{
 						Locator::vortexSystem::value().AddDrawSteps(
-						    drawList, drawnWalk, sortedPass, Locator::camera::value().GetOrigin(), clock.GetFrameRealTime(),
+						    drawList, drawnWalk, sortedPass, Locator::camera::value().GetOrigin(), clock.GetFramePaceTime(),
 						    clock.GetFrameGameTime(), landDrawn);
 					}
 					{
@@ -1276,7 +1276,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				if (Locator::designedWaterfallSystem::has_value())
 				{
 					Locator::designedWaterfallSystem::value().UpdateFrame(
-					    Locator::entitiesRegistry::value().Context().mapScriptGlobals.landNumber, clock.GetFrameRealTime(),
+					    Locator::entitiesRegistry::value().Context().mapScriptGlobals.landNumber, clock.GetFramePaceTime(),
 					    clock.GetFrameGameTime(), simulation::LandDrawn());
 				}
 				updateDrawnScenery();

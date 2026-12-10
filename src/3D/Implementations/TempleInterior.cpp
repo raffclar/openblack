@@ -1830,8 +1830,9 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(dt);
 		const auto gameTime =
 		    Locator::time::has_value() ? Locator::time::value().GetFrameGameTime() : std::chrono::milliseconds {0};
-		_caveEffectStep = particles::drawn_steps::StepSeconds(_caveEffectPace, realTime, realTime, true);
-		_mapEffectStep = particles::drawn_steps::StepSeconds(_mapEffectPace, realTime, gameTime, true);
+		const auto paceTime = Locator::time::has_value() ? Locator::time::value().GetFramePaceTime() : realTime;
+		_caveEffectStep = particles::drawn_steps::StepSeconds(_caveEffectPace, paceTime, paceTime, true);
+		_mapEffectStep = particles::drawn_steps::StepSeconds(_mapEffectPace, paceTime, gameTime, true);
 		// The creature's room moves its waterfall on by the whole milliseconds of the frame's real time
 		_waterfallSlide += static_cast<float>(realTime.count()) * k_WaterfallSlidePerMillisecond;
 		_waterfallSlide -= std::floor(_waterfallSlide);

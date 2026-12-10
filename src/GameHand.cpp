@@ -1130,7 +1130,7 @@ void Game::UpdateHandFrame(std::chrono::microseconds deltaTime)
 			// The globes show their miracles where they are now, a globe in the hand where the hand holds it, each turned
 			// to face the camera as it is drawn
 			auto miracleGlobes = profiler.BeginScoped(Profiler::Stage::MiracleGlobesUpdate);
-			Locator::miracleFxSystem::value().UpdateGlobes(Locator::time::value().GetFrameRealTime(),
+			Locator::miracleFxSystem::value().UpdateGlobes(Locator::time::value().GetFramePaceTime(),
 			                                               Locator::time::value().GetFrameGameTime(), simulation::LandDrawn());
 		}
 
