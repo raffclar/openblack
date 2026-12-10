@@ -20,14 +20,14 @@
 #include <glm/matrix.hpp>
 #include <spdlog/spdlog.h>
 
-#include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "Camera/Camera.h"
 #include "Common/GameRandom.h"
-#include "ECS/Components/Mesh.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/AdvisorVoiceSystemInterface.h"
+#include "ECS/Systems/Implementations/ObjectMeasures.h"
+#include "ECS/ThingMapPlace.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Help/AdvisorVoices.h"
 #include "Help/SpiritPose.h"
@@ -149,6 +149,18 @@ std::vector<glm::mat4> AdvisorSystem::PoseSoFar(int advisor) const
 	return EvaluatePose(model->rig, model->data, dude.Layers(), ModelMatrix(dude.Rows(), dude.Position()));
 }
 
+std::optional<ObjectInfo> ecs::systems::AdvisorSeenThing(const ecs::Registry& registry, entt::entity thing)
+{
+	if (!registry.Valid(thing) || !registry.AllOf<components::Transform>(thing))
+	{
+		return std::nullopt;
+	}
+	// The advisor sees the thing at its map position, at the height of the land there plus its altitude. A point adds
+	// the height of the thing, as the creatures and the camera measure it.
+	return ObjectInfo {.position = ecs::thing_map_place::PointOf(registry, thing),
+	                   .height = object_measures::Height(registry, thing)};
+}
+
 Queries AdvisorSystem::MakeQueries()
 {
 	Queries queries;
@@ -211,28 +223,7 @@ Queries AdvisorSystem::MakeQueries()
 		{
 			return std::nullopt;
 		}
-		const auto entity = static_cast<entt::entity>(object);
-		auto& registry = Locator::entitiesRegistry::value();
-		if (!registry.Valid(entity))
-		{
-			return std::nullopt;
-		}
-		const auto* transform = registry.TryGet<components::Transform>(entity);
-		if (transform == nullptr)
-		{
-			return std::nullopt;
-		}
-		ObjectInfo info {.position = transform->position, .height = 0.0f};
-		// An object stands as tall as its mesh's box, scaled
-		if (const auto* mesh = registry.TryGet<components::Mesh>(entity); mesh != nullptr)
-		{
-			const auto& meshes = Locator::resources::value().GetMeshes();
-			if (meshes.Contains(mesh->id))
-			{
-				info.height = meshes.Handle(mesh->id)->GetBoundingBox().Size().y * transform->scale.y;
-			}
-		}
-		return info;
+		return AdvisorSeenThing(Locator::entitiesRegistry::value(), static_cast<entt::entity>(object));
 	};
 	return queries;
 }
