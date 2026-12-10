@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <array>
 #include <optional>
 
 #include "Enums.h"
@@ -96,6 +97,22 @@ enum class NewPitStep : uint8_t
 		return NewPitStep::None;
 	}
 	return amount == 0 ? NewPitStep::Remove : NewPitStep::Release;
+}
+
+/// What the land script command for the temporary piles of a town puts in one of the piles
+struct LandScriptGift
+{
+	ResourceType type;
+	uint32_t amount;
+};
+/// The land script command finds or makes the food pile and then the wood pile of the town. Then it adds the food and
+/// then the wood. It takes each number as an unsigned number, and it adds to a pile also when the number is 0.
+[[nodiscard]] constexpr std::array<LandScriptGift, k_Kinds> LandScriptGifts(int32_t food, int32_t wood)
+{
+	return {{
+	    {.type = ResourceType::Food, .amount = static_cast<uint32_t>(food)},
+	    {.type = ResourceType::Wood, .amount = static_cast<uint32_t>(wood)},
+	}};
 }
 
 } // namespace openblack::ecs::temporary_store

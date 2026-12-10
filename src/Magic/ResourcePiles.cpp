@@ -148,9 +148,9 @@ uint32_t piles::PileSoundSample(ResourceType type, uint32_t amount, uint32_t tic
 	return type == ResourceType::Food ? k_FoodBigThud + (tick & 1u) : k_WoodBigThud + tick % k_SixThuds;
 }
 
-bool piles::Thuds(PotInfo type)
+bool piles::Thuds(PotInfo type, PotType potType)
 {
-	return type != PotInfo::HandWood && type != PotInfo::HandFood;
+	return potType != PotType::Pot && type != PotInfo::HandWood && type != PotInfo::HandFood;
 }
 
 glm::ivec2 piles::CellOf(glm::vec2 xz)
