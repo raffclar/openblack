@@ -331,3 +331,58 @@ TEST(CreatureTurnPose, TheProductOfTwoBonesHasTheBitsOfTheGlmProduct)
 		EXPECT_TRUE(same(world[bone], placement * bones[bone]));
 	}
 }
+
+TEST(CreatureTurnPose, TheTurnRowsGiveTheBitsOfTheMatrixOperations)
+{
+	using skeletal_animation::Matrix;
+	using skeletal_animation::TurnRows;
+	std::mt19937 random(43);
+	std::uniform_real_distribution<float> value(-2.0f, 2.0f);
+	const auto randomMatrix = [&]() {
+		Matrix m {};
+		for (auto& row : m)
+		{
+			for (auto& element : row)
+			{
+				element = value(random);
+			}
+		}
+		return m;
+	};
+	const auto same = [](const Matrix& a, const Matrix& b) {
+		for (size_t r = 0; r < 3; ++r)
+		{
+			for (size_t c = 0; c < 3; ++c)
+			{
+				if (std::bit_cast<uint32_t>(a[r][c]) != std::bit_cast<uint32_t>(b[r][c]))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	};
+	for (int i = 0; i < 2000; ++i)
+	{
+		auto a = randomMatrix();
+		auto b = randomMatrix();
+		if (i % 4 == 1)
+		{
+			// Zeros with a sign, and a row of zeros that the normalisation keeps
+			a[0][1] = -0.0f;
+			b[1][0] = -0.0f;
+			a[2] = {0.0f, -0.0f, 0.0f};
+		}
+		const auto t = value(random) * 0.5f + 0.5f;
+		const auto rowsA = TurnRows::Load(a);
+		const auto rowsB = TurnRows::Load(b);
+		ASSERT_TRUE(same(rowsA.ToMatrix(), a)) << "matrix " << i;
+		ASSERT_TRUE(same(Multiply(rowsA, rowsB).ToMatrix(), skeletal_animation::Multiply(a, b))) << "product " << i;
+		ASSERT_TRUE(same(Transpose(rowsA).ToMatrix(), skeletal_animation::Transpose(a))) << "transpose " << i;
+		ASSERT_TRUE(same(Lerp(rowsA, rowsB, t).ToMatrix(), skeletal_animation::Lerp(a, b, t))) << "lerp " << i;
+		ASSERT_TRUE(same(NormaliseRows(rowsA).ToMatrix(), skeletal_animation::NormaliseRows(a))) << "normalise " << i;
+		ASSERT_TRUE(same(NormaliseRows(Lerp(rowsA, rowsB, t)).ToMatrix(),
+		                 skeletal_animation::NormaliseRows(skeletal_animation::Lerp(a, b, t))))
+		    << "blend " << i;
+	}
+}
