@@ -29,6 +29,7 @@
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/LivingReaction.h"
+#include "ECS/Components/Physics.h"
 #include "ECS/Components/ScriptRemind.h"
 #include "ECS/Components/TeleportStone.h"
 #include "ECS/Components/Town.h"
@@ -329,6 +330,24 @@ TEST_F(VillagerWalkStates, AVillagerInTheHandTakesNoStep)
 	_steps->arrives = true;
 	Locator::entitiesRegistry::value().Assign<InHand>(_villager);
 	villager_home::MoveToPos(Action());
+	EXPECT_TRUE(_steps->steps.empty());
+	EXPECT_EQ(Top(), VillagerStates::MoveToPos);
+}
+
+// A villager that flies does nothing of its own, but the time of its magic food decreases on every tenth turn
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, TheMagicFoodOfAFlyingVillagerWearsOff)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Assign<InPhysics>(_villager);
+	registry.Get<Villager>(_villager).foodSpeedUp = 5;
+	const auto turns = Action().turnsSinceStateChange;
+
+	// With no clock the turn is 0, a tenth turn
+	Locator::livingActionSystem::value().VillagerTurn(_villager);
+
+	EXPECT_EQ(registry.Get<const Villager>(_villager).foodSpeedUp, 4);
+	EXPECT_EQ(Action().turnsSinceStateChange, turns + 1);
 	EXPECT_TRUE(_steps->steps.empty());
 	EXPECT_EQ(Top(), VillagerStates::MoveToPos);
 }
