@@ -29,6 +29,11 @@ namespace openblack::graphics
 class Texture2D;
 } // namespace openblack::graphics
 
+namespace openblack::ecs::local_draw_walk
+{
+class Walk;
+} // namespace openblack::ecs::local_draw_walk
+
 namespace openblack::ecs::systems
 {
 class ObjectDrawListSystemInterface;
@@ -55,6 +60,9 @@ public:
 	/// time of the frame. On a frame that draws all of the list, each listed globe stays drawn while its sphere shows on
 	/// the screen.
 	virtual void UpdateDrawnGlobes(ObjectDrawListSystemInterface& /*drawList*/, std::chrono::milliseconds /*frameGameTime*/) {}
+	/// Before the walk of the land's draw: the draw of each globe steps the effect in it, then places the model of its seed
+	/// where UpdateGlobes put it. A globe that the walk does not visit takes no step.
+	virtual void AddGlobeSteps(local_draw_walk::Walk& /*walk*/) {}
 	/// At the start of each turn: each miracle's pile stands on the land where it is, as the land is now
 	virtual void PlacePilesOnLand() {}
 	/// Loads the models of the globes and their bands, if they are not loaded. The first update of the globes also

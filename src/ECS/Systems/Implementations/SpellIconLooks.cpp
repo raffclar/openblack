@@ -11,8 +11,11 @@
 
 #include <cstdint>
 
+#include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -26,6 +29,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/DrawnOnScreen.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/PlayerColour.h"
@@ -242,7 +246,8 @@ void SpellIconSystem::UpdateHolderEffects(std::chrono::milliseconds frameRealTim
                                           bool landDrawn, bool showsWorld)
 {
 	_handsToLight.clear();
-	const auto step = particles::drawn_steps::StepSeconds(_holderPace, frameRealTime, frameGameTime, landDrawn);
+	_drawnSeeds.clear();
+	_holderStep = particles::drawn_steps::StepSeconds(_holderPace, frameRealTime, frameGameTime, landDrawn);
 	if (!Locator::infoConstants::has_value())
 	{
 		return;
@@ -278,16 +283,20 @@ void SpellIconSystem::UpdateHolderEffects(std::chrono::milliseconds frameRealTim
 	                       : drawers;
 	const auto* sites = Locator::worshipSiteSystem::has_value() ? &Locator::worshipSiteSystem::value() : nullptr;
 	const float gameSeconds = frame_pace::Seconds(frameGameTime);
-	// The seed turns, and the effect of its holder continues, only in a frame that draws the seed
-	const auto drawSeed = [this, particles, step, gameSeconds](entt::entity seed, bool drawn, std::optional<uint8_t> alpha) {
+	// The seed turns only in a frame that draws the seed. The walk of the land's draw steps the effect of its holder (see
+	// AddHolderSteps).
+	std::vector<entt::entity> drawnSeeds;
+	const auto drawSeed = [this, particles, gameSeconds, &drawnSeeds](entt::entity seed, bool drawn,
+	                                                                  std::optional<uint8_t> alpha) {
 		TurnSeedOf(seed, gameSeconds, drawn);
-		if (particles != nullptr)
+		if (particles != nullptr && PrepareHolderEffect(seed, drawn, alpha) && drawn)
 		{
-			StepHolderEffect(seed, drawn, step, alpha);
+			drawnSeeds.push_back(seed);
 		}
 	};
 	for (const auto drawer : order)
 	{
+		drawnSeeds.clear();
 		// The icon of a worship site draws its seed only while the land shows the icon (see Shown) and the icon is on the
 		// screen. The effect has the alpha of the model of the icon.
 		if (const auto* icon = registry.TryGet<const WorshipIcon>(drawer))
@@ -295,6 +304,10 @@ void SpellIconSystem::UpdateHolderEffects(std::chrono::milliseconds frameRealTim
 			const bool built = sites != nullptr && sites->IsBuilt(icon->site);
 			const bool shown = built && Shown(drawer);
 			drawSeed(drawer, landDrawn && shown && ecs::DrawnOnScreen(registry, drawer), looks::HolderAlpha(ShownTint(drawer)));
+			if (!drawnSeeds.empty())
+			{
+				_drawnSeeds.emplace_back(drawer, drawnSeeds);
+			}
 			continue;
 		}
 		for (const auto hand : registry.Get<const CentreHands>(drawer).hands)
@@ -311,7 +324,33 @@ void SpellIconSystem::UpdateHolderEffects(std::chrono::milliseconds frameRealTim
 				}
 			}
 		}
+		if (!drawnSeeds.empty())
+		{
+			_drawnSeeds.emplace_back(drawer, drawnSeeds);
+		}
 	}
+}
+
+void SpellIconSystem::AddHolderSteps(ecs::local_draw_walk::Walk& walk)
+{
+	std::vector<entt::entity> drawers;
+	drawers.reserve(_drawnSeeds.size());
+	std::ranges::transform(_drawnSeeds, std::back_inserter(drawers), [](const auto& drawn) { return drawn.first; });
+	// The draw of a village centre steps the effects of its stone hands in the order of their places, after the building.
+	// The draw of an icon steps the effect of its seed after its model.
+	walk.Add(ecs::local_draw_walk::Slot::AfterModel, std::move(drawers),
+	         [this](entt::entity drawer, ecs::local_draw_walk::Part) {
+		         const auto found =
+		             std::ranges::find(_drawnSeeds, drawer, &std::pair<entt::entity, std::vector<entt::entity>>::first);
+		         if (found == _drawnSeeds.end())
+		         {
+			         return;
+		         }
+		         for (const auto seed : found->second)
+		         {
+			         StepDrawnHolderEffect(seed);
+		         }
+	         });
 }
 
 void SpellIconSystem::TurnSeedOf(entt::entity icon, float gameSeconds, bool drawn)
@@ -370,7 +409,7 @@ void SpellIconSystem::LightHandHolderEffects()
 	}
 }
 
-void SpellIconSystem::StepHolderEffect(entt::entity icon, bool drawn, std::optional<float> step, std::optional<uint8_t> alpha)
+bool SpellIconSystem::PrepareHolderEffect(entt::entity icon, bool drawn, std::optional<uint8_t> alpha)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	auto& particles = Locator::particleRuleSystem::value();
@@ -379,7 +418,7 @@ void SpellIconSystem::StepHolderEffect(entt::entity icon, bool drawn, std::optio
 	const auto& seed = magic::GetSpellSeedInfo(info, shown.seed);
 	if (seed.holderParticle == ParticleType::None)
 	{
-		return;
+		return false;
 	}
 	const auto player = world_objects::IconPlayer(registry, icon);
 	auto found = _holderEffects.find(icon);
@@ -391,7 +430,7 @@ void SpellIconSystem::StepHolderEffect(entt::entity icon, bool drawn, std::optio
 		    seed.holderParticle, shown.middle + glm::vec3(0.0f, seed.holderHeight * k_HandSeedScale, 0.0f), k_HandSeedScale);
 		if (effect == ParticleRuleSystemInterface::k_NoEffect)
 		{
-			return;
+			return false;
 		}
 		particles.KeepOutOfSaves(effect);
 		// The icon draws the effect of its seed at its place in the land's draw list. A village centre draws the seeds of
@@ -421,16 +460,32 @@ void SpellIconSystem::StepHolderEffect(entt::entity icon, bool drawn, std::optio
 	particles.SetShown(found->second.effect, drawn);
 	if (!drawn)
 	{
-		return;
+		return true;
 	}
 	if (auto* running = alpha.has_value() ? particles.Find(found->second.effect) : nullptr; running != nullptr)
 	{
 		running->SetGlobalAlpha(static_cast<float>(*alpha));
 	}
-	// The effect moves on with the place of the model from the last draw. Then the frame draws the model in its new place.
-	if (step.has_value())
+	return true;
+}
+
+void SpellIconSystem::StepDrawnHolderEffect(entt::entity icon)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto found = _holderEffects.find(icon);
+	if (found == _holderEffects.end() || !registry.Valid(icon) || !registry.AllOf<IconSeed>(icon) ||
+	    !Locator::particleRuleSystem::has_value() || !Locator::infoConstants::has_value())
 	{
-		particles.ProcessByFrame(found->second.effect, *step);
+		return;
+	}
+	auto& particles = Locator::particleRuleSystem::value();
+	const auto& info = Locator::infoConstants::value();
+	const auto& shown = registry.Get<const IconSeed>(icon);
+	const auto& seed = magic::GetSpellSeedInfo(info, shown.seed);
+	// The effect moves on with the place of the model from the last draw. Then the frame draws the model in its new place.
+	if (_holderStep.has_value())
+	{
+		particles.ProcessByFrame(found->second.effect, *_holderStep);
 	}
 	if (seed.useMesh == 0)
 	{

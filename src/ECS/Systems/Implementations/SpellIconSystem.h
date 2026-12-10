@@ -19,6 +19,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "Common/FramePace.h"
@@ -105,6 +106,7 @@ public:
 	[[nodiscard]] std::vector<ChargePulse> ChargePulses() const override;
 	void UpdateHolderEffects(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime, bool landDrawn,
 	                         bool showsWorld) override;
+	void AddHolderSteps(local_draw_walk::Walk& walk) override;
 	void LightHandHolderEffects() override;
 	[[nodiscard]] std::optional<HolderTarget> FindHolderTarget(entt::entity icon) const override;
 	void Reset() override;
@@ -182,9 +184,12 @@ private:
 		SpellSeedType seed {SpellSeedType::None};
 		HolderTarget target {};
 	};
-	/// The effect of the holder of an icon's seed: made once for its seed, and shown and moved on when the frame draws
-	/// the icon. With an alpha, the effect gets the alpha of the icon's model.
-	void StepHolderEffect(entt::entity icon, bool drawn, std::optional<float> step, std::optional<uint8_t> alpha);
+	/// The effect of the holder of an icon's seed: made once for its seed, and shown when the frame draws the icon. With an
+	/// alpha, the effect gets the alpha of the icon's model. False when the seed has no effect.
+	bool PrepareHolderEffect(entt::entity icon, bool drawn, std::optional<uint8_t> alpha);
+	/// The draw of an icon steps the effect of its seed with the place of the model from the last draw. Then the model
+	/// takes its new place.
+	void StepDrawnHolderEffect(entt::entity icon);
 	/// The seed above an icon turns by the game time of the frame, only in a frame that draws the icon on the screen
 	void TurnSeedOf(entt::entity icon, float gameSeconds, bool drawn);
 
@@ -220,6 +225,10 @@ private:
 	std::vector<entt::entity> _handsToLight;
 	/// When the effects of the holders take a step
 	frame_pace::Pace _holderPace;
+	/// The seconds of the step of the effects of the holders in this frame, none in a frame where they do not step
+	std::optional<float> _holderStep;
+	/// The things of the land's draw that draw seeds in this frame, each with its drawn seeds in the order of its draw
+	std::vector<std::pair<entt::entity, std::vector<entt::entity>>> _drawnSeeds;
 };
 
 } // namespace openblack::ecs::systems

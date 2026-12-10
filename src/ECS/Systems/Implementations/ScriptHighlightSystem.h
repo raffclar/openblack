@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <entt/entity/registry.hpp>
@@ -51,6 +52,8 @@ public:
 	void SetDrawHeight(entt::entity entity, float height) override;
 	bool Tap(entt::entity entity, bool byThisPlayer) override;
 	void ProcessTurn() override;
+	void AddDrawSteps(local_draw_walk::Walk& walk, float frameMilliseconds, glm::vec3 camera,
+	                  std::chrono::milliseconds frameRealTime, bool landDrawn) override;
 	void UpdateFrame(float frameMilliseconds, float turnFraction, glm::vec3 camera, std::chrono::milliseconds frameRealTime,
 	                 bool landDrawn) override;
 	void Reset() override;
@@ -74,9 +77,15 @@ private:
 	[[nodiscard]] bool Drawn(const components::ScriptHighlight& highlight) const;
 	/// True when the game keeps the highlight selected in the frames where it draws only the things on the screen
 	[[nodiscard]] bool OnScreenAfterDraw(entt::entity entity, const components::ScriptHighlight& highlight, bool drawn) const;
+	/// The draws of the highlights in a frame. With a walk, the walk steps the effects, and the next UpdateFrame steps the
+	/// sparks. With no walk, the highlights step their effects and sparks at once.
+	void DrawHighlights(float frameMilliseconds, glm::vec3 camera, std::chrono::milliseconds frameRealTime, bool landDrawn,
+	                    local_draw_walk::Walk* walk);
 	/// A frame of one highlight
 	void UpdateHighlight(entt::entity entity, components::ScriptHighlight& highlight, float frameMilliseconds,
 	                     glm::vec3 camera);
+	/// The step of the effects of a drawn highlight, when their step is due
+	void StepEffects(const components::ScriptHighlight& highlight);
 	/// Its glow, made the first time it shows, hidden while it doesn't
 	void UpdateGlow(const components::ScriptHighlight& highlight, bool shown, glm::vec3 camera);
 	/// A gold scroll's sparks go on while it is drawn
@@ -94,6 +103,8 @@ private:
 	/// in a frame where they do not step)
 	frame_pace::Pace _effectPace;
 	std::optional<float> _effectStep;
+	/// The highlights whose sparks step after the walk of the land's draw, and whether the frame draws each one
+	std::optional<std::vector<std::pair<entt::entity, bool>>> _sparksAfterWalk;
 	/// The tips the player has read, which the temple keeps from land to land
 	script_highlights::TipsRead _tipsRead;
 	/// The sign whose tip the help system's bubble shows

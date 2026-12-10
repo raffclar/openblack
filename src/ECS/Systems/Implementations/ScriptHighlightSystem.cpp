@@ -18,6 +18,7 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <glm/geometric.hpp>
@@ -31,6 +32,7 @@
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Sprite.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "GameScriptHighlightWorld.h"
@@ -326,8 +328,35 @@ bool ScriptHighlightSystem::Drawn(const ScriptHighlight& highlight) const
 	return rules::IsTipSign(highlight.kind) || _world->ScrollsDrawn();
 }
 
+void ScriptHighlightSystem::AddDrawSteps(ecs::local_draw_walk::Walk& walk, float frameMilliseconds, glm::vec3 camera,
+                                         std::chrono::milliseconds frameRealTime, bool landDrawn)
+{
+	DrawHighlights(frameMilliseconds, camera, frameRealTime, landDrawn, &walk);
+}
+
 void ScriptHighlightSystem::UpdateFrame(float frameMilliseconds, float /*turnFraction*/, glm::vec3 camera,
                                         std::chrono::milliseconds frameRealTime, bool landDrawn)
+{
+	// When the walk of the land's draw did the draws of this frame, only the sparks continue. The game steps them after
+	// the land's draw.
+	if (_sparksAfterWalk.has_value())
+	{
+		const auto sparks = std::move(*_sparksAfterWalk);
+		_sparksAfterWalk.reset();
+		for (const auto& [entity, drawn] : sparks)
+		{
+			if (_world->Entities().Valid(entity) && _world->Entities().AllOf<ScriptHighlight>(entity))
+			{
+				UpdateSparks(entity, drawn, frameMilliseconds);
+			}
+		}
+		return;
+	}
+	DrawHighlights(frameMilliseconds, camera, frameRealTime, landDrawn, nullptr);
+}
+
+void ScriptHighlightSystem::DrawHighlights(float frameMilliseconds, glm::vec3 camera, std::chrono::milliseconds frameRealTime,
+                                           bool landDrawn, ecs::local_draw_walk::Walk* walk)
 {
 	auto& registry = _world->Entities();
 	const auto frame = _world->DrawFrame();
@@ -337,41 +366,73 @@ void ScriptHighlightSystem::UpdateFrame(float frameMilliseconds, float /*turnFra
 	_effectStep = effectStep.has_value() ? std::optional(static_cast<float>(effectStep->count()) * k_SecondsPerMillisecond)
 	                                     : std::nullopt;
 	bool moved = false;
-	registry.Each<ScriptHighlight>(
-	    [this, &registry, &moved, frame, frameMilliseconds, camera](entt::entity entity, ScriptHighlight& highlight) {
-		    // The game draws a highlight only in the frames where its list of the things to draw selects it. In the other
-		    // frames the highlight does not show, spin or step its effects.
-		    const bool listed = _world->InDrawList(entity);
-		    const bool selected = object_draw_list::Drawn(frame, listed, highlight.onScreen);
-		    const bool drawn = selected && Drawn(highlight);
-		    // A save from an earlier openblack can hide a highlight with the component of hidden things. The field of the
-		    // highlight replaces it.
-		    if (registry.AnyOf<HiddenByState>(entity))
-		    {
-			    registry.Remove<HiddenByState>(entity);
-			    registry.SetDirty();
-		    }
-		    if (drawn == highlight.hidden)
-		    {
-			    highlight.hidden = !drawn;
-			    registry.SetDirty();
-		    }
-		    if (drawn)
-		    {
-			    UpdateHighlight(entity, highlight, frameMilliseconds, camera);
-			    moved = true;
-		    }
-		    if (selected && frame.drawAll)
-		    {
-			    highlight.onScreen = OnScreenAfterDraw(entity, highlight, drawn);
-		    }
-		    UpdateGlow(highlight, drawn && rules::GlowShown(highlight.kind, highlight.active), camera);
-		    UpdateSparks(entity, drawn, frameMilliseconds);
-	    });
+	std::vector<entt::entity> stepped;
+	std::vector<std::pair<entt::entity, bool>> sparks;
+	registry.Each<ScriptHighlight>([this, &registry, &moved, &stepped, &sparks, walk, frame, frameMilliseconds,
+	                                camera](entt::entity entity, ScriptHighlight& highlight) {
+		// The game draws a highlight only in the frames where its list of the things to draw selects it. In the other
+		// frames the highlight does not show, spin or step its effects.
+		const bool listed = _world->InDrawList(entity);
+		const bool selected = object_draw_list::Drawn(frame, listed, highlight.onScreen);
+		const bool drawn = selected && Drawn(highlight);
+		// A save from an earlier openblack can hide a highlight with the component of hidden things. The field of the
+		// highlight replaces it.
+		if (registry.AnyOf<HiddenByState>(entity))
+		{
+			registry.Remove<HiddenByState>(entity);
+			registry.SetDirty();
+		}
+		if (drawn == highlight.hidden)
+		{
+			highlight.hidden = !drawn;
+			registry.SetDirty();
+		}
+		if (drawn)
+		{
+			UpdateHighlight(entity, highlight, frameMilliseconds, camera);
+			moved = true;
+			// The effects step in the draw of the highlight, after its model
+			if (walk != nullptr)
+			{
+				stepped.push_back(entity);
+			}
+			else
+			{
+				StepEffects(highlight);
+			}
+		}
+		if (selected && frame.drawAll)
+		{
+			highlight.onScreen = OnScreenAfterDraw(entity, highlight, drawn);
+		}
+		UpdateGlow(highlight, drawn && rules::GlowShown(highlight.kind, highlight.active), camera);
+		if (walk != nullptr)
+		{
+			sparks.emplace_back(entity, drawn);
+		}
+		else
+		{
+			UpdateSparks(entity, drawn, frameMilliseconds);
+		}
+	});
 	if (moved)
 	{
 		registry.SetDirty();
 	}
+	if (walk == nullptr)
+	{
+		return;
+	}
+	_sparksAfterWalk = std::move(sparks);
+	// A highlight that the walk does not visit is not in the land's draw, so its effects do not step
+	walk->Add(ecs::local_draw_walk::Slot::AfterModel, std::move(stepped),
+	          [this](entt::entity entity, ecs::local_draw_walk::Part /*part*/) {
+		          auto& entities = _world->Entities();
+		          if (auto* highlight = entities.Valid(entity) ? entities.TryGet<ScriptHighlight>(entity) : nullptr)
+		          {
+			          StepEffects(*highlight);
+		          }
+	          });
 }
 
 bool ScriptHighlightSystem::OnScreenAfterDraw(entt::entity entity, const ScriptHighlight& highlight, bool drawn) const
@@ -411,8 +472,12 @@ void ScriptHighlightSystem::UpdateHighlight(entt::entity entity, ScriptHighlight
 		highlight.centre = point;
 		highlight.radius = 0.0f;
 	}
+}
 
-	// Its effects step as it is drawn, in the frames where they are due; the active one plays about the model's middle
+void ScriptHighlightSystem::StepEffects(const ScriptHighlight& highlight)
+{
+	// Its effects step as it is drawn, in the frames where they are due: the glints, then the active one about the
+	// model's middle
 	if (!_effectStep.has_value())
 	{
 		return;
@@ -565,6 +630,7 @@ void ScriptHighlightSystem::RemoveLoneGlows()
 void ScriptHighlightSystem::Reset()
 {
 	_pulse = {};
+	_sparksAfterWalk.reset();
 }
 
 void ScriptHighlightSystem::ForgetTipsRead()

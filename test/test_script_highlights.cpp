@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include <array>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -26,6 +27,7 @@
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Sprite.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptHighlightRules.h"
@@ -749,6 +751,42 @@ TEST(ScriptHighlights, OnlyGoldScrollsSendUpSparks)
 	world->registry.Destroy(gold);
 	system->ProcessTurn();
 	EXPECT_FALSE(world->registry.Valid(first));
+}
+
+// The walk of the land's draw steps the effects of a highlight in the order of the draw. The sparks step after the walk.
+TEST(ScriptHighlights, TheWalkOfTheDrawStepsTheEffectsAndTheSparksStepAfterIt)
+{
+	auto [world, system] = Make();
+	const auto gold = system->Create(k_Gold, {0.0f, 0.0f, 0.0f}, 52);
+	system->ProcessTurn();
+	const auto& highlight = world->registry.Get<ScriptHighlight>(gold);
+	ecs::local_draw_walk::Walk walk;
+	system->AddDrawSteps(walk, 500.0f, {0.0f, 2.0f, 20.0f}, k_FrameRealTime, true);
+	// The draw spins the scroll, but its effects wait for the walk and its sparks wait for the next UpdateFrame
+	EXPECT_NEAR(highlight.yAngle, glm::half_pi<float>(), 1e-5f);
+	EXPECT_TRUE(world->stepped.empty());
+	EXPECT_EQ(highlight.sparks->sparks.at(0).ageMilliseconds, 0);
+	const std::array list {gold};
+	walk.Run(list, {}, true, [](entt::entity) { return true; });
+	EXPECT_EQ(world->stepped, std::vector<uint32_t> {highlight.glints});
+	EXPECT_EQ(highlight.sparks->sparks.at(0).ageMilliseconds, 0);
+	system->UpdateFrame(500.0f, 0.0f, {0.0f, 2.0f, 20.0f}, k_FrameRealTime, true);
+	EXPECT_EQ(highlight.sparks->sparks.at(0).ageMilliseconds, 500);
+	// The UpdateFrame after the walk does not draw the scroll again
+	EXPECT_NEAR(highlight.yAngle, glm::half_pi<float>(), 1e-5f);
+	EXPECT_EQ(world->stepped.size(), 1u);
+}
+
+// A highlight that the walk does not visit is not in the land's draw, so its effects do not step
+TEST(ScriptHighlights, AHighlightThatTheWalkDoesNotVisitStepsNoEffect)
+{
+	auto [world, system] = Make();
+	const auto gold = system->Create(k_Gold, {0.0f, 0.0f, 0.0f}, 52);
+	system->ProcessTurn();
+	ecs::local_draw_walk::Walk walk;
+	system->AddDrawSteps(walk, 500.0f, {0.0f, 2.0f, 20.0f}, k_FrameRealTime, true);
+	walk.Run({}, {}, true, [gold](entt::entity thing) { return thing == gold; });
+	EXPECT_TRUE(world->stepped.empty());
 }
 
 TEST(ScriptHighlights, AScrollOfLeavingThroughTheVortexSavesThePreviousLand)

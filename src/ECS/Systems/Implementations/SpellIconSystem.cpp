@@ -1560,4 +1560,6 @@ void SpellIconSystem::Reset()
 	}
 	_holderEffects.clear();
 	_holderPace = {};
+	_holderStep.reset();
+	_drawnSeeds.clear();
 }

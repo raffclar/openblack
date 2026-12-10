@@ -13,11 +13,14 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <entt/entity/entity.hpp>
+#include <glm/mat4x4.hpp>
 
 #include "Common/FramePace.h"
 #include "ECS/Systems/MiracleFxSystemInterface.h"
@@ -55,6 +58,7 @@ public:
 	void UpdateGlobes(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
 	                  bool landDrawn) override;
 	void UpdateDrawnGlobes(ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameGameTime) override;
+	void AddGlobeSteps(local_draw_walk::Walk& walk) override;
 	void PlacePilesOnLand() override;
 
 private:
@@ -70,6 +74,18 @@ private:
 
 	/// The effect playing in each globe
 	std::unordered_map<entt::entity, uint32_t> _holderEffects;
+	/// What the draw of a globe does in this frame: the step of its effect, if due, and then the new place of its seed's model
+	struct GlobeSeed
+	{
+		std::optional<std::pair<uint32_t, float>> step;
+		std::optional<glm::mat4> placement;
+	};
+	/// The globes that wait for their draws in this frame, in the order of the store of the globes
+	std::vector<std::pair<entt::entity, GlobeSeed>> _globeSeeds;
+	/// The draw of one globe: the step of its effect when the frame draws it, then the place of its seed's model
+	void PlaceGlobeSeed(entt::entity globe, bool drawn);
+	/// Each globe that waits for its draw takes the new place of its seed's model with no step
+	void PlaceGlobeSeeds();
 	/// When the effects in the globes take their next step
 	frame_pace::Pace _holderPace;
 	const TempleScreenInterface* _interface {nullptr};

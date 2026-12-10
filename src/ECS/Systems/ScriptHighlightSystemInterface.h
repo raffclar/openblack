@@ -20,6 +20,11 @@
 #include "ECS/ScriptHighlightRules.h"
 #include "ECS/Systems/SavedStateInterface.h"
 
+namespace openblack::ecs::local_draw_walk
+{
+class Walk;
+} // namespace openblack::ecs::local_draw_walk
+
 namespace openblack::ecs::systems
 {
 
@@ -64,6 +69,12 @@ public:
 	/// in a frame that draws the land.
 	virtual void UpdateFrame(float frameMilliseconds, float turnFraction, glm::vec3 camera,
 	                         std::chrono::milliseconds frameRealTime, bool landDrawn) = 0;
+	/// The same frame, before the walk of the land's draw: the highlights spin, scale and glow, and the walk steps their
+	/// effects in the order of the draw. The next UpdateFrame of the frame steps only the sparks, after the walk.
+	virtual void AddDrawSteps(local_draw_walk::Walk& /*walk*/, float /*frameMilliseconds*/, glm::vec3 /*camera*/,
+	                          std::chrono::milliseconds /*frameRealTime*/, bool /*landDrawn*/)
+	{
+	}
 	/// A new land: the beat starts again
 	virtual void Reset() = 0;
 	/// A new game: the player has read no tips
