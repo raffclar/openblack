@@ -176,16 +176,26 @@ enum class WalkCell : uint8_t
 /// towns and the temples of the players stand on one such part, so that the footpaths do not cross the steep cells.
 [[nodiscard]] Grid<uint32_t> WalkParts(const Ground& ground, const Settings& settings);
 
+/// The cells that a ramp of JoinWalkParts levels
+enum class RampWidth : uint8_t
+{
+	/// The row of the ramp and the cells next to it along the axes
+	Row,
+	/// Also each other cell of open ground next to the ramp that the ramp made too steep, so that the ramp does not cut
+	/// the walk part that it joins
+	KeepOpen,
+};
+
 /// Cuts ramps through the cells that are too steep, so that each walk part (see WalkParts) with more cells than
 /// `largestApartPart`, and each walk part that holds one of `places`, joins the largest walk part. A ramp is a row of
 /// cells along the axes that crosses the fewest steep cells. In each cell of the row, the corners that are too far below
 /// a fixed corner go up, and the corners that are too high above the lowest corner go down, so that the cell is not too
-/// steep. At each end, the ramp continues while the next cell of open ground became too steep. The parts join, the largest
-/// first, until no part apart is larger than `largestApartPart` and the largest part holds `leastLargestShare` of the
-/// open cells. The heights are altitudes. The fixed corners and the corners in the water do not change. A part that no
-/// ramp can join keeps its heights.
+/// steep. At each end, the ramp continues while the next cell of open ground became too steep. `width` gives the other
+/// cells that are a part of the ramp. The parts join, the largest first, until no part apart is larger than
+/// `largestApartPart` and the largest part holds `leastLargestShare` of the open cells. The heights are altitudes. The
+/// fixed corners and the corners in the water do not change. A part that no ramp can join keeps its heights.
 void JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const Grid<uint8_t>& water, std::span<const uint8_t> fixed,
-                   std::span<const Place> places, const Settings& settings);
+                   std::span<const Place> places, const Settings& settings, RampWidth width = RampWidth::Row);
 
 /// The corners that a later stage keeps, so that the land keeps the walk rule of the ramps (see JoinWalkParts). The stage
 /// goes from the heights and the water `before` to the heights and the water `after`. The cells are open as

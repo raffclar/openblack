@@ -409,7 +409,8 @@ namespace
 {
 /// Cuts the bed of each river and slopes its banks. A deep cut goes the depth of the water below the ground, and all
 /// the banks slope up from the bed. A cut that is not deep only lowers each corner of the bed to the lowest bed higher
-/// up, and only the banks of the lowered corners slope up from the bed. A bank does not lower a corner of another
+/// up. A bank then slopes up from its nearest corner of the bed only when the cut lowered that corner. Thus a bank
+/// next to a corner that the cut did not lower keeps its height. A bank does not lower a corner of another
 /// river, because each river cuts its own bed: thus a river that flows near the source of another river does not cut
 /// that source down.
 void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow, const RiverSettings& settings,
@@ -468,7 +469,6 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 			if (lowered[i] == 0)
 			{
 				heights.values[river.corners[i]] = beds[i];
-				continue;
 			}
 			const int x = heights.XOf(river.corners[i]);
 			const int z = heights.ZOf(river.corners[i]);
@@ -485,13 +485,18 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 				}
 			}
 		}
-		// For each corner, the nearest bed first; of two beds at the same distance, the higher one
-		std::ranges::stable_sort(banks, [](const Bank& a, const Bank& b) {
+		// For each corner, the nearest bed first. Of two beds at the same distance, a bed that the cut lowered comes
+		// first, then the higher bed.
+		std::ranges::stable_sort(banks, [&lowered](const Bank& a, const Bank& b) {
 			if (a.corner != b.corner)
 			{
 				return a.corner < b.corner;
 			}
-			return a.distance < b.distance;
+			if (a.distance != b.distance)
+			{
+				return a.distance < b.distance;
+			}
+			return lowered[a.bed] > lowered[b.bed];
 		});
 		for (size_t i = 0; i < banks.size(); ++i)
 		{
@@ -500,7 +505,7 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 				continue;
 			}
 			const auto& bank = banks[i];
-			if (bank.distance > 0.0f && onRiver.values[bank.corner] != 0)
+			if (lowered[bank.bed] == 0 || (bank.distance > 0.0f && onRiver.values[bank.corner] != 0))
 			{
 				continue;
 			}

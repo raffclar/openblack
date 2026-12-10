@@ -893,6 +893,45 @@ TEST(LandgenHydrology, KeepFallingLowersTheGroundThatALaterStageLiftedUnderAStre
 	EXPECT_FLOAT_EQ(heights.At(7, 13), 30.0f);
 }
 
+TEST(LandgenHydrology, KeepFallingKeepsTheBankOfABendThatItDidNotLower)
+{
+	// Ground of altitude 80 and a stream that falls south along x = 10. At (11, 11) the stream turns back to x = 10, so
+	// (10, 11) is the inner corner of the bend, next to three corners of the bed. A later stage lifted the corner (11, 9)
+	// of the bed above the corner before it.
+	auto heights = MakeGrid(20, [](int /*x*/, int /*z*/) { return 80.0f; });
+	const std::array<std::array<int, 3>, 11> bed {{{10, 16, 80},
+	                                               {10, 15, 78},
+	                                               {10, 14, 76},
+	                                               {10, 13, 73},
+	                                               {10, 12, 70},
+	                                               {11, 11, 65},
+	                                               {10, 10, 60},
+	                                               {10, 9, 40},
+	                                               {11, 9, 45},
+	                                               {12, 8, 35},
+	                                               {13, 8, 30}}};
+	hydrology::River stream;
+	for (const auto& [x, z, altitude] : bed)
+	{
+		heights.At(x, z) = static_cast<float>(altitude);
+		stream.corners.push_back(static_cast<uint32_t>(heights.Index(x, z)));
+	}
+	heights.At(10, 11) = 66.0f;
+	heights.At(11, 10) = 62.0f;
+	const Grid<float> flow(20, 1.0f);
+	const hydrology::RiverSettings settings;
+	hydrology::KeepFalling(heights, {stream}, flow, settings);
+	// The lifted corner falls to the bed before it
+	EXPECT_FLOAT_EQ(heights.At(11, 9), 40.0f);
+	// The inner corner of the bend is next to beds that did not go down. The lowered bed is two corners away, so the
+	// inner corner keeps its height and is not a pit below the bed.
+	EXPECT_FLOAT_EQ(heights.At(10, 11), 66.0f);
+	// The corner (11, 10) is one corner from the lowered bed and from two beds that did not go down. It slopes up from
+	// the lowered bed.
+	EXPECT_LT(heights.At(11, 10), 62.0f);
+	EXPECT_GT(heights.At(11, 10), heights.At(11, 9));
+}
+
 TEST(LandgenHydrology, TheBankOfAStreamDoesNotCutTheSourceOfAnotherStream)
 {
 	// A hill of altitude 60 for x of 10 or more, and low ground of altitude 20 below it. The first stream starts on the

@@ -29,12 +29,12 @@ struct Pinned
 
 // clang-format off
 constexpr std::array k_SmallLands {
-    Pinned {.seed = 1, .players = 1, .all = 0xDC83F889811067D5ull},
-    Pinned {.seed = 1, .players = 2, .all = 0xEEB909D95E274BB6ull},
-    Pinned {.seed = 4, .players = 1, .all = 0xE7BCB7AC47AAB489ull},
-    Pinned {.seed = 4, .players = 2, .all = 0xF283BB9586D884C9ull},
-    Pinned {.seed = 4, .players = 3, .all = 0xFC02A6A8620604CCull},
-    Pinned {.seed = 4, .players = 4, .all = 0xA9AFCC66BBE2AA97ull},
+    Pinned {.seed = 1, .players = 1, .all = 0x37B23445C4829D0Aull},
+    Pinned {.seed = 1, .players = 2, .all = 0xB0694019B0A3FA00ull},
+    Pinned {.seed = 4, .players = 1, .all = 0xF07B17BB663FCA01ull},
+    Pinned {.seed = 4, .players = 2, .all = 0x5CABF70C5E6F538Cull},
+    Pinned {.seed = 4, .players = 3, .all = 0xC597671C517D998Bull},
+    Pinned {.seed = 4, .players = 4, .all = 0x5D4DB57F5422DC3Cull},
     Pinned {.seed = 13, .players = 4, .all = 0x8C551AA74E3C790Eull},
 };
 // clang-format on

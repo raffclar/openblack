@@ -651,7 +651,8 @@ Grid<uint32_t> paths::WalkParts(const Ground& ground, const Settings& settings)
 }
 
 void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const Grid<uint8_t>& water,
-                          std::span<const uint8_t> fixed, std::span<const Place> places, const Settings& settings)
+                          std::span<const uint8_t> fixed, std::span<const Place> places, const Settings& settings,
+                          RampWidth width)
 {
 	const int side = heights.side;
 	if (side < 2)
@@ -886,6 +887,9 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 	// The cells of the row of each ramp, marked with the number of the ramp
 	Grid<uint32_t> inRow(side, 0);
 	uint32_t rowMark = 0;
+	// The cells that each ramp made too steep and then added to the ramp, marked with the number of the ramp
+	Grid<uint32_t> widened(side, 0);
+	std::vector<size_t> widenedCells;
 	uint32_t search = 0;
 	const auto costOf = [&](size_t cell) { return searched.values[cell] == search ? cost.values[cell] : k_Unreached; };
 	const auto setCost = [&](size_t cell, uint32_t value, size_t before) {
@@ -1015,10 +1019,16 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 			}
 		}
 		changed.clear();
+		widenedCells.clear();
+		size_t examinedChanges = 0;
 		const auto cellCount = static_cast<size_t>(side) * static_cast<size_t>(side);
 		for (size_t pass = 0; pass < cellCount; ++pass)
 		{
 			bool moved = false;
+			for (const auto cell : widenedCells)
+			{
+				moved = level(parts.XOf(cell), parts.ZOf(cell)) || moved;
+			}
 			// The cells next to the row along the axes are also a part of the ramp. Thus the corners of the row keep the
 			// avoid radius from the steep cells, and a way can go up the ramp.
 			for (const auto cell : row)
@@ -1064,6 +1074,30 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 					row.push_back(beyond);
 				}
 				moved = true;
+			}
+			// For a wide ramp, a cell that touches a changed corner, was open before the ramp and is now too steep is also
+			// a part of the ramp. Thus the ramp does not cut the walk part that it joins.
+			for (; width == RampWidth::KeepOpen && examinedChanges < changed.size(); ++examinedChanges)
+			{
+				const auto corner = std::get<0>(changed[examinedChanges]);
+				for (const int x : {heights.XOf(corner) - 1, heights.XOf(corner)})
+				{
+					for (const int z : {heights.ZOf(corner) - 1, heights.ZOf(corner)})
+					{
+						if (!inside(x, z) || wet.At(x, z) != 0 || parts.At(x, z) == 0 || openGrid.At(x, z) != 0)
+						{
+							continue;
+						}
+						const auto cell = parts.Index(x, z);
+						if (inRow.values[cell] == rowMark || widened.values[cell] == rowMark)
+						{
+							continue;
+						}
+						widened.values[cell] = rowMark;
+						widenedCells.push_back(cell);
+						moved = true;
+					}
+				}
 			}
 			if (!moved)
 			{
