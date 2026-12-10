@@ -32,8 +32,9 @@ public:
 	/// Writes this frame's bend points and marks the trees round them, then finds how far each marked tree bends.
 	/// A hand put away (handShown false) writes no new point.
 	virtual void UpdateBendPoints(bool handShown) = 0;
-	/// The trees being bent crash about and the trees around the camera rustle now and then (TreeRustle),
-	/// after gameTime has passed
+	/// The trees that the land's draw list draws in this frame crash about where they bend. Each of them also rolls for an
+	/// idle rustle (TreeRustle), and the trees around the camera rustle now and then. Call it after the draw list for the
+	/// frame is ready.
 	virtual void Rustle(std::chrono::duration<float, std::milli> gameTime) = 0;
 	/// The matrix to draw a tree with: bent when a bend point bends it this frame, else swaying.
 	/// model places the tree, which stands at position, scale times its mesh's size. swaySlot is which of the shared

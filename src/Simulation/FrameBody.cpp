@@ -205,6 +205,14 @@ void PlayFrameEffects(FrameViewInterface& view)
 				Locator::cloudSystem::value().UpdateStormClouds(clock.GetFrameRealTime(), LandDrawn());
 			}
 			break;
+		case frame_random_order::Effect::VillageLightFlicker:
+			// The stamps of the land flicker the village lights after the storms' clouds. A frame that does not draw the
+			// land does not flicker them.
+			if (Locator::villageLightSystem::has_value() && LandDrawn())
+			{
+				Locator::villageLightSystem::value().Flicker(gameTime);
+			}
+			break;
 		}
 	}
 	// The rings on the water grow and fade
@@ -328,7 +336,8 @@ void PlayFrameEffects(FrameViewInterface& view)
 	{
 		Locator::influenceSystem::value().ShowHandInfluence(gameTime);
 	}
-	// The lights flicker where the computer draws the world. The turns remove the lights of the lanterns that went.
+	// The lights show their flames where the computer draws the world. The turns remove the lights of the lanterns that
+	// went.
 	if (Locator::villageLightSystem::has_value())
 	{
 		Locator::villageLightSystem::value().Update(gameTime);

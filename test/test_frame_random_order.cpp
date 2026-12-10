@@ -28,7 +28,7 @@ namespace
 
 TEST(FrameRandomOrder, TheFrameStepsEachEffectOnce)
 {
-	for (const auto effect : {Effect::Rain, Effect::Snow, Effect::TreeSway, Effect::StormClouds})
+	for (const auto effect : {Effect::Rain, Effect::Snow, Effect::TreeSway, Effect::StormClouds, Effect::VillageLightFlicker})
 	{
 		EXPECT_EQ(std::ranges::count(k_Effects, effect), 1);
 	}
@@ -43,4 +43,15 @@ TEST(FrameRandomOrder, TheTreesSwayAfterTheWeatherAndBeforeTheStormClouds)
 {
 	EXPECT_EQ(PlaceOf(Effect::TreeSway), PlaceOf(Effect::Snow) + 1);
 	EXPECT_EQ(PlaceOf(Effect::StormClouds), PlaceOf(Effect::TreeSway) + 1);
+}
+
+TEST(FrameRandomOrder, TheVillageLightsFlickerAfterTheStormClouds)
+{
+	EXPECT_EQ(PlaceOf(Effect::VillageLightFlicker), PlaceOf(Effect::StormClouds) + 1);
+}
+
+TEST(FrameRandomOrder, NoOtherEffectTakesTheNumbersBetweenTheRainAndTheVillageLights)
+{
+	EXPECT_EQ(PlaceOf(Effect::Rain), 0);
+	EXPECT_EQ(k_Effects.size(), 5u);
 }
