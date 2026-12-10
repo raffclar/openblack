@@ -1197,25 +1197,20 @@ void CallInByDistance(bool near)
 		return;
 	}
 	const auto objectType = static_cast<ObjectType>(type);
-	if (registry.AllOf<ecs::components::Town>(container))
+	const auto town = registry.AllOf<ecs::components::Town>(container);
+	if (town && objectType != ObjectType::Villager && objectType != ObjectType::VillagerChild &&
+	    objectType != ObjectType::Animal)
 	{
-		if (objectType == ObjectType::Animal)
-		{
-			// TODO(town-script-natives): a town's animals, its flocks' in the order it took them; no script asks for them
-			notFound();
-			return;
-		}
-		if (objectType != ObjectType::Villager && objectType != ObjectType::VillagerChild)
-		{
-			ScriptMessage("Looking for strange type in Town");
-			notFound();
-			return;
-		}
+		ScriptMessage("Looking for strange type in Town");
+		notFound();
+		return;
 	}
 	// The first of its things of the type and subtype on the correct side of the radius, passing over those a script
-	// holds when asked to
+	// holds when asked to. The animals of a town are the animals in its flocks, the newest flock first.
 	const auto at = map_coords::FromMetres({position.x, position.z});
-	for (const auto member : ContainerMembers(registry, container))
+	const auto members = town && objectType == ObjectType::Animal ? ecs::script_flocks::TownAnimals(registry, container)
+	                                                              : ContainerMembers(registry, container);
+	for (const auto member : members)
 	{
 		if (!registry.Valid(member) || !registry.AllOf<Transform>(member) ||
 		    (excludingScripted && registry.AllOf<ecs::components::InScript>(member)))
