@@ -1150,11 +1150,12 @@ uint32_t ReactionSystem::PriorityTo(const Active& reaction, entt::entity living,
 		           ? villager_reactions::ReactToVillagerInHandPriority(living, reaction.source.initiator)
 		           : 0;
 	}
-	// Only a villager of an age and of the other sex heeds a breeder's call, wherever it is in its reach
+	// Only a villager of an age and of the other sex heeds a breeder's call, wherever it is in its reach, and only while
+	// no villager is in the call
 	if (reaction.source.type == Reaction::ReactToBreeder)
 	{
 		return registry.AllOf<Villager>(living)
-		           ? ecs::villager_breeding::ReactToBreederPriority(living, reaction.source.initiator)
+		           ? ecs::villager_breeding::ReactToBreederPriority(living, reaction.source.initiator, reaction.id)
 		           : 0;
 	}
 	// A creature weighs several kinds its own way: by whether it sees the thing, whether a person plays its player, and

@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <chrono>
 #include <functional>
@@ -65,6 +66,7 @@
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Dances.h"
 #include "ECS/PhysicsEntry.h"
+#include "ECS/ReactionGroups.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Reflection/ComponentReflection.h"
 #include "ECS/Registry.h"
@@ -2123,6 +2125,65 @@ TEST_F(Reactions, OnlyAMateToBeWaitsForAVillagerHeldInTheHandAndOnlyWhileItIsNea
 	ecs::systems::villager_reactions::WaitForMate(registry.Get<LivingAction>(_villagers[0]));
 	EXPECT_EQ(StateOf(_villagers[0]), VillagerStates::DecideWhatToDo);
 	EXPECT_EQ(registry.Get<const LivingReaction>(_villagers[0]).reaction, 0u);
+}
+
+TEST_F(Reactions, OnlyOneVillagerAtATimeTakesTheCallOfABreeder)
+{
+	auto& info = *_info;
+	// Women are housewives and men foresters; both of an age to make love
+	for (auto& row : info.villager)
+	{
+		row.villagerNumber = VillagerNumber::Trader;
+	}
+	info.villager.at(0).villagerNumber = VillagerNumber::Housewife;
+	info.villager.at(0).sex = SexType::Female;
+	info.villager.at(1).villagerNumber = VillagerNumber::Forester;
+	info.villager.at(1).sex = SexType::Male;
+	for (const size_t row : {0u, 1u})
+	{
+		info.villager.at(row).startHavingSexAge = 0;
+		info.villager.at(row).stopHavingSexAge = 100;
+	}
+	auto& call = info.reaction.at(static_cast<size_t>(Reaction::ReactToBreeder));
+	call.priority = 140;
+	call.maxReactionDistance = 60.0f;
+	call.numGameTurnsForNormalThingsToReact = 1000;
+	call.numGameTurnsForCreatureToReact = 1000;
+	auto& reacting = info.villagerStateTable.at(static_cast<size_t>(VillagerStates::ReactToBreeder));
+	reacting.isReactionState = 1;
+	reacting.availableForReaction = 1;
+	Locator::infoConstants::emplace(info);
+
+	auto& registry = Locator::entitiesRegistry::value();
+	// A man of the town calls between the first two villagers, two women
+	const auto breeder = registry.Create();
+	registry.Assign<Transform>(breeder, k_Here + glm::vec3(2.0f, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	auto& man = registry.Assign<Villager>(breeder);
+	man.town = _town;
+	man.number = VillagerNumber::Forester;
+	man.sex = Villager::Sex::MALE;
+	registry.Assign<LivingAction>(breeder, VillagerStates::BreederDisciple, static_cast<uint16_t>(0));
+	for (const auto woman : {_villagers[0], _villagers[1]})
+	{
+		registry.Get<Villager>(woman).sex = Villager::Sex::FEMALE;
+	}
+
+	const auto id = _reactions.Create(
+	    {.initiator = breeder, .type = Reaction::ReactToBreeder, .player = PlayerNames::PLAYER_ONE, .position = k_Here});
+	// Both women can take the call, but the first to take it keeps it from the other
+	const auto inTheCall = std::ranges::count_if(std::array {_villagers[0], _villagers[1]}, [&](entt::entity villager) {
+		const auto* state = registry.TryGet<const LivingReaction>(villager);
+		return state != nullptr && state->reaction == id;
+	});
+	EXPECT_EQ(inTheCall, 1);
+	EXPECT_EQ(ecs::reaction_groups::MembersOf(registry, id), 1u);
+	// The next turns do not give the call to the other woman while the first is in it
+	PlayTurn();
+	PlayTurn();
+	EXPECT_EQ(ecs::reaction_groups::MembersOf(registry, id), 1u);
+	// The breeder does not heed its own call
+	const auto* own = registry.TryGet<const LivingReaction>(breeder);
+	EXPECT_TRUE(own == nullptr || own->reaction != id);
 }
 
 TEST(ReactionRules, MostReactionsTimeOutButNotFleeingNorImpressedByMiracles)
