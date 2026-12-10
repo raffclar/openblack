@@ -16,6 +16,8 @@
 #include <optional>
 #include <span>
 
+#include <glm/vec3.hpp>
+
 #include "Enums.h"
 #include "PlayerSlots.h"
 
@@ -247,6 +249,20 @@ constexpr float k_HandWatchReach = 100.0f;
 [[nodiscard]] constexpr bool HandWatches(float distance)
 {
 	return distance < k_HandWatchReach;
+}
+
+/// The advisors warn of a loss of a town or of a villager only nearer than this many metres to the point under the cursor
+constexpr float k_WarnReach = 300.0f;
+/// The point that the advisors measure a warning from: the point under the cursor. When the cursor is not on a point of
+/// the world, the game puts this point at the origin of the world.
+[[nodiscard]] inline glm::vec3 WarnPoint(std::optional<glm::vec3> underCursor)
+{
+	return underCursor.value_or(glm::vec3(0.0f));
+}
+/// Whether a thing at a distance from the warn point is near enough for a warning
+[[nodiscard]] constexpr bool InWarnReach(float distance)
+{
+	return distance < k_WarnReach;
 }
 
 /// Whether the computer's clock says it is night: before six in the morning, from eleven at night, and also the quarter

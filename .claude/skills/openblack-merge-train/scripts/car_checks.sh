@@ -39,7 +39,12 @@ if ! echo "$tests" | grep -q '100% tests passed'; then
   if [ -n "$failed" ] && [ $ok = 1 ]; then flaky=$(echo $failed | tr ' ' ','); else echo "STOP: tests failed: $failed"; exit 7; fi
 fi
 echo "--- full test program in one process, then shuffled (test order leaks)"; bd=$($OB dir); tp=$(test_program "$bd")
-(cd "$bd/test" && "$tp" > "$WT/car-full.log" 2>&1 && "$tp" --gtest_shuffle --gtest_random_seed=1 > "$WT/car-shuffle.log" 2>&1) || { grep -E "FAILED  \]|Assertion" "$WT/car-full.log" "$WT/car-shuffle.log" | head; echo "STOP: the full openblack_tests run (plain or shuffled) failed: a test leaks state into a later test"; exit 14; }
+# The five small-land player tests take 3 to 16 minutes each in Debug. ctest runs them in Debug (shards test_landgen_players_1 to 8) and
+# the RelWithDebInfo step runs them again, so the two direct runs leave them out. Every other test stays in. The list must match 5 tests.
+slow_lands='LandgenPlayers.ThePathsJoinTheStartsOfEachSmallLandForTwoPlayers:LandgenPlayers.ThePathsJoinTheStartsOfEachSmallLandForThreePlayers:LandgenPlayers.ThePathsJoinTheStartsOfEachSmallLandForFourPlayers:LandgenPlayers.EachTownOfAPlayerHasAllTheBuildingsOfItsSkirmishTown:LandgenPlayers.EachSmallHashLandGetsAStartForEachPlayer'
+slow_found=$(cd "$bd/test" && "$tp" --gtest_list_tests --gtest_filter="$slow_lands" 2>/dev/null | grep -c '^  ')
+[ "$slow_found" = 5 ] || { echo "STOP: the slow landgen player test list matches $slow_found tests, not 5 (a test was renamed: update slow_lands in car_checks.sh)"; exit 14; }
+(cd "$bd/test" && "$tp" --gtest_filter="-$slow_lands" > "$WT/car-full.log" 2>&1 && "$tp" --gtest_filter="-$slow_lands" --gtest_shuffle --gtest_random_seed=1 > "$WT/car-shuffle.log" 2>&1) || { grep -E "FAILED  \]|Assertion" "$WT/car-full.log" "$WT/car-shuffle.log" | head; echo "STOP: the full openblack_tests run (plain or shuffled) failed: a test leaks state into a later test"; exit 14; }
 echo "--- relwdi oracle, bit and landgen player tests"; $OB test -C RelWithDebInfo -R "oracle|x87|sweep|bit|landgen_players" > car-reltest.log 2>&1; grep -m1 -E "tests passed, [0-9]+ tests failed" car-reltest.log; grep -q "100% tests passed" car-reltest.log || { echo "STOP: relwdi oracle, bit or landgen player tests failed"; exit 12; }
 echo "--- net_check mpm_3p_1, 3 clients"; bash "$HERE/nc3_check.sh" "$WT" "$($OB dir)" > car-nc3.log 2>&1 </dev/null || { cat car-nc3.log; echo "STOP: mpm_3p_1 3-client net_check failed (a slot parted, a client resumed or an expect was missed)"; exit 15; }
 case "$(echo "$OB_AI_SOAK" | tr 'A-Z' 'a-z')" in

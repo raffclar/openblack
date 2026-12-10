@@ -1832,6 +1832,8 @@ bool SaveGameSystem::ImportVanillaWorld(uint32_t slot, std::span<const uint8_t> 
 	ImportVanillaHeldCasts(*read.world, made, effects);
 	// The seeds take their icons and their spells, and the hands take their seeds
 	ImportVanillaSeedLinks(*read.world, made);
+	// The missionaries that preach in the towns of the file, before the reactions that they come from
+	ImportVanillaMissionaries(*read.world, made);
 	// The reactions of the file and their dances, when the things that they come from are made
 	ImportVanillaReactions(*read.world, made);
 	// The walkers take the circles of their walks when all the things of the file are made

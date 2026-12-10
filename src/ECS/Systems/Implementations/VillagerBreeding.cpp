@@ -51,6 +51,7 @@
 #include "ECS/GameEndConditions.h"
 #include "ECS/LivingFacing.h"
 #include "ECS/Map.h"
+#include "ECS/ReactionGroups.h"
 #include "ECS/Registry.h"
 #include "ECS/Statistics.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
@@ -711,15 +712,18 @@ bool villager_breeding::SetupBreederDisciple(LivingAction& action)
 	return true;
 }
 
-uint32_t villager_breeding::ReactToBreederPriority(entt::entity villager, entt::entity breeder)
+uint32_t villager_breeding::ReactToBreederPriority(entt::entity villager, entt::entity breeder, uint32_t reaction)
 {
 	if (!IsVillager(breeder) || breeder == villager || !IsVillager(villager) || !IsSexuallyActive(villager) ||
 	    IsFemale(villager) == IsFemale(breeder) || Entities().AllOf<ScriptControlled>(villager))
 	{
 		return 0;
 	}
-	// TODO(villager-reproduction): the game also passes over a breeder's call while a mark on the call it never seems
-	// to set is up
+	// A villager that took the call and did not leave its group keeps the call from all other villagers
+	if (ecs::reaction_groups::MembersOf(Entities(), reaction) != 0)
+	{
+		return 0;
+	}
 	return Locator::infoConstants::value().reaction.at(static_cast<size_t>(Reaction::ReactToBreeder)).priority;
 }
 

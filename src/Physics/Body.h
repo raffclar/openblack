@@ -365,6 +365,8 @@ public:
 inline constexpr float k_QuarterTurnCos = -4.371139e-8f;
 inline constexpr float k_QuarterTurnSin = 1.0f;
 
+/// The vector at the length of one. When each part is zero or not a number, the vector stays as it is.
+[[nodiscard]] glm::vec3 UnitOrKept(glm::vec3 v);
 /// Axes turned a quarter about their up axis, as the models moved by bones are drawn from their bodies' axes
 [[nodiscard]] glm::mat3 QuarterTurned(const glm::mat3& axes);
 /// The body's axes of a model moved by bones, from the axes it is drawn with

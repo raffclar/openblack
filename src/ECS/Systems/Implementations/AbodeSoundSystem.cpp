@@ -55,9 +55,9 @@ void AbodeSoundSystem::Update(std::chrono::duration<float, std::milli> gameTime,
 	{
 		return;
 	}
-	// A roll from 0 to 0 never gives 1, so no building sounds
+	// A range of 0 takes no number. A range of 1 takes a number for each drawn building, but it never gives the sound.
 	const auto chance = abode_sounds::Chance(gameTime);
-	if (chance <= 1)
+	if (chance == 0)
 	{
 		return;
 	}
@@ -83,7 +83,7 @@ void AbodeSoundSystem::Update(std::chrono::duration<float, std::milli> gameTime,
 			return;
 		}
 		// Each drawn building rolls its chance, then the camera must be near
-		if (!abode_sounds::RollSounds(Locator::gameRandom::value().LocalRand(static_cast<int32_t>(chance))))
+		if (!abode_sounds::RollSounds(Locator::gameRandom::value().LocalRand(chance)))
 		{
 			return;
 		}

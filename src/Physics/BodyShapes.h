@@ -28,6 +28,8 @@ namespace openblack::physics::shapes
 
 /// The lightest a body may be
 inline constexpr float k_MinMass = 0.01f;
+/// The mass of a body: the mass that it asks for, or k_MinMass when that is less or not a number
+[[nodiscard]] float AtLeastMinMass(float mass);
 /// Pieces of buildings weigh this much per unit of area
 inline constexpr float k_FragmentMassPerArea = 30.0f;
 /// How far behind its face each point of a building piece has its twin, giving the piece thickness

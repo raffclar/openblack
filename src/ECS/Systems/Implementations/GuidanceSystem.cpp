@@ -129,9 +129,6 @@ float HelpFloatRand(float x)
 	return Locator::helpMessageSystem::has_value() ? Locator::helpMessageSystem::value().HelpFloatRand(x) : 0.0f;
 }
 
-/// The advisors warn of a loss only near the point under the cursor
-constexpr float k_WarnReach = 300.0f;
-
 /// The point under the cursor of this computer's player, as the last reports of the hand and of the help that a turn did
 /// give it. None when the cursor is not on a point of the world.
 std::optional<glm::vec3> ReportedPointUnderCursor()
@@ -152,16 +149,16 @@ std::optional<glm::vec3> ReportedPointUnderCursor()
 	return reported != nullptr ? std::optional(reported->collidePoint) : std::nullopt;
 }
 
-/// Whether a thing stands nearer to the point under the cursor than the reach of a warning
+/// Whether a thing stands nearer to the point under the cursor than the reach of a warning (see guidance::WarnPoint)
 bool NearPointUnderCursor(entt::entity thing)
 {
 	if (!Locator::entitiesRegistry::has_value())
 	{
 		return false;
 	}
-	const auto point = ReportedPointUnderCursor();
+	const auto point = guidance::WarnPoint(ReportedPointUnderCursor());
 	const auto* at = Locator::entitiesRegistry::value().TryGet<const Transform>(thing);
-	return point.has_value() && at != nullptr && gutils::GetDistanceInMetres(at->position, *point) < k_WarnReach;
+	return at != nullptr && guidance::InWarnReach(gutils::GetDistanceInMetres(at->position, point));
 }
 
 /// Whether a town is of the player at this computer

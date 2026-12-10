@@ -29,6 +29,7 @@
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/LivingReaction.h"
+#include "ECS/Components/Physics.h"
 #include "ECS/Components/ScriptRemind.h"
 #include "ECS/Components/TeleportStone.h"
 #include "ECS/Components/Town.h"
@@ -331,6 +332,76 @@ TEST_F(VillagerWalkStates, AVillagerInTheHandTakesNoStep)
 	villager_home::MoveToPos(Action());
 	EXPECT_TRUE(_steps->steps.empty());
 	EXPECT_EQ(Top(), VillagerStates::MoveToPos);
+}
+
+// The time of the magic food of a villager that flies decreases on every tenth turn. The flying state keeps the villager.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, TheMagicFoodOfAFlyingVillagerWearsOff)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Assign<InPhysics>(_villager);
+	SetStates(VillagerStates::Flying, VillagerStates::Flying);
+	registry.Get<Villager>(_villager).foodSpeedUp = 5;
+	const auto turns = Action().turnsSinceStateChange;
+
+	// With no clock the turn is 0, a tenth turn
+	Locator::livingActionSystem::value().VillagerTurn(_villager);
+
+	EXPECT_EQ(registry.Get<const Villager>(_villager).foodSpeedUp, 4);
+	EXPECT_EQ(Action().turnsSinceStateChange, turns + 1);
+	EXPECT_TRUE(_steps->steps.empty());
+	EXPECT_EQ(Top(), VillagerStates::Flying);
+}
+
+// A villager that flies makes its checks of every turn: it loses the life that the flying state costs
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AFlyingVillagerLosesTheLifeOfTheFlyingState)
+{
+	_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Flying)).isFinalState = 1;
+	_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Flying)).lifeDrain = 0.25f;
+	Locator::infoConstants::reset();
+	Locator::infoConstants::emplace(*_info);
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Assign<InPhysics>(_villager);
+	SetStates(VillagerStates::Flying, VillagerStates::Flying);
+
+	Locator::livingActionSystem::value().VillagerTurn(_villager);
+
+	EXPECT_FLOAT_EQ(registry.Get<const Villager>(_villager).life, 0.75f);
+	EXPECT_EQ(Top(), VillagerStates::Flying);
+}
+
+// A villager that flies in a clip into or out of a state waits for the clip. It makes no checks in that turn.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AFlyingVillagerInAnIntoClipMakesNoChecks)
+{
+	_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Flying)).isFinalState = 1;
+	_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Flying)).lifeDrain = 0.25f;
+	Locator::infoConstants::reset();
+	Locator::infoConstants::emplace(*_info);
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Assign<InPhysics>(_villager);
+	SetStates(VillagerStates::Flying, VillagerStates::Flying);
+	registry.Get<Villager>(_villager).transitionPlaying = true;
+
+	Locator::livingActionSystem::value().VillagerTurn(_villager);
+
+	EXPECT_FLOAT_EQ(registry.Get<const Villager>(_villager).life, 1.0f);
+	EXPECT_EQ(Top(), VillagerStates::Flying);
+}
+
+// The flying state refuses each state that the checks of a villager in the air can give, as the decision of what to do
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AFlyingVillagerStaysInTheAirForADecision)
+{
+	Locator::entitiesRegistry::value().Assign<InPhysics>(_villager);
+	SetStates(VillagerStates::Flying, VillagerStates::Flying);
+
+	const auto& living = Locator::livingActionSystem::value();
+	living.VillagerSetState(Action(), LivingAction::Index::Top, VillagerStates::DecideWhatToDo, false);
+	living.VillagerSetState(Action(), LivingAction::Index::Top, VillagerStates::GoHome, false);
+
+	EXPECT_EQ(Top(), VillagerStates::Flying);
 }
 
 // A forester that goes to a forest walks as the plain walk does: one step, first

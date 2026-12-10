@@ -95,8 +95,10 @@ inline constexpr float k_Noon = 12.0f;
 }
 
 /// A drawn building sounds on a frame when a roll from 0 to this number, less one, gives 1. Thus it sounds about one
-/// time in k_SoundTime. The result is 0 when the game time does not move, for example when the game is paused.
-[[nodiscard]] uint32_t Chance(std::chrono::duration<float, std::milli> gameTime) noexcept;
+/// time in k_SoundTime. The game divides k_SoundTime by the whole milliseconds of the frame and makes the result a whole
+/// number. A paused frame, or a frame of more than k_SoundTime, gives 0, which takes no local random number. A frame of
+/// more than half of k_SoundTime gives 1, which takes a number but never gives the sound.
+[[nodiscard]] int32_t Chance(std::chrono::duration<float, std::milli> gameTime) noexcept;
 
 /// Whether a roll from 0 to `chance`, less one, lets the building sound
 [[nodiscard]] constexpr bool RollSounds(uint32_t roll) noexcept

@@ -223,6 +223,8 @@ private:
 	/// that cast the spell decides who pays for it: the hand, an icon of a worship site, a creature or another object.
 	/// Then the stones of each player take the order of the list of the player in the file.
 	void ImportVanillaOtherCasts(const gamesave::VanillaWorld& world, VanillaMade& made);
+	/// Each missionary that preaches in a town of the file continues to preach. Its reaction comes with the reactions.
+	void ImportVanillaMissionaries(const gamesave::VanillaWorld& world, VanillaMade& made);
 	/// The reactions of the file replace the reactions of the land, when all the things of the file are made. Each living
 	/// thing of the file remembers the kinds of reaction that it took up.
 	void ImportVanillaReactions(const gamesave::VanillaWorld& world, const VanillaMade& made);
