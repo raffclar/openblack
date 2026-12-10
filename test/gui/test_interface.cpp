@@ -362,6 +362,7 @@ TextDatabase MenuTexts()
 	    {u"HELP_TEXT_DIALOG_RESTART", u"Restarting now."},
 	    {u"HELP_TEXT_DIALOG_AERYOUSUREDELETE", u"Delete player %s?"},
 	    {u"HELP_TEXT_DIALOG_ADDITION_20", u"New game?"},
+	    {u"HELP_TEXT_SYMBOL_EXTRA_02", u"Next game."},
 	    {u"HELP_TEXT_DIALOG_KEYREMINDER", u"Define a key for "},
 	    {u"HELP_TEXT_DIALOG_VIDEOCHANGE", u"Next time."},
 	    {u"HELP_TEXT_DIALOG_LOADDEFAULTS", u"Load Defaults"},
@@ -933,6 +934,44 @@ TEST(GameMenu, PlayersStartANewGameOrMakeAPlayerAfterAsking)
 	// A profile made is played: the game must start again
 	f.menu.SetPlayers({u"Ann", u"Bob", u"Matt", u"Zed"}, 3);
 	EXPECT_TRUE(f.menu.IsRestartPending());
+}
+
+TEST(GameMenu, InANetworkGameBackTellsOnceThatANewSymbolStartsInTheNextGame)
+{
+	PlayersFixture f;
+	f.menu.SetNetworkGame(true);
+	// The symbol picked from the ring of the others
+	const SymbolPicture picture({.min = {368, 295}, .max = {432, 359}}, 0);
+	const auto three = picture.GetRingRect(3).Centre();
+	f.menu.MouseDown({400, 327});
+	f.menu.MouseMove(three);
+	f.menu.Update(0.6f);
+	f.menu.MouseUp(three);
+	ASSERT_EQ(f.menu.GetSettings().symbol, 3);
+
+	// Back tells the player with an OK, and the page stays
+	EXPECT_EQ(Click(f.menu, k_Back), Action::None);
+	EXPECT_EQ(f.menu.GetQuestionText(), u"Next game.");
+	EXPECT_EQ(Click(f.menu, k_Ok), Action::None);
+	f.menu.Update(1.0f);
+	EXPECT_EQ(f.menu.GetPage(), Page::Players);
+	// The next Back leaves
+	Click(f.menu, k_Back);
+	EXPECT_EQ(f.menu.GetPage(), Page::Main);
+}
+
+TEST(GameMenu, OutOfANetworkGameBackLeavesAfterAChangeOfTheSymbol)
+{
+	PlayersFixture f;
+	const SymbolPicture picture({.min = {368, 295}, .max = {432, 359}}, 0);
+	const auto three = picture.GetRingRect(3).Centre();
+	f.menu.MouseDown({400, 327});
+	f.menu.MouseMove(three);
+	f.menu.Update(0.6f);
+	f.menu.MouseUp(three);
+	ASSERT_EQ(f.menu.GetSettings().symbol, 3);
+	Click(f.menu, k_Back);
+	EXPECT_EQ(f.menu.GetPage(), Page::Main);
 }
 
 TEST(GameMenu, PlayersSquareButtonsSpreadOutWithEditTattooOrWithout)
