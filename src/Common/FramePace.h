@@ -36,7 +36,8 @@ struct Pace
 	}
 };
 
-/// The game time an effect moves on by after a frame of this real and game time; nothing on a frame it doesn't step
+/// The game time an effect moves on by after a frame of this real and game time; nothing on a frame it doesn't step.
+/// The real time is the time that the paces count (TimeSystemInterface::GetFramePaceTime), not the frame's real time.
 [[nodiscard]] std::chrono::milliseconds Step(Pace& pace, std::chrono::milliseconds frameRealTime,
                                              std::chrono::milliseconds frameGameTime);
 /// Whether an effect that the game made once a frame steps after a frame of this real time. Use it for an effect that

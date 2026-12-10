@@ -1330,7 +1330,7 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 
 	// The glows on the creatures' bodies follow their poses. Their textures slide by the real time and the circling glow
 	// turns by the game's time, at most once a frame of the screen's refresh.
-	const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime() : std::chrono::milliseconds(0);
+	const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFramePaceTime() : std::chrono::milliseconds(0);
 	std::vector<entt::entity> glowing;
 	registry.Each<const Creature, CreatureHandGlows>([&glowing](entt::entity entity, const Creature& /*creature*/,
 	                                                            CreatureHandGlows& /*glows*/) { glowing.push_back(entity); });

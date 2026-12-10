@@ -2870,7 +2870,7 @@ void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFra
 	const auto elapsed = static_cast<uint32_t>(frameGameTime.count());
 	// A screen refresh of the game's, when a clip held at its end plays its sounds again; none while the game is paused
 	const bool refresh = Locator::time::has_value() && !Locator::time::value().IsPaused() &&
-	                     _soundPace.Step(static_cast<float>(Locator::time::value().GetFrameRealTime().count()));
+	                     _soundPace.Step(static_cast<float>(Locator::time::value().GetFramePaceTime().count()));
 	const float elapsedSeconds = static_cast<float>(elapsed) * 0.001f;
 	const auto& animations = Locator::resources::value().GetAnimations();
 	const auto& meshes = Locator::resources::value().GetMeshes();
