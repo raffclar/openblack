@@ -9,8 +9,6 @@
 
 #include "PhysicsClasses.h"
 
-#include <algorithm>
-
 #include "3D/AllMeshes.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
@@ -283,8 +281,7 @@ float physics_classes::Weight(float infoWeight, float scale)
 
 float physics_classes::BodyMass(float weight)
 {
-	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
-	return std::max(weight, physics::shapes::k_MinMass);
+	return physics::shapes::AtLeastMinMass(weight);
 }
 
 namespace
