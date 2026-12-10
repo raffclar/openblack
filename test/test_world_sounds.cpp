@@ -88,11 +88,18 @@ TEST(WorldSounds, FieldsPitchesDispensersAndTotemsMakeNoBuildingSound)
 TEST(WorldSounds, ABuildingSoundsAboutOnceInEightySecondsOfGameTime)
 {
 	// At 60 frames a second of 16 ms of game time each, a roll of 0 to 4999
-	EXPECT_EQ(abode_sounds::Chance(Milliseconds(16.0f)), 5000u);
-	EXPECT_EQ(abode_sounds::Chance(Milliseconds(100.0f)), 800u);
+	EXPECT_EQ(abode_sounds::Chance(Milliseconds(16.0f)), 5000);
+	EXPECT_EQ(abode_sounds::Chance(Milliseconds(100.0f)), 800);
 	// With no game time, no building sounds
-	EXPECT_EQ(abode_sounds::Chance(Milliseconds(0.0f)), 0u);
-	EXPECT_EQ(abode_sounds::Chance(Milliseconds(0.0000001f)), 0u);
+	EXPECT_EQ(abode_sounds::Chance(Milliseconds(0.0f)), 0);
+	EXPECT_EQ(abode_sounds::Chance(Milliseconds(0.0000001f)), 0);
+	// The part of a millisecond does not count
+	EXPECT_EQ(abode_sounds::Chance(Milliseconds(16.9f)), 5000);
+	EXPECT_EQ(abode_sounds::Chance(Milliseconds(33.4f)), 2424);
+	// A frame of more than half of the sound time rolls in a range of 1, which takes a number but never sounds
+	EXPECT_EQ(abode_sounds::Chance(Milliseconds(40001.0f)), 1);
+	// A frame of more than the sound time takes no number
+	EXPECT_EQ(abode_sounds::Chance(Milliseconds(80001.0f)), 0);
 	// Only a roll of 1 lets it sound
 	EXPECT_FALSE(abode_sounds::RollSounds(0));
 	EXPECT_TRUE(abode_sounds::RollSounds(1));

@@ -9,20 +9,12 @@
 
 #include "AbodeSounds.h"
 
-#include <limits>
+#include "Common/X87.h"
 
 using namespace openblack::ecs;
 
-uint32_t abode_sounds::Chance(std::chrono::duration<float, std::milli> gameTime) noexcept
+int32_t abode_sounds::Chance(std::chrono::duration<float, std::milli> gameTime) noexcept
 {
-	if (gameTime.count() <= 0.0f)
-	{
-		return 0;
-	}
-	const auto chance = k_SoundTime / gameTime;
-	if (chance >= static_cast<float>(std::numeric_limits<uint32_t>::max()))
-	{
-		return 0;
-	}
-	return static_cast<uint32_t>(chance);
+	const auto milliseconds = static_cast<float>(static_cast<uint32_t>(gameTime.count()));
+	return x87::ToInteger(k_SoundTime.count() / milliseconds);
 }
