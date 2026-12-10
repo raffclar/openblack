@@ -56,9 +56,10 @@ public:
 	virtual void Reset() = 0;
 	/// Moves the clouds with the wind by the game time that has passed, which stops while the game is paused
 	virtual void Update(std::chrono::duration<float, std::milli> gameTime) = 0;
-	/// Every storm gathers its own clouds, one a frame up to its count, and they wander over it with the frames drawn;
-	/// those of storms that have gone go with them. The game turns do not read or change these clouds.
-	virtual void UpdateStormClouds(std::chrono::milliseconds frameRealTime) = 0;
+	/// Every storm gathers its own clouds, one a frame up to its count, and they wander over it with the frames that draw
+	/// the land; those of storms that have gone go with them. In the temple and under a film they do not gather or move.
+	/// The game turns do not read or change these clouds.
+	virtual void UpdateStormClouds(std::chrono::milliseconds frameRealTime, bool landDrawn) = 0;
 	/// Once a frame, after the land's draw list: changes the frame of the animation of each storm cloud that the frame
 	/// draws, by the game time that has passed, at most 60 times a second, as for every other mist. The frame draws a
 	/// storm cloud only when the frame draws the land, the cloud shows, and its sphere is on the screen (see

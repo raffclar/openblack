@@ -169,13 +169,26 @@ void PlayFrameEffects(FrameViewInterface& view)
 		{
 			Locator::cloudSystem::value().Update(gameTime);
 		}
-		// The storms' own clouds gather and wander over them with the frames, at the screen refresh's pace
-		Locator::cloudSystem::value().UpdateStormClouds(clock.GetFrameRealTime());
 	}
 	// The rain falls as the storm nearest the camera has it. Only a computer that draws the world has rain.
 	if (Locator::rainSystem::has_value())
 	{
 		Locator::rainSystem::value().Update(WeatherStepSeconds(), clock.GetFrameRealTime(), camera.GetOrigin());
+	}
+	// The snow falls as the rain does, at once after the rain, as the game steps them one after the other. They take
+	// their random numbers from the same stream in that order.
+	if (Locator::snowfallSystem::has_value() && Locator::rainSystem::has_value())
+	{
+		if (const auto seconds = WeatherStepSeconds())
+		{
+			Locator::snowfallSystem::value().Update(*seconds, Locator::rainSystem::value().GetFall());
+		}
+	}
+	// The storms' own clouds gather and wander over them after the rain and snow, at the screen refresh's pace. Only a
+	// frame that draws the land moves them.
+	if (Locator::cloudSystem::has_value())
+	{
+		Locator::cloudSystem::value().UpdateStormClouds(clock.GetFrameRealTime(), LandDrawn());
 	}
 	// The rings on the water grow and fade
 	if (Locator::waterRingSystem::has_value())
@@ -289,14 +302,6 @@ void PlayFrameEffects(FrameViewInterface& view)
 		// What a tornado carries is drawn where it whirls, between the last two turns
 		auto tornado = profiler.BeginScoped(Profiler::Stage::TornadoUpdate);
 		Locator::tornadoSystem::value().Update(clock.GetTurnFraction());
-	}
-	// The snow falls as the rain does. Only a computer that draws the world has snow and rain.
-	if (Locator::snowfallSystem::has_value() && Locator::rainSystem::has_value())
-	{
-		if (const auto seconds = WeatherStepSeconds())
-		{
-			Locator::snowfallSystem::value().Update(*seconds, Locator::rainSystem::value().GetFall());
-		}
 	}
 	// The homes' smoke rises while someone is in
 	Locator::chimneySmokeSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime());

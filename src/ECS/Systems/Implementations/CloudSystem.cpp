@@ -50,7 +50,7 @@ void CloudSystem::Update(std::chrono::duration<float, std::milli> gameTime)
 	});
 }
 
-void CloudSystem::UpdateStormClouds(std::chrono::milliseconds frameRealTime)
+void CloudSystem::UpdateStormClouds(std::chrono::milliseconds frameRealTime, bool landDrawn)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 
@@ -72,7 +72,8 @@ void CloudSystem::UpdateStormClouds(std::chrono::milliseconds frameRealTime)
 		return std::ranges::find(storms, cloud.storm, &Gathering::storm) == storms.end();
 	});
 
-	if (!storm_clouds::StepDue(_sinceStormStep, frameRealTime))
+	// The land's draw moves the clouds, so a frame that does not draw the land loses its step
+	if (!storm_clouds::StepDueInFrame(_sinceStormStep, frameRealTime, landDrawn))
 	{
 		return;
 	}

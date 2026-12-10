@@ -156,6 +156,23 @@ TEST(StormClouds, TheyStepAtTheScreensRefreshWhateverTheFrameRate)
 	EXPECT_EQ(steps, 20);
 }
 
+TEST(StormClouds, AFrameThatDoesNotDrawTheLandLosesItsStep)
+{
+	Milliseconds since {0.0f};
+	// The step falls due in a frame of the temple, so it does not occur
+	EXPECT_FALSE(storm_clouds::StepDueInFrame(since, Milliseconds(20.0f), false));
+	// The pace counted on, so the next land frame steps only when the next step is due
+	EXPECT_FALSE(storm_clouds::StepDueInFrame(since, Milliseconds(5.0f), true));
+	EXPECT_TRUE(storm_clouds::StepDueInFrame(since, Milliseconds(15.0f), true));
+	// A second of the temple at 600 frames a second gives no step
+	int steps = 0;
+	for (int i = 0; i < 600; ++i)
+	{
+		steps += storm_clouds::StepDueInFrame(since, Milliseconds(1000.0f / 600.0f), false) ? 1 : 0;
+	}
+	EXPECT_EQ(steps, 0);
+}
+
 TEST(StormClouds, TheShadowsStrengthRoundsToAFloat)
 {
 	// (shade + 0.7) times the strength, in single precision; in double precision the alpha is 111
