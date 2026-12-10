@@ -1857,13 +1857,20 @@ std::optional<vanilla_reaction_import::Initiator> ShieldInitiatorOf(const ecs::R
 }
 
 /// The thing that the living react to, as the import made it. None when the import did not make it, or when another
-/// system keeps the reaction of the thing: a fire, a shield or the control of a missionary. The import makes none of
-/// these. The import makes each spell of the file.
+/// system keeps the reaction of the thing: a fire or a shield. The import makes neither of these. The import makes each
+/// spell of the file and the preaching of each missionary.
 std::optional<vanilla_reaction_import::Initiator> InitiatorOf(const ecs::Registry& registry, entt::entity entity)
 {
-	if (entity == entt::null || !registry.Valid(entity) || registry.AnyOf<Fire, MagicShield, MissionaryControl>(entity))
+	if (entity == entt::null || !registry.Valid(entity) || registry.AnyOf<Fire, MagicShield>(entity))
 	{
 		return std::nullopt;
+	}
+	// The reactions system gets the value of a preaching from the row of its missionary at each turn
+	if (registry.AllOf<MissionaryControl>(entity))
+	{
+		return vanilla_reaction_import::Initiator {.entity = entity,
+		                                           .position = registry.Get<const Transform>(entity).position,
+		                                           .balance = ReactionSystemInterface::Balance::Missionaries};
 	}
 	if (registry.AllOf<Spell>(entity))
 	{
@@ -2475,6 +2482,29 @@ void SaveGameSystem::ImportVanillaOtherCasts(const gamesave::VanillaWorld& world
 	}
 }
 
+void SaveGameSystem::ImportVanillaMissionaries(const gamesave::VanillaWorld& world, VanillaMade& made)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	// The towns of the file replace the towns of the land, so the missionaries of the land stop
+	std::vector<entt::entity> land;
+	registry.Each<const MissionaryControl>([&land](entt::entity entity, const MissionaryControl&) { land.push_back(entity); });
+	for (const auto control : land)
+	{
+		registry.Destroy(control);
+	}
+	// The player of a preaching is the player of its reaction, which the import of the reactions gives
+	const auto missionaries = world_import::ReadMissionaries(world);
+	for (const auto& file : missionaries)
+	{
+		const auto control = registry.Create();
+		registry.Assign<Transform>(control, GroundPosition(file.position), glm::mat3(1.0f), glm::vec3(1.0f));
+		registry.Assign<MissionaryControl>(
+		    control, MissionaryControl {.villager = EntityOf(made, file.villager), .town = EntityOf(made, file.town)});
+		made.emplace(file.number, control);
+	}
+	SPDLOG_LOGGER_INFO(ImportLog(), "Imported {} missionaries of the game's file", missionaries.size());
+}
+
 void SaveGameSystem::ImportVanillaReactions(const gamesave::VanillaWorld& world, const VanillaMade& made)
 {
 	if (!Locator::reactionSystem::has_value())
@@ -2593,6 +2623,12 @@ void SaveGameSystem::ImportVanillaReactions(const gamesave::VanillaWorld& world,
 		if (auto* stone = target != entt::null ? registry.TryGet<TeleportStone>(target) : nullptr)
 		{
 			stone->reaction = ids[i];
+		}
+		// A preaching takes its reaction and the player of its reaction
+		if (auto* preaching = target != entt::null ? registry.TryGet<MissionaryControl>(target) : nullptr)
+		{
+			preaching->reaction = ids[i];
+			preaching->player = kept[i]->player.value_or(PlayerNames::NEUTRAL);
 		}
 		if (std::ranges::any_of(shieldReactions, [i](const auto& entry) { return entry.first == i; }))
 		{
