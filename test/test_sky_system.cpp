@@ -126,6 +126,65 @@ TEST_F(SkyClockSystemTest, TheNumbersOfTheCycleStayForAMapSave)
 	EXPECT_EQ(_clock->GetCycle().change, 0.17f);
 }
 
+// Only the first land since the program started puts the clock at noon. A later land keeps the clock of the land before
+// it: the hour, the cycle, the speed and a move of the time.
+TEST_F(SkyClockSystemTest, OnlyTheFirstLandStartsAtNoon)
+{
+	_clock->SetTime(20.0f);
+	_clock->GetClock().SetScale(0.0f);
+	_clock->StartLandClock();
+	EXPECT_FLOAT_EQ(_clock->GetClock().GetScriptTime(), 12.0f);
+	EXPECT_FLOAT_EQ(_clock->GetClock().GetScale(), 1.0f);
+
+	_clock->SetCycle({.duration = 1000.0f, .night = 0.23f, .change = 0.17f});
+	_clock->SetTime(20.0f);
+	_clock->GetClock().SetScale(0.5f);
+	_clock->GetClock().MoveScriptTime(23.0f, 4.0f);
+	_clock->ProcessTurn();
+	const auto before = _clock->GetClock();
+
+	_clock->KeepForNextLand();
+	Entities().Reset();
+	_clock->Initialize();
+	_clock->StartLandClock();
+
+	EXPECT_FLOAT_EQ(_clock->GetClock().GetVisualTime(), before.GetVisualTime());
+	EXPECT_FLOAT_EQ(_clock->GetClock().GetScale(), 0.5f);
+	EXPECT_EQ(_clock->GetCycle().duration, 1000.0f);
+	EXPECT_EQ(_clock->GetDayNightTimes().duskStart, before.GetDayNightTimes().duskStart);
+	// The move of the time continues on the next land
+	_clock->ProcessTurn();
+	auto expected = before;
+	expected.ProcessTurn();
+	EXPECT_FLOAT_EQ(_clock->GetClock().GetVisualTime(), expected.GetVisualTime());
+}
+
+// The testbed, a scenario and the start of a network game start as a new program, so their land starts at noon
+TEST_F(SkyClockSystemTest, ALandAfterANewProgramStartsAtNoonAgain)
+{
+	_clock->StartLandClock();
+	_clock->SetCycle({.duration = 1000.0f, .night = 0.23f, .change = 0.17f});
+	_clock->SetTime(20.0f);
+	_clock->GetClock().SetScale(0.0f);
+
+	_clock->ForgetLandClock();
+	_clock->KeepForNextLand();
+	Entities().Reset();
+	_clock->Initialize();
+	_clock->StartLandClock();
+
+	EXPECT_FLOAT_EQ(_clock->GetClock().GetScriptTime(), 12.0f);
+	EXPECT_FLOAT_EQ(_clock->GetClock().GetScale(), 1.0f);
+	EXPECT_EQ(_clock->GetCycle().duration, DayNightClock::k_DefaultDuration);
+	EXPECT_EQ(_clock->GetCycle().night, DayNightClock::k_DefaultNight);
+	EXPECT_EQ(_clock->GetCycle().change, DayNightClock::k_DefaultChange);
+
+	// The land after it keeps its clock again
+	_clock->SetTime(18.0f);
+	_clock->StartLandClock();
+	EXPECT_FLOAT_EQ(_clock->GetClock().GetScriptTime(), 18.0f);
+}
+
 TEST_F(SkyClockSystemTest, ATurnMovesTheClockOn)
 {
 	const auto before = _clock->GetClock().GetVisualTime();

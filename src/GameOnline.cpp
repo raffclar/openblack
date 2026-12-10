@@ -76,6 +76,7 @@
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
 #include "ECS/Systems/RainSystemInterface.h"
 #include "ECS/Systems/SimulationSystemInterface.h"
+#include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/SnowfallSystemInterface.h"
 #include "ECS/Systems/SyncChecksumSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
@@ -869,6 +870,11 @@ void Game::UpdateMultiplayerFrontEnd()
 		if (Locator::temple::has_value())
 		{
 			Locator::temple::value().LeaveMultiplayerFrontEnd();
+		}
+		// The close of the front end lets the next land start at noon, as the first land of the program does
+		if (Locator::skyClockSystem::has_value())
+		{
+			Locator::skyClockSystem::value().ForgetLandClock();
 		}
 		// The land's start-of-game question waited for the front end
 		const auto hasCreature = std::exchange(_startQuestionAfterFrontEnd, std::nullopt);

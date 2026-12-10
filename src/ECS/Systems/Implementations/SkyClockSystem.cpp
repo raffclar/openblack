@@ -96,6 +96,21 @@ void SkyClockSystem::FindAfterLoad()
 	dome.frameRows = {};
 }
 
+void SkyClockSystem::StartLandClock()
+{
+	if (std::exchange(_landClockStarted, true))
+	{
+		return;
+	}
+	GetClock().Reset();
+	SetCycle({
+	    .duration = DayNightClock::k_DefaultDuration,
+	    .night = DayNightClock::k_DefaultNight,
+	    .change = DayNightClock::k_DefaultChange,
+	});
+	SetTime(GetClock().GetScriptTime());
+}
+
 void SkyClockSystem::ProcessTurn()
 {
 	GetClock().ProcessTurn();
