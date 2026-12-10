@@ -638,6 +638,32 @@ TEST(LandgenPaths, ARampJoinsALargePartToTheLargestWalkPart)
 	EXPECT_GT(std::ranges::count(land.heights.values, 60.0f), 21 * 21 / 2);
 }
 
+TEST(LandgenPaths, ARampDoesNotCutTheWalkPartThatItJoins)
+{
+	FlatLand land;
+	// A narrow raised strip across the land. It is a large walk part, and it divides the land round it into two parts.
+	for (int x = 0; x < k_Side; ++x)
+	{
+		for (int z = 30; z <= 36; ++z)
+		{
+			land.heights.At(x, z) = 75.0f;
+		}
+	}
+	const auto before = land.heights;
+	const auto settings = Straight();
+	const auto apart = WalkParts(land.GroundOf(), settings);
+	ASSERT_NE(apart.At(30, 33), apart.At(5, 5));
+	ASSERT_NE(apart.At(5, 5), apart.At(5, 60));
+	JoinWalkParts(land.heights, land.curve, land.water, {}, {}, settings, RampWidth::KeepOpen);
+	// The cut of a wide ramp makes the cells of the strip next to it too steep. These cells are also a part of the ramp,
+	// so that the ramp joins the strip and does not cut it off.
+	const auto joined = WalkParts(land.GroundOf(), settings);
+	EXPECT_NE(joined.At(30, 33), 0U);
+	EXPECT_EQ(joined.At(30, 33), joined.At(5, 5));
+	EXPECT_EQ(joined.At(5, 60), joined.At(5, 5));
+	EXPECT_TRUE(std::ranges::equal(land.heights.values, before.values, std::less_equal<>()));
+}
+
 TEST(LandgenPaths, RampsJoinEachLargePartToTheLargestWalkPart)
 {
 	FlatLand land;
@@ -676,6 +702,100 @@ TEST(LandgenPaths, ASmallWalkPartStaysApartWhenTheLargestPartHoldsTheShareOfTheS
 	JoinWalkParts(land.heights, land.curve, land.water, {}, places, settings);
 	const auto joined = WalkParts(land.GroundOf(), settings);
 	EXPECT_EQ(joined.At(24, 24), joined.At(5, 5));
+}
+
+TEST(LandgenPaths, ALaterStageThatPutsHalfTheLandApartGivesTheCornersOfTheCellsThatItClosed)
+{
+	const FlatLand land;
+	const auto settings = Straight();
+	// A wall across the land closes the cells on its two sides
+	auto after = land.heights;
+	for (int z = 0; z < k_Side; ++z)
+	{
+		after.At(32, z) = 60.0f;
+	}
+	const auto corners = WalkRuleCorners(land.heights, land.water, after, land.water, land.curve, settings);
+	ASSERT_FALSE(corners.empty());
+	EXPECT_TRUE(std::ranges::all_of(corners, [&after](uint32_t corner) {
+		const int x = after.XOf(corner);
+		return x >= 31 && x <= 33;
+	}));
+	// When the stage keeps these corners as they were, the two halves join again
+	for (const auto corner : corners)
+	{
+		after.values[corner] = land.heights.values[corner];
+	}
+	EXPECT_TRUE(WalkRuleCorners(land.heights, land.water, after, land.water, land.curve, settings).empty());
+	const auto joined =
+	    WalkParts({.heights = after, .curve = land.curve, .water = land.water, .rivers = land.rivers}, settings);
+	EXPECT_EQ(joined.At(5, 5), joined.At(50, 5));
+}
+
+TEST(LandgenPaths, ALaterStageThatPutsAWaterLineAcrossTheLandGivesTheCornersOfTheCellsThatItClosed)
+{
+	const FlatLand land;
+	auto water = land.water;
+	for (int z = 0; z < k_Side; ++z)
+	{
+		water.At(20, z) = 1;
+	}
+	const auto corners = WalkRuleCorners(land.heights, land.water, land.heights, water, land.curve, Straight());
+	ASSERT_FALSE(corners.empty());
+	EXPECT_TRUE(std::ranges::all_of(corners, [&water](uint32_t corner) {
+		const int x = water.XOf(corner);
+		return x >= 19 && x <= 21;
+	}));
+}
+
+TEST(LandgenPaths, ALaterStageThatKeepsTheShareOfTheStoryGivesNoCorners)
+{
+	const FlatLand land;
+	// A small ring of high corners puts a few cells apart, and the largest part keeps the share of the story
+	auto after = land.heights;
+	for (int i = 20; i <= 26; ++i)
+	{
+		after.At(i, 20) = 60.0f;
+		after.At(i, 26) = 60.0f;
+		after.At(20, i) = 60.0f;
+		after.At(26, i) = 60.0f;
+	}
+	EXPECT_TRUE(WalkRuleCorners(land.heights, land.water, after, land.water, land.curve, Straight()).empty());
+}
+
+TEST(LandgenPaths, ALaterStageOnALandOutOfTheRuleGivesNoCornersWhenTheShareDoesNotGoDown)
+{
+	FlatLand land;
+	// The wall divides the land before the stage. The stage changes nothing.
+	for (int z = 0; z < k_Side; ++z)
+	{
+		land.heights.At(32, z) = 60.0f;
+	}
+	EXPECT_TRUE(WalkRuleCorners(land.heights, land.water, land.heights, land.water, land.curve, Straight()).empty());
+}
+
+TEST(LandgenPaths, ALaterStageThatOpensALargePartApartGivesTheCornersOfItsCells)
+{
+	// A strip of rough ground at the side of the land has only closed cells
+	FlatLand land;
+	for (int x = 57; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			land.heights.At(x, z) = x % 2 == 0 ? 20.0f : 60.0f;
+		}
+	}
+	// The stage makes the strip flat and high. Its cells open, but a cliff keeps them apart from the largest part.
+	auto after = land.heights;
+	for (int x = 57; x < k_Side; ++x)
+	{
+		for (int z = 0; z < k_Side; ++z)
+		{
+			after.At(x, z) = 60.0f;
+		}
+	}
+	const auto corners = WalkRuleCorners(land.heights, land.water, after, land.water, land.curve, Straight());
+	ASSERT_FALSE(corners.empty());
+	EXPECT_TRUE(std::ranges::all_of(corners, [&after](uint32_t corner) { return after.XOf(corner) >= 57; }));
 }
 
 TEST(LandgenPaths, TheOrderOfThePlacesDoesNotChangeTheRamps)

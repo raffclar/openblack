@@ -86,6 +86,13 @@ struct Ground
 	/// all the towns of a whole arrangement as flat ground in the ground of each start. At 0, a start counts only its own
 	/// flat circle.
 	float townFlatRadius {0.0f};
+	/// The altitudes that give `drawnUnits`: each drawn unit is the whole height unit of the altitude. The finished land
+	/// lowers the ground near each temple (see LowerNearGround). When these heights are set and `lowerFarRise` is above
+	/// 0, the search counts the flat ground of each start after this step. The step then lowers the ground near the
+	/// temple of that start alone, and it keeps the ground in `flatRadius` corners of the start. `lowerFarRise` is the
+	/// value of `farRise` of the step.
+	const Grid<float>* drawnHeights {nullptr};
+	float lowerFarRise {0.0f};
 };
 
 /// The least and the most value of a share
@@ -229,6 +236,15 @@ void LowerNearGround(Grid<float>& heights, const HeightCurve& curve, std::span<c
 /// lake, because the start area becomes flat and the lakes keep off it.
 [[nodiscard]] StartGround GroundAt(const Grid<float>& heights, const Grid<float>& rises, float x, float z,
                                    const Settings& settings, const Grid<uint8_t>* lakes = nullptr, float flatRadius = 0.0f);
+
+/// The ground of a start as GroundAt gives it, after LowerNearGround lowers the ground near the temple of this start
+/// alone. The step reads and lowers `drawnHeights`. The whole height units of `drawnHeights` give `rises`, and the slope
+/// of the lowered ground comes from its whole height units. The value is the same as the value of GroundAt on the land
+/// after the full step with this start alone. The function lowers only the corners that the count reads.
+[[nodiscard]] StartGround GroundAfterLowering(const Grid<float>& heights, const Grid<float>& rises,
+                                              const Grid<float>& drawnHeights, const HeightCurve& curve, Start start,
+                                              Start templeOffset, float keepRadius, float farRise, const Settings& settings,
+                                              const Grid<uint8_t>* lakes = nullptr, float flatRadius = 0.0f);
 
 /// An arrangement of the starts of all players, player one first, and how good it is
 struct Arrangement

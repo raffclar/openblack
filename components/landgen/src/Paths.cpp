@@ -651,7 +651,8 @@ Grid<uint32_t> paths::WalkParts(const Ground& ground, const Settings& settings)
 }
 
 void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const Grid<uint8_t>& water,
-                          std::span<const uint8_t> fixed, std::span<const Place> places, const Settings& settings)
+                          std::span<const uint8_t> fixed, std::span<const Place> places, const Settings& settings,
+                          RampWidth width)
 {
 	const int side = heights.side;
 	if (side < 2)
@@ -886,6 +887,9 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 	// The cells of the row of each ramp, marked with the number of the ramp
 	Grid<uint32_t> inRow(side, 0);
 	uint32_t rowMark = 0;
+	// The cells that each ramp made too steep and then added to the ramp, marked with the number of the ramp
+	Grid<uint32_t> widened(side, 0);
+	std::vector<size_t> widenedCells;
 	uint32_t search = 0;
 	const auto costOf = [&](size_t cell) { return searched.values[cell] == search ? cost.values[cell] : k_Unreached; };
 	const auto setCost = [&](size_t cell, uint32_t value, size_t before) {
@@ -1015,10 +1019,16 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 			}
 		}
 		changed.clear();
+		widenedCells.clear();
+		size_t examinedChanges = 0;
 		const auto cellCount = static_cast<size_t>(side) * static_cast<size_t>(side);
 		for (size_t pass = 0; pass < cellCount; ++pass)
 		{
 			bool moved = false;
+			for (const auto cell : widenedCells)
+			{
+				moved = level(parts.XOf(cell), parts.ZOf(cell)) || moved;
+			}
 			// The cells next to the row along the axes are also a part of the ramp. Thus the corners of the row keep the
 			// avoid radius from the steep cells, and a way can go up the ramp.
 			for (const auto cell : row)
@@ -1064,6 +1074,30 @@ void paths::JoinWalkParts(Grid<float>& heights, const HeightCurve& curve, const 
 					row.push_back(beyond);
 				}
 				moved = true;
+			}
+			// For a wide ramp, a cell that touches a changed corner, was open before the ramp and is now too steep is also
+			// a part of the ramp. Thus the ramp does not cut the walk part that it joins.
+			for (; width == RampWidth::KeepOpen && examinedChanges < changed.size(); ++examinedChanges)
+			{
+				const auto corner = std::get<0>(changed[examinedChanges]);
+				for (const int x : {heights.XOf(corner) - 1, heights.XOf(corner)})
+				{
+					for (const int z : {heights.ZOf(corner) - 1, heights.ZOf(corner)})
+					{
+						if (!inside(x, z) || wet.At(x, z) != 0 || parts.At(x, z) == 0 || openGrid.At(x, z) != 0)
+						{
+							continue;
+						}
+						const auto cell = parts.Index(x, z);
+						if (inRow.values[cell] == rowMark || widened.values[cell] == rowMark)
+						{
+							continue;
+						}
+						widened.values[cell] = rowMark;
+						widenedCells.push_back(cell);
+						moved = true;
+					}
+				}
 			}
 			if (!moved)
 			{
@@ -1585,7 +1619,140 @@ Grid<uint8_t> DrawOn(std::span<const Path> paths, const Grid<uint8_t>& water, st
 	}
 	return drawn;
 }
+
+/// The cells that are open as JoinWalkParts finds them, by the corner at the lowest x and z: no corner is in the water
+/// and the whole height units of the corners differ by the steepest rise or less
+Grid<uint8_t> OpenCells(const Grid<float>& heights, const Grid<uint8_t>& water, const HeightCurve& curve,
+                        const Settings& settings)
+{
+	const int side = heights.side;
+	const auto steepestUnits = static_cast<int>(std::floor(settings.steepestCellRise / k_MetresPerUnit));
+	Grid<int> units(side, 0);
+	std::ranges::transform(heights.values, units.values.begin(),
+	                       [&curve](float height) { return static_cast<int>(curve.WholeUnitsOf(std::max(height, 0.0f))); });
+	Grid<uint8_t> open(side, 0);
+	for (int x = 0; x + 1 < side; ++x)
+	{
+		for (int z = 0; z + 1 < side; ++z)
+		{
+			const std::array<size_t, 4> corners {heights.Index(x, z), heights.Index(x, z + 1), heights.Index(x + 1, z),
+			                                     heights.Index(x + 1, z + 1)};
+			const auto [lowest, highest] =
+			    std::ranges::minmax(corners | std::views::transform([&units](size_t corner) { return units.values[corner]; }));
+			const bool wet = std::ranges::any_of(corners, [&water](size_t corner) { return water.values[corner] != 0; });
+			open.At(x, z) = !wet && highest - lowest <= steepestUnits ? 1 : 0;
+		}
+	}
+	return open;
+}
+
+/// The parts of the open cells, from 1, with a walk along the axes. The cells that are not open get 0.
+struct OpenParts
+{
+	Grid<uint32_t> parts;
+	/// The count of the cells of each part. Item 0 is the count of the cells that are not open.
+	std::vector<uint32_t> sizes;
+	/// The part with the most cells. Of two parts of the same size, the part with the lower first cell.
+	uint32_t largest {0};
+};
+
+OpenParts PartsOf(const Grid<uint8_t>& open)
+{
+	OpenParts result {.parts = Grid<uint32_t>(open.side, 0), .sizes = {0}};
+	std::vector<size_t> next;
+	for (size_t first = 0; first < open.values.size(); ++first)
+	{
+		if (open.values[first] == 0 || result.parts.values[first] != 0)
+		{
+			continue;
+		}
+		const auto part = static_cast<uint32_t>(result.sizes.size());
+		result.sizes.push_back(1);
+		result.parts.values[first] = part;
+		next.assign(1, first);
+		while (!next.empty())
+		{
+			const auto here = next.back();
+			next.pop_back();
+			for (const auto& [dx, dz] : std::array<std::pair<int, int>, 4> {{{-1, 0}, {0, -1}, {1, 0}, {0, 1}}})
+			{
+				const int x = open.XOf(here) + dx;
+				const int z = open.ZOf(here) + dz;
+				if (!open.Contains(x, z))
+				{
+					continue;
+				}
+				const auto there = open.Index(x, z);
+				if (open.values[there] != 0 && result.parts.values[there] == 0)
+				{
+					result.parts.values[there] = part;
+					++result.sizes[part];
+					next.push_back(there);
+				}
+			}
+		}
+		if (result.largest == 0 || result.sizes[part] > result.sizes[result.largest])
+		{
+			result.largest = part;
+		}
+	}
+	return result;
+}
 } // namespace
+
+std::vector<uint32_t> paths::WalkRuleCorners(const Grid<float>& before, const Grid<uint8_t>& waterBefore,
+                                             const Grid<float>& after, const Grid<uint8_t>& waterAfter,
+                                             const HeightCurve& curve, const Settings& settings)
+{
+	const auto partsBefore = PartsOf(OpenCells(before, waterBefore, curve, settings));
+	const auto openAfter = OpenCells(after, waterAfter, curve, settings);
+	const auto partsAfter = PartsOf(openAfter);
+	if (partsBefore.largest == 0)
+	{
+		return {};
+	}
+	// The share of the open cells on the largest part, and the count of the large parts apart from it
+	const auto shareOf = [](const OpenParts& parts) {
+		const uint64_t open = std::accumulate(parts.sizes.begin() + 1, parts.sizes.end(), uint64_t {0});
+		return parts.largest == 0 ? 0.0 : static_cast<double>(parts.sizes[parts.largest]) / static_cast<double>(open);
+	};
+	const auto largeApart = [&settings](const OpenParts& parts) {
+		return std::ranges::count_if(
+		    std::views::iota(uint32_t {1}, static_cast<uint32_t>(parts.sizes.size())),
+		    [&](uint32_t part) { return part != parts.largest && parts.sizes[part] > settings.largestApartPart; });
+	};
+	const double shareAfter = shareOf(partsAfter);
+	const bool fewOpen = shareAfter < static_cast<double>(settings.leastLargestShare) && shareAfter < shareOf(partsBefore);
+	if (!fewOpen && largeApart(partsAfter) <= largeApart(partsBefore))
+	{
+		return {};
+	}
+	std::vector<uint32_t> corners;
+	const int side = before.side;
+	for (int x = 0; x + 1 < side; ++x)
+	{
+		for (int z = 0; z + 1 < side; ++z)
+		{
+			// A cell of the largest part that the stage closed, or a cell apart from the largest part that the stage opened
+			const auto cell = before.Index(x, z);
+			const bool closed = partsBefore.parts.values[cell] == partsBefore.largest && openAfter.values[cell] == 0;
+			const bool openedApart = partsBefore.parts.values[cell] == 0 && openAfter.values[cell] != 0 &&
+			                         partsAfter.parts.values[cell] != partsAfter.largest;
+			if (!closed && !openedApart)
+			{
+				continue;
+			}
+			for (const auto corner : {cell, before.Index(x, z + 1), before.Index(x + 1, z), before.Index(x + 1, z + 1)})
+			{
+				corners.push_back(static_cast<uint32_t>(corner));
+			}
+		}
+	}
+	std::ranges::sort(corners);
+	const auto [first, last] = std::ranges::unique(corners);
+	corners.erase(first, last);
+	return corners;
+}
 
 Grid<uint8_t> paths::Draw(std::span<const Path> paths, const Grid<uint8_t>& water, std::span<const Clear> clear)
 {

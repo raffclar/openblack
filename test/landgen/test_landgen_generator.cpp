@@ -32,7 +32,7 @@ using biomes::Biome;
 namespace
 {
 /// The hash of the cells of the small land of seed 77
-constexpr uint64_t k_SmallLandHash = 0x7770D30304627037ull;
+constexpr uint64_t k_SmallLandHash = 0x13F8F3DDC62CACB9ull;
 
 /// A small land that generates quickly
 Settings SmallSettings(uint64_t seed)
@@ -1080,12 +1080,15 @@ TEST(LandgenFeatures, SpikyPillarsStandInGroupsOnTheBeach)
 
 namespace
 {
-/// A fake land for the cursed places: alpine ground at 80 m, 400 m from the sea, with the town at the middle. The
-/// first columns are sea.
+/// A fake land for the cursed places: alpine ground near 80 m, 400 m from the sea, with the town at the middle. The
+/// first columns are sea. The ground goes up and down in ridges along x, so that most corners have a slope of 22
+/// degrees, as the ground of the cursed places of the story has.
 struct CursedLand
 {
 	static constexpr int k_Side = 160;
 	static constexpr int k_SeaColumns = 20;
+	/// The altitude above the lowest ground of each column of one ridge
+	static constexpr std::array<float, 8> k_Ridge {0.0f, 6.0f, 12.0f, 18.0f, 24.0f, 18.0f, 12.0f, 6.0f};
 	Grid<Biome> biomes {k_Side, Biome::Alpine};
 	Grid<float> heights {k_Side, 120.0f};
 	Grid<float> sea {k_Side, 40.0f};
@@ -1095,6 +1098,10 @@ struct CursedLand
 	{
 		for (int z = 0; z < k_Side; ++z)
 		{
+			for (int x = 0; x < k_Side; ++x)
+			{
+				heights.At(x, z) = 108.0f + k_Ridge.at(static_cast<size_t>(x) % k_Ridge.size());
+			}
 			for (int x = 0; x < k_SeaColumns; ++x)
 			{
 				biomes.At(x, z) = Biome::Sea;
@@ -1419,6 +1426,37 @@ TEST(LandgenCursed, TheThingsOfAPlaceStandInTheHeightsOfTheStory)
 	{
 		std::vector<features::Feature> placed;
 		const auto result = cursed::Place(ground, placed, seed, {.lowest = 0.0f});
+		EXPECT_TRUE(result.patches.empty());
+		EXPECT_TRUE(result.mists.empty());
+		EXPECT_TRUE(placed.empty());
+	}
+}
+
+TEST(LandgenCursed, TheThingsOfAPlaceStandOnTheSlopesOfTheStory)
+{
+	const cursed::Settings settings;
+	// The 90th percentile is 0.48, a slope of 26 degrees
+	EXPECT_TRUE(cursed::SlopesFit(std::array {0.5f, 0.3f, 0.4f}, settings));
+	// All the things stand on flat ground
+	EXPECT_FALSE(cursed::SlopesFit(std::array {0.0f, 0.0f, 0.1f}, settings));
+	// The 90th percentile is 0.98, a slope of 44 degrees
+	EXPECT_FALSE(cursed::SlopesFit(std::array {0.6f, 0.9f, 1.0f}, settings));
+	EXPECT_FALSE(cursed::SlopesFit(std::span<const float> {}, settings));
+
+	// Flat ground at 80 m holds no place, and the land keeps its features
+	CursedLand flat;
+	for (int x = CursedLand::k_SeaColumns; x < CursedLand::k_Side; ++x)
+	{
+		for (int z = 0; z < CursedLand::k_Side; ++z)
+		{
+			flat.heights.At(x, z) = 120.0f;
+		}
+	}
+	const auto ground = flat.Ground();
+	for (uint64_t seed = 1; seed <= 6; ++seed)
+	{
+		std::vector<features::Feature> placed;
+		const auto result = cursed::Place(ground, placed, seed, {});
 		EXPECT_TRUE(result.patches.empty());
 		EXPECT_TRUE(result.mists.empty());
 		EXPECT_TRUE(placed.empty());
@@ -2560,7 +2598,7 @@ TEST(LandgenGenerator, TheLakesOfTheHighGroundHaveTheirLevelsInHeightUnits)
 {
 	// With a low knee, the lakes on the hills are above it, where one altitude is many height units
 	size_t aboveKnee = 0;
-	for (const uint64_t seed : {77u, 97u, 99u, 105u})
+	for (const uint64_t seed : {70u, 120u, 125u, 134u})
 	{
 		auto settings = SmallSettings(seed);
 		settings.heightKnee = 8.0f;

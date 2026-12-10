@@ -48,7 +48,9 @@
 
 // Enable this define because we use a custom locator
 #define LOCATOR_IMPLEMENTATIONS 1
+#include "ECS/Systems/Implementations/AdvisorSystem.h"
 #include "ECS/Systems/Implementations/EffectRequestSystem.h"
+#include "ECS/Systems/Implementations/ObjectMeasures.h"
 #include "ECS/Systems/Implementations/VortexSystem.h"
 
 using namespace openblack;
@@ -531,6 +533,26 @@ TEST_F(ScriptVortexNatives, APositionIsTheMapPositionOfTheThing)
 		EXPECT_EQ(glm::vec3(results[0].first.floatVal, results[1].first.floatVal, results[2].first.floatVal), expected)
 		    << native;
 	}
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, AnAdvisorSeesAThingAtItsMapPositionWithTheHeightOfTheGame)
+{
+	const auto creature = MakeCreature(CreatureType::Ogre);
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Assign<ecs::components::Transform>(creature, glm::vec3(10.3f, 2.0f, 20.7f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::MapPlace>(
+	    creature, ecs::components::MapPlace {.place = {.x = map_coords::ToFixed(10.0f), .z = map_coords::ToFixed(20.0f)},
+	                                         .placedAt = {10.3f, 20.7f}});
+	const auto seen = ecs::systems::AdvisorSeenThing(registry, creature);
+	ASSERT_TRUE(seen.has_value());
+	EXPECT_EQ(seen->position, glm::vec3(map_coords::ToMetres(map_coords::ToFixed(10.0f)), 2.0f,
+	                                    map_coords::ToMetres(map_coords::ToFixed(20.0f))));
+	// A creature is as tall as its shown size makes it, also when it has no model
+	EXPECT_EQ(seen->height, ecs::systems::object_measures::Height(registry, creature));
+	EXPECT_GT(seen->height, 0.0f);
+	// A thing with no place in the world is not seen
+	EXPECT_FALSE(ecs::systems::AdvisorSeenThing(registry, registry.Create()).has_value());
 }
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro

@@ -146,12 +146,21 @@ struct Trail
 	std::vector<Footprint> prints;
 	/// The game time since they last faded, counted only while there are prints
 	float sinceFadeMs {0.0f};
+	/// The game time of the last frame that drew the land, by which the prints did not fade yet
+	float pendingFadeMs {0.0f};
 };
 
 /// Adds a print, unless the trail is full. Whether it was added.
 bool Add(Trail& trail, const Footprint& print);
 /// Fades the prints as the game time passes: once at least k_FadeIntervalMs have gone by since the last fade, each
-/// print loses k_FadePerMs for every millisecond of them, and those faded out are taken away, the rest kept in order.
-/// The time does not count while there are no prints.
+/// print loses k_FadePerMs for every millisecond of them. The prints that fall to 0 or below are taken away, and the
+/// rest stay in order. A print that falls to less than 1 stays with an opacity of 0 until the next fade. The time does
+/// not count while there are no prints.
 void Fade(Trail& trail, float elapsedMs);
+/// Fades the prints by the game time of the last frame that drew the land, if they did not fade by it yet
+void ApplyPendingFade(Trail& trail);
+/// Keeps the game time of a frame that draws the land, for a fade after the draw. The prints first fade by the game
+/// time of the frame before, if they did not fade by it yet. So a frame draws the prints as they were before its own
+/// fade, and a print laid in the frame shows at its full opacity.
+void FadeAfterDraw(Trail& trail, float elapsedMs);
 } // namespace openblack::creature_footprints
