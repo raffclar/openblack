@@ -45,9 +45,13 @@ def gorge_mask(heights, land, cliff):
     return out
 
 
-def cliff_measures(heights, land, slope, sea, high):
+def cliff_measures(heights, land, slope, sea, high, rise_heights=None):
     """heights in metres, land a mask, slope in degrees, sea the distance to the sea in metres, high the height of a
-    mountain band in metres (100 m of the lands of the story)."""
+    mountain band in metres (100 m of the lands of the story). rise_heights gives the heights in metres for the rise
+    of each band (the heights in the metres of the story on a land with a height curve). Without it, the rise uses
+    heights."""
+    if rise_heights is None:
+        rise_heights = heights
     cliff = land & (slope >= CLIFF)
     out = {}
     count = int(cliff.sum())
@@ -82,7 +86,7 @@ def cliff_measures(heights, land, slope, sea, high):
         widths.append(corners * CELL * CELL / length)
         ring = ndimage.binary_dilation(mask, iterations=2) & land[grown]
         top = heights[grown][ring].max()
-        rises.append(top - heights[grown][ring].min())
+        rises.append(rise_heights[grown][ring].max() - rise_heights[grown][ring].min())
         if (sea[grown][mask] <= COAST_REACH).mean() > COAST_PART:
             shares["coast"] += corners
         elif top >= high:

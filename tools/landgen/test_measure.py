@@ -455,6 +455,41 @@ class GeneratedTargets(unittest.TestCase):
         _lines, bad = measure.compare_lines(m, targets)
         self.assertEqual(bad, ["land_km2", "trees_per_km2"])
 
+    def test_the_story_metres_reverse_the_curve(self):
+        curve = np.arange(256) * measure.HEIGHT_UNIT
+        curve[100:] = curve[100] + np.arange(156) * 3.0
+        self.assertIs(measure.story_metres(None, 7.0), 7.0)
+        for metres in (10.0, 67.0, 100.0, 150.0):
+            self.assertAlmostEqual(float(measure.story_metres(curve, measure.curve_metres(curve, metres))), metres)
+
+    def test_the_cliff_rise_is_in_the_metres_of_the_story(self):
+        """A block at 120 m of the story on a low island at 2 m. A curve makes the block four times higher above
+        67 m. The drawn rise of the band is larger, but the measured rise is the rise of the story."""
+        curve = np.arange(256) * measure.HEIGHT_UNIT
+        curve[100:] = curve[100] + np.arange(156) * 4.0 * measure.HEIGHT_UNIT
+        side = 80
+        story = np.zeros((side, side))
+        land = np.zeros((side, side), dtype=bool)
+        land[5:75, 5:75] = True
+        story[5:75, 5:75] = 2.0
+        story[25:55, 25:55] = 120.0
+        drawn = np.interp(story / measure.HEIGHT_UNIT, np.arange(256), curve)
+        without = measure.terrain_measures(story, land, np.zeros_like(land))
+        out = measure.terrain_measures(drawn, land, np.zeros_like(land), curve)
+        self.assertAlmostEqual(out["cliff_rise_p90_m"], without["cliff_rise_p90_m"])
+        self.assertAlmostEqual(out["cliff_rise_median_m"], without["cliff_rise_median_m"])
+        self.assertGreater(drawn.max() - 2.0, 2.0 * without["cliff_rise_p90_m"])
+
+    def test_the_largest_cliff_band_and_the_mountain_share_do_not_bind_a_generated_land(self):
+        targets = {"ranges": {"cliff_largest_band_pct": [11.2, 36.5], "cliff_mountain_pct": [16.1, 72.9],
+                              "cliff_rise_p90_m": [61.2, 159.5]}, "tree_kinds": {}}
+        m = {"name": "x", "cliff_largest_band_pct": 60.0, "cliff_mountain_pct": 90.0, "cliff_rise_p90_m": 200.0,
+             "tree_kind_counts": {}, "land_km2": 1.0}
+        _lines, bad = measure.compare_lines(m, targets, generated=True)
+        self.assertEqual(bad, ["cliff_rise_p90_m"])
+        _lines, bad = measure.compare_lines(m, targets)
+        self.assertEqual(bad, ["cliff_largest_band_pct", "cliff_mountain_pct", "cliff_rise_p90_m"])
+
 
 class PathMeasures(unittest.TestCase):
     def test_the_length_and_winding_of_paths_and_the_lantern_spacing(self):
