@@ -17,6 +17,7 @@
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
+#include "Common/X87.h"
 #include "Common/X87Vector.h"
 
 using namespace openblack::physics;
@@ -198,6 +199,12 @@ Shape shapes::LivingBody(Living kind, float height, float radius, float scale)
 	return shape;
 }
 
+float shapes::AtLeastMinMass(float mass)
+{
+	// The game compares the mass with the least mass on the FPU, so a mass that is not a number also takes the least mass
+	return openblack::x87::LessOrUnordered(mass, k_MinMass) ? k_MinMass : mass;
+}
+
 FragmentShape shapes::Fragment(std::span<const std::array<glm::vec3, 3>> triangles)
 {
 	FragmentShape result;
@@ -223,7 +230,7 @@ FragmentShape shapes::Fragment(std::span<const std::array<glm::vec3, 3>> triangl
 			}
 		}
 	}
-	result.mass = std::max(result.area * k_FragmentMassPerArea, k_MinMass);
+	result.mass = AtLeastMinMass(result.area * k_FragmentMassPerArea);
 	auto& shape = result.shape;
 	for (std::size_t i = 0; i < corners.size(); ++i)
 	{

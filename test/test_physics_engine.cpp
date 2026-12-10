@@ -1054,3 +1054,28 @@ TEST(PhysicsShapes, AModelOnTheLandLiftsItsVerticesInModelUnits)
 	}
 	EXPECT_EQ(lifted.radius, radius);
 }
+
+TEST(PhysicsBody, AVectorWithEachPartZeroOrNotANumberStaysAsItIs)
+{
+	constexpr float k_NaN = std::numeric_limits<float>::quiet_NaN();
+
+	// The game makes a vector a unit vector only when a part is a number that is not zero
+	const auto kept = UnitOrKept(glm::vec3(k_NaN, 0.0f, 0.0f));
+	EXPECT_TRUE(std::isnan(kept.x));
+	EXPECT_EQ(kept.y, 0.0f);
+	EXPECT_EQ(kept.z, 0.0f);
+	EXPECT_EQ(UnitOrKept(glm::vec3(0.0f)), glm::vec3(0.0f));
+
+	// The game adds the squares from z to x and multiplies each part by the inverse of the length
+	const glm::vec3 v(3.0f, 0.1f, 4.0f);
+	const float share = 1.0f / std::sqrt((v.z * v.z + v.y * v.y) + v.x * v.x);
+	EXPECT_EQ(UnitOrKept(v), v * share);
+}
+
+TEST(PhysicsShapes, AMassLessThanTheLeastOrNotANumberTakesTheLeastMass)
+{
+	EXPECT_EQ(shapes::AtLeastMinMass(std::numeric_limits<float>::quiet_NaN()), shapes::k_MinMass);
+	EXPECT_EQ(shapes::AtLeastMinMass(0.001f), shapes::k_MinMass);
+	EXPECT_EQ(shapes::AtLeastMinMass(shapes::k_MinMass), shapes::k_MinMass);
+	EXPECT_EQ(shapes::AtLeastMinMass(82.5f), 82.5f);
+}

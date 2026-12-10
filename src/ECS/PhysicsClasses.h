@@ -137,7 +137,7 @@ struct ClassInputs
 
 /// An object's weight: its table weight times its scale cubed
 [[nodiscard]] float Weight(float infoWeight, float scale);
-/// A body's mass from its object's weight: never below a hundredth
+/// A body's mass from its object's weight: never below a hundredth, and a hundredth for a weight that is not a number
 [[nodiscard]] float BodyMass(float weight);
 
 } // namespace openblack::ecs::physics_classes
