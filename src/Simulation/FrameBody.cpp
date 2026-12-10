@@ -50,7 +50,6 @@
 #include "ECS/Systems/IntroSystemInterface.h"
 #include "ECS/Systems/LiquidParticleSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
-#include "ECS/Systems/MistSystemInterface.h"
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
 #include "ECS/Systems/RainSystemInterface.h"
 #include "ECS/Systems/RewardSystemInterface.h"
@@ -160,7 +159,8 @@ void PlayFrameEffects(FrameViewInterface& view)
 		auto actions = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
 		Locator::vegetation::value().Update(gameTime);
 	}
-	// The clouds drift with the wind, then every mist and cloud animates. Only a computer that draws the world moves them.
+	// The clouds drift with the wind. Only a computer that draws the world moves them. The mists and clouds animate
+	// later in the frame, after the land's draw list (see MistSystemInterface::UpdateDrawnFrame).
 	if (Locator::cloudSystem::has_value())
 	{
 		// The sky's clouds move only in a frame that draws the land with its clouds
@@ -305,14 +305,6 @@ void PlayFrameEffects(FrameViewInterface& view)
 	if (view.IsHandDrawn())
 	{
 		Locator::influenceSystem::value().ShowHandInfluence(gameTime);
-	}
-	if (Locator::mistSystem::has_value())
-	{
-		Locator::mistSystem::value().Update(clock.GetFrameRealTime(), clock.GetFrameGameTime());
-	}
-	if (Locator::cloudSystem::has_value())
-	{
-		Locator::cloudSystem::value().AnimateStormClouds(clock.GetFrameRealTime(), clock.GetFrameGameTime());
 	}
 	// The lights flicker where the computer draws the world. The turns remove the lights of the lanterns that went.
 	if (Locator::villageLightSystem::has_value())
