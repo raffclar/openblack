@@ -208,10 +208,10 @@ float DayNightClock::SkyType(float visualHour) const
 	return 2.0f;
 }
 
-float DayNightClock::NightSkyType(float visualHour) const
+float DayNightClock::NightSkyType(float visualHour, const std::array<float, 4>& times)
 {
 	const float hour = visualHour > 12.0f ? 24.0f - visualHour : visualHour;
-	const auto& [nightFull, duskStart, duskEnd, dayFull] = _times;
+	const auto& [nightFull, duskStart, duskEnd, dayFull] = times;
 	if (hour < nightFull)
 	{
 		return 2.0f;

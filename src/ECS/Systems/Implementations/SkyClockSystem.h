@@ -31,6 +31,7 @@ public:
 	void KeepForNextLand() override;
 	void KeepShownDome() override;
 	void FindAfterLoad() override;
+	void ForceLoadedTime(const std::array<float, 4>& turnHoursBefore) override;
 	void StartLandClock() override;
 	void ForgetLandClock() override { _landClockStarted = false; }
 	void ProcessTurn() override;

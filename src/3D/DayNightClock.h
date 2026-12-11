@@ -87,7 +87,9 @@ public:
 	[[nodiscard]] float SkyType(float visualHour) const;
 	/// The sky at an hour of visual time the other way round: 2 at night, 1 at dusk and 0 by day. The game calculates
 	/// each turn of the sky from this end, thus the value is not always 2 minus SkyType in the last bit
-	[[nodiscard]] float NightSkyType(float visualHour) const;
+	[[nodiscard]] float NightSkyType(float visualHour) const { return NightSkyType(visualHour, _times); }
+	/// The same value for other hours of the visual time that the sky turns at
+	[[nodiscard]] static float NightSkyType(float visualHour, const std::array<float, 4>& times);
 	/// Whether the visual time is night, as the game judges it for its houses' windows
 	[[nodiscard]] bool IsVisualNight() const { return IsNight(NightSkyType(_visualTime)); }
 	/// Whether a sky type as the game counts it is night: more than 1.2, compared as a double

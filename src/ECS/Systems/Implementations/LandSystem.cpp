@@ -1149,6 +1149,8 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 	// The saved world takes the place of every entity that the land made, the hand and the sky included. The players
 	// that go with them are forgotten.
 	auto& registry = Locator::entitiesRegistry::value();
+	// A saved game sets the hour before the cycle. Thus the dome jumps to the sky of the hours of the open land.
+	const auto turnHoursBefore = Locator::skyClockSystem::value().GetClock().GetVisualTimes();
 	// The store of the ids starts again, so that it keeps only the saved entities and the places that they had at the
 	// save. The entities that the world makes after the load then get the ids that they got after the save.
 	registry.SetFreshIdsAtNextReset();
@@ -1169,6 +1171,10 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 	Locator::playerSystem::value().EnsureAllPlayers();
 	Locator::handSystem::value().FindAfterLoad();
 	Locator::skyClockSystem::value().FindAfterLoad();
+	if (use == SavedLandUse::SavedGame)
+	{
+		Locator::skyClockSystem::value().ForceLoadedTime(turnHoursBefore);
+	}
 	Locator::cameraBookmarkSystem::value().FindAfterLoad();
 	// The puzzle games of a saved game lose the state that a save does not keep. The world of a game server continues
 	// as the server has it.
