@@ -9,6 +9,9 @@
 
 #pragma once
 
+#include <cstdint>
+
+#include <functional>
 #include <optional>
 #include <span>
 #include <vector>
@@ -57,6 +60,13 @@ struct Place
 /// The distance uses the height of the ground at the wanted point and a height of 0 at the found point, as the game
 /// does. None when there is no such point.
 [[nodiscard]] std::optional<glm::vec2> StandingPoint(glm::vec3 wanted, bool wantedValid, std::optional<glm::vec2> found);
+
+/// Whether the creature stands in the water at a place, as the game tests it:
+/// - a place off the map is in the water;
+/// - a cell with no block of land is in the water;
+/// - else the water bit of the cell gives the result.
+/// The function cellWater gives the water bit of a cell, or none where the land has no block at that cell.
+[[nodiscard]] bool InWater(glm::vec2 place, const std::function<std::optional<bool>(glm::u16vec2)>& cellWater);
 
 /// The agenda of the action that drinks from the sea. The agenda has these steps:
 /// 1. When the place has a point to walk to, the creature walks to within its height of that point.
