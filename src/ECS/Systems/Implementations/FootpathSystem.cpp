@@ -37,6 +37,7 @@
 #include "ECS/Components/Footpath.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/SpellDispenser.h"
+#include "ECS/Components/StoragePit.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/WorshipSite.h"
@@ -683,10 +684,19 @@ void FootpathSystem::TownJoinedSite(entt::entity site, entt::entity town)
 	{
 		return;
 	}
-	const auto pit = _world->StoragePitOf(town);
+	// The path starts at the main storage pit of the town. With no main pit, it starts at the newest storage pit of the
+	// town, in any state.
+	auto pit = _world->StoragePitOf(town);
 	if (!pit.has_value())
 	{
-		return;
+		const auto& abodes = registry.Get<const Town>(town).abodes;
+		const auto found = std::ranges::find_if(
+		    abodes, [&registry](entt::entity abode) { return registry.Valid(abode) && registry.AllOf<StoragePit>(abode); });
+		if (found == abodes.end())
+		{
+			return;
+		}
+		pit = *found;
 	}
 	CatchUpWithMap();
 	if (!registry.AllOf<FootpathLink>(site))

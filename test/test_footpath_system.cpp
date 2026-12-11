@@ -33,6 +33,7 @@
 #include "ECS/Components/Footpath.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/SpellDispenser.h"
+#include "ECS/Components/StoragePit.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/FootpathPlanning.h"
@@ -564,6 +565,41 @@ TEST_F(FootpathSystemTest, ATownJoiningASiteFindsItsPathOverTurnsAndLaysItTheTur
 	_system->TownJoinedSite(site, _town);
 	EXPECT_TRUE(CountOfFinders() == 0);
 	EXPECT_EQ(CountOfPaths(), 1U);
+}
+
+TEST_F(FootpathSystemTest, ATownWithNoMainPitJoinsASiteFromItsNewestPit)
+{
+	// The town has no main pit, but it has two storage pits and a house, the newest first
+	_world->pits.erase(_town);
+	const auto older = MakeAbode(k_PitPosition + glm::vec3(20.0f, 0.0f, 0.0f));
+	const auto newer = MakeAbode(k_PitPosition + glm::vec3(0.0f, 0.0f, 20.0f));
+	const auto house = MakeAbode(k_HousePosition + glm::vec3(10.0f, 0.0f, 0.0f));
+	_world->registry.Assign<StoragePit>(older);
+	_world->registry.Assign<StoragePit>(newer);
+	_world->registry.Get<Town>(_town).abodes = {house, newer, older};
+	const auto site = _world->Make(k_HousePosition);
+	_world->SyncMap();
+	_system->TownJoinedSite(site, _town);
+	_system->ProcessTurn();
+	_system->ProcessTurn();
+
+	const auto paths = PathsOf(site);
+	ASSERT_EQ(paths.size(), 1U);
+	EXPECT_EQ(PathsOf(newer), paths);
+	EXPECT_TRUE(PathsOf(older).empty());
+	EXPECT_EQ(PlacesOf(paths.front()).front(), _world->ArrivePlace(newer));
+}
+
+TEST_F(FootpathSystemTest, ATownWithNoStoragePitJoinsASiteWithNoPath)
+{
+	_world->pits.erase(_town);
+	_world->registry.Get<Town>(_town).abodes = {MakeAbode(k_HousePosition + glm::vec3(10.0f, 0.0f, 0.0f))};
+	const auto site = _world->Make(k_HousePosition);
+	_world->SyncMap();
+	_system->TownJoinedSite(site, _town);
+
+	EXPECT_EQ(CountOfFinders(), 0U);
+	EXPECT_EQ(CountOfPaths(), 0U);
 }
 
 TEST_F(FootpathSystemTest, AFinderWhoseEndGoesOrThatFindsNoWayTakesItsPathAway)
