@@ -153,14 +153,17 @@ void DefaultWorldCameraModel::TiltZoom(glm::vec3& eulerAngles, float scalingFact
 	{
 		const auto pitchStep = k_PitchPerInput * _rotateAroundDelta.x;
 		eulerAngles.y = world_turn::Tilted(eulerAngles.y, _rotateAroundDelta.x);
+		// Near its limits, a tilt round the point under the mouse moves the turn point and the focus up or down. The turn
+		// round the point puts the focus again later in the step, so the step changes only the next two things:
+		// - the direction from the turn point to the camera, by the float rounding
+		// - whether the eye stays where it was at the start of the frame
 		if (_mode == Mode::ArcBall)
 		{
-			const auto distanceFromBound = (2.0f * camera_limits::k_Clearance) - _distanceFromBoundY;
-			if (distanceFromBound > glm::epsilon<float>())
+			if (const auto rise = camera_limits::TiltRise(_distanceFromBoundY, pitchStep, _focusDistance))
 			{
-				const auto verticalStep = distanceFromBound * pitchStep * _focusDistance * 0.051f;
-				_targetFocus += verticalStep;
-				_focusAtClick += verticalStep;
+				_focusAtClick.y += *rise;
+				_targetFocus.y += *rise;
+				_tiltRoseAboveEye = _targetOrigin.y < _targetFocus.y;
 			}
 		}
 	}
@@ -362,7 +365,7 @@ void DefaultWorldCameraModel::UpdateFocusPointInteractionParameters(glm::vec3 or
 	_averageIslandDistance = click_distance::TowardsFocus(_averageIslandDistance, _focusDistance, origin, focus);
 }
 
-void DefaultWorldCameraModel::UpdateMode(const Camera& camera, glm::vec3 eulerAngles, float zoomDelta, glm::uvec2 mouseCurrent,
+bool DefaultWorldCameraModel::UpdateMode(const Camera& camera, glm::vec3 eulerAngles, float zoomDelta, glm::uvec2 mouseCurrent,
                                          glm::vec3 originAtFrameStart)
 {
 	switch (_mode)
@@ -384,15 +387,22 @@ void DefaultWorldCameraModel::UpdateMode(const Camera& camera, glm::vec3 eulerAn
 		break;
 	}
 
-	// A tilt keeps the eye where it was at the start of the frame, as the destination of the camera. The turn point moves
-	// with the eye.
-	if (_mode != Mode::ArcBall && _rotateAroundDelta.x != 0.0f)
+	// The eye stays where it was at the start of the frame, as the destination of the camera, when one of these is true:
+	// - the camera tilts, and does not turn round the point under the mouse
+	// - the camera turns round the point under the mouse, and it is below the focus or looks up
+	// - the camera turns round the point under the mouse, and the step of the tilt moved the focus above the eye
+	// The turn point moves with the eye.
+	const bool keepsEye = _mode == Mode::ArcBall
+	                          ? (_targetOrigin.y < _targetFocus.y || eulerAngles.y < 0.0f || _tiltRoseAboveEye)
+	                          : _rotateAroundDelta.x != 0.0f;
+	if (keepsEye)
 	{
 		const auto diff = _targetFocus - _targetOrigin;
 		_targetOrigin = originAtFrameStart;
 		_targetFocus = _targetOrigin + diff;
 		_focusAtClick = _targetFocus;
 	}
+	return keepsEye;
 }
 
 void DefaultWorldCameraModel::UpdateModeCartesian()
@@ -713,6 +723,7 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 	const auto scalingFactor = GetZoomScale();
 	const auto zoomDelta = _rotateAroundDelta.z * 0.0015f * scalingFactor;
 
+	_tiltRoseAboveEye = false;
 	if (_mode == Mode::Polar || _mode == Mode::ArcBall)
 	{
 		// Adjust camera's orientation based on user input. Call will reset deltas.
@@ -728,7 +739,7 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 	{
 		eulerAngles.y = world_turn::ClampPitch(eulerAngles.y);
 	}
-	UpdateMode(camera, eulerAngles, zoomDelta, mouseCurrent, originAtFrameStart);
+	const bool keptEye = UpdateMode(camera, eulerAngles, zoomDelta, mouseCurrent, originAtFrameStart);
 	// Land gripped too far ahead flies the camera there, and the double click waiting is taken with it
 	if (_flyToGrip)
 	{
@@ -736,8 +747,6 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 		std::ignore = Locator::gameActionSystem::value().TakeDoubleClick();
 		FlyTo(camera_fly::Reason::GripTooFar);
 	}
-	// Turned round the hand with the camera below what it looks at, it goes back over where it started the frame too
-	const bool turnedFromBelow = _mode == Mode::ArcBall && _targetOrigin.y < _targetFocus.y;
 
 	// The self-tilting camera keeps to its height over the land, where it was at the start of the frame, looking the way
 	// it now does, while it tilts itself or nothing is asked of it
@@ -773,8 +782,7 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 
 	// The self-tilting camera eases over a second while it keeps to its place, or is tilted, unless a flight's first frame
 	// was pushed
-	const bool tilting = _mode != Mode::ArcBall && _rotateAroundDelta.x != 0.0f;
-	_selfTiltEase = (_features & camera_help::feature::k_AutoPitch) != 0 && (_keepsToItsPlace || tilting || turnedFromBelow) &&
+	_selfTiltEase = (_features & camera_help::feature::k_AutoPitch) != 0 && (_keepsToItsPlace || keptEye) &&
 	                !(_flewThisFrame && moved.pushed);
 
 	return ComputeUpdateReturnInfo(moved, camera.GetInterpolatorTime());

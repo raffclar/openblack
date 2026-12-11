@@ -104,6 +104,18 @@ glm::vec3 camera_limits::AwayFromFocus(const glm::vec3& origin, const glm::vec3&
 	return {origin.x + k_AwayFromFocusStep, origin.y, origin.z};
 }
 
+std::optional<float> camera_limits::TiltRise(float gap, float tilt, float focusDistance)
+{
+	const float room = 2.0f * k_Clearance;
+	// A gap that is not a number gives no step
+	if (!(room > gap))
+	{
+		return std::nullopt;
+	}
+	// The game multiplies in this order
+	return (((room - gap) * tilt) * focusDistance) * k_TiltRiseScale;
+}
+
 float camera_limits::FrameMoveLimit(float focusDistance, float seconds)
 {
 	return std::max(k_MinFrameMove, k_FrameMovePerFocusDistance * focusDistance * seconds);
