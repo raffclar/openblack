@@ -12,15 +12,19 @@
 
 #include "Renderer.h"
 
+#include <cassert>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <filesystem>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -58,6 +62,7 @@
 #include "Common/CrashHandler.h"
 #include "Common/MainThreadQueue.h"
 #include "Common/PlayerProfiles.h"
+#include "Common/SideThread.h"
 #include "Common/ThreadPriority.h"
 #include "Common/UserData.h"
 #include "Common/WorkerPools.h"
@@ -492,6 +497,9 @@ Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallb
     , _workers(MakeWorkerPool())
 {
 	_shaderManager->LoadShaders();
+	// A frame that ends while the encode thread encodes, such as a frame of a load, first waits for the end of that
+	// encode
+	bgfx::setBeforeFrame([](void* renderer) { static_cast<Renderer*>(renderer)->JoinEncodeThread(); }, this);
 	// The shaders read the land's extent with one value for all the draws of a frame
 	_islandExtentUniform = fromBgfx(bgfx::createUniform("u_islandExtent", bgfx::UniformFreq::Frame, bgfx::UniformType::Vec4));
 	// Each program's mesh uniforms are found now, so that the threads that encode draws only read them
@@ -531,6 +539,11 @@ Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallb
 
 Renderer::~Renderer() noexcept
 {
+	// An encode on the encode thread reads the renderer until it ends. The game is gone, thus the frame of the encode does
+	// not go to the graphics.
+	WaitForDrawBeside();
+	bgfx::setBeforeFrame(nullptr, nullptr);
+	_encodeThread.reset();
 	_offscreenShots.reset();
 	_screenGlow.reset();
 	_creatureSkins.clear();
@@ -1073,7 +1086,8 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 	// The colours of the last hair for the next frame. A warm-up makes the target that keeps them.
 	KeepCreatureHairLight();
 	// Only the steps of the frame change the models that the drawn copy shows. A change during the draw is a fault.
-	if (Locator::rendereringSystem::has_value() &&
+	// A kept copy of the models does not change, and the steps of the next frame then change the count on the main thread
+	if (!drawDesc.frame->modelsKept && Locator::rendereringSystem::has_value() &&
 	    drawDesc.frame->ModelsChanged(Locator::rendereringSystem::value().GetContextWrites()))
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("graphics"), "The models of the drawn copy changed while the frame drew them");
@@ -1084,6 +1098,74 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 	{
 		_screenGlow->Want(_screenGlowStrength, drawDesc.frame->clock.framePaceTime);
 	}
+}
+
+void Renderer::DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after,
+                               std::function<void()> finishFrame) noexcept
+{
+	assert(!_drawsBeside);
+	if (!_encodeThread)
+	{
+		_encodeThread = std::make_unique<SideThread>();
+	}
+	_encodeRuns = true;
+	_drawsBeside = true;
+	_finishFrame = std::move(finishFrame);
+	_encodeThread->Start([this, desc = drawDesc, after = std::move(after)] {
+		// The encode thread uses the encoder and the views of the game's thread, which encodes no draws meanwhile
+		bgfx::shareApiThread(true);
+		DrawScene(desc);
+		if (after)
+		{
+			after();
+		}
+		bgfx::shareApiThread(false);
+	});
+	// The game's thread prepares the next frame. Its creates, its updates and its destroys of resources wait for the
+	// next frame, thus the frame that the encode thread encodes reads the resources as they were.
+	bgfx::deferResourceCommands(true);
+}
+
+void Renderer::JoinEncodeThread() noexcept
+{
+	if (!std::exchange(_encodeRuns, false))
+	{
+		return;
+	}
+	try
+	{
+		_encodeThread->Wait();
+	}
+	catch (const std::exception& e)
+	{
+		SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "The encode of the scene beside the game's thread stopped: {}",
+		                       e.what());
+		std::abort();
+	}
+	// The next frame call gives the resource commands of the game's thread to the frame again
+	_drawsBeside = false;
+}
+
+void Renderer::WaitForDrawBeside() noexcept
+{
+	_finishFrame = nullptr;
+	const bool defers = _drawsBeside;
+	JoinEncodeThread();
+	if (defers)
+	{
+		bgfx::deferResourceCommands(false);
+	}
+}
+
+void Renderer::FinishDrawBeside() noexcept
+{
+	// The frame of the encode goes to the graphics at once. Thus the resource commands that the game's thread kept go
+	// first into the next frame, before the commands that follow.
+	if (auto finishFrame = std::exchange(_finishFrame, nullptr))
+	{
+		finishFrame();
+	}
+	WaitForDrawBeside();
 }
 
 uint32_t Renderer::GetPipelinesMade() const noexcept

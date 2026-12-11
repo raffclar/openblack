@@ -255,7 +255,7 @@ DrawnFrame::Sea SeaOf()
 }
 } // namespace
 
-void FillDrawnFrame(graphics::DrawnFrame& frame, const EngineConfig& config, uint32_t time)
+void FillDrawnFrame(graphics::DrawnFrame& frame, const EngineConfig& config, uint32_t time, bool keepModels)
 {
 	auto section = Locator::profiler::value().BeginScoped(Profiler::Stage::DrawnFrameFill);
 	frame.camera = Locator::camera::has_value() ? Locator::camera::value().DrawnCopy() : nullptr;
@@ -306,14 +306,16 @@ void FillDrawnFrame(graphics::DrawnFrame& frame, const EngineConfig& config, uin
 	frame.bones.clear();
 	frame.models = nullptr;
 	frame.modelWrites = 0;
+	frame.modelsKept = false;
 	if (!Locator::rendereringSystem::has_value())
 	{
 		return;
 	}
 	auto& renderingSystem = Locator::rendereringSystem::value();
-	const auto& models = renderingSystem.GetContext();
+	const auto& models = keepModels ? renderingSystem.KeepContextForDraw() : renderingSystem.GetContext();
 	frame.models = &models;
 	frame.modelWrites = renderingSystem.GetContextWrites();
+	frame.modelsKept = keepModels;
 	FindFirstHolders(models, frame.instanceHolders);
 	const auto& registry = Locator::entitiesRegistry::value();
 	frame.entityLooks.reserve(models.entityDraws.size());

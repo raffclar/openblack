@@ -81,6 +81,8 @@ public:
 	virtual void ResumeAtPlace(uint32_t turn, const ClockPlace& place) { ResumeAtTurn(turn, place.remainderMs); }
 	/// Whether the game is to play a turn now
 	[[nodiscard]] virtual bool IsTurnDue() = 0;
+	/// Whether IsTurnDue can give true now. It changes nothing. By default it is true.
+	[[nodiscard]] virtual bool MayPlayTurn() const { return true; }
 	/// The turn number goes up as a turn starts, unless the game is paused
 	virtual void StartTurn() = 0;
 	/// Works out the frame's game time and how far through its turn the game is, after the frame's turns

@@ -91,6 +91,43 @@ TEST(DrawnFrame, TheModelsChangedOnlyWhenTheCountOfChangesMoved)
 	EXPECT_TRUE(frame.ModelsChanged(6));
 }
 
+TEST(DrawnFrame, AKeptCopyOfTheModelsFindsNoChange)
+{
+	// The steps of the next frame change the live models while the encode reads the kept copy
+	graphics::DrawnFrame frame;
+	const ecs::systems::RenderContext models;
+	frame.models = &models;
+	frame.modelWrites = 5;
+	frame.modelsKept = true;
+	EXPECT_FALSE(frame.ModelsChanged(6));
+}
+
+TEST(DrawnFrame, ACopyOfTheModelsSharesTheMeshesAndDoesNotOwnTheBuffers)
+{
+	ecs::systems::RenderContext live;
+	live.instanceUniforms.resize(3);
+	live.dirty = false;
+	live.layoutDirty = true;
+	EXPECT_TRUE(live.ownsBuffers.owns);
+	const ecs::systems::RenderContext copy(live);
+	EXPECT_FALSE(copy.ownsBuffers.owns);
+	EXPECT_EQ(copy.instanceUniforms.size(), 3U);
+	EXPECT_EQ(copy.boundingBox, live.boundingBox);
+	EXPECT_EQ(copy.bonePaletteTexture, live.bonePaletteTexture);
+	EXPECT_FALSE(copy.dirty.load());
+	EXPECT_TRUE(copy.layoutDirty.load());
+
+	// A copy that takes the models again keeps its memory and still does not own the buffers
+	ecs::systems::RenderContext kept(live);
+	live.instanceUniforms.resize(5);
+	kept = live;
+	EXPECT_FALSE(kept.ownsBuffers.owns);
+	EXPECT_EQ(kept.instanceUniforms.size(), 5U);
+	// A change of the live models after the copy does not change the copy
+	live.instanceUniforms.clear();
+	EXPECT_EQ(kept.instanceUniforms.size(), 5U);
+}
+
 TEST(DrawnFrame, TheEffectsGiveOnlyTheSymbolsOfBeliefOfThisFrame)
 {
 	graphics::DrawnFrame frame;

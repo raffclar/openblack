@@ -80,6 +80,7 @@ class LandIslandInterface;
 class LandLightTable;
 struct BgfxCallback;
 class Game;
+class SideThread;
 class WorkerPool;
 
 namespace ecs
@@ -157,6 +158,11 @@ public:
 	/// Makes the read-outs over the houses of a knocked town for the main view
 	void CollectKnockReadout(DrawnEffects& effects, const DrawSceneDesc& drawDesc) const;
 	void DrawScene(const DrawSceneDesc& drawDesc) const noexcept final;
+	void DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after,
+	                     std::function<void()> finishFrame) noexcept final;
+	void WaitForDrawBeside() noexcept final;
+	void FinishDrawBeside() noexcept final;
+	[[nodiscard]] bool DrawsBeside() const noexcept final { return _drawsBeside; }
 	void BakeLandShadows(bool drawVegetation) const noexcept final;
 	[[nodiscard]] bool WarmUpScene(DrawnFrame& frame, const DrawSceneDesc& drawDesc, uint32_t part) const noexcept final;
 	void PrepareCreatureSkins(size_t count) const noexcept final;
@@ -978,6 +984,18 @@ private:
 	mutable bool _groundShadowsStarted {false};
 	/// The threads that make the shadows of a frame side by side, and that encode draws with the game's thread
 	std::unique_ptr<WorkerPool> _workers;
+	/// The thread that encodes the scene while the game's thread prepares the next frame (see DrawSceneBeside). The
+	/// renderer makes it the first time that it uses it.
+	std::unique_ptr<SideThread> _encodeThread;
+	/// Waits until the encode on the encode thread ends, with no other change. The frame call that follows gives the
+	/// resource commands of the game's thread to the frame again.
+	void JoinEncodeThread() noexcept;
+	/// The game's end of the frame of the encode (see DrawSceneBeside)
+	std::function<void()> _finishFrame;
+	/// An encode started on the encode thread, and the game's thread did not wait for its end
+	bool _encodeRuns {false};
+	/// The game's thread keeps its resource commands for the next frame, until FinishDrawBeside
+	bool _drawsBeside {false};
 	/// The submit order of the game thread's encoder in this frame. Each run of draws on many threads takes the orders
 	/// after it, and the game thread's encoder goes on after those.
 	mutable uint32_t _submitOrder {0};

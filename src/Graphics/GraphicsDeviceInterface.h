@@ -82,6 +82,9 @@ public:
 	[[nodiscard]] virtual uint32_t MaxTextureSize() const = 0;
 	/// Ends the frame of the device, so that the device does the work that it has
 	virtual void Frame() const = 0;
+	/// Waits until the work that the renderer does on its own thread for the device ends. Call it before a change of what
+	/// that work reads, such as the load of a land. By default it does nothing.
+	virtual void FinishWorkBeside() const {}
 
 	/// Makes a texture with no mipmaps. A texture with no texels can get its texels later.
 	[[nodiscard]] virtual TextureHandle CreateTexture2D(uint16_t width, uint16_t height, uint16_t layers, TextureFormat format,
