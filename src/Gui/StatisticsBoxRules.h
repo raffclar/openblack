@@ -154,6 +154,12 @@ inline constexpr glm::vec4 k_TotalColour {208.0f / 255.0f, 208.0f / 255.0f, 208.
 /// The creatures turn round once every 8,192 milliseconds of the machine's clock, all together: the angle at a time
 [[nodiscard]] float CreatureTurn(uint32_t milliseconds);
 
+/// The step across a line graph from one point to the next: the width of the graph less 4, over the points less one
+[[nodiscard]] float LineStep(int width, size_t points);
+/// The place across of each point of a line graph. The first is 2 in from the left edge; each next one is the place
+/// before and the step, kept as a float. The game draws each point at its place cut towards nothing.
+[[nodiscard]] std::vector<float> LinePlaces(int left, int width, size_t points);
+
 /// The line graphs' scale: from the lowest point of any line to the highest, one apart when they are the same
 struct LineScale
 {

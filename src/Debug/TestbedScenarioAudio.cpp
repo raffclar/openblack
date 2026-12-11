@@ -405,7 +405,8 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	                   "view of the land: The Sea and The Ogre under way, The Lost Brother done, and The Riddles a quest "
 	                   "half done. Then the player is put in the temple's main room, and from there in its challenge room.",
 	    .expected = "The scroll lists the four titles (four discovered, one completed). The first four pictures on the "
-	                "walls show the four views in low detail, in silver frames but The Riddles' gold one; every picture "
+	                "walls show the four views in low detail, in silver frames but The Riddles' gold one. The other 17 "
+	                "places show only their plain frames. Every picture "
 	                "but The Lost Brother's has its replay button. Clicking a picture looks at it closely in high detail, "
 	                "with its title and its time and percentage at the top of the screen; clicking it again (or a button) "
 	                "fades to white with a woosh and leaves the temple to the challenge's view.",

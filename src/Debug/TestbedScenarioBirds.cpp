@@ -74,6 +74,21 @@ void testbed_scenarios::AddBirdScenarios(std::vector<Scenario>& all)
 	                   {.kind = AnimalInfo::Crow, .offset = {10.0f, 40.0f}, .reach = 25.0f}},
 	});
 
+	// Burning doves above a burning cow: the draw of a bird shows no fire
+	all.push_back({
+	    .id = "birds.burning_doves",
+	    .name = "Birds: doves that burn show no fire",
+	    .facet = Facet::Animals,
+	    .description = "A flock of ten doves set alight as they are made, wandering up to 25 m about a point 40 m north "
+	                   "of a camera on the ground. A cow set alight stands below them.",
+	    .expected = "The cow burns with flames, grey and with the red glow of the heat. The doves burn too, but their draw "
+	                "shows no flames, no grey and no glow. When a dove has no life left, it falls and lies dead.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 4.0f, -5.0f}, .look = {0.0f, 25.0f, 40.0f}},
+	    .objects = {{.type = AnimalInfo::Cow, .offset = {0.0f, 20.0f}, .alight = true}},
+	    .birdFlocks = {{.kind = AnimalInfo::Dove, .offset = {0.0f, 40.0f}, .reach = 25.0f, .alight = true}},
+	});
+
 	// Young birds grow as young grazers do
 	all.push_back({
 	    .id = "birds.young_grow",

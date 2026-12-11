@@ -233,7 +233,7 @@ entt::entity PlaceAnimal(AnimalInfo type, const ObjectSetup& object, glm::vec3 p
 	}
 	else if (object.living && animals::hunters::IsWildHunter(type))
 	{
-		animal = animalSystem.CreateHunter(type, point, 0, entt::null);
+		animal = animalSystem.CreateHunter(type, point, object.animalAge.value_or(0), entt::null);
 		// A hungry hunter starts with its need to eat full
 		auto& registry = Locator::entitiesRegistry::value();
 		if (auto* hunter = animal != entt::null ? registry.TryGet<ecs::components::Hunter>(animal) : nullptr;
@@ -1062,7 +1062,11 @@ void Runner::PlaceBirds(const Scenario& scenario, glm::vec2 middle)
 		{
 			const float angle = 2.0f * std::numbers::pi_v<float> * static_cast<float>(bird) / static_cast<float>(setup.count);
 			const glm::vec2 at = home + glm::vec2(portable_math::Cos(angle), portable_math::Sin(angle)) * k_Spread;
-			animals.CreateBird(setup.kind, at, 0, flock);
+			const auto made = animals.CreateBird(setup.kind, at, 0, flock);
+			if (setup.alight && Locator::fireSystem::has_value())
+			{
+				Locator::fireSystem::value().SetOnFire(made, 0.0f);
+			}
 		}
 	}
 }

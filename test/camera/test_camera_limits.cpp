@@ -9,6 +9,7 @@
 
 #include <cmath>
 
+#include <limits>
 #include <vector>
 
 #include <glm/geometric.hpp>
@@ -231,4 +232,24 @@ TEST(CameraZoneFiles, NamesThatDifferOnlyInCaseHaveOneId)
 	EXPECT_EQ(FileId("Land1Zone1.exc"), FileId("land1zone1.EXC"));
 	EXPECT_EQ(FileId("land1begin.exc"), FileId("Land1Begin.exc"));
 	EXPECT_NE(FileId("Land1Zone1.exc"), FileId("Land1Zone2.exc"));
+}
+
+TEST(CameraLimits, ATiltNearTheLimitsGivesAStepUpOrDown)
+{
+	using openblack::camera_limits::k_Clearance;
+	using openblack::camera_limits::TiltRise;
+	// The step is the room under twice the clearance, times the tilt, the focus distance and 0.051, in this order
+	const float tilt = 0.002f * 5.0f;
+	const float expected = ((((2.0f * k_Clearance) - 1.5f) * tilt) * 12.0f) * 0.051f;
+	EXPECT_EQ(TiltRise(1.5f, tilt, 12.0f), expected);
+	// A tilt the other way gives a step down
+	ASSERT_TRUE(TiltRise(1.5f, -tilt, 12.0f).has_value());
+	EXPECT_LT(*TiltRise(1.5f, -tilt, 12.0f), 0.0f);
+	// A small room still gives a step
+	ASSERT_TRUE(TiltRise(5.99f, tilt, 12.0f).has_value());
+	EXPECT_GT(*TiltRise(5.99f, tilt, 12.0f), 0.0f);
+	// A gap of twice the clearance or more, or a gap that is not a number, gives no step
+	EXPECT_FALSE(TiltRise(2.0f * k_Clearance, tilt, 12.0f).has_value());
+	EXPECT_FALSE(TiltRise(40.0f, tilt, 12.0f).has_value());
+	EXPECT_FALSE(TiltRise(std::numeric_limits<float>::quiet_NaN(), tilt, 12.0f).has_value());
 }

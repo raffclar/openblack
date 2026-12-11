@@ -33,7 +33,7 @@ enum class Part : uint8_t
 {
 	/// The challenge's picture, which a click looks at closer and, once close, replays
 	Picture,
-	/// The frame round every picture
+	/// The plain frame of a place that has no challenge
 	Frame,
 	/// The silver frame of a challenge, or the gold one of a quest
 	SilverFrame,
@@ -69,8 +69,9 @@ struct Challenge
 	bool quest;
 };
 
-/// Whether a part is drawn, for the challenges in the order they started: the picture and frames of each challenge,
-/// its silver or gold frame, and its button while it isn't done
+/// Whether a part is drawn, for the challenges in the order they started. A place with a challenge shows its picture
+/// and its silver or gold frame, and its button while the challenge is not done. A place with no challenge shows only
+/// its plain frame.
 [[nodiscard]] bool IsShown(Control control, std::span<const Challenge> challenges);
 
 /// What a click on a part does

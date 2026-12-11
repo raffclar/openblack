@@ -295,3 +295,62 @@ TEST_F(SkySystemTest, ALoadKeepsTheShownDomeFromBeforeTheStartOfTheLand)
 	EXPECT_FLOAT_EQ(dome.follow.Following(), before.Following());
 	EXPECT_EQ(dome.follow.RowsDone(), before.RowsDone());
 }
+
+// A saved game keeps the hour but not a move to another hour. After the load, the clock runs on from the loaded hour.
+TEST_F(SkyClockSystemTest, ALoadOfASavedGameStopsAMoveOfTheClock)
+{
+	auto& clock = _clock->GetClock();
+	const auto running = clock;
+	clock.MoveScriptTime(0.0f, 60.0f);
+	clock.ProcessTurn();
+	auto moving = clock;
+	auto free = running;
+	free.ForceVisualTime(clock.GetVisualTime());
+
+	_clock->ForceLoadedTime(clock.GetVisualTimes());
+	clock.ProcessTurn();
+	moving.ProcessTurn();
+	free.ProcessTurn();
+
+	EXPECT_FLOAT_EQ(clock.GetVisualTime(), free.GetVisualTime());
+	EXPECT_NE(clock.GetVisualTime(), moving.GetVisualTime());
+}
+
+// The load of a saved game builds all of the dome again at once for the loaded hour, and not from the dome before the
+// load
+TEST_F(SkyClockSystemTest, ALoadOfASavedGameBuildsTheWholeDomeAtOnce)
+{
+	auto& shown = Entities().Get<components::SkyDome>(_clock->GetEntities().dome);
+	static_cast<void>(shown.follow.Advance(0.0f));
+	_clock->KeepShownDome();
+	Entities().Reset();
+	static_cast<void>(archetypes::SkyArchetype::Create());
+	_clock->FindAfterLoad();
+	_clock->GetClock().ForceVisualTime(0.0f);
+
+	_clock->ForceLoadedTime(_clock->GetClock().GetVisualTimes());
+
+	auto& dome = Entities().Get<components::SkyDome>(_clock->GetEntities().dome);
+	EXPECT_FLOAT_EQ(dome.follow.Following(), 2.0f);
+	const auto frame = dome.follow.Advance(_clock->GetCurrentNightSkyType());
+	ASSERT_GE(frame.count, 1);
+	EXPECT_EQ(frame.rows.at(0).first, 0);
+	EXPECT_EQ(frame.rows.at(0).count, sky_dome::k_Rows);
+}
+
+// The saved game sets the hour before its cycle. Thus the dome jumps to the sky of the hour on the cycle of the land
+// that was open before the load.
+TEST_F(SkyClockSystemTest, TheDomeOfALoadedGameTakesTheHoursOfTheOpenLand)
+{
+	const auto before = _clock->GetClock().GetVisualTimes();
+	auto& clock = _clock->GetClock();
+	clock.SetCycle(DayNightClock::k_DefaultDuration, 0.3f, DayNightClock::k_DefaultChange);
+	clock.ForceVisualTime(3.0f);
+	ASSERT_FLOAT_EQ(_clock->GetCurrentNightSkyType(), 2.0f);
+
+	_clock->ForceLoadedTime(before);
+
+	const auto& dome = Entities().Get<components::SkyDome>(_clock->GetEntities().dome);
+	EXPECT_FLOAT_EQ(dome.follow.Following(), DayNightClock::NightSkyType(3.0f, before));
+	EXPECT_FLOAT_EQ(dome.follow.Following(), 0.0f);
+}

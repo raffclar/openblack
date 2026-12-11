@@ -317,6 +317,36 @@ TEST(BirdRules, TheHealNeverHealsABird)
 	}
 }
 
+// The draw of a bird shows no fire on it. The draw of each other animal shows its fire.
+TEST(BirdRules, OnlyTheDrawOfABirdShowsNoFire)
+{
+	for (const auto type : {AnimalInfo::Crow, AnimalInfo::Dove, AnimalInfo::Swallow, AnimalInfo::Pigeon, AnimalInfo::Seagull,
+	                        AnimalInfo::Bat, AnimalInfo::Vulture, AnimalInfo::SpellDove, AnimalInfo::SpellBat})
+	{
+		EXPECT_FALSE(DrawnWithItsFire(type)) << static_cast<int>(type);
+	}
+	for (const auto type : {AnimalInfo::Cow, AnimalInfo::Sheep, AnimalInfo::Horse, AnimalInfo::Pig, AnimalInfo::Tortoise,
+	                        AnimalInfo::Lion, AnimalInfo::Tiger, AnimalInfo::Leopard, AnimalInfo::Wolf, AnimalInfo::SpellWolf})
+	{
+		EXPECT_TRUE(DrawnWithItsFire(type)) << static_cast<int>(type);
+	}
+}
+
+// The draw of a bird on the land does not lean it to the slope. The draw of each other animal leans it.
+TEST(BirdRules, OnlyTheDrawOfABirdDoesNotLeanToTheSlope)
+{
+	for (const auto type : {AnimalInfo::Crow, AnimalInfo::Dove, AnimalInfo::Swallow, AnimalInfo::Pigeon, AnimalInfo::Seagull,
+	                        AnimalInfo::Bat, AnimalInfo::Vulture, AnimalInfo::SpellDove, AnimalInfo::SpellBat})
+	{
+		EXPECT_FALSE(DrawnLeanedToTheSlope(type)) << static_cast<int>(type);
+	}
+	for (const auto type : {AnimalInfo::Cow, AnimalInfo::Sheep, AnimalInfo::Horse, AnimalInfo::Pig, AnimalInfo::Tortoise,
+	                        AnimalInfo::Lion, AnimalInfo::Tiger, AnimalInfo::Leopard, AnimalInfo::Wolf, AnimalInfo::SpellWolf})
+	{
+		EXPECT_TRUE(DrawnLeanedToTheSlope(type)) << static_cast<int>(type);
+	}
+}
+
 TEST(BirdRules, ADyingBirdFallsForwardAtTheSpeedOfItsMove)
 {
 	// 6553 map units a turn is a little under 10 metres a second

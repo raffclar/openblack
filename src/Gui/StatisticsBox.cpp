@@ -59,6 +59,9 @@ void FillBox(const DialogPainter& painter, glm::vec2 min, glm::vec2 max, glm::ve
 	painter.DrawShape({min, glm::vec2 {max.x, min.y}, max, glm::vec2 {min.x, max.y}}, {top, top, bottom, bottom});
 }
 
+/// A value at or past this size has no whole number. The game's conversion then gives the lowest whole number.
+constexpr double k_WholeLimit = 2147483648.0;
+
 /// The game cuts a value towards nothing to place it
 int Cut(float value)
 {
@@ -283,9 +286,10 @@ private:
 		{
 			return;
 		}
-		const auto bottom = static_cast<float>(rect.max.y - 2);
-		const auto height = static_cast<float>(rect.Height() - 4);
-		const auto step = static_cast<float>(rect.Width() - 4) / static_cast<float>(points - 1);
+		const auto bottom = static_cast<double>(rect.max.y - 2);
+		const auto height = static_cast<double>(rect.Height() - 4);
+		const auto step = LineStep(rect.Width(), points);
+		const auto places = LinePlaces(rect.min.x, rect.Width(), points);
 		const auto sum = [this](size_t i) {
 			float total = 0.0f;
 			for (const auto& line : _lines)
@@ -296,20 +300,22 @@ private:
 		};
 		for (size_t i = 0; i + 1 < points; ++i)
 		{
-			const auto left = static_cast<float>(rect.min.x + 2) + (step * static_cast<float>(i));
-			const auto right = left + step;
+			// The game cuts the place of the left edge, and the place before plus the step for the right edge, without
+			// the place kept as a float
+			const auto left = static_cast<float>(Cut(places[i]));
+			const auto right = static_cast<float>(static_cast<int>(static_cast<double>(places[i]) + static_cast<double>(step)));
 			const auto inverseA = sum(i);
 			const auto inverseB = sum(i + 1);
 			float shareA = 0.0f;
 			float shareB = 0.0f;
-			auto lowA = bottom;
-			auto lowB = bottom;
+			auto lowA = static_cast<float>(rect.max.y - 2);
+			auto lowB = lowA;
 			for (size_t l = 0; l < _lines.size(); ++l)
 			{
-				shareA += _lines[l][i] * inverseA;
-				shareB += _lines[l][i + 1] * inverseB;
-				const auto highA = static_cast<float>(Cut(bottom - (height * shareA)));
-				const auto highB = static_cast<float>(Cut(bottom - (height * shareB)));
+				shareA = static_cast<float>((static_cast<double>(inverseA) * _lines[l][i]) + shareA);
+				shareB = static_cast<float>((static_cast<double>(inverseB) * _lines[l][i + 1]) + shareB);
+				const auto highA = static_cast<float>(static_cast<int>(bottom - (height * shareA)));
+				const auto highB = static_cast<float>(static_cast<int>(bottom - (height * shareB)));
 				const auto solid = _colours[l];
 				const auto clear = glm::vec4(glm::vec3(solid), 0.0f);
 				painter.DrawShape(
@@ -329,9 +335,12 @@ private:
 		const auto yOf = [&](float value) {
 			// A value that is not a number goes to the top, as the game's conversion to a whole number gives the lowest
 			// whole number for it
-			const auto y = bottom - ((value - _scale.lowest) / range * height);
-			return static_cast<float>(
-			    std::clamp(std::isfinite(y) ? Cut(y) : std::numeric_limits<int>::min(), rect.min.y + 4, rect.max.y - 4));
+			const auto y =
+			    static_cast<double>(rect.max.y - 2) - ((static_cast<double>(value) - static_cast<double>(_scale.lowest)) /
+			                                           static_cast<double>(range) * static_cast<double>(rect.Height() - 4));
+			return static_cast<float>(std::clamp(
+			    std::isfinite(y) && std::abs(y) < k_WholeLimit ? static_cast<int>(y) : std::numeric_limits<int>::min(),
+			    rect.min.y + 4, rect.max.y - 4));
 		};
 		for (size_t l = 0; l < _lines.size(); ++l)
 		{
@@ -340,19 +349,31 @@ private:
 			{
 				continue;
 			}
-			const auto step = static_cast<float>(rect.Width() - 4) / static_cast<float>(line.size() - 1);
+			// Each point at its place cut to a whole unit
+			const auto places = LinePlaces(rect.min.x, rect.Width(), line.size());
+			std::vector<glm::vec2> points;
+			points.reserve(line.size());
+			for (size_t i = 0; i < line.size(); ++i)
+			{
+				points.emplace_back(static_cast<float>(Cut(places[i])), yOf(line[i]));
+			}
 			const auto solid = _colours[l];
 			const auto clear = glm::vec4(glm::vec3(solid), 0.0f);
-			for (size_t i = 0; i + 1 < line.size(); ++i)
+			// The game draws all of the line, then its soft edge two units above and below it
+			for (size_t i = 0; i + 1 < points.size(); ++i)
 			{
-				const glm::vec2 a {static_cast<float>(rect.min.x + 2) + (step * static_cast<float>(i)), yOf(line[i])};
-				const glm::vec2 b {a.x + step, yOf(line[i + 1])};
+				const auto a = points[i];
+				const auto b = points[i + 1];
 				// The line itself, one pixel of the screen wide
 				const auto along = b - a;
 				const auto across =
 				    glm::vec2 {-along.y, along.x} / std::max(glm::length(along), 1e-3f) / std::max(painter.GetScale(), 1e-3f);
 				painter.DrawShape({a, b, b + across, a + across}, {solid, solid, solid, solid});
-				// A soft edge two units either side of the line
+			}
+			for (size_t i = 0; i + 1 < points.size(); ++i)
+			{
+				const auto a = points[i];
+				const auto b = points[i + 1];
 				painter.DrawShape({a - glm::vec2 {0.0f, 2.0f}, b - glm::vec2 {0.0f, 2.0f}, b, a}, {clear, clear, solid, solid});
 				painter.DrawShape({a + glm::vec2 {0.0f, 2.0f}, b + glm::vec2 {0.0f, 2.0f}, b, a}, {clear, clear, solid, solid});
 			}

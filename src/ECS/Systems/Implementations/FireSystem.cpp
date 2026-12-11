@@ -30,12 +30,14 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "3D/PlayersSymbols.h"
+#include "Animals/BirdRules.h"
 #include "Camera/Camera.h"
 #include "Common/FramePace.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
 #include "Creature/CreatureRig.h"
 #include "ECS/Components/Abode.h"
+#include "ECS/Components/Animal.h"
 #include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/AtHome.h"
 #include "ECS/Components/BuildingDamage.h"
@@ -261,10 +263,21 @@ bool LightsLandWhenBurning(entt::entity object)
 	return ecs::fixed_kinds::IsFixedKind(registry, object) && object_measures::TwoDRadius(registry, object) > k_LightingRadius;
 }
 
+/// Whether the draw of the object does not show its fire. The draw of a bird never shows a fire on it.
+bool DrawHasNoFire(entt::entity object)
+{
+	const auto* animal = Entities().TryGet<const Animal>(object);
+	return animal != nullptr && !animals::birds::DrawnWithItsFire(animal->type);
+}
+
 /// Whether the object is not drawn now, so that its fire is not drawn either. A field is drawn only while its crop
-/// shows.
+/// shows. A bird does not show its fire.
 bool FireIsHidden(entt::entity object)
 {
+	if (DrawHasNoFire(object))
+	{
+		return true;
+	}
 	const auto* field = Entities().TryGet<const Field>(object);
 	return field != nullptr && Locator::fieldSystem::has_value() && !Locator::fieldSystem::value().GetLook(*field).has_value();
 }
@@ -1767,7 +1780,8 @@ void FireSystem::Update(std::chrono::milliseconds frameRealTime, std::chrono::mi
 		{
 			return;
 		}
-		if (!registry.AllOf<const Fire, FireLook, const Transform>(object))
+		// The draw of a bird does not move its fire on
+		if (!registry.AllOf<const Fire, FireLook, const Transform>(object) || DrawHasNoFire(object))
 		{
 			return;
 		}

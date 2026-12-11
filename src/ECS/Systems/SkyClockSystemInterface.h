@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <array>
+
 #include "3D/DayNightClock.h"
 #include "ECS/Archetypes/SkyArchetype.h"
 
@@ -35,6 +37,11 @@ public:
 	/// After the load of a saved world: the system finds the sky's entities among the loaded entities. The dome
 	/// continues from what KeepShownDome kept, or builds all of its picture again when nothing was kept.
 	virtual void FindAfterLoad() = 0;
+	/// After the load of a saved game, when FindAfterLoad found the sky: the clock goes to the loaded hour and stops a
+	/// move to another hour, because a saved game does not keep the move. The dome builds all of its picture again at
+	/// once. The sky of this picture comes from the hours that the sky turned at before the load, because the saved
+	/// cycle comes after the hour.
+	virtual void ForceLoadedTime(const std::array<float, 4>& turnHoursBefore) = 0;
 	/// A land opens. The first land since the program started puts the clock at noon, at the normal speed, on the
 	/// game's cycle of day and night. It also builds the dome again. A later land keeps the clock, the cycle and the
 	/// dome of the land before it.

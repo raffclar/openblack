@@ -418,6 +418,8 @@ struct ObjectSetup
 	bool living {false};
 	/// A living wild hunter starts hungry: its need to eat is full
 	bool hungry {false};
+	/// A living wild hunter is made at this age, as a land's script gives one, rather than at a random age
+	std::optional<uint32_t> animalAge;
 	/// A villager is held by a script where it is put, standing still, as a land's script holds one it makes. An animal
 	/// is made as a land's script makes one, and the script controls it. A building is held by a script.
 	bool inScript {false};
@@ -1536,6 +1538,8 @@ struct BirdFlockSetup
 	/// keep
 	float reach {0.0f};
 	float flockDistance {10.0f};
+	/// Each bird is set alight as it is made
+	bool alight {false};
 };
 
 /// A temple of a player's, built, at a point from the middle of the map, turned by the angle as a land's script turns
