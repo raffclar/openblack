@@ -33,6 +33,7 @@
 #include "Creature/CreatureStomp.h"
 #include "CreatureObjectActionSystem.h"
 #include "CreatureObjectActionSystemDetail.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Ball.h"
@@ -310,8 +311,7 @@ bool CreatureObjectActionSystem::CanKick(entt::entity creature, entt::entity tar
 	const auto* leash = registry.TryGet<const CreatureLeash>(creature);
 	const auto* holder = registry.TryGet<const HeldByCreature>(target);
 	const auto* morph = registry.TryGet<const CreatureMorph>(creature);
-	const auto weight = physics::living::CreatureMass(ShownSize(*body), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-	                                                  morph != nullptr ? morph->drawn.weakStrong : 0.0f);
+	const auto weight = ecs::archetypes::CreatureArchetype::Mass(*body, morph);
 	const bool hasDynamics = Locator::dynamicsSystem::has_value();
 	return creature_stomp::CanBeKicked(
 	    {

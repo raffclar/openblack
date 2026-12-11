@@ -99,8 +99,9 @@ public:
 	/// The stone the hand touches along a ray, within its touch radius
 	[[nodiscard]] virtual std::optional<entt::entity> StoneAlong(glm::vec3 origin, glm::vec3 direction) const = 0;
 	/// The stone a worshipper of a player heads for to reach a far worship site, if going through the stones is shorter
-	/// than the limit
-	[[nodiscard]] virtual std::optional<entt::entity> RouteStoneFor(PlayerNames player, glm::vec3 worshipper, glm::vec3 site,
+	/// than the limit. The worshipper, the site and the stones are at their map positions.
+	[[nodiscard]] virtual std::optional<entt::entity> RouteStoneFor(PlayerNames player, const map_coords::MapCoords& worshipper,
+	                                                                const map_coords::MapCoords& site,
 	                                                                float maxDistance) const = 0;
 	/// A villager of a player setting off to worship at a site further than villagers walk to worship turns aside into
 	/// the stone nearest it, when going through the stones is shorter than that distance; once through it takes up its

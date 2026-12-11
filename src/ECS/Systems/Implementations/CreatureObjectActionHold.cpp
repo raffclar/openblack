@@ -28,6 +28,7 @@
 #include "Creature/CreatureThrow.h"
 #include "CreatureObjectActionSystem.h"
 #include "CreatureObjectActionSystemDetail.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/AnimatedStatic.h"
@@ -483,9 +484,7 @@ creature_object_actions::PickUpFacts CreatureObjectActionSystem::PickUpFactsOf(e
 			    .creatureRadius = object_measures::TwoDRadius(registry, creature),
 			    .thingRadius = object_measures::TwoDRadius(registry, object),
 			    .reach = *reach,
-			    .creatureWeight =
-			        physics::living::CreatureMass(ShownSize(*body), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-			                                      morph != nullptr ? morph->drawn.weakStrong : 0.0f),
+			    .creatureWeight = ecs::archetypes::CreatureArchetype::Mass(*body, morph),
 			    .thingWeight = Locator::dynamicsSystem::has_value() ? Locator::dynamicsSystem::value().WeightOf(object) : 0.0f,
 			};
 		}
@@ -547,8 +546,7 @@ bool CreatureObjectActionSystem::CanThrowToImpress(entt::entity creature, entt::
 		return false;
 	}
 	const auto* morph = registry.TryGet<const CreatureMorph>(creature);
-	const auto weight = physics::living::CreatureMass(ShownSize(*body), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-	                                                  morph != nullptr ? morph->drawn.weakStrong : 0.0f);
+	const auto weight = ecs::archetypes::CreatureArchetype::Mass(*body, morph);
 	return creature_object_actions::CanBeThrownToImpress(KindFactsOf(object).thing, object_measures::Height(registry, object),
 	                                                     weight);
 }

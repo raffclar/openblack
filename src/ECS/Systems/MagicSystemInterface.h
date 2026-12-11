@@ -426,8 +426,8 @@ public:
 	/// slips through. Whether the hand sent the tap.
 	virtual bool TapFireBall(entt::entity ball) = 0;
 	/// A one-shot globe tapped by the empty hand: its miracle goes into the hand, charged in full, and the globe pops.
-	/// Whether the hand took the miracle.
-	virtual bool TapGlobe(entt::entity globe, PlayerNames player) = 0;
+	/// Every computer hears the pop at the place that the hand of the player reported. Whether the hand took the miracle.
+	virtual bool TapGlobe(entt::entity globe, PlayerNames player, glm::vec3 handPoint) = 0;
 	/// The action button went down with an empty hand: a fireball under the hand, within the player's influence, takes
 	/// the press. Whether one did, so nothing behind it is taken.
 	virtual bool PressFireBall(uint32_t nowMs, uint32_t turn) = 0;

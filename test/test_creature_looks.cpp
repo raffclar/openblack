@@ -14,6 +14,7 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Registry.h"
+#include "Physics/LivingRules.h"
 
 using namespace openblack;
 using namespace openblack::ecs::components;
@@ -94,4 +95,43 @@ TEST(CreatureLooks, APaintLeavesAThingWithNoBodyAlone)
 	registry.Assign<Creature>(thing);
 	CreatureArchetype::PaintWithTarget(registry, thing);
 	EXPECT_FALSE(registry.AllOf<CreatureMorph>(thing));
+}
+
+TEST(CreatureLooks, AStepOfTheStrengthGivesTheVerticesAllThreeTargets)
+{
+	ecs::Registry registry;
+	const auto creature = MakeCreature(registry);
+	auto& morph = registry.Get<CreatureMorph>(creature);
+	// Only the weak to strong axis is far enough from its target to move
+	morph.drawn = {.evilGood = 0.89f, .thinFat = 0.0f, .weakStrong = 0.5f};
+	ASSERT_TRUE(CreatureArchetype::MorphStep(registry, creature));
+	const auto targets = CreatureArchetype::Targets(registry.Get<const Creature>(creature), morph);
+	EXPECT_EQ(morph.drawn.evilGood, 0.89f);
+	EXPECT_EQ(morph.drawn.weakStrong, targets.weakStrong);
+	EXPECT_EQ(morph.vertices, targets);
+}
+
+TEST(CreatureLooks, NoStepKeepsTheVerticesOfTheLastStep)
+{
+	ecs::Registry registry;
+	const auto creature = MakeCreature(registry);
+	auto& morph = registry.Get<CreatureMorph>(creature);
+	morph.drawn = CreatureArchetype::Targets(registry.Get<const Creature>(creature), morph);
+	morph.vertices = {.evilGood = 0.1f, .thinFat = 0.2f, .weakStrong = 0.3f};
+	ASSERT_TRUE(CreatureArchetype::MorphStep(registry, creature));
+	EXPECT_EQ(morph.vertices, (creature_morph::Morph {.evilGood = 0.1f, .thinFat = 0.2f, .weakStrong = 0.3f}));
+}
+
+TEST(CreatureLooks, TheWeightComesFromTheTargetsNotTheDrawnAxes)
+{
+	ecs::Registry registry;
+	const auto creature = MakeCreature(registry);
+	auto& morph = registry.Get<CreatureMorph>(creature);
+	morph.drawn = {.evilGood = 0.0f, .thinFat = -0.02f, .weakStrong = 0.98f};
+	const auto& body = registry.Get<const Creature>(creature);
+	const auto targets = CreatureArchetype::Targets(body, morph);
+	EXPECT_EQ(CreatureArchetype::Mass(body, &morph),
+	          physics::living::CreatureMass(ShownSize(body), targets.thinFat, targets.weakStrong));
+	EXPECT_NE(CreatureArchetype::Mass(body, &morph), physics::living::CreatureMass(ShownSize(body), -0.02f, 0.98f));
+	EXPECT_EQ(CreatureArchetype::Mass(body, nullptr), physics::living::CreatureMass(ShownSize(body), 0.0f, 0.0f));
 }

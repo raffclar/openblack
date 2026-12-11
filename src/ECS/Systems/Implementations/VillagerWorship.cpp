@@ -409,9 +409,8 @@ std::optional<entt::entity> StoneToSite(entt::entity villager, entt::entity site
 	}
 	const float maxDistance = Locator::infoConstants::value().town.maxDistanceThatVillagersWillGoToWorship;
 	const auto& registry = Entities();
-	return Locator::teleportSystem::value().RouteStoneFor(registry.Get<const Town>(town).owner,
-	                                                      registry.Get<const Transform>(villager).position,
-	                                                      registry.Get<const Transform>(site).position, maxDistance);
+	return Locator::teleportSystem::value().RouteStoneFor(registry.Get<const Town>(town).owner, MapPlaceOf(villager),
+	                                                      MapPlaceOf(site), maxDistance);
 }
 
 /// Whether the villager can get to its site: walking, or through a stone it is to go through

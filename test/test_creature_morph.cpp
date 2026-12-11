@@ -7,7 +7,10 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdint>
+
 #include <array>
+#include <bit>
 #include <limits>
 
 #include <glm/mat4x4.hpp>
@@ -72,6 +75,15 @@ TEST(CreatureMorph, BlendMovesTheBaseTowardsEachMesh)
 	EXPECT_FLOAT_EQ(blended.y, 0.5f);
 	EXPECT_FLOAT_EQ(blended.z, 4.0f);
 	EXPECT_EQ(creature_morph::Blend(base, evilGood, thinFat, weakStrong, {}), base);
+}
+
+TEST(CreatureMorph, ThePullsAddBeforeTheBase)
+{
+	// The game adds the three pulls first and then the base. The other order gives a different last bit here.
+	const glm::vec3 base {0.1f};
+	const auto blended = creature_morph::Blend(base, glm::vec3 {0.3f}, glm::vec3 {0.7f}, base,
+	                                           {.evilGood = -0.1f, .thinFat = 0.33f, .weakStrong = 0.7f});
+	EXPECT_EQ(std::bit_cast<uint32_t>(blended.x), 0x3EA2D0E5u);
 }
 
 TEST(CreatureMorph, ShownFatnessFollowsByAHundredthATurn)
@@ -238,6 +250,15 @@ TEST(CreatureMorph, ACopyOfACreatureNearTheMiddleKeepsItsUnpaintedSkin)
 	EXPECT_EQ(looks.drawn.thinFat, 0.5f);
 	EXPECT_EQ(looks.drawn.weakStrong, 0.01f);
 	EXPECT_EQ(looks.targets.evilGood, 0.029f);
+	// The vertices take all three targets, also the evil to good target that the drawn axis did not take
+	EXPECT_EQ(looks.vertices, looks.targets);
+}
+
+TEST(CreatureMorph, ACopyThatDoesNotMoveKeepsItsVerticesAtTheMiddle)
+{
+	const auto looks = creature_morph::FirstLooksOfCopy({.evilGood = 0.02f, .thinFat = -0.01f, .weakStrong = 0.029f});
+	EXPECT_EQ(looks.drawn, creature_morph::Morph {});
+	EXPECT_EQ(looks.vertices, creature_morph::Morph {});
 }
 
 TEST(CreatureMorph, ACopyWithLooksOfItsOwnIsDrawnWithItsOwnShape)

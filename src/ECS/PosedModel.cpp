@@ -121,7 +121,7 @@ public:
 		if (const auto* creature = registry.TryGet<const Creature>(entity))
 		{
 			const auto* own = registry.TryGet<const CreatureMorph>(entity);
-			if (const auto* drawn = shape != nullptr ? shape : (own != nullptr ? &own->drawn : nullptr))
+			if (const auto* drawn = shape != nullptr ? shape : (own != nullptr ? &own->vertices : nullptr))
 			{
 				auto& meshes = Locator::resources::value().GetMeshes();
 				const auto ids = creature_morph::MeshesOf(creature->species, *drawn,

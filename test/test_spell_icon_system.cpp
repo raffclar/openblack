@@ -79,7 +79,7 @@ public:
 	}
 	void UpdateHand(const HandFrame&, const input_steps::Steps&) override {}
 	bool TapFireBall(entt::entity) override { return false; }
-	bool TapGlobe(entt::entity, PlayerNames) override { return false; }
+	bool TapGlobe(entt::entity, PlayerNames, glm::vec3) override { return false; }
 	bool PressFireBall(uint32_t, uint32_t) override { return false; }
 	void HoldFireBall(uint32_t, uint32_t) override {}
 	void ReleaseFireBall(uint32_t, uint32_t) override {}

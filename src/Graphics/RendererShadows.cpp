@@ -630,11 +630,12 @@ void Renderer::StartGroundShadows(const DrawSceneDesc& drawDesc) const
 			if (creature != nullptr && morph != nullptr)
 			{
 				const auto ids = creature_morph::MeshesOf(
-				    creature->species, morph->drawn, [&meshManager](entt::id_type id) { return meshManager.Contains(id); });
+				    creature->species, morph->vertices, [&meshManager](entt::id_type id) { return meshManager.Contains(id); });
 				bodyMorph = &morphs.emplace_back(L3DMeshSubmitDesc::MorphTargets {
 				    .meshes = {&*meshManager.Handle(ids.evilGood), &*meshManager.Handle(ids.thinFat),
 				               &*meshManager.Handle(ids.weakStrong)},
-				    .weights = glm::abs(glm::vec3(morph->drawn.evilGood, morph->drawn.thinFat, morph->drawn.weakStrong)),
+				    .weights =
+				        glm::abs(glm::vec3(morph->vertices.evilGood, morph->vertices.thinFat, morph->vertices.weakStrong)),
 				    .skins = {},
 				    .blendSeams = false,
 				});

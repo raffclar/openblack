@@ -954,7 +954,7 @@ void Renderer::CollectDrawnCreatures(DrawnFrame& frame, const DrawSceneDesc& dra
 		                         : entities.TryGet<const ecs::components::CreatureMorph>(drawn.entity);
 		if (creature != nullptr && morph != nullptr)
 		{
-			drawn.shape = ShapeOf(creature->species, morph->drawn);
+			drawn.shape = ShapeOf(creature->species, morph->vertices);
 			// A copy with a skin of its own, as the Creature Cave's copy has, shows that skin
 			if (const auto own = copy ? _roomCreatureSkins.find(poser) : _roomCreatureSkins.end();
 			    own != _roomCreatureSkins.end())
