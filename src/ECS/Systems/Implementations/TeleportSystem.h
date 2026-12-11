@@ -38,7 +38,8 @@ public:
 	bool DropOnStone(entt::entity villager, entt::entity stone, PlayerNames dropper) override;
 	[[nodiscard]] bool TakesDrop(entt::entity villager, entt::entity stone, PlayerNames dropper) const override;
 	[[nodiscard]] std::optional<entt::entity> StoneAlong(glm::vec3 origin, glm::vec3 direction) const override;
-	[[nodiscard]] std::optional<entt::entity> RouteStoneFor(PlayerNames player, glm::vec3 worshipper, glm::vec3 site,
+	[[nodiscard]] std::optional<entt::entity> RouteStoneFor(PlayerNames player, const map_coords::MapCoords& worshipper,
+	                                                        const map_coords::MapCoords& site,
 	                                                        float maxDistance) const override;
 	bool RouteWorshipper(entt::entity villager, glm::vec3 site) override;
 	bool StartCarry(entt::entity creature) override;
