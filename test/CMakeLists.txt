@@ -2792,6 +2792,7 @@ openblack_setup_and_add_test(test_site_pile_take test_site_pile_take.cpp)
 openblack_setup_and_add_test(test_script_town_health script/test_script_town_health.cpp)
 openblack_setup_and_add_test(test_designed_waterfall test_designed_waterfall.cpp)
 openblack_setup_and_add_test(test_leaver_hand test_leaver_hand.cpp)
+openblack_setup_and_add_test(test_dying_villager test_dying_villager.cpp)
 openblack_setup_and_add_test(
   test_creature_environment_map test_creature_environment_map.cpp
 )

@@ -19,6 +19,7 @@
 #include "Common/VirtualInfluence.h"
 #include "ECS/Components/Influence.h"
 #include "ECS/Components/LivingAction.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
@@ -177,13 +178,7 @@ std::vector<physics::temple_heart::Town> GameTempleDestructionWorld::HeartTowns(
 		            const auto* info = world_objects::AbodeInfoOf(abode);
 		            return info != nullptr && info->abodeType == AbodeType::FootballPitch;
 	            },
-	        .dying =
-	            [&registry](entt::entity villager) {
-		            const auto* action = registry.TryGet<const components::LivingAction>(villager);
-		            return action != nullptr && Locator::livingActionSystem::has_value() &&
-		                   Locator::livingActionSystem::value().VillagerGetState(
-		                       *action, components::LivingAction::Index::Final) == VillagerStates::Dying;
-	            },
+	        .dying = [&registry](entt::entity villager) { return ecs::IsDyingVillager(registry, villager); },
 	    });
 }
 

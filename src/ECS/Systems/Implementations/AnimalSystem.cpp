@@ -59,6 +59,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/OwnTemple.h"
 #include "ECS/PhysicsEntry.h"
 #include "ECS/PoseThreads.h"
@@ -1518,6 +1519,27 @@ map_coords::MapCoords AnimalSystem::PreyPlaceOf(entt::entity prey)
 	return place;
 }
 
+namespace
+{
+/// Whether a hunter can get at its prey: a villager not on its way to die, not indoors at home, not in a hand and not
+/// hidden in a building
+bool PreyReachable(entt::entity prey)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.AllOf<Villager>(prey))
+	{
+		return true;
+	}
+	if (ecs::IsDyingVillager(registry, prey) || registry.AnyOf<AtHome, InHand>(prey))
+	{
+		return false;
+	}
+	const auto* action = registry.TryGet<const LivingAction>(prey);
+	return action == nullptr || action->states.at(static_cast<size_t>(LivingAction::Index::Top)) !=
+	                                static_cast<uint8_t>(VillagerStates::GoAndHideInNearbyBuilding);
+}
+} // namespace
+
 bool AnimalSystem::PreyStillValid(entt::entity entity, const Animal& animal)
 {
 	auto& registry = EntityRegistry();
@@ -1526,16 +1548,12 @@ bool AnimalSystem::PreyStillValid(entt::entity entity, const Animal& animal)
 	{
 		return false;
 	}
-	// The prey must be there, alive, low enough, within its hunting distance, and not under a script's control unless a
-	// script also holds the hunter. Else the hunter forgets it
+	// The prey must be there, low enough, within reach, within its hunting distance, and not under a script's control
+	// unless a script also holds the hunter. Else the hunter forgets it
 	bool valid = registry.Valid(hunt.prey);
 	if (valid)
 	{
-		const auto* action = registry.TryGet<const LivingAction>(hunt.prey);
-		const bool dying =
-		    registry.AllOf<Villager>(hunt.prey) && action != nullptr &&
-		    action->states[static_cast<size_t>(LivingAction::Index::Top)] == static_cast<uint8_t>(VillagerStates::Dying);
-		valid = !dying && PreyPlaceOf(hunt.prey).altitude <= flock_rules::k_PreyMaxHeight &&
+		valid = PreyPlaceOf(hunt.prey).altitude <= flock_rules::k_PreyMaxHeight && PreyReachable(hunt.prey) &&
 		        ScriptAllowsHunt(entity, hunt.prey) &&
 		        MapDistanceTo(registry, animal, hunt.prey) < InfoOf(animal.type).huntingDistance;
 	}
@@ -1643,32 +1661,6 @@ bool AnimalSystem::IsHuntingTargetValid(entt::entity wolf, const Animal& animal,
 	       animals::OutsideTurningCircles(Metres(animal.move.position), animal.move.angle, animal.move.speed,
 	                                      TurnAngleOf(animal), point);
 }
-
-namespace
-{
-/// Whether a hunter can get at its prey: a villager not indoors at home, not in a hand, not hidden in a building and not
-/// dying
-bool PreyReachable(entt::entity prey)
-{
-	const auto& registry = Locator::entitiesRegistry::value();
-	if (!registry.AllOf<Villager>(prey))
-	{
-		return true;
-	}
-	if (registry.AnyOf<AtHome, InHand>(prey))
-	{
-		return false;
-	}
-	const auto* action = registry.TryGet<const LivingAction>(prey);
-	if (action == nullptr || !Locator::livingActionSystem::has_value())
-	{
-		return true;
-	}
-	const auto& states = Locator::livingActionSystem::value();
-	return states.VillagerGetState(*action, LivingAction::Index::Final) != VillagerStates::Dying &&
-	       states.VillagerGetState(*action, LivingAction::Index::Top) != VillagerStates::GoAndHideInNearbyBuilding;
-}
-} // namespace
 
 void AnimalSystem::Chase(entt::entity wolf, Animal& animal)
 {
