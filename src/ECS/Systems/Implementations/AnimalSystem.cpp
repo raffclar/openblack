@@ -2918,8 +2918,10 @@ void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFra
 				                                                job.clip != nullptr && job.clip->IsPlayedByTime());
 				const auto at = animals::DrawnAt(animal.previousPosition, animal.position, turnFraction, glides);
 				auto rotation = animals::Orientation(animal.heading, bank);
-				// An animal on the land leans to its slope: each of its x and z axes lifts or drops to the land at its end
-				if (!(animal.height > animals::k_HighestToFollowSlope) && land != nullptr)
+				// An animal on the land leans to its slope: each of its x and z axes lifts or drops to the land at its end.
+				// A bird does not lean.
+				if (!(animal.height > animals::k_HighestToFollowSlope) && land != nullptr &&
+				    animals::birds::DrawnLeanedToTheSlope(animal.type))
 				{
 					const auto turned = animals::Orientation(animal.heading, 0.0f);
 					const float scale = transform.scale.x;

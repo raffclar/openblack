@@ -50,6 +50,12 @@ namespace openblack::animals::birds
 /// Whether the heal miracle can heal an animal of a kind while it lives. It never heals a bird of any kind: not the
 /// land's birds, the vulture, or the miracles' doves and bats.
 [[nodiscard]] bool TheHealHeals(AnimalInfo type);
+/// Whether the draw of an animal of a kind shows a fire on it: its flames, its grey colour and the glow of its heat. The
+/// game draws a bird only in the brightest light of the land, thus a bird that burns shows no fire and no glow of a heal.
+[[nodiscard]] bool DrawnWithItsFire(AnimalInfo type);
+/// Whether the draw of an animal of a kind on the land leans its model to the slope of the land. The draw of a bird
+/// does not lean it, also when it lies on the land.
+[[nodiscard]] bool DrawnLeanedToTheSlope(AnimalInfo type);
 /// The speed in metres a second with which a dying bird starts to fall: forward along the angle of its move, at the
 /// speed of its move, level with the land. `angle` is a game angle and `speed` is in map units a turn.
 [[nodiscard]] glm::vec3 DyingFallVelocity(uint16_t angle, uint16_t speed);

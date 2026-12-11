@@ -131,6 +131,16 @@ bool birds::TheHealHeals(AnimalInfo type)
 	return !IsBird(type);
 }
 
+bool birds::DrawnWithItsFire(AnimalInfo type)
+{
+	return !IsBird(type);
+}
+
+bool birds::DrawnLeanedToTheSlope(AnimalInfo type)
+{
+	return !IsBird(type);
+}
+
 glm::vec3 birds::DyingFallVelocity(uint16_t angle, uint16_t speed)
 {
 	// The game turns the angle a quarter turn on, so its sine gives x and its cosine, turned round, gives z

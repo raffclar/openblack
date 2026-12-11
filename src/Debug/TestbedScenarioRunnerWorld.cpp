@@ -1062,7 +1062,11 @@ void Runner::PlaceBirds(const Scenario& scenario, glm::vec2 middle)
 		{
 			const float angle = 2.0f * std::numbers::pi_v<float> * static_cast<float>(bird) / static_cast<float>(setup.count);
 			const glm::vec2 at = home + glm::vec2(portable_math::Cos(angle), portable_math::Sin(angle)) * k_Spread;
-			animals.CreateBird(setup.kind, at, 0, flock);
+			const auto made = animals.CreateBird(setup.kind, at, 0, flock);
+			if (setup.alight && Locator::fireSystem::has_value())
+			{
+				Locator::fireSystem::value().SetOnFire(made, 0.0f);
+			}
 		}
 	}
 }

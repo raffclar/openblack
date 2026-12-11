@@ -35,6 +35,7 @@
 #include "3D/AllMeshes.h"
 #include "3D/L3DMesh.h"
 #include "3D/PhysicsDrawMatrix.h"
+#include "Animals/BirdRules.h"
 #include "Camera/Camera.h"
 #include "Common/WorkerPools.h"
 #include "Creature/CreatureEnvironmentMap.h"
@@ -1982,11 +1983,17 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 
 		// A colour added over it after its texture: the heal's glow on the people and animals it heals (not on a
 		// creature), the glow of a fire on it and the poison on a pot. A house's positive x is its windows' light, and a
-		// house's glow goes above it: 1 plus the glow while someone is home.
-		const bool onFire = stores.AllOf<Fire>(entity);
+		// house's glow goes above it: 1 plus the glow while someone is home. A bird shows no fire and no heal glow.
+		const auto* animalOwn = stores.TryGet<Animal>(entity);
+		const bool bird = animalOwn != nullptr && !animals::birds::DrawnWithItsFire(animalOwn->type);
+		const bool onFire = stores.AllOf<Fire>(entity) && !bird;
+		using graphics::object_tint::HealGlowTaker;
+		const auto healTaker = creatureOwn != nullptr ? HealGlowTaker::Creature
+		                       : bird                 ? HealGlowTaker::Bird
+		                                              : HealGlowTaker::Other;
 		uint32_t added = 0;
 		if (const auto* glow = stores.TryGet<ObjectGlow>(entity);
-		    glow != nullptr && abode == nullptr && graphics::object_tint::ShowsHealGlow(creatureOwn != nullptr))
+		    glow != nullptr && abode == nullptr && graphics::object_tint::ShowsHealGlow(healTaker, onFire))
 		{
 			added = glow->Packed();
 		}

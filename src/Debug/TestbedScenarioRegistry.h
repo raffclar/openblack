@@ -1536,6 +1536,8 @@ struct BirdFlockSetup
 	/// keep
 	float reach {0.0f};
 	float flockDistance {10.0f};
+	/// Each bird is set alight as it is made
+	bool alight {false};
 };
 
 /// A temple of a player's, built, at a point from the middle of the map, turned by the angle as a land's script turns

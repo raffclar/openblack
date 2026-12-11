@@ -54,11 +54,23 @@ struct Colours
 	return sum;
 }
 
-/// Whether the draw of a thing shows the glow that a heal puts on it. Villagers and animals show the glow. A creature
-/// keeps the colour, but the draw of its body does not use it.
-[[nodiscard]] constexpr bool ShowsHealGlow(bool creature) noexcept
+/// What kind of thing a draw shows the glow of a heal on
+enum class HealGlowTaker : uint8_t
 {
-	return !creature;
+	/// A villager, an animal that is not a bird, or another thing
+	Other,
+	/// A creature
+	Creature,
+	/// A bird
+	Bird,
+};
+
+/// Whether the draw of a thing shows the glow that a heal puts on it. Villagers and animals show the glow. A creature
+/// keeps the colour, but the draw of its body does not use it. A thing with a fire on it shows the colours of the fire
+/// in place of the glow. A bird never shows the glow.
+[[nodiscard]] constexpr bool ShowsHealGlow(HealGlowTaker taker, bool onFire) noexcept
+{
+	return taker == HealGlowTaker::Other && !onFire;
 }
 
 /// How far the grain of a pile can flow down it, as a share of its texture
