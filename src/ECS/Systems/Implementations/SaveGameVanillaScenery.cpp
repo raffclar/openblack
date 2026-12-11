@@ -512,9 +512,12 @@ void SaveGameSystem::ImportVanillaGameValues(const gamesave::VanillaWorld& world
 	{
 		auto& sky = Locator::skyClockSystem::value();
 		auto& clock = sky.GetClock();
+		// The game sets the hour before the cycle. Thus the dome jumps to the sky of the hours of the open land.
+		const auto turnHoursBefore = clock.GetVisualTimes();
 		clock.ForceVisualTime(cycle->visualTime);
 		clock.SetScale(cycle->scale);
 		sky.SetCycle({.duration = cycle->duration, .night = cycle->night, .change = cycle->change});
+		sky.ForceLoadedTime(turnHoursBefore);
 	}
 	// The influence multipliers and the land balances: a script can change a balance after the land's script ran
 	if (const auto land = world_import::ReadLandValues(world); land.has_value())
