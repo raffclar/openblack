@@ -60,6 +60,16 @@ TEST(VillagerDraw, OnlyAMovingStateWithAClipPlayedByTheGroundGlides)
 	EXPECT_FALSE(villager_draw::Glides(false, false));
 }
 
+TEST(VillagerDraw, AVillagerAtHomeOrInAHiddenStateIsNotPosed)
+{
+	constexpr int32_t k_Hidden = -4;
+	EXPECT_TRUE(villager_draw::Posed(false, 3, k_Hidden));
+	EXPECT_TRUE(villager_draw::Posed(false, -1, k_Hidden));
+	EXPECT_FALSE(villager_draw::Posed(true, 3, k_Hidden));
+	EXPECT_FALSE(villager_draw::Posed(false, k_Hidden, k_Hidden));
+	EXPECT_FALSE(villager_draw::Posed(true, k_Hidden, k_Hidden));
+}
+
 TEST(VillagerDraw, AnglesWrapByOneTurnAtMost)
 {
 	EXPECT_FLOAT_EQ(villager_draw::Wrapped(4.0f), 4.0f - (2.0f * k_Pi));
