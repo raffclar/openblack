@@ -579,11 +579,17 @@ bool Runner::GiveStoryCommand(const Command& command)
 		const auto at = MapPoint(_middle, command.point);
 		const glm::vec3 focus {at.x, Locator::terrainSystem::value().GetHeightAt(at), at.y};
 		const glm::vec3 origin = focus + glm::vec3(0.0f, 50.0f, -80.0f);
+		// The number key of the bookmark flies the camera. With no bookmarks, the camera flies as the key would fly it.
 		if (Locator::cameraBookmarkSystem::has_value())
 		{
-			Locator::cameraBookmarkSystem::value().SetBookmark(static_cast<size_t>(command.value), focus, std::nullopt, origin);
+			auto& bookmarks = Locator::cameraBookmarkSystem::value();
+			bookmarks.SetBookmark(static_cast<size_t>(command.value), focus, std::nullopt, origin);
+			bookmarks.JumpTo(static_cast<size_t>(command.value));
 		}
-		Locator::camera::value().GetModel().SetFlight(origin, focus, camera_fly::k_BookmarkRise);
+		else
+		{
+			Locator::camera::value().GetModel().SetFlight(origin, focus, camera_fly::k_BookmarkRise);
+		}
 		Log(fmt::format("{:.1f}s: the camera flies to bookmark {} at ({:.0f}, {:.0f}, {:.0f})", _seconds, command.value + 1,
 		                focus.x, focus.y, focus.z));
 		return true;
@@ -852,6 +858,16 @@ std::string Runner::GiveAdvisorCommand(const Command& command) const
 		}
 		control.SpiritPointPosition(type, position, command.gentle);
 		return fmt::format("{} points at ({:.0f}, {:.0f}){}", who, at.x, at.y, command.gentle ? " out in the world" : "");
+	}
+	case Action::PointAtObject:
+	{
+		const auto object = ObjectAt(command.object);
+		if (!object.has_value())
+		{
+			return fmt::format("{} has no object to point at", who);
+		}
+		control.SpiritPointObject(type, entt::to_integral(*object), command.gentle);
+		return fmt::format("{} points at object {}", who, command.object);
 	}
 	case Action::PlayAnim:
 		control.SpiritPlayAnim(type, command.point.x, command.point.y, command.anim, command.amount);

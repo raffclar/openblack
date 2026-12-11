@@ -131,8 +131,6 @@ constexpr glm::vec3 k_LightMapOffset {10.0f, 0.0f, 10.0f};
 constexpr float k_FlickerRate = 0.6f;
 /// A flame's sprite is twice as tall as it is wide, its base on its point
 constexpr float k_FlameStretch = 2.0f;
-/// The land's cells are this wide
-constexpr float k_CellSize = 10.0f;
 /// The spiral round a fire stops after this many cells at most
 constexpr int k_MostSpiralSteps = 99999;
 /// A fireball's sprite is this big for its miracle's magnitude; its heat capacity grows by its radius squared times this
@@ -221,16 +219,6 @@ glm::vec3 FireCentre(entt::entity object)
 float AcrossGround(const glm::vec3& a, const glm::vec3& b)
 {
 	return glm::distance(glm::vec2(a.x, a.z), glm::vec2(b.x, b.z));
-}
-
-/// The land's cell under a point, none off the map
-const lnd::LNDCell* CellAt(const glm::vec3& point)
-{
-	if (!Locator::terrainSystem::has_value() || point.x < 0.0f || point.z < 0.0f)
-	{
-		return nullptr;
-	}
-	return Locator::terrainSystem::value().FindCell(glm::u16vec2(glm::floor(glm::vec2(point.x, point.z) / k_CellSize)));
 }
 
 /// Whether something is in a hand: it never joins a blaze it heats
@@ -1092,6 +1080,20 @@ void FireSystem::ProcessTurn()
 	PlaySounds();
 }
 
+bool ecs::fire_water::WetCellAt(const LandIslandInterface* land, glm::ivec2 place)
+{
+	// The cell is the high word of each coordinate, read as unsigned, so a negative place is off the map
+	const auto cellX = static_cast<uint32_t>(place.x) >> 16;
+	const auto cellZ = static_cast<uint32_t>(place.y) >> 16;
+	constexpr uint32_t k_LastCell = 0x1FF;
+	if (land == nullptr || cellX > k_LastCell || cellZ > k_LastCell)
+	{
+		return true;
+	}
+	const auto* cell = land->FindCell(glm::u16vec2(cellX, cellZ));
+	return cell == nullptr || cell->properties.hasWater != 0 || cell->properties.coastLine != 0;
+}
+
 void FireSystem::MarkBurnPoint()
 {
 	_burnPointTurn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
@@ -1113,14 +1115,17 @@ void FireSystem::Process(entt::entity object)
 	const glm::vec3 position = transform != nullptr ? transform->position : glm::vec3(0.0f);
 
 	fire::Surroundings surroundings {.life = lifeBefore};
-	if (const auto* cell = CellAt(position);
-	    cell == nullptr || cell->properties.hasWater != 0 || cell->properties.coastLine != 0)
+	// The water and the rain cool the fire by the land at its fire middle, not by the land at the object's place. The
+	// middle of a felled tree or of a worship site can be in another cell.
+	const auto* land = Locator::terrainSystem::has_value() ? &Locator::terrainSystem::value() : nullptr;
+	if (fire_water::WetCellAt(land, object_measures::FireMiddlePlace(registry, object)))
 	{
 		surroundings.inWater = centre.y < fire::k_InWaterHeight;
 	}
 	if (Locator::weatherSystem::has_value())
 	{
-		const auto weather = Locator::weatherSystem::value().GetWeather(position);
+		const auto weather =
+		    Locator::weatherSystem::value().GetWeather({centre.x, LandHeight({centre.x, centre.z}) + centre.y, centre.z});
 		// The rain, or the snow that lies on the ground, cools the fire
 		surroundings.rain = static_cast<float>(std::max(weather.rain, weather.snowCover));
 	}

@@ -35,6 +35,12 @@ public:
 	/// After the load of a saved world: the system finds the sky's entities among the loaded entities. The dome
 	/// continues from what KeepShownDome kept, or builds all of its picture again when nothing was kept.
 	virtual void FindAfterLoad() = 0;
+	/// A land opens. The first land since the program started puts the clock at noon, at the normal speed, on the
+	/// game's cycle of day and night. It also builds the dome again. A later land keeps the clock, the cycle and the
+	/// dome of the land before it.
+	virtual void StartLandClock() = 0;
+	/// The game starts again as a new program. Thus the next land that opens puts the clock at noon again.
+	virtual void ForgetLandClock() = 0;
 
 	/// One turn of game time
 	virtual void ProcessTurn() = 0;

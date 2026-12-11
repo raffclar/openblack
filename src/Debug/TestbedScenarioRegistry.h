@@ -1487,8 +1487,8 @@ struct Command
 	/// What an advisor is told: to come out of its corner, or to appear in a puff of smoke; to go home, or to vanish; to
 	/// cling to or fly to a point on the screen (point, from 0 to 1 across and down); to point at that point on the
 	/// screen, or at a point of the land (point, from the middle of the map), out in the world or not (gentle); to look
-	/// at the point of the land; to play an anim (anim) at the point on the screen at a speed (amount); to feel an
-	/// emotion (anim)
+	/// at the point of the land; to point at the scenario's object (object); to play an anim (anim) at the point on the
+	/// screen at a speed (amount); to feel an emotion (anim)
 	enum class AdvisorAction : uint8_t
 	{
 		Out,
@@ -1500,6 +1500,7 @@ struct Command
 		PointOnScreen,
 		PointAtLand,
 		LookAtLand,
+		PointAtObject,
 		PlayAnim,
 		Feel,
 	};

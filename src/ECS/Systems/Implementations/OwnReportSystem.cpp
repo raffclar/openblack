@@ -19,6 +19,7 @@
 
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
+#include "Camera/DualCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Commands/PlayerCommands.h"
 #include "ECS/Components/ReportedHand.h"
@@ -240,6 +241,10 @@ void OwnReportSystem::ReportView(uint32_t worldCameraIcons)
 	if (const auto* script = Locator::scriptControlSystem::value().GetScriptCamera(camera); script != nullptr)
 	{
 		report.cameraArrived = script->Arrived();
+	}
+	else if (const auto* dual = dual_camera::Get(camera); dual != nullptr)
+	{
+		report.cameraArrived = dual->Arrived();
 	}
 	else
 	{

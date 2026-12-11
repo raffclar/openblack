@@ -142,12 +142,22 @@ glm::mat3 animals::Orientation(float heading, float bank)
 	return {portable_math::EulerAngleY(-(heading + (k_Pi * 0.5f))) * portable_math::EulerAngleZ(bank)};
 }
 
-animals::DrawnBetweenTurns animals::DrawnAt(const glm::vec3& previousPosition, const glm::vec3& position, float previousHeading,
-                                            float heading, float turnFraction)
+bool animals::GlidesBetweenTurns(const glm::vec3& previousPosition, const glm::vec3& position, bool hasClip,
+                                 bool clipPlayedByTime)
 {
+	// A change of height alone does not count as a move
+	const bool moved = previousPosition.x != position.x || previousPosition.z != position.z;
+	return moved && hasClip && !clipPlayedByTime;
+}
+
+glm::vec3 animals::DrawnAt(const glm::vec3& previousPosition, const glm::vec3& position, float turnFraction, bool glides)
+{
+	if (!glides)
+	{
+		return position;
+	}
 	const float t = std::clamp(turnFraction, 0.0f, 1.0f);
-	return {.position = previousPosition + ((position - previousPosition) * t),
-	        .heading = previousHeading + (std::remainder(heading - previousHeading, k_TwoPi) * t)};
+	return previousPosition + ((position - previousPosition) * t);
 }
 
 animals::FormationSlot animals::FormationSlotOf(int place)

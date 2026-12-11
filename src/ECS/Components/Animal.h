@@ -145,14 +145,14 @@ struct Animal
 	uint32_t clipPlace {0};
 	/// The part of a millisecond of its clip the ground it covered left over from the last frame, under one
 	float groundCarry {0.0f};
-	/// Where it was and is at the turn's ends, which it is drawn between, and the way it faced, in radians from +x
-	/// towards +z
+	/// Where it was and is at the turn's ends, which it can be drawn between, and the way it faced, in radians from +x
+	/// towards +z. The frame draws it with only the newest of the two headings.
 	glm::vec3 previousPosition {0.0f};
 	glm::vec3 position {0.0f};
 	float previousHeading {0.0f};
 	float heading {0.0f};
-	/// Where the frame draws it between its last two turns, tilted and leaned on the slope. Only the draw reads it. The
-	/// game turns go by the place and the heading above, and by its Transform.
+	/// Where the frame draws it, between its last two turns or where it is, tilted and leaned on the slope. Only the draw reads
+	/// it. The game turns go by the place and the heading above, and by its Transform.
 	struct DrawnPlace
 	{
 		glm::vec3 position;

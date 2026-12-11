@@ -1385,6 +1385,11 @@ void PrepareNetworkLand(uint32_t seed)
 	{
 		Locator::gameRandom::value().Restart();
 	}
+	// The clock of the sky starts at noon on every computer, as the game does after the multiplayer front end
+	if (Locator::skyClockSystem::has_value())
+	{
+		Locator::skyClockSystem::value().ForgetLandClock();
+	}
 	Locator::rng::value().SetRunSeed(seed);
 }
 

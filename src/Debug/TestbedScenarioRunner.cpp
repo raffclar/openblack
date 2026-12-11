@@ -426,6 +426,11 @@ void Runner::Start(const Scenario& scenario)
 	// its clock at the normal speed. In a network game the clock of the room sets the speed, so the clock keeps its speed.
 	if (Locator::landSystem::has_value())
 	{
+		// Each scenario starts as in a new program, so its land starts at noon, the story land of a scenario included
+		if (Locator::skyClockSystem::has_value())
+		{
+			Locator::skyClockSystem::value().ForgetLandClock();
+		}
 		auto& land = Locator::landSystem::value();
 		const std::optional<float> roomSpeed = Locator::time::has_value() && Locator::time::value().IsNetworkGame()
 		                                           ? std::optional<float>(Locator::time::value().GetSpeed())

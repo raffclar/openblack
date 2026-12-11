@@ -50,6 +50,7 @@ TownForPlans With(std::initializer_list<AbodeNumber> built)
 		town.built.at(static_cast<size_t>(number)) = 1;
 		town.holdsCreche = town.holdsCreche || number == AbodeNumber::Creche;
 		town.holdsGraveyard = town.holdsGraveyard || number == AbodeNumber::Graveyard;
+		town.holdsStoragePit = town.holdsStoragePit || number == AbodeNumber::StoragePit;
 	}
 	return town;
 }
@@ -136,6 +137,20 @@ TEST(PlannedBuildingRules, ACrecheAndAGraveyardAreWantedByTheTownsHoldNotByItsBu
 	dispenser.holdsCreche = true;
 	dispenser.holdsGraveyard = true;
 	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::SpellDispenser, 0.3f), dispenser), 0.3f);
+}
+
+TEST(PlannedBuildingRules, AStoragePitIsWantedByTheMainPitNotByTheBuiltPits)
+{
+	// The main pit went and no other pit took its place: the town wants a pit, also with another pit built
+	auto noMainPit = With(
+	    {AbodeNumber::TownCentre, AbodeNumber::StoragePit, AbodeNumber::Graveyard, AbodeNumber::Creche, AbodeNumber::Workshop});
+	noMainPit.holdsStoragePit = false;
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::StoragePit, 0.9f), noMainPit), 0.9f);
+	// The miracle dispenser reads the main pit too
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::SpellDispenser, 0.3f), noMainPit), 0.0f);
+	noMainPit.holdsStoragePit = true;
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::StoragePit, 0.9f), noMainPit), 0.0f);
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::SpellDispenser, 0.3f), noMainPit), 0.3f);
 }
 
 TEST(PlannedBuildingRules, AVillageCentreAndATotemShutEachOtherOut)

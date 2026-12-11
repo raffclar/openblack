@@ -494,7 +494,7 @@ void Renderer::DrawTempleMapMarkers(const DrawSceneDesc& desc) const
 	{
 		const auto* spriteShader = _shaderManager->GetShader("Sprite");
 		constexpr float k_GlowSize = 1.3f;
-		constexpr glm::vec4 k_GlowColour {0x61 / 255.0f, 0x6E / 255.0f, 0x7C / 255.0f, 1.0f};
+		constexpr glm::vec4 k_GlowColour {glm::vec3(TempleMap::k_MarkerGlowColour) / 255.0f, 1.0f};
 		// The glow is frame 22 of the atmosphere texture's 8 by 8 frames, facing the camera and adding to what is behind
 		const glm::vec4 u_sampleRect {1.0f / 8.0f, 1.0f / 8.0f, 6.0f / 8.0f, 2.0f / 8.0f};
 		const glm::vec4 u_spriteParams {1.0f, 1.0f, 1.0f, 0.0f};

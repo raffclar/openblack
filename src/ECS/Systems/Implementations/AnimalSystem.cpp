@@ -2912,16 +2912,17 @@ void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFra
 			const float bank = animal.bank.Step(elapsedSeconds);
 			if (shown)
 			{
-				// Drawn between its last two turns, tilted as far as its bank has glided
-				const auto between = animals::DrawnAt(animal.previousPosition, animal.position, animal.previousHeading,
-				                                      animal.heading, turnFraction);
-				auto rotation = animals::Orientation(between.heading, bank);
+				// Drawn between its last two turns while its clip carries it along, else where it is. It faces the way
+				// of its last turn, tilted as far as its bank has glided.
+				const bool glides = animals::GlidesBetweenTurns(animal.previousPosition, animal.position, job.clip != nullptr,
+				                                                job.clip != nullptr && job.clip->IsPlayedByTime());
+				const auto at = animals::DrawnAt(animal.previousPosition, animal.position, turnFraction, glides);
+				auto rotation = animals::Orientation(animal.heading, bank);
 				// An animal on the land leans to its slope: each of its x and z axes lifts or drops to the land at its end
 				if (!(animal.height > animals::k_HighestToFollowSlope) && land != nullptr)
 				{
-					const auto turned = animals::Orientation(between.heading, 0.0f);
+					const auto turned = animals::Orientation(animal.heading, 0.0f);
 					const float scale = transform.scale.x;
-					const auto& at = between.position;
 					const auto landAt = [&](const glm::vec3& axis) {
 						return land->GetAltitude(animals::SlopeSampleUnit(at.x + (axis.x * scale)),
 						                         animals::SlopeSampleUnit(at.z + (axis.z * scale)));
@@ -2930,7 +2931,7 @@ void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFra
 					const float alongZ = animals::SlopeLift(landAt(turned[2]), at.y);
 					rotation = turned * animals::SlopeLean(alongX, alongZ) * glm::mat3(portable_math::EulerAngleZ(bank));
 				}
-				animal.drawn = Animal::DrawnPlace {.position = between.position, .rotation = rotation};
+				animal.drawn = Animal::DrawnPlace {.position = at, .rotation = rotation};
 			}
 		}
 		if (job.clip == nullptr || job.model == nullptr)

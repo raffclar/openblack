@@ -1064,7 +1064,7 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 		View().BeginLoadingScreen(loading::LoadingClock::Mode::Tips);
 	}
 	// The renderer keeps the picture of the sky's dome through the load, so the dome keeps how far it follows the sky.
-	// Keep the dome before the start of the land, because the start puts the clock at noon and builds the dome again.
+	// Keep the dome before the start of the land, because the start can put the clock at noon and build the dome again.
 	Locator::skyClockSystem::value().KeepShownDome();
 	PrepareNewLand(land_change::Kind::SavedGame);
 	_landPath = landPath;
@@ -1292,6 +1292,8 @@ void LandSystem::PrepareNewLand(land_change::Kind change)
 	if (rules.freshIds)
 	{
 		Locator::entitiesRegistry::value().SetFreshIdsAtNextReset();
+		// The clock of the sky starts at noon again, as on the first land of a new program
+		Locator::skyClockSystem::value().ForgetLandClock();
 		if (Locator::gameRandom::has_value())
 		{
 			Locator::gameRandom::value().SetSyncedDraws(0);
@@ -1791,15 +1793,10 @@ void LandSystem::LoadLandscape(const std::filesystem::path& path)
 
 void LandSystem::SetUpLandscape()
 {
-	// A land starts at noon on the game's cycle of day and night, which its script may change, under new clouds
-	auto& sky = Locator::skyClockSystem::value();
-	sky.GetClock().Reset();
-	sky.SetCycle({
-	    .duration = DayNightClock::k_DefaultDuration,
-	    .night = DayNightClock::k_DefaultNight,
-	    .change = DayNightClock::k_DefaultChange,
-	});
-	sky.SetTime(sky.GetClock().GetScriptTime());
+	// The first land since the program started puts the clock at noon on the game's cycle of day and night. A later land
+	// keeps the hour, the cycle and the speed of the clock of the land before it. Its script can change them. Every land
+	// gets new clouds.
+	Locator::skyClockSystem::value().StartLandClock();
 	archetypes::CloudArchetype::CreateSky();
 	if (Locator::cloudSystem::has_value())
 	{

@@ -23,10 +23,13 @@
 #include "3D/LandIslandInterface.h"
 #include "Camera/Camera.h"
 #include "Common/GameRandom.h"
+#include "ECS/Components/LivingAction.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/Villager.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/AdvisorVoiceSystemInterface.h"
 #include "ECS/Systems/Implementations/ObjectMeasures.h"
+#include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Help/AdvisorVoices.h"
@@ -152,6 +155,15 @@ std::vector<glm::mat4> AdvisorSystem::PoseSoFar(int advisor) const
 std::optional<ObjectInfo> ecs::systems::AdvisorSeenThing(const ecs::Registry& registry, entt::entity thing)
 {
 	if (!registry.Valid(thing) || !registry.AllOf<components::Transform>(thing))
+	{
+		return std::nullopt;
+	}
+	// A villager on its way to die is not available. An advisor does not start to point or look at the villager, and an
+	// advisor that follows the villager stops.
+	if (const auto* action =
+	        registry.AllOf<components::Villager>(thing) ? registry.TryGet<const components::LivingAction>(thing) : nullptr;
+	    action != nullptr && Locator::livingActionSystem::has_value() &&
+	    Locator::livingActionSystem::value().VillagerGetFinalState(*action) == VillagerStates::Dying)
 	{
 		return std::nullopt;
 	}

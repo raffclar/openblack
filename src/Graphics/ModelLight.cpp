@@ -13,6 +13,7 @@
 
 #include <algorithm>
 
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
 #include "Common/X87.h"
@@ -92,4 +93,10 @@ float model_light::PosedFactor(const glm::vec3& normal, const glm::vec3& localLi
 	const float facing = PosedFacing(normal, localLight);
 	// The fraction dropped, as the game does turning it into a whole number
 	return std::floor(std::min((facing < 0.0f ? 0.0f : facing * k_Gain) + k_Floor, 1.0f) * 255.0f);
+}
+
+glm::vec3 model_light::HandColour(const glm::vec3& landLight)
+{
+	// The game limits each channel to 255 first, then drops the fraction
+	return glm::floor(glm::min(landLight * k_HandLandLightScale, glm::vec3(255.0f)));
 }

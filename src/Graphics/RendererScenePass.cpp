@@ -2108,6 +2108,7 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		sd.landLightRule = graphics::object_land_light::Of(atMapPlace);
 		// The game gives the rooms the temple's light; the hand keeps its own
 		const bool templeLit = desc.frame->templeActive && meshId != ecs::components::Hand::k_MeshId;
+		const bool templeHand = desc.frame->templeActive && meshId == ecs::components::Hand::k_MeshId;
 		const auto light = templeLit ? desc.frame->temple.light : TempleLight {};
 		sd.tint = glm::vec4(light.multiply, 0.0f);
 		// The temple's walking worshippers are drawn in a grey of their own, darker in the reflection
@@ -2138,7 +2139,18 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 			    L3DMeshSubmitDesc::ObjectLook {.colour = glm::floor(glm::vec3(sd.tint) * 255.0f + 0.5f), .alpha = 1.0f};
 			sd.tint = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);
 		}
-		sd.landLightScale = meshId == ecs::components::Hand::k_MeshId ? 1.5f : 1.0f;
+		// The rooms draw the hand in a grey of its own
+		if (templeHand)
+		{
+			sd.objectLook = L3DMeshSubmitDesc::ObjectLook {.colour = glm::vec3(TempleLight::k_HandGrey), .alpha = 1.0f};
+		}
+		sd.landLightScale = meshId == ecs::components::Hand::k_MeshId ? model_light::k_HandLandLightScale : 1.0f;
+		// Outside the temple, the game finds the land's light of the hand once, at the place of the hand, not at each
+		// bone. The shade of each vertex stays its own.
+		if (meshId == ecs::components::Hand::k_MeshId && !templeHand && !instances.has_value() && count > 0)
+		{
+			sd.shadeAt = glm::vec4(glm::vec3(renderCtx.instanceUniforms.at(first).model[3]), model_light::k_LitAtPoint);
+		}
 		sd.snow = !inTemple && meshId != ecs::components::Hand::k_MeshId;
 		sd.snowByFace = placers.snowByFace;
 		// The villagers a script draws in high detail take no moving shadows, nor does the hand
@@ -2308,7 +2320,7 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		sd.landLightAndHaze = true;
 		sd.shadeAt = glm::vec4(0.0f);
 		sd.heldMirror.reset();
-		if (templeLit)
+		if (templeLit || templeHand)
 		{
 			sd.objectLook.reset();
 		}

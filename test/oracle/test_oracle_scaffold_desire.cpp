@@ -59,9 +59,10 @@ TEST(OracleScaffoldDesire, TheWantOfABuildingMatchesTheGameWithTheScaffoldValue)
 		{
 			town.built.at(number) = static_cast<uint8_t>(row.U("built" + std::to_string(number)));
 		}
-		// The cases give the town its crèche and its graveyard when one of each is built
+		// The cases give the town its crèche, its graveyard and its main storage pit when one of each is built
 		town.holdsCreche = town.built.at(static_cast<size_t>(AbodeNumber::Creche)) != 0;
 		town.holdsGraveyard = town.built.at(static_cast<size_t>(AbodeNumber::Graveyard)) != 0;
+		town.holdsStoragePit = town.built.at(static_cast<size_t>(AbodeNumber::StoragePit)) != 0;
 		const PlannedKind plan {
 		    .type = static_cast<AbodeType>(row.U("type")),
 		    .number = static_cast<AbodeNumber>(row.U("number")),

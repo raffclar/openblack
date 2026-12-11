@@ -1141,6 +1141,23 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                 {.kind = Kind::SetAlignment, .delaySeconds = 10.0f, .alignment = 1.0f}},
 	});
 
+	// The camera looks north over the hills of the first land, and the pointer puts the hand far away on a slope
+	all.push_back({
+	    .id = "hand.land_light_at_place",
+	    .name = "The hand far away in the light of the hills",
+	    .facet = Facet::Hand,
+	    .description = "The first land at noon with the clock stopped. The camera is 350 units above the middle of the land "
+	                   "and looks north over the hills. The pointer puts the hand far away on the hills, where the hand "
+	                   "is large.",
+	    .expected = "The whole hand has one colour of light: the land's light at the place of the hand, half as bright "
+	                "again. Only the shade of each face changes. No finger is darker or brighter because of the land "
+	                "below it.",
+	    .environment =
+	        {.land = Land::Story, .storyLand = "Land1.txt", .hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 350.0f, -440.0f}, .look = {0.0f, 0.0f, 760.0f}},
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 0.5f, .point = {0.75f, 0.55f}}},
+	});
+
 	// The camera looks along the land ahead and nothing moves the pointer, so the hand shows where it starts
 	all.push_back({
 	    .id = "hand.spawn_point",

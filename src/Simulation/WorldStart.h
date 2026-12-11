@@ -140,7 +140,7 @@ void PrepareLandMaps();
 void LoadEveryResource();
 /// Every computer of a network game, the game server too, calls this just before it loads the land, so that each starts
 /// the land from the same state: the next reset of the registry gives the ids of a new registry, the game's random state
-/// is as in a new program, and every stream starts from the seed
+/// is as in a new program, the land starts at noon, and every stream starts from the seed
 void PrepareNetworkLand(uint32_t seed);
 /// Tools only: the AI soak modes for the land that loads next. Every computer of a network game calls this with the
 /// same values just before it loads the land, the game server too. A build without the developer tools refuses the
