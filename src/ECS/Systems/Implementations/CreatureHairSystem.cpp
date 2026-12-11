@@ -166,7 +166,7 @@ void CreatureHairSystem::Update(std::chrono::duration<float, std::milli> gameTim
 	Workers().ForEach(bodies.size(), [&](size_t index, size_t /*lane*/) {
 		const auto& body = bodies[index];
 		// The hair takes its look from the evil to good target of the last paint of the skin
-		StepBodyHair(body.rig, body.morph->drawn, body.morph->paintedAlignment, *body.animation, *body.transform,
+		StepBodyHair(body.rig, body.morph->vertices, body.morph->paintedAlignment, *body.animation, *body.transform,
 		             ShownSize(*body.creature), *body.hair, seconds);
 	});
 }
@@ -204,6 +204,6 @@ void CreatureHairSystem::StepCopy(Registry& copies, entt::entity copy, std::chro
 	// A copy's hair moves by the time of the frame, as the game is paused while the copy is shown. A copy with looks of
 	// its own takes the look of its hair from the alignment that it was painted with last.
 	const auto seconds = creature_hair::StepSeconds(frameTime.count());
-	StepBodyHair(RigOf(Locator::resources::value().GetCreatureRigs(), creature->species), morph->drawn,
+	StepBodyHair(RigOf(Locator::resources::value().GetCreatureRigs(), creature->species), morph->vertices,
 	             HairAlignmentOfCopy(*body, *morph), *animation, *transform, body->size, *hair, seconds);
 }

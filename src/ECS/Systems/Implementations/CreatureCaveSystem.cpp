@@ -127,7 +127,7 @@ Registry* Copies()
 const creature_morph::Morph* ShapeOfDrawnCopy(const Registry& copies, entt::entity copy, const Registry& bodies)
 {
 	const auto* shape = ShapeOfCopy(copies, copy, bodies);
-	return shape != nullptr ? &shape->drawn : nullptr;
+	return shape != nullptr ? &shape->vertices : nullptr;
 }
 } // namespace
 
@@ -455,7 +455,7 @@ void CreatureCaveSystem::MakeCaveCreature(entt::entity creature)
 	registry.Assign<CreatureCopy>(
 	    copy, CreatureCopy {
 	              .creature = creature, .size = size, .targets = looks.targets, .paintedAlignment = looks.targets.evilGood});
-	registry.Assign<CreatureMorph>(copy, CreatureMorph {.drawn = looks.drawn});
+	registry.Assign<CreatureMorph>(copy, CreatureMorph {.drawn = looks.drawn, .vertices = looks.vertices});
 	const cave_creature::State state {.rest = rest, .heading = heading};
 	registry.Assign<CaveCreature>(copy, state, places->fire);
 	registry.Assign<CreatureAnimation>(copy);

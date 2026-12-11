@@ -42,6 +42,10 @@ struct CreatureMorph
 	float shownFatness {0.5f};
 	/// How far along each axis the body is drawn
 	creature_morph::Morph drawn {};
+	/// How far the vertices of the body are pulled towards the mesh of each axis. Each refresh of the vertices takes
+	/// all three targets, also the targets of the axes that do not move. Thus these values can differ from the drawn
+	/// axes by a small amount.
+	creature_morph::Morph vertices {};
 	/// The weak to strong look the body shows, -1 to 1. The body takes the look of the strength at the end of each game
 	/// turn that the hand does not hold the creature. A change of the strength by an amount (a spell, a script, carrying,
 	/// an action) also gives the look at once. A creature that a script makes from another takes the look of the other

@@ -140,5 +140,6 @@ creature_morph::CopyLooks creature_morph::FirstLooksOfCopy(const Morph& creature
 {
 	const auto targets = CopiedTargets(creatureTargets);
 	const auto refresh = RefreshDrawn({}, targets);
-	return {.targets = targets, .drawn = refresh.drawn, .painted = refresh.skin};
+	return {
+	    .targets = targets, .drawn = refresh.drawn, .vertices = refresh.vertices ? targets : Morph {}, .painted = refresh.skin};
 }

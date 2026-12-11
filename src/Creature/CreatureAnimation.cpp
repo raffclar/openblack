@@ -473,9 +473,10 @@ std::vector<glm::mat4> creature_animation::BlendRest(std::span<const glm::mat4> 
 		{
 			for (glm::length_t r = 0; r < 3; ++r)
 			{
+				// The two pulls add first, then the base
 				const auto value = base[i][c][r];
 				blended[i][c][r] =
-				    value + (evilGoodWeight * (towardsA[c][r] - value)) + (thinFatWeight * (towardsB[c][r] - value));
+				    ((evilGoodWeight * (towardsA[c][r] - value)) + (thinFatWeight * (towardsB[c][r] - value))) + value;
 			}
 		}
 	}

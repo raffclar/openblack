@@ -107,7 +107,7 @@ void FilmCreatureSystem::Start()
 	                        .size = size,
 	                        .targets = looks.targets,
 	                        .paintedAlignment = looks.painted ? std::optional(looks.targets.evilGood) : std::nullopt});
-	registry.Assign<CreatureMorph>(copy, CreatureMorph {.drawn = looks.drawn});
+	registry.Assign<CreatureMorph>(copy, CreatureMorph {.drawn = looks.drawn, .vertices = looks.vertices});
 	auto& animation = registry.Assign<CreatureAnimation>(copy);
 	registry.Assign<CreatureEyes>(copy);
 	// It has hair of its own

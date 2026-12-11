@@ -8,10 +8,12 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -215,6 +217,16 @@ TEST(CreatureAnimation, TheRestPoseBlendsAsTheBody)
 	const auto rest = creature_animation::BlendRest(base, evil, 0.25f, base, 1.0f);
 	EXPECT_NEAR(rest[0][3].x, 1.0f, k_Tolerance);
 	EXPECT_NEAR(rest[0][3].w, 1.0f, k_Tolerance);
+}
+
+TEST(CreatureAnimation, TheRestPosePullsAddBeforeTheBase)
+{
+	// The game adds the two pulls first and then the base. The other order gives a different last bit here.
+	const std::array<glm::mat4, 1> base {glm::mat4(0.1f)};
+	const std::array<glm::mat4, 1> evil {glm::mat4(0.3f)};
+	const std::array<glm::mat4, 1> fat {glm::mat4(0.7f)};
+	const auto rest = creature_animation::BlendRest(base, evil, 0.1f, fat, 0.33f);
+	EXPECT_EQ(std::bit_cast<uint32_t>(rest[0][0].x), 0x3EA2D0E5u);
 }
 
 TEST(CreatureAnimation, BreathingTakesFiveSecondsAtSizeOne)

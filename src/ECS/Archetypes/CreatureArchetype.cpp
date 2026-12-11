@@ -45,6 +45,7 @@
 #include "Enums.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Physics/LivingRules.h"
 #include "Resources/ResourcesInterface.h"
 #include "Utils.h"
 
@@ -214,6 +215,16 @@ creature_morph::Morph CreatureArchetype::Targets(const Creature& creature, const
 	return targets;
 }
 
+float CreatureArchetype::Mass(const Creature& creature, const CreatureMorph* morph)
+{
+	if (morph == nullptr)
+	{
+		return physics::living::CreatureMass(ShownSize(creature), 0.0f, 0.0f);
+	}
+	const auto targets = Targets(creature, *morph);
+	return physics::living::CreatureMass(ShownSize(creature), targets.thinFat, targets.weakStrong);
+}
+
 void CreatureArchetype::PaintWithTarget(Registry& registry, entt::entity creature)
 {
 	const auto* body = registry.TryGet<const Creature>(creature);
@@ -236,6 +247,10 @@ bool CreatureArchetype::MorphStep(Registry& registry, entt::entity creature)
 	const auto targets = Targets(*body, *morph);
 	const auto refresh = creature_morph::RefreshDrawn(morph->drawn, targets);
 	morph->drawn = refresh.drawn;
+	if (refresh.vertices)
+	{
+		morph->vertices = targets;
+	}
 	if (refresh.animations)
 	{
 		++morph->revision;
