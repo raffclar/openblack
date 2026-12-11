@@ -21,6 +21,7 @@
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/GameSpeed.h"
 #include "ECS/Map.h"
 #include "ECS/Reflection/BinaryArchive.h"
@@ -188,11 +189,7 @@ void RetargetClick(const hnd::HNDRecord& record)
 	// first land has no worship site.
 	if (found != entt::null)
 	{
-		const auto* action = registry.TryGet<const ecs::components::LivingAction>(found);
-		const bool dying =
-		    registry.AllOf<ecs::components::Villager>(found) && action != nullptr && Locator::livingActionSystem::has_value() &&
-		    Locator::livingActionSystem::value().VillagerGetState(*action, ecs::components::LivingAction::Index::Top) ==
-		        VillagerStates::Dying;
+		const bool dying = ecs::IsDyingVillager(registry, found);
 		const bool building = registry.AllOf<ecs::components::Abode>(found);
 		// A thing that the hand cannot click takes the click away from the thing under the hand, onto no thing
 		if (!hand_demo::FoundThingTakesClick(

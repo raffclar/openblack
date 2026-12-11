@@ -9,19 +9,15 @@
 
 #pragma once
 
-#include <cstddef>
-
 #include <optional>
 
 #include <glm/vec3.hpp>
 
 #include "ECS/Components/DrawnHeight.h"
 #include "ECS/Components/HandGrab.h"
-#include "ECS/Components/LivingAction.h"
 #include "ECS/Components/Transform.h"
-#include "ECS/Components/Villager.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/Registry.h"
-#include "Enums.h"
 
 namespace openblack::ecs
 {
@@ -33,15 +29,7 @@ namespace openblack::ecs
 	{
 		return false;
 	}
-	if (registry.AllOf<components::Villager>(thing))
-	{
-		if (const auto* action = registry.TryGet<const components::LivingAction>(thing); action != nullptr)
-		{
-			constexpr auto k_Final = static_cast<size_t>(components::LivingAction::Index::Final);
-			return action->states.at(k_Final) != static_cast<uint8_t>(VillagerStates::Dying);
-		}
-	}
-	return true;
+	return !IsDyingVillager(registry, thing);
 }
 
 /// The point that the sounds of a thing come from: its position, which is its base on the land. A thing in a hand

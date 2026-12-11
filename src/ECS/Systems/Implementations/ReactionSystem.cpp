@@ -88,6 +88,7 @@
 #include "ECS/Components/WallHug.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/CreatureSight.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/FightWatchRules.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/ListOrder.h"
@@ -348,9 +349,7 @@ bool ThingGone(const ecs::Registry& registry, entt::entity thing)
 	{
 		return true;
 	}
-	const auto* action = registry.TryGet<const LivingAction>(thing);
-	return registry.AllOf<Villager>(thing) && action != nullptr && Locator::livingActionSystem::has_value() &&
-	       Locator::livingActionSystem::value().VillagerGetState(*action, LivingAction::Index::Final) == VillagerStates::Dying;
+	return ecs::IsDyingVillager(registry, thing);
 }
 
 /// Whether the deletion of a thing stops the living things that react to the reactions that the thing made. These things
