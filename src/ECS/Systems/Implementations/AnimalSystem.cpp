@@ -1943,6 +1943,7 @@ entt::entity AnimalSystem::FindPrey(entt::entity wolf, const Animal& animal)
 	const bool hunterInFlock = hunterFlock != nullptr;
 	const bool hunterFlockCalm = hunterFlock != nullptr && animals::hunters::CalmStopsTheHunt(hunterFlock->calm);
 	const bool hunterYoung = AgeOf(animal) < InfoOf(animal.type).grownUpAge;
+	const bool hunterIsSpellWolf = registry.AllOf<SpellWolf>(wolf);
 	// A villager or an animal has food for the hunter when the food of its kind is of a type that the hunter eats and is
 	// worth something
 	const auto eats = static_cast<uint32_t>(InfoOf(animal.type).needsFoodTypes);
@@ -1968,7 +1969,10 @@ entt::entity AnimalSystem::FindPrey(entt::entity wolf, const Animal& animal)
 		}
 		// A walking skeleton has no meat for it, also an animal that a script made a skeleton
 		prey.skeleton = registry.AllOf<WalkingSkeleton>(entity);
+		// Only a spell wolf turns down a thing that is dying, dead, downed, eaten or brought down before. A wild hunter
+		// takes it: it eats a thing that a hunter brought down, and it chases and brings down a dead thing with no mark
 		prey.helpless = OutOfTheHunt(entity);
+		prey.hunterIsSpellWolf = hunterIsSpellWolf;
 		// Whether a script protects or controls it, whether the hunter can get to it, and whether a hunter brought it
 		// down before
 		prey.indestructible = registry.AllOf<Indestructible>(entity);

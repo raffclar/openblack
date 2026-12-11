@@ -233,7 +233,7 @@ entt::entity PlaceAnimal(AnimalInfo type, const ObjectSetup& object, glm::vec3 p
 	}
 	else if (object.living && animals::hunters::IsWildHunter(type))
 	{
-		animal = animalSystem.CreateHunter(type, point, 0, entt::null);
+		animal = animalSystem.CreateHunter(type, point, object.animalAge.value_or(0), entt::null);
 		// A hungry hunter starts with its need to eat full
 		auto& registry = Locator::entitiesRegistry::value();
 		if (auto* hunter = animal != entt::null ? registry.TryGet<ecs::components::Hunter>(animal) : nullptr;
