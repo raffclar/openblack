@@ -216,7 +216,7 @@ public:
 
 	void UpdateHand(const HandFrame& frame, const input_steps::Steps& steps) override;
 	bool TapFireBall(entt::entity ball) override;
-	bool TapGlobe(entt::entity orb, PlayerNames player) override;
+	bool TapGlobe(entt::entity orb, PlayerNames player, glm::vec3 handPoint) override;
 	bool PressFireBall(uint32_t nowMs, uint32_t turn) override;
 	void HoldFireBall(uint32_t nowMs, uint32_t turn) override;
 	void ReleaseFireBall(uint32_t nowMs, uint32_t turn) override;

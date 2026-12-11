@@ -2174,7 +2174,10 @@ add_test(NAME test_cross_check_commands
 )
 openblack_setup_and_add_test(test_reported_view test_reported_view.cpp)
 openblack_setup_and_add_test(test_hand_held_seeds test_hand_held_seeds.cpp)
-target_link_libraries(test_hand_held_seeds PRIVATE edt psys)
+target_link_libraries(test_hand_held_seeds PRIVATE edt psys pack)
+if(MSVC)
+  target_compile_options(test_hand_held_seeds PRIVATE /bigobj)
+endif()
 openblack_setup_and_add_test(test_frame_write_guard test_frame_write_guard.cpp)
 add_test(NAME test_frame_time_check
          COMMAND ${Python3_EXECUTABLE}
