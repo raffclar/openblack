@@ -123,6 +123,7 @@ planned_building::TownForPlans TownForPlans(entt::entity town)
 	    .homeless = static_cast<uint32_t>(data.homelessVillagers.size()),
 	    .holdsCreche = (data.creche != entt::null && registry.Valid(data.creche)) || data.crecheGone,
 	    .holdsGraveyard = (data.graveyard != entt::null && registry.Valid(data.graveyard)) || data.graveyardGone,
+	    .holdsStoragePit = data.storagePit != entt::null && registry.Valid(data.storagePit),
 	};
 	if (registry.AllOf<TownStats>(town))
 	{
