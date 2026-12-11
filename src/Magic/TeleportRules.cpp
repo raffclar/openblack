@@ -14,7 +14,6 @@
 
 #include <algorithm>
 
-#include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
 #include "Common/GUtilsDistance.h"
@@ -27,12 +26,6 @@ namespace
 int32_t Fixed(float metres)
 {
 	return static_cast<int32_t>(metres * teleport::k_FixedUnitsPerMetre);
-}
-
-/// The distance across the land in metres
-float Across(glm::vec3 a, glm::vec3 b)
-{
-	return glm::distance(glm::vec2(a.x, a.z), glm::vec2(b.x, b.z));
 }
 
 /// The distance across the land in metres as the game measures a jump: through its table of reciprocal roots, in whole
@@ -150,20 +143,24 @@ bool teleport::CanPlaceStoneAt(const map_coords::MapCoords& place, std::span<con
 	});
 }
 
-std::optional<size_t> teleport::FindRouteStone(glm::vec3 worshipper, glm::vec3 site, std::span<const glm::vec3> stones,
-                                               float maxDistance)
+std::optional<size_t> teleport::FindRouteStone(const map_coords::MapCoords& worshipper, const map_coords::MapCoords& site,
+                                               std::span<const map_coords::MapCoords> stones, float maxDistance)
 {
+	// The game measures each distance between the map positions, as it measures the distance to the site
 	std::optional<size_t> nearest;
 	float toWorshipper = maxDistance;
 	float toSite = maxDistance;
 	for (size_t i = 0; i < stones.size(); ++i)
 	{
-		if (const float d = Across(stones[i], worshipper); d < toWorshipper)
+		if (const float d = openblack::gutils::GetDistanceInMetres(stones[i], worshipper); d < toWorshipper)
 		{
 			nearest = i;
 			toWorshipper = d;
 		}
-		toSite = std::min(toSite, Across(stones[i], site));
+		if (const float d = openblack::gutils::GetDistanceInMetres(stones[i], site); d < toSite)
+		{
+			toSite = d;
+		}
 	}
 	if (toSite + toWorshipper < maxDistance)
 	{

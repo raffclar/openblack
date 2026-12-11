@@ -22,6 +22,7 @@
 #include <spdlog/spdlog.h>
 
 #include "3D/LandIslandInterface.h"
+#include "Common/GUtilsDistance.h"
 #include "Creature/CreatureTeleportAgendas.h"
 #include "Creature/LeashRules.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
@@ -105,11 +106,6 @@ float LandHeight(glm::vec2 xz)
 glm::vec3 OnLand(glm::vec2 xz)
 {
 	return {xz.x, LandHeight(xz), xz.y};
-}
-
-float Across(glm::vec3 a, glm::vec3 b)
-{
-	return glm::distance(glm::vec2(a.x, a.z), glm::vec2(b.x, b.z));
 }
 
 /// The player a villager or creature belongs to
@@ -690,12 +686,13 @@ bool TeleportSystem::RouteWorshipper(entt::entity villager, glm::vec3 site)
 	// A site within the distance villagers go to worship is walked to; a further one through the stones, if that is
 	// shorter than the distance
 	const float maxDistance = Locator::infoConstants::value().town.maxDistanceThatVillagersWillGoToWorship;
-	const auto position = registry.Get<const Transform>(villager).position;
-	if (Across(position, site) <= maxDistance)
+	const auto position = ecs::thing_map_place::Of(registry, villager);
+	const auto sitePosition = map_coords::FromMetres({site.x, site.z});
+	if (gutils::GetDistanceInMetres(position, sitePosition) <= maxDistance)
 	{
 		return false;
 	}
-	const auto stone = RouteStoneFor(*player, position, site, maxDistance);
+	const auto stone = RouteStoneFor(*player, position, sitePosition, maxDistance);
 	if (!stone.has_value())
 	{
 		return false;
@@ -710,16 +707,15 @@ bool TeleportSystem::RouteWorshipper(entt::entity villager, glm::vec3 site)
 	return true;
 }
 
-std::optional<entt::entity> TeleportSystem::RouteStoneFor(PlayerNames player, glm::vec3 worshipper, glm::vec3 site,
-                                                          float maxDistance) const
+std::optional<entt::entity> TeleportSystem::RouteStoneFor(PlayerNames player, const map_coords::MapCoords& worshipper,
+                                                          const map_coords::MapCoords& site, float maxDistance) const
 {
+	const auto& registry = EntityRegistry();
 	const auto stones = GetStones(player);
-	std::vector<glm::vec3> positions;
+	std::vector<map_coords::MapCoords> positions;
 	positions.reserve(stones.size());
-	for (const auto entity : stones)
-	{
-		positions.push_back(EntityRegistry().Get<const Transform>(entity).position);
-	}
+	std::ranges::transform(stones, std::back_inserter(positions),
+	                       [&registry](entt::entity stone) { return ecs::thing_map_place::Of(registry, stone); });
 	if (const auto found = teleport::FindRouteStone(worshipper, site, positions, maxDistance))
 	{
 		return stones.at(*found);
