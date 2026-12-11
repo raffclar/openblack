@@ -72,6 +72,10 @@ public:
 	virtual void Update(float /*deltaSeconds*/) {}
 	/// The mouse button was let go, wherever the pointer is, after going down on the control
 	virtual void Release(glm::ivec2 /*point*/) {}
+	/// The pointer left the control while the mouse button stays down on it
+	virtual void PointerLeft() {}
+	/// The pointer came back over the control while the mouse button stays down on it
+	virtual void PointerBack() {}
 	/// The mouse button was let go over the control it went down on
 	virtual void Activate(glm::ivec2 /*point*/)
 	{
@@ -272,9 +276,13 @@ public:
 	/// the pointer, and a press under the last item removes the selection.
 	void MouseDown(glm::ivec2 point) override;
 	/// While the button stays down after a press in the box, the item under the pointer is picked, and none under the last
-	/// item
+	/// item. After a press on the thumb the thumb follows the pointer; after a press above or below it the list moves by
+	/// one page from where it was at the press.
 	void Drag(glm::ivec2 point) override;
 	void Release(glm::ivec2 point) override;
+	/// The selection of the press comes back. After a press on the scroll bar, the bar lets go and the list keeps no
+	/// selection, as in the game.
+	void PointerLeft() override;
 	void Wheel(int steps) override;
 	/// In a list that shows its selection, Home, End and the up and down arrows pick another item and scroll to it. The
 	/// item picked so does not act as a click on it does.
@@ -345,11 +353,12 @@ private:
 	std::vector<int> _heights;
 	std::optional<size_t> _selection;
 	float _scroll {0.0f};
-	bool _draggingThumb {false};
 	/// The press went down on the scroll bar: the selection before it comes back when the button comes up
-	std::optional<std::optional<size_t>> _selectionBeforeBar;
-	int _grabY {0};
-	float _grabScroll {0.0f};
+	bool _pressOnBar {false};
+	/// The selection, the scroll and the height of the pointer when the button went down
+	std::optional<size_t> _selectionAtPress;
+	int _scrollAtPress {0};
+	int _pressY {0};
 	glm::ivec2 _pointer {-1, -1};
 };
 

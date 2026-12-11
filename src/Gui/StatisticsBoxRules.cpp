@@ -502,6 +502,29 @@ float GuideStep(float range, int length)
 	return step;
 }
 
+float LineStep(int width, size_t points)
+{
+	if (points < 2)
+	{
+		return 0.0f;
+	}
+	return static_cast<float>(static_cast<double>(width - 4) / static_cast<double>(points - 1));
+}
+
+std::vector<float> LinePlaces(int left, int width, size_t points)
+{
+	std::vector<float> places;
+	places.reserve(points);
+	const auto step = LineStep(width, points);
+	auto place = static_cast<float>(left + 2);
+	for (size_t i = 0; i < points; ++i)
+	{
+		places.push_back(place);
+		place += step;
+	}
+	return places;
+}
+
 glm::vec4 GuideColour(int64_t index, bool zeroWhite)
 {
 	if (zeroWhite && index == 0)
