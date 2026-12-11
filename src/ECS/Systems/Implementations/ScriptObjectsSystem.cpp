@@ -86,11 +86,11 @@ public:
 		{
 			return false;
 		}
-		// A villager on its way to dying is no longer to be dealt with
+		// A villager on its way to dying is no longer to be dealt with. Its final state is its top state when the top state
+		// is a final state, as the state of a death is. Else it is the state in the final slot.
 		const auto* action = registry.AllOf<Villager>(object) ? registry.TryGet<const LivingAction>(object) : nullptr;
 		return action == nullptr || !Locator::livingActionSystem::has_value() ||
-		       Locator::livingActionSystem::value().VillagerGetState(*action, LivingAction::Index::Final) !=
-		           VillagerStates::Dying;
+		       Locator::livingActionSystem::value().VillagerGetFinalState(*action) != VillagerStates::Dying;
 	}
 
 	[[nodiscard]] Kind KindOf(entt::entity object) const override
