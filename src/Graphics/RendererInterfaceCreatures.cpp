@@ -136,7 +136,7 @@ void Renderer::CollectInterfaceCreatures(DrawnCreatures& creatures, const DrawSc
 		};
 		if (const auto* morph = desc.entities.TryGet<const ecs::components::CreatureMorph>(wanted.creature); morph != nullptr)
 		{
-			drawn.shape = ShapeOf(creature->species, morph->drawn);
+			drawn.shape = ShapeOf(creature->species, morph->vertices);
 			if (const auto skins = _creatureSkins.find(wanted.creature); skins != _creatureSkins.end())
 			{
 				drawn.shape->skins = skins->second.drawn;
@@ -288,7 +288,7 @@ void Renderer::CollectMenuCreature(DrawnCreatures& creatures) const
 	};
 	if (morph != nullptr)
 	{
-		kept.shape = ShapeOf(creature->species, morph->drawn);
+		kept.shape = ShapeOf(creature->species, morph->vertices);
 		if (const auto skins = _drawnCreatureSkins.find(copy->creature); skins != _drawnCreatureSkins.end())
 		{
 			kept.shape->skins = skins->second.drawn;
@@ -421,7 +421,7 @@ void Renderer::FillFilmCreature(DrawnFrame& frame, const interface_creatures::Fi
 	    .model = creature::PlacementMatrix(transform->position, transform->rotation, transform->scale),
 	    .mesh = mesh->id,
 	    .bones = std::vector<glm::mat4>(bones.begin(), bones.end()),
-	    .shape = ShapeOf(creature->species, morph->drawn),
+	    .shape = ShapeOf(creature->species, morph->vertices),
 	    .eyes = std::nullopt,
 	    .hair = std::nullopt,
 	    .position = transform->position,

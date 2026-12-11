@@ -36,6 +36,7 @@
 #include "Creature/CreatureDeeds.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureMindTables.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/AtHome.h"
@@ -185,8 +186,7 @@ void HurtCreature(World& world, DynamicsSystemInterface& dynamics, const Physics
 		return;
 	}
 	const auto* morph = registry.TryGet<const CreatureMorph>(creature);
-	const float mass = living::CreatureMass(ShownSize(body), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-	                                        morph != nullptr ? morph->drawn.weakStrong : 0.0f);
+	const float mass = archetypes::CreatureArchetype::Mass(body, morph);
 	const auto crush = living::CreatureCrush(impact.impact, mass);
 	if (!crush.has_value())
 	{
@@ -555,8 +555,7 @@ void PhysicsGameHooks::OfferToCatchingCreatures(entt::entity object, PhysicsEntr
 		const auto& body = registry.Get<const Creature>(creature);
 		const auto& transform = registry.Get<const Transform>(creature);
 		const auto* morph = registry.TryGet<const CreatureMorph>(creature);
-		const float weight = living::CreatureMass(ShownSize(body), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-		                                          morph != nullptr ? morph->drawn.weakStrong : 0.0f);
+		const float weight = archetypes::CreatureArchetype::Mass(body, morph);
 		// The thing's own weight, not kept from nothing as its body's mass is; only the thing's own state may keep it from
 		// being caught, not the rules for picking things up from the land
 		if (!(objectWeight < creature_catch::k_MostWeightShare * weight) || !world.CanBeCaught(object))

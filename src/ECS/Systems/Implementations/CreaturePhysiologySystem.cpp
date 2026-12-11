@@ -468,9 +468,11 @@ void CreaturePhysiologySystem::LetOutWind(entt::entity creature)
 	{
 		squat->smokePlan = mind->planSerial;
 	}
-	// If the body of the creature looks evil, the villagers near it faint
+	// If the evil to good target of the body is evil, the villagers near it faint. The drawn axis can differ from the
+	// target by a small amount, and the game does not use it here.
 	const auto* morph = registry.TryGet<const CreatureMorph>(creature);
-	if (morph != nullptr && creature_fart::Stinks(morph->drawn.evilGood) && Locator::reactionSystem::has_value())
+	if (morph != nullptr && creature_fart::Stinks(ecs::archetypes::CreatureArchetype::Targets(*self, *morph).evilGood) &&
+	    Locator::reactionSystem::has_value())
 	{
 		// The reaction has no value of its own. The creature is the thing of the reaction, so it impresses a villager
 		// by its size and its last action, as in all reactions that a creature makes

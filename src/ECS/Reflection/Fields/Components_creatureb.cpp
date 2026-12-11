@@ -26,6 +26,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creatureb(entt::meta_
 	Reflect<components::CreatureMorph>(context)
 	    .Field<&components::CreatureMorph::shownFatness>("shownFatness")
 	    .Field<&components::CreatureMorph::drawn>("drawn")
+	    .Field<&components::CreatureMorph::vertices>("vertices")
 	    .Field<&components::CreatureMorph::strengthLook>("strengthLook")
 	    .Field<&components::CreatureMorph::alignmentLook>("alignmentLook")
 	    .Field<&components::CreatureMorph::paintedAlignment>("paintedAlignment")

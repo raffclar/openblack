@@ -74,6 +74,9 @@ public:
 	/// last, or its alignment and strength as they are now before it takes looks
 	[[nodiscard]] static creature_morph::Morph Targets(const components::Creature& creature,
 	                                                   const components::CreatureMorph& morph);
+	/// How heavy the creature is, by its size and by the thin to fat and weak to strong targets of its body. The weight
+	/// does not use the drawn axes, which can differ from the targets by a small amount.
+	[[nodiscard]] static float Mass(const components::Creature& creature, const components::CreatureMorph* morph);
 	/// The skin and the hair of the creature get the evil to good target that the creature has now, as each paint of
 	/// the skin does (see components::CreatureMorph::paintedAlignment)
 	static void PaintWithTarget(Registry& registry, entt::entity creature);
