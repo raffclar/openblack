@@ -49,6 +49,9 @@ struct TownForPlans
 	/// as one. The want of a crèche, a graveyard and a miracle dispenser reads these, not the built buildings.
 	bool holdsCreche {false};
 	bool holdsGraveyard {false};
+	/// It has a main storage pit. The want of a storage pit and a miracle dispenser reads this, not the built pits. When
+	/// the main pit goes and the newest other working building of the town is not a pit, the town has no main pit.
+	bool holdsStoragePit {false};
 	/// How much it wants to build a wonder, and the want at which its villagers set about it
 	float wonderDesire {0.0f};
 	float wonderTrigger {0.0f};
