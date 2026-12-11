@@ -281,7 +281,8 @@ private:
 	[[nodiscard]] bool ScriptAllowsHunt(entt::entity hunter, entt::entity prey) const;
 	/// The first prey it meets searching the map cells about it, none for nothing
 	[[nodiscard]] entt::entity FindPrey(entt::entity wolf, const components::Animal& animal);
-	/// Whether hunters leave the thing alone: it dies, is dead or is down, or a hunter brought it down before
+	/// Whether a spell wolf leaves the thing alone: it dies, is dead or is down, or a hunter brought it down before. A wild
+	/// hunter takes it
 	[[nodiscard]] bool OutOfTheHunt(entt::entity prey) const;
 	[[nodiscard]] bool IsHuntingTargetValid(entt::entity wolf, const components::Animal& animal, entt::entity prey) const;
 	void SetupMoveToTarget(entt::entity wolf, components::Animal& animal, entt::entity prey);

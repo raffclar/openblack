@@ -272,8 +272,24 @@ TEST(FlockMiracleRules, HuntersLeaveAloneWhatIsDownOrWasBroughtDown)
 	EXPECT_TRUE(flock::OutOfTheHunt(LivingStates::LivingDead, false));
 	EXPECT_TRUE(flock::OutOfTheHunt(LivingStates::LivingDowned, false));
 	EXPECT_TRUE(flock::OutOfTheHunt(LivingStates::LivingBeingEaten, false));
-	// A villager that the hand took from a wolf crawls away, but no hunter hunts it again
+	// A villager that the hand took from a wolf crawls away. It stays helpless because of its mark
 	EXPECT_TRUE(flock::OutOfTheHunt(LivingStates::LivingMoveToPos, true));
+}
+
+TEST(FlockMiracleRules, AWildHunterAlsoTakesWhatIsHelpless)
+{
+	// A spell wolf turns down a helpless thing, but a wild hunter takes it
+	EXPECT_FALSE(flock::IsPrey({.isOtherAnimal = true, .helpless = true, .hunterIsSpellWolf = true}));
+	EXPECT_TRUE(flock::IsPrey({.isOtherAnimal = true, .helpless = true, .hunterIsSpellWolf = false}));
+	EXPECT_TRUE(flock::IsPrey({.isVillager = true, .helpless = true, .hunterIsSpellWolf = false}));
+	// A young wild hunter takes a thing that a hunter brought down, which is helpless because of its mark
+	EXPECT_TRUE(flock::IsPrey(
+	    {.isOtherAnimal = true, .helpless = true, .hunterIsSpellWolf = false, .hunterYoung = true, .broughtDown = true}));
+	// A young wild hunter does not take a dead thing with no mark
+	EXPECT_FALSE(flock::IsPrey({.isOtherAnimal = true, .helpless = true, .hunterIsSpellWolf = false, .hunterYoung = true}));
+	// The other tests stay for a wild hunter
+	EXPECT_FALSE(flock::IsPrey({.isOtherAnimal = true, .skeleton = true, .helpless = true, .hunterIsSpellWolf = false}));
+	EXPECT_FALSE(flock::IsPrey({.isOtherAnimal = true, .helpless = true, .hunterIsSpellWolf = false, .reachable = false}));
 }
 
 TEST(AnimalRules, TurnAngles)
