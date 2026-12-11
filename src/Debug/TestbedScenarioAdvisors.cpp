@@ -143,6 +143,30 @@ void testbed_scenarios::AddAdvisorScenarios(std::vector<Scenario>& all)
 	                 Tell(k_Good, Action::PlayAnim, 4.0f, {0.3f, 0.5f}, 20),
 	                 Tell(k_Evil, Action::PlayAnim, 0.0f, {0.7f, 0.5f}, 24), Tell(k_Evil, Action::Feel, 3.0f, {}, 7)},
 	});
+	// A villager of the player's town in front of the camera, which the good advisor points at until it starts to die
+	constexpr glm::vec2 k_PointedHut {0.0f, 20.0f};
+	all.push_back({
+	    .id = "advisors.point_at_dying_villager",
+	    .name = "The advisor stops when the villager that it points at starts to die",
+	    .facet = Facet::Advisors,
+	    .description = "The good advisor comes out and points at a villager of the player's town. After four seconds the "
+	                   "villager dies.",
+	    .expected = "The good advisor raises its arm and turns its head to the villager, and follows the villager. When "
+	                "the villager starts to die, the advisor lowers its arm at once and hovers again. It does not point at "
+	                "the villager while the villager falls.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview,
+	                .include = {k_PointedHut - glm::vec2 {20.0f}, k_PointedHut + glm::vec2 {20.0f}},
+	                .distance = 0.75f},
+	    .objects = {{.type = AbodeInfo::CelticHut, .offset = k_PointedHut},
+	                {.type = VillagerInfo::CelticFarmerMale,
+	                 .offset = k_PointedHut + glm::vec2(-8.0f, -6.0f),
+	                 .joinTown = true}},
+	    .commands =
+	        {Tell(k_Good, Action::Out, 0.2f),
+	         {.kind = Kind::Advisor, .delaySeconds = 2.0f, .value = k_Good, .object = 1, .advisor = Action::PointAtObject},
+	         {.kind = Kind::KillVillagers, .delaySeconds = 4.0f, .value = 1}},
+	});
 	all.push_back({
 	    .id = "advisors.anim_sounds",
 	    .name = "The advisors' anims make their sounds",

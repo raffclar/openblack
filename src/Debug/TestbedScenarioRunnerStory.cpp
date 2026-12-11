@@ -859,6 +859,16 @@ std::string Runner::GiveAdvisorCommand(const Command& command) const
 		control.SpiritPointPosition(type, position, command.gentle);
 		return fmt::format("{} points at ({:.0f}, {:.0f}){}", who, at.x, at.y, command.gentle ? " out in the world" : "");
 	}
+	case Action::PointAtObject:
+	{
+		const auto object = ObjectAt(command.object);
+		if (!object.has_value())
+		{
+			return fmt::format("{} has no object to point at", who);
+		}
+		control.SpiritPointObject(type, entt::to_integral(*object), command.gentle);
+		return fmt::format("{} points at object {}", who, command.object);
+	}
 	case Action::PlayAnim:
 		control.SpiritPlayAnim(type, command.point.x, command.point.y, command.anim, command.amount);
 		return fmt::format("{} plays {}", who, help::spirits::AnimName(command.anim));

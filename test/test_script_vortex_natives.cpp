@@ -29,10 +29,12 @@
 #include "Common/GameRandom.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/Flock.h"
+#include "ECS/Components/LivingAction.h"
 #include "ECS/Components/MapPlace.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/Registry.h"
@@ -41,6 +43,7 @@
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
+#include "InfoConstants.h"
 #include "Locator.h"
 #include "Particles/ParticleDrawFrame.h"
 #include "ScriptHeaders/ScriptEnums.h"
@@ -50,6 +53,7 @@
 #define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/AdvisorSystem.h"
 #include "ECS/Systems/Implementations/EffectRequestSystem.h"
+#include "ECS/Systems/Implementations/LivingActionSystem.h"
 #include "ECS/Systems/Implementations/ObjectMeasures.h"
 #include "ECS/Systems/Implementations/VortexSystem.h"
 
@@ -554,6 +558,29 @@ TEST_F(ScriptVortexNatives, AnAdvisorSeesAThingAtItsMapPositionWithTheHeightOfTh
 	EXPECT_GT(seen->height, 0.0f);
 	// A thing with no place in the world is not seen
 	EXPECT_FALSE(ecs::systems::AdvisorSeenThing(registry, registry.Create()).has_value());
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, AnAdvisorDoesNotSeeAVillagerOnItsWayToDie)
+{
+	Locator::livingActionSystem::emplace<ecs::systems::LivingActionSystem>();
+	// The state of a death is a final state, as the game's table of villager states gives it
+	auto info = std::make_unique<InfoConstants>();
+	info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Dying)).isFinalState = 1;
+	Locator::infoConstants::emplace(*info);
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto villager = registry.Create();
+	registry.Assign<ecs::components::Transform>(villager, glm::vec3(10.0f, 0.0f, 20.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::Villager>(villager);
+	auto& action =
+	    registry.Assign<ecs::components::LivingAction>(villager, VillagerStates::DecideWhatToDo, static_cast<uint16_t>(0));
+	EXPECT_TRUE(ecs::systems::AdvisorSeenThing(registry, villager).has_value());
+	// The villager starts to die: its top state is the state of its death, a final state
+	action.states.at(static_cast<size_t>(ecs::components::LivingAction::Index::Top)) =
+	    static_cast<uint8_t>(VillagerStates::Dying);
+	EXPECT_FALSE(ecs::systems::AdvisorSeenThing(registry, villager).has_value());
+	Locator::infoConstants::reset();
+	Locator::livingActionSystem::reset();
 }
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
