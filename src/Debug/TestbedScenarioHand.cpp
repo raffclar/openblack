@@ -1584,4 +1584,24 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.1f, .point = {0.0f, -0.25f}, .amount = 0.6f},
 	                 {.kind = Kind::PointerRelease, .delaySeconds = 2.0f, .value = 3}},
 	});
+
+	// The camera is below the point that it looks at. The middle button turns the camera round the land under the
+	// pointer.
+	all.push_back({
+	    .id = "interface.camera_turn_from_below",
+	    .name = "The middle button turns the camera from below its focus",
+	    .facet = Facet::Interface,
+	    .description = "The camera is 4 m above the land and looks up at a point 8 m above the land, 50 m ahead. The "
+	                   "pointer goes near the bottom of the screen. The middle button goes down, the mouse moves to the "
+	                   "right for three seconds, and the button comes up. This occurs again.",
+	    .expected = "The camera is below the point that it looks at, so the eye stays where it is and only the view turns. "
+	                "The eye does not go round the land under the pointer.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 4.0f, -20.0f}, .look = {0.0f, 8.0f, 30.0f}},
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.9f}},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 0.5f, .value = 2},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.2f, .point = {0.3f, 0.0f}, .amount = 3.0f},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 3.5f, .value = 2}},
+	    .repeatFrom = 0,
+	});
 }
