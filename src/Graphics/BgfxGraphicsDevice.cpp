@@ -14,6 +14,8 @@
 #include <bgfx/bgfx.h>
 
 #include "GraphicsHandleBgfx.h"
+#include "Locator.h"
+#include "RendererInterface.h"
 
 namespace openblack::graphics
 {
@@ -109,7 +111,17 @@ uint32_t BgfxGraphicsDevice::MaxTextureSize() const
 
 void BgfxGraphicsDevice::Frame() const
 {
+	// An encode on the encode thread ends before its frame goes to the graphics
+	FinishWorkBeside();
 	bgfx::frame();
+}
+
+void BgfxGraphicsDevice::FinishWorkBeside() const
+{
+	if (Locator::rendererInterface::has_value())
+	{
+		Locator::rendererInterface::value().FinishDrawBeside();
+	}
 }
 
 TextureHandle BgfxGraphicsDevice::CreateTexture2D(uint16_t width, uint16_t height, uint16_t layers, TextureFormat format,

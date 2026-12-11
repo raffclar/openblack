@@ -26,6 +26,7 @@ public:
 	[[nodiscard]] bool HasTextureFormat(TextureFormat format, TextureUse use) const override;
 	[[nodiscard]] uint32_t MaxTextureSize() const override;
 	void Frame() const override;
+	void FinishWorkBeside() const override;
 
 	[[nodiscard]] TextureHandle CreateTexture2D(uint16_t width, uint16_t height, uint16_t layers, TextureFormat format,
 	                                            uint64_t flags, const DeviceMemory* texels) const override;

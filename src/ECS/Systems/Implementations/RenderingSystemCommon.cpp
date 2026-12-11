@@ -108,8 +108,14 @@ RenderContext::RenderContext()
     , rootsPileInstanceBuffer(BGFX_INVALID_HANDLE)
 {
 }
+RenderContext::RenderContext(const RenderContext& other) = default;
+RenderContext& RenderContext::operator=(const RenderContext& other) = default;
 RenderContext::~RenderContext()
 {
+	if (!ownsBuffers.owns)
+	{
+		return;
+	}
 	for (const auto& handle : {instanceUniformBuffer, treeInstanceUniformBuffer, partialBuildInstanceBuffer, heldInstanceBuffer,
 	                           soulInstanceBuffer, rootsPileInstanceBuffer})
 	{
@@ -128,6 +134,20 @@ RenderingSystemCommon::~RenderingSystemCommon()
 	{
 		Locator::graphicsDevice::value().GetDataGivers().Remove(this);
 	}
+}
+
+const RenderContext& RenderingSystemCommon::KeepContextForDraw()
+{
+	// The copy assignment keeps the memory of the vectors of the last copy
+	if (!_keptContext)
+	{
+		_keptContext = std::make_unique<RenderContext>(_renderContext);
+	}
+	else
+	{
+		*_keptContext = _renderContext;
+	}
+	return *_keptContext;
 }
 
 void RenderingSystemCommon::SetDirty()

@@ -45,11 +45,33 @@ namespace openblack::ecs::systems
 struct RenderContext
 {
 	RenderContext();
+	/// A copy shares the meshes and the textures, and does not destroy the instance buffers when it goes (see ownsBuffers)
+	RenderContext(const RenderContext& other);
+	RenderContext& operator=(const RenderContext& other);
 	~RenderContext();
-	std::unique_ptr<graphics::Mesh> boundingBox;
-	std::unique_ptr<graphics::Mesh> streams;
-	std::unique_ptr<graphics::Mesh> footpaths;
-	std::unique_ptr<graphics::Mesh> footprints;
+	/// Whether the context destroys its instance buffers when it goes. A copy, such as the copy that a draw on another
+	/// thread reads, does not destroy them.
+	struct BufferOwner
+	{
+		bool owns {true};
+		BufferOwner() = default;
+		BufferOwner(const BufferOwner& /*other*/) noexcept
+		    : owns(false)
+		{
+		}
+		BufferOwner& operator=(const BufferOwner& /*other*/) noexcept
+		{
+			owns = false;
+			return *this;
+		}
+		~BufferOwner() = default;
+	};
+	BufferOwner ownsBuffers;
+	/// The meshes are shared, so that the copy of a draw on another thread keeps the meshes that it draws
+	std::shared_ptr<graphics::Mesh> boundingBox;
+	std::shared_ptr<graphics::Mesh> streams;
+	std::shared_ptr<graphics::Mesh> footpaths;
+	std::shared_ptr<graphics::Mesh> footprints;
 
 	struct InstancedDrawDesc
 	{
@@ -183,7 +205,7 @@ struct RenderContext
 	/// The bones of the villagers drawn this frame, refilled with the instances, and the texture the vertex shader reads
 	/// them from (see graphics::bone_palette)
 	std::vector<glm::vec4> bonePalette;
-	std::unique_ptr<graphics::Texture2D> bonePaletteTexture;
+	std::shared_ptr<graphics::Texture2D> bonePaletteTexture;
 
 	/// Tree instance data: the tree's matrix, swaying or bent
 	struct TreeInstanceData
@@ -423,10 +445,26 @@ struct RenderContext
 	std::vector<glm::mat4> treeInstanceUniforms;
 	std::vector<glm::vec4> treeSwayParams;
 
+	/// A mark that another thread can set. A copy of the context takes the value of the mark.
+	struct Mark: std::atomic<bool>
+	{
+		using std::atomic<bool>::atomic;
+		using std::atomic<bool>::operator=;
+		Mark(const Mark& other) noexcept
+		    : std::atomic<bool>(other.load(std::memory_order_relaxed))
+		{
+		}
+		Mark& operator=(const Mark& other) noexcept
+		{
+			store(other.load(std::memory_order_relaxed), std::memory_order_relaxed);
+			return *this;
+		}
+		~Mark() = default;
+	};
 	/// The instances are to be uploaded again. A turn on another thread can set it, while the draw does not read it.
-	std::atomic<bool> dirty {true};
+	Mark dirty {true};
 	/// The draw lists are to be made again, then the instances uploaded. A turn on another thread can set it too.
-	std::atomic<bool> layoutDirty {true};
+	Mark layoutDirty {true};
 	bool hasBoundingBoxes {false};
 	uint32_t treeInstanceCount {0};
 };
@@ -452,6 +490,10 @@ public:
 	/// How many times the steps of the frame changed the context. Only PrepareDraw changes it. A drawn frame keeps the
 	/// count, so a check can find a change while the frame encodes.
 	[[nodiscard]] virtual uint64_t GetContextWrites() const { return 0; }
+	/// A copy of the context for a draw on another thread. The steps of the next frame change the context while that
+	/// draw reads the copy. The copy keeps its memory from frame to frame. Only the main thread calls it, between two
+	/// frames.
+	[[nodiscard]] virtual const RenderContext& KeepContextForDraw() { return GetContext(); }
 	/// The detail that a thing of the land is drawn in this frame, as the bit that its mesh's parts name it by (see
 	/// graphics::mesh_detail::LevelBit). None when the frame does not draw the thing whole as a mesh by itself. Ask it
 	/// before the frame is drawn, after the camera moved.

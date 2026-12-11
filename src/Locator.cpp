@@ -199,6 +199,7 @@
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ProfileFolderSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "Graphics/GraphicsDeviceInterface.h"
 #include "Gui/TextDatabase.h"
 #include "Help/GuidanceRules.h"
 #include "Input/GameActionMap.h"
@@ -987,6 +988,11 @@ namespace
 template <typename MakeLand>
 void InitializeLevelWith(MakeLand&& makeLand)
 {
+	// An encode on the encode thread reads the level that goes, thus it ends first
+	if (Locator::graphicsDevice::has_value())
+	{
+		Locator::graphicsDevice::value().FinishWorkBeside();
+	}
 	// Both seeds go to 0 with every map, as the game clears them. Only a tool run can start the synced seed at another
 	// value.
 	Locator::gameRandom::value().SetSeeds({.synced = Locator::gameRandom::value().GetMapStartSeed(), .local = 0});
@@ -1134,6 +1140,11 @@ void openblack::SendDesyncReport(const error_reports::DesyncReport& report)
 
 void openblack::ShutDownServices()
 {
+	// An encode on the encode thread reads the services, thus it ends first
+	if (Locator::graphicsDevice::has_value())
+	{
+		Locator::graphicsDevice::value().FinishWorkBeside();
+	}
 	// The files of the creature that wait go to the disk while the services that write them are still there
 	if (Locator::creatureCarryOverSystem::has_value())
 	{

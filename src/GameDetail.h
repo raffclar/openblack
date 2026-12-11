@@ -55,6 +55,16 @@ struct Game::FrameLoop
 	std::optional<uint32_t> statisticsTicks;
 	/// Open while the turns play beside the draw: the main thread then does not use the services that the turns hold
 	std::optional<MainThreadQueue::TurnElsewhere> turnsElsewhere;
+	/// The frame whose encode runs on the encode thread, beside the steps of the next frame (deviation row 294)
+	struct FrameBeside
+	{
+		/// The end of the frame draws the debug windows
+		bool drawsDebugGui {false};
+	};
+	std::optional<FrameBeside> frameBeside;
+	/// The draws of the last frame that encoded beside the game's thread, which the frame statistics take while the next
+	/// encode runs
+	graphics::DrawCounts besideDrawCounts {};
 };
 } // namespace openblack
 
@@ -65,8 +75,9 @@ namespace openblack::game_detail
 PlayerNames LocalInputPlayer();
 
 /// Fills the frame's drawn copy from the world as the steps of the frame left it. Call it after the steps of the frame
-/// and before the draw.
-void FillDrawnFrame(graphics::DrawnFrame& frame, const EngineConfig& config, uint32_t time);
+/// and before the draw. With keepModels, the copy points to a copy of the models, for a draw on another thread while the
+/// steps of the next frame change the models.
+void FillDrawnFrame(graphics::DrawnFrame& frame, const EngineConfig& config, uint32_t time, bool keepModels = false);
 
 /// How the game draws its scene into the window, from the camera of the drawn copy
 graphics::RendererInterface::DrawSceneDesc SceneDrawDesc(const EngineConfig& config, const graphics::DrawnFrame& frame,
