@@ -210,6 +210,7 @@ GameMenu::GameMenu(const TextDatabase& texts, const GameFont& font, std::u16stri
     , _restartNotice(texts.Get("HELP_TEXT_DIALOG_RESTART"))
     , _deleteQuestion(texts.Get("HELP_TEXT_DIALOG_AERYOUSUREDELETE"))
     , _newGameQuestion(texts.Get("HELP_TEXT_DIALOG_ADDITION_20"))
+    , _symbolNotice(texts.Get("HELP_TEXT_SYMBOL_EXTRA_02"))
     , _quitQuestion(texts.Get("HELP_TEXT_DIALOG_QUIT_QUESTION"))
     , _quitGameQuestion(texts.Get("HELP_TEXT_DIALOG_AREYOUSUREQUIT"))
     , _leaveSkirmishQuestion(texts.Get("HELP_TEXT_DIALOG_ADDITION_167"))
@@ -714,6 +715,12 @@ void GameMenu::PlayersBack()
 	else if (IsRestartPending())
 	{
 		Ask(_restartQuestion, Action::Restart);
+	}
+	else if (_networkGame && _settings.symbol != _symbolShown)
+	{
+		// In a network game, a change of the symbol starts in the next game. The player is told once, and the page stays.
+		_symbolShown = _settings.symbol;
+		Tell(_symbolNotice, Action::None);
 	}
 	else
 	{
@@ -1243,6 +1250,7 @@ void GameMenu::ShowPage(Page page, bool again)
 		_originalName = _currentPlayer.has_value() ? _playerNames.at(*_currentPlayer) : std::u16string {};
 		_mustRestart = false;
 		_previousProfile = _originalName;
+		_symbolShown = _settings.symbol;
 		UpdatePlayersPage();
 	}
 	if (afresh && page == Page::Options)

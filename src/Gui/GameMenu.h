@@ -354,6 +354,8 @@ private:
 	/// HELP_TEXT_DIALOG_AERYOUSUREDELETE, with the player's name for its %s
 	std::u16string _deleteQuestion;
 	std::u16string _newGameQuestion;
+	/// HELP_TEXT_SYMBOL_EXTRA_02, told in a network game when the player leaves the Players page with another symbol
+	std::u16string _symbolNotice;
 	/// HELP_TEXT_DIALOG_QUIT_QUESTION, asked by the first page, and HELP_TEXT_DIALOG_AREYOUSUREQUIT by the options
 	std::u16string _quitQuestion;
 	std::u16string _quitGameQuestion;
@@ -421,6 +423,8 @@ private:
 	bool _mustRestart {false};
 	/// The profile played as the Players page last opened. A deletion does not change it.
 	std::optional<std::u16string> _previousProfile;
+	/// The symbol when the Players page showed, or when the player was last told of a change of it
+	int _symbolShown {0};
 	bool _tattooAvailable {false};
 	bool _soundInstalled {true};
 	Slider* _readSpeed {nullptr};
