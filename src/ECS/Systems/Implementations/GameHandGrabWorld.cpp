@@ -821,7 +821,7 @@ bool GameHandGrabWorld::TapThing(entt::entity object, glm::vec3 handPoint, Playe
 	if (Entities().AllOf<OneOffSpellSeed>(object) && Locator::magicSystem::has_value())
 	{
 		countTap();
-		return Locator::magicSystem::value().TapGlobe(object, player);
+		return Locator::magicSystem::value().TapGlobe(object, player, handPoint);
 	}
 	// A reward chest is opened by its player's tap, until it is open
 	if (const auto* reward = Entities().TryGet<const Reward>(object); reward != nullptr && Locator::rewardSystem::has_value())

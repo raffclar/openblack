@@ -328,7 +328,7 @@ entt::entity MagicSystem::Summon(PlayerNames player, SpellSeedType seedType, int
 	return entity;
 }
 
-bool MagicSystem::TapGlobe(entt::entity orb, PlayerNames player)
+bool MagicSystem::TapGlobe(entt::entity orb, PlayerNames player, glm::vec3 handPoint)
 {
 	const ActingAs acting(*this, player);
 	auto& registry = EntityRegistry();
@@ -346,13 +346,13 @@ bool MagicSystem::TapGlobe(entt::entity orb, PlayerNames player)
 	{
 		// The hand takes the globe itself, and a globe does not show the name of its miracle
 		_heldMiracleToolTip.reset();
-		// The pop is heard where the hand took it
-		if (Locator::sounds::has_value())
-		{
-			audio::StartGameSoundEffect(static_cast<entt::id_type>(audio::SoundId::G_SpellBubblePop_04),
-			                            {.position = _hand.handPosition, .owner = seed});
-		}
 		_lastHandResult = HandResult::TookMiracle;
+	}
+	// Every computer hears the pop at the place that the hand of the player reported. The globe owns the sound.
+	if (Locator::sounds::has_value())
+	{
+		audio::StartGameSoundEffect(static_cast<entt::id_type>(audio::SoundId::G_SpellBubblePop_04),
+		                            {.position = handPoint, .owner = orb});
 	}
 	DestroyOrb(orb);
 	return true;
