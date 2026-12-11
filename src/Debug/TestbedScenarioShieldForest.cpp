@@ -631,6 +631,25 @@ void AddForests(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "miracles.forest_camera_bookmark_jump",
+	    .name = "Forest: a bookmark jump takes the camera from its path",
+	    .facet = Facet::Miracles,
+	    .description = "A forest cast by hand on grass north of the middle. Eight seconds after the cast, the player "
+	                   "puts bookmark 1 on the land 150 metres east and north of the middle and presses its key.",
+	    .expected = "The camera glides onto the forest's path and follows it until the key. Then the path stops at once, "
+	                "and the camera flies to the bookmark and stays there, as in the original game. The end of the "
+	                "forest's animation does not move the camera.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-20.0f, 20.0f}, {20.0f, 60.0f}}},
+	    .miracles = {{.type = MagicType::Forest,
+	                  .point = {0.0f, 40.0f},
+	                  .handOffset = {0.0f, 40.0f},
+	                  .delaySeconds = 0.5f,
+	                  .byHand = true}},
+	    .commands = {{.kind = Kind::FlyToBookmark, .delaySeconds = 8.5f, .point = {150.0f, 150.0f}, .value = 0}},
+	});
+
+	all.push_back({
 	    .id = "miracles.forest_withers",
 	    .name = "Forest grows, then withers once let go",
 	    .facet = Facet::Miracles,

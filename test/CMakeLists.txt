@@ -1885,6 +1885,9 @@ openblack_setup_and_add_test(
   test_camera_bookmarks camera/test_camera_bookmarks.cpp
 )
 openblack_setup_and_add_test(
+  test_camera_bookmark_system camera/test_camera_bookmark_system.cpp
+)
+openblack_setup_and_add_test(
   test_oracle_marker_pulse oracle/test_oracle_marker_pulse.cpp
 )
 set_tests_properties(
