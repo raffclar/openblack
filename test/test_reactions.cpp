@@ -3651,8 +3651,12 @@ TEST_F(ReactionsOfAGoneThing, TheReactionOfAVillagerGoesWhenTheVillagerDies)
 	const auto id = _reactions.Create(source);
 	_reactions.ProcessTurn();
 	ASSERT_TRUE(_reactions.IsActive(id));
+	// The villager starts to die: its top state is the state of its death, which the table marks as final. Its final
+	// slot keeps the state that it had before.
+	_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Dying)).isFinalState = 1;
+	Locator::infoConstants::emplace(*_info);
 	auto& action = registry.Get<LivingAction>(villager);
-	action.states.at(static_cast<size_t>(LivingAction::Index::Final)) = static_cast<uint8_t>(VillagerStates::Dying);
+	action.states.at(static_cast<size_t>(LivingAction::Index::Top)) = static_cast<uint8_t>(VillagerStates::Dying);
 	_reactions.ProcessTurn();
 	EXPECT_FALSE(_reactions.IsActive(id));
 	EXPECT_TRUE(_animals->stopped.empty());

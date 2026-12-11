@@ -100,7 +100,8 @@ public:
 	/// A physical shield pays for a blow
 	virtual void ShieldImpact(entt::entity shield, entt::entity hitter, float momentum, std::optional<PlayerNames> player) = 0;
 
-	/// A villager's state at one of its levels, none without the villagers' states
+	/// A villager's top state, or the state that it works towards by the rule of the game: its top state when that state
+	/// is final, else its final state. None without the villagers' states.
 	[[nodiscard]] virtual std::optional<VillagerStates> VillagerStateOf(entt::entity villager, bool final) const = 0;
 
 	/// The spot visual a temple's heart beams from, at a place and given a player; none when it couldn't be made

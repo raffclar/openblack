@@ -36,6 +36,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/Map.h"
 #include "ECS/PlacedTurn.h"
 #include "ECS/Registry.h"
@@ -101,8 +102,7 @@ VillagerStates StateOf(const LivingAction& action, LivingAction::Index index)
 /// Whether a villager is there to be acted on at all: not on its way to dying
 bool IsAvailableVillager(const ecs::Registry& registry, entt::entity villager)
 {
-	const auto* action = registry.TryGet<const LivingAction>(villager);
-	return action == nullptr || StateOf(*action, LivingAction::Index::Final) != VillagerStates::Dying;
+	return !ecs::IsDyingVillager(registry, villager);
 }
 
 /// Whether a villager can be reached: there, not at home indoors and not going to hide in a building. (The game also
