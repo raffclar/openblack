@@ -226,9 +226,15 @@ void main()
 	// The object takes the colour of the land's light where it stands, then the light shades it
 	vec3 colour = vec3_splat(255.0f);
 	bool shadedElsewhere = u_shadeAt.w > 0.0f;
+	// A w below 0 gives only the point of the land's light. The hand uses it, and the haze and the shade stay its own.
+	bool litElsewhere = u_shadeAt.w < 0.0f;
 	vec3 lightOrigin = shadedElsewhere ? u_shadeAt.xyz : origin;
 	// The haze is at the object, or at the point that shades it
 	vec3 fogOrigin = lightOrigin;
+	if (litElsewhere)
+	{
+		lightOrigin = u_shadeAt.xyz;
+	}
 #ifdef USE_INSTANCING
 	// A lantern on the Norse gate takes the land's light and colour of the point where the gate stands
 	vec2 lightOffset = vec2(i_data1.w, i_data2.w);
