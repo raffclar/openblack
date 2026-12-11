@@ -9,11 +9,17 @@
 
 #define LOCATOR_IMPLEMENTATIONS 1
 
+#include <map>
 #include <memory>
+#include <stdexcept>
+#include <utility>
+#include <vector>
 
+#include <LNDFile.h>
 #include <glm/mat3x3.hpp>
 #include <gtest/gtest.h>
 
+#include "3D/LandIslandInterface.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Fire.h"
@@ -187,6 +193,89 @@ TEST_F(FireReceivers, AFieldBurnsByItsRowOfTheBuildingsTableNotByItsCropRow)
 	Locator::fireSystem::value().ApplyBurn(field, 100.0f, std::nullopt);
 	const float difference = fire::k_AmbientTemperature + 100.0f - 150.0f;
 	EXPECT_FLOAT_EQ(TemperatureOf(field), 150.0f + 10.0f * difference / k_FieldCapacity);
+}
+
+/// Land with a few cells kept by hand. A cell that the map does not hold has no block of land.
+class CellsIsland final: public LandIslandInterface
+{
+public:
+	void Put(uint16_t x, uint16_t z, bool water, bool coast)
+	{
+		lnd::LNDCell cell {};
+		cell.properties.hasWater = water ? 1 : 0;
+		cell.properties.coastLine = coast ? 1 : 0;
+		_cells[{x, z}] = cell;
+	}
+	[[nodiscard]] float GetHeightAt(glm::vec2) const override { return 0.0f; }
+	[[nodiscard]] glm::vec3 GetNormalAt(glm::vec2) const override { return {0.0f, 1.0f, 0.0f}; }
+	[[nodiscard]] const lnd::LNDCell& GetCell(const glm::u16vec2& coordinates) const override
+	{
+		const auto* cell = FindCell(coordinates);
+		if (cell == nullptr)
+		{
+			throw std::out_of_range("no cell");
+		}
+		return *cell;
+	}
+	[[nodiscard]] const lnd::LNDCell* FindCell(const glm::u16vec2& coordinates) const override
+	{
+		const auto found = _cells.find({coordinates.x, coordinates.y});
+		return found == _cells.end() ? nullptr : &found->second;
+	}
+	void DumpTextures() const override {}
+	void DumpMaps() const override {}
+	[[nodiscard]] std::vector<LandBlock>& GetBlocks() override { throw std::logic_error("no blocks"); }
+	[[nodiscard]] const std::vector<LandBlock>& GetBlocks() const override { throw std::logic_error("no blocks"); }
+	[[nodiscard]] const std::vector<lnd::LNDCountry>& GetCountries() const override { throw std::logic_error("no countries"); }
+	[[nodiscard]] const graphics::Texture2D& GetHeightMap() const override { throw std::logic_error("no maps"); }
+	[[nodiscard]] const graphics::Texture2D& GetLuminosityMap() const override { throw std::logic_error("no maps"); }
+	[[nodiscard]] const graphics::Texture2D& GetCellColourMap() const override { throw std::logic_error("no maps"); }
+	[[nodiscard]] const graphics::Texture2D& GetBlockTextures() const override { throw std::logic_error("no maps"); }
+	[[nodiscard]] U16Extent2 GetIndexExtent() const override { return {}; }
+	[[nodiscard]] glm::mat4 GetOrthoView() const override { return {1.0f}; }
+	[[nodiscard]] glm::mat4 GetOrthoProj() const override { return {1.0f}; }
+	[[nodiscard]] Extent2 GetExtent() const override { return {}; }
+	uint8_t GetNoise(glm::u8vec2) override { return 0; }
+
+private:
+	std::map<std::pair<uint16_t, uint16_t>, lnd::LNDCell> _cells;
+};
+
+/// A map place in whole map units at the start of a cell
+glm::ivec2 PlaceInCell(int32_t x, int32_t z)
+{
+	return {x << 16, z << 16};
+}
+
+TEST(FireWater, TheCellOfTheFireMiddleWithTheWaterOrTheCoastBitIsWet)
+{
+	CellsIsland land;
+	land.Put(3, 4, false, false);
+	land.Put(5, 4, true, false);
+	land.Put(6, 4, false, true);
+	EXPECT_FALSE(ecs::fire_water::WetCellAt(&land, PlaceInCell(3, 4)));
+	EXPECT_TRUE(ecs::fire_water::WetCellAt(&land, PlaceInCell(5, 4)));
+	EXPECT_TRUE(ecs::fire_water::WetCellAt(&land, PlaceInCell(6, 4)));
+	// The cell is the high word of the place: the last unit of cell 3 is still in cell 3, the next unit is in cell 4
+	EXPECT_FALSE(ecs::fire_water::WetCellAt(&land, PlaceInCell(3, 4) + glm::ivec2(0xFFFF, 0xFFFF)));
+	land.Put(4, 4, true, false);
+	EXPECT_TRUE(ecs::fire_water::WetCellAt(&land, PlaceInCell(3, 4) + glm::ivec2(0x10000, 0)));
+}
+
+TEST(FireWater, APlaceOffTheMapOrWithNoBlockOfLandIsWet)
+{
+	CellsIsland land;
+	land.Put(0, 0, false, false);
+	land.Put(511, 511, false, false);
+	EXPECT_FALSE(ecs::fire_water::WetCellAt(&land, PlaceInCell(0, 0)));
+	EXPECT_FALSE(ecs::fire_water::WetCellAt(&land, PlaceInCell(511, 511)));
+	// A cell with no block of land
+	EXPECT_TRUE(ecs::fire_water::WetCellAt(&land, PlaceInCell(10, 10)));
+	// Off the map on each side, and with no land at all
+	EXPECT_TRUE(ecs::fire_water::WetCellAt(&land, {-1, 0}));
+	EXPECT_TRUE(ecs::fire_water::WetCellAt(&land, {0, -1}));
+	EXPECT_TRUE(ecs::fire_water::WetCellAt(&land, PlaceInCell(512, 0)));
+	EXPECT_TRUE(ecs::fire_water::WetCellAt(nullptr, PlaceInCell(0, 0)));
 }
 
 } // namespace
