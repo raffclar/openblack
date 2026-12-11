@@ -31,6 +31,8 @@ public:
 	void KeepForNextLand() override;
 	void KeepShownDome() override;
 	void FindAfterLoad() override;
+	void StartLandClock() override;
+	void ForgetLandClock() override { _landClockStarted = false; }
 	void ProcessTurn() override;
 	void PlaceMoon() override;
 	void SetTime(float time) override;
@@ -64,6 +66,8 @@ private:
 	archetypes::SkyArchetype::Entities _entities;
 	std::optional<Kept> _kept;
 	std::optional<ShownDome> _shownDome;
+	/// A land opened since the program started, or since the game last started again as a new program
+	bool _landClockStarted {false};
 };
 
 } // namespace openblack::ecs::systems
