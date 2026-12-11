@@ -12,9 +12,9 @@
 namespace openblack::ecs::components
 {
 
-/// The prayer power a player has to cast and keep miracles with, on the player's entity. Until the worship sites are
-/// simulated it stands for what the player's worship has stored: summoning a seed charges its miracle's cost from it,
-/// the miracles cast from the hand draw their upkeep from it, and a seed dropped unused gives its charge back.
+/// The prayer power of a player for the seeds that do not come from a worship site, on the player's entity. Only the
+/// testbed gives it. A seed of a worship site uses the store of that site. A seed with no site
+/// charges the cost of its miracle from this store, and a seed that the hand drops unused gives its charge back.
 struct PrayerPower
 {
 	float chants {0.0f};
