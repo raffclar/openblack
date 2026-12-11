@@ -33,6 +33,7 @@
 #include "ClearView.h"
 #include "ClickDistance.h"
 #include "Common/MachineClock.h"
+#include "Common/X87Vector.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CameraHelpSystemInterface.h"
@@ -617,10 +618,12 @@ float DefaultWorldCameraModel::GetZoomScale() const
 
 void DefaultWorldCameraModel::UpdateFocusDistance()
 {
-	_focusDistance =
-	    _screenSpaceCenterRaycastHit
-	        .and_then([this](auto hit) -> std::optional<float> { return glm::max(10.0f, glm::distance(hit, _targetOrigin)); })
-	        .value_or(glm::max(10.0f, _averageIslandDistance));
+	// The game adds the squares of z and y first, then the square of x
+	_focusDistance = _screenSpaceCenterRaycastHit
+	                     .and_then([this](auto hit) -> std::optional<float> {
+		                     return glm::max(10.0f, x87::Distance<x87::SumOrder::Zyx>(hit, _targetOrigin));
+	                     })
+	                     .value_or(glm::max(10.0f, _averageIslandDistance));
 }
 
 bool DefaultWorldCameraModel::KeepInsideFence(const camera_zones::Zones& zones, glm::vec3 originAtFrameStart,
