@@ -461,7 +461,8 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    .expected = "The map in the pool marks the three challenges not done (not The Lost Brother) with the white "
 	                "challenge marker, turning, at the places their pictures looked at; with no glow under them, as the "
 	                "game draws their glow at the challenge's place in the world instead. The challenges' button by "
-	                "the pool hides them.",
+	                "the pool hides them. The temples' markers have a dim, warm grey glow under them, and the hand is "
+	                "drawn in a light grey.",
 	    .framing = {.shot = Shot::Overview},
 	    .commands =
 	        [&challengeRecords] {
