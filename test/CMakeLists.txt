@@ -964,6 +964,8 @@ openblack_setup_and_add_test(
   test_camera_handback camera/test_camera_handback.cpp
 )
 target_link_libraries(test_camera_handback PRIVATE edt)
+openblack_setup_and_add_test(test_dual_camera camera/test_dual_camera.cpp)
+target_link_libraries(test_dual_camera PRIVATE edt)
 openblack_setup_and_add_test(test_script_influence test_script_influence.cpp)
 openblack_setup_and_add_test(
   test_script_challenge_snapshots test_script_challenge_snapshots.cpp
