@@ -350,16 +350,16 @@ void Game::FollowWindowSize()
 
 void Game::FitNearClip(const glm::vec3& eye)
 {
-	// Outside a camera with a lens of its own, the near plane follows the camera's height over the land, but for close
-	// shots: a script's, and a miracle's camera path
+	// Outside a camera with a lens of its own, the near plane follows the camera's height over the land, but for the close
+	// shots of a script. A miracle's camera path also uses the height: the game sets a close plane when the path starts,
+	// but the next camera step measures the plane again before the draw.
 	auto& camera = Locator::camera::value();
 	if (camera.GetModel().GetLens().has_value() || !Locator::terrainSystem::has_value())
 	{
 		return;
 	}
 	const float height = eye.y - Locator::terrainSystem::value().GetHeightAt(glm::vec2(eye.x, eye.z));
-	const float nearClip = near_clipping::NearPlane(height, Locator::cinematicDirectorSystem::value().IsCloseClipping() ||
-	                                                            Locator::cameraPathSystem::value().HoldsCamera());
+	const float nearClip = near_clipping::NearPlane(height, Locator::cinematicDirectorSystem::value().IsCloseClipping());
 	if (nearClip != camera.GetNearClip())
 	{
 		camera.SetNearClip(nearClip);
