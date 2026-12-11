@@ -55,6 +55,7 @@
 #include "ECS/Systems/Implementations/EffectRequestSystem.h"
 #include "ECS/Systems/Implementations/LivingActionSystem.h"
 #include "ECS/Systems/Implementations/ObjectMeasures.h"
+#include "ECS/Systems/Implementations/ScriptObjectsSystem.h"
 #include "ECS/Systems/Implementations/VortexSystem.h"
 
 using namespace openblack;
@@ -579,6 +580,31 @@ TEST_F(ScriptVortexNatives, AnAdvisorDoesNotSeeAVillagerOnItsWayToDie)
 	action.states.at(static_cast<size_t>(ecs::components::LivingAction::Index::Top)) =
 	    static_cast<uint8_t>(VillagerStates::Dying);
 	EXPECT_FALSE(ecs::systems::AdvisorSeenThing(registry, villager).has_value());
+	Locator::infoConstants::reset();
+	Locator::livingActionSystem::reset();
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, AScriptGetsNothingForAVillagerOnItsWayToDie)
+{
+	Locator::livingActionSystem::emplace<ecs::systems::LivingActionSystem>();
+	// The state of a death is a final state, as the game's table of villager states gives it
+	auto info = std::make_unique<InfoConstants>();
+	info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Dying)).isFinalState = 1;
+	Locator::infoConstants::emplace(*info);
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto villager = registry.Create();
+	registry.Assign<ecs::components::Transform>(villager, glm::vec3(10.0f, 0.0f, 20.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::Villager>(villager);
+	auto& action =
+	    registry.Assign<ecs::components::LivingAction>(villager, VillagerStates::DecideWhatToDo, static_cast<uint16_t>(0));
+	ecs::systems::ScriptObjectsSystem objects;
+	EXPECT_EQ(objects.Fetch(villager), villager);
+	// The villager starts to die: its top state is the state of its death, a final state. Its final slot keeps the state
+	// that it had before.
+	action.states.at(static_cast<size_t>(ecs::components::LivingAction::Index::Top)) =
+	    static_cast<uint8_t>(VillagerStates::Dying);
+	EXPECT_EQ(objects.Fetch(villager), entt::entity {entt::null});
 	Locator::infoConstants::reset();
 	Locator::livingActionSystem::reset();
 }
