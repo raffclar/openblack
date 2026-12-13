@@ -51,7 +51,10 @@ class SwitchSafeCommandTest(unittest.TestCase):
             self.assertTrue(all(sim_paths.launch_switch_in(argument) is None for argument in arguments))
 
     def test_a_program_name_with_no_folder_changes_to_its_path(self):
-        name = os.path.splitext(os.path.basename(sys.executable))[0]
+        # Only Windows programs have an extension: "python3.14" on Linux is a name with no extension
+        name = os.path.basename(sys.executable)
+        if os.name == "nt":
+            name = os.path.splitext(name)[0]
         with unittest.mock.patch.dict(os.environ, {"PATH": os.path.dirname(sys.executable)}):
             executable, arguments = sim_paths.switch_safe_command([name, "--version"], os.getcwd())
         self.assertTrue(os.path.isabs(executable))
