@@ -500,6 +500,8 @@ ensure_sccache() {
 compiler_cache_env_linux() {
 	export VCPKG_DEFAULT_BINARY_CACHE=${VCPKG_DEFAULT_BINARY_CACHE:-$OB_CACHE/vcpkg-binary}
 	mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+	# vcpkg builds the packages with one job per core and one more: it gets the same limit as the compiles
+	export VCPKG_MAX_CONCURRENCY=${VCPKG_MAX_CONCURRENCY:-${OB_COMPILE_JOBS:-16}}
 	if [ -n "$SCCACHE" ]; then
 		export SCCACHE_DIR=${SCCACHE_DIR:-$OB_CACHE/sccache}
 		export SCCACHE_CACHE_SIZE=${SCCACHE_CACHE_SIZE:-150G}
