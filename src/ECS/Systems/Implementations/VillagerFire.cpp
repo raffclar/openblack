@@ -427,7 +427,11 @@ uint8_t villager_fire::ReactToFirePriority(entt::entity villager, entt::entity o
 {
 	auto& registry = Entities();
 	auto& fires = Locator::fireSystem::value();
-	const auto reach = registry.Valid(object) ? fires.GetReach(object) : std::nullopt;
+	if (!registry.Valid(object))
+	{
+		return 0;
+	}
+	const auto reach = fires.GetReach(object);
 	const auto* action = registry.TryGet<const LivingAction>(villager);
 	if (!reach.has_value() || action == nullptr || FinalState(*action) == VillagerStates::OnFire)
 	{
