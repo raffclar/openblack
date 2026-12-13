@@ -53,17 +53,28 @@ import gate_checks  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
-CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe"
+sys.path.insert(0, os.path.join(REPO, "tools", "sim"))
+import sim_paths  # noqa: E402
+
+CHROME = sim_paths.DEFAULT_CHROME
 NODE = shutil.which("node") or "node"
-OB_BUILD = "C:/projects/obtools/ob-build"
-GIT_BASH = "C:/Program Files/Git/bin/bash.exe"
-DEFAULT_TARS = "E:/openblack/scratch/live-deploy-4/out"
-DEFAULT_WORK = "E:/openblack/scratch/deploy-gate"
+if os.name == "nt":
+    OB_BUILD = "C:/projects/obtools/ob-build"
+    GIT_BASH = "C:/Program Files/Git/bin/bash.exe"
+    DEFAULT_TARS = "E:/openblack/scratch/live-deploy-4/out"
+    DEFAULT_WORK = "E:/openblack/scratch/deploy-gate"
+else:
+    # Linux: the ob-build of this tree and the scratch folder beside the build folders (paths.builds)
+    OB_BUILD = os.path.join(REPO, "tools", "build", "ob-build")
+    GIT_BASH = shutil.which("bash") or "bash"
+    OB_ROOT = os.path.dirname(sim_paths.DEFAULT_BUILDS.rstrip("/"))
+    DEFAULT_TARS = os.path.join(OB_ROOT, "scratch", "live-deploy-4", "out")
+    DEFAULT_WORK = os.path.join(OB_ROOT, "scratch", "deploy-gate")
 SERVER_IMAGE = "catthehacker/ubuntu:act-24.04"
 # The SENTRY_DSN value that stops all the error reports of the test games, so that no report of a test reaches the live
 # Sentry project (net_check.py uses the same value for the server in the container)
 NO_REPORTS_DSN = "off"
-GAME_FOLDER = "C:/projects/black"
+GAME_FOLDER = sim_paths.DEFAULT_GAME_PATH
 NET_LAND = "Online Maps/mpm_2p_1.map"
 NET_TURNS = 300
 # The frame sampler: it reads the frame counter of the game each millisecond and keeps the time of each change

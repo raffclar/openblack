@@ -7,8 +7,8 @@
 #
 # openblack is licensed under the GNU General Public License version 3.
 # ******************************************************************************
-# ob-web: builds and tries the web build of openblack (WebAssembly and WebGL 2) on Windows. It is the web partner of
-# ob-build, which builds the desktop game with MSVC only.
+# ob-web: builds and tries the web build of openblack (WebAssembly, WebGPU and WebGL 2) on Windows and on Linux. It is
+# the web partner of ob-build, which builds the desktop game.
 #
 #   ob-web configure [--worktree PATH] [--build-dir PATH] [--config Release|Debug|RelWithDebInfo] [--fresh]
 #   ob-web build     [options] [target]          (the default target is openblack)
@@ -33,6 +33,12 @@
 # almost nothing. OB_WEB_SCCACHE=0 turns the cache off. Configure and build run in ob-job when ob-build has made it, so
 # their CPU time goes to E:/openblack/cache/ob-build-cpu.log (OB_JOB_METER=0 turns it off).
 #
+# Linux: the same commands and folders, with these differences. OB_ROOT comes from .claude/openblack.local.json
+# (paths.builds without /builds) and the Emscripten SDK from tools.emsdk (default ~/tools/emsdk-6.0.13). The vcpkg host
+# triplet is x64-linux, Python is python3 and Chrome is the first Chrome or Chromium on PATH. The compiles go through
+# sccache when it is installed, else through ccache (EM_COMPILER_WRAPPER, cache folder <OB_ROOT>/cache/ccache).
+# There is no ob-job: no CPU line.
+#
 # Environment overrides: OB_ROOT (E:/openblack), OB_EMSDK (OB_ROOT/tools/emsdk), OB_VCPKG_ROOT
 # (E:/openblack/vcpkg-5de6d1f), OB_CMAKE, OB_NINJA, OB_CHROME, OB_WEB_CONFIG, OB_WEB_JOBS (8; fewer when free memory
 # is low, as in ob-build: OB_MEMORY_RESERVE_GB, OB_MEMORY_PER_JOB_MB, OB_MEMORY_JOBS), OB_WEB_MIN_FREE_GB (20).
@@ -45,7 +51,31 @@ die() {
 note() { echo "ob-web: $*" >&2; }
 
 OB_SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-OB_ROOT=$(cygpath -m "${OB_ROOT:-E:/openblack}")
+
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*) OB_WINDOWS=1 ;;
+*) OB_WINDOWS=0 ;;
+esac
+
+# Path conversion. On Windows this is cygpath -m. On Linux a path stays as it is.
+ob_path() { if [ $OB_WINDOWS = 1 ]; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
+
+# One value of .claude/openblack.local.json (through .claude/obconfig.py of this checkout), or nothing
+ob_setting() {
+	local script="$OB_SCRIPT_DIR/../../.claude/obconfig.py" python
+	[ -f "$script" ] || return 0
+	python=$(command -v python3 || command -v python) || return 0
+	"$python" "$script" get "$1" 2>/dev/null </dev/null | tr -d '\r' | head -1
+}
+
+if [ $OB_WINDOWS = 1 ]; then
+	OB_ROOT=$(cygpath -m "${OB_ROOT:-E:/openblack}")
+elif [ -z "${OB_ROOT:-}" ]; then
+	OB_ROOT=$(ob_setting paths.builds)
+	OB_ROOT=${OB_ROOT%/}
+	OB_ROOT=${OB_ROOT%/builds}
+	OB_ROOT=${OB_ROOT:-/mnt/dev_1/openblack}
+fi
 CONFIG=${OB_WEB_CONFIG:-Release}
 WT=""
 B=""
@@ -68,9 +98,9 @@ resolve_folders() {
 	if [ -z "$WT" ]; then
 		WT=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git worktree; pass --worktree PATH"
 	fi
-	WT=$(cygpath -m "$(cd "$WT" && pwd)")
+	WT=$(ob_path "$(cd "$WT" && pwd)")
 	[ -f "$WT/CMakePresets.json" ] && [ -d "$WT/web" ] || die "$WT is not an openblack worktree with the web build"
-	B=$(cygpath -m "${B:-$OB_ROOT/builds/$(basename "$WT")-web}")
+	B=$(ob_path "${B:-$OB_ROOT/builds/$(basename "$WT")-web}")
 	case "$(echo "$B" | tr 'A-Z' 'a-z')" in
 	"$(echo "$WT" | tr 'A-Z' 'a-z')"/*) die "the build folder $B is inside the worktree; build folders live on E:" ;;
 	esac
@@ -81,14 +111,38 @@ first_existing() {
 	local candidate
 	for candidate in "$@"; do
 		if [ -n "$candidate" ] && [ -f "$candidate" ]; then
-			cygpath -m "$candidate"
+			ob_path "$candidate"
 			return 0
 		fi
 	done
 	return 1
 }
 
+find_tools_linux() {
+	CMAKE=$(first_existing "${OB_CMAKE:-}" "$(command -v cmake 2>/dev/null)") || die "cmake not found; set OB_CMAKE"
+	NINJA=$(first_existing "${OB_NINJA:-}" "$(command -v ninja 2>/dev/null)") || die "ninja not found; set OB_NINJA"
+	EMSDK=${OB_EMSDK:-$(ob_setting tools.emsdk)}
+	EMSDK=${EMSDK:-$HOME/tools/emsdk-6.0.13}
+	[ -f "$EMSDK/upstream/emscripten/emcc.py" ] || die "no Emscripten SDK at $EMSDK; set OB_EMSDK or tools.emsdk"
+	VCPKG_ROOT_DIR=${OB_VCPKG_ROOT:-$OB_ROOT/vcpkg-5de6d1f}
+	[ -f "$VCPKG_ROOT_DIR/scripts/buildsystems/vcpkg.cmake" ] || die "no vcpkg at $VCPKG_ROOT_DIR; set OB_VCPKG_ROOT"
+	NODE=$(ls -d "$EMSDK"/node/*/bin/node 2>/dev/null | head -1)
+	[ -n "$NODE" ] || NODE=$(command -v node 2>/dev/null)
+	PYTHON=$(command -v python3 2>/dev/null) || die "no python3"
+	export EMSDK
+	export EMSDK_PYTHON="$PYTHON"
+	export EMSCRIPTEN_ROOT="$EMSDK/upstream/emscripten"
+	export EM_CONFIG="$EMSDK/.emscripten"
+	export VCPKG_ROOT="$VCPKG_ROOT_DIR"
+	export VCPKG_DEFAULT_BINARY_CACHE="$OB_ROOT/cache/vcpkg-binary"
+	export VCPKG_MAX_CONCURRENCY=${VCPKG_MAX_CONCURRENCY:-${OB_WEB_JOBS:-16}}
+	mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+	PATH="$EMSCRIPTEN_ROOT:$(dirname "${NODE:-/x/node}"):$(dirname "$NINJA"):$PATH"
+	export PATH
+}
+
 find_tools() {
+	[ $OB_WINDOWS = 1 ] || { find_tools_linux; return; }
 	local clion
 	clion=$(cygpath -u "${LOCALAPPDATA:-C:/Users/$USERNAME/AppData/Local}/Programs/CLion/bin")
 	CMAKE=$(first_existing "${OB_CMAKE:-}" "$clion/cmake/win/x64/bin/cmake.exe" "$(command -v cmake 2>/dev/null)") ||
@@ -132,7 +186,8 @@ cmd_configure() {
 	"$CMAKE" -S "$WT" -B "$B" --preset emscripten-vcpkg \
 		"-DCMAKE_MAKE_PROGRAM=$NINJA" \
 		"-DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT_DIR/scripts/buildsystems/vcpkg.cmake" \
-		"-DVCPKG_HOST_TRIPLET=x64-windows" 		"-DCMAKE_EXPORT_COMPILE_COMMANDS=ON" \
+		"-DVCPKG_HOST_TRIPLET=$([ $OB_WINDOWS = 1 ] && echo x64-windows || echo x64-linux)" \
+		"-DCMAKE_EXPORT_COMPILE_COMMANDS=ON" \
 		"-DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$B/vcpkg-buildtrees;--x-packages-root=$B/vcpkg-packages" \
 		"${REST[@]}"
 }
@@ -150,6 +205,7 @@ cmd_build() {
 WEB_SERVER_PORT=""
 web_sccache() {
 	[ "${OB_WEB_SCCACHE:-1}" != 0 ] && [ -z "$WEB_SERVER_PORT" ] || return 0
+	[ $OB_WINDOWS = 1 ] || { web_cache_linux; return 0; }
 	local winget sccache base attempt port json
 	winget=$(cygpath -u "${LOCALAPPDATA:-C:/Users/$USERNAME/AppData/Local}")/Microsoft/WinGet/Packages
 	sccache=$(first_existing "${OB_SCCACHE:-}" "$(command -v sccache 2>/dev/null)" \
@@ -186,6 +242,28 @@ web_sccache() {
 	note "warning: no free port for the sccache server near $base; the web build compiles without a cache"
 }
 
+# Linux: emcc runs each compile through sccache when it is installed, else through ccache. ccache hashes the compiler
+# output of emcc itself, so a new Emscripten SDK does not give old objects.
+web_cache_linux() {
+	local cache
+	cache=$(first_existing "${OB_SCCACHE:-}" "$(command -v sccache 2>/dev/null)" "${OB_CCACHE:-}" "$(command -v ccache 2>/dev/null)") ||
+		{ note "warning: no sccache or ccache; the web build compiles without a cache"; return 0; }
+	export EM_COMPILER_WRAPPER=$cache
+	case "$(basename "$cache")" in
+	sccache*)
+		export SCCACHE_DIR=${SCCACHE_DIR:-$OB_ROOT/cache/sccache}
+		export SCCACHE_CACHE_SIZE=${SCCACHE_CACHE_SIZE:-150G}
+		;;
+	*)
+		export CCACHE_DIR=${CCACHE_DIR:-$OB_ROOT/cache/ccache}
+		export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-150G}
+		export CCACHE_BASEDIR=${CCACHE_BASEDIR:-$OB_ROOT}
+		export CCACHE_NOHASHDIR=${CCACHE_NOHASHDIR:-1}
+		mkdir -p "$CCACHE_DIR"
+		;;
+	esac
+}
+
 web_server_is_ours() {
 	awk -v wt="$WT/" -v pkg="$B/vcpkg_installed/" '
 		BEGIN { RS = "\001" }
@@ -215,7 +293,7 @@ web_sccache_stop() {
 
 # Runs this command again inside ob-job (made by ob-build), which writes its CPU time to the log when it ends
 web_run_in_job() {
-	[ -z "${OB_JOB_NOTE:-}" ] && [ "${OB_JOB_METER:-1}" != 0 ] || return 0
+	[ $OB_WINDOWS = 1 ] && [ -z "${OB_JOB_NOTE:-}" ] && [ "${OB_JOB_METER:-1}" != 0 ] || return 0
 	local job note
 	job=$("$OB_SCRIPT_DIR/ob-build" launcher ob-job 2>/dev/null) && [ -f "$job" ] || return 0
 	mkdir -p "$OB_ROOT/cache/jobs"
@@ -254,9 +332,10 @@ cmd_chrome() {
 	find_tools
 	[ ${#REST[@]} -ge 3 ] || die "usage: ob-web chrome <url> <seconds> <output folder> [page script]"
 	local chrome
-	chrome=$(first_existing "${OB_CHROME:-}" "/c/Program Files/Google/Chrome/Application/chrome.exe") ||
+	chrome=$(first_existing "${OB_CHROME:-}" "/c/Program Files/Google/Chrome/Application/chrome.exe" \
+		"$(command -v google-chrome 2>/dev/null)" "$(command -v chromium 2>/dev/null)") ||
 		die "Chrome not found; set OB_CHROME"
-	[ -n "$NODE" ] || die "no node in $EMSDK/node"
+	[ -n "$NODE" ] || die "no node in $EMSDK/node or on PATH"
 	mkdir -p "${REST[2]}"
 	"$NODE" "$WT/web/scripts/cdp-run.mjs" "$chrome" "${REST[@]}"
 }
