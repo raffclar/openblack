@@ -17,18 +17,19 @@
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CLAUDE_DIR=$(cd "$HERE/../../.." && pwd)
+source "$HERE/platform.sh"
 eval "$(python "$CLAUDE_DIR/obconfig.py" shell)" || { echo "AI SOAK: cannot read the skill settings"; exit 20; }
-WT=$(cygpath -m "${1:?usage: ai_soak_car.sh <worktree> [bin folder]}")
+WT=$(ob_path "${1:?usage: ai_soak_car.sh <worktree> [bin folder]}")
 NAME=$(basename "$WT")
-BIN=$(cygpath -m "${2:-$OB_BUILDS/$NAME/bin/RelWithDebInfo}")
+BIN=$(ob_path "${2:-$OB_BUILDS/$NAME/bin/RelWithDebInfo}")
 OUT="$OB_TRAIN/tmp/ai_soak/$NAME"
 DATE=$(date +%Y-%m-%d)
 if [ ! -f "$WT/tools/sim/ai_soak.py" ] || ! grep -q -- "--all-computer-gods" "$WT/tools/sim/net_check.py" 2>/dev/null; then
 	echo "AI SOAK: SKIPPED (this tree has no tools/sim/ai_soak.py and --all-computer-gods)"
 	exit 0
 fi
-if [ ! -f "$BIN/openblack-server.exe" ] || [ ! -f "$BIN/openblack.exe" ]; then
-	echo "AI SOAK: no openblack.exe and openblack-server.exe in $BIN (ob-build build --config RelWithDebInfo)"
+if [ ! -f "$BIN/openblack-server$EXE" ] || [ ! -f "$BIN/openblack$EXE" ]; then
+	echo "AI SOAK: no openblack$EXE and openblack-server$EXE in $BIN (ob-build build --config RelWithDebInfo)"
 	exit 2
 fi
 mkdir -p "$OUT"
@@ -37,19 +38,17 @@ mkdir -p "$OUT"
 LIMIT_MIN=${OB_AI_SOAK_LIMIT_MIN:-40}
 LOG="$OUT/$DATE.log"
 : >"$LOG"
-python -u "$WT/tools/sim/ai_soak.py" --short --bin "$BIN" --out "$OUT" --date "$DATE" >"$LOG" 2>&1 </dev/null &
+headless python -u "$WT/tools/sim/ai_soak.py" --short --bin "$BIN" --out "$OUT" --date "$DATE" >"$LOG" 2>&1 </dev/null &
 PID=$!
 tail -n +1 -f "$LOG" --pid=$PID 2>/dev/null &
 TAILPID=$!
-WINPID=$(cat /proc/$PID/winpid 2>/dev/null || echo "$PID")
 LIMIT_SEC=${OB_AI_SOAK_LIMIT_SEC:-$((LIMIT_MIN * 60))}
 END=$((SECONDS + LIMIT_SEC))
 TIMED_OUT=0
 while kill -0 "$PID" 2>/dev/null; do
 	if [ $SECONDS -ge $END ]; then
 		TIMED_OUT=1
-		taskkill //T //F //PID "$WINPID" >/dev/null 2>&1
-		kill "$PID" 2>/dev/null
+		stop_tree "$PID"
 		break
 	fi
 	sleep 5
