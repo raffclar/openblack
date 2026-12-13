@@ -45,6 +45,9 @@ import sys
 import tarfile
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sim_paths  # noqa: E402
+
 # The image of the game slots in compose.yaml of bwgame-service
 DEFAULT_IMAGE = ("gcr.io/distroless/python3-debian13@sha256:"
                  "0db804f397ca31a1498c9d94c3c1df53fe49ac8007e5942b1cb547c1c3355c09")
@@ -311,4 +314,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sim_paths.run_headless()
     sys.exit(main())

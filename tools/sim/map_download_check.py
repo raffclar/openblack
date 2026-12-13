@@ -42,7 +42,7 @@ sys.path.insert(0, HERE)
 import sim_paths  # noqa: E402
 INSPECTOR = os.path.join(ROOT, "tools", "inspector", "openblack_inspector_mcp.py")
 CDP = os.path.join(ROOT, "web", "scripts", "cdp-run.mjs")
-CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe"
+CHROME = sim_paths.DEFAULT_CHROME
 OPENSSL = "C:/Program Files/Git/mingw64/bin/openssl.exe" if os.path.exists(
     "C:/Program Files/Git/mingw64/bin/openssl.exe") else "openssl"
 MAP_FILE = "obt_dl_3p_1"
@@ -593,4 +593,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sim_paths.run_headless()
     sys.exit(main())

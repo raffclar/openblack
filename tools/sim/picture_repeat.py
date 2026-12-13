@@ -28,6 +28,9 @@ import os
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sim_paths  # noqa: E402
+
 # The frames that a game plays after the frame of its picture, so that the renderer writes the file before the end
 FRAMES_AFTER_PICTURE = 30
 
@@ -135,4 +138,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sim_paths.run_headless()
     sys.exit(main())
