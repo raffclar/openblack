@@ -5,7 +5,8 @@ CLAUDE_DIR=$(cd "$HERE/../../.." && pwd)
 source "$HERE/platform.sh"
 eval "$(python "$CLAUDE_DIR/obconfig.py" shell)" || { echo "STOP: cannot read the skill settings (.claude/obconfig.py)"; exit 20; }
 P=$OB_TRAIN
-OB=$OB_BUILD_TOOL
+# ob-build runs through bash: a checkout on a disk with no file modes (NTFS on Linux) has no run permission on it
+OB="bash $OB_BUILD_TOOL"
 R=$OB_REMOTE
 M=$OB_MAIN_BRANCH
 [ -n "$P" ] && [ -n "$OB_MAIN_CHECKOUT" ] || { echo "STOP: set paths.mergeTrain and paths.mainCheckout in .claude/openblack.local.json"; exit 20; }

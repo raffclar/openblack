@@ -42,7 +42,7 @@ trap 'rm -f "$LOCK"' EXIT
 if [ -n "${3:-}" ]; then
 	BIN=$(ob_path "$3")
 else
-	BIN=$("$OB_BUILD_TOOL" master --config RelWithDebInfo | tail -1)
+	BIN=$(bash "$OB_BUILD_TOOL" master --config RelWithDebInfo | tail -1)
 fi
 [ -f "$BIN/openblack-server$EXE" ] || { echo "AI SOAK NIGHT: no game in $BIN"; exit 2; }
 grep -q -- "--all-computer-gods" "$WT/tools/sim/net_check.py" 2>/dev/null || { echo "AI SOAK NIGHT: SKIPPED (no AI soak in $WT)"; exit 0; }

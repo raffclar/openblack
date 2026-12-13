@@ -61,7 +61,7 @@ check load500 python tools/sim/sim_run.py repeat --exe "$BIN/openblack$EXE" --la
 	--load-at 500 --hash-parts --out "$O/load500"
 check sweep python tools/sim/save_sweep.py --exe "$BIN/openblack$EXE" --land Land1.txt --turns 600 --after 5 --out "$O/sweep"
 if [ -n "$TESTS" ]; then
-	check ctest "$OB" test --config RelWithDebInfo -j 4 -R "$TESTS"
+	check ctest $OB test --config RelWithDebInfo -j 4 -R "$TESTS"
 fi
 grep -H "^rc " "$O"/*.txt
 echo ALLFIN
