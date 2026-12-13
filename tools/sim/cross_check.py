@@ -53,11 +53,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import draw_trace  # noqa: E402
+import sim_paths  # noqa: E402
 import sim_report  # noqa: E402
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
-DEFAULT_BUILDS = os.environ.get("OB_BUILDS", "E:/openblack/builds")
-DEFAULT_GAME_PATH = os.environ.get("OB_GAME_PATH", "C:/projects/black")
-DEFAULT_CHROME = os.environ.get("OB_CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe")
+DEFAULT_BUILDS = sim_paths.DEFAULT_BUILDS
+DEFAULT_GAME_PATH = sim_paths.DEFAULT_GAME_PATH
+DEFAULT_CHROME = sim_paths.DEFAULT_CHROME
 DEFAULT_NODE = os.environ.get("OB_NODE", "node")
 # The web game's folder of the files that the page gives it beside the game folder (see launcher.js)
 WEB_TOOL_FILES = "/game/tool-files"
@@ -356,4 +357,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sim_paths.run_headless()
     sys.exit(main())

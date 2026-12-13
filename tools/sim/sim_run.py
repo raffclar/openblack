@@ -950,4 +950,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sim_paths.run_headless()
     sys.exit(main())

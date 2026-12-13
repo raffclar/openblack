@@ -23,15 +23,16 @@
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CLAUDE_DIR=$(cd "$HERE/../../.." && pwd)
+source "$HERE/platform.sh"
 eval "$(python "$CLAUDE_DIR/obconfig.py" shell)" || { echo "AI SOAK NIGHT: cannot read the skill settings"; exit 20; }
 HOURS=${1:-8}
-WT=$(cygpath -m "${2:-$OB_MAIN_CHECKOUT}")
+WT=$(ob_path "${2:-$OB_MAIN_CHECKOUT}")
 SOAK=$OB_TRAIN/ai-soak-night
 LOCK=$SOAK/night.lock
 mkdir -p "$SOAK"
 if [ -f "$LOCK" ]; then
 	old=$(cat "$LOCK")
-	if powershell -NoProfile -Command "if (Get-Process -Id $old -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >/dev/null 2>&1; then
+	if pid_runs "$old"; then
 		echo "AI SOAK NIGHT: another night soak runs (pid $old)"
 		exit 3
 	fi
@@ -39,11 +40,11 @@ fi
 echo $$ >"$LOCK"
 trap 'rm -f "$LOCK"' EXIT
 if [ -n "${3:-}" ]; then
-	BIN=$(cygpath -m "$3")
+	BIN=$(ob_path "$3")
 else
-	BIN=$("$OB_BUILD_TOOL" master --config RelWithDebInfo | tail -1)
+	BIN=$(bash "$OB_BUILD_TOOL" master --config RelWithDebInfo | tail -1)
 fi
-[ -f "$BIN/openblack-server.exe" ] || { echo "AI SOAK NIGHT: no game in $BIN"; exit 2; }
+[ -f "$BIN/openblack-server$EXE" ] || { echo "AI SOAK NIGHT: no game in $BIN"; exit 2; }
 grep -q -- "--all-computer-gods" "$WT/tools/sim/net_check.py" 2>/dev/null || { echo "AI SOAK NIGHT: SKIPPED (no AI soak in $WT)"; exit 0; }
 DATE=$(date +%Y-%m-%d)
 DAY=$(date +%j)

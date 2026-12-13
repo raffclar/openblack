@@ -1013,7 +1013,7 @@ do_store_check() {
 		echo "PASS $hash ($CONFIG): the stored game and server have the build id of $hash"
 		return 0
 	fi
-	echo "FAIL $hash ($CONFIG): the stored game has the build id $(build_ids "$dest/openblack$EXE")and the server $(build_ids "$dest/openblack-server.exe")(not $hash)"
+	echo "FAIL $hash ($CONFIG): the stored game has the build id $(build_ids "$dest/openblack$EXE")and the server $(build_ids "$dest/openblack-server$EXE")(not $hash)"
 	return 1
 }
 

@@ -24,7 +24,7 @@ worktree finds the file in the main checkout. The values the train uses:
 | `paths.mergeTrain` | The train's working files (below). Not in the repository. |
 | `paths.worktrees`, `paths.builds` | Where cars put their worktrees (`prm-wtb<batch>`) and the ship builds. |
 | `paths.leadLog` | Each merged car appends one line here. |
-| `paths.gateReference` | The gate pictures of the live web build, for the web check of each car (default `E:/openblack/deploy-gate/reference`). |
+| `paths.gateReference` | The gate pictures of the live web build, for the web check of each car (default `deploy-gate/reference` beside the build folders: `E:/openblack/deploy-gate/reference` on Windows). |
 | `tools.obBuild` | The build tool. Default: `tools/build/ob-build` in the main checkout. |
 | `tools.clangFormat` | clang-format for the automatic conflict fixes. |
 | `train.extraCheck` | Optional. A script that checks the car on another machine: called with `start <worktree> <batch>` before the build, and `report <worktree> <batch>` after it. A failed report stops the car. |
@@ -32,6 +32,24 @@ worktree finds the file in the main checkout. The values the train uses:
 | `train.aiSoak` | `true` or `false` (default `false`). When true, each car plays the short AI soak after the 3-client net check (`scripts/ai_soak_car.sh`: TwoGods with computer gods only for 2000 turns and the 32-god map for 1200 turns, with desktop observers on the car's RelWithDebInfo build). It is a report only: the result is in `car-aisoak.log` (moved to `carlogs/batch<name>-car-aisoak.log`) and the step never stops a car, whatever the exit code (0 pass or skipped, 2 no build, 20 a game parted, 21 no result, 22 the time limit of 40 minutes ended it, with an `AI SOAK: FAIL` line). It adds about 7 to 10 minutes to a car. |
 
 Run `python .claude/obconfig.py shell` to see the values the scripts get.
+
+## Windows and Linux
+
+The scripts run in Git Bash on Windows and in bash on Linux. `scripts/platform.sh` holds the differences: the program
+suffix (`.exe` or none), a `python` command on systems that have only `python3`, `ob_path` (cygpath on Windows only),
+`headless` and the stop of a process tree by its own process id. On Linux:
+
+- `tools.obBuild` and `ob-web` build with GCC (ob-build) and Emscripten from `tools.emsdk` (default
+  `~/tools/emsdk-6.0.13`). Every game of a check draws on a virtual X display: `headless` runs the command under
+  `xvfb-run`, and each sim tool starts itself again under `xvfb-run` (`tools/sim/sim_paths.py` `run_headless`;
+  `OB_HEADLESS=0` keeps the desktop display). The Debian packages `xvfb`, `python3-pil` (uz_shots.py) and `chromium`
+  (the web check) must be installed.
+- The "Linux GCC server" step (`train.linuxGccServer`) is skipped: the car's Debug, RelWithDebInfo and ship builds
+  are GCC builds already.
+- The web check finds Chrome or Chromium on PATH (`OB_CHROME` names another) and runs WebGPU on Vulkan.
+- The wrappers in `paths.mergeTrain` (`run_queue.sh`, `batch.sh`, `car_finish.sh`, `check_lost.sh`) run the scripts
+  of the main checkout. `OB_TRAIN_SCRIPTS` names another scripts folder, and `OPENBLACK_CONFIG` another settings file
+  (for example one whose `tools.obBuild` is the ob-build of a worktree), for a car that brings its own train changes.
 
 ## Files
 
@@ -50,8 +68,9 @@ Scripts, in this skill's `scripts/` folder (call them by their full path from an
 | `check_lost.sh` | Lists unmerged cars missing from both order files. Run before you choose the next work. The output must be empty. |
 | `prep_hand.sh`, `post_hand.sh` | Start and end a hand car, with vanilla-bugs row renumbering (`old:new`). |
 | `nc3_check.sh <worktree> <build dir>` | The 3-client net check of each car. |
-| `web_check.sh <worktree> <web build dir> <out>` | The web check of each car: one Release web build (`ob-web`), then the web part of the pre-deploy gate on WebGPU with the gate reference (`paths.gateReference`, default `E:/openblack/deploy-gate/reference`): OK answers the first question, Land 1 draws with colours like the live build, no graphics device error in the console. FAIL stops the car (exit 18); the web build folder `prm-wtb<batch>-web` stays for a look, else it is deleted. About 7 to 10 minutes more for each car (a web build of about 4 minutes with a warm cache, then a gate run of 3 to 6 minutes). |
-| `uz_shots.py <ref exe> <new exe> <out dir>` | The pixel check of old against new master (needs `paths.gameData`). |
+| `web_check.sh <worktree> <web build dir> <out>` | The web check of each car: one Release web build (`ob-web`), then the web part of the pre-deploy gate on WebGPU with the gate reference (`paths.gateReference`, default `deploy-gate/reference` beside the build folders): OK answers the first question, Land 1 draws with colours like the live build, no graphics device error in the console. FAIL stops the car (exit 18); the web build folder `prm-wtb<batch>-web` stays for a look, else it is deleted. About 7 to 10 minutes more for each car (a web build of about 4 minutes with a warm cache, then a gate run of 3 to 6 minutes). |
+| `post_merge_checks.sh <worktree> <new bin> <reference bin> <out> [ctest regex]` | The post-merge checks of one batch in one run (pixels, server_check Land 1, the mpm_2p_1 and TwoGods net_checks, `net_plain_check.sh`, 3 repeat sims, the load at turn 500, save_sweep, and the car tests of the regex). Each check writes `<out>/<name>.txt` with an `rc` line; the last line is `ALLFIN`. Run it in the background. |
+| `uz_shots.py <ref exe> <new exe> <out dir>` | The pixel check of old against new master (needs `paths.gameData` and Pillow). The programs are `openblack.exe` on Windows and `openblack` on Linux, for example `<builds>/master-bin/<commit>/RelWithDebInfo/openblack`. |
 | `resolve_*.py`, `union_conflicts.py`, `includes_only.py`, `fix_kind_names.py`, `hunk.py`, `sort_rows.py` | Conflict helpers. `hunk.py` resolves one conflict block by hand. |
 
 A car that stops with exit 23 (tidy) has a finding on a line that one of its lanes changed. The output lists each
@@ -120,7 +139,7 @@ main hash. Its steps:
    find the branch (build without it), drop it from the line, run the rest again, and report it.
 4. As soon as the PR merges, release the merge build lock and tell the lead the PR number and the new main hash, so
    the next batch can build. Do not touch the next batch's worktree or builds.
-   Post-merge checks ONCE per batch on the new main branch: `uz_shots.py` pixels old against new (name the car that
+   Post-merge checks ONCE per batch on the new main branch (`scripts/post_merge_checks.sh` runs them all): `uz_shots.py` pixels old against new (name the car that
    explains each changed scene), server_check Land 1 100/100, net_check mpm_2p_1 with 2 clients for 2000 turns, a
    TwoGods all-computer net_check with 2 observers, plus any car-specific check from its queue line.
    Also run `scripts/net_plain_check.sh <worktree> <bin folder> <out folder>` once (exit 0 needed). It is the
