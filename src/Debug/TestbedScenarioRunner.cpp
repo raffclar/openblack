@@ -1357,16 +1357,17 @@ void Runner::Update(float seconds)
 		}
 		return IsFree(command.creature);
 	});
-	const auto turn = Locator::time::has_value() ? std::optional(Locator::time::value().GetTurn()) : std::nullopt;
-	if (_followedGives.has_value() && turn.has_value())
+	const bool hasTurn = Locator::time::has_value();
+	const uint32_t turn = hasTurn ? Locator::time::value().GetTurn() : 0;
+	if (_followedGives.has_value() && hasTurn)
 	{
-		due = _followedGives->DueAt(*turn, _scenario->commands.size());
+		due = _followedGives->DueAt(turn, _scenario->commands.size());
 	}
 	for (const auto index : due)
 	{
-		if (_giveObserver && turn.has_value())
+		if (_giveObserver && hasTurn)
 		{
-			_giveObserver(*turn, index);
+			_giveObserver(turn, index);
 		}
 		Give(_scenario->commands[index]);
 	}

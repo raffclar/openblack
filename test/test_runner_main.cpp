@@ -11,6 +11,7 @@
 // test source with --openblack-test-source=<source, relative to the test folder>, and it runs only the tests written
 // in that source. Without the option it runs every test, as a test program with Google Test's own main would.
 
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 
@@ -137,6 +138,11 @@ void ReadCheckoutFolders(const std::filesystem::path& folder)
 
 int main(int argc, char** argv)
 {
+#if defined(SIGPIPE)
+	// The tests start the game server in this program. As in openblack-server, a write to a socket that the other side
+	// closed must give an error that the server handles, not a signal that stops the tests.
+	std::signal(SIGPIPE, SIG_IGN);
+#endif
 	ReadCheckoutFolders(ProgramFolder(argv[0]));
 	testing::InitGoogleTest(&argc, argv);
 	testing::UnitTest::GetInstance()->listeners().Append(new FreshStateListener);

@@ -1,9 +1,10 @@
 """The default places of the sim tools on each computer: the game data, the build folders and the names of the programs.
 
 On Windows the builds are in E:/openblack/builds/<worktree>/bin/<config> (ob-build) and the game data is in
-C:/projects/black. On the Mac build box the lanes root is ~/projects/openblack: the trees are in trees/<name>, the builds in
-builds/<name>/<config>/bin (ob-mac.sh) and the game data is in ~/projects/black. OB_BUILDS and OB_GAME_PATH change the
-defaults on each computer.
+C:/projects/black. On Linux the builds are in <paths.builds>/<worktree>/bin/<config> (ob-build) and the game data is in
+paths.gameData, from .claude/openblack.local.json (.claude/obconfig.py). On the Mac build box the lanes root is
+~/projects/openblack: the trees are in trees/<name>, the builds in builds/<name>/<config>/bin (ob-mac.sh) and the game
+data is in ~/projects/black. OB_BUILDS and OB_GAME_PATH change the defaults on each computer.
 """
 
 import os
@@ -11,17 +12,71 @@ import shutil
 import sys
 
 IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
 EXE = ".exe" if os.name == "nt" else ""
 LANES_ROOT = os.path.expanduser("~/projects/openblack")
+
+
+def _setting(dotted):
+    """A value of .claude/openblack.local.json (through .claude/obconfig.py), or None"""
+    claude = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".claude")
+    if not os.path.isfile(os.path.join(claude, "obconfig.py")):
+        return None
+    sys.path.insert(0, claude)
+    try:
+        import obconfig
+        config, _ = obconfig.load()
+        return obconfig.lookup(config, dotted) or None
+    except (OSError, ValueError):
+        return None
+    finally:
+        sys.path.remove(claude)
+
 
 if IS_MAC:
     DEFAULT_BUILDS = os.environ.get("OB_BUILDS", os.path.join(LANES_ROOT, "builds"))
     DEFAULT_GAME_PATH = os.environ.get("OB_GAME_PATH", os.path.expanduser("~/projects/black"))
     DEFAULT_RUNS = os.path.join(LANES_ROOT, "sim-runs")
+elif IS_LINUX:
+    _BUILDS = _setting("paths.builds") or "/mnt/dev_1/openblack/builds"
+    DEFAULT_BUILDS = os.environ.get("OB_BUILDS", _BUILDS)
+    DEFAULT_GAME_PATH = os.environ.get("OB_GAME_PATH", _setting("paths.gameData") or "/mnt/dev_1/projects/black")
+    DEFAULT_RUNS = os.path.join(os.path.dirname(_BUILDS.rstrip("/")), "sim-runs")
 else:
     DEFAULT_BUILDS = os.environ.get("OB_BUILDS", "E:/openblack/builds")
     DEFAULT_GAME_PATH = os.environ.get("OB_GAME_PATH", "C:/projects/black")
     DEFAULT_RUNS = "E:/openblack/sim-runs"
+
+
+def _default_chrome():
+    """Chrome of this computer: OB_CHROME, else the Windows install folder, else the first Chrome or Chromium on PATH"""
+    if os.environ.get("OB_CHROME"):
+        return os.environ["OB_CHROME"]
+    if os.name == "nt":
+        return "C:/Program Files/Google/Chrome/Application/chrome.exe"
+    names = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome")
+    return next((found for found in map(shutil.which, names) if found), "google-chrome")
+
+
+DEFAULT_CHROME = _default_chrome()
+
+
+def run_headless():
+    """On Linux, starts this script again under xvfb-run, so the games that it starts draw on a virtual X display: they
+    do not open on the desktop and a person at the desktop cannot change their window size. All the games of the
+    script use the one display. OB_HEADLESS=0 keeps the desktop display. Returns when no new start is necessary (not
+    Linux, already under xvfb-run, OB_HEADLESS=0, or no xvfb-run)."""
+    if not IS_LINUX or os.environ.get("OB_HEADLESS", "1") == "0" or os.environ.get("OB_XVFB") == "1":
+        return
+    xvfb = shutil.which("xvfb-run")
+    if xvfb is None:
+        print("note: no xvfb-run (Debian package xvfb): the games open on the desktop display", file=sys.stderr)
+        return
+    sys.stdout.flush()
+    sys.stderr.flush()
+    environment = dict(os.environ, OB_XVFB="1")
+    command = [sys.executable, *getattr(sys, "orig_argv", [sys.executable, *sys.argv])[1:]]
+    os.execve(xvfb, [xvfb, "-a", "-s", "-screen 0 1920x1080x24", *command], environment)
 
 
 # The SENTRY_DSN value that stops all the error reports of the test runs. A shipping build has the DSN of the live Sentry

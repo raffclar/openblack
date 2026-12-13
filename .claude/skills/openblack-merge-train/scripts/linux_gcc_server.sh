@@ -15,6 +15,13 @@
 # tree) and vcpkg-binary/ (the vcpkg binary cache). The build is not parallel to the Windows checks; WSL uses all cores.
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CLAUDE_DIR=$(cd "$HERE/../../.." && pwd)
+source "$HERE/platform.sh"
+# On Linux the car's own builds are GCC builds already: Debug and RelWithDebInfo with all targets and -Werror, and the
+# ship build of openblack and openblack-server with the developer tools off. A second GCC build in WSL adds nothing.
+if [ $OB_ON_WINDOWS = 0 ]; then
+  echo "gcc: skipped (this machine is Linux: the car's Debug, RelWithDebInfo and ship builds are GCC $(gcc -dumpversion 2>/dev/null) builds)"
+  exit 0
+fi
 eval "$(python "$CLAUDE_DIR/obconfig.py" shell)" || { echo "gcc: cannot read the skill settings"; exit 20; }
 WT=${1:?usage: linux_gcc_server.sh <worktree>}
 case "$(echo "$OB_LINUX_GCC" | tr 'A-Z' 'a-z')" in

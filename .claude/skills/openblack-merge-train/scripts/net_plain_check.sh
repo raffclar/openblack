@@ -6,9 +6,11 @@
 # the turn. So a frame step that changes the synced world parts this run, as it parts a live game (Sentry OPENBLACK-N).
 # A run with --hash-parts or --hash-fields hashes in the turn and does not find it. Exit 0 when every expect is met,
 # both slots are the same and no client resumes; exit 16 otherwise.
-# A person or a program on the desk can change the size of a client window. Then the hand input plays at other points,
+# A person or a program on the desk can change the size of a client window (Windows; on Linux the clients draw on a
+# virtual X display, see platform.sh). Then the hand input plays at other points,
 # and net_check gives exit 3: all else is the same, but the input of a slot is not judged. The check then runs one time
 # more in <out folder>/again, and the result of that run is the result of the check.
+source "$(dirname "$0")/platform.sh"
 WT=$1; BIN=$2; O=$3
 HI=$WT/tools/sim/hand_inputs
 rm -rf "$O"; mkdir -p "$O"
@@ -20,7 +22,7 @@ for n in 1 2; do
 done
 cd "$WT" || exit 16
 plain_run() {
-  python tools/sim/net_check.py --bin "$BIN" --out "$1" --turns 2000 --land "Online Maps/mpm_2p_1.map" \
+  headless python tools/sim/net_check.py --bin "$BIN" --out "$1" --turns 2000 --land "Online Maps/mpm_2p_1.map" \
     --input2-delay-frames 300 --camera-again-after 700 "${A[@]}" > "$1/stdout.txt" 2>&1 </dev/null
 }
 plain_run "$O"

@@ -222,10 +222,20 @@ def _is_v17(program):
     return re.search(r"version 17\.", out) is not None
 
 
+def _setting_values(root, env_name, git_key, config_key):
+    """Every value of a setting (environment, git, settings file), in that order: a value from another machine can
+    name a folder that does not exist here, so a caller tries each one."""
+    values = [os.environ.get(env_name, "").strip(), _git("config", "--get", git_key, cwd=root)[1].strip(),
+              _config_value(root, config_key)]
+    return [value for value in values if value]
+
+
 def find_clang_tidy(root):
-    folder = _setting(root, "OB_CLANG_TIDY_DIR", "openblack.clangTidyDir", "tools.clangTidy17Dir")
+    folders = _setting_values(root, "OB_CLANG_TIDY_DIR", "openblack.clangTidyDir", "tools.clangTidy17Dir")
+    # The LLVM 17 folder of clang-format can also hold clang-tidy 17 (one Python environment for both programs)
+    folders += _setting_values(root, "OB_CLANG_FORMAT_DIR", "openblack.clangFormatDir", "tools.clangFormat17Dir")
     candidates = []
-    if folder:
+    for folder in folders:
         for name in ("clang-tidy.exe", "clang-tidy"):
             candidates.append(os.path.join(folder, name))
     candidates += [shutil.which("clang-tidy-17"), shutil.which("clang-tidy")]

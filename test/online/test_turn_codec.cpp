@@ -2074,8 +2074,10 @@ TEST(TurnCodec, TheDecoderRefusesAScriptActOfNoKindOrWithTooManyParameters)
 	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
 	constexpr size_t k_Act = 10;
 	constexpr size_t k_Count = k_Act + 1 + 4 + 4 + 2 + 4;
-	const EditorScript start {.act = EditorScript::Act::Start, .id = 3, .parameters = {1.0f}};
-	auto bytes = encode(start);
+	// The encoder gets its own command and not a copy. A copy gives a false overflow warning from GCC 14.
+	const auto makeStart = [] { return EditorScript {.act = EditorScript::Act::Start, .id = 3, .parameters = {1.0f}}; };
+	const auto start = makeStart();
+	auto bytes = encode(makeStart());
 	ASSERT_EQ(bytes.size(), k_Count + 1 + 4);
 	ASSERT_EQ(Decode(bytes).error, DecodeError::None);
 	EXPECT_EQ(std::get<EditorScript>(std::get<CommandBlock>(*Decode(bytes).frame).actions.front()), start);

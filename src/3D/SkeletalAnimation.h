@@ -264,7 +264,7 @@ public:
 #if defined(OPENBLACK_SKELETAL_SSE)
 		for (size_t r = 0; r < 3; ++r)
 		{
-			rows._rows[r] = LoadRow(m[r]);
+			rows._rows[r].lanes = LoadRow(m[r]);
 		}
 #else
 		rows._rows = m;
@@ -278,7 +278,7 @@ public:
 		Matrix m;
 		for (size_t r = 0; r < 3; ++r)
 		{
-			StoreRow(m[r], _rows[r]);
+			StoreRow(m[r], _rows[r].lanes);
 		}
 		return m;
 #else
@@ -293,11 +293,11 @@ public:
 		TurnRows result;
 		for (size_t r = 0; r < 3; ++r)
 		{
-			const auto row = a._rows[r];
-			auto sum = _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(0, 0, 0, 0)), b._rows[0]);
-			sum = _mm_add_ps(sum, _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(1, 1, 1, 1)), b._rows[1]));
-			sum = _mm_add_ps(sum, _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(2, 2, 2, 2)), b._rows[2]));
-			result._rows[r] = sum;
+			const auto row = a._rows[r].lanes;
+			auto sum = _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(0, 0, 0, 0)), b._rows[0].lanes);
+			sum = _mm_add_ps(sum, _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(1, 1, 1, 1)), b._rows[1].lanes));
+			sum = _mm_add_ps(sum, _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(2, 2, 2, 2)), b._rows[2].lanes));
+			result._rows[r].lanes = sum;
 		}
 		return result;
 #else
@@ -310,13 +310,13 @@ public:
 	{
 #if defined(OPENBLACK_SKELETAL_SSE)
 		// The rows (a0 a1 a2), (b0 b1 b2) and (c0 c1 c2) become (a0 b0 c0), (a1 b1 c1) and (a2 b2 c2)
-		const auto ab01 = _mm_unpacklo_ps(m._rows[0], m._rows[1]);
-		const auto ab23 = _mm_unpackhi_ps(m._rows[0], m._rows[1]);
-		const auto c = m._rows[2];
+		const auto ab01 = _mm_unpacklo_ps(m._rows[0].lanes, m._rows[1].lanes);
+		const auto ab23 = _mm_unpackhi_ps(m._rows[0].lanes, m._rows[1].lanes);
+		const auto c = m._rows[2].lanes;
 		TurnRows result;
-		result._rows[0] = _mm_shuffle_ps(ab01, c, _MM_SHUFFLE(3, 0, 1, 0));
-		result._rows[1] = _mm_shuffle_ps(ab01, c, _MM_SHUFFLE(3, 1, 3, 2));
-		result._rows[2] = _mm_shuffle_ps(ab23, c, _MM_SHUFFLE(3, 2, 1, 0));
+		result._rows[0].lanes = _mm_shuffle_ps(ab01, c, _MM_SHUFFLE(3, 0, 1, 0));
+		result._rows[1].lanes = _mm_shuffle_ps(ab01, c, _MM_SHUFFLE(3, 1, 3, 2));
+		result._rows[2].lanes = _mm_shuffle_ps(ab23, c, _MM_SHUFFLE(3, 2, 1, 0));
 		return result;
 #else
 		return FromMatrix(skeletal_animation::Transpose(m._rows));
@@ -331,7 +331,8 @@ public:
 		TurnRows result;
 		for (size_t r = 0; r < 3; ++r)
 		{
-			result._rows[r] = _mm_add_ps(_mm_mul_ps(_mm_sub_ps(b._rows[r], a._rows[r]), by), a._rows[r]);
+			result._rows[r].lanes =
+			    _mm_add_ps(_mm_mul_ps(_mm_sub_ps(b._rows[r].lanes, a._rows[r].lanes), by), a._rows[r].lanes);
 		}
 		return result;
 #else
@@ -346,15 +347,15 @@ public:
 		TurnRows result;
 		for (size_t r = 0; r < 3; ++r)
 		{
-			const auto row = m._rows[r];
+			const auto row = m._rows[r].lanes;
 			// The squares add from x to z, as in the code for one number
 			const auto squares = _mm_mul_ps(row, row);
 			auto sum = _mm_add_ss(squares, _mm_shuffle_ps(squares, squares, _MM_SHUFFLE(1, 1, 1, 1)));
 			sum = _mm_add_ss(sum, _mm_shuffle_ps(squares, squares, _MM_SHUFFLE(2, 2, 2, 2)));
 			const auto length = _mm_sqrt_ss(sum);
-			result._rows[r] = _mm_comigt_ss(length, _mm_setzero_ps()) != 0
-			                      ? _mm_div_ps(row, _mm_shuffle_ps(length, length, _MM_SHUFFLE(0, 0, 0, 0)))
-			                      : row;
+			result._rows[r].lanes = _mm_comigt_ss(length, _mm_setzero_ps()) != 0
+			                            ? _mm_div_ps(row, _mm_shuffle_ps(length, length, _MM_SHUFFLE(0, 0, 0, 0)))
+			                            : row;
 		}
 		return result;
 #else
@@ -375,7 +376,14 @@ private:
 		_mm_storel_pi(reinterpret_cast<__m64*>(row.data()), value);
 		_mm_store_ss(&row[2], _mm_movehl_ps(value, value));
 	}
-	std::array<__m128, 3> _rows {};
+	/// One row in four lanes. GCC ignores the attributes of __m128 in a template argument, thus the array keeps rows in
+	/// this struct and not __m128. The struct has the size and the alignment of __m128.
+	struct Row
+	{
+		__m128 lanes;
+	};
+	static_assert(sizeof(Row) == sizeof(__m128) && alignof(Row) == alignof(__m128));
+	std::array<Row, 3> _rows {};
 #else
 	OPENBLACK_SKELETAL_INLINE static TurnRows FromMatrix(const Matrix& m)
 	{

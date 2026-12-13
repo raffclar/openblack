@@ -115,7 +115,9 @@ TEST(NetworkFaults, ALostPacketComesAfterTheTimeToSendAgainAndTheNextMessagesWai
 	int64_t now = 0;
 	// Each packet is lost the most times in a row
 	FaultyWebSocketServer faulty(sockets, NetworkFaults {.lossPercent = 100}, [&now] { return now; });
-	faulty.SetHandlers(Received {}.Handlers());
+	// The handlers write to this object, so it must live until the end of the test
+	Received received;
+	faulty.SetHandlers(received.Handlers());
 	sockets.handlers.opened(1);
 	EXPECT_TRUE(faulty.SendText(1, "turn 1"));
 	now = 1'000;
@@ -137,7 +139,9 @@ TEST(NetworkFaults, SomeLossesMakeSomePacketsLateAndKeepTheOrder)
 	FakeServerSockets sockets;
 	int64_t now = 0;
 	FaultyWebSocketServer faulty(sockets, NetworkFaults {.lossPercent = 30, .seed = 7}, [&now] { return now; });
-	faulty.SetHandlers(Received {}.Handlers());
+	// The handlers write to this object, so it must live until the end of the test
+	Received received;
+	faulty.SetHandlers(received.Handlers());
 	sockets.handlers.opened(1);
 	std::vector<std::string> expected;
 	for (int i = 0; i < 200; ++i)

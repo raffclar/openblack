@@ -239,7 +239,7 @@ LOAD_SECONDS = 600
 # The time that the clients get to end after the server ended. A client that still runs then waits for turns that no
 # server sends, and only tries to join again.
 SERVER_GONE_SECONDS = 30
-DEFAULT_CHROME = os.environ.get("OB_CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe")
+DEFAULT_CHROME = sim_paths.DEFAULT_CHROME
 DEFAULT_NODE = os.environ.get("OB_NODE", "node")
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
@@ -4605,7 +4605,7 @@ def main():
     parser.add_argument("--web-remote", action="store_true",
                         help="with --web-client, start no Chrome: write web/join.json and wait for web/done, which "
                              "tools/sim/web_remote.py writes from another computer")
-    parser.add_argument("--chrome", default=os.environ.get("OB_CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe"))
+    parser.add_argument("--chrome", default=DEFAULT_CHROME)
     parser.add_argument("--all-computer-gods", action="store_true",
                         help="the AI soak: the room has no human god, every god with a citadel is a computer god; all the "
                              "clients are observers (--observers, --web-client)")
@@ -5929,4 +5929,5 @@ def rows_against_server(server_dir, client_dir):
 
 
 if __name__ == "__main__":
+    sim_paths.run_headless()
     sys.exit(main())

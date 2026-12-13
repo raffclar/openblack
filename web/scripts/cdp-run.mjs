@@ -108,8 +108,14 @@ const consoleFile = path.join(out, 'console.log');
 writeFileSync(consoleFile, '');
 
 const port = 9300 + Math.floor(Math.random() * 600);
-const graphics = flag('--gpu')
+// The GPU of this computer: Direct3D 11 on Windows, Vulkan on Linux (WebGPU there needs the Vulkan feature and the
+// unsafe WebGPU switch of Chrome)
+const gpuSwitches = process.platform === 'win32'
   ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']
+  : ['--use-angle=vulkan', '--enable-features=Vulkan,VulkanFromANGLE', '--enable-unsafe-webgpu', '--enable-gpu',
+     '--ignore-gpu-blocklist'];
+const graphics = flag('--gpu')
+  ? gpuSwitches
   : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const chrome = spawn(chromePath, [
   '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run',

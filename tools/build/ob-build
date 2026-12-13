@@ -7,7 +7,7 @@
 #
 # openblack is licensed under the GNU General Public License version 3.
 # ******************************************************************************
-# ob-build: the one build script every openblack agent and the PR manager uses on Windows.
+# ob-build: the one build script every openblack agent and the PR manager uses on Windows and on Linux.
 #
 #   ob-build configure [--worktree PATH] [--build-dir PATH] [--config Debug|RelWithDebInfo|Release] [--fresh]
 #   ob-build build     [options] [target...] [-- ninja arguments]
@@ -52,6 +52,15 @@
 # this off. Links go
 # through ob-link (see ob-link.c): all builds on the machine together run at most (memory - reserve) /
 # OB_LINK_MEMORY_MB (12000) links, and each link waits for that much free memory, at most OB_LINK_WAIT seconds (900).
+#
+# Linux: the same commands and folders, with these differences. The compiler is GCC (OB_COMPILER=clang selects clang).
+# The compiler cache is sccache when it is on PATH or in OB_SCCACHE, else ccache (OB_CCACHE, cache folder
+# <OB_ROOT>/cache/ccache). ob-cc, ob-link and ob-job are not used: Ninja's job pools limit the compiles to
+# OB_COMPILE_JOBS (16) and the links to OB_LINK_JOBS (2), and the CPU line comes from the shell. The links use lld or
+# mold when one is installed (OB_LINKER). The vcpkg triplet is
+# x64-linux and the programs have no .exe extension. OB_ROOT, OB_GAME_PATH, OB_MAIN_REPO and the screenshot root come
+# from .claude/openblack.local.json (paths.builds without /builds, paths.gameData, paths.mainCheckout,
+# paths.screenshots) when the environment does not set them.
 set -uo pipefail
 
 die() {
@@ -60,13 +69,49 @@ die() {
 }
 note() { echo "ob-build: $*" >&2; }
 
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*) OB_WINDOWS=1 ;;
+*) OB_WINDOWS=0 ;;
+esac
+
+# Path conversion. On Windows these are cygpath -m, -w and -u. On Linux a path stays as it is.
+ob_path() { if [ $OB_WINDOWS = 1 ]; then cygpath -m "$@"; else printf '%s\n' "${@: -1}"; fi; }
+ob_wpath() { if [ $OB_WINDOWS = 1 ]; then cygpath -w "$@"; else printf '%s\n' "${@: -1}"; fi; }
+ob_upath() { if [ $OB_WINDOWS = 1 ]; then cygpath -u "$@"; else printf '%s\n' "${@: -1}"; fi; }
+
 OB_SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-OB_ROOT=$(cygpath -m "${OB_ROOT:-E:/openblack}")
+
+# One value of .claude/openblack.local.json (through .claude/obconfig.py of this checkout), or nothing
+ob_setting() {
+	local script="$OB_SCRIPT_DIR/../../.claude/obconfig.py" python
+	[ -f "$script" ] || return 0
+	python=$(command -v python3 || command -v python) || return 0
+	"$python" "$script" get "$1" 2>/dev/null </dev/null | tr -d '\r' | head -1
+}
+
+if [ $OB_WINDOWS = 1 ]; then
+	EXE=.exe
+	OB_ROOT=$(cygpath -m "${OB_ROOT:-E:/openblack}")
+	OB_GAME_PATH=${OB_GAME_PATH:-C:/projects/black}
+	OB_SCREENSHOT_ROOT=${OB_SCREENSHOT_ROOT:-E:/openblack/screenshots}
+	OB_TRIPLET=x64-windows
+else
+	EXE=""
+	if [ -z "${OB_ROOT:-}" ]; then
+		OB_ROOT=$(ob_setting paths.builds)
+		OB_ROOT=${OB_ROOT%/}
+		OB_ROOT=${OB_ROOT%/builds}
+		OB_ROOT=${OB_ROOT:-/mnt/dev_1/openblack}
+	fi
+	[ -n "${OB_GAME_PATH:-}" ] || OB_GAME_PATH=$(ob_setting paths.gameData)
+	OB_GAME_PATH=${OB_GAME_PATH:-/mnt/dev_1/projects/black}
+	[ -n "${OB_SCREENSHOT_ROOT:-}" ] || OB_SCREENSHOT_ROOT=$(ob_setting paths.screenshots)
+	OB_SCREENSHOT_ROOT=${OB_SCREENSHOT_ROOT:-$OB_ROOT/screenshots}
+	OB_TRIPLET=x64-linux
+fi
 OB_BUILDS="$OB_ROOT/builds"
 OB_CACHE="$OB_ROOT/cache"
 OB_ROOTS_FILE="$OB_CACHE/ob-build-roots.txt"
-OB_GAME_PATH=${OB_GAME_PATH:-C:/projects/black}
-OB_SCREENSHOT_ROOT=${OB_SCREENSHOT_ROOT:-E:/openblack/screenshots}
 CONFIG=${OB_CONFIG:-Debug}
 
 WT=""
@@ -79,12 +124,12 @@ resolve_folders() {
 		WT=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git worktree; pass --worktree PATH"
 	fi
 	[ -d "$WT" ] || die "no worktree at $WT"
-	WT=$(cygpath -m "$(cd "$WT" && pwd)")
+	WT=$(ob_path "$(cd "$WT" && pwd)")
 	[ -f "$WT/CMakeLists.txt" ] && [ -f "$WT/vcpkg.json" ] || die "$WT is not an openblack worktree"
 	if [ -z "$B" ]; then
 		B=${OB_BUILD_DIR:-$OB_BUILDS/$(basename "$WT")}
 	fi
-	B=$(cygpath -m "$B")
+	B=$(ob_path "$B")
 	# Each build folder installs its own packages, restored from the shared binary cache: worktrees on different commits
 	# fight over a shared tree
 	OB_VCPKG_INSTALLED="$B/vcpkg_installed"
@@ -145,7 +190,7 @@ find_vs() {
 	VS=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 \
 		-property installationPath | tr -d '\r' | head -1)
 	[ -n "$VS" ] || die "no Visual Studio with the C++ x64 tools found"
-	VS=$(cygpath -m "$VS")
+	VS=$(ob_path "$VS")
 	mkdir -p "$OB_CACHE/msvc-env" && printf '%s' "$VS" >"$saved.$$" && mv -f "$saved.$$" "$saved"
 }
 
@@ -153,7 +198,7 @@ first_existing() {
 	local candidate
 	for candidate in "$@"; do
 		if [ -n "$candidate" ] && [ -f "$candidate" ]; then
-			cygpath -m "$candidate"
+			ob_path "$candidate"
 			return 0
 		fi
 	done
@@ -162,16 +207,49 @@ first_existing() {
 
 find_sccache() {
 	local winget
-	winget=$(cygpath -u "${LOCALAPPDATA:-C:/Users/$USERNAME/AppData/Local}")/Microsoft/WinGet/Packages
+	winget=$(ob_upath "${LOCALAPPDATA:-C:/Users/$USERNAME/AppData/Local}")/Microsoft/WinGet/Packages
 	winget=$(ls -d "$winget"/Mozilla.sccache*/*/sccache.exe 2>/dev/null | head -1)
 	SCCACHE=$(first_existing "${OB_SCCACHE:-}" "$(command -v sccache 2>/dev/null)" "$winget") ||
 		die "sccache not found; winget install Mozilla.sccache, or set OB_SCCACHE"
 }
 
+# Linux: cmake, ninja, the compilers and the compiler cache from PATH (or the OB_* variables)
+find_tools_linux() {
+	CMAKE=$(first_existing "${OB_CMAKE:-}" "$(command -v cmake 2>/dev/null)") || die "cmake not found; set OB_CMAKE"
+	CTEST="$(dirname "$CMAKE")/ctest"
+	[ -x "$CTEST" ] || CTEST=$(command -v ctest 2>/dev/null) || die "ctest not found next to $CMAKE"
+	NINJA=$(first_existing "${OB_NINJA:-}" "$(command -v ninja 2>/dev/null)") || die "ninja not found; set OB_NINJA"
+	case "${OB_COMPILER:-gcc}" in
+	gcc)
+		CC_PROGRAM=$(command -v gcc 2>/dev/null) && CXX_PROGRAM=$(command -v g++ 2>/dev/null) ||
+			die "gcc and g++ not found; install them or set OB_COMPILER=clang"
+		;;
+	clang)
+		CC_PROGRAM=$(command -v clang 2>/dev/null || ls /usr/bin/clang-[0-9]* 2>/dev/null | sort -V | tail -1)
+		[ -n "$CC_PROGRAM" ] || die "clang not found"
+		CXX_PROGRAM=${CC_PROGRAM/clang/clang++}
+		[ -x "$CXX_PROGRAM" ] || die "$CXX_PROGRAM not found"
+		;;
+	*) die "unknown OB_COMPILER '${OB_COMPILER}' (gcc or clang)" ;;
+	esac
+	SCCACHE=$(first_existing "${OB_SCCACHE:-}" "$(command -v sccache 2>/dev/null)") || SCCACHE=""
+	CCACHE=""
+	if [ -z "$SCCACHE" ]; then
+		CCACHE=$(first_existing "${OB_CCACHE:-}" "$(command -v ccache 2>/dev/null)") ||
+			die "neither sccache nor ccache found; install ccache, or set OB_SCCACHE or OB_CCACHE"
+	fi
+	VCPKG_ROOT_DIR=${OB_VCPKG_ROOT:-$OB_ROOT/vcpkg-5de6d1f}
+	[ -f "$VCPKG_ROOT_DIR/scripts/buildsystems/vcpkg.cmake" ] || die "no vcpkg at $VCPKG_ROOT_DIR; set OB_VCPKG_ROOT"
+}
+
 find_tools() {
+	if [ $OB_WINDOWS = 0 ]; then
+		find_tools_linux
+		return
+	fi
 	[ -n "${VS:-}" ] || find_vs
 	local clion
-	clion=$(cygpath -u "${LOCALAPPDATA:-C:/Users/$USERNAME/AppData/Local}/Programs/CLion/bin")
+	clion=$(ob_upath "${LOCALAPPDATA:-C:/Users/$USERNAME/AppData/Local}/Programs/CLion/bin")
 	CMAKE=$(first_existing "${OB_CMAKE:-}" "$clion/cmake/win/x64/bin/cmake.exe" \
 		"$VS/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe" "$(command -v cmake 2>/dev/null)") ||
 		die "cmake not found; set OB_CMAKE"
@@ -181,12 +259,13 @@ find_tools() {
 		die "ninja not found; set OB_NINJA"
 	find_sccache
 	# One vcpkg for every worktree (never a worktree's own copy), so packages' ABI hashes agree in the shared binary cache
-	VCPKG_ROOT_DIR=$(cygpath -m "${OB_VCPKG_ROOT:-E:/openblack/vcpkg-5de6d1f}")
+	VCPKG_ROOT_DIR=$(ob_path "${OB_VCPKG_ROOT:-E:/openblack/vcpkg-5de6d1f}")
 	[ -f "$VCPKG_ROOT_DIR/scripts/buildsystems/vcpkg.cmake" ] || die "no vcpkg at $VCPKG_ROOT_DIR; set OB_VCPKG_ROOT"
 }
 
 # The Visual Studio developer environment (vcvars64.bat), captured once per toolset version and cached
 load_msvc() {
+	[ $OB_WINDOWS = 1 ] || return 0
 	[ -z "${OB_MSVC_LOADED:-}" ] || return 0
 	[ -n "${VS:-}" ] || find_vs
 	local version
@@ -200,10 +279,10 @@ load_msvc() {
 		cat >"$tmp/env.cmd" <<-EOF
 			@echo off
 			set >"%~dp0before.txt"
-			call "$(cygpath -w "$VS/VC/Auxiliary/Build/vcvars64.bat")" >nul 2>&1
+			call "$(ob_wpath "$VS/VC/Auxiliary/Build/vcvars64.bat")" >nul 2>&1
 			set >"%~dp0after.txt"
 		EOF
-		cmd.exe //d //c "$(cygpath -w "$tmp/env.cmd")" >/dev/null 2>&1
+		cmd.exe //d //c "$(ob_wpath "$tmp/env.cmd")" >/dev/null 2>&1
 		[ -s "$tmp/after.txt" ] || die "running vcvars64.bat failed"
 		awk -v keep="INCLUDE LIB LIBPATH VCINSTALLDIR VCToolsInstallDir VCToolsVersion VCToolsRedistDir VSINSTALLDIR \
 VisualStudioVersion WindowsSdkDir WindowsSDKVersion WindowsSdkBinPath WindowsSdkVerBinPath WindowsLibPath UCRTVersion \
@@ -231,9 +310,9 @@ UniversalCRTSdkDir ExtensionSdkDir DevEnvDir Platform CommandPromptType VSCMD_AR
 	fi
 	# shellcheck disable=SC1090
 	. "$cache"
-	[ -z "${OB_MSVC_PATH:-}" ] || PATH="$(cygpath -u -p "$OB_MSVC_PATH"):$PATH"
+	[ -z "${OB_MSVC_PATH:-}" ] || PATH="$(ob_upath -p "$OB_MSVC_PATH"):$PATH"
 	export PATH
-	CL="$(cygpath -m "$VCToolsInstallDir")/bin/Hostx64/x64/cl.exe"
+	CL="$(ob_path "$VCToolsInstallDir")/bin/Hostx64/x64/cl.exe"
 	CL=${CL//\/\//\/}
 	[ -f "$CL" ] || die "cl.exe not found at $CL"
 	OB_MSVC_LOADED=1
@@ -251,7 +330,7 @@ build_launcher() {
 		mkdir -p "$OB_CACHE/bin"
 		local tmp
 		tmp=$(mktemp -d)
-		(cd "$tmp" && "$CL" //nologo //O2 //W4 //WX //MT "$(cygpath -w "$source")" //Fe:"$name.exe" >build.log 2>&1) ||
+		(cd "$tmp" && "$CL" //nologo //O2 //W4 //WX //MT "$(ob_wpath "$source")" //Fe:"$name.exe" >build.log 2>&1) ||
 			{ cat "$tmp/build.log" >&2; die "could not build $name.exe"; }
 		mv "$tmp/$name.exe" "$exe" 2>/dev/null || [ -f "$exe" ] || die "could not install $exe"
 		rm -rf "$tmp"
@@ -262,6 +341,7 @@ build_launcher() {
 # ob-cc keeps Ninja's header dependencies pointing at this folder after a cache hit from another one; ob-link limits
 # the links of all builds on the machine to the memory they need
 build_ob_cc() {
+	[ $OB_WINDOWS = 1 ] || return 0
 	load_msvc
 	OB_CC=$(build_launcher ob-cc) || exit 1
 	OB_LINK=$(build_launcher ob-link) || exit 1
@@ -348,12 +428,12 @@ register_roots() {
 # directories are fixed when it starts), and each restart sent the compiles of every other build to the compiler
 # without the cache. The server runs in the command's ob-job, so the build's CPU time includes its compiles.
 sccache_env() {
-	export SCCACHE_DIR=${SCCACHE_DIR:-$(cygpath -w "$OB_CACHE/sccache")}
+	export SCCACHE_DIR=${SCCACHE_DIR:-$(ob_wpath "$OB_CACHE/sccache")}
 	export SCCACHE_CACHE_SIZE=${SCCACHE_CACHE_SIZE:-150G}
 	# A server that an interrupted ob-build left behind stops by itself
 	export SCCACHE_IDLE_TIMEOUT=${OB_SCCACHE_IDLE:-900}
-	export VCPKG_DEFAULT_BINARY_CACHE=${VCPKG_DEFAULT_BINARY_CACHE:-$(cygpath -w "$OB_CACHE/vcpkg-binary")}
-	mkdir -p "$(cygpath -u "$VCPKG_DEFAULT_BINARY_CACHE")"
+	export VCPKG_DEFAULT_BINARY_CACHE=${VCPKG_DEFAULT_BINARY_CACHE:-$(ob_wpath "$OB_CACHE/vcpkg-binary")}
+	mkdir -p "$(ob_upath "$VCPKG_DEFAULT_BINARY_CACHE")"
 	# The base directories are the worktree and the build folder's vcpkg packages, not the build folder itself: a build
 	# folder's path must stay in the cache key wherever a source holds it as text (TEST_BINARY_DIR), so no test runs
 	# with another folder's path built in. Elsewhere build folder paths only appear in include paths, which sccache
@@ -388,6 +468,10 @@ server_is_ours() {
 # Starts this command's own server on a free port near a port made from the build folder's name (or takes over the
 # server that an interrupted command in this folder left behind), and exports its port for the compiles
 ensure_sccache() {
+	if [ $OB_WINDOWS = 0 ]; then
+		compiler_cache_env_linux
+		return 0
+	fi
 	register_roots
 	sccache_env
 	[ -z "${OB_SERVER_PORT:-}" ] || return 0
@@ -410,6 +494,26 @@ ensure_sccache() {
 	done
 	unset SCCACHE_SERVER_PORT
 	note "warning: no free port for this build's sccache server near $base; the compiles use the default server"
+}
+
+# Linux: the compilers start through sccache or ccache directly. Both keep their cache in the cache folder; ccache
+# rewrites the paths under OB_ROOT as relative paths, so its header dependencies always name this folder's own files.
+compiler_cache_env_linux() {
+	export VCPKG_DEFAULT_BINARY_CACHE=${VCPKG_DEFAULT_BINARY_CACHE:-$OB_CACHE/vcpkg-binary}
+	mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+	# vcpkg builds the packages with one job per core and one more: it gets the same limit as the compiles
+	export VCPKG_MAX_CONCURRENCY=${VCPKG_MAX_CONCURRENCY:-${OB_COMPILE_JOBS:-16}}
+	if [ -n "$SCCACHE" ]; then
+		export SCCACHE_DIR=${SCCACHE_DIR:-$OB_CACHE/sccache}
+		export SCCACHE_CACHE_SIZE=${SCCACHE_CACHE_SIZE:-150G}
+		export SCCACHE_IDLE_TIMEOUT=${OB_SCCACHE_IDLE:-900}
+	else
+		export CCACHE_DIR=${CCACHE_DIR:-$OB_CACHE/ccache}
+		export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-150G}
+		export CCACHE_BASEDIR=${CCACHE_BASEDIR:-$OB_ROOT}
+		export CCACHE_NOHASHDIR=${CCACHE_NOHASHDIR:-1}
+		mkdir -p "$CCACHE_DIR"
+	fi
 }
 
 # "hits misses" in the JSON statistics on stdin
@@ -445,6 +549,14 @@ stop_sccache() {
 free_memory_mb() { awk '/^MemAvailable:/ { a = $2 } /^MemFree:/ { f = $2 } /^Cached:/ { c = $2 } END { if (a != "") print int(a / 1024); else if (f != "" && c != "") print int((f + c) / 1024); else if (f != "") print int(f / 1024) }' /proc/meminfo 2>/dev/null; }
 
 build_jobs() {
+	if [ $OB_WINDOWS = 0 ]; then
+		# Linux has no memory gate in front of the compiles: the job pools of the configure limit the compiles and links
+		local jobs=${CMAKE_BUILD_PARALLEL_LEVEL:-${OB_COMPILE_JOBS:-16}}
+		case "$jobs" in '' | *[!0-9]*) jobs=16 ;; esac
+		note "$(free_memory_mb) MiB of memory is free at the start: $jobs jobs, at most ${OB_LINK_JOBS:-2} links"
+		echo "$jobs"
+		return
+	fi
 	local wanted=${CMAKE_BUILD_PARALLEL_LEVEL:-8}
 	case "$wanted" in '' | *[!0-9]*) wanted=8 ;; esac
 	if [ "${OB_MEMORY_JOBS:-1}" != 0 ]; then
@@ -457,7 +569,65 @@ build_jobs() {
 
 # ---------------------------------------------------------------------------------------------------- commands
 
+# Linux: GCC (or clang) with sccache or ccache in front, the x64-linux packages and Ninja's job pools
+configure_args_linux() {
+	local werror=ON
+	[ "${OB_WERROR:-1}" != 0 ] || werror=OFF
+	local launcher=${SCCACHE:-$CCACHE}
+	ARGS=(
+		-S "$WT" -B "$B" -G "Ninja Multi-Config"
+		"-DCMAKE_MAKE_PROGRAM=$NINJA"
+		"-DCMAKE_CONFIGURATION_TYPES=Debug;RelWithDebInfo;Release"
+		"-DCMAKE_C_COMPILER=$CC_PROGRAM" "-DCMAKE_CXX_COMPILER=$CXX_PROGRAM"
+		"-DCMAKE_C_COMPILER_LAUNCHER=$launcher" "-DCMAKE_CXX_COMPILER_LAUNCHER=$launcher"
+		"-DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT_DIR/scripts/buildsystems/vcpkg.cmake"
+		-DOPENBLACK_USE_VCPKG=ON "-DVCPKG_TARGET_TRIPLET=$OB_TRIPLET"
+		"-DVCPKG_INSTALLED_DIR=$OB_VCPKG_INSTALLED" -DVCPKG_MANIFEST_INSTALL=ON
+		"-DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$B/vcpkg-buildtrees;--x-packages-root=$B/vcpkg-packages"
+		"-DOPENBLACK_WARNINGS_AS_ERRORS=$werror"
+		"-DOPENBLACK_COMPILE_JOBS=${OB_COMPILE_JOBS:-16}" "-DOPENBLACK_LINK_JOBS=${OB_LINK_JOBS:-2}"
+		-DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+	)
+	if [ -d "$WT/vcpkg-overlay-ports" ]; then
+		ARGS+=("-DVCPKG_OVERLAY_PORTS=$WT/vcpkg-overlay-ports")
+	else
+		ARGS+=(-UVCPKG_OVERLAY_PORTS)
+	fi
+	# The default GNU linker used more than 45 GB of memory for the Debug test program. lld (or mold) links it with a
+	# small part of that memory. OB_LINKER names the linker program; OB_LINKER=default keeps the compiler's own linker.
+	local linker=${OB_LINKER:-}
+	if [ -z "$linker" ]; then
+		linker=$(command -v ld.lld 2>/dev/null || command -v ld.mold 2>/dev/null ||
+			ls /usr/bin/ld.lld-[0-9]* 2>/dev/null | sort -V | tail -1)
+	fi
+	if [ -n "$linker" ] && [ "$linker" != default ]; then
+		[ -x "$linker" ] || die "the linker $linker is not a program"
+		# GCC finds a linker only by its plain name (ld.lld or ld.mold): a folder in the cache holds that name
+		local fuse dir="$OB_CACHE/linker-bin" kind
+		case "$(basename "$linker")" in
+		*mold*) fuse=mold ;;
+		*) fuse=lld ;;
+		esac
+		mkdir -p "$dir"
+		[ "$(readlink "$dir/ld.$fuse")" = "$linker" ] || ln -sfn "$linker" "$dir/ld.$fuse" ||
+			die "could not make $dir/ld.$fuse"
+		for kind in EXE SHARED MODULE; do
+			ARGS+=("-DCMAKE_${kind}_LINKER_FLAGS=-B$dir -fuse-ld=$fuse")
+		done
+	else
+		note "warning: no lld or mold found: the GNU linker can need more than 45 GB of memory for the Debug tests"
+	fi
+	if [ -n "${OB_CMAKE_ARGS:-}" ]; then
+		# shellcheck disable=SC2206
+		ARGS+=(${OB_CMAKE_ARGS})
+	fi
+}
+
 configure_args() {
+	if [ $OB_WINDOWS = 0 ]; then
+		configure_args_linux
+		return
+	fi
 	local launcher="$OB_CC;$OB_ROOTS_FILE;$WT;$B;$SCCACHE"
 	local linker="$OB_LINK;${OB_LINK_MEMORY_MB:-12000};$((${OB_MEMORY_RESERVE_GB:-8} * 1024));${OB_LINK_WAIT:-900}"
 	local werror=ON
@@ -551,7 +721,9 @@ do_configure() {
 	done
 	if [ -f "$B/CMakeCache.txt" ]; then
 		# (a library list such as "a.lib][b.lib" must not join two paths into one)
-		cached=$(grep -i -o '[A-Za-z]:/[^];[" ]*/vcpkg_installed' "$B/CMakeCache.txt" | tr 'A-Z' 'a-z' | sort -u |
+		local pattern='[A-Za-z]:/[^];[" ]*/vcpkg_installed'
+		[ $OB_WINDOWS = 1 ] || pattern='/[^];[" =]*/vcpkg_installed'
+		cached=$(grep -i -o "$pattern" "$B/CMakeCache.txt" | tr 'A-Z' 'a-z' | sort -u |
 			grep -v -x -F "$(echo "$installed" | tr 'A-Z' 'a-z')" | head -1)
 	fi
 	if [ $FRESH = 0 ] && [ -n "$cached" ]; then
@@ -565,7 +737,7 @@ do_configure() {
 	# vcpkg install locks the shared vcpkg folder for every configure on the machine, so configures queue behind each
 	# other. When the folder's packages came from the same inputs, the install is skipped (OB_VCPKG_INSTALL=1 forces it)
 	local run=("${ARGS[@]}") installs=1 i
-	if [ "${OB_VCPKG_INSTALL:-0}" != 1 ] && [ -d "$OB_VCPKG_INSTALLED/x64-windows" ] &&
+	if [ "${OB_VCPKG_INSTALL:-0}" != 1 ] && [ -d "$OB_VCPKG_INSTALLED/$OB_TRIPLET" ] &&
 		[ "$(cat "$B/.ob-build-vcpkg" 2>/dev/null)" = "$key" ]; then
 		for i in "${!run[@]}"; do
 			[ "${run[$i]}" != -DVCPKG_MANIFEST_INSTALL=ON ] || run[$i]=-DVCPKG_MANIFEST_INSTALL=OFF
@@ -613,6 +785,8 @@ vcpkg_pin_warning() {
 # debug DLL linked with the debug C runtime and every release DLL with the release one
 check_packages() {
 	local root="$OB_VCPKG_INSTALLED/x64-windows" bad=() header version dll
+	# Linux packages are static libraries with one C runtime: only the Windows DLLs can mix
+	[ $OB_WINDOWS = 1 ] || return 0
 	[ -d "$root" ] || return 0
 	header=$(ls "$root"/include/fmt/base.h "$root"/include/fmt/core.h 2>/dev/null | head -1)
 	if [ -n "$header" ]; then
@@ -693,7 +867,12 @@ source_tree() {
 # ---------------------------------------------------------------------------------------------------- master store
 
 OB_MASTER_STORE="$OB_BUILDS/master-bin"
-OB_MAIN_REPO=${OB_MAIN_REPO:-C:/projects/openblack}
+if [ $OB_WINDOWS = 1 ]; then
+	OB_MAIN_REPO=${OB_MAIN_REPO:-C:/projects/openblack}
+else
+	[ -n "${OB_MAIN_REPO:-}" ] || OB_MAIN_REPO=$(ob_setting paths.mainCheckout)
+	OB_MAIN_REPO=${OB_MAIN_REPO:-/mnt/dev_1/projects/openblack}
+fi
 
 # The build ids in a game or server program (version+<12 hex digits of the commit>, the text that
 # CMakeModules/WriteBuildVersion.cmake compiles in), on one line. The server also has a sample id in its help text.
@@ -707,7 +886,7 @@ build_ids() {
 has_build_id() {
 	local folder=$1 commit file
 	commit=$(git -C "$WT" rev-parse "$2^{commit}" 2>/dev/null) || return 1
-	for file in openblack.exe openblack-server.exe; do
+	for file in openblack$EXE openblack-server$EXE; do
 		grep -aqE "[0-9]+\.[0-9]+\.[0-9]+\+${commit:0:12}" "$folder/$file" 2>/dev/null || return 1
 	done
 }
@@ -723,12 +902,12 @@ do_store() {
 		die "the last full $CONFIG build in $B doesn't come from the tree of $hash (or the worktree has changes)"
 	local from="$B/bin/$CONFIG" dest="$OB_MASTER_STORE/$hash/$CONFIG"
 	local file
-	for file in openblack.exe openblack-server.exe; do
+	for file in openblack$EXE openblack-server$EXE; do
 		[ -f "$from/$file" ] || die "no $from/$file"
 	done
 	has_build_id "$from" "$hash" ||
-		die "the build in $from has the build id $(build_ids "$from/openblack.exe")and not the id of $hash (the same tree, another commit): check out $hash in $WT and build openblack and openblack-server again"
-	if [ -f "$dest/openblack.exe" ]; then
+		die "the build in $from has the build id $(build_ids "$from/openblack$EXE")and not the id of $hash (the same tree, another commit): check out $hash in $WT and build openblack and openblack-server again"
+	if [ -f "$dest/openblack$EXE" ]; then
 		if has_build_id "$dest" "$hash"; then
 			note "$dest is already in the store"
 			echo "$dest"
@@ -741,10 +920,16 @@ do_store() {
 	# A copy under a temporary name, then one rename: other ob-builds see all the files or none
 	local tmp="$dest.$$.tmp"
 	mkdir -p "$OB_MASTER_STORE/$hash" && rm -rf "$tmp" && mkdir "$tmp" || die "could not make $tmp"
-	cp "$from"/openblack.exe "$from"/openblack-server.exe "$from"/*.dll "$tmp"/ || { rm -rf "$tmp"; die "could not copy $from"; }
-	cp "$from"/openblack.pdb "$from"/openblack-server.pdb "$tmp"/ 2>/dev/null
+	if [ $OB_WINDOWS = 1 ]; then
+		cp "$from"/openblack.exe "$from"/openblack-server.exe "$from"/*.dll "$tmp"/ || { rm -rf "$tmp"; die "could not copy $from"; }
+		cp "$from"/openblack.pdb "$from"/openblack-server.pdb "$tmp"/ 2>/dev/null
+	else
+		# The Linux programs have their debug information inside; shared libraries are rare (vcpkg links statically)
+		cp "$from"/openblack "$from"/openblack-server "$tmp"/ || { rm -rf "$tmp"; die "could not copy $from"; }
+		cp -P "$from"/*.so "$from"/*.so.* "$tmp"/ 2>/dev/null
+	fi
 	# The crash handler of the reports to Sentry, in a build with the reports
-	cp "$from"/crashpad_handler.exe "$tmp"/ 2>/dev/null
+	cp "$from"/crashpad_handler$EXE "$tmp"/ 2>/dev/null
 	# The game reads its commit from version.txt; the stored game gives the stored commit (the same tree)
 	if cp "$from"/version.txt "$tmp"/ 2>/dev/null; then
 		sed -i "s/^[0-9a-f]\{40\}\(-dirty\)\{0,1\}/$(git -C "$WT" rev-parse "$hash")/" "$tmp/version.txt"
@@ -752,7 +937,7 @@ do_store() {
 	printf 'commit %s\ntree %s\nfrom %s\n' "$(git -C "$WT" rev-parse "$hash")" "$tree" "$B" >"$tmp/ob-store.txt"
 	if ! mv "$tmp" "$dest" 2>/dev/null; then
 		rm -rf "$tmp"
-		[ -f "$dest/openblack.exe" ] || die "could not make $dest"
+		[ -f "$dest/openblack$EXE" ] || die "could not make $dest"
 	fi
 	note "stored $hash ($CONFIG) from $B"
 	prune_store
@@ -787,16 +972,16 @@ do_master() {
 	dest="$OB_MASTER_STORE/$hash/$CONFIG"
 	# A stored build with another commit's build id (an older store of a merge-train car under its merge commit) is
 	# built again: the server refuses a client with another build id
-	if [ -f "$dest/openblack.exe" ] && ! WT=$OB_MAIN_REPO has_build_id "$dest" "$hash"; then
+	if [ -f "$dest/openblack$EXE" ] && ! WT=$OB_MAIN_REPO has_build_id "$dest" "$hash"; then
 		note "master $hash ($CONFIG) in the store has another commit's build id: building it again"
 		lock "master-$hash-${CONFIG,,}" 7200 "the build of master $hash"
-		[ -f "$dest/openblack.exe" ] && ! WT=$OB_MAIN_REPO has_build_id "$dest" "$hash" && drop_stored "$dest"
+		[ -f "$dest/openblack$EXE" ] && ! WT=$OB_MAIN_REPO has_build_id "$dest" "$hash" && drop_stored "$dest"
 		unlock "master-$hash-${CONFIG,,}"
 	fi
-	if [ ! -f "$dest/openblack.exe" ]; then
+	if [ ! -f "$dest/openblack$EXE" ]; then
 		# One build for each commit and config: a second ob-build master waits for the first one
 		lock "master-$hash-${CONFIG,,}" 7200 "the build of master $hash"
-		if [ ! -f "$dest/openblack.exe" ]; then
+		if [ ! -f "$dest/openblack$EXE" ]; then
 			local wt="$OB_ROOT/worktrees/master-$hash" b="$OB_BUILDS/master-$hash" made=0
 			note "master $hash ($CONFIG) isn't in the store: building its game and server in $b"
 			if [ ! -d "$wt" ]; then
@@ -823,12 +1008,12 @@ do_store_check() {
 	local commit=${1:-me/master} hash dest
 	hash=$(git -C "$OB_MAIN_REPO" rev-parse --short=9 "$commit^{commit}" 2>/dev/null) || die "no commit $commit"
 	dest="$OB_MASTER_STORE/$hash/$CONFIG"
-	[ -f "$dest/openblack.exe" ] || die "the store has no $CONFIG build of $hash"
+	[ -f "$dest/openblack$EXE" ] || die "the store has no $CONFIG build of $hash"
 	if WT=$OB_MAIN_REPO has_build_id "$dest" "$hash"; then
 		echo "PASS $hash ($CONFIG): the stored game and server have the build id of $hash"
 		return 0
 	fi
-	echo "FAIL $hash ($CONFIG): the stored game has the build id $(build_ids "$dest/openblack.exe")and the server $(build_ids "$dest/openblack-server.exe")(not $hash)"
+	echo "FAIL $hash ($CONFIG): the stored game has the build id $(build_ids "$dest/openblack$EXE")and the server $(build_ids "$dest/openblack-server$EXE")(not $hash)"
 	return 1
 }
 
@@ -879,7 +1064,7 @@ do_test() {
 
 do_run() {
 	resolve_folders
-	local exe="$B/bin/$CONFIG/openblack.exe"
+	local exe="$B/bin/$CONFIG/openblack$EXE"
 	[ -f "$exe" ] || die "no $exe; run 'ob-build build --config $CONFIG openblack' first"
 	local arg has_game=0 has_shots=0
 	# A leading -- only ends the options of ob-build: every argument after it goes to the game as it is.
@@ -922,8 +1107,14 @@ do_env() {
 	echo "config     $CONFIG"
 	echo "cmake      $CMAKE"
 	echo "ninja      $NINJA"
-	echo "cl         $CL"
-	echo "sccache    $SCCACHE"
+	if [ $OB_WINDOWS = 1 ]; then
+		echo "cl         $CL"
+		echo "sccache    $SCCACHE"
+	else
+		echo "cc         $CC_PROGRAM"
+		echo "c++        $CXX_PROGRAM"
+		echo "cache      ${SCCACHE:-$CCACHE}"
+	fi
 	echo "vcpkg      $VCPKG_ROOT_DIR"
 	echo "installed  $OB_VCPKG_INSTALLED"
 	echo "roots      $OB_ROOTS_FILE"
@@ -937,6 +1128,10 @@ do_env() {
 run_in_job() {
 	[ -z "${OB_JOB_NOTE:-}" ] && [ "${OB_JOB_METER:-1}" != 0 ] || return 0
 	resolve_folders
+	if [ $OB_WINDOWS = 0 ]; then
+		run_in_job_linux
+		exit $?
+	fi
 	local job note label
 	job=$( (build_launcher ob-job) 2>/dev/null) || { note "warning: no ob-job; this build has no CPU line"; return 0; }
 	mkdir -p "$OB_CACHE/jobs"
@@ -944,9 +1139,36 @@ run_in_job() {
 	rm -f "$note"
 	label="$command|$CONFIG|$(basename "$B")"
 	export OB_JOB_NOTE
-	OB_JOB_NOTE=$(cygpath -w "$note")
-	MSYS2_ARG_CONV_EXCL="*" exec "$job" "$(cygpath -w "$OB_CACHE/ob-build-cpu.log")" "$OB_JOB_NOTE" "$label" \
-		"$(cygpath -w "$BASH")" "$(cygpath -w "${BASH_SOURCE[0]}")" "${OB_ARGS[@]}"
+	OB_JOB_NOTE=$(ob_wpath "$note")
+	MSYS2_ARG_CONV_EXCL="*" exec "$job" "$(ob_wpath "$OB_CACHE/ob-build-cpu.log")" "$OB_JOB_NOTE" "$label" \
+		"$(ob_wpath "$BASH")" "$(ob_wpath "${BASH_SOURCE[0]}")" "${OB_ARGS[@]}"
+}
+
+# Linux: runs the command in a child bash and adds the same line as ob-job to the CPU log. The CPU time is the user and
+# system time of all the processes that the command waited for (the shell's "times"). The process count and the peak
+# memory are not known, so they are 0.
+run_in_job_linux() {
+	local label="$command|$CONFIG|$(basename "$B")" start=$SECONDS rc
+	mkdir -p "$OB_CACHE"
+	export OB_JOB_NOTE="$OB_CACHE/jobs/$$.note"
+	mkdir -p "$OB_CACHE/jobs"
+	rm -f "$OB_JOB_NOTE"
+	"$BASH" "${BASH_SOURCE[0]}" "${OB_ARGS[@]}"
+	rc=$?
+	# "times" must run in this shell: in a pipe or a command substitution it runs in a subshell, which has no children
+	local user kernel times_file="$OB_CACHE/jobs/$$.times"
+	times >"$times_file"
+	read -r user kernel < <(tail -1 "$times_file" | awk '
+		function seconds(t,   m) { m = index(t, "m"); return substr(t, 1, m - 1) * 60 + substr(t, m + 1, length(t) - m - 1) }
+		{ print seconds($1), seconds($2) }')
+	rm -f "$times_file"
+	local text
+	text=$(cat "$OB_JOB_NOTE" 2>/dev/null)
+	rm -f "$OB_JOB_NOTE"
+	printf '%s %s rc=%s wall=%s.0 cpu=%s user=%s kernel=%s processes=0 peak_mb=0 %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" \
+		"$label" "$rc" $((SECONDS - start)) "$(awk -v u="$user" -v k="$kernel" 'BEGIN { printf "%.1f", u + k }')" \
+		"$user" "$kernel" "$text" >>"$OB_CACHE/ob-build-cpu.log"
+	return $rc
 }
 
 main() {
@@ -1000,15 +1222,19 @@ main() {
 	install)
 		# Copies these scripts to a folder outside every worktree (C:/projects/obtools by default). Each file is
 		# replaced in one rename, so builds running from the old copy carry on.
-		local target=${1:-C:/projects/obtools} file
-		target=$(cygpath -u "$target")
+		local target=${1:-} file
+		if [ -z "$target" ]; then
+			target=C:/projects/obtools
+			[ $OB_WINDOWS = 1 ] || target=$(dirname "$OB_ROOT")/projects/obtools
+		fi
+		target=$(ob_upath "$target")
 		mkdir -p "$target"
 		# The launcher sources go first, so a new ob-build never runs without them
 		for file in ob-cc.c ob-link.c ob-job.c ob-emcc.c ob-web ob-build.cmd ob-build; do
 			cp "$OB_SCRIPT_DIR/$file" "$target/.$file.new" && mv -f "$target/.$file.new" "$target/$file" ||
 				die "could not install $file into $target"
 		done
-		note "installed into $(cygpath -m "$target")"
+		note "installed into $(ob_path "$target")"
 		;;
 	*) die "unknown command '$command' (configure, build, test, run, clean, dir, stats, store, master, env, check, install)" ;;
 	esac
