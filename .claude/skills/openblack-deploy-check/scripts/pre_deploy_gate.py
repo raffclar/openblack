@@ -125,6 +125,13 @@ def item(name, ok, detail=""):
 
 def memory_use():
     """The share of the memory of this computer in use, in percent"""
+    if os.name != "nt":
+        fields = {}
+        with open("/proc/meminfo", encoding="ascii") as file:
+            for line in file:
+                name, value = line.split(":", 1)
+                fields[name] = int(value.split()[0])
+        return int(100 - 100 * fields["MemAvailable"] / fields["MemTotal"])
     out = subprocess.run(["powershell.exe", "-NoProfile", "-Command",
                           "$o=Get-CimInstance Win32_OperatingSystem; "
                           "[int](100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize)"],
@@ -320,8 +327,13 @@ def web_gate(tar, work, renderers, reference_dir, measures, built_page=None, ski
                           "no skirmish start in the game log (see the shots menu and skirmish-box)"))
                 check_pictures(f"web {renderer} skirmish", run, ["skirmish"], reference_dir, measures)
     finally:
-        subprocess.run(["powershell.exe", "-NoProfile", "-Command", f"Stop-Process -Id {server.pid}"],
-                       capture_output=True)
+        # Stop only the page server that this script started, by its own process id
+        if os.name == "nt":
+            subprocess.run(["powershell.exe", "-NoProfile", "-Command", f"Stop-Process -Id {server.pid}"],
+                           capture_output=True)
+        else:
+            server.kill()
+            server.wait()
     return version
 
 
