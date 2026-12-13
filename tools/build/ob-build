@@ -56,7 +56,8 @@
 # Linux: the same commands and folders, with these differences. The compiler is GCC (OB_COMPILER=clang selects clang).
 # The compiler cache is sccache when it is on PATH or in OB_SCCACHE, else ccache (OB_CCACHE, cache folder
 # <OB_ROOT>/cache/ccache). ob-cc, ob-link and ob-job are not used: Ninja's job pools limit the compiles to
-# OB_COMPILE_JOBS (16) and the links to OB_LINK_JOBS (2), and the CPU line comes from the shell. The vcpkg triplet is
+# OB_COMPILE_JOBS (16) and the links to OB_LINK_JOBS (2), and the CPU line comes from the shell. The links use lld or
+# mold when one is installed (OB_LINKER). The vcpkg triplet is
 # x64-linux and the programs have no .exe extension. OB_ROOT, OB_GAME_PATH, OB_MAIN_REPO and the screenshot root come
 # from .claude/openblack.local.json (paths.builds without /builds, paths.gameData, paths.mainCheckout,
 # paths.screenshots) when the environment does not set them.
@@ -591,6 +592,30 @@ configure_args_linux() {
 		ARGS+=("-DVCPKG_OVERLAY_PORTS=$WT/vcpkg-overlay-ports")
 	else
 		ARGS+=(-UVCPKG_OVERLAY_PORTS)
+	fi
+	# The default GNU linker used more than 45 GB of memory for the Debug test program. lld (or mold) links it with a
+	# small part of that memory. OB_LINKER names the linker program; OB_LINKER=default keeps the compiler's own linker.
+	local linker=${OB_LINKER:-}
+	if [ -z "$linker" ]; then
+		linker=$(command -v ld.lld 2>/dev/null || command -v ld.mold 2>/dev/null ||
+			ls /usr/bin/ld.lld-[0-9]* 2>/dev/null | sort -V | tail -1)
+	fi
+	if [ -n "$linker" ] && [ "$linker" != default ]; then
+		[ -x "$linker" ] || die "the linker $linker is not a program"
+		# GCC finds a linker only by its plain name (ld.lld or ld.mold): a folder in the cache holds that name
+		local fuse dir="$OB_CACHE/linker-bin" kind
+		case "$(basename "$linker")" in
+		*mold*) fuse=mold ;;
+		*) fuse=lld ;;
+		esac
+		mkdir -p "$dir"
+		[ "$(readlink "$dir/ld.$fuse")" = "$linker" ] || ln -sfn "$linker" "$dir/ld.$fuse" ||
+			die "could not make $dir/ld.$fuse"
+		for kind in EXE SHARED MODULE; do
+			ARGS+=("-DCMAKE_${kind}_LINKER_FLAGS=-B$dir -fuse-ld=$fuse")
+		done
+	else
+		note "warning: no lld or mold found: the GNU linker can need more than 45 GB of memory for the Debug tests"
 	fi
 	if [ -n "${OB_CMAKE_ARGS:-}" ]; then
 		# shellcheck disable=SC2206
