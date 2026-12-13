@@ -273,7 +273,7 @@ KeyframeTurns::AnimationTurns& KeyframeTurns::PlaceOf(const Animation& animation
 		const auto [found, added] = _placeOf.try_emplace(&animation, static_cast<uint32_t>(_animations.size()));
 		if (added)
 		{
-			_animations.push_back({.animation = &animation});
+			_animations.emplace_back().animation = &animation;
 		}
 		place = found->second;
 	}
@@ -980,6 +980,8 @@ Animation FromMorph(const morph::Animation& source)
 	    .frames = {},
 	    .displacement = {source.header.displacement[0], source.header.displacement[1], source.header.displacement[2]},
 	    .strideLength = source.header.strideLength,
+	    .mark = {},
+	    .turnsPlace = {},
 	};
 	animation.frames.reserve(source.keyframes.size());
 	for (const auto& keyframe : source.keyframes)

@@ -548,13 +548,19 @@ std::optional<entt::entity> TownOfPile(entt::entity object)
 		return std::nullopt;
 	}
 	const auto& registry = Locator::entitiesRegistry::value();
-	auto structure =
-	    Locator::resourceStoreSystem::has_value() ? Locator::resourceStoreSystem::value().StoreOf(object) : std::nullopt;
-	if (structure.has_value() && !registry.AllOf<StoragePit>(*structure))
+	entt::entity structure = entt::null;
+	if (Locator::resourceStoreSystem::has_value())
 	{
-		return std::nullopt;
+		if (const auto store = Locator::resourceStoreSystem::value().StoreOf(object); store.has_value())
+		{
+			if (!registry.AllOf<StoragePit>(*store))
+			{
+				return std::nullopt;
+			}
+			structure = *store;
+		}
 	}
-	if (!structure.has_value())
+	if (structure == entt::null)
 	{
 		registry.Each<const BuildingSites>([&](entt::entity building, const BuildingSites& sites) {
 			for (const auto& site : sites.sites)
@@ -566,7 +572,7 @@ std::optional<entt::entity> TownOfPile(entt::entity object)
 			}
 		});
 	}
-	const auto* abode = structure.has_value() ? registry.TryGet<const Abode>(*structure) : nullptr;
+	const auto* abode = structure != entt::null ? registry.TryGet<const Abode>(structure) : nullptr;
 	if (abode == nullptr)
 	{
 		return std::nullopt;

@@ -637,10 +637,10 @@ PackResult PackFile::WriteBlocks(std::ostream& stream) const noexcept
 	// Magic number
 	stream.write(k_Magic.data(), k_Magic.size());
 
-	PackBlockHeader header;
-
 	for (const auto& [name, contents] : _blocks)
 	{
+		// The bytes of the name after its end are zero, so that the file has no bytes that the program did not set
+		PackBlockHeader header {};
 		std::snprintf(header.blockName.data(), header.blockName.size(), "%s", name.c_str());
 		header.blockSize = static_cast<uint32_t>(contents.size() * sizeof(contents[0]));
 

@@ -421,12 +421,13 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 				const auto from = registry.Get<const Transform>(entity).position;
 				// The creature goes to the exact map position of its home, which the leash keeps
 				const auto* leash = registry.TryGet<const CreatureLeash>(entity);
-				const auto homeOnMap = leash != nullptr ? leash->homeOnMap : std::nullopt;
+				const bool hasHomeOnMap = leash != nullptr && leash->homeOnMap.has_value();
+				const auto homeOnMap = hasHomeOnMap ? *leash->homeOnMap : map_coords::MapCoords {};
 				auto to = creature_home::HomeOf(registry, entity).value_or(*knockedOut.home);
-				if (homeOnMap.has_value())
+				if (hasHomeOnMap)
 				{
-					to.x = map_coords::ToMetres(homeOnMap->x);
-					to.z = map_coords::ToMetres(homeOnMap->z);
+					to.x = map_coords::ToMetres(homeOnMap.x);
+					to.z = map_coords::ToMetres(homeOnMap.z);
 				}
 				const auto before = ecs::thing_map_place::Of(registry, entity);
 				PlaceAt(*locomotion, registry.Get<Transform>(entity), to);
@@ -434,7 +435,7 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 				ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, entity);
 				// The move cuts the faint: the body stands at home with no action, and its eyes stay shut
 				animation.body = creature_layers::BodyAction {};
-				ecs::thing_map_place::Keep(registry, entity, homeOnMap.value_or(map_coords::FromMetres({to.x, to.z})));
+				ecs::thing_map_place::Keep(registry, entity, hasHomeOnMap ? homeOnMap : map_coords::FromMetres({to.x, to.z}));
 				// Its map position moves at once: it looks from the map position before the move, then goes into the map
 				// cell of its home
 				if (Locator::creatureMindSystem::has_value())
