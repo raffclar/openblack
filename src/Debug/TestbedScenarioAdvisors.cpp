@@ -433,7 +433,6 @@ void testbed_scenarios::AddAdvisorScenarios(std::vector<Scenario>& all)
 	    {.type = VillagerInfo::CelticFarmerMale, .offset = k_HungryHut + glm::vec2(-12.0f, 2.0f), .joinTown = true},
 	    {.type = VillagerInfo::CelticHousewifeFemale, .offset = k_HungryHut + glm::vec2(-12.0f, -2.0f), .joinTown = true},
 	    {.type = VillagerInfo::CelticFarmerMale, .offset = k_HungryHut + glm::vec2(-10.0f, 0.0f), .joinTown = true}};
-	constexpr glm::vec2 k_HungryFood = k_HungryHut + glm::vec2(-25.0f, 10.0f);
 	// The same town with much wood in its pit, so that the advisors do not warn of low wood before the other remarks
 	auto stockedTown = hungryTown;
 	stockedTown.at(1).storedWood = 5000;
