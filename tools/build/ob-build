@@ -1130,10 +1130,13 @@ run_in_job_linux() {
 	rm -f "$OB_JOB_NOTE"
 	"$BASH" "${BASH_SOURCE[0]}" "${OB_ARGS[@]}"
 	rc=$?
-	local user kernel
-	read -r user kernel < <(times | tail -1 | awk '
+	# "times" must run in this shell: in a pipe or a command substitution it runs in a subshell, which has no children
+	local user kernel times_file="$OB_CACHE/jobs/$$.times"
+	times >"$times_file"
+	read -r user kernel < <(tail -1 "$times_file" | awk '
 		function seconds(t,   m) { m = index(t, "m"); return substr(t, 1, m - 1) * 60 + substr(t, m + 1, length(t) - m - 1) }
 		{ print seconds($1), seconds($2) }')
+	rm -f "$times_file"
 	local text
 	text=$(cat "$OB_JOB_NOTE" 2>/dev/null)
 	rm -f "$OB_JOB_NOTE"
