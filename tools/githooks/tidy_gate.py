@@ -224,10 +224,16 @@ def _is_v17(program):
 
 def find_clang_tidy(root):
     folder = _setting(root, "OB_CLANG_TIDY_DIR", "openblack.clangTidyDir", "tools.clangTidy17Dir")
+    # The LLVM 17 folder of clang-format can also hold clang-tidy 17 (one Python environment for both programs)
+    # Each of its settings is a candidate: a setting from another machine can name a folder that does not exist here
+    format_folders = [os.environ.get("OB_CLANG_FORMAT_DIR", "").strip(),
+                      _git("config", "--get", "openblack.clangFormatDir", cwd=root)[1].strip(),
+                      _config_value(root, "tools.clangFormat17Dir")]
     candidates = []
-    if folder:
-        for name in ("clang-tidy.exe", "clang-tidy"):
-            candidates.append(os.path.join(folder, name))
+    for one in (folder, *format_folders):
+        if one:
+            for name in ("clang-tidy.exe", "clang-tidy"):
+                candidates.append(os.path.join(one, name))
     candidates += [shutil.which("clang-tidy-17"), shutil.which("clang-tidy")]
     for candidate in candidates:
         if candidate and os.path.isfile(candidate) and _is_v17(candidate):
