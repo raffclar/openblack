@@ -202,19 +202,24 @@ struct membuf: std::streambuf
 	}
 	std::streampos seekoff(off_type off, std::ios_base::seekdir way, [[maybe_unused]] std::ios_base::openmode which) override
 	{
+		const off_type size = egptr() - eback();
+		off_type target = off;
 		if (way == std::ios_base::cur)
 		{
-			gbump(static_cast<int>(off));
+			target += gptr() - eback();
 		}
 		else if (way == std::ios_base::end)
 		{
-			setg(eback(), egptr() + off, egptr());
+			target += size;
 		}
-		else if (way == std::ios_base::beg)
+		// A position outside the buffer fails and does not move the read position. The stream then stops, and the
+		// next read gets no bytes. Without this check, a read after a seek past the end reads outside the buffer.
+		if (target < 0 || target > size)
 		{
-			setg(eback(), eback() + off, egptr());
+			return {static_cast<off_type>(-1)};
 		}
-		return gptr() - eback();
+		setg(eback(), eback() + target, egptr());
+		return target;
 	}
 
 	std::streampos seekpos([[maybe_unused]] pos_type pos, [[maybe_unused]] std::ios_base::openmode which) override
