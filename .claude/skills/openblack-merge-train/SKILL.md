@@ -69,6 +69,7 @@ Scripts, in this skill's `scripts/` folder (call them by their full path from an
 | `prep_hand.sh`, `post_hand.sh` | Start and end a hand car, with vanilla-bugs row renumbering (`old:new`). |
 | `nc3_check.sh <worktree> <build dir>` | The 3-client net check of each car. |
 | `web_check.sh <worktree> <web build dir> <out>` | The web check of each car: one Release web build (`ob-web`), then the web part of the pre-deploy gate on WebGPU with the gate reference (`paths.gateReference`, default `deploy-gate/reference` beside the build folders): OK answers the first question, Land 1 draws with colours like the live build, no graphics device error in the console. FAIL stops the car (exit 18); the web build folder `prm-wtb<batch>-web` stays for a look, else it is deleted. About 7 to 10 minutes more for each car (a web build of about 4 minutes with a warm cache, then a gate run of 3 to 6 minutes). |
+| `post_merge_checks.sh <worktree> <new bin> <reference bin> <out> [ctest regex]` | The post-merge checks of one batch in one run (pixels, server_check Land 1, the mpm_2p_1 and TwoGods net_checks, `net_plain_check.sh`, 3 repeat sims, the load at turn 500, save_sweep, and the car tests of the regex). Each check writes `<out>/<name>.txt` with an `rc` line; the last line is `ALLFIN`. Run it in the background. |
 | `uz_shots.py <ref exe> <new exe> <out dir>` | The pixel check of old against new master (needs `paths.gameData` and Pillow). The programs are `openblack.exe` on Windows and `openblack` on Linux, for example `<builds>/master-bin/<commit>/RelWithDebInfo/openblack`. |
 | `resolve_*.py`, `union_conflicts.py`, `includes_only.py`, `fix_kind_names.py`, `hunk.py`, `sort_rows.py` | Conflict helpers. `hunk.py` resolves one conflict block by hand. |
 
@@ -138,7 +139,7 @@ main hash. Its steps:
    find the branch (build without it), drop it from the line, run the rest again, and report it.
 4. As soon as the PR merges, release the merge build lock and tell the lead the PR number and the new main hash, so
    the next batch can build. Do not touch the next batch's worktree or builds.
-   Post-merge checks ONCE per batch on the new main branch: `uz_shots.py` pixels old against new (name the car that
+   Post-merge checks ONCE per batch on the new main branch (`scripts/post_merge_checks.sh` runs them all): `uz_shots.py` pixels old against new (name the car that
    explains each changed scene), server_check Land 1 100/100, net_check mpm_2p_1 with 2 clients for 2000 turns, a
    TwoGods all-computer net_check with 2 observers, plus any car-specific check from its queue line.
    Also run `scripts/net_plain_check.sh <worktree> <bin folder> <out folder>` once (exit 0 needed). It is the
