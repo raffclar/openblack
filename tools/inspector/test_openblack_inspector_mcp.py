@@ -59,6 +59,12 @@ class FakeGame:
 
     def close(self):
         self.running = False
+        # On Linux a close alone does not stop an accept that waits in another thread: the port keeps its listener.
+        # The shutdown stops the accept, so the port refuses new connections at once, as on Windows.
+        try:
+            self.listener.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
         self.listener.close()
 
     def controlling_clients(self):

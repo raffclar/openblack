@@ -71,12 +71,14 @@ for candidate in \
 done
 
 # The hook runs git-clang-format with Python, so it uses only the Python script.
-# It looks beside clang-format, then in clang_format/data/bin next to it (a bin folder can hold a shell wrapper).
-# Else it uses the one on PATH.
+# It looks in clang_format/data/bin of a Python virtual environment that holds clang-format, then beside clang-format,
+# then in clang_format/data/bin next to it (a bin folder can hold a launcher that needs the packages of its
+# environment). Else it uses the one on PATH.
 GCF=
 if [ -n "$CF" ]; then
 	cf_dir=$(dirname "$CF")
-	for dir in "$cf_dir" "$cf_dir/../clang_format/data/bin"; do
+	for dir in "$cf_dir"/../lib/python3*/site-packages/clang_format/data/bin "$cf_dir/../Lib/site-packages/clang_format/data/bin" \
+		"$cf_dir" "$cf_dir/../clang_format/data/bin"; do
 		for name in git-clang-format-17 git-clang-format; do
 			if [ -f "$dir/$name" ] && is_python "$dir/$name"; then
 				GCF=$dir/$name
@@ -106,8 +108,15 @@ if [ -f .clang-format-ignore ] && [ -n "$files" ]; then
 fi
 [ -z "$files" ] && exit 0
 
+# Python is "python" on Windows and "python3" on most Linux systems.
+py=$(command -v python || command -v python3)
+if [ -z "$py" ]; then
+	echo "pre-commit: Python is not found: git clang-format cannot run." >&2
+	exit 1
+fi
+
 # shellcheck disable=SC2086
-out=$(python "$GCF" --binary "$CF" --staged --diff --quiet -- $files 2>&1)
+out=$("$py" "$GCF" --binary "$CF" --staged --diff --quiet -- $files 2>&1)
 status=$?
 if [ $status -ne 0 ] && [ -n "$out" ] && ! printf '%s' "$out" | grep -q -E '^(diff --git|---|\+\+\+|@@)'; then
 	echo "pre-commit: git clang-format failed:" >&2
@@ -118,7 +127,7 @@ if [ -n "$out" ] && printf '%s' "$out" | grep -q '^@@'; then
 	echo "pre-commit: the staged changes do not match clang-format 17:" >&2
 	printf '%s\n' "$out" >&2
 	echo "" >&2
-	echo "pre-commit: fix them with: python \"$GCF\" --binary \"$CF\" --staged  (then git add the files again)" >&2
+	echo "pre-commit: fix them with: $py \"$GCF\" --binary \"$CF\" --staged  (then git add the files again)" >&2
 	exit 1
 fi
 
@@ -126,11 +135,6 @@ fi
 gate="$top/tools/githooks/tidy_gate.py"
 if [ ! -f "$gate" ]; then
 	echo "pre-commit: $gate is not in this work tree: the clang-tidy check is skipped." >&2
-	exit 0
-fi
-py=$(command -v python || command -v python3)
-if [ -z "$py" ]; then
-	echo "pre-commit: Python is not found: the clang-tidy check is skipped." >&2
 	exit 0
 fi
 "$py" "$gate" staged --jobs 2 --timeout 900 </dev/null

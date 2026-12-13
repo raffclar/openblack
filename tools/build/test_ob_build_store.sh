@@ -21,6 +21,8 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 export OB_ROOT="$TMP/root" OB_MAIN_REPO="$TMP/wt" OB_JOB_METER=0
 failures=0
+# The programs have the .exe extension on Windows only
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) EXE=.exe ;; *) EXE="" ;; esac
 
 check() { # check <name> <expected exit code> <command...>
 	local name=$1 want=$2
@@ -51,8 +53,8 @@ tree=$(git -C "$TMP/wt" rev-parse 'HEAD^{tree}')
 # A build folder of the car: its programs hold the car's build id, and the server a sample id of its help text too
 build="$OB_ROOT/builds/car"
 mkdir -p "$build/bin/RelWithDebInfo"
-printf 'x\0000.1.0+%s\0x' "${car:0:12}" >"$build/bin/RelWithDebInfo/openblack.exe"
-printf 'x\0000.1.0+0123456789ab\0000.1.0+%s\0x' "${car:0:12}" >"$build/bin/RelWithDebInfo/openblack-server.exe"
+printf 'x\0000.1.0+%s\0x' "${car:0:12}" >"$build/bin/RelWithDebInfo/openblack$EXE"
+printf 'x\0000.1.0+0123456789ab\0000.1.0+%s\0x' "${car:0:12}" >"$build/bin/RelWithDebInfo/openblack-server$EXE"
 touch "$build/bin/RelWithDebInfo/bgfx.dll"
 printf '%s' "$tree" >"$build/.ob-build-tree-RelWithDebInfo"
 
@@ -69,8 +71,8 @@ check "store-check refuses the car's build under the merge commit" 1 \
 	bash "$OB_BUILD" store-check --config RelWithDebInfo "$merge"
 
 # The build again at the merge commit has the merge commit's id: the store replaces the old folder
-printf 'x\0000.1.0+%s\0x' "${merge:0:12}" >"$build/bin/RelWithDebInfo/openblack.exe"
-printf 'x\0000.1.0+0123456789ab\0000.1.0+%s\0x' "${merge:0:12}" >"$build/bin/RelWithDebInfo/openblack-server.exe"
+printf 'x\0000.1.0+%s\0x' "${merge:0:12}" >"$build/bin/RelWithDebInfo/openblack$EXE"
+printf 'x\0000.1.0+0123456789ab\0000.1.0+%s\0x' "${merge:0:12}" >"$build/bin/RelWithDebInfo/openblack-server$EXE"
 check "the store replaces a stored build with another commit's id" 0 store "$merge"
 check "store-check passes the merge commit after the new build" 0 \
 	bash "$OB_BUILD" store-check --config RelWithDebInfo "$merge"
