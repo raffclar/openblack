@@ -885,18 +885,19 @@ void AnimalSystem::AnimalTurn(entt::entity entity)
 	{
 		return;
 	}
-	// Carried off by a tornado, it is the tornado's until it lets go; flying, the physics'. In a hand it takes its turn
+	// Carried off by a tornado, it is the tornado's until it lets go. In a hand or in the air it takes its turn
 	auto& animal = registry.Get<Animal>(entity);
+	const bool inPhysics = registry.AllOf<InPhysics>(entity);
 	const bool ownTurn = animals::TakesOwnTurn({.tornado = registry.AllOf<CarriedByTornado>(entity),
 	                                            .playersHand = registry.AllOf<InHand>(entity),
 	                                            .creature = registry.AllOf<HeldByCreature>(entity),
-	                                            .physics = registry.AllOf<InPhysics>(entity)});
+	                                            .physics = inPhysics});
 	// At the start of its turn, an animal of a miracle keeps its place for the shield test. It does this also when it
 	// does not take its own turn. An animal that moves by itself has its height above the land as its altitude.
 	if (auto* spellAnimal = registry.TryGet<SpellAnimal>(entity))
 	{
 		spellAnimal->turnStart = ecs::thing_map_place::OfWithAltitude(registry, entity);
-		if (ownTurn)
+		if (ownTurn && !inPhysics)
 		{
 			spellAnimal->turnStart.altitude = animal.height;
 		}
@@ -927,8 +928,8 @@ void AnimalSystem::AnimalTurn(entt::entity entity)
 	{
 		return;
 	}
-	// In a hand it does nothing. A creature can make it die in its hand
-	if (animal.state == AnimalState::InHand)
+	// In a hand or in the air it does nothing. A creature can make it die in its hand
+	if (animal.state == AnimalState::InHand || animal.state == AnimalState::Flying)
 	{
 		return;
 	}
@@ -1392,7 +1393,8 @@ bool AnimalSystem::DropTarget(entt::entity entity, Animal& animal)
 	const bool gone = !registry.Valid(hunt->food);
 	const auto drop = animals::DropOfTarget({.gone = gone,
 	                                         .inPlayersHand = !gone && registry.AllOf<InHand>(hunt->food),
-	                                         .inHand = animal.state == AnimalState::InHand});
+	                                         .inHand = animal.state == AnimalState::InHand,
+	                                         .flying = animal.state == AnimalState::Flying});
 	if (drop == animals::TargetDrop::Keeps)
 	{
 		return false;
