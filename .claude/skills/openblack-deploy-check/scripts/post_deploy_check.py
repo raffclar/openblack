@@ -23,7 +23,7 @@ Items (each one request, or one browser visit):
    the web build only has no game server, so the item does not ask for a game build id.
 2. The service answers: GET / gives the redirect to the sign-in page (the site has no public health address).
 3. The play gate answers: GET /play/openblack.wasm with no sign-in gives 401.
-4. Sentry (sentry.exe, org zanidrak, project openblack): no issue that Sentry saw first after the deploy start.
+4. Sentry (sentry, or sentry.exe on Windows, org zanidrak, project openblack): no issue that Sentry saw first after the deploy start.
 5. The rollback note: the previous tars in out-prev-* and the run.sh line that puts them back.
 """
 import argparse
@@ -31,6 +31,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import ssl
 import subprocess
 import sys
@@ -41,10 +42,20 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gate_checks  # noqa: E402
 
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))
+sys.path.insert(0, os.path.join(REPO, "tools", "sim"))
+import sim_paths  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = "https://bw.zanidrak.com"
-TARS = "E:/openblack/scratch/live-deploy-4/out"
-SENTRY = os.path.expanduser("~/.local/bin/sentry.exe")
+if os.name == "nt":
+    TARS = "E:/openblack/scratch/live-deploy-4/out"
+    SENTRY = os.path.expanduser("~/.local/bin/sentry.exe")
+else:
+    # Linux: the scratch folder beside the build folders (paths.builds) and the sentry program on PATH or in ~/tools/bin
+    TARS = os.path.join(os.path.dirname(sim_paths.DEFAULT_BUILDS.rstrip("/")), "scratch", "live-deploy-4", "out")
+    SENTRY = (shutil.which("sentry") or shutil.which("sentry-cli")
+              or os.path.expanduser("~/tools/bin/sentry"))
 
 results = []
 
@@ -177,7 +188,7 @@ def sentry_item(since):
     try:
         data = json.loads(out.stdout)
     except json.JSONDecodeError:
-        item("Sentry: no new issue since the deploy", False, f"sentry.exe gave no list: {out.stderr.strip()[:200]}")
+        item("Sentry: no new issue since the deploy", False, f"sentry gave no list: {out.stderr.strip()[:200]}")
         return
     rows = data if isinstance(data, list) else data.get("issues", data.get("data", []))
     start = datetime.datetime.fromisoformat(since.replace("Z", "+00:00"))
