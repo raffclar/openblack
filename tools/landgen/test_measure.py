@@ -500,6 +500,26 @@ class GeneratedTargets(unittest.TestCase):
         _lines, bad = measure.compare_lines(m, targets)
         self.assertEqual(bad, ["cliff_largest_band_pct", "cliff_mountain_pct", "cliff_rise_p90_m"])
 
+    def test_the_cliff_rise_binds_only_a_land_of_the_story_size(self):
+        targets = {"ranges": {"cliff_rise_p90_m": [61.2, 159.5]}, "tree_kinds": {}}
+        m = {"name": "x", "cliff_rise_p90_m": 51.0, "tree_kind_counts": {}, "land_km2": 10.0}
+        _lines, bad = measure.compare_lines(m, targets, generated=True)
+        self.assertEqual(bad, [])
+        m["land_km2"] = 3.9
+        _lines, bad = measure.compare_lines(m, targets, generated=True)
+        self.assertEqual(bad, ["cliff_rise_p90_m"])
+
+    def test_the_cliff_bands_are_free_under_joined_walls(self):
+        targets = {"ranges": {"cliff_bands_per_km2": [6.0, 20.0], "cliff_largest_band_pct": [11.2, 36.5]},
+                   "tree_kinds": {}}
+        m = {"name": "x", "cliff_bands_per_km2": 2.0, "cliff_largest_band_pct": 64.8, "tree_kind_counts": {},
+             "land_km2": 2.0}
+        _lines, bad = measure.compare_lines(m, targets, generated=True)
+        self.assertEqual(bad, [])
+        m["cliff_largest_band_pct"] = 20.0
+        _lines, bad = measure.compare_lines(m, targets, generated=True)
+        self.assertEqual(bad, ["cliff_bands_per_km2"])
+
 
 class PathMeasures(unittest.TestCase):
     def test_the_length_and_winding_of_paths_and_the_lantern_spacing(self):

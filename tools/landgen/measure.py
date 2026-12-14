@@ -41,6 +41,15 @@ HEIGHT_TARGETS = ("height_max_m", "height_median_m", "stream_source_median_m")
 # back. The user accepted them as part of the look of the taller mountains on 2026-12-10 (CLIFF-METRES and CLIFF-50M,
 # deviation 233), so they do not bind a generated land.
 CLIFF_FREE = ("cliff_largest_band_pct", "cliff_mountain_pct", "cliff_largest_band_above_50m_pct")
+# The rise of the cliff bands (90th percentile) of a generated land larger than the lands of the story is low: the large
+# land makes many low bands (coast, terraces) and only a few tall walls. The user accepted this on 2026-12-14 (CLIFF-LOW
+# option a, deviation 233), so the number is free for a land over the largest land of the story.
+CLIFF_RISE_FREE = "cliff_rise_p90_m"
+STORY_LAND_KM2_MAX = 3.9
+# The bands for each km2 are low where the walls of the massifs join into one wall (the walls that CLIFF-METRES
+# accepted). The number is free for a land whose largest cliff band is over the story range.
+CLIFF_BANDS_KEY = "cliff_bands_per_km2"
+CLIFF_JOINED_KEY = "cliff_largest_band_pct"
 # A generated land can also be larger than the lands of the story (1.1 to 3.9 km2): the user allowed it on 2026-11-17
 # ("LGX-1: allow lands over 4 km2", deviation 233). The area and the totals that grow with the area do not bind a
 # generated land. The numbers for each km2 and the shape numbers stay the targets. The land stays one island.
@@ -1202,7 +1211,8 @@ def status_of(value, bounds, slack=0.1):
 def compare_lines(measures, targets, curve=None, generated=False):
     """The table that puts each number next to the vanilla range. Gives the lines and the numbers that are out. On a
     land with a height curve, the height targets are the vanilla heights put through the curve. On a generated land, the
-    area totals, the paths and the cliff numbers of CLIFF_FREE have the status "free" and are never out."""
+    area totals, the paths and the cliff numbers of CLIFF_FREE have the status "free" and are never out. So are the cliff
+    rise of a land over STORY_LAND_KM2_MAX and the cliff bands for each km2 of a land with joined cliff walls."""
     lines = [f"| number | {measures['name']} | vanilla min | vanilla max | status |", "|---|---|---|---|---|"]
     bad = []
     for key in sorted(targets["ranges"]):
@@ -1213,6 +1223,11 @@ def compare_lines(measures, targets, curve=None, generated=False):
         if key in HEIGHT_TARGETS:
             low, high = curve_metres(curve, low), curve_metres(curve, high)
         free = key in AREA_TOTALS or key in PATH_FREE or key in CLIFF_FREE
+        if key == CLIFF_RISE_FREE:
+            free = measures.get("land_km2", 0.0) > STORY_LAND_KM2_MAX
+        elif key == CLIFF_BANDS_KEY:
+            joined_high = targets["ranges"].get(CLIFF_JOINED_KEY, [0.0, float("inf")])[1]
+            free = measures.get(CLIFF_JOINED_KEY, 0.0) > joined_high
         status = "free" if generated and free else status_of(value, (low, high))
         if status == "OUT":
             bad.append(key)
