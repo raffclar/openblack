@@ -13,6 +13,8 @@
 
 #include <algorithm>
 
+#include "Common/FramePace.h"
+
 using namespace openblack;
 using namespace openblack::storm_clouds;
 
@@ -142,15 +144,7 @@ glm::vec2 storm_clouds::ShadowCorner(glm::vec2 stormCentre) noexcept
 bool storm_clouds::StepDue(std::chrono::duration<float, std::milli>& sinceStep,
                            std::chrono::duration<float, std::milli> frameTime) noexcept
 {
-	sinceStep += frameTime;
-	if (sinceStep < k_StepInterval)
-	{
-		return false;
-	}
-	// One step a frame at most: a long frame leaves no steps owed, only its share of the next
-	sinceStep =
-	    std::chrono::duration<float, std::milli>(std::fmod((sinceStep - k_StepInterval).count(), k_StepInterval.count()));
-	return true;
+	return frame_pace::Due(sinceStep, frameTime);
 }
 
 bool storm_clouds::StepDueInFrame(std::chrono::duration<float, std::milli>& sinceStep,

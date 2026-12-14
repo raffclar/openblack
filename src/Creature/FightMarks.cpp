@@ -17,6 +17,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/matrix.hpp>
 
+#include "Common/FramePace.h"
 #include "Common/IntegerSteps.h"
 #include "Common/PortableRotations.h"
 #include "Common/X87.h"
@@ -194,12 +195,5 @@ glm::mat4 openblack::creature_fight::marks::GroundFrame(const glm::vec3& positio
 
 bool Pace::Advance(float realMs)
 {
-	_sinceStepMs += realMs;
-	if (_sinceStepMs < k_StepMs)
-	{
-		return false;
-	}
-	// One step a frame at most: a long frame leaves no steps owed, only its share of the next
-	_sinceStepMs = std::fmod(_sinceStepMs - k_StepMs, k_StepMs);
-	return true;
+	return frame_pace::Due(_sinceStep, std::chrono::duration<float, std::milli>(realMs));
 }

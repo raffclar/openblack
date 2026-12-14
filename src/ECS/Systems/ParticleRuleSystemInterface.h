@@ -273,10 +273,10 @@ public:
 	{
 	}
 	/// Once a frame, by the frame's real and game time: the textures of the ribbons that show slide along them. They step
-	/// no more often than 60 times a second, and each step takes all the game time since the last.
+	/// no more often than 60 times a second, and each step takes the game time to its refresh.
 	virtual void ScrollChains(std::chrono::milliseconds /*frameRealTime*/, std::chrono::milliseconds /*frameGameTime*/) {}
 	/// Once a frame, before the draw: each puff of mist that the frame draws moves on its animation, as the land's mists
-	/// do. The puffs step no more often than 60 times a second, and each step takes all the game time since the last.
+	/// do. The puffs step no more often than 60 times a second, and each step takes the game time to its refresh.
 	/// - The frame draws the effects of the land only when it draws the land, and the effects of the temple only when it
 	///   draws the temple.
 	/// - The frame draws an effect only while it shows (DrawnEffect::shown).

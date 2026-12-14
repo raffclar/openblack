@@ -49,8 +49,8 @@ public:
 	/// The snow lies `depth` deep in every cell. A testbed set-up step.
 	virtual void Cover(float depth) = 0;
 	/// Once a frame, after the draw list update: the things that the land draws move their level of snow one step towards
-	/// the snow where they stand. The steps occur 60 times a second at most, and each step uses all the game time since
-	/// the previous step.
+	/// the snow where they stand. The steps occur 60 times a second at most, and each step uses the game time to its
+	/// refresh (see frame_pace::Step).
 	virtual void StepObjects(Registry& registry, const ObjectDrawListSystemInterface& drawList,
 	                         std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) = 0;
 

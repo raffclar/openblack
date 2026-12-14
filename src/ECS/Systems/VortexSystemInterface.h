@@ -116,7 +116,7 @@ public:
 	/// the walk shows its effect over the land and its glow. Then it gives the step of its effect and the brightness of its
 	/// glow to the pass that the game sorts by depth, keyed by its distance from the camera. In that pass the effect steps
 	/// with the openness of the vortex. A vortex that the walk does not visit shows neither. The effect steps no more often
-	/// than 60 times a second, each step by all the game time since the last, and only in a frame that draws the land.
+	/// than 60 times a second, each step by the game time to its refresh, and only in a frame that draws the land.
 	virtual void AddDrawSteps(ObjectDrawListSystemInterface& drawList, local_draw_walk::Walk& walk,
 	                          local_draw_walk::SortedPass& sorted, glm::vec3 camera, std::chrono::milliseconds frameRealTime,
 	                          std::chrono::milliseconds frameGameTime, bool landDrawn) = 0;

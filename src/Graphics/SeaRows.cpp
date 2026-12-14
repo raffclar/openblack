@@ -18,6 +18,7 @@
 
 #include <glm/vec4.hpp>
 
+#include "Common/FramePace.h"
 #include "Common/X87.h"
 
 using namespace openblack::graphics;
@@ -321,13 +322,9 @@ sea_rows::Ripple sea_rows::AdvanceRipple(Ripple ripple, std::chrono::millisecond
 	{
 		return ripple;
 	}
-	ripple.sinceStep += frameTime;
-	if (ripple.sinceStep >= Ripple::k_StepInterval)
+	if (frame_pace::Due(ripple.sinceStep, std::chrono::duration<float, std::milli>(frameTime)))
 	{
 		ripple.step = static_cast<uint8_t>((ripple.step + 1) % Ripple::k_Steps);
-		// One step a frame at most: a long frame leaves no steps owed, only its share of the next
-		ripple.sinceStep = std::chrono::duration<float, std::milli>(
-		    std::fmod((ripple.sinceStep - Ripple::k_StepInterval).count(), Ripple::k_StepInterval.count()));
 	}
 	return ripple;
 }

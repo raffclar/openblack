@@ -10,8 +10,10 @@
 #include "MenuBackdrop.h"
 
 #include <cmath>
+#include <cstdint>
 
 #include <algorithm>
+#include <chrono>
 #include <numbers>
 
 #include "Common/X87.h"
@@ -33,7 +35,6 @@ constexpr float k_AngleRange = 8.0f;
 /// The grid's squares across and down
 constexpr int k_Across = k_Columns - 1;
 constexpr int k_Down = k_Rows - 1;
-constexpr float k_RefreshMilliseconds = 1000.0f / 60.0f;
 constexpr int k_FadeMilliseconds = 1000;
 constexpr int k_FadeLast = 999;
 constexpr int k_Opaque = 255;
@@ -142,14 +143,14 @@ bool FadeOver(const Fade& fade)
 
 std::optional<int> StepPace(Pace& pace, float frameMilliseconds)
 {
-	pace.sinceStep += frameMilliseconds;
-	if (pace.sinceStep < k_RefreshMilliseconds)
+	// The clock gives whole milliseconds
+	const std::chrono::milliseconds frame {static_cast<int64_t>(frameMilliseconds)};
+	const auto step = frame_pace::StepIfDue(pace, frame, frame);
+	if (!step.has_value())
 	{
 		return std::nullopt;
 	}
-	const auto milliseconds = static_cast<int>(pace.sinceStep);
-	pace.sinceStep -= static_cast<float>(milliseconds);
-	return milliseconds;
+	return static_cast<int>(step->count());
 }
 
 } // namespace openblack::gui::menu_backdrop

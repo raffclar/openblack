@@ -64,7 +64,8 @@ TEST(FramePace, AnEffectThatIgnoresTheGameTimeIsDueSixtyTimesASecond)
 	{
 		due += frame_pace::Due(pace, milliseconds(1)) ? 1 : 0;
 	}
-	EXPECT_EQ(due, 59);
+	// The first step comes half a refresh early, at 9 ms, then one comes each 1000/60 ms
+	EXPECT_EQ(due, 60);
 	// A slow frame is due once, and leaves no steps owed
 	frame_pace::Pace slow;
 	EXPECT_TRUE(frame_pace::Due(slow, milliseconds(500)));
@@ -155,20 +156,125 @@ TEST(FramePace, FramesShorterThanAMillisecondStepSixtyTimesASecond)
 	}
 }
 
-TEST(FramePace, AnEffectMovesAtTheSameSpeedAtSixtyAndAboveAThousandFramesASecond)
+TEST(FramePace, AnEffectMovesAtTheSameSpeedAtAllFrameRatesFromSixty)
 {
 	// All the game time goes through the steps, and the snow on a thing eases at one speed
 	const auto atSixty = RunFrames(60);
 	EXPECT_EQ(atSixty.snowLevel, 600);
-	for (const int64_t rate : {60, 100, 1000, 1600, 2000})
+	for (const int64_t rate : {60, 75, 100, 120, 144, 240, 1000, 1600, 2000})
 	{
 		const auto run = RunFrames(rate);
 		EXPECT_NEAR(static_cast<double>(run.stepped.count()), 10'000.0, 34.0) << rate;
-		// At 100 frames a second the steps take 10 or 20 ms, and a step of 10 ms moves the snow by none. This test does
-		// not compare that frame rate.
-		if (rate != 100)
+		EXPECT_EQ(run.snowLevel, atSixty.snowLevel) << rate;
+	}
+}
+
+TEST(FramePace, EachFrameStepsAtASixtyHertzScreen)
+{
+	// The frames take 16, 17 and 17 whole milliseconds, and each frame steps with the game time of its frame
+	const auto run = RunFrames(60);
+	EXPECT_EQ(run.steps, 600);
+	EXPECT_EQ(run.stepped, milliseconds(10'000));
+	for (const auto step : run.stepTimes)
+	{
+		EXPECT_TRUE(step == milliseconds(16) || step == milliseconds(17)) << step.count();
+	}
+}
+
+TEST(FramePace, FastFramesStepSixtyTimesASecondWithTheGameTimeOfARefresh)
+{
+	for (const int64_t rate : {75, 100, 120, 144, 240})
+	{
+		const auto run = RunFrames(rate);
+		EXPECT_NEAR(run.steps, 600, 1) << rate;
+		for (const auto step : run.stepTimes)
 		{
-			EXPECT_EQ(run.snowLevel, atSixty.snowLevel) << rate;
+			EXPECT_TRUE(step == milliseconds(16) || step == milliseconds(17)) << rate << " " << step.count();
 		}
 	}
+}
+
+namespace
+{
+/// The steps of a pace over frames of these real times, with the game time equal to the real time
+struct ListRun
+{
+	int32_t steps = 0;
+	int32_t framesWithNoStep = 0;
+	milliseconds stepped {0};
+	std::vector<milliseconds> stepTimes;
+};
+
+ListRun RunList(const std::vector<int32_t>& frameMs, int32_t repeats)
+{
+	frame_pace::Pace pace;
+	ListRun run;
+	for (int32_t repeat = 0; repeat < repeats; ++repeat)
+	{
+		for (const int32_t ms : frameMs)
+		{
+			const auto step = frame_pace::Step(pace, milliseconds(ms), milliseconds(ms));
+			if (step.count() == 0)
+			{
+				++run.framesWithNoStep;
+				continue;
+			}
+			++run.steps;
+			run.stepped += step;
+			run.stepTimes.push_back(step);
+		}
+	}
+	run.stepped += pace.gameSinceStep;
+	return run;
+}
+} // namespace
+
+TEST(FramePace, UnevenFramesAtASixtyHertzScreenStepEachFrame)
+{
+	// The clock of the machine reads a frame up to two milliseconds early or late. Each 6 frames take 100 ms.
+	const auto run = RunList({15, 18, 17, 16, 19, 15}, 100);
+	EXPECT_EQ(run.framesWithNoStep, 0);
+	EXPECT_EQ(run.stepped, milliseconds(10'000));
+}
+
+TEST(FramePace, UnevenFastFramesStepSixtyTimesASecond)
+{
+	// Frames near 100 a second, with a slow frame now and then. Each 10 frames take 100 ms.
+	const auto run = RunList({9, 11, 10, 8, 12, 10, 10, 9, 11, 10}, 100);
+	EXPECT_NEAR(run.steps, 600, 1);
+	EXPECT_EQ(run.stepped, milliseconds(10'000));
+	for (const auto step : run.stepTimes)
+	{
+		EXPECT_GE(step, milliseconds(15));
+		EXPECT_LE(step, milliseconds(18));
+	}
+	// A slow frame among them steps with its own time and the time that the steps did not take
+	const auto hitch = RunList({10, 10, 10, 10, 10, 10, 10, 10, 10, 40}, 100);
+	EXPECT_EQ(hitch.stepped, milliseconds(13'000));
+	EXPECT_LE(hitch.steps, 780);
+}
+
+TEST(FramePace, FramesBelowSixtyASecondStepOnceEachWithTheirOwnGameTime)
+{
+	for (const int32_t ms : {17, 20, 25, 33, 50})
+	{
+		const auto run = RunList({ms}, 100);
+		EXPECT_EQ(run.steps, 100) << ms;
+		for (const auto step : run.stepTimes)
+		{
+			EXPECT_EQ(step, milliseconds(ms)) << ms;
+		}
+	}
+}
+
+TEST(FramePace, AStepThatComesEarlyTakesTheGameTimeToItsRefreshAtTheGamesSpeed)
+{
+	frame_pace::Pace pace;
+	// Half a refresh of real time at twice the game's speed: the step takes twice the time to the refresh
+	EXPECT_EQ(frame_pace::Step(pace, milliseconds(10), milliseconds(20)), milliseconds(33));
+	EXPECT_EQ(pace.gameSinceStep, milliseconds(-13));
+	// While the game is paused the steps take no game time
+	frame_pace::Pace paused;
+	EXPECT_EQ(frame_pace::Step(paused, milliseconds(10), milliseconds(0)), milliseconds(0));
+	EXPECT_EQ(paused.gameSinceStep, milliseconds(0));
 }

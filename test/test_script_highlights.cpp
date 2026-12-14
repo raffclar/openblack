@@ -579,8 +579,9 @@ TEST(ScriptHighlights, EffectsStepAtMost60TimesASecond)
 	}
 	EXPECT_EQ(world->stepped, (std::vector<uint32_t> {glints, glints}));
 	ASSERT_EQ(world->steppedSeconds.size(), 2u);
-	EXPECT_FLOAT_EQ(world->steppedSeconds[0], 0.02f);
-	EXPECT_FLOAT_EQ(world->steppedSeconds[1], 0.015f);
+	// Each step takes the game time to its refresh, in whole milliseconds
+	EXPECT_FLOAT_EQ(world->steppedSeconds[0], 0.016f);
+	EXPECT_FLOAT_EQ(world->steppedSeconds[1], 0.017f);
 	world->stepped.clear();
 	for (int frame = 0; frame < 8; ++frame)
 	{

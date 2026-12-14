@@ -70,8 +70,8 @@ struct Ring
 /// fraction dropped, and its frames came at the screen's refresh: it waits for the vertical sync by default, at the
 /// display's default refresh rate. Done every frame at hundreds of frames a second, that dropped fraction would be most
 /// of each step, and a ring with a slow rate (a big body's) would hardly grow at all. So the rings step no more often
-/// than that refresh, 60 times a second, each step taking all the game time since the last; slower frames step once
-/// each, as the game's did.
+/// than that refresh, 60 times a second, and each step takes the game time to its refresh. Slower frames step once
+/// each with their own game time, as the game's did (see frame_pace::Step).
 struct Pace
 {
 	/// The time between steps at the screen's refresh
