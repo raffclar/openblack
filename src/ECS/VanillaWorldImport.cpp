@@ -51,6 +51,8 @@ uint32_t ReactionOf(const VanillaWorld& world, const VanillaRecord& record)
 
 /// The flag of a pot whose food is poisoned
 constexpr uint8_t k_PotPoisonedFlag = 0x01;
+/// The flag of a pot that called the living to it
+constexpr uint8_t k_PotCallingFlag = 0x02;
 
 /// The save type between the spell of food and wood and the spell of water. No kind of spell has this type.
 constexpr uint32_t k_NoSpellSaveType = 0x0B;
@@ -734,6 +736,7 @@ std::optional<ImportedPile> ReadPile(const VanillaWorld& world, const VanillaRec
 	                     .heading = world.Float(record, "heading").value_or(0.0f),
 	                     .amount = *amount,
 	                     .poisoned = (world.Byte(record, "potFlags").value_or(0) & k_PotPoisonedFlag) != 0,
+	                     .calling = (world.Byte(record, "potFlags").value_or(0) & k_PotCallingFlag) != 0,
 	                     .rise = PileRiseOf(rise.first<k_PileRiseBytes>())};
 }
 
