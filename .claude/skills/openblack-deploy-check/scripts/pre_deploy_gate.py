@@ -371,10 +371,12 @@ def server_gate(tar, work, given_bin, image):
          probe.returncode == 0 and server_id is not None and server_id.split("+", 1)[-1].startswith(version[:12]),
          f"{server_id} in {image}" if server_id else (probe.stdout + probe.stderr).strip()[:200])
     binaries = client_bin(version, given_bin)
-    if not binaries or not os.path.exists(os.path.join(binaries, "openblack.exe")):
-        item("server: desktop client of the same commit", False, f"no openblack.exe for {version[:9]} ({binaries})")
+    client = gate_checks.program_name("openblack", os.name == "nt")
+    if not binaries or not os.path.exists(os.path.join(binaries, client)):
+        item("server: desktop client of the same commit", False, f"no {client} for {version[:9]} ({binaries})")
         return version
-    probe = subprocess.run([os.path.join(binaries, "openblack-server.exe"), "--version"], capture_output=True,
+    probe = subprocess.run([os.path.join(binaries, gate_checks.program_name("openblack-server", os.name == "nt")),
+                            "--version"], capture_output=True,
                            text=True, timeout=120)
     client_id = gate_checks.build_id(probe.stdout + probe.stderr)
     detail = f"server {server_id}, client build {client_id} ({binaries})"
@@ -411,10 +413,24 @@ def server_gate(tar, work, given_bin, image):
     return version
 
 
+def run_again_with_docker_group():
+    """On Linux, a login without the docker group runs this script again under that group (sg docker)"""
+    if os.name == "nt" or os.environ.get("OB_GATE_SG") or not shutil.which("sg"):
+        return
+    probe = subprocess.run(["docker", "info"], capture_output=True, text=True)
+    if probe.returncode == 0 or "permission denied" not in probe.stderr:
+        return
+    import shlex
+    command = shlex.join([sys.executable, "-I", os.path.abspath(__file__), *sys.argv[1:]])
+    print("no access to docker: run again with the group docker", flush=True)
+    os.environ["OB_GATE_SG"] = "1"
+    sys.exit(subprocess.run(["sg", "docker", "-c", command]).returncode)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tars", default=DEFAULT_TARS, help="the folder of web-build.tar and server-build.tar")
-    parser.add_argument("--work", help="the work folder (default: a new folder in E:/openblack/scratch/deploy-gate)")
+    parser.add_argument("--work", help="the work folder (default: a new folder in the default work folder)")
     parser.add_argument("--only", choices=("web", "server"))
     parser.add_argument("--web-page", help="the page folder of a web build (such as <build>/bin/Release) in place of "
                                            "web-build.tar: the web items only, for the merge train's car")
@@ -426,6 +442,8 @@ def main():
     parser.add_argument("--client-bin", help="the desktop build of the same commit (default: ob-build master)")
     parser.add_argument("--server-image", default=SERVER_IMAGE)
     options = parser.parse_args()
+    if options.only != "web":
+        run_again_with_docker_group()
 
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     work = os.path.abspath(options.work or os.path.join(DEFAULT_WORK, stamp))

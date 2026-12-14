@@ -160,6 +160,11 @@ def question_answered(page_log):
     return True, line.split("] ")[-1].strip()
 
 
+def program_name(name, windows):
+    """The file name of a program of the build: it has the suffix .exe on Windows only"""
+    return name + (".exe" if windows else "")
+
+
 def build_id(version_output):
     """The build id in the output of --version, such as 0.1.0+9f73a40c4184/codec36, or None"""
     match = BUILD_ID.search(version_output)

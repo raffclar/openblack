@@ -83,6 +83,12 @@ class PictureTest(unittest.TestCase):
         self.assertFalse(gate_checks.land_check(gate_checks.picture_measures(self.picture((40, 120, 170))))[0])
 
 
+class ProgramNameTest(unittest.TestCase):
+    def test_suffix_on_windows_only(self):
+        self.assertEqual(gate_checks.program_name("openblack", True), "openblack.exe")
+        self.assertEqual(gate_checks.program_name("openblack-server", False), "openblack-server")
+
+
 class ServerTest(unittest.TestCase):
     SERVER = ("[game] [info] [DedicatedServer.cpp:1577] Network game: slot 0 Player1: commands [6x10], "
               "300 checksums compared, 300 the same, first different none, 0 resumes\n")
