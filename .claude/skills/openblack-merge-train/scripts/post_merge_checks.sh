@@ -28,10 +28,15 @@ memwait() {
 		if [ $OB_ON_WINDOWS = 1 ]; then
 			used=$(powershell -NoProfile -Command "\$o=Get-CimInstance Win32_OperatingSystem; [int](100-100*\$o.FreePhysicalMemory/\$o.TotalVisibleMemorySize)" </dev/null | tr -d "[:space:]")
 		else
-			used=$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { print int(100 - 100 * a / t) }' /proc/meminfo)
+			# (bash reads the file itself: no program starts in this loop)
+			local key value rest total=0 avail=0
+			while read -r key value rest; do
+				case $key in MemTotal:) total=$value ;; MemAvailable:) avail=$value ;; esac
+			done </proc/meminfo
+			used=$((total > 0 ? 100 - 100 * avail / total : 0))
 		fi
 		[ "${used:-0}" -lt 85 ] && break
-		sleep 20
+		sleep 30
 	done
 }
 
