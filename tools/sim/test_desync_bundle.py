@@ -22,14 +22,33 @@ import desync_bundle  # noqa: E402
 
 def facts(data="a440994d475e2db8", first=None):
     side = {"turn": "101", "build": "b", "data": data, "land": "Online Maps/mpm_2p_1.map", "seed": "1"}
-    return {"record": "r", "game": "g", "slot": 1, "part_turn": 101, "capture_turn": 123, "server": side,
-            "player": dict(side), "first_fact": first, "missing": [],
-            "parts": [{"part": "Animal", "server_entities": 2, "player_entities": 2, "compared": True,
-                       "entities": [{"entity": 521,
-                                     "server": {"hash": "01", "kind": "Animal", "position": [1.0, 2.0, 3.0]},
-                                     "player": {"hash": "02", "kind": "Animal", "position": None}}]},
-                      {"part": "Transform", "server_entities": 5, "player_entities": None, "compared": False,
-                       "entities": []}]}
+    return {
+        "record": "r",
+        "game": "g",
+        "slot": 1,
+        "part_turn": 101,
+        "capture_turn": 123,
+        "server": side,
+        "player": dict(side),
+        "first_fact": first,
+        "missing": [],
+        "parts": [
+            {
+                "part": "Animal",
+                "server_entities": 2,
+                "player_entities": 2,
+                "compared": True,
+                "entities": [
+                    {
+                        "entity": 521,
+                        "server": {"hash": "01", "kind": "Animal", "position": [1.0, 2.0, 3.0]},
+                        "player": {"hash": "02", "kind": "Animal", "position": None},
+                    }
+                ],
+            },
+            {"part": "Transform", "server_entities": 5, "player_entities": None, "compared": False, "entities": []},
+        ],
+    }
 
 
 class DesyncBundleTest(unittest.TestCase):
@@ -39,11 +58,16 @@ class DesyncBundleTest(unittest.TestCase):
             json.dump(content, file)
 
     def test_the_lines_name_the_first_fact_and_each_entity(self):
-        lines = desync_bundle.fact_lines(facts(first={"fact": "data", "words": "the player has other game data",
-                                                      "server": "1", "player": "2"}))
+        lines = desync_bundle.fact_lines(
+            facts(first={"fact": "data", "words": "the player has other game data", "server": "1", "player": "2"})
+        )
         self.assertIn("The first fact that differs is data", lines[1])
-        self.assertTrue(any("entity 521: server Animal at 1.000 2.000 3.000 hash 01; player Animal hash 02" in line
-                            for line in lines))
+        self.assertTrue(
+            any(
+                "entity 521: server Animal at 1.000 2.000 3.000 hash 01; player Animal hash 02" in line
+                for line in lines
+            )
+        )
         self.assertTrue(any("Transform: not compared (5 entities on the server)" in line for line in lines))
         self.assertIn("No fact differs", desync_bundle.fact_lines(facts())[1])
 

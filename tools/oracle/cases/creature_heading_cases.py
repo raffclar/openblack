@@ -100,8 +100,12 @@ class TurnHeading:
         self.record = o.alloc(0x10)
         # The start of the turn keeps the heading that it gets: mov eax, [esp + 4]; mov [record], eax; xor eax, eax;
         # ret 4
-        o.write(START_TURN, bytes([0x8B, 0x44, 0x24, 0x04, 0xA3]) + struct.pack("<I", self.record) +
-                bytes([0x33, 0xC0, 0xC2, 0x04, 0x00]))
+        o.write(
+            START_TURN,
+            bytes([0x8B, 0x44, 0x24, 0x04, 0xA3])
+            + struct.pack("<I", self.record)
+            + bytes([0x33, 0xC0, 0xC2, 0x04, 0x00]),
+        )
         self.creature = o.alloc(0x200)
         self.body = o.alloc(0x20)
         self.model = o.alloc(0x49A0)
@@ -176,28 +180,44 @@ def main() -> None:
     rng = random.Random(0x5013B0)
     with Oracle() as oracle:
         rows = [[*case, oracle.call(WRAP, args=[f32.of_bits(case[0])]).st0f] for case in wrap_cases(rng)]
-        n = write_pinned(out / "heading_wrap.txt", "The game's one-step wrap of an angle",
-                         ["Function: cdecl (float angle), result ST0 stored as a float."],
-                         ["angle", "wrapped"], rows)
+        n = write_pinned(
+            out / "heading_wrap.txt",
+            "The game's one-step wrap of an angle",
+            ["Function: cdecl (float angle), result ST0 stored as a float."],
+            ["angle", "wrapped"],
+            rows,
+        )
         print(f"heading_wrap: {n} rows")
         facing = Facing(oracle)
         rows = [[*case, facing.run(*case)] for case in facing_cases(rng)]
-        n = write_pinned(out / "creature_facing.txt", "Whether a creature faces a thing that it turns to",
-                         ["Function: the turn to face stage, thiscall on the creature (map position at +0x14), its",
-                          "model's heading at +0x84, the thing's map position at +0x14. The turn is stubbed.",
-                          "Inputs are float bits of metres, made map positions by a float product with 6553.6f,",
-                          "truncated; result is EAX: 2 faces or on top, 0 must turn."],
-                         Facing.COLUMNS, rows)
+        n = write_pinned(
+            out / "creature_facing.txt",
+            "Whether a creature faces a thing that it turns to",
+            [
+                "Function: the turn to face stage, thiscall on the creature (map position at +0x14), its",
+                "model's heading at +0x84, the thing's map position at +0x14. The turn is stubbed.",
+                "Inputs are float bits of metres, made map positions by a float product with 6553.6f,",
+                "truncated; result is EAX: 2 faces or on top, 0 must turn.",
+            ],
+            Facing.COLUMNS,
+            rows,
+        )
         print(f"creature_facing: {n} rows, {sum(1 for r in rows if r[-1] == 2)} facing")
         turns = TurnHeading(oracle)
         rows = [[*case, turns.run(*case)] for case in turn_heading_cases(rng)]
-        n = write_pinned(out / "creature_turn_heading.txt", "The heading that a creature turns to, to face a thing or turn away",
-                         ["Function: stage 0 is the first turn of the turn to face stage, stage 1 the turn its back to",
-                          "a thing stage, thiscall on the creature (map position at +0x14), the thing's map position",
-                          "at +0x14. The start of the turn is replaced by code that keeps its heading argument.",
-                          "Inputs are float bits of metres, made map positions by a float product with 6553.6f,",
-                          "truncated; turn_heading is the float bits of the heading, FFFFFFFF when there is no turn."],
-                         TurnHeading.COLUMNS, rows)
+        n = write_pinned(
+            out / "creature_turn_heading.txt",
+            "The heading that a creature turns to, to face a thing or turn away",
+            [
+                "Function: stage 0 is the first turn of the turn to face stage, stage 1 the turn its back to",
+                "a thing stage, thiscall on the creature (map position at +0x14), the thing's map position",
+                "at +0x14. The start of the turn is replaced by code that keeps its heading argument.",
+                "Inputs are float bits of metres, made map positions by a float product with 6553.6f,",
+                "truncated; turn_heading is the float bits of the heading, FFFFFFFF when there is no turn.",
+            ],
+            TurnHeading.COLUMNS,
+            rows,
+        )
         print(f"creature_turn_heading: {n} rows, {sum(1 for r in rows if r[-1] == NO_TURN)} without a turn")
 
 

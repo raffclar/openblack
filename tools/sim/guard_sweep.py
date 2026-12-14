@@ -52,22 +52,42 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import sim_paths  # noqa: E402
 
-GUARD_LINE = re.compile(r"Frame write guard: the frame step (\S+) changed the synced part (.+?) at turn (\d+)"
-                        r"(?: \(entity (\d+)\))?(?: \(values ([\d,]+)\))?\s*$")
+GUARD_LINE = re.compile(
+    r"Frame write guard: the frame step (\S+) changed the synced part (.+?) at turn (\d+)"
+    r"(?: \(entity (\d+)\))?(?: \(values ([\d,]+)\))?\s*$"
+)
 
 # The network lands of the sweep: the arguments that choose each land. "land1" plays the first land as a game alone;
 # the others play as a network game with computer gods only, as the AI soak does.
 LANDS = {
     "land1": ["-s", "Land1.txt", "--skip-opening", "cow"],
     "land1_network": ["-s", "Land1.txt", "--skip-opening", "cow", "--sim-network-game", "--sim-gods-need-no-temple"],
-    "twogods": ["-s", "Playgrounds/TwoGods.txt", "--skip-opening", "cow", "--sim-network-game",
-                "--sim-all-computer-gods", "--sim-ai-seed", "1"],
-    "threegods": ["-s", "Playgrounds/ThreeGods.txt", "--skip-opening", "cow", "--sim-network-game",
-                  "--sim-all-computer-gods", "--sim-ai-seed", "1"],
+    "twogods": [
+        "-s",
+        "Playgrounds/TwoGods.txt",
+        "--skip-opening",
+        "cow",
+        "--sim-network-game",
+        "--sim-all-computer-gods",
+        "--sim-ai-seed",
+        "1",
+    ],
+    "threegods": [
+        "-s",
+        "Playgrounds/ThreeGods.txt",
+        "--skip-opening",
+        "cow",
+        "--sim-network-game",
+        "--sim-all-computer-gods",
+        "--sim-ai-seed",
+        "1",
+    ],
     "ring32": ["--gods-ring-map", "--sim-network-game", "--sim-all-computer-gods", "--sim-ai-seed", "1"],
 }
-ALLOWED_LINE = re.compile(r"Frame write guard: the allowed writer (.+?) changed the synced part (.+?) in the frame step "
-                          r"(\S+) at turn (\d+)\s*$")
+ALLOWED_LINE = re.compile(
+    r"Frame write guard: the allowed writer (.+?) changed the synced part (.+?) in the frame step "
+    r"(\S+) at turn (\d+)\s*$"
+)
 TOOL_LINE = re.compile(r"Frame write guard: the tool step (\S+) changed the synced world at turn (\d+)\s*$")
 # The parts that the map changes when it files a thing: after the testbed runner made or moved things, these changes are
 # the runner's, not the game's
@@ -77,8 +97,11 @@ RUNNER_TURNS = 1
 LAND_PREFIX = "land:"
 SCENARIO_ID = re.compile(r"^[a-z0-9_]+[.][a-z0-9_.]+$")
 # The launch switches of the game: the game finds them anywhere on its command line after a "-" or a "/"
-SWITCH_IN_PATH = re.compile(r"[-/\\](skirmish|newgame|multiplayer|land|convert|version|editor|noloadmusic|"
-                            r"preintrovideo|forceinetconn|noinetconn|settings:)", re.IGNORECASE)
+SWITCH_IN_PATH = re.compile(
+    r"[-/\\](skirmish|newgame|multiplayer|land|convert|version|editor|noloadmusic|"
+    r"preintrovideo|forceinetconn|noinetconn|settings:)",
+    re.IGNORECASE,
+)
 
 
 def kind_of(part):
@@ -88,9 +111,9 @@ def kind_of(part):
     if part == "synced random draws":
         return "draws", "-"
     if part.startswith("order of "):
-        return "order", part[len("order of "):]
+        return "order", part[len("order of ") :]
     if part.startswith("system "):
-        return "system", part[len("system "):]
+        return "system", part[len("system ") :]
     if "." in part:
         return "field", part
     return "value", part
@@ -104,9 +127,17 @@ def parse_log(lines):
         if not match:
             continue
         kind, component = kind_of(match.group(2))
-        changes.append({"step": match.group(1), "part": match.group(2), "kind": kind, "component": component,
-                        "turn": int(match.group(3)), "entity": int(match.group(4)) if match.group(4) else None,
-                        "values": match.group(5)})
+        changes.append(
+            {
+                "step": match.group(1),
+                "part": match.group(2),
+                "kind": kind,
+                "component": component,
+                "turn": int(match.group(3)),
+                "entity": int(match.group(4)) if match.group(4) else None,
+                "values": match.group(5),
+            }
+        )
     return changes
 
 
@@ -117,8 +148,16 @@ def parse_allowed(lines):
         match = ALLOWED_LINE.search(line)
         if match:
             kind, component = kind_of(match.group(2))
-            allowed.append({"writer": match.group(1), "part": match.group(2), "kind": kind, "component": component,
-                            "step": match.group(3), "turn": int(match.group(4))})
+            allowed.append(
+                {
+                    "writer": match.group(1),
+                    "part": match.group(2),
+                    "kind": kind,
+                    "component": component,
+                    "step": match.group(3),
+                    "turn": int(match.group(4)),
+                }
+            )
     return allowed
 
 
@@ -145,8 +184,9 @@ def scenario_ids(game, argument):
     if not argument:
         return []
     if argument == "all":
-        output = subprocess.run([game, "--list-scenarios"], capture_output=True, text=True, check=True,
-                                stdin=subprocess.DEVNULL).stdout
+        output = subprocess.run(
+            [game, "--list-scenarios"], capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL
+        ).stdout
         # The game writes its banner first; an id is a facet and a name with a dot between them
         return [line.strip() for line in output.splitlines() if SCENARIO_ID.match(line.strip())]
     if argument.startswith("@"):
@@ -170,14 +210,31 @@ def game_command(game, game_path, item, log, options):
     """The command line of one game of the sweep"""
     turns = options.land_turns if item.startswith(LAND_PREFIX) else options.turns
     frames = turns * max(1, 100 // max(1, options.frame_ms)) * 4 + 400
-    command = [game, "-g", game_path, "--skip-logos", "--seed", "1", "--background", "-l", log, "-n", str(frames),
-               "--sim-fast", "--sim-frame-ms", str(options.frame_ms), "--sim-draw-every", str(options.draw_every),
-               "--sim-until-turn", str(turns),
-               "--sim-frame-guard-fields" if options.fields else "--sim-frame-guard"]
+    command = [
+        game,
+        "-g",
+        game_path,
+        "--skip-logos",
+        "--seed",
+        "1",
+        "--background",
+        "-l",
+        log,
+        "-n",
+        str(frames),
+        "--sim-fast",
+        "--sim-frame-ms",
+        str(options.frame_ms),
+        "--sim-draw-every",
+        str(options.draw_every),
+        "--sim-until-turn",
+        str(turns),
+        "--sim-frame-guard-fields" if options.fields else "--sim-frame-guard",
+    ]
     if options.systems:
         command.append("--sim-frame-guard-systems")
     if item.startswith(LAND_PREFIX):
-        command += LANDS[item[len(LAND_PREFIX):]]
+        command += LANDS[item[len(LAND_PREFIX) :]]
     else:
         command += ["--scenario", item, "--scenario-hide-window"]
         if options.network_game:
@@ -203,8 +260,19 @@ def run(options):
         items = items[: options.limit]
     os.makedirs(options.out, exist_ok=True)
     with open(os.path.join(options.out, "sweep.json"), "w", encoding="utf-8") as file:
-        json.dump({"game": game, "turns": options.turns, "land_turns": options.land_turns, "frame_ms": options.frame_ms, "fields": options.fields,
-                   "systems": options.systems, "draw_every": options.draw_every, "items": len(items)}, file)
+        json.dump(
+            {
+                "game": game,
+                "turns": options.turns,
+                "land_turns": options.land_turns,
+                "frame_ms": options.frame_ms,
+                "fields": options.fields,
+                "systems": options.systems,
+                "draw_every": options.draw_every,
+                "items": len(items),
+            },
+            file,
+        )
     environment = dict(os.environ)
     if "ALSOFT_CONF" not in environment:
         # No sound on the speakers: the null driver of OpenAL Soft
@@ -226,9 +294,15 @@ def run(options):
         started = time.monotonic()
         # The log path is relative to the game's folder: a folder such as multiplayer.page would put a launch switch
         # of the game after a "/" on its command line
-        process = subprocess.Popen(game_command(game, options.game_path, item, "game.log", options), cwd=folder,
-                                   env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, creationflags=flags)
+        process = subprocess.Popen(
+            game_command(game, options.game_path, item, "game.log", options),
+            cwd=folder,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+        )
         with open(os.path.join(options.out, "pid.txt"), "w", encoding="utf-8") as file:
             file.write(str(process.pid))
         timed_out = False
@@ -248,15 +322,25 @@ def run(options):
             changes = parse_log(lines)
             tool_turns = parse_tool_turns(lines)
             allowed = parse_allowed(lines)
-        record = {"item": item, "code": code, "timeout": timed_out, "seconds": round(time.monotonic() - started, 1),
-                  "changes": changes, "toolTurns": tool_turns, "allowed": allowed}
+        record = {
+            "item": item,
+            "code": code,
+            "timeout": timed_out,
+            "seconds": round(time.monotonic() - started, 1),
+            "changes": changes,
+            "toolTurns": tool_turns,
+            "allowed": allowed,
+        }
         with open(done, "w", encoding="utf-8") as file:
             json.dump(record, file)
         with open(records, "a", encoding="utf-8") as file:
             file.write(json.dumps(record) + "\n")
         found = sum(1 for change in changes if change["kind"] != "system")
-        print(f"[{index + 1}/{len(items)}] {item} exit {code}{' timeout' if timed_out else ''} {record['seconds']} s,"
-              f" {found} changes", flush=True)
+        print(
+            f"[{index + 1}/{len(items)}] {item} exit {code}{' timeout' if timed_out else ''} {record['seconds']} s,"
+            f" {found} changes",
+            flush=True,
+        )
         # The profile folder of each game is not needed
         shutil.rmtree(os.path.join(folder, "Profiles"), ignore_errors=True)
     return 0
@@ -293,8 +377,10 @@ def summarise(records, systems=False, runner=None, temple=None):
         if temple is not None:
             for change in record.get("allowed", []):
                 if change["kind"] != "system" or systems:
-                    temple.append(f"{record['item']}  {change['step']}  {change['component']}  {change['kind']}"
-                                  f"  turn {change['turn']}  by {change['writer']}")
+                    temple.append(
+                        f"{record['item']}  {change['step']}  {change['component']}  {change['kind']}"
+                        f"  turn {change['turn']}  by {change['writer']}"
+                    )
         for change in record["changes"]:
             if change["kind"] == "system" and not systems:
                 continue
@@ -317,8 +403,10 @@ def summarise(records, systems=False, runner=None, temple=None):
             where = f" entity {entry['entity']}" if entry["entity"] is not None else ""
             lines.append(f"{record['item']}  {step}  {component}  {kind}  turn {entry['turn']}{where}{detail}")
             totals[(step, component, kind)].append(record["item"])
-    count = [f"{len(items):4}  {step}  {component}  {kind}  e.g. {', '.join(items[:3])}"
-             for (step, component, kind), items in sorted(totals.items())]
+    count = [
+        f"{len(items):4}  {step}  {component}  {kind}  e.g. {', '.join(items[:3])}"
+        for (step, component, kind), items in sorted(totals.items())
+    ]
     return lines, bad, count
 
 
@@ -336,9 +424,11 @@ def summary(options):
         print(json.dumps({"items": len(records), "changes": lines, "runner": runner, "temple": temple, "bad": bad}))
     else:
         runner_items = {line.split("  ", 1)[0] for line in runner}
-        print(f"{len(records)} scenarios and lands; {len(lines)} changes"
-              f"{'' if options.systems else ' (system parts left out)'}; {len(bad)} bad exits;"
-              f" {len(runner_items)} scenarios with changes of the known testbed runner class")
+        print(
+            f"{len(records)} scenarios and lands; {len(lines)} changes"
+            f"{'' if options.systems else ' (system parts left out)'}; {len(bad)} bad exits;"
+            f" {len(runner_items)} scenarios with changes of the known testbed runner class"
+        )
         for line in lines:
             print(line)
         if bad:
@@ -350,13 +440,17 @@ def summary(options):
             for line in count:
                 print(line)
         if runner:
-            print("known testbed runner class (the runner made or moved things in the debug window step; the map files"
-                  " them in the next steps; not a write of the game):")
+            print(
+                "known testbed runner class (the runner made or moved things in the debug window step; the map files"
+                " them in the next steps; not a write of the game):"
+            )
             for line in runner:
                 print("  " + line)
         if temple:
-            print("known temple frame class (the allowed writers of a game alone: the temple entry and exit, the"
-                  " multiplayer front end and a scroll key write from the frame, as the original game does; deviation 81):")
+            print(
+                "known temple frame class (the allowed writers of a game alone: the temple entry and exit, the"
+                " multiplayer front end and a scroll key write from the frame, as the original game does; deviation 81):"
+            )
             for line in temple:
                 print("  " + line)
     return 1 if options.fail and (lines or bad) else 0
@@ -394,13 +488,22 @@ def self_test():
         "[game] [warning] Frame write guard: the frame step Hand changed the synced part MapCellMover at turn 9",
     ]
     assert parse_tool_turns(tool_log) == [5]
-    tool_record = {"item": "e.f", "code": 0, "timeout": False, "seconds": 1.0, "changes": parse_log(tool_log),
-                   "toolTurns": parse_tool_turns(tool_log)}
+    tool_record = {
+        "item": "e.f",
+        "code": 0,
+        "timeout": False,
+        "seconds": 1.0,
+        "changes": parse_log(tool_log),
+        "toolTurns": parse_tool_turns(tool_log),
+    }
     runner = []
     lines, _, _ = summarise([tool_record], runner=runner)
     assert lines == ["e.f  Entities  Transform  value  turn 5", "e.f  Hand  MapCellMover  value  turn 9"], lines
-    assert runner == ["e.f  Entities  MapCellResident  value  turn 6", "e.f  Entities  FixedOutline  order  turn 5",
-                      "e.f  Entities  MapCellResident  field  turn 5"], runner
+    assert runner == [
+        "e.f  Entities  MapCellResident  value  turn 6",
+        "e.f  Entities  FixedOutline  order  turn 5",
+        "e.f  Entities  MapCellResident  field  turn 5",
+    ], runner
     # The temple of a game alone writes its systems from the frame, as the original game does. The game names these
     # writers. Any other write stays a change, also a write of the same system in the same step.
     temple_log = [
@@ -418,16 +521,43 @@ def self_test():
     assert [c["writer"] for c in temple_allowed] == ["temple exit", "multiplayer front end"], temple_allowed
     assert not any(c["component"] == "temple" and c["step"] == "Interface" for c in temple_changes), temple_changes
     temple = []
-    lines, _, _ = summarise([{"item": "temple.visit_again", "code": 0, "timeout": False, "seconds": 1.0,
-                              "changes": temple_changes, "allowed": temple_allowed}], systems=True, temple=temple)
-    assert temple == ["temple.visit_again  Temple  helpText  system  turn 21  by temple exit",
-                      "temple.visit_again  Interface  temple  system  turn 15  by multiplayer front end"], temple
-    assert lines == ["temple.visit_again  Camera  dialogueControl  system  turn 10 (values 0)",
-                     "temple.visit_again  Hand  helpText  system  turn 4",
-                     "temple.visit_again  Temple  Transform  value  turn 21"], lines
+    lines, _, _ = summarise(
+        [
+            {
+                "item": "temple.visit_again",
+                "code": 0,
+                "timeout": False,
+                "seconds": 1.0,
+                "changes": temple_changes,
+                "allowed": temple_allowed,
+            }
+        ],
+        systems=True,
+        temple=temple,
+    )
+    assert temple == [
+        "temple.visit_again  Temple  helpText  system  turn 21  by temple exit",
+        "temple.visit_again  Interface  temple  system  turn 15  by multiplayer front end",
+    ], temple
+    assert lines == [
+        "temple.visit_again  Camera  dialogueControl  system  turn 10 (values 0)",
+        "temple.visit_again  Hand  helpText  system  turn 4",
+        "temple.visit_again  Temple  Transform  value  turn 21",
+    ], lines
     temple = []
-    lines, _, _ = summarise([{"item": "temple.visit_again", "code": 0, "timeout": False, "seconds": 1.0,
-                              "changes": temple_changes, "allowed": temple_allowed}], temple=temple)
+    lines, _, _ = summarise(
+        [
+            {
+                "item": "temple.visit_again",
+                "code": 0,
+                "timeout": False,
+                "seconds": 1.0,
+                "changes": temple_changes,
+                "allowed": temple_allowed,
+            }
+        ],
+        temple=temple,
+    )
     assert temple == [] and len(lines) == 1, (temple, lines)
     assert SWITCH_IN_PATH.search("/x/multiplayer.page") and SWITCH_IN_PATH.search("E:\\b\\-Land2")
     assert not SWITCH_IN_PATH.search("E:/openblack/builds/mp-guard-sweep-2/bin/openblack")
@@ -452,8 +582,9 @@ def main():
     sweep.add_argument("--frame-ms", type=int, default=50)
     sweep.add_argument("--draw-every", type=int, default=0)
     sweep.add_argument("--fields", action="store_true", help="also tell the fields that changed (slower)")
-    sweep.add_argument("--no-systems", dest="systems", action="store_false",
-                       help="do not look at the saved state of the systems")
+    sweep.add_argument(
+        "--no-systems", dest="systems", action="store_false", help="do not look at the saved state of the systems"
+    )
     sweep.add_argument("--network-game", action="store_true", help="play the scenarios as a network game")
     sweep.add_argument("--timeout", type=int, default=300, help="the most seconds of one game")
     sweep.add_argument("--limit", type=int, default=0)

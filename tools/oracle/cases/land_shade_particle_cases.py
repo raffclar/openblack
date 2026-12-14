@@ -94,8 +94,25 @@ def particle_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
 
 
 def particle_columns() -> list[str]:
-    return ["kind", "side", "frames", "frame", "has_data", "x", "y", "z", "strength", "added", "corner_x", "corner_y",
-            "corner_z", "first_texel", "stamp_side", "alpha", "mode"]
+    return [
+        "kind",
+        "side",
+        "frames",
+        "frame",
+        "has_data",
+        "x",
+        "y",
+        "z",
+        "strength",
+        "added",
+        "corner_x",
+        "corner_y",
+        "corner_z",
+        "first_texel",
+        "stamp_side",
+        "alpha",
+        "mode",
+    ]
 
 
 def strength_cases(o: Oracle) -> list[list[int]]:
@@ -115,19 +132,31 @@ def strength_cases(o: Oracle) -> list[list[int]]:
 def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     with Oracle() as oracle:
-        n = write_pinned(out / "land_shade_particle.txt", "A particle's stamp on the land",
-                         ["The game's stamp of an item of the particles' list (a light map or a mist's shadow).",
-                          "In: the image's kind (bytes a texel: 1 grey, 3 colour, others none), side, frames,",
-                          "whether it has texels, the item's frame, point and strength (floats as bits).",
-                          "Out: whether a stamp was added, its corner (x, y, z as bits), its first texel's byte",
-                          "offset in the image, its side, alpha (of 255) and mode (1 colour, 2 shadow)."],
-                         particle_columns(), particle_cases(oracle, random.Random(7621)))
+        n = write_pinned(
+            out / "land_shade_particle.txt",
+            "A particle's stamp on the land",
+            [
+                "The game's stamp of an item of the particles' list (a light map or a mist's shadow).",
+                "In: the image's kind (bytes a texel: 1 grey, 3 colour, others none), side, frames,",
+                "whether it has texels, the item's frame, point and strength (floats as bits).",
+                "Out: whether a stamp was added, its corner (x, y, z as bits), its first texel's byte",
+                "offset in the image, its side, alpha (of 255) and mode (1 colour, 2 shadow).",
+            ],
+            particle_columns(),
+            particle_cases(oracle, random.Random(7621)),
+        )
         print(f"land_shade_particle: {n} rows")
         oracle.reset()
-        n = write_pinned(out / "land_shade_particle_strength.txt", "A particle stamp's strength from its alpha",
-                         ["The game's light map draw keeps the strength of its stamp from the alpha byte of the",
-                          "particle's colour. In: the alpha. Out: the strength as float bits."],
-                         ["alpha", "strength"], strength_cases(oracle))
+        n = write_pinned(
+            out / "land_shade_particle_strength.txt",
+            "A particle stamp's strength from its alpha",
+            [
+                "The game's light map draw keeps the strength of its stamp from the alpha byte of the",
+                "particle's colour. In: the alpha. Out: the strength as float bits.",
+            ],
+            ["alpha", "strength"],
+            strength_cases(oracle),
+        )
         print(f"land_shade_particle_strength: {n} rows")
     return 0
 

@@ -67,8 +67,10 @@ class ServerCheckTest(unittest.TestCase):
         records = [{"turn": 0, "frame": 1}] + [turn_record(turn, f"a{turn}") for turn in range(0, 4)]
         records += [turn_record(turn, f"b{turn}") for turn in range(1, 5)]
         path = write_lines(self.folder.name, "record.jsonl", records)
-        self.assertEqual(server_check.game_checksums_by_land(path),
-                         [{0: "a0", 1: "a1", 2: "a2", 3: "a3"}, {1: "b1", 2: "b2", 3: "b3", 4: "b4"}])
+        self.assertEqual(
+            server_check.game_checksums_by_land(path),
+            [{0: "a0", 1: "a1", 2: "a2", 3: "a3"}, {1: "b1", 2: "b2", 3: "b3", 4: "b4"}],
+        )
 
     def test_the_server_log_gives_each_land(self):
         path = os.path.join(self.folder.name, "server.log")
@@ -88,8 +90,10 @@ class ServerCheckTest(unittest.TestCase):
         value = {"camera": {"yaw": 30}, "events": [{"frame": 10, "event": {"kind": "pointer"}}]}
         closed = server_check.input_closing_info_box(value)
         self.assertEqual(closed["camera"], {"yaw": 30})
-        self.assertEqual([(event["frame"], event["event"]["kind"]) for event in closed["events"]],
-                         [(3, "key_down"), (8, "key_up"), (10, "pointer")])
+        self.assertEqual(
+            [(event["frame"], event["event"]["kind"]) for event in closed["events"]],
+            [(3, "key_down"), (8, "key_up"), (10, "pointer")],
+        )
         self.assertEqual(closed["events"][0]["event"]["key"], "Escape")
         # The input of the caller stays as it was
         self.assertEqual(len(value["events"]), 1)
@@ -112,8 +116,9 @@ class WslServerTest(unittest.TestCase):
         finally:
             if saved is not None:
                 os.environ["SENTRY_DSN"] = saved
-        self.assertEqual(command, ["wsl", "-d", "Ubuntu", "--", "env", "SENTRY_DSN=off", "/root/ob/openblack-server",
-                                   "-n", "5"])
+        self.assertEqual(
+            command, ["wsl", "-d", "Ubuntu", "--", "env", "SENTRY_DSN=off", "/root/ob/openblack-server", "-n", "5"]
+        )
 
     def test_the_wsl_server_gets_the_value_that_the_caller_set(self):
         saved = os.environ.get("SENTRY_DSN")

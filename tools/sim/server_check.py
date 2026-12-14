@@ -50,8 +50,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import sim_report  # noqa: E402
 import sim_paths  # noqa: E402
+import sim_report  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_BUILDS = sim_paths.DEFAULT_BUILDS
@@ -80,8 +80,15 @@ def run(command, cwd, limit=RUN_LIMIT_SECONDS, output=None):
         # No path in the command line may start a switch of the original game
         executable, arguments = sim_paths.switch_safe_command(command, cwd)
     try:
-        process = subprocess.Popen(arguments, executable=executable, cwd=cwd, stdin=subprocess.DEVNULL, stdout=sink,
-                                   stderr=subprocess.STDOUT if output else subprocess.DEVNULL, creationflags=flags)
+        process = subprocess.Popen(
+            arguments,
+            executable=executable,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=sink,
+            stderr=subprocess.STDOUT if output else subprocess.DEVNULL,
+            creationflags=flags,
+        )
         try:
             return process.wait(timeout=limit)
         except subprocess.TimeoutExpired:
@@ -188,8 +195,12 @@ def compare_parts(server, game, turns, ignored):
         ours, theirs = game[turn], server[turn]
         names = set(ours.get("parts", {})) | set(theirs.get("parts", {}))
         # A field's part is named after its component and a full stop
-        differ = [name for name in names
-                  if name.split(".")[0] not in ignored and ours.get("parts", {}).get(name) != theirs.get("parts", {}).get(name)]
+        differ = [
+            name
+            for name in names
+            if name.split(".")[0] not in ignored
+            and ours.get("parts", {}).get(name) != theirs.get("parts", {}).get(name)
+        ]
         differ += [key for key in ("seed", "draws") if ours.get(key) != theirs.get(key)]
         if differ:
             different.append(turn)
@@ -244,8 +255,10 @@ def input_closing_info_box(value):
     events = list(value.get("events", [])) if isinstance(value, dict) else list(value)
     first = min((event["frame"] for event in events), default=BOX_KEY_FRAMES + 2)
     down = max(1, first - BOX_KEY_FRAMES - 2)
-    closing = [{"frame": down, "event": {"kind": "key_down", "timing": "mouse", "key": "Escape"}},
-               {"frame": down + BOX_KEY_FRAMES, "event": {"kind": "key_up", "timing": "mouse", "key": "Escape"}}]
+    closing = [
+        {"frame": down, "event": {"kind": "key_down", "timing": "mouse", "key": "Escape"}},
+        {"frame": down + BOX_KEY_FRAMES, "event": {"kind": "key_up", "timing": "mouse", "key": "Escape"}},
+    ]
     if isinstance(value, dict):
         return {**value, "events": closing + events}
     return closing + events
@@ -259,11 +272,17 @@ def main():
     parser.add_argument("--land", default="Land1.txt")
     parser.add_argument("--gods-ring-map", action="store_true", help="the network map for 32 gods")
     parser.add_argument("--testbed", action="store_true", help="the creature testbed instead of a land")
-    parser.add_argument("--scenario", help="a testbed scenario that the server and the game both play from the first "
-                                           "frame, so that the recorded input gets to what it sets up")
+    parser.add_argument(
+        "--scenario",
+        help="a testbed scenario that the server and the game both play from the first "
+        "frame, so that the recorded input gets to what it sets up",
+    )
     parser.add_argument("--opening", default="cow")
-    parser.add_argument("--all-computer-gods", action="store_true",
-                        help="the AI soak: the server and the game both give a computer god to every god with a citadel")
+    parser.add_argument(
+        "--all-computer-gods",
+        action="store_true",
+        help="the AI soak: the server and the game both give a computer god to every god with a citadel",
+    )
     parser.add_argument("--ai-seed", type=int, help="the seed of the personalities of the computer gods, on both")
     parser.add_argument("--frame-ms", type=float, default=100.0)
     parser.add_argument("--config", default="Debug")
@@ -273,31 +292,61 @@ def main():
     parser.add_argument("--wsl-distro", default="Ubuntu", help="with --wsl-server, the WSL distribution")
     parser.add_argument("--out", default=os.path.join(os.getcwd(), "server-check"))
     parser.add_argument("--server-args", default="", help="more arguments for the server, such as \"--reload-at 50\"")
-    parser.add_argument("--run-limit", type=int, default=RUN_LIMIT_SECONDS,
-                        help="the seconds that the server and the game each have to finish (a long run past turn 18000 needs more)")
-    parser.add_argument("--conditions", help="the winning conditions of the network game on both, as the server's "
-                        "--conditions and the game's --sim-conditions: [LAND:]NAME=VALUE,...")
+    parser.add_argument(
+        "--run-limit",
+        type=int,
+        default=RUN_LIMIT_SECONDS,
+        help="the seconds that the server and the game each have to finish (a long run past turn 18000 needs more)",
+    )
+    parser.add_argument(
+        "--conditions",
+        help="the winning conditions of the network game on both, as the server's "
+        "--conditions and the game's --sim-conditions: [LAND:]NAME=VALUE,...",
+    )
     parser.add_argument("--server-fast", action="store_true", help="the server too plays with no wait")
-    parser.add_argument("--hash-parts", action="store_true",
-                        help="both runs record the hash of each component, to find what made them part")
+    parser.add_argument(
+        "--hash-parts",
+        action="store_true",
+        help="both runs record the hash of each component, to find what made them part",
+    )
     parser.add_argument("--hash-fields", action="store_true", help="as --hash-parts, and the hash of each field")
     parser.add_argument("--input", help="a JSON file of recorded input, [{frame, event}...], for the game's hand")
-    parser.add_argument("--throw-lead-latency-ms", type=int, help="a fixed latency in ms for the reports of the hand, so that the lead of each throw is the same in each run")
-    parser.add_argument("--no-relay", action="store_true",
-                        help="the server plays first and gets no commands of the game (the hand reports part them)")
+    parser.add_argument(
+        "--throw-lead-latency-ms",
+        type=int,
+        help="a fixed latency in ms for the reports of the hand, so that the lead of each throw is the same in each run",
+    )
+    parser.add_argument(
+        "--no-relay",
+        action="store_true",
+        help="the server plays first and gets no commands of the game (the hand reports part them)",
+    )
     parser.add_argument("--draw-every", type=int, help="the game draws one frame in this many (0 for none)")
-    parser.add_argument("--game-frames", type=int,
-                        help="the game stops after this many frames. A scenario that pauses the game never gets to its "
-                             "last turn: the check then compares the turns that the game played")
-    parser.add_argument("--close-info-box", choices=("auto", "yes", "no"), default="auto",
-                        help="the input first closes the information box of the land with the Escape key. auto: only on a "
-                             "land whose script opens it (TwoGods)")
-    parser.add_argument("--game-args", default="",
-                        help="more arguments of the game, divided by spaces, such as the fight autopilot and "
-                             "--sim-record-input to record an input for --input")
-    parser.add_argument("--ignore-parts", default="",
-                        help="with --hash-parts, components (comma separated) left out of a second comparison of the "
-                             "turns, for a difference that waits on a decision")
+    parser.add_argument(
+        "--game-frames",
+        type=int,
+        help="the game stops after this many frames. A scenario that pauses the game never gets to its "
+        "last turn: the check then compares the turns that the game played",
+    )
+    parser.add_argument(
+        "--close-info-box",
+        choices=("auto", "yes", "no"),
+        default="auto",
+        help="the input first closes the information box of the land with the Escape key. auto: only on a "
+        "land whose script opens it (TwoGods)",
+    )
+    parser.add_argument(
+        "--game-args",
+        default="",
+        help="more arguments of the game, divided by spaces, such as the fight autopilot and "
+        "--sim-record-input to record an input for --input",
+    )
+    parser.add_argument(
+        "--ignore-parts",
+        default="",
+        help="with --hash-parts, components (comma separated) left out of a second comparison of the "
+        "turns, for a difference that waits on a decision",
+    )
     options = parser.parse_args()
 
     # The programs run in their own working folders, so a relative folder is made absolute first
@@ -314,8 +363,13 @@ def main():
         if os.path.exists(path):
             os.remove(path)
 
-    where = (["--gods-ring-map"] if options.gods_ring_map else ["--testbed"] if options.testbed
-             else ["-s", options.land, "--skip-opening", options.opening])
+    where = (
+        ["--gods-ring-map"]
+        if options.gods_ring_map
+        else ["--testbed"]
+        if options.testbed
+        else ["-s", options.land, "--skip-opening", options.opening]
+    )
     server_where = where
     if options.scenario:
         where = ["--scenario", options.scenario, "--scenario-hide-window"]
@@ -343,20 +397,37 @@ def main():
 
     # A Linux server in WSL takes WSL paths
     local = wsl_path if options.wsl_server else (lambda path: path)
-    server_command = [server_exe, "-g", options.game_path] + server_where + [
-                      "--seed", str(options.seed), "-n", str(options.turns), "--frame-ms", str(options.frame_ms),
-                      "-l", local(server_log), "--log-checksums"]
+    server_command = (
+        [server_exe, "-g", options.game_path]
+        + server_where
+        + [
+            "--seed",
+            str(options.seed),
+            "-n",
+            str(options.turns),
+            "--frame-ms",
+            str(options.frame_ms),
+            "-l",
+            local(server_log),
+            "--log-checksums",
+        ]
+    )
     if options.wsl_server:
-        server_command = wsl_server_command(options.wsl_distro, options.wsl_server,
-                                            ["-g", local(options.game_path)] + server_command[3:])
+        server_command = wsl_server_command(
+            options.wsl_distro, options.wsl_server, ["-g", local(options.game_path)] + server_command[3:]
+        )
     server_command += options.server_args.split()
     if options.all_computer_gods:
         server_command.append("--all-computer-gods")
     if options.ai_seed is not None:
         server_command += ["--ai-seed", str(options.ai_seed)]
     # A land with no temple at the start (a story land, the testbed) would end the game at its first turn
-    land_kind = {"land": options.land, "testbed": options.testbed, "gods_ring_map": options.gods_ring_map,
-                 "scenario": options.scenario}
+    land_kind = {
+        "land": options.land,
+        "testbed": options.testbed,
+        "gods_ring_map": options.gods_ring_map,
+        "scenario": options.scenario,
+    }
     server_command += sim_report.gods_need_no_temple_args(True, **land_kind)
     if options.server_fast:
         server_command.append("--fast")
@@ -372,11 +443,32 @@ def main():
     # The game stops as it gets to its last turn, before the record of that turn: it runs one turn more. The server's
     # world is a network game, so the game plays as one too
     draw_every = options.draw_every if options.draw_every is not None else (1 if events is not None else 0)
-    game_command = [game_exe, "-g", options.game_path, "--skip-logos", "--seed", str(options.seed),
-                    "--sim-fast", "--sim-draw-every", str(draw_every), "--sim-frame-ms", str(options.frame_ms),
-                    "--sim-until-turn", str(options.turns + 1), "--sim-record", record,
-                    "--sim-record-every", "1", "--inspect-lock-input", "-n", str(options.game_frames or 4000000000), "--background",
-                    "-l", game_log, "--sim-network-game"] + where
+    game_command = [
+        game_exe,
+        "-g",
+        options.game_path,
+        "--skip-logos",
+        "--seed",
+        str(options.seed),
+        "--sim-fast",
+        "--sim-draw-every",
+        str(draw_every),
+        "--sim-frame-ms",
+        str(options.frame_ms),
+        "--sim-until-turn",
+        str(options.turns + 1),
+        "--sim-record",
+        record,
+        "--sim-record-every",
+        "1",
+        "--inspect-lock-input",
+        "-n",
+        str(options.game_frames or 4000000000),
+        "--background",
+        "-l",
+        game_log,
+        "--sim-network-game",
+    ] + where
     if options.all_computer_gods:
         game_command.append("--sim-all-computer-gods")
     if options.ai_seed is not None:
@@ -401,8 +493,12 @@ def main():
     def play_server():
         started = time.monotonic()
         # The output of wsl.exe goes to a file, which tells why a Linux server did not start
-        code = run(server_command, server_dir, limit=options.run_limit,
-                   output=os.path.join(server_dir, "wsl-output.txt") if options.wsl_server else None)
+        code = run(
+            server_command,
+            server_dir,
+            limit=options.run_limit,
+            output=os.path.join(server_dir, "wsl-output.txt") if options.wsl_server else None,
+        )
         if code != 0:
             print(f"the server ended with exit code {code}; see {server_log}")
         return code, time.monotonic() - started
@@ -473,15 +569,20 @@ def main():
         "compared_until_load_at_turn": compared_until_load_at_turn,
     }
     if game_loads and lands_compared > 1:
-        print(f"the game and the server loaded a land (turn before and after): {game_loads}; the turns of "
-              f"{lands_compared} lands are compared")
+        print(
+            f"the game and the server loaded a land (turn before and after): {game_loads}; the turns of "
+            f"{lands_compared} lands are compared"
+        )
     elif game_loads:
-        print(f"the game loaded a saved world (turn before and after): {game_loads}; the server does not, so the turns "
-              f"up to {compared_turns} are compared")
+        print(
+            f"the game loaded a saved world (turn before and after): {game_loads}; the server does not, so the turns "
+            f"up to {compared_turns} are compared"
+        )
     ignored = {name for name in options.ignore_parts.split(",") if name}
     if ignored and (options.hash_parts or options.hash_fields):
-        others, parts = compare_parts(synced_records(os.path.join(server_dir, "record.jsonl")), synced_records(record),
-                                      compared_turns, ignored)
+        others, parts = compare_parts(
+            synced_records(os.path.join(server_dir, "record.jsonl")), synced_records(record), compared_turns, ignored
+        )
         summary["ignored"] = sorted(ignored)
         summary["different_without_ignored"] = others[:20]
         summary["parts_without_ignored"] = dict(sorted(parts.items(), key=lambda item: item[1])[:20])
@@ -493,8 +594,9 @@ def main():
     # after the last one that the record keeps, and a deed in those turns is not a difference (the 32 god map shows it).
     last_compared = compared[-1] if compared else None
     # A deed line tells the turn number before the clock of its turn moves on (sim_report.last_deed_turn).
-    game_deeds, server_deeds, deeds_same = sim_report.hand_deeds_of_both(game_log, server_log,
-                                                                          sim_report.last_deed_turn(last_compared))
+    game_deeds, server_deeds, deeds_same = sim_report.hand_deeds_of_both(
+        game_log, server_log, sim_report.last_deed_turn(last_compared)
+    )
     missing = sim_report.missing_deeds(game_deeds.get(0, {}), sim_report.expected_deeds(options.input))
     summary["hand_deeds"] = {str(player): counts for player, counts in sorted(server_deeds.items())}
     summary["hand_deeds_same"] = deeds_same
@@ -510,8 +612,11 @@ def main():
         print(decided_reason)
     if missing or not deeds_same:
         summary["same"] = False
-        print(f"the hand did not do what its input expects: {missing}" if missing
-              else f"the game and the server count other deeds of the hand: game {game_deeds}, server {server_deeds}")
+        print(
+            f"the hand did not do what its input expects: {missing}"
+            if missing
+            else f"the game and the server count other deeds of the hand: game {game_deeds}, server {server_deeds}"
+        )
     # The winning conditions: each god gets them, completes them and wins at the same turns on the game and the server
     if options.conditions:
         game_events = sim_report.condition_events_in_file(game_log, last_compared)
@@ -521,11 +626,14 @@ def main():
         summary["condition_events_same"] = game_events == server_events
         if game_events != server_events or not server_events:
             summary["same"] = False
-            print(f"the game and the server tell other events of the winning conditions: game {game_events[:10]}, "
-                  f"server {server_events[:10]}")
+            print(
+                f"the game and the server tell other events of the winning conditions: game {game_events[:10]}, "
+                f"server {server_events[:10]}"
+            )
     # A component with no registration is left out of the checksum: a change in it would never show here
-    unregistered = sim_report.unregistered_in_files(server_log, game_log, record,
-                                                    os.path.join(server_dir, "record.jsonl"))
+    unregistered = sim_report.unregistered_in_files(
+        server_log, game_log, record, os.path.join(server_dir, "record.jsonl")
+    )
     summary["unregistered"] = sorted(unregistered)
     if unregistered:
         summary["same"] = False

@@ -49,9 +49,13 @@ def main(argv: list[str]) -> int:
         newer = o.alloc(4 * NUMBERS)
         weights = [0.0, 0.01, 0.5, 0.99, 1.0, 1.5, 2.0]
         for case in range(200):
-            weight = to_f32(weights[case] if case < len(weights) else rng.choice([rng.random(), rng.randrange(100) * 0.01]))
-            olders = [to_f32(rng.uniform(-3000.0, 3000.0) if rng.random() < 0.5 else rng.uniform(-1.5, 1.5))
-                      for _ in range(NUMBERS)]
+            weight = to_f32(
+                weights[case] if case < len(weights) else rng.choice([rng.random(), rng.randrange(100) * 0.01])
+            )
+            olders = [
+                to_f32(rng.uniform(-3000.0, 3000.0) if rng.random() < 0.5 else rng.uniform(-1.5, 1.5))
+                for _ in range(NUMBERS)
+            ]
             newers = [to_f32(value + rng.uniform(-40.0, 40.0)) for value in olders]
             older_weight = to_f32(1.0 - weight)
             o.write(older, b"".join(struct.pack("<f", v) for v in olders))
@@ -61,10 +65,19 @@ def main(argv: list[str]) -> int:
             o.call(WEIGHTED_COPY, args=[out, older, f32(older_weight), NUMBERS, 0])
             result = o.read_u32(out, NUMBERS)
             rows.append([f2u(weight)] + [f2u(v) for v in olders] + [f2u(v) for v in newers] + list(result))
-    columns = (["weight"] + [f"older{i}" for i in range(NUMBERS)] + [f"newer{i}" for i in range(NUMBERS)] +
-               [f"drawn{i}" for i in range(NUMBERS)])
-    count = write_pinned(folder / "turn_pose_blend.txt", "The drawn bone between the poses of the last two game turns",
-                         ["One bone of twelve numbers; the older weight is 1 - weight as a float."], columns, rows)
+    columns = (
+        ["weight"]
+        + [f"older{i}" for i in range(NUMBERS)]
+        + [f"newer{i}" for i in range(NUMBERS)]
+        + [f"drawn{i}" for i in range(NUMBERS)]
+    )
+    count = write_pinned(
+        folder / "turn_pose_blend.txt",
+        "The drawn bone between the poses of the last two game turns",
+        ["One bone of twelve numbers; the older weight is 1 - weight as a float."],
+        columns,
+        rows,
+    )
     print(f"turn_pose_blend.txt: {count} rows")
     return 0
 

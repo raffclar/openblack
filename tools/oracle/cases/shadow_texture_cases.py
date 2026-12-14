@@ -78,9 +78,17 @@ def main(argv: list[str]) -> int:
             tilt = rng.uniform(-1.2, 1.2)
             ca, sa, ct, st = math.cos(angle), math.sin(angle), math.cos(tilt), math.sin(tilt)
             # Rows: x axis, y axis, z axis, then the place
-            matrix = [ca * scale, 0.0, -sa * scale,
-                      sa * st * scale, ct * scale, ca * st * scale,
-                      sa * ct * scale, -st * scale, ca * ct * scale]
+            matrix = [
+                ca * scale,
+                0.0,
+                -sa * scale,
+                sa * st * scale,
+                ct * scale,
+                ca * st * scale,
+                sa * ct * scale,
+                -st * scale,
+                ca * ct * scale,
+            ]
             place = [rng.uniform(200.0, 4000.0), rng.uniform(0.0, 120.0), rng.uniform(200.0, 4000.0)]
             matrix = [to_f32(v) for v in matrix + place]
             light = [matrix[9], to_f32(matrix[10] + HEIGHT), matrix[11]]
@@ -92,8 +100,15 @@ def main(argv: list[str]) -> int:
             high_z = to_f32(place[2] + reach * rng.uniform(0.6, 1.2))
             points = []
             for _ in range(VERTICES):
-                points.append([to_f32(rng.uniform(-5.0, 5.0)), to_f32(rng.uniform(-1.0, 8.0)),
-                               to_f32(rng.uniform(-5.0, 5.0)), to_f32(rng.random()), to_f32(rng.random())])
+                points.append(
+                    [
+                        to_f32(rng.uniform(-5.0, 5.0)),
+                        to_f32(rng.uniform(-1.0, 8.0)),
+                        to_f32(rng.uniform(-5.0, 5.0)),
+                        to_f32(rng.random()),
+                        to_f32(rng.random()),
+                    ]
+                )
             if case % 4 == 1:
                 # A flat triangle: two corners at one height and depth
                 points[1][2] = points[0][2]
@@ -124,14 +139,24 @@ def main(argv: list[str]) -> int:
             for t in triangles:
                 row += t
             rows.append(row + texels)
-    columns = ([f"m{i}" for i in range(12)] + ["level", "lowx", "highx", "lowz", "highz", "lightx", "lighty", "lightz"] +
-               [f"p{i}{k}" for i in range(VERTICES) for k in "xyzuv"] +
-               [f"t{i}{k}" for i in range(TRIANGLES) for k in "abc"] + [f"texels{i}" for i in range(512)])
-    count = write_pinned(folder / "shadow_texture_fill.txt",
-                         "The texture of a moving shadow filled through the alpha mask",
-                         ["Matrix rows x, y, z axes then the place; the light is straight above the place.",
-                          "Mask place i holds ((i * 37 + (i >> 6) * 11) & 15) << 4.",
-                          "Texels by rows, two 16-bit texels to a word, the first in the low half."], columns, rows)
+    columns = (
+        [f"m{i}" for i in range(12)]
+        + ["level", "lowx", "highx", "lowz", "highz", "lightx", "lighty", "lightz"]
+        + [f"p{i}{k}" for i in range(VERTICES) for k in "xyzuv"]
+        + [f"t{i}{k}" for i in range(TRIANGLES) for k in "abc"]
+        + [f"texels{i}" for i in range(512)]
+    )
+    count = write_pinned(
+        folder / "shadow_texture_fill.txt",
+        "The texture of a moving shadow filled through the alpha mask",
+        [
+            "Matrix rows x, y, z axes then the place; the light is straight above the place.",
+            "Mask place i holds ((i * 37 + (i >> 6) * 11) & 15) << 4.",
+            "Texels by rows, two 16-bit texels to a word, the first in the low half.",
+        ],
+        columns,
+        rows,
+    )
     print(f"shadow_texture_fill.txt: {count} rows")
     return 0
 

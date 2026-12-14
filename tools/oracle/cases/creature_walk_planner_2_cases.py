@@ -118,8 +118,11 @@ class Walk:
         o.write_u32(self.body + CREATURE, 0)
         o.write_u32(self.body + SPEED_NOW, case[1])
         o.call(SET_SIZE, this=self.body, args=[f32.of_bits(case[0])])
-        return [*o.read_u32(self.body + WALK_SPEED, 2), o.read_u32(self.body + SIZE)[0],
-                o.read_u32(self.body + SPEED_NOW)[0]]
+        return [
+            *o.read_u32(self.body + WALK_SPEED, 2),
+            o.read_u32(self.body + SIZE)[0],
+            o.read_u32(self.body + SPEED_NOW)[0],
+        ]
 
 
 def main() -> None:
@@ -128,19 +131,31 @@ def main() -> None:
     with Oracle() as oracle:
         walk = Walk(oracle)
         rows = [[*case, *walk.join(case)] for case in join_cases(rng)]
-        n = write_pinned(out / "creature_join_ahead.txt", "How far ahead a creature joins a route found while it walks",
-                         ["The creature's move phase (4 turn, 5 step, others none), the step's blended move, its scale",
-                          "and the distance travelled along the leg. The result is the distance ahead."],
-                         ["phase", "move_x", "move_y", "move_z", "scale", "travelled", "ahead"], rows)
+        n = write_pinned(
+            out / "creature_join_ahead.txt",
+            "How far ahead a creature joins a route found while it walks",
+            [
+                "The creature's move phase (4 turn, 5 step, others none), the step's blended move, its scale",
+                "and the distance travelled along the leg. The result is the distance ahead.",
+            ],
+            ["phase", "move_x", "move_y", "move_z", "scale", "travelled", "ahead"],
+            rows,
+        )
         print(f"creature_join_ahead: {n} rows")
 
         oracle.reset()
         walk = Walk(oracle)
         rows = [[*case, *walk.size(case)] for case in size_cases(rng)]
-        n = write_pinned(out / "creature_size_speeds.txt", "The walking and running speeds of a creature of a size",
-                         ["The size given and the creature's speed before. The results are the walking and running",
-                          "speeds, the size that the creature keeps, and its speed after."],
-                         ["size", "speed", "walk", "run", "size_kept", "speed_after"], rows)
+        n = write_pinned(
+            out / "creature_size_speeds.txt",
+            "The walking and running speeds of a creature of a size",
+            [
+                "The size given and the creature's speed before. The results are the walking and running",
+                "speeds, the size that the creature keeps, and its speed after.",
+            ],
+            ["size", "speed", "walk", "run", "size_kept", "speed_after"],
+            rows,
+        )
         print(f"creature_size_speeds: {n} rows")
 
 

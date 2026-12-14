@@ -62,7 +62,7 @@ def bits(value) -> int:
 
 
 def call_rel(at: int, target: int) -> bytes:
-    return b"\xE8" + struct.pack("<i", target - (at + 5))
+    return b"\xe8" + struct.pack("<i", target - (at + 5))
 
 
 def creature_stubs(o: Oracle, hand: int):
@@ -71,17 +71,17 @@ def creature_stubs(o: Oracle, hand: int):
     size = o.alloc(0x10)
     root = o.alloc(0x10)
     first = STUB_PLACE
-    code = b"\xD9\x05" + struct.pack("<I", size)  # fld dword [size]
-    code += b"\xDD\x05" + struct.pack("<I", HALF)  # fld qword [0.5]
+    code = b"\xd9\x05" + struct.pack("<I", size)  # fld dword [size]
+    code += b"\xdd\x05" + struct.pack("<I", HALF)  # fld qword [0.5]
     code += call_rel(first + len(code), POW)
-    code += b"\xD9\x1D" + struct.pack("<I", root)  # fstp dword [root]
-    code += b"\xC3"
+    code += b"\xd9\x1d" + struct.pack("<I", root)  # fstp dword [root]
+    code += b"\xc3"
     o.write(first, code)
     second = STUB_PLACE + 0x40
-    code = b"\xD9\x05" + struct.pack("<I", root)  # fld dword [root]
-    code += b"\xD8\x0D" + struct.pack("<I", hand + HAND_SIZE)  # fmul dword [hand size]
-    code += b"\xD9\x1D" + struct.pack("<I", hand + HAND_SIZE)  # fstp dword [hand size]
-    code += b"\xC3"
+    code = b"\xd9\x05" + struct.pack("<I", root)  # fld dword [root]
+    code += b"\xd8\x0d" + struct.pack("<I", hand + HAND_SIZE)  # fmul dword [hand size]
+    code += b"\xd9\x1d" + struct.pack("<I", hand + HAND_SIZE)  # fstp dword [hand size]
+    code += b"\xc3"
     o.write(second, code)
     return size, root, first, second
 
@@ -90,8 +90,9 @@ def scale_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
     hand = o.object(0x4900, {HAND_REACH: 1800.0, HAND_SIZE_FACTOR: 1.0})
     out = o.alloc(0x30)
     size_at, root_at, first, second = creature_stubs(o, hand)
-    distances = [F(v) for v in (0.5, 2.0, 3.0, 9.99, 10.0, 10.01, 77.7, 149.9, 150.0, 150.1, 999.0, 1799.0, 1800.0,
-                                2500.0)]
+    distances = [
+        F(v) for v in (0.5, 2.0, 3.0, 9.99, 10.0, 10.01, 77.7, 149.9, 150.0, 150.1, 999.0, 1799.0, 1800.0, 2500.0)
+    ]
     distances += [F(rng.uniform(1.0, 40.0)) for _ in range(300)]
     distances += [F(rng.uniform(10.0, 2000.0)) for _ in range(500)]
     rows = []
@@ -168,16 +169,30 @@ def main() -> int:
         scales = scale_cases(oracle, rng)
         ups = pour_up_cases(oracle, rng)
         tilts = pour_tilt_cases(oracle, rng)
-    write_pinned(out / "hand_drawn_scale.txt", "The hand's size from its distance and the scale it is drawn at",
-                 ["the distance, the hand's rest height and the creature's size (0: no creature) in; the size and the "
-                  "drawn scale out"],
-                 ["distance", "rest", "creature", "size", "drawn"], scales)
-    write_pinned(out / "pour_up.txt", "The way the hand stands up while a pour tips it",
-                 ["the camera, the hand and the tilt in; straight up turned by the tilt about the line to the camera out"],
-                 ["cx", "cy", "cz", "hx", "hy", "hz", "tilt", "ux", "uy", "uz"], ups)
-    write_pinned(out / "pour_tilt.txt", "The pour's tilt between game turns",
-                 ["the last turn's tilt, this turn's tilt and the fraction of the turn in; the tilt out"],
-                 ["last", "current", "fraction", "tilt"], tilts)
+    write_pinned(
+        out / "hand_drawn_scale.txt",
+        "The hand's size from its distance and the scale it is drawn at",
+        [
+            "the distance, the hand's rest height and the creature's size (0: no creature) in; the size and the "
+            "drawn scale out"
+        ],
+        ["distance", "rest", "creature", "size", "drawn"],
+        scales,
+    )
+    write_pinned(
+        out / "pour_up.txt",
+        "The way the hand stands up while a pour tips it",
+        ["the camera, the hand and the tilt in; straight up turned by the tilt about the line to the camera out"],
+        ["cx", "cy", "cz", "hx", "hy", "hz", "tilt", "ux", "uy", "uz"],
+        ups,
+    )
+    write_pinned(
+        out / "pour_tilt.txt",
+        "The pour's tilt between game turns",
+        ["the last turn's tilt, this turn's tilt and the fraction of the turn in; the tilt out"],
+        ["last", "current", "fraction", "tilt"],
+        tilts,
+    )
     print(f"hand_drawn_scale {len(scales)}, pour_up {len(ups)}, pour_tilt {len(tilts)}")
     return 0
 

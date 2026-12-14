@@ -67,8 +67,9 @@ def town_threat(o: Oracle, pick: random.Random) -> list[list[int]]:
         cases.append((turn, records))
     for _ in range(600):
         turn = pick.randrange(0, 20000)
-        records = [((turn - pick.randrange(0, 900)) & 0xFFFFFFFF, harm(pick), harm(pick), harm(pick))
-                   for _ in range(PLAYERS)]
+        records = [
+            ((turn - pick.randrange(0, 900)) & 0xFFFFFFFF, harm(pick), harm(pick), harm(pick)) for _ in range(PLAYERS)
+        ]
         cases.append((turn, records))
     rows = []
     for turn, records in cases:
@@ -104,9 +105,11 @@ def main(argv: list[str]) -> int:
     count = write_pinned(
         out / "computer_town_threat.txt",
         "The threat to a town of a computer god from the attack that it fears most",
-        ["turn is the game turn; lastN, miracleN, thingN and otherN are the turn of the last attack of player N and the",
-         "bits of the harm of its miracles and of the two parts of the harm of things. threat is 1 when there is a",
-         "threat; fear, miracle and thing are the bits of the results, which the game writes in every case."],
+        [
+            "turn is the game turn; lastN, miracleN, thingN and otherN are the turn of the last attack of player N and the",
+            "bits of the harm of its miracles and of the two parts of the harm of things. threat is 1 when there is a",
+            "threat; fear, miracle and thing are the bits of the results, which the game writes in every case.",
+        ],
         columns,
         threats,
     )

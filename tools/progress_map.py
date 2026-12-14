@@ -165,8 +165,10 @@ def render_svg(domains, rows_per_square, date):
     out = []
     y = MARGIN
     title = f"openblack progress against Black & White (2001), {date}"
-    summary = (f"{shown} rows: {totals['done']} done, {totals['partial']} partial, {totals['todo']} todo"
-               f" ({totals['n/a']} n/a rows not shown). Score {score_percent(totals)}%")
+    summary = (
+        f"{shown} rows: {totals['done']} done, {totals['partial']} partial, {totals['todo']} todo"
+        f" ({totals['n/a']} n/a rows not shown). Score {score_percent(totals)}%"
+    )
     out.append(f'<text x="{MARGIN}" y="{y + 12}" class="h">{escape(title)}</text>')
     out.append(f'<text x="{MARGIN}" y="{y + 30}" class="t">{escape(summary)}</text>')
     y += 46
@@ -206,8 +208,7 @@ def render_svg(domains, rows_per_square, date):
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{MAP_WIDTH}" height="{height}" '
         f'viewBox="0 0 {MAP_WIDTH} {height}" role="img" aria-label="{escape(title)}">',
         f"<style>{style}</style>",
-        f'<rect x="0.5" y="0.5" width="{MAP_WIDTH - 1}" height="{height - 1}" rx="6" '
-        'fill="#ffffff" stroke="#d0d7de"/>',
+        f'<rect x="0.5" y="0.5" width="{MAP_WIDTH - 1}" height="{height - 1}" rx="6" fill="#ffffff" stroke="#d0d7de"/>',
     ]
     return "\n".join(head + out + ["</svg>", ""])
 
@@ -216,8 +217,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("progress", help="the progress folder (one folder for each domain)")
     parser.add_argument("--out", default="docs/progress-map.svg", help="the SVG file to write")
-    parser.add_argument("--rows-per-square", type=int, default=0,
-                        help="the rows for each square (0: the smallest number that keeps each domain on one line)")
+    parser.add_argument(
+        "--rows-per-square",
+        type=int,
+        default=0,
+        help="the rows for each square (0: the smallest number that keeps each domain on one line)",
+    )
     parser.add_argument("--date", default=datetime.date.today().isoformat(), help="the date of the snapshot")
     args = parser.parse_args(argv)
 
@@ -226,8 +231,10 @@ def main(argv=None):
     svg = render_svg(domains, rows_per_square, args.date)
     Path(args.out).write_text(svg, encoding="utf-8", newline="\n")
     shown = sum(domain.rows for domain in domains)
-    print(f"progress_map: {len(domains)} domains, {shown} rows, {rows_per_square} row(s) for each square, "
-          f"{len(svg)} bytes in {args.out}")
+    print(
+        f"progress_map: {len(domains)} domains, {shown} rows, {rows_per_square} row(s) for each square, "
+        f"{len(svg)} bytes in {args.out}"
+    )
     return 0
 
 

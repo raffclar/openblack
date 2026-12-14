@@ -35,8 +35,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from oracle import Oracle, f2u, write_pinned  # noqa: E402
 import physics_touch_cases as touch  # noqa: E402
+from oracle import Oracle, f2u, write_pinned  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -66,9 +66,11 @@ def rotation(rng: random.Random) -> list[list[float]]:
     q = [rng.gauss(0.0, 1.0) for _ in range(4)]
     n = math.sqrt(sum(v * v for v in q))
     w, x, y, z = (v / n for v in q)
-    return [[1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)],
-            [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)],
-            [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)]]
+    return [
+        [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)],
+        [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)],
+        [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)],
+    ]
 
 
 def make_bone(rng: random.Random, centre: list[np.float32], spread: float) -> dict:
@@ -143,11 +145,13 @@ def main(argv: list[str]) -> int:
             o.write_u32(body_b + MESH, mesh)
             o.call(touch.TOUCH_FACES, this=body_a, args=[body_b])
 
-            inputs = ([f2u(float(half_a)), f2u(float(half_b))] +
-                      [f2u(float(v)) for column in m_a for v in column] +
-                      [f2u(float(v)) for column in m_b for v in column] +
-                      [f2u(float(v)) for v in centre_a + centre_b] +
-                      [int(resting_a), int(resting_b), int(skeleton_a), f2u(float(radius_b)), count])
+            inputs = (
+                [f2u(float(half_a)), f2u(float(half_b))]
+                + [f2u(float(v)) for column in m_a for v in column]
+                + [f2u(float(v)) for column in m_b for v in column]
+                + [f2u(float(v)) for v in centre_a + centre_b]
+                + [int(resting_a), int(resting_b), int(skeleton_a), f2u(float(radius_b)), count]
+            )
             for i in range(MAX_BONES):
                 if i < count:
                     part = parts[i]
@@ -160,29 +164,59 @@ def main(argv: list[str]) -> int:
             for i in range(8):
                 point = points_a + touch.POINT_SIZE * i
                 other = o.read_u32(point + touch.OTHER, 1)[0]
-                outputs += (o.read_u32(point + touch.CONTACT, 3) + o.read_u32(point + touch.NORMAL, 3) +
-                            o.read_u32(point + touch.DEPTH, 1) + [1 if other == body_b else 0])
-            outputs += [o.read(body_a + touch.TOUCHED, 1)[0], o.read(body_b + touch.TOUCHED, 1)[0],
-                        1 if o.read_u32(body_a + touch.LAST_HIT, 1)[0] == body_b else 0,
-                        1 if o.read_u32(body_b + touch.LAST_HIT, 1)[0] == body_a else 0]
+                outputs += (
+                    o.read_u32(point + touch.CONTACT, 3)
+                    + o.read_u32(point + touch.NORMAL, 3)
+                    + o.read_u32(point + touch.DEPTH, 1)
+                    + [1 if other == body_b else 0]
+                )
+            outputs += [
+                o.read(body_a + touch.TOUCHED, 1)[0],
+                o.read(body_b + touch.TOUCHED, 1)[0],
+                1 if o.read_u32(body_a + touch.LAST_HIT, 1)[0] == body_b else 0,
+                1 if o.read_u32(body_b + touch.LAST_HIT, 1)[0] == body_a else 0,
+            ]
             rows.append(inputs + outputs)
     bone_columns = []
     for i in range(MAX_BONES):
         bone_columns += [f"bone{i}min{c}" for c in "xyz"] + [f"bone{i}max{c}" for c in "xyz"]
         bone_columns += [f"bone{i}world{k}" for k in range(12)] + [f"bone{i}part{k}" for k in range(12)]
-    columns = (["half_a", "half_b"] + [f"axes_a{i}" for i in range(9)] + [f"axes_b{i}" for i in range(9)] +
-               ["ca_x", "ca_y", "ca_z", "cb_x", "cb_y", "cb_z", "resting_a", "resting_b", "skeleton_a", "radius_b",
-                "bones"] + bone_columns +
-               [f"wa{i}{c}" for i in range(8) for c in "xyz"] + [f"ahead{i}" for i in range(8)] + ["contacts"] +
-               [name for i in range(8) for name in
-                [f"hit{i}x", f"hit{i}y", f"hit{i}z", f"normal{i}x", f"normal{i}y", f"normal{i}z", f"depth{i}",
-                 f"other{i}"]] +
-               ["touched_a", "touched_b", "last_a", "last_b"])
-    count = write_pinned(folder / "physics_skeleton_touch.txt",
-                         "The points of one physics body against the skeleton of another",
-                         ["A cube (A) against a body (B) with 1 to 4 skeleton parts. Axes are glm columns. A part's",
-                          "matrices are the game's rows of three (part x, y and z axes in the world), then the move.",
-                          "The depths start at zero. other is 1 when the point hits B."], columns, rows)
+    columns = (
+        ["half_a", "half_b"]
+        + [f"axes_a{i}" for i in range(9)]
+        + [f"axes_b{i}" for i in range(9)]
+        + ["ca_x", "ca_y", "ca_z", "cb_x", "cb_y", "cb_z", "resting_a", "resting_b", "skeleton_a", "radius_b", "bones"]
+        + bone_columns
+        + [f"wa{i}{c}" for i in range(8) for c in "xyz"]
+        + [f"ahead{i}" for i in range(8)]
+        + ["contacts"]
+        + [
+            name
+            for i in range(8)
+            for name in [
+                f"hit{i}x",
+                f"hit{i}y",
+                f"hit{i}z",
+                f"normal{i}x",
+                f"normal{i}y",
+                f"normal{i}z",
+                f"depth{i}",
+                f"other{i}",
+            ]
+        ]
+        + ["touched_a", "touched_b", "last_a", "last_b"]
+    )
+    count = write_pinned(
+        folder / "physics_skeleton_touch.txt",
+        "The points of one physics body against the skeleton of another",
+        [
+            "A cube (A) against a body (B) with 1 to 4 skeleton parts. Axes are glm columns. A part's",
+            "matrices are the game's rows of three (part x, y and z axes in the world), then the move.",
+            "The depths start at zero. other is 1 when the point hits B.",
+        ],
+        columns,
+        rows,
+    )
     print(f"physics_skeleton_touch.txt: {count} rows")
     return 0
 

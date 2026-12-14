@@ -81,12 +81,12 @@ TIE_TO = 0x24
 
 def ret_eax(value: int) -> bytes:
     """mov eax, value; ret"""
-    return b"\xB8" + struct.pack("<I", value & 0xFFFFFFFF) + b"\xC3"
+    return b"\xb8" + struct.pack("<I", value & 0xFFFFFFFF) + b"\xc3"
 
 
 def read_field(offset: int) -> bytes:
     """mov eax, [ecx + offset]; ret"""
-    return b"\x8B\x81" + struct.pack("<I", offset) + b"\xC3"
+    return b"\x8b\x81" + struct.pack("<I", offset) + b"\xc3"
 
 
 def to_fixed(metres: float) -> int:
@@ -112,8 +112,7 @@ def setup_world(o: Oracle) -> int:
 
 # --- The worth of the towns of another player ---
 
-TOWN_FIELDS = ["adults", "children", "godowns", "x", "z", *[f"b{i}" for i in range(8)], "icons", "enabled",
-               "requested"]
+TOWN_FIELDS = ["adults", "children", "godowns", "x", "z", *[f"b{i}" for i in range(8)], "icons", "enabled", "requested"]
 
 
 def town_worth_cases(rng: random.Random) -> list[tuple]:
@@ -128,9 +127,19 @@ def town_worth_cases(rng: random.Random) -> list[tuple]:
         towns = []
         for _t in range(rng.choice([0, 1, 1, 2, 3, 3])):
             icons = rng.randrange(0, 4)
-            towns.append((rng.choice([0, 3, rng.randrange(0, 200)]), rng.choice([0, rng.randrange(0, 100)]),
-                          1 if rng.random() < 0.1 else 0, coord(rng), coord(rng),
-                          *[f2u(belief(rng)) for _ in range(8)], icons, rng.randrange(0, 8), rng.randrange(0, 8)))
+            towns.append(
+                (
+                    rng.choice([0, 3, rng.randrange(0, 200)]),
+                    rng.choice([0, rng.randrange(0, 100)]),
+                    1 if rng.random() < 0.1 else 0,
+                    coord(rng),
+                    coord(rng),
+                    *[f2u(belief(rng)) for _ in range(8)],
+                    icons,
+                    rng.randrange(0, 8),
+                    rng.randrange(0, 8),
+                )
+            )
         cases.append((neutral, f2u(power()), f2u(power()), people, god, owner, *hand, towns))
     return cases
 
@@ -183,6 +192,7 @@ def town_worth(o: Oracle, case: tuple) -> list[int]:
 
 # --- The feed factor of a town ---
 
+
 def feed_factor_cases(rng: random.Random) -> list[tuple]:
     cases = []
     for _ in range(2500):
@@ -211,10 +221,17 @@ def feed_factor(o: Oracle, case: tuple) -> list[int]:
     for p, after in zip(players, players[1:]):
         o.write_u32(p + P_NEXT, after)
     # The next player: the first of the list after none, else the next of the player
-    o.write(NEXT_PLAYER, b"\x8B\x44\x24\x04\x85\xC0\x74\x09\x8B\x80" + struct.pack("<I", P_NEXT) + b"\xC2\x04\x00"
-            + b"\xB8" + struct.pack("<I", players[0]) + b"\xC2\x04\x00")
+    o.write(
+        NEXT_PLAYER,
+        b"\x8b\x44\x24\x04\x85\xc0\x74\x09\x8b\x80"
+        + struct.pack("<I", P_NEXT)
+        + b"\xc2\x04\x00"
+        + b"\xb8"
+        + struct.pack("<I", players[0])
+        + b"\xc2\x04\x00",
+    )
     # The ally check: the ally byte of the other player
-    o.write(IS_ALLIED, b"\x8B\x44\x24\x04\x8A\x80" + struct.pack("<I", P_ALLY) + b"\xC2\x04\x00")
+    o.write(IS_ALLIED, b"\x8b\x44\x24\x04\x8a\x80" + struct.pack("<I", P_ALLY) + b"\xc2\x04\x00")
     table = o.object(0x40, {0x1C: o.alloc(16, ret_eax(owner))})
     town = o.object(0x800, {0: table})
     o.write_u32(town + T_BELIEF, *beliefs)
@@ -227,6 +244,7 @@ def feed_factor(o: Oracle, case: tuple) -> list[int]:
 
 
 # --- The wish to send the creature ---
+
 
 def creature_help_cases(rng: random.Random) -> list[tuple]:
     cases = []
@@ -241,8 +259,9 @@ def creature_help_cases(rng: random.Random) -> list[tuple]:
         cx, cz = coord(rng), coord(rng)
         tx = cx + to_fixed(rng.uniform(-spread, spread))
         tz = cz + to_fixed(rng.uniform(-spread, spread))
-        cases.append((has, tied, same, cx, cz, tx & 0xFFFFFFFF, tz & 0xFFFFFFFF, f2u(size), f2u(exhaustion),
-                      f2u(freedom)))
+        cases.append(
+            (has, tied, same, cx, cz, tx & 0xFFFFFFFF, tz & 0xFFFFFFFF, f2u(size), f2u(exhaustion), f2u(freedom))
+        )
     return cases
 
 
@@ -260,10 +279,13 @@ def creature_help(o: Oracle, case: tuple) -> list[int]:
     creature = o.object(0x200, {C_PHYSICAL: physical})
     o.write_u32(creature + T_POS, cx, cz, 0)
     # 1: tied to the target; 2: to a thing of the target's town; 3: to a thing of another town; 4: to a thing of no town
-    tie_to = {0: 0, 1: target,
-              2: o.object(0x800, {0: table, OBJ_TOWN: town_a}),
-              3: o.object(0x800, {0: table, OBJ_TOWN: town_b}),
-              4: o.object(0x800, {0: table, OBJ_TOWN: 0})}[tied]
+    tie_to = {
+        0: 0,
+        1: target,
+        2: o.object(0x800, {0: table, OBJ_TOWN: town_a}),
+        3: o.object(0x800, {0: table, OBJ_TOWN: town_b}),
+        4: o.object(0x800, {0: table, OBJ_TOWN: 0}),
+    }[tied]
     tie = o.object(0x40, {TIE_TO: tie_to})
     status = o.object(0x200, {STATUS_TIE: tie})
     o.stub(CREATURE_OF, eax=creature if has else 0)
@@ -283,33 +305,48 @@ def main() -> None:
         for t in range(3):
             columns += [f"t{t}_{name}" for name in TOWN_FIELDS]
         columns += ["worth", "index"]
-        n = write_pinned(out / "computer_conquest_town_worth.txt",
-                         "The town of another player that a computer god wants most, and how much",
-                         ["Function: thiscall on the computer player (other player, out town), ret 8, ST0.",
-                          "Powers, beliefs and the worth are float bits; positions are map units; the rest are whole",
-                          "numbers. Town N: adults, children, godowns (1 when the god owns it), x, z, the belief in",
-                          "each player, the count of icons, and the bit of each icon that the god can cast and that",
-                          "the god asked for. index is the chosen town, ffffffff for none."],
-                         columns, rows)
+        n = write_pinned(
+            out / "computer_conquest_town_worth.txt",
+            "The town of another player that a computer god wants most, and how much",
+            [
+                "Function: thiscall on the computer player (other player, out town), ret 8, ST0.",
+                "Powers, beliefs and the worth are float bits; positions are map units; the rest are whole",
+                "numbers. Town N: adults, children, godowns (1 when the god owns it), x, z, the belief in",
+                "each player, the count of icons, and the bit of each icon that the god can cast and that",
+                "the god asked for. index is the chosen town, ffffffff for none.",
+            ],
+            columns,
+            rows,
+        )
         print(f"computer_conquest_town_worth: {n} rows")
         rows = [feed_factor(o, case) for case in feed_factor_cases(random.Random(0x741920))]
         columns = ["own", "god", "players", "p0", "p1", "p2", "a0", "a1", "a2", *[f"b{i}" for i in range(8)], "factor"]
-        n = write_pinned(out / "computer_conquest_feed_factor.txt",
-                         "How much a computer god wants to meet the needs of a town",
-                         ["Function: thiscall on the town (player), ret 4, ST0. own is 1 when the god owns the town;",
-                          "pN are the numbers of the other players in the list (ff for none), aN are 1 for an ally;",
-                          "beliefs and the factor are float bits."],
-                         columns, rows)
+        n = write_pinned(
+            out / "computer_conquest_feed_factor.txt",
+            "How much a computer god wants to meet the needs of a town",
+            [
+                "Function: thiscall on the town (player), ret 4, ST0. own is 1 when the god owns the town;",
+                "pN are the numbers of the other players in the list (ff for none), aN are 1 for an ally;",
+                "beliefs and the factor are float bits.",
+            ],
+            columns,
+            rows,
+        )
         print(f"computer_conquest_feed_factor: {n} rows")
         rows = [creature_help(o, case) for case in creature_help_cases(random.Random(0x65D1E0))]
         columns = ["creature", "tied", "same_town", "cx", "cz", "tx", "tz", "size", "exhaustion", "freedom", "wish"]
-        n = write_pinned(out / "computer_conquest_creature_help.txt",
-                         "How much a computer god wants its creature to go to a thing",
-                         ["Function: thiscall on the computer player (target, same town byte), ret 8, ST0.",
-                          "tied: 0 no tie, 1 the target, 2 a thing of the target's town, 3 a thing of another town,",
-                          "4 a thing of no town. Positions are map units; size, exhaustion, freedom and the wish are",
-                          "float bits. The creature, its leash and its freedom are stubs."],
-                         columns, rows)
+        n = write_pinned(
+            out / "computer_conquest_creature_help.txt",
+            "How much a computer god wants its creature to go to a thing",
+            [
+                "Function: thiscall on the computer player (target, same town byte), ret 8, ST0.",
+                "tied: 0 no tie, 1 the target, 2 a thing of the target's town, 3 a thing of another town,",
+                "4 a thing of no town. Positions are map units; size, exhaustion, freedom and the wish are",
+                "float bits. The creature, its leash and its freedom are stubs.",
+            ],
+            columns,
+            rows,
+        )
         print(f"computer_conquest_creature_help: {n} rows")
 
 

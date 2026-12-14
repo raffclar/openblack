@@ -35,6 +35,7 @@ runs use (no download; Docker must already run). It reads the build id, then pla
 one desktop client of the same commit (tools/sim/net_check.py --server-linux) on an online map, and checks that every
 turn has the same checksum on both and that the client did not resume.
 """
+
 import argparse
 import datetime
 import json
@@ -84,14 +85,16 @@ SAMPLE_FRAMES = (
     " const end = performance.now() + 10000;"
     " const id = setInterval(() => { const n = Atomics.load(c, 0); if (n !== s.last) { s.last = n;"
     " s.times.push(performance.now()); } if (performance.now() > end) clearInterval(id); }, 1);"
-    " return 'sampling'; })()")
+    " return 'sampling'; })()"
+)
 READ_FRAMES = (
     "(() => { const t = (globalThis.gateFrames || {}).times || []; const d = [];"
     " for (let i = 1; i < t.length; ++i) d.push(t[i] - t[i - 1]); d.sort((a, b) => a - b);"
     " if (!d.length) return 'no frames';"
     " const avg = d.reduce((a, b) => a + b, 0) / d.length;"
     " return 'frames ' + d.length + ' avg ' + avg.toFixed(2) + ' p95 ' + d[Math.floor(d.length * 0.95)].toFixed(2)"
-    " + ' max ' + d[d.length - 1].toFixed(2); })()")
+    " + ' max ' + d[d.length - 1].toFixed(2); })()"
+)
 FRAME_LINE = re.compile(r"frames (\d+) avg ([\d.]+) p95 ([\d.]+) max ([\d.]+)")
 # The places of the first question of Land 1 on the page (CSS pixels of a 1280x1024 window): the page clicks the sea
 # below the box to lock the pointer, then moves the game pointer onto the OK button and presses it. The gate finds the
@@ -132,10 +135,16 @@ def memory_use():
                 name, value = line.split(":", 1)
                 fields[name] = int(value.split()[0])
         return int(100 - 100 * fields["MemAvailable"] / fields["MemTotal"])
-    out = subprocess.run(["powershell.exe", "-NoProfile", "-Command",
-                          "$o=Get-CimInstance Win32_OperatingSystem; "
-                          "[int](100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize)"],
-                         capture_output=True, text=True)
+    out = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-Command",
+            "$o=Get-CimInstance Win32_OperatingSystem; [int](100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize)",
+        ],
+        capture_output=True,
+        text=True,
+    )
     return int(out.stdout.strip() or 0)
 
 
@@ -156,8 +165,17 @@ def unpack(tar_path, folder):
 def land1_steps():
     return [
         {"at": 1, "do": "wait-log", "text": "asking the new player for their name", "seconds": 400},
-        *[{"at": 3 + i * 0.5, "do": "key", "key": key, "code": f"Key{key.upper()}", "keyCode": ord(key.upper()),
-           "hold": 120} for i, key in enumerate("gate")],
+        *[
+            {
+                "at": 3 + i * 0.5,
+                "do": "key",
+                "key": key,
+                "code": f"Key{key.upper()}",
+                "keyCode": ord(key.upper()),
+                "hold": 120,
+            }
+            for i, key in enumerate("gate")
+        ],
         {"at": 6, "do": "key", "key": "Enter", "code": "Enter", "keyCode": 13},
         {"at": 7, "do": "wait-log", "text": "The logo effect ends", "seconds": 300},
         {"at": 8, "do": "wait-frames", "count": 3, "seconds": 60},
@@ -181,15 +199,34 @@ def land1_steps():
 def skirmish_steps(start):
     """The steps after land1_steps that start a skirmish as a player does, with no developer option: the advisors'
     lines of Land 1 with Continue, Escape for the main menu, Start Skirmish Game, the first land and Start Game"""
-    click = lambda at, place: [
-        {"at": at, "do": "pointer-to", "x": place[0], "y": place[1]},
-        {"at": at + 1, "do": "synth-click", "button": 0},
-    ]
-    escape = lambda at: {"at": at, "do": "key", "key": "Escape", "code": "Escape", "keyCode": 27}
+
+    def click(at, place):
+        return [
+            {"at": at, "do": "pointer-to", "x": place[0], "y": place[1]},
+            {"at": at + 1, "do": "synth-click", "button": 0},
+        ]
+
+    def escape(at):
+        return {"at": at, "do": "key", "key": "Escape", "code": "Escape", "keyCode": 27}
+
     steps = [
         {"at": start, "do": "mouse", "type": "mouseMoved", "x": CONTINUE[0], "y": CONTINUE[1]},
-        {"at": start + 0.3, "do": "mouse", "type": "mousePressed", "x": CONTINUE[0], "y": CONTINUE[1], "button": "left"},
-        {"at": start + 0.4, "do": "mouse", "type": "mouseReleased", "x": CONTINUE[0], "y": CONTINUE[1], "button": "left"},
+        {
+            "at": start + 0.3,
+            "do": "mouse",
+            "type": "mousePressed",
+            "x": CONTINUE[0],
+            "y": CONTINUE[1],
+            "button": "left",
+        },
+        {
+            "at": start + 0.4,
+            "do": "mouse",
+            "type": "mouseReleased",
+            "x": CONTINUE[0],
+            "y": CONTINUE[1],
+            "button": "left",
+        },
         {"at": start + 1, "do": "wait-log", "text": CONTINUE_LINE, "seconds": 400},
     ]
     at = start + 3
@@ -203,20 +240,40 @@ def skirmish_steps(start):
         at += 10
     at += 2
     # The first Escape frees the pointer, the second opens the main menu
-    steps += [escape(at), escape(at + 1), {"at": at + 4, "do": "shot", "name": "menu"},
-              {"at": at + 5, "do": "mouse", "type": "mouseMoved", "x": BELOW_MENU[0], "y": BELOW_MENU[1]},
-              {"at": at + 5.3, "do": "mouse", "type": "mousePressed", "x": BELOW_MENU[0], "y": BELOW_MENU[1],
-               "button": "left"},
-              {"at": at + 5.4, "do": "mouse", "type": "mouseReleased", "x": BELOW_MENU[0], "y": BELOW_MENU[1],
-               "button": "left"}]
+    steps += [
+        escape(at),
+        escape(at + 1),
+        {"at": at + 4, "do": "shot", "name": "menu"},
+        {"at": at + 5, "do": "mouse", "type": "mouseMoved", "x": BELOW_MENU[0], "y": BELOW_MENU[1]},
+        {
+            "at": at + 5.3,
+            "do": "mouse",
+            "type": "mousePressed",
+            "x": BELOW_MENU[0],
+            "y": BELOW_MENU[1],
+            "button": "left",
+        },
+        {
+            "at": at + 5.4,
+            "do": "mouse",
+            "type": "mouseReleased",
+            "x": BELOW_MENU[0],
+            "y": BELOW_MENU[1],
+            "button": "left",
+        },
+    ]
     at += 7
     steps += click(at, START_SKIRMISH)
-    steps += [{"at": at + 2, "do": "wait-log", "text": "The skirmish box shows", "seconds": 120},
-              {"at": at + 5, "do": "shot", "name": "skirmish-box"}]
+    steps += [
+        {"at": at + 2, "do": "wait-log", "text": "The skirmish box shows", "seconds": 120},
+        {"at": at + 5, "do": "shot", "name": "skirmish-box"},
+    ]
     at += 6
     steps += click(at, SKIRMISH_LAND) + click(at + 3, START_GAME)
-    steps += [{"at": at + 5, "do": "wait-log", "text": SKIRMISH_STARTS, "seconds": 60},
-              {"at": at + 35, "do": "shot", "name": "skirmish"}]
+    steps += [
+        {"at": at + 5, "do": "wait-log", "text": SKIRMISH_STARTS, "seconds": 60},
+        {"at": at + 35, "do": "shot", "name": "skirmish"},
+    ]
     return steps
 
 
@@ -229,17 +286,47 @@ def run_page(port, folder, renderer, steps):
     url = f"http://127.0.0.1:{port}/index.html?{urllib.parse.urlencode(query, quote_via=urllib.parse.quote)}"
     shutil.rmtree(folder, ignore_errors=True)
     wait_for_memory()
-    run = subprocess.run([NODE, os.path.join(REPO, "web", "scripts", "cdp-run.mjs"), CHROME, url, "20", folder,
-                          "--game-folder", GAME_FOLDER, "--click", "#play", "--gpu", "--run-all-steps",
-                          "--actions", actions], capture_output=True, text=True, timeout=1500)
-    read = lambda name: (open(os.path.join(folder, name), encoding="utf-8", errors="replace").read()
-                         if os.path.exists(os.path.join(folder, name)) else "")
-    return {"folder": folder, "console": read("console.log"), "log": read("page-log.txt"), "exit": run.returncode,
-            "stdout": run.stdout[-2000:]}
+    run = subprocess.run(
+        [
+            NODE,
+            os.path.join(REPO, "web", "scripts", "cdp-run.mjs"),
+            CHROME,
+            url,
+            "20",
+            folder,
+            "--game-folder",
+            GAME_FOLDER,
+            "--click",
+            "#play",
+            "--gpu",
+            "--run-all-steps",
+            "--actions",
+            actions,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=1500,
+    )
+
+    def read(name):
+        return (
+            open(os.path.join(folder, name), encoding="utf-8", errors="replace").read()
+            if os.path.exists(os.path.join(folder, name))
+            else ""
+        )
+
+    return {
+        "folder": folder,
+        "console": read("console.log"),
+        "log": read("page-log.txt"),
+        "exit": run.returncode,
+        "stdout": run.stdout[-2000:],
+    }
 
 
 def check_pictures(label, run, names, reference_dir, measures_out):
     from PIL import Image
+
     for name in names:
         path = os.path.join(run["folder"], f"{name}.png")
         if not os.path.exists(path):
@@ -261,8 +348,11 @@ def check_console(label, run, serve_log_path, serve_from):
     faults = gate_checks.console_faults(run["console"])
     names = sorted({name for name, _ in faults})
     first = faults[0][1][:200] if faults else ""
-    item(f"{label}: console clean", not faults,
-         f"{len(faults)} faulty lines ({', '.join(names)}); first: {first}" if faults else "no faulty line")
+    item(
+        f"{label}: console clean",
+        not faults,
+        f"{len(faults)} faulty lines ({', '.join(names)}); first: {first}" if faults else "no faulty line",
+    )
     with open(serve_log_path, encoding="utf-8", errors="replace") as file:
         file.seek(serve_from)
         failed = gate_checks.failed_requests(file.read())
@@ -280,26 +370,37 @@ def web_gate(tar, work, renderers, reference_dir, measures, built_page=None, ski
     if built_page:
         page = built_page
         version = page_version(page)
-        item("web: page folder has openblack.wasm and version.txt",
-             bool(version) and os.path.exists(os.path.join(page, "openblack.wasm")), f"{page}, version {version}")
+        item(
+            "web: page folder has openblack.wasm and version.txt",
+            bool(version) and os.path.exists(os.path.join(page, "openblack.wasm")),
+            f"{page}, version {version}",
+        )
     else:
         page = os.path.join(work, "page")
         version = unpack(tar, page)
-        item("web: tar unpacks with version.txt", bool(version) and os.path.exists(os.path.join(page, "openblack.wasm")),
-             f"version {version}")
+        item(
+            "web: tar unpacks with version.txt",
+            bool(version) and os.path.exists(os.path.join(page, "openblack.wasm")),
+            f"version {version}",
+        )
     if not version:
         return None
     port = free_port()
     serve_log = os.path.join(work, "serve.log")
-    server = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "gate_serve.py"), page, str(port)],
-                              stdout=open(serve_log, "w"), stderr=subprocess.STDOUT)
+    server = subprocess.Popen(
+        [sys.executable, "-I", os.path.join(HERE, "gate_serve.py"), page, str(port)],
+        stdout=open(serve_log, "w"),
+        stderr=subprocess.STDOUT,
+    )
     try:
         time.sleep(2)
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/openblack.wasm") as answer:
             headers = answer.headers
-            ok = (headers.get("Content-Type") == "application/wasm"
-                  and headers.get("Cross-Origin-Embedder-Policy") == "require-corp"
-                  and headers.get("Cross-Origin-Opener-Policy") == "same-origin")
+            ok = (
+                headers.get("Content-Type") == "application/wasm"
+                and headers.get("Cross-Origin-Embedder-Policy") == "require-corp"
+                and headers.get("Cross-Origin-Opener-Policy") == "same-origin"
+            )
         item("web: served with the live headers", ok, f"wasm {headers.get('Content-Type')}, COOP and COEP")
         for renderer in renderers:
             label = f"web {renderer} land1"
@@ -307,30 +408,42 @@ def web_gate(tar, work, renderers, reference_dir, measures, built_page=None, ski
             steps = land1_steps() + (skirmish_steps(50) if skirmish else [])
             run = run_page(port, os.path.join(work, f"web-{renderer}-land1"), renderer, steps)
             started = "Load startup: first frame" in run["log"]
-            item(f"{label}: game started", started and run["exit"] == 0,
-                 f"cdp-run exit {run['exit']}" + ("" if started else ", no first frame in the game log"))
+            item(
+                f"{label}: game started",
+                started and run["exit"] == 0,
+                f"cdp-run exit {run['exit']}" + ("" if started else ", no first frame in the game log"),
+            )
             item(f"{label}: OK answered the first question", *gate_checks.question_answered(run["log"]))
             check_pictures(label, run, ["question", "past"], reference_dir, measures)
             check_console(label, run, serve_log, serve_from)
             frames = FRAME_LINE.findall(run["console"])
             if frames:
                 count, average, p95, most = frames[-1]
-                item(f"{label}: frame time", int(count) > 50,
-                     f"{count} frames in 10 s, avg {average} ms, p95 {p95} ms, max {most} ms "
-                     "(headless Chrome: compare with the reference run only)")
+                item(
+                    f"{label}: frame time",
+                    int(count) > 50,
+                    f"{count} frames in 10 s, avg {average} ms, p95 {p95} ms, max {most} ms "
+                    "(headless Chrome: compare with the reference run only)",
+                )
             else:
                 item(f"{label}: frame time", False, "the page gave no frame times")
             if skirmish:
                 started = SKIRMISH_STARTS in run["log"]
-                item(f"web {renderer} skirmish: started from the main menu", started,
-                     next((line.split("] ")[-1] for line in run["log"].splitlines() if SKIRMISH_STARTS in line),
-                          "no skirmish start in the game log (see the shots menu and skirmish-box)"))
+                item(
+                    f"web {renderer} skirmish: started from the main menu",
+                    started,
+                    next(
+                        (line.split("] ")[-1] for line in run["log"].splitlines() if SKIRMISH_STARTS in line),
+                        "no skirmish start in the game log (see the shots menu and skirmish-box)",
+                    ),
+                )
                 check_pictures(f"web {renderer} skirmish", run, ["skirmish"], reference_dir, measures)
     finally:
         # Stop only the page server that this script started, by its own process id
         if os.name == "nt":
-            subprocess.run(["powershell.exe", "-NoProfile", "-Command", f"Stop-Process -Id {server.pid}"],
-                           capture_output=True)
+            subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", f"Stop-Process -Id {server.pid}"], capture_output=True
+            )
         else:
             server.kill()
             server.wait()
@@ -339,6 +452,7 @@ def web_gate(tar, work, renderers, reference_dir, measures, built_page=None, ski
 
 def free_port():
     import socket
+
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
@@ -348,8 +462,9 @@ def client_bin(sha, given):
     if given:
         return given
     # Windows looks for "bash" in System32 first, where it is the bash of WSL: name the bash of Git
-    out = subprocess.run([GIT_BASH, OB_BUILD, "master", "--config", "RelWithDebInfo", sha[:9]], capture_output=True,
-                         text=True)
+    out = subprocess.run(
+        [GIT_BASH, OB_BUILD, "master", "--config", "RelWithDebInfo", sha[:9]], capture_output=True, text=True
+    )
     lines = [line for line in out.stdout.splitlines() if line.strip()]
     return lines[-1].strip() if out.returncode == 0 and lines else None
 
@@ -357,56 +472,117 @@ def client_bin(sha, given):
 def server_gate(tar, work, given_bin, image):
     folder = os.path.join(work, "server")
     version = unpack(tar, folder)
-    item("server: tar unpacks with version.txt and crashpad_handler",
-         bool(version) and os.path.exists(os.path.join(folder, "openblack-server"))
-         and os.path.exists(os.path.join(folder, "crashpad_handler")), f"version {version}")
+    item(
+        "server: tar unpacks with version.txt and crashpad_handler",
+        bool(version)
+        and os.path.exists(os.path.join(folder, "openblack-server"))
+        and os.path.exists(os.path.join(folder, "crashpad_handler")),
+        f"version {version}",
+    )
     if not version:
         return None
     # The shipping server has the address of the live error reports: the value "off" stops every report
-    probe = subprocess.run(["docker", "run", "--rm", "--pull=never", "-e", f"SENTRY_DSN={NO_REPORTS_DSN}",
-                            "-v", f"{folder}:/srv:ro", image,
-                            "/srv/openblack-server", "--version"], capture_output=True, text=True, timeout=300)
+    probe = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--pull=never",
+            "-e",
+            f"SENTRY_DSN={NO_REPORTS_DSN}",
+            "-v",
+            f"{folder}:/srv:ro",
+            image,
+            "/srv/openblack-server",
+            "--version",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
     server_id = gate_checks.build_id(probe.stdout + probe.stderr)
-    item("server: starts in the Linux image and gives its build id",
-         probe.returncode == 0 and server_id is not None and server_id.split("+", 1)[-1].startswith(version[:12]),
-         f"{server_id} in {image}" if server_id else (probe.stdout + probe.stderr).strip()[:200])
+    item(
+        "server: starts in the Linux image and gives its build id",
+        probe.returncode == 0 and server_id is not None and server_id.split("+", 1)[-1].startswith(version[:12]),
+        f"{server_id} in {image}" if server_id else (probe.stdout + probe.stderr).strip()[:200],
+    )
     binaries = client_bin(version, given_bin)
     client = gate_checks.program_name("openblack", os.name == "nt")
     if not binaries or not os.path.exists(os.path.join(binaries, client)):
         item("server: desktop client of the same commit", False, f"no {client} for {version[:9]} ({binaries})")
         return version
-    probe = subprocess.run([os.path.join(binaries, gate_checks.program_name("openblack-server", os.name == "nt")),
-                            "--version"], capture_output=True,
-                           text=True, timeout=120)
+    probe = subprocess.run(
+        [os.path.join(binaries, gate_checks.program_name("openblack-server", os.name == "nt")), "--version"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     client_id = gate_checks.build_id(probe.stdout + probe.stderr)
     detail = f"server {server_id}, client build {client_id} ({binaries})"
     if client_id != server_id:
         # The store can keep the build of a merge-train car under the commit of its merge: the same files, but the
         # build id of the car's own commit. The server refuses a client with another build id.
-        detail += ("; build a client of exactly this commit (a worktree at the commit, ob-build build --config "
-                   "RelWithDebInfo) and give its bin/RelWithDebInfo folder with --client-bin")
+        detail += (
+            "; build a client of exactly this commit (a worktree at the commit, ob-build build --config "
+            "RelWithDebInfo) and give its bin/RelWithDebInfo folder with --client-bin"
+        )
     item("server: build id and codec equal the desktop client's", client_id == server_id, detail)
     if client_id != server_id:
-        item(f"server: one desktop client plays {NET_TURNS} turns in step", False,
-             "not run: the server refuses a client with another build id")
+        item(
+            f"server: one desktop client plays {NET_TURNS} turns in step",
+            False,
+            "not run: the server refuses a client with another build id",
+        )
         return version
     out = os.path.join(work, "net")
     wait_for_memory()
-    net = subprocess.run([sys.executable, os.path.join(REPO, "tools", "sim", "net_check.py"), "--bin", binaries,
-                          "--server-linux", folder, "--server-image", image, "--clients", "1", "--min-gods", "1",
-                          "--land", NET_LAND, "--turns", str(NET_TURNS), "--game-path", GAME_FOLDER, "--out", out],
-                         capture_output=True, text=True, timeout=1800, cwd=REPO,
-                         env={**os.environ, "SENTRY_DSN": NO_REPORTS_DSN})
+    net = subprocess.run(
+        [
+            sys.executable,
+            os.path.join(REPO, "tools", "sim", "net_check.py"),
+            "--bin",
+            binaries,
+            "--server-linux",
+            folder,
+            "--server-image",
+            image,
+            "--clients",
+            "1",
+            "--min-gods",
+            "1",
+            "--land",
+            NET_LAND,
+            "--turns",
+            str(NET_TURNS),
+            "--game-path",
+            GAME_FOLDER,
+            "--out",
+            out,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=1800,
+        cwd=REPO,
+        env={**os.environ, "SENTRY_DSN": NO_REPORTS_DSN},
+    )
     # The output of net_check.py stays in the work folder: it shows why a network game did not start
     with open(os.path.join(out, "net_check.txt"), "w", encoding="utf-8") as file:
         file.write(f"exit {net.returncode}\n{net.stdout}{net.stderr}")
-    read = lambda path: (open(path, encoding="utf-8", errors="replace").read() if os.path.exists(path) else "")
+
+    def read(path):
+        return open(path, encoding="utf-8", errors="replace").read() if os.path.exists(path) else ""
+
     server_log = read(os.path.join(out, "server", "server.log"))
     listen = re.search(r"The game server listens on \S+ \(wss\)", server_log)
     last = ([line for line in (net.stdout + net.stderr).splitlines() if line.strip()] or [""])[-1].strip()[:200]
-    item("server: ready (listens with TLS)", bool(listen),
-         listen.group(0) if listen else f"no listen line in the log; net_check.py exit {net.returncode}: {last} "
-                                        f"(see {os.path.join(out, 'net_check.txt')})")
+    item(
+        "server: ready (listens with TLS)",
+        bool(listen),
+        listen.group(0)
+        if listen
+        else f"no listen line in the log; net_check.py exit {net.returncode}: {last} "
+        f"(see {os.path.join(out, 'net_check.txt')})",
+    )
     ok, detail = gate_checks.lockstep_check(server_log, read(os.path.join(out, "client1", "client.log")), NET_TURNS)
     item(f"server: one desktop client plays {NET_TURNS} turns in step", ok, f"{NET_LAND}; {detail}")
     shutil.rmtree(os.path.join(out, "bin"), ignore_errors=True)
@@ -421,6 +597,7 @@ def run_again_with_docker_group():
     if probe.returncode == 0 or "permission denied" not in probe.stderr:
         return
     import shlex
+
     command = shlex.join([sys.executable, "-I", os.path.abspath(__file__), *sys.argv[1:]])
     print("no access to docker: run again with the group docker", flush=True)
     os.environ["OB_GATE_SG"] = "1"
@@ -432,11 +609,15 @@ def main():
     parser.add_argument("--tars", default=DEFAULT_TARS, help="the folder of web-build.tar and server-build.tar")
     parser.add_argument("--work", help="the work folder (default: a new folder in the default work folder)")
     parser.add_argument("--only", choices=("web", "server"))
-    parser.add_argument("--web-page", help="the page folder of a web build (such as <build>/bin/Release) in place of "
-                                           "web-build.tar: the web items only, for the merge train's car")
+    parser.add_argument(
+        "--web-page",
+        help="the page folder of a web build (such as <build>/bin/Release) in place of "
+        "web-build.tar: the web items only, for the merge train's car",
+    )
     parser.add_argument("--renderers", default="webgpu,webgl2")
-    parser.add_argument("--land1-only", action="store_true",
-                        help="no skirmish after Land 1 (the merge train's short check)")
+    parser.add_argument(
+        "--land1-only", action="store_true", help="no skirmish after Land 1 (the merge train's short check)"
+    )
     parser.add_argument("--reference", help="the work folder of a gate run of the build that is live now")
     parser.add_argument("--save-reference", help="copy the screenshots and their measures to this folder")
     parser.add_argument("--client-bin", help="the desktop build of the same commit (default: ob-build master)")
@@ -450,21 +631,34 @@ def main():
     os.makedirs(work, exist_ok=True)
     if options.web_page:
         options.only = "web"
-    print(f"deploy gate: {'page ' + options.web_page if options.web_page else 'tars ' + options.tars}, work {work}",
-          flush=True)
+    print(
+        f"deploy gate: {'page ' + options.web_page if options.web_page else 'tars ' + options.tars}, work {work}",
+        flush=True,
+    )
     measures = {}
     web_version = server_version = None
     if options.only in (None, "web"):
-        web_version = web_gate(os.path.join(options.tars, "web-build.tar"), work, options.renderers.split(","),
-                               options.reference, measures, options.web_page, not options.land1_only)
+        web_version = web_gate(
+            os.path.join(options.tars, "web-build.tar"),
+            work,
+            options.renderers.split(","),
+            options.reference,
+            measures,
+            options.web_page,
+            not options.land1_only,
+        )
         with open(os.path.join(work, "measures.json"), "w", encoding="utf-8") as file:
             json.dump(measures, file)
     if options.only in (None, "server"):
-        server_version = server_gate(os.path.join(options.tars, "server-build.tar"), work, options.client_bin,
-                                     options.server_image)
+        server_version = server_gate(
+            os.path.join(options.tars, "server-build.tar"), work, options.client_bin, options.server_image
+        )
     if options.only is None:
-        item("pair: the web and the server are the same commit", web_version and web_version == server_version,
-             f"web {web_version}, server {server_version}")
+        item(
+            "pair: the web and the server are the same commit",
+            web_version and web_version == server_version,
+            f"web {web_version}, server {server_version}",
+        )
     if options.save_reference and measures:
         os.makedirs(options.save_reference, exist_ok=True)
         shutil.copy2(os.path.join(work, "measures.json"), options.save_reference)
@@ -472,13 +666,19 @@ def main():
             if os.path.isdir(os.path.join(work, run)) and run.startswith("web"):
                 for name in os.listdir(os.path.join(work, run)):
                     if name.endswith(".png"):
-                        shutil.copy2(os.path.join(work, run, name), os.path.join(options.save_reference, f"{run}-{name}"))
+                        shutil.copy2(
+                            os.path.join(work, run, name), os.path.join(options.save_reference, f"{run}-{name}")
+                        )
     failed = [result["item"] for result in results if not result["pass"]]
     with open(os.path.join(work, "gate.json"), "w", encoding="utf-8") as file:
-        json.dump({"tars": options.tars, "web": web_version, "server": server_version, "results": results}, file,
-                  indent=1)
-    print(f"deploy gate: {'PASS' if not failed else 'FAIL'}: {len(results) - len(failed)} of {len(results)} items "
-          f"pass (details in {work}/gate.json)", flush=True)
+        json.dump(
+            {"tars": options.tars, "web": web_version, "server": server_version, "results": results}, file, indent=1
+        )
+    print(
+        f"deploy gate: {'PASS' if not failed else 'FAIL'}: {len(results) - len(failed)} of {len(results)} items "
+        f"pass (details in {work}/gate.json)",
+        flush=True,
+    )
     return 0 if not failed else 1
 
 

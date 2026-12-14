@@ -35,8 +35,11 @@ except ModuleNotFoundError:
 def envelope(event, with_attachment=False):
     """The bytes of an envelope with one event and, as the game sends, an attachment with its length"""
     payload = json.dumps(event).encode()
-    parts = [json.dumps({"event_id": "1"}).encode(),
-             json.dumps({"type": "event", "length": len(payload)}).encode(), payload]
+    parts = [
+        json.dumps({"event_id": "1"}).encode(),
+        json.dumps({"type": "event", "length": len(payload)}).encode(),
+        payload,
+    ]
     if with_attachment:
         log = b"line one\nline two"
         parts += [json.dumps({"type": "attachment", "length": len(log), "filename": "openblack.log"}).encode(), log]
@@ -48,12 +51,22 @@ BOUNDARY = "---MultipartBoundary-0123456789abcdef---"
 
 def minidump_form(with_minidump=True):
     """The bytes of a multipart form as crashpad_handler sends it: the fields, the event of Sentry and the minidump"""
-    parts = [(b'Content-Disposition: form-data; name="guid"', b"0123"),
-             (b'Content-Disposition: form-data; name="__sentry-event"; filename="__sentry-event"\r\n'
-              b"Content-Type: application/octet-stream", b"\x81\xa5level\xa5fatal")]
+    parts = [
+        (b'Content-Disposition: form-data; name="guid"', b"0123"),
+        (
+            b'Content-Disposition: form-data; name="__sentry-event"; filename="__sentry-event"\r\n'
+            b"Content-Type: application/octet-stream",
+            b"\x81\xa5level\xa5fatal",
+        ),
+    ]
     if with_minidump:
-        parts.append((b'Content-Disposition: form-data; name="upload_file_minidump"; filename="a.dmp"\r\n'
-                      b"Content-Type: application/octet-stream", b"MDMP\x93\xa7\x00\x00\r\nmore"))
+        parts.append(
+            (
+                b'Content-Disposition: form-data; name="upload_file_minidump"; filename="a.dmp"\r\n'
+                b"Content-Type: application/octet-stream",
+                b"MDMP\x93\xa7\x00\x00\r\nmore",
+            )
+        )
     body = b""
     for head, payload in parts:
         body += b"--" + BOUNDARY.encode() + b"\r\n" + head + b"\r\n\r\n" + payload + b"\r\n"
@@ -64,7 +77,7 @@ def chunks_of(body, size=7):
     """The body in chunks of the size, as Transfer-Encoding: chunked sends it"""
     out = b""
     for start in range(0, len(body), size):
-        piece = body[start:start + size]
+        piece = body[start : start + size]
         out += f"{len(piece):x}".encode() + b"\r\n" + piece + b"\r\n"
     return out + b"0\r\n\r\n"
 
@@ -94,8 +107,13 @@ class Endpoint(unittest.TestCase):
             thread.start()
             try:
                 url = f"http://127.0.0.1:{server.server_port}/api/1/envelope/?sentry_key=k"
-                event = {"message": "Desync: Animal", "level": "error", "fingerprint": ["desync", "Animal"],
-                         "tags": {"role": "client"}, "platform": "javascript"}
+                event = {
+                    "message": "Desync: Animal",
+                    "level": "error",
+                    "fingerprint": ["desync", "Animal"],
+                    "tags": {"role": "client"},
+                    "platform": "javascript",
+                }
                 request = urllib.request.Request(url, data=envelope(event, True), method="POST")
                 with urllib.request.urlopen(request) as answer:
                     self.assertEqual(answer.headers["Access-Control-Allow-Origin"], "*")
@@ -169,8 +187,13 @@ class Minidump(unittest.TestCase):
 class Summary(unittest.TestCase):
     def test_splits_the_events_of_the_browser_from_the_others(self):
         lines = [
-            {"type": "event", "message": "Desync: Animal", "platform": "javascript", "tags": {"role": "client"},
-             "fingerprint": ["desync", "Animal"]},
+            {
+                "type": "event",
+                "message": "Desync: Animal",
+                "platform": "javascript",
+                "tags": {"role": "client"},
+                "fingerprint": ["desync", "Animal"],
+            },
             {"type": "attachment", "filename": "openblack.log"},
             {"type": "event", "message": "Desync: Animal", "platform": "native", "tags": [["role", "server"]]},
         ]

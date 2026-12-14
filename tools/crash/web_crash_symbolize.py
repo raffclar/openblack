@@ -63,9 +63,7 @@ def parse_symbolizer_json(output: str) -> dict[int, list[dict]]:
         address_text = entry.get("Address", "")
         if not address_text:
             continue
-        frames = [
-            frame for frame in entry.get("Symbol", []) if frame.get("FunctionName") or frame.get("FileName")
-        ]
+        frames = [frame for frame in entry.get("Symbol", []) if frame.get("FunctionName") or frame.get("FileName")]
         result[int(address_text, 16)] = frames
     return result
 

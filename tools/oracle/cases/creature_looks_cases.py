@@ -35,8 +35,17 @@ SPECIES_STRENGTH = 0xC6058C
 
 
 class Looks:
-    COLUMNS = ["shown", "fatness", "alignment", "strength", "species_strength", "shown_after", "evil_good", "thin_fat",
-               "weak_strong"]
+    COLUMNS = [
+        "shown",
+        "fatness",
+        "alignment",
+        "strength",
+        "species_strength",
+        "shown_after",
+        "evil_good",
+        "thin_fat",
+        "weak_strong",
+    ]
 
     def __init__(self, oracle: Oracle):
         o = self.o = oracle
@@ -60,8 +69,12 @@ class Looks:
         o.write_u32(self.alignment + 0x08, alignment)
         o.write_u32(SPECIES_STRENGTH, species)
         o.call(TAKE_LOOKS, this=self.creature)
-        return (o.read_u32(self.body + 0x18)[0], o.read_u32(self.model + 0x9C)[0], o.read_u32(self.model + 0xA4)[0],
-                o.read_u32(self.model + 0xAC)[0])
+        return (
+            o.read_u32(self.body + 0x18)[0],
+            o.read_u32(self.model + 0x9C)[0],
+            o.read_u32(self.model + 0xA4)[0],
+            o.read_u32(self.model + 0xAC)[0],
+        )
 
 
 def cases(rng: random.Random) -> list[tuple[int, int, int, int, int]]:
@@ -79,8 +92,15 @@ def cases(rng: random.Random) -> list[tuple[int, int, int, int, int]]:
         # Some fatness close to the shown fatness, so that the step is the whole gap
         fatness = shown + rng.uniform(-0.02, 0.02) if rng.random() < 0.4 else rng.uniform(0.0, 1.0)
         fatness = min(max(fatness, 0.0), 1.0)
-        rows.append((f2u(shown), f2u(fatness), f2u(rng.uniform(-1.0, 1.0)), f2u(rng.uniform(0.0, 1.0)),
-                     f2u(rng.uniform(0.0, 1.0))))
+        rows.append(
+            (
+                f2u(shown),
+                f2u(fatness),
+                f2u(rng.uniform(-1.0, 1.0)),
+                f2u(rng.uniform(0.0, 1.0)),
+                f2u(rng.uniform(0.0, 1.0)),
+            )
+        )
     return rows
 
 
@@ -90,9 +110,13 @@ def main() -> None:
     with Oracle() as o:
         looks = Looks(o)
         rows = [row + looks.run(*row) for row in cases(rng)]
-    n = write_pinned(out / "creature_looks.txt", "The looks that a creature's body takes from the creature",
-                     ["All values are float bits. The species' own strength is the first row of the creature table."],
-                     Looks.COLUMNS, rows)
+    n = write_pinned(
+        out / "creature_looks.txt",
+        "The looks that a creature's body takes from the creature",
+        ["All values are float bits. The species' own strength is the first row of the creature table."],
+        Looks.COLUMNS,
+        rows,
+    )
     print(f"creature_looks.txt: {n} rows")
 
 

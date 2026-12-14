@@ -65,9 +65,30 @@ def entry_code(rule: int, atom: int, frame: dict[int, int]) -> bytes:
 
 class WispStep:
     COLUMNS = [
-        "centre_x", "centre_z", "bottom", "height", "radius", "hand_x", "hand_y", "hand_z",
-        "theta", "phi", "theta_rate", "phi_rate", "dt", "age", "taper", "base_scale", "size",
-        "out_theta", "out_phi", "x", "y", "z", "scale", "alpha",
+        "centre_x",
+        "centre_z",
+        "bottom",
+        "height",
+        "radius",
+        "hand_x",
+        "hand_y",
+        "hand_z",
+        "theta",
+        "phi",
+        "theta_rate",
+        "phi_rate",
+        "dt",
+        "age",
+        "taper",
+        "base_scale",
+        "size",
+        "out_theta",
+        "out_phi",
+        "x",
+        "y",
+        "z",
+        "scale",
+        "alpha",
     ]
 
     def __init__(self, oracle: Oracle):
@@ -81,8 +102,25 @@ class WispStep:
 
     def run(self, inputs: list[int]) -> list[int]:
         o = self.o
-        (cx, cz, bottom, height, radius, hx, hy, hz, theta, phi, theta_rate, phi_rate, dt, age, taper, base_scale,
-         size) = inputs
+        (
+            cx,
+            cz,
+            bottom,
+            height,
+            radius,
+            hx,
+            hy,
+            hz,
+            theta,
+            phi,
+            theta_rate,
+            phi_rate,
+            dt,
+            age,
+            taper,
+            base_scale,
+            size,
+        ) = inputs
         o.write_u32(self.rule + 0x44, taper)
         o.write_u32(self.node + 0x20, theta, phi, theta_rate, phi_rate, base_scale)
         o.write_u32(self.atom + 0x18, 0)
@@ -90,7 +128,14 @@ class WispStep:
         o.write_u32(STEP_SECONDS, dt)
         o.stub(ATOM_AGE, eax=0, pop=0, st0=f32.of_bits(age))
         frame = {
-            0x1C: radius, 0x3C: cz, 0x44: self.body, 0x4C: hx, 0x50: hy, 0x54: hz, 0x58: cx, 0x5C: bottom,
+            0x1C: radius,
+            0x3C: cz,
+            0x44: self.body,
+            0x4C: hx,
+            0x50: hy,
+            0x54: hz,
+            0x58: cx,
+            0x5C: bottom,
             0x90: height,
         }
         code = entry_code(self.rule, self.atom, frame)
@@ -118,11 +163,25 @@ def cases() -> list[list[int]]:
     add(0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 6.28, 6.2, 0.9, 0.9, 0.05, 2.5, 0.0, 0.8, 1.3)
     add(1000.0, 2000.0, 30.0, 25.0, 6.0, 1003.0, 40.0, 1990.0, 3.14159, 0.1, 10.0, 10.0, 0.1, 100.0, 1.0, 1.2, 2.0)
     for _ in range(400):
-        add(rng.uniform(-3000.0, 3000.0), rng.uniform(-3000.0, 3000.0), rng.uniform(-50.0, 200.0),
-            rng.uniform(0.5, 40.0), rng.uniform(0.5, 15.0), rng.uniform(-3000.0, 3000.0), rng.uniform(-50.0, 200.0),
-            rng.uniform(-3000.0, 3000.0), rng.uniform(0.0, 2.0 * math.pi), rng.uniform(0.0, 2.0 * math.pi),
-            rng.uniform(-20.0, 20.0), rng.uniform(0.0, 20.0), rng.uniform(0.0, 0.2), rng.uniform(-0.5, 400.0),
-            rng.uniform(0.0, 1.0), rng.uniform(0.5, 1.5), rng.uniform(0.3, 3.0))
+        add(
+            rng.uniform(-3000.0, 3000.0),
+            rng.uniform(-3000.0, 3000.0),
+            rng.uniform(-50.0, 200.0),
+            rng.uniform(0.5, 40.0),
+            rng.uniform(0.5, 15.0),
+            rng.uniform(-3000.0, 3000.0),
+            rng.uniform(-50.0, 200.0),
+            rng.uniform(-3000.0, 3000.0),
+            rng.uniform(0.0, 2.0 * math.pi),
+            rng.uniform(0.0, 2.0 * math.pi),
+            rng.uniform(-20.0, 20.0),
+            rng.uniform(0.0, 20.0),
+            rng.uniform(0.0, 0.2),
+            rng.uniform(-0.5, 400.0),
+            rng.uniform(0.0, 1.0),
+            rng.uniform(0.5, 1.5),
+            rng.uniform(0.3, 3.0),
+        )
     return rows
 
 

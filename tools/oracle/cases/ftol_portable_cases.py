@@ -48,19 +48,38 @@ KIND_DOUBLE = 1
 
 
 def call_ftol() -> bytes:
-    return b"\xB8" + struct.pack("<I", FTOL) + b"\xFF\xD0"  # mov eax, FTOL; call eax
+    return b"\xb8" + struct.pack("<I", FTOL) + b"\xff\xd0"  # mov eax, FTOL; call eax
 
 
 # cdecl int from_float(float value): fld dword [esp+4]; ftol; ret
-FROM_FLOAT = b"\xD9\x44\x24\x04" + call_ftol() + b"\xC3"
+FROM_FLOAT = b"\xd9\x44\x24\x04" + call_ftol() + b"\xc3"
 # cdecl int from_double(double value): fld qword [esp+4]; ftol; ret
-FROM_DOUBLE = b"\xDD\x44\x24\x04" + call_ftol() + b"\xC3"
+FROM_DOUBLE = b"\xdd\x44\x24\x04" + call_ftol() + b"\xc3"
 
 
 def float_bits() -> list[int]:
     fixed = [
-        0.0, -0.0, 0.5, -0.5, 1.0, -1.0, 1.9, -1.9, 2.5, -2.5, 3.5, -3.5, 0.99999994, 123456.7, -123456.7,
-        8388607.5, -8388607.5, 16777215.0, 16777216.0, 65536.0 * 6553.6, -65536.0 * 6553.6,
+        0.0,
+        -0.0,
+        0.5,
+        -0.5,
+        1.0,
+        -1.0,
+        1.9,
+        -1.9,
+        2.5,
+        -2.5,
+        3.5,
+        -3.5,
+        0.99999994,
+        123456.7,
+        -123456.7,
+        8388607.5,
+        -8388607.5,
+        16777215.0,
+        16777216.0,
+        65536.0 * 6553.6,
+        -65536.0 * 6553.6,
         2147483520.0,  # the largest float below 2^31
         -2147483648.0,  # -2^31
         2147483648.0,  # 2^31
@@ -69,22 +88,36 @@ def float_bits() -> list[int]:
         4294967296.0,  # 2^32
         4294967808.0,  # 2^32 + 512
         -4294967808.0,
-        3.0e9, -3.0e9, 1.0e10, -1.0e10, 54975582208.0, -54975582208.0,
+        3.0e9,
+        -3.0e9,
+        1.0e10,
+        -1.0e10,
+        54975582208.0,
+        -54975582208.0,
         1099511627776.0 + 65536.0,  # 2^40 + 2^16
         9223371487098961920.0,  # the largest float below 2^63
         -9223371487098961920.0,
         9223372036854775808.0,  # 2^63
         -9223372036854775808.0,  # -2^63
         -9223373136366403584.0,  # the next float below -2^63
-        1.0e19, -1.0e19, 3.4028234663852886e38, -3.4028234663852886e38,
+        1.0e19,
+        -1.0e19,
+        3.4028234663852886e38,
+        -3.4028234663852886e38,
     ]
     bits = [f2u(value) for value in fixed]
     # 8388608 x 6553.6 as the game's float multiply gives it (exact, because 8388608 is a power of 2)
     bits.append(f2u(8388608.0 * struct.unpack("<f", struct.pack("<f", 6553.6))[0]))
     bits += [
-        0x7F800000, 0xFF800000,  # infinity
-        0x7FC00000, 0xFFC00000, 0x7F800001, 0x7FFFFFFF,  # NaN, quiet and signalling
-        0x00000001, 0x80000001, 0x00800000,  # denormal and the smallest normal
+        0x7F800000,
+        0xFF800000,  # infinity
+        0x7FC00000,
+        0xFFC00000,
+        0x7F800001,
+        0x7FFFFFFF,  # NaN, quiet and signalling
+        0x00000001,
+        0x80000001,
+        0x00800000,  # denormal and the smallest normal
     ]
     rng = random.Random(0xF701)
     for _ in range(1500):
@@ -98,12 +131,31 @@ def float_bits() -> list[int]:
 
 def double_values() -> list[float]:
     fixed = [
-        2147483647.0, 2147483647.9, -2147483648.9, -2147483649.0, 2147483648.5, 4294967301.0, -4294967301.0,
-        1099511627783.0, -1099511627783.0,  # 2^40 + 7
+        2147483647.0,
+        2147483647.9,
+        -2147483648.9,
+        -2147483649.0,
+        2147483648.5,
+        4294967301.0,
+        -4294967301.0,
+        1099511627783.0,
+        -1099511627783.0,  # 2^40 + 7
         9223372036854774784.0,  # the largest double below 2^63
         -9223372036854774784.0,
-        9223372036854775808.0, -9223372036854775808.0, -9223372036854777856.0, 1.0e300, -1.0e300,
-        math.inf, -math.inf, math.nan, 0.49999999999999994, -0.49999999999999994, 1.5, 2.5, -1.5, -2.5,
+        9223372036854775808.0,
+        -9223372036854775808.0,
+        -9223372036854777856.0,
+        1.0e300,
+        -1.0e300,
+        math.inf,
+        -math.inf,
+        math.nan,
+        0.49999999999999994,
+        -0.49999999999999994,
+        1.5,
+        2.5,
+        -1.5,
+        -2.5,
     ]
     rng = random.Random(0xF702)
     randoms = []
@@ -140,11 +192,17 @@ def main() -> None:
             o.write_u32(PATH_FLAG, 1)
             sse = convert(o, address, args)
             rows.append([kind, words[0], words[1], wide, sse])
-    n = write_pinned(out / "ftol_portable.txt", "The game's float to integer conversion on both of its paths",
-                     ["kind 0: low is the float bits and high is 0; kind 1: low and high are the double bits",
-                      "wide: the x87 64-bit path (flag clear), the result that openblack copies on every target",
-                      "sse: the SSE2 path (flag set), a single-player game on a Pentium 4 class CPU"],
-                     ["kind", "low", "high", "wide", "sse"], rows)
+    n = write_pinned(
+        out / "ftol_portable.txt",
+        "The game's float to integer conversion on both of its paths",
+        [
+            "kind 0: low is the float bits and high is 0; kind 1: low and high are the double bits",
+            "wide: the x87 64-bit path (flag clear), the result that openblack copies on every target",
+            "sse: the SSE2 path (flag set), a single-player game on a Pentium 4 class CPU",
+        ],
+        ["kind", "low", "high", "wide", "sse"],
+        rows,
+    )
     print(f"ftol_portable.txt: {n} rows")
 
 

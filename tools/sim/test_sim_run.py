@@ -20,8 +20,16 @@ import sim_run  # noqa: E402
 
 
 def context(desire="Play", change=0.0, kind=None, learnable=True, running=False):
-    return {"action": "Act", "desire": desire, "alignment_change": change, "object_kind": kind,
-            "learnable": learnable, "running": running, "done": True, "seconds_since": 0.0}
+    return {
+        "action": "Act",
+        "desire": desire,
+        "alignment_change": change,
+        "object_kind": kind,
+        "learnable": learnable,
+        "running": running,
+        "done": True,
+        "seconds_since": 0.0,
+    }
 
 
 class TrainingFeedbackTests(unittest.TestCase):
@@ -120,7 +128,7 @@ class TouchTests(unittest.TestCase):
         self.assertEqual([p.get("part") for p in game.feedback], [3, 3, 3, 3, 3, 0, 4])
 
     def test_a_stroke_that_the_body_always_refuses_stops_after_the_last_try(self):
-        game = BusyGame({"id": 5}, refusals=10 ** 6)
+        game = BusyGame({"id": 5}, refusals=10**6)
         self.assertEqual(sim_run.stroke(game, 5), 0)
         tries = sim_run.TOUCH_GIVE_UP_FRAMES // sim_run.TOUCH_RETRY_FRAMES + 1
         self.assertEqual(len(game.feedback), 3 * tries)
@@ -176,9 +184,20 @@ class LoadReplayTests(unittest.TestCase):
 class WorldSeedTests(unittest.TestCase):
     @staticmethod
     def options(**changes):
-        values = {"game_path": "C:/black", "seed": 1, "every": 200, "frame_ms": 20, "draw_every": 0, "limits": None,
-                  "hash_parts": False, "scenario": None, "testbed": False, "land": "Land1.txt", "opening": "cow",
-                  "extra": []}
+        values = {
+            "game_path": "C:/black",
+            "seed": 1,
+            "every": 200,
+            "frame_ms": 20,
+            "draw_every": 0,
+            "limits": None,
+            "hash_parts": False,
+            "scenario": None,
+            "testbed": False,
+            "land": "Land1.txt",
+            "opening": "cow",
+            "extra": [],
+        }
         values.update(changes)
         return argparse.Namespace(**values)
 
@@ -194,8 +213,10 @@ class WorldSeedTests(unittest.TestCase):
 class LoadPartingTests(unittest.TestCase):
     def test_a_help_text_that_is_not_read_parts_the_runs(self):
         dialogue = {"text": 662, "started": True, "text_read": False, "owner": 70, "start_turn": 169, "end_turn": 217}
-        self.assertEqual(sim_run.load_partings(dialogue, []),
-                         [{"rule": "help_text", "text": 662, "owner": 70, "start_turn": 169, "end_turn": 217}])
+        self.assertEqual(
+            sim_run.load_partings(dialogue, []),
+            [{"rule": "help_text", "text": 662, "owner": 70, "start_turn": 169, "end_turn": 217}],
+        )
 
     def test_a_read_text_or_an_empty_box_does_not_part_the_runs(self):
         self.assertEqual(sim_run.load_partings({"text": 662, "started": True, "text_read": True}, []), [])
@@ -207,18 +228,26 @@ class LoadPartingTests(unittest.TestCase):
 
     def test_a_channel_of_the_scripts_music_parts_the_runs(self):
         audio = {"script_music": "MUSIC_TYPE_SCRIPT_EPIC_03", "script_music_ms": 1300}
-        self.assertEqual(sim_run.load_partings({}, [], audio),
-                         [{"rule": "script_music", "music": "MUSIC_TYPE_SCRIPT_EPIC_03", "channel_ms": 1300}])
+        self.assertEqual(
+            sim_run.load_partings({}, [], audio),
+            [{"rule": "script_music", "music": "MUSIC_TYPE_SCRIPT_EPIC_03", "channel_ms": 1300}],
+        )
 
     def test_no_channel_of_the_scripts_music_does_not_part_the_runs(self):
-        self.assertEqual(sim_run.load_partings({}, [], {"script_music": "MUSIC_TYPE_SCRIPT_EPIC_03",
-                                                          "script_music_ms": None}), [])
+        self.assertEqual(
+            sim_run.load_partings({}, [], {"script_music": "MUSIC_TYPE_SCRIPT_EPIC_03", "script_music_ms": None}), []
+        )
         self.assertEqual(sim_run.load_partings({}, [], None), [])
 
     def test_a_turn_of_the_reactions_that_is_not_at_the_newest_parts_the_runs(self):
-        reactions = [{"id": 1, "spreads_next": False}, {"id": 2, "spreads_next": True}, {"id": 3, "spreads_next": False}]
-        self.assertEqual(sim_run.load_partings({}, [], None, reactions),
-                         [{"rule": "reaction_turn", "next": 2, "newest": 3}])
+        reactions = [
+            {"id": 1, "spreads_next": False},
+            {"id": 2, "spreads_next": True},
+            {"id": 3, "spreads_next": False},
+        ]
+        self.assertEqual(
+            sim_run.load_partings({}, [], None, reactions), [{"rule": "reaction_turn", "next": 2, "newest": 3}]
+        )
         reactions = [{"id": 1, "spreads_next": False}, {"id": 2, "spreads_next": True}]
         self.assertEqual(sim_run.load_partings({}, [], None, reactions), [])
         self.assertEqual(sim_run.load_partings({}, [], None, []), [])
@@ -233,10 +262,26 @@ class FramesTests(unittest.TestCase):
         self.assertEqual(sim_run.parse_frames(""), [])
 
     def test_a_frame_rate_repeat_compares_only_the_synced_worlds(self):
-        first = [{"type": "record", "turn": 1, "hash": "a", "seeds": [7, 1], "draws": 3,
-                  "synced": {"hash": "s", "seed": 7, "draws": 3}}]
-        other = [{"type": "record", "turn": 1, "hash": "b", "seeds": [7, 2], "draws": 3,
-                  "synced": {"hash": "s", "seed": 7, "draws": 3}}]
+        first = [
+            {
+                "type": "record",
+                "turn": 1,
+                "hash": "a",
+                "seeds": [7, 1],
+                "draws": 3,
+                "synced": {"hash": "s", "seed": 7, "draws": 3},
+            }
+        ]
+        other = [
+            {
+                "type": "record",
+                "turn": 1,
+                "hash": "b",
+                "seeds": [7, 2],
+                "draws": 3,
+                "synced": {"hash": "s", "seed": 7, "draws": 3},
+            }
+        ]
         self.assertTrue(sim_run.repeat_result(first, other, synced=True)["same"])
         self.assertFalse(sim_run.repeat_result(first, other)["same"])
 

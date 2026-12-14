@@ -77,7 +77,7 @@ CONTROLLED_BY_SCRIPT = 0x400
 NODE_OBJECT = 0x94
 
 # The type check: the object when its tag is the type asked for, else 0
-CAST_CODE = bytes.fromhex("8B442404" "8B4808" "3B4C2410" "7402" "33C0" "C3")
+CAST_CODE = bytes.fromhex("8B4424048B48083B4C2410740233C0C3")
 
 
 def load_field(offset: int) -> bytes:
@@ -119,8 +119,13 @@ def forest_wood(o: Oracle, pick: random.Random) -> list[list[int]]:
     cases.append((centre, (1285.0, 1285.0), 300.0, 1.0, []))
     for _ in range(600):
         hand = (centre[0] + to_fixed(pick.uniform(-300.0, 300.0)), centre[1] + to_fixed(pick.uniform(-300.0, 300.0)))
-        point = pick.choice([(0.0, 0.0), (hand[0] / 6553.6, hand[1] / 6553.6),
-                             (pick.uniform(900.0, 1700.0), pick.uniform(900.0, 1700.0))])
+        point = pick.choice(
+            [
+                (0.0, 0.0),
+                (hand[0] / 6553.6, hand[1] / 6553.6),
+                (pick.uniform(900.0, 1700.0), pick.uniform(900.0, 1700.0)),
+            ]
+        )
         power = pick.choice([0.0, 1.0, 150.0, pick.uniform(0.0, 2000.0)])
         pull = pick.choice([0.0, 1.0, pick.uniform(0.0, 1.0)])
         things = [random_thing(pick, hand) for _ in range(pick.randrange(1, 4))]
@@ -150,9 +155,17 @@ def forest_wood(o: Oracle, pick: random.Random) -> list[list[int]]:
         links = []
         for kind, count, wood_bits, radius_bits, x, z, scripted in things:
             info = o.object(0x100, {INFO_WOOD: wood_bits if kind == 2 else 0})
-            tree = o.object(0x100, {0: tree_table, TAG: TREE_TYPE, INFO: info,
-                                    FLAGS: CONTROLLED_BY_SCRIPT if scripted else 0,
-                                    TREE_WOOD: wood_bits if kind == 1 else 0, TREE_RADIUS: radius_bits})
+            tree = o.object(
+                0x100,
+                {
+                    0: tree_table,
+                    TAG: TREE_TYPE,
+                    INFO: info,
+                    FLAGS: CONTROLLED_BY_SCRIPT if scripted else 0,
+                    TREE_WOOD: wood_bits if kind == 1 else 0,
+                    TREE_RADIUS: radius_bits,
+                },
+            )
             o.write_u32(tree + POSITION, x, z, 0)
             trees.append(tree)
             if kind == 1:
@@ -174,8 +187,14 @@ def forest_wood(o: Oracle, pick: random.Random) -> list[list[int]]:
         r = o.call(FOREST_WOOD, this=computer, args=[node])
         chosen = o.read_u32(node + NODE_OBJECT)[0]
         index = next((i for i, tree in enumerate(trees) if tree == chosen), 0xFFFFFFFF)
-        row = [hand[0] & 0xFFFFFFFF, hand[1] & 0xFFFFFFFF, f32(point[0]).bits, f32(point[1]).bits, f32(power).bits,
-               f32(pull).bits]
+        row = [
+            hand[0] & 0xFFFFFFFF,
+            hand[1] & 0xFFFFFFFF,
+            f32(point[0]).bits,
+            f32(point[1]).bits,
+            f32(power).bits,
+            f32(pull).bits,
+        ]
         for i in range(3):
             row += list(things[i]) if i < len(things) else [0] * 7
         rows.append(row + [r.st0f, index])
@@ -194,13 +213,15 @@ def main(argv: list[str]) -> int:
     count = write_pinned(
         out / "computer_forest_wood.txt",
         "The tree that a computer god takes from the forests and lone trees that it saw, for a town that needs wood",
-        ["handX and handZ are the map position of the hand in the action; pointX and pointZ are the bits of the hand",
-         "point of the interface; power is the bits of the influence power; pull is the bits of the pull of each place.",
-         "For each thing N, the newest first: kindN is 1 for a forest, 2 for a lone tree, 0 for none; countN is the",
-         "count of grown trees of a forest; woodN is the bits of the wood of the centre tree of a forest, or the wood",
-         "value of the kind of a lone tree; radiusN is the bits of the radius of the tree; xN and zN are the map",
-         "position of the tree; scriptN is 1 when a script controls the tree. value is the bits of the result; index",
-         "is the chosen thing (ffffffff for none)."],
+        [
+            "handX and handZ are the map position of the hand in the action; pointX and pointZ are the bits of the hand",
+            "point of the interface; power is the bits of the influence power; pull is the bits of the pull of each place.",
+            "For each thing N, the newest first: kindN is 1 for a forest, 2 for a lone tree, 0 for none; countN is the",
+            "count of grown trees of a forest; woodN is the bits of the wood of the centre tree of a forest, or the wood",
+            "value of the kind of a lone tree; radiusN is the bits of the radius of the tree; xN and zN are the map",
+            "position of the tree; scriptN is 1 when a script controls the tree. value is the bits of the result; index",
+            "is the chosen thing (ffffffff for none).",
+        ],
         columns,
         rows,
     )

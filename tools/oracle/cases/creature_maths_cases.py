@@ -161,8 +161,9 @@ class Maths:
         o.write_u32(self.alignment + 0x8, alignment)
         return o.call(DAMP, this=self.alignment, args=[change]).st0f
 
-    def blow_damage(self, own: tuple[int, int, int], other: tuple[int, int], special: bool, share: int,
-                    blocked: bool) -> tuple[int, int]:
+    def blow_damage(
+        self, own: tuple[int, int, int], other: tuple[int, int], special: bool, share: int, blocked: bool
+    ) -> tuple[int, int]:
         o = self.o
         strength, size, speed = own
         o.write_u32(self.body + 0xAC, strength)
@@ -216,10 +217,16 @@ def main(argv: list[str]) -> int:
         for opinion in floats(rng, -1.5, 1.5, [-1.0, 0.0, 1.0, -0.5, 0.5, 1e-7, -1e-7], 1500):
             disabled = rng.random() < 0.1
             rows.append((opinion, int(disabled), m.action_priority(opinion, disabled)))
-        write_pinned(out / "creature_action_priority.txt", "The priority of a creature's action",
-                     ["The game's priority of one action from the opinion of the creature about it. disabled is 1",
-                      "when an area confines the creature and the action is not allowed there."],
-                     ["opinion", "disabled", "priority"], rows)
+        write_pinned(
+            out / "creature_action_priority.txt",
+            "The priority of a creature's action",
+            [
+                "The game's priority of one action from the opinion of the creature about it. disabled is 1",
+                "when an area confines the creature and the action is not allowed there.",
+            ],
+            ["opinion", "disabled", "priority"],
+            rows,
+        )
 
         rows = []
         turns = [0, 1, 2, 3, 89, 90, 91, 100, 3599, 3600, 3601, 35999, 36000, 36001, 100000]
@@ -227,10 +234,16 @@ def main(argv: list[str]) -> int:
         for t in turns:
             first = rng.random() < 0.5
             rows.append((t, int(first), m.novelty(t, first)))
-        write_pinned(out / "creature_novelty.txt", "The novelty of a creature's action",
-                     ["The game's novelty of one action from the turns since the creature last did it (at most",
-                      "36000). first is 1 when the action keeps only 0.025 of the novelty."],
-                     ["turns", "first", "novelty"], rows)
+        write_pinned(
+            out / "creature_novelty.txt",
+            "The novelty of a creature's action",
+            [
+                "The game's novelty of one action from the turns since the creature last did it (at most",
+                "36000). first is 1 when the action keeps only 0.025 of the novelty.",
+            ],
+            ["turns", "first", "novelty"],
+            rows,
+        )
 
         rows = []
         for fraction in floats(rng, -0.5, 1.5, [0.0, 1.0, 0.5, -0.0, 1.0000001, 0.9999999], 1000):
@@ -238,19 +251,28 @@ def main(argv: list[str]) -> int:
             rows.append((fraction, run, m.target_speed(fraction, run)))
         # A share that is not a number asks for no speed
         rows.append((0x7FC00000, f2u(20.0), m.target_speed(0x7FC00000, f2u(20.0))))
-        write_pinned(out / "creature_target_speed.txt", "The speed that a creature's route asks for",
-                     ["The game's route speed from the share of the run speed that the creature asks for and its",
-                      "run speed."],
-                     ["fraction", "run", "speed"], rows)
+        write_pinned(
+            out / "creature_target_speed.txt",
+            "The speed that a creature's route asks for",
+            ["The game's route speed from the share of the run speed that the creature asks for and its", "run speed."],
+            ["fraction", "run", "speed"],
+            rows,
+        )
 
         rows = []
         for change in floats(rng, -0.01, 0.01, [0.0, -0.0, 0.001, -0.001], 1500):
             alignment = f2u(rng.choice([rng.uniform(-1.0, 1.0), 0.0, -0.0, 1.0, -1.0]))
             rows.append((change, alignment, m.damp(change, alignment)))
-        write_pinned(out / "creature_alignment_damp.txt", "An alignment change damped by the alignment",
-                     ["The game's alignment change after the alignment makes it smaller (the same direction) or",
-                      "larger (the other direction)."],
-                     ["change", "alignment", "damped"], rows)
+        write_pinned(
+            out / "creature_alignment_damp.txt",
+            "An alignment change damped by the alignment",
+            [
+                "The game's alignment change after the alignment makes it smaller (the same direction) or",
+                "larger (the other direction).",
+            ],
+            ["change", "alignment", "damped"],
+            rows,
+        )
 
         rows = []
         for i in range(3000):
@@ -263,23 +285,45 @@ def main(argv: list[str]) -> int:
             blocked = rng.random() < 0.3
             damage, band = m.blow_damage(own, other, special, share, blocked)
             rows.append((*own, *other, int(special), share, int(blocked), damage, band))
-        write_pinned(out / "creature_blow_damage.txt", "The damage of a creature's blow",
-                     ["The game's damage of one blow and its band (0 high, 1 middle, 2 low), made by the game's own",
-                      "instructions of the damage part of the function where a blow lands. strength is the strength",
-                      "that the body shows, size the size, speed the kept speed of the blow; special is the special",
-                      "move (two times the factor); share is how high the blow lands; blocked is the block test."],
-                     ["strength", "size", "speed", "other_strength", "other_size", "special", "share", "blocked",
-                      "damage", "band"], rows)
+        write_pinned(
+            out / "creature_blow_damage.txt",
+            "The damage of a creature's blow",
+            [
+                "The game's damage of one blow and its band (0 high, 1 middle, 2 low), made by the game's own",
+                "instructions of the damage part of the function where a blow lands. strength is the strength",
+                "that the body shows, size the size, speed the kept speed of the blow; special is the special",
+                "move (two times the factor); share is how high the blow lands; blocked is the block test.",
+            ],
+            [
+                "strength",
+                "size",
+                "speed",
+                "other_strength",
+                "other_size",
+                "special",
+                "share",
+                "blocked",
+                "damage",
+                "band",
+            ],
+            rows,
+        )
 
         rows = []
         for distance in floats(rng, 0.0, 400.0, [0.0, 200.0, 199.99998, 200.00002, 1e-3], 1500):
             weight = f2u(rng.choice([rng.uniform(0.0, 1.0), 0.05, 1.0, 0.0]))
             rows.append((distance, weight, m.distance_priority(distance, weight)))
-        write_pinned(out / "creature_distance_priority.txt", "The priority of a thing by its distance",
-                     ["The game's priority of a thing that the creature does not hold, from its distance and the",
-                      "distance weight of the desire, with the farthest distance 200. Made by the game's own",
-                      "instructions of that part of the function."],
-                     ["distance", "weight", "priority"], rows)
+        write_pinned(
+            out / "creature_distance_priority.txt",
+            "The priority of a thing by its distance",
+            [
+                "The game's priority of a thing that the creature does not hold, from its distance and the",
+                "distance weight of the desire, with the farthest distance 200. Made by the game's own",
+                "instructions of that part of the function.",
+            ],
+            ["distance", "weight", "priority"],
+            rows,
+        )
 
         rows = []
         for _ in range(1500):
@@ -288,23 +332,38 @@ def main(argv: list[str]) -> int:
             nearness = f2u(rng.choice([rng.uniform(-1.0, 1.6), 1.6, 1.0, 0.0]))
             rows.append((value, usefulness, nearness, m.worth(rng.randrange(40), value, usefulness, nearness)))
         # A value that is not a number gives 0, as an infinite nearness times a zero desire does
-        for value, usefulness, nearness in [(0x3F000000, 0x7FC00000, 0x3F800000), (0, 0x3F800000, 0x7F800000),
-                                            (0x3F800000, 0x7F800000, 0x3F800000)]:
+        for value, usefulness, nearness in [
+            (0x3F000000, 0x7FC00000, 0x3F800000),
+            (0, 0x3F800000, 0x7F800000),
+            (0x3F800000, 0x7F800000, 0x3F800000),
+        ]:
             rows.append((value, usefulness, nearness, m.worth(3, value, usefulness, nearness)))
-        write_pinned(out / "creature_reaction_worth.txt", "The worth of a creature's desire about a thing",
-                     ["The game's worth of one desire about a thing: the value of the desire, the usefulness of the",
-                      "thing for it and the priority of the thing by its distance, kept from 0 to 1."],
-                     ["value", "usefulness", "nearness", "worth"], rows)
+        write_pinned(
+            out / "creature_reaction_worth.txt",
+            "The worth of a creature's desire about a thing",
+            [
+                "The game's worth of one desire about a thing: the value of the desire, the usefulness of the",
+                "thing for it and the priority of the thing by its distance, kept from 0 to 1.",
+            ],
+            ["value", "usefulness", "nearness", "worth"],
+            rows,
+        )
 
         rows = []
         for feedback in floats(rng, -1.0, 1.0, [0.0, -0.0, 1.0, -1.0], 1500):
             attitude = f2u(rng.uniform(-1.0, 1.0))
             average = f2u(rng.uniform(-1.0, 1.0))
             rows.append((attitude, average, feedback, *m.feedback(attitude, average, feedback)))
-        write_pinned(out / "creature_feedback_attitude.txt", "The attitude to the player after a feedback",
-                     ["The game's attitude of the creature to the player and the running average of the feedback",
-                      "of every creature, after one feedback (a stroke is above 0, a slap below 0)."],
-                     ["attitude", "average", "feedback", "new_attitude", "new_average"], rows)
+        write_pinned(
+            out / "creature_feedback_attitude.txt",
+            "The attitude to the player after a feedback",
+            [
+                "The game's attitude of the creature to the player and the running average of the feedback",
+                "of every creature, after one feedback (a stroke is above 0, a slap below 0).",
+            ],
+            ["attitude", "average", "feedback", "new_attitude", "new_average"],
+            rows,
+        )
 
     print("done")
     return 0

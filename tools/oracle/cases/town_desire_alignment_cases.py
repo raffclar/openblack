@@ -58,12 +58,20 @@ PLAYERS = 8
 ACTIVE = 0x8E0
 PEOPLE = 0x948
 
-COLUMNS = ([f"boost_a{d}" for d in range(DESIRES)] + [f"desire{d}" for d in range(DESIRES)] +
-           [f"boost{d}" for d in range(DESIRES)] + [f"turns{d}" for d in range(DESIRES)] +
-           [f"after{d}" for d in range(DESIRES)] + [f"importance{d}" for d in range(DESIRES)] +
-           [f"max_turns{d}" for d in range(DESIRES)] + ["children", "adults"] +
-           [f"active{p}" for p in range(PLAYERS)] + [f"people{p}" for p in range(PLAYERS)] + ["max_change", "change"] +
-           [f"new_turns{d}" for d in range(DESIRES)])
+COLUMNS = (
+    [f"boost_a{d}" for d in range(DESIRES)]
+    + [f"desire{d}" for d in range(DESIRES)]
+    + [f"boost{d}" for d in range(DESIRES)]
+    + [f"turns{d}" for d in range(DESIRES)]
+    + [f"after{d}" for d in range(DESIRES)]
+    + [f"importance{d}" for d in range(DESIRES)]
+    + [f"max_turns{d}" for d in range(DESIRES)]
+    + ["children", "adults"]
+    + [f"active{p}" for p in range(PLAYERS)]
+    + [f"people{p}" for p in range(PLAYERS)]
+    + ["max_change", "change"]
+    + [f"new_turns{d}" for d in range(DESIRES)]
+)
 
 
 def main() -> None:
@@ -103,8 +111,9 @@ def main() -> None:
             after = floats("after", -0.2, 1.2)
             importance = floats("importance", -2.0, 2.0)
             turns = [rng.choice([0, 0, 1, rng.randrange(0, 50), rng.randrange(0, 5000)]) for _ in range(DESIRES)]
-            max_turns = [rng.choice([1, 10, 100, rng.randrange(1, 3000), 0 if case % 50 == 7 else 200])
-                         for _ in range(DESIRES)]
+            max_turns = [
+                rng.choice([1, 10, 100, rng.randrange(1, 3000), 0 if case % 50 == 7 else 200]) for _ in range(DESIRES)
+            ]
             children = rng.choice([0, rng.randrange(0, 40)])
             adults = rng.choice([0, rng.randrange(0, 120)])
             active = [rng.choice([0, 1, 1]) for _ in range(PLAYERS)]
@@ -129,12 +138,30 @@ def main() -> None:
             r = o.call(CHANGE, this=desires)
             assert r.popped == 0 and r.depth == 1, r
             new_turns = o.read_u32(desires + TURNS, DESIRES)
-            rows.append(boost_a + desire + boost + turns + after + importance + max_turns + [children, adults] + active +
-                        people + [max_change, r.st0f] + list(new_turns))
-        write_pinned(out / "town_desire_alignment.txt",
-                     "How a town's wants move its player's alignment (the game's own function)",
-                     ["Wants, levels, importances, the most change and the change are float bits; the rest are whole "
-                      "numbers. The neutral player is the last player and always counts."], COLUMNS, rows)
+            rows.append(
+                boost_a
+                + desire
+                + boost
+                + turns
+                + after
+                + importance
+                + max_turns
+                + [children, adults]
+                + active
+                + people
+                + [max_change, r.st0f]
+                + list(new_turns)
+            )
+        write_pinned(
+            out / "town_desire_alignment.txt",
+            "How a town's wants move its player's alignment (the game's own function)",
+            [
+                "Wants, levels, importances, the most change and the change are float bits; the rest are whole "
+                "numbers. The neutral player is the last player and always counts."
+            ],
+            COLUMNS,
+            rows,
+        )
     print("done")
 
 

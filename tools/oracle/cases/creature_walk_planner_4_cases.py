@@ -42,17 +42,31 @@ CODE = 0x526E00  # the falling spell's frame: no case calls it, so the small pie
 
 
 def call_ftol() -> bytes:
-    return b"\xB8" + struct.pack("<I", FTOL) + b"\xFF\xD0"  # mov eax, FTOL; call eax
+    return b"\xb8" + struct.pack("<I", FTOL) + b"\xff\xd0"  # mov eax, FTOL; call eax
 
 
 # cdecl int turn_ms(float pace, int game_ms): fld pace; fimul game_ms; ftol (the creature turn's order)
-TURN_MS = b"\xD9\x44\x24\x04" + b"\xDA\x4C\x24\x08" + call_ftol() + b"\xC3"
+TURN_MS = b"\xd9\x44\x24\x04" + b"\xda\x4c\x24\x08" + call_ftol() + b"\xc3"
 
 # cdecl int clip_ms(body*, int ms), the order of the 3D creature's frame:
 # push esi; mov esi, body; fild ms; fld [esi+0x90]; fmul 0.5; fmul 0.85; fsubr 1.6; fmul st, st1; ftol; fstp st0
-CLIP_MS = (b"\x56" + b"\x8B\x74\x24\x08" + b"\xDB\x44\x24\x0C" + b"\xD9\x86" + struct.pack("<I", SIZE) +
-           b"\xD8\x0D" + struct.pack("<I", HALF) + b"\xD8\x0D" + struct.pack("<I", SLOWING) +
-           b"\xD8\x2D" + struct.pack("<I", RATE_AT_ZERO) + b"\xD8\xC9" + call_ftol() + b"\xDD\xD8" + b"\x5E\xC3")
+CLIP_MS = (
+    b"\x56"
+    + b"\x8b\x74\x24\x08"
+    + b"\xdb\x44\x24\x0c"
+    + b"\xd9\x86"
+    + struct.pack("<I", SIZE)
+    + b"\xd8\x0d"
+    + struct.pack("<I", HALF)
+    + b"\xd8\x0d"
+    + struct.pack("<I", SLOWING)
+    + b"\xd8\x2d"
+    + struct.pack("<I", RATE_AT_ZERO)
+    + b"\xd8\xc9"
+    + call_ftol()
+    + b"\xdd\xd8"
+    + b"\x5e\xc3"
+)
 
 
 def paces(rng: random.Random) -> list[float]:
@@ -83,10 +97,16 @@ def main() -> None:
             o.write_u32(body + SIZE, f2u(size))
             step = o.call(clip_ms, args=[body, ms]).eax & 0xFFFFFFFF
             rows.append([pace_bits, game_ms, ms, f2u(size), step])
-    n = write_pinned(out / "creature_turn_ms.txt", "The milliseconds of a creature's turn and of its animations",
-                     ["pace and size are float bits; game_ms, turn_ms and clip_ms are whole milliseconds",
-                      "turn_ms = the game's ftol(pace x game_ms); clip_ms = ftol((1.6 - (size x 0.5) x 0.85) x turn_ms)"],
-                     ["pace", "game_ms", "turn_ms", "size", "clip_ms"], rows)
+    n = write_pinned(
+        out / "creature_turn_ms.txt",
+        "The milliseconds of a creature's turn and of its animations",
+        [
+            "pace and size are float bits; game_ms, turn_ms and clip_ms are whole milliseconds",
+            "turn_ms = the game's ftol(pace x game_ms); clip_ms = ftol((1.6 - (size x 0.5) x 0.85) x turn_ms)",
+        ],
+        ["pace", "game_ms", "turn_ms", "size", "clip_ms"],
+        rows,
+    )
     print(f"creature_turn_ms.txt: {n} rows")
 
 

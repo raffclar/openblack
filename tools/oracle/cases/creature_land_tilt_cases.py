@@ -45,16 +45,18 @@ def bits(value: float) -> int:
 
 def height_code(kx_address: int, kz_address: int) -> bytes:
     """thiscall height(point): ((x * x) * kx) + (z * kz) on the FPU; RET 4"""
-    return b"".join([
-        bytes([0x8B, 0x44, 0x24, 0x04]),  # mov eax, [esp + 4]
-        bytes([0xD9, 0x00]),  # fld dword [eax]
-        bytes([0xD8, 0x08]),  # fmul dword [eax]
-        bytes([0xD8, 0x0D]) + struct.pack("<I", kx_address),  # fmul dword [kx]
-        bytes([0xD9, 0x40, 0x08]),  # fld dword [eax + 8]
-        bytes([0xD8, 0x0D]) + struct.pack("<I", kz_address),  # fmul dword [kz]
-        bytes([0xDE, 0xC1]),  # faddp st1
-        bytes([0xC2, 0x04, 0x00]),  # ret 4
-    ])
+    return b"".join(
+        [
+            bytes([0x8B, 0x44, 0x24, 0x04]),  # mov eax, [esp + 4]
+            bytes([0xD9, 0x00]),  # fld dword [eax]
+            bytes([0xD8, 0x08]),  # fmul dword [eax]
+            bytes([0xD8, 0x0D]) + struct.pack("<I", kx_address),  # fmul dword [kx]
+            bytes([0xD9, 0x40, 0x08]),  # fld dword [eax + 8]
+            bytes([0xD8, 0x0D]) + struct.pack("<I", kz_address),  # fmul dword [kz]
+            bytes([0xDE, 0xC1]),  # faddp st1
+            bytes([0xC2, 0x04, 0x00]),  # ret 4
+        ]
+    )
 
 
 def cases() -> list[tuple[float, ...]]:
@@ -75,9 +77,19 @@ def cases() -> list[tuple[float, ...]]:
     rng = random.Random(0x7117)
     randoms = []
     for _ in range(300):
-        randoms.append((rng.uniform(0.0, 5120.0), rng.uniform(-5.0, 200.0), rng.uniform(0.0, 5120.0),
-                        rng.uniform(-2 * math.pi, 2 * math.pi), rng.uniform(0.1, 4.0), rng.uniform(0.5, 20.0),
-                        1 if rng.random() < 0.05 else 0, rng.uniform(-0.0002, 0.0002), rng.uniform(-0.6, 0.6)))
+        randoms.append(
+            (
+                rng.uniform(0.0, 5120.0),
+                rng.uniform(-5.0, 200.0),
+                rng.uniform(0.0, 5120.0),
+                rng.uniform(-2 * math.pi, 2 * math.pi),
+                rng.uniform(0.1, 4.0),
+                rng.uniform(0.5, 20.0),
+                1 if rng.random() < 0.05 else 0,
+                rng.uniform(-0.0002, 0.0002),
+                rng.uniform(-0.6, 0.6),
+            )
+        )
     return chosen + randoms
 
 
@@ -105,8 +117,8 @@ def main() -> None:
             o.write_u32(creature + 0x94, bits(1.0))
             o.write(matrix, bytes(0x40))
             o.call(PLACEMENT, this=creature, args=[matrix])
-            cosine, = o.read_u32(matrix, 1)
-            sine, = o.read_u32(matrix + 8, 1)
+            (cosine,) = o.read_u32(matrix, 1)
+            (sine,) = o.read_u32(matrix + 8, 1)
             # The case itself
             o.write_u32(creature + 0x51EC, held)
             o.write_u32(creature + 0x94, values[4])

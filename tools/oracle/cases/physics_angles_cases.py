@@ -37,8 +37,7 @@ UPRIGHT_TURN = 0x423140  # ECX the 3D object, EDX the point, then (y, scale); RE
 ZERO = 0x8AA398  # the angle that makes no turn
 ONE = 0x8AA390  # the scale that keeps the turn's values
 
-COLUMNS = ([f"b{i}" for i in range(9)] + ["ax", "ay", "az"] + [f"t{i}" for i in range(9)]
-           + [f"u{i}" for i in range(9)])
+COLUMNS = [f"b{i}" for i in range(9)] + ["ax", "ay", "az"] + [f"t{i}" for i in range(9)] + [f"u{i}" for i in range(9)]
 
 
 def f32_bits(value: float) -> int:
@@ -48,9 +47,17 @@ def f32_bits(value: float) -> int:
 def turn(x: float, y: float, z: float) -> list[float]:
     """Rows of the turn about z, then x, then y (the game's order), in double"""
     cx, sx, cy, sy, cz, sz = math.cos(x), math.sin(x), math.cos(y), math.sin(y), math.cos(z), math.sin(z)
-    return [cz * cy - sz * sx * sy, -sz * cx, sz * sx * cy + cz * sy,
-            cz * sx * sy + sz * cy, cz * cx, sz * sy - cz * sx * cy,
-            -cx * sy, sx, cx * cy]
+    return [
+        cz * cy - sz * sx * sy,
+        -sz * cx,
+        sz * sx * cy + cz * sy,
+        cz * sx * sy + sz * cy,
+        cz * cx,
+        sz * sy - cz * sx * cy,
+        -cx * sy,
+        sx,
+        cx * cy,
+    ]
 
 
 def quaternion_rows(rng: random.Random) -> list[float]:
@@ -58,9 +65,17 @@ def quaternion_rows(rng: random.Random) -> list[float]:
     a, b, c, d = (rng.gauss(0.0, 1.0) for _ in range(4))
     n = math.sqrt(a * a + b * b + c * c + d * d)
     w, x, y, z = a / n, b / n, c / n, d / n
-    return [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
-            2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
-            2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]
+    return [
+        1 - 2 * (y * y + z * z),
+        2 * (x * y - z * w),
+        2 * (x * z + y * w),
+        2 * (x * y + z * w),
+        1 - 2 * (x * x + z * z),
+        2 * (y * z - x * w),
+        2 * (x * z - y * w),
+        2 * (y * z + x * w),
+        1 - 2 * (x * x + y * y),
+    ]
 
 
 def cases() -> list[list[int]]:

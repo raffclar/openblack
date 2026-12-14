@@ -106,13 +106,27 @@ def main() -> None:
             node = example_list(o, feedback)
             entropies.append(row_of(feedback, o.call(ENTROPY, args=[node]).st0f))
             steps.append(row_of(feedback, o.call(LEAF_STEP, this=node).eax))
-    write_pinned(out / "tree_share_log2.txt", "The game's base 2 logarithm of a share of a tree's examples",
-                 ["Each share count / total for totals 1 to 128, as floats"], ["share", "log2"], logs)
-    write_pinned(out / "tree_entropy.txt", "The entropy of the feedback of a tree node's examples",
-                 ["count examples, oldest first; unused columns 0"], columns + ["entropy"], entropies)
-    write_pinned(out / "tree_leaf_step.txt", "The step of the feedback scale of a tree node, from its mean feedback",
-                 ["count examples, oldest first; step 0xFFFFFFFF when no step is within a quarter of the mean"],
-                 columns + ["step"], steps)
+    write_pinned(
+        out / "tree_share_log2.txt",
+        "The game's base 2 logarithm of a share of a tree's examples",
+        ["Each share count / total for totals 1 to 128, as floats"],
+        ["share", "log2"],
+        logs,
+    )
+    write_pinned(
+        out / "tree_entropy.txt",
+        "The entropy of the feedback of a tree node's examples",
+        ["count examples, oldest first; unused columns 0"],
+        columns + ["entropy"],
+        entropies,
+    )
+    write_pinned(
+        out / "tree_leaf_step.txt",
+        "The step of the feedback scale of a tree node, from its mean feedback",
+        ["count examples, oldest first; step 0xFFFFFFFF when no step is within a quarter of the mean"],
+        columns + ["step"],
+        steps,
+    )
 
 
 if __name__ == "__main__":

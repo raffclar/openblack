@@ -30,8 +30,9 @@ except ModuleNotFoundError:
 class WebChatSteps(unittest.TestCase):
     def test_a_line_waits_for_its_turns_then_clicks_types_and_sends(self):
         steps = net_check.web_chat_steps([(500, "hi")], 900, width=1280)
-        self.assertEqual(steps[0], {"at": 0.0, "do": "wait-log", "text": "Network game: 500 turns compared",
-                                    "seconds": 900})
+        self.assertEqual(
+            steps[0], {"at": 0.0, "do": "wait-log", "text": "Network game: 500 turns compared", "seconds": 900}
+        )
         clicks = [step for step in steps if step["do"] == "mouse"]
         self.assertEqual([step["type"] for step in clicks], ["mouseMoved", "mousePressed", "mouseReleased"])
         self.assertTrue(all(step["x"] == 1264 and step["y"] == 34 for step in clicks))
@@ -109,7 +110,9 @@ class WebJoinPlan(unittest.TestCase):
     def test_the_plan_keeps_the_time_of_the_cpu_profile(self):
         options = argparse.Namespace(frame_ms=20.0, web_chat=[], web_cpu_profile=90.0)
         self.assertEqual(net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "t", 600)["cpu_profile"], 90.0)
-        self.assertIsNone(net_check.web_join_plan(self.options([]), "wss://127.0.0.1:5000/game/x", "t", 600)["cpu_profile"])
+        self.assertIsNone(
+            net_check.web_join_plan(self.options([]), "wss://127.0.0.1:5000/game/x", "t", 600)["cpu_profile"]
+        )
 
     def test_the_path_of_the_join_is_on_the_origin_of_the_page(self):
         self.assertEqual(net_check.web_join_path("wss://127.0.0.1:5000/game/net-check-1"), "/game/net-check-1")
@@ -136,9 +139,11 @@ class WebBackAt(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             log = os.path.join(folder, "page-log.txt")
             with open(log, "w", encoding="utf-8") as file:
-                file.write("[game] [warning] The world parts from the server's world at turn 601\n"
-                           "[game] [info] The world goes on from the server's world of turn 612\n"
-                           "[game] [info] The world goes on from the server's world of turn 840\n")
+                file.write(
+                    "[game] [warning] The world parts from the server's world at turn 601\n"
+                    "[game] [info] The world goes on from the server's world of turn 612\n"
+                    "[game] [info] The world goes on from the server's world of turn 840\n"
+                )
             self.assertEqual(net_check.web_back_at(log), 840)
 
     def test_a_page_with_no_load_gives_none(self):
@@ -174,8 +179,10 @@ class WebRemote(unittest.TestCase):
         self.assertEqual(web_remote.port_of("wss://127.0.0.1:53211/game/net-check-1"), 53211)
 
     def test_the_tunnel_can_open_on_another_port_here(self):
-        self.assertEqual(web_remote.with_port("wss://127.0.0.1:53211/game/net-check-1", 60000),
-                         "wss://127.0.0.1:60000/game/net-check-1")
+        self.assertEqual(
+            web_remote.with_port("wss://127.0.0.1:53211/game/net-check-1", 60000),
+            "wss://127.0.0.1:60000/game/net-check-1",
+        )
 
     def test_a_free_port_is_free(self):
         self.assertTrue(web_remote.port_is_free(web_remote.free_port()))
@@ -196,8 +203,9 @@ class ServePage(unittest.TestCase):
         self.assertIsNone(serve.upstream_of("ws://127.0.0.1:5000"))
 
     def test_the_request_goes_on_with_the_host_of_the_game_server(self):
-        head = serve.request_head("GET /game/x HTTP/1.1", {"Host": "127.0.0.1:443", "Upgrade": "websocket"},
-                                  "127.0.0.1:5000")
+        head = serve.request_head(
+            "GET /game/x HTTP/1.1", {"Host": "127.0.0.1:443", "Upgrade": "websocket"}, "127.0.0.1:5000"
+        )
         self.assertEqual(head, b"GET /game/x HTTP/1.1\r\nHost: 127.0.0.1:5000\r\nUpgrade: websocket\r\n\r\n")
 
 
@@ -212,10 +220,13 @@ class LeashCheck(unittest.TestCase):
     ]
 
     def test_a_check_gives_the_client_the_slot_and_the_way_off(self):
-        self.assertEqual(net_check.parse_leash(["2:300:400", "web:500:100:key"], 2), [
-            {"client": 1, "slot": 1, "turn": 300, "hold": 400, "off": "temple"},
-            {"client": "web", "slot": 2, "turn": 500, "hold": 100, "off": "key"},
-        ])
+        self.assertEqual(
+            net_check.parse_leash(["2:300:400", "web:500:100:key"], 2),
+            [
+                {"client": 1, "slot": 1, "turn": 300, "hold": 400, "off": "temple"},
+                {"client": "web", "slot": 2, "turn": 500, "hold": 100, "off": "key"},
+            ],
+        )
 
     def test_the_turns_are_multiples_of_100(self):
         with self.assertRaises(ValueError):
@@ -227,17 +238,27 @@ class LeashCheck(unittest.TestCase):
 
     def test_the_temple_takes_the_leash_off_and_escape_comes_out(self):
         leash = {"client": 0, "slot": 0, "turn": 300, "hold": 400, "off": "temple"}
-        self.assertEqual([(turns, key) for turns, key, _ in net_check.leash_key_presses(leash)],
-                         [(300, "L"), (700, "F4"), (700, "Escape")])
+        self.assertEqual(
+            [(turns, key) for turns, key, _ in net_check.leash_key_presses(leash)],
+            [(300, "L"), (700, "F4"), (700, "Escape")],
+        )
         leash["off"] = "key"
-        self.assertEqual([(turns, key) for turns, key, _ in net_check.leash_key_presses(leash)], [(300, "L"), (700, "L")])
+        self.assertEqual(
+            [(turns, key) for turns, key, _ in net_check.leash_key_presses(leash)], [(300, "L"), (700, "L")]
+        )
 
     def test_the_web_steps_put_the_keys_between_the_lines_by_their_turns(self):
         leash = {"client": "web", "slot": 2, "turn": 300, "hold": 400, "off": "temple"}
         steps = net_check.web_chat_steps([(500, "hi")], 60, leashes=[leash])
         waits = [step["text"] for step in steps if step["do"] == "wait-log"]
-        self.assertEqual(waits, ["Network game: 300 turns compared", "Network game: 500 turns compared",
-                                 "Network game: 700 turns compared"])
+        self.assertEqual(
+            waits,
+            [
+                "Network game: 300 turns compared",
+                "Network game: 500 turns compared",
+                "Network game: 700 turns compared",
+            ],
+        )
         keys = [step["code"] for step in steps if step["do"] == "key" and step.get("code") in ("KeyL", "F4", "Escape")]
         self.assertEqual(keys, ["KeyL", "F4", "Escape"])
         times = [step["at"] for step in steps]
@@ -260,9 +281,15 @@ class LeashCheck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             server = self.write(folder, "server.log", self.SERVER)
             same = self.write(folder, "same.log", self.SERVER)
-            other = self.write(folder, "other.log", self.SERVER[:1] + [
-                "[game] [info] Leash command: player 1 goes into the temple at turn 702: creature 51 wears leash 2 of "
-                "player 1, held in the hand"])
+            other = self.write(
+                folder,
+                "other.log",
+                self.SERVER[:1]
+                + [
+                    "[game] [info] Leash command: player 1 goes into the temple at turn 702: creature 51 wears leash 2 of "
+                    "player 1, held in the hand"
+                ],
+            )
             result = net_check.leash_result(leash, server, [("1", same, 0, None), ("web", other, 0, None)])
         self.assertTrue(result["on"])
         self.assertTrue(result["off"])
@@ -287,15 +314,25 @@ class LeashCheck(unittest.TestCase):
             result = net_check.leash_result(leash, server, [("2", early, 0, 650)])
         self.assertTrue(result["same"])
 
-    BOX = {"open_after_keys": True, "in_temple": False, "leash": {"id": 51, "leashed": False}, "checked_after_turns": 250}
+    BOX = {
+        "open_after_keys": True,
+        "in_temple": False,
+        "leash": {"id": 51, "leashed": False},
+        "checked_after_turns": 250,
+    }
 
     def test_the_information_box_keeps_the_leash_and_temple_keys(self):
         self.assertIsNone(net_check.box_kept_keys(None, []))
         self.assertTrue(net_check.box_kept_keys(self.BOX, [(301, 1, "presses the leash key", "x")]))
         # A key that went through: the box closed, the player went into the temple, the leash came on, or the server
         # got a command of the slot before the end of the check
-        for change in ({"open_after_keys": False}, {"in_temple": True}, {"in_temple": None},
-                       {"leash": {"id": 51, "leashed": True}}, {"checked_after_turns": None}):
+        for change in (
+            {"open_after_keys": False},
+            {"in_temple": True},
+            {"in_temple": None},
+            {"leash": {"id": 51, "leashed": True}},
+            {"checked_after_turns": None},
+        ):
             self.assertFalse(net_check.box_kept_keys({**self.BOX, **change}, []), change)
         self.assertFalse(net_check.box_kept_keys(self.BOX, [(250, 1, "presses the leash key", "x")]))
 
@@ -314,8 +351,11 @@ class LeashCheck(unittest.TestCase):
 
 @unittest.skipIf(net_check is None, "net_check needs the cryptography package")
 class BoxBack(unittest.TestCase):
-    CLIENT = ["Tests: the player presses Back in the land information box at turn 200",
-              "The land information box: Back leaves the network game", "The player leaves the network game"]
+    CLIENT = [
+        "Tests: the player presses Back in the land information box at turn 200",
+        "The land information box: Back leaves the network game",
+        "The player leaves the network game",
+    ]
     SERVER = ["The player of slot 1 leaves the game"]
 
     def test_back_leaves_the_network_game_and_the_server_sees_the_slot_leave_first(self):
@@ -323,18 +363,20 @@ class BoxBack(unittest.TestCase):
         self.assertTrue(result["same"])
         self.assertEqual(result["server_slots"], [1])
         # The god that stays wins the game of two gods, and its client stops and leaves after
-        self.assertTrue(net_check.box_back_leave(self.CLIENT, self.SERVER + ["The player of slot 0 leaves the game"], 1)
-                        ["same"])
+        self.assertTrue(
+            net_check.box_back_leave(self.CLIENT, self.SERVER + ["The player of slot 0 leaves the game"], 1)["same"]
+        )
 
     def test_back_that_did_not_leave_fails(self):
         # The box did not show, Back only closed the box, the leave did not go out, or the server saw no leave
         for missing in range(len(self.CLIENT)):
-            lines = self.CLIENT[:missing] + self.CLIENT[missing + 1:]
+            lines = self.CLIENT[:missing] + self.CLIENT[missing + 1 :]
             self.assertFalse(net_check.box_back_leave(lines, self.SERVER, 1)["same"], missing)
         self.assertFalse(net_check.box_back_leave(self.CLIENT, [], 1)["same"])
         # Another slot left first: the leave of the client did not reach the server first
-        self.assertFalse(net_check.box_back_leave(self.CLIENT, ["The player of slot 0 leaves the game"] + self.SERVER, 1)
-                         ["same"])
+        self.assertFalse(
+            net_check.box_back_leave(self.CLIENT, ["The player of slot 0 leaves the game"] + self.SERVER, 1)["same"]
+        )
 
 
 @unittest.skipIf(net_check is None, "net_check needs the cryptography package")

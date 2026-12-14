@@ -29,13 +29,14 @@ Usage:
 """
 
 import argparse
-import subprocess
 import html
 import json
 import os
+import subprocess
 import sys
 import webbrowser
 from pathlib import Path
+
 
 def _openblack_config(dotted: str, default: str = "") -> str:
     """One value of the developer's openblack skill settings (.claude/openblack.local.json), or the default."""
@@ -104,8 +105,11 @@ def media_html(item):
 def section_html(index, look):
     anchor = esc(look["branch"])
     parts = [f'<section id="{anchor}">', f"<h2>{index}. {esc(look['title'])}</h2>"]
-    parts.append(f'<div class="meta">Branch {esc(look["branch"])}'
-                 + (f" · {esc(look['meta'])}" if look.get("meta") else "") + "</div>")
+    parts.append(
+        f'<div class="meta">Branch {esc(look["branch"])}'
+        + (f" · {esc(look['meta'])}" if look.get("meta") else "")
+        + "</div>"
+    )
     if look.get("summary"):
         parts.append(f"<p>{esc(look['summary'])}</p>")
     if look.get("bullets"):
