@@ -7,6 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <limits>
 #include <tuple>
 
 #include <gtest/gtest.h>
@@ -51,6 +52,25 @@ TEST(ScriptFade, NoTimeIsAtOnce)
 	EXPECT_EQ(fade.GetColour(), 0x00FF0000u);
 }
 
+// The script values lose the fraction towards zero, and only the low byte stays
+TEST(ScriptFade, ScriptValuesBecomeBytes)
+{
+	using openblack::gui::FadeColourFromScript;
+	using openblack::gui::FadeSecondsFromScript;
+	EXPECT_EQ(FadeColourFromScript(255.9f), 255u);
+	EXPECT_EQ(FadeColourFromScript(256.0f), 0u);
+	EXPECT_EQ(FadeColourFromScript(-1.0f), 255u);
+	EXPECT_EQ(FadeSecondsFromScript(3.7f), 3);
+	EXPECT_EQ(FadeSecondsFromScript(-1.9f), -1);
+	// 200 seconds wrap to a negative byte, so the fade is at once
+	EXPECT_EQ(FadeSecondsFromScript(200.0f), -56);
+	EXPECT_EQ(FadeSecondsFromScript(300.5f), 44);
+	// Out of the range of a whole number, the game gives the low byte of the 64-bit value; NaN gives 0
+	EXPECT_EQ(FadeColourFromScript(3.0e9f), 0u);
+	EXPECT_EQ(FadeSecondsFromScript(-3.0e9f), 0);
+	EXPECT_EQ(FadeSecondsFromScript(std::numeric_limits<float>::quiet_NaN()), 0);
+}
+
 TEST(ScriptFade, FadesBackToClear)
 {
 	ScriptFade fade;
@@ -68,6 +88,23 @@ TEST(ScriptFade, FadesBackToClear)
 }
 
 // A new game resets the bars to off at once: no bars show, and none slide out
+TEST(CinemaBars, InTheTempleWithTheWorldStoppedTheDrawnBarsSlideByTheRealTime)
+{
+	// The world stops in the temple, so the game time of the frame is 0 and the real time moves the bars
+	EXPECT_FLOAT_EQ(CinemaBars::FrameMilliseconds(true, 0.0f, 16.0f), 16.0f);
+	// Outside the temple, or in the temple of a network game, the game time of the frame moves them
+	EXPECT_FLOAT_EQ(CinemaBars::FrameMilliseconds(false, 10.0f, 16.0f), 10.0f);
+	EXPECT_FLOAT_EQ(CinemaBars::FrameMilliseconds(false, 0.0f, 16.0f), 0.0f);
+	// The drawn bars of the temple slide all the way in by the real time
+	CinemaBars bars;
+	bars.Set(true, 2.0f);
+	for (int frame = 0; frame < 125; ++frame)
+	{
+		bars.Update(CinemaBars::FrameMilliseconds(true, 0.0f, 16.0f), 2.0f);
+	}
+	EXPECT_FLOAT_EQ(bars.GetFraction(), 1.0f);
+}
+
 TEST(CinemaBars, ANewGameStartsWithoutThem)
 {
 	CinemaBars bars;
@@ -111,6 +148,8 @@ TEST(CinemaBars, TheTurnsAloneFinishTheSlide)
 		while (!bars.IsTransitionFinished())
 		{
 			// The frames between two turns slide the drawn bars only
+			// The test adds the step on purpose, and the values must stay the same.
+			// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
 			for (float spent = 0.0f; spent < 100.0f; spent += frameMs)
 			{
 				bars.Update(frameMs, 1.0f);

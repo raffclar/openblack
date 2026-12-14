@@ -210,7 +210,7 @@ void Trace::Clear()
 
 void Trace::Add(PlanStep step)
 {
-	_steps.push_back(std::move(step));
+	_steps.push_back(step);
 	while (_steps.size() > k_PlanSteps)
 	{
 		_steps.pop_front();
@@ -267,7 +267,7 @@ void Trace::Record(uint32_t turn, const creature_desires::Desires& desires, cons
 			{
 				step.outcome = Outcome::NotPressing;
 			}
-			Add(std::move(step));
+			Add(step);
 		}
 		// A plan that did not come from the planner's plans of this turn: an order, a reaction or a script
 		if (currentChanged && !currentFromPlanner)

@@ -93,7 +93,7 @@ TEST(PlayersSymbols, ASheetOfTheWrongSizeOrASquareOutsideItChangesNothing)
 {
 	auto players = NumberedSheet(100);
 	const auto designs = NumberedSheet(0);
-	Sheet small {.colours = std::vector<uint8_t>(12), .alpha = std::vector<uint8_t>(4)};
+	const Sheet small {.colours = std::vector<uint8_t>(12), .alpha = std::vector<uint8_t>(4)};
 	CopyDesign(players, small, 1, 0);
 	CopyDesign(players, designs, 16, 0);
 	CopyDesign(players, designs, 1, 16);
@@ -140,7 +140,8 @@ TEST(PlayersSymbols, WithNoProfileTheSheetIsTheFilesSheet)
 
 TEST(PlayersSymbols, EachComputerPlayerTakesTheGodBeforeItsNumber)
 {
-	// The second player takes Lethys and the third player takes Khazar, as on the second land
+	// On the second land the second player is Khazar and takes the first picture, and the third player is Lethys and
+	// takes the second picture. The names of these two files are the other way round.
 	EXPECT_EQ(k_GodPictures.at(GodPictureOf(1, 2)), "Lethis");
 	EXPECT_EQ(k_GodPictures.at(GodPictureOf(2, 2)), "Kazarr");
 	EXPECT_EQ(k_GodPictures.at(GodPictureOf(3, 4)), "nemesis");
@@ -161,12 +162,13 @@ TEST(PlayersSymbols, EachComputerGodAfterTheSeventhTakesNemesis)
 		}
 		for (int32_t land = 1; land <= 5; ++land)
 		{
+			// NOLINTNEXTLINE(readability-suspicious-call-argument): the arguments are in the right order
 			EXPECT_EQ(k_GodPictures.at(GodPictureOf(number, land)), "nemesis") << number << " " << land;
 		}
 	}
 }
 
-TEST(PlayersSymbols, OnTheThirdAndFifthLandsTheSecondPlayerTakesKhazarAndNemesis)
+TEST(PlayersSymbols, OnTheThirdAndFifthLandsTheSecondPlayerTakesLethysAndNemesis)
 {
 	EXPECT_EQ(k_GodPictures.at(GodPictureOf(1, 3)), "Kazarr");
 	EXPECT_EQ(k_GodPictures.at(GodPictureOf(1, 5)), "nemesis");
@@ -276,4 +278,46 @@ TEST(PlayersSymbols, ALaterGodGetsItsProfileSymbolInTheWiderSheet)
 	                       (k_TwentiethGod % k_WideSquaresInARow) * (k_SquareSide / 2);
 	EXPECT_EQ(half.alpha[halfTexel], 0x55);
 	EXPECT_EQ(half.alpha[halfTexel - 1], 9);
+}
+
+// A picture goes to the other players with four bits a grey, the first grey of two in the low bits
+TEST(PlayersSymbols, APictureGoesToTheOtherPlayersWithFourBitsAGrey)
+{
+	std::vector<uint8_t> greys(static_cast<size_t>(k_SquareSide) * k_SquareSide, 0);
+	greys[0] = 0xF3;
+	greys[1] = 0x2C;
+	greys[2] = 0x80;
+	const auto sent = PackPicture(greys);
+	ASSERT_EQ(sent.size(), k_SentPictureBytes);
+	EXPECT_EQ(sent[0], 0x2F);
+	EXPECT_EQ(sent[1], 0x08);
+	const auto back = UnpackPicture(sent);
+	ASSERT_TRUE(back.has_value());
+	ASSERT_EQ(back->size(), greys.size());
+	// Each grey of four bits fills the eight bits
+	EXPECT_EQ((*back)[0], 0xFF);
+	EXPECT_EQ((*back)[1], 0x22);
+	EXPECT_EQ((*back)[2], 0x88);
+	EXPECT_EQ((*back)[3], 0x00);
+	// A picture or bytes of another size give nothing
+	EXPECT_TRUE(PackPicture(std::vector<uint8_t>(10)).empty());
+	EXPECT_FALSE(UnpackPicture(std::vector<uint8_t>(k_SentPictureBytes - 1)).has_value());
+}
+
+// Another human of a network game shows its own picture that came with its symbol, else the design of the symbol
+TEST(PlayersSymbols, AnotherHumanShowsTheSymbolThatCameFromItsProfile)
+{
+	auto players = NumberedSheet(100);
+	const auto designs = NumberedSheet(0);
+	PutSentSymbol(players, designs, 9, {}, 2);
+	EXPECT_EQ(players.alpha[TexelOf(2, 0, 0)], 9);
+	EXPECT_EQ(players.colours[TexelOf(2, 63, 63) * 3], 9);
+	std::vector<uint8_t> sent(k_SentPictureBytes, 0);
+	sent[0] = 0x0A;
+	PutSentSymbol(players, designs, 9, sent, 3);
+	EXPECT_EQ(players.alpha[TexelOf(3, 0, 0)], 0xAA);
+	EXPECT_EQ(players.alpha[TexelOf(3, 1, 0)], 0);
+	// The other squares keep what the file has
+	EXPECT_EQ(players.alpha[TexelOf(1, 0, 0)], 101);
+	EXPECT_EQ(players.alpha[TexelOf(4, 0, 0)], 104);
 }

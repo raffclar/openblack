@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "DanceSystem.h"
 
@@ -40,9 +40,11 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/DanceRules.h"
 #include "ECS/Dances.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/ListOrder.h"
 #include "ECS/Registry.h"
+#include "ECS/ReportedCamera.h"
 #include "ECS/Systems/FootpathSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
@@ -50,6 +52,7 @@
 #include "FileSystem/FileSystemInterface.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Resources/MissingGameData.h"
 #include "Resources/ResourcesInterface.h"
 #include "VillagerDance.h"
 
@@ -110,6 +113,12 @@ std::shared_ptr<const dance::DanceFile> LoadDanceFile(const std::string& name)
 	const auto id = entt::hashed_string(name.c_str()).value();
 	if (!cache.Contains(id))
 	{
+		// The original game also does not find these files and continues without the dance
+		if (resources::IsFileNotInGameData(name))
+		{
+			SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "The dance {} is not in the game data, as in the original game", name);
+			return nullptr;
+		}
 		try
 		{
 			cache.Load(id, resources::DanceFileLoader::FromDiskTag {}, DanceFilePath(name));
@@ -144,12 +153,7 @@ bool Available(entt::entity thing)
 	{
 		return false;
 	}
-	const auto* action = registry.TryGet<const LivingAction>(thing);
-	if (action == nullptr || !registry.AllOf<Villager>(thing) || !Locator::livingActionSystem::has_value())
-	{
-		return true;
-	}
-	return Locator::livingActionSystem::value().VillagerGetState(*action, LivingAction::Index::Top) != VillagerStates::Dying;
+	return !ecs::IsDyingVillager(registry, thing);
 }
 } // namespace
 
@@ -194,6 +198,19 @@ std::shared_ptr<const dance::DanceFile> DanceSystem::FileOf(DanceInfo type)
 	return LoadDanceFile(std::string(field.substr(0, field.find('\0'))));
 }
 
+void DanceSystem::LoadAllFiles()
+{
+	if (!Locator::infoConstants::has_value())
+	{
+		return;
+	}
+	const auto rows = Locator::infoConstants::value().dance.size();
+	for (size_t row = 0; row < rows; ++row)
+	{
+		[[maybe_unused]] const auto file = FileOf(static_cast<DanceInfo>(row));
+	}
+}
+
 void DanceSystem::Destroy(entt::entity dance)
 {
 	dances::Destroy(Locator::entitiesRegistry::value(), dance, &FinishedDancing);
@@ -205,12 +222,11 @@ void DanceSystem::ProcessTurn()
 	// The dances in the order of the game's list, the newest first
 	const auto all = ecs::list_order::Walk<Dance>(registry);
 	// The hands that the dances count. A game with one player counts only the hand of the first player. A network game
-	// counts the hand of each god, from the reports that all the computers read.
+	// counts the hand of each god, as the turn reads it on all the computers.
 	const bool networkGame = Locator::time::value().IsNetworkGame();
 	std::array<std::optional<glm::vec3>, components::k_DanceHandGods> hands {};
 	if (Locator::handSystem::has_value())
 	{
-		const auto& handSystem = Locator::handSystem::value();
 		// Each god of the game by its slot; a game with one player has only the first
 		for (const auto player : ecs::game_players::Gods())
 		{
@@ -219,7 +235,7 @@ void DanceSystem::ProcessTurn()
 			{
 				continue;
 			}
-			hands.at(*god) = handSystem.GetHandPositionsOf(player).at(static_cast<size_t>(HandSystemInterface::Side::Left));
+			hands.at(*god) = ecs::PlayerHandOf(player);
 		}
 	}
 	const auto handsNear = [&hands](const Dance& dance) {

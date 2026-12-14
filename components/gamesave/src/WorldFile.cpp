@@ -42,20 +42,34 @@ std::optional<std::string> GetText(ByteReader& reader)
 }
 } // namespace
 
-std::vector<uint8_t> openblack::gamesave::Write(const WorldFile& file)
+std::vector<uint8_t> openblack::gamesave::WriteHead(uint32_t version, uint32_t attempts, uint32_t chunkCount)
 {
 	ByteWriter writer;
 	writer.Put(k_WorldMagic);
-	writer.Put(file.version);
-	if (file.version >= k_AttemptsVersion)
+	writer.Put(version);
+	if (version >= k_AttemptsVersion)
 	{
-		writer.Put(file.attempts);
+		writer.Put(attempts);
 	}
-	writer.Put(static_cast<uint32_t>(file.chunks.size()));
+	writer.Put(chunkCount);
+	return writer.Take();
+}
+
+std::vector<uint8_t> openblack::gamesave::WriteChunkHead(const Chunk& chunk)
+{
+	ByteWriter writer;
+	writer.Put(chunk.tag);
+	writer.Put(static_cast<uint32_t>(chunk.bytes.size()));
+	return writer.Take();
+}
+
+std::vector<uint8_t> openblack::gamesave::Write(const WorldFile& file)
+{
+	ByteWriter writer;
+	writer.PutBytes(WriteHead(file.version, file.attempts, static_cast<uint32_t>(file.chunks.size())));
 	for (const auto& chunk : file.chunks)
 	{
-		writer.Put(chunk.tag);
-		writer.Put(static_cast<uint32_t>(chunk.bytes.size()));
+		writer.PutBytes(WriteChunkHead(chunk));
 		writer.PutBytes(chunk.bytes);
 	}
 	return writer.Take();

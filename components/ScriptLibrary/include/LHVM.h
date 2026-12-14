@@ -66,6 +66,9 @@ protected:
 	std::map<uint32_t, uint32_t> _resumesInsideNative;
 	/// True while a task calls again the native function that a save stopped. Its empty pops are expected.
 	bool _repeatsCutNative {false};
+	/// True when the native function that runs now leaves its arguments on the stack on purpose, as a few of the game's
+	/// natives do
+	bool _nativeLeavesArguments {false};
 	/// A copy of the program as a SAV file has it. A save shares the copy with the writer on another thread, so that a
 	/// save does not copy the program again. Only the thread of the game uses it. Each change of the program removes
 	/// the copy, and the next use makes it again.
@@ -130,11 +133,11 @@ protected:
 	uint32_t GetTicksCount();
 	VMVar& GetVar(VMTask& task, uint32_t id);
 	void PopToVariable(VMTask& task, uint32_t id);
+	void Assign(VMVar& var, VMValue value, DataType type);
 	/// The task's exception handlers, innermost first by index
 	[[nodiscard]] static uint32_t GetExceptionHandlersCount(const VMTask& task);
 	[[nodiscard]] static uint32_t GetCurrentExceptionHandlerIp(const VMTask& task, uint32_t index);
 
-	void PrintInstruction(const VMTask& task, const VMInstruction& instruction);
 	void CpuLoop(VMTask& task);
 	/// Whether the debugger stops the task before its next instruction: held, or reaching a breakpoint
 	bool DebuggerStops(VMTask& task);
@@ -192,11 +195,11 @@ public:
 	void Pushi(int32_t value);
 	void Pusho(uint32_t value);
 	void Pushb(bool value);
+	/// Tell the machine that the native function that runs now leaves its arguments on the stack, as the game's function
+	/// does. Without this call, the machine removes the arguments of a native function that takes none of them.
+	void LeaveArguments();
 
 	void Reboot();
-
-	/// Write CHL file to filesystem
-	int SaveBinary(const std::filesystem::path& filepath);
 
 	/// Write SAV file to filesystem
 	int SaveState(const std::filesystem::path& filepath);
@@ -272,6 +275,9 @@ public:
 
 	/// Changes a global variable's value, keeping its type
 	void SetVariable(uint32_t id, VMValue value);
+	/// Gives a global variable a value and the type of the value, as the assignment of a script does. The variable takes
+	/// a reference to a new object and gives back its reference to the object that it held before.
+	void AssignVariable(uint32_t id, VMValue value, DataType type);
 	/// Calls a native between the tasks' turns, as a script's call to it is made: its arguments pushed in order, the
 	/// native run with its entering and leaving told, and what it pushed taken back, the first pushed first. A text is
 	/// put after the scripts' own data for the length of the call and its place pushed, as a script pushes the place of
@@ -290,6 +296,21 @@ public:
 	/// Lets a held task run on, past the breakpoint it waits at
 	void ContinueTask(uint32_t taskNumber);
 	[[nodiscard]] bool IsTaskHeld(uint32_t taskNumber) const { return _heldTasks.contains(taskNumber); }
+
+	/// The state of the debugger: the breakpoints, the held tasks with the instructions that each can still run, and the
+	/// address where each continued task starts again. A world state keeps it, so that each computer holds the same tasks.
+	struct DebuggerState
+	{
+		std::set<uint32_t> breakpoints;
+		std::map<uint32_t, uint32_t> heldTasks;
+		std::map<uint32_t, uint32_t> resumeFrom;
+
+		bool operator==(const DebuggerState&) const = default;
+	};
+	[[nodiscard]] DebuggerState GetDebuggerState() const;
+	/// Puts back the state of the debugger after a load of the running state. The entries of a task that is not in the
+	/// machine go.
+	void SetDebuggerState(DebuggerState state);
 };
 
 } // namespace openblack::lhvm

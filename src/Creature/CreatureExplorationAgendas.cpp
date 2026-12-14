@@ -75,7 +75,6 @@ std::vector<Step> creature_exploration::GoToHillAndSit(glm::vec2 hill, float hei
 std::vector<Step> creature_exploration::GoToHillAndWalkAlongRidge(glm::vec2 hill, float height)
 {
 	std::vector<Step> agenda {GoTo(hill, k_ExploreHeights * height)};
-	agenda.back().effect = Effect::Completed;
 	agenda.back().main = true;
 	for (const auto point : RidgePoints(hill))
 	{
@@ -109,9 +108,7 @@ std::vector<Step> creature_exploration::LookAtMountains(glm::vec2 hill, const Ra
 	std::vector<Step> agenda {TurnTo(hill)};
 	if (random(k_PointAtMountainsLots) == 0)
 	{
-		// The action is complete once the creature has pointed, before it turns to the mountains again
 		agenda.push_back(PointAt(hill));
-		agenda.back().effect = Effect::Completed;
 		agenda.back().main = true;
 	}
 	agenda.push_back(TurnTo(hill));

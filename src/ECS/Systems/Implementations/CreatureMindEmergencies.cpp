@@ -10,7 +10,7 @@
 // The emergencies that a creature looks at each turn before it decides what to do: low life, a fire on its body, and a
 // fire in the nearest town
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <iterator>
@@ -21,6 +21,7 @@
 #include <spdlog/spdlog.h>
 
 #include "3D/MapCoords.h"
+#include "Common/GUtilsDistance.h"
 #include "Creature/CreatureEmergencies.h"
 #include "CreatureMindSystem.h"
 #include "CreatureMindSystemDetail.h"
@@ -59,15 +60,26 @@ constexpr std::string_view k_PutOutFireAction = "PutOutFireWithMagicWater";
 /// towns last. The first town that it finds wins a tie.
 entt::entity NearestTownWithin(const ecs::Registry& registry, glm::vec3 point, float reach)
 {
-	std::vector<ecs::script_find::Candidate> ordered;
-	for (const auto town : ecs::player_towns::AllInOrder(registry))
-	{
-		if (const auto* transform = registry.TryGet<const Transform>(town))
+	// The same search as script_find::FindNearestTown, with no list of the towns
+	const auto from = map_coords::FromMetres({point.x, point.z});
+	entt::entity nearest = entt::null;
+	float best = reach;
+	ecs::player_towns::ForEachInOrder(registry, [&](entt::entity town) {
+		// A town that is surely not nearer than the nearest so far, or the reach, does not change the result
+		const auto* transform = registry.TryGet<const Transform>(town);
+		if (transform != nullptr &&
+		    !gutils::SurelyNotNearer({point.x, point.z}, {transform->position.x, transform->position.z}, best))
 		{
-			ordered.push_back({.entity = town, .at = map_coords::FromMetres({transform->position.x, transform->position.z})});
+			const float distance =
+			    gutils::GetDistanceInMetres(from, map_coords::FromMetres({transform->position.x, transform->position.z}));
+			if (distance < best)
+			{
+				best = distance;
+				nearest = town;
+			}
 		}
-	}
-	return ecs::script_find::FindNearestTown(map_coords::FromMetres({point.x, point.z}), reach, ordered);
+	});
+	return nearest;
 }
 
 /// The burning building of a town that the creature goes to, if a building burns

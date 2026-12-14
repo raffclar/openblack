@@ -11,6 +11,7 @@
 
 #include <vector>
 
+#include "TestbedScenarioChecks.h"
 #include "TestbedScenarioRegistry.h"
 
 using namespace openblack;
@@ -59,6 +60,10 @@ constexpr glm::vec2 k_DropCentre {k_PotDrop.x - 30.0f, k_PotDrop.y + 15.0f};
 constexpr glm::vec2 k_HurtTemple {-10.0f, -60.0f};
 constexpr glm::vec2 k_TempleDrop {12.0f, -60.0f};
 constexpr glm::vec2 k_TempleTown {-10.0f, -110.0f};
+
+/// A dead pine that lies flat on the land with its top to the north, and a rock beside the middle of its trunk
+constexpr glm::vec2 k_LyingPine {0.0f, 80.0f};
+constexpr glm::vec2 k_RockByMiddle {3.0f, 86.5f};
 
 /// Where a boulder flies from towards the altar of the town's worship site: 20 metres north of the altar
 constexpr glm::vec2 k_BoulderFrom {k_Altar.x, k_Altar.y + 20.0f};
@@ -292,6 +297,34 @@ void openblack::testbed_scenarios::AddFixedKindScenarios(std::vector<Scenario>& 
 	    .townBeliefInPlayer = 1000.0f,
 	});
 
+	std::vector<ObjectSetup> beatenSiteTown {
+	    {.type = AbodeInfo::NorseTownCentre, .offset = k_Gathering + glm::vec2(-60.0f, 60.0f)},
+	    {.type = AbodeInfo::NorseStoragePit, .offset = k_Gathering + glm::vec2(60.0f, 60.0f), .yawDegrees = 180.0f},
+	    {.type = VillagerInfo::NorseForesterMale, .offset = k_Gathering + glm::vec2(0.0f, 8.0f), .joinTown = true},
+	    {.type = VillagerInfo::NorseHousewifeFemale, .offset = k_Gathering + glm::vec2(5.0f, 8.0f), .joinTown = true},
+	    {.type = VillagerInfo::NorseFarmerMale, .offset = k_Gathering + glm::vec2(-5.0f, 8.0f), .joinTown = true},
+	    {.type = VillagerInfo::NorseShepherdMale, .offset = k_Gathering + glm::vec2(0.0f, 12.0f), .joinTown = true}};
+	all.push_back({
+	    .id = "villagers.beat_burning_worship_site",
+	    .name = "The beat of a burning worship site goes to what the temple's heart chooses",
+	    .facet = Facet::Appearance,
+	    .description = "A Norse town of the player with four villagers, and a village centre and a storage pit far away. The "
+	                   "town's worship site goes up by the temple and is built at once. After two seconds the site catches "
+	                   "fire at the most heat of its fire.",
+	    .expected = "The villagers of the town come to beat the fire on the site. Each beat goes to what the temple's heart "
+	                "chooses, the village centre, and the heart fires a beam at the village centre. The beats do not "
+	                "cool the site. Before, each beat cooled the site itself and no beam came.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Gathering.x + 50.0f, 70.0f, k_Gathering.y - 50.0f},
+	                .look = {k_Gathering.x - 25.0f, 0.0f, k_Gathering.y + 25.0f}},
+	    .objects = std::move(beatenSiteTown),
+	    .temples = {{.offset = k_PileTemple}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 0.5f},
+	                 {.kind = Kind::SetAlight, .delaySeconds = 2.0f, .value = 3}},
+	    .townBeliefInPlayer = 1000.0f,
+	});
+
 	std::vector<ObjectSetup> potTown {
 	    {.type = AbodeInfo::NorseTownCentre, .offset = k_PotDrop + glm::vec2(-30.0f, 15.0f)},
 	    {.type = AbodeInfo::NorseStoragePit, .offset = k_PotDrop + glm::vec2(-30.0f, -15.0f), .yawDegrees = 180.0f},
@@ -380,6 +413,40 @@ void openblack::testbed_scenarios::AddFixedKindScenarios(std::vector<Scenario>& 
 	    .townBeliefInPlayer = 1000.0f,
 	});
 
+	// The hand lets go of a tree over the outline of a hut that goes up: the site of the hut takes the tree as wood
+	std::vector<ObjectSetup> letGoTown {
+	    {.type = AbodeInfo::NorseTownCentre, .offset = k_DropCentre},
+	    {.type = AbodeInfo::NorseStoragePit, .offset = k_DropPit, .yawDegrees = 180.0f, .storedWood = 0},
+	    {.type = AbodeInfo::NorseHut, .offset = k_UnbuiltHut, .yawDegrees = 270.0f, .built = 0.3f},
+	    {.type = TreeInfo::Birch, .offset = k_PotDrop}};
+	all.push_back({
+	    .id = "hand.tree_let_go_over_site",
+	    .name = "A tree let go over a hut that goes up goes into the site of the hut",
+	    .facet = Facet::Hand,
+	    .description = "A Norse town of the player with a village centre, an empty storage pit and a hut that is only part "
+	                   "built, with no villagers. A birch stands 7 metres west of the hut. The hand stays 15 metres above "
+	                   "the hut. After two seconds the hand takes the birch, and three seconds later it lets the birch go "
+	                   "gently.",
+	    .expected = "The birch goes from the hand at once, high above the hut, with the sound of wood that goes into "
+	                "a store. The site of the hut gets the 1000 wood of the birch. The birch does not fall. Before, the "
+	                "hand put the birch down onto the hut, and the site took it one turn later.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_UnbuiltHut.x - 4.0f, 16.0f, k_UnbuiltHut.y - 28.0f},
+	                .look = {k_UnbuiltHut.x - 3.0f, 3.0f, k_UnbuiltHut.y}},
+	    .objects = std::move(letGoTown),
+	    .commands = {{.kind = Kind::HandTake, .delaySeconds = 2.0f, .object = 3},
+	                 {.kind = Kind::HandRelease, .delaySeconds = 3.0f}},
+	    .hand = HandHold {.offset = k_UnbuiltHut, .height = 15.0f},
+	    .townBeliefInPlayer = 1000.0f,
+	    .checks = {{.label = "the site of the hut holds the 1000 wood of the birch",
+	                .quantity = checks::Quantity::ObjectResource,
+	                .index = 2,
+	                .afterTurns = 150,
+	                .atLeast = 1000.0,
+	                .atMost = 1000.0}},
+	});
+
 	// Three builders with much wood at a hut that is only part built: each stroke follows the clip into the work
 	std::vector<ObjectSetup> strokeTown {
 	    {.type = AbodeInfo::NorseTownCentre, .offset = k_DropCentre},
@@ -441,5 +508,22 @@ void openblack::testbed_scenarios::AddFixedKindScenarios(std::vector<Scenario>& 
 	    .commands = {{.kind = Kind::HandTake, .delaySeconds = 2.0f, .object = 2},
 	                 {.kind = Kind::HandRelease, .delaySeconds = 3.0f}},
 	    .townBeliefInPlayer = 1000.0f,
+	});
+
+	all.push_back({
+	    .id = "nature.fire_reaches_lying_tree_by_its_middle",
+	    .name = "A burning rock beside the middle of a dead pine that lies flat sets the pine alight",
+	    .facet = Facet::Objects,
+	    .description = "A dead pine lies flat on the land, with its top to the north. A rock lies beside the middle of "
+	                   "its trunk, and the rock is set alight as it is made.",
+	    .expected = "The fire of the rock reaches the pine from the middle of its trunk, by 0.35 of the height of the pine, "
+	                "so the pine catches fire. An area effect of a miracle reaches the pine in the same way. Before, the "
+	                "fire measured from the root of the pine, and the pine did not catch fire.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_LyingPine.x + 30.0f, 20.0f, k_LyingPine.y + 5.0f},
+	                .look = {k_LyingPine.x, 1.0f, k_LyingPine.y + 8.0f}},
+	    .objects = {{.type = TreeInfo::Pine, .offset = k_LyingPine, .dead = true, .leanDegrees = {-90.0f, 0.0f}},
+	                {.type = MobileStaticInfo::Rock, .offset = k_RockByMiddle, .alight = true}},
 	});
 }

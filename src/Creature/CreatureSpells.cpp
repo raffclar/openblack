@@ -420,3 +420,42 @@ SavedBody creature_spells::ValuesToSave(const Spells& spells, const SavedBody& n
 	saved.alignment = before(Spell::Nice, Spell::Nasty, now.alignment);
 	return saved;
 }
+
+float creature_spells::OwnSize(const Spells& spells, float now)
+{
+	return ValuesToSave(spells, {.size = now}).size;
+}
+
+void creature_spells::SetOwnSize(Spells& spells, float& now, float size)
+{
+	if (!spells.IsKindActive(Kind::Size))
+	{
+		now = size;
+		return;
+	}
+	if (spells.IsActive(Spell::Big))
+	{
+		spells[Spell::Big].before = size;
+	}
+	else if (spells.IsActive(Spell::Small))
+	{
+		spells[Spell::Small].before = size;
+	}
+}
+
+void creature_spells::SetOwnStrength(Spells& spells, float& now, float strength)
+{
+	if (!spells.IsKindActive(Kind::Strength))
+	{
+		now = strength;
+		return;
+	}
+	if (spells.IsActive(Spell::Strong))
+	{
+		spells[Spell::Strong].before = strength;
+	}
+	else if (spells.IsActive(Spell::Weak))
+	{
+		spells[Spell::Weak].before = strength;
+	}
+}

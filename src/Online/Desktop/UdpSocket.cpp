@@ -238,7 +238,7 @@ bool UdpSocket::SendTo(const Address& to, uint16_t port, std::span<const uint8_t
 	}
 	const auto sent = sendto(ToSocket(_socket), reinterpret_cast<const char*>(bytes.data()), static_cast<Length>(bytes.size()),
 	                         0, reinterpret_cast<const sockaddr*>(&storage), length);
-	return sent == static_cast<decltype(sent)>(bytes.size());
+	return std::cmp_equal(sent, bytes.size());
 }
 
 std::optional<Datagram> UdpSocket::Receive()

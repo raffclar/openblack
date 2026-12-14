@@ -60,7 +60,10 @@ public:
 	void ResetTimerToTurn() override;
 	void ResumeAtTurn(uint32_t turn, int32_t remainderMs) override;
 	[[nodiscard]] int32_t GetTurnRemainderMs() const override { return _turnRemainderMs; }
+	[[nodiscard]] ClockPlace GetClockPlace() const override;
+	void ResumeAtPlace(uint32_t turn, const ClockPlace& place) override;
 	[[nodiscard]] bool IsTurnDue() override;
+	[[nodiscard]] bool MayPlayTurn() const override;
 	void StartTurn() override;
 	void UpdateFrame() override;
 	void CatchUpFrame() override;
@@ -76,6 +79,10 @@ public:
 	{
 		return std::chrono::milliseconds(_frameRealMs);
 	}
+	[[nodiscard]] std::chrono::milliseconds GetFramePaceTime() const override
+	{
+		return std::chrono::milliseconds(_framePaceMs);
+	}
 
 	void SetPaused(bool paused) override;
 	[[nodiscard]] bool IsPaused() const override { return _paused; }
@@ -85,6 +92,7 @@ public:
 	void SetNetworkGame(bool networkGame) override;
 	[[nodiscard]] bool IsNetworkGame() const override { return _networkGame; }
 	void SetCatchesUp(bool catchesUp) override { _catchesUp = catchesUp; }
+	void SetMostTurnsInFrame(uint32_t turns) override;
 	void SetSpeed(float speed) override;
 	[[nodiscard]] float GetSpeed() const override { return _speed; }
 
@@ -105,6 +113,10 @@ private:
 	[[nodiscard]] bool Stopped() const { return _paused || _held; }
 	/// Stops or starts the timer when a change of the pause or the hold changes whether the clock is stopped
 	void FollowStop(bool wasStopped);
+	/// The time of the timer at the start of the last turn played, as a load puts it back
+	[[nodiscard]] int32_t LastTurnStartMs() const;
+	/// Puts the timer at a time, from now. It keeps its speed, and it stays stopped if it was stopped.
+	void PutTimerAt(int32_t elapsedMs);
 
 	TickSource _ticks;
 	std::optional<std::chrono::microseconds> _fixedFrameTime;
@@ -118,6 +130,7 @@ private:
 	/// The wall clock's whole milliseconds at the start of the last draw, and the real time of the draw
 	uint32_t _lastDrawTicks {0};
 	uint32_t _frameRealMs {1};
+	uint32_t _framePaceMs {1};
 	input_steps::Clock _inputClock;
 	input_steps::Steps _inputSteps;
 	std::chrono::milliseconds _elapsedTime {0};
@@ -131,6 +144,8 @@ private:
 	bool _held {false};
 	bool _networkGame {false};
 	bool _catchesUp {false};
+	/// The most turns that a frame plays while the clock does not catch up
+	uint32_t _mostTurnsInFrame {1};
 	float _speed {1.0f};
 	uint32_t _turnsThisFrame {0};
 	// The frame clock: the timer at the last frame, the turn then, and the time past that turn

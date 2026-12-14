@@ -125,12 +125,14 @@ void DayNightClock::MoveScriptTime(float hour, float seconds)
 
 void DayNightClock::SetTarget(float hour, float seconds)
 {
-	if (hour < -1000.0f || hour > 1000.0f)
+	// An hour that is not a number, or is out of the range, becomes 0
+	if (std::isnan(hour) || hour < -1000.0f || hour > 1000.0f)
 	{
 		hour = 0.0f;
 	}
 	_target = WrapHours(hour);
-	if (seconds != 0.0f)
+	// Seconds that are 0 or not a number start no move
+	if (seconds < 0.0f || seconds > 0.0f)
 	{
 		_moveSeconds = seconds;
 		float difference = std::abs(_visualTime - _target);
@@ -206,10 +208,10 @@ float DayNightClock::SkyType(float visualHour) const
 	return 2.0f;
 }
 
-float DayNightClock::NightSkyType(float visualHour) const
+float DayNightClock::NightSkyType(float visualHour, const std::array<float, 4>& times)
 {
 	const float hour = visualHour > 12.0f ? 24.0f - visualHour : visualHour;
-	const auto& [nightFull, duskStart, duskEnd, dayFull] = _times;
+	const auto& [nightFull, duskStart, duskEnd, dayFull] = times;
 	if (hour < nightFull)
 	{
 		return 2.0f;

@@ -407,6 +407,53 @@ void testbed_scenarios::AddMovement(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "movement.map_place_after_the_turn",
+	    .name = "Other things see the walker where its last turn started",
+	    .facet = Facet::Movement,
+	    .description = "A tiger walks 60 metres in a straight line, then stands. The checks compare its body with the map "
+	                   "position that other things see of it.",
+	    .expected = "While it walks, its map position is one turn of its walk behind its body. When it stands, its map "
+	                "position is at its body.",
+	    .framing = {.shot = Shot::Overview, .include = {{40.0f, 40.0f}, {-40.0f, -40.0f}}},
+	    .creatures = {Posed(CreatureType::Tiger, {-30.0f, 0.0f}, 90.0f)},
+	    .commands = {Go(Kind::WalkTo, 0, {30.0f, 0.0f}, 1.0f)},
+	    .checks = {{.label = "the map position stays behind the body while it walks",
+	                .quantity = checks::Quantity::CreatureMapPlaceLag,
+	                .afterTurns = 30,
+	                .byTurn = 150,
+	                .atLeast = 0.05},
+	               {.label = "the map position is at the body when it stands",
+	                .quantity = checks::Quantity::CreatureMapPlaceLag,
+	                .afterTurns = 600,
+	                .atMost = 0.01}},
+	});
+
+	all.push_back({
+	    .id = "movement.freeze_while_walking_to_a_thing",
+	    .name = "Freeze while walking to a thing",
+	    .facet = Facet::Movement,
+	    .description = "A tiger of the second player walks towards a far rock to pick it up. On its way the first "
+	                   "player casts the freeze spell on it.",
+	    .expected = "As the ice grows, it gives up the walk to the rock. It walks on a short distance and slows to a "
+	                "stand, far from the rock. It does not go to the rock while it is frozen.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{40.0f, 100.0f}, {-40.0f, -100.0f}}},
+	    .creatures = {[] {
+		    auto tiger = Posed(CreatureType::Tiger, {0.0f, -90.0f}, 180.0f);
+		    tiger.owner = PlayerNames::PLAYER_TWO;
+		    return tiger;
+	    }()},
+	    .objects = {{.type = MobileStaticInfo::RockChalk, .offset = {0.0f, 90.0f}}},
+	    .miracles = {{.type = MagicType::CreatureSpellFreeze, .target = MiracleCast::Target::Creature, .delaySeconds = 3.0f}},
+	    .commands = {OnObject(Kind::PickUp, 0, 0, 0.5f, false)},
+	    .checks = {{.label = "it stands far from the rock while it is frozen",
+	                .quantity = checks::Quantity::CreatureDistance,
+	                .point = {0.0f, 90.0f},
+	                .afterTurns = 200,
+	                .atLeast = 40.0}},
+	});
+
+	all.push_back({
 	    .id = "appearance.body_spread",
 	    .name = "Three new tigers of one species",
 	    .facet = Facet::Appearance,
@@ -510,6 +557,61 @@ void testbed_scenarios::AddMovement(std::vector<Scenario>& all)
 	                 Go(Kind::WalkTo, 1, {60.0f, -60.0f}, 0.5f, false),
 	                 Go(Kind::WalkTo, 1, {-60.0f, -60.0f}, 12.0f, true)},
 	    .repeatFrom = 0,
+	});
+
+	// A tiger hurls rocks at a cow near it and at a cow far from it
+	all.push_back({
+	    .id = "objects.hurl_near_and_far",
+	    .name = "Hurling near and far",
+	    .facet = Facet::Objects,
+	    .description = "A grown tiger with two rocks in front of it. A cow stands 25 units to the north and a cow stands "
+	                   "120 units to the north. A script tells the tiger to hurl a rock at the near cow, then at the far "
+	                   "cow, again and again.",
+	    .expected = "At the near cow the throw goes up more and the arm comes up high. At the far cow the throw is flatter "
+	                "and the arm stays lower. Near the moment it lets go, the arm moves at the speed of the rock.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, -130.0f}, {40.0f, 10.0f}}},
+	    .creatures = {Content(CreatureType::Tiger, {0.0f, 0.0f}), Posed(CreatureType::Cow, {0.0f, -25.0f}, 90.0f),
+	                  Posed(CreatureType::Cow, {0.0f, -120.0f}, 90.0f)},
+	    .objects = {{.type = MobileStaticInfo::RockChalk, .offset = {-4.0f, -10.0f}},
+	                {.type = MobileStaticInfo::RockChalk, .offset = {4.0f, -10.0f}}},
+	    .commands = {{.kind = Kind::DoAction,
+	                  .delaySeconds = 1.0f,
+	                  .waitUntilFree = true,
+	                  .action = "Hurl",
+	                  .with = 0,
+	                  .atCreature = 1},
+	                 {.kind = Kind::DoAction,
+	                  .delaySeconds = 3.0f,
+	                  .waitUntilFree = true,
+	                  .action = "Hurl",
+	                  .with = 1,
+	                  .atCreature = 2}},
+	    .repeatFrom = 0,
+	});
+
+	// A tiger hurls a rock at a cow far from it. A step of the fast throw can get to the end of the throw before the
+	// release.
+	all.push_back({
+	    .id = "objects.hurl_kept_in_hand",
+	    .name = "Hurl kept in the hand",
+	    .facet = Facet::Objects,
+	    .description = "A grown tiger with a rock in front of it. A cow stands 250 units to the north. A script tells the "
+	                   "tiger to hurl the rock at the cow one time.",
+	    .expected = "The arm moves fast near the moment it lets go. When one step of the throw gets past that moment and "
+	                "the end of the throw, the throw ends and the rock stays in the hand. The tiger then stands with the "
+	                "rock in its hand and does not throw it. It carries nothing, so the rock does not move with it on "
+	                "the map.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, -260.0f}, {40.0f, 10.0f}}},
+	    .creatures = {Content(CreatureType::Tiger, {0.0f, 0.0f}), Posed(CreatureType::Cow, {0.0f, -250.0f}, 90.0f)},
+	    .objects = {{.type = MobileStaticInfo::RockChalk, .offset = {0.0f, -10.0f}}},
+	    .commands = {{.kind = Kind::DoAction,
+	                  .delaySeconds = 1.0f,
+	                  .waitUntilFree = true,
+	                  .action = "Hurl",
+	                  .with = 0,
+	                  .atCreature = 1}},
 	});
 
 	// A ring of fence round a pen, with two villagers walking to the far side of it, one aiming a little to each side
@@ -662,5 +764,20 @@ void testbed_scenarios::AddFootprints(std::vector<Scenario>& all)
 	                {.type = AbodeInfo::CelticHut, .offset = {7.0f, 5.0f}, .yawDegrees = 30.0f},
 	                {.type = FeatureInfo::EgptWell, .offset = {-25.0f, 0.0f}}},
 	    .commands = {OnObject(Kind::RemoveObject, 0, 2, 8.0f, false)},
+	});
+
+	all.push_back({
+	    .id = "footprints.dead_tree_and_flowers_show_none",
+	    .name = "A dead tree and flowers show no footprint",
+	    .facet = Facet::Footprints,
+	    .description = "A live oak, a dead oak and a bed of white flowers stand 12 metres apart in a line. The dead oak "
+	                   "keeps the model of a live oak.",
+	    .expected = "The land under the live oak shows the dark footprint of its model. The land under the dead oak and "
+	                "under the flowers shows no footprint, as in the game.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {12.0f, 30.0f, -24.0f}, .look = {12.0f, 0.0f, 0.0f}},
+	    .objects = {{.type = TreeInfo::Oak, .offset = {0.0f, 0.0f}},
+	                {.type = TreeInfo::Oak, .offset = {12.0f, 0.0f}, .dead = true},
+	                {.type = FlowersInfo::WhiteOne, .offset = {24.0f, 0.0f}}},
 	});
 }

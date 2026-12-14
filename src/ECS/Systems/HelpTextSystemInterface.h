@@ -47,7 +47,7 @@ public:
 		bool videoPlaying {false};
 	};
 
-	virtual ~HelpTextSystemInterface() = default;
+	~HelpTextSystemInterface() override = default;
 
 	/// The player's choices for the texts, from the options
 	struct TextChoices
@@ -80,6 +80,15 @@ public:
 	{
 		return false;
 	}
+	/// The interface goes off or comes back. The help keeps whether the interface had the flag of a press of the select
+	/// button then (see input::select_press). This value replaces the value that the help kept before.
+	virtual void KeepSelectPress([[maybe_unused]] bool held) {}
+	/// Whether the help kept the flag of a select press (see KeepSelectPress)
+	[[nodiscard]] virtual bool KeepsSelectPress() const { return false; }
+	/// The click or the key of this frame on a text that takes it (see help::DialogueText::TakesInput), while the help
+	/// keeps the flag of a select press. If this is true, the help clears the flag and the click or the key does nothing
+	/// more: it only ends the action of the hand. Do this before the dialogue gets the click.
+	[[nodiscard]] virtual bool TakeKeptSelectPress([[maybe_unused]] bool click, [[maybe_unused]] bool skipKey) { return false; }
 	/// Before the scripts' turn, in the world or in the temple: the scripts' clock moves on by the turn's time, and the
 	/// dialogue takes the clicks that came since the last turn
 	virtual void ProcessTurn(uint32_t milliseconds) = 0;
@@ -110,6 +119,9 @@ public:
 	virtual void InterruptAdvisors() = 0;
 	/// Both advisors are cut short by the player's Escape, which picks among more interruption lines
 	virtual void InterruptAdvisorsByEscape() = 0;
+	/// The advisors' voice of a help text stops, when the text's line is in the advisors' bank: the voice rules stop the
+	/// first voice that keeps the line for the advisors, and the scripts find the advisors quiet a short time after
+	virtual void StopAdvisorSpeech(uint32_t text) = 0;
 	/// Who says a help text, a narrator of the help texts' script; a number past the last gives the first text's
 	[[nodiscard]] virtual int32_t GetNarrator(uint32_t text) const = 0;
 	/// The words of a help text, as the game keeps them; a number past the last gives the first text's, and there are none

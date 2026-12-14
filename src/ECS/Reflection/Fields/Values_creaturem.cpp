@@ -74,6 +74,7 @@ void openblack::ecs::reflection::RegisterFields_Values_creaturem(entt::meta_ctx&
 	    .Field<&openblack::creature_mind::IdleMind::stepSeconds>("stepSeconds")
 	    .Field<&openblack::creature_mind::IdleMind::sitEnding>("sitEnding")
 	    .Field<&openblack::creature_mind::IdleMind::faintLay>("faintLay")
+	    .Field<&openblack::creature_mind::IdleMind::faintTurns>("faintTurns")
 	    .Field<&openblack::creature_mind::IdleMind::faceSeconds>("faceSeconds")
 	    .Field<&openblack::creature_mind::IdleMind::eyesToClear>("eyesToClear")
 	    .Field<&openblack::creature_mind::IdleMind::faceVariety>("faceVariety")
@@ -81,6 +82,8 @@ void openblack::ecs::reflection::RegisterFields_Values_creaturem(entt::meta_ctx&
 	    .Field<&openblack::creature_mind::IdleMind::wakeWanted>("wakeWanted")
 	    .Field<&openblack::creature_mind::IdleMind::serial>("serial")
 	    .Field<&openblack::creature_mind::IdleMind::handsChecked>("handsChecked")
+	    .Field<&openblack::creature_mind::IdleMind::facePulled>("facePulled")
+	    .Field<&openblack::creature_mind::IdleMind::eyesShut>("eyesShut")
 	    .Field<&openblack::creature_mind::IdleMind::fightAgreed>("fightAgreed")
 	    .Field<&openblack::creature_mind::IdleMind::gaveUp>("gaveUp")
 	    .Field<&openblack::creature_mind::IdleMind::stoppedByScript>("stoppedByScript")
@@ -95,11 +98,19 @@ void openblack::ecs::reflection::RegisterFields_Values_creaturem(entt::meta_ctx&
 	    .Field<&openblack::creature_mind::IdleMind::followMoved>("followMoved")
 	    .Field<&openblack::creature_mind::IdleMind::followHandTurns>("followHandTurns")
 	    .Field<&openblack::creature_mind::IdleMind::restTurns>("restTurns")
+	    .Field<&openblack::creature_mind::IdleMind::startTried>("startTried")
+	    .Field<&openblack::creature_mind::IdleMind::startTries>("startTries")
 	    .Field<&openblack::creature_mind::IdleMind::danceTurns>("danceTurns")
 	    .Field<&openblack::creature_mind::IdleMind::danceEnding>("danceEnding")
 	    .Field<&openblack::creature_mind::IdleMind::danceSet>("danceSet")
 	    .Field<&openblack::creature_mind::IdleMind::followCameraTurns>("followCameraTurns")
-	    .Field<&openblack::creature_mind::IdleMind::movedOn>("movedOn");
+	    .Field<&openblack::creature_mind::IdleMind::movedOn>("movedOn")
+	    .Field<&openblack::creature_mind::IdleMind::endedLook>("endedLook")
+	    .Field<&openblack::creature_mind::IdleMind::endsNextTurn>("endsNextTurn")
+	    .Field<&openblack::creature_mind::IdleMind::lastStepSkipped>("lastStepSkipped");
+	Reflect<openblack::creature_mind::IdleMind::EndedLook>(context, ValueOnly {})
+	    .Field<&openblack::creature_mind::IdleMind::EndedLook::serial>("serial")
+	    .Field<&openblack::creature_mind::IdleMind::EndedLook::gaze>("gaze");
 	Reflect<openblack::creature_mind::IdleMind::StepRef>(context, ValueOnly {})
 	    .Field<&openblack::creature_mind::IdleMind::StepRef::serial>("serial")
 	    .Field<&openblack::creature_mind::IdleMind::StepRef::step>("step");

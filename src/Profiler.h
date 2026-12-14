@@ -75,7 +75,10 @@ public:
 		GuiLoop,
 		EditorUpdate,
 		GameLogic,
+		DrawnFrameFill,
+		DrawnEffectsFill,
 		SceneDraw,
+		CreatureSkinUpload,
 		FootprintPass,
 		ObjectShadowPass,
 		GroundShadowPass,
@@ -88,6 +91,7 @@ public:
 		ReflectionDrawVegetation,
 		ReflectionDrawSprites,
 		ReflectionDrawParticles,
+		LakeMirrorPass,
 		MainPass,
 		MainPassDrawSky,
 		MainPassDrawWater,
@@ -148,7 +152,10 @@ public:
 	    "GUI Loop",             //
 	    "Editor",               //
 	    "Game Logic",           //
+	    "Drawn Frame Fill",     //
+	    "Drawn Effects Fill",   //
 	    "Encode Draw Scene",    //
+	    "Creature Skin Upload", //
 	    "Footprint Pass",       //
 	    "Object Shadow Pass",   //
 	    "Ground Shadow Pass",   //
@@ -161,6 +168,7 @@ public:
 	    "Draw Vegetation",      //
 	    "Draw Sprites",         //
 	    "Draw Particles",       //
+	    "Lake Mirror Pass",     //
 	    "Main Pass",            //
 	    "Draw Sky",             //
 	    "Draw Water",           //
@@ -304,8 +312,12 @@ private:
 	uint8_t _currentEntry = k_BufferSize - 1;
 	uint8_t _currentLevel = 0;
 	const std::thread::id _mainThread;
+	/// The number of this profiler, which no other profiler of the process has
+	const uint64_t _number;
 	std::mutex _threadsMutex;
 	std::vector<std::unique_ptr<ThreadScopes>> _threads;
+	/// The closed scopes of a thread while the main thread merges them
+	std::vector<ThreadScope> _mergedScopes;
 };
 
 } // namespace openblack

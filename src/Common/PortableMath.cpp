@@ -217,7 +217,7 @@ struct Reduced
 	// One, two, three or four quarter turns, away from the angles where the subtraction cancels many bits
 	const auto near = [x, negative](int quarters) {
 		const double sign = negative ? -1.0 : 1.0;
-		const double whole = static_cast<double>(quarters);
+		const auto whole = static_cast<double>(quarters);
 		const double z = x - sign * whole * k_Pio2Part1;
 		const double head = z - sign * whole * k_Pio2Part1Tail;
 		const double tail = (z - head) - sign * whole * k_Pio2Part1Tail;
@@ -248,6 +248,53 @@ struct Reduced
 		return near(4);
 	}
 	return ReduceThreeParts(x, ix);
+}
+
+/// The float sine and cosine of an angle of a size that the effects use, with fewer steps and no branch on the quarter of
+/// the circle. The angle has at most 8 radians, so one double holds the angle less the whole quarter turns with a very
+/// small error. A double result near the middle of two floats could round to the other float than the full steps give.
+/// Then this gives no result, and the caller uses the full steps. One run tried each float angle of the range.
+[[nodiscard]] std::optional<SinAndCosF> QuickSinCos(float radians)
+{
+	constexpr double k_ToInt = 1.5 / std::numeric_limits<double>::epsilon();
+	constexpr double k_InvPio2 = 6.36619772367581382433e-01;
+	constexpr double k_Pio2Part1 = 1.57079632673412561417e+00;
+	constexpr double k_Pio2Part1Tail = 6.07710050650619224932e-11;
+	constexpr float k_Least = 0x1p-20f;
+	constexpr float k_Most = 8.0f;
+	// The bits of a double under the bits of a float, the middle of two floats, and the distance from the middle that
+	// is much more than the error of the quick steps
+	constexpr uint64_t k_Under = (uint64_t {1} << 29) - 1;
+	constexpr uint64_t k_Middle = uint64_t {1} << 28;
+	constexpr uint64_t k_Guard = uint64_t {1} << 8;
+
+	const float size = std::abs(radians);
+	if (std::isnan(size) || size < k_Least || size > k_Most)
+	{
+		return std::nullopt;
+	}
+	const double x = radians;
+	const double quarters = (x * k_InvPio2 + k_ToInt) - k_ToInt;
+	// The product and the first difference are exact, because the angle is near the whole number of quarter turns
+	const double reduced = (x - quarters * k_Pio2Part1) - quarters * k_Pio2Part1Tail;
+	const std::array<double, 2> kernels {SinKernel(reduced, 0.0, false), CosKernel(reduced, 0.0)};
+	// Each quarter turn changes the sine to the cosine and the cosine to minus the sine
+	const auto quarter = static_cast<uint64_t>(static_cast<int64_t>(quarters)) & 3u;
+	const double sin = kernels.at(quarter & 1u);
+	const double cos = kernels.at((quarter & 1u) ^ 1u);
+	const auto nearMiddle = [](double value) {
+		const uint64_t under = std::bit_cast<uint64_t>(value) & k_Under;
+		return (under > k_Middle ? under - k_Middle : k_Middle - under) < k_Guard;
+	};
+	if (nearMiddle(sin) || nearMiddle(cos))
+	{
+		return std::nullopt;
+	}
+	// The sine is less than zero in the third and the fourth quarter, the cosine in the second and the third
+	const uint64_t sinSign = (quarter >> 1u) << 63u;
+	const uint64_t cosSign = (((quarter + 1u) >> 1u) & 1u) << 63u;
+	return SinAndCosF {.sin = static_cast<float>(std::bit_cast<double>(std::bit_cast<uint64_t>(sin) ^ sinSign)),
+	                   .cos = static_cast<float>(std::bit_cast<double>(std::bit_cast<uint64_t>(cos) ^ cosSign))};
 }
 
 } // namespace
@@ -307,6 +354,35 @@ double Cos(double radians)
 		return -CosKernel(reduced.head, reduced.tail);
 	default:
 		return SinKernel(reduced.head, reduced.tail, true);
+	}
+}
+
+SinAndCos SinCos(double radians)
+{
+	// Each branch is the branch of Sin and of Cos for this angle
+	const uint32_t ix = HighWord(radians) & 0x7FFF'FFFFu;
+	if (ix <= 0x3FE9'21FBu)
+	{
+		return {.sin = ix < 0x3E50'0000u ? radians : SinKernel(radians, 0.0, false),
+		        .cos = ix < 0x3E46'A09Eu ? 1.0 : CosKernel(radians, 0.0)};
+	}
+	if (ix >= 0x7FF0'0000u)
+	{
+		return {.sin = radians - radians, .cos = radians - radians};
+	}
+	const auto reduced = Reduce(radians);
+	const double sin = SinKernel(reduced.head, reduced.tail, true);
+	const double cos = CosKernel(reduced.head, reduced.tail);
+	switch (reduced.quarters & 3)
+	{
+	case 0:
+		return {.sin = sin, .cos = cos};
+	case 1:
+		return {.sin = cos, .cos = -sin};
+	case 2:
+		return {.sin = -sin, .cos = -cos};
+	default:
+		return {.sin = -cos, .cos = sin};
 	}
 }
 
@@ -590,12 +666,12 @@ double Exp(double value)
 	// exp(x) = 2^(k/N) * exp(r), with x = ln2/N * k + r
 	const double z = table::k_InvLn2N * x;
 	double kd = z + table::k_Shift;
-	const uint64_t ki = std::bit_cast<uint64_t>(kd);
+	const auto ki = std::bit_cast<uint64_t>(kd);
 	kd -= table::k_Shift;
 	const double r = x + kd * table::k_NegLn2HiN + kd * table::k_NegLn2LoN;
 	const auto idx = static_cast<size_t>(2 * (ki % k_N));
 	const uint64_t top = ki << (52 - table::k_TableBits);
-	const double tail = std::bit_cast<double>(table::k_Tab[idx]);
+	const auto tail = std::bit_cast<double>(table::k_Tab[idx]);
 	uint64_t sbits = table::k_Tab[idx + 1] + top;
 	const double r2 = r * r;
 	const auto& c = table::k_Poly;
@@ -606,11 +682,11 @@ double Exp(double value)
 		if ((ki & 0x8000'0000u) == 0)
 		{
 			sbits -= 1009ull << 52;
-			const double scale = std::bit_cast<double>(sbits);
+			const auto scale = std::bit_cast<double>(sbits);
 			return 0x1p1009 * (scale + scale * tmp);
 		}
 		sbits += 1022ull << 52;
-		const double scale = std::bit_cast<double>(sbits);
+		const auto scale = std::bit_cast<double>(sbits);
 		double y = scale + scale * tmp;
 		if (y < 1.0)
 		{
@@ -625,7 +701,7 @@ double Exp(double value)
 		}
 		return 0x1p-1022 * y;
 	}
-	const double scale = std::bit_cast<double>(sbits);
+	const auto scale = std::bit_cast<double>(sbits);
 	return scale + scale * tmp;
 }
 
@@ -701,7 +777,7 @@ double Expm1(double value)
 	const double hfx = 0.5 * x;
 	const double hxs = x * hfx;
 	const double r1 = 1.0 + hxs * (k_Q1 + hxs * (k_Q2 + hxs * (k_Q3 + hxs * (k_Q4 + hxs * k_Q5))));
-	double t = 3.0 - r1 * hfx;
+	const double t = 3.0 - r1 * hfx;
 	double e = hxs * ((r1 - t) / (6.0 - x * t));
 	if (k == 0)
 	{
@@ -721,7 +797,7 @@ double Expm1(double value)
 		}
 		return 1.0 + 2.0 * (x - e);
 	}
-	const double twopk = std::bit_cast<double>(static_cast<uint64_t>(0x3FF + k) << 52);
+	const auto twopk = std::bit_cast<double>(static_cast<uint64_t>(0x3FF + k) << 52);
 	if (k < 0 || k > 56)
 	{
 		double y = x - e + 1.0;
@@ -735,7 +811,7 @@ double Expm1(double value)
 		}
 		return y - 1.0;
 	}
-	const double twomk = std::bit_cast<double>(static_cast<uint64_t>(0x3FF - k) << 52);
+	const auto twomk = std::bit_cast<double>(static_cast<uint64_t>(0x3FF - k) << 52);
 	if (k < 20)
 	{
 		return (x - e + (1 - twomk)) * twopk;
@@ -797,9 +873,9 @@ double Log(double value)
 	const auto& b = table::k_Poly1;
 	const auto& a = table::k_Poly;
 	const double x = value;
-	uint64_t ix = std::bit_cast<uint64_t>(x);
-	constexpr uint64_t k_Low = std::bit_cast<uint64_t>(1.0 - 0x1p-4);
-	constexpr uint64_t k_High = std::bit_cast<uint64_t>(1.0 + 0x1.09p-4);
+	auto ix = std::bit_cast<uint64_t>(x);
+	constexpr auto k_Low = std::bit_cast<uint64_t>(1.0 - 0x1p-4);
+	constexpr auto k_High = std::bit_cast<uint64_t>(1.0 + 0x1.09p-4);
 	if (ix - k_Low < k_High - k_Low)
 	{
 		// Near 1
@@ -845,9 +921,9 @@ double Log2(double value)
 	const auto& b = table::k_Poly1;
 	const auto& a = table::k_Poly;
 	const double x = value;
-	uint64_t ix = std::bit_cast<uint64_t>(x);
-	constexpr uint64_t k_Low = std::bit_cast<uint64_t>(1.0 - 0x1.5b51p-5);
-	constexpr uint64_t k_High = std::bit_cast<uint64_t>(1.0 + 0x1.6ab2p-5);
+	auto ix = std::bit_cast<uint64_t>(x);
+	constexpr auto k_Low = std::bit_cast<uint64_t>(1.0 - 0x1.5b51p-5);
+	constexpr auto k_High = std::bit_cast<uint64_t>(1.0 + 0x1.6ab2p-5);
 	const auto highHalf = [](double v) { return std::bit_cast<double>(std::bit_cast<uint64_t>(v) & (~0ull << 32)); };
 	if (ix - k_Low < k_High - k_Low)
 	{
@@ -900,6 +976,16 @@ float Sin(float radians)
 float Cos(float radians)
 {
 	return static_cast<float>(Cos(static_cast<double>(radians)));
+}
+
+SinAndCosF SinCos(float radians)
+{
+	if (const auto quick = QuickSinCos(radians); quick.has_value())
+	{
+		return *quick;
+	}
+	const auto both = SinCos(static_cast<double>(radians));
+	return {.sin = static_cast<float>(both.sin), .cos = static_cast<float>(both.cos)};
 }
 
 float Tan(float radians)

@@ -28,7 +28,7 @@ namespace openblack::ecs::systems
 class CinematicDirectorSystemInterface: public SavedStateInterface
 {
 public:
-	virtual ~CinematicDirectorSystemInterface() = default;
+	~CinematicDirectorSystemInterface() override = default;
 
 	/// Fades the picture from clear to a colour over whole seconds, at once for none
 	virtual void FadeTo(uint8_t red, uint8_t green, uint8_t blue, int8_t seconds) = 0;
@@ -55,6 +55,14 @@ public:
 	[[nodiscard]] virtual bool IsInterfaceActive() const = 0;
 	/// The player's interface is put away or given back whatever the bars are, as a hand demonstration does
 	virtual void SetInterfaceActive(bool active) = 0;
+	/// All the boxes of the game close at once while a land is loaded. The caller closes its boxes. The interface of the
+	/// player comes back, as SetInterfaceActive(true) does: the help keeps the flag of the select press, and the action
+	/// of the hand ends. This occurs also while a script has the bars in, or while a hand demonstration plays.
+	virtual void AllBoxesClosed() = 0;
+	/// Once a frame, before the hand reads the input of the frame. If the interface is active while a script has the bars
+	/// in, the interface goes away again, as SetInterfaceActive(false) does. A hand demonstration that plays keeps the
+	/// interface.
+	virtual void KeepInterfaceAwayForScriptBars(bool demonstrationPlays) = 0;
 	/// Whether the game's dialogs were told to hide since this was last asked
 	[[nodiscard]] virtual bool TakeHideDialogs() = 0;
 
@@ -84,6 +92,11 @@ public:
 
 	/// As a new land opens: no fade, no bars, no close clipping, no window, and the texts are taken away
 	virtual void Reset() = 0;
+	/// When this is on, the save and the load of the system have the form of a saved game. The game ends the fade of
+	/// the scripts and removes their words from the screen before it loads a saved game, and its save keeps neither.
+	/// Its save does not keep the colour of the words either, so the load keeps the colour that this computer has. The
+	/// cinema bars stay.
+	virtual void SetSavedGameForm(bool on) = 0;
 	/// Moves the fade on by a game turn, and the bars that the scripts wait for
 	virtual void ProcessTurn() = 0;
 	/// A turn of the temple's scripts, while the world stands still: the bars that the scripts wait for move on by the

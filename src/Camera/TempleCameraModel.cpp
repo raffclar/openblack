@@ -42,6 +42,7 @@
 #include "Sound/SoundId.h"
 #include "Sound/SoundRequestInterface.h"
 #include "Temple/TempleHelpScripts.h"
+#include "TempleFreeCamera.h"
 #include "Windowing/WindowingInterface.h"
 
 using namespace openblack;
@@ -469,9 +470,9 @@ TempleCameraModel::Pose TempleCameraModel::PictureOrbitPose(Room room, float yaw
 
 float TempleCameraModel::PictureStartYaw(const Pose& pathEnd)
 {
-	// A quarter turn on from the way the path ends looking, which the orbit's views look along unturned
-	const auto along = pathEnd.focus - pathEnd.origin;
-	return std::atan2(along.z, along.x) + glm::half_pi<float>();
+	// A quarter turn on from the way the path ends looking, which the orbit's views look along unturned. The game finds
+	// this turn as it finds the turn when the camera leaves a scroll.
+	return PictureScrollLeave(pathEnd).yaw;
 }
 
 TempleCameraModel::PictureTargets TempleCameraModel::PictureScrollLeave(const Pose& aim)
@@ -634,6 +635,8 @@ void TempleCameraModel::StartIntro(Room room, bool blendFromCurrent)
 {
 	// The room's camera starts its path in
 	Locator::temple::value().SetCurrentRoom(room);
+	// In each room, the editor's free camera starts again from the view of the room's camera
+	_freeView.reset();
 	// Each room has a camera of its own, so a scroll looked at in the room left is left with it, along with its text in
 	// front of it, which only that room draws
 	_lookingAtSubMesh = false;
@@ -649,6 +652,12 @@ void TempleCameraModel::StartIntro(Room room, bool blendFromCurrent)
 	{
 		_previousOrigin = _origin;
 		_previousFocus = _focus;
+		// From another room, the main room's camera starts its path at the point nearest to the camera
+		if (const auto& path = _paths.at(static_cast<size_t>(room)); room == Room::Main && path)
+		{
+			_introTime = MainRoomIntroTime(_origin.GetValue(),
+			                               [&path](std::chrono::milliseconds time) { return path->SampleAt(time).position; });
+		}
 	}
 }
 
@@ -681,6 +690,15 @@ void TempleCameraModel::GoToRoom(Room room)
 
 bool TempleCameraModel::GoThroughDoorTo(Room room)
 {
+	// From a room of pictures, the camera walks back to the main room through the room's door, as a click on the door
+	// makes it do
+	if (const auto* picture = PictureRoomOf(GetRoom());
+	    _state == State::PictureOrbit && room == Room::Main && picture != nullptr)
+	{
+		WalkBackThrough(static_cast<int32_t>(picture->door), _target);
+		ChangeState();
+		return true;
+	}
 	if (_state != State::Orbit)
 	{
 		return false;
@@ -824,9 +842,25 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> TempleCameraModel::Upd
 	// This frame's, none where the cursor meets nothing of the room's cylinder
 	_cursorHit = input.hit;
 
-	Step(seconds, input);
+	// The editor's cheat of the free camera takes the view while the room's camera has the player. Then the room's
+	// camera keeps still and gets no press and no key, and the temple's camera is as usual when the cheat stops.
+	auto& temple = Locator::temple::value();
+	const bool freeCamera = temple_free_camera::HasControl({
+	    .cheatOn = temple.IsFreeCameraOn(),
+	    .inTemple = temple.Active() && !temple.IsMultiplayerFrontEnd(),
+	    .roomCameraInControl = IsInControl(),
+	});
+	if (!freeCamera)
+	{
+		_freeView.reset();
+		Step(seconds, input);
+	}
 	FollowTemple();
-	Locator::temple::value().GetDoors().Update(seconds);
+	temple.GetDoors().Update(seconds);
+	if (freeCamera)
+	{
+		return StepFreeCamera(seconds);
+	}
 
 	auto origin = _origin.GetValue();
 	auto focus = _focus.GetValue();
@@ -841,8 +875,38 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> TempleCameraModel::Upd
 	return CameraInterpolationUpdateInfo {origin, focus, std::chrono::microseconds::zero()};
 }
 
+CameraModel::CameraInterpolationUpdateInfo TempleCameraModel::StepFreeCamera(float seconds)
+{
+	// The free camera starts where the room's camera is
+	if (!_freeView.has_value())
+	{
+		_freeView = temple_free_camera::ViewOf(_origin.GetValue(), _focus.GetValue());
+	}
+	const auto& actions = Locator::gameActionSystem::value();
+	_freeView = temple_free_camera::Step(*_freeView, {
+	                                                     .forwards = actions.Get(BindableActionMap::MOVE_FORWARDS),
+	                                                     .backwards = actions.Get(BindableActionMap::MOVE_BACKWARDS),
+	                                                     .left = actions.Get(BindableActionMap::MOVE_LEFT),
+	                                                     .right = actions.Get(BindableActionMap::MOVE_RIGHT),
+	                                                     .steer = actions.Get(BindableActionMap::ROTATE_AROUND_MOUSE_ON),
+	                                                     .mouse = glm::vec2(actions.GetMouseDelta()),
+	                                                     .seconds = seconds,
+	                                                 });
+	return {.origin = _freeView->origin,
+	        .focus = temple_free_camera::Focus(*_freeView),
+	        .duration = std::chrono::microseconds::zero()};
+}
+
 void TempleCameraModel::Step(float dt, const Input& input)
 {
+	// Once the game is over, a room of pictures ignores the press while a box is on the screen
+	if (input.button != 0 && IsPictureRoom(GetRoom()) && !temple::keys::PictureRoomTakesPress(_pressFacts))
+	{
+		auto withoutPress = input;
+		withoutPress.button = 0;
+		Step(dt, withoutPress);
+		return;
+	}
 	// The room's camera aims, then the camera eases after its aim
 	_originTime = 0.5f;
 	_focusTime = 0.5f;
@@ -1291,7 +1355,7 @@ void TempleCameraModel::UpdateCaveTargets(float dt, const Input& input, bool scr
 		Locator::temple::value().TurnBackRisingFade();
 	}
 	// The targets and the zoom change only while the player looks around the room
-	if (!(_state == State::Look && !scrollStep))
+	if (_state != State::Look || scrollStep)
 	{
 		_caveTarget.reset();
 		return;
@@ -1521,10 +1585,18 @@ void TempleCameraModel::UpdatePictureOrbit(float dt, const Input& input)
 		_focusTime = _originTime;
 	}
 
-	// Clicking the room's door walks back through it, from halfway between the camera and the door
+	// Clicking the room's door walks back through it, from halfway between the camera and the door. Once the game is
+	// over, the click asks about a new game, and the player stays in the room.
 	if (input.button != 0 && !_wasPressed && input.doorBack == pictureRoom.door)
 	{
-		WalkBackThrough(static_cast<int32_t>(pictureRoom.door), _target);
+		if (temple::keys::PictureDoorClickOutcome(_pressFacts.gameOver) == temple::keys::PictureDoorClick::AskNewGame)
+		{
+			Locator::temple::value().AskNewGame();
+		}
+		else
+		{
+			WalkBackThrough(static_cast<int32_t>(pictureRoom.door), _target);
+		}
 	}
 	// TODO(raffclar): a room of pictures can also look at its pictures
 }
@@ -1706,6 +1778,11 @@ void TempleCameraModel::RestartOrbit()
 void TempleCameraModel::LeaveSubMesh(bool byPlayer)
 {
 	_lookingAtSubMesh = false;
+	// A room of pictures that comes back from a close look starts its turn under a dialog again from no speed
+	if (IsPictureRoom(GetRoom()))
+	{
+		_pictureOrbitTime = PictureTurnTimeAfterLook();
+	}
 	// A room of pictures turns to face where its camera's aim looked when the player sends the camera back. The press
 	// that did this does not drag the room until the player lets go of it.
 	if (byPlayer && IsPictureRoom(GetRoom()) && _state == State::PictureOrbit && _subMeshLook.has_value())

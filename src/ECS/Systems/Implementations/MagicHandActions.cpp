@@ -10,7 +10,7 @@
 // The actions of the hand on each interface turn: the fireballs that the hand catches, holds and throws, and
 // the press and the release of the action button.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <optional>
 
@@ -290,27 +290,6 @@ bool MagicSystem::PressAction()
 		return false;
 	}
 	_actionDown = true;
-	// A ready fire seed put to a fireball, anyone's, takes it in: the seed grows stronger and stays in the hand. The hand
-	// sends the use of the seed on the ball, which the turn does.
-	if (const auto ball = PickedUnderHand();
-	    ball.has_value() && EntityRegistry().AllOf<MagicFireBall>(*ball) && AbsorbsFireBalls())
-	{
-		// While the hand waits for its last send, the press does nothing more
-		if (OwnSendWaits())
-		{
-			return true;
-		}
-		if (Locator::playerCommandSystem::has_value())
-		{
-			Locator::playerCommandSystem::value().Submit(player_commands::HandApply {.target = *ball});
-			MarkOwnSend();
-		}
-		else
-		{
-			AbsorbFireBall(*ball);
-		}
-		return true;
-	}
 	const auto& seed = EntityRegistry().Get<const SpellSeed>(*Held());
 	const auto& seedInfo = magic::GetSpellSeedInfo(Info(), seed.seedType);
 	// Outside the player's influence a press does nothing at all
@@ -321,16 +300,102 @@ bool MagicSystem::PressAction()
 	    .pointValid = HandPointValid() || seedInfo.sizingGesture == GestureType::Circle,
 	    .turn = _turn,
 	};
-	Do(magic::Press(_input, {.castType = seedInfo.castType, .castOnObject = seedInfo.castOnObject != 0}, context));
+	// A seed armed on a thing keeps the thing of the press, and casts at it at the let go
+	const auto target = HeldSeedTarget();
+	_pressThing = entt::null;
+	_useWait.reset();
+	const auto actions =
+	    magic::Press(_input, {.castType = seedInfo.castType, .castOnObject = seedInfo.castOnObject != 0}, context);
+	// A press that uses the seed on a thing at once waits for the let go of the button. The wait of a miracle that runs
+	// in the hand keeps the thing of the press.
+	if (actions.cast == magic::CastTarget::Object)
+	{
+		const bool keeps = seedInfo.castType == SpellCastType::SpellCastInHand;
+		_useWait = UseWait {.kept = keeps ? target.value_or(entt::entity {entt::null}) : entt::entity {entt::null}};
+	}
+	Do(actions);
+	if (_input.state == magic::CastInput::State::Armed && _input.onObject && target.has_value())
+	{
+		_pressThing = *target;
+	}
+	// A press at a point keeps the thing that was under the hand. The interface lock ends when the hand can do nothing
+	// with that thing.
+	_pressPick = PickedUnderHand().value_or(entt::null);
 	return true;
 }
 
 void MagicSystem::ReleaseAction()
 {
 	_actionDown = false;
+	// The let go ends the wait after a use on a thing. A thing that the wait keeps stays for one more frame.
+	if (_useWait.has_value())
+	{
+		if (_useWait->kept == entt::null)
+		{
+			_useWait.reset();
+		}
+		else
+		{
+			_useWait->letGo = true;
+		}
+	}
 	if (Held().has_value())
 	{
 		Do(magic::Release(_input));
+	}
+}
+
+void MagicSystem::StopActionAtLockEnd()
+{
+	// The press of the hand of this computer stops
+	const ActingAs acting(*this, OwnPlayer());
+	Do(magic::Cancel(_input));
+	_pressThing = entt::null;
+	_pressPick = entt::null;
+	_useWait.reset();
+}
+
+void MagicSystem::EndUseWaitAfterLetGo()
+{
+	if (_useWait.has_value() && _useWait->letGo)
+	{
+		_useWait.reset();
+	}
+}
+
+void MagicSystem::TakeInFireBallUnderHand()
+{
+	const ActingAs acting(*this, OwnPlayer());
+	// The seed must be a fire seed that no miracle in the hand locked
+	if (!Held().has_value() || !EntityRegistry().Valid(*Held()) || !Locator::infoConstants::has_value() ||
+	    _input.state == magic::CastInput::State::Locked)
+	{
+		return;
+	}
+	if (EntityRegistry().Get<const SpellSeed>(*Held()).seedType != SpellSeedType::Fire)
+	{
+		return;
+	}
+	// With no press, the thing is the fireball under the hand. A press that armed the seed keeps its own thing.
+	const bool armed = _input.state == magic::CastInput::State::Armed;
+	const auto thing = armed ? std::optional<entt::entity> {GetPressThing()} : PickedUnderHand();
+	// The seed can take the fireball into it: the seed is ready and no script made a highlight of the fireball. The
+	// player's influence has no effect.
+	if (!thing.has_value() || !EntityRegistry().Valid(*thing) || !EntityRegistry().AllOf<MagicFireBall>(*thing) ||
+	    !IsHeldSeedTarget(*thing))
+	{
+		return;
+	}
+	// The hand sends the use of the seed on the ball at once. While the hand waits for its last send, it sends
+	// nothing. In both cases the interface waits for the let go of the Action button. The wait after a press keeps the
+	// ball of the press, and the hum of the press continues.
+	const auto actions = armed ? magic::UseArmedSeedOnThing(_input) : magic::CastActions {.cast = magic::CastTarget::Object};
+	_pressThing = *thing;
+	Do(actions);
+	_pressThing = entt::null;
+	if (!_useWait.has_value())
+	{
+		_useWait = UseWait {.kept = armed ? *thing : entt::entity {entt::null}};
 	}
 }
 

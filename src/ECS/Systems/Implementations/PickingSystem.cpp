@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "PickingSystem.h"
 
@@ -36,6 +36,7 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureLeash.h"
+#include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/Hand.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/MagicFireBall.h"
@@ -57,6 +58,7 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerPose.h"
 #include "ECS/Components/Vortex.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/PosedModel.h"
 #include "ECS/Registry.h"
 #include "ECS/RewardOpening.h"
@@ -91,14 +93,18 @@ std::optional<land_line::CellHeights> CornersOf(int32_t x, int32_t z)
 	{
 		return std::nullopt;
 	}
-	const auto* cell = Locator::terrainSystem::value().FindCell({static_cast<uint16_t>(x), static_cast<uint16_t>(z)});
+	const auto& land = Locator::terrainSystem::value();
+	const auto* cell = land.FindCell({static_cast<uint16_t>(x), static_cast<uint16_t>(z)});
 	if (cell == nullptr)
 	{
 		return std::nullopt;
 	}
-	// Within a block's 17 by 17 cells, +1 is across z and +17 across x
-	return land_line::CellHeights {
-	    .here = cell[0].altitude, .acrossX = cell[17].altitude, .acrossZ = cell[1].altitude, .acrossBoth = cell[18].altitude};
+	// Within a block's 17 by 17 cells, +1 is across z and +17 across x. The heights are the altitudes on a land of the
+	// story.
+	return land_line::CellHeights {.here = land.HeightUnitsOf(cell[0], x, z),
+	                               .acrossX = land.HeightUnitsOf(cell[17], x + 1, z),
+	                               .acrossZ = land.HeightUnitsOf(cell[1], x, z + 1),
+	                               .acrossBoth = land.HeightUnitsOf(cell[18], x + 1, z + 1)};
 }
 
 float HeightAt(glm::vec2 point)
@@ -399,18 +405,7 @@ void PickingSystem::PickUnderCursor(const Frame& frame)
 		const auto& drawnObject = drawnObjects[turn.drawnIndex];
 		const auto entity = drawnObject.entity;
 		const auto& model = drawnObject.model;
-		if (!registry.Valid(entity) || registry.AnyOf<Hand, InHand, SeeThrough, ScaffoldGhost>(entity) || heldSeed == entity)
-		{
-			continue;
-		}
-		// So are the lanterns at a temple's entrance, by its creature's pen, the lanterns on the Norse gate and the
-		// explorers' boat film: the cursor meets what is behind them
-		if (registry.AnyOf<TempleLantern, GateLantern, BoatFilmPart>(entity))
-		{
-			continue;
-		}
-		if (const auto* progress = registry.TryGet<const BuildProgress>(entity);
-		    progress != nullptr && registry.AllOf<Abode>(entity) && progress->built == 0.0f)
+		if (!registry.Valid(entity))
 		{
 			continue;
 		}
@@ -428,6 +423,41 @@ void PickingSystem::PickUnderCursor(const Frame& frame)
 		const float scale = transform != nullptr ? transform->scale.x : 1.0f;
 		const auto box = mesh->GetBoundingBox();
 		const auto halfExtents = box.Size() * 0.5f;
+		const screen_pick::Candidate candidate {
+		    .centre = glm::vec3(model * glm::vec4(box.Center(), 1.0f)),
+		    .radius = x87::LengthZyx(halfExtents) * scale,
+		    .origin = glm::vec3(model[3]),
+		    .halfExtents = glm::vec2(halfExtents.x, halfExtents.z),
+		};
+		// The pick skips a model when the cursor is not over its sphere. Thus a thing with no ball of its own and with the
+		// cursor off its sphere is not a candidate, and the tests of its components below are not necessary.
+		if (!registry.AnyOf<SpellDispenser, ScriptHighlight, IconSeed, RewardSeed>(entity) &&
+		    !screen_pick::CursorOverSphere(view, candidate.centre, candidate.radius, candidate.origin))
+		{
+			continue;
+		}
+		if (registry.AnyOf<Hand, SeeThrough, ScaffoldGhost>(entity) || heldSeed == entity ||
+		    !ecs::pick_shapes::HeldThingTakesCursor(registry.AllOf<InHand>(entity), registry.AllOf<HeldByCreature>(entity)))
+		{
+			continue;
+		}
+		// So are the lanterns at a temple's entrance, by its creature's pen, the lanterns on the Norse gate and the
+		// explorers' boat film: the cursor meets what is behind them
+		if (registry.AnyOf<TempleLantern, GateLantern, BoatFilmPart>(entity))
+		{
+			continue;
+		}
+		// A building or a miracle dispenser with none of it built shows nothing, and the cursor does not pick it
+		if (const auto* progress = registry.TryGet<const BuildProgress>(entity);
+		    progress != nullptr && registry.AnyOf<Abode, SpellDispenser>(entity) && progress->built == 0.0f)
+		{
+			continue;
+		}
+		// The hand can do nothing with a villager on its way to die, so the cursor does not pick it
+		if (ecs::IsDyingVillager(registry, entity))
+		{
+			continue;
+		}
 		// A miracle dispenser is also picked by a wide ball round the bubble it floats, which takes the dispenser itself.
 		// It is tested before the building, so it wins a tie
 		if (registry.AllOf<SpellDispenser>(entity) && transform != nullptr)
@@ -435,12 +465,7 @@ void PickingSystem::PickUnderCursor(const Frame& frame)
 			AddBall(entity, model, *meshId, halfExtents,
 			        ecs::pick_shapes::DispenserBall(transform->position, halfExtents, scale));
 		}
-		_candidates.push_back({
-		    .centre = glm::vec3(model * glm::vec4(box.Center(), 1.0f)),
-		    .radius = x87::LengthZyx(halfExtents) * scale,
-		    .origin = glm::vec3(model[3]),
-		    .halfExtents = glm::vec2(halfExtents.x, halfExtents.z),
-		});
+		_candidates.push_back(candidate);
 		_candidateEntities.push_back(entity);
 		_candidateModels.push_back(model);
 		_candidateMeshes.push_back(*meshId);
@@ -652,7 +677,12 @@ void PickingSystem::AddBubbles(glm::vec3 camera)
 	const auto* drawList = Locator::objectDrawListSystem::has_value() ? &Locator::objectDrawListSystem::value() : nullptr;
 	registry.Each<const OneOffSpellSeed, const Transform>(
 	    [&](entt::entity entity, const OneOffSpellSeed& globe, const Transform& transform) {
-		    if (registry.AnyOf<InHand, SeeThrough>(entity) || (drawList != nullptr && !drawList->Drawn(registry, entity)))
+		    if (registry.AllOf<SeeThrough>(entity) || (drawList != nullptr && !drawList->Drawn(registry, entity)))
+		    {
+			    return;
+		    }
+		    const bool inGodsHand = registry.AllOf<InHand>(entity);
+		    if (!ecs::pick_shapes::HeldThingTakesCursor(inGodsHand, registry.AllOf<HeldByCreature>(entity)))
 		    {
 			    return;
 		    }
@@ -699,7 +729,7 @@ void PickingSystem::AddFireBalls()
 		    .ball = true,
 		});
 		_candidateEntities.push_back(entity);
-		_candidateModels.push_back(glm::mat4(1.0f));
+		_candidateModels.emplace_back(1.0f);
 		_candidateMeshes.push_back(0);
 	});
 }

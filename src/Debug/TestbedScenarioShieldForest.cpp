@@ -33,6 +33,8 @@ constexpr glm::vec2 k_ShieldSpot {0.0f, 40.0f};
 /// On the second land, from the middle of the land: a hut east of the player's first town, and open land south east
 constexpr glm::vec2 k_LandTwoHut {1045.0f, 675.0f};
 constexpr glm::vec2 k_LandTwoDome {1100.0f, 640.0f};
+/// A slope of the second land west of the hut that rises about one metre in six
+constexpr glm::vec2 k_LandTwoSlope {885.0f, 670.0f};
 /// The first town of the player on the second land. The hut is east of it.
 constexpr uint32_t k_LandTwoFirstTown = 0;
 /// The patches of sand and snow, from the middle of the map
@@ -57,6 +59,7 @@ Scenario ShieldFall(std::string_view id, std::string_view name, std::string_view
                     const std::vector<glm::vec2>& huts)
 {
 	std::vector<ObjectSetup> objects;
+	objects.reserve(huts.size());
 	for (const auto& hut : huts)
 	{
 		objects.push_back({.type = AbodeInfo::CelticHut, .offset = hut});
@@ -119,6 +122,86 @@ void AddShields(std::vector<Scenario>& all)
 	                  .delaySeconds = 0.5f,
 	                  .holdSeconds = 8.0f,
 	                  .repeatSeconds = 12.0f}},
+	});
+
+	all.push_back({
+	    .id = "miracles.shield_physical_close_down",
+	    .name = "A closed-down physical shield keeps its people while its dome fades",
+	    .facet = Facet::Miracles,
+	    .description = "Five villagers of the player's town stand about a hut north of the middle. Another player's lightning "
+	                   "strikes by the hut, then the player casts a physical shield of radius 30 over it. Twelve seconds "
+	                   "later the shield closes down.",
+	    .expected = "The town's people shelter under the dome. When the shield closes down, the dome shrinks away over a "
+	                "second and a half and is gone at two and a quarter. Until the dome has gone, the closed-down "
+	                "miracle stays: the people keep to their reaction to the shield and no other player has influence "
+	                "under it. The miracle and the reaction go in the turn that the dome goes.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-80.0f, -10.0f}, {80.0f, 90.0f}}},
+	    .objects = {{.type = AbodeInfo::CelticHut, .offset = {0.0f, 40.0f}},
+	                {.type = VillagerInfo::CelticFarmerMale, .offset = {-45.0f, 40.0f}, .joinTown = true},
+	                {.type = VillagerInfo::CelticForesterMale, .offset = {45.0f, 45.0f}, .joinTown = true},
+	                {.type = VillagerInfo::CelticHousewifeFemale, .offset = {0.0f, 82.0f}, .joinTown = true},
+	                {.type = VillagerInfo::CelticFishermanMale, .offset = {20.0f, 2.0f}, .joinTown = true},
+	                {.type = VillagerInfo::CelticLeaderMale, .offset = {12.0f, 45.0f}, .joinTown = true}},
+	    .miracles = {{.type = MagicType::LightningBolt,
+	                  .point = {12.0f, 45.0f},
+	                  .handOffset = {12.0f, 30.0f},
+	                  .handHeight = 15.0f,
+	                  .delaySeconds = 0.5f,
+	                  .holdSeconds = 2.0f,
+	                  .player = PlayerNames::PLAYER_TWO},
+	                 {.type = MagicType::PhysicalShield, .point = k_ShieldSpot, .delaySeconds = 4.0f, .holdSeconds = 12.0f}},
+	    .checks = {{.label = "the dome stands before the close-down",
+	                .quantity = checks::Quantity::PhysicalShields,
+	                .afterTurns = 150,
+	                .atLeast = 1.0},
+	               {.label = "the shield miracle runs before the close-down",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "shield miracles",
+	                .afterTurns = 150,
+	                .atLeast = 1.0,
+	                .atMost = 1.0},
+	               {.label = "the people take up the reaction to the standing shield",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "standing shield reactions",
+	                .afterTurns = 150,
+	                .atLeast = 1.0},
+	               {.label = "just after the close-down the closed-down miracle stays",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "closed shield miracles",
+	                .afterTurns = 163,
+	                .atLeast = 1.0},
+	               {.label = "just after the close-down the dome fades",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "fading domes",
+	                .afterTurns = 163,
+	                .atLeast = 1.0},
+	               {.label = "just after the close-down the reaction stays",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "standing shield reactions",
+	                .afterTurns = 163,
+	                .atLeast = 1.0},
+	               {.label = "at the end of the fade the closed-down miracle stays",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "closed shield miracles",
+	                .afterTurns = 182,
+	                .atLeast = 1.0},
+	               {.label = "at the end of the fade the reaction stays",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "standing shield reactions",
+	                .afterTurns = 182,
+	                .atLeast = 1.0},
+	               {.label = "the dome goes", .quantity = checks::Quantity::PhysicalShields, .afterTurns = 183, .atMost = 0.0},
+	               {.label = "the miracle goes with the dome",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "shield miracles",
+	                .afterTurns = 183,
+	                .atMost = 0.0},
+	               {.label = "the reaction goes with the miracle",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "standing shield reactions",
+	                .afterTurns = 183,
+	                .atMost = 0.0}},
 	});
 
 	all.push_back({
@@ -477,6 +560,36 @@ void AddForests(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "miracles.forest_emptied",
+	    .name = "Forest: the forest goes with its last tree",
+	    .facet = Facet::Miracles,
+	    .description = "A forest seed summoned from the player's worship and cast by hand on grass north of the middle, as "
+	                   "in the forest seed scenario. A storage pit with no wood stands east of the forest. At 25 seconds "
+	                   "the hand puts seventeen of the eighteen trees into the pit, one at a time. Three seconds later it "
+	                   "puts the last tree into the pit. Two seconds later the hand presses where the seed sat.",
+	    .expected = "While one tree stands, the seed sits on top of it. When the last tree goes into the pit, the forest "
+	                "goes from the land at once. At the next turn the forest miracle closes down, and its seed sinks out "
+	                "of sight under the land, as in the original game. The press finds no seed: the hand grips the land. "
+	                "The inspector (objects.find) shows no MagicForest and no forest of the land there.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 14.0f, 18.0f}, .look = {0.0f, 1.0f, 40.0f}},
+	    .objects = {{.type = AbodeInfo::CelticStoragePit, .offset = {30.0f, 40.0f}, .storedFood = 0, .storedWood = 0}},
+	    .miracles = {{.type = MagicType::Forest,
+	                  .point = {0.0f, 40.0f},
+	                  .handOffset = {0.0f, 40.0f},
+	                  .delaySeconds = 0.5f,
+	                  .byHand = true,
+	                  .fromWorship = true,
+	                  .holdBeforePress = 2.0f}},
+	    .commands = {{.kind = Kind::Reframe, .delaySeconds = 22.0f},
+	                 {.kind = Kind::GiveMagicTreesToStore, .delaySeconds = 3.0f, .value = 1, .object = 0},
+	                 {.kind = Kind::GiveMagicTreesToStore, .delaySeconds = 3.0f, .value = 0, .object = 0},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 2.0f, .point = {0.5f, 0.5f}},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 0.5f, .value = k_Action},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.5f, .value = k_Action}},
+	});
+
+	all.push_back({
 	    .id = "miracles.forest_camera_path",
 	    .name = "Forest: the camera follows the miracle's path",
 	    .facet = Facet::Miracles,
@@ -515,6 +628,25 @@ void AddForests(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::PressKey,
 	                  .delaySeconds = 8.5f,
 	                  .value = static_cast<size_t>(input::BindableActionMap::MOVE_FORWARDS)}},
+	});
+
+	all.push_back({
+	    .id = "miracles.forest_camera_bookmark_jump",
+	    .name = "Forest: a bookmark jump takes the camera from its path",
+	    .facet = Facet::Miracles,
+	    .description = "A forest cast by hand on grass north of the middle. Eight seconds after the cast, the player "
+	                   "puts bookmark 1 on the land 150 metres east and north of the middle and presses its key.",
+	    .expected = "The camera glides onto the forest's path and follows it until the key. Then the path stops at once, "
+	                "and the camera flies to the bookmark and stays there, as in the original game. The end of the "
+	                "forest's animation does not move the camera.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-20.0f, 20.0f}, {20.0f, 60.0f}}},
+	    .miracles = {{.type = MagicType::Forest,
+	                  .point = {0.0f, 40.0f},
+	                  .handOffset = {0.0f, 40.0f},
+	                  .delaySeconds = 0.5f,
+	                  .byHand = true}},
+	    .commands = {{.kind = Kind::FlyToBookmark, .delaySeconds = 8.5f, .point = {150.0f, 150.0f}, .value = 0}},
 	});
 
 	all.push_back({
@@ -635,6 +767,33 @@ void AddLandTwoShields(std::vector<Scenario>& all)
 	    .hand = HandHold {.offset = k_LandTwoHut + glm::vec2(0.0f, -10.0f), .height = 8.0f},
 	});
 }
+
+void AddShieldOnSlope(std::vector<Scenario>& all)
+{
+	all.push_back({
+	    .id = "miracles.l2_physical_shield_on_slope",
+	    .name = "A physical shield on a slope of the second land",
+	    .facet = Facet::Miracles,
+	    .description = "The second land of the story. A physical shield rises on a slope west of the first town's hut.",
+	    .expected = "The dome takes the shape of the land under it while it grows, spins and bobs. Its edge stays at the "
+	                "same depth in the land all around: up the slope and down the slope. Its solid shape follows the land "
+	                "in the same way.",
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview,
+	                .include = {k_LandTwoSlope + glm::vec2(-45.0f, -45.0f), k_LandTwoSlope + glm::vec2(45.0f, 45.0f)}},
+	    .miracles = {{.type = MagicType::PhysicalShield, .point = k_LandTwoSlope, .delaySeconds = 1.0f}},
+	    .checks =
+	        {{.label = "the dome stands", .quantity = checks::Quantity::PhysicalShields, .afterTurns = 60, .atLeast = 1.0},
+	         {.label = "the land under the edge of the dome slopes",
+	          .quantity = checks::Quantity::DomeBaseLandSpread,
+	          .afterTurns = 60,
+	          .atLeast = 3.0},
+	         {.label = "the edge of the solid shape stays at one depth in the land",
+	          .quantity = checks::Quantity::DomeBaseSpread,
+	          .afterTurns = 60,
+	          .atMost = 0.05}},
+	});
+}
 } // namespace
 
 void testbed_scenarios::AddShieldForestScenarios(std::vector<Scenario>& all)
@@ -642,4 +801,5 @@ void testbed_scenarios::AddShieldForestScenarios(std::vector<Scenario>& all)
 	AddShields(all);
 	AddForests(all);
 	AddLandTwoShields(all);
+	AddShieldOnSlope(all);
 }

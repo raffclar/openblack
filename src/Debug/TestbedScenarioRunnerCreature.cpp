@@ -84,6 +84,7 @@
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/ComputerPlayerStart.h"
 #include "ECS/CreatureReactionNotice.h"
+#include "ECS/CreatureRemoval.h"
 #include "ECS/Dances.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
@@ -399,7 +400,9 @@ std::string Runner::GiveLeashCommand(entt::entity creature, const Command& comma
 		std::optional<entt::entity> post;
 		Locator::entitiesRegistry::value().Each<const ecs::components::LeashPost>(
 		    [&post, &command](entt::entity entity, const ecs::components::LeashPost& at) {
-			    if (at.owner == command.player && at.type == creature_leash::k_Types.at(command.value))
+			    // The posts that the scenario hung in a row come before the posts on a temple
+			    if (at.owner == command.player && at.type == creature_leash::k_Types.at(command.value) &&
+			        (!post.has_value() || at.temple == entt::null))
 			    {
 				    post = entity;
 			    }
@@ -560,6 +563,8 @@ std::string Runner::GiveFightCommand(entt::entity creature, const Command& comma
 	case Kind::FightAbort:
 		fights.AbortFight(creature);
 		return {};
+	case Kind::RemoveCreature:
+		return ecs::creature_removal::RemoveFromGame(creature).has_value() ? "removed" : "not removed";
 	case Kind::TieLeashToCreature:
 		if (const auto other = CreatureAt(command.value); other.has_value() && Locator::leashSystem::has_value())
 		{
@@ -578,8 +583,10 @@ void Runner::GiveCreatureCommand(const Command& command)
 	{
 		return;
 	}
-	const auto& setup = _scenario->creatures[command.creature];
-	const auto who = setup.label.empty() ? fmt::format("creature {}", command.creature) : std::string(setup.label);
+	// A creature of a filled slot or of a land that a command loaded has no setup in the scenario
+	const auto label =
+	    command.creature < _scenario->creatures.size() ? _scenario->creatures[command.creature].label : std::string_view {};
+	const auto who = label.empty() ? fmt::format("creature {}", command.creature) : std::string(label);
 	// Lying out cold, it does nothing it is told until it comes round
 	if (const auto* needs = Locator::entitiesRegistry::value().TryGet<const CreatureNeeds>(*entity);
 	    needs != nullptr && needs->rest == CreatureNeeds::Rest::Unconscious && command.kind != Kind::BringRound)
@@ -686,6 +693,17 @@ void Runner::GiveCreatureCommand(const Command& command)
 	case Kind::ScriptReaction:
 		ecs::creature_reaction_notice::SetTakesNotice(Locator::entitiesRegistry::value(), *entity, command.value != 0);
 		result = command.value != 0 ? "takes notice" : "takes no notice";
+		break;
+	case Kind::PauseMind:
+		if (auto* mind = Locator::entitiesRegistry::value().TryGet<CreatureMindState>(*entity); mind != nullptr)
+		{
+			mind->paused = command.value != 0;
+			result = mind->paused ? "mind stopped" : "mind started";
+		}
+		else
+		{
+			result = "no mind";
+		}
 		break;
 	case Kind::SwapMinds:
 		if (const auto other = CreatureAt(command.value))
@@ -799,8 +817,12 @@ void Runner::GiveCreatureCommand(const Command& command)
 		        : "can't";
 		break;
 	case Kind::Fart:
-		// A fart is always a plan for the desire to poo
-		result = minds.ForcePlan(*entity, {.desire = creature_desires::Desire::Poo, .action = "Fart"}) ? "started" : "can't";
+		// A fart is always a plan for the desire to poo. A plan that the creature makes by its own wish is not forced, so
+		// the creature can take up reactions while it farts.
+		result =
+		    minds.ForcePlan(*entity, {.desire = creature_desires::Desire::Poo, .action = "Fart", .forced = command.value == 0})
+		        ? "started"
+		        : "can't";
 		break;
 	case Kind::Puke:
 		result = minds.Puke(*entity) ? "started" : "can't";
@@ -861,6 +883,7 @@ void Runner::GiveCreatureCommand(const Command& command)
 	case Kind::KnockOut:
 	case Kind::BringRound:
 	case Kind::FightAbort:
+	case Kind::RemoveCreature:
 	case Kind::TieLeashToCreature:
 		result = GiveFightCommand(*entity, command);
 		break;
@@ -985,6 +1008,9 @@ void Runner::GiveCreatureCommand(const Command& command)
 	case Kind::AttachObjectScriptSound:
 	case Kind::SayLine:
 	case Kind::PlayGuidanceVoice:
+	case Kind::PlayBankSample:
+	case Kind::ReleaseBankSample:
+	case Kind::StormBolt:
 	case Kind::ScriptRelease:
 	case Kind::FillSiteIcons:
 	case Kind::BuildWorshipSites:
@@ -996,6 +1022,7 @@ void Runner::GiveCreatureCommand(const Command& command)
 	case Kind::ChargeIconWithSeedHeld:
 	case Kind::TakeIconSeed:
 	case Kind::TapSiteIcon:
+	case Kind::TapStoneHand:
 	case Kind::TapTempleEntrance:
 	case Kind::RemoveObject:
 	case Kind::CreateReaction:
@@ -1005,6 +1032,8 @@ void Runner::GiveCreatureCommand(const Command& command)
 	case Kind::FillBuiltAmount:
 	case Kind::ScaffoldStartsSite:
 	case Kind::DestroyScaffoldSite:
+	case Kind::DestroyObjectByEffect:
+	case Kind::HurtObject:
 	case Kind::ScaffoldClearsGround:
 	case Kind::PauseGame:
 	case Kind::SetGameSpeed:
@@ -1029,6 +1058,8 @@ void Runner::GiveCreatureCommand(const Command& command)
 	case Kind::SetOpenClose:
 	case Kind::LayGateStone:
 	case Kind::WideScreen:
+	case Kind::ScriptFade:
+	case Kind::ScriptScreenText:
 	case Kind::SetInterfaceLevel:
 	case Kind::FlyToBookmark:
 	case Kind::TabToTown:
@@ -1058,6 +1089,7 @@ void Runner::GiveCreatureCommand(const Command& command)
 	case Kind::ClickCreatureAt:
 	case Kind::CameraLooksAt:
 	case Kind::HandTakeNear:
+	case Kind::TapScaffoldNear:
 	case Kind::ClickCreatureNear:
 	case Kind::TapRewardNear:
 	case Kind::RunScript:
@@ -1085,6 +1117,16 @@ void Runner::GiveCreatureCommand(const Command& command)
 	case Kind::PointerOnAltar:
 	case Kind::PointerOnRope:
 	case Kind::PointerOnObject:
+	case Kind::PointerOnTipBubble:
+	case Kind::PointerOnTotem:
+	case Kind::TempleFreeCamera:
+	case Kind::InfiniteInfluenceCheat:
+	case Kind::LoadGeneratedLand:
+	case Kind::LoadMapLand:
+	case Kind::KillVillagers:
+	case Kind::SetSkyPictures:
+	case Kind::HumansJoin:
+	case Kind::MakeTemple:
 		break;
 	case Kind::SetDesire:
 	case Kind::SetPhase:
@@ -1192,10 +1234,9 @@ std::string Runner::GiveCreatureModeCommand(entt::entity creature, const Command
 		return following();
 	case Kind::DoubleClick:
 	{
-		// Two presses of the left button on the creature, a fifth of a second apart
-		const auto now = static_cast<uint32_t>(_seconds * 1000.0f) + 1;
-		mode.Press({.milliseconds = now, .creature = creature});
-		mode.Press({.milliseconds = now + 200, .creature = creature});
+		// Two presses of the left button on the creature: a plain press, then the second press of a double click
+		mode.Press({.doublePress = false, .creature = creature});
+		mode.Press({.doublePress = true, .creature = creature});
 		return following();
 	}
 	case Kind::CameraKeys:

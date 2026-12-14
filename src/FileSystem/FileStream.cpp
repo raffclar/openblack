@@ -10,7 +10,9 @@
 #include "FileStream.h"
 
 #include <cassert>
+#include <cstring>
 
+#include <array>
 #include <stdexcept>
 
 #include <spdlog/fmt/fmt.h>
@@ -89,7 +91,7 @@ void FileStream::Seek(std::size_t position, SeekMode seek)
 
 Stream& FileStream::Read(uint8_t* buffer, std::size_t length)
 {
-	size_t size = std::fread(buffer, 1, length, _file);
+	const size_t size = std::fread(buffer, 1, length, _file);
 	if (size != length)
 	{
 		throw std::runtime_error(fmt::format("Error while reading file"));
@@ -99,7 +101,7 @@ Stream& FileStream::Read(uint8_t* buffer, std::size_t length)
 
 Stream& FileStream::Write(const uint8_t* buffer, std::size_t length)
 {
-	size_t size = std::fwrite(buffer, 1, length, _file);
+	const size_t size = std::fwrite(buffer, 1, length, _file);
 	if (size != length)
 	{
 		throw std::runtime_error(fmt::format("Error while writing file"));
@@ -109,28 +111,26 @@ Stream& FileStream::Write(const uint8_t* buffer, std::size_t length)
 
 std::string FileStream::GetLine()
 {
-	const int MAX_LINE_LENGTH = 1024;
-	char buffer[MAX_LINE_LENGTH];
-	if (fgets(buffer, MAX_LINE_LENGTH, _file) != nullptr)
+	constexpr int k_MaxLineLength = 1024;
+	std::array<char, k_MaxLineLength> buffer;
+	if (fgets(buffer.data(), k_MaxLineLength, _file) != nullptr)
 	{
 		// fgets() includes the newline character in the output,
 		// so we remove it if it's there
-		auto len = strlen(buffer);
+		auto len = strlen(buffer.data());
 		if (len > 0 && buffer[len - 1] == '\n')
 		{
 			buffer[len - 1] = '\0';
 		}
 
-		return std::string(buffer);
+		return {buffer.data()};
 	}
-	else
-	{
-		// EOF or error
-		return std::string();
-	}
+
+	// EOF or error
+	return {};
 }
 
 bool FileStream::IsEndOfFile() const
 {
-	return std::feof(_file);
+	return std::feof(_file) != 0;
 }

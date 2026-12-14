@@ -53,45 +53,6 @@ public:
 		const auto unbindableAccumulator = GetAnyAccumulateActions<UnbindableActionMap>(actions...);
 		return GetBindable(bindableAccumulator) || GetUnbindable(unbindableAccumulator);
 	}
-
-	template <typename... Args>
-	    requires(... && (std::is_same_v<Args, BindableActionMap> || std::is_same_v<Args, UnbindableActionMap>))
-	[[nodiscard]] bool GetChangedAny(Args... actions) const
-	{
-		const auto bindableAccumulator = GetAnyAccumulateActions<BindableActionMap>(actions...);
-		const auto unbindableAccumulator = GetAnyAccumulateActions<UnbindableActionMap>(actions...);
-		return GetBindableChanged(bindableAccumulator) || GetUnbindableChanged(unbindableAccumulator);
-	}
-
-	template <typename... Args>
-	    requires(... && (std::is_same_v<Args, BindableActionMap> || std::is_same_v<Args, UnbindableActionMap>))
-	[[nodiscard]] bool GetRepeatAny(Args... actions) const
-	{
-		const auto bindableAccumulator = GetAnyAccumulateActions<BindableActionMap>(actions...);
-		const auto unbindableAccumulator = GetAnyAccumulateActions<UnbindableActionMap>(actions...);
-		return GetBindableRepeat(bindableAccumulator) || GetUnbindableRepeat(unbindableAccumulator);
-	}
-
-	template <typename... Args>
-	    requires(... && (std::is_same_v<Args, BindableActionMap> || std::is_same_v<Args, UnbindableActionMap>))
-	[[nodiscard]] bool GetAll(Args... actions) const
-	{
-		return (Get(actions) && ...);
-	}
-
-	template <typename... Args>
-	    requires(... && (std::is_same_v<Args, BindableActionMap> || std::is_same_v<Args, UnbindableActionMap>))
-	[[nodiscard]] bool GetChangedAll(Args... actions) const
-	{
-		return (GetChanged(actions) && ...);
-	}
-
-	template <typename... Args>
-	    requires(... && (std::is_same_v<Args, BindableActionMap> || std::is_same_v<Args, UnbindableActionMap>))
-	[[nodiscard]] bool GetRepeatAll(Args... actions) const
-	{
-		return (GetRepeat(actions) && ...);
-	}
 	// clang-format on
 
 	[[nodiscard]] bool Get(ActionMap action) const
@@ -173,6 +134,9 @@ public:
 	/// A message of the mouse from a path that the testbed draws as if with the hand, at the place in window pixels. The
 	/// message comes at the time of the clock that the help reads, as a message of the player's mouse does.
 	virtual void DrawnMouseMessage(glm::ivec2 /*position*/) {}
+	/// A place of the mouse that a hand demonstration replays, at the place in window pixels. The interface gets the
+	/// place at once, as each recorded move is one message of its own.
+	virtual void ReplayedMousePlace(glm::ivec2 /*position*/) {}
 	/// Mouse wheel notches turned this frame, positive away from the user
 	[[nodiscard]] virtual float GetMouseWheelDelta() const = 0;
 	[[nodiscard]] virtual std::array<std::optional<glm::vec3>, 2> GetHandPositions() const = 0;
@@ -214,7 +178,6 @@ public:
 	/// While set (a hand demonstration plays), the player's own mouse moves, buttons and wheel don't reach the game; the
 	/// game's own injected ones still do
 	virtual void SetPlayerMouseBlocked([[maybe_unused]] bool blocked) {}
-	[[nodiscard]] virtual bool IsPlayerMouseBlocked() const { return false; }
 	[[nodiscard]] virtual std::optional<ScriptedPointer> GetScriptedPointer() const { return std::nullopt; }
 	/// Just before the frame takes its events from the window's queue: the scripted pointer takes its moves and buttons
 	/// sent as pumped events (see ScriptedMouse), as SDL takes a real mouse's as it pumps them
@@ -230,10 +193,27 @@ public:
 	[[nodiscard]] virtual bool IsPlayerInputBlocked() const { return false; }
 	/// Whether an event from the window's queue reaches the game, under the lock
 	[[nodiscard]] virtual bool AdmitEvent([[maybe_unused]] const SDL_Event& event) { return true; }
+	/// Just before the frame takes its events from the window's queue: reads the turn of the wheel of the desk mouse that
+	/// waits in the queue. On the desktop the game ignores a forward turn of about 17 notches or more in one frame (see
+	/// focus_loss::KeptWheelUnits), and AdmitEvent then drops the frame's wheel events of the desk mouse.
+	virtual void ReadWheelOfFrame() {}
+	/// The let goes of the desk mouse's held buttons that the game makes when the desktop window loses the focus. Read
+	/// them after each event from the window's queue, and give them to the game as the window's own events.
+	virtual void TakeFocusReleases([[maybe_unused]] const std::function<void(SDL_Event&)>& take) {}
+	/// The buttons of the desk mouse that the game reads as held, as SDL's masks. A button that the game let go of at a
+	/// lost focus reads up until the window system sends its let go or a new press.
+	[[nodiscard]] virtual uint32_t GetDeskButtons() const { return 0; }
 	/// Puts the player's mouse events at the pointer the game follows: while the window has the mouse, the pointer moves
 	/// at the screen's pointer speed, so the same mouse movement sweeps the same share of the view as on the game's
 	/// 800x600 screen. Called for each admitted event before the game sees it
 	virtual void PointPlayerEvent([[maybe_unused]] SDL_Event& event) {}
+	/// Gives each press and each letting go of a mouse button the count of clicks that the game gets from Windows: 2 for
+	/// the second press of a double click, else 1 (see mouse_clicks::Clicks). Call it for each event from the window's
+	/// queue, after PointPlayerEvent and before the game reads the event.
+	virtual void PairClicks([[maybe_unused]] SDL_Event& event) {}
+	/// The mouse buttons that plain presses hold, as a mask of SDL_BUTTON values. The second press of a double click does
+	/// not hold its button.
+	[[nodiscard]] virtual uint32_t PlainHeldButtons() const { return 0; }
 	/// How many pixels the player's pointer moves for each pixel the mouse would move the system's cursor: the screen's
 	/// pointer speed while the window has the mouse, else 1
 	[[nodiscard]] virtual float GetPointerScale() const { return 1.0f; }
@@ -242,7 +222,7 @@ public:
 	[[nodiscard]] virtual float GetPointerSpeedMultiplier() const { return 1.0f; }
 	/// Where the pointer the game follows is in the window, and its buttons held as SDL's masks: the mouse's, the scripted
 	/// pointer's, or none held while the player's devices are kept out
-	[[nodiscard]] virtual glm::ivec2 GetPointerPosition() const { return glm::ivec2(GetMousePosition()); }
+	[[nodiscard]] virtual glm::ivec2 GetPointerPosition() const { return {GetMousePosition()}; }
 	[[nodiscard]] virtual uint32_t GetPointerButtons() const { return 0; }
 	/// Whether the pointer is known yet: the player's cursor has been over the window, or a script or the debug inspector
 	/// holds the pointer. Until then the pointer the game reports only rests in the middle of the window
@@ -282,6 +262,11 @@ public:
 	/// A key goes down, a repeat of a held key too: whether a box on the screen takes the keyboard now. The answer
 	/// stays until the next key goes down. While a box has the keyboard, every action reads as not held
 	virtual void BoxKeyDown([[maybe_unused]] bool boxWantsKeys) {}
+	/// A new frame of input starts: no key went down in it yet
+	virtual void StartKeyFrame() {}
+	/// A key goes down, a repeat of a held key too. False when the key does nothing: it is the same key, with the same
+	/// modifiers, as the last key down that the frame keeps, or the frame keeps the full number of key downs
+	[[nodiscard]] virtual bool KeepKeyDown([[maybe_unused]] const SDL_Event& event) { return true; }
 	/// The player answers a message box of the game, which gives the keyboard back at once
 	virtual void BoxAnswered() {}
 	/// Whether a box has the keyboard, as the last key that went down found it
@@ -295,7 +280,7 @@ public:
 	virtual void PinCursor([[maybe_unused]] bool pinned) {}
 	/// Where the cursor's image is drawn: where it was pinned, else at the pointer. openblack draws the hand as the cursor
 	/// and no separate image
-	[[nodiscard]] virtual glm::ivec2 GetCursorImagePosition() const { return glm::ivec2(GetMousePosition()); }
+	[[nodiscard]] virtual glm::ivec2 GetCursorImagePosition() const { return {GetMousePosition()}; }
 
 	virtual void Frame() = 0;
 	virtual void ProcessEvent(const SDL_Event& event) = 0;

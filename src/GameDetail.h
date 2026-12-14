@@ -22,6 +22,7 @@
 #include "Debug/FrameStatsLog.h"
 #include "Enums.h"
 #include "Game.h"
+#include "Graphics/DrawnFrame.h"
 #include "Graphics/RendererInterface.h"
 
 namespace openblack
@@ -42,12 +43,28 @@ struct Game::FrameLoop
 	uint32_t turnBefore {0};
 	std::chrono::steady_clock::time_point turnsStart;
 	std::chrono::steady_clock::time_point turnsEnd;
+	/// The processor time of the thread of the turns while they played, when the system gives it
+	std::optional<float> turnsCpuMs;
 	/// The clock of the next frame moved on already, and its turns played beside the draw of this frame
 	bool turnsPlayedBeside {false};
+	/// The turn beside the draw stopped between two players. It continues beside the draw of the next frames.
+	bool turnStoppedBeside {false};
+	/// The game stopped in the last frame for a minimised window
+	bool gameStopped {false};
 	/// The clock of the machine for the statistics of this frame, read before the clock of the next frame moved on
 	std::optional<uint32_t> statisticsTicks;
 	/// Open while the turns play beside the draw: the main thread then does not use the services that the turns hold
 	std::optional<MainThreadQueue::TurnElsewhere> turnsElsewhere;
+	/// The frame whose encode runs on the encode thread, beside the steps of the next frame (deviation row 294)
+	struct FrameBeside
+	{
+		/// The end of the frame draws the debug windows
+		bool drawsDebugGui {false};
+	};
+	std::optional<FrameBeside> frameBeside;
+	/// The draws of the last frame that encoded beside the game's thread, which the frame statistics take while the next
+	/// encode runs
+	graphics::DrawCounts besideDrawCounts {};
 };
 } // namespace openblack
 
@@ -57,8 +74,14 @@ namespace openblack::game_detail
 /// The player that the mouse, the keys and the gestures of this computer act for
 PlayerNames LocalInputPlayer();
 
-/// How the game draws its scene into the window, from its camera
-graphics::RendererInterface::DrawSceneDesc SceneDrawDesc(const EngineConfig& config, uint32_t time, bool drawHand);
+/// Fills the frame's drawn copy from the world as the steps of the frame left it. Call it after the steps of the frame
+/// and before the draw. With keepModels, the copy points to a copy of the models, for a draw on another thread while the
+/// steps of the next frame change the models.
+void FillDrawnFrame(graphics::DrawnFrame& frame, const EngineConfig& config, uint32_t time, bool keepModels = false);
+
+/// How the game draws its scene into the window, from the camera of the drawn copy
+graphics::RendererInterface::DrawSceneDesc SceneDrawDesc(const EngineConfig& config, const graphics::DrawnFrame& frame,
+                                                         bool drawHand);
 
 /// A network game with a session: the menu has Exit Online Game and the Multiplayer tab
 bool InNetworkGame();

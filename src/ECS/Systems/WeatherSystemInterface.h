@@ -46,8 +46,8 @@ struct ForcedStorm
 	int32_t cloudCount {8};
 };
 
-/// A storm a miracle lays over the land around a point. It comes in over its fading time, then stays at full strength,
-/// standing still, until the miracle moves it or takes it away; it has no lightning of its own.
+/// A storm a miracle lays over the land around a point. It comes in over its fading time, then stays at full strength
+/// until the miracle takes it away. It has no lightning of its own. Each step, the miracle moves it under its clouds.
 struct MiracleStorm
 {
 	glm::vec3 centre {0.0f};
@@ -79,13 +79,14 @@ struct ScriptStorm
 class WeatherSystemInterface: public SavedStateInterface
 {
 public:
-	virtual ~WeatherSystemInterface() = default;
+	~WeatherSystemInterface() override = default;
 
 	/// Removes every climate and storm, ready for a new island
 	virtual void Reset() = 0;
 
 	// Land script commands (CREATE_WEATHER_CLIMATE*). Index 0 is the global climate. A climate keeps the exact map
-	// position that the script gives as its middle.
+	// position that the script gives as its middle. A new global climate removes the old one. A new local climate
+	// stays next to an old one with the same index, and the commands that name the index change the newest one.
 	virtual void CreateClimate(int32_t index, uint32_t info, const map_coords::MapCoords& centre, float radius1,
 	                           float radius2) = 0;
 	virtual void SetClimateRain(int32_t index, float desire, int32_t dryDays, int32_t rainingDays, int32_t raining) = 0;
@@ -100,6 +101,10 @@ public:
 	virtual void SetStormCreationEnabled(bool enabled) = 0;
 	[[nodiscard]] virtual bool IsClimateSystemEnabled() const = 0;
 	[[nodiscard]] virtual bool IsStormCreationEnabled() const = 0;
+	/// While it is on, the state saves and loads in the form of a saved game. The game keeps the two switches of the
+	/// scripts in no save, and the clear of the land before a load sets them on. Thus a saved game keeps them on, and its
+	/// load sets them on. A world state keeps them as they are.
+	virtual void SetSavedGameForm(bool /*on*/) {}
 
 	// Debug tools
 	/// Lays a storm over the whole island, in place of any forced before it
@@ -137,8 +142,8 @@ public:
 	virtual void RemoveMiracleStorm(entt::entity storm) = 0;
 
 	// Scripts' weather things
-	/// A weather thing a script makes at a point, with the storm it brings there: the thing, which follows its storm
-	/// each turn and goes once the storm has ended, unless a script still holds it
+	/// A weather thing a script makes at a point, with the storm it brings there: the thing, which stands on the land
+	/// under its storm each turn and goes once the storm has ended, unless a script still holds it
 	virtual entt::entity CreateWeatherThing(const ScriptStorm& storm) = 0;
 	/// A script changes the storm a weather thing brought: the change is made to the storm as it is, keeping its age, or to
 	/// the storm as it last was, brought back new, once it has ended. Its waits to its next lightning are drawn afresh.
@@ -147,10 +152,10 @@ public:
 	/// Whether the wind blows a weather thing's storm along. False when the thing is not a weather thing.
 	virtual bool SetWeatherThingAffectedByWind(entt::entity thing, bool affected) = 0;
 	/// A weather thing's storm sets off for a place, at its speed; false for a thing that is no weather thing. A storm that
-	/// has ended takes no notice.
+	/// ended in this turn also takes the place. A thing that lost its storm takes no notice.
 	virtual bool MoveWeatherThing(entt::entity thing, glm::vec3 destination) = 0;
 	/// How fast a weather thing's storm travels to where it is going, metres a second; false for a thing that is no
-	/// weather thing. A storm that has ended takes no notice.
+	/// weather thing. A storm that ended in this turn also takes the speed. A thing that lost its storm takes no notice.
 	virtual bool SetWeatherThingSpeed(entt::entity thing, float speed) = 0;
 	/// The speed that a script reads of a weather thing, metres a second: the speed of its storm, or 0 once the thing has
 	/// lost its storm. None for a thing that is no weather thing.

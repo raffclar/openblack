@@ -15,6 +15,7 @@
 #include <numbers>
 
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "3D/MapCoords.h"
 #include "Common/GUtilsAngle.h"
@@ -106,6 +107,44 @@ shield::DomePose shield::StepDome(const DomeShape& shape, DomeState& state, floa
 	return pose;
 }
 
+float shield::PoseAngle(const std::array<float, 13>& pose)
+{
+	// The first row of the turn is the cosine and the sine of the angle, times the size
+	return Wrap(portable_math::Atan2(pose[2], pose[0]));
+}
+
+shield::RestoredDome shield::RestoreDome(const DomeShape& table, const SavedDome& saved, float turnSeconds)
+{
+	constexpr size_t k_HeightAt = 10;
+	constexpr size_t k_ScaleAt = 12;
+	RestoredDome dome {
+	    .shape = table,
+	    .state = {.angle = saved.angle, .bob = saved.bob, .dieTime = saved.dieTime, .dying = saved.dying},
+	    .turns = saved.turns,
+	    .solidScale = saved.solidScale,
+	    .alpha = static_cast<float>(saved.alpha),
+	};
+	dome.shape.finalScale = saved.finalScale;
+	dome.shape.startScale = saved.startScale;
+	dome.shape.startSpin = saved.startSpin;
+	dome.shape.endSpin = saved.endSpin;
+	dome.pose = {
+	    .scale = saved.pose[k_ScaleAt],
+	    .angle = saved.angle,
+	    .height = saved.height,
+	    .drawn = !(DomeAge(saved.turns, turnSeconds) < k_DomeHiddenSeconds),
+	    .gone = false,
+	};
+	dome.previous = {
+	    .scale = saved.lastPose[k_ScaleAt],
+	    .angle = PoseAngle(saved.lastPose),
+	    .height = saved.height + (saved.lastPose[k_HeightAt] - saved.pose[k_HeightAt]),
+	    .drawn = saved.turns > 0 && !(DomeAge(saved.turns - 1, turnSeconds) < k_DomeHiddenSeconds),
+	    .gone = false,
+	};
+	return dome;
+}
+
 float shield::DomeAlpha(float strength)
 {
 	const auto byte = static_cast<uint8_t>(std::clamp(std::min(strength, 1.0f) * 255.0f, 0.0f, 255.0f));
@@ -125,6 +164,33 @@ float shield::DyingEffectAlpha(float alpha, float dieTime)
 bool shield::NeedsRescale(float drawnScale, float solidScale)
 {
 	return x87::Greater(std::abs(drawnScale - solidScale), k_DomeRescaleStep);
+}
+
+std::optional<shield::DomeBreakUp> shield::DomeAtBreakUp(const DomeShape& shape, DomeState state, const DomePose& pose,
+                                                         uint32_t turns, float solidScale, bool stepFirst, float turnSeconds)
+{
+	DomeBreakUp dome {.pose = pose, .solidScale = solidScale};
+	if (!stepFirst)
+	{
+		return dome;
+	}
+	dome.pose = StepDome(shape, state, DomeAge(turns + 1, turnSeconds), turnSeconds);
+	if (dome.pose.gone)
+	{
+		return std::nullopt;
+	}
+	if (NeedsRescale(dome.pose.scale, dome.solidScale))
+	{
+		dome.solidScale = dome.pose.scale;
+	}
+	return dome;
+}
+
+glm::mat4 shield::DomeBreakUpModel(glm::vec3 placeOnLand, const DomeBreakUp& dome)
+{
+	// The dome keeps no turn of its own as a thing: its spin is only in the model that the game draws
+	const glm::vec3 place(placeOnLand.x, placeOnLand.y + dome.pose.height, placeOnLand.z);
+	return glm::scale(glm::translate(glm::mat4(1.0f), place), glm::vec3(dome.solidScale));
 }
 
 shield::DomeVolume shield::VolumeOf(glm::vec3 meshHalfExtent, float scale)
@@ -292,17 +358,17 @@ glm::vec2 shield::AwayFrom(glm::vec2 centre, glm::vec2 villager, float turn, flo
 	return StepAlong(villager, angle, metres);
 }
 
-bool shield::TownIgnoresShield(Reaction reaction, bool townAttackedByShieldPlayer, bool physical)
+bool shield::TownIgnoresShield(Reaction reaction, bool townAttackedByShieldPlayer)
 {
 	return townAttackedByShieldPlayer &&
-	       (reaction == Reaction::ReactToMagicShield || (!physical && reaction == Reaction::ReactToMagicShieldStruck));
+	       (reaction == Reaction::ReactToMagicShield || reaction == Reaction::ReactToMagicShieldStruck);
 }
 
-float shield::ImpressiveMultiplier(Reaction reaction, bool townAttackedByShieldPlayer, bool physical)
+float shield::ImpressiveMultiplier(Reaction reaction, bool townAttackedByShieldPlayer)
 {
-	if (TownIgnoresShield(reaction, townAttackedByShieldPlayer, physical))
+	if (TownIgnoresShield(reaction, townAttackedByShieldPlayer))
 	{
 		return 0.0f;
 	}
-	return !physical && reaction == Reaction::ReactToMagicShieldDestroyed ? k_DestroyedImpressiveness : 1.0f;
+	return reaction == Reaction::ReactToMagicShieldDestroyed ? k_DestroyedImpressiveness : 1.0f;
 }

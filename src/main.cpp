@@ -7,7 +7,10 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <charconv>
+
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -15,8 +18,10 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <typeinfo>
 #include <utility>
 #include <vector>
@@ -31,19 +36,29 @@
 #include <processenv.h>
 // clang-format on
 #endif
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 
+#include "3D/GeneratedLandChoices.h"
 #include "Common/BuildVersion.h"
 #include "Common/CrashHandler.h"
 #include "Common/DeveloperTools.h"
+#include "Common/ErrorReportsInterface.h"
+#include "Common/ErrorReportsRules.h"
 #include "Common/FatalMessage.h"
 #include "Common/MainThreadQueue.h"
 #include "Common/Platform.h"
 #include "Common/SystemLibraries.h"
+#include "Common/ThreadPriority.h"
 #include "Creature/BonusCreatures.h"
 #include "Debug/ScenarioPlayer.h"
+#include "Debug/ScreenshotSeries.h"
+#include "ECS/ComputerPlayerStart.h"
 #include "EngineConfig.h"
 #include "Game.h"
 #include "LaunchSwitches.h"
+#include "Locator.h"
 #include "Online/GameOrigin.h"
 #include "Online/JoinName.h"
 #include "Online/ServerKeyPin.h"
@@ -183,6 +198,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		    cxxopts::value<std::vector<std::string>>()->default_value("all=debug"))
 		("background", "Tools: keep the window out of the way of the desk: it never takes the focus, never comes to the front, never holds or moves the mouse, and it stays in a window (the display mode is ignored). Input from the inspector still works.")
 		("dynamic-tree-shadows", "Trees cast their shadows as they are drawn each frame, swaying with them, rather than baked into the land as the game does.")
+		("maximum-detail", "Start with the \"maximum detail\" option on: models, the land and effects show their most detailed form at all distances. Far villagers still change into their small shadows.")
 		("pre-intro", "Play the pre-intro film at start-up, as the game does on a first run.")
 		("new-game", "Start a new game on the first land, as the game's own new game option does, rather than continue from the save on exit.")
 		("lobby", "The https:// origin of the lobby for the online services. The web build uses the origin of the page for any value.", cxxopts::value<std::string>()->default_value("https://bw.zanidrak.com"))
@@ -203,30 +219,38 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 	options.add_options("Developer")
 		("u,ui-scale", "Scaling of the GUI", cxxopts::value<float>()->default_value("1.0"))
 		("s,start-level", "Level that is loaded at start-up: a script in Scripts, such as Land2.txt, or a playground such as Playgrounds/construct.txt, which starts without the story", cxxopts::value<std::string>()->default_value(std::string(openblack::k_DefaultStartLevel)))
+		("no-computer-gods", "Tools: on this computer alone, the god slots that no player holds stay empty, with no computer gods, to measure the cost of the villages alone. A network game ignores it.")
 		("gods-ring-map", "Start on the network map for 32 gods instead of a level, as the game server does with the same switch.")
 		("screenshot-frame", "Request a screenshot of the backbuffer at a certain frame number.", cxxopts::value<uint32_t>())
 		("screenshot-path", "Path of the request a screenshot of the backbuffer.", cxxopts::value<std::filesystem::path>()->default_value("screenshot.png"))
+		("screenshot-count", "Tools: with --screenshot-frame, take this many pictures to record the game in motion, also where the browser cannot record the game. With more than one, each picture adds its frame number to the name of --screenshot-path: shot.png gives shot_001200.png at frame 1200.", cxxopts::value<uint32_t>()->default_value("1"))
+		("screenshot-every", "Tools: with --screenshot-count, the frames from one picture to the next (1 for each frame).", cxxopts::value<uint32_t>()->default_value("1"))
 		("device-restore-frame", "For tests: make the graphics device again at this frame, as after a lost device.", cxxopts::value<uint32_t>())
 		("device-loss-frame", "For tests: lose the graphics device at this frame, then find the loss and make the device again.", cxxopts::value<uint32_t>())
+		("resize-window", "For tests: give the window a new size after this frame, as FRAME:WIDTHxHEIGHT (for example 300:1600x900), so that two runs change the size of the window at the same frame.", cxxopts::value<std::string>())
 		("frame-stats", "Log the average and 95th percentile frame time, the profiler stages and the memory in use every so many frames (0 for never), and each frame of 10 ms or more with its stages.", cxxopts::value<uint32_t>()->default_value("0"))
 		("frame-stats-views", "With --frame-stats, also profile and log the GPU time of each render view.")
+		("lake-mirrors", "Developer switch: how the lakes above the sea draw their mirrors, in words that commas divide: off, no-floor, no-rects, occlusion, no-share, half=<share of the screen>, join=<height>, alternate=<share of the screen>.", cxxopts::value<std::string>()->default_value(""))
 		("ai-times", "Tools: log the mean and longest time of the seen list, the mind and the hand of each computer god each time this many turns go by (0 for never).", cxxopts::value<uint32_t>()->default_value("0"))
 		("turn-step-times", "Tools: log the time of each step of each turn that takes this many milliseconds or more.", cxxopts::value<float>())
+		("mind-frame-budget", "Developers: the milliseconds that the computer minds can use in one frame. A turn whose minds use them stops between two players and continues in the next frame (deviation row 288). 0 for never. 8 by default, but none by default with --sim-frame-ms or --sim-fast, because the budget follows the machine's clock and the frames of two runs would not be the same.", cxxopts::value<float>())
 		("frame-stats-out", "With --frame-stats, write each frame of the run (its time, its time on the processor and the game turn) into this CSV file when the game ends.", cxxopts::value<std::string>())
 		("no-stage-times", "Tools: do not time the profiler stages, also when --frame-stats, a benchmark, the run record or the profiler window reads them. A measured run then costs what a player's game costs. The frame times stay correct, and the stage times are zero.")
 		("no-first-frame-warm-up", "Do not draw the first frame of a land behind the loading screen. Then the first frames of the game make the renderer's pipelines and render targets.")
+		("instance-walk", "Developer: how the renderer walks the things with a model in each frame. kept (the default) keeps what it found for the things that show nothing; full visits each thing; check does both and logs each frame where they give different instances.", cxxopts::value<std::string>()->default_value("kept"))
 		("parallel-draw-encode", "Developer: let worker threads encode some of the draws at the same time as the game's thread, in the same order and with the same picture. By default the game's thread encodes all draws.")
-		("unlock-bonus-creatures", "Debug: take the Creature Breeder's bonus creatures as unlocked, which the game only had once an unlock from outside it was installed: all, or some of leopard, horse, mandrill, gorilla and rhino joined by commas. None by default, as on a normal install.", cxxopts::value<std::string>())
+		("unlock-bonus-creatures", "Debug: take the Creature Breeder's bonus creatures as unlocked, which the game only had once an unlock from outside it was installed: all, none, or some of leopard, horse, mandrill, gorilla and rhino joined by commas. All by default.", cxxopts::value<std::string>())
 		("football-add-on", "Debug: turn on the switch of the free Soccer Add-On. Towns then build football pitches, and their villagers play football. Off by default, as on a normal install. It has no effect in a multiplayer game.")
 		("no-draw", "Tools: open the window but draw nothing on the graphics card, so that a long run that the inspector drives does not wait on a busy graphics card. Screenshots are black.")
 		("skip-logos", "Leave out the logo pictures at start-up, and the pre-intro film of a first run.")
+		("tips-screenshot", "Tools: save a picture of the tips screen at full fade, with its tip and version text, to this file. The renderer takes it, so it works with --background.", cxxopts::value<std::string>())
 		("logo-effect", "For developers and tools: play the logo effect before the first game, as a plain start does. A developer's or a tool's run otherwise leaves it out.")
 		("continue", "For developers and tools: start as a plain start does, a run of a developer too. The save on exit of the profile loads, with the menu over it, or a new game starts when there is none. A developer's or a tool's run otherwise starts a new game.")
 		("skip-opening", "For developers: start the new game with the start-of-game question answered, the story then going as it does for that answer: creature (straight to choosing a creature, the opening skipped), story (all of the first land's creature tutorial skipped too), old (keep the old creature; story when the profile has none), cow (debug: skip the creature choice, the Cow is the player's creature), normal; or ask, to be asked it as every new game is.", cxxopts::value<std::string>())
 		("direct-start-creature", "Debug only: with -s on a land after the first, start that land's story directly (its control script runs) and make the player's creature of this species (cow, tiger, leopard, wolf, lion, horse, tortoise, zebra, brownbear, polarbear, sheep, chimp, ogre, mandrill, rhino, gorilla, giantape) where the land loads the creature that came through the vortex. A creature that came through, or one the player has, is used instead. The start-of-game question is answered normal unless --skip-opening says otherwise. Has no effect on the first land.", cxxopts::value<std::string>())
 		("play-video", "Play a full-screen video once the land is loaded: intro, fall (the falling spell, which needs the player's creature) or a path such as Data/logo.bik.", cxxopts::value<std::string>()->default_value(""))
 		("film-surface", "Debug: the 16-bit surface that each film picture goes through: 555 (the default, as the game on the display cards of today), 565 (as on cards with no 555) or none (the full colour of the decoder).", cxxopts::value<std::string>()->default_value(""))
-		("profile-folder", "For developers and tests: keep the players' profiles and their creatures in this folder rather than the Profiles folder in the working folder, as on a first start when it is empty. Without it, a developer's or a tool's run (a level, the testbed, a scenario, --skip-opening, --skip-logos, the inspector, a seed, a video, a number of frames or a screenshot asked for) plays as a profile of its own, kept apart, and never sees the new player's box.", cxxopts::value<std::string>())
+		("profile-folder", "For developers and tests: keep the players' profiles and their creatures in this folder rather than the Profiles folder in the working folder, as on a first start when it is empty (with --skip-opening, the new player gets the profile of one who gives no name, and sees no name box). Without it, a developer's or a tool's run (a level, the testbed, a scenario, --skip-opening, --skip-logos, the inspector, a seed, a video, a number of frames or a screenshot asked for) plays as a profile of its own, kept apart, and never sees the new player's box.", cxxopts::value<std::string>())
 		("seed", "Start every random number the game draws from this seed and pin the date the game reads (1 January 2001), so that two runs of the same scenario with a fixed frame time and the same input go the same way.", cxxopts::value<uint32_t>())
 		("sim-fast", "Tools: the fast simulation mode. The game plays its frames one after the other as fast as the processor can and draws none of them (see --sim-draw-every). Each frame takes the fixed game time of --sim-frame-ms, 20 ms by default in this mode, so the turns are the same as at the normal speed.")
 		("sim-frame-ms", "Tools: each frame takes this fixed game time in milliseconds (1 to 1000) from the first frame. It can have a part of a millisecond, such as 16.7 for 60 frames a second. Without --sim-fast, each frame also waits until it took this time in real time, so the run goes at the normal speed.", cxxopts::value<double>())
@@ -234,7 +258,10 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("sim-until-turn", "Tools: stop the game once it gets to this game turn.", cxxopts::value<uint32_t>())
 		("join-part-at", "Tests: at this turn the world of this computer draws one synced random number more, so that it parts from the server's world and resynchronises.", cxxopts::value<uint32_t>())
 		("join-creature", "Tests: with --join, send this creature file before the start in place of the creature of the player's profile.", cxxopts::value<std::string>())
+		("join-build-id", "Tests: with --join, give this build id in the join in place of the build id of this build, so that the game server refuses the join with \"version\".", cxxopts::value<std::string>())
 		("join-part-again", "Tests: with --join-part-at, the world parts again after each load of the server's world, so that the resyncs do not work and the game shows the out-of-sync box.")
+		("map-piece-delay-ms", "Tests: wait this many milliseconds before each request of a piece of a map that the lobby room downloads, so that a test can change the map while the download runs.", cxxopts::value<uint32_t>())
+		("join-load-delay", "Tests: with --join, tell the game server this many seconds late that the world loaded, as a slow computer does. The other players of a lobby game then see the pause for the loads.", cxxopts::value<uint32_t>())
 		("sim-network-game", "Tools: play the world as a network game does, with no network: the P key, the menu, the temple and the films do not stop the game's clock, and the turns read no part of a frame.")
 		("throw-lead-latency-ms", "Tools: a fixed latency in milliseconds for the reports of the hand. A throw moves its start along the flight by one turn for each 100 ms, at most 5 turns. Without it the game measures the latency on its clock.", cxxopts::value<uint32_t>())
 		("sim-gods-need-no-temple", "Tests: a god with no temple stays in a network game, for a land that makes no temple at its start (a story land). Each computer of a network game needs the same switch.")
@@ -243,10 +270,12 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("sim-conditions", "Tools: the winning conditions of a network game, as the host picks them: [LAND:]NAME=VALUE,... with the names of Online Maps/ConditionTemplate.txt or their numbers from 0 (for example WC_HOUSES_BUILT=3,WC_GROW_TREES=5). A client of a game server takes the conditions of the server.", cxxopts::value<std::string>())
 		("sim-leave-at", "Tests: at this turn the player of a network game leaves it as a player does, by Escape, Exit Online Game and Leave Game.", cxxopts::value<uint32_t>())
 		("sim-info-box-back-at", "Tests: at this turn the player of a network game clicks Back in the land information box. The player leaves the network game.", cxxopts::value<uint32_t>())
+		("sim-account-editor", "Tools: the game acts as a build that players get, with a signed-in account that has the editor right (granted) or does not have it (refused). Use it to check the editor rule of a single player game.", cxxopts::value<std::string>())
+		("sim-account-debugger", "Tools: the game acts as a build that players get, with a signed-in account that has the debugger right (granted) or does not have it (refused). Use it to check the rule of the debug menu bar of a single player game.", cxxopts::value<std::string>())
 		("sim-still-hand", "Tools: the hand stays where it starts and does not follow the pointer, so that runs at other frame rates get the same input from the hand.")
 		("sim-no-hand-reports", "Tools: the player's computer sends no report of its hand and its view in its commands, in a network game and in a single player game. The reports carry the camera, which moves at each frame, so two runs with the same seed get the same commands only with this switch.")
 		("sim-checksums", "Tools: write the checksum of the synced world at the end of each turn to this file, as JSON lines (- for the standard output, as the web build needs). Two builds that play the same land, seed and commands must write the same lines.", cxxopts::value<std::string>())
-		("sim-checksum-parts", "Tools: with --sim-checksums, also write the hash of each part of the synced world, to find the part where two builds part.")
+		("sim-checksum-parts", "Tools: with --sim-checksums, also write the hash of each part of the synced world and the synced seed, draws, music and land, to find the part where two builds part.")
 		("sim-checksum-fields", "Tools: as --sim-checksum-parts, and the hash of each field of each component too.")
 		("sim-checksum-dump", "Tools: with --sim-checksums, write each field of each row of some components at one turn, as TURN:Component,Component (for example 7:CreatureMindState), to compare two builds value by value.", cxxopts::value<std::string>())
 		("sim-frame-guard", "Tools: log each frame step that changes the synced world, and the components that it changes. The synced world must change only in the game turns. The run is slower.")
@@ -255,12 +284,15 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("sim-frame-guard-from", "Tools: the turn at which --sim-frame-guard starts to look (0 by default).", cxxopts::value<uint32_t>()->default_value("0"))
 		("sim-all-computer-gods", "Tools: every god with a citadel is a computer god, also the god of this computer, and no human plays (the AI soak). The hand of this computer does nothing.")
 		("sim-ai-seed", "Tools: the seed of the personalities of the computer gods (the AI soak).", cxxopts::value<uint32_t>())
+		("sim-random-alignment-slots", "Tools: the god slots from 0 whose computer god and its creature start at a random alignment in a tool run, such as 1,2.", cxxopts::value<std::string>())
+		("sim-world-seed", "Tools: start the synced seed of each map at this value, in place of the 0 of the game, so that a story land has another life for each value. Not for a network game.", cxxopts::value<uint32_t>())
 		("sim-play-commands", "Tools: do the commands of this file (as --sim-commands writes it) at their turns, and no command of the player of this computer, as a computer that only receives the commands of a network game.", cxxopts::value<std::string>())
 		("sim-trace-draws", "Tools: write each draw on the synced random seed to this file, with its turn and the place of its call in the source (tools/sim/draw_trace.py compares two files).", cxxopts::value<std::string>());
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	// The testbed and its scenarios are developer tools: a build without them has no such options
 	options.add_options("Developer")
 		("testbed", "Start on the flat creature testbed, a plane with a lake, instead of a level.")
+		("landgen", "Start on the land that the land generator makes from this seed, instead of a level: an island with mountains, rivers, lakes and biomes. The game folder must have the landscapes of the story. Choices can follow the seed as in the path of a generated land, such as 7;trees=4000 for 40 times the stands of trees.", cxxopts::value<std::string>())
 		("scenario", "Start on the testbed and run the testbed scenario of this id, such as benchmark.creatures_100.", cxxopts::value<std::string>())
 		("join-name", "With --join on the local network (no ticket), send this profile name to the game server in place of the name of a profile. The server refuses an empty name, a name with a control character and a name of more than 64 bytes.", cxxopts::value<std::string>())
 		("scenario-check", "With --scenario, run the scenario's checks of its own outcome, write their report to the console, and quit with the exit code 0 when they pass, 1 when one fails, 2 when the scenario states none. Tools and the merge train use this.")
@@ -275,10 +307,13 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("sim-row-dump-keep", "Tools: with --sim-row-dump, the count of the last turns of which the dump keeps the rows.", cxxopts::value<uint32_t>()->default_value("8"))
 		("sim-world-states", "Tools: write the world state of this computer to this folder at the end of each turn of --sim-world-state-turns, with a map of its synced bytes (tools/sim/save_diff.py --synced compares two computers).", cxxopts::value<std::string>())
 		("sim-world-state-turns", "Tools: with --sim-world-states, the turns, such as 250 or 100,250,400.", cxxopts::value<std::string>())
+		("sentry-test-error", "Developers: after the start, throw an exception with the message \"Sentry test error\" and the time, to test the error reports. The player's option for the reports must be on.")
+		("sentry-test-trap", "Developers: after the start, stop the game with a trap of the processor (in the web game, a trap of the WebAssembly code), to test the crash reports. The player's option for the reports must be on.")
 		("turn-api-check", "Developers: find the turn code that uses the graphics, the renderer or the audio directly, not through the queue of the main thread. report: the log gets each place and its count as the game ends. fail: the first such call stops the game.", cxxopts::value<std::string>())
-		("turn-beside-draw", "Developers: the turns of the next frame play on another thread beside the end of the draw of this frame (deviation row 153). A pause, a speed change, an inspector edit or a hand click then acts one turn later.");
+		("draw-read-check", "Developers: find the reads of the registries of the world in the draw of the scene and of the film. The draw must read only the drawn copy. report: the log gets each kind of read and its count as the game ends. fail: the first such read stops the game.", cxxopts::value<std::string>())
+		("turn-beside-draw", "Developers: on (the default): the turns of the next frame play on another thread beside the encode of the draw of this frame, on all lands (deviation row 153). A pause, a speed change, an inspector edit or a hand click then acts one turn later. off: the turns always play in their frame. auto: beside the draw on the map for 32 gods only. Give the value after a \"=\" or as the next word. With no value, the switch is on.", cxxopts::value<std::string>()->default_value("on")->implicit_value("on"))
+		("encode-overlap", "Developers: on (the default): with the Maximum detail option on, the encode of a frame for the graphics runs on another thread beside the steps of the next frame (deviation row 294). The picture then shows one frame after the input. off: the frame encodes in its own frame. Give the value after an equals sign, such as --encode-overlap=off. With no value, the switch is on.", cxxopts::value<std::string>()->default_value("on")->implicit_value("on"));
 #endif
-#if defined(OPENBLACK_INSPECTOR)
 	options.add_options("Developer")
 		("sim-record", "Tools: write the run record to this file, as JSON lines: the player's creature, the counts, the times and the problems that the stability checks find. Starts the inspector on a free port when --inspect-port is not given.", cxxopts::value<std::string>())
 		("sim-record-every", "Tools: with --sim-record, write a record each time this many game turns go by.", cxxopts::value<uint32_t>()->default_value("100"))
@@ -299,7 +334,6 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("fight-autopilot-stage", "The stage of the fight lesson that the autopilot starts at: hit, hits, block, step or bout.", cxxopts::value<std::string>())
 		("fight-autopilot-sequence", "The moves of the sequence policy, as seconds:move pairs divided by commas (\"1:high,2.5:block,4:step_back\").", cxxopts::value<std::string>())
 		("fight-transcript-dir", "Write the transcript of each creature fight to this folder, as one file of JSON lines a fight. Starts the inspector on a free port when --inspect-port is not given.", cxxopts::value<std::string>());
-#endif
 	// clang-format on
 
 	try
@@ -313,6 +347,18 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 			if (ownArguments.empty() || !openblack::launch_switches::IsSwitchArgument(argument))
 			{
 				ownArguments.push_back(argument);
+			}
+		}
+		// An option with an optional value takes the value that follows it as well as the value after a "="
+		std::vector<std::string> joinedStorage;
+		{
+			const std::vector<std::string_view> texts(ownArguments.begin(), ownArguments.end());
+			joinedStorage =
+			    openblack::developer_tools::JoinOptionalValues(texts, openblack::developer_tools::k_OptionalValueOptions);
+			ownArguments.clear();
+			for (auto& text : joinedStorage)
+			{
+				ownArguments.push_back(text.data());
 			}
 		}
 		// A build without the developer tools ignores the developer options and their values. The game log tells which.
@@ -332,7 +378,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		if (result["help"].as<bool>())
 		{
 			// The help of a build without the developer tools shows only the options of the player
-			std::cout << (openblack::developer_tools::k_Built ? options.help() : options.help({""})) << std::endl;
+			std::cout << (openblack::developer_tools::k_Built ? options.help() : options.help({""})) << '\n' << std::flush;
 			returnCode = EXIT_SUCCESS;
 			return false;
 		}
@@ -379,15 +425,15 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 			}
 		}
 
-		static const std::map<std::string_view, openblack::windowing::DisplayMode> displayModeLookup = {
+		static const std::map<std::string_view, openblack::windowing::DisplayMode> k_DisplayModeLookup = {
 		    std::pair {"windowed", openblack::windowing::DisplayMode::Windowed},
 		    std::pair {"fullscreen", openblack::windowing::DisplayMode::Fullscreen},
 		    std::pair {"borderless", openblack::windowing::DisplayMode::Borderless},
 		};
 
 		openblack::windowing::DisplayMode displayMode;
-		auto displayModeIter = displayModeLookup.find(result["window-mode"].as<std::string>());
-		if (displayModeIter != displayModeLookup.cend())
+		auto displayModeIter = k_DisplayModeLookup.find(result["window-mode"].as<std::string>());
+		if (displayModeIter != k_DisplayModeLookup.cend())
 		{
 			displayMode = displayModeIter->second;
 		}
@@ -443,18 +489,22 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 			                             RRF_RT_REG_SZ, nullptr, nullptr, &dataLen);
 			if (status == ERROR_SUCCESS)
 			{
-				char* path = new char[dataLen];
+				// The string owns the buffer, so that nothing stays allocated after the read
+				std::string path(dataLen, '\0');
 				status = RegGetValue(HKEY_CURRENT_USER, "SOFTWARE\\Lionhead Studios Ltd\\Black & White", "GameDir",
-				                     RRF_RT_REG_SZ, nullptr, path, &dataLen);
-
-				args.gamePath = std::string(path);
+				                     RRF_RT_REG_SZ, nullptr, path.data(), &dataLen);
+				path.resize(status == ERROR_SUCCESS ? std::char_traits<char>::length(path.c_str()) : 0);
+				args.gamePath = std::move(path);
 			}
 			else
 #endif
 			{
-				throw cxxopts::exceptions::option_has_no_value("game-path");
+				// With no folder of the game, the game shows the first-start window, which gets the game files from the
+				// site (deviation 313). Without a window or a site, the game shows the message of the missing folder.
+				args.gamePath.clear();
 			}
 		}
+		// NOLINTNEXTLINE(readability-misleading-indentation): the preprocessor branch above gives this indent
 		else
 		{
 			args.gamePath = result["game-path"].as<std::string>();
@@ -486,6 +536,11 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 			                            : std::nullopt,
 			    .origin = openblack::online::GameOrigin::Lan,
 			    .serverKey = JoinKeyOf(result),
+			    .testBuildId = result.count("join-build-id") != 0 ? std::optional(result["join-build-id"].as<std::string>())
+			                                                      : std::nullopt,
+			    .testLoadDelaySeconds = result.count("join-load-delay") != 0
+			                                ? std::optional(result["join-load-delay"].as<uint32_t>())
+			                                : std::nullopt,
 			};
 			// A ticket of the lobby makes the game a game of the internet lobby
 			args.networkJoin->origin = openblack::online::OriginOfJoin(args.networkJoin->ticket);
@@ -532,7 +587,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 				if (!picks.has_value())
 				{
 					std::cerr << "The winning conditions of --sim-conditions are not NAME=VALUE,... with each condition once."
-					          << std::endl;
+					          << '\n';
 					returnCode = EXIT_FAILURE;
 					return false;
 				}
@@ -585,6 +640,21 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 			{
 				simulation.soak.aiSeed = result["sim-ai-seed"].as<uint32_t>();
 			}
+			if (result.count("sim-random-alignment-slots") != 0)
+			{
+				auto slots = openblack::computer_player::ParseSlotList(result["sim-random-alignment-slots"].as<std::string>());
+				if (!slots.has_value())
+				{
+					std::cerr << "--sim-random-alignment-slots needs god slots from 0 with a comma between them" << '\n';
+					returnCode = EXIT_FAILURE;
+					return false;
+				}
+				simulation.randomAlignmentSlots = std::move(*slots);
+			}
+			if (result.count("sim-world-seed") != 0)
+			{
+				simulation.worldSeed = result["sim-world-seed"].as<uint32_t>();
+			}
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 			if (result.count("sim-row-dump") != 0)
 			{
@@ -603,7 +673,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 				        : std::nullopt;
 				if (!turns.has_value())
 				{
-					std::cerr << "--sim-world-states needs --sim-world-state-turns with a list such as 100,250" << std::endl;
+					std::cerr << "--sim-world-states needs --sim-world-state-turns with a list such as 100,250" << '\n';
 					returnCode = EXIT_FAILURE;
 					return false;
 				}
@@ -635,12 +705,53 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 				throw cxxopts::exceptions::parsing("--turn-api-check is off, report or fail");
 			}
 		}
-		args.turnBesideDraw = result.count("turn-beside-draw") != 0;
+		if (result.count("draw-read-check") != 0)
+		{
+			const auto check = result["draw-read-check"].as<std::string>();
+			if (check == "report")
+			{
+				args.drawReadCheck = openblack::ecs::DrawReadCheck::Report;
+			}
+			else if (check == "fail")
+			{
+				args.drawReadCheck = openblack::ecs::DrawReadCheck::Fail;
+			}
+			else if (check != "off")
+			{
+				throw cxxopts::exceptions::parsing("--draw-read-check is off, report or fail");
+			}
+		}
+		if (const auto mode = openblack::turn_beside_draw::ModeOf(result["turn-beside-draw"].as<std::string>());
+		    mode.has_value())
+		{
+			args.turnBesideDraw = *mode;
+		}
+		else
+		{
+			throw cxxopts::exceptions::parsing("--turn-beside-draw is on, off or auto");
+		}
+		if (const auto overlap = result["encode-overlap"].as<std::string>(); overlap == "on" || overlap == "off")
+		{
+			args.encodeOverlap = overlap == "on";
+		}
+		else
+		{
+			throw cxxopts::exceptions::parsing("--encode-overlap is on or off");
+		}
 #endif
 		if (result.count("screenshot-frame") != 0)
 		{
-			args.requestScreenshot = std::make_pair(result["screenshot-frame"].as<uint32_t>(),
-			                                        result["screenshot-path"].as<std::filesystem::path>());
+			const openblack::screenshot_series::Series series {
+			    .first = result["screenshot-frame"].as<uint32_t>(),
+			    .count = std::max(1u, result["screenshot-count"].as<uint32_t>()),
+			    .every = std::max(1u, result["screenshot-every"].as<uint32_t>()),
+			    .path = result["screenshot-path"].as<std::filesystem::path>(),
+			};
+			args.requestScreenshot = std::make_pair(series.first, openblack::screenshot_series::PathOf(series, series.first));
+			if (series.count > 1)
+			{
+				args.screenshotSeries = series;
+			}
 		}
 		if (result.count("device-restore-frame") != 0)
 		{
@@ -649,6 +760,31 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		if (result.count("device-loss-frame") != 0)
 		{
 			args.deviceLossFrame = result["device-loss-frame"].as<uint32_t>();
+		}
+		if (result.count("resize-window") != 0)
+		{
+			const auto text = result["resize-window"].as<std::string>();
+			uint32_t frame = 0;
+			int width = 0;
+			int height = 0;
+			const auto* const end = text.data() + text.size();
+			auto read = std::from_chars(text.data(), end, frame);
+			bool parsed = read.ec == std::errc() && read.ptr != end && *read.ptr == ':';
+			if (parsed)
+			{
+				read = std::from_chars(read.ptr + 1, end, width);
+				parsed = read.ec == std::errc() && read.ptr != end && *read.ptr == 'x';
+			}
+			if (parsed)
+			{
+				read = std::from_chars(read.ptr + 1, end, height);
+				parsed = read.ec == std::errc() && read.ptr == end;
+			}
+			if (!parsed || width <= 0 || height <= 0)
+			{
+				throw cxxopts::exceptions::parsing("--resize-window is FRAME:WIDTHxHEIGHT, for example 300:1600x900");
+			}
+			args.resizeWindow = std::make_pair(frame, glm::ivec2(width, height));
 		}
 
 		args.windowWidth = result["width"].as<uint16_t>();
@@ -671,14 +807,32 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		args.startLevel = result["start-level"].as<std::string>();
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 		args.startTestbed = result.count("testbed") != 0;
+		if (result.count("landgen") != 0)
+		{
+			const auto text = result["landgen"].as<std::string>();
+			args.startGeneratedLand =
+			    openblack::generated_land::ChoicesOf(std::string(openblack::generated_land::k_PathPrefix) + text);
+			if (!args.startGeneratedLand.has_value())
+			{
+				std::cerr << "--landgen needs a seed, then choices such as 7;trees=4000, not " << text << '\n';
+				returnCode = EXIT_FAILURE;
+				return false;
+			}
+		}
 #endif
 		args.startGodsRingMap = result.count("gods-ring-map") != 0;
+		args.leaveSlotsEmpty = result.count("no-computer-gods") != 0;
 		args.frameStatsInterval = result["frame-stats"].as<uint32_t>();
 		args.frameStatsViews = result.count("frame-stats-views") != 0;
+		args.lakeMirrors = result["lake-mirrors"].as<std::string>();
 		args.aiTimesEvery = result["ai-times"].as<uint32_t>();
 		if (result.count("turn-step-times") != 0)
 		{
 			args.turnStepTimesMs = result["turn-step-times"].as<float>();
+		}
+		if (result.count("mind-frame-budget") != 0)
+		{
+			args.mindFrameBudgetMs = result["mind-frame-budget"].as<float>();
 		}
 		if (result.count("frame-stats-out") != 0)
 		{
@@ -687,14 +841,38 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		args.stageTimes = result.count("no-stage-times") == 0;
 		args.warmUpFirstFrame = result.count("no-first-frame-warm-up") == 0;
 		args.parallelDrawEncode = result.count("parallel-draw-encode") != 0;
+		args.instanceWalk = result["instance-walk"].as<std::string>();
 		args.lobbyOrigin = result["lobby"].as<std::string>();
 		if (result.count("lobby-test-ca") != 0)
 		{
 			args.lobbyTestAuthorities = result["lobby-test-ca"].as<std::string>();
 		}
 		args.useInternetWeather = result["internet-weather"].as<bool>();
+		if (result.count("sim-account-editor") != 0)
+		{
+			const auto right = result["sim-account-editor"].as<std::string>();
+			if (right != "granted" && right != "refused")
+			{
+				throw cxxopts::exceptions::parsing("--sim-account-editor takes granted or refused");
+			}
+			args.simAccountEditor = right == "granted";
+		}
+		if (result.count("sim-account-debugger") != 0)
+		{
+			const auto right = result["sim-account-debugger"].as<std::string>();
+			if (right != "granted" && right != "refused")
+			{
+				throw cxxopts::exceptions::parsing("--sim-account-debugger takes granted or refused");
+			}
+			args.simAccountDebugger = right == "granted";
+		}
 		args.showPing = result.count("show-ping") != 0;
+		if (result.count("map-piece-delay-ms") != 0)
+		{
+			args.mapPieceDelayMs = result["map-piece-delay-ms"].as<uint32_t>();
+		}
 		args.dynamicTreeShadows = result.count("dynamic-tree-shadows") != 0;
+		args.maximumDetail = result.count("maximum-detail") != 0;
 		args.noDraw = result.count("no-draw") != 0;
 		args.background = result.count("background") != 0;
 		if (result.count("unlock-bonus-creatures") != 0)
@@ -712,6 +890,14 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		args.filmSurface = result["film-surface"].as<std::string>();
 		args.preIntro = result.count("pre-intro") != 0;
 		args.skipLogos = result.count("skip-logos") != 0;
+		if (result.count("tips-screenshot") != 0)
+		{
+			args.tipsScreenshot = std::filesystem::path(result["tips-screenshot"].as<std::string>());
+		}
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
+		args.sentryTestError = result.count("sentry-test-error") != 0;
+		args.sentryTestTrap = result.count("sentry-test-trap") != 0;
+#endif
 		args.logoEffect = result.count("logo-effect") != 0;
 		args.newGame = result.count("new-game") != 0;
 		args.continueGame = result.count("continue") != 0;
@@ -744,7 +930,46 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 			}
 			args.newGameStart->directCreature = species;
 		}
-#if defined(OPENBLACK_INSPECTOR)
+		// These tool switches work also in a run that has no fixed frame time, and in a build with no inspector, such as the
+		// web build: its run of the commands of a file does the commands of the file, not those of its own player
+		const bool simNoHandReports = result.count("sim-no-hand-reports") != 0;
+		const bool simPlayCommands = result.count("sim-play-commands") != 0;
+		const bool simCommands = result.count("sim-commands") != 0;
+		if (simNoHandReports || simPlayCommands || simCommands)
+		{
+			if (!args.simulation.has_value())
+			{
+				args.simulation = openblack::sim_run::Request {};
+			}
+			if (simCommands)
+			{
+				args.simulation->commandsPath = std::filesystem::path(result["sim-commands"].as<std::string>());
+			}
+			args.simulation->settings.noHandReports = simNoHandReports;
+			if (simPlayCommands)
+			{
+				args.simulation->playCommandsPath = std::filesystem::path(result["sim-play-commands"].as<std::string>());
+			}
+		}
+#if !defined(OPENBLACK_INSPECTOR)
+		// A build with no inspector, such as the web build, cannot do the options that need it. It says so and stops.
+		{
+			std::vector<std::string> needInspector;
+			for (const auto name : openblack::developer_tools::k_InspectorOptions)
+			{
+				if (result.count(std::string(name)) != 0)
+				{
+					needInspector.emplace_back(name);
+				}
+			}
+			if (const auto error = openblack::developer_tools::InspectorOptionsError(needInspector); error.has_value())
+			{
+				std::cerr << *error << '\n';
+				returnCode = EXIT_FAILURE;
+				return false;
+			}
+		}
+#else
 		if (result.count("inspect-port") != 0)
 		{
 			args.inspectPort = result["inspect-port"].as<uint16_t>();
@@ -763,30 +988,19 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 			        result.count("fight-autopilot-sequence") != 0 ? result["fight-autopilot-sequence"].as<std::string>() : "",
 			};
 		}
-		// These tool switches work also in a run that has no fixed frame time, such as a run that an agent steps through the
-		// inspector
-		const bool simNoHandReports = result.count("sim-no-hand-reports") != 0;
-		const bool simPlayCommands = result.count("sim-play-commands") != 0;
-		const bool simStartPaused = result["sim-start-paused"].as<bool>();
-		if (simNoHandReports || simPlayCommands || simStartPaused)
+		// A tool that steps the run holds each land before its first frame, also when the run keeps no record
+		if (result["sim-start-paused"].as<bool>())
 		{
 			if (!args.simulation.has_value())
 			{
 				args.simulation = openblack::sim_run::Request {};
 			}
-			args.simulation->settings.noHandReports = simNoHandReports;
-			// A tool that steps the run holds each land before its first frame, also when the run keeps no record
-			args.simulation->startPaused = simStartPaused;
-			if (simPlayCommands)
-			{
-				args.simulation->playCommandsPath = std::filesystem::path(result["sim-play-commands"].as<std::string>());
-			}
+			args.simulation->startPaused = true;
 		}
 		const bool simRecord = result.count("sim-record") != 0;
 		const bool simInput = result.count("sim-input") != 0;
-		const bool simCommands = result.count("sim-commands") != 0;
 		const bool simLimits = result.count("sim-limits") != 0;
-		if (simRecord || simInput || simCommands || simLimits)
+		if (simRecord || simInput || simLimits)
 		{
 			if (!args.simulation.has_value())
 			{
@@ -808,10 +1022,6 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 			if (simInput)
 			{
 				args.simulation->inputPath = std::filesystem::path(result["sim-input"].as<std::string>());
-			}
-			if (simCommands)
-			{
-				args.simulation->commandsPath = std::filesystem::path(result["sim-commands"].as<std::string>());
 			}
 			if (simLimits)
 			{
@@ -860,8 +1070,8 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 	}
 	catch (cxxopts::exceptions::parsing& err)
 	{
-		std::cerr << err.what() << std::endl;
-		std::cerr << (openblack::developer_tools::k_Built ? options.help() : options.help({""})) << std::endl;
+		std::cerr << err.what() << '\n';
+		std::cerr << (openblack::developer_tools::k_Built ? options.help() : options.help({""})) << '\n';
 
 		returnCode = EXIT_FAILURE;
 		return false;
@@ -878,6 +1088,11 @@ int main(int argc, char* argv[]) noexcept
 	// same class.
 	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 #endif
+	// Other programs must not stop the game thread for long, because then a frame goes past its time
+	const openblack::thread_priority::Scope gameThreadPriority(openblack::thread_priority::k_GameThreadLevel);
+	// When all processors are busy, the game threads must run before the threads of other programs
+	const openblack::thread_priority::ProcessScope gameProcessPriority(openblack::thread_priority::ProcessLevel(
+	    openblack::thread_priority::CurrentSystem(), openblack::thread_priority::Program::DesktopGame));
 	const bool crashDialogs = openblack::crash_handler::WantsCrashDialogs(std::span(argv, static_cast<size_t>(argc)));
 	if (!crashDialogs)
 	{
@@ -888,7 +1103,7 @@ int main(int argc, char* argv[]) noexcept
 	// The version goes to the standard output alone, with no banner, so that a tool can read it
 	if (AsksForVersion(argc, argv))
 	{
-		std::cout << "openblack " << openblack::build_version::Text() << std::endl;
+		std::cout << "openblack " << openblack::build_version::Text() << '\n' << std::flush;
 		return EXIT_SUCCESS;
 	}
 
@@ -908,6 +1123,9 @@ int main(int argc, char* argv[]) noexcept
 	openblack::crash_handler::SetReportFolder(openblack::web::CrashReportFolder());
 #endif
 
+	// The error reports stay until the end of main, after the services stop, so that an exception that ends the game
+	// still gives a report
+	std::optional<openblack::ErrorReportsScope> errorReports;
 	try
 	{
 		openblack::Arguments args;
@@ -917,6 +1135,9 @@ int main(int argc, char* argv[]) noexcept
 			return returnCode;
 		}
 		openblack::crash_handler::SetLogFile(args.logFile);
+		errorReports.emplace(openblack::error_reports::Role::Client, args.logFile);
+		const bool sentryTestError = args.sentryTestError;
+		const bool sentryTestTrap = args.sentryTestTrap;
 #if defined(__EMSCRIPTEN__)
 		// The page gives links to the crash reports that the private storage of the site keeps, also with a log file
 		openblack::crash_handler::SetReportFolder(openblack::web::CrashReportFolder());
@@ -924,7 +1145,25 @@ int main(int argc, char* argv[]) noexcept
 		auto game = std::make_unique<openblack::Game>(std::move(args));
 		if (!game->Initialize())
 		{
-			return EXIT_FAILURE;
+			// A player who closes the first-start window stops the game with no failure
+			return game->ClosedBeforeStart() ? EXIT_SUCCESS : EXIT_FAILURE;
+		}
+		// A developer test of the error reports. The exception goes to the crash handler as an uncaught exception.
+		if (sentryTestError)
+		{
+			const auto now = std::chrono::system_clock::now().time_since_epoch();
+			throw std::runtime_error(
+			    openblack::error_reports::TestErrorMessage(std::chrono::duration_cast<std::chrono::seconds>(now).count()));
+		}
+		// A developer test of the crash reports. The trap goes to the crash handler as a crash of the system, and in a web
+		// browser to the page as an error of the game thread.
+		if (sentryTestTrap)
+		{
+#if defined(_MSC_VER)
+			__ud2();
+#else
+			__builtin_trap();
+#endif
 		}
 #if defined(__EMSCRIPTEN__)
 		// In a web browser the game thread waits for the browser after each frame, so that the browser shows the frame
@@ -933,6 +1172,7 @@ int main(int argc, char* argv[]) noexcept
 		case openblack::Game::RunStart::Failed:
 			return EXIT_FAILURE;
 		case openblack::Game::RunStart::Done:
+			openblack::web::ExitToHomepage();
 			return EXIT_SUCCESS;
 		case openblack::Game::RunStart::Play:
 			break;
@@ -940,6 +1180,7 @@ int main(int argc, char* argv[]) noexcept
 		return openblack::web::RunFrames([&game]() { return game->RunFrame(); },
 		                                 [&game]() {
 			                                 game->EndRun();
+			                                 openblack::web::ExitToHomepage();
 			                                 return EXIT_SUCCESS;
 		                                 });
 #else
@@ -956,9 +1197,9 @@ int main(int argc, char* argv[]) noexcept
 		if (!crashDialogs)
 		{
 			openblack::crash_handler::ReportFatal(openblack::crash_report::CrashKind::UncaughtException, e.what(), {}, 0,
-			                                      typeid(e).name());
+			                                      openblack::crash_report::ReadableTypeName(typeid(e)));
 		}
-		std::cerr << e.what() << std::endl;
+		std::cerr << e.what() << '\n';
 		openblack::ShowFatalMessage("Fatal error", e.what());
 		return EXIT_FAILURE;
 	}

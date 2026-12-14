@@ -18,6 +18,7 @@
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "ECS/Systems/SavedStateInterface.h"
 #include "Enums.h"
 
@@ -65,7 +66,8 @@ public:
 		std::optional<float> reach;
 		/// Made by what belongs to no player, such as a crushed tree: it impresses no one and moves no alignment
 		bool playerless {false};
-		/// Made as its miracle was cast: its time starts at once rather than when someone first takes it up
+		/// Its time starts at once, not when a living thing first takes it up. A miracle, a hand that picks up a thing
+		/// and a storage pit that gets a thing make such reactions.
 		bool onCast {false};
 		/// The land's balance its impressiveness is scaled by
 		Balance balance {Balance::Things};
@@ -98,6 +100,14 @@ public:
 		entt::entity dance {entt::null};
 		/// Whether it spreads to more living things in its turn. A hand that holds its initiator can stop it.
 		bool spreads {true};
+		/// Whether the deletion of its initiator stops the living things that react to it. The reactions of a creature,
+		/// a building, a magic tree, a miracle and of some other things stop in this way. The reactions of other things
+		/// go without a stop. A saved game does not keep this value, because the initiator gives it again.
+		bool stopsGroupWhenGone {false};
+		/// The map position of its place, when its place comes from the map position of its thing. Metres cannot keep every
+		/// map position far from the corner of the map, so the distances use this map position. Empty when the place is
+		/// only in metres: the distances then use the map position of the metres.
+		std::optional<map_coords::MapCoords> mapPlace;
 
 		/// Gives the values that a saved game keeps to a visitor
 		template <typename Self, typename Visitor>
@@ -107,10 +117,13 @@ public:
 		}
 	};
 
-	virtual ~ReactionSystemInterface() = default;
+	~ReactionSystemInterface() override = default;
 
 	/// A new reaction, its id
 	virtual uint32_t Create(const Source& source) = 0;
+	/// The reaction that a new creature makes to itself as the game makes the creature. It spreads at once. The creature is
+	/// not in the map's cells yet, so the spread does not reach the creature itself.
+	virtual void CreateForNewCreature(entt::entity /*creature*/, PlayerNames /*owner*/, const glm::vec3& /*position*/) {}
 	/// A reaction follows its initiator, as a miracle moves to where its last event was, with how it moves and how strong
 	/// it is now, which sets how far it spreads
 	virtual void Move(uint32_t id, const glm::vec3& position, const glm::vec3& velocity, float strength) = 0;
@@ -161,9 +174,9 @@ public:
 	/// Whether a living thing may take up a kind of reaction now. A creature also catches a flying thing only when it may
 	/// take up a reaction, unless a desire was made its only desire.
 	[[nodiscard]] virtual bool IsAvailable(entt::entity /*living*/, Reaction /*type*/) const { return true; }
-	/// Once a game turn: the reactions age, and impress who is in their reach
+	/// Once a game turn: the reactions impress who is in their reach
 	virtual void ProcessTurn() = 0;
-	/// As the game turn starts, the count of the turns moves on
+	/// As the game turn starts, the count of the turns moves on and the reactions age
 	virtual void StartTurn() {}
 	/// At the start of the turn of a creature, villager or animal, it lets go of its reaction when one of these occurs:
 	/// - The reaction is gone.
@@ -174,6 +187,12 @@ public:
 	[[nodiscard]] virtual uint32_t CurrentTurn() const { return 0; }
 	/// A new land: none going
 	virtual void Reset() = 0;
+	/// While it is on, the state saves and loads in the form of a saved game. The game keeps the reactions in its saved
+	/// game, but not the reaction that spread last. Thus the load of a saved game starts the turns of the reactions again
+	/// from the newest reaction. A world state keeps the reaction that spread last.
+	virtual void SetSavedGameForm(bool /*on*/) {}
+	/// The reaction that spreads again in the next turn of the reactions, if there is a reaction
+	[[nodiscard]] virtual std::optional<uint32_t> NextToSpread() const { return std::nullopt; }
 	/// A reaction of a saved game of the original game, with the living things that react to it, the first to join first
 	struct Restored
 	{

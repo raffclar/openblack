@@ -44,4 +44,12 @@ constexpr int32_t k_MaxLevel = 255;
 	return Shows(level, alpha) ? snow : object;
 }
 
+/// The snow level that a tree shows at `level`. The game draws the snow of a tree at the turn and the shape of the tree
+/// itself, not at the turn of the paper card that a tree far off shows. The snow then gets no depth to agree with, so a
+/// paper card shows no snow.
+[[nodiscard]] constexpr int32_t TreeLevel(int32_t level, bool paperCard)
+{
+	return paperCard ? 0 : level;
+}
+
 } // namespace openblack::object_snow

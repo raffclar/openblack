@@ -16,6 +16,7 @@
 #include <entt/entity/fwd.hpp>
 
 #include "3D/AllMeshes.h"
+#include "Enums.h"
 #include "Physics/Materials.h"
 
 namespace openblack
@@ -73,7 +74,7 @@ struct ClassFacts
 	bool alwaysStays {false};
 	/// Thrown, it breaks buildings: rocks and the bowling ball
 	bool physicallyDestroysAbodes {false};
-	/// A standing tree, whose centre of mass is lower and whose spindle reaches below its base
+	/// A standing tree or a crop, whose centre of mass is lower and whose spindle reaches below its base
 	bool rooted {false};
 	/// The weight of a kind whose body has a weight of its own, whatever its size: buildings, the temple's heart and the
 	/// creature
@@ -89,6 +90,9 @@ struct ClassFacts
 	bool unclampedMass {false};
 	/// The model a gate, the piper's cave, the phone box or a vortex collides with
 	std::optional<uint32_t> collisionMesh;
+	/// Its body lies over the shape of the land: each point of its model goes up by the land under it, less the land
+	/// under the model's origin. A model that follows the land does this, and the physical shield's dome too.
+	bool followsLand {false};
 };
 
 /// What deciding an object's kind needs from the rest of the game
@@ -113,6 +117,16 @@ struct ClassInputs
 /// The kind of an object, from its components and its table row
 [[nodiscard]] ClassFacts Classify(const Registry& registry, entt::entity entity, const InfoConstants& info,
                                   const ClassInputs& inputs);
+/// The physicallyDestroysAbodes fact that Classify gives the object. This check does not find the other facts, so it
+/// costs less. The other inputs of Classify do not change this fact.
+[[nodiscard]] bool PhysicallyDestroysAbodes(const Registry& registry, entt::entity entity, const InfoConstants& info);
+
+/// The row whose physics a mobile object of a row takes. `kind` is the kind that the info table gives the row.
+/// - A lump of poo always takes the row of the poo.
+/// - The game makes a row of the crop kind as a crop, and a row of the creed kind as a creed. Thus the eyes row is a
+///   creed.
+/// - Every other row takes its own physics, whatever kind the table gives it.
+[[nodiscard]] MobileObjectInfo MobileObjectPhysicsRow(MobileObjectInfo row, MobileObjectInfo kind);
 
 /// Whether a static's model is one of the toys the hand plays with
 [[nodiscard]] bool IsToyModel(MeshId mesh);
@@ -123,7 +137,7 @@ struct ClassInputs
 
 /// An object's weight: its table weight times its scale cubed
 [[nodiscard]] float Weight(float infoWeight, float scale);
-/// A body's mass from its object's weight: never below a hundredth
+/// A body's mass from its object's weight: never below a hundredth, and a hundredth for a weight that is not a number
 [[nodiscard]] float BodyMass(float weight);
 
 } // namespace openblack::ecs::physics_classes

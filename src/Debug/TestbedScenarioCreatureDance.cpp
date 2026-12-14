@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "Common/IntegerSteps.h"
 #include "TestbedScenarioRegistry.h"
 
 using namespace openblack;
@@ -33,13 +34,14 @@ std::vector<openblack::testbed_scenarios::ObjectSetup> TownScene()
 {
 	using namespace openblack::testbed_scenarios;
 	std::vector<ObjectSetup> objects;
+	objects.reserve(k_Huts.size());
 	for (const auto hut : k_Huts)
 	{
 		objects.push_back({.type = AbodeInfo::CelticHut, .offset = hut, .yawDegrees = 90.0f});
 	}
 	for (size_t i = 0; i < k_People; ++i)
 	{
-		const auto row = static_cast<float>(i / 5);
+		const auto row = static_cast<float>(WholeQuotient(i, 5));
 		const auto column = static_cast<float>(i % 5);
 		objects.push_back({.type = i % 2 == 0 ? VillagerInfo::CelticFarmerMale : VillagerInfo::CelticHousewifeFemale,
 		                   .offset = k_FirstPerson + glm::vec2(column * k_PersonSpacing, row * k_PersonSpacing),
@@ -135,7 +137,8 @@ void openblack::testbed_scenarios::AddCreatureDanceScenarios(std::vector<Scenari
 	                        "two rows on open ground. The player's tiger stands forty metres to the east. One second in, it "
 	                        "is told to practise its dance.",
 	                        "The tiger dances where it stands with a smile: the start of its dance, then dance moves chosen "
-	                        "at random, each one second long, for 20 seconds. Then it plays the finish of the dance."));
+	                        "at random, each eight seconds long and at the speed of its animation, for 20 seconds. Then it "
+	                        "plays the finish of the dance."));
 
 	// The dance around a thing and the dance outside the temple make no dance of their own: they start the creature's
 	// last dance, if it has one

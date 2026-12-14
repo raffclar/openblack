@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "LiquidParticleSystem.h"
 
@@ -15,6 +15,7 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <entt/core/hashed_string.hpp>
 
@@ -26,6 +27,7 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "Locator.h"
 #include "Particles/ParticleDrawFrame.h"
+#include "Particles/PlayerSparkles.h"
 
 using namespace openblack;
 using namespace openblack::ecs::systems;
@@ -37,6 +39,9 @@ namespace
 /// The particles are drawn from this sheet, eight frames a row
 constexpr entt::hashed_string k_Sheet = entt::hashed_string("raw/blobs");
 constexpr entt::hashed_string k_SheetAlpha = entt::hashed_string("raw/blobsa");
+/// The players' symbols, one square for each player
+constexpr entt::hashed_string k_Symbols = entt::hashed_string("raw/PlayersSymbols");
+constexpr entt::hashed_string k_SymbolsAlpha = entt::hashed_string("raw/PlayersSymbolsa");
 
 /// The dust and the smoke: the blobs sheet, blended over what is behind, writing no depth
 particles::Creator MakePuffCreator()
@@ -79,7 +84,7 @@ LiquidParticleSystem::Sources GameSources()
 	        },
 	    .drawDue =
 	        [](frame_pace::Pace& pace) {
-		        return Locator::time::has_value() && frame_pace::Due(pace, Locator::time::value().GetFrameRealTime());
+		        return Locator::time::has_value() && frame_pace::Due(pace, Locator::time::value().GetFramePaceTime());
 	        },
 	};
 }
@@ -113,6 +118,29 @@ void LiquidParticleSystem::AddForPlayer(liquid_particles::Interface interface, g
 void LiquidParticleSystem::SetPlayerPoint(liquid_particles::Interface interface, glm::vec3 point)
 {
 	_playerPools[interface].point = point;
+}
+
+void LiquidParticleSystem::TurnPlayerSymbols(int32_t milliseconds, const glm::vec3& camera,
+                                             const std::function<bool(liquid_particles::Interface)>& shows)
+{
+	std::vector<PlayerPool*> shown;
+	std::vector<glm::vec3> points;
+	for (auto& [interface, pool] : _playerPools)
+	{
+		pool.symbolAngle.reset();
+		if (pool.particles.empty() || !shows(interface))
+		{
+			continue;
+		}
+		shown.push_back(&pool);
+		points.push_back(pool.point);
+	}
+	// Each symbol turns the shared angle when it draws
+	for (const auto index : player_sparkles::SymbolDrawOrder(points, camera))
+	{
+		_symbolAngle = player_sparkles::SymbolAngle(_symbolAngle, milliseconds);
+		shown[index]->symbolAngle = _symbolAngle;
+	}
 }
 
 std::span<const Particle> LiquidParticleSystem::PlayerParticles(liquid_particles::Interface interface) const
@@ -177,9 +205,29 @@ void LiquidParticleSystem::CollectDrawFrame(particles::draw::Frame& frame) const
 	{
 		CollectPool(frame, _pool, _pool.front().position);
 	}
-	for (const auto& [player, pool] : _playerPools)
+	for (const auto& [interface, pool] : _playerPools)
 	{
 		CollectPool(frame, pool.particles, pool.point);
+		if (pool.particles.empty() || !pool.symbolAngle.has_value())
+		{
+			continue;
+		}
+		// The symbol of the god of the interface, drawn after its particles
+		const particles::draw::Sources sources {
+		    .textures = [](std::string_view /*texture*/) -> std::optional<std::pair<entt::id_type, entt::id_type>> {
+			    return std::pair {k_Symbols.value(), k_SymbolsAlpha.value()};
+		    },
+		    .symbolsInARow = static_cast<int>(players_symbols::SquaresInARowFor(ecs::game_players::Count())),
+		};
+		particles::draw::AddSparklesSymbol(frame,
+		                                   {
+		                                       .position = pool.point,
+		                                       .halfSize = player_sparkles::k_SymbolHalfSize,
+		                                       .angle = *pool.symbolAngle,
+		                                       .argb = player_sparkles::k_SymbolColour,
+		                                       .player = static_cast<int>(interface.player),
+		                                   },
+		                                   sources);
 	}
 }
 

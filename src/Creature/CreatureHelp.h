@@ -245,6 +245,9 @@ struct Waiting
 	size_t index;
 };
 [[nodiscard]] std::optional<Waiting> FirstWaiting(const Memory& memory);
+/// The message that the turn of the creature raises again. The turn raises no message while a hand holds the creature
+/// or while a script holds the dialogue. Thus a message that waits for the end of a hold stays in the stack.
+[[nodiscard]] std::optional<Waiting> WaitingToRaise(const Memory& memory, bool held, bool dialogueTaken);
 /// The waiting message was raised again: whatever became of it, it is done waiting and counts as told now
 void Settle(Memory& memory, Waiting waiting, uint32_t turn);
 
@@ -340,11 +343,27 @@ enum class Prompt : uint8_t
 [[nodiscard]] std::optional<creature_desires::Desire> DesireShownOnHold(std::optional<creature_desires::Desire> credited,
                                                                         std::optional<creature_desires::Desire> planned);
 
+/// What the telling of a message does to the mind of the creature, apart from the text
+struct TellingMarks
+{
+	/// The newest action that the creature remembers counts as seen by the player
+	bool newestSeen {false};
+	/// The creature shows its player the desire of its plan. Then each step of its agenda counts as the main step, until
+	/// the creature stops what it does.
+	bool showsDesire {false};
+};
+/// The help about what the creature wants (also the message about something interesting off the screen, which the game
+/// tells in the same way) marks the newest action as seen. The help about what it wants and the help about why it acts
+/// also mark that the creature shows its desire, but only in a game that is not a network game.
+[[nodiscard]] TellingMarks MarksOfTelling(Kind kind, bool networkGame);
+
 /// The miscellaneous messages of being stroked or slapped while too young to learn from it
 constexpr uint32_t k_StrokedTooYoung = 4;
 constexpr uint32_t k_SlappedTooYoung = 5;
 /// Stroked (or not slapped) or slapped, too young to learn anything from it
 [[nodiscard]] Message TooYoungToLearn(float feedback);
+/// Whether the kind is one of the four lessons that a stroke or a slap teaches (see FeedbackLesson)
+[[nodiscard]] bool IsFeedbackLesson(Kind kind);
 /// What the creature learnt from the player's feedback for something it did: that it now thinks better or worse of
 /// doing it to things like that (by the desire it served), when the lesson split what it knows of such things, else
 /// that the reason it did it (by the source) is a better or worse one

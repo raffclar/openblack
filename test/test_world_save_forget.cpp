@@ -8,6 +8,7 @@
  *******************************************************************************/
 
 #include <memory>
+#include <tuple>
 #include <vector>
 
 #include <DanceFile.h>
@@ -15,16 +16,26 @@
 #include <gtest/gtest.h>
 
 #include "ECS/Archetypes/CloudArchetype.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
+#include "ECS/Components/Alignment.h"
 #include "ECS/Components/Cloud.h"
 #include "ECS/Components/ComputerPlayer.h"
+#include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureFight.h"
+#include "ECS/Components/CreatureHandGlows.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/Dance.h"
+#include "ECS/Components/Footpath.h"
+#include "ECS/Components/Player.h"
+#include "ECS/Components/PlayerStatistics.h"
 #include "ECS/Components/Temple.h"
+#include "ECS/Components/Town.h"
+#include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/ComputerHand.h"
 #include "ECS/ComputerMind.h"
 #include "ECS/Registry.h"
+#include "ECS/RegistryContext.h"
 #include "ECS/WorldSave.h"
 
 using namespace openblack;
@@ -189,8 +200,10 @@ TEST(WorldSaveForget, ALoadGivesEachDanceTheFileOfItsRowAgain)
 		switch (type)
 		{
 		case DanceInfo::Worship:
+			// NOLINTNEXTLINE(performance-no-automatic-move): the lambda must copy the value on each call
 			return worship;
 		case DanceInfo::Meeting:
+			// NOLINTNEXTLINE(performance-no-automatic-move): the lambda must copy the value on each call
 			return meeting;
 		default:
 			return nullptr;
@@ -219,4 +232,137 @@ TEST(WorldSaveForget, ALoadTakesTheHeightsOfTheBlowsFromTheMesh)
 	// A save from this version gives the same heights
 	ecs::world_save::TakeBlowHeightsFromTheMesh(registry);
 	EXPECT_EQ(reaches[0].height, 12.25f);
+}
+
+// A save of a game writes the values that the load of the save gives back, so that a save at once after the load has
+// the same bytes. When the save is done, the world has its own values again.
+TEST(WorldSaveForget, ASaveHasTheValuesThatItsLoadGivesBack)
+{
+	ecs::Registry registry;
+	const auto god = registry.Create();
+	registry.Assign<ecs::components::Player>(god, ecs::components::Player {.name = PlayerNames::PLAYER_TWO});
+	registry.Assign<ecs::components::Alignment>(god, ecs::components::Alignment {.value = 0.25f, .pending = 0.0f});
+	auto& statistics = registry.Assign<ecs::components::PlayerStatistics>(god);
+	statistics.startAlignment = -0.5f;
+	auto& player = registry.Assign<ComputerPlayer>(god);
+	player.creatureLike = PlayerNames::PLAYER_ONE;
+	player.mind = computer_mind::MakeMind();
+	player.mind.nodes.at(3).weight = 0.5f;
+	player.mind.nodes.at(3).lastPerformed = 700;
+	player.hand.locked = true;
+	for (int i = 0; i < 2; ++i)
+	{
+		registry.Assign<ecs::components::Town>(registry.Create());
+	}
+	registry.Context().globalStatistics.townsAtStart = 7;
+
+	const auto creature = registry.Create();
+	registry.Assign<ecs::components::Creature>(creature);
+	auto& mind = registry.Assign<CreatureMindState>(creature);
+	mind.leftAreaActions = std::vector<bool> {true, false};
+	mind.agendaRefused = true;
+	auto& glows = registry.Assign<ecs::components::CreatureHandGlows>(creature);
+	creature_hand_glow::Set(glows.glows, creature_hand_glow::Place::LeftHand, 1.5f, 2.0f);
+	glows.placed.at(0) = ecs::components::CreatureHandGlows::Placed {.zoom = 3.0f};
+	glows.motion.at(0).turn = 1.25f;
+	const auto path = registry.Create();
+	registry.Assign<ecs::components::FootpathFinder>(path).plan.emplace();
+
+	// The world as the load gives it back
+	entt::registry loaded;
+	const auto loadedGod = loaded.create(god);
+	loaded.emplace<ComputerPlayer>(loadedGod, player);
+	const auto loadedCreature = loaded.create(creature);
+	loaded.emplace<CreatureMindState>(loadedCreature, mind);
+	ecs::world_save::ForgetUnsavedValues(loaded);
+
+	const auto before =
+	    std::make_tuple(player.mind.nodes.at(3).lastPerformed, mind.leftAreaActions, glows.placed.at(0).has_value());
+	{
+		const ecs::world_save::SavedGameForm form(registry, true);
+		const auto& saved = registry.Get<const ComputerPlayer>(god);
+		const auto& expected = loaded.get<const ComputerPlayer>(loadedGod);
+		EXPECT_EQ(saved.mind.nodes.size(), expected.mind.nodes.size());
+		EXPECT_EQ(saved.mind.nodes.at(3).lastPerformed, expected.mind.nodes.at(3).lastPerformed);
+		EXPECT_EQ(saved.mind.nodes.at(3).weight, 0.5f);
+		EXPECT_FALSE(saved.creatureLike.has_value());
+		EXPECT_FALSE(saved.hand.locked);
+		EXPECT_TRUE(registry.Get<const CreatureMindState>(creature).leftAreaActions.empty());
+		EXPECT_FALSE(registry.Get<const CreatureMindState>(creature).agendaRefused);
+		EXPECT_FALSE(registry.Get<const ecs::components::FootpathFinder>(path).plan.has_value());
+		// The creed powers come back one by one, with no glow placed yet
+		const auto& savedGlows = registry.Get<const ecs::components::CreatureHandGlows>(creature);
+		EXPECT_TRUE(creature_hand_glow::AnyActive(savedGlows.glows));
+		EXPECT_FALSE(savedGlows.placed.at(0).has_value());
+		EXPECT_EQ(savedGlows.motion.at(0).turn, 0.0f);
+		// The statistics note the start of the game again
+		EXPECT_EQ(registry.Get<const ecs::components::PlayerStatistics>(god).startAlignment, 0.25f);
+		EXPECT_EQ(registry.Context().globalStatistics.townsAtStart, 2u);
+	}
+	EXPECT_EQ(std::make_tuple(registry.Get<const ComputerPlayer>(god).mind.nodes.at(3).lastPerformed,
+	                          registry.Get<const CreatureMindState>(creature).leftAreaActions,
+	                          registry.Get<const ecs::components::CreatureHandGlows>(creature).placed.at(0).has_value()),
+	          before);
+	EXPECT_TRUE(registry.Get<const ComputerPlayer>(god).creatureLike.has_value());
+	EXPECT_TRUE(registry.Get<const ComputerPlayer>(god).hand.locked);
+	EXPECT_TRUE(registry.Get<const CreatureMindState>(creature).agendaRefused);
+	EXPECT_EQ(registry.Get<const ecs::components::CreatureHandGlows>(creature).motion.at(0).turn, 1.25f);
+	EXPECT_EQ(registry.Get<const ecs::components::PlayerStatistics>(god).startAlignment, -0.5f);
+	EXPECT_EQ(registry.Context().globalStatistics.townsAtStart, 7u);
+	EXPECT_TRUE(registry.Get<const ecs::components::FootpathFinder>(path).plan.has_value());
+}
+
+// The load of a saved game shows each creature at its own size, so a saved game writes this size and the scale of the
+// body. The size that the creature showed at the save, such as the size at the start of its turn, comes back after the
+// save.
+TEST(WorldSaveForget, ASavedGameWritesTheSizeThatTheLoadShows)
+{
+	using ecs::archetypes::CreatureArchetype;
+	using ecs::components::Creature;
+	using ecs::components::Transform;
+	ecs::Registry registry;
+	const auto grown = registry.Create();
+	registry.Assign<Creature>(grown, Creature {.species = CreatureType::Tiger, .size = 0.25f, .shownSize = 0.24f});
+	registry.Assign<Transform>(grown,
+	                           Transform {.position = glm::vec3(0.0f), .rotation = glm::mat3(1.0f), .scale = glm::vec3(0.5f)});
+	const auto big = registry.Create();
+	registry.Assign<Creature>(big, Creature {.species = CreatureType::Cow, .size = 6.0f, .shownSize = 0.22f});
+	const auto newborn = registry.Create();
+	registry.Assign<Creature>(newborn, Creature {.species = CreatureType::GiantApe, .size = 1.5f});
+	registry.Assign<Transform>(newborn,
+	                           Transform {.position = glm::vec3(0.0f), .rotation = glm::mat3(1.0f), .scale = glm::vec3(0.75f)});
+
+	// The world as the load gives it back
+	ecs::Registry loaded;
+	for (const auto entity : {grown, big, newborn})
+	{
+		const auto copy = loaded.Create();
+		loaded.Assign<Creature>(copy, registry.Get<const Creature>(entity));
+		if (const auto* transform = registry.TryGet<const Transform>(entity); transform != nullptr)
+		{
+			loaded.Assign<Transform>(copy, *transform);
+		}
+		CreatureArchetype::ShowOwnSize(loaded, copy);
+		EXPECT_EQ(copy, entity);
+	}
+
+	{
+		const ecs::world_save::SavedGameForm form(registry, false);
+		for (const auto entity : {grown, big, newborn})
+		{
+			EXPECT_EQ(registry.Get<const Creature>(entity).shownSize, loaded.Get<const Creature>(entity).shownSize);
+		}
+		EXPECT_EQ(registry.Get<const Creature>(grown).shownSize, std::optional<float>(0.25f));
+		EXPECT_EQ(registry.Get<const Creature>(big).shownSize, std::optional<float>(4.0f));
+		EXPECT_EQ(registry.Get<const Transform>(grown).scale, loaded.Get<const Transform>(grown).scale);
+		EXPECT_EQ(registry.Get<const Transform>(grown).scale,
+		          glm::vec3(CreatureArchetype::DrawnScale(CreatureType::Tiger, 0.25f)));
+		EXPECT_EQ(registry.Get<const Transform>(newborn).scale, loaded.Get<const Transform>(newborn).scale);
+	}
+	EXPECT_EQ(registry.Get<const Creature>(grown).shownSize, std::optional<float>(0.24f));
+	EXPECT_EQ(registry.Get<const Creature>(big).shownSize, std::optional<float>(0.22f));
+	EXPECT_FALSE(registry.Get<const Creature>(newborn).shownSize.has_value());
+	EXPECT_EQ(registry.Get<const Transform>(grown).scale, glm::vec3(0.5f));
+	EXPECT_EQ(registry.Get<const Transform>(newborn).scale, glm::vec3(0.75f));
+	EXPECT_FALSE(registry.AllOf<Transform>(big));
 }

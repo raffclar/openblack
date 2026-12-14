@@ -17,8 +17,6 @@
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
-namespace components = openblack::ecs::components;
-
 namespace openblack::ecs::reflection
 {
 void RegisterFields_Components_creaturem(entt::meta_ctx& context);
@@ -81,7 +79,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturem(entt::meta_
 	    .Field<&components::CreatureMindState::look>("look")
 	    .Field<&components::CreatureMindState::goingLook>("goingLook")
 	    .Field<&components::CreatureMindState::noticedMover>("noticedMover")
-	    .Field<&components::CreatureMindState::lookingAbout>("lookingAbout")
+	    .Field<&components::CreatureMindState::turnLook>("turnLook")
 	    .Field<&components::CreatureMindState::dependentLook>("dependentLook")
 	    .Field<&components::CreatureMindState::scriptFocus>("scriptFocus")
 	    .Field<&components::CreatureMindState::innate>("innate")
@@ -91,6 +89,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturem(entt::meta_
 	    .Field<&components::CreatureMindState::turnsLookedAt>("turnsLookedAt")
 	    .Field<&components::CreatureMindState::beliefs>("beliefs")
 	    .Field<&components::CreatureMindState::sweep>("sweep")
+	    .Field<&components::CreatureMindState::eyesSweep>("eyesSweep")
 	    .Field<&components::CreatureMindState::lastTown>("lastTown")
 	    .Field<&components::CreatureMindState::nearestTemple>("nearestTemple")
 	    .Field<&components::CreatureMindState::feedbackSeconds>("feedbackSeconds")
@@ -108,6 +107,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturem(entt::meta_
 	    .Field<&components::CreatureMindState::paused>("paused")
 	    .Field<&components::CreatureMindState::mayAttackOwnPlayer>("mayAttackOwnPlayer")
 	    .Field<&components::CreatureMindState::showDesireOnHold>("showDesireOnHold")
+	    .Field<&components::CreatureMindState::showingDesire>("showingDesire")
 	    .Field<&components::CreatureMindState::heldSinceRestart>("heldSinceRestart")
 	    .Field<&components::CreatureMindState::releaseFeedback>("releaseFeedback")
 	    .Field<&components::CreatureMindState::releaseFeedbackTurns>("releaseFeedbackTurns")
@@ -115,7 +115,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturem(entt::meta_
 	    .Field<&components::CreatureMindState::turnsWithoutOwnPlan>("turnsWithoutOwnPlan")
 	    .Field<&components::CreatureMindState::planForced>("planForced")
 	    .Field<&components::CreatureMindState::forcedPlanCounts>("forcedPlanCounts")
-	    .Field<&components::CreatureMindState::ledByLeash>("ledByLeash")
+	    .Field<&components::CreatureMindState::leashLead>("leashLead")
 	    .Field<&components::CreatureMindState::emergencyRunning>("emergencyRunning")
 	    .Field<&components::CreatureMindState::learnt>("learnt")
 	    .Field<&components::CreatureMindState::planner>("planner")
@@ -124,6 +124,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturem(entt::meta_
 	    .Field<&components::CreatureMindState::desireSeenTo>("desireSeenTo")
 	    .Field<&components::CreatureMindState::observedKinds>("observedKinds")
 	    .Field<&components::CreatureMindState::keptPlan>("keptPlan")
+	    .Field<&components::CreatureMindState::giver>("giver")
 	    .Field<&components::CreatureMindState::refusedFoodSorts>("refusedFoodSorts")
 	    .Field<&components::CreatureMindState::takenFood>("takenFood")
 	    .Field<&components::CreatureMindState::takenFrom>("takenFrom")

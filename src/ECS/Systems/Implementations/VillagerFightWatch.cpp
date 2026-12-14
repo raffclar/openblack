@@ -74,7 +74,7 @@ entt::entity TownOf(entt::entity villager)
 	return component->town;
 }
 
-/// How many of the villagers holding the same reaction joined it after this one
+/// How many of the villagers in the group of the same reaction joined it after this one
 std::optional<uint32_t> PlaceIndexOf(entt::entity villager)
 {
 	auto& registry = EntityRegistry();
@@ -85,8 +85,8 @@ std::optional<uint32_t> PlaceIndexOf(entt::entity villager)
 	}
 	uint32_t later = 0;
 	registry.Each<const LivingReaction>([&](entt::entity other, const LivingReaction& state) {
-		if (other != villager && state.reaction == mine->reaction && state.joined > mine->joined &&
-		    registry.AllOf<Villager>(other))
+		if (other != villager && state.reaction == mine->reaction && state.left != mine->reaction &&
+		    state.joined > mine->joined && registry.AllOf<Villager>(other))
 		{
 			++later;
 		}
@@ -138,8 +138,7 @@ uint32_t ecs::villager_fight_watch::InitialiseFightReaction(LivingAction& action
 	}
 	const auto& taken = registry.Get<const CreatureArena>(*arena);
 	const auto place = fight_watch::PlaceOnRing(taken.place, taken.radius, fight_watch::PlaceAngle(*index));
-	villager_home::SetupMoveTo(action, glm::vec2 {map_coords::ToMetres(place.x), map_coords::ToMetres(place.y)},
-	                           VillagerStates::PerformFightReaction);
+	villager_home::SetupMoveTo(action, place, VillagerStates::PerformFightReaction);
 	return 1;
 }
 

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 #include <cstdint>
@@ -26,6 +26,7 @@
 #include "Creature/CreatureIdleMind.h"
 #include "Creature/CreatureLayers.h"
 #include "Creature/CreatureRestAndHome.h"
+#include "CreatureBodyBusy.h"
 #include "CreatureFightSystem.h"
 #include "CreatureFightSystemDetail.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
@@ -52,6 +53,7 @@
 #include "ECS/Systems/CreaturePhysiologySystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/FightTranscriptNote.h"
+#include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/ThingCircles.h"
@@ -69,8 +71,8 @@ using namespace openblack::ecs::systems::fight_detail;
 
 namespace
 {
-/// Whether the creature fainted and did not get up from that faint or have a turn with no plan since. Such a creature
-/// does not faint again.
+/// Whether the creature fainted, and since then did not come back to life and did not have a turn with no plan. Such a
+/// creature does not faint again.
 bool StillFainted(const ecs::Registry& registry, entt::entity creature)
 {
 	const auto* needs = registry.TryGet<const CreatureNeeds>(creature);
@@ -111,10 +113,23 @@ void CreatureFightSystem::KnockOut(entt::entity creature)
 			Win(fighting->opponent, creature, false);
 			return;
 		}
-		Leave(creature);
 	}
+	StopFightForFaint(creature);
 	Faint(creature);
 	MarkFainted(registry, creature);
+}
+
+void CreatureFightSystem::StopFightForFaint(entt::entity creature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.AllOf<CreatureFighting>(creature))
+	{
+		return;
+	}
+	// The faint forces a new plan, so the creature gives up its action as a failure. This stops its partner too. The
+	// creature that started the fight stops, and its arena goes at once, also before the duel.
+	CallOffWith(creature, fight::CallOffStart::Failure);
+	Leave(creature);
 }
 
 void CreatureFightSystem::ForceFaint(entt::entity creature)
@@ -125,10 +140,7 @@ void CreatureFightSystem::ForceFaint(entt::entity creature)
 	{
 		return;
 	}
-	if (registry.AllOf<CreatureFighting>(creature))
-	{
-		Leave(creature);
-	}
+	StopFightForFaint(creature);
 	Faint(creature);
 	MarkFainted(registry, creature);
 }
@@ -141,10 +153,7 @@ void CreatureFightSystem::FaintForScript(entt::entity creature)
 	{
 		return;
 	}
-	if (registry.AllOf<CreatureFighting>(creature))
-	{
-		Leave(creature);
-	}
+	StopFightForFaint(creature);
 	Faint(creature, Leash::Keep);
 }
 
@@ -165,6 +174,8 @@ void CreatureFightSystem::Faint(entt::entity creature, Leash leash)
 	if (Locator::creatureMindSystem::has_value())
 	{
 		Locator::creatureMindSystem::value().AbandonAction(creature);
+		// Its new plan is to lie dead. A script that asks if it played gets no until it gets up.
+		Locator::creatureMindSystem::value().PlanDeath(creature);
 	}
 	// Fainting drops the leash, but not when a script orders the creature dead
 	if (leash == Leash::TakeOff && Locator::leashSystem::has_value() && Locator::leashSystem::value().IsLeashed(creature))
@@ -228,7 +239,7 @@ void CreatureFightSystem::StartFaint(entt::entity creature)
 	};
 	shown_creature_faces::ChangeFace(registry, creature, animation.face,
 	                                 [](const creature_layers::FaceLayer& face) { return creature_layers::RelaxFace(face); });
-	SetEyes(registry, creature, creature_eyes::Mode::Closed);
+	// The eyes close later, when the body first lies still
 	// The faint on the body marks it as fainted, also when a script orders it to die
 	MarkFainted(registry, creature);
 	// The people and the creatures near it react to the faint as to a death. The reaction belongs to no player.
@@ -251,11 +262,8 @@ void CreatureFightSystem::KillPermanently(entt::entity creature)
 	{
 		return;
 	}
-	if (registry.AllOf<CreatureFighting>(creature))
-	{
-		AbortFight(creature);
-		Leave(creature);
-	}
+	// The death for good forces a new plan, as a faint does
+	StopFightForFaint(creature);
 	// A creature killed for good lies dead, also when it got up from a faint a short time before
 	if (auto* needs = registry.TryGet<CreatureNeeds>(creature))
 	{
@@ -352,6 +360,11 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 		// after that stands its body, but the time goes on.
 		const auto wait = fight::LyingTurn({.seconds = knockedOut.seconds, .started = knockedOut.layStill}, faintBody,
 		                                   k_TurnSeconds, -creature_mind::k_FaintWaitTurnsLate * k_TurnSeconds);
+		// The eyes close when the body first lies still
+		if (wait.started && !knockedOut.layStill)
+		{
+			SetEyes(registry, entity, creature_eyes::Mode::Closed);
+		}
 		knockedOut.seconds = wait.seconds;
 		knockedOut.layStill = wait.started;
 	}
@@ -369,13 +382,9 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 		knockedOut.stage = stage;
 		knockedOut.seconds = 0.0f;
 	};
+	// The mark of the faint stays: only a turn with no plan after the knock-out lets the creature faint again
 	const auto getUp = [&] {
 		next(CreatureKnockedOut::Stage::GettingUp);
-		// When it starts to get up, it can faint again
-		if (needs != nullptr)
-		{
-			needs->fainted = false;
-		}
 		animation.body = creature_layers::EndLoop(animation.body);
 		SetEyes(registry, entity, creature_eyes::Mode::Calm);
 	};
@@ -383,7 +392,8 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 	switch (knockedOut.stage)
 	{
 	case CreatureKnockedOut::Stage::Lying:
-		if (!knockedOut.permanent && knockedOut.seconds >= fight::FaintSeconds(ShownSize(body)))
+		if (!knockedOut.permanent && fight::TurnsCounted(knockedOut.seconds, k_TurnSeconds) >=
+		                                 fight::FaintWaitTurns(ShownSize(body), k_TurnMilliseconds))
 		{
 			// A player's creature is taken home; any other comes round where it lies
 			if (body.owner != PlayerNames::NEUTRAL)
@@ -411,15 +421,31 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 				const auto from = registry.Get<const Transform>(entity).position;
 				// The creature goes to the exact map position of its home, which the leash keeps
 				const auto* leash = registry.TryGet<const CreatureLeash>(entity);
-				const auto homeOnMap = leash != nullptr ? leash->homeOnMap : std::nullopt;
+				const bool hasHomeOnMap = leash != nullptr && leash->homeOnMap.has_value();
+				const auto homeOnMap = hasHomeOnMap ? *leash->homeOnMap : map_coords::MapCoords {};
 				auto to = creature_home::HomeOf(registry, entity).value_or(*knockedOut.home);
-				if (homeOnMap.has_value())
+				if (hasHomeOnMap)
 				{
-					to.x = map_coords::ToMetres(homeOnMap->x);
-					to.z = map_coords::ToMetres(homeOnMap->z);
+					to.x = map_coords::ToMetres(homeOnMap.x);
+					to.z = map_coords::ToMetres(homeOnMap.z);
 				}
+				const auto before = ecs::thing_map_place::Of(registry, entity);
 				PlaceAt(*locomotion, registry.Get<Transform>(entity), to);
-				ecs::thing_map_place::Keep(registry, entity, homeOnMap.value_or(map_coords::FromMetres({to.x, to.z})));
+				// The body shows its own size at once, also in its temple's pen
+				ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, entity);
+				// The move cuts the faint: the body stands at home with no action, and its eyes stay shut
+				animation.body = creature_layers::BodyAction {};
+				ecs::thing_map_place::Keep(registry, entity, hasHomeOnMap ? homeOnMap : map_coords::FromMetres({to.x, to.z}));
+				// Its map position moves at once: it looks from the map position before the move, then goes into the map
+				// cell of its home
+				if (Locator::creatureMindSystem::has_value())
+				{
+					Locator::creatureMindSystem::value().LookOnMapMove(entity, before);
+				}
+				if (Locator::entitiesMap::has_value())
+				{
+					Locator::entitiesMap::value().Moved(entity);
+				}
 				registry.SetDirty();
 				fight_transcript::Note(entity, "taken_home", [&] {
 					return fight_transcript::Fields {{"creature", fight_transcript::Id(entity)},
@@ -449,13 +475,28 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 		}
 		break;
 	case CreatureKnockedOut::Stage::Waiting:
-		if (knockedOut.seconds >= fight::k_WaitAfterHomeSeconds)
+		if (fight::TurnsCounted(knockedOut.seconds, k_TurnSeconds) >=
+		    creature_fizz::TurnsOf(fight::k_WaitAfterHomeSeconds, k_TurnMilliseconds))
 		{
 			next(CreatureKnockedOut::Stage::WaitingForSpells);
 		}
 		break;
 	case CreatureKnockedOut::Stage::WaitingForSpells:
 	{
+		// With no rest, the knock-out ends on the turn after the wait for the spells. A body that lies where it fell
+		// starts to get up now. The mind is free while the body gets up.
+		if (knockedOut.steps == CreatureKnockedOut::Steps::EndNextTurn)
+		{
+			animation.body = creature_layers::EndLoop(animation.body);
+			SetEyes(registry, entity, creature_eyes::Mode::Calm);
+			if (needs != nullptr)
+			{
+				needs->rest = CreatureNeeds::Rest::Awake;
+			}
+			fight_transcript::Note(entity, "got_up", [&] { return Levels(registry, entity); });
+			registry.Remove<CreatureKnockedOut>(entity);
+			return;
+		}
 		// The spells on it are brought to their end each turn until none is left
 		auto* spells = registry.TryGet<CreatureSpells>(entity);
 		if (spells == nullptr || creature_spells::TryFinishAll(spells->spells))
@@ -466,15 +507,39 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 			}
 			else
 			{
-				getUp();
+				knockedOut.steps = CreatureKnockedOut::Steps::EndNextTurn;
 			}
 		}
 		break;
 	}
 	case CreatureKnockedOut::Stage::Resting:
 	{
-		// It rests until its life is full, it is not tired at all, and the rest has lasted long enough
+		// Each turn of the rest counts, also each turn that the pose cannot start
 		const auto turns = static_cast<uint32_t>(std::lround(knockedOut.seconds / k_TurnSeconds));
+		if (!knockedOut.restPosed)
+		{
+			// It tries to start the sleep pose each turn. The side is drawn on each try, but when a script set real time
+			// on the body, the pose starts on the right side. A busy body refuses the pose: a creature that lies where
+			// it fell is busy, thus it keeps on with the tries (vanilla-bugs 1915).
+			const bool mirrored =
+			    Locator::gameRandom::has_value() && Locator::gameRandom::value().GameRand(2) == 1 && !animation.realTime;
+			if (!ecs::systems::creature_body_busy::PerformsBodyAction(registry, entity))
+			{
+				const auto pose = creature_mind::RestStep().sequence;
+				if (auto posed = creature_layers::PlaySequence(animation.body, pose[0], pose[1], pose[2], false, mirrored))
+				{
+					animation.body = *posed;
+					knockedOut.restPosed = true;
+				}
+			}
+			break;
+		}
+		// In the pose, its own fire stops each turn
+		if (Locator::fireSystem::has_value())
+		{
+			Locator::fireSystem::value().PutOut(entity);
+		}
+		// It rests until its life is full, it is not tired at all, and the rest has lasted long enough
 		if (needs == nullptr ||
 		    (creature_mind::IsBetter(needs->needs.life, needs->needs.exhaustion) && turns > creature_mind::k_FewestRestTurns))
 		{
@@ -497,8 +562,9 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 	}
 	if (needs != nullptr)
 	{
-		// Resting, its body heals; otherwise it is out cold until it gets up
-		needs->rest = knockedOut.stage == CreatureKnockedOut::Stage::Resting     ? CreatureNeeds::Rest::Resting
+		// In the rest pose, its body heals; otherwise it is out cold until it gets up
+		const bool resting = knockedOut.stage == CreatureKnockedOut::Stage::Resting && knockedOut.restPosed;
+		needs->rest = resting                                                    ? CreatureNeeds::Rest::Resting
 		              : knockedOut.stage == CreatureKnockedOut::Stage::GettingUp ? CreatureNeeds::Rest::Awake
 		                                                                         : CreatureNeeds::Rest::Unconscious;
 	}

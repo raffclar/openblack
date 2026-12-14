@@ -36,3 +36,13 @@ TEST(MobileStaticRules, ABonfireIsNeverARock)
 	EXPECT_FALSE(mobile_static_rules::IsScriptRock(MobileStaticInfo::Bonfire, MobileStaticInfo::Rock));
 	EXPECT_FALSE(mobile_static_rules::IsScriptRock(MobileStaticInfo::Bonfire, MobileStaticInfo::Bonfire));
 }
+
+TEST(MobileStaticRules, OnlyTheTwoLanternRowsMakeLanterns)
+{
+	EXPECT_TRUE(mobile_static_rules::IsStreetLantern(MobileStaticInfo::StreetLantern));
+	EXPECT_TRUE(mobile_static_rules::IsStreetLantern(MobileStaticInfo::CountryLantern));
+	// The holder of a singing stone is made as a print of its model, a bonfire and a rock as themselves
+	EXPECT_FALSE(mobile_static_rules::IsStreetLantern(MobileStaticInfo::SingingStoneBase));
+	EXPECT_FALSE(mobile_static_rules::IsStreetLantern(MobileStaticInfo::Bonfire));
+	EXPECT_FALSE(mobile_static_rules::IsStreetLantern(MobileStaticInfo::Rock));
+}

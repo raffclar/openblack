@@ -39,6 +39,7 @@
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/TownDesire.h"
+#include "ECS/TownStatsNow.h"
 #include "Help/HelpProfile.h"
 #include "InfoConstants.h"
 #include "LHVM.h"
@@ -83,21 +84,25 @@ const Creature* CreatureOf(PlayerNames name)
 std::vector<statistics::TownCounts> TownsOf(PlayerNames name)
 {
 	std::vector<std::pair<uint32_t, statistics::TownCounts>> towns;
-	Entities().Each<const Town, const TownStats>([name, &towns](const Town& town, const TownStats& stats) {
-		if (town.owner != name)
-		{
-			return;
-		}
-		statistics::TownCounts counts {
-		    .men = stats.men,
-		    .women = stats.women,
-		    .abodes = stats.abodesWithPlaces,
-		    .civic = stats.civicBuildings,
-		    .wonders = stats.abodesByNumber.at(static_cast<size_t>(AbodeNumber::Wonder)),
-		};
-		std::ranges::copy(stats.disciples, counts.disciples.begin());
-		towns.emplace_back(town.gained, counts);
-	});
+	const auto& registry = Entities();
+	registry.Each<const Town, const TownStats>(
+	    [&registry, name, &towns](entt::entity entity, const Town& town, const TownStats& /*turn*/) {
+		    if (town.owner != name)
+		    {
+			    return;
+		    }
+		    // The game changes these figures at each change of the town's people and buildings
+		    const auto stats = ecs::town_stats::Now(registry, entity);
+		    statistics::TownCounts counts {
+		        .men = stats.men,
+		        .women = stats.women,
+		        .abodes = stats.abodesWithPlaces,
+		        .civic = stats.civicBuildings,
+		        .wonders = stats.abodesByNumber.at(static_cast<size_t>(AbodeNumber::Wonder)),
+		    };
+		    std::ranges::copy(stats.disciples, counts.disciples.begin());
+		    towns.emplace_back(town.gained, counts);
+	    });
 	std::ranges::sort(towns, {}, &std::pair<uint32_t, statistics::TownCounts>::first);
 	std::vector<statistics::TownCounts> counts;
 	counts.reserve(towns.size());
@@ -149,14 +154,29 @@ float BeliefIn(PlayerNames name)
 
 void player_statistics::GameStarts(ecs::Registry& registry)
 {
-	registry.Each<const Player>([&registry](entt::entity entity, const Player& player) {
-		auto* kept = registry.TryGet<PlayerStatistics>(entity);
-		auto& statistics = kept != nullptr ? *kept : registry.Assign<PlayerStatistics>(entity);
-		const auto* alignment = registry.TryGet<const Alignment>(entity);
-		statistics.startAlignment = alignment != nullptr ? alignment->value : 0.0f;
-		const auto* creature = CreatureOf(player.name);
-		statistics.startCreatureAlignment = creature != nullptr ? creature->alignment : 0.0f;
+	std::vector<entt::entity> missing;
+	registry.Each<const Player>([&registry, &missing](entt::entity entity, const Player&) {
+		if (!registry.AllOf<PlayerStatistics>(entity))
+		{
+			missing.push_back(entity);
+		}
 	});
+	for (const auto entity : missing)
+	{
+		registry.Assign<PlayerStatistics>(entity);
+	}
+	NoteStarts(registry);
+}
+
+void player_statistics::NoteStarts(ecs::Registry& registry)
+{
+	registry.Each<const Player, PlayerStatistics>(
+	    [&registry](entt::entity entity, const Player& player, PlayerStatistics& statistics) {
+		    const auto* alignment = registry.TryGet<const Alignment>(entity);
+		    statistics.startAlignment = alignment != nullptr ? alignment->value : 0.0f;
+		    const auto* creature = CreatureOf(player.name);
+		    statistics.startCreatureAlignment = creature != nullptr ? creature->alignment : 0.0f;
+	    });
 	uint32_t towns = 0;
 	registry.Each<const Town>([&towns](const Town&) { ++towns; });
 	registry.Context().globalStatistics.townsAtStart = towns;
@@ -251,9 +271,10 @@ void player_statistics::ProcessTurn(uint32_t turn)
 		// The people of the player's towns, men and women of any age
 		uint32_t men = 0;
 		uint32_t women = 0;
-		registry.Each<const Town, const TownStats>([&](const Town& town, const TownStats& stats) {
+		registry.Each<const Town, const TownStats>([&](entt::entity entity, const Town& town, const TownStats& /*turn*/) {
 			if (town.owner == player.name)
 			{
+				const auto stats = ecs::town_stats::Now(registry, entity);
 				men += stats.men;
 				women += stats.women;
 			}
@@ -277,10 +298,10 @@ void player_statistics::ProcessTurn(uint32_t turn)
 	}
 }
 
-void player_statistics::ProcessGlobalTurn(uint32_t turn, int32_t frameRate)
+void player_statistics::ProcessGlobalTurn(uint32_t turn, bool clockStopped, int32_t frameRate)
 {
 	auto& global = Entities().Context().globalStatistics;
-	if (turn % statistics::k_GlobalFiguresEvery != 0 || !Locator::gameRandom::has_value())
+	if (!statistics::GlobalFiguresDue(turn, clockStopped) || !Locator::gameRandom::has_value())
 	{
 		return;
 	}
@@ -303,14 +324,17 @@ void TownFigures(PlayerNames name, statistics::PlayerFigures& figures)
 		figures.wonders += town.wonders;
 	}
 	figures.towns = static_cast<uint32_t>(towns.size());
-	Entities().Each<const Town, const TownStats>([name, &figures](const Town& town, const TownStats& stats) {
-		if (town.owner == name)
-		{
-			figures.population += stats.adults + stats.children;
-			// The places for adults and for children in its homes
-			figures.capacity += stats.adultPlaces + stats.childPlaces;
-		}
-	});
+	const auto& registry = Entities();
+	registry.Each<const Town, const TownStats>(
+	    [&registry, name, &figures](entt::entity entity, const Town& town, const TownStats& /*turn*/) {
+		    if (town.owner == name)
+		    {
+			    const auto stats = ecs::town_stats::Now(registry, entity);
+			    figures.population += stats.adults + stats.children;
+			    // The places for adults and for children in its homes
+			    figures.capacity += stats.adultPlaces + stats.childPlaces;
+		    }
+	    });
 }
 
 /// What the player's creature, the first they got, has done and is now; nothing without one
@@ -465,11 +489,6 @@ statistics::BoxFigures player_statistics::Box()
 	return box;
 }
 
-void player_statistics::CountCreatureMushroom(ecs::Registry& registry, entt::entity creature)
-{
-	Tally(registry, creature, [](CreatureTallies& tallies) { ++tallies.mushroomsEaten; });
-}
-
 void player_statistics::CountCreaturePoo(ecs::Registry& registry, entt::entity creature)
 {
 	Tally(registry, creature, [](CreatureTallies& tallies) { ++tallies.poos; });
@@ -494,7 +513,11 @@ statistics::CreatureTallies player_statistics::CreatureTalliesOf(PlayerNames pla
 		tallies.animalsKilled = kept->meals.animalsKilled;
 		tallies.creaturesKilled = kept->meals.creaturesKilled;
 		tallies.poos = kept->poos;
-		tallies.mushroomsEaten = kept->mushroomsEaten;
+	}
+	// The creature keeps one count of the mushrooms that it ate: its mind reads the count too
+	if (const auto* body = registry.TryGet<const Creature>(*creature))
+	{
+		tallies.mushroomsEaten = body->magicMushroomsEaten;
 	}
 	if (const auto* record = registry.TryGet<const CreatureFightRecord>(*creature))
 	{

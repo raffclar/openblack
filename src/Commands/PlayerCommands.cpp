@@ -50,6 +50,37 @@ void CommandQueue::Clear()
 	_sent.clear();
 }
 
+WaitingCommands CommandQueue::Waiting() const
+{
+	WaitingCommands waiting {.sent = {}, .open = _open};
+	waiting.sent.reserve(SentCount());
+	for (const auto& block : _sent)
+	{
+		waiting.sent.insert(waiting.sent.end(), block.begin(), block.end());
+	}
+	return waiting;
+}
+
+WaitingCommands openblack::player_commands::KeptByLoad(WaitingCommands before)
+{
+	return WaitingCommands {.sent = std::move(before.open), .open = {}};
+}
+
+WaitingCommands openblack::player_commands::KeptByLandChange(WaitingCommands before)
+{
+	return WaitingCommands {.sent = {}, .open = std::move(before.open)};
+}
+
+void CommandQueue::PutBack(WaitingCommands waiting)
+{
+	Clear();
+	if (!waiting.sent.empty())
+	{
+		_sent.push_back(std::move(waiting.sent));
+	}
+	_open = std::move(waiting.open);
+}
+
 size_t CommandQueue::SentCount() const
 {
 	return std::accumulate(_sent.begin(), _sent.end(), size_t {0},

@@ -9,6 +9,7 @@
 
 // Testbed scenarios for the leashes of the creature.
 
+#include "3D/TempleRoom.h"
 #include "Creature/CreatureCave.h"
 #include "Creature/CreatureFeedback.h"
 #include "Creature/CreatureFight.h"
@@ -58,6 +59,31 @@ void testbed_scenarios::AddLeash(std::vector<Scenario>& all)
 	                 OnObject(Kind::LeashOrderOn, 0, 1, 12.0f, false),
 	                 Go(Kind::LeashOrderAt, 0, {0.0f, k_NearShallows + 10.0f}, 15.0f, false),
 	                 Act(Kind::TakeOffLeash, 0, 15.0f)},
+	    .repeatFrom = 0,
+	});
+
+	// A small tiger, 6 metres high, so that eight of its heights (48 metres) fit in the view
+	constexpr glm::vec2 k_ThrowNear {20.0f, 0.0f};
+	constexpr glm::vec2 k_ThrowFar {-110.0f, 0.0f};
+	all.push_back({
+	    .id = "leash.throw_at_place",
+	    .name = "A thing carried on the aggression leash is thrown at a place",
+	    .facet = Facet::Leash,
+	    .description = "A tiger of size 0.4 on the aggression leash picks up a rock. With the Action button the player "
+	                   "tells it to go to a place about 16 metres away. When the rock is still, the tiger picks it up "
+	                   "again, and the player tells it to go to a place far to the west.",
+	    .expected = "The tiger does not carry the rock to the place. For the near place, it stays where it is and throws "
+	                "the rock at the place. The game sends it back to eight of its heights (48 metres) from the place, "
+	                "but the walk ends at once, because the creature is already in the ring of that walk. For the far "
+	                "place, it walks until it is eight of its heights from the place, then it throws the rock at the "
+	                "place.",
+	    .framing = {.shot = Shot::Overview, .include = {k_ThrowFar, k_ThrowNear + glm::vec2(48.0f, 0.0f)}},
+	    .creatures = {CreatureSetup {
+	        .species = CreatureType::Tiger, .offset = {0.0f, 0.0f}, .size = 0.4f, .needs = Content(), .hold = true}},
+	    .objects = {{.type = MobileStaticInfo::RockChalk, .offset = {4.0f, -6.0f}}},
+	    .commands = {Leash(0, LeashType::Evil, 1.0f), OnObject(Kind::PickUp, 0, 0, 1.0f),
+	                 Go(Kind::LeashOrderAt, 0, k_ThrowNear, 1.0f), OnObject(Kind::PickUp, 0, 0, 8.0f),
+	                 Go(Kind::LeashOrderAt, 0, k_ThrowFar, 1.0f), Act(Kind::TakeOffLeash, 0, 6.0f, true)},
 	    .repeatFrom = 0,
 	});
 
@@ -168,6 +194,30 @@ void testbed_scenarios::AddLeash(std::vector<Scenario>& all)
 	    .creatures = {exhausted},
 	    .temples = {{.offset = {-300.0f, 100.0f}, .angle = 36.0f}},
 	    .commands = {Leash(0, LeashType::Rope, 1.0f), Go(Kind::LeashOrderAt, 0, {60.0f, 40.0f}, 7.0f, false)},
+	});
+
+	all.push_back({
+	    .id = "leash.refused_order_leads",
+	    .name = "A refused order with the leash still leads the creature",
+	    .facet = Facet::Leash,
+	    .description = "A young, wholly exhausted tiger is on the learning leash. After one second the hand ties the "
+	                   "leash to a rock next to the tiger, and three seconds later the tiger is told to go to a point "
+	                   "to the east. It refuses the tie and the order. Then the testbed walks it far to the west, past "
+	                   "the length of the rope, while its mind sleeps.",
+	    .expected = "It takes no order: no nod, no marker. It sleeps on the spot. The refused orders still lead it while "
+	                "it sleeps, so it does not walk back to the rock. It walks far past the length of the rope. Before, "
+	                "it turned back to the rock at the length of the rope.",
+	    .framing = {.shot = Shot::Overview, .include = {{20.0f, 20.0f}, {-260.0f, 20.0f}}},
+	    .creatures = {exhausted},
+	    .objects = {{.type = MobileStaticInfo::Rock, .offset = {5.0f, 20.0f}}},
+	    .commands = {Leash(0, LeashType::Rope, 1.0f), OnObject(Kind::TieLeash, 0, 0, 0.0f, false),
+	                 Go(Kind::LeashOrderAt, 0, {60.0f, 40.0f}, 3.0f, false),
+	                 Go(Kind::WalkTo, 0, {-260.0f, 20.0f}, 1.0f, false)},
+	    .checks = {{.label = "it walks far out of the area of the tied leash",
+	                .quantity = checks::Quantity::CreatureOutOfLeashArea,
+	                .afterTurns = 100,
+	                .byTurn = 2000,
+	                .atLeast = 40.0}},
 	});
 
 	all.push_back({
@@ -335,6 +385,127 @@ void testbed_scenarios::AddLeash(std::vector<Scenario>& all)
 	all.push_back(templeGlows("leash.temple_glows_night", "The glows round the temple's leashes at night", 23.0f));
 
 	all.push_back({
+	    .id = "leash.temple_gone",
+	    .name = "The leashes go with the destroyed temple",
+	    .facet = Facet::Leash,
+	    .description = "Your tiger knows all three leashes and your temple stands in front of the camera, its leash posts in "
+	                   "view. The learning leash is picked at its post, so the hand carries it. Then the temple starts its "
+	                   "destruction, as when its heart loses the last of its life. The game is a skirmish, so the "
+	                   "loss of the temple does not start the end of the game.",
+	    .expected = "The aggression and compassion leashes tumble on their posts, and the hand carries the learning leash, "
+	                "for all of the destruction. Just before the temple goes, after 21.8 seconds, the leashes, their glows "
+	                "and the leash in the hand stop with the heart and its lanterns. They do not come back after the temple "
+	                "goes.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .skirmish = true},
+	    .framing = {.shot = Shot::Placed, .eye = {-262.0f, 30.0f, 120.0f}, .look = {-300.0f, 5.0f, 100.0f}},
+	    .creatures = {Posed(CreatureType::Tiger, {-240.0f, 40.0f}, 90.0f)},
+	    .temples = {{.offset = {-300.0f, 100.0f}, .angle = 36.0f}},
+	    .commands = {Leash(0, LeashType::Rope, 0.5f),
+	                 Leash(0, LeashType::Evil, 0.5f),
+	                 Leash(0, LeashType::Good, 0.5f),
+	                 Act(Kind::TakeOffLeash, 0, 0.5f),
+	                 {.kind = Kind::TapLeashPost, .creature = 0, .delaySeconds = 1.0f, .value = 1},
+	                 {.kind = Kind::DestroyTemple, .delaySeconds = 2.0f, .value = 0}},
+	    .checks = {{.label = "the three leashes hang on the temple before its destruction",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "hung leash posts",
+	                .afterTurns = 40,
+	                .byTurn = 48,
+	                .atLeast = 3.0},
+	               {.label = "the leashes still hang at the middle of the destruction",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "hung leash posts",
+	                .afterTurns = 200,
+	                .atLeast = 3.0},
+	               {.label = "the leashes stop with the draw of the temple, before it goes",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "hung leash posts",
+	                .afterTurns = 268,
+	                .byTurn = 290,
+	                .atMost = 0.0},
+	               {.label = "the leashes and their glows go with the temple",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "leash posts",
+	                .afterTurns = 275,
+	                .byTurn = 320,
+	                .atMost = 0.0},
+	               {.label = "no leash comes back after the temple goes",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "leash posts",
+	                .afterTurns = 400,
+	                .atMost = 0.0}},
+	});
+
+	all.push_back({
+	    .id = "leash.late_temple",
+	    .name = "A temple made after the land starts hangs its leashes",
+	    .facet = Facet::Leash,
+	    .description = "Your tiger knows all three leashes, and no temple stands at the start. Three seconds after the "
+	                   "start, a temple comes into being in front of the camera, as a land script makes it.",
+	    .expected = "No leash hangs before the temple comes. Then the new temple hangs its three leashes at once: the "
+	                "spiked blade, the twisted rope and the rainbow fur, each one tumbling in its glow of smoke.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {-262.0f, 30.0f, 120.0f}, .look = {-300.0f, 5.0f, 100.0f}},
+	    .creatures = {Posed(CreatureType::Tiger, {-240.0f, 40.0f}, 90.0f)},
+	    .commands = {Leash(0, LeashType::Rope, 0.5f),
+	                 Leash(0, LeashType::Evil, 0.5f),
+	                 Leash(0, LeashType::Good, 0.5f),
+	                 Act(Kind::TakeOffLeash, 0, 0.5f),
+	                 {.kind = Kind::MakeTemple, .delaySeconds = 1.0f, .point = {-300.0f, 100.0f}, .amount = 36.0f}},
+	    .checks = {{.label = "no leash hangs before the temple comes",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "leash posts",
+	                .afterTurns = 15,
+	                .atMost = 0.0},
+	               {.label = "the new temple hangs its three leashes",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "hung leash posts",
+	                .afterTurns = 35,
+	                .byTurn = 80,
+	                .atLeast = 3.0}},
+	});
+
+	all.push_back({
+	    .id = "leash.own_temple_pick",
+	    .name = "Only the own temple picks the leash that goes on",
+	    .facet = Facet::Leash,
+	    .description = "Your tiger knows all three leashes and your first temple stands in front of the camera. The "
+	                   "learning, aggression and compassion leashes go on in turn, and then the leash comes off. Then a "
+	                   "second temple of yours comes into being to the left, as a land script makes it. Last, the "
+	                   "aggression leash goes on.",
+	    .expected = "The second temple hangs its three leashes at once. When the aggression leash goes on, its glow at "
+	                "the second temple turns orange and the hand carries the spiked blade. The first temple keeps the "
+	                "compassion leash as its pick.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {-340.0f, 110.0f, -110.0f}, .look = {-340.0f, 10.0f, 80.0f}},
+	    .creatures = {Posed(CreatureType::Tiger, {-240.0f, 40.0f}, 90.0f)},
+	    .temples = {{.offset = {-300.0f, 100.0f}, .angle = 36.0f}},
+	    .commands = {Leash(0, LeashType::Rope, 0.5f),
+	                 Leash(0, LeashType::Evil, 0.5f),
+	                 Leash(0, LeashType::Good, 0.5f),
+	                 Act(Kind::TakeOffLeash, 0, 0.5f),
+	                 {.kind = Kind::MakeTemple, .delaySeconds = 1.0f, .point = {-380.0f, 60.0f}, .amount = 36.0f},
+	                 Leash(0, LeashType::Evil, 1.0f)},
+	    .checks = {{.label = "the second temple hangs its three leashes at once",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "leash posts",
+	                .afterTurns = 32,
+	                .byTurn = 40,
+	                .atLeast = 6.0},
+	               {.label = "the second temple picks the aggression leash",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "picked aggression leashes on the own temple",
+	                .afterTurns = 45,
+	                .byTurn = 100,
+	                .atLeast = 1.0},
+	               {.label = "the first temple keeps its own pick",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "picked aggression leashes on other temples",
+	                .afterTurns = 45,
+	                .atMost = 0.0}},
+	});
+
+	all.push_back({
 	    .id = "leash.l_key_picks_post",
 	    .name = "The leash key picks the leash at the temple",
 	    .facet = Facet::Leash,
@@ -394,8 +565,9 @@ void testbed_scenarios::AddLeash(std::vector<Scenario>& all)
 	    .facet = Facet::Leash,
 	    .description = "A tiger on the learning leash is tied to a tree and told to walk far off, untied back to the "
 	                   "hand, then tied to a pillar of rock and told to walk far off again.",
-	    .expected = "The rope runs from what it is tied to, and it is kept within the rope's length of it however far "
-	                "it is told to walk; untied, the rope goes back to the hand.",
+	    .expected = "The rope runs from what it is tied to. The walk of the testbed moves the tiger directly, not as an "
+	                "order from the player, so the tie does not stop it and the rope stretches to it. Untied, the rope "
+	                "keeps its shape and swings back to the wrist of the hand.",
 	    .framing = {.shot = Shot::Overview, .include = {{-120.0f, 60.0f}, {120.0f, 60.0f}}},
 	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 0.0f})},
 	    .objects = {{.type = TreeInfo::Oak, .offset = {-40.0f, 10.0f}},
@@ -405,6 +577,21 @@ void testbed_scenarios::AddLeash(std::vector<Scenario>& all)
 	                 OnObject(Kind::TieLeash, 0, 1, 2.0f, false), Go(Kind::WalkTo, 0, {120.0f, 60.0f}, 1.0f, false),
 	                 Act(Kind::TakeOffLeash, 0, 8.0f)},
 	    .repeatFrom = 0,
+	});
+
+	all.push_back({
+	    .id = "leash.tied_town_centre_impress",
+	    .name = "Tied to a town centre on the learning leash",
+	    .facet = Facet::Leash,
+	    .description = "A tiger on the learning leash is tied to a town centre after one second, as by the hand. Five "
+	                   "seconds later, the leash goes back to the hand, so only the tie gives the desire.",
+	    .expected = "The rope runs from the town centre. From the tie, the strongest desire of the tiger is to impress, "
+	                "and its other desires are held down. 120 seconds after the tie, all its desires are free again.",
+	    .framing = {.shot = Shot::Overview, .include = {{-60.0f, 40.0f}, {40.0f, 0.0f}}},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 0.0f})},
+	    .objects = {{.type = AbodeInfo::CelticTownCentre, .offset = {-40.0f, 30.0f}}},
+	    .commands = {Leash(0, LeashType::Rope, 0.5f), OnObject(Kind::TieLeash, 0, 0, 0.5f, false),
+	                 Act(Kind::UntieLeash, 0, 5.0f)},
 	});
 
 	// The camera looks down at 45 degrees on a very large oak from about 150 m, the pointer on its crown. A tiger is tied
@@ -498,30 +685,69 @@ void testbed_scenarios::AddLeash(std::vector<Scenario>& all)
 	    .commands = {Leash(0, LeashType::Rope, 1.0f), OnObject(Kind::TieLeash, 0, 0, 1.0f, false)},
 	});
 
-	// The hand that holds the rope of the tied leash stands straight up, also when the pointer leaves the rope
+	// The hand that holds the rope of the tied leash stands straight up, also when the pointer leaves the rope. The tiger
+	// stands still, so that the rope stays long and the tree and the tiger do not hide it from the pick of the hand.
 	all.push_back({
 	    .id = "hand.rope_hold_stand",
 	    .name = "The hand that holds the rope of the tied leash",
 	    .facet = Facet::Hand,
-	    .description = "Your tiger's leash is tied to a tree, and the tiger lies down to sleep. The pointer goes onto the "
-	                   "rope and the Action button takes hold of it. The pointer then moves away from the rope, across "
-	                   "the lake onto its far bank, and the button comes up. Then the pointer moves a little to the "
-	                   "right.",
+	    .description = "Your tiger's leash is tied to a tree, and the tiger stands still. The pointer goes onto the rope "
+	                   "and the Action button takes hold of it. The pointer then moves away from the rope, across the "
+	                   "lake onto its far bank, and the button comes up. Then the pointer moves a little to the right.",
 	    .expected = "Holding the rope, the hand pinches it and stands straight up, not turned to the slope of the bank, "
 	                "also away from the rope. It does not offer to turn the camera. Let go, it turns to the slope when the "
 	                "pointer moves across the screen.",
 	    .framing = {.shot = Shot::Placed, .eye = {-20.0f, 40.0f, 20.0f}, .look = {-20.0f, 0.0f, 120.0f}},
-	    .creatures = {Content(CreatureType::Tiger, {0.0f, 75.0f})},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 75.0f})},
 	    .objects = {{.type = TreeInfo::Oak, .offset = {-40.0f, 100.0f}}},
 	    .commands = {Leash(0, LeashType::Rope, 1.0f),
 	                 OnObject(Kind::TieLeash, 0, 0, 1.0f, false),
-	                 Act(Kind::Sleep, 0, 0.5f),
 	                 {.kind = Kind::PointerOnRope, .creature = 0, .delaySeconds = 5.0f},
-	                 {.kind = Kind::PointerOnRope, .creature = 0, .delaySeconds = 0.5f},
 	                 {.kind = Kind::PointerPress, .delaySeconds = 0.05f, .value = 3},
-	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.5f, .point = {0.12f, -0.3f}, .amount = 4.0f},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 1.0f, .point = {0.12f, -0.3f}, .amount = 4.0f},
 	                 {.kind = Kind::PointerRelease, .delaySeconds = 5.5f, .value = 3},
 	                 {.kind = Kind::PointerSweep, .delaySeconds = 1.5f, .point = {0.03f, 0.0f}, .amount = 0.5f}},
+	    .checks = {{.label = "the hand takes hold of the rope",
+	                .quantity = checks::Quantity::RopeHeld,
+	                .afterTurns = 70,
+	                .byTurn = 100,
+	                .atLeast = 1.0}},
+	});
+
+	// The select button goes down while the hand holds the rope of the tied leash. Both buttons end the hold, and the
+	// hand grips the land at once. The camera looks across the rope from the side, so that the whole rope shows.
+	all.push_back({
+	    .id = "hand.rope_hold_both_buttons",
+	    .name = "Both buttons while the hand holds the rope of the tied leash",
+	    .facet = Facet::Hand,
+	    .description = "Your tiger's leash is tied to a tree, and the tiger stands still. The pointer goes onto the rope "
+	                   "and the Action button takes hold of it. The pointer moves a little. Then the select button goes "
+	                   "down, the pointer moves up the screen, and both buttons come up.",
+	    .expected = "At the press of the select button the hand lets the rope fall. The rope goes back to one line from "
+	                "the collar to the tree, and the tiger gets no order. The hand grips the land at once with the grip "
+	                "sound, and both buttons turn and zoom the camera.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 45.0f, -45.0f}, .look = {0.0f, 0.0f, 30.0f}},
+	    .creatures = {Posed(CreatureType::Tiger, {-25.0f, 30.0f}, 90.0f)},
+	    .objects = {{.type = TreeInfo::Oak, .offset = {25.0f, 35.0f}}},
+	    .commands = {Leash(0, LeashType::Rope, 1.0f),
+	                 OnObject(Kind::TieLeash, 0, 0, 1.0f, false),
+	                 {.kind = Kind::PointerOnRope, .creature = 0, .delaySeconds = 4.0f},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 0.05f, .value = 3},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 1.0f, .point = {0.0f, 0.08f}, .amount = 1.0f},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 1.5f, .value = 1},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.5f, .point = {0.0f, -0.1f}, .amount = 2.0f},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 2.5f, .value = 1},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.1f, .value = 3}},
+	    .checks = {{.label = "the hand takes hold of the rope",
+	                .quantity = checks::Quantity::RopeHeld,
+	                .afterTurns = 60,
+	                .byTurn = 80,
+	                .atLeast = 1.0},
+	               {.label = "both buttons end the hold of the rope",
+	                .quantity = checks::Quantity::RopeHeld,
+	                .afterTurns = 95,
+	                .atMost = 0.0}},
 	});
 
 	all.push_back({
@@ -756,5 +982,159 @@ void testbed_scenarios::AddLeash(std::vector<Scenario>& all)
 	                 Go(Kind::WalkTo, 0, {120.0f, 0.0f}, 1.0f),
 	                 Go(Kind::WalkTo, 0, {0.0f, 0.0f}, 6.0f)},
 	    .repeatFrom = 1,
+	});
+
+	all.push_back({
+	    .id = "leash.potion_nasty_then_pick",
+	    .name = "Pick the leash after the aggression potion",
+	    .facet = Facet::Leash,
+	    .description = "Your tiger knows all three leashes. L puts the learning leash on, and three seconds in the "
+	                   "nasty creature spell (the aggression potion) is cast on it. Six seconds in, V is pressed while "
+	                   "the spell holds. Once the spell has worn off, V is pressed twice and B once.",
+	    .expected = "As the spell takes hold the leash becomes the aggression leash, and the key pressed while it holds "
+	                "changes nothing. About 28 seconds after the cast the spell wears off and the leash stays the "
+	                "aggression leash. Then the keys change it again: V to the learning leash, V to the compassion "
+	                "leash, B back to the learning leash. The readout names each leash.",
+	    .framing = {.shot = Shot::Testbed},
+	    .creatures = {Content(CreatureType::Tiger, {0.0f, 30.0f})},
+	    .miracles = {{.type = MagicType::CreatureSpellAngry,
+	                  .target = MiracleCast::Target::Creature,
+	                  .handOffset = {0.0f, 30.0f},
+	                  .delaySeconds = 3.0f,
+	                  .byHand = true}},
+	    .commands = {{.kind = Kind::LeashKey, .delaySeconds = 1.0f, .value = 0},
+	                 {.kind = Kind::LeashKey, .delaySeconds = 6.0f, .value = 1},
+	                 {.kind = Kind::LeashKey, .delaySeconds = 30.0f, .value = 1},
+	                 {.kind = Kind::LeashKey, .delaySeconds = 3.0f, .value = 1},
+	                 {.kind = Kind::LeashKey, .delaySeconds = 3.0f, .value = 2}},
+	});
+
+	auto learningOnly = Content(CreatureType::Tiger, {0.0f, 60.0f});
+	learningOnly.knownLeashes = std::vector {LeashType::Rope};
+	all.push_back({
+	    .id = "leash.potion_nasty_unknown_leash",
+	    .name = "The aggression potion on a creature that knows only the learning leash",
+	    .facet = Facet::Leash,
+	    .description = "Your tiger knows only the learning leash. L puts it on, and three seconds in the nasty creature "
+	                   "spell is cast on it. After the spell has worn off, V is pressed.",
+	    .expected = "As the spell takes hold the leash becomes the aggression leash, although the tiger does not know "
+	                "it. The leash stays the aggression leash after the spell. Then V changes it to the learning leash, "
+	                "the only leash the tiger knows.",
+	    .framing = {.shot = Shot::Testbed},
+	    .creatures = {learningOnly},
+	    .miracles = {{.type = MagicType::CreatureSpellAngry, .target = MiracleCast::Target::Creature, .delaySeconds = 3.0f}},
+	    .commands = {{.kind = Kind::LeashKey, .delaySeconds = 1.0f, .value = 0},
+	                 {.kind = Kind::LeashKey, .delaySeconds = 36.0f, .value = 1}},
+	});
+
+	all.push_back({
+	    .id = "leash.potion_nasty_then_nice",
+	    .name = "The compassion potion while the aggression potion holds",
+	    .facet = Facet::Leash,
+	    .description = "Your tiger knows all three leashes. L puts the learning leash on. Three seconds in the nasty "
+	                   "creature spell is cast on it, and ten seconds in, while it holds, the nice creature spell. "
+	                   "Twenty seconds in, V is pressed. Once both spells have worn off, B is pressed twice.",
+	    .expected = "The nasty spell makes the leash the aggression leash and swings the tiger to evil, with steam. The "
+	                "nice spell cuts it short: it wears off over a second, then the nice spell takes hold two seconds "
+	                "later, makes the leash the compassion leash and swings the tiger to good, with hearts. The key "
+	                "pressed while it holds changes nothing. The nice spell wears off about 33 seconds after it was "
+	                "cast; the leash stays the compassion leash, and the tiger's alignment goes back to what it was "
+	                "before both spells. Then B changes the leash to the learning leash, and B again to the aggression "
+	                "leash.",
+	    .framing = {.shot = Shot::Testbed},
+	    .creatures = {Content(CreatureType::Tiger, {0.0f, 60.0f})},
+	    .miracles = {{.type = MagicType::CreatureSpellAngry, .target = MiracleCast::Target::Creature, .delaySeconds = 3.0f},
+	                 {.type = MagicType::CreatureSpellCompassion,
+	                  .target = MiracleCast::Target::Creature,
+	                  .delaySeconds = 10.0f}},
+	    .commands = {{.kind = Kind::LeashKey, .delaySeconds = 1.0f, .value = 0},
+	                 {.kind = Kind::LeashKey, .delaySeconds = 19.0f, .value = 1},
+	                 {.kind = Kind::LeashKey, .delaySeconds = 27.0f, .value = 2},
+	                 {.kind = Kind::LeashKey, .delaySeconds = 3.0f, .value = 2}},
+	});
+
+	// The way into the temple sends the command that takes the leash off. The world stands still in the temple, so the
+	// command waits for the turn after the player leaves.
+	all.push_back({
+	    .id = "leash.temple_entry_takes_off",
+	    .name = "The leash comes off after the player leaves the temple",
+	    .facet = Facet::Leash,
+	    .description = "The player puts the learning leash on their tiger and holds it. Then the player goes into the "
+	                   "temple's main room, and 8 seconds later leaves the temple.",
+	    .expected = "The leash stays on while the player is in the temple, because the world stands still there. At the "
+	                "first turn after the player leaves, the leash comes off the tiger.",
+	    .framing = {.shot = Shot::Testbed},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 60.0f})},
+	    .commands = {Leash(0, LeashType::Rope, 1.0f),
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 8.0f, .value = static_cast<size_t>(TempleRoom::Unknown)}},
+	    .checks = {{.label = "the tiger wears the leash before the player goes in",
+	                .quantity = checks::Quantity::CreatureLeashed,
+	                .afterTurns = 15,
+	                .atLeast = 1.0},
+	               {.label = "the leash comes off after the player leaves",
+	                .quantity = checks::Quantity::CreatureLeashed,
+	                .afterTurns = 110,
+	                .byTurn = 400,
+	                .atMost = 0.0}},
+	});
+
+	// A save in the temple does not keep the command that takes the leash off, as the game's load removes the commands
+	// that wait
+	all.push_back({
+	    .id = "saves.temple_leash_after_load",
+	    .name = "Save and load in the temple: the leash stays on",
+	    .facet = Facet::Leash,
+	    .description = "The player puts the learning leash on their tiger and holds it. Then the player goes into the "
+	                   "temple's main room. 2 seconds later the game saves into slot 0, and a second after the save the "
+	                   "game loads slot 0.",
+	    .expected = "The load puts the player outside the temple. The tiger wears the leash after the load and continues "
+	                "to wear it: the command of the way into the temple is not in the save, as in the game.",
+	    .framing = {.shot = Shot::Testbed},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 60.0f})},
+	    .commands = {Leash(0, LeashType::Rope, 1.0f),
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::SaveGame, .delaySeconds = 2.0f, .value = 0},
+	                 {.kind = Kind::LoadGame, .delaySeconds = 1.0f, .value = 0}},
+	    .checks = {{.label = "the tiger wears the leash after the load",
+	                .quantity = checks::Quantity::CreatureLeashed,
+	                .afterTurns = 90,
+	                .atLeast = 1.0}},
+	});
+	// A scroll of a script is not a target of the leash: a tap with the leash held loose is the tap of the scroll
+	all.push_back({
+	    .id = "leash.tap_scroll",
+	    .name = "A tap with the leash on the scroll of a script taps the scroll",
+	    .facet = Facet::Leash,
+	    .description = "The player puts the learning leash on their tiger and holds it loose in the hand. A gold scroll "
+	                   "of a challenge stands between the camera and the tiger. The pointer moves onto the scroll, and "
+	                   "the Action button taps it for 0.1 seconds.",
+	    .expected = "With the pointer on the scroll, the hand does not show the tooltip that attaches the leash. The tap is "
+	                "the tap of the scroll. The tiger does not nod, no marker of the order shows, and the tiger does not "
+	                "walk to the scroll.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 14.0f, 14.0f}, .look = {0.0f, 3.0f, 40.0f}},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 70.0f})},
+	    .highlights = {{.kind = 3, .offset = {0.0f, 36.0f}}},
+	    .commands = {Leash(0, LeashType::Rope, 1.0f),
+	                 {.kind = Kind::PointerOnObject, .delaySeconds = 4.0f, .object = 0, .amount = 1.5f},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 2.0f, .value = 3},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.1f, .value = 3}},
+	});
+	// The tip of the leash does not stop the choice of the tip: the tip of the thing under the hand comes after it
+	all.push_back({
+	    .id = "leash.tip_takes_turns",
+	    .name = "The tip of the leash and the tip of a rock take turns",
+	    .facet = Facet::Leash,
+	    .description = "The player puts the learning leash on their tiger and holds it loose in the hand. A rock stands "
+	                   "between the camera and the tiger. The pointer moves onto the rock and stays there.",
+	    .expected = "The hand shows \"Attach Leash\" first. When its display time ends, the tip of the rock (\"Pick Up\") "
+	                "shows. The two tips have the same priority, so they continue to take turns.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 14.0f, 14.0f}, .look = {0.0f, 3.0f, 40.0f}},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 70.0f})},
+	    .objects = {{.type = MobileStaticInfo::RockChalk, .offset = {0.0f, 36.0f}}},
+	    .commands = {Leash(0, LeashType::Rope, 1.0f),
+	                 {.kind = Kind::PointerOnObject, .delaySeconds = 4.0f, .object = 0, .amount = 1.0f}},
 	});
 }

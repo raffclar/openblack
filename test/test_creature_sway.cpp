@@ -108,6 +108,14 @@ TEST(CreatureSway, ABodyThatPlaysAStartLoopAndEndTurnsOnTheSpotOrIsDownInAFightT
 	EXPECT_FALSE(TakesKick({.downInFight = true}));
 }
 
+TEST(CreatureSway, TheTurnOfAnActionOnAThingTakesAKick)
+{
+	// The turn to get a thing in reach, to a point or to a catch is played in the state of its action, which sways
+	EXPECT_TRUE(TakesKick({.turnsOnTheSpot = true, .turnIsPartOfAction = true}));
+	EXPECT_FALSE(TakesKick({.playsStartLoopEnd = true, .turnsOnTheSpot = true, .turnIsPartOfAction = true}));
+	EXPECT_FALSE(TakesKick({.downInFight = true, .turnIsPartOfAction = true}));
+}
+
 TEST(CreatureSway, ATurnOnTheSpotLeansAlongTheHeadingThatItHasReached)
 {
 	using openblack::GameHeading;

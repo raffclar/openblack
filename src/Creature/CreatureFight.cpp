@@ -17,9 +17,11 @@
 
 #include <glm/geometric.hpp>
 
+#include "Common/IntegerSteps.h"
 #include "Common/ModelInverseSquareRoot.h"
 #include "Common/X87.h"
 #include "Common/X87Vector.h"
+#include "Creature/CreatureFizz.h"
 #include "Creature/CreatureFriendship.h"
 #include "Help/HelpProfile.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
@@ -375,11 +377,6 @@ Move creature_fight::BlockMove()
 	return {.kind = Move::Kind::Block};
 }
 
-bool creature_fight::IsBlow(Move::Kind kind)
-{
-	return kind == Move::Kind::High || kind == Move::Kind::Mid || kind == Move::Kind::Low;
-}
-
 bool creature_fight::HandGives(const Move& move, std::span<const MagicType> knownMiracles)
 {
 	switch (move.kind)
@@ -585,13 +582,20 @@ bool creature_fight::AgreesToFight(float height, float askerHeight, bool dead, b
 	return creature_friendship::NearInHeightToFight(height / askerHeight) && !dead && scripted == askerScripted;
 }
 
-float creature_fight::FaintSeconds(float size)
+uint16_t creature_fight::FaintWaitTurns(float size, uint32_t turnMilliseconds)
 {
-	return (k_FaintSecondsPerSize * size) + k_FaintBaseSeconds;
+	return creature_fizz::TurnsOf((size * k_FaintSecondsPerSize) + k_FaintBaseSeconds, turnMilliseconds);
+}
+
+int32_t creature_fight::TurnsCounted(float seconds, float turnSeconds)
+{
+	// A sum of many float turns is not exact. Round it to the nearest whole turn.
+	return static_cast<int32_t>(std::lround(seconds / turnSeconds));
 }
 
 bool creature_fight::NeedsRest(float life, float exhaustion)
 {
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 	return !(exhaustion <= k_RestedExhaustion && life >= k_GetUpLife);
 }
 
@@ -604,6 +608,16 @@ creature_fight::FaintWait creature_fight::LyingTurn(FaintWait wait, const FaintB
 		return {.seconds = notStartedSeconds, .started = false};
 	}
 	return {.seconds = WaitTurnCounts(body) ? wait.seconds + turnSeconds : wait.seconds, .started = true};
+}
+
+creature_fight::FaintCount creature_fight::LyingTurn(FaintCount wait, const FaintBody& body, int32_t notStartedTurns)
+{
+	// The fall of the faint ends only when the body lies still in its loop
+	if (!wait.started && !(body.faintStarted && body.lies))
+	{
+		return {.turns = notStartedTurns, .started = false};
+	}
+	return {.turns = WaitTurnCounts(body) ? wait.turns + 1 : wait.turns, .started = true};
 }
 
 float creature_fight::DamageFactor(const Blow& blow)
@@ -1014,7 +1028,7 @@ bool creature_fight::OwnTestEnds(State state, float animationMs, int32_t testMs,
 bool creature_fight::IsBlocking(State state, float timeMs, float startBlockDurationMs)
 {
 	// The half of the whole milliseconds, cut down to a whole millisecond
-	const auto half = static_cast<float>(static_cast<int32_t>(startBlockDurationMs) / 2);
+	const auto half = static_cast<float>(WholeQuotient(static_cast<int32_t>(startBlockDurationMs), 2));
 	switch (state)
 	{
 	case State::Block:
@@ -1026,11 +1040,6 @@ bool creature_fight::IsBlocking(State state, float timeMs, float startBlockDurat
 	default:
 		return false;
 	}
-}
-
-bool creature_fight::TakesMoves(State state)
-{
-	return state == State::Stance || state == State::Block;
 }
 
 bool creature_fight::FacesOpponentEachTurn(State state, size_t animation, bool turning)
@@ -1358,6 +1367,7 @@ AttackChoice creature_fight::ChooseAttack(std::span<const BlowDepth> blows, Band
 			{
 				continue;
 			}
+			// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 			const bool inBand = !(highest < blow.height || blow.height < lowest);
 			const auto score = inBand ? std::abs(count) : k_OutOfBandScore;
 			if (bestBlow.has_value() && score == bestScore)
@@ -1597,13 +1607,14 @@ public:
 	[[nodiscard]] uint32_t Leaves(size_t self) const { return _leaves.at(self); }
 	[[nodiscard]] StopChainResult Result() const
 	{
-		return {.gains = _gains, .bodyEnds = _leaves, .after = {.duels = _duels, .partners = _hasPartner}};
+		return {.gains = _gains, .bodyEnds = _leaves, .stopped = _stopped, .after = {.duels = _duels, .partners = _hasPartner}};
 	}
 
 	/// The creature stops what it does. In its duel, it gives the gain to its partner, which leaves its duel and gives up
 	/// its action. The body of the creature ends its own fight last.
 	void Stop(size_t self, bool endsBody = true)
 	{
+		_stopped.at(self) = true;
 		if (_duels.at(self))
 		{
 			const auto other = Other(self);
@@ -1631,6 +1642,7 @@ private:
 	std::array<bool, 2> _hasPartner;
 	std::array<uint32_t, 2> _gains {};
 	std::array<uint32_t, 2> _leaves {};
+	std::array<bool, 2> _stopped {};
 };
 } // namespace
 
@@ -1706,10 +1718,28 @@ float creature_fight::LifeAfterPayments(float life, float fightHealth, uint32_t 
 	for (uint32_t payment = 0; payment < payments; ++payment)
 	{
 		const auto after = LifeAfterFight(life, fightHealth);
+		// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 		if (script::property_rules::CanSetLife(after, protectedLife, false))
 		{
 			life = after;
 		}
 	}
 	return life;
+}
+
+OpponentRemoved creature_fight::WhenOpponentRemoved(bool usesOpponent, bool mindStandsStill)
+{
+	if (usesOpponent)
+	{
+		return OpponentRemoved::GiveUp;
+	}
+	// The mind forgets its partner with no stop. No partner is left to free a mind that stands still, so the mind frees
+	// itself.
+	return mindStandsStill ? OpponentRemoved::ForgetAndFreeMind : OpponentRemoved::Forget;
+}
+
+StopSides creature_fight::SidesAfterRemoval(bool stopperDuels, bool stopperHasPartner, bool removedDuels,
+                                            bool removedHasPartner)
+{
+	return {.duels = {stopperDuels, removedDuels}, .partners = {stopperHasPartner, removedHasPartner}};
 }

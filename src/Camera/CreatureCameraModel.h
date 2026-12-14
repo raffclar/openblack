@@ -50,11 +50,6 @@ public:
 	[[nodiscard]] const creature_follow::View& GetView() const { return _view; }
 	/// The share of the follow's own glide time that the glides take
 	[[nodiscard]] float GetTimeScale() const { return _timeScale; }
-	/// Whether Ctrl and Shift together swing the camera clear
-	[[nodiscard]] bool AutoRepositions() const { return _autoReposition; }
-	[[nodiscard]] float GetSecondsInMode() const { return _seconds; }
-	/// Whether the heading turns with the thing
-	[[nodiscard]] bool TurnsWithThing() const { return _relativeHeading; }
 	/// The offsets of the camera from its thing, until the cursor keys stop them
 	[[nodiscard]] const std::optional<creature_follow::Offsets>& GetOffsets() const { return _offsets; }
 	/// Whether the player has asked for their camera back with the cursor keys
@@ -72,6 +67,8 @@ public:
 	void SetFlight(glm::vec3 origin, glm::vec3 focus, float rise) override;
 	[[nodiscard]] glm::vec3 GetTargetOrigin() const override { return Aim().origin; }
 	[[nodiscard]] glm::vec3 GetTargetFocus() const override { return Aim().focus; }
+	/// The hand can continue to draw a gesture while the camera follows its thing
+	[[nodiscard]] bool LetsHandDrawWhileMoving() const override { return true; }
 
 private:
 	struct Points

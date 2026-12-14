@@ -18,6 +18,7 @@
 
 #include "3D/MapCoords.h"
 #include "ECS/Components/Animal.h"
+#include "Enums.h"
 
 namespace openblack::ecs::components
 {
@@ -70,6 +71,10 @@ struct Flock
 	/// When deciding, its animals only keep up with the others and then wander, without its leader picking legs about
 	/// its place or seeing to their needs first: an animal being led to the store
 	bool keepsTogether {false};
+	/// The player that the flock belongs to. A temple's flock is the temple's player's, and a miracle's flock is the
+	/// caster's. All other flocks are the neutral player's. A flock never merges with the flock of a different player,
+	/// and the scripts read this player.
+	PlayerNames player {PlayerNames::NEUTRAL};
 };
 
 /// A villager's (or other living's not an animal) part in a flock: the flock it is in, if any, and its place in a
@@ -78,6 +83,15 @@ struct FlockMember
 {
 	entt::entity flock {entt::null};
 	uint8_t order {0};
+};
+
+/// An animal that a merge of two flocks put into a flock that a script controls. The script did not put the animal in
+/// that flock, so the size of the flock that the scripts read does not count it. A script that puts it in the flock
+/// removes this mark.
+struct MergedIntoScriptFlock
+{
+	/// The flock that the merge put the animal in. The mark has no effect on a different flock.
+	entt::entity flock {entt::null};
 };
 
 } // namespace openblack::ecs::components

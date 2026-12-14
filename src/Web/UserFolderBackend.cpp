@@ -8,8 +8,9 @@
  *******************************************************************************/
 
 // A read-only file system for the web build that holds the user's install of Black & White. The page gives the files
-// of the folder that the user picks, and each thread of the game reads slices of them in place, with no copy. The
-// names match without letter case, as on Windows.
+// of the folder that the user picks, or the files that the site sends, and each thread of the game reads slices of them
+// in place, with no copy. The names match without letter case, as on Windows. The list of the page gives the size of
+// each file, thus the game sees every file of a site's list before the page has it.
 
 #include <cerrno>
 #include <cstdint>
@@ -43,15 +44,76 @@ EM_JS(char*, openblack_user_folder_list, (), {
 	return folder ? stringToNewUTF8(folder.list) : 0;
 });
 
+// A file that the site streams is not in the folder until the game first reads it. A large file can come in blocks of
+// the same size, of which the folder has only some. The read gives -2 when the folder does not have all its bytes yet.
+// When the page records the trace of the game files, the thread tells the page about each read (see web/page/pre.js).
 EM_JS(double, openblack_user_folder_read, (uint32_t file, uint8_t* buffer, double length, double offset), {
+	if (globalThis.openblackNoteGameRead) {
+		globalThis.openblackNoteGameRead(file, offset, length);
+	}
 	try {
-		const blob = globalThis.openblackWeb.folder.files[file];
-		const bytes = new FileReaderSync().readAsArrayBuffer(blob.slice(offset, offset + length));
-		HEAPU8.set(new Uint8Array(bytes), buffer);
-		return bytes.byteLength;
+		const folder = globalThis.openblackWeb.folder;
+		const blob = folder.files[file];
+		if (blob) {
+			const bytes = new FileReaderSync().readAsArrayBuffer(blob.slice(offset, offset + length));
+			HEAPU8.set(new Uint8Array(bytes), buffer);
+			return bytes.byteLength;
+		}
+		const blocks = folder.blocks && folder.blocks[file];
+		const size = folder.blockSize;
+		if (!blocks || !(size > 0) || !(length > 0)) {
+			return -2;
+		}
+		const first = Math.floor(offset / size);
+		const last = Math.min(blocks.length - 1, Math.floor((offset + length - 1) / size));
+		for (let block = first; block <= last; block += 1) {
+			if (!blocks[block]) {
+				return -2;
+			}
+		}
+		let done = 0;
+		for (let block = first; block <= last; block += 1) {
+			const start = Math.max(0, offset + done - block * size);
+			const end = Math.min(size, offset + length - block * size);
+			// The page removes the blocks of a file when it keeps the whole file. A read of a removed block fails or
+			// gives fewer bytes than the block has. The thread then asks for the bytes again, and the page gives the
+			// whole file. The value false marks the block as removed, so that an old message of the block does not
+			// give it to the thread again (see web/page/pre.js).
+			let bytes = null;
+			try {
+				bytes = new FileReaderSync().readAsArrayBuffer(blocks[block].slice(start, end));
+			} catch (error) {
+				bytes = null;
+			}
+			if (bytes === null || bytes.byteLength < Math.min(end, blocks[block].size) - start) {
+				blocks[block] = false;
+				return -2;
+			}
+			HEAPU8.set(new Uint8Array(bytes), buffer + done);
+			done += bytes.byteLength;
+			if (bytes.byteLength < end - start) {
+				break;
+			}
+		}
+		return done;
 	} catch (error) {
 		console.error('openblack: the game cannot read a file of the game folder:', error);
 		return -1;
+	}
+});
+// The thread asks the page for the bytes of a file that the site streams, and waits until the folder has them (see
+// web/page/pre.js). The program links with JSPI, which keeps the stack of the thread while it waits. Gives 1 when the
+// folder has the bytes.
+EM_ASYNC_JS(int, openblack_user_folder_obtain, (uint32_t file, double length, double offset), {
+	const obtain = globalThis.openblackObtainGameFile;
+	if (!obtain) {
+		return 0;
+	}
+	try {
+		return (await obtain(file, offset, length)) ? 1 : 0;
+	} catch (error) {
+		console.error('openblack: the game cannot get a file of the game folder from the site:', error);
+		return 0;
 	}
 });
 EM_JS_DEPS(openblack_user_folder, "$stringToNewUTF8");
@@ -68,10 +130,24 @@ constexpr off_t k_BlockSize = 1024 * 1024;
 /// The number of blocks that the block cache keeps for all the files together
 constexpr size_t k_CachedBlocks = 32;
 
-/// Read a part of a file of the user's folder from the page. Returns the number of bytes read, or -EIO.
+/// The value of a read of the page when the folder does not have the file yet
+constexpr double k_NotInFolder = -2;
+
+/// Read a part of a file of the user's folder from the page. The bytes of a file that the site streams come from the
+/// site on their first read. Returns the number of bytes read, or -EIO.
+///
+/// The thread can get old messages of blocks that the page removed after it kept the whole file. Each read of such a
+/// block marks it as removed, so the thread asks again, at most one time for each block of the read and two more times.
 ssize_t ReadFromPage(uint32_t file, uint8_t* buffer, off_t count, off_t offset)
 {
-	const auto done = openblack_user_folder_read(file, buffer, static_cast<double>(count), static_cast<double>(offset));
+	const auto attempts = count / k_BlockSize + 3;
+	auto done = openblack_user_folder_read(file, buffer, static_cast<double>(count), static_cast<double>(offset));
+	for (off_t attempt = 0; done == k_NotInFolder && attempt < attempts &&
+	                        openblack_user_folder_obtain(file, static_cast<double>(count), static_cast<double>(offset)) == 1;
+	     ++attempt)
+	{
+		done = openblack_user_folder_read(file, buffer, static_cast<double>(count), static_cast<double>(offset));
+	}
 	return done < 0 ? -EIO : static_cast<ssize_t>(done);
 }
 

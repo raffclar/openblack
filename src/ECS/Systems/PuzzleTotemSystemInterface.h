@@ -55,6 +55,8 @@ public:
 	virtual void LetGo() = 0;
 	/// The totem the hand of this computer holds, if any
 	[[nodiscard]] virtual std::optional<entt::entity> GetGripped() const = 0;
+	/// Whether the hand of this computer waits for a turn to do the lock on a totem that it sent, or the end of the lock
+	[[nodiscard]] virtual bool WaitsForLockTurn() const { return false; }
 	/// How the hand holds the totem: where it is, how far it tips, and how far it closes round the totem
 	[[nodiscard]] virtual std::optional<VillageTotemSystemInterface::HandHold> GetHandHold() const = 0;
 

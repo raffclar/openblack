@@ -17,6 +17,7 @@
 #include <ParticleFile.h>
 
 #include "Common/GameRandom.h"
+#include "Common/IntegerSteps.h"
 #include "ParticleClassRegistry.h"
 
 using namespace openblack;
@@ -81,6 +82,7 @@ std::unique_ptr<Creator> MakeMesh(const psys::ParticleObject& object, CreatorRes
 	creator->dynamicLighting = object.Bool("UseDynamicLighting", animated);
 	creator->scriptHighlightPulse = object.Bool("UseScriptHightlightPulse", false);
 	creator->drawCutByPlane = object.Bool("DrawCutByPlane", false);
+	creator->neverClip = object.Bool("NeverClip", false);
 	creator->numFrames = 1;
 	if (creator->type == MeshCreator::Type::AnimTextured)
 	{
@@ -187,7 +189,7 @@ glm::vec2 MeshCreator::UvOffset(int frame) const
 		const auto columns = static_cast<uint32_t>(std::max(1, static_cast<int>(k_SheetTexels) / textureWidth));
 		const auto f = static_cast<uint32_t>(frame);
 		return {static_cast<float>(textureWidth) / k_SheetTexels * static_cast<float>(f % columns),
-		        static_cast<float>(textureHeight) / k_SheetTexels * static_cast<float>(f / columns)};
+		        static_cast<float>(textureHeight) / k_SheetTexels * static_cast<float>(WholeQuotient(f, columns))};
 	}
 	// A slide moves one cell over the whole run of frames
 	const float run = static_cast<float>(FramesPerAtom()) * k_SheetTexels;

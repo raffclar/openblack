@@ -7,28 +7,26 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerMourning.h"
 
-#include <glm/geometric.hpp>
-#include <glm/gtx/vec_swizzle.hpp>
-
 #include "3D/MapCoords.h"
-#include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
-#include "ECS/Components/LivingReaction.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Graveyards.h"
+#include "ECS/ReactionGroups.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerDeathRules.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -89,13 +87,8 @@ uint8_t villager_mourning::Priority(entt::entity living, entt::entity dead, uint
 	const bool deadIsCreature = registry.Valid(dead) && registry.AllOf<Creature>(dead);
 	const auto* person = registry.TryGet<const Villager>(living);
 	const bool graveyard = person != nullptr && graveyards::HasWorkingGraveyard(person->town);
-	uint32_t reacting = 0;
-	registry.Each<const LivingReaction>([&reacting, reaction](entt::entity, const LivingReaction& state) {
-		if (state.reaction == reaction)
-		{
-			++reacting;
-		}
-	});
+	// Only the group of the reaction counts: not a living thing that left it for a reaction that it did not take up
+	const auto reacting = ecs::reaction_groups::MembersOf(registry, reaction);
 	return villager_death::DeathPriority(deadIsCreature, graveyard, living == dead, reacting, priority);
 }
 
@@ -144,26 +137,20 @@ uint32_t villager_mourning::GoTowardsDeadPerson(LivingAction& action)
 	{
 		return 0;
 	}
-	const auto here = Entities().Get<const Transform>(villager).position;
-	// The game measures the way to the body by its map distance
-	const float distance = gutils::GetDistanceInMetres(glm::xz(here), glm::xz(*dead));
+	// The game measures the way to the body by the distance between the two map positions
+	const auto& registry = Entities();
+	const auto from = thing_map_place::Of(registry, villager);
+	const auto body = thing_map_place::Of(registry, *villager_reactions::ReactingTo(villager));
+	const float distance = gutils::GetDistanceInMetres(from, body);
 	const auto approach = villager_death::ApproachToBody(distance, DeathInfo().maxDistanceToRunAwayFromObject);
 	if (approach.looks)
 	{
 		SetTop(action, VillagerStates::LookAtDeadPerson);
 		return 1;
 	}
-	// Straight towards the body, stopping as far off as it keeps from it, then on again from there. The game steps in
-	// map units by the game angle to the body, the walk cut to whole metres first.
-	const auto from = map_coords::FromMetres(glm::xz(here));
-	const auto angle = gutils::GetAngleFromXZ(from, map_coords::FromMetres(glm::xz(*dead)));
-	const auto whole = map_coords::FtoL((static_cast<float>(map_coords::FtoL(approach.walk)) / 10.0f) * 65536.0f);
-	const auto step = [whole](int32_t table) {
-		return static_cast<int32_t>(static_cast<uint32_t>(table) * static_cast<uint32_t>(whole >> 8)) >> 8;
-	};
-	const glm::vec2 goal {map_coords::ToMetres(from.x + step(gutils::Cos(angle))),
-	                      map_coords::ToMetres(from.z + step(gutils::Sin(angle)))};
-	villager_home::SetupMoveTo(action, goal, VillagerStates::GoTowardsDeadPerson);
+	// It walks straight towards the body. It stops as far off as it keeps from it, then walks again from there.
+	villager_home::SetupMoveTo(action, villager_death::StepTowardsBody(from, body, approach.walk),
+	                           VillagerStates::GoTowardsDeadPerson);
 	return 1;
 }
 

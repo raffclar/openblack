@@ -32,10 +32,15 @@ namespace openblack::ecs::creature_home
 /// The same home as a map position: the temple's pen as the map keeps it, else the exact map position that the leash
 /// keeps; none without a home
 [[nodiscard]] std::optional<map_coords::MapCoords> HomeOnMapOf(const Registry& registry, entt::entity creature);
-/// The pen of the first temple of the player whose mesh marks a pen; none when no temple of the player has one
+/// The same two homes, with the temple pen of the creature's player (TemplePenOf) that the caller found
+[[nodiscard]] std::optional<glm::vec3> HomeOf(const Registry& registry, entt::entity creature,
+                                              const std::optional<glm::vec3>& templePen);
+[[nodiscard]] std::optional<map_coords::MapCoords> HomeOnMapOf(const Registry& registry, entt::entity creature,
+                                                               const std::optional<glm::vec3>& templePen);
+/// The pen that the mesh of the player's own temple marks; none when the player has no own temple or its mesh marks no pen
 [[nodiscard]] std::optional<glm::vec3> TemplePenOf(const Registry& registry, PlayerNames owner);
-/// The creature home of the player's citadel on the map: a marked place of the first temple of the player, on the ground.
-/// None when the player has no temple.
+/// The creature home of the player's citadel on the map: a marked place of the player's own temple, on the ground. None
+/// when the player has no own temple.
 [[nodiscard]] std::optional<map_coords::MapCoords> CitadelCreatureHomeOf(const Registry& registry, PlayerNames owner);
 
 } // namespace openblack::ecs::creature_home

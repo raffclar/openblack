@@ -120,7 +120,7 @@ void SaveGameBoxes::AskName(std::u16string_view name)
 
 std::u16string_view SaveGameBoxes::GetQuestion() const noexcept
 {
-	return _question.has_value() ? std::u16string_view(_question->text) : std::u16string_view();
+	return _question.has_value() ? std::u16string_view {_question->text} : std::u16string_view();
 }
 
 std::u16string_view SaveGameBoxes::GetName() const
@@ -146,6 +146,17 @@ void SaveGameBoxes::WithdrawMessage()
 		_holdingFade.Reset(0.0f);
 		_questionFade.Reset(0.0f);
 	}
+}
+
+void SaveGameBoxes::WithdrawAll()
+{
+	_question.reset();
+	_answer.reset();
+	_holdingFade.Reset(0.0f);
+	_questionFade.Reset(0.0f);
+	_nameActive = false;
+	_nameDialog.Reset();
+	_nameFade.Reset(0.0f);
 }
 
 void SaveGameBoxes::SubmitName()
@@ -317,13 +328,4 @@ void SaveGameBoxes::Draw(const DialogPainter& painter) const
 		_question->answers.Draw(painter, true);
 	}
 	painter.SetAlpha(1.0f);
-}
-
-std::vector<Dialog::NamedControl> SaveGameBoxes::GetNamedControls() const
-{
-	if (_question.has_value())
-	{
-		return _question->answers.GetNamedControls();
-	}
-	return _nameActive ? _nameDialog.GetNamedControls() : std::vector<Dialog::NamedControl> {};
 }

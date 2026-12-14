@@ -16,6 +16,7 @@
 #include <span>
 #include <vector>
 
+#include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
@@ -117,6 +118,48 @@ inline constexpr float k_DomeGoneSeconds = k_DomeFadeSeconds * 1.5f;
 }
 /// A turn of the dome, `age` seconds after it was raised and `dt` seconds long
 [[nodiscard]] DomePose StepDome(const DomeShape& shape, DomeState& state, float age, float dt);
+/// The dome as a saved game of the game keeps it
+struct SavedDome
+{
+	/// The game turns since the dome came up
+	uint32_t turns {0};
+	float startScale {0.0f};
+	float finalScale {0.0f};
+	float startSpin {0.0f};
+	float endSpin {0.0f};
+	float angle {0.0f};
+	float bob {0.0f};
+	bool dying {false};
+	float dieTime {0.0f};
+	/// How opaque it is drawn, 0 to 255
+	uint8_t alpha {255};
+	/// Its height above the land at this turn
+	float height {0.0f};
+	/// The size that its solid shape has
+	float solidScale {0.0f};
+	/// Its pose at this turn and at the turn before: the nine values of its turn, row by row, its point and its size
+	std::array<float, 13> pose {};
+	std::array<float, 13> lastPose {};
+};
+/// The dome of a saved game as the shield system keeps it
+struct RestoredDome
+{
+	DomeShape shape;
+	DomeState state;
+	DomePose pose;
+	DomePose previous;
+	uint32_t turns {0};
+	float solidScale {0.0f};
+	float alpha {255.0f};
+};
+/// The angle of a pose of the dome about the vertical, from 0 to two pi: the game turns the first row of the pose to
+/// (cos a, 0, sin a) times its size
+[[nodiscard]] float PoseAngle(const std::array<float, 13>& pose);
+/// The dome of a saved game. Its sizes and spins are the values of the file, its sink and bob the values of the table
+/// shape. The pose at this turn has the size, the angle and the height of the file. The pose at the turn before has
+/// the size and the angle of its pose, and the height of this turn moved as far as its point moved. Each pose shows
+/// once the dome is older than its hidden time.
+[[nodiscard]] RestoredDome RestoreDome(const DomeShape& table, const SavedDome& saved, float turnSeconds);
 /// How opaque the dome and its effect are drawn, 0 to 255: by its strength, never fainter than 40
 inline constexpr float k_DomeLeastAlpha = 40.0f;
 [[nodiscard]] float DomeAlpha(float strength);
@@ -128,6 +171,23 @@ inline constexpr float k_DomeLeastAlpha = 40.0f;
 /// float difference with this double constant.
 inline constexpr double k_DomeRescaleStep = 0.3;
 [[nodiscard]] bool NeedsRescale(float drawnScale, float solidScale);
+
+/// The dome when it breaks into pieces, as at the end of the step of the domes in the turn
+struct DomeBreakUp
+{
+	/// The pose that the dome shows
+	DomePose pose;
+	/// The scale of its solid shape
+	float solidScale {0.0f};
+};
+/// The dome that breaks into pieces. The game steps the domes before the miracles. Thus, when the dome breaks in the step
+/// of the miracles before its own step, the dome takes the step of this turn first. It gives no value when the dome
+/// dies away in that step, because then nothing breaks it.
+[[nodiscard]] std::optional<DomeBreakUp> DomeAtBreakUp(const DomeShape& shape, DomeState state, const DomePose& pose,
+                                                       uint32_t turns, float solidScale, bool stepFirst, float turnSeconds);
+/// The model that the pieces of the dome come from: not turned and upright, at its place on the land plus its height, at
+/// the scale of its solid shape
+[[nodiscard]] glm::mat4 DomeBreakUpModel(glm::vec3 placeOnLand, const DomeBreakUp& dome);
 
 /// The dome's solid shape: a cone as wide as its model's widest and twice its model's half height tall
 struct DomeVolume
@@ -226,11 +286,12 @@ inline constexpr int32_t k_LookStep = 0x40;
 }
 
 /// How impressive a reaction to a shield is, times its miracle's usual value: nothing to the people of a town the
-/// shield's own player attacked as it went up or was struck, four times as much as it is destroyed
-[[nodiscard]] float ImpressiveMultiplier(Reaction reaction, bool townAttackedByShieldPlayer, bool physical);
+/// shield's own player attacked as it went up or was struck, four times as much as it is destroyed. The two kinds of
+/// shield are the same miracle, so the rule is the same for each kind.
+[[nodiscard]] float ImpressiveMultiplier(Reaction reaction, bool townAttackedByShieldPlayer);
 /// Whether a villager takes no belief from a reaction to a shield: its town was last attacked by the shield's player, and
-/// it sees the shield go up or a shield of magic be struck. Each villager's town is tested as the villager reacts.
-[[nodiscard]] bool TownIgnoresShield(Reaction reaction, bool townAttackedByShieldPlayer, bool physical);
+/// it sees the shield go up or be struck. Each villager's town is tested as the villager reacts.
+[[nodiscard]] bool TownIgnoresShield(Reaction reaction, bool townAttackedByShieldPlayer);
 inline constexpr float k_DestroyedImpressiveness = 4.0f;
 
 } // namespace openblack::magic::shield

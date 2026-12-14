@@ -27,6 +27,7 @@
 
 using openblack::PlayerNames;
 using openblack::influence_rules::CanHaveInfluence;
+using openblack::influence_rules::CheatInfluence;
 namespace influence_rules = openblack::ecs::systems::influence_rules;
 
 namespace
@@ -52,6 +53,7 @@ constexpr std::array k_Players {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO
 PlayerNames MostOf(const std::array<float, 4>& influence)
 {
 	std::vector<influence_rules::PlayerInfluenceAt> players;
+	players.reserve(k_Players.size());
 	for (const auto player : k_Players)
 	{
 		players.push_back({.player = player, .influence = influence.at(static_cast<size_t>(player))});
@@ -254,4 +256,28 @@ TEST(InfluenceRules, TheReachOfAHeartIsItsSizeTimesTheInfluenceForTheLand)
 	// A plan of size 500 gives a heart of half the size, thus half the reach
 	EXPECT_EQ(HeartReach(static_cast<float>(500) * 0.001f, 80.0f), 40.0f);
 	EXPECT_EQ(HeartReach(0.0f, 80.0f), 0.0f);
+}
+
+TEST(InfluenceRules, TheCheatOfInfiniteInfluenceGivesFullInfluenceOutsideTheAntiInfluenceOfAScript)
+{
+	EXPECT_FLOAT_EQ(CheatInfluence(false), 1.0f);
+}
+
+TEST(InfluenceRules, TheCheatOfInfiniteInfluenceGivesNoInfluenceInTheAntiInfluenceOfAScript)
+{
+	// The hand of a player with the cheat can not take a thing that a script keeps from the hand, such as the Creed of the
+	// fourth land
+	EXPECT_FLOAT_EQ(CheatInfluence(true), 0.0f);
+}
+
+TEST(InfluenceRules, ARingOnAThingFollowsItAndGoesWithIt)
+{
+	using openblack::influence_rules::RingTurn;
+	using openblack::influence_rules::TurnOfRing;
+	// A ring at a place stays there, also when no thing is given
+	EXPECT_EQ(TurnOfRing(false, false), RingTurn::Stays);
+	EXPECT_EQ(TurnOfRing(false, true), RingTurn::Stays);
+	// A ring on a thing takes the place of the thing while the thing is there, and goes when the thing goes
+	EXPECT_EQ(TurnOfRing(true, true), RingTurn::Follows);
+	EXPECT_EQ(TurnOfRing(true, false), RingTurn::Goes);
 }

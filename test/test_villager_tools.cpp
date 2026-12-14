@@ -85,6 +85,17 @@ TEST(VillagerTools, LoadsShowOnlyAboveWhatShows)
 	EXPECT_EQ(CarriedObjectOf(in), CarriedObject::Tree_3);
 }
 
+TEST(VillagerTools, ALoadBelowZeroShowsNothing)
+{
+	using villager_animation::CarriedObjectOf;
+	auto in = Plain();
+	in.wood = -1;
+	EXPECT_EQ(CarriedObjectOf(in), CarriedObject::None);
+	in.wood = 0;
+	in.food = -1;
+	EXPECT_EQ(CarriedObjectOf(in), CarriedObject::None);
+}
+
 TEST(VillagerTools, BuildersShowNoFoodAndTheWoundedNoLoad)
 {
 	using villager_animation::CarriedObjectOf;

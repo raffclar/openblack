@@ -10,7 +10,7 @@
 // How a seed keeps a miracle for one more cast, how a seed is discarded, and how gestures power up the held
 // seed.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <optional>
 #include <utility>
@@ -101,7 +101,18 @@ void MagicSystem::DiscardHeldSeedOf(PlayerNames player)
 	DiscardHeldSeed();
 }
 
+void MagicSystem::ShakeOffHeldSeedOf(PlayerNames player)
+{
+	const ActingAs acting(*this, player);
+	DropHeldSeed(false);
+}
+
 void MagicSystem::DiscardHeldSeed()
+{
+	DropHeldSeed(true);
+}
+
+void MagicSystem::DropHeldSeed(bool handShakes)
 {
 	if (!Held().has_value())
 	{
@@ -125,8 +136,8 @@ void MagicSystem::DiscardHeldSeed()
 		const auto& seed = registry.Get<const SpellSeed>(*Held());
 		ReturnFromSeed(seed, magic::SeedRefund(seed.hasIcon, seed.chantStore));
 	}
-	// The hand shakes: its sound plays and a band flies off the hand
-	if (own && Locator::miracleFxSystem::has_value())
+	// When the hand shakes, its sound plays and a band flies off the hand
+	if (handShakes && own && Locator::miracleFxSystem::has_value())
 	{
 		Locator::miracleFxSystem::value().HandShaken();
 	}
@@ -304,6 +315,7 @@ void MagicSystem::DoSeedGesture(PlayerNames player, const player_commands::SeedG
 		}
 		AskPowerUpAtIcon(gesture.icon, gesture.level);
 		break;
+	// NOLINTNEXTLINE(bugprone-branch-clone): the branches stay apart to show each case
 	case player_commands::SeedGesture::Kind::Scribble:
 		// The hand asked for no power-up, so the scribble drops the seed
 		DiscardHeldSeed();

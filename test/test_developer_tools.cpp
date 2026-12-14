@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <algorithm>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -22,6 +24,7 @@
 #include <gtest/gtest.h>
 
 using namespace openblack::developer_tools;
+using openblack::GameLanguage;
 
 namespace
 {
@@ -31,6 +34,7 @@ std::vector<std::string> Kept(const std::vector<std::string_view>& arguments, st
 {
 	const auto filtered = FilterDeveloperOptions(arguments, options);
 	std::vector<std::string> kept;
+	kept.reserve(filtered.kept.size());
 	for (const auto index : filtered.kept)
 	{
 		kept.emplace_back(arguments.at(index));
@@ -57,6 +61,243 @@ TEST(DeveloperTools, ADeveloperBuildWithNoNetworkGameAllowsTheActions)
 {
 	EXPECT_TRUE(Allows(true, false));
 	EXPECT_FALSE(RefusalOf(true, false).has_value());
+}
+
+TEST(DeveloperTools, TheEditorRightComesFromTheTicketInANetworkGameAndElseFromTheAccount)
+{
+	// In a network game only the join ticket counts, also when an account is signed in
+	EXPECT_EQ(EditorRightOf(true, true, std::nullopt), EditorRight::Granted);
+	EXPECT_EQ(EditorRightOf(true, false, true), EditorRight::Refused);
+	EXPECT_EQ(EditorRightOf(true, true, false), EditorRight::Granted);
+	// Outside a network game the signed-in account gives the right
+	EXPECT_EQ(EditorRightOf(false, false, true), EditorRight::Granted);
+	EXPECT_EQ(EditorRightOf(false, true, false), EditorRight::Refused);
+	// With no account signed in, the right is not known
+	EXPECT_EQ(EditorRightOf(false, true, std::nullopt), EditorRight::Unknown);
+	for (const auto right : {EditorRight::Unknown, EditorRight::Granted, EditorRight::Refused})
+	{
+		EXPECT_FALSE(NameOf(right).empty());
+	}
+	for (const auto mode : {GuiMode::Full, GuiMode::EditorOnly, GuiMode::Dormant})
+	{
+		EXPECT_FALSE(NameOf(mode).empty());
+	}
+}
+
+TEST(DeveloperTools, InANetworkGameOnlyAPlayerWithTheEditorClaimOpensTheEditorInEveryBuild)
+{
+	for (const bool built : {false, true})
+	{
+		EXPECT_FALSE(EditorRefusalOf(built, true, EditorRight::Granted).has_value()) << built;
+		for (const auto right : {EditorRight::Refused, EditorRight::Unknown})
+		{
+			EXPECT_EQ(EditorRefusalOf(built, true, right),
+			          "only a player with the editor claim opens the editor in a network game")
+			    << built;
+			EXPECT_EQ(GuiModeOf(built, true, right, DebuggerRight::Refused), GuiMode::Dormant) << built;
+			EXPECT_TRUE(ShowsRefusalLine(built, true, right)) << built;
+		}
+		EXPECT_EQ(GuiModeOf(built, true, EditorRight::Granted, DebuggerRight::Refused), GuiMode::EditorOnly) << built;
+		EXPECT_FALSE(ShowsRefusalLine(built, true, EditorRight::Granted)) << built;
+	}
+}
+
+TEST(DeveloperTools, InASinglePlayerGameAnAccountWithTheEditorRightOpensTheEditor)
+{
+	// A build that players get: only the editor shows, and the editor opens
+	EXPECT_FALSE(EditorRefusalOf(false, false, EditorRight::Granted).has_value());
+	EXPECT_EQ(GuiModeOf(false, false, EditorRight::Granted, DebuggerRight::Unknown), GuiMode::EditorOnly);
+	EXPECT_FALSE(ShowsRefusalLine(false, false, EditorRight::Granted));
+}
+
+TEST(DeveloperTools, InASinglePlayerGameAnAccountWithoutTheEditorRightSeesTheRefusalLine)
+{
+	EXPECT_EQ(EditorRefusalOf(false, false, EditorRight::Refused), "the signed-in account does not have the editor right");
+	EXPECT_EQ(GuiModeOf(false, false, EditorRight::Refused, DebuggerRight::Unknown), GuiMode::Dormant);
+	EXPECT_TRUE(ShowsRefusalLine(false, false, EditorRight::Refused));
+	EXPECT_FALSE(k_EditorRefusedLine.empty());
+}
+
+TEST(DeveloperTools, TheRefusalLineIsInTheLanguageOfTheGameOrInEnglish)
+{
+	EXPECT_EQ(EditorRefusedLineOf(GameLanguage::UkEnglish), k_EditorRefusedLine);
+	EXPECT_EQ(EditorRefusedLineOf(GameLanguage::UsEnglish), k_EditorRefusedLine);
+	// The game's text files have no refusal line, so a language with no row of its own shows the English line
+	for (const auto language : {GameLanguage::French, GameLanguage::German, GameLanguage::Japanese, GameLanguage::Thai})
+	{
+		const bool hasRow =
+		    std::ranges::any_of(k_EditorRefusedLines, [language](const auto& row) { return row.language == language; });
+		EXPECT_EQ(EditorRefusedLineOf(language) == k_EditorRefusedLine, !hasRow);
+		EXPECT_FALSE(EditorRefusedLineOf(language).empty());
+	}
+	// Each language has one row at most
+	for (const auto& row : k_EditorRefusedLines)
+	{
+		EXPECT_EQ(std::ranges::count(k_EditorRefusedLines, row.language, &EditorRefusedLine::language), 1);
+		EXPECT_FALSE(row.line.empty());
+	}
+}
+
+TEST(DeveloperTools, InASinglePlayerGameWithNoSignInTheEditorStaysClosedAndShowsNothing)
+{
+	// The rule from before: a build that players get has no editor outside a network game, and shows no line
+	EXPECT_EQ(EditorRefusalOf(false, false, EditorRight::Unknown), "the build has no developer tools");
+	EXPECT_EQ(GuiModeOf(false, false, EditorRight::Unknown, DebuggerRight::Unknown), GuiMode::Dormant);
+	EXPECT_FALSE(ShowsRefusalLine(false, false, EditorRight::Unknown));
+}
+
+TEST(DeveloperTools, ADeveloperBuildOutsideANetworkGameKeepsAllItsWindows)
+{
+	// The editor right of the account changes nothing here
+	for (const auto right : {EditorRight::Unknown, EditorRight::Granted, EditorRight::Refused})
+	{
+		EXPECT_FALSE(EditorRefusalOf(true, false, right).has_value());
+		EXPECT_EQ(GuiModeOf(true, false, right, DebuggerRight::Unknown), GuiMode::Full);
+		EXPECT_FALSE(ShowsRefusalLine(true, false, right));
+	}
+}
+
+TEST(DeveloperTools, TheDebuggerRightComesFromTheTicketInANetworkGameAndElseFromTheAccount)
+{
+	EXPECT_EQ(DebuggerRightOf(true, true, false), DebuggerRight::Granted);
+	EXPECT_EQ(DebuggerRightOf(true, false, true), DebuggerRight::Refused);
+	EXPECT_EQ(DebuggerRightOf(false, false, true), DebuggerRight::Granted);
+	EXPECT_EQ(DebuggerRightOf(false, true, false), DebuggerRight::Refused);
+	EXPECT_EQ(DebuggerRightOf(false, true, std::nullopt), DebuggerRight::Unknown);
+}
+
+TEST(DeveloperTools, ThePlayerWithTheDebuggerRightGetsTheMenuBarInEveryBuildAndGame)
+{
+	for (const bool built : {false, true})
+	{
+		for (const bool live : {false, true})
+		{
+			for (const auto editor : {EditorRight::Unknown, EditorRight::Granted, EditorRight::Refused})
+			{
+				EXPECT_EQ(GuiModeOf(built, live, editor, DebuggerRight::Granted), GuiMode::Full) << built << live;
+			}
+		}
+	}
+}
+
+TEST(DeveloperTools, ADeveloperBuildOutsideANetworkGameShowsTheBarWithoutTheDebuggerRight)
+{
+	for (const auto editor : {EditorRight::Unknown, EditorRight::Granted, EditorRight::Refused})
+	{
+		for (const auto debugger : {DebuggerRight::Unknown, DebuggerRight::Granted, DebuggerRight::Refused})
+		{
+			EXPECT_EQ(GuiModeOf(true, false, editor, debugger), GuiMode::Full);
+		}
+	}
+	// A network game and a build that players get keep the rule of the debugger right
+	EXPECT_EQ(GuiModeOf(true, true, EditorRight::Granted, DebuggerRight::Refused), GuiMode::EditorOnly);
+	EXPECT_EQ(GuiModeOf(false, false, EditorRight::Granted, DebuggerRight::Refused), GuiMode::EditorOnly);
+}
+
+TEST(DeveloperTools, ThePlayerWithoutTheDebuggerRightGetsOnlyTheEditorOfTheEditorRight)
+{
+	for (const bool built : {false, true})
+	{
+		EXPECT_EQ(GuiModeOf(built, true, EditorRight::Granted, DebuggerRight::Refused), GuiMode::EditorOnly);
+		EXPECT_EQ(GuiModeOf(built, true, EditorRight::Refused, DebuggerRight::Refused), GuiMode::Dormant);
+	}
+	EXPECT_EQ(GuiModeOf(false, false, EditorRight::Granted, DebuggerRight::Refused), GuiMode::EditorOnly);
+	EXPECT_EQ(GuiModeOf(false, false, EditorRight::Refused, DebuggerRight::Refused), GuiMode::Dormant);
+}
+
+TEST(DeveloperTools, InTheFullModeTheEditorShowsOnlyWithTheEditorRightAndNoOtherWindowInANetworkGame)
+{
+	// A single player game: the debug windows show, and the editor shows only when it can open
+	EXPECT_TRUE(ShowsWindow(GuiMode::Full, false, false, false));
+	EXPECT_TRUE(ShowsWindow(GuiMode::Full, false, true, true));
+	EXPECT_FALSE(ShowsWindow(GuiMode::Full, false, true, false));
+	// A network game: no debug window other than the editor shows, so that the shared world stays the same
+	EXPECT_FALSE(ShowsWindow(GuiMode::Full, true, false, true));
+	EXPECT_TRUE(ShowsWindow(GuiMode::Full, true, true, true));
+	EXPECT_FALSE(ShowsWindow(GuiMode::Full, true, true, false));
+	for (const bool live : {false, true})
+	{
+		EXPECT_TRUE(ShowsWindow(GuiMode::EditorOnly, live, true, true));
+		EXPECT_FALSE(ShowsWindow(GuiMode::EditorOnly, live, false, true));
+		EXPECT_FALSE(ShowsWindow(GuiMode::Dormant, live, true, true));
+		EXPECT_FALSE(ShowsWindow(GuiMode::Dormant, live, false, true));
+	}
+}
+
+TEST(DeveloperTools, AWindowThatShowsInANetworkGameShowsThereOnlyInTheFullMode)
+{
+	// A window that changes nothing of the shared world, or that sends its changes as commands, shows in a network game
+	EXPECT_TRUE(ShowsWindow(GuiMode::Full, true, false, false, true));
+	EXPECT_TRUE(ShowsWindow(GuiMode::Full, false, false, false, true));
+	EXPECT_FALSE(ShowsWindow(GuiMode::Full, true, false, false, false));
+	// The rule of the editor does not change
+	EXPECT_FALSE(ShowsWindow(GuiMode::Full, true, true, false, true));
+	// A player with only the editor right, or with no right, does not get the window
+	EXPECT_FALSE(ShowsWindow(GuiMode::EditorOnly, true, false, true, true));
+	EXPECT_FALSE(ShowsWindow(GuiMode::Dormant, true, false, true, true));
+}
+
+TEST(DeveloperTools, InANetworkGameOnlyTheEditorClaimOpensTheLoadIslandMenu)
+{
+	using openblack::developer_tools::LandMenuAct;
+	using openblack::developer_tools::LandMenuActOf;
+	// A game alone loads the land at once, with or without the claim
+	EXPECT_EQ(LandMenuActOf(false, false), LandMenuAct::LoadsHere);
+	EXPECT_EQ(LandMenuActOf(false, true), LandMenuAct::LoadsHere);
+	// In a network game the editor claim asks the game server, and with no editor claim the menu does not open
+	EXPECT_EQ(LandMenuActOf(true, true), LandMenuAct::AsksServer);
+	EXPECT_EQ(LandMenuActOf(true, false), LandMenuAct::Closed);
+}
+
+TEST(DeveloperTools, AStaffPlayerSeesTheLandGeneratorTabInEveryBuild)
+{
+	for (const bool built : {false, true})
+	{
+		// A game alone shows the whole tab to an account with the editor right
+		EXPECT_EQ(LandGeneratorTabOf(built, false, EditorRight::Granted), LandGeneratorTab::Shown);
+		// In a network game the editor claim shows the tab that asks the game server, and with no claim the tab never shows
+		EXPECT_EQ(LandGeneratorTabOf(built, true, EditorRight::Granted), LandGeneratorTab::AsksServer);
+		EXPECT_EQ(LandGeneratorTabOf(built, true, EditorRight::Refused), LandGeneratorTab::Hidden);
+		EXPECT_EQ(LandGeneratorTabOf(built, true, EditorRight::Unknown), LandGeneratorTab::Hidden);
+	}
+	// A build that players get never shows the tab to an account without the editor right, or with no account
+	EXPECT_EQ(LandGeneratorTabOf(false, false, EditorRight::Refused), LandGeneratorTab::Hidden);
+	EXPECT_EQ(LandGeneratorTabOf(false, false, EditorRight::Unknown), LandGeneratorTab::Hidden);
+	// A developer build outside a network game always shows the tab, as before
+	EXPECT_EQ(LandGeneratorTabOf(true, false, EditorRight::Refused), LandGeneratorTab::Shown);
+	EXPECT_EQ(LandGeneratorTabOf(true, false, EditorRight::Unknown), LandGeneratorTab::Shown);
+}
+
+TEST(DeveloperTools, TheLandGeneratorTabShowsOnlyWhereTheEditorOpens)
+{
+	for (const bool built : {false, true})
+	{
+		for (const bool live : {false, true})
+		{
+			for (const auto right : {EditorRight::Unknown, EditorRight::Granted, EditorRight::Refused})
+			{
+				const bool hidden = LandGeneratorTabOf(built, live, right) == LandGeneratorTab::Hidden;
+				EXPECT_EQ(hidden, EditorRefusalOf(built, live, right).has_value());
+			}
+		}
+	}
+	for (const auto tab : {LandGeneratorTab::Hidden, LandGeneratorTab::Shown, LandGeneratorTab::AsksServer})
+	{
+		EXPECT_FALSE(NameOf(tab).empty());
+	}
+}
+
+TEST(DeveloperTools, TheMenuBarShowsOnlyInTheFullModeWhileTheGameMenuIsOpen)
+{
+	EXPECT_TRUE(ShowsMenuBar(GuiMode::Full, true, true));
+	EXPECT_FALSE(ShowsMenuBar(GuiMode::Full, true, false));
+	// With no game's menu, the bar is the only menu
+	EXPECT_TRUE(ShowsMenuBar(GuiMode::Full, false, false));
+	for (const auto mode : {GuiMode::EditorOnly, GuiMode::Dormant})
+	{
+		EXPECT_FALSE(ShowsMenuBar(mode, true, true));
+		EXPECT_FALSE(ShowsMenuBar(mode, false, false));
+	}
 }
 
 TEST(DeveloperTools, EveryActionHasAName)
@@ -178,7 +419,7 @@ TEST(DeveloperTools, ADeployedServerKeepsTheConditionsAndTheTimeLimitOfTheOperat
 	                                        "WC_KILL_NUM_VILLAGERS:\t\t1\t1\t500\t1 \t25\n"
 	                                        "WC_GROW_TREES:\t1\t1\t1000\t1\t100\n";
 	const auto request =
-	    openblack::sim_run::ParseConditions(std::string_view(kept.at(3)).substr(std::string_view("--conditions=").size()));
+	    openblack::sim_run::ParseConditions(std::string_view {kept.at(3)}.substr(std::string_view("--conditions=").size()));
 	ASSERT_TRUE(request.has_value());
 	EXPECT_EQ(request->limitsLand, "mpm_2p_1");
 	const auto limits = openblack::gui::multiplayer::FindConditions(k_Template, request->limitsLand);
@@ -274,6 +515,7 @@ TEST(DeveloperTools, TheSoakOptionsOfTheGameAndTheServerAreDeveloperOptions)
 {
 	EXPECT_TRUE(IsDeveloperOption("sim-all-computer-gods", k_DeveloperOptions));
 	EXPECT_TRUE(IsDeveloperOption("sim-ai-seed", k_DeveloperOptions));
+	EXPECT_TRUE(IsDeveloperOption("sim-world-seed", k_DeveloperOptions));
 	EXPECT_TRUE(IsDeveloperOption("all-computer-gods", k_ServerDeveloperOptions));
 	EXPECT_TRUE(IsDeveloperOption("ai-seed", k_ServerDeveloperOptions));
 	const std::vector<std::string_view> arguments {"openblack-server", "--all-computer-gods", "--ai-seed", "5", "-g", "path"};
@@ -304,4 +546,86 @@ TEST(DeveloperTools, TheScenarioPlayersExistOnlyInABuildWithTheTools)
 		EXPECT_EQ(openblack::testbed_scenarios::MakeScenarioPlayer("benchmark.creatures_10"), nullptr);
 	}
 	EXPECT_EQ(openblack::testbed_scenarios::MakeScenarioPlayer("no.such.scenario"), nullptr);
+}
+
+TEST(DeveloperTools, EveryOptionThatNeedsTheInspectorIsAlsoADeveloperOption)
+{
+	for (const auto name : k_InspectorOptions)
+	{
+		EXPECT_TRUE(std::ranges::any_of(k_DeveloperOptions, [name](const DeveloperOption& option) {
+			return option.name == name;
+		})) << name;
+	}
+	// This option works with no inspector
+	EXPECT_EQ(std::ranges::count(k_InspectorOptions, std::string_view {"sim-commands"}), 0);
+}
+
+TEST(DeveloperTools, ABuildWithNoInspectorNamesEachOptionThatNeedsIt)
+{
+	EXPECT_FALSE(InspectorOptionsError({}).has_value());
+	const std::vector<std::string> one {"sim-record"};
+	EXPECT_EQ(*InspectorOptionsError(one),
+	          "This build has no inspector. It cannot do the option --sim-record. Use a desktop build that has the inspector.");
+	const std::vector<std::string> two {"sim-input", "inspect-port"};
+	EXPECT_EQ(*InspectorOptionsError(two), "This build has no inspector. It cannot do the options --sim-input, --inspect-port. "
+	                                       "Use a desktop build that has the inspector.");
+}
+
+namespace
+{
+std::vector<std::string> Joined(const std::vector<std::string_view>& arguments)
+{
+	return JoinOptionalValues(arguments, k_OptionalValueOptions);
+}
+} // namespace
+
+TEST(DeveloperTools, AnOptionWithAnOptionalValueTakesTheNextWordAsItsValue)
+{
+	EXPECT_EQ(Joined({"openblack", "--turn-beside-draw", "off", "-n", "5"}),
+	          (std::vector<std::string> {"openblack", "--turn-beside-draw=off", "-n", "5"}));
+	EXPECT_EQ(Joined({"openblack", "--internet-weather", "false"}),
+	          (std::vector<std::string> {"openblack", "--internet-weather=false"}));
+}
+
+TEST(DeveloperTools, AnOptionWithAnOptionalValueStaysAloneWhenNoValueFollows)
+{
+	EXPECT_EQ(Joined({"openblack", "--turn-beside-draw", "-n", "5"}),
+	          (std::vector<std::string> {"openblack", "--turn-beside-draw", "-n", "5"}));
+	EXPECT_EQ(Joined({"openblack", "--turn-beside-draw"}), (std::vector<std::string> {"openblack", "--turn-beside-draw"}));
+	// A word that is not a value of the option stays a separate argument
+	EXPECT_EQ(Joined({"openblack", "--turn-beside-draw", "false"}),
+	          (std::vector<std::string> {"openblack", "--turn-beside-draw", "false"}));
+}
+
+TEST(DeveloperTools, AnOptionWithAValueAfterAnEqualsSignStaysAsItIs)
+{
+	EXPECT_EQ(Joined({"openblack", "--turn-beside-draw=off", "on"}),
+	          (std::vector<std::string> {"openblack", "--turn-beside-draw=off", "on"}));
+}
+
+TEST(DeveloperTools, TheOptionToLeaveTheSlotsEmptyIsADeveloperOption)
+{
+	EXPECT_TRUE(IsDeveloperOption("no-computer-gods", k_DeveloperOptions));
+}
+
+TEST(DeveloperTools, OnlyABuildWithToolsOnThisComputerLeavesTheSlotsEmpty)
+{
+	EXPECT_EQ(EmptySlotFillOf(true, true, false, false), EmptySlotFill::LeaveEmpty);
+	// A normal start fills the slots
+	EXPECT_EQ(EmptySlotFillOf(true, false, false, false), EmptySlotFill::ComputerGods);
+	// A build that players get ignores the option
+	EXPECT_EQ(EmptySlotFillOf(false, true, false, false), EmptySlotFill::ComputerGods);
+}
+
+TEST(DeveloperTools, ANetworkSessionAndTheSoakKeepTheirOwnSlotRules)
+{
+	EXPECT_EQ(EmptySlotFillOf(true, true, false, true), EmptySlotFill::WaitForHumans);
+	EXPECT_EQ(EmptySlotFillOf(true, true, true, false), EmptySlotFill::ComputerGods);
+	EXPECT_EQ(EmptySlotFillOf(true, true, true, true), EmptySlotFill::ComputerGods);
+}
+
+TEST(DeveloperTools, TheArgumentsAfterTwoDashesStayAsTheyAre)
+{
+	EXPECT_EQ(Joined({"openblack", "--", "--turn-beside-draw", "off"}),
+	          (std::vector<std::string> {"openblack", "--", "--turn-beside-draw", "off"}));
 }

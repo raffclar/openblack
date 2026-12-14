@@ -35,17 +35,32 @@
 namespace openblack::ecs::systems
 {
 
+/// The memory that the pose of a body uses for its steps. The system uses the same memory for each pose, so that a pose
+/// gets no memory from the heap after the first poses.
+struct CreaturePoseScratch
+{
+	std::vector<skeletal_animation::Pose> poses;
+	/// The poses with the face that only this computer shows
+	std::vector<skeletal_animation::Pose> drawn;
+	/// The pose of each slot that the body blends, and its weight
+	std::vector<std::vector<skeletal_animation::Pose>> sampled;
+	std::vector<float> weights;
+	skeletal_animation::PoseBuffers buffers;
+	/// The bones of the face that only this computer shows
+	std::vector<glm::mat4> shownMatrices;
+};
+
 class CreatureAnimationSystem final: public CreatureAnimationSystemInterface
 {
 public:
 	void ProcessTurn() override;
 	void BreathTurn(entt::entity creature) override;
 	void BodyTurn(entt::entity creature) override;
-	void MotesTurn(entt::entity creature) override;
-	void SwayTurn(entt::entity creature) override;
+	void MotesTurn(entt::entity entity) override;
+	void SwayTurn(entt::entity entity) override;
 	void EndPoseTurn(entt::entity creature) override;
 	void Update(std::chrono::duration<float, std::milli> gameTime) override;
-	void MorphTurn(entt::entity creature) override;
+	void MorphTurn(entt::entity entity) override;
 	void ShapeBodies() override;
 	void PrepareFirstPoses() override;
 	void StartFirstBlends() override;
@@ -72,6 +87,7 @@ public:
 	                     std::span<const creature_hand_glow::SavedPower, creature_hand_glow::k_PlaceCount> powers) override;
 	void PlayCreedEvent(entt::entity creature, int32_t event) override;
 	[[nodiscard]] std::optional<glm::vec3> MiddleOfGroinAndLips(const Registry& things, entt::entity creature) override;
+	[[nodiscard]] std::optional<glm::vec3> DrawnHeadOf(entt::entity creature) const override;
 	void AddAlignmentMotesOf(const Registry& copies, entt::entity copy) override;
 
 private:
@@ -88,6 +104,8 @@ private:
 	/// each blend from the store when it asks for it. A blend comes only from the species and the drawn body, so it is
 	/// the same blend that the turn makes.
 	void PrepareFirstBlends(std::span<const entt::entity> creatures);
+	/// Starts the blends of the animations that a body played, for the new shape of the body, on the shared threads
+	void StartBlendsOfNewShape(CreatureType species, const creature_morph::Morph& drawn, std::vector<size_t> played);
 	/// The creatures that have no pose yet
 	[[nodiscard]] static std::vector<entt::entity> Unposed();
 	/// The blends of the first pose and the first plan that the creatures do not keep already
@@ -96,9 +114,13 @@ private:
 	[[nodiscard]] creature_blends::Stores& BlendStores();
 	/// The threads that make the blends, made the first time that the system has many blends to make
 	[[nodiscard]] WorkerPool& Workers();
+	/// The threads that draw the bodies in each frame, made at the first frame
+	[[nodiscard]] WorkerPool& FrameWorkers();
 
 	/// The threads that make the blends, made the first time that the system has many blends to make
 	std::unique_ptr<WorkerPool> _workers;
+	/// The threads that draw the bodies in each frame. The threads above can make blends while a frame draws.
+	std::unique_ptr<WorkerPool> _frameWorkers;
 	/// The game's random numbers: the blinks and the eye movements draw on the local seed, the dance moves on the synced seed
 	GameRandomSource _random;
 	/// The animations adjusted to the variants' stands, made the first time that a creature of the species wants them,
@@ -106,6 +128,8 @@ private:
 	creature_blends::Stores _stores;
 	/// The turns of the keyframes that the poses use, each turn made one time. Only the time that a pose takes changes.
 	skeletal_animation::KeyframeTurns _keyframeTurns;
+	/// The memory of the poses
+	CreaturePoseScratch _poseScratch;
 	/// The first blends that the threads make while the turn does the steps before the creatures. It is the last member,
 	/// so that it waits for its job before the stores and the threads go.
 	creature_blends::BackgroundPrepare _background;

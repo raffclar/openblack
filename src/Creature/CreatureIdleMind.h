@@ -28,6 +28,7 @@
 #include "Creature/CreatureFace.h"
 #include "Creature/CreatureFriendship.h"
 #include "Creature/CreaturePlayerAttention.h"
+#include "Creature/CreatureSubStates.h"
 
 /// What a creature does, decided once a game turn. It works through an agenda of steps: it waits while it looks about,
 /// plays an action, sits for a while or goes to a place. Each step pulls a face for what it does or feels as it starts.
@@ -40,6 +41,9 @@ namespace openblack::creature_mind
 {
 /// Each step pulls a face as it starts, and again this often for as long as it lasts: every four seconds and two turns
 constexpr float k_FaceRepeatSeconds = 4.2f;
+/// Counts down one turn of a step that pulls a face. Returns true when the step pulls its face again on this turn. The
+/// caller starts the wait again with k_FaceRepeatSeconds when it pulls the face.
+[[nodiscard]] bool FaceAgainDue(float& seconds, float turnSeconds);
 /// After each face it pulls, the creature's variety of faces moves on by up to this much less one
 constexpr uint32_t k_FaceVarietyStep = 7;
 /// Idle waits are one second and up to one more
@@ -96,9 +100,9 @@ constexpr float k_FaceStoreSeconds = 0.1f;
 constexpr float k_ApproachDistance = 12.0f;
 /// Waving at a friend, it turns to face the friend and holds still this long first
 constexpr float k_ApproachFaceSeconds = 1.4f;
-/// Following a villager to watch it: for up to 30 whole seconds, keeping within 15 of it; then holding for one second
+/// Following a villager to watch it: for up to 60 whole seconds, keeping within 15 of it; then holding for one second
 /// and up to three more
-constexpr float k_FollowWatchingSeconds = 30.0f;
+constexpr float k_FollowWatchingSeconds = 60.0f;
 constexpr float k_FollowWatchingDistance = 15.0f;
 constexpr float k_FollowWatchingHoldSeconds = 1.0f;
 constexpr float k_FollowWatchingExtraHoldSeconds = 3.0f;
@@ -232,6 +236,16 @@ struct Movement
 		/// Turning to face the lowest of the ground around it, done once it faces it, or at once when it stands on top of
 		/// it
 		FaceDownSlope,
+		/// Going to where it can throw at a point: nearer than the step's distance it backs away to that distance, further
+		/// than eight times its height it walks up to eight times its height from the point
+		ToThrowAtPoint,
+		/// Turning to face the camera of its player, where the camera is on each turn (see creature_camera_turn). The
+		/// step starts also while the body is busy. A creature without a player does not turn, and the step takes two
+		/// turns.
+		TurnToFaceCamera,
+		/// Turning to face the camera of the player that last gave it a thing, where the camera is on each turn (see
+		/// creature_camera_turn). The step starts also while the body is busy. Without a giver, the step fails.
+		TurnToFaceGiverCamera,
 	};
 	Kind kind {Kind::ToPoint};
 	glm::vec2 point {0.0f};
@@ -255,7 +269,8 @@ struct CastOrder
 	uint32_t magicType {0};
 	/// What it is cast at, by its entity's number
 	std::optional<uint32_t> object;
-	/// The place that it is cast at, when the miracle goes to a place and not to a thing
+	/// The place that it is cast at, in metres, when the miracle goes to a place and not to a thing. The cast uses the
+	/// map position of its x and z, at altitude 0.
 	std::optional<glm::vec3> place;
 };
 
@@ -501,6 +516,11 @@ struct Step
 		WatchPlayer,
 		/// After this step, the plan acts on the creature, not on the thing that it chose. The step ends at once.
 		ActOnItself,
+		/// The action of the plan counts as done at once, before the step that finishes it. The step ends at once.
+		CountActionDone,
+		/// After this step, the plan uses the creature itself as its thing to use. Thus the creature does not lose a tree
+		/// or a cow that a store takes in. The step ends at once.
+		UseItself,
 		/// Fighting another creature (the step's object): as it starts, it asks that creature to fight. If the other
 		/// creature does not agree, the rest of the agenda is given up. Else the step lasts until the fight has ended.
 		Fight,
@@ -542,6 +562,9 @@ struct Step
 		/// that the step starts. Then the step is done on a turn when the body of the object plays no action and does
 		/// not move.
 		WaitForFree,
+		/// Waiting until the body of the creature plays no action. The step looks at the body on the turn that it
+		/// starts too. It is done on a turn when the body is free.
+		WaitUntilFree,
 		/// Asking the step's object, a teleport stone, for a jump to another stone, as the step starts. When the stone
 		/// refuses the jump, the rest of the agenda is given up. When the stone takes the creature, a new plan replaces
 		/// the agenda. The step starts also while the body plays an action.
@@ -551,6 +574,9 @@ struct Step
 		Transported,
 		/// The stone no longer controls the creature. The step is done as it starts.
 		StopTeleportControl,
+		/// A step with nothing to do. The step starts also while the body plays an action, and it is done on the turn
+		/// after the turn that it starts.
+		Empty,
 	};
 	Kind kind {Kind::Wait};
 	float seconds {0.0f};
@@ -559,7 +585,8 @@ struct Step
 	/// Watching the camera for a set number of turns, rather than until the camera goes or the step's seconds are up
 	std::optional<uint32_t> turns;
 	size_t animation {0};
-	/// Played with drooping, slowly blinking eyes, as if just woken up. The eyes stay so until it stops what it does.
+	/// The look of the step makes the eyes droop and blink slowly, as if just woken up. The eyes stay so until it stops
+	/// what it does.
 	bool sleepyEyes {false};
 	Movement movement {};
 	/// A static step's start, loop and end
@@ -587,10 +614,10 @@ struct Step
 	creature_face::Cue face {creature_face::Cue::None};
 	/// What its head looks at while the step lasts, in place of looking about
 	std::optional<Gaze> gaze;
-	/// How its eyes look from the step's start until it next takes up something else to do: stoned (wide and darting
-	/// about) or wide open, as when frightened
+	/// How the look of the step makes its eyes look until it next takes up something else to do: stoned (wide and
+	/// darting about) or wide open, as when frightened
 	std::optional<Eyes> heldEyes;
-	/// It flutters its eyelids, blinking far more often, from the step's start until it next takes up something else
+	/// The look of the step flutters its eyelids: they blink far more often until it next takes up something else
 	bool flutterEyelids {false};
 	/// What a dance step does
 	DanceOrder dance {};
@@ -619,6 +646,7 @@ struct Step
 	std::optional<Saved> saved;
 };
 
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): the fields stay in the order of their meaning
 struct IdleMind
 {
 	Activity activity {Activity::None};
@@ -629,6 +657,9 @@ struct IdleMind
 	bool sitEnding {false};
 	/// The creature lay still in the faint of this step at least one time. Then the wait of the faint started.
 	bool faintLay {false};
+	/// The whole turns that the wait of the faint of this step counted. Before the creature lies still, the count is below
+	/// 0.
+	int32_t faintTurns {0};
 	/// Seconds until the step's face is pulled again, and the count that varies the faces it pulls
 	float faceSeconds {0.0f};
 	/// It stopped what it did: its eyes look as a rested creature's eyes do again (see Commands::restEyes)
@@ -648,6 +679,11 @@ struct IdleMind
 	};
 	/// The step that started to let go of the thing in the hand before it starts. Its hands are not checked again.
 	std::optional<StepRef> handsChecked;
+	/// The step that pulled its face on its first try to start. A step that waits for the body keeps this face, and the
+	/// time until the next face counts from that try.
+	std::optional<StepRef> facePulled;
+	/// The step whose eyes closed when the body lay still in the loop of its sleep or its faint
+	std::optional<StepRef> eyesShut;
 	/// The fight step that the other creature agreed to while a move of a fight that stopped still finished. The step
 	/// tries again on later turns and does not ask again.
 	std::optional<StepRef> fightAgreed;
@@ -675,8 +711,12 @@ struct IdleMind
 	bool followMoved {false};
 	/// For a step that follows the hand: the number of turns that are left
 	uint32_t followHandTurns {0};
-	/// A step that rests to get better: the turns since it started, the first turn included
+	/// A step that rests to get better or sleeps: the turns since it first tried to start, the turns it could not start
+	/// and its first turn included
 	uint32_t restTurns {0};
+	/// The step that tried to start but could not, and the number of turns it tried
+	std::optional<StepRef> startTried;
+	uint32_t startTries {0};
 	/// A dance step: the turns it dances yet, and whether its dance stops next turn
 	uint32_t danceTurns {0};
 	bool danceEnding {false};
@@ -687,6 +727,20 @@ struct IdleMind
 	/// The step that moved on to its next part this turn: it started, its loop ended, or it ended. Each turn of thought
 	/// clears it first.
 	std::optional<size_t> movedOn;
+	/// The look of a step that ended with no code in its last stages, by the agenda's count. The head keeps this look
+	/// until the next turn of thought goes past the empty stages (see TurnLook).
+	struct EndedLook
+	{
+		uint32_t serial {0};
+		std::optional<Gaze> gaze;
+	};
+	std::optional<EndedLook> endedLook;
+	/// The agenda, by its count, whose last step ended with no code in its last stages. The agenda ends on the next
+	/// turn of thought, when it goes past those stages (see AgendaOver).
+	std::optional<uint32_t> endsNextTurn;
+	/// The agenda, by its count, whose last step it did not do: the step picks up the thing that the hand holds. The
+	/// plan of this agenda ends, but it does not see to its desire.
+	std::optional<uint32_t> lastStepSkipped;
 };
 
 /// How what its hands were told to do is going
@@ -802,6 +856,8 @@ struct Senses
 	/// creature's movement
 	SubMove subMove {SubMove::Running};
 	glm::vec2 position {0.0f};
+	/// Where the map keeps the creature, in metres: the place of its last turn. A walk since that turn does not move it.
+	glm::vec2 mapPosition {0.0f};
 	/// What it shows when a step communicates its state
 	creature_desires::Communication communication {};
 	/// Whether it has slept enough to wake
@@ -815,6 +871,9 @@ struct Senses
 	std::optional<uint32_t> held;
 	/// Whether it holds the thing in its left hand, as it reached for the thing on the left side
 	bool heldLeft {false};
+	/// Whether the creature carries the thing in its hand. A throw that ended before the hand let go keeps the thing in
+	/// the hand, but the creature does not carry it.
+	bool heldCarried {true};
 	/// Whether the object a step waits for is on the map, none when the object is gone
 	std::optional<bool> objectInMap;
 	/// Whether the object that a step waits to be still moves
@@ -915,6 +974,7 @@ constexpr float k_WatchCameraTurn = 1.5707963f;
 }
 
 /// What the mind tells the body
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): the fields stay in the order of their meaning
 struct Commands
 {
 	std::optional<size_t> playOnce;
@@ -939,8 +999,6 @@ struct Commands
 	/// creature_eyes::RestedOpenness). This comes before the eyes of this turn.
 	bool restEyes {false};
 	Eyes eyes {Eyes::Unchanged};
-	/// Whether the head turns to whatever is interesting this turn
-	bool lookAbout {false};
 	/// Where to go, or to stop going
 	std::optional<Movement> move;
 	bool stopMoving {false};
@@ -972,6 +1030,8 @@ struct Commands
 	bool gestureInDance {false};
 	/// The arm stops pointing, at a move of a dance that is not a gesture
 	bool endPoint {false};
+	/// The arm stops a point that it holds, whatever the point is for. The arm plays its animations to the end.
+	bool stopPointing {false};
 	/// An animation to play on top of the body
 	std::optional<size_t> playOverlay;
 	/// A miracle to cast, and whether to let go of the one it holds
@@ -1001,8 +1061,6 @@ struct Commands
 	std::optional<uint32_t> startFight;
 	/// Sitting down this turn, it rests a little
 	bool restSitting {false};
-	/// How often its eyes now blink, when that changes
-	std::optional<int32_t> blinkIntervalMs;
 	/// A building to mend, and a thing to do away with, by their entities' numbers
 	std::optional<uint32_t> repair;
 	std::optional<uint32_t> useUp;
@@ -1012,6 +1070,8 @@ struct Commands
 	bool useUpHeld {false};
 	/// The plan acts on the creature from this turn
 	bool actOnItself {false};
+	/// The plan uses the creature itself as its thing to use from this turn
+	bool useItself {false};
 	/// What the head looks at this turn, for a step that gives it something to look at
 	std::optional<Gaze> gaze;
 	/// A swap of minds: bring every spell on it to its end, start the beam to the other creature, take on a turn more of
@@ -1087,6 +1147,9 @@ constexpr int32_t k_WaitTurnsPerSecond = 10;
 /// game keeps the turns of the pose in a 16-bit count and stops the loop when the count goes down to 0. A count that
 /// starts at 0 goes round to 65535 first.
 [[nodiscard]] bool StaticTimeUp(uint32_t countedTurns, float seconds);
+/// Whether the wait of a faint is done. The wait adds one turn to its count on each turn that it counts. The wait is done
+/// when it counted the turns of WaitTurns. Before the creature lies still, the count is below 0.
+[[nodiscard]] bool FaintWaitDone(int32_t countedTurns, float seconds);
 
 /// Fluttering its eyelids, the creature blinks every 0.625 to 1.875 seconds
 constexpr int32_t k_FlutterBlinkIntervalMs = 1250;
@@ -1132,7 +1195,7 @@ struct FishingTrip
 	float arriveWithin {0.0f};
 };
 /// Fishing when it has no food in its hand, then going to where it can throw into a storage pit, turning to it and
-/// throwing the food in; the action counts as done as it turns
+/// throwing the food in; the action counts as done on its own step, one turn after the turn to the store
 [[nodiscard]] std::vector<Step> GiveFishToStore(const std::optional<FishingTrip>& trip, uint32_t store, float height);
 /// Fishing when it has no food in its hand, then walking to a place until within its height of it and letting go of the
 /// food there with the animation that puts a thing down
@@ -1157,7 +1220,7 @@ struct PooBy
 [[nodiscard]] std::vector<Step> EatHeld();
 /// Taking a thing the player's hand gives it: turning to the player's camera, then reaching out to take it from the
 /// hand, looking at it and curious all along
-[[nodiscard]] std::vector<Step> TakeFromHand(uint32_t object, glm::vec2 camera, bool leftHand);
+[[nodiscard]] std::vector<Step> TakeFromHand(uint32_t object, bool leftHand);
 /// What it does with a thing it was given and holds: looks it over, curious; eats it; or throws it at the player's
 /// camera, looking at the camera
 [[nodiscard]] std::vector<Step> ExamineGiven(uint32_t object);
@@ -1165,11 +1228,14 @@ struct PooBy
 [[nodiscard]] std::vector<Step> ThrowGiven(glm::vec3 camera);
 /// Playing an action once on the spot
 [[nodiscard]] std::vector<Step> Emote(size_t animation);
+/// A step that turns the creature to face the camera of its player, where the camera is on each turn. Its head looks at
+/// the camera.
+[[nodiscard]] Step TurnToCamera();
 /// Communicating its state to the player: turning to face the camera, then showing what it feels. Its head looks at
 /// the camera all the time.
-[[nodiscard]] std::vector<Step> Communicate(glm::vec2 camera);
-/// Turning to face a point, then playing an action
-[[nodiscard]] std::vector<Step> FaceAndEmote(glm::vec2 point, size_t animation);
+[[nodiscard]] std::vector<Step> Communicate();
+/// Turning to face the camera, then playing an action. Its head looks at the camera all the time.
+[[nodiscard]] std::vector<Step> FaceAndEmote(size_t animation);
 /// Walking up to something, then playing an action at it
 [[nodiscard]] std::vector<Step> ApproachAndEmote(uint32_t object, size_t animation);
 /// Turning to face something and watching it for some seconds
@@ -1181,13 +1247,22 @@ struct PooBy
 /// A creature that rests to get better gets up only when its life is full, it is not tired at all, and the step has
 /// lasted more than this many turns
 constexpr uint32_t k_FewestRestTurns = 30;
-/// Whether the creature is asleep, or out cold, in its current step
+/// Whether the creature sleeps in its current step, until it starts to get up
 [[nodiscard]] bool IsAsleep(const IdleMind& mind);
 /// Whether the creature rests to get better in its current step, until it starts to get up
 [[nodiscard]] bool IsResting(const IdleMind& mind);
 [[nodiscard]] bool IsUnconscious(const IdleMind& mind);
 
-/// A new agenda in place of the current one
+/// Whether the agenda is over: no step is left, and the last step does not wait for a turn to go past its empty last
+/// stages
+[[nodiscard]] bool AgendaOver(const IdleMind& mind);
+/// The agenda with the two steps that come before each throw into a store. The agenda builders do not add these steps.
+/// Each step takes a turn of its own:
+/// - the action counts as done (see Step::Kind::CountActionDone);
+/// - the plan uses the creature itself as its thing to use (see Step::Kind::UseItself).
+[[nodiscard]] std::vector<Step> WithStepsBeforeStoreThrows(std::vector<Step> agenda);
+/// A new agenda in place of the current one. The agenda gets the steps before its throws into a store (see
+/// WithStepsBeforeStoreThrows).
 void Plan(IdleMind& mind, Activity activity, std::vector<Step> agenda);
 /// Pulls a face for a reason, if the reason calls for one, and moves the variety of faces on by a draw from gameRandom
 [[nodiscard]] std::optional<creature_face::Request> PullFace(IdleMind& mind, creature_face::Cue cue, const Senses& senses,
@@ -1200,6 +1275,24 @@ void CarryDone(IdleMind& mind);
 /// What the head looks at while the step lasts. A step that picks a thing up, or goes near a thing, looks at that
 /// thing as the creature walks, unless the step gives a look of its own. Without a look, the head looks about.
 [[nodiscard]] std::optional<Gaze> LookOf(const Step& step);
+/// The kind of the game's step that a step stands for. A step that does the work of two of the game's steps gives the
+/// kind of the last of them.
+[[nodiscard]] creature_sub_states::SubState SubStateOf(const Step& step);
+/// What the head looks at in a turn. The head takes its look before the creature decides and before the step of the
+/// turn runs, so it uses the agenda as the last turn left it:
+/// - the look of a step that ended with no code in its last stages, until a turn of thought goes past those stages;
+/// - else the look of the current step;
+/// - else no look, and the head looks about.
+[[nodiscard]] std::optional<Gaze> TurnLook(const IdleMind& mind);
+/// What the look of a turn does to the eyes. The head takes the look of a step in each turn, so the look changes the
+/// eyes in each turn too. It uses the same step as TurnLook.
+struct LookEyes
+{
+	Eyes eyes {Eyes::Unchanged};
+	/// The eyelids flutter: they blink far more often (see k_FlutterBlinkIntervalMs)
+	bool flutterEyelids {false};
+};
+[[nodiscard]] LookEyes TurnLookEyes(const IdleMind& mind);
 /// One game turn of the mind. The variety of faces moves on by the random numbers of the game (gameRandom), and all
 /// else draws from random.
 [[nodiscard]] Commands Think(IdleMind& mind, const Senses& senses, const Random& random, const Random& gameRandom);

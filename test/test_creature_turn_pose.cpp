@@ -17,10 +17,12 @@
 #include <random>
 #include <vector>
 
+#include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat4x4.hpp>
 #include <gtest/gtest.h>
 
+#include "3D/SkeletalAnimation.h"
 #include "Common/X87.h"
 #include "Creature/CreatureRig.h"
 #include "Creature/CreatureTurnPose.h"
@@ -96,6 +98,36 @@ TEST(CreatureTurnPose, BonesInTheWorldGoBackToTheSpaceOfTheMesh)
 			}
 		}
 	}
+}
+
+TEST(CreatureTurnPose, PosesThatFollowATurnOfThePlacementKeepTheWidthOfTheDrawnBody)
+{
+	// A body turned by half a turn between two turn poses
+	const auto before = glm::translate(glm::mat4(1.0f), glm::vec3(100.0f, 5.0f, -40.0f));
+	const auto after = glm::rotate(before, 2.6f, glm::vec3(0.0f, 1.0f, 0.0f));
+	const std::vector bones {glm::translate(glm::mat4(1.0f), glm::vec3(1.0f, 0.0f, 0.0f)),
+	                         glm::translate(glm::mat4(1.0f), glm::vec3(-1.0f, 0.0f, 0.0f))};
+	auto older = ToWorld(bones, before);
+	auto newer = ToWorld(bones, before);
+	FollowPlacement(older, before, after);
+	FollowPlacement(newer, before, after);
+	// Each pose is now the pose of the bones at the new placement
+	const auto expected = ToWorld(bones, after);
+	for (size_t bone = 0; bone < bones.size(); ++bone)
+	{
+		for (glm::length_t column = 0; column < 4; ++column)
+		{
+			for (glm::length_t row = 0; row < 4; ++row)
+			{
+				EXPECT_NEAR(older[bone][column][row], expected[bone][column][row], 1e-4f);
+				EXPECT_NEAR(newer[bone][column][row], expected[bone][column][row], 1e-4f);
+			}
+		}
+	}
+	// Half way through the turn the drawn body has its full width
+	std::vector<glm::mat4> drawn(bones.size());
+	Blend(older, newer, 0.5f, drawn);
+	EXPECT_NEAR(glm::length(glm::vec3(drawn[0][3]) - glm::vec3(drawn[1][3])), 2.0f, 1e-4f);
 }
 
 TEST(CreatureTurnPose, GameRulesReadTheNewestTurnPoseInTheWorld)
@@ -204,6 +236,7 @@ TEST(CreatureTurnPose, ThePosedBonesAreTheBonesInTheWorld)
 		{
 			const auto kept = posed.At(bone);
 			const auto made = creature::PosedBone(bone, bones, placement);
+			// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 			ASSERT_EQ(std::memcmp(&kept, &made, sizeof(made)), 0) << bone;
 		}
 	}
@@ -226,6 +259,7 @@ TEST(CreatureTurnPose, ThePosedBonesAreTheBonesInTheWorld)
 		{
 			const auto kept = creature::PosedTriangle(vertices, triangleBones, morph, posed, *order);
 			const auto made = creature::PosedTriangle(vertices, triangleBones, morph, bones, placement, *order);
+			// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 			ASSERT_EQ(std::memcmp(&kept, &made, sizeof(made)), 0) << round;
 		}
 	}
@@ -254,4 +288,101 @@ TEST(CreatureTurnPose, TheBlendOfTwoHeadingsKeepsTheSizeOnlyForASmallTurn)
 	EXPECT_GT(middleWidth(20.0f), 0.98f);
 	EXPECT_NEAR(middleWidth(90.0f), std::cos(glm::radians(45.0f)), 1e-6f);
 	EXPECT_NEAR(middleWidth(180.0f), 0.0f, 1e-6f);
+}
+
+// The product of the pose code has the bits of the glm product, also for zeros with a sign
+TEST(CreatureTurnPose, TheProductOfTwoBonesHasTheBitsOfTheGlmProduct)
+{
+	std::mt19937 random(41);
+	const auto same = [](const glm::mat4& a, const glm::mat4& b) {
+		for (glm::length_t c = 0; c < 4; ++c)
+		{
+			for (glm::length_t r = 0; r < 4; ++r)
+			{
+				if (std::bit_cast<uint32_t>(a[c][r]) != std::bit_cast<uint32_t>(b[c][r]))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	};
+	for (int i = 0; i < 2000; ++i)
+	{
+		auto a = RandomBone(random);
+		auto b = RandomBone(random);
+		if (i % 4 == 1)
+		{
+			// Zeros with a sign: a sum of a minus zero and a plus zero is plus zero
+			a[1][0] = -0.0f;
+			a[3][0] = -0.0f;
+			b[0][1] = -0.0f;
+			b[2][3] = -0.0f;
+		}
+		ASSERT_TRUE(same(skeletal_animation::MultiplyColumns(a, b), a * b)) << "matrix pair " << i;
+	}
+	const std::vector<glm::mat4> bones {RandomBone(random), RandomBone(random), RandomBone(random)};
+	const auto placement = RandomBone(random);
+	std::vector<glm::mat4> world;
+	ToWorld(bones, placement, world);
+	ASSERT_EQ(world.size(), bones.size());
+	for (size_t bone = 0; bone < bones.size(); ++bone)
+	{
+		EXPECT_TRUE(same(world[bone], placement * bones[bone]));
+	}
+}
+
+TEST(CreatureTurnPose, TheTurnRowsGiveTheBitsOfTheMatrixOperations)
+{
+	using skeletal_animation::Matrix;
+	using skeletal_animation::TurnRows;
+	std::mt19937 random(43);
+	std::uniform_real_distribution<float> value(-2.0f, 2.0f);
+	const auto randomMatrix = [&]() {
+		Matrix m {};
+		for (auto& row : m)
+		{
+			for (auto& element : row)
+			{
+				element = value(random);
+			}
+		}
+		return m;
+	};
+	const auto same = [](const Matrix& a, const Matrix& b) {
+		for (size_t r = 0; r < 3; ++r)
+		{
+			for (size_t c = 0; c < 3; ++c)
+			{
+				if (std::bit_cast<uint32_t>(a[r][c]) != std::bit_cast<uint32_t>(b[r][c]))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	};
+	for (int i = 0; i < 2000; ++i)
+	{
+		auto a = randomMatrix();
+		auto b = randomMatrix();
+		if (i % 4 == 1)
+		{
+			// Zeros with a sign, and a row of zeros that the normalisation keeps
+			a[0][1] = -0.0f;
+			b[1][0] = -0.0f;
+			a[2] = {0.0f, -0.0f, 0.0f};
+		}
+		const auto t = value(random) * 0.5f + 0.5f;
+		const auto rowsA = TurnRows::Load(a);
+		const auto rowsB = TurnRows::Load(b);
+		ASSERT_TRUE(same(rowsA.ToMatrix(), a)) << "matrix " << i;
+		ASSERT_TRUE(same(Multiply(rowsA, rowsB).ToMatrix(), skeletal_animation::Multiply(a, b))) << "product " << i;
+		ASSERT_TRUE(same(Transpose(rowsA).ToMatrix(), skeletal_animation::Transpose(a))) << "transpose " << i;
+		ASSERT_TRUE(same(Lerp(rowsA, rowsB, t).ToMatrix(), skeletal_animation::Lerp(a, b, t))) << "lerp " << i;
+		ASSERT_TRUE(same(NormaliseRows(rowsA).ToMatrix(), skeletal_animation::NormaliseRows(a))) << "normalise " << i;
+		ASSERT_TRUE(same(NormaliseRows(Lerp(rowsA, rowsB, t)).ToMatrix(),
+		                 skeletal_animation::NormaliseRows(skeletal_animation::Lerp(a, b, t))))
+		    << "blend " << i;
+	}
 }

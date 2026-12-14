@@ -17,6 +17,8 @@
 
 #include <glm/geometric.hpp>
 
+#include "Common/IntegerSteps.h"
+
 using namespace openblack;
 using namespace openblack::creature_route;
 
@@ -112,10 +114,7 @@ void Obstacles::Reset(glm::vec2 walker, float margin, Gatherer gatherer)
 	_margin = margin;
 	_gatherer = std::move(gatherer);
 	_blockGatherer = {};
-	_obstacles.clear();
-	_blocks.assign(static_cast<size_t>(k_BlocksPerSide * k_BlocksPerSide), {});
-	_gathered.assign(static_cast<size_t>(k_BlocksPerSide * k_BlocksPerSide), false);
-	_filings = 0;
+	ClearCircles();
 }
 
 void Obstacles::ResetWithoutWalker(float margin, Gatherer gatherer)
@@ -132,15 +131,44 @@ void Obstacles::LeaveOutCirclesHolding(glm::vec2 first, glm::vec2 second)
 void Obstacles::Clear()
 {
 	_margin = 0.0f;
+	ClearCircles();
+}
+
+void Obstacles::ClearCircles()
+{
+	const auto blocks = ToIndex(k_BlocksPerSide * k_BlocksPerSide);
+	if (_blocks.size() == blocks && _filings < blocks)
+	{
+		// Each circle is filed in the blocks that its square overlaps. Thus only these blocks hold entries, and the walk
+		// of the circles finds them faster than a walk of all the blocks.
+		for (const auto& obstacle : _obstacles)
+		{
+			const auto& [centre, radius] = obstacle.circle;
+			const auto lowX = BlockOf(centre.x - radius);
+			const auto highX = BlockOf(centre.x + radius);
+			const auto lowZ = BlockOf(centre.y - radius);
+			const auto highZ = BlockOf(centre.y + radius);
+			for (auto z = lowZ; z <= highZ; ++z)
+			{
+				for (auto x = lowX; x <= highX; ++x)
+				{
+					_blocks[BlockIndex(x, z)].clear();
+				}
+			}
+		}
+	}
+	else
+	{
+		_blocks.assign(blocks, {});
+	}
 	_obstacles.clear();
-	_blocks.assign(static_cast<size_t>(k_BlocksPerSide * k_BlocksPerSide), {});
-	_gathered.assign(static_cast<size_t>(k_BlocksPerSide * k_BlocksPerSide), false);
+	_gathered.assign(blocks, false);
 	_filings = 0;
 }
 
 size_t Obstacles::BlockIndex(int32_t x, int32_t z) const
 {
-	return static_cast<size_t>((z * k_BlocksPerSide) + x);
+	return ToIndex((z * k_BlocksPerSide) + x);
 }
 
 bool Obstacles::Add(std::optional<uint32_t> thing, glm::vec2 centre, float radius)
@@ -296,12 +324,14 @@ std::optional<Obstacles::Hit> Obstacles::FirstInWay(glm::vec2 from, glm::vec2& t
 			}
 			const auto offset = obstacle.circle.centre - from;
 			const auto along = glm::dot(offset, direction);
+			// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 			if (!(along > 0.0f && along < length + obstacle.circle.radius))
 			{
 				continue;
 			}
 			const auto across = Cross(direction, offset);
 			const auto reach = obstacle.circle.radius - k_GrazeMargin;
+			// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 			if (!(-reach < across && across < reach))
 			{
 				continue;
@@ -767,6 +797,7 @@ void Search::Step(Obstacles& obstacles, int32_t depth)
 			const auto& goalCircle = obstacles.At(*_goal.circle).circle;
 			auto met = _goal.metAt;
 			if (glm::dot(leaving - _goal.metAt, goalCircle.centre - _goal.metAt) / goalCircle.radius < k_Allowance ||
+			    // NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 			    obstacles.RunsInto(*_goal.circle, _goal.way, met, target).has_value())
 			{
 				Remove(best);
@@ -870,10 +901,10 @@ void Search::Improve(Obstacles& obstacles, size_t index, int32_t depth)
 
 	for (int32_t retry = 0;; ++retry)
 	{
-		Start start {.point = legs[arcIndex].to,
-		             .circle = legs[arcIndex - 1].heading,
-		             .second = legs[arcIndex].heading,
-		             .way = legs[arcIndex - 1].way};
+		const Start start {.point = legs[arcIndex].to,
+		                   .circle = legs[arcIndex - 1].heading,
+		                   .second = legs[arcIndex].heading,
+		                   .way = legs[arcIndex - 1].way};
 		Goal goal {};
 		if (!legs[candidate].arc)
 		{
@@ -999,7 +1030,7 @@ void Search::Splice(Obstacles& obstacles, Route& route, size_t candidate, const 
 			heading = back[i - 2].heading;
 			way = Opposite(back[i - 2].way);
 		}
-		Leg reversed {.from = leg.to, .to = leg.from, .arc = leg.arc, .heading = heading, .way = way};
+		const Leg reversed {.from = leg.to, .to = leg.from, .arc = leg.arc, .heading = heading, .way = way};
 		if (joined.empty())
 		{
 			addFirst(reversed);

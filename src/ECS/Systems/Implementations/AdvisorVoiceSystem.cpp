@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "AdvisorVoiceSystem.h"
 
@@ -108,10 +108,11 @@ help::AdvisorVoices::Audio AdvisorVoiceSystem::VoiceAudio()
 		auto& sounds = Locator::sounds::value();
 		_advisorLine = sounds.StartSoundEffect(
 		    *sound, {.voiceOwner = audio::VoiceOwner::Number, .ownerNumber = audio::k_AdvisorOwnerNumber});
-		// Its length is known once it has been made ready to play
+		// The length of the sample times the line when the sound device does not. The length comes from the bytes of the
+		// sample, so it is the same when no voice played the line and when the sample has only its length.
 		_advisorPlayback = {
 		    .startMs = NowMs(),
-		    .lengthMs = Locator::resources::value().GetSounds().Handle(*sound)->duration * 1000.0f,
+		    .lengthMs = audio::MeasureLoadedSound(*Locator::resources::value().GetSounds().Handle(*sound)) * 1000.0f,
 		};
 		// With the sound device lost, or with a fixed frame time, the line starts and lasts the length of its sample
 		return _advisorLine != entt::null || TimedByLength();
@@ -186,4 +187,22 @@ help::AdvisorVoices::Hooks AdvisorVoiceSystem::VoiceHooks()
 		}
 	};
 	return hooks;
+}
+
+void AdvisorVoiceSystem::StopLineSound(uint32_t line)
+{
+	const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(audio::SpeechBank::HelpSprites, line);
+	if (!sound)
+	{
+		return;
+	}
+	if (Locator::sounds::has_value())
+	{
+		Locator::sounds::value().StopNumberedSoundEffect(*sound, audio::k_AdvisorOwnerNumber);
+	}
+	// When the length of its sample times the line, the line of this sample ends now
+	if (_voices.GetSentence() == line)
+	{
+		static_cast<void>(audio::CutShort(_advisorPlayback, NowMs()));
+	}
 }

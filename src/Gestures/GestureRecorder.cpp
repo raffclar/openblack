@@ -42,6 +42,7 @@ bool IsSet(const RecordedPoint& point)
 bool Apart(const RecordedPoint& a, const RecordedPoint& b)
 {
 	const auto step = b.screen - a.screen;
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 	return !(std::abs(step.x) < k_SamePlacePixels && std::abs(step.y) < k_SamePlacePixels);
 }
 
@@ -51,6 +52,23 @@ float TurnAt(const RecordedPoint& a, const RecordedPoint& b, const RecordedPoint
 	return TurnBetween(HeadingOf(b.screen - a.screen), HeadingOf(c.screen - b.screen));
 }
 } // namespace
+
+float openblack::gesture::ReferencePerPixel(glm::vec2 screenSize)
+{
+	// The height of the screen's 4:3 middle, as the pointer measures its speed
+	const auto middle = std::min(screenSize.y, screenSize.x * 0.75f);
+	return middle > 0.0f ? k_ReferenceHeight / middle : 1.0f;
+}
+
+glm::vec2 openblack::gesture::ReferenceScreen(float aspect)
+{
+	if (aspect <= 0.0f)
+	{
+		return {k_ReferenceHeight, k_ReferenceHeight};
+	}
+	const auto height = k_ReferenceHeight / std::min(1.0f, aspect * 0.75f);
+	return {height * aspect, height};
+}
 
 float openblack::gesture::HeadingOf(glm::vec2 step)
 {

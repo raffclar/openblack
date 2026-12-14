@@ -78,11 +78,22 @@ TEST(GameSession, OnlyAContinuedGameShowsTheMenuAsItStarts)
 
 TEST(GameSession, AWindowCloseWaitsForTheEndOfAScriptsCutScene)
 {
-	EXPECT_TRUE(CloseEndsGame(true, false));
+	EXPECT_TRUE(CloseEndsGame(true, false, false));
 	// The game continues until the cut scene ends, and keeps the close until then
-	EXPECT_FALSE(CloseEndsGame(true, true));
-	EXPECT_FALSE(CloseEndsGame(false, false));
-	EXPECT_FALSE(CloseEndsGame(false, true));
+	EXPECT_FALSE(CloseEndsGame(true, true, false));
+	EXPECT_FALSE(CloseEndsGame(false, false, false));
+	EXPECT_FALSE(CloseEndsGame(false, true, false));
+}
+
+// A close of a minimised window waits for the restore, because the game stops until then. The game ends at the end of
+// the frame where the window is restored.
+TEST(GameSession, AWindowCloseWaitsWhileTheGameStopsForAMinimisedWindow)
+{
+	EXPECT_FALSE(CloseEndsGame(true, false, true));
+	EXPECT_FALSE(CloseEndsGame(true, true, true));
+	EXPECT_FALSE(CloseEndsGame(false, false, true));
+	// The restore
+	EXPECT_TRUE(CloseEndsGame(true, false, false));
 }
 
 TEST(GameSession, AGameSavesAsItEndsIntoTheProfilePlayed)
@@ -152,5 +163,23 @@ TEST(GameSession, AStoryLeftForTheSkirmishBoxSaves)
 	EXPECT_EQ(ExitSaveFor(facts), ExitSave::Current);
 	// Leaving a skirmish for the box keeps no save
 	facts.skirmish = true;
+	EXPECT_EQ(ExitSaveFor(facts), ExitSave::None);
+}
+
+// A player who leaves before the answer to the start-of-game question gets the question at the next start
+TEST(GameSession, AQuestionThatWaitsRemovesTheSaveOnExit)
+{
+	auto facts = PlainQuit();
+	facts.startQuestionWaits = true;
+	EXPECT_EQ(ExitSaveFor(facts), ExitSave::Remove);
+	// The next start has no save on exit to continue from, so it starts a new game, which asks the question
+	EXPECT_EQ(Resolve(Start::Continue, false), Start::NewGame);
+	// A previous profile does not change the removal
+	facts.previousProfile = u"Ann";
+	facts.currentProfile = u"Bob";
+	facts.previousExists = true;
+	EXPECT_EQ(ExitSaveFor(facts), ExitSave::Remove);
+	// Games with no save keep the save on exit as it is
+	facts.multiplayer = true;
 	EXPECT_EQ(ExitSaveFor(facts), ExitSave::None);
 }

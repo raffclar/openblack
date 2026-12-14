@@ -81,7 +81,7 @@ struct Fixture
 
 TEST(InspectorNetworkGate, WritesRunWithNoNetworkGame)
 {
-	Fixture fixture;
+	const Fixture fixture;
 	EXPECT_TRUE(fixture.Ask("edit.change").Ok());
 	EXPECT_EQ(fixture.world->ran, 1);
 }
@@ -136,9 +136,29 @@ TEST(InspectorNetworkGate, RefusedQueries)
 	{
 		EXPECT_FALSE(RefusedInNetworkGame(query, false)) << query;
 	}
-	for (const auto* query : {"input.key", "input.pointer", "camera.set", "screenshot.take", "sim.record", "sim.feedback",
-	                          "fights.transcript_folder", "fights.clear_transcripts", "audio.lose_device", "autopilot.start",
-	                          "autopilot.stop", "creatures.fight_cheat"})
+	for (const auto* query : {"input.key",
+	                          "input.pointer",
+	                          "camera.set",
+	                          "screenshot.take",
+	                          "sim.record",
+	                          "sim.feedback",
+	                          "fights.transcript_folder",
+	                          "fights.clear_transcripts",
+	                          "audio.lose_device",
+	                          "autopilot.start",
+	                          "autopilot.stop",
+	                          "creatures.fight_cheat",
+	                          "editor.network_edit",
+	                          "editor.cheat",
+	                          "editor.creature_edit",
+	                          "editor.creature_act",
+	                          "editor.creature_spawn",
+	                          "editor.villager_edit",
+	                          "editor.land_stroke",
+	                          "editor.path",
+	                          "editor.act",
+	                          "editor.time",
+	                          "editor.land_generator"})
 	{
 		EXPECT_FALSE(RefusedInNetworkGame(query, true)) << query;
 	}

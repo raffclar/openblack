@@ -10,7 +10,7 @@
 // The running state that each system keeps beside the entities goes into a saved world and comes back the same: a save,
 // a load into a new system and a save again give the same bytes.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstddef>
 #include <cstdint>
@@ -35,6 +35,7 @@
 #include "Camera/ScriptCameraModel.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Reflection/ComponentReflection.h"
+#include "ECS/Registry.h"
 #include "ECS/Systems/AdvisorVoiceSystemInterface.h"
 #include "ECS/Systems/Implementations/AnimalSystem.h"
 #include "ECS/Systems/Implementations/CameraBookmarkSystem.h"
@@ -51,10 +52,12 @@
 #include "ECS/Systems/Implementations/FireSystem.h"
 #include "ECS/Systems/Implementations/ForestSystem.h"
 #include "ECS/Systems/Implementations/GuidanceSystem.h"
+#include "ECS/Systems/Implementations/HandDemoSystem.h"
 #include "ECS/Systems/Implementations/HelpMessageSystem.h"
 #include "ECS/Systems/Implementations/HelpTextSystem.h"
 #include "ECS/Systems/Implementations/InfluenceSystem.h"
 #include "ECS/Systems/Implementations/LandSystem.h"
+#include "ECS/Systems/Implementations/LeashSystem.h"
 #include "ECS/Systems/Implementations/LiquidParticleSystem.h"
 #include "ECS/Systems/Implementations/MagicShieldSystem.h"
 #include "ECS/Systems/Implementations/MagicSystem.h"
@@ -80,12 +83,12 @@ namespace
 
 const entt::meta_ctx& Context()
 {
-	static const auto context = []() {
+	static const auto k_Context = []() {
 		auto made = std::make_unique<entt::meta_ctx>();
 		reflection::RegisterComponents(*made);
 		return made;
 	}();
-	return *context;
+	return *k_Context;
 }
 
 std::vector<uint8_t> StateOf(const SavedStateInterface& system)
@@ -148,6 +151,67 @@ TEST(SavedSystemState, TheScriptsScreenComesBack)
 	EXPECT_EQ(loaded.GetTexts().front().words, u"Hello");
 }
 
+TEST(SavedSystemState, ASavedGameKeepsNoFadeAndNoWordsOfTheScripts)
+{
+	CinematicDirectorSystem saved;
+	saved.FadeTo(0, 0, 0, 2);
+	saved.SetWideScreen(true, 7);
+	saved.SetTextColour({200, 100, 50});
+	saved.WriteText(u"Hello", {0.1f, 0.2f}, {0.5f, 0.1f}, 0.05f, 1.0f);
+	saved.ProcessTurn();
+	ASSERT_FALSE(saved.IsFadeFinished());
+	saved.SetSavedGameForm(true);
+	const auto bytes = StateOf(saved);
+	saved.SetSavedGameForm(false);
+	// The form of the save changes nothing in the world that saves
+	EXPECT_FALSE(saved.IsFadeFinished());
+	EXPECT_EQ(saved.GetTexts().size(), 1u);
+
+	CinematicDirectorSystem loaded;
+	loaded.SetTextColour({200, 100, 50});
+	loaded.SetSavedGameForm(true);
+	LoadInto(loaded, bytes);
+	loaded.SetSavedGameForm(false);
+	// The fade is over and clear, and no words show. The cinema bars stay.
+	EXPECT_TRUE(loaded.IsFadeFinished());
+	EXPECT_EQ(loaded.GetFadeColour(), 0u);
+	EXPECT_TRUE(loaded.GetTexts().empty());
+	EXPECT_TRUE(loaded.IsWideScreenOn());
+	EXPECT_EQ(loaded.GetWideScreenOwner(), 7u);
+}
+
+TEST(SavedSystemState, TheLoadOfASavedGameKeepsTheColourOfTheWordsOfThisComputer)
+{
+	CinematicDirectorSystem saved;
+	saved.FadeTo(0, 0, 0, 0);
+	saved.SetTextColour({200, 100, 50});
+	saved.WriteText(u"Hello", {0.1f, 0.2f}, {0.5f, 0.1f}, 0.05f, 1.0f);
+	// A file of an older build keeps the fade and the words
+	const auto bytes = StateOf(saved);
+
+	CinematicDirectorSystem loaded;
+	loaded.SetTextColour({1, 2, 3});
+	loaded.SetSavedGameForm(true);
+	const reflection::EntityRemap identity;
+	reflection::BinaryReader in(Context(), bytes, identity);
+	ASSERT_TRUE(loaded.LoadState(in));
+	EXPECT_EQ(in.Remaining(), 0u);
+	loaded.SetSavedGameForm(false);
+	EXPECT_TRUE(loaded.IsFadeFinished());
+	EXPECT_EQ(loaded.GetFadeColour(), 0u);
+	EXPECT_TRUE(loaded.GetTexts().empty());
+	// The next words that a script writes have the colour of this computer
+	loaded.WriteText(u"Again", {0.1f, 0.2f}, {0.5f, 0.1f}, 0.05f, 0.0f);
+	ASSERT_EQ(loaded.GetTexts().size(), 1u);
+	EXPECT_EQ(loaded.GetTexts().front().colour, glm::u8vec3(1, 2, 3));
+
+	// A world state gives back the screen of the world exactly
+	CinematicDirectorSystem world;
+	LoadInto(world, bytes);
+	EXPECT_EQ(world.GetFadeColour(), saved.GetFadeColour());
+	EXPECT_EQ(world.GetTexts().size(), 1u);
+}
+
 TEST(SavedSystemState, TheOwnersOfTheDialogueAndOfTheSpeedComeBack)
 {
 	DialogueControlSystem dialogue;
@@ -164,6 +228,38 @@ TEST(SavedSystemState, TheOwnersOfTheDialogueAndOfTheSpeedComeBack)
 	// Another task cannot end the speed that task 5 holds
 	EXPECT_FALSE(loadedControl.EndGameSpeed(6));
 	EXPECT_EQ(loadedControl.GetCameraDetails().focus, glm::vec3(4.0f, 5.0f, 6.0f));
+}
+
+TEST(SavedSystemState, TheWordsOfTheSpeedShowAfterALoadAlsoWhenATaskHoldsTheSpeed)
+{
+	ScriptControlSystem control;
+	EXPECT_FALSE(control.HidesSpeedWords());
+	control.StartGameSpeed(5);
+	EXPECT_TRUE(control.HidesSpeedWords());
+	ScriptControlSystem loaded;
+	LoadInto(loaded, StateOf(control));
+	// The task holds the speed again, but the words of a slower or quicker game are not hidden
+	EXPECT_EQ(loaded.GetGameSpeedOwner(), 5u);
+	EXPECT_FALSE(loaded.HidesSpeedWords());
+	// Only a new start of the control hides them again
+	loaded.StartGameSpeed(5);
+	EXPECT_TRUE(loaded.HidesSpeedWords());
+}
+
+TEST(SavedSystemState, TheEndOfTheControlOfTheSpeedShowsTheWordsAgain)
+{
+	ScriptControlSystem control;
+	control.StartGameSpeed(5);
+	// Another task does not take the speed or change the words
+	control.StartGameSpeed(6);
+	EXPECT_EQ(control.GetGameSpeedOwner(), 5u);
+	EXPECT_FALSE(control.EndGameSpeed(6));
+	EXPECT_TRUE(control.HidesSpeedWords());
+	EXPECT_TRUE(control.EndGameSpeed(5));
+	EXPECT_FALSE(control.HidesSpeedWords());
+	control.StartGameSpeed(6);
+	control.Reset();
+	EXPECT_FALSE(control.HidesSpeedWords());
 }
 
 TEST(SavedSystemState, TheCreaturesVoiceSwitchesComeBack)
@@ -193,6 +289,48 @@ TEST(SavedSystemState, TheSnowAndTheRingsOnTheWaterComeBack)
 	EXPECT_EQ(loadedRings.GetRings().front().age, rings.GetRings().front().age);
 }
 
+// The game keeps the snow, the change of the snow under each block and the melt in a saved game. Its load empties the list
+// of the blocks to paint again.
+TEST(SavedSystemState, ASavedGameKeepsTheSnowButNotTheListOfBlocksToPaint)
+{
+	SnowSystem snow;
+	snow.Cover(40.0f);
+	// The melt lists blocks to paint again after a while
+	std::vector<uint8_t> world;
+	std::vector<uint8_t> savedGame;
+	for (int turn = 0; turn < 200 && world == savedGame; ++turn)
+	{
+		snow.ProcessTurn({});
+		world = StateOf(snow);
+		snow.SetSavedGameForm(true);
+		savedGame = StateOf(snow);
+		snow.SetSavedGameForm(false);
+	}
+	ASSERT_NE(world, savedGame);
+	// The form of the save changes nothing in the world that saves
+	EXPECT_EQ(StateOf(snow), world);
+
+	SnowSystem loaded;
+	loaded.SetSavedGameForm(true);
+	LoadInto(loaded, savedGame);
+	loaded.SetSavedGameForm(false);
+	EXPECT_EQ(loaded.GetDepth({1000.0f, 1000.0f}), snow.GetDepth({1000.0f, 1000.0f}));
+	EXPECT_EQ(StateOf(loaded), savedGame);
+
+	// The load of a saved game from an older build also empties the list
+	SnowSystem older;
+	older.SetSavedGameForm(true);
+	const reflection::EntityRemap identity;
+	reflection::BinaryReader in(Context(), world, identity);
+	ASSERT_TRUE(older.LoadState(in));
+	older.SetSavedGameForm(false);
+	EXPECT_EQ(StateOf(older), savedGame);
+
+	// A world state keeps the list
+	SnowSystem exact;
+	LoadInto(exact, world);
+}
+
 TEST(SavedSystemState, TheWeathersSwitchesComeBack)
 {
 	WeatherSystem saved;
@@ -202,6 +340,46 @@ TEST(SavedSystemState, TheWeathersSwitchesComeBack)
 	LoadInto(loaded, StateOf(saved));
 	EXPECT_FALSE(loaded.IsClimateSystemEnabled());
 	EXPECT_FALSE(loaded.IsStormCreationEnabled());
+}
+
+// The game keeps the two switches of the scripts in no save, and the clear of the land before a load sets them on
+TEST(SavedSystemState, ASavedGameSetsTheWeathersSwitchesOn)
+{
+	WeatherSystem saved;
+	saved.SetClimateSystemEnabled(false);
+	saved.SetStormCreationEnabled(false);
+	saved.SetSavedGameForm(true);
+	const auto bytes = StateOf(saved);
+	saved.SetSavedGameForm(false);
+	// The form of the save changes nothing in the world that saves
+	EXPECT_FALSE(saved.IsClimateSystemEnabled());
+	EXPECT_FALSE(saved.IsStormCreationEnabled());
+
+	WeatherSystem loaded;
+	loaded.SetSavedGameForm(true);
+	LoadInto(loaded, bytes);
+	loaded.SetSavedGameForm(false);
+	EXPECT_TRUE(loaded.IsClimateSystemEnabled());
+	EXPECT_TRUE(loaded.IsStormCreationEnabled());
+}
+
+// A file of an older build keeps the switches off. The load of a saved game sets them on all the same.
+TEST(SavedSystemState, TheLoadOfAnOlderSavedGameSetsTheWeathersSwitchesOn)
+{
+	WeatherSystem saved;
+	saved.SetClimateSystemEnabled(false);
+	saved.SetStormCreationEnabled(false);
+	const auto bytes = StateOf(saved);
+
+	WeatherSystem loaded;
+	loaded.SetSavedGameForm(true);
+	const reflection::EntityRemap identity;
+	reflection::BinaryReader in(Context(), bytes, identity);
+	ASSERT_TRUE(loaded.LoadState(in));
+	EXPECT_EQ(in.Remaining(), 0u);
+	loaded.SetSavedGameForm(false);
+	EXPECT_TRUE(loaded.IsClimateSystemEnabled());
+	EXPECT_TRUE(loaded.IsStormCreationEnabled());
 }
 
 TEST(SavedSystemState, ALoadedGameHasCalmBackgroundWeather)
@@ -218,9 +396,22 @@ TEST(SavedSystemState, ALoadedGameHasCalmBackgroundWeather)
 	EXPECT_EQ(background.overcast, 0);
 }
 
+// The game sets its turn to 0 when it clears the land. A new land's climates then take the month of turn 0.
+TEST(SavedSystemState, ANewLandsWeatherStartsAtTurnZero)
+{
+	Locator::entitiesRegistry::emplace<ecs::Registry>();
+	WeatherSystem played;
+	played.ProcessStorms(54321);
+	played.Reset();
+	WeatherSystem fresh;
+	fresh.Reset();
+	EXPECT_EQ(StateOf(played), StateOf(fresh));
+	Locator::entitiesRegistry::reset();
+}
+
 TEST(SavedSystemState, AFireListWithNoFireComesBack)
 {
-	FireSystem saved;
+	const FireSystem saved;
 	FireSystem loaded;
 	LoadInto(loaded, StateOf(saved));
 }
@@ -252,6 +443,36 @@ TEST(SavedSystemState, TheStateOfANewLandComesBack)
 	check(HelpMessageSystem {}, HelpMessageSystem {});
 	check(InfluenceSystem {}, InfluenceSystem {});
 	check(TeleportSystem {}, TeleportSystem {});
+}
+
+// The world state that the game server sends keeps the body time and the fainting switch of the creature tools. A client
+// that loads the world of the server thus has the values of the room.
+TEST(SavedSystemState, TheBodyTimeAndTheFaintingSwitchComeBack)
+{
+	CreaturePhysiologySystem saved;
+	saved.SetTimeScale(60.0f);
+	saved.SetFaintingEnabled(false);
+	CreaturePhysiologySystem loaded;
+	LoadInto(loaded, StateOf(saved));
+	EXPECT_EQ(loaded.GetTimeScale(), 60.0f);
+	EXPECT_FALSE(loaded.IsFaintingEnabled());
+}
+
+TEST(SavedSystemState, TheGuidanceAfterALoadGivesTheSameBytesAndDrawsTheStampsAgain)
+{
+	// The stamps of this land are drawn: a load starts the guidance again, but a save before the next turn is the same
+	GuidanceSystem saved;
+	saved.EndWaits();
+	ASSERT_FALSE(saved.StampsDue());
+	GuidanceSystem loaded;
+	LoadInto(loaded, StateOf(saved));
+	EXPECT_TRUE(loaded.StampsDue());
+
+	// A load of the loaded state asks for the stamps again too, and its bytes stay the same
+	GuidanceSystem again;
+	LoadInto(again, StateOf(loaded));
+	EXPECT_TRUE(again.StampsDue());
+	EXPECT_EQ(StateOf(again), StateOf(saved));
 }
 
 TEST(SavedSystemState, TheInfluenceStateKeepsTheOldPlaceOfTheRemovedTurnField)
@@ -291,9 +512,22 @@ TEST(SavedSystemState, TheStoryHistoryComesBack)
 	EXPECT_EQ(loaded.Back(1)->number, 2.5f);
 
 	// The help's texts with no dialogue started give the same bytes after a load
-	HelpTextSystem texts;
+	const HelpTextSystem texts;
 	HelpTextSystem loadedTexts;
 	LoadInto(loadedTexts, StateOf(texts));
+	EXPECT_FALSE(loadedTexts.KeepsSelectPress());
+}
+
+TEST(SavedSystemState, TheSelectPressThatTheHelpKeepsComesBack)
+{
+	HelpTextSystem texts;
+	texts.KeepSelectPress(true);
+	HelpTextSystem loaded;
+	LoadInto(loaded, StateOf(texts));
+	EXPECT_TRUE(loaded.KeepsSelectPress());
+	// A new land starts with no select press
+	loaded.Reset();
+	EXPECT_FALSE(loaded.KeepsSelectPress());
 }
 
 TEST(SavedSystemState, TheHelpOfEachComputerIsAPresentationPart)
@@ -471,6 +705,19 @@ TEST(SavedSystemState, EachVillageCentreKeepsTheEffectOfItsSymbols)
 	LoadInto(towns, out.Bytes());
 }
 
+TEST(SavedSystemState, TheVillageCentresLetTheirSymbolsGoToMakeThemAgain)
+{
+	const std::unordered_map<entt::entity, uint32_t> symbols {{static_cast<entt::entity>(5), 9u}};
+	reflection::BinaryWriter out(Context());
+	reflection::Save(out, symbols);
+	TownSystem towns;
+	LoadInto(towns, out.Bytes());
+	ASSERT_EQ(towns.BeliefSymbolsOf(static_cast<entt::entity>(5)), std::optional<uint32_t>(9u));
+	// Players joined after the land made its centres: each centre starts a new effect at the next frame
+	towns.MakeBeliefSymbolsAgain();
+	EXPECT_FALSE(towns.BeliefSymbolsOf(static_cast<entt::entity>(5)).has_value());
+}
+
 TEST(SavedSystemState, WhatTheCameraLetsThePlayerDoComesBack)
 {
 	CameraHelpSystem saved;
@@ -483,8 +730,86 @@ TEST(SavedSystemState, WhatTheCameraLetsThePlayerDoComesBack)
 	EXPECT_EQ(loaded.Get().features, 0x15u);
 	EXPECT_FLOAT_EQ(loaded.Get().autoPitch, 0.25f);
 	EXPECT_FLOAT_EQ(loaded.Get().autoPitchHeight, 80.0f);
-	// The game keeps no more of it
+	// With no level from a script, the load sets the normal level, which gives the normal reach of the hand
 	EXPECT_FLOAT_EQ(loaded.Get().handReach, camera_help::CameraHelp {}.handReach);
+	EXPECT_FALSE(loaded.Get().interfaceLevel.has_value());
+}
+
+TEST(SavedSystemState, TheLoadSetsTheSavedInterfaceLevelAgainAndKeepsTheSavedFeatures)
+{
+	CameraHelpSystem saved;
+	ASSERT_TRUE(saved.Get().SetInterfaceLevel(1));
+	saved.Get().features = 0x15;
+	saved.Get().autoPitch = 0.25f;
+	saved.Get().autoPitchHeight = 80.0f;
+	CameraHelpSystem loaded;
+	LoadInto(loaded, StateOf(saved));
+	ASSERT_TRUE(loaded.Get().interfaceLevel.has_value());
+	EXPECT_EQ(*loaded.Get().interfaceLevel, 1);
+	// The keys and the reach of the hand come from the level
+	EXPECT_TRUE(loaded.Get().cameraKeys);
+	EXPECT_FALSE(loaded.Get().placeKeys);
+	EXPECT_FLOAT_EQ(loaded.Get().handReach, 75.0f);
+	// The saved features and the saved pitch replace those of the level
+	EXPECT_EQ(loaded.Get().features, 0x15u);
+	EXPECT_FLOAT_EQ(loaded.Get().autoPitch, 0.25f);
+	EXPECT_FLOAT_EQ(loaded.Get().autoPitchHeight, 80.0f);
+}
+
+TEST(SavedSystemState, ASaveWithNoInterfaceLevelSetsTheNormalLevel)
+{
+	reflection::BinaryWriter out(Context());
+	reflection::Save(out, 0x15u);
+	reflection::Save(out, 0.25f);
+	reflection::Save(out, 80.0f);
+	const auto bytes = out.Bytes();
+	CameraHelpSystem loaded;
+	ASSERT_TRUE(loaded.Get().SetInterfaceLevel(1));
+	const reflection::EntityRemap identity;
+	reflection::BinaryReader in(Context(), bytes, identity);
+	ASSERT_TRUE(loaded.LoadState(in));
+	EXPECT_EQ(in.Remaining(), 0u);
+	EXPECT_FALSE(loaded.Get().interfaceLevel.has_value());
+	EXPECT_TRUE(loaded.Get().placeKeys);
+	EXPECT_FLOAT_EQ(loaded.Get().handReach, camera_help::CameraHelp {}.handReach);
+	EXPECT_EQ(loaded.Get().features, 0x15u);
+}
+
+TEST(SavedSystemState, AHandDemonstrationMarkThatNoScriptReadComesBack)
+{
+	reflection::BinaryWriter out(Context());
+	reflection::Save(out, true);
+	const auto bytes = out.Bytes();
+	HandDemoSystem loaded;
+	LoadInto(loaded, bytes);
+	// The load does not start the demonstration again
+	EXPECT_FALSE(loaded.IsPlaying(0));
+	EXPECT_FALSE(loaded.IsReplaying());
+	// The scripts read the mark once
+	EXPECT_TRUE(loaded.TakeTrigger());
+	EXPECT_FALSE(loaded.TakeTrigger());
+	EXPECT_EQ(StateOf(loaded), StateOf(HandDemoSystem {}));
+}
+
+TEST(SavedSystemState, AHandDemonstrationWithNoMarkLoadsWithNoMark)
+{
+	const HandDemoSystem saved;
+	HandDemoSystem loaded;
+	LoadInto(loaded, StateOf(saved));
+	EXPECT_FALSE(loaded.TakeTrigger());
+}
+
+TEST(SavedSystemState, TheScriptsSwitchForTheLeashesComesBack)
+{
+	LeashSystem saved;
+	EXPECT_TRUE(saved.IsDrawn());
+	saved.SetDrawn(false);
+	LeashSystem loaded;
+	LoadInto(loaded, StateOf(saved));
+	EXPECT_FALSE(loaded.IsDrawn());
+	saved.SetDrawn(true);
+	LoadInto(loaded, StateOf(saved));
+	EXPECT_TRUE(loaded.IsDrawn());
 }
 
 TEST(SavedSystemState, TheCameraZonesComeBack)
@@ -612,7 +937,7 @@ TEST(SavedSystemState, BookmarksSavedBeforeTheTownKeyComeBack)
 
 TEST(SavedSystemState, BookmarksWithNoGoBackViewAndNoFollowComeBack)
 {
-	CameraBookmarkSystem saved;
+	const CameraBookmarkSystem saved;
 	CameraBookmarkSystem bookmarks;
 	LoadInto(bookmarks, StateOf(saved));
 	EXPECT_FALSE(bookmarks.GetFollowed().has_value());
@@ -652,6 +977,65 @@ TEST(SavedSystemState, ANewLandClearsTheBookmarksButNotTheThrobOfTheMarkers)
 	EXPECT_EQ(bookmarks.GetMarkerHalfSize(), throb);
 	// All the rest is as a system that saw no land has it: the current slot is the first, no go-back view, no town key
 	EXPECT_EQ(StateOf(bookmarks), StateOf(CameraBookmarkSystem {}));
+}
+
+/// The saved state of the bookmarks: the go-back view, the current slot, the follow, the switch, the town key and the
+/// number keys. Only the key of the slot that has a bookmark has one.
+namespace
+{
+std::vector<uint8_t> BookmarkState(float x, size_t slot, bool enabled)
+{
+	reflection::BinaryWriter out(Context());
+	reflection::Save(out, std::optional(glm::vec3 {x, 5.0f, 200.0f}));
+	reflection::Save(out, std::optional(glm::vec3 {0.0f, 60.0f, -40.0f}));
+	reflection::Save(out, slot);
+	reflection::Save(out, std::optional(slot));
+	reflection::Save(out, enabled);
+	reflection::Save(out, std::optional(glm::vec3 {x, 8.0f, 400.0f}));
+	reflection::Save(out, std::optional(glm::vec3 {-24.0f, 28.0f, 47.0f}));
+	for (size_t key = 0; key < camera_bookmarks::k_KeySlots; ++key)
+	{
+		reflection::Save(out, key == slot);
+		reflection::Save(out, glm::vec3 {x, 1.0f, static_cast<float>(key)});
+		reflection::Save(out, entt::entity {entt::null});
+		reflection::Save(out, glm::vec3 {0.0f, 50.0f, -80.0f});
+	}
+	return std::move(out.Bytes());
+}
+} // namespace
+
+// A world state from the game server puts back the bookmarks of the server. The bookmarks of the player at this
+// computer come back after it, but the switch that the scripts write stays as the server has it.
+TEST(SavedSystemState, AWorldStateKeepsThePlayerBookmarksAndTakesTheSwitchOfTheServer)
+{
+	CameraBookmarkSystem bookmarks;
+	LoadInto(bookmarks, BookmarkState(100.0f, 3, true));
+	const auto player = bookmarks.GetPlayerBookmarks();
+
+	LoadInto(bookmarks, BookmarkState(900.0f, 5, false));
+	ASSERT_TRUE(bookmarks.IsSet(5));
+	bookmarks.KeepPlayerBookmarks(player);
+
+	EXPECT_FALSE(bookmarks.IsEnabled());
+	EXPECT_TRUE(bookmarks.IsSet(3));
+	EXPECT_FALSE(bookmarks.IsSet(5));
+	EXPECT_EQ(bookmarks.GetFollowed(), std::optional(size_t {3}));
+	// All the rest is as the player had it, also the go-back view and the town key
+	EXPECT_EQ(StateOf(bookmarks), BookmarkState(100.0f, 3, false));
+}
+
+// A world state that comes with the switch on gives the player back the keys, with the bookmarks of the player
+TEST(SavedSystemState, AWorldStateWithTheSwitchOnKeepsThePlayerBookmarks)
+{
+	CameraBookmarkSystem bookmarks;
+	LoadInto(bookmarks, BookmarkState(100.0f, 2, false));
+	const auto player = bookmarks.GetPlayerBookmarks();
+
+	LoadInto(bookmarks, BookmarkState(900.0f, 6, true));
+	bookmarks.KeepPlayerBookmarks(player);
+
+	EXPECT_TRUE(bookmarks.IsEnabled());
+	EXPECT_EQ(StateOf(bookmarks), BookmarkState(100.0f, 2, true));
 }
 
 // The names of the tribes that spin in the world are of this computer only: all of the save of the miracle effects is a

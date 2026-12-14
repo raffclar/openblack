@@ -13,8 +13,11 @@
 #include <chrono>
 #include <filesystem>
 #include <optional>
+#include <string_view>
+#include <typeinfo>
 #include <utility>
 
+#include <glm/geometric.hpp>
 #include <spdlog/spdlog.h>
 
 #include "3D/DayNightClock.h"
@@ -24,19 +27,24 @@
 #include "3D/SkyDome.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
+#include "Camera/CameraJump.h"
+#include "Camera/CameraZones.h"
 #include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/FightCameraModel.h"
 #include "Camera/FreeCameraModel.h"
 #include "Camera/NearClipping.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Camera/WorldCamera.h"
+#include "Common/FramePace.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/CarriedByTornado.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CameraPathSystemInterface.h"
+#include "ECS/Systems/CameraZoneSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
+#include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
 #include "ECS/Systems/EditorSystemInterface.h"
 #include "ECS/Systems/GameKeysSystemInterface.h"
@@ -47,6 +55,7 @@
 #include "ECS/Systems/InspectorSystemInterface.h"
 #include "ECS/Systems/IntroSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
+#include "ECS/Systems/OwnReportSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/ScriptControlSystemInterface.h"
@@ -96,7 +105,8 @@ void Game::UpdateCameraControllers(std::chrono::microseconds deltaTime)
 	{
 		auto creatureMode = profiler.BeginScoped(Profiler::Stage::CreatureModeUpdate);
 		Locator::creatureModeSystem::value().Update(
-		    deltaTime, {.handGripping = Locator::handPressSystem::value().GetHandButtons().gripping});
+		    deltaTime,
+		    {.handGripping = Locator::handPressSystem::value().GetHandButtons().gripping, .readsKeys = CameraReadsKeys()});
 	}
 	// The free camera of a saved game of the original game flies while the hand grips the land
 	if (auto* free =
@@ -108,17 +118,46 @@ void Game::UpdateCameraControllers(std::chrono::microseconds deltaTime)
 	if (Locator::creatureCaveSystem::has_value())
 	{
 		auto creatureCave = profiler.BeginScoped(Profiler::Stage::CreatureCaveUpdate);
-		Locator::creatureCaveSystem::value().Update(std::chrono::duration<float, std::milli>(deltaTime));
+		// The creature in its room moves by the whole milliseconds of the frame's real time
+		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
+		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(deltaTime);
+		Locator::creatureCaveSystem::value().Update(std::chrono::duration<float, std::milli>(realTime));
 	}
 	if (Locator::tattooEditorSystem::has_value())
 	{
-		Locator::tattooEditorSystem::value().Update(std::chrono::duration<float, std::milli>(deltaTime).count());
+		// The view of the tattoo editor turns by the whole milliseconds of the frame's real time
+		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
+		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(deltaTime);
+		Locator::tattooEditorSystem::value().Update(static_cast<float>(realTime.count()));
 	}
+}
+
+void Game::NoteCameraJump(const glm::vec3& from, const glm::vec3& to, std::string_view mover)
+{
+	if (!camera_jump::IsJump(from, to))
+	{
+		return;
+	}
+	SPDLOG_LOGGER_WARN(spdlog::get("game"),
+	                   "The camera jumped {:.1f} m in one frame, from ({:.1f}, {:.1f}, {:.1f}) to "
+	                   "({:.1f}, {:.1f}, {:.1f}): {}",
+	                   glm::distance(from, to), from.x, from.y, from.z, to.x, to.y, to.z, mover);
 }
 
 void Game::UpdateCamera()
 {
 	auto& camera = Locator::camera::value();
+	// A jump of the eye between two camera updates comes from a part of the game outside the camera
+	const auto eyeAtStart = camera.GetOrigin();
+	if (_cameraEyeAfterUpdate.has_value())
+	{
+		NoteCameraJump(*_cameraEyeAfterUpdate, eyeAtStart, "a part of the game outside the camera's update");
+	}
+	// The look at a fight uses the view that the last frame drew, and the camera before it moves
+	if (Locator::creatureFightSystem::has_value())
+	{
+		Locator::creatureFightSystem::value().NoteLook();
+	}
 	// While a miracle's camera path has the camera, the player's camera doesn't move it
 	// A hand demonstration has the camera exactly where its recording had it, and the camera's own moves wait
 	const auto demoCamera = Locator::handDemoSystem::has_value() ? Locator::handDemoSystem::value().GetCamera() : std::nullopt;
@@ -131,6 +170,8 @@ void Game::UpdateCamera()
 			scriptCamera->PassGameTime(Locator::time::value().GetFrameGameTime());
 		}
 		camera.Update(Locator::time::value().GetInputSteps());
+		const auto& model = camera.GetModel();
+		NoteCameraJump(eyeAtStart, camera.GetOrigin(), typeid(model).name());
 	}
 	// The world's camera continues behind the temple, with its own view. It does not read the keys there.
 	if (auto* world = world_camera::BehindTemple(); world != nullptr)
@@ -145,7 +186,7 @@ void Game::UpdateCamera()
 	// The lens glides on the game's time, and holds while the player is in the temple, whose own lens it has
 	if (!(Locator::temple::has_value() && Locator::temple::value().Active()))
 	{
-		camera.UpdateLens(std::chrono::duration<float>(Locator::time::value().GetFrameGameTime()).count());
+		camera.UpdateLens(frame_pace::Seconds(Locator::time::value().GetFrameGameTime()));
 	}
 	if (demoCamera.has_value())
 	{
@@ -164,6 +205,7 @@ void Game::UpdateCamera()
 	}
 	// The near plane follows the height of the eye that the game drew last, with its lift above the land and its shake
 	FitNearClip(camera.GetOrigin(Camera::Interpolation::Drawn));
+	_cameraEyeAfterUpdate = camera.GetOrigin();
 }
 
 bool Game::ScriptHoldsCamera() const
@@ -257,6 +299,8 @@ void Game::SizeSceneToWindow()
 	{
 		return;
 	}
+	// An encode beside the game's thread reads the views and the reflection's target, thus it ends first
+	FinishFrameBeside();
 	if (Locator::windowing::has_value())
 	{
 		const auto size = static_cast<glm::u16vec2>(Locator::windowing::value().GetSize());
@@ -275,12 +319,23 @@ void Game::FollowWindowSize()
 	{
 		return;
 	}
-	const auto size = _windowSize.Follow(Locator::windowing::value().GetSize());
+	const auto& window = Locator::windowing::value();
+	const bool icon = window.IsMinimised();
+	Locator::rendererInterface::value().FollowWindow(window.GetSize(), icon);
+	// A tool that compares the pictures of two runs finds a run whose window was an icon by this log line
+	if (const auto changed = _windowIcon.Follow(icon); changed.has_value())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The window {}",
+		                   *changed ? "became an icon" : "shows again after it was an icon");
+	}
+	const auto size = _windowSize.Follow(window.GetSize());
 	if (!size.has_value())
 	{
 		return;
 	}
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The game draws at the new window size {}x{}", size->x, size->y);
+	// An encode beside the game's thread reads the views and the reflection's target, thus it ends first
+	FinishFrameBeside();
 	Locator::rendererInterface::value().Reset(*size);
 	if (Locator::oceanSystem::has_value())
 	{
@@ -295,19 +350,49 @@ void Game::FollowWindowSize()
 
 void Game::FitNearClip(const glm::vec3& eye)
 {
-	// Outside a camera with a lens of its own, the near plane follows the camera's height over the land, but for close
-	// shots: a script's, and a miracle's camera path
+	// Outside a camera with a lens of its own, the near plane follows the camera's height over the land, but for the close
+	// shots of a script. A miracle's camera path also uses the height: the game sets a close plane when the path starts,
+	// but the next camera step measures the plane again before the draw.
 	auto& camera = Locator::camera::value();
 	if (camera.GetModel().GetLens().has_value() || !Locator::terrainSystem::has_value())
 	{
 		return;
 	}
 	const float height = eye.y - Locator::terrainSystem::value().GetHeightAt(glm::vec2(eye.x, eye.z));
-	const float nearClip = near_clipping::NearPlane(height, Locator::cinematicDirectorSystem::value().IsCloseClipping() ||
-	                                                            Locator::cameraPathSystem::value().HoldsCamera());
+	const float nearClip = near_clipping::NearPlane(height, Locator::cinematicDirectorSystem::value().IsCloseClipping());
 	if (nearClip != camera.GetNearClip())
 	{
 		camera.SetNearClip(nearClip);
+	}
+}
+
+void Game::ContinueAfterLoad()
+{
+	// The reports of the hand and the view continue from the last reports that the loaded world keeps
+	const auto lastView =
+	    Locator::ownReportSystem::has_value() ? Locator::ownReportSystem::value().ContinueAfterLoad() : std::nullopt;
+	if (!Locator::camera::has_value())
+	{
+		return;
+	}
+	// The next report reads the camera of the load, before the next frame moves and draws it. The near plane fits the
+	// height of the loaded eye over the land, and the drawn view keeps that near plane.
+	auto& camera = Locator::camera::value();
+	FitNearClip(camera.GetOrigin());
+	camera.KeepDrawnView();
+	// The load of the land removed the distance from the fence. The distance of the last view report comes back, because
+	// a camera that did not move since that report has the same distance. With no view report, the fence test of the
+	// loaded camera gives the distance.
+	if (Locator::cameraZoneSystem::has_value())
+	{
+		auto& zones = Locator::cameraZoneSystem::value();
+		const auto& fence = zones.GetZones();
+		zones.SetInclusionDistance(lastView.has_value()
+		                               ? lastView->inclusionDistance
+		                               : camera_zones::PushInsideFence(fence.fence, fence.fenceOn, camera.GetOrigin(),
+		                                                               camera.GetOrigin(), camera.GetFocus(),
+		                                                               camera_zones::SearchRadius(false))
+		                                     .inclusionDistance);
 	}
 }
 

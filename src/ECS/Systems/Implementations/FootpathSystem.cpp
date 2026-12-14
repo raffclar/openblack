@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "FootpathSystem.h"
 
@@ -27,6 +27,7 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "Common/GUtilsDistance.h"
+#include "Common/IntegerSteps.h"
 #include "Creature/CreatureObstacles.h"
 #include "Creature/CreatureRouteSearch.h"
 #include "ECS/BuildingSites.h"
@@ -36,6 +37,7 @@
 #include "ECS/Components/Footpath.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/SpellDispenser.h"
+#include "ECS/Components/StoragePit.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/WorshipSite.h"
@@ -124,30 +126,28 @@ public:
 			}
 			return PlaceOf(thing);
 		}
-		// A miracle dispenser is reached at its door, as an abode
+		// A miracle dispenser is reached at its door, as an abode. The arrive place is a map position, as the walk to it
+		// keeps it.
 		if (registry.AnyOf<Abode, SpellDispenser>(thing))
 		{
-			const auto* info = world_objects::AbodeInfoOf(thing);
-			const auto type = info != nullptr ? info->abodeType : AbodeType::General;
-			if (type == AbodeType::Creche || type == AbodeType::Graveyard || type == AbodeType::TownCentre ||
-			    type == AbodeType::Wonder)
-			{
-				return PlaceOf(thing);
-			}
-			return wall_hug::ToWhole(villager_home::ArrivePosition(thing));
+			return map_coords::WholeXZ(villager_home::ArrivePlace(thing));
 		}
 		return PlaceOf(thing);
 	}
 
 	/// The height above the land where a path to a thing ends. The path ends at a dance at the height of the dance's place.
-	/// It ends at a worship site at the height of the site's gate above the land there. It ends at every other thing at the
-	/// height of the thing's place: a building's door and place are on the land.
+	/// It ends at a worship site at the height of the site's gate above the land there. It ends at a building or a miracle
+	/// dispenser at the altitude of its arrive place. It ends at every other thing at the height of the thing's place.
 	[[nodiscard]] float ArriveAltitude(entt::entity thing) const override
 	{
 		const auto& registry = SharedRegistry();
 		if (const auto* dance = registry.TryGet<const Dance>(thing))
 		{
 			return dance->place.altitude;
+		}
+		if (registry.AnyOf<Abode, SpellDispenser>(thing) && !registry.AllOf<WorshipSite>(thing))
+		{
+			return villager_home::ArrivePlace(thing).altitude;
 		}
 		if (registry.AllOf<WorshipSite>(thing) && Locator::worshipSiteSystem::has_value())
 		{
@@ -349,7 +349,7 @@ private:
 	[[nodiscard]] static route::Obstacles::BlockGatherer BlockGatherer(std::shared_ptr<Gathered> gathered)
 	{
 		return [gathered = std::move(gathered)](glm::ivec2 block, route::Obstacles& into) {
-			const auto index = static_cast<size_t>((block.y * route::Obstacles::k_BlocksPerSide) + block.x);
+			const auto index = ToIndex((block.y * route::Obstacles::k_BlocksPerSide) + block.x);
 			if (gathered->keep && gathered->blocks[index].has_value())
 			{
 				gathered->blocks[index]->AddTo(into);
@@ -684,10 +684,19 @@ void FootpathSystem::TownJoinedSite(entt::entity site, entt::entity town)
 	{
 		return;
 	}
-	const auto pit = _world->StoragePitOf(town);
+	// The path starts at the main storage pit of the town. With no main pit, it starts at the newest storage pit of the
+	// town, in any state.
+	auto pit = _world->StoragePitOf(town);
 	if (!pit.has_value())
 	{
-		return;
+		const auto& abodes = registry.Get<const Town>(town).abodes;
+		const auto found = std::ranges::find_if(
+		    abodes, [&registry](entt::entity abode) { return registry.Valid(abode) && registry.AllOf<StoragePit>(abode); });
+		if (found == abodes.end())
+		{
+			return;
+		}
+		pit = *found;
 	}
 	CatchUpWithMap();
 	if (!registry.AllOf<FootpathLink>(site))
@@ -919,6 +928,11 @@ bool FootpathSystem::Reroute(entt::entity entity, const FootpathObstacleChange& 
 void FootpathSystem::ProcessObstacleChanges()
 {
 	auto& registry = _world->Entities();
+	// Most living things change nothing that the paths go round, thus the list is empty after most of their turns
+	if (registry.Context().footpathObstacleChanges.empty())
+	{
+		return;
+	}
 	// Each change goes through every path. The paths do not depend on each other, so their order does not matter.
 	auto changes = std::move(registry.Context().footpathObstacleChanges);
 	registry.Context().footpathObstacleChanges.clear();

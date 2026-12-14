@@ -21,11 +21,7 @@
 
 using namespace openblack::input;
 
-namespace
-{
-
-/// The events waiting in the window's queue, left there
-std::vector<SDL_Event> PeekQueue()
+std::vector<SDL_Event> openblack::input::PeekQueue()
 {
 	auto& device = Device();
 	const auto count = device.PeepEvents({}, SDL_PEEKEVENT);
@@ -39,8 +35,6 @@ std::vector<SDL_Event> PeekQueue()
 	return events;
 }
 
-} // namespace
-
 bool openblack::input::IsDeskMouseEvent(const SDL_Event& event)
 {
 	const bool mouse = event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP ||
@@ -48,9 +42,23 @@ bool openblack::input::IsDeskMouseEvent(const SDL_Event& event)
 	return mouse && !IsInjected(event);
 }
 
+bool openblack::input::DeskWheelReachesGame(Platform platform, bool windowHasFocus)
+{
+	return platform == Platform::Web || windowHasFocus;
+}
+
 glm::ivec2 openblack::input::RestingPointer(glm::ivec2 windowSize)
 {
 	return glm::max(windowSize, glm::ivec2(1)) / 2;
+}
+
+bool openblack::input::PlayerCursorSeen(Platform platform, bool background, bool windowHasMouse, bool pageMouseMoved)
+{
+	if (background || !windowHasMouse)
+	{
+		return false;
+	}
+	return platform != Platform::Web || pageMouseMoved;
 }
 
 SDL_Event openblack::input::PumpedMotion(glm::ivec2 by, uint32_t windowId)

@@ -42,6 +42,9 @@ public:
 		std::function<void()> peopleChanged;
 		/// The box opens
 		std::function<void()> open;
+		/// The Talk key acts: the typed queue becomes empty, then the line of the box opens. The line closes after it
+		/// sends.
+		std::function<void()> talk;
 		/// The friend button can show, or not
 		std::function<void(bool on)> setFriendsOn;
 		/// The friends of the box, once after each change of the player
@@ -55,6 +58,8 @@ public:
 	/// The box of the interface, an empty box while the game has no interface. The box gets the friends that the
 	/// profile keeps.
 	virtual void SetBox(Box box) = 0;
+	/// The Talk key opens the line of the box (see Box::talk)
+	virtual void Talk() = 0;
 
 	/// The connection to the ping server, none to stop
 	virtual void SetPingServer(std::unique_ptr<online::PingServerInterface> server) = 0;

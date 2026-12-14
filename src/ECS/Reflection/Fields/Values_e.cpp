@@ -21,6 +21,7 @@
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureCasting.h"
 #include "ECS/Components/CreatureDance.h"
+#include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureHair.h"
 #include "ECS/Components/CreatureHandGlows.h"
 #include "ECS/Components/CreatureLeash.h"
@@ -92,6 +93,7 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	    .Field<&openblack::ecs::RegistryContext::gameOver>("gameOver")
 	    .Field<&openblack::ecs::RegistryContext::skirmish>("skirmish")
 	    .Field<&openblack::ecs::RegistryContext::slotsWaitForHumans>("slotsWaitForHumans")
+	    .Field<&openblack::ecs::RegistryContext::closedSlots>("closedSlots", {k_PlayerNamesNames})
 	    .Field<&openblack::ecs::RegistryContext::gameEnd>("gameEnd")
 	    .Field<&openblack::ecs::RegistryContext::partnersAlwaysAgree>("partnersAlwaysAgree")
 	    .Field<&openblack::ecs::RegistryContext::nextHeartBeamSound>("nextHeartBeamSound")
@@ -110,7 +112,9 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	    .Field<&openblack::ecs::RegistryContext::villagerDetailsShown>("villagerDetailsShown")
 	    .Field<&openblack::ecs::RegistryContext::impressiveMiracleCastTurn>("impressiveMiracleCastTurn")
 	    .Field<&openblack::ecs::RegistryContext::explorationMap>("explorationMap")
-	    .PresentationField<&openblack::ecs::RegistryContext::globalStatistics>("globalStatistics");
+	    .PresentationField<&openblack::ecs::RegistryContext::globalStatistics>("globalStatistics")
+	    .Field<&openblack::ecs::RegistryContext::networkBonusCreatures>("networkBonusCreatures")
+	    .Field<&openblack::ecs::RegistryContext::debugMadeVillagers>("debugMadeVillagers", {k_PlayerNamesNames});
 	Reflect<openblack::ecs::components::Animal::DrawnPlace>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::Animal::DrawnPlace::position>("position")
 	    .Field<&openblack::ecs::components::Animal::DrawnPlace::rotation>("rotation");
@@ -132,10 +136,10 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	    .Field<&openblack::ecs::components::CreatureAnimation::DrawnPlace::rotation>("rotation")
 	    .Field<&openblack::ecs::components::CreatureAnimation::DrawnPlace::slots>("slots");
 	Reflect<openblack::ecs::components::CreatureAnimation::PairBlend>(context, ValueOnly {})
-	    .Field<&openblack::ecs::components::CreatureAnimation::PairBlend::from>("from")
-	    .Field<&openblack::ecs::components::CreatureAnimation::PairBlend::to>("to")
-	    .Field<&openblack::ecs::components::CreatureAnimation::PairBlend::weight>("weight")
-	    .Field<&openblack::ecs::components::CreatureAnimation::PairBlend::animation>("animation");
+	    .PresentationField<&openblack::ecs::components::CreatureAnimation::PairBlend::from>("from")
+	    .PresentationField<&openblack::ecs::components::CreatureAnimation::PairBlend::to>("to")
+	    .PresentationField<&openblack::ecs::components::CreatureAnimation::PairBlend::weight>("weight")
+	    .PresentationField<&openblack::ecs::components::CreatureAnimation::PairBlend::animation>("animation");
 	Reflect<openblack::ecs::components::CreatureAnimation::Slot>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureAnimation::Slot::animation>("animation")
 	    .Field<&openblack::ecs::components::CreatureAnimation::Slot::timeMs>("timeMs")
@@ -166,6 +170,10 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	Reflect<openblack::ecs::components::CreatureEyes::Eye>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureEyes::Eye::eyeball>("eyeball")
 	    .Field<&openblack::ecs::components::CreatureEyes::Eye::eyelid>("eyelid");
+	Reflect<openblack::ecs::components::CreatureFighting::RemovedOpponent>(context, ValueOnly {})
+	    .Field<&openblack::ecs::components::CreatureFighting::RemovedOpponent::duels>("duels")
+	    .Field<&openblack::ecs::components::CreatureFighting::RemovedOpponent::hasPartner>("hasPartner")
+	    .Field<&openblack::ecs::components::CreatureFighting::RemovedOpponent::arena>("arena");
 	Reflect<openblack::ecs::components::CreatureHair::Group>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureHair::Group::strands>("strands")
 	    .Field<&openblack::ecs::components::CreatureHair::Group::colour>("colour")
@@ -174,7 +182,8 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	Reflect<openblack::ecs::components::CreatureHandGlows::Placed>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::model>("model")
 	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::zoom>("zoom")
-	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::slide>("slide");
+	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::slide>("slide")
+	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::size>("size");
 	Reflect<openblack::ecs::components::CreatureLeash::Order>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureLeash::Order::serial>("serial")
 	    .Field<&openblack::ecs::components::CreatureLeash::Order::fight>("fight")
@@ -249,7 +258,8 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	    .Field<&openblack::ecs::components::CreatureSkin::Painted::art>("art");
 	Reflect<openblack::ecs::components::CreatureSkin::Skin>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureSkin::Skin::id>("id")
-	    .Field<&openblack::ecs::components::CreatureSkin::Skin::texels>("texels");
+	    .Field<&openblack::ecs::components::CreatureSkin::Skin::texels>("texels")
+	    .Field<&openblack::ecs::components::CreatureSkin::Skin::revision>("revision");
 	Reflect<openblack::ecs::components::DrawnIntoVortex::Flight>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::DrawnIntoVortex::Flight::velocity>("velocity")
 	    .Field<&openblack::ecs::components::DrawnIntoVortex::Flight::position>("position")
@@ -282,13 +292,15 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	    .Field<&openblack::ecs::components::HeldByCreature::Drawn::rotation>("rotation");
 	Reflect<openblack::ecs::components::InHand::Drawn>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::InHand::Drawn::position>("position")
-	    .Field<&openblack::ecs::components::InHand::Drawn::rotation>("rotation");
+	    .Field<&openblack::ecs::components::InHand::Drawn::rotation>("rotation")
+	    .Field<&openblack::ecs::components::InHand::Drawn::onThrowLead>("onThrowLead");
 	Reflect<openblack::ecs::components::MapScriptGlobals>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::MapScriptGlobals::landNumber>("landNumber")
 	    .Field<&openblack::ecs::components::MapScriptGlobals::townInfluenceMultiplier>("townInfluenceMultiplier")
 	    .Field<&openblack::ecs::components::MapScriptGlobals::playerInfluenceMultiplier>("playerInfluenceMultiplier")
 	    .Field<&openblack::ecs::components::MapScriptGlobals::landBalance>("landBalance")
 	    .Field<&openblack::ecs::components::MapScriptGlobals::lostTownScale>("lostTownScale")
+	    .Field<&openblack::ecs::components::MapScriptGlobals::interactDesire>("interactDesire")
 	    .Field<&openblack::ecs::components::MapScriptGlobals::lastObject>("lastObject");
 	Reflect<openblack::ecs::components::Player::Cast>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::Player::Cast::position>("position")

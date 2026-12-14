@@ -99,7 +99,7 @@ TEST(CreatureEmoteAgendas, TheFollowStepCountsWholeTurnsAndMovesShortOfTheReach)
 	creature_mind::IdleMind mind;
 	const float reach = FollowCameraReach(10.0f);
 	EXPECT_FLOAT_EQ(reach, 22.0f);
-	creature_mind::Plan(mind, creature_mind::Activity::Planned, BePathetic({0.0f, 50.0f}, 10.0f));
+	creature_mind::Plan(mind, creature_mind::Activity::Planned, BePathetic(10.0f));
 	auto senses = StandingSenses();
 	senses.cameraFocus = glm::vec3(200.0f, 0.0f, 0.0f);
 	// The first turn sets the time: thirty seconds of turns
@@ -119,12 +119,12 @@ TEST(CreatureEmoteAgendas, TheFollowStepCountsWholeTurnsAndMovesShortOfTheReach)
 
 TEST(CreatureEmoteAgendas, PatheticFollowsTurnsAndPlaysPickMe)
 {
-	const auto agenda = BePathetic({3.0f, 4.0f}, 5.0f);
+	const auto agenda = BePathetic(5.0f);
 	ASSERT_EQ(agenda.size(), 3u);
 	EXPECT_EQ(agenda[0].kind, Step::Kind::FollowCamera);
 	ASSERT_TRUE(agenda[0].gaze.has_value());
 	EXPECT_TRUE(agenda[0].gaze->camera);
-	EXPECT_EQ(agenda[1].movement.kind, Movement::Kind::TurnToFace);
+	EXPECT_EQ(agenda[1].movement.kind, Movement::Kind::TurnToFaceCamera);
 	EXPECT_EQ(agenda[2].animation, k_PickMeAnimation);
 	for (const auto& step : agenda)
 	{
@@ -134,10 +134,9 @@ TEST(CreatureEmoteAgendas, PatheticFollowsTurnsAndPlaysPickMe)
 
 TEST(CreatureEmoteAgendas, HowlTurnsToTheCameraAndHowls)
 {
-	const auto agenda = HowlAtPlayer({3.0f, 4.0f});
+	const auto agenda = HowlAtPlayer();
 	ASSERT_EQ(agenda.size(), 2u);
-	EXPECT_EQ(agenda[0].movement.kind, Movement::Kind::TurnToFace);
-	EXPECT_EQ(agenda[0].movement.point, glm::vec2(3.0f, 4.0f));
+	EXPECT_EQ(agenda[0].movement.kind, Movement::Kind::TurnToFaceCamera);
 	EXPECT_EQ(agenda[1].kind, Step::Kind::Action);
 	EXPECT_EQ(agenda[1].animation, 217u);
 	EXPECT_EQ(agenda[1].face, creature_face::Cue::None);
@@ -154,8 +153,8 @@ TEST(CreatureEmoteAgendas, SillyFacesDrawThePlayThenThreeFaces)
 	EXPECT_EQ(agenda[3].animation, 20u);
 	EXPECT_EQ(agenda[4].animation, 25u);
 	EXPECT_EQ(agenda[5].animation, 16u);
-	EXPECT_EQ(agenda[4].effect, Effect::Completed);
-	EXPECT_EQ(agenda[3].effect, Effect::None);
+	EXPECT_EQ(agenda[4].effect, Effect::None);
+	EXPECT_TRUE(agenda[4].main);
 	// 0 of 3 leaves the clip out
 	EXPECT_EQ(PullSillyFaces(7, 10.0f, Draws({0})).size(), 5u);
 }
@@ -221,7 +220,7 @@ TEST(CreatureEmoteAgendas, StrokePicksUpStrokesHealsAndPutsDown)
 	ASSERT_EQ(agenda.size(), 4u);
 	EXPECT_EQ(agenda[0].order.kind, creature_mind::ObjectOrder::Kind::PickUp);
 	EXPECT_EQ(agenda[1].order.animation, k_StrokeAnimation);
-	EXPECT_EQ(agenda[1].effect, Effect::Completed);
+	EXPECT_EQ(agenda[1].effect, Effect::None);
 	EXPECT_EQ(agenda[2].kind, Step::Kind::Heal);
 	EXPECT_EQ(agenda[2].object, 8u);
 	EXPECT_EQ(agenda[3].order.animation, k_PutDownAnimation);
@@ -242,10 +241,9 @@ TEST(CreatureEmoteAgendas, TheSkyLookTurnsPointsAndAnEvilOneGrowlsAtTheMoon)
 	EXPECT_EQ(LookAtSky(k_SunPoint, false, Draws({1})).size(), 1u);
 	const auto moon = LookAtSky({4000.0f, 900.0f, 0.0f}, true, Draws({0}));
 	ASSERT_EQ(moon.size(), 3u);
-	EXPECT_EQ(moon[1].effect, Effect::Completed);
+	EXPECT_EQ(moon[1].effect, Effect::None);
 	EXPECT_EQ(moon[2].animation, k_AngryAnimation);
 	EXPECT_EQ(moon[2].face, creature_face::Cue::Amazed);
-	// Without the point, the growl is the last step, which completes the action
 	EXPECT_EQ(LookAtSky({4000.0f, 900.0f, 0.0f}, true, Draws({1}))[0].effect, Effect::None);
 }
 

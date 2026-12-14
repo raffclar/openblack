@@ -156,7 +156,10 @@ TEST(CreatureKindActions, GivingWoodPullsUpTheTreeAndThrowsItIntoTheStore)
 	EXPECT_EQ(agenda[2].face, creature_face::Cue::Compassion);
 	EXPECT_EQ(agenda[3].movement.kind, Movement::Kind::TurnToFaceObject);
 	EXPECT_FLOAT_EQ(agenda[3].seconds, 0.1f);
-	EXPECT_EQ(agenda[3].effect, Effect::Completed);
+	// The steps before the throw count the action as done (see WithStepsBeforeStoreThrows)
+	EXPECT_EQ(agenda[3].effect, Effect::None);
+	// The turn to the store pulls no face, so the face does not change and draws no number
+	EXPECT_EQ(agenda[3].face, creature_face::Cue::None);
 	EXPECT_EQ(agenda[4].order.kind, ObjectOrder::Kind::ThrowInStore);
 	EXPECT_EQ(agenda[4].order.object, 9u);
 	// Holding a tree, it gives that
@@ -248,7 +251,7 @@ TEST(CreatureKindActions, ThrowingAToyAtAThing)
 
 TEST(CreatureKindActions, HurlingAndThrowingToImpressNeedSomethingToThrow)
 {
-	for (const auto name : {"Hurl", "ThrowToImpress"})
+	for (const auto* const name : {"Hurl", "ThrowToImpress"})
 	{
 		const auto* hurl = plan_actions::For(name);
 		ASSERT_NE(hurl, nullptr);
@@ -318,8 +321,11 @@ TEST(CreatureKindActions, BeingHighWithoutSittingDown)
 
 TEST(CreatureKindActions, BeingHighSittingDownWhereItIsClear)
 {
-	const auto agenda = BecomeHigh([]() { return std::optional(HighSeat {.place = {5.0f, 6.0f}, .radius = 3.0f}); },
-	                               KindActionsFirst, [](float most) { return most; });
+	const auto agenda = BecomeHigh(
+	    []() {
+		    return std::optional(HighSeat {.place = {5.0f, 6.0f}, .radius = 3.0f});
+	    },
+	    KindActionsFirst, [](float most) { return most; });
 	ASSERT_EQ(agenda.size(), 18);
 	EXPECT_EQ(agenda[5].animation, creature_layers::animations::k_Happy);
 	EXPECT_EQ(agenda[8].animation, k_HighDazedAgain);
@@ -634,8 +640,10 @@ TEST(CreatureKindActions, TalkingWhenHighFluttersTheEyelidsUntilItTakesUpSomethi
 	EXPECT_TRUE(agenda[1].flutterEyelids);
 	IdleMind mind;
 	mind.agenda = {{.kind = Step::Kind::Overlay, .animation = k_Talk, .flutterEyelids = true}};
-	const auto started = Think(mind, Senses {.seconds = 0.1f}, KindActionsFirst);
-	EXPECT_EQ(started.blinkIntervalMs, k_FlutterBlinkIntervalMs);
+	// The look of the step flutters the eyelids in each turn that the head takes it
+	EXPECT_TRUE(TurnLookEyes(mind).flutterEyelids);
+	static_cast<void>(Think(mind, Senses {.seconds = 0.1f}, KindActionsFirst));
+	EXPECT_TRUE(TurnLookEyes(mind).flutterEyelids);
 	Plan(mind, Activity::BeIdle, {{.kind = Step::Kind::Wait, .seconds = 1.0f}});
 	const auto next = Think(mind, Senses {.seconds = 0.1f}, KindActionsFirst);
 	EXPECT_TRUE(next.restEyes);

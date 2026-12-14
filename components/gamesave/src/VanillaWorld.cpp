@@ -195,6 +195,9 @@ public:
 	/// A record: the type, a word, the running sum, a word and the flags, then the values of the type
 	uint32_t Record(size_t at);
 
+	/// The objects that the stream has read, and the running sum, where the reader is now
+	[[nodiscard]] StreamStart Now() const { return {.objects = _objects, .checksum = _sum}; }
+
 	[[nodiscard]] std::vector<VanillaRecord> TakeRecords() { return std::move(_records); }
 	[[nodiscard]] std::vector<uint32_t> TakeNumbers() { return std::move(_numbers); }
 
@@ -574,10 +577,10 @@ void ReadGameTail(WorldReader& r)
 	r.Ref("camera");
 	r.Ref("climate");
 	ReadCameraExclusions(r);
-	for (int i = 0; i < 3; ++i)
-	{
-		r.Word();
-	}
+	// What the camera lets the player do, then the pitch that the self-tilting camera tilts to and its height
+	r.Word("cameraFeatures");
+	r.Float("cameraAutoPitch");
+	r.Float("cameraAutoPitchHeight");
 	r.Word("creatureInTemple");
 	r.Array(4, "snow");
 	r.Array(4);
@@ -1801,6 +1804,7 @@ std::optional<VanillaGameData> VanillaWorld::GameData() const
 	data.localSeed = data.words[1];
 	data.gameTurn = data.words[2];
 	data.thingsMade = data.words[4];
+	data.interactDesire = std::bit_cast<float>(data.words[6]);
 	data.worldPopulation = data.words[7];
 	return data;
 }
@@ -1849,12 +1853,27 @@ std::optional<VanillaWorld> ReadVanillaRecords(std::span<const uint8_t> bytes, S
 	{
 		if (error != nullptr)
 		{
-			*error = reader.Error()->reason;
+			*error = reader.Error().value().reason;
 		}
 		return std::nullopt;
 	}
 	return VanillaWorld(std::vector<uint8_t>(bytes.begin(), bytes.end()), VanillaFraming {}, reader.TakeRecords(),
 	                    reader.TakeNumbers());
+}
+
+std::optional<VanillaRecordEnd> ReadVanillaRecordEnd(std::span<const uint8_t> bytes, size_t at, StreamStart start)
+{
+	if (at > bytes.size())
+	{
+		return std::nullopt;
+	}
+	WorldReader reader(bytes, at, start);
+	const auto number = reader.Ref();
+	if (reader.Failed() || number != start.objects + 1)
+	{
+		return std::nullopt;
+	}
+	return VanillaRecordEnd {.end = reader.Position(), .after = reader.Now()};
 }
 
 bool VillagerStateKeepsValues(uint8_t state)

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "HelpMessageSystem.h"
 
@@ -136,6 +136,7 @@ void HelpMessageSystem::Remember(Started started)
 	}
 }
 
+// NOLINTNEXTLINE(google-default-arguments): each override keeps the default of the interface
 bool HelpMessageSystem::RunMessage(uint32_t first, uint32_t last, messages::Script script,
                                    std::optional<std::pair<uint32_t, float>> townNeed)
 {
@@ -163,6 +164,7 @@ bool HelpMessageSystem::RunMessage(uint32_t first, uint32_t last, messages::Scri
 	return true;
 }
 
+// NOLINTNEXTLINE(google-default-arguments): each override keeps the default of the interface
 bool HelpMessageSystem::RunMessageSet(size_t set, std::optional<messages::Texts> thing)
 {
 	if (set >= messages::k_SetCount || !StopRunningHelp())
@@ -269,6 +271,11 @@ void HelpMessageSystem::Say(const help_query::Answer& answer, std::optional<mess
 	}
 	const auto& say = std::get<help_query::SayTexts>(answer);
 	RunMessage(say.texts.first, say.texts.last, say.script, say.townNeed);
+}
+
+void HelpMessageSystem::ClearRecord()
+{
+	messages::ClearRecord(_sent, _sentTurn, _categoryTurn, _banterUsed);
 }
 
 void HelpMessageSystem::ProcessTurn()

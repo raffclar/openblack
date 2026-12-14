@@ -14,15 +14,23 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <entt/fwd.hpp>
 #include <glm/fwd.hpp>
 #include <glm/vec2.hpp>
 
+#include "3D/MapCoords.h"
 #include "ECS/Systems/SavedStateInterface.h"
+#include "ECS/TownCentreLinks.h"
 #include "ECS/TownHomes.h"
 #include "Enums.h"
+
+namespace openblack::ecs::drawn_place
+{
+class DrawnPlaces;
+}
 
 namespace openblack::ecs::systems
 {
@@ -33,9 +41,9 @@ public:
 	/// The functional building of a town that suits a villager best, scoring above a least score; none if none does
 	[[nodiscard]] virtual entt::entity FindAbodeWithSpace(entt::entity town, entt::entity villager, float leastScore) const = 0;
 	[[nodiscard]] virtual entt::entity FindClosestTown(const glm::vec3& point) const = 0;
-	/// The building of any town, any player's or none, nearest a point on the ground; the first of equals by player, the
-	/// players' towns before the neutral ones
-	[[nodiscard]] virtual entt::entity NearestBuilding(glm::vec2 point) const = 0;
+	/// The building of any town, any player's or none, nearest a map position, measured to the map position of each
+	/// building; the first of equals by player, the players' towns before the neutral ones
+	[[nodiscard]] virtual entt::entity NearestBuilding(const map_coords::MapCoords& point) const = 0;
 	/// The town nearest a point on the ground, strictly nearer than a reach, that a test accepts; the first of equals by
 	/// player, the players' towns before the neutral ones
 	[[nodiscard]] virtual entt::entity NearestTown(glm::vec2 point, float reach,
@@ -88,19 +96,31 @@ public:
 	/// The first clear area of a radius in a spiral out from a point in steps, as far as a search radius; none if none is
 	[[nodiscard]] virtual std::optional<glm::vec2> FindClearArea(glm::vec2 point, float searchRadius, float step, float radius,
 	                                                             ClearAreaFilter filter, entt::entity ignore) const = 0;
-	/// Where a town's people gather: worked out once, between its buildings or near one
-	virtual glm::vec2 GetCongregationPos(entt::entity town) = 0;
-	/// A town's temporary pile for a resource, and its edge nearest a point
+	/// CheckForClearArea at a place in whole map units
+	[[nodiscard]] virtual bool CheckForClearAreaCoords(const map_coords::MapCoords& point, float radius, ClearAreaFilter filter,
+	                                                   entt::entity ignore) const = 0;
+	/// FindClearArea from a place in whole map units. It gives the clear place in whole map units.
+	[[nodiscard]] virtual std::optional<map_coords::MapCoords> FindClearAreaCoords(map_coords::MapCoords coords,
+	                                                                               float searchRadius, float step, float radius,
+	                                                                               ClearAreaFilter filter,
+	                                                                               entt::entity ignore) const = 0;
+	/// Where a town's people gather, in whole map units: worked out once, between its buildings or near one
+	virtual map_coords::MapCoords GetCongregationPos(entt::entity town) = 0;
+	/// True when GetCongregationPos gives the place that the town keeps, and so changes nothing and draws no random number
+	[[nodiscard]] virtual bool KeepsCongregationPos(entt::entity town) const = 0;
+	/// A town's temporary pile for a resource, and its edge nearest a map position
 	struct TemporaryStore
 	{
 		entt::entity pile;
-		glm::vec2 edge;
-		/// The height of that point above the land: the height of the pile, which sinks into the land
-		float edgeAltitude {0.0f};
+		/// The point of the pile's edge nearest the map position, as a map position. Its altitude is the height of the
+		/// pile, which sinks into the land.
+		map_coords::MapCoords edge;
 	};
 	/// The temporary pile in which a town with no storage pit that works keeps a resource. A pile that has gone is made
-	/// again, empty, at a clear place near the town's gathering place. None for a resource with no pile.
-	virtual std::optional<TemporaryStore> TemporaryStorePile(entt::entity town, glm::vec2 from, ResourceType type) = 0;
+	/// again, empty, at a clear place near the town's gathering place. None for a resource with no pile. The edge is the
+	/// place of the pile plus a step of the pile's radius towards `from`, added in whole map units.
+	virtual std::optional<TemporaryStore> TemporaryStorePile(entt::entity town, const map_coords::MapCoords& from,
+	                                                         ResourceType type) = 0;
 	/// The town gets a new main storage pit, or none: it lets go of its temporary piles. A storage pit that starts to
 	/// work becomes the main pit, also when it is made built or it is repaired. An empty pile is removed, and a
 	/// pile that holds something becomes an ordinary pile with its reaction.
@@ -158,5 +178,23 @@ public:
 	/// the centre. They move on by a whole turn's time in each frame that draws the land, no more often than 60 times a
 	/// second, also while the game is paused.
 	virtual void UpdateFrame(std::chrono::milliseconds /*frameRealTime*/, bool /*landDrawn*/) {}
+	/// The particle effect of the symbols of belief over a village centre, none if the centre shows no symbols. The world's
+	/// particle draw does not show this effect: the renderer draws it just after the column of the centre.
+	[[nodiscard]] virtual std::optional<uint32_t> BeliefSymbolsOf(entt::entity /*centre*/) const { return std::nullopt; }
+	/// Every village centre makes its symbols of belief again at the next frame, with a symbol for each player of the game.
+	/// Use this when players join after the land made its centres, so that the centres also show the new players.
+	virtual void MakeBeliefSymbolsAgain() {}
+	/// The village centres in the order that the game draws them: the newest first. A centre that goes keeps the order of
+	/// the others. The order follows the centres at each frame.
+	[[nodiscard]] virtual std::span<const entt::entity> CentresInDrawOrder() const { return {}; }
+	/// The totem and the town of each village centre, while the symbols of belief take their step in a frame. At other
+	/// times it is none, and a search for a centre walks the stores.
+	[[nodiscard]] virtual const town_centre_links::Links* FrameLinks() const { return nullptr; }
+	/// The finder of the drawn places of the things, while the symbols of belief take their step in a frame. At other
+	/// times it is none, and each search makes its own finder.
+	[[nodiscard]] virtual const drawn_place::DrawnPlaces* FrameDrawnPlaces() const { return nullptr; }
+	/// The count of the player numbers of the game, while the symbols of belief take their step in a frame. At other times
+	/// it is none, and each search counts the players.
+	[[nodiscard]] virtual std::optional<size_t> FramePlayerNumbers() const { return std::nullopt; }
 };
 } // namespace openblack::ecs::systems

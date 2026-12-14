@@ -65,11 +65,12 @@ public:
 };
 
 std::vector<entt::entity> Make(std::span<const NearBlock> blocks, const FakeBlocks& fake, std::span<const entt::entity> off,
-                               size_t most = k_MostObjects, std::vector<entt::entity> leftOut = {})
+                               size_t most = k_MostObjects, std::vector<entt::entity> leftOut = {}, float range = k_Range)
 {
 	return MakeList(
 	    blocks, [&fake](glm::ivec2 block) { return fake.On(block); }, off,
-	    [&leftOut](entt::entity entity) { return std::ranges::find(leftOut, entity) != leftOut.end(); }, most);
+	    [&leftOut](entt::entity entity) { return std::ranges::find(leftOut, entity) != leftOut.end(); },
+	    Limits {.range = range, .most = most});
 }
 } // namespace
 
@@ -150,6 +151,26 @@ TEST(ObjectDrawList, TheListHoldsAtMost2999)
 	const auto list = Make(blocks, fake, {});
 	ASSERT_EQ(list.size(), 2999u);
 	EXPECT_EQ(list.back(), E(2998));
+}
+
+// With the "maximum detail" option, the list has no range and no most objects
+TEST(ObjectDrawList, MaximumDetailListsEveryBlockInViewAndEveryObject)
+{
+	EXPECT_EQ(LimitsFor(false), Limits {});
+	EXPECT_EQ(LimitsFor(false).range, 700.0f);
+	EXPECT_EQ(LimitsFor(false).most, 2999u);
+	const auto limits = LimitsFor(true);
+	FakeBlocks fake;
+	auto& many = fake.objects[{0, 0}];
+	for (uint32_t i = 0; i < 4000; ++i)
+	{
+		many.push_back(E(i));
+	}
+	fake.objects[{1, 0}] = {E(5000)};
+	const std::vector<NearBlock> blocks {{.block = {0, 0}, .distance = 10.0f}, {.block = {1, 0}, .distance = 5000.0f}};
+	const auto list = Make(blocks, fake, {}, limits.most, {}, limits.range);
+	ASSERT_EQ(list.size(), 4001u);
+	EXPECT_EQ(list.back(), E(5000));
 }
 
 TEST(BlockLists, ThingsGoToTheBackOfTheirBlock)
@@ -542,6 +563,21 @@ TEST(ObjectDrawList, TheStoresOfAWalkGiveTheFactsOfTheRegistry)
 	}
 }
 
+// A script walks a thing that is not living on the list of the walking things. A living thing walks its track in its
+// own state, and the land's list draws it.
+TEST(ObjectDrawList, ALivingThingOnATrackStaysOnTheLandsList)
+{
+	using namespace openblack::ecs::components;
+	openblack::ecs::Registry registry;
+	const auto object = registry.Create();
+	const auto villager = registry.Create();
+	registry.Assign<WalkPath>(object, WalkPath {.living = false});
+	registry.Assign<WalkPath>(villager, WalkPath {.living = true});
+	const openblack::ecs::systems::DrawnStores stores(registry);
+	EXPECT_TRUE(stores.DrawnOnItsOwn(object));
+	EXPECT_FALSE(stores.DrawnOnItsOwn(villager));
+}
+
 TEST(ObjectDrawList, TheMemoOfTheBlockTestGivesTheAnswersOfTheTestAndTestsEachBlockOneTimeForACamera)
 {
 	const auto projection = glm::perspectiveLH_NO(2.0f * std::atan(0.5f), 1.6f, 1.0f, 5000.0f);
@@ -599,4 +635,21 @@ TEST(ObjectDrawList, TheMemoOfTheBlockTestGivesTheAnswersOfTheTestAndTestsEachBl
 	EXPECT_EQ(memo.InView(second, 1.0f, outside), BlockInView(second, 1.0f, outside));
 	EXPECT_EQ(memo.InView(second, 1.0f, outside), BlockInView(second, 1.0f, outside));
 	EXPECT_EQ(memo.Tests(), 2u * 32u * 32u + 5u);
+}
+
+// The land's draw calls the own draw of each object that the list draws, then of each thing that a script walks along a
+// track.
+TEST(ObjectDrawList, TheLandCallsTheOwnDrawOfWhatTheListDrawsAndOfTheWalkingThings)
+{
+	const Frame full {.rebuilt = false, .drawAll = true, .landDrawn = true};
+	const Frame still {.rebuilt = false, .drawAll = false, .landDrawn = true};
+	EXPECT_TRUE(LandCallsOwnDraw(full, false, true, false));
+	EXPECT_FALSE(LandCallsOwnDraw(full, false, false, false));
+	EXPECT_TRUE(LandCallsOwnDraw(still, false, true, true));
+	EXPECT_FALSE(LandCallsOwnDraw(still, false, true, false));
+	// A thing on a walking track is drawn by its own list
+	EXPECT_TRUE(LandCallsOwnDraw(still, true, false, false));
+	// No call when the frame does not draw the land
+	EXPECT_FALSE(LandCallsOwnDraw(FrameWithoutLand(), true, true, true));
+	EXPECT_FALSE(LandCallsOwnDraw(FrameWithoutLand(), false, true, true));
 }

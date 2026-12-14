@@ -10,7 +10,7 @@
 // The game world as the miracle rules see it: the land, the objects on it, and what an effect does to each
 // object.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <numbers>
@@ -20,10 +20,8 @@
 #include <glm/gtx/euler_angles.hpp>
 #include <spdlog/spdlog.h>
 
-#include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
-#include "Animals/FishFarmRules.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
 #include "ECS/BuildingSites.h"
@@ -41,7 +39,6 @@
 #include "ECS/Components/Fixed.h"
 #include "ECS/Components/Flowers.h"
 #include "ECS/Components/Forest.h"
-#include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Pot.h"
@@ -71,6 +68,7 @@
 #include "ECS/Systems/WaterRingSystemInterface.h"
 #include "ECS/TempleHeartPassOn.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TreeAlignment.h"
 #include "ECS/WorldObjects.h"
 #include "ECS/WorshipSites.h"
 #include "Help/VillageVoices.h"
@@ -81,6 +79,7 @@
 #include "Magic/WaterRules.h"
 #include "MagicLiving.h"
 #include "MagicSystem.h"
+#include "ObjectMeasures.h"
 #include "Resources/ResourcesInterface.h"
 #include "Sound/GameSoundEffects.h"
 #include "Sound/SoundId.h"
@@ -102,8 +101,6 @@ constexpr std::array<audio::SoundId, 9> k_TreeGrowSounds {
     audio::SoundId::G_TreeGrow_01_1, audio::SoundId::G_TreeGrow_02_1, audio::SoundId::G_TreeGrow_03_1,
     audio::SoundId::G_TreeGrow_04_1, audio::SoundId::G_TreeGrow_01_2, audio::SoundId::G_TreeGrow_02_2,
     audio::SoundId::G_TreeGrow_03_2, audio::SoundId::G_TreeGrow_04_2, audio::SoundId::G_TreeGrow_01_3};
-/// The water reaches a field as though it were this wide round its middle
-constexpr float k_FieldWaterRadius = 5.0f;
 
 ecs::Registry& EntityRegistry()
 {
@@ -124,19 +121,6 @@ std::optional<float> LifeOf(entt::entity entity)
 void SetLife(entt::entity entity, float life)
 {
 	magic_living::SetLife(entity, life);
-}
-
-/// Calls the function with every living thing (creatures, villagers and animals) and where it stands
-template <typename F>
-void EachLiving(F&& function)
-{
-	const auto& registry = EntityRegistry();
-	registry.Each<const Creature, const Transform>(
-	    [&](entt::entity entity, const Creature&, const Transform& transform) { function(entity, transform.position); });
-	registry.Each<const Villager, const Transform>(
-	    [&](entt::entity entity, const Villager&, const Transform& transform) { function(entity, transform.position); });
-	registry.Each<const Animal, const Transform>(
-	    [&](entt::entity entity, const Animal&, const Transform& transform) { function(entity, transform.position); });
 }
 
 /// The alignment kind of what isn't living, by what it is
@@ -167,23 +151,18 @@ std::optional<magic::EffectReceiver> ReceiverOf(entt::entity entity)
 	{
 		return std::nullopt;
 	}
-	magic::EffectReceiver receiver {.entity = entity, .position = transform->position, .radius = 0.5f, .height = 1.0f};
-	if (const auto* mesh = registry.TryGet<const Mesh>(entity))
-	{
-		auto& meshes = Locator::resources::value().GetMeshes();
-		if (meshes.Contains(mesh->id))
-		{
-			const auto size = meshes.Handle(mesh->id)->GetBoundingBox().Size() * transform->scale;
-			receiver.radius = std::max(size.x, size.z) * 0.5f;
-			receiver.height = size.y;
-		}
-	}
-	// A fish farm has no model: it reaches its own radius across the land, and has no height
-	if (registry.AllOf<FishFarm>(entity))
-	{
-		receiver.radius = fish_farm::k_Radius;
-		receiver.height = 0.0f;
-	}
+	// Each kind of thing takes an effect by the reach of its fire: from its fire middle, by its fire radius across the land
+	// and by its height up and down
+	// Its height is the land at its map position plus its height above the land there
+	const auto position =
+	    Locator::terrainSystem::has_value()
+	        ? map_coords::ToWorld(Locator::terrainSystem::value(), ecs::thing_map_place::OfWithAltitude(registry, entity))
+	        : transform->position;
+	magic::EffectReceiver receiver {.entity = entity,
+	                                .position = position,
+	                                .middle = object_measures::FireMiddle(registry, entity),
+	                                .radius = object_measures::FireRadius(registry, entity),
+	                                .height = object_measures::Height(registry, entity)};
 	if (const auto* info = InfoOfLiving(entity))
 	{
 		receiver.life = LifeOf(entity);
@@ -211,12 +190,6 @@ std::optional<magic::EffectReceiver> ReceiverOf(entt::entity entity)
 		receiver.defence = magic::EffectDefence::From(*objectInfo);
 		receiver.alignmentType = objectInfo->alignmentType;
 		receiver.crushable = ecs::world_objects::CanBeCrushed(entity);
-		// A worship site takes effects round its middle, by a radius of its own
-		if (registry.AllOf<WorshipSite>(entity))
-		{
-			receiver.middle = ecs::worship_site::CentreOnLand(transform->position, transform->rotation, transform->scale.x);
-			receiver.radius = ecs::worship_site::k_EffectRadius;
-		}
 	}
 	else
 	{
@@ -286,6 +259,11 @@ float GameMagicWorld::LandHeight(glm::vec2 xz) const
 	return Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(xz) : 0.0f;
 }
 
+float GameMagicWorld::GroundAt(const map_coords::MapCoords& place) const
+{
+	return Locator::terrainSystem::has_value() ? map_coords::GroundAt(Locator::terrainSystem::value(), place) : 0.0f;
+}
+
 bool GameMagicWorld::InBounds(glm::vec3 point) const
 {
 	if (!Locator::terrainSystem::has_value())
@@ -307,8 +285,10 @@ bool GameMagicWorld::IsDryLand(glm::vec3 point) const
 	constexpr float k_CellSize = 10.0f;
 	constexpr uint8_t k_LowestDryAltitude = 4;
 	const auto cell = glm::u16vec2(glm::floor(glm::vec2(point.x, point.z) / k_CellSize));
-	const auto* landCell = Locator::terrainSystem::value().FindCell(cell);
-	return landCell != nullptr && landCell->altitude >= k_LowestDryAltitude;
+	const auto& island = Locator::terrainSystem::value();
+	const auto* landCell = island.FindCell(cell);
+	// On a generated land, the ground under a lake above the sea is not dry either
+	return landCell != nullptr && landCell->altitude >= k_LowestDryAltitude && !island.IsUnderLake(cell);
 }
 
 bool GameMagicWorld::IsLand(glm::vec3 point) const
@@ -327,6 +307,28 @@ bool GameMagicWorld::IsLand(glm::vec3 point) const
 bool GameMagicWorld::InInfluence(PlayerNames player, glm::vec3 point) const
 {
 	return Locator::influenceSystem::has_value() && Locator::influenceSystem::value().PlayerInfluence(player, point) > 0.0f;
+}
+
+bool GameMagicWorld::InBoundsAt(const map_coords::MapCoords& place) const
+{
+	return Locator::terrainSystem::has_value() && map_coords::InBounds(place, LandIslandInterface::k_MapCellsPerSide);
+}
+
+bool GameMagicWorld::IsLandAt(const map_coords::MapCoords& place) const
+{
+	if (!InBoundsAt(place))
+	{
+		return false;
+	}
+	// Land is a cell without water in it. The cell comes from the map position.
+	const auto* landCell =
+	    Locator::terrainSystem::value().FindCell(glm::u16vec2(map_coords::CellX(place), map_coords::CellZ(place)));
+	return landCell != nullptr && landCell->properties.hasWater == 0;
+}
+
+bool GameMagicWorld::InInfluenceAt(PlayerNames player, const map_coords::MapCoords& place) const
+{
+	return Locator::influenceSystem::has_value() && Locator::influenceSystem::value().PlayerInfluence(player, place) > 0.0f;
 }
 
 bool GameMagicWorld::HandInInfluence(PlayerNames player, glm::vec3 hand) const
@@ -364,38 +366,46 @@ bool GameMagicWorld::ApplyEffect(entt::entity object, const magic::EffectValues&
 	{
 		return false;
 	}
-	// A creature takes some effects its own way, such as a heal in a fight
-	if (magic_living::TakesEffectItsOwnWay(object, values, source))
+	// A creature takes some effects its own way, such as a heal in a fight. A creature that blocks makes the effect less.
+	auto taken = values;
+	if (magic_living::TakesEffectItsOwnWay(object, taken, source))
 	{
 		return true;
 	}
 	const auto& info = Locator::infoConstants::value();
-	const std::array outcomes {magic::ApplyEffectTo(values, *receiver, info.alignment,
+	const std::array outcomes {magic::ApplyEffectTo(taken, *receiver, info.alignment,
 	                                                info.player.applyEffectAlignmentChangeAddition, AlignmentOf(source))};
-	Apply(values, outcomes, source);
+	Apply(taken, outcomes, source);
 	return receiver->life.has_value();
 }
 
-std::vector<entt::entity> GameMagicWorld::ApplyEffectAt(glm::vec3 point, const magic::EffectValues& values,
+std::vector<entt::entity> GameMagicWorld::ApplyEffectAt(const map_coords::MapCoords& place, const magic::EffectValues& values,
                                                         const magic::EffectSource& source)
 {
-	// Everything in the cells round the point that the effect reaches takes it, one after another. A temple's heart or a
-	// worship site gives it to what its heart chooses, which takes it as it is when its turn comes.
-	const auto receivers = ReceiversIn(magic::EffectCellsAround(point, values.radius));
+	// Everything in the cells round the map position that the effect reaches takes it, one after another. A temple's
+	// heart or a worship site gives it to what its heart chooses, which takes it as it is when its turn comes.
+	const auto receivers = ReceiversIn(magic::EffectCellsAround(place, values.radius));
+	const float height = PointOf(place).y;
 	const auto& info = Locator::infoConstants::value();
 	const float casterAlignment = AlignmentOf(source);
 	const bool breaksBuildings = values.IsDestructive();
 	ecs::GamePhysicsHooksWorld hooksWorld;
 	std::vector<entt::entity> reached;
+	// All the things that the effect reaches share one effect. A creature that blocks in a fight makes it a tenth, also
+	// for the things that take it after the creature.
+	auto shared = values;
 	for (const auto& receiver : receivers)
 	{
-		if (!magic::Reaches(values, point, receiver))
+		// The effect finds only an object that is available and that takes it, such as a pot that holds something or a
+		// villager that is not in its home
+		if (!ecs::world_objects::IsAvailable(receiver.entity) || !TakesEffect(receiver.entity, shared) ||
+		    !magic::Reaches(shared, place, height, receiver))
 		{
 			continue;
 		}
 		const auto taker = ecs::temple_heart_pass_on::TakerOf(hooksWorld, receiver.entity, breaksBuildings);
 		// A creature takes some effects its own way, such as a heal in a fight
-		if (!EntityRegistry().Valid(taker) || magic_living::TakesEffectItsOwnWay(taker, values, source))
+		if (!EntityRegistry().Valid(taker) || magic_living::TakesEffectItsOwnWay(taker, shared, source))
 		{
 			continue;
 		}
@@ -404,12 +414,18 @@ std::vector<entt::entity> GameMagicWorld::ApplyEffectAt(glm::vec3 point, const m
 		{
 			continue;
 		}
-		const std::array outcomes {magic::ApplyEffectTo(values, *takerReceiver, info.alignment,
+		const std::array outcomes {magic::ApplyEffectTo(shared, *takerReceiver, info.alignment,
 		                                                info.player.applyEffectAlignmentChangeAddition, casterAlignment)};
-		Apply(values, outcomes, source);
+		Apply(shared, outcomes, source);
 		reached.push_back(taker);
 	}
 	return reached;
+}
+
+bool GameMagicWorld::TakesEffect(entt::entity object, const magic::EffectValues& values) const
+{
+	return EntityRegistry().Valid(object) &&
+	       ecs::world_objects::TakesEffect(object, values[magic::EffectKind::Burn], values[magic::EffectKind::Heal]);
 }
 
 std::vector<magic::EffectReceiver> GameMagicWorld::ReceiversIn(const magic::CellRange& cells)
@@ -442,8 +458,10 @@ std::vector<magic::EffectReceiver> GameMagicWorld::ReceiversIn(const magic::Cell
 	return receivers;
 }
 
+namespace
+{
 /// What harmed a town, for the cry of its people: the thing that applied the harm, or else the miracle
-static guidance::Attacker CryAttacker(const ecs::Registry& registry, const magic::EffectSource& source)
+guidance::Attacker CryAttacker(const ecs::Registry& registry, const magic::EffectSource& source)
 {
 	if (source.appliedBy.has_value())
 	{
@@ -469,6 +487,7 @@ static guidance::Attacker CryAttacker(const ecs::Registry& registry, const magic
 	}
 	return guidance::Attacker::Other;
 }
+} // namespace
 
 void GameMagicWorld::Apply(const magic::EffectValues& values, std::span<const magic::EffectOutcome> outcomes,
                            const magic::EffectSource& source)
@@ -590,8 +609,9 @@ void GameMagicWorld::Apply(const magic::EffectValues& values, std::span<const ma
 			                                       .hit = values[magic::EffectKind::Hit]};
 			if (target.has_value())
 			{
-				ecs::world_objects::AttackTown(*target, outcome.damaged + outcome.burnt, source.player, harm, applyingCreature,
-				                               cry);
+				// An effect of no player has no caused player: the town counts the neutral player as the attacker
+				const auto causedBy = source.playerless ? std::nullopt : std::optional(source.player);
+				ecs::world_objects::AttackTown(*target, outcome.damaged + outcome.burnt, causedBy, harm, applyingCreature, cry);
 			}
 		}
 		// A player's effect, not a creature's, is remembered against them by the player whose object it harmed
@@ -625,18 +645,19 @@ void GameMagicWorld::AddEffectAlignment(const magic::EffectOutcome& outcome, con
 	{
 		return;
 	}
-	// What a creature did moves its own alignment, what a player did the player's, over the turns to come. The waiting
-	// alignment takes the change of each kind of effect one at a time, in the order of the outcome.
+	// What a creature did moves its own alignment, what a player did the player's, over the turns to come. The neutral
+	// player also takes the change. The waiting alignment takes the change of each kind of effect one at a time, in the
+	// order of the outcome.
 	if (actingCreature != entt::null)
 	{
 		auto& pending = EntityRegistry().Get<Creature>(actingCreature).pendingAlignment;
 		pending = magic::AddEffectAlignmentChanges(pending, outcome.alignmentDamped);
 	}
-	else if (!source.playerless && source.player != PlayerNames::NEUTRAL && Locator::alignmentSystem::has_value())
+	else if (const auto player = magic::AlignmentPlayerOf(source); player.has_value() && Locator::alignmentSystem::has_value())
 	{
 		for (const float change : outcome.alignmentDamped)
 		{
-			Locator::alignmentSystem::value().AddPendingAlignment(source.player, change);
+			Locator::alignmentSystem::value().AddPendingAlignment(*player, change);
 		}
 	}
 }
@@ -670,10 +691,10 @@ void GameMagicWorld::Water(const magic::WaterDrop& drop)
 					{
 						continue;
 					}
-					// A field counts as 5 m across whatever its size; anything else by its model
+					// Each kind of thing counts by its own radius on the ground: a field is 5 m across whatever its size,
+					// a creature counts by its body and a food pile by what it holds
 					const float across = gutils::GetDistance(transform->position, drop.position);
-					const float radius =
-					    registry.AllOf<Field>(object) ? k_FieldWaterRadius : ecs::world_objects::SizeOf(object).radius;
+					const float radius = object_measures::TwoDRadius(registry, object);
 					if (across - radius < drop.reach)
 					{
 						WaterObject(object, drop);
@@ -722,12 +743,13 @@ void GameMagicWorld::WaterObject(entt::entity object, const magic::WaterDrop& dr
 	const auto& info = Locator::infoConstants::value();
 	if (auto* field = registry.TryGet<Field>(object))
 	{
-		// The caster's creature may learn to water the crops from watching. It sees the plain water miracle, whichever
-		// water was cast.
-		if (drop.source.player != PlayerNames::NEUTRAL && Locator::creatureMindSystem::has_value())
+		// The creature of the water's player may learn to water the crops from watching. It sees the plain water
+		// miracle, whichever water was cast. The neutral player also tells the deed, but it has no creature to learn it.
+		if (const auto player = magic::AlignmentPlayerOf(drop.source);
+		    player.has_value() && Locator::creatureMindSystem::has_value())
 		{
-			Locator::creatureMindSystem::value().PlayerCastDeed(magic::k_DeedCastWaterOnCrops, drop.position, object,
-			                                                    drop.source.player, MagicType::Water);
+			Locator::creatureMindSystem::value().PlayerCastDeed(magic::k_DeedCastWaterOnCrops, drop.position, object, *player,
+			                                                    MagicType::Water);
 		}
 		if (Locator::fireSystem::has_value() && Locator::fireSystem::value().IsOnFire(object))
 		{
@@ -757,16 +779,19 @@ void GameMagicWorld::WaterObject(entt::entity object, const magic::WaterDrop& dr
 		                                    drop.extreme);
 		if (grown.scale != transform.scale.y)
 		{
-			const float ratio = grown.scale / std::max(transform.scale.y, 1e-4f);
-			transform.scale = glm::vec3(grown.scale);
-			if (auto* fixed = registry.TryGet<Fixed>(object))
-			{
-				fixed->boundingRadius *= ratio;
-			}
+			// A tree in the map's cells that the water grows comes out of them at its old size and goes in again at its
+			// new size
+			ecs::thing_map_place::ReinsertWith(object, [&registry, object, size = grown.scale]() {
+				auto& resized = registry.Get<Transform>(object);
+				const float ratio = size / std::max(resized.scale.y, 1e-4f);
+				resized.scale = glm::vec3(size);
+				if (auto* fixed = registry.TryGet<Fixed>(object))
+				{
+					fixed->boundingRadius *= ratio;
+				}
+			});
 			tree->maxSize = grown.target;
 			registry.SetDirty();
-			// A tree in the map's cells that the water grows comes out of them and goes in again
-			ecs::thing_map_place::Reinsert(object);
 			// It rustles as it grows
 			if (Locator::sounds::has_value() && Locator::gameRandom::has_value())
 			{
@@ -800,19 +825,22 @@ void GameMagicWorld::PlantNear(entt::entity tree, const magic::WaterDrop& drop)
 	}
 	// The tree's forest gains a young tree beside it, when it is not too soon after the last any forest gained
 	const auto planted = Locator::forestSystem::value().AddTreeNear(tree);
-	// In a network game the player of the water counts a tree grown, for the winning condition
-	if (planted.has_value() && drop.source.player != PlayerNames::NEUTRAL && Locator::gameEndSystem::has_value())
+	// The player of the water gets the young tree, also the neutral player
+	const auto player = magic::AlignmentPlayerOf(drop.source);
+	if (!planted.has_value() || !player.has_value())
 	{
-		Locator::gameEndSystem::value().AddToCondition(drop.source.player, game_end::Condition::TreesGrown, 1);
+		return;
 	}
-	// Planting a tree is good. The alignment history of the player keeps the change.
-	if (planted.has_value() && drop.source.player != PlayerNames::NEUTRAL && Locator::alignmentSystem::has_value())
+	// In a network game the player counts a tree grown, for the winning condition
+	if (Locator::gameEndSystem::has_value())
 	{
-		auto& alignment = Locator::alignmentSystem::value();
-		const float change = magic::DampAlignmentChange(Locator::infoConstants::value().player.treePullPutAlignmentChange,
-		                                                alignment.GetPlayerAlignment(drop.source.player));
-		alignment.AddToHistory(drop.source.player, AlignmentCause::Tree, change);
-		alignment.AddPendingAlignment(drop.source.player, change);
+		Locator::gameEndSystem::value().AddToCondition(*player, game_end::Condition::TreesGrown, 1);
+	}
+	// A planted tree is good for the alignment of the player
+	if (Locator::alignmentSystem::has_value())
+	{
+		tree_alignment::TreeMoved(Locator::alignmentSystem::value(), *player,
+		                          Locator::infoConstants::value().player.treePullPutAlignmentChange, true);
 	}
 }
 
@@ -858,9 +886,9 @@ void GameMagicWorld::PlayerAffected(entt::entity object, MagicType type, PlayerN
 	}
 }
 
-std::vector<entt::entity> GameMagicWorld::HealTargets(glm::vec3 point, float radius, size_t maximum) const
+std::vector<entt::entity> GameMagicWorld::HealTargets(const map_coords::MapCoords& place, float radius, size_t maximum) const
 {
-	return magic_living::HealTargets(point, radius, maximum);
+	return magic_living::HealTargets(place, radius, maximum);
 }
 
 void GameMagicWorld::CurePoison(entt::entity object)

@@ -9,7 +9,7 @@
 
 // How a creature learns from what the hand of its player shows it or gives it
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -189,8 +189,6 @@ using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems::mind_detail;
 using creature_desires::Desire;
-using creature_mind_model::TreeKind;
-using creature_plan_actions::Target;
 
 std::optional<entt::entity> CreatureMindSystem::WholeOfShownThing(entt::entity creature, CreatureMindState& mind,
                                                                   entt::entity thing)
@@ -267,7 +265,7 @@ CreatureMindSystem::ShownActivity(entt::entity creature, CreatureMindState& mind
 		return std::nullopt;
 	}
 	const auto usefulness = ActivityUsefulness(creature, mind, desire, *whole) *
-	                        mind_detail::Nearness(registry, creature, at->position, *whole, belief->place,
+	                        mind_detail::Nearness(registry, creature, *whole, belief->place,
 	                                              tables->rules.at(static_cast<size_t>(desire)).distanceWeight);
 	return ChosenActivity {.whole = *whole, .kind = *kind, .usefulness = usefulness};
 }
@@ -365,8 +363,7 @@ std::optional<Desire> CreatureMindSystem::DesireForShownThing(entt::entity creat
 			{
 				continue;
 			}
-			const auto nearness =
-			    mind_detail::Nearness(registry, creature, at->position, *whole, wholeBelief->place, rule.distanceWeight);
+			const auto nearness = mind_detail::Nearness(registry, creature, *whole, wholeBelief->place, rule.distanceWeight);
 			aboutWhole.push_back({.desire = desire,
 			                      .strength = state.value,
 			                      .usefulness = ActivityUsefulness(creature, mind, desire, *whole) * nearness});
@@ -414,7 +411,8 @@ std::optional<creature_desires::Desire> CreatureMindSystem::ForcePlanOn(entt::en
 		_orderedPlanFor.reset();
 		_walkContinuesFor.reset();
 		mind->leash.actOn.clear();
-		if (mind->planActive && mind->planner.current.has_value() && mind->planner.current->desire == *desire)
+		// The plan is taken also when its action makes no steps: the creature keeps it with no agenda
+		if (mind->planner.current.has_value() && mind->planner.current->desire == *desire)
 		{
 			// This plan is a forced plan
 			mind->planner.current->priority = std::numeric_limits<float>::max();

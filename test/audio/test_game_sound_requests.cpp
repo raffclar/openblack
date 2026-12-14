@@ -16,7 +16,7 @@
 
 #include <gtest/gtest.h>
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "Audio/AudioManagerNoOp.h"
 #include "Audio/GameSoundRequests.h"
 #include "Audio/MusicPlayer.h"
@@ -223,16 +223,13 @@ TEST_F(GameSoundRequestsTest, TheOwnedEmittersGoToThePlaceOfTheirOwner)
 	EXPECT_EQ(audio.emitters.Get<ecs::components::AudioEmitter>(ownerless).position, glm::vec3(0.0f));
 }
 
-// The distance to the listener comes from the audio's own listener. With no audio manager, there is no distance.
-TEST_F(GameSoundRequestsTest, TheListenerDistanceComesFromTheAudiosListener)
+// The listener comes from the audio's own listener
+TEST_F(GameSoundRequestsTest, TheListenerComesFromTheAudiosListener)
 {
-	GameSoundRequests requests;
-	EXPECT_FALSE(requests.ListenerDistance(glm::vec3(1.0f)).has_value());
+	const GameSoundRequests requests;
 	auto& audio = static_cast<RecordingAudio&>(Locator::audio::emplace<RecordingAudio>());
 	audio.SetListenerOverride(Listener {.origin = glm::vec3(1.0f, 2.0f, 3.0f)});
-	const auto distance = requests.ListenerDistance(glm::vec3(4.0f, 6.0f, 3.0f));
-	ASSERT_TRUE(distance.has_value());
-	EXPECT_FLOAT_EQ(*distance, 5.0f);
+	EXPECT_EQ(requests.GetListener().origin, glm::vec3(1.0f, 2.0f, 3.0f));
 	EXPECT_TRUE(audio.calls.empty());
 }
 

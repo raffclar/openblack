@@ -1,0 +1,141 @@
+#!/bin/sh
+# openblack pre-commit check: the staged hunks of C++ files must match clang-format 17,
+# the same version as the format check of the repository (.github/workflows/format-check.yml).
+# Only the changed lines are checked (git clang-format), not the whole file.
+# Install it with tools/githooks/install.sh. It goes in the common git folder, so it applies to every worktree.
+#
+# Find clang-format 17 in this order (the first folder or program that is version 17 wins):
+#   1. the environment variable OB_CLANG_FORMAT_DIR (a folder);
+#   2. the git setting openblack.clangFormatDir (a folder), set with: git config --global openblack.clangFormatDir <folder>;
+#   3. the value tools.clangFormat17Dir in .claude/openblack.local.json (a folder);
+#   4. clang-format-17 on PATH;
+#   5. clang-format on PATH.
+#
+# After the format check, clang-tidy 17 checks the staged lines (tools/githooks/tidy_gate.py): a finding on a staged
+# line, or a NOLINT without a check name or a reason, stops the commit. A finding on a line that you did not change
+# never does. If clang-tidy 17 or a compile_commands.json is not found, the hook prints one line and passes (the
+# merge-train car runs the same check and does not pass without them). Settings for it:
+#   clang-tidy 17 folder:  OB_CLANG_TIDY_DIR, git config openblack.clangTidyDir, tools.clangTidy17Dir
+#   build folder:          OB_TIDY_BUILD_DIR, git config openblack.tidyBuildDir, tools.tidyBuildDir
+#                          (else <paths.builds>/<work tree name>)
+#   MSVC folder (Windows): OB_TIDY_MSVC_DIR, git config openblack.tidyMsvcDir, tools.tidyMsvcDir
+#
+# Skip it once: not allowed for openblack work (no --no-verify).
+
+top=$(git rev-parse --show-toplevel) || exit 1
+cd "$top" || exit 1
+
+# Succeed if the program is clang-format version 17.
+is_v17() {
+	"$1" --version 2>/dev/null | grep -q -E 'version 17\.'
+}
+
+# Succeed if the file is a Python script (its first line names python).
+is_python() {
+	head -n 1 "$1" 2>/dev/null | grep -q python
+}
+
+# Print the clang-format 17 program in a folder, if the folder has one.
+# The hook looks in the folder, then in the two folders of a "pip install --target" folder.
+# clang_format/data/bin holds the real program. bin can hold a launcher that starts a different version.
+# A program that is not version 17 is not used.
+cf_in_dir() {
+	[ -n "$1" ] || return 1
+	for dir in "$1" "$1/clang_format/data/bin" "$1/bin"; do
+		for name in clang-format.exe clang-format; do
+			if [ -f "$dir/$name" ] && is_v17 "$dir/$name"; then
+				printf '%s\n' "$dir/$name"
+				return 0
+			fi
+		done
+	done
+	return 1
+}
+
+config_dir=
+if [ -f .claude/obconfig.py ]; then
+	config_dir=$(python .claude/obconfig.py get tools.clangFormat17Dir 2>/dev/null || python3 .claude/obconfig.py get tools.clangFormat17Dir 2>/dev/null)
+fi
+
+CF=
+for candidate in \
+	"$(cf_in_dir "$OB_CLANG_FORMAT_DIR")" \
+	"$(cf_in_dir "$(git config --get openblack.clangFormatDir)")" \
+	"$(cf_in_dir "$config_dir")" \
+	"$(command -v clang-format-17)" \
+	"$(command -v clang-format)"; do
+	if [ -n "$candidate" ] && is_v17 "$candidate"; then
+		CF=$candidate
+		break
+	fi
+done
+
+# The hook runs git-clang-format with Python, so it uses only the Python script.
+# It looks in clang_format/data/bin of a Python virtual environment that holds clang-format, then beside clang-format,
+# then in clang_format/data/bin next to it (a bin folder can hold a launcher that needs the packages of its
+# environment). Else it uses the one on PATH.
+GCF=
+if [ -n "$CF" ]; then
+	cf_dir=$(dirname "$CF")
+	for dir in "$cf_dir"/../lib/python3*/site-packages/clang_format/data/bin "$cf_dir/../Lib/site-packages/clang_format/data/bin" \
+		"$cf_dir" "$cf_dir/../clang_format/data/bin"; do
+		for name in git-clang-format-17 git-clang-format; do
+			if [ -f "$dir/$name" ] && is_python "$dir/$name"; then
+				GCF=$dir/$name
+				break 2
+			fi
+		done
+	done
+	[ -z "$GCF" ] && GCF=$(command -v git-clang-format-17 || command -v git-clang-format)
+fi
+
+if [ -z "$CF" ] || [ -z "$GCF" ]; then
+	echo "pre-commit: clang-format 17 with git-clang-format is not found." >&2
+	echo "pre-commit: install it with: python -m pip install --target <folder> clang-format==17.0.6" >&2
+	echo "pre-commit: then give the folder that holds clang-format and git-clang-format to the hook with one of:" >&2
+	echo "pre-commit:   the environment variable OB_CLANG_FORMAT_DIR" >&2
+	echo "pre-commit:   git config --global openblack.clangFormatDir <folder>" >&2
+	echo "pre-commit:   the value tools.clangFormat17Dir in .claude/openblack.local.json" >&2
+	echo "pre-commit: or put clang-format-17 on PATH." >&2
+	exit 1
+fi
+
+# The staged C++ files in the folders that the format check covers, minus .clang-format-ignore.
+files=$(git diff --cached --name-only --diff-filter=ACMR -- src apps components test |
+	grep -E '\.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl)$')
+if [ -f .clang-format-ignore ] && [ -n "$files" ]; then
+	files=$(printf '%s\n' "$files" | grep -v -x -F -f .clang-format-ignore)
+fi
+[ -z "$files" ] && exit 0
+
+# Python is "python" on Windows and "python3" on most Linux systems.
+py=$(command -v python || command -v python3)
+if [ -z "$py" ]; then
+	echo "pre-commit: Python is not found: git clang-format cannot run." >&2
+	exit 1
+fi
+
+# shellcheck disable=SC2086
+out=$("$py" "$GCF" --binary "$CF" --staged --diff --quiet -- $files 2>&1)
+status=$?
+if [ $status -ne 0 ] && [ -n "$out" ] && ! printf '%s' "$out" | grep -q -E '^(diff --git|---|\+\+\+|@@)'; then
+	echo "pre-commit: git clang-format failed:" >&2
+	printf '%s\n' "$out" >&2
+	exit 1
+fi
+if [ -n "$out" ] && printf '%s' "$out" | grep -q '^@@'; then
+	echo "pre-commit: the staged changes do not match clang-format 17:" >&2
+	printf '%s\n' "$out" >&2
+	echo "" >&2
+	echo "pre-commit: fix them with: $py \"$GCF\" --binary \"$CF\" --staged  (then git add the files again)" >&2
+	exit 1
+fi
+
+# clang-tidy 17 on the staged lines.
+gate="$top/tools/githooks/tidy_gate.py"
+if [ ! -f "$gate" ]; then
+	echo "pre-commit: $gate is not in this work tree: the clang-tidy check is skipped." >&2
+	exit 0
+fi
+"$py" "$gate" staged --jobs 2 --timeout 900 </dev/null
+exit $?

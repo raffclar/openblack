@@ -18,6 +18,7 @@
 #include <SDL_keycode.h>
 #include <fmt/format.h>
 
+#include "Common/MachineClock.h"
 #include "Debug/TestbedMultiplayer.h"
 #include "Debug/TestbedPingServer.h"
 #include "Debug/TestbedScenarioRegistry.h"
@@ -261,6 +262,28 @@ std::string TestbedGameStage::OpenEndBox(size_t value)
 		Locator::gameInterface::value().ShowConnectionLost();
 		return "the box that tells that the connection is lost opens";
 	}
+	if (value == k_EndBoxLeave)
+	{
+		// A click on the button of the end box, in the space of the dialog
+		auto& interface = Locator::gameInterface::value();
+		auto& box = interface.GetEndGameBox();
+		const auto leave = interface.GetTexts().Get("HELP_TEXT_DIALOG_LEAVE_GAME");
+		const auto controls = box.GetNamedControls();
+		const auto button = std::ranges::find_if(controls, [leave](const auto& control) { return control.name == leave; });
+		if (button == controls.end())
+		{
+			return "the end box shows no Leave Game";
+		}
+		const auto middle = (button->rect.min + button->rect.max) / 2;
+		box.MouseDown(middle);
+		box.MouseUp(middle);
+		return "Leave Game is pressed";
+	}
+	if (value == k_EndBoxServerSilence)
+	{
+		Locator::gameInterface::value().StageServerSilence(machine_clock::Ticks());
+		return "the red text of a silence of the game server shows and counts up";
+	}
 	if (value >= 4)
 	{
 		const auto notches = static_cast<int>(value) - 3;
@@ -337,6 +360,29 @@ void TestbedGameStage::RequestQuit()
 	if (auto* game = Game::Instance(); game != nullptr)
 	{
 		game->RequestQuit();
+	}
+}
+
+std::optional<bool> TestbedGameStage::IsHandShown() const
+{
+	const auto* game = Game::Instance();
+	return game != nullptr ? std::optional(game->IsHandDrawn()) : std::nullopt;
+}
+
+std::optional<bool> TestbedGameStage::IsHandToolTipShown() const
+{
+	if (!Locator::gameInterface::has_value())
+	{
+		return std::nullopt;
+	}
+	return Locator::gameInterface::value().GetToolTips().GetShown().has_value();
+}
+
+void TestbedGameStage::CloseBoxes()
+{
+	if (Locator::gameInterface::has_value())
+	{
+		Locator::gameInterface::value().CloseBoxesForScenario();
 	}
 }
 

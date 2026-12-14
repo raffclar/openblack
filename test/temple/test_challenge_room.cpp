@@ -47,8 +47,14 @@ TEST(ChallengeRoom, ShowsAPictureAndFramesForEachChallengeAndAButtonUntilItIsDon
 {
 	EXPECT_TRUE(rules::IsShown({Part::Picture, 2}, k_Challenges));
 	EXPECT_FALSE(rules::IsShown({Part::Picture, 3}, k_Challenges));
-	EXPECT_FALSE(rules::IsShown({Part::Frame, 3}, k_Challenges));
-	EXPECT_TRUE(rules::IsShown({Part::Frame, 0}, k_Challenges));
+	// The plain frame shows only at the places that have no challenge
+	EXPECT_TRUE(rules::IsShown({Part::Frame, 3}, k_Challenges));
+	EXPECT_TRUE(rules::IsShown({Part::Frame, 20}, k_Challenges));
+	EXPECT_FALSE(rules::IsShown({Part::Frame, 0}, k_Challenges));
+	EXPECT_TRUE(rules::IsShown({Part::Frame, 0}, {}));
+	EXPECT_FALSE(rules::IsShown({Part::SilverFrame, 3}, k_Challenges));
+	EXPECT_FALSE(rules::IsShown({Part::GoldFrame, 3}, k_Challenges));
+	EXPECT_FALSE(rules::IsShown({Part::ReplayButton, 3}, k_Challenges));
 	// Silver for a challenge, gold for a quest
 	EXPECT_TRUE(rules::IsShown({Part::SilverFrame, 0}, k_Challenges));
 	EXPECT_FALSE(rules::IsShown({Part::GoldFrame, 0}, k_Challenges));

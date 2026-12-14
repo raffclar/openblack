@@ -35,11 +35,13 @@
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/GodHand.h"
 #include "ECS/Components/Hand.h"
+#include "ECS/Components/HandCreaturePose.h"
 #include "ECS/Components/HandCreaturePress.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/HandLockEndSent.h"
 #include "ECS/Components/HandLockedCreature.h"
 #include "ECS/Components/HandStillness.h"
+#include "ECS/Components/HeldDrawTrack.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/PlayerHands.h"
 #include "ECS/Components/ReportedHand.h"
@@ -53,7 +55,7 @@
 #include "Simulation/CommandLog.h"
 
 // The test builds its own locator
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/Implementations/CreatureHandSystem.h"
 #include "ECS/Systems/Implementations/HandSystem.h"
@@ -429,6 +431,33 @@ TEST_F(ReportedHands, TheGodOfAnotherPlayerGetsHandsOfItsOwnAndItsReportsMoveOnl
 	          registry.Get<const ecs::components::HandStillness>(_hand).stillTurns);
 }
 
+TEST_F(ReportedHands, TheReportOfAMindAfterAStepStartsTheMovementOfWhatItsHandHoldsAtTheHandBeforeTheStep)
+{
+	using ecs::components::HeldDrawTrack;
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto hand = _hands.MakeHandsOf(PlayerNames::PLAYER_TWO)[static_cast<size_t>(ecs::systems::HandSystem::Side::Left)];
+	// A report in a step does not start a movement
+	_hands.ReportMind(PlayerNames::PLAYER_TWO, ReportAt({5.0f, 0.0f, 5.0f}), std::nullopt);
+	EXPECT_EQ(registry.Get<const ecs::components::ReportedHand>(hand).handPoint, glm::vec3(5.0f, 0.0f, 5.0f));
+	EXPECT_FALSE(registry.AllOf<HeldDrawTrack>(hand));
+	// The first report after a step has no time from an earlier report, so the frames draw the thing at the hand
+	_hands.ReportMind(PlayerNames::PLAYER_TWO, ReportAt({8.0f, 0.0f, 5.0f}), glm::vec3(5.0f, 0.0f, 5.0f));
+	ASSERT_TRUE(registry.AllOf<HeldDrawTrack>(hand));
+	EXPECT_EQ(registry.Get<const HeldDrawTrack>(hand).from, glm::vec3(5.0f, 0.0f, 5.0f));
+	EXPECT_EQ(registry.Get<const HeldDrawTrack>(hand).intervalMs, 0);
+	// The frames had 70 milliseconds. A report in the next step keeps them.
+	registry.Get<HeldDrawTrack>(hand).elapsedMs = 70;
+	_hands.ReportMind(PlayerNames::PLAYER_TWO, ReportAt({9.0f, 0.0f, 5.0f}), std::nullopt);
+	EXPECT_EQ(registry.Get<const HeldDrawTrack>(hand).elapsedMs, 70);
+	// The report at the end of that step starts the next movement, also in a game that is not a network game
+	_hands.ReportMind(PlayerNames::PLAYER_TWO, ReportAt({12.0f, 0.0f, 5.0f}), glm::vec3(8.0f, 0.0f, 5.0f));
+	const auto& track = registry.Get<const HeldDrawTrack>(hand);
+	EXPECT_EQ(track.from, glm::vec3(8.0f, 0.0f, 5.0f));
+	EXPECT_EQ(track.intervalMs, 70);
+	EXPECT_EQ(track.elapsedMs, 0);
+	EXPECT_EQ(registry.Get<const ecs::components::ReportedHand>(hand).handPoint, glm::vec3(12.0f, 0.0f, 5.0f));
+}
+
 // The left hand of a god has its grab from the start, so that the order of the hands in the world is the same on every
 // computer whichever computer first acts with a hand
 TEST_F(ReportedHands, TheLeftHandOfAGodStartsWithItsGrabAndTheRightHandHasNone)
@@ -668,6 +697,7 @@ TEST_F(ReportedHands, TheWorldHasTheViewOfTheLastViewReport)
 	second.cameraArrived = true;
 	second.gripsLand = false;
 	second.otherButton = true;
+	second.insideTemple = true;
 	_hands.ReportView(PlayerNames::PLAYER_ONE, first);
 	_hands.ReportView(PlayerNames::PLAYER_ONE, second);
 	const auto view = _hands.GetReportedView(PlayerNames::PLAYER_ONE);
@@ -683,6 +713,7 @@ TEST_F(ReportedHands, TheWorldHasTheViewOfTheLastViewReport)
 	EXPECT_TRUE(view->cameraArrived);
 	EXPECT_FALSE(view->gripsLand);
 	EXPECT_TRUE(view->otherButton);
+	EXPECT_TRUE(view->insideTemple);
 	// A player with no hands has no view
 	_hands.ReportView(PlayerNames::PLAYER_TWO, first);
 	EXPECT_FALSE(_hands.GetReportedView(PlayerNames::PLAYER_TWO).has_value());
@@ -854,7 +885,7 @@ public:
 	}
 	void CloseDown(entt::entity) override {}
 	[[nodiscard]] bool CanCastAt(MagicType, PlayerNames, glm::vec3) override { return false; }
-	[[nodiscard]] bool MeetsKindRule(MagicType, glm::vec3, bool) override { return true; }
+	[[nodiscard]] bool MeetsKindRule(MagicType, const map_coords::MapCoords&, bool) override { return true; }
 	bool SpellEvent(entt::entity, const particles::SpellEventInfo&) override { return false; }
 	void PayForSpell(entt::entity, float) override {}
 	entt::entity CreateDispenser(glm::vec3, MagicType, float) override { return entt::null; }
@@ -870,7 +901,7 @@ public:
 	void DeleteSeed(entt::entity) override {}
 	void UpdateHand(const HandFrame&, const input_steps::Steps&) override {}
 	bool TapFireBall(entt::entity) override { return false; }
-	bool TapGlobe(entt::entity, PlayerNames) override { return false; }
+	bool TapGlobe(entt::entity, PlayerNames, glm::vec3) override { return false; }
 	bool PressFireBall(uint32_t, uint32_t) override { return false; }
 	void HoldFireBall(uint32_t, uint32_t) override {}
 	void ReleaseFireBall(uint32_t, uint32_t) override {}
@@ -1019,11 +1050,14 @@ TEST_F(ReportedHands, TheLockStaysAfterTheReleaseUntilTheCreatureIsStill)
 	// The release of another creature changes nothing
 	creatures.DoLockRelease(PlayerNames::PLAYER_ONE, registry.Create());
 	EXPECT_FALSE(creatures.WaitsForLockEnd());
+	// With no hold of the hand, the world holds the creature: the hand waits for the turn that ends the lock
+	EXPECT_TRUE(creatures.WaitsForLockTurn());
 	EXPECT_TRUE(registry.Get<const ecs::components::CreatureAnimation>(creature).lookAt.has_value());
 
 	creatures.DoLockRelease(PlayerNames::PLAYER_ONE, creature);
 	EXPECT_TRUE(creatures.IsLocked(creature));
 	EXPECT_TRUE(creatures.WaitsForLockEnd());
+	EXPECT_TRUE(creatures.WaitsForLockTurn());
 	EXPECT_TRUE(registry.Get<const ecs::components::HandLockedCreature>(_hand).released);
 	EXPECT_FALSE(registry.Get<const ecs::components::CreatureAnimation>(creature).lookAt.has_value());
 	EXPECT_FALSE(registry.Get<const ecs::components::CreatureEyes>(creature).lookAt.has_value());
@@ -1045,6 +1079,7 @@ TEST_F(ReportedHands, TheLockStaysAfterTheReleaseUntilTheCreatureIsStill)
 	creatures.DoUnlock(PlayerNames::PLAYER_ONE, creature);
 	EXPECT_FALSE(creatures.IsLocked(creature));
 	EXPECT_FALSE(creatures.WaitsForLockEnd());
+	EXPECT_FALSE(creatures.WaitsForLockTurn());
 	creatures.InterfaceFrame();
 	EXPECT_FALSE(registry.AllOf<ecs::components::HandLockEndSent>(_hand));
 	EXPECT_EQ(commands.sent.size(), 1u);
@@ -1075,6 +1110,211 @@ TEST_F(ReportedHands, TheHandSendsTheEndOfTheLockAtOnceForAGoneCreature)
 	creatures.InterfaceFrame();
 	ASSERT_EQ(commands.sent.size(), 1u);
 	EXPECT_EQ(std::get<player_commands::HandUnlock>(commands.sent.front()).object, creature);
+	Locator::playerCommandSystem::reset();
+	Locator::handSystem::reset();
+	if (log != nullptr)
+	{
+		spdlog::drop("game");
+	}
+}
+
+// The interface waits for the turns of a lock on a creature: from the press to the turn of the lock, and from the let
+// go of the button to the turn that ends the lock. The red cross stays hidden in these waits.
+TEST_F(ReportedHands, TheHandWaitsForTheTurnsOfTheLockAndItsEndOnACreature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	Locator::handSystem::reset(&_hands, [](ecs::systems::HandSystemInterface* /*unowned*/) {});
+	SentCommands commands;
+	Locator::playerCommandSystem::reset(&commands, [](ecs::systems::PlayerCommandSystemInterface* /*unowned*/) {});
+	const auto log = spdlog::get("game") != nullptr ? nullptr : spdlog::null_logger_mt("game");
+	const auto creature = registry.Create();
+	registry.Assign<ecs::components::Creature>(creature, ecs::components::Creature {.owner = PlayerNames::PLAYER_ONE});
+	registry.Assign<ecs::components::CreatureAnimation>(creature).yaw.angle = 0.5f;
+	ecs::systems::CreatureHandSystem creatures;
+	EXPECT_FALSE(creatures.WaitsForLockTurn());
+	creatures.WaitForTap(creature, 1000, 10);
+	// A press that waits for a tap sent no lock yet
+	EXPECT_FALSE(creatures.WaitsForLockTurn());
+	creatures.WaitFrame(1226, 12);
+	EXPECT_TRUE(creatures.WaitsForLockTurn());
+	creatures.DoLock(PlayerNames::PLAYER_ONE, creature);
+	EXPECT_FALSE(creatures.WaitsForLockTurn());
+	// The let go before the camera of the hold is taken: the hand waits, and holds on until the camera is taken
+	creatures.Release();
+	EXPECT_TRUE(creatures.GetCreature().has_value());
+	EXPECT_TRUE(creatures.WaitsForLockTurn());
+	// The hand lets go: it waits before the turn of the release, and after it until the turn that ends the lock
+	registry.Get<ecs::components::HandCreaturePose>(_hand).cameraTaken = true;
+	creatures.Release();
+	EXPECT_FALSE(creatures.GetCreature().has_value());
+	EXPECT_TRUE(creatures.WaitsForLockTurn());
+	creatures.DoLockRelease(PlayerNames::PLAYER_ONE, creature);
+	EXPECT_TRUE(creatures.WaitsForLockTurn());
+	creatures.DoUnlock(PlayerNames::PLAYER_ONE, creature);
+	EXPECT_FALSE(creatures.WaitsForLockTurn());
+	Locator::playerCommandSystem::reset();
+	Locator::handSystem::reset();
+	if (log != nullptr)
+	{
+		spdlog::drop("game");
+	}
+}
+
+// The end of the interface lock in a hold of a creature stops the hold at once. The hand sends the release of the
+// button and the end of the lock in the same frame, and it does not wait until the creature is still. The hand is free.
+TEST_F(ReportedHands, TheEndOfTheInterfaceLockStopsTheHoldOfACreatureAtOnce)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	Locator::handSystem::reset(&_hands, [](ecs::systems::HandSystemInterface* /*unowned*/) {});
+	SentCommands commands;
+	Locator::playerCommandSystem::reset(&commands, [](ecs::systems::PlayerCommandSystemInterface* /*unowned*/) {});
+	const auto log = spdlog::get("game") != nullptr ? nullptr : spdlog::null_logger_mt("game");
+	const auto creature = registry.Create();
+	registry.Assign<ecs::components::Creature>(creature, ecs::components::Creature {.owner = PlayerNames::PLAYER_ONE});
+	registry.Assign<ecs::components::CreatureAnimation>(creature).yaw.angle = 0.5f;
+	ecs::systems::CreatureHandSystem creatures;
+	// The press holds the creature after the wait for a tap, and the turn does the hold
+	creatures.WaitForTap(creature, 1000, 10);
+	creatures.WaitFrame(1226, 12);
+	ASSERT_EQ(commands.sent.size(), 1u);
+	ASSERT_TRUE(std::holds_alternative<player_commands::HandLock>(commands.sent.front()));
+	// Until the turn does the lock, the hand waits for it
+	EXPECT_TRUE(creatures.WaitsForLockTurn());
+	creatures.DoLock(PlayerNames::PLAYER_ONE, creature);
+	EXPECT_FALSE(creatures.WaitsForLockTurn());
+	commands.sent.clear();
+
+	// The creature is not still, but the hand sends the release and the end of the lock at once
+	creatures.StopActionAtLockEnd();
+	ASSERT_EQ(commands.sent.size(), 2u);
+	ASSERT_TRUE(std::holds_alternative<player_commands::HandLockRelease>(commands.sent[0]));
+	EXPECT_EQ(std::get<player_commands::HandLockRelease>(commands.sent[0]).creature, creature);
+	ASSERT_TRUE(std::holds_alternative<player_commands::HandUnlock>(commands.sent[1]));
+	EXPECT_EQ(std::get<player_commands::HandUnlock>(commands.sent[1]).object, creature);
+	EXPECT_FALSE(creatures.GetCreature().has_value());
+	EXPECT_FALSE(registry.AllOf<ecs::components::HandCreaturePose>(_hand));
+
+	// The hand is free: the next ends of the interface lock and the next frames send nothing
+	creatures.StopActionAtLockEnd();
+	creatures.InterfaceFrame();
+	EXPECT_EQ(commands.sent.size(), 2u);
+
+	// The turn does the release: the hand stays free, and it does not wait for the creature to be still
+	creatures.DoLockRelease(PlayerNames::PLAYER_ONE, creature);
+	EXPECT_FALSE(creatures.WaitsForLockEnd());
+	// The end of the interface lock does not wait for a turn
+	EXPECT_FALSE(creatures.WaitsForLockTurn());
+	registry.Get<ecs::components::CreatureAnimation>(creature).yaw.angle = 0.0f;
+	creatures.InterfaceFrame();
+	creatures.StopActionAtLockEnd();
+	EXPECT_EQ(commands.sent.size(), 2u);
+
+	// The turn ends the lock, and the hand forgets the end that it sent
+	creatures.DoUnlock(PlayerNames::PLAYER_ONE, creature);
+	EXPECT_FALSE(creatures.IsLocked(creature));
+	EXPECT_FALSE(registry.AllOf<ecs::components::HandLockEndSent>(_hand));
+
+	Locator::playerCommandSystem::reset();
+	Locator::handSystem::reset();
+	if (log != nullptr)
+	{
+		spdlog::drop("game");
+	}
+}
+
+// After the button let go, the end of the interface lock sends the end of the lock at once, also when the hand sent it
+// before because the creature was still. It sends it one time.
+TEST_F(ReportedHands, TheEndOfTheInterfaceLockAfterTheReleaseSendsTheEndOfTheLockAtOnce)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	Locator::handSystem::reset(&_hands, [](ecs::systems::HandSystemInterface* /*unowned*/) {});
+	SentCommands commands;
+	Locator::playerCommandSystem::reset(&commands, [](ecs::systems::PlayerCommandSystemInterface* /*unowned*/) {});
+	const auto log = spdlog::get("game") != nullptr ? nullptr : spdlog::null_logger_mt("game");
+	const auto creature = registry.Create();
+	registry.Assign<ecs::components::Creature>(creature, ecs::components::Creature {.owner = PlayerNames::PLAYER_ONE});
+	registry.Assign<ecs::components::CreatureAnimation>(creature).yaw.angle = 0.5f;
+	ecs::systems::CreatureHandSystem creatures;
+
+	// The creature is not still: the hand waits, then the end of the interface lock sends the end at once
+	creatures.DoLock(PlayerNames::PLAYER_ONE, creature);
+	creatures.DoLockRelease(PlayerNames::PLAYER_ONE, creature);
+	EXPECT_TRUE(creatures.WaitsForLockEnd());
+	creatures.InterfaceFrame();
+	EXPECT_TRUE(commands.sent.empty());
+	creatures.StopActionAtLockEnd();
+	ASSERT_EQ(commands.sent.size(), 1u);
+	EXPECT_EQ(std::get<player_commands::HandUnlock>(commands.sent.front()).object, creature);
+	EXPECT_FALSE(creatures.WaitsForLockEnd());
+	creatures.StopActionAtLockEnd();
+	creatures.InterfaceFrame();
+	EXPECT_EQ(commands.sent.size(), 1u);
+	creatures.DoUnlock(PlayerNames::PLAYER_ONE, creature);
+	commands.sent.clear();
+
+	// The creature is still: the hand sends the end, and the end of the interface lock sends it again, one time
+	creatures.DoLock(PlayerNames::PLAYER_ONE, creature);
+	creatures.DoLockRelease(PlayerNames::PLAYER_ONE, creature);
+	registry.Get<ecs::components::CreatureAnimation>(creature).yaw.angle = 0.0f;
+	creatures.InterfaceFrame();
+	ASSERT_EQ(commands.sent.size(), 1u);
+	EXPECT_TRUE(creatures.WaitsForLockEnd());
+	creatures.StopActionAtLockEnd();
+	creatures.StopActionAtLockEnd();
+	creatures.InterfaceFrame();
+	ASSERT_EQ(commands.sent.size(), 2u);
+	EXPECT_EQ(std::get<player_commands::HandUnlock>(commands.sent.back()).object, creature);
+	EXPECT_FALSE(creatures.WaitsForLockEnd());
+
+	Locator::playerCommandSystem::reset();
+	Locator::handSystem::reset();
+	if (log != nullptr)
+	{
+		spdlog::drop("game");
+	}
+}
+
+// The action of the hand keeps the creature of its press: in the press that waits for a tap, in the hold, and while the
+// lock waits for its end. A creature that goes from the world stays the creature of the press, so that the frame ends
+// the interface lock. The end of the interface lock forgets the creature.
+TEST_F(ReportedHands, TheHandKeepsTheCreatureOfThePressUntilTheEndOfTheInterfaceLock)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	Locator::handSystem::reset(&_hands, [](ecs::systems::HandSystemInterface* /*unowned*/) {});
+	SentCommands commands;
+	Locator::playerCommandSystem::reset(&commands, [](ecs::systems::PlayerCommandSystemInterface* /*unowned*/) {});
+	const auto log = spdlog::get("game") != nullptr ? nullptr : spdlog::null_logger_mt("game");
+	const auto creature = registry.Create();
+	registry.Assign<ecs::components::Creature>(creature, ecs::components::Creature {.owner = PlayerNames::PLAYER_ONE});
+	registry.Assign<ecs::components::CreatureAnimation>(creature).yaw.angle = 0.5f;
+	ecs::systems::CreatureHandSystem creatures;
+	EXPECT_EQ(creatures.GetPressCreature(), entt::entity {entt::null});
+
+	// The press waits for a tap, then the hand holds the creature
+	creatures.WaitForTap(creature, 1000, 10);
+	EXPECT_EQ(creatures.GetPressCreature(), creature);
+	creatures.WaitFrame(1226, 12);
+	creatures.DoLock(PlayerNames::PLAYER_ONE, creature);
+	EXPECT_EQ(creatures.GetPressCreature(), creature);
+	creatures.StopActionAtLockEnd();
+	EXPECT_EQ(creatures.GetPressCreature(), entt::entity {entt::null});
+	creatures.DoUnlock(PlayerNames::PLAYER_ONE, creature);
+
+	// The button let go, and the lock waits for its end. The creature goes from the world.
+	creatures.DoLock(PlayerNames::PLAYER_ONE, creature);
+	creatures.DoLockRelease(PlayerNames::PLAYER_ONE, creature);
+	EXPECT_EQ(creatures.GetPressCreature(), creature);
+	registry.Destroy(creature);
+	EXPECT_EQ(creatures.GetPressCreature(), creature);
+	// The end of the interface lock sends nothing for the creature, and the hand stays free while the world keeps the lock
+	commands.sent.clear();
+	creatures.StopActionAtLockEnd();
+	EXPECT_TRUE(commands.sent.empty());
+	EXPECT_EQ(creatures.GetPressCreature(), entt::entity {entt::null});
+	creatures.InterfaceFrame();
+	EXPECT_FALSE(creatures.WaitsForLockEnd());
+	EXPECT_EQ(creatures.GetPressCreature(), entt::entity {entt::null});
+
 	Locator::playerCommandSystem::reset();
 	Locator::handSystem::reset();
 	if (log != nullptr)

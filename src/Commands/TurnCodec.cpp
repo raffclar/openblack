@@ -12,15 +12,21 @@
 #include <cmath>
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <initializer_list>
 #include <limits>
 #include <string>
 #include <type_traits>
 #include <utility>
 
+#include "Common/CreatureEditActs.h"
+#include "Common/CreatureEditValues.h"
+#include "Common/DebugCheats.h"
 #include "Creature/CreatureFace.h"
 #include "Creature/CreatureFight.h"
 #include "PlayerSlots.h"
+#include "Story/StoryLandSkip.h"
 
 namespace openblack::turn_codec
 {
@@ -34,6 +40,30 @@ constexpr auto k_LastFightMoveKind = static_cast<uint8_t>(creature_fight::Move::
 
 /// The largest block of tattoo pictures: its head, and one picture of 64 by 64 four-bit levels for each slot
 constexpr size_t k_MostTattooPictures = 0x28 + creature_tattoo::k_SlotCount * 0x800;
+
+/// The count of the choices of an act on the miracles of a town. The choices go in one byte, one bit each.
+constexpr unsigned k_TownMiracleFlagCount = 5;
+
+uint8_t TownMiracleFlags(const DebugTownMiracle& command)
+{
+	const std::array choices {command.give, command.withPlain, command.allLevels, command.openSite, command.anyLand};
+	unsigned flags = 0;
+	for (unsigned i = 0; i < choices.size(); ++i)
+	{
+		flags |= (choices.at(i) ? 1U : 0U) << i;
+	}
+	return static_cast<uint8_t>(flags);
+}
+
+void SetTownMiracleFlags(DebugTownMiracle& command, uint8_t flags)
+{
+	const auto bit = [flags](unsigned index) { return ((static_cast<unsigned>(flags) >> index) & 1U) != 0; };
+	command.give = bit(0);
+	command.withPlain = bit(1);
+	command.allLevels = bit(2);
+	command.openSite = bit(3);
+	command.anyLand = bit(4);
+}
 
 static_assert(sizeof(entt::id_type) == sizes::k_Entity, "An entity goes on the wire as 32 bits");
 static_assert(std::numeric_limits<float>::is_iec559, "A float goes on the wire as its IEEE 754 bits");
@@ -71,6 +101,14 @@ public:
 		Float(value.x);
 		Float(value.y);
 		Float(value.z);
+	}
+	/// The nine numbers of a turn, by columns
+	void Matrix(const glm::mat3& value)
+	{
+		for (int column = 0; column < 3; ++column)
+		{
+			Vector(value[column]);
+		}
 	}
 
 private:
@@ -125,6 +163,16 @@ public:
 		const float z = Float();
 		return {x, y, z};
 	}
+	/// The nine numbers of a turn, by columns
+	glm::mat3 Matrix()
+	{
+		glm::mat3 value {1.0f};
+		for (int column = 0; column < 3; ++column)
+		{
+			value[column] = Vector();
+		}
+		return value;
+	}
 
 	[[nodiscard]] bool Bad() const { return _bad; }
 	/// False after a read of a number that is not finite: an infinity or not a number
@@ -175,6 +223,67 @@ DecodeError ReadRecipients(Reader& in, std::vector<PlayerNames>& recipients)
 		recipient = *player;
 	}
 	return in.Bad() ? DecodeError::Truncated : DecodeError::None;
+}
+
+/// A new creature of the editor: its species, owner, place and body, then its tattoos
+void WriteCreatureSpawn(Writer& out, const EditorCreatureSpawn& spawn)
+{
+	out.Byte(spawn.species);
+	out.Byte(spawn.owner);
+	out.Vector(spawn.position);
+	out.Float(spawn.radians);
+	out.Float(spawn.scale);
+	out.Float(spawn.alignment);
+	out.Float(spawn.fatness);
+	out.Float(spawn.strength);
+	out.Byte(static_cast<uint8_t>(spawn.hasTattoos ? 1 : 0));
+	for (const auto& slot : spawn.tattoos)
+	{
+		out.Byte(slot.design);
+		out.Byte(slot.site);
+		out.Byte(slot.colour.r);
+		out.Byte(slot.colour.g);
+		out.Byte(slot.colour.b);
+	}
+}
+
+/// Reads a new creature of the editor. The species is one of the creatures of the game, the owner is one of the players,
+/// and each tattoo has a known design and site.
+DecodeError ReadCreatureSpawn(Reader& in, EditorCreatureSpawn& spawn)
+{
+	spawn.species = in.Byte();
+	spawn.owner = in.Byte();
+	spawn.position = in.Vector();
+	spawn.radians = in.Float();
+	spawn.scale = in.Float();
+	spawn.alignment = in.Float();
+	spawn.fatness = in.Float();
+	spawn.strength = in.Float();
+	const auto hasTattoos = in.Byte();
+	for (auto& slot : spawn.tattoos)
+	{
+		slot.design = in.Byte();
+		slot.site = in.Byte();
+		slot.colour.r = in.Byte();
+		slot.colour.g = in.Byte();
+		slot.colour.b = in.Byte();
+	}
+	if (in.Bad())
+	{
+		return DecodeError::Truncated;
+	}
+	const bool known = spawn.species > static_cast<uint8_t>(CreatureType::Unknown) &&
+	                   spawn.species < static_cast<uint8_t>(CreatureType::_COUNT) &&
+	                   spawn.owner < static_cast<uint8_t>(PlayerNames::_COUNT) && hasTattoos <= 1;
+	const bool tattoosKnown = std::ranges::all_of(spawn.tattoos, [](const auto& slot) {
+		return slot.design < creature_tattoo::k_DesignCount && slot.site <= creature_tattoo::k_NoSite;
+	});
+	if (!known || !tattoosKnown)
+	{
+		return DecodeError::Value;
+	}
+	spawn.hasTattoos = hasTattoos == 1;
+	return DecodeError::None;
 }
 
 void WriteAction(Writer& out, const Action& action)
@@ -275,7 +384,10 @@ void WriteAction(Writer& out, const Action& action)
 	               [&out](const HandCastUnlock& command) { out.Entity(command.seed); },
 	               [&out](const LeashPick& command) { out.Byte(static_cast<uint8_t>(command.type)); },
 	               [](const HandShakeOff& /*command*/) {},
-	               [&out](const GripDust& command) { out.Vector(command.point); },
+	               [&out](const HandSpotVisual& command) {
+		               out.Byte(static_cast<uint8_t>(command.type));
+		               out.Vector(command.point);
+	               },
 	               [&out](const HelpReport& command) {
 		               out.Number(command.events);
 		               out.Byte(static_cast<uint8_t>((command.boxShows ? 1u : 0u) | (command.cursorOnPoint ? 2u : 0u) |
@@ -300,7 +412,7 @@ void WriteAction(Writer& out, const Action& action)
 		               out.Number(command.cameraOrders);
 		               out.Byte(static_cast<uint8_t>((command.cameraArrived ? 1u : 0u) | (command.gripsLand ? 2u : 0u) |
 		                                             (command.otherButton ? 4u : 0u) | (command.mouseWheel ? 8u : 0u) |
-		                                             (command.cameraTurned ? 16u : 0u)));
+		                                             (command.cameraTurned ? 16u : 0u) | (command.insideTemple ? 32u : 0u)));
 		               out.Number(command.cameraIcons);
 		               // The keys held, as their count and then each key's number
 		               out.Byte(static_cast<uint8_t>(command.keysHeld.count()));
@@ -368,6 +480,241 @@ void WriteAction(Writer& out, const Action& action)
 	               },
 	               [](const ObserverOut& /*command*/) {},
 	               [&out](const HandLockRelease& command) { out.Entity(command.creature); },
+	               [&out](const EditorEdit& command) {
+		               out.Byte(static_cast<uint8_t>(command.kind));
+		               out.Entity(command.object);
+		               out.Byte(command.placeKind);
+		               out.Number(static_cast<uint32_t>(command.placeType));
+		               out.Number(command.challenge);
+		               out.Vector(command.position);
+		               out.Float(command.radians);
+		               out.Float(command.scale);
+		               out.Number(command.request);
+		               if (command.kind == EditorEdit::Kind::Pose)
+		               {
+			               out.Matrix(command.rotation);
+			               out.Byte(command.keepsAngles ? 1 : 0);
+			               out.Vector(command.keptAngles);
+			               out.Vector(command.poseScale);
+		               }
+	               },
+	               [&out](const EditorRemake& command) {
+		               out.Number(command.request);
+		               out.Byte(command.placeKind);
+		               out.Number(static_cast<uint32_t>(command.placeType));
+		               out.Number(command.challenge);
+		               out.Vector(command.position);
+		               out.Matrix(command.rotation);
+		               out.Byte(command.keepsAngles ? 1 : 0);
+		               out.Vector(command.keptAngles);
+		               out.Vector(command.scale);
+		               out.Byte(command.creature ? 1 : 0);
+		               out.Byte(command.owner);
+		               out.Number(command.mind);
+		               out.Float(command.size);
+		               out.Float(command.alignment);
+		               out.Float(command.fatness);
+		               out.Float(command.strength);
+	               },
+	               [&out](const DebugCheat& command) {
+		               out.Byte(command.cheat);
+		               out.Byte(command.on ? 1 : 0);
+	               },
+	               [&out](const EditorCreatureEdit& command) {
+		               out.Entity(command.creature);
+		               out.Byte(command.value);
+		               out.Float(command.amount);
+	               },
+	               [&out](const EditorVillagerEdit& command) {
+		               out.Entity(command.villager);
+		               out.Byte(static_cast<uint8_t>(command.field));
+		               out.Byte(command.index);
+		               out.Number(command.number);
+		               out.Float(command.amount);
+	               },
+	               [&out](const EditorCreatureSpawn& command) {
+		               WriteCreatureSpawn(out, command);
+		               out.Number(command.request);
+	               },
+	               [&out](const EditorMindLoad& command) {
+		               out.Byte(static_cast<uint8_t>(command.use));
+		               out.Number(command.file);
+		               if (command.use == EditorMindLoad::Use::LoadInto)
+		               {
+			               out.Entity(command.creature);
+		               }
+		               else
+		               {
+			               WriteCreatureSpawn(out, command.spawn);
+		               }
+	               },
+	               [&out](const EditorCreatureAct& command) {
+		               out.Entity(command.creature);
+		               out.Byte(command.act);
+		               out.Entity(command.other);
+		               out.Vector(command.position);
+		               out.Float(command.amount);
+		               out.Number(command.index);
+		               for (const auto arg : command.args)
+		               {
+			               out.Byte(arg);
+		               }
+	               },
+	               [&out](const DebugLandSkip& command) { out.Byte(command.land); },
+	               [&out](const EditorScript& command) {
+		               out.Byte(static_cast<uint8_t>(command.act));
+		               out.Number(command.id);
+		               out.Number(command.address);
+		               out.Number(command.index);
+		               out.Number(command.value);
+		               out.Byte(static_cast<uint8_t>(command.parameters.size()));
+		               for (const auto parameter : command.parameters)
+		               {
+			               out.Float(parameter);
+		               }
+	               },
+	               [&out](const EditorLandScript& command) {
+		               out.Byte(static_cast<uint8_t>(command.act));
+		               out.Number(command.command);
+		               out.Number(command.file);
+	               },
+	               [&out](const EditorScriptProgram& command) {
+		               out.Byte(static_cast<uint8_t>(command.use));
+		               out.Number(command.file);
+		               out.Number(command.script);
+	               },
+	               [&out](const EditorLandStroke& command) {
+		               out.Byte(command.mode);
+		               out.Float(command.innerRadius);
+		               out.Float(command.outerRadius);
+		               out.Byte(command.step);
+		               out.Byte(command.country);
+		               out.Float(command.centre.x);
+		               out.Float(command.centre.y);
+	               },
+	               [&out](const EditorPath& command) {
+		               out.Byte(command.kind);
+		               out.Number(static_cast<uint16_t>(command.points.size()));
+		               for (const auto& point : command.points)
+		               {
+			               out.Float(point.x);
+			               out.Float(point.y);
+		               }
+		               out.Entity(command.firstHolder);
+		               out.Entity(command.lastHolder);
+	               },
+	               [&out](const DebugAdvisor& command) {
+		               out.Byte(static_cast<uint8_t>(command.act));
+		               out.Byte(command.advisor);
+		               out.Float(command.place.x);
+		               out.Float(command.place.y);
+		               out.Vector(command.position);
+		               out.Byte(command.inWorld ? 1 : 0);
+		               out.Byte(command.anim);
+		               out.Float(command.speed);
+		               out.Byte(command.emotion);
+	               },
+	               [&out](const DebugWorld& command) {
+		               out.Byte(static_cast<uint8_t>(command.act));
+		               out.Byte(command.player);
+		               out.Byte(command.index);
+		               out.Float(command.value);
+	               },
+	               [&out](const DebugConsoleLine& command) {
+		               out.Number(static_cast<uint16_t>(command.text.size()));
+		               for (const auto character : command.text)
+		               {
+			               out.Byte(static_cast<uint8_t>(character));
+		               }
+	               },
+	               [&out](const DebugMagic& command) {
+		               out.Byte(static_cast<uint8_t>(command.act));
+		               out.Byte(command.magic);
+		               out.Vector(command.position);
+		               out.Vector(command.forward);
+		               out.Entity(command.creature);
+		               out.Float(command.value);
+		               out.Byte(command.on ? 1 : 0);
+	               },
+	               [&out](const DebugTownMiracle& command) {
+		               out.Number(command.town);
+		               out.Byte(command.magic);
+		               out.Byte(TownMiracleFlags(command));
+	               },
+	               [&out](const DebugWeather& command) {
+		               out.Byte(static_cast<uint8_t>(command.act));
+		               for (const auto value :
+		                    {command.temperature, command.rain, command.snow, command.overcast, command.windX, command.windZ})
+		               {
+			               out.Byte(static_cast<uint8_t>(value));
+		               }
+		               out.Float(command.seconds);
+		               out.Float(command.fadeSeconds);
+		               out.Float(command.thunderWait.x);
+		               out.Float(command.thunderWait.y);
+		               out.Float(command.boltWait.x);
+		               out.Float(command.boltWait.y);
+		               out.Float(command.cloudHeight);
+		               out.Float(command.rainSpeed);
+		               out.Entity(command.storm);
+		               out.Byte(command.on ? 1 : 0);
+	               },
+	               [&out](const DebugSky& command) {
+		               out.Byte(static_cast<uint8_t>(command.act));
+		               out.Float(command.hour);
+		               out.Byte(command.on ? 1 : 0);
+		               out.Number(static_cast<uint64_t>(command.date));
+	               },
+	               [&out](const DebugPhysics& command) {
+		               out.Entity(command.object);
+		               out.Number(command.type);
+		               out.Float(command.height);
+		               out.Float(command.scale);
+		               out.Float(command.place.x);
+		               out.Float(command.place.y);
+		               out.Vector(command.velocity);
+	               },
+	               [&out](const DebugParticle& command) {
+		               out.Byte(static_cast<uint8_t>(command.act));
+		               out.Byte(static_cast<uint8_t>(command.file.size()));
+		               for (const auto character : command.file)
+		               {
+			               out.Byte(static_cast<uint8_t>(character));
+		               }
+		               out.Byte(command.type);
+		               out.Vector(command.position);
+		               out.Float(command.magnitude);
+		               out.Byte(command.player);
+		               out.Byte(command.drawPath);
+		               out.Byte(command.targets);
+		               out.Number(command.effect);
+		               out.Byte(command.paused ? 1 : 0);
+	               },
+	               [&out](const DebugTempleVillager& command) {
+		               out.Byte(static_cast<uint8_t>(command.act));
+		               out.Entity(command.town);
+		               out.Entity(command.villager);
+		               out.Vector(command.home);
+		               out.Float(command.value);
+		               out.Byte(command.tribe);
+		               out.Byte(command.number);
+		               out.Byte(command.age);
+		               out.Byte(command.count);
+		               out.Byte(command.send ? 1 : 0);
+		               out.Byte(static_cast<uint8_t>(command.villagers.size()));
+		               for (const auto villager : command.villagers)
+		               {
+			               out.Entity(villager);
+		               }
+	               },
+	               [&out](const DebugVillagerPath& command) {
+		               out.Byte(static_cast<uint8_t>(command.act));
+		               out.Entity(command.villager);
+		               out.Vector(command.position);
+		               out.Number(static_cast<uint32_t>(command.goal.x));
+		               out.Number(static_cast<uint32_t>(command.goal.y));
+		               out.Float(command.speed);
+	               },
 	               [&out](const MusicMood& command) {
 		               out.Entity(command.creature);
 		               out.Number(command.track);
@@ -384,6 +731,7 @@ void WriteAction(Writer& out, const Action& action)
 }
 
 /// Reads one command. Returns the error of the command, or None.
+// NOLINTNEXTLINE(google-readability-function-size,readability-function-size): one case for each command
 DecodeError ReadAction(Reader& in, Action& action)
 {
 	switch (static_cast<CommandTag>(in.Byte()))
@@ -666,9 +1014,22 @@ DecodeError ReadAction(Reader& in, Action& action)
 	case CommandTag::CreatureFightCheat:
 		action = CreatureFightCheat {};
 		return DecodeError::None;
-	case CommandTag::GripDust:
-		action = GripDust {.point = in.Vector()};
+	case CommandTag::HandSpotVisual:
+	{
+		// Only a spot visual that the hand makes
+		const auto type = static_cast<SpotVisualType>(in.Byte());
+		const auto point = in.Vector();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (type != SpotVisualType::GripLandscape && type != SpotVisualType::SpellFailCast)
+		{
+			return DecodeError::Value;
+		}
+		action = HandSpotVisual {.type = type, .point = point};
 		return DecodeError::None;
+	}
 	case CommandTag::HelpReport:
 	{
 		HelpReport report {};
@@ -713,7 +1074,7 @@ DecodeError ReadAction(Reader& in, Action& action)
 		report.inclusionDistance = in.Float();
 		report.cameraOrders = in.Number<uint32_t>();
 		const auto flags = in.Byte();
-		if (flags > 31)
+		if (flags > 63)
 		{
 			return DecodeError::Value;
 		}
@@ -722,15 +1083,20 @@ DecodeError ReadAction(Reader& in, Action& action)
 		report.otherButton = (flags & 4u) != 0;
 		report.mouseWheel = (flags & 8u) != 0;
 		report.cameraTurned = (flags & 16u) != 0;
+		report.insideTemple = (flags & 32u) != 0;
 		report.cameraIcons = in.Number<uint16_t>();
 		const auto keys = in.Byte();
+		// The sender gives the keys in rising order, once each. Any other order gives other bytes when the frame goes out
+		// again.
+		int previousKey = -1;
 		for (uint8_t i = 0; i < keys; ++i)
 		{
 			const auto key = in.Byte();
-			if (key >= report.keysHeld.size())
+			if (key >= report.keysHeld.size() || static_cast<int>(key) <= previousKey)
 			{
 				return DecodeError::Value;
 			}
+			previousKey = key;
 			report.keysHeld.set(key);
 		}
 		report.mouseButtons = in.Number<uint32_t>();
@@ -851,6 +1217,570 @@ DecodeError ReadAction(Reader& in, Action& action)
 	case CommandTag::HandLockRelease:
 		action = HandLockRelease {.creature = in.Entity()};
 		return DecodeError::None;
+	case CommandTag::EditorEdit:
+	{
+		const auto kind = in.Byte();
+		if (kind > static_cast<uint8_t>(EditorEdit::Kind::Pose))
+		{
+			return DecodeError::Value;
+		}
+		EditorEdit edit {.kind = static_cast<EditorEdit::Kind>(kind)};
+		edit.object = in.Entity();
+		edit.placeKind = in.Byte();
+		edit.placeType = static_cast<int32_t>(in.Number<uint32_t>());
+		edit.challenge = in.Number<uint32_t>();
+		edit.position = in.Vector();
+		edit.radians = in.Float();
+		edit.scale = in.Float();
+		edit.request = in.Number<uint16_t>();
+		if (edit.kind == EditorEdit::Kind::Pose)
+		{
+			edit.rotation = in.Matrix();
+			const auto keeps = in.Byte();
+			edit.keptAngles = in.Vector();
+			edit.poseScale = in.Vector();
+			if (in.Bad())
+			{
+				return DecodeError::Truncated;
+			}
+			if (keeps > 1)
+			{
+				return DecodeError::Value;
+			}
+			edit.keepsAngles = keeps == 1;
+		}
+		action = edit;
+		return DecodeError::None;
+	}
+	case CommandTag::EditorRemake:
+	{
+		EditorRemake remake {.request = in.Number<uint16_t>(), .placeKind = in.Byte()};
+		remake.placeType = static_cast<int32_t>(in.Number<uint32_t>());
+		remake.challenge = in.Number<uint32_t>();
+		remake.position = in.Vector();
+		remake.rotation = in.Matrix();
+		const auto keeps = in.Byte();
+		remake.keptAngles = in.Vector();
+		remake.scale = in.Vector();
+		const auto creature = in.Byte();
+		remake.owner = in.Byte();
+		remake.mind = in.Number<uint32_t>();
+		remake.size = in.Float();
+		remake.alignment = in.Float();
+		remake.fatness = in.Float();
+		remake.strength = in.Float();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (keeps > 1 || creature > 1 || remake.owner >= static_cast<uint8_t>(PlayerNames::_COUNT))
+		{
+			return DecodeError::Value;
+		}
+		remake.keepsAngles = keeps == 1;
+		remake.creature = creature == 1;
+		action = remake;
+		return DecodeError::None;
+	}
+	case CommandTag::DebugCheat:
+	{
+		const auto cheat = in.Byte();
+		const auto on = in.Byte();
+		if (!debug_cheats::CheatFrom(cheat).has_value() || on > 1)
+		{
+			return DecodeError::Value;
+		}
+		action = DebugCheat {.cheat = cheat, .on = on == 1};
+		return DecodeError::None;
+	}
+	case CommandTag::EditorCreatureEdit:
+	{
+		const auto creature = in.Entity();
+		const auto value = in.Byte();
+		if (!creature_edit_values::ValueFrom(value).has_value())
+		{
+			return DecodeError::Value;
+		}
+		action = EditorCreatureEdit {.creature = creature, .value = value, .amount = in.Float()};
+		return DecodeError::None;
+	}
+	case CommandTag::EditorCreatureAct:
+	{
+		EditorCreatureAct act {.creature = in.Entity(), .act = in.Byte()};
+		if (!creature_edit_acts::ActFrom(act.act).has_value())
+		{
+			return DecodeError::Value;
+		}
+		act.other = in.Entity();
+		act.position = in.Vector();
+		act.amount = in.Float();
+		act.index = in.Number<uint16_t>();
+		for (auto& arg : act.args)
+		{
+			arg = in.Byte();
+		}
+		action = act;
+		return DecodeError::None;
+	}
+	case CommandTag::DebugLandSkip:
+	{
+		const auto land = in.Byte();
+		if (!story_land_skip::GoesAsCommand(land))
+		{
+			return in.Bad() ? DecodeError::Truncated : DecodeError::Value;
+		}
+		action = DebugLandSkip {.land = land};
+		return DecodeError::None;
+	}
+	case CommandTag::EditorVillagerEdit:
+	{
+		EditorVillagerEdit edit {.villager = in.Entity()};
+		const auto field = in.Byte();
+		if (field > static_cast<uint8_t>(EditorVillagerEdit::Field::State))
+		{
+			return in.Bad() ? DecodeError::Truncated : DecodeError::Value;
+		}
+		edit.field = static_cast<EditorVillagerEdit::Field>(field);
+		edit.index = in.Byte();
+		edit.number = in.Number<uint32_t>();
+		edit.amount = in.Float();
+		action = edit;
+		return DecodeError::None;
+	}
+	case CommandTag::EditorCreatureSpawn:
+	{
+		EditorCreatureSpawn spawn;
+		if (const auto error = ReadCreatureSpawn(in, spawn); error != DecodeError::None)
+		{
+			return error;
+		}
+		spawn.request = in.Number<uint16_t>();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		action = spawn;
+		return DecodeError::None;
+	}
+	case CommandTag::EditorMindLoad:
+	{
+		const auto use = in.Byte();
+		EditorMindLoad load {.file = in.Number<uint64_t>()};
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		// The use is a load into a creature or a new creature
+		if (use > static_cast<uint8_t>(EditorMindLoad::Use::Spawn))
+		{
+			return DecodeError::Value;
+		}
+		load.use = static_cast<EditorMindLoad::Use>(use);
+		if (load.use == EditorMindLoad::Use::LoadInto)
+		{
+			load.creature = in.Entity();
+			if (in.Bad())
+			{
+				return DecodeError::Truncated;
+			}
+		}
+		else if (const auto error = ReadCreatureSpawn(in, load.spawn); error != DecodeError::None)
+		{
+			return error;
+		}
+		action = load;
+		return DecodeError::None;
+	}
+	case CommandTag::EditorScript:
+	{
+		const auto act = in.Byte();
+		EditorScript script {.id = in.Number<uint32_t>()};
+		script.address = in.Number<uint32_t>();
+		script.index = in.Number<uint16_t>();
+		script.value = in.Number<uint32_t>();
+		const auto count = in.Byte();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (act > static_cast<uint8_t>(EditorScript::Act::SetTaskVariable) || count > k_MostEditorScriptParameters)
+		{
+			return DecodeError::Value;
+		}
+		if (static_cast<size_t>(count) * 4 > in.Left())
+		{
+			return DecodeError::Truncated;
+		}
+		script.act = static_cast<EditorScript::Act>(act);
+		script.parameters.resize(count);
+		for (auto& parameter : script.parameters)
+		{
+			parameter = in.Float();
+		}
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		action = std::move(script);
+		return DecodeError::None;
+	}
+	case CommandTag::EditorLandScript:
+	{
+		const auto act = in.Byte();
+		EditorLandScript script {.command = in.Number<uint32_t>()};
+		script.file = in.Number<uint64_t>();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (act > static_cast<uint8_t>(EditorLandScript::Act::Breakpoint))
+		{
+			return DecodeError::Value;
+		}
+		script.act = static_cast<EditorLandScript::Act>(act);
+		action = script;
+		return DecodeError::None;
+	}
+	case CommandTag::EditorScriptProgram:
+	{
+		const auto use = in.Byte();
+		EditorScriptProgram program {.file = in.Number<uint64_t>()};
+		program.script = in.Number<uint32_t>();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (use > static_cast<uint8_t>(EditorScriptProgram::Use::GamesProgram))
+		{
+			return DecodeError::Value;
+		}
+		program.use = static_cast<EditorScriptProgram::Use>(use);
+		action = program;
+		return DecodeError::None;
+	}
+	case CommandTag::EditorLandStroke:
+	{
+		EditorLandStroke stroke {.mode = in.Byte()};
+		stroke.innerRadius = in.Float();
+		stroke.outerRadius = in.Float();
+		stroke.step = in.Byte();
+		stroke.country = in.Byte();
+		stroke.centre.x = in.Float();
+		stroke.centre.y = in.Float();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		// The mode is raise, lower or paint
+		if (stroke.mode > 2)
+		{
+			return DecodeError::Value;
+		}
+		action = stroke;
+		return DecodeError::None;
+	}
+	case CommandTag::EditorPath:
+	{
+		EditorPath path {.kind = in.Byte()};
+		const auto count = in.Number<uint16_t>();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		// The kind is a footpath or a stream
+		if (path.kind > 1 || count > k_MostEditorPathPoints)
+		{
+			return DecodeError::Value;
+		}
+		if (static_cast<size_t>(count) * 8 > in.Left())
+		{
+			return DecodeError::Truncated;
+		}
+		path.points.resize(count);
+		for (auto& point : path.points)
+		{
+			point.x = in.Float();
+			point.y = in.Float();
+		}
+		path.firstHolder = in.Entity();
+		path.lastHolder = in.Entity();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		action = std::move(path);
+		return DecodeError::None;
+	}
+	case CommandTag::DebugAdvisor:
+	{
+		const auto act = in.Byte();
+		DebugAdvisor advisor {.advisor = in.Byte()};
+		advisor.place.x = in.Float();
+		advisor.place.y = in.Float();
+		advisor.position = in.Vector();
+		const auto inWorld = in.Byte();
+		advisor.anim = in.Byte();
+		advisor.speed = in.Float();
+		advisor.emotion = in.Byte();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		// The act is one of the acts of the window, the advisor is both, the good one or the evil one
+		if (act > static_cast<uint8_t>(DebugAdvisor::Act::Feel) || advisor.advisor > 2 || inWorld > 1)
+		{
+			return DecodeError::Value;
+		}
+		advisor.act = static_cast<DebugAdvisor::Act>(act);
+		advisor.inWorld = inWorld == 1;
+		action = advisor;
+		return DecodeError::None;
+	}
+	case CommandTag::DebugWorld:
+	{
+		const auto act = in.Byte();
+		DebugWorld world {.player = in.Byte()};
+		world.index = in.Byte();
+		world.value = in.Float();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (act > static_cast<uint8_t>(DebugWorld::Act::BonusCreature))
+		{
+			return DecodeError::Value;
+		}
+		world.act = static_cast<DebugWorld::Act>(act);
+		action = world;
+		return DecodeError::None;
+	}
+	case CommandTag::DebugConsoleLine:
+	{
+		const auto count = in.Number<uint16_t>();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (count > k_MostConsoleLineBytes)
+		{
+			return DecodeError::Value;
+		}
+		if (count > in.Left())
+		{
+			return DecodeError::Truncated;
+		}
+		DebugConsoleLine line;
+		line.text.resize(count);
+		for (auto& character : line.text)
+		{
+			character = static_cast<char>(in.Byte());
+		}
+		action = std::move(line);
+		return DecodeError::None;
+	}
+	case CommandTag::DebugMagic:
+	{
+		const auto act = in.Byte();
+		DebugMagic magic {.magic = in.Byte()};
+		magic.position = in.Vector();
+		magic.forward = in.Vector();
+		magic.creature = in.Entity();
+		magic.value = in.Float();
+		const auto on = in.Byte();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (act > static_cast<uint8_t>(DebugMagic::Act::InfinitePrayer) || on > 1)
+		{
+			return DecodeError::Value;
+		}
+		magic.act = static_cast<DebugMagic::Act>(act);
+		magic.on = on == 1;
+		action = magic;
+		return DecodeError::None;
+	}
+	case CommandTag::DebugTownMiracle:
+	{
+		DebugTownMiracle town {.town = in.Number<uint32_t>()};
+		town.magic = in.Byte();
+		const auto flags = in.Byte();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (flags >= (1U << k_TownMiracleFlagCount))
+		{
+			return DecodeError::Value;
+		}
+		SetTownMiracleFlags(town, flags);
+		action = town;
+		return DecodeError::None;
+	}
+	case CommandTag::DebugWeather:
+	{
+		const auto act = in.Byte();
+		DebugWeather weather;
+		for (auto* value :
+		     {&weather.temperature, &weather.rain, &weather.snow, &weather.overcast, &weather.windX, &weather.windZ})
+		{
+			*value = static_cast<int8_t>(in.Byte());
+		}
+		weather.seconds = in.Float();
+		weather.fadeSeconds = in.Float();
+		weather.thunderWait.x = in.Float();
+		weather.thunderWait.y = in.Float();
+		weather.boltWait.x = in.Float();
+		weather.boltWait.y = in.Float();
+		weather.cloudHeight = in.Float();
+		weather.rainSpeed = in.Float();
+		weather.storm = in.Entity();
+		const auto on = in.Byte();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (act > static_cast<uint8_t>(DebugWeather::Act::EndStorm) || on > 1)
+		{
+			return DecodeError::Value;
+		}
+		weather.act = static_cast<DebugWeather::Act>(act);
+		weather.on = on == 1;
+		action = weather;
+		return DecodeError::None;
+	}
+	case CommandTag::DebugSky:
+	{
+		const auto act = in.Byte();
+		DebugSky sky {.hour = in.Float()};
+		const auto on = in.Byte();
+		sky.date = static_cast<int64_t>(in.Number<uint64_t>());
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (act > static_cast<uint8_t>(DebugSky::Act::Reset) || on > 1)
+		{
+			return DecodeError::Value;
+		}
+		sky.act = static_cast<DebugSky::Act>(act);
+		sky.on = on == 1;
+		action = sky;
+		return DecodeError::None;
+	}
+	case CommandTag::DebugPhysics:
+	{
+		DebugPhysics physics {.object = in.Entity()};
+		physics.type = in.Number<uint16_t>();
+		physics.height = in.Float();
+		physics.scale = in.Float();
+		physics.place.x = in.Float();
+		physics.place.y = in.Float();
+		physics.velocity = in.Vector();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		action = physics;
+		return DecodeError::None;
+	}
+	case CommandTag::DebugParticle:
+	{
+		const auto act = in.Byte();
+		const auto count = in.Byte();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (act > static_cast<uint8_t>(DebugParticle::Act::Delete) || count > k_MostParticleFileBytes)
+		{
+			return DecodeError::Value;
+		}
+		if (count > in.Left())
+		{
+			return DecodeError::Truncated;
+		}
+		DebugParticle particle {.act = static_cast<DebugParticle::Act>(act)};
+		particle.file.resize(count);
+		for (auto& character : particle.file)
+		{
+			character = static_cast<char>(in.Byte());
+		}
+		particle.type = in.Byte();
+		particle.position = in.Vector();
+		particle.magnitude = in.Float();
+		particle.player = in.Byte();
+		particle.drawPath = in.Byte();
+		particle.targets = in.Byte();
+		particle.effect = in.Number<uint32_t>();
+		const auto paused = in.Byte();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (paused > 1)
+		{
+			return DecodeError::Value;
+		}
+		particle.paused = paused == 1;
+		action = std::move(particle);
+		return DecodeError::None;
+	}
+	case CommandTag::DebugTempleVillager:
+	{
+		const auto act = in.Byte();
+		DebugTempleVillager temple {.town = in.Entity()};
+		temple.villager = in.Entity();
+		temple.home = in.Vector();
+		temple.value = in.Float();
+		temple.tribe = in.Byte();
+		temple.number = in.Byte();
+		temple.age = in.Byte();
+		temple.count = in.Byte();
+		const auto send = in.Byte();
+		const auto count = in.Byte();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (act > static_cast<uint8_t>(DebugTempleVillager::Act::TakeAway) || send > 1 || count > k_MostTakenVillagers)
+		{
+			return DecodeError::Value;
+		}
+		if (static_cast<size_t>(count) * sizes::k_Entity > in.Left())
+		{
+			return DecodeError::Truncated;
+		}
+		temple.act = static_cast<DebugTempleVillager::Act>(act);
+		temple.send = send == 1;
+		temple.villagers.resize(count);
+		for (auto& villager : temple.villagers)
+		{
+			villager = in.Entity();
+		}
+		action = std::move(temple);
+		return DecodeError::None;
+	}
+	case CommandTag::DebugVillagerPath:
+	{
+		const auto act = in.Byte();
+		DebugVillagerPath path {.villager = in.Entity()};
+		path.position = in.Vector();
+		path.goal.x = static_cast<int32_t>(in.Number<uint32_t>());
+		path.goal.y = static_cast<int32_t>(in.Number<uint32_t>());
+		path.speed = in.Float();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (act > static_cast<uint8_t>(DebugVillagerPath::Act::Speed))
+		{
+			return DecodeError::Value;
+		}
+		path.act = static_cast<DebugVillagerPath::Act>(act);
+		action = path;
+		return DecodeError::None;
+	}
 	case CommandTag::MusicMood:
 	{
 		const auto creature = in.Entity();
@@ -999,7 +1929,7 @@ CommandTag TagOf(const Action& action) noexcept
 	                      [](const HandCastUnlock& /*command*/) { return CommandTag::HandCastUnlock; },
 	                      [](const LeashPick& /*command*/) { return CommandTag::LeashPick; },
 	                      [](const HandShakeOff& /*command*/) { return CommandTag::HandShakeOff; },
-	                      [](const GripDust& /*command*/) { return CommandTag::GripDust; },
+	                      [](const HandSpotVisual& /*command*/) { return CommandTag::HandSpotVisual; },
 	                      [](const HelpReport& /*command*/) { return CommandTag::HelpReport; },
 	                      [](const HelpQuery& /*command*/) { return CommandTag::HelpQuery; },
 	                      [](const ViewReport& /*command*/) { return CommandTag::ViewReport; },
@@ -1022,6 +1952,31 @@ CommandTag TagOf(const Action& action) noexcept
 	                      [](const ObserverIn& /*command*/) { return CommandTag::ObserverIn; },
 	                      [](const ObserverOut& /*command*/) { return CommandTag::ObserverOut; },
 	                      [](const HandLockRelease& /*command*/) { return CommandTag::HandLockRelease; },
+	                      [](const EditorEdit& /*command*/) { return CommandTag::EditorEdit; },
+	                      [](const DebugCheat& /*command*/) { return CommandTag::DebugCheat; },
+	                      [](const EditorCreatureEdit& /*command*/) { return CommandTag::EditorCreatureEdit; },
+	                      [](const EditorCreatureAct& /*command*/) { return CommandTag::EditorCreatureAct; },
+	                      [](const DebugLandSkip& /*command*/) { return CommandTag::DebugLandSkip; },
+	                      [](const EditorVillagerEdit& /*command*/) { return CommandTag::EditorVillagerEdit; },
+	                      [](const EditorCreatureSpawn& /*command*/) { return CommandTag::EditorCreatureSpawn; },
+	                      [](const EditorLandStroke& /*command*/) { return CommandTag::EditorLandStroke; },
+	                      [](const EditorPath& /*command*/) { return CommandTag::EditorPath; },
+	                      [](const EditorRemake& /*command*/) { return CommandTag::EditorRemake; },
+	                      [](const EditorMindLoad& /*command*/) { return CommandTag::EditorMindLoad; },
+	                      [](const EditorScript& /*command*/) { return CommandTag::EditorScript; },
+	                      [](const EditorLandScript& /*command*/) { return CommandTag::EditorLandScript; },
+	                      [](const EditorScriptProgram& /*command*/) { return CommandTag::EditorScriptProgram; },
+	                      [](const DebugAdvisor& /*command*/) { return CommandTag::DebugAdvisor; },
+	                      [](const DebugWorld& /*command*/) { return CommandTag::DebugWorld; },
+	                      [](const DebugConsoleLine& /*command*/) { return CommandTag::DebugConsoleLine; },
+	                      [](const DebugMagic& /*command*/) { return CommandTag::DebugMagic; },
+	                      [](const DebugTownMiracle& /*command*/) { return CommandTag::DebugTownMiracle; },
+	                      [](const DebugWeather& /*command*/) { return CommandTag::DebugWeather; },
+	                      [](const DebugSky& /*command*/) { return CommandTag::DebugSky; },
+	                      [](const DebugPhysics& /*command*/) { return CommandTag::DebugPhysics; },
+	                      [](const DebugParticle& /*command*/) { return CommandTag::DebugParticle; },
+	                      [](const DebugTempleVillager& /*command*/) { return CommandTag::DebugTempleVillager; },
+	                      [](const DebugVillagerPath& /*command*/) { return CommandTag::DebugVillagerPath; },
 	                  },
 	                  action);
 }
@@ -1029,70 +1984,105 @@ CommandTag TagOf(const Action& action) noexcept
 size_t SizeOf(const Action& action) noexcept
 {
 	using namespace sizes;
-	const size_t fields =
-	    std::visit(Overloaded {
-	                   [](const LeashKey& /*command*/) { return size_t {1}; },
-	                   [](const CreatureFightCheat& /*command*/) { return size_t {0}; },
-	                   [](const TempleLeashOff& /*command*/) { return size_t {0}; },
-	                   [](const LeashTap& /*command*/) { return k_Entity; },
-	                   [](const CreatureFeedback& /*command*/) { return k_Entity + 4; },
-	                   [](const HandTake& /*command*/) { return k_Entity; },
-	                   [](const HandLetGo& /*command*/) { return k_Entity + 4 * k_Vector; },
-	                   [](const HandTap& /*command*/) { return k_Entity; },
-	                   [](const HandGive& /*command*/) { return 2 * k_Entity + 1; },
-	                   [](const LeashOrder& /*command*/) { return 1 + k_Entity + k_Vector; },
-	                   [](const LeashPostTap& /*command*/) { return k_Entity; },
-	                   [](const HandReport& /*command*/) { return 4 * k_Vector; },
-	                   [](const HandTwist& /*command*/) { return k_Entity + k_Vector; },
-	                   [](const HandLock& /*command*/) { return k_Entity; },
-	                   [](const HandUnlock& /*command*/) { return k_Entity; },
-	                   [](const HandApply& /*command*/) { return k_Entity; },
-	                   [](const TotemShare& /*command*/) { return k_Entity + 4; },
-	                   [](const CreatureBruise& /*command*/) { return k_Entity + 7; },
-	                   [](const FightGround& /*command*/) { return k_Entity + k_Vector + 1; },
-	                   [](const FightMove& /*command*/) { return k_Entity + 1 + 4 + 1; },
-	                   [](const FightCharge& /*command*/) { return size_t {4}; },
-	                   [](const CreatureReaction& /*command*/) { return k_Entity + 4 + 1 + 8 + 1; },
-	                   [](const HandClick& /*command*/) { return k_Entity + 2 + 4 + 4; },
-	                   [](const SeedGesture& /*command*/) { return 2 + k_Entity; },
-	                   [](const PlayerLeft& /*command*/) { return size_t {0}; },
-	                   [](const HandPick& /*command*/) { return k_Entity; },
-	                   [](const PlayerJoined& /*command*/) { return size_t {0}; },
-	                   [](const MiracleRequest& /*command*/) { return size_t {1}; },
-	                   [](const MiracleRepeat& /*command*/) { return size_t {0}; },
-	                   [](const HandCast& /*command*/) { return k_Entity + 4 * k_Vector + 4 + 4; },
-	                   [](const HandCastUnlock& /*command*/) { return k_Entity; },
-	                   [](const LeashPick& /*command*/) { return size_t {1}; },
-	                   [](const HandShakeOff& /*command*/) { return size_t {0}; },
-	                   [](const GripDust& /*command*/) { return k_Vector; },
-	                   [](const HelpReport& /*command*/) { return size_t {8 + 1}; },
-	                   [](const HelpQuery& /*command*/) { return k_Entity + 1 + k_Vector; },
-	                   [](const ViewReport& command) {
-		                   // The camera icons, the count of keys held, each key held and the count of mouse buttons follow the
-		                   // flags
-		                   return 2 * k_Vector + 7 * 4 + 1 + 2 + 1 + command.keysHeld.count();
-	                   },
-	                   [](const GiveCallOff& /*command*/) { return k_Entity; },
-	                   [](const CreatureTattoo& command) {
-		                   return k_Entity + 5 * creature_tattoo::k_SlotCount + 1 + 2 + command.pictures.size();
-	                   },
-	                   [](const LeashLength& /*command*/) { return size_t {4}; },
-	                   [](const ChatSpeech& command) { return 1 + command.recipients.size() + 2 + (2 * command.text.size()); },
-	                   [](const ChatTaunt& command) { return 1 + command.recipients.size() + 4; },
-	                   [](const QuickSave& /*command*/) { return size_t {0}; },
-	                   [](const QuickLoad& /*command*/) { return size_t {0}; },
-	                   [](const MusicMood& /*command*/) { return k_Entity + 4 + 4; },
-	                   [](const IconChargeStop& /*command*/) { return size_t {0}; },
-	                   [](const DialogueClick& /*command*/) { return size_t {1}; },
-	                   [](const PuzzleTap& /*command*/) { return size_t {4 + 4}; },
-	                   [](const FishScare& /*command*/) { return k_Vector; },
-	                   [](const ObserversJoined& /*command*/) { return size_t {0}; },
-	                   [](const ObserversLeft& /*command*/) { return size_t {0}; },
-	                   [](const ObserverIn& command) { return 1 + (2 * command.name.size()); },
-	                   [](const ObserverOut& /*command*/) { return size_t {0}; },
-	                   [](const HandLockRelease& /*command*/) { return k_Entity; },
-	               },
-	               action);
+	const size_t fields = std::visit(
+	    Overloaded {
+	        [](const LeashKey& /*command*/) { return size_t {1}; },
+	        [](const CreatureFightCheat& /*command*/) { return size_t {0}; },
+	        [](const TempleLeashOff& /*command*/) { return size_t {0}; },
+	        [](const LeashTap& /*command*/) { return k_Entity; },
+	        [](const CreatureFeedback& /*command*/) { return k_Entity + 4; },
+	        [](const HandTake& /*command*/) { return k_Entity; },
+	        [](const HandLetGo& /*command*/) { return k_Entity + 4 * k_Vector; },
+	        [](const HandTap& /*command*/) { return k_Entity; },
+	        [](const HandGive& /*command*/) { return 2 * k_Entity + 1; },
+	        [](const LeashOrder& /*command*/) { return 1 + k_Entity + k_Vector; },
+	        [](const LeashPostTap& /*command*/) { return k_Entity; },
+	        [](const HandReport& /*command*/) { return 4 * k_Vector; },
+	        [](const HandTwist& /*command*/) { return k_Entity + k_Vector; },
+	        [](const HandLock& /*command*/) { return k_Entity; },
+	        [](const HandUnlock& /*command*/) { return k_Entity; },
+	        [](const HandApply& /*command*/) { return k_Entity; },
+	        [](const TotemShare& /*command*/) { return k_Entity + 4; },
+	        [](const CreatureBruise& /*command*/) { return k_Entity + 7; },
+	        [](const FightGround& /*command*/) { return k_Entity + k_Vector + 1; },
+	        [](const FightMove& /*command*/) { return k_Entity + 1 + 4 + 1; },
+	        [](const FightCharge& /*command*/) { return size_t {4}; },
+	        [](const CreatureReaction& /*command*/) { return k_Entity + 4 + 1 + 8 + 1; },
+	        [](const HandClick& /*command*/) { return k_Entity + 2 + 4 + 4; },
+	        [](const SeedGesture& /*command*/) { return 2 + k_Entity; },
+	        [](const PlayerLeft& /*command*/) { return size_t {0}; },
+	        [](const HandPick& /*command*/) { return k_Entity; },
+	        [](const PlayerJoined& /*command*/) { return size_t {0}; },
+	        [](const MiracleRequest& /*command*/) { return size_t {1}; },
+	        [](const MiracleRepeat& /*command*/) { return size_t {0}; },
+	        [](const HandCast& /*command*/) { return k_Entity + 4 * k_Vector + 4 + 4; },
+	        [](const HandCastUnlock& /*command*/) { return k_Entity; },
+	        [](const LeashPick& /*command*/) { return size_t {1}; },
+	        [](const HandShakeOff& /*command*/) { return size_t {0}; },
+	        [](const HandSpotVisual& /*command*/) { return 1 + k_Vector; },
+	        [](const HelpReport& /*command*/) { return size_t {8 + 1}; },
+	        [](const HelpQuery& /*command*/) { return k_Entity + 1 + k_Vector; },
+	        [](const ViewReport& command) {
+		        // The camera icons, the count of keys held, each key held and the count of mouse buttons follow the
+		        // flags
+		        return 2 * k_Vector + 7 * 4 + 1 + 2 + 1 + command.keysHeld.count();
+	        },
+	        [](const GiveCallOff& /*command*/) { return k_Entity; },
+	        [](const CreatureTattoo& command) {
+		        return k_Entity + 5 * creature_tattoo::k_SlotCount + 1 + 2 + command.pictures.size();
+	        },
+	        [](const LeashLength& /*command*/) { return size_t {4}; },
+	        [](const ChatSpeech& command) { return 1 + command.recipients.size() + 2 + (2 * command.text.size()); },
+	        [](const ChatTaunt& command) { return 1 + command.recipients.size() + 4; },
+	        [](const QuickSave& /*command*/) { return size_t {0}; },
+	        [](const QuickLoad& /*command*/) { return size_t {0}; },
+	        [](const MusicMood& /*command*/) { return k_Entity + 4 + 4; },
+	        [](const IconChargeStop& /*command*/) { return size_t {0}; },
+	        [](const DialogueClick& /*command*/) { return size_t {1}; },
+	        [](const PuzzleTap& /*command*/) { return size_t {4 + 4}; },
+	        [](const FishScare& /*command*/) { return k_Vector; },
+	        [](const ObserversJoined& /*command*/) { return size_t {0}; },
+	        [](const ObserversLeft& /*command*/) { return size_t {0}; },
+	        [](const ObserverIn& command) { return 1 + (2 * command.name.size()); },
+	        [](const ObserverOut& /*command*/) { return size_t {0}; },
+	        [](const HandLockRelease& /*command*/) { return k_Entity; },
+	        [](const EditorEdit& command) {
+		        // A pose adds the turn, the switch of the kept angles, the kept angles and the scale of each axis
+		        const size_t pose = command.kind == EditorEdit::Kind::Pose ? (3 * k_Vector) + 1 + k_Vector + k_Vector : 0;
+		        return 1 + k_Entity + 1 + 4 + 4 + k_Vector + 4 + 4 + 2 + pose;
+	        },
+	        [](const EditorRemake& /*command*/) {
+		        return 2 + 1 + 4 + 4 + k_Vector + (3 * k_Vector) + 1 + k_Vector + k_Vector + 1 + 1 + 4 + (4 * 4);
+	        },
+	        [](const DebugCheat& /*command*/) { return size_t {2}; },
+	        [](const EditorCreatureEdit& /*command*/) { return k_Entity + 1 + 4; },
+	        [](const EditorCreatureAct& command) { return k_Entity + 1 + k_Entity + k_Vector + 4 + 2 + command.args.size(); },
+	        [](const DebugLandSkip& /*command*/) { return size_t {1}; },
+	        [](const EditorVillagerEdit& /*command*/) { return k_Entity + 1 + 1 + 4 + 4; },
+	        [](const EditorCreatureSpawn& /*command*/) { return k_CreatureSpawn + 2; },
+	        [](const EditorMindLoad& command) {
+		        return 1 + 8 + (command.use == EditorMindLoad::Use::LoadInto ? k_Entity : k_CreatureSpawn);
+	        },
+	        [](const EditorLandStroke& /*command*/) { return size_t {1 + 4 + 4 + 1 + 1 + 4 + 4}; },
+	        [](const EditorPath& command) { return 1 + 2 + (8 * command.points.size()) + (2 * k_Entity); },
+	        [](const EditorScript& command) { return 1 + 4 + 4 + 2 + 4 + 1 + (4 * command.parameters.size()); },
+	        [](const EditorLandScript& /*command*/) { return size_t {1 + 4 + 8}; },
+	        [](const EditorScriptProgram& /*command*/) { return size_t {1 + 8 + 4}; },
+	        [](const DebugAdvisor& /*command*/) { return size_t {1 + 1 + 8 + k_Vector + 1 + 1 + 4 + 1}; },
+	        [](const DebugWorld& /*command*/) { return size_t {1 + 1 + 1 + 4}; },
+	        [](const DebugConsoleLine& command) { return 2 + command.text.size(); },
+	        [](const DebugMagic& /*command*/) { return size_t {1 + 1 + k_Vector + k_Vector + k_Entity + 4 + 1}; },
+	        [](const DebugTownMiracle& /*command*/) { return size_t {4 + 1 + 1}; },
+	        [](const DebugWeather& /*command*/) { return size_t {1 + 6 + (8 * 4) + k_Entity + 1}; },
+	        [](const DebugSky& /*command*/) { return size_t {1 + 4 + 1 + 8}; },
+	        [](const DebugPhysics& /*command*/) { return k_Entity + 2 + 4 + 4 + 8 + k_Vector; },
+	        [](const DebugParticle& command) { return 1 + 1 + command.file.size() + 1 + k_Vector + 4 + 1 + 1 + 1 + 4 + 1; },
+	        [](const DebugTempleVillager& command) {
+		        return 1 + k_Entity + k_Entity + k_Vector + 4 + 4 + 1 + 1 + (k_Entity * command.villagers.size());
+	        },
+	        [](const DebugVillagerPath& /*command*/) { return 1 + k_Entity + k_Vector + 8 + 4; },
+	    },
+	    action);
 	return 1 + fields;
 }
 

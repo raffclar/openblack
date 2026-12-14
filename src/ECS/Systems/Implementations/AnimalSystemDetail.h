@@ -213,6 +213,44 @@ inline std::optional<AnimalState> AnimalStateOfGame(size_t gameState)
 	return std::nullopt;
 }
 
+/// The number of the state that an animal is to end up in, in the game's animal state table. This is its state when the
+/// table marks that state as final. Else it is the state after its clip when it waits for a clip, or the state after
+/// its move.
+inline uint8_t FinalGameStateOf(const Animal& animal)
+{
+	const auto current = GameStateOf(animal.state);
+	if (Locator::infoConstants::value().animalStateTable.at(current).isFinalState != 0)
+	{
+		return static_cast<uint8_t>(current);
+	}
+	return static_cast<uint8_t>(GameStateOf(animal.state == AnimalState::WaitForClip ? animal.afterClip : animal.finalState));
+}
+
+/// The exit of the state that the animal is to end up in, before the animal takes a new state. When that state is a
+/// move, the animal clears its target: the prey of a hunter
+inline void LeaveFinalState(Animal& animal)
+{
+	if (!animals::ExitClearsTarget(FinalGameStateOf(animal)))
+	{
+		return;
+	}
+	animal.move.target.reset();
+	auto& registry = EntityRegistry();
+	const auto entity = registry.ToEntity(animal);
+	if (entity == entt::null)
+	{
+		return;
+	}
+	if (auto* wolf = registry.TryGet<components::SpellWolf>(entity))
+	{
+		wolf->hunt.prey = entt::null;
+	}
+	else if (auto* wild = registry.TryGet<components::Hunter>(entity))
+	{
+		wild->hunt.prey = entt::null;
+	}
+}
+
 /// A grazer's clip of a state: it stands to decide, to be born, while a script holds it, while it looks at a thing and
 /// once up from a landing; it grazes, lowers and raises its head, sleeps, falls dead, and otherwise moves, walking or
 /// running by its speed
@@ -365,8 +403,9 @@ inline AnimId ClipFor(const Animal& animal, AnimalState state)
 	}
 }
 
-/// A state the animal takes, with the clip of that state: a new clip starts from its beginning
-inline void SetTopState(Animal& animal, AnimalState state)
+/// A state the animal takes with the clip of that state, with no exit of its earlier state: a new clip starts from its
+/// beginning
+inline void EnterTopState(Animal& animal, AnimalState state)
 {
 	animal.state = state;
 	animal.turnsInState = 0;
@@ -378,7 +417,14 @@ inline void SetTopState(Animal& animal, AnimalState state)
 	}
 }
 
-/// A state the animal takes keeping its clip
+/// A state the animal takes with the clip of that state, after the exit of the state that it was to end up in
+inline void SetTopState(Animal& animal, AnimalState state)
+{
+	LeaveFinalState(animal);
+	EnterTopState(animal, state);
+}
+
+/// A state the animal takes keeping its clip, with no exit of its earlier state
 inline void SetState(Animal& animal, AnimalState state)
 {
 	animal.state = state;

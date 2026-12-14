@@ -125,7 +125,7 @@ struct ShowFacts
 	/// A game of one player, or a network game that is connected
 	bool connected {false};
 	bool singlePlayer {false};
-	/// The world shows, with no video
+	/// The world shows: no video plays and the player is not in the temple (see InWorld)
 	bool inGame {false};
 	bool open {false};
 	/// A message is in the incoming messages
@@ -135,6 +135,12 @@ struct ShowFacts
 	/// The custom music player plays, with no video and no cinema bars
 	bool music {false};
 };
+/// Whether the world shows for the chat controls. In a video or in the temple, the controls go, and they come back with
+/// the same state when the player is in the world again.
+[[nodiscard]] constexpr bool InWorld(bool videoPlays, bool inTemple) noexcept
+{
+	return !videoPlays && !inTemple;
+}
 /// Whether the controls show after this frame. The answer stays from frame to frame until a fact changes it:
 /// 1. With no connected game, or in a game of one player with the chat shut, the controls go.
 /// 2. Out of the world, nothing more changes.
@@ -143,6 +149,21 @@ struct ShowFacts
 /// 5. The custom music shows them, unless the creature is in the hand.
 /// Thus after the creature leaves the hand, the speech button stays away until a message comes in (vanilla bug).
 [[nodiscard]] bool ShowsNext(bool shownBefore, const ShowFacts& facts) noexcept;
+
+/// Whether the Talk key opens the chat line. The key does nothing while a script has the cinema bars in and holds them.
+/// In a game of one player, the key also opens the line, which sends to nobody (vanilla bug 2940). Inside the temple,
+/// only a mouse button of the Talk action acts (see PressDoesAction), and the line shows when the player comes out.
+[[nodiscard]] constexpr bool TalkOpensChat(bool scriptBars) noexcept
+{
+	return !scriptBars;
+}
+
+/// Whether the chat of a network game closes in this frame: a network game was live at the last frame, and it is not
+/// live now. The player left the game, the connection to the game was lost, or the world turns alone after a desync.
+[[nodiscard]] constexpr bool NetworkGameEnded(bool liveBefore, bool liveNow) noexcept
+{
+	return liveBefore && !liveNow;
+}
 
 /// The colour of a player in the list of players, as 0xAARRGGBB: the colour of the god, half of the way to white, with
 /// no alpha. A selected player has full alpha, which gives the row its bar.

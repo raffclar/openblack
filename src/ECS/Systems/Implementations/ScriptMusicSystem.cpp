@@ -7,13 +7,14 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ScriptMusicSystem.h"
 
 #include <chrono>
 #include <exception>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -41,7 +42,8 @@ void ScriptMusicSystem::ProcessTurn()
 	const auto turnTime =
 	    std::chrono::microseconds(static_cast<int64_t>(static_cast<float>(turnMicroseconds) / (speed > 0.0f ? speed : 1.0f)));
 	const bool audioTurn = !Locator::time::has_value() || audio::AudioTurnRuns(Locator::time::value().GetTurn());
-	_music.Turn(turnTime, [this](audio::MusicType type) { return Timing(type); }, audioTurn);
+	_music.Turn(
+	    turnTime, [this](audio::MusicType type) { return Timing(type); }, audioTurn);
 }
 
 void ScriptMusicSystem::RegisterTimings()
@@ -151,5 +153,28 @@ bool ScriptMusicSystem::LoadState(reflection::BinaryReader& in)
 		return false;
 	}
 	_music.Restore(type, started, lyrics);
+	return true;
+}
+
+void ScriptMusicSystem::SaveChannel(reflection::BinaryWriter& out) const
+{
+	audio::SaveScriptMusicChannel(out, _music.GetChannel());
+}
+
+bool ScriptMusicSystem::LoadChannel(reflection::BinaryReader& in)
+{
+	std::optional<audio::ScriptMusicChannel> channel;
+	if (!audio::LoadScriptMusicChannel(in, channel))
+	{
+		return false;
+	}
+	if (channel.has_value() && !_music.RestoreChannel(*channel, [this](audio::MusicType type) { return Timing(type); }))
+	{
+		if (const auto logger = spdlog::get("audio"); logger != nullptr)
+		{
+			SPDLOG_LOGGER_WARN(logger, "The channel of the script music {} has no bank that plays: it does not come back",
+			                   audio::GetMusicTypeName(channel->type));
+		}
+	}
 	return true;
 }

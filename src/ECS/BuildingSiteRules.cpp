@@ -12,7 +12,10 @@
 #include <cmath>
 
 #include <algorithm>
+#include <functional>
+#include <limits>
 #include <numbers>
+#include <numeric>
 
 #include <glm/geometric.hpp>
 
@@ -75,7 +78,7 @@ std::optional<glm::vec3> CrossPlane(glm::vec3 point, glm::vec3 direction, glm::v
 
 glm::vec3 Transform(const glm::mat4& model, glm::vec3 point)
 {
-	return glm::vec3(model * glm::vec4(point, 1.0f));
+	return {model * glm::vec4(point, 1.0f)};
 }
 } // namespace
 
@@ -124,7 +127,7 @@ bool building_site::ShouldFetchWood(const ShouldFetchInputs& in)
 	{
 		return in.woodAtSite == 0;
 	}
-	float total = static_cast<float>(in.woodAtSite);
+	auto total = static_cast<float>(in.woodAtSite);
 	for (const auto wood : in.workersWood)
 	{
 		total = total + static_cast<float>(wood);
@@ -141,7 +144,7 @@ bool building_site::ShouldFetchWood(const ShouldFetchInputs& in)
 		stocked = 1.0f;
 	}
 	const float siteScore = gutils::GetDistanceModifier(in.distanceToBuilding, k_FetchDistanceScale) * stocked;
-	const float storeScore = gutils::GetDistanceModifier(in.distanceToDropOff, k_FetchDistanceScale) * (1.0f - stocked);
+	const float storeScore = gutils::GetDistanceModifier(in.distanceToDropOff(), k_FetchDistanceScale) * (1.0f - stocked);
 	return siteScore < storeScore;
 }
 
@@ -313,23 +316,32 @@ float building_site::TemplePileAngle(float heartYAngle, size_t pile)
 	return heartYAngle + static_cast<float>(static_cast<int32_t>(pile)) * k_SeventhTurn - k_PileAngleOffset;
 }
 
-PilePlace building_site::StandardPilePlace(glm::vec2 building, glm::vec2 door, const FloatRandom& floatRandom)
+PilePlace building_site::StandardPilePlace(const map_coords::MapCoords& building, const map_coords::MapCoords& door,
+                                           const FloatRandom& floatRandom)
 {
 	// The way from the door through the building, give or take an eighth of a turn
-	const float angle = (std::numbers::pi_v<float> / 8.0f - floatRandom(std::numbers::pi_v<float> / 4.0f)) +
-	                    gutils::Get3DAngleFromXZ(door, building);
-	const float distance = glm::distance(building, door) + k_PileBeyondDoor;
-	const auto offset = gutils::GetPointFromAngle(angle, distance);
-	return {.position = building + glm::vec2(offset.x, offset.z), .yAngle = angle - std::numbers::pi_v<float>};
+	const float way = gutils::Get3DAngleFromXZ(door, building);
+	const float angle = (std::numbers::pi_v<float> / 8.0f - floatRandom(std::numbers::pi_v<float> / 4.0f)) + way;
+	const float distance = gutils::GetDistanceInMetres(building, door) + k_PileBeyondDoor;
+	return {.position = building + gutils::GetPosFromAngle(angle, distance), .yAngle = angle - std::numbers::pi_v<float>};
 }
 
-glm::vec2 building_site::WonderPilePlace(glm::vec3 position, const glm::mat3& rotation, glm::vec3 scale)
+glm::vec3 building_site::WonderPilePoint(glm::vec3 position, const glm::mat3& rotation, glm::vec3 scale)
 {
 	const glm::vec3 side = rotation[0] * scale.x;
 	const glm::vec3 back = rotation[2] * scale.z;
 	const float x = (back.x * -k_WonderPileBack + side.x * k_WonderPileSide) + position.x;
+	const float y = (back.y * -k_WonderPileBack + side.y * k_WonderPileSide) + position.y;
 	const float z = (back.z * -k_WonderPileBack + side.z * k_WonderPileSide) + position.z;
-	return {x, z};
+	return {x, y, z};
+}
+
+std::vector<size_t> building_site::NewestFirst(std::span<const uint32_t> numbers)
+{
+	std::vector<size_t> order(numbers.size());
+	std::iota(order.begin(), order.end(), size_t {0});
+	std::ranges::stable_sort(order, std::greater {}, [numbers](size_t place) { return numbers[place]; });
+	return order;
 }
 
 std::optional<size_t> building_site::BestRepairSite(std::span<const RepairCandidate> sites)
@@ -377,6 +389,17 @@ std::optional<size_t> building_site::BestSite(std::span<const SiteCandidate> sit
 	return best;
 }
 
+map_coords::MapCoords building_site::OutFrom(const map_coords::MapCoords& building, const map_coords::MapCoords& place,
+                                             float distance)
+{
+	return building + gutils::GetPosFromAngle(gutils::Get3DAngleFromXZ(building, place), distance);
+}
+
+map_coords::MapCoords building_site::PlaceGoal(glm::vec3 place)
+{
+	return map_coords::FromMetres({place.x, place.z});
+}
+
 WoodSource building_site::DecideWoodSource(const WoodSourceInputs& in)
 {
 	float storeWeight = 0.0f;
@@ -406,4 +429,20 @@ WoodSource building_site::DecideWoodSource(const WoodSourceInputs& in)
 		return WoodSource::None;
 	}
 	return in.forestHasBigForest ? WoodSource::BigForest : WoodSource::Forest;
+}
+
+std::optional<size_t> building_site::NearestPile(std::span<const std::optional<int32_t>> distances)
+{
+	std::optional<size_t> best;
+	float bestDistance = std::numeric_limits<float>::max();
+	for (size_t i = 0; i < distances.size(); ++i)
+	{
+		// The whole distance is exact in the compare, and the nearest so far is rounded to a float when kept
+		if (distances[i].has_value() && static_cast<double>(*distances[i]) < static_cast<double>(bestDistance))
+		{
+			bestDistance = static_cast<float>(*distances[i]);
+			best = i;
+		}
+	}
+	return best;
 }

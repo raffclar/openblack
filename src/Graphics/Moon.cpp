@@ -17,6 +17,7 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/trigonometric.hpp>
 
+#include "Common/IntegerSteps.h"
 #include "Common/X87.h"
 
 using namespace openblack::graphics;
@@ -55,7 +56,11 @@ glm::vec3 moon::Offset(float scriptHour)
 
 std::optional<moon::Placement> moon::Place(float scriptHour)
 {
-	const auto offset = Offset(scriptHour);
+	return PlaceAt(Offset(scriptHour));
+}
+
+std::optional<moon::Placement> moon::PlaceAt(const glm::vec3& offset)
+{
 	const float alpha = std::min(200.0f, std::floor((0.5f * offset.y) - 110.0f));
 	if (alpha <= 0.0f)
 	{
@@ -167,7 +172,7 @@ glm::vec3 moon::GlowColour(const glm::vec3& moonColour)
 	// The game divides the whole steps of each channel, and drops the remainder
 	const auto steps = [](float channel, int divisor) {
 		constexpr float k_Steps = 255.0f;
-		return static_cast<float>(static_cast<int>(std::lround(channel * k_Steps)) / divisor) / k_Steps;
+		return static_cast<float>(WholeQuotient(static_cast<int>(std::lround(channel * k_Steps)), divisor)) / k_Steps;
 	};
 	return {steps(moonColour.r, 6), steps(moonColour.g, 5), steps(moonColour.b, 4)};
 }

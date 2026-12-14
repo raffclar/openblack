@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <optional>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -129,6 +130,15 @@ TEST(GameTurnOrder, TheHandDoesItsOwnWorkAfterTheCommandsOfTheTurn)
 	EXPECT_TRUE(recorder.Before(Step::HandInterface, Step::Clock));
 }
 
+TEST(GameTurnOrder, TheHandTakesAThingBeforeACreatureCanPickItUpInTheSameTurn)
+{
+	const auto recorder = PlayOneTurn();
+	// The take of the hand is a command of the turn. It runs before the creatures take their turns, so a creature that
+	// gets to the moment of its pick-up in the same turn finds the thing out of the map and does not get it.
+	EXPECT_TRUE(recorder.Before(Step::PlayerCommands, Step::CreaturesTurnStart));
+	EXPECT_TRUE(recorder.Before(Step::PlayerCommands, Step::Living));
+}
+
 // The share of influence that each hand keeps past the border is part of the input of the players: after the reports of
 // the hands and their stillness, before the hand's own work and before the players and the computer minds act
 TEST(GameTurnOrder, TheHandsKeepTheirShareOfInfluenceInTheInputOfThePlayers)
@@ -143,15 +153,35 @@ TEST(GameTurnOrder, TheHandsKeepTheirShareOfInfluenceInTheInputOfThePlayers)
 	EXPECT_TRUE(MeasuresInfluenceFromTurnHands(Step::VirtualInfluence));
 }
 
+TEST(GameTurnOrder, TheRingsOfInfluenceTakeThePlacesOfTheirThingsAfterTheWeatherAndBeforeThePlayers)
+{
+	const auto recorder = PlayOneTurn();
+	EXPECT_TRUE(recorder.Before(Step::Snow, Step::InfluenceRings));
+	EXPECT_TRUE(recorder.Before(Step::InfluenceRings, Step::Players));
+	// A paused turn does not move the rings, as it does not move the world
+	const auto ring = std::ranges::find_if(k_Turn, [](const Place& place) { return place.step == Step::InfluenceRings; });
+	EXPECT_FALSE(PlaysWhileStopped(k_Turn, static_cast<size_t>(ring - k_Turn.begin())));
+}
+
 TEST(GameTurnOrder, TheStormsMoveBeforeThePlayersAndTheClimatesAfterTheTimeOfDay)
 {
 	const auto recorder = PlayOneTurn();
+	EXPECT_TRUE(recorder.Before(Step::Moon, Step::Storms));
 	EXPECT_TRUE(recorder.Before(Step::Storms, Step::Snow));
 	EXPECT_TRUE(recorder.Before(Step::Snow, Step::Players));
 	EXPECT_TRUE(recorder.Before(Step::TimeOfDay, Step::WeatherThings));
 	EXPECT_TRUE(recorder.Before(Step::WeatherThings, Step::CameraBookmarks));
 	EXPECT_TRUE(recorder.Before(Step::CameraBookmarks, Step::ScriptHighlights));
 	EXPECT_TRUE(recorder.Before(Step::ScriptHighlights, Step::Climates));
+}
+
+// The moon takes its place from the clock as the turn starts: before the creatures look at it, and before the clock moves
+TEST(GameTurnOrder, TheMoonTakesItsPlaceBeforeTheLivingAndTheTimeOfDay)
+{
+	const auto recorder = PlayOneTurn();
+	EXPECT_TRUE(recorder.Before(Step::Moon, Step::Living));
+	EXPECT_TRUE(recorder.Before(Step::Moon, Step::Scripts));
+	EXPECT_TRUE(recorder.Before(Step::Moon, Step::TimeOfDay));
 }
 
 TEST(GameTurnOrder, TheCameraTakesItsAlignmentAtTheEndOfThePlayersTurns)
@@ -304,6 +334,16 @@ TEST(GameTurnOrder, TheLeashPullsACreatureBeforeItsBodyLivesTheTurn)
 	EXPECT_TRUE(recorder.Before(Step::CreaturePhysiology, Step::CreatureMinds));
 }
 
+// The map move of a creature looks at the mountains, the water and far about before the body grows in the turn. The
+// creature forgets the things that went before these looks.
+TEST(GameTurnOrder, TheMapMoveOfACreatureLooksAtTheLandBeforeItsBodyGrows)
+{
+	const auto recorder = PlayOneTurn();
+	EXPECT_TRUE(recorder.Before(Step::Leashes, Step::CreatureMapMove));
+	EXPECT_TRUE(recorder.Before(Step::CreatureMapMove, Step::CreatureMindStart));
+	EXPECT_TRUE(recorder.Before(Step::CreatureMindStart, Step::CreaturePhysiology));
+}
+
 TEST(GameTurnOrder, TheAdvisorTellsOfACreatureBeforeItsDesiresChange)
 {
 	const auto recorder = PlayOneTurn();
@@ -444,26 +484,78 @@ TEST(GameTurnOrder, TheThingsThatTheTurnMadeGoIntoTheMapAtItsEnd)
 	EXPECT_TRUE(recorder.Before(Step::MapCellsAtTurnEnd, Step::SyncChecksum));
 }
 
+// A frame changes no synced thing: the light of a street lantern that the turn removed goes in the turn, after the steps
+// that can remove the lantern and before the checksum reads the world
+TEST(GameTurnOrder, TheLightOfARemovedLanternGoesInTheTurn)
+{
+	const auto recorder = PlayOneTurn();
+	EXPECT_TRUE(recorder.Before(Step::Living, Step::LanternLights));
+	EXPECT_TRUE(recorder.Before(Step::GameOver, Step::LanternLights));
+	EXPECT_TRUE(recorder.Before(Step::LanternLights, Step::SyncChecksum));
+}
+
 // After the game is decided, the turn does only the input of the players, the turn count and the steps after the turn
 TEST(GameTurnOrder, ADecidedGameDoesOnlyTheInputTheCountAndTheStepsAfterTheTurn)
 {
 	TurnRecorder recorder;
 	PlayTurn([&recorder](Step step) { recorder(step); }, true);
-	const std::vector<Step> expected {Step::DrawnPlaces,
-	                                  Step::PlayerCommands,
-	                                  Step::HandStillness,
-	                                  Step::VirtualInfluence,
-	                                  Step::HandInterface,
-	                                  Step::ChimneySmoke,
-	                                  Step::Clock,
-	                                  Step::RealWeather,
-	                                  Step::WalkerLookahead,
-	                                  Step::CreatureShapes,
-	                                  Step::MapCellsAtTurnEnd,
-	                                  Step::InfluenceTurnEnd,
-	                                  Step::SyncChecksum,
-	                                  Step::RunRecord};
+	const std::vector<Step> expected {
+	    Step::DrawnPlaces,      Step::PlayerCommands, Step::HandStillness, Step::VirtualInfluence,
+	    Step::HandInterface,    Step::ChimneySmoke,   Step::Clock,         Step::RealWeather,
+	    Step::WalkerLookahead,  Step::CreatureShapes, Step::LanternLights, Step::MapCellsAtTurnEnd,
+	    Step::InfluenceTurnEnd, Step::SyncChecksum,   Step::RunRecord};
 	EXPECT_EQ(recorder.Steps(), expected);
+}
+
+// When the input of the turn stops the clock, for example with a tap on the entrance of the temple, the world does not
+// do its turn. The input, the turn count, the end of the turn and the steps after the turn still play.
+TEST(GameTurnOrder, AnInputThatStopsTheClockSkipsTheTurnOfTheWorld)
+{
+	TurnRecorder recorder;
+	bool stopped = false;
+	PlayTurn(
+	    [&recorder, &stopped](Step step) {
+		    recorder(step);
+		    // The commands of the players take the player into the temple
+		    if (step == Step::PlayerCommands)
+		    {
+			    stopped = true;
+		    }
+	    },
+	    false, [&stopped] { return stopped; });
+	const std::vector<Step> expected {
+	    Step::DrawnPlaces,     Step::PlayerCommands, Step::HandStillness, Step::VirtualInfluence,  Step::HandInterface,
+	    Step::ChimneySmoke,    Step::Clock,          Step::SoundTags,     Step::Ambience,          Step::ScriptMusic,
+	    Step::Music,           Step::Autosave,       Step::GameOver,      Step::GlobalStatistics,  Step::RealWeather,
+	    Step::WalkerLookahead, Step::CreatureShapes, Step::LanternLights, Step::MapCellsAtTurnEnd, Step::InfluenceTurnEnd,
+	    Step::SyncChecksum,    Step::RunRecord};
+	EXPECT_EQ(recorder.Steps(), expected);
+}
+
+// The clock that stops after the clock step does not change the turn
+TEST(GameTurnOrder, AClockThatStopsAfterTheClockStepPlaysTheWholeTurn)
+{
+	TurnRecorder recorder;
+	bool stopped = false;
+	PlayTurn(
+	    [&recorder, &stopped](Step step) {
+		    recorder(step);
+		    if (step == Step::Living)
+		    {
+			    stopped = true;
+		    }
+	    },
+	    false, [&stopped] { return stopped; });
+	EXPECT_EQ(recorder.Steps(), PlayTurnSteps().Steps());
+}
+
+// A step with no stage after the start of the turn follows the stage before it, so a stopped clock skips it
+TEST(GameTurnOrder, AStoppedClockSkipsAStepWithNoStageInTheTurnOfTheWorld)
+{
+	const auto index =
+	    static_cast<size_t>(std::distance(k_Turn.begin(), std::ranges::find(k_Turn, Step::TownFlags, &Place::step)));
+	EXPECT_FALSE(PlaysWhileStopped(k_Turn, index));
+	EXPECT_TRUE(PlaysWhileStopped(k_Turn, 0));
 }
 
 // A step with no stage between two steps of the players' turns is part of the players' turns
@@ -504,4 +596,72 @@ TEST(GameTurnOrder, TheThreadsStartTheFirstBlendsAfterTheCommandsAndBeforeTheSlo
 	TurnRecorder decided;
 	PlayTurn([&decided](Step step) { decided(step); }, true);
 	EXPECT_EQ(std::ranges::count(decided.Steps(), Step::CreatureFirstBlends), 0);
+}
+
+// A turn that stops between two players of its players' step, and continues in later frames, does each step once and in
+// the same order as a turn that does not stop. The players' step starts again at the next player each time.
+TEST(GameTurnOrder, ATurnThatStopsBetweenTwoPlayersContinuesWithTheSameSteps)
+{
+	TurnRecorder recorder;
+	std::vector<size_t> firstPlayers;
+	constexpr size_t k_Players = 4;
+	std::optional<TurnPlace> place = TurnPlace {};
+	size_t parts = 0;
+	while (place.has_value())
+	{
+		++parts;
+		place = PlayTurnFrom(
+		    *place,
+		    [&recorder, &firstPlayers](Step step, size_t firstPlayer) -> std::optional<size_t> {
+			    if (step != Step::Players)
+			    {
+				    recorder(step);
+				    return std::nullopt;
+			    }
+			    firstPlayers.push_back(firstPlayer);
+			    // Each part of the turn does one player
+			    if (firstPlayer + 1 < k_Players)
+			    {
+				    return firstPlayer + 1;
+			    }
+			    recorder(step);
+			    return std::nullopt;
+		    },
+		    [] { return false; });
+	}
+	EXPECT_EQ(recorder.Steps(), PlayTurnSteps().Steps());
+	EXPECT_EQ(firstPlayers, (std::vector<size_t> {0, 1, 2, 3}));
+	EXPECT_EQ(parts, k_Players);
+}
+
+// The place where the turn continues keeps what the turn read at its start: a decided game and a stopped clock
+TEST(GameTurnOrder, ATurnThatContinuesKeepsWhatItReadAtItsStart)
+{
+	const auto stop = PlayTurnFrom(
+	    TurnPlace {.decided = true},
+	    [](Step step, size_t /*firstPlayer*/) -> std::optional<size_t> {
+		    // A decided game does no players' step, so the test stops at the clock instead
+		    return step == Step::Clock ? std::optional<size_t>(0) : std::nullopt;
+	    },
+	    [] { return true; });
+	ASSERT_TRUE(stop.has_value());
+	EXPECT_TRUE(stop->decided);
+	EXPECT_TRUE(stop->clockStopped);
+	EXPECT_EQ(k_Turn[stop->index].step, Step::Clock);
+}
+
+// A turn that never stops does all of its steps and gives no place
+TEST(GameTurnOrder, ATurnThatNeverStopsGivesNoPlace)
+{
+	TurnRecorder recorder;
+	const auto place = PlayTurnFrom(
+	    TurnPlace {},
+	    [&recorder](Step step, size_t firstPlayer) -> std::optional<size_t> {
+		    EXPECT_EQ(firstPlayer, 0u);
+		    recorder(step);
+		    return std::nullopt;
+	    },
+	    [] { return false; });
+	EXPECT_FALSE(place.has_value());
+	EXPECT_EQ(recorder.Steps(), PlayTurnSteps().Steps());
 }

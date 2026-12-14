@@ -41,12 +41,23 @@
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureFight.h"
+#include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureMind.h"
+#include "ECS/Components/Feature.h"
 #include "ECS/Components/Fire.h"
+#include "ECS/Components/MagicShield.h"
+#include "ECS/Components/Player.h"
+#include "ECS/Components/ScriptHighlight.h"
+#include "ECS/Components/Spell.h"
+#include "ECS/Components/SpellIcon.h"
+#include "ECS/Components/StreetLantern.h"
+#include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/Components/Vortex.h"
 #include "ECS/Dances.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/BoatLaunchSystemInterface.h"
@@ -56,6 +67,8 @@
 #include "ECS/Systems/GameEndSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
+#include "ECS/Systems/ReactionSystemInterface.h"
+#include "ECS/Systems/SpellIconSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
@@ -78,7 +91,7 @@ using openblack::ecs::components::Transform;
 
 namespace
 {
-/// The live results of a benchmark are summed up again every so many frames
+/// The runner sums up the live results of a benchmark again after this many measured frames, not earlier
 constexpr uint32_t k_FramesPerSummary = 30;
 
 /// What the store of a crowd's town starts with
@@ -112,11 +125,11 @@ std::vector<benchmark::StageInfo> BenchmarkStages()
 			std::string name(Profiler::k_StageNames.at(i));
 			if (stage > Profiler::Stage::ReflectionPass && stage <= Profiler::Stage::ReflectionDrawParticles)
 			{
-				name = "Reflection " + name;
+				name.insert(0, "Reflection ");
 			}
 			else if (stage > Profiler::Stage::MainPass && stage <= Profiler::Stage::MainPassDrawParticles)
 			{
-				name = "Main " + name;
+				name.insert(0, "Main ");
 			}
 			names.push_back(std::move(name));
 		}
@@ -225,6 +238,7 @@ void Runner::SpawnCrowdMember(size_t index)
 	{
 		Locator::townSystem::value().AddVillagerToAbode(abode, entity);
 		registry.Get<ecs::components::Villager>(entity).town = town->second;
+		registry.TownMembersChanged();
 	}
 }
 
@@ -234,6 +248,17 @@ void Runner::SetBenchmarkReads(bool reads)
 	{
 		Locator::profiler::value().SetReader(Profiler::Reader::Benchmark, reads);
 	}
+}
+
+const benchmark::Results& Runner::GetLiveResults()
+{
+	// The sum sorts the times of each stage and costs about 1 ms. Thus only the window asks for it.
+	if (_recorder != nullptr && _framesSinceSummary >= k_FramesPerSummary)
+	{
+		_framesSinceSummary = 0;
+		_liveResults = _recorder->SummariseNewest(Runner::k_LiveFrames);
+	}
+	return _liveResults;
 }
 
 void Runner::Measure()
@@ -263,14 +288,11 @@ void Runner::Measure()
 	const auto draws = Locator::rendererRequests::has_value() ? Locator::rendererRequests::value().GetDrawsOfLastFrame() : 0u;
 	_recorder->Add(static_cast<float>(Milliseconds(frame)), static_cast<float>(Milliseconds(update)),
 	               static_cast<float>(Milliseconds(frame - update)), stages, static_cast<float>(draws));
-	if (++_framesSinceSummary >= k_FramesPerSummary)
-	{
-		_framesSinceSummary = 0;
-		_liveResults = _recorder->SummariseNewest(Runner::k_LiveFrames);
-	}
+	++_framesSinceSummary;
 	if (_benchmark.autoSave.has_value() && !_saved && _recorder->Count() >= _recorder->Capacity())
 	{
 		_saved = true;
+		_framesSinceSummary = 0;
 		_liveResults = _recorder->Summarise();
 		const auto written = SaveResults(_benchmark.autoSave);
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Benchmark {}: frame mean {:.2f} ms p95 {:.2f} max {:.2f}; results {}",
@@ -290,12 +312,97 @@ std::vector<std::pair<std::string, size_t>> Runner::EntityCounts() const
 		return {};
 	}
 	auto& registry = Locator::entitiesRegistry::value();
+	size_t shieldMiracles = 0;
+	size_t closedShieldMiracles = 0;
+	registry.Each<const ecs::components::Spell>([&](const ecs::components::Spell& spell) {
+		if (spell.spellClass == magic::SpellClass::Shield)
+		{
+			++shieldMiracles;
+			closedShieldMiracles += spell.closedDown ? 1 : 0;
+		}
+	});
+	size_t fadingDomes = 0;
+	registry.Each<const ecs::components::ShieldDome>(
+	    [&fadingDomes](const ecs::components::ShieldDome& dome) { fadingDomes += dome.state.dying ? 1 : 0; });
+	size_t standingReactions = 0;
+	registry.Each<const ecs::components::MagicShield>([&standingReactions](const ecs::components::MagicShield& shield) {
+		standingReactions += shield.reaction != 0 ? 1 : 0;
+	});
+	// The reactions to the fall of a shield
+	const auto fallReactions = Locator::reactionSystem::has_value()
+	                               ? static_cast<size_t>(std::ranges::count(
+	                                     Locator::reactionSystem::value().GetReactions(), Reaction::ReactToMagicShieldDestroyed,
+	                                     [](const auto& active) { return active.source.type; }))
+	                               : 0;
+	size_t hungPosts = 0;
+	registry.Each<const ecs::components::LeashPost>(
+	    [&hungPosts](const ecs::components::LeashPost& post) { hungPosts += post.hung ? 1 : 0; });
+	// The picked aggression leashes on the own temple of their player, and on the other temples
+	std::array<entt::entity, static_cast<size_t>(PlayerNames::_COUNT)> ownTemples {};
+	ownTemples.fill(entt::null);
+	registry.Each<const ecs::components::Player>([&ownTemples](const ecs::components::Player& player) {
+		if (static_cast<size_t>(player.name) < ownTemples.size())
+		{
+			ownTemples.at(static_cast<size_t>(player.name)) = player.temple;
+		}
+	});
+	size_t pickedOnOwn = 0;
+	size_t pickedOnOther = 0;
+	registry.Each<const ecs::components::LeashPost>([&](const ecs::components::LeashPost& post) {
+		if (!post.selected || post.type != LeashType::Evil || post.temple == entt::null ||
+		    static_cast<size_t>(post.owner) >= ownTemples.size())
+		{
+			return;
+		}
+		(post.temple == ownTemples.at(static_cast<size_t>(post.owner)) ? pickedOnOwn : pickedOnOther) += 1;
+	});
+	// The players with an own temple, the own temples that are the scenario's temple made last, and the temples of a
+	// player with no own temple
+	const auto own = ecs::own_temple::OfPlayers(registry, static_cast<size_t>(PlayerNames::_COUNT));
+	const auto withOwn = static_cast<size_t>(std::ranges::count_if(own, [](entt::entity e) { return e != entt::null; }));
+	const auto ownMadeLast = static_cast<size_t>(!_temples.empty() && std::ranges::find(own, _temples.back()) != own.end() &&
+	                                             _temples.back() != entt::null);
+	size_t templesWithNoOwn = 0;
+	registry.Each<const ecs::components::Temple>([&own, &templesWithNoOwn](const ecs::components::Temple& temple) {
+		const auto number = static_cast<size_t>(temple.owner);
+		templesWithNoOwn += number < own.size() && own.at(number) == entt::null ? 1 : 0;
+	});
+	// The icons of the worship sites, and the icons of these that the land shows
+	size_t shownIcons = 0;
+	registry.Each<const ecs::components::WorshipIcon>([&shownIcons](entt::entity icon, const ecs::components::WorshipIcon&) {
+		shownIcons += !Locator::spellIconSystem::has_value() || Locator::spellIconSystem::value().Shown(icon) ? 1 : 0;
+	});
+	// The features that are tombstones, such as the singing stones at night
+	size_t tombstones = 0;
+	registry.Each<const ecs::components::Feature>([&tombstones](const ecs::components::Feature& feature) {
+		tombstones += feature.type == FeatureInfo::Tombstone ? 1 : 0;
+	});
 	return {
 	    {"placed", registry.Size<Transform>()},
 	    {"creatures", registry.Size<Creature>()},
 	    {"villagers", registry.Size<ecs::components::Villager>()},
 	    {"abodes", registry.Size<ecs::components::Abode>()},
 	    {"towns", registry.Size<ecs::components::Town>()},
+	    {"vortices", registry.Size<ecs::components::Vortex>()},
+	    {"highlights", registry.Size<ecs::components::ScriptHighlight>()},
+	    {"street lanterns", registry.Size<ecs::components::StreetLantern>()},
+	    {"features", registry.Size<ecs::components::Feature>()},
+	    {"tombstones", tombstones},
+	    {"shield miracles", shieldMiracles},
+	    {"closed shield miracles", closedShieldMiracles},
+	    {"domes", registry.Size<ecs::components::ShieldDome>()},
+	    {"fading domes", fadingDomes},
+	    {"standing shield reactions", standingReactions},
+	    {"shield fall reactions", fallReactions},
+	    {"leash posts", registry.Size<ecs::components::LeashPost>()},
+	    {"hung leash posts", hungPosts},
+	    {"worship icons", registry.Size<ecs::components::WorshipIcon>()},
+	    {"shown worship icons", shownIcons},
+	    {"picked aggression leashes on the own temple", pickedOnOwn},
+	    {"picked aggression leashes on other temples", pickedOnOther},
+	    {"players with an own temple", withOwn},
+	    {"own temples made last", ownMadeLast},
+	    {"temples of players with no own temple", templesWithNoOwn},
 	};
 }
 

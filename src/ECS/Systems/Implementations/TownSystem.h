@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -16,7 +17,9 @@
 
 #include "3D/MapCoords.h"
 #include "Common/FramePace.h"
+#include "ECS/DrawnPlace.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/TownPlanning.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
 #error "Locator interface implementations should only be included in Locator.cpp, use interface instead."
@@ -37,13 +40,13 @@ class TownSystem final: public TownSystemInterface
 public:
 	/// Keeps the towns' lists of buildings and homeless people as they go from the world
 	TownSystem();
-	virtual ~TownSystem();
+	~TownSystem() override;
 	TownSystem(const TownSystem&) = delete;
 	TownSystem& operator=(const TownSystem&) = delete;
 
 	[[nodiscard]] entt::entity FindAbodeWithSpace(entt::entity town, entt::entity villager, float leastScore) const override;
 	[[nodiscard]] entt::entity FindClosestTown(const glm::vec3& point) const override;
-	[[nodiscard]] entt::entity NearestBuilding(glm::vec2 point) const override;
+	[[nodiscard]] entt::entity NearestBuilding(const map_coords::MapCoords& point) const override;
 	[[nodiscard]] entt::entity NearestTown(glm::vec2 point, float reach,
 	                                       const std::function<bool(entt::entity)>& accepts) const override;
 	bool AddVillagerToTown(entt::entity town, entt::entity villager) override;
@@ -62,7 +65,13 @@ public:
 	                                     entt::entity ignore) const override;
 	[[nodiscard]] std::optional<glm::vec2> FindClearArea(glm::vec2 point, float searchRadius, float step, float radius,
 	                                                     ClearAreaFilter filter, entt::entity ignore) const override;
-	glm::vec2 GetCongregationPos(entt::entity town) override;
+	[[nodiscard]] bool CheckForClearAreaCoords(const map_coords::MapCoords& point, float radius, ClearAreaFilter filter,
+	                                           entt::entity ignore) const override;
+	[[nodiscard]] std::optional<map_coords::MapCoords> FindClearAreaCoords(map_coords::MapCoords coords, float searchRadius,
+	                                                                       float step, float radius, ClearAreaFilter filter,
+	                                                                       entt::entity ignore) const override;
+	map_coords::MapCoords GetCongregationPos(entt::entity town) override;
+	[[nodiscard]] bool KeepsCongregationPos(entt::entity town) const override;
 	void BuildingCreated(entt::entity town, glm::vec2 position, float radius) override;
 	void StructuresChanged(entt::entity town) override;
 	[[nodiscard]] bool IsInStateOfEmergency(entt::entity town) const override;
@@ -76,10 +85,17 @@ public:
 	[[nodiscard]] bool DesiresChanged(entt::entity town) const override;
 	void ClaimTown(entt::entity town, PlayerNames player) override;
 	void BuildingLeft(entt::entity town) override;
-	std::optional<TemporaryStore> TemporaryStorePile(entt::entity town, glm::vec2 from, ResourceType type) override;
+	std::optional<TemporaryStore> TemporaryStorePile(entt::entity town, const map_coords::MapCoords& from,
+	                                                 ResourceType type) override;
 	void SetStoragePit(entt::entity town, entt::entity pit) override;
 	void StoragePitGone(entt::entity town, entt::entity pit) override;
 	void UpdateFrame(std::chrono::milliseconds frameRealTime, bool landDrawn) override;
+	[[nodiscard]] std::optional<uint32_t> BeliefSymbolsOf(entt::entity centre) const override;
+	void MakeBeliefSymbolsAgain() override;
+	[[nodiscard]] std::span<const entt::entity> CentresInDrawOrder() const override;
+	[[nodiscard]] const town_centre_links::Links* FrameLinks() const override;
+	[[nodiscard]] const drawn_place::DrawnPlaces* FrameDrawnPlaces() const override;
+	[[nodiscard]] std::optional<size_t> FramePlayerNumbers() const override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 
@@ -103,15 +119,31 @@ private:
 	/// At the town's turn it forgets its temporary piles that have gone, and removes the empty ones once it has a
 	/// storage pit that works
 	static void TemporaryStoresTurn(entt::entity town);
-	/// FindClearArea from a place in whole map units, with no change to metres first
-	[[nodiscard]] std::optional<glm::vec2> FindClearAreaFrom(map_coords::MapCoords coords, float searchRadius, float step,
-	                                                         float radius, ClearAreaFilter filter, entt::entity ignore) const;
 
 	Registry* _registry {nullptr};
 	std::vector<entt::connection> _connections;
 	/// Each village centre's effect of its symbols of belief
 	std::unordered_map<entt::entity, uint32_t> _beliefSymbols;
+	/// The effects of the symbols that the next frame removes, because the centres make their symbols again
+	std::vector<uint32_t> _oldBeliefSymbols;
+	/// The village centres in the order that they draw, the newest first, and the centres present at the last frame
+	std::vector<entt::entity> _centreDrawOrder;
+	std::vector<entt::entity> _presentCentres;
+	/// The centres that show the symbols of belief at this frame, in the order of their step
+	std::vector<entt::entity> _symbolCentres;
+	/// The effect of the symbols of each of these centres, as the step of the frame knows it
+	std::vector<uint32_t> _symbolEffects;
 	/// When the symbols of belief take their next step
 	frame_pace::Pace _beliefPace;
+	/// The totem and the town of each centre, found again for each frame. The lists keep their memory from frame to frame.
+	town_centre_links::Links _frameLinks;
+	/// Whether the links are current: only while the symbols take their step in a frame
+	bool _frameLinksCurrent {false};
+	/// The finder of the drawn places, kept only while the symbols take their step in a frame
+	std::optional<drawn_place::DrawnPlaces> _frameDrawnPlaces;
+	/// The count of the player numbers of the game, kept only while the symbols take their step in a frame
+	std::optional<size_t> _framePlayerNumbers;
+	/// The lists of the choice of what each town mends, kept from turn to turn for their memory
+	town_planning::MendLists _mendLists;
 };
 } // namespace openblack::ecs::systems

@@ -52,6 +52,10 @@ struct Situation
 {
 	/// The creature is the first creature of the local player
 	bool primaryCreature {false};
+	/// The creature belongs to the local player
+	bool ownCreature {false};
+	/// The debug option is on that mirrors every creature of the local player
+	bool mirrorEveryOwnCreature {false};
 	/// A land block is under the creature
 	bool onBlock {false};
 	/// Some part of the block's box is in the camera's view
@@ -62,6 +66,8 @@ struct Situation
 	float height {0.0f};
 	/// How far the creature has fizzed out of sight, 0 to 1
 	float fizz {0.0f};
+	/// The player's "maximum detail" option is on. Then the block can be at any distance.
+	bool maximumDetail {false};
 };
 
 /// Whether the game mirrors the creature's body in the sea

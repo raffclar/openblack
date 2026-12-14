@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "RenderingSystemCommon.h"
 
@@ -108,8 +108,14 @@ RenderContext::RenderContext()
     , rootsPileInstanceBuffer(BGFX_INVALID_HANDLE)
 {
 }
+RenderContext::RenderContext(const RenderContext& other) = default;
+RenderContext& RenderContext::operator=(const RenderContext& other) = default;
 RenderContext::~RenderContext()
 {
+	if (!ownsBuffers.owns)
+	{
+		return;
+	}
 	for (const auto& handle : {instanceUniformBuffer, treeInstanceUniformBuffer, partialBuildInstanceBuffer, heldInstanceBuffer,
 	                           soulInstanceBuffer, rootsPileInstanceBuffer})
 	{
@@ -128,6 +134,20 @@ RenderingSystemCommon::~RenderingSystemCommon()
 	{
 		Locator::graphicsDevice::value().GetDataGivers().Remove(this);
 	}
+}
+
+const RenderContext& RenderingSystemCommon::KeepContextForDraw()
+{
+	// The copy assignment keeps the memory of the vectors of the last copy
+	if (!_keptContext)
+	{
+		_keptContext = std::make_unique<RenderContext>(_renderContext);
+	}
+	else
+	{
+		*_keptContext = _renderContext;
+	}
+	return *_keptContext;
 }
 
 void RenderingSystemCommon::SetDirty()
@@ -202,6 +222,7 @@ void RenderingSystemCommon::UploadRootsPiles()
 void RenderingSystemCommon::PrepareDraw(bool drawBoundingBox, bool drawFootpaths, bool drawStreams, DrawUse use)
 {
 	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "RenderingSystem::PrepareDraw");
+	++_contextWrites;
 	const auto& registry = Locator::entitiesRegistry::value();
 	// The graphics device keeps no copy of the instance buffers. After a restore of the device the next draw gives all
 	// the instances again into the draw lists that it has.
@@ -349,10 +370,13 @@ void RenderingSystemCommon::SlideTextures()
 	    [this](const SlidingTexture& sliding, const Mesh& mesh) {
 		    for (auto* descs : {&_renderContext.instancedDrawDescs, &_renderContext.fadingDrawDescs})
 		    {
-			    if (const auto found = descs->find(mesh.id); found != descs->end())
+			    for (const bool followsLand : {false, true})
 			    {
-				    found->second.uvOffset = sliding.offset;
-				    found->second.uvOffsetByMaterial = true;
+				    if (const auto found = descs->find({.mesh = mesh.id, .followsLand = followsLand}); found != descs->end())
+				    {
+					    found->second.uvOffset = sliding.offset;
+					    found->second.uvOffsetByMaterial = true;
+				    }
 			    }
 		    }
 	    });

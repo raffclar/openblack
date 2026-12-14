@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ForestSystem.h"
 
@@ -47,6 +47,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
+#include "ECS/DrinkingWater.h"
 #include "ECS/FixedKinds.h"
 #include "ECS/GameEndConditions.h"
 #include "ECS/GamePlayers.h"
@@ -92,8 +93,8 @@ constexpr float k_TwoPi = 2.0f * std::numbers::pi_v<float>;
 /// A tree is added beside another no sooner than this many turns after the last; trying so many turns round it, a
 /// sixteenth of a half turn apart, and so many distances at each, from 5 m
 constexpr uint32_t k_TreeAddingGapTurns = 40;
-constexpr float k_TreeAddingTurns = 32.0f;
-constexpr float k_TreeAddingTries = 5.0f;
+constexpr uint32_t k_TreeAddingTurns = 32;
+constexpr uint32_t k_TreeAddingTries = 5;
 constexpr float k_TreeAddingStepAngle = std::numbers::pi_v<float> / 16.0f;
 constexpr uint32_t k_TreeAddingNearest = 5;
 constexpr uint32_t k_TreeAddingDistances = 5;
@@ -109,26 +110,35 @@ ecs::Registry& EntityRegistry()
 	return Locator::entitiesRegistry::value();
 }
 
-/// The cell of the land a point is in, none off the map
-std::optional<glm::u16vec2> CellOf(glm::vec3 point)
+/// The cell of the land that a map position is in, none off the map. The cell comes from the map position. Metres near
+/// the edge of a cell can give the cell next to it.
+std::optional<glm::u16vec2> CellOf(const map_coords::MapCoords& place)
 {
-	const auto x = static_cast<int32_t>(std::floor(point.x / LandIslandInterface::k_CellSize));
-	const auto z = static_cast<int32_t>(std::floor(point.z / LandIslandInterface::k_CellSize));
-	if (x < 0 || z < 0 || x >= LandIslandInterface::k_MapCellsPerSide || z >= LandIslandInterface::k_MapCellsPerSide)
+	const auto cell = map_coords::Cell(place);
+	if (cell.x >= LandIslandInterface::k_MapCellsPerSide || cell.y >= LandIslandInterface::k_MapCellsPerSide)
 	{
 		return std::nullopt;
 	}
-	return glm::u16vec2(static_cast<uint16_t>(x), static_cast<uint16_t>(z));
+	return glm::u16vec2(static_cast<uint16_t>(cell.x), static_cast<uint16_t>(cell.y));
+}
+
+/// The point of the world where the forest miracle was cast first: the land at its map position
+glm::vec3 OriginalCastPoint(const Spell& miracle)
+{
+	const auto& place = miracle.originalCastPlace;
+	return Locator::terrainSystem::has_value()
+	           ? map_coords::ToWorld(Locator::terrainSystem::value(), place)
+	           : glm::vec3(map_coords::ToMetres(place.x), place.altitude, map_coords::ToMetres(place.z));
 }
 
 /// Land a tree may stand on: on the map and not under water
-bool IsLand(glm::vec3 point)
+bool IsLand(const map_coords::MapCoords& place)
 {
 	if (!Locator::terrainSystem::has_value())
 	{
 		return false;
 	}
-	const auto cell = CellOf(point);
+	const auto cell = CellOf(place);
 	if (!cell.has_value())
 	{
 		return false;
@@ -139,14 +149,15 @@ bool IsLand(glm::vec3 point)
 
 /// Where a tree may be planted: on land, in a cell whose first thing that stays put has no fixed mark. The game does not
 /// look at the other things of the cell, so a building behind a tree or a pile in the list does not stop a tree.
-bool ValidPlaceForTree(glm::vec3 point)
+bool ValidPlaceForTree(const map_coords::MapCoords& place)
 {
-	if (!IsLand(point) || !Locator::entitiesMap::has_value())
+	const auto cell = CellOf(place);
+	if (!IsLand(place) || !cell.has_value() || !Locator::entitiesMap::has_value())
 	{
 		return false;
 	}
 	const auto& registry = EntityRegistry();
-	return !fixed_kinds::CellIsFixed(Locator::entitiesMap::value().GetFixedInGridCell(point),
+	return !fixed_kinds::CellIsFixed(Locator::entitiesMap::value().GetFixedInGridCell(*cell),
 	                                 [&registry](entt::entity thing) { return fixed_kinds::IsFixedKind(registry, thing); });
 }
 
@@ -157,12 +168,12 @@ bool FreeForAddedTree(const map_coords::MapCoords& spot)
 	return !Locator::fixedOutlineSystem::has_value() || Locator::fixedOutlineSystem::value().IsOkToCreateAt(spot);
 }
 
-/// The ground's material at a point, as the trees see it: deep snow is snow whatever lies under it. Else it is the
-/// material of the cell's country at the cell's altitude, also on a cell with water.
-uint16_t MaterialAt(glm::vec3 point)
+/// The ground's material at a map position, as the trees see it: deep snow is snow whatever lies under it. Else it is
+/// the material of the cell's country at the cell's altitude, also on a cell with water.
+uint16_t MaterialAt(const map_coords::MapCoords& place)
 {
 	std::optional<uint16_t> type;
-	const auto cell = CellOf(point);
+	const auto cell = CellOf(place);
 	if (cell.has_value() && Locator::terrainSystem::has_value())
 	{
 		const auto& land = Locator::terrainSystem::value();
@@ -181,8 +192,9 @@ uint16_t MaterialAt(glm::vec3 point)
 		}
 	}
 	// The ground is snow by the lying snow in the weather of the cell, which is half of the snow depth
+	const auto point = map_coords::ToMetres(place);
 	const float snow = Locator::weatherSystem::has_value()
-	                       ? static_cast<float>(Locator::weatherSystem::value().GetWeather({point.x, 0.0f, point.z}).snowCover)
+	                       ? static_cast<float>(Locator::weatherSystem::value().GetWeather({point.x, 0.0f, point.y}).snowCover)
 	                       : 0.0f;
 	return creature_audio::TerrainMaterial(type, snow);
 }
@@ -207,10 +219,26 @@ void Resize(entt::entity entity, float scale)
 	}
 }
 
+/// The trees of each forest, by its number, in the order of a walk of the trees with a forest and a place
+using TreesByForest = ForestTreeLists;
+
+/// Puts each tree of a forest into the list of its forest, in the order of the walk that ListedTrees does
+TreesByForest SortTreesByForest(const ecs::Registry& registry)
+{
+	TreesByForest trees;
+	registry.Each<const Tree, const ForestMember, const Transform>(
+	    [&trees](entt::entity tree, const Tree& /*unused*/, const ForestMember& member, const Transform& /*unused*/) {
+		    trees[member.forest].push_back(tree);
+	    });
+	return trees;
+}
+
 /// A forest's growing or grown trees, the nearest its place first and, of those as near, the one listed first. The
-/// distances go from the map position of each tree to the map position of the forest.
+/// distances go from the map position of each tree to the map position of the forest. With the trees of each forest,
+/// the search looks only at the trees of this forest. These lists must be in the order of the walk, and no tree can
+/// join the forest or go after they were made.
 std::vector<entt::entity> ListedTrees(const ecs::Registry& registry, uint32_t forest, bool growing,
-                                      const map_coords::MapCoords& centre)
+                                      const map_coords::MapCoords& centre, const TreesByForest* byForest = nullptr)
 {
 	struct Listed
 	{
@@ -219,15 +247,31 @@ std::vector<entt::entity> ListedTrees(const ecs::Registry& registry, uint32_t fo
 		entt::entity tree;
 	};
 	std::vector<Listed> trees;
-	registry.Each<const Tree, const ForestMember, const Transform>(
-	    [&](entt::entity tree, const Tree& /*unused*/, const ForestMember& member, const Transform& /*unused*/) {
-		    if (member.forest == forest && member.growing == growing)
-		    {
-			    trees.push_back({.distance = gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, tree), centre),
-			                     .listed = member.listed,
-			                     .tree = tree});
-		    }
-	    });
+	const auto look = [&](entt::entity tree, const ForestMember& member) {
+		if (member.forest == forest && member.growing == growing)
+		{
+			trees.push_back({.distance = gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, tree), centre),
+			                 .listed = member.listed,
+			                 .tree = tree});
+		}
+	};
+	if (byForest != nullptr)
+	{
+		if (const auto found = byForest->find(forest); found != byForest->end())
+		{
+			for (const auto tree : found->second)
+			{
+				look(tree, registry.Get<const ForestMember>(tree));
+			}
+		}
+	}
+	else
+	{
+		registry.Each<const Tree, const ForestMember, const Transform>(
+		    [&look](entt::entity tree, const Tree& /*unused*/, const ForestMember& member, const Transform& /*unused*/) {
+			    look(tree, member);
+		    });
+	}
 	std::ranges::sort(trees, [](const Listed& a, const Listed& b) {
 		return a.distance != b.distance ? a.distance < b.distance : a.listed < b.listed;
 	});
@@ -237,9 +281,9 @@ std::vector<entt::entity> ListedTrees(const ecs::Registry& registry, uint32_t fo
 	return sorted;
 }
 
-/// The land's alignment at a place: each player's influence there times their alignment, no more than wholly good or
-/// evil
-float LandAlignmentAt(const glm::vec3& position)
+/// The land's alignment at a map position: each player's influence there times their alignment, no more than wholly
+/// good or evil
+float LandAlignmentAt(const map_coords::MapCoords& place)
 {
 	if (!Locator::influenceSystem::has_value() || !Locator::alignmentSystem::has_value())
 	{
@@ -247,22 +291,30 @@ float LandAlignmentAt(const glm::vec3& position)
 	}
 	const auto& influence = Locator::influenceSystem::value();
 	const auto& alignment = Locator::alignmentSystem::value();
+	// The influence of all players at the place comes from one pass over their sources
+	const auto influences = influence.PlayerInfluences(place);
 	float sum = 0.0f;
 	for (const auto player : ecs::game_players::All())
 	{
-		sum += alignment.GetPlayerAlignment(player) * influence.PlayerInfluence(player, position);
+		// A player with no influence at the place adds nothing to the sum
+		if (const float influenceHere = influences.at(static_cast<size_t>(player)); influenceHere != 0.0f)
+		{
+			sum += alignment.GetPlayerAlignment(player) * influenceHere;
+		}
 	}
 	return std::clamp(sum, -1.0f, 1.0f);
 }
 
-/// How wet the ground is under a tree for its growing
-int WetnessAt(const glm::vec3& position)
+/// How wet the ground is under a tree for its growing. The weather comes from the point of the map position of the tree,
+/// at the given height.
+int WetnessAt(const map_coords::MapCoords& place, float height)
 {
 	if (!Locator::weatherSystem::has_value())
 	{
 		return 0;
 	}
-	const auto here = Locator::weatherSystem::value().GetWeather(position);
+	const auto metres = map_coords::ToMetres(place);
+	const auto here = Locator::weatherSystem::value().GetWeather({metres.x, height, metres.y});
 	return forest_growth::Wetness(here.rain, here.snowCover);
 }
 
@@ -298,7 +350,30 @@ PlayerNames MostInfluentialPlayerAt(const ecs::Registry& registry, glm::vec3 poi
 	std::ranges::sort(players, {}, &influence_rules::PlayerInfluenceAt::player);
 	return influence_rules::MostInfluentialPlayer(players);
 }
+/// The point of a forest nearest a map position, in whole map units: on its big forest's edge towards the position, or
+/// else the forest's place
+map_coords::MapCoords NearestMapPointOf(entt::entity forest, const map_coords::MapCoords& to)
+{
+	const auto& registry = EntityRegistry();
+	const auto& record = registry.Get<const LandForest>(forest);
+	if (record.bigForest != entt::null && registry.Valid(record.bigForest))
+	{
+		const auto& at = registry.Get<const Transform>(record.bigForest).position;
+		return ecs::land_forests::EdgeTowards(map_coords::FromMetres(glm::xz(at)),
+		                                      object_measures::TwoDRadius(registry, record.bigForest), to);
+	}
+	return map_coords::FromMetres(glm::xz(registry.Get<const Transform>(forest).position));
+}
+
 } // namespace
+
+ForestSystem::ForestSystem()
+{
+	if (Locator::entitiesRegistry::has_value())
+	{
+		_magicTreeGone = EntityRegistry().OnDestroy<MagicTree>().connect<&ForestSystem::OnMagicTreeGone>(*this);
+	}
+}
 
 void ForestSystem::SaveState(reflection::BinaryWriter& out) const
 {
@@ -333,8 +408,11 @@ uint32_t ForestSystem::Plant(entt::entity spell, Spell& miracle, float tribalPow
 	auto& random = Locator::gameRandom::value();
 	// The event that plants it has just been paid for, so it has strength
 	const auto count = forest::TreesWeCanAfford(miracle.maxObjectsToCreate, trees->finalNoTrees, 1.0f);
-	const auto centre = miracle.castPosition;
-	const auto& kinds = info.terrainMaterial.at(forest::MaterialRow(MaterialAt(centre), info.terrainMaterial.size()));
+	// The trees go round the map position where the miracle was cast first, and take their kinds and sizes from it
+	const auto& castPlace = miracle.originalCastPlace;
+	const auto centre = OriginalCastPoint(miracle);
+	const auto castMetres = map_coords::ToMetres(castPlace);
+	const auto& kinds = info.terrainMaterial.at(forest::MaterialRow(MaterialAt(castPlace), info.terrainMaterial.size()));
 	const auto& effect = magic::GetMagicEffectInfo(info, miracle.magicType);
 
 	entt::entity forestEntity = entt::null;
@@ -343,18 +421,18 @@ uint32_t ForestSystem::Plant(entt::entity spell, Spell& miracle, float tribalPow
 	for (uint32_t i = 0; i < count; ++i)
 	{
 		const auto offset = forest::SpiralOffset(i, count);
-		const auto spot = forest::TreeSpot(glm::xz(centre), offset);
+		const auto spot = forest::TreeSpot(castMetres, offset);
 		const auto xz = map_coords::ToMetres(spot);
 		glm::vec3 point(xz.x, 0.0f, xz.y);
 		// A slot with no room is passed over, never tried again
-		if (!ValidPlaceForTree(point) || planted.size() >= count)
+		if (!ValidPlaceForTree(spot) || planted.size() >= count)
 		{
 			continue;
 		}
 		const auto type = forest::SpeciesFor(kinds.magicTreeTypes, random.GameRand(4));
 		const float yaw = random.GameFloatRand(k_TwoPi);
 		point.y = Locator::terrainSystem::value().GetHeightAt({point.x, point.z});
-		const float target = forest::TargetScaleAt(map_coords::FromMetres(glm::xz(centre)), spot);
+		const float target = forest::TargetScaleAt(castPlace, spot);
 		// The miracle's trees make a forest of their own, one of the land's forests with the land's next number, made
 		// where its first tree stands
 		if (forestEntity == entt::null)
@@ -392,38 +470,79 @@ uint32_t ForestSystem::Plant(entt::entity spell, Spell& miracle, float tribalPow
 	}
 	if (forestEntity != entt::null)
 	{
-		registry.Get<MagicForest>(forestEntity).trees = planted;
+		auto& forest = registry.Get<MagicForest>(forestEntity);
+		forest.trees = planted;
+		forest.landForest = LandForestOf(forestId).value_or(entt::null);
 	}
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Magic: a forest planted {} of {} trees on material {}", planted.size(), count,
-	                    MaterialAt(centre));
+	                    MaterialAt(castPlace));
 	miracle.forestPlanted = true;
 	miracle.objectCount = static_cast<uint32_t>(planted.size());
 	registry.SetLayoutDirty();
 	return miracle.objectCount;
 }
 
-bool ForestSystem::CanGrowAt(glm::vec3 point) const
+uint32_t ForestSystem::RestoreForest(entt::entity spell, Spell& miracle, entt::entity landForest)
+{
+	auto& registry = EntityRegistry();
+	const auto* land =
+	    landForest != entt::null && registry.Valid(landForest) ? registry.TryGet<const LandForest>(landForest) : nullptr;
+	if (land == nullptr)
+	{
+		return 0;
+	}
+	// The trees of the spell in its forest, the grown trees first, then the trees that grow, in the order of the forest
+	std::vector<entt::entity> trees;
+	for (const bool growing : {false, true})
+	{
+		std::ranges::copy_if(TreesOf(landForest, growing), std::back_inserter(trees),
+		                     [&registry](entt::entity tree) { return registry.AllOf<MagicTree>(tree); });
+	}
+	// The forest stands where its forest of the land stands
+	const auto* place = registry.TryGet<const Transform>(landForest);
+	const auto forestEntity = registry.Create();
+	const auto centre = OriginalCastPoint(miracle);
+	registry.Assign<Transform>(forestEntity, place != nullptr ? place->position : centre, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<MagicForest>(
+	    forestEntity,
+	    MagicForest {
+	        .spell = spell, .player = miracle.caster.player, .centre = centre, .trees = trees, .landForest = landForest});
+	for (const auto tree : trees)
+	{
+		registry.Get<MagicTree>(tree).forest = forestEntity;
+	}
+	miracle.objectCount = static_cast<uint32_t>(trees.size());
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Forest: a forest miracle takes its forest {} again with {} trees", land->id,
+	                    trees.size());
+	return miracle.objectCount;
+}
+
+bool ForestSystem::CanGrowAt(const map_coords::MapCoords& place) const
 {
 	if (!Locator::entitiesMap::has_value())
 	{
 		return false;
 	}
-	// No building's fire would be inside the forest: no abode in the cell (fields aren't abodes here) whose fire, at the
-	// abode's place and as wide as its model on the ground, takes in the point, measured across the land in whole map
-	// units
+	// No building's fire would be inside the forest: no abode in the cell (fields are not abodes here) whose fire, at the
+	// abode's map position and as wide as its model on the ground, takes in the point. The distance is between the two
+	// map positions.
+	const map_coords::MapCoords at {.x = place.x, .z = place.z, .altitude = 0.0f};
+	const auto cell = CellOf(at);
+	if (!cell.has_value())
+	{
+		return false;
+	}
 	const auto& registry = EntityRegistry();
-	const auto& fixed = Locator::entitiesMap::value().GetFixedInGridCell(point);
-	const auto at = map_coords::FromMetres(glm::xz(point));
+	const auto& fixed = Locator::entitiesMap::value().GetFixedInGridCell(*cell);
 	const bool clear = std::ranges::none_of(fixed, [&registry, at](entt::entity entity) {
-		const auto* transform = registry.TryGet<const Transform>(entity);
-		if (!registry.AnyOf<Abode>(entity) || registry.AnyOf<Field>(entity) || transform == nullptr)
+		if (!registry.AnyOf<Abode>(entity) || registry.AnyOf<Field>(entity) || !registry.AllOf<Transform>(entity))
 		{
 			return false;
 		}
-		const auto fireCentre = map_coords::FromMetres(glm::xz(transform->position));
+		const auto fireCentre = ecs::thing_map_place::Of(registry, entity);
 		return gutils::GetDistanceInMetres(at, fireCentre) < object_measures::TwoDRadius(registry, entity);
 	});
-	return clear && ValidPlaceForTree(point);
+	return clear && ValidPlaceForTree(at);
 }
 
 bool ForestSystem::HasTrees(entt::entity spell) const
@@ -432,6 +551,102 @@ bool ForestSystem::HasTrees(entt::entity spell) const
 	EntityRegistry().Each<const MagicForest>(
 	    [&found, spell](const MagicForest& forest) { found = found || (forest.spell == spell && !forest.trees.empty()); });
 	return found;
+}
+
+magic::forest::MiracleForest ForestSystem::ForestOf(entt::entity spell) const
+{
+	auto state = magic::forest::MiracleForest::None;
+	EntityRegistry().Each<const MagicForest>([&state, spell](const MagicForest& forest) {
+		if (forest.spell == spell && state == magic::forest::MiracleForest::None)
+		{
+			state = forest.gone ? magic::forest::MiracleForest::Gone : magic::forest::MiracleForest::Standing;
+		}
+	});
+	return state;
+}
+
+void ForestSystem::LetGoOfGoneForest(entt::entity spell)
+{
+	auto& registry = EntityRegistry();
+	std::vector<entt::entity> gone;
+	registry.Each<const MagicForest>([&gone, spell](entt::entity entity, const MagicForest& forest) {
+		if (forest.spell == spell && forest.gone)
+		{
+			gone.push_back(entity);
+		}
+	});
+	for (const auto entity : gone)
+	{
+		const auto land = registry.Get<const MagicForest>(entity).landForest;
+		if (land != entt::null && registry.Valid(land))
+		{
+			registry.Destroy(land);
+		}
+		registry.Destroy(entity);
+	}
+}
+
+void ForestSystem::OnMagicTreeGone(entt::registry& registry, entt::entity tree)
+{
+	const auto* magic = registry.try_get<const MagicTree>(tree);
+	if (magic == nullptr || magic->forest == entt::null || !registry.valid(magic->forest))
+	{
+		return;
+	}
+	auto* forest = registry.try_get<MagicForest>(magic->forest);
+	if (forest == nullptr || forest->gone)
+	{
+		return;
+	}
+	// The trees that are left in the forest of the land, a tree in the hand among them, or else in the miracle's list
+	size_t left = 0;
+	const auto* land = forest->landForest != entt::null && registry.valid(forest->landForest)
+	                       ? registry.try_get<const LandForest>(forest->landForest)
+	                       : nullptr;
+	if (land != nullptr)
+	{
+		const auto id = land->id;
+		EntityRegistry().Each<const Tree, const ForestMember>(
+		    [&left, id, tree](entt::entity other, const Tree& /*unused*/, const ForestMember& member) {
+			    if (other != tree && member.forest == id)
+			    {
+				    ++left;
+			    }
+		    });
+	}
+	else
+	{
+		left = static_cast<size_t>(std::ranges::count_if(
+		    forest->trees, [&registry, tree](entt::entity other) { return other != tree && registry.valid(other); }));
+	}
+	if (!magic::forest::GoesWithTree(true, left))
+	{
+		return;
+	}
+	// The forest goes with its last tree. Its miracle sees this at its next turn and closes down.
+	forest->gone = true;
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Forest: the last tree #{} of a forest miracle went, and its forest goes",
+	                    entt::to_integral(tree));
+}
+
+void ForestSystem::RemoveGoneLandForests()
+{
+	auto& registry = EntityRegistry();
+	std::vector<entt::entity> lands;
+	registry.Each<MagicForest>([&lands, &registry](MagicForest& forest) {
+		if (forest.gone && forest.landForest != entt::null)
+		{
+			if (registry.Valid(forest.landForest))
+			{
+				lands.push_back(forest.landForest);
+			}
+			forest.landForest = entt::null;
+		}
+	});
+	for (const auto land : lands)
+	{
+		registry.Destroy(land);
+	}
 }
 
 uint32_t ForestSystem::StandingTrees(entt::entity spell) const
@@ -461,7 +676,7 @@ std::optional<float> ForestSystem::TallestTreeOf(entt::entity spell) const
 		{
 			if (registry.Valid(tree))
 			{
-				height = std::max(height, world_objects::SizeOf(tree).height);
+				height = std::max(height, object_measures::Height(registry, tree));
 			}
 		}
 		tallest = height;
@@ -503,10 +718,10 @@ std::optional<entt::entity> ForestSystem::PlantBeside(entt::entity tree)
 	float angle = random.GameFloatRand(k_TwoPi);
 	// Round the tree at a step of a sixteenth of a half turn, each time at a whole number of metres from 5 to 9 and four
 	// more, two apart and wrapping round 10: 5, 7, 9, 1 and 3, say
-	for (float outer = 0.0f; outer < k_TreeAddingTurns; outer += 1.0f)
+	for (uint32_t outer = 0; outer < k_TreeAddingTurns; ++outer)
 	{
 		auto distance = random.GameRand(k_TreeAddingDistances) + k_TreeAddingNearest;
-		for (float inner = 0.0f; inner < k_TreeAddingTries; inner += 1.0f)
+		for (uint32_t inner = 0; inner < k_TreeAddingTries; ++inner)
 		{
 			const auto spot = base + gutils::GetPosFromAngle(angle, static_cast<float>(distance));
 			const glm::vec2 xz = map_coords::ToMetres(spot);
@@ -571,6 +786,8 @@ void ForestSystem::GrowForests()
 	{
 		return;
 	}
+	// A forest that went with the last tree of its forest miracle is no longer on the land
+	RemoveGoneLandForests();
 	auto& registry = EntityRegistry();
 	auto& random = Locator::gameRandom::value();
 	const auto& kinds = Locator::infoConstants::value().tree;
@@ -594,6 +811,9 @@ void ForestSystem::GrowForests()
 			++forest.grown;
 		}
 	});
+
+	// Each forest looks only at its own trees below. The trees that it plants join it after it looked at them.
+	const auto byForest = SortTreesByForest(registry);
 
 	// The newest forest first
 	std::vector<std::pair<uint32_t, entt::entity>> forests;
@@ -627,7 +847,7 @@ void ForestSystem::GrowForests()
 		// Its growing trees grow, the nearest its place first; a tree that leaves them is listed among the grown ones
 		if (trees.anyGrowing)
 		{
-			for (const auto tree : ListedTrees(registry, turns.id, true, centre))
+			for (const auto tree : ListedTrees(registry, turns.id, true, centre, &byForest))
 			{
 				auto& kind = registry.Get<Tree>(tree);
 				auto& transform = registry.Get<Transform>(tree);
@@ -637,8 +857,9 @@ void ForestSystem::GrowForests()
 				                                  .rainAccelerator = info.rainingAcceleratorMultiplier};
 				const auto step = forest_growth::TreeStep(
 				    kind.growthCountdown, kind.madeToGrow, transform.scale.x, kind.maxSize, info.growsAfterNumGameTurns, [&] {
-					    return forest_growth::Growth(growth, WetnessAt(transform.position),
-					                                 LandAlignmentAt(transform.position));
+					    // The weather and the alignment come from the map position of the tree, not from where it is drawn
+					    const auto place = ecs::thing_map_place::Of(registry, tree);
+					    return forest_growth::Growth(growth, WetnessAt(place, transform.position.y), LandAlignmentAt(place));
 				    });
 				// Only its size: what it stands in the way of stays as it was
 				if (step.size.has_value())
@@ -661,7 +882,7 @@ void ForestSystem::GrowForests()
 		{
 			continue;
 		}
-		const auto grown = ListedTrees(registry, turns.id, false, centre);
+		const auto grown = ListedTrees(registry, turns.id, false, centre, &byForest);
 		const auto pick = random.GameRand(forest_growth::ParentDraws(grown.size()));
 		if (pick < grown.size())
 		{
@@ -723,9 +944,12 @@ void ForestSystem::ProcessForests()
 					RemoveTree(tree);
 					return true;
 				}
-				Resize(tree, *after);
-				// A tree that withers comes out of the map's cells and goes in again. A tree that grows does not.
-				ecs::thing_map_place::Reinsert(tree);
+				// A tree that withers to a new size comes out of the map's cells at its old size and goes in again at its
+				// new size. A tree that grows does not.
+				if (*after != registry.Get<const Transform>(tree).scale.y)
+				{
+					ecs::thing_map_place::ReinsertWith(tree, [tree, size = *after]() { Resize(tree, size); });
+				}
 				return false;
 			});
 		}
@@ -742,8 +966,22 @@ void ForestSystem::ProcessForests()
 		{
 			spell->objectCount = static_cast<uint32_t>(forest.trees.size());
 		}
-		// A forest left with no trees goes as any forest does, some while later
 	});
+	// A forest that went with its last tree goes from the land at once. With no miracle left to see this, its record
+	// goes too. A miracle that is still there lets go of the record at its next turn.
+	std::vector<entt::entity> records;
+	registry.Each<const MagicForest>([&records, &registry](entt::entity entity, const MagicForest& forest) {
+		if (forest.gone &&
+		    (forest.spell == entt::null || !registry.Valid(forest.spell) || !registry.AllOf<Spell>(forest.spell)))
+		{
+			records.push_back(entity);
+		}
+	});
+	RemoveGoneLandForests();
+	for (const auto record : records)
+	{
+		registry.Destroy(record);
+	}
 	if (resized)
 	{
 		registry.SetDirty();
@@ -787,18 +1025,80 @@ std::vector<entt::entity> ForestSystem::LandForests() const
 
 std::optional<entt::entity> ForestSystem::LandForestOf(uint32_t id) const
 {
-	const auto& registry = EntityRegistry();
-	for (const auto forest : LandForests())
-	{
-		if (registry.Get<const LandForest>(forest).id == id)
+	// Two forests can have the same number. The answer is the first in the order of LandForests, which is the newest. A
+	// single walk finds it with no list and no sort.
+	std::optional<std::pair<uint32_t, entt::entity>> newest;
+	EntityRegistry().Each<const LandForest>([id, &newest](entt::entity forest, const LandForest& record) {
+		const std::pair made {record.made, forest};
+		if (record.id == id && (!newest.has_value() || made > *newest))
 		{
-			return forest;
+			newest = made;
 		}
+	});
+	if (!newest.has_value())
+	{
+		return std::nullopt;
 	}
-	return std::nullopt;
+	return newest->second;
 }
 
 std::vector<entt::entity> ForestSystem::TreesOf(entt::entity forest, bool growing) const
+{
+	return TreesOfForest(forest, growing, nullptr);
+}
+
+size_t ForestSystem::TreeCountOf(entt::entity forest) const
+{
+	const auto& registry = EntityRegistry();
+	const auto* record = registry.Valid(forest) ? registry.TryGet<const LandForest>(forest) : nullptr;
+	if (record == nullptr)
+	{
+		return 0;
+	}
+	size_t count = 0;
+	registry.Each<const Tree, const ForestMember, const Transform>(
+	    [&count, id = record->id](entt::entity /*tree*/, const Tree& /*unused*/, const ForestMember& member,
+	                              const Transform& /*unused*/) {
+		    if (member.forest == id)
+		    {
+			    ++count;
+		    }
+	    });
+	return count;
+}
+
+ForestTreeLists ForestSystem::ListTreesOfForests(std::span<const entt::entity> forests) const
+{
+	const auto& registry = EntityRegistry();
+	ForestTreeLists lists;
+	for (const auto forest : forests)
+	{
+		if (const auto* record = registry.Valid(forest) ? registry.TryGet<const LandForest>(forest) : nullptr)
+		{
+			lists.try_emplace(record->id);
+		}
+	}
+	if (lists.empty())
+	{
+		return lists;
+	}
+	// The trees go into their lists in the order of the walk that ListedTrees does
+	registry.Each<const Tree, const ForestMember, const Transform>(
+	    [&lists](entt::entity tree, const Tree& /*unused*/, const ForestMember& member, const Transform& /*unused*/) {
+		    if (const auto found = lists.find(member.forest); found != lists.end())
+		    {
+			    found->second.push_back(tree);
+		    }
+	    });
+	return lists;
+}
+
+std::vector<entt::entity> ForestSystem::ListedTreesOf(entt::entity forest, bool growing, const ForestTreeLists& lists) const
+{
+	return TreesOfForest(forest, growing, &lists);
+}
+
+std::vector<entt::entity> ForestSystem::TreesOfForest(entt::entity forest, bool growing, const ForestTreeLists* lists) const
 {
 	const auto& registry = EntityRegistry();
 	const auto* record = registry.Valid(forest) ? registry.TryGet<const LandForest>(forest) : nullptr;
@@ -806,7 +1106,9 @@ std::vector<entt::entity> ForestSystem::TreesOf(entt::entity forest, bool growin
 	{
 		return {};
 	}
-	return ListedTrees(registry, record->id, growing, ecs::thing_map_place::Of(registry, forest));
+	// For a forest that is not in the lists, the search walks all the trees
+	const auto* listed = lists != nullptr && lists->contains(record->id) ? lists : nullptr;
+	return ListedTrees(registry, record->id, growing, ecs::thing_map_place::Of(registry, forest), listed);
 }
 
 float ForestSystem::WoodOf(entt::entity forest) const
@@ -858,13 +1160,10 @@ glm::vec3 ForestSystem::NearestPointOf(entt::entity forest, glm::vec3 to) const
 	const auto& record = registry.Get<const LandForest>(forest);
 	if (record.bigForest != entt::null && registry.Valid(record.bigForest))
 	{
-		// On the big forest's edge, towards the point
-		const auto& at = registry.Get<const Transform>(record.bigForest).position;
-		const glm::vec2 towards = glm::xz(to) - glm::xz(at);
-		const float length = glm::length(towards);
-		const auto edge =
-		    length > 0.0f ? towards / length * ecs::world_objects::SizeOf(record.bigForest).radius : glm::vec2(0.0f);
-		return {at.x + edge.x, at.y, at.z + edge.y};
+		// On the big forest's edge towards the point, in whole map units
+		const auto edge = NearestMapPointOf(forest, map_coords::FromMetres(glm::xz(to)));
+		return {map_coords::ToMetres(edge.x), registry.Get<const Transform>(record.bigForest).position.y,
+		        map_coords::ToMetres(edge.z)};
 	}
 	return registry.Get<const Transform>(forest).position;
 }
@@ -911,11 +1210,16 @@ uint32_t ForestSystem::TakeBigForestWood(entt::entity bigForest, uint32_t amount
 	}
 	if (taken.shrinksTo.has_value())
 	{
-		// Drawn and walked round at its new size, then a young pine is planted round its new edge
-		transform.scale = glm::vec3(*taken.shrinksTo);
-		const auto [centre, radius] = ecs::archetypes::GetFixedObstacleBoundingCircle(kind.meshId, transform);
-		registry.AssignOrReplace<Fixed>(bigForest, centre, radius);
-		ecs::thing_map_place::Reinsert(bigForest);
+		// Drawn and walked round at its new size, then a young pine is planted round its new edge. The size changes
+		// only when it is a new size. The big forest leaves the map's cells at its old size and goes in at its new size.
+		if (transform.scale.x != *taken.shrinksTo)
+		{
+			ecs::thing_map_place::ReinsertWith(bigForest, [&registry, &transform, &kind, bigForest, &taken]() {
+				transform.scale = glm::vec3(*taken.shrinksTo);
+				const auto [centre, radius] = ecs::archetypes::GetFixedObstacleBoundingCircle(kind.meshId, transform);
+				registry.AssignOrReplace<Fixed>(bigForest, centre, radius);
+			});
+		}
 		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Forest: big forest #{} shrinks to {:.3f} with {:.1f} wood left",
 		                    entt::to_integral(bigForest), *taken.shrinksTo, taken.woodLeft);
 		PlantPineAround(bigForest);
@@ -936,7 +1240,7 @@ std::optional<entt::entity> ForestSystem::PlantPineAround(entt::entity bigForest
 	const auto& land = Locator::terrainSystem::value();
 	const auto& map = Locator::entitiesMap::value();
 	// Its edge at its size now, about its own place
-	const float edge = ecs::world_objects::SizeOf(bigForest).radius;
+	const float edge = object_measures::TwoDRadius(registry, bigForest);
 	const glm::vec3 from = registry.Get<const Transform>(bigForest).position;
 	auto base = ecs::thing_map_place::Of(registry, bigForest);
 	base.altitude = from.y - land.GetHeightAt({from.x, from.z});
@@ -945,7 +1249,7 @@ std::optional<entt::entity> ForestSystem::PlantPineAround(entt::entity bigForest
 		const auto spot = base + gutils::GetPosFromAngle(random.GameFloatRand(k_TwoPi), edge);
 		const glm::vec2 xz = map_coords::ToMetres(spot);
 		const glm::vec3 point(xz.x, land.GetHeightAt(xz) + spot.altitude, xz.y);
-		if (!IsLand(point))
+		if (!IsLand(spot))
 		{
 			continue;
 		}
@@ -954,7 +1258,7 @@ std::optional<entt::entity> ForestSystem::PlantPineAround(entt::entity bigForest
 		const auto inCell = map.GetAllInCell(map_coords::Cell(spot));
 		const bool blocked = std::ranges::any_of(inCell, [&registry, &spot](entt::entity thing) {
 			return registry.AllOf<Transform>(thing) && big_forest::BlocksPine(spot, ecs::thing_map_place::Of(registry, thing),
-			                                                                  ecs::world_objects::SizeOf(thing).radius);
+			                                                                  object_measures::TwoDRadius(registry, thing));
 		});
 		if (blocked)
 		{
@@ -1011,18 +1315,19 @@ void ForestSystem::AssignForestsToTown(entt::entity townEntity)
 	const float reach = Locator::infoConstants::value().town.maxDistanceForTownForest;
 	// The distance starts at the main storage pit of the town. A town with no main storage pit gets its temporary pile
 	// for wood beside its gathering place, and the distance starts at the edge of that pile nearest the town.
-	std::optional<glm::vec3> from;
+	// All places are map positions: the place of the pit, or the edge of the pile nearest the place of the town.
+	std::optional<map_coords::MapCoords> from;
 	if (const auto pit = ecs::construction::StoragePitOf(townEntity); pit.has_value())
 	{
-		from = registry.Get<const Transform>(*pit).position;
+		from = ecs::thing_map_place::Of(registry, *pit);
 	}
 	if (!from.has_value() && Locator::townSystem::has_value())
 	{
-		const auto& centre = registry.Get<const Transform>(townEntity).position;
-		if (const auto store = Locator::townSystem::value().TemporaryStorePile(townEntity, glm::xz(centre), ResourceType::Wood);
+		if (const auto store = Locator::townSystem::value().TemporaryStorePile(
+		        townEntity, ecs::thing_map_place::Of(registry, townEntity), ResourceType::Wood);
 		    store.has_value())
 		{
-			from = glm::vec3(store->edge.x, 0.0f, store->edge.y);
+			from = store->edge;
 		}
 	}
 	auto& listed = registry.AssignOrReplace<TownForests>(townEntity);
@@ -1030,17 +1335,24 @@ void ForestSystem::AssignForestsToTown(entt::entity townEntity)
 	{
 		return;
 	}
-	for (const auto forest : LandForests())
+	// The distances are in whole map units. The land's forests are met newest first, and the town puts each forest that
+	// is near enough at the front of its list.
+	const auto forests = LandForests();
+	const auto& fromCoords = *from;
+	std::vector<ecs::land_forests::TownMeasure> measures;
+	measures.reserve(forests.size());
+	for (const auto forest : forests)
 	{
-		const float distance = glm::length(glm::xz(NearestPointOf(forest, *from)) - glm::xz(*from));
-		if (ecs::land_forests::NearTown(distance, reach, WoodOf(forest)))
-		{
-			listed.forests.push_back(forest);
-		}
+		measures.push_back({.distance = gutils::GetDistanceInMetres(NearestMapPointOf(forest, fromCoords), fromCoords),
+		                    .wood = WoodOf(forest)});
+	}
+	for (const auto i : ecs::land_forests::TownList(measures, reach))
+	{
+		listed.forests.push_back(forests.at(i));
 	}
 }
 
-std::optional<entt::entity> ForestSystem::NearestTownForest(entt::entity town, glm::vec3 point) const
+std::optional<entt::entity> ForestSystem::NearestTownForest(entt::entity town, const map_coords::MapCoords& place) const
 {
 	const auto& registry = EntityRegistry();
 	const auto* listed = town != entt::null && registry.Valid(town) ? registry.TryGet<const TownForests>(town) : nullptr;
@@ -1048,6 +1360,7 @@ std::optional<entt::entity> ForestSystem::NearestTownForest(entt::entity town, g
 	{
 		return std::nullopt;
 	}
+	const auto& here = place;
 	std::vector<entt::entity> forests;
 	std::vector<ecs::villager_work::ForestCandidate> candidates;
 	for (const auto forest : listed->forests)
@@ -1057,19 +1370,20 @@ std::optional<entt::entity> ForestSystem::NearestTownForest(entt::entity town, g
 		{
 			continue;
 		}
-		// Inside a big forest the forest is right there; outside it, at its edge
+		// Inside a big forest the forest is right there; outside it, at its edge. The distances are in whole map units.
 		float distance = 0.0f;
 		if (record->bigForest != entt::null && registry.Valid(record->bigForest))
 		{
 			const auto& at = registry.Get<const Transform>(record->bigForest).position;
-			if (glm::length(glm::xz(at) - glm::xz(point)) > ecs::world_objects::SizeOf(record->bigForest).radius)
+			if (gutils::GetDistanceInMetres(map_coords::FromMetres(glm::xz(at)), here) >
+			    object_measures::TwoDRadius(registry, record->bigForest))
 			{
-				distance = glm::length(glm::xz(NearestPointOf(forest, point)) - glm::xz(point));
+				distance = gutils::GetDistanceInMetres(NearestMapPointOf(forest, here), here);
 			}
 		}
 		else
 		{
-			distance = glm::length(glm::xz(NearestPointOf(forest, point)) - glm::xz(point));
+			distance = gutils::GetDistanceInMetres(NearestMapPointOf(forest, here), here);
 		}
 		forests.push_back(forest);
 		candidates.push_back({.distance = distance, .scenic = record->scenic});
@@ -1079,58 +1393,65 @@ std::optional<entt::entity> ForestSystem::NearestTownForest(entt::entity town, g
 	return best.has_value() ? std::optional(forests.at(*best)) : std::nullopt;
 }
 
-std::optional<entt::entity> ForestSystem::NearestForestWithTrees(glm::vec3 point, float reach) const
+std::optional<entt::entity> ForestSystem::NearestForestWithTrees(const map_coords::MapCoords& place, float reach) const
 {
 	const auto& registry = EntityRegistry();
-	std::optional<entt::entity> nearest;
-	float best = reach;
-	for (const auto forest : LandForests())
+	const auto forests = LandForests();
+	std::vector<ecs::land_forests::ReachMeasure> measures;
+	measures.reserve(forests.size());
+	for (const auto forest : forests)
 	{
-		const float distance = glm::length(glm::xz(registry.Get<const Transform>(forest).position) - glm::xz(point));
-		if (distance < best && (!TreesOf(forest, false).empty() || !TreesOf(forest, true).empty()))
-		{
-			best = distance;
-			nearest = forest;
-		}
+		measures.push_back({.distance = gutils::GetDistanceInMetres(place, ecs::thing_map_place::Of(registry, forest)),
+		                    .fits = !TreesOf(forest, false).empty() || !TreesOf(forest, true).empty()});
 	}
-	return nearest;
+	const auto nearest = ecs::land_forests::NearestWithin(measures, reach);
+	return nearest.has_value() ? std::optional(forests.at(*nearest)) : std::nullopt;
 }
 
-bool ForestSystem::RemoveEmptyForestNear(glm::vec3 point, float reach)
+bool ForestSystem::RemoveEmptyForestNear(const map_coords::MapCoords& place, float reach)
 {
 	auto& registry = EntityRegistry();
-	std::optional<entt::entity> nearest;
-	float best = reach;
-	for (const auto forest : LandForests())
+	const auto forests = LandForests();
+	std::vector<ecs::land_forests::ReachMeasure> measures;
+	measures.reserve(forests.size());
+	for (const auto forest : forests)
 	{
 		const auto& record = registry.Get<const LandForest>(forest);
-		const float distance = glm::length(glm::xz(registry.Get<const Transform>(forest).position) - glm::xz(point));
 		const bool hasBigForest = record.bigForest != entt::null && registry.Valid(record.bigForest);
-		if (distance < best && !hasBigForest && TreesOf(forest, false).empty() && TreesOf(forest, true).empty())
-		{
-			best = distance;
-			nearest = forest;
-		}
+		measures.push_back({.distance = gutils::GetDistanceInMetres(place, ecs::thing_map_place::Of(registry, forest)),
+		                    .fits = !hasBigForest && TreesOf(forest, false).empty() && TreesOf(forest, true).empty()});
 	}
-	if (!nearest.has_value())
+	const auto found = ecs::land_forests::NearestWithin(measures, reach);
+	if (!found.has_value())
 	{
 		return false;
 	}
+	const auto nearest = forests.at(*found);
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Forest: empty forest {} removed by a forester",
-	                    registry.Get<const LandForest>(*nearest).id);
-	registry.Destroy(*nearest);
+	                    registry.Get<const LandForest>(nearest).id);
+	registry.Destroy(nearest);
 	return true;
 }
 
 std::optional<entt::entity> ForestSystem::CentreTreeOf(entt::entity forest) const
+{
+	return CentreTreeOfForest(forest, nullptr);
+}
+
+std::optional<entt::entity> ForestSystem::ListedCentreTreeOf(entt::entity forest, const ForestTreeLists& lists) const
+{
+	return CentreTreeOfForest(forest, &lists);
+}
+
+std::optional<entt::entity> ForestSystem::CentreTreeOfForest(entt::entity forest, const ForestTreeLists* lists) const
 {
 	const auto& registry = EntityRegistry();
 	if (!registry.Valid(forest) || !registry.AllOf<LandForest>(forest))
 	{
 		return std::nullopt;
 	}
-	const auto grown = TreesOf(forest, false);
-	const auto growing = TreesOf(forest, true);
+	const auto grown = TreesOfForest(forest, false, lists);
+	const auto growing = TreesOfForest(forest, true, lists);
 	// The distances go through the map positions, as the lists of the forest measure them
 	const auto centre = ecs::thing_map_place::Of(registry, forest);
 	const auto distanceTo = [&](const std::vector<entt::entity>& trees) -> std::optional<float> {
@@ -1148,37 +1469,41 @@ std::optional<entt::entity> ForestSystem::CentreTreeOf(entt::entity forest) cons
 	return *pick == 0 ? grown.front() : growing.front();
 }
 
-std::optional<glm::vec3> ForestSystem::ForestLair(AnimalInfo kind, glm::vec3 from) const
+std::optional<map_coords::MapCoords> ForestSystem::ForestLair(AnimalInfo kind, const map_coords::MapCoords& from) const
 {
+	// The distances and the lair are map positions: the animal's own, and those of the forests and the trees
 	const auto& registry = EntityRegistry();
-	const auto own = map_coords::FromMetres(glm::xz(from));
-	const auto distanceTo = [&own](glm::vec3 at) { return gutils::GetDistance(own, map_coords::FromMetres(glm::xz(at))); };
+	const auto placeOf = [&registry](entt::entity thing) { return ecs::thing_map_place::Of(registry, thing); };
+	const auto distanceTo = [&from, &placeOf](entt::entity thing) { return gutils::GetDistance(from, placeOf(thing)); };
 	if (kind == AnimalInfo::Wolf)
 	{
 		// A wolf's flock goes to the nearest big forest first
 		std::vector<entt::entity> bigForests;
 		std::vector<int32_t> distances;
-		registry.Each<const BigForest, const Transform>([&](entt::entity big, const BigForest&, const Transform& at) {
+		registry.Each<const BigForest, const Transform>([&](entt::entity big, const BigForest&, const Transform&) {
 			bigForests.push_back(big);
-			distances.push_back(distanceTo(at.position));
+			distances.push_back(distanceTo(big));
 		});
 		if (const auto nearest = ecs::land_forests::Nearest(distances))
 		{
-			return registry.Get<const Transform>(bigForests[*nearest]).position;
+			return placeOf(bigForests[*nearest]);
 		}
 	}
 	// Then the forest the flock's rule chooses, at its grown tree nearest its place
 	const auto forests = LandForests();
 	std::vector<float> scores;
-	std::ranges::transform(forests, std::back_inserter(scores), [&](entt::entity forest) {
-		return ecs::land_forests::LairScore(distanceTo(registry.Get<const Transform>(forest).position));
-	});
-	if (const auto chosen = ecs::land_forests::LairForest(scores))
+	std::ranges::transform(forests, std::back_inserter(scores),
+	                       [&](entt::entity forest) { return ecs::land_forests::LairScore(distanceTo(forest)); });
+	// A tiger with no drinking water near it stops the search at the first forest that replaces another. Only a third
+	// forest can make a difference.
+	const bool onlyOneChange = kind == AnimalInfo::Tiger && forests.size() > 2 &&
+	                           !ecs::drinking_water::Find(from, ecs::land_forests::k_TigerWaterReach).has_value();
+	if (const auto chosen = ecs::land_forests::LairForest(scores, onlyOneChange))
 	{
 		const auto grown = TreesOf(forests[*chosen], false);
 		if (!grown.empty())
 		{
-			return registry.Get<const Transform>(grown.front()).position;
+			return placeOf(grown.front());
 		}
 	}
 	if (kind == AnimalInfo::Wolf)
@@ -1186,13 +1511,13 @@ std::optional<glm::vec3> ForestSystem::ForestLair(AnimalInfo kind, glm::vec3 fro
 		// Else the nearest tree of all
 		std::vector<entt::entity> trees;
 		std::vector<int32_t> distances;
-		registry.Each<const Tree, const Transform>([&](entt::entity tree, const Tree&, const Transform& at) {
+		registry.Each<const Tree, const Transform>([&](entt::entity tree, const Tree&, const Transform&) {
 			trees.push_back(tree);
-			distances.push_back(distanceTo(at.position));
+			distances.push_back(distanceTo(tree));
 		});
 		if (const auto nearest = ecs::land_forests::Nearest(distances))
 		{
-			return registry.Get<const Transform>(trees[*nearest]).position;
+			return placeOf(trees[*nearest]);
 		}
 	}
 	// Else where the animal is

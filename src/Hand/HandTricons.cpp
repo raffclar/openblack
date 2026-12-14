@@ -16,6 +16,7 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include "Common/IntegerSteps.h"
 #include "Common/PortableMath.h"
 
 namespace openblack::hand_tricons
@@ -91,8 +92,8 @@ void Fade(Fades& fades, const FadeFrame& frame)
 				target = k_UsedAlpha;
 				alpha = target;
 			}
-			// Never while a demonstration plays: it goes at once
-			if (frame.demonstration)
+			// Never while a demonstration plays or the interface hides it: it goes at once
+			if (frame.demonstration || frame.crossHidden)
 			{
 				target = 0.0f;
 				alpha = target;
@@ -107,6 +108,41 @@ void Fade(Fades& fades, const FadeFrame& frame)
 			alpha = std::min(alpha + (k_FadeSpeed * frame.seconds), target);
 		}
 	}
+}
+
+bool HidesCross(const CrossHideFacts& facts)
+{
+	if (!facts.interfaceActive || facts.inTemple)
+	{
+		return false;
+	}
+	if (facts.waitHides || facts.lockWaits)
+	{
+		return true;
+	}
+	if (facts.stateKeeps || facts.handHolds)
+	{
+		return false;
+	}
+	if (facts.overRope || facts.overBubble)
+	{
+		return true;
+	}
+	return facts.overThing && (facts.handInInfluence || facts.thingNeedsNoInfluence);
+}
+
+int32_t HoldCrossHide(int32_t hideMs, bool hides)
+{
+	return hides ? std::max(hideMs, k_CrossHideMs) : hideMs;
+}
+
+int32_t CountCrossHide(int32_t hideMs, int32_t realFrameMs)
+{
+	if (hideMs > 0)
+	{
+		hideMs -= realFrameMs;
+	}
+	return std::max(hideMs, 0);
 }
 
 WorldCameraIcons WorldCamera(const WorldCameraFrame& frame, float rotateAngle)
@@ -291,7 +327,8 @@ std::array<std::optional<Sprite>, k_IconCount> Sprites(glm::vec2 centre, float h
 		}
 		const int frame = k_FirstFrame + static_cast<int>(i);
 		const auto cellMin =
-		    glm::vec2(static_cast<float>(frame % k_AtlasColumns), static_cast<float>(frame / k_AtlasColumns)) * k_Cell;
+		    glm::vec2(static_cast<float>(frame % k_AtlasColumns), static_cast<float>(WholeQuotient(frame, k_AtlasColumns))) *
+		    k_Cell;
 		const float angle = i == 1 ? rotateAngle : 0.0f;
 		const float cosine = portable_math::Cos(angle);
 		const float sine = portable_math::Sin(angle);
@@ -380,7 +417,7 @@ DemoMouse LayoutDemoMouse(glm::ivec2 centre, bool labelOnLeft, float labelWidth,
 	mouse.mouseGlow = {1.0f, 1.0f, 1.0f, static_cast<float>(k_GlowAlpha) / 255.0f};
 	mouse.labelGlowMin = {labelX, std::trunc(top + pad)};
 	mouse.labelGlowMax = {std::trunc(labelX + labelWidth), std::trunc(top + size - pad)};
-	mouse.labelGlow = {1.0f, 0.0f, 0.0f, static_cast<float>(k_GlowAlpha / 3) / 255.0f};
+	mouse.labelGlow = {1.0f, 0.0f, 0.0f, static_cast<float>(WholeQuotient(k_GlowAlpha, 3)) / 255.0f};
 	mouse.labelAt = {labelX, top + pad};
 	mouse.labelSize = static_cast<float>(labelSize);
 	mouse.labelColour = {1.0f, 0.0f, 0.0f, 1.0f};

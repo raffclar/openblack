@@ -38,6 +38,13 @@ namespace openblack::ecs::villager_draw
 	return movingState && !clipPlayedByTime;
 }
 
+/// Whether the frames pose a villager. A villager at home, or in a state whose table clip hides it, is not drawn. Its
+/// clip does not play, its drawn heading does not turn and its drawn place stays, until it shows again.
+[[nodiscard]] constexpr bool Posed(bool atHome, int32_t stateTableClip, int32_t hiddenClip)
+{
+	return !atHome && stateTableClip != hiddenClip;
+}
+
 /// An angle brought back within a half turn either way, by one whole turn at most
 [[nodiscard]] float Wrapped(float angle);
 

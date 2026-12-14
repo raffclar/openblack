@@ -102,9 +102,6 @@ public:
 	/// Read glw file from the filesystem
 	GLWResult Open(const std::filesystem::path& filepath) noexcept;
 
-	/// Read glw file from a buffer
-	GLWResult Open(const std::vector<uint8_t>& buffer) noexcept;
-
 	/// Read file from the input source
 	GLWResult ReadFile(std::istream& stream) noexcept;
 
@@ -113,7 +110,7 @@ public:
 
 	[[nodiscard]] const std::vector<Glow>& GetGlows() const noexcept { return _glows; }
 	[[nodiscard]] const Glow& GetGlow(uint32_t index) const noexcept { return _glows[index]; }
-	void AddGlow(const Glow& glow) noexcept { _glows.push_back(glow); }
+	void AddGlow(const Glow& glow) { _glows.push_back(glow); }
 };
 
 } // namespace openblack::glw

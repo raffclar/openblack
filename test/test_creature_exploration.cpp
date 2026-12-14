@@ -20,6 +20,7 @@
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
+#include "Common/IntegerSteps.h"
 #include "Creature/CreatureDance.h"
 #include "Creature/CreatureExplorationAgendas.h"
 #include "Creature/CreatureExplorationMap.h"
@@ -123,6 +124,41 @@ TEST(CreatureExploration, ASaveKeepsTheMap)
 		EXPECT_FLOAT_EQ(back.regions[i].highest, kept.regions[i].highest) << i;
 	}
 	EXPECT_TRUE(back.At({5, 5}).Is(Kind::Town));
+	// The save does not keep the packed kinds; the game makes them again from the regions
+	EXPECT_FALSE(back.KindsPacked());
+	auto packed = back;
+	packed.PackKinds();
+	EXPECT_EQ(packed.regionKinds, kept.regionKinds);
+}
+
+// The search finds the same region with the packed kinds and with the kinds of the regions
+TEST(CreatureExploration, TheSearchGivesTheSameRegionWithOrWithoutThePackedKinds)
+{
+	const auto packed = RegionMap::Make(FakeCell, FakeTowns {.cells = {{42, 43}, {300, 12}}}.At());
+	ASSERT_TRUE(packed.KindsPacked());
+	auto unpacked = packed;
+	unpacked.regionKinds.clear();
+	ASSERT_FALSE(unpacked.KindsPacked());
+	Visited visited;
+	for (int32_t i = 0; i < k_RegionsPerSide; i += 3)
+	{
+		Visit(visited, {i, i / 2});
+	}
+	for (const auto kind : {Kind::Town, Kind::Coast, Kind::Sea, Kind::Hill, Kind::Land})
+	{
+		for (int32_t x = -2; x < k_RegionsPerSide + 2; x += 5)
+		{
+			for (int32_t z = -2; z < k_RegionsPerSide + 2; z += 7)
+			{
+				for (const bool prefer : {false, true})
+				{
+					const Search search {.kind = kind, .from = {x, z}, .preferUnvisited = prefer, .includeStart = x % 2 == 0};
+					EXPECT_EQ(FindNearest(packed, visited, search), FindNearest(unpacked, visited, search))
+					    << static_cast<int>(kind) << " " << x << " " << z << " " << prefer;
+				}
+			}
+		}
+	}
 }
 
 TEST(CreatureExploration, TheLastOfTheHighestCellsCounts)
@@ -208,11 +244,12 @@ TEST(CreatureExploration, TheRidgeIsACircleRoundTheHill)
 	}
 }
 
-TEST(CreatureExploration, GoingAlongARidgeIsCompleteAtTheHill)
+TEST(CreatureExploration, GoingAlongARidgeGoesToTheHillThenToEachPoint)
 {
 	const auto agenda = GoToHillAndWalkAlongRidge({100.0f, 200.0f}, 10.0f);
 	ASSERT_EQ(agenda.size(), 1 + k_RidgePoints);
-	EXPECT_EQ(agenda[0].effect, Effect::Completed);
+	EXPECT_EQ(agenda[0].effect, Effect::None);
+	EXPECT_TRUE(agenda[0].main);
 	EXPECT_FLOAT_EQ(agenda[0].movement.maxDistance, 30.0f);
 	EXPECT_FLOAT_EQ(agenda[1].movement.maxDistance, 20.0f);
 	EXPECT_EQ(GoToHillAndLook({0.0f, 0.0f}, 10.0f)[0].movement.maxDistance, 20.0f);
@@ -224,7 +261,7 @@ TEST(CreatureExploration, LookingAtTheMountainsPointsOneTimeInThree)
 	const auto points = LookAtMountains({50.0f, 60.0f}, First);
 	ASSERT_EQ(points.size(), 3);
 	EXPECT_EQ(points[1].order.kind, ObjectOrder::Kind::PointAt);
-	EXPECT_EQ(points[1].effect, Effect::Completed);
+	EXPECT_EQ(points[1].effect, Effect::None);
 	EXPECT_EQ(points[2].movement.kind, Movement::Kind::TurnToFace);
 	EXPECT_EQ(LookAtMountains({50.0f, 60.0f}, Second).size(), 2);
 }
@@ -258,6 +295,24 @@ TEST(CreatureExploration, ThrowingIntoTheSeaPicksUpOnlyWithAnEmptyHand)
 	EXPECT_EQ(agenda[2].order.kind, ObjectOrder::Kind::Throw);
 	EXPECT_EQ(agenda[2].order.point, glm::vec2(0.0f, 0.0f));
 	EXPECT_EQ(ThrowInTheSea(std::nullopt, {10.0f, 0.0f}, {0.0f, 0.0f}, 5.0f).size(), 2);
+}
+
+TEST(CreatureExploration, TheCreatureLooksAboutAsItThrowsIntoTheSea)
+{
+	const auto agenda = ThrowInTheSea(7u, {10.0f, 0.0f}, {0.0f, 0.0f}, 5.0f);
+	ASSERT_EQ(agenda.size(), 3);
+	// It looks at the thing as it goes to pick it up, and at the coast as it walks there
+	const auto pickUp = creature_mind::LookOf(agenda[0]);
+	ASSERT_TRUE(pickUp.has_value());
+	EXPECT_EQ(pickUp->object, 7u);
+	EXPECT_TRUE(pickUp->whileGoing);
+	const auto walk = creature_mind::LookOf(agenda[1]);
+	ASSERT_TRUE(walk.has_value());
+	EXPECT_TRUE(walk->whileGoing);
+	EXPECT_EQ(agenda[1].face, creature_face::Cue::Playfulness);
+	// The throw at the point of the sea has no thing to look at, so the head looks about. It pulls no face.
+	EXPECT_FALSE(creature_mind::LookOf(agenda[2]).has_value());
+	EXPECT_EQ(agenda[2].face, creature_face::Cue::None);
 }
 
 TEST(CreatureExploration, TheActionsNeedTheirPlaces)
@@ -328,7 +383,7 @@ TEST(CreatureExploration, TheMapReadsEachCellOfTheLandOneTime)
 		    return FakeCell(cell);
 	    },
 	    FakeTowns {}.At());
-	constexpr auto k_Cells = static_cast<size_t>(k_RegionsPerSide * k_CellsPerRegion);
+	constexpr auto k_Cells = ToIndex(k_RegionsPerSide * k_CellsPerRegion);
 	EXPECT_EQ(reads.size(), k_Cells * k_Cells);
 	EXPECT_TRUE(std::ranges::all_of(reads, [](const auto& read) { return read.second == 1; }));
 	// The kept cells give the same kinds as the land: the high region is a hill and the east edge of the land is coast

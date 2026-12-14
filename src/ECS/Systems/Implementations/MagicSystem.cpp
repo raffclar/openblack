@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "MagicSystem.h"
 
@@ -22,20 +22,23 @@
 
 #include "Common/GameRandom.h"
 #include "ECS/Components/HandHeldSeed.h"
-#include "ECS/Components/HandStillness.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellSeed.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
+#include "ECS/ReportedCamera.h"
 #include "ECS/SpellCreator.h"
 #include "ECS/Statistics.h"
+#include "ECS/Systems/BuildingDamageSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ForestSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
+#include "ECS/Systems/MagicShieldSystemInterface.h"
 #include "ECS/Systems/MiracleFxSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
@@ -66,8 +69,6 @@ constexpr float k_TurnSeconds = std::chrono::duration<float>(TimeSystemInterface
 constexpr float k_TurnsPerSecond = 1.0f / k_TurnSeconds;
 constexpr auto k_TurnMilliseconds = static_cast<uint32_t>(TimeSystemInterface::k_TurnDuration.count());
 
-/// The hand's speed is smoothed over about this many seconds
-constexpr float k_HandSpeedSmoothing = 0.1f;
 /// How far round a point a struck shield is looked for, to show its spark
 constexpr float k_ShieldStrikeMargin = 2.0f;
 
@@ -76,21 +77,6 @@ ecs::Registry& EntityRegistry()
 	return Locator::entitiesRegistry::value();
 }
 
-/// The left hand of a player, none for a player with no hands
-[[nodiscard]] entt::entity LeftHandOf(PlayerNames player)
-{
-	if (!Locator::handSystem::has_value() || !Locator::entitiesRegistry::has_value())
-	{
-		return entt::null;
-	}
-	const auto hands = Locator::handSystem::value().GetHandsOf(player);
-	if (!hands.has_value())
-	{
-		return entt::null;
-	}
-	const auto hand = (*hands)[static_cast<size_t>(HandSystemInterface::Side::Left)];
-	return Locator::entitiesRegistry::value().Valid(hand) ? hand : entt::null;
-}
 } // namespace
 
 // The system
@@ -240,6 +226,16 @@ std::optional<entt::entity> MagicSystem::ShieldAt(glm::vec3 point, float margin)
 	return shield->spell;
 }
 
+std::optional<entt::entity> MagicSystem::ShieldCrossedInto(glm::vec3 before, glm::vec3 point, float margin)
+{
+	const auto shield = Locator::effectRequestSystem::value().FindShieldCrossing(before, point, margin);
+	if (!shield || shield->spell == entt::null)
+	{
+		return std::nullopt;
+	}
+	return shield->spell;
+}
+
 void MagicSystem::StrikeShield(entt::entity shieldSpell, glm::vec3 point)
 {
 	if (const auto shield = Locator::effectRequestSystem::value().FindShield(point, k_ShieldStrikeMargin);
@@ -268,13 +264,29 @@ float MagicSystem::GameRandom(float max)
 entt::entity MagicSystem::CastAtPoint(MagicType type, PlayerNames player, glm::vec3 point, const magic::SpellCastData& cast,
                                       const particles::ProcessInfo& info)
 {
-	return Cast(type, {.kind = SpellCaster::Kind::Player, .player = player, .entity = entt::null}, point, cast, info);
+	return Cast(type, {.kind = SpellCaster::Kind::Player, .player = player, .entity = entt::null}, PlaceOfPoint(point), cast,
+	            info);
 }
 
-entt::entity MagicSystem::Cast(MagicType type, const components::SpellCaster& caster, glm::vec3 point,
+entt::entity MagicSystem::CastAtPlace(MagicType type, PlayerNames player, const map_coords::MapCoords& place,
+                                      const magic::SpellCastData& cast, const particles::ProcessInfo& info)
+{
+	return Cast(type, {.kind = SpellCaster::Kind::Player, .player = player, .entity = entt::null}, place, cast, info);
+}
+
+map_coords::MapCoords MagicSystem::PlaceOfPoint(glm::vec3 point) const
+{
+	auto place = map_coords::FromMetres({point.x, point.z});
+	place.altitude = point.y - _world.GroundAt(place);
+	return place;
+}
+
+entt::entity MagicSystem::Cast(MagicType type, const components::SpellCaster& caster, const map_coords::MapCoords& place,
                                const magic::SpellCastData& cast, const particles::ProcessInfo& info)
 {
 	const auto player = caster.player;
+	// The miracle acts at the point of the world of the map position
+	const auto point = _world.PointOf(place);
 	if (!Locator::infoConstants::has_value() || static_cast<size_t>(type) >= magic::k_MagicTypeCount || type == MagicType::None)
 	{
 		return entt::null;
@@ -283,55 +295,12 @@ entt::entity MagicSystem::Cast(MagicType type, const components::SpellCaster& ca
 	// is remembered
 	Empathise(type, player, point);
 	RecordCast(type, player, point);
-	auto& registry = EntityRegistry();
-	const auto entity = registry.Create();
-	auto& spell = registry.Assign<Spell>(entity);
-	spell.magicType = type;
-	spell.spellClass = magic::ClassOf(type);
-	spell.caster = caster;
-	spell.creator = ecs::spell_creator::CreatorOf(caster);
-	// A person casts it: the hand of a player that a person plays
-	spell.humanCasting = caster.kind == SpellCaster::Kind::Player && player != PlayerNames::NEUTRAL &&
-	                     (Locator::playerSystem::has_value() ? Locator::playerSystem::value().IsHumanPlayer(player)
-	                                                         : player == PlayerNames::PLAYER_ONE);
-	magic::SetChants(spell.chants, cast.chants);
-	spell.duration = cast.duration;
-	spell.magnitude = cast.magnitude;
-	spell.maxObjectsToCreate = cast.maxObjectsToCreate;
-	spell.position = point;
-	spell.castPosition = point;
-	spell.originalCastPosition = point;
-	spell.direction = info.direction;
-	spell.processInfo = info;
-	magic::spells::Prepare(*this, spell);
-
-	auto link = std::make_unique<SpellLink>(*this, entity);
-	const auto particleType = magic::spells::ParticleTypeOf(*this, spell);
-	spell.hasParticleType = particleType != ParticleType::None;
-	// The miracle steps its effect, and the effect tells the miracle of its events
-	auto& effects = Locator::effectRequestSystem::value();
-	spell.effect = effects.Start({.type = particleType,
-	                              .position = point,
-	                              .magnitude = spell.magnitude,
-	                              .player = static_cast<int>(player),
-	                              .direction = spell.direction,
-	                              .processInfo = spell.processInfo,
-	                              .sink = link.get()});
-	// A miracle whose effect did not start keeps no number
-	if (!effects.IsRunning(spell.effect))
+	const auto entity = MakeSpell(type, caster, place, cast, info);
+	if (entity == entt::null)
 	{
-		spell.effect = k_NoEffectHandle;
-	}
-	_links.insert_or_assign(entity, std::move(link));
-	_spells.push_front(entity);
-	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Magic: miracle {} cast at ({}, {})", static_cast<int>(type), point.x, point.z);
-	// A miracle that is its particle effect is nothing if the effect can't start: the cast is refused
-	if (magic::CastRefusedWithoutEffect(spell.hasParticleType, spell.effect != k_NoEffectHandle))
-	{
-		SPDLOG_LOGGER_WARN(spdlog::get("game"), "Magic: miracle {} refused, its effect couldn't start", static_cast<int>(type));
-		Delete(entity);
 		return entt::null;
 	}
+	auto& registry = EntityRegistry();
 	if (!magic::spells::Start(*this, registry.Get<Spell>(entity)))
 	{
 		Delete(entity);
@@ -350,6 +319,67 @@ entt::entity MagicSystem::Cast(MagicType type, const components::SpellCaster& ca
 	return FindSpell(entity) != nullptr ? entity : entt::null;
 }
 
+entt::entity MagicSystem::MakeSpell(MagicType type, const components::SpellCaster& caster, const map_coords::MapCoords& place,
+                                    const magic::SpellCastData& cast, const particles::ProcessInfo& info,
+                                    std::shared_ptr<const particles::RestoredEffect> restored)
+{
+	const auto player = caster.player;
+	auto& registry = EntityRegistry();
+	const auto entity = registry.Create();
+	auto& spell = registry.Assign<Spell>(entity);
+	spell.magicType = type;
+	spell.spellClass = magic::ClassOf(type);
+	spell.caster = caster;
+	spell.creator = ecs::spell_creator::CreatorOf(caster);
+	// A person casts it: the hand of a player that a person plays
+	spell.humanCasting = caster.kind == SpellCaster::Kind::Player && player != PlayerNames::NEUTRAL &&
+	                     (Locator::playerSystem::has_value() ? Locator::playerSystem::value().IsHumanPlayer(player)
+	                                                         : player == PlayerNames::PLAYER_ONE);
+	magic::SetChants(spell.chants, cast.chants);
+	spell.duration = cast.duration;
+	spell.magnitude = cast.magnitude;
+	spell.maxObjectsToCreate = cast.maxObjectsToCreate;
+	// The miracle keeps the map position where it was cast, and acts at the point of the world of that position
+	const auto point = _world.PointOf(place);
+	spell.place = place;
+	spell.castPlace = place;
+	spell.originalCastPlace = place;
+	spell.direction = info.direction;
+	spell.processInfo = info;
+	magic::spells::Prepare(*this, spell);
+
+	auto link = std::make_unique<SpellLink>(*this, entity);
+	const auto particleType = magic::spells::ParticleTypeOf(*this, spell);
+	spell.hasParticleType = particleType != ParticleType::None;
+	// The miracle steps its effect, and the effect tells the miracle of its events
+	auto& effects = Locator::effectRequestSystem::value();
+	spell.effect = effects.Start({.type = particleType,
+	                              .position = point,
+	                              .magnitude = spell.magnitude,
+	                              .player = static_cast<int>(player),
+	                              .direction = spell.direction,
+	                              .processInfo = spell.processInfo,
+	                              .sink = link.get(),
+	                              .restored = std::move(restored),
+	                              .drawnBy = {.drawer = particles::draw::Drawer::Spells}});
+	// A miracle whose effect did not start keeps no number
+	if (!effects.IsRunning(spell.effect))
+	{
+		spell.effect = k_NoEffectHandle;
+	}
+	_links.insert_or_assign(entity, std::move(link));
+	_spells.push_front(entity);
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Magic: miracle {} cast at ({}, {})", static_cast<int>(type), point.x, point.z);
+	// A miracle that is its particle effect is nothing if the effect can't start: the cast is refused
+	if (magic::CastRefusedWithoutEffect(spell.hasParticleType, spell.effect != k_NoEffectHandle))
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "Magic: miracle {} refused, its effect couldn't start", static_cast<int>(type));
+		Delete(entity);
+		return entt::null;
+	}
+	return entity;
+}
+
 entt::entity MagicSystem::CastOnObject(MagicType type, PlayerNames player, entt::entity target,
                                        const magic::SpellCastData& cast, const particles::ProcessInfo& info)
 {
@@ -359,12 +389,12 @@ entt::entity MagicSystem::CastOnObject(MagicType type, PlayerNames player, entt:
 entt::entity MagicSystem::CastOn(MagicType type, const components::SpellCaster& caster, entt::entity target,
                                  const magic::SpellCastData& cast, const particles::ProcessInfo& info)
 {
-	const auto position = _world.PositionOf(target);
-	if (!position.has_value() || !CanCastOn(type, target))
+	if (!_world.PositionOf(target).has_value() || !CanCastOn(type, target))
 	{
 		return entt::null;
 	}
-	const auto entity = Cast(type, caster, *position, cast, info);
+	// The miracle is cast at the map position of the object
+	const auto entity = Cast(type, caster, thing_map_place::OfWithAltitude(EntityRegistry(), target), cast, info);
 	if (entity == entt::null)
 	{
 		return entt::null;
@@ -398,10 +428,25 @@ void MagicSystem::CloseDown(entt::entity entity)
 	{
 		Locator::teleportSystem::value().RemoveStonesOf(entity);
 	}
+	// The spiritual shield's object goes at once, and the dome starts to fade
+	if (spell->spellClass == magic::SpellClass::Shield && Locator::magicShieldSystem::has_value())
+	{
+		Locator::magicShieldSystem::value().MiracleClosedDown(entity, _inTurn);
+	}
 	if (spell->effect != k_NoEffectHandle)
 	{
 		Locator::effectRequestSystem::value().Stop(spell->effect);
 	}
+}
+
+void MagicSystem::DeleteSpell(entt::entity entity)
+{
+	if (FindSpell(entity) == nullptr)
+	{
+		return;
+	}
+	CloseDown(entity);
+	Delete(entity);
 }
 
 bool MagicSystem::CanCastAt(MagicType type, PlayerNames player, glm::vec3 point)
@@ -409,13 +454,13 @@ bool MagicSystem::CanCastAt(MagicType type, PlayerNames player, glm::vec3 point)
 	return Locator::infoConstants::has_value() && magic::spells::CanCastAt(*this, type, player, point, _ignoreInfluence);
 }
 
-bool MagicSystem::MeetsKindRule(MagicType type, glm::vec3 point, bool onThing)
+bool MagicSystem::MeetsKindRule(MagicType type, const map_coords::MapCoords& place, bool onThing)
 {
 	if (!Locator::infoConstants::has_value())
 	{
 		return false;
 	}
-	return onThing ? magic::spells::MeetsKindRuleOn(*this, type, point) : magic::spells::MeetsKindRuleAt(*this, type, point);
+	return onThing ? magic::spells::MeetsKindRuleOn(*this, type, place) : magic::spells::MeetsKindRuleAt(*this, type, place);
 }
 
 bool MagicSystem::SpellEvent(entt::entity entity, const particles::SpellEventInfo& event)
@@ -434,13 +479,13 @@ void MagicSystem::PayForSpell(entt::entity entity, float cost)
 entt::entity MagicSystem::CreateTeleportStone(const Spell& spell)
 {
 	return Locator::teleportSystem::has_value() ? Locator::teleportSystem::value().CreateStone(
-	                                                  spell.castPosition, spell.caster.player, EntityRegistry().ToEntity(spell))
+	                                                  spell.castPlace, spell.caster.player, EntityRegistry().ToEntity(spell))
 	                                            : entt::null;
 }
 
-bool MagicSystem::CanPlaceTeleportStone(glm::vec3 point) const
+bool MagicSystem::CanPlaceTeleportStone(const map_coords::MapCoords& place) const
 {
-	return !Locator::teleportSystem::has_value() || Locator::teleportSystem::value().CanPlaceStone(point);
+	return !Locator::teleportSystem::has_value() || Locator::teleportSystem::value().CanPlaceStone(place);
 }
 
 bool MagicSystem::OnSpellEvent(entt::entity entity, const particles::SpellEventInfo& event)
@@ -451,15 +496,15 @@ bool MagicSystem::OnSpellEvent(entt::entity entity, const particles::SpellEventI
 
 particles::ProcessInfo MagicSystem::TurnHandInfo(const particles::ProcessInfo& last, PlayerNames player) const
 {
-	// The turn reads the hand of the player as the reports give it, never the hand that this computer draws. Before the
-	// first report the miracle keeps what it had.
+	// The turn reads the hand of the player as the turn has it, never the hand that this computer draws. Before the first
+	// report the miracle keeps what it had.
 	auto info = last;
 	if (!Locator::handSystem::has_value())
 	{
 		return info;
 	}
 	const auto& hands = Locator::handSystem::value();
-	if (const auto hand = ReportedHandOf(player); hand.has_value())
+	if (const auto hand = WorldHandOf(player); hand.has_value())
 	{
 		info.handPosition = *hand;
 	}
@@ -472,9 +517,7 @@ particles::ProcessInfo MagicSystem::TurnHandInfo(const particles::ProcessInfo& l
 			info.cameraForward = line * (1.0f / glm::length(line));
 		}
 	}
-	const auto hand = LeftHandOf(player);
-	const auto* stillness = hand != entt::null ? EntityRegistry().TryGet<const HandStillness>(hand) : nullptr;
-	info.direction = stillness != nullptr ? stillness->velocity : glm::vec3(0.0f);
+	info.direction = ecs::PlayerHandVelocityOf(player);
 	info.enabled = true;
 	return info;
 }
@@ -519,7 +562,7 @@ void MagicSystem::Maintain(entt::entity entity, Spell& spell)
 		spell.processInfo.power = power;
 		spell.processInfo.spin = spin;
 		const auto& hand = spell.processInfo.handPosition;
-		spell.castPosition = {hand.x, _world.LandHeight({hand.x, hand.z}), hand.z};
+		spell.castPlace = map_coords::FromMetres({hand.x, hand.z});
 	}
 	else if (magic::spells::FollowsHand(*this, spell))
 	{
@@ -574,18 +617,41 @@ bool MagicSystem::Process(entt::entity entity, Spell& spell)
 		return false;
 	}
 	magic::spells::ProcessTurn(*this, *after);
+	if (after->spellClass == magic::SpellClass::Creature)
+	{
+		PourPhialTurn(entity, *after);
+	}
+	// A forest miracle whose forest went from the land with its last tree lets go of it and closes down. Its seed then
+	// sinks under the land.
+	if (after->spellClass == magic::SpellClass::Forest && Locator::forestSystem::has_value())
+	{
+		auto& forests = Locator::forestSystem::value();
+		if (magic::forest::TurnWithForest(forests.ForestOf(entity)).closesDown)
+		{
+			forests.LetGoOfGoneForest(entity);
+			CloseDown(entity);
+		}
+	}
 	if (after->reaction != 0 && Locator::reactionSystem::has_value())
 	{
-		Locator::reactionSystem::value().Move(after->reaction, after->position, after->movement,
+		Locator::reactionSystem::value().Move(after->reaction, _world.PointOf(after->place), after->movement,
 		                                      magic::spells::StrengthOf(*this, *after));
 	}
 	// It lives while its effect does, or until it closes down without one, or while what its kind made keeps it
-	return magic::FateOf({
-	           .hasParticleType = after->hasParticleType,
-	           .effectRunning = after->effect != k_NoEffectHandle,
-	           .closedDown = after->closedDown,
-	           .keptByKind = magic::spells::KeptByKind(*this, *after),
-	       }) == magic::SpellFate::Continue;
+	const magic::SpellLife life {
+	    .hasParticleType = after->hasParticleType,
+	    .effectRunning = after->effect != k_NoEffectHandle,
+	    .closedDown = after->closedDown,
+	    .keptByKind = magic::spells::KeptByKind(*this, *after),
+	    .lostByKind = magic::spells::LostByKind(*this, *after),
+	};
+	const auto fate = magic::FateOf(life);
+	// A running miracle that goes because the world destroyed what it made closes down first
+	if (fate == magic::SpellFate::Delete && life.lostByKind && !life.closedDown)
+	{
+		CloseDown(entity);
+	}
+	return fate == magic::SpellFate::Continue;
 }
 
 void MagicSystem::Delete(entt::entity entity)
@@ -677,10 +743,10 @@ void MagicSystem::HeldSeedTurn()
 
 void MagicSystem::ProcessTurn()
 {
-	// The hum of an armed seed follows the hand one time each turn, before the audio turn
-	if (_holdLoop != entt::null && Locator::sounds::has_value())
+	// The hum of an armed seed starts at the turn after the press, before the audio turn
+	if (_holdLoopWaits)
 	{
-		Locator::sounds::value().SetEmitterPosition(_holdLoop, _hand.handPosition);
+		PlayHoldLoop();
 	}
 	if (!Locator::infoConstants::has_value() || !Locator::effectRequestSystem::has_value() ||
 	    !Locator::effectRequestSystem::value().ShowsEffects())
@@ -688,6 +754,7 @@ void MagicSystem::ProcessTurn()
 		return;
 	}
 	++_turn;
+	_inTurn = true;
 	_world.ProcessTurn();
 	ProcessDispensers();
 	ProcessCreatureSpells();
@@ -729,50 +796,31 @@ void MagicSystem::ProcessTurn()
 	}
 	// A seed out of the hand shows over its miracle or not, as the miracles are after their turn
 	ShowSeedsWithSpellsTurn();
-	// The pour lifting and tipping the hand steps once the miracles have had their turn
+	// The pour that lifts and tips the hand steps after the turns of the miracles. When the creature of the pour is gone,
+	// the hand stays where the pour began.
+	if (_pourCreature != entt::null && !EntityRegistry().Valid(_pourCreature))
+	{
+		_pourCreature = entt::null;
+	}
 	magic::StepPour(_pour, k_TurnSeconds);
+	_inTurn = false;
 }
 
 void MagicSystem::Update(float /*seconds*/)
 {
-	auto& registry = EntityRegistry();
 	TakeGestures();
 	KeepCreatureSpellSounds();
 	// A seed out of the hand stays with its miracle, shown over it or not
 	ShowSeedsWithSpells();
-	// The held seed itself is placed in the hand as the hand is posed, and its in-hand effect with it
-	// (PlaceHandEffect)
-	if (Held().has_value() && registry.Valid(*Held()))
-	{
-		// The miracle shown in the hand steps by the game time since its last step in whole milliseconds, at least one
-		// even while the game is paused. It steps no more often than 60 times a second; between its steps it is drawn
-		// where the hand moved it to (PlaceHandEffect).
-		auto& seed = registry.Get<SpellSeed>(*Held());
-		const auto step = Locator::time::has_value()
-		                      ? particles::drawn_steps::StepTime(_handEffectPace, Locator::time::value().GetFrameRealTime(),
-		                                                         Locator::time::value().GetFrameGameTime(), true)
-		                      : std::optional(std::chrono::milliseconds {0});
-		if (seed.handEffect != k_NoEffectHandle && Locator::effectRequestSystem::has_value() && step.has_value())
-		{
-			const auto milliseconds = std::max<int64_t>(step->count(), 1);
-			const auto info = HandEffectInfo();
-			auto& effects = Locator::effectRequestSystem::value();
-			if (!effects.Step(seed.handEffect, info, static_cast<float>(milliseconds) * 0.001f))
-			{
-				seed.handEffect = k_NoEffectHandle;
-			}
-			_handAtStep = info.handPosition;
-			effects.SetDrawOffset(seed.handEffect, glm::vec3(0.0f));
-		}
-	}
 	// A miracle held from this computer's hand, such as the lightning or the rain cloud, keeps up with the hand between
 	// turns. The draw shows its particles that follow the hand at the live hand, with no limit of height.
 	if (Locator::effectRequestSystem::has_value())
 	{
 		for (const auto entity : _spells)
 		{
-			if (const auto* spell = FindSpell(entity); spell != nullptr && spell->castFromHand && spell->fromLocalHand &&
-			                                           spell->caster.player == OwnPlayer() && spell->effect != k_NoEffectHandle)
+			if (const auto* spell = FindSpell(entity); spell != nullptr && spell->castFromHand &&
+			                                           magic::spells::IsCastOfThisComputer(*spell, OwnPlayer()) &&
+			                                           spell->effect != k_NoEffectHandle)
 			{
 				Locator::effectRequestSystem::value().SetLiveHand(spell->effect, _hand.handPosition);
 			}
@@ -780,46 +828,94 @@ void MagicSystem::Update(float /*seconds*/)
 	}
 }
 
+void MagicSystem::AddHandEffectStep(local_draw_walk::SortedPass& sorted, glm::vec3 handOrigin, glm::vec3 camera, bool handDrawn)
+{
+	auto& registry = EntityRegistry();
+	if (!Held().has_value() || !registry.Valid(*Held()))
+	{
+		return;
+	}
+	// The time of the step adds the game time of each frame. Between its steps the miracle shows where the hand moved it
+	// to (PlaceHandEffect).
+	const auto step = Locator::time::has_value()
+	                      ? particles::drawn_steps::StepTime(_handEffectPace, Locator::time::value().GetFramePaceTime(),
+	                                                         Locator::time::value().GetFrameGameTime(), handDrawn)
+	                      : (handDrawn ? std::optional(std::chrono::milliseconds {0}) : std::nullopt);
+	if (!step.has_value() || registry.Get<const SpellSeed>(*Held()).handEffect == k_NoEffectHandle ||
+	    !Locator::effectRequestSystem::has_value())
+	{
+		return;
+	}
+	sorted.Add(local_draw_walk::SortKey(handOrigin, camera), [this, step = *step]() { StepHandEffect(step); });
+}
+
+void MagicSystem::StepHandEffect(std::chrono::milliseconds step)
+{
+	auto& registry = EntityRegistry();
+	if (!Held().has_value() || !registry.Valid(*Held()) || !Locator::effectRequestSystem::has_value())
+	{
+		return;
+	}
+	auto& seed = registry.Get<SpellSeed>(*Held());
+	if (seed.handEffect == k_NoEffectHandle)
+	{
+		return;
+	}
+	const auto milliseconds = std::max<int64_t>(step.count(), 1);
+	const auto info = HandEffectInfo();
+	auto& effects = Locator::effectRequestSystem::value();
+	if (!effects.Step(seed.handEffect, info, static_cast<float>(milliseconds) * 0.001f))
+	{
+		seed.handEffect = k_NoEffectHandle;
+	}
+	_handAtStep = info.handPosition;
+	effects.SetDrawOffset(seed.handEffect, glm::vec3(0.0f));
+}
+
 void MagicSystem::UpdateDispenserFrame(const ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-                                       std::chrono::milliseconds frameGameTime, bool landDrawn)
+                                       std::chrono::milliseconds frameGameTime, bool landDrawn, local_draw_walk::Walk& walk)
 {
 	const auto seconds = particles::drawn_steps::StepSeconds(_swirlPace, frameRealTime, frameGameTime, landDrawn);
 	if (!Locator::particleRuleSystem::has_value())
 	{
 		return;
 	}
-	auto& particles = Locator::particleRuleSystem::value();
-	const auto& registry = EntityRegistry();
-	const auto stepSwirl = [&](entt::entity entity) {
+	std::vector<entt::entity> dispensers;
+	EntityRegistry().Each<const SpellDispenser>(
+	    [&dispensers](entt::entity entity, const SpellDispenser&) { dispensers.push_back(entity); });
+	const auto stepSwirl = [&drawList, seconds](entt::entity entity, local_draw_walk::Part /*part*/) {
+		const auto& registry = Locator::entitiesRegistry::value();
+		auto& particles = Locator::particleRuleSystem::value();
 		const auto* dispenser = registry.TryGet<const SpellDispenser>(entity);
 		if (dispenser == nullptr || dispenser->effect == ParticleRuleSystemInterface::k_NoEffect)
 		{
 			return;
 		}
-		// The swirl shows and moves on only in the frames that draw its dispenser
-		const bool drawn = drawList.Drawn(registry, entity);
+		// The swirl shows and moves only in the frames that draw its dispenser. A dispenser that has a site and none of
+		// it built hides its swirl, and the swirl does not move.
+		const bool siteEmpty =
+		    Locator::buildingDamageSystem::has_value() && Locator::buildingDamageSystem::value().SiteShowsNothing(entity);
+		const bool drawn = drawList.Drawn(registry, entity) && !siteEmpty;
 		particles.SetShown(dispenser->effect, drawn);
 		if (drawn && seconds.has_value())
 		{
 			particles.ProcessByFrame(dispenser->effect, *seconds);
 		}
 	};
-	std::vector<entt::entity> dispensers;
-	registry.Each<const SpellDispenser>(
-	    [&dispensers](entt::entity entity, const SpellDispenser&) { dispensers.push_back(entity); });
-	const auto order = particles::drawn_steps::DrawOrder(
-	    drawList.GetList(), dispensers, drawList.GetView().has_value(),
-	    [&registry, &drawList](entt::entity entity) { return drawList.Decides(registry, entity); });
-	std::ranges::for_each(order, stepSwirl);
 	// A dispenser that is not on the land's list is not drawn, so its swirl does not show with its last step
-	for (const auto entity : particles::drawn_steps::LeftOut(dispensers, order))
-	{
-		const auto& dispenser = registry.Get<const SpellDispenser>(entity);
-		if (dispenser.effect != ParticleRuleSystemInterface::k_NoEffect)
+	const auto hideSwirls = [](std::span<const entt::entity> leftOut) {
+		const auto& registry = Locator::entitiesRegistry::value();
+		for (const auto entity : leftOut)
 		{
-			particles.SetShown(dispenser.effect, false);
+			const auto* dispenser = registry.TryGet<const SpellDispenser>(entity);
+			if (dispenser != nullptr && dispenser->effect != ParticleRuleSystemInterface::k_NoEffect)
+			{
+				Locator::particleRuleSystem::value().SetShown(dispenser->effect, false);
+			}
 		}
-	}
+	};
+	// The dispenser steps its swirl before it draws its building and the flames of the building
+	walk.Add(local_draw_walk::Slot::BeforeModel, std::move(dispensers), stepSwirl, hideSwirls);
 }
 
 void MagicSystem::Reset()
@@ -839,6 +935,8 @@ void MagicSystem::Reset()
 	_actionDown = false;
 	_fireBallPress.reset();
 	_pour = {};
+	_pourCreature = entt::null;
+	_pouredSpell = entt::null;
 	_rainWatchers.clear();
 	_circle.reset();
 	_turn = 0;

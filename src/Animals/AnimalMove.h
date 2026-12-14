@@ -46,6 +46,9 @@ struct Move
 	uint16_t angle {0};
 	uint16_t speed {0};
 	MoveStage stage {MoveStage::AtGoal};
+	/// The place of the thing that it hunts, if it has one. Near its goal, it measures its turn to this place, not to
+	/// its goal. The goal can be a different place, for example a point at the side of the thing.
+	std::optional<glm::ivec2> target;
 };
 
 /// The stage of a move from the number of its move state in the game's table of the move states: arrived, the last step
@@ -101,8 +104,10 @@ struct MoveResult
 /// place goes to metres and back to map units, thus each axis can lose one map unit.
 [[nodiscard]] glm::ivec2 FlyingPlace(glm::ivec2 position);
 
-/// The point a hunter makes for to reach its prey: from the prey towards the hunter by both their radii, in metres
-[[nodiscard]] glm::vec2 WorkingPosition(glm::vec2 prey, float preyRadius, glm::vec2 hunter, float hunterRadius);
+/// The map position that a hunter makes for to reach its prey: from the map position of the prey towards the hunter, by
+/// the sum of their radii in metres. The offset is in whole map units, and the game adds it to the map position of the
+/// prey.
+[[nodiscard]] glm::ivec2 WorkingPosition(glm::ivec2 prey, float preyRadius, glm::ivec2 hunter, float hunterRadius);
 
 /// Whether a point (metres) lies outside both circles an animal at a point and facing a game angle turns in at its
 /// speed and turn angle: the points it could reach without circling

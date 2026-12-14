@@ -16,6 +16,7 @@
 
 #include "3D/AllMeshes.h"
 #include "Common/GUtilsAngle.h"
+#include "Common/IntegerSteps.h"
 #include "Common/X87.h"
 
 using namespace openblack;
@@ -23,7 +24,6 @@ using namespace openblack::ecs;
 using components::Dance;
 using components::DanceGroup;
 using components::DanceMove;
-using dance_moves::Action;
 using map_coords::FtoL;
 using map_coords::MapCoords;
 
@@ -255,7 +255,7 @@ bool dance_moves::ApplyAction(Dance& dance, std::size_t index, uint32_t type, co
 			return false;
 		}
 		const auto count = static_cast<uint32_t>(other->dancers.size());
-		group->rotation = count > 0 ? static_cast<float>(2048u / (count * 2u)) : 0.0f;
+		group->rotation = count > 0 ? static_cast<float>(WholeQuotient(2048u, count * 2u)) : 0.0f;
 		return false;
 	}
 	case 18:
@@ -286,7 +286,7 @@ bool dance_moves::ApplyAction(Dance& dance, std::size_t index, uint32_t type, co
 void dance_moves::StartMove(DanceGroup& group, const DanceMove& move, int32_t now, float rate)
 {
 	group.move = move;
-	const int32_t end = static_cast<int32_t>(move.end);
+	const auto end = static_cast<int32_t>(move.end);
 	const int32_t left = end - now;
 	const float perTurn = left > 0 ? Div(rate, static_cast<float>(left)) : 0.0f;
 	if (end <= now)

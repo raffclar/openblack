@@ -57,7 +57,7 @@ std::array<std::string, k_Pictures> PictureFiles()
 				prefix[0] = 'S';
 				hour[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(hour[0])));
 			}
-			files.at(index++) = prefix + "_" + std::string(alignment) + "_" + hour + ".555";
+			files.at(index++) = (prefix + "_").append(alignment).append("_").append(hour).append(".555");
 		}
 	}
 	return files;
@@ -154,6 +154,17 @@ uint8_t BlendChannel(uint8_t lower, uint8_t upper, uint8_t weight)
 	return static_cast<uint8_t>(((lower * (255 - weight)) >> 8) + ((upper * weight) >> 8));
 }
 
+glm::vec2 FullWeights(uint8_t weight)
+{
+	return {(255.0f - static_cast<float>(weight)) / 256.0f, static_cast<float>(weight) / 256.0f};
+}
+
+float BlendFull(float lower, float upper, uint8_t weight)
+{
+	const auto weights = FullWeights(weight);
+	return (lower * weights.x) + (upper * weights.y);
+}
+
 uint8_t Darkness(float sky)
 {
 	const float good = 1.0f - (sky * 0.5f);
@@ -227,6 +238,14 @@ Tint TintOf(const TintInputs& inputs)
 glm::mat4 Placement()
 {
 	return glm::scale(glm::translate(glm::mat4(1.0f), k_Centre), glm::vec3(k_Scale));
+}
+
+glm::mat4 PlacementUnderSea(float seaLevel)
+{
+	// The height turns over about the sea's level, as the camera of the pass turns it
+	const glm::mat4 turnOver(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 2.0f * seaLevel,
+	                         0.0f, 1.0f);
+	return turnOver * Placement();
 }
 
 } // namespace openblack::sky_dome

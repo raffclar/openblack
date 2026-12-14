@@ -16,3 +16,7 @@
 tools/build/ob-build text eol=lf
 *.cmd text eol=crlf
 tools/build/ob-web text eol=lf
+
+# Patch files keep their bytes. A line-end change on checkout breaks the empty context lines of a patch.
+*.patch -text
+*.diff -text

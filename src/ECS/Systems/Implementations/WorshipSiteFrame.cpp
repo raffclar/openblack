@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -51,7 +51,8 @@ namespace
 
 } // namespace
 
-void WorshipSiteSystem::UpdateFrame(std::chrono::milliseconds gameTime, std::chrono::milliseconds realTime, bool landDrawn)
+void WorshipSiteSystem::UpdateFrame(std::chrono::milliseconds gameTime, std::chrono::milliseconds realTime, bool landDrawn,
+                                    bool showsWorld)
 {
 	auto& registry = _world->Entities();
 	// The looks of sites that are gone go too
@@ -73,6 +74,11 @@ void WorshipSiteSystem::UpdateFrame(std::chrono::milliseconds gameTime, std::chr
 	const auto realMilliseconds = static_cast<int32_t>(realTime.count());
 	// The land's things draw first: the flags and the ring of each site
 	UpdateNeedFlags(gameMilliseconds);
+	// The rings and the throbs only show. No turn and no world state reads them.
+	if (!showsWorld)
+	{
+		return;
+	}
 	for (const auto site : sites)
 	{
 		UpdateRing(site, IsBuilt(site) && DrawnThisFrame(site), realMilliseconds);
@@ -200,6 +206,8 @@ void WorshipSiteSystem::UpdateRing(entt::entity site, bool drawn, int32_t realMi
 	look.ring->SetStrength(strength);
 	look.ring->SetSlideSpeed(looks::RingSlideSpeed(chants->strain));
 	look.ring->SetHidden(false);
+	// The site draws its ring at its place in the land's draw list
+	look.ring->SetDrawnBy(particles::draw::ObjectEffect(site));
 	look.ring->Update(looks::FrameSeconds(realMilliseconds));
 	// The particles keep the sheet until a new land or a load clears their list, so it is given to them again each time
 	if (Locator::particleRuleSystem::has_value())

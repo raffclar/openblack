@@ -33,7 +33,7 @@
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
 #include "Locator.h"
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/EffectRequestSystem.h"
 #include "ECS/Systems/Implementations/PlayerCommandSystem.h"
 
@@ -200,7 +200,9 @@ public:
 	void PlayerTurn(PlayerNames /*player*/) override {}
 	void ProcessTurn() override {}
 	void FillEmptySlots(std::span<const PlayerNames> /*gods*/, std::span<const PlayerNames> /*humans*/) override {}
-	void WaitForHumans() override {}
+	void WaitForHumans(std::span<const uint8_t> /*closedSlots*/) override {}
+	void AskForCreatureChoices(ecs::systems::CreatureArtSystemInterface& /*art*/) override {}
+	void CloseSlots(std::span<const uint8_t> /*closedSlots*/) override {}
 	void HumansJoined(std::span<const PlayerNames> humans) override
 	{
 		joins.emplace_back(humans.begin(), humans.end());
@@ -214,6 +216,9 @@ public:
 		}
 	}
 	void SetAiSeed(std::optional<uint32_t> /*seed*/) override {}
+	void SetStartAlignments(const computer_player::StartAlignments& alignments) override { startAlignments = alignments; }
+	[[nodiscard]] const computer_player::StartAlignments& GetStartAlignments() const override { return startAlignments; }
+	computer_player::StartAlignments startAlignments {};
 	std::vector<std::vector<PlayerNames>> joins;
 	/// When set, each join keeps the count of spot visuals and of hands that the turn made before it
 	const FakeParticles* particles {nullptr};
@@ -230,7 +235,7 @@ public:
 	void Update(float /*seconds*/) override {}
 	void ShowPosts(bool /*handShown*/) override {}
 	bool PressAction(PlayerNames /*player*/, const glm::vec3& /*rayOrigin*/, const glm::vec3& /*rayDirection*/,
-	                 glm::vec2 /*cursor*/, uint32_t /*milliseconds*/) override
+	                 bool /*doublePress*/, bool /*mayTie*/) override
 	{
 		return false;
 	}
@@ -266,6 +271,7 @@ public:
 	void UntieToHand(entt::entity /*creature*/) override {}
 	void SetWorks(entt::entity /*creature*/, bool /*works*/) override {}
 	void SetDrawn(bool /*drawn*/) override {}
+	[[nodiscard]] bool IsDrawn() const override { return true; }
 	void ConfineToHome(entt::entity /*creature*/, float /*radius*/) override {}
 	void ClearConfinement(entt::entity /*creature*/) override {}
 	[[nodiscard]] bool FreeOfHome(entt::entity /*creature*/) const override { return true; }
@@ -376,11 +382,11 @@ TEST_F(NetworkCommands, TheGripOfAnotherComputerMakesItsDustAtTheTurnOfTheServer
 	    [&particles]() -> ecs::systems::EffectServerInterface* { return &particles; });
 	_commands.SetSource(&_source);
 	// The own grip goes to the server, and makes no dust before the server's turn
-	_commands.Submit(GripDust {.point = {10.0f, 2.0f, 30.0f}});
+	_commands.Submit(HandSpotVisual {.point = {10.0f, 2.0f, 30.0f}});
 	ASSERT_EQ(_source.sent.size(), 1u);
-	EXPECT_EQ(std::get<GripDust>(_source.sent[0]).point, glm::vec3(10.0f, 2.0f, 30.0f));
+	EXPECT_EQ(std::get<HandSpotVisual>(_source.sent[0]).point, glm::vec3(10.0f, 2.0f, 30.0f));
 	EXPECT_TRUE(particles.spotVisuals.empty());
-	_source.turns[3] = {{.player = PlayerNames::PLAYER_TWO, .action = GripDust {.point = {100.0f, 5.0f, 200.0f}}}};
+	_source.turns[3] = {{.player = PlayerNames::PLAYER_TWO, .action = HandSpotVisual {.point = {100.0f, 5.0f, 200.0f}}}};
 	_commands.RunSent(3);
 	// The turn makes the spot visual of a grip of the land, for its own life, at the full size, with no owner
 	ASSERT_EQ(particles.spotVisuals.size(), 1u);
@@ -390,6 +396,13 @@ TEST_F(NetworkCommands, TheGripOfAnotherComputerMakesItsDustAtTheTurnOfTheServer
 	EXPECT_FALSE(dust.turns.has_value());
 	EXPECT_EQ(dust.owner, entt::entity {entt::null});
 	EXPECT_EQ(dust.magnitude, 1.0f);
+	// The puff of a cast that failed on another computer also comes at the turn of the server
+	_source.turns[4] = {{.player = PlayerNames::PLAYER_TWO,
+	                     .action = HandSpotVisual {.type = SpotVisualType::SpellFailCast, .point = {7.0f, 8.0f, 9.0f}}}};
+	_commands.RunSent(4);
+	ASSERT_EQ(particles.spotVisuals.size(), 2u);
+	EXPECT_EQ(particles.spotVisuals.back().type, SpotVisualType::SpellFailCast);
+	EXPECT_EQ(particles.spotVisuals.back().position, glm::vec3(7.0f, 8.0f, 9.0f));
 	_commands.SetSource(nullptr);
 	Locator::effectRequestSystem::reset();
 	Locator::particleRuleSystem::reset();
@@ -445,7 +458,7 @@ TEST_F(NetworkCommands, TheHumansAndTheSlotsOfTheFirstTurnJoinBeforeTheOtherComm
 	minds.hands = &hands;
 	_commands.SetSource(&_source);
 	// A command that a player sent before the start comes in the first turn, also before the joins
-	_source.turns[0] = {{.player = PlayerNames::PLAYER_TWO, .action = GripDust {.point = {100.0f, 5.0f, 200.0f}}},
+	_source.turns[0] = {{.player = PlayerNames::PLAYER_TWO, .action = HandSpotVisual {.point = {100.0f, 5.0f, 200.0f}}},
 	                    {.player = PlayerNames::PLAYER_ONE, .action = PlayerJoined {}},
 	                    {.player = PlayerNames::PLAYER_TWO, .action = PlayerJoined {}}};
 	_commands.RunSent(0);

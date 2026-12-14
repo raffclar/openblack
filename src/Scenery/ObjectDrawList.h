@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <limits>
 #include <optional>
 #include <span>
 #include <unordered_set>
@@ -52,8 +53,11 @@ constexpr float k_AltitudeUnit = 0.67f;
 struct Block
 {
 	glm::vec2 corner {0.0f};
-	uint8_t highestAltitude {0};
+	uint16_t highestAltitude {0};
 	bool reflected {true};
+	/// With the reflection, the height that the box reaches at least: twice the highest level of the lakes above the
+	/// sea, whose mirrors turn the block over at their levels. 0 on a land with no lakes.
+	float mirrorTop {0.0f};
 };
 
 /// Whether any of a block can be seen: false only when all eight corners of the box over it lie beyond the same side
@@ -78,8 +82,9 @@ private:
 		glm::vec2 corner {0.0f};
 		/// The camera of the answer; zero for no answer
 		uint32_t camera {0};
-		uint8_t highestAltitude {0};
+		uint16_t highestAltitude {0};
 		bool reflected {false};
+		float mirrorTop {0.0f};
 		bool inView {false};
 	};
 
@@ -171,6 +176,29 @@ template <typename CornerAt>
 /// The most objects the list holds; the nearest blocks fill it first
 constexpr size_t k_MostObjects = 2999;
 
+/// How far the list reaches and how many objects it holds
+struct Limits
+{
+	/// A land block's objects are in the list when the block's middle is nearer the eye than this
+	float range {k_Range};
+	/// The most objects the list holds
+	size_t most {k_MostObjects};
+
+	bool operator==(const Limits&) const = default;
+};
+
+/// The limits of the list with the player's "maximum detail" option. When the option is on, the list has no range and
+/// no most objects, thus it holds the objects on all the blocks in view. When the option is off, the limits are the
+/// game's.
+[[nodiscard]] constexpr Limits LimitsFor(bool maximumDetail) noexcept
+{
+	if (maximumDetail)
+	{
+		return {.range = std::numeric_limits<float>::infinity(), .most = std::numeric_limits<size_t>::max()};
+	}
+	return {};
+}
+
 /// A land block in view, by its column and row, and how far the eye is from its middle
 struct NearBlock
 {
@@ -184,13 +212,13 @@ struct NearBlock
 
 /// Makes the draw list. The blocks are walked from near to far up to the first that isn't within range; each adds its
 /// objects in the order it keeps them, then the objects off the land's blocks. An object already listed, or one left
-/// out (`leftOut`: those drawn on their own), isn't added, and once the list holds `most` nothing more is.
+/// out (`leftOut`: those drawn on their own), isn't added, and once the list holds `limits.most` nothing more is.
 /// `objectsOn(block)` gives a block's objects.
 template <typename ObjectsOn, typename LeftOut>
 [[nodiscard]] std::vector<entt::entity> MakeList(std::span<const NearBlock> nearToFar, ObjectsOn&& objectsOn,
-                                                 std::span<const entt::entity> offBlocks, LeftOut&& leftOut,
-                                                 size_t most = k_MostObjects)
+                                                 std::span<const entt::entity> offBlocks, LeftOut&& leftOut, Limits limits = {})
 {
+	const size_t most = limits.most;
 	std::vector<entt::entity> list;
 	std::unordered_set<entt::entity> listed;
 	const auto add = [&](std::span<const entt::entity> objects) {
@@ -209,7 +237,7 @@ template <typename ObjectsOn, typename LeftOut>
 	};
 	for (const auto& block : nearToFar)
 	{
-		if (block.distance >= k_Range)
+		if (block.distance >= limits.range)
 		{
 			break;
 		}
@@ -267,14 +295,21 @@ struct OwnDraw
 	bool temple {false};
 	/// A villager that a script draws in high detail
 	bool highDetail {false};
-	/// A thing that a script walks along a track: the game keeps it on a list of its own while it walks, and draws all of
-	/// that list after the land's list
+	/// A thing that is not living, and that a script walks along a track: the game keeps it on a list of its own while it
+	/// walks, and draws all of that list after the land's list. A living thing walks its track in its own state, and the
+	/// land's list draws it.
 	bool walkingTrack {false};
 };
 /// Whether the game draws a thing on its own, whatever the land's list says
 [[nodiscard]] constexpr bool DrawnOnItsOwn(const OwnDraw& thing)
 {
 	return thing.temple || thing.highDetail || thing.walkingTrack;
+}
+/// Whether the land's draw calls the own draw of a thing on a frame. The land's draw calls it for each object that the
+/// list draws, then for each thing that a script walks along a track.
+[[nodiscard]] constexpr bool LandCallsOwnDraw(const Frame& frame, bool walkingTrack, bool listed, bool lastOnScreen)
+{
+	return walkingTrack ? frame.landDrawn : Drawn(frame, listed, lastOnScreen);
 }
 /// Whether a listed thing stays drawn on the next frames that do not draw all of the list. A full frame decides it:
 /// - A villager or a creature stays drawn, on the screen or not.

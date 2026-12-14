@@ -10,10 +10,13 @@
 #include <cmath>
 #include <cstdint>
 
+#include <algorithm>
 #include <bit>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
+#include <tuple>
 #include <vector>
 
 #include <glm/geometric.hpp>
@@ -82,21 +85,41 @@ public:
 		return InBounds(point) && !(point.x < wetBelowX) && !(point.z < waterBelowZ);
 	}
 	[[nodiscard]] bool InInfluence(PlayerNames /*player*/, glm::vec3 /*point*/) const override { return influence; }
+	[[nodiscard]] bool InBoundsAt(const map_coords::MapCoords& place) const override
+	{
+		asked.push_back(place);
+		return MagicWorldInterface::InBoundsAt(place);
+	}
+	[[nodiscard]] bool IsLandAt(const map_coords::MapCoords& place) const override
+	{
+		asked.push_back(place);
+		return MagicWorldInterface::IsLandAt(place);
+	}
 	[[nodiscard]] std::optional<glm::vec3> PositionOf(entt::entity object) const override
 	{
 		const auto found = objects.find(object);
 		return found != objects.end() ? std::optional(found->second) : std::nullopt;
 	}
+	[[nodiscard]] bool TakesEffect(entt::entity object, const EffectValues& /*values*/) const override
+	{
+		return !refusesEffects.contains(object);
+	}
 	bool ApplyEffect(entt::entity object, const EffectValues& values, const EffectSource& source) override
 	{
 		lastSource = source;
 		applied.emplace_back(object, values);
-		return true;
+		return !lifeless.contains(object);
 	}
-	std::vector<entt::entity> ApplyEffectAt(glm::vec3 point, const EffectValues& values, const EffectSource& source) override
+	void PlayerAffected(entt::entity object, MagicType type, PlayerNames player) override
+	{
+		affected.emplace_back(object, type, player);
+	}
+	std::vector<entt::entity> ApplyEffectAt(const map_coords::MapCoords& place, const EffectValues& values,
+	                                        const EffectSource& source) override
 	{
 		lastSource = source;
-		appliedAt.emplace_back(point, values);
+		appliedAt.emplace_back(PointOf(place), values);
+		appliedPlaces.push_back(place);
 		return {};
 	}
 	void Water(const WaterDrop& drop) override
@@ -105,8 +128,10 @@ public:
 		rings.push_back(drop.ringGrowth);
 		extremeDrops.push_back(drop.extreme);
 	}
-	[[nodiscard]] std::vector<entt::entity> HealTargets(glm::vec3 /*point*/, float radius, size_t maximum) const override
+	[[nodiscard]] std::vector<entt::entity> HealTargets(const map_coords::MapCoords& place, float radius,
+	                                                    size_t maximum) const override
 	{
+		asked.push_back(place);
 		lastHealRadius = radius;
 		std::vector<entt::entity> targets;
 		for (const auto& [entity, position] : objects)
@@ -124,6 +149,9 @@ public:
 		return true;
 	}
 
+	/// The map positions that the tests of the land and the heal got
+	mutable std::vector<map_coords::MapCoords> asked;
+
 	struct ResourceRecord
 	{
 		ResourceType type;
@@ -137,7 +165,13 @@ public:
 	float waterBelowZ {-1.0f};
 	std::map<entt::entity, glm::vec3> objects;
 	std::vector<std::pair<entt::entity, EffectValues>> applied;
+	/// The objects that do not take an effect that a miracle aims at them
+	std::set<entt::entity> refusesEffects;
+	/// The objects with no life, which the world says did not take an effect
+	std::set<entt::entity> lifeless;
+	std::vector<std::tuple<entt::entity, MagicType, PlayerNames>> affected;
 	std::vector<std::pair<glm::vec3, EffectValues>> appliedAt;
+	std::vector<map_coords::MapCoords> appliedPlaces;
 	EffectSource lastSource;
 	std::vector<glm::vec3> drops;
 	std::vector<bool> extremeDrops;
@@ -171,6 +205,11 @@ public:
 		}
 		return std::nullopt;
 	}
+	[[nodiscard]] std::optional<entt::entity> ShieldCrossedInto(glm::vec3 before, glm::vec3 point, float margin) override
+	{
+		const auto now = ShieldAt(point, margin);
+		return now.has_value() && !ShieldAt(before, margin).has_value() ? now : std::nullopt;
+	}
 	void StrikeShield(entt::entity /*shieldSpell*/, glm::vec3 point) override { strikes.push_back(point); }
 	[[nodiscard]] Spell* FindSpell(entt::entity entity) override
 	{
@@ -202,14 +241,23 @@ public:
 		}
 	}
 	[[nodiscard]] bool HasWorldObjects(const Spell& /*spell*/) const override { return worldObjects; }
+	[[nodiscard]] uint32_t ForestTrees(const Spell& spell) const override { return forestTrees.value_or(spell.objectCount); }
 	bool PlantForest(Spell& spell) override
 	{
 		++planted;
 		spell.forestPlanted = true;
 		return true;
 	}
-	[[nodiscard]] bool ForestCanGrowAt(glm::vec3 /*point*/) const override { return forestGrows; }
-	[[nodiscard]] bool CanPlaceTeleportStone(glm::vec3 /*point*/) const override { return stoneFits; }
+	[[nodiscard]] bool ForestCanGrowAt(const map_coords::MapCoords& place) const override
+	{
+		world.asked.push_back(place);
+		return forestGrows;
+	}
+	[[nodiscard]] bool CanPlaceTeleportStone(const map_coords::MapCoords& place) const override
+	{
+		world.asked.push_back(place);
+		return stoneFits;
+	}
 
 	InfoConstants& info;
 	FakeWorld world;
@@ -226,6 +274,7 @@ public:
 	std::vector<bool> syncedCastEffects;
 	std::vector<std::pair<entt::entity, bool>> struck;
 	bool worldObjects {false};
+	std::optional<uint32_t> forestTrees;
 	int planted {0};
 	bool forestGrows {true};
 	bool stoneFits {true};
@@ -238,8 +287,16 @@ Spell MakeSpell(MagicType type, float chants)
 	spell.spellClass = ClassOf(type);
 	spell.caster = {.kind = SpellCaster::Kind::Player, .player = PlayerNames::PLAYER_ONE, .entity = entt::null};
 	SetChants(spell.chants, chants);
-	spell.castPosition = {100.0f, 0.0f, 100.0f};
+	spell.castPlace = map_coords::FromMetres({100.0f, 100.0f});
+	spell.originalCastPlace = spell.castPlace;
 	return spell;
+}
+
+/// The point on the land of the map position where a spell was cast
+glm::vec3 CastPointOf(const Spell& spell)
+{
+	const auto xz = map_coords::ToMetres(spell.castPlace);
+	return {xz.x, 0.0f, xz.y};
 }
 
 SpellEventInfo EventAt(SpellEventInfo::Type type, glm::vec3 position, entt::entity target = entt::null)
@@ -324,12 +381,25 @@ TEST(SpellRules, HeatHurtsOnlyAboveTheCombustionTemperature)
 {
 	EffectDefence defence;
 	defence.combustionTemperature = 200.0f;
-	defence.multipliers.at(static_cast<size_t>(EffectKind::Burn)) = 0.02f;
+	defence.heatMultiplier = 0.02f;
 	EXPECT_FLOAT_EQ(HeatDamage(199.0f, defence), 0.0f);
-	// Three combustion temperatures over, times its burn defence, a tenth of that
+	// Three combustion temperatures over, times the burn multiplier of its table record, a tenth of that
 	EXPECT_NEAR(HeatDamage(800.0f, defence), 3.0f * 0.02f * k_HeatDamageScale, k_Epsilon);
-	EffectDefence fireproof;
+	const EffectDefence fireproof;
 	EXPECT_FLOAT_EQ(HeatDamage(10000.0f, fireproof), 0.0f);
+}
+
+TEST(SpellRules, TheHeatHarmOfACreatureUsesTheBurnMultiplierOfItsTableRecord)
+{
+	EffectDefence species;
+	species.combustionTemperature = 200.0f;
+	species.multipliers.at(static_cast<size_t>(EffectKind::Burn)) = 0.5f;
+	species.heatMultiplier = 0.5f;
+	// The size of the creature divides the burn that the effect gives, but not the harm that the heat does
+	const auto creature = CreatureDefence(species, 2.0f);
+	EXPECT_FLOAT_EQ(creature.multipliers.at(static_cast<size_t>(EffectKind::Burn)), 0.5f / 4.0f);
+	EXPECT_FLOAT_EQ(creature.heatMultiplier, 0.5f);
+	EXPECT_FLOAT_EQ(HeatDamage(800.0f, creature), HeatDamage(800.0f, species));
 }
 
 TEST(SpellRules, FoodAndWoodCostByTheirUnitsAndTheFirstGrainBringsMore)
@@ -549,13 +619,57 @@ TEST(SpellBehaviours, AnEventPaysItsCostAndActsOnItsTargetByTheMiraclesStrength)
 	// From the player who cast it
 	EXPECT_EQ(services.world.lastSource.player, PlayerNames::PLAYER_ONE);
 	EXPECT_EQ(services.world.lastSource.casterCreature, entt::entity {entt::null});
-	EXPECT_NEAR(spell.position.z, 120.0f, k_Epsilon);
+	EXPECT_EQ(spell.place, (map_coords::MapCoords {.x = map_coords::ToFixed(100.0f), .z = map_coords::ToFixed(120.0f)}));
 	// Without a target it acts round the point
 	ASSERT_TRUE(spells::OnEvent(services, spell, EventAt(SpellEventInfo::Type::Landed, {90.0f, 2.0f, 90.0f})));
 	ASSERT_EQ(services.world.appliedAt.size(), 1u);
 	// A closed miracle acts no more
 	spell.closedDown = true;
 	EXPECT_FALSE(spells::OnEvent(services, spell, EventAt(SpellEventInfo::Type::Landed, {90.0f, 2.0f, 90.0f})));
+}
+
+TEST(SpellBehaviours, AnEventAtAnObjectThatIsNotAReceiverDoesNotActOnIt)
+{
+	auto info = MakeTables();
+	auto& bolt = Effect(*info, MagicType::LightningBolt);
+	bolt.initialChants = 5000.0f;
+	bolt.costPerEvent = 2.0f;
+	bolt.effectBurn = 800.0f;
+	bolt.radius = 1.0f;
+	FakeServices services(*info);
+	auto spell = MakeSpell(MagicType::LightningBolt, 5000.0f);
+	const auto villager = static_cast<entt::entity>(7);
+	services.world.objects[villager] = {100.0f, 0.0f, 120.0f};
+	services.world.refusesEffects.insert(villager);
+	// The miracle pays for the event, but the object does not take the effect, and nothing round it takes it
+	ASSERT_TRUE(spells::OnEvent(services, spell, EventAt(SpellEventInfo::Type::Object, {100.0f, 9.0f, 120.0f}, villager)));
+	EXPECT_FLOAT_EQ(spell.chants.chants, 4998.0f);
+	EXPECT_TRUE(services.world.applied.empty());
+	EXPECT_TRUE(services.world.appliedAt.empty());
+	// The creature does not see the miracle reach the object
+	EXPECT_TRUE(services.world.affected.empty());
+}
+
+TEST(SpellBehaviours, AnEventAtAnObjectWithNoLifeStillReachesItForTheCreature)
+{
+	auto info = MakeTables();
+	auto& bolt = Effect(*info, MagicType::LightningBolt);
+	bolt.initialChants = 5000.0f;
+	bolt.costPerEvent = 2.0f;
+	bolt.effectBurn = 800.0f;
+	bolt.radius = 1.0f;
+	FakeServices services(*info);
+	auto spell = MakeSpell(MagicType::LightningBolt, 5000.0f);
+	const auto hut = static_cast<entt::entity>(9);
+	services.world.objects[hut] = {100.0f, 0.0f, 120.0f};
+	services.world.lifeless.insert(hut);
+	ASSERT_TRUE(spells::OnEvent(services, spell, EventAt(SpellEventInfo::Type::Object, {100.0f, 9.0f, 120.0f}, hut)));
+	ASSERT_EQ(services.world.applied.size(), 1u);
+	// The player's creature sees the miracle reach the hut, as for a thing with life
+	ASSERT_EQ(services.world.affected.size(), 1u);
+	EXPECT_EQ(std::get<0>(services.world.affected[0]), hut);
+	EXPECT_EQ(std::get<1>(services.world.affected[0]), MagicType::LightningBolt);
+	EXPECT_EQ(std::get<2>(services.world.affected[0]), PlayerNames::PLAYER_ONE);
 }
 
 TEST(SpellBehaviours, TheStartOfTheEffectIsNotAnEventToActOn)
@@ -587,7 +701,7 @@ TEST(SpellBehaviours, AFireballsStepMovesItButBurnsNothingByItself)
 	FakeServices services(*info);
 	auto spell = MakeSpell(MagicType::Fireball, 1000.0f);
 	ASSERT_TRUE(spells::OnEvent(services, spell, EventAt(SpellEventInfo::Type::Point, {50.0f, 20.0f, 60.0f})));
-	EXPECT_FLOAT_EQ(spell.position.x, 50.0f);
+	EXPECT_EQ(spell.place.x, map_coords::ToFixed(50.0f));
 	// Its zero effect values reach what is round it, doing nothing: its ball's own fire does the burning
 	ASSERT_EQ(services.world.appliedAt.size(), 1u);
 	EXPECT_FLOAT_EQ(services.world.appliedAt[0].second[EffectKind::Burn], 0.0f);
@@ -772,8 +886,8 @@ TEST(SpellBehaviours, TheKindOfAMiracleDecidesWhereItCanGoWithNoCastRule)
 	info->magicHeal.at(0).maxToHeal = 20;
 	FakeServices services(*info);
 	services.world.waterBelowZ = 50.0f;
-	const glm::vec3 land {100.0f, 0.0f, 100.0f};
-	const glm::vec3 sea {100.0f, 0.0f, 10.0f};
+	const auto land = map_coords::FromMetres({100.0f, 100.0f});
+	const auto sea = map_coords::FromMetres({100.0f, 10.0f});
 	// Food and wood need land
 	EXPECT_TRUE(spells::MeetsKindRuleAt(services, MagicType::Food, land));
 	EXPECT_FALSE(spells::MeetsKindRuleAt(services, MagicType::Food, sea));
@@ -781,7 +895,7 @@ TEST(SpellBehaviours, TheKindOfAMiracleDecidesWhereItCanGoWithNoCastRule)
 	EXPECT_FALSE(spells::MeetsKindRuleOn(services, MagicType::Wood, sea));
 	// A heal needs someone to heal near the point
 	EXPECT_FALSE(spells::MeetsKindRuleOn(services, MagicType::Heal, land));
-	services.world.objects[static_cast<entt::entity>(1)] = land;
+	services.world.objects[static_cast<entt::entity>(1)] = {100.0f, 0.0f, 100.0f};
 	EXPECT_TRUE(spells::MeetsKindRuleOn(services, MagicType::Heal, land));
 	// A forest goes at a point where trees can grow, but never on a thing
 	EXPECT_TRUE(spells::MeetsKindRuleAt(services, MagicType::Forest, land));
@@ -792,6 +906,51 @@ TEST(SpellBehaviours, TheKindOfAMiracleDecidesWhereItCanGoWithNoCastRule)
 	// The other kinds go to any place, also into the sea
 	EXPECT_TRUE(spells::MeetsKindRuleAt(services, MagicType::Fireball, sea));
 	EXPECT_TRUE(spells::MeetsKindRuleOn(services, MagicType::Water, sea));
+}
+
+// The kind of a miracle is tested at the map position of the cast as it is. Far from the corner of the map, metres cannot
+// keep each map position, so the test does not go through metres.
+TEST(SpellBehaviours, TheKindOfAMiracleIsTestedAtTheExactMapPosition)
+{
+	auto info = MakeTables();
+	info->magicHeal.at(0).dummyVar = 10.0f;
+	info->magicHeal.at(0).maxToHeal = 20;
+	FakeServices services(*info);
+	constexpr map_coords::MapCoords k_Place {.x = 8090858, .z = 3276801, .altitude = 0.0f};
+	ASSERT_NE(map_coords::ToFixed(map_coords::ToMetres(k_Place.x)), k_Place.x);
+	const auto allAt = [&services, &k_Place]() {
+		return std::ranges::all_of(services.world.asked, [&k_Place](const map_coords::MapCoords& asked) {
+			return asked.x == k_Place.x && asked.z == k_Place.z;
+		});
+	};
+	for (const auto type : {MagicType::Food, MagicType::Heal, MagicType::Teleport, MagicType::Forest})
+	{
+		services.world.asked.clear();
+		static_cast<void>(spells::MeetsKindRuleAt(services, type, k_Place));
+		EXPECT_FALSE(services.world.asked.empty()) << static_cast<int>(type);
+		EXPECT_TRUE(allAt()) << static_cast<int>(type);
+		services.world.asked.clear();
+		static_cast<void>(spells::MeetsKindRuleOn(services, type, k_Place));
+		EXPECT_TRUE(allAt()) << static_cast<int>(type);
+	}
+}
+
+// An event moves the miracle to the map position of the event, on the land: x and z by the conversion to map units, and
+// the altitude 0
+TEST(SpellBehaviours, AnEventMovesTheMiracleToTheMapPositionOfTheEvent)
+{
+	auto info = MakeTables();
+	Effect(*info, MagicType::Fireball).initialChants = 1000.0f;
+	FakeServices services(*info);
+	auto spell = MakeSpell(MagicType::Fireball, 1000.0f);
+	spell.place = {.x = 1, .z = 2, .altitude = 3.0f};
+	constexpr glm::vec3 k_Event {1234.567f, 20.0f, 4321.123f};
+	ASSERT_TRUE(spells::OnEvent(services, spell, EventAt(SpellEventInfo::Type::Point, k_Event)));
+	EXPECT_EQ(spell.place, (map_coords::MapCoords {
+	                           .x = map_coords::ToFixed(k_Event.x), .z = map_coords::ToFixed(k_Event.z), .altitude = 0.0f}));
+	// The effect acts round that exact map position
+	ASSERT_EQ(services.world.appliedPlaces.size(), 1u);
+	EXPECT_EQ(services.world.appliedPlaces[0], spell.place);
 }
 
 TEST(SpellBehaviours, LandForACastRuleIsACellWithoutWaterWhateverItsHeight)
@@ -879,22 +1038,46 @@ TEST(SpellBehaviours, TheForestPlantsOnceAsItsSeedLandsAndPaysForEachTree)
 	FakeServices services(*info);
 	auto forest = MakeSpell(MagicType::Forest, 10000.0f);
 	// Its start is no event; its seed landing plants it, and pays for the event
-	EXPECT_TRUE(spells::OnEvent(services, forest, EventAt(SpellEventInfo::Type::Started, forest.castPosition)));
+	EXPECT_TRUE(spells::OnEvent(services, forest, EventAt(SpellEventInfo::Type::Started, CastPointOf(forest))));
 	EXPECT_EQ(services.planted, 0);
-	EXPECT_TRUE(spells::OnEvent(services, forest, EventAt(SpellEventInfo::Type::Landed, forest.castPosition)));
+	EXPECT_TRUE(spells::OnEvent(services, forest, EventAt(SpellEventInfo::Type::Landed, CastPointOf(forest))));
 	EXPECT_EQ(services.planted, 1);
 	EXPECT_FLOAT_EQ(forest.chants.chants, 9999.0f);
 	// Planted, it plants no more
-	EXPECT_FALSE(spells::OnEvent(services, forest, EventAt(SpellEventInfo::Type::Landed, forest.castPosition)));
+	EXPECT_FALSE(spells::OnEvent(services, forest, EventAt(SpellEventInfo::Type::Landed, CastPointOf(forest))));
 	EXPECT_EQ(services.planted, 1);
 	// Its upkeep is its own and one event's cost for each tree
 	forest.objectCount = 18;
-	EXPECT_FLOAT_EQ(spells::CostToMaintain(*info, forest), 23.0f);
+	EXPECT_FLOAT_EQ(spells::CostToMaintain(services, forest), 23.0f);
 	// It lives on while its trees stand
 	services.worldObjects = true;
 	EXPECT_TRUE(spells::KeptByKind(services, forest));
 	services.worldObjects = false;
 	EXPECT_FALSE(spells::KeptByKind(services, forest));
+}
+
+TEST(SpellBehaviours, AForestPaysForTheTreesThatItsForestHasWhenItPays)
+{
+	auto info = MakeTables();
+	auto& nature = Effect(*info, MagicType::Forest);
+	nature.costPerEvent = 1.0f;
+	nature.costPerGameTurn = 5.0f;
+	FakeServices services(*info);
+	auto forest = MakeSpell(MagicType::Forest, 10000.0f);
+	forest.forestPlanted = true;
+	// The last turn of the forest counted eighteen trees. Two went after that turn, so the forest pays for sixteen.
+	forest.objectCount = 18;
+	services.forestTrees = 16;
+	EXPECT_FLOAT_EQ(spells::CostToMaintain(services, forest), 21.0f);
+	EXPECT_FLOAT_EQ(spells::RulesOf(services, forest).costToMaintain, 21.0f);
+	// With no tree left, or no forest, it pays only its own upkeep
+	services.forestTrees = 0;
+	EXPECT_FLOAT_EQ(spells::CostToMaintain(services, forest), 5.0f);
+	// The turn pays the upkeep of this moment
+	const float before = forest.chants.chants;
+	services.forestTrees = 3;
+	PayForOneTurn(forest.chants, spells::RulesOf(services, forest), services.CasterOf(forest));
+	EXPECT_FLOAT_EQ(before - forest.chants.chants, 8.0f);
 }
 
 TEST(SpellBehaviours, AForestCastAgainFromItsSeedMakesOnlyTheTreesThatItHasNow)
@@ -944,7 +1127,7 @@ TEST(SpellBehaviours, AShieldsUpkeepGrowsWithItsSize)
 	spells::Prepare(services, shield);
 	EXPECT_FLOAT_EQ(shield.magnitude, 5.0f);
 	shield.magnitude = 60.0f;
-	EXPECT_FLOAT_EQ(spells::CostToMaintain(*info, shield), 80.0f);
+	EXPECT_FLOAT_EQ(spells::CostToMaintain(services, shield), 80.0f);
 }
 
 TEST(SpellBehaviours, AStormIsAsWideAsItsCircleWithinItsLimitsAndCostsByItsArea)
@@ -964,9 +1147,9 @@ TEST(SpellBehaviours, AStormIsAsWideAsItsCircleWithinItsLimitsAndCostsByItsArea)
 	spells::Prepare(services, spell);
 	EXPECT_FLOAT_EQ(spell.magnitude, 1000.0f);
 	spell.magnitude = 40.0f;
-	EXPECT_FLOAT_EQ(spells::CostToMaintain(*info, spell), 25.0f);
+	EXPECT_FLOAT_EQ(spells::CostToMaintain(services, spell), 25.0f);
 	spell.magnitude = 120.0f;
-	EXPECT_FLOAT_EQ(spells::CostToMaintain(*info, spell), 225.0f);
+	EXPECT_FLOAT_EQ(spells::CostToMaintain(services, spell), 225.0f);
 	// Its swirl plays where it is cast
 	EXPECT_TRUE(spells::Start(services, spell));
 	ASSERT_EQ(services.castEffects.size(), 1u);
@@ -988,8 +1171,8 @@ TEST(SpellBehaviours, TheWaterRainsADropEachTurnAndLeavesRingsEveryTenthOfASecon
 	spells::ProcessTurn(services, spell);
 	ASSERT_EQ(services.world.drops.size(), 1u);
 	// Half way out in the fake's random numbers: 0.5 of the radius times 0.7 plus 0.3, half way round
-	const float distance = glm::distance(glm::vec2(services.world.drops[0].x, services.world.drops[0].z),
-	                                     glm::vec2(spell.castPosition.x, spell.castPosition.z));
+	const float distance =
+	    glm::distance(glm::vec2(services.world.drops[0].x, services.world.drops[0].z), map_coords::ToMetres(spell.castPlace));
 	EXPECT_NEAR(distance, DropDistance(3.0f), k_Epsilon);
 	EXPECT_NEAR(services.world.drops[0].y, 0.2f, k_Epsilon);
 	ASSERT_TRUE(services.world.rings[0].has_value());
@@ -1123,4 +1306,33 @@ TEST(SpellSeedRules, TheForestSeedIsHiddenUntilPlantedThenRidesOverItsTallestTre
 	EXPECT_FLOAT_EQ(k_UnplantedForestSeedHeight, -5.0f);
 	EXPECT_FLOAT_EQ(ForestSeedHeight(3.0f, 12.0f), 12.0f);
 	EXPECT_FLOAT_EQ(ForestSeedHeight(3.0f, 0.0f), 3.0f);
+}
+
+TEST(SpellBehaviours, OnlyTheComputerOfTheCasterShowsAHandCastAsItsOwn)
+{
+	// Each computer casts the miracle of the hand of the first player in a network game
+	Spell spell;
+	spell.fromLocalHand = true;
+	spell.caster = {.kind = SpellCaster::Kind::Player, .player = PlayerNames::PLAYER_ONE};
+	EXPECT_TRUE(spells::IsCastOfThisComputer(spell, PlayerNames::PLAYER_ONE));
+	EXPECT_FALSE(spells::IsCastOfThisComputer(spell, PlayerNames::PLAYER_TWO));
+
+	// The cast of the second player shows as its own only on the computer of the second player
+	spell.caster.player = PlayerNames::PLAYER_TWO;
+	EXPECT_FALSE(spells::IsCastOfThisComputer(spell, PlayerNames::PLAYER_ONE));
+	EXPECT_TRUE(spells::IsCastOfThisComputer(spell, PlayerNames::PLAYER_TWO));
+}
+
+TEST(SpellBehaviours, AMiracleThatNoHandCastIsTheCastOfNoComputer)
+{
+	// A script cast of the player of this computer
+	Spell script;
+	script.caster = {.kind = SpellCaster::Kind::Player, .player = PlayerNames::PLAYER_ONE};
+	EXPECT_FALSE(spells::IsCastOfThisComputer(script, PlayerNames::PLAYER_ONE));
+
+	// The cast of a creature of the player of this computer
+	Spell creature;
+	creature.fromLocalHand = true;
+	creature.caster = {.kind = SpellCaster::Kind::Creature, .player = PlayerNames::PLAYER_ONE};
+	EXPECT_FALSE(spells::IsCastOfThisComputer(creature, PlayerNames::PLAYER_ONE));
 }

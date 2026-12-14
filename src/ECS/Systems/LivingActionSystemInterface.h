@@ -42,8 +42,8 @@ public:
 	/// Every frame: the clip each villager's state plays is advanced by the game's clock since the last frame, the
 	/// sounds of the clip's frames it passed are played, and the keyframes it has reached are kept for posing it. Its
 	/// drawing glides between its last two turns' places while it walks, and its drawn heading turns after the way it
-	/// faces.
-	virtual void UpdatePoses(std::chrono::milliseconds frameGameTime, float turnFraction) = 0;
+	/// faces. Only a computer that shows the world (shown) plays the sounds.
+	virtual void UpdatePoses(std::chrono::milliseconds frameGameTime, float turnFraction, bool shown) = 0;
 	/// Every frame, once the camera has moved: the villagers the camera sees, and those flying in the physics or held
 	/// in the hand that it sees reflected in the sea, are posed between the keyframes their clips have reached
 	virtual void PoseVillagersInView(const glm::mat4& viewProjection) = 0;
@@ -85,7 +85,8 @@ public:
 	[[nodiscard]] virtual bool VillagerCanBeDirected(entt::entity villager) const = 0;
 	/// A script puts the villager straight into a state
 	virtual void VillagerSetScriptState(entt::entity villager, VillagerStates state) const = 0;
-	/// A script sends the villager to a point, where it waits for the script. The walk keeps the height of the point.
+	/// A script sends the villager to a point, where it waits for the script. The walk keeps the height of the point. A
+	/// villager that flies in the script's hands walks when it lands.
 	virtual void VillagerScriptMoveTo(entt::entity villager, const map_coords::MapCoords& goal) const = 0;
 	/// The clip a script asks the villager to play in the playing state, and how many times
 	virtual void VillagerSetScriptAnimation(entt::entity villager, AnimId clip, uint32_t plays) const = 0;
@@ -96,8 +97,6 @@ public:
 	virtual void VillagerSetScriptNumbers(entt::entity villager, uint32_t first, uint32_t second) const = 0;
 	/// Whether the villager has played the clip a script asked for
 	[[nodiscard]] virtual bool VillagerHasPlayedScriptAnimation(entt::entity villager) const = 0;
-	/// The villager turns at once to face a point
-	virtual void VillagerFace(entt::entity villager, glm::vec2 point) const = 0;
 	/// The way the villager faces, as an angle about the upright; none for a thing that isn't one
 	[[nodiscard]] virtual std::optional<float> VillagerYAngle(entt::entity villager) const = 0;
 	/// The villager turns at once to face the way of an angle about the upright

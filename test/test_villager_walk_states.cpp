@@ -10,6 +10,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -21,11 +22,14 @@
 
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
+#include "ECS/Components/Creature.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/Fire.h"
 #include "ECS/Components/Footpath.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
+#include "ECS/Components/LivingReaction.h"
+#include "ECS/Components/Physics.h"
 #include "ECS/Components/ScriptRemind.h"
 #include "ECS/Components/TeleportStone.h"
 #include "ECS/Components/Town.h"
@@ -38,12 +42,14 @@
 #include "ECS/Dances.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/PathfindingSystemInterface.h"
+#include "ECS/Systems/ReactionSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WallHugRules.h"
 #include "ECS/WorshipSites.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ECS/MapProduction.h"
 #include "ECS/Systems/Implementations/LivingActionSystem.h"
@@ -57,6 +63,7 @@
 #include "ECS/Systems/Implementations/VillagerHome.h"
 #include "ECS/Systems/Implementations/VillagerMoveToObject.h"
 #include "ECS/Systems/Implementations/VillagerReactions.h"
+#include "ECS/Systems/Implementations/VillagerScript.h"
 #include "ECS/Systems/Implementations/VillagerTeleport.h"
 #include "ECS/Systems/Implementations/VillagerWorship.h"
 
@@ -88,8 +95,8 @@ public:
 	[[nodiscard]] const graphics::Texture2D& GetCellColourMap() const override { throw std::logic_error("no maps"); }
 	[[nodiscard]] const graphics::Texture2D& GetBlockTextures() const override { throw std::logic_error("no maps"); }
 	[[nodiscard]] U16Extent2 GetIndexExtent() const override { return {}; }
-	[[nodiscard]] glm::mat4 GetOrthoView() const override { return glm::mat4(1.0f); }
-	[[nodiscard]] glm::mat4 GetOrthoProj() const override { return glm::mat4(1.0f); }
+	[[nodiscard]] glm::mat4 GetOrthoView() const override { return {1.0f}; }
+	[[nodiscard]] glm::mat4 GetOrthoProj() const override { return {1.0f}; }
 	[[nodiscard]] Extent2 GetExtent() const override { return {}; }
 	uint8_t GetNoise(glm::u8vec2) override { return 0; }
 
@@ -98,12 +105,14 @@ private:
 	std::array<lnd::LNDCell, 19> _cells {};
 };
 
-/// One step of a walk: the villager, its top state at the step, and the goal of the walk at the step
+/// One step of a walk: the villager, its top state at the step, and the goal of the walk at the step, in metres and in
+/// whole map units
 struct Step
 {
 	entt::entity villager;
 	VillagerStates top;
 	glm::vec2 goal;
+	glm::ivec2 goalPlace;
 };
 
 /// Records each step of a walk and does no other work. When `arrives` is true, a step puts the walker on its goal.
@@ -121,6 +130,7 @@ public:
 		    .villager = walker,
 		    .top = static_cast<VillagerStates>(action.states.at(static_cast<size_t>(LivingAction::Index::Top))),
 		    .goal = wall_hug::ToPoint(wallHug.goalPlace),
+		    .goalPlace = wallHug.goalPlace,
 		});
 		if (!arrives)
 		{
@@ -143,6 +153,44 @@ public:
 
 	std::vector<Step> steps;
 	bool arrives {false};
+};
+
+/// One reaction, of one creature, that every living thing finds. It does no other work.
+class OneCreatureReaction final: public systems::ReactionSystemInterface
+{
+public:
+	explicit OneCreatureReaction(entt::entity creature)
+	    : _creature(creature)
+	{
+	}
+	uint32_t Create(const Source& /*source*/) override { return k_Id; }
+	void Move(uint32_t /*id*/, const glm::vec3& /*position*/, const glm::vec3& /*velocity*/, float /*strength*/) override {}
+	[[nodiscard]] std::optional<Active> Find(uint32_t id) const override
+	{
+		if (id != k_Id)
+		{
+			return std::nullopt;
+		}
+		return Active {.id = k_Id, .source = {.initiator = _creature, .type = Reaction::ReactToCreature}};
+	}
+	void RemoveFrom(entt::entity /*initiator*/) override {}
+	void RemoveFrom(entt::entity /*initiator*/, Reaction /*type*/) override {}
+	void Remove(uint32_t /*id*/) override {}
+	void SetInitiator(uint32_t /*id*/, entt::entity /*initiator*/) override {}
+	[[nodiscard]] bool IsActive(uint32_t id) const override { return id == k_Id; }
+	void StopReacting(entt::entity /*living*/) override {}
+	[[nodiscard]] bool HasReaction(entt::entity initiator) const override { return initiator == _creature; }
+	void ProcessTurn() override {}
+	void Reset() override {}
+	void SetLandBalance(Balance /*balance*/, float /*value*/) override {}
+	[[nodiscard]] float GetLandBalance(Balance /*balance*/) const override { return 1.0f; }
+	[[nodiscard]] std::span<const Active> GetReactions() const override { return {}; }
+	[[nodiscard]] std::vector<Active> ReactionsAt(const glm::vec3& /*position*/) const override { return {}; }
+
+	static constexpr uint32_t k_Id = 1;
+
+private:
+	entt::entity _creature;
 };
 } // namespace
 
@@ -199,6 +247,7 @@ protected:
 	}
 	void TearDown() override
 	{
+		Locator::reactionSystem::reset();
 		Locator::terrainSystem::reset();
 		Locator::infoConstants::reset();
 		Locator::pathfindingSystem::reset();
@@ -223,6 +272,7 @@ protected:
 	}
 
 	/// A dance about a place 20 m from the villager, with the villager as the one dancer of its one group
+	// NOLINTNEXTLINE(modernize-use-nodiscard): Some tests do not use the dance that it gives.
 	entt::entity JoinDance(Dance::State state = Dance::State::Dancing) const
 	{
 		auto& registry = Locator::entitiesRegistry::value();
@@ -234,12 +284,17 @@ protected:
 		registry.Assign<Dancer>(_villager, Dancer {.dance = dance, .group = 0});
 		return dance;
 	}
-	/// Puts the villager on its place in its dance
+	/// Puts the villager exactly on the map position of its place in its dance
 	void StandOnSlot() const
 	{
 		const auto slot = villager_dance::SlotOf(_villager);
 		ASSERT_TRUE(slot.has_value());
-		Locator::entitiesRegistry::value().Get<Transform>(_villager).position = glm::vec3(slot->x, 0.0f, slot->y);
+		auto& registry = Locator::entitiesRegistry::value();
+		const auto metres = map_coords::ToMetres(*slot);
+		registry.Get<Transform>(_villager).position = glm::vec3(metres.x, 0.0f, metres.y);
+		auto& wallHug = registry.Get<WallHug>(_villager);
+		wallHug.position = map_coords::WholeXZ(*slot);
+		wallHug.placedAt = metres;
 	}
 
 	std::unique_ptr<InfoConstants> _info;
@@ -277,6 +332,76 @@ TEST_F(VillagerWalkStates, AVillagerInTheHandTakesNoStep)
 	villager_home::MoveToPos(Action());
 	EXPECT_TRUE(_steps->steps.empty());
 	EXPECT_EQ(Top(), VillagerStates::MoveToPos);
+}
+
+// The time of the magic food of a villager that flies decreases on every tenth turn. The flying state keeps the villager.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, TheMagicFoodOfAFlyingVillagerWearsOff)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Assign<InPhysics>(_villager);
+	SetStates(VillagerStates::Flying, VillagerStates::Flying);
+	registry.Get<Villager>(_villager).foodSpeedUp = 5;
+	const auto turns = Action().turnsSinceStateChange;
+
+	// With no clock the turn is 0, a tenth turn
+	Locator::livingActionSystem::value().VillagerTurn(_villager);
+
+	EXPECT_EQ(registry.Get<const Villager>(_villager).foodSpeedUp, 4);
+	EXPECT_EQ(Action().turnsSinceStateChange, turns + 1);
+	EXPECT_TRUE(_steps->steps.empty());
+	EXPECT_EQ(Top(), VillagerStates::Flying);
+}
+
+// A villager that flies makes its checks of every turn: it loses the life that the flying state costs
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AFlyingVillagerLosesTheLifeOfTheFlyingState)
+{
+	_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Flying)).isFinalState = 1;
+	_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Flying)).lifeDrain = 0.25f;
+	Locator::infoConstants::reset();
+	Locator::infoConstants::emplace(*_info);
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Assign<InPhysics>(_villager);
+	SetStates(VillagerStates::Flying, VillagerStates::Flying);
+
+	Locator::livingActionSystem::value().VillagerTurn(_villager);
+
+	EXPECT_FLOAT_EQ(registry.Get<const Villager>(_villager).life, 0.75f);
+	EXPECT_EQ(Top(), VillagerStates::Flying);
+}
+
+// A villager that flies in a clip into or out of a state waits for the clip. It makes no checks in that turn.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AFlyingVillagerInAnIntoClipMakesNoChecks)
+{
+	_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Flying)).isFinalState = 1;
+	_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Flying)).lifeDrain = 0.25f;
+	Locator::infoConstants::reset();
+	Locator::infoConstants::emplace(*_info);
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Assign<InPhysics>(_villager);
+	SetStates(VillagerStates::Flying, VillagerStates::Flying);
+	registry.Get<Villager>(_villager).transitionPlaying = true;
+
+	Locator::livingActionSystem::value().VillagerTurn(_villager);
+
+	EXPECT_FLOAT_EQ(registry.Get<const Villager>(_villager).life, 1.0f);
+	EXPECT_EQ(Top(), VillagerStates::Flying);
+}
+
+// The flying state refuses each state that the checks of a villager in the air can give, as the decision of what to do
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AFlyingVillagerStaysInTheAirForADecision)
+{
+	Locator::entitiesRegistry::value().Assign<InPhysics>(_villager);
+	SetStates(VillagerStates::Flying, VillagerStates::Flying);
+
+	const auto& living = Locator::livingActionSystem::value();
+	living.VillagerSetState(Action(), LivingAction::Index::Top, VillagerStates::DecideWhatToDo, false);
+	living.VillagerSetState(Action(), LivingAction::Index::Top, VillagerStates::GoHome, false);
+
+	EXPECT_EQ(Top(), VillagerStates::Flying);
 }
 
 // A forester that goes to a forest walks as the plain walk does: one step, first
@@ -375,6 +500,19 @@ TEST_F(VillagerWalkStates, AStraightWalkForAFootpathKeepsTheHeightOfItsGoal)
 	// With no height given, the goal is on the land
 	EXPECT_TRUE(villager_footpath::SetupMoveToOnFootpath(Action(), entt::null, goal, k_Next));
 	EXPECT_EQ(Locator::entitiesRegistry::value().Get<const WallHug>(_villager).goalHeight, 0.0f);
+}
+
+// A walk for a footpath to a map position keeps each unit of the goal, also far out on the map where metres cannot
+// hold it
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AStraightWalkForAFootpathKeepsTheMapPositionOfItsGoal)
+{
+	const map_coords::MapCoords goal {.x = 0x1FB5355 + 9175, .z = 0x1F00005, .altitude = 0.75f};
+	EXPECT_TRUE(villager_footpath::SetupMoveToOnFootpath(Action(), entt::null, goal, k_Next));
+	const auto& wallHug = Locator::entitiesRegistry::value().Get<const WallHug>(_villager);
+	EXPECT_EQ(wallHug.goalPlace, glm::ivec2(goal.x, goal.z));
+	EXPECT_EQ(wallHug.goalHeight, 0.75f);
+	EXPECT_EQ(Final(), k_Next);
 }
 
 // A villager with food for its worship site that is away from the site's food place walks there first, with the
@@ -477,6 +615,41 @@ TEST_F(VillagerWalkStates, ADancerThatLeavesTheDanceKeepsItInMind)
 	EXPECT_FALSE(registry.AllOf<Dancer>(_villager));
 }
 
+// A villager that a script takes back walks to the goal it kept in mind in whole map units, with the height of the goal.
+// A trip through metres would move this goal by one map unit.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AVillagerThatAScriptTakesBackWalksToItsKeptGoalInWholeMapUnits)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	constexpr glm::ivec2 k_Goal {31457283, 25165827};
+	auto& wallHug = registry.Get<WallHug>(_villager);
+	wallHug.goalPlace = k_Goal;
+	wallHug.goalHeight = 1.5f;
+	villager_script::KeepScriptWorkInMind(_villager, VillagerStates::InScript);
+	const auto& remind = registry.Get<const ScriptRemind>(_villager);
+	EXPECT_EQ(remind.goal, (map_coords::MapCoords {.x = k_Goal.x, .z = k_Goal.y, .altitude = 1.5f}));
+	wallHug.goalPlace = {0, 0};
+	wallHug.goalHeight = 0.0f;
+	const auto entry =
+	    villager_script::EnterInScript(Action(), VillagerStates::FleeingFromObjectReaction, VillagerStates::InScript);
+	EXPECT_TRUE(entry.SentOn());
+	EXPECT_EQ(registry.Get<const WallHug>(_villager).goalPlace, k_Goal);
+	EXPECT_EQ(registry.Get<const WallHug>(_villager).goalHeight, 1.5f);
+	EXPECT_EQ(Final(), VillagerStates::InScript);
+}
+
+// A villager with no goal keeps the map position where it stands
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AVillagerWithNoGoalKeepsItsMapPositionInMind)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& wallHug = registry.Get<WallHug>(_villager);
+	wallHug.goalPlace = {0, 0};
+	wallHug.goalHeight = 0.0f;
+	villager_script::KeepScriptWorkInMind(_villager, VillagerStates::InScript);
+	EXPECT_EQ(registry.Get<const ScriptRemind>(_villager).goal, thing_map_place::Of(registry, _villager));
+}
+
 // A dancer that goes back to the dance it kept in mind walks to the goal its walk has now, with that goal's height, and
 // the walk takes it on into the dance. From the dance itself it does not walk.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
@@ -514,10 +687,10 @@ TEST_F(VillagerWalkStates, ADancerAwayFromItsPlaceStepsInTheTurnItSetsOff)
 	villager_dance::InDance(Action());
 	ASSERT_EQ(_steps->steps.size(), 1u);
 	EXPECT_EQ(_steps->steps.front().top, VillagerStates::MoveToDancePos);
+	// The goal is the map position of the place, exactly
 	const auto slot = villager_dance::SlotOf(_villager);
 	ASSERT_TRUE(slot.has_value());
-	EXPECT_NEAR(_steps->steps.front().goal.x, slot->x, 0.01f);
-	EXPECT_NEAR(_steps->steps.front().goal.y, slot->y, 0.01f);
+	EXPECT_EQ(_steps->steps.front().goalPlace, map_coords::WholeXZ(*slot));
 	EXPECT_EQ(Final(), VillagerStates::InDance);
 }
 
@@ -561,10 +734,10 @@ TEST_F(VillagerWalkStates, AWalkToAPlaceInADanceStepsToThePlaceOfAMovedGroup)
 	Locator::entitiesRegistry::value().Get<Dance>(dance).groups.all.front().moved = true;
 	villager_dance::MoveToDancePos(Action());
 	ASSERT_EQ(_steps->steps.size(), 1u);
+	// The goal is the map position of the place, exactly
 	const auto slot = villager_dance::SlotOf(_villager);
 	ASSERT_TRUE(slot.has_value());
-	EXPECT_NEAR(_steps->steps.front().goal.x, slot->x, 0.01f);
-	EXPECT_NEAR(_steps->steps.front().goal.y, slot->y, 0.01f);
+	EXPECT_EQ(_steps->steps.front().goalPlace, map_coords::WholeXZ(*slot));
 }
 
 // A dancer of an artefact dance that stands where a walk to the dance ends starts its walk to its place, with no step yet
@@ -675,6 +848,23 @@ TEST_F(VillagerWalkStates, AWalkToACreatureThatIsNotThereTakesNoStep)
 	SetStates(VillagerStates::MoveTowardsCreatureReaction, k_Next);
 	villager_creature::MoveTowardsCreatureReaction(Action());
 	EXPECT_TRUE(_steps->steps.empty());
+}
+
+// A villager that walks to its place near a creature goes into the state it walked to when the walk ends on the place
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AWalkToACreatureEndsOnItsPlace)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto creature = registry.Create();
+	registry.Assign<Transform>(creature, k_Here + glm::vec3(40.0f, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<Creature>(creature);
+	Locator::reactionSystem::emplace<OneCreatureReaction>(creature);
+	registry.Assign<LivingReaction>(_villager).reaction = OneCreatureReaction::k_Id;
+	_steps->arrives = true;
+	SetStates(VillagerStates::MoveTowardsCreatureReaction, k_Next);
+	villager_creature::MoveTowardsCreatureReaction(Action());
+	ASSERT_EQ(_steps->steps.size(), 1u);
+	EXPECT_EQ(Top(), k_Next);
 }
 
 // The two states of the way to the worship site have one exit. The states of a food run for the site have one other exit.

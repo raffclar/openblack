@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ComputerMindMiracles.h"
 
@@ -36,6 +36,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/ComputerHand.h"
+#include "ECS/FieldOrder.h"
 #include "ECS/Map.h"
 #include "ECS/PlayerMiracles.h"
 #include "ECS/Registry.h"
@@ -291,32 +292,26 @@ std::optional<ImpressPlace> ImpressPlaceOf(entt::entity town, const map_coords::
 	{
 		return std::nullopt;
 	}
-	const auto fromMetres = [](glm::vec2 metres) {
-		return map_coords::MapCoords {.x = map_coords::ToFixed(metres.x), .z = map_coords::ToFixed(metres.y), .altitude = 0.0f};
-	};
 	// The god looks at the places in this order: the door of the storage pit, the gathering place, the town centre,
 	// then each field of the town
 	std::vector<map_coords::MapCoords> places;
 	if (const auto pit = ecs::construction::StoragePitOf(town))
 	{
-		places.push_back(fromMetres(ecs::villager_home::DoorPosition(*pit)));
+		places.push_back(ecs::villager_home::DoorPlace(*pit));
 	}
-	places.push_back(fromMetres(Locator::townSystem::value().GetCongregationPos(town)));
+	places.push_back(Locator::townSystem::value().GetCongregationPos(town));
 	if (const auto centre = CoordsOfThing(TownCentreOf(town)))
 	{
 		places.push_back(*centre);
 	}
 	const auto number = static_cast<int>(Entities().Get<const Town>(town).id);
-	Entities().Each<const Field>([&places, number](entt::entity entity, const Field& field) {
-		if (field.town != number)
-		{
-			return;
-		}
-		if (const auto coords = CoordsOfThing(entity))
+	for (const auto field : ecs::field_order::FieldsOfTown(Entities(), number))
+	{
+		if (const auto coords = CoordsOfThing(field))
 		{
 			places.push_back(*coords);
 		}
-	});
+	}
 	std::vector<float> values;
 	values.reserve(places.size());
 	for (const auto& place : places)
@@ -330,6 +325,18 @@ std::optional<ImpressPlace> ImpressPlaceOf(entt::entity town, const map_coords::
 		return std::nullopt;
 	}
 	return ImpressPlace {.value = values[*best], .place = places[*best]};
+}
+
+/// The god looks at the places of the town again. When the town keeps its gathering place, the look changes nothing in
+/// the world and draws no random number. Thus the second look gives the same place as the first, and the god uses it.
+std::optional<ImpressPlace> ImpressPlaceAgain(entt::entity town, const map_coords::MapCoords& hand,
+                                              const std::optional<ImpressPlace>& first)
+{
+	if (Locator::townSystem::has_value() && Locator::townSystem::value().KeepsCongregationPos(town))
+	{
+		return first;
+	}
+	return ImpressPlaceOf(town, hand);
 }
 
 /// The building of the god's towns that is the most damaged, against the pull of its place
@@ -660,7 +667,7 @@ float computer_world::ImpressiveSpell(RuleContext& context, computer_mind::Mind&
 	// Short of a full value the god looks at the places again
 	if (value < 1.0f)
 	{
-		place = ImpressPlaceOf(town, context.state.hand.coords);
+		place = ImpressPlaceAgain(town, context.state.hand.coords, place);
 		value = place.has_value() ? place->value : 0.0f;
 	}
 	else
@@ -690,6 +697,17 @@ std::optional<computer_world::ImpressSpot> computer_world::TownImpressPlace(entt
 	return ImpressSpot {.value = place->value, .place = place->place};
 }
 
+std::optional<computer_world::ImpressSpot> computer_world::TownImpressPlaceAgain(entt::entity town,
+                                                                                 const map_coords::MapCoords& hand,
+                                                                                 const std::optional<ImpressSpot>& first)
+{
+	if (Locator::townSystem::has_value() && Locator::townSystem::value().KeepsCongregationPos(town))
+	{
+		return first;
+	}
+	return TownImpressPlace(town, hand);
+}
+
 std::optional<map_coords::MapCoords> computer_world::InfluenceEdgeOf(const RuleContext& context,
                                                                      const map_coords::MapCoords& place)
 {
@@ -706,8 +724,7 @@ bool computer_world::OwnCastAt(const RuleContext& context, const map_coords::Map
 		{
 			continue;
 		}
-		const map_coords::MapCoords at {
-		    .x = map_coords::ToFixed(spell->position.x), .z = map_coords::ToFixed(spell->position.z), .altitude = 0.0f};
+		const map_coords::MapCoords at {.x = spell->place.x, .z = spell->place.z, .altitude = 0.0f};
 		if (computer_mind_rules::SameCastPlace(at, place))
 		{
 			return true;
@@ -762,6 +779,7 @@ void computer_world::CastAtPlace(RuleContext& context, const map_coords::MapCoor
 	const auto type = TypeOfIcon(icon);
 	// The miracle goes on the side of the place that faces the hand
 	const float angle = gutils::Get3DAngleFromXZ(place, context.state.hand.coords);
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	const auto side = place + gutils::GetPosFromAngle(angle, radius);
 	switch (WayOf(type))
 	{

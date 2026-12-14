@@ -15,6 +15,7 @@
 
 #include <fmt/format.h>
 
+#include "Common/IntegerSteps.h"
 #include "ECS/PlayerColour.h"
 #include "Online/OnlineMapLand.h"
 #include "PingDisplay.h"
@@ -157,6 +158,7 @@ MessageButtons ButtonsOf(Message message) noexcept
 	{
 	case Message::NotRegistered:
 	case Message::EmailRequired:
+	case Message::LobbyQuestion:
 		return MessageButtons::YesNo;
 	case Message::WaitingForTransfer:
 	case Message::SendingStartData:
@@ -300,7 +302,7 @@ std::u16string GameLine(const lobby_api::ServerEntry& server, const GameLineText
 	{
 		line += texts.playing;
 	}
-	if (server.gamever != gameVersion)
+	if (!lobby_api::SameGameVersion(server.gamever, gameVersion))
 	{
 		line += texts.wrongVersion;
 	}
@@ -621,6 +623,7 @@ std::optional<LogoOpacities> DecodeClanLogo(std::span<const uint8_t> bmp)
 		return std::nullopt;
 	}
 	LogoOpacities logo {};
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	const auto rows = std::min(height, k_LogoSize);
 	const auto columns = std::min(width, k_LogoSize);
 	for (int32_t y = 0; y < rows; ++y)
@@ -651,7 +654,7 @@ std::optional<LogoOpacities> DecodeClanLogo(std::span<const uint8_t> bmp)
 				green = bmp[at + 1];
 				red = bmp[at + 2];
 			}
-			logo.at(static_cast<size_t>((y * k_LogoSize) + x)) = static_cast<uint8_t>(NearestGrey(red, green, blue) >> 4u);
+			logo.at(ToIndex((y * k_LogoSize) + x)) = static_cast<uint8_t>(NearestGrey(red, green, blue) >> 4u);
 		}
 	}
 	return logo;
@@ -803,6 +806,15 @@ std::optional<ConditionTemplate> FindConditions(std::string_view text, std::stri
 	return found;
 }
 
+Flow FirstFlow(FrontEndStart start) noexcept
+{
+	if (start == FrontEndStart::SiteLobby)
+	{
+		return {.box = Box::Login, .kind = LobbyKind::Internet, .left = false, .start = start};
+	}
+	return {.box = Box::ChooseConnection, .kind = LobbyKind::Internet, .left = false, .start = start};
+}
+
 void Next(Flow& flow)
 {
 	switch (flow.box)
@@ -819,12 +831,22 @@ void Next(Flow& flow)
 	case Box::Login:
 	case Box::GameList:
 	case Box::Conditions:
+	case Box::LobbyList:
+	case Box::CreateLobby:
+	case Box::LobbyRoom:
 		break;
 	}
 }
 
 void Back(Flow& flow)
 {
+	// The site's lobby has no box before the login box and the lobby list: Back on them leaves the front end
+	if (flow.start == FrontEndStart::SiteLobby && (flow.box == Box::ChooseConnection || flow.box == Box::FindGames ||
+	                                               flow.box == Box::Login || flow.box == Box::LobbyList))
+	{
+		flow.left = true;
+		return;
+	}
 	switch (flow.box)
 	{
 	case Box::ChooseConnection:
@@ -842,6 +864,14 @@ void Back(Flow& flow)
 	case Box::Room:
 	case Box::Conditions:
 		flow.box = Box::GameList;
+		break;
+	case Box::LobbyList:
+		// The player stays logged in: the box of the choice of the internet or the local network opens
+		flow.box = Box::FindGames;
+		break;
+	case Box::CreateLobby:
+	case Box::LobbyRoom:
+		flow.box = Box::LobbyList;
 		break;
 	}
 }

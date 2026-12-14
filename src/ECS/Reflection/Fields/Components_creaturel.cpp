@@ -18,8 +18,6 @@
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
-namespace components = openblack::ecs::components;
-
 namespace openblack::ecs::reflection
 {
 void RegisterFields_Components_creaturel(entt::meta_ctx& context);
@@ -33,7 +31,6 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturel(entt::meta_
 	    .Field<&components::CreatureLeash::lastTiedTurn>("lastTiedTurn")
 	    .Field<&components::CreatureLeash::leashWorks>("leashWorks")
 	    .Field<&components::CreatureLeash::selected>("selected")
-	    .Field<&components::CreatureLeash::drawn>("drawn")
 	    .Field<&components::CreatureLeash::confinementCentre>("confinementCentre")
 	    .Field<&components::CreatureLeash::confinementRadius>("confinementRadius")
 	    .Field<&components::CreatureLeash::home>("home")
@@ -51,7 +48,8 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturel(entt::meta_
 	    .Field<&components::LeashPost::point>("point")
 	    .Field<&components::LeashPost::look>("look")
 	    .Field<&components::LeashPost::hung>("hung")
-	    .Field<&components::LeashPost::glow>("glow");
+	    .Field<&components::LeashPost::glow>("glow")
+	    .Field<&components::LeashPost::temple>("temple");
 	Reflect<components::CreatureLeashRope>(context)
 	    .Field<&components::CreatureLeashRope::rope>("rope")
 	    .Field<&components::CreatureLeashRope::started>("started")

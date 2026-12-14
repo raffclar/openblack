@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "InspectorSystem.h"
 
@@ -32,10 +32,13 @@
 #include "Camera/Camera.h"
 #include "Camera/CameraModel.h"
 #include "Common/DeveloperToolsGate.h"
+#include "Common/PlayerProfiles.h"
 #include "Common/RandomNumberManager.h"
 #include "Debug/TestbedScenarioRegistry.h"
 #include "ECS/Systems/FightTranscriptSystemInterface.h"
+#include "ECS/Systems/LandSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
+#include "ECS/Systems/OwnReportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "Input/GameActionMapInterface.h"
 #include "Input/InjectedInput.h"
@@ -53,6 +56,7 @@
 #include "Inspector/SimRecorder.h"
 #include "Inspector/StartupBoxInput.h"
 #include "Locator.h"
+#include "Simulation/TurnBody.h"
 
 // The build's configuration, given by the build files
 #if !defined(OPENBLACK_BUILD_TYPE)
@@ -91,10 +95,8 @@ public:
 			Locator::time::value().SetPaused(paused);
 		}
 	}
-	[[nodiscard]] uint32_t GetTurn() const override
-	{
-		return Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
-	}
+	/// The whole turns: a step of turns ends after the end of a turn that waits to continue
+	[[nodiscard]] uint32_t GetTurn() const override { return simulation::WholeTurns(); }
 	[[nodiscard]] float GetSpeed() const override
 	{
 		return Locator::time::has_value() ? Locator::time::value().GetSpeed() : 1.0f;
@@ -127,6 +129,11 @@ public:
 		if (Locator::time::has_value())
 		{
 			Locator::time::value().RestartClock(date);
+		}
+		// The mouse that the view report gives does not follow the system in a seeded run
+		if (Locator::ownReportSystem::has_value())
+		{
+			Locator::ownReportSystem::value().PinSystemMouse(platform_mouse::k_DeterministicRunMouse);
 		}
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Inspector: seeded run, seed {}{}", seed,
 		                   date.has_value() ? ", date pinned" : ", wall clock");
@@ -205,9 +212,27 @@ InspectorSystem::InspectorSystem(std::unique_ptr<inspector::Server> server, std:
 	inspector::reflection::RegisterComponents(*_reflection);
 	// A live network game refuses the queries that change the shared world, on a client and on the game server
 	_inspector.SetNetworkGameLive([this]() { return _hostsNetworkGame || developer_tools::NetworkSessionLive(); });
-	_inspector.SetWriteLog([](const inspector::Request& request, const inspector::QueryResult& answer) {
+	// An edit of the inspector sees only whole turns: a turn that waits between two players to continue ends first
+	_inspector.SetBeforeWrite([]() {
+		if (Locator::landSystem::has_value())
+		{
+			Locator::landSystem::value().FinishSplitTurn();
+		}
+	});
+	_inspector.SetWriteLog([this](const inspector::Request& request, const inspector::QueryResult& answer) {
 		if (answer.Ok())
 		{
+			// A thing that a tool made or moved shows in the next frame, also in a picture of a held run. The land's draw
+			// list is made again for it, as for a cut of the camera.
+			if (inspector::WriteChangesHeldView(request.query))
+			{
+				++_viewWrites;
+				if (Locator::objectDrawListSystem::has_value() &&
+				    Locator::objectDrawListSystem::value().GetSummary().rebuildsAsked == 0)
+				{
+					Locator::objectDrawListSystem::value().RequestRebuild(1);
+				}
+			}
 			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Inspector wrote: {} {}", request.query, inspector::Dump(request.params));
 		}
 		else
@@ -266,12 +291,17 @@ InspectorSystem::InspectorSystem(std::unique_ptr<inspector::Server> server, std:
 	    .startTime =
 	        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(),
 	};
-	_inspector.SetIdentity(discovery::ToJson(record));
 	_discovery = std::make_unique<discovery::DiscoveryFile>(discovery::DefaultFolder(), std::move(record));
-	if (!_discovery->Written())
+	_inspector.SetIdentity(_discovery->Identity());
+	if (_discovery->Written())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The inspector wrote its discovery file {}",
+		                   player_profiles::PathForLog(_discovery->Path()));
+	}
+	else
 	{
 		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The inspector couldn't write its discovery file {}",
-		                   _discovery->Path().generic_string());
+		                   player_profiles::PathForLog(_discovery->Path()));
 	}
 }
 
@@ -451,7 +481,7 @@ inspector::QueryResult InspectorSystem::SendToStartupBox(const inspector::Reques
 		    key != nullptr && device.ScancodeFromName(key->name) == SDL_SCANCODE_UNKNOWN)
 		{
 			return inspector::QueryResult::Error("no key " + key->name +
-			                                     "; keys go by SDL's names, as \"Return\", \"Backspace\" or \"A\"");
+			                                     R"(; keys go by SDL's names, as "Return", "Backspace" or "A")");
 		}
 	}
 	// The SDL event queue takes events from any thread. The box reads them in its own loop.
@@ -558,13 +588,15 @@ void InspectorSystem::AnswerRequests()
 	if (land != _discovery->Record().land)
 	{
 		_discovery->SetLand(land);
-		auto identity = inspector::discovery::ToJson(_discovery->Record());
-		_inspector.SetIdentity(std::move(identity));
+		_inspector.SetIdentity(_discovery->Identity());
 	}
 }
 
 void InspectorSystem::DoFrameWork()
 {
+	// A frame that only draws a picture while the run holds after a fixed step must not change what the next stepped
+	// frame shows. The input that is due then waits for that frame.
+	const bool onlyDraws = _game->HoldsFixedStep();
 	_game->Frame();
 	// The fight transcript stamps its records with this frame and the game time so far
 	if (Locator::fightTranscript::has_value())
@@ -575,10 +607,13 @@ void InspectorSystem::DoFrameWork()
 	}
 	// The run record writes its record of the turns before this frame
 	_sim->Frame(_game->FrameNumber());
-	// The fight autopilot gives its input for this frame before the game reads its input
-	_autopilot->Frame(_game->FrameNumber());
-	// The input due this frame is made before the game reads its input
-	_input->Frame(_game->FrameNumber());
+	if (!onlyDraws)
+	{
+		// The fight autopilot gives its input for this frame before the game reads its input
+		_autopilot->Frame(_game->FrameNumber());
+		// The input due this frame is made before the game reads its input
+		_input->Frame(_game->FrameNumber());
+	}
 	// The pictures due this frame are asked for before it is drawn
 	_screenshots->Frame(_game->FrameNumber());
 }
@@ -682,6 +717,31 @@ std::optional<std::string> InspectorSystem::ReplayOnLoad(const std::filesystem::
 	}
 	_replayOnLoad = std::move(events);
 	return std::nullopt;
+}
+
+bool InspectorSystem::InputWaits() const
+{
+	return _replayOnLoad.has_value() || (_input != nullptr && _input->Timeline().Pending() != 0);
+}
+
+bool InspectorSystem::HoldsRun() const
+{
+	return _game != nullptr && _game->HoldsRun();
+}
+
+bool InspectorSystem::HoldsFixedStep() const
+{
+	return _game != nullptr && _game->HoldsFixedStep();
+}
+
+bool InspectorSystem::HoldsFixedStepAtService() const
+{
+	return _game != nullptr && _game->HoldsFixedStepAtFrame();
+}
+
+bool InspectorSystem::PictureWaits() const
+{
+	return _screenshots != nullptr && _screenshots->WaitsForFrames();
 }
 
 void InspectorSystem::PauseOnLoad(bool pause)

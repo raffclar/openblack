@@ -22,9 +22,12 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
 
+#include "Common/IntegerSteps.h"
 #include "Common/MachineClock.h"
 #include "DialogKeyRules.h"
 #include "GameFont.h"
+#include "InputMethodRules.h"
+#include "ListScrollRules.h"
 
 using namespace openblack::gui;
 
@@ -84,8 +87,13 @@ void StaticText::Draw(const DialogPainter& painter, bool /*hovered*/, bool /*foc
 	if (wrapped)
 	{
 		const bool centred = layout == Layout::Wrapped;
-		painter.DrawTextWrapped({.min = rect.min + 2, .max = rect.max + 2}, centred, text, fitted, shadow);
-		painter.DrawTextWrapped(rect, centred, text, fitted, white);
+		auto shown = rect;
+		if (centredDown)
+		{
+			shown.min.y = CentredTop(rect, painter.GetTextHeight(rect.Width(), text, fitted));
+		}
+		painter.DrawTextWrapped({.min = shown.min + 2, .max = shown.max + 2}, centred, text, fitted, shadow);
+		painter.DrawTextWrapped(shown, centred, text, fitted, white);
 		return;
 	}
 	const auto y = rect.Centre().y - (fitted / 2);
@@ -103,6 +111,16 @@ void StaticText::Draw(const DialogPainter& painter, bool /*hovered*/, bool /*foc
 	}
 	painter.DrawText({x + 2, y + 2}, rect.Width(), justify, text, fitted, shadow);
 	painter.DrawText({x, y}, rect.Width(), justify, text, fitted, white);
+}
+
+int StaticText::CentredTop(const DialogRect& rect, float textHeight)
+{
+	const auto height = static_cast<float>(rect.Height());
+	if (!(textHeight < height))
+	{
+		return rect.min.y;
+	}
+	return static_cast<int>(((height - textHeight) * 0.5f) + static_cast<float>(rect.min.y));
 }
 
 Button::Button(DialogRect rect, std::u16string label, int size)
@@ -454,7 +472,7 @@ bool List::KeyDown(int key)
 
 void List::ScrollTo(float scroll)
 {
-	const auto most = static_cast<float>(std::max(0, GetContentHeight() - rect.Height()));
+	const auto most = static_cast<float>(list_scroll::MostScroll(GetContentHeight(), rect.Height()));
 	_scroll = std::clamp(scroll, 0.0f, most);
 }
 
@@ -583,54 +601,45 @@ void List::Draw(const DialogPainter& painter, bool hovered, bool focused, bool /
 		const auto barLeft = boxRight + 2;
 		painter.DrawBevelBox({.min = {barLeft, rect.min.y}, .max = {barLeft + GetScrollBarWidth(), rect.max.y}}, 1,
 		                     DialogPainter::All, glm::vec4(1.0f));
-		const auto track = static_cast<float>(rect.Height() - 6);
-		const auto content = static_cast<float>(std::max(GetContentHeight(), rect.Height()));
-		const auto thumbTop = static_cast<int>(track * _scroll / content);
-		const auto thumbBottom = static_cast<int>(track * (_scroll + static_cast<float>(rect.Height())) / content);
-		painter.DrawBevelBox({.min = {barLeft + 3, rect.min.y + 3 + thumbTop},
-		                      .max = {barLeft + GetScrollBarWidth() - 3, rect.min.y + 3 + thumbBottom}},
-		                     0, DialogPainter::All, glm::vec4(1.0f));
+		const auto thumb = list_scroll::DrawnThumb(rect.min.y, rect.Height(), GetContentHeight(), static_cast<int>(_scroll));
+		painter.DrawBevelBox({.min = {barLeft + 3, thumb.top}, .max = {barLeft + GetScrollBarWidth() - 3, thumb.bottom}}, 0,
+		                     DialogPainter::All, glm::vec4(1.0f));
 	}
 }
 
 void List::MouseDown(glm::ivec2 point)
 {
-	_draggingThumb = false;
-	_selectionBeforeBar.reset();
-	if (ShowsScrollBar() && point.x >= GetBoxRight())
+	_selectionAtPress = _selection;
+	_scrollAtPress = static_cast<int>(_scroll);
+	_pressY = point.y;
+	// The bar takes the press right of the left edge of the bar's width from the right of the list. The gap between the
+	// box and the bar picks items.
+	_pressOnBar = ShowsScrollBar() && point.x > rect.max.x - GetScrollBarWidth();
+	if (_pressOnBar)
 	{
-		_selectionBeforeBar = std::exchange(_selection, std::nullopt);
-		const auto track = static_cast<float>(rect.Height() - 6);
-		const auto content = static_cast<float>(std::max(GetContentHeight(), rect.Height()));
-		const auto thumbTop = rect.min.y + 3 + static_cast<int>(track * _scroll / content);
-		const auto thumbBottom =
-		    rect.min.y + 3 + static_cast<int>(track * (_scroll + static_cast<float>(rect.Height())) / content);
-		if (point.y >= thumbTop && point.y < thumbBottom)
-		{
-			_draggingThumb = true;
-			_grabY = point.y;
-			_grabScroll = _scroll;
-		}
-		else
-		{
-			// A page up or down
-			ScrollTo(_scroll + static_cast<float>(point.y < thumbTop ? -rect.Height() : rect.Height()));
-		}
-		return;
+		_selection.reset();
 	}
-	_selection = ItemAt(point.y);
+	Drag(point);
 }
 
 void List::Drag(glm::ivec2 point)
 {
-	if (_draggingThumb)
+	if (_pressOnBar)
 	{
-		const auto track = static_cast<float>(rect.Height() - 6);
-		const auto content = static_cast<float>(std::max(GetContentHeight(), rect.Height()));
-		ScrollTo(_grabScroll + (static_cast<float>(point.y - _grabY) * content / track));
+		const auto content = GetContentHeight();
+		const auto thumb = list_scroll::PressedThumb(rect.min.y, rect.Height(), content, _scrollAtPress);
+		if (_pressY < thumb.top || _pressY >= thumb.bottom)
+		{
+			ScrollTo(static_cast<float>(
+			    list_scroll::PagedScroll(_scrollAtPress, _pressY < thumb.top, rect.Width(), content, rect.Height())));
+		}
+		else
+		{
+			ScrollTo(static_cast<float>(list_scroll::DraggedScroll(_scrollAtPress, point.y - _pressY, content, rect.Height())));
+		}
 		return;
 	}
-	if (!_selectionBeforeBar.has_value() && HitTest(point))
+	if (HitTest(point))
 	{
 		_selection = ItemAt(point.y);
 	}
@@ -638,11 +647,19 @@ void List::Drag(glm::ivec2 point)
 
 void List::Release(glm::ivec2 /*point*/)
 {
-	_draggingThumb = false;
-	if (_selectionBeforeBar.has_value())
+	if (std::exchange(_pressOnBar, false))
 	{
-		_selection = *std::exchange(_selectionBeforeBar, std::nullopt);
+		_selection = _selectionAtPress;
 	}
+}
+
+void List::PointerLeft()
+{
+	if (std::exchange(_pressOnBar, false))
+	{
+		return;
+	}
+	_selection = _selectionAtPress;
 }
 
 void List::Wheel(int steps)
@@ -671,7 +688,10 @@ int EditBox::Width(std::u16string_view text) const
 
 int EditBox::CharacterAt(glm::ivec2 point) const
 {
-	return text_edit::CharacterAt(_state, rect.min.x, point.x, [this](std::u16string_view text) { return Width(text); });
+	// A click measures the characters of the text, also in a box that shows a '#' for each character
+	return text_edit::CharacterAt(_state, rect.min.x, point.x, [this](std::u16string_view text) {
+		return static_cast<int>(_font.GetWidth(text, static_cast<float>(_size)));
+	});
 }
 
 void EditBox::Changed(bool textChanged)
@@ -700,60 +720,91 @@ void EditBox::Draw(const DialogPainter& painter, bool /*hovered*/, bool focused,
 	{
 		return;
 	}
-	painter.DrawBevelBox(rect, 1, DialogPainter::All, glm::vec4(1.0f));
+	if (editable)
+	{
+		painter.DrawBevelBox(rect, 1, DialogPainter::All, glm::vec4(1.0f));
+	}
+	else
+	{
+		// The frame of a box that the player cannot type into shows at half opacity, in whole steps of 255
+		const auto opacity = static_cast<int>(std::lround(std::clamp(painter.GetAlpha(), 0.0f, 1.0f) * 255.0f));
+		painter.SetAlpha(static_cast<float>(FrameOpacityWhenNotEditable(opacity)) / 255.0f);
+		painter.DrawBevelBox(rect, 1, DialogPainter::All, glm::vec4(1.0f));
+		painter.SetAlpha(static_cast<float>(OpacityAfterFrameWhenNotEditable(opacity)) / 255.0f);
+	}
 	// A box that hides its text, as the password's box, shows a '#' for each character
-	const auto hidden = masked ? std::u16string(_state.text.size(), k_MaskCharacter) : std::u16string();
-	const auto text = masked ? std::u16string_view(hidden) : std::u16string_view(_state.text);
+	const auto hidden = masked ? std::u16string(_state.text.size(), k_MaskCharacter) : _state.text;
+	// The box that has the focus shows the text that the player composes with an input method, at the caret
+	const auto shown = input_method::Compose(hidden, _state.caret, painter.GetComposition(), focused);
+	const auto measure = [this](std::u16string_view text) {
+		return static_cast<int>(_font.GetWidth(text, static_cast<float>(_size)));
+	};
+	_state.scroll = input_method::Scroll(shown, _state.scroll, rect.Width(), measure);
+	const auto text = std::u16string_view {shown.text};
 	const auto scroll = static_cast<size_t>(std::clamp(_state.scroll, 0, static_cast<int>(text.size())));
-	const auto shown = text.substr(scroll);
 	const int left = rect.min.x + 4;
 	const int top = rect.Centre().y - (_size / 2);
 	const int room = rect.Width() - 8;
-	painter.DrawText({left, top}, room, Justify::Left, shown, _size, DialogPainter::k_FocusColour);
+	painter.DrawText({left, top}, room, Justify::Left, text.substr(scroll), _size, DialogPainter::k_FocusColour);
 	if (!focused)
 	{
 		return;
 	}
 	// Widths from the first character shown
-	const auto widthTo = [this, &text, scroll](int place) {
+	const auto widthTo = [&measure, &text, scroll](int place) {
 		const auto end = static_cast<size_t>(std::clamp(place, static_cast<int>(scroll), static_cast<int>(text.size())));
-		return Width(text.substr(scroll, end - scroll));
+		return measure(text.substr(scroll, end - scroll));
 	};
 	const auto start = widthTo(_state.selectionStart);
 	const auto end = widthTo(_state.selectionEnd);
-	const auto caret = widthTo(_state.caret);
+	const auto compositionStart = widthTo(shown.compositionStart);
+	// The caret shows after the composed text
+	const auto caret = widthTo(shown.compositionEnd);
 	const auto low = std::min({start, end, room});
 	const auto high = std::min(std::max(start, end) + 1, room);
-	if (low >= high)
+	// Only a box that the player can type into shows its caret and its selection
+	if (editable && low < high)
 	{
-		return;
-	}
-	const auto pale = glm::vec4(1.0f, 1.0f, 1.0f, 0.5f);
-	const auto band = [&painter, &pale, this](int from, int to) {
-		const auto y0 = static_cast<float>(rect.min.y + 2);
-		const auto y1 = static_cast<float>(rect.max.y - 2);
-		const auto x0 = static_cast<float>(from);
-		const auto x1 = static_cast<float>(to);
-		painter.DrawShape({glm::vec2(x0, y0), {x1, y0}, {x1, y1}, {x0, y1}}, {pale, pale, pale, pale});
-	};
-	// The caret shows every other fifth of a second
-	if ((machine_clock::Ticks() / 200u) % 2u == 1u && caret >= 0 && caret < room)
-	{
-		band(rect.min.x + 5 + caret, rect.min.x + 7 + caret);
-	}
-	if (_state.selectionStart != _state.selectionEnd)
-	{
-		band(left + low, rect.min.x + 5 + high);
-		const auto first =
-		    static_cast<size_t>(std::max(std::min(_state.selectionStart, _state.selectionEnd), static_cast<int>(scroll)));
-		const auto last =
-		    static_cast<size_t>(std::max(std::max(_state.selectionStart, _state.selectionEnd), static_cast<int>(scroll)));
-		if (first < last && last <= text.size())
+		const auto pale = glm::vec4(1.0f, 1.0f, 1.0f, 0.5f);
+		const auto band = [&painter, &pale, this](int from, int to) {
+			const auto y0 = static_cast<float>(rect.min.y + 2);
+			const auto y1 = static_cast<float>(rect.max.y - 2);
+			const auto x0 = static_cast<float>(from);
+			const auto x1 = static_cast<float>(to);
+			painter.DrawShape({glm::vec2(x0, y0), {x1, y0}, {x1, y1}, {x0, y1}}, {pale, pale, pale, pale});
+		};
+		// The caret shows every other fifth of a second
+		if ((machine_clock::Ticks() / 200u) % 2u == 1u && caret >= 0 && caret < room)
 		{
-			painter.DrawText({left + low, top}, room - low, Justify::Left, text.substr(first, last - first), _size,
-			                 DialogPainter::k_TextColour);
+			band(rect.min.x + 5 + caret, rect.min.x + 7 + caret);
+		}
+		if (_state.selectionStart != _state.selectionEnd)
+		{
+			band(left + low, rect.min.x + 5 + high);
+			const auto first =
+			    static_cast<size_t>(std::max(std::min(_state.selectionStart, _state.selectionEnd), static_cast<int>(scroll)));
+			// A selection can end after the text when a click falls after the last character. Only the text shows.
+			const auto last = std::min(
+			    static_cast<size_t>(std::max(std::max(_state.selectionStart, _state.selectionEnd), static_cast<int>(scroll))),
+			    text.size());
+			if (first < last)
+			{
+				painter.DrawText({left + low, top}, room - low, Justify::Left, text.substr(first, last - first), _size,
+				                 k_SelectedTextColour);
+			}
 		}
 	}
+	// The composed text shows again in orange over the white text
+	if (const auto run = input_method::ComposedRun(shown, static_cast<int>(scroll)))
+	{
+		constexpr auto k_Orange = input_method::k_CompositionColour;
+		const auto part = [](uint32_t shift) { return static_cast<float>((k_Orange >> shift) & 0xFFu) / 255.0f; };
+		painter.DrawText({left + compositionStart, top}, room - compositionStart, Justify::Left,
+		                 text.substr(static_cast<size_t>(run->first), static_cast<size_t>(run->count)), _size,
+		                 glm::vec4(part(16), part(8), part(0), part(24)));
+	}
+	// The window of the input method opens near the caret
+	painter.AskTextInputArea({.min = {left + std::clamp(caret, 0, room), rect.min.y}, .max = rect.max});
 }
 
 void EditBox::MouseDown(glm::ivec2 point)
@@ -782,6 +833,10 @@ void EditBox::SetFocus(bool focused)
 
 bool EditBox::TextInput(std::u16string_view text)
 {
+	if (!editable)
+	{
+		return false;
+	}
 	for (const auto c : text)
 	{
 		text_edit::Type(_state, c);
@@ -792,6 +847,10 @@ bool EditBox::TextInput(std::u16string_view text)
 
 bool EditBox::KeyDown(int key)
 {
+	if (!editable)
+	{
+		return false;
+	}
 	const bool shift = (SDL_GetModState() & KMOD_SHIFT) != 0;
 	switch (key)
 	{
@@ -887,7 +946,7 @@ void ColourPicker::Draw(const DialogPainter& painter, bool hovered, bool /*focus
 	if (_kind == Kind::Brightness)
 	{
 		const auto top = static_cast<float>(rect.min.y);
-		const auto middle = static_cast<float>((rect.min.y + rect.max.y) / 2);
+		const auto middle = static_cast<float>(WholeQuotient(rect.min.y + rect.max.y, 2));
 		const auto bottom = static_cast<float>(rect.max.y);
 		// Fading in from see-through black at the top
 		const auto black = glm::vec4(0.0f);

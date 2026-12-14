@@ -112,23 +112,6 @@ bool IsValidClanCreature(const lobby_api::ClanCreature& creature)
 	return IsMind(creature.mind);
 }
 
-std::optional<lobby_api::ClanCreature> ClanCreatureAtGameEnd(entt::entity god, entt::entity creature,
-                                                             std::span<const uint8_t> userData)
-{
-	if (!Locator::entitiesRegistry::has_value() || !Locator::creatureCarryOverSystem::has_value())
-	{
-		return std::nullopt;
-	}
-	const auto& registry = Locator::entitiesRegistry::value();
-	const auto* alignment = registry.Valid(god) ? registry.TryGet<const ecs::components::Alignment>(god) : nullptr;
-	const auto file = Locator::creatureCarryOverSystem::value().CreatureFile(creature);
-	if (alignment == nullptr || !file.has_value())
-	{
-		return std::nullopt;
-	}
-	return PackClanCreature(alignment->value, *file, userData);
-}
-
 std::optional<std::vector<uint8_t>> StartData(const lobby_api::ClanCreatureReply& reply)
 {
 	switch (reply.kind)
@@ -150,33 +133,6 @@ std::optional<std::vector<uint8_t>> StartData(const lobby_api::ClanCreatureReply
 		break;
 	}
 	return std::nullopt;
-}
-
-std::optional<Paths> PlayersCreaturePaths()
-{
-	if (!Locator::playerProfileSystem::has_value() || !Locator::profileFolderSystem::has_value() ||
-	    !Locator::creatureCarryOverSystem::has_value())
-	{
-		return std::nullopt;
-	}
-	const auto profile = Locator::playerProfileSystem::value().GetCurrentProfile();
-	if (!profile.has_value())
-	{
-		return std::nullopt;
-	}
-	const auto folder = Locator::profileFolderSystem::value().GetPlayerFolder(gui::ToUtf16(profile->name));
-	const auto& carryOver = Locator::creatureCarryOverSystem::value();
-	const auto mind = carryOver.ProfileMind();
-	const auto physique = carryOver.ProfilePhysique();
-	if (!folder.has_value() || !mind.has_value() || !physique.has_value())
-	{
-		return std::nullopt;
-	}
-	return Paths {
-	    .package = *folder / std::string(creature_web_page::k_UploadFile),
-	    .mind = *mind,
-	    .physique = *physique,
-	};
 }
 
 } // namespace openblack::creature_upload

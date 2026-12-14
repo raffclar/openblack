@@ -10,7 +10,7 @@
 // The spell dispensers and the one-shot seeds: how a dispenser is made, charged and set, and how it makes its
 // globe.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <chrono>
 #include <limits>
@@ -85,6 +85,7 @@ void JoinTown(entt::entity dispenser, entt::entity town)
 {
 	auto& registry = EntityRegistry();
 	registry.Get<SpellDispenser>(dispenser).town = town;
+	registry.TownMembersChanged();
 	if (town != entt::null)
 	{
 		auto& abodes = registry.Get<Town>(town).abodes;
@@ -119,8 +120,11 @@ entt::entity MagicSystem::CreateDispenser(glm::vec3 position, MagicType type, fl
 	{
 		// Its swirl uses only this computer's random numbers: the swirl does not change the world. The swirl moves on in
 		// the frames that draw the dispenser, not in the turns.
-		dispenser.effect = Locator::effectRequestSystem::value().Start(
-		    {.type = ParticleType::SpelldispenserVortex, .position = position, .synced = false, .step = EffectStep::Frame});
+		dispenser.effect = Locator::effectRequestSystem::value().Start({.type = ParticleType::SpelldispenserVortex,
+		                                                                .position = position,
+		                                                                .synced = false,
+		                                                                .step = EffectStep::Frame,
+		                                                                .drawnBy = particles::draw::ObjectEffect(entity)});
 	}
 	// Its first bubble comes once it has counted its period, as every later one does. A debug tool makes it, so it has
 	// no town.
@@ -145,8 +149,11 @@ entt::entity MagicSystem::CreateScriptDispenser(glm::vec3 position, AbodeInfo bu
 	{
 		// Its swirl uses only this computer's random numbers: the swirl does not change the world. The swirl moves on in
 		// the frames that draw the dispenser, not in the turns.
-		dispenser.effect = Locator::effectRequestSystem::value().Start(
-		    {.type = ParticleType::SpelldispenserVortex, .position = position, .synced = false, .step = EffectStep::Frame});
+		dispenser.effect = Locator::effectRequestSystem::value().Start({.type = ParticleType::SpelldispenserVortex,
+		                                                                .position = position,
+		                                                                .synced = false,
+		                                                                .step = EffectStep::Frame,
+		                                                                .drawnBy = particles::draw::ObjectEffect(entity)});
 	}
 	// It starts to work at once, built or not. After the first turn, it gets its footpath from its town's storage pit.
 	if (Locator::footpathSystem::has_value())
@@ -347,13 +354,9 @@ bool MagicSystem::Remove(entt::entity entity)
 	{
 		return false;
 	}
-	if (const auto* dispenser = registry.TryGet<const SpellDispenser>(entity))
+	if (registry.AllOf<SpellDispenser>(entity))
 	{
-		if (Locator::effectRequestSystem::has_value() && dispenser->effect != k_NoEffectHandle)
-		{
-			Locator::effectRequestSystem::value().Remove(dispenser->effect);
-		}
-		DestroyOrb(dispenser->orb);
+		ReleaseDispenser(entity);
 		registry.Destroy(entity);
 		return true;
 	}
@@ -363,6 +366,27 @@ bool MagicSystem::Remove(entt::entity entity)
 		return true;
 	}
 	return false;
+}
+
+void MagicSystem::ReleaseDispenser(entt::entity dispenser)
+{
+	auto& registry = EntityRegistry();
+	if (!registry.Valid(dispenser))
+	{
+		return;
+	}
+	auto* component = registry.TryGet<SpellDispenser>(dispenser);
+	if (component == nullptr)
+	{
+		return;
+	}
+	if (Locator::effectRequestSystem::has_value() && component->effect != k_NoEffectHandle)
+	{
+		Locator::effectRequestSystem::value().Remove(component->effect);
+		component->effect = k_NoEffectHandle;
+	}
+	DestroyOrb(component->orb);
+	component->orb = entt::null;
 }
 
 void MagicSystem::DestroyOrb(entt::entity orb)

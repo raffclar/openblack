@@ -61,6 +61,14 @@ void StaffQuestionBox::Ask(question::Question asked)
 	_fade.SetDestination(1.0f, k_FadeInSeconds);
 }
 
+void StaffQuestionBox::Withdraw()
+{
+	_question.reset();
+	_answer.reset();
+	_dialog.Reset();
+	_fade.Reset(0.0f);
+}
+
 void StaffQuestionBox::Pushed(question::Push push)
 {
 	if (!_question.has_value())
@@ -148,9 +156,4 @@ void StaffQuestionBox::Draw(const DialogPainter& painter) const
 	painter.SetAlpha(alpha);
 	_dialog.Draw(painter, true);
 	painter.SetAlpha(1.0f);
-}
-
-std::vector<Dialog::NamedControl> StaffQuestionBox::GetNamedControls() const
-{
-	return _question.has_value() ? _dialog.GetNamedControls() : std::vector<Dialog::NamedControl> {};
 }

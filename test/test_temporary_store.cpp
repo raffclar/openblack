@@ -48,3 +48,20 @@ TEST(TemporaryStore, ANewStoragePitRemovesAnEmptyPileAndReleasesAFullOne)
 	EXPECT_EQ(OnNewStoragePit(true, 0), NewPitStep::Remove);
 	EXPECT_EQ(OnNewStoragePit(true, 1), NewPitStep::Release);
 }
+
+TEST(TemporaryStore, TheLandScriptCommandGivesTheFoodFirstAndThenTheWood)
+{
+	const auto gifts = LandScriptGifts(1200, 300);
+	ASSERT_EQ(gifts.size(), 2u);
+	EXPECT_EQ(gifts[0].type, ResourceType::Food);
+	EXPECT_EQ(gifts[0].amount, 1200u);
+	EXPECT_EQ(gifts[1].type, ResourceType::Wood);
+	EXPECT_EQ(gifts[1].amount, 300u);
+}
+
+TEST(TemporaryStore, TheLandScriptCommandAddsAZeroAndTakesANegativeNumberAsUnsigned)
+{
+	const auto gifts = LandScriptGifts(0, -1);
+	EXPECT_EQ(gifts[0].amount, 0u);
+	EXPECT_EQ(gifts[1].amount, 0xFFFFFFFFu);
+}

@@ -48,6 +48,10 @@ namespace graphics
 {
 class Texture2D;
 }
+namespace temple_help
+{
+struct HeldDialogue;
+}
 class TempleScreenInterface;
 struct OrientedTextVertex;
 struct TempleSubMeshTexture;
@@ -113,7 +117,7 @@ struct OutsideCamera
 class TempleInteriorInterface: public ecs::systems::SavedStateInterface
 {
 public:
-	virtual ~TempleInteriorInterface() = default;
+	~TempleInteriorInterface() override = default;
 
 	[[nodiscard]] virtual bool Active() const = 0;
 	/// The camera of the world, which continues behind the temple while the player is inside. A save keeps this camera.
@@ -146,6 +150,8 @@ public:
 	[[nodiscard]] virtual bool IsRoomAvailable(TempleRoom room) const = 0;
 	/// The player clicked the door of a room that is not open to them: the help that tells them so starts
 	virtual void TellRoomNotAvailable() = 0;
+	/// The player clicked the door of a room of pictures once the game is over: the box asks about a new game
+	virtual void AskNewGame() = 0;
 	/// Whether a room is drawn whole: the room the player is in, the room the camera is on its way into, and the main
 	/// room from the others while one of its doors is open
 	[[nodiscard]] virtual bool IsRoomDrawn(TempleRoom room) const = 0;
@@ -278,8 +284,9 @@ public:
 	[[nodiscard]] virtual bool TakeGameEnded() = 0;
 	virtual void Deactivate() = 0;
 	/// Closes the temple at once as its land goes, before the land's entities do: everything its rooms made goes with
-	/// it, and the island's camera and drawing come back, without the walk out to the island
-	virtual void CloseForNewLand() = 0;
+	/// it, and the island's camera and drawing come back, without the walk out to the island. A new temple, at the start
+	/// of each game and at each load, also puts every scroll of the rooms back to its top.
+	virtual void CloseForNewLand(bool newTemple) = 0;
 	/// The multiplayer front end starts: the player goes straight into the future room, open or not, with the camera
 	/// past the room's path. While the front end is up, the room shows no words and turns slowly by itself behind the
 	/// boxes.
@@ -290,9 +297,16 @@ public:
 	/// After a load of a saved game: the temple gives back the dialogue that the save kept for it, if nobody has the
 	/// dialogue now. Then, kept or not, the box shows its texts again and the newest starts its reading time again.
 	virtual void ShowHelpAfterLoad() = 0;
+	/// The dialogue that the temple keeps and that its owner gets back at a load (see temple_help::ComesBack). None when
+	/// the temple keeps no dialogue, or when the load drops it. A save writes the dialogue as the load gives it back.
+	[[nodiscard]] virtual std::optional<temple_help::HeldDialogue> GetDialogueBackAtLoad() const = 0;
 	/// The warm-up of a load calls draw while the temple shows a visit: all the rooms are there and the temple draws all of
 	/// them. After the draw, the rooms go and the island draws again. Nothing that the game keeps or saves changes. When
 	/// the player is in the temple, this does nothing.
 	virtual void WarmUpVisit(const std::function<void()>& draw) = 0;
+	/// The editor's cheat of the free camera in the temple, for this computer only. While it is on, the player flies the
+	/// camera through the rooms. The cheat stays on between visits to the temple.
+	virtual void SetFreeCamera(bool on) = 0;
+	[[nodiscard]] virtual bool IsFreeCameraOn() const = 0;
 };
 } // namespace openblack

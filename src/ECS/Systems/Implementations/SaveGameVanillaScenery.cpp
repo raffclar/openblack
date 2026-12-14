@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdlib>
 
@@ -48,6 +48,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/VillagerWork.h"
+#include "ECS/ListOrder.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/ForestSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
@@ -57,6 +58,7 @@
 #include "ECS/WorldObjects.h"
 #include "LHScriptX/FeatureScriptCommands.h"
 #include "Locator.h"
+#include "Magic/MagicTables.h"
 #include "SaveGameSystem.h"
 #include "SaveGameVanillaPlaces.h"
 
@@ -244,10 +246,24 @@ void SaveGameSystem::ImportVanillaForests(const gamesave::VanillaWorld& world, V
 		made.emplace(forest.number, forests.LandForests().front());
 	}
 
+	// Every tree of a forest spell is as impressive as the forest miracle. Its spell takes it later, when the import
+	// makes the spell.
+	const float magicTreeImpressiveValue =
+	    Locator::infoConstants::has_value()
+	        ? magic::GetMagicEffectInfo(Locator::infoConstants::value(), MagicType::Forest).impressiveValue
+	        : 0.0f;
+	size_t magicTrees = 0;
 	for (const auto& tree : imported.trees)
 	{
 		const auto entity = ecs::archetypes::TreeArchetype::CreateLoaded(GroundPosition(tree.position), tree.row, tree.heading,
 		                                                                 tree.maxSize, tree.scale, tree.growthCountdown);
+		if (tree.magicWoodMultiplier.has_value())
+		{
+			registry.Assign<MagicTree>(entity, MagicTree {.forest = entt::null,
+			                                              .woodMultiplier = *tree.magicWoodMultiplier,
+			                                              .impressiveValue = magicTreeImpressiveValue});
+			++magicTrees;
+		}
 		made.emplace(tree.number, entity);
 	}
 	// Each forest takes its grown trees, then its trees that grow, in the order of the file
@@ -292,8 +308,8 @@ void SaveGameSystem::ImportVanillaForests(const gamesave::VanillaWorld& world, V
 		}
 	}
 	registry.SetDirty();
-	SPDLOG_LOGGER_INFO(ImportLog(), "Imported {} forests, {} big forests and {} trees of the game's file",
-	                   imported.forests.size(), imported.bigForests.size(), imported.trees.size());
+	SPDLOG_LOGGER_INFO(ImportLog(), "Imported {} forests, {} big forests and {} trees ({} of forest spells) of the game's file",
+	                   imported.forests.size(), imported.bigForests.size(), imported.trees.size(), magicTrees);
 }
 
 void SaveGameSystem::ImportVanillaFarms(const gamesave::VanillaWorld& world, VanillaMade& made, const VanillaWorks& works)
@@ -343,6 +359,23 @@ void SaveGameSystem::ImportVanillaFarms(const gamesave::VanillaWorld& world, Van
 			const auto entity = ecs::archetypes::FishFarmArchetype::CreateLoaded(GroundPosition(farm.position),
 			                                                                     EntityOf(made, farm.town), farm.fish);
 			made.emplace(farm.number, entity);
+		}
+	}
+
+	// The game's load keeps the order of the lists of fields and of fish farms of the file, the newest first, and each
+	// town's list has the same order. The things join the lists again in that order, so the oldest joins first.
+	for (const auto field : world_import::ListedToJoin(imported.fieldList, made))
+	{
+		if (registry.AllOf<Field>(field))
+		{
+			ecs::list_order::Join(registry, field);
+		}
+	}
+	for (const auto farm : world_import::ListedToJoin(imported.fishFarmList, made))
+	{
+		if (registry.AllOf<FishFarm>(farm))
+		{
+			ecs::list_order::Join(registry, farm);
 		}
 	}
 
@@ -428,7 +461,7 @@ void SaveGameSystem::ImportVanillaStatics(const gamesave::VanillaWorld& world, V
 		{
 			if (registry.Valid(thing))
 			{
-				const auto at = ecs::thing_map_place::Of(registry, thing);
+				[[maybe_unused]] const auto at = ecs::thing_map_place::Of(registry, thing);
 				SPDLOG_LOGGER_DEBUG(ImportLog(), "The thing {} of kind {} and row {} of the land at {}, {} is not in the file",
 				                    entt::to_integral(thing), static_cast<int>(key.first), key.second, at.x, at.z);
 				ecs::world_objects::Remove(thing);
@@ -471,15 +504,20 @@ void SaveGameSystem::ImportVanillaGameValues(const gamesave::VanillaWorld& world
 	if (const auto data = world.GameData(); data.has_value())
 	{
 		registry.Context().thingsMade = data->thingsMade;
+		// The land's script can add a value to the interest of each villager in food and wood. The file keeps it.
+		registry.Context().mapScriptGlobals.interactDesire = data->interactDesire;
 	}
 	// The clock of day and night: the hour that shows, the cycle, and whether it runs
 	if (const auto cycle = world_import::ReadDayCycle(world); cycle.has_value() && Locator::skyClockSystem::has_value())
 	{
 		auto& sky = Locator::skyClockSystem::value();
 		auto& clock = sky.GetClock();
+		// The game sets the hour before the cycle. Thus the dome jumps to the sky of the hours of the open land.
+		const auto turnHoursBefore = clock.GetVisualTimes();
 		clock.ForceVisualTime(cycle->visualTime);
 		clock.SetScale(cycle->scale);
 		sky.SetCycle({.duration = cycle->duration, .night = cycle->night, .change = cycle->change});
+		sky.ForceLoadedTime(turnHoursBefore);
 	}
 	// The influence multipliers and the land balances: a script can change a balance after the land's script ran
 	if (const auto land = world_import::ReadLandValues(world); land.has_value())

@@ -35,7 +35,7 @@
 #include "Particles/LightSheet.h"
 
 // Enable this define because we use a custom locator
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/InfluenceSystem.h"
 #include "ECS/Systems/Implementations/PlayerSystem.h"
 #include "ECS/Systems/Implementations/TimeSystem.h"
@@ -285,7 +285,7 @@ TEST(InfluenceOnRange, TheLastPartIsAFifthAsADouble)
 	// A fifth as a double and as a float give different products at this distance
 	const float outer = (0.2f + 0.4f) * 100.0f;
 	const float part = 1.0f - (79.0f - outer) / (100.0f - outer);
-	const float expected = static_cast<float>(static_cast<double>(part) * 0.2);
+	const auto expected = static_cast<float>(static_cast<double>(part) * 0.2);
 	EXPECT_NE(expected, part * 0.2f);
 	EXPECT_EQ(influence::OnRange(79.0f, 100.0f, 0.4f, 0.2f, 0.2f), expected);
 }
@@ -299,11 +299,16 @@ TEST_F(VirtualGrant, AScriptsInfluenceGoesAboutWithItsObject)
 	const auto ring = registry.Create();
 	registry.Assign<components::Transform>(ring, k_Middle, glm::mat3(1.0f), glm::vec3(1.0f));
 	registry.Assign<components::InfluenceSource>(ring, PlayerNames::PLAYER_TWO, 20.0f, false, object);
+	// The ring takes the place of its object at its step of the turn
+	EXPECT_EQ(_influence.PlayerRawInfluence(PlayerNames::PLAYER_TWO, k_Middle), 1.0f);
+	_influence.ProcessRings();
 	EXPECT_EQ(_influence.PlayerRawInfluence(PlayerNames::PLAYER_TWO, away), 1.0f);
 	EXPECT_EQ(_influence.PlayerRawInfluence(PlayerNames::PLAYER_TWO, k_Middle), 0.0f);
-	// Once its object has gone it stays where it was put
+	// Once its object has gone, the ring goes at its next step
 	registry.Destroy(object);
-	EXPECT_EQ(_influence.PlayerRawInfluence(PlayerNames::PLAYER_TWO, k_Middle), 1.0f);
+	_influence.ProcessRings();
+	EXPECT_FALSE(registry.Valid(ring));
+	EXPECT_EQ(_influence.PlayerRawInfluence(PlayerNames::PLAYER_TWO, away), 0.0f);
 }
 
 TEST_F(VirtualGrant, AHeldThingUsedOnTheLandCountsAtTheGameTurnNow)

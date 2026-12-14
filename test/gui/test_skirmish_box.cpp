@@ -9,7 +9,10 @@
 
 // The skirmish box: the lands of its list, their order and names, Start Game and Back, and the menu in a skirmish
 
+#include <cstdint>
+
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -234,7 +237,19 @@ TEST(SkirmishBox, TheArrowsAndTheListAreInTheBox)
 		EXPECT_LE(control.rect.max.x, SkirmishBox::k_Box.max.x);
 		EXPECT_LE(control.rect.max.y, SkirmishBox::k_Box.max.y);
 	}
+	// The two arrows and the land
 	EXPECT_EQ(f.box.GetNamedControls().size(), 3u);
+}
+
+TEST(SkirmishBox, TheBoxHasNoCheckBoxForAlignments)
+{
+	BoxFixture f;
+	f.Show({u"AA"});
+	EXPECT_FALSE(f.Find(u"God 2: random alignment").has_value());
+	EXPECT_FALSE(f.Find(u"God 3: random alignment").has_value());
+	EXPECT_FALSE(f.Find(u"God 4: random alignment").has_value());
+	// The list ends where it ended before the check boxes
+	EXPECT_EQ(SkirmishBox::k_List.max.y, 490);
 }
 
 TEST(SkirmishBox, InASkirmishTheMenuHasLeaveSkirmishGameAndNoJoinOnlineGame)

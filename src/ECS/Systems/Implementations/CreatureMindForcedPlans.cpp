@@ -9,7 +9,7 @@
 
 // Plans that the creature does not choose itself: plans that a script, a gift or an event forces on it
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -150,7 +150,6 @@
 #include "ECS/LearningMarker.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
-#include "ECS/ReportedCamera.h"
 #include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureHandSystemInterface.h"
@@ -189,13 +188,13 @@ using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems::mind_detail;
 using creature_desires::Desire;
-using creature_mind_model::TreeKind;
-using creature_plan_actions::Target;
 
 namespace
 {
 constexpr float k_TurnSeconds = std::chrono::duration<float>(TimeSystemInterface::k_TurnDuration).count();
 constexpr float k_TurnsPerSecond = 1.0f / k_TurnSeconds;
+/// The action of the game's table that shows a creature that lies dead after a faint
+constexpr std::string_view k_DeathAction = "Die";
 
 constexpr float k_HeightOfSizeOne = 15.0f;
 } // namespace
@@ -295,7 +294,8 @@ void CreatureMindSystem::BecomeHigh(entt::entity creature)
 		const auto place = ClearAreaFor(registry, creature, position, creature_mind::k_HighSeatRadii * radius, false);
 		return place.has_value() ? std::optional(creature_mind::HighSeat {.place = *place, .radius = radius}) : std::nullopt;
 	};
-	auto agenda = creature_mind::BecomeHigh(findSeat, [this](uint32_t range) { return Random(range); }, _random.GameFloat());
+	auto agenda = creature_mind::BecomeHigh(
+	    findSeat, [this](uint32_t range) { return Random(range); }, _random.GameFloat());
 	static_cast<void>(ForcePlan(creature, {.desire = Desire::GetHigh,
 	                                       .action = "GetHigh",
 	                                       .object = creature,
@@ -332,8 +332,12 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 	const auto height = k_HeightOfSizeOne * ShownSize(*body);
 	const auto random = [this](uint32_t range) { return Random(range); };
 	auto activity = plan.activity.value_or(creature_mind::Activity::Told);
-	auto agenda = plan.agenda;
-	if (!agenda.has_value())
+	std::optional<std::vector<creature_mind::Step>> agenda;
+	if (plan.agenda.has_value())
+	{
+		agenda = plan.agenda;
+	}
+	else
 	{
 		if (plan.action == creature_leash_orders::k_HoldAction && plan.object.has_value())
 		{
@@ -351,10 +355,8 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 			}
 			const bool alreadyHeld = Locator::creatureObjectActionSystem::has_value() &&
 			                         Locator::creatureObjectActionSystem::value().GetCarried(creature) == plan.object;
-			const auto camera = openblack::ecs::ReportedCameraOfItsPlayer(creature);
-			const auto eye = camera.has_value() ? camera->origin : transform->position;
 			agenda = creature_leash_orders::Hold(
-			    entt::to_integral(*plan.object), alreadyHeld, glm::vec2(eye.x, eye.z), playWith,
+			    entt::to_integral(*plan.object), alreadyHeld, playWith,
 			    creature_leash_orders::HoldSeconds(_random.GameFloatRand(creature_leash_orders::k_HoldExtraSeconds),
 			                                       k_TurnsPerSecond));
 		}
@@ -465,14 +467,26 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 			activity = executor->activity;
 		}
 	}
-	if (!agenda.has_value())
+	const auto action = creature_mind_tables::FindAction(*tables, plan.action);
+	const auto object = plan.object.has_value() ? std::optional(entt::to_integral(*plan.object)) : std::nullopt;
+	if (!agenda.has_value() || agenda->empty())
 	{
-		return false;
+		// The action makes no steps. The creature stops what it does and keeps the plan with no agenda.
+		if (!action.has_value())
+		{
+			return false;
+		}
+		KeepForcedPlanWithNoSteps(creature,
+		                          {.desire = plan.desire,
+		                           .action = *action,
+		                           .object = object,
+		                           .priority = plan.priority.value_or(std::numeric_limits<float>::max())},
+		                          plan.forced);
+		return creature_plan_actions::For(plan.action) != nullptr;
 	}
 	// The area that holds the creature checks each walk of the new agenda. An agenda that the action makes fails when the
 	// area refuses one of its walks, and the creature does not want the action while the area holds it. An agenda that
 	// the forced plan gives itself only loses the walks that the area refuses.
-	const auto action = creature_mind_tables::FindAction(*tables, plan.action);
 	bool refused = false;
 	if (const auto area = AgendaAreaOf(registry, creature, plan.action, plan.walksBack); area.has_value())
 	{
@@ -512,7 +526,6 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 		                    entt::to_integral(creature), plan.action);
 		return true;
 	}
-	const auto object = plan.object.has_value() ? std::optional(entt::to_integral(*plan.object)) : std::nullopt;
 	mind->planner.current = creature_planner::Plan {.desire = plan.desire,
 	                                                .action = *action,
 	                                                .object = object,
@@ -591,6 +604,29 @@ bool CreatureMindSystem::CarryOutForScript(entt::entity creature, std::vector<cr
 	mind->agendaSeen = mind->idle.serial;
 	mind->desireSeenTo = false;
 	return true;
+}
+
+void CreatureMindSystem::PlanDeath(entt::entity creature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* mind = registry.Valid(creature) ? registry.TryGet<CreatureMindState>(creature) : nullptr;
+	const auto* tables = GetTables();
+	if (mind == nullptr || tables == nullptr)
+	{
+		return;
+	}
+	const auto action = creature_mind_tables::FindAction(*tables, k_DeathAction);
+	if (!action.has_value())
+	{
+		return;
+	}
+	// The knock-out does the steps of the plan, so the mind does not start an agenda for it. The plan stays until the
+	// creature chooses or gets a new plan after the knock-out.
+	mind->planner.current = creature_planner::Plan {.desire = creature_desires::Desire::ObeyPlayer,
+	                                                .action = *action,
+	                                                .object = entt::to_integral(creature),
+	                                                .priority = std::numeric_limits<float>::max()};
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} lies dead by its plan", entt::to_integral(creature));
 }
 
 void CreatureMindSystem::SetScriptFocus(entt::entity creature, std::optional<creature_mind::Gaze> focus)

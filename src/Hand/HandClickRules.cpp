@@ -82,6 +82,16 @@ bool hand_click::IsPlaceClicked(const HandClicked& clicked, const map_coords::Ma
 	return gutils::GetDistanceInMetres(clicked.place, position) <= radius;
 }
 
+bool hand_click::ScriptPlaceClicked(bool networkGame, const HandClicked* clicked, const map_coords::MapCoords& position,
+                                    float radius)
+{
+	if (networkGame)
+	{
+		return true;
+	}
+	return clicked != nullptr && IsPlaceClicked(*clicked, position, radius);
+}
+
 void hand_click::ClearThing(HandClicked& clicked)
 {
 	clicked.thing = entt::null;

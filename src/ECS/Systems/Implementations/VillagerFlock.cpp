@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerFlock.h"
 
@@ -129,7 +130,7 @@ uint32_t villager_flock::MoveInFlock(LivingAction& action)
 		if (Locator::livingActionSystem::value().VillagerSetCurrentAndDestinationState(action, VillagerStates::MoveToPos,
 		                                                                               VillagerStates::MoveInFlock))
 		{
-			villager_home::SetupMobileMoveTo(action, map_coords::ToMetres(*step.goal));
+			villager_home::SetupMobileMoveTo(action, *step.goal);
 		}
 	}
 	return step.result;

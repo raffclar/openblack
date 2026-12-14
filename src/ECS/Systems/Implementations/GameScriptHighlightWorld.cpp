@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "GameScriptHighlightWorld.h"
 
@@ -21,6 +21,7 @@
 #include "3D/LandIslandInterface.h"
 #include "CHLApi.h"
 #include "Common/GameRandom.h"
+#include "Common/IntegerSteps.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/Firefly.h"
@@ -207,14 +208,17 @@ bool GameScriptHighlightWorld::OnScreen(glm::vec3 origin, glm::vec3 centre, floa
 	return !view.has_value() || object_draw_list::SphereOnScreen(*view, origin, centre, radius);
 }
 
-uint32_t GameScriptHighlightWorld::StartEffect(ParticleType type, glm::vec3 at)
+uint32_t GameScriptHighlightWorld::StartEffect(ParticleType type, glm::vec3 at, entt::entity highlight, uint32_t slot)
 {
 	if (!Locator::effectRequestSystem::has_value())
 	{
 		return k_NoEffectHandle;
 	}
-	// The effect draws on the random numbers of this computer, and the frames that draw the highlight step it
-	return Locator::effectRequestSystem::value().Start({.type = type, .position = at, .synced = false});
+	// The effect draws on the random numbers of this computer, and the frames that draw the highlight step it. The
+	// highlight draws it at its place in the land's draw list.
+	auto by = particles::draw::ObjectEffect(highlight);
+	by.slot = slot;
+	return Locator::effectRequestSystem::value().Start({.type = type, .position = at, .synced = false, .drawnBy = by});
 }
 
 void GameScriptHighlightWorld::TargetEffect(uint32_t effect, entt::entity target)
@@ -271,7 +275,7 @@ std::optional<Sprite> GameScriptHighlightWorld::GlowLook() const
 	// One picture of the sheet's 8 by 8, white, added to what is behind it by its alpha
 	constexpr float k_Cell = 1.0f / static_cast<float>(rules::k_GlowSheetPictures);
 	const auto column = static_cast<float>(rules::k_GlowPicture % rules::k_GlowSheetPictures);
-	const auto row = static_cast<float>(rules::k_GlowPicture / rules::k_GlowSheetPictures);
+	const auto row = static_cast<float>(WholeQuotient(rules::k_GlowPicture, rules::k_GlowSheetPictures));
 	return Sprite {
 	    .texture = k_Sheet.value(),
 	    .uvMin = glm::vec2(column, row) * k_Cell,
@@ -297,7 +301,7 @@ std::optional<Sprite> GameScriptHighlightWorld::SparkLook(uint32_t picture) cons
 	// One picture of the sheet's 8 by 8, white, added to what is behind it by its alpha
 	constexpr float k_Cell = 1.0f / static_cast<float>(rules::k_SparkSheetPictures);
 	const auto column = static_cast<float>(picture % rules::k_SparkSheetPictures);
-	const auto row = static_cast<float>(picture / rules::k_SparkSheetPictures);
+	const auto row = static_cast<float>(WholeQuotient(picture, rules::k_SparkSheetPictures));
 	return Sprite {
 	    .texture = k_SparkSheet.value(),
 	    .uvMin = glm::vec2(column, row) * k_Cell,

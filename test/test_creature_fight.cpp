@@ -455,8 +455,13 @@ TEST(CreatureFight, HealthStaminaAndLife)
 	EXPECT_FLOAT_EQ(LifeAfterFight(1.0f, -0.2f), 1.0f - (1.2f * 0.25f));
 	EXPECT_TRUE(HealthyEnoughToFight(0.11f));
 	EXPECT_FALSE(HealthyEnoughToFight(0.1f));
-	EXPECT_FLOAT_EQ(FaintSeconds(1.0f), 12.0f);
-	EXPECT_FLOAT_EQ(FaintSeconds(2.0f), 16.0f);
+	EXPECT_EQ(FaintWaitTurns(1.0f, 100), 120);
+	EXPECT_EQ(FaintWaitTurns(2.0f, 100), 160);
+	// The game drops the fraction of a turn
+	EXPECT_EQ(FaintWaitTurns(1.234f, 100), 129);
+	// A sum of thirty float turns is a little less than 3 seconds, but it counts as 30 turns
+	EXPECT_EQ(TurnsCounted(2.9999993f, 0.1f), 30);
+	EXPECT_EQ(TurnsCounted(-0.3f, 0.1f), -3);
 	EXPECT_TRUE(NeedsRest(0.3f, 0.0f));
 	EXPECT_TRUE(NeedsRest(0.9f, 0.5f));
 	EXPECT_FALSE(NeedsRest(0.4f, 0.3f));
@@ -494,6 +499,29 @@ TEST(CreatureFight, TheWaitOfAFaintStartsWhenTheBodyFirstLiesStill)
 	EXPECT_TRUE(WaitTurnCounts(standing));
 	EXPECT_TRUE(WaitTurnCounts(lying));
 	EXPECT_FALSE(WaitTurnCounts(falling));
+}
+
+// The faint of the mind counts its wait in whole turns, with the same rules as the wait of a knock-out
+TEST(CreatureFight, TheWholeTurnCountOfAFaintStartsWhenTheBodyFirstLiesStill)
+{
+	constexpr int32_t k_NotStarted = -3;
+	const FaintBody falling {.faintStarted = true, .acts = true, .lies = false};
+	const FaintBody lying {.faintStarted = true, .acts = true, .lies = true};
+	const FaintBody standing {.faintStarted = true, .acts = false, .lies = false};
+
+	auto wait = LyingTurn(FaintCount {}, {.faintStarted = false, .acts = false, .lies = false}, k_NotStarted);
+	EXPECT_FALSE(wait.started);
+	EXPECT_EQ(wait.turns, k_NotStarted);
+	wait = LyingTurn(wait, falling, k_NotStarted);
+	EXPECT_FALSE(wait.started);
+	EXPECT_FALSE(LyingTurn(wait, standing, k_NotStarted).started);
+	wait = LyingTurn(wait, lying, k_NotStarted);
+	EXPECT_TRUE(wait.started);
+	EXPECT_EQ(wait.turns, k_NotStarted + 1);
+	EXPECT_EQ(LyingTurn(wait, standing, k_NotStarted).turns, wait.turns + 1);
+	EXPECT_EQ(LyingTurn(wait, falling, k_NotStarted).turns, wait.turns);
+	// The count stays exact far past the turns where a float sum of 0.1 a turn drifts
+	EXPECT_EQ(LyingTurn(FaintCount {.turns = 9'999'989, .started = true}, lying, k_NotStarted).turns, 9'999'990);
 }
 
 TEST(CreatureFight, DamageFollowsTheFormula)
@@ -1538,6 +1566,7 @@ TEST(CreatureFight, TheCallsOfAStopChainEndTheBodyOfEachCreatureAgainAtEachStop)
 	EXPECT_EQ(calledOff.bodyEnds, (std::array<uint32_t, 2> {2, 3}));
 	EXPECT_EQ(calledOff.after.duels, (std::array<bool, 2> {false, false}));
 	EXPECT_EQ(calledOff.after.partners, (std::array<bool, 2> {false, false}));
+	EXPECT_EQ(calledOff.stopped, (std::array<bool, 2> {true, true}));
 	// A walk back: the body ends its fight first, so each creature gets one gain
 	const auto walkedBack =
 	    creature_fight::RunStopChain(both, creature_fight::StepsOf(creature_fight::CallOffStart::BodyFirst));
@@ -1560,6 +1589,8 @@ TEST(CreatureFight, TheCallsOfAStopChainEndTheBodyOfEachCreatureAgainAtEachStop)
 	const std::array again {StopStep {.creature = 0, .call = StopCall::Fail}};
 	const auto alone = creature_fight::RunStopChain({}, again);
 	EXPECT_EQ(alone.bodyEnds, (std::array<uint32_t, 2> {1, 0}));
+	// Only the creature that stops stops: its partner does not
+	EXPECT_EQ(alone.stopped, (std::array<bool, 2> {true, false}));
 	// A failure that keeps the body of a creature alone ends nothing
 	const std::array kept {StopStep {.creature = 0, .call = StopCall::FailKeepingBody}};
 	EXPECT_EQ(creature_fight::RunStopChain({}, kept).bodyEnds, (std::array<uint32_t, 2> {0, 0}));
@@ -1577,4 +1608,28 @@ TEST(CreatureFight, EachPaymentTakesAQuarterOfTheLostFightHealthFromTheLife)
 	EXPECT_FLOAT_EQ(creature_fight::LifeAfterPayments(1.0f, -0.2f, 4, true), 1.0f - 0.3f - 0.3f - 0.3f);
 	EXPECT_FLOAT_EQ(creature_fight::LifeAfterPayments(0.2f, 0.0f, 1, true), 0.2f);
 	EXPECT_FLOAT_EQ(creature_fight::LifeAfterPayments(1.0f, 0.0f, 2, true), 0.5f);
+}
+
+TEST(CreatureFight, TheCreatureThatStaysGivesUpOnlyWhenItsPlanUsesTheRemovedOpponent)
+{
+	using creature_fight::OpponentRemoved;
+	using creature_fight::WhenOpponentRemoved;
+	EXPECT_EQ(WhenOpponentRemoved(true, false), OpponentRemoved::GiveUp);
+	EXPECT_EQ(WhenOpponentRemoved(true, true), OpponentRemoved::GiveUp);
+	EXPECT_EQ(WhenOpponentRemoved(false, false), OpponentRemoved::Forget);
+	// No partner is left to free a mind that stands still, so the mind frees itself
+	EXPECT_EQ(WhenOpponentRemoved(false, true), OpponentRemoved::ForgetAndFreeMind);
+}
+
+TEST(CreatureFight, AStopAfterARemovalReachesTheRemovedOpponentOnlyThroughThePartnerInTheMind)
+{
+	const auto steps = creature_fight::StepsOf(creature_fight::CallOffStart::Failure);
+	// The removed creature keeps what it was in the duel, so the stop is the same as with the creature there
+	const auto inDuel = creature_fight::RunStopChain(creature_fight::SidesAfterRemoval(true, true, true, true), steps);
+	EXPECT_EQ(inDuel.gains, (std::array<uint32_t, 2> {2, 2}));
+	EXPECT_EQ(inDuel.stopped, (std::array<bool, 2> {true, true}));
+	// With no partner in either mind and no duel, the stop does not reach the removed creature
+	const auto forgotten = creature_fight::RunStopChain(creature_fight::SidesAfterRemoval(false, false, false, false), steps);
+	EXPECT_EQ(forgotten.stopped, (std::array<bool, 2> {true, false}));
+	EXPECT_EQ(forgotten.gains, (std::array<uint32_t, 2> {0, 0}));
 }

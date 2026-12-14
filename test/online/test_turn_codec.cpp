@@ -22,6 +22,9 @@
 #include <gtest/gtest.h>
 
 #include "Commands/TurnCodec.h"
+#include "Common/CreatureEditActs.h"
+#include "Common/CreatureEditValues.h"
+#include "Common/DebugCheats.h"
 #include "PlayerSlots.h"
 
 using namespace openblack;
@@ -91,7 +94,7 @@ std::vector<Action> EachCommand()
 	    HandCastUnlock {.seed = Entity(25)},
 	    LeashPick {.type = LeashType::Good},
 	    HandShakeOff {},
-	    GripDust {.point = {2000.5f, 104.25f, -2363.0f}},
+	    HandSpotVisual {.type = SpotVisualType::SpellFailCast, .point = {2000.5f, 104.25f, -2363.0f}},
 	    HelpReport {.events = 0x0102030405060708,
 	                .boxShows = false,
 	                .cursorOnPoint = true,
@@ -116,7 +119,8 @@ std::vector<Action> EachCommand()
 	                .cameraTurned = true,
 	                .cameraIcons = 0x202,
 	                .keysHeld = std::bitset<255>().set(0x39),
-	                .mouseButtons = 5},
+	                .mouseButtons = 5,
+	                .insideTemple = true},
 	    TempleLeashOff {},
 	    GiveCallOff {.creature = Entity(27)},
 	    CreatureTattoo {.creature = Entity(28),
@@ -138,6 +142,139 @@ std::vector<Action> EachCommand()
 	    ObserverIn {.name = u"Ann"},
 	    ObserverOut {},
 	    HandLockRelease {.creature = Entity(31)},
+	    EditorEdit {.kind = EditorEdit::Kind::Place,
+	                .object = entt::null,
+	                .placeKind = 3,
+	                .placeType = 12,
+	                .challenge = 7,
+	                .position = {1.0f, 2.0f, 3.0f},
+	                .radians = 0.5f,
+	                .scale = 2.5f},
+	    DebugCheat {.cheat = 1, .on = true},
+	    EditorCreatureEdit {.creature = Entity(32), .value = 3, .amount = 1.25f},
+	    EditorCreatureAct {.creature = Entity(33),
+	                       .act = 4,
+	                       .other = Entity(34),
+	                       .position = {4.0f, 5.0f, 6.0f},
+	                       .amount = 0.5f,
+	                       .index = 300,
+	                       .args = {1, 2, 3, 4, 5, 6}},
+	    DebugLandSkip {.land = 3},
+	    EditorVillagerEdit {
+	        .villager = Entity(35), .field = EditorVillagerEdit::Field::State, .index = 1, .number = 77, .amount = 0.25f},
+	    EditorCreatureSpawn {.species = 4,
+	                         .owner = 2,
+	                         .position = {7.0f, 8.0f, 9.0f},
+	                         .radians = 1.5f,
+	                         .scale = 1.25f,
+	                         .alignment = -0.5f,
+	                         .fatness = 0.25f,
+	                         .strength = 0.75f,
+	                         .hasTattoos = true,
+	                         .tattoos = {creature_tattoo::Slot {.design = 3, .site = 2, .colour = {10, 20, 30}}}},
+	    EditorLandStroke {
+	        .mode = 2, .innerRadius = 12.5f, .outerRadius = 40.0f, .step = 6, .country = 3, .centre = {1.5f, 2.5f}},
+	    EditorPath {.kind = 1,
+	                .points = {{10.0f, 20.0f}, {30.0f, 40.0f}, {50.0f, 60.0f}},
+	                .firstHolder = Entity(36),
+	                .lastHolder = Entity(37)},
+	    EditorRemake {.request = 513,
+	                  .placeKind = 0,
+	                  .placeType = 2,
+	                  .challenge = 0,
+	                  .position = {1.0f, 2.0f, 3.0f},
+	                  .rotation = glm::mat3 {0.5f, 0.0f, -0.5f, 0.0f, 1.0f, 0.0f, 0.5f, 0.0f, 0.5f},
+	                  .keepsAngles = true,
+	                  .keptAngles = {0.25f, -0.5f, 0.125f},
+	                  .scale = {1.5f, 1.25f, 1.0f},
+	                  .creature = true,
+	                  .owner = 1,
+	                  .mind = 0x01020304,
+	                  .size = 1.75f,
+	                  .alignment = -0.5f,
+	                  .fatness = 0.25f,
+	                  .strength = 0.75f},
+	    EditorMindLoad {.use = EditorMindLoad::Use::LoadInto, .file = 0x0123456789ABCDEFULL, .creature = Entity(38)},
+	    EditorMindLoad {.use = EditorMindLoad::Use::Spawn,
+	                    .file = 0xFEDCBA9876543210ULL,
+	                    .spawn = {.species = 5,
+	                              .owner = 1,
+	                              .position = {1.0f, 2.0f, 3.0f},
+	                              .radians = 0.25f,
+	                              .scale = 1.5f,
+	                              .alignment = 0.5f,
+	                              .fatness = 0.75f,
+	                              .strength = 0.25f}},
+	    EditorScript {.act = EditorScript::Act::Start, .id = 12, .parameters = {1.5f, -2.0f}},
+	    EditorScript {.act = EditorScript::Act::SetGlobal, .id = 40, .value = 0x3F800000U},
+	    EditorLandScript {.act = EditorLandScript::Act::Open, .file = 0x1122334455667788ULL},
+	    EditorScriptProgram {.use = EditorScriptProgram::Use::Compile, .file = 0x8877665544332211ULL, .script = 9},
+	    DebugAdvisor {.act = DebugAdvisor::Act::PointAt,
+	                  .advisor = 2,
+	                  .place = {0.25f, 0.75f},
+	                  .position = {10.0f, 20.0f, 30.0f},
+	                  .inWorld = true,
+	                  .anim = 12,
+	                  .speed = 1.5f,
+	                  .emotion = 3},
+	    DebugWorld {.act = DebugWorld::Act::PlayerAlignment, .player = 1, .index = 0, .value = -0.5f},
+	    DebugConsoleLine {.text = R"(CREATE_TOWN(1, "1000,1000", "Celtic"))"},
+	    DebugMagic {.act = DebugMagic::Act::CastOnCreature,
+	                .magic = 7,
+	                .position = {1.0f, 2.0f, 3.0f},
+	                .forward = {0.0f, -0.5f, 0.5f},
+	                .creature = Entity(41),
+	                .value = 2500.0f,
+	                .on = true},
+	    DebugTownMiracle {.town = 3, .magic = 9, .give = false, .withPlain = true, .allLevels = true, .openSite = false},
+	    DebugWeather {.act = DebugWeather::Act::ForceStorm,
+	                  .temperature = -15,
+	                  .rain = 80,
+	                  .snow = 20,
+	                  .overcast = 90,
+	                  .windX = -30,
+	                  .windZ = 40,
+	                  .seconds = 120.0f,
+	                  .fadeSeconds = 2.5f,
+	                  .thunderWait = {3.0f, 15.0f},
+	                  .boltWait = {2.0f, 8.0f},
+	                  .cloudHeight = 250.0f,
+	                  .rainSpeed = 1.5f,
+	                  .storm = Entity(42),
+	                  .on = true},
+	    DebugSky {.act = DebugSky::Act::MoonDate, .hour = 19.5f, .on = true, .date = -86400},
+	    DebugPhysics {.object = Entity(40),
+	                  .type = 36,
+	                  .height = 20.0f,
+	                  .scale = 1.5f,
+	                  .place = {100.0f, 200.0f},
+	                  .velocity = {1.0f, 2.0f, 3.0f}},
+	    DebugParticle {.act = DebugParticle::Act::Start,
+	                   .file = "SF_Smoke",
+	                   .type = 7,
+	                   .position = {1.0f, 2.0f, 3.0f},
+	                   .magnitude = 2.5f,
+	                   .player = 3,
+	                   .drawPath = 1,
+	                   .targets = 4,
+	                   .effect = 12,
+	                   .paused = true},
+	    DebugTempleVillager {.act = DebugTempleVillager::Act::TakeAway,
+	                         .town = Entity(41),
+	                         .villager = Entity(42),
+	                         .home = {4.0f, 5.0f, 6.0f},
+	                         .value = 0.25f,
+	                         .tribe = 2,
+	                         .number = 3,
+	                         .age = 30,
+	                         .count = 4,
+	                         .send = true,
+	                         .villagers = {Entity(43), Entity(44)}},
+	    DebugVillagerPath {.act = DebugVillagerPath::Act::Goal,
+	                       .villager = Entity(45),
+	                       .position = {7.0f, 8.0f, 9.0f},
+	                       .goal = {-10, 20},
+	                       .speed = 1.25f},
 	};
 }
 
@@ -178,7 +315,7 @@ Action RandomAction(std::mt19937& random)
 		return value;
 	};
 	const auto vector = [&]() { return glm::vec3 {number(), number(), number()}; };
-	switch (bits(random) % 54)
+	switch (bits(random) % 79)
 	{
 	case 0:
 		return LeashKey {.key = static_cast<creature_leash::LeashKey>(bits(random) % 3)};
@@ -274,7 +411,8 @@ Action RandomAction(std::mt19937& random)
 	case 29:
 		return HandShakeOff {};
 	case 30:
-		return GripDust {.point = vector()};
+		return HandSpotVisual {.type = bits(random) % 2 == 0 ? SpotVisualType::GripLandscape : SpotVisualType::SpellFailCast,
+		                       .point = vector()};
 	case 31:
 		return HelpReport {.events = (uint64_t {bits(random)} << 32) | bits(random),
 		                   .boxShows = bits(random) % 2 == 0,
@@ -301,7 +439,8 @@ Action RandomAction(std::mt19937& random)
 		                   .cameraTurned = bits(random) % 2 == 0,
 		                   .cameraIcons = static_cast<uint16_t>(bits(random)),
 		                   .keysHeld = std::bitset<255>().set(bits(random) % 255).set(bits(random) % 255),
-		                   .mouseButtons = bits(random)};
+		                   .mouseButtons = bits(random),
+		                   .insideTemple = bits(random) % 2 == 0};
 	case 34:
 		return GiveCallOff {.creature = entity()};
 	case 35:
@@ -379,6 +518,237 @@ Action RandomAction(std::mt19937& random)
 		return ObserverOut {};
 	case 52:
 		return HandLockRelease {.creature = entity()};
+	case 53:
+		return EditorEdit {.kind = static_cast<EditorEdit::Kind>(bits(random) % 6),
+		                   .object = entity(),
+		                   .placeKind = static_cast<uint8_t>(bits(random)),
+		                   .placeType = static_cast<int32_t>(bits(random)),
+		                   .challenge = bits(random),
+		                   .position = vector(),
+		                   .radians = number(),
+		                   .scale = number(),
+		                   .request = static_cast<uint16_t>(bits(random)),
+		                   .rotation = glm::mat3 {vector(), vector(), vector()},
+		                   .keepsAngles = (bits(random) % 2) == 1,
+		                   .keptAngles = vector(),
+		                   .poseScale = vector()};
+	case 54:
+		return DebugCheat {.cheat = static_cast<uint8_t>(bits(random) % debug_cheats::k_CheatCount),
+		                   .on = (bits(random) % 2) == 1};
+	case 55:
+		return EditorCreatureEdit {.creature = entity(),
+		                           .value = static_cast<uint8_t>(bits(random) % creature_edit_values::k_ValueCount),
+		                           .amount = number()};
+	case 56:
+		return EditorCreatureAct {.creature = entity(),
+		                          .act = static_cast<uint8_t>(bits(random) % creature_edit_acts::k_ActCount),
+		                          .other = entity(),
+		                          .position = vector(),
+		                          .amount = number(),
+		                          .index = static_cast<uint16_t>(bits(random)),
+		                          .args = {static_cast<uint8_t>(bits(random)), static_cast<uint8_t>(bits(random)),
+		                                   static_cast<uint8_t>(bits(random)), static_cast<uint8_t>(bits(random)),
+		                                   static_cast<uint8_t>(bits(random)), static_cast<uint8_t>(bits(random))}};
+	case 57:
+		return DebugLandSkip {.land = static_cast<uint8_t>(2 + (bits(random) % 4))};
+	case 59:
+		return EditorVillagerEdit {.villager = entity(),
+		                           .field = static_cast<EditorVillagerEdit::Field>(bits(random) % 8),
+		                           .index = static_cast<uint8_t>(bits(random)),
+		                           .number = bits(random),
+		                           .amount = number()};
+	case 58:
+		return EditorCreatureSpawn {.species = static_cast<uint8_t>(1 + (bits(random) % 17)),
+		                            .owner = static_cast<uint8_t>(bits(random) % 8),
+		                            .position = vector(),
+		                            .radians = number(),
+		                            .scale = number(),
+		                            .alignment = number(),
+		                            .fatness = number(),
+		                            .strength = number(),
+		                            .hasTattoos = (bits(random) % 2) == 1};
+	case 60:
+		return EditorLandStroke {.mode = static_cast<uint8_t>(bits(random) % 3),
+		                         .innerRadius = number(),
+		                         .outerRadius = number(),
+		                         .step = static_cast<uint8_t>(bits(random)),
+		                         .country = static_cast<uint8_t>(bits(random)),
+		                         .centre = {number(), number()}};
+	case 61:
+	{
+		EditorPath path {.kind = static_cast<uint8_t>(bits(random) % 2), .firstHolder = entity(), .lastHolder = entity()};
+		path.points.resize(bits(random) % (k_MostEditorPathPoints + 1));
+		for (auto& point : path.points)
+		{
+			point = {number(), number()};
+		}
+		return path;
+	}
+	case 62:
+		return EditorRemake {.request = static_cast<uint16_t>(bits(random)),
+		                     .placeKind = static_cast<uint8_t>(bits(random)),
+		                     .placeType = static_cast<int32_t>(bits(random)),
+		                     .challenge = bits(random),
+		                     .position = vector(),
+		                     .rotation = glm::mat3 {vector(), vector(), vector()},
+		                     .keepsAngles = (bits(random) % 2) == 1,
+		                     .keptAngles = vector(),
+		                     .scale = vector(),
+		                     .creature = (bits(random) % 2) == 1,
+		                     .owner = static_cast<uint8_t>(bits(random) % 8),
+		                     .mind = bits(random),
+		                     .size = number(),
+		                     .alignment = number(),
+		                     .fatness = number(),
+		                     .strength = number()};
+	case 63:
+		return EditorMindLoad {.use = EditorMindLoad::Use::LoadInto,
+		                       .file = (static_cast<uint64_t>(bits(random)) << 32U) | bits(random),
+		                       .creature = entity()};
+	case 64:
+		return EditorMindLoad {.use = EditorMindLoad::Use::Spawn,
+		                       .file = (static_cast<uint64_t>(bits(random)) << 32U) | bits(random),
+		                       .spawn = {.species = static_cast<uint8_t>(1 + (bits(random) % 17)),
+		                                 .owner = static_cast<uint8_t>(bits(random) % 8),
+		                                 .position = vector(),
+		                                 .radians = number(),
+		                                 .scale = number(),
+		                                 .alignment = number(),
+		                                 .fatness = number(),
+		                                 .strength = number()}};
+	case 65:
+	{
+		EditorScript script {.act = static_cast<EditorScript::Act>(bits(random) % 12),
+		                     .id = bits(random),
+		                     .address = bits(random),
+		                     .index = static_cast<uint16_t>(bits(random)),
+		                     .value = bits(random)};
+		script.parameters.resize(bits(random) % (k_MostEditorScriptParameters + 1));
+		for (auto& parameter : script.parameters)
+		{
+			parameter = number();
+		}
+		return script;
+	}
+	case 66:
+		return EditorLandScript {.act = static_cast<EditorLandScript::Act>(bits(random) % 8),
+		                         .command = bits(random),
+		                         .file = (static_cast<uint64_t>(bits(random)) << 32U) | bits(random)};
+	case 67:
+		return EditorScriptProgram {.use = static_cast<EditorScriptProgram::Use>(bits(random) % 3),
+		                            .file = (static_cast<uint64_t>(bits(random)) << 32U) | bits(random),
+		                            .script = bits(random)};
+	case 68:
+		return DebugAdvisor {.act = static_cast<DebugAdvisor::Act>(bits(random) % 13),
+		                     .advisor = static_cast<uint8_t>(bits(random) % 3),
+		                     .place = {number(), number()},
+		                     .position = vector(),
+		                     .inWorld = bits(random) % 2 == 1,
+		                     .anim = static_cast<uint8_t>(bits(random)),
+		                     .speed = number(),
+		                     .emotion = static_cast<uint8_t>(bits(random))};
+	case 69:
+		return DebugWorld {.act = static_cast<DebugWorld::Act>(bits(random) % 3),
+		                   .player = static_cast<uint8_t>(bits(random)),
+		                   .index = static_cast<uint8_t>(bits(random)),
+		                   .value = number()};
+	case 70:
+	{
+		DebugConsoleLine line;
+		line.text.resize(bits(random) % (k_MostConsoleLineBytes + 1));
+		for (auto& character : line.text)
+		{
+			character = static_cast<char>(bits(random));
+		}
+		return line;
+	}
+	case 71:
+		return DebugMagic {.act = static_cast<DebugMagic::Act>(bits(random) % 10),
+		                   .magic = static_cast<uint8_t>(bits(random)),
+		                   .position = vector(),
+		                   .forward = vector(),
+		                   .creature = entity(),
+		                   .value = number(),
+		                   .on = bits(random) % 2 == 1};
+	case 72:
+		return DebugTownMiracle {.town = bits(random),
+		                         .magic = static_cast<uint8_t>(bits(random)),
+		                         .give = bits(random) % 2 == 1,
+		                         .withPlain = bits(random) % 2 == 1,
+		                         .allLevels = bits(random) % 2 == 1,
+		                         .openSite = bits(random) % 2 == 1,
+		                         .anyLand = bits(random) % 2 == 1};
+	case 73:
+		return DebugWeather {.act = static_cast<DebugWeather::Act>(bits(random) % 9),
+		                     .temperature = static_cast<int8_t>(bits(random)),
+		                     .rain = static_cast<int8_t>(bits(random)),
+		                     .snow = static_cast<int8_t>(bits(random)),
+		                     .overcast = static_cast<int8_t>(bits(random)),
+		                     .windX = static_cast<int8_t>(bits(random)),
+		                     .windZ = static_cast<int8_t>(bits(random)),
+		                     .seconds = number(),
+		                     .fadeSeconds = number(),
+		                     .thunderWait = {number(), number()},
+		                     .boltWait = {number(), number()},
+		                     .cloudHeight = number(),
+		                     .rainSpeed = number(),
+		                     .storm = entity(),
+		                     .on = bits(random) % 2 == 1};
+	case 74:
+		return DebugSky {.act = static_cast<DebugSky::Act>(bits(random) % 5),
+		                 .hour = number(),
+		                 .on = bits(random) % 2 == 1,
+		                 .date = static_cast<int64_t>((static_cast<uint64_t>(bits(random)) << 32U) | bits(random))};
+	case 75:
+		return DebugPhysics {.object = entity(),
+		                     .type = static_cast<uint16_t>(bits(random)),
+		                     .height = number(),
+		                     .scale = number(),
+		                     .place = {number(), number()},
+		                     .velocity = vector()};
+	case 76:
+	{
+		DebugParticle particle {.act = static_cast<DebugParticle::Act>(bits(random) % 6),
+		                        .type = static_cast<uint8_t>(bits(random)),
+		                        .position = vector(),
+		                        .magnitude = number(),
+		                        .player = static_cast<uint8_t>(bits(random)),
+		                        .drawPath = static_cast<uint8_t>(bits(random)),
+		                        .targets = static_cast<uint8_t>(bits(random)),
+		                        .effect = bits(random),
+		                        .paused = bits(random) % 2 == 1};
+		particle.file.resize(bits(random) % (k_MostParticleFileBytes + 1));
+		for (auto& character : particle.file)
+		{
+			character = static_cast<char>(bits(random));
+		}
+		return particle;
+	}
+	case 77:
+	{
+		DebugTempleVillager temple {.act = static_cast<DebugTempleVillager::Act>(bits(random) % 6),
+		                            .town = entity(),
+		                            .villager = entity(),
+		                            .home = vector(),
+		                            .value = number(),
+		                            .tribe = static_cast<uint8_t>(bits(random)),
+		                            .number = static_cast<uint8_t>(bits(random)),
+		                            .age = static_cast<uint8_t>(bits(random)),
+		                            .count = static_cast<uint8_t>(bits(random)),
+		                            .send = bits(random) % 2 == 1};
+		temple.villagers.resize(bits(random) % (k_MostTakenVillagers + 1));
+		for (auto& villager : temple.villagers)
+		{
+			villager = entity();
+		}
+		return temple;
+	}
+	case 78:
+		return DebugVillagerPath {.act = static_cast<DebugVillagerPath::Act>(bits(random) % 4),
+		                          .villager = entity(),
+		                          .position = vector(),
+		                          .goal = {static_cast<int32_t>(bits(random)), static_cast<int32_t>(bits(random))},
+		                          .speed = number()};
 	default:
 		return PlayerLeft {};
 	}
@@ -441,9 +811,10 @@ std::vector<Action> BusyCommands()
 
 TEST(TurnCodec, EachCommandHasItsSize)
 {
-	const std::vector<size_t> sizes {2,  5, 9,  5,  53, 5, 10, 18, 5,  49, 17, 5, 5,  5,  9,  12, 1, 18,
-	                                 11, 5, 19, 15, 7,  5, 1,  2,  1,  61, 5,  2, 1,  13, 10, 18, 1, 58,
-	                                 1,  5, 51, 5,  16, 7, 1,  1,  13, 1,  2,  9, 13, 1,  1,  8,  1, 5};
+	const std::vector<size_t> sizes {2,   5,  9,  5,  53, 5,  10, 18, 5, 49, 17, 5,  5,  5,  9,  12, 1,  18, 11, 5,  19,
+	                                 15,  7,  5,  1,  2,  1,  61, 5,  2, 1,  14, 10, 18, 1,  58, 1,  5,  51, 5,  16, 7,
+	                                 1,   1,  13, 1,  2,  9,  13, 1,  1, 8,  1,  5,  37, 3,  10, 34, 2,  15, 78, 20, 36,
+	                                 107, 14, 85, 25, 17, 14, 14, 30, 8, 40, 36, 7,  45, 15, 35, 36, 40, 30};
 	const auto commands = EachCommand();
 	ASSERT_EQ(commands.size(), sizes.size());
 	for (size_t i = 0; i < commands.size(); ++i)
@@ -469,8 +840,409 @@ TEST(TurnCodec, EachCommandHasItsSize)
 		{
 			tag = 54;
 		}
+		// The edit of the editor and the debug cheat have the tags 55 and 56
+		if (std::holds_alternative<EditorEdit>(commands[i]))
+		{
+			tag = 55;
+		}
+		if (std::holds_alternative<DebugCheat>(commands[i]))
+		{
+			tag = 56;
+		}
+		// The edit and the act of a creature by the editor have the tags 57 and 58
+		if (std::holds_alternative<EditorCreatureEdit>(commands[i]))
+		{
+			tag = 57;
+		}
+		if (std::holds_alternative<EditorCreatureAct>(commands[i]))
+		{
+			tag = 58;
+		}
+		// The skip to a land of the story has the tag 59
+		if (std::holds_alternative<DebugLandSkip>(commands[i]))
+		{
+			tag = 59;
+		}
+		// The edit of a villager and the new creature of the editor have the tags 60 and 61
+		if (std::holds_alternative<EditorVillagerEdit>(commands[i]))
+		{
+			tag = 60;
+		}
+		if (std::holds_alternative<EditorCreatureSpawn>(commands[i]))
+		{
+			tag = 61;
+		}
+		// The stroke of the land brush and the path of the editor have the tags 62 and 63
+		if (std::holds_alternative<EditorLandStroke>(commands[i]))
+		{
+			tag = 62;
+		}
+		if (std::holds_alternative<EditorPath>(commands[i]))
+		{
+			tag = 63;
+		}
+		// The make again of the editor has the tag 65. The tag 64 stays free.
+		if (std::holds_alternative<EditorRemake>(commands[i]))
+		{
+			tag = 65;
+		}
+		// The mind file of the editor has the tag 67, in both of its uses
+		if (std::holds_alternative<EditorMindLoad>(commands[i]))
+		{
+			tag = 67;
+		}
+		// The acts of the script tabs of the editor have the tags 70, 71 and 72. The tags 68 and 69 stay free.
+		if (std::holds_alternative<EditorScript>(commands[i]))
+		{
+			tag = 70;
+		}
+		if (std::holds_alternative<EditorLandScript>(commands[i]))
+		{
+			tag = 71;
+		}
+		if (std::holds_alternative<EditorScriptProgram>(commands[i]))
+		{
+			tag = 72;
+		}
+		// The acts of the debug windows have the tags 76, 77 and 78. The tags 68 to 75 are for other lanes.
+		if (std::holds_alternative<DebugAdvisor>(commands[i]))
+		{
+			tag = 76;
+		}
+		if (std::holds_alternative<DebugWorld>(commands[i]))
+		{
+			tag = 77;
+		}
+		if (std::holds_alternative<DebugConsoleLine>(commands[i]))
+		{
+			tag = 78;
+		}
+		// The acts of the Magic, the Weather and the Moon windows have the tags 90 to 93. The tags 79 to 89 are for other
+		// lanes.
+		if (std::holds_alternative<DebugMagic>(commands[i]))
+		{
+			tag = 90;
+		}
+		if (std::holds_alternative<DebugTownMiracle>(commands[i]))
+		{
+			tag = 91;
+		}
+		if (std::holds_alternative<DebugWeather>(commands[i]))
+		{
+			tag = 92;
+		}
+		if (std::holds_alternative<DebugSky>(commands[i]))
+		{
+			tag = 93;
+		}
+		// The acts of the Physics, Particles, Temple villagers and Path finding windows have the tags 84 to 87. The tags
+		// 79 to 83 are for the Magic, Weather and Moon windows.
+		if (std::holds_alternative<DebugPhysics>(commands[i]))
+		{
+			tag = 84;
+		}
+		if (std::holds_alternative<DebugParticle>(commands[i]))
+		{
+			tag = 85;
+		}
+		if (std::holds_alternative<DebugTempleVillager>(commands[i]))
+		{
+			tag = 86;
+		}
+		if (std::holds_alternative<DebugVillagerPath>(commands[i]))
+		{
+			tag = 87;
+		}
 		EXPECT_EQ(static_cast<size_t>(TagOf(commands[i])), tag) << i;
 	}
+}
+
+TEST(TurnCodec, TheDecoderRefusesASpotVisualThatTheHandDoesNotMake)
+{
+	auto bytes = Encode(Frame {
+	    CommandBlock {.sequence = 0,
+	                  .turn = 0,
+	                  .actions = {HandSpotVisual {.type = SpotVisualType::SpellFailCast, .point = {1.0f, 2.0f, 3.0f}}}}});
+	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
+	constexpr size_t k_FirstField = 10;
+	ASSERT_EQ(bytes.size(), k_FirstField + 1 + 12);
+	ASSERT_EQ(Decode(bytes).error, DecodeError::None);
+	bytes[k_FirstField] = static_cast<uint8_t>(SpotVisualType::GripLandscape);
+	EXPECT_EQ(Decode(bytes).error, DecodeError::None);
+	// Only the puff of a grip and the puff of a cast that failed
+	bytes[k_FirstField] = static_cast<uint8_t>(SpotVisualType::Flash);
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Value);
+	bytes[k_FirstField] = static_cast<uint8_t>(SpotVisualType::SpellFailCast);
+	bytes.pop_back();
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Truncated);
+}
+
+TEST(TurnCodec, TheDecoderRefusesABadActOfThePhysicsParticlesTempleAndPathWindows)
+{
+	const auto encode = [](Action action) {
+		return Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {std::move(action)}}});
+	};
+	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
+	constexpr size_t k_FirstField = 10;
+	auto physics = encode(DebugPhysics {.type = 36, .scale = 1.0f});
+	ASSERT_EQ(physics.size(), k_FirstField + 4 + 2 + 4 + 4 + 8 + 12);
+	ASSERT_EQ(Decode(physics).error, DecodeError::None);
+	physics.pop_back();
+	EXPECT_EQ(Decode(physics).error, DecodeError::Truncated);
+
+	DebugParticle start {.act = DebugParticle::Act::Start, .file = "abc"};
+	auto particle = encode(start);
+	ASSERT_EQ(particle.size(), k_FirstField + 1 + 1 + 3 + 1 + 12 + 4 + 1 + 1 + 1 + 4 + 1);
+	ASSERT_EQ(Decode(particle).error, DecodeError::None);
+	EXPECT_EQ(std::get<DebugParticle>(std::get<CommandBlock>(*Decode(particle).frame).actions.front()), start);
+	// Delete is the last act
+	particle[k_FirstField] = 6;
+	EXPECT_EQ(Decode(particle).error, DecodeError::Value);
+	particle[k_FirstField] = 0;
+	// A name has at most the most bytes of the name of a particle file
+	particle[k_FirstField + 1] = static_cast<uint8_t>(k_MostParticleFileBytes + 1);
+	EXPECT_EQ(Decode(particle).error, DecodeError::Value);
+	particle[k_FirstField + 1] = 3;
+	// The pause is 0 or 1
+	particle.back() = 2;
+	EXPECT_EQ(Decode(particle).error, DecodeError::Value);
+
+	auto temple = encode(DebugTempleVillager {.act = DebugTempleVillager::Act::TakeAway, .villagers = {Entity(1)}});
+	ASSERT_EQ(temple.size(), k_FirstField + 1 + 4 + 4 + 12 + 4 + 4 + 1 + 1 + 4);
+	ASSERT_EQ(Decode(temple).error, DecodeError::None);
+	// The count of the villagers is more than the frame gives
+	temple[temple.size() - 5] = 2;
+	EXPECT_EQ(Decode(temple).error, DecodeError::Truncated);
+	temple[temple.size() - 5] = static_cast<uint8_t>(k_MostTakenVillagers + 1);
+	EXPECT_EQ(Decode(temple).error, DecodeError::Value);
+	temple[temple.size() - 5] = 1;
+	temple[k_FirstField] = 6;
+	EXPECT_EQ(Decode(temple).error, DecodeError::Value);
+
+	auto path = encode(DebugVillagerPath {.act = DebugVillagerPath::Act::Speed, .speed = 2.0f});
+	ASSERT_EQ(path.size(), k_FirstField + 1 + 4 + 12 + 8 + 4);
+	ASSERT_EQ(Decode(path).error, DecodeError::None);
+	path[k_FirstField] = 4;
+	EXPECT_EQ(Decode(path).error, DecodeError::Value);
+}
+
+TEST(TurnCodec, TheDecoderRefusesABadActOfTheDebugWindows)
+{
+	const auto encode = [](Action action) {
+		return Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {std::move(action)}}});
+	};
+	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
+	constexpr size_t k_FirstField = 10;
+	auto advisor = encode(DebugAdvisor {.act = DebugAdvisor::Act::Feel, .advisor = 1, .emotion = 2});
+	ASSERT_EQ(advisor.size(), k_FirstField + 29);
+	ASSERT_EQ(Decode(advisor).error, DecodeError::None);
+	// Feel is the last act, and 2 the last advisor
+	advisor[k_FirstField] = 13;
+	EXPECT_EQ(Decode(advisor).error, DecodeError::Value);
+	advisor[k_FirstField] = 0;
+	advisor[k_FirstField + 1] = 3;
+	EXPECT_EQ(Decode(advisor).error, DecodeError::Value);
+	advisor.pop_back();
+	EXPECT_EQ(Decode(advisor).error, DecodeError::Truncated);
+
+	auto world = encode(DebugWorld {.act = DebugWorld::Act::BonusCreature, .index = 1, .value = 1.0f});
+	ASSERT_EQ(world.size(), k_FirstField + 7);
+	ASSERT_EQ(Decode(world).error, DecodeError::None);
+	world[k_FirstField] = 3;
+	EXPECT_EQ(Decode(world).error, DecodeError::Value);
+
+	DebugConsoleLine line {.text = "abc"};
+	auto bytes = encode(line);
+	ASSERT_EQ(bytes.size(), k_FirstField + 2 + 3);
+	ASSERT_EQ(Decode(bytes).error, DecodeError::None);
+	EXPECT_EQ(std::get<DebugConsoleLine>(std::get<CommandBlock>(*Decode(bytes).frame).actions.front()), line);
+	// The count of the bytes is more than the frame gives
+	bytes[k_FirstField] = 4;
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Truncated);
+	// A line has at most the most bytes of a line of the Console
+	line.text.assign(k_MostConsoleLineBytes + 1, 'a');
+	EXPECT_EQ(Decode(encode(line)).error, DecodeError::Value);
+}
+
+TEST(TurnCodec, TheDecoderRefusesABadActOfTheMagicWeatherAndMoonWindows)
+{
+	const auto encode = [](Action action) {
+		return Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {std::move(action)}}});
+	};
+	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
+	constexpr size_t k_FirstField = 10;
+	auto magic = encode(DebugMagic {.act = DebugMagic::Act::InfinitePrayer, .on = true});
+	ASSERT_EQ(magic.size(), k_FirstField + 35);
+	ASSERT_EQ(Decode(magic).error, DecodeError::None);
+	// The infinite prayer power is the last act, and the switch is 0 or 1
+	magic[k_FirstField] = 10;
+	EXPECT_EQ(Decode(magic).error, DecodeError::Value);
+	magic[k_FirstField] = 0;
+	magic.back() = 2;
+	EXPECT_EQ(Decode(magic).error, DecodeError::Value);
+	magic.pop_back();
+	EXPECT_EQ(Decode(magic).error, DecodeError::Truncated);
+
+	const DebugTownMiracle town {.town = 7, .magic = 2, .give = true, .withPlain = false, .anyLand = true};
+	auto townBytes = encode(town);
+	ASSERT_EQ(townBytes.size(), k_FirstField + 6);
+	ASSERT_EQ(std::get<DebugTownMiracle>(std::get<CommandBlock>(*Decode(townBytes).frame).actions.front()), town);
+	// The choices have five bits
+	townBytes.back() = 0x20;
+	EXPECT_EQ(Decode(townBytes).error, DecodeError::Value);
+
+	auto weather = encode(DebugWeather {.act = DebugWeather::Act::EndStorm, .storm = Entity(5)});
+	ASSERT_EQ(weather.size(), k_FirstField + 44);
+	ASSERT_EQ(Decode(weather).error, DecodeError::None);
+	weather[k_FirstField] = 9;
+	EXPECT_EQ(Decode(weather).error, DecodeError::Value);
+
+	auto sky = encode(DebugSky {.act = DebugSky::Act::Reset});
+	ASSERT_EQ(sky.size(), k_FirstField + 14);
+	ASSERT_EQ(Decode(sky).error, DecodeError::None);
+	sky[k_FirstField] = 5;
+	EXPECT_EQ(Decode(sky).error, DecodeError::Value);
+	// The hour is not a number
+	sky[k_FirstField] = 0;
+	sky[k_FirstField + 1] = 0x00;
+	sky[k_FirstField + 2] = 0x00;
+	sky[k_FirstField + 3] = 0xC0;
+	sky[k_FirstField + 4] = 0x7F;
+	EXPECT_EQ(Decode(sky).error, DecodeError::Value);
+}
+
+TEST(TurnCodec, TheDecoderRefusesABadStrokeOrPath)
+{
+	const auto encode = [](Action action) {
+		return Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {std::move(action)}}});
+	};
+	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
+	constexpr size_t k_FirstField = 10;
+	auto stroke = encode(EditorLandStroke {.mode = 2, .innerRadius = 5.0f, .outerRadius = 9.0f, .step = 1});
+	ASSERT_EQ(stroke.size(), k_FirstField + 19);
+	ASSERT_EQ(Decode(stroke).error, DecodeError::None);
+	// Paint is the last mode of the brush
+	stroke[k_FirstField] = 3;
+	EXPECT_EQ(Decode(stroke).error, DecodeError::Value);
+	stroke.pop_back();
+	EXPECT_EQ(Decode(stroke).error, DecodeError::Truncated);
+
+	EditorPath path {.kind = 0, .points = {{1.0f, 2.0f}, {3.0f, 4.0f}}};
+	auto bytes = encode(path);
+	ASSERT_EQ(bytes.size(), k_FirstField + 1 + 2 + 16 + 8);
+	ASSERT_EQ(Decode(bytes).error, DecodeError::None);
+	EXPECT_EQ(std::get<EditorPath>(std::get<CommandBlock>(*Decode(bytes).frame).actions.front()), path);
+	// A stream is the last kind of path
+	bytes[k_FirstField] = 2;
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Value);
+	bytes[k_FirstField] = 0;
+	// The count of the points is more than the bytes give
+	bytes[k_FirstField + 1] = 3;
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Truncated);
+	// A path has at most the most points of a path of the editor
+	path.points.assign(k_MostEditorPathPoints + 1, glm::vec2 {1.0f, 1.0f});
+	EXPECT_EQ(Decode(encode(path)).error, DecodeError::Value);
+	path.points.pop_back();
+	EXPECT_EQ(Decode(encode(path)).error, DecodeError::None);
+}
+
+TEST(TurnCodec, TheDecoderRefusesABadEditOrCheat)
+{
+	const auto encode = [](Action action) {
+		return Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {std::move(action)}}});
+	};
+	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
+	constexpr size_t k_FirstField = 10;
+	auto edit = encode(EditorEdit {.kind = EditorEdit::Kind::Move, .object = Entity(4), .position = {1.0f, 0.0f, 2.0f}});
+	ASSERT_EQ(edit.size(), k_FirstField + 36);
+	ASSERT_EQ(Decode(edit).error, DecodeError::None);
+	edit[k_FirstField] = static_cast<uint8_t>(EditorEdit::Kind::Scale);
+	EXPECT_EQ(Decode(edit).error, DecodeError::None);
+	// A pose has more bytes, so a pose with the bytes of a move is not whole
+	edit[k_FirstField] = static_cast<uint8_t>(EditorEdit::Kind::Pose);
+	EXPECT_EQ(Decode(edit).error, DecodeError::Truncated);
+	// The full pose is the last kind of edit
+	const EditorEdit pose {.kind = EditorEdit::Kind::Pose,
+	                       .object = Entity(4),
+	                       .position = {1.0f, 0.0f, 2.0f},
+	                       .request = 9,
+	                       .rotation = glm::mat3 {2.0f},
+	                       .keepsAngles = true,
+	                       .keptAngles = {0.5f, 0.25f, 0.125f},
+	                       .poseScale = {1.0f, 2.0f, 3.0f}};
+	auto posed = encode(pose);
+	ASSERT_EQ(posed.size(), k_FirstField + 36 + 61);
+	ASSERT_EQ(Decode(posed).error, DecodeError::None);
+	EXPECT_EQ(std::get<EditorEdit>(std::get<CommandBlock>(*Decode(posed).frame).actions.front()), pose);
+	posed[k_FirstField] = static_cast<uint8_t>(EditorEdit::Kind::Pose) + 1;
+	EXPECT_EQ(Decode(posed).error, DecodeError::Value);
+	// The switch of the kept angles is 0 or 1
+	posed[k_FirstField] = static_cast<uint8_t>(EditorEdit::Kind::Pose);
+	posed[k_FirstField + 36 + 36] = 2;
+	EXPECT_EQ(Decode(posed).error, DecodeError::Value);
+
+	auto cheat = encode(DebugCheat {.cheat = 0, .on = true});
+	ASSERT_EQ(cheat.size(), k_FirstField + 2);
+	const auto back = Decode(cheat);
+	ASSERT_EQ(back.error, DecodeError::None);
+	EXPECT_EQ(std::get<DebugCheat>(std::get<CommandBlock>(*back.frame).actions[0]), (DebugCheat {.cheat = 0, .on = true}));
+	auto unknown = cheat;
+	unknown[k_FirstField] = static_cast<uint8_t>(debug_cheats::k_CheatCount);
+	EXPECT_EQ(Decode(unknown).error, DecodeError::Value);
+	auto notBool = cheat;
+	notBool[k_FirstField + 1] = 2;
+	EXPECT_EQ(Decode(notBool).error, DecodeError::Value);
+}
+
+TEST(TurnCodec, TheDecoderTakesOnlyASkipToALandOfTheStoryAfterTheFirst)
+{
+	auto skip = Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {DebugLandSkip {.land = 5}}}});
+	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
+	constexpr size_t k_Land = 10;
+	ASSERT_EQ(skip.size(), k_Land + 1);
+	const auto back = Decode(skip);
+	ASSERT_EQ(back.error, DecodeError::None);
+	EXPECT_EQ(std::get<DebugLandSkip>(std::get<CommandBlock>(*back.frame).actions[0]), (DebugLandSkip {.land = 5}));
+	for (const uint8_t land : {0, 1, 6, 255})
+	{
+		auto bad = skip;
+		bad[k_Land] = land;
+		EXPECT_EQ(Decode(bad).error, DecodeError::Value) << static_cast<int>(land);
+	}
+}
+
+TEST(TurnCodec, TheDecoderRefusesAnEditOfACreatureWithNoSuchValue)
+{
+	const auto encode = [](Action action) {
+		return Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {std::move(action)}}});
+	};
+	// The tag, the creature, the value and the amount
+	constexpr size_t k_Tag = 9;
+	const EditorCreatureEdit edit {.creature = Entity(4), .value = 0, .amount = -0.5f};
+	auto bytes = encode(edit);
+	ASSERT_EQ(bytes.size(), k_Tag + 1 + sizes::k_Entity + 1 + 4);
+	const auto back = Decode(bytes);
+	ASSERT_EQ(back.error, DecodeError::None);
+	EXPECT_EQ(std::get<EditorCreatureEdit>(std::get<CommandBlock>(*back.frame).actions[0]), edit);
+	bytes[k_Tag + 1 + sizes::k_Entity] = static_cast<uint8_t>(creature_edit_values::k_ValueCount);
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Value);
+}
+
+TEST(TurnCodec, TheDecoderRefusesAnActOfACreatureThatIsNotKnown)
+{
+	const auto encode = [](Action action) {
+		return Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {std::move(action)}}});
+	};
+	// The tag, the creature, the act, the other thing, the place, the amount, the index and the small numbers
+	constexpr size_t k_Tag = 9;
+	const EditorCreatureAct act {.creature = Entity(4), .act = 2, .other = Entity(5), .index = 7, .args = {1}};
+	auto bytes = encode(act);
+	ASSERT_EQ(bytes.size(), k_Tag + 1 + sizes::k_Entity + 1 + sizes::k_Entity + (3 * 4) + 4 + 2 + 6);
+	const auto back = Decode(bytes);
+	ASSERT_EQ(back.error, DecodeError::None);
+	EXPECT_EQ(std::get<EditorCreatureAct>(std::get<CommandBlock>(*back.frame).actions[0]), act);
+	bytes[k_Tag + 1 + sizes::k_Entity] = static_cast<uint8_t>(creature_edit_acts::k_ActCount);
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Value);
 }
 
 TEST(TurnCodec, TheBytesOfABlockAreLittleEndianWithTheRawBitsOfTheFloats)
@@ -974,7 +1746,8 @@ TEST(TurnCodec, AViewReportKeepsItsFieldsAndRefusesUnknownFlagsAndKeys)
 	                         .cameraTurned = true,
 	                         .cameraIcons = 0x0606,
 	                         .keysHeld = std::bitset<255>().set(0x1C).set(0x39),
-	                         .mouseButtons = 3};
+	                         .mouseButtons = 3,
+	                         .insideTemple = true};
 	const auto bytes = Encode(CommandBlock {.sequence = 0, .turn = 0, .actions = {report}});
 	const auto decoded = Decode(bytes);
 	ASSERT_EQ(decoded.error, DecodeError::None);
@@ -983,15 +1756,22 @@ TEST(TurnCodec, AViewReportKeepsItsFieldsAndRefusesUnknownFlagsAndKeys)
 
 	// The flags, the camera icons, the count of the keys held, each key's number in order, then the count of mouse buttons
 	const std::vector<uint8_t> tail(bytes.end() - 10, bytes.end());
-	EXPECT_EQ(tail, (std::vector<uint8_t> {0x1E, 0x06, 0x06, 2, 0x1C, 0x39, 3, 0, 0, 0}));
-	// A flag after the fifth is refused
+	EXPECT_EQ(tail, (std::vector<uint8_t> {0x3E, 0x06, 0x06, 2, 0x1C, 0x39, 3, 0, 0, 0}));
+	// A flag after the sixth is refused
 	auto wrongFlags = bytes;
-	*(wrongFlags.end() - 10) = 32;
+	*(wrongFlags.end() - 10) = 64;
 	EXPECT_EQ(Decode(wrongFlags).error, DecodeError::Value);
 	// A key number past the game's keys is refused
 	auto wrongKey = bytes;
 	*(wrongKey.end() - 5) = 255;
 	EXPECT_EQ(Decode(wrongKey).error, DecodeError::Value);
+	// Keys out of order, or a key twice, are refused: they would give other bytes when the frame goes out again
+	auto wrongOrder = bytes;
+	std::swap(*(wrongOrder.end() - 6), *(wrongOrder.end() - 5));
+	EXPECT_EQ(Decode(wrongOrder).error, DecodeError::Value);
+	auto sameKey = bytes;
+	*(sameKey.end() - 5) = *(sameKey.end() - 6);
+	EXPECT_EQ(Decode(sameKey).error, DecodeError::Value);
 }
 
 TEST(TurnCodec, ALineOfTheChatHasItsPlayersThenItsCharacters)
@@ -1210,4 +1990,159 @@ TEST(TurnCodec, TheGodsOfALandHaveTheBytesOfTheirNumbers)
 		ASSERT_FALSE(bytes.empty());
 		EXPECT_EQ(bytes[8], number);
 	}
+}
+
+TEST(TurnCodec, AChangeOfSizeOfTheEditorKeepsItsThingAndItsScale)
+{
+	const EditorEdit scale {.kind = EditorEdit::Kind::Scale, .object = Entity(9), .scale = 3.75f};
+	const auto decoded = Decode(Encode(CommandBlock {.sequence = 1, .turn = 2, .actions = {scale}}));
+	ASSERT_EQ(decoded.error, DecodeError::None);
+	const auto& block = std::get<CommandBlock>(*decoded.frame);
+	ASSERT_EQ(block.actions.size(), 1u);
+	EXPECT_EQ(std::get<EditorEdit>(block.actions.front()), scale);
+}
+
+TEST(TurnCodec, TheDecoderRefusesANewCreatureOfNoSpeciesOrNoPlayer)
+{
+	const auto encode = [](const EditorCreatureSpawn& spawn) {
+		return Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {spawn}}});
+	};
+	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
+	constexpr size_t k_Species = 10;
+	constexpr size_t k_Owner = k_Species + 1;
+	const EditorCreatureSpawn spawn {.species = 1, .owner = 0};
+	auto bytes = encode(spawn);
+	ASSERT_EQ(Decode(bytes).error, DecodeError::None);
+	EXPECT_EQ(std::get<EditorCreatureSpawn>(std::get<CommandBlock>(*Decode(bytes).frame).actions.front()), spawn);
+	bytes[k_Species] = 0;
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Value);
+	bytes[k_Species] = static_cast<uint8_t>(CreatureType::_COUNT);
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Value);
+	bytes[k_Species] = 1;
+	bytes[k_Owner] = static_cast<uint8_t>(PlayerNames::_COUNT);
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Value);
+	// A tattoo of no design is not a tattoo
+	auto tattoo = encode(EditorCreatureSpawn {.species = 1, .hasTattoos = true});
+	constexpr size_t k_FirstDesign = k_Owner + 1 + 12 + (5 * 4) + 1;
+	ASSERT_EQ(Decode(tattoo).error, DecodeError::None);
+	tattoo[k_FirstDesign] = creature_tattoo::k_DesignCount;
+	EXPECT_EQ(Decode(tattoo).error, DecodeError::Value);
+	// A command with only a part of its bytes is not whole
+	auto truncated = encode(spawn);
+	truncated.pop_back();
+	EXPECT_NE(Decode(truncated).error, DecodeError::None);
+}
+
+TEST(TurnCodec, TheDecoderRefusesAMindFileOfNoUseOrABadNewCreature)
+{
+	const auto encode = [](const EditorMindLoad& load) {
+		return Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {load}}});
+	};
+	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
+	constexpr size_t k_Use = 10;
+	constexpr size_t k_Species = k_Use + 1 + 8;
+	const EditorMindLoad load {.use = EditorMindLoad::Use::LoadInto, .file = 77, .creature = Entity(9)};
+	auto bytes = encode(load);
+	ASSERT_EQ(bytes.size(), k_Use + 1 + 8 + sizes::k_Entity);
+	ASSERT_EQ(Decode(bytes).error, DecodeError::None);
+	EXPECT_EQ(std::get<EditorMindLoad>(std::get<CommandBlock>(*Decode(bytes).frame).actions.front()), load);
+	// A new creature is the last use of a mind file
+	bytes[k_Use] = 2;
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Value);
+	bytes[k_Use] = 0;
+	bytes.pop_back();
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Truncated);
+
+	const EditorMindLoad spawn {.use = EditorMindLoad::Use::Spawn, .file = 78, .spawn = {.species = 2, .owner = 1}};
+	auto made = encode(spawn);
+	ASSERT_EQ(made.size(), k_Use + 1 + 8 + sizes::k_CreatureSpawn);
+	ASSERT_EQ(Decode(made).error, DecodeError::None);
+	EXPECT_EQ(std::get<EditorMindLoad>(std::get<CommandBlock>(*Decode(made).frame).actions.front()), spawn);
+	// The new creature has the same checks as a new creature of the editor
+	made[k_Species] = 0;
+	EXPECT_EQ(Decode(made).error, DecodeError::Value);
+	made[k_Species] = 2;
+	made.pop_back();
+	EXPECT_EQ(Decode(made).error, DecodeError::Truncated);
+}
+
+TEST(TurnCodec, TheDecoderRefusesAScriptActOfNoKindOrWithTooManyParameters)
+{
+	const auto encode = [](Action action) {
+		return Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {std::move(action)}}});
+	};
+	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
+	constexpr size_t k_Act = 10;
+	constexpr size_t k_Count = k_Act + 1 + 4 + 4 + 2 + 4;
+	// The encoder gets its own command and not a copy. A copy gives a false overflow warning from GCC 14.
+	const auto makeStart = [] { return EditorScript {.act = EditorScript::Act::Start, .id = 3, .parameters = {1.0f}}; };
+	const auto start = makeStart();
+	auto bytes = encode(makeStart());
+	ASSERT_EQ(bytes.size(), k_Count + 1 + 4);
+	ASSERT_EQ(Decode(bytes).error, DecodeError::None);
+	EXPECT_EQ(std::get<EditorScript>(std::get<CommandBlock>(*Decode(bytes).frame).actions.front()), start);
+	// The change of a local of a task is the last act
+	bytes[k_Act] = 12;
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Value);
+	bytes[k_Act] = 0;
+	bytes[k_Count] = static_cast<uint8_t>(k_MostEditorScriptParameters + 1);
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Value);
+	// The count of the parameters is more than the bytes give
+	bytes[k_Count] = 2;
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Truncated);
+
+	auto land = encode(EditorLandScript {.act = EditorLandScript::Act::Breakpoint, .command = 4});
+	ASSERT_EQ(land.size(), k_Act + 13);
+	ASSERT_EQ(Decode(land).error, DecodeError::None);
+	// The breakpoint is the last act of the land script
+	land[k_Act] = 8;
+	EXPECT_EQ(Decode(land).error, DecodeError::Value);
+	land[k_Act] = 0;
+	land.pop_back();
+	EXPECT_EQ(Decode(land).error, DecodeError::Truncated);
+
+	auto program = encode(EditorScriptProgram {.use = EditorScriptProgram::Use::GamesProgram});
+	ASSERT_EQ(program.size(), k_Act + 13);
+	ASSERT_EQ(Decode(program).error, DecodeError::None);
+	// The program of the game is the last use
+	program[k_Act] = 3;
+	EXPECT_EQ(Decode(program).error, DecodeError::Value);
+}
+
+TEST(TurnCodec, TheDecoderRefusesAnEditOfAVillagerWithNoSuchField)
+{
+	const EditorVillagerEdit edit {.villager = Entity(3), .field = EditorVillagerEdit::Field::Age, .number = 40};
+	auto bytes = Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {edit}}});
+	// The field comes after the tag and the villager
+	constexpr size_t k_Field = 10 + sizes::k_Entity;
+	const auto decoded = Decode(bytes);
+	ASSERT_EQ(decoded.error, DecodeError::None);
+	EXPECT_EQ(std::get<EditorVillagerEdit>(std::get<CommandBlock>(*decoded.frame).actions.front()), edit);
+	bytes[k_Field] = static_cast<uint8_t>(EditorVillagerEdit::Field::State) + 1;
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Value);
+}
+
+TEST(TurnCodec, TheDecoderRefusesABadMakeAgain)
+{
+	const EditorRemake remake {.request = 4, .placeKind = 1, .placeType = 3, .creature = true, .owner = 2};
+	auto bytes = Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {remake}}});
+	// The command starts after the version, the kind, the sequence, the turn and the count. Its tag comes first.
+	constexpr size_t k_FirstField = 10;
+	ASSERT_EQ(bytes.size(), k_FirstField + 106);
+	ASSERT_EQ(Decode(bytes).error, DecodeError::None);
+	EXPECT_EQ(std::get<EditorRemake>(std::get<CommandBlock>(*Decode(bytes).frame).actions.front()), remake);
+	// The switches of the kept angles and of the body are 0 or 1, and the owner is one of the players
+	constexpr size_t k_Keeps = k_FirstField + 2 + 1 + 4 + 4 + 12 + 36;
+	constexpr size_t k_Creature = k_Keeps + 1 + 12 + 12;
+	for (const auto at : {k_Keeps, k_Creature})
+	{
+		auto bad = bytes;
+		bad[at] = 2;
+		EXPECT_EQ(Decode(bad).error, DecodeError::Value) << at;
+	}
+	auto noPlayer = bytes;
+	noPlayer[k_Creature + 1] = static_cast<uint8_t>(PlayerNames::_COUNT);
+	EXPECT_EQ(Decode(noPlayer).error, DecodeError::Value);
+	bytes.pop_back();
+	EXPECT_EQ(Decode(bytes).error, DecodeError::Truncated);
 }

@@ -82,6 +82,9 @@ struct CreatureFighting
 	/// Whether this creature started the fight, takes the arena and takes its place to the east of the middle; the arena
 	/// that it took, from the moment the arena appears
 	bool madeArena {false};
+	/// Whether the creature that started the fight stopped what it did after the start. Then it no longer leads the fight,
+	/// and it takes leash orders again.
+	bool leadEnded {false};
 	entt::entity arenaEntity {entt::null};
 	/// Whether this creature started the fight by a plan of its own, and not by the leash, a script or the debug tools
 	bool planned {false};
@@ -97,6 +100,8 @@ struct CreatureFighting
 	/// Seconds in the stage, and until it next shows its anger in its face
 	float stageSeconds {0.0f};
 	float faceSeconds {0.0f};
+	/// Whether the step that the creature does now shows anger in its face
+	bool angerShown {false};
 	/// Whether it has been told what to do in this stage yet, and has taunted its opponent
 	bool played {false};
 	bool taunted {false};
@@ -143,11 +148,98 @@ struct CreatureFighting
 	/// Whether the mind of the creature still has its opponent as its partner from the request for the fight. A stop of
 	/// either creature makes the mind forget the partner.
 	bool partnerInMind {true};
+	/// The game removed the opponent while the two creatures fought, and this creature did not stop yet. The removal
+	/// does not stop this creature. On its next turn, the mind of this creature finds that the opponent is gone. These
+	/// facts tell what the removed opponent was in the fight when it went.
+	struct RemovedOpponent
+	{
+		/// Whether the body of the opponent was in its duel against this creature
+		bool duels {false};
+		/// Whether the mind of the opponent had this creature as its partner
+		bool hasPartner {false};
+		/// The arena that the opponent made. It stays until a stop reaches the opponent through the partner in the mind
+		/// of this creature.
+		entt::entity arena {entt::null};
+	};
+	std::optional<RemovedOpponent> removedOpponent;
 };
 /// Whether a fighter is in one of the steps before the duel
 [[nodiscard]] constexpr bool IsLeadIn(CreatureFighting::Stage stage)
 {
 	return stage < CreatureFighting::Stage::Duel;
+}
+/// Whether the creature started its fight and did not stop what it did after the start. Such a creature refuses leash
+/// orders and reactions.
+[[nodiscard]] constexpr bool LeadsFight(const CreatureFighting& fighting)
+{
+	return fighting.madeArena && !fighting.leadEnded;
+}
+/// Whether the other creature of a fight did its last order and waits for the next order. It does an order with no look
+/// of its own, and it looks about. While it waits, it looks at the first creature.
+[[nodiscard]] constexpr bool WaitsForNextOrder(const CreatureFighting& fighting)
+{
+	using Stage = CreatureFighting::Stage;
+	const bool turned = fighting.faceTurn.phase == creature_turn_to_face::Turn::Phase::Done;
+	return fighting.stage == Stage::Ready || (fighting.stage == Stage::FaceOff && turned) ||
+	       (fighting.stage == Stage::Square && turned && !fighting.played);
+}
+/// What the head of the creature that started a fight looks at before the duel
+enum class LeadInLook : uint8_t
+{
+	/// The look that it had before the fight started
+	Before,
+	/// The top of the other creature
+	Opponent,
+	/// It looks about
+	About,
+	/// Straight ahead, as it looks at itself
+	Ahead,
+	/// The other creature, at the height of that creature above the ground below it
+	Partner,
+};
+/// The look of the creature that started a fight, from its fight as the last game turn left it. Each step of the fight
+/// gives its look on the turn after the turn that started the step. A step that waits for nothing after it ends keeps
+/// its look for one more turn.
+[[nodiscard]] constexpr LeadInLook FirstCreatureLook(const CreatureFighting& fighting)
+{
+	using Stage = CreatureFighting::Stage;
+	const bool turned = fighting.faceTurn.phase == creature_turn_to_face::Turn::Phase::Done;
+	switch (fighting.stage)
+	{
+	case Stage::FaceOff:
+		// The request looks at the other creature, the order to stand still has no look, and the order to turn looks at
+		// the creature itself. Its own turn looks at the other creature until the turn ends. The order to taunt has no
+		// look.
+		if (fighting.faceOffTurns == 0)
+		{
+			return LeadInLook::Before;
+		}
+		if (fighting.faceOffTurns == creature_fight::k_FaceOffStillTurn)
+		{
+			return LeadInLook::About;
+		}
+		if (fighting.faceOffTurns == creature_fight::k_FaceOffOrderTurn)
+		{
+			return LeadInLook::Ahead;
+		}
+		return turned ? LeadInLook::About : LeadInLook::Opponent;
+	case Stage::Approach:
+		// The order to walk to the arena and its own walk look at the other creature
+		return LeadInLook::Partner;
+	case Stage::Ready:
+		return LeadInLook::Opponent;
+	case Stage::Square:
+		// The wait for the other creature looks at it for one more turn. The order to turn looks at the creature itself,
+		// and its own turn looks at the other creature until the turn ends. The order to start the duel has no look.
+		if (fighting.faceOffTurns == creature_fight::k_SquareOrderTurn)
+		{
+			return LeadInLook::Ahead;
+		}
+		return turned || fighting.played ? LeadInLook::About : LeadInLook::Opponent;
+	default:
+		// The taunts, the arena and the point at the arena have no look
+		return LeadInLook::About;
+	}
 }
 
 /// What a creature has learnt of fighting, kept between fights
@@ -194,6 +286,7 @@ struct CreatureKnockedOut
 		Waiting,
 		/// Lying until the spells on it have worn off
 		WaitingForSpells,
+		/// Starting the sleep pose when its body is free, then healing in the pose until it is better
 		Resting,
 		GettingUp,
 	};
@@ -209,12 +302,23 @@ struct CreatureKnockedOut
 	bool handsChecked {false};
 	/// Decided as it faints: whether it rests to get better before it gets up
 	bool rest {false};
+	/// The rest pose started. Until the body is free to start it, the creature does not heal.
+	bool restPosed {false};
 	/// Only a script kills a creature for good: it never gets up
 	bool permanent {false};
 	/// Where it is taken, if it is taken home
 	std::optional<glm::vec3> home;
 	/// Game turns left of fizzing out of sight, or back in at home
 	uint16_t fizzTurns {0};
+	/// How far the steps of the knock-out are. With no rest, the knock-out ends on the turn after the wait for the
+	/// spells, and the body gets up after that. After a rest, the knock-out ends when the body is free.
+	enum class Steps : uint8_t
+	{
+		Running,
+		/// The wait for the spells ended, and the knock-out ends on the next turn with no rest
+		EndNextTurn,
+	};
+	Steps steps {Steps::Running};
 };
 
 } // namespace openblack::ecs::components

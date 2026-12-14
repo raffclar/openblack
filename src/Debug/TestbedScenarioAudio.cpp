@@ -9,12 +9,16 @@
 
 // Testbed scenarios for the sounds, the voices and the music.
 
+#include <cmath>
+
 #include <array>
 
+#include <SDL_keycode.h>
 #include <SDL_scancode.h>
 
 #include "3D/CreatureCaveTargets.h"
 #include "3D/TempleInteriorInterface.h"
+#include "Common/IntegerSteps.h"
 #include "Creature/CreatureCave.h"
 #include "Creature/CreatureFace.h"
 #include "Creature/CreatureFeedback.h"
@@ -174,7 +178,8 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 		std::vector<Command> calls;
 		for (size_t i = 0; i < k_Crowd; ++i)
 		{
-			const auto offset = glm::vec2(static_cast<float>(i % 5) * 14.0f - 28.0f, static_cast<float>(i / 5) * 14.0f - 21.0f);
+			const auto offset =
+			    glm::vec2(static_cast<float>(i % 5) * 14.0f - 28.0f, static_cast<float>(WholeQuotient(i, 5)) * 14.0f - 21.0f);
 			auto setup = Content(i % 2 == 0 ? CreatureType::Tiger : CreatureType::Cow, offset, 180.0f);
 			setup.pauseMind = true;
 			crowd.push_back(std::move(setup));
@@ -400,7 +405,8 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	                   "view of the land: The Sea and The Ogre under way, The Lost Brother done, and The Riddles a quest "
 	                   "half done. Then the player is put in the temple's main room, and from there in its challenge room.",
 	    .expected = "The scroll lists the four titles (four discovered, one completed). The first four pictures on the "
-	                "walls show the four views in low detail, in silver frames but The Riddles' gold one; every picture "
+	                "walls show the four views in low detail, in silver frames but The Riddles' gold one. The other 17 "
+	                "places show only their plain frames. Every picture "
 	                "but The Lost Brother's has its replay button. Clicking a picture looks at it closely in high detail, "
 	                "with its title and its time and percentage at the top of the screen; clicking it again (or a button) "
 	                "fades to white with a woosh and leaves the temple to the challenge's view.",
@@ -456,7 +462,8 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    .expected = "The map in the pool marks the three challenges not done (not The Lost Brother) with the white "
 	                "challenge marker, turning, at the places their pictures looked at; with no glow under them, as the "
 	                "game draws their glow at the challenge's place in the world instead. The challenges' button by "
-	                "the pool hides them.",
+	                "the pool hides them. The temples' markers have a dim, warm grey glow under them, and the hand is "
+	                "drawn in a light grey.",
 	    .framing = {.shot = Shot::Overview},
 	    .commands =
 	        [&challengeRecords] {
@@ -493,6 +500,21 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::SaveGame, .delaySeconds = 1.0f, .value = 2},
 	                 {.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = 3},
 	                 {.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = 6}},
+	});
+
+	all.push_back({
+	    .id = "temple.main_room_walk_back",
+	    .name = "The main room's camera after the walk back from the save game room",
+	    .facet = Facet::Story,
+	    .description = "The player goes through the temple's main room into the save game room. Twelve seconds later the "
+	                   "camera walks back through the room's door to the main room, as a click on the door does.",
+	    .expected = "Through the door, the main room's camera does not go back to the start of its flight at the "
+	                "entrance. It continues along its path from the point nearest to the door, and comes to the middle "
+	                "of the room in a short time.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = static_cast<size_t>(TempleRoom::SaveGame)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 12.0f, .value = static_cast<size_t>(TempleRoom::Main)}},
 	});
 
 	// The scrolls ask for the list of saved games in each frame, and the list comes from the last read of the folder
@@ -604,6 +626,23 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    .environment = {.playerAlignment = 1.0f, .temple = glm::vec2(0.0f)},
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, -80.0f}, .look = {0.0f, 10.0f, 0.0f}},
 	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 4.0f, .value = static_cast<size_t>(TempleRoom::Main)}},
+	});
+
+	all.push_back({
+	    .id = "temple.exterior_grows",
+	    .name = "The temple grows and changes with the alignment",
+	    .facet = Facet::Story,
+	    .description = "The player's temple stands new in the middle of the land, and the player is wholly good. After "
+	                   "eight seconds the player becomes wholly evil, and ten seconds after that wholly good again.",
+	    .expected = "Each turn the temple grows a small step from no size toward its size on the land, and its look moves "
+	                "a small step toward the look of its player's alignment. Its shape and colours change only on each "
+	                "second turn, by two steps, because the mesh is blended again only when the look moved more than "
+	                "0.03. At the end the look can stay up to 0.03 short of where it goes. It has no holes.",
+	    .environment = {.playerAlignment = 1.0f, .temple = glm::vec2(0.0f)},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 60.0f, -150.0f}, .look = {0.0f, 15.0f, 0.0f}},
+	    .commands = {{.kind = Kind::SetAlignment, .delaySeconds = 8.0f, .alignment = -1.0f},
+	                 {.kind = Kind::SetAlignment, .delaySeconds = 10.0f, .alignment = 1.0f}},
+	    .repeatFrom = 0,
 	});
 
 	all.push_back({
@@ -777,6 +816,21 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::PauseGame, .delaySeconds = 1.0f, .value = 1}},
 	});
 
+	// The words of the pause over the sun's glare, which the game draws before the words
+	all.push_back({
+	    .id = "interface.pause_text_over_glare",
+	    .name = "The words of the pause over the sun's glare",
+	    .facet = Facet::Interface,
+	    .description = "The clock stands at noon under a clear sky. The camera is low on the land and looks below the sun "
+	                   "in the north west, so the sun shows at the top middle of the screen. After a second the game "
+	                   "pauses.",
+	    .expected = "Game Paused shows in white at the top middle of the screen, over the sun and its orange glare. The "
+	                "glare does not lie over the letters: the white of the letters is not made orange where the glare is.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, 0.0f}, .look = {-100.0f, -6.0f, -100.0f}},
+	    .commands = {{.kind = Kind::PauseGame, .delaySeconds = 1.0f, .value = 1}},
+	});
+
 	// The message of the real weather in the list of incoming messages, then a second one after it
 	all.push_back({
 	    .id = "interface.real_weather_message",
@@ -885,6 +939,57 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	                  .value = k_ChatSays,
 	                  .action = "Hello Bob"},
 	                 {.kind = Kind::Chat, .delaySeconds = 1.5f, .value = k_ChatTypes, .action = "Shall we trade"}},
+	});
+
+	// The chat controls are a part of a box of the game that does not show in the temple. An open chat goes as the player
+	// goes into the temple, and it comes back open as the player comes out.
+	all.push_back({
+	    .id = "interface.chat_goes_in_temple",
+	    .name = "The open chat goes in the temple",
+	    .facet = Facet::Interface,
+	    .description = "The chat opens with a line in it. One second later the player goes into the main room of the "
+	                   "temple. Fifteen seconds later the player comes out of the temple.",
+	    .expected = "Before the temple, the line of the chat, the quick chat and the send buttons show at the top right. "
+	                "In the temple no part of the chat shows. After the temple, the chat shows again, open, with its "
+	                "line.",
+	    .environment = {.players = {PlayerNames::PLAYER_TWO}},
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::Chat, .delaySeconds = 1.0f, .value = k_ChatTypes, .action = "Shall we trade"},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 15.0f, .value = static_cast<size_t>(TempleRoom::Unknown)}},
+	});
+
+	// A speech bubble over a creature that the hand holds to stroke it
+	all.push_back({
+	    .id = "interface.chat_bubble_held_creature",
+	    .name = "The speech bubble of a creature that the hand holds",
+	    .facet = Facet::Interface,
+	    .description = "The hand holds Alice's tiger, as the player holds it to stroke it. Bob, the god of the second "
+	                   "player, says a line in the chat. Then Alice, the god of this computer, says a line to Bob. Four "
+	                   "seconds later the hand lets go.",
+	    .expected = "The tiger stays on the land while the hand holds it. A bubble with the line comes over the tiger, "
+	                "at the height of the tiger above the land under it, as over a tiger that the hand does not hold. "
+	                "The bubble stays when the hand lets go, and fades after some seconds.",
+	    .environment = {.players = {PlayerNames::PLAYER_TWO}},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 30.0f, -45.0f}, .look = {0.0f, 8.0f, 0.0f}},
+	    .creatures = {{.label = "Alice's tiger",
+	                   .species = CreatureType::Tiger,
+	                   .offset = {0.0f, 0.0f},
+	                   .owner = PlayerNames::PLAYER_ONE,
+	                   .size = 0.5f,
+	                   .pauseMind = true}},
+	    .commands = {{.kind = Kind::HandLock, .creature = 0, .delaySeconds = 1.0f},
+	                 {.kind = Kind::Chat,
+	                  .player = PlayerNames::PLAYER_TWO,
+	                  .delaySeconds = 0.5f,
+	                  .value = k_ChatSays,
+	                  .action = "Hello Alice"},
+	                 {.kind = Kind::Chat,
+	                  .player = PlayerNames::PLAYER_ONE,
+	                  .delaySeconds = 1.0f,
+	                  .value = k_ChatSays,
+	                  .action = "Hello from the hand"},
+	                 {.kind = Kind::HandLetGo, .creature = 0, .delaySeconds = 4.0f}},
 	});
 
 	all.push_back({
@@ -1051,6 +1156,35 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "interface.options_own_tab",
+	    .name = "A click on the tab of the options page that shows",
+	    .facet = Facet::Interface,
+	    .description = "After a second the menu opens on its Controls page. Click a row of the list. Click the Options "
+	                   "tab, then the Controls tab, then the Controls tab again. On the Options page, change the detail "
+	                   "and click the Options tab.",
+	    .expected = "Each click on the tab of the page that shows closes the page and shows it again. The list of the "
+	                "Controls page keeps the row that you clicked. After a change of the detail, the Options tab does "
+	                "nothing and no message shows.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::OpenMenuPage, .delaySeconds = 1.0f, .value = 4}},
+	});
+
+	all.push_back({
+	    .id = "interface.edit_box_selection",
+	    .name = "The selected text of an edit box",
+	    .facet = Facet::Interface,
+	    .description = "After a second the menu opens on its Players page. Then Tab moves the focus three times, to "
+	                   "the box of the creature's name. The box selects all of its text when it takes the focus.",
+	    .expected = "A pale band covers the name, and the letters of the name are black on the band. The caret blinks "
+	                "at the end of the name, every other fifth of a second.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::OpenMenuPage, .delaySeconds = 1.0f, .value = 2},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 1.0f, .value = 9},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 0.5f, .value = 9},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 0.5f, .value = 9}},
+	});
+
+	all.push_back({
 	    .id = "interface.read_speed_slider",
 	    .name = "The help text speed slider of a game with no sound",
 	    .facet = Facet::Interface,
@@ -1076,6 +1210,39 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "interface.options_without_sound",
+	    .name = "The Options page of a game with no sound",
+	    .facet = Facet::Interface,
+	    .description = "After a second the menu opens on its Options page as if the game had no sound.",
+	    .expected = "The page has no title and no volume sliders. \"Video Options\" is at the top of the page, with the "
+	                "detail selector under it. The words \"You currently have all sounds disabled.\" are at the middle "
+	                "of the page. The AutoSave and Push Scrolling boxes stay at the bottom.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::OpenMenuPage, .delaySeconds = 1.0f, .value = 1, .ctrl = true}},
+	});
+
+	all.push_back({
+	    .id = "interface.crash_reports_box",
+	    .name = "The Send Crash Reports box of the Options page",
+	    .facet = Facet::Interface,
+	    .description = "After a second the menu opens on its Options page. Then Tab moves the focus eight times, to the "
+	                   "Send Crash Reports box. The box shows only when the game has a DSN for the reports (SENTRY_DSN).",
+	    .expected = "Auto Save, Push Scrolling and Send Crash Reports are on one row at the centre of the page, as the "
+	                "boxes of the Advanced page. The Send Crash Reports box is clear for a new profile. Deviation 261: "
+	                "vanilla has no such box. Deviation 262: the three boxes are at the centre.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::OpenMenuPage, .delaySeconds = 1.0f, .value = 1},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 1.0f, .value = 9},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 0.2f, .value = 9},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 0.2f, .value = 9},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 0.2f, .value = 9},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 0.2f, .value = 9},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 0.2f, .value = 9},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 0.2f, .value = 9},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 0.2f, .value = 9}},
+	});
+
+	all.push_back({
 	    .id = "interface.speed_text",
 	    .name = "The words of the game's speed",
 	    .facet = Facet::Interface,
@@ -1087,6 +1254,55 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::SetGameSpeed, .delaySeconds = 1.0f, .amount = 0.5f},
 	                 {.kind = Kind::SetGameSpeed, .delaySeconds = 3.0f, .amount = 2.0f},
 	                 {.kind = Kind::SetGameSpeed, .delaySeconds = 12.0f, .amount = 1.0f}},
+	});
+
+	// A saved game loads at the normal speed: the load ends the control of the game speed first
+	all.push_back({
+	    .id = "interface.speed_after_load",
+	    .name = "A loaded game goes at the normal speed",
+	    .facet = Facet::Interface,
+	    .description = "After a second the game goes at half speed, as Alt and 1 does. Four seconds later the game saves into "
+	                   "slot 0, and four seconds after that it loads the slot.",
+	    .expected = "Slow Down Time shows at the top middle of the screen. After the load, the game goes at the normal "
+	                "speed, and the words fade out.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::SetGameSpeed, .delaySeconds = 1.0f, .amount = 0.5f},
+	                 {.kind = Kind::SaveGame, .delaySeconds = 4.0f, .value = 0},
+	                 {.kind = Kind::LoadGame, .delaySeconds = 4.0f, .value = 0}},
+	});
+
+	// The bottom of the box of a script's text cuts the line that runs past it
+	all.push_back({
+	    .id = "interface.script_text_cut",
+	    .name = "The box of a script's text cuts its last line",
+	    .facet = Facet::Interface,
+	    .description = "After a second a script writes words across the screen, as GAME_DRAW_TEXT does. The box starts a "
+	                   "quarter across and 0.4 down, half the screen wide and 0.1 high. A line is 0.075 high, so the box "
+	                   "holds one line and a third of the next.",
+	    .expected = "The first line shows in full. Only the top third of the second line shows, and it fades out down to "
+	                "the bottom of the box. Nothing shows under the box. The lines start at the exact point of the box.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::ScriptScreenText,
+	                  .delaySeconds = 1.0f,
+	                  .point = {0.25f, 0.4f},
+	                  .velocity = {0.5f, 0.1f, 0.0f},
+	                  .action = "The bottom of the box cuts the second line of these words",
+	                  .amount = 0.075f}},
+	});
+
+	// A saved game loads with no fade of the scripts: the load ends the fade first, and the save does not keep it
+	all.push_back({
+	    .id = "interface.fade_after_load",
+	    .name = "A loaded game shows no fade of the scripts",
+	    .facet = Facet::Interface,
+	    .description = "After a second a script fades the picture to black over two seconds. Four seconds later the game "
+	                   "saves into slot 0, and four seconds after that it loads the slot.",
+	    .expected = "The picture goes black and stays black until the load. After the load, the picture shows the land at "
+	                "once, with no black.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::ScriptFade, .delaySeconds = 1.0f, .value = 1, .amount = 2.0f},
+	                 {.kind = Kind::SaveGame, .delaySeconds = 4.0f, .value = 0},
+	                 {.kind = Kind::LoadGame, .delaySeconds = 4.0f, .value = 0}},
 	});
 
 	all.push_back({
@@ -1157,6 +1373,38 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	                 {.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = 3},
 	                 {.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = 2},
 	                 {.kind = Kind::LookAtTempleScroll, .delaySeconds = 4.0f, .value = 6}},
+	});
+
+	all.push_back({
+	    .id = "temple.library_windows",
+	    .name = "The clear windows of the temple's library show no doors of the other rooms",
+	    .facet = Facet::Story,
+	    .description = "The player goes through the temple's main room into the library. The checker turns the camera to "
+	                   "the windows on each side of the library's door. The inspector can do this: camera_set with the "
+	                   "position (-113.9, 14.5, 11.1), the focus (0, 14.5, 0) and override.",
+	    .expected = "The windows show the sky and the clouds only. No door of the main room floats behind a window. The "
+	                "library's own door shows at the end of its passage. The game draws the room that the player is in "
+	                "first, and the other rooms after it, so the windows hide what is behind them.",
+	    .framing = {.shot = Shot::Overview},
+	    // The other rooms open after the temple draws the main room. Thus the player enters through it.
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = 3},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = 2}},
+	});
+
+	all.push_back({
+	    .id = "temple.picture_room_reflection",
+	    .name = "The floor of the temple's save game room reflects the room and its glows",
+	    .facet = Facet::Story,
+	    .description = "The player goes through the temple's main room into the save game room, at the detail level that "
+	                   "draws the temple's reflections. The game draws each picture room mirrored through its floor, "
+	                   "with its worshippers and its glows. Then it draws the floor over them at the alpha 208.",
+	    .expected = "The edge of the floor near the walls, where the floor model shows, has the walls and the glows "
+	                "upside down in it, faint under the floor. The glows in the floor are at the mirror places of the "
+	                "glows in the room. At a detail level with no reflections the floor shows no reflection.",
+	    .framing = {.shot = Shot::Overview},
+	    // The other rooms open after the temple draws the main room. Thus the player enters through it.
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = static_cast<size_t>(TempleRoom::SaveGame)}},
 	});
 
 	all.push_back({
@@ -1284,6 +1532,29 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "temple.save_room_turn_after_look",
+	    .name = "The save game room speeds up its turn again after a close look",
+	    .facet = Facet::Story,
+	    .description = "The player goes through the temple's main room into the save game room. After four seconds the "
+	                   "menu opens and the room turns under it for three seconds. Escape closes the menu. The camera "
+	                   "looks at the scroll, and after two and a half seconds the left arrow key sends it back. Two "
+	                   "seconds later the menu opens again.",
+	    .expected = "Each time the menu opens, the room starts to turn slowly and gets faster over about a second, to a "
+	                "quarter turn in about six seconds. The second time also starts slowly, because the close look at "
+	                "the scroll started the turn again.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = static_cast<size_t>(TempleRoom::SaveGame)},
+	                 {.kind = Kind::OpenMenuPage, .delaySeconds = 4.0f, .value = 0},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 3.0f, .value = static_cast<size_t>(SDLK_ESCAPE)},
+	                 {.kind = Kind::LookAtTempleScroll, .delaySeconds = 1.0f, .value = 0},
+	                 {.kind = Kind::PressKey,
+	                  .delaySeconds = 2.5f,
+	                  .value = static_cast<size_t>(input::BindableActionMap::MOVE_LEFT)},
+	                 {.kind = Kind::OpenMenuPage, .delaySeconds = 2.0f, .value = 0}},
+	});
+
+	all.push_back({
 	    .id = "temple.library_scroll_leave",
 	    .name = "The library camera comes back from a scroll after its aim",
 	    .facet = Facet::Story,
@@ -1374,6 +1645,20 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "temple.cinema_bars_slide",
+	    .name = "The cinema bars slide in the temple, where the world stops",
+	    .facet = Facet::Story,
+	    .description = "The player is put in the temple's main room. Then a script puts the cinema bars in, and four "
+	                   "seconds later it takes them out again.",
+	    .expected = "The world stops in the temple, but the bars slide in and out by the real time, each slide over the "
+	                "time from the game's info.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = 3},
+	                 {.kind = Kind::WideScreen, .delaySeconds = 3.0f, .value = 1},
+	                 {.kind = Kind::WideScreen, .delaySeconds = 4.0f, .value = 0}},
+	});
+
+	all.push_back({
 	    .id = "temple.tap_entry",
 	    .name = "The hand's tap on the temple's entrance stops the world in its turn",
 	    .facet = Facet::Story,
@@ -1426,6 +1711,43 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	                 {.kind = Kind::PointerSweep, .delaySeconds = 3.0f, .point = {0.0f, -0.5f}, .amount = 2.0f},
 	                 {.kind = Kind::PointerSweep, .delaySeconds = 5.0f, .point = {0.0f, 0.5f}, .amount = 2.0f}},
 	    .repeatFrom = 1,
+	});
+
+	// As the hum's land, with a gold scroll out past the border, in the middle of the screen
+	all.push_back({
+	    .id = "interface.red_cross_scroll",
+	    .name = "The red cross over a scroll out of the influence",
+	    .facet = Facet::Interface,
+	    .description = "The hand goes out past the north edge of the player's influence, onto a gold scroll there, and "
+	                   "off it again, every three seconds.",
+	    .expected = "Out of the influence the red cross shows by the hand, faint. Over the scroll the cross goes at once, "
+	                "because a scroll takes the hand out of the influence too. A quarter of a second after the hand "
+	                "leaves the scroll, the cross comes back.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, 330.0f}, .look = {0.0f, 0.0f, 420.0f}},
+	    .highlights = {{.kind = 3, .offset = {0.0f, 420.0f}}},
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.95f}},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 2.0f, .point = {0.3f, 0.5f}},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 3.0f, .point = {0.5f, 0.5f}},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 3.0f, .point = {0.3f, 0.5f}}},
+	    .repeatFrom = 2,
+	});
+
+	// The player's temple stands to the north west, out of the testbed's influence. A script makes a ring of the
+	// player's influence to the north east, also out of it.
+	all.push_back({
+	    .id = "interface.script_ring_no_border",
+	    .name = "A ring of influence that a script makes has no border",
+	    .facet = Facet::Interface,
+	    .description =
+	        "The player's temple stands 300 m west of the middle and 750 m north. The land's script makes a "
+	        "ring of the player's influence with a radius of 120 m, 300 m east of the middle and 750 m north. The camera "
+	        "looks north over the two. The near arc is the border of the testbed's own influence.",
+	    .expected = "The temple has its border in the player's colour round it. The ring has no border, as in the "
+	                "game: only the temples and the towns have a border.",
+	    .environment = {.dispenserGrid = false, .temple = glm::vec2(-300.0f, 750.0f)},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 450.0f, 150.0f}, .look = {0.0f, 0.0f, 750.0f}},
+	    .landScript = R"(CREATE_INFLUENCE_RING("300.0,750.0", 0, 120.0, 0))",
 	});
 
 	// Two teleport stones the villagers jump between, the first jumps heard from the land, the later ones while the
@@ -1563,4 +1885,108 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	                  .byHand = true}},
 	    .commands = {{.kind = Kind::EndGuidanceWaits, .delaySeconds = 0.5f}},
 	});
+
+	// The village bell plays its loop region six times. The game releases its loop in the second pass of the region.
+	constexpr size_t k_VillageBellSample = 30;
+	all.push_back({
+	    .id = "audio.released_loop_region",
+	    .name = "A released sound with a loop region plays to the end of its sample",
+	    .facet = Facet::Audio,
+	    .description = "After a second, the village bell starts. Its bank header loops the first half of the sample five "
+	                   "more times. Two seconds later, the game releases the loop of the bell.",
+	    .expected = "The bell rings two times. Then the second half of the sample plays one time, and the bell stops. "
+	                "The bell plays for approximately four seconds, not nine seconds.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::PlayBankSample, .delaySeconds = 1.0f, .value = k_VillageBellSample},
+	                 {.kind = Kind::ReleaseBankSample, .delaySeconds = 2.0f}},
+	});
+
+	// A storm lets down bolts round a camera low over the land. The thunder of each bolt travels at the speed of sound,
+	// and it waits on after its bolt goes (deviation 291).
+	all.push_back({
+	    .id = "audio.thunder_ends_with_its_bolt",
+	    .name = "The thunder of a bolt comes after its bolt is gone",
+	    .facet = Facet::Audio,
+	    .description =
+	        "A thunderstorm over the whole island at noon. Its forked bolts come down every one to two seconds "
+	        "within 300 m of the camera, which looks along the land from 30 m up at two trees. The audio log gives each "
+	        "thunder as it starts.",
+	    .expected = "A bolt is gone after 0.4 to 0.8 seconds. Its thunder waits 1 second for each 347 m to the camera. "
+	                "Each bolt makes thunder after its wait, also when the bolt is gone before the wait ends. The "
+	                "debug log (audio) says \"Thunder ... starts ... m from the listener\" for each thunder. In the "
+	                "game, only bolts nearer than about 140 m to 280 m make thunder (deviation 291).",
+	    .environment = {.farThunder = true,
+	                    .weather = Weather::Thunderstorm,
+	                    .boltSeconds = glm::vec2(1.0f, 2.0f),
+	                    .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 30.0f, -150.0f}, .look = {0.0f, 0.0f, 0.0f}},
+	    .objects = {{.type = TreeInfo::Oak, .offset = {-40.0f, 45.0f}}, {.type = TreeInfo::Conifer, .offset = {35.0f, 60.0f}}},
+	});
+
+	// Three bolts strike at three distances from a camera at a corner of the land, so that the crack, the rumble and the
+	// far rumble are heard one after the other (deviation 291)
+	all.push_back({
+	    .id = "audio.thunder_far_bolts",
+	    .name = "Thunder gets quieter and lower with distance, and the whole land hears it",
+	    .facet = Facet::Audio,
+	    .description = "The camera is near a corner of the land, 40 m up, and looks to the middle. A bolt strikes 6.6 km "
+	                   "away after 1 second, a bolt strikes 110 m away after 2.7 seconds, and a bolt strikes 2.3 km "
+	                   "away after 3.5 seconds. The command log gives the distance of each bolt.",
+	    .expected = "At approximately 3 seconds, the near thunder is a loud, sharp crack. At approximately 10 seconds, the "
+	                "middle thunder is quieter and it is a rumble with less crack. At approximately 20 seconds, the far "
+	                "thunder is a quiet, low rumble. In the game, only the near thunder is heard.",
+	    .environment = {.farThunder = true, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {-2300.0f, 40.0f, -2300.0f}, .look = {-2000.0f, 0.0f, -2000.0f}},
+	    .commands = {{.kind = Kind::StormBolt, .delaySeconds = 1.0f, .point = {2400.0f, 2400.0f}},
+	                 {.kind = Kind::StormBolt, .delaySeconds = 1.7f, .point = {-2250.0f, -2200.0f}},
+	                 {.kind = Kind::StormBolt, .delaySeconds = 0.8f, .point = {-700.0f, -700.0f}}},
+	});
+
+	// One bolt at night strikes at the same point in each of these scenarios. Only the distance to the camera changes,
+	// so that a clip of each one shows how the thunder changes with distance (deviation 291). The scenarios that end in
+	// "_original" hear the thunder as the game plays it.
+	struct BoltDistance
+	{
+		float metres;
+		bool farThunder;
+		std::string_view id;
+		std::string_view name;
+	};
+	constexpr std::array k_BoltDistances = {
+	    BoltDistance {300.0f, true, "audio.thunder_bolt_at_300m", "One bolt at night, 300 m from the camera"},
+	    BoltDistance {600.0f, true, "audio.thunder_bolt_at_600m", "One bolt at night, 600 m from the camera"},
+	    BoltDistance {1000.0f, true, "audio.thunder_bolt_at_1km", "One bolt at night, 1 km from the camera"},
+	    BoltDistance {2000.0f, true, "audio.thunder_bolt_at_2km", "One bolt at night, 2 km from the camera"},
+	    BoltDistance {300.0f, false, "audio.thunder_bolt_at_300m_original",
+	                  "One bolt at night, 300 m from the camera, with the thunder of the game"},
+	    BoltDistance {1000.0f, false, "audio.thunder_bolt_at_1km_original",
+	                  "One bolt at night, 1 km from the camera, with the thunder of the game"},
+	};
+	constexpr glm::vec2 k_BoltPoint {600.0f, 600.0f};
+	constexpr float k_EyeHeight = 40.0f;
+	for (const auto& bolt : k_BoltDistances)
+	{
+		// The eye is to the south west of the bolt, 40 m up, at the given distance from the foot of the bolt
+		const float along = std::sqrt(bolt.metres * bolt.metres - k_EyeHeight * k_EyeHeight) / std::sqrt(2.0f);
+		all.push_back({
+		    .id = bolt.id,
+		    .name = bolt.name,
+		    .facet = Facet::Audio,
+		    .description = "The camera is 40 m up and looks at a point of the land. At night, one bolt strikes at that "
+		                   "point after 2 seconds. The atmosphere sounds stay silent. The other scenarios of this set "
+		                   "put the camera at 300 m, 600 m, 1 km and 2 km from the same point.",
+		    .expected = bolt.farThunder
+		                    ? "The bolt shows in the middle of the screen. Its thunder starts 1 second for each 347 m "
+		                      "after the bolt. A far thunder is quieter and lower than a near thunder."
+		                    : "The bolt shows in the middle of the screen. As in the game, the bolt is gone before its "
+		                      "thunder comes, so no thunder is heard.",
+		    .environment =
+		        {.hour = 23.0f, .clockRuns = false, .atmosphere = false, .farThunder = bolt.farThunder, .dispenserGrid = false},
+		    .framing = {.shot = Shot::Placed,
+		                .eye = {k_BoltPoint.x - along, k_EyeHeight, k_BoltPoint.y - along},
+		                .look = {k_BoltPoint.x, 70.0f, k_BoltPoint.y}},
+		    .commands = {{.kind = Kind::StormBolt, .delaySeconds = 2.0f, .point = k_BoltPoint}},
+		});
+	}
 }

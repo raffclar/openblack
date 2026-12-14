@@ -96,6 +96,14 @@ TEST(ChatControlsRules, AGameOfOnePlayerShowsTheControlsOnlyWithMusicOrAnOpenCha
 	EXPECT_FALSE(rules::ShowsNext(false, facts));
 }
 
+TEST(ChatControlsRules, TheChatClosesOnlyWhenALiveNetworkGameEnds)
+{
+	EXPECT_TRUE(rules::NetworkGameEnded(true, false));
+	EXPECT_FALSE(rules::NetworkGameEnded(true, true));
+	EXPECT_FALSE(rules::NetworkGameEnded(false, true));
+	EXPECT_FALSE(rules::NetworkGameEnded(false, false));
+}
+
 TEST(ChatControlsRules, APlayerGoesHalfOfTheWayToWhite)
 {
 	EXPECT_EQ(rules::PlayerColour(0xFFFF0000u), 0x00FF7F7Fu);
@@ -283,4 +291,106 @@ TEST_F(ChatFixture, TheFriendButtonMakesTheSelectedPlayersFriends)
 	// The players stay selected, and now they are friends
 	Update();
 	EXPECT_EQ(FriendButtonName(chat.GetNamedControls()), u"Unmake");
+}
+
+TEST_F(ChatFixture, TheChatOfANetworkGameClosesWhenTheGameEnds)
+{
+	chat.FollowNetworkGame(true);
+	Update();
+	Click(k_OpenButton);
+	Update();
+	chat.TextInput(u"AB");
+	chat.KeyDown(SDLK_RETURN, false);
+	chat.TextInput(u"BA");
+	ASSERT_TRUE(chat.IsOpen());
+	// The player leaves the game with the chat open: the next game alone shows no chat and no speech button
+	chat.FollowNetworkGame(false);
+	EXPECT_FALSE(chat.IsOpen());
+	EXPECT_FALSE(chat.IsQuickChatOpen());
+	EXPECT_TRUE(chat.GetLine().empty());
+	EXPECT_TRUE(chat.TakeSent().empty());
+	const rules::ShowFacts alone {.connected = true, .singlePlayer = true, .inGame = true, .open = chat.IsOpen()};
+	chat.Update({.show = alone, .otherBox = false, .onlyShift = false, .layoutSize = {800, 600}});
+	EXPECT_FALSE(chat.IsActive());
+	EXPECT_TRUE(chat.GetNamedControls().empty());
+}
+
+TEST_F(ChatFixture, AChatThatOpensInAGameAloneStaysOpen)
+{
+	chat.FollowNetworkGame(false);
+	chat.Open();
+	chat.FollowNetworkGame(false);
+	EXPECT_TRUE(chat.IsOpen());
+}
+
+TEST(ChatControlsRules, TheTalkKeyDoesNothingWhileAScriptHoldsTheCinemaBars)
+{
+	EXPECT_TRUE(rules::TalkOpensChat(false));
+	EXPECT_FALSE(rules::TalkOpensChat(true));
+}
+
+TEST_F(ChatFixture, TheTalkKeyOpensTheLineAndTheChatClosesAfterItSends)
+{
+	Update();
+	chat.Talk();
+	EXPECT_TRUE(chat.IsOpen());
+	Update();
+	EXPECT_TRUE(chat.WantsKeys(false));
+	chat.TextInput(u"AB");
+	EXPECT_TRUE(chat.KeyDown(SDLK_RETURN, false));
+	const auto sent = chat.TakeSent();
+	ASSERT_EQ(sent.size(), 1);
+	EXPECT_EQ(sent[0].line, u"AB");
+	EXPECT_FALSE(chat.IsOpen());
+}
+
+TEST_F(ChatFixture, TheTalkKeyEmptiesTheLineOfAnOpenChat)
+{
+	Update();
+	Click(k_OpenButton);
+	Update();
+	chat.TextInput(u"A");
+	chat.Talk();
+	EXPECT_TRUE(chat.GetLine().empty());
+	EXPECT_TRUE(chat.IsOpen());
+}
+
+TEST_F(ChatFixture, TheTalkKeyOpensTheLineInAGameAlone)
+{
+	chat.FollowNetworkGame(false);
+	network.connected = true;
+	network.singlePlayer = true;
+	chat.Talk();
+	Update();
+	EXPECT_TRUE(chat.IsActive());
+	EXPECT_TRUE(chat.IsOpen());
+}
+
+TEST(ChatControlsRules, TheWorldDoesNotShowInAVideoOrInTheTemple)
+{
+	EXPECT_TRUE(rules::InWorld(false, false));
+	EXPECT_FALSE(rules::InWorld(true, false));
+	EXPECT_FALSE(rules::InWorld(false, true));
+	EXPECT_FALSE(rules::InWorld(true, true));
+}
+
+TEST_F(ChatFixture, TheOpenChatGoesInTheTempleAndComesBackOpen)
+{
+	Update();
+	Click(k_OpenButton);
+	Update();
+	ASSERT_TRUE(chat.IsOpen());
+	ASSERT_TRUE(chat.IsActive());
+	// In the temple the controls do not show and take no pointer and no keys
+	network.inGame = rules::InWorld(false, true);
+	Update();
+	EXPECT_FALSE(chat.IsActive());
+	EXPECT_FALSE(chat.WantsMouse(false));
+	EXPECT_FALSE(chat.WantsKeys(false));
+	EXPECT_TRUE(chat.IsOpen());
+	// Out of the temple the chat shows again, still open
+	network.inGame = rules::InWorld(false, false);
+	EXPECT_TRUE(Update());
+	EXPECT_TRUE(chat.IsActive());
+	EXPECT_TRUE(chat.IsOpen());
 }

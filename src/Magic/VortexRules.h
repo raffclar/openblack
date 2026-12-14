@@ -34,8 +34,6 @@ inline constexpr float k_PullRadius = 50.0f;
 inline constexpr float k_FadeDelaySeconds = 2.0f;
 /// Then it eases open or shut over this long
 inline constexpr float k_FadeSeconds = 5.0f;
-/// A fade is over, and the vortex fully open or gone, once more than this much time has passed
-inline constexpr float k_FadeOverSeconds = k_FadeDelaySeconds + k_FadeSeconds;
 
 /// The levelled ground's reach: the land is pulled fully to the average within the inner radius, less and less out to
 /// the outer one, and not at all beyond it
@@ -92,6 +90,20 @@ enum class Step
 /// Where a point of the land falls on the hole's and the ring's textures: across them with the world's z, down them
 /// with its x, the vortex in the middle, a whole texture spanning 160 units times the kind's base size
 [[nodiscard]] glm::vec2 GroundTextureCoordinates(glm::vec2 point, glm::vec2 centre, float baseScale);
+
+/// A land block's side, in land units
+inline constexpr float k_BlockSide = 160.0f;
+/// A block's coarse texture starts a 255th of its page in from the corner of its square
+inline constexpr float k_CoarseTextureInset = 1.0f / 255.0f;
+/// A block's coarse texture spans this part of its page along each side: 62 of 256 texels
+inline constexpr float k_CoarseTextureSpan = 0.2421875f;
+
+/// The point of the land whose place on the hole's texture a point of a block takes. The game finds the hole's place
+/// from the coordinates of the block's own texture. A block drawn with its full texture, or with the coarse one faded
+/// in, takes its own point. A block drawn with its coarse texture alone uses its coordinates on its coarse page. Thus
+/// the hole moves away from the vortex and becomes about four times larger, or goes off the block. The ring always
+/// takes the point's own place. The slot is where the block's square starts on its page: x along z, y along x.
+[[nodiscard]] glm::vec2 HoleTexturePoint(glm::vec2 point, glm::vec2 blockCorner, glm::vec2 coarseSlot, bool coarseAlone);
 
 /// How far below the ground the swirl drawn under the land sits: 2.5 while the levelling hasn't begun, rising to 0.3
 [[nodiscard]] float SwirlDepth(float levelAmount);

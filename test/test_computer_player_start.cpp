@@ -9,21 +9,25 @@
 
 #include <cstdint>
 
+#include <algorithm>
 #include <bit>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include <entt/entity/entity.hpp>
 #include <gtest/gtest.h>
 
+#include "Common/GameRandom.h"
 #include "ECS/ComputerPlayerPersonality.h"
 #include "ECS/ComputerPlayerStart.h"
 #include "ECS/PlayerMiracles.h"
+#include "ECS/Systems/CreatureArtSystemInterface.h"
 
 using namespace openblack;
 using namespace openblack::computer_player;
@@ -71,7 +75,18 @@ public:
 	float GameFloatRand(float most) override
 	{
 		mostsAsked.push_back(most);
+		if (!draws.empty())
+		{
+			const auto draw = draws.front();
+			draws.erase(draws.begin());
+			return draw;
+		}
 		return share;
+	}
+	void StartGodAt(PlayerNames player, float alignment) override { godAlignments.emplace_back(player, alignment); }
+	void StartCreatureAt(entt::entity creature, float alignment) override
+	{
+		creatureAlignments.emplace_back(creature, alignment);
 	}
 
 	void SetPersonality(PlayerNames player, std::string_view need, float weight) override
@@ -101,6 +116,10 @@ public:
 	std::vector<float> mostsAsked;
 	uint32_t roll {0};
 	float share {0.0f};
+	/// The values of the next float draws, in order. After them each draw gives the share.
+	std::vector<float> draws;
+	std::vector<std::pair<PlayerNames, float>> godAlignments;
+	std::vector<std::pair<entt::entity, float>> creatureAlignments;
 };
 
 constexpr auto k_Person = static_cast<entt::entity>(1);
@@ -302,6 +321,104 @@ TEST(ComputerPlayerStart, TheSpeciesNumberZeroIsTheApe)
 namespace
 {
 
+/// An art system that keeps the species that the start asks for
+class FakeArt final: public ecs::systems::CreatureArtSystemInterface
+{
+public:
+	void HoldSpecies(CreatureType /*species*/) override {}
+	void HoldSkinFile(CreatureType /*species*/, creature::CreatureBody::Appearance /*look*/, entt::id_type /*file*/) override {}
+	void AskFor(CreatureType species) override { asked.push_back(species); }
+	void AskForWorld() override {}
+	void Update() override {}
+	[[nodiscard]] size_t TakeSkinsToPrepare() override { return 0; }
+
+	std::vector<CreatureType> asked;
+};
+
+/// A skirmish where the second player has a temple and a pen but no creature
+FakeWorld SkirmishWithTempleAndPen()
+{
+	FakeWorld world;
+	world.temples = {{PlayerNames::PLAYER_TWO, true}};
+	world.pens = {{PlayerNames::PLAYER_TWO, glm::vec3(0.0f)}};
+	return world;
+}
+
+} // namespace
+
+TEST(ComputerPlayerStart, TheSpeciesChoicesAreTheSeventeenSpeciesInTheOrderOfTheRoll)
+{
+	const auto choices = SpeciesChoices();
+	ASSERT_EQ(choices.size(), k_SpeciesChoices);
+	for (uint32_t roll = 0; roll < k_SpeciesChoices; ++roll)
+	{
+		EXPECT_EQ(choices.at(roll), SpeciesFor(roll));
+	}
+	// Each species of the game is a choice one time
+	auto sorted = std::vector(choices.begin(), choices.end());
+	std::ranges::sort(sorted);
+	EXPECT_EQ(std::ranges::adjacent_find(sorted), sorted.end());
+	EXPECT_EQ(std::ranges::find(sorted, CreatureType::Unknown), sorted.end());
+}
+
+TEST(ComputerPlayerStart, AGodThatWillGetACreatureAsksForTheArtOfEachSpeciesChoice)
+{
+	auto world = SkirmishWithTempleAndPen();
+	const auto mind = SwitchedOnLikeThePerson();
+	FakeArt art;
+	EXPECT_TRUE(WillGetCreature(world, PlayerNames::PLAYER_TWO, mind));
+	EXPECT_TRUE(AskForCreatureChoices(world, PlayerNames::PLAYER_TWO, mind, art));
+	const auto choices = SpeciesChoices();
+	EXPECT_EQ(art.asked, std::vector(choices.begin(), choices.end()));
+	// The question takes no random value and makes no creature, so the choice of the start stays the same
+	EXPECT_TRUE(world.rangesAsked.empty());
+	EXPECT_TRUE(world.made.empty());
+}
+
+TEST(ComputerPlayerStart, TheArtOfTheChoicesHasTheSpeciesThatTheStartMakes)
+{
+	auto world = SkirmishWithTempleAndPen();
+	auto mind = SwitchedOnLikeThePerson();
+	FakeArt art;
+	ASSERT_TRUE(AskForCreatureChoices(world, PlayerNames::PLAYER_TWO, mind, art));
+	for (uint32_t roll = 0; roll < k_SpeciesChoices; ++roll)
+	{
+		auto each = SkirmishWithTempleAndPen();
+		each.roll = roll;
+		auto eachMind = SwitchedOnLikeThePerson();
+		Start(each, PlayerNames::PLAYER_TWO, eachMind);
+		ASSERT_EQ(each.made.size(), 1);
+		EXPECT_NE(std::ranges::find(art.asked, each.made[0].first), art.asked.end());
+	}
+}
+
+TEST(ComputerPlayerStart, AGodThatWillGetNoCreatureAsksForNoArt)
+{
+	FakeArt art;
+	// The mind started on the land already
+	auto started = SkirmishWithTempleAndPen();
+	auto mind = SwitchedOnLikeThePerson();
+	Start(started, PlayerNames::PLAYER_TWO, mind);
+	EXPECT_FALSE(AskForCreatureChoices(started, PlayerNames::PLAYER_TWO, mind, art));
+	// The player has a creature
+	auto withCreature = SkirmishWithTempleAndPen();
+	withCreature.creatures = {{PlayerNames::PLAYER_TWO, k_GodsCreature}};
+	EXPECT_FALSE(AskForCreatureChoices(withCreature, PlayerNames::PLAYER_TWO, SwitchedOnLikeThePerson(), art));
+	// A land of the story, a network game, or a player with no temple
+	auto story = SkirmishWithTempleAndPen();
+	story.skirmish = false;
+	EXPECT_FALSE(AskForCreatureChoices(story, PlayerNames::PLAYER_TWO, SwitchedOnLikeThePerson(), art));
+	auto network = SkirmishWithTempleAndPen();
+	network.network = true;
+	EXPECT_FALSE(AskForCreatureChoices(network, PlayerNames::PLAYER_TWO, SwitchedOnLikeThePerson(), art));
+	const FakeWorld noTemple;
+	EXPECT_FALSE(AskForCreatureChoices(noTemple, PlayerNames::PLAYER_TWO, SwitchedOnLikeThePerson(), art));
+	EXPECT_TRUE(art.asked.empty());
+}
+
+namespace
+{
+
 /// A world of gods, citadels and computer players that the test sets, for the start of a network game
 class FakeSlotWorld final: public SlotWorld
 {
@@ -315,10 +432,13 @@ public:
 		const auto name = debugNames.find(species);
 		return name != debugNames.end() ? name->second : std::string {};
 	}
-	void MakeSlotCreature(PlayerNames player, CreatureType species, std::string_view name, uint32_t stage) override
+	bool MakeSlotCreature(PlayerNames player, CreatureType species, std::string_view name, uint32_t stage) override
 	{
 		made.push_back({.player = player, .species = species, .name = std::string(name), .stage = stage});
+		return hasCreatureHome;
 	}
+	void LeadNewCreature(PlayerNames player) override { led.push_back(player); }
+	void LearnEveryLeash(PlayerNames player) override { leashesLearnt.push_back(player); }
 	uint32_t GameRand(uint32_t range) override
 	{
 		rangesAsked.push_back(range);
@@ -329,6 +449,7 @@ public:
 		}
 		return roll;
 	}
+	void MakeSymbolsAgain() override { ++symbolSheets; }
 
 	struct Made
 	{
@@ -344,9 +465,13 @@ public:
 	std::map<PlayerNames, bool> computers;
 	std::vector<uint32_t> rolls;
 	std::vector<uint32_t> rangesAsked;
+	int symbolSheets {0};
 	std::vector<PlayerNames> players;
 	std::vector<PlayerNames> switchedOn;
 	std::vector<Made> made;
+	std::vector<PlayerNames> leashesLearnt;
+	std::vector<PlayerNames> led;
+	bool hasCreatureHome {true};
 };
 
 } // namespace
@@ -429,6 +554,83 @@ TEST(ComputerPlayerStart, AComputerGodOrAGodWithNoCitadelTakesNoRoll)
 	EXPECT_TRUE(world.switchedOn.empty());
 }
 
+TEST(ComputerPlayerStart, ASlotThatKeepsItsCreatureSwitchesOnTheMindAndTakesNoRoll)
+{
+	FakeSlotWorld world;
+	FillSlot(world, PlayerNames::PLAYER_FOUR, false);
+	EXPECT_TRUE(world.rangesAsked.empty());
+	EXPECT_TRUE(world.made.empty());
+	EXPECT_EQ(world.switchedOn, (std::vector {PlayerNames::PLAYER_FOUR}));
+}
+
+TEST(ComputerPlayerStart, ASlotWithANewCreatureTakesTheRollsOfAnEmptySlot)
+{
+	FakeSlotWorld world;
+	world.debugNames = {{CreatureType::Tiger, "Tiger creature"}};
+	world.rolls = {5, 2};
+	FillSlot(world, PlayerNames::PLAYER_FOUR, true);
+	EXPECT_EQ(world.rangesAsked, (std::vector<uint32_t> {k_SlotNameChoices, k_SlotSpeciesChoices}));
+	EXPECT_EQ(world.switchedOn, (std::vector {PlayerNames::PLAYER_FOUR}));
+	ASSERT_EQ(world.made.size(), 1);
+	EXPECT_EQ(world.made[0].player, PlayerNames::PLAYER_FOUR);
+	EXPECT_EQ(world.made[0].name, "Tiger");
+	EXPECT_EQ(world.made[0].stage, k_SlotCreatureStage);
+}
+
+TEST(ComputerPlayerStart, TheNewCreatureOfASlotKnowsEveryLeash)
+{
+	FakeSlotWorld world;
+	FillSlot(world, PlayerNames::PLAYER_FOUR, true);
+	ASSERT_EQ(world.made.size(), 1);
+	EXPECT_EQ(world.leashesLearnt, (std::vector {PlayerNames::PLAYER_FOUR}));
+}
+
+TEST(ComputerPlayerStart, TheGodOfASlotLeadsItsNewCreature)
+{
+	FakeSlotWorld world;
+	FillSlot(world, PlayerNames::PLAYER_TWO, true);
+	ASSERT_EQ(world.made.size(), 1);
+	EXPECT_EQ(world.led, (std::vector {PlayerNames::PLAYER_TWO}));
+}
+
+TEST(ComputerPlayerStart, AGodThatKeepsItsCreatureOrHasNoCreatureHomeLeadsNoNewCreature)
+{
+	FakeSlotWorld keeps;
+	FillSlot(keeps, PlayerNames::PLAYER_TWO, false);
+	EXPECT_TRUE(keeps.led.empty());
+	FakeSlotWorld noHome;
+	noHome.hasCreatureHome = false;
+	FillSlot(noHome, PlayerNames::PLAYER_TWO, true);
+	EXPECT_TRUE(noHome.led.empty());
+}
+
+TEST(ComputerPlayerStart, ASlotThatKeepsItsCreatureTeachesNoLeash)
+{
+	FakeSlotWorld world;
+	FillSlot(world, PlayerNames::PLAYER_FOUR, false);
+	EXPECT_TRUE(world.leashesLearnt.empty());
+}
+
+TEST(ComputerPlayerStart, NoLeashIsLearntWhenTheCitadelHasNoCreatureHome)
+{
+	FakeSlotWorld world;
+	world.hasCreatureHome = false;
+	FillSlot(world, PlayerNames::PLAYER_FOUR, true);
+	EXPECT_EQ(world.made.size(), 1);
+	EXPECT_TRUE(world.leashesLearnt.empty());
+}
+
+TEST(ComputerPlayerStart, ASlotWithAHumanOrAComputerPlayerTeachesNoLeash)
+{
+	FakeSlotWorld world;
+	world.citadels = {{PlayerNames::PLAYER_ONE, true}, {PlayerNames::PLAYER_TWO, true}, {PlayerNames::PLAYER_THREE, true}};
+	world.computers = {{PlayerNames::PLAYER_TWO, true}};
+	const std::vector gods {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_THREE};
+	const std::vector humans {PlayerNames::PLAYER_ONE};
+	FillEmptySlots(world, gods, humans);
+	EXPECT_EQ(world.leashesLearnt, (std::vector {PlayerNames::PLAYER_THREE}));
+}
+
 TEST(ComputerPlayerStart, TheHumansWhoJoinGetTheirPlayersAndTheSlotsOfAWaitingLandFill)
 {
 	FakeSlotWorld world;
@@ -444,6 +646,8 @@ TEST(ComputerPlayerStart, TheHumansWhoJoinGetTheirPlayersAndTheSlotsOfAWaitingLa
 	EXPECT_EQ(world.switchedOn, (std::vector {PlayerNames::PLAYER_TWO}));
 	ASSERT_EQ(world.made.size(), 1);
 	EXPECT_EQ(world.made[0].player, PlayerNames::PLAYER_TWO);
+	// The sheet of the players' symbols comes again after the slots got their gods, one time
+	EXPECT_EQ(world.symbolSheets, 1);
 }
 
 TEST(ComputerPlayerStart, ALandThatDoesNotWaitForItsHumansFillsNoSlotWhenTheyJoin)
@@ -457,6 +661,7 @@ TEST(ComputerPlayerStart, ALandThatDoesNotWaitForItsHumansFillsNoSlotWhenTheyJoi
 	EXPECT_TRUE(world.rangesAsked.empty());
 	EXPECT_TRUE(world.switchedOn.empty());
 	EXPECT_TRUE(world.made.empty());
+	EXPECT_EQ(world.symbolSheets, 0);
 }
 
 TEST(ComputerPlayerStart, AnEmptySlotAfterTheSeventhGetsAComputerGodAsTheSlotsBeforeIt)
@@ -471,6 +676,32 @@ TEST(ComputerPlayerStart, AnEmptySlotAfterTheSeventhGetsAComputerGodAsTheSlotsBe
 	EXPECT_EQ(world.switchedOn, (std::vector {ninth}));
 	ASSERT_EQ(world.made.size(), 1);
 	EXPECT_EQ(world.made[0].player, ninth);
+}
+
+TEST(ComputerPlayerStart, TheClosedSlotsNameTheirPlayersAndTheLandSkipsThemWhenItFills)
+{
+	// Slot 1 is the second god. Slot 8 is player 9, after the neutral player. Slot 40 is after the last slot of a game.
+	const std::vector<uint8_t> slots {1, 8, 40};
+	const auto closed = ClosedPlayers(slots);
+	EXPECT_TRUE(closed.at(static_cast<size_t>(PlayerNames::PLAYER_TWO)));
+	EXPECT_TRUE(closed.at(9));
+	EXPECT_FALSE(closed.at(static_cast<size_t>(PlayerNames::PLAYER_ONE)));
+	EXPECT_FALSE(closed.at(static_cast<size_t>(PlayerNames::NEUTRAL)));
+	EXPECT_EQ(std::ranges::count(closed, true), 2);
+
+	const auto ninth = static_cast<PlayerNames>(9);
+	const std::vector gods {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_THREE, ninth};
+	const auto open = GodsOfOpenSlots(gods, closed);
+	EXPECT_EQ(open, (std::vector {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_THREE}));
+
+	// The closed slot gets no computer god, and the random values of the open slot come first
+	FakeSlotWorld world;
+	world.citadels = {{PlayerNames::PLAYER_ONE, true}, {PlayerNames::PLAYER_TWO, true}, {PlayerNames::PLAYER_THREE, true}};
+	const std::vector humans {PlayerNames::PLAYER_ONE};
+	HumansJoin(world, open, humans, true);
+	EXPECT_EQ(world.switchedOn, (std::vector {PlayerNames::PLAYER_THREE}));
+	ASSERT_EQ(world.made.size(), 1);
+	EXPECT_EQ(world.made[0].player, PlayerNames::PLAYER_THREE);
 }
 
 TEST(ComputerPlayerStart, TheGodsOfTheSlotsAreTheSevenPlayersInOrder)
@@ -597,4 +828,242 @@ TEST(ComputerPlayerAfterLand, TheEndOfALandKeepsTheMindButSwitchesItOff)
 	EXPECT_TRUE(cleared.hand.steps.empty());
 	EXPECT_EQ(cleared.hand.hand, glm::vec3(100.0f, 20.0f, 200.0f));
 	EXPECT_FLOAT_EQ(cleared.hand.speed, 400.0f);
+}
+
+TEST(ComputerPlayerStartAlignment, TheVanillaAlignmentDrawsNothingAndChangesNoAlignment)
+{
+	FakeWorld world;
+	world.creatures = {{PlayerNames::PLAYER_TWO, k_GodsCreature}};
+	world.sizes = {{k_GodsCreature, 1.0f}};
+	auto mind = SwitchedOnLikeThePerson();
+	Start(world, PlayerNames::PLAYER_TWO, mind, std::nullopt, StartAlignment::Vanilla);
+	EXPECT_TRUE(world.mostsAsked.empty());
+	EXPECT_TRUE(world.godAlignments.empty());
+	EXPECT_TRUE(world.creatureAlignments.empty());
+}
+
+TEST(ComputerPlayerStartAlignment, ARandomAlignmentDrawsForTheGodThenForItsCreature)
+{
+	FakeWorld world;
+	world.creatures = {{PlayerNames::PLAYER_TWO, k_GodsCreature}};
+	world.sizes = {{k_GodsCreature, 1.0f}};
+	world.draws = {0.25f, 1.75f};
+	auto mind = SwitchedOnLikeThePerson();
+	Start(world, PlayerNames::PLAYER_TWO, mind, std::nullopt, StartAlignment::Random);
+	EXPECT_EQ(world.mostsAsked, (std::vector<float> {k_AlignmentDrawRange, k_AlignmentDrawRange}));
+	ASSERT_EQ(world.godAlignments.size(), 1);
+	EXPECT_EQ(world.godAlignments[0].first, PlayerNames::PLAYER_TWO);
+	EXPECT_EQ(world.godAlignments[0].second, -0.75f);
+	ASSERT_EQ(world.creatureAlignments.size(), 1);
+	EXPECT_EQ(world.creatureAlignments[0].first, k_GodsCreature);
+	EXPECT_EQ(world.creatureAlignments[0].second, 0.75f);
+}
+
+TEST(ComputerPlayerStartAlignment, TheRandomAlignmentComesAfterTheDrawsOfTheGame)
+{
+	// The skirmish makes a creature and sizes it from the creature of the person before the alignments
+	FakeWorld world;
+	world.creatures = {{PlayerNames::PLAYER_ONE, k_Person}};
+	world.sizes = {{k_Person, 2.0f}};
+	world.temples = {{PlayerNames::PLAYER_TWO, true}};
+	world.pens = {{PlayerNames::PLAYER_TWO, glm::vec3(1.0f, 2.0f, 3.0f)}};
+	auto mind = SwitchedOnLikeThePerson();
+	Start(world, PlayerNames::PLAYER_TWO, mind, std::nullopt, StartAlignment::Random);
+	EXPECT_EQ(world.rangesAsked, std::vector<uint32_t> {k_SpeciesChoices});
+	EXPECT_EQ(world.mostsAsked, (std::vector<float> {k_MostAddedShare, k_AlignmentDrawRange, k_AlignmentDrawRange}));
+	ASSERT_EQ(world.made.size(), 1);
+	ASSERT_EQ(world.creatureAlignments.size(), 1);
+	EXPECT_EQ(world.creatureAlignments[0].first, *world.Creature(PlayerNames::PLAYER_TWO));
+}
+
+TEST(ComputerPlayerStartAlignment, AGodWithNoCreatureDrawsOnlyItsOwnAlignment)
+{
+	FakeWorld world;
+	world.draws = {2.0f};
+	auto mind = SwitchedOnLikeThePerson();
+	Start(world, PlayerNames::PLAYER_TWO, mind, std::nullopt, StartAlignment::Random);
+	EXPECT_EQ(world.mostsAsked, std::vector<float> {k_AlignmentDrawRange});
+	ASSERT_EQ(world.godAlignments.size(), 1);
+	EXPECT_EQ(world.godAlignments[0].second, 1.0f);
+	EXPECT_TRUE(world.creatureAlignments.empty());
+}
+
+TEST(ComputerPlayerStartAlignment, ALandOfTheStoryKeepsItsAlignmentsAndANetworkGameDraws)
+{
+	FakeWorld story;
+	story.skirmish = false;
+	auto mind = SwitchedOnLikeThePerson();
+	Start(story, PlayerNames::PLAYER_TWO, mind, std::nullopt, StartAlignment::Random);
+	EXPECT_TRUE(story.mostsAsked.empty());
+	EXPECT_TRUE(story.godAlignments.empty());
+
+	FakeWorld network;
+	network.skirmish = false;
+	network.network = true;
+	auto other = SwitchedOnLikeThePerson();
+	Start(network, PlayerNames::PLAYER_THREE, other, std::nullopt, StartAlignment::Random);
+	ASSERT_EQ(network.godAlignments.size(), 1);
+	EXPECT_EQ(network.godAlignments[0].first, PlayerNames::PLAYER_THREE);
+}
+
+TEST(ComputerPlayerStartAlignment, TheDrawLessOneGivesAnAlignmentFromEvilToGood)
+{
+	EXPECT_EQ(AlignmentOfDraw(0.0f), -1.0f);
+	EXPECT_EQ(AlignmentOfDraw(1.0f), 0.0f);
+	EXPECT_EQ(AlignmentOfDraw(k_AlignmentDrawRange), 1.0f);
+	EXPECT_FALSE(DrawsAlignment(StartAlignment::Vanilla, {.skirmish = true, .network = true}));
+	EXPECT_TRUE(DrawsAlignment(StartAlignment::Random, {.skirmish = true}));
+	EXPECT_TRUE(DrawsAlignment(StartAlignment::Random, {.network = true}));
+	EXPECT_FALSE(DrawsAlignment(StartAlignment::Random, {}));
+}
+
+TEST(ComputerPlayerStartAlignment, TheRandomSlotsNameTheirPlayers)
+{
+	const std::vector<uint8_t> slots {1, 3};
+	const auto alignments = AlignmentsOfRandomSlots(slots);
+	EXPECT_EQ(alignments.at(static_cast<size_t>(PlayerNames::PLAYER_ONE)), StartAlignment::Vanilla);
+	EXPECT_EQ(alignments.at(static_cast<size_t>(PlayerNames::PLAYER_TWO)), StartAlignment::Random);
+	EXPECT_EQ(alignments.at(static_cast<size_t>(PlayerNames::PLAYER_THREE)), StartAlignment::Vanilla);
+	EXPECT_EQ(alignments.at(static_cast<size_t>(PlayerNames::PLAYER_FOUR)), StartAlignment::Random);
+	EXPECT_EQ(std::ranges::count(alignments, StartAlignment::Random), 2);
+	EXPECT_EQ(std::ranges::count(AlignmentsOfRandomSlots({}), StartAlignment::Random), 0);
+}
+
+TEST(ComputerPlayerStartAlignment, TheSlotListOfTheToolsReads)
+{
+	EXPECT_EQ(ParseSlotList("1,2"), (std::optional(std::vector<uint8_t> {1, 2})));
+	EXPECT_EQ(ParseSlotList("0"), (std::optional(std::vector<uint8_t> {0})));
+	EXPECT_EQ(ParseSlotList(""), (std::optional(std::vector<uint8_t> {})));
+	EXPECT_FALSE(ParseSlotList("1,").has_value());
+	EXPECT_FALSE(ParseSlotList("a").has_value());
+	EXPECT_FALSE(ParseSlotList("-1").has_value());
+	EXPECT_FALSE(ParseSlotList("1 ").has_value());
+	EXPECT_FALSE(ParseSlotList(std::to_string(player_slots::k_Slots)).has_value());
+}
+
+namespace
+{
+
+/// The draws that the fake game makes for each new creature of a slot: some whole numbers, then some floats
+void DrawFakeCreature(CreatureType species, game_random::SeedCopy& seed)
+{
+	for (uint32_t draw = 0; draw <= static_cast<uint32_t>(species); ++draw)
+	{
+		std::ignore = seed.Rand(100);
+	}
+	std::ignore = seed.FloatRand(1.0f);
+	// A float draw of 0 takes no value, as in the game
+	std::ignore = seed.FloatRand(0.0f);
+}
+
+/// A game of slots that draws on its own seed, as the game draws on the synced seed
+class SeededSlotWorld final: public SlotWorld
+{
+public:
+	explicit SeededSlotWorld(uint32_t start)
+	    : seed(start)
+	{
+	}
+
+	[[nodiscard]] bool HasCitadel(PlayerNames player) const override { return citadels.contains(player); }
+	[[nodiscard]] bool IsComputerPlayer(PlayerNames player) const override { return computers.contains(player); }
+	void MakePlayer(PlayerNames /*player*/) override {}
+	void SwitchOn(PlayerNames /*player*/) override {}
+	[[nodiscard]] std::string SpeciesDebugName(CreatureType /*species*/) const override { return {}; }
+	bool MakeSlotCreature(PlayerNames player, CreatureType species, std::string_view /*name*/, uint32_t /*stage*/) override
+	{
+		if (noHome.contains(player))
+		{
+			return false;
+		}
+		made.push_back(species);
+		DrawFakeCreature(species, seed);
+		return true;
+	}
+	void LeadNewCreature(PlayerNames /*player*/) override {}
+	void LearnEveryLeash(PlayerNames /*player*/) override {}
+	uint32_t GameRand(uint32_t range) override { return seed.Rand(range); }
+	void MakeSymbolsAgain() override {}
+
+	game_random::SeedCopy seed;
+	std::set<PlayerNames> citadels;
+	std::set<PlayerNames> computers;
+	std::set<PlayerNames> noHome;
+	std::vector<CreatureType> made;
+};
+
+/// The facts of the same game for ForecastSlotSpecies
+class FakeForecastWorld final: public SlotForecastWorld
+{
+public:
+	explicit FakeForecastWorld(const SeededSlotWorld& game)
+	    : _game(game)
+	{
+	}
+
+	[[nodiscard]] bool HasCitadel(PlayerNames player) const override { return _game.citadels.contains(player); }
+	[[nodiscard]] bool IsComputerPlayer(PlayerNames player) const override { return _game.computers.contains(player); }
+	[[nodiscard]] bool CanMakeSlotCreature(PlayerNames player) const override { return !_game.noHome.contains(player); }
+	void DrawSlotCreature(CreatureType species, game_random::SeedCopy& seed) const override { DrawFakeCreature(species, seed); }
+
+private:
+	const SeededSlotWorld& _game;
+};
+
+const std::vector k_FourGods {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_THREE,
+                              PlayerNames::PLAYER_FOUR};
+
+} // namespace
+
+TEST(ComputerPlayerStart, TheForecastGivesTheSpeciesThatTheFillMakesFromTheSameSeed)
+{
+	for (const uint32_t start : {1u, 0x88F89Fu, 123456789u, 0xFFFFFFFFu})
+	{
+		SeededSlotWorld game(start);
+		game.citadels = {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_THREE, PlayerNames::PLAYER_FOUR};
+		const std::vector humans {PlayerNames::PLAYER_ONE};
+		const FakeForecastWorld facts(game);
+		const auto forecast = ForecastSlotSpecies(facts, k_FourGods, humans, start);
+		// ForecastSlotSpecies changes nothing in the game
+		EXPECT_EQ(game.seed.Seed(), start);
+		EXPECT_TRUE(game.made.empty());
+
+		FillEmptySlots(game, k_FourGods, humans);
+		ASSERT_EQ(game.made.size(), 3);
+		EXPECT_EQ(forecast, game.made);
+	}
+}
+
+TEST(ComputerPlayerStart, TheForecastSkipsTheHumansTheComputerGodsAndTheGodsWithNoCitadel)
+{
+	SeededSlotWorld game(77);
+	game.citadels = {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_FOUR};
+	game.computers = {PlayerNames::PLAYER_TWO};
+	const std::vector humans {PlayerNames::PLAYER_ONE};
+	const FakeForecastWorld facts(game);
+	const auto forecast = ForecastSlotSpecies(facts, k_FourGods, humans, 77);
+	FillEmptySlots(game, k_FourGods, humans);
+	ASSERT_EQ(game.made.size(), 1);
+	EXPECT_EQ(forecast, game.made);
+	// With no human, the slot of the first god fills too
+	const auto noHuman = ForecastSlotSpecies(facts, k_FourGods, {}, 77);
+	EXPECT_EQ(noHuman.size(), 2);
+}
+
+TEST(ComputerPlayerStart, ASlotWithNoCreatureHomeGetsNoSpeciesButTakesItsRolls)
+{
+	SeededSlotWorld game(4242);
+	game.citadels = {PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_THREE};
+	game.noHome = {PlayerNames::PLAYER_TWO};
+	const FakeForecastWorld facts(game);
+	const auto forecast = ForecastSlotSpecies(facts, k_FourGods, {}, 4242);
+	FillEmptySlots(game, k_FourGods, {});
+	ASSERT_EQ(game.made.size(), 1);
+	EXPECT_EQ(forecast, game.made);
+	// The species of the second slot comes after the two rolls of the first slot only
+	game_random::SeedCopy seed(4242);
+	std::ignore = seed.Rand(k_SlotNameChoices);
+	std::ignore = seed.Rand(k_SlotSpeciesChoices);
+	std::ignore = seed.Rand(k_SlotNameChoices);
+	EXPECT_EQ(forecast.front(), SpeciesFor(seed.Rand(k_SlotSpeciesChoices)));
 }

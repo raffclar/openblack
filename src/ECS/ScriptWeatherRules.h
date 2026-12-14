@@ -18,6 +18,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "ECS/Components/Weather.h"
 
 /// How a script's weather commands change the storm a weather thing brought
@@ -40,9 +41,30 @@ void SetClouds(components::Storm& storm, float count, float shade, float height)
 void SetLightning(components::Storm& storm, float sheetMin, float sheetMax, float forkMin, float forkMax);
 /// How far from its middle it is at full strength and how far it reaches
 void SetInnerOuter(components::Storm& storm, float inner, float outer);
+/// The wind of the storm from the velocity that SET_HEADING_AND_SPEED gives a weather thing. Each wind is eight times
+/// the velocity across or along the land, cut towards zero and held from -127 to 127. The height of the velocity is
+/// not used. The storm does not travel along the velocity.
+void SetMovement(components::Storm& storm, const glm::vec3& velocity);
 /// A weather thing that goes ends its storm at once. The storm is dead from this turn, and it goes after its dead turns.
 /// A storm that is already dead does not change.
 void EndStorm(components::Storm& storm);
+/// A new storm for a weather thing from the settings of its last storm: the place, the size, the time, the clouds, the
+/// rain, the lightning and the weather. The new storm starts its life at the place of the last storm, stands still
+/// there at a speed of 1, and has no lightning wait yet.
+[[nodiscard]] components::Storm StormFromSettings(const components::Storm& last);
+
+/// A new storm for a miracle: full strength, no clouds and no lightning of its own, a life that does not end, and rain
+/// that falls at a speed of 1. The game makes it at the origin of the world before the miracle puts it under its clouds.
+/// Like each new storm, it moves at a speed of 1 towards the point where it was made. Thus it always moves a little
+/// towards the origin of the world.
+[[nodiscard]] components::Storm StormOfAMiracle(float innerRadius, float outerRadius, float fadeSeconds, float cloudHeight,
+                                                const components::WeatherInfo& effect);
+/// The miracle puts its storm at a new point. Only the point that the storm moves from changes. The present place of
+/// the storm and its destination stay until the next step of the storm.
+void MoveStormOfAMiracle(components::Storm& storm, glm::vec3 centre);
+/// The travel of a storm in a step of this many seconds: from its point towards its destination at its speed, on the
+/// ground plane. When it is a thousandth of a unit or less from the destination, it arrives.
+void TravelStorm(components::Storm& storm, float seconds);
 
 /// The waits to its next flash and next fork, drawn afresh whenever a script changes the storm: the fork first, then the
 /// flash, each from its least up to its most
@@ -139,6 +161,10 @@ enum class ThingAfterTurn : uint8_t
 /// A weather thing follows its storm while the storm lives. When the storm ends at the end of its life, the thing loses
 /// the storm. Then a script that holds the thing keeps it, else the thing goes.
 [[nodiscard]] ThingAfterTurn AfterTurn(bool stormLives, bool heldByScript);
+
+/// The map position of a weather thing while its storm lives: the x and z of the storm as a map position, at no
+/// altitude. A script thus finds the thing on the land under its storm.
+[[nodiscard]] map_coords::MapCoords ThingPlace(glm::vec3 stormPosition);
 
 /// The speed that a script reads of a weather thing: the speed of its storm, also of a storm that ended this turn. A
 /// thing that lost its storm gives 0.

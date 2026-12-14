@@ -111,6 +111,25 @@ TEST(GestureAngles, AHeadingRoundsToAFloatOneTime)
 	EXPECT_EQ(HeadingOf({0.0f, -3.0f}), openblack::x87::Add(-std::numbers::pi / 2.0, 2.0f * k_Pi));
 }
 
+TEST(GestureRecorder, ThePathIsMeasuredInThePixelsOfTheDefaultScreen)
+{
+	using namespace openblack::gesture;
+	// The default screen of 800x600 keeps its pixels
+	EXPECT_FLOAT_EQ(ReferencePerPixel({800.0f, 600.0f}), 1.0f);
+	EXPECT_FLOAT_EQ(ReferencePerPixel({1600.0f, 1200.0f}), 0.5f);
+	// A wide screen is measured by its height, as its 4:3 middle fills it from top to bottom
+	EXPECT_FLOAT_EQ(ReferencePerPixel({1920.0f, 1080.0f}), 600.0f / 1080.0f);
+	// A screen narrower than 4:3 is measured by its width, as the pointer measures it
+	EXPECT_FLOAT_EQ(ReferencePerPixel({1280.0f, 1024.0f}), 600.0f / 960.0f);
+	// A screen with no size keeps its pixels
+	EXPECT_FLOAT_EQ(ReferencePerPixel({0.0f, 0.0f}), 1.0f);
+	// The size of a screen in those pixels
+	EXPECT_EQ(ReferenceScreen(4.0f / 3.0f), glm::vec2(800.0f, 600.0f));
+	EXPECT_FLOAT_EQ(ReferenceScreen(16.0f / 9.0f).y, 600.0f);
+	EXPECT_FLOAT_EQ(ReferenceScreen(1280.0f / 1024.0f).x, 800.0f);
+	EXPECT_FLOAT_EQ(ReferenceScreen(1280.0f / 1024.0f).y, 640.0f);
+}
+
 TEST(GestureRecorder, AStraightStrokeHasNoCorners)
 {
 	const std::array<glm::vec2, 2> stroke {glm::vec2 {100.0f, 100.0f}, {500.0f, 100.0f}};
@@ -180,6 +199,16 @@ TEST(GestureMatcher, AspectBands)
 	EXPECT_FALSE(AspectFits(9.0f, 0.05f));
 	// A square on a 4:3 screen is three quarters wide against tall, as the game measures it
 	EXPECT_NEAR(AspectOf({.min = {0.0f, 0.0f}, .max = {99.0f, 99.0f}}, k_ScreenAspect), 0.75f, 1e-5f);
+	// A screen narrower than 4:3 scales the height by its own shape
+	EXPECT_NEAR(AspectOf({.min = {0.0f, 0.0f}, .max = {99.0f, 99.0f}}, 1.25f), 0.8f, 1e-5f);
+}
+
+TEST(GestureMatcher, AShapeHasTheSameAspectOnAWideScreenAsOnA4By3Screen)
+{
+	const ScreenBox box {.min = {10.0f, 20.0f}, .max = {109.0f, 69.0f}};
+	const auto fourByThree = AspectOf(box, k_ScreenAspect);
+	EXPECT_EQ(AspectOf(box, 16.0f / 9.0f), fourByThree);
+	EXPECT_EQ(AspectOf(box, 5120.0f / 1190.0f), fourByThree);
 }
 
 TEST(GestureMatcher, RecognisesACircleAnywhereAtAnySize)
@@ -411,6 +440,50 @@ TEST(GestureRequests, ACastPassesTheSizingCheckWithTheGestureThatSizesIt)
 	EXPECT_TRUE(PassesSizingCheck(GestureType::Circle, GestureType::Circle));
 }
 
+// The hand keeps the circle and the power-up gestures for the check of a cast. Only the gestures of the selection, the
+// R, the leash and the scribbles of a seed or a picker clear it. The other gestures do not change it.
+TEST(GestureRequests, TheKeptGestureIsTheLastCircleOrPowerUp)
+{
+	EXPECT_EQ(KeptAfter(Purpose::SizeCircle, GestureType::Circle, GestureType::None), GestureType::Circle);
+	EXPECT_EQ(KeptAfter(Purpose::PowerUp, GestureType::Infinity, GestureType::Circle), GestureType::Infinity);
+	for (const auto purpose : {Purpose::DropSeed, Purpose::LeashGesture, Purpose::PickLeash, Purpose::ClosePicker,
+	                           Purpose::OpenSelection, Purpose::SelectMiracle, Purpose::CloseSelection, Purpose::RepeatMiracle})
+	{
+		EXPECT_EQ(KeptAfter(purpose, GestureType::Spiral, GestureType::Circle), GestureType::None) << Name(purpose);
+	}
+	for (const auto purpose : {Purpose::ShakeOffLeash, Purpose::ShakeOffHeld, Purpose::FightSpecialMove, Purpose::FightMiracle,
+	                           Purpose::HiddenScript, Purpose::CancelCharge})
+	{
+		EXPECT_EQ(KeptAfter(purpose, GestureType::Scribble, GestureType::Circle), GestureType::Circle) << Name(purpose);
+	}
+}
+
+// The kept gesture has no time limit: a circle stays kept after any number of gestures that do not change it, and a
+// cast at a thing still passes its check with it
+TEST(GestureRequests, TheKeptGestureDoesNotGoOutOfDate)
+{
+	auto kept = KeptAfter(Purpose::SizeCircle, GestureType::Circle, GestureType::None);
+	for (int i = 0; i < 1000; ++i)
+	{
+		kept = KeptAfter(Purpose::ShakeOffHeld, GestureType::Scribble, kept);
+	}
+	EXPECT_TRUE(PassesSizingCheck(GestureType::Circle, kept));
+	// A spiral that opens the selection clears it, and the check then fails
+	kept = KeptAfter(Purpose::OpenSelection, GestureType::Spiral, kept);
+	EXPECT_FALSE(PassesSizingCheck(GestureType::Circle, kept));
+}
+
+// A cast at the land keeps the remembered circle or none before its check. A cast with a power-up asked for keeps the
+// power-up after its check. Another cast keeps what it had.
+TEST(GestureRequests, ACastChangesTheKeptGesture)
+{
+	static_assert(KeptForLandCast(true, GestureType::Circle) == GestureType::Circle);
+	static_assert(KeptForLandCast(false, GestureType::Circle) == GestureType::None);
+	static_assert(KeptAfterCast(GestureType::Circle, true, GestureType::Infinity) == GestureType::Infinity);
+	static_assert(KeptAfterCast(GestureType::Circle, false, GestureType::Infinity) == GestureType::Circle);
+	EXPECT_EQ(KeptForLandCast(false, GestureType::Circle), GestureType::None);
+}
+
 TEST(GestureRequests, OutOfInfluenceOnlyASeedBeingPoweredUpIsScribbledAway)
 {
 	HandContext context;
@@ -574,6 +647,16 @@ TEST(GestureRequests, OnLandOneTheLeashPickerAlsoWaitsForTheSquareWave)
 	context.pickerOpen = true;
 	context.creature->leashed = false;
 	EXPECT_EQ(std::ranges::count(Requests(context), hidden), 0);
+}
+
+TEST(GestureRequests, OnlyASinglePlayerGameOnLandOneWaitsForTheSquareWave)
+{
+	EXPECT_TRUE(HiddenScriptLand(1, false, false));
+	EXPECT_FALSE(HiddenScriptLand(2, false, false));
+	EXPECT_FALSE(HiddenScriptLand(0, false, false));
+	// A skirmish or a network game on Land 1 does not wait for it
+	EXPECT_FALSE(HiddenScriptLand(1, true, false));
+	EXPECT_FALSE(HiddenScriptLand(1, false, true));
 }
 
 TEST(GestureRequests, TheSquareWaveShowsNothingAndTheHandDoesNotStop)

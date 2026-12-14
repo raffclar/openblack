@@ -7,10 +7,10 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
-// The physical shield's domes: the solid shield model, lit where it stands, its alpha textured parts added over what is
-// behind
+// The physical shield's domes: the solid shield model on the shape of the land, lit where it stands, its alpha textured
+// parts added over what is behind
 
 #include <cstdint>
 
@@ -26,6 +26,7 @@
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Systems/MagicShieldSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "Graphics/DrawnFrame.h"
 #include "Graphics/ShaderManager.h"
 #include "Graphics/ZSort.h"
 #include "Locator.h"
@@ -39,20 +40,19 @@ using namespace openblack::graphics;
 
 void Renderer::DrawShieldDomes(const DrawSceneDesc& desc) const
 {
-	const bool reflection = desc.viewId == RenderPass::Reflection;
-	if ((desc.viewId != RenderPass::Main && !reflection) || !Locator::magicShieldSystem::has_value() ||
-	    !Locator::time::has_value())
+	const bool reflection = IsMirrorScene(desc.viewId);
+	if ((desc.viewId != RenderPass::Main && !reflection) || !desc.frame->effects.shieldsShown)
 	{
 		return;
 	}
-	auto domes = Locator::magicShieldSystem::value().GetDomes(Locator::time::value().GetTurnFraction());
+	auto domes = desc.frame->effects.shieldDomes;
 	// A warm-up draws a dome at no size, as the first dome draws
 	if (_warmingUp)
 	{
-		domes = {{.mesh = resources::HashIdentifier(ecs::components::ShieldDome::k_MeshId),
-		          .position = glm::vec3(0.0f),
-		          .angle = 0.0f,
-		          .scale = 0.0f}};
+		domes.assign(1, {.mesh = resources::HashIdentifier(ecs::components::ShieldDome::k_MeshId),
+		                 .position = glm::vec3(0.0f),
+		                 .angle = 0.0f,
+		                 .scale = 0.0f});
 	}
 	if (domes.empty())
 	{
@@ -81,10 +81,14 @@ void Renderer::DrawShieldDomes(const DrawSceneDesc& desc) const
 		                        glm::scale(glm::vec3(dome.scale));
 		L3DMeshSubmitDesc submitDesc = {};
 		submitDesc.viewId = TranslucentPassOf(desc.viewId);
-		submitDesc.program = _shaderManager->GetShader("Object");
+		// The dome takes the shape of the land under it: each vertex goes up by the land under it, less the land under
+		// the middle of the dome. The game does this again at each draw, at the size and the angle that it draws.
+		submitDesc.program = _shaderManager->GetShader("ObjectHeightMapSingleBone");
+		submitDesc.morphWithTerrain = true;
 		submitDesc.modelMatrices = &model;
 		submitDesc.matrixCount = 1;
-		submitDesc.sortDepth = zsort::Depth(dome.position, origin);
+		// The dome's model is depth sorted whole, by the key of a placed model at its place
+		submitDesc.sortDepth = zsort::ModelDepth(dome.position, origin);
 		submitDesc.mirrored = reflection;
 		submitDesc.hiddenSubMeshes = hidden;
 		// Lit by the land's light where it stands, its materials as made, the alpha textured ones added over what is

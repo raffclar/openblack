@@ -18,6 +18,8 @@
 
 #include <spdlog/spdlog.h>
 
+#include "ECS/ComputerPlayerStart.h"
+#include "ECS/Systems/ComputerPlayerSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
 #include "ECS/Systems/SimulationSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
@@ -110,6 +112,11 @@ void Game::FollowSkirmishBox()
 	const auto path =
 	    Locator::filesystem::value().GetPath<filesystem::Path::Playgrounds>() / _skirmishLands.at(*answer.land).fileName;
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The skirmish box: the skirmish starts on {}", path.generic_string());
+	// The computer gods of a skirmish start at the vanilla alignment, even after a network game chose others
+	if (Locator::computerPlayerSystem::has_value())
+	{
+		Locator::computerPlayerSystem::value().SetStartAlignments({});
+	}
 	Locator::time::value().SetPlayerPause(false);
 	if (!LoadFromLandMenu(path))
 	{

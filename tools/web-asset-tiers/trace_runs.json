@@ -1,0 +1,23 @@
+[
+ {"name": "land1-new-player", "kind": "start", "scenario": "land1-new-player", "args": "--pre-intro --logo-effect --new-game -n 30000", "seconds": 400},
+ {"name": "land1-play", "kind": "start", "scenario": "land1-play", "args": "", "actions": "web/scripts/player-run.json", "seconds": 400},
+ {"name": "land1-returning-player", "kind": "start", "scenario": "land1-returning-player", "args": "", "actions": "tools/web-asset-tiers/actions/returning-player.json", "seconds": 400, "prepare": {"args": "", "actions": "web/scripts/player-run.json", "seconds": 400}},
+ {"name": "land2", "kind": "later", "scenario": "land2", "args": "-s Land2.txt -n 20000", "seconds": 400},
+ {"name": "land3", "kind": "later", "scenario": "land3", "args": "-s Land3.txt -n 20000", "seconds": 400},
+ {"name": "land4", "kind": "later", "scenario": "land4", "args": "-s Land4.txt -n 20000", "seconds": 400},
+ {"name": "land5", "kind": "later", "scenario": "land5", "args": "-s Land5.txt -n 20000", "seconds": 400},
+ {"name": "landt", "kind": "later", "scenario": "landt", "args": "-s LandT.txt -n 20000", "seconds": 400},
+ {"name": "mpm_2p_1", "kind": "later", "scenario": "mpm_2p_1", "args": "-s \"Online Maps/mpm_2p_1.map\" -n 20000", "seconds": 400},
+ {"name": "mpm_3p_1", "kind": "later", "scenario": "mpm_3p_1", "args": "-s \"Online Maps/mpm_3p_1.map\" -n 20000", "seconds": 400},
+ {"name": "mpm_4p_1", "kind": "later", "scenario": "mpm_4p_1", "args": "-s \"Online Maps/mpm_4p_1.map\" -n 20000", "seconds": 400},
+ {"name": "obm_32p_1", "kind": "later", "scenario": "obm_32p_1", "args": "--gods-ring-map -n 20000", "seconds": 400},
+ {"name": "land2-play", "kind": "later", "scenario": "land2", "args": "-s Land2.txt -n 60000", "actions": "tools/web-asset-tiers/actions/land-tour.json", "seconds": 500},
+ {"name": "land3-play", "kind": "later", "scenario": "land3", "args": "-s Land3.txt -n 60000", "actions": "tools/web-asset-tiers/actions/land-tour.json", "seconds": 500},
+ {"name": "land4-play", "kind": "later", "scenario": "land4", "args": "-s Land4.txt -n 60000", "actions": "tools/web-asset-tiers/actions/land-tour.json", "seconds": 500},
+ {"name": "land5-play", "kind": "later", "scenario": "land5", "args": "-s Land5.txt -n 60000", "actions": "tools/web-asset-tiers/actions/land-tour.json", "seconds": 500},
+ {"name": "landt-play", "kind": "later", "scenario": "landt", "args": "-s LandT.txt -n 60000", "actions": "tools/web-asset-tiers/actions/land-tour.json", "seconds": 500},
+ {"name": "mpm_2p_1-play", "kind": "later", "scenario": "mpm_2p_1", "args": "-s \"Online Maps/mpm_2p_1.map\" -n 60000", "actions": "tools/web-asset-tiers/actions/land-tour.json", "seconds": 500},
+ {"name": "mpm_3p_1-play", "kind": "later", "scenario": "mpm_3p_1", "args": "-s \"Online Maps/mpm_3p_1.map\" -n 60000", "actions": "tools/web-asset-tiers/actions/land-tour.json", "seconds": 500},
+ {"name": "mpm_4p_1-play", "kind": "later", "scenario": "mpm_4p_1", "args": "-s \"Online Maps/mpm_4p_1.map\" -n 60000", "actions": "tools/web-asset-tiers/actions/land-tour.json", "seconds": 500},
+ {"name": "obm_32p_1-play", "kind": "later", "scenario": "obm_32p_1", "args": "--gods-ring-map -n 60000", "actions": "tools/web-asset-tiers/actions/land-tour.json", "seconds": 500}
+]

@@ -1145,65 +1145,86 @@ void ReadFootpathFinder(WorldReader& r)
 void ReadSpell(WorldReader& r)
 {
 	ReadPositioned(r);
+	// A mark word, the particle system of the spell, a mark word and the reaction to the spell
 	r.Word();
-	r.Ref();
+	r.Ref("spellSystem");
 	r.Word();
-	r.Ref();
-	r.Bytes(12);
-	r.Bytes(12);
-	r.Bytes(12);
+	r.Ref("spellReaction");
+	// The movement of the spell, the map position where the spell was cast, which follows the hand that holds it, and
+	// the movement of the hand
+	r.Bytes(12, "spellMovement");
+	r.Coords("spellCastPlace");
+	r.Bytes(12, "spellDirection");
+	// The prayer power that is left, the prayer power after the last fill, and the flag of a spell that closed down
+	r.Float("spellChants");
+	r.Float("spellInitialChants");
+	r.Word("spellClosedDown");
+	// The flag that the hand of this computer casts the spell, a word, and the flag that a person casts the spell
 	r.Word();
 	r.Word();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Bytes(60);
-	r.Word();
+	r.Word("spellHumanCasting");
+	// The values that the spell gives its particles each turn. These are two points, the view, the movement of the
+	// hand, the power, a word and the flag that the caster still casts.
+	r.Bytes(60, "spellProcessInfo");
+	// How long the spell can last in seconds, negative for no time limit
+	r.Float("spellDuration");
+	// The flag of a spell that costs no prayer power, and a byte. The code of the spells sets them only at the start.
 	r.Byte();
 	r.Byte();
+	// The object that cast the spell, and the player of that object. The game gives the neutral player when the object
+	// has no player.
+	r.Ref("spellCreator");
+	r.Ref("spellPlayer");
 	r.Ref();
-	r.Ref();
-	r.Ref();
-	r.Ref();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Bytes(12);
-	r.Word();
-	r.Word();
+	// The seed in the hand that cast the spell, while the spell is linked to it
+	r.Ref("spellSeed");
+	// The magic type, the seconds that the spell ran and its size
+	r.Word("spellMagicType");
+	r.Float("spellAge");
+	r.Float("spellMagnitude");
+	// The value that multiplies the strength of the spell, which a script can set
+	r.Float("spellStrengthMultiplier");
+	r.Coords("spellOriginalCastPlace");
+	// The prayer power that a spell of a worship site spent each turn and at each event since its last mote of light
+	r.Float("spellUpkeepMotes");
+	r.Float("spellEventMotes");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
 void ReadSpellResource(WorldReader& r)
 {
 	ReadSpell(r);
-	r.Byte();
+	// The flag that the first grain landed
+	r.Byte("spellFirstDone");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
 void ReadSpellWater(WorldReader& r)
 {
 	ReadSpell(r);
-	r.Word();
+	// The age of the spell when its last drop made a ring on the land
+	r.Float("spellLastRipple");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
 void ReadSpellWithObjects(WorldReader& r)
 {
 	ReadSpell(r);
-	r.Refs();
+	// The things that the spell made
+	r.Refs("spellObjects");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
 void ReadSpellFlock(WorldReader& r)
 {
 	ReadSpellWithObjects(r);
-	r.Ref();
-	r.Word();
-	r.Word();
-	r.Bytes(12);
+	// The flock of the animals, how many animals the spell made, and how many it must make by now
+	r.Ref("flockSpellFlock");
+	r.Word("flockSpellCreated");
+	r.Float("flockSpellEmitted");
+	// The point of the hand in map units and its height above the land, when the spell made its last animals
+	r.Bytes(12, "flockSpellLastSpawn");
+	// The game sets this word to 0 and does not read it
 	r.Word();
 }
 
@@ -1211,6 +1232,7 @@ void ReadSpellFlock(WorldReader& r)
 void ReadSpellFlockFlying(WorldReader& r)
 {
 	ReadSpellFlock(r);
+	// The game sets these values to 0 and does not read them
 	r.Word();
 	r.Word();
 	r.Byte();
@@ -1226,54 +1248,65 @@ void ReadSpellFlockGround(WorldReader& r)
 void ReadSpellForest(WorldReader& r)
 {
 	ReadSpell(r);
-	r.Byte();
-	r.Ref();
-	r.Word();
+	// The flag that the spell planted its trees, the forest of the trees, and the most trees that the spell can make
+	r.Byte("forestSpellPlanted");
+	r.Ref("forestSpellForest");
+	r.Word("forestSpellMostTrees");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
 void ReadSpellShield(WorldReader& r)
 {
 	ReadSpellWithObjects(r);
-	r.Refs();
-	r.Ref();
-	r.Ref();
+	// The influence rings that take away the influence of each other player under the shield, the reaction to the
+	// strikes on the shield, and the reaction to the shield
+	r.Refs("shieldSpellRings");
+	r.Ref("shieldSpellStruckReaction");
+	r.Ref("shieldSpellReaction");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
 void ReadSpellCreature(WorldReader& r)
 {
 	ReadSpell(r);
-	r.Ref();
-	r.Byte();
+	// The creature that the spell is on, and the flag that the hand started to pour the spell on it
+	r.Ref("creatureSpellTarget");
+	r.Byte("creatureSpellPoured");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
 void ReadMapShield(WorldReader& r)
 {
 	ReadFixed(r);
-	r.Ref();
-	r.Word();
+	// The spell of the shield and the row of the shield in its table
+	r.Ref("mapShieldSpell");
+	r.Word("mapShieldInfo");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
 void ReadPhysicalShield(WorldReader& r)
 {
 	ReadMapShield(r);
+	// The game sets this value to 1 and does not read it
 	r.Word();
-	r.Word();
-	r.Bytes(52);
-	r.Bytes(52);
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Byte();
-	r.Byte();
-	r.Word();
-	r.Ref();
+	// The turn when the dome came up
+	r.Word("domeRaisedTurn");
+	// The pose of the dome at this turn and at the turn before: the rows of its turn, its point and its size
+	r.Bytes(52, "domePose");
+	r.Bytes(52, "domeLastPose");
+	// The size of the dome at its start and at its end, its spin at its start and at its end, its angle and the angle of
+	// its bob
+	r.Float("domeStartScale");
+	r.Float("domeFinalScale");
+	r.Float("domeStartSpin");
+	r.Float("domeEndSpin");
+	r.Float("domeAngle");
+	r.Float("domeBob");
+	// The flag that the dome dies, how opaque it is drawn, the seconds since it started to die and its particle system
+	r.Byte("domeDying");
+	r.Byte("domeAlpha");
+	r.Float("domeDieTime");
+	r.Ref("domeEffect");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
@@ -1286,17 +1319,19 @@ void ReadMagicShield(WorldReader& r)
 void ReadMagicTeleport(WorldReader& r)
 {
 	ReadMobileStatic(r);
-	r.Ref();
-	r.Ref();
-	r.Ref();
+	// The reaction to the stone, the spell of the stone and the player of the stone
+	r.Ref("teleportReaction");
+	r.Ref("teleportSpell");
+	r.Ref("teleportPlayer");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
 void ReadMagicTree(WorldReader& r)
 {
 	ReadTree(r);
-	r.Word();
-	r.Word();
+	// The number of the player of the spell that made the tree, and the value of its wood against an ordinary tree
+	r.Word("magicTreePlayer");
+	r.Float("magicTreeWoodMultiplier");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
@@ -1310,8 +1345,9 @@ void ReadMagicFood(WorldReader& r)
 void ReadMagicFireBall(WorldReader& r)
 {
 	ReadObject(r);
-	r.Ref();
-	r.Byte();
+	// The atom of the particles that carries the ball, and 1 when the rain cools the ball (not for a script's fireball)
+	r.Ref("fireBallAtom");
+	r.Byte("fireBallRain");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
@@ -1332,26 +1368,32 @@ void ReadSpellSeedGraphic(WorldReader& r)
 void ReadSpellSeed(WorldReader& r)
 {
 	ReadObject(r);
-	r.Word();
-	r.Byte();
-	r.Word();
-	r.Ref();
-	r.Ref();
-	r.Ref();
-	r.Ref();
-	r.Byte();
-	r.Byte();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Byte();
-	r.Word();
-	r.Word();
-	r.Byte();
+	// The power-up level, -1 for the plain miracle, the flags and the row of the seed
+	r.Word("seedPowerUp");
+	r.Byte("seedFlags");
+	r.Word("seedInfo");
+	// The spell icon that made the seed, the object that made it, its spell and the interface status of its hand
+	r.Ref("seedIcon");
+	r.Ref("seedCreator");
+	r.Ref("seedSpell");
+	r.Ref("seedStatus");
+	// 1 when a cast linked the seed to its spell, and 1 when a creature looked at a spell of the seed
+	r.Byte("seedLinkedByCast");
+	r.Byte("seedLearnedFrom");
+	// The charge of the seed and its copy, then what the last spell had left when the hand let go of it
+	r.Float("seedChantStore");
+	r.Float("seedChantStoreCopy");
+	r.Float("seedStoredChants");
+	r.Float("seedStoredAge");
+	r.Word("seedStoredMaxObjects");
+	// The power of the particles, and the number that multiplies the prayer power and the time of the casts
+	r.Float("seedPower");
+	r.Float("seedMultiplier");
+	r.Byte("seedReady");
+	r.Word("seedTurnsInHand");
+	r.Word("seedLastCastType");
+	// 1 for a seed that came out of a one-shot globe
+	r.Byte("seedFromGlobe");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
@@ -1370,9 +1412,10 @@ void ReadFireEffect(WorldReader& r)
 	r.Byte();
 	r.Byte();
 	r.Byte();
-	r.Word();
-	r.Word();
-	r.Ref();
+	// The temperature now and at the end of the last turn, and the thing that heated the object
+	r.Float("fireTemperature");
+	r.Float("firePrevious");
+	r.Ref("fireSource");
 	r.Ref();
 	r.Ref();
 	r.Ref();
@@ -1634,8 +1677,8 @@ void ReadWhale(WorldReader& r)
 void ReadMissionaryControl(WorldReader& r)
 {
 	ReadPositioned(r);
-	r.Ref();
-	r.Ref();
+	r.Ref("missionaryVillager");
+	r.Ref("missionaryReaction");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
@@ -1792,7 +1835,8 @@ void ReadURPlasmaInf(WorldReader& r)
 // No save file of the tests has this type. This layout comes only from the game's save code.
 void ReadBaseAtomModifierData(WorldReader& r)
 {
-	r.Persistent();
+	// The rule that keeps the data, by its object in the particle file
+	r.Persistent("atomDataRuleFile", "atomDataRule");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
@@ -2075,19 +2119,21 @@ void ReadCollectionDataEmitterRuleLightningSprite(WorldReader& r)
 void ReadAtomDataARFadeOutOnceConditionTrue(WorldReader& r)
 {
 	ReadBaseAtomModifierData(r);
-	r.Byte();
-	r.Word();
-	r.Word();
-	r.Word();
+	// 1 when the fade started, then the age of the atom, its alpha and its scale at the start
+	r.Byte("fadeOutStarted");
+	r.Float("fadeOutAge");
+	r.Float("fadeOutAlpha");
+	r.Float("fadeOutScale");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
 void ReadAtomDataAttatchFireBallToAtom(WorldReader& r)
 {
 	ReadBaseAtomModifierData(r);
-	r.Byte();
-	r.Word();
-	r.Ref();
+	// 1 until the rule makes the ball, the last game turn that the ball was there, and the ball
+	r.Byte("fireBallNotMade");
+	r.Word("fireBallTurn");
+	r.Ref("fireBallObject");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
@@ -2108,7 +2154,8 @@ void ReadAtomDataRemoveSoundFromAtom(WorldReader& r)
 void ReadAtomDataRippleUpdateRuleGravityWithFloor(WorldReader& r)
 {
 	ReadBaseAtomModifierData(r);
-	r.Bytes(12);
+	// The point of the last ring on the water
+	r.Point("rippleLast");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
@@ -2140,7 +2187,8 @@ void ReadAtomDataURVapourEndEffect(WorldReader& r)
 void ReadAtomDataAddSubCollectionsToAtom(WorldReader& r)
 {
 	ReadBaseAtomModifierData(r);
-	r.Byte();
+	// 1 when the rule made the collections under the atom
+	r.Byte("subCollectionsAdded");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
@@ -2179,8 +2227,9 @@ void ReadAtomDataUROrientSpriteWithRandomAngle(WorldReader& r)
 void ReadAtomDataURSideSpin(WorldReader& r)
 {
 	ReadBaseAtomModifierData(r);
-	r.Word();
-	r.Byte();
+	// The spin, and 1 until the rule took the spin of the caster
+	r.Float("sideSpin");
+	r.Byte("sideSpinNotStarted");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
@@ -2195,8 +2244,9 @@ void ReadAtomDataURInitialSpin(WorldReader& r)
 void ReadAtomDataRemoveRuleAfterConditionTrue(WorldReader& r)
 {
 	ReadBaseAtomModifierData(r);
-	r.Byte();
-	r.Word();
+	// 1 when the condition held, and the age of the atom then
+	r.Byte("removeStarted");
+	r.Float("removeAge");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.
@@ -2228,10 +2278,12 @@ void ReadCollectionDataURAddDefensiveSphere(WorldReader& r)
 void ReadCollectionDataURWillowWisp(WorldReader& r)
 {
 	ReadBaseCollectionModifierData(r);
-	r.Bytes(12);
-	r.Word();
-	r.Word();
-	r.Byte();
+	// The last point of the parent, how much the rule let out in all, how many atoms that made, and 1 before the
+	// first step
+	r.Point("wispLast");
+	r.Float("wispEmitted");
+	r.Float("wispMade");
+	r.Byte("wispFirst");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.

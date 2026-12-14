@@ -25,6 +25,7 @@
 #include "Common/X87.h"
 #include "Common/X87Angle.h"
 #include "Creature/CreatureCastMoves.h"
+#include "ECS/FixedOutlines.h"
 #include "ECS/MapCells.h"
 
 namespace openblack::ecs::wall_hug
@@ -59,7 +60,8 @@ constexpr float k_OutwardsPerRadius = 64.0f;
 	return b.y * a.y + b.x * a.x;
 }
 
-/// Normalises a vector in place, leaving a zero vector be, and gives its length before
+/// Normalises a vector in place, leaving a zero vector be, and gives its length before. The game multiplies each part
+/// by the inverse of the length, which can give a different last bit from a division.
 float Normalise(glm::vec2& v)
 {
 	if (v.x == 0.0f && v.y == 0.0f)
@@ -67,7 +69,7 @@ float Normalise(glm::vec2& v)
 		return 0.0f;
 	}
 	const float length = std::sqrt(v.x * v.x + v.y * v.y);
-	v /= length;
+	v *= 1.0f / length;
 	return length;
 }
 
@@ -189,7 +191,7 @@ SingleSweep SweepOnce(const CircleSweepInput& input, glm::vec2 centre, float rad
 	glm::vec2 dir = ToPoint(input.position) - centre;
 	const glm::vec2 origin = dir;
 	const float length = Normalise(dir);
-	overlap = static_cast<float>(static_cast<double>(length / radius) - 0.9);
+	overlap = x87::Sub(static_cast<double>(length / radius), 0.9);
 	const glm::vec2 toGoal = ToPoint(input.goal) - centre;
 	// Whether the goal is inside is measured between map positions: the circle's middle made one first
 	const bool goalInside = MetresDistanceSq(input.goal, ToWhole(centre)) < radius * radius;
@@ -299,18 +301,21 @@ SingleSweep SweepOnce(const CircleSweepInput& input, glm::vec2 centre, float rad
 
 	auto& end = nearest.bounds[1].point;
 	Normalise(end);
-	float angle = portable_math::Acos(Dot(end, dir));
+	// The arccosine of the game's library, kept as a float. A cosine past 1 gives not a number.
+	float angle = x87::RoundToFloat(x87::Acos(Dot(end, dir)));
 	if (clockwise ? Cross(end, dir) > 0.0f : Cross(end, dir) < 0.0f)
 	{
 		angle = k_FullTurn - angle;
 	}
 	const auto speed = static_cast<float>(input.wholeSpeed);
-	const double turns = static_cast<double>(angle * radius * 65536.0f) / (static_cast<double>(speed * 10.0f) * 1.5);
-	if (turns > k_MostTurns)
+	// The game keeps the turns as a float before it compares them
+	const float turns = x87::Div(angle * radius * 65536.0f, static_cast<double>(speed * 10.0f) * 1.5);
+	if (x87::Greater(turns, k_MostTurns))
 	{
 		return {.kind = SingleSweep::Kind::Turns, .turns = k_NoObstacleInReach};
 	}
-	if (turns < k_TooCloseTurns)
+	// Turns that are not a number count as too close, as the compare of the game does
+	if (!x87::GreaterEqual(turns, k_TooCloseTurns))
 	{
 		if (!nearest.blocker.has_value())
 		{
@@ -318,12 +323,11 @@ SingleSweep SweepOnce(const CircleSweepInput& input, glm::vec2 centre, float rad
 		}
 		return {.kind = SingleSweep::Kind::HandOver, .blocker = nearest.blocker, .landscapeOrFence = nearest.landscapeOrFence};
 	}
-	if (turns < k_SoonTurns)
+	if (x87::Less(turns, k_SoonTurns))
 	{
 		return {.kind = SingleSweep::Kind::Turns, .turns = 0};
 	}
-	// Turns that are not a number (from rounding past a full cosine) come out as none, as the game's conversion does
-	return {.kind = SingleSweep::Kind::Turns, .turns = std::isnan(turns) ? uint8_t {0} : static_cast<uint8_t>(turns)};
+	return {.kind = SingleSweep::Kind::Turns, .turns = static_cast<uint8_t>(x87::ToInteger(turns))};
 }
 
 } // namespace
@@ -331,7 +335,7 @@ SingleSweep SweepOnce(const CircleSweepInput& input, glm::vec2 centre, float rad
 int32_t WholeSpeed(float metresPerSecond)
 {
 	const auto whole = std::lround(metresPerSecond * k_WholePerMetre / k_TurnsPerSecond);
-	return static_cast<int32_t>(std::clamp<long>(whole, 0, k_MaxWholeSpeed));
+	return static_cast<int32_t>(std::clamp<decltype(whole)>(whole, 0, k_MaxWholeSpeed));
 }
 
 float StepMetres(float metresPerSecond)
@@ -364,17 +368,20 @@ glm::ivec2 StepAlong(uint16_t angle, int32_t wholeSpeed)
 
 bool WithinStep(glm::ivec2 position, glm::ivec2 point, int32_t wholeSpeed)
 {
-	const auto dx = static_cast<float>(position.x - point.x);
-	const auto dz = static_cast<float>(position.y - point.y);
-	const auto r = static_cast<float>(wholeSpeed);
-	return dx * dx + dz * dz < r * r;
+	// Each whole difference is exact, and only its square rounds to a float
+	const auto dx = static_cast<double>(position.x - point.x);
+	const auto dz = static_cast<double>(position.y - point.y);
+	const auto r = static_cast<double>(wholeSpeed);
+	return x87::Add(x87::Mul(dz, dz), x87::Mul(dx, dx)) < x87::Mul(r, r);
 }
 
 uint16_t OrbitTurn(int32_t wholeSpeed, float radius)
 {
-	// The step over the radius is the turn in radians; each operation rounds to a float
+	// The step over the radius is the turn in radians. The game changes it to game angles with one multiply by a
+	// constant: 2048 over a full turn, over the whole units in a metre.
+	constexpr float k_GameAnglesPerWholeRadian = 0.049735918641090393f;
 	const float radians = static_cast<float>(wholeSpeed) / radius;
-	const float angle = radians * 2048.0f / k_FullTurn / k_WholePerMetre;
+	const float angle = radians * k_GameAnglesPerWholeRadian;
 	return static_cast<uint16_t>(static_cast<uint16_t>(map_coords::FtoL(angle)) + 1);
 }
 
@@ -385,8 +392,10 @@ bool GoesRoundClockwise(glm::ivec2 position, glm::ivec2 centre, glm::ivec2 step)
 
 uint32_t EntryDistance(glm::ivec2 position, glm::ivec2 goal)
 {
-	const double metres = std::sqrt(static_cast<double>(MetresDistanceSq(position, goal)));
-	return static_cast<uint32_t>(std::max(metres * 128.0 - 1.0, 0.0));
+	// The root rounds to a float before the game scales it
+	const float metres = x87::Sqrt(static_cast<double>(MetresDistanceSq(position, goal)));
+	const float scaled = x87::Sub(static_cast<double>(metres) * 128.0, 1.0);
+	return static_cast<uint32_t>(x87::ToInteger(scaled > 0.0f ? scaled : 0.0f));
 }
 
 bool LeavesCircle(glm::ivec2 position, glm::ivec2 goal, glm::ivec2 step, uint32_t entryDistance, bool clockwise)
@@ -397,9 +406,9 @@ bool LeavesCircle(glm::ivec2 position, glm::ivec2 goal, glm::ivec2 step, uint32_
 	{
 		return false;
 	}
-	// In whole units, each coordinate made a float on its own first
-	const float dx = static_cast<float>(static_cast<uint32_t>(position.x)) - static_cast<float>(static_cast<uint32_t>(goal.x));
-	const float dz = static_cast<float>(static_cast<uint32_t>(position.y)) - static_cast<float>(static_cast<uint32_t>(goal.y));
+	// In whole units: the position read unsigned less the goal read signed, exact, then rounded once to a float
+	const float dx = x87::Sub(static_cast<double>(static_cast<uint32_t>(position.x)), static_cast<double>(goal.x));
+	const float dz = x87::Sub(static_cast<double>(static_cast<uint32_t>(position.y)), static_cast<double>(goal.y));
 	const auto sx = static_cast<float>(step.x);
 	const auto sz = static_cast<float>(step.y);
 	const float side = sx * dz - sz * dx;
@@ -652,12 +661,16 @@ LineScan ScanLine(glm::ivec2 position, glm::ivec2 step, std::span<const Blocking
 	{
 		return k_Nothing;
 	}
-	const float turns = nearest->near / length;
-	if (!(turns <= 255.0f))
+	float turns = nearest->near / length;
+	if (turns > 255.0f)
 	{
 		return k_Nothing;
 	}
-	// Truncated towards nothing; a line with no length right inside a circle meets it at once
+	// A circle that the line starts in, and turns that are not a number, are met at once
+	if (!(turns > 0.0f))
+	{
+		turns = 0.0f;
+	}
 	const auto whole = x87::ToInteger(turns);
 	const auto turnsToObstacle = static_cast<uint8_t>(whole & 0xff);
 	if (turnsToObstacle == k_NoObstacleInReach)
@@ -705,16 +718,23 @@ std::vector<BlockingCircle> CirclesOf(const ThingOnMap& thing)
 	case ThingShape::ModelBox:
 		break;
 	}
-	const auto outline = map_cells::CirclesOf(
-	    map_cells::OutlineOfBox(thing.position, thing.rotation, thing.scale, thing.boxCentre, thing.boxHalfSize));
+	// The outline that the game gives the thing when it goes into the map's cells. The middle of the box goes through the
+	// axes of the model, with the leans. The half sides do not turn, and the row of a long box turns by the angle about
+	// the vertical only.
+	const auto outline = fixed_outlines::OfModelBox(
+	    thing.modelAxes, {map_coords::Quantise(thing.position.x), map_coords::Quantise(thing.position.z)}, thing.yAngle,
+	    thing.scale, thing.boxCentre, thing.boxHalfSize);
+	const auto fromOutline = [&blocking](const fixed_outlines::Circle& circle) {
+		return blocking({.centre = circle.centre, .radius = circle.radius});
+	};
 	// A long box's own bounding circle is never in the way: only the row along it
-	if (outline.row.empty())
+	if (outline.parts.empty())
 	{
-		return {blocking(outline.bounds)};
+		return {fromOutline(outline.bounds)};
 	}
 	std::vector<BlockingCircle> circles;
-	circles.reserve(outline.row.size());
-	std::ranges::transform(outline.row, std::back_inserter(circles), blocking);
+	circles.reserve(outline.parts.size());
+	std::ranges::transform(outline.parts, std::back_inserter(circles), fromOutline);
 	return circles;
 }
 

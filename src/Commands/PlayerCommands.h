@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <array>
 #include <bitset>
 #include <optional>
 #include <string>
@@ -19,6 +20,8 @@
 #include <vector>
 
 #include <entt/entity/entity.hpp>
+#include <glm/mat3x3.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include "Creature/CreatureMarks.h"
@@ -385,7 +388,8 @@ struct LeashPick
 };
 
 /// A scribble of the hand shakes off the thing that the hand holds. The thing falls from where the hand holds it, with
-/// no speed, and the turn does not plant it again.
+/// no speed, and the turn does not plant it again. A miracle in the hand goes, and what its seed still holds goes back to
+/// the player's worship.
 struct HandShakeOff
 {
 };
@@ -434,11 +438,13 @@ struct CreatureFightCheat
 {
 };
 
-/// The hand of the player gripped the land: the turn makes a puff of dust at the point on the ground. Thus every computer
-/// makes the same dust at the same turn.
-struct GripDust
+/// The hand of the player makes a spot visual at a point: the puff of dust of a grip of the land, or the puff of a cast
+/// that failed. The turn makes the spot visual. Thus every computer makes the same spot visual at the same turn.
+struct HandSpotVisual
 {
-	/// The point on the ground under the hand at the grip
+	/// GripLandscape or SpellFailCast
+	SpotVisualType type {SpotVisualType::GripLandscape};
+	/// The point of the spot visual: the point on the ground under the hand at the grip, or the point of the cast
 	glm::vec3 point {0.0f};
 };
 
@@ -540,6 +546,8 @@ struct ViewReport
 	std::bitset<255> keysHeld;
 	/// How many buttons the computer's system says the mouse has
 	uint32_t mouseButtons {0};
+	/// The player is inside their temple
+	bool insideTemple {false};
 
 	bool operator==(const ViewReport& other) const = default;
 };
@@ -595,15 +603,752 @@ struct MusicMood
 	float mood {0.0f};
 };
 
+/// An edit of the editor in a network game. Only a player with the editor claim opens the editor there, and the game server
+/// refuses the edits of every other player. Each computer does the edit at the turn, so the world stays the same on each
+/// computer.
+struct EditorEdit
+{
+	enum class Kind : uint8_t
+	{
+		/// Put an item of the palette on the land at the position, facing the angle
+		Place,
+		/// Move the thing to the position
+		Move,
+		/// Turn the thing about the up axis by the angle
+		Turn,
+		/// Remove the thing from the land
+		Remove,
+		/// Change the size of the thing to the scale
+		Scale,
+		/// Put the thing to the full pose: the position, the turn, the angles that it keeps and the scale of each axis.
+		/// An undo and a redo of the editor send it, so that the thing gets back the same bits.
+		Pose,
+	};
+	Kind kind {Kind::Move};
+	/// The thing of a move, a turn or a removal. None for a placement.
+	entt::entity object {entt::null};
+	/// The kind of the item of the palette of a placement (editor::PlaceKind)
+	uint8_t placeKind {0};
+	/// The type of the item within its kind
+	int32_t placeType {0};
+	/// The challenge of a scroll, or the text of a tip sign
+	uint32_t challenge {0};
+	/// The position of a placement or a move
+	glm::vec3 position {0.0f};
+	/// The angle of a placement or a turn, in radians
+	float radians {0.0f};
+	/// The new scale of the first axis of a thing. The other axes keep their ratio to it.
+	float scale {1.0f};
+	/// The number that the editor of the sender gives to the edit, so that the turn tells it what the edit made. 0 when
+	/// the editor needs no answer.
+	uint16_t request {0};
+	/// The turn of the thing of a pose
+	glm::mat3 rotation {1.0f};
+	/// When set, the thing of a pose keeps the angles with its turn
+	bool keepsAngles {false};
+	/// The angles that the thing of a pose keeps with its turn
+	glm::vec3 keptAngles {0.0f};
+	/// The scale of each axis of the thing of a pose
+	glm::vec3 poseScale {1.0f};
+
+	[[nodiscard]] bool operator==(const EditorEdit&) const = default;
+};
+
+/// An edit of the editor to a value of a creature (creature_edit_values::Value), such as its alignment, its size or a need
+/// of its body. Only a player with the editor claim sends it in a network game, and the game server refuses it from every
+/// other player.
+struct EditorCreatureEdit
+{
+	entt::entity creature {entt::null};
+	/// The value (creature_edit_values::Value)
+	uint8_t value {0};
+	/// The new amount of the value. Each computer keeps it in the limits of the value.
+	float amount {0.0f};
+
+	[[nodiscard]] bool operator==(const EditorCreatureEdit&) const = default;
+};
+
+/// An act of the creature tools of the editor (creature_edit_acts::Act), such as an order to the creature, a change to its
+/// mind or to its leash, or a move of its fight. The editor finds the things and the places of the act, so that each
+/// computer does the same act. Only a player with the editor claim sends it in a network game, and the game server refuses
+/// it from every other player.
+struct EditorCreatureAct
+{
+	/// The creature, or none for an act on every creature (creature_edit_acts::ActsOnEveryCreature)
+	entt::entity creature {entt::null};
+	/// The act (creature_edit_acts::Act)
+	uint8_t act {0};
+	/// The other thing of the act, such as the thing to pick up or the creature to fight
+	entt::entity other {entt::null};
+	/// The place of the act, such as the place to go to
+	glm::vec3 position {0.0f};
+	/// The amount of the act, such as the charge of a blow
+	float amount {0.0f};
+	/// The index of the act in its list, such as the skill to see
+	uint16_t index {0};
+	/// The small numbers of the act, such as the switch of a box
+	std::array<uint8_t, 6> args {};
+
+	[[nodiscard]] bool operator==(const EditorCreatureAct&) const = default;
+};
+
+/// An edit of the editor to a field of a villager, such as its life, its age, its tribe or one of its states. Only a player
+/// with the editor claim sends it in a network game, and the game server refuses it from every other player.
+struct EditorVillagerEdit
+{
+	enum class Field : uint8_t
+	{
+		/// The life, 0 to 1, in the amount
+		Life,
+		/// The age in years, in the number
+		Age,
+		/// The food, in the amount
+		Food,
+		/// The life stage (Villager::LifeStage), in the number
+		LifeStage,
+		/// The sex (Villager::Sex), in the number
+		Sex,
+		/// The tribe (Tribe), in the number
+		Tribe,
+		/// The role (VillagerNumber), in the number
+		Role,
+		/// The state (VillagerStates) of the slot of states in the index, in the number
+		State,
+	};
+	entt::entity villager {entt::null};
+	Field field {Field::Life};
+	/// The slot of states of a state (LivingAction::Index)
+	uint8_t index {0};
+	/// The new number of the field
+	uint32_t number {0};
+	/// The new amount of the field
+	float amount {0.0f};
+
+	[[nodiscard]] bool operator==(const EditorVillagerEdit&) const = default;
+};
+
+/// A new creature of the creature tools of the editor, with the settings of the tools on the editor computer. Each computer
+/// makes the creature at the same turn. Only a player with the editor claim sends it in a network game, and the game server
+/// refuses it from every other player.
+struct EditorCreatureSpawn
+{
+	/// The species of the creature (CreatureType)
+	uint8_t species {0};
+	/// The player that owns the creature (PlayerNames)
+	uint8_t owner {0};
+	/// The point on the land where the creature stands
+	glm::vec3 position {0.0f};
+	/// The angle that the creature faces, in radians
+	float radians {0.0f};
+	/// The size of the creature
+	float scale {1.0f};
+	float alignment {0.0f};
+	float fatness {0.5f};
+	float strength {0.5f};
+	/// When set, the creature has the tattoos
+	bool hasTattoos {false};
+	creature_tattoo::Slots tattoos {};
+	/// The number that the editor of the sender gives to the new creature, so that the turn tells it which creature it
+	/// made. 0 when the editor needs no answer.
+	uint16_t request {0};
+
+	[[nodiscard]] bool operator==(const EditorCreatureSpawn&) const = default;
+};
+
+/// The editor makes a thing again from all that it kept of the thing: the item of the palette, the full pose and, for a
+/// creature, its body. An undo of a removal, a redo of a placement and a copy of a creature send it. Only a player with
+/// the editor claim sends it in a network game, and the game server refuses it from every other player.
+struct EditorRemake
+{
+	/// The number that the editor of the sender gives to the new thing, so that the turn tells it which thing it made
+	uint16_t request {0};
+	/// The kind of the item of the palette (editor::PlaceKind)
+	uint8_t placeKind {0};
+	/// The type of the item within its kind
+	int32_t placeType {0};
+	/// The challenge of a scroll, or the text of a tip sign
+	uint32_t challenge {0};
+	glm::vec3 position {0.0f};
+	glm::mat3 rotation {1.0f};
+	/// When set, the thing keeps the angles with its turn
+	bool keepsAngles {false};
+	glm::vec3 keptAngles {0.0f};
+	/// The scale of each axis
+	glm::vec3 scale {1.0f};
+	/// When set, the thing is a creature with the body below
+	bool creature {false};
+	/// The player that owns the creature (PlayerNames)
+	uint8_t owner {0};
+	/// The mind of the creature
+	uint32_t mind {0};
+	/// The size of the creature
+	float size {1.0f};
+	float alignment {0.0f};
+	float fatness {0.5f};
+	float strength {0.5f};
+
+	[[nodiscard]] bool operator==(const EditorRemake&) const = default;
+};
+
+/// A stroke of the land brush of the editor: it raises or lowers the land, or paints its country, in a circle round a
+/// point. Each computer does the stroke on its own land at the same turn. Only a player with the editor claim sends it in
+/// a network game, and the game server refuses it from every other player.
+struct EditorLandStroke
+{
+	/// The mode of the brush (editor::land_brush::Mode): raise, lower or paint
+	uint8_t mode {0};
+	/// The radius of the circle that takes the full change, in metres
+	float innerRadius {0.0f};
+	/// The radius of the circle out of which nothing changes, in metres
+	float outerRadius {0.0f};
+	/// The altitude steps that a corner in the inner circle goes up or down
+	uint8_t step {0};
+	/// The country that a paint gives, an index into the countries of the land
+	uint8_t country {0};
+	/// The middle of the stroke on the land, x and z in metres
+	glm::vec2 centre {0.0f};
+
+	[[nodiscard]] bool operator==(const EditorLandStroke&) const = default;
+};
+
+/// The most points of a path of the editor
+inline constexpr size_t k_MostEditorPathPoints = 256;
+
+/// A footpath or a stream that the editor drew, point by point. Each computer makes it at the same turn, and the land of
+/// that turn gives the height of each point. Only a player with the editor claim sends it in a network game, and the game
+/// server refuses it from every other player.
+struct EditorPath
+{
+	/// The kind of the path (editor::paths::Kind): a footpath or a stream
+	uint8_t kind {0};
+	/// The points of the path on the land, x and z in metres, in the order of the clicks
+	std::vector<glm::vec2> points;
+	/// The building that the first point of a footpath is on, which the footpath leads from. None for no building.
+	entt::entity firstHolder {entt::null};
+	/// The building that the last point of a footpath is on. None for no building.
+	entt::entity lastHolder {entt::null};
+
+	[[nodiscard]] bool operator==(const EditorPath&) const = default;
+};
+
+/// A mind file of the creature tools of the editor goes into a creature at the turn. The file goes to the game server on
+/// the game socket before the command, and the server sends it to each computer before the turn that holds the command.
+/// Each computer finds the file by the hash of its bytes. Only a player with the editor claim sends it in a network game,
+/// and the game server refuses it from every other player.
+struct EditorMindLoad
+{
+	/// What the mind file does
+	enum class Use : uint8_t
+	{
+		/// The creature takes the learning, the desires and the stage of growing up of the file
+		LoadInto = 0,
+		/// A new creature with the body of the file takes the mind of the file
+		Spawn = 1,
+	};
+
+	Use use {Use::LoadInto};
+	/// The hash of the bytes of the mind file (editor::mind_loads::HashOf)
+	uint64_t file {0};
+	/// The creature that takes the mind. Only for LoadInto.
+	entt::entity creature {entt::null};
+	/// The new creature. Only for Spawn.
+	EditorCreatureSpawn spawn {};
+
+	[[nodiscard]] bool operator==(const EditorMindLoad&) const = default;
+};
+
+/// The most parameters of a script that the Scripts tab of the editor starts
+inline constexpr size_t k_MostEditorScriptParameters = 16;
+
+/// An act of the Scripts tab of the editor on the script machine: a task starts, holds, steps, continues or stops, a
+/// breakpoint changes, or a variable takes a new value. Each computer does the act at the same turn. Only a player with
+/// the editor claim sends it in a network game, and the game server refuses it from every other player.
+struct EditorScript
+{
+	enum class Act : uint8_t
+	{
+		/// A new task of the script id starts with the parameters
+		Start = 0,
+		/// Each task of the script id stops
+		StopScript = 1,
+		HoldAll = 2,
+		ContinueAll = 3,
+		/// The held task id does one instruction
+		StepTask = 4,
+		/// The held task id runs again
+		ContinueTask = 5,
+		HoldTask = 6,
+		StopTask = 7,
+		/// The breakpoint at the address goes on (index 1) or off (index 0)
+		Breakpoint = 8,
+		/// All the breakpoints go off
+		RemoveBreakpoints = 9,
+		/// The global variable id takes the value
+		SetGlobal = 10,
+		/// The local variable index of the task id takes the value
+		SetTaskVariable = 11,
+	};
+
+	Act act {Act::Start};
+	/// The script, the task or the global variable of the act
+	uint32_t id {0};
+	/// The address of a breakpoint
+	uint32_t address {0};
+	/// The local variable of a task, or 1 for a breakpoint that goes on and 0 for one that goes off
+	uint16_t index {0};
+	/// The bits of the new value of a variable. The variable keeps its type.
+	uint32_t value {0};
+	/// The parameters of a start
+	std::vector<float> parameters;
+
+	[[nodiscard]] bool operator==(const EditorScript&) const = default;
+};
+
+/// An act of the Land script tab of the editor: the stepper reads a land script, or does, skips or stops at its commands.
+/// The editor system of each computer keeps the stepper, and does the act at the same turn. Only a player with the editor
+/// claim sends it in a network game, and the game server refuses it from every other player.
+struct EditorLandScript
+{
+	enum class Act : uint8_t
+	{
+		/// The stepper reads the script of the land that the game loaded last
+		LoadedLand = 0,
+		/// The stepper reads the text of a land script of the editor, by the hash of its bytes
+		Open = 1,
+		Step = 2,
+		Continue = 3,
+		/// The stepper does the commands up to the command index, and not that command
+		RunTo = 4,
+		Skip = 5,
+		Restart = 6,
+		/// The breakpoint of the command index goes on or off
+		Breakpoint = 7,
+	};
+
+	Act act {Act::LoadedLand};
+	/// The command of RunTo and Breakpoint
+	uint32_t command {0};
+	/// The hash of the text of an Open (editor::mind_loads::HashOf)
+	uint64_t file {0};
+
+	[[nodiscard]] bool operator==(const EditorLandScript&) const = default;
+};
+
+/// The Scripts tab of the editor changes the program of the script machine: it compiles the edited source of a script,
+/// opens another program, or opens the program of the game again. The file goes to the game server on the game socket
+/// before the command, and the server sends it to each computer before the turn that holds the command. Only a player with
+/// the editor claim sends it in a network game, and the game server refuses it from every other player.
+struct EditorScriptProgram
+{
+	enum class Use : uint8_t
+	{
+		/// Each computer compiles the source of the file into the script id
+		Compile = 0,
+		/// The compiled program of the file takes the place of the program
+		Open = 1,
+		/// The program of the game takes the place of the program again. It uses no file.
+		GamesProgram = 2,
+	};
+
+	Use use {Use::Compile};
+	/// The hash of the bytes of the file (editor::mind_loads::HashOf), 0 for GamesProgram
+	uint64_t file {0};
+	/// The script of a compile
+	uint32_t script {0};
+
+	[[nodiscard]] bool operator==(const EditorScriptProgram&) const = default;
+};
+
+/// A debug cheat of the player of the command goes on or off (debug_cheats::Cheat). Only a player with the editor claim sends
+/// it in a network game, and the game server refuses it from every other player.
+struct DebugCheat
+{
+	uint8_t cheat {0};
+	bool on {false};
+
+	[[nodiscard]] bool operator==(const DebugCheat&) const = default;
+};
+
+/// The debug cheat of the editor skips to a land of the story after the first (story_land_skip). Only a single player
+/// game does it. The game server refuses it in every network game, because a network game has no lands of the story.
+struct DebugLandSkip
+{
+	uint8_t land {0};
+
+	[[nodiscard]] bool operator==(const DebugLandSkip&) const = default;
+};
+
+/// An act of the Advisors debug window on the advisors (debug_acts). Only a player with the debugger claim sends it in a
+/// network game, and the game server refuses it from every other player. Each computer does the act at the turn.
+struct DebugAdvisor
+{
+	enum class Act : uint8_t
+	{
+		/// The advisor flies out
+		Out,
+		/// The advisor appears where it is
+		Appear,
+		/// The advisor flies home
+		Home,
+		/// The advisor vanishes
+		Vanish,
+		/// The advisor flies to the place on the screen
+		Fly,
+		/// The advisor clings to the place on the screen
+		Cling,
+		/// The advisor points at the place on the screen
+		ScreenPoint,
+		/// The advisor points at the position in the world
+		PointAt,
+		/// The advisor looks at the position in the world
+		LookAt,
+		StopPointing,
+		StopLooking,
+		/// The advisor plays the animation at the place on the screen, at the speed
+		PlayAnim,
+		/// The advisor feels the emotion
+		Feel,
+	};
+	Act act {Act::Out};
+	/// The advisor: 1 the good one, 2 the evil one, or 0 for both
+	uint8_t advisor {0};
+	/// The place on the screen, as fractions across and down
+	glm::vec2 place {0.0f};
+	/// The position in the world
+	glm::vec3 position {0.0f};
+	/// When set, the advisor points out in the world, else near the screen
+	bool inWorld {false};
+	/// The animation (help::spirits::k_AnimSlots)
+	uint8_t anim {0};
+	/// The speed of the animation
+	float speed {1.0f};
+	/// The emotion
+	uint8_t emotion {0};
+
+	[[nodiscard]] bool operator==(const DebugAdvisor&) const = default;
+};
+
+/// A change of the World and the Bonus Creatures menus of the debug menu bar, or of the alignment slider of the Audio
+/// debug window (debug_acts). Only a player with the debugger claim sends it in a network game, and the game server
+/// refuses it from every other player. Each computer does the change at the turn.
+struct DebugWorld
+{
+	enum class Act : uint8_t
+	{
+		/// The time of the day goes to the value, in hours
+		TimeOfDay,
+		/// The alignment of the player goes to the value, -1 to 1
+		PlayerAlignment,
+		/// The bonus creature of the index is unlocked when the value is 1, and locked when it is 0
+		BonusCreature,
+	};
+	Act act {Act::TimeOfDay};
+	/// The player of an alignment (PlayerNames)
+	uint8_t player {0};
+	/// The bonus creature (creature_swap::Bonus)
+	uint8_t index {0};
+	float value {0.0f};
+
+	[[nodiscard]] bool operator==(const DebugWorld&) const = default;
+};
+
+/// The most bytes of a line of the debug Console that goes as a command
+inline constexpr size_t k_MostConsoleLineBytes = 512;
+
+/// A line of land script commands of the debug Console. Only a player with the debugger claim sends it in a network game,
+/// and the game server refuses it from every other player. Each computer runs the line at the turn.
+struct DebugConsoleLine
+{
+	std::string text;
+
+	[[nodiscard]] bool operator==(const DebugConsoleLine&) const = default;
+};
+
+/// An act of the Running tab of the Magic debug window (debug_acts). Only a player with the debugger claim sends it in a
+/// network game, and the game server refuses it from every other player. Each computer does the act at the turn, for the
+/// player of the command.
+struct DebugMagic
+{
+	enum class Act : uint8_t
+	{
+		/// The miracles go also outside the influence of their player when the value is on
+		IgnoreInfluence,
+		/// A dispenser of the miracle goes down at the position
+		PlaceDispenser,
+		/// A bubble of the miracle comes above the position
+		PlaceBubble,
+		/// The hand of the player gets the miracle
+		GiveToHand,
+		/// The worship site of the player makes the miracle for the hand
+		SummonFromWorship,
+		/// The player casts the miracle down on the position
+		CastAtPoint,
+		/// The player casts the miracle on the creature
+		CastOnCreature,
+		/// The hand of the player drops the miracle that it holds
+		DropSeed,
+		/// The prayer power of the player goes to the value
+		PrayerPower,
+		/// The prayer power of the player is infinite when the value is on
+		InfinitePrayer,
+	};
+	Act act {Act::IgnoreInfluence};
+	/// The miracle (MagicType)
+	uint8_t magic {0};
+	/// The position on the land that the window gives, before the window adds its height for a bubble or a cast
+	glm::vec3 position {0.0f};
+	/// The direction of the camera of the sender, for the effect of a cast
+	glm::vec3 forward {0.0f, 0.0f, 1.0f};
+	/// The creature of a cast on a creature
+	entt::entity creature {entt::null};
+	/// The prayer power
+	float value {0.0f};
+	bool on {false};
+
+	[[nodiscard]] bool operator==(const DebugMagic&) const = default;
+};
+
+/// An act of the Town miracles tab of the Magic debug window (debug_acts): a town gets a miracle or loses it. Only a
+/// player with the debugger claim sends it in a network game. Each computer does the act at the turn.
+struct DebugTownMiracle
+{
+	/// The number of the town
+	uint32_t town {0};
+	/// The miracle (MagicType)
+	uint8_t magic {0};
+	/// The town gets the miracle, else it loses it
+	bool give {true};
+	/// The town also gets the plain miracle of a power-up level
+	bool withPlain {true};
+	/// The town loses the plain miracle and each power-up level
+	bool allLevels {false};
+	/// A town with no worship site can then have its site
+	bool openSite {true};
+	/// The first land can also have the site
+	bool anyLand {true};
+
+	[[nodiscard]] bool operator==(const DebugTownMiracle&) const = default;
+};
+
+/// An act of the Weather debug window (debug_acts). Only a player with the debugger claim sends it in a network game.
+/// Each computer does the act at the turn.
+struct DebugWeather
+{
+	enum class Act : uint8_t
+	{
+		/// Each storm clears and the climates stop the new storms. Then the storm comes, if it has rain or snow.
+		Preset,
+		/// The storm comes over the whole island
+		ForceStorm,
+		/// Each storm clears
+		ClearStorms,
+		/// Each storm with lightning flashes with a bolt on its next turn
+		Bolt,
+		/// Each storm with lightning flashes with thunder on its next turn
+		Thunder,
+		/// All the snow on the land melts at once
+		MeltSnow,
+		/// The climates work when the value is on
+		Climates,
+		/// The climates make new storms when the value is on
+		ClimateStorms,
+		/// The storm clears over its time to fade
+		EndStorm,
+	};
+	Act act {Act::ClearStorms};
+	/// What the storm brings: the temperature, the rain, the snow and the cloud in percent, and the wind
+	int8_t temperature {0};
+	int8_t rain {0};
+	int8_t snow {0};
+	int8_t overcast {0};
+	int8_t windX {0};
+	int8_t windZ {0};
+	/// How long the storm lasts and how long it fades, in seconds
+	float seconds {600.0f};
+	float fadeSeconds {5.0f};
+	/// The least and the most seconds between the flashes with thunder, and between the flashes with a bolt
+	glm::vec2 thunderWait {0.0f};
+	glm::vec2 boltWait {0.0f};
+	/// How high the clouds are and how fast the rain falls. The climate gives them when they are 0.
+	float cloudHeight {0.0f};
+	float rainSpeed {0.0f};
+	/// The storm of an end
+	entt::entity storm {entt::null};
+	bool on {false};
+
+	[[nodiscard]] bool operator==(const DebugWeather&) const = default;
+};
+
+/// An act of the Moon debug window on the clock of the day and on the date of the moon (debug_acts). Only a player with
+/// the debugger claim sends it in a network game. Each computer does the act at the turn.
+struct DebugSky
+{
+	enum class Act : uint8_t
+	{
+		/// The script time goes to the hour
+		ScriptHour,
+		/// The clock of the day runs when the value is on
+		ClockRuns,
+		/// The moon takes its phase from the date
+		MoonDate,
+		/// The moon takes its phase from the date of the computer again
+		ComputerDate,
+		/// The moon takes its phase from the date of the computer again, and the clock runs
+		Reset,
+	};
+	Act act {Act::ScriptHour};
+	/// The script time, in hours
+	float hour {0.0f};
+	bool on {false};
+	/// The date, in seconds after 1970
+	int64_t date {0};
+
+	[[nodiscard]] bool operator==(const DebugSky&) const = default;
+};
+
+/// A throw of the Physics debug window (debug_thing_acts). Only a player with the debugger claim sends it in a network game,
+/// and the game server refuses it from every other player. Each computer does the throw at the turn.
+struct DebugPhysics
+{
+	/// The thing to throw, or none (or a thing that is not in the world) for a new static thing
+	entt::entity object {entt::null};
+	/// The type of the new static thing (MobileStaticInfo)
+	uint16_t type {0};
+	/// The new static thing goes this high above the land
+	float height {0.0f};
+	float scale {1.0f};
+	/// The place of the new static thing on the land, x and z. Each computer finds the height of the land at the turn.
+	glm::vec2 place {0.0f};
+	glm::vec3 velocity {0.0f};
+
+	[[nodiscard]] bool operator==(const DebugPhysics&) const = default;
+};
+
+/// The most bytes of the name of a particle file in a command of the Particles tab
+inline constexpr size_t k_MostParticleFileBytes = 64;
+
+/// An act of the Particles tab of the Magic debug window on the effects with the shared random numbers (debug_thing_acts).
+/// An effect with the random numbers of this computer shows only on this computer, and it goes as no command. Only a
+/// player with the debugger claim sends it in a network game, and the game server refuses it from every other player.
+struct DebugParticle
+{
+	enum class Act : uint8_t
+	{
+		/// A new effect with the shared random numbers, from the file or of the type
+		Start,
+		/// The effects stop or start their steps again
+		Pause,
+		/// Each effect closes down
+		CloseAll,
+		/// Each effect goes at once
+		DeleteAll,
+		/// The effect of the number closes down
+		Close,
+		/// The effect of the number goes at once
+		Delete,
+	};
+	Act act {Act::Start};
+	/// The name of the particle file, or empty for the type
+	std::string file;
+	/// The particle type (ParticleType)
+	uint8_t type {0};
+	glm::vec3 position {0.0f};
+	float magnitude {1.0f};
+	/// The player of the effect, 0 to 7
+	uint8_t player {0};
+	/// How the effect draws (particles::draw::DrawPath)
+	uint8_t drawPath {0};
+	/// The count of the nearest creatures and villagers that the effect gets to act on
+	uint8_t targets {0};
+	/// The number of the effect to close or delete. Only an effect with the shared random numbers has the same number on
+	/// each computer.
+	uint32_t effect {0};
+	/// Pause: true stops the steps
+	bool paused {false};
+
+	[[nodiscard]] bool operator==(const DebugParticle&) const = default;
+};
+
+/// The most villagers that one command of the Temple villagers window takes away
+inline constexpr size_t k_MostTakenVillagers = 64;
+
+/// An act of the Temple villagers debug window (debug_thing_acts). Only a player with the debugger claim sends it in a
+/// network game, and the game server refuses it from every other player. Each computer does the act at the turn.
+struct DebugTempleVillager
+{
+	enum class Act : uint8_t
+	{
+		/// The town takes the share of its people at worship, in the value
+		Share,
+		/// The town sends one more of its people to worship
+		SendOne,
+		/// The town calls one of its people back from worship
+		CallOneBack,
+		/// New villagers of the town stand round its home
+		Make,
+		/// The villager goes to the worship site of its town
+		SendToWorship,
+		/// The villagers that the window made go from the world
+		TakeAway,
+	};
+	Act act {Act::Share};
+	entt::entity town {entt::null};
+	/// The villager to send to worship
+	entt::entity villager {entt::null};
+	/// Make: the position of the home of the town
+	glm::vec3 home {0.0f};
+	/// Share: the share, 0 to 1
+	float value {0.0f};
+	/// Make: the tribe (Tribe), the job (VillagerNumber), the age in years and the count of the new villagers
+	uint8_t tribe {0};
+	uint8_t number {0};
+	uint8_t age {1};
+	uint8_t count {1};
+	/// Make: the new villagers go to worship
+	bool send {false};
+	/// TakeAway: the villagers, at most k_MostTakenVillagers
+	std::vector<entt::entity> villagers;
+
+	[[nodiscard]] bool operator==(const DebugTempleVillager&) const = default;
+};
+
+/// An act of the Path finding debug window on a villager (debug_thing_acts). Only a player with the debugger claim sends it
+/// in a network game, and the game server refuses it from every other player. Each computer does the act at the turn.
+struct DebugVillagerPath
+{
+	enum class Act : uint8_t
+	{
+		/// The villager goes to the position at once
+		Teleport,
+		/// The villager walks in a line to the position
+		MoveTo,
+		/// The villager gets the goal of its walk
+		Goal,
+		/// The villager gets the speed of its walk, in metres a second
+		Speed,
+	};
+	Act act {Act::Teleport};
+	entt::entity villager {entt::null};
+	glm::vec3 position {0.0f};
+	glm::ivec2 goal {0, 0};
+	float speed {0.0f};
+
+	[[nodiscard]] bool operator==(const DebugVillagerPath&) const = default;
+};
+
 /// What a command does
 using Action =
     std::variant<LeashKey, LeashTap, CreatureFeedback, HandTake, HandLetGo, HandTap, HandGive, LeashOrder, LeashPostTap,
                  HandReport, HandTwist, HandLock, HandUnlock, HandApply, TotemShare, CreatureBruise, FightGround, FightMove,
                  FightCharge, CreatureReaction, HandClick, SeedGesture, PlayerLeft, HandPick, PlayerJoined, MiracleRequest,
-                 MiracleRepeat, HandCast, HandCastUnlock, LeashPick, HandShakeOff, GripDust, HelpReport, HelpQuery,
+                 MiracleRepeat, HandCast, HandCastUnlock, LeashPick, HandShakeOff, HandSpotVisual, HelpReport, HelpQuery,
                  CreatureFightCheat, ViewReport, TempleLeashOff, GiveCallOff, CreatureTattoo, LeashLength, ChatSpeech,
                  ChatTaunt, QuickSave, QuickLoad, MusicMood, IconChargeStop, DialogueClick, PuzzleTap, FishScare,
-                 ObserversJoined, ObserversLeft, ObserverIn, ObserverOut, HandLockRelease>;
+                 ObserversJoined, ObserversLeft, ObserverIn, ObserverOut, HandLockRelease, EditorEdit, DebugCheat,
+                 EditorCreatureEdit, EditorCreatureAct, DebugLandSkip, EditorVillagerEdit, EditorCreatureSpawn,
+                 EditorLandStroke, EditorPath, EditorRemake, EditorMindLoad, EditorScript, EditorLandScript,
+                 EditorScriptProgram, DebugAdvisor, DebugWorld, DebugConsoleLine, DebugMagic, DebugTownMiracle, DebugWeather,
+                 DebugSky, DebugPhysics, DebugParticle, DebugTempleVillager, DebugVillagerPath>;
 
 /// A command and the player that sent it
 struct Command
@@ -624,6 +1369,77 @@ struct Command
 	       std::holds_alternative<ChatTaunt>(action);
 }
 
+/// Whether only a player with the editor claim sends the command: the edits of the editor and the debug cheats. The game server
+/// refuses these commands from a player whose join ticket has no editor claim.
+[[nodiscard]] constexpr bool OnlyEditorSends(const Action& action) noexcept
+{
+	return std::holds_alternative<EditorEdit>(action) || std::holds_alternative<DebugCheat>(action) ||
+	       std::holds_alternative<EditorCreatureEdit>(action) || std::holds_alternative<EditorCreatureAct>(action) ||
+	       std::holds_alternative<EditorVillagerEdit>(action) || std::holds_alternative<EditorCreatureSpawn>(action) ||
+	       std::holds_alternative<DebugLandSkip>(action) || std::holds_alternative<EditorLandStroke>(action) ||
+	       std::holds_alternative<EditorPath>(action) || std::holds_alternative<EditorRemake>(action) ||
+	       std::holds_alternative<EditorMindLoad>(action) || std::holds_alternative<EditorScript>(action) ||
+	       std::holds_alternative<EditorLandScript>(action) || std::holds_alternative<EditorScriptProgram>(action);
+}
+
+/// Whether only a player with the debugger claim sends the command: the acts of the debug windows and of the menus of the
+/// debug menu bar. The game server refuses these commands from a player whose join ticket has no debugger claim. An
+/// observer does not send them.
+[[nodiscard]] constexpr bool OnlyDebuggerSends(const Action& action) noexcept
+{
+	return std::holds_alternative<DebugAdvisor>(action) || std::holds_alternative<DebugWorld>(action) ||
+	       std::holds_alternative<DebugConsoleLine>(action) || std::holds_alternative<DebugMagic>(action) ||
+	       std::holds_alternative<DebugTownMiracle>(action) || std::holds_alternative<DebugWeather>(action) ||
+	       std::holds_alternative<DebugSky>(action) || std::holds_alternative<DebugPhysics>(action) ||
+	       std::holds_alternative<DebugParticle>(action) || std::holds_alternative<DebugTempleVillager>(action) ||
+	       std::holds_alternative<DebugVillagerPath>(action);
+}
+
+/// Whether the game server refuses the command from every player, also from a player with the editor claim. A network game
+/// has no lands of the story, so the server refuses the skip to a land of the story.
+[[nodiscard]] constexpr bool ServerAlwaysRefuses(const Action& action) noexcept
+{
+	return std::holds_alternative<DebugLandSkip>(action);
+}
+
+/// Whether the game server takes the command from an observer. An observer with the editor claim also sends the edits of the
+/// editor, also the edits, the acts, the new creatures and the tattoos of a creature, the edits of a villager, and the
+/// strokes and the paths of the land tools, the mind files of a creature, and the acts of the script tabs. The god of the
+/// observers has no citadel, so an observer sends no debug cheat.
+[[nodiscard]] constexpr bool ServerTakesFromObserver(const Action& action, bool editor) noexcept
+{
+	return ObserverSends(action) ||
+	       (editor &&
+	        (std::holds_alternative<EditorEdit>(action) || std::holds_alternative<EditorCreatureEdit>(action) ||
+	         std::holds_alternative<EditorCreatureAct>(action) || std::holds_alternative<EditorCreatureSpawn>(action) ||
+	         std::holds_alternative<EditorVillagerEdit>(action) || std::holds_alternative<CreatureTattoo>(action) ||
+	         std::holds_alternative<EditorLandStroke>(action) || std::holds_alternative<EditorPath>(action) ||
+	         std::holds_alternative<EditorRemake>(action) || std::holds_alternative<EditorMindLoad>(action) ||
+	         std::holds_alternative<EditorScript>(action) || std::holds_alternative<EditorLandScript>(action) ||
+	         std::holds_alternative<EditorScriptProgram>(action)));
+}
+
+/// The commands that wait for a turn: those that went and wait for the start of the next turn, and those in the open
+/// block, which go after the turns of this frame
+struct WaitingCommands
+{
+	std::vector<Command> sent;
+	std::vector<Command> open;
+
+	[[nodiscard]] bool Empty() const noexcept { return sent.empty() && open.empty(); }
+};
+
+/// The commands that wait after the load of a saved game, from the commands that wait in the game before the load. As in
+/// the original game, the load removes the blocks that went and wait for a turn. The open block stays and goes at once,
+/// so that the first turn of the loaded world does its commands. A saved game keeps no command, so the load of a save made
+/// in the temple keeps the leash on.
+[[nodiscard]] WaitingCommands KeptByLoad(WaitingCommands before);
+
+/// The commands that wait after a change of land in the same session, from the commands that wait before the change. As
+/// in the original game, the change removes the blocks that went and wait for a turn. The open block stays open and goes
+/// after the turns of the frame, so that the first turn of the new land does its commands.
+[[nodiscard]] WaitingCommands KeptByLandChange(WaitingCommands before);
+
 /// The commands that the players made and that the world did not see yet. The queue keeps no other game state, so that
 /// the game and the tests use it both.
 class CommandQueue
@@ -640,6 +1456,10 @@ public:
 	[[nodiscard]] std::vector<Command> TakeSent();
 	/// Remove all the commands, those that wait and those in the open block
 	void Clear();
+	/// The commands that wait, in the order that they go
+	[[nodiscard]] WaitingCommands Waiting() const;
+	/// Put back the commands that waited, in place of all the commands of the queue
+	void PutBack(WaitingCommands waiting);
 
 	/// The number of commands in the open block
 	[[nodiscard]] size_t OpenCount() const { return _open.size(); }

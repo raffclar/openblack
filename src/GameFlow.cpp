@@ -36,6 +36,7 @@
 #include "Commands/PlayerCommands.h"
 #include "Common/BufferedLogSink.h"
 #include "Common/DeveloperToolsGate.h"
+#include "Common/PlayerProfiles.h"
 #include "Game.h"
 #include "GameDetail.h"
 #include "Sound/ClipSounds.h"
@@ -59,7 +60,9 @@
 #include "ECS/Statistics.h"
 #include "ECS/Systems/BoatLaunchSystemInterface.h"
 #include "ECS/Systems/ChatSystemInterface.h"
+#include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/ClanCreatureSystemInterface.h"
+#include "ECS/Systems/CreatureCarryOverSystemInterface.h"
 #include "ECS/Systems/CreatureHandSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
@@ -221,6 +224,12 @@ void Game::FollowGameEnd()
 	// does not draw its band (vanilla-bugs 470).
 	const auto landNumber = Locator::entitiesRegistry::value().Context().mapScriptGlobals.landNumber;
 	const auto colour = looksOn ? glm::vec4(0.0f) : gui::statistics_box::PlayerColour(local, landNumber);
+	// Before the end box of a game end opens, all the boxes of the game close, and the interface comes back
+	Locator::gameInterface::value().CloseBoxesForGameEnd();
+	if (Locator::cinematicDirectorSystem::has_value())
+	{
+		Locator::cinematicDirectorSystem::value().AllBoxesClosed();
+	}
 	Locator::gameInterface::value().OpenEndGameBox({.box = *opened.endBox, .title = title, .colour = colour});
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The end box opens for player {}: {}", static_cast<int>(local), gui::ToUtf8(title));
 	// In a game on the internet, an end box of a decided game or of a god that is out sends the clan creature of the god
@@ -257,7 +266,7 @@ const std::filesystem::path& Game::ChallengePath()
 	const std::filesystem::path settingsFile(*_launchSwitches.settingsFile);
 	if (!fileSystem.Exists(settingsFile))
 	{
-		SPDLOG_LOGGER_WARN(spdlog::get("game"), "Settings file {} not found", settingsFile.generic_string());
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "Settings file {} not found", player_profiles::PathForLog(settingsFile));
 		return *_challengePath;
 	}
 	const auto bytes = fileSystem.ReadAll(settingsFile);
@@ -266,8 +275,8 @@ const std::filesystem::path& Game::ChallengePath()
 	if (folder.has_value())
 	{
 		_challengePath = std::filesystem::path(launch_switches::ChallengePath(*folder));
-		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Settings file {}: the challenge file is {}", settingsFile.generic_string(),
-		                   _challengePath->generic_string());
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Settings file {}: the challenge file is {}",
+		                   player_profiles::PathForLog(settingsFile), player_profiles::PathForLog(*_challengePath));
 	}
 	return *_challengePath;
 }
@@ -317,13 +326,6 @@ bool Game::RequestScenario(ScenarioRequest request)
 bool Game::LoadGodsRingMap() noexcept
 {
 	return Locator::landSystem::value().LoadGodsRingMap();
-}
-
-bool Game::LoadSavedLand(const std::filesystem::path& landPath, const std::filesystem::path& landscape,
-                         const std::function<bool()>& restore) noexcept
-{
-	return Locator::landSystem::value().LoadSavedLand(landPath, landscape, restore,
-	                                                  ecs::systems::LandSystemInterface::SavedLandUse::SavedGame);
 }
 
 void Game::StartLandAudio()
@@ -460,11 +462,8 @@ void Game::FollowPlaygroundTrip()
 		_boxesStayForTrip = false;
 		return;
 	}
-	// The saved game loads with its own pause. With no saved game, the game stays paused.
-	if (!trip.Leave())
-	{
-		SPDLOG_LOGGER_WARN(spdlog::get("game"), "No saved game loaded as the player left the Gods' Playground");
-	}
+	// The saved game loads after the draw of the frame, with its own pause. With no saved game, the game stays paused.
+	trip.Leave();
 }
 
 PlayerNames Game::LocalGodForGameEnd() const
@@ -485,6 +484,12 @@ void Game::EndGame(game_session::End end)
 	                   : end == game_session::End::Skirmish ? "the skirmish box shows"
 	                                                        : "the game continues as the profile picked");
 	SaveAsGameEnds(end, false);
+	// The skirmish ends, and the land stays under the skirmish box. The player's creature goes to the profile's files now,
+	// as the game writes it when it clears the land after the skirmish.
+	if (end == game_session::End::Skirmish && Locator::creatureCarryOverSystem::has_value())
+	{
+		Locator::creatureCarryOverSystem::value().EndGame();
+	}
 	// The next game has no previous profile until the Players page opens again
 	if (Locator::gameInterface::has_value())
 	{
@@ -513,6 +518,11 @@ void Game::StartNextGameWhenSaved()
 		Locator::gameInterface::value().SetPlayerProfile(gui::ToUtf16(profile->name), gui::ToUtf16(profile->creatureName),
 		                                                 profile->symbol, profile->settings);
 		RefreshPlayersPage();
+	}
+	// Each game sets the rule again: an intro that cannot play ends at once when no player profile exists
+	if (Locator::videoSystem::has_value())
+	{
+		Locator::videoSystem::value().SetFirstGame(profiles.GetProfileCount() == 0);
 	}
 	switch (game_session::NextStart(end).value_or(game_session::Start::NewGame))
 	{
@@ -558,6 +568,8 @@ game_session::ExitSave Game::ExitSaveAsGameEnds(game_session::End end) const
 	if (Locator::gameInterface::has_value())
 	{
 		facts.previousProfile = Locator::gameInterface::value().GetMenu().GetPreviousProfile();
+		facts.startQuestionWaits =
+		    Locator::gameInterface::value().GetSkipBox().IsActive() || _startQuestionAfterFrontEnd.has_value();
 	}
 	if (Locator::playerProfileSystem::has_value())
 	{
@@ -588,6 +600,15 @@ bool Game::SaveAsGameEnds(game_session::End end, bool quitting)
 		return saves.SaveOnExit(quitting);
 	case game_session::ExitSave::Previous:
 		break;
+	case game_session::ExitSave::Remove:
+		// The next start of the profile is a new game, with the start-of-game question
+		if (saves.HasExitSave())
+		{
+			saves.Delete(gamesave::k_ExitSlot);
+		}
+		SPDLOG_LOGGER_INFO(spdlog::get("game"),
+		                   "The game ends before the answer to the start-of-game question: no save on exit");
+		return false;
 	}
 	// The save goes to the profile that the player played before they picked another one. The game plays as that
 	// profile while it saves, and then plays as the profile picked again.
@@ -637,11 +658,6 @@ bool Game::ContinueFromExitSave() noexcept
 	}
 	ShowMenuOnStart();
 	return true;
-}
-
-void Game::LoadLandscape(const std::filesystem::path& path)
-{
-	Locator::landSystem::value().LoadLandscape(path);
 }
 
 void Game::SetTime(float time) noexcept

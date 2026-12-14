@@ -7,16 +7,18 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ComputerMindConquest.h"
 
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -70,6 +72,7 @@
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownHomes.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
@@ -153,10 +156,10 @@ float PowerOf(entt::entity player)
 	return power != nullptr ? power->power : 0.0f;
 }
 
+/// The adults and children of a town now. The game counts each villager that joins or leaves the town.
 uint32_t PeopleOf(entt::entity town)
 {
-	const auto* stats = Entities().TryGet<const TownStats>(town);
-	return stats != nullptr ? stats->adults + stats->children : 0;
+	return Entities().Valid(town) ? ecs::town_census::CountOf(Entities(), town).people : 0;
 }
 
 /// The belief of the town in each player of the game, by number. A land has 8 players, the neutral player last.
@@ -210,35 +213,45 @@ glm::vec3 PlaceForHand(const RuleContext& context, const map_coords::MapCoords& 
 // --- Choosing a town ---
 
 /// The miracles of the town as the god sees them
-std::vector<computer_mind_rules::TownMiracleFacts> TownMiraclesFor(const RuleContext& context, entt::entity town)
+std::vector<computer_mind_rules::TownMiracleFacts> TownMiraclesFor(RuleContext& context, entt::entity town)
 {
+	auto& registry = Entities();
+	// The icons do not change while the god works out its needs, so the god puts the icons in lists by town one time
+	if (!context.townIcons.has_value())
+	{
+		auto& byTown = context.townIcons.emplace();
+		registry.Each<const TownCentreIcon>(
+		    [&byTown](entt::entity entity, const TownCentreIcon& icon) { byTown[icon.town].push_back(entity); });
+	}
 	std::vector<computer_mind_rules::TownMiracleFacts> facts;
+	const auto found = context.townIcons->find(town);
+	if (found == context.townIcons->end())
+	{
+		return facts;
+	}
 	const auto god = PlayerEntity(context.player);
-	const auto* player = god != entt::null ? Entities().TryGet<const Player>(god) : nullptr;
+	const auto* player = god != entt::null ? registry.TryGet<const Player>(god) : nullptr;
 	const auto& requested = context.state.mind.castRequested;
-	Entities().Each<const TownCentreIcon>([&](const TownCentreIcon& icon) {
-		if (icon.town != town)
-		{
-			return;
-		}
-		const auto type = PlainType(icon.seed);
+	for (const auto entity : found->second)
+	{
+		const auto type = PlainType(registry.Get<const TownCentreIcon>(entity).seed);
 		const auto index = static_cast<size_t>(type);
 		facts.push_back({
 		    .enabled = player != nullptr && player_miracles::IsMagicTypeEnabled(player->miracles, type),
 		    .requested = index < requested.size() && requested.at(index) != 0,
 		});
-	});
+	}
 	return facts;
 }
 
 /// How much the god wants to win the town of the owner
-float TownWorthFor(const RuleContext& context, entt::entity town, PlayerNames owner, entt::entity ownerEntity, float godPeople)
+float TownWorthFor(RuleContext& context, entt::entity town, PlayerNames owner, entt::entity ownerEntity, float godPeople)
 {
 	const float wish = computer_mind_rules::TownMiracleWish(TownMiraclesFor(context, town));
 	const float share = computer_mind_rules::TownPeopleShare(PeopleOf(town), godPeople, wish);
 	const float cut = computer_mind_rules::RivalPowerCut(owner == PlayerNames::NEUTRAL, PowerOf(ownerEntity),
 	                                                     PowerOf(PlayerEntity(context.player)));
-	const auto coords = CoordsOfThing(town);
+	const auto coords = FlatCoordsOfThing(town);
 	const float distance = coords.has_value() ? gutils::GetDistanceInMetres(context.state.hand.coords, *coords) : 0.0f;
 	const float near = computer_mind_rules::TownNearness(distance);
 	const auto belief = BeliefOf(town);
@@ -249,16 +262,33 @@ float TownWorthFor(const RuleContext& context, entt::entity town, PlayerNames ow
 	return computer_mind_rules::TownWorth(share, wish, hold, cut, near);
 }
 
-/// The town of the owner that the god wants most, and how much it wants it, not more than 1
-std::pair<float, entt::entity> MostWantedTownOf(const RuleContext& context, PlayerNames owner, entt::entity ownerEntity)
+/// The towns of the player, as TownsOf gives them. The towns do not change while the god works out its needs, so the god
+/// puts the towns of all the players in order one time.
+std::span<const entt::entity> KnownTownsOf(RuleContext& context, PlayerNames player)
 {
-	uint32_t people = 0;
-	for (const auto town : TownsOf(context.player))
+	if (!context.towns.has_value())
 	{
-		people += PeopleOf(town);
+		std::unordered_map<PlayerNames, std::vector<std::pair<uint32_t, entt::entity>>> gained;
+		Entities().Each<const Town>(
+		    [&gained](entt::entity entity, const Town& town) { gained[town.owner].emplace_back(town.gained, entity); });
+		auto& byOwner = context.towns.emplace();
+		for (auto& [owner, towns] : gained)
+		{
+			byOwner.emplace(owner, InGainedOrder(std::move(towns)));
+		}
 	}
-	const float godPeople = computer_mind_rules::PeopleCount(people);
-	const auto towns = TownsOf(owner);
+	const auto found = context.towns->find(player);
+	return found != context.towns->end() ? std::span<const entt::entity>(found->second) : std::span<const entt::entity> {};
+}
+
+/// The search of MostWantedTownOf, with no known answer
+std::pair<float, entt::entity> FindMostWantedTownOf(RuleContext& context, PlayerNames owner, entt::entity ownerEntity)
+{
+	// The people of the god are the people that its towns counted in its last turn, each town after its own turn
+	const auto& counted = Entities().Context().peopleCountedInTurn;
+	const auto god = static_cast<size_t>(context.player);
+	const float godPeople = computer_mind_rules::PeopleCount(god < counted.size() ? counted.at(god) : 0);
+	const auto towns = KnownTownsOf(context, owner);
 	std::vector<float> worths;
 	worths.reserve(towns.size());
 	for (const auto town : towns)
@@ -271,6 +301,22 @@ std::pair<float, entt::entity> MostWantedTownOf(const RuleContext& context, Play
 		return {0.0f, entt::null};
 	}
 	return {computer_mind_rules::CappedWorth(worths[*best]), towns[*best]};
+}
+
+/// The town of the owner that the god wants most, and how much it wants it, not more than 1. The world does not change
+/// until the context forgets its searches, so the rules that ask for the same owner again get the same answer.
+std::pair<float, entt::entity> MostWantedTownOf(RuleContext& context, PlayerNames owner, entt::entity ownerEntity)
+{
+	const auto known = std::ranges::find_if(context.wantedTowns, [owner, ownerEntity](const WantedTown& wanted) {
+		return wanted.owner == owner && wanted.ownerEntity == ownerEntity;
+	});
+	if (known != context.wantedTowns.end())
+	{
+		return {known->worth, known->town};
+	}
+	const auto [worth, town] = FindMostWantedTownOf(context, owner, ownerEntity);
+	context.wantedTowns.push_back({.owner = owner, .ownerEntity = ownerEntity, .worth = worth, .town = town});
+	return {worth, town};
 }
 
 /// The town of all the players and the neutral player that the god most wants to win is the node's object. The god
@@ -633,7 +679,7 @@ float ThrowToImpress(RuleContext& context, computer_mind::Mind& mind, uint16_t n
 	if (value < 1.0f)
 	{
 		// Short of a full value, the god looks at the places again
-		spot = TownImpressPlace(town, hand);
+		spot = TownImpressPlaceAgain(town, hand, spot);
 		value = spot.has_value() ? spot->value : 0.0f;
 		if (spot.has_value())
 		{
@@ -729,32 +775,23 @@ float computer_world::CreatureToTown(RuleContext& context, computer_mind::Mind& 
 	return wish;
 }
 
-entt::entity computer_world::BestThingNear(RuleContext& context, const map_coords::MapCoords& centre, float radius,
-                                           const ThingScore& score)
+namespace
 {
-	if (!Locator::entitiesMap::has_value())
-	{
-		return entt::null;
-	}
+
+/// The things of the map cells around the centre, in the order of a search. A cell off the map or with no things is not
+/// in the area. A thing with no place is not in the area.
+SearchArea MakeArea(const map_coords::MapCoords& centre, float radius)
+{
 	const auto& map = Locator::entitiesMap::value();
 	const auto xs = computer_mind_rules::SearchCells(centre.x, radius);
 	const auto zs = computer_mind_rules::SearchCells(centre.z, radius);
-	float best = 0.0f;
-	entt::entity found = entt::null;
-	const auto look = [&centre, radius, &score](std::span<const entt::entity> things, float& cellBest,
-	                                            entt::entity& cellFound) {
+	SearchArea area {.centre = centre, .radius = radius};
+	const auto add = [&area, &centre](std::span<const entt::entity> things) {
 		for (const auto thing : things)
 		{
-			const auto coords = CoordsOfThing(thing);
-			if (!coords.has_value())
+			if (const auto coords = FlatCoordsOfThing(thing); coords.has_value())
 			{
-				continue;
-			}
-			const float distance = gutils::GetDistanceInMetres(centre, *coords);
-			if (const auto kept = computer_mind_rules::SearchKeeps(score(thing), distance, radius, cellBest))
-			{
-				cellBest = *kept;
-				cellFound = thing;
+				area.things.push_back({.thing = thing, .distance = gutils::GetDistanceInMetres(centre, *coords)});
 			}
 		}
 	};
@@ -772,51 +809,111 @@ entt::entity computer_world::BestThingNear(RuleContext& context, const map_coord
 				continue;
 			}
 			const auto id = ecs::MapInterface::CellId(static_cast<uint16_t>(x), static_cast<uint16_t>(z));
-			const auto fixed = map.GetFixedInGridCell(id);
-			const auto mobile = map.GetMobileInGridCell(id);
-			// A cell with no things gives nothing, so the search does not ask for its influence
-			if (fixed.empty() && mobile.empty())
+			const auto first = static_cast<uint32_t>(area.things.size());
+			add(map.GetFixedInGridCell(id));
+			add(map.GetMobileInGridCell(id));
+			const auto last = static_cast<uint32_t>(area.things.size());
+			if (last != first)
 			{
-				continue;
-			}
-			const auto key = (static_cast<uint32_t>(x) << 16u) | static_cast<uint32_t>(z);
-			auto known = context.searchCells.find(key);
-			if (known != context.searchCells.end() && !known->second)
-			{
-				continue;
-			}
-			// The search looks at the things of the cell as if the cell were in the influence. When it keeps none of them,
-			// the cell changes nothing whatever its influence, so the search does not ask for it. A question about
-			// influence and the scores of the things change nothing in the world.
-			float cellBest = best;
-			entt::entity cellFound = entt::null;
-			look(fixed, cellBest, cellFound);
-			look(mobile, cellBest, cellFound);
-			if (cellFound == entt::null)
-			{
-				continue;
-			}
-			if (known == context.searchCells.end())
-			{
-				known = context.searchCells.emplace(key, ecs::ally_influence::InfluenceWithAllies(context.player, cell) > 0.0f)
-				            .first;
-			}
-			if (known->second)
-			{
-				best = cellBest;
-				found = cellFound;
+				area.cells.push_back({.key = (static_cast<uint32_t>(x) << 16u) | static_cast<uint32_t>(z),
+				                      .centre = cell,
+				                      .first = first,
+				                      .last = last});
 			}
 		}
 	}
+	return area;
+}
+
+/// The area of a search around the centre. The world does not change until the context forgets its searches, so the
+/// searches with the same centre and radius use the same area.
+const SearchArea& AreaOf(RuleContext& context, const map_coords::MapCoords& centre, float radius)
+{
+	const auto known = std::ranges::find_if(
+	    context.areas, [&centre, radius](const SearchArea& area) { return area.centre == centre && area.radius == radius; });
+	if (known != context.areas.end())
+	{
+		return *known;
+	}
+	return context.areas.emplace_back(MakeArea(centre, radius));
+}
+
+/// The search of BestThingNear, with no known result
+entt::entity SearchThingNear(RuleContext& context, const map_coords::MapCoords& centre, float radius, ThingScore score)
+{
+	const auto& area = AreaOf(context, centre, radius);
+	const auto things = std::span<const AreaThing>(area.things);
+	float best = 0.0f;
+	entt::entity found = entt::null;
+	for (const auto& cell : area.cells)
+	{
+		auto known = context.searchCells.find(cell.key);
+		if (known != context.searchCells.end() && !known->second)
+		{
+			continue;
+		}
+		// The search looks at the things of the cell as if the cell were in the influence. When it keeps none of them,
+		// the cell changes nothing whatever its influence, so the search does not ask for it. A question about influence
+		// and the scores of the things change nothing in the world.
+		float cellBest = best;
+		entt::entity cellFound = entt::null;
+		for (const auto& [thing, distance] : things.subspan(cell.first, cell.last - cell.first))
+		{
+			if (const auto kept = computer_mind_rules::SearchKeeps(score(thing), distance, radius, cellBest))
+			{
+				cellBest = *kept;
+				cellFound = thing;
+			}
+		}
+		if (cellFound == entt::null)
+		{
+			continue;
+		}
+		if (known == context.searchCells.end())
+		{
+			known = context.searchCells
+			            .emplace(cell.key, ecs::ally_influence::InfluenceWithAllies(context.player, cell.centre) > 0.0f)
+			            .first;
+		}
+		if (known->second)
+		{
+			best = cellBest;
+			found = cellFound;
+		}
+	}
+	return found;
+}
+
+} // namespace
+
+entt::entity computer_world::BestThingNear(RuleContext& context, const map_coords::MapCoords& centre, float radius,
+                                           ThingScore score)
+{
+	if (!Locator::entitiesMap::has_value())
+	{
+		return entt::null;
+	}
+	// The world does not change until the context forgets its searches, so the same search finds the same thing again
+	const auto known = std::ranges::find_if(context.searches, [&centre, radius, score](const KnownSearch& search) {
+		return search.centre == centre && search.radius == radius && search.score == score;
+	});
+	if (known != context.searches.end())
+	{
+		return known->found;
+	}
+	const auto found = SearchThingNear(context, centre, radius, score);
+	context.searches.push_back({.centre = centre, .radius = radius, .score = score, .found = found});
 	return found;
 }
 
 bool computer_world::CanPlayerThrow(entt::entity thing)
 {
 	auto& registry = Entities();
+	const auto kind = ThrowKindOf(thing);
+	// Only a thing like a rock needs its radius, so the check does not measure the other things
+	const float radius = kind == computer_mind_rules::ThrowKind::RockLike ? object_measures::TwoDRadius(registry, thing) : 0.0f;
 	const auto* pot = registry.TryGet<const Pot>(thing);
-	const float radius = object_measures::TwoDRadius(registry, thing);
-	return computer_mind_rules::CanBeThrownByPlayer(ThrowKindOf(thing), radius, pot != nullptr ? pot->amount : 0);
+	return computer_mind_rules::CanBeThrownByPlayer(kind, radius, pot != nullptr ? pot->amount : 0);
 }
 
 float computer_world::PullPastEdge(const RuleContext& context, const map_coords::MapCoords& edge,

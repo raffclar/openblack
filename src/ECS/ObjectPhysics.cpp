@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <numbers>
 #include <optional>
 
@@ -72,6 +73,8 @@
 #include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
+#include "ECS/TreeAlignment.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -132,18 +135,15 @@ bool OfTown(const Registry& registry, entt::entity thing)
 	{
 		return registry.Valid(flag->town) && registry.AllOf<Town>(flag->town);
 	}
-	bool found = false;
 	if (const auto* abode = registry.TryGet<const Abode>(thing))
 	{
-		registry.Each<const Town>(
-		    [&found, abode](entt::entity, const Town& town) { found = found || town.id == abode->townId; });
+		return town_census::TownByNumber(registry, abode->townId) != entt::null;
 	}
-	else if (const auto* field = registry.TryGet<const Field>(thing))
+	if (const auto* field = registry.TryGet<const Field>(thing))
 	{
-		registry.Each<const Town>(
-		    [&found, field](entt::entity, const Town& town) { found = found || static_cast<int>(town.id) == field->town; });
+		return town_census::TownBySignedNumber(registry, field->town) != entt::null;
 	}
-	return found;
+	return false;
 }
 
 /// The scenic forest of a thing's town, when it belongs to a town that has one
@@ -164,14 +164,13 @@ std::optional<uint32_t> TownScenicForest(const Registry& registry, entt::entity 
 		townId = field->town;
 	}
 	std::optional<uint32_t> forest;
-	if (townId.has_value())
+	// A town number is never below zero, and it is never above the largest number that a town can have
+	if (townId.has_value() && *townId >= 0 && *townId <= static_cast<int64_t>(std::numeric_limits<uint32_t>::max()))
 	{
-		registry.Each<const Town>([&forest, townId](entt::entity, const Town& town) {
-			if (static_cast<int64_t>(town.id) == *townId)
-			{
-				forest = town.scenicForest;
-			}
-		});
+		if (const auto town = town_census::TownByNumber(registry, static_cast<uint32_t>(*townId)); town != entt::null)
+		{
+			forest = registry.Get<const Town>(town).scenicForest;
+		}
 	}
 	return forest;
 }
@@ -260,13 +259,11 @@ void Replant(const PhysicsEntry* entry, entt::entity tree)
 	{
 		Locator::creatureMindSystem::value().PlayerDid(objects::k_DeedPlantTree, position, tree, player);
 	}
-	if (Locator::alignmentSystem::has_value() && Locator::infoConstants::has_value() && player != PlayerNames::NEUTRAL)
+	// A planted tree is good for the alignment of the player, also of the neutral player
+	if (Locator::alignmentSystem::has_value() && Locator::infoConstants::has_value())
 	{
-		auto& alignment = Locator::alignmentSystem::value();
-		const float change = Locator::infoConstants::value().player.treePullPutAlignmentChange;
-		const float damped = magic::DampAlignmentChange(change, alignment.GetPlayerAlignment(player));
-		alignment.AddToHistory(player, ecs::components::AlignmentCause::Tree, damped);
-		alignment.AddPendingAlignment(player, damped);
+		tree_alignment::TreeMoved(Locator::alignmentSystem::value(), player,
+		                          Locator::infoConstants::value().player.treePullPutAlignmentChange, true);
 	}
 }
 
@@ -661,7 +658,8 @@ void object_physics::ConsiderArtefact(const PhysicsEntry* entry, entt::entity ob
 	const auto* info = world_objects::InfoOf(object);
 	const auto* transform = registry.TryGet<const Transform>(object);
 	// Nor a thing a script holds
-	if (info == nullptr || transform == nullptr || !(info->artifactMultiplier > 0.0f) || registry.AllOf<InScript>(object) ||
+	if (info == nullptr || transform == nullptr ||
+	    !artefact_rules::CanBecomeArtefact(info->artifactMultiplier, registry.AllOf<InScript>(object)) ||
 	    !Locator::artefactSystem::has_value())
 	{
 		return;
@@ -728,13 +726,7 @@ entt::entity object_physics::TownOfBuilding(const Registry& registry, entt::enti
 	}
 	else if (const auto* abode = registry.TryGet<const Abode>(building))
 	{
-		const auto townId = abode->townId;
-		registry.Each<const Town>([&town, townId](entt::entity entity, const Town& data) {
-			if (data.id == townId)
-			{
-				town = entity;
-			}
-		});
+		town = town_census::TownByNumber(registry, abode->townId);
 	}
 	return town != entt::null && registry.Valid(town) && registry.AllOf<Town>(town) ? town : entt::null;
 }

@@ -7,13 +7,14 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreaturePenSystem.h"
 
 #include <utility>
 #include <vector>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include "3D/L3DMesh.h"
@@ -29,7 +30,9 @@
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
+#include "ECS/ThingMapPlace.h"
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
 
@@ -70,17 +73,11 @@ CreaturePenSystem::World GameWorld()
 	};
 }
 
-/// A player's temple, whose heart stands; none when the player has none
+/// The own temple of a player while it stands; none when the player has none
 std::optional<entt::entity> TempleOf(const ecs::Registry& registry, PlayerNames owner)
 {
-	std::optional<entt::entity> found;
-	registry.Each<const Temple>([&found, owner](entt::entity entity, const Temple& temple) {
-		if (!found.has_value() && temple.owner == owner)
-		{
-			found = entity;
-		}
-	});
-	return found;
+	const auto temple = ecs::own_temple::Of(registry, owner);
+	return temple != entt::null ? std::optional(temple) : std::nullopt;
 }
 } // namespace
 
@@ -144,7 +141,10 @@ void CreaturePenSystem::CreatureTurn(ecs::Registry& registry, entt::entity entit
 			const bool built = !registry.AllOf<BuildProgress>(*temple);
 			if (built && leash != nullptr && leash->home.has_value() && templeTransform != nullptr)
 			{
-				const auto distance = gutils::GetDistanceInMetres(transform.position, *leash->home);
+				// The distance goes from the map position of the creature, which its last turn gave it, to the map position
+				// of its home. The walls test the place of its body.
+				const auto home = leash->homeOnMap.value_or(map_coords::FromMetres(glm::vec2(leash->home->x, leash->home->z)));
+				const auto distance = gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, entity), home);
 				if (distance <= temple_pen::k_OuterRadius)
 				{
 					const auto between = temple_pen::BetweenWalls(temple_pen::MapPlace(templeTransform->position),
@@ -157,8 +157,9 @@ void CreaturePenSystem::CreatureTurn(ecs::Registry& registry, entt::entity entit
 				}
 			}
 		}
-		creature.penSize = penSize;
-		const auto shown = ShownSize(creature);
-		transform.scale = glm::vec3(_world.drawnScale(creature.species, shown));
+		// Once a turn, at the start of its turn, its body shows its own size, or the smaller size in its pen. What changes
+		// its size later in the turn shows from its next turn.
+		ShowAtSize(creature, penSize.value_or(creature.size));
+		transform.scale = glm::vec3(_world.drawnScale(creature.species, ShownSize(creature)));
 	}
 }

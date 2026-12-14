@@ -328,30 +328,13 @@ TEST(CreatureMode, CreatureKeyLocksOntoYourCreatureAndLetsGo)
 	EXPECT_EQ(creature_mode::OnCreatureKey(theirs, std::nullopt), KeyAction::None);
 }
 
-TEST(CreatureMode, DoubleClickIsTwoQuickPressesOnTheSameCreature)
+TEST(CreatureMode, TheSecondPressOfADoubleClickLocksOntoTheCreatureUnderTheHand)
 {
 	const auto creature = static_cast<entt::entity>(3);
-	const auto other = static_cast<entt::entity>(5);
-	creature_mode::DoubleClicks clicks;
-	EXPECT_FALSE(clicks.OnPress({.milliseconds = 1000, .screen = {100.0f, 100.0f}, .creature = creature}).has_value());
-	EXPECT_EQ(clicks.OnPress({.milliseconds = 1300, .screen = {101.0f, 99.0f}, .creature = creature}), creature);
-	// A third quick press starts again
-	EXPECT_FALSE(clicks.OnPress({.milliseconds = 1400, .screen = {101.0f, 99.0f}, .creature = creature}).has_value());
-
-	// Too slow
-	creature_mode::DoubleClicks slow;
-	EXPECT_FALSE(slow.OnPress({.milliseconds = 0, .creature = creature}).has_value());
-	EXPECT_FALSE(slow.OnPress({.milliseconds = 501, .creature = creature}).has_value());
-	// The mouse moved off the first press
-	creature_mode::DoubleClicks moved;
-	EXPECT_FALSE(moved.OnPress({.milliseconds = 0, .screen = {0.0f, 0.0f}, .creature = creature}).has_value());
-	EXPECT_FALSE(moved.OnPress({.milliseconds = 100, .screen = {5.0f, 0.0f}, .creature = creature}).has_value());
-	// Another creature, or the land
-	creature_mode::DoubleClicks others;
-	EXPECT_FALSE(others.OnPress({.milliseconds = 0, .creature = creature}).has_value());
-	EXPECT_FALSE(others.OnPress({.milliseconds = 100, .creature = other}).has_value());
-	EXPECT_FALSE(others.OnPress({.milliseconds = 200}).has_value());
-	EXPECT_FALSE(others.OnPress({.milliseconds = 300}).has_value());
+	EXPECT_EQ(creature_mode::DoubleClickedCreature({.doublePress = true, .creature = creature}), creature);
+	// A plain press, or a double click on the land, locks onto nothing
+	EXPECT_FALSE(creature_mode::DoubleClickedCreature({.doublePress = false, .creature = creature}).has_value());
+	EXPECT_FALSE(creature_mode::DoubleClickedCreature({.doublePress = true}).has_value());
 }
 
 TEST(CreatureMode, PassesOutWhenAStatusReachesAHundredPercent)
@@ -449,7 +432,7 @@ TEST(CreatureMode, TemplePenTakesTheFloatProductBeforeItTruncates)
 	// The float product rounds up to the next whole unit, which the exact product does not reach. The game keeps the
 	// float product.
 	const auto places = FakeMarkedPlaces(16, {0.0f, 0.0f, 0.0f});
-	const float metres = std::bit_cast<float>(0x44ECFF24u);
+	const auto metres = std::bit_cast<float>(0x44ECFF24u);
 	const double exact = static_cast<double>(metres) * static_cast<double>(map_coords::k_FixedPerMetre);
 	ASSERT_LT(exact, std::floor(exact) + 1.0);
 	const auto pen = creature_mode::TemplePenOnMap({metres, 0.0f, metres}, 0.0f, 1.0f, places);
@@ -480,7 +463,7 @@ TEST(CreatureMode, TemplePenMapPositionIsAFloatProductTruncated)
 	// The product rounds to a float before the truncation: the exact product is just below 26836758, the float product
 	// is 26836758
 	const auto places = FakeMarkedPlaces(16, {0.0f, 0.0f, 0.0f});
-	const float x = std::bit_cast<float>(0x457FEF6Du);
+	const auto x = std::bit_cast<float>(0x457FEF6Du);
 	const auto pen = creature_mode::TemplePen({x, 0.0f, 0.0f}, 0.0f, 1.0f, places);
 	ASSERT_TRUE(pen.has_value());
 	EXPECT_EQ(std::bit_cast<uint32_t>(pen->x), 0x457FEF6Eu);
@@ -526,6 +509,16 @@ TEST(CreatureCave, FactsCutPercentagesShort)
 	EXPECT_EQ(facts.strength, 42);
 	EXPECT_EQ(facts.fatness, 35);
 	EXPECT_FLOAT_EQ(facts.alignment, -1.0f);
+	// The game never changes the illness of the body, so it stays 0
+	EXPECT_EQ(facts.illness, 0.0f);
+}
+
+TEST(CreatureCave, FactsNameTheSpellOnTheCreature)
+{
+	creature_cave::Snapshot snapshot;
+	EXPECT_FALSE(creature_cave::FactsOf(snapshot).miracleApplied.has_value());
+	snapshot.spellOn = 4;
+	EXPECT_EQ(creature_cave::FactsOf(snapshot).miracleApplied, 4);
 }
 
 TEST(CreatureCave, FactsTellOfTheMind)

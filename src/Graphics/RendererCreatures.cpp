@@ -8,7 +8,7 @@
  *******************************************************************************/
 
 // The renderer is one of the locator's implementations
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
@@ -27,7 +27,6 @@
 #include <vector>
 
 #include <bgfx/bgfx.h>
-#include <glm/gtx/norm.hpp>
 #include <spdlog/spdlog.h>
 
 #include "3D/ChimneySmoke.h"
@@ -59,6 +58,7 @@
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/HandMorph.h"
+#include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mist.h"
 #include "ECS/Components/PlayerCreatures.h"
 #include "ECS/Components/Transform.h"
@@ -73,6 +73,7 @@
 #include "EngineConfig.h"
 #include "Game.h"
 #include "Graphics/DebugLines.h"
+#include "Graphics/DrawnFrame.h"
 #include "Graphics/FrameBuffer.h"
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/HandLight.h"
@@ -99,10 +100,7 @@ namespace openblack::graphics::detail
 float CreatureLandLightScale(RenderPass viewId)
 {
 	constexpr float k_ReflectionLight = 0.5f;
-	return viewId == RenderPass::Reflection || viewId == RenderPass::ReflectionTranslucent ||
-	               viewId == RenderPass::ReflectionMirrored
-	           ? k_ReflectionLight
-	           : 1.0f;
+	return IsMirrorView(viewId) ? k_ReflectionLight : 1.0f;
 }
 } // namespace openblack::graphics::detail
 
@@ -158,8 +156,9 @@ void Renderer::DrawCreatureEyes(const DrawSceneDesc& desc, const ecs::components
 
 	// While the creature fizzes, its eyes fizz with it, each piece drawn twice as its body is, just after it: but through
 	// the one static all the creatures' eyes share. A frozen eye is drawn frozen instead.
-	const bool fizzing = creature_fizz_look::EyesFizz(fizz, freeze) && Locator::creatureFizzSystem::has_value();
-	const auto scroll = fizzing ? Locator::creatureFizzSystem::value().EyeStaticScroll() : glm::vec2(0.0f);
+	const auto& eyeStatic = desc.frame->creatures.eyeStaticScroll;
+	const bool fizzing = creature_fizz_look::EyesFizz(fizz, freeze) && eyeStatic.has_value();
+	const auto scroll = fizzing ? *eyeStatic : glm::vec2(0.0f);
 	auto sortDepth = fizzSortDepth;
 	// Drawn as usual, the eyeball adds the glass environment map, as each of its primitives' materials says. A fizzing or
 	// frozen eye is drawn without it.
@@ -257,9 +256,7 @@ void Renderer::DrawCreatureHair(const DrawSceneDesc& desc, const ecs::components
 	const auto viewId = static_cast<bgfx::ViewId>(pass);
 	const auto* program = _shaderManager->GetShader("CreatureHair");
 	// The hair takes the land's light and colour under the creature, and the haze at it, as its body does
-	const auto extent = Locator::terrainSystem::value().GetExtent();
-	const auto islandExtent = glm::vec4(extent.minimum, extent.maximum);
-	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+	const bool inTemple = desc.frame->templeActive;
 	const bool landLit = !inTemple && _landLightTexture.has_value();
 	const glm::vec4 u_landLight {landLit ? 1.0f : 0.0f, CreatureLandLightScale(desc.viewId), 0.0f, 0.0f};
 	const glm::vec4 u_hairOrigin {origin, 0.0f};
@@ -352,7 +349,6 @@ void Renderer::DrawCreatureHair(const DrawSceneDesc& desc, const ecs::components
 		{
 			program->SetTextureSampler("s_hairKept", 9, *_whiteTexture);
 		}
-		program->SetUniformValue("u_islandExtent", &islandExtent);
 		program->SetUniformValue("u_landLight", &u_landLight);
 		program->SetUniformValue("u_hairOrigin", &u_hairOrigin);
 		program->SetUniformValue("u_hairAlphaCutOff", &u_hairAlphaCutOff);
@@ -627,8 +623,6 @@ void Renderer::SubmitHairLightTexels(bgfx::ViewId viewId, float row, const HairL
 {
 	using namespace creature_hair_light;
 	const auto* program = _shaderManager->GetShader("HairLightKept");
-	const auto extent = Locator::terrainSystem::value().GetExtent();
-	const auto islandExtent = glm::vec4(extent.minimum, extent.maximum);
 	const auto scale = source != nullptr ? source->landLightScale : 1.0f;
 	const glm::vec4 u_landLight {landLit ? 1.0f : 0.0f, scale, 0.0f, 0.0f};
 	const glm::vec4 u_hairOrigin {source != nullptr ? source->origin : glm::vec3(0.0f), 0.0f};
@@ -665,13 +659,12 @@ void Renderer::SubmitHairLightTexels(bgfx::ViewId viewId, float row, const HairL
 		{
 			program->SetTextureSampler("s_worldColours", 9, *_whiteTexture);
 		}
-		program->SetUniformValue("u_islandExtent", &islandExtent);
 		program->SetUniformValue("u_landLight", &u_landLight);
 		program->SetUniformValue("u_hairOrigin", &u_hairOrigin);
 		program->SetUniformValue("u_hairLight", &u_hairLight);
 		program->SetUniformValue("u_hairAdded", &u_hairAdded);
 		program->SetUniformValue("u_hairView", &hairView);
-		program->SetUniformValue("u_haze", &haze[0]);
+		program->SetUniformValue("u_haze", haze.data());
 		program->SetUniformValue("u_hazeColour", &haze[1]);
 		SubmitLandQuad(viewId, *program, {texel, row}, {texel + 1.0f, row + 1.0f}, {texel, 0.0f}, {texel, 0.0f},
 		               BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
@@ -680,7 +673,7 @@ void Renderer::SubmitHairLightTexels(bgfx::ViewId viewId, float row, const HairL
 
 void Renderer::KeepWorldBodyColours() const
 {
-	const bool landFrame = !(Locator::temple::has_value() && Locator::temple::value().Active());
+	const bool landFrame = !DrawsTemple();
 	auto& kept = _worldBodyColours;
 	if (landFrame)
 	{
@@ -693,7 +686,7 @@ void Renderer::KeepWorldBodyColours() const
 		return;
 	}
 	// After a restore of the graphics device in the temple, the rows are written again from their places
-	if (kept.sources.empty() || !Locator::terrainSystem::has_value())
+	if (kept.sources.empty() || _drawnFrame == nullptr || _drawnFrame->land.island == nullptr)
 	{
 		return;
 	}
@@ -746,11 +739,11 @@ void Renderer::KeepCreatureHairLight() const
 	{
 		source = _hairLightKeptSource;
 	}
-	if ((!source.has_value() && !made) || !Locator::terrainSystem::has_value())
+	if ((!source.has_value() && !made) || _drawnFrame == nullptr || _drawnFrame->land.island == nullptr)
 	{
 		return;
 	}
-	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+	const bool inTemple = DrawsTemple();
 	const bool landLit = !inTemple && _landLightTexture.has_value();
 	const std::array<glm::vec4, 2> haze {inTemple ? glm::vec4(0.0f) : _haze[0], _haze[1]};
 	const auto viewId = SetUpLandView(RenderPass::HairLight, *_hairLightKept, {2, 1});
@@ -777,13 +770,16 @@ void Renderer::UploadCreatureSkins(const ecs::Registry& entities, std::unordered
 		{
 			return;
 		}
-		// The skins as painted this frame, before the body is drawn with them
+		// The skins as painted this frame, before the body is drawn with them. A texture takes up its skin only when
+		// the texels of the skin changed after the texture took them.
 		entry.textures.resize(skin.skins.size());
+		entry.textureStamps.resize(skin.skins.size());
 		entry.drawn.clear();
 		for (size_t i = 0; i < skin.skins.size(); ++i)
 		{
 			const auto& painted = skin.skins[i];
 			auto& texture = entry.textures[i];
+			auto& textureStamp = entry.textureStamps[i];
 			// The skins are at half size at the two lowest detail levels
 			const auto side = l3d_skin::SideOf(painted.texels.size());
 			if (texture && texture->GetResolution().x != side)
@@ -792,6 +788,7 @@ void Renderer::UploadCreatureSkins(const ecs::Registry& entities, std::unordered
 			}
 			if (!texture)
 			{
+				textureStamp.reset();
 				texture = TakeCreatureSkinTexture(side);
 				// Out of textures, as with thousands of creatures: this one keeps its species' skin as it was made
 				if (!texture)
@@ -806,7 +803,13 @@ void Renderer::UploadCreatureSkins(const ecs::Registry& entities, std::unordered
 					continue;
 				}
 			}
-			texture->Update(painted.texels.data(), static_cast<uint32_t>(painted.texels.size() * sizeof(painted.texels[0])));
+			const painted_skin::Stamp skinStamp {.registryResets = stamp.registryResets, .revision = painted.revision};
+			if (painted_skin::NeedsUpload(textureStamp, skinStamp))
+			{
+				texture->Update(painted.texels.data(),
+				                static_cast<uint32_t>(painted.texels.size() * sizeof(painted.texels[0])));
+				textureStamp = skinStamp;
+			}
 			entry.drawn.emplace_back(painted.id, texture.get());
 		}
 		entry.stamp = stamp;
@@ -871,6 +874,15 @@ void Renderer::PrepareCreatureSkins(size_t count) const noexcept
 void Renderer::SelectDrawnCreatures(const DrawSceneDesc& drawDesc) const
 {
 	const auto& draws = Locator::rendereringSystem::value().GetContext().entityDraws;
+	// Keep the hair copies of the old list, so that the copies of this frame do not get new memory. The list of spares
+	// is in the opposite order, thus each creature usually takes the copy that it had in the last frame.
+	for (auto& drawn : std::ranges::reverse_view(_drawnCreatures))
+	{
+		if (drawn.hair.has_value())
+		{
+			_spareCreatureHairs.push_back(std::move(*drawn.hair));
+		}
+	}
 	_drawnCreatures.clear();
 	for (const auto& [entity, instance] : draws)
 	{
@@ -887,41 +899,30 @@ void Renderer::SelectDrawnCreatures(const DrawSceneDesc& drawDesc) const
 		_drawnCreatures.push_back(
 		    {.entity = copy.creature, .instance = copy.instance, .posedBy = copy.copy, .light = copy.light});
 	}
-	const auto cap = MaxCreaturesDrawn();
-	if (_drawnCreatures.size() <= cap || drawDesc.camera == nullptr)
+	// Each creature takes the bones of its pose. A creature without a pose, or with a pose for another mesh, takes the
+	// bones of its mesh.
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	for (auto& drawn : _drawnCreatures)
 	{
-		return;
+		const bool copy = drawn.posedBy != entt::null;
+		const auto poser = copy ? drawn.posedBy : drawn.entity;
+		const auto& posers = copy && Locator::temple::has_value() ? Locator::temple::value().GetRooms() : drawDesc.entities;
+		const auto* mesh = drawDesc.entities.TryGet<const ecs::components::Mesh>(drawn.entity);
+		if (mesh == nullptr || !meshes.Contains(mesh->id) || !posers.Valid(poser))
+		{
+			continue;
+		}
+		const auto& rest = meshes.Handle(mesh->id)->GetBoneMatrices();
+		const auto* animation = posers.TryGet<const ecs::components::CreatureAnimation>(poser);
+		const bool posed = animation != nullptr && animation->boneMatrices.size() == rest.size();
+		drawn.bones = posed ? std::span<const glm::mat4>(animation->boneMatrices) : std::span<const glm::mat4>(rest);
 	}
-	if (!_warnedCreatureCap)
-	{
-		_warnedCreatureCap = true;
-		SPDLOG_LOGGER_WARN(spdlog::get("graphics"),
-		                   "{} creatures to draw, more than the renderer can upload the bones of each frame: only the {} "
-		                   "nearest the camera are drawn",
-		                   _drawnCreatures.size(), cap);
-	}
-	const auto camera = drawDesc.camera->GetOrigin();
-	const auto distance = [&drawDesc, camera](const DrawnCreature& draw) {
-		const auto* transform = drawDesc.entities.TryGet<const ecs::components::Transform>(draw.entity);
-		return transform != nullptr ? glm::distance2(transform->position, camera) : std::numeric_limits<float>::max();
-	};
-	std::ranges::nth_element(_drawnCreatures, _drawnCreatures.begin() + static_cast<std::ptrdiff_t>(cap), std::less {},
-	                         distance);
-	_drawnCreatures.resize(cap);
 }
 
-size_t Renderer::MaxCreaturesDrawn()
+std::optional<uint32_t> Renderer::FirstBoneOf(std::span<const glm::mat4> bones) const
 {
-	// Each creature's body is drawn a submesh at a time in several passes, with every bone's matrix uploaded with each
-	// draw, and the backends set aside a fixed amount of memory for each frame's uploads. Past this many creatures it
-	// would overflow, which the backends don't survive. Holding the bones in a buffer of their own would lift this.
-	switch (bgfx::getRendererType())
-	{
-	case bgfx::RendererType::Vulkan:
-		return k_MaxCreaturesDrawnVulkan;
-	case bgfx::RendererType::Direct3D12:
-		return k_MaxCreaturesDrawnDirect3D12;
-	default:
-		return std::numeric_limits<size_t>::max();
-	}
+	const auto found = std::ranges::find_if(_drawnCreatures, [bones](const DrawnCreature& drawn) {
+		return drawn.firstBone.has_value() && drawn.bones.data() == bones.data() && drawn.bones.size() == bones.size();
+	});
+	return found != _drawnCreatures.end() ? found->firstBone : std::nullopt;
 }

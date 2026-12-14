@@ -55,6 +55,11 @@ constexpr float k_FacePlaceSeconds = 0.1f;
 /// Watching the camera, curious, turning to it when it is more than a quarter turn away, for six seconds or until the
 /// camera is overhead or more than 100 away, for a creature with a player; done at once for one without
 [[nodiscard]] std::vector<Step> LookAtCamera(bool hasPlayer);
+/// The shape that each gesture action draws. All twelve gesture actions draw the circle, whatever their names are.
+constexpr uint32_t k_GestureActionShape = 4;
+/// A gesture action: the creature turns to face the camera of its player and looks at it, then draws the circle in the
+/// air. The turn reads the camera on each turn. A creature without a player does not turn and only draws.
+[[nodiscard]] std::vector<Step> DrawGestureForPlayer();
 /// While a script's cut scene is on, a creature free to think for itself is made to look at the camera, over and over
 /// until the cut scene is over. Half the time it first points at the camera for a second, amazed; then it watches the
 /// camera, curious, for 21 turns; half the time it waves, amazed; half the time it talks, curious; one time in three it
@@ -76,8 +81,9 @@ constexpr uint32_t k_CutSceneTalkLots = 2;
 constexpr uint32_t k_CutSceneConfusedLots = 3;
 /// Pointing at a thing for five seconds wherever it goes, amazed
 [[nodiscard]] std::vector<Step> PointAtThing(uint32_t thing);
-/// Pointing at the camera for a second, amazed, having turned to face it first when it has a player
-[[nodiscard]] std::vector<Step> PointAtCamera(bool hasPlayer, glm::vec3 camera);
+/// Pointing at the camera for a second, amazed, having turned to face it first. A creature without a player does not
+/// turn, but the turn step still takes its two turns.
+[[nodiscard]] std::vector<Step> PointAtCamera(glm::vec3 camera);
 /// Sitting down where a script says: it walks there until within its own radius, turns to face the place, turns to
 /// face down the slope, then sits for ten seconds and a draw of up to five more (upTo, GameFloatRand in the game)
 [[nodiscard]] std::vector<Step> SitDownAt(uint32_t place, glm::vec2 point, float radius,

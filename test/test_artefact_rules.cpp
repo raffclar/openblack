@@ -7,7 +7,11 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdint>
+
 #include <array>
+#include <bit>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -47,6 +51,34 @@ TEST(ArtefactRules, AnArtefactImpressesOnlyATownItDidntLastBelongTo)
 	EXPECT_TRUE(WillImpress(1.5f, false));
 	EXPECT_FALSE(WillImpress(1.5f, true));
 	EXPECT_FALSE(WillImpress(1.0f, false));
+}
+
+TEST(ArtefactRules, AnArtefactOfAnotherTownGoesToTheFrontOfItsNewTown)
+{
+	// An artefact among no town's artefacts, or among another town's, becomes the newest of the town
+	EXPECT_TRUE(JoinsFrontOfTown(false, false));
+	EXPECT_TRUE(JoinsFrontOfTown(false, true));
+	EXPECT_TRUE(JoinsFrontOfTown(true, false));
+	// An artefact among this town's artefacts keeps its place
+	EXPECT_FALSE(JoinsFrontOfTown(true, true));
+}
+
+TEST(ArtefactRules, OnlyAKindWithAMultiplierCanBecomeAnArtefact)
+{
+	// A rock has a small multiplier above zero
+	EXPECT_TRUE(CanBecomeArtefact(0.0002f, false));
+	// A tree has a multiplier of zero
+	EXPECT_FALSE(CanBecomeArtefact(0.0f, false));
+	EXPECT_FALSE(CanBecomeArtefact(-1.0f, false));
+	EXPECT_FALSE(CanBecomeArtefact(std::numeric_limits<float>::quiet_NaN(), false));
+	// A thing that a script holds cannot become an artefact
+	EXPECT_FALSE(CanBecomeArtefact(0.0002f, true));
+}
+
+TEST(ArtefactRules, ATreeArtefactShowsNoDeedToTheCreature)
+{
+	EXPECT_TRUE(ShowsDeedToCreature(false));
+	EXPECT_FALSE(ShowsDeedToCreature(true));
 }
 
 TEST(ArtefactRules, VillagersWantADanceLessTheFartherAndFullerItIs)
@@ -135,6 +167,14 @@ TEST(ArtefactRules, ATownGivesBeliefForADanceByWorthImpressivenessAndDancersPerH
 	// A town without people counts 1 for its dancers
 	EXPECT_FLOAT_EQ(
 	    DancingBelief({.worth = 3.0f, .impressiveness = 2.0f, .dancers = 10, .population = 0, .beliefMultiplier = 5.0f}), 6.0f);
+}
+
+TEST(ArtefactRules, TheBeliefOfADanceMultipliesTheImpressivenessByTheWorthFirst)
+{
+	// The impressiveness times the worth, then times the dancers per head. The other order gives 0x3B0913F1.
+	const float belief =
+	    DancingBelief({.worth = 1.049f, .impressiveness = 0.0047f, .dancers = 14, .population = 66, .beliefMultiplier = 2.0f});
+	EXPECT_EQ(std::bit_cast<uint32_t>(belief), 0x3B0913F0u);
 }
 
 TEST(ArtefactRules, BeliefComesEveryHundredTurnsWithARandomPartOfAQuarter)

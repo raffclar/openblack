@@ -19,8 +19,6 @@
 #include "ECS/Components/IntroHand.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
-namespace components = openblack::ecs::components;
-
 namespace openblack::ecs::reflection
 {
 void RegisterFields_Components_i(entt::meta_ctx& context);
@@ -34,6 +32,7 @@ void openblack::ecs::reflection::RegisterFields_Components_i(entt::meta_ctx& con
 	    .Field<&components::InfluenceSource::radius>("radius")
 	    .Field<&components::InfluenceSource::anti>("anti")
 	    .Field<&components::InfluenceSource::follows>("follows");
+	Reflect<components::TestbedBorder> {context};
 	Reflect<components::TownInfluence>(context)
 	    .Field<&components::TownInfluence::radius>("radius")
 	    .Field<&components::TownInfluence::drawnRadius>("drawnRadius");

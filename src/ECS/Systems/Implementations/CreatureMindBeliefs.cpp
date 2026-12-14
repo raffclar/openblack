@@ -12,7 +12,7 @@
 // belief leads it on to what the thing belongs to (a tree's forest, an animal's flock, a house's town). Beliefs about
 // things gone from the world are forgotten each turn.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -59,10 +59,12 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureCasting.h"
+#include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureObjectAction.h"
+#include "ECS/Components/CreaturePartner.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
@@ -80,14 +82,17 @@
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Pot.h"
+#include "ECS/Components/PuzzleGame.h"
 #include "ECS/Components/Reward.h"
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Spell.h"
+#include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/SpellSeed.h"
 #include "ECS/Components/StreetLantern.h"
+#include "ECS/Components/TeleportStone.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/TownDesire.h"
@@ -98,13 +103,16 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerDeath.h"
 #include "ECS/Components/VillagerPose.h"
+#include "ECS/Components/Vortex.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/CreatureExplorationLand.h"
+#include "ECS/CreatureSight.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/Map.h"
 #include "ECS/PhysicsClasses.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureHelpSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
@@ -261,6 +269,7 @@ entt::entity NearestTemple(const ecs::Registry& registry, const map_coords::MapC
 	{
 		return entt::null;
 	}
+	const glm::vec2 point {map_coords::ToMetres(from.x), map_coords::ToMetres(from.z)};
 	entt::entity nearest = entt::null;
 	auto within = std::numeric_limits<float>::max();
 	const auto players = ecs::game_players::All();
@@ -271,7 +280,8 @@ entt::entity NearestTemple(const ecs::Registry& registry, const map_coords::MapC
 		const auto index = static_cast<size_t>(player);
 		const auto temple = index < temples.size() ? temples[index] : entt::null;
 		const auto* at = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr;
-		if (at == nullptr)
+		// A temple that is surely not nearer than the nearest so far does not change the result
+		if (at == nullptr || gutils::SurelyNotNearer(point, glm::xz(at->position), within))
 		{
 			continue;
 		}
@@ -301,7 +311,8 @@ creature_look::Interest mind_detail::LookInterestOf(const ecs::Registry& registr
 	{
 		return animals::birds::InterestsACreatureAsADove(animal->type) ? Interest::Dove : Interest::Animal;
 	}
-	if (registry.AllOf<Abode>(thing))
+	// The game gives a field, a town's totem, a puzzle totem and a spell dispenser the interest of a building
+	if (registry.AnyOf<Abode, Field, VillageTotem, PuzzleTotem, SpellDispenser>(thing))
 	{
 		return Interest::Abode;
 	}
@@ -316,22 +327,20 @@ creature_look::Interest mind_detail::LookInterestOf(const ecs::Registry& registr
 		           ? Interest::Toy
 		           : Interest::Static;
 	}
-	// A scaffold is a loose object
-	if (registry.AnyOf<MobileObject, Scaffold>(thing))
+	// A dead tree, a vortex, a teleport stone and a piece that broke off a building are rocks of a kind. None of them
+	// is a toy.
+	if (registry.AnyOf<DeadTree, Vortex, TeleportStone, BuildingPiece>(thing))
+	{
+		return Interest::Static;
+	}
+	// A loose object, a scaffold, the football, a pot or pile, a one-shot globe, a street lantern, the flag of a town's
+	// want, a reward chest and a firefly do not catch the eye
+	if (registry.AnyOf<MobileObject, Scaffold, Ball, Pot, OneOffSpellSeed, StreetLantern, TownDesireFlag, RewardOnLand,
+	                   Firefly>(thing))
 	{
 		return Interest::None;
 	}
 	return Interest::Fixed;
-}
-
-uint16_t mind_detail::LookingAngle(const Transform& transform, const std::optional<glm::vec3>& lookAt)
-{
-	const auto ahead = -(transform.rotation * glm::vec3(0.0f, 0.0f, 1.0f));
-	const auto direction = lookAt.has_value() && *lookAt != transform.position ? *lookAt - transform.position : ahead;
-	// Turned as the game keeps a creature's turn, a quarter turn on from the map's, and nothing for no direction across
-	// the land
-	const float scawen = x87::RoundToFloat(x87::GameHeadingOf(direction.x, direction.z));
-	return static_cast<uint16_t>(gutils::ConvertScawenAngleToGameAngle(scawen));
 }
 
 std::optional<uint32_t> mind_detail::ObjectSortOf(const ecs::Registry& registry, entt::entity thing)
@@ -736,6 +745,7 @@ void CreatureMindSystem::ForgetGoneThings(entt::entity creature, components::Cre
 	const auto notThere = [&registry, &gone](uint32_t thing) {
 		return gone(thing) || registry.AllOf<VillagerDeath>(static_cast<entt::entity>(thing));
 	};
+	bool stopped = false;
 	if (creature_lost_thing::Lost(inUse, gone, notThere))
 	{
 		if (held != nullptr && gone(entt::to_integral(held->object)))
@@ -755,10 +765,26 @@ void CreatureMindSystem::ForgetGoneThings(entt::entity creature, components::Cre
 			    creature, {.kind = creature_help::Kind::FailureExplanation, .parameter = creature_lost_thing::k_LostThing});
 		}
 		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} lost a thing that it used", entt::to_integral(creature));
+		// The give-up stops a fight that the creature is in, with the strength gains of the stop. The stop also reaches
+		// an opponent that the game removed, through the partner in the mind.
+		if (registry.AllOf<CreatureFighting>(creature) && Locator::creatureFightSystem::has_value())
+		{
+			Locator::creatureFightSystem::value().CallOffForPlan(creature);
+		}
 		Abandon(creature, mind);
 		idle.step = idle.agenda.size();
 		idle.stepStarted = false;
 		idle.gaveUp = true;
+		// The stop also reaches a partner of a joint action that the game removed, through the partner in the mind. A
+		// stop with a partner frees a mind that stands still.
+		stopped = true;
+	}
+	// The mind forgets a partner of a joint action that the game removed
+	ForgetRemovedPartner(creature, stopped);
+	// The mind forgets an opponent that the game removed, also when the creature did not stop for it
+	if (Locator::creatureFightSystem::has_value())
+	{
+		Locator::creatureFightSystem::value().NoticeRemovedOpponent(creature);
 	}
 	mind.beliefs.ForgetIfAnyWent(registry.GetEntitiesGone(),
 	                             [&registry](entt::entity thing) { return !registry.Valid(thing); });
@@ -781,21 +807,20 @@ void CreatureMindSystem::ForgetGoneThings(entt::entity creature, components::Cre
 	}
 }
 
-void CreatureMindSystem::LookFarAbout(entt::entity creature, CreatureMindState& mind, const Transform& transform)
+void CreatureMindSystem::LookFarAbout(entt::entity creature, CreatureMindState& mind, const map_coords::MapCoords& from)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
-	const auto from = map_coords::FromMetres(glm::xz(transform.position));
 	// The nearest town but the one it came across last, and that town's storage pit. The towns come in the order of each
 	// player's list in turn and the neutral list last, so the first of towns equally near counts.
-	std::vector<creature_object_beliefs::TownCell> towns;
-	for (const auto town : ecs::player_towns::AllInOrder(registry))
-	{
+	auto& towns = _farTowns;
+	towns.clear();
+	ecs::player_towns::ForEachInOrder(registry, [&registry, &towns](entt::entity town) {
 		if (const auto* at = registry.TryGet<const Transform>(town))
 		{
 			towns.push_back(
 			    {.id = entt::to_integral(town), .cell = map_coords::Cell(map_coords::FromMetres(glm::xz(at->position)))});
 		}
-	}
+	});
 	const auto last = mind.lastTown != entt::null ? std::optional(entt::to_integral(mind.lastTown)) : std::nullopt;
 	if (const auto town = creature_object_beliefs::NearestOtherTown(map_coords::Cell(from), towns, last); town.has_value())
 	{
@@ -852,14 +877,14 @@ std::optional<glm::vec2> WatchedPlace(const ecs::Registry& registry, const creat
 } // namespace
 
 void CreatureMindSystem::LookAtLand(entt::entity entity, const Creature& creature, CreatureMindState& mind,
-                                    const Transform& transform)
+                                    const map_coords::MapCoords& at)
 {
-	if (!map_coords::InBounds(transform.position))
+	if (!map_coords::InBounds(at))
 	{
 		return;
 	}
 	const auto& registry = Locator::entitiesRegistry::value();
-	const glm::vec2 from = glm::xz(transform.position);
+	const glm::vec2 from {map_coords::ToMetres(at.x), map_coords::ToMetres(at.z)};
 	const auto range = creature_look::LookRange(ShownSize(creature));
 	const auto weights = LookWeightsOf(mind);
 	// Each turn that it moves it finds on its map the nearest mountains, then the nearest water, and prefers the regions
@@ -878,6 +903,19 @@ void CreatureMindSystem::LookAtLand(entt::entity entity, const Creature& creatur
 		                            {.sight = sight, .place = *place, .distance = gutils::GetDistanceInMetres(*place, from)},
 		                            watchedDistance, range, weights, k_TurnsPerSecond);
 	}
+}
+
+void CreatureMindSystem::LookOnMapMove(entt::entity creature, const map_coords::MapCoords& from)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* body = registry.TryGet<const Creature>(creature);
+	auto* mind = registry.TryGet<CreatureMindState>(creature);
+	if (body == nullptr || mind == nullptr)
+	{
+		return;
+	}
+	LookAtLand(creature, *body, *mind, from);
+	LookFarAbout(creature, *mind, from);
 }
 
 void CreatureMindSystem::TellPlanThingsWhereNow(CreatureMindState& mind, const beliefs::PlanThings& things, bool bodyActs)
@@ -920,8 +958,8 @@ void CreatureMindSystem::SweepEyes(entt::entity entity, const Creature& creature
 	const auto& map = Locator::entitiesMap::value();
 	const auto from = map_coords::FromMetres(glm::xz(transform.position));
 	const auto centre = map_coords::Cell(from);
-	const auto looking = mind_detail::LookingAngle(transform, animation.lookAt);
-	const auto facing = mind_detail::LookingAngle(transform, std::nullopt);
+	const auto looking = ecs::creature_sight::LookHeading(registry, entity).GameAngle();
+	const auto facing = ecs::creature_sight::FacingHeading(registry, entity).GameAngle();
 	const auto range = creature_look::LookRange(ShownSize(creature));
 	// How much things, mountains and water catch its own eye, which its personality spreads from its species' weights
 	const auto weights = LookWeightsOf(mind);
@@ -959,7 +997,8 @@ void CreatureMindSystem::SweepEyes(entt::entity entity, const Creature& creature
 			}
 		}
 		// The things that stay put, then the things that move
-		for (const auto thing : map.GetAllInCell(cell))
+		map.AllInCellInto(cell, _sweptCell);
+		for (const auto thing : _sweptCell)
 		{
 			// The thing in the map's cells for a temple is the temple's heart. The creature believes in the heart and
 			// watches the heart.

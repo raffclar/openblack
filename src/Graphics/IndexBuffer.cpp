@@ -11,11 +11,14 @@
 
 #include <cassert>
 
+#include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <spdlog/spdlog.h>
 
+#include "BufferPages.h"
 #include "Common/MainThreadQueue.h"
 #include "GraphicsDeviceInterface.h"
 #include "Locator.h"
@@ -49,8 +52,47 @@ IndexBuffer::IndexBuffer(std::string name, const void* mem, Type type, Storage s
     , _storage(storage)
 {
 	const auto* memBgfx = static_cast<const DeviceMemory*>(mem);
-	_count = static_cast<uint32_t>(Locator::graphicsDevice::value().Bytes(memBgfx).size() / sizeof(uint16_t));
+	_count = static_cast<uint32_t>(Locator::graphicsDevice::value().Bytes(memBgfx).size() / GetTypeSize(type));
 	Make(memBgfx);
+}
+
+IndexBuffer::IndexBuffer(std::string name, uint32_t capacity)
+    : _name(std::move(name))
+    , _count(capacity)
+    , _type(Type::Uint16)
+    , _handle(InvalidHandle<IndexBufferHandle>())
+    , _sharedHandle(InvalidHandle<DynamicIndexBufferHandle>())
+    , _storage(Storage::Shared)
+{
+	assert(capacity > 0);
+	PostToMainThread(MainThreadApi::Graphics, [this, capacity] {
+		_sharedHandle = Locator::graphicsDevice::value().CreateIndexPage(capacity, false);
+		if (!IsValidHandle(_sharedHandle))
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("graphics"), "{}: out of bgfx buffer handles, not created", _name);
+		}
+	});
+}
+
+void IndexBuffer::Write(uint32_t firstIndex, std::span<const uint16_t> indices) const
+{
+	assert(_storage == Storage::Shared && _type == Type::Uint16);
+	assert(firstIndex + indices.size() <= _count);
+	if (indices.empty())
+	{
+		return;
+	}
+	// The work keeps a copy, because the indices can go before the main thread writes them. The device memory is made
+	// only for a buffer that takes it, because the device frees its memory only in a call.
+	PostToMainThread(MainThreadApi::Graphics, [this, firstIndex, copy = std::vector<uint16_t>(indices.begin(), indices.end())] {
+		if (!IsValid())
+		{
+			return;
+		}
+		const auto& device = Locator::graphicsDevice::value();
+		const auto bytes = std::as_bytes(std::span(copy));
+		device.Update(_sharedHandle, firstIndex, device.Copy(bytes.data(), static_cast<uint32_t>(bytes.size())));
+	});
 }
 
 void IndexBuffer::Make(const void* memory)
@@ -62,6 +104,17 @@ void IndexBuffer::Make(const void* memory)
 		UploadPacer::Pace(static_cast<uint32_t>(Locator::graphicsDevice::value().Bytes(memBgfx).size()));
 		const bool wide = _type == Type::Uint32;
 		const auto& device = Locator::graphicsDevice::value();
+		if (_storage == Storage::Paged)
+		{
+			assert(!wide);
+			_run = device.GetBufferPages().TakeIndices(memBgfx);
+			// A part with no triangles has no run and draws no triangles
+			if (!_run.has_value() && _count > 0)
+			{
+				SPDLOG_LOGGER_WARN(spdlog::get("graphics"), "{}: out of bgfx buffer handles, not created", _name);
+			}
+			return;
+		}
 		if (_storage == Storage::Shared)
 		{
 			// bgfx gives a part of its shared buffer. A name is only for a buffer of its own.
@@ -90,7 +143,11 @@ void IndexBuffer::SetContentsGivenAgain() const
 		{
 			return;
 		}
-		if (_storage == Storage::Shared)
+		if (_storage == Storage::Paged)
+		{
+			Locator::graphicsDevice::value().GetBufferPages().SetGivenAgain(*_run);
+		}
+		else if (_storage == Storage::Shared)
 		{
 			Locator::graphicsDevice::value().SetContentsGivenAgain(_sharedHandle);
 		}
@@ -111,7 +168,11 @@ void IndexBuffer::GiveContentsAgain(std::vector<uint8_t> bytes) const
 		}
 		const auto& device = Locator::graphicsDevice::value();
 		const auto* memory = device.Copy(bytes.data(), static_cast<uint32_t>(bytes.size()));
-		if (_storage == Storage::Shared)
+		if (_storage == Storage::Paged)
+		{
+			device.GetBufferPages().Write(*_run, 0, memory);
+		}
+		else if (_storage == Storage::Shared)
 		{
 			device.GiveContentsAgain(_sharedHandle, memory);
 		}
@@ -125,6 +186,10 @@ void IndexBuffer::GiveContentsAgain(std::vector<uint8_t> bytes) const
 IndexBuffer::~IndexBuffer()
 {
 	MainThreadQueue::CheckDirect(MainThreadApi::Graphics, "IndexBuffer::~IndexBuffer");
+	if (_run.has_value())
+	{
+		Locator::graphicsDevice::value().GetBufferPages().Give(*_run);
+	}
 	if (IsValidHandle(_handle))
 	{
 		Locator::graphicsDevice::value().Destroy(_handle);
@@ -140,19 +205,9 @@ uint32_t IndexBuffer::GetCount() const
 	return _count;
 }
 
-uint32_t IndexBuffer::GetSize() const
-{
-	return _count * GetStride();
-}
-
 uint32_t IndexBuffer::GetStride() const
 {
 	return GetTypeSize(_type);
-}
-
-IndexBuffer::Type IndexBuffer::GetType() const
-{
-	return _type;
 }
 
 uint32_t IndexBuffer::GetTypeSize(Type type)
@@ -162,5 +217,14 @@ uint32_t IndexBuffer::GetTypeSize(Type type)
 
 bool IndexBuffer::IsValid() const noexcept
 {
-	return _storage == Storage::Shared ? IsValidHandle(_sharedHandle) : IsValidHandle(_handle);
+	switch (_storage)
+	{
+	case Storage::Paged:
+		return _run.has_value();
+	case Storage::Shared:
+		return IsValidHandle(_sharedHandle);
+	case Storage::Own:
+		break;
+	}
+	return IsValidHandle(_handle);
 }

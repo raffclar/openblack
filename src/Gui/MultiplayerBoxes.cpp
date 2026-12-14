@@ -157,6 +157,11 @@ std::string_view MessageTextName(Message message)
 		return "HELP_TEXT_MPFER_KICKEDYOUGAME";
 	case Message::CouldNotDownloadMap:
 		return "HELP_TEXT_MPFER_COULDNOTDOWNLOADMAP";
+	case Message::LobbyNotice:
+	case Message::LobbyQuestion:
+	case Message::LobbyPassword:
+	case Message::LobbyCode:
+	case Message::LobbyNewPassword:
 	case Message::None:
 		return {};
 	}
@@ -248,6 +253,7 @@ void MultiplayerBoxes::Build()
 	_password = nullptr;
 	_passwordLabel = nullptr;
 	_help = nullptr;
+	_serverLine = nullptr;
 	_playersLabel = nullptr;
 	_next = nullptr;
 	_caption = nullptr;
@@ -259,6 +265,8 @@ void MultiplayerBoxes::Build()
 	_conditionControls.clear();
 	_chat = nullptr;
 	_chatEdit = nullptr;
+	_mainPeople = nullptr;
+	_mainPeopleHeading = nullptr;
 	_lands = nullptr;
 	_landInfo = nullptr;
 	_clans = nullptr;
@@ -273,12 +281,37 @@ void MultiplayerBoxes::Build()
 	_timeLimit = nullptr;
 	_viewChat = nullptr;
 	_ready = nullptr;
+	_headings = {};
+	_search = nullptr;
+	_showFull = nullptr;
+	_showLocked = nullptr;
+	_showInGame = nullptr;
+	_showOtherVersions = nullptr;
+	_detail = nullptr;
+	_servers = nullptr;
+	_status = nullptr;
+	_mapLine = nullptr;
+	_countValue = nullptr;
+	_timeValue = nullptr;
+	_slots = nullptr;
+	_mapList = nullptr;
+	_hostButtons.clear();
+	_takeSlot = nullptr;
+	_passwordButton = nullptr;
+	_closeButton = nullptr;
+	_settingsButton = nullptr;
+	_privateBox = nullptr;
+	_sessionName = nullptr;
+	_shownRevision.reset();
+	_shownLobbies.clear();
 	_chatLines = 0;
 	_shownTab.reset();
 	_shownPick.reset();
 	_thumbnailLand.reset();
+	_lobbyThumbnailName.clear();
 	_thumbnail.reset();
 	_thumbnailShown = false;
+	_thumbnailPlace = land_thumbnail::k_Place;
 	_logoShown = false;
 	if (_frontEnd == nullptr)
 	{
@@ -310,6 +343,15 @@ void MultiplayerBoxes::Build()
 		case Box::GameList:
 			BuildGameList(dialog);
 			break;
+		case Box::LobbyList:
+			BuildLobbyList(dialog);
+			break;
+		case Box::CreateLobby:
+			BuildCreateLobby(dialog);
+			break;
+		case Box::LobbyRoom:
+			BuildLobbyRoom(dialog);
+			break;
 		default:
 			break;
 		}
@@ -331,7 +373,7 @@ void MultiplayerBoxes::BuildChooseConnection(Dialog& dialog)
 	const auto internetName = _frontEnd->GetInternetName();
 	const auto lines =
 	    ConnectionLines(_frontEnd->HasLanConnection(),
-	                    _frontEnd->HasInternetConnection() ? std::optional(std::u16string_view(internetName)) : std::nullopt,
+	                    _frontEnd->HasInternetConnection() ? std::optional(std::u16string_view {internetName}) : std::nullopt,
 	                    Text(k_LanText), Text(k_DefaultText));
 	list.SetItems(Items(lines));
 	list.SetSelection(_frontEnd->GetConnection());
@@ -541,10 +583,23 @@ void MultiplayerBoxes::Sync()
 	case Box::Conditions:
 		SyncRoom();
 		break;
+	case Box::LobbyList:
+		SyncLobbyList();
+		break;
+	case Box::CreateLobby:
+		SyncCreateLobby();
+		break;
+	case Box::LobbyRoom:
+		SyncLobbyRoom();
+		break;
 	default:
 		break;
 	}
-	if (const auto message = _frontEnd->GetMessage(); message != (_message.has_value() ? _message->message : Message::None))
+	const auto message = _frontEnd->GetMessage();
+	const bool lobbyMessage = message == Message::LobbyNotice || message == Message::LobbyQuestion;
+	// Two notices of the lobby sessions can come one after the other with different texts
+	if (message != (_message.has_value() ? _message->message : Message::None) ||
+	    (lobbyMessage && _message.has_value() && _message->text != _frontEnd->GetLobbyMessageText()))
 	{
 		ShowMessage(message);
 	}
@@ -629,8 +684,8 @@ void MultiplayerBoxes::SyncRoom()
 	const auto landName = land.has_value() ? maps[*land].name : Text(k_NoLandText);
 	const auto playerName = _frontEnd->GetPlayerName();
 	const auto gameName = ToUtf16(server->hostname);
-	const std::array<TextArgument, 4> captionArguments = {std::u16string_view(playerName), std::u16string_view(gameName),
-	                                                      std::u16string_view(landName), int64_t {server->numplayers}};
+	const std::array<TextArgument, 4> captionArguments = {std::u16string_view {playerName}, std::u16string_view {gameName},
+	                                                      std::u16string_view {landName}, int64_t {server->numplayers}};
 	_caption->text = FormatText(Text(k_CaptionText), captionArguments);
 
 	// The roster: "God 3: name (CURRENT)" in the god's colour, the observers in grey
@@ -714,7 +769,7 @@ void MultiplayerBoxes::SyncRoom()
 	SetItemsIfChanged(*_landInfo, Items(info));
 
 	// The clans of the player, and the information of the clan picked
-	const std::array<TextArgument, 1> nameArgument = {std::u16string_view(playerName)};
+	const std::array<TextArgument, 1> nameArgument = {std::u16string_view {playerName}};
 	_clansLabel->text = FormatText(Text(k_ClansOfText), nameArgument);
 	std::vector<std::u16string> clanNames;
 	for (const auto& clan : _frontEnd->GetMyClans())
@@ -726,7 +781,7 @@ void MultiplayerBoxes::SyncRoom()
 	if (shownClan.has_value())
 	{
 		const auto clanName = ToUtf16(shownClan->name);
-		const std::array<TextArgument, 1> clanArgument = {std::u16string_view(clanName)};
+		const std::array<TextArgument, 1> clanArgument = {std::u16string_view {clanName}};
 		_clanInfoLabel->text = FormatText(Text(k_ClanNamedInfoText), clanArgument);
 		const ClanInfoTexts clanTexts {.description = Text(k_ClanDescriptionText),
 		                               .leader = Text(k_ClanLeaderText),
@@ -751,7 +806,7 @@ void MultiplayerBoxes::SyncRoom()
 	const auto shownSeat = _frontEnd->GetShownSeat();
 	const auto* seat = shownSeat.has_value() && *shownSeat < seats.size() ? &seats[*shownSeat] : own;
 	const auto seatName = seat != nullptr ? ToUtf16(seat->account.name) : playerName;
-	const std::array<TextArgument, 1> seatArgument = {std::u16string_view(seatName)};
+	const std::array<TextArgument, 1> seatArgument = {std::u16string_view {seatName}};
 	_playerLabel->text = FormatText(Text(k_PlayerInfoText), seatArgument);
 	// The game shows only the lines of the lobby's player database under the title
 	SetItemsIfChanged(*_playerInfo, Items(PlayerDetailLines(_frontEnd->GetShownDetails())));
@@ -793,7 +848,7 @@ std::vector<DialogRect> MultiplayerBoxes::GetPictureRects() const
 	std::vector<DialogRect> rects;
 	if (_thumbnailShown)
 	{
-		rects.push_back(land_thumbnail::k_Place);
+		rects.push_back(_thumbnailPlace);
 	}
 	if (_logoShown && _clanInfo != nullptr)
 	{
@@ -819,8 +874,8 @@ void MultiplayerBoxes::DrawPictures(const DialogPainter& painter) const
 	// The game draws the pictures after the controls, at the box's opacity
 	if (_thumbnailShown && _thumbnail->texture != nullptr)
 	{
-		painter.DrawPicture(land_thumbnail::k_Place, *_thumbnail->texture, glm::vec2(0.0f),
-		                    land_thumbnail::UvMax(_thumbnail->side), glm::vec4(1.0f));
+		painter.DrawPicture(_thumbnailPlace, *_thumbnail->texture, glm::vec2(0.0f), land_thumbnail::UvMax(_thumbnail->side),
+		                    glm::vec4(1.0f));
 	}
 	// The logo is a faint mark behind the lines of the clan's information
 	if (_logoShown && _logoTexture != nullptr && _clanInfo != nullptr)
@@ -846,10 +901,26 @@ void MultiplayerBoxes::ShowMessage(Message message)
 	if (message == Message::KickedFromGame)
 	{
 		const auto name = _frontEnd->GetMessageName();
-		const std::array<TextArgument, 1> nameArgument = {std::u16string_view(name)};
+		const std::array<TextArgument, 1> nameArgument = {std::u16string_view {name}};
 		shown.text = FormatText(shown.text, nameArgument);
 	}
-	shown.textControl = &shown.answers.Add<StaticText>(k_MessageText, shown.text, Layout::Wrapped);
+	// A map package that did not give the map adds its reason under the vanilla text (deviation 275)
+	const auto& reason = _frontEnd->GetMapFailureLine();
+	const bool reasonLine = message == Message::CouldNotDownloadMap && !reason.empty();
+	if (reasonLine)
+	{
+		shown.text += u'\n';
+		shown.text += ToUtf16(reason);
+	}
+	if (message == Message::LobbyNotice || message == Message::LobbyQuestion || message == Message::LobbyPassword ||
+	    message == Message::LobbyCode || message == Message::LobbyNewPassword)
+	{
+		BuildLobbyMessage(shown);
+		_messageFade.Reset(0.0f);
+		_messageFade.SetDestination(1.0f, k_FadeInSeconds);
+		return;
+	}
+	shown.textControl = &shown.answers.Add<StaticText>(reasonLine ? k_ReasonText : k_MessageText, shown.text, Layout::Wrapped);
 	shown.textControl->takesClicks = true;
 	switch (ButtonsOf(message))
 	{
@@ -881,7 +952,18 @@ void MultiplayerBoxes::SendChat()
 	// The box first holds its prompt: a click on it clears the prompt and sends nothing, as the game's box does
 	if (_chatEdit->GetText() != Text(k_TypeChatText))
 	{
-		_frontEnd->SendChat(_chatEdit->GetText());
+		if (_frontEnd->GetBox() == Box::LobbyRoom)
+		{
+			_frontEnd->SendLobbyChat(_chatEdit->GetText());
+		}
+		else if (_frontEnd->GetBox() == Box::LobbyList)
+		{
+			_frontEnd->SendMainRoomChat(_chatEdit->GetText());
+		}
+		else
+		{
+			_frontEnd->SendChat(_chatEdit->GetText());
+		}
 	}
 	_chatEdit->SetText(std::u16string());
 	// The chat's box keeps the keyboard for the next line
@@ -902,6 +984,7 @@ void MultiplayerBoxes::Join()
 
 void MultiplayerBoxes::MouseMove(glm::ivec2 point)
 {
+	_pointer = point;
 	if (_message.has_value())
 	{
 		_message->answers.MouseMove(point);
@@ -943,6 +1026,11 @@ void MultiplayerBoxes::Wheel(glm::ivec2 point, int steps)
 
 void MultiplayerBoxes::TextInput(std::u16string_view text)
 {
+	if (_message.has_value() && _message->edit != nullptr)
+	{
+		_message->answers.TextInput(text);
+		return;
+	}
 	if (_message.has_value())
 	{
 		// The first letters of the words "yes" and "no" answer a question
@@ -973,6 +1061,23 @@ void MultiplayerBoxes::TextInput(std::u16string_view text)
 
 void MultiplayerBoxes::KeyDown(int key, bool shift)
 {
+	if (_message.has_value() && _message->edit != nullptr)
+	{
+		// Return gives the text, and Escape closes the box with no text
+		if (IsReturn(key))
+		{
+			_frontEnd->AnswerLobbyText(_message->edit->GetText());
+		}
+		else if (key == SDLK_ESCAPE)
+		{
+			_frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::No);
+		}
+		else
+		{
+			_message->answers.KeyDown(key, shift);
+		}
+		return;
+	}
 	if (_message.has_value())
 	{
 		// A message's OK answers Return and Escape
@@ -983,6 +1088,10 @@ void MultiplayerBoxes::KeyDown(int key, bool shift)
 		return;
 	}
 	if (_dialog == nullptr)
+	{
+		return;
+	}
+	if (IsLobbyBox() && LobbyKeyDown(key))
 	{
 		return;
 	}
@@ -1007,9 +1116,9 @@ void MultiplayerBoxes::Update(float deltaSeconds)
 		_left = true;
 		return;
 	}
-	if (_built != _frontEnd->GetBox() && !(_built == Box::Room && _frontEnd->GetBox() == Box::Conditions) &&
-	    !(_built == Box::Conditions && _frontEnd->GetBox() == Box::Room))
-	{
+	if (_built != _frontEnd->GetBox() && (_built != Box::Room || _frontEnd->GetBox() != Box::Conditions) &&
+	    (_built != Box::Conditions || _frontEnd->GetBox() != Box::Room))
+	{ // NOLINT(bugprone-branch-clone): the branches stay apart to show each case
 		Build();
 	}
 	else if (_builtKind != _frontEnd->GetLobbyKind() && _frontEnd->GetBox() == Box::GameList)
@@ -1049,8 +1158,14 @@ void MultiplayerBoxes::Draw(const DialogPainter& painter) const
 		painter.DrawBackground(k_Box, glm::vec3(1.0f), false, DialogPainter::All);
 		painter.SetAlpha(alpha);
 	}
+	_warningRects.clear();
 	_dialog->Draw(painter, !_message.has_value() && !_frontEnd->IsBusy());
 	DrawPictures(painter);
+	if (!_message.has_value())
+	{
+		DrawWarningTip(painter);
+		painter.SetAlpha(alpha);
+	}
 	if (_message.has_value())
 	{
 		// The message's text starts as large as it fits in under 125 high
@@ -1085,5 +1200,5 @@ std::vector<DialogRect> MultiplayerBoxes::GetVisibleRects() const
 
 std::u16string_view MultiplayerBoxes::GetMessageText() const
 {
-	return _message.has_value() ? std::u16string_view(_message->text) : std::u16string_view();
+	return _message.has_value() ? std::u16string_view {_message->text} : std::u16string_view();
 }

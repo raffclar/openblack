@@ -33,7 +33,7 @@
 #include "ECS/SnowLevels.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/SnowSystem.h"
 
 using namespace openblack;
@@ -70,6 +70,10 @@ public:
 	[[nodiscard]] object_draw_list::Frame GetFrame() const override { return {}; }
 	[[nodiscard]] const std::optional<object_draw_list::View>& GetView() const override { return view; }
 	[[nodiscard]] bool Listed(entt::entity entity) const override { return std::ranges::find(list, entity) != list.end(); }
+	[[nodiscard]] bool LandCallsOwnDraw(const ecs::Registry& /*unused*/, entt::entity entity) const override
+	{
+		return Listed(entity);
+	}
 	[[nodiscard]] bool Drawn(const ecs::Registry& /*unused*/, entt::entity entity) const override { return Listed(entity); }
 	void NoteFullFrame(entt::entity /*unused*/, bool /*unused*/) override {}
 	[[nodiscard]] std::span<const entt::entity> GetList() const override { return list; }
@@ -132,7 +136,8 @@ TEST(SnowLevels, ANewThingStartsWithNoSnowAndTakesItInSteps)
 	EXPECT_FALSE(registry.AllOf<SnowLevel>(creature));
 
 	// The snow melts: the thing loses it in steps too
-	snow_levels::Step(registry, things, [](glm::vec2) { return 0.0f; }, 2);
+	snow_levels::Step(
+	    registry, things, [](glm::vec2) { return 0.0f; }, 2);
 	EXPECT_EQ(snow_levels::LevelOf(registry, thing), 97);
 }
 
@@ -141,7 +146,8 @@ TEST(SnowLevels, AThingWithoutSnowWhereNoSnowLiesGetsNoLevel)
 	ecs::Registry registry;
 	const auto thing = Thing(registry);
 	const std::vector things {thing};
-	snow_levels::Step(registry, things, [](glm::vec2) { return 10.0f; }, 1);
+	snow_levels::Step(
+	    registry, things, [](glm::vec2) { return 10.0f; }, 1);
 	EXPECT_FALSE(registry.AllOf<SnowLevel>(thing));
 }
 
@@ -246,7 +252,8 @@ TEST(SnowLevels, ATreeDrawnOutOfTheLandCarriesLessSnowFromThenOn)
 	// In the deepest snow it shows no more than the lower cap
 	for (int step = 0; step < 100; ++step)
 	{
-		snow_levels::Step(registry, things, [](glm::vec2) { return snow_cover::k_MaxDepth; }, 1);
+		snow_levels::Step(
+		    registry, things, [](glm::vec2) { return snow_cover::k_MaxDepth; }, 1);
 	}
 	EXPECT_EQ(snow_levels::LevelOf(registry, held), snow_cover::k_OutOfLandTreeCap);
 }
@@ -325,34 +332,86 @@ TEST(SnowLevels, AVillagerInHighDetailShowsNoSnowAndKeepsItsLevel)
 	EXPECT_EQ(snow_levels::ShownLevelOf(registry, villager), 120);
 }
 
-TEST(SnowLevels, APieceKeepsTheSnowOfTheBrokenModelThatItBrokeOff)
+TEST(SnowLevels, APieceTakesTheSnowOfTheModelThatItCameFromOneTime)
 {
 	ecs::Registry registry;
 	const auto building = Thing(registry);
 	registry.Assign<SnowLevel>(building, SnowLevel {.level = 30, .broken = 70});
-	const auto piece = Thing(registry);
-	snow_levels::TakePieceSnow(registry, piece, building);
-	EXPECT_EQ(snow_levels::LevelOf(registry, piece), 70);
-	EXPECT_TRUE(registry.Get<SnowLevel>(piece).piece);
+
+	// A blow strikes the piece off: it takes the snow of the whole model
+	const auto struck = Thing(registry);
+	snow_levels::TakePieceSnow(registry, struck, building, PieceSnow::BuildingModel);
+	EXPECT_EQ(snow_levels::LevelOf(registry, struck), 30);
+	EXPECT_TRUE(registry.Get<SnowLevel>(struck).piece);
+
+	// A piece that falls off the broken model takes the snow of the broken model
+	const auto fallen = Thing(registry);
+	snow_levels::TakePieceSnow(registry, fallen, building, PieceSnow::BrokenModel);
+	EXPECT_EQ(snow_levels::LevelOf(registry, fallen), 70);
+
+	// A piece that falls off a falling piece takes no snow
+	const auto bare = Thing(registry);
+	snow_levels::TakePieceSnow(registry, bare, building, PieceSnow::None);
+	EXPECT_EQ(snow_levels::LevelOf(registry, bare), 0);
 
 	// It takes the snow one time only
 	registry.Get<SnowLevel>(building).broken = 90;
-	snow_levels::TakePieceSnow(registry, piece, building);
-	EXPECT_EQ(snow_levels::LevelOf(registry, piece), 70);
+	snow_levels::TakePieceSnow(registry, fallen, building, PieceSnow::BrokenModel);
+	EXPECT_EQ(snow_levels::LevelOf(registry, fallen), 70);
 
 	// Before the frame notes the break, the broken model has the snow of the building
 	const auto whole = Thing(registry);
 	registry.Assign<SnowLevel>(whole, SnowLevel {.level = 12});
 	const auto early = Thing(registry);
-	snow_levels::TakePieceSnow(registry, early, whole);
+	snow_levels::TakePieceSnow(registry, early, whole, PieceSnow::BrokenModel);
 	EXPECT_EQ(snow_levels::LevelOf(registry, early), 12);
 
 	// A piece without a building takes no snow, and a piece shows none below 6
 	const auto orphan = Thing(registry);
-	snow_levels::TakePieceSnow(registry, orphan, entt::null);
+	snow_levels::TakePieceSnow(registry, orphan, entt::null, PieceSnow::BuildingModel);
 	EXPECT_EQ(snow_levels::LevelOf(registry, orphan), 0);
 	registry.Get<SnowLevel>(orphan).level = 5;
 	EXPECT_EQ(snow_levels::ShownLevelOf(registry, orphan), 0);
+}
+
+TEST(SnowLevels, APieceAtRestTakesTheSnowByTheRuleOfABrokenModel)
+{
+	ecs::Registry registry;
+	const auto piece = Thing(registry);
+	registry.Assign<SnowLevel>(piece, SnowLevel {.level = 0, .piece = true});
+	const std::vector pieces {piece};
+	for (int step = 0; step < 200; ++step)
+	{
+		snow_levels::StepRestingPieces(registry, pieces, DeepSnow, 1);
+	}
+	// The snow is 120 deep: the broken model rule gives 100, where other things show 99
+	EXPECT_EQ(snow_levels::LevelOf(registry, piece), 100);
+
+	// A piece with no snow yet starts to take it
+	const auto bare = Thing(registry);
+	const std::vector others {bare};
+	snow_levels::StepRestingPieces(registry, others, DeepSnow, 3);
+	EXPECT_EQ(snow_levels::LevelOf(registry, bare), 3);
+	EXPECT_TRUE(registry.Get<SnowLevel>(bare).piece);
+}
+
+TEST(SnowSystem, AFlyingPieceKeepsItsSnowAndAPieceAtRestEasesByTheBrokenModelRule)
+{
+	ecs::Registry registry;
+	const auto flying = Thing(registry);
+	registry.Assign<BuildingPiece>(flying).mesh.snowFrozen = true;
+	registry.Assign<SnowLevel>(flying, SnowLevel {.level = 20, .piece = true});
+	const auto resting = Thing(registry);
+	registry.Assign<BuildingPiece>(resting);
+	registry.Assign<SnowLevel>(resting, SnowLevel {.level = 20, .piece = true});
+	FakeDrawList list;
+	list.list = {flying, resting};
+
+	ecs::systems::SnowSystem snow;
+	snow.Cover(120.0f);
+	snow.StepObjects(registry, list, milliseconds {17}, milliseconds {16});
+	EXPECT_EQ(snow_levels::LevelOf(registry, flying), 20);
+	EXPECT_EQ(snow_levels::LevelOf(registry, resting), 21);
 }
 
 TEST(SnowSystem, ABrokenBuildingInTheListEasesOnlyItsBrokenModel)

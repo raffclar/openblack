@@ -13,8 +13,7 @@
 
 #include <optional>
 
-#include <glm/vec2.hpp>
-
+#include "3D/MapCoords.h"
 #include "ECS/Components/ScriptAnimation.h"
 #include "ECS/Components/ScriptStateArguments.h"
 #include "Enums.h"
@@ -31,15 +30,22 @@ struct ScriptRemind
 
 	/// The script state it goes back to; none when it has nothing to go back to
 	VillagerStates returnTo {VillagerStates::InvalidState};
-	/// Where its walk was going when it left the script's hands, or where it stood, on the ground in metres
-	glm::vec2 goal {0.0f};
-	/// The height of that goal above the land
-	float goalHeight {0.0f};
+	/// Where its walk was going when it left the script's hands, or where it stood, as a map position. The altitude is
+	/// the height of the goal above the land.
+	map_coords::MapCoords goal;
 	/// What the script last gave it for its script states, and the clip it was to play
 	ScriptStateArguments arguments;
 	std::optional<ScriptAnimation> animation;
 	/// The clip a script forced in place of its state's own, to play again when it comes back to a clip state
 	int32_t clip {k_NoClip};
+};
+
+/// A walk order that a script gave to a villager in the air. The villager does the walk when it lands back in the
+/// script's hands. The hand, the water or a death removes the order.
+struct ScriptMoveOnLanding
+{
+	/// The point of the walk, with its height above the land
+	map_coords::MapCoords goal;
 };
 
 } // namespace openblack::ecs::components

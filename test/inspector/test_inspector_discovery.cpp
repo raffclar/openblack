@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdlib>
+
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -129,6 +131,23 @@ TEST(InspectorDiscovery, TheFileIsWrittenRewrittenAndRemoved)
 		EXPECT_EQ(std::distance(std::filesystem::directory_iterator(folder.Path()), std::filesystem::directory_iterator()), 1);
 	}
 	EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+TEST(InspectorDiscovery, TheIdentityNamesTheFileOfTheGame)
+{
+	const Folder folder("identity");
+	DiscoveryFile file(folder.Path(), Record(4321, 47801));
+	auto identity = file.Identity();
+	EXPECT_EQ(identity["discovery_file"], FileFor(folder.Path(), 4321).generic_string());
+	EXPECT_EQ(identity["port"], 47801);
+	EXPECT_EQ(identity["land"], "Land1");
+
+	// The file holds the record only, and the identity follows a change of land
+	EXPECT_FALSE(Parse(ReadFile(file.Path())).value_or(Json()).contains("discovery_file"));
+	file.SetLand("Land2");
+	identity = file.Identity();
+	EXPECT_EQ(identity["land"], "Land2");
+	EXPECT_EQ(identity["discovery_file"], FileFor(folder.Path(), 4321).generic_string());
 }
 
 TEST(InspectorDiscovery, TheFolderIsMadeWhenMissing)
@@ -311,4 +330,39 @@ TEST(InspectorDiscovery, AGameIsNamedByTheWorktreeItWasBuiltFrom)
 	found = GameWorktree({}, inside / "openblack.exe");
 	ASSERT_TRUE(found.has_value());
 	EXPECT_TRUE(std::filesystem::equivalent(*found, worktree));
+}
+
+// A stored master build was compiled in a merge worktree; the game is named by its stored folder, not by that worktree
+TEST(InspectorDiscovery, AStoredMasterBuildIsNamedByItsFolder)
+{
+	const Folder folder("stored-build");
+	const auto worktree = folder.Path() / "worktrees" / "merge-wt";
+	std::filesystem::create_directories(worktree);
+	WriteFile(worktree / ".git", "gitdir: elsewhere");
+	const auto stored = folder.Path() / "builds" / "master-bin" / "abc123def";
+	const auto executable = stored / "RelWithDebInfo" / "openblack.exe";
+	std::filesystem::create_directories(executable.parent_path());
+
+	const auto found = GameWorktree(worktree, executable);
+	ASSERT_TRUE(found.has_value());
+	EXPECT_EQ(found->lexically_normal(), stored.lexically_normal());
+	EXPECT_FALSE(StoredBuildFolder(folder.Path() / "builds" / "ob-wt-gate" / "bin" / "openblack.exe").has_value());
+	EXPECT_FALSE(StoredBuildFolder(folder.Path() / "builds" / "master-bin" / "openblack.exe").has_value());
+}
+
+TEST(InspectorDiscovery, TheEnvironmentCanNameTheDefaultFolder)
+{
+	const Folder folder("environment");
+#if defined(_WIN32)
+	_putenv_s("OPENBLACK_INSPECTOR_FOLDER", folder.Path().string().c_str());
+#else
+	setenv("OPENBLACK_INSPECTOR_FOLDER", folder.Path().string().c_str(), 1);
+#endif
+	EXPECT_EQ(DefaultFolder(), folder.Path());
+#if defined(_WIN32)
+	_putenv_s("OPENBLACK_INSPECTOR_FOLDER", "");
+#else
+	unsetenv("OPENBLACK_INSPECTOR_FOLDER");
+#endif
+	EXPECT_EQ(DefaultFolder().filename(), "openblack-inspector");
 }

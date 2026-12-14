@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <ranges>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -28,6 +29,19 @@ namespace
 using gamesave::VanillaRecord;
 using gamesave::VanillaType;
 using gamesave::VanillaWorld;
+
+/// The player that a player record of the file is, the neutral player for no player record
+PlayerNames PlayerOfRecord(const VanillaWorld& world, uint32_t number)
+{
+	const auto* record = number != 0 ? world.Record(number) : nullptr;
+	const auto player =
+	    record != nullptr && record->Is(VanillaType::Player) ? world.Byte(*record, "number") : std::optional<uint8_t> {};
+	if (!player.has_value() || *player >= static_cast<uint8_t>(PlayerNames::_COUNT))
+	{
+		return PlayerNames::NEUTRAL;
+	}
+	return static_cast<PlayerNames>(*player);
+}
 
 /// The place of the list of forests among the lists of the game object
 constexpr size_t k_ForestListIndex = 4;
@@ -77,7 +91,11 @@ std::optional<ImportedTree> ReadTree(const VanillaWorld& world, const VanillaRec
 	                     .scale = scale,
 	                     .life = world.Float(record, "life").value_or(1.0f),
 	                     .maxSize = world.Float(record, "maxSize").value_or(scale),
-	                     .growthCountdown = world.Half(record, "growthCountdown").value_or(0)};
+	                     .growthCountdown = world.Half(record, "growthCountdown").value_or(0),
+	                     .magicWoodMultiplier =
+	                         record.Is(VanillaType::MagicTree)
+	                             ? std::optional(world.Float(record, "magicTreeWoodMultiplier").value_or(1.0f))
+	                             : std::nullopt};
 }
 
 std::optional<ImportedBigForest> ReadBigForest(const VanillaWorld& world, const VanillaRecord& record, std::string& why)
@@ -214,7 +232,7 @@ std::optional<StaticKind> StaticKindOf(const VanillaRecord& record)
 std::optional<uint32_t> StaticRowOf(const VanillaWorld& world, const VanillaRecord& record, StaticKind kind)
 {
 	const auto info = world.Word(record, "info").value_or(0);
-	const auto index = [](auto row) { return row.has_value() ? std::optional(static_cast<uint32_t>(*row)) : std::nullopt; };
+	const auto index = [](auto row) { return row.has_value() ? std::optional {static_cast<uint32_t>(*row)} : std::nullopt; };
 	switch (kind)
 	{
 	case StaticKind::MobileStatic:
@@ -294,7 +312,8 @@ ImportedForests ReadForests(const VanillaWorld& world)
 	for (const auto& record : world.Records())
 	{
 		std::string why;
-		if (record.Is(VanillaType::Tree))
+		// A tree of a forest spell is a tree with the values of its spell after the values of the tree
+		if (record.Is(VanillaType::Tree) || record.Is(VanillaType::MagicTree))
 		{
 			if (auto tree = ReadTree(world, record, why); tree.has_value())
 			{
@@ -372,7 +391,30 @@ ImportedFarms ReadFarms(const VanillaWorld& world)
 		}
 		imported.skipped.push_back(Skip(record, why));
 	}
+	if (const auto lists = world.Fields(world.Game(), "lists"); lists.size() == k_GameObjectLists)
+	{
+		const auto fields = world.Refs(*lists.at(k_GameFieldList));
+		imported.fieldList.assign(fields.begin(), fields.end());
+		const auto farms = world.Refs(*lists.at(k_GameFishFarmList));
+		imported.fishFarmList.assign(farms.begin(), farms.end());
+	}
 	return imported;
+}
+
+std::vector<entt::entity> ListedToJoin(std::span<const uint32_t> gameList,
+                                       const std::unordered_map<uint32_t, entt::entity>& made)
+{
+	std::vector<entt::entity> order;
+	// The last thing of the game's list is the oldest, so it joins first
+	for (const auto number : gameList | std::views::reverse)
+	{
+		const auto entity = made.find(number);
+		if (entity != made.end() && std::ranges::find(order, entity->second) == order.end())
+		{
+			order.push_back(entity->second);
+		}
+	}
+	return order;
 }
 
 ImportedStatics ReadStatics(const VanillaWorld& world)
@@ -446,6 +488,7 @@ ImportedAnimals ReadAnimals(const VanillaWorld& world)
 			                     .flockDistance = *distance,
 			                     .shepherd = world.Ref(record, "shepherd").value_or(0),
 			                     .heart = world.Ref(record, "heart").value_or(0),
+			                     .player = PlayerOfRecord(world, world.Ref(record, "owner").value_or(0)),
 			                     .town = town(record.number)};
 			std::memcpy(&flock.savedPlace, saved.data(), sizeof(flock.savedPlace));
 			const auto members = world.Refs(record, "members");

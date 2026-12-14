@@ -11,6 +11,8 @@
 
 #include <array>
 #include <optional>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <entt/entity/entity.hpp>
@@ -51,27 +53,28 @@ public:
 	void SetClimateRain(int32_t index, float desire, int32_t dryDays, int32_t rainingDays, int32_t raining) override;
 	void SetClimateTemperature(int32_t index, float temperature, float targetTemperature) override;
 	void SetClimateWind(int32_t index, float windX, float windZ, float angle) override;
-	void AddLandStorm(int32_t climateIndex, const script_weather::LandStorm& storm) override;
+	void AddLandStorm(int32_t climateIndex, const script_weather::LandStorm& land) override;
 	void SetClimateSystemEnabled(bool enabled) override { _climateSystemEnabled = enabled; }
 	void SetStormCreationEnabled(bool enabled) override { _stormCreationEnabled = enabled; }
 	[[nodiscard]] bool IsClimateSystemEnabled() const override { return _climateSystemEnabled; }
 	[[nodiscard]] bool IsStormCreationEnabled() const override { return _stormCreationEnabled; }
+	void SetSavedGameForm(bool on) override { _savedGameForm = on; }
 
-	void ForceStorm(const ForcedStorm& storm) override;
-	void EndStorm(entt::entity storm) override;
-	[[nodiscard]] bool StormLives(entt::entity storm) const override;
-	entt::entity AddStandingStorm(const script_weather::LandStorm& storm) override;
+	void ForceStorm(const ForcedStorm& forced) override;
+	void EndStorm(entt::entity entity) override;
+	[[nodiscard]] bool StormLives(entt::entity entity) const override;
+	entt::entity AddStandingStorm(const script_weather::LandStorm& land) override;
 	void SetBackgroundWeather(const components::WeatherInfo& weather) override;
 	[[nodiscard]] components::WeatherInfo GetBackgroundWeather() const override { return _background; }
 	[[nodiscard]] glm::vec2 GetAmbientWind() const override { return _ambientWind; }
 	void ClearStorms() override;
 	void StrikeLightning(bool bolt) override;
 
-	entt::entity AddMiracleStorm(const MiracleStorm& storm) override;
-	bool MoveMiracleStorm(entt::entity storm, glm::vec3 centre) override;
+	entt::entity AddMiracleStorm(const MiracleStorm& miracle) override;
+	bool MoveMiracleStorm(entt::entity entity, glm::vec3 centre) override;
 	void KillStormsInArea(glm::vec3 position, float radius) override;
-	void RemoveMiracleStorm(entt::entity storm) override;
-	entt::entity CreateWeatherThing(const ScriptStorm& storm) override;
+	void RemoveMiracleStorm(entt::entity entity) override;
+	entt::entity CreateWeatherThing(const ScriptStorm& script) override;
 	bool ChangeWeatherThing(entt::entity thing, const std::function<void(components::Storm&)>& change) override;
 	bool MoveWeatherThing(entt::entity thing, glm::vec3 destination) override;
 	bool SetWeatherThingSpeed(entt::entity thing, float speed) override;
@@ -98,13 +101,21 @@ private:
 	static constexpr int k_GridSize = 128;
 	static constexpr float k_CellSize = 40.0f;
 
-	[[nodiscard]] entt::entity FindClimate(int32_t index) const;
+	/// The newest climate with the index, as the game finds it in its list
+	[[nodiscard]] entt::entity FindClimate(int32_t index);
 	entt::entity GetGlobalClimate();
+	/// The global climate for the land commands that change it with no test. Makes it when there is none.
+	entt::entity GlobalClimateForSetter(std::string_view command);
+	[[nodiscard]] uint32_t NextClimateSerial() const;
+	/// The climates with their serials, the newest first, as the game walks its list
+	const std::vector<std::pair<uint32_t, entt::entity>>& ClimatesNewestFirst();
 	void InitialiseClimate(components::Climate& climate) const;
 
 	void UpdateStorms();
 	bool StepStorm(components::Storm& storm);
 	void KillStorm(components::Storm& storm);
+	/// The world point of a weather thing at a map position: on the land there, as a script reads it
+	[[nodiscard]] static glm::vec3 WeatherThingPlace(const map_coords::MapCoords& place);
 	/// The wind that blows a weather thing's storm where it is: the air's and the climates'
 	[[nodiscard]] script_weather::Wind DriftWindAt(const glm::vec3& position);
 	/// The climates' parts in the weather at a point: the global climate, then every climate, the newest first
@@ -127,6 +138,8 @@ private:
 
 	bool _climateSystemEnabled {true};
 	bool _stormCreationEnabled {true};
+	/// The state saves and loads in the form of a saved game (see SetSavedGameForm)
+	bool _savedGameForm {false};
 
 	uint32_t _turn {0};
 	std::optional<int32_t> _day;
@@ -146,6 +159,8 @@ private:
 	components::WeatherInfo _background {};
 	/// The climates' parts of the last weather that AddClimates found
 	std::vector<script_weather::ClimateWind> _climateParts;
+	/// The order of the climates that ClimatesNewestFirst found last
+	std::vector<std::pair<uint32_t, entt::entity>> _climateOrder;
 	/// The direction of the background weather's wind at the start of the last turn. A new land and a load keep it, so
 	/// it changes only with the next turn.
 	glm::vec2 _ambientWind {ambient_wind::Start()};

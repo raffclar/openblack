@@ -79,6 +79,12 @@ public:
 	virtual void GrabRelease(uint32_t nowMs, uint32_t turn) = 0;
 	virtual void GrabClickReleased() = 0;
 	virtual void GrabClickThing(entt::entity thing) = 0;
+	/// The interface waits after a gift of the held thing, or after a use of the held thing or the miracle on a thing,
+	/// until the button is let go. In these waits the presses of the buttons do nothing.
+	[[nodiscard]] virtual bool WaitIgnoresPresses() const = 0;
+	/// The hand does an action other than the normal one, for example a take, a lock, a wait, a throw, a grip of a totem
+	/// or of the tip bubble, or a hold of the rope. A press of the select button then grips no land.
+	[[nodiscard]] virtual bool DoesAction() const = 0;
 
 	// The miracles in the hand
 	[[nodiscard]] virtual bool MagicHandBusy() const = 0;
@@ -92,7 +98,7 @@ public:
 	virtual void LetGoOfRope(PlayerNames player, std::optional<glm::vec3> place) = 0;
 	virtual void LeashTapThing(PlayerNames player, entt::entity thing) = 0;
 	virtual bool LeashPressAction(PlayerNames player, const glm::vec3& rayOrigin, const glm::vec3& rayDirection,
-	                              glm::vec2 cursor, uint32_t nowMs) = 0;
+	                              bool doublePress, bool mayTie) = 0;
 	virtual bool PressRope(PlayerNames player) = 0;
 	[[nodiscard]] virtual std::optional<entt::entity> PlayersCreature(PlayerNames player) const = 0;
 	[[nodiscard]] virtual bool IsLeashed(entt::entity creature) const = 0;

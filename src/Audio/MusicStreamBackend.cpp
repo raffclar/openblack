@@ -11,8 +11,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <iterator>
 #include <span>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -145,17 +147,23 @@ bool MusicStreamBackend::QueueDecoded(StreamState& state, DecodedChunk decoded)
 	return true;
 }
 
-void MusicStreamBackend::QueueFinishedDecodes(StreamState& state)
+size_t MusicStreamBackend::QueueFinishedDecodes(StreamState& state)
 {
+	size_t queued = 0;
 	while (!state.decoding.empty() && state.decoding.front().wait_for(std::chrono::seconds(0)) == std::future_status::ready)
 	{
 		auto decoded = state.decoding.front().get();
 		state.decoding.pop_front();
-		if (!QueueDecoded(state, std::move(decoded)))
+		if (QueueDecoded(state, std::move(decoded)))
+		{
+			++queued;
+		}
+		else
 		{
 			++state.failed;
 		}
 	}
+	return queued;
 }
 
 bool MusicStreamBackend::QueueChunk(Stream stream, const MusicBank& bank, uint32_t chunk, uint32_t skipFrames)
@@ -172,7 +180,7 @@ bool MusicStreamBackend::QueueChunk(Stream stream, const MusicBank& bank, uint32
 		return readChunk && index < count ? readChunk(index) : std::vector<uint8_t> {};
 	};
 
-	// Another thread decodes the chunk after the chunk before it, so that a frame of the game does not wait for the
+	// The decode thread decodes the chunk after the chunk before it, so that a frame of the game does not wait for the
 	// decode. The chunk plays after the chunks queued before it.
 	const auto requested = _clock();
 	std::shared_future<DecodedChunk> previous;
@@ -180,7 +188,7 @@ bool MusicStreamBackend::QueueChunk(Stream stream, const MusicBank& bank, uint32
 	{
 		previous = state.decoding.back();
 	}
-	auto job = [decoder = _decoder, read = std::move(read), sampleRate, previous, before = state.lastChunk,
+	auto job = [decoder = _decoder, clock = _clock, read = std::move(read), sampleRate, previous, before = state.lastChunk,
 	            beforeFrames = state.lastChunkFrames, chunk, skipFrames, path = bank.path, requested]() mutable {
 		if (previous.valid())
 		{
@@ -196,9 +204,15 @@ bool MusicStreamBackend::QueueChunk(Stream stream, const MusicBank& bank, uint32
 		decoded.bank = std::move(path);
 		decoded.skipFrames = skipFrames;
 		decoded.requested = requested;
+		if (const auto logger = spdlog::get("audio"); logger != nullptr)
+		{
+			[[maybe_unused]] const auto took = std::chrono::duration<float, std::milli>(clock() - requested).count();
+			SPDLOG_LOGGER_DEBUG(logger, "Music chunk {} of {} decoded {:.1f} ms after its request on decode thread {}", chunk,
+			                    decoded.bank, took, std::hash<std::thread::id> {}(std::this_thread::get_id()));
+		}
 		return decoded;
 	};
-	state.decoding.push_back(std::async(std::launch::async, std::move(job)).share());
+	state.decoding.push_back(_executor.Submit(std::move(job)));
 	return true;
 }
 
@@ -210,11 +224,23 @@ uint32_t MusicStreamBackend::ReleasePlayedChunks(Stream stream)
 		return 0;
 	}
 	auto& state = found->second;
-	QueueFinishedDecodes(state);
+	const auto added = QueueFinishedDecodes(state);
 	std::erase_if(_abandoned, [](const std::shared_future<DecodedChunk>& decode) {
 		return decode.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 	});
-	const auto played = _player.UnqueueProcessedBuffers(state.source);
+	auto played = _player.UnqueueProcessedBuffers(state.source);
+
+	// A source that played all of its buffers before the next chunks came has stopped. A stopped source gives all of
+	// its buffers as played, also the buffers that it got after it stopped. These buffers are the last ones that it
+	// gives. Put them back on the source and start it again, so that the music continues from them. If the source
+	// played on, it took the new buffers after the old ones and did not stop.
+	std::vector<BufferId> unheard;
+	if (added > 0 && _player.GetStatus(state.source) == AudioStatus::Stopped)
+	{
+		const auto count = std::min(added, played.size());
+		unheard.assign(played.end() - static_cast<std::ptrdiff_t>(count), played.end());
+		played.resize(played.size() - count);
+	}
 	for (const auto buffer : played)
 	{
 		_player.DeleteBuffer(buffer);
@@ -222,6 +248,19 @@ uint32_t MusicStreamBackend::ReleasePlayedChunks(Stream stream)
 		{
 			state.buffers.pop_front();
 		}
+	}
+	if (!unheard.empty())
+	{
+		for (const auto buffer : unheard)
+		{
+			_player.QueueBuffer(state.source, buffer);
+		}
+		if (const auto logger = spdlog::get("audio"); logger != nullptr)
+		{
+			SPDLOG_LOGGER_DEBUG(logger, "Music stream {} ran out of chunks and starts again", stream);
+		}
+		_player.SetVolume(state.source, state.volume * _outputVolume);
+		_player.StartSource(state.source);
 	}
 	// A chunk that could not be decoded counts as played, so that the player stops to wait for it
 	const auto failed = std::exchange(state.failed, 0u);
@@ -300,7 +339,7 @@ void MusicStreamBackend::Destroy(Stream stream)
 		return;
 	}
 	auto& state = found->second;
-	// The decodes still running end on their own threads; the frame does not wait for them
+	// The decodes that are not finished end on the decode thread; the frame does not wait for them
 	std::ranges::move(state.decoding, std::back_inserter(_abandoned));
 	// A stopped source has played all of its buffers, so they can all be taken off it
 	_player.StopSource(state.source);

@@ -11,7 +11,6 @@
 
 #include <cstdint>
 
-#include <array>
 #include <chrono>
 #include <optional>
 #include <span>
@@ -61,13 +60,15 @@ public:
 	};
 
 	/// The hand states that drive the cycles: the normal state while hovering and the camera state while dragging the
-	/// camera, which lean the hand opposite ways sideways, and the creature state while held to a creature, which doesn't
-	/// lean it at all. Each keeps its own time through its cycles.
+	/// camera, which lean the hand opposite ways sideways, the creature state while held to a creature, which does not
+	/// lean it at all, and the temple state in the rooms of the temple, which leans as the normal state does. Each state
+	/// starts its time through its cycles again when the hand goes into it.
 	enum class State : uint8_t
 	{
 		Normal,
 		Camera,
 		Creature,
+		Temple,
 	};
 
 	using Animation = skeletal_animation::Animation;
@@ -86,6 +87,9 @@ public:
 	void UpdateHeld(std::chrono::microseconds dt, Cycle cycle, uint32_t timeMs, glm::ivec2 cursor);
 	/// The spring-smoothed copy of the cursor catches it up at once, so no lean is left to build up from
 	void SettleCursor(glm::ivec2 cursor);
+	/// The hand goes out of its state, for example when it is not drawn. The next Update starts the time of its state
+	/// again. A frame of the hand that holds a thing (see UpdateHeld) also takes the hand out of its state.
+	void Leave() { _left = true; }
 	/// How far the cursor runs ahead of the spring-smoothed copy of it, in pixels: positive when the smoothed copy is to the
 	/// right of the cursor, and when the cursor is below it
 	[[nodiscard]] glm::vec2 GetCursorLag() const { return _cursorLag; }
@@ -112,6 +116,8 @@ public:
 	// Debug introspection
 	[[nodiscard]] State GetState() const { return _state; }
 	[[nodiscard]] Cycle GetCycle() const { return _cycle; }
+	/// The time through the cycle of the state, in whole milliseconds
+	[[nodiscard]] uint32_t GetCycleTimeMs() const;
 	[[nodiscard]] glm::vec2 GetLean() const { return _lean; }
 
 	/// What leans the hand in a frame
@@ -160,8 +166,10 @@ private:
 
 	State _state {State::Normal};
 	Cycle _cycle {Cycle::Wiggle};
-	/// Each state keeps its own cycle time, the camera's and the creature's restart whenever they are entered
-	std::array<std::chrono::microseconds, 3> _cycleTimes {};
+	/// The time through the cycles. It starts again whenever the hand goes into a state.
+	std::chrono::microseconds _cycleTime {};
+	/// The hand went out of its state after the last Update
+	bool _left {false};
 
 	bool _springStarted {false};
 	glm::vec2 _smoothedCursor {0.0f, 0.0f};

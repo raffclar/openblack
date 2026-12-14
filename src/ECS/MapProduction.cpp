@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "MapProduction.h"
 
 #include <algorithm>
@@ -62,6 +62,7 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/PlacedTurn.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/FixedOutlineSystemInterface.h"
@@ -145,10 +146,12 @@ std::optional<map_cells::Outline> OutlineOf(const Transform& transform, std::opt
 	return map_cells::OutlineOfBox(transform.position, transform.rotation, transform.scale.x, box.Center(), box.Size() * 0.5f);
 }
 
-/// The outline of a thing from its model in the resources
+/// The outline of a thing from its model in the resources. A thing that leans covers the cells of the same thing upright.
 std::optional<map_cells::Outline> ModelOutlineOf(const Registry& registry, entt::entity entity)
 {
-	return OutlineOf(registry.Get<const Transform>(entity), thing_model::OutlineModelOf(registry, entity));
+	auto upright = registry.Get<const Transform>(entity);
+	upright.rotation = placed_turn::MapCellTurnOf(registry, entity);
+	return OutlineOf(upright, thing_model::OutlineModelOf(registry, entity));
 }
 } // namespace
 
@@ -305,16 +308,16 @@ void MapProduction::FileMadeBeforeLook() const
 	}
 }
 
-std::vector<uint32_t> MapProduction::CellsFor(entt::entity entity, const Kind& kind) const
+void MapProduction::CellsFor(entt::entity entity, const Kind& kind, std::vector<uint32_t>& cells) const
 {
-	std::vector<uint32_t> cells;
+	cells.clear();
 	if (kind.coversOutline)
 	{
 		const auto outline = _outlines(*_registry, entity);
 		if (!outline.has_value())
 		{
 			SPDLOG_LOGGER_WARN(spdlog::get("game"), "Map: a building without a model can't be put in the map's cells");
-			return cells;
+			return;
 		}
 		for (const auto cell : map_cells::CellsCovered(*outline, _lists.CellsPerSide()))
 		{
@@ -323,13 +326,12 @@ std::vector<uint32_t> MapProduction::CellsFor(entt::entity entity, const Kind& k
 				cells.push_back(*index);
 			}
 		}
-		return cells;
+		return;
 	}
 	if (const auto index = CellOfPlace(entity))
 	{
 		cells.push_back(*index);
 	}
-	return cells;
 }
 
 std::optional<uint32_t> MapProduction::CellOfPlace(entt::entity entity) const
@@ -375,7 +377,17 @@ void MapProduction::File(entt::entity entity, const Kind& kind) const
 {
 	// The land's blocks are known before anything goes on them
 	KnowLandBlocks();
-	auto cells = CellsFor(entity, kind);
+	// The list of the cells uses the memory of the list that the thing had, so that a move gets no memory from the heap
+	std::vector<uint32_t> cells;
+	uint32_t filings = 0;
+	if (_registry->AllOf<MapCellResident>(entity))
+	{
+		_registry->Write<MapCellResident>(entity, [&cells, &filings](MapCellResident& resident) {
+			cells = std::move(resident.cells);
+			filings = resident.filings;
+		});
+	}
+	CellsFor(entity, kind, cells);
 	for (const auto cell : cells)
 	{
 		_lists.Insert(cell, entity, kind.placement);
@@ -385,7 +397,8 @@ void MapProduction::File(entt::entity entity, const Kind& kind) const
 	                                                                     .coversOutline = kind.coversOutline,
 	                                                                     .moves = kind.moves,
 	                                                                     .cells = std::move(cells),
-	                                                                     .filedAt = at});
+	                                                                     .filedAt = at,
+	                                                                     .filings = filings + 1});
 	if (kind.moves && !_registry->AllOf<MapCellMover>(entity))
 	{
 		_registry->Assign<MapCellMover>(entity);
@@ -408,7 +421,7 @@ void MapProduction::TakeOut(entt::entity entity) const
 	{
 		return;
 	}
-	auto* resident = _registry->TryGet<MapCellResident>(entity);
+	const auto* resident = _registry->TryGet<const MapCellResident>(entity);
 	if (resident == nullptr)
 	{
 		return;
@@ -418,11 +431,13 @@ void MapProduction::TakeOut(entt::entity entity) const
 	{
 		_lists.Remove(cell, entity);
 	}
-	resident->cells.clear();
+	const auto placement = resident->placement;
+	const auto filedAt = resident->filedAt;
+	_registry->Write<MapCellResident>(entity, [](MapCellResident& written) { written.cells.clear(); });
 	// A thing that stays put, going off the map, may bring the footpaths back from going round it
-	if (resident->placement != Placement::MobileFront && Locator::footpathSystem::has_value())
+	if (placement != Placement::MobileFront && Locator::footpathSystem::has_value())
 	{
-		Locator::footpathSystem::value().ThingRemoved(entity, resident->filedAt, filed);
+		Locator::footpathSystem::value().ThingRemoved(entity, filedAt, filed);
 	}
 }
 
@@ -638,6 +653,33 @@ void MapProduction::Reinsert(entt::entity entity)
 		TakeOut(entity);
 		File(entity, *kind);
 	}
+}
+
+void MapProduction::ReinsertWith(entt::entity entity, const std::function<void()>& change)
+{
+	if (_registry == nullptr)
+	{
+		change();
+		return;
+	}
+	// The things made before it changed are in their cells first
+	FileMadeBeforeLook();
+	const auto* resident = _registry->Valid(entity) && _registry->AllOf<Transform>(entity)
+	                           ? _registry->TryGet<const MapCellResident>(entity)
+	                           : nullptr;
+	// What a hand holds or the physics moves is not in the cells
+	const auto kind = resident != nullptr && !resident->cells.empty() && !_registry->AnyOf<InHand, InPhysics>(entity)
+	                      ? KindOf(*_registry, entity)
+	                      : std::nullopt;
+	if (!kind.has_value())
+	{
+		change();
+		return;
+	}
+	// It leaves its cells at its old size and goes into them at its new size
+	TakeOut(entity);
+	change();
+	File(entity, *kind);
 }
 
 void MapProduction::FileNew()

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "3D/MapCoords.h"
+#include "Common/IntegerSteps.h"
 #include "ECS/HanoiRules.h"
 #include "Enums.h"
 #include "ScriptHeaders/ScriptEnums.h"
@@ -59,7 +60,6 @@ inline constexpr uint32_t k_PieceAge = 20;
 inline constexpr float k_LargePieceScale = 2.0f;
 /// An animal of a maze moves to its next cell at this speed, in metres a second, and then decides what to do
 inline constexpr float k_PieceMetresPerSecond = 4.0f;
-inline constexpr uint8_t k_PieceFinalState = 43;
 /// The top state of an animal that moves to a place
 inline constexpr uint8_t k_MoveToPosState = 1;
 
@@ -158,7 +158,7 @@ struct Fence
 /// The slot of a fence in its list
 [[nodiscard]] constexpr size_t SlotOf(const Fence& fence) noexcept
 {
-	return static_cast<size_t>((fence.across * 9) + fence.along);
+	return ToIndex((fence.across * 9) + fence.along);
 }
 /// Where a fence stands, in grid steps
 [[nodiscard]] GridStep FenceStep(const Fence& fence) noexcept;

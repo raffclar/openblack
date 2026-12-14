@@ -58,7 +58,7 @@ inline constexpr float k_FaceStoreSeconds = 0.1f;
 ///    steals from loses nothing.
 /// 3. It goes to a place to throw from, to within its height of its own store, with a compassionate face. It looks at
 ///    the store.
-/// 4. It turns to face the store, and the action is complete.
+/// 4. It turns to face the store. The action counts as done on its own step, one turn after this turn.
 /// 5. The main step: it throws the handful into its own store.
 [[nodiscard]] std::vector<Step> StealFromStore(uint32_t from, uint32_t into, creature_mind::ObjectOrder::Handful look,
                                                float height);

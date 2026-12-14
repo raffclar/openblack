@@ -16,6 +16,8 @@
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
+#include "Creature/LeashOwnership.h"
+#include "Gestures/GestureRecorder.h"
 #include "InfoConstants.h"
 #include "Magic/AreaEffect.h"
 #include "Magic/CastInput.h"
@@ -57,6 +59,15 @@ TEST(SpellLifetime, WhatItsKindMadeKeepsItLonger)
 	EXPECT_EQ(FateOf({.hasParticleType = false, .closedDown = true, .keptByKind = true}), SpellFate::Continue);
 	EXPECT_EQ(FateOf({.hasParticleType = true, .effectRunning = false, .closedDown = true, .keptByKind = true}),
 	          SpellFate::Continue);
+}
+
+TEST(SpellLifetime, AMiracleWhoseObjectTheWorldDestroyedGoesUnlessItsEffectRuns)
+{
+	// Running or closed down, with nothing left to keep it
+	EXPECT_EQ(FateOf({.hasParticleType = false, .closedDown = false, .lostByKind = true}), SpellFate::Delete);
+	EXPECT_EQ(FateOf({.hasParticleType = false, .closedDown = true, .lostByKind = true}), SpellFate::Delete);
+	// Its effect keeps it while the effect runs
+	EXPECT_EQ(FateOf({.hasParticleType = true, .effectRunning = true, .lostByKind = true}), SpellFate::Continue);
 }
 
 TEST(SpellLifetime, ACastIsRefusedWhenItsEffectCantStart)
@@ -107,6 +118,42 @@ TEST(CastInput, AGestureSeedIsArmedOnPressAndCastOnRelease)
 	EXPECT_TRUE(release.stopHoldLoop);
 	EXPECT_EQ(release.cast, CastTarget::Point);
 	EXPECT_EQ(input.state, CastInput::State::Idle);
+}
+
+// The hum sounds from the land under the newest point of the gesture path, not from the hand. A point over the sky
+// keeps the land of the point before it. With no point in the path, the hum sounds from the hand.
+TEST(CastInput, TheHumSoundsFromTheLandUnderTheNewestPointOfThePath)
+{
+	constexpr glm::vec3 k_Hand {5.0f, 30.0f, 5.0f};
+	gesture::GestureRecorder path;
+	EXPECT_EQ(HumPlace(path, k_Hand), k_Hand);
+	path.AddPoint({100.0f, 100.0f}, {10.0f, 1.0f, 20.0f});
+	path.AddPoint({140.0f, 100.0f}, {12.0f, 2.0f, 21.0f});
+	EXPECT_EQ(HumPlace(path, k_Hand), glm::vec3(12.0f, 2.0f, 21.0f));
+	path.AddPoint({180.0f, 60.0f});
+	EXPECT_EQ(HumPlace(path, k_Hand), glm::vec3(12.0f, 2.0f, 21.0f));
+	path.Reset();
+	EXPECT_EQ(HumPlace(path, k_Hand), k_Hand);
+}
+
+// A seed that a press armed on a thing is used on the thing at once. The seed is then not armed, the hum continues, and
+// the let go casts nothing more.
+TEST(CastInput, AnArmedSeedUsedOnItsThingKeepsTheHumAndTheLetGoCastsNothing)
+{
+	CastInput input;
+	constexpr PressContext k_OnThing {.seedReady = true, .onValidObject = true, .pointValid = true, .turn = 10};
+	ASSERT_TRUE(Press(input, k_Gesture, k_OnThing).startHoldLoop);
+	ASSERT_EQ(input.state, CastInput::State::Armed);
+	const auto use = UseArmedSeedOnThing(input);
+	EXPECT_EQ(use, CastActions {.cast = CastTarget::Object});
+	EXPECT_EQ(input.state, CastInput::State::Idle);
+	EXPECT_EQ(Release(input), CastActions {});
+	EXPECT_EQ(Cancel(input), CastActions {});
+	// A seed that is not armed is not used
+	EXPECT_EQ(UseArmedSeedOnThing(input), CastActions {});
+	ASSERT_EQ(Press(input, k_InHand, k_OverLand).cast, CastTarget::Point);
+	EXPECT_EQ(UseArmedSeedOnThing(input), CastActions {});
+	EXPECT_EQ(input.state, CastInput::State::Locked);
 }
 
 TEST(CastInput, AHeldSeedLocksOnCastsAtOnceAndAppliesOnceATurn)
@@ -163,8 +210,11 @@ TEST(CastInput, AnObjectUnderTheHandComesFirst)
 	onObject.onValidObject = true;
 	EXPECT_TRUE(Press(input, k_Gesture, onObject).startHoldLoop);
 	EXPECT_EQ(Release(input).cast, CastTarget::Object);
+	// A miracle that runs in the hand is cast on the thing one time. It does not lock on, so the let go does nothing.
 	EXPECT_EQ(Press(input, k_InHand, onObject).cast, CastTarget::Object);
-	EXPECT_TRUE(input.onObject);
+	EXPECT_EQ(input.state, CastInput::State::Idle);
+	EXPECT_EQ(Tick(input, 5, true), CastActions {});
+	EXPECT_EQ(Release(input), CastActions {});
 }
 
 TEST(CastInput, OnlyThePressThatArmsAGestureSeedStartsTheGesturePathAgain)
@@ -464,7 +514,7 @@ EffectReceiver Villager(entt::entity entity, glm::vec3 position, float life)
 
 TEST(AreaEffect, TheCellsSearchedSpanTheSquareOfTheRadius)
 {
-	const auto cells = EffectCellsAround({55.0f, 0.0f, 55.0f}, 12.0f);
+	const auto cells = EffectCellsAround(glm::vec3(55.0f, 0.0f, 55.0f), 12.0f);
 	EXPECT_EQ(cells.first, glm::ivec2(4, 4));
 	EXPECT_EQ(cells.last, glm::ivec2(6, 6));
 	EXPECT_EQ(cells.Count(), 9u);
@@ -473,16 +523,40 @@ TEST(AreaEffect, TheCellsSearchedSpanTheSquareOfTheRadius)
 	EXPECT_EQ(EffectCellOf({-0.5f, 0.0f, 19.9f}), glm::ivec2(-1, 1));
 }
 
+TEST(AreaEffect, TheCellsOfAMapPositionFarOutComeFromItsExactMapUnits)
+{
+	// Past 2^24 map units a float cannot hold each unit. The game multiplies the exact unit by 10 and then rounds one
+	// time, so the low cell here is 377. A float of the unit first gives 378.
+	const map_coords::MapCoords place {.x = 24792267, .z = 24792267, .altitude = 0.0f};
+	const auto cells = EffectCellsAround(place, 3.0f);
+	EXPECT_EQ(cells.first, glm::ivec2(377, 377));
+	EXPECT_EQ(cells.last, glm::ivec2(378, 378));
+}
+
+TEST(AreaEffect, AnEffectAtAMapPositionMeasuresFromThatPosition)
+{
+	EffectValues values;
+	values.radius = 3.0f;
+	const EffectReceiver hut {
+	    .entity = static_cast<entt::entity>(1), .position = {30.0f, 2.0f, 0.0f}, .radius = 1.0f, .height = 5.0f};
+	// The effect reaches 4 m across, to the edge of the hut
+	EXPECT_TRUE(Reaches(values, map_coords::FromMetres({26.5f, 0.0f}), 2.0f, hut));
+	EXPECT_FALSE(Reaches(values, map_coords::FromMetres({25.0f, 0.0f}), 2.0f, hut));
+	// Up and down it is the height of the land at the position plus the altitude
+	EXPECT_TRUE(Reaches(values, map_coords::FromMetres({30.0f, 0.0f}), 10.0f, hut));
+	EXPECT_FALSE(Reaches(values, map_coords::FromMetres({30.0f, 0.0f}), 10.5f, hut));
+}
+
 TEST(AreaEffect, AnObjectWithAMiddleOfItsOwnIsReachedAcrossTheLandFromItsMiddle)
 {
 	EffectValues values;
 	values.radius = 3.0f;
 	// As a worship site: its middle is to one side of its position, with a radius of its own
-	EffectReceiver site {.entity = static_cast<entt::entity>(1),
-	                     .position = {0.0f, 0.0f, 0.0f},
-	                     .middle = glm::vec2(30.0f, 0.0f),
-	                     .radius = 14.0f,
-	                     .height = 5.0f};
+	const EffectReceiver site {.entity = static_cast<entt::entity>(1),
+	                           .position = {0.0f, 0.0f, 0.0f},
+	                           .middle = glm::vec2(30.0f, 0.0f),
+	                           .radius = 14.0f,
+	                           .height = 5.0f};
 	EXPECT_TRUE(Reaches(values, {46.5f, 0.0f, 0.0f}, site));
 	EXPECT_FALSE(Reaches(values, {47.5f, 0.0f, 0.0f}, site));
 	EXPECT_FALSE(Reaches(values, {-10.0f, 0.0f, 0.0f}, site));
@@ -562,7 +636,7 @@ TEST(AreaEffect, TheAlignmentMovesByTheLifeReadAfterTheDestruction)
 	EXPECT_EQ(same.alignmentTerms, killed.alignmentTerms);
 	EXPECT_TRUE(same.destroyed);
 	// A thing with no life before keeps its outcome
-	EffectOutcome lifeless {.entity = static_cast<entt::entity>(2)};
+	const EffectOutcome lifeless {.entity = static_cast<entt::entity>(2)};
 	const auto kept = WithLifeAfter(lifeless, hit, 1.0f, table, 0.75f, 0.0f);
 	EXPECT_FALSE(kept.lifeAfter.has_value());
 	EXPECT_FLOAT_EQ(kept.alignmentChange, 0.0f);
@@ -583,12 +657,42 @@ TEST(AreaEffect, TheApplierIsWhatAppliedTheEffectElseTheCastingCreature)
 	EXPECT_EQ(ApplierOf({.player = PlayerNames::PLAYER_ONE}), entt::entity {entt::null});
 }
 
+TEST(AreaEffect, TheStrikeOfAStormBoltIsTheNeutralPlayersAndNothingAppliesIt)
+{
+	// The strike has a player for the life, the fire and the alignment, but no thing, so no town counts an attack
+	const auto source = StormBoltSource();
+	EXPECT_EQ(source.player, PlayerNames::NEUTRAL);
+	EXPECT_FALSE(source.playerless);
+	ASSERT_TRUE(source.appliedBy.has_value());
+	EXPECT_EQ(*source.appliedBy, entt::entity {entt::null});
+	EXPECT_EQ(ApplierOf(source), entt::entity {entt::null});
+}
+
+TEST(AreaEffect, TheNeutralPlayerTakesTheAlignmentOfItsEffects)
+{
+	// The strike of a storm bolt moves the waiting alignment of the neutral player
+	EXPECT_EQ(AlignmentPlayerOf(StormBoltSource()), PlayerNames::NEUTRAL);
+	EXPECT_EQ(AlignmentPlayerOf(EffectSource {.player = PlayerNames::PLAYER_TWO}), PlayerNames::PLAYER_TWO);
+	// An effect from no player moves the alignment of no player
+	EXPECT_FALSE(AlignmentPlayerOf(EffectSource {.playerless = true}).has_value());
+}
+
+TEST(AreaEffect, TheNeutralPlayerTellsTheWaterOnCropsDeedToNoCreature)
+{
+	// Water from the neutral player tells the deed as the neutral player, as water from any player does
+	EXPECT_EQ(AlignmentPlayerOf(EffectSource {.player = PlayerNames::NEUTRAL}), PlayerNames::NEUTRAL);
+	EXPECT_EQ(AlignmentPlayerOf(EffectSource {.player = PlayerNames::PLAYER_ONE}), PlayerNames::PLAYER_ONE);
+	// The neutral player leads no creature, so no creature learns the deed from it
+	EXPECT_FALSE(creature_leash::CanLead(PlayerNames::NEUTRAL));
+	EXPECT_TRUE(creature_leash::CanLead(PlayerNames::PLAYER_ONE));
+}
+
 TEST(AreaEffect, HeatCountsOnlyWithAChangeOfLifeAndInFull)
 {
 	const auto table = AlignmentTable();
 	auto receiver = Villager(static_cast<entt::entity>(1), {}, 1.0f);
 	receiver.defence.combustionTemperature = 100.0f;
-	receiver.defence.multipliers.at(static_cast<size_t>(EffectKind::Burn)) = 1.0f;
+	receiver.defence.heatMultiplier = 1.0f;
 	// Heat alone heats, taking no life, so the caster's alignment doesn't move
 	EffectValues burn;
 	burn[EffectKind::Burn] = 1100.0f;
@@ -598,6 +702,23 @@ TEST(AreaEffect, HeatCountsOnlyWithAChangeOfLifeAndInFull)
 	const auto outcome = ApplyEffectTo(burn, receiver, table, 0.75f, 0.0f);
 	const float weight = 0.1f + 0.75f;
 	EXPECT_NEAR(outcome.alignmentChange, (0.1f * -0.8f * weight) + (1.0f * -1.0f * weight), k_Epsilon);
+}
+
+TEST(AreaEffect, AnyHarmThatIsNotZeroAttacksTheTown)
+{
+	const auto table = AlignmentTable();
+	auto receiver = Villager(static_cast<entt::entity>(1), {}, 1.0f);
+	receiver.defence.combustionTemperature = 100.0f;
+	// A burn multiplier below zero gives a heat harm below zero. The game tests the harm for zero, so this still counts.
+	receiver.defence.heatMultiplier = -1.0f;
+	EffectValues burn;
+	burn[EffectKind::Burn] = 1100.0f;
+	const auto outcome = ApplyEffectTo(burn, receiver, table, 0.75f, 0.0f);
+	EXPECT_LT(outcome.burnt, 0.0f);
+	EXPECT_TRUE(outcome.aggression);
+	// With no harm there is no attack
+	receiver.defence.heatMultiplier = 0.0f;
+	EXPECT_FALSE(ApplyEffectTo(burn, receiver, table, 0.75f, 0.0f).aggression);
 }
 
 TEST(AreaEffect, TheChangeIsDampedByHowFarTheCasterLeans)
@@ -684,6 +805,25 @@ TEST(Impressiveness, ItMultipliesTheLandsBalanceTheMiracleTheReactionAndTheBored
 	// Each impression adds the belief table's boredom, -0.02, by the villager's share of its town; never below 0
 	EXPECT_FLOAT_EQ(BoredomAfterImpression(1.0f, -0.02f * 0.5f), 0.99f);
 	EXPECT_FLOAT_EQ(BoredomAfterImpression(0.005f, -0.02f), 0.0f);
+}
+
+TEST(Impressiveness, AMissionaryMultipliesTheLandsBalanceAndItsValueFirst)
+{
+	// The game multiplies the land's balance and the value of the missionary first, then the reaction's multiplier. The
+	// order of a miracle gives a different last bit.
+	const ImpressionInputs inputs {.landBalance = 1.24f,
+	                               .impressiveValue = 2.13f,
+	                               .reactionMultiplier = 1.96f,
+	                               .distance = 0.0f,
+	                               .maxDistance = 60.0f,
+	                               .power = 1.0f,
+	                               .boredom = 1.0f};
+	EXPECT_EQ(MissionaryImpressiveValue(inputs), 5.176752f);
+	EXPECT_EQ(ImpressiveValue(inputs), 5.1767526f);
+	// The power has no effect on the preaching
+	auto stronger = inputs;
+	stronger.power = 3.0f;
+	EXPECT_EQ(MissionaryImpressiveValue(stronger), 5.176752f);
 }
 
 TEST(Impressiveness, BoredomWearsOffAtEachTownTurnBelowOne)

@@ -16,6 +16,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <queue>
@@ -46,14 +47,19 @@
 #include "3D/LowResolutionTextures.h"
 #include "3D/SeaTexture.h"
 #include "3D/SkyDome.h"
+#include "3D/SkyPicturePack.h"
 #include "3D/SnowCover.h"
 #include "3D/TempleRoomMeshes.h"
 #include "CHLApi.h"
 #include "Camera/CameraZones.h"
 #include "Common/BufferedLogSink.h"
+#include "Common/ErrorReportsInterface.h"
 #include "Common/GameRandom.h"
+#include "Common/Platform.h"
 #include "Common/RandomNumberManager.h"
 #include "Common/StringUtils.h"
+#include "Creature/CreatureArt.h"
+#include "Creature/CreatureAudio.h"
 #include "Creature/CreatureRig.h"
 #include "Creature/CreatureSkin.h"
 #include "Creature/TattooPictures.h"
@@ -62,6 +68,7 @@
 #include "ECS/Components/CreatureHair.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureSkin.h"
+#include "ECS/Components/Hand.h"
 #include "ECS/Components/Mist.h"
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Vortex.h"
@@ -69,6 +76,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/AdvisorSystemInterface.h"
 #include "ECS/Systems/ComputerPlayerSystemInterface.h"
+#include "ECS/Systems/CreatureArtSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureHelpSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
@@ -90,6 +98,7 @@
 #include "ECS/Systems/VideoSystemInterface.h"
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
+#include "Gestures/GestureHints.h"
 #include "Graphics/Texture2D.h"
 #include "Gui/TextDatabase.h"
 #include "Level.h"
@@ -99,6 +108,7 @@
 #include "Resources/Loaders.h"
 #include "Resources/Rereads.h"
 #include "Resources/ResourcesInterface.h"
+#include "Resources/StreamedArt.h"
 #include "Sound/AnimEffectTable.h"
 #include "Sound/ClipSounds.h"
 #include "Sound/HelpSpeech.h"
@@ -125,6 +135,7 @@ std::optional<size_t> GameFileBytes(const std::filesystem::path& path)
 			return static_cast<size_t>(size);
 		}
 	}
+	// NOLINTNEXTLINE(bugprone-empty-catch): a file that the code cannot find gives nothing to load
 	catch (const std::exception&)
 	{
 		// Not found: there is nothing to load
@@ -151,6 +162,38 @@ void LoadRawTexture(resources::TextureManager& textures, Id id, const std::files
 	textures.Load(id, resources::Texture2DLoader::FromDiskTag {}, path, depth);
 }
 
+/// The stand-ins that the web game draws until a streamed texture arrives. All the textures of one kind share one
+/// stand-in. The desktop game streams nothing and has no stand-ins.
+struct TextureStandIns
+{
+	std::shared_ptr<graphics::Texture2D> colour;
+	std::shared_ptr<graphics::Texture2D> alpha;
+};
+
+/// Registers a texture of Data/Textures, made of a colour file and its alpha file "<name>a.raw", 256 texels a side.
+/// Only the draw uses the texture. Thus the web game streams it with the stand-in of an alpha, and the texture is not on
+/// the screen until it arrives. A texture whose files are not there is left out.
+void RegisterDrawnTextureWithAlpha(resources::TextureManager& textures, entt::id_type id, std::string_view name,
+                                   graphics::Wrapping wrapping, const TextureStandIns& standIns)
+{
+	auto& fileSystem = Locator::filesystem::value();
+	const auto colours = fileSystem.GetPath<filesystem::Path::Textures>() / fmt::format("{}.raw", name);
+	const auto alpha = fileSystem.GetPath<filesystem::Path::Textures>() / fmt::format("{}a.raw", name);
+	const auto colourBytes = GameFileBytes(colours);
+	const auto alphaBytes = GameFileBytes(alpha);
+	if (!colourBytes || !alphaBytes)
+	{
+		return;
+	}
+	constexpr uint16_t k_Side = 256;
+	textures.RegisterLoad(id, *colourBytes + *alphaBytes, resources::Texture2DLoader::FromDiskWithAlphaTag {}, colours, alpha,
+	                      k_Side, false, wrapping);
+	if constexpr (streamed_art::k_StreamsRawTextures)
+	{
+		textures.Stream(id, standIns.alpha);
+	}
+}
+
 /// Registers a resource read from a game file, to be loaded by its cache's loader with these arguments when it is first
 /// needed or prefetched. One whose file isn't there is left out, as loading it would fail.
 template <typename Manager, typename Id, typename... Args>
@@ -169,6 +212,119 @@ void RegisterFile(Manager& manager, Id id, const std::filesystem::path& path, Ar
 /// The sound banks whose samples are decoded as soon as they are read, as they are wanted at once and often: the hand's,
 /// the miracles' and the interface's
 constexpr std::array<std::string_view, 1> k_DecodedAheadBanks = {"InGame.sad"};
+
+/// The web game gets each file from the site when the game first reads it. Thus it does not read the voice banks of
+/// the species at the start: a bank loads when a creature of its species is in the world (see
+/// CreatureAudioSystemInterface::AskForVoiceBanks). The desktop game reads all the banks at the start.
+constexpr bool k_HoldsSpeciesVoiceBanks = k_Platform == Platform::Web;
+
+/// For the same reason, the web game does not read the art of the creature species at the start: the animations, the
+/// meshes and the files that the creatures paint their skins from. The art of a species loads when the game knows the
+/// species (see CreatureArtSystemInterface). The desktop game reads all the art at the start.
+constexpr bool k_HoldsCreatureArt = k_Platform == Platform::Web;
+
+/// The bytes of the Creature block of a file of creature animations
+std::vector<uint8_t> ReadCreatureBlock(const std::filesystem::path& path, const pack::UnreadBlock& block)
+{
+	const auto file = Locator::filesystem::value().GetData(path);
+	std::vector<uint8_t> bytes(block.size);
+	file->seekg(static_cast<std::streamoff>(block.offset));
+	file->read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+	if (!*file)
+	{
+		throw std::runtime_error("Unable to read the Creature block of " + path.string());
+	}
+	return bytes;
+}
+
+/// Holds a creature mesh back from the start. A mesh that the species paints its skins from also registers its file
+/// for the skins, which the game holds back too.
+void HoldCreatureMesh(const std::string& name, entt::id_type meshId, const std::filesystem::path& path)
+{
+	auto& resources = Locator::resources::value();
+	resources.GetMeshes().Hold(meshId);
+	const auto species = creature::GetSpeciesFromMeshName(name);
+	if (species == CreatureType::Unknown || !Locator::creatureArtSystem::has_value())
+	{
+		return;
+	}
+	auto& art = Locator::creatureArtSystem::value();
+	art.HoldSpecies(species);
+	const auto look = std::ranges::find_if(creature_art::k_MeshLooks, [species, meshId](auto meshLook) {
+		return creature::GetIdFromType(species, meshLook) == meshId;
+	});
+	if (look == creature_art::k_MeshLooks.end() || !creature_art::PaintsSkinsFrom(*look))
+	{
+		return;
+	}
+	auto& files = resources.GetL3DFiles();
+	const auto fileId = creature_skin::MeshFileId(name);
+	RegisterFile(files, fileId, path, resources::L3DFileLoader::FromDiskTag {}, path);
+	if (files.Hold(fileId))
+	{
+		art.HoldSkinFile(species, *look, fileId);
+	}
+}
+
+/// Registers the animations of a species and holds them back from the start. The species comes from the name of the
+/// file, thus the game does not read the file until it asks for the species.
+void HoldCreatureRig(const std::filesystem::path& path, const std::filesystem::path& specDirectory,
+                     const std::filesystem::path& meshDirectory)
+{
+	const auto species = creature_art::SpeciesOfAnimationFile(path.stem().string());
+	const auto bytes = GameFileBytes(path);
+	if (species == CreatureType::Unknown || !bytes.has_value())
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "No creature species has the animations of {}", path.string());
+		return;
+	}
+	auto& rigs = Locator::resources::value().GetCreatureRigs();
+	const auto rigId = creature::GetRigId(species);
+	rigs.Register(
+	    rigId,
+	    [path, species, specDirectory, meshDirectory] {
+		    pack::PackFile pack;
+		    const auto stream = Locator::filesystem::value().GetData(path);
+		    const auto block = pack.ReadFile(*stream, {"Creature"}) == pack::PackResult::Success
+		                           ? pack.GetUnreadBlock("Creature")
+		                           : std::nullopt;
+		    if (!block.has_value())
+		    {
+			    throw std::runtime_error("Unable to read the Creature block of " + path.string());
+		    }
+		    auto rig = resources::CreatureRigLoader {}(resources::CreatureRigLoader::FromBufferTag {},
+		                                               ReadCreatureBlock(path, *block), specDirectory, meshDirectory);
+		    // The base mesh that the file names tells the species, as the desktop game reads it
+		    if (creature::GetSpeciesFromMeshName(rig->baseMeshName) != species)
+		    {
+			    throw std::runtime_error("The animations of " + path.string() + " are not of the species of the file name");
+		    }
+		    return rig;
+	    },
+	    *bytes);
+	rigs.Hold(rigId);
+	if (Locator::creatureArtSystem::has_value())
+	{
+		Locator::creatureArtSystem::value().HoldSpecies(species);
+	}
+}
+
+/// Write a warning for each block of a pack that the game cannot read. The game makes the same message and does not
+/// show it. The load continues without the blocks.
+void LogSegmentsNotRead(const pack::PackFile& pack, std::initializer_list<std::string_view> mainBlocks)
+{
+	for (const auto name : mainBlocks)
+	{
+		if (!pack.HasBlock(std::string(name)))
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("game"), "Cannot load segment {}", name);
+		}
+	}
+	for (const auto& name : pack.GetSegmentsNotRead())
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "Cannot load segment {}", name);
+	}
+}
 } // namespace
 
 void StartLogs(const std::string& logFile, const LogLevels& levels)
@@ -190,8 +346,17 @@ void StartLogs(const std::string& logFile, const LogLevels& levels)
 			// that a thread that logs a line does not wait for the disk.
 			fileLog = true;
 			auto fileSink = logging::BufferedLogSink::ToFile(logFile, std::chrono::seconds(1));
-			createLogger = [fileSink](const std::string& name) {
-				auto logger = std::make_shared<spdlog::logger>(name, fileSink);
+			std::vector<spdlog::sink_ptr> sinks {fileSink};
+			// The error reports attach a copy of the log with the names of the players hidden. Their sink writes it.
+			if (Locator::errorReports::has_value())
+			{
+				if (auto reportSink = Locator::errorReports::value().ReportLogSink(); reportSink != nullptr)
+				{
+					sinks.push_back(std::move(reportSink));
+				}
+			}
+			createLogger = [sinks](const std::string& name) {
+				auto logger = std::make_shared<spdlog::logger>(name, sinks.begin(), sinks.end());
 				spdlog::register_logger(logger);
 				return logger;
 			};
@@ -370,11 +535,17 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "Unable to load AllMeshes.g3d: {}", pack::ResultToStr(packResult));
 		return false;
 	}
+	LogSegmentsNotRead(*pack, {"INFO", "MESHES"});
 
 	view.StartupStep("mesh pack read");
 	const auto& meshes = pack->GetMeshes();
 	for (uint32_t i = 0; i < meshes.size(); ++i)
 	{
+		// A mesh with an offset outside the MESHES block stays out of the cache
+		if (meshes[i].empty())
+		{
+			continue;
+		}
 		meshManager.Register(
 		    static_cast<MeshId>(i),
 		    [pack, i, packPath] {
@@ -426,12 +597,17 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "Unable to load AllAnims.anm: {}", pack::ResultToStr(packResult));
 		return false;
 	}
+	LogSegmentsNotRead(animationPack, {"Body"});
 
 	const auto& animations = animationPack.GetAnimations();
 	// TODO (#749) use std::views::enumerate
 	for (size_t i = 0; i < animations.size(); i++)
 	{
-		animationManager.Load(i, resources::L3DAnimLoader::FromBufferTag {}, animations[i]);
+		// An animation with no keyframes block stays out of the cache
+		if (!animations[i].empty())
+		{
+			animationManager.Load(i, resources::L3DAnimLoader::FromBufferTag {}, animations[i]);
+		}
 	}
 	view.StartupStep("animation pack");
 	// The game stops one of the packed clips playing round and round as it loads them
@@ -456,6 +632,7 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		for (size_t i = 0; i < animations.size(); ++i)
 		{
 			const auto clip = animationManager.Handle(resources::HashIdentifier(i));
+			// NOLINTNEXTLINE(readability-redundant-string-cstr): The name can hold a null character, and the view stops there.
 			packNames.emplace_back(clip ? std::string_view(clip->GetName().c_str()) : std::string_view {});
 		}
 		resources.GetClipSounds().Handle(audio::clip_sounds::k_TableId.value())->Attach(packNames);
@@ -474,6 +651,10 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 
 			const auto meshId = creature::GetIdFromMeshName(fileName);
 			RegisterFile(meshManager, meshId, f, resources::L3DLoader::FromDiskTag {}, f);
+			if constexpr (k_HoldsCreatureArt)
+			{
+				HoldCreatureMesh(fileName, meshId, f);
+			}
 		}
 		catch (std::runtime_error& err)
 		{
@@ -597,6 +778,27 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 			textureManager.Load(SkyArchetype::k_DomeTextureId.value(), resources::Texture2DLoader::FromBitmapLayersTag {},
 			                    "Sky", pictures, sky_dome::k_Rows);
 		}
+		// The optional pack of larger sky pictures in the profile folder, which only the debug menu shows. With no
+		// folder, the game loads nothing more.
+		if (Locator::profileFolderSystem::has_value() && !textureManager.Contains(SkyArchetype::k_PackDomeTextureId.value()))
+		{
+			const auto profile = Locator::profileFolderSystem::value().GetFolder();
+			const auto skyPack = profile.has_value() ? *profile / sky_picture_pack::k_FolderName : std::filesystem::path {};
+			if (profile.has_value() && std::filesystem::is_directory(skyPack))
+			{
+				try
+				{
+					textureManager.Load(SkyArchetype::k_PackDomeTextureId.value(),
+					                    resources::Texture2DLoader::FromSkyPackTag {}, "SkyPack", skyPack);
+					SPDLOG_LOGGER_INFO(spdlog::get("game"), "The sky pack in {} loaded", skyPack.string());
+				}
+				catch (const std::exception& error)
+				{
+					SPDLOG_LOGGER_WARN(spdlog::get("game"), "The sky pack in {} did not load: {}", skyPack.string(),
+					                   error.what());
+				}
+			}
+		}
 		registerMesh(SkyArchetype::k_SunMeshId.value(), fileSystem.GetPath<Path::WeatherSystem>() / "sun.l3d");
 		registerMesh(SkyArchetype::k_MoonMeshId.value(), fileSystem.GetPath<Path::WeatherSystem>() / "moon.l3d");
 		registerMesh(ecs::components::Mist::k_MeshId, fileSystem.GetPath<Path::Landscape>() / "mist.l3d");
@@ -692,8 +894,10 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	view.StartupStep("level list");
 	// Load all sound packs in the Audio directory
 	auto& audioManager = Locator::sounds::value();
+	const bool playsSamples = view.PlaysSoundSamples();
 	fileSystem.Iterate(
-	    fileSystem.GetPath<Path::Audio>(), true, [&audioManager, &soundManager, &fileSystem](const std::filesystem::path& f) {
+	    fileSystem.GetPath<Path::Audio>(), true,
+	    [&audioManager, &soundManager, &fileSystem, playsSamples](const std::filesystem::path& f) {
 		    if (f.extension() != ".sad")
 		    {
 			    return;
@@ -744,23 +948,29 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		    {
 			    audioManager.CreateSoundGroup(groupName);
 			    const bool decodeAhead = std::ranges::find(k_DecodedAheadBanks, groupName) != k_DecodedAheadBanks.end();
-			    for (size_t i = 0; i < audioHeaders.size(); i++)
+			    using BankSample = resources::SoundLoader::BankSample;
+			    const auto keep = !playsSamples ? BankSample::Length : (decodeAhead ? BankSample::Decoded : BankSample::Bytes);
+			    const bool held = k_HoldsSpeciesVoiceBanks && creature_audio::IsSpeciesVoiceBank(groupName);
+			    for (const auto& audioHeader : audioHeaders)
 			    {
-				    soundName = std::filesystem::path(audioHeaders[i].name.data());
+				    soundName = std::filesystem::path(audioHeader.name.data());
 				    // Banks have gaps between their samples, which are skipped without skipping the samples after them
-				    if (audioHeaders[i].size == 0)
+				    if (audioHeader.size == 0)
 				    {
 					    SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Empty sound buffer found for {}/{}. Skipping", groupName,
-					                        audioHeaders[i].id);
+					                        audioHeader.id);
 					    continue;
 				    }
 
-				    const auto stringId = fmt::format("{}/{}", groupName, audioHeaders[i].id);
+				    const auto stringId = fmt::format("{}/{}", groupName, audioHeader.id);
 				    const entt::id_type id = entt::hashed_string(stringId.c_str());
-				    SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Registering sound {}: {}", stringId,
-				                        audioHeaders[i].name.data());
-				    soundManager.RegisterLoad(id, audioHeaders[i].size, resources::SoundLoader::FromBankFileTag {}, f,
-				                              waveData->offset, audioHeaders[i], decodeAhead);
+				    SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Registering sound {}: {}", stringId, audioHeader.name.data());
+				    soundManager.RegisterLoad(id, audioHeader.size, resources::SoundLoader::FromBankFileTag {}, f,
+				                              waveData->offset, audioHeader, keep);
+				    if (held)
+				    {
+					    soundManager.Hold(id);
+				    }
 				    audioManager.AddToSoundGroup(groupName, id);
 			    }
 
@@ -822,46 +1032,33 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	}
 
 	view.StartupStep("sound and music banks");
-	// The temple's leashes are drawn with the leash texture and its alpha
-	if (const auto leash = fileSystem.GetPath<Path::Textures>() / "leash.raw",
-	    alpha = fileSystem.GetPath<Path::Textures>() / "leasha.raw";
-	    fileSystem.Exists(leash) && fileSystem.Exists(alpha))
+	// The web game draws a stand-in until a streamed texture arrives
+	TextureStandIns standIns;
+	if constexpr (streamed_art::k_StreamsRawTextures)
 	{
-		constexpr uint16_t k_LeashTextureSide = 256;
-		try
-		{
-			textureManager.Load(ecs::components::LeashPost::k_TextureId, resources::Texture2DLoader::FromDiskWithAlphaTag {},
-			                    leash, alpha, k_LeashTextureSide);
-		}
-		catch (std::runtime_error& err)
-		{
-			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "{}", err.what());
-		}
+		standIns.colour =
+		    resources::Texture2DLoader {}(resources::Texture2DLoader::StandInTag {}, streamed_art::TextureKind::Colour);
+		standIns.alpha =
+		    resources::Texture2DLoader {}(resources::Texture2DLoader::StandInTag {}, streamed_art::TextureKind::Alpha);
 	}
-	// The marks the vortices leave on the ground, with their alphas
+	// The textures with an alpha that only the draw uses: the leashes of the temple, the marks that the vortices leave
+	// on the ground, the flow over the glowing hand, and the sheets of the gestures' pictures and of the dots
+	RegisterDrawnTextureWithAlpha(textureManager, ecs::components::LeashPost::k_TextureId, "leash", graphics::Wrapping::Repeat,
+	                              standIns);
 	for (const auto& textures : ecs::components::Vortex::k_GroundTextures)
 	{
-		for (const auto& [id, name] :
-		     {std::pair {textures.hole, textures.holeFile}, std::pair {textures.ring, textures.ringFile}})
-		{
-			const auto colours = fileSystem.GetPath<Path::Textures>() / fmt::format("{}.raw", name);
-			const auto alpha = fileSystem.GetPath<Path::Textures>() / fmt::format("{}a.raw", name);
-			if (!fileSystem.Exists(colours) || !fileSystem.Exists(alpha))
-			{
-				continue;
-			}
-			constexpr uint16_t k_VortexTextureSide = 256;
-			try
-			{
-				textureManager.Load(id, resources::Texture2DLoader::FromDiskWithAlphaTag {}, colours, alpha,
-				                    k_VortexTextureSide);
-			}
-			catch (std::runtime_error& err)
-			{
-				SPDLOG_LOGGER_ERROR(spdlog::get("game"), "{}", err.what());
-			}
-		}
+		RegisterDrawnTextureWithAlpha(textureManager, textures.hole, textures.holeFile, graphics::Wrapping::Repeat, standIns);
+		RegisterDrawnTextureWithAlpha(textureManager, textures.ring, textures.ringFile, graphics::Wrapping::Repeat, standIns);
 	}
+	RegisterDrawnTextureWithAlpha(textureManager, ecs::components::Hand::k_FlowTextureId, "S_Hand_Flow",
+	                              graphics::Wrapping::Repeat, standIns);
+	for (size_t i = 0; i < gesture_hints::k_GestureSheetIds.size(); ++i)
+	{
+		RegisterDrawnTextureWithAlpha(textureManager, gesture_hints::k_GestureSheetIds.at(i),
+		                              gesture_hints::k_GestureSheetFiles.at(i), graphics::Wrapping::ClampEdge, standIns);
+	}
+	RegisterDrawnTextureWithAlpha(textureManager, gesture_hints::k_DotSheetId, gesture_hints::k_DotSheetFile,
+	                              graphics::Wrapping::ClampEdge, standIns);
 	// The sea's texture, its colours and alpha together
 	try
 	{
@@ -915,6 +1112,13 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 			else
 			{
 				textureManager.RegisterLoad(name, *bytes, resources::Texture2DLoader::FromDiskTag {}, f, depth);
+			}
+			if constexpr (streamed_art::k_StreamsRawTextures)
+			{
+				if (streamed_art::Streams(*bytes))
+				{
+					textureManager.Stream(resources::HashIdentifier(name), isAlpha ? standIns.alpha : standIns.colour);
+				}
 			}
 		}
 		catch (std::runtime_error& err)
@@ -985,6 +1189,11 @@ void LoadCreatureRigs()
 		{
 			return;
 		}
+		if constexpr (k_HoldsCreatureArt)
+		{
+			HoldCreatureRig(path, specDirectory, meshDirectory);
+			return;
+		}
 		// Only the header of the species' animations is read now, for which species they are; the rest when the species
 		// is first wanted
 		pack::PackFile pack;
@@ -1029,16 +1238,8 @@ void LoadCreatureRigs()
 		rigs.Register(
 		    creature::GetRigId(species),
 		    [path, block = *block, specDirectory, meshDirectory] {
-			    const auto file = Locator::filesystem::value().GetData(path);
-			    std::vector<uint8_t> bytes(block.size);
-			    file->seekg(static_cast<std::streamoff>(block.offset));
-			    file->read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-			    if (!*file)
-			    {
-				    throw std::runtime_error("Unable to read the Creature block of " + path.string());
-			    }
-			    return resources::CreatureRigLoader {}(resources::CreatureRigLoader::FromBufferTag {}, bytes, specDirectory,
-			                                           meshDirectory);
+			    return resources::CreatureRigLoader {}(resources::CreatureRigLoader::FromBufferTag {},
+			                                           ReadCreatureBlock(path, block), specDirectory, meshDirectory);
 		    },
 		    block->size);
 	});
@@ -1119,6 +1320,8 @@ ProfileMenu ProfileMenuSettings()
 	// The settings the menu starts with are the game's
 	gui::MenuSettings settings;
 	settings.leftHandedHand = !Locator::config::value().rightHandedHand;
+	// The crash reports box shows only when this program can send the reports
+	settings.crashReportsAvailable = Locator::errorReports::has_value() && Locator::errorReports::value().HasDestination();
 	// The options the player keeps with their profile, the game's own without one
 	if (const auto profile = Locator::playerProfileSystem::value().GetCurrentProfile(); profile.has_value())
 	{
@@ -1182,6 +1385,11 @@ void PrepareNetworkLand(uint32_t seed)
 	{
 		Locator::gameRandom::value().Restart();
 	}
+	// The clock of the sky starts at noon on every computer, as the game does after the multiplayer front end
+	if (Locator::skyClockSystem::has_value())
+	{
+		Locator::skyClockSystem::value().ForgetLandClock();
+	}
 	Locator::rng::value().SetRunSeed(seed);
 }
 
@@ -1206,7 +1414,8 @@ void LoadEveryResource()
 {
 	auto& loading = Locator::resources::value();
 	const auto loadStart = std::chrono::steady_clock::now();
-	while (loading.PendingCount() > 0)
+	// A held resource loads only when the game asks for it, so the loop does not wait for it
+	while (loading.PendingCount() > loading.HeldCount())
 	{
 		loading.UpdateLoading(k_LoadingScreenLoadBudget, k_FrameUploads);
 		// The graphics card takes what the loading made, as on the loading screen

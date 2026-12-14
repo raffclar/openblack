@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <algorithm>
+#include <tuple>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -71,6 +73,43 @@ TEST(PlayerTowns, AllTheTownsComeInTheListOfEachPlayerInTurnAndTheNeutralListLas
 	const auto oneFirst = MakeTown(registry, 5, PlayerNames::PLAYER_ONE, 2);
 	EXPECT_EQ(openblack::ecs::player_towns::AllInOrder(registry),
 	          (std::vector<entt::entity> {oneFirst, oneWon, twoFirst, twoWon, neutral}));
+}
+
+TEST(PlayerTowns, TownsWithTheSameOwnerAndGainKeepTheOrderOfTheWalk)
+{
+	// Many towns share an owner and a gain turn. Each group must keep the order in which the registry walks its towns.
+	Registry registry;
+	std::vector<entt::entity> walked;
+	for (uint32_t i = 0; i < 60; ++i)
+	{
+		const auto owner = static_cast<PlayerNames>((i * 7U) % 3U);
+		MakeTown(registry, i, owner, (i * 5U) % 2U);
+	}
+	registry.Each<const Town>([&walked](entt::entity entity, const Town&) { walked.push_back(entity); });
+	std::vector<entt::entity> expected = walked;
+	std::ranges::stable_sort(expected, [&registry](entt::entity a, entt::entity b) {
+		const auto& first = registry.Get<const Town>(a);
+		const auto& second = registry.Get<const Town>(b);
+		return std::tie(first.owner, first.gained) < std::tie(second.owner, second.gained);
+	});
+	EXPECT_EQ(openblack::ecs::player_towns::AllInOrder(registry), expected);
+}
+
+TEST(PlayerTowns, EachTownInOrderComesInTheOrderOfTheList)
+{
+	// More towns than the list on the stack holds use the heap, with the same order
+	for (const uint32_t count : {0U, 5U, 60U, static_cast<uint32_t>(openblack::ecs::player_towns::k_InlineTowns) + 40U})
+	{
+		Registry registry;
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			MakeTown(registry, i, static_cast<PlayerNames>((i * 7U) % 4U), (i * 5U) % 3U);
+		}
+		std::vector<entt::entity> visited;
+		openblack::ecs::player_towns::ForEachInOrder(registry, [&visited](entt::entity town) { visited.push_back(town); });
+		EXPECT_EQ(visited, openblack::ecs::player_towns::AllInOrder(registry)) << count;
+		EXPECT_EQ(visited.size(), count);
+	}
 }
 
 TEST(PlayerTowns, ATownWonLaterComesAfterATownMadeLater)
@@ -173,4 +212,27 @@ TEST(PlayerTowns, TheNearestTownOfAPlayerKeepsTheLastOfEqualsWithinTheReach)
 	// A town exactly at the reach is near enough; a town past it is not
 	EXPECT_EQ(openblack::ecs::player_towns::NearestOfPlayer(towns, 20.0f), c);
 	EXPECT_EQ(openblack::ecs::player_towns::NearestOfPlayer(towns, 19.0f), entt::entity {entt::null});
+}
+
+TEST(PlayerTowns, TheKeptOrderFollowsADirectChangeOfATownAndANewTown)
+{
+	// The second read uses the kept sort. A change of an owner or of a gain turn, and a new town, give a new sort.
+	Registry registry;
+	const auto a = MakeTown(registry, 1, PlayerNames::PLAYER_TWO, 0);
+	const auto b = MakeTown(registry, 2, PlayerNames::PLAYER_ONE, 3);
+	const auto c = MakeTown(registry, 3, PlayerNames::PLAYER_ONE, 1);
+	using openblack::ecs::player_towns::AllInOrder;
+	EXPECT_EQ(AllInOrder(registry), (std::vector<entt::entity> {c, b, a}));
+	EXPECT_EQ(AllInOrder(registry), (std::vector<entt::entity> {c, b, a}));
+	registry.Get<Town>(a).owner = PlayerNames::PLAYER_ONE;
+	EXPECT_EQ(AllInOrder(registry), (std::vector<entt::entity> {a, c, b}));
+	// The walk meets the newest town first, so b comes before a with the same owner and gain turn
+	registry.Get<Town>(b).gained = 0;
+	EXPECT_EQ(AllInOrder(registry), (std::vector<entt::entity> {b, a, c}));
+	const auto d = MakeTown(registry, 4, PlayerNames::NEUTRAL, 0);
+	std::vector<entt::entity> visited;
+	openblack::ecs::player_towns::ForEachInOrder(registry, [&visited](entt::entity town) { visited.push_back(town); });
+	EXPECT_EQ(visited, (std::vector<entt::entity> {b, a, c, d}));
+	registry.Destroy(c);
+	EXPECT_EQ(AllInOrder(registry), (std::vector<entt::entity> {b, a, d}));
 }

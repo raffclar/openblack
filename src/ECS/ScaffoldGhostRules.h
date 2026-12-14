@@ -107,6 +107,14 @@ struct HeldLook
 	return inHand ? std::nullopt : std::optional<uint8_t>(k_SiteAlphaRef);
 }
 
+/// Whether a copy takes the shape of the land under it. The phantom on a building site takes the shape of the land,
+/// also the phantom of a rigid building such as a house. The phantom in the hand and the copy at a yard place stay
+/// rigid.
+[[nodiscard]] constexpr bool FollowsLand(bool yard, bool inHand)
+{
+	return !yard && !inHand;
+}
+
 /// The size of a scaffold on a site whose building has the built part `built`. The phantom of the scaffold had the size
 /// `scale` when the site started.
 [[nodiscard]] float ScaleOnSite(float built, float scale);

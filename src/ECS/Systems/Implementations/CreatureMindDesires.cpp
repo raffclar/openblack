@@ -10,7 +10,7 @@
 // What a creature wants: how the desires of a species start, how their sources and values change each turn, and how
 // an action that a creature does satisfies a desire
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 #include <cstring>
@@ -139,6 +139,7 @@
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -435,11 +436,6 @@ bool IsNight()
 	return Locator::skyClockSystem::has_value() && Locator::skyClockSystem::value().GetClock().IsVisualNight();
 }
 
-float DesireValue(const creature_desires::Desires& desires, Desire desire)
-{
-	return desires.IsActivated(desire) ? desires[desire].value : 0.0f;
-}
-
 /// The least a creature's desires are lessened to by its actions, by its species
 float DesireFloorOf(entt::entity creature)
 {
@@ -501,28 +497,15 @@ void Satisfied(entt::entity creature, creature_desires::Desires& desires, std::s
 
 using namespace openblack::ecs::systems::mind_detail;
 
-void CreatureMindSystem::MindTurn(entt::entity entity)
+void CreatureMindSystem::MindTurnStart(entt::entity entity)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	std::erase(_thinking, entity);
 	if (!Thinks(registry, entity))
 	{
 		return;
 	}
 	const auto& creature = registry.Get<const Creature>(entity);
 	auto& mind = registry.Get<CreatureMindState>(entity);
-	auto& animation = registry.Get<CreatureAnimation>(entity);
-	const auto& transform = registry.Get<const Transform>(entity);
-	// Where the player's camera is and looks, which tells whether it is looking at the player's creatures
-	// Where the camera of the creature's own player is and looks, which tells whether that player looks at it
-	struct View
-	{
-		glm::vec3 origin;
-		glm::vec3 focus;
-	};
-	const auto reported = openblack::ecs::ReportedCameraOfItsPlayer(entity);
-	const auto view =
-	    reported.has_value() ? std::optional(View {.origin = reported->origin, .focus = reported->focus}) : std::nullopt;
 	SetUpMind(entity, creature, mind);
 	if (mind.pendingFile != nullptr)
 	{
@@ -564,15 +547,48 @@ void CreatureMindSystem::MindTurn(entt::entity entity)
 	    Locator::playgroundTripSystem::has_value() && Locator::playgroundTripSystem::value().InfluenceEverywhere();
 	// What it believed about things now gone is forgotten
 	ForgetGoneThings(entity, mind);
+	// As its turn moves its map position, the mountains and the water that it finds on its map can catch its eye, and
+	// it looks far about. It sees from the map position before the move. A body off the map, or a body that the hand
+	// holds, does not look. The looks come before the body grows in this turn, so the size of the last turn sets the
+	// range of the looks.
+	if (HeldByHand(entity))
+	{
+		return;
+	}
+	if (const auto from = ecs::thing_map_place::TurnLooksFrom(registry, entity); from.has_value())
+	{
+		LookAtLand(entity, creature, mind, *from);
+		LookFarAbout(entity, mind, *from);
+	}
+}
+
+void CreatureMindSystem::MindTurn(entt::entity entity)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	std::erase(_thinking, entity);
+	if (!Thinks(registry, entity))
+	{
+		return;
+	}
+	const auto& creature = registry.Get<const Creature>(entity);
+	auto& mind = registry.Get<CreatureMindState>(entity);
+	auto& animation = registry.Get<CreatureAnimation>(entity);
+	const auto& transform = registry.Get<const Transform>(entity);
+	// Where the camera of the creature's own player is and looks, which tells whether that player looks at it
+	struct View
+	{
+		glm::vec3 origin;
+		glm::vec3 focus;
+	};
+	const auto reported = openblack::ecs::ReportedCameraOfItsPlayer(entity);
+	const auto view =
+	    reported.has_value() ? std::optional(View {.origin = reported->origin, .focus = reported->focus}) : std::nullopt;
 	const bool held = HeldByHand(entity);
 	// Only a creature's own player pays it attention, and not while the hand holds it; nor do its eyes sweep about
 	// it then
 	if (!held)
 	{
-		// As it moves, the mountains and the water that it finds on its map can catch its eye. Then it notes the
-		// region of the land where it stands, for its map of the places it went to.
-		LookAtLand(entity, creature, mind, transform);
-		LookFarAbout(entity, mind, transform);
+		// It notes the region of the land where it stands, for its map of the places it went to
 		ecs::creature_exploration_land::Visit(entity, {transform.position.x, transform.position.z});
 		const bool lookedAt =
 		    view.has_value() && creature_attention::IsLookingAt(view->origin, view->focus, transform.position);
@@ -583,7 +599,11 @@ void CreatureMindSystem::MindTurn(entt::entity entity)
 		}
 		// What it thinks its player wants fades, but not while the hand holds it
 		creature_perceived_desires::Fade(mind.perceivedDesires);
-		SweepEyes(entity, creature, mind, animation, transform);
+		// An action can stop the sweep of its eyes until the creature stops what it does
+		if (mind.eyesSweep)
+		{
+			SweepEyes(entity, creature, mind, animation, transform);
+		}
 	}
 	if (mind.feedbackSeconds.has_value())
 	{
@@ -606,6 +626,14 @@ void CreatureMindSystem::MindTurn(entt::entity entity)
 	const bool scripted = registry.AllOf<ScriptControlled>(entity);
 	TurnBeforeDecision(entity, creature, mind, scripted);
 	StepEmergencies(entity, creature, mind, scripted);
+	// The head takes its look for the turn here: after the emergencies, but before the creature decides and before the
+	// step of the turn runs
+	mind.turnLook = creature_mind::TurnLook(mind.idle);
+	// The look of the step also changes the eyes, but a script's focus takes the place of the look
+	if (!mind.scriptFocus.has_value())
+	{
+		ApplyLookEyes(registry.TryGet<CreatureEyes>(entity), creature_mind::TurnLookEyes(mind.idle));
+	}
 	DrawDependentLook(entity, mind);
 	_thinking.push_back(entity);
 }
@@ -634,6 +662,7 @@ void CreatureMindSystem::DesiresTurn(entt::entity entity)
 	const auto* fighting = registry.TryGet<const CreatureFighting>(entity);
 	const bool obeysInFight = creature_fight::ObeysInFight({
 	    .fighting = fighting != nullptr,
+	    // A stop does not change which creature started the fight. Only the other creature stands still.
 	    .startedIt = fighting != nullptr && fighting->madeArena,
 	    .won = fighting != nullptr && fighting->stage == CreatureFighting::Stage::Celebrate,
 	    .onlyAsked = fighting != nullptr && fighting->part == CreatureFighting::Part::Asked,
@@ -667,8 +696,8 @@ void CreatureMindSystem::DesiresTurn(entt::entity entity)
 		registry.Remove<CreatureAfterFight>(entity);
 	}
 	auto* eyes = registry.TryGet<CreatureEyes>(entity);
-	// A creature that fainted, and did not get up from that faint or have a turn with no plan since, does not faint
-	// again. The advisor still tells of it.
+	// A creature that fainted, and since then did not come back to life and did not have a turn with no plan, does not
+	// faint again. The advisor still tells of it.
 	if (needs != nullptr && needs->faint.has_value() && needs->fainted)
 	{
 		TellFainting(entity);
@@ -699,7 +728,7 @@ void CreatureMindSystem::DesiresTurn(entt::entity entity)
 		}
 		if (!mind.paused)
 		{
-			animation.lookAt = FightLook(registry, entity, creature, transform, mind);
+			animation.lookAt = FightLook(registry, entity, transform, mind);
 			if (eyes != nullptr)
 			{
 				eyes->lookAt = animation.lookAt;
@@ -735,8 +764,8 @@ void CreatureMindSystem::DesiresTurn(entt::entity entity)
 	}
 	// When the creature is free to choose, it plans the desires of the round for this turn. When no plan is ready, it
 	// does nothing.
-	if (!scripted && !demobilised && !mind.planActive && mind.idle.step >= mind.idle.agenda.size() &&
-	    !(needs != nullptr && needs->faint.has_value()))
+	if (!scripted && !demobilised && !mind.planActive && creature_mind::AgendaOver(mind.idle) &&
+	    (needs == nullptr || !needs->faint.has_value()))
 	{
 		PlanCreature(entity, mind);
 		// It counts the times it thinks and still has no plan, from the start of its last agenda
@@ -745,8 +774,12 @@ void CreatureMindSystem::DesiresTurn(entt::entity entity)
 			mind.thinksWithoutPlanSerial = mind.idle.serial;
 			mind.thinksWithoutPlan = 0;
 		}
-		if (!mind.planActive && mind.idle.step >= mind.idle.agenda.size())
+		if (!mind.planActive && creature_mind::AgendaOver(mind.idle))
 		{
+			// The plan that it keeps has priority 0 from now, so the next choice can take any plan
+			creature_planner::NoPlanRuns(mind.planner);
+			// With no plan, the leash does not lead the creature
+			mind.leashLead = creature_leash::Lead::None;
 			++mind.thinksWithoutPlan;
 			// A turn with no plan lets it faint again
 			if (needs != nullptr)

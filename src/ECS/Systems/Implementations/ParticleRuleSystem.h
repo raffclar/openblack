@@ -130,6 +130,7 @@ public:
 	void ThrowOutOfVortex(entt::entity object, float angle, float scale) override;
 	[[nodiscard]] std::vector<glm::vec3> TargetExtraPoints(entt::entity target) const override;
 	[[nodiscard]] std::optional<glm::vec3> ObjectPosition(entt::entity object) const override;
+	[[nodiscard]] std::optional<glm::vec3> ObjectDrawnOrigin(entt::entity object) const override;
 	[[nodiscard]] uint64_t GameMilliseconds() const override;
 	[[nodiscard]] SurfacePoint RandomSurfacePoint(entt::entity object, particles::Effect& effect) const override;
 	[[nodiscard]] float PlayerAlignment(int player) const override;
@@ -199,7 +200,7 @@ private:
 		/// Seconds before it is heard, while it travels to the listener. This value comes from the listener of this
 		/// computer.
 		float wait {0.0f};
-		/// Where the listener hears the sound start: where its particle was when it started the sound
+		/// Where the listener hears the sound start: where its particle was when the sound last started
 		glm::vec3 start {0.0f};
 	};
 	/// How a save keeps a sound
@@ -212,24 +213,24 @@ private:
 		/// A sound in the part of this computer, with its wait and the place where the listener hears it start
 		LinkWaitAndStart,
 	};
-	/// A sound that its particle let go of was dying away, and a sound whose particle is gone and that does not wait to
-	/// be heard is over: a load ends them
+	/// A sound that its particle let go of was dying away, and a sound whose particle is gone is over: a load ends them
 	[[nodiscard]] static bool EndsWithLoad(const PlayingSound& sound);
 	/// Whether a save keeps the sound
 	[[nodiscard]] static bool Saved(const PlayingSound& sound, const LeftOutSounds& leftOut);
-	/// Whether the synced part keeps the sound: a kept sound of a synced particle that lives. A sound whose particle has
-	/// gone stays only while it travels to the listener of this computer, so the part of this computer keeps it.
+	/// Whether the synced part keeps the sound: a kept sound of a synced particle that lives
 	[[nodiscard]] static bool InSyncedPart(const PlayingSound& sound, const LeftOutSounds& leftOut,
 	                                       const particles::SharedTables& localThings);
 	/// Writes a sound in the part of this computer
 	static void WriteSound(particles::EffectWriter& out, const PlayingSound& sound);
 	/// A sound of a save, none when the load ends it
 	[[nodiscard]] static std::optional<PlayingSound> ReadSound(particles::EffectReader& in, SoundRecord record);
+	/// Whether the debug menu asks that the whole land hears thunder
+	[[nodiscard]] static bool FarThunder();
 	void Play(PlayingSound& sound) const;
 	/// The particle let go of the sound: stopped at once, or, when its effect file soft-releases it, its loop released
 	/// and its first step quieter taken
 	static void LetGo(PlayingSound& sound);
-	/// A let-go sound one step quieter, stopped once silent
+	/// A let-go sound one step quieter
 	static void Fade(PlayingSound& sound);
 	/// The sound has gone: its owner goes with it
 	static void Forget(PlayingSound& sound);
@@ -249,6 +250,9 @@ private:
 	mutable std::vector<std::weak_ptr<particles::LightSheet>> _lightSheets;
 	/// The sheets of light that systems and entities keep
 	mutable std::vector<std::weak_ptr<particles::LightSheet>> _ownedSheets;
+	/// The same sheets, for a quick test of whether a sheet is in the list. Each sheet is found by the block that owns
+	/// it, thus a sheet that went keeps its place until the list removes it.
+	mutable std::set<std::weak_ptr<particles::LightSheet>, std::owner_less<>> _ownedSheetSet;
 	bool _arcsWanted {false};
 	/// The bolts from hands, and how many there have been
 	std::vector<std::weak_ptr<particles::BoltShare>> _bolts;
@@ -279,10 +283,6 @@ private:
 class ParticleRuleSystem final: public ParticleRuleSystemInterface
 {
 public:
-	/// The first number of an effect of this computer only. The synced effects take the numbers below it, and the
-	/// simulation's numbers start above it, so the three sets of numbers never meet.
-	static constexpr EffectId k_FirstLocalEffect = 0x4000'0001u;
-
 	ParticleRuleSystem();
 	~ParticleRuleSystem() override;
 	ParticleRuleSystem(const ParticleRuleSystem&) = delete;
@@ -297,6 +297,7 @@ public:
 	                       particles::SpellSink& sink, bool synced) override;
 	bool ProcessForSpell(EffectId id, const particles::ProcessInfo& info, float seconds) override;
 	bool ProcessByFrame(EffectId id, float seconds) override;
+	void ProcessManyByFrame(std::span<const EffectId> effects, float seconds) override;
 	EffectId StartByFrame(ParticleType type, glm::vec3 origin, float magnitude) override;
 	EffectId StartOwned(ParticleType type, glm::vec3 origin, float magnitude) override;
 	void SetShown(EffectId id, bool shown) override;
@@ -327,8 +328,14 @@ public:
 	void SetLiveHand(EffectId id, glm::vec3 hand) override;
 	void SetInTemple(EffectId id) override;
 	void SetDrawnAlone(EffectId id) override;
+	void SetDrawnBy(EffectId id, const particles::draw::DrawnBy& by) override;
 	void SetDrawnAtLastStep(EffectId id) override;
 	[[nodiscard]] std::shared_ptr<particles::ShieldSphere> FindShield(glm::vec3 point, float margin) const override;
+	[[nodiscard]] std::shared_ptr<particles::ShieldSphere> FindShieldCrossing(glm::vec3 before, glm::vec3 point,
+	                                                                          float margin) const override
+	{
+		return _world.FindShieldCrossing(before, point, margin);
+	}
 	[[nodiscard]] size_t GetSoundCount() const override { return _world.SoundCount(); }
 	[[nodiscard]] size_t GetWaitingSoundCount() const override { return _world.WaitingSoundCount(); }
 	void AddTarget(EffectId id, entt::entity target) override;
@@ -345,7 +352,11 @@ public:
 	void AddGestureTrail(std::shared_ptr<particles::GestureTrail> trail) override;
 	void AddLightSheet(const std::shared_ptr<particles::LightSheet>& sheet) override { _world.AddOwnedSheet(sheet); }
 	void UpdateFrame(float gameSeconds, const HandFrame& hand) override;
+	void AddShowerSteps(local_draw_walk::SortedPass& sorted, glm::vec3 camera, float gameSeconds, bool landDrawn) override;
 	void ScrollChains(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) override;
+	void AnimateMists(const std::function<bool(const glm::vec3&, float)>& onScreen, float turnFraction,
+	                  std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime, bool landDrawn,
+	                  bool templeDrawn) override;
 	void CloseDown(EffectId id) override;
 	void RestoreSink(EffectId id, particles::SpellSink* sink) override;
 	void Delete(EffectId id) override;
@@ -415,6 +426,8 @@ private:
 		bool shown {true};
 		/// Drawn as its last step left it, with no blend from the step before
 		bool atLastStep {false};
+		/// The thing that draws it in the game's frame
+		particles::draw::DrawnBy drawnBy {};
 		/// A spot visual's turns left, negative for ever
 		std::optional<int> turnsLeft;
 		/// An object it follows and ends with
@@ -437,6 +450,9 @@ private:
 	/// Tells the record of the simulation, if any, of the start of an effect
 	void TellStarted(EffectId id) const;
 	[[nodiscard]] std::deque<Running>::const_iterator FindRunning(EffectId id) const;
+	/// Finds the running effect of each id of the list with one walk of the running effects. It puts them in
+	/// _manyRunning, in the order of the list, with no effect for an id that does not run.
+	void FindMany(std::span<const EffectId> effects);
 	/// Steps an effect; true once it has ended
 	bool StepEffect(particles::Effect& effect, float seconds);
 	/// The particle file of an effect, loaded the first time; none if it cannot be loaded. The system does not
@@ -448,8 +464,6 @@ private:
 	void KeepGestureTrails();
 	/// Steps the effects that follow this computer's hand, in a frame where they are due
 	void StepLocalHandEffects(const HandFrame& hand);
-	/// The sparks showers over objects move on by a frame's game time
-	void StepShowers(float gameSeconds);
 
 	/// The part of the save that keeps the effects of this computer
 	class LocalPart final: public SavedStateInterface
@@ -511,8 +525,11 @@ private:
 	bool LoadOldState(reflection::BinaryReader& in);
 	/// Reads the tables, the effects and the world of the synced part, or of the one part of an old save
 	/// trailSound tells if the gesture trails in the save keep the place where they are heard
-	bool LoadSyncedBody(reflection::BinaryReader& in, GameParticleWorld::SavedForm form, bool trailSound);
-	ReadResult ReadRunning(reflection::BinaryReader& in, particles::EffectReader& reader, Running& running);
+	bool LoadSyncedBody(reflection::BinaryReader& in, GameParticleWorld::SavedForm form, bool trailSound, bool withDrawer);
+	/// Gives the lasting effects of the hand their drawer when a save of an older form did not keep it
+	void GiveHandEffectsTheirDrawer();
+	/// Reads one saved effect. A save of an older form does not keep the thing that draws the effect.
+	ReadResult ReadRunning(reflection::BinaryReader& in, particles::EffectReader& reader, Running& running, bool withDrawer);
 	static void RestoreCarried(std::span<const std::shared_ptr<particles::CarriedObject>> carried);
 
 	LocalPart _localPart {*this};
@@ -525,6 +542,13 @@ private:
 	particles::maths::ValueNoise _noise;
 	/// Newest first, as they are stepped and drawn
 	std::deque<Running> _effects;
+	/// The count of the effects that ended and went. A walk that keeps the addresses of running effects finds them again
+	/// when this count changes, because the end of an effect moves the others.
+	uint64_t _forgotten {0};
+	/// The running effects of the list of ProcessManyByFrame, and the ids of the list in the order of their numbers with
+	/// the place of each in the list. The memory stays for the next frame.
+	std::vector<Running*> _manyRunning;
+	std::vector<std::pair<EffectId, size_t>> _manyIds;
 	/// The number of the next synced effect. Only the synced effects take these numbers, so each computer of a network game
 	/// gives the same numbers to the same effects.
 	EffectId _nextId {1};
@@ -538,6 +562,8 @@ private:
 	bool _paused {false};
 	/// When the ribbons' textures last slid on
 	water_rings::Pace _chainScrollPace;
+	/// When the puffs of mist that the frame draws last moved on their animation
+	frame_pace::Pace _mistPace;
 	/// A symbol of belief waits for its effect
 	bool _beliefWanted {false};
 	/// The symbols of belief that rose last, the newest at the front, and the count of all of them. Only the inspector

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "Sdl2WindowingSystem.h"
 
@@ -16,9 +16,15 @@
 
 #include <SDL_syswm.h>
 #include <spdlog/spdlog.h>
+// On Linux, SDL_syswm.h includes the X11 headers, which define None as a macro. The lobby headers below use None as
+// a name, so remove the macro. This file does not use it.
+#if defined(None)
+#undef None
+#endif
 
 #include "Common/Platform.h"
 #include "DisplayScaling.h"
+#include "Online/LobbyNotices.h"
 #include "SystemPointer.h"
 #include "Web/WebPointer.h"
 #include "WindowFit.h"
@@ -33,6 +39,12 @@ void* cbSetupMetalLayer(void* wnd);
 #endif
 
 #include <SDL.h>
+
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+
+#include "Web/WebPlatform.h"
+#endif
 
 using namespace openblack::windowing;
 
@@ -115,6 +127,12 @@ Sdl2WindowingSystem::Sdl2WindowingSystem(const std::string& title, int width, in
 			throw std::runtime_error("Could not initialize SDL Video Subsystem: " + std::string(SDL_GetError()));
 		}
 
+		// A game without controller support still plays: the keyboard and the mouse do all
+		if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0)
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("graphics"), "Controllers are off: {}", SDL_GetError());
+		}
+
 		if (SDL_InitSubSystem(SDL_INIT_TIMER) != 0)
 		{
 			throw std::runtime_error("Could not initialize SDL Timer Subsystem: " + std::string(SDL_GetError()));
@@ -139,7 +157,9 @@ Sdl2WindowingSystem::Sdl2WindowingSystem(const std::string& title, int width, in
 		SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "1");
 	}
 
-	uint32_t flags = (background ? 0 : SDL_WINDOW_INPUT_FOCUS) | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | extraFlags;
+	// A person on the desk cannot change the size of a background window. A tool plays its input at points of the
+	// window, so a different size moves the hand off these points.
+	uint32_t flags = (background ? 0 : SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_RESIZABLE) | SDL_WINDOW_ALLOW_HIGHDPI | extraFlags;
 	if (displayMode == DisplayMode::Fullscreen)
 	{
 		flags |= SDL_WINDOW_FULLSCREEN;
@@ -173,6 +193,7 @@ Sdl2WindowingSystem::Sdl2WindowingSystem(const std::string& title, int width, in
 		const bool realPixels =
 		    AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(), DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != FALSE;
 		SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "The window opens on a monitor of {} DPI ({}% scale). Real pixels: {}", dpi,
+		                   // NOLINTNEXTLINE(bugprone-incorrect-roundings): A different rounding gives a different result.
 		                   static_cast<int>(dpi * 100.0f / 96.0f + 0.5f), realPixels);
 	}
 #endif
@@ -339,50 +360,15 @@ bool Sdl2WindowingSystem::IsOpen() const
 	return _window != nullptr;
 }
 
-float Sdl2WindowingSystem::GetBrightness() const
-{
-	return SDL_GetWindowBrightness(_window.get());
-}
-
-Sdl2WindowingSystem& Sdl2WindowingSystem::SetBrightness(float brightness)
-{
-	if (SDL_SetWindowBrightness(_window.get(), brightness) != 0)
-	{
-		throw std::runtime_error("SDL_SetWindowBrightness Error: " + std::string(SDL_GetError()));
-	}
-	return *this;
-}
-
 uint32_t Sdl2WindowingSystem::GetID() const
 {
 	return SDL_GetWindowID(_window.get());
-}
-
-uint32_t Sdl2WindowingSystem::GetFlags() const
-{
-	return SDL_GetWindowFlags(_window.get());
-}
-
-Sdl2WindowingSystem& Sdl2WindowingSystem::GrabInput(bool b)
-{
-	system_pointer::Grab(_window.get(), b, _background);
-	return *this;
 }
 
 Sdl2WindowingSystem& Sdl2WindowingSystem::SetMousePosition(glm::ivec2 position)
 {
 	system_pointer::Warp(_window.get(), position, _background);
 	return *this;
-}
-
-bool Sdl2WindowingSystem::IsInputGrabbed() const
-{
-	return SDL_GetWindowGrab(_window.get()) != SDL_FALSE;
-}
-
-std::string Sdl2WindowingSystem::GetTitle() const
-{
-	return SDL_GetWindowTitle(_window.get());
 }
 
 Sdl2WindowingSystem& Sdl2WindowingSystem::SetTitle(const std::string& str)
@@ -403,39 +389,6 @@ Sdl2WindowingSystem& Sdl2WindowingSystem::SetPosition(glm::ivec2 position)
 	return *this;
 }
 
-glm::ivec2 Sdl2WindowingSystem::GetPosition() const
-{
-	glm::ivec2 result;
-	SDL_GetWindowPosition(_window.get(), &result.x, &result.y);
-	return result;
-}
-
-Sdl2WindowingSystem& Sdl2WindowingSystem::SetMinimumSize(glm::ivec2 size)
-{
-	SDL_SetWindowMinimumSize(_window.get(), size.x, size.y);
-	return *this;
-}
-
-glm::ivec2 Sdl2WindowingSystem::GetMinimumSize() const
-{
-	glm::ivec2 result;
-	SDL_GetWindowMinimumSize(_window.get(), &result.x, &result.y);
-	return result;
-}
-
-Sdl2WindowingSystem& Sdl2WindowingSystem::SetMaximumSize(glm::ivec2 size)
-{
-	SDL_SetWindowMaximumSize(_window.get(), size.x, size.y);
-	return *this;
-}
-
-glm::ivec2 Sdl2WindowingSystem::GetMaximumSize() const
-{
-	glm::ivec2 result;
-	SDL_GetWindowMaximumSize(_window.get(), &result.x, &result.y);
-	return result;
-}
-
 Sdl2WindowingSystem& Sdl2WindowingSystem::SetSize(glm::ivec2 size)
 {
 	SDL_SetWindowSize(_window.get(), size.x, size.y);
@@ -453,6 +406,10 @@ bool Sdl2WindowingSystem::IsMinimised() const
 		systemMinimised = IsIconic(wmi.info.win.window) != FALSE;
 	}
 #endif // defined(SDL_VIDEO_DRIVER_WINDOWS)
+#if defined(__EMSCRIPTEN__)
+	// A hidden tab is a minimised window: the game continues its turns and draws nothing (deviation 305)
+	systemMinimised = web::PageHidden();
+#endif // defined(__EMSCRIPTEN__)
 	return WindowMinimised((SDL_GetWindowFlags(_window.get()) & SDL_WINDOW_MINIMIZED) != 0, systemMinimised);
 }
 
@@ -460,6 +417,45 @@ bool Sdl2WindowingSystem::IsWindowed() const
 {
 	// Full screen on the desktop's own resolution has the full screen flag too
 	return (SDL_GetWindowFlags(_window.get()) & SDL_WINDOW_FULLSCREEN) == 0;
+}
+
+bool Sdl2WindowingSystem::HasFocus() const
+{
+#if defined(__EMSCRIPTEN__)
+	// The game runs in a worker, which has no page: the thread of the page reads the focus
+	return MAIN_THREAD_EM_ASM_INT({ return document.hasFocus() ? 1 : 0; }) != 0;
+#else
+	return (SDL_GetWindowFlags(_window.get()) & SDL_WINDOW_INPUT_FOCUS) != 0;
+#endif
+}
+
+void Sdl2WindowingSystem::AskForAttention()
+{
+#if defined(__EMSCRIPTEN__)
+	// The tab keeps the new title until the page gets the focus again. Then the page title comes back.
+	const std::string title(online::lobby::k_AttentionTitle);
+	MAIN_THREAD_EM_ASM(
+	    {
+		    if (document.hasFocus() || "openblackTitle" in window)
+		    {
+			    return;
+		    }
+		    window.openblackTitle = document.title;
+		    document.title = UTF8ToString($0);
+		    window.addEventListener("focus",
+		                            function() {
+			                            document.title = window.openblackTitle;
+			                            delete window.openblackTitle;
+		                            },
+		                            {once : true});
+	    },
+	    title.c_str());
+#else
+	if (SDL_FlashWindow(_window.get(), SDL_FLASH_UNTIL_FOCUSED) != 0)
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The window did not flash: {}", SDL_GetError());
+	}
+#endif
 }
 
 glm::ivec2 Sdl2WindowingSystem::GetSize() const
@@ -498,39 +494,9 @@ Sdl2WindowingSystem& Sdl2WindowingSystem::Show()
 	return *this;
 }
 
-Sdl2WindowingSystem& Sdl2WindowingSystem::Hide()
-{
-	SDL_HideWindow(_window.get());
-	return *this;
-}
-
-Sdl2WindowingSystem& Sdl2WindowingSystem::Maximise()
-{
-	SDL_MaximizeWindow(_window.get());
-	return *this;
-}
-
-Sdl2WindowingSystem& Sdl2WindowingSystem::Minimise()
-{
-	SDL_MinimizeWindow(_window.get());
-	return *this;
-}
-
 Sdl2WindowingSystem& Sdl2WindowingSystem::Restore()
 {
 	SDL_RestoreWindow(_window.get());
-	return *this;
-}
-
-Sdl2WindowingSystem& Sdl2WindowingSystem::Raise()
-{
-	SDL_RaiseWindow(_window.get());
-	return *this;
-}
-
-Sdl2WindowingSystem& Sdl2WindowingSystem::SetBordered(bool b)
-{
-	SDL_SetWindowBordered(_window.get(), b ? SDL_TRUE : SDL_FALSE);
 	return *this;
 }
 

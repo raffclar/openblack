@@ -31,12 +31,20 @@ namespace openblack::graphics::view_frustum
 
 struct Frustum
 {
-	/// Each side's plane, its normal pointing into the view: a point is inside where dot(xyz, point) + w >= 0
-	std::array<glm::vec4, 4> sides;
+	/// Each side's plane, its normal pointing into the view: a point is inside where dot(xyz, point) + w >= 0. The last
+	/// plane is the floor of a lake's mirror, which shows only what is above the lake's level. Every other view has a
+	/// floor that every point is inside.
+	std::array<glm::vec4, 5> sides;
 };
 
-/// The sides of the view a view-projection matrix draws
+/// The floor of a view that every point is inside
+inline constexpr glm::vec4 k_NoFloor {0.0f, 0.0f, 0.0f, 1.0f};
+
+/// The sides of the view a view-projection matrix draws, with no floor
 [[nodiscard]] Frustum FromViewProjection(const glm::mat4& viewProjection) noexcept;
+
+/// The view with a floor at a height: only what is at or above the height is in it
+[[nodiscard]] Frustum WithFloor(Frustum frustum, float height) noexcept;
 
 /// Whether any of a sphere is inside the view
 [[nodiscard]] bool SeesSphere(const Frustum& frustum, glm::vec3 centre, float radius) noexcept;
@@ -78,7 +86,8 @@ inline constexpr float k_HighestLand = static_cast<float>(std::numeric_limits<ui
 /// The highest land height that the vertex shader can find under a model that goes with the land: under the box that
 /// the model matrix puts in the world, and under the model's origin. The shader finds a height from the four corners of
 /// its cell of 10 units. The function also reads the corners of one more cell on each side, because the shader rounds the
-/// place. `altitudeAt(corner)` gives the altitude of one of the 512 by 512 corners of the map.
+/// place. `altitudeAt(corner)` gives the height in units of one of the 512 by 512 corners of the map: the altitude on a
+/// land of the story.
 template <typename AltitudeAt>
 [[nodiscard]] float HighestLandUnder(const glm::mat4& model, glm::vec3 minima, glm::vec3 maxima, AltitudeAt&& altitudeAt)
 {
@@ -103,12 +112,12 @@ template <typename AltitudeAt>
 	};
 	const auto first = glm::max(cornerOf(low) - 1, glm::ivec2(0));
 	const auto last = glm::min(cornerOf(high) + 2, glm::ivec2(k_LastCorner));
-	uint8_t highest = 0;
+	uint16_t highest = 0;
 	for (int x = first.x; x <= last.x; ++x)
 	{
 		for (int z = first.y; z <= last.y; ++z)
 		{
-			highest = std::max(highest, static_cast<uint8_t>(altitudeAt(glm::ivec2(x, z))));
+			highest = std::max(highest, static_cast<uint16_t>(altitudeAt(glm::ivec2(x, z))));
 		}
 	}
 	return static_cast<float>(highest) * k_AltitudeUnit;

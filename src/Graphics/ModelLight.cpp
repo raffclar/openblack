@@ -13,6 +13,7 @@
 
 #include <algorithm>
 
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
 #include "Common/X87.h"
@@ -72,8 +73,9 @@ glm::vec3 model_light::LocalDirection(const glm::vec3& light, const glm::vec3& a
 
 float model_light::Factor(const glm::vec3& normal, const glm::vec3& localLight, float ambient)
 {
-	// Rounded to the nearest whole number, halves to even, as the game's FPU stores it
-	const float intensity = std::nearbyint(255.0f * glm::dot(normal, localLight));
+	// The game adds the parts in the same order as the posed models' rule. It rounds the result to the nearest whole
+	// number, halves to even, as its FPU stores it.
+	const float intensity = std::nearbyint(PosedFacing(normal, localLight) * 255.0f);
 	return intensity < 0.0f ? ambient : ambient + std::floor((255.0f - ambient) * intensity / 256.0f);
 }
 
@@ -91,4 +93,10 @@ float model_light::PosedFactor(const glm::vec3& normal, const glm::vec3& localLi
 	const float facing = PosedFacing(normal, localLight);
 	// The fraction dropped, as the game does turning it into a whole number
 	return std::floor(std::min((facing < 0.0f ? 0.0f : facing * k_Gain) + k_Floor, 1.0f) * 255.0f);
+}
+
+glm::vec3 model_light::HandColour(const glm::vec3& landLight)
+{
+	// The game limits each channel to 255 first, then drops the fraction
+	return glm::floor(glm::min(landLight * k_HandLandLightScale, glm::vec3(255.0f)));
 }

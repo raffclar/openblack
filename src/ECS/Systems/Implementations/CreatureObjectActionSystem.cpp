@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreatureObjectActionSystem.h"
 
@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
 #include <numbers>
 #include <span>
 #include <utility>
@@ -34,8 +33,6 @@
 #include "Common/GUtilsDistance.h"
 #include "Common/PortableMath.h"
 #include "Common/PortableRotations.h"
-#include "Common/X87.h"
-#include "Common/X87Vector.h"
 #include "Creature/CreatureCastMoves.h"
 #include "Creature/CreatureCatch.h"
 #include "Creature/CreatureFriendAgendas.h"
@@ -85,6 +82,7 @@
 #include "ECS/Systems/BuildingDamageSystemInterface.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
+#include "ECS/Systems/CreaturePhysiologySystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/HandGrabSystemInterface.h"
 #include "ECS/Systems/SoundTagSystemInterface.h"
@@ -113,6 +111,8 @@ constexpr uint32_t k_TurnAttempts = 2;
 
 /// Nothing smaller than this counts as a distance
 constexpr float k_Tiny = 1e-4f;
+/// The turns in a second, as the game calculates them for the hold of a point: a second divided by the length of a turn
+constexpr auto k_PointTurnsPerSecond = static_cast<uint32_t>(1000 / TimeSystemInterface::k_TurnDuration.count());
 
 const CreatureRig* RigOf(const Creature& creature)
 {
@@ -133,7 +133,7 @@ glm::vec3 HeadOf(entt::entity creature, const Transform& transform, const Creatu
 		return transform.position;
 	}
 	const auto pose = creature::TurnPose(animation->newerTurnPose, animation->boneMatrices, PlacementOf(transform));
-	return glm::vec3(creature::PosedBone(points->head, pose.bones, pose.placement)[3]);
+	return {creature::PosedBone(points->head, pose.bones, pose.placement)[3]};
 }
 
 /// Where a bone is in an animation at a time, in the creature's own space at the world's scale
@@ -249,8 +249,12 @@ void BeginPlaying(entt::entity creature, CreatureObjectAction& action, CreatureA
 	{
 		action.durationMs = std::max(action.durationMs, DurationOf(creature, action.animations.at(i)));
 	}
-	// Whatever it does at a moment happens by the end at the latest
-	action.eventMs = std::min(action.eventMs, std::max(action.durationMs - 1.0f, 0.0f));
+	// Whatever it does at a moment happens by the end at the latest. A throw keeps its throw time: a throw time at or
+	// after the end of the throw never lets go.
+	if (action.kind != Kind::Throw)
+	{
+		action.eventMs = std::min(action.eventMs, std::max(action.durationMs - 1.0f, 0.0f));
+	}
 }
 
 /// A person or an animal that a creature's hand closes on remembers what it did and goes into its state for the hand
@@ -316,7 +320,7 @@ glm::vec3 FingerEndsOf(uint32_t hand, const CreatureAnimation& animation, const 
 	const auto bones = creature_throw::TossPointBones(animation.skeleton.parents, hand);
 	if (bones.empty())
 	{
-		return glm::vec3(creature::PosedBone(hand, pose.bones, pose.placement)[3]);
+		return {creature::PosedBone(hand, pose.bones, pose.placement)[3]};
 	}
 	glm::vec3 sum(0.0f);
 	for (const auto bone : bones)
@@ -446,23 +450,77 @@ bool RefusesCreature(const ecs::Registry& registry, entt::entity object)
 	}
 	return registry.AllOf<CannotBePickedUp>(object);
 }
+
+void KeepInHand(ecs::Registry& registry, entt::entity creature, CreatureObjectAction& action, CreatureAnimation& animation)
+{
+	animation.slots.clear();
+	if (auto* held = registry.TryGet<CreatureHeldObject>(creature))
+	{
+		held->carried = false;
+		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} ends its throw before it lets go of {}",
+		                    entt::to_integral(creature), entt::to_integral(held->object));
+	}
+	if (action.planStopped)
+	{
+		registry.Remove<CreatureObjectAction>(creature);
+		return;
+	}
+	action.phase = CreatureObjectAction::Phase::KeptInHand;
+}
 } // namespace openblack::ecs::systems::object_action_detail
 
 namespace
 {
-/// The flat and high throws blended by how high the target is against where the hand lets go in each
-std::array<float, 2> ThrowWeights(entt::entity creature, const Transform& transform, const CreatureRig::ActionPoints& points,
-                                  const glm::vec3& target)
+/// The hand of the flat and the high throw: the middle of the finger ends at the throw time, at the model's own size, and
+/// the speed of the hand over the 100 ms before (from 0 when the throw time is nearer the start). It is measured at the
+/// creature's first throw and kept until the animations follow a new body shape.
+std::optional<creature_throw::HurlHands> ThrowHandsOf(entt::entity creature, const CreatureRig::ActionPoints& points)
 {
-	const auto slope = [](const glm::vec3& local) { return local.y / std::max(-local.z, k_Tiny); };
-	const auto flat = HandAt(creature, transform, points, creature_throw::k_HurlFlat, points.throwMs);
-	const auto high = HandAt(creature, transform, points, creature_throw::k_HurlHigh, points.throwMs);
-	if (!flat.has_value() || !high.has_value())
+	auto& registry = Locator::entitiesRegistry::value();
+	if (const auto* kept = KeptMeasure<ThrowHands>(registry, creature))
+	{
+		return creature_throw::HurlHands {
+		    .flat = kept->flat, .high = kept->high, .flatSpeed = kept->flatSpeed, .highSpeed = kept->highSpeed};
+	}
+	const auto before = std::max(points.throwMs - creature_throw::k_HandSpeedSpanMs, 0.0f);
+	const auto flat = FingerEndsInAnimation(creature, points.rightHand, creature_throw::k_HurlFlat, points.throwMs);
+	const auto flatBefore = FingerEndsInAnimation(creature, points.rightHand, creature_throw::k_HurlFlat, before);
+	const auto high = FingerEndsInAnimation(creature, points.rightHand, creature_throw::k_HurlHigh, points.throwMs);
+	const auto highBefore = FingerEndsInAnimation(creature, points.rightHand, creature_throw::k_HurlHigh, before);
+	if (!flat.has_value() || !flatBefore.has_value() || !high.has_value() || !highBefore.has_value())
+	{
+		return std::nullopt;
+	}
+	const creature_throw::HurlHands hands {.flat = *flat,
+	                                       .high = *high,
+	                                       .flatSpeed = creature_throw::HurlHandSpeed(*flat, *flatBefore),
+	                                       .highSpeed = creature_throw::HurlHandSpeed(*high, *highBefore)};
+	registry.AssignOrReplace<ThrowHands>(creature, ThrowHands {.flat = hands.flat,
+	                                                           .high = hands.high,
+	                                                           .flatSpeed = hands.flatSpeed,
+	                                                           .highSpeed = hands.highSpeed,
+	                                                           .bodyRevision = BodyRevision(registry, creature)});
+	return hands;
+}
+
+/// At the start of a throw: the blend of the flat and the high throw, from the slope of the velocity that takes the
+/// thing to the target, and what the step of each turn needs. Without the throw hands only the flat throw plays.
+std::array<float, 2> StartThrow(entt::entity creature, const Transform& transform, const CreatureRig::ActionPoints& points,
+                                bool mirrored, CreatureObjectAction& action)
+{
+	const auto hands = ThrowHandsOf(creature, points);
+	action.hurlMeasured = hands.has_value();
+	if (!hands.has_value())
 	{
 		return {1.0f, 0.0f};
 	}
-	const auto weight = creature_throw::HighThrowWeight(slope(ToLocal(transform, target)), slope(*flat), slope(*high));
-	return {1.0f - weight, weight};
+	const auto lift =
+	    creature_throw::LiftOf(*hands, transform.position, transform.scale.x, mirrored, action.point, action.flightSeconds);
+	action.hurlFlatSpeed = hands->flatSpeed;
+	action.hurlHighSpeed = hands->highSpeed;
+	action.hurlSpeed = lift.speed;
+	action.hurlHigh = creature_throw::HurlHighWeight(*hands, lift);
+	return {1.0f - action.hurlHigh, action.hurlHigh};
 }
 
 /// The point to turn to face so that a target lies in the direction of the middle of the reach. The middle is on the
@@ -616,8 +674,7 @@ void AimWhileMoving(entt::entity creature, CreatureObjectAction& action, const C
 	const float dx = place.x - transform.position.x;
 	const float dz = place.z - transform.position.z;
 	const float flatDistance = std::sqrt((dx * dx) + (dz * dz));
-	const bool seen = creature_mind::CanSee(x87::Distance<x87::SumOrder::Zyx>(place, transform.position),
-	                                        object_measures::Height(registry, *action.target));
+	const bool seen = creature_mind::CanSeeObject(transform.position, place, object_measures::Height(registry, *action.target));
 	auto destination = glm::xz(place);
 	float arriveWithin = 0.0f;
 	if (!seen)
@@ -766,20 +823,15 @@ void Approach(entt::entity creature, CreatureObjectAction& action, const Creatur
 		{
 			action.flightSeconds =
 			    action.givenFlightSeconds.value_or(creature_throw::FlightTime(transform.position, action.point));
-			const auto weights = ThrowWeights(creature, transform, *points, action.point);
+			action.mirrored = held != nullptr && held->mirrored;
+			const auto weights = StartThrow(creature, transform, *points, action.mirrored, action);
 			const std::array<size_t, 2> animations {creature_throw::k_HurlFlat, creature_throw::k_HurlHigh};
 			SetSlots(action, animations, weights);
-			action.mirrored = held != nullptr && held->mirrored;
 			action.eventMs = points->throwMs;
 		}
 		else
 		{
 			SetPointing(action, transform, body, held, true);
-			// A point that ended during its turn does not hold the arm
-			action.holdMs = action.pointEnding ? 0.0f
-			                : action.pointsUntilTold
-			                    ? std::numeric_limits<float>::infinity()
-			                    : action.pointSeconds.value_or(creature_object_actions::k_PointSeconds) * 1000.0f;
 			action.pointMs = points->pointMs;
 		}
 		BeginPlaying(creature, action, animation);
@@ -787,6 +839,12 @@ void Approach(entt::entity creature, CreatureObjectAction& action, const Creatur
 		{
 			// The arm plays in the time of the first pointing animation
 			action.durationMs = DurationOf(creature, creature_pointing::k_Animations.front());
+		}
+		else
+		{
+			// The throw ends when its step gets to the end of the flat throw. The length of the high throw has no effect.
+			// A throw time at or after this end never lets go.
+			action.durationMs = DurationOf(creature, creature_throw::k_HurlFlat);
 		}
 		return;
 	}
@@ -844,8 +902,7 @@ void Approach(entt::entity creature, CreatureObjectAction& action, const Creatur
 	const float dx = place.x - transform.position.x;
 	const float dz = place.z - transform.position.z;
 	const float flatDistance = std::sqrt((dx * dx) + (dz * dz));
-	const bool seen = creature_mind::CanSee(x87::Distance<x87::SumOrder::Zyx>(place, transform.position),
-	                                        object_measures::Height(registry, *action.target));
+	const bool seen = creature_mind::CanSeeObject(transform.position, place, object_measures::Height(registry, *action.target));
 	using Step = creature_object_actions::ApproachStep;
 	const auto step = creature_object_actions::NextApproachStep(seen, flatDistance, *straight, reach.blend.inRange);
 	if (step == Step::Begin)
@@ -919,12 +976,33 @@ bool CreatureObjectActionSystem::Start(entt::entity creature, CreatureObjectActi
 	const auto* held = registry.TryGet<const CreatureHeldObject>(creature);
 	action.status = Status::Running;
 	action.phase = Phase::Approach;
+	// The hold of a point counts its turns from the turn that the point starts, before a turn to the point. A point at a
+	// place holds for a minimum number of turns. A point at a thing has no minimum.
+	if (action.kind == Kind::Point && !action.pointsUntilTold)
+	{
+		const float seconds = action.pointSeconds.value_or(creature_object_actions::k_PointSeconds);
+		action.holdTurns = action.target.has_value() ? creature_pointing::HoldTurns(seconds, k_PointTurnsPerSecond)
+		                                             : creature_pointing::PlaceHoldTurns(seconds, k_PointTurnsPerSecond);
+		action.holdCounting = false;
+	}
 	switch (creature_object_actions::HandsFor(action.kind))
 	{
 	case creature_object_actions::Hands::Holding:
 		if (held == nullptr)
 		{
 			Fail(action, "it has nothing in its hand");
+		}
+		// A throw and an eat need a thing that the creature carries. The thing that a throw kept in the hand is not
+		// carried. The game reads the carried thing with no check to eat it, and fails with an invalid read. Here the eat
+		// fails and the game continues (vanilla-bugs 2065).
+		else if (creature_object_actions::NeedsCarried(action.kind) && !held->carried)
+		{
+			if (action.kind == Kind::Eat)
+			{
+				SPDLOG_LOGGER_WARN(spdlog::get("game"), "Creature {} eats {}, which it does not carry: the game fails here",
+				                   entt::to_integral(creature), entt::to_integral(held->object));
+			}
+			Fail(action, "it carries nothing");
 		}
 		break;
 	case creature_object_actions::Hands::Empty:
@@ -1248,7 +1326,7 @@ std::optional<float> CreatureObjectActionSystem::GetProgress(entt::entity creatu
 		const float stand = DurationOf(creature, creature_layers::animations::k_Stand);
 		return stand > 0.0f ? std::optional(action->timeMs / stand) : std::nullopt;
 	}
-	if (action->holdMs > 0.0f || action->durationMs <= 0.0f)
+	if ((action->kind == Kind::Point && !action->pointEnding) || action->durationMs <= 0.0f)
 	{
 		return 0.0f;
 	}
@@ -1292,6 +1370,12 @@ void CreatureObjectActionSystem::CreatureTurn(entt::entity entity)
 	if (const auto* held = registry.TryGet<const CreatureHeldObject>(entity); held != nullptr && !registry.Valid(held->object))
 	{
 		registry.Remove<CreatureHeldObject>(entity);
+	}
+	// A throw that ended before the hand let go waits until the hand is empty. Then the throw is done.
+	if (auto* kept = registry.TryGet<CreatureObjectAction>(entity);
+	    kept != nullptr && kept->phase == Phase::KeptInHand && kept->status == Status::Running && !GetHeld(entity).has_value())
+	{
+		kept->status = Status::Done;
 	}
 
 	if (registry.AllOf<Creature, Transform, CreatureAnimation, CreatureObjectAction>(entity))
@@ -1356,7 +1440,7 @@ void CreatureObjectActionSystem::ActionTurn(entt::entity creature)
 		// size. A frozen creature lives fewer milliseconds. A hurried action doubles the step. The time that a point
 		// holds is the time of the mind, and does not change.
 		const auto turnMs = creature_walk_planner::TurnMs(animation.playbackScale, static_cast<int32_t>(gameTime.count()));
-		const float step = static_cast<float>(creature_layers::HurriedStep(
+		const auto step = static_cast<float>(creature_layers::HurriedStep(
 		    creature_layers::TurnStepMs(turnMs, ShownSize(body), animation.realTime), action.hurried));
 		if (action.kind == Kind::Catch)
 		{
@@ -1387,9 +1471,35 @@ void CreatureObjectActionSystem::ActionTurn(entt::entity creature)
 			return;
 		}
 		const float timeBefore = action.timeMs;
-		action.timeMs = action.kind == Kind::Point
-		                    ? creature_pointing::AdvanceTime(action.timeMs, step, action.pointMs, action.pointEnding)
-		                    : action.timeMs + step;
+		if (action.kind == Kind::Point)
+		{
+			action.timeMs = creature_pointing::AdvanceTime(action.timeMs, step, action.pointMs, action.pointEnding);
+		}
+		else if (action.kind == Kind::Throw)
+		{
+			// Near the throw time the hand moves at the speed of the throw
+			const creature_throw::HurlHands hands {.flatSpeed = action.hurlFlatSpeed, .highSpeed = action.hurlHighSpeed};
+			const creature_throw::HurlLift lift {.speed = action.hurlSpeed};
+			const auto throwStep =
+			    action.hurlMeasured
+			        ? creature_throw::HurlStepMs(hands, lift, action.hurlHigh, transform.scale.x, turnMs,
+			                                     static_cast<int32_t>(step), static_cast<int32_t>(action.timeMs),
+			                                     static_cast<int32_t>(action.eventMs))
+			        : static_cast<int32_t>(step);
+			// The body ends the throw before the step that lets go. When the step gets to the end first, the hand keeps
+			// the thing.
+			if (creature_throw::EndsBeforeRelease(static_cast<int32_t>(action.timeMs), throwStep,
+			                                      static_cast<int32_t>(action.durationMs), action.eventDone))
+			{
+				object_action_detail::KeepInHand(registry, entity, action, animation);
+				return;
+			}
+			action.timeMs += static_cast<float>(throwStep);
+		}
+		else
+		{
+			action.timeMs += step;
+		}
 
 		// Until it has hold, the reach follows what it reaches for. When the thing gets out of reach, the time of the
 		// reach starts to decrease.
@@ -1436,17 +1546,8 @@ void CreatureObjectActionSystem::ActionTurn(entt::entity creature)
 				}
 			}
 			SetPointing(action, transform, body, registry.TryGet<const CreatureHeldObject>(entity), false);
-			if (!action.pointEnding)
-			{
-				action.holdMs -= gameTime.count();
-				if (action.holdMs <= 0.0f)
-				{
-					// The point ends, and the arm plays to the end of its animations
-					action.holdMs = 0.0f;
-					action.pointEnding = true;
-				}
-			}
-			else if (action.timeMs >= action.durationMs)
+			// After the hold, the arm plays to the end of its animations
+			if (action.pointEnding && action.timeMs >= action.durationMs)
 			{
 				action.status = Status::Done;
 			}
@@ -1486,6 +1587,15 @@ void CreatureObjectActionSystem::ActionTurn(entt::entity creature)
 	};
 	if (registry.Valid(creature) && registry.AllOf<Creature, Transform, CreatureAnimation, CreatureObjectAction>(creature))
 	{
+		// The hold of a point decreases by one on each turn after the turn that the point starts, also while the creature
+		// turns to the point. The point ends when the count gets to zero.
+		auto& action = registry.Get<CreatureObjectAction>(creature);
+		if (action.kind == Kind::Point && action.status == Status::Running && !action.pointEnding &&
+		    action.holdTurns.has_value() && std::exchange(action.holdCounting, true) &&
+		    creature_pointing::CountHoldTurn(*action.holdTurns))
+		{
+			EndPoint(creature);
+		}
 		play(creature, registry.Get<const Creature>(creature), registry.Get<const Transform>(creature),
 		     registry.Get<CreatureAnimation>(creature), registry.Get<CreatureObjectAction>(creature));
 	}
@@ -1642,6 +1752,32 @@ void CreatureObjectActionSystem::AfterPoseTurn(entt::entity creature)
 				Consume(registry, creature, *held);
 				SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} takes in what it held, with no thing given",
 				                    entt::to_integral(creature));
+				break;
+			}
+			// Told to swallow a thing that it does not hold, it swallows that thing where it is. The thing that it held never
+			// comes back into sight. A thing that is not alive goes. A person or an animal stays in its state for the
+			// hand, out of the map and out of sight, so that all things that know of it still find it.
+			if (action.swallowed.has_value() && *action.swallowed != *held)
+			{
+				registry.Remove<HeldByCreature>(*held);
+				switch (creature_object_actions::HeldAtOtherMealFor(registry.AnyOf<Villager, Animal>(*held)))
+				{
+				case creature_object_actions::HeldAtOtherMeal::LostFromHand:
+					registry.AssignOrReplace<HiddenByState>(*held);
+					registry.AssignOrReplace<LostFromCreatureHand>(*held);
+					break;
+				case creature_object_actions::HeldAtOtherMeal::Goes:
+					registry.Destroy(*held);
+					break;
+				}
+				if (registry.Valid(*action.swallowed))
+				{
+					action.eaten = *action.swallowed;
+					action.mealEnergy = Locator::creaturePhysiologySystem::has_value()
+					                        ? Locator::creaturePhysiologySystem::value().MealEnergy(
+					                              creature, FoodValueOf(*action.swallowed).value_or(0.0f))
+					                        : 0.0f;
+				}
 				break;
 			}
 			registry.AssignOrReplace<HiddenByState>(*held);

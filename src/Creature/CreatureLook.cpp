@@ -37,8 +37,6 @@ constexpr float k_CellsSquaredPerSize = 60.0f;
 constexpr float k_CellsSquaredAtSizeZero = 160.0f;
 /// A full turn in game angles
 constexpr int32_t k_Circle = 0x800;
-/// How far ahead the creature looks when nothing catches its eye
-constexpr float k_AheadMetres = 50.0f;
 } // namespace
 
 float creature_look::InterestOf(Interest kind)
@@ -55,10 +53,7 @@ float creature_look::LookRange(float size)
 
 float creature_look::DistanceFactor(float distance, float range)
 {
-	if (range <= 0.0f)
-	{
-		return 0.0f;
-	}
+	// A distance that is not a number gives 1 - distance / range, as the game's compare does
 	return distance < range * 0.5f ? 1.0f : 1.0f - (distance / range);
 }
 
@@ -97,13 +92,21 @@ float creature_look::Hold(const Target& target, float distance, float range, flo
 	{
 		return 0.0f;
 	}
-	return weight * target.interest * DistanceFactor(std::clamp(distance, 0.0f, std::max(range, 0.0f)), range);
+	// The game keeps the distance from 0 to the range. A distance below 0 or that is not a number gives 0.
+	float held = distance;
+	if (!(held >= 0.0f))
+	{
+		held = 0.0f;
+	}
+	else if (held > range)
+	{
+		held = range;
+	}
+	return weight * target.interest * DistanceFactor(held, range);
 }
 
-namespace
-{
-/// How much a new sight catches the eye: less as the whole seconds of watching go up to k_BoredSeconds
-float Catches(const Target& target, float weight, float interest, float distance, float range, uint32_t turnsPerSecond)
+float creature_look::Catches(const Target& target, float weight, float interest, float distance, float range,
+                             uint32_t turnsPerSecond)
 {
 	const auto watchedSeconds = turnsPerSecond > 0 ? target.watchedTurns / turnsPerSecond : 0u;
 	const auto boredom =
@@ -111,6 +114,8 @@ float Catches(const Target& target, float weight, float interest, float distance
 	return boredom * weight * DistanceFactor(distance, range) * interest;
 }
 
+namespace
+{
 /// Whether a sight that catches the eye this much takes over what the creature watches
 bool TakesOver(const Target& target, float catches, float watchedDistance, float range, const Weights& weights)
 {
@@ -164,11 +169,9 @@ void creature_look::Watch(Target& target, bool inView)
 	}
 }
 
-glm::vec3 creature_look::PointAhead(const Viewer& viewer)
+glm::vec3 creature_look::LookAboutPoint(const Target& target, glm::vec3 destination)
 {
-	const glm::vec3 flat {viewer.ahead.x, 0.0f, viewer.ahead.z};
-	const auto ahead = glm::length(flat) > 0.0f ? glm::normalize(flat) : glm::vec3(0.0f, 0.0f, -1.0f);
-	return viewer.position + glm::vec3(0.0f, k_HeadHeight * viewer.size, 0.0f) + (ahead * k_AheadMetres);
+	return Watches(target) ? target.point : destination;
 }
 
 WhileGoing creature_look::StartWhileGoing(const WhileGoingInfo& info)

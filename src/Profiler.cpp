@@ -13,8 +13,33 @@
 
 #include <algorithm>
 
+namespace
+{
+/// The scopes that a thread found last, and the number of their profiler
+struct FoundScopes
+{
+	uint64_t profiler {0};
+	void* scopes {nullptr};
+};
+
+/// The scopes that this thread found last
+FoundScopes& FoundScopesOfThisThread()
+{
+	thread_local FoundScopes t_Found;
+	return t_Found;
+}
+
+/// A new number for each profiler, so that a thread does not use the scopes of a profiler that is gone
+uint64_t NextProfilerNumber()
+{
+	static std::atomic<uint64_t> s_Next {1};
+	return s_Next.fetch_add(1, std::memory_order_relaxed);
+}
+} // namespace
+
 openblack::Profiler::Profiler()
     : _mainThread(std::this_thread::get_id())
+    , _number(NextProfilerNumber())
 {
 }
 
@@ -22,15 +47,18 @@ openblack::Profiler::~Profiler() = default;
 
 openblack::Profiler::ThreadScopes& openblack::Profiler::ScopesOfThisThread()
 {
+	// The scopes of a thread stay until the profiler goes. Thus the thread keeps them and does not lock the list again.
+	auto& foundScopes = FoundScopesOfThisThread();
+	if (foundScopes.profiler == _number)
+	{
+		return *static_cast<ThreadScopes*>(foundScopes.scopes);
+	}
 	const auto thread = std::this_thread::get_id();
 	const std::scoped_lock lock(_threadsMutex);
 	auto found = std::ranges::find_if(_threads, [thread](const auto& scopes) { return scopes->thread == thread; });
-	if (found != _threads.end())
-	{
-		return **found;
-	}
-	auto& scopes = *_threads.emplace_back(std::make_unique<ThreadScopes>());
+	auto& scopes = found != _threads.end() ? **found : *_threads.emplace_back(std::make_unique<ThreadScopes>());
 	scopes.thread = thread;
+	foundScopes = {.profiler = _number, .scopes = &scopes};
 	return scopes;
 }
 
@@ -97,7 +125,9 @@ void openblack::Profiler::End(Stage stage)
 void openblack::Profiler::MergeInto(Entry& entry)
 {
 	assert(IsMainThread());
-	std::vector<ThreadScope> closed;
+	// The list keeps its memory from frame to frame. Each swap gives a thread a clear list with memory, thus the threads
+	// do not get new memory for each scope that they close.
+	auto& closed = _mergedScopes;
 	const std::scoped_lock lock(_threadsMutex);
 	for (const auto& scopes : _threads)
 	{

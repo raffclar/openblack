@@ -319,7 +319,7 @@ QueryResult Inspector::Answer(const Request& request) const
 	    std::ranges::find_if(descriptions, [queryName](const auto& each) { return each.name == queryName; });
 	if (description == descriptions.end())
 	{
-		return error("no query " + request.query + "; ask \"describe\" with {\"provider\": \"" + std::string(providerName) +
+		return error("no query " + request.query + R"(; ask "describe" with {"provider": ")" + std::string(providerName) +
 		             "\"}");
 	}
 	if (_networkGameLive && _networkGameLive() && RefusedInNetworkGame(request.query, description->writes))
@@ -357,6 +357,11 @@ QueryResult Inspector::Answer(const Request& request) const
 		return error(request.query + " searches around a point: give near and radius beside params or inside them");
 	}
 
+	// A query that writes sees the game at a point that the game chose for it
+	if (description->writes && _beforeWrite)
+	{
+		_beforeWrite();
+	}
 	auto answered = provider->Run(queryName, QueryContext {.params = params, .options = options});
 	if (description->writes)
 	{
@@ -477,10 +482,36 @@ bool openblack::inspector::RefusedInNetworkGame(std::string_view query, bool wri
 	// These queries write, but act only on this computer. The fight autopilot gives only the input of this computer.
 	constexpr std::array<std::string_view, 4> k_LocalProviders {"input.", "camera.", "screenshot.", "autopilot."};
 	// The fight cheat goes to the game server as a command of this computer's player. The server lets it through only
-	// with its test commands on.
-	constexpr std::array<std::string_view, 6> k_LocalQueries {
-	    "sim.record",        "sim.feedback",         "fights.transcript_folder", "fights.clear_transcripts",
-	    "audio.lose_device", "creatures.fight_cheat"};
+	// with its test commands on. The edits of the editor and the debug cheats also go as commands of this computer's
+	// player, and the server lets them through only from a player with the editor claim. A tool can drop the socket of
+	// this computer, as at a loss of the network.
+	constexpr std::array<std::string_view, 27> k_LocalQueries {"sim.record",
+	                                                           "sim.feedback",
+	                                                           "fights.transcript_folder",
+	                                                           "fights.clear_transcripts",
+	                                                           "audio.lose_device",
+	                                                           "creatures.fight_cheat",
+	                                                           "editor.network_edit",
+	                                                           "editor.cheat",
+	                                                           "editor.creature_edit",
+	                                                           "editor.creature_act",
+	                                                           "editor.creature_spawn",
+	                                                           "editor.villager_edit",
+	                                                           "editor.land_stroke",
+	                                                           "editor.path",
+	                                                           "editor.act",
+	                                                           "editor.mind_load",
+	                                                           "editor.time",
+	                                                           "editor.script",
+	                                                           "editor.land_script",
+	                                                           "editor.script_program",
+	                                                           "editor.debug_act",
+	                                                           "editor.debug_thing",
+	                                                           "editor.world_load",
+	                                                           "editor.scenario",
+	                                                           "editor.land",
+	                                                           "editor.land_generator",
+	                                                           "engine.online_away"};
 	if (std::ranges::find(k_RunControls, query) != k_RunControls.end())
 	{
 		return true;

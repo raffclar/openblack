@@ -65,6 +65,26 @@ inline constexpr float k_CrtRandomScale = std::bit_cast<float>(0x38000100u);
 	seed = seed * 0x343FDu + 0x269EC3u;
 	return static_cast<int32_t>((seed >> 16u) & 0x7FFFu);
 }
+
+/// A copy of the synced seed. It draws by the same rules as the game, but the seed of the game does not change. Thus
+/// it tells the values that the game will draw next.
+class SeedCopy
+{
+public:
+	explicit constexpr SeedCopy(uint32_t seed) noexcept
+	    : _seed(seed)
+	{
+	}
+
+	/// LHRand(n), and 0 for 0 without a draw, as GameRand
+	[[nodiscard]] constexpr uint32_t Rand(uint32_t n) noexcept { return n == 0 ? 0 : LHRand(n, _seed); }
+	/// FloatRand(x), as GameFloatRand
+	[[nodiscard]] float FloatRand(float x) noexcept { return game_random::FloatRand(x, _seed); }
+	[[nodiscard]] constexpr uint32_t Seed() const noexcept { return _seed; }
+
+private:
+	uint32_t _seed;
+};
 } // namespace game_random
 
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
@@ -74,7 +94,8 @@ using DrawSite = std::source_location;
 namespace draw_trace
 {
 class DrawTrace;
-}
+class RecentDraws;
+} // namespace draw_trace
 #else
 /// A build without the developer tools keeps no place of a draw: the type is empty and costs nothing
 struct DrawSite
@@ -137,6 +158,10 @@ public:
 	/// game server does. A source that keeps no state does nothing.
 	virtual void Restart() {}
 
+	/// The synced seed that each map starts with. The game starts each map with 0. Only a tool run can give it another
+	/// value, so that a land can have a different life in each run.
+	[[nodiscard]] virtual uint32_t GetMapStartSeed() const { return 0; }
+
 	[[nodiscard]] virtual ParticleRandomStream GetParticleStream() const = 0;
 	virtual void SetParticleStream(ParticleRandomStream stream) = 0;
 
@@ -146,6 +171,11 @@ public:
 	virtual void SetDrawTrace([[maybe_unused]] std::shared_ptr<draw_trace::DrawTrace> trace) {}
 	/// The trace of the synced draws, or none
 	[[nodiscard]] virtual draw_trace::DrawTrace* GetDrawTrace() const { return nullptr; }
+	/// The last synced draws that the generator keeps in memory, also with no trace, or none for a source that keeps none
+	[[nodiscard]] virtual draw_trace::RecentDraws* GetRecentDraws() { return nullptr; }
+	/// The developer tools: the synced seed that each map starts with from now on. A restart keeps it. A source that
+	/// keeps no state ignores it.
+	virtual void SetMapStartSeed([[maybe_unused]] uint32_t seed) {}
 #endif
 
 	/// GameFloatRand(b - a) + a, b - a rounded to a float first

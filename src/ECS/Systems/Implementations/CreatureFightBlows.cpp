@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 #include <cstdint>
@@ -74,7 +74,6 @@ using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
 using openblack::creature::CreatureRig;
 namespace fight = openblack::creature_fight;
-namespace posed_model = openblack::ecs::posed_model;
 using namespace openblack::ecs::systems::fight_detail;
 
 namespace
@@ -181,8 +180,8 @@ void PushApartOnBlow(ecs::Registry& registry, entt::entity striker, entt::entity
 	{
 		return;
 	}
-	Shift(*self, *pushed.first - at);
-	Shift(*other, *pushed.second - otherAt);
+	MoveTo(*self, *pushed.first);
+	MoveTo(*other, *pushed.second);
 	registry.SetDirty();
 	fight_transcript::Note(striker, "blow_push", [&] {
 		return fight_transcript::Fields {{"creature", fight_transcript::Id(striker)},

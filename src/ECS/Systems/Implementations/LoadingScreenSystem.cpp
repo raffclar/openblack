@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "LoadingScreenSystem.h"
 
@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -48,6 +49,8 @@
 #include "Gui/LogoEffect.h"
 #include "Gui/ScreenFit.h"
 #include "Gui/StartupRules.h"
+#include "Input/GameActionMapInterface.h"
+#include "Input/InputDeviceInterface.h"
 #include "Input/WindowPointer.h"
 #include "Locator.h"
 #include "Resources/Loaders.h"
@@ -71,6 +74,10 @@ constexpr auto k_LongestFrameWait = std::chrono::seconds(25);
 /// The colour the screen is cleared to between the game's own frames, and the sky's while the game runs
 constexpr uint32_t k_StartupClearColour = 0x000000ff;
 constexpr uint32_t k_GameClearColour = 0x274659ff;
+// The number of programs that each loading frame links before their first draw
+constexpr uint16_t k_ProgramsLinkedEachLoadingFrame = 2;
+// The number of programs that the frame after the fade of the tips screen links. The load after it takes about 0.7 s.
+constexpr uint16_t k_ProgramsLinkedAfterTipFade = 8;
 
 constexpr std::string_view k_LionheadLogo = "Data/lhlogo.raw";
 constexpr std::string_view k_LogoSky = "Data/D_SKY.l3d";
@@ -88,6 +95,15 @@ struct StartupInput
 	/// The window was closed
 	bool quit {false};
 };
+
+/// Whether a plain press holds the left or the right mouse button. The second press of a double click does not hold
+/// its button, so the game does not wait for it.
+bool MouseButtonHeld()
+{
+	const uint32_t buttons = Locator::gameActionSystem::has_value() ? Locator::gameActionSystem::value().PlainHeldButtons()
+	                                                                : input::Device().Mouse().buttons;
+	return (buttons & (SDL_BUTTON(SDL_BUTTON_LEFT) | SDL_BUTTON(SDL_BUTTON_RIGHT))) != 0;
+}
 
 /// Takes the window's events, which the game's own handlers don't see during these screens. `keys` gets the keys and
 /// the clicks that the logo stills and the pre-intro read
@@ -118,11 +134,10 @@ StartupInput PollStartupInput(startup::StartupKeys* keys)
 		else if (event.type == SDL_MOUSEBUTTONDOWN && keys != nullptr &&
 		         (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT))
 		{
-			keys->Click();
+			keys->Click(event.button.clicks);
 		}
 	}
-	const auto buttons = SDL_GetMouseState(nullptr, nullptr);
-	input.mouse = (buttons & (SDL_BUTTON(SDL_BUTTON_LEFT) | SDL_BUTTON(SDL_BUTTON_RIGHT))) != 0;
+	input.mouse = MouseButtonHeld();
 	return input;
 }
 
@@ -186,8 +201,7 @@ LogoInput TakeLogoInput(const LoadingScreenHooks& hooks)
 			input.wheel += notches * k_WheelNotch;
 		}
 	}
-	const auto buttons = SDL_GetMouseState(nullptr, nullptr);
-	input.startup.mouse = (buttons & (SDL_BUTTON(SDL_BUTTON_LEFT) | SDL_BUTTON(SDL_BUTTON_RIGHT))) != 0;
+	input.startup.mouse = MouseButtonHeld();
 	if (input.startup.quit)
 	{
 		hooks.requestQuit();
@@ -296,6 +310,8 @@ void LoadingScreenSystem::ReleaseScreen()
 void LoadingScreenSystem::PresentStartupFrame(const Draw& draw)
 {
 	auto& renderer = Locator::rendererInterface::value();
+	// The frame of an encode on the encode thread ends first, because the screen draws on the game's thread
+	renderer.FinishDrawBeside();
 	// The window may have been resized, maximised or restored since the last frame, whose events these screens take
 	_hooks.followWindowSize();
 	const auto resolution = static_cast<glm::u16vec2>(Locator::windowing::value().GetSize());
@@ -324,6 +340,7 @@ void LoadingScreenSystem::PlayStartupScreens(const StartupScreenOptions& options
 		return;
 	}
 	_loadingScreen->SetBuild(options.build);
+	_tipsScreenshot = options.tipsScreenshot;
 	if (!options.skipLogos)
 	{
 		PlayLogoScreens();
@@ -334,10 +351,10 @@ void LoadingScreenSystem::PlayStartupScreens(const StartupScreenOptions& options
 	{
 		PlayPreIntro();
 	}
-	// A new player's first film can't be skipped
+	// In the first game of a new player, an intro that cannot play ends at once
 	if (!HasPlayerProfiles())
 	{
-		Locator::videoSystem::value().SetNoSkip(true);
+		Locator::videoSystem::value().SetFirstGame(true);
 	}
 	if (!QuitRequested())
 	{
@@ -574,20 +591,48 @@ void LoadingScreenSystem::StartTipOfTheDay()
 	{
 		return;
 	}
-	_loadingScreen->PrepareTip(Milliseconds(), HasPlayerProfiles());
+	const auto pictureStart = Milliseconds();
+	_loadingScreen->PrepareTip(pictureStart, HasPlayerProfiles());
 	if (_tipFadedIn)
 	{
 		return;
 	}
 	// The first time, the screen fades in over about a second. This stops all other work until the fade is complete.
+	// Each step adds the time of the frame before, thus the first step adds the time to make the tip's picture.
 	_tipFadedIn = true;
-	startup::TipFadeIn fadeIn(Milliseconds());
+	startup::TipFadeIn fadeIn(pictureStart, Milliseconds());
+	std::optional<float> lastFade;
 	while (!fadeIn.Over() && !QuitRequested())
 	{
 		const float fade = fadeIn.Fade();
+		if (fadeIn.CountsFrame())
+		{
+			fadeIn.StartFrame(Milliseconds());
+		}
 		PresentStartupFrame([this, fade](glm::u16vec2 resolution) { _loadingScreen->DrawTips(resolution, fade, 0.0f); });
-		fadeIn.Step(Milliseconds());
+		lastFade = fade;
+		fadeIn.Step();
 		TakeStartupInput(_hooks);
+	}
+	// After the fade, the game loads for some time with no frame. One more frame with the same picture links some
+	// programs that no frame used yet, while the game loads. Only a browser without parallel links has such programs.
+	if (lastFade.has_value() && !QuitRequested() && Locator::rendererInterface::has_value() &&
+	    Locator::rendererInterface::value().GetProgramsNotLinked() > 0)
+	{
+		Locator::rendererInterface::value().LinkProgramsAhead(k_ProgramsLinkedAfterTipFade, false);
+		PresentStartupFrame(
+		    [this, fade = *lastFade](glm::u16vec2 resolution) { _loadingScreen->DrawTips(resolution, fade, 0.0f); });
+	}
+	// A tool asked for a picture: hold one frame at full fade, and ask the renderer for its picture
+	if (startup::TipPictureDue(_tipsScreenshot.has_value(), false, 1.0f) && !QuitRequested())
+	{
+		const auto path = *_tipsScreenshot;
+		_tipsScreenshot.reset();
+		PresentStartupFrame([this, &path](glm::u16vec2 resolution) {
+			_loadingScreen->DrawTips(resolution, 1.0f, 0.0f);
+			Locator::rendererInterface::value().RequestScreenshot(path);
+		});
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The tips screen picture is requested: {}", path.string());
 	}
 }
 
@@ -634,6 +679,12 @@ bool LoadingScreenSystem::RenderLoadingFrame(bool drawNow, const std::function<v
 	const bool shown = !Locator::windowing::value().IsMinimised();
 	if (shown)
 	{
+		// In a browser without parallel links, a link of a program takes about 80 ms. The loading screen draws again after
+		// 150 ms. Thus each loading frame links two programs that no frame used yet, while the game loads.
+		if (Locator::rendererInterface::has_value())
+		{
+			Locator::rendererInterface::value().LinkProgramsAhead(k_ProgramsLinkedEachLoadingFrame, false);
+		}
 		const float progress = clock.Progress();
 		const auto time = clock.Time();
 		PresentStartupFrame([this, look, progress, time, &drawUnder](glm::u16vec2 resolution) {
@@ -677,6 +728,8 @@ void LoadingScreenSystem::EndLoading()
 
 void LoadingScreenSystem::ShowSavingBox(const SavingBoxFrame& box)
 {
+	// The frame of an encode on the encode thread ends first, because the box draws on the game's thread
+	Locator::rendererInterface::value().FinishDrawBeside();
 	Locator::gameInterface::value().DrawSavingBox(static_cast<glm::u16vec2>(Locator::windowing::value().GetSize()), box.loading,
 	                                              box.darken);
 	// A picture asked for this frame shows the box, as the screen does

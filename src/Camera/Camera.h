@@ -136,7 +136,9 @@ public:
 	[[nodiscard]] glm::vec3 GetRight() const;
 	[[nodiscard]] glm::vec3 GetUp(Interpolation interpolation = Interpolation::Current) const;
 
-	[[nodiscard]] std::unique_ptr<Camera> Reflect() const;
+	/// The camera mirrored in the flat water at a height: the sea at 0, or a lake at its level. The change of clip space
+	/// comes after the projection, so that the mirror can draw a part of the screen.
+	[[nodiscard]] std::unique_ptr<Camera> Reflect(float level = 0.0f, const glm::mat4& clipChange = glm::mat4(1.0f)) const;
 
 	void DeprojectScreenToWorld(glm::vec2 screenCoord, glm::vec3& outWorldOrigin, glm::vec3& outWorldDirection,
 	                            Interpolation interpolation = Camera::Interpolation::Current) const;
@@ -183,9 +185,15 @@ public:
 	/// A camera that continues from this one with the model given: the same view, movement, lens and count of the
 	/// model's time. The world's camera continues so behind the temple.
 	[[nodiscard]] std::unique_ptr<Camera> ContinueWith(std::unique_ptr<CameraModel> model) const;
+	/// A copy of the camera as the frame draws it now: the same view, movement, lens and shake, with no model. The copy
+	/// keeps the eye and the focus that this camera draws from now, so it does not read the land or the temple again.
+	[[nodiscard]] std::unique_ptr<Camera> DrawnCopy() const;
 	/// Takes back the movement, the model, the count of the model's time and the point to turn about from a camera that
 	/// continued from this one. The lens and the projection stay.
 	void TakeBackFrom(Camera& other);
+	/// The camera starts again as the camera of a new program that looks at this focus. It is still, it has a new world
+	/// model and no lens, and it forgets its kept views. The projection type and the speed of the movement keys stay.
+	void StartAfresh(glm::vec3 focus);
 	/// The seconds since the current model took control. Each step adds its time, at most a tenth of a second, before the
 	/// model moves. A new model starts again from zero.
 	[[nodiscard]] float GetModelSeconds() const { return _modelSeconds; }
@@ -302,6 +310,8 @@ protected:
 	std::optional<View> _drawnView;
 	/// The last eye and focus of the world camera that have no coordinate that is not a number
 	camera_drawn::Pose _lastCorrectPose {.eye = camera_drawn::k_FirstCorrectPoint, .focus = camera_drawn::k_FirstCorrectPoint};
+	/// The eye and the focus that a drawn copy keeps for its current view
+	std::optional<camera_drawn::Pose> _keptPose;
 	/// True when the frame draws the world from this camera, and false when the temple draws its inside
 	[[nodiscard]] static bool DrawsTheWorld();
 	/// The kept view, or the view now when there is no kept view

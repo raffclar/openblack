@@ -1,0 +1,79 @@
+diff --git a/bgfx/src/renderer_gl.cpp b/bgfx/src/renderer_gl.cpp
+index f33ed2f..f694a68 100644
+--- a/bgfx/src/renderer_gl.cpp
++++ b/bgfx/src/renderer_gl.cpp
+@@ -5719,9 +5719,20 @@ namespace bgfx { namespace gl
+ 		return UniformType::End;
+ 	}
+ 
++	// In the browser, a read of a compile or link result waits until the browser has done all the earlier work of the
++	// context. Without KHR_parallel_shader_compile the browser links one program at a time, thus the renderer links each
++	// program only at its first use. A program that no frame uses is never linked.
++	static bool linkAtFirstUse()
++	{
++		return BX_ENABLED(BX_PLATFORM_EMSCRIPTEN)
++			&& !s_extension[Extension::KHR_parallel_shader_compile].m_supported
++			;
++	}
++
+ 	void ProgramGL::create(const ShaderGL& _vsh, const ShaderGL& _fsh)
+ 	{
+ 		m_id = glCreateProgram();
++		m_linkIssued = true;
+ 		BX_TRACE("Program create: GL%d: GL%d, GL%d", m_id, _vsh.m_id, _fsh.m_id);
+ 
+ 		const uint64_t id = (uint64_t(_vsh.m_hash)<<32) | _fsh.m_hash;
+@@ -5739,6 +5750,17 @@ namespace bgfx { namespace gl
+ 					GL_CHECK(glAttachShader(m_id, _fsh.m_id) );
+ 				}
+ 
++				if (linkAtFirstUse() )
++				{
++					// The first use of the program links it and reads the result.
++					m_pendingVsh = _vsh.m_id;
++					m_pendingFsh = _fsh.m_id;
++					m_pendingCacheId = id;
++					m_linkIssued = false;
++					m_linkPending = true;
++					return;
++				}
++
+ 				GL_CHECK(glLinkProgram(m_id) );
+ 
+ 				if (s_extension[Extension::KHR_parallel_shader_compile].m_supported)
+@@ -5812,6 +5834,12 @@ namespace bgfx { namespace gl
+ 	{
+ 		m_linkPending = false;
+ 
++		if (!m_linkIssued)
++		{
++			m_linkIssued = true;
++			GL_CHECK(glLinkProgram(m_id) );
++		}
++
+ 		GLint linked = 0;
+ 		GL_CHECK(glGetProgramiv(m_id, GL_LINK_STATUS, &linked) );
+ 
+@@ -7722,7 +7750,8 @@ namespace bgfx { namespace gl
+ 
+ 			GL_CHECK(glCompileShader(m_id) );
+ 
+-			if (s_extension[Extension::KHR_parallel_shader_compile].m_supported)
++			if (s_extension[Extension::KHR_parallel_shader_compile].m_supported
++			||  linkAtFirstUse() )
+ 			{
+ 				// The program reads the compile status when its link fails. A read here makes the renderer wait for the compile.
+ 				return;
+diff --git a/bgfx/src/renderer_gl.h b/bgfx/src/renderer_gl.h
+index d6f80ec..dab7b83 100644
+--- a/bgfx/src/renderer_gl.h
++++ b/bgfx/src/renderer_gl.h
+@@ -1662,6 +1662,8 @@ namespace bgfx { namespace gl
+ 		// With KHR_parallel_shader_compile the driver links in the background. The program reads the link result
+ 		// at its first use, thus the render thread does not wait for each link when it makes the program.
+ 		bool m_linkPending = false;
++		// False while the program waits for its first use to link it (in the browser without the extension).
++		bool m_linkIssued = true;
+ 		GLuint m_pendingVsh = 0;
+ 		GLuint m_pendingFsh = 0;
+ 		uint64_t m_pendingCacheId = 0;

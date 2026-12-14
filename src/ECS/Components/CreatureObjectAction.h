@@ -26,6 +26,7 @@ namespace openblack::ecs::components
 {
 
 /// What a creature is doing with something, from walking up to it to the end of the animation that acts on it
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): the fields stay in the order of their meaning
 struct CreatureObjectAction
 {
 	enum class Phase : uint8_t
@@ -34,6 +35,9 @@ struct CreatureObjectAction
 		Approach,
 		/// Playing the animations
 		Playing,
+		/// The throw ended before the hand let go. The body is free, but the hand keeps the thing and the creature
+		/// carries nothing. The action waits while the hand holds the thing.
+		KeptInHand,
 	};
 	creature_object_actions::Kind kind {creature_object_actions::Kind::PickUp};
 	Phase phase {Phase::Approach};
@@ -56,8 +60,13 @@ struct CreatureObjectAction
 	bool eventDone {false};
 	/// Pointing holds the arm at its point for a while: for the seconds that it was asked to point, or its usual while.
 	/// Pointing at a thing (the target), it points wherever the thing goes.
-	float holdMs {0.0f};
 	std::optional<float> pointSeconds;
+	/// Pointing: the turns that the arm holds its point. The count starts on the turn that the point starts. It decreases
+	/// by one on each next turn, also while the creature turns to the point. There is no count when the arm points until
+	/// it is told to stop.
+	std::optional<uint16_t> holdTurns;
+	/// Pointing: the turn that the point started is over, thus each turn from now decreases the count
+	bool holdCounting {false};
 	/// Pointing: the arm points until it is told to stop, as it does when it draws a gesture
 	bool pointsUntilTold {false};
 	/// Pointing: the point ends, and the arm plays to the end of its animations
@@ -87,6 +96,13 @@ struct CreatureObjectAction
 	float flightSeconds {0.0f};
 	/// Throwing: how long it was asked to take, none to take as long as it would to fall the distance to the target
 	std::optional<float> givenFlightSeconds;
+	/// Throwing: the speeds of the hand in the flat and the high throw, the speed of the throw along the ground and the
+	/// weight of the high throw. The step of each turn comes from them. Not measured: the throw steps by the clip step.
+	bool hurlMeasured {false};
+	float hurlFlatSpeed {0.0f};
+	float hurlHighSpeed {0.0f};
+	float hurlSpeed {0.0f};
+	float hurlHigh {0.0f};
 	/// Throwing into a store: it isn't done until what it threw has stopped flying, which it keeps once let go
 	bool waitsForLanding {false};
 	std::optional<entt::entity> thrown;
@@ -115,6 +131,9 @@ struct CreatureObjectAction
 	bool swallows {true};
 	/// Eating: what left its hand at the moment of eating, out of sight, until it swallows it as the animation ends
 	std::optional<entt::entity> eaten;
+	/// Eating: the thing that the plan names to swallow, when the plan names one. When it is not the held thing, the
+	/// creature swallows it where it is, and the held thing goes.
+	std::optional<entt::entity> swallowed;
 	/// Eating: the energy that the food gave the body as the animation started, which its hunger falls by once it keeps
 	/// the meal down
 	float mealEnergy {0.0f};
@@ -140,6 +159,9 @@ struct CreatureHeldObject
 	bool mirrored {false};
 	/// The hand bone that holds it. It turns with this bone and hangs below the finger ends of the bone.
 	uint32_t bone {0};
+	/// Whether the creature carries it. A throw that ended before the hand let go leaves the thing in the hand, but the
+	/// creature does not carry it. The hand keeps the thing until the creature lets go of it.
+	bool carried {true};
 };
 
 /// A catch the creature is to make once what its body is doing is over
@@ -185,6 +207,19 @@ struct TossHandVelocity
 	uint32_t bodyRevision {0};
 };
 
+/// Where the creature's hand lets go in its flat and its high throw at the model's own size, and how fast the hand moves
+/// in each: measured at its first throw, and measured again at the next throw after its animations follow a new body
+/// shape
+struct ThrowHands
+{
+	glm::vec3 flat {0.0f};
+	glm::vec3 high {0.0f};
+	float flatSpeed {0.0f};
+	float highSpeed {0.0f};
+	/// The revision of the body shape (CreatureMorph::revision) that the measure is for
+	uint32_t bodyRevision {0};
+};
+
 /// On something a creature holds: which creature. The Transform of the thing is its place in the world, which is not
 /// the place of the hand: the thing stays where the creature took it until the next turn of the creature, then it takes
 /// the place of the creature at each turn of the creature. Its turn does not change until the creature lets it go.
@@ -199,6 +234,13 @@ struct HeldByCreature
 	};
 	/// Empty: the thing is drawn where its Transform puts it
 	std::optional<Drawn> drawn;
+};
+
+/// On a person or an animal that a creature held as it swallowed other food. The thing left the hand at the moment of
+/// eating. It stays in the state that it had in the hand, out of the map and out of sight, and nothing brings it back.
+/// It stays in the world for all things that know of it.
+struct LostFromCreatureHand
+{
 };
 
 } // namespace openblack::ecs::components

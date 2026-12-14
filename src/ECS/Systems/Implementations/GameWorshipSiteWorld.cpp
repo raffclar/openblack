@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "GameWorshipSiteWorld.h"
 
@@ -43,6 +43,7 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/TempleConstruction.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
 #include "ECS/WorldObjects.h"
 #include "ECS/WorshipSites.h"
 #include "FileSystem/FileSystemInterface.h"
@@ -207,14 +208,8 @@ float GameWorshipSiteWorld::LandHeightAt(glm::vec2 point) const
 uint32_t GameWorshipSiteWorld::PopulationOf(entt::entity town) const
 {
 	const auto& registry = Locator::entitiesRegistry::value();
-	auto population = static_cast<uint32_t>(registry.Get<const Town>(town).homelessVillagers.size());
-	registry.Each<const Villager>([town, &population](entt::entity /*unused*/, const Villager& villager) {
-		if (villager.town == town)
-		{
-			++population;
-		}
-	});
-	return population;
+	return static_cast<uint32_t>(registry.Get<const Town>(town).homelessVillagers.size()) +
+	       ecs::town_census::CountOf(registry, town).people;
 }
 
 magic::WorshipBatteryRules GameWorshipSiteWorld::ChantRules(Tribe tribe, PlayerNames player) const
@@ -243,15 +238,9 @@ entt::entity GameWorshipSiteWorld::MakeFoodPot(glm::vec3 position, float yAngle)
 	const auto pot = archetypes::PotArchetype::CreateEmpty(position, yAngle, PotInfo::StoragePitFoodPile);
 	if (pot != entt::null)
 	{
-		// The pot takes its size after it is made. If the size changes, the pot comes out of the map's cells and goes
-		// in again.
-		auto& transform = Locator::entitiesRegistry::value().Get<Transform>(pot);
-		const bool resized = transform.scale.x != worship_site::k_FoodPotScale;
-		transform.scale = glm::vec3(worship_site::k_FoodPotScale);
-		if (resized)
-		{
-			ecs::thing_map_place::Reinsert(pot);
-		}
+		// The pot takes its size after it is made. If the size changes, the pot comes out of the map's cells at its old
+		// size and goes in again at its new size.
+		ecs::thing_map_place::Resize(Locator::entitiesRegistry::value(), pot, worship_site::k_FoodPotScale);
 	}
 	return pot;
 }
@@ -310,14 +299,16 @@ void GameWorshipSiteWorld::ArtefactsLeaveSite(entt::entity site)
 	});
 }
 
-uint32_t GameWorshipSiteWorld::StartMotes()
+uint32_t GameWorshipSiteWorld::StartMotes(PlayerNames player, uint8_t place)
 {
 	// The mana path's effect, at the middle of the world. The site steps it, not the turn.
-	return Locator::effectRequestSystem::has_value() ? Locator::effectRequestSystem::value().Start({
-	                                                       .type = ParticleType::ManaPath,
-	                                                       .ownerSteps = true,
-	                                                   })
-	                                                 : k_NoEffectHandle;
+	return Locator::effectRequestSystem::has_value()
+	           ? Locator::effectRequestSystem::value().Start({
+	                 .type = ParticleType::ManaPath,
+	                 .ownerSteps = true,
+	                 .drawnBy = particles::draw::WorshipSiteEffect(static_cast<uint32_t>(player), place),
+	             })
+	           : k_NoEffectHandle;
 }
 
 void GameWorshipSiteWorld::AddMote(uint32_t effect, glm::vec3 from, glm::vec3 to, uint32_t rgb)

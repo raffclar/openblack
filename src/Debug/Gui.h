@@ -18,6 +18,7 @@
 #include <glm/fwd.hpp>
 #include <imgui.h>
 
+#include "Common/DeveloperTools.h"
 #include "DebugGuiInterface.h"
 #include "DebugWindowMouse.h"
 #include "Graphics/GraphicsHandle.h"
@@ -44,12 +45,16 @@ public:
 	void OpenWindow(std::string_view name) noexcept override;
 	void SetInputLock(bool locked) noexcept override;
 	void KeepOffTheMouse(bool off) noexcept override;
+	void SetHandDemoPlaying(bool plays) noexcept override;
 	void FollowDrivenPointer(bool follow) noexcept override;
 	[[nodiscard]] std::vector<WindowState> ListWindows() const noexcept override;
 	void CloseWindow(std::string_view name) noexcept override;
 	[[nodiscard]] std::string WindowTakingEvent(const SDL_Event& event) const noexcept override;
+	[[nodiscard]] std::string WindowUnder(int x, int y) const noexcept override;
 	bool PressButton(std::string_view window, std::span<const ButtonPathStep> path) noexcept override;
 	bool Loop() noexcept override;
+	void LoopWith(const std::function<void()>& content) noexcept override;
+	void ProcessContentEvent(const SDL_Event& event) noexcept override;
 	void Draw() noexcept override;
 	void WarmUp() noexcept override;
 
@@ -70,6 +75,8 @@ private:
 	                                             const std::string& text, const glm::vec4& color, const ImVec2& pos,
 	                                             float arrowLength, std::function<void(void)> debugCallback) const noexcept;
 	bool ShowMenu() noexcept;
+	/// The Game Speed menu in a network game: it asks the game server to change the time of a turn for the whole room
+	void ShowRoomSpeedMenu() noexcept;
 	void ShowVillagerNames() noexcept;
 	/// Each miracle dispenser's miracle over it
 	void ShowDispenserNames() noexcept;
@@ -97,13 +104,28 @@ private:
 	bool _inputLocked = false;
 	/// A scenario drives the hand: the debug windows take no press of the mouse
 	bool _mouseKeptOff = false;
+	/// A hand demonstration plays: the debug windows take no press of the mouse
+	bool _handDemoPlays = false;
 	/// The inspector drives the pointer: the debug windows follow the driven pointer
 	bool _followsDrivenPointer = false;
 	/// The mouse events that the debug windows take now
 	WindowMouse _windowMouse = WindowMouse::Player;
-	/// A network game was live last frame: the debug windows and the menu do not show and take no input
-	bool _networkDormant = false;
-	/// Closes the editor when a network game starts, and tells the log when the debug windows stop or start again
+	/// What the debug windows showed last frame. Only the debugger right gives the menu bar, and only the editor right
+	/// gives the editor. In a network game no other window shows. A build without the developer tools has only the
+	/// editor and the creature tools.
+	developer_tools::GuiMode _mode =
+	    developer_tools::k_Built ? developer_tools::GuiMode::Full : developer_tools::GuiMode::Dormant;
+	/// A network game was live last frame
+	bool _networkSessionLive = false;
+	/// In a network game, the value of the alignment slider of the World menu while it moves
+	std::optional<float> _alignmentDrag;
+	/// In a network game, the value of the speed slider of the Game Speed menu while it moves
+	std::optional<float> _speedDrag;
+	/// The editor could open last frame
+	bool _editorCanOpen = developer_tools::k_Built;
+	/// Closes the editor when what the windows show changes, and tells the log
 	void FollowNetworkSession() noexcept;
+	/// The window may take the input and draw in the mode now
+	[[nodiscard]] bool Shows(const Window& window) const noexcept;
 };
 } // namespace openblack::debug::gui

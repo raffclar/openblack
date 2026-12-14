@@ -12,16 +12,25 @@
 #include <cstring>
 
 #include <algorithm>
+#include <iterator>
 #include <system_error>
 #include <utility>
 
 #include <bgfx/bgfx.h>
 #include <bimg/bimg.h>
 #include <bx/file.h>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <glm/mat4x4.hpp>
+#include <glm/vec4.hpp>
 #include <spdlog/spdlog.h>
 
 #include "Common/DebugDownload.h"
+#include "Common/PlayerProfiles.h"
 #include "GraphicsHandleBgfx.h"
+#include "RendererDetail.h"
+#include "ShaderManager.h"
+#include "ShaderProgram.h"
 
 namespace openblack::graphics
 {
@@ -32,8 +41,24 @@ namespace
 constexpr std::string_view k_UncapturedNote = "Unable to capture screenshot ";
 /// The first view after every pass: a copy asked for in it is made once the whole frame is drawn
 constexpr auto k_CopyView = static_cast<bgfx::ViewId>(RenderPass::_count);
+/// The view that copies the frame drawn aside into the window. It comes after the copy view by number, but it runs
+/// before the debug windows (see Show).
+constexpr auto k_ShowView = static_cast<bgfx::ViewId>(k_CopyView + 1);
 constexpr uint32_t k_BytesPerPixel = 4;
 } // namespace
+
+std::vector<uint16_t> ShownViewOrder(uint16_t first, uint16_t show, uint16_t pointer)
+{
+	std::vector<uint16_t> order {pointer, show};
+	for (uint16_t view = first; view < show; ++view)
+	{
+		if (view != pointer)
+		{
+			order.push_back(view);
+		}
+	}
+	return order;
+}
 
 ScreenshotPlan PlanScreenshot(WindowBuffers buffers, bool minimised, bool canReadBack, glm::u16vec2 size)
 {
@@ -150,6 +175,54 @@ void ScreenPictures::Forget(const std::string& name)
 	_made.erase(name);
 }
 
+void ScreenshotBatch::Hold(std::string path)
+{
+	const std::scoped_lock lock(_mutex);
+	_held.push_back(std::move(path));
+}
+
+std::vector<std::string> ScreenshotBatch::Release()
+{
+	const std::scoped_lock lock(_mutex);
+	return std::exchange(_held, {});
+}
+
+void ScreenshotBatch::Add(std::string path)
+{
+	const std::scoped_lock lock(_mutex);
+	if (std::ranges::find(_frame, path) == _frame.end())
+	{
+		_frame.push_back(std::move(path));
+	}
+}
+
+std::optional<std::string> ScreenshotBatch::Send()
+{
+	const std::scoped_lock lock(_mutex);
+	if (_frame.empty())
+	{
+		return std::nullopt;
+	}
+	auto sent = _frame.front();
+	auto& group = _sent[sent];
+	group.insert(group.end(), std::make_move_iterator(_frame.begin()), std::make_move_iterator(_frame.end()));
+	_frame.clear();
+	return sent;
+}
+
+std::vector<std::string> ScreenshotBatch::Receive(const std::string& sent)
+{
+	const std::scoped_lock lock(_mutex);
+	const auto found = _sent.find(sent);
+	if (found == _sent.end())
+	{
+		return {sent};
+	}
+	auto group = std::move(found->second);
+	_sent.erase(found);
+	return group;
+}
+
 std::vector<uint8_t> RgbaToBgra(std::span<const uint8_t> rgba)
 {
 	std::vector<uint8_t> bgra(rgba.begin(), rgba.end());
@@ -163,7 +236,10 @@ std::vector<uint8_t> RgbaToBgra(std::span<const uint8_t> rgba)
 std::string WriteScreenshotPng(const std::filesystem::path& path, uint32_t width, uint32_t height, uint32_t pitch,
                                std::span<const uint8_t> bgra, bool yflip)
 {
-	if (static_cast<uint64_t>(pitch) * height > bgra.size() || pitch < width * k_BytesPerPixel)
+	// The last row needs only the bytes of its pixels: Direct3D 12 gives no padding after it when a row of the window is
+	// not a multiple of 256 bytes
+	const uint64_t rowBytes = static_cast<uint64_t>(width) * k_BytesPerPixel;
+	if (height == 0 || pitch < rowBytes || static_cast<uint64_t>(pitch) * (height - 1) + rowBytes > bgra.size())
 	{
 		return "the pixels don't fill a " + std::to_string(width) + "x" + std::to_string(height) + " picture";
 	}
@@ -173,7 +249,7 @@ std::string WriteScreenshotPng(const std::filesystem::path& path, uint32_t width
 	bx::Error err;
 	if (!bx::open(&writer, partPath.string().c_str(), false, &err))
 	{
-		return std::string(err.getMessage().getCPtr(), err.getMessage().getLength());
+		return {err.getMessage().getCPtr(), static_cast<size_t>(err.getMessage().getLength())};
 	}
 	// The picture is opaque whatever the frame left in its alpha
 	std::vector<uint8_t> opaque(bgra.begin(), bgra.end());
@@ -188,7 +264,7 @@ std::string WriteScreenshotPng(const std::filesystem::path& path, uint32_t width
 	bx::close(&writer);
 	if (!err.isOk())
 	{
-		return std::string(err.getMessage().getCPtr(), err.getMessage().getLength());
+		return {err.getMessage().getCPtr(), static_cast<size_t>(err.getMessage().getLength())};
 	}
 	std::error_code renameError;
 	std::filesystem::rename(partPath, path, renameError);
@@ -205,8 +281,14 @@ OffscreenScreenshots::~OffscreenScreenshots()
 	std::ranges::for_each(_captures, &OffscreenScreenshots::Release);
 }
 
-void OffscreenScreenshots::Begin(const std::filesystem::path& path, glm::u16vec2 size)
+void OffscreenScreenshots::Begin(const std::filesystem::path& path, glm::u16vec2 size, bool shown)
 {
+	// The pictures of one frame are all of the frame that is drawn aside now
+	if (_redirected && !_captures.empty())
+	{
+		_captures.back().paths.push_back(path);
+		return;
+	}
 	const std::array textures = {
 	    bgfx::createTexture2D(size.x, size.y, false, 1, bgfx::TextureFormat::BGRA8, BGFX_TEXTURE_RT),
 	    bgfx::createTexture2D(size.x, size.y, false, 1, bgfx::TextureFormat::D24S8, BGFX_TEXTURE_RT_WRITE_ONLY),
@@ -219,9 +301,19 @@ void OffscreenScreenshots::Begin(const std::filesystem::path& path, glm::u16vec2
 
 	for (const auto pass : k_ScreenPasses)
 	{
+		// A frame that the window shows keeps the debug windows in the window
+		if (shown && PictureLeavesOut(pass))
+		{
+			continue;
+		}
 		bgfx::setViewFrameBuffer(static_cast<bgfx::ViewId>(pass), frameBuffer);
 	}
 	_redirected = true;
+	_redirectedTo = fromBgfx(frameBuffer);
+	if (shown)
+	{
+		_shownFrame = fromBgfx(textures[0]);
+	}
 	bgfx::TextureRegion to;
 	to.init(readBack);
 	bgfx::TextureRegion from;
@@ -229,7 +321,7 @@ void OffscreenScreenshots::Begin(const std::filesystem::path& path, glm::u16vec2
 	bgfx::blit(k_CopyView, to, from);
 
 	Capture capture {
-	    .path = path,
+	    .paths = {path},
 	    .size = size,
 	    .frameBuffer = fromBgfx(frameBuffer),
 	    .readBack = fromBgfx(readBack),
@@ -243,6 +335,44 @@ void OffscreenScreenshots::Begin(const std::filesystem::path& path, glm::u16vec2
 	_captures.push_back(std::move(capture));
 }
 
+void OffscreenScreenshots::Show(const ShaderManager& shaders, glm::u16vec2 window)
+{
+	// The views after the glow keep their order. The copy of the frame comes after the pointer and before the rest.
+	constexpr auto k_First = static_cast<bgfx::ViewId>(static_cast<uint8_t>(RenderPass::ScreenGlow) + 1);
+	constexpr auto k_Count = static_cast<uint16_t>(k_ShowView - k_First + 1);
+	const auto* copy = shaders.GetShader("ScreenCopy");
+	if (!_shownFrame.has_value() || copy == nullptr || window.x == 0 || window.y == 0)
+	{
+		// The next frames without a picture have the pointer over the debug windows again
+		if (std::exchange(_orderChanged, false))
+		{
+			bgfx::setViewOrder(k_First, k_Count, nullptr);
+		}
+		return;
+	}
+	static const auto k_Order = ShownViewOrder(k_First, k_ShowView, static_cast<bgfx::ViewId>(RenderPass::Cursor));
+	bgfx::setViewOrder(k_First, k_Count, k_Order.data());
+	_orderChanged = true;
+	const auto viewId = k_ShowView;
+	const glm::vec2 size(window);
+	const auto projection =
+	    bgfx::getCaps()->originBottomLeft ? glm::ortho(0.0f, size.x, 0.0f, size.y) : glm::ortho(0.0f, size.x, size.y, 0.0f);
+	const glm::mat4 identity(1.0f);
+	bgfx::setViewFrameBuffer(viewId, BGFX_INVALID_HANDLE);
+	bgfx::setViewRect(viewId, 0, 0, window.x, window.y);
+	bgfx::setViewMode(viewId, bgfx::ViewMode::Sequential);
+	bgfx::setViewTransform(viewId, glm::value_ptr(identity), glm::value_ptr(projection));
+	bgfx::setViewClear(viewId, BGFX_CLEAR_NONE);
+	if (const auto sampler = copy->FindUniform("s_screenCopy"); sampler.has_value())
+	{
+		copy->SetTextureSampler(*sampler, 0, *_shownFrame);
+	}
+	const glm::vec4 u_screenCopy {size.x, size.y, 0.0f, 0.0f};
+	copy->SetUniformValue("u_screenCopy", &u_screenCopy);
+	detail::SubmitLandQuad(viewId, *copy, {0.0f, 0.0f}, size, {0.0f, 0.0f}, {1.0f, 1.0f},
+	                       BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+}
+
 void OffscreenScreenshots::FrameEnded(uint32_t frame, ScreenshotFailures& failures, ScreenPictures& pictures)
 {
 	if (_redirected)
@@ -252,6 +382,8 @@ void OffscreenScreenshots::FrameEnded(uint32_t frame, ScreenshotFailures& failur
 			bgfx::setViewFrameBuffer(static_cast<bgfx::ViewId>(pass), BGFX_INVALID_HANDLE);
 		}
 		_redirected = false;
+		_redirectedTo.reset();
+		_shownFrame.reset();
 	}
 	std::erase_if(_captures, [frame, &failures, &pictures](Capture& capture) {
 		if (frame < capture.readyAt)
@@ -259,28 +391,30 @@ void OffscreenScreenshots::FrameEnded(uint32_t frame, ScreenshotFailures& failur
 			return false;
 		}
 		const bool yflip = bgfx::getCaps()->originBottomLeft;
-		if (ScreenPictures::InMemory(capture.path.string()))
+		for (const auto& path : capture.paths)
 		{
-			pictures.Make(capture.path.string(), {.width = capture.size.x,
-			                                      .height = capture.size.y,
-			                                      .pitch = capture.size.x * k_BytesPerPixel,
-			                                      .yflip = yflip,
-			                                      .bgra = capture.pixels});
-			Release(capture);
-			return true;
-		}
-		if (auto why = WriteScreenshotPng(capture.path, capture.size.x, capture.size.y, capture.size.x * k_BytesPerPixel,
-		                                  capture.pixels, yflip);
-		    !why.empty())
-		{
-			SPDLOG_LOGGER_ERROR(spdlog::get("graphics"), "Failed to save the screenshot drawn aside at {}: {}",
-			                    capture.path.string(), why);
-			failures.Record(capture.path.string(), "the picture drawn aside couldn't be written: " + why);
-		}
-		else
-		{
-			SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "Screenshot drawn aside ({}x{}) saved at {}", capture.size.x,
-			                   capture.size.y, capture.path.string());
+			if (ScreenPictures::InMemory(path.string()))
+			{
+				pictures.Make(path.string(), {.width = capture.size.x,
+				                              .height = capture.size.y,
+				                              .pitch = capture.size.x * k_BytesPerPixel,
+				                              .yflip = yflip,
+				                              .bgra = capture.pixels});
+				continue;
+			}
+			if (auto why = WriteScreenshotPng(path, capture.size.x, capture.size.y, capture.size.x * k_BytesPerPixel,
+			                                  capture.pixels, yflip);
+			    !why.empty())
+			{
+				SPDLOG_LOGGER_ERROR(spdlog::get("graphics"), "Failed to save the screenshot drawn aside at {}: {}",
+				                    player_profiles::PathForLog(path), why);
+				failures.Record(path.string(), "the picture drawn aside couldn't be written: " + why);
+			}
+			else
+			{
+				SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "Screenshot drawn aside ({}x{}) saved at {}", capture.size.x,
+				                   capture.size.y, player_profiles::PathForLog(path));
+			}
 		}
 		Release(capture);
 		return true;

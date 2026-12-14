@@ -7,13 +7,15 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "SyncChecksumSystem.h"
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,7 +26,12 @@
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
+#include "3D/LandIslandInterface.h"
+#include "Common/ChecksumInterval.h"
 #include "Common/GameRandom.h"
+#include "Common/WorkerPools.h"
+#include "ECS/Components/Transform.h"
+#include "ECS/EntityHashes.h"
 #include "ECS/Reflection/ComponentReflection.h"
 #include "ECS/Registry.h"
 #include "ECS/SyncedState.h"
@@ -47,7 +54,7 @@ openblack::WorkerPool& SyncChecksumSystem::Pool()
 {
 	if (_pool == nullptr)
 	{
-		_pool = std::make_unique<WorkerPool>(WorkerPool::DefaultThreadCount());
+		_pool = MakeWorkerPool();
 	}
 	return *_pool;
 }
@@ -62,6 +69,24 @@ void SyncChecksumSystem::ProcessTurn()
 		return;
 	}
 	const auto turn = Locator::time::value().GetTurn();
+	bool rowDump = false;
+	bool worldStates = false;
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
+	rowDump = _rowDump != nullptr;
+	worldStates = _worldStates.has_value();
+#endif
+	// A turn between two checked turns gets no hash, unless a tool needs the hash of each turn. The marks of the rows
+	// that change stay until the next hash, so that hash is the same as a hash of each turn.
+	const bool toolsNeedHash = _keepParts || _dumpTurn == turn || rowDump || worldStates;
+	if (!checksum_interval::IsChecked(turn, _interval) && !toolsNeedHash)
+	{
+		_lastHash.reset();
+		if (_listener)
+		{
+			_listener(TurnChecksum {.turn = turn, .checksum = 0, .parts = {}, .dump = {}, .unregistered = {}, .hashed = false});
+		}
+		return;
+	}
 	// The synced values that the systems keep outside the entities, as the turn left them
 	TurnValues values {.turn = turn};
 	if (Locator::gameRandom::has_value())
@@ -75,12 +100,11 @@ void SyncChecksumSystem::ProcessTurn()
 	{
 		values.music = Locator::scriptMusicSystem::value().GetMusic().SyncedValues();
 	}
-	bool rowDump = false;
-	bool worldStates = false;
-#if defined(OPENBLACK_DEVELOPER_TOOLS)
-	rowDump = _rowDump != nullptr;
-	worldStates = _worldStates.has_value();
-#endif
+	// The land is synced too: the strokes of the editor and the miracles change its altitudes and its countries
+	if (Locator::terrainSystem::has_value() && Locator::terrainSystem::value().IsLoaded())
+	{
+		values.land = Locator::terrainSystem::value().LandDigest();
+	}
 	if (synced_state::HashCanWait({.besideDraw = _besideDraw,
 	                               .keepParts = _keepParts,
 	                               .dumpThisTurn = _dumpTurn == turn,
@@ -121,6 +145,7 @@ void SyncChecksumSystem::ProcessTurn()
 	}
 #endif
 	const bool byField = _keepParts && _byField;
+	Locator::entitiesRegistry::value().GiveRowMarks(_memo.marks);
 	auto hash = synced_state::HashOf(Locator::entitiesRegistry::value().Underlying(), *_reflection,
 	                                 synced_state::PresentationParts(), byField, visit, &Pool(), rows, &_memo);
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
@@ -161,6 +186,8 @@ void SyncChecksumSystem::StartHashBesideDraw()
 	// threads of the pool, as the main thread does when the hash does not wait. The draw can add stores to the registry,
 	// so this thread finds the stores now and the side thread does not look in the registry's list of stores.
 	const auto& registry = std::as_const(Locator::entitiesRegistry::value().Underlying());
+	// The marks of the rows are those of the world that the side thread hashes
+	Locator::entitiesRegistry::value().GiveRowMarks(_memo.marks);
 	_side->Start([this, &pool, &registry, stores = ecs::reflection::StoresOf(registry)] {
 		_besideHash = synced_state::HashOf(registry, stores, *_reflection, synced_state::PresentationParts(), false, {}, &pool,
 		                                   nullptr, &_memo);
@@ -177,11 +204,12 @@ void SyncChecksumSystem::FinishHash()
 	synced_state::Hash hash;
 	if (std::exchange(_besideStarted, false))
 	{
-		_side->Wait();
+		_side->WaitOrRun();
 		hash = std::move(*std::exchange(_besideHash, std::nullopt));
 	}
 	else
 	{
+		Locator::entitiesRegistry::value().GiveRowMarks(_memo.marks);
 		hash = synced_state::HashOf(Locator::entitiesRegistry::value().Underlying(), *_reflection,
 		                            synced_state::PresentationParts(), false, {}, &Pool(), nullptr, &_memo);
 	}
@@ -195,6 +223,11 @@ void SyncChecksumSystem::Finish(const TurnValues& values, synced_state::Hash has
 	{
 		stateHash = synced_state::MixValues(stateHash, *values.music);
 	}
+	if (values.land.has_value())
+	{
+		const std::array land {static_cast<int64_t>(*values.land)};
+		stateHash = synced_state::MixValues(stateHash, land);
+	}
 	// A component with no registration is left out of the checksum, so a change in it is never seen: tell of each name once
 	if (const auto fresh = _reported.Fresh(hash.unregistered); !fresh.empty())
 	{
@@ -207,11 +240,28 @@ void SyncChecksumSystem::Finish(const TurnValues& values, synced_state::Hash has
 	                      .checksum = synced_state::Checksum(stateHash, values.seed, values.draws),
 	                      .parts = {},
 	                      .dump = std::move(dump),
-	                      .unregistered = hash.unregistered};
+	                      .unregistered = hash.unregistered,
+	                      .hashed = true};
+	// The history and the kept parts hold the parts of the world and the synced values that the checksum mixes, so
+	// that a part of the worlds of two computers or of two runs shows which value differs. The values go after the parts
+	// of the world for this call only.
+	const auto worldParts = hash.parts.size();
+	hash.parts.emplace_back("synced seed", values.seed);
+	hash.parts.emplace_back("synced draws", values.draws);
+	if (values.music.has_value())
+	{
+		hash.parts.emplace_back("music", synced_state::MixValues(0, *values.music));
+	}
+	if (values.land.has_value())
+	{
+		hash.parts.emplace_back("land", *values.land);
+	}
 	if (_keepParts)
 	{
 		_last->parts = hash.parts;
 	}
+	_partHistory.Keep(values.turn, hash.parts);
+	hash.parts.resize(worldParts);
 	if (_listener)
 	{
 		_listener(*_last);
@@ -256,3 +306,83 @@ void SyncChecksumSystem::DumpPart(uint32_t turn, std::string_view reason, uint32
 	}
 }
 #endif
+
+std::vector<openblack::synced_state::PartEntities> SyncChecksumSystem::EntitiesOfParts(std::span<const std::string> parts) const
+{
+	using synced_state::EntityHash;
+	std::vector<synced_state::PartEntities> result;
+	if (!Locator::entitiesRegistry::has_value() || parts.empty())
+	{
+		return result;
+	}
+	const auto wanted = parts.first(std::min(parts.size(), synced_state::k_MostCapturedParts));
+	const auto& registry = Locator::entitiesRegistry::value().Underlying();
+	// The hash of each entity in each part that the caller asks for, and the names of the components of each entity in the
+	// order that the hash found them
+	std::map<std::string, std::map<uint32_t, uint64_t>, std::less<>> hashes;
+	for (const auto& part : wanted)
+	{
+		hashes.try_emplace(part);
+	}
+	std::set<std::string, std::less<>> names;
+	std::map<uint32_t, std::vector<std::string_view>> components;
+	const ecs::reflection::RowVisitor visit = [&](std::string_view component, entt::entity entity,
+	                                              [[maybe_unused]] std::string_view field, std::span<const uint8_t> bytes) {
+		const auto number = entt::to_integral(entity);
+		auto& kept = components[number];
+		if (kept.empty() || kept.back() != component)
+		{
+			auto name = names.find(component);
+			if (name == names.end())
+			{
+				name = names.emplace(component).first;
+			}
+			kept.emplace_back(*name);
+		}
+		if (const auto found = hashes.find(component); found != hashes.end())
+		{
+			auto& hash = found->second.try_emplace(number, synced_state::k_EntityHashStart).first->second;
+			hash = synced_state::MixHash(hash, bytes);
+		}
+	};
+	// The visitor gets the rows in order on this thread
+	[[maybe_unused]] const auto hash =
+	    synced_state::HashOf(registry, *_reflection, synced_state::PresentationParts(), false, visit, nullptr);
+	// The list of the entities: each place of the registry's list, with the entity in it and whether it is in use
+	if (const auto found = hashes.find(std::string_view("entities")); found != hashes.end())
+	{
+		if (const auto* entities = registry.storage<entt::entity>(); entities != nullptr)
+		{
+			for (size_t i = 0; i < entities->size(); ++i)
+			{
+				const std::array<uint64_t, 2> values {i, i < entities->free_list() ? 1u : 0u};
+				const auto number = entt::to_integral(entities->data()[i]);
+				found->second[number] =
+				    synced_state::MixHash(synced_state::k_EntityHashStart,
+				                          {reinterpret_cast<const uint8_t*>(values.data()), values.size() * sizeof(uint64_t)});
+			}
+		}
+	}
+	for (const auto& part : wanted)
+	{
+		auto& out = result.emplace_back(synced_state::PartEntities {.part = part, .entities = {}});
+		for (const auto& [number, value] : hashes.find(part)->second)
+		{
+			EntityHash entry {.entity = number, .hash = value, .kind = {}, .position = std::nullopt};
+			if (const auto kept = components.find(number); kept != components.end())
+			{
+				entry.kind = synced_state::KindOf(kept->second);
+			}
+			const auto entity = static_cast<entt::entity>(number);
+			if (registry.valid(entity))
+			{
+				if (const auto* transform = registry.try_get<ecs::components::Transform>(entity); transform != nullptr)
+				{
+					entry.position = std::array<float, 3> {transform->position.x, transform->position.y, transform->position.z};
+				}
+			}
+			out.entities.push_back(std::move(entry));
+		}
+	}
+	return result;
+}

@@ -13,13 +13,20 @@
 
 #include <chrono>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "ECS/Systems/SavedStateInterface.h"
 #include "Enums.h"
+
+namespace openblack::ecs::local_draw_walk
+{
+class Walk;
+} // namespace openblack::ecs::local_draw_walk
 
 namespace openblack::ecs::systems
 {
@@ -43,16 +50,27 @@ public:
 		Done,
 	};
 
-	virtual ~TeleportSystemInterface() = default;
+	~TeleportSystemInterface() override = default;
 
-	/// A new stone of a miracle at a point on the land, at the head of its player's stones; none if one may not go there
-	virtual entt::entity CreateStone(glm::vec3 point, PlayerNames player, entt::entity spell) = 0;
+	/// A new stone of a miracle at a map position on the land, at the head of its player's stones; none if one may not go
+	/// there
+	virtual entt::entity CreateStone(const map_coords::MapCoords& place, PlayerNames player, entt::entity spell) = 0;
+	/// The stone of a miracle of a saved game of the game, at its point on the land, at the head of its player's stones.
+	/// The load of the game does not look if a stone may go there.
+	virtual entt::entity RestoreStone(glm::vec3 /*point*/, PlayerNames /*player*/, entt::entity /*spell*/)
+	{
+		return entt::null;
+	}
+	/// The stones of the player of a saved game of the game take the order of the list of the file, the head first.
+	/// A stone of another player or of no stone is not in the list. The stones that the list does not give keep their
+	/// order after the stones of the list.
+	virtual void OrderStones(PlayerNames /*player*/, std::span<const entt::entity> /*headFirst*/) {}
 	/// The stone goes, with its pool, its sound and its reaction
 	virtual void RemoveStone(entt::entity stone) = 0;
 	/// A miracle closes down or goes: its stones go at that time, in the miracle's turn
 	virtual void RemoveStonesOf(entt::entity spell) = 0;
-	/// Whether a stone may be put at a point: nothing standing fixed on the land within its reach
-	[[nodiscard]] virtual bool CanPlaceStone(glm::vec3 point) const = 0;
+	/// Whether a stone may be put at a map position: nothing standing fixed on the land within its reach
+	[[nodiscard]] virtual bool CanPlaceStone(const map_coords::MapCoords& place) const = 0;
 	/// A player's stones, the newest first
 	[[nodiscard]] virtual std::vector<entt::entity> GetStones(PlayerNames player) const = 0;
 	/// The stone of a miracle, if it has one
@@ -81,8 +99,9 @@ public:
 	/// The stone the hand touches along a ray, within its touch radius
 	[[nodiscard]] virtual std::optional<entt::entity> StoneAlong(glm::vec3 origin, glm::vec3 direction) const = 0;
 	/// The stone a worshipper of a player heads for to reach a far worship site, if going through the stones is shorter
-	/// than the limit
-	[[nodiscard]] virtual std::optional<entt::entity> RouteStoneFor(PlayerNames player, glm::vec3 worshipper, glm::vec3 site,
+	/// than the limit. The worshipper, the site and the stones are at their map positions.
+	[[nodiscard]] virtual std::optional<entt::entity> RouteStoneFor(PlayerNames player, const map_coords::MapCoords& worshipper,
+	                                                                const map_coords::MapCoords& site,
 	                                                                float maxDistance) const = 0;
 	/// A villager of a player setting off to worship at a site further than villagers walk to worship turns aside into
 	/// the stone nearest it, when going through the stones is shorter than that distance; once through it takes up its
@@ -94,11 +113,12 @@ public:
 	/// Once a game turn, after the turns of the players: the stones of miracles that are not there go. A creature is
 	/// dropped when its plan has no step of the teleport left.
 	virtual void ProcessTurn() = 0;
-	/// Once a frame, after the frame makes the land's draw list: the pools of the stones that the frame draws show and
-	/// move on, and the other pools do not show. They step no more often than 60 times a second, by the game time since
-	/// the last step. A stone in the list stays drawn when the camera stops, because its draw does not test the screen.
+	/// Once a frame, after the frame makes the land's draw list: adds the pools to the walk of the frame. The pools of the
+	/// stones that the frame draws show and move on, and the other pools do not show. They step no more often than 60
+	/// times a second, by the game time since the last step. A stone in the list stays drawn when the camera stops,
+	/// because its draw does not test the screen.
 	virtual void UpdateFrame(ObjectDrawListSystemInterface& /*drawList*/, std::chrono::milliseconds /*frameRealTime*/,
-	                         std::chrono::milliseconds /*frameGameTime*/, bool /*landDrawn*/)
+	                         std::chrono::milliseconds /*frameGameTime*/, bool /*landDrawn*/, local_draw_walk::Walk& /*walk*/)
 	{
 	}
 	/// A new land: no stones

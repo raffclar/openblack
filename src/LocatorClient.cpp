@@ -10,7 +10,7 @@
 // The services of the game on the player's computer: the window, the graphics device, the renderer, the audio device,
 // the systems that only show the world and the drawing of the world. The dedicated server does not link this file.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <memory>
 #include <stdexcept>
@@ -174,7 +174,7 @@ void openblack::InitializePresentation()
 	// The rings on the water, the drops and the dust, and the numbers that float up. The turns ask for them, but they
 	// keep only what this computer shows, so the turns make no change when they are not there.
 	Locator::waterRingSystem::emplace<WaterRingSystem>();
-	// The waterfall of the third land, which only the frames make
+	// The waterfall of the third land and the ark and the dinosaur of the fourth land, which only the frames make
 	Locator::designedWaterfallSystem::emplace<DesignedWaterfallSystem>();
 	Locator::liquidParticleSystem::emplace<LiquidParticleSystem>();
 	Locator::floatingNumberSystem::emplace<FloatingNumberSystem>();
@@ -185,7 +185,8 @@ void openblack::InitializePresentation()
 void openblack::InitializeClient(const player_profiles::Store& profiles)
 {
 	// The input of the player, the drawing of the world, the editor, the videos and the online services
-	InitializePlayerInput(platform_mouse::SystemSaysWheel());
+	InitializePlayerInput(platform_mouse::DefaultKeysSayWheel(
+	    platform_mouse::SystemSaysWheel(), Locator::config::has_value() && Locator::config::value().background));
 	// The reports of the hand, the view and the help that this computer sends once a turn
 	Locator::ownReportSystem::emplace<OwnReportSystem>();
 	Locator::rendereringSystem::emplace<RenderingSystem>();

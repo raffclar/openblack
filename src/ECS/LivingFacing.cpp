@@ -71,11 +71,6 @@ void living_facing::FaceAngle(Registry& registry, entt::entity walker, float yAn
 	}
 }
 
-void living_facing::FaceOnly(Registry& registry, entt::entity walker, float yAngle)
-{
-	Turn(registry, walker, yAngle, registry.TryGet<components::WallHug>(walker));
-}
-
 std::optional<float> living_facing::KeptAngleOf(const Registry& registry, entt::entity thing)
 {
 	if (const auto* animal = registry.TryGet<const components::Animal>(thing); animal != nullptr)
@@ -89,6 +84,15 @@ std::optional<float> living_facing::KeptAngleOf(const Registry& registry, entt::
 	if (const auto* walk = registry.TryGet<const components::WallHug>(thing); walk != nullptr)
 	{
 		return walk->yAngle;
+	}
+	return std::nullopt;
+}
+
+std::optional<uint16_t> living_facing::WalkGameAngleOf(const Registry& registry, entt::entity walker)
+{
+	if (const auto* walk = registry.TryGet<const components::WallHug>(walker); walk != nullptr)
+	{
+		return walk->gameAngle;
 	}
 	return std::nullopt;
 }

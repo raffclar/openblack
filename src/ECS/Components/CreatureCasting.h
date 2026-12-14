@@ -35,6 +35,12 @@ struct CreatureCasting
 		TurnAway,
 		/// Going to where it can throw into the target from
 		ToThrowPosition,
+		/// Going to where it can throw at a place from
+		ToThrowAtPoint,
+		/// Turning to face the camera of its player, where the camera is on each turn
+		TurnToCamera,
+		/// Turning to face the camera of the player that last gave it a thing, where the camera is on each turn
+		TurnToGiverCamera,
 	};
 	enum class Outcome : uint8_t
 	{
@@ -45,6 +51,8 @@ struct CreatureCasting
 	Move move {Move::None};
 	Outcome outcome {Outcome::Running};
 	entt::entity target {entt::null};
+	/// The place that a move to throw at a place goes for
+	glm::vec2 point {0.0f};
 	/// The distance it keeps, and the turns it holds still once facing
 	float keep {0.0f};
 	float settleSeconds {0.0f};

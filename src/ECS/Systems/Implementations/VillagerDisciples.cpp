@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerDisciples.h"
 
@@ -15,22 +16,29 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <optional>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <PackFile.h>
 #include <glm/gtx/vec_swizzle.hpp>
 #include <spdlog/spdlog.h>
 
+#include "3D/L3DMesh.h"
 #include "3D/MapCoords.h"
 #include "Camera/Camera.h"
 #include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
+#include "Common/IntegerSteps.h"
 #include "Creature/CreatureDeeds.h"
+#include "ECS/AbodeKnock.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/CreatureObjectAction.h"
+#include "ECS/Components/DetailMeshes.h"
 #include "ECS/Components/Disciple.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
@@ -39,7 +47,9 @@
 #include "ECS/Components/Graveyard.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/HiddenByState.h"
+#include "ECS/Components/HighDetail.h"
 #include "ECS/Components/LivingAction.h"
+#include "ECS/Components/Mesh.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/SpellDispenser.h"
@@ -53,6 +63,7 @@
 #include "ECS/Components/VillagerDeath.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/CreatureCarried.h"
+#include "ECS/DiscipleGlowDraw.h"
 #include "ECS/DiscipleRules.h"
 #include "ECS/DiscipleSymbol.h"
 #include "ECS/DiscipleWorkRules.h"
@@ -64,22 +75,30 @@
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
 #include "ECS/Statistics.h"
+#include "ECS/Systems/AbodeKnockSystemInterface.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
+#include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/FieldSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
+#include "ECS/Systems/GuidanceSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpSpeechSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
+#include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/WorldObjects.h"
+#include "Graphics/MeshDetail.h"
 #include "Graphics/Texture2D.h"
+#include "Graphics/ZSort.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/MapSpiral.h"
@@ -157,14 +176,8 @@ std::optional<entt::entity> ValidTown(entt::entity town)
 
 std::optional<entt::entity> TownById(uint32_t id)
 {
-	std::optional<entt::entity> found;
-	Entities().Each<const Town>([&found, id](entt::entity entity, const Town& town) {
-		if (town.id == id)
-		{
-			found = entity;
-		}
-	});
-	return found;
+	const auto town = ecs::town_census::TownByNumber(Entities(), id);
+	return town != entt::null ? std::optional(town) : std::nullopt;
 }
 
 std::optional<entt::entity> TownOfVillager(entt::entity villager)
@@ -204,6 +217,12 @@ std::optional<entt::entity> TownOfThing(entt::entity thing)
 glm::vec3 PositionOf(entt::entity entity)
 {
 	return Entities().Get<const Transform>(entity).position;
+}
+
+/// Where a thing is, as the map keeps it, with no height above the land
+map_coords::MapCoords MapPlaceOf(entt::entity entity)
+{
+	return ecs::thing_map_place::Of(Entities(), entity);
 }
 
 const GVillagerInfo* VillagerInfoOf(const Villager& villager)
@@ -516,6 +535,32 @@ std::vector<entt::entity> ThingsNear(entt::entity villager)
 	return ordered;
 }
 
+/// A villager that a player holds over a house of a town of that player shows the town's read-out of its people
+void ShowReadoutIfOverHouse(entt::entity thing, entt::entity villager, PlayerNames holder)
+{
+	const auto& registry = Entities();
+	const auto* abode = registry.TryGet<const Abode>(thing);
+	const auto* info = abode != nullptr ? world_objects::AbodeInfoOf(thing) : nullptr;
+	if (info == nullptr || !Locator::abodeKnockSystem::has_value())
+	{
+		return;
+	}
+	const auto town = TownById(abode->townId);
+	const auto* townData = town.has_value() ? &registry.Get<const Town>(*town) : nullptr;
+	const auto house = ecs::abode_knock::HouseNearHeld {
+	    .places = info->maxVillagersInAbode,
+	    .distance = gutils::GetDistanceInMetres(MapPlaceOf(thing), MapPlaceOf(villager)),
+	    .radius = systems::object_measures::TwoDRadius(registry, thing),
+	    .hasTown = townData != nullptr,
+	    .uninhabitable = townData != nullptr && townData->uninhabitable,
+	    .townOfHolder = townData != nullptr && townData->owner == holder,
+	};
+	if (ecs::abode_knock::HeldVillagerShowsReadout(house))
+	{
+		Locator::abodeKnockSystem::value().ShowReadout(*town);
+	}
+}
+
 /// The player of this computer, who hears the guidance about the disciples that its hand makes
 std::optional<PlayerNames> OwnPlayer()
 {
@@ -575,23 +620,26 @@ void SetupInspectObject(LivingAction& action, entt::entity thing)
 	const auto villager = EntityOf(action);
 	auto& registry = Entities();
 	registry.AssignOrReplace<DiscipleInspect>(villager, DiscipleInspect {.thing = thing});
-	// A worship site is looked at from its middle, but with the radius of its model
-	const auto there = systems::object_measures::InspectPoint(registry, thing);
-	const auto here = glm::xz(PositionOf(villager));
+	// The villager looks at a worship site from its middle, but with the radius of its model. The distance is between
+	// the map positions of the villager and the point.
+	const auto there = systems::object_measures::InspectPlace(registry, thing);
+	const auto here = ecs::thing_map_place::Of(registry, villager);
 	const float radius = systems::object_measures::TwoDRadius(registry, thing);
 	if (gutils::GetDistanceInMetres(here, there) - radius > disciple::k_InspectReach)
 	{
-		const float angle = gutils::Get3DAngleFromXZ(there, here);
-		const auto step = gutils::GetPosFromAngle(angle, radius + disciple::k_InspectReach);
-		villager_home::SetupMoveTo(action, there + glm::vec2(map_coords::ToMetres(step.x), map_coords::ToMetres(step.z)),
-		                           VillagerStates::InspectObject);
+		const auto goal =
+		    disciple::InspectGoal(there, here, radius + disciple::k_InspectReach, [](const map_coords::MapCoords& at) {
+			    return Locator::terrainSystem::has_value() ? map_coords::GroundAt(Locator::terrainSystem::value(), at) : 0.0f;
+		    });
+		villager_home::SetupMoveTo(action, goal, VillagerStates::InspectObject);
 		return;
 	}
 	SetTopState(action, VillagerStates::InspectObject);
 }
 
-/// Where an idle disciple waits by a town, none for no town
-std::optional<glm::vec2> WaitPosition(entt::entity villager, std::optional<entt::entity> town)
+/// Where an idle disciple waits by a town, none for no town: a step from the map position of the village centre, on the
+/// side of the disciple, or the map position of the town when it has no village centre
+std::optional<map_coords::MapCoords> WaitPosition(entt::entity villager, std::optional<entt::entity> town)
 {
 	if (!town.has_value())
 	{
@@ -605,15 +653,14 @@ std::optional<glm::vec2> WaitPosition(entt::entity villager, std::optional<entt:
 		{
 			continue;
 		}
-		const auto centre = glm::xz(PositionOf(abode));
-		const auto step = disciple::WaitStepFromCentre(gutils::Get3DAngleFromXZ(centre, glm::xz(PositionOf(villager))),
-		                                               systems::object_measures::TwoDRadius(registry, abode), [](float limit) {
-			                                               return Locator::gameRandom::value().GameFloatRand(limit);
-		                                               });
-		const auto offset = gutils::GetPosFromAngle(step.radians, step.metres);
-		return centre + glm::vec2(map_coords::ToMetres(offset.x), map_coords::ToMetres(offset.z));
+		const auto centre = ecs::thing_map_place::Of(registry, abode);
+		const auto step =
+		    disciple::WaitStepFromCentre(gutils::Get3DAngleFromXZ(centre, ecs::thing_map_place::Of(registry, villager)),
+		                                 systems::object_measures::TwoDRadius(registry, abode),
+		                                 [](float limit) { return Locator::gameRandom::value().GameFloatRand(limit); });
+		return centre + gutils::GetPosFromAngle(step.radians, step.metres);
 	}
-	return glm::xz(PositionOf(*town));
+	return ecs::thing_map_place::Of(registry, *town);
 }
 
 /// A farmer goes to its town's best field; if that field has grown and it still carries a load of food, it takes the
@@ -651,7 +698,7 @@ bool SetAboutWork(LivingAction& action, VillagerDisciple type)
 		const auto before = world_objects::PlayerOf(villager);
 		villager_disciple::SetType(villager, None);
 		auto& towns = Locator::townSystem::value();
-		if (!towns.MoveInByBuilding(towns.NearestBuilding(glm::xz(PositionOf(villager))), villager))
+		if (!towns.MoveInByBuilding(towns.NearestBuilding(MapPlaceOf(villager)), villager))
 		{
 			return false;
 		}
@@ -798,7 +845,7 @@ entt::entity MakeMark(ecs::Registry& registry, entt::entity villager, bool symbo
 
 glm::vec2 CellUv(uint32_t cell)
 {
-	return {static_cast<float>(cell % 8) / k_SheetCells, static_cast<float>(cell / 8) / k_SheetCells};
+	return {static_cast<float>(cell % 8) / k_SheetCells, static_cast<float>(WholeQuotient(cell, 8)) / k_SheetCells};
 }
 } // namespace
 
@@ -808,25 +855,25 @@ VillagerDisciple villager_disciple::TypeOf(entt::entity villager)
 	return disciple != nullptr ? disciple->type : None;
 }
 
-void villager_disciple::SetType(entt::entity villager, VillagerDisciple type, entt::entity tradeTown)
+void villager_disciple::SetType(entt::entity villager, VillagerDisciple type)
 {
 	auto& registry = Entities();
-	// A new work or the end of the work also ends a follower
+	// A new work or the end of the work also ends a follower. The glow then comes from the work alone.
 	registry.Remove<DiscipleFollower>(villager);
+	registry.Remove<DiscipleGlowAfterLoad>(villager);
 	if (type == None)
 	{
 		registry.Remove<Disciple>(villager);
 		return;
 	}
-	registry.AssignOrReplace<Disciple>(villager, Disciple {.type = type, .tradeTown = tradeTown});
+	// The trade stays as it is, also when the work stops
+	registry.AssignOrReplace<Disciple>(villager, Disciple {.type = type});
 }
 
 void villager_disciple::PickedUp(entt::entity villager)
 {
-	const auto* disciple = Entities().TryGet<const Disciple>(villager);
 	Entities().AssignOrReplace<DiscipleHeld>(
-	    villager, DiscipleHeld {.atPickUp = disciple::AtPickUp(TypeOf(villager)),
-	                            .tradeTown = disciple != nullptr ? disciple->tradeTown : entt::null});
+	    villager, DiscipleHeld {.atPickUp = disciple::AtPickUp(TypeOf(villager), FollowerTypeOf(villager))});
 }
 
 void villager_disciple::NotPutDown(entt::entity villager)
@@ -836,7 +883,7 @@ void villager_disciple::NotPutDown(entt::entity villager)
 	{
 		return;
 	}
-	SetType(villager, held->atPickUp, held->tradeTown);
+	SetType(villager, held->atPickUp);
 }
 
 void villager_disciple::LetGo(entt::entity villager, std::optional<PlayerNames> player, bool forced)
@@ -865,19 +912,30 @@ void villager_disciple::PutDown(entt::entity villager, std::optional<PlayerNames
 	{
 		return;
 	}
-	const float alignment = Locator::alignmentSystem::value().GetPlayerAlignment(*player);
-	const auto sample = disciple::MadeSample(TypeOf(villager), alignment, Locator::gameRandom::value().LocalFloatRand(1.0f));
-	if (!sample.has_value())
+	// The line waits for the wait of its guidance kind. At most one line plays in a turn.
+	auto* advisors = Locator::guidanceSystem::has_value() ? &Locator::guidanceSystem::value() : nullptr;
+	if (advisors != nullptr && !advisors->PlayNow(guidance::Kind::NewDiscipleSound))
 	{
 		return;
 	}
-	const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(audio::SpeechBank::Guidance, *sample);
+	const auto type = TypeOf(villager);
+	const float alignment = Locator::alignmentSystem::value().GetPlayerAlignment(*player);
+	const float chance = disciple::MadeSampleNeedsChance(type) ? Locator::gameRandom::value().LocalFloatRand(1.0f) : 0.0f;
+	const auto sample = disciple::MadeSample(type, alignment, chance);
+	const auto sound = sample.has_value()
+	                       ? Locator::helpSpeechSystem::value().GetTable().FindSound(audio::SpeechBank::Guidance, *sample)
+	                       : std::nullopt;
 	SPDLOG_LOGGER_DEBUG(spdlog::get("ai"), "Villager #{}: made a disciple, guidance line {} ({})", entt::to_integral(villager),
-	                    *sample, sound.has_value() ? "found" : "missing");
+	                    sample.value_or(0), sound.has_value() ? "found" : "missing");
 	if (sound.has_value() && Locator::resources::value().GetSounds().Contains(*sound))
 	{
 		Locator::sounds::value().StartSoundEffect(
 		    *sound, {.pitchPercent = k_MadePitch, .volume = k_MadeVolume, .voicePlayType = pack::AudioBankLoop::Once});
+	}
+	// The kind counts as heard also for a kind with no line, such as a worshipper
+	if (advisors != nullptr)
+	{
+		advisors->MarkHeard(guidance::Kind::NewDiscipleSound);
 	}
 }
 
@@ -885,6 +943,11 @@ uint32_t villager_disciple::InHand(LivingAction& action)
 {
 	const auto villager = EntityOf(action);
 	auto& registry = Entities();
+	// Its home shows that a hand holds it, also the hand of a creature
+	if (const auto home = registry.Get<const Villager>(villager).abode; registry.Valid(home) && registry.AllOf<Abode>(home))
+	{
+		registry.Get<Abode>(home).residentInHand = true;
+	}
 	auto* held = registry.TryGet<DiscipleHeld>(villager);
 	if (held == nullptr || !disciple::LooksForWorkWhileHeld(ecs::creature_carried::CarrierOf(registry, villager).has_value()))
 	{
@@ -897,13 +960,31 @@ uint32_t villager_disciple::InHand(LivingAction& action)
 	{
 		facts.push_back(NearFactsOf(thing, villager));
 	}
-	const auto choice = disciple::ChooseWhileHeld(facts, HeldFactsOf(villager, HolderOf(villager)), held->atPickUp);
+	const auto holder = HolderOf(villager);
+	const auto choice = disciple::ChooseWhileHeld(facts, HeldFactsOf(villager, holder), held->atPickUp);
+	// Each thing that the villager looked at, up to the one whose work it takes, can show a read-out
+	if (holder.has_value() && !things.empty())
+	{
+		const auto last = choice.from.value_or(things.size() - 1);
+		for (size_t i = 0; i <= last; ++i)
+		{
+			ShowReadoutIfOverHouse(things.at(i), villager, *holder);
+		}
+	}
 	// When the hand shows a trader a thing of a town, the trader trades with that town. Other work keeps the trade town.
 	if (choice.type == Trader && choice.from.has_value())
 	{
-		held->tradeTown = TownOfThing(things.at(*choice.from)).value_or(entt::null);
+		const auto town = TownOfThing(things.at(*choice.from)).value_or(entt::null);
+		if (auto* trade = registry.TryGet<DiscipleTrade>(villager); trade != nullptr)
+		{
+			trade->town = town;
+		}
+		else
+		{
+			registry.Assign<DiscipleTrade>(villager, DiscipleTrade {.town = town});
+		}
 	}
-	SetType(villager, choice.type, held->tradeTown);
+	SetType(villager, choice.type);
 	return 1;
 }
 
@@ -1020,7 +1101,7 @@ uint8_t villager_disciple::FollowPriority(entt::entity villager, entt::entity di
 	        .leaderAvailable = IsAvailableVillager(disciple),
 	        .watcherDisciple = TypeOf(villager) != None,
 	        .sameTown = watcher->town == leader->town,
-	        .distance = gutils::GetDistanceInMetres(PositionOf(villager), PositionOf(disciple)),
+	        .distance = gutils::GetDistanceInMetres(MapPlaceOf(villager), MapPlaceOf(disciple)),
 	        .watcherFree = systems::villager_reactions::FreeForNewTask(villager),
 	        .watcherAvailable = IsAvailableVillager(villager),
 	        .watcherChild = watcher->lifeStage == Villager::LifeStage::Child,
@@ -1147,6 +1228,29 @@ void villager_disciple::TownClaimed(entt::entity town)
 	villager_disciple_work::StopMissionariesIn(town);
 }
 
+void villager_disciple::GlowFollowersAfterLoad()
+{
+	auto& registry = Entities();
+	// Each load gives the glow again from the followers alone. A saved world can hold old marks, which go first.
+	std::vector<entt::entity> marked;
+	registry.Each<const DiscipleGlowAfterLoad>([&marked](entt::entity villager) { marked.push_back(villager); });
+	for (const auto villager : marked)
+	{
+		registry.Remove<DiscipleGlowAfterLoad>(villager);
+	}
+	std::vector<entt::entity> glowing;
+	registry.Each<const DiscipleFollower>([&glowing](entt::entity villager, const DiscipleFollower& follower) {
+		if (disciple::FollowerGlowsAfterLoad(follower.type))
+		{
+			glowing.push_back(villager);
+		}
+	});
+	for (const auto villager : glowing)
+	{
+		registry.AssignOrReplace<DiscipleGlowAfterLoad>(villager);
+	}
+}
+
 bool villager_disciple::SetDiscipleNothingToDo(LivingAction& action, std::optional<entt::entity> town)
 {
 	const auto place = WaitPosition(EntityOf(action), town.has_value() ? ValidTown(*town) : std::nullopt);
@@ -1207,7 +1311,8 @@ void villager_disciple::UpdateMarks()
 			symbolMark = mark;
 			return;
 		}
-		if (!registry.Valid(of.villager) || !disciple::KindOf(TypeOf(of.villager)).glows)
+		if (!registry.Valid(of.villager) ||
+		    (!disciple::KindOf(TypeOf(of.villager)).glows && !registry.AllOf<DiscipleGlowAfterLoad>(of.villager)))
 		{
 			gone.push_back(mark);
 		}
@@ -1219,6 +1324,13 @@ void villager_disciple::UpdateMarks()
 	std::vector<entt::entity> glowing;
 	registry.Each<const Disciple>([&glowing](entt::entity villager, const Disciple& disciple) {
 		if (disciple::KindOf(disciple.type).glows)
+		{
+			glowing.push_back(villager);
+		}
+	});
+	// A follower that a load found keeps the glow of the work that it followed
+	registry.Each<const DiscipleGlowAfterLoad>([&glowing](entt::entity villager) {
+		if (std::ranges::find(glowing, villager) == glowing.end())
 		{
 			glowing.push_back(villager);
 		}
@@ -1274,15 +1386,149 @@ void villager_disciple::UpdateMarks()
 	const auto origin = drawnPlaces.ModelOriginOf(*shown, body);
 	const auto mark = symbolMark.value_or(entt::null) != entt::null ? *symbolMark : MakeMark(marks, *shown, true);
 	auto& transform = marks.Get<Transform>(mark);
-	transform.position = origin + glm::vec3(0.0f, body.scale.x + (body.scale.x * k_SymbolRise), 0.0f);
+	const auto glow = origin + glm::vec3(0.0f, body.scale.x, 0.0f);
+	transform.position = glow + glm::vec3(0.0f, body.scale.x * k_SymbolRise, 0.0f);
 	float size = k_LeastSpriteSize;
 	if (Locator::camera::has_value() && Locator::windowing::has_value())
 	{
+		// The size comes from the distance to the glow, not to the symbol
 		const auto screen = Locator::windowing::value().GetSize();
-		const float distance = glm::distance(Locator::camera::value().GetOrigin(), transform.position);
+		const float distance = disciple_symbol::SymbolDistance(Locator::camera::value().GetOrigin(), glow);
 		size = disciple::SymbolSize(distance, screen.x, screen.y);
 	}
 	transform.scale = glm::vec3(size, size, 1.0f);
 	marks.Get<Sprite>(mark).uvMin = CellUv(*cell);
 	marks.Get<DiscipleMark>(mark).villager = *shown;
+}
+
+void villager_disciple::KeepDrawnGlows()
+{
+	if (!Locator::entitiesRegistry::has_value() || !Locator::drawnRegistry::has_value() ||
+	    !Locator::objectDrawListSystem::has_value())
+	{
+		return;
+	}
+	const auto& registry = Entities();
+	auto& marks = Locator::drawnRegistry::value();
+	const auto& drawList = Locator::objectDrawListSystem::value();
+
+	// The frame draws the glow of a villager only when it draws the body. A creature draws the thing in its hand.
+	std::vector<std::pair<entt::entity, entt::entity>> shown;
+	std::optional<entt::entity> symbolMark;
+	marks.Each<const DiscipleMark, Transform>([&](entt::entity mark, const DiscipleMark& of, Transform& transform) {
+		if (of.symbol)
+		{
+			symbolMark = mark;
+			return;
+		}
+		if (transform.scale == glm::vec3(0.0f) || !registry.Valid(of.villager))
+		{
+			return;
+		}
+		const auto* holder = registry.TryGet<const HeldByCreature>(of.villager);
+		const auto drawer = holder != nullptr && registry.Valid(holder->creature) ? holder->creature : of.villager;
+		if (!disciple_glow_draw::Shown({
+		        .highDetail = registry.AllOf<HighDetail>(of.villager),
+		        .drawn = drawList.Drawn(registry, drawer),
+		    }))
+		{
+			transform.scale = glm::vec3(0.0f);
+			return;
+		}
+		shown.emplace_back(mark, of.villager);
+	});
+
+	std::vector<entt::entity> kept;
+	const auto& view = drawList.GetView();
+	if (shown.size() > disciple_glow_draw::k_MostGlows && view.has_value() && Locator::resources::has_value())
+	{
+		// More glows than the frame draws. The frame draws them in its order, and only the glows on the screen count.
+		const auto list = drawList.GetList();
+		std::unordered_map<entt::entity, uint32_t> places;
+		places.reserve(list.size());
+		for (uint32_t i = 0; i < list.size(); ++i)
+		{
+			places.emplace(list[i], i);
+		}
+		std::unordered_map<entt::entity, uint32_t> bodies;
+		if (Locator::dynamicsSystem::has_value())
+		{
+			const auto drawnBodies = Locator::dynamicsSystem::value().DrawnBodies();
+			bodies.reserve(drawnBodies.size());
+			for (uint32_t i = 0; i < drawnBodies.size(); ++i)
+			{
+				bodies.emplace(drawnBodies[i], i);
+			}
+		}
+		const auto& meshes = Locator::resources::value().GetMeshes();
+		const drawn_place::DrawnPlaces drawnPlaces(registry);
+		std::vector<disciple_glow_draw::Glow> glows;
+		glows.reserve(shown.size());
+		for (const auto& [mark, villager] : shown)
+		{
+			const auto& transform = registry.Get<const Transform>(villager);
+			const auto model = drawnPlaces.ModelMatrixOf(villager, transform);
+			const auto origin = glm::vec3(model[3]);
+			disciple_glow_draw::Glow glow {.villager = villager};
+			const auto* holder = registry.TryGet<const HeldByCreature>(villager);
+			const auto listed = places.find(holder != nullptr ? holder->creature : villager);
+			if (registry.AllOf<components::InHand>(villager))
+			{
+				glow.draw = disciple_glow_draw::Draw::Hand;
+				glow.key = graphics::zsort::ModelKey(origin, view->eye);
+			}
+			else if (listed != places.end())
+			{
+				glow.place = listed->second;
+			}
+			else
+			{
+				// The moving bodies come in the order of the list of bodies, and other things after them
+				glow.draw = disciple_glow_draw::Draw::Physics;
+				const auto body = bodies.find(villager);
+				glow.place = body != bodies.end() ? body->second : std::numeric_limits<uint32_t>::max();
+			}
+			// The sphere about the box of the standard model, as the frame tests the body
+			const auto* detail = registry.TryGet<const DetailMeshes>(villager);
+			const auto* mesh = registry.TryGet<const Mesh>(villager);
+			const auto boxMesh =
+			    detail != nullptr ? std::optional(detail->meshes.at(static_cast<size_t>(graphics::mesh_detail::Mesh::Standard)))
+			                      : (mesh != nullptr ? std::optional(mesh->id) : std::nullopt);
+			if (boxMesh.has_value() && meshes.Contains(*boxMesh))
+			{
+				const auto box = meshes.Handle(*boxMesh)->GetBoundingBox();
+				const auto centre = glm::vec3(model * glm::vec4(box.Center(), 1.0f));
+				const float radius = std::abs(transform.scale.x) * graphics::mesh_detail::HalfDiagonal(box.Size());
+				glow.onScreen = object_draw_list::SphereOnScreen(*view, origin, centre, radius);
+			}
+			glows.push_back(glow);
+		}
+		kept = disciple_glow_draw::Kept(std::move(glows));
+		std::ranges::sort(kept);
+		for (const auto& [mark, villager] : shown)
+		{
+			if (!std::ranges::binary_search(kept, villager))
+			{
+				marks.Get<Transform>(mark).scale = glm::vec3(0.0f);
+			}
+		}
+	}
+	else
+	{
+		for (const auto& [mark, villager] : shown)
+		{
+			kept.push_back(villager);
+		}
+		std::ranges::sort(kept);
+	}
+
+	// The frame draws the symbol only with the glow of its villager
+	if (symbolMark.has_value())
+	{
+		const auto& of = marks.Get<const DiscipleMark>(*symbolMark);
+		if (!std::ranges::binary_search(kept, of.villager))
+		{
+			marks.Get<Transform>(*symbolMark).scale = glm::vec3(0.0f);
+		}
+	}
 }

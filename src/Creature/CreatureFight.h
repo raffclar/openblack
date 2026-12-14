@@ -249,7 +249,6 @@ struct Move
 [[nodiscard]] Move AttackMove(Band band);
 [[nodiscard]] Move StepMove(Step step);
 [[nodiscard]] Move BlockMove();
-[[nodiscard]] bool IsBlow(Move::Kind kind);
 /// Whether the hand or a gesture of a player gives the move to the fighting creature of the player:
 /// - A press on a creature gives a blow at a band of the body, or a block.
 /// - A gesture gives the special move, or a fight miracle that the creature knows (knownMiracles).
@@ -429,8 +428,11 @@ constexpr float k_ObeyPlanPriority = 1.0f;
 /// when both or neither of them are under a script's control. The height rule is the one of every request to fight
 /// (creature_friendship::NearInHeightToFight).
 [[nodiscard]] bool AgreesToFight(float height, float askerHeight, bool dead, bool scripted, bool askerScripted);
-/// Knocked out, a creature lies 8 seconds and 4 more for each of its size
-[[nodiscard]] float FaintSeconds(float size);
+/// Knocked out, a creature lies 8 seconds and 4 more for each of its size. The game counts this time in whole turns: the
+/// seconds times the turns in a second, with the fraction dropped. Each product and sum is a float.
+[[nodiscard]] uint16_t FaintWaitTurns(float size, uint32_t turnMilliseconds);
+/// The whole turns that a wait counted, from the seconds that it added one turn at a time
+[[nodiscard]] int32_t TurnsCounted(float seconds, float turnSeconds);
 /// Taken home (fizzing out and back in, see creature_fizz), it waits this long before resting
 constexpr float k_WaitAfterHomeSeconds = 3.0f;
 /// After a faint, it rests to get better when its life is below this or it is more tired than this
@@ -465,6 +467,17 @@ struct FaintBody
 /// faint for the first time, the wait has not started and its seconds are notStartedSeconds. After that, the wait counts
 /// each turn that WaitTurnCounts lets it count, also when something moves the creature and its body stands.
 [[nodiscard]] FaintWait LyingTurn(FaintWait wait, const FaintBody& body, float turnSeconds, float notStartedSeconds);
+/// The wait of a creature that lies in a faint, as a count of whole turns. A long wait, such as a death for ever, needs
+/// an exact count: a float sum of many turns does not stay exact.
+struct FaintCount
+{
+	int32_t turns {0};
+	/// The creature lay still in its faint at least one time. Then its wait started.
+	bool started {false};
+};
+/// The same turn as LyingTurn above, but the wait counts whole turns. Before the creature lies still in its faint for the
+/// first time, the count is notStartedTurns. After that, each turn that WaitTurnCounts lets it count adds one turn.
+[[nodiscard]] FaintCount LyingTurn(FaintCount wait, const FaintBody& body, int32_t notStartedTurns);
 
 // Blows
 
@@ -609,8 +622,6 @@ constexpr float k_CastHoldMs = 2.0f;
 /// Whether the creature is blocking: while blocking, once half way into starting to block, and until half way out of
 /// it again. Both halves are half of the duration of the start of the block, cut down to a whole millisecond.
 [[nodiscard]] bool IsBlocking(State state, float timeMs, float startBlockDurationMs);
-/// Whether a creature in a state can be told to make a move
-[[nodiscard]] bool TakesMoves(State state);
 /// Whether a creature in a state turns at once to face its opponent on each game turn. It does this in its start after
 /// its first turn on the spot, in its stance, in its block and in its actions that are not blows. In all other states
 /// it keeps its heading.
@@ -895,6 +906,7 @@ constexpr float k_WinPlanPriority = 1.0f;
 /// 2. On the second turn, it tells the other creature not to think for itself.
 /// 3. On the third turn, it tells the other creature to stop and turn to face it.
 /// 4. From the fourth turn, it turns to face the other creature.
+constexpr uint32_t k_FaceOffRequestTurn = 1;
 constexpr uint32_t k_FaceOffStillTurn = 2;
 constexpr uint32_t k_FaceOffOrderTurn = 3;
 constexpr uint32_t k_FaceOffOwnTurn = 4;
@@ -1025,6 +1037,9 @@ struct StopChainResult
 	/// How many times the body of each creature ends its fight. Each time, the life of the creature pays for the fight
 	/// again if its body is in a state of the fight. The body does not change its state during the chain.
 	std::array<uint32_t, 2> bodyEnds {};
+	/// Whether each creature stopped what it did at least one time. A stop ends the lead of the creature that started
+	/// the fight.
+	std::array<bool, 2> stopped {};
 	/// The two creatures after the chain
 	StopSides after {};
 };
@@ -1046,4 +1061,24 @@ enum class CallOffStart : uint8_t
 /// a protected creature (a creature that a script holds in a cutscene, or an indestructible creature) does not change at
 /// a payment that would bring it to 0.01 or less.
 [[nodiscard]] float LifeAfterPayments(float life, float fightHealth, uint32_t payments, bool protectedLife = false);
+/// What the creature that stays in a fight does on its next turn, after the game removed its opponent. The removal itself
+/// stops no creature.
+enum class OpponentRemoved : uint8_t
+{
+	/// Its plan or the steps of its agenda use the removed creature. It gives up its action as a failure. The stop then
+	/// reaches the removed creature through the partner in its mind, and the arena of the removed creature goes.
+	GiveUp,
+	/// It forgets its partner and continues with what it does
+	Forget,
+	/// It forgets its partner and continues with what it does. Its mind stood still for the partner. The mind does not
+	/// stand still after this, so the creature chooses its own plans again.
+	ForgetAndFreeMind,
+};
+/// What the creature that stays does after the game removed its opponent: it gives up when its plan or its steps use the
+/// removed creature, else it forgets the partner. A mind that the first creature made stand still, before the order to
+/// obey, does not stand still after this.
+[[nodiscard]] OpponentRemoved WhenOpponentRemoved(bool usesOpponent, bool mindStandsStill);
+/// The two creatures of a fight as the creature that stays stops, after the game removed its opponent. The removed
+/// creature keeps what it was in the fight when it went.
+[[nodiscard]] StopSides SidesAfterRemoval(bool stopperDuels, bool stopperHasPartner, bool removedDuels, bool removedHasPartner);
 } // namespace openblack::creature_fight

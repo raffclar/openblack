@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 
 #include "3D/SkeletalAnimation.h"
+#include "Creature/CreatureActionAgendas.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureFeedback.h"
 #include "Creature/CreatureIdleMind.h"
@@ -267,9 +268,26 @@ TEST(CreatureThrow, HighTargetsBlendInTheHighThrow)
 {
 	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(0.5f, 0.5f, 1.5f), 0.0f);
 	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(1.0f, 0.5f, 1.5f), 0.5f);
-	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(3.0f, 0.5f, 1.5f), 1.0f);
-	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(-2.0f, 0.5f, 1.5f), 0.0f);
-	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(1.0f, 0.5f, 0.5f), 0.0f);
+	// The game keeps no limit on the weight
+	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(3.0f, 0.5f, 1.5f), 2.5f);
+	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(-2.0f, 0.5f, 1.5f), -2.5f);
+	// The hand slopes are -1 and 1, so a throw that rises as fast as it goes along the ground is all the high throw
+	const creature_throw::HurlHands hands {.flatSpeed = 3.0f, .highSpeed = 7.0f};
+	EXPECT_FLOAT_EQ(creature_throw::HurlHighWeight(hands, {.speed = 10.0f, .rise = 10.0f}), 1.0f);
+	EXPECT_FLOAT_EQ(creature_throw::HurlHighWeight(hands, {.speed = 10.0f, .rise = 0.0f}), 0.5f);
+	EXPECT_FLOAT_EQ(creature_throw::HurlHighWeight(hands, {.speed = 10.0f, .rise = -10.0f}), 0.0f);
+}
+
+TEST(CreatureThrow, TheThrowStepsAtTheSpeedOfTheThrowNearTheThrowTime)
+{
+	// The hand moves 10 units a second at size 1 in both throws; the throw goes 20 units a second along the ground
+	const creature_throw::HurlHands hands {.flatSpeed = 10.0f, .highSpeed = 10.0f};
+	const creature_throw::HurlLift lift {.speed = 20.0f};
+	// 100 ms x 20 x 1.6 / 10 = 320 ms at the throw time; the clip step of 100 ms 400 ms or more away; between, a blend
+	EXPECT_EQ(creature_throw::HurlStepMs(hands, lift, 0.5f, 1.0f, 100, 100, 1000, 1000), 320);
+	EXPECT_EQ(creature_throw::HurlStepMs(hands, lift, 0.5f, 1.0f, 100, 100, 1200, 1000), 210);
+	EXPECT_EQ(creature_throw::HurlStepMs(hands, lift, 0.5f, 1.0f, 100, 100, 600, 1000), 100);
+	EXPECT_EQ(creature_throw::HurlStepMs(hands, lift, 0.5f, 1.0f, 100, 100, 0, 1000), 100);
 }
 
 TEST(CreatureThrow, TossingKeepsSomeOfTheHandsSpeed)
@@ -368,6 +386,29 @@ TEST(CreatureObjectActions, AThingLeftOutOfSightByAStoppedEatIsSwallowedOrFalls)
 	// The creature is gone: the thing comes back into sight and falls
 	EXPECT_EQ(EatenThingEndFor(false, false), EatenThingEnd::Fall);
 	EXPECT_EQ(EatenThingEndFor(true, false), EatenThingEnd::Fall);
+}
+
+TEST(CreatureObjectActions, AHeldPersonOrAnimalIsLostFromTheHandWhenTheCreatureSwallowsOtherFood)
+{
+	using creature_object_actions::HeldAtOtherMeal;
+	using creature_object_actions::HeldAtOtherMealFor;
+	// A person or an animal stays in the world, out of the map and out of sight
+	EXPECT_EQ(HeldAtOtherMealFor(true), HeldAtOtherMeal::LostFromHand);
+	// A thing that is not alive goes
+	EXPECT_EQ(HeldAtOtherMealFor(false), HeldAtOtherMeal::Goes);
+}
+
+TEST(CreatureObjectActions, APlanThatNamesOtherFoodSwallowsTheNamedThing)
+{
+	using creature_object_actions::SwallowsOtherMeal;
+	// It holds a person, an animal or a thing that is not alive, and the plan names another thing
+	EXPECT_TRUE(SwallowsOtherMeal({.holds = true, .namedThingExists = true}));
+	// It holds the named thing, it holds nothing, or the named thing is gone: the usual eat
+	EXPECT_FALSE(SwallowsOtherMeal({.holds = true, .holdsNamedThing = true, .namedThingExists = true}));
+	EXPECT_FALSE(SwallowsOtherMeal({.namedThingExists = true}));
+	EXPECT_FALSE(SwallowsOtherMeal({.holds = true}));
+	// A held creature is eaten as it is
+	EXPECT_FALSE(SwallowsOtherMeal({.holds = true, .namedThingExists = true, .heldIsCreature = true}));
 }
 
 TEST(CreatureObjectActions, ACreatureBringsBackUpWhatCantBeEaten)
@@ -818,6 +859,19 @@ TEST(CreatureObjectActions, TheHandsThatEachActionNeeds)
 	EXPECT_EQ(creature_object_actions::HandsFor(Kind::Throw), creature_object_actions::Hands::Holding);
 }
 
+// A thing that a throw kept in the hand is not carried. A throw and an eat of it fail. A keep of it and a let-go of it by
+// the rules of the hands work on the hand.
+TEST(CreatureObjectActions, TheActionsThatNeedAThingThatTheCreatureCarries)
+{
+	using creature_object_actions::Kind;
+	using creature_object_actions::NeedsCarried;
+	EXPECT_TRUE(NeedsCarried(Kind::Throw));
+	EXPECT_TRUE(NeedsCarried(Kind::Eat));
+	EXPECT_FALSE(NeedsCarried(Kind::Keep));
+	EXPECT_FALSE(NeedsCarried(Kind::Discard));
+	EXPECT_FALSE(NeedsCarried(Kind::PutDown));
+}
+
 TEST(CreatureDesires, FeedbackPushesEverySourceOfAType)
 {
 	creature_desires::Desires desires;
@@ -850,6 +904,17 @@ TEST(CreatureIdleMind, ACreatureEatsWhatItHoldsWithNoPickUp)
 	ASSERT_EQ(held.size(), 1u);
 	EXPECT_EQ(held[0].order.kind, creature_mind::ObjectOrder::Kind::Eat);
 	EXPECT_EQ(held[0].effect, creature_mind::Effect::Eat);
+}
+
+TEST(CreatureIdleMind, TheEatStepNamesTheFoodOfThePlan)
+{
+	// The eat step names the food of the plan. A creature that holds a different thing swallows the named food.
+	EXPECT_EQ(creature_mind::Eat(3u, false).back().order.object, std::optional<uint32_t>(3u));
+	EXPECT_EQ(creature_mind::Eat(3u, true).back().order.object, std::optional<uint32_t>(3u));
+	EXPECT_EQ(creature_mind::EatAlive(3u, false, First).back().order.object, std::optional<uint32_t>(3u));
+	EXPECT_EQ(creature_mind::EatAlive(3u, true, First).back().order.object, std::optional<uint32_t>(3u));
+	EXPECT_EQ(creature_mind::StompAndEat(3u, true).back().order.object, std::optional<uint32_t>(3u));
+	EXPECT_TRUE(creature_mind::EatAlive(3u, true, First).back().order.swallows);
 }
 
 TEST(CreatureIdleMind, EatingAliveShowsHungerThenPicksUpAndEats)

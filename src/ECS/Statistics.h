@@ -31,6 +31,9 @@ namespace openblack::player_statistics
 /// alignment and their creature's alignment (nothing without a creature), and counts the towns on the land. On the next
 /// land of the same game, these stay at nothing, as the new land clears them.
 void GameStarts(ecs::Registry& registry);
+/// The start values that GameStarts notes, only for the players that have statistics: the alignments of each player and
+/// their creature, and the count of the towns. A save of a game writes these values, as the load of the save notes them.
+void NoteStarts(ecs::Registry& registry);
 
 /// What the game's systems count, each in the registry its players are in. A child is born to one of the player's people
 void CountBirth(ecs::Registry& registry, PlayerNames player);
@@ -68,15 +71,14 @@ void ProcessTurn(uint32_t turn);
 void CheckBelief(uint32_t turn);
 
 /// Every so many game turns the figures kept once for everyone change: the invented lines of code and the frame rate's
-/// highest and lowest
-void ProcessGlobalTurn(uint32_t turn, int32_t frameRate);
+/// highest and lowest. A turn whose input stopped the clock uses half the period.
+void ProcessGlobalTurn(uint32_t turn, bool clockStopped, int32_t frameRate);
 
 /// Everything the Game Statistics box shows now, for the first four players. As in the game, when the box takes the figures, it
 /// increases the lines of code on once more.
 [[nodiscard]] statistics::BoxFigures Box();
 
-/// A creature ate a magic mushroom or a toadstool, or dropped a lump of poo
-void CountCreatureMushroom(ecs::Registry& registry, entt::entity creature);
+/// A creature dropped a lump of poo
 void CountCreaturePoo(ecs::Registry& registry, entt::entity creature);
 /// What the player's creature, the first they got, counts of its life; its fights and the fights it won are its
 /// fight record's. Nothing without a creature.

@@ -4,6 +4,10 @@ root = true
 insert_final_newline = true
 trim_trailing_whitespace = true
 
+# A context line of a patch can be one space only. Do not remove it.
+[*.{patch,diff}]
+trim_trailing_whitespace = false
+
 [*.{c,cpp,h,hpp,glsl}]
 indent_style = tab
 indent_size = 4

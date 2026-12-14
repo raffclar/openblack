@@ -17,9 +17,10 @@
 #include <gtest/gtest.h>
 
 #include "Common/PlayerProfiles.h"
+#include "Gui/TextDatabase.h"
 
 // Enable this define because we use a custom locator
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/PlayerProfileSystem.h"
 #include "TestTempFolder.h"
 
@@ -117,6 +118,44 @@ TEST(PlayerProfiles, AProfileMadeWithoutANameTakesTheAccountsName)
 	EXPECT_EQ(Add(profiles, u"", u"", "C2.erc", 0).name, k_UnnamedPlayer);
 }
 
+TEST(PlayerProfiles, ANameLongerThanTheLongestANewProfileMayTakeIsCut)
+{
+	const std::u16string longest(k_LongestName, u'a');
+	EXPECT_EQ(FitName(longest), longest);
+	EXPECT_EQ(FitName(longest + u"b"), longest);
+	// The cut does not keep the first half of a character pair
+	EXPECT_EQ(FitName(std::u16string(k_LongestName - 1, u'a') + u"😀"), std::u16string(k_LongestName - 1, u'a'));
+
+	// The account's name can be longer than a typed name
+	Profiles profiles;
+	EXPECT_EQ(Add(profiles, u"", std::u16string(300, u'm'), "C1.erc", 0).name, std::string(k_LongestName, 'm'));
+	EXPECT_EQ(profiles.current, std::string(k_LongestName, 'm'));
+}
+
+TEST(PlayerProfiles, ANameTooLongInTheProfilesFileIsCutWhereverItIsUsed)
+{
+	Profiles written;
+	Add(written, u"Matt", u"", "C1.erc", 0);
+	auto text = Write(written);
+	// Someone changed the file: the name has 300 characters, in each line that uses it
+	const std::string longName(300, 'z');
+	for (size_t at = text.find("Matt"); at != std::string::npos; at = text.find("Matt", at + longName.size()))
+	{
+		text.replace(at, 4, longName);
+	}
+	const auto read = Read(text);
+	ASSERT_EQ(read.profiles.size(), 1u);
+	EXPECT_EQ(read.profiles[0].name, std::string(k_LongestName, 'z'));
+	EXPECT_EQ(read.current, read.profiles[0].name);
+	ASSERT_NE(Current(read), nullptr);
+	EXPECT_EQ(Current(read)->creatureFile, "C1.erc");
+	// A name with 64 characters of two bytes each stays as the file has it
+	Profiles wide;
+	const std::u16string accents(k_LongestName, u'é');
+	Add(wide, accents, u"", "C2.erc", 0);
+	EXPECT_EQ(Read(Write(wide)).profiles[0].name, gui::ToUtf8(accents));
+}
+
 TEST(PlayerProfiles, ProfilesAreReadBackAsWritten)
 {
 	Profiles profiles;
@@ -202,7 +241,7 @@ TEST(PlayerProfiles, TheCreaturesNameIsThePlayersUntilOneIsGivenAndTheSymbolOneO
 TEST(PlayerProfiles, SettingsAreTheGamesOwnUntilKeptAndAreReadBackAsWritten)
 {
 	// The game's own: intelligent tooltips, the important texts, help level 3, creature help, middle reading speed, the
-	// newest text at the top, the right hand, no push scrolling, saving automatically
+	// newest text at the top, the right hand, no push scrolling, saving automatically, sending crash reports
 	constexpr Settings k_Default;
 	EXPECT_EQ(k_Default.toolTips, 2);
 	EXPECT_EQ(k_Default.storyText, 1);
@@ -213,6 +252,7 @@ TEST(PlayerProfiles, SettingsAreTheGamesOwnUntilKeptAndAreReadBackAsWritten)
 	EXPECT_FALSE(k_Default.leftHanded);
 	EXPECT_FALSE(k_Default.pushScrolling);
 	EXPECT_TRUE(k_Default.autoSave);
+	EXPECT_TRUE(k_Default.crashReports);
 
 	Profiles profiles;
 	Add(profiles, u"Matt", u"", "C1.erc", 0);
@@ -226,13 +266,19 @@ TEST(PlayerProfiles, SettingsAreTheGamesOwnUntilKeptAndAreReadBackAsWritten)
 	                 .textFromBottom = true,
 	                 .leftHanded = true,
 	                 .pushScrolling = true,
-	                 .autoSave = false};
+	                 .autoSave = false,
+	                 .crashReports = true};
 	EXPECT_EQ(Read(Write(profiles)), profiles);
 	// A file kept before the settings were has the game's own; a value not understood is passed over
 	const auto read = Read("profile\tAnn\tC2.erc\t7\tRex\nsetting\tAnn\thelp_level\tlots\nsetting\tAnn\ttooltips\t3\n");
 	ASSERT_EQ(read.profiles.size(), 1u);
 	EXPECT_EQ(read.profiles.front().settings.helpLevel, 3);
 	EXPECT_EQ(read.profiles.front().settings.toolTips, 3);
+	// A profile with no crash_reports field reads as the default, set. A stored 0 stays 0.
+	EXPECT_TRUE(read.profiles.front().settings.crashReports);
+	const auto cleared = Read("profile\tAnn\tC2.erc\t7\tRex\nsetting\tAnn\tcrash_reports\t0\n");
+	ASSERT_EQ(cleared.profiles.size(), 1u);
+	EXPECT_FALSE(cleared.profiles.front().settings.crashReports);
 }
 
 TEST(PlayerProfiles, ToolsAndDevelopersKeepTheirProfileApartFromThePlayers)
@@ -272,7 +318,7 @@ TEST(PlayerProfileSystem, AFirstStartHasNoProfileUntilOneIsMade)
 	EXPECT_EQ(system.CheckNewName(u"ann"), NameCheck::AlreadyExists);
 
 	// A later game reads the profile back, and knows its creature once its file is there
-	ecs::systems::PlayerProfileSystem later(store, FakeMachine());
+	const ecs::systems::PlayerProfileSystem later(store, FakeMachine());
 	EXPECT_EQ(later.GetProfileCount(), 1u);
 	EXPECT_EQ(later.CreatureFile(), "C4a5c8bc8.erc");
 	EXPECT_FALSE(later.CurrentProfileHasCreature());
@@ -299,7 +345,7 @@ TEST(PlayerProfileSystem, PickingDeletingAndEditingProfilesIsKept)
 	EXPECT_TRUE(system.DeleteProfile(u"Ann"));
 	EXPECT_FALSE(system.DeleteProfile(u"Ann"));
 
-	ecs::systems::PlayerProfileSystem later(store, FakeMachine());
+	const ecs::systems::PlayerProfileSystem later(store, FakeMachine());
 	ASSERT_EQ(later.GetProfileCount(), 1u);
 	const auto profile = later.GetCurrentProfile();
 	ASSERT_TRUE(profile.has_value());
@@ -344,7 +390,7 @@ TEST(PlayerProfileSystem, TheTimePlayedAndTheSavesAndLoadsAreKeptAsTheGameEnds)
 	system.CountLoad();
 	// The counts are kept only with the next change of the profile
 	{
-		ecs::systems::PlayerProfileSystem before(store, FakeMachine());
+		const ecs::systems::PlayerProfileSystem before(store, FakeMachine());
 		EXPECT_EQ(before.GetCurrentProfile()->statistics, Statistics {});
 	}
 	system.StopPlaying(1100);
@@ -368,7 +414,7 @@ TEST(PlayerProfileSystem, ADevelopersRunPlaysAsAProfileNeverKept)
 
 TEST(PlayerProfileSystem, WithNowhereToKeepThemThereAreNoProfiles)
 {
-	ecs::systems::PlayerProfileSystem system({}, FakeMachine());
+	const ecs::systems::PlayerProfileSystem system({}, FakeMachine());
 	EXPECT_FALSE(system.CreatureFile().has_value());
 	EXPECT_EQ(system.GetProfileCount(), 0u);
 }
@@ -435,4 +481,29 @@ TEST(PlayerProfiles, AGameServerKeepsNoProfileAndNoSavedGames)
 	system.SetCurrentAlignment(0.5);
 	system.StopPlaying(2000);
 	system.CreateProfile(u"Ann", 0);
+}
+
+TEST(PlayerProfiles, ThePathForTheLogHidesTheNameOfThePlayer)
+{
+	const auto key = player_profiles::ProfileKey(u"Zorblax Quillfeather");
+	const std::filesystem::path folder = "/game/tool-files";
+	EXPECT_EQ(player_profiles::PathForLog(folder / key / "Saved Games" / "Pictures"),
+	          "/game/tool-files/<player>/Saved Games/Pictures");
+	// A name with other characters has hexadecimal digits in its key
+	EXPECT_EQ(player_profiles::PathForLog(folder / player_profiles::ProfileKey(u"\u00c9mile") / "C1a2b.erc"),
+	          "/game/tool-files/<player>/C1a2b.erc");
+	EXPECT_EQ(player_profiles::PathForLog(folder / "Profiles.txt"), "/game/tool-files/Profiles.txt");
+	EXPECT_EQ(player_profiles::PathForLog("Saved Games/Land1"), "Saved Games/Land1");
+}
+
+TEST(PlayerProfiles, ThePathForTheLogHidesTheAccountOfTheComputer)
+{
+	EXPECT_EQ(player_profiles::PathForLog("C:/Users/Zorblax/AppData/openblack/Profiles.txt"),
+	          "C:/Users/<user>/AppData/openblack/Profiles.txt");
+	EXPECT_EQ(player_profiles::PathForLog("/home/zorblax/.local/share/openblack"), "/home/<user>/.local/share/openblack");
+	EXPECT_EQ(player_profiles::PathForLog("/Users/Zorblax/Library"), "/Users/<user>/Library");
+	// Only the first such folder counts, and a path without one does not change
+	EXPECT_EQ(player_profiles::PathForLog("/home/home/x"), "/home/<user>/x");
+	EXPECT_EQ(player_profiles::PathForLog("/game/users"), "/game/users");
+	EXPECT_EQ(player_profiles::PathForLog("/game/tool-files/Profiles.txt"), "/game/tool-files/Profiles.txt");
 }

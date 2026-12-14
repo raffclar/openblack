@@ -138,6 +138,9 @@ public:
 	/// Whether the last step removes the point that a script gave the player's camera to turn about. Only a step of the
 	/// fight view that follows the fighters removes it.
 	[[nodiscard]] virtual bool EndsForcedTurnPoint() const { return false; }
+	/// Whether the hand can continue to draw a gesture while this camera moves. The camera that follows a thing and the
+	/// camera of a dance let it. Other cameras stop the gesture while they move.
+	[[nodiscard]] virtual bool LetsHandDrawWhileMoving() const { return false; }
 };
 
 } // namespace openblack

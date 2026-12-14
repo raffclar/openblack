@@ -16,6 +16,8 @@
 #include <optional>
 #include <span>
 
+#include <glm/vec3.hpp>
+
 #include "Enums.h"
 #include "PlayerSlots.h"
 
@@ -35,7 +37,8 @@ enum class Kind : uint8_t
 	TotemRaisedSound = 3,
 	NewDiscipleSound = 4,
 	BeliefSound = 5,
-	/// Not traced to what plays it
+	/// The heartbeat of the temple. Each turn that the heart sounds, the game records the turn for this kind, but no sound
+	/// waits for it.
 	Sound6 = 6,
 	DeathInVillageSound = 7,
 	/// Any of the advisors' remarks below: each must wait for this one as well as for its own
@@ -113,7 +116,6 @@ template <typename Draw>
 /// The advisors' remarks a kind says, its texts in the game's info (one row of 34, ended by a 0)
 constexpr size_t k_RemarkSlots = 34;
 using RemarkTexts = std::array<uint32_t, k_RemarkSlots>;
-constexpr size_t k_RemarkRows = 22;
 /// The remarks' row of a kind, for the kinds of advisors' remarks
 [[nodiscard]] std::optional<size_t> RemarkRow(Kind kind);
 /// How many of a row's texts may be picked: those before its first 0, but never the 34th, which is never said even in a
@@ -162,6 +164,32 @@ struct CreatureAttackFacts
 	       *facts.creatureOwner == facts.here;
 }
 
+/// What the advisors know when a player harms a town
+struct OurTownAttackFacts
+{
+	/// The player that owns the town
+	PlayerNames townOwner {PlayerNames::NEUTRAL};
+	/// The player that caused the harm, none when no player caused it
+	std::optional<PlayerNames> causedBy;
+	/// The player at this computer
+	PlayerNames here {PlayerNames::PLAYER_ONE};
+	/// The town has people
+	bool hasPeople {false};
+};
+/// Whether the advisors look at the harm as an attack on a town of the player here: the town is of the player here, a
+/// different player caused the harm, and the town has people. The wait of the remark comes after this test.
+[[nodiscard]] constexpr bool OurTownAttackAsks(const OurTownAttackFacts& facts)
+{
+	return facts.townOwner == facts.here && facts.causedBy.has_value() && *facts.causedBy != facts.here && facts.hasPeople;
+}
+/// The aggression of the attacker against the town must be more than this value for the remark. The town reads the
+/// aggression before it adds the new attack.
+constexpr float k_OurTownAttackedAggression = 1.0f;
+[[nodiscard]] constexpr bool OurTownAttackRemarked(float attackerAggression)
+{
+	return attackerAggression > k_OurTownAttackedAggression;
+}
+
 /// Whether the unhappiness of a town (see town_desire::Process) is more than the threshold of the town's info, at which
 /// the advisors say that the villagers are unhappy
 [[nodiscard]] constexpr bool WarnsVillagersUnhappy(float unhappiness, float threshold)
@@ -206,6 +234,35 @@ struct OneOffRule
 [[nodiscard]] constexpr bool OneOffSaid(float draw, float chance)
 {
 	return draw <= chance;
+}
+
+/// The advisors look for the hands of the other players near the point under the cursor once in this many turns
+constexpr uint32_t k_HandWatchTurns = 10000;
+/// A hand of another player nearer than this many metres to the point under the cursor is near
+constexpr float k_HandWatchReach = 100.0f;
+/// Whether the advisors look for the hands of the other players at a turn
+[[nodiscard]] constexpr bool HandWatchTurn(uint32_t turn)
+{
+	return turn % k_HandWatchTurns == 0;
+}
+/// Whether a hand of another player at a distance from the point under the cursor is near
+[[nodiscard]] constexpr bool HandWatches(float distance)
+{
+	return distance < k_HandWatchReach;
+}
+
+/// The advisors warn of a loss of a town or of a villager only nearer than this many metres to the point under the cursor
+constexpr float k_WarnReach = 300.0f;
+/// The point that the advisors measure a warning from: the point under the cursor. When the cursor is not on a point of
+/// the world, the game puts this point at the origin of the world.
+[[nodiscard]] inline glm::vec3 WarnPoint(std::optional<glm::vec3> underCursor)
+{
+	return underCursor.value_or(glm::vec3(0.0f));
+}
+/// Whether a thing at a distance from the warn point is near enough for a warning
+[[nodiscard]] constexpr bool InWarnReach(float distance)
+{
+	return distance < k_WarnReach;
 }
 
 /// Whether the computer's clock says it is night: before six in the morning, from eleven at night, and also the quarter

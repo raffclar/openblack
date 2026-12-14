@@ -13,12 +13,14 @@
 
 #include <algorithm>
 #include <array>
+#include <span>
 #include <vector>
 
 #include <bgfx/bgfx.h>
 #include <bx/math.h>
 #include <glm/common.hpp>
 
+#include "Graphics/AlphaTest.h"
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/RendererInterface.h"
 #include "Graphics/ShaderManager.h"
@@ -44,7 +46,7 @@ uint32_t ToAbgr(glm::vec4 colour)
 
 bgfx::VertexLayout& GetLayout()
 {
-	static bgfx::VertexLayout layout = [] {
+	static bgfx::VertexLayout s_Layout = [] {
 		bgfx::VertexLayout result;
 		result.begin()
 		    .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
@@ -53,7 +55,7 @@ bgfx::VertexLayout& GetLayout()
 		    .end();
 		return result;
 	}();
-	return layout;
+	return s_Layout;
 }
 
 /// The state of a canvas's draws that blend in a way and test the depth in a way. They never write the depth.
@@ -94,12 +96,15 @@ Canvas::~Canvas() = default;
 void Canvas::StartBatch(const graphics::Texture2D* texture)
 {
 	const auto clip = ClipInPixels();
-	if (_batches.empty() || _batches.back().texture != texture || _batches.back().blend != _blend ||
-	    _batches.back().sortDepth != _sortDepth || _batches.back().clip != clip ||
-	    _batches.back().vertexCount + 6 > k_MaxBatchVertices)
+	// A part starts with a batch of its own
+	const size_t partStart = _partEnds.empty() ? 0 : _partEnds.back();
+	if (_batches.size() == partStart || _batches.back().texture != texture || _batches.back().blend != _blend ||
+	    _batches.back().alphaReference != _alphaReference || _batches.back().sortDepth != _sortDepth ||
+	    _batches.back().clip != clip || _batches.back().vertexCount + 6 > k_MaxBatchVertices)
 	{
 		_batches.push_back({.texture = texture,
 		                    .blend = _blend,
+		                    .alphaReference = _alphaReference,
 		                    .firstVertex = static_cast<uint32_t>(_vertices.size()),
 		                    .vertexCount = 0,
 		                    .sortDepth = _sortDepth,
@@ -112,7 +117,10 @@ void Canvas::Begin(glm::u16vec2 resolution)
 	_resolution = resolution;
 	_vertices.clear();
 	_batches.clear();
+	_partEnds.clear();
+	_submittedBatches = 0;
 	_blend = Blend::Alpha;
+	_alphaReference = 0;
 	_depth = 0.0f;
 	_sortDepth = 0;
 	_origin = glm::vec2(0.0f);
@@ -143,6 +151,7 @@ std::optional<Canvas::Clip> Canvas::ClipInPixels() const noexcept
 	const auto bottom = ClipEdge(_clip->at(1).y, _corners, _resolution.y);
 	return Clip {.x = left,
 	             .y = top,
+	             // NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	             .width = static_cast<uint16_t>(std::max(right, left) - left),
 	             .height = static_cast<uint16_t>(std::max(bottom, top) - top)};
 }
@@ -206,21 +215,50 @@ void Canvas::DrawLine(glm::ivec2 from, glm::ivec2 to, glm::vec4 colour)
 	DrawQuad(span->first, span->last + 1, {0.0f, 0.0f}, {1.0f, 1.0f}, colour, nullptr);
 }
 
+std::array<float, 16> Canvas::Projection() const
+{
+	std::array<float, 16> projection {};
+	bx::mtxOrtho(projection.data(), 0.0f, static_cast<float>(_resolution.x), static_cast<float>(_resolution.y), 0.0f, 0.0f,
+	             1.0f, 0.0f, bgfx::getCaps()->homogeneousDepth);
+	return projection;
+}
+
 void Canvas::End()
 {
 	const auto view = static_cast<bgfx::ViewId>(_view);
 	bgfx::setViewMode(view, bgfx::ViewMode::Sequential);
 	bgfx::setViewClear(view, BGFX_CLEAR_NONE);
 	bgfx::setViewRect(view, 0, 0, _resolution.x, _resolution.y);
-	std::array<float, 16> projection {};
-	bx::mtxOrtho(projection.data(), 0.0f, static_cast<float>(_resolution.x), static_cast<float>(_resolution.y), 0.0f, 0.0f,
-	             1.0f, 0.0f, bgfx::getCaps()->homogeneousDepth);
+	const auto projection = Projection();
 	bgfx::setViewTransform(view, nullptr, projection.data());
 	bgfx::touch(view);
-	if (_vertices.empty())
+	SubmitBatchesBefore(_batches.size());
+}
+
+size_t Canvas::EndPart()
+{
+	_partEnds.push_back(_batches.size());
+	return _partEnds.size() - 1;
+}
+
+void Canvas::SubmitThrough(size_t part)
+{
+	if (part < _partEnds.size())
+	{
+		SubmitBatchesBefore(_partEnds[part]);
+	}
+}
+
+void Canvas::SubmitBatchesBefore(size_t last)
+{
+	if (last <= _submittedBatches)
 	{
 		return;
 	}
+	const auto first = _submittedBatches;
+	_submittedBatches = last;
+	const auto projection = Projection();
+	const auto view = static_cast<bgfx::ViewId>(_view);
 
 	// In a sorted view the view's own transform is the world camera's, so the draws take the canvas's projection with
 	// them
@@ -229,7 +267,7 @@ void Canvas::End()
 	    shaders != nullptr ? shaders->GetShader(_sortedView.has_value() ? "InterfaceSorted" : "Interface") : nullptr;
 	const auto target = _sortedView.has_value() ? static_cast<bgfx::ViewId>(*_sortedView) : view;
 	auto& layout = GetLayout();
-	for (const auto& batch : _batches)
+	for (const auto& batch : std::span(_batches).subspan(first, last - first))
 	{
 		// A clip with no pixels hides the batch. The renderer reads a scissor with no area as no scissor.
 		if (batch.clip.has_value() && (batch.clip->width == 0 || batch.clip->height == 0))
@@ -246,6 +284,8 @@ void Canvas::End()
 		bgfx::setVertexBuffer(0, &vertices);
 		program->SetTextureSampler("s_texture", 0, *batch.texture);
 		bgfx::setState(StateOf(batch.blend, _depthTest));
+		const auto alphaReference = graphics::alpha_test::Uniform(batch.alphaReference);
+		program->SetUniformValue("u_alphaTestRef", alphaReference.data());
 		if (batch.clip.has_value())
 		{
 			bgfx::setScissor(batch.clip->x, batch.clip->y, batch.clip->width, batch.clip->height);
@@ -267,6 +307,7 @@ void Canvas::WarmUp(RenderPass view, DepthTest depthTest, bool sorted)
 	const auto* program = shaders != nullptr ? shaders->GetShader(sorted ? "InterfaceSorted" : "Interface") : nullptr;
 	auto& layout = GetLayout();
 	const std::array<float, 16> noProjection {};
+	const auto noAlphaTest = graphics::alpha_test::Uniform(0);
 	for (const auto blend : k_Blends)
 	{
 		if (bgfx::getAvailTransientVertexBuffer(k_Corners, layout) < k_Corners)
@@ -278,6 +319,7 @@ void Canvas::WarmUp(RenderPass view, DepthTest depthTest, bool sorted)
 		std::fill_n(reinterpret_cast<Vertex*>(vertices.data), k_Corners, Vertex {});
 		bgfx::setVertexBuffer(0, &vertices);
 		bgfx::setState(StateOf(blend, depthTest));
+		program->SetUniformValue("u_alphaTestRef", noAlphaTest.data());
 		if (sorted)
 		{
 			program->SetUniformValue("u_canvasProjection", noProjection.data());

@@ -62,6 +62,35 @@ void testbed_scenarios::AddScriptTaskRelease(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 2.0f, .value = 3}},
 	});
 
+	// The load keeps the help script of the temple that ran at the save. The world's turns run every kind of script, so
+	// the help continues outside the temple, where the way out would stop it.
+	all.push_back({
+	    .id = "saves.temple_help_after_load",
+	    .name = "Save and load in the temple while its help runs: the help continues outside",
+	    .facet = Facet::Story,
+	    .description = "The player has a temple, and goes into its main room and then into the save game room for the "
+	                   "first time. The room's help starts. 3 seconds later the game saves into slot 0, and a second "
+	                   "after the save the game loads slot 0.",
+	    .expected = "The load puts the player outside the temple. The help of the save game room keeps the dialogue and "
+	                "continues with its next lines outside, as in the game. The way out of the temple stops the help, "
+	                "but a load does not.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview},
+	    .temples = {{.offset = {-300.0f, 100.0f}, .angle = 36.0f}},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 2.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::SaveGame)},
+	                 {.kind = Kind::SaveGame, .delaySeconds = 3.0f, .value = 0},
+	                 {.kind = Kind::LoadGame, .delaySeconds = 1.0f, .value = 0}},
+	    .checks = {{.label = "the help of the temple has the dialogue before the save",
+	                .quantity = checks::Quantity::TempleScriptHasDialogue,
+	                .afterTurns = 55,
+	                .atLeast = 1.0},
+	               {.label = "the help of the temple has the dialogue after the load, outside the temple",
+	                .quantity = checks::Quantity::TempleScriptHasDialogue,
+	                .afterTurns = 100,
+	                .atLeast = 1.0}},
+	});
+
 	all.push_back({
 	    .id = "interface.world_text_glyphs",
 	    .name = "The letters of the temple's signs, read from the font as the game reads them",
@@ -423,6 +452,30 @@ void testbed_scenarios::AddLandOneScriptStubScenarios(std::vector<Scenario>& all
 	                  .scriptArguments = {{.kind = Argument::Kind::Object, .index = 2, .kept = true},
 	                                      {.kind = Argument::Kind::Position, .point = {24.0f, 0.0f}},
 	                                      {.kind = Argument::Kind::Number, .number = 0.0f}}}},
+	});
+
+	// The two-thing camera also starts when no script holds the camera. It takes the camera from the world camera, and
+	// gives it back when the script lets it go.
+	all.push_back({
+	    .id = "script.camera_dual_no_control",
+	    .name = "The two-thing camera of a script with no script camera",
+	    .facet = Facet::Story,
+	    .description = "A villager stands with an oak 30 to the north. After one second, a script gives START_DUAL_CAMERA "
+	                   "the villager and the oak, with no START_CAMERA_CONTROL. After five more seconds, the script gives "
+	                   "RELEASE_DUAL_CAMERA.",
+	    .expected = "The camera glides in two seconds to the middle between the villager and the oak, and looks from the "
+	                "side of the line between them. The player cannot move it with the mouse. After the release, the world "
+	                "camera flies back to the view of the start.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 12.0f, -24.0f}, .look = {0.0f, 1.0f, 0.0f}},
+	    .objects = {{.type = VillagerInfo::CelticFarmerMale, .offset = {0.0f, 0.0f}},
+	                {.type = TreeInfo::Oak, .offset = {0.0f, 30.0f}}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 1.0f,
+	                  .script = "START_DUAL_CAMERA",
+	                  .scriptArguments = {{.kind = Argument::Kind::Object, .index = 0},
+	                                      {.kind = Argument::Kind::Object, .index = 1}}},
+	                 {.kind = Kind::CallNative, .delaySeconds = 5.0f, .script = "RELEASE_DUAL_CAMERA"}},
 	});
 
 	// The leans of the three dead trees of Land 1, in degrees about x and z, and one tree with a large lean

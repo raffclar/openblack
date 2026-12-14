@@ -10,6 +10,7 @@
 #include "Console.h"
 
 #include <algorithm>
+#include <string>
 
 #include <SDL.h>
 #include <glm/gtc/constants.hpp>
@@ -17,14 +18,16 @@
 
 #include "3D/MapCoords.h"
 #include "Camera/Camera.h"
+#include "Common/DebugActRuns.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
+#include "ECS/Systems/NetworkGameSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "Input/DeveloperKeys.h"
 #include "Input/GameActionMapInterface.h"
+#include "Input/MouseClicks.h"
 #include "LHScriptX/FeatureScriptCommands.h"
-#include "LHScriptX/Script.h"
 #include "Locator.h"
 #include "Windowing/WindowingInterface.h"
 
@@ -38,6 +41,7 @@ Console::Console() noexcept
           {"help", "    - Display list of possible commands."},
           {"history", " - Display previously executed commands."},
           {"clear", "   - Clear the output log."},
+          {"netdiag", " - Copy the diagnostics of the network game to the clipboard."},
       }
 {
 	// TODO(#478): Add custom spdlog sink here
@@ -433,6 +437,24 @@ void Console::ExecCommand(const std::string& commandLine) noexcept
 			AddLog("- %s%s", command.first.c_str(), command.second.c_str());
 		}
 	}
+	else if (commandLine == "netdiag")
+	{
+		// The report of the connection log, for a bug report about a network game
+		const auto report =
+		    Locator::networkGame::has_value() ? Locator::networkGame::value().DiagnosticsReport() : std::string();
+		if (report.empty())
+		{
+			AddLog("This game has no network game.");
+		}
+		else if (SDL_SetClipboardText(report.c_str()) == 0)
+		{
+			AddLog("The clipboard has the diagnostics of the network game (%zu characters).", report.size());
+		}
+		else
+		{
+			AddLog("[error]: The clipboard did not take the diagnostics: %s", SDL_GetError());
+		}
+	}
 	else if (commandLine == "history")
 	{
 		const size_t first = _history.size() - 10;
@@ -441,17 +463,14 @@ void Console::ExecCommand(const std::string& commandLine) noexcept
 			AddLog("%3zu: %s\n", i, _history[i].c_str());
 		}
 	}
-	else
+	else if (const auto error = debug_acts::Do(player_commands::DebugConsoleLine {.text = commandLine}); error.has_value())
 	{
-		try
-		{
-			lhscriptx::Script script;
-			script.Load(commandLine);
-		}
-		catch (std::runtime_error& error)
-		{
-			AddLog("[error]: %s", error.what());
-		}
+		AddLog("[error]: %s", error->c_str());
+	}
+	else if (debug_acts::SendsCommands())
+	{
+		// In a network game the line goes as a command of the turns. Each computer runs it, and the game log has the result.
+		AddLog("The line goes to every computer, and runs at the next turn.");
 	}
 }
 
@@ -463,7 +482,7 @@ void Console::ProcessEventOpen(const SDL_Event& event) noexcept
 	default:
 		break;
 	case SDL_MOUSEBUTTONDOWN:
-		if (event.button.clicks == 2 && !io.WantCaptureMouse)
+		if (input::mouse_clicks::IsDoublePress(event.button.clicks) && !io.WantCaptureMouse)
 		{
 			_insertHandPosition = true;
 		}

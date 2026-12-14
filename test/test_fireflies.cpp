@@ -36,7 +36,7 @@
 #include "Nature/Fireflies.h"
 #include "Nature/FireflyWorld.h"
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/FireflySystem.h"
 
 using namespace openblack;
@@ -300,6 +300,14 @@ TEST(FireflyRules, TheyFadeBySquaredDistanceToNothingAt300Metres)
 	EXPECT_EQ(OpacityAt(40000.0f), 118);
 	EXPECT_EQ(OpacityAt(90000.0f), 0);
 	EXPECT_FALSE(OpacityAt(90001.0f).has_value());
+}
+
+// With the "maximum detail" option, a firefly shows at the near opacity at all distances
+TEST(FireflyRules, MaximumDetailShowsThemAtAllDistances)
+{
+	EXPECT_EQ(OpacityAt(40000.0f, true), 190);
+	EXPECT_EQ(OpacityAt(90001.0f, true), 190);
+	EXPECT_EQ(OpacityAt(5000.0f * 5000.0f, true), 190);
 }
 
 TEST(FireflyRules, TheSearchCoversA600MetreSquare)

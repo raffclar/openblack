@@ -12,13 +12,15 @@
 // shares a sheet; the ribbons as one buffer of corners the vertex shader moves to face the camera; the models and mists
 // through the passes the rest of the world's use. Their light maps light the land's colours.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 #include <cstring>
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -27,6 +29,7 @@
 #include <bgfx/bgfx.h>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtx/transform.hpp>
+#include <spdlog/spdlog.h>
 
 #include "3D/AllMeshes.h"
 #include "3D/L3DMesh.h"
@@ -37,6 +40,7 @@
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
 #include "Creature/CreatureHandGlow.h"
+#include "ECS/Components/Abode.h"
 #include "ECS/Components/CreatureHandGlows.h"
 #include "ECS/Components/Hand.h"
 #include "ECS/Components/Mesh.h"
@@ -49,20 +53,29 @@
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/IntroSystemInterface.h"
 #include "ECS/Systems/LiquidParticleSystemInterface.h"
+#include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/ParticleSystemInterface.h"
 #include "ECS/Systems/RenderingSystemInterface.h"
 #include "ECS/Systems/RewardSystemInterface.h"
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/Systems/TownSystemInterface.h"
+#include "EngineConfig.h"
+#include "Graphics/DrawnFrame.h"
+#include "Graphics/FilmGlows.h"
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/IndexBuffer.h"
 #include "Graphics/InterfaceCreatures.h"
 #include "Graphics/Mesh.h"
+#include "Graphics/MeshDetail.h"
 #include "Graphics/ModelLight.h"
+#include "Graphics/ObjectDrawWay.h"
+#include "Graphics/QuadIndices.h"
 #include "Graphics/ShaderManager.h"
 #include "Graphics/ShaderProgram.h"
 #include "Graphics/Texture2D.h"
 #include "Graphics/VertexBuffer.h"
+#include "Graphics/ViewFrustum.h"
 #include "Graphics/ZSort.h"
 #include "Locator.h"
 #include "Particles/ParticleBlast.h"
@@ -83,7 +96,7 @@ using particles::draw::ItemKind;
 namespace
 {
 /// The corners of each segment of a ribbon, as two triangles
-constexpr std::array<uint32_t, 6> k_SegmentIndices {0, 1, 2, 1, 3, 2};
+constexpr QuadPattern k_SegmentIndices {0, 1, 2, 1, 3, 2};
 constexpr uint32_t k_CornersPerSegment = 4;
 
 /// What blends in the world: tested against depth but drawn on both sides, added to what is behind or blended over it,
@@ -145,14 +158,14 @@ constexpr uint64_t k_FragmentState =
     BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_GREATER | BGFX_STATE_BLEND_ALPHA | BGFX_STATE_MSAA;
 
 /// Where the hand is drawn this frame, which the miracle in it is drawn just after
-std::optional<glm::vec3> HandPoint()
+std::optional<glm::vec3> HandPoint(const DrawnFrame& frame)
 {
-	if (!Locator::rendereringSystem::has_value())
+	if (frame.models == nullptr)
 	{
 		return std::nullopt;
 	}
-	const auto& context = Locator::rendereringSystem::value().GetContext();
-	const auto hand = context.instancedDrawDescs.find(ecs::components::Hand::k_MeshId);
+	const auto& context = *frame.models;
+	const auto hand = context.instancedDrawDescs.find(RigidList(ecs::components::Hand::k_MeshId));
 	if (hand == context.instancedDrawDescs.end() || hand->second.count == 0 ||
 	    hand->second.offset >= context.instanceUniforms.size())
 	{
@@ -185,50 +198,140 @@ glm::mat3 FacingCamera(glm::mat3 axes, const glm::vec3& position, const glm::vec
 }
 } // namespace
 
-void Renderer::CollectParticles() const
+void Renderer::CollectParticles(DrawnEffects& effects) const
 {
 	auto section = Locator::profiler::value().BeginScoped(Profiler::Stage::ParticlesGather);
-	// The light maps and shadows of the frame that ended stamp the land in this frame
-	_landStamps.swap(_particleFrame.lightStamps);
+	effects.townBeliefCount = 0;
+	auto& particleFrame = effects.particles;
 	if (!Locator::particleSystem::has_value() || !Locator::time::has_value())
 	{
-		_particleFrame.Clear();
+		particleFrame.Clear();
 		return;
 	}
 	// In the temple only its rooms' effects and the pool of drops, dust, smoke and motes are drawn
 	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
-	Locator::particleSystem::value().CollectDrawFrame(Locator::time::value().GetTurnFraction(), _particleFrame, inTemple);
+	Locator::particleSystem::value().CollectDrawFrame(Locator::time::value().GetTurnFraction(), particleFrame, inTemple);
 	if (inTemple)
 	{
 		if (Locator::liquidParticleSystem::has_value())
 		{
-			Locator::liquidParticleSystem::value().CollectDrawFrame(_particleFrame);
+			Locator::liquidParticleSystem::value().CollectDrawFrame(particleFrame);
 		}
 		return;
 	}
-	// What burns, among the other things that blend
+	// What burns, among the other things that blend. The objects of the land's draw list draw their fires.
 	if (Locator::fireSystem::has_value())
 	{
-		Locator::fireSystem::value().CollectDrawFrame(Locator::time::value().GetTurnFraction(), _particleFrame);
+		Locator::fireSystem::value().CollectDrawFrame(Locator::time::value().GetTurnFraction(), particleFrame);
 	}
+	// The puffs of smoke and dust. The land draws them after the reward chests and the piles of roots.
 	if (Locator::explosionSystem::has_value())
 	{
-		Locator::explosionSystem::value().CollectDrawFrame(_particleFrame);
+		const auto firstPuff = particleFrame.groups.size();
+		Locator::explosionSystem::value().CollectDrawFrame(particleFrame);
+		particles::draw::SetDrawer(particleFrame, firstPuff, {.drawer = particles::draw::Drawer::LandStep}, 0);
+		particles::draw::SetStage(particleFrame, firstPuff, particles::draw::DrawStage::DustPuffs);
 	}
-	// The dust of a reward chest that fell
+	// The dust of a reward chest that fell, which the chest draws at its place in the land's draw list
 	if (Locator::rewardSystem::has_value())
 	{
-		Locator::rewardSystem::value().CollectDrawFrame(_particleFrame);
+		Locator::rewardSystem::value().CollectDrawFrame(particleFrame);
 	}
-	// The drops, the dust, the smoke and the motes
+	// The drops, the dust, the smoke and the motes. The game draws them after the hand and before the particle effects,
+	// so they come first after the hand.
 	if (Locator::liquidParticleSystem::has_value())
 	{
-		Locator::liquidParticleSystem::value().CollectDrawFrame(_particleFrame);
+		const auto firstLiquid = particleFrame.groups.size();
+		Locator::liquidParticleSystem::value().CollectDrawFrame(particleFrame);
+		particles::draw::SetDrawer(particleFrame, firstLiquid, {.drawer = particles::draw::Drawer::Liquids}, 0);
 	}
-	// The explorers' boat's wake
+	// The explorers' boat's wake. The land draws the boat after the light of the opening.
 	if (Locator::boatLaunchSystem::has_value())
 	{
-		Locator::boatLaunchSystem::value().CollectDrawFrame(_particleFrame);
+		const auto firstWake = particleFrame.groups.size();
+		Locator::boatLaunchSystem::value().CollectDrawFrame(particleFrame);
+		particles::draw::SetDrawer(particleFrame, firstWake, {.drawer = particles::draw::Drawer::LandStep}, 0);
+		particles::draw::SetStage(particleFrame, firstWake, particles::draw::DrawStage::Boat);
+	}
+	// Each effect takes its turn among the effects at an equal distance in the order of the things that draw it in the
+	// game's frame. The objects of the land's draw list draw in the order of the list.
+	if (Locator::objectDrawListSystem::has_value())
+	{
+		particles::draw::PlaceListedObjects(particleFrame, Locator::objectDrawListSystem::value().GetList());
+	}
+	particles::draw::OrderByDrawer(particleFrame);
+	CollectTownBeliefParticles(effects);
+}
+
+void Renderer::CollectTownBeliefParticles(DrawnEffects& effects) const
+{
+	if (!Locator::townSystem::has_value() || !Locator::entitiesRegistry::has_value())
+	{
+		return;
+	}
+	const auto& towns = Locator::townSystem::value();
+	const auto& particles = Locator::particleSystem::value();
+	const float turnFraction = Locator::time::value().GetTurnFraction();
+	// Each village centre's symbols of belief go in a frame of their own. The frames keep their room from frame to frame.
+	// The effects that draw only symbols go into one layout for all the centres.
+	effects.townBeliefSymbols.Clear();
+	// The centres with an effect first, in the order of the registry. Then the worker threads share the walks of the
+	// effects, and the centres take them in the same order.
+	auto& centres = effects.townBeliefCentres;
+	auto& ids = effects.townBeliefEffects;
+	centres.clear();
+	ids.clear();
+	Locator::entitiesRegistry::value().Each<const ecs::components::Abode>(
+	    [&](entt::entity entity, const ecs::components::Abode& abode) {
+		    if (abode.type != AbodeNumber::TownCentre)
+		    {
+			    return;
+		    }
+		    if (const auto effect = towns.BeliefSymbolsOf(entity); effect.has_value())
+		    {
+			    centres.push_back(entity);
+			    ids.push_back(*effect);
+		    }
+	    });
+	particles.WalkAhead(ids, turnFraction);
+	for (size_t i = 0; i < centres.size(); ++i)
+	{
+		const auto entity = centres[i];
+		if (effects.townBeliefCount == effects.townBeliefs.size())
+		{
+			effects.townBeliefs.emplace_back();
+		}
+		auto& entry = effects.townBeliefs[effects.townBeliefCount];
+		entry.symbolRun = particles.CollectEffectSymbols(ids[i], turnFraction, effects.townBeliefSymbols, entry.frame);
+		if (entry.symbolRun.has_value())
+		{
+			if (!effects.townBeliefSymbols.Draws(*entry.symbolRun))
+			{
+				continue;
+			}
+			entry.centre = entity;
+			entry.spriteBox = effects.townBeliefSymbols.Run(*entry.symbolRun).spriteBox;
+			++effects.townBeliefCount;
+			continue;
+		}
+		if (entry.frame.Empty())
+		{
+			continue;
+		}
+		entry.centre = entity;
+		entry.spriteBox = particles::draw::SpriteBox(entry.frame);
+		++effects.townBeliefCount;
+		// The light maps and shadows of the symbols stamp the land with those of the other effects
+		effects.particles.lightStamps.insert(effects.particles.lightStamps.end(), entry.frame.lightStamps.begin(),
+		                                     entry.frame.lightStamps.end());
+	}
+	// The sprites of each laid centre, also of a centre that no view sees. Thus the draw only reads the layout.
+	for (const auto& entry : effects.TownBeliefs())
+	{
+		if (entry.symbolRun.has_value())
+		{
+			effects.townBeliefSymbols.MakeSprites(*entry.symbolRun);
+		}
 	}
 }
 
@@ -286,7 +389,7 @@ void Renderer::DrawParticleMist(const DrawSceneDesc& desc, const particles::draw
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	const auto& textures = Locator::resources::value().GetTextures();
 	if (!meshes.Contains(Mist::k_MeshId) || !textures.Contains(Mist::k_TextureId) ||
-	    !textures.Contains(Mist::k_AlphaTextureId) || !Locator::terrainSystem::has_value())
+	    !textures.Contains(Mist::k_AlphaTextureId) || desc.frame->land.island == nullptr)
 	{
 		return;
 	}
@@ -310,8 +413,6 @@ void Renderer::DrawParticleMist(const DrawSceneDesc& desc, const particles::draw
 	const auto* program = _shaderManager->GetShader("Mist");
 	const auto& camera = *desc.camera;
 	const auto origin = camera.GetOrigin();
-	const auto& island = Locator::terrainSystem::value();
-	const glm::vec4 islandExtent {island.GetExtent().minimum, island.GetExtent().maximum};
 	// It faces the camera and shrinks edge on, lit from straight above as the clouds are
 	const glm::mat3 facing {camera.GetRight(), -camera.GetForward(), camera.GetUp()};
 	glm::vec3 scale {mist.size};
@@ -328,7 +429,7 @@ void Renderer::DrawParticleMist(const DrawSceneDesc& desc, const particles::draw
 	const auto texture = textures.Handle(Mist::k_TextureId);
 	const auto alphaTexture = textures.Handle(Mist::k_AlphaTextureId);
 	const auto viewId = static_cast<bgfx::ViewId>(TranslucentView(desc.viewId));
-	const bool reflection = desc.viewId == RenderPass::Reflection;
+	const bool reflection = IsMirrorScene(desc.viewId);
 	for (const auto& subMesh : mesh->GetSubMeshes())
 	{
 		for (const auto& primitive : subMesh->GetPrimitives())
@@ -339,7 +440,6 @@ void Renderer::DrawParticleMist(const DrawSceneDesc& desc, const particles::draw
 			program->SetTextureSampler("s_landLuminosity", 6, GetLandLuminosity());
 			program->SetTextureSampler("s_landLight", 7, GetLandLightTexture());
 			program->SetTextureSampler("s_landColour", 8, GetLandColour());
-			program->SetUniformValue("u_islandExtent", &islandExtent);
 			program->SetUniformValue("u_landLight", &u_landLight);
 			program->SetUniformValue("u_haze", &noHaze);
 			program->SetUniformValue("u_hazeColour", &_haze[1]);
@@ -361,7 +461,8 @@ void Renderer::DrawParticleMist(const DrawSceneDesc& desc, const particles::draw
 	}
 }
 
-void Renderer::DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw::MeshDraw& draw, uint32_t depth) const
+void Renderer::DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw::MeshDraw& draw, uint32_t depth,
+                                const view_frustum::Frustum* seenBy) const
 {
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	if (!meshes.Contains(draw.mesh))
@@ -369,14 +470,30 @@ void Renderer::DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw
 		return;
 	}
 	const auto& creator = static_cast<const particles::MeshCreator&>(*draw.creator);
-	const bool reflection = desc.viewId == RenderPass::Reflection;
+	// The game draws a model that the plane does not cut through the draw at once, whose far cull stops the draw of a
+	// model further than 300 of its radii from the camera. A model that never clips has no far cull. The warm-up draws
+	// every model. The player's "maximum detail" option removes the far cull.
+	const auto& box = meshes.Handle(draw.mesh)->GetBoundingBox();
+	if (!_warmingUp && !creator.neverClip && !draw.cutBelow.has_value() &&
+	    object_draw::FarCulled(mesh_detail::HalfDiagonal(box.Size()), draw.scale, draw.position, desc.camera->GetOrigin(),
+	                           Locator::config::value().maximumDetail))
+	{
+		return;
+	}
+	const bool reflection = IsMirrorScene(desc.viewId);
 	const auto axes = creator.faceCamera
 	                      ? FacingCamera(draw.axes, draw.position, desc.camera->GetOrigin(), creator.heightStretch)
 	                      : draw.axes;
 	glm::mat4 model(axes);
 	model[3] = glm::vec4(draw.position, 1.0f);
-	// A model of several bones has each placed by its own rest matrix, in the particle's frame
+	// A model out of the view of the pass puts no pixel on the screen, so the pass does not draw it. The bones of a
+	// model can move its parts out of its box, thus the pass draws a model with bones.
 	const auto mesh = meshes.Handle(draw.mesh);
+	if (seenBy != nullptr && !_warmingUp && !mesh->IsBoned() && !view_frustum::SeesBox(*seenBy, model, box.minima, box.maxima))
+	{
+		return;
+	}
+	// A model of several bones has each placed by its own rest matrix, in the particle's frame
 	std::vector<glm::mat4> bones;
 	if (mesh->IsBoned() && !mesh->GetBoneMatrices().empty())
 	{
@@ -418,13 +535,11 @@ void Renderer::DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw
 	}
 	// A model that faces the camera can beat with the scrolls' highlights
 	auto alpha = draw.colour.a;
-	if (creator.faceCamera && creator.scriptHighlightPulse && Locator::scriptHighlightSystem::has_value())
+	if (const auto& share = desc.frame->effects.highlightPulseShare;
+	    creator.faceCamera && creator.scriptHighlightPulse && share.has_value())
 	{
-		const float turnFraction = Locator::time::has_value() ? Locator::time::value().GetTurnFraction() : 0.0f;
-		const float share =
-		    ecs::script_highlights::PulseShare(Locator::scriptHighlightSystem::value().GetPulse(), turnFraction);
 		const auto byte = static_cast<uint8_t>(std::lround(std::clamp(alpha, 0.0f, 1.0f) * 255.0f));
-		alpha = static_cast<float>(creator.PulsedAlpha(byte, share)) / 255.0f;
+		alpha = static_cast<float>(creator.PulsedAlpha(byte, *share)) / 255.0f;
 	}
 	// Those drawn in their atom's alpha, added to what is behind or kept out of the lights take their atom's colour
 	// unlit; the others are lit
@@ -468,12 +583,10 @@ void Renderer::DrawParticleFragment(const DrawSceneDesc& desc, const particles::
 	                        (static_cast<uint32_t>(fragment.rgb[1]) << 8u) | fragment.rgb[0];
 	// The model light shades each corner by its normal, as the model has it, against the light's way in the piece's
 	// own frame: from the piece's middle, as the game takes it
-	const auto light = GetModelLight();
+	const auto light = desc.frame->modelLight;
 	const auto localLight =
 	    model_light::LocalDirection(glm::vec3(light), fragment.axes[0], fragment.axes[1], fragment.axes[2], fragment.position);
 	const auto* program = _shaderManager->GetShader("Fragment");
-	const auto& island = Locator::terrainSystem::value();
-	const glm::vec4 islandExtent {island.GetExtent().minimum, island.GetExtent().maximum};
 	const glm::vec4 origin {fragment.position, 0.0f};
 	const auto viewId = static_cast<bgfx::ViewId>(TranslucentView(desc.viewId));
 	// A draw for each of its skins, its triangles placed by its atom
@@ -525,7 +638,6 @@ void Renderer::DrawParticleFragment(const DrawSceneDesc& desc, const particles::
 		program->SetTextureSampler("s_landLuminosity", 6, GetLandLuminosity());
 		program->SetTextureSampler("s_landLight", 7, GetLandLightTexture());
 		program->SetTextureSampler("s_landColour", 8, GetLandColour());
-		program->SetUniformValue("u_islandExtent", &islandExtent);
 		program->SetUniformValue("u_fragmentOrigin", &origin);
 		bgfx::setVertexBuffer(0, &buffer);
 		// Drawn from both sides, as a broken piece shows its inside
@@ -562,30 +674,57 @@ const VolumeGlowShell* Renderer::GlowShellOf(entt::id_type meshId, uint32_t subM
 	return _glowShells.emplace(key, std::move(shell)).first->second.get();
 }
 
+void Renderer::NameShellMeshes(particles::draw::Frame& frame, const ecs::Registry& registry)
+{
+	for (auto& shell : frame.shells)
+	{
+		const auto* mesh = registry.TryGet<const ecs::components::Mesh>(shell.object);
+		shell.mesh = mesh != nullptr ? std::optional(mesh->id) : std::nullopt;
+		shell.meshCopied = true;
+	}
+}
+
+void Renderer::CollectShellMeshes(DrawnEffects& effects, const ecs::Registry& registry)
+{
+	NameShellMeshes(effects.particles, registry);
+	for (auto& belief : std::span(effects.townBeliefs).first(effects.townBeliefCount))
+	{
+		NameShellMeshes(belief.frame, registry);
+	}
+	for (auto& [magic, frame] : effects.hintEffects)
+	{
+		NameShellMeshes(frame, registry);
+	}
+}
+
 void Renderer::DrawParticleShell(const DrawSceneDesc& desc, const particles::draw::ShellDraw& shell, uint32_t depth) const
 {
-	if (!Locator::entitiesRegistry::has_value() || !Locator::rendereringSystem::has_value())
+	if (desc.frame == nullptr || desc.frame->models == nullptr)
 	{
 		return;
 	}
-	const auto& registry = Locator::entitiesRegistry::value();
-	const auto* meshComponent = registry.TryGet<const ecs::components::Mesh>(shell.object);
+	// The fill copied the mesh of the object of each shell of its frames. The draw makes no frame of its own.
+	const auto meshId = shell.meshCopied ? shell.mesh : std::nullopt;
+	if (!shell.meshCopied)
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("graphics"), "The draw has a glow shell with no copy of its mesh");
+	}
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	const auto& textures = Locator::resources::value().GetTextures();
-	if (meshComponent == nullptr || !meshes.Contains(meshComponent->id) || !textures.Contains(shell.texture))
+	if (!meshId.has_value() || !meshes.Contains(*meshId) || !textures.Contains(shell.texture))
 	{
 		return;
 	}
 	// The object as it is drawn this frame: none while it isn't
-	const auto& drawn = Locator::rendereringSystem::value().GetContext().drawnObjects;
+	const auto& drawn = desc.frame->models->drawnObjects;
 	const auto placed = std::ranges::find_if(
 	    drawn, [&shell](const auto& thing) { return thing.entity == shell.object && !thing.mesh.has_value(); });
 	if (placed == drawn.end())
 	{
 		return;
 	}
-	SubmitGlowShell(static_cast<bgfx::ViewId>(TranslucentView(desc.viewId)), meshComponent->id, placed->model, shell,
-	                desc.camera->GetProjectionMatrix(), desc.viewId == RenderPass::Reflection, depth);
+	SubmitGlowShell(static_cast<bgfx::ViewId>(TranslucentView(desc.viewId)), *meshId, placed->model, shell,
+	                desc.camera->GetProjectionMatrix(), IsMirrorScene(desc.viewId), depth);
 }
 
 void Renderer::SubmitGlowShell(uint16_t viewId, entt::id_type meshId, const glm::mat4& model,
@@ -642,29 +781,67 @@ void Renderer::SubmitGlowShell(uint16_t viewId, entt::id_type meshId, const glm:
 	}
 }
 
-void Renderer::DrawCreatureHandGlows(uint16_t viewId, const ecs::components::CreatureHandGlows& glows,
-                                     const glm::mat4& projection, bool reflection, uint32_t depth) const
+float Renderer::GlowShellHalfDiagonal() const
 {
-	// Each glow is the shell over the creed model, in white, with its texture
-	const auto name = std::string("raw/") + std::string(particles::volume_glow::k_Textures.at(creature_hand_glow::k_Texture));
-	const auto texture = entt::hashed_string(name.c_str()).value();
-	const auto alpha = entt::hashed_string((name + "a").c_str()).value();
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	const auto meshId = resources::HashIdentifier(MeshId::Creed);
+	if (!meshes.Contains(meshId))
+	{
+		return 0.0f;
+	}
+	return mesh_detail::HalfDiagonal(meshes.Handle(meshId)->GetBoundingBox().Size());
+}
+
+void Renderer::DrawCreatureHandGlows(uint16_t viewId, const ecs::components::CreatureHandGlows& glows,
+                                     const glm::mat4& projection, bool reflection, const glm::vec3& cameraOrigin) const
+{
+	const float halfDiagonal = GlowShellHalfDiagonal();
+	const bool maximumDetail = Locator::config::value().maximumDetail;
+	// The game puts each glow into the sort at the place of its own matrix, in the order of the places
 	for (const auto& placed : glows.placed)
 	{
 		if (!placed.has_value())
 		{
 			continue;
 		}
+		const auto depth =
+		    object_draw::GlowShellDepth(halfDiagonal, placed->size, glm::vec3(placed->model[3]), cameraOrigin, maximumDetail);
+		if (!depth.has_value())
+		{
+			continue;
+		}
+		SubmitGlowShell(viewId, resources::HashIdentifier(MeshId::Creed), placed->model, film_glows::ShellOf(*placed),
+		                projection, reflection, *depth);
+	}
+}
+
+void Renderer::DrawCreedGlows(uint16_t viewId, const ecs::systems::RenderContext& context, const glm::mat4& projection,
+                              bool reflection, const glm::vec3& cameraOrigin) const
+{
+	// Each glow is the shell over the creed model, in white, with its texture, as the glow of a creature's creed power
+	const auto name = std::string("raw/") + std::string(particles::volume_glow::k_Textures.at(creature_hand_glow::k_Texture));
+	const auto texture = entt::hashed_string(name.c_str()).value();
+	const auto alpha = entt::hashed_string((name + "a").c_str()).value();
+	const float halfDiagonal = GlowShellHalfDiagonal();
+	const bool maximumDetail = Locator::config::value().maximumDetail;
+	for (const auto& glow : context.creedGlowDraws)
+	{
+		// The far cull cuts a glow that is further than 300 of its radii from the camera
+		const auto depth = object_draw::GlowShellDepth(halfDiagonal, glow.size, glow.position, cameraOrigin, maximumDetail);
+		if (!depth.has_value())
+		{
+			continue;
+		}
 		const particles::draw::ShellDraw shell {
 		    .object = entt::null,
-		    .zoom = placed->zoom,
+		    .zoom = glow.zoom,
 		    .argb = creature_hand_glow::k_Argb,
 		    .texture = texture,
 		    .alphaTexture = alpha,
-		    .uvOffset = placed->slide,
+		    .uvOffset = glow.slide,
 		    .textureFraction = creature_hand_glow::k_TextureFraction,
 		};
-		SubmitGlowShell(viewId, resources::HashIdentifier(MeshId::Creed), placed->model, shell, projection, reflection, depth);
+		SubmitGlowShell(viewId, resources::HashIdentifier(MeshId::Creed), glow.model, shell, projection, reflection, *depth);
 	}
 }
 
@@ -678,13 +855,9 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 	};
 	const auto& textures = Locator::resources::value().GetTextures();
 
-	// The motes and the other puffs, and the stars, sorted by how far they are from the film's camera
+	// The motes and the other puffs and the glows of the copy, which the fill collected, and the stars, sorted by how far
+	// they are from the film's camera
 	auto& frame = _filmParticleFrame;
-	frame.Clear();
-	if (Locator::liquidParticleSystem::has_value())
-	{
-		Locator::liquidParticleSystem::value().CollectDrawFrame(frame);
-	}
 	if (!film.stars.empty())
 	{
 		static constexpr auto k_Smoke = entt::hashed_string("raw/smoke");
@@ -702,12 +875,12 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 			const glm::vec4 colour {static_cast<float>((star.argb >> 16u) & 0xFFu),
 			                        static_cast<float>((star.argb >> 8u) & 0xFFu), static_cast<float>(star.argb & 0xFFu),
 			                        static_cast<float>(star.argb >> 24u)};
-			frame.sprites.push_back({.positionHalfWidth = glm::vec4(position, star.halfSize),
-			                         .shape = glm::vec4(star.halfSize, star.roll, 0.0f, 0.0f),
-			                         .uv = film_effects::SheetCell(star.frame),
-			                         .colour = colour / 255.0f,
-			                         .flags = glm::vec4(0.0f)});
-			frame.spriteMaterials.push_back(material);
+			frame.AddSprite({.positionHalfWidth = glm::vec4(position, star.halfSize),
+			                 .shape = glm::vec4(star.halfSize, star.roll, 0.0f, 0.0f),
+			                 .uv = film_effects::SheetCell(star.frame),
+			                 .colour = colour / 255.0f,
+			                 .flags = glm::vec4(0.0f)},
+			                material);
 			frame.groups.push_back(
 			    {.path = particles::draw::DrawPath::Sorted, .origin = position, .firstItem = firstItem, .itemCount = 1});
 		}
@@ -726,15 +899,19 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 			{
 				*out++ = frame.sprites[index];
 			}
-			glm::vec4 islandExtent(0.0f);
-			if (Locator::terrainSystem::has_value())
-			{
-				const auto extent = Locator::terrainSystem::value().GetExtent();
-				islandExtent = glm::vec4(extent.minimum, extent.maximum);
-			}
 			const auto* program = _shaderManager->GetShader("ParticleInstanced");
 			for (const auto& command : _filmParticleCommands)
 			{
+				// A glow of the copy takes its place in the sort
+				if (command.kind == ItemKind::Shell)
+				{
+					if (command.first < _filmGlowModels.size() && _filmGlowModels[command.first].has_value())
+					{
+						SubmitGlowShell(viewId, resources::HashIdentifier(MeshId::Creed), *_filmGlowModels[command.first],
+						                frame.shells[command.first], film.projection, false, 0);
+					}
+					continue;
+				}
 				const auto& material = frame.materials[command.material];
 				if (command.kind != ItemKind::Sprite || !textures.Contains(material.texture))
 				{
@@ -746,7 +923,6 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 				program->SetTextureSampler("s_alpha", 1, *alpha);
 				program->SetTextureSampler("s_landLuminosity", 6, GetLandLuminosity());
 				program->SetTextureSampler("s_landLight", 7, GetLandLightTexture());
-				program->SetUniformValue("u_islandExtent", &islandExtent);
 				bgfx::setState(BlendState(material.mode));
 				_plane->GetVertexBuffer().Bind();
 				bgfx::setInstanceDataBuffer(&instances, command.first, command.count);
@@ -811,32 +987,35 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 	}
 }
 
-void Renderer::DrawParticles(const DrawSceneDesc& desc) const
+void Renderer::DrawParticles(const DrawSceneDesc& desc, particles::draw::DrawStage stage) const
 {
-	const bool reflection = desc.viewId == RenderPass::Reflection;
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Particles);
+	const bool reflection = IsMirrorScene(desc.viewId);
 	if (desc.viewId != RenderPass::Main && !reflection)
 	{
 		return;
 	}
-	if (_warmingUp)
+	const bool afterHand = stage == particles::draw::DrawStage::AfterHand;
+	if (_warmingUp && afterHand)
 	{
 		WarmUpParticles(desc);
 	}
-	if (_particleFrame.items.empty())
+	const auto& particleFrame = desc.frame->effects.particles;
+	if (particleFrame.items.empty())
 	{
 		return;
 	}
 	auto section = Locator::profiler::value().BeginScoped(reflection ? Profiler::Stage::ReflectionDrawParticles
 	                                                                 : Profiler::Stage::MainPassDrawParticles);
 	const auto origin = desc.camera->GetOrigin();
-	particles::draw::Order(_particleFrame, origin, reflection ? std::nullopt : HandPoint(), _particleCommands,
-	                       _particleSpriteOrder);
+	particles::draw::Order(particleFrame, origin, reflection ? std::nullopt : HandPoint(*desc.frame), _particleCommands,
+	                       _particleSpriteOrder, _particleOrderLists, stage);
 	// A vortex's swirl is drawn before the land, after the sea in the sky's pass, which keeps its order. Its sprites
 	// follow the others' in the one buffer of instances.
 	_particleBeforeLandCommands.clear();
-	if (!reflection)
+	if (!reflection && afterHand)
 	{
-		particles::draw::OrderBeforeLand(_particleFrame, _particleBeforeLandCommands, _particleBeforeLandSprites);
+		particles::draw::OrderBeforeLand(particleFrame, _particleBeforeLandCommands, _particleBeforeLandSprites);
 		const auto offset = static_cast<uint32_t>(_particleSpriteOrder.size());
 		for (auto& command : _particleBeforeLandCommands)
 		{
@@ -848,42 +1027,336 @@ void Renderer::DrawParticles(const DrawSceneDesc& desc) const
 		_particleSpriteOrder.insert(_particleSpriteOrder.end(), _particleBeforeLandSprites.begin(),
 		                            _particleBeforeLandSprites.end());
 	}
-	SubmitParticleFrame(desc, _particleFrame, _particleCommands, _particleSpriteOrder, _particleBeforeLandCommands, origin);
+	if (_particleCommands.empty() && _particleBeforeLandCommands.empty())
+	{
+		return;
+	}
+	// The effects of the objects of the land's draw list come in the turns of their objects, among the other draws of the
+	// objects
+	if (stage != particles::draw::DrawStage::ListedObjects)
+	{
+		SubmitParticleFrame(desc, particleFrame, _particleCommands, _particleSpriteOrder, _particleBeforeLandCommands, origin);
+		return;
+	}
+	_particleTurns.clear();
+	std::ranges::transform(_particleCommands, std::back_inserter(_particleTurns),
+	                       [this](const particles::draw::Command& command) {
+		                       return _listedTurns.TurnOf(listed_draw_order::Source::ParticleGroup, command.group);
+	                       });
+	const ListedTurnsEnd end(*this);
+	SubmitParticleFrame(desc, particleFrame, _particleCommands, _particleSpriteOrder, _particleBeforeLandCommands, origin,
+	                    _particleTurns);
+}
+
+void Renderer::DrawLearningBulbs(const DrawSceneDesc& desc) const
+{
+	const auto& particleFrame = desc.frame->effects.particles;
+	if ((desc.viewId != RenderPass::Main && !IsMirrorScene(desc.viewId)) || particleFrame.meshes.empty())
+	{
+		return;
+	}
+	particles::draw::MeshesWithLearningWords(particleFrame, _learningBulbMeshes);
+	// The bulbs come in the order of their marks. The words of a mark go just before its bulb, so the words of a later
+	// mark show over the bulb of an earlier mark.
+	const bool withWords = desc.viewId == RenderPass::Main && desc.submitLearningWords;
+	for (size_t mark = 0; mark < _learningBulbMeshes.size(); ++mark)
+	{
+		if (withWords)
+		{
+			desc.submitLearningWords(static_cast<uint32_t>(mark));
+		}
+		DrawParticleMesh(desc, particleFrame.meshes[_learningBulbMeshes[mark]], graphics::zsort::k_AfterSolidBeforeSorted);
+	}
+}
+
+void Renderer::DrawTownBeliefParticles(const DrawSceneDesc& desc, entt::entity centre,
+                                       const view_frustum::Frustum* seenBy) const
+{
+	const bool reflection = IsMirrorScene(desc.viewId);
+	if (desc.viewId != RenderPass::Main && !reflection)
+	{
+		return;
+	}
+	const auto& effects = desc.frame->effects;
+	const auto frames = effects.TownBeliefs();
+	const auto found = std::ranges::find(frames, centre, &DrawnEffects::TownBelief::centre);
+	if (found == frames.end() || found->frame.items.empty())
+	{
+		return;
+	}
+	// Symbols that are all out of the view put no pixel on the screen
+	if (seenBy != nullptr && found->spriteBox.has_value() &&
+	    !view_frustum::SeesWorldBox(*seenBy, found->spriteBox->first, found->spriteBox->second))
+	{
+		return;
+	}
+	const auto origin = desc.camera->GetOrigin();
+	particles::draw::Order(found->frame, origin, reflection ? std::nullopt : HandPoint(*desc.frame), _townBeliefCommands,
+	                       _townBeliefSpriteOrder, _townBeliefOrderLists);
+	SubmitParticleFrame(desc, found->frame, _townBeliefCommands, _townBeliefSpriteOrder, {}, origin);
+}
+
+void Renderer::DrawTownBeliefCentres(const DrawSceneDesc& desc, std::span<const entt::entity> centres,
+                                     const view_frustum::Frustum* seenBy, const std::function<void(size_t)>& drawColumn) const
+{
+	const bool reflection = IsMirrorScene(desc.viewId);
+	const bool drawsSymbols = desc.viewId == RenderPass::Main || reflection;
+	const auto& effects = desc.frame->effects;
+	const auto frames = effects.TownBeliefs();
+	const auto origin = desc.camera->GetOrigin();
+	const auto hand = drawsSymbols && !reflection ? HandPoint(*desc.frame) : std::nullopt;
+
+	// The draws of each centre whose symbols are in the layout, in turn. Symbols that are all out of the view put no
+	// pixel on the screen. Only the symbols that the pass draws get their sprites.
+	auto& draws = _townBeliefSymbolDraws;
+	auto& commands = _townBeliefSymbolCommands;
+	auto& places = _townBeliefSymbolSprites;
+	draws.clear();
+	commands.clear();
+	places.clear();
+	for (const auto centre : centres)
+	{
+		TownBeliefSymbolDraw draw {};
+		const auto found = drawsSymbols ? std::ranges::find(frames, centre, &DrawnEffects::TownBelief::centre) : frames.end();
+		if (found != frames.end() && found->symbolRun.has_value())
+		{
+			draw.laid = true;
+			draw.run = *found->symbolRun;
+			draw.firstCommand = static_cast<uint32_t>(commands.size());
+			draw.firstSprite = static_cast<uint32_t>(places.size());
+			const auto& box = found->spriteBox;
+			if (seenBy == nullptr || !box.has_value() || view_frustum::SeesWorldBox(*seenBy, box->first, box->second))
+			{
+				particles::draw::OrderSymbols(effects.townBeliefSymbols, draw.run, origin, hand, commands, places,
+				                              _townBeliefSymbolLists);
+			}
+			draw.commandCount = static_cast<uint32_t>(commands.size()) - draw.firstCommand;
+			draw.spriteCount = static_cast<uint32_t>(places.size()) - draw.firstSprite;
+		}
+		draws.push_back(draw);
+	}
+
+	// All the sprites of the pass in one buffer of instances, in the order drawn. When the buffer has no room for all of
+	// them, each centre asks for its own sprites, as a frame of its own does. The symbols' sprites go to the GPU in fewer
+	// bytes, with a shader that puts the same pixels on the screen. If one sprite does not have the shape of a symbol's
+	// sprite, all the sprites of the pass go in the full size.
+	using particles::sprites::SpriteInstance;
+	using particles::sprites::SymbolSpriteInstance;
+	const auto* fullProgram = _shaderManager->GetShader("ParticleInstanced");
+	const auto* symbolProgram = _shaderManager->GetShader("ParticleSymbol");
+	const bool asSymbols = symbolProgram != nullptr && std::ranges::all_of(places, [&effects](uint32_t place) {
+		                       return effects.townBeliefSymbols.SymbolShaped(place);
+	                       });
+	const auto* program = asSymbols ? symbolProgram : fullProgram;
+	const auto stride = static_cast<uint16_t>(asSymbols ? sizeof(SymbolSpriteInstance) : sizeof(SpriteInstance));
+	const auto fill = [&effects, &places, asSymbols, stride](bgfx::InstanceDataBuffer& instances, uint32_t first,
+	                                                         uint32_t count) {
+		bgfx::allocInstanceDataBuffer(&instances, count, stride);
+		const auto sprites = std::span(places).subspan(first, count);
+		if (asSymbols)
+		{
+			auto* out = reinterpret_cast<SymbolSpriteInstance*>(instances.data);
+			for (const auto place : sprites)
+			{
+				*out++ = effects.townBeliefSymbols.SymbolSprite(place);
+			}
+			return;
+		}
+		auto* out = reinterpret_cast<SpriteInstance*>(instances.data);
+		for (const auto place : sprites)
+		{
+			*out++ = effects.townBeliefSymbols.Sprite(place);
+		}
+	};
+	const auto total = static_cast<uint32_t>(places.size());
+	bgfx::InstanceDataBuffer passInstances {};
+	const bool onePass = total > 0 && bgfx::getAvailInstanceDataBuffer(total, stride) >= total;
+	if (onePass)
+	{
+		fill(passInstances, 0, total);
+	}
+
+	const auto& textures = Locator::resources::value().GetTextures();
+	// The uniforms of the program, found by name one time for all the centres of the pass. The symbols' shader reads no
+	// light of the land.
+	std::optional<ProgramUniform> diffuse;
+	std::optional<ProgramUniform> alpha;
+	std::optional<ProgramUniform> landLuminosity;
+	std::optional<ProgramUniform> landLight;
+	if (program != nullptr)
+	{
+		diffuse.emplace(*program, "s_diffuse");
+		alpha.emplace(*program, "s_alpha");
+		if (!asSymbols)
+		{
+			landLuminosity.emplace(*program, "s_landLuminosity");
+			landLight.emplace(*program, "s_landLight");
+		}
+	}
+	const auto viewId = static_cast<bgfx::ViewId>(TranslucentView(desc.viewId));
+	// Each run of sprites makes the same calls as in the draw of a frame of its own
+	const auto submit = [&](const TownBeliefSymbolDraw& draw) {
+		if (draw.spriteCount == 0 || program == nullptr)
+		{
+			return;
+		}
+		bgfx::InstanceDataBuffer ownInstances {};
+		uint32_t base = 0;
+		if (!onePass)
+		{
+			if (bgfx::getAvailInstanceDataBuffer(draw.spriteCount, stride) < draw.spriteCount)
+			{
+				return;
+			}
+			fill(ownInstances, draw.firstSprite, draw.spriteCount);
+			base = draw.firstSprite;
+		}
+		const auto& instances = onePass ? passInstances : ownInstances;
+		const auto& run = effects.townBeliefSymbols.Run(draw.run);
+		for (const auto& command : std::span(commands).subspan(draw.firstCommand, draw.commandCount))
+		{
+			const auto& material = *run.materials.at(command.material);
+			if (!textures.Contains(material.texture))
+			{
+				continue;
+			}
+			const auto texture = textures.Handle(material.texture);
+			// A sheet without an alpha of its own takes its alpha from its red
+			const auto alphaTexture =
+			    textures.Contains(material.alphaTexture) ? textures.Handle(material.alphaTexture) : texture;
+			diffuse->Set(0, *texture);
+			alpha->Set(1, *alphaTexture);
+			bgfx::setState(BlendState(material.mode));
+			// The sprites tinted by the land read its light
+			if (!asSymbols)
+			{
+				landLuminosity->Set(6, GetLandLuminosity());
+				landLight->Set(7, GetLandLightTexture());
+			}
+			_plane->GetVertexBuffer().Bind();
+			bgfx::setInstanceDataBuffer(&instances, command.first - base, command.count);
+			program->Submit(viewId, command.depth);
+		}
+	};
+
+	for (size_t place = 0; place < centres.size(); ++place)
+	{
+		drawColumn(place);
+		const auto& draw = draws[place];
+		if (draw.laid)
+		{
+			submit(draw);
+		}
+		else
+		{
+			DrawTownBeliefParticles(desc, centres[place], seenBy);
+		}
+	}
 }
 
 void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::draw::Frame& frame,
                                    std::span<const particles::draw::Command> commands, std::span<const uint32_t> spriteOrder,
-                                   std::span<const particles::draw::Command> beforeLand, const glm::vec3& origin) const
+                                   std::span<const particles::draw::Command> beforeLand, const glm::vec3& origin,
+                                   std::span<const uint32_t> turns) const
 {
-	const bool reflection = desc.viewId == RenderPass::Reflection;
+	const bool reflection = IsMirrorScene(desc.viewId);
 	const auto& textures = Locator::resources::value().GetTextures();
+	// Only the kinds that the commands draw go to the GPU
+	const auto draws = [&commands, &beforeLand](ItemKind kind) {
+		const auto ofKind = [kind](const particles::draw::Command& command) { return command.kind == kind; };
+		return std::ranges::any_of(commands, ofKind) || std::ranges::any_of(beforeLand, ofKind);
+	};
 
-	// Every sprite of the pass in one buffer of instances, in the order drawn
-	bgfx::InstanceDataBuffer instances {};
-	constexpr auto k_Stride = static_cast<uint16_t>(sizeof(particles::sprites::SpriteInstance));
-	const auto spriteCount = static_cast<uint32_t>(spriteOrder.size());
-	const bool haveSprites = spriteCount > 0 && bgfx::getAvailInstanceDataBuffer(spriteCount, k_Stride) >= spriteCount;
-	if (haveSprites)
-	{
-		bgfx::allocInstanceDataBuffer(&instances, spriteCount, k_Stride);
-		auto* out = reinterpret_cast<particles::sprites::SpriteInstance*>(instances.data);
-		for (const auto index : spriteOrder)
+	// Every sprite of the pass in one of two buffers of instances, in the order drawn. The sprites of a command that all
+	// have the shape of a symbol's sprite go to the GPU in fewer bytes, with a shader that puts the same pixels on the
+	// screen. The sprites of the other commands go in the full size. The frame keeps the shape of each sprite when it
+	// adds the sprite. A frame with no marks gets the shape from the sprite.
+	using particles::sprites::HasSymbolShape;
+	using particles::sprites::SpriteInstance;
+	using particles::sprites::SymbolSpriteInstance;
+	using particles::sprites::ToSymbolSprite;
+	const bool shapesMarked = frame.SpriteShapesMarked();
+	const auto symbolShaped = [&frame, shapesMarked](uint32_t index) {
+		return shapesMarked ? frame.spriteSymbolShapes[index] != 0 : HasSymbolShape(frame.sprites[index]);
+	};
+	const auto* symbolProgram = _shaderManager->GetShader("ParticleSymbol");
+	auto& spritePlaces = _particleSpritePlaces;
+	spritePlaces.assign(commands.size() + beforeLand.size(), ParticleSpritePlace {});
+	uint32_t fullCount = 0;
+	uint32_t symbolCount = 0;
+	const auto spritesOf = [&spriteOrder](const particles::draw::Command& command) {
+		return spriteOrder.subspan(command.first, command.count);
+	};
+	const auto placeCommands = [&](std::span<const particles::draw::Command> list, size_t firstPlace) {
+		for (size_t i = 0; i < list.size(); ++i)
 		{
-			*out++ = frame.sprites[index];
+			const auto& command = list[i];
+			if (command.kind != ItemKind::Sprite)
+			{
+				continue;
+			}
+			auto& place = spritePlaces[firstPlace + i];
+			place.symbol = symbolProgram != nullptr && std::ranges::all_of(spritesOf(command), symbolShaped);
+			auto& count = place.symbol ? symbolCount : fullCount;
+			place.first = count;
+			count += command.count;
 		}
+	};
+	placeCommands(commands, 0);
+	placeCommands(beforeLand, commands.size());
+	bgfx::InstanceDataBuffer fullInstances {};
+	bgfx::InstanceDataBuffer symbolInstances {};
+	constexpr auto k_FullStride = static_cast<uint16_t>(sizeof(SpriteInstance));
+	constexpr auto k_SymbolStride = static_cast<uint16_t>(sizeof(SymbolSpriteInstance));
+	const bool haveFullSprites = fullCount > 0 && bgfx::getAvailInstanceDataBuffer(fullCount, k_FullStride) >= fullCount;
+	if (haveFullSprites)
+	{
+		bgfx::allocInstanceDataBuffer(&fullInstances, fullCount, k_FullStride);
 	}
+	const bool haveSymbolSprites =
+	    symbolCount > 0 && bgfx::getAvailInstanceDataBuffer(symbolCount, k_SymbolStride) >= symbolCount;
+	if (haveSymbolSprites)
+	{
+		bgfx::allocInstanceDataBuffer(&symbolInstances, symbolCount, k_SymbolStride);
+	}
+	const auto fillCommands = [&](std::span<const particles::draw::Command> list, size_t firstPlace) {
+		for (size_t i = 0; i < list.size(); ++i)
+		{
+			const auto& command = list[i];
+			const auto& place = spritePlaces[firstPlace + i];
+			if (command.kind != ItemKind::Sprite || (place.symbol ? !haveSymbolSprites : !haveFullSprites))
+			{
+				continue;
+			}
+			if (place.symbol)
+			{
+				auto* out = reinterpret_cast<SymbolSpriteInstance*>(symbolInstances.data) + place.first;
+				for (const auto index : spritesOf(command))
+				{
+					*out++ = ToSymbolSprite(frame.sprites[index]);
+				}
+			}
+			else
+			{
+				auto* out = reinterpret_cast<SpriteInstance*>(fullInstances.data) + place.first;
+				for (const auto index : spritesOf(command))
+				{
+					*out++ = frame.sprites[index];
+				}
+			}
+		}
+	};
+	fillCommands(commands, 0);
+	fillCommands(beforeLand, commands.size());
 
-	// Every ribbon's corners in one buffer, two triangles to a segment
+	// Every ribbon's corners in one buffer. The shared static indices make two triangles of each segment.
 	bgfx::TransientVertexBuffer chainVertices {};
-	bgfx::TransientIndexBuffer chainIndices {};
 	bool haveChains = false;
-	if (!frame.chains.empty())
+	if (!frame.chains.empty() && draws(ItemKind::Chain))
 	{
 		const auto layout = ChainLayout();
 		const auto vertexCount = static_cast<uint32_t>(frame.chainVertices.size());
-		const uint32_t indexCount = vertexCount / k_CornersPerSegment * static_cast<uint32_t>(k_SegmentIndices.size());
-		haveChains = bgfx::getAvailTransientVertexBuffer(vertexCount, layout) >= vertexCount &&
-		             bgfx::getAvailTransientIndexBuffer(indexCount, true) >= indexCount;
+		haveChains = bgfx::getAvailTransientVertexBuffer(vertexCount, layout) >= vertexCount;
 		if (haveChains)
 		{
 			bgfx::allocTransientVertexBuffer(&chainVertices, vertexCount, layout);
@@ -896,30 +1369,19 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 				    corners.subspan(chain.firstVertex, static_cast<size_t>(chain.segments) * k_CornersPerSegment),
 				    std::span(frame.chainJoints).subspan(chain.firstJoint, chain.segments + 1), origin);
 			}
-			bgfx::allocTransientIndexBuffer(&chainIndices, indexCount, true);
-			auto* index = reinterpret_cast<uint32_t*>(chainIndices.data);
-			for (uint32_t corner = 0; corner < vertexCount; corner += k_CornersPerSegment)
+			if (!_ribbonQuads)
 			{
-				for (const auto offset : k_SegmentIndices)
-				{
-					*index++ = corner + offset;
-				}
+				_ribbonQuads = std::make_unique<QuadIndices>(k_SegmentIndices);
 			}
 		}
 	}
 
-	glm::vec4 islandExtent(0.0f);
-	if (Locator::terrainSystem::has_value())
-	{
-		const auto extent = Locator::terrainSystem::value().GetExtent();
-		islandExtent = glm::vec4(extent.minimum, extent.maximum);
-	}
 	// Every surface's points in one buffer and their triangles in another. The lit ones are lit as the game lights its
 	// models: each point by its normal against the light, seen from the surface's own frame.
 	bgfx::TransientVertexBuffer surfaceVertices {};
 	bgfx::TransientIndexBuffer surfaceIndices {};
 	bool haveSurfaces = false;
-	if (!frame.surfaces.empty())
+	if (!frame.surfaces.empty() && draws(ItemKind::Surface))
 	{
 		const auto layout = SurfaceLayout();
 		const auto vertexCount = static_cast<uint32_t>(frame.surfaceVertices.size());
@@ -955,7 +1417,34 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 
 	const auto* spriteProgram = _shaderManager->GetShader("ParticleInstanced");
 	const auto* chainProgram = _shaderManager->GetShader("ParticleChain");
-	const auto bindMaterial = [&](const ShaderProgram& program, uint32_t index) {
+	const auto* surfaceProgram = _shaderManager->GetShader("ParticleSurface");
+	// The uniforms of each program, found by name one time for all the draws of the pass
+	struct MaterialUniforms
+	{
+		ProgramUniform diffuse;
+		ProgramUniform alpha;
+	};
+	const auto materialUniformsOf = [](const ShaderProgram* program) {
+		std::optional<MaterialUniforms> uniforms;
+		if (program != nullptr)
+		{
+			uniforms.emplace(MaterialUniforms {.diffuse = ProgramUniform {*program, "s_diffuse"},
+			                                   .alpha = ProgramUniform {*program, "s_alpha"}});
+		}
+		return uniforms;
+	};
+	const auto spriteMaterial = materialUniformsOf(spriteProgram);
+	const auto symbolMaterial = materialUniformsOf(symbolProgram);
+	const auto chainMaterial = materialUniformsOf(chainProgram);
+	const auto surfaceMaterial = materialUniformsOf(surfaceProgram);
+	std::optional<ProgramUniform> spriteLandLuminosity;
+	std::optional<ProgramUniform> spriteLandLight;
+	if (spriteProgram != nullptr)
+	{
+		spriteLandLuminosity.emplace(*spriteProgram, "s_landLuminosity");
+		spriteLandLight.emplace(*spriteProgram, "s_landLight");
+	}
+	const auto bindMaterial = [&](const std::optional<MaterialUniforms>& uniforms, uint32_t index) {
 		const auto& material = frame.materials[index];
 		if (!textures.Contains(material.texture))
 		{
@@ -964,41 +1453,55 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 		const auto texture = textures.Handle(material.texture);
 		// A sheet without an alpha of its own takes its alpha from its red
 		const auto alpha = textures.Contains(material.alphaTexture) ? textures.Handle(material.alphaTexture) : texture;
-		program.SetTextureSampler("s_diffuse", 0, *texture);
-		program.SetTextureSampler("s_alpha", 1, *alpha);
+		uniforms->diffuse.Set(0, *texture);
+		uniforms->alpha.Set(1, *alpha);
 		bgfx::setState(BlendState(material.mode));
 		return true;
 	};
-	const auto submit = [&](const particles::draw::Command& command, bgfx::ViewId viewId) {
+	// The view of this pass, for the test of each model
+	const auto seenBy = SceneFrustum(desc);
+	const auto submit = [&](const particles::draw::Command& command, const ParticleSpritePlace& place, bgfx::ViewId viewId) {
 		switch (command.kind)
 		{
 		case ItemKind::Sprite:
-			if (haveSprites && bindMaterial(*spriteProgram, command.material))
+			if (place.symbol)
+			{
+				// The symbols' shader reads no light of the land
+				if (haveSymbolSprites && bindMaterial(symbolMaterial, command.material))
+				{
+					_plane->GetVertexBuffer().Bind();
+					bgfx::setInstanceDataBuffer(&symbolInstances, place.first, command.count);
+					symbolProgram->Submit(viewId, command.depth);
+				}
+			}
+			else if (haveFullSprites && bindMaterial(spriteMaterial, command.material))
 			{
 				// The sprites tinted by the land read its light
-				spriteProgram->SetTextureSampler("s_landLuminosity", 6, GetLandLuminosity());
-				spriteProgram->SetTextureSampler("s_landLight", 7, GetLandLightTexture());
-				spriteProgram->SetUniformValue("u_islandExtent", &islandExtent);
+				spriteLandLuminosity->Set(6, GetLandLuminosity());
+				spriteLandLight->Set(7, GetLandLightTexture());
 				_plane->GetVertexBuffer().Bind();
-				bgfx::setInstanceDataBuffer(&instances, command.first, command.count);
+				bgfx::setInstanceDataBuffer(&fullInstances, place.first, command.count);
 				spriteProgram->Submit(viewId, command.depth);
 			}
 			break;
 		case ItemKind::Chain:
 		{
 			const auto& chain = frame.chains[command.first];
-			if (haveChains && bindMaterial(*chainProgram, command.material))
+			if (haveChains && bindMaterial(chainMaterial, command.material))
 			{
+				// The indices of the ribbon's segments, from its first corner in the buffer
+				if (!_ribbonQuads->Bind(chain.firstVertex / k_CornersPerSegment, chain.segments))
+				{
+					bgfx::discard();
+					break;
+				}
 				bgfx::setVertexBuffer(0, &chainVertices);
-				bgfx::setIndexBuffer(&chainIndices,
-				                     chain.firstVertex / k_CornersPerSegment * static_cast<uint32_t>(k_SegmentIndices.size()),
-				                     chain.segments * static_cast<uint32_t>(k_SegmentIndices.size()));
 				chainProgram->Submit(viewId, command.depth);
 			}
 			break;
 		}
 		case ItemKind::Mesh:
-			DrawParticleMesh(desc, frame.meshes[command.first], command.depth);
+			DrawParticleMesh(desc, frame.meshes[command.first], command.depth, &seenBy);
 			break;
 		case ItemKind::Mist:
 			DrawParticleMist(desc, frame.mists[command.first], command.depth);
@@ -1006,8 +1509,7 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 		case ItemKind::Surface:
 		{
 			const auto& surface = frame.surfaces[command.first];
-			const auto* surfaceProgram = _shaderManager->GetShader("ParticleSurface");
-			if (haveSurfaces && bindMaterial(*surfaceProgram, command.material))
+			if (haveSurfaces && bindMaterial(surfaceMaterial, command.material))
 			{
 				// Its points are in the world; the game's surfaces face clockwise, which the mirrored reflection turns
 				bgfx::setTransform(glm::value_ptr(glm::mat4(1.0f)));
@@ -1031,18 +1533,23 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 		}
 	};
 	const auto translucentViewId = static_cast<bgfx::ViewId>(TranslucentView(desc.viewId));
-	for (const auto& command : commands)
+	for (size_t i = 0; i < commands.size(); ++i)
 	{
-		submit(command, translucentViewId);
+		if (i < turns.size())
+		{
+			TakeTurn(turns[i]);
+		}
+		submit(commands[i], spritePlaces[i], translucentViewId);
 	}
 	// Only the surfaces, sprites and ribbons of what is drawn before the land go in the sky's pass: a vortex's swirl is
 	// surfaces of revolution
 	const auto skyViewId = static_cast<bgfx::ViewId>(SkyPassOf(desc.viewId));
-	for (const auto& command : beforeLand)
+	for (size_t i = 0; i < beforeLand.size(); ++i)
 	{
+		const auto& command = beforeLand[i];
 		const bool inSkyPass =
 		    command.kind == ItemKind::Sprite || command.kind == ItemKind::Chain || command.kind == ItemKind::Surface;
-		submit(command, inSkyPass ? skyViewId : translucentViewId);
+		submit(command, spritePlaces[commands.size() + i], inSkyPass ? skyViewId : translucentViewId);
 	}
 }
 
@@ -1058,7 +1565,7 @@ void Renderer::WarmUpParticles(const DrawSceneDesc& desc) const
 			states.push_back(state);
 		}
 	}
-	const bool reflection = desc.viewId == RenderPass::Reflection;
+	const bool reflection = IsMirrorScene(desc.viewId);
 	const auto translucent = static_cast<bgfx::ViewId>(TranslucentView(desc.viewId));
 	// The sprites, the ribbons and the surfaces of what is drawn before the land go in the sky's pass of the main view
 	std::vector<bgfx::ViewId> views {translucent};
@@ -1087,6 +1594,28 @@ void Renderer::WarmUpParticles(const DrawSceneDesc& desc) const
 				_plane->GetVertexBuffer().Bind();
 				bgfx::setInstanceDataBuffer(&instances, instance++, 1);
 				program->Submit(view);
+			}
+		}
+	}
+	// A sprite in the shape of a symbol's sprite, of no size, for each way that sprites blend. The symbols of belief and
+	// the particle sprites of that shape use this shader.
+	constexpr auto k_SymbolStride = static_cast<uint16_t>(sizeof(particles::sprites::SymbolSpriteInstance));
+	const auto* symbolProgram = _shaderManager->GetShader("ParticleSymbol");
+	if (symbolProgram != nullptr && bgfx::getAvailInstanceDataBuffer(sprites, k_SymbolStride) >= sprites)
+	{
+		bgfx::InstanceDataBuffer instances {};
+		bgfx::allocInstanceDataBuffer(&instances, sprites, k_SymbolStride);
+		std::fill_n(reinterpret_cast<particles::sprites::SymbolSpriteInstance*>(instances.data), sprites,
+		            particles::sprites::SymbolSpriteInstance {});
+		uint32_t instance = 0;
+		for (const auto view : views)
+		{
+			for (const auto state : states)
+			{
+				bgfx::setState(state);
+				_plane->GetVertexBuffer().Bind();
+				bgfx::setInstanceDataBuffer(&instances, instance++, 1);
+				symbolProgram->Submit(view);
 			}
 		}
 	}
@@ -1132,13 +1661,12 @@ void Renderer::WarmUpParticles(const DrawSceneDesc& desc) const
 
 void Renderer::DrawIntroLight(const DrawSceneDesc& desc) const
 {
-	if (desc.viewId != RenderPass::Main || !Locator::introSystem::has_value())
+	if (desc.viewId != RenderPass::Main || !desc.frame->effects.introLight.has_value())
 	{
 		return;
 	}
-	const auto& intro = Locator::introSystem::value();
-	const auto* frame = intro.GetLightFrame();
-	if (frame == nullptr || frame->drawn.empty())
+	const auto* frame = &*desc.frame->effects.introLight;
+	if (frame->drawn.empty())
 	{
 		return;
 	}
@@ -1173,17 +1701,10 @@ void Renderer::DrawIntroLight(const DrawSceneDesc& desc) const
 		};
 	}
 	const auto* program = _shaderManager->GetShader("ParticleInstanced");
-	glm::vec4 islandExtent(0.0f);
-	if (Locator::terrainSystem::has_value())
-	{
-		const auto extent = Locator::terrainSystem::value().GetExtent();
-		islandExtent = glm::vec4(extent.minimum, extent.maximum);
-	}
 	program->SetTextureSampler("s_diffuse", 0, *textures.Handle(k_Sheet));
 	program->SetTextureSampler("s_alpha", 1, *textures.Handle(k_SheetAlpha));
 	program->SetTextureSampler("s_landLuminosity", 6, GetLandLuminosity());
 	program->SetTextureSampler("s_landLight", 7, GetLandLightTexture());
-	program->SetUniformValue("u_islandExtent", &islandExtent);
 	// Added to what is behind, writing no depth; near its end and once landed it shows through the land and the sea
 	auto state = BlendState(render_modes::Mode::AlphaTexturedAlphaAdditiveNz);
 	if (frame->throughEverything)
@@ -1195,5 +1716,5 @@ void Renderer::DrawIntroLight(const DrawSceneDesc& desc) const
 	bgfx::setInstanceDataBuffer(&instances, 0, count);
 	// Among what blends, by how far its head is from the camera
 	program->Submit(static_cast<bgfx::ViewId>(TranslucentView(desc.viewId)),
-	                zsort::Depth(intro.GetLightSortPoint(), desc.camera->GetOrigin()));
+	                zsort::Depth(desc.frame->effects.introLightSortPoint, desc.camera->GetOrigin()));
 }

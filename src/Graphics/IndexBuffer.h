@@ -12,9 +12,12 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
+#include "BufferRun.h"
 #include "GraphicsHandle.h"
 
 namespace bgfx
@@ -42,6 +45,9 @@ public:
 		/// A part of a large buffer that bgfx shares between many small lists. A new list then does not make a new
 		/// buffer on the GPU, which can take a quarter of a millisecond.
 		Shared,
+		/// A run of a page of the device's buffer pages, which many small lists of 16 bits share. Then a new list does not
+		/// take one of the device's buffers, of which the device has a limit.
+		Paged,
 	};
 
 	IndexBuffer() = delete;
@@ -50,13 +56,14 @@ public:
 
 	IndexBuffer(std::string name, const void* indices, uint32_t indexCount, Type type);
 	IndexBuffer(std::string name, const void* memory, Type type, Storage storage = Storage::Own);
+	/// An empty buffer for this count of indices of 16 bits, in a part of the shared buffer. The game writes runs of
+	/// indices into it later with Write.
+	IndexBuffer(std::string name, uint32_t capacity);
 
 	~IndexBuffer();
 
 	[[nodiscard]] uint32_t GetCount() const;
-	[[nodiscard]] uint32_t GetSize() const;
 	[[nodiscard]] uint32_t GetStride() const;
-	[[nodiscard]] Type GetType() const;
 
 	/// Whether bgfx made the buffer; one it couldn't make isn't drawn
 	[[nodiscard]] bool IsValid() const noexcept;
@@ -66,6 +73,8 @@ public:
 	/// Tells the graphics device that the game gives the indices again after a restore of the device. The device then
 	/// keeps no copy of the indices.
 	void SetContentsGivenAgain() const;
+	/// Writes a run of indices into an empty buffer, from the first index on. The run must fit in the buffer.
+	void Write(uint32_t firstIndex, std::span<const uint16_t> indices) const;
 	/// Gives the bytes of all the indices again after a restore of the device
 	void GiveContentsAgain(std::vector<uint8_t> bytes) const;
 
@@ -79,6 +88,8 @@ private:
 	IndexBufferHandle _handle;
 	DynamicIndexBufferHandle _sharedHandle;
 	Storage _storage {Storage::Own};
+	/// The run of the indices in a buffer page, after the device made it
+	std::optional<BufferRun> _run;
 };
 
 } // namespace openblack::graphics

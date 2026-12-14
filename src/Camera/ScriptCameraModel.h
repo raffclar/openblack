@@ -65,6 +65,33 @@ inline constexpr float k_ArrivedDistanceSquared = 0.001f;
 {
 	return taken && !insideTemple;
 }
+/// While the player is inside the temple, the scripts read the position and the focus of the camera as one point far
+/// out of the world. This value is the same on each of the three axes.
+inline constexpr float k_OutOfWorld = 50000.0f;
+/// The position or the focus of the camera that a script reads. While the player is inside the temple, it is the point
+/// far out of the world. Else it is the reported point, or the middle of the axes of the world before the first report.
+[[nodiscard]] inline glm::vec3 ScriptCameraRead(std::optional<glm::vec3> reported, bool insideTemple)
+{
+	if (insideTemple)
+	{
+		return glm::vec3(k_OutOfWorld);
+	}
+	return reported.value_or(glm::vec3(0.0f));
+}
+/// The scripts' answers that depend on the temple use the last view report of the player. Before the first report, the
+/// player is outside the temple. In a game alone, the world's turns stop in the temple, and only the temple's own turns
+/// run the scripts there. No report comes from the temple, so the temple of this computer tells it.
+[[nodiscard]] constexpr bool InsideTempleByReport(std::optional<bool> reportedInsideTemple, bool networkGame,
+                                                  bool localInsideTemple)
+{
+	return reportedInsideTemple.value_or(false) || (!networkGame && localInsideTemple);
+}
+/// SET_CAMERA_POSITION changes the script's camera only while no two-thing camera has control. Else the script's
+/// position is ignored, and no warning is given.
+[[nodiscard]] constexpr bool SetPositionReachesScriptCamera(bool inDualView)
+{
+	return !inDualView;
+}
 /// The camera is kept within a sphere of 3500 around the middle of the world, at (2560, 0, 2560)
 inline constexpr float k_WorldCentre = 2560.0f;
 inline constexpr float k_WorldRadiusSquared = 1.225e7f;
@@ -242,6 +269,33 @@ struct DualSettings
 /// Where the two-thing camera is sent: it looks at the middle of the two things, raised by a quarter of their heights,
 /// from its heading turned with the line between them; the pitch is first held at least the lowest
 [[nodiscard]] View DualView(const DualThing& first, const DualThing& second, DualSettings& settings);
+
+/// The arrow keys move the two-thing camera by whole steps of 400 a second of the camera's frame time. Left and
+/// forwards count as negative.
+inline constexpr float k_DualKeyStepPerSecond = 400.0f;
+/// The keys tilt it by this much a step, and keep its pitch from an eighth of a half turn down to 7/16 of a half turn up
+inline constexpr float k_DualKeyTilt = 0.002f;
+inline constexpr float k_DualKeyLowestPitch = -std::numbers::pi_v<float> / 4.0f;
+inline constexpr float k_DualKeyHighestPitch = 1.37444687f;
+/// With the zoom key, each step along makes it stand farther back by a 500th, to at most 20 times
+inline constexpr float k_DualKeyZoomSteps = 500.0f;
+inline constexpr float k_DualKeyZoomStep = 0.002f;
+inline constexpr float k_DualKeyHighestZoom = 20.0f;
+/// The arrow keys that the player holds for a two-thing camera
+struct DualKeys
+{
+	bool left {false};
+	bool right {false};
+	bool forwards {false};
+	bool backwards {false};
+	/// The zoom key: the keys along zoom instead of tilt
+	bool zoom {false};
+};
+/// The whole steps of a key in a frame of the camera's frame time. Left wins over right, and forwards over backwards.
+[[nodiscard]] int32_t DualKeyStep(bool negative, bool positive, float frameSeconds);
+/// The keys turn the two-thing camera across the screen by a half turn for each width of the screen. The keys along
+/// tilt it, or with the zoom key move it nearer or farther.
+void TurnDualByKeys(DualSettings& settings, const DualKeys& keys, float frameSeconds, int32_t screenWidth);
 /// Where a camera following a thing is sent: its heading and pitch from the thing, the pitch at least the lowest; the
 /// heading turned with the thing when it is relative
 [[nodiscard]] glm::vec3 FollowOrigin(const FollowedThing& thing, FollowSettings& settings);
@@ -341,6 +395,8 @@ public:
 	bool ReleaseDualView();
 	/// Whether a two-thing camera has taken over: the script's own commands then don't reach the camera
 	[[nodiscard]] bool InDualView() const { return !_duals.empty(); }
+	/// The player's arrow keys turn, tilt or zoom the two-thing camera on top; nothing without one
+	void TurnDualViewByKeys(const script_camera::DualKeys& keys, float frameSeconds, int32_t screenWidth);
 	/// Once a game turn, the two-thing cameras whose things have gone let go; until then they frame them where they were
 	/// last seen. When the one on top lets go, the one below, or the script's own, takes over again.
 	void LetGoOfGoneThings();

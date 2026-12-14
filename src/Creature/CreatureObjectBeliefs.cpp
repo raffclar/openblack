@@ -56,8 +56,10 @@ openblack::creature_object_beliefs::Tested openblack::creature_object_beliefs::T
 
 bool openblack::creature_object_beliefs::SightChangesTests(const std::optional<Tested>& before, const Belief& after)
 {
+	// The compare reads the belief and makes no copy of what the tests read
 	return !before.has_value() || after.kind == creature_tree::belief_types::k_Villager ||
-	       after.kind == creature_tree::belief_types::k_Creature || TestedOf(after) != *before;
+	       after.kind == creature_tree::belief_types::k_Creature || after.place != before->place ||
+	       after.attributes != before->attributes;
 }
 
 bool openblack::creature_object_beliefs::BlockedRecently(const Belief& belief, uint32_t turn, bool fixed)
@@ -106,12 +108,16 @@ Store::Added Store::Add(entt::entity thing, uint32_t kind, map_coords::MapCoords
 		// Every place is taken: the belief at the oldest-kept marker gives way, and the marker stays where it is
 		slot = pool.oldest.value_or(0);
 		const auto replaced = pool.slots.at(slot)->thing;
-		_contents.index.erase(replaced);
+		if (const auto at = IndexAt(replaced); at != _contents.index.end() && at->thing == replaced)
+		{
+			_contents.index.erase(at);
+		}
 		_places.Erase(replaced);
 	}
 	_orders.reset();
 	pool.slots.at(slot) = Belief {.thing = thing, .kind = kind, .place = place, .order = ++_contents.made};
-	_contents.index[thing] = Place {.kind = kind, .slot = slot};
+	// The thing has no entry here: the search above found no belief about it
+	_contents.index.insert(IndexAt(thing), IndexEntry {.thing = thing, .place = Place {.kind = kind, .slot = slot}});
 	_places.Set(thing, Place {.kind = kind, .slot = slot});
 	return {.belief = &*pool.slots.at(slot), .isNew = true};
 }
@@ -121,8 +127,10 @@ const Belief* Store::Find(entt::entity thing) const
 	// The fast index does not keep the no-thing value
 	if (thing == entt::null)
 	{
-		const auto known = _contents.index.find(thing);
-		return known != _contents.index.end() ? &*_contents.pools.at(known->second.kind).slots.at(known->second.slot) : nullptr;
+		const auto known = IndexAt(thing);
+		return known != _contents.index.end() && known->thing == thing
+		           ? &*_contents.pools.at(known->place.kind).slots.at(known->place.slot)
+		           : nullptr;
 	}
 	const auto known = _places.Find(thing);
 	return known.has_value() ? &*_contents.pools.at(known->kind).slots.at(known->slot) : nullptr;
@@ -131,6 +139,60 @@ const Belief* Store::Find(entt::entity thing) const
 Belief* Store::Find(entt::entity thing)
 {
 	return const_cast<Belief*>(std::as_const(*this).Find(thing));
+}
+
+const Belief* Store::FindNear(entt::entity thing, BeliefPlace place) const
+{
+	// The store keeps at most one belief about a thing. Thus a place that holds a belief about the thing holds the
+	// belief that Find gives.
+	if (place.kind < _contents.pools.size())
+	{
+		const auto& slots = _contents.pools[place.kind].slots;
+		if (place.slot < slots.size() && slots[place.slot].has_value() && slots[place.slot]->thing == thing)
+		{
+			return &*slots[place.slot];
+		}
+	}
+	return Find(thing);
+}
+
+std::vector<IndexEntry>::iterator Store::IndexAt(entt::entity thing)
+{
+	return std::ranges::lower_bound(_contents.index, thing, std::less {}, &IndexEntry::thing);
+}
+
+std::vector<IndexEntry>::const_iterator Store::IndexAt(entt::entity thing) const
+{
+	return std::ranges::lower_bound(_contents.index, thing, std::less {}, &IndexEntry::thing);
+}
+
+void Store::SortIndex()
+{
+	auto& index = _contents.index;
+	// Usually each number is larger than the number before it, and then the index stays as it is
+	const auto outOfOrder = std::ranges::adjacent_find(
+	    index, [](const IndexEntry& first, const IndexEntry& next) { return first.thing >= next.thing; });
+	if (outOfOrder == index.end())
+	{
+		return;
+	}
+	// The same entries as a map that a load fills in the saved order: each thing in the order of the numbers, with the
+	// place of its last saved entry
+	std::ranges::stable_sort(index, std::less {}, &IndexEntry::thing);
+	std::vector<IndexEntry> unique;
+	unique.reserve(index.size());
+	for (const auto& entry : index)
+	{
+		if (!unique.empty() && unique.back().thing == entry.thing)
+		{
+			unique.back() = entry;
+		}
+		else
+		{
+			unique.push_back(entry);
+		}
+	}
+	index = std::move(unique);
 }
 
 void Store::Reindex()
@@ -248,12 +310,12 @@ void ThingIndex::Grow()
 
 bool Store::Forget(entt::entity thing)
 {
-	const auto known = _contents.index.find(thing);
-	if (known == _contents.index.end())
+	const auto known = IndexAt(thing);
+	if (known == _contents.index.end() || known->thing != thing)
 	{
 		return false;
 	}
-	const auto [kind, slot] = known->second;
+	const auto [kind, slot] = known->place;
 	_orders.reset();
 	_contents.index.erase(known);
 	_places.Erase(thing);
@@ -348,10 +410,20 @@ const Store::KeptOrders& Store::Orders() const
 		auto newest = NewestFirstOf(_contents.pools, _contents.index.size());
 		// The list of whole things comes first, then the list of all other things. Each list keeps the newest first.
 		auto listed = newest;
-		std::ranges::stable_partition(listed, [this](const Place& at) {
+		const auto others = std::ranges::stable_partition(listed, [this](const Place& at) {
 			return InListOfWholeThings(_contents.pools.at(at.kind).slots.at(at.slot)->kind);
 		});
-		_orders = KeptOrders {.newestFirst = std::move(newest), .inListOrder = std::move(listed)};
+		const auto wholeThings = static_cast<size_t>(std::distance(listed.begin(), others.begin()));
+		std::vector<entt::entity> things;
+		things.reserve(listed.size());
+		std::ranges::transform(listed, std::back_inserter(things),
+		                       [this](const Place& at) { return _contents.pools.at(at.kind).slots.at(at.slot)->thing; });
+		_orders = KeptOrders {
+		    .newestFirst = std::move(newest),
+		    .inListOrder = std::move(listed),
+		    .inListThings = std::move(things),
+		    .wholeThings = wholeThings,
+		};
 	}
 	return *_orders;
 }
@@ -375,6 +447,19 @@ std::vector<const Belief*> Store::HeldInListOrder() const
 	return HeldAt(Orders().inListOrder);
 }
 
+void Store::ThingsInListOrder(std::vector<entt::entity>& things) const
+{
+	const auto& kept = Orders().inListThings;
+	things.assign(kept.begin(), kept.end());
+}
+
+void Store::ThingsInListOrder(std::vector<entt::entity>& things, std::vector<BeliefPlace>& places) const
+{
+	ThingsInListOrder(things);
+	const auto& order = Orders().inListOrder;
+	places.assign(order.begin(), order.end());
+}
+
 std::vector<Belief> Store::All() const
 {
 	std::vector<Belief> all;
@@ -394,8 +479,11 @@ std::vector<Belief> Store::All() const
 
 uint32_t openblack::creature_object_beliefs::SweepCells(float shownSize)
 {
-	// Worked out as the game does, in the FPU's extended precision, then truncated
-	const auto across = static_cast<uint32_t>(static_cast<int32_t>(std::sqrt(static_cast<double>(shownSize) * 60.0 + 160.0)));
+	// The game works this out in float steps (its FPU keeps 24 bits), in this order, then truncates the root
+	constexpr float k_CellsSquaredPerSize = 60.0f;
+	constexpr float k_CellsSquaredAtSizeZero = 160.0f;
+	const float squared = (shownSize * k_CellsSquaredPerSize) + k_CellsSquaredAtSizeZero;
+	const auto across = static_cast<uint32_t>(static_cast<int32_t>(std::sqrt(squared)));
 	const auto side = (across >> 1) * 2 + 1;
 	return side * side;
 }

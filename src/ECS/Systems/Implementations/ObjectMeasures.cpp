@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ObjectMeasures.h"
 
@@ -17,6 +18,7 @@
 
 #include "3D/CreatureBody.h"
 #include "3D/L3DMesh.h"
+#include "3D/MapCoords.h"
 #include "Animals/FishFarmRules.h"
 #include "Common/GUtilsDistance.h"
 #include "Creature/CreatureCastMoves.h"
@@ -25,6 +27,7 @@
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureLocomotion.h"
+#include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
@@ -39,8 +42,10 @@
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Registry.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/ThingModel.h"
 #include "ECS/WorshipSites.h"
+#include "Fire/FireModel.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/ResourcePiles.h"
@@ -215,14 +220,19 @@ float object_measures::DistanceFromObject(const Registry& registry, entt::entity
 	       (TwoDRadius(registry, other) + TwoDRadius(registry, entity));
 }
 
-glm::vec2 object_measures::InspectPoint(const Registry& registry, entt::entity entity)
+map_coords::MapCoords object_measures::InspectPlace(const Registry& registry, entt::entity entity)
 {
-	const auto& transform = registry.Get<const Transform>(entity);
 	if (registry.AllOf<WorshipSite>(entity))
 	{
-		return worship_site::CentreOnLand(transform.position, transform.rotation, transform.scale.x);
+		// The middle changes from metres to a map position, with its height above the ground there
+		const auto& transform = registry.Get<const Transform>(entity);
+		const auto middle = worship_site::CentreOnLand(transform.position, transform.rotation, transform.scale.x);
+		const glm::vec3 point {middle.x, transform.position.y, middle.y};
+		return map_coords::FromWorld(point, [](const map_coords::MapCoords& coords) {
+			return Locator::terrainSystem::has_value() ? map_coords::GroundAt(Locator::terrainSystem::value(), coords) : 0.0f;
+		});
 	}
-	return glm::xz(transform.position);
+	return ecs::thing_map_place::Of(registry, entity);
 }
 
 float object_measures::NavRadius(const Registry& registry, entt::entity creature)
@@ -239,6 +249,77 @@ float object_measures::Height(const Registry& registry, entt::entity entity)
 	}
 	const auto half = HalfExtentsOf(registry, MeasuredPart(registry, entity));
 	return half.has_value() ? 2.0f * half->y : 0.0f;
+}
+
+float object_measures::FireRadius(const Registry& registry, entt::entity entity)
+{
+	const auto reach = registry.AllOf<WorshipSite>(entity) ? fire::FireReach::WorshipSite
+	                   : registry.AllOf<DeadTree>(entity)  ? fire::FireReach::ShareOfHeight
+	                                                       : fire::FireReach::Radius;
+	return fire::DefaultFireRadius(reach, TwoDRadius(registry, entity), Height(registry, entity));
+}
+
+namespace
+{
+/// The middle of the box of the model of a dead or felled tree across the land, as the tree lies. None for every other
+/// thing, and for a dead tree without a model.
+std::optional<glm::vec2> DeadTreeModelMiddle(const ecs::Registry& registry, entt::entity entity)
+{
+	if (!registry.AllOf<DeadTree>(entity) || !Locator::resources::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto model = ecs::thing_model::ModelOf(registry, entity);
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	if (!model.has_value() || !meshes.Contains(*model))
+	{
+		return std::nullopt;
+	}
+	const auto& transform = registry.Get<const Transform>(entity);
+	const auto middle = meshes.Handle(*model)->GetBoundingBox().Center();
+	return object_measures::PlacedAcrossLand(middle, transform.rotation, transform.scale.x, transform.position);
+}
+} // namespace
+
+glm::vec2 object_measures::FireMiddle(const Registry& registry, entt::entity entity)
+{
+	const auto& transform = registry.Get<const Transform>(entity);
+	if (registry.AllOf<WorshipSite>(entity))
+	{
+		return worship_site::CentreOnLand(transform.position, transform.rotation, transform.scale.x);
+	}
+	// Every other thing measures from its map position: a creature from where its last turn put it. A dead tree without a
+	// model does the same.
+	if (const auto middle = DeadTreeModelMiddle(registry, entity); middle.has_value())
+	{
+		return *middle;
+	}
+	const auto place = ecs::thing_map_place::Of(registry, entity);
+	return {map_coords::ToMetres(place.x), map_coords::ToMetres(place.z)};
+}
+
+glm::ivec2 object_measures::FireMiddlePlace(const Registry& registry, entt::entity entity)
+{
+	// A worship site and a dead or felled tree with a model change their fire middle from metres to whole map units
+	if (registry.AllOf<WorshipSite>(entity))
+	{
+		return map_coords::WholeXZ(map_coords::FromMetres(FireMiddle(registry, entity)));
+	}
+	if (const auto middle = DeadTreeModelMiddle(registry, entity); middle.has_value())
+	{
+		return map_coords::WholeXZ(map_coords::FromMetres(*middle));
+	}
+	// Every other thing gives its own map position
+	return map_coords::WholeXZ(ecs::thing_map_place::Of(registry, entity));
+}
+
+glm::vec2 object_measures::PlacedAcrossLand(glm::vec3 point, const glm::mat3& rotation, float scale, glm::vec3 position)
+{
+	// The game scales each entry of the turn first, and then adds the axes in this order
+	const glm::mat3 scaled(rotation[0] * scale, rotation[1] * scale, rotation[2] * scale);
+	const float x = scaled[2].x * point.z + scaled[1].x * point.y + scaled[0].x * point.x + position.x;
+	const float z = scaled[2].z * point.z + scaled[1].z * point.y + scaled[0].z * point.x + position.z;
+	return {x, z};
 }
 
 float object_measures::PlaceAltitude(const Registry& registry, entt::entity entity)

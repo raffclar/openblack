@@ -137,6 +137,18 @@ AnimId living::VillagerLandedClip(LandingPose pose, bool carrying)
 	}
 }
 
+bool living::VillagerLeavesHandFor(VillagerStates next)
+{
+	const bool death = next >= VillagerStates::SetDying && next <= VillagerStates::Downed;
+	return next == VillagerStates::Flying || next == VillagerStates::Landed || death;
+}
+
+bool living::VillagerLeavesFlightFor(VillagerStates next)
+{
+	return next == VillagerStates::InHand || next == VillagerStates::Landed || next == VillagerStates::Dying ||
+	       next == VillagerStates::Dead || next == VillagerStates::Drowning;
+}
+
 AnimalClips living::ClipsOf(AnimalInfo kind)
 {
 	switch (kind)

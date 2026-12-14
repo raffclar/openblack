@@ -7,14 +7,13 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerDiscipleWork.h"
 
 #include <optional>
 #include <vector>
-
-#include <glm/gtx/vec_swizzle.hpp>
 
 #include "3D/MapCoords.h"
 #include "Common/GUtilsDistance.h"
@@ -35,6 +34,7 @@
 #include "ECS/Systems/TownDesireSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/TownWorkshops.h"
 #include "ECS/VillagerBreedingRules.h"
 #include "ECS/VillagerCarry.h"
@@ -74,11 +74,6 @@ void SetTopState(LivingAction& action, VillagerStates state)
 	Locator::livingActionSystem::value().VillagerSetState(action, LivingAction::Index::Top, state, false);
 }
 
-glm::vec2 GroundOf(entt::entity entity)
-{
-	return glm::xz(Entities().Get<const Transform>(entity).position);
-}
-
 std::optional<entt::entity> ValidTown(entt::entity town)
 {
 	const auto& registry = Entities();
@@ -97,12 +92,13 @@ bool IsFunctional(std::optional<entt::entity> building)
 	return building.has_value() && Entities().Valid(*building) && villager_home::IsFunctional(*building);
 }
 
-/// Whether the villager has got to a point, as near as its step in whole units
-bool AreWeThere(entt::entity villager, glm::vec2 point)
+/// Whether the villager has got to a map position, as near as its step in whole units. The villager is where the map
+/// keeps it.
+bool AreWeThere(entt::entity villager, const map_coords::MapCoords& point)
 {
 	const auto* wallHug = Entities().TryGet<const WallHug>(villager);
 	const auto speed = static_cast<float>(wall_hug::WholeSpeed(wallHug != nullptr ? wallHug->speed : 0.0f));
-	return villager_work::AreWeThere(map_coords::FromMetres(GroundOf(villager)), map_coords::FromMetres(point), speed, 0.0f);
+	return villager_work::AreWeThere(thing_map_place::Of(Entities(), villager), point, speed, 0.0f);
 }
 
 /// The villager's larger load (wood when as much as food) and how much of it there is, none when it carries nothing
@@ -148,13 +144,13 @@ std::optional<entt::entity> BestWorkshop(entt::entity villager)
 	const auto workshops = WorkshopsOf(*town);
 	std::vector<disciple_work::WorkshopFacts> facts;
 	facts.reserve(workshops.size());
-	const auto here = GroundOf(villager);
+	const auto here = thing_map_place::Of(Entities(), villager);
 	for (const auto workshop : workshops)
 	{
 		// The workshop wants wood while it has room for a scaffold, or while it lacks the wood for one
 		const auto& abode = Entities().Get<const Abode>(workshop);
 		const int32_t room = Locator::workshopSystem::has_value() ? Locator::workshopSystem::value().RoomOf(workshop) : 0;
-		facts.push_back({.metresAway = gutils::GetDistanceInMetres(here, GroundOf(workshop)),
+		facts.push_back({.metresAway = gutils::GetDistanceInMetres(here, thing_map_place::Of(Entities(), workshop)),
 		                 .wantsWood = disciple_work::WorkshopWantsWood(room, abode.woodAmount, ScaffoldWood()),
 		                 .functional = villager_home::IsFunctional(workshop)});
 	}
@@ -174,6 +170,9 @@ bool IsAbout(entt::entity villager)
 	return villager_breeding::CanBeCalledOn(
 	    Locator::livingActionSystem::value().VillagerGetFinalState(registry.Get<const LivingAction>(villager)));
 }
+
+/// The place where the preaching of a new missionary starts: the corner of the map
+constexpr glm::vec3 k_PreachingStart {0.0f, 0.0f, 0.0f};
 
 /// A missionary stops preaching: freed if still one, its reaction ended
 void StopPreaching(entt::entity control)
@@ -200,7 +199,9 @@ void StartPreaching(entt::entity villager, entt::entity town, PlayerNames player
 		return;
 	}
 	const auto* info = VillagerInfoOf(registry.Get<const Villager>(villager));
-	const auto position = registry.Get<const Transform>(villager).position;
+	// The preaching starts at the corner of the map, as in the game, and spreads there at once (vanilla-bugs 2429). It
+	// moves to the missionary at the next turn of the town.
+	const auto position = k_PreachingStart;
 	const auto control = registry.Create();
 	registry.Assign<Transform>(control, position, glm::mat3(1.0f), glm::vec3(1.0f));
 	const auto reaction = Locator::reactionSystem::value().Create({
@@ -219,8 +220,8 @@ void StartPreaching(entt::entity villager, entt::entity town, PlayerNames player
 uint32_t villager_disciple_work::CheckTrader(LivingAction& action)
 {
 	const auto villager = EntityOf(action);
-	auto* disciple = Entities().TryGet<Disciple>(villager);
-	const auto tradeTown = disciple != nullptr ? ValidTown(disciple->tradeTown) : std::nullopt;
+	auto* trade = Entities().TryGet<DiscipleTrade>(villager);
+	const auto tradeTown = trade != nullptr ? ValidTown(trade->town) : std::nullopt;
 	if (!tradeTown.has_value() || !Locator::townDesireSystem::has_value())
 	{
 		return 0;
@@ -232,7 +233,7 @@ uint32_t villager_disciple_work::CheckTrader(LivingAction& action)
 	{
 		return SetTraderNothingToDo(action, *tradeTown);
 	}
-	disciple->tradeResource = *resource;
+	trade->resource = *resource;
 	const auto& person = Entities().Get<const Villager>(villager);
 	const auto* info = VillagerInfoOf(person);
 	if (info == nullptr)
@@ -240,7 +241,8 @@ uint32_t villager_disciple_work::CheckTrader(LivingAction& action)
 		return 0;
 	}
 	// Its fullness is that of its larger load, whatever it is to carry; the food limit stands for both
-	const auto here = GroundOf(villager);
+	// The distances are between map positions
+	const auto here = thing_map_place::Of(Entities(), villager);
 	const auto leg = disciple_work::ChooseTradeLeg(
 	    LargerLoad(person).second, info->maxTraderFoodCarried,
 	    gutils::GetDistanceInMetres(here, villager_build::ResourceDropoffPos(villager, *resource)),
@@ -253,25 +255,25 @@ uint32_t villager_disciple_work::CheckTrader(LivingAction& action)
 uint32_t villager_disciple_work::TraderFetch(LivingAction& action)
 {
 	const auto villager = EntityOf(action);
-	const auto* disciple = Entities().TryGet<const Disciple>(villager);
-	if (disciple == nullptr)
+	const auto* trade = Entities().TryGet<const DiscipleTrade>(villager);
+	if (trade == nullptr)
 	{
 		return 0;
 	}
 	const auto& person = Entities().Get<const Villager>(villager);
 	const auto* info = VillagerInfoOf(person);
-	if (info == nullptr || (disciple->tradeResource != ResourceType::Food && disciple->tradeResource != ResourceType::Wood))
+	if (info == nullptr || (trade->resource != ResourceType::Food && trade->resource != ResourceType::Wood))
 	{
 		return 0;
 	}
-	const auto limit = disciple->tradeResource == ResourceType::Food ? info->maxTraderFoodCarried : info->maxTraderWoodCarried;
+	const auto limit = trade->resource == ResourceType::Food ? info->maxTraderFoodCarried : info->maxTraderWoodCarried;
 	const auto [carried, held] = LargerLoad(person);
 	const auto amount = disciple_work::TradeFetchAmount(limit, held);
-	const auto tradeTown = disciple->tradeTown;
+	const auto tradeTown = trade->town;
 	// Deviation #30: vanilla asked for the resource already carried
-	const auto result = villager_build::ArrivesAtStoragePitForResource(
-	    action, disciple_work::TradeFetchResource(carried, disciple->tradeResource), amount, VillagerStates::DecideWhatToDo,
-	    VillagerStates::DecideWhatToDo);
+	const auto result =
+	    villager_build::ArrivesAtStoragePitForResource(action, disciple_work::TradeFetchResource(carried, trade->resource),
+	                                                   amount, VillagerStates::DecideWhatToDo, VillagerStates::DecideWhatToDo);
 	if (result == 0)
 	{
 		return SetTraderNothingToDo(action, tradeTown);
@@ -282,8 +284,8 @@ uint32_t villager_disciple_work::TraderFetch(LivingAction& action)
 uint32_t villager_disciple_work::TraderDeliver(LivingAction& action)
 {
 	const auto villager = EntityOf(action);
-	const auto* disciple = Entities().TryGet<const Disciple>(villager);
-	const auto tradeTown = disciple != nullptr ? ValidTown(disciple->tradeTown) : std::nullopt;
+	const auto* trade = Entities().TryGet<const DiscipleTrade>(villager);
+	const auto tradeTown = trade != nullptr ? ValidTown(trade->town) : std::nullopt;
 	// It leaves its load at the store of the town that it trades with. What it delivers leaves the count of what the
 	// people of its own town carry.
 	return villager_build::DropOffAtStoragePit(action, tradeTown.value_or(entt::null));
@@ -300,7 +302,7 @@ uint32_t villager_disciple_work::CheckSupplyWorkshop(LivingAction& action)
 	const auto& person = Entities().Get<const Villager>(villager);
 	if (person.woodHeld != 0)
 	{
-		villager_footpath::SetupMoveToOnFootpath(action, *workshop, villager_home::ArrivePosition(*workshop),
+		villager_footpath::SetupMoveToOnFootpath(action, *workshop, villager_home::ArrivePlace(*workshop),
 		                                         VillagerStates::ArrivesAtWorkshopForDropOff);
 		return 1;
 	}
@@ -308,7 +310,7 @@ uint32_t villager_disciple_work::CheckSupplyWorkshop(LivingAction& action)
 	if (pit.has_value() && Entities().Valid(*pit) &&
 	    Locator::resourceStoreSystem::value().GetResource(*pit, ResourceType::Wood) > 0)
 	{
-		villager_footpath::SetupMoveToOnFootpath(action, *pit, villager_home::ArrivePosition(*pit),
+		villager_footpath::SetupMoveToOnFootpath(action, *pit, villager_home::ArrivePlace(*pit),
 		                                         VillagerStates::ArrivesAtStoragePitForWorkshopMaterials);
 		return 1;
 	}
@@ -325,7 +327,7 @@ uint32_t villager_disciple_work::ArrivesAtWorkshopForDropOff(LivingAction& actio
 	}
 	if (const auto workshop = BestWorkshop(villager))
 	{
-		const auto door = villager_home::ArrivePosition(*workshop);
+		const auto door = villager_home::ArrivePlace(*workshop);
 		if (!AreWeThere(villager, door))
 		{
 			villager_footpath::SetupMoveToOnFootpath(action, *workshop, door, VillagerStates::ArrivesAtWorkshopForDropOff);
@@ -354,7 +356,7 @@ uint32_t villager_disciple_work::ArrivesAtStoragePitForWorkshopMaterials(LivingA
 	const auto pit = villager_build::StoreOf(person, ValidTown(person.town).value_or(entt::null));
 	if (IsFunctional(pit))
 	{
-		const auto door = villager_home::ArrivePosition(*pit);
+		const auto door = villager_home::ArrivePlace(*pit);
 		if (!AreWeThere(villager, door))
 		{
 			villager_footpath::SetupMoveToOnFootpath(action, *pit, door,
@@ -381,7 +383,7 @@ uint32_t villager_disciple_work::MissionaryDisciple(LivingAction& action)
 	auto& registry = Entities();
 	auto& towns = Locator::townSystem::value();
 	// The nearest building of any town, any player's or none: not necessarily the one it was put down by
-	const auto abode = towns.NearestBuilding(GroundOf(villager));
+	const auto abode = towns.NearestBuilding(thing_map_place::Of(registry, villager));
 	if (abode == entt::null || !registry.Valid(abode))
 	{
 		SetTopState(action, VillagerStates::DecideWhatToDo);

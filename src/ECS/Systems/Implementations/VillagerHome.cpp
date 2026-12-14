@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerHome.h"
 
@@ -21,6 +22,7 @@
 #include <glm/gtx/vec_swizzle.hpp>
 
 #include "3D/L3DMesh.h"
+#include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
@@ -58,7 +60,9 @@
 #include "ECS/Systems/PathfindingSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/ThingModel.h"
+#include "ECS/TownCensus.h"
 #include "ECS/VillagerAfterDeath.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerNeeds.h"
@@ -85,24 +89,18 @@
 
 using namespace openblack;
 using namespace openblack::ecs::components;
-namespace components = openblack::ecs::components;
 namespace villager_home = openblack::ecs::villager_home;
 namespace routine = openblack::ecs::villager_routine;
-namespace villager_flock = openblack::ecs::villager_flock;
 namespace needs = openblack::ecs::villager_needs;
 namespace villager_age = openblack::ecs::villager_age;
 namespace world_objects = openblack::ecs::world_objects;
 namespace villager_fire = openblack::ecs::villager_fire;
 namespace villager_build = openblack::ecs::villager_build;
-namespace villager_footpath = openblack::ecs::villager_footpath;
 namespace villager_forester = openblack::ecs::villager_forester;
 namespace villager_fisherman = openblack::ecs::villager_fisherman;
-namespace villager_disciple = openblack::ecs::villager_disciple;
 namespace villager_food = openblack::ecs::villager_food;
-namespace villager_checks = openblack::ecs::villager_checks;
 namespace villager_worship = openblack::ecs::villager_worship;
 namespace wall_hug = openblack::ecs::wall_hug;
-namespace walk_arrival = openblack::ecs::walk_arrival;
 using ClearAreaFilter = openblack::ecs::systems::TownSystemInterface::ClearAreaFilter;
 
 namespace
@@ -223,20 +221,17 @@ float FacingOf(entt::entity villager)
 	return -portable_math::Atan2(-x.z, x.x) - glm::radians(90.0f);
 }
 
-/// Turns the villager towards a point, by at most a step of the game's angles
-void LookAtPos(entt::entity villager, glm::vec2 point, int32_t step)
+/// Turns the villager towards a point in whole map units, by at most a step of the game's angles
+void LookAtPos(entt::entity villager, const map_coords::MapCoords& point, int32_t step)
 {
 	auto& transform = WorldRegistry().Get<Transform>(villager);
-	const auto target = static_cast<int32_t>(gutils::GetAngleFromXZ(glm::xz(transform.position), point));
-	const auto facing = static_cast<int32_t>(gutils::ConvertAngle3DToGame(FacingOf(villager)));
-	const int32_t difference = target - facing;
-	int32_t angle = target;
-	if (std::abs(difference) >= step)
-	{
-		const bool forwards = difference < 1 ? std::abs(difference) > 0x3FF : difference < 0x400;
-		angle = (facing + (forwards ? step : -step)) & gutils::k_GameAngleMask;
-	}
-	openblack::ecs::living_facing::FaceGameAngle(WorldRegistry(), villager, static_cast<uint16_t>(angle));
+	const auto target =
+	    static_cast<int32_t>(gutils::GetAngleFromXZ(map_coords::FromMetres(glm::xz(transform.position)), point));
+	// The turn starts from the game angle that the walk keeps. Only a villager with no walk takes the angle of its model.
+	const auto kept = openblack::ecs::living_facing::WalkGameAngleOf(WorldRegistry(), villager);
+	const auto facing =
+	    kept.has_value() ? static_cast<int32_t>(*kept) : static_cast<int32_t>(gutils::ConvertAngle3DToGame(FacingOf(villager)));
+	openblack::ecs::living_facing::FaceGameAngle(WorldRegistry(), villager, gutils::LookStep(facing, target, step).angle);
 }
 
 /// Where the walk holds the villager, in whole map units: where it last put it, unless something else has moved it since
@@ -476,12 +471,11 @@ uint32_t HomeNothingToDo(LivingAction& action)
 
 /// What blocks a spot to lie down by a tree: a sleeper lying down, or a thing with the fixed mark, close to the tree past
 /// its size. A tree has no fixed mark, so the tree does not block its own spot.
-bool BlocksTreeTent(entt::entity thing, glm::vec2 tree)
+bool BlocksTreeTent(entt::entity thing, const map_coords::MapCoords& tree)
 {
 	auto& registry = WorldRegistry();
-	const auto* transform = registry.TryGet<const Transform>(thing);
-	if (transform == nullptr ||
-	    gutils::GetDistanceInMetres(tree, glm::xz(transform->position)) - world_objects::SizeOf(thing).radius >=
+	if (!registry.AllOf<Transform>(thing) ||
+	    gutils::GetDistanceInMetres(tree, ecs::thing_map_place::Of(registry, thing)) - world_objects::SizeOf(thing).radius >=
 	        routine::k_TentTreeCrowd)
 	{
 		return false;
@@ -494,13 +488,14 @@ bool BlocksTreeTent(entt::entity thing, glm::vec2 tree)
 }
 
 /// A spot to lie down by a tree, on its far side from what is near it; none when two things are near it. With nothing
-/// near it, the spot is on the side of the tree that is towards the villager.
-std::optional<glm::vec2> TreeTentPos(entt::entity tree, glm::vec2 villager)
+/// near it, the spot is on the side of the tree that is towards the villager. The search and the spot use map positions.
+std::optional<map_coords::MapCoords> TreeTentPos(entt::entity tree, const map_coords::MapCoords& villager)
 {
+	const auto& registry = WorldRegistry();
 	const auto& map = Locator::entitiesMap::value();
-	const auto at = PositionOf(tree);
-	std::optional<glm::vec2> blocker;
-	auto cell = map_coords::CellOf(at);
+	const auto at = ecs::thing_map_place::Of(registry, tree);
+	std::optional<map_coords::MapCoords> blocker;
+	auto cell = map_coords::Cell(at);
 	map_coords::Spiral spiral;
 	for (int32_t count = 9; count != 0; --count)
 	{
@@ -514,13 +509,13 @@ std::optional<glm::vec2> TreeTentPos(entt::entity tree, glm::vec2 villager)
 			{
 				return std::nullopt;
 			}
-			blocker = PositionOf(thing);
+			blocker = ecs::thing_map_place::Of(registry, thing);
 		}
 		const auto& step = spiral.Next();
 		cell += glm::ivec2(step.x, step.z);
 	}
 	const float angle = blocker.has_value() ? gutils::Get3DAngleFromXZ(*blocker, at) : gutils::Get3DAngleFromXZ(at, villager);
-	return routine::Polar(at, angle, routine::k_TentTreeGap);
+	return routine::StepFrom(at, angle, routine::k_TentTreeGap);
 }
 
 } // namespace
@@ -537,7 +532,7 @@ bool villager_home::AreWeThere(entt::entity villager, glm::ivec2 point)
 	return walk_arrival::WithinAStep(WalkPositionOf(villager), point, speed);
 }
 
-std::optional<glm::vec2> villager_home::PosOutsideAbode(entt::entity villager)
+std::optional<map_coords::MapCoords> villager_home::PosOutsideAbode(entt::entity villager)
 {
 	const auto abode = AbodeOf(villager);
 	if (abode == entt::null)
@@ -545,26 +540,31 @@ std::optional<glm::vec2> villager_home::PosOutsideAbode(entt::entity villager)
 		return std::nullopt;
 	}
 	// Out from its door, about an eighth of a half turn either side, a step or two from it
-	return routine::PosOutsideDoor(PositionOf(abode), ArrivePosition(abode), FloatRandom());
+	return routine::PosOutsideDoor(thing_map_place::Of(WorldRegistry(), abode), ArrivePlace(abode), FloatRandom());
 }
 
 bool villager_home::Collides(glm::vec2 point)
 {
-	return routine::OpenSpotCollides(villager_flock::CellCollision(map_coords::FromMetres(point)));
+	return Collides(map_coords::FromMetres(point));
+}
+
+bool villager_home::Collides(const map_coords::MapCoords& place)
+{
+	return routine::OpenSpotCollides(villager_flock::CellCollision(place));
 }
 
 namespace
 {
 
 /// Whether a villager lies down in the open within reach of a spiral point
-bool SleeperNear(glm::ivec2 cell, glm::vec2 point)
+bool SleeperNear(const map_coords::MapCoords& point)
 {
 	auto& registry = WorldRegistry();
-	for (const auto thing : Locator::entitiesMap::value().GetAllInCell(cell))
+	for (const auto thing : Locator::entitiesMap::value().GetAllInCell(map_coords::Cell(point)))
 	{
 		const auto* action = registry.TryGet<const LivingAction>(thing);
 		if (action != nullptr && registry.AllOf<Villager>(thing) &&
-		    gutils::GetDistanceInMetres(point, PositionOf(thing)) < routine::k_TentSleeperGap &&
+		    gutils::GetDistanceInMetres(point, ecs::thing_map_place::Of(registry, thing)) < routine::k_TentSleeperGap &&
 		    State(*action, LivingAction::Index::Top) == VillagerStates::SleepInTent)
 		{
 			return true;
@@ -573,8 +573,9 @@ bool SleeperNear(glm::ivec2 cell, glm::vec2 point)
 	return false;
 }
 
-/// A spot for the villager to lie down for the night without a home: by a tree near it, or in the open about a point
-std::optional<glm::vec2> GetTentPos(entt::entity villager, glm::vec2 spot)
+/// A spot for the villager to lie down for the night without a home: by a tree near it, or in the open about a point.
+/// The search uses map positions and changes the spot in whole map units.
+std::optional<map_coords::MapCoords> GetTentPos(entt::entity villager, map_coords::MapCoords spot)
 {
 	if (!Locator::entitiesMap::has_value())
 	{
@@ -582,36 +583,36 @@ std::optional<glm::vec2> GetTentPos(entt::entity villager, glm::vec2 spot)
 	}
 	auto& registry = WorldRegistry();
 	const auto& map = Locator::entitiesMap::value();
-	const auto tree = ecs::nearest_search::FindNearest(
-	    map_coords::FromMetres(PositionOf(villager)), routine::k_TentTreeSearch, [&](glm::ivec2 cell) {
-		    std::vector<ecs::nearest_search::Candidate> found;
-		    for (const auto thing : map.GetAllInCell(cell))
-		    {
-			    if (registry.AllOf<Tree, Transform>(thing))
-			    {
-				    found.push_back({.entity = thing, .at = map_coords::FromMetres(PositionOf(thing))});
-			    }
-		    }
-		    return found;
-	    });
+	const auto here = ecs::thing_map_place::Of(registry, villager);
+	const auto tree = ecs::nearest_search::FindNearest(here, routine::k_TentTreeSearch, [&](glm::ivec2 cell) {
+		std::vector<ecs::nearest_search::Candidate> found;
+		for (const auto thing : map.GetAllInCell(cell))
+		{
+			if (registry.AllOf<Tree, Transform>(thing))
+			{
+				found.push_back({.entity = thing, .at = ecs::thing_map_place::Of(registry, thing)});
+			}
+		}
+		return found;
+	});
 	if (tree != entt::null)
 	{
-		if (const auto byTree = TreeTentPos(tree, PositionOf(villager)); byTree.has_value())
+		if (const auto byTree = TreeTentPos(tree, here); byTree.has_value())
 		{
 			return byTree;
 		}
 	}
 	for (uint32_t tries = 0; tries < routine::k_TentTries; ++tries)
 	{
-		if (!villager_home::Collides(spot))
+		if (!routine::OpenSpotCollides(ecs::villager_flock::CellCollision(spot)))
 		{
 			// The spot is taken if a sleeper lies near any point of a spiral walked from it; it ends where the walk does
 			bool free = true;
-			auto coords = map_coords::FromMetres(spot);
+			auto coords = spot;
 			map_coords::Spiral spiral;
 			for (int32_t count = 9; count != 0; --count)
 			{
-				if (free && SleeperNear(map_coords::Cell(coords), map_coords::ToMetres(coords)))
+				if (free && SleeperNear(coords))
 				{
 					free = false;
 				}
@@ -619,7 +620,7 @@ std::optional<glm::vec2> GetTentPos(entt::entity villager, glm::vec2 spot)
 			}
 			if (free)
 			{
-				return map_coords::ToMetres(coords);
+				return coords;
 			}
 		}
 		spot = routine::TentRetry(spot, FloatRandom());
@@ -628,20 +629,21 @@ std::optional<glm::vec2> GetTentPos(entt::entity villager, glm::vec2 spot)
 }
 
 /// Gets the villager to where it sits about: down where it is when there is room, else to room near it, else to the
-/// spot its kind of sitting about finds
+/// spot its kind of sitting about finds. The villager's place, the centre and the steps are in whole map units.
 template <typename SpotFinder>
-void GetMeToMyChillOutPos(LivingAction& action, SpotFinder findSpot, glm::vec2 centre, float radius,
-                          std::optional<glm::vec2> lookAt)
+void GetMeToMyChillOutPos(LivingAction& action, SpotFinder findSpot, const map_coords::MapCoords& centre, float radius,
+                          std::optional<map_coords::MapCoords> lookAt)
 {
 	const auto villager = EntityOf(action);
-	const auto position = PositionOf(villager);
+	const auto walk = WalkPositionOf(villager);
+	const map_coords::MapCoords position {.x = walk.x, .z = walk.y, .altitude = 0.0f};
 	const float distance = gutils::GetDistanceInMetres(centre, position);
 	auto& towns = Locator::townSystem::value();
 	if (distance <= radius)
 	{
 		auto spot = position;
 		const float room = k_SitDownRoom * world_objects::SizeOf(villager).radius;
-		if (towns.CheckForClearArea(spot, room, ClearAreaFilter::AnyObject, villager))
+		if (towns.CheckForClearAreaCoords(spot, room, ClearAreaFilter::AnyObject, villager))
 		{
 			if (lookAt.has_value())
 			{
@@ -652,10 +654,10 @@ void GetMeToMyChillOutPos(LivingAction& action, SpotFinder findSpot, glm::vec2 c
 		}
 		if (radius + k_SitDownTowards < distance)
 		{
-			spot = routine::Polar(spot, gutils::Get3DAngleFromXZ(spot, centre), k_SitDownTowards);
+			spot += gutils::GetPosFromAngle(gutils::Get3DAngleFromXZ(spot, centre), k_SitDownTowards);
 		}
 		if (const auto clear =
-		        towns.FindClearArea(spot, k_SitDownSearch, k_SitDownStep, room, ClearAreaFilter::AnyObject, villager);
+		        towns.FindClearAreaCoords(spot, k_SitDownSearch, k_SitDownStep, room, ClearAreaFilter::AnyObject, villager);
 		    clear.has_value())
 		{
 			villager_home::SetupMoveTo(action, *clear, FinalState(action));
@@ -669,20 +671,22 @@ void GetMeToMyChillOutPos(LivingAction& action, SpotFinder findSpot, glm::vec2 c
 }
 
 /// Where a villager sits about its town, near the gathering place on its own side
-std::optional<glm::vec2> GetChillOutPos(entt::entity villager)
+std::optional<map_coords::MapCoords> GetChillOutPos(entt::entity villager)
 {
 	const auto town = TownOf(villager);
 	if (town == entt::null)
 	{
 		return std::nullopt;
 	}
-	return routine::ChillOutPos(Locator::townSystem::value().GetCongregationPos(town), PositionOf(villager),
+	const auto walk = WalkPositionOf(villager);
+	return routine::ChillOutPos(Locator::townSystem::value().GetCongregationPos(town),
+	                            map_coords::MapCoords {.x = walk.x, .z = walk.y, .altitude = 0.0f},
 	                            Locator::infoConstants::value().town.maxDistanceFromCongreationPosThatPeopleChillOut,
 	                            FloatRandom());
 }
 
 /// Where a villager sits outside its house, about its door
-std::optional<glm::vec2> GetPosOutsideMyHouse(entt::entity villager)
+std::optional<map_coords::MapCoords> GetPosOutsideMyHouse(entt::entity villager)
 {
 	const auto abode = AbodeOf(villager);
 	if (abode == entt::null || TownOf(villager) == entt::null)
@@ -690,8 +694,8 @@ std::optional<glm::vec2> GetPosOutsideMyHouse(entt::entity villager)
 		return std::nullopt;
 	}
 	const float half = k_OutsideHouseShare * Locator::infoConstants::value().town.maxDistanceFromHouseThatPeopleChillOut;
-	return routine::PosOutside(PositionOf(abode), villager_home::ArrivePosition(abode), k_OutsideHouseDivisions, half, half,
-	                           FloatRandom());
+	return routine::PosOutside(ecs::thing_map_place::Of(WorldRegistry(), abode), villager_home::ArrivePlace(abode),
+	                           k_OutsideHouseDivisions, half, half, FloatRandom());
 }
 
 /// The town a vagrant can join: the nearest town within reach of any tribe, but only when that town is of its own
@@ -868,7 +872,7 @@ glm::vec2 villager_home::DoorPosition(entt::entity abode)
 	                                          registry.AnyOf<Field, FishFarm>(abode));
 	if (door == abode_door::Door::VillageCentre)
 	{
-		return abode_door::VillageCentreDoor(transform.position, transform.rotation, transform.scale);
+		return glm::xz(abode_door::VillageCentreDoor(transform.position, transform.rotation, transform.scale));
 	}
 	glm::vec3 point = transform.position;
 	// An altar has its model also while the game does not show it
@@ -884,6 +888,51 @@ glm::vec2 villager_home::DoorPosition(entt::entity abode)
 		}
 	}
 	return glm::xz(point);
+}
+
+map_coords::MapCoords villager_home::DoorPlace(entt::entity abode)
+{
+	auto& registry = WorldRegistry();
+	const auto& transform = registry.Get<const Transform>(abode);
+	const auto* info = registry.AllOf<Abode>(abode) ? world_objects::AbodeInfoOf(abode) : nullptr;
+	const auto door = abode_door::DoorOfThing(info != nullptr ? std::optional(info->abodeType) : std::nullopt,
+	                                          registry.AnyOf<Field, FishFarm>(abode));
+	std::optional<glm::vec2> doorMetres;
+	if (door == abode_door::Door::VillageCentre)
+	{
+		// The village centre's door keeps the height of its point above the land
+		const auto point = abode_door::VillageCentreDoor(transform.position, transform.rotation, transform.scale);
+		if (Locator::terrainSystem::has_value())
+		{
+			const auto& island = Locator::terrainSystem::value();
+			return abode_door::VillageCentreDoorPlace(
+			    point, [&island](const map_coords::MapCoords& place) { return map_coords::GroundAt(island, place); });
+		}
+		doorMetres = glm::xz(point);
+	}
+	else if (const auto model = thing_model::ModelOf(registry, abode); door == abode_door::Door::Model && model.has_value())
+	{
+		const auto& meshes = Locator::resources::value().GetMeshes();
+		if (meshes.Contains(*model))
+		{
+			if (const auto& modelDoor = meshes.Handle(*model)->GetDoorPos(); modelDoor.has_value())
+			{
+				doorMetres = glm::xz(transform.position + transform.rotation * (transform.scale * *modelDoor));
+			}
+		}
+	}
+	return abode_door::DoorPlace(door, doorMetres, thing_map_place::Of(registry, abode));
+}
+
+map_coords::MapCoords villager_home::ArrivePlace(entt::entity abode)
+{
+	auto& registry = WorldRegistry();
+	const auto* info = registry.AllOf<Abode>(abode) ? world_objects::AbodeInfoOf(abode) : nullptr;
+	if (info != nullptr && abode_door::ArrivesAtMiddle(info->abodeType))
+	{
+		return thing_map_place::Of(registry, abode);
+	}
+	return DoorPlace(abode);
 }
 
 glm::vec2 villager_home::ArrivePosition(entt::entity abode)
@@ -934,7 +983,7 @@ bool villager_home::SetStateWhenTappedOnAbode(entt::entity villager)
 	{
 		return false;
 	}
-	const auto spot = routine::PosOutsideDoor(PositionOf(abode), ArrivePosition(abode), FloatRandom());
+	const auto spot = routine::PosOutsideDoor(thing_map_place::Of(WorldRegistry(), abode), ArrivePlace(abode), FloatRandom());
 	// It decides afresh once it has yawned outside, and its needs and bed leave it be for that decision
 	Locator::livingActionSystem::value().VillagerSetState(*action, LivingAction::Index::Previous,
 	                                                      VillagerStates::DecideWhatToDo, true);
@@ -1147,7 +1196,7 @@ uint32_t villager_home::DoGoingHome(LivingAction& action, VillagerStates arrive,
 		}
 		else if (FinalState(action) != arrive)
 		{
-			villager_footpath::SetupMoveToOnFootpath(action, abode, ArrivePosition(abode), arrive);
+			villager_footpath::SetupMoveToOnFootpath(action, abode, ArrivePlace(abode), arrive);
 		}
 		return 1;
 	}
@@ -1157,13 +1206,15 @@ uint32_t villager_home::DoGoingHome(LivingAction& action, VillagerStates arrive,
 		SetTopState(action, VillagerStates::VagrantStart);
 		return 1;
 	}
-	// Homeless: towards its town from far off; near it, somewhere to lie down for the night, or a wander about
+	// Homeless: towards its town from far off; near it, somewhere to lie down for the night, or a wander about. All the
+	// spots are map positions.
 	const auto top = State(action, LivingAction::Index::Top);
-	const auto position = PositionOf(villager);
-	const auto townPosition = PositionOf(town);
+	const auto& registry = WorldRegistry();
+	const auto position = ecs::thing_map_place::Of(registry, villager);
+	const auto townPosition = ecs::thing_map_place::Of(registry, town);
 	auto end = top;
-	glm::vec2 goal;
-	if (gutils::GetDistanceInMetres(townPosition, position) > routine::k_FarFromTown)
+	map_coords::MapCoords goal;
+	if (gutils::GetDistanceInMetres(position, townPosition) > routine::k_FarFromTown)
 	{
 		goal = routine::TowardsTown(townPosition, position, FloatRandom());
 	}
@@ -1193,8 +1244,8 @@ uint32_t villager_home::ArrivesHome(LivingAction& action)
 		SetTopState(action, VillagerStates::HomelessStart);
 		return 0;
 	}
-	const auto door = ArrivePosition(abode);
-	if (!AreWeThere(villager, door))
+	const auto door = ArrivePlace(abode);
+	if (!AreWeThere(villager, glm::ivec2(door.x, door.z)))
 	{
 		villager_footpath::SetupMoveToOnFootpath(action, abode, door, VillagerStates::ArrivesHome);
 		return 1;
@@ -1210,8 +1261,9 @@ uint32_t villager_home::ArrivesHome(LivingAction& action)
 			break;
 		case routine::UnfinishedHome::LieDownOutside:
 			// It tries again each turn until it finds a spot
-			if (const auto tent =
-			        GetTentPos(villager, routine::BrokenHomeTentSearch(PositionOf(abode), PositionOf(villager), FloatRandom()));
+			if (const auto tent = GetTentPos(villager, routine::BrokenHomeTentSearch(
+			                                               ecs::thing_map_place::Of(WorldRegistry(), abode),
+			                                               ecs::thing_map_place::Of(WorldRegistry(), villager), FloatRandom()));
 			    tent.has_value())
 			{
 				SetupMoveTo(action, *tent, VillagerStates::SleepInTent);
@@ -1283,11 +1335,11 @@ uint32_t villager_home::VagrantStart(LivingAction& action)
 			return 1;
 		}
 	}
-	const auto position = PositionOf(villager);
+	const auto position = ecs::thing_map_place::Of(registry, villager);
 	if (registry.Get<const Villager>(villager).life >= InfoOf(villager).damageThresholdToGoHome)
 	{
 		const auto goal = routine::VagrantWander(position, FacingOf(villager), FloatRandom());
-		if (map_coords::InBounds(map_coords::CellOf(goal)))
+		if (map_coords::InBounds(goal))
 		{
 			SetupMoveTo(action, goal, VillagerStates::VagrantStart);
 		}
@@ -1343,11 +1395,14 @@ uint32_t villager_home::GoAndChilloutOutsideHome(LivingAction& action)
 		SetTopState(action, VillagerStates::DecideWhatToDo);
 		return 1;
 	}
-	const auto door = ArrivePosition(abode);
+	const auto door = ArrivePlace(abode);
 	const float distance = Locator::infoConstants::value().town.maxDistanceFromHouseThatPeopleChillOut;
+	// It looks out from its door, away from its home, in whole map units
 	const auto lookOut =
-	    routine::Polar(door, gutils::Get3DAngleFromXZ(PositionOf(abode), door), k_OutsideHouseLookOut * distance);
-	GetMeToMyChillOutPos(action, [villager] { return GetPosOutsideMyHouse(villager); }, door, distance, lookOut);
+	    door + gutils::GetPosFromAngle(gutils::Get3DAngleFromXZ(thing_map_place::Of(WorldRegistry(), abode), door),
+	                                   distance * k_OutsideHouseLookOut);
+	GetMeToMyChillOutPos(
+	    action, [villager] { return GetPosOutsideMyHouse(villager); }, door, distance, lookOut);
 	return 1;
 }
 
@@ -1411,12 +1466,13 @@ uint32_t villager_home::GotoCongregateInTownAfterEmergency(LivingAction& action)
 	{
 		return 0;
 	}
-	auto centre = Locator::townSystem::value().GetCongregationPos(town);
+	const auto centre = Locator::townSystem::value().GetCongregationPos(town);
 	// The more people the town has, the wider they stand round the gathering place
-	const auto* stats = WorldRegistry().TryGet<const TownStats>(town);
-	const float distance = routine::EmergencyRingDistance(stats != nullptr ? stats->adults + stats->children : 0);
+	const auto& registry = WorldRegistry();
+	const float distance =
+	    routine::EmergencyRingDistance(registry.Valid(town) ? ecs::town_census::CountOf(registry, town).people : 0);
 	const float angle = Locator::gameRandom::value().GameFloatRand(routine::k_TwoPi);
-	SetupMoveTo(action, routine::Polar(centre, angle, distance), VillagerStates::CongregateInTownAfterEmergency);
+	SetupMoveTo(action, centre + gutils::GetPosFromAngle(angle, distance), VillagerStates::CongregateInTownAfterEmergency);
 	return 1;
 }
 
@@ -1517,8 +1573,8 @@ uint32_t villager_home::GoHomeAndChange(LivingAction& action)
 	auto next = VillagerStates::DecideWhatToDo;
 	if (const auto abode = AbodeOf(villager); abode != entt::null)
 	{
-		const auto door = ArrivePosition(abode);
-		if (!AreWeThere(villager, door))
+		const auto door = ArrivePlace(abode);
+		if (!AreWeThere(villager, glm::ivec2(door.x, door.z)))
 		{
 			// It walks home round what stands in the way
 			SetupMoveTo(action, door, VillagerStates::GoHomeAndChange);

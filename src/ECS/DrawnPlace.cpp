@@ -61,8 +61,67 @@ drawn_place::DrawnPlaces::DrawnPlaces(const Registry& registry)
 {
 }
 
+namespace
+{
+/// Sets the bit of the number of each entity in the store of the component
+template <typename Component>
+void MarkEach(const Registry& registry, std::vector<uint64_t>& marks)
+{
+	constexpr uint32_t k_BitsPerWord = 64;
+	const auto* store = registry.Underlying().storage<Component>();
+	if (store == nullptr)
+	{
+		return;
+	}
+	for (const auto entity : static_cast<const entt::sparse_set&>(*store))
+	{
+		// A store that keeps the places of its removed components holds a tombstone at each
+		if (entity == entt::tombstone)
+		{
+			continue;
+		}
+		const auto number = static_cast<uint32_t>(entt::to_entity(entity));
+		const auto word = number / k_BitsPerWord;
+		if (word >= marks.size())
+		{
+			marks.resize(word + 1, 0);
+		}
+		marks[word] |= uint64_t {1} << (number % k_BitsPerWord);
+	}
+}
+} // namespace
+
+drawn_place::DrawnPlaces::DrawnPlaces(const Registry& registry, ForManyThings /*unused*/)
+    : DrawnPlaces(registry)
+{
+	// The components that Of reads, in any order
+	MarkEach<components::CreatureAnimation>(registry, _marks);
+	MarkEach<components::HeldByCreature>(registry, _marks);
+	MarkEach<components::CarriedByTornado>(registry, _marks);
+	MarkEach<components::HandPulled>(registry, _marks);
+	MarkEach<components::InHand>(registry, _marks);
+	MarkEach<components::Animal>(registry, _marks);
+	MarkEach<components::Shark>(registry, _marks);
+	MarkEach<components::Reward>(registry, _marks);
+	MarkEach<components::TownDesireFlag>(registry, _marks);
+	MarkEach<components::Firefly>(registry, _marks);
+	MarkEach<components::DrawnHeight>(registry, _marks);
+	_marked = true;
+}
+
 components::Transform drawn_place::DrawnPlaces::Of(entt::entity entity, const components::Transform& transform) const
 {
+	// A thing with no component of these kinds is drawn with its own Transform
+	if (_marked)
+	{
+		constexpr uint32_t k_BitsPerWord = 64;
+		const auto number = static_cast<uint32_t>(entt::to_entity(entity));
+		const auto word = number / k_BitsPerWord;
+		if (word >= _marks.size() || (_marks[word] & (uint64_t {1} << (number % k_BitsPerWord))) == 0)
+		{
+			return transform;
+		}
+	}
 	if (const auto* animation = _animation.TryGet(entity); animation != nullptr)
 	{
 		return components::DrawnTransform(transform, animation);

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <array>
@@ -27,7 +27,6 @@
 #include "ComputerMindRuleTable.h"
 #include "ComputerMindScaffolds.h"
 #include "ComputerMindTowns.h"
-#include "ECS/BuildingSiteList.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/AtHome.h"
@@ -61,6 +60,7 @@
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "ECS/TempleConstruction.h"
+#include "ECS/TownCensus.h"
 #include "ECS/WorldObjects.h"
 #include "ECS/WorshipSites.h"
 #include "Hand/HandGrabRules.h"
@@ -407,24 +407,11 @@ struct DiscipleCount
 };
 DiscipleCount DisciplesOf(entt::entity town)
 {
-	DiscipleCount count;
-	auto& registry = Entities();
-	registry.Each<const Villager>([&](entt::entity villager, const Villager& who) {
-		if (who.town != town)
-		{
-			return;
-		}
-		if (who.lifeStage != Villager::LifeStage::Child)
-		{
-			++count.adults;
-		}
-		const auto work = ecs::villager_disciple::TypeOf(villager);
-		if (work != VillagerDisciple::None)
-		{
-			auto& disciples = count.disciples.at(static_cast<size_t>(work));
-			disciples = static_cast<uint8_t>(disciples + 1);
-		}
-	});
+	const auto kept = ecs::town_census::CountOf(Entities(), town);
+	DiscipleCount count {.adults = kept.adults};
+	// Each count of disciples is one byte, so that it starts again at zero after 255
+	std::ranges::transform(kept.disciples, count.disciples.begin(),
+	                       [](uint32_t disciples) { return static_cast<uint8_t>(disciples); });
 	return count;
 }
 
@@ -656,7 +643,7 @@ bool TakeWorshipperHome(RuleContext& context, computer_mind::Mind& mind, uint16_
 	if (home != entt::null)
 	{
 		const auto homeCoords = CoordsOfThing(home).value_or(map_coords::MapCoords {});
-		const auto door = map_coords::FromMetres(ecs::villager_home::ArrivePosition(home));
+		const auto door = ecs::villager_home::ArrivePlace(home);
 		const float angle = gutils::Get3DAngleFromXZ(homeCoords, door);
 		const float distance = computer_mind_rules::HomeDropDistance(object_measures::TwoDRadius(registry, home),
 		                                                             object_measures::TwoDRadius(registry, villager));
@@ -874,11 +861,7 @@ bool MakeDisciple(RuleContext& context, computer_mind::Mind& mind, uint16_t node
 /// The building sites of a town, the newest first
 std::vector<entt::entity> NewestSitesOf(entt::entity town)
 {
-	auto sites = ecs::construction::SitesOfTown(town);
-	std::ranges::stable_sort(sites, std::greater {}, [town](entt::entity building) {
-		return ecs::building_site_list::NumberFor(*ecs::construction::SiteOf(town, building), town);
-	});
-	return sites;
+	return ecs::construction::SitesOfTownNewestFirst(town);
 }
 
 /// What the god knows of a town's site at a building

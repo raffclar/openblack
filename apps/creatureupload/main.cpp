@@ -68,7 +68,7 @@ std::optional<std::vector<uint8_t>> ReadFile(const std::filesystem::path& path)
 
 std::filesystem::path PathOf(const std::string& utf8)
 {
-	return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+	return {std::u8string(utf8.begin(), utf8.end())};
 }
 
 /// The folder of the game from the registry, as the game finds it
@@ -98,7 +98,7 @@ std::optional<std::filesystem::path> InstalledGamePath()
 std::string ReadSecretLine()
 {
 #if defined(_WIN32)
-	const auto input = GetStdHandle(STD_INPUT_HANDLE);
+	auto* const input = GetStdHandle(STD_INPUT_HANDLE);
 	DWORD mode = 0;
 	const bool console = GetConsoleMode(input, &mode) != 0;
 	if (console)

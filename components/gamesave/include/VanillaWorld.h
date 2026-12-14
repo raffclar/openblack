@@ -41,9 +41,29 @@ enum class VanillaType : uint32_t
 	FootpathFinder = 0x05,
 	Villager = 0x06,
 	Abode = 0x07,
+	Spell = 0x09,
+	SpellResource = 0x0A,
+	SpellWater = 0x0C,
+	SpellFlockFlying = 0x0D,
+	SpellFlockGround = 0x0E,
+	SpellForest = 0x0F,
+	SpellStormAndTornado = 0x10,
+	SpellShield = 0x11,
+	SpellHeal = 0x12,
+	SpellCreature = 0x13,
+	SpellWithObjects = 0x14,
+	SpellTeleport = 0x15,
+	PhysicalShield = 0x17,
+	MagicShield = 0x18,
+	MagicTeleport = 0x19,
 	LandscapeVortexIn = 0x1B,
+	MagicTree = 0x1D,
 	MagicWood = 0x1F,
+	MagicFireBall = 0x20,
+	SpellSeed = 0x24,
 	StoragePit = 0x08,
+	ParticleSound = 0x16,
+	FireEffect = 0x29,
 	Reaction = 0x26,
 	Dance = 0x27,
 	Town = 0x28,
@@ -102,6 +122,7 @@ enum class VanillaType : uint32_t
 	DanceGroup = 0x7B,
 	Wonder = 0x80,
 	WorshipTotem = 0x98,
+	MissionaryControl = 0x9E,
 	AtomCore = 0xA2,
 	AtomCollection = 0xA3,
 	ParticleManager = 0xA4,
@@ -110,7 +131,14 @@ enum class VanillaType : uint32_t
 	ObjectRefParticle = 0xB0,
 	GoldenShowerParticle = 0xB1,
 	SpriteParticle = 0xB4,
+	AtomDataFadeOutOnceConditionTrue = 0xDA,
+	AtomDataAttachFireBall = 0xDB,
+	AtomDataRipple = 0xDE,
+	AtomDataAddSubCollections = 0xE2,
+	AtomDataSideSpin = 0xE7,
+	AtomDataRemoveRuleAfterConditionTrue = 0xE9,
 	EmitterRuleData = 0xED,
+	CollectionDataWillowWisp = 0xEE,
 	BaseOnly = 0xF6,
 	Climate = 0xFC,
 	StreetLantern = 0xFE,
@@ -177,6 +205,8 @@ struct VanillaGameData
 	/// The number of objects that the game made before the save
 	uint32_t thingsMade {0};
 	uint32_t worldPopulation {0};
+	/// The value that the land's script adds to the interest of each villager in food and wood
+	float interactDesire {0.0f};
 	/// All 8 values, also the values that openblack does not use
 	std::array<uint32_t, 8> words {};
 };
@@ -250,6 +280,19 @@ struct VanillaWorldResult
 /// holds. This lets tests read a record that they cut from a file.
 [[nodiscard]] std::optional<VanillaWorld> ReadVanillaRecords(std::span<const uint8_t> bytes, StreamStart start,
                                                              std::string* error = nullptr);
+
+/// Where the record of one new object stops in a stream, and the objects and the running sum there
+struct VanillaRecordEnd
+{
+	size_t end {0};
+	StreamStart after {};
+};
+
+/// Reads the reference at the place and the record of the new object that follows it, with the layout of its type.
+/// The stream had the objects and the running sum of the start before the reference. Gives nothing when the reference
+/// is not to a new object or the record does not read.
+[[nodiscard]] std::optional<VanillaRecordEnd> ReadVanillaRecordEnd(std::span<const uint8_t> bytes, size_t at,
+                                                                   StreamStart start);
 
 /// True when openblack knows the layout of the type
 [[nodiscard]] bool KnowsVanillaType(uint32_t type);

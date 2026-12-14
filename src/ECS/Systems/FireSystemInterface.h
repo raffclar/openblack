@@ -18,6 +18,7 @@
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "ECS/Systems/SavedStateInterface.h"
 #include "Enums.h"
 
@@ -25,6 +26,11 @@ namespace openblack::particles::draw
 {
 struct Frame;
 }
+
+namespace openblack::ecs::local_draw_walk
+{
+class Walk;
+} // namespace openblack::ecs::local_draw_walk
 
 namespace openblack::ecs::systems
 {
@@ -63,7 +69,7 @@ public:
 		size_t firemen;
 	};
 
-	virtual ~FireSystemInterface() = default;
+	~FireSystemInterface() override = default;
 
 	/// Once a game turn, oldest fire last: each burns, cools, hurts its object and heats what is round it. A fire made
 	/// this turn after the burn point waits for the next; one made during the walk is newer still and waits too.
@@ -71,9 +77,12 @@ public:
 	/// The point in the turn at which the game burns its fires, after the living and before the scripts and the
 	/// miracles. The fires burn later in this turn, but those made after this point wait for the next turn.
 	virtual void MarkBurnPoint() = 0;
-	/// Once a frame, of this real and game time: the flames, steam and smoke move on, at most 60 times a second, each
-	/// time by all the game time since they last did
-	virtual void Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) = 0;
+	/// Once a frame, of this real and game time: adds the fires to the walk of the frame. The flames, steam and smoke of a
+	/// thing move on as the frame draws the thing, at most 60 times a second, each time by all the game time since they
+	/// last did. The land draws the things of its list and of the tracks. The fire of a thing that the land does not draw
+	/// does not move on.
+	virtual void Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
+	                    local_draw_walk::Walk& walk) = 0;
 	/// A new land: no fires
 	virtual void Reset() = 0;
 
@@ -117,7 +126,9 @@ public:
 		/// Where its object stands, and where it burns from
 		glm::vec3 position;
 		glm::vec3 centre;
-		/// The radius a fire on its object reaches by default, its object's across the ground
+		/// The radius of its object across the ground
+		float objectRadius;
+		/// The radius a fire on its object reaches by default. A dead or felled tree and a worship site have their own.
 		float defaultRadius;
 		float radius;
 		float maxRadius;
@@ -128,9 +139,11 @@ public:
 	[[nodiscard]] virtual std::optional<Reach> GetReach(entt::entity object) const = 0;
 	/// The fires of an object's blaze, its first fire first, none when it doesn't burn
 	[[nodiscard]] virtual std::vector<entt::entity> GetBlazeMembers(entt::entity object) const = 0;
-	/// The fire of an object's blaze nearest a point by the distance to the edge of its safe radius, or its object's own
-	/// radius when that is wider, of those hot enough to react to; none when none is
-	[[nodiscard]] virtual std::optional<entt::entity> NearestSafeFire(entt::entity object, const glm::vec3& point) const = 0;
+	/// The fire of an object's blaze nearest a map position by the distance to the edge of its safe radius, or its default
+	/// radius when that is wider, of those hot enough to react to; none when none is. The distance is from the map
+	/// position to the fire middle of each object.
+	[[nodiscard]] virtual std::optional<entt::entity> NearestSafeFire(entt::entity object,
+	                                                                  const map_coords::MapCoords& point) const = 0;
 	/// Whether two objects' fires are of one blaze
 	[[nodiscard]] virtual bool InSameBlaze(entt::entity a, entt::entity b) const = 0;
 	/// Another object's blaze joins the blaze of an object's fire

@@ -9,9 +9,16 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
+#include <functional>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
 
 #include <glm/vec2.hpp>
 
@@ -50,6 +57,66 @@ namespace openblack::ecs::climate_rules
 
 /// The speed of the storms of a climate from the most wind of its season
 [[nodiscard]] float StormSpeed(float mostWind);
+
+/// The serial of a new climate: one more than the largest serial of the climates that exist. The first climate has the
+/// serial 1. A climate from a save that has no serials has the serial 0.
+[[nodiscard]] constexpr uint32_t NextClimateSerial(std::span<const uint32_t> serials)
+{
+	return (serials.empty() ? 0u : std::ranges::max(serials)) + 1u;
+}
+
+/// Puts the climates in the order of the list of the game, the newest first, by the serial of each climate. Climates
+/// with the same serial keep the order that they had before.
+template <typename T>
+void SortClimatesNewestFirst(std::vector<std::pair<uint32_t, T>>& climates)
+{
+	std::ranges::stable_sort(climates, std::greater {}, &std::pair<uint32_t, T>::first);
+}
+
+/// Whether a new climate removes the climate that has the same index. Only a new global climate removes the old one,
+/// with its storms. A new local climate does not remove an old local climate with the same index. The two climates
+/// then both take their turns.
+[[nodiscard]] constexpr bool NewClimateRemovesOld(int32_t index)
+{
+	return index == 0;
+}
+
+/// Finds the climate that has an index, in climates in the order of the list of the game, the newest first. The game
+/// takes the first climate with the index, thus the newest climate with the index.
+template <typename T, typename IndexOf>
+[[nodiscard]] std::optional<T> FindNewestWithIndex(std::span<const std::pair<uint32_t, T>> newestFirst, int32_t index,
+                                                   IndexOf&& indexOf)
+{
+	const auto found =
+	    std::ranges::find_if(newestFirst, [index, &indexOf](const auto& entry) { return indexOf(entry.second) == index; });
+	return found != newestFirst.end() ? std::optional<T> {found->second} : std::nullopt;
+}
+
+/// Walks the list of the storms of a climate in the order of the game, the newest first, and returns true when the
+/// walk removed the last storm of the list. A storm that is not alive goes off the list. After a removal the walk
+/// starts again at the second storm of the list. Thus the first storm does not get its turn when the removed storm was
+/// first, and the storms between the first one and the removed one get a second turn.
+template <typename Storm, typename Alive, typename Visit>
+bool WalkClimateStorms(std::vector<Storm>& storms, Alive&& alive, Visit&& visit)
+{
+	std::size_t index = 0;
+	while (index < storms.size())
+	{
+		if (!alive(storms[index]))
+		{
+			storms.erase(storms.begin() + static_cast<std::ptrdiff_t>(index));
+			if (storms.empty())
+			{
+				return true;
+			}
+			index = 1;
+			continue;
+		}
+		visit(storms[index]);
+		++index;
+	}
+	return false;
+}
 
 /// The day of the year after each month ends, as the game counts its months: September, October and November have 30
 /// days each, so the year has 364 days in its months

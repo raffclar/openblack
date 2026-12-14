@@ -16,11 +16,15 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+
+#include "3D/MapCoords.h"
+#include "Enums.h"
 
 /// The rules of a building site and its builders: how many builders it wants, how much it wants them, where they stand
 /// round the building, whether one should fetch wood first, how much wood a stroke uses and how far it raises the
@@ -69,7 +73,8 @@ struct BuildersNeededInputs
 /// Whether a villager about to build should fetch wood first. Near the building it fetches only when none lies at the
 /// site. Farther off, while what lies at the site and what its builders carry falls short of what is still wanted, it
 /// fetches when the way to its drop-off point scores better than the way to the building, the building's score weighed
-/// by how well the site is stocked for one more builder and what the villager itself carries.
+/// by how well the site is stocked for one more builder and what the villager itself carries. The rule asks for the
+/// distance to the drop-off point only at that last step, because the drop-off point can make a temporary pile.
 struct ShouldFetchInputs
 {
 	uint32_t woodAtSite;
@@ -78,7 +83,7 @@ struct ShouldFetchInputs
 	float woodNeeded;
 	/// The villager's distance to the building, and to where it would take or leave wood
 	float distanceToBuilding;
-	float distanceToDropOff;
+	std::function<float()> distanceToDropOff;
 	int16_t woodHeld;
 	int32_t maxWoodCarried;
 	int32_t woodPerBuilderWanted;
@@ -120,9 +125,6 @@ inline constexpr float k_FootHeight = 2.5f;
 /// The places round a round building: a circle of its reach about the middle of its box, each at the land's height
 [[nodiscard]] Places CirclePlaces(glm::vec3 centre, float reach, const std::function<float(glm::vec2)>& landHeight);
 
-/// A temple's site keeps six piles of wood round it, each a set distance out from the heart, a seventh of a turn apart
-/// from where its worship sites start, less a turn's offset
-inline constexpr size_t k_TemplePiles = 6;
 inline constexpr float k_TemplePileDistance = 22.0f;
 [[nodiscard]] float TemplePileAngle(float heartYAngle, size_t pile);
 
@@ -197,23 +199,36 @@ struct SiteThing
 	return thing.wonder ? SitePiles::Wonder : SitePiles::Beyond;
 }
 
+/// Which of a temple site's piles, met in order, gets or gives the wood at a place: the nearest by the whole map distance
+/// from the place. An empty slot (no distance) does not count. The nearest distance so far is kept as a float. Only a
+/// whole distance that is strictly less than that float replaces it, so the first of equals stays.
+[[nodiscard]] std::optional<size_t> NearestPile(std::span<const std::optional<int32_t>> distances);
+
 /// Where any other building's site puts its one pile of wood, made for the first wood brought: beyond the building on
 /// the side away from its door, as far out from the building as the door is plus four metres, turned an eighth of a
-/// turn either way at random, and facing back towards the building
+/// turn either way at random, and facing back towards the building. The building and its door are map positions, and
+/// the step is added to the map position of the building in whole map units.
 struct PilePlace
 {
-	glm::vec2 position;
+	map_coords::MapCoords position;
 	float yAngle;
 };
 inline constexpr float k_PileBeyondDoor = 4.0f;
-[[nodiscard]] PilePlace StandardPilePlace(glm::vec2 building, glm::vec2 door, const FloatRandom& floatRandom);
+[[nodiscard]] PilePlace StandardPilePlace(const map_coords::MapCoords& building, const map_coords::MapCoords& door,
+                                          const FloatRandom& floatRandom);
 
 /// A wonder's site puts its one pile at a fixed point of the wonder: nine metres along its x axis and fifty metres back
 /// along its z axis, turned and sized with the wonder. The pile has the wonder's turn. The sums are made in this order,
-/// each one rounded to a float.
+/// each one rounded to a float. The game makes a map position from this world point, so the height of the point gives
+/// the altitude of the pile above the land.
 inline constexpr float k_WonderPileSide = 9.0f;
 inline constexpr float k_WonderPileBack = 50.0f;
-[[nodiscard]] glm::vec2 WonderPilePlace(glm::vec3 position, const glm::mat3& rotation, glm::vec3 scale);
+[[nodiscard]] glm::vec3 WonderPilePoint(glm::vec3 position, const glm::mat3& rotation, glm::vec3 scale);
+
+/// The order of a town's sites in its list: the newest first. Each site has the number that its town gave it when the
+/// town added it, and a newer site has a higher number. Sites with the same number keep their order. The result holds
+/// the places of the sites in the given numbers.
+[[nodiscard]] std::vector<size_t> NewestFirst(std::span<const uint32_t> numbers);
 
 /// Of a town's sites opened to mend its buildings, the one wanting its builders most, none when none wants them at all.
 /// The earlier one on a tie.
@@ -262,6 +277,44 @@ enum class SiteWoodKind : uint8_t
 	return counted;
 }
 
+/// Whether a building site takes a resource that it gets:
+/// - A temple's site takes all resources that come to a point. It takes nothing that comes to no point.
+/// - A workshop's site gives all resources to its workshop. The workshop keeps only wood.
+/// - All other sites take only wood. A script's "any" resource gets nothing.
+[[nodiscard]] constexpr bool SiteTakesIn(SiteWoodKind kind, ResourceType type, bool atPoint)
+{
+	switch (kind)
+	{
+	case SiteWoodKind::Temple:
+		return atPoint;
+	case SiteWoodKind::Workshop:
+		return true;
+	case SiteWoodKind::WorshipSite:
+	case SiteWoodKind::Other:
+		break;
+	}
+	return type == ResourceType::Wood;
+}
+
+/// Whether a building site gives a resource that something asks of it:
+/// - A temple's site gives only wood to a hand. To all other askers it gives from its piles, for all resources.
+/// - A workshop's site asks its workshop, which gives food and wood.
+/// - All other sites give only wood. A script's "any" resource gets nothing.
+[[nodiscard]] constexpr bool SiteGivesOut(SiteWoodKind kind, ResourceType type, bool toHand)
+{
+	switch (kind)
+	{
+	case SiteWoodKind::Temple:
+		return !toHand || type == ResourceType::Wood;
+	case SiteWoodKind::Workshop:
+		return type == ResourceType::Food || type == ResourceType::Wood;
+	case SiteWoodKind::WorshipSite:
+	case SiteWoodKind::Other:
+		break;
+	}
+	return type == ResourceType::Wood;
+}
+
 /// Whether a town removes its site at a building on its turn: the site has no use once the building has gone, or once
 /// the building is built and has its full life again
 [[nodiscard]] constexpr bool HasNoUse(bool buildingThere, bool built, bool whole)
@@ -278,6 +331,16 @@ struct SiteCandidate
 	float desireForVillagers;
 };
 [[nodiscard]] std::optional<size_t> BestSite(std::span<const SiteCandidate> sites, bool anyway);
+
+/// The map position out from a building towards a place by a distance: the map position of the building plus a step of
+/// the distance at the angle from the building to the place, added in whole map units. The altitude of the building
+/// stays. With the building's radius as the distance, this is the edge of the building nearest the place. A closed
+/// site's workers step back to it with the radius and two metres.
+[[nodiscard]] map_coords::MapCoords OutFrom(const map_coords::MapCoords& building, const map_coords::MapCoords& place,
+                                            float distance);
+
+/// A builder's place round a building as a walk goal: the whole map units of the place's x and z, at altitude 0
+[[nodiscard]] map_coords::MapCoords PlaceGoal(glm::vec3 place);
 
 /// Where a villager gets wood from: its store, a big forest or a forest, by how far each is and what it already
 /// carries. For a building, the store counts only when it holds more than the villager has room for, and a forest

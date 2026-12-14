@@ -12,12 +12,14 @@
 #include <cmath>
 
 #include <algorithm>
+#include <array>
 
 #include <glm/geometric.hpp>
 
 #include "3D/MapCoords.h"
 #include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
+#include "Common/IntegerSteps.h"
 
 using namespace openblack;
 
@@ -106,7 +108,9 @@ namespace
 animals::Turn TurnAndStep(animals::Move& move, uint16_t turnAngle)
 {
 	const auto target = gutils::GetAngleFromXZ(move.position, move.goal);
-	const float distance = glm::length(glm::vec2(move.goal - move.position)) * map_coords::k_MetresPerFixed;
+	// It measures the distance to the thing that it hunts, if it has one, else to the goal. The game uses the square
+	// root of its table for this distance
+	const float distance = gutils::GetDistanceInMetres(move.position, move.target.value_or(move.goal));
 	const auto turn = animals::TurnTowards(move.angle, target, turnAngle, move.speed, distance);
 	move.angle = turn.angle;
 	move.step = animals::StepAlong(move.angle, move.speed);
@@ -212,11 +216,11 @@ glm::ivec2 animals::FlyingPlace(glm::ivec2 position)
 	return {map_coords::ToFixed(map_coords::ToMetres(position.x)), map_coords::ToFixed(map_coords::ToMetres(position.y))};
 }
 
-glm::vec2 animals::WorkingPosition(glm::vec2 prey, float preyRadius, glm::vec2 hunter, float hunterRadius)
+glm::ivec2 animals::WorkingPosition(glm::ivec2 prey, float preyRadius, glm::ivec2 hunter, float hunterRadius)
 {
 	const float angle = gutils::Get3DAngleFromXZ(prey, hunter);
-	const auto offset = gutils::GetPointFromAngle(angle, hunterRadius + preyRadius);
-	return prey + glm::vec2(offset.x, offset.z);
+	const auto offset = gutils::GetPosFromAngle(angle, preyRadius + hunterRadius);
+	return prey + glm::ivec2(offset.x, offset.z);
 }
 
 bool animals::OutsideTurningCircles(glm::vec2 animal, uint16_t angle, uint16_t speed, uint16_t turnAngle, glm::vec2 point)
@@ -224,17 +228,12 @@ bool animals::OutsideTurningCircles(glm::vec2 animal, uint16_t angle, uint16_t s
 	// The radius it turns in: twice its speed over its turn angle in radians, a whole number of map units
 	const float radius = map_coords::ToMetres(
 	    static_cast<int32_t>(static_cast<float>(2 * static_cast<int32_t>(speed)) / gutils::ConvertGameAngleTo3D(turnAngle)));
-	for (const int32_t side : {k_QuarterTurn, -k_QuarterTurn})
-	{
+	return std::ranges::all_of(std::array {k_QuarterTurn, -k_QuarterTurn}, [&](const int32_t side) {
 		const auto sideAngle = static_cast<uint16_t>((angle + side) & gutils::k_GameAngleMask);
 		const glm::vec2 centre =
 		    animal + glm::vec2(gutils::GetXByAngle(sideAngle, radius), gutils::GetZByAngle(sideAngle, radius));
-		if (!(glm::distance(point, centre) > radius))
-		{
-			return false;
-		}
-	}
-	return true;
+		return glm::distance(point, centre) > radius;
+	});
 }
 
 bool animals::OverLandAllTheWay(glm::vec2 bird, glm::vec2 point, const std::function<bool(glm::ivec2 cell)>& hasLand)
@@ -242,7 +241,7 @@ bool animals::OverLandAllTheWay(glm::vec2 bird, glm::vec2 point, const std::func
 	// A metre value on the middle of its 16 m square, truncated, and divided by the square towards nothing
 	const auto middle = [](float metres) {
 		const auto whole = static_cast<int32_t>(metres);
-		return static_cast<float>((whole / 16 * 16) + 8);
+		return static_cast<float>((WholeQuotient(whole, 16) * 16) + 8);
 	};
 	const glm::vec2 from(middle(point.x), middle(point.y));
 	const glm::vec2 to(middle(bird.x), middle(bird.y));
@@ -250,6 +249,7 @@ bool animals::OverLandAllTheWay(glm::vec2 bird, glm::vec2 point, const std::func
 	const glm::vec2 length = sign * (to - from);
 	glm::vec2 gone(0.0f);
 	constexpr float k_Step = 16.0f;
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 	while (!(length.x <= gone.x && length.y <= gone.y))
 	{
 		// Across or along, whichever keeps the walk nearer the line

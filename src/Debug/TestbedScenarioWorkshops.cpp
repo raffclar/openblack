@@ -10,6 +10,7 @@
 // Testbed scenarios for the workshops and the scaffolds.
 
 #include "3D/FlatLand.h"
+#include "Common/IntegerSteps.h"
 #include "Creature/CreatureIdleMind.h"
 #include "ScriptHeaders/ScriptEnums.h"
 #include "TestbedScenarioBuilders.h"
@@ -89,6 +90,122 @@ void testbed_scenarios::AddWorkshopScenarios(std::vector<Scenario>& all)
 	                .delaySeconds = 1.0f}},
 	});
 
+	// The point where the scaffold falls before the second rock strikes it, east of the yard and out of reach of its places.
+	// The scaffold falls over, so it lies some metres from this point.
+	constexpr glm::vec2 k_KnockPlace = k_Workshop + glm::vec2 {25.0f, -7.8f};
+	all.push_back({
+	    .id = "physics.scaffold_thrown_and_knocked",
+	    .name = "A scaffold thrown, struck in its yard, taken, thrown by the hand and knocked by a rock",
+	    .facet = Facet::Physics,
+	    .description =
+	        "The town and the workshop of objects.scaffold_snaps_into_yard, and a rock. After one second the scaffold is "
+	        "let go near the first place of the yard. After five seconds a rock flies at the scaffold in its place. After "
+	        "eight seconds the hand takes the scaffold, and one second later the hand throws it to the east. After 26 "
+	        "seconds the scaffold is let go 25 m east of the yard, and after 32 seconds a second rock flies at it there.",
+	    .expected = "The scaffold goes into the first place, and the workshop counts it. The rock does not move the "
+	                "scaffold in its place. When the hand takes the scaffold, the workshop keeps its place free for it. "
+	                "The thrown scaffold flies, lands and comes to rest away from the yard. The second rock knocks the "
+	                "scaffold: it moves in the physics, then comes to rest again. The workshop keeps the place for the "
+	                "scaffold until the time to pick it up again after the hand put it down is past. Then the workshop "
+	                "lets the scaffold go. The report of the checks passes.",
+	    .environment = {.dispenserGrid = false, .cursor = glm::vec2(0.5f, 0.5f)},
+	    .framing = {.shot = Shot::Overview, .include = {k_Workshop - glm::vec2 {12.0f}, k_KnockPlace + glm::vec2 {12.0f}}},
+	    .objects = {{.type = AbodeInfo::CelticTownCentre, .offset = {0.0f, 50.0f}},
+	                {.type = AbodeInfo::CelticWorkshop, .offset = k_Workshop, .yawDegrees = 180.0f, .storedWood = 0},
+	                {.type = ScaffoldInfo::Normal, .offset = k_Workshop + glm::vec2 {10.0f, 10.0f}, .scale = 0.7f},
+	                {.type = MobileStaticInfo::RockChalk, .offset = k_Workshop + glm::vec2 {-20.0f, -20.0f}}},
+	    .commands = {{.kind = Command::Kind::HandTakeNear, .delaySeconds = 8.0f, .point = k_FirstPlace},
+	                 {.kind = Command::Kind::HandRelease, .delaySeconds = 1.0f, .velocity = {8.0f, 4.0f, 0.0f}}},
+	    .townBeliefInPlayer = 1.0f,
+	    .throws = {{.object = 2,
+	                .from = k_FirstPlace + glm::vec2 {0.7f, -0.7f},
+	                .height = 1.0f,
+	                .velocity = {0.0f, -1.0f, 0.0f},
+	                .delaySeconds = 1.0f},
+	               {.object = 3,
+	                .from = k_FirstPlace + glm::vec2 {-6.0f, 0.0f},
+	                .height = 1.0f,
+	                .velocity = {15.0f, 1.0f, 0.0f},
+	                .delaySeconds = 5.0f},
+	               {.object = 2, .from = k_KnockPlace, .height = 0.5f, .delaySeconds = 26.0f},
+	               {.object = 3,
+	                .from = k_KnockPlace + glm::vec2 {-6.0f, 0.0f},
+	                .height = 1.0f,
+	                .velocity = {15.0f, 1.0f, 0.0f},
+	                .delaySeconds = 32.0f}},
+	    .checks = {{.label = "the workshop counts the scaffold that came to rest near its yard",
+	                .quantity = checks::Quantity::ScaffoldYardPlace,
+	                .index = 2,
+	                .afterTurns = 15,
+	                .byTurn = 45,
+	                .atLeast = 2.0,
+	                .atMost = 2.0},
+	               {.label = "a rock does not move the scaffold that stands in its yard",
+	                .quantity = checks::Quantity::ObjectDistance,
+	                .index = 2,
+	                .point = k_FirstPlace,
+	                .afterTurns = 70,
+	                .atMost = 0.5},
+	               {.label = "the scaffold in its yard gets no body from the rock",
+	                .quantity = checks::Quantity::ObjectInPhysics,
+	                .index = 2,
+	                .afterTurns = 70,
+	                .atMost = 0.0},
+	               {.label = "the workshop keeps the place of the scaffold that the hand took",
+	                .quantity = checks::Quantity::ScaffoldYardPlace,
+	                .index = 2,
+	                .afterTurns = 85,
+	                .atLeast = 1.0,
+	                .atMost = 1.0},
+	               {.label = "the scaffold that the hand threw flies in the physics",
+	                .quantity = checks::Quantity::ObjectInPhysics,
+	                .index = 2,
+	                .afterTurns = 90,
+	                .byTurn = 110,
+	                .atLeast = 1.0},
+	               {.label = "the thrown scaffold comes to rest",
+	                .quantity = checks::Quantity::ObjectInPhysics,
+	                .index = 2,
+	                .afterTurns = 120,
+	                .byTurn = 250,
+	                .atMost = 0.0},
+	               {.label = "the thrown scaffold lands away from the yard",
+	                .quantity = checks::Quantity::ObjectDistance,
+	                .index = 2,
+	                .point = k_FirstPlace,
+	                .afterTurns = 255,
+	                .atLeast = 3.0},
+	               {.label = "the workshop still keeps the place of the thrown scaffold",
+	                .quantity = checks::Quantity::ScaffoldYardPlace,
+	                .index = 2,
+	                .afterTurns = 200,
+	                .atLeast = 1.0,
+	                .atMost = 1.0},
+	               {.label = "the scaffold lies near the point east of the yard before the second rock",
+	                .quantity = checks::Quantity::ObjectDistance,
+	                .index = 2,
+	                .point = k_KnockPlace,
+	                .afterTurns = 310,
+	                .atMost = 6.0},
+	               {.label = "the second rock knocks the scaffold into the physics",
+	                .quantity = checks::Quantity::ObjectInPhysics,
+	                .index = 2,
+	                .afterTurns = 320,
+	                .byTurn = 345,
+	                .atLeast = 1.0},
+	               {.label = "the knocked scaffold comes to rest again",
+	                .quantity = checks::Quantity::ObjectInPhysics,
+	                .index = 2,
+	                .afterTurns = 350,
+	                .byTurn = 500,
+	                .atMost = 0.0},
+	               {.label = "the workshop lets the scaffold go after the time to pick it up again",
+	                .quantity = checks::Quantity::ScaffoldYardPlace,
+	                .index = 2,
+	                .afterTurns = 355,
+	                .atMost = 0.0}},
+	});
+
 	all.push_back({
 	    .id = "objects.workshop_yard_copy_pulses",
 	    .name = "A see-through copy of a scaffold pulses at its yard place while the hand holds the scaffold",
@@ -106,6 +223,54 @@ void testbed_scenarios::AddWorkshopScenarios(std::vector<Scenario>& all)
 	                {.type = AbodeInfo::CelticWorkshop, .offset = k_Workshop, .yawDegrees = 180.0f, .storedWood = 2500}},
 	    .commands = {{.kind = Command::Kind::HandTakeNear, .delaySeconds = 60.0f, .point = k_FirstPlace}},
 	    .townBeliefInPlayer = 1.0f,
+	});
+
+	all.push_back({
+	    .id = "objects.workshop_yard_copy_sorts_by_workshop",
+	    .name = "The see-through copy at a workshop's yard place sorts by the distance of the workshop",
+	    .facet = Facet::Objects,
+	    .description = "The town and the workshop of objects.workshop_yard_copy_pulses. The camera is low, in front of the "
+	                   "yard. After 60 seconds the hand takes the scaffold from the first place and keeps it. One second "
+	                   "later the workshop catches fire.",
+	    .expected = "The copy of the scaffold pulses in the first place, in front of the burning workshop. The game sorts "
+	                "the copy by the distance of the workshop, which is further off than the flames on the front of the "
+	                "workshop. Thus the copy draws before these flames, and its depth cuts the flames behind it.",
+	    .environment = {.dispenserGrid = false, .cursor = glm::vec2(0.5f, 0.5f)},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_FirstPlace.x, 6.0f, k_FirstPlace.y - 14.0f},
+	                .look = {k_FirstPlace.x, 2.5f, k_FirstPlace.y + 2.0f}},
+	    .objects = {{.type = AbodeInfo::CelticTownCentre, .offset = {0.0f, 50.0f}},
+	                {.type = AbodeInfo::CelticWorkshop, .offset = k_Workshop, .yawDegrees = 180.0f, .storedWood = 2500}},
+	    .commands = {{.kind = Command::Kind::HandTakeNear, .delaySeconds = 60.0f, .point = k_FirstPlace},
+	                 {.kind = Command::Kind::SetAlight, .delaySeconds = 1.0f, .value = 1, .object = 1}},
+	    .townBeliefInPlayer = 1.0f,
+	});
+
+	all.push_back({
+	    .id = "objects.workshop_yard_copies_in_scaffold_order",
+	    .name = "The see-through copies at the yard places of one workshop draw in the order of its scaffolds",
+	    .facet = Facet::Objects,
+	    .description = "A Celtic town of the player's with a village centre, a workshop with no wood, its yard towards the "
+	                   "camera, and a loose scaffold that is worth three scaffolds. After one second the scaffold is let go "
+	                   "near the first place of the yard and goes into it. After four seconds and after five seconds the "
+	                   "hand taps the scaffold.",
+	    .expected = "Each tap breaks one small scaffold off, and the parts move apart. The workshop counts the three "
+	                "scaffolds and keeps a place of the yard for each. A see-through copy pulses in each place while its "
+	                "scaffold is away from it. The game draws the copies of one workshop in the order of its scaffolds, "
+	                "the newest first.",
+	    .environment = {.dispenserGrid = false, .cursor = glm::vec2(0.5f, 0.5f)},
+	    .framing = {.shot = Shot::Overview, .include = {k_Workshop - glm::vec2 {12.0f}, k_Workshop + glm::vec2 {12.0f}}},
+	    .objects = {{.type = AbodeInfo::CelticTownCentre, .offset = {0.0f, 50.0f}},
+	                {.type = AbodeInfo::CelticWorkshop, .offset = k_Workshop, .yawDegrees = 180.0f, .storedWood = 0},
+	                {.type = ScaffoldInfo::Normal, .offset = k_Workshop + glm::vec2 {10.0f, 10.0f}, .scale = 1.1f}},
+	    .commands = {{.kind = Command::Kind::TapScaffoldNear, .delaySeconds = 4.0f, .point = k_FirstPlace},
+	                 {.kind = Command::Kind::TapScaffoldNear, .delaySeconds = 1.0f, .point = k_FirstPlace}},
+	    .townBeliefInPlayer = 1.0f,
+	    .throws = {{.object = 2,
+	                .from = k_FirstPlace + glm::vec2 {0.7f, -0.7f},
+	                .height = 1.0f,
+	                .velocity = {0.0f, -1.0f, 0.0f},
+	                .delaySeconds = 1.0f}},
 	});
 
 	all.push_back({
@@ -406,6 +571,27 @@ void testbed_scenarios::AddWorkshopScenarios(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "objects.scaffold_phantom_takes_no_haze",
+	    .name = "The phantom of the building on a scaffold's site takes the light of its place and no haze",
+	    .facet = Facet::Objects,
+	    .description = "The town and the scaffold of objects.scaffold_site_phantom_see_through. The camera is 250 m south "
+	                   "of the scaffold and 60 m above it. After one second the scaffold starts the building that the "
+	                   "town offers where it lies, as when the hand puts it down.",
+	    .expected = "A building site opens at the scaffold, with the phantom of its building. The village centre and the "
+	                "scaffold show the distance haze. The phantom shows no haze: it has the land's light and colour of "
+	                "its place on the map alone. The same is true for the phantom in the hand and for the copy of a "
+	                "scaffold at its place in a workshop's yard. Move the camera nearer and farther: only the haze on "
+	                "the solid things changes.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_LooseScaffold.x, 60.0f, k_LooseScaffold.y - 250.0f},
+	                .look = {k_LooseScaffold.x, 2.0f, k_LooseScaffold.y}},
+	    .objects = {{.type = AbodeInfo::CelticTownCentre, .offset = {0.0f, 50.0f}},
+	                {.type = ScaffoldInfo::Normal, .offset = k_LooseScaffold, .scale = 0.7f}},
+	    .commands = {{.kind = Kind::ScaffoldStartsSite, .delaySeconds = 1.0f, .object = 1}},
+	});
+
+	all.push_back({
 	    .id = "objects.scaffold_script_active",
 	    .name = "A script sets a scaffold active, and the scaffold starts its building at once",
 	    .facet = Facet::Objects,
@@ -446,6 +632,39 @@ void testbed_scenarios::AddWorkshopScenarios(std::vector<Scenario>& all)
 	                {.type = ScaffoldInfo::Normal, .offset = k_LooseScaffold, .scale = 0.7f}},
 	    .commands = {{.kind = Kind::ScaffoldStartsSite, .delaySeconds = 1.0f, .object = 1},
 	                 {.kind = Kind::HandPour, .delaySeconds = 3.0f, .point = k_LooseScaffold, .value = 300}},
+	});
+
+	// A tree given to the new site of a scaffold, and a tree given to a hut that its builders have part built
+	constexpr glm::vec2 k_HutBeingBuilt {-47.0f, 30.0f};
+	constexpr glm::vec2 k_TreeHold {-36.0f, 30.0f};
+	constexpr float k_HutPartBuilt = 0.4f;
+	all.push_back({
+	    .id = "objects.tree_given_to_sites",
+	    .name = "The hand gives a tree to the new site of a scaffold and a tree to a building that is part built",
+	    .facet = Facet::Objects,
+	    .description = "The town and the scaffold of objects.scaffold_starts_building, and a hut of the town west of the "
+	                   "scaffold that is 40 percent built. The hand stays between the scaffold and the hut. After one "
+	                   "second the scaffold starts its building, and shows the phantom of the building. After two seconds "
+	                   "more, the hand takes an oak and uses it on the scaffold. After three seconds more, the hand takes "
+	                   "a second oak and uses it on the hut.",
+	    .expected = "Each oak goes into its site as wood, and a sound of breaking wood plays. The oak stays in the hand in "
+	                "its own colours, and breaks up through a pattern that moves. Holes come in the oak, and it is gone "
+	                "after half a second of game time.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_TreeHold.x, 40.0f, k_TreeHold.y - 55.0f},
+	                .look = {k_TreeHold.x, 8.0f, k_TreeHold.y}},
+	    .objects = {{.type = AbodeInfo::CelticTownCentre, .offset = {0.0f, 50.0f}},
+	                {.type = ScaffoldInfo::Normal, .offset = k_LooseScaffold, .scale = 0.7f},
+	                {.type = AbodeInfo::CelticHut, .offset = k_HutBeingBuilt, .yawDegrees = 180.0f, .built = k_HutPartBuilt},
+	                {.type = TreeInfo::Oak, .offset = {-80.0f, 45.0f}},
+	                {.type = TreeInfo::Oak, .offset = {-80.0f, 55.0f}}},
+	    .commands = {{.kind = Kind::ScaffoldStartsSite, .delaySeconds = 1.0f, .object = 1},
+	                 {.kind = Kind::HandTake, .delaySeconds = 2.0f, .object = 3},
+	                 {.kind = Kind::HandApply, .delaySeconds = 1.0f, .object = 1},
+	                 {.kind = Kind::HandTake, .delaySeconds = 2.0f, .object = 4},
+	                 {.kind = Kind::HandApply, .delaySeconds = 1.0f, .object = 2}},
+	    .hand = HandHold {.offset = k_TreeHold, .height = 6.0f},
 	});
 
 	all.push_back({
@@ -834,10 +1053,10 @@ void testbed_scenarios::AddWorkshopScenarios(std::vector<Scenario>& all)
 	constexpr size_t k_GrownUps = 45;
 	for (size_t i = 0; i < k_GrownUps; ++i)
 	{
-		homeTown.push_back(
-		    {.type = i % 2 == 0 ? VillagerInfo::NorseHousewifeFemale : VillagerInfo::NorseFarmerMale,
-		     .offset = onLandTwo(3226.0f + static_cast<float>(i % 6) * 2.0f, 3405.0f + static_cast<float>(i / 6) * 2.0f),
-		     .landTown = k_HomeTown});
+		homeTown.push_back({.type = i % 2 == 0 ? VillagerInfo::NorseHousewifeFemale : VillagerInfo::NorseFarmerMale,
+		                    .offset = onLandTwo(3226.0f + static_cast<float>(i % 6) * 2.0f,
+		                                        3405.0f + static_cast<float>(WholeQuotient(i, 6)) * 2.0f),
+		                    .landTown = k_HomeTown});
 	}
 	all.push_back({
 	    .id = "story.workshop_homeless_cap",
@@ -859,5 +1078,45 @@ void testbed_scenarios::AddWorkshopScenarios(std::vector<Scenario>& all)
 	                  .delaySeconds = 1.0f,
 	                  .script = "TheWorkshopComplete",
 	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 0}}}},
+	});
+
+	// A hill south of the first land's village, with a workshop on its west side
+	constexpr glm::vec2 k_LandOneMiddle {2240.0f, 2640.0f};
+	const auto onLandOne = [k_LandOneMiddle](float x, float z) { return glm::vec2(x, z) - k_LandOneMiddle; };
+	const auto hillWorkshop = onLandOne(1810.0f, 2598.0f);
+	const auto hillScaffold = onLandOne(1835.0f, 2605.0f);
+	all.push_back({
+	    .id = "objects.scaffold_phantom_follows_land",
+	    .name = "The phantom of a building on a site on a hill takes the shape of the land",
+	    .facet = Facet::Objects,
+	    .description = "The first land of the story. A workshop of the home town stands on the west side of a hill south "
+	                   "of the village. After one second, CREATE makes a scaffold 25 m east of the workshop, on the "
+	                   "hill. SET_SCAFFOLD_PROPERTIES gives it the workshop (abode number 9), the size 3 and the order "
+	                   "to clear its ground. Then SET_ACTIVE starts its site.",
+	    .expected = "The phantom of the workshop over the site takes the shape of the hill, as the workshop beside it "
+	                "does: no part of the phantom goes into the hill. The workshop beside it also keeps the shape of the "
+	                "hill while the phantom shows. Pick the scaffold up: the phantom in the hand stays rigid.",
+	    .environment = {.land = Land::Story, .storyLand = "Land1.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {hillWorkshop - glm::vec2 {20.0f}, hillScaffold + glm::vec2 {20.0f}}},
+	    .objects = {{.type = AbodeInfo::NorseWorkshop, .offset = hillWorkshop, .landTown = k_HomeTown}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 1.0f,
+	                  .script = "CREATE",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Integer,
+	                                       .number = static_cast<float>(script::ObjectType::Scaffold)},
+	                                      {.kind = ScriptArgument::Kind::Integer, .number = 5000.0f},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = hillScaffold}}},
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 0.0f,
+	                  .script = "SET_SCAFFOLD_PROPERTIES",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Made, .index = 0},
+	                                      {.kind = ScriptArgument::Kind::Integer, .number = k_WorkshopNumber},
+	                                      {.kind = ScriptArgument::Kind::Number, .number = k_WorkshopSize},
+	                                      {.kind = ScriptArgument::Kind::Integer, .number = 1.0f}}},
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 0.0f,
+	                  .script = "SET_ACTIVE",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Integer, .number = 1.0f},
+	                                      {.kind = ScriptArgument::Kind::Made, .index = 0}}}},
 	});
 }

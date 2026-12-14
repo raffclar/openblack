@@ -58,19 +58,24 @@ inline constexpr size_t k_MostLargeAnswerBytes = 64 * 1024 * 1024;
 
 /// A large transfer stops when it gets fewer bytes than this in each second for the time of the stall limit. A slow
 /// modem gives more than 4 KiB in each second, so only a server that holds the transfer open stops.
+// NOLINTNEXTLINE(google-runtime-int): curl takes a long
 inline constexpr long k_LargeStallBytesPerSecond = 1024;
+// NOLINTNEXTLINE(google-runtime-int): curl takes a long
 inline constexpr long k_LargeStallSeconds = 30;
 /// The time to connect to the server of a large transfer
+// NOLINTNEXTLINE(google-runtime-int): curl takes a long
 inline constexpr long k_LargeConnectMs = 10'000;
 
 /// The full time of a large transfer of at most this number of bytes: the time to connect, one stall, and the time of
 /// all the bytes at the stall speed. A server that sends just more than the stall speed thus cannot hold the transfer
 /// open for longer.
+// NOLINTNEXTLINE(google-runtime-int): curl takes a long
 [[nodiscard]] constexpr long LargeTransferTimeoutMs(uint64_t mostBytes) noexcept
 {
 	constexpr uint64_t k_Most = 0x7FFF'FFFF;
 	const uint64_t ms = static_cast<uint64_t>(k_LargeConnectMs) + (static_cast<uint64_t>(k_LargeStallSeconds) * 1000) +
 	                    ((mostBytes / static_cast<uint64_t>(k_LargeStallBytesPerSecond)) * 1000);
+	// NOLINTNEXTLINE(google-runtime-int): curl takes a long
 	return static_cast<long>(ms < k_Most ? ms : k_Most);
 }
 
@@ -159,6 +164,10 @@ namespace http_policy
 /// True when the host of an https:// or wss:// address is this computer (IsLoopbackHost). The test authorities of the
 /// tools are only for such addresses.
 [[nodiscard]] bool IsLoopbackAddress(std::string_view url) noexcept;
+/// The headers of an answer from the header text of the browser: one "name: value" line for each header, with a line
+/// end of CR LF or LF. Each name is in lower case. The spaces, tabs and line ends before and after the name and the value
+/// go. A line with no colon or with no name gives no header.
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> ParseHeaderLines(std::string_view text);
 
 } // namespace http_policy
 

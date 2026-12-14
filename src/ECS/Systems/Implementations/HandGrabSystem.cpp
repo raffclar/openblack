@@ -7,13 +7,14 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "HandGrabSystem.h"
 
 #include <algorithm>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <glm/geometric.hpp>
 #include <spdlog/spdlog.h>
@@ -490,6 +491,8 @@ bool HandGrabSystem::Press(uint32_t nowMs, uint32_t turn)
 				_world->SendCommand(player_commands::HandApply {.target = *target});
 				_world->MarkSend();
 			}
+			// Also with no send, the interface waits for the let go of the button
+			grab->pressWait = HandGrab::PressWait::Use;
 			return true;
 		}
 		// Out of the player's influence the press does nothing: the hand keeps hold, and letting go of the button later,
@@ -559,6 +562,11 @@ std::optional<entt::entity> HandGrabSystem::Release(uint32_t nowMs, uint32_t tur
 	if (grab == nullptr)
 	{
 		return std::nullopt;
+	}
+	// The let go ends the wait of the interface after a use
+	if (grab->pressWait == HandGrab::PressWait::Use)
+	{
+		grab->pressWait = HandGrab::PressWait::None;
 	}
 	switch (grab->state)
 	{
@@ -639,18 +647,12 @@ std::optional<entt::entity> HandGrabSystem::Release(uint32_t nowMs, uint32_t tur
 		return std::nullopt;
 	}
 	case HandGrab::State::Holding:
-		// Letting go of the button sends the end of the lock, which ends the scoop at the turn
-		if (grab->scoopSource != entt::null)
+		// Letting go of the button sends the end of the lock, which ends the scoop at the turn. After the end of the
+		// interface lock, the let go sends nothing.
+		if (grab->scoopSource != entt::null && grab->scoopEnd == HandGrab::ScoopEnd::None)
 		{
-			// First, on this computer only, a field of the local player shows the amount that the hand holds
-			if (const auto* handful = _world->Entities().TryGet<const Pot>(grab->object);
-			    handful != nullptr && Exists(grab->scoopSource) &&
-			    hand_grab::FieldShowsHeldAtLetGo(_world->FieldFactsOf(grab->scoopSource).has_value(),
-			                                     _world->PlayerOf(grab->scoopSource), _world->HandPlayer()))
-			{
-				_amountToolTip = handful->amount;
-			}
-			_world->SendCommand(player_commands::HandUnlock {.object = grab->scoopSource});
+			SendScoopEnd(*grab);
+			grab->scoopEnd = HandGrab::ScoopEnd::LetGo;
 		}
 		break;
 	case HandGrab::State::Empty:
@@ -806,6 +808,7 @@ bool HandGrabSystem::StartScoop(HandGrab& grab, entt::entity source)
 	grab.scoopSource = source;
 	_world->NoteTakenFromOwnerOf(source);
 	grab.scoopTurns = 0;
+	grab.scoopEnd = HandGrab::ScoopEnd::None;
 	grab.scoopAnchor = hand;
 	// What is scooped streams from the source into the hand
 	grab.scoopStreamSeconds = 0.0f;
@@ -851,6 +854,7 @@ bool HandGrabSystem::StartFieldScoop(HandGrab& grab, entt::entity field, const F
 	grab.scoopSource = field;
 	_world->NoteTakenAt(_world->PoseOf(field).origin);
 	grab.scoopTurns = 0;
+	grab.scoopEnd = HandGrab::ScoopEnd::None;
 	grab.scoopAnchor = hand;
 	grab.scoopStreamSeconds = 0.0f;
 	// Only the hand of this computer pins the cursor and shows the stream
@@ -920,6 +924,7 @@ bool HandGrabSystem::StartFishFarmScoop(HandGrab& grab, entt::entity farm, const
 	grab.scoopSource = farm;
 	_world->NoteTakenFromOwnerOf(farm);
 	grab.scoopTurns = 0;
+	grab.scoopEnd = HandGrab::ScoopEnd::None;
 	grab.scoopAnchor = hand;
 	grab.scoopStreamSeconds = 0.0f;
 	// Only the hand of this computer pins the cursor and shows the stream
@@ -1041,6 +1046,77 @@ void HandGrabSystem::EndScoop(HandGrab& grab)
 	}
 	grab.scoopSource = entt::null;
 	grab.scoopTurns = 0;
+	grab.scoopEnd = HandGrab::ScoopEnd::None;
+}
+
+void HandGrabSystem::SendScoopEnd(HandGrab& grab)
+{
+	// On this computer only, a field of the local player shows the amount that the hand holds
+	if (const auto* handful = _world->Entities().TryGet<const Pot>(grab.object);
+	    handful != nullptr && Exists(grab.scoopSource) &&
+	    hand_grab::FieldShowsHeldAtLetGo(_world->FieldFactsOf(grab.scoopSource).has_value(), _world->PlayerOf(grab.scoopSource),
+	                                     _world->HandPlayer()))
+	{
+		_amountToolTip = handful->amount;
+	}
+	_world->SendCommand(player_commands::HandUnlock {.object = grab.scoopSource});
+}
+
+void HandGrabSystem::StopActionAtLockEnd()
+{
+	// The interface acts with the hand of this computer
+	const hand_grab::HandGrabWorldInterface::ActingPlayer own(*_world, _world->OwnHandPlayer());
+	auto* grab = Grab();
+	if (grab == nullptr)
+	{
+		return;
+	}
+	// The interface waits no more after a use or a gift
+	grab->pressWait = HandGrab::PressWait::None;
+	grab->pressWaitThing = entt::null;
+	switch (grab->state)
+	{
+	case HandGrab::State::Grabbing:
+	case HandGrab::State::Taking:
+	{
+		// The take stops before the thing came free, or before the turn put it in the hand. The hand lets go of the thing,
+		// which stays where the turns put it. The thing becomes the thing last let go, as at a let go of the button, but
+		// the press is not a tap. A take that the hand sent stays, and its turn still puts the thing in the hand.
+		const auto object = grab->object;
+		Empty(*grab);
+		grab->released = object;
+		return;
+	}
+	case HandGrab::State::ReadyToThrow:
+		// The hand keeps hold, and its spring lets go of it
+		grab->state = HandGrab::State::Holding;
+		grab->springOn = false;
+		grab->springPending = false;
+		return;
+	case HandGrab::State::Holding:
+		// A lock on a scoop source sends its end, also after the let go of the button sent it. The local stream and sound
+		// of the scoop stop at once. The next ends of the interface lock do not send it again.
+		if (grab->scoopSource != entt::null && grab->scoopEnd != HandGrab::ScoopEnd::LockEnd)
+		{
+			SendScoopEnd(*grab);
+			grab->scoopEnd = HandGrab::ScoopEnd::LockEnd;
+			if (_world->IsLocalHand())
+			{
+				StopScoopEffects(*grab);
+			}
+		}
+		return;
+	case HandGrab::State::Empty:
+		// A lock that the hand sent and that no turn did yet ends
+		if (grab->locking != entt::null)
+		{
+			_world->SendCommand(player_commands::HandUnlock {.object = grab->locking});
+			grab->locking = entt::null;
+		}
+		return;
+	case HandGrab::State::LettingGo:
+		return;
+	}
 }
 
 bool HandGrabSystem::AppliesTo(const HandGrab& grab, entt::entity target) const
@@ -1093,16 +1169,23 @@ bool HandGrabSystem::ApplyTo(HandGrab& grab, entt::entity target)
 	{
 		return false;
 	}
+	// The help counts the use only for the hand of this computer. Every computer does the use of every hand.
+	const auto countHelp = [this](uint32_t event) {
+		if (_world->IsLocalHand())
+		{
+			_world->HelpEvent(event);
+		}
+	};
 	// A villager, an animal, a tree or a dead tree given to a worship site's altar is sacrificed there. The altar can
 	// refuse it: then the hand keeps it, and the press does nothing more.
 	switch (_world->OfferAtAltar(target, held))
 	{
 	case altar_offering::Answer::Sacrificed:
-		_world->HelpEvent(altar_sacrifice::k_AltarHelpEvent);
+		countHelp(altar_sacrifice::k_AltarHelpEvent);
 		Empty(grab);
 		return true;
 	case altar_offering::Answer::Refused:
-		_world->HelpEvent(altar_sacrifice::k_AltarHelpEvent);
+		countHelp(altar_sacrifice::k_AltarHelpEvent);
 		// The hand keeps the thing, but its reactions spread again
 		_world->SpreadReactionsAgain(held);
 		return true;
@@ -1116,7 +1199,7 @@ bool HandGrabSystem::ApplyTo(HandGrab& grab, entt::entity target)
 		registry.Remove<InHand>(held);
 		registry.Remove<HeldLight>(held);
 		Empty(grab);
-		_world->HelpEvent(altar_sacrifice::k_UsedOnThingHelpEvent);
+		countHelp(altar_sacrifice::k_UsedOnThingHelpEvent);
 		_world->DropOnTeleport(target, held);
 		_world->SpreadReactionsAgain(held);
 		return true;
@@ -1126,7 +1209,7 @@ bool HandGrabSystem::ApplyTo(HandGrab& grab, entt::entity target)
 	{
 		_world->Entities().Remove<InHand>(held);
 		_world->JoinScaffold(target, held);
-		_world->HelpEvent(altar_sacrifice::k_UsedOnThingHelpEvent);
+		countHelp(altar_sacrifice::k_UsedOnThingHelpEvent);
 		Empty(grab);
 		return true;
 	}
@@ -1139,7 +1222,7 @@ bool HandGrabSystem::ApplyTo(HandGrab& grab, entt::entity target)
 		{
 			_world->Entities().Remove<InHand>(held);
 			_world->UseUp(held);
-			_world->HelpEvent(altar_sacrifice::k_UsedOnThingHelpEvent);
+			countHelp(altar_sacrifice::k_UsedOnThingHelpEvent);
 			Empty(grab);
 			return true;
 		}
@@ -1149,7 +1232,7 @@ bool HandGrabSystem::ApplyTo(HandGrab& grab, entt::entity target)
 		{
 			return false;
 		}
-		_world->HelpEvent(altar_sacrifice::k_UsedOnThingHelpEvent);
+		countHelp(altar_sacrifice::k_UsedOnThingHelpEvent);
 		Empty(grab);
 		return true;
 	}
@@ -1167,7 +1250,7 @@ bool HandGrabSystem::ApplyTo(HandGrab& grab, entt::entity target)
 	}
 	_world->Entities().Remove<InHand>(held);
 	_world->UseUp(held);
-	_world->HelpEvent(altar_sacrifice::k_UsedOnThingHelpEvent);
+	countHelp(altar_sacrifice::k_UsedOnThingHelpEvent);
 	Empty(grab);
 	return true;
 }
@@ -1179,7 +1262,7 @@ void HandGrabSystem::StartPull(HandGrab& grab, const Frame& frame)
 	// earlier pull
 	_world->ForgetPulledPose(object);
 	const auto pose = _world->PullStartPoseOf(object);
-	hand_grab::Tug tug {.axes = pose.axes, .base = pose.origin};
+	const hand_grab::Tug tug {.axes = pose.axes, .base = pose.origin};
 	// The pull works in the plane of the land under the thing, at the height the hand's drop below the camera reaches
 	// when scaled from the hand's distance across the ground to the base's. The hand is where the cursor puts it.
 	grab.pullPlaneNormal = _world->LandNormalAt(pose.origin);
@@ -1335,9 +1418,11 @@ void HandGrabSystem::TakeAtTurn(PlayerNames player, entt::entity object, bool as
 	// The hand pressed on this thing to take it
 	const bool pressed =
 	    (grab->state == HandGrab::State::Grabbing || grab->state == HandGrab::State::Taking) && grab->object == object;
+	// A thing that gives another thing in its place ends the interface lock after the take, whatever the hand took
+	const bool givesInItsPlace = _world->GivesInItsPlace(object);
 	Take(*grab, object, true, false, askInfluence);
 	// The miracles, not the grab, hold a seed that the hand took back
-	if (!Holds(*grab) && !_world->HoldsSeed(player))
+	if (givesInItsPlace || (!Holds(*grab) && !_world->HoldsSeed(player)))
 	{
 		_world->EndInterfaceLock(player);
 	}
@@ -1386,14 +1471,31 @@ void HandGrabSystem::Take(HandGrab& grab, entt::entity object, bool fromTheWorld
 		TakeSeedBack(grab, object);
 		return;
 	}
+	// A crop is never held itself: it gives a handful of food, which the hand takes as a thing of the world, and goes.
+	// The crop's own pick-up sound is the only sound. The crop goes also when the hand cannot take the handful.
+	if (_world->GivesInItsPlace(object))
+	{
+		if (const auto given = _world->GiveInItsPlace(object); Exists(given))
+		{
+			Take(grab, given, true, false, false);
+		}
+		else
+		{
+			Empty(grab);
+		}
+		return;
+	}
 	const bool wasFlying = _world->IsFlying(object);
 	const auto kind = KindOf(object);
 	const auto player = _world->HandPlayer();
 
-	// Out of the physics without landing, and out of the map's cells; it no longer flies past anyone
+	// The thing leaves the physics without a landing, and it leaves the map's cells. A new handful of a scoop also
+	// leaves the cells, because a search of the map can put it there before the hand holds it. The hand draws what it
+	// holds at all places, not only where the land draws the things of its cells.
+	_world->LeavePhysicsAndMap(object);
 	if (fromTheWorld)
 	{
-		_world->LeavePhysicsAndMap(object);
+		// It no longer flies past anyone
 		_world->RemoveReactions(object, Reaction::ReactToFlyingObject);
 	}
 	const auto position = _world->PoseOf(object).origin;
@@ -1404,10 +1506,14 @@ void HandGrabSystem::Take(HandGrab& grab, entt::entity object, bool fromTheWorld
 		PlayTakeSounds(object);
 	}
 
-	// The people and animals about the hand see it pick something up
-	const auto handPosition = _world->ReportedHandPlace();
-	_world->CreateReaction(
-	    {.initiator = _world->Hand(), .type = Reaction::ReactToHandPickUp, .player = player, .position = handPosition});
+	// The people and animals about the hand see it pick something up. The time of this reaction starts at once, so it
+	// ends also when no living thing takes it up. This is true for the hand of each player. The reaction is at the point
+	// under the cursor that the last report of the player gave, not at the hand.
+	_world->CreateReaction({.initiator = _world->Hand(),
+	                        .type = Reaction::ReactToHandPickUp,
+	                        .player = player,
+	                        .position = PickUpReactionPlace(),
+	                        .timedFromStart = true});
 	// A burning thing keeps burning in the hand, out of its blaze; the people round it flee one that isn't a villager
 	_world->FireStartedMoving(object, !registry.AllOf<Villager>(object));
 	// A firefly hiding exactly where the thing stood is caught, for a miracle there
@@ -1486,6 +1592,11 @@ void HandGrabSystem::Take(HandGrab& grab, entt::entity object, bool fromTheWorld
 	registry.SetDirty();
 }
 
+glm::vec3 HandGrabSystem::PickUpReactionPlace() const
+{
+	return _world->ReportedCollidePoint().value_or(glm::vec3(0.0f));
+}
+
 void HandGrabSystem::TakeSeedBack(HandGrab& grab, entt::entity seed)
 {
 	// The miracles hold the seed, not the hand: the grab ends, and the frames draw the seed as the held miracle
@@ -1518,7 +1629,8 @@ void HandGrabSystem::TakeSeedBack(HandGrab& grab, entt::entity seed)
 	_world->CreateReaction({.initiator = _world->Hand(),
 	                        .type = Reaction::ReactToHandPickUp,
 	                        .player = player,
-	                        .position = _world->ReportedHandPlace()});
+	                        .position = PickUpReactionPlace(),
+	                        .timedFromStart = true});
 	if (_world->IsLocalHand())
 	{
 		_world->CountHelpEvent(help::profile::k_PickUp);
@@ -1543,6 +1655,14 @@ void HandGrabSystem::LetGo(HandGrab& grab, glm::vec3 velocity, const std::option
 	// Out of the hand it keeps no light of the hand, on every computer
 	registry.Remove<InHand>(object);
 	registry.Remove<HeldLight>(object);
+	const auto player = _world->HandPlayer();
+	// A tree, a dead tree, a fence or a pot over a building site that stores its resource goes into the site at once. The
+	// thing goes from the game, so it is not thrown or poured, and the help does not count it.
+	if (!forced && _world->TakeIntoSiteUnderHand(object, player))
+	{
+		registry.SetDirty();
+		return;
+	}
 	// Its reactions spread again
 	_world->SpreadReactionsAgain(object);
 	// The help counts each thing that the local hand lets go of, also a pour or a drop that the hand must do
@@ -1561,7 +1681,6 @@ void HandGrabSystem::LetGo(HandGrab& grab, glm::vec3 velocity, const std::option
 		// It starts from the start that the player's computer sent
 		_world->StartThrowFrom(object, *start);
 	}
-	const auto player = _world->HandPlayer();
 	if (!forced && registry.AllOf<Pot>(object))
 	{
 		// Let go over the land, a pot calls the people to it again before it is poured or thrown
@@ -1629,6 +1748,7 @@ void HandGrabSystem::Empty(HandGrab& grab)
 	grab.springPending = false;
 	grab.scoopSource = entt::null;
 	grab.scoopTurns = 0;
+	grab.scoopEnd = HandGrab::ScoopEnd::None;
 	grab.locking = entt::null;
 	grab.predicted.reset();
 }
@@ -1900,6 +2020,9 @@ bool HandGrabSystem::Give(HandGrab& grab, std::optional<entt::entity> under)
 	// The side of the hand of this computer goes with the give, as the turn of every computer reads it
 	_world->SendCommand(player_commands::HandGive {.creature = *creature, .object = held, .leftHand = !_world->RightHanded()});
 	_world->MarkSend();
+	// The interface waits until its lock ends. It keeps the thing that was under the hand at the press.
+	grab.pressWait = HandGrab::PressWait::Give;
+	grab.pressWaitThing = under.value_or(entt::entity {entt::null});
 	return true;
 }
 
@@ -2167,10 +2290,12 @@ void HandGrabSystem::PlaceHeldForTurn()
 	// point above the ground.
 	// A thing that the hand of this computer pulls at is not changed here. Only this computer knows of the pull, and
 	// the frames only draw the lean. Thus a pulled villager continues to walk in the same way on every computer.
+	// The hand of a god that a computer mind plays is where the mind put it after its last step.
 	// Each thing at the place of the hand that holds it
 	auto& registry = _world->Entities();
 	registry.Each<const InHand, Transform>([this](const InHand& inHand, Transform& transform) {
-		transform.position = _world->HeldPlaceAt(_world->ReportedPlaceOf(inHand.hand));
+		const auto mind = _world->MindTurnPlaceOf(inHand.hand);
+		transform.position = _world->HeldPlaceAt(mind.has_value() ? *mind : _world->ReportedPlaceOf(inHand.hand));
 		transform.rotation = inHand.rotation;
 		transform.scale = inHand.scale;
 	});
@@ -2179,20 +2304,35 @@ void HandGrabSystem::PlaceHeldForTurn()
 void HandGrabSystem::PlaceOthersHeldForFrame(int32_t frameMs)
 {
 	auto& registry = _world->Entities();
-	registry.Each<InHand>([this, &registry, frameMs](InHand& inHand) {
+	// The frames move what the hand of another player holds from the place before the last report to the place of the
+	// turn. For a person, that is the reported place. For a computer mind, it is the place of the hand in the world: in a
+	// turn with a step, the hand before the step, which is also the start of the movement.
+	// Each hand moves once in a frame, also when it holds more than one thing.
+	std::vector<std::pair<entt::entity, glm::vec3>> drawn;
+	const auto drawnPoint = [this, &registry, &drawn, frameMs](entt::entity hand) {
+		if (const auto found = std::ranges::find(drawn, hand, &std::pair<entt::entity, glm::vec3>::first); found != drawn.end())
+		{
+			return found->second;
+		}
+		const auto mind = _world->MindDrawnPlaceOf(hand);
+		const auto target = mind.has_value() ? *mind : _world->ReportedPlaceOf(hand);
+		auto* track = registry.TryGet<HeldDrawTrack>(hand);
+		const auto point = track != nullptr ? hand_grab::other_held::Step(*track, target, frameMs) : target;
+		drawn.emplace_back(hand, point);
+		return point;
+	};
+	registry.Each<InHand>([this, &drawnPoint](InHand& inHand) {
 		if (!Exists(inHand.hand) || !_world->IsOtherPlayersHand(inHand.hand))
 		{
 			return;
 		}
-		const auto reported = _world->ReportedPlaceOf(inHand.hand);
-		auto* track = registry.TryGet<HeldDrawTrack>(inHand.hand);
-		const auto point = track != nullptr ? hand_grab::other_held::Step(*track, reported, frameMs) : reported;
+		const auto point = drawnPoint(inHand.hand);
 		// Only the draw reads this place. The turns keep the thing at the reported place of the hand.
 		inHand.drawn = InHand::Drawn {.position = _world->AsMapPlace(point), .rotation = glm::mat3(1.0f)};
 	});
 	// A miracle seed in the hand of another god moves the same way. Its model shows only for a miracle that shows one
 	// in the hand; this computer draws no effect of it, as the hand of another god is not drawn.
-	registry.Each<const HandHeldSeed>([this, &registry, frameMs](entt::entity hand, const HandHeldSeed& held) {
+	registry.Each<const HandHeldSeed>([this, &registry, &drawnPoint](entt::entity hand, const HandHeldSeed& held) {
 		if (!registry.Valid(held.seed) || !_world->IsOtherPlayersHand(hand))
 		{
 			return;
@@ -2202,9 +2342,7 @@ void HandGrabSystem::PlaceOthersHeldForFrame(int32_t frameMs)
 		{
 			return;
 		}
-		const auto reported = _world->ReportedPlaceOf(hand);
-		auto* track = registry.TryGet<HeldDrawTrack>(hand);
-		const auto point = track != nullptr ? hand_grab::other_held::Step(*track, reported, frameMs) : reported;
+		const auto point = drawnPoint(hand);
 		transform->position = _world->AsMapPlace(point);
 		transform->rotation = glm::mat3(1.0f);
 	});
@@ -2354,6 +2492,19 @@ std::optional<entt::entity> HandGrabSystem::GetLockedOn() const
 	return LockedOnNow();
 }
 
+bool HandGrabSystem::WaitsForLockTurn() const
+{
+	// The input and the frames of this computer act with its own hand
+	const hand_grab::HandGrabWorldInterface::ActingPlayer own(*_world, _world->OwnHandPlayer());
+	const auto* grab = Grab();
+	if (grab == nullptr)
+	{
+		return false;
+	}
+	// The end that the end of the interface lock sent does not count: the interface does not wait for it
+	return grab->locking != entt::null || (LockedOnNow().has_value() && grab->scoopEnd == HandGrab::ScoopEnd::LetGo);
+}
+
 std::optional<entt::entity> HandGrabSystem::GetLockedOnOf(PlayerNames player) const
 {
 	const hand_grab::HandGrabWorldInterface::ActingPlayer acting(*_world, player);
@@ -2404,6 +2555,26 @@ std::optional<entt::entity> HandGrabSystem::GetTaking() const
 		return std::nullopt;
 	}
 	return grab->object;
+}
+
+bool HandGrabSystem::WaitsForUseLetGo() const
+{
+	// The input and the frames of this computer act with its own hand
+	const hand_grab::HandGrabWorldInterface::ActingPlayer own(*_world, _world->OwnHandPlayer());
+	const auto* grab = Grab();
+	return grab != nullptr && grab->pressWait == HandGrab::PressWait::Use;
+}
+
+std::optional<entt::entity> HandGrabSystem::GetGiveWait() const
+{
+	// The input and the frames of this computer act with its own hand
+	const hand_grab::HandGrabWorldInterface::ActingPlayer own(*_world, _world->OwnHandPlayer());
+	const auto* grab = Grab();
+	if (grab == nullptr || grab->pressWait != HandGrab::PressWait::Give)
+	{
+		return std::nullopt;
+	}
+	return grab->pressWaitThing;
 }
 
 bool HandGrabSystem::IsAboutToThrow() const

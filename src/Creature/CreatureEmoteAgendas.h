@@ -37,7 +37,7 @@ constexpr size_t k_StrokeAnimation = 100;
 constexpr size_t k_PutDownAnimation = 97;
 
 /// Howling at the player: turning to face the camera with the head on it, then the howl. No face is pulled.
-[[nodiscard]] std::vector<Step> HowlAtPlayer(glm::vec2 camera);
+[[nodiscard]] std::vector<Step> HowlAtPlayer();
 
 /// Being sad: waiting two seconds and up to three more, in whole turns, with a sad face and the head down at its own
 /// feet; then, in equal shares, the sad clip or the cry
@@ -47,8 +47,7 @@ constexpr float k_SadWaitExtraSeconds = 3.0f;
 
 /// Pulling silly faces at a villager: going near it (two times its own height away), turning to face it for a tenth of
 /// a second, two times in three the playful clip, then three faces picked at random from the first ten, one each turn,
-/// each held for five seconds. The head looks at the villager from the turn to the end. The second face completes the
-/// action.
+/// each held for five seconds. The head looks at the villager from the turn to the end.
 [[nodiscard]] std::vector<Step> PullSillyFaces(uint32_t villager, float height, const Random& random);
 constexpr float k_SillyFacesHeights = 2.0f;
 constexpr float k_SillyFacesFaceSeconds = 0.1f;
@@ -58,7 +57,7 @@ constexpr float k_SillyFaceSeconds = 5.0f;
 
 /// Being pathetic to the player: following the camera's point of focus, turning to face the camera, then the pick-me
 /// clip. The head looks at the camera while it follows and turns. No face is pulled.
-[[nodiscard]] std::vector<Step> BePathetic(glm::vec2 camera, float height);
+[[nodiscard]] std::vector<Step> BePathetic(float height);
 /// Following the camera lasts thirty seconds at most. The creature arrives within twice one more than its height.
 constexpr float k_FollowCameraSeconds = 30.0f;
 [[nodiscard]] float FollowCameraReach(float height);
@@ -70,6 +69,7 @@ struct FollowCameraView
 {
 	/// The point of focus of its player's camera, on the land; none without a player
 	std::optional<glm::vec3> focus;
+	/// Where the map keeps the creature, in metres. The distance to the point of focus starts here.
 	glm::vec2 position {0.0f};
 	/// The body does an action: a walk, a turn on the spot or an animation of its own
 	bool moving {false};
@@ -120,8 +120,8 @@ struct RunLookBack
 /// looks the old way.
 [[nodiscard]] bool RunLooksBack(RunLookBack& state, float turnsPerSecond, float backSeconds, float aheadSeconds);
 
-/// Stroking a hurt thing: picking it up unless it holds something it can stroke already, stroking what it holds (which
-/// completes the action), healing the thing, then putting down what it holds. The face is of compassion all along.
+/// Stroking a hurt thing: picking it up unless it holds something it can stroke already, stroking what it holds,
+/// healing the thing, then putting down what it holds. The face is of compassion all along.
 [[nodiscard]] std::vector<Step> StrokeAndHeal(uint32_t thing, bool holdingStrokeable);
 
 /// Looking at the sun or the moon: turning to face the point, with the head on it, then one time in two pointing at it

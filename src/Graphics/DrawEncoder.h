@@ -14,6 +14,7 @@
 
 #include <bitset>
 
+#include "DrawCounts.h"
 #include "ShaderSamplers.h"
 
 namespace bgfx
@@ -62,6 +63,41 @@ struct DrawEncoder
 {
 	bgfx::Encoder* encoder {nullptr};
 	BoundStages stages;
+	/// What the draws into this encoder are counted as, while the frame statistics count them
+	DrawGroup group {DrawGroup::Other};
+	/// Where the draws are counted: none when the frame statistics are off, so that a draw costs only this test
+	DrawCounter* counter {nullptr};
+
+	/// A draw into the view was made, for the count
+	void Count(uint16_t viewId) const noexcept
+	{
+		if (counter != nullptr)
+		{
+			counter->Add(group, viewId);
+		}
+	}
+};
+
+/// Counts the draws that the game's thread makes in its scope as a group, and the draws of the threads that it hands
+/// work to through the renderer's encode runs. The group before comes back at the end of the scope.
+class DrawGroupScope
+{
+public:
+	DrawGroupScope(DrawEncoder& encoder, DrawGroup group) noexcept
+	    : _encoder(encoder)
+	    , _before(encoder.group)
+	{
+		encoder.group = group;
+	}
+	~DrawGroupScope() { _encoder.group = _before; }
+	DrawGroupScope(const DrawGroupScope&) = delete;
+	DrawGroupScope& operator=(const DrawGroupScope&) = delete;
+	DrawGroupScope(DrawGroupScope&&) = delete;
+	DrawGroupScope& operator=(DrawGroupScope&&) = delete;
+
+private:
+	DrawEncoder& _encoder;
+	DrawGroup _before;
 };
 
 } // namespace openblack::graphics

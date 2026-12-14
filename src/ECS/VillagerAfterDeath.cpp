@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerAfterDeath.h"
 
@@ -44,6 +45,7 @@
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/TownCensus.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerClips.h"
 #include "ECS/VillagerDeathRules.h"
@@ -210,7 +212,9 @@ void villager_after_death::WarnOfTownLoss(entt::entity villager, entt::entity to
 	const auto by = killer.value_or(PlayerNames::NEUTRAL);
 	const auto warnBelow = Locator::infoConstants::value().town.populationUnderWhichHelpSpritesWarn;
 	auto& guidance = Locator::guidanceSystem::value();
-	switch (villager_death::TownLoss(reason, stats->adults, warnBelow, by == owner, owner == here))
+	// The adults of the town now, the dead villager too. The game counts each villager that joins or leaves the town.
+	const auto adults = ecs::town_census::CountOf(registry, town).adults;
+	switch (villager_death::TownLoss(reason, adults, warnBelow, by == owner, owner == here))
 	{
 	case villager_death::TownLossRemark::WorshippersDying:
 		guidance.WorshipperDied();

@@ -21,6 +21,7 @@
 #include <3D/OrientedText.h>
 #include <3D/TempleInteriorInterface.h>
 #include <3D/TempleSubMeshTexture.h>
+#include <Temple/HeldDialogue.h>
 #include <Temple/TemplePeople.h>
 
 /// A temple with no rooms. The test tells if the player is inside and gives the camera of the world behind the temple.
@@ -64,6 +65,7 @@ public:
 	void ZoomToCaveTarget(size_t /*target*/) override {}
 	[[nodiscard]] bool IsRoomAvailable(TempleRoom /*room*/) const override { return {}; }
 	void TellRoomNotAvailable() override {}
+	void AskNewGame() override {}
 	[[nodiscard]] bool IsRoomDrawn(TempleRoom /*room*/) const override { return {}; }
 	[[nodiscard]] std::optional<float> GetWayOutSeconds() const override { return {}; }
 	[[nodiscard]] TempleDoors& GetDoors() override { std::abort(); }
@@ -122,12 +124,18 @@ public:
 	void EnterLockedRoom(TempleRoom /*room*/) override {}
 	bool TakeGameEnded() override { return {}; }
 	void Deactivate() override {}
-	void CloseForNewLand() override {}
+	void CloseForNewLand(bool /*newTemple*/) override {}
 	void EnterMultiplayerFrontEnd() override {}
 	void LeaveMultiplayerFrontEnd() override {}
 	[[nodiscard]] bool IsMultiplayerFrontEnd() const override { return {}; }
 	void ShowHelpAfterLoad() override {}
+	[[nodiscard]] std::optional<openblack::temple_help::HeldDialogue> GetDialogueBackAtLoad() const override
+	{
+		return std::nullopt;
+	}
 	void WarmUpVisit(const std::function<void()>& /*draw*/) override {}
+	void SetFreeCamera(bool /*on*/) override {}
+	[[nodiscard]] bool IsFreeCameraOn() const override { return {}; }
 
 	bool active {false};
 	Camera* worldCamera {nullptr};

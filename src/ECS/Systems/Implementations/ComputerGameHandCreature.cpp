@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ComputerGameHandCreature.h"
 
@@ -80,7 +80,8 @@ void GameHandCreature::ForceDominantDesire(entt::entity creature, int32_t desire
 		return;
 	}
 	auto& minds = Locator::creatureMindSystem::value();
-	minds.GiveUpAction(creature);
+	// What the creature does stops as a failure, with its walk, its hands and the pose of its body
+	minds.StopAndGiveUpAction(creature);
 	minds.MakeDesireDominant(creature, static_cast<creature_desires::Desire>(desire), seconds, false);
 }
 
@@ -123,7 +124,7 @@ void GameHandCreature::SetLeashType(entt::entity creature, LeashType type)
 {
 	if (IsCreature(creature) && Locator::leashSystem::has_value())
 	{
-		static_cast<void>(Locator::leashSystem::value().ChangeType(creature, type));
+		static_cast<void>(Locator::leashSystem::value().ComputerGodChangeType(creature, type));
 	}
 }
 
@@ -141,7 +142,7 @@ bool GameHandCreature::TieLeash(entt::entity creature, entt::entity object)
 	{
 		return false;
 	}
-	const bool tied = Locator::leashSystem::value().TieTo(creature, object);
+	const bool tied = Locator::leashSystem::value().ComputerGodTie(creature, object);
 	// The check tools and the scenarios look for this line
 	if (const auto logger = spdlog::get("game"))
 	{

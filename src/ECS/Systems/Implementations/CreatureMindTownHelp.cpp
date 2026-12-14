@@ -9,7 +9,7 @@
 
 // The world's side of the actions with which a creature helps a town or plays with its people
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreatureMindTownHelp.h"
 
@@ -21,6 +21,7 @@
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/Disciple.h"
 #include "ECS/Components/Fire.h"
+#include "ECS/Components/Graveyard.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/PuzzleGame.h"
@@ -32,6 +33,7 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerDeath.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PuzzleTotemRules.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
@@ -105,10 +107,9 @@ bool MayMoveTotem(const ecs::Registry& registry, entt::entity totem, entt::entit
 		return false;
 	}
 	const auto player = *watcher;
-	bool heartBuilt = false;
-	registry.Each<const Temple>([&registry, player, &heartBuilt](entt::entity heart, const Temple& standing) {
-		heartBuilt = heartBuilt || (standing.owner == player && Built(registry, heart));
-	});
+	// The heart of the own temple of the player stands built
+	const auto heart = ecs::own_temple::Of(registry, player);
+	const bool heartBuilt = heart != entt::null && Built(registry, heart);
 	// The totem stands built when its town centre stands built
 	const bool works = ecs::village_totem::Functional(Built(registry, registry.Get<const VillageTotem>(totem).townCentre),
 	                                                  LifeOf(registry, totem));
@@ -165,9 +166,9 @@ bool ecs::systems::mind_town_help::Accepts(const ecs::Registry& registry, Target
 		return creature_town_help::CanMakeBreeder({
 		    .available = villager->lifeStage == Villager::LifeStage::Adult && !registry.AllOf<VillagerDeath>(thing) &&
 		                 !registry.AllOf<ScriptControlled>(thing),
+		    .skeleton = registry.AllOf<WalkingSkeleton>(thing),
 		    .hasTown = hasTown,
 		    .disciple = registry.AllOf<Disciple>(thing),
-		    .follower = registry.AllOf<DiscipleFollower>(thing),
 		    .townBreeders = hasTown ? BreedersOf(registry, villager->town) : 0,
 		});
 	}

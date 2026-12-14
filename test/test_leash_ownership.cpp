@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <array>
@@ -251,13 +251,13 @@ TEST(LeashTakeOff, TheMindForgetsTheLeash)
 	ecs::components::CreatureMindState mind;
 	mind.leash.learningInHand = true;
 	mind.leash.miracleSightingWeight = MiracleSightingWeight(true);
-	mind.ledByLeash = true;
+	mind.leashLead = creature_leash::Lead::Order;
 	mind.leftAreaActions = {false, true, true};
 	ForgetLeash(mind);
 	EXPECT_FALSE(mind.leash.learningInHand);
 	EXPECT_EQ(mind.leash.miracleSightingWeight, MiracleSightingWeight(false));
 	// The leash no longer leads the plan
-	EXPECT_FALSE(mind.ledByLeash);
+	EXPECT_EQ(mind.leashLead, creature_leash::Lead::None);
 	// The actions that the area refused are possible again
 	EXPECT_TRUE(mind.leftAreaActions.empty());
 }
@@ -302,6 +302,28 @@ TEST(CreatureHand, TheTurnRefusesOnlyAGoneCreatureOrAHeldOne)
 	EXPECT_FALSE(TurnTakesHold(true, true));
 	EXPECT_FALSE(TurnTakesHold(false, false));
 	EXPECT_FALSE(TurnTakesHold(false, true));
+}
+
+// The end of the interface lock stops a hold at once: the release and the end of the lock for a held creature, the end
+// of the lock after the release, and nothing for a creature that is not in the world any more
+TEST(CreatureHand, TheEndOfTheInterfaceLockSendsTheEndOfTheHoldAtOnce)
+{
+	using creature_hand::HoldStage;
+	using creature_hand::SendsAtLockEnd;
+	EXPECT_TRUE(SendsAtLockEnd(HoldStage::Held, true).release);
+	EXPECT_TRUE(SendsAtLockEnd(HoldStage::Held, true).unlock);
+	EXPECT_FALSE(SendsAtLockEnd(HoldStage::LetGo, true).release);
+	EXPECT_TRUE(SendsAtLockEnd(HoldStage::LetGo, true).unlock);
+	for (const auto stage : {HoldStage::None, HoldStage::Stopped})
+	{
+		EXPECT_FALSE(SendsAtLockEnd(stage, true).release);
+		EXPECT_FALSE(SendsAtLockEnd(stage, true).unlock);
+	}
+	for (const auto stage : {HoldStage::None, HoldStage::Held, HoldStage::LetGo, HoldStage::Stopped})
+	{
+		EXPECT_FALSE(SendsAtLockEnd(stage, false).release);
+		EXPECT_FALSE(SendsAtLockEnd(stage, false).unlock);
+	}
 }
 
 // After the button let go, the hand sends the end of the lock once, when the creature is still or not in the world

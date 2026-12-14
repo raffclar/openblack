@@ -102,6 +102,9 @@ public:
 	virtual void SetHandOnScreen(std::optional<glm::vec2> position) = 0;
 
 	[[nodiscard]] virtual bool IsMenuOpen() const noexcept = 0;
+	/// True while a box of the front end is the active box: the menu, a question or the name box of the save game
+	/// room, the tattoo editor, the boxes of the online front end, or the buttons of the story history
+	[[nodiscard]] virtual bool IsFrontEndBoxActive() const = 0;
 	/// Opens the game's menu at its options page
 	virtual void OpenOptions() = 0;
 	virtual void CloseMenu() = 0;
@@ -110,6 +113,8 @@ public:
 
 	/// True while a box of the save game room is up
 	[[nodiscard]] virtual bool IsSaveBoxActive() const noexcept = 0;
+	/// Asks "Are you sure you want to start a completely new game?" with the answers yes and no
+	virtual void AskNewGameQuestion() = 0;
 	/// Asks the player a question with the answers yes and no
 	virtual void AskSaveQuestion(std::u16string question) = 0;
 	/// Asks the player for the name of a save, which starts as the name given

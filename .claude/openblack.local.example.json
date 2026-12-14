@@ -13,6 +13,7 @@
     "looks": "../openblack-work/looks",
     "screenshots": "../openblack-work/screenshots",
     "leadLog": "../openblack-work/handovers/lead_agent_queue_log.md",
+    "gateReference": "",
     "laneRules": "",
     "workSources": [
       "../openblack-work/handovers/backlog"
@@ -24,16 +25,22 @@
   "tools": {
     "python": "python",
     "clangFormat": "clang-format",
+    "clangFormat17Dir": "",
+    "clangTidy17Dir": "",
+    "tidyBuildDir": "",
+    "tidyMsvcDir": "",
     "obBuild": "",
+    "emsdk": "",
     "ghidraBridge": "http://127.0.0.1:8080",
     "ghidraBinary": "BW1W120"
   },
-  "commit": {
-    "trailer": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
-    "trainTrailer": "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
-  },
   "train": {
-    "extraCheck": ""
+    "extraCheck": "",
+    "linuxGccServer": false,
+    "linuxGccDistro": "",
+    "linuxGccDir": "/root/openblack-gcc",
+    "linuxGccJobs": "",
+    "aiSoak": false
   },
   "slots": {
     "local": 4

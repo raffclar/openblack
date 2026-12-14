@@ -25,6 +25,9 @@ namespace openblack::creature_carry_over
 
 /// A loaded creature sparkles into sight over this many seconds, from out of sight
 constexpr float k_ArrivalSeconds = 3.0f;
+/// A loaded creature faces this angle about the vertical axis, in radians. The game gives it no angle, and no step of
+/// the load turns it: the angle of a new object is 0.
+constexpr float k_ArrivalYaw = 0.0f;
 
 /// Where on the map a script's place puts a loaded creature: only the place's cell is taken, and the creature stands on
 /// the ground in the middle of it

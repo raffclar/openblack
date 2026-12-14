@@ -28,7 +28,8 @@ class FootprintSystemInterface
 public:
 	virtual ~FootprintSystemInterface() = default;
 
-	/// Fades the prints as the game time passes, only on a frame that draws the land
+	/// Fades the prints as the game time passes, only on a frame that draws the land. The fade comes after the draw of
+	/// that frame: the next call or the next new print does it.
 	virtual void Update(std::chrono::duration<float, std::milli> gameTime, bool landDrawn) = 0;
 	/// Lays a print under a creature's lower foot, as one of its footsteps falls, if there is room for it
 	virtual void Step(entt::entity creature) = 0;

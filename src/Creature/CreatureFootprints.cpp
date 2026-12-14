@@ -12,6 +12,7 @@
 #include <cmath>
 
 #include <algorithm>
+#include <utility>
 
 #include <glm/geometric.hpp>
 
@@ -113,11 +114,24 @@ void Fade(Trail& trail, float elapsedMs)
 	}
 	const auto fade = trail.sinceFadeMs * k_FadePerMs;
 	trail.sinceFadeMs = 0.0f;
+	// A print that falls to 0 or below goes. A print that falls to less than 1 keeps its place with an opacity of 0 until
+	// the next fade.
+	std::erase_if(trail.prints, [fade](const Footprint& print) { return static_cast<float>(print.alpha) - fade <= 0.0f; });
 	for (auto& print : trail.prints)
 	{
 		// Kept in whole steps, the fraction dropped
-		print.alpha = static_cast<uint8_t>(std::max(static_cast<float>(print.alpha) - fade, 0.0f));
+		print.alpha = static_cast<uint8_t>(static_cast<float>(print.alpha) - fade);
 	}
-	std::erase_if(trail.prints, [](const Footprint& print) { return print.alpha == 0; });
+}
+
+void ApplyPendingFade(Trail& trail)
+{
+	Fade(trail, std::exchange(trail.pendingFadeMs, 0.0f));
+}
+
+void FadeAfterDraw(Trail& trail, float elapsedMs)
+{
+	ApplyPendingFade(trail);
+	trail.pendingFadeMs = elapsedMs;
 }
 } // namespace openblack::creature_footprints

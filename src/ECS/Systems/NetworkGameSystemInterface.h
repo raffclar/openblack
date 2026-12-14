@@ -12,7 +12,9 @@
 #include <cstdint>
 
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <GameSocket.h>
@@ -58,6 +60,12 @@ struct NetworkJoin
 	/// A game server on the local network with a certificate of its own: the pin of its public key, from its answer to
 	/// the search (deviation 113)
 	std::optional<online::server_key::Pin> serverKey;
+	/// Tests: the build id that the join gives in place of the build id of this build
+	std::optional<std::string> testBuildId;
+	/// Tests: the seconds by which the client delays the report that its world loaded, as a slow computer does
+	std::optional<uint32_t> testLoadDelaySeconds;
+	/// The name of the room in the game list, for the box that tells that the host kicked the player
+	std::string roomName;
 };
 
 /// The network game of this computer: the session with the game server, which gives the turns of the world. A join
@@ -90,6 +98,23 @@ public:
 	virtual void SendRoomChat(std::string /*text*/, std::string /*to*/, bool /*team*/) {}
 	/// The lines of the room's chat that the game server sent since the last call, in the order that they came
 	[[nodiscard]] virtual std::vector<game_socket::RoomChat> TakeRoomChat() { return {}; }
+	/// A mind file of the creature tools of the editor goes to the game server on the game socket. The server sends it to
+	/// every player. False when the socket of the game is not open: then the file does not go.
+	[[nodiscard]] virtual bool SendEditorMindFile(std::vector<uint8_t> /*file*/) { return false; }
+	/// A world file of Load world file of the editor goes to the game server on the game socket. The world of the server
+	/// loads it, and every player gets the new world. False when the file does not go.
+	[[nodiscard]] virtual bool SendEditorWorld(std::span<const uint8_t> /*file*/) { return false; }
+	/// The editor asks the game server to start the room again on a testbed scenario. False when the request does not go.
+	[[nodiscard]] virtual bool SendEditorScenario(std::string_view /*id*/) { return false; }
+	/// The Load Island menu asks the game server to start the room again on a land, on the testbed with no land, or on the
+	/// map for 32 gods. Only a player with the editor claim can do it. False when the request does not go.
+	[[nodiscard]] virtual bool SendEditorLand(const game_socket::EditorLand& /*land*/) { return false; }
+	/// A file of the script tabs of the editor goes to the game server in parts on the game socket. The server sends it to
+	/// every player. False when the socket of the game is not open: then the file does not go.
+	[[nodiscard]] virtual bool SendEditorScriptFile(game_socket::EditorScriptFile::Kind /*kind*/, std::vector<uint8_t> /*file*/)
+	{
+		return false;
+	}
 	/// The player leaves the network game
 	virtual void Leave() = 0;
 	/// The end box of a decided game opened: the game server stops the turns of the game. When the last turn came, the
@@ -116,6 +141,33 @@ public:
 	[[nodiscard]] virtual std::optional<online::StartEvent> TakeStartEvent() = 0;
 	/// The names of the observers that left the game since the last call
 	[[nodiscard]] virtual std::vector<std::string> TakeObserversLeft() { return {}; }
+	/// The refusals of the game server since the last call: each time that it refused edits of the editor or debug cheats
+	/// of this player because the join ticket has no editor claim
+	[[nodiscard]] virtual uint32_t TakeEditorRefusals() { return 0; }
+	/// The editor asks the game server to pause, play, step or change the speed of the clock of the room
+	virtual void RequestTime(const game_socket::EditorTime& /*request*/) {}
+	/// The speed of the game changed in a network game: the speed keys, a script or the playback of the hand. This
+	/// computer keeps the speed, and the session asks the game server for the time between two turns of every player.
+	/// The clock of this computer changes only when the clock of the room comes back from the server.
+	virtual void SetGameSpeed(float /*speed*/) {}
+	/// The speed of the game that this computer set last in the network game, 1 from the start of the game. The speed
+	/// keys and the words of the speed read it.
+	[[nodiscard]] virtual float GetGameSpeed() const { return 1.0f; }
+	/// Tools: the client drops its socket, as at a loss of the network, and tries to come back after the time
+	virtual bool GoAwayForTest(int64_t /*microseconds*/) { return false; }
+	/// The lines of the changes of the clock of the room since the last call, which every player sees
+	[[nodiscard]] virtual std::vector<std::string> TakeTimeNotices() { return {}; }
+	/// Writes a line to the connection log of the network games, such as a step of the request of a ticket
+	virtual void LogConnection(std::string_view /*text*/) {}
+	/// Writes the counts of the compares with the server to the log, with the reason that the caller gives. A run of the
+	/// tools that stops at its last turn calls it, because its session does not end and the counts of each 100 turns can
+	/// miss the last turns.
+	virtual void LogCompareCounts(std::string_view /*reason*/) {}
+	/// The text of the "Copy diagnostics" report: the build, the renderer, the state of the session and the last lines of
+	/// the connection log. It holds no ticket, password or secret.
+	[[nodiscard]] virtual std::string DiagnosticsReport() const { return {}; }
+	/// The name of the room of the last join, empty for a join from the command line
+	[[nodiscard]] virtual std::string_view RoomName() const { return {}; }
 };
 
 } // namespace openblack::ecs::systems

@@ -30,8 +30,8 @@ namespace openblack::ecs::villager_disciple
 
 /// The villager's work as a disciple, none for an ordinary villager
 [[nodiscard]] VillagerDisciple TypeOf(entt::entity villager);
-/// Sets the villager to a work, or frees it with none; a trader keeps the town it trades with
-void SetType(entt::entity villager, VillagerDisciple type, entt::entity tradeTown = entt::null);
+/// Sets the villager to a work, or frees it with none. The villager keeps its trade (DiscipleTrade) as it is.
+void SetType(entt::entity villager, VillagerDisciple type);
 
 /// A villager is taken into the player's hand: it remembers the work it had
 void PickedUp(entt::entity villager);
@@ -77,8 +77,15 @@ bool SetDiscipleNothingToDo(components::LivingAction& action, std::optional<entt
 /// preaching in it stop
 void TownClaimed(entt::entity town);
 
+/// After a load: each villager that follows a disciple of a work that glows also glows, as the game does after a load
+void GlowFollowersAfterLoad();
+
 /// Every frame: the disciples' glows, and the symbol of the one in the hand or under it
 void UpdateMarks();
+/// Every frame, after the land's draw list of the frame: the frame draws a glow only when it draws the body of the
+/// villager, and at most 1024 glows. When more glows show, the frame draws them in its order and does not draw the
+/// others. The symbol shows only with its glow.
+void KeepDrawnGlows();
 
 /// The puff of the glow sheet to show at a time in game milliseconds: the first fifteen, through in half a second. At a
 /// whole half second after the start, the sixteenth puff shows, as in the game

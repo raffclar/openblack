@@ -11,6 +11,7 @@
 
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandGrabSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
@@ -84,11 +85,7 @@ public:
 			return false;
 		}
 		// The world cannot deal with a villager that is about to die
-		const auto* action =
-		    registry.AllOf<components::Villager>(thing) ? registry.TryGet<const components::LivingAction>(thing) : nullptr;
-		return action == nullptr || !Locator::livingActionSystem::has_value() ||
-		       Locator::livingActionSystem::value().VillagerGetState(*action, components::LivingAction::Index::Final) !=
-		           VillagerStates::Dying;
+		return !IsDyingVillager(registry, thing);
 	}
 
 	void DeleteSeed(entt::entity seed) override

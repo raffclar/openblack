@@ -40,9 +40,6 @@ public:
 	QueuedAudioManager& operator=(const QueuedAudioManager&) = delete;
 	~QueuedAudioManager() override;
 
-	/// The audio of the machine that the calls go to
-	[[nodiscard]] AudioManagerInterface& GetAudio() { return *_audio; }
-
 	[[nodiscard]] bool IsInstalled() const override;
 	[[nodiscard]] bool IsDeviceLost() const override;
 	void SimulateDeviceLoss(bool lost) override;
@@ -98,6 +95,8 @@ public:
 	AnimEffectPlay PlayAnimEffect(const std::string& bankName, std::span<const int32_t> keys, entt::entity owner,
 	                              const glm::vec3& position, const std::optional<SoundEffectConditions>& heardUnder,
 	                              AnimEffectMeasure measure) override;
+	AnimEffectPlay PlayThunder(const std::string& bankName, std::span<const int32_t> keys, entt::entity owner,
+	                           const glm::vec3& position, const std::optional<SoundEffectConditions>& heardUnder) override;
 	void EndAnimEffect(const std::string& bankName, std::span<const int32_t> keys, entt::entity owner,
 	                   const glm::vec3& position, AnimEffectEnd end, AnimEffectMeasure measure) override;
 	const Sound& GetSound(entt::id_type id) override;

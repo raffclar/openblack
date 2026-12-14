@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
@@ -129,6 +129,34 @@ TEST_F(ComputerMindHandTake, ADamagedPitStaysTheStorePitOfItsTown)
 	// The pit keeps its place when it loses most of its life
 	Things().Assign<ObjectLife>(pit, ObjectLife {.life = 0.1f});
 	EXPECT_EQ(computer_world::WorkingPitOf(town), pit);
+}
+
+TEST_F(ComputerMindHandTake, TheContextForgetsItsKeptAnswersWhenTheWorldCanChange)
+{
+	auto context = Context();
+	context.areas.push_back({.radius = 250.0f, .cells = {{.key = 1, .first = 0, .last = 1}}, .things = {{.distance = 2.0f}}});
+	context.wantedTowns.push_back({.owner = PlayerNames::PLAYER_ONE, .worth = 0.5f, .town = Things().Create()});
+	context.largestThreat = {0.25f, Things().Create()};
+	context.ForgetSearches();
+	EXPECT_TRUE(context.areas.empty());
+	EXPECT_TRUE(context.wantedTowns.empty());
+	EXPECT_FALSE(context.largestThreat.has_value());
+}
+
+TEST_F(ComputerMindHandTake, TheFirstCastRequestOfATypeForgetsTheWantedTowns)
+{
+	auto context = Context();
+	const auto food = static_cast<size_t>(MagicType::Food);
+	context.wantedTowns.push_back({.owner = PlayerNames::PLAYER_ONE, .worth = 0.5f, .town = Things().Create()});
+	context.AddCastRequest(food);
+	EXPECT_EQ(_state.mind.castRequested.at(food), 1U);
+	EXPECT_TRUE(context.wantedTowns.empty());
+
+	// A later request of the same type does not change the worth of a town
+	context.wantedTowns.push_back({.owner = PlayerNames::PLAYER_ONE, .worth = 0.5f, .town = Things().Create()});
+	context.AddCastRequest(food);
+	EXPECT_EQ(_state.mind.castRequested.at(food), 2U);
+	EXPECT_EQ(context.wantedTowns.size(), 1U);
 }
 
 } // namespace

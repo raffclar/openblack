@@ -7,12 +7,13 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "HeartbeatSystem.h"
 
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <glm/gtx/vec_swizzle.hpp>
@@ -28,6 +29,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
@@ -35,6 +37,7 @@
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
+#include "ECS/TownCensus.h"
 #include "Help/VillageVoices.h"
 #include "Locator.h"
 #include "Sound/GameSoundEffects.h"
@@ -59,13 +62,6 @@ struct TownSeen
 
 std::vector<TownSeen> SeeTowns(const ecs::Registry& registry)
 {
-	std::unordered_map<entt::entity, uint32_t> people;
-	registry.Each<const Villager>([&people](const Villager& villager) {
-		if (villager.town != entt::null)
-		{
-			++people[villager.town];
-		}
-	});
 	// The town list of each player in turn and the neutral list last, so that the first of two towns as near is the first
 	// met in these lists
 	std::vector<TownSeen> towns;
@@ -76,11 +72,10 @@ std::vector<TownSeen> SeeTowns(const ecs::Registry& registry)
 		{
 			continue;
 		}
-		const auto found = people.find(entity);
 		towns.push_back({.entity = entity,
 		                 .owner = registry.Get<const Town>(entity).owner,
 		                 .cell = map_coords::CellOf(transform->position),
-		                 .people = found != people.end() ? found->second : 0});
+		                 .people = ecs::town_census::CountOf(registry, entity).people});
 	}
 	return towns;
 }
@@ -164,14 +159,11 @@ std::optional<float> DestructionBeatsOf(const ecs::Registry& registry, PlayerNam
 	{
 		return std::nullopt;
 	}
-	std::optional<float> beats;
-	registry.Each<const Temple>([&beats, player](const Temple& temple) {
-		if (temple.owner == player && temple.destroying)
-		{
-			beats = ecs::heartbeat::DestructionBeats(temple.destructionClock);
-		}
-	});
-	return beats;
+	// Only the heart of the own temple of the player beats
+	const auto own = ecs::own_temple::Of(registry, player);
+	const auto* temple = own != entt::null ? registry.TryGet<const Temple>(own) : nullptr;
+	return temple != nullptr && temple->destroying ? std::optional(ecs::heartbeat::DestructionBeats(temple->destructionClock))
+	                                               : std::nullopt;
 }
 } // namespace
 
@@ -203,7 +195,8 @@ void HeartbeatSystem::ProcessTurn(uint32_t turn)
 	if (measure)
 	{
 		towns = SeeTowns(registry);
-		registry.Each<const Villager>([&worldPopulation](const Villager& /*unused*/) { ++worldPopulation; });
+		const auto* villagers = std::as_const(registry.Underlying()).storage<Villager>();
+		worldPopulation = villagers != nullptr ? static_cast<uint32_t>(villagers->size()) : 0;
 		// The influence of the players that play and of the neutral player counts towards everyone's. A player that
 		// nobody plays does not count.
 		if (Locator::influenceSystem::has_value())
@@ -217,8 +210,7 @@ void HeartbeatSystem::ProcessTurn(uint32_t turn)
 			});
 		}
 	}
-	constexpr float k_SecondsPerMillisecond = 0.001f;
-	const float secondsPerTurn = static_cast<float>(TimeSystemInterface::k_TurnDuration.count()) * k_SecondsPerMillisecond;
+	const auto turnMilliseconds = static_cast<uint32_t>(TimeSystemInterface::k_TurnDuration.count());
 	std::vector<uint32_t> creatureDistances;
 	for (const auto entity : players)
 	{
@@ -229,7 +221,7 @@ void HeartbeatSystem::ProcessTurn(uint32_t turn)
 			heartbeat::Measure(state, DangerOf(registry, name, towns, worldPopulation, totalInfluence, creatureDistances));
 		}
 		state.destructionBeats = heartbeat::HeldBeats(state.destructionBeats, DestructionBeatsOf(registry, name));
-		heartbeat::Step(state, secondsPerTurn);
+		heartbeat::Step(state, turnMilliseconds);
 	}
 	SoundHeart();
 }
@@ -246,17 +238,17 @@ void HeartbeatSystem::SoundHeart()
 	auto& registry = Locator::entitiesRegistry::value();
 	std::optional<glm::vec3> place;
 	std::optional<uint32_t> pitch;
-	registry.Each<const Temple, const Transform>([&](entt::entity temple, const Temple& owner, const Transform& at) {
-		if (owner.owner != player || place.has_value() || !state.has_value())
-		{
-			return;
-		}
+	// The heart of the own temple of the player sounds
+	const auto temple = ecs::own_temple::Of(registry, player);
+	if (const auto* at = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr;
+	    at != nullptr && state.has_value())
+	{
 		const auto* progress = registry.TryGet<const BuildProgress>(temple);
 		const auto* life = registry.TryGet<const ObjectLife>(temple);
-		place = at.position;
+		place = at->position;
 		pitch = heartbeat::SoundPitchPercent(*state, progress == nullptr || progress->built >= 1.0f,
 		                                     life != nullptr ? life->life : 1.0f);
-	});
+	}
 	if (!pitch.has_value())
 	{
 		return;

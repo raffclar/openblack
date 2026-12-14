@@ -23,4 +23,11 @@ namespace openblack::ecs::mobile_static_rules
 	return type != MobileStaticInfo::Bonfire && rowClass == MobileStaticInfo::Rock;
 }
 
+/// Whether a script that asks for a mobile static of this kind gets a lantern with its light. The street lantern row and
+/// the country lantern row make lanterns.
+[[nodiscard]] constexpr bool IsStreetLantern(MobileStaticInfo type)
+{
+	return type == MobileStaticInfo::StreetLantern || type == MobileStaticInfo::CountryLantern;
+}
+
 } // namespace openblack::ecs::mobile_static_rules

@@ -87,7 +87,9 @@ constexpr std::array k_Coverage {
     LocatorCoverage {"infoConstants", "engine.services"},
     LocatorCoverage {"profiler", "engine.frame"},
     LocatorCoverage {"toolRunSystem", "engine.tool_run"},
+    LocatorCoverage {"errorReports", "engine.error_reports"},
     LocatorCoverage {"mainThreadQueue", "engine.services"},
+    LocatorCoverage {"workerPools", "engine.services"},
     LocatorCoverage {"events", "engine.services"},
     LocatorCoverage {"windowing", "engine.frame"},
     LocatorCoverage {"debugGui", "engine.services"},
@@ -160,6 +162,7 @@ constexpr std::array k_Coverage {
     LocatorCoverage {"creatureHandSystem", "creatures.systems"},
     LocatorCoverage {"footprintSystem", "creatures.systems"},
     LocatorCoverage {"creatureSkinSystem", "creatures.status"},
+    LocatorCoverage {"creatureArtSystem", "creatures.systems"},
     LocatorCoverage {"editorSystem", "view.editor"},
     LocatorCoverage {"creaturePhysiologySystem", "creatures.systems"},
     LocatorCoverage {"leashSystem", "creatures.status"},
@@ -208,6 +211,7 @@ constexpr std::array k_Coverage {
     LocatorCoverage {"httpClient", "engine.online"},
     LocatorCoverage {"webSocketClient", "engine.online"},
     LocatorCoverage {"lobbyClient", "engine.online"},
+    LocatorCoverage {"lobbyRoom", "engine.online"},
     LocatorCoverage {"clanCreatureSystem", "engine.online"},
     LocatorCoverage {"onlineMapStore", "engine.online"},
     LocatorCoverage {"networkGame", "engine.online"},
@@ -264,6 +268,7 @@ constexpr std::array k_Coverage {
     LocatorCoverage {"scriptMusicSystem", "audio.state"},
     LocatorCoverage {"tutorialSkipSystem", "players.new_game"},
     LocatorCoverage {"playgroundTripSystem", "players.playground_trip"},
+    LocatorCoverage {"debugCheatSystem", "editor.state"},
     LocatorCoverage {"advisorSystem", "help.advisors"},
     LocatorCoverage {"advisorVoiceSystem", "help.advisors"},
     LocatorCoverage {"helpTextSystem", "help.dialogue"},
@@ -435,7 +440,11 @@ GameProvider* openblack::inspector::AddGameProviders(Inspector& inspector, const
 			    return std::nullopt;
 		    }
 		    const auto& waterfall = Locator::designedWaterfallSystem::value();
-		    return WaterfallInfo {.model = waterfall.HasModel(), .slide = waterfall.GetSlide(), .sound = waterfall.GetSound()};
+		    return WaterfallInfo {.model = waterfall.HasModel(),
+		                          .dinosaur = waterfall.HasDinosaur(),
+		                          .dinosaurPrint = waterfall.HasDinosaurPrint(),
+		                          .slide = waterfall.GetSlide(),
+		                          .sound = waterfall.GetSound()};
 	    },
 	}));
 
@@ -652,6 +661,7 @@ GameProvider* openblack::inspector::AddGameProviders(Inspector& inspector, const
 	inspector.Add(ViewProvider(controls.seam));
 	inspector.Add(AdvisorsProvider());
 	inspector.Add(CreaturesProvider());
+	inspector.Add(EditorProvider());
 	inspector.Add(ScriptProvider(controls.scripts));
 	inspector.Add(HelpProvider());
 	inspector.Add(SavesProvider());

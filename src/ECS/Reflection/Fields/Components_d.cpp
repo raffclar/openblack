@@ -15,6 +15,7 @@
 
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/DeadTree.h"
+#include "ECS/Components/DebugCheats.h"
 #include "ECS/Components/DestructionGhost.h"
 #include "ECS/Components/DetailMeshes.h"
 #include "ECS/Components/Disciple.h"
@@ -23,8 +24,6 @@
 #include "ECS/Components/DrinkWaypoint.h"
 #include "ECS/Components/DrinkingWater.h"
 #include "ECS/Reflection/ComponentReflection.h"
-
-namespace components = openblack::ecs::components;
 
 namespace openblack::ecs::reflection
 {
@@ -102,6 +101,13 @@ void openblack::ecs::reflection::RegisterFields_Components_d(entt::meta_ctx& con
 	    .Field<&components::DeadTree::woodMultiplier>("woodMultiplier")
 	    .Field<&components::DeadTree::felled>("felled")
 	    .Field<&components::DeadTree::model>("model");
+	Reflect<components::DebugCheats>(context)
+	    .Field<&components::DebugCheats::on>("on")
+	    .Field<&components::DebugCheats::prayerWasInfinite>("prayerWasInfinite")
+	    .Field<&components::DebugCheats::prayerForced>("prayerForced");
+	Reflect<components::DebugCheatSite>(context)
+	    .Field<&components::DebugCheatSite::infinite>("infinite")
+	    .Field<&components::DebugCheatSite::freeMaintenance>("freeMaintenance");
 	Reflect<components::DestructionGhost>(context)
 	    .Field<&components::DestructionGhost::mesh>("mesh")
 	    .Field<&components::DestructionGhost::model>("model")
@@ -110,11 +116,12 @@ void openblack::ecs::reflection::RegisterFields_Components_d(entt::meta_ctx& con
 	Reflect<components::DetailMeshes>(context)
 	    .Field<&components::DetailMeshes::meshes>("meshes")
 	    .Field<&components::DetailMeshes::importance>("importance");
-	Reflect<components::Disciple>(context)
-	    .Field<&components::Disciple::type>("type")
-	    .Field<&components::Disciple::tradeTown>("tradeTown")
-	    .Field<&components::Disciple::tradeResource>("tradeResource");
+	Reflect<components::Disciple>(context).Field<&components::Disciple::type>("type");
+	Reflect<components::DiscipleTrade>(context)
+	    .Field<&components::DiscipleTrade::town>("town")
+	    .Field<&components::DiscipleTrade::resource>("resource");
 	Reflect<components::DiscipleFollower>(context).Field<&components::DiscipleFollower::type>("type");
+	Reflect<components::DiscipleGlowAfterLoad> {context};
 	Reflect<components::MissionaryControl>(context)
 	    .Field<&components::MissionaryControl::villager>("villager")
 	    .Field<&components::MissionaryControl::town>("town")
@@ -122,7 +129,6 @@ void openblack::ecs::reflection::RegisterFields_Components_d(entt::meta_ctx& con
 	    .Field<&components::MissionaryControl::reaction>("reaction");
 	Reflect<components::DiscipleHeld>(context)
 	    .Field<&components::DiscipleHeld::atPickUp>("atPickUp")
-	    .Field<&components::DiscipleHeld::tradeTown>("tradeTown")
 	    .Field<&components::DiscipleHeld::touchedDown>("touchedDown");
 	Reflect<components::DiscipleInspect>(context).Field<&components::DiscipleInspect::thing>("thing");
 	Reflect<components::DiscipleMark>(context)

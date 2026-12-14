@@ -12,6 +12,8 @@
 #include <cstdint>
 
 #include <array>
+#include <optional>
+#include <span>
 
 #include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
@@ -20,6 +22,7 @@
 #include <glm/vec4.hpp>
 
 #include "Enums.h"
+#include "Temple/TempleDestruction.h"
 
 /// The three leashes hanging on the temple's exterior. Each is the same collar, a ring drawn with one band of the
 /// leash texture: the spiked blade for aggression, the twisted rope for learning, the rainbow fur for compassion. Each
@@ -116,5 +119,74 @@ constexpr uint32_t k_LearningTip = 87;
 {
 	return hasCreature && knows;
 }
+
+/// The state of the temple that a set of leashes hangs on
+enum class TempleState : uint8_t
+{
+	/// The leashes hang at points of their own, with no temple
+	NoTemple,
+	/// The temple stands, or its destruction is not past the end of its draw
+	Drawn,
+	/// The destruction of the temple is past the end of its draw, but the temple has not gone
+	NotDrawn,
+	/// The temple went
+	Gone,
+};
+
+/// The state of a temple from its destruction. The game draws the leashes with the temple, so they stop with it after
+/// 21.8 seconds of its destruction.
+[[nodiscard]] constexpr TempleState StateOf(bool destroying, float destructionClock)
+{
+	return !destroying || temple_destruction::LanternsShown(destructionClock) ? TempleState::Drawn : TempleState::NotDrawn;
+}
+
+/// Whether the leashes show on their temple in this state
+[[nodiscard]] constexpr bool ShowsOn(TempleState temple)
+{
+	return temple == TempleState::NoTemple || temple == TempleState::Drawn;
+}
+
+/// Whether the leashes go in this state: they go with their temple
+[[nodiscard]] constexpr bool GoesWith(TempleState temple)
+{
+	return temple == TempleState::Gone;
+}
+
+/// What a temple does about its leashes when it hangs them. Each temple makes its own three leashes as it comes into
+/// being, by all paths: the land, a script, or the construction of a temple.
+enum class TempleSet : uint8_t
+{
+	/// The temple has its leashes
+	Has,
+	/// A game saved before the leashes kept the link to their temple has the leashes of the temple's player at its
+	/// points, with no link. The temple takes these leashes.
+	TakesUnlinked,
+	/// The temple has no leashes. It makes them.
+	Makes,
+};
+[[nodiscard]] constexpr TempleSet SetFor(bool hasOwn, bool unlinkedAtItsPoints)
+{
+	if (hasOwn)
+	{
+		return TempleSet::Has;
+	}
+	return unlinkedAtItsPoints ? TempleSet::TakesUnlinked : TempleSet::Makes;
+}
+
+/// Whether a leash takes the pick of the leash that goes on. Only the leashes on the player's own temple take it: the
+/// temple that the player got last, while it stands. A leash at points of its own takes it too.
+[[nodiscard]] constexpr bool TakesPick(bool onTemple, bool onOwnTemple)
+{
+	return !onTemple || onOwnTemple;
+}
+
+/// The three points on a temple that its leashes hang at, in the world: the first three extra points of the temple's
+/// mesh, moved as the temple is. A mesh with fewer points hangs no leashes.
+[[nodiscard]] std::optional<std::array<glm::vec3, 3>> PointsOn(const glm::mat4& temple, std::span<const glm::mat4> points);
+
+/// A leash with no link hangs at a point of a temple when it is nearer than this many metres to the point
+constexpr float k_SamePoint = 0.01f;
+/// Whether a leash at `leash` hangs at the point `point` of a temple
+[[nodiscard]] bool HangsAt(const glm::vec3& leash, const glm::vec3& point);
 
 } // namespace openblack::temple_leashes

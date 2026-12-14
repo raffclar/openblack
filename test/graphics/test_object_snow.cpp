@@ -47,3 +47,14 @@ TEST(ObjectSnow, TheSnowReplacesTheColourWithNoBlend)
 	EXPECT_EQ(object_snow::Covered(k_Wall, k_Snow, 100, 200), k_Snow);
 	EXPECT_EQ(object_snow::Covered(k_Wall, k_Snow, 100, 154), k_Wall);
 }
+
+TEST(ObjectSnow, ATreeShowsItsSnowOnlyWhenItIsNotAPaperCard)
+{
+	// A tree in its full shape shows all of its level
+	EXPECT_EQ(object_snow::TreeLevel(120, false), 120);
+	EXPECT_EQ(object_snow::TreeLevel(255, false), 255);
+	// A far tree that is a paper card turned to the camera shows no snow at any level
+	EXPECT_EQ(object_snow::TreeLevel(120, true), 0);
+	EXPECT_EQ(object_snow::TreeLevel(255, true), 0);
+	EXPECT_FALSE(object_snow::Shows(object_snow::TreeLevel(255, true), 255));
+}

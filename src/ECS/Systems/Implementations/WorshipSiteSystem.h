@@ -54,7 +54,8 @@ public:
 	entt::entity DebugAllowSite(entt::entity town, bool anyLand) override;
 	void RemoveSites(entt::entity temple) override;
 	void UpdateTurn() override;
-	void UpdateFrame(std::chrono::milliseconds gameTime, std::chrono::milliseconds realTime, bool landDrawn) override;
+	void UpdateFrame(std::chrono::milliseconds gameTime, std::chrono::milliseconds realTime, bool landDrawn,
+	                 bool showsWorld) override;
 	void RemakeModelsAfterLoad() override;
 	void ProcessChants() override;
 	void SetDancers(entt::entity site, uint32_t dancers) override;

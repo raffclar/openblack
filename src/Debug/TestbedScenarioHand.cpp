@@ -302,6 +302,50 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	    .commands = poseThenTouch,
 	});
 
+	// The real button holds the creature, and then the other button goes down too. Both buttons end the interface lock,
+	// which stops the hold at once.
+	all.push_back({
+	    .id = "hand.creature_hold_both_buttons",
+	    .name = "Both buttons stop the hold of a creature",
+	    .facet = Facet::Hand,
+	    .description = "Your tiger faces the camera in the middle of the screen. The action button holds the tiger, and the "
+	                   "hand strokes it up and down two times. Then the select button goes down too, and then both buttons "
+	                   "let go.",
+	    .expected = "The hold stops when the second button goes down. The camera flies back at once, and the hand is free. "
+	                "The tiger does not have to be still first. The log shows \"The end of the interface lock stops the "
+	                "hold\".",
+	    .environment = {.dispenserGrid = false, .cursor = glm::vec2(0.5f, 0.5f)},
+	    .framing = {.shot = Shot::Follow, .distance = 1.2f},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 0.0f})},
+	    .commands = {{.kind = Kind::PointerPress, .delaySeconds = 1.0f, .value = 3},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 1.5f, .point = {0.0f, 0.08f}, .amount = 1.2f},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 1.5f, .point = {0.0f, -0.08f}, .amount = 1.2f},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 1.5f, .value = 1},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 1.5f, .value = 1},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.1f, .value = 3}},
+	});
+
+	// The tiger stands out of the player's influence, so that the faint red cross shows by the hand. The interface
+	// waits for the turn of the lock at the press, and for the turn of its end after the let go.
+	all.push_back({
+	    .id = "interface.red_cross_creature_lock",
+	    .name = "The red cross while the hand waits for the lock on a creature",
+	    .facet = Facet::Interface,
+	    .description = "Your tiger faces the camera, out past the north edge of your influence. The hand rests on the "
+	                   "tiger. The action button holds the tiger for three seconds and then lets go. This occurs again "
+	                   "every eight seconds.",
+	    .expected = "Out of the influence the faint red cross shows by the hand. At the press the cross goes at once. It "
+	                "stays away until a quarter of a second after the turn that holds the tiger. After the let go the "
+	                "cross goes again, until a quarter of a second after the turn that ends the hold.",
+	    .environment = {.dispenserGrid = false, .cursor = glm::vec2(0.5f, 0.5f)},
+	    .framing = {.shot = Shot::Follow, .distance = 1.2f},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 420.0f})},
+	    .commands = {{.kind = Kind::PointerPress, .delaySeconds = 2.0f, .value = 3},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 3.0f, .value = 3},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 3.0f, .point = {0.5f, 0.5f}}},
+	    .repeatFrom = 0,
+	});
+
 	// The real button on the own creature while the leash is held loose: a short press is a tap, a long one holds
 	all.push_back({
 	    .id = "hand.loose_leash_tap_then_hold",
@@ -691,7 +735,8 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                   "pointer.",
 	    .expected = "At the release the rock stops in the hand's move and starts its flight at once. The hand does not "
 	                "carry it. At the next turn the rock jumps forward along its flight, to where it is three turns "
-	                "after the release, and flies on from there.",
+	                "after the release, and flies on from there. Along the lead the rock also casts a shadow straight "
+	                "down on the land. That shadow goes away when the lead ends.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Placed, .eye = {-34.5f, 9.0f, 4.5f}, .look = {0.0f, 0.0f, 0.0f}},
 	    .objects = {{.type = MobileStaticInfo::Rock, .offset = {0.0f, 0.0f}}},
@@ -771,6 +816,50 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                 {.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.7f}}},
 	});
 
+	// The camera looks at a wood pile on flat land from 35 m. The hand scoops wood from it. Then the camera flies far
+	// from the pile, and the hand carries the handful there.
+	all.push_back({
+	    .id = "hand.scoop_pile_carry",
+	    .name = "Carrying a scooped handful far from the pile",
+	    .facet = Facet::Hand,
+	    .description = "The hand takes wood from a wood pile and keeps the button down for two seconds. Then it lets go "
+	                   "of the button. The camera flies to a bookmark more than 200 m from the pile, and the hand moves "
+	                   "to the land in front of the camera with the handful.",
+	    .expected = "The hand holds the wood logs below it all the time, also after the camera flies away from the pile. "
+	                "The logs do not go when the pile is out of the view.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {-34.5f, 9.0f, 4.5f}, .look = {0.0f, 0.0f, 0.0f}},
+	    .objects = {{.type = PotInfo::WoodPile_1, .offset = {0.0f, 0.0f}, .amount = 2000}},
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.5f}},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 1.0f, .value = 3},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 2.0f, .value = 3},
+	                 {.kind = Kind::FlyToBookmark, .delaySeconds = 1.0f, .point = {150.0f, 150.0f}, .value = 0},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 0.5f, .point = {0.5f, 0.6f}}},
+	});
+
+	// The select button grips the land on a wood pile and drags the camera. The wood pile goes from the world during the
+	// drag, and the end of the interface lock stops the drag.
+	all.push_back({
+	    .id = "hand.land_grip_lock_end",
+	    .name = "The end of the interface lock stops the grip of the land",
+	    .facet = Facet::Hand,
+	    .description = "The pointer is on a wood pile in the middle of the screen. The select button grips the land there "
+	                   "and drags it to the left for two seconds. Then the wood pile goes from the world, and the pointer "
+	                   "moves to the left for two more seconds with the button down. Then the button lets go.",
+	    .expected = "The camera moves with the pointer while the wood pile is in the world. When the wood pile goes, the "
+	                "grip of the land stops and the camera stays where it is, also while the button is down. The hand "
+	                "grips the land again only after a new press of the select button.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {-34.5f, 20.0f, 4.5f}, .look = {0.0f, 0.0f, 0.0f}},
+	    .objects = {{.type = PotInfo::WoodPile_1, .offset = {0.0f, 0.0f}, .amount = 2000}},
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.5f}},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 1.0f, .value = 1},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.5f, .point = {-0.15f, 0.0f}, .amount = 2.0f},
+	                 {.kind = Kind::RemoveObject, .delaySeconds = 2.0f, .object = 0},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.5f, .point = {-0.15f, 0.0f}, .amount = 2.0f},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 2.5f, .value = 1}},
+	});
+
 	// The camera looks at a storage pit with wood in its first two wood piles. The hand scoops from its second wood pile
 	// for eight seconds.
 	all.push_back({
@@ -794,6 +883,28 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                 {.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.7f}}},
 	});
 
+	// The camera looks at a storage pit with food. The hand scoops from its food pile for twelve seconds, so that the
+	// sound of the scoop loops more than one time.
+	all.push_back({
+	    .id = "hand.scoop_store_food",
+	    .name = "The sound of a food scoop from a storage pit",
+	    .facet = Facet::Hand,
+	    .description = "A Celtic town of the player's with a village centre and a storage pit with 20000 food. The hand "
+	                   "takes food from the food pile of the storage pit and keeps the button down for twelve seconds. "
+	                   "Then it releases the button and moves away with the handful.",
+	    .expected = "The sound of the food that pours plays one time from its start. Then it loops over its last part "
+	                "with no gap, and the start of the sound does not play again. The sound becomes higher while the "
+	                "scoop continues. It stops when the button goes up.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-42.0f, 18.0f}, {-18.0f, 42.0f}}},
+	    .objects = {{.type = AbodeInfo::CelticTownCentre, .offset = {0.0f, 50.0f}},
+	                {.type = AbodeInfo::CelticStoragePit, .offset = {-30.0f, 30.0f}, .storedFood = 20000}},
+	    .commands = {{.kind = Kind::PointerOnObject, .delaySeconds = 2.0f, .value = 6, .object = 1, .amount = 0.5f},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 1.0f, .value = 3},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 12.0f, .value = 3},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.7f}}},
+	});
+
 	// The camera looks at a plain pot of fish and a food pile on flat land from 35 m. The empty hand goes over the pot,
 	// then over the pile.
 	all.push_back({
@@ -810,6 +921,33 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                {.type = PotInfo::MagicFood, .offset = {0.0f, 12.0f}, .amount = 300}},
 	    .commands = {{.kind = Kind::PointerOnObject, .delaySeconds = 2.0f, .object = 0, .amount = 0.3f},
 	                 {.kind = Kind::PointerOnObject, .delaySeconds = 4.0f, .object = 1, .amount = 0.3f},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 4.0f, .point = {0.5f, 0.9f}}},
+	});
+
+	// The camera looks at two storage pits of the player's town, one half built and one whole. The building help of the
+	// camera is off, so the hand does not show the building tooltips. The empty hand goes over each pit.
+	all.push_back({
+	    .id = "hand.stored_over_unbuilt_pit",
+	    .name = "What a storage pit stores shows only over a built pit",
+	    .facet = Facet::Hand,
+	    .description = "A Celtic town of the player's with a village centre and two storage pits. The first pit is half "
+	                   "built and the second is whole. Each holds 300 food and 200 wood. The interface level is 1, so the "
+	                   "building tooltips do not show. The empty hand goes over the first pit for four seconds, then "
+	                   "over the second pit for four seconds.",
+	    .expected = "Over the half built pit, the hand shows \"Tap\" and not what the pit stores. Over the whole pit, the "
+	                "hand shows \"Stored - Food: 300 Wood: 200\".",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {28.0f, 30.0f, -5.0f}, .look = {28.0f, 0.0f, 30.0f}},
+	    .objects = {{.type = AbodeInfo::CelticTownCentre, .offset = {-20.0f, 60.0f}},
+	                {.type = AbodeInfo::CelticStoragePit,
+	                 .offset = {10.0f, 30.0f},
+	                 .storedFood = 300,
+	                 .storedWood = 200,
+	                 .built = 0.5f},
+	                {.type = AbodeInfo::CelticStoragePit, .offset = {45.0f, 30.0f}, .storedFood = 300, .storedWood = 200}},
+	    .commands = {{.kind = Kind::SetInterfaceLevel, .delaySeconds = 0.5f, .value = 1},
+	                 {.kind = Kind::PointerOnObject, .delaySeconds = 1.5f, .object = 1, .amount = 1.0f},
+	                 {.kind = Kind::PointerOnObject, .delaySeconds = 4.0f, .object = 2, .amount = 1.0f},
 	                 {.kind = Kind::PointerTo, .delaySeconds = 4.0f, .point = {0.5f, 0.9f}}},
 	});
 
@@ -1003,6 +1141,23 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                 {.kind = Kind::SetAlignment, .delaySeconds = 10.0f, .alignment = 1.0f}},
 	});
 
+	// The camera looks north over the hills of the first land, and the pointer puts the hand far away on a slope
+	all.push_back({
+	    .id = "hand.land_light_at_place",
+	    .name = "The hand far away in the light of the hills",
+	    .facet = Facet::Hand,
+	    .description = "The first land at noon with the clock stopped. The camera is 350 units above the middle of the land "
+	                   "and looks north over the hills. The pointer puts the hand far away on the hills, where the hand "
+	                   "is large.",
+	    .expected = "The whole hand has one colour of light: the land's light at the place of the hand, half as bright "
+	                "again. Only the shade of each face changes. No finger is darker or brighter because of the land "
+	                "below it.",
+	    .environment =
+	        {.land = Land::Story, .storyLand = "Land1.txt", .hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 350.0f, -440.0f}, .look = {0.0f, 0.0f, 760.0f}},
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 0.5f, .point = {0.75f, 0.55f}}},
+	});
+
 	// The camera looks along the land ahead and nothing moves the pointer, so the hand shows where it starts
 	all.push_back({
 	    .id = "hand.spawn_point",
@@ -1120,6 +1275,27 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                 {.kind = Kind::PointerPress, .delaySeconds = 1.0f, .value = 3},
 	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.3f, .point = {0.0f, -0.3f}, .amount = 3.0f},
 	                 {.kind = Kind::PointerRelease, .delaySeconds = 3.5f, .value = 3}},
+	});
+
+	// The camera looks down at 45 degrees on a very large oak from about 150 m. The hand pulls it, and then the select
+	// button goes down too. Both buttons end the interface lock, which stops the pull at once.
+	all.push_back({
+	    .id = "hand.tree_tug_both_buttons",
+	    .name = "Both buttons stop the pull of a tree",
+	    .facet = Facet::Hand,
+	    .description = "Seen from about 150 m away at 45 degrees, the hand grips a very large oak and pulls it up the "
+	                   "screen. Early in the pull, the left button goes down too, and then both buttons let go.",
+	    .expected = "The pull stops when the second button goes down. The hand lets go of the oak, which does not come "
+	                "out of the ground. The let go of the buttons does not tap the oak.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 106.0f, -66.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .objects = {{.type = TreeInfo::Oak, .offset = {0.0f, 40.0f}, .scale = 2.5f}},
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.42f}},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 1.0f, .value = 3},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.3f, .point = {0.0f, -0.1f}, .amount = 1.0f},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 0.15f, .value = 1},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.5f, .value = 1},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.1f, .value = 3}},
 	});
 
 	// The camera looks down at 45 degrees on a very large oak from about 150 m. The hand pulls it for a tenth of a second
@@ -1315,6 +1491,30 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	         {.kind = Kind::PointerSweep, .delaySeconds = 0.3f, .point = {0.03f, -0.4f}, .amount = 0.5f},
 	         {.kind = Kind::PointerRelease, .delaySeconds = 0.5f, .value = 3}},
 	});
+	// The same globe throw with the reports of the hand 300 ms late, as in a network game, so the globe goes along the
+	// lead of the throw
+	all.push_back({
+	    .id = "hand.globe_throw_lead",
+	    .name = "The shadow of a one-shot globe on the lead of a throw",
+	    .facet = Facet::Hand,
+	    .description = "The reports of the player's hand get a fixed latency of 300 ms. The hand holds the Action button "
+	                   "on the dispenser's globe until it takes it. Then it makes ready low on the screen and throws the "
+	                   "globe with a quick upward sweep of the pointer.",
+	    .expected = "While the hand holds the globe, the shadow of the globe's dome is part of the hand's shadow. Along "
+	                "the lead, the globe casts the shadow of its dome straight down on the land. That shadow goes away "
+	                "when the lead ends. In its flight after the lead, the globe casts no shadow.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {-16.0f, 14.0f, 0.0f}, .look = {0.0f, 2.0f, 0.0f}},
+	    .dispensers = {{.type = MagicType::Heal, .offset = {0.0f, 0.0f}}},
+	    .commands = {{.kind = Kind::SetReportLatency, .delaySeconds = 0.0f, .value = 300},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.31f}},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 0.5f, .value = 3},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.6f, .value = 3},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.45f, 0.85f}},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 0.5f, .value = 3},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.3f, .point = {0.03f, -0.4f}, .amount = 0.5f},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.5f, .value = 3}},
+	});
 	// A dispenser floats a heal globe in front of the camera, in the player's influence, and the pointer rests on it
 	all.push_back({
 	    .id = "hand.globe_tooltip",
@@ -1383,5 +1583,25 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                 {.kind = Kind::PointerPress, .delaySeconds = 0.2f, .value = 3},
 	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.1f, .point = {0.0f, -0.25f}, .amount = 0.6f},
 	                 {.kind = Kind::PointerRelease, .delaySeconds = 2.0f, .value = 3}},
+	});
+
+	// The camera is below the point that it looks at. The middle button turns the camera round the land under the
+	// pointer.
+	all.push_back({
+	    .id = "interface.camera_turn_from_below",
+	    .name = "The middle button turns the camera from below its focus",
+	    .facet = Facet::Interface,
+	    .description = "The camera is 4 m above the land and looks up at a point 8 m above the land, 50 m ahead. The "
+	                   "pointer goes near the bottom of the screen. The middle button goes down, the mouse moves to the "
+	                   "right for three seconds, and the button comes up. This occurs again.",
+	    .expected = "The camera is below the point that it looks at, so the eye stays where it is and only the view turns. "
+	                "The eye does not go round the land under the pointer.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 4.0f, -20.0f}, .look = {0.0f, 8.0f, 30.0f}},
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.9f}},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 0.5f, .value = 2},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.2f, .point = {0.3f, 0.0f}, .amount = 3.0f},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 3.5f, .value = 2}},
+	    .repeatFrom = 0,
 	});
 }

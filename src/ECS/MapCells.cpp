@@ -108,9 +108,97 @@ void BlockLists::Clear()
 	_off = {};
 }
 
+void CellThings::InsertAt(uint32_t place, entt::entity entity)
+{
+	if (Inside() && _count < k_Inside)
+	{
+		std::ranges::copy_backward(_inside.begin() + place, _inside.begin() + _count, _inside.begin() + _count + 1);
+		_inside.at(place) = entity;
+	}
+	else
+	{
+		if (Inside())
+		{
+			// The list keeps its memory when the cell goes back to fewer things, so a cell that changes often does not
+			// ask for new memory each time
+			_outside.reserve(k_Inside * 2);
+			_outside.assign(_inside.begin(), _inside.begin() + _count);
+		}
+		_outside.insert(_outside.begin() + place, entity);
+	}
+	++_count;
+}
+
+void CellThings::EraseAt(uint32_t place)
+{
+	if (Inside())
+	{
+		std::ranges::copy(_inside.begin() + place + 1, _inside.begin() + _count, _inside.begin() + place);
+		--_count;
+		return;
+	}
+	_outside.erase(_outside.begin() + place);
+	--_count;
+	if (_count <= k_Inside)
+	{
+		std::ranges::copy(_outside, _inside.begin());
+		_outside.clear();
+	}
+}
+
+void CellThings::Insert(Placement placement, entt::entity entity)
+{
+	switch (placement)
+	{
+	case Placement::FixedFront:
+		InsertAt(0, entity);
+		++_fixed;
+		break;
+	case Placement::FixedBack:
+		InsertAt(_fixed, entity);
+		++_fixed;
+		break;
+	case Placement::MobileFront:
+		InsertAt(_fixed, entity);
+		break;
+	}
+}
+
+bool CellThings::Remove(entt::entity entity)
+{
+	const auto all = All();
+	const auto found = std::ranges::find(all, entity);
+	if (found == all.end())
+	{
+		return false;
+	}
+	const auto place = static_cast<uint32_t>(found - all.begin());
+	if (place < _fixed)
+	{
+		--_fixed;
+	}
+	EraseAt(place);
+	return true;
+}
+
+void CellThings::Assign(std::span<const entt::entity> fixed, std::span<const entt::entity> mobile)
+{
+	*this = {};
+	for (const auto entity : fixed)
+	{
+		InsertAt(_count, entity);
+	}
+	_fixed = _count;
+	for (const auto entity : mobile)
+	{
+		InsertAt(_count, entity);
+	}
+}
+
 CellLists::CellLists(uint32_t cellsPerSide)
     : _cellsPerSide(cellsPerSide)
     , _cells(static_cast<size_t>(cellsPerSide) * cellsPerSide)
+    , _cellUsed(_cells.size(), 0)
 {
 }
 
@@ -131,29 +219,17 @@ std::optional<uint32_t> CellLists::IndexOf(glm::ivec2 cell) const
 void CellLists::Insert(uint32_t cell, entt::entity entity, Placement placement)
 {
 	MarkUsed(cell);
-	auto& lists = _cells.at(cell);
-	switch (placement)
-	{
-	case Placement::FixedFront:
-		lists.fixed.insert(lists.fixed.begin(), entity);
-		break;
-	case Placement::FixedBack:
-		lists.fixed.push_back(entity);
-		break;
-	case Placement::MobileFront:
-		lists.mobile.insert(lists.mobile.begin(), entity);
-		break;
-	}
+	_cells.at(cell).Insert(placement, entity);
 	_blocks.Insert(CellAt(cell), entity);
 }
 
 void CellLists::MarkUsed(uint32_t cell)
 {
 	// A cell that becomes empty and then takes a thing again stays in its first place in the list
-	auto& lists = _cells.at(cell);
-	if (!lists.used)
+	auto& used = _cellUsed.at(cell);
+	if (used == 0)
 	{
-		lists.used = true;
+		used = 1;
 		_used.push_back(cell);
 	}
 }
@@ -161,26 +237,17 @@ void CellLists::MarkUsed(uint32_t cell)
 void CellLists::Remove(uint32_t cell, entt::entity entity)
 {
 	_blocks.Remove(CellAt(cell), entity);
-	auto& lists = _cells.at(cell);
-	if (const auto found = std::ranges::find(lists.fixed, entity); found != lists.fixed.end())
-	{
-		lists.fixed.erase(found);
-		return;
-	}
-	if (const auto found = std::ranges::find(lists.mobile, entity); found != lists.mobile.end())
-	{
-		lists.mobile.erase(found);
-	}
+	_cells.at(cell).Remove(entity);
 }
 
 std::span<const entt::entity> CellLists::Fixed(uint32_t cell) const
 {
-	return _cells.at(cell).fixed;
+	return _cellUsed.at(cell) != 0 ? _cells[cell].Fixed() : std::span<const entt::entity> {};
 }
 
 std::span<const entt::entity> CellLists::Mobile(uint32_t cell) const
 {
-	return _cells.at(cell).mobile;
+	return _cellUsed.at(cell) != 0 ? _cells[cell].Mobile() : std::span<const entt::entity> {};
 }
 
 std::vector<entt::entity> CellLists::All(uint32_t cell) const
@@ -192,11 +259,13 @@ std::vector<entt::entity> CellLists::All(uint32_t cell) const
 
 void CellLists::AllInto(uint32_t cell, std::vector<entt::entity>& out) const
 {
-	const auto& lists = _cells.at(cell);
 	out.clear();
-	out.reserve(lists.fixed.size() + lists.mobile.size());
-	out.insert(out.end(), lists.fixed.begin(), lists.fixed.end());
-	out.insert(out.end(), lists.mobile.begin(), lists.mobile.end());
+	if (_cellUsed.at(cell) == 0)
+	{
+		return;
+	}
+	const auto all = _cells[cell].All();
+	out.assign(all.begin(), all.end());
 }
 
 std::vector<CellLists::SavedCell> CellLists::SavedCells() const
@@ -205,8 +274,10 @@ std::vector<CellLists::SavedCell> CellLists::SavedCells() const
 	saved.reserve(_used.size());
 	for (const auto cell : _used)
 	{
-		const auto& lists = _cells.at(cell);
-		saved.push_back({.cell = cell, .fixed = lists.fixed, .mobile = lists.mobile});
+		const auto& things = _cells.at(cell);
+		const auto fixed = things.Fixed();
+		const auto mobile = things.Mobile();
+		saved.push_back({.cell = cell, .fixed = {fixed.begin(), fixed.end()}, .mobile = {mobile.begin(), mobile.end()}});
 	}
 	return saved;
 }
@@ -220,14 +291,14 @@ bool CellLists::RestoreCells(std::span<const SavedCell> cells)
 	for (const auto cell : _used)
 	{
 		_cells.at(cell) = {};
+		_cellUsed.at(cell) = 0;
 	}
 	_used.clear();
 	// An older save can have a cell more than one time, each time with the same lists.
 	for (const auto& saved : cells)
 	{
 		MarkUsed(saved.cell);
-		_cells.at(saved.cell).fixed = saved.fixed;
-		_cells.at(saved.cell).mobile = saved.mobile;
+		_cells.at(saved.cell).Assign(saved.fixed, saved.mobile);
 	}
 	return true;
 }
@@ -237,6 +308,7 @@ void CellLists::Clear()
 	for (const auto cell : _used)
 	{
 		_cells.at(cell) = {};
+		_cellUsed.at(cell) = 0;
 	}
 	_used.clear();
 	_blocks.Clear();

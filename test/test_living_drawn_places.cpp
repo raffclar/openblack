@@ -13,7 +13,6 @@
 #include <cstdint>
 
 #include <array>
-#include <numbers>
 
 #include <glm/vec3.hpp>
 #include <gtest/gtest.h>
@@ -71,31 +70,38 @@ TEST(LivingDrawnPlaces, AnAnimalIsDrawnBetweenItsLastTwoTurns)
 {
 	const glm::vec3 from {10.0f, 2.0f, 30.0f};
 	const glm::vec3 to {14.0f, 4.0f, 22.0f};
-	const auto start = animals::DrawnAt(from, to, 0.5f, 1.5f, 0.0f);
-	EXPECT_EQ(start.position, from);
-	EXPECT_FLOAT_EQ(start.heading, 0.5f);
-	const auto end = animals::DrawnAt(from, to, 0.5f, 1.5f, 1.0f);
-	EXPECT_EQ(end.position, to);
-	EXPECT_FLOAT_EQ(end.heading, 1.5f);
-	const auto half = animals::DrawnAt(from, to, 0.5f, 1.5f, 0.5f);
-	EXPECT_EQ(half.position, glm::vec3(12.0f, 3.0f, 26.0f));
-	EXPECT_FLOAT_EQ(half.heading, 1.0f);
+	EXPECT_EQ(animals::DrawnAt(from, to, 0.0f, true), from);
+	EXPECT_EQ(animals::DrawnAt(from, to, 1.0f, true), to);
+	EXPECT_EQ(animals::DrawnAt(from, to, 0.5f, true), glm::vec3(12.0f, 3.0f, 26.0f));
 }
 
 TEST(LivingDrawnPlaces, TheDrawnPartOfATurnStaysBetweenItsEnds)
 {
 	const glm::vec3 from {0.0f};
 	const glm::vec3 to {8.0f, 0.0f, 0.0f};
-	EXPECT_EQ(animals::DrawnAt(from, to, 0.0f, 0.0f, -0.5f).position, from);
-	EXPECT_EQ(animals::DrawnAt(from, to, 0.0f, 0.0f, 1.7f).position, to);
+	EXPECT_EQ(animals::DrawnAt(from, to, -0.5f, true), from);
+	EXPECT_EQ(animals::DrawnAt(from, to, 1.7f, true), to);
 }
 
-TEST(LivingDrawnPlaces, AnAnimalTurnsTheShortWayRound)
+TEST(LivingDrawnPlaces, AnAnimalThatDoesNotGlideIsDrawnWhereItIs)
 {
-	constexpr float k_Pi = std::numbers::pi_v<float>;
-	// From just under a half turn one way to just under a half turn the other way it turns through the half turn
-	const auto half = animals::DrawnAt(glm::vec3(0.0f), glm::vec3(0.0f), k_Pi - 0.1f, -(k_Pi - 0.1f), 0.5f);
-	EXPECT_NEAR(half.heading, k_Pi, 1e-5f);
+	const glm::vec3 from {10.0f, 2.0f, 30.0f};
+	const glm::vec3 to {14.0f, 4.0f, 22.0f};
+	EXPECT_EQ(animals::DrawnAt(from, to, 0.0f, false), to);
+	EXPECT_EQ(animals::DrawnAt(from, to, 0.5f, false), to);
+}
+
+TEST(LivingDrawnPlaces, AnAnimalGlidesOnlyWhenItsClipCarriesItAcrossTheLand)
+{
+	const glm::vec3 from {10.0f, 2.0f, 30.0f};
+	const glm::vec3 across {14.0f, 2.0f, 30.0f};
+	const glm::vec3 up {10.0f, 6.0f, 30.0f};
+	EXPECT_TRUE(animals::GlidesBetweenTurns(from, across, true, false));
+	// No move across the land, a clip played by the clock, or no clip: it is drawn where it is
+	EXPECT_FALSE(animals::GlidesBetweenTurns(from, from, true, false));
+	EXPECT_FALSE(animals::GlidesBetweenTurns(from, up, true, false));
+	EXPECT_FALSE(animals::GlidesBetweenTurns(from, across, true, true));
+	EXPECT_FALSE(animals::GlidesBetweenTurns(from, across, false, false));
 }
 
 TEST(LivingDrawnPlaces, TheTurnsRemoveASoulTwoTurnsAfterItsClipByTheirClock)

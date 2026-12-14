@@ -570,13 +570,22 @@ TEST(CreatureActionAgendas, SleepingByAThingGoesToItsClearPlaceFirst)
 	EXPECT_EQ(SleepByObject({}, 6.0f, NeverFirst).size(), 4);
 }
 
-// Without a clear place by the thing it sleeps at home, and without either it can't
+// Without a clear place by the thing it sleeps at home, and without either it sleeps where it stands. Each way draws
+// for the yawn first, as the game's sleep at home does.
 TEST(CreatureActionAgendas, SleepingByAThingFallsBackToHome)
 {
 	const auto* sleep = plan_actions::For("SleepByObject");
 	ASSERT_NE(sleep, nullptr);
-	plan_actions::Situation situation {.controlledByScript = true, .radius = 6.0f, .height = 15.0f};
-	EXPECT_FALSE(plan_actions::Agenda(*sleep, 3, {}, situation, NeverFirst).has_value());
+	plan_actions::Situation situation {.radius = 6.0f, .height = 15.0f};
+	std::vector<uint32_t> draws;
+	const auto counted = [&draws](uint32_t range) {
+		draws.push_back(range);
+		return NeverFirst(range);
+	};
+	const auto onTheSpot = plan_actions::Agenda(*sleep, 3, {}, situation, counted);
+	ASSERT_TRUE(onTheSpot.has_value());
+	EXPECT_EQ(draws, std::vector<uint32_t> {2});
+	EXPECT_TRUE(std::ranges::none_of(*onTheSpot, [](const Step& step) { return step.kind == Step::Kind::Move; }));
 	situation.home = glm::vec2(100.0f, 200.0f);
 	const auto atHome = plan_actions::Agenda(*sleep, 3, {}, situation, NeverFirst);
 	ASSERT_TRUE(atHome.has_value());
@@ -585,6 +594,24 @@ TEST(CreatureActionAgendas, SleepingByAThingFallsBackToHome)
 	const auto byThing = plan_actions::Agenda(*sleep, 3, {}, situation, NeverFirst);
 	ASSERT_TRUE(byThing.has_value());
 	EXPECT_EQ(byThing->front().movement.point, glm::vec2(10.0f, 20.0f));
+}
+
+// A script that tells a creature to sleep by a thing gets the agenda also when the creature has no clear place by the
+// thing and no home. The game does not examine the action before it makes the agenda for a script.
+TEST(CreatureActionAgendas, AScriptSleepByAThingNeedsNoClearPlaceOrHome)
+{
+	const auto* sleep = plan_actions::For("SleepByObject");
+	ASSERT_NE(sleep, nullptr);
+	const plan_actions::Situation situation {.controlledByScript = true, .radius = 6.0f, .height = 15.0f};
+	EXPECT_TRUE(plan_actions::Possible(*sleep, situation));
+	std::vector<uint32_t> draws;
+	const auto agenda = plan_actions::Agenda(*sleep, 3, {}, situation, [&draws](uint32_t range) {
+		draws.push_back(range);
+		return NeverFirst(range);
+	});
+	ASSERT_TRUE(agenda.has_value());
+	EXPECT_EQ(draws, std::vector<uint32_t> {2});
+	EXPECT_TRUE(std::ranges::any_of(*agenda, [](const Step& step) { return step.effect == Effect::Slept; }));
 }
 
 // Left to itself, it sleeps by a thing only on the leash or far from home, with nothing frightening near it
@@ -634,13 +661,17 @@ TEST(CreatureActionAgendas, AFartIsDoneByTheThingThatThePlannerGives)
 TEST(CreatureActionAgendas, ExaminingByPickingUpKeepsWhatItHolds)
 {
 	const auto empty = ExamineByPickingUp(4, false, NeverFirst);
-	ASSERT_EQ(empty.size(), 4);
+	ASSERT_EQ(empty.size(), 5);
 	EXPECT_EQ(empty[0].order.kind, ObjectOrder::Kind::PickUp);
 	EXPECT_EQ(empty[0].order.object, 4u);
 	const auto holding = ExamineByPickingUp(4, true, NeverFirst);
-	ASSERT_EQ(holding.size(), 3);
+	ASSERT_EQ(holding.size(), 4);
 	EXPECT_EQ(holding[0].order.kind, ObjectOrder::Kind::Keep);
 	EXPECT_EQ(holding[0].effect, Effect::Examined);
+	// After the look at the thing, the eyes stop their sweep before it lets the thing go
+	EXPECT_EQ(holding[1].kind, Step::Kind::Dance);
+	EXPECT_EQ(holding[1].dance.kind, DanceOrder::Kind::StopLooking);
+	EXPECT_EQ(holding[2].kind, Step::Kind::Object);
 }
 
 // After it releases a thing that it picked up to examine, it knows the kind of thing, as after it examines by looking
@@ -703,8 +734,7 @@ TEST(CreatureActionAgendas, BallGamesArePlayedWithToys)
 // A creature that copies a deed of its player first shows the player that it saw the deed
 TEST(CreatureActionAgendas, NoticingAHelpfulDeedPointsWatchesTheCameraThenShowsJoy)
 {
-	const glm::vec3 camera {10.0f, 50.0f, 20.0f};
-	const auto agenda = Notice(NoticeKind::Helpful, 7, false, true, camera, AlwaysFirst);
+	const auto agenda = Notice(NoticeKind::Helpful, 7, false, AlwaysFirst);
 	ASSERT_EQ(agenda.size(), 5);
 	EXPECT_EQ(agenda[0].order.kind, ObjectOrder::Kind::PointAt);
 	EXPECT_EQ(agenda[0].order.object, 7u);
@@ -712,55 +742,51 @@ TEST(CreatureActionAgendas, NoticingAHelpfulDeedPointsWatchesTheCameraThenShowsJ
 	EXPECT_EQ(agenda[0].face, creature_face::Cue::Amazed);
 	ASSERT_TRUE(agenda[0].gaze.has_value());
 	EXPECT_TRUE(agenda[0].gaze->itself);
-	EXPECT_EQ(agenda[1].movement.kind, Movement::Kind::TurnToFace);
-	EXPECT_EQ(agenda[1].movement.point, glm::vec2(10.0f, 20.0f));
+	EXPECT_EQ(agenda[1].movement.kind, Movement::Kind::TurnToFaceCamera);
 	EXPECT_EQ(agenda[2].kind, Step::Kind::WatchCamera);
 	EXPECT_FLOAT_EQ(agenda[2].seconds, 1.0f);
 	EXPECT_EQ(agenda[2].face, creature_face::Cue::Curiosity);
 	EXPECT_EQ(agenda[3].face, creature_face::Cue::Compassion);
 	EXPECT_EQ(agenda[4].kind, Step::Kind::Action);
 	EXPECT_EQ(agenda[4].animation, animations::k_Happy);
-	EXPECT_EQ(Notice(NoticeKind::Helpful, 7, false, true, camera, NeverFirst).back().animation, k_AhaAnimation);
+	EXPECT_EQ(Notice(NoticeKind::Helpful, 7, false, NeverFirst).back().animation, k_AhaAnimation);
 }
 
 TEST(CreatureActionAgendas, NoticingAnAggressiveDeedPointsBrieflyAndIsAngry)
 {
-	const auto agenda = Notice(NoticeKind::Aggressive, 7, false, true, {}, AlwaysFirst);
+	const auto agenda = Notice(NoticeKind::Aggressive, 7, false, AlwaysFirst);
 	ASSERT_EQ(agenda.size(), 5);
 	EXPECT_FLOAT_EQ(agenda[0].order.seconds.value_or(0.0f), 0.8f);
 	EXPECT_EQ(agenda[2].face, creature_face::Cue::Anger);
 	EXPECT_EQ(agenda[3].animation, k_LaughAnimation);
 	EXPECT_EQ(agenda[4].animation, animations::k_Angry);
 	// Two times in three it does not laugh
-	const auto noLaugh = Notice(NoticeKind::Aggressive, 7, false, true, {}, NeverFirst);
+	const auto noLaugh = Notice(NoticeKind::Aggressive, 7, false, NeverFirst);
 	ASSERT_EQ(noLaugh.size(), 4);
 	EXPECT_EQ(noLaugh[3].animation, animations::k_Angry);
 }
 
 TEST(CreatureActionAgendas, EachNoticeEndsWithItsOwnAction)
 {
-	EXPECT_EQ(Notice(NoticeKind::Plain, 7, false, true, {}, AlwaysFirst).back().animation, k_AhaAnimation);
-	EXPECT_EQ(Notice(NoticeKind::Stealing, 7, false, true, {}, AlwaysFirst).back().animation, animations::k_Scratch);
-	EXPECT_EQ(Notice(NoticeKind::Playful, 7, false, true, {}, AlwaysFirst).back().animation, animations::k_Happy);
+	EXPECT_EQ(Notice(NoticeKind::Plain, 7, false, AlwaysFirst).back().animation, k_AhaAnimation);
+	EXPECT_EQ(Notice(NoticeKind::Stealing, 7, false, AlwaysFirst).back().animation, animations::k_Scratch);
+	EXPECT_EQ(Notice(NoticeKind::Playful, 7, false, AlwaysFirst).back().animation, animations::k_Happy);
 	for (const auto kind : {NoticeKind::Plain, NoticeKind::Stealing, NoticeKind::Playful})
 	{
-		const auto agenda = Notice(kind, 7, false, true, {}, AlwaysFirst);
+		const auto agenda = Notice(kind, 7, false, AlwaysFirst);
 		ASSERT_EQ(agenda.size(), 5);
 		EXPECT_EQ(agenda[2].face, creature_face::Cue::Curiosity);
 		EXPECT_EQ(agenda[3].face, creature_face::Cue::Curiosity);
 	}
 }
 
-TEST(CreatureActionAgendas, NoticingWithAFullHandOrNoPlayerLeavesStepsOut)
+TEST(CreatureActionAgendas, NoticingWithAFullHandLeavesThePointOut)
 {
-	// With something in its hand it does not point
-	const auto holding = Notice(NoticeKind::Plain, 7, true, true, {}, AlwaysFirst);
+	// With something in its hand it does not point. The turn to the camera is always there: a creature without a player
+	// does not turn, but the step still takes its turns.
+	const auto holding = Notice(NoticeKind::Plain, 7, true, AlwaysFirst);
 	ASSERT_EQ(holding.size(), 4);
-	EXPECT_EQ(holding[0].movement.kind, Movement::Kind::TurnToFace);
-	// Without a player it does not turn to the camera
-	const auto alone = Notice(NoticeKind::Plain, 7, false, false, {}, AlwaysFirst);
-	ASSERT_EQ(alone.size(), 4);
-	EXPECT_EQ(alone[1].kind, Step::Kind::WatchCamera);
+	EXPECT_EQ(holding[0].movement.kind, Movement::Kind::TurnToFaceCamera);
 }
 
 TEST(CreatureActionAgendas, TheFiveNoticeActionsCanBeCarriedOut)
@@ -772,11 +798,10 @@ TEST(CreatureActionAgendas, TheFiveNoticeActionsCanBeCarriedOut)
 		const auto* notice = plan_actions::For(name);
 		ASSERT_NE(notice, nullptr);
 		EXPECT_TRUE(NoticeKindOf(name).has_value());
-		// It needs a thing, and a camera when it has a player
+		// It needs a thing. The turn to the camera reads the camera on each turn, so the agenda does not need a camera.
 		EXPECT_FALSE(plan_actions::Agenda(*notice, std::nullopt, {}, {}, NeverFirst).has_value());
 		EXPECT_TRUE(plan_actions::Agenda(*notice, 3, {}, {}, NeverFirst).has_value());
-		EXPECT_FALSE(plan_actions::Agenda(*notice, 3, {}, {.hasPlayer = true}, NeverFirst).has_value());
-		EXPECT_TRUE(plan_actions::Agenda(*notice, 3, {}, {.eye = glm::vec3(0.0f), .hasPlayer = true}, NeverFirst).has_value());
+		EXPECT_TRUE(plan_actions::Agenda(*notice, 3, {}, {.hasPlayer = true}, NeverFirst).has_value());
 	}
 	EXPECT_FALSE(NoticeKindOf("PointAtObject").has_value());
 }
@@ -788,7 +813,7 @@ TEST(CreatureActionAgendas, WatchingAVillagerFollowsItThenScratchesItsHead)
 	ASSERT_EQ(agenda.size(), 2);
 	EXPECT_EQ(agenda[0].kind, Step::Kind::FollowWatching);
 	EXPECT_EQ(agenda[0].object, 9u);
-	EXPECT_FLOAT_EQ(agenda[0].seconds, 30.0f);
+	EXPECT_FLOAT_EQ(agenda[0].seconds, 60.0f);
 	EXPECT_FLOAT_EQ(agenda[0].movement.maxDistance, 15.0f);
 	EXPECT_EQ(agenda[0].face, creature_face::Cue::Amazed);
 	ASSERT_TRUE(agenda[0].gaze.has_value());
@@ -818,8 +843,8 @@ TEST(CreatureActionAgendas, WatchingAVillagerKeepsWithinFifteenOfIt)
 	EXPECT_EQ(mind.step, 0u);
 }
 
-// It watches up to thirty whole seconds, then holds one to four seconds before it scratches its head
-TEST(CreatureActionAgendas, WatchingAVillagerLastsThirtySecondsThenHolds)
+// It watches up to sixty whole seconds, then holds one to four seconds before it scratches its head
+TEST(CreatureActionAgendas, WatchingAVillagerLastsSixtySecondsThenHolds)
 {
 	for (const auto& [draw, hold] : {std::pair {0u, 10u}, std::pair {0xfffeu, 39u}})
 	{
@@ -835,8 +860,8 @@ TEST(CreatureActionAgendas, WatchingAVillagerLastsThirtySecondsThenHolds)
 			(void)Think(mind, senses, random);
 			++turns;
 		}
-		// Turn 310 is the first of 31 whole seconds
-		EXPECT_EQ(turns, 310u);
+		// Turn 610 is the first of 61 whole seconds
+		EXPECT_EQ(turns, 610u);
 		EXPECT_EQ(mind.followHoldTurns, hold);
 		uint32_t held = 0;
 		while (mind.step == 0 && held < 1000)

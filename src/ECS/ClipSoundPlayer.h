@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -61,6 +62,8 @@ public:
 	[[nodiscard]] virtual std::optional<creature_audio::Ground> GroundAt(const glm::vec3& position) const = 0;
 	/// Whether the player is inside the temple
 	[[nodiscard]] virtual bool InsideTemple() const = 0;
+	/// Whether a script holds the widescreen bars for its cut scene
+	[[nodiscard]] virtual bool ScriptCutScene() const = 0;
 	[[nodiscard]] virtual float LifeOf(entt::entity object) const = 0;
 	/// A sound of a bank, as an animation's sound effect is played, belonging to an owner at a place; by the sample
 	/// rules, only when the sample picked may be heard now
@@ -99,7 +102,15 @@ struct RefreshPace
 void Play(World& world, entt::entity entity, AnimId clipId, ClipTiming clip, uint32_t place, uint32_t played,
           const glm::vec3& position, bool refresh = false);
 
-/// The same in the game's own world
+/// The game's own world. Make one for the clips of a frame: it finds the game's sound conditions one time, at the first
+/// sound that the sample rules play. The clips of a frame do not change these conditions.
+[[nodiscard]] std::unique_ptr<World> MakeGameWorld();
+
+/// The same with a clip of the game's resources
+void Play(World& world, entt::entity entity, AnimId clipId, const L3DAnim& clip, uint32_t place, uint32_t played,
+          const glm::vec3& position, bool refresh = false);
+
+/// The same in a new world of the game's own
 void Play(entt::entity entity, AnimId clipId, const L3DAnim& clip, uint32_t place, uint32_t played, const glm::vec3& position,
           bool refresh = false);
 

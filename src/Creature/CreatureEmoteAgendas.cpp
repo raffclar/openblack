@@ -15,6 +15,7 @@
 
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
+#include "Common/IntegerSteps.h"
 #include "Creature/CreatureLayers.h"
 
 using namespace openblack;
@@ -32,13 +33,6 @@ namespace
 Step PlayOnce(size_t animation)
 {
 	return {.kind = Step::Kind::Action, .animation = animation};
-}
-
-Step TurnToCamera(glm::vec2 camera)
-{
-	return {.kind = Step::Kind::Move,
-	        .movement = {.kind = Movement::Kind::TurnToFace, .point = camera},
-	        .gaze = Gaze {.camera = true}};
 }
 
 /// A frightened start: the eyes go wide and stay so until the creature takes up something else, and the head looks
@@ -61,9 +55,9 @@ float creature_emote::WholeTurnSeconds(float seconds, float turnsPerSecond)
 	return std::trunc(seconds * turnsPerSecond) / turnsPerSecond;
 }
 
-std::vector<Step> creature_emote::HowlAtPlayer(glm::vec2 camera)
+std::vector<Step> creature_emote::HowlAtPlayer()
 {
-	return {TurnToCamera(camera), PlayOnce(k_HowlAnimation)};
+	return {creature_mind::TurnToCamera(), PlayOnce(k_HowlAnimation)};
 }
 
 std::vector<Step> creature_emote::BeSad(uint32_t self, float turnsPerSecond, const Random& random)
@@ -97,7 +91,6 @@ std::vector<Step> creature_emote::PullSillyFaces(uint32_t villager, float height
 		agenda.push_back({.kind = Step::Kind::Face,
 		                  .seconds = k_SillyFaceSeconds,
 		                  .animation = animations::k_FirstFace + random(k_SillyFaceCount),
-		                  .effect = i == 1 ? Effect::Completed : Effect::None,
 		                  .gaze = look,
 		                  .main = i == 1});
 	}
@@ -109,14 +102,14 @@ float creature_emote::FollowCameraReach(float height)
 	return (height + 1.0f) * 2.0f;
 }
 
-std::vector<Step> creature_emote::BePathetic(glm::vec2 camera, float height)
+std::vector<Step> creature_emote::BePathetic(float height)
 {
 	return {
 	    {.kind = Step::Kind::FollowCamera,
 	     .seconds = k_FollowCameraSeconds,
 	     .movement = {.maxDistance = FollowCameraReach(height)},
 	     .gaze = Gaze {.camera = true}},
-	    TurnToCamera(camera),
+	    creature_mind::TurnToCamera(),
 	    PlayOnce(k_PickMeAnimation),
 	};
 }
@@ -204,7 +197,6 @@ std::vector<Step> creature_emote::StrokeAndHeal(uint32_t thing, bool holdingStro
 		                  .gaze = Gaze {.object = thing, .whileGoing = true}});
 	}
 	agenda.push_back({.kind = Step::Kind::Object,
-	                  .effect = Effect::Completed,
 	                  .order = {.kind = ObjectOrder::Kind::Keep, .animation = k_StrokeAnimation},
 	                  .face = Cue::Compassion,
 	                  .gaze = Gaze {.object = thing},
@@ -235,11 +227,6 @@ std::vector<Step> creature_emote::LookAtSky(glm::vec3 point, bool evilAtTheMoon,
 	}
 	if (evilAtTheMoon)
 	{
-		// When it points, the action is complete once it has pointed, before it shows its anger
-		if (points)
-		{
-			agenda.back().effect = Effect::Completed;
-		}
 		auto angry = PlayOnce(k_AngryAnimation);
 		angry.face = Cue::Amazed;
 		agenda.push_back(angry);
@@ -304,7 +291,7 @@ bool creature_emote::PlayerNearbyAndFrightening(std::optional<float> handDistanc
 
 bool creature_emote::DoneWithin(uint32_t turnsSinceDone, uint32_t turnsPerSecond, float seconds)
 {
-	return turnsSinceDone != 0 && static_cast<float>(turnsSinceDone / turnsPerSecond) < seconds;
+	return turnsSinceDone != 0 && static_cast<float>(WholeQuotient(turnsSinceDone, turnsPerSecond)) < seconds;
 }
 
 bool creature_emote::ShowedOffRecently(uint32_t lastShowOffTurn, uint32_t turn)

@@ -57,8 +57,32 @@ public:
 	virtual void ResumeAtTurn(uint32_t turn, int32_t remainderMs) = 0;
 	/// The time past the last turn that the frames have drawn, in milliseconds
 	[[nodiscard]] virtual int32_t GetTurnRemainderMs() const = 0;
+
+	/// Where the turn timer and the frame clock are, from the start of the last turn played. A save keeps it, so that the
+	/// clock continues after a load as it does with no load.
+	struct ClockPlace
+	{
+		/// The time past the last turn that the frames have drawn
+		int32_t remainderMs = 0;
+		/// The time of the turn timer. A pause in a frame stops the timer after the frame clock moved on, so this time
+		/// can be after the time that the frames have drawn.
+		int32_t timerMs = 0;
+		/// The time of the turn timer at the last frame
+		int32_t frameSampleMs = 0;
+		/// The turns that started after the last frame clock, as in a save that a turn makes
+		uint32_t turnsAfterFrame = 0;
+		/// The clock of the steps of the input. The hand and the camera move by its steps.
+		input_steps::Clock::Place input;
+	};
+	/// Where the clock is now, for a save
+	[[nodiscard]] virtual ClockPlace GetClockPlace() const { return {.remainderMs = GetTurnRemainderMs()}; }
+	/// A saved game continues at the saved turn, with the timer and the frame clock where they were at the save. The
+	/// clock keeps its speed and whether it is paused.
+	virtual void ResumeAtPlace(uint32_t turn, const ClockPlace& place) { ResumeAtTurn(turn, place.remainderMs); }
 	/// Whether the game is to play a turn now
 	[[nodiscard]] virtual bool IsTurnDue() = 0;
+	/// Whether IsTurnDue can give true now. It changes nothing. By default it is true.
+	[[nodiscard]] virtual bool MayPlayTurn() const { return true; }
 	/// The turn number goes up as a turn starts, unless the game is paused
 	virtual void StartTurn() = 0;
 	/// Works out the frame's game time and how far through its turn the game is, after the frame's turns
@@ -76,6 +100,11 @@ public:
 	/// less those at the start of the last draw, at least 1: what the hand and the camera step by. Before the draw of the
 	/// frame starts, it is the time of the last draw.
 	[[nodiscard]] virtual std::chrono::milliseconds GetFrameRealTime() const = 0;
+	/// The real time of the frame in whole milliseconds that the effects which step at most 60 times a second count
+	/// towards their next step. It is the same as GetFrameRealTime, but it is none when the wall clock's whole
+	/// milliseconds did not change since the last draw. Thus a frame shorter than a millisecond does not bring the next
+	/// step sooner. Above 1000 frames a second, each step then takes the game time of 1000/60 milliseconds, as at 60.
+	[[nodiscard]] virtual std::chrono::milliseconds GetFramePaceTime() const { return GetFrameRealTime(); }
 	/// The input clock counts the fixed steps that the player's input takes in this frame, by the time that the hand and
 	/// the camera step by (see CameraStep)
 	virtual void StepInput(std::chrono::microseconds stepTime) = 0;
@@ -100,6 +129,9 @@ public:
 	/// A player's computer in a network game does up to 10 turns a frame and keeps the time it lost, so that it catches up
 	/// with the server's turns, as the game does. The game server's own world turns as a game alone does.
 	virtual void SetCatchesUp([[maybe_unused]] bool catchesUp) {}
+	/// The most turns that one frame plays while the clock does not catch up: 1 in a game alone. The game server plays more
+	/// turns in a frame when the clock of the room is fast, so that its turns follow the clock.
+	virtual void SetMostTurnsInFrame([[maybe_unused]] uint32_t turns) {}
 	/// The game's speed: 1 is normal and 2 twice as fast. The time already gone keeps the speed it went at
 	virtual void SetSpeed(float speed) = 0;
 	[[nodiscard]] virtual float GetSpeed() const = 0;

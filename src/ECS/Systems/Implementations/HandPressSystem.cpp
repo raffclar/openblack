@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "HandPressSystem.h"
 
@@ -27,6 +27,7 @@
 #include "ECS/Systems/CreatureHandSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
 #include "ECS/Systems/HandGrabSystemInterface.h"
+#include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
@@ -37,6 +38,8 @@
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "GameDetail.h"
 #include "Hand/HandVisibility.h"
+#include "Input/MouseClicks.h"
+#include "Input/SelectPress.h"
 #include "Locator.h"
 #include "ScriptHeaders/ScriptInterfaceLevels.h"
 #include "Windowing/WindowingInterface.h"
@@ -46,6 +49,31 @@ using namespace openblack::ecs::systems;
 
 namespace
 {
+
+/// What a button event does to the flag of the select press. The left button is the select button, and the right
+/// button is the other button. The second click of a double click comes as an event with two clicks.
+[[nodiscard]] input::select_press::Event SelectPressEvent(const SDL_Event& event)
+{
+	using input::select_press::Event;
+	if (event.type != SDL_MOUSEBUTTONDOWN && event.type != SDL_MOUSEBUTTONUP)
+	{
+		return Event::Other;
+	}
+	const bool down = event.type == SDL_MOUSEBUTTONDOWN;
+	if (event.button.button == SDL_BUTTON_LEFT)
+	{
+		if (!down)
+		{
+			return Event::SelectLetGo;
+		}
+		return input::mouse_clicks::IsDoublePress(event.button.clicks) ? Event::SelectDoublePress : Event::SelectPress;
+	}
+	if (event.button.button == SDL_BUTTON_RIGHT && down)
+	{
+		return Event::OtherPress;
+	}
+	return Event::Other;
+}
 
 /// The services of the locator, as the routing of the presses uses them
 class LocatorHandPressWorld final: public HandPressWorld
@@ -139,6 +167,22 @@ public:
 	}
 	void GrabClickReleased() final { Locator::handGrabSystem::value().ClickReleased(); }
 	void GrabClickThing(entt::entity thing) final { Locator::handGrabSystem::value().ClickThing(thing); }
+	[[nodiscard]] bool WaitIgnoresPresses() const final
+	{
+		if (Locator::handGrabSystem::has_value() &&
+		    (Locator::handGrabSystem::value().GetGiveWait().has_value() || Locator::handGrabSystem::value().WaitsForUseLetGo()))
+		{
+			return true;
+		}
+		const auto useWait = Locator::magicSystem::has_value() ? Locator::magicSystem::value().GetUseWait() : std::nullopt;
+		return useWait.has_value() && !useWait->letGo;
+	}
+
+	[[nodiscard]] bool DoesAction() const final
+	{
+		return Locator::handSystem::has_value() &&
+		       Locator::handSystem::value().GetOwnAction().action != hand_send_wait::FrameAction::Free;
+	}
 
 	[[nodiscard]] bool MagicHandBusy() const final { return Locator::magicSystem::value().IsHandBusy(); }
 	bool MagicPressAction() final { return Locator::magicSystem::value().PressAction(); }
@@ -161,10 +205,10 @@ public:
 		Locator::leashSystem::value().LetGoOfRope(player, place);
 	}
 	void LeashTapThing(PlayerNames player, entt::entity thing) final { Locator::leashSystem::value().TapThing(player, thing); }
-	bool LeashPressAction(PlayerNames player, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, glm::vec2 cursor,
-	                      uint32_t nowMs) final
+	bool LeashPressAction(PlayerNames player, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, bool doublePress,
+	                      bool mayTie) final
 	{
-		return Locator::leashSystem::value().PressAction(player, rayOrigin, rayDirection, cursor, nowMs);
+		return Locator::leashSystem::value().PressAction(player, rayOrigin, rayDirection, doublePress, mayTie);
 	}
 	bool PressRope(PlayerNames player) final { return Locator::leashSystem::value().PressRope(player); }
 	[[nodiscard]] std::optional<entt::entity> PlayersCreature(PlayerNames player) const final
@@ -233,8 +277,8 @@ HandPressSystem::~HandPressSystem() = default;
 void HandPressSystem::Press(const SDL_Event& event, const PressContext& context)
 {
 	const bool rightLetGo = _buttons.Apply(event);
-	// A press of the left button may click the dialogue on, whatever else it does
-	if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT && !_world->MouseOverDebugWindow())
+	// The let go of the left button (the select button) may click the dialogue on, whatever else it does
+	if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT && !_world->MouseOverDebugWindow())
 	{
 		_dialogueClick = true;
 	}
@@ -251,8 +295,19 @@ void HandPressSystem::Press(const SDL_Event& event, const PressContext& context)
 	// stop an empty hand from acting on anything but a highlight that a script made.
 	const auto interfaceLimits = _world->Limits();
 	const bool mayHold = script::interface_levels::MayHold(interfaceLimits);
+	// While the interface waits after a gift or after a use on a thing, the presses of the buttons do nothing
+	const bool waitIgnoresPresses = _world->WaitIgnoresPresses();
+	// Only the normal action of the hand grips the land at a press of the select button. In every other action, the
+	// press grips nothing until the player lets go of the button. Both buttons still end these actions, and then the
+	// hand grips the land at once.
+	const bool selectPressed = event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT;
+	_selectPressInAction = selectPressed && handTakesPresses && (waitIgnoresPresses || _world->DoesAction());
+	if (_selectPressInAction)
+	{
+		_landGripStopped = true;
+	}
 	ActionLetGo(event, rightLetGo, inTemple, handTakesPresses, hasGrab, handHoldsThing);
-	ActionPress(event, inTemple, handTakesPresses, hasGrab, handHoldsThing, interfaceLimits, mayHold);
+	ActionPress(event, inTemple, handTakesPresses, waitIgnoresPresses, hasGrab, handHoldsThing, interfaceLimits, mayHold);
 	MovePress(event, inTemple, handTakesPresses, context);
 	// When the player releases the button of the press, the blow that the press queued gets its charge. The fight
 	// system also gets the release when the fight ended before it, because the hold of a press on a body continues.
@@ -274,7 +329,27 @@ void HandPressSystem::Press(const SDL_Event& event, const PressContext& context)
 		_world->ReleaseCreature();
 	}
 	const bool onCreature = _world->HeldCreature().has_value();
-	_handButtons = input::HandButtonsOf(_buttons, inTemple, onCreature, _world->FightPressed());
+	// After the end of the interface lock stopped the grip of the land, the select button grips nothing until the player
+	// lets go of it
+	if (_landGripStopped && !_buttons.left)
+	{
+		_landGripStopped = false;
+	}
+	// When both buttons end the interface lock, the select button grips the land at once. The hand then holds no
+	// creature.
+	const bool fightPressed = _world->FightPressed();
+	_gripAgainButtons = input::HandButtonsOf(_buttons, inTemple, false, fightPressed);
+	auto gripButtons = _buttons;
+	gripButtons.left = gripButtons.left && !_landGripStopped;
+	_handButtons = input::HandButtonsOf(gripButtons, inTemple, onCreature, fightPressed);
+	// The grip of the land that both buttons started keeps no thing until the grip ends
+	_gripKeepsNoThing = _gripKeepsNoThing && _handButtons.selectGrip;
+	_selectPress = input::select_press::Next(_selectPress, {
+	                                                           .event = SelectPressEvent(event),
+	                                                           .interfaceOn = handTakesPresses,
+	                                                           .gripsLandAlone = _handButtons.selectGrip && !_buttons.right,
+	                                                           .selectDown = _buttons.left,
+	                                                       });
 }
 
 void HandPressSystem::ActionLetGo(const SDL_Event& event, bool rightLetGo, bool inTemple, bool handTakesPresses, bool hasGrab,
@@ -334,12 +409,19 @@ void HandPressSystem::ActionLetGo(const SDL_Event& event, bool rightLetGo, bool 
 	}
 }
 
-void HandPressSystem::ActionPress(const SDL_Event& event, bool inTemple, bool handTakesPresses, bool hasGrab,
-                                  bool handHoldsThing, const components::InterfaceLimits& interfaceLimits, bool mayHold)
+void HandPressSystem::ActionPress(const SDL_Event& event, bool inTemple, bool handTakesPresses, bool waitIgnoresPresses,
+                                  bool hasGrab, bool handHoldsThing, const components::InterfaceLimits& interfaceLimits,
+                                  bool mayHold)
 {
 	if (!handTakesPresses || inTemple || event.type != SDL_MOUSEBUTTONDOWN || event.button.button != SDL_BUTTON_RIGHT ||
 	    _world->MouseOverDebugWindow())
 	{
+		return;
+	}
+	// In a wait of the interface the press does nothing, and its let go clicks nothing
+	if (waitIgnoresPresses)
+	{
+		_actionPressTaken = true;
 		return;
 	}
 	const auto cursor = glm::vec2(event.button.x, event.button.y);
@@ -353,14 +435,16 @@ void HandPressSystem::ActionPress(const SDL_Event& event, bool inTemple, bool ha
 	{
 		_actionPressTaken = _world->GrabPress(_world->Ticks(), _world->Turn());
 	}
-	// With an empty hand and the leash held, a quick second press near the first is a double tap, which ties the leash
-	// to the thing under the cursor or unties it, before anything else takes it
+	// With an empty hand and the leash held, the second press of a double click is a double tap. It ties the leash to the
+	// thing under the cursor or unties it, before anything else takes it. While the camera shows the duel, the
+	// fight takes the double tap as two presses, and the leash does not tie.
 	if (!_actionPressTaken && !handHoldsThing && !_world->MagicHandBusy())
 	{
 		glm::vec3 rayOrigin;
 		glm::vec3 rayDirection;
 		_world->Ray(cursor, rayOrigin, rayDirection);
-		_actionPressTaken = _world->LeashPressAction(_world->Player(), rayOrigin, rayDirection, cursor, _world->Ticks());
+		_actionPressTaken = _world->LeashPressAction(_world->Player(), rayOrigin, rayDirection,
+		                                             input::mouse_clicks::IsDoublePress(event.button.clicks), !fightTakesPress);
 	}
 	// With an empty hand on the tip bubble, the hand grips it and the words follow the hand until the button is let go
 	if (!_actionPressTaken && !fightTakesPress && !handHoldsThing && !_world->MagicHandBusy() && _world->TipBubbleUnderHand())
@@ -482,17 +566,43 @@ void HandPressSystem::MovePress(const SDL_Event& event, bool inTemple, bool hand
 	_world->Ray(cursor, rayOrigin, rayDirection);
 	// The second press of a double click on a creature, anyone's, locks the camera onto it
 	const bool doubleClicked = _world->CreatureModePress(
-	    {.milliseconds = event.button.timestamp, .screen = cursor, .creature = _world->CreatureUnderCursor()});
+	    {.doublePress = input::mouse_clicks::IsDoublePress(event.button.clicks), .creature = _world->CreatureUnderCursor()});
 	// While the player's creature duels, the Move button makes a move at once in place of those queued
 	if (!doubleClicked &&
 	    _world->FightPress(rayOrigin, rayDirection, creature_fight::Button::Move, _world->Ticks(), _world->Turn()))
 	{
 		_fightButton = creature_fight::Button::Move;
 	}
-	else if (!doubleClicked && context.playGrabSound)
+	// In an action other than the normal one the press grips no land, so the hand makes no sound and no dust
+	else if (!doubleClicked && !_selectPressInAction && context.playGrabSound)
 	{
 		context.playGrabSound();
 	}
+}
+
+void HandPressSystem::StopLandGrip()
+{
+	if (!_handButtons.selectGrip)
+	{
+		return;
+	}
+	// The grip of the land by the select button stops. The middle button still grips and turns.
+	_landGripStopped = true;
+	_handButtons.selectGrip = false;
+	_handButtons.gripping = _buttons.middle;
+	_handButtons.rotating = _buttons.middle;
+}
+
+bool HandPressSystem::GripLandAgain()
+{
+	if (!_gripAgainButtons.selectGrip)
+	{
+		return false;
+	}
+	_landGripStopped = false;
+	_handButtons = _gripAgainButtons;
+	_gripKeepsNoThing = true;
+	return true;
 }
 
 bool HandPressSystem::TakeActionPress()

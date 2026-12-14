@@ -165,6 +165,38 @@ TEST(CreatureRouteSearch, CirclesAreKeptOnlyWhereTheyAddSomething)
 	}));
 }
 
+TEST(CreatureRouteSearch, AResetForgetsEveryCircleOfEachBlock)
+{
+	auto obstacles = Empty({1000.0f, 1000.0f});
+	// A large circle overlaps many blocks, a small one overlaps one
+	ASSERT_TRUE(obstacles.Add(7u, {1100.0f, 1000.0f}, 200.0f));
+	ASSERT_TRUE(obstacles.Add(std::nullopt, {1500.0f, 1500.0f}, 7.1f));
+	for (const auto reset : {0, 1})
+	{
+		if (reset == 0)
+		{
+			obstacles.Reset({1000.0f, 1000.0f}, 2.0f);
+		}
+		else
+		{
+			ASSERT_TRUE(obstacles.Add(7u, {1100.0f, 1000.0f}, 200.0f));
+			obstacles.Clear();
+		}
+		EXPECT_TRUE(obstacles.All().empty());
+		for (int32_t x = 100; x <= 160; x += 4)
+		{
+			for (int32_t z = 90; z <= 160; z += 4)
+			{
+				EXPECT_FALSE(obstacles.BlockHas(7u, {x, z})) << x << " " << z;
+			}
+		}
+		// The same circles are kept again, as in an empty store
+		EXPECT_TRUE(obstacles.Add(std::nullopt, {1500.0f, 1500.0f}, 7.1f));
+		EXPECT_TRUE(obstacles.Add(8u, {1102.0f, 1000.0f}, 5.0f));
+		obstacles.Reset({1000.0f, 1000.0f}, 2.0f);
+	}
+}
+
 TEST(CreatureRouteSearch, ALineMeetsTheNearestCircleOnItsWay)
 {
 	auto obstacles = Empty({1000.0f, 1000.0f});
@@ -214,14 +246,14 @@ TEST(CreatureRouteSearch, GoingRoundACircleStopsWhereItRunsIntoAnother)
 TEST(CreatureRouteSearch, NothingInTheWayIsAStraightLine)
 {
 	auto obstacles = Empty({1000.0f, 1000.0f});
-	Search search(obstacles, {.point = {1000.0f, 1000.0f}},
-	              {.point = {1100.0f, 1000.0f}, .arriveWithin = 1.0f, .mostCost = 5200.0f});
+	const Search search(obstacles, {.point = {1000.0f, 1000.0f}},
+	                    {.point = {1100.0f, 1000.0f}, .arriveWithin = 1.0f, .mostCost = 5200.0f});
 	ASSERT_EQ(search.GetStatus(), Search::Status::Found);
 	ASSERT_EQ(search.GetBest().size(), 1u);
 	EXPECT_EQ(search.GetBest().front().to, glm::vec2(1100.0f, 1000.0f));
 	// Arriving short of it, the line stops short
-	Search shortOf(obstacles, {.point = {1000.0f, 1000.0f}},
-	               {.point = {1100.0f, 1000.0f}, .stopShort = 10.0f, .arriveWithin = 11.0f, .mostCost = 5200.0f});
+	const Search shortOf(obstacles, {.point = {1000.0f, 1000.0f}},
+	                     {.point = {1100.0f, 1000.0f}, .stopShort = 10.0f, .arriveWithin = 11.0f, .mostCost = 5200.0f});
 	ASSERT_EQ(shortOf.GetStatus(), Search::Status::Found);
 	EXPECT_NEAR(shortOf.GetBest().front().to.x, 1090.0f - 0.005f, k_Tolerance);
 }
@@ -285,8 +317,8 @@ TEST(CreatureRouteSearch, AGoalItCantReachIsGivenUp)
 	// Inside a circle met already, with an arrival ring no wider than the circle: given up at once
 	auto obstacles = Empty({1000.0f, 1000.0f});
 	obstacles.Add(1u, {1101.0f, 1000.0f}, 8.0f);
-	Search inside(obstacles, {.point = {1000.0f, 1000.0f}},
-	              {.point = {1100.0f, 1000.0f}, .arriveWithin = 1.0f, .mostCost = 5200.0f});
+	const Search inside(obstacles, {.point = {1000.0f, 1000.0f}},
+	                    {.point = {1100.0f, 1000.0f}, .arriveWithin = 1.0f, .mostCost = 5200.0f});
 	EXPECT_EQ(inside.GetStatus(), Search::Status::Enclosed);
 	// A ring reaching out of it is reached outside it
 	Search ring(obstacles, {.point = {1000.0f, 1000.0f}},
@@ -688,4 +720,63 @@ TEST(CreatureRouteSearch, TheSearchingCreaturesShareThirtyTwoStepsATurn)
 	EXPECT_EQ(TurnSearchShare(32), 1);
 	// Each creature gets at least one step
 	EXPECT_EQ(TurnSearchShare(100), 1);
+}
+
+TEST(CreatureRouteSearch, AWalkFromTheEdgeOfACircleToAThingInsideItGoesRoundTheCircleBackToTheStart)
+{
+	// A town flag inside the circle of a store. The creature stands in the circle, at the point of the edge nearest the
+	// flag, out of its reach. The circle reaches only to the creature, so the edge point nearest the flag is where the
+	// creature stands. Each circle beside the store is then in the way of the arc, and the route goes round the store
+	// and back to the same point.
+	const glm::vec2 creature {1307.095947265625f, 3479.902099609375f};
+	const glm::vec2 flag {1310.219482421875f, 3483.6416015625f};
+	const glm::vec2 store {1317.3875732421875f, 3492.223388671875f};
+	struct Placed
+	{
+		std::optional<uint32_t> thing;
+		glm::vec2 centre;
+		float radius;
+	};
+	const std::vector<Placed> placed {
+	    {.thing = 1u, .centre = store, .radius = 18.0f},
+	    {.thing = 2u, .centre = {1317.5328369140625f, 3475.859375f}, .radius = 1.580207347869873f},
+	    {.thing = 3u, .centre = {1349.6600341796875f, 3486.239990234375f}, .radius = 2.726243257522583f},
+	    {.thing = 4u, .centre = {1350.93994140625f, 3488.340087890625f}, .radius = 1.3947951793670654f},
+	    {.thing = 5u, .centre = {1350.3800048828125f, 3489.840087890625f}, .radius = 0.7903664112091064f},
+	    {.thing = 6u, .centre = {1348.4100341796875f, 3490.739990234375f}, .radius = 1.5368826389312744f},
+	    {.thing = std::nullopt, .centre = {1325.0f, 3475.0f}, .radius = 7.1f},
+	    {.thing = std::nullopt, .centre = {1335.0f, 3475.0f}, .radius = 7.1f},
+	    {.thing = std::nullopt, .centre = {1355.0f, 3465.0f}, .radius = 7.1f},
+	    {.thing = std::nullopt, .centre = {1365.0f, 3465.0f}, .radius = 7.1f},
+	    {.thing = std::nullopt, .centre = {1345.0f, 3505.0f}, .radius = 7.1f},
+	    {.thing = std::nullopt, .centre = {1335.0f, 3515.0f}, .radius = 7.1f},
+	};
+	Obstacles obstacles;
+	obstacles.Reset(creature, 1.0083619f, [&placed](glm::ivec2 cell, Obstacles& into) {
+		for (const auto& one : placed)
+		{
+			if (glm::ivec2(one.centre / 10.0f) == cell)
+			{
+				into.Add(one.thing, one.centre, one.radius);
+			}
+		}
+	});
+	const float distance = glm::distance(creature, flag);
+	const auto ring = creature_locomotion::MoveRing(distance, 1.844285f, creature_locomotion::StartMax(1.845285f, 1.844285f));
+	Search search(obstacles, {.point = creature},
+	              {.point = flag, .stopShort = ring.min, .arriveWithin = ring.max, .mostCost = (2.0f * distance) + 5000.0f});
+	ASSERT_EQ(Finish(search, obstacles), Search::Status::Found);
+
+	// The store's circle reaches only to the creature, and its edge point nearest the flag is the creature's point
+	const auto kept = std::ranges::find_if(obstacles.All(), [](const auto& obstacle) { return obstacle.thing == 1u; });
+	ASSERT_NE(kept, obstacles.All().end());
+	EXPECT_EQ(kept->circle.radius, glm::distance(creature, store));
+	const auto edge = SidePointFrom(kept->circle, flag, Way::Clockwise);
+	EXPECT_EQ(edge.point, creature);
+
+	// The route ends where it starts, out of the flag's reach, after a walk round the store
+	const auto route = Followed(search.GetBest(), obstacles);
+	EXPECT_EQ(route.legs.back().to, creature);
+	EXPECT_GT(glm::distance(route.legs.back().to, flag), ring.max);
+	EXPECT_GT(LengthOfRoute(route), 50.0f);
 }

@@ -10,6 +10,7 @@
 #include "PalettePanel.h"
 
 #include <algorithm>
+#include <iterator>
 #include <vector>
 
 #include <fmt/format.h>
@@ -23,6 +24,7 @@
 #include "Editor/EditorActions.h"
 #include "Editor/EditorContext.h"
 #include "Editor/EditorEntities.h"
+#include "Editor/EditorNetworkEdits.h"
 #include "Editor/EditorOutline.h"
 #include "Editor/EditorStyle.h"
 #include "InfoConstants.h"
@@ -43,6 +45,8 @@ float SpacingOf(PlaceKind kind)
 		return 30.0f;
 	case PlaceKind::Villager:
 		return 5.0f;
+	case PlaceKind::Animal:
+		return 10.0f;
 	case PlaceKind::Building:
 		return 45.0f;
 	case PlaceKind::Tree:
@@ -154,6 +158,14 @@ void PalettePanel::Draw(EditorContext& context) noexcept
 		TribeCombo(_tribe);
 		ImGui::SameLine();
 		DrawList(context, PlaceKind::Villager, OfTribe(info.villager, _tribe));
+		ImGui::EndTabItem();
+	}
+	if (ImGui::BeginTabItem("Animals"))
+	{
+		std::vector<AnimalInfo> kinds;
+		kinds.reserve(info.animal.size());
+		std::ranges::transform(info.animal, std::back_inserter(kinds), &GAnimalInfo::animalInfo);
+		DrawList(context, PlaceKind::Animal, PlaceableAnimalRows(kinds));
 		ImGui::EndTabItem();
 	}
 	if (ImGui::BeginTabItem("Buildings"))
@@ -332,18 +344,31 @@ void PalettePanel::LayOut(EditorContext& context, PlaceKind kind, const std::vec
 	const auto points = GridLayout(count, SpacingOf(kind));
 	std::vector<entt::entity> placed;
 	placed.reserve(count);
+	std::vector<Request> sent;
 	for (size_t i = 0; i < count; ++i)
 	{
 		const glm::vec2 point {centre.x + points.at(i).x, centre.z + points.at(i).y};
 		const PlaceItem item {.kind = kind,
 		                      .type = types.at(i),
 		                      .challenge = kind == PlaceKind::Highlight ? static_cast<uint32_t>(_challenge) : 0u};
-		const auto entity = kind == PlaceKind::Creature ? context.spawner.SpawnAt({point.x, LandHeight(point), point.y}, 0.0f)
-		                                                : Place(item, {point.x, LandHeight(point), point.y}, 0.0f);
+		const auto entity = kind == PlaceKind::Creature
+		                        ? context.spawner.SpawnAt({point.x, LandHeight(point), point.y}, 0.0f)
+		                        : context.writes.Place(item, {point.x, LandHeight(point), point.y}, 0.0f).value_or(entt::null);
 		if (entity != entt::null)
 		{
 			placed.push_back(entity);
 		}
+		else if (!context.writes.ChangesAtOnce())
+		{
+			sent.push_back(kind == PlaceKind::Creature ? context.spawner.LastSpawnRequest() : context.writes.LastMakeRequest());
+		}
+	}
+	// In a network game the things come at a later turn, and the answers to the requests give them to the history
+	if (!context.writes.ChangesAtOnce())
+	{
+		RecordAllSent(context, sent, "Lay out");
+		_lastLayout = fmt::format("Sent {}: they come at the next turn", count);
+		return;
 	}
 	// The layout is one step of the history, so the land script can write the things that it made
 	RecordAllMade(context, placed, "Lay out");

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreatureLocomotionSystem.h"
 
@@ -45,6 +45,7 @@
 #include "Creature/CreatureRouteFollow.h"
 #include "Creature/CreatureRouteSearch.h"
 #include "Creature/CreatureWalkPlanner.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/BuildingSiteList.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
@@ -99,6 +100,7 @@
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/ThingModel.h"
 #include "ECS/WallHugRules.h"
 #include "InfoConstants.h"
@@ -221,11 +223,6 @@ struct Moves
 	{
 		const auto* animation = Get(index);
 		return animation != nullptr ? static_cast<float>(std::max(animation->duration, 1u)) : 1.0f;
-	}
-	[[nodiscard]] glm::vec2 Displacement(size_t index) const
-	{
-		const auto* animation = Get(index);
-		return animation != nullptr ? glm::vec2(animation->displacement.x, animation->displacement.z) : glm::vec2(0.0f);
 	}
 	[[nodiscard]] bool CanWalk() const { return Has(locomotion::animations::k_Walk) && Has(locomotion::animations::k_Run); }
 	[[nodiscard]] bool HasAll(size_t first) const { return Has(first) && Has(first + 1) && Has(first + 2); }
@@ -870,7 +867,7 @@ glm::vec3 HeadAt(const Moves& moves, const CreatureAnimation& animation, const T
 	}
 	const auto placement = creature::PlacementMatrix(transform.position, transform.rotation, transform.scale);
 	const auto pose = creature::TurnPose(animation.newerTurnPose, animation.boneMatrices, placement);
-	return glm::vec3(creature::PosedBone(points->head, pose.bones, pose.placement)[3]);
+	return {creature::PosedBone(points->head, pose.bones, pose.placement)[3]};
 }
 
 /// The hand that holds a thing, when the creature holds one: true for the left hand
@@ -1007,6 +1004,7 @@ void RoutePointTurn(entt::entity creature, CreatureLocomotion& self, const WalkT
 			const auto durationMs = turn.moves.Duration(end);
 			const auto [fromMs, toMs] = creature_pointing::RoutePointEndSounds(routePoint.timeMs, turn.spinMs, durationMs);
 			for (const auto& fired :
+			     // NOLINTNEXTLINE(bugprone-swapped-arguments): the argument order is correct
 			     creature_audio::EventsPassed(turn.moves.rig->soundEvents.at(end), static_cast<float>(fromMs),
 			                                  static_cast<float>(toMs), static_cast<uint32_t>(durationMs), false))
 			{
@@ -1074,7 +1072,8 @@ const route::WalkableLand& CreatureLocomotionSystem::GetWalkableLand()
 		// the land as it was built, and is the same at each time that it is made.
 		_land = route::WalkableLand::Build(
 		    [&land](int32_t x, int32_t z) {
-			    const auto altitude = land.FindBuiltAltitude(glm::u16vec2(static_cast<uint16_t>(x), static_cast<uint16_t>(z)));
+			    const auto altitude =
+			        land.FindBuiltHeightUnits(glm::u16vec2(static_cast<uint16_t>(x), static_cast<uint16_t>(z)));
 			    return static_cast<float>(altitude.value_or(0)) * LandIslandInterface::k_HeightUnit;
 		    },
 		    [&land](int32_t x, int32_t z) -> std::optional<bool> {
@@ -1450,12 +1449,14 @@ void CreatureLocomotionSystem::Place(entt::entity creature, glm::vec3 position)
 void CreatureLocomotionSystem::PlaceWithoutWalking(entt::entity creature, glm::vec3 position)
 {
 	Place(creature, position);
+	auto& registry = Locator::entitiesRegistry::value();
+	// The body shows its own size at once, also when it lands in its temple's pen
+	ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, creature);
 	// The body keeps its last pose as both poses, at its old place, until its next turn
 	if (Locator::creatureAnimationSystem::has_value())
 	{
 		Locator::creatureAnimationSystem::value().HoldTurnPose(creature);
 	}
-	auto& registry = Locator::entitiesRegistry::value();
 	// The route starts again at the new place, and the walk or turn stops. A walk step of the plan is then complete.
 	if (auto* self = registry.TryGet<CreatureLocomotion>(creature))
 	{
@@ -1892,9 +1893,12 @@ void CreatureLocomotionSystem::ShowTurnEnds()
 	auto& registry = Locator::entitiesRegistry::value();
 	bool moved = false;
 	registry.Each<CreatureLocomotion, Transform, CreatureAnimation>(
-	    [&](CreatureLocomotion& self, Transform& transform, CreatureAnimation& animation) {
+	    [&](entt::entity entity, CreatureLocomotion& self, Transform& transform, CreatureAnimation& animation) {
+		    const auto from = glm::xz(transform.position);
 		    if (self.started && ShowTurnEndOf(self, transform, animation))
 		    {
+			    // The walk does not move its map position, which stays until its next turn
+			    ecs::thing_map_place::FollowWalk(registry, entity, from);
 			    moved = true;
 		    }
 	    });
@@ -1910,9 +1914,15 @@ void CreatureLocomotionSystem::ShowTurnEnd(entt::entity creature)
 	auto* self = registry.TryGet<CreatureLocomotion>(creature);
 	auto* transform = registry.TryGet<Transform>(creature);
 	auto* animation = registry.TryGet<CreatureAnimation>(creature);
-	if (self != nullptr && transform != nullptr && animation != nullptr && self->started &&
-	    ShowTurnEndOf(*self, *transform, *animation))
+	if (self == nullptr || transform == nullptr || animation == nullptr || !self->started)
 	{
+		return;
+	}
+	const auto from = glm::xz(transform->position);
+	if (ShowTurnEndOf(*self, *transform, *animation))
+	{
+		// The walk does not move its map position, which stays until its next turn
+		ecs::thing_map_place::FollowWalk(registry, creature, from);
 		registry.SetDirty();
 	}
 }

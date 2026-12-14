@@ -78,6 +78,7 @@ enum class Kind : uint8_t
 	Line,
 };
 
+// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): each field has a default value, so the copy has no garbage
 struct Question
 {
 	Kind kind {Kind::YesNo};
@@ -147,8 +148,6 @@ constexpr size_t k_MostNameCharacters = 19;
 /// The announcements have at most this many lines, each with at most this many characters
 constexpr size_t k_MostAnnouncements = 15;
 constexpr size_t k_MostAnnouncementCharacters = 14;
-/// The ping server gets a line of the staff for this number
-constexpr UserId k_ServerUser = 0;
 
 struct Send
 {
