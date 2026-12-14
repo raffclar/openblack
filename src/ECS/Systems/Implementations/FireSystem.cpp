@@ -112,7 +112,6 @@ using namespace openblack;
 using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems;
 namespace world_objects = openblack::ecs::world_objects;
-namespace pot_call = openblack::ecs::pot_call;
 namespace worship_site = openblack::ecs::worship_site;
 
 namespace
@@ -580,7 +579,7 @@ Fire* FireSystem::FindOrCreate(entt::entity object, std::optional<PlayerNames> p
 	}
 	if (auto* pot = registry.TryGet<Pot>(object); pot != nullptr && Locator::reactionSystem::has_value())
 	{
-		pot_call::Remove(object, *pot, Locator::reactionSystem::value());
+		ecs::pot_call::Remove(object, *pot, Locator::reactionSystem::value());
 	}
 	if (registry.AllOf<MagicTree>(object) && Locator::reactionSystem::has_value())
 	{
@@ -1629,11 +1628,11 @@ void FireSystem::Delete(entt::entity object)
 		const auto* transform = registry.TryGet<const Transform>(object);
 		if (!inStore && transform != nullptr)
 		{
-			pot_call::Make(object, *pot, Locator::reactionSystem::value(),
-			               {.initiator = object,
-			                .type = reaction,
-			                .player = pot_call::FreePlayerOf(registry, object),
-			                .position = transform->position});
+			ecs::pot_call::Make(object, *pot, Locator::reactionSystem::value(),
+			                    {.initiator = object,
+			                     .type = reaction,
+			                     .player = ecs::pot_call::FreePlayerOf(registry, object),
+			                     .position = transform->position});
 		}
 	}
 	// A magic tree that stops burning draws its caster's people again
