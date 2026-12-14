@@ -282,6 +282,38 @@ TEST(SkyFrame, TheDomeFollowsOnlyWhileDrawn)
 	EXPECT_EQ(dome.frameRows.Get()[0], rows.Get()[0]);
 }
 
+TEST(SkyFrame, OnlyAFrameThatShowsTheWorldDrawsTheSky)
+{
+	EXPECT_TRUE(sky_frame::DrawsSky(true, false, false));
+	EXPECT_FALSE(sky_frame::DrawsSky(false, false, false));
+	// A film that covers the screen, and the film of the falling spell
+	EXPECT_FALSE(sky_frame::DrawsSky(true, true, false));
+	EXPECT_FALSE(sky_frame::DrawsSky(true, false, true));
+}
+
+TEST(SkyFrame, AFilmKeepsThePassOfTheDome)
+{
+	// The dome has the day sky, and the sky then goes to dusk
+	SkyDome dome {.meshId = 0, .textureId = 0, .follow = sky_dome::Follow(0.0f)};
+	sky_frame::AdvanceDome(dome, 0.0f, true);
+	sky_frame::AdvanceDome(dome, 1.0f, true);
+	ASSERT_EQ(dome.frameRows.Get().size(), 1u);
+	EXPECT_EQ(dome.frameRows.Get()[0].first, 0);
+
+	// A film covers the screen for more frames than the pass has rows. The dome blends no row in these frames.
+	for (int frame = 0; frame < sky_dome::k_Rows; ++frame)
+	{
+		sky_frame::AdvanceDome(dome, 1.0f, sky_frame::DrawsSky(true, true, false));
+		EXPECT_TRUE(dome.frameRows.Get().empty());
+	}
+
+	// After the film, the pass continues at the next rows and no row stays at the day sky
+	sky_frame::AdvanceDome(dome, 1.0f, true);
+	ASSERT_EQ(dome.frameRows.Get().size(), 1u);
+	EXPECT_EQ(dome.frameRows.Get()[0],
+	          (sky_dome::Rows {.skyType = 1.0f, .first = sky_dome::k_RowsPerFrame, .count = sky_dome::k_RowsPerFrame}));
+}
+
 TEST(SkyFrame, ColourIsOfTheThreeBytes)
 {
 	EXPECT_EQ(sky_frame::Colour(0xFF8000), glm::vec3(1.0f, 128.0f / 255.0f, 0.0f));

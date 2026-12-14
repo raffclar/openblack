@@ -108,7 +108,8 @@ void MagicSystem::StartHandEffect(entt::entity entity)
 	const auto& seedInfo = magic::GetSpellSeedInfo(Info(), seed.seedType);
 	const auto type = magic::GetMagicTypeFromPowerUpLevel(seedInfo, seed.powerUp);
 	// Only this computer shows it. It steps with the frames that this computer draws, so it uses the random numbers of
-	// this computer. It draws immediately after the hand, and does not sort with the other effects.
+	// this computer. It draws immediately after the hand, and does not sort with the other effects. At an equal key it
+	// takes the turn of the hand in the frame.
 	const auto info = HandEffectInfo();
 	seed.handEffect = Locator::effectRequestSystem::value().StartHere({
 	    .type = magic::GetMagicInfo(Info(), type).particleTypeInHand,
@@ -121,6 +122,7 @@ void MagicSystem::StartHandEffect(entt::entity entity)
 	    .sink = _handEffectLink.get(),
 	    .drawnWithHand = true,
 	    .hidden = !seed.ready,
+	    .drawnBy = {.drawer = particles::draw::Drawer::HeldMiracle},
 	});
 	if (seed.handEffect != k_NoEffectHandle)
 	{

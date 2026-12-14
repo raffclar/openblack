@@ -1,0 +1,72 @@
+diff --git a/external/crashpad/util/net/http_transport_libcurl.cc b/external/crashpad/util/net/http_transport_libcurl.cc
+index 1b47a43..b9bd20b 100644
+--- a/external/crashpad/util/net/http_transport_libcurl.cc
++++ b/external/crashpad/util/net/http_transport_libcurl.cc
+@@ -100,50 +100,23 @@ class Libcurl {
+   }
+ 
+   bool Initialize() {
+-    void* libcurl = []() {
+-      std::vector<std::string> errors;
+-      for (const auto& lib : {
+-               "libcurl.so",
+-               "libcurl-gnutls.so.4",
+-               "libcurl-nss.so.4",
+-               "libcurl.so.4",
+-           }) {
+-        void* libcurl = dlopen(lib, RTLD_LAZY | RTLD_LOCAL);
+-        if (libcurl) {
+-          return libcurl;
+-        }
+-        errors.emplace_back(dlerror());
+-      }
+-      for (const auto& message : errors) {
+-        LOG(ERROR) << "dlopen:" << message;
+-      }
+-      return static_cast<void*>(nullptr);
+-    }();
+-    if (!libcurl) {
+-      return false;
+-    }
+-
+-#define LINK_OR_RETURN_FALSE(symbol)               \
+-  do {                                             \
+-    symbol##_.SetPointer(dlsym(libcurl, #symbol)); \
+-    if (!symbol##_) {                              \
+-      LOG(ERROR) << "dlsym:" << dlerror();         \
+-      return false;                                \
+-    }                                              \
+-  } while (0);
+-
+-    LINK_OR_RETURN_FALSE(curl_easy_cleanup);
+-    LINK_OR_RETURN_FALSE(curl_easy_init);
+-    LINK_OR_RETURN_FALSE(curl_easy_perform);
+-    LINK_OR_RETURN_FALSE(curl_easy_strerror);
+-    LINK_OR_RETURN_FALSE(curl_easy_getinfo);
+-    LINK_OR_RETURN_FALSE(curl_easy_setopt);
+-    LINK_OR_RETURN_FALSE(curl_global_init);
+-    LINK_OR_RETURN_FALSE(curl_slist_free_all);
+-    LINK_OR_RETURN_FALSE(curl_slist_append);
+-    LINK_OR_RETURN_FALSE(curl_version);
+-
+-#undef LINK_OR_RETURN_FALSE
++    // openblack: the handler uses the libcurl that the build links in. Thus
++    // the handler sends the reports also when the system has no libcurl, as
++    // in the container of the game server.
++#define LINK_STATIC(symbol) symbol##_.SetPointer(&symbol);
++
++    LINK_STATIC(curl_easy_cleanup);
++    LINK_STATIC(curl_easy_init);
++    LINK_STATIC(curl_easy_perform);
++    LINK_STATIC(curl_easy_strerror);
++    LINK_STATIC(curl_easy_getinfo);
++    LINK_STATIC(curl_easy_setopt);
++    LINK_STATIC(curl_global_init);
++    LINK_STATIC(curl_slist_free_all);
++    LINK_STATIC(curl_slist_append);
++    LINK_STATIC(curl_version);
++
++#undef LINK_STATIC
+ 
+     return true;
+   }

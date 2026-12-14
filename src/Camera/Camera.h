@@ -191,6 +191,9 @@ public:
 	/// Takes back the movement, the model, the count of the model's time and the point to turn about from a camera that
 	/// continued from this one. The lens and the projection stay.
 	void TakeBackFrom(Camera& other);
+	/// The camera starts again as the camera of a new program that looks at this focus. It is still, it has a new world
+	/// model and no lens, and it forgets its kept views. The projection type and the speed of the movement keys stay.
+	void StartAfresh(glm::vec3 focus);
 	/// The seconds since the current model took control. Each step adds its time, at most a tenth of a second, before the
 	/// model moves. A new model starts again from zero.
 	[[nodiscard]] float GetModelSeconds() const { return _modelSeconds; }

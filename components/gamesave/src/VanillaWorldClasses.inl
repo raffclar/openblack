@@ -1677,8 +1677,8 @@ void ReadWhale(WorldReader& r)
 void ReadMissionaryControl(WorldReader& r)
 {
 	ReadPositioned(r);
-	r.Ref();
-	r.Ref();
+	r.Ref("missionaryVillager");
+	r.Ref("missionaryReaction");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.

@@ -167,6 +167,80 @@ TEST(GroundShadow, SamplesAreClampedIntoTheGridAndRowsRoundedDown)
 	EXPECT_FLOAT_EQ(before.y, 0.0f);
 }
 
+TEST(GroundShadow, TheSamplesOfManyPointsAreTheSampleOfEachPoint)
+{
+	const GroundShadow::Footprint footprint {.low = glm::vec2(-13.7f, 4.1f), .high = glm::vec2(29.3f, 17.9f), .nearest = 0.0f};
+	std::mt19937 random(7);
+	std::uniform_real_distribution<float> across(-20.0f, 40.0f);
+	std::vector<glm::vec2> flattened(500);
+	std::ranges::generate(flattened, [&] { return glm::vec2(across(random), across(random)); });
+	std::vector<glm::vec2> samples(flattened.size());
+	GroundShadow::Samples(flattened, footprint, samples);
+	for (size_t i = 0; i < flattened.size(); ++i)
+	{
+		const auto one = GroundShadow::Sample(flattened[i], footprint);
+		// The same bits, not only near values
+		EXPECT_EQ(samples[i].x, one.x);
+		EXPECT_EQ(samples[i].y, one.y);
+	}
+}
+
+TEST(GroundShadow, ATriangleOnOneRowChangesNothing)
+{
+	GroundShadow::Coverage coverage;
+	GroundShadow::Cover(coverage, {glm::vec2(2.0f, 3.0f), glm::vec2(30.0f, 9.0f), glm::vec2(5.0f, 9.0f)}, true, false);
+	const auto before = coverage;
+	// Both ways round and both sides: the edges cross no row, thus the rows and the edges of the last triangle stay
+	GroundShadow::Cover(coverage, {glm::vec2(1.0f, 5.0f), glm::vec2(90.0f, 5.0f), glm::vec2(40.0f, 5.0f)}, true, false);
+	GroundShadow::Cover(coverage, {glm::vec2(1.0f, 5.0f), glm::vec2(40.0f, 5.0f), glm::vec2(90.0f, 5.0f)}, false, false);
+	EXPECT_EQ(coverage.starts, before.starts);
+	EXPECT_EQ(coverage.ends, before.ends);
+	for (size_t row = 0; row < coverage.rows.size(); ++row)
+	{
+		EXPECT_EQ(coverage.rows[row].words, before.rows[row].words) << row;
+	}
+}
+
+TEST(GroundShadow, AListOfTrianglesCoversAsEachTriangleInTurn)
+{
+	std::mt19937 random(11);
+	std::uniform_real_distribution<float> across(-10.0f, 140.0f);
+	std::uniform_real_distribution<float> down(-5.0f, 70.0f);
+	const GroundShadow::Footprint footprint {.low = glm::vec2(0.0f), .high = glm::vec2(128.0f, 64.0f), .nearest = 0.0f};
+	std::vector<glm::vec2> samples(40);
+	std::ranges::generate(samples, [&] { return GroundShadow::Sample({across(random), down(random)}, footprint); });
+	std::uniform_int_distribution<uint16_t> corner(0, 37);
+	std::vector<uint16_t> indices(300);
+	std::ranges::generate(indices, [&] { return corner(random); });
+	// One corner past the samples: that triangle covers nothing
+	indices[31] = 39;
+	for (const bool twoSided : {false, true})
+	{
+		for (const bool secondRowsOnly : {false, true})
+		{
+			GroundShadow::Coverage list;
+			GroundShadow::CoverTriangles(list, samples, indices, 2, twoSided, secondRowsOnly);
+			GroundShadow::Coverage each;
+			for (size_t i = 0; i + 2 < indices.size(); i += 3)
+			{
+				const std::array<size_t, 3> corners {2U + indices[i], 2U + indices[i + 1], 2U + indices[i + 2]};
+				if (std::ranges::any_of(corners, [&samples](size_t at) { return at >= samples.size(); }))
+				{
+					continue;
+				}
+				GroundShadow::Cover(each, {samples[corners[0]], samples[corners[1]], samples[corners[2]]}, twoSided,
+				                    secondRowsOnly);
+			}
+			for (size_t row = 0; row < each.rows.size(); ++row)
+			{
+				EXPECT_EQ(list.rows[row].words, each.rows[row].words) << row;
+			}
+			EXPECT_EQ(list.starts, each.starts);
+			EXPECT_EQ(list.ends, each.ends);
+		}
+	}
+}
+
 TEST(GroundShadow, OnlyTrianglesFacingOneWayAreCounted)
 {
 	const std::array<glm::vec2, 3> one {glm::vec2(0.0f, 0.0f), glm::vec2(10.0f, 0.0f), glm::vec2(0.0f, 10.0f)};

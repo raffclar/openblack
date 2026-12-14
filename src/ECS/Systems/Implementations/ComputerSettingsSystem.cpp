@@ -56,6 +56,7 @@ bool TakeAll(openblack::computer_settings::Settings& kept, const openblack::comp
 	any = Take(kept.vsync, changed.vsync) || any;
 	any = Take(kept.footballAddOn, changed.footballAddOn) || any;
 	any = Take(kept.ignoreSpecial, changed.ignoreSpecial) || any;
+	any = Take(kept.gameFilesFolder, changed.gameFilesFolder) || any;
 	return any;
 }
 

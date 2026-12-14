@@ -36,6 +36,7 @@
 #include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Common/FixedFormat.h"
+#include "Common/FramePace.h"
 #include "Common/GameRandom.h"
 #include "Common/IntegerSteps.h"
 #include "Common/MachineClock.h"
@@ -93,10 +94,12 @@
 #include "Help/TipBubble.h"
 #include "InfoConstants.h"
 #include "Input/GameActionMapInterface.h"
+#include "Input/InjectedInput.h"
 #include "Input/KeyBindings.h"
 #include "Input/KeyRebinding.h"
 #include "Input/MouseClicks.h"
 #include "Input/MouseWheel.h"
+#include "Input/TypedQueue.h"
 #include "Input/WindowPointer.h"
 #include "Locator.h"
 #include "Online/NetworkSession.h"
@@ -192,6 +195,38 @@ std::unique_ptr<openblack::graphics::Texture2D> MakeFontTexture(const GameFont& 
 	return openblack::gui::MakeGlyphTexture(font.GetAtlas(), font.GetAtlasSize(), std::string("Font ") + std::string(name),
 	                                        FontSource(name, false));
 }
+
+/// The buttons of the desk mouse that the game reads as held. A button that the game let go of at a lost focus reads up.
+uint32_t HeldDeskButtons()
+{
+	return Locator::gameActionSystem::has_value() ? Locator::gameActionSystem::value().GetDeskButtons()
+	                                              : SDL_GetMouseState(nullptr, nullptr);
+}
+
+/// The desktop game gives the typed characters to its text boxes through the typed queue. The web page gives each
+/// character to the box at once.
+#if defined(__EMSCRIPTEN__)
+constexpr bool k_QueueTyped = false;
+#else
+constexpr bool k_QueueTyped = true;
+#endif
+
+/// The key position of a key that a character of the typed queue gives
+constexpr SDL_Scancode ScancodeOfKey(int32_t key) noexcept
+{
+	switch (key)
+	{
+	case SDLK_RETURN:
+		return SDL_SCANCODE_RETURN;
+	case SDLK_BACKSPACE:
+		return SDL_SCANCODE_BACKSPACE;
+	case SDLK_ESCAPE:
+		return SDL_SCANCODE_ESCAPE;
+	default:
+		return SDL_SCANCODE_UNKNOWN;
+	}
+}
+
 } // namespace
 
 namespace
@@ -673,6 +708,11 @@ bool GameInterface::ProcessLandInfoBoxEvent(const SDL_Event& event)
 
 bool GameInterface::ProcessNewPlayerBoxEvent(const SDL_Event& event, glm::u16vec2 resolution)
 {
+	// Before the first land, the new player's box gets the events without ProcessEvent
+	if (QueueTyped(event, resolution))
+	{
+		return true;
+	}
 	_painter.Begin(resolution);
 	switch (event.type)
 	{
@@ -968,8 +1008,9 @@ void GameInterface::DrawNewPlayerScreen(glm::u16vec2 resolution, glm::ivec2 mous
 	_canvas.Begin(resolution);
 	_pointerCanvas.Begin(resolution);
 	_painter.Begin(resolution);
-	_newPlayerBox->Update(frameMilliseconds / 1000.0f);
-	_skirmishBox->Update(frameMilliseconds / 1000.0f);
+	const float frameSeconds = frame_pace::Seconds(std::chrono::duration<float, std::milli>(frameMilliseconds));
+	_newPlayerBox->Update(frameSeconds);
+	_skirmishBox->Update(frameSeconds);
 	DrawMenuBackdrop(resolution, frameMilliseconds);
 	_newPlayerBox->Draw(_painter);
 	_skirmishBox->Draw(_painter);
@@ -1207,7 +1248,7 @@ glm::ivec2 GameInterface::FromMusicControls(glm::ivec2 layout, glm::u16vec2 reso
 
 bool GameInterface::ProcessMusicControlsEvent(const SDL_Event& event, glm::u16vec2 resolution)
 {
-	const auto mouseButtonDown = (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
+	const auto mouseButtonDown = (HeldDeskButtons() & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
 	switch (event.type)
 	{
 	// The game also sees the pointer move
@@ -1284,7 +1325,7 @@ glm::ivec2 GameInterface::FromIncomingMessages(glm::ivec2 layout, glm::u16vec2 r
 
 bool GameInterface::ProcessIncomingMessagesEvent(const SDL_Event& event, glm::u16vec2 resolution)
 {
-	const auto mouseButtonDown = (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
+	const auto mouseButtonDown = (HeldDeskButtons() & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
 	const auto isLeftOrRight = [](uint8_t button) { return button == SDL_BUTTON_LEFT || button == SDL_BUTTON_RIGHT; };
 	switch (event.type)
 	{
@@ -1472,7 +1513,7 @@ glm::ivec2 GameInterface::FromChatControls(glm::ivec2 layout, glm::u16vec2 resol
 
 bool GameInterface::ProcessChatEvent(const SDL_Event& event, glm::u16vec2 resolution)
 {
-	const auto mouseButtonDown = (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
+	const auto mouseButtonDown = (HeldDeskButtons() & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
 	const bool keys = ChatWantsKeys();
 	switch (event.type)
 	{
@@ -1678,6 +1719,10 @@ bool GameInterface::ProcessEvent(const SDL_Event& event, glm::u16vec2 resolution
 		_painter.SetComposition(ToUtf16(event.edit.text));
 		return false;
 	}
+	if (QueueTyped(event, resolution))
+	{
+		return true;
+	}
 	if (_skipBox->IsActive())
 	{
 		return ProcessSkipBoxEvent(event);
@@ -1807,6 +1852,195 @@ bool GameInterface::ProcessEvent(const SDL_Event& event, glm::u16vec2 resolution
 	}
 }
 
+openblack::input::typed_queue::Taker GameInterface::TakerOf(TypedHandler handler) noexcept
+{
+	using input::typed_queue::Taker;
+	switch (handler)
+	{
+	case TypedHandler::Chat:
+		return Taker::ChatLine;
+	case TypedHandler::TattooEditor:
+		return Taker::CharacterBox;
+	default:
+		return Taker::TextBox;
+	}
+}
+
+std::optional<GameInterface::TypedBox> GameInterface::TypedTarget() const
+{
+	// The same order of the boxes as ProcessEvent
+	if (_skipBox->IsActive())
+	{
+		return std::nullopt;
+	}
+	if (_newPlayerBox->IsActive())
+	{
+		return TypedBox {.handler = TypedHandler::NewPlayer, .covered = _newPlayerBox->IsShowingMessage()};
+	}
+	if (_skirmishBox->IsActive() || _boxOverGameFade.has_value() || _endGameBox->IsOpen() || _landInfoBox->TakesInput())
+	{
+		return std::nullopt;
+	}
+	if (_saveGameBoxes->IsActive())
+	{
+		return TypedBox {.handler = TypedHandler::SaveGame, .covered = !_saveGameBoxes->GetQuestion().empty()};
+	}
+	if (_staffQuestionBox->IsActive())
+	{
+		return TypedBox {.handler = TypedHandler::StaffQuestion};
+	}
+	if (_multiplayerBoxes->IsActive())
+	{
+		const auto* frontEnd = _multiplayerBoxes->GetFrontEnd();
+		return TypedBox {.handler = TypedHandler::Multiplayer,
+		                 .page = frontEnd != nullptr ? static_cast<int>(frontEnd->GetBox()) : 0,
+		                 .covered = !_multiplayerBoxes->GetMessageText().empty()};
+	}
+	// The tattoo editor takes no text, but Return and Escape act on it as typed characters. The warning over it takes
+	// the keys at once.
+	if (_tattooEditor->IsOpen() && Locator::tattooEditorSystem::has_value())
+	{
+		return TypedBox {.handler = TypedHandler::TattooEditor, .covered = _tattooEditor->IsShowingMessage()};
+	}
+	if (!_menu->IsOpen())
+	{
+		if (_chatControls->IsActive() && ChatWantsKeys())
+		{
+			return TypedBox {.handler = TypedHandler::Chat};
+		}
+		return std::nullopt;
+	}
+	// The box that asks for a new key takes each key at once
+	if (_menu->IsCapturing())
+	{
+		return std::nullopt;
+	}
+	return TypedBox {
+	    .handler = TypedHandler::Menu, .page = static_cast<int>(_menu->GetPage()), .covered = _menu->IsAskingToQuit()};
+}
+
+bool GameInterface::QueueTyped(const SDL_Event& event, glm::u16vec2 resolution)
+{
+	if (!k_QueueTyped || _typedDelivery)
+	{
+		return false;
+	}
+	std::optional<char16_t> keyCharacter;
+	if (event.type == SDL_KEYDOWN)
+	{
+		keyCharacter = input::typed_queue::CharacterOfKey(event.key.keysym.sym);
+		if (!keyCharacter.has_value())
+		{
+			return false;
+		}
+	}
+	else if (event.type != SDL_TEXTINPUT)
+	{
+		return false;
+	}
+	const auto target = TypedTarget();
+	// A different box has the keyboard: the characters for the last box do not go to it
+	if (target != _typedBox)
+	{
+		_typed.Clear();
+		_typedBox = target;
+	}
+	if (!target.has_value())
+	{
+		return false;
+	}
+	_typedResolution = resolution;
+	if (keyCharacter.has_value())
+	{
+		const auto route = input::typed_queue::RouteOfKey(TakerOf(target->handler), *keyCharacter);
+		if (route.emptyFirst)
+		{
+			_typed.Clear();
+		}
+		if (route.queue)
+		{
+			_typed.Push({.character = *keyCharacter, .modifiers = event.key.keysym.mod});
+		}
+		return !route.atOnce;
+	}
+	// The inspector can type more letters in one frame than the queue holds. The characters that wait go to the box
+	// first, then the letters of the inspector go to the box at once.
+	if (input::IsInjected(event))
+	{
+		while (!_typed.Empty() && TypedTarget() == _typedBox)
+		{
+			TakeTypedCharacter();
+		}
+		_typed.Clear();
+		return false;
+	}
+	_typed.PushText(ToUtf16(event.text.text));
+	return true;
+}
+
+void GameInterface::TakeTypedCharacter()
+{
+	if (_typed.Empty())
+	{
+		return;
+	}
+	// The queue becomes empty when a different box gets the keyboard
+	if (const auto target = TypedTarget(); target != _typedBox)
+	{
+		_typed.Clear();
+		_typedBox = target;
+		return;
+	}
+	const auto front = *_typed.Front();
+	if (_typedBox->handler == TypedHandler::TattooEditor)
+	{
+		// The editor takes no text. The warning takes no character.
+		const auto text = _typed.TakeCharacter();
+		if (!_typedBox->covered && text.size() == 1)
+		{
+			static_cast<void>(_tattooEditor->Character(text.front(), Locator::tattooEditorSystem::value()));
+		}
+		return;
+	}
+	SDL_Event event {};
+	if (const auto key = input::typed_queue::KeyOfCharacter(front.character); key.has_value())
+	{
+		static_cast<void>(_typed.Take());
+		event.type = SDL_KEYDOWN;
+		event.key.state = SDL_PRESSED;
+		event.key.keysym.sym = *key;
+		event.key.keysym.scancode = ScancodeOfKey(*key);
+		event.key.keysym.mod = front.modifiers;
+	}
+	else
+	{
+		const auto text = ToUtf8(_typed.TakeCharacter());
+		event.type = SDL_TEXTINPUT;
+		// The text field keeps a zero at its end
+		const auto length = std::min(text.size(), sizeof(event.text.text) - 1);
+		std::copy_n(text.begin(), length, std::begin(event.text.text));
+	}
+	_typedDelivery = true;
+	ProcessEvent(event, _typedResolution);
+	_typedDelivery = false;
+	if (_typedBox.has_value() && input::typed_queue::EmptiesAfter(TakerOf(_typedBox->handler), front.character))
+	{
+		_typed.Clear();
+	}
+}
+
+void GameInterface::ClearTypedQueue() noexcept
+{
+	_typed.Clear();
+}
+
+void GameInterface::Talk()
+{
+	// The character of the Talk key itself does not go into the line
+	ClearTypedQueue();
+	_chatControls->Talk();
+}
+
 void GameInterface::TakeMenuAction(GameMenu::Action action)
 {
 	// A key or a letter that chose nothing leaves what the mouse chose in this frame
@@ -1853,6 +2087,14 @@ bool GameInterface::ProcessTattooEditorEvent(const SDL_Event& event)
 		return true;
 	case SDL_KEYDOWN:
 		_tattooEditor->KeyDown(event.key.keysym.sym, editor);
+		// The web page has no typed queue: Return and Escape act at once
+		if (!k_QueueTyped)
+		{
+			if (const auto character = input::typed_queue::CharacterOfKey(event.key.keysym.sym); character.has_value())
+			{
+				static_cast<void>(_tattooEditor->Character(*character, editor));
+			}
+		}
 		return true;
 	default:
 		return false;
@@ -1866,10 +2108,11 @@ GameMenu::Action GameInterface::TakeAction()
 
 void GameInterface::Update(float deltaSeconds)
 {
+	TakeTypedCharacter();
 	if (_menu->IsCapturing())
 	{
 		// The box that asks for a new input reads the mouse buttons held once a frame
-		const auto buttons = SDL_GetMouseState(nullptr, nullptr);
+		const auto buttons = HeldDeskButtons();
 		const auto mouse = input::WindowPointer();
 		_menu->PollCapture((buttons & SDL_BUTTON_LMASK) != 0u, (buttons & SDL_BUTTON_RMASK) != 0u,
 		                   (buttons & SDL_BUTTON_MMASK) != 0u, _painter.ToDialog(mouse));
@@ -2271,13 +2514,14 @@ void GameInterface::DrawScriptTexts(glm::u16vec2 resolution)
 		const auto laid =
 		    script_text::Lay(box, lines, [this, &box](std::u16string_view words) { return _font.GetWidth(words, box.size); });
 		// The text is drawn in the scripts' colour at its fade's alpha. The game also draws it a pixel down and right
-		// first, as a shadow, but with no alpha at all, so that nothing of it shows.
+		// first, as a shadow, but with no alpha at all, so that nothing of it shows. The lines start exactly where the
+		// box puts them, and the bottom of the box cuts the last line.
 		const auto colour = glm::vec3(text.colour) / 255.0f;
 		const auto alpha = static_cast<float>(script_text::AlphaByte(text.alpha)) / 255.0f;
 		for (const auto& line : laid)
 		{
-			_painter.DrawString(line.at, line.words, box.size, glm::vec4(colour, alpha * line.topShare),
-			                    glm::vec4(colour, alpha * line.bottomShare));
+			_painter.DrawCutString(line.at, line.words, box.size, line.height, glm::vec4(colour, alpha * line.topShare),
+			                       glm::vec4(colour, alpha * line.bottomShare));
 		}
 	}
 }
@@ -2374,7 +2618,7 @@ bool GameInterface::IsFrontEndBoxActive() const
 
 bool GameInterface::FrontEndPointerOn() const
 {
-	const auto mouseButtonDown = (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
+	const auto mouseButtonDown = (HeldDeskButtons() & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
 	return front_end_pointer::IsOn({
 	    .boxUp = DialogBoxOpen(),
 	    .controlsTakeMouse = _chatControls->WantsMouse(mouseButtonDown) || _musicControls->WantsMouse(mouseButtonDown) ||

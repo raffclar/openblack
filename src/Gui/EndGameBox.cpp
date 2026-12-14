@@ -9,6 +9,8 @@
 
 #include "EndGameBox.h"
 
+#include <cmath>
+
 #include <algorithm>
 
 #include "ConditionsBox.h"
@@ -35,9 +37,6 @@ constexpr int k_TitleTextSize = 49;
 constexpr int k_ArrowSize = 40;
 constexpr glm::ivec2 k_LeftArrow {20, 530};
 constexpr glm::ivec2 k_RightArrow {740, 530};
-
-// The band under the title is drawn at half the opacity of the box
-constexpr float k_BandOpacity = 0.5f;
 } // namespace
 
 EndGameBox::EndGameBox(const TextDatabase& texts, const GameFont& font)
@@ -56,16 +55,27 @@ EndGameBox::EndGameBox(const TextDatabase& texts, const GameFont& font)
 	_dialog = std::make_unique<Dialog>(std::move(tabs), 0, k_Box);
 	auto& dialog = *_dialog;
 
-	// The band of the colour of the player's god under the title, at half opacity
+	// The band of the colour of the player's god under the title, at half the opacity of the box
 	dialog.drawUnder = [this](const DialogPainter& painter) {
-		auto colour = _contents.colour;
-		colour.a *= k_BandOpacity;
+		if (_contents.colour.a <= 0.0f)
+		{
+			// A looker-on has no band
+			return;
+		}
+		const auto colour = glm::vec4(glm::vec3(_contents.colour), 1.0f);
+		const auto boxAlpha = painter.GetAlpha();
+		// The box already has a whole step of opacity, so the nearest step is the step of the box
+		const auto boxOpacity = static_cast<int>(std::lround(std::clamp(boxAlpha, 0.0f, 1.0f) * 255.0f));
+		painter.SetAlpha(static_cast<float>(end_game_box::BandOpacity(boxOpacity)) / 255.0f);
 		const auto& rect = k_TitleRect;
 		painter.DrawShape(
 		    {glm::vec2(rect.min), glm::vec2(rect.max.x, rect.min.y), glm::vec2(rect.max), glm::vec2(rect.min.x, rect.max.y)},
 		    {colour, colour, colour, colour});
+		painter.SetAlpha(boxAlpha);
 	};
 	_title = &dialog.Add<StaticText>(k_TitleRect, std::u16string(), StaticText::Layout::Wrapped, k_TitleTextSize);
+	// The lines of the title are in the middle of its band from top to bottom
+	_title->centredDown = true;
 
 	using Look = BigButton::Look;
 	using LabelSide = BigButton::LabelSide;
@@ -256,7 +266,8 @@ void EndGameBox::Draw(const DialogPainter& painter) const
 	{
 		return;
 	}
-	painter.SetAlpha(fade);
+	// The box shows in whole steps of 255, cut off and not rounded
+	painter.SetAlpha(static_cast<float>(end_game_box::BoxOpacity(fade)) / 255.0f);
 	CurrentDialog().Draw(painter, _open);
 	painter.SetAlpha(1.0f);
 }

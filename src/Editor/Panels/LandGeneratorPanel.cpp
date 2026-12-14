@@ -73,20 +73,25 @@ void DrawChoices(generated_land::Choices& choices)
 
 void LandGeneratorPanel::Draw(EditorContext& context, developer_tools::LandGeneratorTab tab) noexcept
 {
-	if (tab == developer_tools::LandGeneratorTab::NoteOnly)
-	{
-		ImGui::TextWrapped("The land generator is not available in a network game. Each computer of the room must load "
-		                   "the same land, and the generator does not send its land to the other computers.");
-		return;
-	}
+	const bool asksServer = tab == developer_tools::LandGeneratorTab::AsksServer;
 	auto& session = context.system.GetLandGenerator();
 	const auto landPath = Locator::landSystem::value().GetLandPath().generic_string();
-	if (!land_generator::IsOn(session, landPath))
+	if (!land_generator::IsOn(session, landPath, asksServer))
 	{
 		session.returnSlot.reset();
-		ImGui::TextWrapped("The land generator makes a new island from a seed. When it starts, the game saves into "
-		                   "an empty save slot, clears the world and makes a land from a random seed.");
-		ImGui::TextColored(style::k_Muted, "To go back to the game, click Exit Editor in the menu or the exit button here.");
+		if (asksServer)
+		{
+			ImGui::TextWrapped("The land generator makes a new island from a seed. In a network game, the game server "
+			                   "starts the room again on the land, and each computer makes the same land.");
+			ImGui::TextColored(style::k_Muted, "To go back to the land of the room, click the exit button here.");
+		}
+		else
+		{
+			ImGui::TextWrapped("The land generator makes a new island from a seed. When it starts, the game saves into "
+			                   "an empty save slot, clears the world and makes a land from a random seed.");
+			ImGui::TextColored(style::k_Muted,
+			                   "To go back to the game, click Exit Editor in the menu or the exit button here.");
+		}
 		if (ImGui::Button("Start the land generator"))
 		{
 			land_generator::Start(session, land_generator::RandomSeed());
@@ -95,7 +100,6 @@ void LandGeneratorPanel::Draw(EditorContext& context, developer_tools::LandGener
 	else
 	{
 		// The buttons come first, so that they show without a scroll of the tab
-		const auto returnSlot = *session.returnSlot;
 		if (ImGui::Button("Generate"))
 		{
 			land_generator::Generate(session);
@@ -106,7 +110,14 @@ void LandGeneratorPanel::Draw(EditorContext& context, developer_tools::LandGener
 		{
 			land_generator::Exit(session);
 		}
-		ImGui::SetItemTooltip("Loads the save from before the generator started (slot %u)", returnSlot);
+		if (session.returnSlot.has_value())
+		{
+			ImGui::SetItemTooltip("Loads the save from before the generator started (slot %u)", *session.returnSlot);
+		}
+		else
+		{
+			ImGui::SetItemTooltip("Asks the game server for the land of the room from before the generator started");
+		}
 		if (const auto open = generated_land::ChoicesOf(landPath); open.has_value())
 		{
 			ImGui::SameLine();
@@ -118,7 +129,7 @@ void LandGeneratorPanel::Draw(EditorContext& context, developer_tools::LandGener
 	{
 		ImGui::TextColored(style::k_Muted, "%s", session.status.c_str());
 	}
-	if (land_generator::IsOn(session, landPath))
+	if (land_generator::IsOn(session, landPath, asksServer))
 	{
 		ImGui::Separator();
 		DrawChoices(session.choices);

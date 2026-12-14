@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <bit>
 #include <optional>
 
 /// The rules of what the game shows as it starts: the two logo pictures and the first run's pre-intro film. Free of
@@ -151,19 +152,37 @@ struct PreIntroAsk
 	return framesShown < frameCount && !escapeDown;
 }
 
-/// How long the tips screen takes to fade in when it first shows, from a frame's time in milliseconds
+/// The fade of the tips screen for each millisecond. The assert makes sure that the float has the bits of the game's value.
+inline constexpr float k_TipFadePerMillisecond = 0.001f;
+static_assert(std::bit_cast<uint32_t>(k_TipFadePerMillisecond) == 0x3A83126Fu);
+
+/// How long the tips screen takes to fade in when it first shows, from a frame's time in milliseconds. The game multiplies
+/// the time first, then adds the fade, and keeps each result as a float.
 [[nodiscard]] constexpr float NextTipFade(float fade, int32_t milliseconds) noexcept
 {
-	return fade + static_cast<float>(milliseconds) * 0.001f;
+	return static_cast<float>(milliseconds) * k_TipFadePerMillisecond + fade;
+}
+
+/// The time of a frame in milliseconds, from the clock at the start of the frame before and at the start of this frame.
+/// The clock counts round its 32-bit end. A time of zero or less, as a signed count, becomes one millisecond.
+[[nodiscard]] constexpr int32_t TipFrameMilliseconds(uint32_t earlierMilliseconds, uint32_t laterMilliseconds) noexcept
+{
+	const auto milliseconds = static_cast<int32_t>(laterMilliseconds - earlierMilliseconds);
+	return milliseconds > 0 ? milliseconds : 1;
 }
 
 /// The first fade in of the tips screen, which a clock in milliseconds times. It starts at zero and stops at one or more.
+/// Each step adds the time of the frame before the frame that it follows, thus the fade is one frame behind the clock:
+/// 1. The first step adds the time that the game used to make the tip's picture.
+/// 2. The first pass draws nothing at zero fade, thus it starts no frame.
+/// 3. Each frame after that reads the clock when it starts, before it draws.
 class TipFadeIn
 {
 public:
-	/// Starts the fade at the time of the clock now
-	explicit constexpr TipFadeIn(uint32_t startMilliseconds) noexcept
-	    : _last(startMilliseconds)
+	/// Starts the fade. The two times are the clock before and after the game made the tip's picture.
+	constexpr TipFadeIn(uint32_t pictureStartMilliseconds, uint32_t pictureEndMilliseconds) noexcept
+	    : _frameStart(pictureEndMilliseconds)
+	    , _frameMilliseconds(TipFrameMilliseconds(pictureStartMilliseconds, pictureEndMilliseconds))
 	{
 	}
 
@@ -171,16 +190,24 @@ public:
 	[[nodiscard]] constexpr float Fade() const noexcept { return _fade; }
 	/// The fade is complete
 	[[nodiscard]] constexpr bool Over() const noexcept { return _fade >= 1.0f; }
-	/// Moves the fade on by the time since the last step, at the time of the clock now
-	constexpr void Step(uint32_t nowMilliseconds) noexcept
+	/// The frame draws the fade, and the clock counts the frame. At zero fade, the game draws nothing.
+	[[nodiscard]] constexpr bool CountsFrame() const noexcept { return _fade > 0.0f; }
+	/// The time in milliseconds that the next step adds
+	[[nodiscard]] constexpr int32_t FrameMilliseconds() const noexcept { return _frameMilliseconds; }
+
+	/// Records the clock at the start of a frame that draws the fade, before the frame draws
+	constexpr void StartFrame(uint32_t nowMilliseconds) noexcept
 	{
-		_fade = NextTipFade(_fade, static_cast<int32_t>(nowMilliseconds - _last));
-		_last = nowMilliseconds;
+		_frameMilliseconds = TipFrameMilliseconds(_frameStart, nowMilliseconds);
+		_frameStart = nowMilliseconds;
 	}
+	/// Moves the fade on by the time of the frame before the last frame start
+	constexpr void Step() noexcept { _fade = NextTipFade(_fade, _frameMilliseconds); }
 
 private:
 	float _fade {0.0f};
-	uint32_t _last;
+	uint32_t _frameStart;
+	int32_t _frameMilliseconds;
 };
 
 /// Developer tools: gives true when the tips screen at full fade is due a picture. The picture is of the first frame at full

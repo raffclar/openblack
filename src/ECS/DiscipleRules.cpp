@@ -222,6 +222,11 @@ VillagerDisciple disciple::AtPickUp(VillagerDisciple current, VillagerDisciple f
 	return work == Missionary ? None : work;
 }
 
+bool disciple::GoesForAnyWood(VillagerDisciple current, VillagerDisciple following)
+{
+	return KindOf(current != None ? current : following).goesForAnyWood;
+}
+
 bool disciple::EndsInHandReaction(bool putDownAsDisciple, bool landingPlayed)
 {
 	return !putDownAsDisciple || landingPlayed;

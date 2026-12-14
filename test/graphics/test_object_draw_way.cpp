@@ -112,3 +112,24 @@ TEST(ObjectDrawWay, AFadingModelBlendsAtOnceUnlessItIsSorted)
 	EXPECT_FALSE(object_draw::BlendsAtOnce({.blended = true, .sortedWhole = true}));
 	EXPECT_FALSE(object_draw::BlendsAtOnce({.blended = true, .sortedByItsDraw = true}));
 }
+
+// A shell of light sorts at its own place, and the far cull cuts it by its size
+TEST(ObjectDrawWay, AGlowShellSortsAtItsOwnPlaceAndTheFarCullCutsIt)
+{
+	const glm::vec3 camera {0.0f, 0.0f, 0.0f};
+	// The creed model has a half diagonal of about 4.35, so a glow of size 1 reaches about 1304 units
+	const float halfDiagonal = 4.348472f;
+	const glm::vec3 near {0.0f, 0.0f, 100.0f};
+	ASSERT_TRUE(object_draw::GlowShellDepth(halfDiagonal, 1.0f, near, camera, false).has_value());
+	EXPECT_EQ(*object_draw::GlowShellDepth(halfDiagonal, 1.0f, near, camera, false), zsort::Depth(near, camera));
+	// Two glows of one body at different places have different depths
+	const glm::vec3 hand {0.0f, 10.0f, 100.0f};
+	EXPECT_NE(object_draw::GlowShellDepth(halfDiagonal, 1.0f, hand, camera, false),
+	          object_draw::GlowShellDepth(halfDiagonal, 1.0f, near, camera, false));
+	const glm::vec3 far {0.0f, 0.0f, 1310.0f};
+	EXPECT_FALSE(object_draw::GlowShellDepth(halfDiagonal, 1.0f, far, camera, false).has_value());
+	// A bigger glow reaches further
+	EXPECT_TRUE(object_draw::GlowShellDepth(halfDiagonal, 2.0f, far, camera, false).has_value());
+	// The "maximum detail" option removes the far cull
+	EXPECT_TRUE(object_draw::GlowShellDepth(halfDiagonal, 1.0f, far, camera, true).has_value());
+}

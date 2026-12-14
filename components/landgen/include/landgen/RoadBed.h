@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -36,7 +37,8 @@ struct Settings
 	/// The largest grade of the bed: the rise over the run
 	float steepestGrade {0.2f};
 	/// The bed is never more than this distance above or below the land at the middle of the path, in metres. Where the
-	/// land climbs faster than the grade limit for a long distance, the bed then follows the land at this distance.
+	/// land climbs faster than the grade limit for a long distance, the bed then follows the land at this distance. The
+	/// user chose this value for the road beds of the generated lands.
 	float deepest {10.0f};
 	/// The grade from a place where the bed must stay at the land, such as a river
 	float fixedGrade {0.3f};
@@ -134,4 +136,92 @@ struct Bed
 
 /// The land with the bed cut and filled into it, and with the banks that join the bed to the land, in metres
 [[nodiscard]] Grid<float> Grade(const Bed& bed, const Ground& ground, const Settings& settings);
+
+/// The grade of one ground for a caller that grades it again after small changes of the bed or of the fixed corners, as
+/// the passes that remove the dams do. Each call gives the same heights as Grade to the bit. After the first call, a call
+/// works again only on the corners that a change of the bed or of the fixed corners can reach.
+class Grader
+{
+public:
+	/// The heights and the lowest heights of the ground must not change while the grader is in use. The fixed corners can
+	/// change between two calls.
+	Grader(const Ground& ground, const Settings& settings);
+	~Grader();
+	Grader(const Grader&) = delete;
+	Grader& operator=(const Grader&) = delete;
+	Grader(Grader&&) noexcept;
+	Grader& operator=(Grader&&) = delete;
+
+	/// The land with the bed cut and filled into it, as Grade gives it for the fixed corners of the ground at this call
+	[[nodiscard]] Grid<float> Grade(const Bed& bed);
+
+	/// The next call grades this ground from the start, as a new grader does. The grader keeps the memory of its grids, so
+	/// that the tries of one land do not make them again. The grader keeps the settings that it got first.
+	void Use(const Ground& ground);
+
+private:
+	struct Work;
+	std::unique_ptr<Work> _work;
+};
+
+/// The slope of each corner, from the heights in metres of the corners next to it on each axis, as the measure of the
+/// lands has it. A corner on the edge uses itself in place of the corner that is not on the map.
+[[nodiscard]] Grid<float> SlopesOf(const Grid<float>& metres);
+
+/// The corners where the change to the land makes a basin that the land did not have. A basin is a group of corners
+/// under the height where its water spills out to the edge of the map, along the axes. A new basin holds water where the
+/// land held none, where a cut lowered the land, or higher than before. For each new basin, the corners are:
+/// - the corners that a fill lifts above the old water of the basin, on the way that the water took out of the basin
+///   before the change. A fill lower than the old water does not hold the water back;
+/// - with no such corner, the corners of the basin that a cut lowers.
+/// A bed that keeps these corners at the land holds no water, as a footpath of the game does not change the land. The
+/// values are in metres.
+[[nodiscard]] std::vector<size_t> Dams(const Grid<float>& before, const Grid<float>& after);
+
+/// The heights with each basin filled to the height where its water spills out to the edge of the map, along the axes,
+/// and for each corner the corner next to it on the way of the water out to the edge (-1 at the edge)
+struct Spill
+{
+	Grid<float> level;
+	std::vector<int32_t> out;
+};
+
+/// The basins of the heights and the way of the water out of each corner, in metres
+[[nodiscard]] Spill SpillOf(const Grid<float>& heights);
+
+/// The water levels of the spill of the heights, without the ways out, in metres. These levels are the same as the levels
+/// of SpillOf. The water level of a corner is the lowest of the highest heights on all the paths along the axes from the
+/// corner to the edge. Thus the order in which the flood reaches the corners of the same level does not change it.
+[[nodiscard]] Grid<float> SpillLevelsOf(const Grid<float>& heights);
+
+/// The dams as Dams gives them, with the spill of the land before the change. A caller that compares more than one
+/// change with the same land thus finds the spill of that land one time only.
+[[nodiscard]] std::vector<size_t> Dams(const Grid<float>& before, const Spill& old, const Grid<float>& after);
+
+/// The dams as Dams gives them, with the water levels of the land after the change, as SpillLevelsOf gives them
+[[nodiscard]] std::vector<size_t> Dams(const Grid<float>& before, const Spill& old, const Grid<float>& after,
+                                       const Grid<float>& now);
+
+/// The water levels of heights that change at a few corners from one call to the next, as the passes that remove the dams
+/// change the graded land. Each call gives the same levels as SpillLevelsOf. A call works only from the corners whose
+/// height changed since the last call.
+class SpillLevels
+{
+public:
+	/// Starts from the heights and their spill, as SpillOf gives it
+	SpillLevels(Grid<float> heights, Spill spill);
+
+	/// The water levels of the new heights
+	[[nodiscard]] const Grid<float>& Of(const Grid<float>& heights);
+
+private:
+	/// The heights of the last call
+	Grid<float> _heights;
+	/// The water levels of the last heights, and for each corner the next corner on a way of the water out to the edge.
+	/// The water level of a corner is the larger of its height and the water level of its next corner.
+	Spill _spill;
+	/// The corners whose water level a call finds again
+	std::vector<uint8_t> _again;
+	std::vector<uint32_t> _list;
+};
 } // namespace openblack::landgen::roads

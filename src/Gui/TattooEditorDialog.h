@@ -69,8 +69,11 @@ public:
 	void MouseDown(glm::ivec2 point);
 	/// True when a control acted, which the game's dialogs answer with the menu button sound
 	bool MouseUp(glm::ivec2 point, ecs::systems::TattooEditorSystemInterface& editor);
-	/// Enter is OK and Escape Cancel; true when the key was taken
+	/// A key goes down. The warning takes Return and Escape. Tab moves the focus. True when the key was taken.
 	bool KeyDown(int key, ecs::systems::TattooEditorSystemInterface& editor);
+	/// A typed character from the typed queue: Return is OK and Escape is Cancel. The warning takes no character. True
+	/// when the character acted.
+	bool Character(char16_t character, ecs::systems::TattooEditorSystemInterface& editor);
 
 	/// Every frame: what the held controls do, and lifting a tattoo off the place the mouse button is down on. The
 	/// palette is the tattoo palette's colours.
@@ -121,7 +124,8 @@ private:
 	std::span<const std::array<uint8_t, 3>> _paletteColours;
 	/// What the held controls want of the editor this frame
 	ecs::systems::TattooEditorSystemInterface* _editor {nullptr};
-	float _frameMilliseconds {0.0f};
+	/// The frame's real time in seconds, as the game gets it
+	float _frameSeconds {0.0f};
 	/// Where the rotation button was pressed, while it is held
 	std::optional<glm::ivec2> _grab;
 	/// The symbol let go of this frame, to drop onto the creature

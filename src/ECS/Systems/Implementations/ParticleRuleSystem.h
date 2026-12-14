@@ -250,6 +250,9 @@ private:
 	mutable std::vector<std::weak_ptr<particles::LightSheet>> _lightSheets;
 	/// The sheets of light that systems and entities keep
 	mutable std::vector<std::weak_ptr<particles::LightSheet>> _ownedSheets;
+	/// The same sheets, for a quick test of whether a sheet is in the list. Each sheet is found by the block that owns
+	/// it, thus a sheet that went keeps its place until the list removes it.
+	mutable std::set<std::weak_ptr<particles::LightSheet>, std::owner_less<>> _ownedSheetSet;
 	bool _arcsWanted {false};
 	/// The bolts from hands, and how many there have been
 	std::vector<std::weak_ptr<particles::BoltShare>> _bolts;
@@ -294,6 +297,7 @@ public:
 	                       particles::SpellSink& sink, bool synced) override;
 	bool ProcessForSpell(EffectId id, const particles::ProcessInfo& info, float seconds) override;
 	bool ProcessByFrame(EffectId id, float seconds) override;
+	void ProcessManyByFrame(std::span<const EffectId> effects, float seconds) override;
 	EffectId StartByFrame(ParticleType type, glm::vec3 origin, float magnitude) override;
 	EffectId StartOwned(ParticleType type, glm::vec3 origin, float magnitude) override;
 	void SetShown(EffectId id, bool shown) override;
@@ -348,7 +352,11 @@ public:
 	void AddGestureTrail(std::shared_ptr<particles::GestureTrail> trail) override;
 	void AddLightSheet(const std::shared_ptr<particles::LightSheet>& sheet) override { _world.AddOwnedSheet(sheet); }
 	void UpdateFrame(float gameSeconds, const HandFrame& hand) override;
+	void AddShowerSteps(local_draw_walk::SortedPass& sorted, glm::vec3 camera, float gameSeconds, bool landDrawn) override;
 	void ScrollChains(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) override;
+	void AnimateMists(const std::function<bool(const glm::vec3&, float)>& onScreen, float turnFraction,
+	                  std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime, bool landDrawn,
+	                  bool templeDrawn) override;
 	void CloseDown(EffectId id) override;
 	void RestoreSink(EffectId id, particles::SpellSink* sink) override;
 	void Delete(EffectId id) override;
@@ -442,6 +450,9 @@ private:
 	/// Tells the record of the simulation, if any, of the start of an effect
 	void TellStarted(EffectId id) const;
 	[[nodiscard]] std::deque<Running>::const_iterator FindRunning(EffectId id) const;
+	/// Finds the running effect of each id of the list with one walk of the running effects. It puts them in
+	/// _manyRunning, in the order of the list, with no effect for an id that does not run.
+	void FindMany(std::span<const EffectId> effects);
 	/// Steps an effect; true once it has ended
 	bool StepEffect(particles::Effect& effect, float seconds);
 	/// The particle file of an effect, loaded the first time; none if it cannot be loaded. The system does not
@@ -453,8 +464,6 @@ private:
 	void KeepGestureTrails();
 	/// Steps the effects that follow this computer's hand, in a frame where they are due
 	void StepLocalHandEffects(const HandFrame& hand);
-	/// The sparks showers over objects move on by a frame's game time
-	void StepShowers(float gameSeconds);
 
 	/// The part of the save that keeps the effects of this computer
 	class LocalPart final: public SavedStateInterface
@@ -533,6 +542,13 @@ private:
 	particles::maths::ValueNoise _noise;
 	/// Newest first, as they are stepped and drawn
 	std::deque<Running> _effects;
+	/// The count of the effects that ended and went. A walk that keeps the addresses of running effects finds them again
+	/// when this count changes, because the end of an effect moves the others.
+	uint64_t _forgotten {0};
+	/// The running effects of the list of ProcessManyByFrame, and the ids of the list in the order of their numbers with
+	/// the place of each in the list. The memory stays for the next frame.
+	std::vector<Running*> _manyRunning;
+	std::vector<std::pair<EffectId, size_t>> _manyIds;
 	/// The number of the next synced effect. Only the synced effects take these numbers, so each computer of a network game
 	/// gives the same numbers to the same effects.
 	EffectId _nextId {1};
@@ -546,6 +562,8 @@ private:
 	bool _paused {false};
 	/// When the ribbons' textures last slid on
 	water_rings::Pace _chainScrollPace;
+	/// When the puffs of mist that the frame draws last moved on their animation
+	frame_pace::Pace _mistPace;
 	/// A symbol of belief waits for its effect
 	bool _beliefWanted {false};
 	/// The symbols of belief that rose last, the newest at the front, and the count of all of them. Only the inspector

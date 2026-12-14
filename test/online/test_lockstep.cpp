@@ -5163,6 +5163,121 @@ TEST_F(LockstepTest, TheMapFor32GodsOfTheEditorStartsTheRoomAgainOnTheMapWithThe
 	EXPECT_FALSE(alice.session.SendEditorLand({.land = {}, .testbed = true, .godsRingMap = true}));
 }
 
+TEST_F(LockstepTest, AGeneratedLandOfTheEditorStartsTheRoomAgainWithTheHashOfTheLandOfTheServer)
+{
+	MakeHost(2);
+	const std::string hash = "0123456789abcdef";
+	std::vector<server::LockstepHost::WorldChange> changes;
+	_host->SetChangeWorld([this, &changes, &hash](const server::LockstepHost::WorldChange& change) {
+		changes.push_back(change);
+		_serverWorld = FakeWorld {};
+		const bool generated = change.land.starts_with("landgen:");
+		return server::LockstepHost::WorldChanged {
+		    .turn = 0, .refusal = {}, .mapSha256 = {}, .landHash = generated ? hash : std::string()};
+	});
+	std::vector<std::string> landChecks;
+	_host->SetLandRefusal([&landChecks](std::string_view land) -> std::optional<std::string> {
+		landChecks.emplace_back(land);
+		return std::nullopt;
+	});
+	Computer alice(_network, _now, "god+editor:alice");
+	Computer bob(_network, _now, "god:bob");
+	Frames({&alice, &bob}, 40);
+	ASSERT_TRUE(_host->Started());
+	// The room has no generated land yet, so it has no land to go back to
+	ASSERT_TRUE(alice.session.SendEditorLand({.landBefore = true}));
+	Frames({&alice, &bob}, 10);
+	EXPECT_TRUE(changes.empty());
+	EXPECT_EQ(_host->RefusedEditorValues(), 1u);
+	// The editor starts the land generator: the room starts again on the generated land
+	ASSERT_TRUE(alice.session.SendEditorLand({.land = "landgen:7;ranges=5"}));
+	Frames({&alice, &bob}, 20);
+	ASSERT_EQ(changes.size(), 1u);
+	EXPECT_EQ(changes.back().land, "landgen:7;ranges=5");
+	// A generated land has no opening
+	EXPECT_TRUE(changes.back().opening.empty());
+	EXPECT_EQ(landChecks.back(), "landgen:7;ranges=5");
+	for (auto* computer : {&alice, &bob})
+	{
+		EXPECT_EQ(computer->restarts, 1u);
+		const auto& start = computer->session.GetStart();
+		ASSERT_TRUE(start.has_value());
+		EXPECT_EQ(start->land, "landgen:7;ranges=5");
+		EXPECT_EQ(start->landHash, hash);
+		EXPECT_TRUE(start->opening.empty());
+		EXPECT_EQ(computer->world.hash, _serverWorld.hash);
+		EXPECT_TRUE(computer->desyncs.empty());
+	}
+	// The next land of the generator keeps the land from before the first generated land
+	ASSERT_TRUE(alice.session.SendEditorLand({.land = "landgen:8"}));
+	Frames({&alice, &bob}, 20);
+	ASSERT_EQ(changes.size(), 2u);
+	EXPECT_EQ(alice.session.GetStart()->land, "landgen:8");
+	// The exit of the generator starts the room again on the land of the start, with its opening and with no hash
+	ASSERT_TRUE(alice.session.SendEditorLand({.landBefore = true}));
+	Frames({&alice, &bob}, 20);
+	ASSERT_EQ(changes.size(), 3u);
+	EXPECT_EQ(changes.back().land, "Land1.txt");
+	EXPECT_FALSE(changes.back().testbed);
+	EXPECT_EQ(changes.back().opening, "cow");
+	for (auto* computer : {&alice, &bob})
+	{
+		EXPECT_EQ(computer->restarts, 3u);
+		EXPECT_EQ(computer->session.GetStart()->land, "Land1.txt");
+		EXPECT_TRUE(computer->session.GetStart()->landHash.empty());
+		EXPECT_EQ(computer->world.hash, _serverWorld.hash);
+	}
+	// The room is on its land again, so a second exit has no land to go back to
+	ASSERT_TRUE(alice.session.SendEditorLand({.landBefore = true}));
+	Frames({&alice, &bob}, 10);
+	EXPECT_EQ(changes.size(), 3u);
+	EXPECT_EQ(_host->RefusedEditorValues(), 2u);
+	// A player with no editor claim cannot start a generated land or go back
+	ASSERT_TRUE(bob.session.SendEditorLand({.land = "landgen:9"}));
+	ASSERT_TRUE(bob.session.SendEditorLand({.landBefore = true}));
+	Frames({&alice, &bob}, 10);
+	EXPECT_EQ(changes.size(), 3u);
+	EXPECT_GE(bob.session.TakeEditorRefusals(), 1u);
+}
+
+// The land from before the land generator stays in the snapshot, so that the exit works after a restart of the server
+TEST_F(LockstepTest, TheExitOfTheLandGeneratorWorksAfterARestartOfTheServer)
+{
+	MakeHost(2);
+	GiveWorldState();
+	KeepJournal();
+	std::vector<server::LockstepHost::WorldChange> changes;
+	const auto change = [this, &changes](const server::LockstepHost::WorldChange& next) {
+		changes.push_back(next);
+		_serverWorld = FakeWorld {};
+		return server::LockstepHost::WorldChanged {.turn = 0, .refusal = {}, .mapSha256 = {}, .landHash = {}};
+	};
+	_host->SetChangeWorld(change);
+	_host->SetLandRefusal([](std::string_view /*land*/) -> std::optional<std::string> { return std::nullopt; });
+	Computer alice(_network, _now, "god+editor:alice");
+	Computer bob(_network, _now, "god:bob");
+	Frames({&alice, &bob}, 40);
+	ASSERT_TRUE(_host->Started());
+	ASSERT_TRUE(alice.session.SendEditorLand({.land = "landgen:7"}));
+	Frames({&alice, &bob}, 20);
+	ASSERT_EQ(changes.size(), 1u);
+	const auto room = _host->RoomRecord();
+	EXPECT_NE(room.landBefore.find("Land1.txt"), std::string::npos);
+	// The server stops and continues from the snapshot
+	RestartFrom(room, _host->TurnsDone(), _serverWorld, {&alice, &bob});
+	_host->SetChangeWorld(change);
+	_host->SetLandRefusal([](std::string_view /*land*/) -> std::optional<std::string> { return std::nullopt; });
+	EXPECT_EQ(_host->RoomRecord().landBefore, room.landBefore);
+	EXPECT_EQ(_host->RoomRecord().openingBefore, room.openingBefore);
+	Frames({&alice, &bob}, 40);
+	ASSERT_EQ(alice.session.GetState(), NetworkSession::State::Playing);
+	ASSERT_TRUE(alice.session.SendEditorLand({.landBefore = true}));
+	Frames({&alice, &bob}, 20);
+	ASSERT_EQ(changes.size(), 2u);
+	EXPECT_EQ(changes.back().land, "Land1.txt");
+	EXPECT_EQ(changes.back().opening, "cow");
+}
+
 TEST_F(LockstepTest, TheServerTakesALandOnlyFromAPlayerWithTheEditorClaim)
 {
 	MakeHost(3);

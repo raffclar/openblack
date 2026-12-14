@@ -104,5 +104,29 @@ class ServerCheckTest(unittest.TestCase):
         self.assertFalse(server_check.land_opens_info_box("Land1.txt"))
 
 
+class WslServerTest(unittest.TestCase):
+    def test_the_wsl_server_gets_the_off_value_by_default(self):
+        saved = os.environ.pop("SENTRY_DSN", None)
+        try:
+            command = server_check.wsl_server_command("Ubuntu", "/root/ob/openblack-server", ["-n", "5"])
+        finally:
+            if saved is not None:
+                os.environ["SENTRY_DSN"] = saved
+        self.assertEqual(command, ["wsl", "-d", "Ubuntu", "--", "env", "SENTRY_DSN=off", "/root/ob/openblack-server",
+                                   "-n", "5"])
+
+    def test_the_wsl_server_gets_the_value_that_the_caller_set(self):
+        saved = os.environ.get("SENTRY_DSN")
+        os.environ["SENTRY_DSN"] = "http://k@127.0.0.1:5/1"
+        try:
+            command = server_check.wsl_server_command("Ubuntu", "/srv/openblack-server", [])
+        finally:
+            if saved is None:
+                os.environ.pop("SENTRY_DSN", None)
+            else:
+                os.environ["SENTRY_DSN"] = saved
+        self.assertIn("SENTRY_DSN=http://k@127.0.0.1:5/1", command)
+
+
 if __name__ == "__main__":
     unittest.main()

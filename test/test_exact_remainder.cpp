@@ -80,3 +80,20 @@ TEST(ExactRemainder, SpecialValuesGiveTheBitsOfFmod)
 	EXPECT_TRUE(std::isnan(Fmod(std::numeric_limits<float>::quiet_NaN(), k_TwoPi)));
 	EXPECT_TRUE(std::isnan(Fmod(1.0f, 0.0f)));
 }
+
+TEST(ExactRemainder, ValuesFromZeroToTheDivisorGiveTheBitsOfFmod)
+{
+	constexpr float k_Infinity = std::numeric_limits<float>::infinity();
+	for (const float divisor : {k_TwoPi, 32.0f, 0.1f, k_Infinity})
+	{
+		const float top = std::isfinite(divisor) ? divisor : 1e30f;
+		for (uint32_t bits = 0; bits <= std::bit_cast<uint32_t>(top); bits += 977)
+		{
+			ExpectSameBits(std::bit_cast<float>(bits), divisor);
+		}
+		ExpectSameBits(std::nextafter(top, 0.0f), divisor);
+		ExpectSameBits(top, divisor);
+		ExpectSameBits(-0.0f, divisor);
+	}
+	EXPECT_TRUE(std::isnan(Fmod(1.0f, std::numeric_limits<float>::quiet_NaN())));
+}

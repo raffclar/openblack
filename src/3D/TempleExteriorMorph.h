@@ -35,14 +35,38 @@ constexpr float k_Near = 0.001f;
 
 /// The share of the influence a player has when the land is the first land of the story, or when nobody has any
 constexpr float k_ShareOfNoInfluence = 0.01f;
-/// The size a temple grows toward: twice its player's share of the influence. On the first land of the story the game
-/// gives every player the share of no influence.
+/// The size a temple grows toward: twice its player's share of the influence, from 0 to 1. On the first land of the
+/// story the game gives every player the share of no influence.
 /// @param share The player's share of the influence, nothing when nobody has any
 [[nodiscard]] float SizeTarget(int32_t landNumber, std::optional<float> share);
 
-/// Whether the temple's mesh is to be blended again: its look changed, it was never blended, or its mesh is not loaded.
-/// A loaded game keeps the look that the mesh was blended for, but the blended mesh itself is made again.
+/// The most alignment that a temple grows toward, just less than 1
+constexpr float k_AlignmentTargetMost = 0.9999f;
+/// The alignment a temple grows toward from its player's alignment, from -1 (evil) to 1 (good): half of the alignment
+/// plus 1, from 0 to just less than 1
+[[nodiscard]] float AlignmentTarget(float playerAlignment);
+
+/// The temple's mesh is blended again only when its size or its alignment is more than this from the look of the last
+/// blend
+constexpr float k_BlendChange = 0.03f;
+/// Whether the temple's mesh is to be blended again: its size or its alignment moved more than k_BlendChange from the
+/// look of the last blend, it was never blended, or its mesh is not loaded. A loaded game keeps the look that the mesh
+/// was blended for, but the blended mesh itself is made again.
 [[nodiscard]] bool NeedsBlend(std::optional<glm::vec2> blendedFor, glm::vec2 look, bool meshLoaded);
+
+/// The look of a temple that the game makes: no size and a neutral alignment. The game blends the mesh for this look
+/// when it makes the temple. The game also makes each temple again when it loads a saved file of its own, because that
+/// file keeps no look.
+constexpr glm::vec2 k_NewLook {0.0f, 0.5f};
+
+/// The look that the temple's mesh gets a blend for in one turn, or nothing when the mesh stays. A temple with no blend
+/// first gets the blend of its look before the turn, as the game blends a new temple when it makes it. Then the gate of
+/// NeedsBlend compares the look after the turn with that blend.
+/// @param blendedFor The look of the last blend, nothing when the temple has no blend
+/// @param before The look of the temple before the step of the turn
+/// @param after The look of the temple after the step of the turn
+[[nodiscard]] std::optional<glm::vec2> TurnBlend(std::optional<glm::vec2> blendedFor, glm::vec2 before, glm::vec2 after,
+                                                 bool meshLoaded);
 
 /// What a blend of a temple's mesh comes from: the temple's look (its size, then its alignment) and the set of
 /// textures of its player
@@ -54,11 +78,15 @@ struct Blend
 	bool operator==(const Blend&) const = default;
 };
 
-/// Whether the temple's mesh is to be blended again after a load. Each temple that the save keeps a look for gets a new
-/// blend. The cache can keep a mesh that this computer blended for another world, such as the world before a network
-/// game loads the server's world. A mesh in the cache that is the blend of the same look and textures stays.
+/// The blend that the temple's mesh gets after a load, or nothing when the mesh stays. Each temple that the save keeps a
+/// look for gets a new blend of that look, not of the look that the temple has now. Thus the mesh and the look of the
+/// last blend are the same as in the game with no load. The cache can keep a mesh that this computer blended for another
+/// world, such as the world before a network game loads the server's world. A mesh in the cache that is the blend of the
+/// same look and textures stays.
+/// @param blendedFor The look of the last blend that the save keeps
 /// @param inCache The blend of the mesh that the cache keeps for the temple, nothing when the cache keeps none
-[[nodiscard]] bool BlendsAfterLoad(std::optional<glm::vec2> blendedFor, std::optional<Blend> inCache, Blend wanted);
+[[nodiscard]] std::optional<Blend> BlendAfterLoad(std::optional<glm::vec2> blendedFor, std::optional<Blend> inCache,
+                                                  uint32_t textureSet);
 
 /// The temples whose blends change in one call get one mesh for each blend, which all the temples of that blend share.
 /// Each temple that changes has a group, which is its blend. The groups have numbers in the order of their first
@@ -77,17 +105,24 @@ struct MeshChange
 [[nodiscard]] std::vector<std::optional<size_t>> MeshesToKeep(std::span<const MeshChange> changes, size_t groups,
                                                               std::span<const size_t> others);
 
-/// One of the meshes a temple's is blended from, and how much of it
-struct Corner
+/// The meshes that a temple's is blended from: the size below and the size above, and the stage below and the stage
+/// above, each with how much of the one below
+struct Grid
 {
-	uint32_t size;
-	uint32_t stage;
-	float weight;
+	uint32_t sizeLow;
+	uint32_t sizeHigh;
+	float sizeWeight;
+	uint32_t stageLow;
+	uint32_t stageHigh;
+	float stageWeight;
 };
-/// The meshes for a size and an alignment, each from 0 to 1, and their weights
-[[nodiscard]] std::array<Corner, 4> Corners(float size, float alignment);
-/// Adds each value of the source, times the weight, to the value at the same place in the sum
-void AddWeighted(std::span<float> sum, std::span<const float> source, float weight);
+/// The meshes for a size and an alignment, each from 0 to 1. The blend first blends the two sizes of the stage below,
+/// then, when the stage above is another stage, the two sizes of the stage above, and then the two stages.
+[[nodiscard]] Grid GridOf(float size, float alignment);
+/// Each value of the blend of two meshes: the first mesh by one less the weight and the second by the weight, in the
+/// order of the game's float operations. The blend can be in the place of the first mesh.
+/// @param weight How much of the second mesh, from 0 to 1
+void BlendPair(std::span<float> blended, std::span<const float> first, std::span<const float> second, float weight);
 /// The name of a size's and stage's mesh
 [[nodiscard]] std::string MeshName(uint32_t size, uint32_t stage);
 /// The id in the cache of the file of a size's and stage's mesh, the hash of "temple/" and its name

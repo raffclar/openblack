@@ -81,11 +81,9 @@ void ScaleForIslands(uint64_t seed, terrain::BaseSettings& base, terrain::Massif
 	});
 	const float largest = std::ranges::max(islands, {}, &terrain::Outline::size).size;
 
-	// The massifs: fewer for less land, and smaller and lower on a smaller island, so that their slopes keep their
-	// steepness. A small island has more massifs for its area than the big island, as the small lands of the story have
-	// more summits for their area.
-	massifs.radiusLow *= largest;
-	massifs.radiusHigh *= largest;
+	// The massifs: fewer for less land, and lower on a smaller island, so that their slopes keep their steepness. The
+	// plateau of a massif takes a part of the land, so it is smaller on a smaller island. A small island has more massifs
+	// for its area than the big island, as the small lands of the story have more summits for their area.
 	topHeight = std::max(topHeight * largest, landtypes::k_StoryTopHeight);
 	const float massifShare = std::sqrt(area);
 	const auto fewer = [](int count, float share) {

@@ -377,6 +377,40 @@ void AddCreatureCatch(std::vector<Scenario>& all)
 	});
 }
 
+/// A villager passes beside a tiger that stands, so that the tiger steps across to catch it
+void AddCreatureCatchSideStep(std::vector<Scenario>& all)
+{
+	all.push_back({
+	    .id = "physics.creature_side_step_keeps_map_place",
+	    .name = "Other things see a creature where its turn put it during a side step",
+	    .facet = Facet::Physics,
+	    .description = "One villager is thrown from in front of a tiger that stands, to pass beside it. The checks compare "
+	                   "the body of the tiger with the map position that other things see of it.",
+	    .expected = "Before the throw, its map position is at its body. While it steps across to the villager, its body "
+	                "moves but its map position stays where its last turn put it.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = glm::vec3(k_Field.x + 45.0f, 18.0f, k_Field.y + 4.0f),
+	                .look = glm::vec3(k_Field.x, 10.0f, k_Field.y + 12.0f)},
+	    .creatures = {{.species = CreatureType::Tiger, .offset = k_Field, .facingDegrees = 180.0f}},
+	    .objects = {{.type = VillagerInfo::CelticFarmerMale, .offset = k_Field + glm::vec2 {0.0f, 34.0f}}},
+	    .throws = {{.object = 0,
+	                .from = k_Field + glm::vec2 {0.0f, 40.0f},
+	                .height = 14.0f,
+	                .velocity = {-6.0f, 8.0f, -24.0f},
+	                .delaySeconds = 8.0f}},
+	    .checks = {{.label = "the map position is at the body before the throw",
+	                .quantity = checks::Quantity::CreatureMapPlaceLag,
+	                .afterTurns = 70,
+	                .atMost = 0.01},
+	               {.label = "the map position stays behind the body while it steps",
+	                .quantity = checks::Quantity::CreatureMapPlaceLag,
+	                .afterTurns = 80,
+	                .byTurn = 130,
+	                .atLeast = 0.05}},
+	});
+}
+
 /// Boulders from the south break a creche, and the pieces fly north towards a tiger near the creche
 Scenario CatchBuildingPieceStage()
 {
@@ -822,6 +856,59 @@ void AddCropFliesAsATree(std::vector<Scenario>& all)
 	               {.object = 1, .height = 2.0f, .velocity = {3.0f, 9.0f, 0.0f}, .delaySeconds = 2.0f, .repeatSeconds = 8.0f}},
 	});
 }
+
+void AddLandedAnimalAndAThrow(std::vector<Scenario>& all)
+{
+	// The thrown tiger comes to rest and lies in its landing at turn 27. The rock leaves the hand before the next turn,
+	// as a throw of the player's hand does. The reaction to the rock spreads at the throw, and thus reaches the tiger
+	// while it lies in its landing. At its next turn the tiger waits for its landing clip, and it can take up a reaction
+	// again.
+	const glm::vec2 tigerFrom = k_Field + glm::vec2 {-8.0f, 0.0f};
+	const glm::vec2 rockFrom = k_Field + glm::vec2 {-16.0f, 3.0f};
+	all.push_back({
+	    .id = "physics.landed_animal_and_a_throw",
+	    .name = "A landed tiger and a second throw",
+	    .facet = Facet::Physics,
+	    .description = "A tiger is thrown a short distance onto the field. Right after it comes to rest, a rock flies past "
+	                   "it from the west, 3 m to the north. A second tiger stands 4 m to the north of the path of the rock.",
+	    .expected = "The thrown tiger takes no notice of the rock while it flies and while it lies in its landing. After "
+	                "that, it can run from the rock while its landing clip plays, as in the game. The tiger that stands "
+	                "runs from the rock.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {rockFrom - glm::vec2 {5.0f}, k_Field + glm::vec2 {15.0f}}},
+	    .objects = {{.type = AnimalInfo::Tiger, .offset = tigerFrom, .living = true},
+	                {.type = MobileStaticInfo::RockChalk, .offset = rockFrom},
+	                {.type = AnimalInfo::Tiger, .offset = k_Field + glm::vec2 {-2.0f, 7.0f}, .living = true}},
+	    .throws = {{.object = 0, .from = tigerFrom, .height = 3.0f, .velocity = {3.0f, 2.0f, 0.0f}, .delaySeconds = 1.0f},
+	               {.object = 1,
+	                .from = rockFrom,
+	                .height = 2.0f,
+	                .velocity = {k_ThrowAlong, 3.0f, 0.0f},
+	                .delaySeconds = 2.0f,
+	                .afterLandingOf = 0}},
+	    .checks = {{.label = "the thrown tiger comes to rest and lies in its landing",
+	                .quantity = checks::Quantity::AnimalTopState,
+	                .index = 0,
+	                .afterTurns = 11,
+	                .byTurn = 27,
+	                .atLeast = 11.0,
+	                .atMost = 11.0},
+	               {.label = "the thrown tiger does not run from the rock while it flies and lies in its landing",
+	                .quantity = checks::Quantity::AnimalTopState,
+	                .index = 0,
+	                .afterTurns = 11,
+	                .byTurn = 28,
+	                .throughout = true,
+	                .atLeast = 10.0},
+	               {.label = "the tiger that stands runs from the rock",
+	                .quantity = checks::Quantity::AnimalTopState,
+	                .index = 2,
+	                .afterTurns = 28,
+	                .byTurn = 80,
+	                .atLeast = 6.0,
+	                .atMost = 6.0}},
+	});
+}
 } // namespace
 
 void testbed_scenarios::AddPhysicsScenarios(std::vector<Scenario>& all)
@@ -836,6 +923,7 @@ void testbed_scenarios::AddPhysicsScenarios(std::vector<Scenario>& all)
 	AddRockSplit(all);
 	AddCreatureHit(all);
 	AddCreatureCatch(all);
+	AddCreatureCatchSideStep(all);
 	AddCreatureCatchWhileWalking(all);
 	AddCreatureCatchesBuildingPiece(all);
 	AddCreatureIgnoringReactions(all);
@@ -846,4 +934,5 @@ void testbed_scenarios::AddPhysicsScenarios(std::vector<Scenario>& all)
 	AddScriptMadeThingsOverRocks(all);
 	AddScriptMadeDeadTreeAndEyes(all);
 	AddCropFliesAsATree(all);
+	AddLandedAnimalAndAThrow(all);
 }

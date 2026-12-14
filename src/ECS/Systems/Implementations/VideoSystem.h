@@ -121,6 +121,9 @@ private:
 		std::vector<uint32_t> frameEnds;
 		/// True while the clock of a file that streams waits for its packets
 		bool buffering {false};
+		/// True when the clock of a file that streams does not wait for packets any more: after a skip, or after the
+		/// stream stopped. The video then plays by the clock and shows the newest frame whose packet arrived
+		bool freeClock {false};
 	};
 
 	/// True when the game's clock moves by a fixed time each frame

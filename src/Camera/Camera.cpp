@@ -593,6 +593,30 @@ std::unique_ptr<Camera> Camera::DrawnCopy() const
 	return copy;
 }
 
+void Camera::StartAfresh(glm::vec3 focus)
+{
+	Camera fresh(focus);
+	_stepViews = fresh._stepViews;
+	_stepViewCount = fresh._stepViewCount;
+	SetMotion(fresh.GetMotion());
+	_xFov = fresh._xFov;
+	_lens = fresh._lens;
+	_aspect = fresh._aspect;
+	_nearClip = fresh._nearClip;
+	_projectionMatrix = fresh._projectionMatrix;
+	_projectionMatrixReversedZ = fresh._projectionMatrixReversedZ;
+	_model = std::move(fresh._model);
+	_modelSeconds = fresh._modelSeconds;
+	_forcedTurnPoint = fresh._forcedTurnPoint;
+	_shakeEye = fresh._shakeEye;
+	_shakeFocus = fresh._shakeFocus;
+	_drawnView = fresh._drawnView;
+	_lastCorrectPose = fresh._lastCorrectPose;
+	_keptPose = fresh._keptPose;
+	_eyeMayGoBelowLand = fresh._eyeMayGoBelowLand;
+	_heldFollowHeading = fresh._heldFollowHeading;
+}
+
 void Camera::TakeBackFrom(Camera& other)
 {
 	SetMotion(other.GetMotion());

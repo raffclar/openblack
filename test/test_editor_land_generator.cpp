@@ -40,13 +40,36 @@ TEST(EditorLandGenerator, NoSaveIsWrittenOverWhenEachSlotOfThePlayerHasASave)
 TEST(EditorLandGenerator, TheGeneratorIsOnOnlyWithASaveAndAGeneratedLand)
 {
 	land_generator::Session session;
-	EXPECT_FALSE(land_generator::IsOn(session, "landgen:7"));
+	EXPECT_FALSE(land_generator::IsOn(session, "landgen:7", false));
 	session.returnSlot = 4;
-	EXPECT_TRUE(land_generator::IsOn(session, "landgen:7"));
-	EXPECT_TRUE(land_generator::IsOn(session, "landgen:7;ranges=5"));
+	EXPECT_TRUE(land_generator::IsOn(session, "landgen:7", false));
+	EXPECT_TRUE(land_generator::IsOn(session, "landgen:7;ranges=5", false));
 	// Another land that the player loads stops the generator
-	EXPECT_FALSE(land_generator::IsOn(session, "./Data/Landscape/Land1.lnd"));
-	EXPECT_FALSE(land_generator::IsOn(session, "testbed"));
+	EXPECT_FALSE(land_generator::IsOn(session, "./Data/Landscape/Land1.lnd", false));
+	EXPECT_FALSE(land_generator::IsOn(session, "testbed", false));
+}
+
+TEST(EditorLandGenerator, InANetworkGameTheGeneratorIsOnWithAGeneratedLandAndNoSave)
+{
+	// The game server keeps the land from before the generator, so a network game keeps no save slot
+	const land_generator::Session session;
+	EXPECT_TRUE(land_generator::IsOn(session, "landgen:7", true));
+	EXPECT_TRUE(land_generator::IsOn(session, "landgen:7;ranges=5", true));
+	EXPECT_FALSE(land_generator::IsOn(session, "./Data/Scripts/Land1.txt", true));
+	EXPECT_FALSE(land_generator::IsOn(session, "testbed", true));
+}
+
+TEST(EditorLandGenerator, InANetworkGameEachHumanOfTheRoomGetsAStartArea)
+{
+	constexpr int32_t k_Most = 4;
+	// Two humans in the slots 0 and 1 need a land for two players
+	EXPECT_EQ(land_generator::NetworkPlayers(1, std::vector<uint8_t> {0, 1}, k_Most), 2);
+	// A human in slot 2 needs the third start area
+	EXPECT_EQ(land_generator::NetworkPlayers(1, std::vector<uint8_t> {0, 2}, k_Most), 3);
+	// A larger chosen count stays, and the count never goes above the most players of the generator
+	EXPECT_EQ(land_generator::NetworkPlayers(3, std::vector<uint8_t> {0}, k_Most), 3);
+	EXPECT_EQ(land_generator::NetworkPlayers(1, std::vector<uint8_t> {0, 6}, k_Most), k_Most);
+	EXPECT_EQ(land_generator::NetworkPlayers(2, std::vector<uint8_t> {}, k_Most), 2);
 }
 
 TEST(EditorLandGenerator, TheSaveHasANameThatTheSaveGameRoomKeeps)

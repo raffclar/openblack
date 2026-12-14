@@ -76,6 +76,7 @@ constexpr uint64_t k_LongestPacePeriod = 100'000;
 constexpr size_t k_MostTimeNameBytes = 64;
 /// The hexadecimal digits of a SHA-256
 constexpr size_t k_Sha256HexDigits = 64;
+constexpr size_t k_LandHashHexDigits = 16;
 constexpr std::string_view k_EditorScriptFile = "editor.script_file";
 /// The most bytes of the hints of a copy of the game (the patch and the language)
 constexpr size_t k_MostHintBytes = 16;
@@ -443,6 +444,12 @@ bool ReadStart(const Json& object, Start& start)
 	{
 		return false;
 	}
+	// The hash of a generated land is 16 hexadecimal digits
+	if (!ReadShort(object, "land_hash", start.landHash, k_LandHashHexDigits, false) ||
+	    (!start.landHash.empty() && start.landHash.size() != k_LandHashHexDigits))
+	{
+		return false;
+	}
 	if (const auto* timeLimit = Member(object, "time_limit"); timeLimit != nullptr && !timeLimit->is_null())
 	{
 		uint64_t value = 0;
@@ -587,6 +594,10 @@ void WriteStart(const Start& start, Json& object)
 	if (!start.mapSha256.empty())
 	{
 		object["map_sha256"] = start.mapSha256;
+	}
+	if (!start.landHash.empty())
+	{
+		object["land_hash"] = start.landHash;
 	}
 	if (start.allComputerGods)
 	{
@@ -1027,7 +1038,7 @@ std::optional<Frame> ParseObject(const Json& object, std::string_view type)
 		// A request names one of a land, the testbed and the map for 32 gods
 		if (!ReadShort(object, "land", land.land, k_MostLandNameBytes, false) ||
 		    !ReadBool(object, "testbed", land.testbed, false) || !ReadBool(object, "gods_ring_map", land.godsRingMap, false) ||
-		    !NamesOneLand(land))
+		    !ReadBool(object, "land_before", land.landBefore, false) || !NamesOneLand(land))
 		{
 			return std::nullopt;
 		}
@@ -1553,6 +1564,10 @@ std::string ToJson(const Frame& frame)
 			    if (value.godsRingMap)
 			    {
 				    object["gods_ring_map"] = true;
+			    }
+			    if (value.landBefore)
+			    {
+				    object["land_before"] = true;
 			    }
 		    }
 		    else if constexpr (std::is_same_v<Kind, EditorScriptFile>)

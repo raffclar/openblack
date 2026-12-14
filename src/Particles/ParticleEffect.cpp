@@ -24,6 +24,7 @@
 
 #include <glm/matrix.hpp>
 
+#include "3D/Mists.h"
 #include "Common/GameRandom.h"
 #include "GestureTrail.h"
 #include "LightSheet.h"
@@ -140,6 +141,18 @@ std::optional<int> RuleCreatorNumber(std::string_view name)
 	}
 	return rule;
 }
+/// Marks the rules of the collection that act only on the atoms. Call it after the collection gets its rules.
+void MarkAtomOnlySlots(Collection& collection)
+{
+	collection.atomOnlySlots = 0;
+	for (size_t i = 0; i < std::min(collection.modifiers.size(), Collection::k_MarkedSlots); ++i)
+	{
+		if (collection.modifiers[i].modifier != nullptr && collection.modifiers[i].modifier->onlyOnAtoms)
+		{
+			collection.atomOnlySlots |= uint32_t {1} << i;
+		}
+	}
+}
 } // namespace
 
 bool Modifier::ModifyCollection(Effect& effect, Collection& collection, Collection::Slot& slot) const
@@ -170,6 +183,10 @@ Effect::Effect(std::shared_ptr<const psys::ParticleFile> file, EffectServices se
 	for (size_t index = 0; index < _file->objects.size(); ++index)
 	{
 		const auto& object = _file->objects[index];
+		if (object.className.ends_with("FloatProvider"))
+		{
+			_floatProviders.push_back(index);
+		}
 		if (const auto* factory = _services.classes.FindCreator(object.className))
 		{
 			_creators.insert_or_assign(object.name, (*factory)(object));
@@ -219,6 +236,9 @@ Effect::Effect(std::shared_ptr<const psys::ParticleFile> file, EffectServices se
 	// Only the creators of the file make ribbons
 	_hasChains = std::ranges::any_of(_creators | std::views::values, [](const std::unique_ptr<Creator>& creator) {
 		return creator != nullptr && creator->kind == Creator::Kind::Chain;
+	});
+	_hasMists = std::ranges::any_of(_creators | std::views::values, [](const std::unique_ptr<Creator>& creator) {
+		return creator != nullptr && creator->kind == Creator::Kind::Mist;
 	});
 
 	// The groups made at the start, at the origin
@@ -567,13 +587,23 @@ void Effect::CreateCollection(int group, Atom* parent, CollectionList& into)
 	{
 		collection->modifiers.push_back({.modifier = modifier});
 	}
+	MarkAtomOnlySlots(*collection);
 	into.push_back(std::move(collection));
 }
 
 void Effect::UpdateCollection(Collection& collection)
 {
-	for (auto& slot : collection.modifiers)
+	// NOLINTNEXTLINE(modernize-loop-convert): the loop goes by index, because the marks of the rules go by index
+	for (size_t i = 0; i < collection.modifiers.size(); ++i)
 	{
+		// A rule that acts only on the atoms does nothing when there is no atom, also when it is not attached. Its mark
+		// tells this with no read of its state. While the effect closes down, the step reads the state of each rule.
+		if (!_closing && i < Collection::k_MarkedSlots && ((collection.atomOnlySlots >> i) & 1u) != 0 &&
+		    collection.atoms.empty())
+		{
+			continue;
+		}
+		auto& slot = collection.modifiers[i];
 		if (!slot.attached)
 		{
 			continue;
@@ -660,13 +690,10 @@ void Effect::PostUpdate(Collection& collection, const glm::vec3& parentPosition,
 void Effect::UpdateFloatProviders()
 {
 	_floatValues.clear();
-	for (const auto& object : _file->objects)
+	for (const auto index : _floatProviders)
 	{
+		const auto& object = _file->objects[index];
 		const auto& c = object.className;
-		if (!c.ends_with("FloatProvider"))
-		{
-			continue;
-		}
 		float value = 1.0f;
 		const float scaleBy = object.Float("ScaleBy", 1.0f);
 		if (c == "ConstFloatProvider")
@@ -707,6 +734,65 @@ void Effect::Step(float dt)
 		StepOnce(dt);
 	}
 	StepOnce(dt);
+}
+
+void Effect::PrefetchStep(size_t level) const
+{
+	const auto eachAtom = [this](const auto& ask) {
+		for (const auto& root : _roots)
+		{
+			for (const auto& atom : root->atoms)
+			{
+				ask(*atom);
+			}
+		}
+	};
+	switch (level)
+	{
+	case 0:
+		prefetch::Bytes(this, sizeof(Effect));
+		break;
+	case 1:
+		prefetch::List(_roots);
+		break;
+	case 2:
+		for (const auto& root : _roots)
+		{
+			prefetch::Bytes(root.get(), sizeof(Collection));
+		}
+		break;
+	case 3:
+		for (const auto& root : _roots)
+		{
+			prefetch::Slots(*root);
+			prefetch::Bytes(root->atoms.data(), root->atoms.size() * sizeof(AtomPtr));
+		}
+		break;
+	case 4:
+		eachAtom([](const Atom& atom) { prefetch::Bytes(&atom, prefetch::BytesOf(atom, prefetch::Fields::Stepped)); });
+		break;
+	case 5:
+		eachAtom([](const Atom& atom) { prefetch::List(atom.subCollections); });
+		break;
+	case 6:
+		eachAtom([](const Atom& atom) {
+			for (const auto& sub : atom.subCollections)
+			{
+				prefetch::Bytes(sub.get(), sizeof(Collection));
+			}
+		});
+		break;
+	case 7:
+		eachAtom([](const Atom& atom) {
+			for (const auto& sub : atom.subCollections)
+			{
+				prefetch::Slots(*sub);
+			}
+		});
+		break;
+	default:
+		break;
+	}
 }
 
 void Effect::StepOnce(float dt)
@@ -988,16 +1074,67 @@ void Effect::GiveShower(Atom& atom, entt::entity object)
 
 void Effect::ForEachDrawnShower(const std::function<void(ObjectShower&)>& visit)
 {
+	for (const auto& shower : DrawnShowers())
+	{
+		visit(*shower);
+	}
+}
+
+std::vector<std::shared_ptr<ObjectShower>> Effect::DrawnShowers() const
+{
+	std::vector<std::shared_ptr<ObjectShower>> showers;
 	if (_hidden || !_hadShower)
 	{
-		return;
+		return showers;
 	}
-	const auto walk = [&visit](const auto& self, Collection& collection) -> void {
-		for (const auto& atom : collection.atoms)
+	// The walk goes in the order of the draw: the newest atom of a collection first, then the collections under each
+	// atom in the same order
+	const auto walk = [&showers](const auto& self, const Collection& collection) -> void {
+		for (const auto& atom : std::ranges::reverse_view(collection.atoms))
 		{
 			if (atom->shower != nullptr && IsDrawn(*atom))
 			{
-				visit(*atom->shower);
+				showers.push_back(atom->shower);
+			}
+		}
+		for (const auto& atom : std::ranges::reverse_view(collection.atoms))
+		{
+			for (const auto& sub : std::ranges::reverse_view(atom->subCollections))
+			{
+				self(self, *sub);
+			}
+		}
+	};
+	for (const auto& root : std::ranges::reverse_view(_roots))
+	{
+		walk(walk, *root);
+	}
+	return showers;
+}
+
+void Effect::AnimateMists(float t, std::chrono::milliseconds step, const std::function<bool(const DrawAtom&)>& drawn)
+{
+	if (_hidden || !_hasMists)
+	{
+		return;
+	}
+	// The walk finds the puffs that Walk draws. Only the draw of a puff moves on its animation, and only when the frame
+	// draws the puff.
+	const auto walk = [&](const auto& self, Collection& collection) -> void {
+		const float fraction = collection.interpolated ? std::clamp(t, 0.0f, 1.0f) : 1.0f;
+		for (const auto& atom : collection.atoms)
+		{
+			const bool mist = IsDrawn(*atom) && !atom->objectGlow.has_value() && atom->shower == nullptr &&
+			                  atom->creator->kind == Creator::Kind::Mist && DrawnAlpha(*atom, fraction) >= k_MinimumDrawnAlpha;
+			if (mist)
+			{
+				if (const auto puff = Interpolate(*atom, t, collection.interpolated); puff.has_value() && drawn(*puff))
+				{
+					// The counter of the animation is a whole number, kept in the creator's second value
+					auto counter = static_cast<int>(atom->creatorValue.y);
+					mists::Advance(counter, step);
+					atom->creatorValue.y = static_cast<float>(counter);
+				}
 			}
 			for (const auto& sub : atom->subCollections)
 			{
@@ -1609,6 +1746,7 @@ CollectionPtr Effect::AdoptCollection(const RestoredCollection& saved, Atom* par
 			objectRule = modifier;
 		}
 	}
+	MarkAtomOnlySlots(*collection);
 	for (const auto& savedAtom : saved.atoms)
 	{
 		auto& atom = *collection->atoms.emplace_back(MakeAtom());
@@ -1864,6 +2002,7 @@ CollectionPtr Effect::LoadStructure(EffectReader& in, Atom* parent)
 			return nullptr;
 		}
 	}
+	MarkAtomOnlySlots(*collection);
 	const auto atoms = in.In().ReadSize();
 	if (!atoms.has_value())
 	{

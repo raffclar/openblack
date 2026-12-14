@@ -460,6 +460,12 @@ std::optional<creature_desires::Desire> creature_help::DesireShownOnHold(std::op
 	return desire;
 }
 
+creature_help::TellingMarks creature_help::MarksOfTelling(Kind kind, bool networkGame)
+{
+	const bool desire = kind == Kind::CurrentDesire || kind == Kind::SomethingInterestingOffScreen;
+	return {.newestSeen = desire, .showsDesire = (desire || kind == Kind::CurrentSource) && !networkGame};
+}
+
 Message creature_help::TooYoungToLearn(float feedback)
 {
 	return {.kind = Kind::MiscellaneousStacked, .parameter = feedback >= 0.0f ? k_StrokedTooYoung : k_SlappedTooYoung};

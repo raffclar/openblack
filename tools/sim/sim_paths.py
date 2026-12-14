@@ -1,9 +1,10 @@
 """The default places of the sim tools on each computer: the game data, the build folders and the names of the programs.
 
 On Windows the builds are in E:/openblack/builds/<worktree>/bin/<config> (ob-build) and the game data is in
-C:/projects/black. On the Mac build box the lanes root is ~/projects/openblack: the trees are in trees/<name>, the builds in
-builds/<name>/<config>/bin (ob-mac.sh) and the game data is in ~/projects/black. OB_BUILDS and OB_GAME_PATH change the
-defaults on each computer.
+C:/projects/black. On Linux the builds are in <paths.builds>/<worktree>/bin/<config> (ob-build) and the game data is in
+paths.gameData, from .claude/openblack.local.json (.claude/obconfig.py). On the Mac build box the lanes root is
+~/projects/openblack: the trees are in trees/<name>, the builds in builds/<name>/<config>/bin (ob-mac.sh) and the game
+data is in ~/projects/black. OB_BUILDS and OB_GAME_PATH change the defaults on each computer.
 """
 
 import os
@@ -11,27 +12,81 @@ import shutil
 import sys
 
 IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
 EXE = ".exe" if os.name == "nt" else ""
 LANES_ROOT = os.path.expanduser("~/projects/openblack")
+
+
+def _setting(dotted):
+    """A value of .claude/openblack.local.json (through .claude/obconfig.py), or None"""
+    claude = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".claude")
+    if not os.path.isfile(os.path.join(claude, "obconfig.py")):
+        return None
+    sys.path.insert(0, claude)
+    try:
+        import obconfig
+        config, _ = obconfig.load()
+        return obconfig.lookup(config, dotted) or None
+    except (OSError, ValueError):
+        return None
+    finally:
+        sys.path.remove(claude)
+
 
 if IS_MAC:
     DEFAULT_BUILDS = os.environ.get("OB_BUILDS", os.path.join(LANES_ROOT, "builds"))
     DEFAULT_GAME_PATH = os.environ.get("OB_GAME_PATH", os.path.expanduser("~/projects/black"))
     DEFAULT_RUNS = os.path.join(LANES_ROOT, "sim-runs")
+elif IS_LINUX:
+    _BUILDS = _setting("paths.builds") or "/mnt/dev_1/openblack/builds"
+    DEFAULT_BUILDS = os.environ.get("OB_BUILDS", _BUILDS)
+    DEFAULT_GAME_PATH = os.environ.get("OB_GAME_PATH", _setting("paths.gameData") or "/mnt/dev_1/projects/black")
+    DEFAULT_RUNS = os.path.join(os.path.dirname(_BUILDS.rstrip("/")), "sim-runs")
 else:
     DEFAULT_BUILDS = os.environ.get("OB_BUILDS", "E:/openblack/builds")
     DEFAULT_GAME_PATH = os.environ.get("OB_GAME_PATH", "C:/projects/black")
     DEFAULT_RUNS = "E:/openblack/sim-runs"
 
 
-# The address of the error reports for test runs: a closed port of the loopback, so that no report of a test run of a
-# shipping build reaches the live Sentry project (the SENTRY_DSN of the environment comes first in the game)
-NO_REPORTS_DSN = "http://test@127.0.0.1:9/0"
+def _default_chrome():
+    """Chrome of this computer: OB_CHROME, else the Windows install folder, else the first Chrome or Chromium on PATH"""
+    if os.environ.get("OB_CHROME"):
+        return os.environ["OB_CHROME"]
+    if os.name == "nt":
+        return "C:/Program Files/Google/Chrome/Application/chrome.exe"
+    names = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome")
+    return next((found for found in map(shutil.which, names) if found), "google-chrome")
+
+
+DEFAULT_CHROME = _default_chrome()
+
+
+def run_headless():
+    """On Linux, starts this script again under xvfb-run, so the games that it starts draw on a virtual X display: they
+    do not open on the desktop and a person at the desktop cannot change their window size. All the games of the
+    script use the one display. OB_HEADLESS=0 keeps the desktop display. Returns when no new start is necessary (not
+    Linux, already under xvfb-run, OB_HEADLESS=0, or no xvfb-run)."""
+    if not IS_LINUX or os.environ.get("OB_HEADLESS", "1") == "0" or os.environ.get("OB_XVFB") == "1":
+        return
+    xvfb = shutil.which("xvfb-run")
+    if xvfb is None:
+        print("note: no xvfb-run (Debian package xvfb): the games open on the desktop display", file=sys.stderr)
+        return
+    sys.stdout.flush()
+    sys.stderr.flush()
+    environment = dict(os.environ, OB_XVFB="1")
+    command = [sys.executable, *getattr(sys, "orig_argv", [sys.executable, *sys.argv])[1:]]
+    os.execve(xvfb, [xvfb, "-a", "-s", "-screen 0 1920x1080x24", *command], environment)
+
+
+# The SENTRY_DSN value that stops all the error reports of the test runs. A shipping build has the DSN of the live Sentry
+# project in it, and this value also stops the reports to that DSN.
+NO_REPORTS_DSN = "off"
 
 
 def close_error_reports():
-    """Gives the programs that this script starts a closed error report address, unless the caller set SENTRY_DSN
-    on purpose. A shipping build has the address of the live reports in it."""
+    """Stops the error reports of the programs that this script starts (SENTRY_DSN "off"), unless the caller set
+    SENTRY_DSN on purpose. A shipping build has the address of the live reports in it."""
     if not os.environ.get("SENTRY_DSN"):
         os.environ["SENTRY_DSN"] = NO_REPORTS_DSN
 
@@ -112,6 +167,18 @@ def _switch_safe_path(path, cwd):
     return next((form for form in forms if launch_switch_in(form) is None), None)
 
 
+# The programs that start the game in a container, and their options that take a folder of this computer. The game in
+# the container does not see the value of these options: it sees only the folder in the container.
+CONTAINER_PROGRAMS = ("docker",)
+CONTAINER_FOLDER_OPTIONS = ("-v", "--volume", "--mount", "-w", "--workdir")
+
+
+def _is_container_program(executable):
+    """True when the program starts the game in a container (docker)"""
+    name = os.path.splitext(os.path.basename(executable))[0].lower()
+    return name in CONTAINER_PROGRAMS
+
+
 def switch_safe_command(command, cwd):
     """The program and the arguments to start a game with, so that no path starts a switch of the original game.
 
@@ -130,7 +197,13 @@ def switch_safe_command(command, cwd):
     if not os.path.dirname(executable):
         executable = shutil.which(executable) or executable
     arguments = [os.path.basename(executable)]
-    for argument in command[1:]:
+    container = _is_container_program(executable)
+    for index, argument in enumerate(command[1:], start=1):
+        # The container program reads its folder options itself and gives the game only the paths in the container
+        if container and (command[index - 1] in CONTAINER_FOLDER_OPTIONS
+                          or argument.split("=", 1)[0] in CONTAINER_FOLDER_OPTIONS):
+            arguments.append(argument)
+            continue
         prefix, value = "", argument
         if argument.startswith("--") and "=" in argument:
             prefix, value = argument.split("=", 1)

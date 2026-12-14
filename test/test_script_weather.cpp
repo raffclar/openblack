@@ -452,3 +452,26 @@ TEST(ScriptWeather, AStormWithNoSpeedStaysAtItsPoint)
 	EXPECT_EQ(storm.currentPosition, storm.position);
 	EXPECT_EQ(storm.position, glm::vec3(3.0f, 0.0f, 4.0f));
 }
+
+// SET_HEADING_AND_SPEED gives the storm of a weather thing a wind of eight times the velocity across and along the land
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(ScriptWeather, AHeadingAndSpeedGiveTheStormOfAWeatherThingItsWind)
+{
+	Storm storm {};
+	storm.position = {100.0f, 0.0f, 200.0f};
+	storm.destination = storm.position;
+	weather::SetMovement(storm, {1.99f, 50.0f, -3.2f});
+	// The wind is cut towards zero: 15.92 gives 15 and -25.6 gives -25. The height of the velocity is not used.
+	EXPECT_EQ(storm.effect.windX, 15);
+	EXPECT_EQ(storm.effect.windZ, -25);
+	// The storm does not travel along the velocity
+	EXPECT_EQ(storm.position, storm.destination);
+	// A wind past a byte is held at 127 each way
+	weather::SetMovement(storm, {40.0f, 0.0f, -100.0f});
+	EXPECT_EQ(storm.effect.windX, 127);
+	EXPECT_EQ(storm.effect.windZ, -127);
+	// A thing that is at the place already has no velocity, thus no wind
+	weather::SetMovement(storm, {0.0f, 0.0f, 0.0f});
+	EXPECT_EQ(storm.effect.windX, 0);
+	EXPECT_EQ(storm.effect.windZ, 0);
+}

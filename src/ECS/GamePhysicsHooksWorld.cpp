@@ -183,8 +183,8 @@ std::optional<VillagerStates> GamePhysicsHooksWorld::VillagerStateOf(entt::entit
 	{
 		return std::nullopt;
 	}
-	return Locator::livingActionSystem::value().VillagerGetState(*action,
-	                                                             final ? LivingAction::Index::Final : LivingAction::Index::Top);
+	const auto& living = Locator::livingActionSystem::value();
+	return final ? living.VillagerGetFinalState(*action) : living.VillagerGetState(*action, LivingAction::Index::Top);
 }
 
 std::optional<uint32_t> GamePhysicsHooksWorld::StartHeartBeamSource(glm::vec3 position, PlayerNames player)
@@ -343,6 +343,14 @@ void GamePhysicsHooksWorld::SetDying(entt::entity animal)
 	if (Locator::animalSystem::has_value())
 	{
 		Locator::animalSystem::value().SetDying(animal);
+	}
+}
+
+void GamePhysicsHooksWorld::ExitFinalState(entt::entity animal)
+{
+	if (Locator::animalSystem::has_value())
+	{
+		Locator::animalSystem::value().ExitFinalState(animal);
 	}
 }
 

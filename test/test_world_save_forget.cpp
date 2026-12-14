@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 
 #include "ECS/Archetypes/CloudArchetype.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Alignment.h"
 #include "ECS/Components/Cloud.h"
 #include "ECS/Components/ComputerPlayer.h"
@@ -29,6 +30,7 @@
 #include "ECS/Components/PlayerStatistics.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
+#include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/ComputerHand.h"
 #include "ECS/ComputerMind.h"
@@ -308,4 +310,59 @@ TEST(WorldSaveForget, ASaveHasTheValuesThatItsLoadGivesBack)
 	EXPECT_EQ(registry.Get<const ecs::components::PlayerStatistics>(god).startAlignment, -0.5f);
 	EXPECT_EQ(registry.Context().globalStatistics.townsAtStart, 7u);
 	EXPECT_TRUE(registry.Get<const ecs::components::FootpathFinder>(path).plan.has_value());
+}
+
+// The load of a saved game shows each creature at its own size, so a saved game writes this size and the scale of the
+// body. The size that the creature showed at the save, such as the size at the start of its turn, comes back after the
+// save.
+TEST(WorldSaveForget, ASavedGameWritesTheSizeThatTheLoadShows)
+{
+	using ecs::archetypes::CreatureArchetype;
+	using ecs::components::Creature;
+	using ecs::components::Transform;
+	ecs::Registry registry;
+	const auto grown = registry.Create();
+	registry.Assign<Creature>(grown, Creature {.species = CreatureType::Tiger, .size = 0.25f, .shownSize = 0.24f});
+	registry.Assign<Transform>(grown,
+	                           Transform {.position = glm::vec3(0.0f), .rotation = glm::mat3(1.0f), .scale = glm::vec3(0.5f)});
+	const auto big = registry.Create();
+	registry.Assign<Creature>(big, Creature {.species = CreatureType::Cow, .size = 6.0f, .shownSize = 0.22f});
+	const auto newborn = registry.Create();
+	registry.Assign<Creature>(newborn, Creature {.species = CreatureType::GiantApe, .size = 1.5f});
+	registry.Assign<Transform>(newborn,
+	                           Transform {.position = glm::vec3(0.0f), .rotation = glm::mat3(1.0f), .scale = glm::vec3(0.75f)});
+
+	// The world as the load gives it back
+	ecs::Registry loaded;
+	for (const auto entity : {grown, big, newborn})
+	{
+		const auto copy = loaded.Create();
+		loaded.Assign<Creature>(copy, registry.Get<const Creature>(entity));
+		if (const auto* transform = registry.TryGet<const Transform>(entity); transform != nullptr)
+		{
+			loaded.Assign<Transform>(copy, *transform);
+		}
+		CreatureArchetype::ShowOwnSize(loaded, copy);
+		EXPECT_EQ(copy, entity);
+	}
+
+	{
+		const ecs::world_save::SavedGameForm form(registry, false);
+		for (const auto entity : {grown, big, newborn})
+		{
+			EXPECT_EQ(registry.Get<const Creature>(entity).shownSize, loaded.Get<const Creature>(entity).shownSize);
+		}
+		EXPECT_EQ(registry.Get<const Creature>(grown).shownSize, std::optional<float>(0.25f));
+		EXPECT_EQ(registry.Get<const Creature>(big).shownSize, std::optional<float>(4.0f));
+		EXPECT_EQ(registry.Get<const Transform>(grown).scale, loaded.Get<const Transform>(grown).scale);
+		EXPECT_EQ(registry.Get<const Transform>(grown).scale,
+		          glm::vec3(CreatureArchetype::DrawnScale(CreatureType::Tiger, 0.25f)));
+		EXPECT_EQ(registry.Get<const Transform>(newborn).scale, loaded.Get<const Transform>(newborn).scale);
+	}
+	EXPECT_EQ(registry.Get<const Creature>(grown).shownSize, std::optional<float>(0.24f));
+	EXPECT_EQ(registry.Get<const Creature>(big).shownSize, std::optional<float>(0.22f));
+	EXPECT_FALSE(registry.Get<const Creature>(newborn).shownSize.has_value());
+	EXPECT_EQ(registry.Get<const Transform>(grown).scale, glm::vec3(0.5f));
+	EXPECT_EQ(registry.Get<const Transform>(newborn).scale, glm::vec3(0.75f));
+	EXPECT_FALSE(registry.AllOf<Transform>(big));
 }

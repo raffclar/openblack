@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <span>
@@ -172,6 +173,10 @@ public:
 	/// account. The browser game uses the sign-in of the site. The desktop uses the refresh token that the store keeps.
 	/// The push channel does not open, and the player sees no result.
 	virtual void SignInAtStart() {}
+	/// The access token of the session, for a request that the game sends itself, for example a download of the game
+	/// files. When the token stops within the margin, the client starts a refresh, and the old token stays usable until
+	/// the new one comes. None when the player is not logged in, or the token stopped.
+	[[nodiscard]] virtual std::optional<std::string> AccessTokenFor(std::chrono::seconds /*margin*/) { return std::nullopt; }
 	/// Ends the session here, or every session of the account. The client forgets the tokens also when the lobby does
 	/// not answer.
 	virtual void Logout(bool everywhere, LobbyCallback<LobbyDone> callback) = 0;

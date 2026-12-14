@@ -1447,7 +1447,7 @@ SourceId AudioManager::CreateSource(Sound& sound, const VoiceStart& start)
 		}
 		if (region && queued.part != SamplePart::Whole)
 		{
-			const auto frames = FramesOf(queued.part, *region, sound.frames);
+			[[maybe_unused]] const auto frames = FramesOf(queued.part, *region, sound.frames);
 			SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Sound {} queues frames {} to {} of {} frames {} times", sound.name,
 			                    frames.first, frames.end, sound.frames, queued.copies);
 		}

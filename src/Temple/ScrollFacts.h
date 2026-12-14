@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -107,6 +108,51 @@ enum class Content
 	LibraryDidYouKnow,
 	LibraryHistory,
 };
+/// The number of scrolls in the temple's rooms, one for each content
+inline constexpr size_t k_ContentCount = static_cast<size_t>(Content::LibraryHistory) + 1;
+
+/// What the temple keeps of its scrolls from one visit to the next. Each room keeps how far the player turned each of
+/// its scrolls. No visit to a room puts its scrolls back to their tops. A new temple has all the scrolls at their tops.
+struct KeptScrolls
+{
+	/// How far the player turned each scroll, in texels from its top, by content
+	std::array<int32_t, k_ContentCount> positions {};
+	/// The text of the save game room's scroll is in front of the scroll, as the last frame that drew the room left it
+	bool saveGameInFront {false};
+
+	[[nodiscard]] constexpr int32_t PositionOf(Content content) const { return positions.at(static_cast<size_t>(content)); }
+	constexpr void SetPosition(Content content, int32_t position) { positions.at(static_cast<size_t>(content)) = position; }
+	bool operator==(const KeptScrolls&) const = default;
+};
+
+/// The scrolls that the next visit shows after a change of land. The start of each game and each load make a new temple,
+/// which puts every scroll back to its top. A change of land in the same game keeps the scrolls as they were.
+[[nodiscard]] constexpr KeptScrolls ScrollsAfterLandChange(const KeptScrolls& kept, bool newTemple) noexcept
+{
+	return newTemple ? KeptScrolls {} : kept;
+}
+
+/// How a drag of a scroll turns it
+struct DragRule
+{
+	/// The scroll whose position the drag starts from and clamps to the end of its text
+	Content from;
+	/// Whether the drag moves that position by the movement of the mouse
+	bool followsMouse;
+	bool operator==(const DragRule&) const = default;
+};
+/// How a drag of a scroll turns it. A drag of each scroll moves the scroll by the movement of the mouse, with one
+/// exception. A drag of the library's story history does not use the mouse. It gives the story history the position of
+/// the library's miracles scroll, clamped to the end of the text of the miracles scroll. The game does this, thus
+/// openblack does too.
+[[nodiscard]] constexpr DragRule DragRuleOf(Content content) noexcept
+{
+	if (content == Content::LibraryHistory)
+	{
+		return {.from = Content::LibraryMiracles, .followsMouse = false};
+	}
+	return {.from = content, .followsMouse = true};
+}
 
 /// The number of the illness text that the attributes scroll shows, of the five HELP_TEXT_HOW_ILL texts from 0. The
 /// scroll multiplies the illness by 5 and removes the fraction. It compares the result as an unsigned number, so a

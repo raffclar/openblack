@@ -17,6 +17,8 @@
 #include <functional>
 #include <iterator>
 #include <numbers>
+#include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -263,9 +265,10 @@ WeatherSystem::WeatherSystem()
 
 void WeatherSystem::SaveState(reflection::BinaryWriter& out) const
 {
-	// The grid of the atmosphere is worked out again from the storms and the climates when it is next needed
-	reflection::Save(out, _climateSystemEnabled);
-	reflection::Save(out, _stormCreationEnabled);
+	// The grid of the atmosphere is worked out again from the storms and the climates when it is next needed. A saved game
+	// keeps the two switches of the scripts on, because its load sets them on.
+	reflection::Save(out, _savedGameForm || _climateSystemEnabled);
+	reflection::Save(out, _savedGameForm || _stormCreationEnabled);
 	reflection::Save(out, _turn);
 	reflection::Save(out, _day);
 	reflection::Save(out, _season);
@@ -292,6 +295,13 @@ bool WeatherSystem::LoadState(reflection::BinaryReader& in)
 	reflection::Load(in, _activeStorms);
 	reflection::Load(in, _nextStormSerial);
 	reflection::Load(in, _forcedStorm);
+	// The load of a saved game sets the two switches of the scripts on, because the game clears the land before it loads.
+	// Thus a load stops a pause of the climate that a script started.
+	if (_savedGameForm)
+	{
+		_climateSystemEnabled = true;
+		_stormCreationEnabled = true;
+	}
 	// A game that the player loads starts with calm background weather. The original game also writes the background weather in
 	// its save, but sets it to calm again after the load reads it.
 	_background = {};
@@ -313,6 +323,9 @@ void WeatherSystem::Reset()
 	_climateSystemEnabled = true;
 	_stormCreationEnabled = true;
 	_forcedStorm = entt::null;
+	// The turns of a new land start at 0. The climates that the land's script makes before the first turn thus take the
+	// month of turn 0, not the month of the last turn of the land before.
+	_turn = 0;
 	// A new land starts on day 0 of the month in spring. The first turn that has another day of the month is a new day.
 	_day = 0;
 	_season = 0;
@@ -371,16 +384,13 @@ const GClimateInfo& WeatherSystem::GetInfo(const Climate& climate) const
 	return infos.at(std::min<size_t>(climate.info, infos.size() - 1));
 }
 
-entt::entity WeatherSystem::FindClimate(int32_t index) const
+entt::entity WeatherSystem::FindClimate(int32_t index)
 {
-	entt::entity found = entt::null;
-	Locator::entitiesRegistry::value().Each<const Climate>([index, &found](entt::entity entity, const Climate& climate) {
-		if (climate.index == index)
-		{
-			found = entity;
-		}
-	});
-	return found;
+	const auto& registry = Locator::entitiesRegistry::value();
+	const std::span<const std::pair<uint32_t, entt::entity>> climates = ClimatesNewestFirst();
+	return climate_rules::FindNewestWithIndex(
+	           climates, index, [&registry](entt::entity entity) { return registry.Get<const Climate>(entity).index; })
+	    .value_or(entt::null);
 }
 
 uint32_t WeatherSystem::NextClimateSerial() const
@@ -462,7 +472,8 @@ void WeatherSystem::CreateClimate(int32_t index, uint32_t info, const map_coords
                                   float radius2)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	if (const auto existing = FindClimate(index); existing != entt::null)
+	if (const auto existing = climate_rules::NewClimateRemovesOld(index) ? FindClimate(index) : entt::null;
+	    existing != entt::null)
 	{
 		for (const auto storm : registry.Get<Climate>(existing).storms)
 		{
@@ -511,9 +522,21 @@ void WeatherSystem::SetClimateRain(int32_t index, float desire, int32_t dryDays,
 	climate.raining = (raining & 1) != 0;
 }
 
+entt::entity WeatherSystem::GlobalClimateForSetter(std::string_view command)
+{
+	// The game writes the values of these commands into its global climate with no test. When the land has no global
+	// climate yet, the game writes through a null pointer and stops. openblack makes the global climate and continues.
+	if (FindClimate(0) == entt::null)
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "{} for the global climate before the land made one: the game stops here",
+		                   command);
+	}
+	return GetGlobalClimate();
+}
+
 void WeatherSystem::SetClimateTemperature(int32_t index, float temperature, float targetTemperature)
 {
-	const auto entity = index == 0 ? GetGlobalClimate() : FindClimate(index);
+	const auto entity = index == 0 ? GlobalClimateForSetter("CREATE_WEATHER_CLIMATE_TEMP") : FindClimate(index);
 	if (entity == entt::null)
 	{
 		return;
@@ -525,7 +548,7 @@ void WeatherSystem::SetClimateTemperature(int32_t index, float temperature, floa
 
 void WeatherSystem::SetClimateWind(int32_t index, float windX, float windZ, float angle)
 {
-	const auto entity = index == 0 ? GetGlobalClimate() : FindClimate(index);
+	const auto entity = index == 0 ? GlobalClimateForSetter("CREATE_WEATHER_CLIMATE_WIND") : FindClimate(index);
 	if (entity == entt::null)
 	{
 		return;
@@ -538,7 +561,9 @@ void WeatherSystem::SetClimateWind(int32_t index, float windX, float windZ, floa
 
 void WeatherSystem::AddLandStorm(int32_t climateIndex, const script_weather::LandStorm& land)
 {
-	const auto climateEntity = climateIndex == 0 ? GetGlobalClimate() : FindClimate(climateIndex);
+	// The game finds the climate by its index, also the global climate. It does not make a global climate here. Thus it
+	// adds no storm to the global climate before the land made one.
+	const auto climateEntity = FindClimate(climateIndex);
 	if (climateEntity == entt::null)
 	{
 		return;
@@ -1367,17 +1392,9 @@ entt::entity WeatherSystem::AddStandingStorm(const script_weather::LandStorm& la
 
 void WeatherSystem::SetBackgroundWeather(const components::WeatherInfo& weather)
 {
+	// The cells of the atmosphere that the game worked out in this turn keep the old background weather. The next turn
+	// makes all the cells stale, thus the change shows everywhere from the next turn.
 	_background = weather;
-	// Every cell of the atmosphere is worked out again
-	++_stamp;
-	if (_stamp == 0)
-	{
-		for (auto& cell : _grid)
-		{
-			cell.stamp = 0;
-		}
-		_stamp = 1;
-	}
 }
 
 void WeatherSystem::EndStorm(entt::entity entity)

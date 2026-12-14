@@ -989,6 +989,11 @@ std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::S
 	}
 	// The box shows first, as a frame of its own, and stays on the screen while the game saves
 	ShowSaveBox(slot, false);
+	// Each save also writes the help record of the player to its file in the profile folder
+	if (_helpRecordFile.write)
+	{
+		_helpRecordFile.write();
+	}
 	const auto started = std::chrono::steady_clock::now();
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto land = LandNumber();
@@ -1248,6 +1253,12 @@ void SaveGameSystem::ReportWriteProblems()
 bool SaveGameSystem::Load(uint32_t slot)
 {
 	const bool loaded = LoadSlot(slot);
+	// The help record of the player comes from its file again. The help that the player got after the last write of
+	// the file goes.
+	if (loaded && _helpRecordFile.read)
+	{
+		_helpRecordFile.read();
+	}
 	// A game that loads makes the hand forget the path of its gesture
 	if (loaded && Locator::gestureSystem::has_value())
 	{
@@ -1401,7 +1412,9 @@ bool SaveGameSystem::LoadSlot(uint32_t slot)
 
 std::vector<uint8_t> SaveGameSystem::WorldState()
 {
-	return WorldStateLater()();
+	std::vector<uint8_t> bytes;
+	WorldStateLater()([&bytes](std::span<const uint8_t> part) { bytes.insert(bytes.end(), part.begin(), part.end()); });
+	return bytes;
 }
 
 void SaveGameSystem::PrepareWorldState()
@@ -1410,7 +1423,7 @@ void SaveGameSystem::PrepareWorldState()
 	std::ignore = WorldStateLater();
 }
 
-std::function<std::vector<uint8_t>()> SaveGameSystem::WorldStateLater()
+std::function<void(const SaveGameSystemInterface::WorldStateSink&)> SaveGameSystem::WorldStateLater()
 {
 	FinishSplitTurn();
 	auto& registry = Locator::entitiesRegistry::value();
@@ -1453,14 +1466,21 @@ std::function<std::vector<uint8_t>()> SaveGameSystem::WorldStateLater()
 	{
 		lastChunks->push_back(std::move(*channel));
 	}
-	return [world = std::make_shared<gamesave::WorldFile>(std::move(world)), whole, lastChunks]() {
-		auto file = *world;
+	// The bytes are the bytes of gamesave::Write of the file of all these chunks. Each block of the whole world makes its
+	// bytes only when the sink is ready for them, and lets them go after.
+	return [world = std::make_shared<gamesave::WorldFile>(std::move(world)), whole, lastChunks](const WorldStateSink& sink) {
+		const auto put = [&sink](const gamesave::Chunk& chunk) {
+			sink(gamesave::WriteChunkHead(chunk));
+			sink(chunk.bytes);
+		};
+		const auto count = world->chunks.size() + whole->size() + lastChunks->size();
+		sink(gamesave::WriteHead(world->version, world->attempts, static_cast<uint32_t>(count)));
+		std::ranges::for_each(world->chunks, put);
 		for (const auto& pending : *whole)
 		{
-			file.chunks.push_back({.tag = pending.tag, .bytes = pending.bytes()});
+			put({.tag = pending.tag, .bytes = pending.bytes()});
 		}
-		file.chunks.insert(file.chunks.end(), lastChunks->begin(), lastChunks->end());
-		return gamesave::Write(file);
+		std::ranges::for_each(*lastChunks, put);
 	};
 }
 
@@ -1588,6 +1608,17 @@ bool SaveGameSystem::LoadWholeWorld(uint32_t slot, const gamesave::WorldFile& wo
 	if (bookmarks.has_value())
 	{
 		Locator::cameraBookmarkSystem::value().KeepPlayerBookmarks(*bookmarks);
+	}
+	// The load of a saved game gives each creature its mind file again, and the body then shows its own size. The shown
+	// size of the save, such as the small size in a temple's pen, comes back only at the next turn of the creature. A
+	// world state keeps the shown size, so that the computer that joins shows what the host shows.
+	if (kind == ecs::world_save::LoadKind::SavedGame)
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		for (const auto creature : CreaturesInOrder())
+		{
+			ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, creature);
+		}
 	}
 	// After the load of a saved game, only the open block of the game before the load waits for the next turn
 	if (kind == ecs::world_save::LoadKind::SavedGame)
@@ -1801,6 +1832,8 @@ bool SaveGameSystem::ImportVanillaWorld(uint32_t slot, std::span<const uint8_t> 
 	ImportVanillaHeldCasts(*read.world, made, effects);
 	// The seeds take their icons and their spells, and the hands take their seeds
 	ImportVanillaSeedLinks(*read.world, made);
+	// The missionaries that preach in the towns of the file, before the reactions that they come from
+	ImportVanillaMissionaries(*read.world, made);
 	// The reactions of the file and their dances, when the things that they come from are made
 	ImportVanillaReactions(*read.world, made);
 	// The walkers take the circles of their walks when all the things of the file are made

@@ -9,7 +9,6 @@
 
 #define LOCATOR_IMPLEMENTATIONS 1
 
-#include <cmath>
 #include <cstdint>
 
 #include <algorithm>
@@ -37,22 +36,6 @@
 using namespace openblack;
 using namespace openblack::ecs::components;
 namespace land = openblack::ecs::creature_exploration_land;
-
-namespace
-{
-/// Whether the cell of the land under a place has water in it. A place off the land has no water.
-bool InWater(const LandIslandInterface& terrain, glm::vec2 place)
-{
-	const auto x = static_cast<int32_t>(std::floor(place.x / creature_route::k_CellSize));
-	const auto z = static_cast<int32_t>(std::floor(place.y / creature_route::k_CellSize));
-	if (x < 0 || z < 0 || x >= creature_route::k_CellsPerSide || z >= creature_route::k_CellsPerSide)
-	{
-		return false;
-	}
-	const auto* cell = terrain.FindCell(glm::u16vec2(static_cast<uint16_t>(x), static_cast<uint16_t>(z)));
-	return cell != nullptr && cell->properties.hasWater != 0;
-}
-} // namespace
 
 std::optional<creature_drink::Place> ecs::systems::mind_detail::DrinkPlaceOf(entt::entity creature)
 {
@@ -103,7 +86,11 @@ std::optional<creature_drink::Place> ecs::systems::mind_detail::DrinkPlaceOf(ent
 	creature_drink::Place place {
 	    .sea = land::FindPlace(creature, creature_exploration::Kind::Sea, coast, false).value_or(k_Corner)};
 	// A creature that stands in the water already only turns to the sea
-	if (!InWater(terrain, from))
+	const auto cellWater = [&terrain](glm::u16vec2 cell) -> std::optional<bool> {
+		const auto* found = terrain.FindCell(cell);
+		return found != nullptr ? std::optional<bool>(found->properties.hasWater != 0) : std::nullopt;
+	};
+	if (!creature_drink::InWater(from, cellWater))
 	{
 		const auto stand = standAt(coast);
 		if (!stand.has_value())

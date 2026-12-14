@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include <optional>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -56,6 +57,19 @@ TEST(StartRules, OnlyPlainPathsInTheScriptsFolderAreLands)
 	EXPECT_FALSE(IsLandPath("Playgrounds/../../x.txt"));
 	EXPECT_FALSE(IsLandPath("Playgrounds\\..\\..\\x.txt"));
 	EXPECT_FALSE(IsLandPath(".."));
+}
+
+TEST(StartRules, AGeneratedLandHasAPathWithNoFile)
+{
+	EXPECT_TRUE(IsGeneratedLandPath("landgen:7"));
+	EXPECT_TRUE(IsGeneratedLandPath("landgen:7;ranges=5;wind=-1"));
+	// A generated land is not a file of the Scripts folder
+	EXPECT_FALSE(IsLandPath("landgen:7"));
+	EXPECT_FALSE(IsGeneratedLandPath("landgen:"));
+	EXPECT_FALSE(IsGeneratedLandPath("Land1.txt"));
+	EXPECT_FALSE(IsGeneratedLandPath("landgen:7/../x.txt"));
+	EXPECT_FALSE(IsGeneratedLandPath("landgen:7\\x"));
+	EXPECT_FALSE(IsGeneratedLandPath("landgen:" + std::string(game_socket::k_MostLandNameBytes, '7')));
 }
 
 TEST(StartRules, ThePlayerRepliesWithTheChecksumOfItsLandFile)

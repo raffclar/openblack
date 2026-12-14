@@ -98,8 +98,9 @@ inline constexpr float k_GrainFlowSpan = 0.25f;
 /// one, picked by the tick count
 inline constexpr uint32_t k_BigThud = 200;
 [[nodiscard]] uint32_t PileSoundSample(ResourceType type, uint32_t amount, uint32_t tick);
-/// The piles in the hand make no thud when added to
-[[nodiscard]] bool Thuds(PotInfo type);
+/// Only a pile of food or wood makes a thud when it gets food or wood. A pot that is not a pile, as a fish or a log
+/// that a creature puts down, makes no thud. The piles in the hand make no thud.
+[[nodiscard]] bool Thuds(PotInfo type, PotType potType);
 
 /// Food and wood poured at a point go first to what takes them in the map cell under it, then in the cells about it,
 /// spiralling out: these are the nine cells, from the point's own, as whole cells across and along

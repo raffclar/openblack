@@ -7,6 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <algorithm>
 #include <array>
 
 #include <gtest/gtest.h>
@@ -223,4 +224,31 @@ TEST(AnimalWanderStart, AWolfOfTheWolfMiracleStartsItsOwnLegAfterALanding)
 	// The game sends every landed animal through the flock merge, the miracle's wolves also. A wolf then starts its
 	// leg about its leader, and not as a bird leader does
 	EXPECT_EQ(animals::WanderStartOf(false, false, true), animals::WanderStart::SpellWolf);
+}
+
+TEST(AnimalReactions, AnAnimalThatLeavesAMoveStateClearsItsTarget)
+{
+	// A lion that the hand picks up during its chase clears its prey. The walks, the move in a flock, the walk that
+	// looks about and the special move of a bird have the same exit
+	constexpr std::array<uint8_t, 9> k_MoveStates {1, 2, 3, 27, 28, 29, 41, 42, 44};
+	for (uint8_t state = 0; state < 60; ++state)
+	{
+		const bool move = std::ranges::find(k_MoveStates, state) != k_MoveStates.end();
+		EXPECT_EQ(animals::ExitClearsTarget(state), move) << static_cast<int>(state);
+	}
+}
+
+TEST(AnimalReactions, AnAnimalThatLeavesAnotherStateKeepsItsTarget)
+{
+	// The pounce, the start of the meal, the meal, a reaction and the state of the hand keep the target
+	constexpr uint8_t k_Pounce = 40;
+	constexpr uint8_t k_StartToEat = 38;
+	constexpr uint8_t k_Eat = 33;
+	constexpr uint8_t k_Fleeing = 6;
+	constexpr uint8_t k_InHand = 24;
+	EXPECT_FALSE(animals::ExitClearsTarget(k_Pounce));
+	EXPECT_FALSE(animals::ExitClearsTarget(k_StartToEat));
+	EXPECT_FALSE(animals::ExitClearsTarget(k_Eat));
+	EXPECT_FALSE(animals::ExitClearsTarget(k_Fleeing));
+	EXPECT_FALSE(animals::ExitClearsTarget(k_InHand));
 }

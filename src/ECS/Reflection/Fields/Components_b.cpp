@@ -50,5 +50,6 @@ void openblack::ecs::reflection::RegisterFields_Components_b(entt::meta_ctx& con
 	    .Field<&components::BuildingPiece::parent>("parent")
 	    .Field<&components::BuildingPiece::sourceMesh>("sourceMesh")
 	    .Field<&components::BuildingPiece::turnsLeft>("turnsLeft")
-	    .Field<&components::BuildingPiece::drawMesh>("drawMesh");
+	    .Field<&components::BuildingPiece::drawMesh>("drawMesh")
+	    .Field<&components::BuildingPiece::snow>("snow");
 }

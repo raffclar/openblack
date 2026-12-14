@@ -85,9 +85,9 @@ uint32_t TextureSetOf(PlayerNames owner)
 	return static_cast<uint32_t>(owner) & 3;
 }
 
-TempleExteriorMorph::Blend BlendOf(const TempleExterior& exterior, PlayerNames owner)
+TempleExteriorMorph::Blend BlendOf(glm::vec2 look, PlayerNames owner)
 {
-	return {.look = {exterior.size, exterior.alignment}, .textureSet = TextureSetOf(owner)};
+	return {.look = look, .textureSet = TextureSetOf(owner)};
 }
 } // namespace
 
@@ -137,19 +137,20 @@ void TempleExteriorSystem::UpdateTurn()
 		    }
 		    // Each turn the own temple of the player grows toward its player's goodness, and toward the size that the turn
 		    // of its player gave it. An older temple of the player keeps its look.
+		    const glm::vec2 before {exterior.size, exterior.alignment};
 		    if (ecs::own_temple::Of(registry, temple.owner) == entity)
 		    {
-			    exterior.alignmentTarget = (alignment.GetPlayerAlignment(temple.owner) + 1.0f) * 0.5f;
+			    exterior.alignmentTarget = TempleExteriorMorph::AlignmentTarget(alignment.GetPlayerAlignment(temple.owner));
 			    exterior.alignment = TempleExteriorMorph::Step(exterior.alignment, exterior.alignmentTarget);
 			    exterior.size = TempleExteriorMorph::Step(exterior.size, exterior.sizeTarget);
 		    }
 		    const glm::vec2 look {exterior.size, exterior.alignment};
 		    // A loaded game has the look but not the blended mesh, which is made again
 		    const bool meshLoaded = Locator::resources::value().GetMeshes().Contains(mesh.id);
-		    if (TempleExteriorMorph::NeedsBlend(exterior.morphed, look, meshLoaded))
+		    if (const auto blend = TempleExteriorMorph::TurnBlend(exterior.morphed, before, look, meshLoaded))
 		    {
-			    Morph(entity, mesh, exterior, temple.owner, made);
-			    exterior.morphed = look;
+			    Morph(entity, mesh, *blend, temple.owner, made);
+			    exterior.morphed = *blend;
 		    }
 	    });
 	FinishMorphs(made);
@@ -179,7 +180,8 @@ void TempleExteriorSystem::NoteSizeTarget(PlayerNames player, std::optional<floa
 void TempleExteriorSystem::FindAfterLoad()
 {
 	// The save keeps the look that each temple's mesh was blended for, but not the blended mesh. The mesh is made again
-	// before the first frame is drawn, with no step toward the targets. A mesh in the cache does not prevent this,
+	// for that look before the first frame is drawn. The look of the last blend stays as the save keeps it, so the next
+	// blend comes at the same turn as in the game with no load. A mesh in the cache does not prevent this,
 	// because this computer can have blended it for the world before the load.
 	// The mesh that this computer blended for the same look and textures stays, as a world state of the same world
 	// brings it again.
@@ -190,10 +192,11 @@ void TempleExteriorSystem::FindAfterLoad()
 	    [this, &meshes, &made](const entt::entity entity, const Temple& temple, const TempleExterior& exterior, Mesh& mesh) {
 		    const auto kept = _blends.find(mesh.id);
 		    const bool inCache = kept != _blends.end() && mesh.id == OwnMeshId(entity) && meshes.Contains(mesh.id);
-		    if (TempleExteriorMorph::BlendsAfterLoad(exterior.morphed, inCache ? std::optional(kept->second) : std::nullopt,
-		                                             BlendOf(exterior, temple.owner)))
+		    const auto blend = TempleExteriorMorph::BlendAfterLoad(
+		        exterior.morphed, inCache ? std::optional(kept->second) : std::nullopt, TextureSetOf(temple.owner));
+		    if (blend.has_value())
 		    {
-			    Morph(entity, mesh, exterior, temple.owner, made);
+			    Morph(entity, mesh, blend->look, temple.owner, made);
 		    }
 	    });
 	FinishMorphs(made);
@@ -222,8 +225,7 @@ void TempleExteriorSystem::ForgetLand()
 	_spareShapesSource.reset();
 }
 
-void TempleExteriorSystem::Morph(entt::entity entity, Mesh& mesh, const TempleExterior& exterior, PlayerNames owner,
-                                 MadeBlends& made)
+void TempleExteriorSystem::Morph(entt::entity entity, Mesh& mesh, glm::vec2 look, PlayerNames owner, MadeBlends& made)
 {
 	using namespace TempleExteriorMorph;
 	auto& resources = Locator::resources::value();
@@ -236,7 +238,6 @@ void TempleExteriorSystem::Morph(entt::entity entity, Mesh& mesh, const TempleEx
 
 	// The temple's vertices, each the blend of the four meshes' about its look. A temple with the same look as a temple
 	// before it in the call uses the same blend.
-	const glm::vec2 look {exterior.size, exterior.alignment};
 	auto shape = std::ranges::find_if(made.shapes, [&look](const auto& kept) { return kept.first == look; });
 	if (shape == made.shapes.end())
 	{
@@ -252,28 +253,49 @@ void TempleExteriorSystem::Morph(entt::entity entity, Mesh& mesh, const TempleEx
 		{
 			_spareShapes.pop_back();
 		}
-		// The sum of the meshes by their weights goes into the vertices, which start at zero. Each value of a vertex
-		// (its place, its texture coordinates and its normal) is a float that takes the same weight, so the sum reads
-		// the vertices as one row of floats.
+		// The blend reads the vertices as one row of floats. Each value of a vertex (its place, its texture coordinates
+		// and its normal) is a float that takes the same weight.
 		static_assert(std::is_standard_layout_v<l3d::L3DVertex> && sizeof(l3d::L3DVertex) == 8 * sizeof(float));
 		auto vertices = blended.EditVertices();
-		const std::span<float> sum(reinterpret_cast<float*>(vertices.data()), vertices.size() * 8);
-		std::ranges::fill(sum, 0.0f);
-		for (const auto& corner : Corners(exterior.size, exterior.alignment))
-		{
-			const auto id = CornerMeshId(corner.size, corner.stage);
-			if (corner.weight == 0.0f || !files.Contains(id))
+		const std::span<float> into(reinterpret_cast<float*>(vertices.data()), vertices.size() * 8);
+		const auto valuesOf = [&files, &vertices](uint32_t size, uint32_t stage) -> std::optional<std::span<const float>> {
+			const auto id = CornerMeshId(size, stage);
+			if (!files.Contains(id))
 			{
-				continue;
+				SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The temple's mesh {} isn't loaded", MeshName(size, stage));
+				return std::nullopt;
 			}
 			const auto& source = files.Handle(id)->GetVertices();
 			if (source.size() != vertices.size())
 			{
 				SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The temple's mesh {} isn't the shape of the first temple's",
-				                    MeshName(corner.size, corner.stage));
+				                    MeshName(size, stage));
+				return std::nullopt;
+			}
+			return std::span(reinterpret_cast<const float*>(source.data()), source.size() * 8);
+		};
+		// As the game does, the two sizes of the stage below first, then the two sizes of the stage above when it is
+		// another stage, and then the two stages. The weight of each blend is how much of the second mesh.
+		const auto grid = GridOf(look.x, look.y);
+		const float sizeWeight = 1.0f - grid.sizeWeight;
+		const auto lowFirst = valuesOf(grid.sizeLow, grid.stageLow);
+		const auto lowSecond = valuesOf(grid.sizeHigh, grid.stageLow);
+		if (!lowFirst.has_value() || !lowSecond.has_value())
+		{
+			return;
+		}
+		BlendPair(into, *lowFirst, *lowSecond, sizeWeight);
+		if (grid.stageHigh != grid.stageLow)
+		{
+			const auto highFirst = valuesOf(grid.sizeLow, grid.stageHigh);
+			const auto highSecond = valuesOf(grid.sizeHigh, grid.stageHigh);
+			if (!highFirst.has_value() || !highSecond.has_value())
+			{
 				return;
 			}
-			AddWeighted(sum, std::span(reinterpret_cast<const float*>(source.data()), source.size() * 8), corner.weight);
+			std::vector<float> high(into.size());
+			BlendPair(high, *highFirst, *highSecond, sizeWeight);
+			BlendPair(into, into, high, 1.0f - grid.stageWeight);
 		}
 		made.shapes.emplace_back(look, std::move(blended));
 		shape = std::prev(made.shapes.end());
@@ -286,9 +308,8 @@ void TempleExteriorSystem::Morph(entt::entity entity, Mesh& mesh, const TempleEx
 	const auto id = entt::hashed_string(name.c_str()).value();
 	mesh.id = id;
 	// The same look and textures always give the same blend
-	_blends.insert_or_assign(id, BlendOf(exterior, owner));
-	made.changes.push_back(
-	    {.id = id, .name = std::move(name), .shape = shapeIndex, .alignment = exterior.alignment, .owner = owner});
+	_blends.insert_or_assign(id, BlendOf(look, owner));
+	made.changes.push_back({.id = id, .name = std::move(name), .shape = shapeIndex, .alignment = look.y, .owner = owner});
 }
 
 void TempleExteriorSystem::FinishMorphs(MadeBlends& made)

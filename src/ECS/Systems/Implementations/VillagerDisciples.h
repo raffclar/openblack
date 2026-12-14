@@ -30,8 +30,8 @@ namespace openblack::ecs::villager_disciple
 
 /// The villager's work as a disciple, none for an ordinary villager
 [[nodiscard]] VillagerDisciple TypeOf(entt::entity villager);
-/// Sets the villager to a work, or frees it with none; a trader keeps the town it trades with
-void SetType(entt::entity villager, VillagerDisciple type, entt::entity tradeTown = entt::null);
+/// Sets the villager to a work, or frees it with none. The villager keeps its trade (DiscipleTrade) as it is.
+void SetType(entt::entity villager, VillagerDisciple type);
 
 /// A villager is taken into the player's hand: it remembers the work it had
 void PickedUp(entt::entity villager);

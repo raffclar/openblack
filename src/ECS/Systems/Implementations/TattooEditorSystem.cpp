@@ -272,9 +272,9 @@ void TattooEditorSystem::Update(float milliseconds)
 	}
 }
 
-void TattooEditorSystem::Steer(glm::ivec2 grab, glm::ivec2 pointer, float milliseconds)
+void TattooEditorSystem::Steer(glm::ivec2 grab, glm::ivec2 pointer, float seconds)
 {
-	creature_tattoo_editor::Steer(_view, grab, pointer, milliseconds);
+	creature_tattoo_editor::Steer(_view, grab, pointer, seconds);
 }
 
 void TattooEditorSystem::Hover(std::span<const creature_tattoo_editor::SiteOnScreen> sites, glm::ivec2 pointer)

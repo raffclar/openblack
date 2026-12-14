@@ -54,6 +54,21 @@ bool artefact_rules::WillImpress(float worth, bool sameTown)
 	return Glows(worth) && !sameTown;
 }
 
+bool artefact_rules::JoinsFrontOfTown(bool inTown, bool sameTown)
+{
+	return !(inTown && sameTown);
+}
+
+bool artefact_rules::CanBecomeArtefact(float artefactMultiplier, bool inScript)
+{
+	return artefactMultiplier > 0.0f && !inScript;
+}
+
+bool artefact_rules::ShowsDeedToCreature(bool isTree)
+{
+	return !isTree;
+}
+
 float artefact_rules::JoiningDesire(const JoiningInputs& in, float distanceModifier)
 {
 	if (in.dancing)

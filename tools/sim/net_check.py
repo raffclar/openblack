@@ -51,7 +51,7 @@ of its call), and the summary shows the first draw where each client is not the 
 
 With --chat TURNS:CLIENT:TEXT a client says a line in the chat once it compared that many turns (a multiple of 100,
 as the client writes the count each 100 turns): the inspector
-presses the speech button of its chat, types the line and presses Return. At the end every client must have the line
+presses the speech button of its chat (the Talk key T with --chat-talk-key), types the line and presses Return. At the end every client must have the line
 in its log, from the god of that client, and the checksums must still agree: a line of the chat goes with the turns
 but changes nothing that the checksum has.
 With --ban-account the script also starts a fake lobby on 127.0.0.1 (HTTPS with mutual TLS, a client certificate for
@@ -155,12 +155,18 @@ its output folder and refuses an output folder with such a name.
 
 Every program starts with no console window of its own, the clients with --background. The script stops only the
 processes that it started, by their own process ids.
+
+A client plays its input at points of its window. When the window of a client changes size while the client runs (a
+person or another program on the desk), the hand goes to other points and can miss the deeds of the input. The missing
+deeds of that slot are then not judged: the run gives exit 3 when all else is the same, and net_check.json names the
+window changes of each client ("window_changed").
 """
 
 import argparse
 import base64
 import datetime
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -233,7 +239,7 @@ LOAD_SECONDS = 600
 # The time that the clients get to end after the server ended. A client that still runs then waits for turns that no
 # server sends, and only tries to join again.
 SERVER_GONE_SECONDS = 30
-DEFAULT_CHROME = os.environ.get("OB_CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe")
+DEFAULT_CHROME = sim_paths.DEFAULT_CHROME
 DEFAULT_NODE = os.environ.get("OB_NODE", "node")
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
@@ -703,12 +709,15 @@ def wait_for_line(log, text, process, limit=300):
     return False
 
 
-def server_checksums(log):
+def server_checksums(log, until=None):
     """The checksum of each turn of the server, by the turn of the game. After a land that a command of a scenario
     loaded, the turns of the world start again; the turn of the game goes on from the turn before the land (see
     game_turns_in_lines), so the turns of the two lands do not mix."""
     with open(log, encoding="utf-8", errors="replace") as file:
-        return game_turns_in_lines(file, SERVER_LAND_AGAIN)
+        if until is None:
+            return game_turns_in_lines(file, SERVER_LAND_AGAIN)
+        # Only the lines before the first line with the text: a land change after that line starts the turns again
+        return game_turns_in_lines(itertools.takewhile(lambda line: until not in line, file), SERVER_LAND_AGAIN)
 
 
 def game_turns_in_lines(lines, land_again, pattern=CHECKSUM_LINE):
@@ -873,6 +882,20 @@ def parted_parts(first, other, turn):
     ours, theirs = synced(first), synced(other)
     names = set(ours.get("parts", {})) | set(theirs.get("parts", {}))
     return sorted(name for name in names if ours.get("parts", {}).get(name) != theirs.get("parts", {}).get(name))
+
+
+# A client writes this line each time that its window changes size after the window opened
+WINDOW_SIZE_CHANGE = "The game draws at the new window size"
+
+# The exit code of a run in which all is the same, but the hand of a slot missed deeds of its input after the window of
+# its client changed size
+EXIT_INPUT_NOT_JUDGED = 3
+
+
+def window_size_changes(log):
+    """The lines of a client log that show a change of the size of its window. Each change moves the points of the
+    input against the land."""
+    return lines_with(log, [WINDOW_SIZE_CHANGE])
 
 
 def lines_with(log, words):
@@ -1104,21 +1127,29 @@ def inspector_call(pid, query, request):
         return None
 
 
-def say_in_chat(pid, text):
-    """A client says a line in the chat as the player does: a click on the speech button at the top right corner, the
-    line typed and Return. The inspector takes only the input of the player while a network game is live. The
-    information box of the land takes every press of the buttons while it shows, so the Escape key closes it first."""
+def say_in_chat(pid, text, talk_key=False, shot=None):
+    """A client says a line in the chat as the player does: a click on the speech button at the top right corner (or a
+    press of the Talk key, T), the line typed and Return. The inspector takes only the input of the player while a
+    network game is live. The information box of the land takes every press of the buttons while it shows, so the
+    Escape key closes it first. With a shot path, the client keeps a picture of the typed line before Return."""
     close_land_info_box(pid)
-    frame = inspector_call(pid, "engine.frame", {}) or {}
-    width = (frame.get("window") or [1280, 1024])[0]
-    inspector_call(pid, "input.pointer", {"params": {"screen": [width - 8, 8]}})
-    time.sleep(0.5)
-    clicked = inspector_call(pid, "input.button", {"params": {"button": "left", "action": "click"}})
+    if talk_key:
+        opened = inspector_call(pid, "input.key", {"params": {"key": "T"}})
+    else:
+        frame = inspector_call(pid, "engine.frame", {}) or {}
+        width = (frame.get("window") or [1280, 1024])[0]
+        inspector_call(pid, "input.pointer", {"params": {"screen": [width - 8, 8]}})
+        time.sleep(0.5)
+        opened = inspector_call(pid, "input.button", {"params": {"button": "left", "action": "click"}})
     time.sleep(1.0)
     inspector_call(pid, "input.text", {"params": {"text": text}})
     time.sleep(0.5)
+    if shot is not None:
+        inspector_call(pid, "screenshot.take", {"params": {"path": shot}})
+        time.sleep(1.0)
     inspector_call(pid, "input.key", {"params": {"key": "Return"}})
-    print(f"chat: client with pid {pid} says {text!r} (click: {clicked})")
+    how = "Talk key" if talk_key else "click"
+    print(f"chat: client with pid {pid} says {text!r} ({how}: {opened})")
 
 
 # The points of the menu's buttons on a window of 1280 by 1024: Options on the first page, the Players tab, and Edit
@@ -1162,23 +1193,27 @@ def open_tattoo_menu(pid):
 
 
 def chat_lines(log_path):
-    """The lines of the chat that came to a client, as (turn, god, text)"""
+    """The lines of the chat that came to a client, as (turn, god, text). The game keeps the typed text out of its log
+    and writes only the count of its characters: then the text is that count, an int."""
     found = []
-    pattern = re.compile(r'Chat: turn (\d+) god (\d+) says "(.*)" to ')
+    pattern = re.compile(r'Chat: turn (\d+) god (\d+) says (?:"(.*)"|(\d+) characters) to ')
     try:
         with open(log_path, encoding="utf-8", errors="replace") as log:
             for line in log:
                 match = pattern.search(line)
                 if match:
-                    found.append((int(match.group(1)), int(match.group(2)), match.group(3)))
+                    text = match.group(3) if match.group(3) is not None else int(match.group(4))
+                    found.append((int(match.group(1)), int(match.group(2)), text))
     except OSError:
         pass
     return found
 
 
 def chat_came_to(received, god, text):
-    """For the lines that each client received, as chat_lines gives them, whether the line came from the god"""
-    return [any(sender == god and line == text for _, sender, line in lines) for lines in received]
+    """For the lines that each client received, as chat_lines gives them, whether the line came from the god. A line
+    whose log gives only the count of its characters agrees when the count is the count of UTF-16 units of the text."""
+    units = len(text.encode("utf-16-le")) // 2
+    return [any(sender == god and line in (text, units) for _, sender, line in lines) for lines in received]
 
 
 def client_turn(pid):
@@ -2121,8 +2156,11 @@ AWAY_CASE_COME_BACK_SECONDS = {"scenario-away": 120, "body-away": 120, "scenario
 # The land that the case island of --editor-desync loads for the whole room with the Load Island menu
 EDITOR_ISLAND = "Land2.txt"
 
-# The cases of --editor-desync that change the land of the room with the Load Island menu
-ISLAND_CASES = ("island", "island-away", "island-ring")
+# The seed of the generated land that the case island-landgen of --editor-desync starts with the land generator
+EDITOR_LANDGEN_SEED = 7
+
+# The cases of --editor-desync that change the land of the room with the Load Island menu or the land generator
+ISLAND_CASES = ("island", "island-away", "island-ring", "island-landgen")
 
 # The testbed scenario that the case scenario of --editor-desync runs for the whole room: a network game plays it with two
 # clients and an observer in step (merge train, car 979)
@@ -2293,12 +2331,62 @@ def editor_island(pids, shots=None, away=False, ring=False):
     return done
 
 
-def world_change_lines(server_log, client_logs):
+def editor_landgen(pids, shots=None, restart=None):
+    """The land generator of the editor in a network game: the first client (editor claim) starts the generator, which
+    asks the game server for the generated land of EDITOR_LANDGEN_SEED. Every computer makes the land from the seed and
+    plays it only when it has the hash of the server's land. Then the exit of the generator asks the server for the land
+    from before the generator, with no save slot. The worlds must stay in step over both changes. With restart (a function
+    that stops the server and starts it again from its snapshots), the server restarts while the generated land plays:
+    the exit must still go back to the land from before the generator."""
+    editor = pids[0]
+    done = {"seed": EDITOR_LANDGEN_SEED}
+    for pid in pids:
+        close_land_info_box(pid)
+    done["start"] = inspector_answer(editor, "editor.land_generator",
+                                     {"params": {"act": "start", "seed": EDITOR_LANDGEN_SEED}})
+    start = done["start"] or {}
+    if not start.get("done") or start.get("tab") != "asks server" or start.get("return_slot") is not None:
+        done["error"] = f"the land generator did not ask the game server: {done['start']}"
+        return done
+    time.sleep(60.0)
+    if restart is not None:
+        done["restart"] = restart()
+        if done["restart"] is None:
+            done["error"] = "the restarted server did not listen"
+            return done
+        time.sleep(20.0)
+    editor_shots(pids, shots, "island_01_generated_land")
+    done["on"] = [(inspector_answer(pid, "editor.land_generator", {"params": {"act": "state"}}) or {}).get("land")
+                  for pid in pids]
+    done["exit"] = inspector_answer(editor, "editor.land_generator", {"params": {"act": "exit"}})
+    if not (done["exit"] or {}).get("done"):
+        done["error"] = f"the exit of the land generator did not go: {done['exit']}"
+        return done
+    time.sleep(45.0)
+    editor_shots(pids, shots, "island_02_land_before")
+    return done
+
+
+def landgen_hash_lines(server_log, client_logs):
+    """The hash of the generated land that the server made, and the check of each client against it. Each client must
+    have the hash of the server, and no client may refuse its land."""
+    server = lines_with(server_log, ["The server's generated land has the hash"])
+    clients = [{"same": len(lines_with(log, ["The generated land has the hash of the game server"])),
+                "refused": lines_with(log, ["The generated land is not the land of the game server"])}
+               for log in client_logs]
+    same = bool(server) and all(client["same"] == len(server) and not client["refused"] for client in clients)
+    return {"server": server, "clients": clients, "same": same}
+
+
+def world_change_lines(server_log, client_logs, restarted_log=None):
     """The changes of the world of the editor that the server and each client logged: the server's loads and starts
     again, and each client's loads of the server's world and starts again. Every client must have one of each change of
-    the server."""
-    server = lines_with(server_log, ["the world of the server loaded the world file", "started the room again on the "
-                                     "testbed scenario", "started the room again on the land"])
+    the server. A change after a restart of the server is in the log of the new server."""
+    texts = ["the world of the server loaded the world file", "started the room again on the testbed scenario",
+             "started the room again on the land"]
+    server = lines_with(server_log, texts)
+    if restarted_log is not None and os.path.exists(restarted_log):
+        server += lines_with(restarted_log, texts)
     clients = [{"loads": len(lines_with(log, ["The world goes on from the server's world of turn"])),
                 "restarts": len(lines_with(log, ["net: The game server started the game again on the scenario"])),
                 "lands": len(lines_with(log, ["net: The game server started the game again on the land"]))}
@@ -2457,7 +2545,11 @@ def editor_desync(pids, case, shots=None, mind_files=None, script_files=None, wo
         gods = [[(god["player"], god["creature"]) for god in client] for client in done["world"]["computer_gods"]]
         if any(client != gods[0] for client in gods):
             done.setdefault("errors", []).append(f"the clients tell different computer gods: {gods}")
-    if case in ISLAND_CASES:
+    if case == "island-landgen":
+        done["island"] = editor_landgen(pids, shots, restart)
+        if done["island"].get("error"):
+            done.setdefault("errors", []).append(done["island"]["error"])
+    elif case in ISLAND_CASES:
         done["island"] = editor_island(pids, shots, away=case == "island-away", ring=case == "island-ring")
         if done["island"].get("error"):
             done.setdefault("errors", []).append(done["island"]["error"])
@@ -3764,9 +3856,8 @@ def free_port():
 
 # The image of the Linux game server for --server-linux: the image that the local act runs of the deploy workflows use
 LINUX_SERVER_IMAGE = "catthehacker/ubuntu:act-24.04"
-# The address of the error reports for a test server: a closed port of the container's own loopback, so that each report
-# fails at once and nothing leaves the container
-NO_REPORTS_DSN = "http://test@127.0.0.1:9/0"
+# The SENTRY_DSN value that stops all the error reports of a test server, also the reports to the DSN of the build
+NO_REPORTS_DSN = "off"
 
 
 def container_path(text, mounts):
@@ -3787,7 +3878,7 @@ def linux_server_command(command, linux_folder, image, out, game_path, name):
     of this computer. The container sees the output folder as /out and the game folder as /game. The server listens on
     all the addresses of the container at a free port, and only 127.0.0.1 of this computer gets that port.
     A shipping server has the address (DSN) of the live error reports in its build. The container always gets the
-    SENTRY_DSN of this script's environment, which is a test address when the caller gives none, so that a test game
+    SENTRY_DSN of this script's environment, which is "off" when the caller gives none, so that a test game
     never sends a report to the live project."""
     mounts = [(out, "/out"), (game_path, "/game"), (linux_folder, "/srv")]
     port = free_port()
@@ -3801,6 +3892,36 @@ def linux_server_command(command, linux_folder, image, out, game_path, name):
             "-v", f"{os.path.abspath(out)}:/out", "-v", f"{os.path.abspath(game_path)}:/game:ro",
             "-v", f"{os.path.abspath(linux_folder)}:/srv:ro", "-w", "/out/server",
             "-p", f"127.0.0.1:{port}:{port}", image] + inner
+
+
+# A server build without the developer tools writes this line for each option of the tools that it ignores
+# (apps/openblack-server/main.cpp)
+NO_DEVELOPER_TOOLS_TEXT = "This build has no developer tools"
+
+
+def linux_server_tools_probe(linux_folder, image):
+    """The command that asks the Linux game server of linux_folder for its version with a developer option (--seed). A
+    server with the developer tools takes the option; a shipping server says that it ignores it."""
+    return ["docker", "run", "--rm", "--pull=never", "-v", f"{os.path.abspath(linux_folder)}:/srv:ro", image,
+            "/srv/openblack-server", "--seed", "1", "--version"]
+
+
+def developer_tools_of_probe(returncode, output):
+    """True when the output of linux_server_tools_probe shows a server with the developer tools, False for a shipping
+    server, and None when the server did not answer (no docker, no image, or no server in the folder)"""
+    if returncode != 0 or "openblack-server" not in output:
+        return None
+    return NO_DEVELOPER_TOOLS_TEXT not in output
+
+
+def linux_server_has_developer_tools(linux_folder, image):
+    """Starts the probe of the Linux game server once and gives the result of developer_tools_of_probe"""
+    try:
+        result = subprocess.run(linux_server_tools_probe(linux_folder, image), capture_output=True, text=True,
+                                timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return developer_tools_of_probe(result.returncode, result.stdout + result.stderr)
 
 
 class ContainerProcess:
@@ -3994,10 +4115,19 @@ def web_join_path(join_url):
 def web_join_plan(options, join_url, ticket, turns):
     """What the web client needs to play: the address of the game server, the arguments of the game in the page, the
     steps of its input, the turns and the time limit of the run. A remote web client gets it as web/join.json."""
-    arguments = ["--skip-logos", "--sim-frame-ms", str(options.frame_ms or 20.0), "--sim-until-turn", str(turns),
+    # With --frame-ms 0 the page plays at its real frame time, as the page of a player does
+    frame_ms = getattr(options, "frame_ms", 20.0)
+    frame_time = ["--sim-frame-ms", str(frame_ms if frame_ms is not None else 20.0)] if frame_ms != 0 else []
+    arguments = ["--skip-logos", *frame_time, "--sim-until-turn", str(turns),
                  "--sim-still-hand", "--sim-checksums", "-", "--join", web_join_path(join_url), "--join-ticket", ticket]
     if getattr(options, "web_part_at", None) is not None:
         arguments += ["--join-part-at", str(options.web_part_at)]
+        if getattr(options, "web_part_again", False):
+            arguments += ["--join-part-again"]
+    sink_port = getattr(options, "web_sentry_sink", None)
+    if sink_port is not None:
+        # The page reads the list of profiles from a tool file: the option to send error reports is on
+        arguments += ["--profile-folder", "/game/tool-files"]
     # The web god uses the same rules for the end of the game as the desktop gods. Without the same switches, it parts
     # from the server at the first turn of a story land or the testbed.
     if getattr(options, "temple_loss", None):
@@ -4011,6 +4141,8 @@ def web_join_plan(options, join_url, ticket, turns):
     if getattr(options, "web_creature", None):
         # The page reads the game folder at its own path
         arguments += ["--join-creature", "/game/" + options.web_creature.replace("\\", "/")]
+    # More arguments of the game in the page, such as the frame statistics of a measured run
+    arguments += list(getattr(options, "web_arg", None) or [])
     seconds = run_limit_seconds(turns)
     chats = [(int(value.split(":", 1)[0]), value.split(":", 1)[1]) for value in options.web_chat]
     leashes = [leash for leash in parse_leash(getattr(options, "leash", []), getattr(options, "clients", 0))
@@ -4022,7 +4154,60 @@ def web_join_plan(options, join_url, ticket, turns):
     return {"join_url": join_url, "arguments": arguments,
             "actions": actions,
             "turns": turns,
-            "seconds": seconds}
+            "seconds": seconds,
+            "sentry_sink": sink_port,
+            "cpu_profile": getattr(options, "web_cpu_profile", None)}
+
+
+SENTRY_SINK_KEY = "0123456789abcdef0123456789abcdef"
+
+
+def sentry_sink_dsn(port):
+    """The DSN of the local capture endpoint (tools/sim/sentry_sink.py). A web build that gets it as its
+    OPENBLACK_SENTRY_DSN sends its reports here."""
+    return f"http://{SENTRY_SINK_KEY}@127.0.0.1:{port}/1"
+
+
+def write_reports_on_profile(folder):
+    """A list of profiles in the folder whose player sends error reports, as the box of the options of a player sets it"""
+    os.makedirs(folder, exist_ok=True)
+    lines = ["current\tPlayer", "profile\tPlayer\tC4fcabbcd.erc\t0\tPlayer", "setting\tPlayer\tcrash_reports\t1"]
+    with open(os.path.join(folder, "Profiles.txt"), "w", encoding="utf-8", newline="\n") as file:
+        file.write("\n".join(lines) + "\n")
+
+
+def sentry_events_in(path):
+    """The lines of events.jsonl of the local capture endpoint, as dictionaries (none when the file is not there)"""
+    if not os.path.exists(path):
+        return []
+    lines = []
+    with open(path, encoding="utf-8") as file:
+        for text in file:
+            try:
+                lines.append(json.loads(text))
+            except ValueError:
+                pass
+    return lines
+
+
+def sentry_summary(lines):
+    """What the capture endpoint got: the desync events of the web client (the browser SDK, platform javascript), of the
+    server and of the desktop clients, each as (message, fingerprint, role). An event of the browser has the platform
+    javascript. The summary events of the end of a game say "Desync summary"."""
+    result = {"web": [], "other": [], "attachments": 0}
+    for line in lines:
+        if line.get("type") == "attachment":
+            result["attachments"] += 1
+            continue
+        if line.get("type") != "event":
+            continue
+        tags = line.get("tags") or {}
+        if isinstance(tags, list):
+            tags = {pair[0]: pair[1] for pair in tags if isinstance(pair, list) and len(pair) == 2}
+        entry = {"message": line.get("message"), "fingerprint": line.get("fingerprint"), "role": tags.get("role"),
+                 "environment": line.get("environment"), "release": line.get("release"), "has_user": line.get("has_user")}
+        result["web" if line.get("platform") == "javascript" else "other"].append(entry)
+    return result
 
 
 def run_web_plan(plan, folder, page, chrome, game_path, processes, size=f"{WEB_WIDTH}x1024", gpu=False):
@@ -4039,19 +4224,27 @@ def run_web_plan(plan, folder, page, chrome, game_path, processes, size=f"{WEB_W
     # The page is an HTTPS page, and its game socket goes to its own origin, which passes it to the game server
     os.makedirs(os.path.join(folder, "page-keys"), exist_ok=True)
     certs = make_certificates(os.path.join(folder, "page-keys"))
-    server = subprocess.Popen([sys.executable, os.path.join(ROOT, "web", "scripts", "serve.py"), page, str(port),
-                               "--tls", certs["server.pem"], certs["server.key"],
-                               "--game-proxy", plan["join_url"].split("/game/")[0]],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+    serve_command = [sys.executable, os.path.join(ROOT, "web", "scripts", "serve.py"), page, str(port),
+                     "--tls", certs["server.pem"], certs["server.key"],
+                     "--game-proxy", plan["join_url"].split("/game/")[0]]
+    query = "autoplay&args=" + "%20".join(plan["arguments"])
+    if plan.get("sentry_sink") is not None:
+        overlay = os.path.join(folder, "page-overlay")
+        write_reports_on_profile(overlay)
+        serve_command += ["--connect", f"http://127.0.0.1:{plan['sentry_sink']}", "--overlay", overlay]
+        query += "&tool-file=Profiles.txt"
+    server = subprocess.Popen(serve_command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
     processes.append(server)
     time.sleep(1.0)
-    query = "autoplay&args=" + "%20".join(plan["arguments"])
     url = f"https://127.0.0.1:{port}/index.html?{query}"
     command = [DEFAULT_NODE, os.path.join(ROOT, "web", "scripts", "cdp-run.mjs"), chrome, url, str(plan["seconds"]),
                folder, "--game-folder", game_path, "--checksums", checksums, "--checksum-turns", str(plan["turns"]),
                "--trust-spki", spki_hash(certs["server.pem"]), "--size", size]
     if gpu:
         command.append("--gpu")
+    if plan.get("cpu_profile") is not None:
+        # The CPU profiles of the page and of its workers go to cpu-<n>.cpuprofile in the folder of the run
+        command += ["--cpu-profile", str(plan["cpu_profile"])]
     if plan["actions"]:
         actions = os.path.join(folder, "web_actions.json")
         with open(actions, "w", encoding="utf-8") as file:
@@ -4201,6 +4394,9 @@ def main():
                              "this many times before it lets go")
     parser.add_argument("--chat", action="append", default=[],
                         help="TURNS:CLIENT:TEXT, the client (from 1) says the line in the chat after that many turns")
+    parser.add_argument("--chat-talk-key", action="store_true",
+                        help="with --chat: the client opens the line with the Talk key (T), not the speech button, and "
+                             "keeps a picture of the typed line (chatN-typed.png in its folder)")
     parser.add_argument("--tattoo-menu", action="append", default=[], metavar="TURNS:CLIENT",
                         help="the client (from 1) opens the tattoo editor from the game's menu after that many turns")
     parser.add_argument("--profile-creature", action="append", default=[], metavar="CLIENT:FOLDER",
@@ -4239,7 +4435,7 @@ def main():
                              "(--editor-shots takes the pictures)")
     parser.add_argument("--editor-desync", choices=("villagers", "creature", "objects", "spawn", "animals",
                                                     "creature-remove", "land", "history", "mind", "time", "scripts", "debugger",
-                                                    "debug", "world", "scenario", "scenario-away", "scenario-away-fast", "body-away", "island", "island-away", "island-ring", "debug-reads", "debug-magic", "debug-things", "game-speed", "all"),
+                                                    "debug", "world", "scenario", "scenario-away", "scenario-away-fast", "body-away", "island", "island-away", "island-ring", "island-landgen", "debug-reads", "debug-magic", "debug-things", "game-speed", "all"),
                         help="the first client has the editor claim: after --hold-after turns it puts down rows of each "
                              "villager type (villagers), or changes each value and does each act of the creature near the "
                              "camera (creature), or moves, turns and scales a building, a tree, a feature and a villager "
@@ -4262,7 +4458,8 @@ def main():
                              "changes the body time and the fainting switch and loads a world file (body-away), or "
                              "loads Land2.txt for the room with the Load Island menu (island), also while the second client "
                              "is away for 15 seconds (island-away), or loads the map for 32 gods and then Land2.txt "
-                             "(island-ring). With debug and "
+                             "(island-ring), or starts the land generator for the room and then exits it back to the "
+                             "land from before (island-landgen). With debug and "
                              "debug-magic the first client has only the debugger claim: it does the acts of the Advisors, "
                              "World, Console and Gestures debug windows (debug), or each button of the Magic, Weather and "
                              "Moon windows (debug-magic), or each button of the Physics window, of the Particles tab, of the "
@@ -4390,16 +4587,30 @@ def main():
     parser.add_argument("--web-hide", action="append", default=[], metavar="TURNS:SECONDS",
                         help="with --web-client, the tab of the web client goes behind a second tab after that many "
                              "turns (a multiple of 100) for SECONDS, then shows again; the game must stay in step")
+    parser.add_argument("--web-arg", action="append", default=[], metavar="ARGUMENT",
+                        help="with --web-client, one more argument for the game in the page, such as --frame-stats=500; "
+                             "give the option more times for more arguments")
+    parser.add_argument("--web-cpu-profile", type=float, metavar="SECONDS",
+                        help="with --web-client, record a CPU profile of the page and of its workers this many seconds "
+                             "after the page started the game (cdp-run --cpu-profile, 10 seconds long)")
     parser.add_argument("--web-creature", metavar="FILE",
                         help="with --web-god, the creature file that the web god sends before the start, as a path in "
                              "the game folder of the page, such as Scripts/CreatureMind/C643e7b7f.erc")
     parser.add_argument("--web-part-at", type=int,
                         help="the world of the web client parts from the server's at this turn (--join-part-at), and "
                              "must come back in step by the server's world state")
+    parser.add_argument("--web-part-again", action="store_true",
+                        help="with --web-part-at, the world of the web client parts again after each load of the server's "
+                             "world, so that the resyncs do not end the part (a desync loop)")
+    parser.add_argument("--web-sentry-sink", type=int, metavar="PORT",
+                        help="with --web-client: start the local capture endpoint (sentry_sink.py) on this port of 127.0.0.1 "
+                             "and give the web client the option to send error reports. The web build must have the DSN "
+                             "of sentry_sink_dsn(PORT) as its OPENBLACK_SENTRY_DSN. The server and the desktop clients get "
+                             "the same DSN. The events go to <out>/sentry-sink/events.jsonl and into the summary")
     parser.add_argument("--web-remote", action="store_true",
                         help="with --web-client, start no Chrome: write web/join.json and wait for web/done, which "
                              "tools/sim/web_remote.py writes from another computer")
-    parser.add_argument("--chrome", default=os.environ.get("OB_CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe"))
+    parser.add_argument("--chrome", default=DEFAULT_CHROME)
     parser.add_argument("--all-computer-gods", action="store_true",
                         help="the AI soak: the room has no human god, every god with a citadel is a computer god; all the "
                              "clients are observers (--observers, --web-client)")
@@ -4510,6 +4721,10 @@ def main():
         parser.error("--scenario does not go with --all-computer-gods, a web observer, --testbed or --gods-ring-map")
     if options.web_part_at is not None and not options.web_client:
         parser.error("--web-part-at needs --web-client")
+    if options.web_part_again and options.web_part_at is None:
+        parser.error("--web-part-again needs --web-part-at")
+    if options.web_sentry_sink is not None and not options.web_client:
+        parser.error("--web-sentry-sink needs --web-client")
     if options.rejoin_second_at is not None:
         problem = rejoin_option_problem(options.rejoin_second_at, options.rejoin_after, options.come_back_seconds,
                                         options.turns, options.clients, options.stop_second_after is not None,
@@ -4533,7 +4748,16 @@ def main():
     desktop_clients = options.clients + options.observers
     if options.part_second_at is not None and not 1 <= options.part_client <= desktop_clients:
         parser.error(f"--part-client takes a client from 1 to {desktop_clients}")
-    client_inputs = ([options.input, options.input2, options.input3, options.input4] + [None] * 8)[:max(desktop_clients, 4)]
+    if options.server_linux and options.editor_desync:
+        # A shipping server ignores --skip-opening, --seed and --gods-need-no-temple: the room parts at turn 10
+        tools = linux_server_has_developer_tools(options.server_linux, options.server_image)
+        if tools is None:
+            parser.error(f"--server-linux: the server of {options.server_linux} did not give its version in a "
+                         f"container of {options.server_image}")
+        if not tools:
+            parser.error("--editor-desync needs a Linux server with the developer tools: the server of "
+                         f"{options.server_linux} is a shipping build. Build it with OPENBLACK_DEVELOPER_TOOLS=ON")
+    client_inputs =([options.input, options.input2, options.input3, options.input4] + [None] * 8)[:max(desktop_clients, 4)]
     client_cameras = ([options.camera1, options.camera2, options.camera3, options.camera4] + [None] * 8)[:max(desktop_clients, 4)]
     if (any(client_cameras) or options.hold_creature) and not os.path.isfile(INSPECTOR_ADAPTER):
         # A copy of tools/sim alone cannot move the cameras: the inputs would play at the start camera
@@ -4673,6 +4897,16 @@ def main():
         if options.row_dump_turn is not None:
             server_command += ["--row-dump-turn", str(options.row_dump_turn)]
     processes = []
+    sink_folder = None
+    if options.web_sentry_sink is not None:
+        # No report goes to a real project: the server, the desktop clients and the web build send to this endpoint only
+        sink_folder = os.path.join(out, "sentry-sink")
+        os.makedirs(sink_folder, exist_ok=True)
+        if os.path.exists(os.path.join(sink_folder, "events.jsonl")):
+            os.remove(os.path.join(sink_folder, "events.jsonl"))
+        os.environ["SENTRY_DSN"] = sentry_sink_dsn(options.web_sentry_sink)
+        processes.append(start([sys.executable, os.path.join(ROOT, "tools", "sim", "sentry_sink.py"),
+                                str(options.web_sentry_sink), sink_folder], out))
     miracle_done = None
     fight_done = None
     editor_done = None
@@ -4917,7 +5151,8 @@ def main():
                     "editor_files": lines_with(restarted_log, ["keeps the files of the editor of the snapshot"])}
 
         # The time case stops the server in its pause
-        restart_in_pause = options.restart_server_at is not None and options.editor_desync in ("time", "debugger")
+        restart_in_pause = options.restart_server_at is not None and options.editor_desync in (
+            "time", "debugger", "island-landgen")
         # The island cases stop the server only after the land change, so that the new server starts on the new land
         restart_after_island = options.editor_desync in ISLAND_CASES
         server_gone_at = None
@@ -4973,7 +5208,9 @@ def main():
             for number, (turns, index, text) in enumerate(chats):
                 if (number not in said and 0 <= index < len(clients) and clients[index].poll() is None and lines_with(
                         os.path.join(client_dirs[index], "client.log"), [f"Network game: {turns} turns compared"])):
-                    say_in_chat(clients[index].pid, text)
+                    shot = (os.path.join(client_dirs[index], f"chat{number}-typed.png") if options.chat_talk_key
+                            else None)
+                    say_in_chat(clients[index].pid, text, options.chat_talk_key, shot)
                     said.add(number)
             for number, (turns, index) in enumerate(tattoo_menus):
                 if (number not in tattooed and 0 <= index < len(clients) and clients[index].poll() is None and lines_with(
@@ -5110,11 +5347,16 @@ def main():
     restart = None
     if options.restart_server_at is not None:
         # The turns that both servers did must have the same checksums. The new server goes on after them.
-        again = server_checksums(restarted_log) if restarted_log is not None and os.path.exists(restarted_log) else {}
-        both = sorted(set(server_turns) & set(again))
+        # A restart in the generated land of the editor: the turns of the lands after its exit start again, so the
+        # overlap is only the turns before that land change
+        until = "started the room again on the land" if options.editor_desync == "island-landgen" else None
+        kept = restarted_log is not None and os.path.exists(restarted_log)
+        again = server_checksums(restarted_log) if kept else {}
+        same_land = server_checksums(restarted_log, until) if kept and until else again
+        both = sorted(set(server_turns) & set(same_land))
         resumed = lines_with(restarted_log, ["continues its game from the snapshot"]) if again else []
         restart = {"killed_at": killed_at, "resumed": resumed[-1:], "restarted_turns": len(again),
-                   "overlap": len(both), "overlap_same": all(server_turns[turn] == again[turn] for turn in both),
+                   "overlap": len(both), "overlap_same": all(server_turns[turn] == same_land[turn] for turn in both),
                    "snapshots": lines_with(server_log, ["The snapshot of turn"])[-2:],
                    "last_turn": max(again, default=None),
                    # The commands that the clients sent again after the stop, and the blocks that the new server had
@@ -5127,6 +5369,14 @@ def main():
                    "land": lines_with(restarted_log, ["The snapshot is of the land"]) if again else []}
         server_turns.update(again)
     summary = {"turns": options.turns, "server_turns": len(server_turns), "clients": []}
+    if sink_folder is not None:
+        sentry = sentry_summary(sentry_events_in(os.path.join(sink_folder, "events.jsonl")))
+        summary["sentry"] = sentry
+        print(f"error reports: web {len(sentry['web'])}, server and desktop {len(sentry['other'])}, "
+              f"attachments {sentry['attachments']}")
+        for kind in ("web", "other"):
+            for entry in sentry[kind]:
+                print(f"  {kind}: {entry['message']} role {entry['role']} fingerprint {entry['fingerprint']}")
     # A decided game: the server stops its turns after one turn, and every computer must stop at that turn. The stop
     # lines name the last turn by the number of the world, as the records and the line of the decision do.
     stop_lines = lines_with(server_log, ["the turns of the game stop after turn"])
@@ -5341,15 +5591,27 @@ def main():
                 print(f"the web client did not get god slot {options.clients}: {joins[:2]}")
                 all_same = False
     summary["missing_deeds"] = {}
+    summary["window_changed"] = {}
+    input_not_judged = False
     for index, client_dir in enumerate(client_dirs):
+        changes = window_size_changes(os.path.join(client_dir, "client.log"))
+        if changes:
+            summary["window_changed"][str(index)] = changes[:20]
         missing = sim_report.missing_deeds(server_deeds.get(index, {}), sim_report.expected_deeds(client_inputs[index]))
         if missing:
             summary["missing_deeds"][str(index)] = missing
             print(f"the hand of slot {index} did not do what its input expects: {missing}")
-            all_same = False
+            if changes:
+                # The input played at other points of the land: the missing deeds are not a fault of the game
+                print(f"the window of client {index + 1} changed size {len(changes)} times while it ran (first: "
+                      f"{changes[0][-60:]}): the input of slot {index} is not judged")
+                input_not_judged = True
+            else:
+                all_same = False
         # Only the deeds up to the last turn that the server and the client both reported are compared: a deed on the
-        # last turn of one of them is not a difference
-        last_common = summary["clients"][index].get("last_compared")
+        # last turn of one of them is not a difference. A deed line tells the turn number before the clock of its turn,
+        # so a deed line at the last compared turn is in the next turn, which the client did not do.
+        last_common = sim_report.last_deed_turn(summary["clients"][index].get("last_compared"))
         client_deeds = sim_report.hand_deeds_in_file(os.path.join(client_dir, "client.log"), last_common)
         server_deeds_common = server_deeds_in_logs(server_log, restarted_deeds_log, last_common)
         summary["clients"][index]["hand_deeds_same"] = client_deeds == server_deeds_common
@@ -5414,9 +5676,16 @@ def main():
                 all_same = False
         if options.editor_desync in ("world", "scenario", "scenario-away", "scenario-away-fast", "body-away") + ISLAND_CASES:
             summary["world_changes"] = world_change_lines(
-                server_log, [os.path.join(folder, "client.log") for folder in client_dirs])
+                server_log, [os.path.join(folder, "client.log") for folder in client_dirs], restarted_log)
             if not summary["world_changes"]["same"]:
                 print(f"the changes of the world differ or did not come: {json.dumps(summary['world_changes'])[:2000]}")
+                all_same = False
+        if options.editor_desync == "island-landgen":
+            summary["landgen_hashes"] = landgen_hash_lines(
+                server_log, [os.path.join(folder, "client.log") for folder in client_dirs])
+            if not summary["landgen_hashes"]["same"]:
+                print(f"the hashes of the generated land differ or did not come: "
+                      f"{json.dumps(summary['landgen_hashes'])[:2000]}")
                 all_same = False
         if editor_desync_done is None or editor_desync_done.get("error"):
             print(f"the editor desync check did not run: {editor_desync_done}")
@@ -5590,10 +5859,13 @@ def main():
                     print(f"client {client} sent commands in the silence: {seen}")
                     all_same = False
     summary["same"] = all_same
+    summary["input_not_judged"] = input_not_judged
     with open(os.path.join(out, "net_check.json"), "w", encoding="utf-8") as file:
         json.dump(summary, file, indent=2)
     print(json.dumps(summary, indent=2))
-    return 0 if all_same else 1
+    if not all_same:
+        return 1
+    return EXIT_INPUT_NOT_JUDGED if input_not_judged else 0
 
 
 def try_wrong_build_join(options, game_exe, url, signer, certs, server_log, processes, folder):
@@ -5665,4 +5937,5 @@ def rows_against_server(server_dir, client_dir):
 
 
 if __name__ == "__main__":
+    sim_paths.run_headless()
     sys.exit(main())

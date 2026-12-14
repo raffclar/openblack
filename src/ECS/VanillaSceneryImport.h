@@ -289,6 +289,8 @@ struct ImportedFlock
 	/// The numbers of the villager that herds it, of the temple heart that it flies round and of its town, 0 for none
 	uint32_t shepherd {0};
 	uint32_t heart {0};
+	/// The player that the flock belongs to
+	PlayerNames player {PlayerNames::NEUTRAL};
 	uint32_t town {0};
 	/// The numbers of its members in the order of its line. The last is its leader.
 	std::vector<uint32_t> members;

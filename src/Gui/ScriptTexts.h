@@ -96,6 +96,8 @@ struct DrawnLine
 	/// the box fades out down to it
 	float topShare {1.0f};
 	float bottomShare {1.0f};
+	/// How many pixels of the line show from its top. The bottom of the box cuts a line that runs past it.
+	float height {0.0f};
 };
 
 /// The width of a line of words at the box's line height, in pixels
@@ -103,7 +105,7 @@ using WidthFn = std::function<float(std::u16string_view words)>;
 
 /// The lines a text's words broke into, as they are drawn in its box: each centred across it, one under the other
 /// from its top. Nothing when the box is narrower than half a line's height or lower than a line. A line is drawn while
-/// its top is within the box.
+/// its top is above the bottom of the box.
 [[nodiscard]] std::vector<DrawnLine> Lay(const ScreenBox& box, std::span<const std::u16string_view> lines,
                                          const WidthFn& width);
 

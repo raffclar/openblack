@@ -151,3 +151,23 @@ TEST(OwnReports, TheSeededRunMouseIsTheMouseOfOtherSystems)
 	EXPECT_EQ(platform_mouse::k_DeterministicRunMouse.buttons,
 	          platform_mouse::SystemMouseButtonsFor(platform_mouse::System::Other, 0));
 }
+
+// A testbed load starts the reports again as in a new program: no last view report, camera turn or help turn stays
+TEST(OwnReports, StartAfreshForgetsWhatTheReportsKept)
+{
+	ecs::systems::OwnReportSystem reports;
+	SentCommands commands;
+
+	EXPECT_TRUE(reports.SendViewReport(ViewAt(glm::vec3(1.0f)), commands));
+	EXPECT_TRUE(reports.StepCameraTurned(3, true));
+	EXPECT_TRUE(reports.TakeHelpTurn(3, true));
+	EXPECT_TRUE(reports.StepLandGrip(true, false));
+	reports.StartAfresh();
+	const ecs::systems::OwnReportSystem fresh;
+	EXPECT_EQ(reports.GetState().lastViewReport.has_value(), fresh.GetState().lastViewReport.has_value());
+	EXPECT_EQ(reports.GetState().cameraTurned, fresh.GetState().cameraTurned);
+	EXPECT_EQ(reports.GetState().cameraTurnTurn, fresh.GetState().cameraTurnTurn);
+	EXPECT_EQ(reports.GetState().helpReportTurn, fresh.GetState().helpReportTurn);
+	EXPECT_EQ(reports.GetState().landGrip, fresh.GetState().landGrip);
+	EXPECT_TRUE(reports.SendViewReport(ViewAt(glm::vec3(1.0f)), commands));
+}

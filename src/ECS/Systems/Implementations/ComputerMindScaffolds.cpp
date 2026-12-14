@@ -41,6 +41,7 @@
 #include "ECS/Systems/TownDesireSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/TownAreaRules.h"
+#include "ECS/TownStatsNow.h"
 #include "ECS/WorkshopRules.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
@@ -118,11 +119,8 @@ computer_mind_rules::ScaffoldTownFacts FactsOfTown(entt::entity town)
 		facts.wantsAbodes = desires.GetRawDesire(town, TownDesireInfo::ForAbodes);
 		facts.wantsCivic = desires.GetRawDesire(town, TownDesireInfo::ForCivicBuilding);
 	}
-	// The game compares the places as a signed number
-	if (const auto* stats = Entities().TryGet<const TownStats>(town))
-	{
-		facts.adultPlaces = static_cast<int32_t>(stats->adultPlaces);
-	}
+	// The places for adults in the town's homes now. The game compares them as a signed number.
+	facts.adultPlaces = static_cast<int32_t>(ecs::town_stats::Now(Entities(), town).adultPlaces);
 	return facts;
 }
 

@@ -499,10 +499,16 @@ void MagicSystem::SeedOutOfHandWithSpell(bool followsSpell)
 void MagicSystem::FailCast()
 {
 	const auto point = _hand.point.value_or(_hand.handPosition);
-	if (Locator::effectRequestSystem::has_value())
+	// The next turn makes the puff of the failure on each computer of a network game. The sound plays at once, only on
+	// this computer.
+	if (Locator::playerCommandSystem::has_value())
 	{
-		// Only the hand of this computer failed the cast, so the failure draws on the random numbers of this computer
-		Locator::effectRequestSystem::value().Show({.type = SpotVisualType::SpellFailCast, .position = point, .synced = false});
+		Locator::playerCommandSystem::value().Submit(
+		    player_commands::HandSpotVisual {.type = SpotVisualType::SpellFailCast, .point = point});
+	}
+	else if (Locator::effectRequestSystem::has_value())
+	{
+		Locator::effectRequestSystem::value().Show({.type = SpotVisualType::SpellFailCast, .position = point});
 	}
 	if (Locator::sounds::has_value())
 	{

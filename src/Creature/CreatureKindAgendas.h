@@ -33,7 +33,8 @@ struct TreeToTake
 
 /// Giving a tree to a store as wood: unless it holds a tree, walking to the tree until within a fifth more than both
 /// their radii and pulling it up; then going to where it can throw into the store, turning to face it a tenth of a
-/// second (where the action counts as done), and throwing the tree in, with a look of compassion until it throws
+/// second, and throwing the tree in, with a look of compassion until it throws. The action counts as done on its own
+/// step, one turn after the turn to the store.
 [[nodiscard]] std::vector<Step> GiveWoodToStore(const std::optional<TreeToTake>& take, uint32_t store, float radius,
                                                 float height);
 constexpr float k_TreeReach = 1.2f;

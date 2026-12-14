@@ -87,6 +87,17 @@ struct Rules
 	bool profileCreatureBrought;
 	/// What becomes of the commands that wait for a turn. The load of a saved game keeps its commands in its own way.
 	Commands commands;
+	/// The entities, the reactions and the particle rules get the ids of a program that loaded no land before. The count
+	/// of the synced draws starts at 0. Thus a load in a running program makes the same world, with the same ids and
+	/// checksums, as the first load of a new program.
+	bool freshIds;
+	/// The camera, and the reports of the hand and the view that this computer sends, start again as in a new program. On
+	/// every other change of land, the camera stays where it is, as in the game, but it gets a new world model, which
+	/// forgets its glides and its flight.
+	bool cameraAfresh;
+	/// The game makes a new temple, as at the start of each game and at each load. Every scroll of the temple's rooms
+	/// then starts at its top again. A change of land in the same game keeps the temple.
+	bool newTemple;
 };
 
 [[nodiscard]] constexpr Rules RulesFor(Kind kind)
@@ -104,7 +115,10 @@ struct Rules
 		        .helpTextsKept = true,
 		        .gameClockRunsOn = true,
 		        .profileCreatureBrought = false,
-		        .commands = Commands::OpenBlockStays};
+		        .commands = Commands::OpenBlockStays,
+		        .freshIds = false,
+		        .cameraAfresh = false,
+		        .newTemple = false};
 	case Kind::FreshScripts:
 		return {.advisors = Advisors::SentHome,
 		        .scriptScreenKept = false,
@@ -116,7 +130,10 @@ struct Rules
 		        .helpTextsKept = false,
 		        .gameClockRunsOn = false,
 		        .profileCreatureBrought = false,
-		        .commands = Commands::OpenBlockSent};
+		        .commands = Commands::OpenBlockSent,
+		        .freshIds = false,
+		        .cameraAfresh = false,
+		        .newTemple = false};
 	case Kind::NewGame:
 	case Kind::Skirmish:
 		return {.advisors = Advisors::Afresh,
@@ -129,7 +146,10 @@ struct Rules
 		        .helpTextsKept = false,
 		        .gameClockRunsOn = false,
 		        .profileCreatureBrought = kind == Kind::Skirmish,
-		        .commands = Commands::OpenBlockSent};
+		        .commands = Commands::OpenBlockSent,
+		        .freshIds = false,
+		        .cameraAfresh = false,
+		        .newTemple = true};
 	case Kind::SavedGame:
 		return {.advisors = Advisors::Afresh,
 		        .scriptScreenKept = false,
@@ -141,7 +161,10 @@ struct Rules
 		        .helpTextsKept = false,
 		        .gameClockRunsOn = false,
 		        .profileCreatureBrought = false,
-		        .commands = Commands::Removed};
+		        .commands = Commands::Removed,
+		        .freshIds = false,
+		        .cameraAfresh = false,
+		        .newTemple = true};
 	case Kind::Testbed:
 		break;
 	}
@@ -155,7 +178,10 @@ struct Rules
 	        .helpTextsKept = false,
 	        .gameClockRunsOn = false,
 	        .profileCreatureBrought = false,
-	        .commands = Commands::Removed};
+	        .commands = Commands::Removed,
+	        .freshIds = true,
+	        .cameraAfresh = true,
+	        .newTemple = true};
 }
 
 /// Whether the god of the player brings the creature that the profile keeps, in the first turn after a saved game

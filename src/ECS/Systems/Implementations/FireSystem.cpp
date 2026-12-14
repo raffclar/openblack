@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 #include <LNDFile.h>
 #include <entt/core/hashed_string.hpp>
@@ -29,11 +30,14 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "3D/PlayersSymbols.h"
+#include "Animals/BirdRules.h"
 #include "Camera/Camera.h"
+#include "Common/FramePace.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
 #include "Creature/CreatureRig.h"
 #include "ECS/Components/Abode.h"
+#include "ECS/Components/Animal.h"
 #include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/AtHome.h"
 #include "ECS/Components/BuildingDamage.h"
@@ -66,6 +70,7 @@
 #include "ECS/Components/VillagerDeath.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/CreatureScars.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/DrawnPlace.h"
 #include "ECS/FixedKinds.h"
 #include "ECS/GamePhysicsHooksWorld.h"
@@ -80,6 +85,7 @@
 #include "ECS/Systems/Implementations/ObjectMeasures.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
+#include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/RenderingSystemInterface.h"
@@ -127,8 +133,6 @@ constexpr glm::vec3 k_LightMapOffset {10.0f, 0.0f, 10.0f};
 constexpr float k_FlickerRate = 0.6f;
 /// A flame's sprite is twice as tall as it is wide, its base on its point
 constexpr float k_FlameStretch = 2.0f;
-/// The land's cells are this wide
-constexpr float k_CellSize = 10.0f;
 /// The spiral round a fire stops after this many cells at most
 constexpr int k_MostSpiralSteps = 99999;
 /// A fireball's sprite is this big for its miracle's magnitude; its heat capacity grows by its radius squared times this
@@ -219,16 +223,6 @@ float AcrossGround(const glm::vec3& a, const glm::vec3& b)
 	return glm::distance(glm::vec2(a.x, a.z), glm::vec2(b.x, b.z));
 }
 
-/// The land's cell under a point, none off the map
-const lnd::LNDCell* CellAt(const glm::vec3& point)
-{
-	if (!Locator::terrainSystem::has_value() || point.x < 0.0f || point.z < 0.0f)
-	{
-		return nullptr;
-	}
-	return Locator::terrainSystem::value().FindCell(glm::u16vec2(glm::floor(glm::vec2(point.x, point.z) / k_CellSize)));
-}
-
 /// Whether something is in a hand: it never joins a blaze it heats
 bool IsHeld(entt::entity object)
 {
@@ -269,10 +263,21 @@ bool LightsLandWhenBurning(entt::entity object)
 	return ecs::fixed_kinds::IsFixedKind(registry, object) && object_measures::TwoDRadius(registry, object) > k_LightingRadius;
 }
 
+/// Whether the draw of the object does not show its fire. The draw of a bird never shows a fire on it.
+bool DrawHasNoFire(entt::entity object)
+{
+	const auto* animal = Entities().TryGet<const Animal>(object);
+	return animal != nullptr && !animals::birds::DrawnWithItsFire(animal->type);
+}
+
 /// Whether the object is not drawn now, so that its fire is not drawn either. A field is drawn only while its crop
-/// shows.
+/// shows. A bird does not show its fire.
 bool FireIsHidden(entt::entity object)
 {
+	if (DrawHasNoFire(object))
+	{
+		return true;
+	}
 	const auto* field = Entities().TryGet<const Field>(object);
 	return field != nullptr && Locator::fieldSystem::has_value() && !Locator::fieldSystem::value().GetLook(*field).has_value();
 }
@@ -1088,6 +1093,20 @@ void FireSystem::ProcessTurn()
 	PlaySounds();
 }
 
+bool ecs::fire_water::WetCellAt(const LandIslandInterface* land, glm::ivec2 place)
+{
+	// The cell is the high word of each coordinate, read as unsigned, so a negative place is off the map
+	const auto cellX = static_cast<uint32_t>(place.x) >> 16;
+	const auto cellZ = static_cast<uint32_t>(place.y) >> 16;
+	constexpr uint32_t k_LastCell = 0x1FF;
+	if (land == nullptr || cellX > k_LastCell || cellZ > k_LastCell)
+	{
+		return true;
+	}
+	const auto* cell = land->FindCell(glm::u16vec2(cellX, cellZ));
+	return cell == nullptr || cell->properties.hasWater != 0 || cell->properties.coastLine != 0;
+}
+
 void FireSystem::MarkBurnPoint()
 {
 	_burnPointTurn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
@@ -1109,14 +1128,17 @@ void FireSystem::Process(entt::entity object)
 	const glm::vec3 position = transform != nullptr ? transform->position : glm::vec3(0.0f);
 
 	fire::Surroundings surroundings {.life = lifeBefore};
-	if (const auto* cell = CellAt(position);
-	    cell == nullptr || cell->properties.hasWater != 0 || cell->properties.coastLine != 0)
+	// The water and the rain cool the fire by the land at its fire middle, not by the land at the object's place. The
+	// middle of a felled tree or of a worship site can be in another cell.
+	const auto* land = Locator::terrainSystem::has_value() ? &Locator::terrainSystem::value() : nullptr;
+	if (fire_water::WetCellAt(land, object_measures::FireMiddlePlace(registry, object)))
 	{
 		surroundings.inWater = centre.y < fire::k_InWaterHeight;
 	}
 	if (Locator::weatherSystem::has_value())
 	{
-		const auto weather = Locator::weatherSystem::value().GetWeather(position);
+		const auto weather =
+		    Locator::weatherSystem::value().GetWeather({centre.x, LandHeight({centre.x, centre.z}) + centre.y, centre.z});
 		// The rain, or the snow that lies on the ground, cools the fire
 		surroundings.rain = static_cast<float>(std::max(weather.rain, weather.snowCover));
 	}
@@ -1731,53 +1753,78 @@ void FireSystem::StopSound(entt::entity object)
 	}
 }
 
-void FireSystem::Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime)
+void FireSystem::Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
+                        local_draw_walk::Walk& walk)
 {
 	const auto step = frame_pace::Step(_pace, frameRealTime, frameGameTime);
-	const float seconds = std::chrono::duration<float>(step).count();
+	const float seconds = frame_pace::Seconds(step);
 	if (!Locator::entitiesRegistry::has_value() || seconds <= 0.0f)
 	{
 		return;
 	}
 	auto& registry = Entities();
-	const uint32_t turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
-	auto* random = Locator::gameRandom::has_value() ? &Locator::gameRandom::value() : nullptr;
+	std::vector<entt::entity> burning;
 	registry.Each<const Fire, FireLook, const Transform>(
-	    [&](entt::entity object, const Fire& fire, FireLook& look, const Transform& transform) {
-		    const auto material = MaterialOf(object);
-		    if (!material.has_value())
-		    {
-			    return;
-		    }
-		    glm::vec3 wind(0.0f);
-		    if (Locator::weatherSystem::has_value())
-		    {
-			    // The steam and the smoke drift with the wind of the air (blended between the nearest cells) and of the
-			    // climates
-			    const auto weather = Locator::weatherSystem::value().GetClimateWeather(transform.position, true);
-			    wind = glm::vec3(static_cast<float>(weather.windX), 0.0f, static_cast<float>(weather.windZ)) * k_WindByteSpeed;
-		    }
-		    const fire::graphic::Inputs inputs {
-		        .fraction = fire::FireFraction(fire.state.temperature, *material, world_objects::LifeOf(object)),
-		        .temperature = fire.state.temperature,
-		        .flags = fire.state.flags,
-		        .turn = turn,
-		        .wind = wind,
-		    };
-		    const fire::graphic::Sampler sampler {
-		        .localPoint = [object] { return RandomPointOn(object); },
-		        .toWorld = [object](const fire::graphic::Anchor& anchor) { return ToWorld(object, anchor); },
-		        .random = [random](float range) { return random != nullptr ? random->LocalFloatRand(range) : 0.0f; },
-		    };
-		    if (fire::graphic::Update(look.graphic, inputs, seconds, sampler) && Locator::sounds::has_value())
-		    {
-			    // The steam hisses as it starts
-			    SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Fire: object {} hisses with steam at {:.0f}",
-			                        entt::to_integral(object), fire.state.temperature);
-			    audio::StartGameSoundEffect(static_cast<entt::id_type>(audio::SoundId::G_Steam_01),
-			                                {.position = transform.position, .owner = object});
-		    }
-	    });
+	    [&burning](entt::entity object, const Fire&, FireLook&, const Transform&) { burning.push_back(object); });
+	if (burning.empty())
+	{
+		return;
+	}
+	const uint32_t turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
+	const auto stepFire = [seconds, turn](entt::entity object, local_draw_walk::Part part) {
+		auto& registry = Entities();
+		// The land steps the fire of a thing only as it draws the thing
+		if (part != local_draw_walk::Part::Elsewhere &&
+		    (!Locator::objectDrawListSystem::has_value() ||
+		     !Locator::objectDrawListSystem::value().LandCallsOwnDraw(registry, object)))
+		{
+			return;
+		}
+		// The draw of a bird does not move its fire on
+		if (!registry.AllOf<const Fire, FireLook, const Transform>(object) || DrawHasNoFire(object))
+		{
+			return;
+		}
+		const auto& fire = registry.Get<const Fire>(object);
+		auto& look = registry.Get<FireLook>(object);
+		const auto& transform = registry.Get<const Transform>(object);
+		const auto material = MaterialOf(object);
+		if (!material.has_value())
+		{
+			return;
+		}
+		glm::vec3 wind(0.0f);
+		if (Locator::weatherSystem::has_value())
+		{
+			// The steam and the smoke drift with the wind of the air (blended between the nearest cells) and of the
+			// climates
+			const auto weather = Locator::weatherSystem::value().GetClimateWeather(transform.position, true);
+			wind = glm::vec3(static_cast<float>(weather.windX), 0.0f, static_cast<float>(weather.windZ)) * k_WindByteSpeed;
+		}
+		const fire::graphic::Inputs inputs {
+		    .fraction = fire::FireFraction(fire.state.temperature, *material, world_objects::LifeOf(object)),
+		    .temperature = fire.state.temperature,
+		    .flags = fire.state.flags,
+		    .turn = turn,
+		    .wind = wind,
+		};
+		auto* random = Locator::gameRandom::has_value() ? &Locator::gameRandom::value() : nullptr;
+		const fire::graphic::Sampler sampler {
+		    .localPoint = [object] { return RandomPointOn(object); },
+		    .toWorld = [object](const fire::graphic::Anchor& anchor) { return ToWorld(object, anchor); },
+		    .random = [random](float range) { return random != nullptr ? random->LocalFloatRand(range) : 0.0f; },
+		};
+		if (fire::graphic::Update(look.graphic, inputs, seconds, sampler) && Locator::sounds::has_value())
+		{
+			// The steam hisses as it starts
+			SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Fire: object {} hisses with steam at {:.0f}", entt::to_integral(object),
+			                    fire.state.temperature);
+			audio::StartGameSoundEffect(static_cast<entt::id_type>(audio::SoundId::G_Steam_01),
+			                            {.position = transform.position, .owner = object});
+		}
+	};
+	// The flames step with the model of the thing, in the draw of the thing
+	walk.Add(local_draw_walk::Slot::Model, std::move(burning), stepFire);
 }
 
 void FireSystem::CollectDrawFrame(float turnFraction, particles::draw::Frame& frame) const

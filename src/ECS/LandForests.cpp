@@ -27,7 +27,7 @@ float land_forests::LairScore(int32_t distance)
 	return gutils::DistanceChangeToBelief(static_cast<float>(distance), k_LairDistanceScale);
 }
 
-std::optional<size_t> land_forests::LairForest(std::span<const float> scores)
+std::optional<size_t> land_forests::LairForest(std::span<const float> scores, bool onlyOneChange)
 {
 	std::optional<size_t> best;
 	float bestScore = 0.0f;
@@ -41,6 +41,10 @@ std::optional<size_t> land_forests::LairForest(std::span<const float> scores)
 		{
 			bestScore = scores[i];
 			best = i;
+			if (onlyOneChange)
+			{
+				break;
+			}
 		}
 	}
 	return best;

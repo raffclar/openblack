@@ -14,7 +14,6 @@
 
 #include <entt/fwd.hpp>
 
-#include "Creature.h"
 #include "Creature/CreatureBornWith.h"
 #include "Creature/CreatureMorph.h"
 #include "Enums.h"
@@ -45,8 +44,10 @@ struct Creature
 	uint64_t made {0};
 	/// Its place in the order of all the things the game made, which the game keeps with it in a save
 	uint32_t creationIndex {0};
-	/// The smaller size its body is shown at while it is in its temple's pen, its own size kept; none elsewhere
-	std::optional<float> penSize;
+	/// The size its body is shown at. It follows its own size once a turn, at the start of its turn, smaller while it is in
+	/// its temple's pen; a script that sets its size or height, a move without a walk and a loaded mind set it at once. So
+	/// a growth later in the turn shows only from the next turn. None before its first turn, when its own size shows.
+	std::optional<float> shownSize;
 	/// The share of the player's creature's size a script keeps it growing or shrinking towards, turn by turn; none
 	/// unless a script asks
 	std::optional<float> autoScale;
@@ -72,12 +73,19 @@ struct Creature
 	uint32_t environmentMap {0};
 };
 
-/// The size its body is shown at: its own size, or the smaller one while it is in its temple's pen. Whatever goes by
-/// how big the creature looks and moves (its height, weight, reach, pace, animation speed, how much magic it can hold)
-/// takes this one; only its growth, eating, effort and what is saved of it keep to its own size. It is kept within the
-/// sizes a creature can be drawn at, however big or small its own size is.
+/// The size its body is shown at: its own size at the start of its turn, or the smaller one while it is in its temple's
+/// pen. Whatever goes by how big the creature looks and moves (its height, weight, reach, pace, animation speed, how much
+/// magic it can hold) takes this one; only its growth, eating, effort and what is saved of it keep to its own size. It is
+/// kept within the sizes a creature can be drawn at, however big or small its own size is. Only a script that sets its
+/// height puts it outside these sizes, until the start of its next turn.
 [[nodiscard]] inline float ShownSize(const Creature& creature)
 {
-	return creature_morph::ClampScale(creature.penSize.value_or(creature.size));
+	return creature.shownSize.value_or(creature_morph::ClampScale(creature.size));
+}
+
+/// Shows its body at the size at once, kept within the sizes a creature can be drawn at
+inline void ShowAtSize(Creature& creature, float size)
+{
+	creature.shownSize = creature_morph::ClampScale(size);
 }
 } // namespace openblack::ecs::components

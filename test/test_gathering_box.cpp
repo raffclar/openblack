@@ -350,6 +350,23 @@ TEST(GatheringBoxSystem, OnlineAnswerMarksTheFriends)
 	EXPECT_FALSE(fixture.people.friends.people[0].online);
 }
 
+TEST(GatheringBoxSystem, TheTalkKeyGoesToTheBoxHook)
+{
+	const Fixture fixture;
+	// The box with no Talk hook does nothing
+	fixture.system->Talk();
+	EXPECT_EQ(fixture.opened, 0);
+	int talked = 0;
+	fixture.system->SetBox({.talk = [&talked]() { ++talked; }});
+	fixture.system->Talk();
+	EXPECT_EQ(talked, 1);
+	EXPECT_EQ(fixture.opened, 0);
+	// The box that the game has with no interface is empty
+	fixture.system->SetBox({});
+	fixture.system->Talk();
+	EXPECT_EQ(talked, 1);
+}
+
 TEST(GatheringBoxSystem, LineShowsAndTheAdminOpensTheBox)
 {
 	Fixture fixture;

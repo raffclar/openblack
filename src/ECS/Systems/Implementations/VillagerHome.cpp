@@ -62,6 +62,7 @@
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/ThingModel.h"
+#include "ECS/TownCensus.h"
 #include "ECS/VillagerAfterDeath.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerNeeds.h"
@@ -1467,8 +1468,9 @@ uint32_t villager_home::GotoCongregateInTownAfterEmergency(LivingAction& action)
 	}
 	const auto centre = Locator::townSystem::value().GetCongregationPos(town);
 	// The more people the town has, the wider they stand round the gathering place
-	const auto* stats = WorldRegistry().TryGet<const TownStats>(town);
-	const float distance = routine::EmergencyRingDistance(stats != nullptr ? stats->adults + stats->children : 0);
+	const auto& registry = WorldRegistry();
+	const float distance =
+	    routine::EmergencyRingDistance(registry.Valid(town) ? ecs::town_census::CountOf(registry, town).people : 0);
 	const float angle = Locator::gameRandom::value().GameFloatRand(routine::k_TwoPi);
 	SetupMoveTo(action, centre + gutils::GetPosFromAngle(angle, distance), VillagerStates::CongregateInTownAfterEmergency);
 	return 1;

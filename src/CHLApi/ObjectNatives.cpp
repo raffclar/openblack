@@ -60,6 +60,7 @@
 #include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
+#include "Common/X87.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureHandGlow.h"
 #include "Creature/CreatureScriptAgendas.h"
@@ -76,6 +77,7 @@
 #include "ECS/Archetypes/PuzzleTotemArchetype.h"
 #include "ECS/Archetypes/ScriptMarkerArchetype.h"
 #include "ECS/Archetypes/SharkArchetype.h"
+#include "ECS/Archetypes/StreetLanternArchetype.h"
 #include "ECS/Archetypes/TreeArchetype.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
 #include "ECS/BuildingSites.h"
@@ -124,6 +126,7 @@
 #include "ECS/Dances.h"
 #include "ECS/DiscipleRules.h"
 #include "ECS/Map.h"
+#include "ECS/MobileStaticRules.h"
 #include "ECS/PhysicsEntry.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Reflection/BinaryArchive.h"
@@ -133,6 +136,7 @@
 #include "ECS/ScriptDestination.h"
 #include "ECS/ScriptFind.h"
 #include "ECS/ScriptFlocks.h"
+#include "ECS/ScriptWeatherRules.h"
 #include "ECS/SpellCreator.h"
 #include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/AnimatedStaticSystemInterface.h"
@@ -387,6 +391,13 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	case ObjectType::MobileStatic:
 	case ObjectType::Rock:
 	{
+		// The street lantern row and the country lantern row make a lantern with its light. It is not made when another
+		// static is too near it.
+		if (ecs::mobile_static_rules::IsStreetLantern(static_cast<MobileStaticInfo>(subtype)))
+		{
+			const auto place = script::create_rules::KeepsScriptHeight(type, subtype) ? position : OnGround(position);
+			return ecs::archetypes::StreetLanternArchetype::Create(place, static_cast<MobileStaticInfo>(subtype));
+		}
 		const bool rockKind = IsRockKindRow(subtype);
 		const auto made = MobileStaticArchetype::Create(
 		    script::create_rules::KeepsScriptHeight(type, subtype, rockKind) ? position : OnGround(position),
@@ -701,13 +712,12 @@ std::optional<uint8_t> FinalGameStateOf(const ecs::Registry& registry, entt::ent
 	return std::nullopt;
 }
 
-/// The place from which the scripts' searches measure a thing: the altar of a worship site, else the thing itself
+/// The map position from which the scripts' searches measure a thing: the altar of a worship site, else the thing
+/// itself
 map_coords::MapCoords ScriptFindPosition(const ecs::Registry& registry, entt::entity entity)
 {
 	const auto measured = ecs::script_find::MeasuredFrom(registry, entity);
-	const auto* transform = registry.TryGet<const Transform>(measured);
-	const auto& position = (transform != nullptr ? transform : &registry.Get<const Transform>(entity))->position;
-	return map_coords::FromMetres({position.x, position.z});
+	return ecs::thing_map_place::Of(registry, registry.AllOf<Transform>(measured) ? measured : entity);
 }
 
 /// The things in a cell of the map that a search asks for
@@ -773,11 +783,11 @@ entt::entity FindCreatureForScript(uint32_t subtype, const glm::vec3& position, 
 	std::vector<std::pair<uint64_t, ecs::script_find::CreatureCandidate>> made;
 	registry.Each<const ecs::components::Creature, const ecs::components::LivingListPlace, const Transform>(
 	    [&registry, &made](entt::entity entity, const ecs::components::Creature& /*creature*/,
-	                       const ecs::components::LivingListPlace& place, const Transform& transform) {
+	                       const ecs::components::LivingListPlace& place, const Transform& /*transform*/) {
 		    const auto kind = ecs::script_find::KindOf(registry, entity);
 		    made.emplace_back(place.made, ecs::script_find::CreatureCandidate {
 		                                      .entity = entity,
-		                                      .at = map_coords::FromMetres({transform.position.x, transform.position.z}),
+		                                      .at = ecs::thing_map_place::Of(registry, entity),
 		                                      .subtype = kind.has_value() ? kind->subtype : std::nullopt,
 		                                  });
 	    });
@@ -958,7 +968,6 @@ void MoveGameThing() // 033 MOVE_GAME_THING
 	{
 		// One in the map walks there in two goes under the script's control; one in a hand or in the air stays put
 		const auto& registry = Locator::entitiesRegistry::value();
-		const auto& transform = registry.Get<const Transform>(object);
 		const bool inMap =
 		    ecs::InMapCells(registry, object) &&
 		    !registry.AnyOf<ecs::components::InHand, ecs::components::InPhysics, ecs::components::CarriedByTornado>(object);
@@ -966,7 +975,7 @@ void MoveGameThing() // 033 MOVE_GAME_THING
 		{
 			Locator::creatureMindSystem::value().CarryOutForScript(
 			    object, creature_mind::MoveForScript(
-			                glm::vec2(transform.position.x, transform.position.z), position,
+			                ecs::thing_map_place::FlatOf(registry, object), position,
 			                script::property_rules::CreatureHeight(ecs::components::ShownSize(*creature)), radius));
 		}
 		return;
@@ -1034,8 +1043,8 @@ void ObjectDelete() // 048 OBJECT_DELETE
 	                                               .creature = registry.AllOf<ecs::components::Creature>(object),
 	                                               .temple = temple != nullptr,
 	                                               .templeDestroying = temple != nullptr && temple->destroying});
-	const auto* transform = registry.TryGet<const Transform>(object);
-	const auto position = transform != nullptr ? transform->position : glm::vec3(0.0f);
+	// The pieces fly out from the map position of the thing, at the height of the land there plus its altitude
+	const auto position = registry.AllOf<Transform>(object) ? ecs::thing_map_place::PointOf(registry, object) : glm::vec3(0.0f);
 	switch (step)
 	{
 	case script_delete::Step::Remove:
@@ -1188,25 +1197,20 @@ void CallInByDistance(bool near)
 		return;
 	}
 	const auto objectType = static_cast<ObjectType>(type);
-	if (registry.AllOf<ecs::components::Town>(container))
+	const auto town = registry.AllOf<ecs::components::Town>(container);
+	if (town && objectType != ObjectType::Villager && objectType != ObjectType::VillagerChild &&
+	    objectType != ObjectType::Animal)
 	{
-		if (objectType == ObjectType::Animal)
-		{
-			// TODO(town-script-natives): a town's animals, its flocks' in the order it took them; no script asks for them
-			notFound();
-			return;
-		}
-		if (objectType != ObjectType::Villager && objectType != ObjectType::VillagerChild)
-		{
-			ScriptMessage("Looking for strange type in Town");
-			notFound();
-			return;
-		}
+		ScriptMessage("Looking for strange type in Town");
+		notFound();
+		return;
 	}
 	// The first of its things of the type and subtype on the correct side of the radius, passing over those a script
-	// holds when asked to
+	// holds when asked to. The animals of a town are the animals in its flocks, the newest flock first.
 	const auto at = map_coords::FromMetres({position.x, position.z});
-	for (const auto member : ContainerMembers(registry, container))
+	const auto members = town && objectType == ObjectType::Animal ? ecs::script_flocks::TownAnimals(registry, container)
+	                                                              : ContainerMembers(registry, container);
+	for (const auto member : members)
 	{
 		if (!registry.Valid(member) || !registry.AllOf<Transform>(member) ||
 		    (excludingScripted && registry.AllOf<ecs::components::InScript>(member)))
@@ -1276,15 +1280,16 @@ void CreateReaction() // 090 CREATE_REACTION
 		ScriptMessage("no reaction for thing");
 		return;
 	}
-	const auto* transform = registry.TryGet<const Transform>(object);
-	if (type == std::numeric_limits<uint8_t>::max() || transform == nullptr || !Locator::reactionSystem::has_value())
+	if (type == std::numeric_limits<uint8_t>::max() || !registry.AllOf<Transform>(object) ||
+	    !Locator::reactionSystem::has_value())
 	{
 		return;
 	}
+	// The reaction starts at the map position of the thing
 	Locator::reactionSystem::value().Create({.initiator = object,
 	                                         .type = static_cast<Reaction>(type),
 	                                         .player = PlayerNames::NEUTRAL,
-	                                         .position = transform->position,
+	                                         .position = ecs::thing_map_place::PointOf(registry, object),
 	                                         .playerless = true});
 }
 
@@ -1402,14 +1407,14 @@ void SetHeadingAndSpeed() // 127 SET_HEADING_AND_SPEED
 		return;
 	}
 	const auto* transform = registry.TryGet<const Transform>(object);
+	// The velocity starts at the map position of the thing, at its height above the land there
 	const auto velocity =
-	    script::property_rules::HeadingVelocity(transform != nullptr ? transform->position : glm::vec3(0.0f), place, speed);
+	    script::property_rules::HeadingVelocity(ecs::thing_map_place::PointOf(registry, object), place, speed);
+	// A weather thing takes the velocity as the wind of its storm
 	if (Locator::weatherSystem::has_value() &&
-	    Locator::weatherSystem::value().ChangeWeatherThing(object, [](ecs::components::Storm&) {}))
+	    Locator::weatherSystem::value().ChangeWeatherThing(
+	        object, [velocity](ecs::components::Storm& storm) { ecs::script_weather::SetMovement(storm, velocity); }))
 	{
-		// TODO(vortex-leave): a weather thing takes the velocity as the way it drifts each turn; openblack's weather
-		// things drift towards a destination instead
-		NotImplemented();
 		return;
 	}
 	if (!IsWorldObject(object) || transform == nullptr || !Locator::dynamicsSystem::has_value())
@@ -1610,7 +1615,9 @@ void SetTarget() // 176 SET_TARGET
 	{
 		return;
 	}
-	const auto velocity = script::property_rules::TargetVelocity(transform->position, place, seconds);
+	// The arc starts at the map position of the thing, at its height above the land there
+	const auto velocity =
+	    script::property_rules::TargetVelocity(ecs::thing_map_place::PointOf(registry, object), place, seconds);
 	// The game takes the three draws of the spin before it looks at the physics, so it also takes them for a flying thing
 	auto& random = Locator::gameRandom::value();
 	glm::vec3 spin;
@@ -2316,13 +2323,8 @@ void SetObjectFadeIn() // 384 SET_OBJECT_FADE_IN
 
 void SquareRoot() // 397 SQUARE_ROOT
 {
-	const auto value = Popf();
-	auto root = 0.0f;
-	if (value > 0.0f)
-	{
-		root = std::sqrt(value);
-	}
-	Pushf(root);
+	// The game does not check the value: a negative value gives the FPU's NaN
+	Pushf(x87::SqrtAsFpu(Popf()));
 }
 
 void RestartObject() // 406 RESTART_OBJECT

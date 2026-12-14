@@ -40,15 +40,15 @@ constexpr float k_RunBreathSecondsAtSizeOne = 1.4f;
 /// Where each bone is in a list of the bones an animation moves, or nothing for those it doesn't
 std::vector<std::optional<size_t>> JointSlots(const std::vector<uint32_t>& joints)
 {
-	std::vector<std::optional<size_t>> slots;
+	if (joints.empty())
+	{
+		return {};
+	}
+	// The list gets its full length one time: one more than the highest bone
+	std::vector<std::optional<size_t>> slots(static_cast<size_t>(std::ranges::max(joints)) + 1);
 	for (size_t i = 0; i < joints.size(); ++i)
 	{
-		const auto joint = static_cast<size_t>(joints[i]);
-		if (joint >= slots.size())
-		{
-			slots.resize(joint + 1);
-		}
-		slots[joint] = i;
+		slots[joints[i]] = i;
 	}
 	return slots;
 }
@@ -473,9 +473,10 @@ std::vector<glm::mat4> creature_animation::BlendRest(std::span<const glm::mat4> 
 		{
 			for (glm::length_t r = 0; r < 3; ++r)
 			{
+				// The two pulls add first, then the base
 				const auto value = base[i][c][r];
 				blended[i][c][r] =
-				    value + (evilGoodWeight * (towardsA[c][r] - value)) + (thinFatWeight * (towardsB[c][r] - value));
+				    ((evilGoodWeight * (towardsA[c][r] - value)) + (thinFatWeight * (towardsB[c][r] - value))) + value;
 			}
 		}
 	}

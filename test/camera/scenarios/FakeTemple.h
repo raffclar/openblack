@@ -124,7 +124,7 @@ public:
 	void EnterLockedRoom(TempleRoom /*room*/) override {}
 	bool TakeGameEnded() override { return {}; }
 	void Deactivate() override {}
-	void CloseForNewLand() override {}
+	void CloseForNewLand(bool /*newTemple*/) override {}
 	void EnterMultiplayerFrontEnd() override {}
 	void LeaveMultiplayerFrontEnd() override {}
 	[[nodiscard]] bool IsMultiplayerFrontEnd() const override { return {}; }

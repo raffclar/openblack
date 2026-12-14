@@ -28,6 +28,19 @@ TEST(ErrorReports, TheEnvironmentDsnComesBeforeTheDsnOfTheBuild)
 	EXPECT_EQ(ChooseDsn(std::string_view(""), ""), std::nullopt);
 }
 
+TEST(ErrorReports, TheOffValueStopsAllTheReports)
+{
+	// The value "off" also stops the reports to the DSN of the build
+	EXPECT_EQ(ChooseDsn(std::string_view("off"), "https://b@example.org/2"), std::nullopt);
+	EXPECT_EQ(ChooseDsn(std::string_view("OFF"), "https://b@example.org/2"), std::nullopt);
+	EXPECT_EQ(ChooseDsn(std::string_view("off"), ""), std::nullopt);
+	EXPECT_TRUE(IsReportsOff("Off"));
+	EXPECT_FALSE(IsReportsOff(""));
+	EXPECT_FALSE(IsReportsOff("of"));
+	EXPECT_FALSE(IsReportsOff("offline"));
+	EXPECT_FALSE(IsReportsOff("https://a@example.org/1"));
+}
+
 TEST(ErrorReports, TheReleaseHasTheVersionAndTheCommit)
 {
 	EXPECT_EQ(ReleaseName("0.0.1", "0123456789ab"), "openblack@0.0.1+0123456789ab");

@@ -127,6 +127,10 @@ public:
 	/// Whether the hand of this computer's player waits for the end of the lock on a creature: the button let go of it,
 	/// and the world did not end the lock yet
 	[[nodiscard]] virtual bool WaitsForLockEnd() const { return false; }
+	/// Whether the hand of this computer's player waits for a turn to do a lock on a creature or its end: the press sent
+	/// the lock and no turn did it yet, or the button let go and the world did not end the lock yet. A lock that the end
+	/// of the interface lock stopped has no wait.
+	[[nodiscard]] virtual bool WaitsForLockTurn() const { return false; }
 	/// The creature that the action of the hand of this computer keeps from its press: the creature that the hand holds,
 	/// the creature of a press that waits for a tap, or the creature of a lock that waits for its end. Null when the hand
 	/// does none of these.

@@ -11,7 +11,7 @@
 
 #include <cstdint>
 
-#include <unordered_map>
+#include <vector>
 
 #include <entt/entity/entity.hpp>
 
@@ -33,15 +33,26 @@ public:
 	/// - the town of a number is the last town with an impression of that number, in the order of a walk of these towns.
 	/// The walk goes through the smaller store of the two, as the walk of a view does. A tie keeps the first store.
 	[[nodiscard]] static Links Of(const Registry& registry);
+	/// Finds the links again, as Of does. The lists keep their memory, so that a find in each frame does not allocate.
+	void Refresh(const Registry& registry);
 
 	/// The totem on the centre, null when no totem with a transform stands on it
 	[[nodiscard]] entt::entity TotemOf(entt::entity centre) const;
 	/// The town with an impression that has this number, null when there is none
 	[[nodiscard]] entt::entity TownOf(uint32_t townId) const;
 
+	/// A key, the place of its link in the walk, and the thing that it links to
+	struct Link
+	{
+		uint32_t key;
+		uint32_t place;
+		entt::entity linked;
+	};
+
 private:
-	std::unordered_map<entt::entity, entt::entity> _totems;
-	std::unordered_map<uint32_t, entt::entity> _towns;
+	/// The links in the order of their keys, one link for each key
+	std::vector<Link> _totems;
+	std::vector<Link> _towns;
 };
 
 } // namespace openblack::ecs::town_centre_links

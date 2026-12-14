@@ -20,6 +20,7 @@
 #include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
 
+#include "3D/GeneratedLandChoices.h"
 #include "Common/DebugActs.h"
 #include "Common/DebugCheats.h"
 #include "Common/ErrorReportsRules.h"
@@ -2407,16 +2408,25 @@ void LockstepHost::EditorScenarioFrom(ConnectionId connection, const Peer& peer,
 	_worldChangeFrom = connection;
 }
 
-void LockstepHost::EditorLandFrom(ConnectionId connection, const Peer& peer, const game_socket::EditorLand& land)
+void LockstepHost::EditorLandFrom(ConnectionId connection, const Peer& peer, const game_socket::EditorLand& request)
 {
-	const auto name = land.testbed       ? std::string("the testbed")
+	// The exit of the land generator asks for the land that the room played before the first generated land
+	const auto land = request.landBefore && _landBefore.has_value() ? *_landBefore : request;
+	const auto name = land.landBefore    ? std::string("the land from before the land generator")
+	                  : land.testbed     ? std::string("the testbed")
 	                  : land.godsRingMap ? std::string("the map for 32 gods")
 	                                     : fmt::format("the land {}", land.land);
 	if (!TakesWorldChange(connection, peer, name))
 	{
 		return;
 	}
+	if (land.landBefore)
+	{
+		RefuseWorldChange(connection, Who(peer), fmt::format("{}: the room played no land before the land generator", name));
+		return;
+	}
 	const bool scriptLand = !land.testbed && !land.godsRingMap;
+	const bool generated = scriptLand && land.land.starts_with(generated_land::k_PathPrefix);
 	if (scriptLand && _landRefusal)
 	{
 		if (const auto refusal = _landRefusal(land.land); refusal.has_value())
@@ -2427,15 +2437,17 @@ void LockstepHost::EditorLandFrom(ConnectionId connection, const Peer& peer, con
 	}
 	Log(spdlog::level::info,
 	    fmt::format("{} loads {}: the room starts again on it before the next turn", log_names::Capitalised(Who(peer)), name));
-	// The new game on the land starts as the game of the room started. The testbed and the map for 32 gods have no
-	// opening.
+	// The new game on the land starts as the game of the room started. The testbed, the map for 32 gods and a generated
+	// land have no opening.
 	_worldChange = WorldChange {.kind = WorldChange::Kind::Land,
 	                            .file = {},
 	                            .scenario = {},
 	                            .land = scriptLand ? land.land : std::string(),
 	                            .testbed = land.testbed,
 	                            .godsRingMap = land.godsRingMap,
-	                            .opening = scriptLand ? _settings.start.opening : std::string(),
+	                            .opening = !scriptLand || generated ? std::string()
+	                                       : request.landBefore     ? _openingBefore
+	                                                                : _settings.start.opening,
 	                            .by = peer.name,
 	                            .seed = _settings.start.seed,
 	                            .players = {}};
@@ -2493,6 +2505,7 @@ void LockstepHost::ApplyWorldChange()
 	}
 	if (change.kind == WorldChange::Kind::WorldFile)
 	{
+		_landBefore.reset();
 		Log(spdlog::level::info,
 		    fmt::format("After turn {}, the world of the server loaded the world file of {} ({} bytes): the world goes on "
 		                "from turn {}, and every player gets it",
@@ -2526,6 +2539,16 @@ void LockstepHost::ApplyWorldChange()
 	start.godsRingMap = change.godsRingMap;
 	// A client that did not get the map for 32 gods from the lobby makes its file, and checks it against the server's
 	start.mapSha256 = change.godsRingMap ? changed.mapSha256 : std::string();
+	// Each client makes a generated land itself, and checks it against the hash of the server's land
+	start.landHash = changed.landHash;
+	if (change.kind == WorldChange::Kind::Land)
+	{
+		KeepLandBefore(change.land);
+	}
+	else
+	{
+		_landBefore.reset();
+	}
 	// The snapshots keep the start of the command line, so that a server that continues the game can check it
 	if (change.kind == WorldChange::Kind::Land && !_firstStart.has_value())
 	{
@@ -2552,6 +2575,33 @@ void LockstepHost::ApplyWorldChange()
 	                : change.godsRingMap ? std::string("for 32 gods")
 	                                     : change.land,
 	                _turnsDone));
+}
+
+void LockstepHost::KeepLandBefore(std::string_view next)
+{
+	if (!next.starts_with(generated_land::k_PathPrefix))
+	{
+		_landBefore.reset();
+		return;
+	}
+	// The room keeps the land from before the first generated land. The next generated lands keep it too.
+	const auto& now = _settings.start;
+	if (_landBefore.has_value() || now.land.starts_with(generated_land::k_PathPrefix))
+	{
+		return;
+	}
+	// A room on a testbed scenario goes back to the testbed with no scenario
+	const bool testbed = now.testbed || now.scenario.has_value();
+	game_socket::EditorLand before {
+	    .land = testbed || now.godsRingMap ? std::string() : now.land,
+	    .testbed = testbed,
+	    .godsRingMap = now.godsRingMap && !testbed,
+	};
+	if (game_socket::NamesOneLand(before))
+	{
+		_landBefore = std::move(before);
+		_openingBefore = now.opening;
+	}
 }
 
 game_socket::Start LockstepHost::StartRoomAgain(game_socket::Start start)
@@ -3295,6 +3345,11 @@ snapshots::Room LockstepHost::RoomRecord() const
 	{
 		room.firstStart = game_socket::ToJson(*_firstStart);
 	}
+	if (_landBefore.has_value())
+	{
+		room.landBefore = game_socket::ToJson(*_landBefore);
+		room.openingBefore = _openingBefore;
+	}
 	return room;
 }
 
@@ -3456,6 +3511,21 @@ void LockstepHost::RestoreLandChange(const snapshots::Room& room)
 {
 	_firstStart.reset();
 	_landStart.reset();
+	_landBefore.reset();
+	_openingBefore.clear();
+	// The exit of the land generator still has the land from before it
+	if (!room.landBefore.empty())
+	{
+		if (const auto frame = game_socket::Parse(room.landBefore); frame.has_value())
+		{
+			if (const auto* land = std::get_if<game_socket::EditorLand>(&*frame);
+			    land != nullptr && game_socket::NamesOneLand(*land))
+			{
+				_landBefore = *land;
+				_openingBefore = room.openingBefore;
+			}
+		}
+	}
 	if (room.firstStart.empty())
 	{
 		return;

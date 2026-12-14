@@ -144,6 +144,7 @@ public:
 		}
 		// It grows or shrinks to the size at once, as a script that sets its scale does
 		body->size = size;
+		ecs::components::ShowAtSize(*body, size);
 		if (auto* transform = registry.TryGet<Transform>(creature); transform != nullptr)
 		{
 			transform->scale =

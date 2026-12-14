@@ -560,3 +560,65 @@ TEST_F(HandGrabSystemWithWorld, AThrowLeadsByTheLatencyOfTheReports)
 	_system->DrawThrownForFrame();
 	EXPECT_TRUE(_world->drawnThrown.empty());
 }
+
+// A thing let go over a building site that takes it goes into the site. The hand does not throw it, and the help does
+// not count a throw.
+TEST_F(HandGrabSystemGiving, AThingLetGoOverASiteThatTakesItIsNotThrown)
+{
+	const auto rock = HoldRock();
+	_world->helpEvents.clear();
+	_world->siteTakes = true;
+	Press();
+	Frame(10);
+	Release();
+	ASSERT_EQ(_world->siteAsked.size(), 1u);
+	EXPECT_EQ(_world->siteAsked.front().first, rock);
+	EXPECT_TRUE(_world->released.empty());
+	EXPECT_TRUE(_world->startedFrom.empty());
+	EXPECT_TRUE(std::ranges::find(_world->helpEvents, help::profile::k_Throw) == _world->helpEvents.end());
+	EXPECT_FALSE(_system->GetHeld().has_value());
+}
+
+// A thing let go where no site takes it is let go as before
+TEST_F(HandGrabSystemGiving, AThingLetGoWhereNoSiteTakesItIsLetGo)
+{
+	const auto rock = HoldRock();
+	Press();
+	Frame(10);
+	Release();
+	EXPECT_EQ(_world->siteAsked.size(), 1u);
+	ASSERT_EQ(_world->released.size(), 1u);
+	EXPECT_EQ(_world->released.front().first, rock);
+}
+
+// A pot over a site that takes it does not call the people again and is not poured
+TEST_F(HandGrabSystemWithWorld, APotLetGoOverASiteThatTakesItIsNotPoured)
+{
+	const auto pile = _world->registry.Create();
+	_world->registry.Assign<Transform>(pile, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	_world->registry.Assign<Pot>(pile, Pot {.amount = 100, .maxAmount = 2000, .type = PotInfo::WoodPile_1});
+	_world->underCursor = pile;
+	Press();
+	Release();
+	const auto handful = *_system->GetHeld();
+	_world->underCursor.reset();
+	_world->siteTakes = true;
+	Press();
+	Frame(10);
+	Release();
+	ASSERT_EQ(_world->siteAsked.size(), 1u);
+	EXPECT_EQ(_world->siteAsked.front().first, handful);
+	EXPECT_TRUE(_world->potReactionsSetUp.empty());
+	EXPECT_TRUE(_world->poured.empty());
+	EXPECT_TRUE(_world->released.empty());
+}
+
+// The hand that must let go does not look for a site
+TEST_F(HandGrabSystemGiving, AForcedDropLooksForNoSite)
+{
+	HoldRock();
+	_world->siteTakes = true;
+	_system->ForceDrop();
+	EXPECT_TRUE(_world->siteAsked.empty());
+	EXPECT_EQ(_world->released.size(), 1u);
+}

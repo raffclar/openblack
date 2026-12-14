@@ -67,6 +67,8 @@ public:
 	void SetFlight(glm::vec3 origin, glm::vec3 focus, float rise) override;
 	[[nodiscard]] glm::vec3 GetTargetOrigin() const override { return Aim().origin; }
 	[[nodiscard]] glm::vec3 GetTargetFocus() const override { return Aim().focus; }
+	/// The hand can continue to draw a gesture while the camera follows its thing
+	[[nodiscard]] bool LetsHandDrawWhileMoving() const override { return true; }
 
 private:
 	struct Points

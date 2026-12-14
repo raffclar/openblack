@@ -20,12 +20,14 @@
 #include "3D/LandBlock.h"
 #include "3D/LandIslandInterface.h"
 #include "Camera/Camera.h"
+#include "Common/WorkerPools.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/HighDetail.h"
 #include "ECS/Components/MapCellResident.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/WalkPath.h"
+#include "ECS/DrawnOnScreen.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/LandDetailSystemInterface.h"
@@ -42,6 +44,8 @@ namespace
 {
 /// Bit 1 of a cell's flags marks open sea, where the land is not drawn
 constexpr uint8_t k_OpenSeaFlag = 0x02;
+/// The fewest blocks in view whose triangle tests the worker threads share. The calling thread tests fewer alone.
+constexpr size_t k_LeastBlocksOnThreads = 32;
 
 /// Whether a script walks a thing along a track on the list of the walking things. A living thing walks its track in
 /// its own state and stays on the land's list.
@@ -164,12 +168,7 @@ void ObjectDrawListSystem::Update(uint32_t turn, bool landDrawn)
 	}
 	LoadBlocks();
 	const auto& camera = Locator::camera::value();
-	const auto& projection = camera.GetProjectionMatrix();
-	_view = object_draw_list::View {.viewProjection = camera.GetViewProjectionMatrix(),
-	                                .nearPlane = camera.GetNearClip(),
-	                                .focalHeight = projection[1][1],
-	                                .aspect = projection[0][0] != 0.0f ? projection[1][1] / projection[0][0] : 1.0f,
-	                                .eye = camera.GetOrigin()};
+	_view = openblack::ecs::CameraView();
 	// A block in view that starts or stops to show triangles makes the list again. With the land mirrored in the sea,
 	// a block's box reaches as far under the water as it stands over it.
 	const bool reflected = !Locator::config::has_value() || Locator::config::value().detail.landReflection;
@@ -187,17 +186,44 @@ void ObjectDrawListSystem::Update(uint32_t turn, bool landDrawn)
 	// land's draw
 	const graphics::land_detail::FrameDetail* detail =
 	    Locator::landDetailSystem::has_value() ? &Locator::landDetailSystem::value().For(camera) : nullptr;
-	bool changed = false;
-	for (auto& block : _blocks)
+	_inViewBlocks.clear();
+	for (size_t i = 0; i < _blocks.size(); ++i)
 	{
+		auto& block = _blocks[i];
 		block.block.reflected = reflected;
 		block.block.mirrorTop = mirrorTop;
 		block.inView = _blockViews.InView(_view->viewProjection, _view->nearPlane, block.block);
 		if (block.inView)
 		{
-			const bool shows = Shows(block, detail, _view->viewProjection, _view->nearPlane, _view->eye);
-			changed = object_draw_list::ShowingChanged(shows, block.shown) || changed;
+			_inViewBlocks.push_back(i);
 		}
+	}
+	// The triangle test of each block reads the land and changes only the triangle sets of its own block. Thus the
+	// worker threads can share the tests, and the answers are the same as when one thread does all of them.
+	_inViewShows.resize(_inViewBlocks.size());
+	const auto test = [this, detail](size_t index, size_t /*lane*/) {
+		_inViewShows[index] =
+		    Shows(_blocks[_inViewBlocks[index]], detail, _view->viewProjection, _view->nearPlane, _view->eye) ? 1 : 0;
+	};
+	if (_inViewBlocks.size() >= k_LeastBlocksOnThreads)
+	{
+		if (!_workers)
+		{
+			_workers = MakeWorkerPool();
+		}
+		_workers->ForEach(_inViewBlocks.size(), test);
+	}
+	else
+	{
+		for (size_t index = 0; index < _inViewBlocks.size(); ++index)
+		{
+			test(index, 0);
+		}
+	}
+	bool changed = false;
+	for (size_t index = 0; index < _inViewBlocks.size(); ++index)
+	{
+		changed = object_draw_list::ShowingChanged(_inViewShows[index] != 0, _blocks[_inViewBlocks[index]].shown) || changed;
 	}
 	// The player's "maximum detail" option removes the range and the most objects. A change of the option makes the
 	// list again.

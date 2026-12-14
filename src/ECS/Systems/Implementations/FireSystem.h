@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <entt/entity/entity.hpp>
+#include <glm/vec2.hpp>
 
 #include "Common/FramePace.h"
 #include "ECS/Systems/FireSystemInterface.h"
@@ -23,10 +24,22 @@
 #error "ECS System implementations should only be included in Locator.cpp"
 #endif
 
+namespace openblack
+{
+class LandIslandInterface;
+}
+
 namespace openblack::ecs::components
 {
 struct Fire;
 }
+
+namespace openblack::ecs::fire_water
+{
+/// Whether a fire at a map place is over water or coast: the cell of the place has the water bit or the coast bit. A
+/// place off the map, or a cell with no block of land, also counts as water. The place is in whole map units.
+[[nodiscard]] bool WetCellAt(const LandIslandInterface* land, glm::ivec2 place);
+} // namespace openblack::ecs::fire_water
 
 namespace openblack::ecs::systems
 {
@@ -39,7 +52,8 @@ public:
 
 	void ProcessTurn() override;
 	void MarkBurnPoint() override;
-	void Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) override;
+	void Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
+	            local_draw_walk::Walk& walk) override;
 	void Reset() override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;

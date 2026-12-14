@@ -24,6 +24,7 @@
 
 #include "Input/GameActionMap.h"
 #include "Input/KeyBindings.h"
+#include "Input/MouseWheel.h"
 
 using namespace openblack;
 using namespace openblack::input;
@@ -345,6 +346,21 @@ TEST(GameActionMap, HeldKeyReadsAsNotHeldWhileABoxHasTheKeyboard)
 	EXPECT_FALSE(map.GetChanged(BindableActionMap::MOVE_FORWARDS));
 }
 
+TEST(GameActionMap, TheSameKeyDownTwiceInOneFrameActsOneTime)
+{
+	GameActionMap map;
+	map.StartKeyFrame();
+	EXPECT_TRUE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P)));
+	EXPECT_FALSE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P)));
+	// The left and the right Shift give the same modifier
+	EXPECT_TRUE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P, KMOD_LSHIFT)));
+	EXPECT_FALSE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P, KMOD_RSHIFT)));
+	// The locks and the system keys are not modifiers of the game
+	EXPECT_FALSE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P, KMOD_LSHIFT | KMOD_CAPS | KMOD_NUM | KMOD_LGUI)));
+	map.StartKeyFrame();
+	EXPECT_TRUE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P, KMOD_RSHIFT)));
+}
+
 TEST(GameActionMap, ABoxWithTheKeyboardHidesTheMouseActionsToo)
 {
 	GameActionMap map;
@@ -457,6 +473,39 @@ TEST(GameActionMap, WheelDefaultsWhenTheSystemSaysWheel)
 	const GameActionMap map;
 	EXPECT_EQ(&map.GetDefaultKeyBindings(), &DefaultKeyBindings());
 	EXPECT_TRUE(std::ranges::equal(map.GetKeyBindings(), DefaultKeyBindings()));
+}
+
+// A background run gets the keys for a mouse with a wheel, also when the computer has no mouse
+TEST(KeyBindings, ABackgroundRunHasTheDefaultKeysOfAWheelMouse)
+{
+	using openblack::platform_mouse::DefaultKeysSayWheel;
+	EXPECT_TRUE(DefaultKeysSayWheel(false, true));
+	EXPECT_TRUE(DefaultKeysSayWheel(true, true));
+	EXPECT_TRUE(DefaultKeysSayWheel(true, false));
+	EXPECT_FALSE(DefaultKeysSayWheel(false, false));
+}
+
+// The middle button holds the turn round the point under the mouse only with the keys of a wheel mouse. The keys of a
+// mouse with no wheel put this action on the 0 key.
+TEST(GameActionMap, TheMiddleButtonTurnsTheCameraInABackgroundRunOnAComputerWithNoMouse)
+{
+	SDL_Event press {};
+	press.type = SDL_MOUSEBUTTONDOWN;
+	press.button.button = SDL_BUTTON_MIDDLE;
+
+	GameActionMap player(platform_mouse::DefaultKeysSayWheel(false, false));
+	player.Frame();
+	player.ProcessEvent(press);
+	EXPECT_FALSE(player.Get(BindableActionMap::ROTATE_AROUND_MOUSE_ON));
+
+	GameActionMap background(platform_mouse::DefaultKeysSayWheel(false, true));
+	background.Frame();
+	background.ProcessEvent(press);
+	EXPECT_TRUE(background.Get(BindableActionMap::ROTATE_AROUND_MOUSE_ON));
+	SDL_Event release = press;
+	release.type = SDL_MOUSEBUTTONUP;
+	background.ProcessEvent(release);
+	EXPECT_FALSE(background.Get(BindableActionMap::ROTATE_AROUND_MOUSE_ON));
 }
 
 TEST(KeyBindings, KeyDownTakesOneModifierShiftThenCtrlThenAlt)

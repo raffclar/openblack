@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -223,4 +224,54 @@ TEST(WorkerPools, WithNoCountEachPoolHasThreadsOfItsOwn)
 	EXPECT_EQ(pools.GetShared(), nullptr);
 	const auto pool = pools.Make();
 	EXPECT_EQ(pool->GetLaneCount(), WorkerPool::DefaultThreadCount() + 1);
+}
+
+TEST(WorkerWait, ATrueTestEndsTheSpinAtOnce)
+{
+	int tests = 0;
+	EXPECT_TRUE(openblack::worker_wait::SpinUntil(
+	    [&tests] {
+		    ++tests;
+		    return true;
+	    },
+	    std::chrono::seconds(10)));
+	EXPECT_EQ(tests, 1);
+}
+
+TEST(WorkerWait, AFalseTestEndsTheSpinAtTheLimit)
+{
+	constexpr auto k_Limit = std::chrono::milliseconds(2);
+	const auto start = std::chrono::steady_clock::now();
+	EXPECT_FALSE(openblack::worker_wait::SpinUntil([] { return false; }, k_Limit));
+	EXPECT_GE(std::chrono::steady_clock::now() - start, k_Limit);
+}
+
+TEST(WorkerWait, TheSpinSeesTheChangeOfAnotherThread)
+{
+	std::atomic<bool> set {false};
+	const std::jthread setter([&set] { set.store(true, std::memory_order_release); });
+	EXPECT_TRUE(
+	    openblack::worker_wait::SpinUntil([&set] { return set.load(std::memory_order_acquire); }, std::chrono::seconds(10)));
+}
+
+TEST(WorkerPool, JobsLongerThanTheSpinStillFinish)
+{
+	// The thread that waits tests the jobs for a short time. Then it sleeps until the last job ends.
+	WorkerPool pool(2);
+	for (int round = 0; round < 3; ++round)
+	{
+		std::vector<std::atomic<int>> done(3);
+		pool.Start(done.size(), [&done](size_t index, size_t lane) {
+			if (lane != 0)
+			{
+				std::this_thread::sleep_for(openblack::worker_wait::k_SpinBeforeSleep * 4);
+			}
+			done[index].fetch_add(1);
+		});
+		pool.Finish();
+		for (const auto& runs : done)
+		{
+			EXPECT_EQ(runs.load(), 1);
+		}
+	}
 }

@@ -118,4 +118,12 @@ struct HouseNearHeld
 	return causesEmergency && lifeBefore > stopsWorkingAt && lifeAfter <= stopsWorkingAt;
 }
 
+/// Damage stops the worship of the building's town when it takes the life of the village centre from above the level
+/// where the building stops working to that level or below. The town then has no share of worship. The emergency that
+/// follows keeps no share, so the end of the emergency does not give the share back.
+[[nodiscard]] constexpr bool HurtStopsWorship(AbodeType type, float lifeBefore, float lifeAfter, float stopsWorkingAt)
+{
+	return type == AbodeType::TownCentre && lifeBefore > stopsWorkingAt && lifeAfter <= stopsWorkingAt;
+}
+
 } // namespace openblack::ecs::abode_knock

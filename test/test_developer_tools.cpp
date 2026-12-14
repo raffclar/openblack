@@ -255,8 +255,8 @@ TEST(DeveloperTools, AStaffPlayerSeesTheLandGeneratorTabInEveryBuild)
 	{
 		// A game alone shows the whole tab to an account with the editor right
 		EXPECT_EQ(LandGeneratorTabOf(built, false, EditorRight::Granted), LandGeneratorTab::Shown);
-		// In a network game the editor claim shows only the note, and with no claim the tab never shows
-		EXPECT_EQ(LandGeneratorTabOf(built, true, EditorRight::Granted), LandGeneratorTab::NoteOnly);
+		// In a network game the editor claim shows the tab that asks the game server, and with no claim the tab never shows
+		EXPECT_EQ(LandGeneratorTabOf(built, true, EditorRight::Granted), LandGeneratorTab::AsksServer);
 		EXPECT_EQ(LandGeneratorTabOf(built, true, EditorRight::Refused), LandGeneratorTab::Hidden);
 		EXPECT_EQ(LandGeneratorTabOf(built, true, EditorRight::Unknown), LandGeneratorTab::Hidden);
 	}
@@ -281,7 +281,7 @@ TEST(DeveloperTools, TheLandGeneratorTabShowsOnlyWhereTheEditorOpens)
 			}
 		}
 	}
-	for (const auto tab : {LandGeneratorTab::Hidden, LandGeneratorTab::Shown, LandGeneratorTab::NoteOnly})
+	for (const auto tab : {LandGeneratorTab::Hidden, LandGeneratorTab::Shown, LandGeneratorTab::AsksServer})
 	{
 		EXPECT_FALSE(NameOf(tab).empty());
 	}
@@ -601,6 +601,27 @@ TEST(DeveloperTools, AnOptionWithAValueAfterAnEqualsSignStaysAsItIs)
 {
 	EXPECT_EQ(Joined({"openblack", "--turn-beside-draw=off", "on"}),
 	          (std::vector<std::string> {"openblack", "--turn-beside-draw=off", "on"}));
+}
+
+TEST(DeveloperTools, TheOptionToLeaveTheSlotsEmptyIsADeveloperOption)
+{
+	EXPECT_TRUE(IsDeveloperOption("no-computer-gods", k_DeveloperOptions));
+}
+
+TEST(DeveloperTools, OnlyABuildWithToolsOnThisComputerLeavesTheSlotsEmpty)
+{
+	EXPECT_EQ(EmptySlotFillOf(true, true, false, false), EmptySlotFill::LeaveEmpty);
+	// A normal start fills the slots
+	EXPECT_EQ(EmptySlotFillOf(true, false, false, false), EmptySlotFill::ComputerGods);
+	// A build that players get ignores the option
+	EXPECT_EQ(EmptySlotFillOf(false, true, false, false), EmptySlotFill::ComputerGods);
+}
+
+TEST(DeveloperTools, ANetworkSessionAndTheSoakKeepTheirOwnSlotRules)
+{
+	EXPECT_EQ(EmptySlotFillOf(true, true, false, true), EmptySlotFill::WaitForHumans);
+	EXPECT_EQ(EmptySlotFillOf(true, true, true, false), EmptySlotFill::ComputerGods);
+	EXPECT_EQ(EmptySlotFillOf(true, true, true, true), EmptySlotFill::ComputerGods);
 }
 
 TEST(DeveloperTools, TheArgumentsAfterTwoDashesStayAsTheyAre)

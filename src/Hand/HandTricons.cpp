@@ -116,7 +116,7 @@ bool HidesCross(const CrossHideFacts& facts)
 	{
 		return false;
 	}
-	if (facts.waitHides)
+	if (facts.waitHides || facts.lockWaits)
 	{
 		return true;
 	}

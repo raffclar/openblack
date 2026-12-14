@@ -219,9 +219,20 @@ InspectorSystem::InspectorSystem(std::unique_ptr<inspector::Server> server, std:
 			Locator::landSystem::value().FinishSplitTurn();
 		}
 	});
-	_inspector.SetWriteLog([](const inspector::Request& request, const inspector::QueryResult& answer) {
+	_inspector.SetWriteLog([this](const inspector::Request& request, const inspector::QueryResult& answer) {
 		if (answer.Ok())
 		{
+			// A thing that a tool made or moved shows in the next frame, also in a picture of a held run. The land's draw
+			// list is made again for it, as for a cut of the camera.
+			if (inspector::WriteChangesHeldView(request.query))
+			{
+				++_viewWrites;
+				if (Locator::objectDrawListSystem::has_value() &&
+				    Locator::objectDrawListSystem::value().GetSummary().rebuildsAsked == 0)
+				{
+					Locator::objectDrawListSystem::value().RequestRebuild(1);
+				}
+			}
 			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Inspector wrote: {} {}", request.query, inspector::Dump(request.params));
 		}
 		else
@@ -280,9 +291,14 @@ InspectorSystem::InspectorSystem(std::unique_ptr<inspector::Server> server, std:
 	    .startTime =
 	        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(),
 	};
-	_inspector.SetIdentity(discovery::ToJson(record));
 	_discovery = std::make_unique<discovery::DiscoveryFile>(discovery::DefaultFolder(), std::move(record));
-	if (!_discovery->Written())
+	_inspector.SetIdentity(_discovery->Identity());
+	if (_discovery->Written())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The inspector wrote its discovery file {}",
+		                   player_profiles::PathForLog(_discovery->Path()));
+	}
+	else
 	{
 		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The inspector couldn't write its discovery file {}",
 		                   player_profiles::PathForLog(_discovery->Path()));
@@ -572,8 +588,7 @@ void InspectorSystem::AnswerRequests()
 	if (land != _discovery->Record().land)
 	{
 		_discovery->SetLand(land);
-		auto identity = inspector::discovery::ToJson(_discovery->Record());
-		_inspector.SetIdentity(std::move(identity));
+		_inspector.SetIdentity(_discovery->Identity());
 	}
 }
 

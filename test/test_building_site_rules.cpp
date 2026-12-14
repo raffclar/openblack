@@ -394,6 +394,14 @@ TEST(BuildingSiteRules, AStandardSitesPileLiesBeyondTheBuildingAwayFromItsDoor)
 	EXPECT_NEAR(straight.yAngle - right.yAngle, k_Eighth / 2.0f, 1e-5f);
 }
 
+TEST(BuildingSiteRules, TheTownListsItsNewestSiteFirst)
+{
+	EXPECT_TRUE(NewestFirst({}).empty());
+	// A higher number is a newer site; sites with the same number keep their order
+	const std::array<uint32_t, 5> numbers {2, 7, 4, 7, 1};
+	EXPECT_EQ(NewestFirst(numbers), (std::vector<size_t> {1, 3, 2, 0, 4}));
+}
+
 TEST(BuildingSiteRules, TheRepairSiteWantedMostIsChosen)
 {
 	EXPECT_EQ(BestRepairSite({}), std::nullopt);

@@ -30,6 +30,7 @@ public:
 	void ReportHand(uint32_t worldCameraIcons) final;
 	void ReportHelp(const HelpInputs& inputs) final;
 	std::optional<player_commands::ViewReport> ContinueAfterLoad() final;
+	void StartAfresh() final { _state = {}; }
 
 	[[nodiscard]] const OwnReportState& GetState() const final { return _state; }
 	void PinSystemMouse(std::optional<platform_mouse::SystemMouse> mouse) final { _pinnedMouse = mouse; }

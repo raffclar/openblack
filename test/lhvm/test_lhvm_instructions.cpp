@@ -29,6 +29,7 @@ class TestVm: public LHVM
 {
 public:
 	using LHVM::Opcode04Add;
+	using LHVM::Opcode05Sys;
 	using LHVM::Opcode08Mul;
 	using LHVM::Opcode09Div;
 	using LHVM::Opcode10Mod;
@@ -524,4 +525,32 @@ TEST_F(LhvmInstructions, ALoopWithNoWaitTakesOneStepATurn)
 		_vm.LookIn(ScriptType::All);
 		EXPECT_EQ(_vm.GetVariables().at(k_Runs).value.intVal, turn);
 	}
+}
+
+TEST_F(LhvmInstructions, ANativeThatLeavesItsArgumentsKeepsThem)
+{
+	const std::vector<NativeFunction> natives {
+	    NativeFunction(nullptr, 0, 0, "NONE"),
+	    NativeFunction(
+	        [this]() {
+		        _vm.LeaveArguments();
+		        _vm.Pushi(828);
+	        },
+	        1, 1, "LEAVES"),
+	    NativeFunction([this]() { _vm.Pushi(828); }, 1, 1, "TAKES_NOTHING"),
+	};
+	_vm.Initialise(&natives, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+
+	// The game's function leaves its argument under the value that it gives
+	_vm.Pushi(5);
+	_vm.Opcode05Sys(_task, Make(Opcode::Sys, VMValue(int32_t {1})));
+	ASSERT_EQ(_vm.Count(), 2u);
+	EXPECT_EQ(_vm.Pop().intVal, 828);
+	EXPECT_EQ(_vm.Pop().intVal, 5);
+
+	// A function that takes nothing and does not say so loses its argument
+	_vm.Pushi(5);
+	_vm.Opcode05Sys(_task, Make(Opcode::Sys, VMValue(int32_t {2})));
+	ASSERT_EQ(_vm.Count(), 1u);
+	EXPECT_EQ(_vm.Pop().intVal, 828);
 }

@@ -244,11 +244,12 @@ TEST(CreatureExploration, TheRidgeIsACircleRoundTheHill)
 	}
 }
 
-TEST(CreatureExploration, GoingAlongARidgeIsCompleteAtTheHill)
+TEST(CreatureExploration, GoingAlongARidgeGoesToTheHillThenToEachPoint)
 {
 	const auto agenda = GoToHillAndWalkAlongRidge({100.0f, 200.0f}, 10.0f);
 	ASSERT_EQ(agenda.size(), 1 + k_RidgePoints);
-	EXPECT_EQ(agenda[0].effect, Effect::Completed);
+	EXPECT_EQ(agenda[0].effect, Effect::None);
+	EXPECT_TRUE(agenda[0].main);
 	EXPECT_FLOAT_EQ(agenda[0].movement.maxDistance, 30.0f);
 	EXPECT_FLOAT_EQ(agenda[1].movement.maxDistance, 20.0f);
 	EXPECT_EQ(GoToHillAndLook({0.0f, 0.0f}, 10.0f)[0].movement.maxDistance, 20.0f);
@@ -260,7 +261,7 @@ TEST(CreatureExploration, LookingAtTheMountainsPointsOneTimeInThree)
 	const auto points = LookAtMountains({50.0f, 60.0f}, First);
 	ASSERT_EQ(points.size(), 3);
 	EXPECT_EQ(points[1].order.kind, ObjectOrder::Kind::PointAt);
-	EXPECT_EQ(points[1].effect, Effect::Completed);
+	EXPECT_EQ(points[1].effect, Effect::None);
 	EXPECT_EQ(points[2].movement.kind, Movement::Kind::TurnToFace);
 	EXPECT_EQ(LookAtMountains({50.0f, 60.0f}, Second).size(), 2);
 }
@@ -294,6 +295,24 @@ TEST(CreatureExploration, ThrowingIntoTheSeaPicksUpOnlyWithAnEmptyHand)
 	EXPECT_EQ(agenda[2].order.kind, ObjectOrder::Kind::Throw);
 	EXPECT_EQ(agenda[2].order.point, glm::vec2(0.0f, 0.0f));
 	EXPECT_EQ(ThrowInTheSea(std::nullopt, {10.0f, 0.0f}, {0.0f, 0.0f}, 5.0f).size(), 2);
+}
+
+TEST(CreatureExploration, TheCreatureLooksAboutAsItThrowsIntoTheSea)
+{
+	const auto agenda = ThrowInTheSea(7u, {10.0f, 0.0f}, {0.0f, 0.0f}, 5.0f);
+	ASSERT_EQ(agenda.size(), 3);
+	// It looks at the thing as it goes to pick it up, and at the coast as it walks there
+	const auto pickUp = creature_mind::LookOf(agenda[0]);
+	ASSERT_TRUE(pickUp.has_value());
+	EXPECT_EQ(pickUp->object, 7u);
+	EXPECT_TRUE(pickUp->whileGoing);
+	const auto walk = creature_mind::LookOf(agenda[1]);
+	ASSERT_TRUE(walk.has_value());
+	EXPECT_TRUE(walk->whileGoing);
+	EXPECT_EQ(agenda[1].face, creature_face::Cue::Playfulness);
+	// The throw at the point of the sea has no thing to look at, so the head looks about. It pulls no face.
+	EXPECT_FALSE(creature_mind::LookOf(agenda[2]).has_value());
+	EXPECT_EQ(agenda[2].face, creature_face::Cue::None);
 }
 
 TEST(CreatureExploration, TheActionsNeedTheirPlaces)

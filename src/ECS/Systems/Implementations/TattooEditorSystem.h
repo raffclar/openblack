@@ -68,7 +68,7 @@ public:
 	[[nodiscard]] const creature_tattoo_editor::Orbit& GetView() const override { return _view; }
 	[[nodiscard]] const creature_tattoo_editor::Session& GetSession() const override { return _session; }
 	void Update(float milliseconds) override;
-	void Steer(glm::ivec2 grab, glm::ivec2 pointer, float milliseconds) override;
+	void Steer(glm::ivec2 grab, glm::ivec2 pointer, float seconds) override;
 	void Hover(std::span<const creature_tattoo_editor::SiteOnScreen> sites, glm::ivec2 pointer) override;
 	[[nodiscard]] std::optional<uint8_t> GetHoveredSite() const override { return _hovered; }
 	[[nodiscard]] std::optional<glm::ivec2> GetHoveredPoint() const override { return _hoveredPoint; }

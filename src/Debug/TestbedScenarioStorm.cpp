@@ -271,8 +271,9 @@ void testbed_scenarios::AddStormScenarios(std::vector<Scenario>& all)
 	                   "in that climate.",
 	    .expected = "The storm is already in full: rain falls in streaks over a circle about 350 across north of the "
 	                "camera, the land under it darkened, and eight pale clouds gather high above it one a frame and wander. "
-	                "It stays where it is (its speed is 0), with no lightning, until about 390 seconds later it fades out "
-	                "over ten seconds.",
+	                "It has no lightning. Its speed is 0, but its wind moves it north about 4 metres a second. After about "
+	                "42 seconds it is out of its climate. At the next new day of the climate it clears: it fades out over "
+	                "ten seconds, about 75 seconds after the start.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {{-180.0f, -100.0f}, {180.0f, 260.0f}}, .distance = 1.4f},
 	    .landStorms = {{.offset = {0.0f, 80.0f},

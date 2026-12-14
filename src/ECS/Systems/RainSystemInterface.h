@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <chrono>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -31,10 +32,11 @@ public:
 	/// The weather opens, as when the game starts with the weather option on, or as the multiplayer front end starts. The
 	/// rain shows from now on, with new streaks that fall as in calm air.
 	virtual void Open() = 0;
-	/// Once a frame: the rain's fall follows the storm nearest the camera, and the streaks move on if they were drawn.
+	/// Once a frame: the rain's fall follows the storm nearest the camera, and the streaks move on by `seconds` if they were
+	/// drawn. When there are no seconds, as under a video that covers the screen, the fall and the streaks do not change.
 	/// The real time of the frame tells when the rain makes its next splashes, which it also makes while the game is
 	/// paused.
-	virtual void Update(float seconds, std::chrono::milliseconds frameRealTime, const glm::vec3& camera) = 0;
+	virtual void Update(std::optional<float> seconds, std::chrono::milliseconds frameRealTime, const glm::vec3& camera) = 0;
 	/// The rain to draw this frame over the land blocks in view about the camera. When the splashes are due, the rain
 	/// also makes its splashes on these blocks. Taking some counts the streaks as drawn.
 	[[nodiscard]] virtual std::vector<rain::Tile> TakeTiles(const rain::View& view) = 0;

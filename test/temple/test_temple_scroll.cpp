@@ -12,6 +12,7 @@
 
 #include <cstring>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -554,4 +555,44 @@ TEST(TempleScrolls, AHeldScrollSqueaksAgainAfterAFrameItDoesNotMove)
 	EXPECT_FALSE(squeaked);
 	EXPECT_TRUE(TempleScrolls::Squeaks(squeaked, true));
 	EXPECT_TRUE(squeaked);
+}
+
+TEST(TempleScrolls, OnlyANewTemplePutsEveryScrollBackToItsTop)
+{
+	using temple_scrolls::Content;
+	using temple_scrolls::KeptScrolls;
+	using temple_scrolls::ScrollsAfterLandChange;
+	KeptScrolls turned;
+	turned.SetPosition(Content::World, 40);
+	turned.SetPosition(Content::CreatureMind, 75);
+	turned.SetPosition(Content::Challenge, 12);
+	turned.SetPosition(Content::SaveGame, 120);
+	turned.SetPosition(Content::LibraryHistory, 30);
+	turned.saveGameInFront = true;
+	EXPECT_EQ(turned.PositionOf(Content::CreatureMind), 75);
+	EXPECT_EQ(turned.PositionOf(Content::CreatureAttributes), 0);
+	// A new temple, at the start of each game and at each load, has every scroll at its top with its text on the scroll
+	const KeptScrolls fresh = ScrollsAfterLandChange(turned, true);
+	EXPECT_EQ(fresh, KeptScrolls {});
+	EXPECT_TRUE(std::ranges::all_of(fresh.positions, [](int32_t position) { return position == 0; }));
+	EXPECT_FALSE(fresh.saveGameInFront);
+	// A change of land in the same game keeps each scroll as the player left it
+	EXPECT_EQ(ScrollsAfterLandChange(turned, false), turned);
+}
+
+TEST(TempleScrolls, ADragOfTheStoryHistoryTakesThePositionOfTheMiraclesScroll)
+{
+	using temple_scrolls::Content;
+	using temple_scrolls::DragRule;
+	using temple_scrolls::DragRuleOf;
+	// The story history turns to the miracles scroll's position, and the mouse does not move it
+	EXPECT_EQ(DragRuleOf(Content::LibraryHistory), (DragRule {.from = Content::LibraryMiracles, .followsMouse = false}));
+	// Every other scroll turns by the movement of the mouse from its own position
+	for (const auto content :
+	     {Content::World, Content::CreatureAttributes, Content::CreatureActions, Content::CreatureMind,
+	      Content::CreatureMiracles, Content::Challenge, Content::SaveGame, Content::LibraryStaff, Content::LibraryControl,
+	      Content::LibraryCreature, Content::LibraryVillageLife, Content::LibraryMiracles, Content::LibraryDidYouKnow})
+	{
+		EXPECT_EQ(DragRuleOf(content), (DragRule {.from = content, .followsMouse = true}));
+	}
 }

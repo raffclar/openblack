@@ -602,6 +602,27 @@ void testbed_scenarios::AddNeeds(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "needs.fart_smoke_body_off_screen",
+	    .name = "The smoke of a fart moves while the body is off the screen",
+	    .facet = Facet::Needs,
+	    .description = "A tiger that needs a poo stands still. One second in, it is made to fart. The camera stands 25 m "
+	                   "from the tiger and looks away from it, so the tiger is off the screen but its land block is in "
+	                   "view and the land's list draws it.",
+	    .expected = "The inspector shows the puffs of the tiger's ChimneySmoke: their ages grow in each frame while the "
+	                "camera looks away. Turn the camera to the tiger: the white puffs already rise from its groin.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = glm::vec3(-22.0f, 12.6f, 25.0f), .look = glm::vec3(-12.8f, 5.6f, -0.4f)},
+	    .creatures = {CreatureSetup {
+	        .species = CreatureType::Tiger,
+	        .offset = {0.0f, 40.0f},
+	        .facingDegrees = 180.0f,
+	        .needs = {.energy = 1.0f, .exhaustion = 0.0f, .dehydration = 0.0f, .poo = 0.9f},
+	        .hold = true,
+	    }},
+	    .commands = {{.kind = Command::Kind::Fart, .creature = 0, .delaySeconds = 1.0f}},
+	});
+
+	all.push_back({
 	    .id = "mind.fart_again_when_stroked",
 	    .name = "A creature stroked for a fart by a hut farts again by a hut",
 	    .facet = Facet::Mind,

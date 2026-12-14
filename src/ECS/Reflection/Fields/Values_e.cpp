@@ -21,6 +21,7 @@
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureCasting.h"
 #include "ECS/Components/CreatureDance.h"
+#include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureHair.h"
 #include "ECS/Components/CreatureHandGlows.h"
 #include "ECS/Components/CreatureLeash.h"
@@ -169,6 +170,10 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	Reflect<openblack::ecs::components::CreatureEyes::Eye>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureEyes::Eye::eyeball>("eyeball")
 	    .Field<&openblack::ecs::components::CreatureEyes::Eye::eyelid>("eyelid");
+	Reflect<openblack::ecs::components::CreatureFighting::RemovedOpponent>(context, ValueOnly {})
+	    .Field<&openblack::ecs::components::CreatureFighting::RemovedOpponent::duels>("duels")
+	    .Field<&openblack::ecs::components::CreatureFighting::RemovedOpponent::hasPartner>("hasPartner")
+	    .Field<&openblack::ecs::components::CreatureFighting::RemovedOpponent::arena>("arena");
 	Reflect<openblack::ecs::components::CreatureHair::Group>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureHair::Group::strands>("strands")
 	    .Field<&openblack::ecs::components::CreatureHair::Group::colour>("colour")
@@ -177,7 +182,8 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	Reflect<openblack::ecs::components::CreatureHandGlows::Placed>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::model>("model")
 	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::zoom>("zoom")
-	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::slide>("slide");
+	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::slide>("slide")
+	    .Field<&openblack::ecs::components::CreatureHandGlows::Placed::size>("size");
 	Reflect<openblack::ecs::components::CreatureLeash::Order>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureLeash::Order::serial>("serial")
 	    .Field<&openblack::ecs::components::CreatureLeash::Order::fight>("fight")

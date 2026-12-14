@@ -44,6 +44,7 @@ public:
 	                        ChallengeScripts scripts) override;
 	bool LoadTestbed() override;
 	bool LoadGeneratedLand(const generated_land::Choices& choices) override;
+	[[nodiscard]] std::optional<uint64_t> GeneratedLandHash() const override;
 	bool LoadGodsRingMap() override;
 	bool LoadGodsRingMapFile(std::span<const uint8_t> file) override;
 	bool LoadSavedLand(const std::filesystem::path& landPath, const std::filesystem::path& landscape,
@@ -83,6 +84,7 @@ public:
 	void SetClosedSlots(std::vector<uint8_t> slots) override { _closedSlots = std::move(slots); }
 	[[nodiscard]] bool RunsNetworkMapScript() const override { return _runsNetworkMapScript; }
 	void SetAllComputerGods(bool allComputer) override { _allComputerGods = allComputer; }
+	void SetLeaveSlotsEmpty(bool leaveEmpty) override { _leaveSlotsEmpty = leaveEmpty; }
 	bool StartChallengeScripts(bool startStory) override;
 	void StartStoryScripts() override;
 	bool StartStoryAtLand(int32_t land) override;
@@ -133,6 +135,8 @@ private:
 	NoLandView _noView;
 	std::filesystem::path _landPath;
 	std::filesystem::path _landscapePath;
+	/// The hash of the last generated land that LoadGeneratedLand made, and the path of that land
+	std::optional<std::pair<std::filesystem::path, uint64_t>> _generatedLandHash;
 	/// The landscape of the land of a network game whose script runs now, empty for any other land
 	std::vector<uint8_t> _mapLandscape;
 	/// The start place of the camera that the map script of the land gave, in metres along the two map axes
@@ -153,6 +157,7 @@ private:
 	/// Whether the land that is loaded now is the land of a network game, also after the player left the game
 	profile_alignment::NetworkLand _networkLand;
 	bool _allComputerGods {false};
+	bool _leaveSlotsEmpty {false};
 	/// A load of a land does not clear them
 	lhscriptx::ScriptLineValues _scriptLineValues;
 	/// The ticks of the machine at the last turn, as the game reads them

@@ -10,6 +10,7 @@
 // The testbed scenarios for the artefacts of a town. One shows the villagers that dance round a rock that the hand put
 // down by their town, and the worth that each dance adds. One shows the glow and the symbol of the owner over charged
 // artefacts. Two show a charged artefact that impresses another town: one thrown over its people, one put down in it.
+// One shows the kinds of things that a land's script can make into an artefact.
 
 #include <array>
 #include <string>
@@ -59,6 +60,10 @@ constexpr uint32_t k_FirstDanceByTurn = 3600;
 constexpr uint32_t k_SecondDanceByTurn = 5400;
 /// The search radius round a point for an artefact
 constexpr float k_Near = 6.0f;
+/// Where the land's script makes a rock, a tree and a loose object, and tries to make each an artefact
+constexpr glm::vec2 k_ScriptRock {-10.0f, 26.0f};
+constexpr glm::vec2 k_ScriptTree {0.0f, 26.0f};
+constexpr glm::vec2 k_ScriptLoose {10.0f, 26.0f};
 
 /// The scenario's own town in the middle: its centre, a full storage pit, two huts and twelve grown villagers who live in
 /// the huts. The town is the player's unless the scenario gives it to another player. The town comes after this count
@@ -106,6 +111,23 @@ std::string ArtefactScript(glm::vec2 at, float worth, uint32_t town)
 	return "CREATE_MOBILE_STATIC(\"" + std::to_string(at.x) + "," + std::to_string(at.y) +
 	       "\", 2, 0.0, 0.0, 0.0, 0.0, 1.0)\nMAKE_LAST_OBJECT_ARTIFACT(" + std::to_string(town) + ", \"PLAYER_ONE\", " +
 	       std::to_string(worth) + ")\n";
+}
+
+/// The line that makes the last object an artefact of the player in the town with the number, worth 1
+std::string MakeLastArtefact(uint32_t town)
+{
+	return "MAKE_LAST_OBJECT_ARTIFACT(" + std::to_string(town) + ", \"PLAYER_ONE\", 1.0)\n";
+}
+
+/// The land of the scenario of the kinds: a rock, a tree and a loose object, which the script tries to make artefacts
+const std::string& KindsScript()
+{
+	const auto at = [](glm::vec2 point) { return "\"" + std::to_string(point.x) + "," + std::to_string(point.y) + "\""; };
+	static const std::string k_Script = ArtefactScript(k_ScriptRock, 1.0f, k_ScenarioTown) + "CREATE_NEW_TREE(0, " +
+	                                    at(k_ScriptTree) + ", 0, 1, 0.0, 1.0, 1.0)\n" + MakeLastArtefact(k_ScenarioTown) +
+	                                    "CREATE_MOBILEOBJECT(" + at(k_ScriptLoose) + ", 0, 0, 1000)\n" +
+	                                    MakeLastArtefact(k_ScenarioTown);
+	return k_Script;
 }
 
 /// The land of the scenarios that impress the neutral town: the player's town far to the west, with an artefact worth
@@ -226,6 +248,43 @@ void testbed_scenarios::AddArtefactScenarios(std::vector<Scenario>& all)
 	                .afterTurns = 5,
 	                .atLeast = k_GlowWorth,
 	                .atMost = k_GlowWorth}},
+	});
+
+	all.push_back({
+	    .id = "town.artefact_script_kinds",
+	    .name = "The kinds of things that a land's script can make into an artefact",
+	    .facet = Facet::Objects,
+	    .description = "A Celtic town centre of the player. In front of it, from left to right, a land's script makes a "
+	                   "rock, a tree and a loose object, and tries to make each an artefact of the town. The clock stands "
+	                   "still at noon.",
+	    .expected = "Only the rock becomes an artefact, worth 1. A tree cannot become an artefact, because its kind has no "
+	                "artefact multiplier. A loose object cannot become an artefact from a script, because it does not "
+	                "stay in its place. The report of the checks passes.",
+	    .environment = {.clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = glm::vec3(0.0f, 12.0f, k_ScriptTree.y - 24.0f),
+	                .look = glm::vec3(0.0f, 1.0f, k_ScriptTree.y)},
+	    .objects = {{.type = AbodeInfo::CelticTownCentre, .offset = k_Centre}},
+	    .landScript = KindsScript(),
+	    .checks = {{.label = "the rock is an artefact worth 1",
+	                .quantity = checks::Quantity::ArtefactWorth,
+	                .point = k_ScriptRock,
+	                .radius = 2.0f,
+	                .afterTurns = 5,
+	                .atLeast = 1.0,
+	                .atMost = 1.0},
+	               {.label = "the tree is not an artefact",
+	                .quantity = checks::Quantity::ArtefactsNear,
+	                .point = k_ScriptTree,
+	                .radius = 2.0f,
+	                .afterTurns = 5,
+	                .atMost = 0.0},
+	               {.label = "the loose object is not an artefact",
+	                .quantity = checks::Quantity::ArtefactsNear,
+	                .point = k_ScriptLoose,
+	                .radius = 2.0f,
+	                .afterTurns = 5,
+	                .atMost = 0.0}},
 	});
 
 	all.push_back({

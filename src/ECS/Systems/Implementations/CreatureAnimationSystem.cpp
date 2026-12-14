@@ -102,11 +102,10 @@ constexpr glm::vec3 k_MeshBack {0.0f, 0.0f, 1.0f};
 /// The rate at which a head speeds up as it turns when no species table gives one, in radians a second each second
 constexpr float k_DefaultHeadTurnRate = 15.0f * std::numbers::pi_v<float>;
 
-/// How heavy a creature is, by its size and how fat and strong its body is drawn
+/// How heavy a creature is, by its size and the thin to fat and weak to strong targets of its body
 float MassOf(const Creature& creature, const CreatureMorph* morph)
 {
-	return physics::living::CreatureMass(ShownSize(creature), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-	                                     morph != nullptr ? morph->drawn.weakStrong : 0.0f);
+	return ecs::archetypes::CreatureArchetype::Mass(creature, morph);
 }
 
 float LandHeightAt(glm::vec3 point)
@@ -133,6 +132,16 @@ creature_sway::BodyFacts SwayFactsOf(const ecs::Registry& registry, entt::entity
 	                          !animation.body.timedByPlayer;
 	const auto* walk = registry.TryGet<const CreatureLocomotion>(creature);
 	facts.turnsOnTheSpot = walk != nullptr && walk->motion == CreatureLocomotion::Motion::Turning;
+	// The turn to get a thing in reach, the turn to a point and the turn of a catch belong to the action on the thing
+	if (const auto* action = registry.TryGet<const CreatureObjectAction>(creature);
+	    action != nullptr && (action->status == creature_object_actions::Status::Running ||
+	                          action->status == creature_object_actions::Status::Contact))
+	{
+		using creature_object_actions::Kind;
+		const bool reachTurn = (action->kind == Kind::PickUp || action->kind == Kind::Destroy) && action->turnedToReach;
+		const bool pointTurn = action->kind == Kind::Point && action->pointTurned;
+		facts.turnIsPartOfAction = reachTurn || pointTurn || action->kind == Kind::Catch;
+	}
 	return facts;
 }
 
@@ -172,13 +181,14 @@ std::optional<creature_eyes::SurfacePoint> EyePointOf(const CreatureRig::EyePoin
 }
 
 template <typename Random>
-void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, const creature_morph::Morph& morph,
+void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, float evilGoodTarget, const creature_morph::Morph& vertices,
                const std::vector<glm::mat4>& bones, const Transform& transform, float size, int32_t milliseconds,
                Random&& random)
 {
 	// The points of both eyes share bones, so each bone is placed in the world one time
 	creature::PosedBones posed(bones, creature::PlacementMatrix(transform.position, transform.rotation, transform.scale));
-	const auto eyeSize = creature_eyes::EyeSize(size, rig.scale, morph.evilGood, eyes.mode);
+	// The size of the eyes reads the evil to good target of the body, not the drawn axis
+	const auto eyeSize = creature_eyes::EyeSize(size, rig.scale, evilGoodTarget, eyes.mode);
 	// The model's back axis, which is the way the creature faces across the land
 	const auto back = transform.rotation * k_MeshBack;
 	creature_eyes::Look look {
@@ -193,7 +203,7 @@ void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, const creature_
 	{
 		auto& drawn = eyes.drawn.at(i);
 		drawn = {};
-		const auto point = EyePointOf(rig.points.at(i), morph, posed);
+		const auto point = EyePointOf(rig.points.at(i), vertices, posed);
 		if (!point)
 		{
 			continue;
@@ -211,7 +221,7 @@ void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, const creature_
 			turn.Reset(creature_eyes::LookDestination(*point, look));
 			eyes.lookStarted.at(i) = true;
 		}
-		const auto anchor = EyePointOf(rig.points.at(i + 2), morph, posed);
+		const auto anchor = EyePointOf(rig.points.at(i + 2), vertices, posed);
 		const auto placed =
 		    creature_eyes::PlaceEye(*point, anchor ? std::optional<glm::vec3>(anchor->position) : std::nullopt,
 		                            rig.points.at(i).depth, i == 1, look, rig.lidAngles, eyeSize, turn, milliseconds);
@@ -1045,19 +1055,22 @@ void CreatureAnimationSystem::MorphTurn(entt::entity entity)
 	{
 		return;
 	}
-	// The animations that the body played in its old shape. A new shape empties them, and the body asks for most of
-	// them again.
-	std::vector<size_t> played;
-	played.reserve(animation->animations.size());
-	for (const auto& [index, blended] : animation->animations)
-	{
-		if (!blended.frames.empty())
-		{
-			played.push_back(index);
-		}
-	}
 	const auto revision = morph->revision;
 	ecs::archetypes::CreatureArchetype::MorphStep(registry, entity);
+	// The animations that the body played in its old shape. A new shape empties them, and the body asks for most of
+	// them again. The step of the shape does not change the animations, thus the list comes only after a new shape.
+	std::vector<size_t> played;
+	if (morph->revision != revision)
+	{
+		played.reserve(animation->animations.size());
+		for (const auto& [index, blended] : animation->animations)
+		{
+			if (!blended.frames.empty())
+			{
+				played.push_back(index);
+			}
+		}
+	}
 	BuildSkeleton(*creature, *morph, *animation);
 	if (morph->revision != revision && animation->animations.empty())
 	{
@@ -1275,8 +1288,8 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 		eyes.drawn = {};
 		if (body.rig != nullptr && body.rig->eyes.has_value())
 		{
-			PlaceEyes(eyes, *body.rig->eyes, body.morph->drawn, body.animation->boneMatrices, body.transform,
-			          ShownSize(*body.creature), eyes.turnMs, random);
+			PlaceEyes(eyes, *body.rig->eyes, TargetMorph(*body.creature, *body.morph).evilGood, body.morph->vertices,
+			          body.animation->boneMatrices, body.transform, ShownSize(*body.creature), eyes.turnMs, random);
 		}
 	};
 	FrameWorkers().ForEach(bodies.size(), [&](size_t index, size_t /*lane*/) {
@@ -1317,7 +1330,7 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 
 	// The glows on the creatures' bodies follow their poses. Their textures slide by the real time and the circling glow
 	// turns by the game's time, at most once a frame of the screen's refresh.
-	const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime() : std::chrono::milliseconds(0);
+	const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFramePaceTime() : std::chrono::milliseconds(0);
 	std::vector<entt::entity> glowing;
 	registry.Each<const Creature, CreatureHandGlows>([&glowing](entt::entity entity, const Creature& /*creature*/,
 	                                                            CreatureHandGlows& /*glows*/) { glowing.push_back(entity); });
@@ -1641,7 +1654,8 @@ void CreatureAnimationSystem::BreatheForTurn(entt::entity creature, float millis
 	animation->breathPeriod =
 	    creature_animation::EaseBreathPeriod(animation->breathPeriod, animation->breathTarget, resting, k_TurnSeconds);
 	// A frozen creature plays slower, down to not at all
-	const auto seconds = milliseconds * animation->playbackScale / 1000.0f;
+	const auto turnMs = creature_walk_planner::TurnMs(animation->playbackScale, static_cast<int32_t>(milliseconds));
+	const auto seconds = frame_pace::Seconds(std::chrono::duration<float, std::milli>(turnMs));
 	animation->breathPhase = creature_animation::AdvanceBreath(animation->breathPhase, seconds, animation->breathPeriod);
 }
 
@@ -1712,7 +1726,7 @@ void CreatureAnimationSystem::PoseCopy(Registry& copies, entt::entity copy, floa
 	const auto base = meshes.Handle(bodyMeshes.base);
 	const auto rigId = creature::GetRigId(creature->species);
 	const CreatureRig* rig = rigs.Contains(rigId) ? &*rigs.Handle(rigId) : nullptr;
-	const float seconds = milliseconds / 1000.0f;
+	const float seconds = frame_pace::Seconds(std::chrono::duration<float, std::milli>(milliseconds));
 
 	// The rest pose and the animations of the copy follow the shape that it is drawn with
 	if (animation->builtRevision != morph->revision || animation->skeleton.Empty())
@@ -1793,7 +1807,8 @@ void CreatureAnimationSystem::PlaceCopyEyes(Registry& copies, entt::entity copy,
 	const auto& rig = *rigs.Handle(rigId);
 	if (rig.eyes.has_value())
 	{
-		PlaceEyes(*eyes, *rig.eyes, morph->drawn, animation->boneMatrices, *transform, self->size, eyes->turnMs,
+		const auto evilGood = self->targets.has_value() ? self->targets->evilGood : TargetMorph(*creature, *morph).evilGood;
+		PlaceEyes(*eyes, *rig.eyes, evilGood, morph->vertices, animation->boneMatrices, *transform, self->size, eyes->turnMs,
 		          [this](uint32_t range) { return _random.LocalRand(static_cast<int32_t>(range)); });
 	}
 }
@@ -1976,8 +1991,8 @@ std::optional<creature_kiss::KissPoints> CreatureAnimationSystem::KissPointsOf(e
 		if (rig.kissPoint.has_value())
 		{
 			const auto& point = *rig.kissPoint;
-			const auto triangle = creature::PosedTriangle(point.vertices, point.bones, morph->drawn, matrices, glm::mat4(1.0f),
-			                                              creature::k_SkinPointOrder);
+			const auto triangle = creature::PosedTriangle(point.vertices, point.bones, morph->vertices, matrices,
+			                                              glm::mat4(1.0f), creature::k_SkinPointOrder);
 			lips = creature_eyes::PointOnTriangle(triangle[0], triangle[1], triangle[2], point.u, point.v).position;
 		}
 		else if (rig.actionPoints.has_value() && rig.actionPoints->head < matrices.size())
@@ -2102,7 +2117,7 @@ void CreatureAnimationSystem::AddPukeDrops(entt::entity creature)
 		{
 			return;
 		}
-		const auto triangle = creature::PosedTriangle(point.vertices, point.bones, body->morph->drawn, bones, placement,
+		const auto triangle = creature::PosedTriangle(point.vertices, point.bones, body->morph->vertices, bones, placement,
 		                                              creature::k_SkinPointOrder);
 		lips = creature_eyes::PointOnTriangle(triangle[0], triangle[1], triangle[2], point.u, point.v).position;
 	}
@@ -2219,10 +2234,10 @@ void CreatureAnimationSystem::PlaceHandGlows(Registry& things, entt::entity crea
 		glm::vec3 point(0.0f);
 		if (place == Place::Circling)
 		{
-			// It turns about the up axis above the body
+			// It turns about the up axis above the body, where the frame draws the body
 			creature_hand_glow::Turn(motion, gameMs);
 			axes = creature_hand_glow::CirclingAxes(motion.turn);
-			point = creature_hand_glow::CirclingPoint(transform->position, body->size);
+			point = creature_hand_glow::CirclingPoint(drawn.position, body->size);
 		}
 		else
 		{
@@ -2263,6 +2278,7 @@ void CreatureAnimationSystem::PlaceHandGlows(Registry& things, entt::entity crea
 		    .model = creature_hand_glow::ModelMatrix(axes, point, transform->scale.x, glow->scale),
 		    .zoom = zoom,
 		    .slide = motion.slide,
+		    .size = creature_hand_glow::Size(transform->scale.x, glow->scale),
 		};
 	}
 }
@@ -2321,7 +2337,7 @@ std::optional<glm::vec3> CreatureAnimationSystem::MiddleOfGroinAndLips(const Reg
 		{
 			return std::nullopt;
 		}
-		const auto triangle = creature::PosedTriangle(kiss.vertices, kiss.bones, body->morph->drawn, bones, placement,
+		const auto triangle = creature::PosedTriangle(kiss.vertices, kiss.bones, body->morph->vertices, bones, placement,
 		                                              creature::k_SkinPointOrder);
 		lips = creature_eyes::PointOnTriangle(triangle[0], triangle[1], triangle[2], kiss.u, kiss.v).position;
 	}
@@ -2352,7 +2368,12 @@ void CreatureAnimationSystem::AddAlignmentMotesOf(const Registry& copies, entt::
 		return;
 	}
 	// The motes show the evil to good target that the copy keeps
-	const auto alignment = self->targets.has_value() ? self->targets->evilGood : body->morph->drawn.evilGood;
+	const auto* creature = Locator::entitiesRegistry::value().TryGet<const Creature>(self->creature);
+	if (!self->targets.has_value() && creature == nullptr)
+	{
+		return;
+	}
+	const auto alignment = self->targets.has_value() ? self->targets->evilGood : TargetMorph(*creature, *body->morph).evilGood;
 	if (!creature_alignment_motes::MakesAny(alignment))
 	{
 		return;

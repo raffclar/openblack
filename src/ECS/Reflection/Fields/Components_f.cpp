@@ -139,7 +139,8 @@ void openblack::ecs::reflection::RegisterFields_Components_f(entt::meta_ctx& con
 	    .Field<&components::Flock::temple>("temple")
 	    .Field<&components::Flock::shepherd>("shepherd")
 	    .Field<&components::Flock::savedPlace>("savedPlace")
-	    .Field<&components::Flock::keepsTogether>("keepsTogether");
+	    .Field<&components::Flock::keepsTogether>("keepsTogether")
+	    .Field<&components::Flock::player>("player");
 	Reflect<components::FlockMember>(context)
 	    .Field<&components::FlockMember::flock>("flock")
 	    .Field<&components::FlockMember::order>("order");

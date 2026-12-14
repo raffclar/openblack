@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <numbers>
+#include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -171,8 +172,22 @@ public:
 	[[nodiscard]] bool HeartBuilt(PlayerNames player) const override { return heart && player == PlayerNames::PLAYER_ONE; }
 	[[nodiscard]] float LifeOf(entt::entity /*unused*/) const override { return life; }
 	[[nodiscard]] bool Built(entt::entity /*unused*/) const override { return true; }
-	void SetMovingSound(entt::entity /*unused*/, bool on) override { moving.push_back(on); }
-	void RingBell(glm::vec3 /*unused*/) override { ++bells; }
+	void SetMovingSound(entt::entity /*unused*/, bool on) override
+	{
+		moving.push_back(on);
+		sounds.emplace_back(on ? "move" : "still");
+	}
+	void RingBell(entt::entity totem, glm::vec3 /*unused*/) override
+	{
+		++bells;
+		bellTotems.push_back(totem);
+		sounds.emplace_back("bell");
+	}
+	void EndBell(entt::entity totem) override
+	{
+		endedBells.push_back(totem);
+		sounds.emplace_back("end bell");
+	}
 	void ReactToHandUsingTotem(entt::entity totem, PlayerNames player, glm::vec3 position) override
 	{
 		reactions.push_back({totem, player, position});
@@ -180,6 +195,14 @@ public:
 	void EmpathiseWithPlayer(PlayerNames player, glm::vec3 position) override { empathies.push_back({player, position}); }
 	void Reinsert(entt::entity totem) override { reinserted.push_back(totem); }
 	[[nodiscard]] bool DrawnThisFrame(entt::entity /*unused*/) const override { return drawn; }
+	bool SendCommand(const player_commands::Action& action) override
+	{
+		if (sends)
+		{
+			sent.push_back(action);
+		}
+		return sends;
+	}
 	void FloatNumber(glm::vec3 position, float value, uint32_t colour) override
 	{
 		numbers.push_back({position, value, colour});
@@ -213,6 +236,13 @@ public:
 	std::vector<entt::entity> reinserted;
 	entt::id_type playerOneIcon {k_ApeIcon};
 	int bells {0};
+	std::vector<entt::entity> bellTotems;
+	std::vector<entt::entity> endedBells;
+	/// The sounds of the totem in the order that the system asked for them
+	std::vector<std::string> sounds;
+	/// The world keeps the commands for a later turn, as a game with turns does
+	bool sends {false};
+	std::vector<player_commands::Action> sent;
 };
 
 struct Village
@@ -322,6 +352,25 @@ TEST(VillageTotemSystem, ItEasesEachFrameButRingsTheBellOnlyInAGameTurn)
 	EXPECT_EQ(village.world->bells, 2);
 }
 
+TEST(VillageTotemSystem, ANewShareStopsTheRepeatsOfTheBellBeforeTheTotemMoves)
+{
+	auto village = MakeVillage(true);
+	auto& system = *village.system;
+	system.ProcessTurn(100);
+	ASSERT_EQ(village.world->bellTotems, std::vector {village.totem});
+	village.world->sounds.clear();
+	village.world->endedBells.clear();
+	// Each new share ends the repeats of the bell of the last share, then the totem sounds as it moves
+	system.SetTownShare(village.town, 0.01f);
+	EXPECT_EQ(village.world->sounds, (std::vector<std::string> {"end bell", "move"}));
+	EXPECT_EQ(village.world->endedBells, std::vector {village.totem});
+	// It arrives at a share so near in the next turns, and its own bell rings again
+	system.ProcessTurn(200);
+	system.ProcessTurn(300);
+	EXPECT_EQ(village.world->sounds, (std::vector<std::string> {"end bell", "move", "still", "bell"}));
+	EXPECT_EQ(village.world->bellTotems, (std::vector {village.totem, village.totem}));
+}
+
 TEST(VillageTotemSystem, ANewPrimaryCreatureChangesTheIconOnTheOwnersTotemsAndLeavesTheirShares)
 {
 	auto village = MakeVillage(true);
@@ -369,6 +418,26 @@ TEST(VillageTotemSystem, TheHandSlidesItAndLettingGoSetsTheTownsShare)
 	system.ProcessTurn(1040);
 	system.ProcessTurn(1140);
 	EXPECT_EQ(village.world->bells, 1);
+}
+
+TEST(VillageTotemSystem, TheHandWaitsForTheTurnsOfTheLockAndItsEnd)
+{
+	auto village = MakeVillage(true);
+	village.world->sends = true;
+	auto& system = *village.system;
+	EXPECT_FALSE(system.WaitsForLockTurn());
+	ASSERT_TRUE(system.Grip(village.totem, PlayerNames::PLAYER_ONE));
+	EXPECT_TRUE(system.WaitsForLockTurn());
+	// The turn of the lock of another player does not stop the wait
+	system.DoLockTurn(PlayerNames::PLAYER_TWO, village.totem, true);
+	EXPECT_TRUE(system.WaitsForLockTurn());
+	system.DoLockTurn(PlayerNames::PLAYER_ONE, village.totem, true);
+	EXPECT_FALSE(system.WaitsForLockTurn());
+	// The let go sends the share and the end of the lock: the hand waits for the turn of the end
+	system.LetGo();
+	EXPECT_TRUE(system.WaitsForLockTurn());
+	system.DoLockTurn(PlayerNames::PLAYER_ONE, village.totem, false);
+	EXPECT_FALSE(system.WaitsForLockTurn());
 }
 
 TEST(VillageTotemSystem, OnlyTheTownsPlayerWithTheirTempleAndAWorshipSiteMayTakeIt)

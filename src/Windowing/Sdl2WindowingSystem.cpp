@@ -16,6 +16,11 @@
 
 #include <SDL_syswm.h>
 #include <spdlog/spdlog.h>
+// On Linux, SDL_syswm.h includes the X11 headers, which define None as a macro. The lobby headers below use None as
+// a name, so remove the macro. This file does not use it.
+#if defined(None)
+#undef None
+#endif
 
 #include "Common/Platform.h"
 #include "DisplayScaling.h"
@@ -152,7 +157,9 @@ Sdl2WindowingSystem::Sdl2WindowingSystem(const std::string& title, int width, in
 		SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "1");
 	}
 
-	uint32_t flags = (background ? 0 : SDL_WINDOW_INPUT_FOCUS) | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | extraFlags;
+	// A person on the desk cannot change the size of a background window. A tool plays its input at points of the
+	// window, so a different size moves the hand off these points.
+	uint32_t flags = (background ? 0 : SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_RESIZABLE) | SDL_WINDOW_ALLOW_HIGHDPI | extraFlags;
 	if (displayMode == DisplayMode::Fullscreen)
 	{
 		flags |= SDL_WINDOW_FULLSCREEN;

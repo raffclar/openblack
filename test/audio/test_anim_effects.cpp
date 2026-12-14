@@ -155,3 +155,17 @@ TEST(TreeRustle, AboutOnceASecondOfGameTime)
 	// Never while paused
 	EXPECT_EQ(TreeRustle::IdleChance(Milliseconds(0.0f)), 0);
 }
+
+TEST(TreeRustle, TheRollGoesByTheWholeMillisecondsOfTheFrame)
+{
+	using Milliseconds = std::chrono::duration<float, std::milli>;
+	// The part of a millisecond does not count, so less than one millisecond is a paused frame
+	EXPECT_EQ(TreeRustle::IdleChance(Milliseconds(16.9f)), 62);
+	EXPECT_EQ(TreeRustle::IdleChance(Milliseconds(0.5f)), 0);
+	EXPECT_EQ(TreeRustle::IdleChance(Milliseconds(1.0f)), 1000);
+	// A frame of more than half a second rolls in a range of one, which never gives the rustle's roll
+	EXPECT_EQ(TreeRustle::IdleChance(Milliseconds(501.0f)), 1);
+	EXPECT_NE(TreeRustle::k_IdleRoll, 0u);
+	// A frame of more than a second takes no number
+	EXPECT_EQ(TreeRustle::IdleChance(Milliseconds(1001.0f)), 0);
+}

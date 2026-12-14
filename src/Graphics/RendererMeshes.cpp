@@ -566,6 +566,11 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 				const glm::vec4 u_glow {glow != glm::vec3(0.0f) ? glow : desc.lightAdd, desc.environmentOnlyAlpha};
 				setUniform(MeshUniform::Glow, &u_glow);
 			}
+			if (has(MeshUniform::ReflectionCover))
+			{
+				const glm::vec4 u_reflectionCover {desc.reflectionCoverAlpha, 0.0f, 0.0f, 0.0f};
+				setUniform(MeshUniform::ReflectionCover, &u_reflectionCover);
+			}
 			if (has(MeshUniform::Darkening))
 			{
 				// w: 1 for a control, whose colour the white of its control takes down a step
@@ -695,12 +700,12 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 				if (subMeshTexture != nullptr)
 				{
 					setSampler(MeshUniform::Diffuse, 0, *subMeshTexture);
-					bindings.diffuse = toBgfx(*subMeshTexture).idx;
+					bindings.diffuse = draw_order::k_HandleOnlyTexture;
 				}
 				else if (desc.skinTexture != nullptr && prim.skinID != 0xFFFFFFFF)
 				{
 					setSampler(MeshUniform::Diffuse, 0, *desc.skinTexture);
-					bindings.diffuse = toBgfx(*desc.skinTexture).idx;
+					bindings.diffuse = draw_order::k_HandleOnlyTexture;
 				}
 				else if (texture != nullptr)
 				{
@@ -716,19 +721,19 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 					{
 						setSampler(MeshUniform::Diffuse, 0, *texture);
 					}
-					bindings.diffuse = toBgfx(texture->GetNativeHandle()).idx;
+					bindings.diffuse = texture->GetDrawKey();
 				}
 				else if (!desc.isSky && _whiteTexture)
 				{
 					setSampler(MeshUniform::Diffuse, 0, *_whiteTexture);
-					bindings.diffuse = toBgfx(*_whiteTexture).idx;
+					bindings.diffuse = draw_order::k_HandleOnlyTexture;
 				}
 			}
 			bindings.lightmap = UINT16_MAX;
 			if (program == desc.lightmapProgram)
 			{
 				setSampler(MeshUniform::Lightmap, 3, *lightmap);
-				bindings.lightmap = toBgfx(lightmap->GetNativeHandle()).idx;
+				bindings.lightmap = lightmap->GetDrawKey();
 			}
 			if (desc.environment != nullptr && has(MeshUniform::Environment))
 			{
@@ -1147,7 +1152,7 @@ void Renderer::EncodeInOrder(size_t count, const EncodeDraw& draw) const
 		}
 	};
 	const auto encodeRunOn = [&](size_t run, bgfx::Encoder* encoder) {
-		DrawEncoder to {.encoder = encoder};
+		DrawEncoder to {.encoder = encoder, .group = main.group, .counter = main.counter};
 		encodeRun(run, to);
 	};
 
@@ -1199,19 +1204,17 @@ void Renderer::EncodeInOrder(size_t count, const EncodeDraw& draw) const
 
 namespace openblack::graphics::detail
 {
-std::optional<InstanceHolder> HolderOf(const ecs::systems::RenderContext& context, uint32_t instance)
+InstanceHolders::InstanceHolders(const ecs::systems::RenderContext& context)
 {
 	for (const bool fading : {false, true})
 	{
-		for (const auto& [meshId, placers] : fading ? context.fadingDrawDescs : context.instancedDrawDescs)
+		for (const auto& [list, placers] : fading ? context.fadingDrawDescs : context.instancedDrawDescs)
 		{
-			if (instance >= placers.offset && instance < placers.offset + placers.count)
-			{
-				return InstanceHolder {.mesh = meshId, .placers = &placers, .fading = fading};
-			}
+			_index.Add(placers.offset, placers.count,
+			           InstanceHolder {.mesh = list.mesh, .placers = &placers, .fading = fading});
 		}
 	}
-	return std::nullopt;
+	_index.Finish();
 }
 } // namespace openblack::graphics::detail
 
@@ -1230,12 +1233,13 @@ void Renderer::UploadPosedBones(const DrawSceneDesc& drawDesc) const
 		const DrawnFrame::AnimalLook* pose;
 	};
 	std::unordered_map<entt::id_type, std::vector<Drawn>> byModel;
+	const InstanceHolders holders(renderCtx);
 	for (size_t index = 0; index < renderCtx.entityDraws.size() && index < frame.entityLooks.size(); ++index)
 	{
 		const auto instance = renderCtx.entityDraws[index].instance;
 		const auto& look = frame.entityLooks[index].animal;
 		const auto* pose = look.has_value() ? &*look : nullptr;
-		const auto holder = HolderOf(renderCtx, instance);
+		const auto holder = holders.Of(instance);
 		if (pose != nullptr && holder.has_value() && !holder->fading)
 		{
 			byModel[holder->mesh].push_back({.instance = instance, .pose = pose});
@@ -1245,7 +1249,7 @@ void Renderer::UploadPosedBones(const DrawSceneDesc& drawDesc) const
 	{
 		// Only a model all of whose instances placed this frame are animals, none fading, all in the same light and none
 		// cut
-		const auto placers = renderCtx.instancedDrawDescs.find(meshId);
+		const auto placers = renderCtx.instancedDrawDescs.find(RigidList(meshId));
 		if (placers == renderCtx.instancedDrawDescs.end() || placers->second.filled != animals.size() ||
 		    !meshes.Contains(meshId))
 		{

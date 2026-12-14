@@ -167,3 +167,15 @@ TEST(AbodeKnock, OnlyAPitOrCentreThatStopsWorkingCallsAnEmergency)
 	// Other buildings never call one
 	EXPECT_FALSE(HurtCallsEmergency(AbodeType::Graveyard, 1.0f, 0.1f, 0.5f));
 }
+
+TEST(AbodeKnock, OnlyACentreThatStopsWorkingStopsTheWorship)
+{
+	// It must go from above the level to the level or below
+	EXPECT_TRUE(HurtStopsWorship(AbodeType::TownCentre, 0.6f, 0.5f, 0.5f));
+	EXPECT_TRUE(HurtStopsWorship(AbodeType::TownCentre, 1.0f, 0.0f, 0.5f));
+	EXPECT_FALSE(HurtStopsWorship(AbodeType::TownCentre, 0.5f, 0.4f, 0.5f));
+	EXPECT_FALSE(HurtStopsWorship(AbodeType::TownCentre, 0.9f, 0.6f, 0.5f));
+	// A storage pit calls an emergency but keeps the worship
+	EXPECT_FALSE(HurtStopsWorship(AbodeType::StoragePit, 1.0f, 0.1f, 0.5f));
+	EXPECT_FALSE(HurtStopsWorship(AbodeType::Graveyard, 1.0f, 0.1f, 0.5f));
+}

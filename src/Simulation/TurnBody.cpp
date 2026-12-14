@@ -26,6 +26,7 @@
 #include "3D/MapCoords.h"
 #include "CHLApi.h"
 #include "Camera/Camera.h"
+#include "Camera/DualCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Common/GameRandom.h"
 #include "ECS/GamePlayers.h"
@@ -39,6 +40,7 @@
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureObjectAction.h"
+#include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingListPlace.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Villager.h"
@@ -426,7 +428,7 @@ void PlayCreatureTurnStep(game_turn::Step step, entt::entity creature)
 	switch (step)
 	{
 	case Step::CreaturePens:
-		// Its home is its temple's pen, and in the pen it is shown smaller so that it fits
+		// Its home is its temple's pen, and its body shows its size now, smaller in the pen so that it fits
 		Locator::creaturePenSystem::value().CreatureTurn(creature);
 		break;
 	case Step::CreatureBreath:
@@ -439,18 +441,32 @@ void PlayCreatureTurnStep(game_turn::Step step, entt::entity creature)
 		Locator::leashSystem::value().CreatureTurn(creature);
 		break;
 	}
-	case Step::CreaturePhysiology:
+	case Step::CreatureMapMove:
 	{
-		// First it goes into the map cell of where its body stands, after its last turn and the pull of its leash. Not
-		// when another creature carries it, nor when its body is off the map.
+		// What it carries takes its place in the world, but not the place of its hand. The thing gets the map position
+		// that the creature kept from its last turn.
 		auto& registry = Locator::entitiesRegistry::value();
-		if (Locator::entitiesMap::has_value() && !registry.AllOf<ecs::components::HeldByCreature>(creature) &&
-		    map_coords::InBounds(ecs::thing_map_place::Of(registry, creature)))
+		ecs::creature_carried::FollowCarrier(registry, creature);
+		// Then its map position and its map cell move to where its body stands, after its last turn and the pull of its
+		// leash. Not when a hand holds it, when another creature carries it, or when its body is off the map. Other
+		// things see it at this map position until its next turn.
+		if (!registry.AllOf<ecs::components::InHand>(creature) &&
+		    ecs::thing_map_place::TakeFromBody(registry, creature, registry.AllOf<ecs::components::HeldByCreature>(creature)) &&
+		    Locator::entitiesMap::has_value())
 		{
 			Locator::entitiesMap::value().Moved(creature);
 		}
-		// What it carries takes its place in the world, but not the place of its hand
-		ecs::creature_carried::FollowCarrier(registry, creature);
+		break;
+	}
+	case Step::CreatureMindStart:
+	{
+		// It forgets the things that went, and the move of its map position makes it look at the land
+		auto creatureMind = profiler.BeginScoped(Profiler::Stage::CreatureMindUpdate);
+		Locator::creatureMindSystem::value().MindTurnStart(creature);
+		break;
+	}
+	case Step::CreaturePhysiology:
+	{
 		// It ages, grows, gets hungry, tired and thirsty, and heals while it sleeps
 		auto creaturePhysiology = profiler.BeginScoped(Profiler::Stage::CreaturePhysiologyUpdate);
 		Locator::creaturePhysiologySystem::value().CreatureTurn(creature);
@@ -880,6 +896,8 @@ void PlayTurnStep(game_turn::Step step, TurnViewInterface& view)
 		Locator::creatureMindSystem::value().BeginTurn();
 		Locator::creatureObjectActionSystem::value().BeginTurn();
 		break;
+	case Step::CreatureMapMove:
+	case Step::CreatureMindStart:
 	case Step::CreaturePhysiology:
 	case Step::CreaturePens:
 	case Step::CreatureBreath:
@@ -1162,6 +1180,8 @@ void PlayTurnStep(game_turn::Step step, TurnViewInterface& view)
 		{
 			scriptCamera->LetGoOfGoneThings();
 		}
+		// A two-thing camera with no script camera under it does the same. With none left, the camera below continues.
+		dual_camera::LetGoOfGoneThings(Locator::camera::value());
 		// The camera of a dance that ended, or whose dance went, gives the camera back
 		if (Locator::danceSystem::has_value())
 		{
@@ -1289,9 +1309,11 @@ namespace
 std::optional<SplitTurn> PlayTurnPart(TurnViewInterface& view, SplitTurn turn, MindFrameBudget* budget)
 {
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
-	// The draw trace gives each synced draw of the turn the number of the turn, also in each part of a split turn
-	const draw_trace::TurnScope traceTurn(
-	    Locator::gameRandom::has_value() ? Locator::gameRandom::value().GetDrawTrace() : nullptr, turn.number);
+	// The draw trace and the recent draws give each synced draw of the turn the number of the turn, also in each part of
+	// a split turn
+	auto* generator = Locator::gameRandom::has_value() ? &Locator::gameRandom::value() : nullptr;
+	const draw_trace::TurnScope traceTurn(generator != nullptr ? generator->GetDrawTrace() : nullptr, turn.number,
+	                                      generator != nullptr ? generator->GetRecentDraws() : nullptr);
 #endif
 	// The queue of the main thread knows the step, so that the check of the turn's calls can name it
 	auto* queue = Locator::mainThreadQueue::has_value() ? &Locator::mainThreadQueue::value() : nullptr;

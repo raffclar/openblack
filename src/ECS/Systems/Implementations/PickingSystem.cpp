@@ -405,24 +405,7 @@ void PickingSystem::PickUnderCursor(const Frame& frame)
 		const auto& drawnObject = drawnObjects[turn.drawnIndex];
 		const auto entity = drawnObject.entity;
 		const auto& model = drawnObject.model;
-		if (!registry.Valid(entity) || registry.AnyOf<Hand, SeeThrough, ScaffoldGhost>(entity) || heldSeed == entity ||
-		    !ecs::pick_shapes::HeldThingTakesCursor(registry.AllOf<InHand>(entity), registry.AllOf<HeldByCreature>(entity)))
-		{
-			continue;
-		}
-		// So are the lanterns at a temple's entrance, by its creature's pen, the lanterns on the Norse gate and the
-		// explorers' boat film: the cursor meets what is behind them
-		if (registry.AnyOf<TempleLantern, GateLantern, BoatFilmPart>(entity))
-		{
-			continue;
-		}
-		if (const auto* progress = registry.TryGet<const BuildProgress>(entity);
-		    progress != nullptr && registry.AllOf<Abode>(entity) && progress->built == 0.0f)
-		{
-			continue;
-		}
-		// The hand can do nothing with a villager on its way to die, so the cursor does not pick it
-		if (ecs::IsDyingVillager(registry, entity))
+		if (!registry.Valid(entity))
 		{
 			continue;
 		}
@@ -440,6 +423,41 @@ void PickingSystem::PickUnderCursor(const Frame& frame)
 		const float scale = transform != nullptr ? transform->scale.x : 1.0f;
 		const auto box = mesh->GetBoundingBox();
 		const auto halfExtents = box.Size() * 0.5f;
+		const screen_pick::Candidate candidate {
+		    .centre = glm::vec3(model * glm::vec4(box.Center(), 1.0f)),
+		    .radius = x87::LengthZyx(halfExtents) * scale,
+		    .origin = glm::vec3(model[3]),
+		    .halfExtents = glm::vec2(halfExtents.x, halfExtents.z),
+		};
+		// The pick skips a model when the cursor is not over its sphere. Thus a thing with no ball of its own and with the
+		// cursor off its sphere is not a candidate, and the tests of its components below are not necessary.
+		if (!registry.AnyOf<SpellDispenser, ScriptHighlight, IconSeed, RewardSeed>(entity) &&
+		    !screen_pick::CursorOverSphere(view, candidate.centre, candidate.radius, candidate.origin))
+		{
+			continue;
+		}
+		if (registry.AnyOf<Hand, SeeThrough, ScaffoldGhost>(entity) || heldSeed == entity ||
+		    !ecs::pick_shapes::HeldThingTakesCursor(registry.AllOf<InHand>(entity), registry.AllOf<HeldByCreature>(entity)))
+		{
+			continue;
+		}
+		// So are the lanterns at a temple's entrance, by its creature's pen, the lanterns on the Norse gate and the
+		// explorers' boat film: the cursor meets what is behind them
+		if (registry.AnyOf<TempleLantern, GateLantern, BoatFilmPart>(entity))
+		{
+			continue;
+		}
+		// A building or a miracle dispenser with none of it built shows nothing, and the cursor does not pick it
+		if (const auto* progress = registry.TryGet<const BuildProgress>(entity);
+		    progress != nullptr && registry.AnyOf<Abode, SpellDispenser>(entity) && progress->built == 0.0f)
+		{
+			continue;
+		}
+		// The hand can do nothing with a villager on its way to die, so the cursor does not pick it
+		if (ecs::IsDyingVillager(registry, entity))
+		{
+			continue;
+		}
 		// A miracle dispenser is also picked by a wide ball round the bubble it floats, which takes the dispenser itself.
 		// It is tested before the building, so it wins a tie
 		if (registry.AllOf<SpellDispenser>(entity) && transform != nullptr)
@@ -447,12 +465,7 @@ void PickingSystem::PickUnderCursor(const Frame& frame)
 			AddBall(entity, model, *meshId, halfExtents,
 			        ecs::pick_shapes::DispenserBall(transform->position, halfExtents, scale));
 		}
-		_candidates.push_back({
-		    .centre = glm::vec3(model * glm::vec4(box.Center(), 1.0f)),
-		    .radius = x87::LengthZyx(halfExtents) * scale,
-		    .origin = glm::vec3(model[3]),
-		    .halfExtents = glm::vec2(halfExtents.x, halfExtents.z),
-		});
+		_candidates.push_back(candidate);
 		_candidateEntities.push_back(entity);
 		_candidateModels.push_back(model);
 		_candidateMeshes.push_back(*meshId);

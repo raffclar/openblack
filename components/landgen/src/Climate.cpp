@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <span>
 
 #include "landgen/Noise.h"
 #include "landgen/Random.h"
@@ -63,8 +64,12 @@ Step climate::StepOf(Wind wind)
 	return k_WindSteps[static_cast<size_t>(wind)];
 }
 
-Grid<float> climate::Temperature(const Grid<float>& heights, uint64_t seed, const Settings& settings)
+Grid<float> climate::Temperature(const Grid<float>& heights, uint64_t seed, const Settings& settings, Noise* cache)
 {
+	Noise ownNoise;
+	auto& kept = cache != nullptr ? *cache : ownNoise;
+	kept.temperature.Fit(heights.values.size());
+	kept.temperatureEdges.Fit(heights.values.size());
 	Grid<float> temperature(heights.side, 0.0f);
 	const float last = static_cast<float>(std::max(heights.side - 1, 1));
 	const auto variation = StageSeed(seed, Stage::Temperature);
@@ -77,10 +82,12 @@ Grid<float> climate::Temperature(const Grid<float>& heights, uint64_t seed, cons
 			const float u = static_cast<float>(x) / last;
 			const float v = static_cast<float>(z) / last;
 			const float altitude = std::clamp(heights.At(x, z), 0.0f, 255.0f) / 255.0f;
+			const auto index = heights.Index(x, z);
+			const float wide = kept.temperature.Get(index, [&] { return noise::Fractal(variation, u * 4.0f, v * 4.0f, 3); });
+			const float fine = kept.temperatureEdges.Get(index, [&] { return noise::Fractal(edges, u * 16.0f, v * 16.0f, 3); });
 			const float value = settings.northTemperature + ((settings.southTemperature - settings.northTemperature) * v) -
-			                    (settings.heightCooling * altitude) +
-			                    (settings.variation * noise::Fractal(variation, u * 4.0f, v * 4.0f, 3)) +
-			                    (settings.edgeVariation * noise::Fractal(edges, u * 16.0f, v * 16.0f, 3));
+			                    (settings.heightCooling * altitude) + (settings.variation * wide) +
+			                    (settings.edgeVariation * fine);
 			temperature.At(x, z) = std::clamp(value, 0.0f, 1.0f);
 		}
 	}
@@ -100,38 +107,67 @@ Grid<float> climate::DistanceToWater(const Grid<uint8_t>& water)
 			distance.values[i] = 0.0f;
 		}
 	}
-	const auto relax = [&distance](int x, int z, int nx, int nz, float step) {
-		if (distance.Contains(nx, nz))
+	if (side <= 0)
+	{
+		return distance;
+	}
+	const auto width = static_cast<size_t>(side);
+	// A distance is the smallest of the distances through the neighbours. The order of the comparisons does not change
+	// the smallest value, so the three corners of the row before come first, for all the row, and then the corner before
+	// in the same row.
+	const auto fromRow = [width](std::span<float> row, std::span<const float> other) {
+		row[0] = std::min(row[0], other[0] + 1.0f);
+		if (width > 1)
 		{
-			distance.At(x, z) = std::min(distance.At(x, z), distance.At(nx, nz) + step);
+			row[0] = std::min(row[0], other[1] + k_Diagonal);
+		}
+		for (size_t z = 1; z + 1 < width; ++z)
+		{
+			float value = std::min(row[z], other[z] + 1.0f);
+			value = std::min(value, other[z - 1] + k_Diagonal);
+			row[z] = std::min(value, other[z + 1] + k_Diagonal);
+		}
+		if (width > 1)
+		{
+			row[width - 1] = std::min(row[width - 1], other[width - 1] + 1.0f);
+			row[width - 1] = std::min(row[width - 1], other[width - 2] + k_Diagonal);
 		}
 	};
+	const auto rowOf = [&distance, width](size_t x) { return std::span(distance.values).subspan(x * width, width); };
 	// Two passes of a chamfer: from the low corner forwards, then from the high corner back
-	for (int x = 0; x < side; ++x)
+	for (size_t x = 0; x < width; ++x)
 	{
-		for (int z = 0; z < side; ++z)
+		const auto row = rowOf(x);
+		if (x > 0)
 		{
-			relax(x, z, x - 1, z, 1.0f);
-			relax(x, z, x, z - 1, 1.0f);
-			relax(x, z, x - 1, z - 1, k_Diagonal);
-			relax(x, z, x - 1, z + 1, k_Diagonal);
+			fromRow(row, rowOf(x - 1));
+		}
+		for (size_t z = 1; z < width; ++z)
+		{
+			row[z] = std::min(row[z], row[z - 1] + 1.0f);
 		}
 	}
-	for (int x = side - 1; x >= 0; --x)
+	for (size_t x = width; x-- > 0;)
 	{
-		for (int z = side - 1; z >= 0; --z)
+		const auto row = rowOf(x);
+		if (x + 1 < width)
 		{
-			relax(x, z, x + 1, z, 1.0f);
-			relax(x, z, x, z + 1, 1.0f);
-			relax(x, z, x + 1, z + 1, k_Diagonal);
-			relax(x, z, x + 1, z - 1, k_Diagonal);
+			fromRow(row, rowOf(x + 1));
+		}
+		for (size_t z = width - 1; z-- > 0;)
+		{
+			row[z] = std::min(row[z], row[z + 1] + 1.0f);
 		}
 	}
 	return distance;
 }
 
-Grid<float> climate::Moisture(const Grid<float>& heights, const Grid<uint8_t>& water, uint64_t seed, const Settings& settings)
+Grid<float> climate::Moisture(const Grid<float>& heights, const Grid<uint8_t>& water, uint64_t seed, const Settings& settings,
+                              Noise* cache)
 {
+	Noise ownNoise;
+	auto& kept = cache != nullptr ? *cache : ownNoise;
+	kept.moisture.Fit(heights.values.size());
 	const int side = heights.side;
 	const auto step = StepOf(settings.wind);
 	Grid<float> carried(side, 1.0f);
@@ -178,8 +214,9 @@ Grid<float> climate::Moisture(const Grid<float>& heights, const Grid<uint8_t>& w
 			const float nearWater = 1.0f - noise::SmoothStep(0.0f, settings.waterReach * 3.0f, distance.At(x, z));
 			const float u = static_cast<float>(x) / last;
 			const float v = static_cast<float>(z) / last;
-			const float value = (0.65f * fromRain) + (0.35f * nearWater) +
-			                    (settings.variation * noise::Fractal(variation, u * 5.0f, v * 5.0f, 3));
+			const float wave =
+			    kept.moisture.Get(heights.Index(x, z), [&] { return noise::Fractal(variation, u * 5.0f, v * 5.0f, 3); });
+			const float value = (0.65f * fromRain) + (0.35f * nearWater) + (settings.variation * wave);
 			moisture.At(x, z) = std::clamp(value, 0.0f, 1.0f);
 		}
 	}

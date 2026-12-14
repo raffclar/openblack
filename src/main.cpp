@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <charconv>
+
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -19,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <typeinfo>
 #include <utility>
 #include <vector>
@@ -50,6 +53,7 @@
 #include "Common/ThreadPriority.h"
 #include "Creature/BonusCreatures.h"
 #include "Debug/ScenarioPlayer.h"
+#include "Debug/ScreenshotSeries.h"
 #include "ECS/ComputerPlayerStart.h"
 #include "EngineConfig.h"
 #include "Game.h"
@@ -215,11 +219,15 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 	options.add_options("Developer")
 		("u,ui-scale", "Scaling of the GUI", cxxopts::value<float>()->default_value("1.0"))
 		("s,start-level", "Level that is loaded at start-up: a script in Scripts, such as Land2.txt, or a playground such as Playgrounds/construct.txt, which starts without the story", cxxopts::value<std::string>()->default_value(std::string(openblack::k_DefaultStartLevel)))
+		("no-computer-gods", "Tools: on this computer alone, the god slots that no player holds stay empty, with no computer gods, to measure the cost of the villages alone. A network game ignores it.")
 		("gods-ring-map", "Start on the network map for 32 gods instead of a level, as the game server does with the same switch.")
 		("screenshot-frame", "Request a screenshot of the backbuffer at a certain frame number.", cxxopts::value<uint32_t>())
 		("screenshot-path", "Path of the request a screenshot of the backbuffer.", cxxopts::value<std::filesystem::path>()->default_value("screenshot.png"))
+		("screenshot-count", "Tools: with --screenshot-frame, take this many pictures to record the game in motion, also where the browser cannot record the game. With more than one, each picture adds its frame number to the name of --screenshot-path: shot.png gives shot_001200.png at frame 1200.", cxxopts::value<uint32_t>()->default_value("1"))
+		("screenshot-every", "Tools: with --screenshot-count, the frames from one picture to the next (1 for each frame).", cxxopts::value<uint32_t>()->default_value("1"))
 		("device-restore-frame", "For tests: make the graphics device again at this frame, as after a lost device.", cxxopts::value<uint32_t>())
 		("device-loss-frame", "For tests: lose the graphics device at this frame, then find the loss and make the device again.", cxxopts::value<uint32_t>())
+		("resize-window", "For tests: give the window a new size after this frame, as FRAME:WIDTHxHEIGHT (for example 300:1600x900), so that two runs change the size of the window at the same frame.", cxxopts::value<std::string>())
 		("frame-stats", "Log the average and 95th percentile frame time, the profiler stages and the memory in use every so many frames (0 for never), and each frame of 10 ms or more with its stages.", cxxopts::value<uint32_t>()->default_value("0"))
 		("frame-stats-views", "With --frame-stats, also profile and log the GPU time of each render view.")
 		("lake-mirrors", "Developer switch: how the lakes above the sea draw their mirrors, in words that commas divide: off, no-floor, no-rects, occlusion, no-share, half=<share of the screen>, join=<height>, alternate=<share of the screen>.", cxxopts::value<std::string>()->default_value(""))
@@ -229,6 +237,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("frame-stats-out", "With --frame-stats, write each frame of the run (its time, its time on the processor and the game turn) into this CSV file when the game ends.", cxxopts::value<std::string>())
 		("no-stage-times", "Tools: do not time the profiler stages, also when --frame-stats, a benchmark, the run record or the profiler window reads them. A measured run then costs what a player's game costs. The frame times stay correct, and the stage times are zero.")
 		("no-first-frame-warm-up", "Do not draw the first frame of a land behind the loading screen. Then the first frames of the game make the renderer's pipelines and render targets.")
+		("instance-walk", "Developer: how the renderer walks the things with a model in each frame. kept (the default) keeps what it found for the things that show nothing; full visits each thing; check does both and logs each frame where they give different instances.", cxxopts::value<std::string>()->default_value("kept"))
 		("parallel-draw-encode", "Developer: let worker threads encode some of the draws at the same time as the game's thread, in the same order and with the same picture. By default the game's thread encodes all draws.")
 		("unlock-bonus-creatures", "Debug: take the Creature Breeder's bonus creatures as unlocked, which the game only had once an unlock from outside it was installed: all, none, or some of leopard, horse, mandrill, gorilla and rhino joined by commas. All by default.", cxxopts::value<std::string>())
 		("football-add-on", "Debug: turn on the switch of the free Soccer Add-On. Towns then build football pitches, and their villagers play football. Off by default, as on a normal install. It has no effect in a multiplayer game.")
@@ -302,7 +311,8 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("sentry-test-trap", "Developers: after the start, stop the game with a trap of the processor (in the web game, a trap of the WebAssembly code), to test the crash reports. The player's option for the reports must be on.")
 		("turn-api-check", "Developers: find the turn code that uses the graphics, the renderer or the audio directly, not through the queue of the main thread. report: the log gets each place and its count as the game ends. fail: the first such call stops the game.", cxxopts::value<std::string>())
 		("draw-read-check", "Developers: find the reads of the registries of the world in the draw of the scene and of the film. The draw must read only the drawn copy. report: the log gets each kind of read and its count as the game ends. fail: the first such read stops the game.", cxxopts::value<std::string>())
-		("turn-beside-draw", "Developers: on: the turns of the next frame play on another thread beside the end of the draw of this frame, on all lands (deviation row 153). A pause, a speed change, an inspector edit or a hand click then acts one turn later. off: the turns always play in their frame. auto (the default): beside the draw on the map for 32 gods only. Give the value after a \"=\" or as the next word. With no value, the switch is on.", cxxopts::value<std::string>()->default_value("auto")->implicit_value("on"));
+		("turn-beside-draw", "Developers: on (the default): the turns of the next frame play on another thread beside the encode of the draw of this frame, on all lands (deviation row 153). A pause, a speed change, an inspector edit or a hand click then acts one turn later. off: the turns always play in their frame. auto: beside the draw on the map for 32 gods only. Give the value after a \"=\" or as the next word. With no value, the switch is on.", cxxopts::value<std::string>()->default_value("on")->implicit_value("on"))
+		("encode-overlap", "Developers: on (the default): with the Maximum detail option on, the encode of a frame for the graphics runs on another thread beside the steps of the next frame (deviation row 294). The picture then shows one frame after the input. off: the frame encodes in its own frame. Give the value after an equals sign, such as --encode-overlap=off. With no value, the switch is on.", cxxopts::value<std::string>()->default_value("on")->implicit_value("on"));
 #endif
 	options.add_options("Developer")
 		("sim-record", "Tools: write the run record to this file, as JSON lines: the player's creature, the counts, the times and the problems that the stability checks find. Starts the inspector on a free port when --inspect-port is not given.", cxxopts::value<std::string>())
@@ -489,7 +499,9 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 			else
 #endif
 			{
-				throw cxxopts::exceptions::option_has_no_value("game-path");
+				// With no folder of the game, the game shows the first-start window, which gets the game files from the
+				// site (deviation 313). Without a window or a site, the game shows the message of the missing folder.
+				args.gamePath.clear();
 			}
 		}
 		// NOLINTNEXTLINE(readability-misleading-indentation): the preprocessor branch above gives this indent
@@ -718,11 +730,28 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		{
 			throw cxxopts::exceptions::parsing("--turn-beside-draw is on, off or auto");
 		}
+		if (const auto overlap = result["encode-overlap"].as<std::string>(); overlap == "on" || overlap == "off")
+		{
+			args.encodeOverlap = overlap == "on";
+		}
+		else
+		{
+			throw cxxopts::exceptions::parsing("--encode-overlap is on or off");
+		}
 #endif
 		if (result.count("screenshot-frame") != 0)
 		{
-			args.requestScreenshot = std::make_pair(result["screenshot-frame"].as<uint32_t>(),
-			                                        result["screenshot-path"].as<std::filesystem::path>());
+			const openblack::screenshot_series::Series series {
+			    .first = result["screenshot-frame"].as<uint32_t>(),
+			    .count = std::max(1u, result["screenshot-count"].as<uint32_t>()),
+			    .every = std::max(1u, result["screenshot-every"].as<uint32_t>()),
+			    .path = result["screenshot-path"].as<std::filesystem::path>(),
+			};
+			args.requestScreenshot = std::make_pair(series.first, openblack::screenshot_series::PathOf(series, series.first));
+			if (series.count > 1)
+			{
+				args.screenshotSeries = series;
+			}
 		}
 		if (result.count("device-restore-frame") != 0)
 		{
@@ -731,6 +760,31 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		if (result.count("device-loss-frame") != 0)
 		{
 			args.deviceLossFrame = result["device-loss-frame"].as<uint32_t>();
+		}
+		if (result.count("resize-window") != 0)
+		{
+			const auto text = result["resize-window"].as<std::string>();
+			uint32_t frame = 0;
+			int width = 0;
+			int height = 0;
+			const auto* const end = text.data() + text.size();
+			auto read = std::from_chars(text.data(), end, frame);
+			bool parsed = read.ec == std::errc() && read.ptr != end && *read.ptr == ':';
+			if (parsed)
+			{
+				read = std::from_chars(read.ptr + 1, end, width);
+				parsed = read.ec == std::errc() && read.ptr != end && *read.ptr == 'x';
+			}
+			if (parsed)
+			{
+				read = std::from_chars(read.ptr + 1, end, height);
+				parsed = read.ec == std::errc() && read.ptr == end;
+			}
+			if (!parsed || width <= 0 || height <= 0)
+			{
+				throw cxxopts::exceptions::parsing("--resize-window is FRAME:WIDTHxHEIGHT, for example 300:1600x900");
+			}
+			args.resizeWindow = std::make_pair(frame, glm::ivec2(width, height));
 		}
 
 		args.windowWidth = result["width"].as<uint16_t>();
@@ -767,6 +821,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		}
 #endif
 		args.startGodsRingMap = result.count("gods-ring-map") != 0;
+		args.leaveSlotsEmpty = result.count("no-computer-gods") != 0;
 		args.frameStatsInterval = result["frame-stats"].as<uint32_t>();
 		args.frameStatsViews = result.count("frame-stats-views") != 0;
 		args.lakeMirrors = result["lake-mirrors"].as<std::string>();
@@ -786,6 +841,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		args.stageTimes = result.count("no-stage-times") == 0;
 		args.warmUpFirstFrame = result.count("no-first-frame-warm-up") == 0;
 		args.parallelDrawEncode = result.count("parallel-draw-encode") != 0;
+		args.instanceWalk = result["instance-walk"].as<std::string>();
 		args.lobbyOrigin = result["lobby"].as<std::string>();
 		if (result.count("lobby-test-ca") != 0)
 		{
@@ -1034,6 +1090,9 @@ int main(int argc, char* argv[]) noexcept
 #endif
 	// Other programs must not stop the game thread for long, because then a frame goes past its time
 	const openblack::thread_priority::Scope gameThreadPriority(openblack::thread_priority::k_GameThreadLevel);
+	// When all processors are busy, the game threads must run before the threads of other programs
+	const openblack::thread_priority::ProcessScope gameProcessPriority(openblack::thread_priority::ProcessLevel(
+	    openblack::thread_priority::CurrentSystem(), openblack::thread_priority::Program::DesktopGame));
 	const bool crashDialogs = openblack::crash_handler::WantsCrashDialogs(std::span(argv, static_cast<size_t>(argc)));
 	if (!crashDialogs)
 	{
@@ -1086,7 +1145,8 @@ int main(int argc, char* argv[]) noexcept
 		auto game = std::make_unique<openblack::Game>(std::move(args));
 		if (!game->Initialize())
 		{
-			return EXIT_FAILURE;
+			// A player who closes the first-start window stops the game with no failure
+			return game->ClosedBeforeStart() ? EXIT_SUCCESS : EXIT_FAILURE;
 		}
 		// A developer test of the error reports. The exception goes to the crash handler as an uncaught exception.
 		if (sentryTestError)

@@ -116,7 +116,17 @@ void creature_body_file::Apply(Registry& registry, entt::entity creature, const 
 				self->alignment = creature_mind_body::AlignmentFromFile(alignment);
 			}
 		}
-		self->strength = body.strength;
+		// The file's size and strength go to the creature's own values. While a spell of that kind is on, the spell
+		// keeps the file's value, and the creature keeps the size or the strength that the spell gave it.
+		auto* spells = registry.TryGet<CreatureSpells>(creature);
+		if (spells != nullptr)
+		{
+			creature_spells::SetOwnStrength(spells->spells, self->strength, body.strength);
+		}
+		else
+		{
+			self->strength = body.strength;
+		}
 		self->fatness = body.fatness;
 		if (body.bornWith.has_value())
 		{
@@ -130,13 +140,21 @@ void creature_body_file::Apply(Registry& registry, entt::entity creature, const 
 		{
 			self->magicMushroomsEaten = *body.magicMushroomsEaten;
 		}
-		if (body.size.has_value())
+		if (body.size.has_value() && spells != nullptr)
+		{
+			creature_spells::SetOwnSize(spells->spells, self->size, *body.size);
+		}
+		else if (body.size.has_value())
 		{
 			self->size = *body.size;
-			if (auto* transform = registry.TryGet<Transform>(creature))
-			{
-				transform->scale = glm::vec3(archetypes::CreatureArchetype::DrawnScale(self->species, self->size));
-			}
+		}
+		// The loaded mind shows the body at its size now at once. This size is not the size that the body showed at
+		// the save: the step at the start of the next turn of the creature sets the shown size again.
+		components::ShowAtSize(*self, self->size);
+		if (auto* transform = registry.TryGet<Transform>(creature))
+		{
+			transform->scale =
+			    glm::vec3(archetypes::CreatureArchetype::DrawnScale(self->species, components::ShownSize(*self)));
 		}
 	}
 	if (auto* morph = registry.TryGet<CreatureMorph>(creature))

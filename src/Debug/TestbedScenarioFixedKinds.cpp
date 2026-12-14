@@ -11,6 +11,7 @@
 
 #include <vector>
 
+#include "TestbedScenarioChecks.h"
 #include "TestbedScenarioRegistry.h"
 
 using namespace openblack;
@@ -410,6 +411,40 @@ void openblack::testbed_scenarios::AddFixedKindScenarios(std::vector<Scenario>& 
 	                 {.kind = Kind::HandPour, .delaySeconds = 40.0f, .point = k_DropPit, .value = 300},
 	                 {.kind = Kind::HandPour, .delaySeconds = 60.0f, .point = k_DropPit, .value = 300}},
 	    .townBeliefInPlayer = 1000.0f,
+	});
+
+	// The hand lets go of a tree over the outline of a hut that goes up: the site of the hut takes the tree as wood
+	std::vector<ObjectSetup> letGoTown {
+	    {.type = AbodeInfo::NorseTownCentre, .offset = k_DropCentre},
+	    {.type = AbodeInfo::NorseStoragePit, .offset = k_DropPit, .yawDegrees = 180.0f, .storedWood = 0},
+	    {.type = AbodeInfo::NorseHut, .offset = k_UnbuiltHut, .yawDegrees = 270.0f, .built = 0.3f},
+	    {.type = TreeInfo::Birch, .offset = k_PotDrop}};
+	all.push_back({
+	    .id = "hand.tree_let_go_over_site",
+	    .name = "A tree let go over a hut that goes up goes into the site of the hut",
+	    .facet = Facet::Hand,
+	    .description = "A Norse town of the player with a village centre, an empty storage pit and a hut that is only part "
+	                   "built, with no villagers. A birch stands 7 metres west of the hut. The hand stays 15 metres above "
+	                   "the hut. After two seconds the hand takes the birch, and three seconds later it lets the birch go "
+	                   "gently.",
+	    .expected = "The birch goes from the hand at once, high above the hut, with the sound of wood that goes into "
+	                "a store. The site of the hut gets the 1000 wood of the birch. The birch does not fall. Before, the "
+	                "hand put the birch down onto the hut, and the site took it one turn later.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_UnbuiltHut.x - 4.0f, 16.0f, k_UnbuiltHut.y - 28.0f},
+	                .look = {k_UnbuiltHut.x - 3.0f, 3.0f, k_UnbuiltHut.y}},
+	    .objects = std::move(letGoTown),
+	    .commands = {{.kind = Kind::HandTake, .delaySeconds = 2.0f, .object = 3},
+	                 {.kind = Kind::HandRelease, .delaySeconds = 3.0f}},
+	    .hand = HandHold {.offset = k_UnbuiltHut, .height = 15.0f},
+	    .townBeliefInPlayer = 1000.0f,
+	    .checks = {{.label = "the site of the hut holds the 1000 wood of the birch",
+	                .quantity = checks::Quantity::ObjectResource,
+	                .index = 2,
+	                .afterTurns = 150,
+	                .atLeast = 1000.0,
+	                .atMost = 1000.0}},
 	});
 
 	// Three builders with much wood at a hut that is only part built: each stroke follows the clip into the work

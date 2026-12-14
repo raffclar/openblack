@@ -371,13 +371,7 @@ bool InRange(entt::entity villager, entt::entity fire, float margin)
 
 /// Walks to a point to go into a state there. Like the game, it goes into the walk and the state it walks to at once, so
 /// the state it leaves hears where it is heading, not that it walks: leaving a fire's reaction to walk on with it keeps
-/// the reaction
-void WalkTo(LivingAction& action, glm::vec2 goal, VillagerStates destination)
-{
-	villager_home::SetupMoveTo(action, goal, destination);
-}
-
-/// The same for a map position. The walk keeps the height of the goal above the land
+/// the reaction. The walk keeps the height of the goal above the land
 void WalkTo(LivingAction& action, const map_coords::MapCoords& goal, VillagerStates destination)
 {
 	villager_home::SetupMoveTo(action, goal, destination);
@@ -433,7 +427,11 @@ uint8_t villager_fire::ReactToFirePriority(entt::entity villager, entt::entity o
 {
 	auto& registry = Entities();
 	auto& fires = Locator::fireSystem::value();
-	const auto reach = registry.Valid(object) ? fires.GetReach(object) : std::nullopt;
+	if (!registry.Valid(object))
+	{
+		return 0;
+	}
+	const auto reach = fires.GetReach(object);
 	const auto* action = registry.TryGet<const LivingAction>(villager);
 	if (!reach.has_value() || action == nullptr || FinalState(*action) == VillagerStates::OnFire)
 	{

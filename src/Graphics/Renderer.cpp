@@ -12,15 +12,19 @@
 
 #include "Renderer.h"
 
+#include <cassert>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <filesystem>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -58,6 +62,8 @@
 #include "Common/CrashHandler.h"
 #include "Common/MainThreadQueue.h"
 #include "Common/PlayerProfiles.h"
+#include "Common/SideThread.h"
+#include "Common/ThreadPriority.h"
 #include "Common/UserData.h"
 #include "Common/WorkerPools.h"
 #include "Creature/CreatureHairLight.h"
@@ -101,6 +107,7 @@
 #include "Graphics/PipelineCache.h"
 #include "Graphics/Primitive.h"
 #include "Graphics/QuadIndices.h"
+#include "Graphics/RenderThread.h"
 #include "Graphics/RendererDetail.h"
 #include "Graphics/ScreenGlow.h"
 #include "Graphics/ScreenGlowPass.h"
@@ -435,6 +442,7 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 	init.swapChain.numBackBuffers = k_BackBuffers;
 	init.callback = dynamic_cast<bgfx::CallbackI*>(bgfxCallback.get());
 
+	std::unique_ptr<graphics::RenderThread> renderThread;
 #if defined(__EMSCRIPTEN__)
 	// In the browser, only the thread that owns the canvas can draw into it. The web platform gives the canvas to a
 	// render thread of its own, which then draws the frames of bgfx while this thread prepares the next frame. When that
@@ -442,6 +450,17 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 	if (!web::StartRenderThread())
 	{
 		bgfx::renderFrame();
+	}
+#elif defined(_WIN32)
+	// On Windows, the game owns the render thread of bgfx and gives it the level of the game thread. When other programs
+	// load the machine, the system then does not stop the render thread for many milliseconds while the game thread
+	// waits for it.
+	// bgfx keeps the first thread that draws its frames until the process ends. Thus a new thread cannot draw when bgfx
+	// starts again. The renderer with no device draws nothing, and some processes, such as the tests, start it many
+	// times. Thus that renderer uses the thread that bgfx makes.
+	if (backend != GraphicsBackend::Noop)
+	{
+		renderThread = graphics::RenderThread::ForBgfx(thread_priority::k_GameThreadLevel);
 	}
 #endif
 	if (!bgfx::init(init))
@@ -464,18 +483,23 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 		return nullptr;
 	}
 
-	return std::make_unique<Renderer>(bgfxReset, std::move(bgfxCallback));
+	return std::make_unique<Renderer>(bgfxReset, std::move(bgfxCallback), std::move(renderThread));
 }
 
-Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallback) noexcept
+Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallback,
+                   std::unique_ptr<RenderThread>&& renderThread) noexcept
     : _shaderManager(std::make_unique<ShaderManager>())
     , _bgfxCallback(std::move(bgfxCallback))
+    , _renderThread(std::move(renderThread))
     , _bgfxReset(bgfxReset)
     , _offscreenShots(std::make_unique<OffscreenScreenshots>())
     , _screenGlow(std::make_unique<ScreenGlowPass>())
     , _workers(MakeWorkerPool())
 {
 	_shaderManager->LoadShaders();
+	// A frame that ends while the encode thread encodes, such as a frame of a load, first waits for the end of that
+	// encode
+	bgfx::setBeforeFrame([](void* renderer) { static_cast<Renderer*>(renderer)->JoinEncodeThread(); }, this);
 	// The shaders read the land's extent with one value for all the draws of a frame
 	_islandExtentUniform = fromBgfx(bgfx::createUniform("u_islandExtent", bgfx::UniformFreq::Frame, bgfx::UniformType::Vec4));
 	// Each program's mesh uniforms are found now, so that the threads that encode draws only read them
@@ -515,6 +539,11 @@ Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallb
 
 Renderer::~Renderer() noexcept
 {
+	// An encode on the encode thread reads the renderer until it ends. The game is gone, thus the frame of the encode does
+	// not go to the graphics.
+	WaitForDrawBeside();
+	bgfx::setBeforeFrame(nullptr, nullptr);
+	_encodeThread.reset();
 	_offscreenShots.reset();
 	_screenGlow.reset();
 	_creatureSkins.clear();
@@ -604,6 +633,8 @@ Renderer::~Renderer() noexcept
 	_shaderManager.reset();
 	bgfx::frame();
 	bgfx::shutdown();
+	// The render thread ends after the renderer stopped
+	_renderThread.reset();
 #if defined(__EMSCRIPTEN__)
 	web::WaitForRenderThreadStop();
 #endif
@@ -1055,7 +1086,8 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 	// The colours of the last hair for the next frame. A warm-up makes the target that keeps them.
 	KeepCreatureHairLight();
 	// Only the steps of the frame change the models that the drawn copy shows. A change during the draw is a fault.
-	if (Locator::rendereringSystem::has_value() &&
+	// A kept copy of the models does not change, and the steps of the next frame then change the count on the main thread
+	if (!drawDesc.frame->modelsKept && Locator::rendereringSystem::has_value() &&
 	    drawDesc.frame->ModelsChanged(Locator::rendereringSystem::value().GetContextWrites()))
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("graphics"), "The models of the drawn copy changed while the frame drew them");
@@ -1064,8 +1096,76 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 	const bool inTemple = drawDesc.frame->templeActive;
 	if (!_warmingUp && !inTemple && drawDesc.viewId == RenderPass::Main)
 	{
-		_screenGlow->Want(_screenGlowStrength, drawDesc.frame->clock.frameRealTime);
+		_screenGlow->Want(_screenGlowStrength, drawDesc.frame->clock.framePaceTime);
 	}
+}
+
+void Renderer::DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after,
+                               std::function<void()> finishFrame) noexcept
+{
+	assert(!_drawsBeside);
+	if (!_encodeThread)
+	{
+		_encodeThread = std::make_unique<SideThread>();
+	}
+	_encodeRuns = true;
+	_drawsBeside = true;
+	_finishFrame = std::move(finishFrame);
+	_encodeThread->Start([this, desc = drawDesc, after = std::move(after)] {
+		// The encode thread uses the encoder and the views of the game's thread, which encodes no draws meanwhile
+		bgfx::shareApiThread(true);
+		DrawScene(desc);
+		if (after)
+		{
+			after();
+		}
+		bgfx::shareApiThread(false);
+	});
+	// The game's thread prepares the next frame. Its creates, its updates and its destroys of resources wait for the
+	// next frame, thus the frame that the encode thread encodes reads the resources as they were.
+	bgfx::deferResourceCommands(true);
+}
+
+void Renderer::JoinEncodeThread() noexcept
+{
+	if (!std::exchange(_encodeRuns, false))
+	{
+		return;
+	}
+	try
+	{
+		_encodeThread->Wait();
+	}
+	catch (const std::exception& e)
+	{
+		SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "The encode of the scene beside the game's thread stopped: {}",
+		                       e.what());
+		std::abort();
+	}
+	// The next frame call gives the resource commands of the game's thread to the frame again
+	_drawsBeside = false;
+}
+
+void Renderer::WaitForDrawBeside() noexcept
+{
+	_finishFrame = nullptr;
+	const bool defers = _drawsBeside;
+	JoinEncodeThread();
+	if (defers)
+	{
+		bgfx::deferResourceCommands(false);
+	}
+}
+
+void Renderer::FinishDrawBeside() noexcept
+{
+	// The frame of the encode goes to the graphics at once. Thus the resource commands that the game's thread kept go
+	// first into the next frame, before the commands that follow.
+	if (auto finishFrame = std::exchange(_finishFrame, nullptr))
+	{
+		finishFrame();
+	}
+	WaitForDrawBeside();
 }
 
 uint32_t Renderer::GetPipelinesMade() const noexcept
@@ -1104,6 +1204,16 @@ device_restore::Kept Renderer::GetDeviceRestoreKept() const noexcept
 	};
 }
 
+void Renderer::SetCountDraws(bool value) noexcept
+{
+	_shaderManager->SetCountDraws(value);
+}
+
+DrawCounts Renderer::TakeDrawCounts() noexcept
+{
+	return _shaderManager->TakeDrawCounts();
+}
+
 uint32_t Renderer::GetDrawsOfLastFrame() const noexcept
 {
 	return bgfx::getStats()->numDraw;
@@ -1124,6 +1234,17 @@ bool Renderer::SetPipelinePrefetch(bool enabled) noexcept
 uint32_t Renderer::GetPipelinePrefetchPending() const noexcept
 {
 	return bgfx::getPipelinePrefetchPending();
+}
+
+void Renderer::LinkProgramsAhead(uint16_t count, bool wait) noexcept
+{
+	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::LinkProgramsAhead");
+	bgfx::linkProgramsAhead(count, wait);
+}
+
+uint32_t Renderer::GetProgramsNotLinked() const noexcept
+{
+	return bgfx::getProgramsNotLinked();
 }
 
 void Renderer::ReleaseGpuWorkMemory() noexcept

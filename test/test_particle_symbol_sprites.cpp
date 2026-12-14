@@ -77,3 +77,37 @@ TEST(ParticleSymbolSprites, EverySpriteOfASymbolHasTheShapeOfASymbolsSprite)
 		}
 	}
 }
+
+TEST(ParticleSymbolSprites, TheFrameKeepsTheShapeOfEachSpriteThatItAdds)
+{
+	draw::Frame frame;
+	auto lit = SymbolShaped();
+	lit.flags.z = 65536.0f;
+	auto taller = SymbolShaped();
+	taller.shape.x = 3.0f;
+	for (const auto& sprite : {SymbolShaped(), lit, taller, SymbolShaped()})
+	{
+		frame.AddSprite(sprite, 7);
+	}
+	ASSERT_TRUE(frame.SpriteShapesMarked());
+	ASSERT_EQ(frame.spriteSymbolShapes.size(), frame.sprites.size());
+	for (size_t i = 0; i < frame.sprites.size(); ++i)
+	{
+		EXPECT_EQ(frame.spriteSymbolShapes[i] != 0, sprites::AsSymbolSprite(frame.sprites[i]).has_value()) << i;
+		EXPECT_EQ(frame.spriteMaterials[i], 7u) << i;
+	}
+	// The short sprite is the one that AsSymbolSprite gives, bit for bit
+	const auto symbol = sprites::ToSymbolSprite(frame.sprites[0]);
+	const auto expected = sprites::AsSymbolSprite(frame.sprites[0]);
+	ASSERT_TRUE(expected.has_value());
+	EXPECT_EQ(symbol.positionHalfWidth, expected->positionHalfWidth);
+	EXPECT_EQ(symbol.rollCell, expected->rollCell);
+	EXPECT_EQ(symbol.colour, expected->colour);
+
+	// A sprite added with no mark makes the frame unmarked, and Clear removes the marks
+	frame.sprites.push_back(SymbolShaped());
+	EXPECT_FALSE(frame.SpriteShapesMarked());
+	frame.Clear();
+	EXPECT_TRUE(frame.SpriteShapesMarked());
+	EXPECT_TRUE(frame.spriteSymbolShapes.empty());
+}

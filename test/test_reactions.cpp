@@ -10,9 +10,11 @@
 #include <cstring>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <chrono>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -64,6 +66,7 @@
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Dances.h"
 #include "ECS/PhysicsEntry.h"
+#include "ECS/ReactionGroups.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Reflection/ComponentReflection.h"
 #include "ECS/Registry.h"
@@ -715,6 +718,24 @@ TEST_F(Reactions, VillagersInReachTakeUpANiceMiracleAndBelieveOnce)
 	EXPECT_FLOAT_EQ(town.pending.at(static_cast<size_t>(PlayerNames::PLAYER_ONE)), 0.0f);
 }
 
+// The share of the town counts the people of the town at the time of the impression. The statistics of the town that
+// its turn counts are not there yet during the land script, as when a new creature spreads its reaction at once.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(Reactions, TheTownShareCountsItsPeopleBeforeTheTownTurnCountsThem)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.AssignOrReplace<TownStats>(_town, TownStats {});
+	_reactions.Create(Miracle());
+	const auto* impression = registry.TryGet<const TownImpression>(_town);
+	ASSERT_NE(impression, nullptr);
+	// Two villagers are in reach. Each impression is a share of the three people of the town, not of no people.
+	const float belief = impression->belief.pending.at(static_cast<size_t>(PlayerNames::PLAYER_ONE));
+	const float share = (30.0f + 0.001f) / (3.0f + 0.001f);
+	EXPECT_GT(belief, 2.0f * share);
+	EXPECT_LT(belief, 4.0f * share);
+	EXPECT_FLOAT_EQ(ecs::systems::villager_reactions::TownShare(_town), share);
+}
+
 // A hand that holds the thing stops the spread of its reactions whose kind a hand ends. The reaction stays. It spreads
 // again when the hand lets go of the thing.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
@@ -804,6 +825,56 @@ TEST_F(Reactions, TheReactionsGoingOnComeBackFromASave)
 	ASSERT_TRUE(loaded.Find(id).has_value());
 	EXPECT_EQ(loaded.Find(id)->age, _reactions.Find(id)->age);
 	EXPECT_EQ(loaded.Find(id)->source.type, _reactions.Find(id)->source.type);
+}
+
+// The game keeps the reactions in its saved game, but not the reaction that spread last. Its load starts the turns of the
+// reactions again from the newest reaction. A world state keeps the reaction that spread last.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(Reactions, TheLoadOfASavedGameStartsTheTurnsOfTheReactionsAgain)
+{
+	namespace reflection = openblack::ecs::reflection;
+	entt::meta_ctx context;
+	reflection::RegisterComponents(context);
+	auto& registry = Locator::entitiesRegistry::value();
+	auto miracle = Miracle();
+	miracle.initiator = registry.Create();
+	const auto oldest = _reactions.Create(miracle);
+	_reactions.Create(miracle);
+	const auto newest = _reactions.Create(miracle);
+	// The newest spreads in the first turn, the one before it next
+	EXPECT_EQ(_reactions.NextToSpread(), std::optional(newest));
+	PlayTurn();
+	ASSERT_NE(_reactions.NextToSpread(), std::optional(newest));
+	const auto next = _reactions.NextToSpread();
+	const reflection::EntityRemap identity;
+
+	reflection::BinaryWriter world(context);
+	_reactions.SaveState(world);
+	ecs::systems::ReactionSystem exact;
+	reflection::BinaryReader worldIn(context, world.Bytes(), identity);
+	ASSERT_TRUE(exact.LoadState(worldIn));
+	EXPECT_EQ(exact.NextToSpread(), next);
+
+	_reactions.SetSavedGameForm(true);
+	reflection::BinaryWriter saved(context);
+	_reactions.SaveState(saved);
+	_reactions.SetSavedGameForm(false);
+	// The form of the save changes nothing in the world that saves
+	EXPECT_EQ(_reactions.NextToSpread(), next);
+	ecs::systems::ReactionSystem loaded;
+	loaded.SetSavedGameForm(true);
+	reflection::BinaryReader savedIn(context, saved.Bytes(), identity);
+	ASSERT_TRUE(loaded.LoadState(savedIn));
+	EXPECT_EQ(savedIn.Remaining(), 0u);
+	// The saved game keeps what its load gives
+	reflection::BinaryWriter again(context);
+	loaded.SaveState(again);
+	EXPECT_EQ(again.Bytes(), saved.Bytes());
+	loaded.SetSavedGameForm(false);
+	// Every reaction comes back, and the newest spreads next
+	EXPECT_TRUE(loaded.IsActive(oldest));
+	EXPECT_EQ(loaded.GetReactions().size(), 3u);
+	EXPECT_EQ(loaded.NextToSpread(), std::optional(newest));
 }
 
 TEST_F(Reactions, AVillagerTooWeakToWalkTakesUpNoMiracle)
@@ -1695,6 +1766,8 @@ TEST_F(Reactions, AnAnimalImpressesByItsRowOfTheAnimalsTable)
 	const auto cow = registry.Create();
 	registry.Assign<Transform>(cow, k_Here, glm::mat3(1.0f), glm::vec3(1.0f));
 	registry.Assign<Animal>(cow).type = AnimalInfo::Cow;
+	// An animal is where its own map position is, as the turn of the animal keeps it
+	ecs::thing_map_place::Keep(registry, cow, map_coords::FromMetres({k_Here.x, k_Here.z}));
 	_reactions.Create({.initiator = cow,
 	                   .type = Reaction::LookAtObject,
 	                   .player = PlayerNames::PLAYER_ONE,
@@ -2054,6 +2127,65 @@ TEST_F(Reactions, OnlyAMateToBeWaitsForAVillagerHeldInTheHandAndOnlyWhileItIsNea
 	EXPECT_EQ(registry.Get<const LivingReaction>(_villagers[0]).reaction, 0u);
 }
 
+TEST_F(Reactions, OnlyOneVillagerAtATimeTakesTheCallOfABreeder)
+{
+	auto& info = *_info;
+	// Women are housewives and men foresters; both of an age to make love
+	for (auto& row : info.villager)
+	{
+		row.villagerNumber = VillagerNumber::Trader;
+	}
+	info.villager.at(0).villagerNumber = VillagerNumber::Housewife;
+	info.villager.at(0).sex = SexType::Female;
+	info.villager.at(1).villagerNumber = VillagerNumber::Forester;
+	info.villager.at(1).sex = SexType::Male;
+	for (const size_t row : {0u, 1u})
+	{
+		info.villager.at(row).startHavingSexAge = 0;
+		info.villager.at(row).stopHavingSexAge = 100;
+	}
+	auto& call = info.reaction.at(static_cast<size_t>(Reaction::ReactToBreeder));
+	call.priority = 140;
+	call.maxReactionDistance = 60.0f;
+	call.numGameTurnsForNormalThingsToReact = 1000;
+	call.numGameTurnsForCreatureToReact = 1000;
+	auto& reacting = info.villagerStateTable.at(static_cast<size_t>(VillagerStates::ReactToBreeder));
+	reacting.isReactionState = 1;
+	reacting.availableForReaction = 1;
+	Locator::infoConstants::emplace(info);
+
+	auto& registry = Locator::entitiesRegistry::value();
+	// A man of the town calls between the first two villagers, two women
+	const auto breeder = registry.Create();
+	registry.Assign<Transform>(breeder, k_Here + glm::vec3(2.0f, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	auto& man = registry.Assign<Villager>(breeder);
+	man.town = _town;
+	man.number = VillagerNumber::Forester;
+	man.sex = Villager::Sex::MALE;
+	registry.Assign<LivingAction>(breeder, VillagerStates::BreederDisciple, static_cast<uint16_t>(0));
+	for (const auto woman : {_villagers[0], _villagers[1]})
+	{
+		registry.Get<Villager>(woman).sex = Villager::Sex::FEMALE;
+	}
+
+	const auto id = _reactions.Create(
+	    {.initiator = breeder, .type = Reaction::ReactToBreeder, .player = PlayerNames::PLAYER_ONE, .position = k_Here});
+	// Both women can take the call, but the first to take it keeps it from the other
+	const auto inTheCall = std::ranges::count_if(std::array {_villagers[0], _villagers[1]}, [&](entt::entity villager) {
+		const auto* state = registry.TryGet<const LivingReaction>(villager);
+		return state != nullptr && state->reaction == id;
+	});
+	EXPECT_EQ(inTheCall, 1);
+	EXPECT_EQ(ecs::reaction_groups::MembersOf(registry, id), 1u);
+	// The next turns do not give the call to the other woman while the first is in it
+	PlayTurn();
+	PlayTurn();
+	EXPECT_EQ(ecs::reaction_groups::MembersOf(registry, id), 1u);
+	// The breeder does not heed its own call
+	const auto* own = registry.TryGet<const LivingReaction>(breeder);
+	EXPECT_TRUE(own == nullptr || own->reaction != id);
+}
+
 TEST(ReactionRules, MostReactionsTimeOutButNotFleeingNorImpressedByMiracles)
 {
 	using namespace openblack::magic;
@@ -2120,6 +2252,104 @@ TEST_F(Reactions, ACreaturesReactionFollowsIt)
 	EXPECT_FLOAT_EQ(reaction->velocity.x, facing.x);
 	EXPECT_FLOAT_EQ(reaction->velocity.y, 0.0f);
 	EXPECT_FLOAT_EQ(reaction->velocity.z, facing.y);
+}
+
+namespace
+{
+/// Two map positions far from the corner of the map, 131072 map units (20 metres) apart along x. Metres cannot keep the
+/// first: it becomes one map unit less in metres and back.
+constexpr map_coords::MapCoords k_FarVillager {.x = 0x01000005, .z = 0x00800000};
+constexpr map_coords::MapCoords k_FarReaction {.x = 0x00FE0005, .z = 0x00800000};
+
+glm::vec3 MetresOf(const map_coords::MapCoords& place)
+{
+	return {map_coords::ToMetres(place.x), 0.0f, map_coords::ToMetres(place.z)};
+}
+} // namespace
+
+// The spread distance is half the sum of the distances along each axis. The game measures it from the whole map units of
+// the two map positions. A distance through metres is one map unit wrong here, and the reaction does not reach.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(ReactionRules, TheSpreadDistanceTakesTheWholeMapUnitsOfBothPlaces)
+{
+	ASSERT_NE(map_coords::ToFixed(map_coords::ToMetres(k_FarVillager.x)), k_FarVillager.x);
+	const float distance = magic::villager_reaction::SpreadDistance(k_FarVillager, k_FarReaction);
+	EXPECT_EQ(distance, 10.0f);
+	EXPECT_TRUE(magic::villager_reaction::PassesReachGate(true, 10.0f, distance));
+	const float throughMetres =
+	    magic::villager_reaction::SpreadDistance(map_coords::ToMetres(k_FarVillager), map_coords::ToMetres(k_FarReaction));
+	EXPECT_GT(throughMetres, 10.0f);
+	EXPECT_FALSE(magic::villager_reaction::PassesReachGate(true, 10.0f, throughMetres));
+}
+
+// A villager far from the corner of the map is at the edge of the reach of a miracle, by whole map units. It takes up the
+// miracle, as in the game.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(Reactions, AVillagerFarFromTheCornerAtTheEdgeOfTheReachTakesUpTheMiracle)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto villager = _villagers[2];
+	registry.Get<Transform>(villager).position = MetresOf(k_FarVillager);
+	ecs::thing_map_place::Keep(registry, villager, k_FarVillager);
+	Locator::entitiesMap::value().Sync();
+	// The table lets the miracle reach 10 metres, and its spread goes over the cells to 60 metres
+	_info->reaction.at(static_cast<size_t>(Reaction::LookAtNiceSpell)).maxReactionDistance = 10.0f;
+	Locator::infoConstants::emplace(*_info);
+	auto miracle = Miracle();
+	miracle.position = MetresOf(k_FarReaction);
+	miracle.reach = 60.0f;
+	ASSERT_EQ(map_coords::FromMetres({miracle.position.x, miracle.position.z}), k_FarReaction);
+	_reactions.Create(miracle);
+	EXPECT_EQ(StateOf(villager), VillagerStates::LookingAtObjectReaction);
+}
+
+// A reaction that follows its thing keeps the map position of the thing, which metres cannot keep far from the corner.
+// A save keeps this map position. A save from before the map positions still loads, and the reaction then measures from
+// its metres.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(Reactions, AReactionThatFollowsItsThingKeepsItsMapPositionAlsoInASave)
+{
+	namespace reflection = openblack::ecs::reflection;
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Get<Transform>(_creature).position = MetresOf(k_FarVillager);
+	ecs::thing_map_place::Keep(registry, _creature, k_FarVillager);
+	const auto id = _reactions.Create({.initiator = _creature,
+	                                   .type = Reaction::FleeFromObject,
+	                                   .player = PlayerNames::NEUTRAL,
+	                                   .position = k_Here,
+	                                   .playerless = true});
+	PlayTurn();
+	const auto reaction = _reactions.Find(id);
+	ASSERT_TRUE(reaction.has_value());
+	EXPECT_EQ(reaction->mapPlace, std::optional(k_FarVillager));
+
+	entt::meta_ctx context;
+	reflection::RegisterComponents(context);
+	reflection::BinaryWriter out(context);
+	_reactions.SaveState(out);
+	const reflection::EntityRemap identity;
+	{
+		ecs::systems::ReactionSystem loaded;
+		reflection::BinaryReader in(context, out.Bytes(), identity);
+		ASSERT_TRUE(loaded.LoadState(in));
+		EXPECT_EQ(in.Remaining(), 0u);
+		ASSERT_TRUE(loaded.Find(id).has_value());
+		EXPECT_EQ(loaded.Find(id)->mapPlace, std::optional(k_FarVillager));
+	}
+	// The older save ends before the map positions
+	reflection::BinaryWriter tail(context);
+	std::vector<std::optional<map_coords::MapCoords>> places;
+	std::ranges::transform(_reactions.GetReactions(), std::back_inserter(places),
+	                       &ecs::systems::ReactionSystemInterface::Active::mapPlace);
+	reflection::Save(tail, places);
+	ASSERT_LT(tail.Bytes().size(), out.Bytes().size());
+	const std::vector<uint8_t> older(out.Bytes().begin(), out.Bytes().end() - static_cast<std::ptrdiff_t>(tail.Bytes().size()));
+	ecs::systems::ReactionSystem loaded;
+	reflection::BinaryReader in(context, older, identity);
+	ASSERT_TRUE(loaded.LoadState(in));
+	EXPECT_EQ(in.Remaining(), 0u);
+	ASSERT_TRUE(loaded.Find(id).has_value());
+	EXPECT_FALSE(loaded.Find(id)->mapPlace.has_value());
 }
 
 namespace
@@ -2811,6 +3041,35 @@ TEST_F(Reactions, AVillagerNearADiscipleFollowsItToItsWorkOneTime)
 	Locator::reactionSystem::reset();
 }
 
+// A villager keeps its trade town and its trade resource when its work changes, stops or goes back after the hand.
+// Thus a script that makes it a trader again sends it to the same town.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(Reactions, AVillagerKeepsItsTradeWhenItsDiscipleWorkChangesOrStops)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto villager = _villagers[0];
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::Trader);
+	registry.Assign<DiscipleTrade>(villager, DiscipleTrade {.town = _town, .resource = ResourceType::Wood});
+	const auto keptTrade = [this, &registry, villager]() {
+		const auto* trade = registry.TryGet<const DiscipleTrade>(villager);
+		ASSERT_NE(trade, nullptr);
+		EXPECT_EQ(trade->town, _town);
+		EXPECT_EQ(trade->resource, ResourceType::Wood);
+	};
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::Farmer);
+	keptTrade();
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::None);
+	EXPECT_FALSE(registry.AllOf<Disciple>(villager));
+	keptTrade();
+	// The hand picks it up and lets it go near nothing: it goes back to its work and keeps its trade
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::Trader);
+	ecs::villager_disciple::PickedUp(villager);
+	ecs::villager_disciple::SetType(villager, VillagerDisciple::Forester);
+	ecs::villager_disciple::NotPutDown(villager);
+	EXPECT_EQ(ecs::villager_disciple::TypeOf(villager), VillagerDisciple::Trader);
+	keptTrade();
+}
+
 // A creature a script has told to take no notice may take up no kind of reaction, until a script tells it to again
 TEST_F(Reactions, ACreatureToldToTakeNoNoticeIsAvailableForNoReaction)
 {
@@ -3392,8 +3651,12 @@ TEST_F(ReactionsOfAGoneThing, TheReactionOfAVillagerGoesWhenTheVillagerDies)
 	const auto id = _reactions.Create(source);
 	_reactions.ProcessTurn();
 	ASSERT_TRUE(_reactions.IsActive(id));
+	// The villager starts to die: its top state is the state of its death, which the table marks as final. Its final
+	// slot keeps the state that it had before.
+	_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Dying)).isFinalState = 1;
+	Locator::infoConstants::emplace(*_info);
 	auto& action = registry.Get<LivingAction>(villager);
-	action.states.at(static_cast<size_t>(LivingAction::Index::Final)) = static_cast<uint8_t>(VillagerStates::Dying);
+	action.states.at(static_cast<size_t>(LivingAction::Index::Top)) = static_cast<uint8_t>(VillagerStates::Dying);
 	_reactions.ProcessTurn();
 	EXPECT_FALSE(_reactions.IsActive(id));
 	EXPECT_TRUE(_animals->stopped.empty());

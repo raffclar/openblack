@@ -29,6 +29,7 @@
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
@@ -142,7 +143,8 @@ void CreatureMindSystem::GestureChainOwnerGoes(entt::entity creature)
 
 void CreatureMindSystem::UpdateDrawnGestureChains(const ObjectDrawListSystemInterface& drawList,
                                                   std::chrono::milliseconds frameRealTime,
-                                                  std::chrono::milliseconds frameGameTime, bool landDrawn)
+                                                  std::chrono::milliseconds frameGameTime, bool landDrawn,
+                                                  local_draw_walk::Walk& walk)
 {
 	WatchGestureChainOwners();
 	const auto seconds = particles::drawn_steps::StepSeconds(_gestureChainPace, frameRealTime, frameGameTime, landDrawn);
@@ -150,20 +152,20 @@ void CreatureMindSystem::UpdateDrawnGestureChains(const ObjectDrawListSystemInte
 	{
 		return;
 	}
-	auto& particles = Locator::particleRuleSystem::value();
-	auto& registry = Entities();
 	std::vector<entt::entity> creatures;
-	registry.Each<const CreatureGestureDrawing>([&creatures](entt::entity entity, const CreatureGestureDrawing& drawing) {
+	Entities().Each<const CreatureGestureDrawing>([&creatures](entt::entity entity, const CreatureGestureDrawing& drawing) {
 		if (drawing.chain != k_NoEffectHandle)
 		{
 			creatures.push_back(entity);
 		}
 	});
-	const auto order = particles::drawn_steps::DrawOrder(
-	    drawList.GetList(), creatures, drawList.GetView().has_value(),
-	    [&registry, &drawList](entt::entity entity) { return drawList.Decides(registry, entity); });
-	const auto stepChain = [&](entt::entity creature, bool drawn) {
-		auto& drawing = registry.Get<CreatureGestureDrawing>(creature);
+	const auto stepChain = [this, seconds](entt::entity creature, bool drawn) {
+		auto& drawing = Entities().Get<CreatureGestureDrawing>(creature);
+		if (drawing.chain == k_NoEffectHandle)
+		{
+			return;
+		}
+		auto& particles = Locator::particleRuleSystem::value();
 		const auto frame = creature_gesture::ChainFrameStep(drawn, seconds);
 		particles.SetShown(drawing.chain, frame.shown);
 		if (!frame.seconds.has_value())
@@ -178,15 +180,17 @@ void CreatureMindSystem::UpdateDrawnGestureChains(const ObjectDrawListSystemInte
 			drawing.chain = k_NoEffectHandle;
 		}
 	};
-	for (const auto creature : order)
-	{
-		stepChain(creature, drawList.Drawn(registry, creature));
-	}
+	const auto stepDrawn = [this, &drawList, stepChain](entt::entity creature, local_draw_walk::Part /*part*/) {
+		stepChain(creature, drawList.Drawn(Entities(), creature));
+	};
 	// A creature that is not on the land's list is not drawn, so its chain does not show
-	for (const auto creature : particles::drawn_steps::LeftOut(creatures, order))
-	{
-		stepChain(creature, false);
-	}
+	const auto hideChains = [stepChain](std::span<const entt::entity> leftOut) {
+		for (const auto creature : leftOut)
+		{
+			stepChain(creature, false);
+		}
+	};
+	walk.Add(local_draw_walk::Slot::AfterModel, std::move(creatures), stepDrawn, hideChains);
 }
 
 bool CreatureMindSystem::DrawGesture(entt::entity creature, uint32_t gesture)

@@ -139,7 +139,7 @@ TEST(CreatureEatFromStores, AHandfulGoesByTheSizeThatTheCreatureShows)
 	ecs::components::Creature young {.size = 0.22f};
 	EXPECT_FLOAT_EQ(meals::HandfulScale(ecs::components::ShownSize(young), meals::HandfulFrom::Thing), 0.22f * 3.75f);
 	EXPECT_FLOAT_EQ(meals::HandfulScale(ecs::components::ShownSize(young), meals::HandfulFrom::Nothing), 0.22f * 1.5f);
-	young.penSize = 0.1f;
+	young.shownSize = 0.1f;
 	const float shown = ecs::components::ShownSize(young);
 	EXPECT_FLOAT_EQ(meals::HandfulScale(shown, meals::HandfulFrom::Thing), 0.375f);
 	EXPECT_EQ(meals::HandfulAmount(shown, 5000), 100u);

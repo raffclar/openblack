@@ -12,9 +12,13 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <map>
 #include <numbers>
+#include <optional>
 #include <set>
 #include <span>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -50,8 +54,25 @@ size_t CountOf(const Plan& plan, Building building)
 size_t HousesOf(const Plan& plan)
 {
 	return static_cast<size_t>(std::ranges::count_if(plan.town.buildings, [](const auto& placed) {
-		return std::ranges::find(settlement::k_Houses, placed.building) != settlement::k_Houses.end();
+		return !placed.planned && std::ranges::find(settlement::k_AllHouses, placed.building) != settlement::k_AllHouses.end();
 	}));
+}
+
+/// The town of the player on a land with only the player
+settlement::StartTown Start()
+{
+	return settlement::SkirmishTown(1, 0);
+}
+
+/// The count of the people of all the houses of a start town
+size_t PeopleOf(const settlement::StartTown& town)
+{
+	size_t people = 0;
+	for (const auto& house : town.houses)
+	{
+		people += house.people.size();
+	}
+	return people;
 }
 
 features::Feature TreeAt(float x, float z)
@@ -77,10 +98,68 @@ Settings SmallSettings(uint64_t seed)
 }
 } // namespace
 
+TEST(LandgenSettlement, ATownOnClearGroundHasRoom)
+{
+	const settlement::Settings settings;
+	const settlement::Site start {.x = 60.0f, .z = 64.0f};
+	const settlement::Site town {.x = 60.0f + (settings.townDistance / 10.0f), .z = 64.0f};
+	for (size_t player = 0; player < 4; ++player)
+	{
+		EXPECT_TRUE(settlement::HasRoom(start, town, settlement::SkirmishTown(4, player), Clear(), 1, settings));
+	}
+}
+
+TEST(LandgenSettlement, ATownWithNoFreeGroundHasNoRoom)
+{
+	const settlement::Settings settings;
+	const settlement::Site start {.x = 60.0f, .z = 64.0f};
+	const settlement::Site town {.x = 60.0f + (settings.townDistance / 10.0f), .z = 64.0f};
+	const Grid<uint8_t> blocked(129, 1);
+	EXPECT_FALSE(settlement::HasRoom(start, town, settlement::SkirmishTown(4, 0), blocked, 1, settings));
+}
+
+TEST(LandgenSettlement, ATownWithTheWaterOnItsFieldsUsesTheSparePlaces)
+{
+	// The water covers the ground past the town, where its fields are. The spare places on the two sides of the town hold
+	// the fields, as Make puts them. The test gives the same result as Make.
+	const settlement::Settings settings;
+	const settlement::Site start {.x = 50.0f, .z = 64.0f};
+	const settlement::Site town {.x = 50.0f + (settings.townDistance / 10.0f), .z = 64.0f};
+	Grid<uint8_t> water(129, 0);
+	for (int x = static_cast<int>(town.x) + 4; x < 129; ++x)
+	{
+		for (int z = 0; z < 129; ++z)
+		{
+			water.At(x, z) = 1;
+		}
+	}
+	const auto wanted = settlement::SkirmishTown(2, 0);
+	EXPECT_TRUE(settlement::HasRoom(start, town, wanted, water, 1, settings));
+	Grid<uint8_t> ground(129, 0);
+	ground.At(static_cast<int>(std::lround(town.x)), static_cast<int>(town.z)) = 1;
+	const auto plan = settlement::Make(start.x, start.z, water, 1, settings, wanted, std::span(&ground, 1));
+	EXPECT_NEAR(plan.town.x, town.x * 10.0f, 0.01f);
+	EXPECT_EQ(plan.town.fields.size(), wanted.fields);
+	// The water also covers the spare places past the side of the town: the fields have no room
+	for (int x = 0; x < 129; ++x)
+	{
+		for (int z = 0; z < 129; ++z)
+		{
+			if (z < static_cast<int>(town.z) - 2 || z > static_cast<int>(town.z) + 2 || x < static_cast<int>(start.x) + 8)
+			{
+				water.At(x, z) = 1;
+			}
+		}
+	}
+	EXPECT_FALSE(settlement::HasRoom(start, town, wanted, water, 1, settings));
+	EXPECT_LT(settlement::Make(start.x, start.z, water, 1, settings, wanted, std::span(&ground, 1)).town.fields.size(),
+	          wanted.fields);
+}
+
 TEST(LandgenSettlement, TheTempleAndTheTownAreOnTwoSidesOfTheStart)
 {
 	const settlement::Settings settings;
-	const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), 7, settings);
+	const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), 7, settings, Start());
 	const float middleX = k_StartX * 10.0f;
 	const float middleZ = k_StartZ * 10.0f;
 	EXPECT_FLOAT_EQ(Distance(plan.citadelX, plan.citadelZ, middleX, middleZ), settings.citadelDistance);
@@ -91,12 +170,24 @@ TEST(LandgenSettlement, TheTempleAndTheTownAreOnTwoSidesOfTheStart)
 	EXPECT_LT(plan.citadelRotation, 6283);
 }
 
+TEST(LandgenSettlement, TheTempleOfAStartIsTheTempleOfThePlan)
+{
+	const settlement::Settings settings;
+	for (uint64_t seed = 1; seed <= 8; ++seed)
+	{
+		const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings, Start());
+		const auto temple = settlement::TempleOfStart(k_StartX, k_StartZ, seed, settings);
+		EXPECT_NEAR(temple.x * 10.0f, plan.citadelX, 0.01f) << seed;
+		EXPECT_NEAR(temple.z * 10.0f, plan.citadelZ, 0.01f) << seed;
+	}
+}
+
 TEST(LandgenSettlement, TheTownHasEachBuildingOfAStart)
 {
 	const settlement::Settings settings;
 	for (uint64_t seed = 1; seed <= 20; ++seed)
 	{
-		const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings);
+		const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings, Start());
 		ASSERT_FALSE(plan.town.buildings.empty());
 		// The town centre is first, at the place of the town
 		EXPECT_EQ(plan.town.buildings.front().building, Building::TownCentre);
@@ -105,8 +196,7 @@ TEST(LandgenSettlement, TheTownHasEachBuildingOfAStart)
 		EXPECT_EQ(CountOf(plan, Building::TownCentre), 1u);
 		EXPECT_EQ(CountOf(plan, Building::StoragePit), 1u);
 		EXPECT_EQ(CountOf(plan, Building::Creche), 1u);
-		EXPECT_GE(HousesOf(plan), settings.fewestHouses);
-		EXPECT_LE(HousesOf(plan), settings.mostHouses);
+		EXPECT_EQ(HousesOf(plan), Start().houses.size());
 		EXPECT_TRUE(std::ranges::find(settlement::k_Tribes, plan.town.tribe) != settlement::k_Tribes.end());
 	}
 }
@@ -117,33 +207,95 @@ TEST(LandgenSettlement, TheSeedPicksEachTribe)
 	std::set<settlement::Tribe> tribes;
 	for (uint64_t seed = 1; seed <= 200; ++seed)
 	{
-		tribes.insert(settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings).town.tribe);
+		tribes.insert(settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings, Start()).town.tribe);
 	}
 	EXPECT_EQ(tribes.size(), settlement::k_Tribes.size());
 }
 
-TEST(LandgenSettlement, EachHouseHasItsAdults)
+TEST(LandgenSettlement, EachHouseHasThePeopleOfItsHouseOfTheStartTown)
 {
 	const settlement::Settings settings;
-	const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), 11, settings);
-	const auto houses = HousesOf(plan);
-	EXPECT_GE(plan.town.villagers.size(), houses * settings.fewestPeople);
-	EXPECT_LE(plan.town.villagers.size(), houses * settings.mostPeople);
-	const auto foresters = std::ranges::count_if(
-	    plan.town.villagers, [](const auto& person) { return person.kind == settlement::Villager::Forester; });
-	EXPECT_GT(foresters, 0);
-	EXPECT_LT(static_cast<size_t>(foresters), plan.town.villagers.size());
+	const auto start = Start();
+	const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), 11, settings, start);
+	ASSERT_EQ(plan.town.villagers.size(), PeopleOf(start));
+	// The same kinds and ages as the start town, and each person near a house
+	std::multiset<std::pair<settlement::Villager, int32_t>> wanted;
+	for (const auto& house : start.houses)
+	{
+		for (const auto& person : house.people)
+		{
+			wanted.insert({person.kind, person.age});
+		}
+	}
+	std::multiset<std::pair<settlement::Villager, int32_t>> got;
 	for (const auto& person : plan.town.villagers)
 	{
-		EXPECT_GE(person.age, settings.youngest);
-		EXPECT_LE(person.age, settings.oldest);
+		got.insert({person.kind, person.age});
+		const bool nearHouse = std::ranges::any_of(plan.town.buildings, [&person](const auto& placed) {
+			return std::ranges::find(settlement::k_AllHouses, placed.building) != settlement::k_AllHouses.end() &&
+			       std::abs(placed.x - person.x) <= 4.0f && std::abs(placed.z - person.z) <= 4.0f;
+		});
+		EXPECT_TRUE(nearHouse);
+	}
+	EXPECT_EQ(got, wanted);
+}
+
+TEST(LandgenSettlement, EachPersonOfTheStartTownLivesInItsHouse)
+{
+	const settlement::Settings settings;
+	const auto start = Start();
+	const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), 11, settings, start);
+	ASSERT_FALSE(plan.town.villagers.empty());
+	// The people of each home, in order, are the people of a house of the start town with the same kind
+	std::map<size_t, std::vector<std::pair<settlement::Villager, int32_t>>> homes;
+	for (const auto& person : plan.town.villagers)
+	{
+		ASSERT_TRUE(person.home.has_value());
+		ASSERT_LT(*person.home, plan.town.buildings.size());
+		const auto& house = plan.town.buildings[*person.home];
+		EXPECT_FALSE(house.planned);
+		EXPECT_NE(std::ranges::find(settlement::k_AllHouses, house.building), settlement::k_AllHouses.end());
+		EXPECT_LE(std::abs(house.x - person.x), 4.0f);
+		EXPECT_LE(std::abs(house.z - person.z), 4.0f);
+		homes[*person.home].emplace_back(person.kind, person.age);
+	}
+	for (const auto& [home, people] : homes)
+	{
+		const auto building = plan.town.buildings[home].building;
+		const bool ofTheStart = std::ranges::any_of(start.houses, [&people, building](const auto& house) {
+			// The analyzer does not see that the people of a home are all set.
+			// NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
+			return house.building == building && std::ranges::equal(house.people, people, {}, [](const auto& person) {
+				       return std::pair {person.kind, person.age};
+			       });
+		});
+		EXPECT_TRUE(ofTheStart) << home;
+	}
+}
+
+TEST(LandgenTowns, EachPersonOfANeutralTownLivesInAHouseOfTheTown)
+{
+	const settlement::Settings settings;
+	const settlement::TownMix mix;
+	for (uint32_t number = 0; number < 20; ++number)
+	{
+		const auto town =
+		    settlement::MakeTown({.x = k_StartX, .z = k_StartZ}, settlement::Tribe::Aztec, Clear(), 7, number, settings, mix);
+		for (const auto& person : town.villagers)
+		{
+			ASSERT_TRUE(person.home.has_value());
+			ASSERT_LT(*person.home, town.buildings.size());
+			const auto& house = town.buildings[*person.home];
+			EXPECT_FALSE(house.planned);
+			EXPECT_NE(std::ranges::find(settlement::k_AllHouses, house.building), settlement::k_AllHouses.end());
+		}
 	}
 }
 
 TEST(LandgenSettlement, TheBuildingsDoNotTouch)
 {
 	const settlement::Settings settings;
-	const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), 3, settings);
+	const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), 3, settings, Start());
 	const float nearest = settings.buildingSpacing - (2.0f * settings.buildingShift);
 	for (size_t i = 0; i < plan.town.buildings.size(); ++i)
 	{
@@ -162,8 +314,8 @@ TEST(LandgenSettlement, TheBuildingsDoNotTouch)
 TEST(LandgenSettlement, TheFieldsAreSquaresOfTheTenMetreLines)
 {
 	const settlement::Settings settings;
-	const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), 5, settings);
-	ASSERT_EQ(plan.town.fields.size(), static_cast<size_t>(settings.fieldRows * settings.fieldColumns));
+	const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), 5, settings, Start());
+	ASSERT_EQ(plan.town.fields.size(), Start().fields);
 	std::set<std::pair<float, float>> places;
 	for (const auto& field : plan.town.fields)
 	{
@@ -182,17 +334,22 @@ TEST(LandgenSettlement, NothingGoesOnGroundThatTheLandKeepsClear)
 	const settlement::Settings settings;
 	auto keepClear = Clear();
 	// A river along the far side of the town and its fields
+	// The clear square has its middle 5 corners from the town centre, towards the temple
+	const auto town = settlement::TownOfStart(k_StartX, k_StartZ, 9, settings);
+	const float back = 5.0f / (settings.townDistance / 10.0f);
+	const auto middleX = static_cast<int>(town.x + ((k_StartX - town.x) * back));
+	const auto middleZ = static_cast<int>(town.z + ((k_StartZ - town.z) * back));
 	for (int x = 0; x < keepClear.side; ++x)
 	{
 		for (int z = 0; z < keepClear.side; ++z)
 		{
-			if (std::abs(x - static_cast<int>(k_StartX)) > 6 || std::abs(z - static_cast<int>(k_StartZ)) > 6)
+			if (std::abs(x - middleX) > 6 || std::abs(z - middleZ) > 6)
 			{
 				keepClear.At(x, z) = 1;
 			}
 		}
 	}
-	const auto plan = settlement::Make(k_StartX, k_StartZ, keepClear, 9, settings);
+	const auto plan = settlement::Make(k_StartX, k_StartZ, keepClear, 9, settings, Start());
 	const auto free = [&keepClear](float x, float z) {
 		// NOLINTNEXTLINE(bugprone-incorrect-roundings): A different rounding gives a different result.
 		return keepClear.At(static_cast<int>((x / 10.0f) + 0.5f), static_cast<int>((z / 10.0f) + 0.5f)) == 0;
@@ -205,14 +362,15 @@ TEST(LandgenSettlement, NothingGoesOnGroundThatTheLandKeepsClear)
 	{
 		EXPECT_TRUE(free(field.x, field.z));
 	}
-	EXPECT_LT(plan.town.fields.size(), static_cast<size_t>(settings.fieldRows * settings.fieldColumns));
+	// A field whose square is not free goes to a free spare place, so the town keeps all its fields
+	EXPECT_EQ(plan.town.fields.size(), Start().fields);
 }
 
 TEST(LandgenSettlement, TheSameSeedGivesTheSamePlan)
 {
 	const settlement::Settings settings;
-	const auto first = settlement::Make(k_StartX, k_StartZ, Clear(), 42, settings);
-	const auto second = settlement::Make(k_StartX, k_StartZ, Clear(), 42, settings);
+	const auto first = settlement::Make(k_StartX, k_StartZ, Clear(), 42, settings, Start());
+	const auto second = settlement::Make(k_StartX, k_StartZ, Clear(), 42, settings, Start());
 	ASSERT_EQ(first.town.buildings.size(), second.town.buildings.size());
 	for (size_t i = 0; i < first.town.buildings.size(); ++i)
 	{
@@ -228,7 +386,7 @@ TEST(LandgenSettlement, TheSameSeedGivesTheSamePlan)
 	bool differs = false;
 	for (uint64_t seed = 43; seed < 48 && !differs; ++seed)
 	{
-		const auto other = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings);
+		const auto other = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings, Start());
 		differs = other.citadelX != first.citadelX || other.town.tribe != first.town.tribe ||
 		          other.town.buildings.size() != first.town.buildings.size() ||
 		          other.town.buildings[1].x != first.town.buildings[1].x;
@@ -279,7 +437,10 @@ TEST(LandgenGenerator, TheLandHasItsTownAndForests)
 	const auto land = Generate(SmallSettings(77));
 	const float middleX = land.start.x * 10.0f;
 	const float middleZ = land.start.z * 10.0f;
-	EXPECT_LT(Distance(land.settlement.town.x, land.settlement.town.z, middleX, middleZ), land.start.radius * 10.0f);
+	// The temple is on the flat top of the start, and the town is off it
+	const settlement::Settings rules;
+	EXPECT_NEAR(Distance(land.settlement.town.x, land.settlement.town.z, middleX, middleZ), rules.townDistance, 0.01f);
+	EXPECT_GT(Distance(land.settlement.town.x, land.settlement.town.z, middleX, middleZ), land.start.radius * 10.0f);
 	EXPECT_LT(Distance(land.settlement.citadelX, land.settlement.citadelZ, middleX, middleZ), land.start.radius * 10.0f);
 	EXPECT_GE(HousesOf(land.settlement), 1u);
 	std::set<uint32_t> ids;
@@ -363,6 +524,40 @@ TEST(LandgenTowns, EachTownIsInTheReachOfATownBeforeItAndNotTooNear)
 	}
 }
 
+TEST(LandgenTowns, TheSearchDoesNotTryThePlacesToSkip)
+{
+	const FakeLand land;
+	const settlement::SiteSettings settings;
+	const settlement::Site first {.x = 256.0f, .z = 256.0f};
+	const auto sites = settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, first, {}, 5, settings);
+	ASSERT_FALSE(sites.empty());
+	const std::vector<settlement::Site> firsts {first};
+	const auto again = settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, firsts, {}, 5, settings,
+	                                         nullptr, nullptr, std::span(sites.data(), 1));
+	EXPECT_TRUE(std::ranges::none_of(
+	    again, [&sites](const settlement::Site& site) { return site.x == sites.front().x && site.z == sites.front().z; }));
+}
+
+TEST(LandgenTowns, TheFlatGroundOfATownIsOnThePartWithTheMostOfItsCorners)
+{
+	Grid<uint32_t> parts(64, 0);
+	// Part 2 covers the middle and the half of the land at the higher x, and part 1 the rest
+	for (int x = 0; x < 64; ++x)
+	{
+		for (int z = 0; z < 64; ++z)
+		{
+			parts.At(x, z) = x >= 31 ? 2 : 1;
+		}
+	}
+	EXPECT_EQ(settlement::PartOfFlatGround(parts, {.x = 32.0f, .z = 32.0f}, 6.0f), 2U);
+	EXPECT_EQ(settlement::PartOfFlatGround(parts, {.x = 29.0f, .z = 32.0f}, 6.0f), 1U);
+	// The corners on no part do not count
+	Grid<uint32_t> none(64, 0);
+	EXPECT_EQ(settlement::PartOfFlatGround(none, {.x = 32.0f, .z = 32.0f}, 6.0f), 0U);
+	none.At(36, 32) = 5;
+	EXPECT_EQ(settlement::PartOfFlatGround(none, {.x = 32.0f, .z = 32.0f}, 6.0f), 5U);
+}
+
 TEST(LandgenTowns, NoTownStandsOnGroundOutOfTheRules)
 {
 	FakeLand land;
@@ -432,6 +627,32 @@ TEST(LandgenTowns, NoTownMakesTheGroundOfTheStartFlat)
 			EXPECT_GE(Distance(site.x, site.z, keepOut[0].x, keepOut[0].z), keepOut[0].radius + settings.blendRadius);
 		}
 	}
+}
+
+// On a land for more than one player, a neutral town keeps the nearest distance of the skirmish lands from each player
+// town, which is less than the nearest distance of the towns of the story
+TEST(LandgenTowns, ANeutralTownKeepsTheSkirmishDistanceFromEachPlayerTown)
+{
+	const FakeLand land;
+	const settlement::SiteSettings settings;
+	const std::array firsts {settlement::Site {.x = 200.0f, .z = 256.0f}, settlement::Site {.x = 312.0f, .z = 256.0f}};
+	bool nearerThanTheStory = false;
+	for (uint64_t seed = 1; seed <= 20; ++seed)
+	{
+		const auto sites =
+		    settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, firsts, {}, seed, settings);
+		ASSERT_FALSE(sites.empty());
+		for (const auto& site : sites)
+		{
+			for (const auto& first : firsts)
+			{
+				const float metres = Distance(site.x, site.z, first.x, first.z) * 10.0f;
+				EXPECT_GE(metres, settings.nearestPlayerTown - 0.01f) << "seed " << seed;
+				nearerThanTheStory = nearerThanTheStory || metres < settings.nearestTown;
+			}
+		}
+	}
+	EXPECT_TRUE(nearerThanTheStory);
 }
 
 TEST(LandgenTowns, NoTownStandsInALakeOrOnItsRim)
@@ -751,6 +972,69 @@ TEST(LandgenTowns, EachTownIsOnThePartOfTheLandOfTheFirstTown)
 	EXPECT_TRUE(eastWithoutParts);
 }
 
+// The ground of a town becomes flat later, so the middle of a town on steep ground can be on a small part of its own.
+// The town is on the part that has the most corners of its flat ground.
+TEST(LandgenTowns, AFirstTownIsOnThePartOfMostOfItsFlatGround)
+{
+	const FakeLand land;
+	const settlement::SiteSettings settings;
+	// A cliff divides the land in two parts at x = 300. The first town is on the west part, but its middle corner is a
+	// part of its own.
+	Grid<uint32_t> parts(land.heights.side, 1);
+	for (int x = 300; x < land.heights.side; ++x)
+	{
+		for (int z = 0; z < land.heights.side; ++z)
+		{
+			parts.At(x, z) = 2;
+		}
+	}
+	const settlement::Site first {.x = 280.0f, .z = 256.0f};
+	parts.At(280, 256) = 3;
+	const std::span<const settlement::Site> firsts(&first, 1);
+	for (uint64_t seed = 1; seed <= 10; ++seed)
+	{
+		const auto sites = settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, firsts, {}, seed,
+		                                         settings, nullptr, &parts);
+		// Without the rule, the part of the middle corner has no place for a town
+		ASSERT_FALSE(sites.empty()) << "seed " << seed;
+		EXPECT_LE(sites.size(), settlement::NeutralTownCount(seed, settings)) << "seed " << seed;
+		for (const auto& site : sites)
+		{
+			EXPECT_LT(site.x, 300.0f) << "seed " << seed;
+		}
+	}
+}
+
+// The town of player one can be on a small part, for example next to a stream with steep banks. The paths join the
+// town of each player, so the neutral towns go on the part of most of the towns of the players.
+TEST(LandgenTowns, TheTownsAreOnThePartOfMostOfTheTownsOfThePlayers)
+{
+	const FakeLand land;
+	const settlement::SiteSettings settings;
+	// A cliff divides the land in two parts at x = 300. The town of player one is on the west part, and the towns of
+	// players two and three are on the east part.
+	Grid<uint32_t> parts(land.heights.side, 1);
+	for (int x = 300; x < land.heights.side; ++x)
+	{
+		for (int z = 0; z < land.heights.side; ++z)
+		{
+			parts.At(x, z) = 2;
+		}
+	}
+	const std::array<settlement::Site, 3> firsts {
+	    {{.x = 280.0f, .z = 256.0f}, {.x = 340.0f, .z = 150.0f}, {.x = 340.0f, .z = 360.0f}}};
+	for (uint64_t seed = 1; seed <= 10; ++seed)
+	{
+		const auto sites = settlement::FindSites(land.heights, HeightCurve {}, land.sea, land.rivers, firsts, {}, seed,
+		                                         settings, nullptr, &parts);
+		ASSERT_FALSE(sites.empty()) << "seed " << seed;
+		for (const auto& site : sites)
+		{
+			EXPECT_GE(site.x, 300.0f) << "seed " << seed;
+		}
+	}
+}
+
 TEST(LandgenTowns, TheHousesOfANeutralTownAreTheKindsOfItsTribe)
 {
 	const settlement::Settings settings;
@@ -780,17 +1064,196 @@ TEST(LandgenTowns, TheHousesOfANeutralTownAreTheKindsOfItsTribe)
 
 TEST(LandgenTowns, TheTownOfTheStartKeepsItsBuildings)
 {
-	// The town of the start always has a storage pit and a creche that stand, and no wonder
+	// The town of the start always has a storage pit and a creche that stand, and no wonder. The town of player one on
+	// Two Gods has no planned building.
 	const settlement::Settings settings;
 	for (uint64_t seed = 1; seed <= 20; ++seed)
 	{
-		const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings);
+		const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings, Start());
 		EXPECT_EQ(CountOf(plan, Building::StoragePit), 1u);
 		EXPECT_EQ(CountOf(plan, Building::Creche), 1u);
 		EXPECT_EQ(CountOf(plan, Building::Wonder), 0u);
-		EXPECT_EQ(CountOf(plan, Building::AbodeB), 0u);
 		EXPECT_TRUE(std::ranges::none_of(plan.town.buildings, [](const auto& placed) { return placed.planned; }));
 		EXPECT_TRUE(plan.town.fishFarms.empty());
+	}
+}
+
+TEST(LandgenTowns, TheTownOfEachPlayerTakesTheTownOfTheSkirmishLandWithTheSameCountOfPlayers)
+{
+	// Two Gods: 8 houses with 34 and 35 people, a workshop and no graveyard. A land with only the player takes player
+	// one of Two Gods.
+	const auto one = settlement::SkirmishTown(1, 0);
+	const auto twoFirst = settlement::SkirmishTown(2, 0);
+	const auto twoSecond = settlement::SkirmishTown(2, 1);
+	EXPECT_EQ(one.houses.size(), 8u);
+	EXPECT_EQ(PeopleOf(one), 34u);
+	EXPECT_EQ(PeopleOf(twoFirst), 34u);
+	EXPECT_EQ(PeopleOf(twoSecond), 35u);
+	EXPECT_EQ(one.workshopWood, std::optional<int32_t>(0));
+	EXPECT_FALSE(one.graveyard.has_value());
+	EXPECT_EQ(one.fields, 6u);
+	EXPECT_TRUE(one.plannedHouses.empty());
+	// Three Gods: 7, 7 and 6 houses with 20, 19 and 19 people, 3 to 5 planned houses and a planned graveyard
+	const std::array<size_t, 3> threeHouses {7, 7, 6};
+	const std::array<size_t, 3> threePeople {20, 19, 19};
+	const std::array<size_t, 3> threePlanned {3, 5, 4};
+	for (size_t player = 0; player < 3; ++player)
+	{
+		const auto town = settlement::SkirmishTown(3, player);
+		EXPECT_EQ(town.houses.size(), threeHouses.at(player)) << player;
+		EXPECT_EQ(PeopleOf(town), threePeople.at(player)) << player;
+		EXPECT_EQ(town.plannedHouses.size(), threePlanned.at(player)) << player;
+		EXPECT_EQ(town.graveyard, std::optional(true)) << player;
+	}
+	EXPECT_EQ(settlement::SkirmishTown(3, 2).fields, 8u);
+	// Four Gods: 9 or 10 houses with 14 people, a graveyard that stands and 2 fields. The workshop of player one holds
+	// 12750 wood.
+	for (size_t player = 0; player < 4; ++player)
+	{
+		const auto town = settlement::SkirmishTown(4, player);
+		EXPECT_EQ(town.houses.size(), player == 1 ? 10u : 9u) << player;
+		EXPECT_EQ(PeopleOf(town), 14u) << player;
+		EXPECT_EQ(town.graveyard, std::optional(false)) << player;
+		EXPECT_EQ(town.fields, 2u) << player;
+		EXPECT_EQ(town.workshopWood, std::optional<int32_t>(player == 0 ? 12750 : 0)) << player;
+	}
+}
+
+TEST(LandgenTowns, ThePlanOfEachPlayerHasTheBuildingsAndPeopleOfItsStartTown)
+{
+	const settlement::Settings settings;
+	for (size_t players = 1; players <= 4; ++players)
+	{
+		for (size_t player = 0; player < players; ++player)
+		{
+			const auto start = settlement::SkirmishTown(players, player);
+			const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), 7 + player, settings, start);
+			const auto& buildings = plan.town.buildings;
+			// The kinds of the houses that stand and of the planned houses
+			std::multiset<Building> wantedHouses;
+			std::ranges::transform(start.houses, std::inserter(wantedHouses, wantedHouses.end()),
+			                       &settlement::StartHouse::building);
+			std::multiset<Building> gotHouses;
+			std::multiset<Building> gotPlanned;
+			for (const auto& placed : buildings)
+			{
+				if (std::ranges::find(settlement::k_AllHouses, placed.building) != settlement::k_AllHouses.end())
+				{
+					(placed.planned ? gotPlanned : gotHouses).insert(placed.building);
+				}
+			}
+			EXPECT_EQ(gotHouses, wantedHouses) << players << " " << player;
+			EXPECT_EQ(gotPlanned, std::multiset<Building>(start.plannedHouses.begin(), start.plannedHouses.end()))
+			    << players << " " << player;
+			EXPECT_EQ(plan.town.villagers.size(), PeopleOf(start)) << players << " " << player;
+			EXPECT_EQ(plan.town.fields.size(), start.fields) << players << " " << player;
+			// The workshop with its wood, and the graveyard
+			const auto workshop = std::ranges::find(buildings, Building::Workshop, &settlement::Placed::building);
+			ASSERT_NE(workshop, buildings.end()) << players << " " << player;
+			EXPECT_EQ(workshop->wood, start.workshopWood.value_or(-1)) << players << " " << player;
+			const auto graveyard = std::ranges::find(buildings, Building::Graveyard, &settlement::Placed::building);
+			ASSERT_EQ(graveyard != buildings.end(), start.graveyard.has_value()) << players << " " << player;
+			if (graveyard != buildings.end())
+			{
+				EXPECT_EQ(graveyard->planned, *start.graveyard) << players << " " << player;
+			}
+			// No two buildings touch, also in the third row of a large town
+			const float nearest = settings.buildingSpacing - (2.0f * settings.buildingShift);
+			for (size_t i = 0; i < buildings.size(); ++i)
+			{
+				for (size_t j = i + 1; j < buildings.size(); ++j)
+				{
+					EXPECT_GE(Distance(buildings[i].x, buildings[i].z, buildings[j].x, buildings[j].z), nearest - 0.001f);
+				}
+			}
+		}
+	}
+}
+
+TEST(LandgenTowns, ATownOfAPlayerNearTheWaterKeepsAllItsBuildings)
+{
+	// The water or the ground near it covers one side of the town, up to one corner past its centre. The buildings whose
+	// slots are on that side and the fields whose squares are on that side go to the spare places on the other side.
+	const settlement::Settings settings;
+	for (size_t players = 1; players <= 4; ++players)
+	{
+		for (size_t player = 0; player < players; ++player)
+		{
+			const auto start = settlement::SkirmishTown(players, player);
+			const uint64_t seed = 7 + player;
+			const auto clear = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings, start);
+			const auto centreX = static_cast<int>(std::lround(clear.town.x / 10.0f));
+			const auto centreZ = static_cast<int>(std::lround(clear.town.z / 10.0f));
+			const std::array<std::pair<int, int>, 4> sides {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+			for (const auto& [sideX, sideZ] : sides)
+			{
+				Grid<uint8_t> water(129, 0);
+				for (int x = 0; x < water.side; ++x)
+				{
+					for (int z = 0; z < water.side; ++z)
+					{
+						const int past = ((x - centreX) * sideX) + ((z - centreZ) * sideZ);
+						water.At(x, z) = past >= -1 ? 1 : 0;
+					}
+				}
+				const auto plan = settlement::Make(k_StartX, k_StartZ, water, seed, settings, start);
+				std::multiset<Building> houses;
+				std::multiset<Building> planned;
+				for (const auto& placed : plan.town.buildings)
+				{
+					if (std::ranges::find(settlement::k_AllHouses, placed.building) != settlement::k_AllHouses.end())
+					{
+						(placed.planned ? planned : houses).insert(placed.building);
+					}
+					// No building other than the centre stands on the water side
+					if (placed.building != Building::TownCentre)
+					{
+						// NOLINTBEGIN(bugprone-incorrect-roundings): The town finds the corner of a place in the same way.
+						const auto x = static_cast<int>((placed.x / 10.0f) + 0.5f);
+						const auto z = static_cast<int>((placed.z / 10.0f) + 0.5f);
+						// NOLINTEND(bugprone-incorrect-roundings)
+						EXPECT_EQ(water.At(x, z), 0) << players << " " << player;
+					}
+				}
+				std::multiset<Building> wantedHouses;
+				std::ranges::transform(start.houses, std::inserter(wantedHouses, wantedHouses.end()),
+				                       &settlement::StartHouse::building);
+				const auto where = std::to_string(players) + " players, player " + std::to_string(player) + ", side " +
+				                   std::to_string(sideX) + " " + std::to_string(sideZ);
+				EXPECT_EQ(houses, wantedHouses) << where;
+				EXPECT_EQ(planned, std::multiset<Building>(start.plannedHouses.begin(), start.plannedHouses.end())) << where;
+				EXPECT_EQ(plan.town.villagers.size(), PeopleOf(start)) << where;
+				EXPECT_EQ(CountOf(plan, Building::StoragePit), 1u) << where;
+				EXPECT_EQ(CountOf(plan, Building::Creche), 1u) << where;
+				EXPECT_EQ(CountOf(plan, Building::Workshop), start.workshopWood.has_value() ? 1u : 0u) << where;
+				EXPECT_EQ(CountOf(plan, Building::Graveyard), start.graveyard.has_value() ? 1u : 0u) << where;
+				// The town has all its fields, none on the water side, and no two fields on one square
+				EXPECT_EQ(plan.town.fields.size(), start.fields) << where;
+				for (size_t i = 0; i < plan.town.fields.size(); ++i)
+				{
+					const auto& field = plan.town.fields[i];
+					// NOLINTBEGIN(bugprone-incorrect-roundings): The town finds the corner of a place in the same way.
+					const auto x = static_cast<int>((field.x / 10.0f) + 0.5f);
+					const auto z = static_cast<int>((field.z / 10.0f) + 0.5f);
+					// NOLINTEND(bugprone-incorrect-roundings)
+					EXPECT_EQ(water.At(x, z), 0) << where;
+					for (size_t j = i + 1; j < plan.town.fields.size(); ++j)
+					{
+						const auto& other = plan.town.fields[j];
+						EXPECT_GE(Distance(field.x, field.z, other.x, other.z), 10.0f) << where;
+					}
+				}
+				// Each person lives near a house of the town
+				for (const auto& person : plan.town.villagers)
+				{
+					ASSERT_TRUE(person.home.has_value()) << where;
+					const auto& home = plan.town.buildings.at(*person.home);
+					EXPECT_TRUE(std::ranges::find(settlement::k_AllHouses, home.building) != settlement::k_AllHouses.end())
+					    << where;
+					EXPECT_LE(Distance(person.x, person.z, home.x, home.z), 6.0f) << where;
+				}
+			}
+		}
 	}
 }
 
@@ -955,10 +1418,55 @@ TEST(LandgenTowns, TheTownOfTheStartIsWhereThePlanPutsIt)
 	const settlement::Settings settings;
 	for (uint64_t seed = 1; seed <= 10; ++seed)
 	{
-		const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings);
+		const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings, Start());
 		const auto site = settlement::TownOfStart(k_StartX, k_StartZ, seed, settings);
 		EXPECT_FLOAT_EQ(site.x * 10.0f, plan.town.x);
 		EXPECT_FLOAT_EQ(site.z * 10.0f, plan.town.z);
+	}
+}
+
+TEST(LandgenTowns, TheTownOfTheStartGoesOnTheGroundThatCanHoldIt)
+{
+	const settlement::Settings settings;
+	const float distance = settings.townDistance / 10.0f;
+	for (uint64_t seed = 1; seed <= 10; ++seed)
+	{
+		const auto first = settlement::TownOfStart(k_StartX, k_StartZ, seed, settings);
+		// Only the ground of the opposite direction can hold the town
+		Grid<uint8_t> ground(129, 0);
+		const float x = (2.0f * k_StartX) - first.x;
+		const float z = (2.0f * k_StartZ) - first.z;
+		ground.At(static_cast<int>(std::lround(x)), static_cast<int>(std::lround(z))) = 1;
+		const auto site = settlement::TownOfStart(k_StartX, k_StartZ, seed, settings, std::span(&ground, 1));
+		EXPECT_NEAR(site.x, x, 0.01f) << seed;
+		EXPECT_NEAR(site.z, z, 0.01f) << seed;
+		EXPECT_NEAR(Distance(site.x, site.z, k_StartX, k_StartZ), distance, 0.01f) << seed;
+		// The plan puts the town at the same place, and the other numbers of the seed do not change
+		const auto plan = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings, Start(), std::span(&ground, 1));
+		const auto firstPlan = settlement::Make(k_StartX, k_StartZ, Clear(), seed, settings, Start());
+		EXPECT_FLOAT_EQ(site.x * 10.0f, plan.town.x);
+		EXPECT_FLOAT_EQ(site.z * 10.0f, plan.town.z);
+		EXPECT_EQ(plan.town.tribe, firstPlan.town.tribe);
+		EXPECT_EQ(plan.citadelRotation, firstPlan.citadelRotation);
+		// With no ground that can hold the town, the town stays in the first direction
+		const Grid<uint8_t> none(129, 0);
+		const auto kept = settlement::TownOfStart(k_StartX, k_StartZ, seed, settings, std::span(&none, 1));
+		EXPECT_FLOAT_EQ(kept.x, first.x);
+		EXPECT_FLOAT_EQ(kept.z, first.z);
+	}
+}
+
+TEST(LandgenTowns, TheTownOfTheStartStaysOnTheMap)
+{
+	// The start is 9 corners from the east edge of the map, so the town is off the map in the east direction. No
+	// ground can hold the town.
+	const settlement::Settings settings;
+	const Grid<uint8_t> none(129, 0);
+	constexpr float k_EdgeX = 119.0f;
+	for (uint64_t seed = 1; seed <= 20; ++seed)
+	{
+		const auto site = settlement::TownOfStart(k_EdgeX, k_StartZ, seed, settings, std::span(&none, 1));
+		EXPECT_TRUE(none.Contains(static_cast<int>(std::lround(site.x)), static_cast<int>(std::lround(site.z)))) << seed;
 	}
 }
 
@@ -966,17 +1474,47 @@ TEST(LandgenTowns, TheTownsOfAGeneratedLandKeepTheirRules)
 {
 	const auto land = Generate(SmallSettings(77));
 	const settlement::SiteSettings rules;
+	// The flat ground of a town keeps the shore steps of the sea and the banks of the rivers. One corner more than the
+	// shore steps, because the sea at the town stage can be one corner larger or smaller.
+	const int side = land.cells.side;
+	Grid<uint8_t> sea(side, 0);
+	Grid<uint8_t> water(side, 0);
+	for (size_t i = 0; i < water.values.size(); ++i)
+	{
+		sea.values[i] = static_cast<uint8_t>(land.cells.values[i].altitude <= 3 ? 1 : 0);
+		water.values[i] = sea.values[i];
+	}
+	for (const auto& river : land.rivers)
+	{
+		for (const auto corner : river.corners)
+		{
+			water.values[corner] = 1;
+		}
+	}
+	const auto toSea = climate::DistanceToWater(sea);
+	const auto toWater = climate::DistanceToWater(water);
+	const auto nearWater = static_cast<float>(terrain::k_ShoreSteps.size() + 1);
 	for (const auto& town : land.settlement.neutral)
 	{
 		EXPECT_GE(Distance(town.x, town.z, land.settlement.town.x, land.settlement.town.z), rules.nearestTown - 0.01f);
-		// The ground of the town is flat
+		// The ground of the town is flat. Near the sea, no corner is higher than the town, as on the lands of the story.
 		const auto cx = static_cast<int>(town.x / 10.0f);
 		const auto cz = static_cast<int>(town.z / 10.0f);
 		const auto centre = land.cells.At(cx, cz).altitude;
 		for (int d = -4; d <= 4; ++d)
 		{
-			EXPECT_NEAR(land.cells.At(cx + d, cz).altitude, centre, 1);
-			EXPECT_NEAR(land.cells.At(cx, cz + d).altitude, centre, 1);
+			for (const auto& [x, z] : {std::pair {cx + d, cz}, std::pair {cx, cz + d}})
+			{
+				const auto altitude = land.cells.At(x, z).altitude;
+				if (toWater.At(x, z) > nearWater)
+				{
+					EXPECT_NEAR(altitude, centre, 1) << "town " << cx << ", " << cz << " corner " << x << ", " << z;
+				}
+				else if (toSea.At(x, z) <= nearWater && toWater.At(x, z) == toSea.At(x, z))
+				{
+					EXPECT_LE(altitude, centre + 1) << "town " << cx << ", " << cz << " corner " << x << ", " << z;
+				}
+			}
 		}
 	}
 	// No tree grows on the ground of a town. Only the idol of a ring village stands at its middle.
@@ -989,6 +1527,42 @@ TEST(LandgenTowns, TheTownsOfAGeneratedLandKeepTheirRules)
 				continue;
 			}
 			EXPECT_GE(Distance(feature.x, feature.z, town.x, town.z), rules.blendRadius * 10.0f - 0.01f);
+		}
+	}
+}
+
+TEST(LandgenTowns, NoShoreCornerInTheFlatGroundOfATownIsHigherThanTheTown)
+{
+	// On these lands a river comes to the sea next to a town. The banks of the river are also in the shore steps of the
+	// sea, and the low shore steps have the altitude of the sea level.
+	for (const uint64_t seed : {8u, 41u})
+	{
+		const auto land = Generate(SmallSettings(seed));
+		const int side = land.cells.side;
+		Grid<uint8_t> sea(side, 0);
+		for (size_t i = 0; i < sea.values.size(); ++i)
+		{
+			sea.values[i] = static_cast<uint8_t>(land.cells.values[i].altitude <= 3 ? 1 : 0);
+		}
+		const auto toSea = climate::DistanceToWater(sea);
+		const auto steps = static_cast<float>(terrain::k_ShoreSteps.size());
+		for (const auto& town : land.settlement.neutral)
+		{
+			const float middleX = town.x / 10.0f;
+			const float middleZ = town.z / 10.0f;
+			const int centre = land.cells.At(static_cast<int>(middleX), static_cast<int>(middleZ)).altitude;
+			for (int x = static_cast<int>(middleX) - 6; x <= static_cast<int>(middleX) + 6; ++x)
+			{
+				for (int z = static_cast<int>(middleZ) - 6; z <= static_cast<int>(middleZ) + 6; ++z)
+				{
+					if (land.cells.Contains(x, z) &&
+					    Distance(static_cast<float>(x), static_cast<float>(z), middleX, middleZ) <= 6.0f && sea.At(x, z) == 0 &&
+					    toSea.At(x, z) <= steps)
+					{
+						EXPECT_LE(land.cells.At(x, z).altitude, centre + 1) << "seed " << seed << " corner " << x << ", " << z;
+					}
+				}
+			}
 		}
 	}
 }

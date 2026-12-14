@@ -213,6 +213,17 @@ TEST(DiscipleRules, MissionariesPickedUpStopPreaching)
 	EXPECT_EQ(AtPickUp(Farmer), Farmer);
 }
 
+TEST(DiscipleRules, AFollowerOfAWoodWorkGoesForAnyWoodAsItsDiscipleDoes)
+{
+	EXPECT_TRUE(GoesForAnyWood(Forester));
+	EXPECT_TRUE(GoesForAnyWood(None, Forester));
+	EXPECT_TRUE(GoesForAnyWood(None, Builder));
+	EXPECT_TRUE(GoesForAnyWood(None, Craftsman));
+	EXPECT_FALSE(GoesForAnyWood(None, Farmer));
+	EXPECT_FALSE(GoesForAnyWood(Trader));
+	EXPECT_FALSE(GoesForAnyWood(None, None));
+}
+
 TEST(DiscipleRules, AFollowerPickedUpBeforeItStartsHasTheWorkThatItFollows)
 {
 	EXPECT_EQ(AtPickUp(None, Builder), Builder);

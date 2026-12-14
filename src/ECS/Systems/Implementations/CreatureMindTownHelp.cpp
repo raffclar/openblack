@@ -21,6 +21,7 @@
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/Disciple.h"
 #include "ECS/Components/Fire.h"
+#include "ECS/Components/Graveyard.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/PuzzleGame.h"
@@ -165,9 +166,9 @@ bool ecs::systems::mind_town_help::Accepts(const ecs::Registry& registry, Target
 		return creature_town_help::CanMakeBreeder({
 		    .available = villager->lifeStage == Villager::LifeStage::Adult && !registry.AllOf<VillagerDeath>(thing) &&
 		                 !registry.AllOf<ScriptControlled>(thing),
+		    .skeleton = registry.AllOf<WalkingSkeleton>(thing),
 		    .hasTown = hasTown,
 		    .disciple = registry.AllOf<Disciple>(thing),
-		    .follower = registry.AllOf<DiscipleFollower>(thing),
 		    .townBreeders = hasTown ? BreedersOf(registry, villager->town) : 0,
 		});
 	}

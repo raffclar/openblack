@@ -113,6 +113,8 @@ constexpr auto k_PresentationParts = std::to_array<PresentationPart>({
     {.component = "ResourcePile", .field = "height", .marker = ""},
     {.component = "ResourcePile", .field = "shownAmount", .marker = ""},
     {.component = "ResourcePile", .field = "risen", .marker = ""},
+    // The drawn height of a crop moves only in the frames that draw its field. The turns read the crop's food and age.
+    {.component = "Field", .field = "height", .marker = ""},
     {.component = "LeashPost", .field = "look", .marker = ""},
     // The frames draw a leash at its temple, or in the hand that carries the picked leash. The turns go by
     // LeashPost::point, and no turn reads the Transform of a leash (it has no place in the map).

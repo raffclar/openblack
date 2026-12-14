@@ -84,12 +84,14 @@ std::optional<CreatureDrawnFeet> FeetNow(const ecs::Registry& registry, entt::en
 
 void FootprintSystem::Update(std::chrono::duration<float, std::milli> gameTime, bool landDrawn)
 {
-	// The prints fade as they are drawn, so not in the temple or under a film that covers the screen
+	// The prints fade after the frame that draws the land shows them, so not in the temple or under a film that covers
+	// the screen. The fade of the last such frame comes first.
 	if (!landDrawn)
 	{
+		creature_footprints::ApplyPendingFade(_trail);
 		return;
 	}
-	creature_footprints::Fade(_trail, gameTime.count());
+	creature_footprints::FadeAfterDraw(_trail, gameTime.count());
 	// The pose that this frame draws is the pose from which the footsteps of the next frame lay their prints
 	auto& registry = Locator::entitiesRegistry::value();
 	std::vector<std::pair<entt::entity, CreatureDrawnFeet>> drawn;
@@ -135,6 +137,8 @@ void FootprintSystem::Step(entt::entity creature)
 	const auto laid = creature_footprints::MakeFootprint(
 	    foot.position, foot.yaw + std::numbers::pi_v<float>, creature_footprints::PrintSize(ShownSize(component), print),
 	    print.cell, onLeft, [&land](float x, float z) { return land.GetHeightAt(glm::vec2(x, z)); });
+	// The fade of the last frame that drew the land comes before the new print
+	creature_footprints::ApplyPendingFade(_trail);
 	if (!creature_footprints::Add(_trail, laid))
 	{
 		++_dropped;

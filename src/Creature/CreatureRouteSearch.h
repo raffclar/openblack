@@ -133,6 +133,8 @@ public:
 private:
 	void Gather(int32_t x, int32_t z);
 	[[nodiscard]] size_t BlockIndex(int32_t x, int32_t z) const;
+	/// Forgets every circle and every gathered block
+	void ClearCircles();
 
 	std::optional<glm::vec2> _walker;
 	/// Circles that hold these points are left out

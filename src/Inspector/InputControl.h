@@ -123,6 +123,9 @@ public:
 	/// The name of the open debug window that takes a press of the mouse button (1 left, 2 middle, 3 right) for itself,
 	/// such as the editor, so that the game never gets it; empty when the game does
 	[[nodiscard]] virtual std::string WindowTakingButton([[maybe_unused]] uint8_t button) const { return {}; }
+	/// The name of the open debug window under a pixel, or under the place of the pointer once the input sent before is
+	/// made. The hand takes no press while the pointer is over a debug window. Empty when no window is there.
+	[[nodiscard]] virtual std::string WindowUnder([[maybe_unused]] std::optional<glm::ivec2> at) const { return {}; }
 	/// The lock on the player's own mouse and keyboard: "locked", "auto" (while a client is connected) or "unlocked"
 	virtual void SetLockMode(std::string_view mode) = 0;
 	/// Its mode and whether it keeps the player's input out now

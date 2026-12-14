@@ -80,7 +80,6 @@ public:
 	void VillagerSetScriptNumber(entt::entity villager, float number) const override;
 	void VillagerSetScriptNumbers(entt::entity villager, uint32_t first, uint32_t second) const override;
 	[[nodiscard]] bool VillagerHasPlayedScriptAnimation(entt::entity villager) const override;
-	void VillagerFace(entt::entity villager, glm::vec2 point) const override;
 	[[nodiscard]] std::optional<float> VillagerYAngle(entt::entity villager) const override;
 	void VillagerSetYAngle(entt::entity villager, float angle) const override;
 	void VillagerOverrideAnimation(entt::entity villager, int32_t clip) const override;
@@ -125,6 +124,8 @@ private:
 		components::VillagerPose* pose {nullptr};
 		/// The clip, found by the main thread. The villager plays no clip when it is null.
 		const L3DAnim* clip {nullptr};
+		/// False for a villager that is not drawn: the frame keeps its clip, heading and place as they are
+		bool posed {true};
 		/// The clip and its place before the frame, and how far the frame played it on
 		AnimId clipId {AnimId::Invalid};
 		uint32_t soundPlace {0};

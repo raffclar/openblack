@@ -68,6 +68,11 @@ void Runner::UpdateComputerActions()
 			MarkTempleHit(action.player, turn);
 			continue;
 		}
+		if (action.switchOn.has_value())
+		{
+			Locator::computerPlayerSystem::value().SetActive(action.player, *action.switchOn);
+			continue;
+		}
 		// The tool makes a marker on the land when it gives the action
 		const auto thingOf = [this, &action](const ComputerActionThing& thing) {
 			if (thing.kind != ComputerActionThing::Kind::Marker)

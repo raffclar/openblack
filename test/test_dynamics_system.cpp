@@ -47,6 +47,7 @@
 #include "ECS/Systems/Implementations/DynamicsSystem.h"
 #include "ECS/Systems/Implementations/TimeSystem.h"
 #include "InfoConstants.h"
+#include "Physics/Body.h"
 #include "Resources/ResourceManager.h"
 
 using namespace openblack;
@@ -425,6 +426,31 @@ TEST_F(DynamicsSystemTest, ARestingRockWakesOnlyWhileSomethingMovingIsNear)
 	EXPECT_FALSE(_world->Entities().AllOf<InPhysics>(thrown));
 	// Only the thrown rock made the land's draw list again, when it stopped. No hit moved the other rock.
 	EXPECT_EQ(_world->drawListsRemade, 1);
+}
+
+TEST_F(DynamicsSystemTest, APushAndATwistStayOnTheBodyForTheRestOfTheTurnOnly)
+{
+	const auto rock = Rock({1000.0f, 1000.0f});
+	// A push puts the rock into the physics with the push on its body
+	_dynamics->PushObject(rock);
+	auto* entry = _dynamics->Find(rock);
+	ASSERT_NE(entry, nullptr);
+	ASSERT_NE(entry->body, nullptr);
+	EXPECT_NE(entry->body->externalForce, glm::vec3(0.0f));
+	entry->body->externalTorque = glm::vec3(0.0f, 0.0f, 5.0f);
+	_dynamics->ProcessTurn();
+	// The turn uses the push and the twist, then clears them both
+	entry = _dynamics->Find(rock);
+	ASSERT_NE(entry, nullptr);
+	EXPECT_EQ(entry->body->externalForce, glm::vec3(0.0f));
+	EXPECT_EQ(entry->body->externalTorque, glm::vec3(0.0f));
+	// A push in a later turn also lasts until the end of that turn
+	_dynamics->PushObject(rock);
+	EXPECT_NE(entry->body->externalForce, glm::vec3(0.0f));
+	_dynamics->ProcessTurn();
+	entry = _dynamics->Find(rock);
+	ASSERT_NE(entry, nullptr);
+	EXPECT_EQ(entry->body->externalForce, glm::vec3(0.0f));
 }
 
 TEST_F(DynamicsSystemTest, ARockFarFromAnythingMovingIsNeverWoken)

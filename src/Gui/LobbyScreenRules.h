@@ -148,14 +148,18 @@ enum class ProblemBox : uint8_t
 	IncorrectPassword,
 	/// The vanilla box "Connection Failed."
 	ConnectionFailed,
+	/// A question that tells the desktop player about the new version: Yes opens the page of the download
+	AskDownload,
 	/// No box: the call had the result that the player wanted already
 	None,
 };
 struct Problem
 {
 	ProblemBox box {ProblemBox::ConnectionFailed};
-	/// The text of a Notice or of AskCreate
+	/// The text of a Notice, of AskCreate or of AskDownload
 	std::string text;
+	/// The page that Yes opens in an AskDownload. Empty: the page of the site.
+	std::string page;
 };
 /// The box for a problem of a call. Each code of the service has its own clear text, and only a problem of the network
 /// shows the vanilla "Connection Failed.".
@@ -176,6 +180,11 @@ struct VersionNeed
 	/// The page where the desktop game gets the new version. Empty: the page of the site.
 	std::string_view download;
 };
+/// The text of the question that tells the player about the new version: the text of the refusal, then the offer to open
+/// the page of the download
+[[nodiscard]] std::string DownloadQuestionText(std::string_view refusalText);
+/// The page that the question opens: the page that the service gave, else the page of the site
+[[nodiscard]] std::string DownloadPageOf(std::string_view download, std::string_view sitePage);
 /// The box for a refusal for the version: the vanilla "Wrong Version.", the version that the game needs, the version
 /// of this game, and what the player must do. A desktop game downloads the new version, and a web page loads again.
 [[nodiscard]] std::string VersionRefusalText(lobby_api::ClientKind client, const VersionNeed& need);

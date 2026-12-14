@@ -53,17 +53,28 @@ import gate_checks  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
-CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe"
+sys.path.insert(0, os.path.join(REPO, "tools", "sim"))
+import sim_paths  # noqa: E402
+
+CHROME = sim_paths.DEFAULT_CHROME
 NODE = shutil.which("node") or "node"
-OB_BUILD = "C:/projects/obtools/ob-build"
-GIT_BASH = "C:/Program Files/Git/bin/bash.exe"
-DEFAULT_TARS = "E:/openblack/scratch/live-deploy-4/out"
-DEFAULT_WORK = "E:/openblack/scratch/deploy-gate"
+if os.name == "nt":
+    OB_BUILD = "C:/projects/obtools/ob-build"
+    GIT_BASH = "C:/Program Files/Git/bin/bash.exe"
+    DEFAULT_TARS = "E:/openblack/scratch/live-deploy-4/out"
+    DEFAULT_WORK = "E:/openblack/scratch/deploy-gate"
+else:
+    # Linux: the ob-build of this tree and the scratch folder beside the build folders (paths.builds)
+    OB_BUILD = os.path.join(REPO, "tools", "build", "ob-build")
+    GIT_BASH = shutil.which("bash") or "bash"
+    OB_ROOT = os.path.dirname(sim_paths.DEFAULT_BUILDS.rstrip("/"))
+    DEFAULT_TARS = os.path.join(OB_ROOT, "scratch", "live-deploy-4", "out")
+    DEFAULT_WORK = os.path.join(OB_ROOT, "scratch", "deploy-gate")
 SERVER_IMAGE = "catthehacker/ubuntu:act-24.04"
-# The address of the error reports for the test games: a closed port of the loopback, so that no report of a test
-# reaches the live Sentry project (net_check.py uses the same address for the server in the container)
-NO_REPORTS_DSN = "http://test@127.0.0.1:9/0"
-GAME_FOLDER = "C:/projects/black"
+# The SENTRY_DSN value that stops all the error reports of the test games, so that no report of a test reaches the live
+# Sentry project (net_check.py uses the same value for the server in the container)
+NO_REPORTS_DSN = "off"
+GAME_FOLDER = sim_paths.DEFAULT_GAME_PATH
 NET_LAND = "Online Maps/mpm_2p_1.map"
 NET_TURNS = 300
 # The frame sampler: it reads the frame counter of the game each millisecond and keeps the time of each change
@@ -114,6 +125,13 @@ def item(name, ok, detail=""):
 
 def memory_use():
     """The share of the memory of this computer in use, in percent"""
+    if os.name != "nt":
+        fields = {}
+        with open("/proc/meminfo", encoding="ascii") as file:
+            for line in file:
+                name, value = line.split(":", 1)
+                fields[name] = int(value.split()[0])
+        return int(100 - 100 * fields["MemAvailable"] / fields["MemTotal"])
     out = subprocess.run(["powershell.exe", "-NoProfile", "-Command",
                           "$o=Get-CimInstance Win32_OperatingSystem; "
                           "[int](100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize)"],
@@ -309,8 +327,13 @@ def web_gate(tar, work, renderers, reference_dir, measures, built_page=None, ski
                           "no skirmish start in the game log (see the shots menu and skirmish-box)"))
                 check_pictures(f"web {renderer} skirmish", run, ["skirmish"], reference_dir, measures)
     finally:
-        subprocess.run(["powershell.exe", "-NoProfile", "-Command", f"Stop-Process -Id {server.pid}"],
-                       capture_output=True)
+        # Stop only the page server that this script started, by its own process id
+        if os.name == "nt":
+            subprocess.run(["powershell.exe", "-NoProfile", "-Command", f"Stop-Process -Id {server.pid}"],
+                           capture_output=True)
+        else:
+            server.kill()
+            server.wait()
     return version
 
 
@@ -339,7 +362,7 @@ def server_gate(tar, work, given_bin, image):
          and os.path.exists(os.path.join(folder, "crashpad_handler")), f"version {version}")
     if not version:
         return None
-    # The shipping server has the address of the live error reports: the test address keeps every report here
+    # The shipping server has the address of the live error reports: the value "off" stops every report
     probe = subprocess.run(["docker", "run", "--rm", "--pull=never", "-e", f"SENTRY_DSN={NO_REPORTS_DSN}",
                             "-v", f"{folder}:/srv:ro", image,
                             "/srv/openblack-server", "--version"], capture_output=True, text=True, timeout=300)
@@ -348,10 +371,12 @@ def server_gate(tar, work, given_bin, image):
          probe.returncode == 0 and server_id is not None and server_id.split("+", 1)[-1].startswith(version[:12]),
          f"{server_id} in {image}" if server_id else (probe.stdout + probe.stderr).strip()[:200])
     binaries = client_bin(version, given_bin)
-    if not binaries or not os.path.exists(os.path.join(binaries, "openblack.exe")):
-        item("server: desktop client of the same commit", False, f"no openblack.exe for {version[:9]} ({binaries})")
+    client = gate_checks.program_name("openblack", os.name == "nt")
+    if not binaries or not os.path.exists(os.path.join(binaries, client)):
+        item("server: desktop client of the same commit", False, f"no {client} for {version[:9]} ({binaries})")
         return version
-    probe = subprocess.run([os.path.join(binaries, "openblack-server.exe"), "--version"], capture_output=True,
+    probe = subprocess.run([os.path.join(binaries, gate_checks.program_name("openblack-server", os.name == "nt")),
+                            "--version"], capture_output=True,
                            text=True, timeout=120)
     client_id = gate_checks.build_id(probe.stdout + probe.stderr)
     detail = f"server {server_id}, client build {client_id} ({binaries})"
@@ -388,10 +413,24 @@ def server_gate(tar, work, given_bin, image):
     return version
 
 
+def run_again_with_docker_group():
+    """On Linux, a login without the docker group runs this script again under that group (sg docker)"""
+    if os.name == "nt" or os.environ.get("OB_GATE_SG") or not shutil.which("sg"):
+        return
+    probe = subprocess.run(["docker", "info"], capture_output=True, text=True)
+    if probe.returncode == 0 or "permission denied" not in probe.stderr:
+        return
+    import shlex
+    command = shlex.join([sys.executable, "-I", os.path.abspath(__file__), *sys.argv[1:]])
+    print("no access to docker: run again with the group docker", flush=True)
+    os.environ["OB_GATE_SG"] = "1"
+    sys.exit(subprocess.run(["sg", "docker", "-c", command]).returncode)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tars", default=DEFAULT_TARS, help="the folder of web-build.tar and server-build.tar")
-    parser.add_argument("--work", help="the work folder (default: a new folder in E:/openblack/scratch/deploy-gate)")
+    parser.add_argument("--work", help="the work folder (default: a new folder in the default work folder)")
     parser.add_argument("--only", choices=("web", "server"))
     parser.add_argument("--web-page", help="the page folder of a web build (such as <build>/bin/Release) in place of "
                                            "web-build.tar: the web items only, for the merge train's car")
@@ -403,6 +442,8 @@ def main():
     parser.add_argument("--client-bin", help="the desktop build of the same commit (default: ob-build master)")
     parser.add_argument("--server-image", default=SERVER_IMAGE)
     options = parser.parse_args()
+    if options.only != "web":
+        run_again_with_docker_group()
 
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     work = os.path.abspath(options.work or os.path.join(DEFAULT_WORK, stamp))

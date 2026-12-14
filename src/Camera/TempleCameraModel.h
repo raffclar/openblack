@@ -175,6 +175,9 @@ public:
 	/// A room of pictures' targets when the player sends its camera back from a close look. The room turns to face
 	/// where the camera's aim looked, the camera goes down to the room's lowest height and leans to 0.2.
 	[[nodiscard]] static PictureTargets PictureScrollLeave(const Pose& aim);
+	/// The time that a room of pictures has turned by itself, after its camera comes back from a close look. The orbit
+	/// of the room starts again, so the turn under a dialog speeds up again from no speed.
+	[[nodiscard]] static constexpr float PictureTurnTimeAfterLook() { return 0.0f; }
 	/// The lean target of a room of pictures after its step that follows the height. The lean target goes to the lean of
 	/// the height target by 1 - e^-dt of the difference. When it levels out, as under a dialog, it goes to 0.
 	[[nodiscard]] static float PictureLeanForHeight(float leanTarget, float heightTarget, float dt, bool levelOut);

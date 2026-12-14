@@ -101,6 +101,8 @@ public:
 	void PeopleChanged() { RebuildRows(); }
 	/// The chat opens with the focus in its line, as a click on the speech button opens it
 	void Open() { OpenChat(false); }
+	/// The chat opens with the focus in its line, as the Talk key opens it. The chat closes after the line sends.
+	void Talk() { OpenChat(true); }
 	/// Every frame, before the facts of the frame are read: tells the controls whether a network game is live. When the
 	/// network game ends, the chat of that game closes. The line, the quick chat list and the speech button go, so that
 	/// the next game of this computer alone does not show them.

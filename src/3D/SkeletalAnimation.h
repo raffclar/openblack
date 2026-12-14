@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -19,6 +21,9 @@
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 namespace openblack::morph
 {
@@ -143,14 +148,252 @@ struct Skeleton
 [[nodiscard]] Matrix RotationYXZ(const glm::vec3& euler);
 /// The x, y and z angles of a rotation matrix made by RotationYXZ
 [[nodiscard]] glm::vec3 EulerYXZ(const Matrix& m);
+// The small matrix operations below are always inline, because the pose of each creature uses them many times
+#if defined(_MSC_VER)
+#define OPENBLACK_SKELETAL_INLINE __forceinline
+#else
+#define OPENBLACK_SKELETAL_INLINE inline __attribute__((always_inline))
+#endif
+#if defined(_M_X64) || defined(__SSE2__)
+#define OPENBLACK_SKELETAL_SSE
+#endif
+
 /// Row vector product a * b
-[[nodiscard]] Matrix Multiply(const Matrix& a, const Matrix& b);
-[[nodiscard]] Matrix Transpose(const Matrix& m);
+[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix Multiply(const Matrix& a, const Matrix& b)
+{
+	Matrix result {};
+	for (size_t r = 0; r < 3; ++r)
+	{
+		for (size_t c = 0; c < 3; ++c)
+		{
+			result[r][c] = (a[r][0] * b[0][c]) + (a[r][1] * b[1][c]) + (a[r][2] * b[2][c]);
+		}
+	}
+	return result;
+}
+[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix Transpose(const Matrix& m)
+{
+	Matrix result {};
+	for (size_t r = 0; r < 3; ++r)
+	{
+		for (size_t c = 0; c < 3; ++c)
+		{
+			result[r][c] = m[c][r];
+		}
+	}
+	return result;
+}
 [[nodiscard]] Matrix Inverse(const Matrix& m);
 /// a moved towards b by t, element by element
-[[nodiscard]] Matrix Lerp(const Matrix& a, const Matrix& b, float t);
+[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix Lerp(const Matrix& a, const Matrix& b, float t)
+{
+	Matrix result {};
+	for (size_t r = 0; r < 3; ++r)
+	{
+		for (size_t c = 0; c < 3; ++c)
+		{
+			result[r][c] = ((b[r][c] - a[r][c]) * t) + a[r][c];
+		}
+	}
+	return result;
+}
 /// Each row made unit length again, as keyframe rotations are after being blended
-[[nodiscard]] Matrix NormaliseRows(Matrix m);
+[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix NormaliseRows(Matrix m)
+{
+	for (auto& row : m)
+	{
+		const auto length = std::sqrt((row[0] * row[0]) + (row[1] * row[1]) + (row[2] * row[2]));
+		if (length > 0.0f)
+		{
+			for (auto& value : row)
+			{
+				value /= length;
+			}
+		}
+	}
+	return m;
+}
+/// The product a * b of two column matrices with the same bits as the glm product. Each element of the product adds
+/// the four products in the glm order: first a[0], then a[1], a[2] and a[3].
+/// On x86, four lanes do the four rows of a column together. Each lane rounds each product and each sum to a float, the
+/// same as the code for one number.
+[[nodiscard]] OPENBLACK_SKELETAL_INLINE glm::mat4 MultiplyColumns(const glm::mat4& a, const glm::mat4& b)
+{
+	glm::mat4 result(0.0f);
+#if defined(OPENBLACK_SKELETAL_SSE)
+	const auto a0 = _mm_loadu_ps(&a[0][0]);
+	const auto a1 = _mm_loadu_ps(&a[1][0]);
+	const auto a2 = _mm_loadu_ps(&a[2][0]);
+	const auto a3 = _mm_loadu_ps(&a[3][0]);
+	for (glm::length_t c = 0; c < 4; ++c)
+	{
+		const auto& column = b[c];
+		auto sum = _mm_mul_ps(a0, _mm_set1_ps(column.x));
+		sum = _mm_add_ps(sum, _mm_mul_ps(a1, _mm_set1_ps(column.y)));
+		sum = _mm_add_ps(sum, _mm_mul_ps(a2, _mm_set1_ps(column.z)));
+		sum = _mm_add_ps(sum, _mm_mul_ps(a3, _mm_set1_ps(column.w)));
+		_mm_storeu_ps(&result[c][0], sum);
+	}
+#else
+	for (glm::length_t c = 0; c < 4; ++c)
+	{
+		const auto& column = b[c];
+		for (glm::length_t r = 0; r < 4; ++r)
+		{
+			auto sum = a[0][r] * column.x;
+			sum += a[1][r] * column.y;
+			sum += a[2][r] * column.z;
+			sum += a[3][r] * column.w;
+			result[c][r] = sum;
+		}
+	}
+#endif
+	return result;
+}
+
+/// A 3 by 3 matrix that the pose of a bone keeps while it combines turns. Its operations give the same bits as
+/// Multiply, Transpose, Lerp and NormaliseRows. On x86, each row is in four lanes and the fourth lane is not used. Each
+/// lane does the same products and sums in the same order as the code for one number. Thus each lane rounds as that code.
+/// A load reads only the nine numbers of the matrix and a store writes only these nine numbers.
+class TurnRows
+{
+public:
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE static TurnRows Load(const Matrix& m)
+	{
+		TurnRows rows;
+#if defined(OPENBLACK_SKELETAL_SSE)
+		for (size_t r = 0; r < 3; ++r)
+		{
+			rows._rows[r].lanes = LoadRow(m[r]);
+		}
+#else
+		rows._rows = m;
+#endif
+		return rows;
+	}
+
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix ToMatrix() const
+	{
+#if defined(OPENBLACK_SKELETAL_SSE)
+		Matrix m;
+		for (size_t r = 0; r < 3; ++r)
+		{
+			StoreRow(m[r], _rows[r].lanes);
+		}
+		return m;
+#else
+		return _rows;
+#endif
+	}
+
+	/// Row vector product a * b, as Multiply
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE friend TurnRows Multiply(const TurnRows& a, const TurnRows& b)
+	{
+#if defined(OPENBLACK_SKELETAL_SSE)
+		TurnRows result;
+		for (size_t r = 0; r < 3; ++r)
+		{
+			const auto row = a._rows[r].lanes;
+			auto sum = _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(0, 0, 0, 0)), b._rows[0].lanes);
+			sum = _mm_add_ps(sum, _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(1, 1, 1, 1)), b._rows[1].lanes));
+			sum = _mm_add_ps(sum, _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(2, 2, 2, 2)), b._rows[2].lanes));
+			result._rows[r].lanes = sum;
+		}
+		return result;
+#else
+		return FromMatrix(skeletal_animation::Multiply(a._rows, b._rows));
+#endif
+	}
+
+	/// The rows become the columns, as Transpose
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE friend TurnRows Transpose(const TurnRows& m)
+	{
+#if defined(OPENBLACK_SKELETAL_SSE)
+		// The rows (a0 a1 a2), (b0 b1 b2) and (c0 c1 c2) become (a0 b0 c0), (a1 b1 c1) and (a2 b2 c2)
+		const auto ab01 = _mm_unpacklo_ps(m._rows[0].lanes, m._rows[1].lanes);
+		const auto ab23 = _mm_unpackhi_ps(m._rows[0].lanes, m._rows[1].lanes);
+		const auto c = m._rows[2].lanes;
+		TurnRows result;
+		result._rows[0].lanes = _mm_shuffle_ps(ab01, c, _MM_SHUFFLE(3, 0, 1, 0));
+		result._rows[1].lanes = _mm_shuffle_ps(ab01, c, _MM_SHUFFLE(3, 1, 3, 2));
+		result._rows[2].lanes = _mm_shuffle_ps(ab23, c, _MM_SHUFFLE(3, 2, 1, 0));
+		return result;
+#else
+		return FromMatrix(skeletal_animation::Transpose(m._rows));
+#endif
+	}
+
+	/// a moved towards b by t, element by element, as Lerp
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE friend TurnRows Lerp(const TurnRows& a, const TurnRows& b, float t)
+	{
+#if defined(OPENBLACK_SKELETAL_SSE)
+		const auto by = _mm_set1_ps(t);
+		TurnRows result;
+		for (size_t r = 0; r < 3; ++r)
+		{
+			result._rows[r].lanes =
+			    _mm_add_ps(_mm_mul_ps(_mm_sub_ps(b._rows[r].lanes, a._rows[r].lanes), by), a._rows[r].lanes);
+		}
+		return result;
+#else
+		return FromMatrix(skeletal_animation::Lerp(a._rows, b._rows, t));
+#endif
+	}
+
+	/// Each row made unit length again, as NormaliseRows
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE friend TurnRows NormaliseRows(const TurnRows& m)
+	{
+#if defined(OPENBLACK_SKELETAL_SSE)
+		TurnRows result;
+		for (size_t r = 0; r < 3; ++r)
+		{
+			const auto row = m._rows[r].lanes;
+			// The squares add from x to z, as in the code for one number
+			const auto squares = _mm_mul_ps(row, row);
+			auto sum = _mm_add_ss(squares, _mm_shuffle_ps(squares, squares, _MM_SHUFFLE(1, 1, 1, 1)));
+			sum = _mm_add_ss(sum, _mm_shuffle_ps(squares, squares, _MM_SHUFFLE(2, 2, 2, 2)));
+			const auto length = _mm_sqrt_ss(sum);
+			result._rows[r].lanes = _mm_comigt_ss(length, _mm_setzero_ps()) != 0
+			                            ? _mm_div_ps(row, _mm_shuffle_ps(length, length, _MM_SHUFFLE(0, 0, 0, 0)))
+			                            : row;
+		}
+		return result;
+#else
+		return FromMatrix(skeletal_animation::NormaliseRows(m._rows));
+#endif
+	}
+
+private:
+#if defined(OPENBLACK_SKELETAL_SSE)
+	/// The three numbers of a row in the first three lanes, and zero in the fourth lane
+	OPENBLACK_SKELETAL_INLINE static __m128 LoadRow(const std::array<float, 3>& row)
+	{
+		const auto xy = _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64*>(row.data()));
+		return _mm_movelh_ps(xy, _mm_load_ss(&row[2]));
+	}
+	OPENBLACK_SKELETAL_INLINE static void StoreRow(std::array<float, 3>& row, __m128 value)
+	{
+		_mm_storel_pi(reinterpret_cast<__m64*>(row.data()), value);
+		_mm_store_ss(&row[2], _mm_movehl_ps(value, value));
+	}
+	/// One row in four lanes. GCC ignores the attributes of __m128 in a template argument, thus the array keeps rows in
+	/// this struct and not __m128. The struct has the size and the alignment of __m128.
+	struct Row
+	{
+		__m128 lanes;
+	};
+	static_assert(sizeof(Row) == sizeof(__m128) && alignof(Row) == alignof(__m128));
+	std::array<Row, 3> _rows {};
+#else
+	OPENBLACK_SKELETAL_INLINE static TurnRows FromMatrix(const Matrix& m)
+	{
+		TurnRows rows;
+		rows._rows = m;
+		return rows;
+	}
+	Matrix _rows {};
+#endif
+};
 
 /// The keyframe turns of animations, each turn made one time. A turn comes only from its three angles, thus a kept turn
 /// has the same bits as a new one. The store keeps the turns of a frame while the angles of the frame stay the same. It
@@ -169,6 +412,20 @@ public:
 	/// store. Call it only when no span from Of is in use.
 	void Trim();
 	[[nodiscard]] size_t Size() const { return _animations.size(); }
+
+	/// The value of a joint table for a bone that the list of bones does not have
+	static constexpr uint32_t k_NoJoint = 0xFFFFFFFF;
+	/// The tables of where each bone of a skeleton is in the lists of the bones that an animation turns and moves
+	struct JointTables
+	{
+		std::span<const uint32_t> rotated;
+		std::span<const uint32_t> translated;
+	};
+	/// The joint tables of an animation for a skeleton of a count of bones. Each entry is the last place of the bone in
+	/// the list, or k_NoJoint. The store keeps the tables only for an animation with a mark, because the contents of a
+	/// marked animation do not change. None for an animation with no mark. The spans stay valid until the next call for
+	/// the same animation with another count of bones, or until Trim removes the store.
+	[[nodiscard]] std::optional<JointTables> JointsOf(const Animation& animation, size_t count);
 
 	/// The calls of Trim in one window
 	static constexpr uint32_t k_TrimsAWindow = 4096;
@@ -191,7 +448,14 @@ private:
 		std::vector<FrameTurns> frames;
 		/// The window in which a call of Of last used these turns
 		uint32_t used {0};
+		/// The joint tables, the mark of the animation when the store made them, and their count of bones
+		std::vector<uint32_t> rotatedJoints;
+		std::vector<uint32_t> translatedJoints;
+		uint64_t jointsMark {0};
+		size_t jointsCount {0};
 	};
+	/// The turns of an animation at the place that the animation keeps, which the store marks as used in this window
+	[[nodiscard]] AnimationTurns& PlaceOf(const Animation& animation);
 	std::vector<AnimationTurns> _animations;
 	/// The number of the window now, and the calls of Trim in it
 	uint32_t _window {0};

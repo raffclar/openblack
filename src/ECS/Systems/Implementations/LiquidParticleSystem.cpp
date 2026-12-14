@@ -84,7 +84,7 @@ LiquidParticleSystem::Sources GameSources()
 	        },
 	    .drawDue =
 	        [](frame_pace::Pace& pace) {
-		        return Locator::time::has_value() && frame_pace::Due(pace, Locator::time::value().GetFrameRealTime());
+		        return Locator::time::has_value() && frame_pace::Due(pace, Locator::time::value().GetFramePaceTime());
 	        },
 	};
 }

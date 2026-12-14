@@ -210,8 +210,7 @@ void HeartbeatSystem::ProcessTurn(uint32_t turn)
 			});
 		}
 	}
-	constexpr float k_SecondsPerMillisecond = 0.001f;
-	const float secondsPerTurn = static_cast<float>(TimeSystemInterface::k_TurnDuration.count()) * k_SecondsPerMillisecond;
+	const auto turnMilliseconds = static_cast<uint32_t>(TimeSystemInterface::k_TurnDuration.count());
 	std::vector<uint32_t> creatureDistances;
 	for (const auto entity : players)
 	{
@@ -222,7 +221,7 @@ void HeartbeatSystem::ProcessTurn(uint32_t turn)
 			heartbeat::Measure(state, DangerOf(registry, name, towns, worldPopulation, totalInfluence, creatureDistances));
 		}
 		state.destructionBeats = heartbeat::HeldBeats(state.destructionBeats, DestructionBeatsOf(registry, name));
-		heartbeat::Step(state, secondsPerTurn);
+		heartbeat::Step(state, turnMilliseconds);
 	}
 	SoundHeart();
 }

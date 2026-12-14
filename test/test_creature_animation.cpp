@@ -8,10 +8,12 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -215,6 +217,16 @@ TEST(CreatureAnimation, TheRestPoseBlendsAsTheBody)
 	const auto rest = creature_animation::BlendRest(base, evil, 0.25f, base, 1.0f);
 	EXPECT_NEAR(rest[0][3].x, 1.0f, k_Tolerance);
 	EXPECT_NEAR(rest[0][3].w, 1.0f, k_Tolerance);
+}
+
+TEST(CreatureAnimation, TheRestPosePullsAddBeforeTheBase)
+{
+	// The game adds the two pulls first and then the base. The other order gives a different last bit here.
+	const std::array<glm::mat4, 1> base {glm::mat4(0.1f)};
+	const std::array<glm::mat4, 1> evil {glm::mat4(0.3f)};
+	const std::array<glm::mat4, 1> fat {glm::mat4(0.7f)};
+	const auto rest = creature_animation::BlendRest(base, evil, 0.1f, fat, 0.33f);
+	EXPECT_EQ(std::bit_cast<uint32_t>(rest[0][0].x), 0x3EA2D0E5u);
 }
 
 TEST(CreatureAnimation, BreathingTakesFiveSecondsAtSizeOne)
@@ -994,6 +1006,52 @@ TEST(KeyframeTurns, AMarkedAnimationGivesTheBitsOfANewTurn)
 				EXPECT_EQ(std::memcmp(&kept[slot], &made, sizeof(made)), 0) << round << " " << frame << " " << slot;
 			}
 		}
+	}
+}
+
+TEST(KeyframeTurns, TheStoreKeepsTheJointTablesOfAMarkedAnimationOnly)
+{
+	Animation animation {.duration = 1000, .looping = true, .rotatedJoints = {2, 0, 2, 7}, .translatedJoints = {1}};
+	animation.frames.push_back({.eulerAngles = std::vector<glm::vec3>(4, glm::vec3(0.0f)), .translations = {glm::vec3(0.0f)}});
+	skeletal_animation::ContentMarks marks;
+	skeletal_animation::KeyframeTurns turns;
+	EXPECT_FALSE(turns.JointsOf(animation, 4).has_value());
+	marks.Mark(animation);
+	const auto tables = turns.JointsOf(animation, 4);
+	ASSERT_TRUE(tables.has_value());
+	// The last place of a bone counts, and a bone past the count of bones is not in the table
+	constexpr auto k_No = skeletal_animation::KeyframeTurns::k_NoJoint;
+	EXPECT_EQ(std::vector<uint32_t>(tables->rotated.begin(), tables->rotated.end()),
+	          (std::vector<uint32_t> {1, k_No, 2, k_No}));
+	EXPECT_EQ(std::vector<uint32_t>(tables->translated.begin(), tables->translated.end()),
+	          (std::vector<uint32_t> {k_No, 0, k_No, k_No}));
+	// New contents with a new mark get new tables
+	animation.rotatedJoints = {3};
+	marks.Mark(animation);
+	const auto changed = turns.JointsOf(animation, 4);
+	ASSERT_TRUE(changed.has_value());
+	EXPECT_EQ(std::vector<uint32_t>(changed->rotated.begin(), changed->rotated.end()),
+	          (std::vector<uint32_t> {k_No, k_No, k_No, 0}));
+	EXPECT_EQ(turns.JointsOf(animation, 9)->rotated.size(), 9u);
+}
+
+TEST(KeyframeTurns, ASampleWithTheKeptJointTablesHasTheSameBits)
+{
+	const TurnsFixture fixture(21);
+	skeletal_animation::ContentMarks marks;
+	skeletal_animation::KeyframeTurns turns;
+	auto marked = fixture.animation;
+	auto markedStand = fixture.stand;
+	marks.Mark(marked);
+	marks.Mark(markedStand);
+	for (uint32_t time = 0; time < marked.duration; time += 37)
+	{
+		const auto plain =
+		    skeletal_animation::SampleCycle(fixture.animation, fixture.stand, time, fixture.skeleton, {}, nullptr);
+		const auto kept = skeletal_animation::SampleCycle(marked, markedStand, time, fixture.skeleton, {}, &turns);
+		ASSERT_EQ(plain.size(), kept.size());
+		// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
+		EXPECT_EQ(std::memcmp(plain.data(), kept.data(), plain.size() * sizeof(plain[0])), 0) << time;
 	}
 }
 

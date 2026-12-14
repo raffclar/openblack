@@ -35,7 +35,9 @@
 #include "Locator.h"
 #include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
+#include "Sound/GameSoundEffects.h"
 #include "Sound/SoundId.h"
+#include "Sound/SoundRequestInterface.h"
 #include "VillagerWorship.h"
 
 using namespace openblack;
@@ -128,13 +130,34 @@ void GameVillageTotemWorld::SetMovingSound(entt::entity totem, bool on)
 	}
 }
 
-void GameVillageTotemWorld::RingBell(glm::vec3 position)
+void GameVillageTotemWorld::RingBell(entt::entity totem, glm::vec3 position)
 {
-	if (Locator::soundTagSystem::has_value())
+	if (!Locator::sounds::has_value())
 	{
-		Locator::soundTagSystem::value().CreatePointSound(static_cast<entt::id_type>(audio::SoundId::G_VillageBell), position,
-		                                                  false);
+		return;
 	}
+	// The bell is the sound of the totem. Its bank plays it once for an owner, so a bell that rings already continues
+	// and the new bell does not start. The bell stays at its point.
+	const auto bell = audio::StartGameSoundEffect(static_cast<entt::id_type>(audio::SoundId::G_VillageBell),
+	                                              {.position = position, .owner = totem, .follows = audio::Follows::Place});
+	if (bell != entt::null)
+	{
+		_bells.insert_or_assign(totem, bell);
+	}
+}
+
+void GameVillageTotemWorld::EndBell(entt::entity totem)
+{
+	const auto bell = _bells.find(totem);
+	if (bell == _bells.end())
+	{
+		return;
+	}
+	if (Locator::sounds::has_value() && Locator::sounds::value().EmitterExists(bell->second))
+	{
+		Locator::sounds::value().ReleaseEmitterLoop(bell->second);
+	}
+	_bells.erase(bell);
 }
 
 void GameVillageTotemWorld::ReactToHandUsingTotem(entt::entity totem, PlayerNames player, glm::vec3 position)

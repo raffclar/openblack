@@ -461,7 +461,7 @@ void SaveGameSystem::ImportVanillaStatics(const gamesave::VanillaWorld& world, V
 		{
 			if (registry.Valid(thing))
 			{
-				const auto at = ecs::thing_map_place::Of(registry, thing);
+				[[maybe_unused]] const auto at = ecs::thing_map_place::Of(registry, thing);
 				SPDLOG_LOGGER_DEBUG(ImportLog(), "The thing {} of kind {} and row {} of the land at {}, {} is not in the file",
 				                    entt::to_integral(thing), static_cast<int>(key.first), key.second, at.x, at.z);
 				ecs::world_objects::Remove(thing);
@@ -512,9 +512,12 @@ void SaveGameSystem::ImportVanillaGameValues(const gamesave::VanillaWorld& world
 	{
 		auto& sky = Locator::skyClockSystem::value();
 		auto& clock = sky.GetClock();
+		// The game sets the hour before the cycle. Thus the dome jumps to the sky of the hours of the open land.
+		const auto turnHoursBefore = clock.GetVisualTimes();
 		clock.ForceVisualTime(cycle->visualTime);
 		clock.SetScale(cycle->scale);
 		sky.SetCycle({.duration = cycle->duration, .night = cycle->night, .change = cycle->change});
+		sky.ForceLoadedTime(turnHoursBefore);
 	}
 	// The influence multipliers and the land balances: a script can change a balance after the land's script ran
 	if (const auto land = world_import::ReadLandValues(world); land.has_value())

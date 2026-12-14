@@ -9,28 +9,22 @@
 
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
+#include <entt/entity/entity.hpp>
 
 #include "ECS/Components/LivingAction.h"
-#include "ECS/Components/Villager.h"
-#include "ECS/Registry.h"
 #include "Enums.h"
 
 namespace openblack::ecs
 {
+class Registry;
 
-/// Whether a thing is a villager on its way to die: its final state is the state of a villager that dies. The hand can
-/// do nothing with such a villager, and the cursor does not pick it.
-[[nodiscard]] inline bool IsDyingVillager(const Registry& registry, entt::entity thing)
-{
-	if (!registry.Valid(thing) || !registry.AllOf<components::Villager>(thing))
-	{
-		return false;
-	}
-	const auto* action = registry.TryGet<const components::LivingAction>(thing);
-	constexpr auto k_Final = static_cast<size_t>(components::LivingAction::Index::Final);
-	return action != nullptr && action->states.at(k_Final) == static_cast<uint8_t>(VillagerStates::Dying);
-}
+/// The state that a villager works towards, by the rule of the game: its top state when the table of villager states
+/// marks that state as final, else its final state. Without the villagers' states, it is the final state.
+[[nodiscard]] VillagerStates VillagerFinalStateOf(const components::LivingAction& action);
+
+/// Whether a thing is a villager on its way to die: its final state, by the rule of the game, is the state of a villager
+/// that dies. The game makes such a villager not available. The hand can do nothing with it, the cursor does not pick
+/// it, and its sounds, reactions and dances stop.
+[[nodiscard]] bool IsDyingVillager(const Registry& registry, entt::entity thing);
 
 } // namespace openblack::ecs

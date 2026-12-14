@@ -59,12 +59,14 @@ if (EMSCRIPTEN OR ANDROID)
 endif ()
 # The web build can write the debug information of the game code to a file next to the build folder (not into it, so
 # that the files of the page stay the only files that go to the players). The file has the build id of the WebAssembly,
-# which the reports give to Sentry.
+# which the reports give to Sentry. Sentry needs only the function names and the source lines, so the compile keeps only
+# the line tables. The full debug information (with the types and the variables) made the final link need about 25 GB of
+# memory, more than the build machine of the deploy has.
 if (EMSCRIPTEN AND OPENBLACK_WEB_DEBUG_INFO)
   set(OPENBLACK_WEB_DEBUG_FILE
       "${CMAKE_BINARY_DIR}/web-debug/openblack.debug.wasm"
   )
-  add_compile_options(-g)
+  add_compile_options(-gline-tables-only)
 endif ()
 # The reports to Sentry are built only with the option: through sentry-native on the desktop, and through the browser
 # SDK of the page on the web
@@ -95,7 +97,7 @@ set(OPENBLACK_ALL_SOURCES ${OPENBLACK_SOURCES})
 # files in these folders that the world uses with no device: they are in the simulation. The list also gives the headers
 # with no source that the simulation uses, such as the interfaces that the client makes and the world calls.
 set(OPENBLACK_CLIENT_STEMS
-    "/src/(Graphics|Gui|Windowing|Input|Video|Editor|Audio|Debug|Inspector|Web)/.*|/src/(Game|GameDetail|GameDrawnFrame|GameFlow|GameFrame|GameHand|GameInput|GameMenus|GameOnline|GameStartup|GameSession|GameSkirmish|GameView|LaunchSwitches|LocatorClient)|/src/Resources/GameAssets|/src/3D/Implementations/Ocean|/ECS/Systems/Implementations/RenderingSystem[A-Za-z]*|/ECS/Systems/LoadFinishSystemInterface|/ECS/Systems/Implementations/(GameAudioSystem|LoadFinishSystem|LoadingScreenSystem|OwnReportSystem|HandPressSystem|GameKeysSystem|ToolRunSystem)"
+    "/src/(Graphics|Gui|Windowing|Input|Video|Editor|Audio|Debug|Inspector|Web)/.*|/src/(Game|GameDetail|GameDrawnFrame|GameFirstStart|GameFlow|GameFrame|GameHand|GameInput|GameMenus|GameOnline|GameStartup|GameSession|GameSkirmish|GameView|LaunchSwitches|LocatorClient)|/src/Resources/GameAssets|/src/3D/Implementations/Ocean|/ECS/Systems/Implementations/RenderingSystem[A-Za-z]*|/ECS/Systems/LoadFinishSystemInterface|/ECS/Systems/Implementations/(GameAudioSystem|LoadFinishSystem|LoadingScreenSystem|OwnReportSystem|HandPressSystem|GameKeysSystem|ToolRunSystem)"
 )
 set(OPENBLACK_CLIENT_SOURCES ${OPENBLACK_SOURCES})
 list(FILTER OPENBLACK_CLIENT_SOURCES INCLUDE REGEX
@@ -105,11 +107,11 @@ set(OPENBLACK_SIM_IN_CLIENT_FOLDERS
     "Audio/(MpegAudioDecoder|WavAudioDecoder|AudioDecoderInterface)"
     "Debug/(SimRun|SimChecks|ThreadCpuTime|TempleVillagersSurvey|RowDump|ComputerGodTimes|ComputerActions|BenchmarkRecorder|FightAutopilotRules|TestbedCrowd|TestbedDispenserGrid|TestbedMultiplayer|TestbedLobbySessions|TownMiracleRules|TownMiracles|TestbedScenarioRunner|NoScenarioPlayer|ScenarioPlayer|DebugGuiInterface|FightAutopilotInterface|TestbedGameStageInterface|TestbedHandSweep|StateHashWatch)"
     "Debug/TestbedScenario[A-Z][A-Za-z]*"
-    "Editor/(EditorActions|EditorContext|EditorMath|EditorEntities|EditorNetworkEdits|EditorCreatureEdits|EditorCreatureActs|EditorPalette|EditorSelection|EditorOutline|EditorHistory|EditorPaths|EditorLandEdits|EditorMindLoads|EditorScriptActs|EditorScriptFiles|LandBrush|LandGenerator|LandGeneratorSession|LandSave)"
+    "Editor/(EditorActions|EditorContext|EditorMath|EditorEntities|EditorNetworkEdits|EditorCreatureEdits|EditorCreatureActs|EditorPalette|EditorPlaceArchetype|EditorSelection|EditorOutline|EditorHistory|EditorPaths|EditorLandEdits|EditorMindLoads|EditorScriptActs|EditorScriptFiles|LandBrush|LandGenerator|LandGeneratorSession|LandSave)"
     "Editor/Scripts/(Decompiler|ScriptModel|LandScriptStepper)"
-    "Graphics/(HandLight|LakeMirrorOptions|PixelCentres|InterfaceCreatures|MeshDetail|Moon|Sun|ViewFrustum|Texture2D|LandTexelFormat|VertexBuffer|IndexBuffer|Mesh|TextureSize|GraphicsDeviceInterface|DeviceDataGivers|BufferPages|BufferRun|PageRuns|GraphicsHandle|FilmSurface|ZSort|FizzDrawOrder|ListedDrawOrder|HandReflection|ObjectTint|TempleHeartLook)"
+    "Graphics/(HandLight|LakeMirrorOptions|PixelCentres|InterfaceCreatures|MeshDetail|Moon|Sun|ViewFrustum|Texture2D|LandTexelFormat|VertexBuffer|IndexBuffer|Mesh|TextureSize|GraphicsDeviceInterface|DeviceDataGivers|BufferPages|BufferRun|PageRuns|GraphicsHandle|FilmSurface|ZSort|DrawOrder|FizzDrawOrder|ListedDrawOrder|HandReflection|InstanceListKey|ObjectTint|TempleHeartLook)"
     "Gui/(ChatControlsRules|MainLobbyChatRules|ScreenPixels|CinemaBars|ConditionsBoxRules|CustomMusicControlsRules|DialogKeyRules|EndGameBoxRules|EscapeKeyRules|GameFont|GameTexts|GodWindowRules|HandToolTipRules|HandToolTips|IncomingMessageStripRules|JoinOnlineEntry|LandThumbnail|LoadingScreenRules|LogoEffect|MenuBackdrop|MenuSettings|MultiplayerFrontEnd|MultiplayerFrontEndLobby|MultiplayerFrontEndRules|LobbyScreenRules|OnlineMapTexts|PauseText|PingDisplay|ScreenFade|ScreenFit|ScriptFade|ScriptTexts|SkirmishBoxRules|StartupRules|StatisticsBoxRules|TextDatabase|TextEditRules|InputMethodRules|TextWrap|ToolTips|VillagerLabels|WorldTextDepth|WorldToolTipRules|WorldToolTips|DialogRect|SavingBoxRules)"
-    "Input/(ControllerDevices|AltHeldPresses|HandButtonMessages|InjectedInput|InputLock|KeyBindings|KeyRebinding|GameActionMap|CursorFreeze|PointerSpeed|ScriptedMouse|ShortcutKeys|WindowPointer|NoInputDevice|GameActionMapInterface|InputDeviceInterface|BindableActions|LocalPlayer|PointerSettle|BoxKeyboard|MouseMotion|PlatformKeys|DeveloperKeys|PointerButtons|HandPointer|MouseWheel|MouseClicks)"
+    "Input/(ControllerDevices|AltHeldPresses|HandButtonMessages|InjectedInput|InputLock|KeyBindings|KeyRebinding|GameActionMap|CursorFreeze|PointerSpeed|ScriptedMouse|ShortcutKeys|WindowPointer|NoInputDevice|GameActionMapInterface|InputDeviceInterface|BindableActions|LocalPlayer|PointerSettle|BoxKeyboard|KeyBuffer|MouseMotion|PlatformKeys|DeveloperKeys|PointerButtons|HandPointer|MouseWheel|MouseClicks|FocusLoss|TypedQueue)"
     "Windowing/(WindowFit|WindowPixels|WindowingInterface)"
     "Video/(FilmCreature|FilmEffects|FrameQueue|VideoRules|FallingSpellAudio|StillPicture)"
     "Inspector/(CameraControl|ComponentReflection|EditProviders|EntityDescription|FightAutopilot|FightProviders|GameControls|GameInput|GameProvider[A-Za-z]*|GameWorldEdit|GuiControl|InputControl|LevelControl|RegistryProviders|RunControl|ScriptControl|ServerProviders|SimRecorder|StartupBoxInput|SystemProviders|WorldProviders|GameSeamInterface)"
@@ -730,6 +732,40 @@ else ()
   )
   add_dependencies(openblack openblack_version_file)
   openblack_copy_crashpad_handler(openblack)
+
+  if (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The zip of the desktop game that the site gives at /downloads/, and its SHA-256 (tools/deploy/package_desktop.py).
+    # It is not part of the normal build: "cmake --build <folder> --target openblack_desktop_zip --config Release". The
+    # result is in <build folder>/desktop-package/<config>. Windows uses the preset msvc-17-vcpkg-shipping, Linux the
+    # preset ninja-multi-vcpkg-shipping.
+    if (WIN32)
+      set(OPENBLACK_DESKTOP_OS windows)
+    else ()
+      set(OPENBLACK_DESKTOP_OS linux)
+    endif ()
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if (Python3_Interpreter_FOUND)
+      set(OPENBLACK_VCPKG_INSTALLED_ARGUMENT "")
+      if (VCPKG_INSTALLED_DIR)
+        set(OPENBLACK_VCPKG_INSTALLED_ARGUMENT --vcpkg-installed
+                                               "${VCPKG_INSTALLED_DIR}"
+        )
+      endif ()
+      add_custom_target(
+        openblack_desktop_zip
+        COMMAND
+          ${Python3_EXECUTABLE} -I
+          ${CMAKE_SOURCE_DIR}/tools/deploy/package_desktop.py --build-dir
+          $<TARGET_FILE_DIR:openblack> --out-dir
+          ${CMAKE_BINARY_DIR}/desktop-package/$<CONFIG> --license
+          ${CMAKE_SOURCE_DIR}/license ${OPENBLACK_VCPKG_INSTALLED_ARGUMENT} --os
+          ${OPENBLACK_DESKTOP_OS}
+        DEPENDS openblack
+        COMMENT "Pack the desktop game into openblack-${OPENBLACK_DESKTOP_OS}-x64.zip"
+        VERBATIM
+      )
+    endif ()
+  endif ()
 
   if (MSVC)
     # Debug builds create a debug console

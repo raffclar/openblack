@@ -122,6 +122,7 @@
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "ECS/TempleConstruction.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/TownDesire.h"
 #include "ECS/TownPlanning.h"
 #include "ECS/VillagerAfterDeath.h"
@@ -236,7 +237,9 @@ void InfluenceObject() // 060 INFLUENCE_OBJECT
 		PushObject(entt::null);
 		return;
 	}
-	PushObject(CreateScriptInfluence(player, radius, anti, transform->position, target));
+	// The ring starts at the map position of the thing, as each turn puts it there after this
+	const auto place = ecs::thing_map_place::FlatOf(registry, target);
+	PushObject(CreateScriptInfluence(player, radius, anti, {place.x, transform->position.y, place.y}, target));
 }
 
 void InfluencePosition() // 061 INFLUENCE_POSITION
@@ -363,9 +366,9 @@ void GetNearestTownOfPlayer() // 226 GET_NEAREST_TOWN_OF_PLAYER
 		std::vector<openblack::ecs::player_towns::Distance> towns;
 		for (const auto town : openblack::ecs::player_towns::InOrder(registry, player))
 		{
-			if (const auto* transform = registry.TryGet<const Transform>(town))
+			if (registry.AllOf<Transform>(town))
 			{
-				const auto at = openblack::map_coords::FromMetres({transform->position.x, transform->position.z});
+				const auto at = openblack::ecs::thing_map_place::Of(registry, town);
 				towns.push_back({.town = town, .metres = openblack::gutils::GetDistanceInMetres(from, at)});
 			}
 		}

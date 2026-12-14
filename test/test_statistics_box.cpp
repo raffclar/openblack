@@ -243,8 +243,21 @@ TEST(StatisticsBoxLayout, GraphBoxesScaleToTheirMostOrTheTallest)
 
 TEST(StatisticsBoxLayout, GuideLinesDoubleUntilSpreadOut)
 {
-	EXPECT_EQ(GuideStep(1.0f, 230.0f), 0.25f);
-	EXPECT_EQ(GuideStep(100.0f, 230.0f), 2.0f);
+	EXPECT_EQ(GuideStep(1.0f, 230), 0.25f);
+	EXPECT_EQ(GuideStep(100.0f, 230), 2.0f);
+}
+
+TEST(StatisticsBoxLayout, GuideLinesCompareWithAWholeQuarterOfTheLength)
+{
+	// A graph box 230 high: the quarter is 57, not 57.5. A range of 14.3 has 57.2 lines at the first step, too many.
+	EXPECT_EQ(GuideStep(14.3f, 230), 0.5f);
+	// At exactly the quarter, the step stays
+	EXPECT_EQ(GuideStep(14.25f, 230), 0.25f);
+	EXPECT_EQ(GuideStep(14.3f, 232), 0.25f);
+}
+
+TEST(StatisticsBoxLayout, GuideLinesAreBrighterEveryFourth)
+{
 	EXPECT_EQ(GuideColour(0, true), glm::vec4(1.0f));
 	EXPECT_FLOAT_EQ(GuideColour(4, false).a, 80.0f / 255.0f);
 	EXPECT_FLOAT_EQ(GuideColour(5, false).a, 16.0f / 255.0f);
@@ -262,6 +275,25 @@ TEST(StatisticsBoxLayout, LineGraphsRunFromTheLowestPointToTheHighest)
 	const auto empty = LinesScale({});
 	EXPECT_EQ(empty.lowest, 0.0f);
 	EXPECT_EQ(empty.highest, 1.0f);
+}
+
+TEST(StatisticsBoxLayout, LineGraphPointsAddTheStepToTheFloatPlaceBefore)
+{
+	// The graph of the box is 470 wide from 40: the points spread over 466 from 42
+	const auto three = LinePlaces(40, 470, 3);
+	ASSERT_EQ(three.size(), 3u);
+	EXPECT_EQ(three.at(0), 42.0f);
+	EXPECT_EQ(three.at(1), 275.0f);
+	EXPECT_EQ(three.at(2), 508.0f);
+	// With 7 points the step is 77.666664 and the sums of floats end under 508, so the last point is cut to 507
+	const auto seven = LinePlaces(40, 470, 7);
+	ASSERT_EQ(seven.size(), 7u);
+	EXPECT_EQ(LineStep(470, 7), 77.666664f);
+	EXPECT_EQ(static_cast<int>(seven.at(1)), 119);
+	EXPECT_EQ(static_cast<int>(seven.at(3)), 275);
+	EXPECT_EQ(static_cast<int>(seven.at(6)), 507);
+	EXPECT_TRUE(LinePlaces(40, 470, 1).size() == 1);
+	EXPECT_EQ(LineStep(470, 1), 0.0f);
 }
 
 TEST(StatisticsBoxLayout, TheLandsGiveSomePlayersOtherColours)

@@ -152,3 +152,11 @@ bool storm_clouds::StepDue(std::chrono::duration<float, std::milli>& sinceStep,
 	    std::chrono::duration<float, std::milli>(std::fmod((sinceStep - k_StepInterval).count(), k_StepInterval.count()));
 	return true;
 }
+
+bool storm_clouds::StepDueInFrame(std::chrono::duration<float, std::milli>& sinceStep,
+                                  std::chrono::duration<float, std::milli> frameTime, bool landDrawn) noexcept
+{
+	// The pace counts on in every frame
+	const bool due = StepDue(sinceStep, frameTime);
+	return due && landDrawn;
+}

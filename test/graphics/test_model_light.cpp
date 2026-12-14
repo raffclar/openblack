@@ -79,3 +79,22 @@ TEST(ModelLight, TheHandCarriesTheLightOnlyAboveASkyTypeOfOneAndAHalf)
 	// With the camera at the hand there is no direction: the light is at the hand
 	EXPECT_EQ(model_light::FrameLight(k_Hand, 0.0f, k_Hand, k_Night, std::nullopt), k_Hand);
 }
+
+TEST(ModelLight, TheHandIsHalfAsBrightAgainAsTheLandsLight)
+{
+	// Each channel is half as bright again, with the fraction dropped
+	EXPECT_EQ(model_light::HandColour({100.0f, 101.0f, 0.0f}), glm::vec3(150.0f, 151.0f, 0.0f));
+	EXPECT_EQ(model_light::HandColour({1.0f, 3.0f, 33.0f}), glm::vec3(1.0f, 4.0f, 49.0f));
+}
+
+TEST(ModelLight, TheHandColourStopsAt255)
+{
+	EXPECT_EQ(model_light::HandColour({170.0f, 171.0f, 255.0f}), glm::vec3(255.0f, 255.0f, 255.0f));
+	EXPECT_EQ(model_light::HandColour({169.0f, 0.0f, 0.0f}), glm::vec3(253.0f, 0.0f, 0.0f));
+}
+
+TEST(ModelLight, TheHandTakesItsLightAtAPointAndKeepsItsShade)
+{
+	// The shader reads a w below 0 as a point of light only; a w above 0 also gives a flat shade
+	EXPECT_LT(model_light::k_LitAtPoint, 0.0f);
+}

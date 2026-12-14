@@ -45,6 +45,7 @@
 #include "Enums.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Physics/LivingRules.h"
 #include "Resources/ResourcesInterface.h"
 #include "Utils.h"
 
@@ -91,6 +92,11 @@ StartSpread SpreadStartBody(const GCreatureInfo& info, const Rand& rand, const U
 
 float CreatureArchetype::DrawnScale(CreatureType species, float size)
 {
+	// With no meshes loaded the scale is as for a mesh that is not there
+	if (!Locator::resources::has_value())
+	{
+		return creature_morph::DrawnScale(size, 0.0f);
+	}
 	const auto meshId = creature::GetIdFromType(species, CreatureBody::Appearance::Base);
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	const auto restHeight =
@@ -161,6 +167,30 @@ void CreatureArchetype::ShowStrength(entt::entity creature)
 	}
 }
 
+void CreatureArchetype::ShowOwnSize(Registry& registry, entt::entity creature)
+{
+	auto* body = registry.TryGet<Creature>(creature);
+	if (body == nullptr)
+	{
+		return;
+	}
+	auto* transform = registry.TryGet<Transform>(creature);
+	TakeOwnSize(*body, transform);
+	if (transform != nullptr)
+	{
+		registry.SetDirty();
+	}
+}
+
+void CreatureArchetype::TakeOwnSize(Creature& body, Transform* transform)
+{
+	ShowAtSize(body, body.size);
+	if (transform != nullptr)
+	{
+		transform->scale = glm::vec3(DrawnScale(body.species, ShownSize(body)));
+	}
+}
+
 void CreatureArchetype::TakeLooks(Registry& registry, entt::entity creature)
 {
 	const auto* body = registry.TryGet<const Creature>(creature);
@@ -185,6 +215,16 @@ creature_morph::Morph CreatureArchetype::Targets(const Creature& creature, const
 	return targets;
 }
 
+float CreatureArchetype::Mass(const Creature& creature, const CreatureMorph* morph)
+{
+	if (morph == nullptr)
+	{
+		return physics::living::CreatureMass(ShownSize(creature), 0.0f, 0.0f);
+	}
+	const auto targets = Targets(creature, *morph);
+	return physics::living::CreatureMass(ShownSize(creature), targets.thinFat, targets.weakStrong);
+}
+
 void CreatureArchetype::PaintWithTarget(Registry& registry, entt::entity creature)
 {
 	const auto* body = registry.TryGet<const Creature>(creature);
@@ -207,6 +247,10 @@ bool CreatureArchetype::MorphStep(Registry& registry, entt::entity creature)
 	const auto targets = Targets(*body, *morph);
 	const auto refresh = creature_morph::RefreshDrawn(morph->drawn, targets);
 	morph->drawn = refresh.drawn;
+	if (refresh.vertices)
+	{
+		morph->vertices = targets;
+	}
 	if (refresh.animations)
 	{
 		++morph->revision;

@@ -722,12 +722,12 @@ bool TownSystem::CheckForClearAreaCoords(const map_coords::MapCoords& point, flo
 		{
 			for (const auto thing : map.GetAllInCell(cell))
 			{
-				const auto* transform = registry.TryGet<const Transform>(thing);
-				if (transform == nullptr || thing == ignore)
+				if (!registry.AllOf<Transform>(thing) || thing == ignore)
 				{
 					continue;
 				}
-				const float gap = gutils::GetDistanceInMetres(map_coords::FromMetres(glm::xz(transform->position)), point) -
+				// Each thing counts from its map position: a creature is where its last turn put it
+				const float gap = gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, thing), point) -
 				                  world_objects::SizeOf(thing).radius;
 				if (gap < radius && Blocks(registry, thing, filter))
 				{
@@ -940,11 +940,10 @@ void TownSystem::ProcessTurn()
 
 namespace
 {
-/// The adults and children that the town counted for its desires this turn
+/// The adults and children of the town now. The game counts each villager that joins or leaves the town.
 uint32_t CountedPeopleOf(const ecs::Registry& registry, entt::entity town)
 {
-	const auto* stats = registry.TryGet<const TownStats>(town);
-	return stats != nullptr ? stats->adults + stats->children : 0;
+	return registry.Valid(town) ? ecs::town_census::CountOf(registry, town).people : 0;
 }
 
 /// The town's wants that stay over their levels move its player's alignment, by the share of all the players' people
@@ -1301,10 +1300,7 @@ void TownSystem::ClaimTown(entt::entity town, PlayerNames player)
 		Locator::wonderSystem::value().TownJoinsPlayer(town);
 	}
 	// Its people count as converted to the player
-	if (const auto* stats = registry.TryGet<const TownStats>(town))
-	{
-		player_statistics::CountConverted(registry, player, stats->adults + stats->children);
-	}
+	player_statistics::CountConverted(registry, player, CountedPeopleOf(registry, town));
 	// The miracles it offers go from its old player to its new one
 	if (Locator::spellIconSystem::has_value())
 	{
@@ -1395,14 +1391,8 @@ void TownSystem::RemoveTown(entt::entity town)
 	{
 		Locator::worshipSiteSystem::value().TownRemoved(town);
 	}
-	// All the building sites in its list go, also the sites that a script shared with it
-	for (const auto building : construction::SitesOfTown(town))
-	{
-		while (construction::SiteOf(town, building) != nullptr)
-		{
-			construction::CloseTownsSite(building, town);
-		}
-	}
+	// All the building sites in its list go, the newest first, also the sites that a script shared with it
+	construction::CloseSitesOfTown(town);
 	// The missionaries that preach in it stop
 	villager_disciple_work::StopMissionariesIn(town);
 	// Its animals, its reward chests, its desire flags and the list of all the towns let it go
@@ -1471,27 +1461,40 @@ void TownSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, bool landD
 		particles.Delete(entry.second);
 		return true;
 	});
-	// The step of the symbols makes and removes no totem and no town. Thus one walk of their stores gives the links of
-	// all the centres
-	_frameLinks = town_centre_links::Links::Of(*_registry);
-	_registry->Each<const Abode>([&](entt::entity entity, const Abode& abode) {
+	// The step of the symbols makes and removes no totem, no town, no player and no component that moves a drawn place.
+	// Thus one walk of their stores gives the links of all the centres, and one finder gives the drawn places of their
+	// totems. One count of the players gives the players of all the centres.
+	_frameLinks.Refresh(*_registry);
+	_frameLinksCurrent = true;
+	_frameDrawnPlaces.emplace(*_registry);
+	_framePlayerNumbers = ecs::game_players::Count();
+	// The centres that show the symbols, in the order of the walk of the abodes. A town centre shows the symbols from
+	// when its town finishes it.
+	_symbolCentres.clear();
+	_registry->Each<const Abode>([this](entt::entity entity, const Abode& abode) {
 		if (abode.type != AbodeNumber::TownCentre)
 		{
 			return;
 		}
-		// A town centre shows the symbols from when its town finishes it
 		const auto* progress = _registry->TryGet<const BuildProgress>(entity);
-		if (!ecs::town_centre_parts::ShowsBeliefSymbols(progress != nullptr ? std::optional(progress->built) : std::nullopt))
+		if (ecs::town_centre_parts::ShowsBeliefSymbols(progress != nullptr ? std::optional(progress->built) : std::nullopt))
 		{
-			return;
+			_symbolCentres.push_back(entity);
 		}
+	});
+	// Each centre that shows the symbols has a running effect. A centre whose effect ended, or that has none, starts a
+	// new effect. A start draws no random number and changes nothing that a step reads. Thus all the starts can come
+	// before the steps.
+	_symbolEffects.clear();
+	for (const auto entity : _symbolCentres)
+	{
 		auto found = _beliefSymbols.find(entity);
 		if (found == _beliefSymbols.end() || !particles.IsRunning(found->second))
 		{
 			const auto effect = particles.Start(ParticleType::TownBelief, glm::vec3(0.0f), 1.0f);
 			if (effect == ParticleRuleSystemInterface::k_NoEffect)
 			{
-				return;
+				continue;
 			}
 			particles.AddTarget(effect, entity);
 			found = _beliefSymbols.insert_or_assign(entity, effect).first;
@@ -1499,17 +1502,30 @@ void TownSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, bool landD
 		// The world's particle draw leaves the symbols out, also after a load. The renderer draws them just after the
 		// centre's column.
 		particles.SetDrawnAlone(found->second);
-		if (step.has_value())
-		{
-			particles.ProcessByFrame(found->second, *step);
-		}
-	});
-	_frameLinks.reset();
+		_symbolEffects.push_back(found->second);
+	}
+	if (step.has_value())
+	{
+		particles.ProcessManyByFrame(_symbolEffects, *step);
+	}
+	_frameLinksCurrent = false;
+	_frameDrawnPlaces.reset();
+	_framePlayerNumbers.reset();
 }
 
 const town_centre_links::Links* TownSystem::FrameLinks() const
 {
-	return _frameLinks.has_value() ? &*_frameLinks : nullptr;
+	return _frameLinksCurrent ? &_frameLinks : nullptr;
+}
+
+const drawn_place::DrawnPlaces* TownSystem::FrameDrawnPlaces() const
+{
+	return _frameDrawnPlaces.has_value() ? &*_frameDrawnPlaces : nullptr;
+}
+
+std::optional<size_t> TownSystem::FramePlayerNumbers() const
+{
+	return _framePlayerNumbers;
 }
 
 std::span<const entt::entity> TownSystem::CentresInDrawOrder() const

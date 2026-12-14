@@ -54,7 +54,7 @@ public:
 	bool Load(uint32_t slot) override;
 	[[nodiscard]] std::vector<uint8_t> WorldState() override;
 	void PrepareWorldState() override;
-	[[nodiscard]] std::function<std::vector<uint8_t>()> WorldStateLater() override;
+	[[nodiscard]] std::function<void(const WorldStateSink&)> WorldStateLater() override;
 	bool LoadWorldState(std::span<const uint8_t> bytes) override;
 	bool LoadServerWorldState(std::span<const uint8_t> bytes) override;
 	bool Delete(uint32_t slot) override;
@@ -81,6 +81,7 @@ public:
 	[[nodiscard]] gamesave::ChallengePictureCells ChallengePictureCells(uint32_t place) override;
 	void SetShowBox(ShowBox show) override { _showBox = std::move(show); }
 	void SetReportProblem(ReportProblem report) override { _reportProblem = std::move(report); }
+	void SetHelpRecordFile(HelpRecordFile file) override { _helpRecordFile = std::move(file); }
 	void ReportWriteProblems() override;
 
 private:
@@ -222,6 +223,8 @@ private:
 	/// that cast the spell decides who pays for it: the hand, an icon of a worship site, a creature or another object.
 	/// Then the stones of each player take the order of the list of the player in the file.
 	void ImportVanillaOtherCasts(const gamesave::VanillaWorld& world, VanillaMade& made);
+	/// Each missionary that preaches in a town of the file continues to preach. Its reaction comes with the reactions.
+	void ImportVanillaMissionaries(const gamesave::VanillaWorld& world, VanillaMade& made);
 	/// The reactions of the file replace the reactions of the land, when all the things of the file are made. Each living
 	/// thing of the file remembers the kinds of reaction that it took up.
 	void ImportVanillaReactions(const gamesave::VanillaWorld& world, const VanillaMade& made);
@@ -245,6 +248,7 @@ private:
 	[[nodiscard]] ecs::save_files::BackgroundWriter& Writer() const;
 
 	ReportProblem _reportProblem;
+	HelpRecordFile _helpRecordFile;
 	/// The saves whose world files the writer did not write completely, and that the player is not told of yet. The
 	/// writer's thread counts them.
 	std::shared_ptr<std::atomic<uint32_t>> _writeProblems {std::make_shared<std::atomic<uint32_t>>(0)};

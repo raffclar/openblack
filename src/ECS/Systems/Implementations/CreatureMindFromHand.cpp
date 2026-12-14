@@ -265,7 +265,7 @@ CreatureMindSystem::ShownActivity(entt::entity creature, CreatureMindState& mind
 		return std::nullopt;
 	}
 	const auto usefulness = ActivityUsefulness(creature, mind, desire, *whole) *
-	                        mind_detail::Nearness(registry, creature, at->position, *whole, belief->place,
+	                        mind_detail::Nearness(registry, creature, *whole, belief->place,
 	                                              tables->rules.at(static_cast<size_t>(desire)).distanceWeight);
 	return ChosenActivity {.whole = *whole, .kind = *kind, .usefulness = usefulness};
 }
@@ -363,8 +363,7 @@ std::optional<Desire> CreatureMindSystem::DesireForShownThing(entt::entity creat
 			{
 				continue;
 			}
-			const auto nearness =
-			    mind_detail::Nearness(registry, creature, at->position, *whole, wholeBelief->place, rule.distanceWeight);
+			const auto nearness = mind_detail::Nearness(registry, creature, *whole, wholeBelief->place, rule.distanceWeight);
 			aboutWhole.push_back({.desire = desire,
 			                      .strength = state.value,
 			                      .usefulness = ActivityUsefulness(creature, mind, desire, *whole) * nearness});

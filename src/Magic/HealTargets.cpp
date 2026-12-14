@@ -51,7 +51,7 @@ std::vector<entt::entity> openblack::magic::FindHealTargets(const map_coords::Ma
 				return targets;
 			}
 			// Closer than the radius across the land, measured in whole map units and then exactly; heights don't count
-			const auto at = map_coords::FromMetres({candidate.position.x, candidate.position.z});
+			const map_coords::MapCoords at {.x = candidate.place.x, .z = candidate.place.z};
 			if (!(gutils::GetDistanceInMetres(from, at) < radius) || !candidate.living || !candidate.healable)
 			{
 				continue;

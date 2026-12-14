@@ -14,8 +14,6 @@
 #include <algorithm>
 #include <optional>
 
-#include <glm/gtx/vec_swizzle.hpp>
-
 #include "3D/LandIslandInterface.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Audio/AtmosAudio.h"
@@ -93,10 +91,15 @@ void GameAudioSystem::ProcessMusicTurn(glm::vec3 camera, bool inCitadel)
 		    .transitionFinished = director.IsWideScreenTransitionFinished(),
 		});
 	}
+	// The height of the land under the camera is the height of one map corner (see CornerUnderCamera)
+	const auto corner = audio::game_music_turn::CornerUnderCamera(camera);
+	const float groundHeight = corner.has_value() ? static_cast<float>(Locator::terrainSystem::value().CornerUnits(*corner)) *
+	                                                    LandIslandInterface::k_HeightUnit
+	                                              : 0.0f;
 	auto music = audio::game_music_turn::InputsAt({
 	    .turn = Locator::time::value().GetTurn(),
 	    .camera = camera,
-	    .groundHeight = Locator::terrainSystem::value().GetHeightAt(glm::xz(camera)),
+	    .groundHeight = groundHeight,
 	    .inCitadel = inCitadel,
 	    .alignment = alignment.GetCameraAlignment(),
 	    .playerAlignment = alignment.GetPlayerAlignment(

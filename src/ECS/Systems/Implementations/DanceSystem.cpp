@@ -40,6 +40,7 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/DanceRules.h"
 #include "ECS/Dances.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/ListOrder.h"
 #include "ECS/Registry.h"
@@ -152,12 +153,7 @@ bool Available(entt::entity thing)
 	{
 		return false;
 	}
-	const auto* action = registry.TryGet<const LivingAction>(thing);
-	if (action == nullptr || !registry.AllOf<Villager>(thing) || !Locator::livingActionSystem::has_value())
-	{
-		return true;
-	}
-	return Locator::livingActionSystem::value().VillagerGetState(*action, LivingAction::Index::Top) != VillagerStates::Dying;
+	return !ecs::IsDyingVillager(registry, thing);
 }
 } // namespace
 

@@ -25,6 +25,7 @@
 
 #include <ComputerSettings.h>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <spdlog/common.h>
 
@@ -38,6 +39,7 @@
 #include "Common/Zoomer.h"
 #include "Creature/BonusCreatures.h"
 #include "Creature/CreatureFight.h"
+#include "Debug/ScreenshotSeries.h"
 #include "Debug/SimRun.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Debug/TestbedScenarioChecks.h"
@@ -161,6 +163,8 @@ struct Arguments
 	bool startTestbed {false};
 	/// Start on the network map for 32 gods rather than startLevel
 	bool startGodsRingMap {false};
+	/// Tools: the god slots that no player holds stay empty (--no-computer-gods)
+	bool leaveSlotsEmpty {false};
 	/// Start on the land that the land generator makes from these choices rather than startLevel
 	std::optional<generated_land::Choices> startGeneratedLand;
 	/// Log frame time statistics every so many frames, never when 0
@@ -184,6 +188,8 @@ struct Arguments
 	bool warmUpFirstFrame {true};
 	/// Encode some of the draws on worker threads at the same time as the game's thread
 	bool parallelDrawEncode {false};
+	/// How the renderer walks the things with a model: kept, full or check
+	std::string instanceWalk {"kept"};
 	/// The https:// origin of the lobby, none for no online services
 	std::optional<std::string> lobbyOrigin;
 	std::optional<std::string> lobbyTestAuthorities;
@@ -240,19 +246,27 @@ struct Arguments
 	/// A testbed scenario to run as the game starts, by its id, and how to measure its crowd if it has one
 	std::optional<ScenarioRequest> scenario;
 	std::optional<std::pair</* frame number */ uint32_t, /* output */ std::filesystem::path>> requestScreenshot;
+	/// For tools: more pictures after the first picture of requestScreenshot, to record the game in motion
+	std::optional<screenshot_series::Series> screenshotSeries;
 	/// For tests: the frame at which the renderer makes the graphics device again, as after a lost device
 	std::optional<uint32_t> deviceRestoreFrame;
 	/// For tests: the frame at which the renderer loses the graphics device, finds the loss and makes the device again
 	std::optional<uint32_t> deviceLossFrame;
+	/// For tests: the frame after which the window gets a new size, and that size, so that two runs change the size at
+	/// the same frame
+	std::optional<std::pair</* frame number */ uint32_t, /* size */ glm::ivec2>> resizeWindow;
 	/// For developers: what the check does when turn code uses the graphics, the renderer or the audio directly (see
 	/// MainThreadQueue). Off by default.
 	TurnApiCheck turnApiCheck {};
 	/// For developers: what the check does when the draw reads the registries of the world, not the drawn copy (see
 	/// ecs::DrawReadWatch). Off by default.
 	ecs::DrawReadCheck drawReadCheck {};
-	/// When the turns of the next frame play on another thread beside the end of the draw of this frame (deviation row
-	/// 153). By default only on the map for 32 gods. Developers can make it always or never.
-	turn_beside_draw::Mode turnBesideDraw {turn_beside_draw::Mode::ByLand};
+	/// When the turns of the next frame play on another thread beside the draw of this frame (deviation row 153). By
+	/// default on all lands. Developers can make it never, or only on the map for 32 gods.
+	turn_beside_draw::Mode turnBesideDraw {turn_beside_draw::Mode::On};
+	/// With the "maximum detail" option on, the encode of a frame runs beside the steps of the next frame (deviation row
+	/// 294). Developers can turn it off.
+	bool encodeOverlap {true};
 	/// The port of 127.0.0.1 the debug inspector's server listens on, in builds with it; none to not start it
 	std::optional<uint16_t> inspectPort;
 	/// The fight autopilot to start with the inspector, and the folder for the files of the fight transcript
@@ -326,9 +340,11 @@ public:
 	[[nodiscard]] int32_t FrameRate() const override { return _statisticsFrameRate.Rate(); }
 	/// The audio of a turn of the temple
 	void PlayTempleAudioTurn() override;
-	/// The tools that act before each turn: the testbed scenario of a network game
+	/// The tools that act before each turn: the testbed scenario of a network game. An encode beside the game's thread
+	/// ends first, because a turn changes the world that the encode reads.
 	void BeforeTurn() override
 	{
+		FinishFrameBeside();
 		if (_scenarioTurn)
 		{
 			_scenarioTurn();
@@ -353,6 +369,7 @@ public:
 	/// The parts of the start of the world that the view of the player does
 	void StartupStep(std::string_view step) override;
 	[[nodiscard]] const gui::TextDatabase* MakeInterface() override;
+	[[nodiscard]] bool PlaysSoundSamples() const override { return true; }
 	void StartPlayView() override;
 	void BeforeFirstFrame(bool continued) override;
 	/// What the steps of one frame share
@@ -372,6 +389,9 @@ public:
 	void StartFrame(FrameState& frame);
 	/// The keys, the mouse buttons and the pointer of the frame
 	void UpdateInput();
+	/// While the game stops for a minimised window, it reads only the events of the window and the request to close. The
+	/// other events go away, because a minimised window gets no input.
+	void ReadWindowEvents();
 	/// The debug windows. It returns false when the game must stop.
 	bool UpdateDebugGui();
 	/// The editor's camera, the creature's camera and the creature's cave
@@ -439,6 +459,11 @@ public:
 	[[nodiscard]] bool DialogueSkipKeyDown() const;
 	/// The things in view are made ready for the draw of this frame
 	void UpdateEntitiesFrame(std::chrono::microseconds deltaTime);
+	/// A held frame makes the things in view ready again for the camera that it draws from. It does again only the parts
+	/// that depend on the camera: the animations get no time, and no thing of the world changes.
+	void RefreshHeldView();
+	/// The count of the inspector's queries that can change what a held frame draws: zero without the inspector
+	[[nodiscard]] static uint64_t InspectorViewWrites();
 	/// The keys of the camera, after the camera moved. They move the camera in the next frame.
 	void UpdateCameraKeys(std::chrono::microseconds deltaTime);
 	/// Whether the camera reads its keys in this frame. In the temple, without the interface or while a box has the
@@ -518,6 +543,8 @@ public:
 	/// The code that the program ends with. A run of a scenario's checks sets it from the verdict.
 	void SetExitCode(int code) { _exitCode = code; }
 	[[nodiscard]] int GetExitCode() const { return _exitCode; }
+	/// True when Initialize stopped because the player closed the first-start window, and not because of a failure
+	[[nodiscard]] bool ClosedBeforeStart() const noexcept { return _closedBeforeStart; }
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	/// The verdict of the scenario that ran last, as the inspector tells it. None until a scenario has a verdict.
 	void SetScenarioChecks(testbed_scenarios::checks::Report report) { _scenarioChecks = std::move(report); }
@@ -598,6 +625,9 @@ private:
 	/// A first start: the new player's box asks for the player's name before the first land loads. False when the
 	/// window was closed meanwhile
 	bool AskForNewPlayer();
+	/// The desktop game with no install: the first-start window signs in to the site and gets the game files (deviation
+	/// 313). Gives the folder of the game files, or nothing when the player closed the window.
+	std::optional<std::filesystem::path> RunFirstStartWindow();
 	/// Gives the current profile of the new player to the game interface and to its page of players
 	void ShowNewPlayerProfile();
 	/// The -SKIRMISH switch: the skirmish box asks for the land before the first land loads. Gives the land picked, or
@@ -627,11 +657,26 @@ private:
 	/// windows have names of their own.
 	void WatchDrawReads(bool drawing, bool debugWindows = false);
 	void ReportDrawReadCheck() const;
-	/// The turns of the next frame start on another thread, beside the end of the draw of this frame, when nothing that
-	/// the end of the frame does changes what they read. Gives true when they started.
-	bool StartTurnsBesideDraw();
+	/// The switch and the land let the turns of the next frame play beside the draw of this frame
+	[[nodiscard]] bool TurnsPlayBesideDraw() const;
+	/// The turns of the next frame start on another thread, beside the draw of this frame, when nothing that the end of
+	/// the frame does changes what they read. Gives true when they started. Beside the encode, the draw reads only the
+	/// drawn copy, and the thread of the turns first finishes the checksum that waits for the draw.
+	bool StartTurnsBesideDraw(bool besideEncode);
 	/// The main thread waits for the turns that started beside the draw, and does the work that they gave it
 	void FinishTurnsBesideDraw();
+	/// The switch and the "maximum detail" option let the encode of a frame run beside the steps of the next frame
+	/// (deviation row 294). Then the turns do not play beside the draw.
+	[[nodiscard]] bool EncodeOverlapOn() const;
+	/// The encode of this frame runs on the encode thread, beside the steps of the next frame, when the end of this frame
+	/// reads nothing of the encode: no picture, no load, no temple entry and no change of the window or the device.
+	[[nodiscard]] bool EncodesFrameBeside(bool pictureWanted) const;
+	/// The game's thread waits for the encode that runs beside it, draws the debug windows and ends the frame of that
+	/// encode. It does nothing when no encode runs beside it. Call it before a change of what that encode reads.
+	void FinishFrameBeside();
+	/// A turn can play in the turns step of this frame. A turn changes the world that the encode beside the game's
+	/// thread does not read, but it can load a land or give work to the graphics. Thus that encode ends first.
+	[[nodiscard]] bool TurnCanPlay() const;
 	/// In a run that a tool steps, a frame while the tool holds the game only gives the answers to the tool. Gives true
 	/// when the game skips the rest of the frame.
 	bool ServeHeldRun();
@@ -640,11 +685,13 @@ private:
 	const LoadTimer::Clock::time_point _launchTime {LoadTimer::Clock::now()};
 	/// The size drawn at, following the window's
 	windowing::SizeFollower _windowSize;
+	/// Whether the window is an icon, for the log
+	windowing::IconFollower _windowIcon;
 	/// The openblack commit of this build, from the version file next to the game
 	build_version::BuildVersion _buildVersion;
 
-	/// path to Lionhead Studios Ltd/Black & White folder
-	const std::filesystem::path _gamePath;
+	/// path to Lionhead Studios Ltd/Black & White folder, or the folder of the game files that the first-start window got
+	std::filesystem::path _gamePath;
 
 	std::filesystem::path _startMap;
 	std::string _playVideo;
@@ -662,12 +709,17 @@ private:
 	std::optional<std::filesystem::path> _challengePath;
 	bool _startTestbed {false};
 	bool _startGodsRingMap {false};
+	bool _leaveSlotsEmpty {false};
 	std::optional<generated_land::Choices> _startGeneratedLand;
 	std::optional<ScenarioRequest> _scenarioRequest;
 	/// The frame started while a turn waited, in a game that steps deterministically
 	bool _frameWithoutTime {false};
 	/// The frame only draws a picture while the tool holds the run after a step with a fixed frame time
 	bool _onlyDrawsHeldFrame {false};
+	/// The view and projection of the camera that last made the things in view ready for a draw
+	std::optional<glm::mat4> _entitiesReadyFor;
+	/// The count of the inspector's queries that change the view when the things in view were last made ready
+	uint64_t _entitiesReadyAtWrites {0};
 	/// The tool held the run in the frames before this frame, so they did not play
 	bool _heldBefore {false};
 	/// The time that the last frame that played gave to the animations of the frames
@@ -729,6 +781,8 @@ private:
 	bool _testbedWindow {true};
 #endif
 	bool _quitRequested {false};
+	/// The player closed the first-start window, so the game stops with no failure
+	bool _closedBeforeStart {false};
 	/// The player closed the window. The game ends at the end of a frame outside a script's cut scene.
 	bool _closeAsked {false};
 
@@ -1006,16 +1060,23 @@ private:
 	void PlaceScreenLabels();
 
 	std::optional<std::pair</* frame number */ uint32_t, /* output */ std::filesystem::path>> _requestScreenshot;
+	/// For tools: the series of pictures that gives the next picture after each picture of it
+	std::optional<screenshot_series::Series> _screenshotSeries;
 	/// For tests: the frame at which the renderer makes the graphics device again
 	std::optional<uint32_t> _deviceRestoreFrame;
 	/// For tests: the frame at which the renderer loses the graphics device
 	std::optional<uint32_t> _deviceLossFrame;
+	/// For tests: the frame after which the window gets a new size, and that size
+	std::optional<std::pair<uint32_t, glm::ivec2>> _resizeWindow;
 	/// What the check of the turn's calls does
 	TurnApiCheck _turnApiCheck {};
 	/// Counts the reads of the registries that the draw makes (see ecs::DrawReadWatch)
 	ecs::DrawReadWatch _drawReadWatch;
 	/// When the turns of the next frame play beside the draw of this frame (deviation row 153)
-	turn_beside_draw::Mode _turnBesideDraw {turn_beside_draw::Mode::ByLand};
+	turn_beside_draw::Mode _turnBesideDraw {turn_beside_draw::Mode::On};
+	/// With the "maximum detail" option on, the encode of a frame runs beside the steps of the next frame (deviation row
+	/// 294)
+	bool _encodeOverlap {true};
 	/// The inspector gave its answers before this frame, while the tool held the game, so the frame does not ask it again
 	bool _inspectorServedEarly {false};
 	/// The requested screenshot leaves the debug windows out

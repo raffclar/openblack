@@ -46,7 +46,8 @@ struct GameRecord
 /// The record a file holds, none if it isn't one (no port or pid)
 [[nodiscard]] std::optional<GameRecord> FromJson(const Json& value);
 
-/// The shared folder: openblack-inspector in the system's temporary directory
+/// The shared folder: the one the environment variable OPENBLACK_INSPECTOR_FOLDER names, else openblack-inspector in
+/// the system's temporary directory
 [[nodiscard]] std::filesystem::path DefaultFolder();
 /// A game's file in a folder: <pid>.json
 [[nodiscard]] std::filesystem::path FileFor(const std::filesystem::path& folder, uint32_t pid);
@@ -70,8 +71,13 @@ struct Revision
 };
 [[nodiscard]] Revision ReadRevision(const std::filesystem::path& worktree);
 
+/// The folder of a stored master build (the one named by its commit, inside a "master-bin" folder) that holds the
+/// executable, none for any other executable
+[[nodiscard]] std::optional<std::filesystem::path> StoredBuildFolder(const std::filesystem::path& executable);
+
 /// The worktree a game was built from: the one holding the source folder it was built from, when it was built with one
-/// that is still there (builds needn't live inside their worktree), else the one holding the executable
+/// that is still there (builds needn't live inside their worktree), else the one holding the executable; a stored master build
+/// is named by its own folder
 [[nodiscard]] std::optional<std::filesystem::path> GameWorktree(const std::filesystem::path& builtFrom,
                                                                 const std::filesystem::path& executable);
 
@@ -100,6 +106,9 @@ public:
 	[[nodiscard]] const std::filesystem::path& Path() const { return _path; }
 	/// Whether the file could be written last time it was
 	[[nodiscard]] bool Written() const { return _written; }
+	/// What the game says of itself in a ping: the record and the path of this file. A tool that found the game by its
+	/// port only then knows the folder to search for it and for other games.
+	[[nodiscard]] Json Identity() const;
 
 private:
 	void Write();

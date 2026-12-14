@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -62,6 +63,9 @@ public:
 	/// The name of the open debug window that would take the event for itself, such as the editor taking a press of the
 	/// left button on the land; empty when the game gets it
 	[[nodiscard]] virtual std::string WindowTakingEvent([[maybe_unused]] const SDL_Event& event) const noexcept { return {}; }
+	/// The name of the open debug window under a pixel of the screen. The hand takes no press of a button while the
+	/// pointer is over a debug window. Empty when no window is there, or when the windows do not take the mouse.
+	[[nodiscard]] virtual std::string WindowUnder([[maybe_unused]] int x, [[maybe_unused]] int y) const noexcept { return {}; }
 	/// A step of the way to a button in a window: a label or a number the window pushed, as its scopes are named
 	using ButtonPathStep = std::variant<std::string, int32_t>;
 	/// Presses a button of an open window by the labels and numbers leading to it, the button's label last, as a click
@@ -85,6 +89,11 @@ public:
 	/// Then a click of the inspector on a debug window goes to that window, as a click of the player does.
 	virtual void FollowDrivenPointer([[maybe_unused]] bool follow) noexcept {}
 	virtual bool Loop() noexcept = 0;
+	/// Makes a frame of the debug GUI that holds only the windows of the content, and none of the debug windows. The
+	/// first-start window uses it before the game files are there. Draw shows the frame.
+	virtual void LoopWith([[maybe_unused]] const std::function<void()>& content) noexcept {}
+	/// Gives an event to the windows of LoopWith only. No debug window and no rule of the debug windows takes it.
+	virtual void ProcessContentEvent([[maybe_unused]] const SDL_Event& event) noexcept {}
 	virtual void Draw() noexcept = 0;
 	/// Draws nothing in each way that the debug windows draw, so that the graphics card makes its states before the
 	/// first frame of the game

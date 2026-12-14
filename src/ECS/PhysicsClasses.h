@@ -90,6 +90,9 @@ struct ClassFacts
 	bool unclampedMass {false};
 	/// The model a gate, the piper's cave, the phone box or a vortex collides with
 	std::optional<uint32_t> collisionMesh;
+	/// Its body lies over the shape of the land: each point of its model goes up by the land under it, less the land
+	/// under the model's origin. A model that follows the land does this, and the physical shield's dome too.
+	bool followsLand {false};
 };
 
 /// What deciding an object's kind needs from the rest of the game
@@ -134,7 +137,7 @@ struct ClassInputs
 
 /// An object's weight: its table weight times its scale cubed
 [[nodiscard]] float Weight(float infoWeight, float scale);
-/// A body's mass from its object's weight: never below a hundredth
+/// A body's mass from its object's weight: never below a hundredth, and a hundredth for a weight that is not a number
 [[nodiscard]] float BodyMass(float weight);
 
 } // namespace openblack::ecs::physics_classes

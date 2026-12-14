@@ -121,3 +121,32 @@ TEST(DrawOrder, TheLandComesAfterTheSeaAndBeforeWhatStandsOnIt)
 	EXPECT_LT(static_cast<uint8_t>(RenderPass::Sky), static_cast<uint8_t>(RenderPass::Land));
 	EXPECT_LT(static_cast<uint8_t>(RenderPass::Land), static_cast<uint8_t>(RenderPass::Main));
 }
+
+TEST(DrawOrder, TextureKeyComesFromTheTextureOnly)
+{
+	const std::array<uint8_t, 300> texels {1, 2, 3};
+	// The same texture gets the same key in each run, whichever handle the device gives it
+	EXPECT_EQ(draw_order::TextureKey("24", 256, 256, 1, 50, texels), draw_order::TextureKey("24", 256, 256, 1, 50, texels));
+	// Another name, size, format or texels gives another key here
+	const auto key = draw_order::TextureKey("24", 256, 256, 1, 50, texels);
+	EXPECT_NE(key, draw_order::TextureKey("2d", 256, 256, 1, 50, texels));
+	EXPECT_NE(key, draw_order::TextureKey("24", 128, 256, 1, 50, texels));
+	EXPECT_NE(key, draw_order::TextureKey("24", 256, 256, 1, 37, texels));
+	EXPECT_NE(key, draw_order::TextureKey("24", 256, 256, 1, 50, {}));
+}
+
+TEST(DrawOrder, TextureKeyIsNeverAReservedKey)
+{
+	for (uint16_t width = 1; width < 2000; ++width)
+	{
+		const auto key = draw_order::TextureKey("Eyelid", width, 1, 1, 47, {});
+		EXPECT_NE(key, draw_order::k_HandleOnlyTexture);
+		EXPECT_NE(key, UINT16_MAX);
+	}
+}
+
+TEST(DrawOrder, GroupKeyOfHandleOnlyTexturesIsNotTheKeyOfNone)
+{
+	EXPECT_NE(draw_order::GroupKey({.diffuse = draw_order::k_HandleOnlyTexture, .lightmap = UINT16_MAX, .snowed = false}),
+	          draw_order::GroupKey({}));
+}

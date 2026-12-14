@@ -37,11 +37,13 @@ enum class Step : uint8_t
 	VillagerNames,
 	/// The bubble of the advisors' tips
 	TipBubble,
+	/// The names of the tribal power round the hand and over the places where a miracle was cast
+	TribalPowerNames,
 };
 
 inline constexpr std::array k_Order {
     Step::ShieldDomes, Step::TownColumns,   Step::FloatingNumbers, Step::Rain,
-    Step::Snowfall,    Step::VillagerNames, Step::TipBubble,
+    Step::Snowfall,    Step::VillagerNames, Step::TipBubble,       Step::TribalPowerNames,
 };
 
 /// The group of labels in the world that a step submits, none for a step that is not a group of labels

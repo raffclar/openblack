@@ -107,6 +107,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturem(entt::meta_
 	    .Field<&components::CreatureMindState::paused>("paused")
 	    .Field<&components::CreatureMindState::mayAttackOwnPlayer>("mayAttackOwnPlayer")
 	    .Field<&components::CreatureMindState::showDesireOnHold>("showDesireOnHold")
+	    .Field<&components::CreatureMindState::showingDesire>("showingDesire")
 	    .Field<&components::CreatureMindState::heldSinceRestart>("heldSinceRestart")
 	    .Field<&components::CreatureMindState::releaseFeedback>("releaseFeedback")
 	    .Field<&components::CreatureMindState::releaseFeedbackTurns>("releaseFeedbackTurns")

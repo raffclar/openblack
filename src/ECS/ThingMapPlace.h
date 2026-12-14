@@ -10,8 +10,11 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 
 #include <entt/entity/entity.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 #include "3D/MapCoords.h"
 
@@ -31,9 +34,49 @@ namespace openblack::ecs::thing_map_place
 /// thing with no place is at the corner of the map.
 [[nodiscard]] map_coords::MapCoords Of(const Registry& registry, entt::entity thing);
 
-/// Where a thing is, as Of gives it, with the height of the thing above the land as the altitude. A thing with no metres
-/// has altitude 0.
+/// Where a thing is, as Of gives it, with the height of the thing above the land as the altitude. A creature that keeps
+/// the map position of its turn has the altitude of that turn (see TakeFromBody). A walker keeps its altitude while its
+/// walk moves it, so its altitude is the height of its body above the land under the body. A thing with no metres has
+/// altitude 0.
 [[nodiscard]] map_coords::MapCoords OfWithAltitude(const Registry& registry, entt::entity thing);
+
+/// The map position of the land that OfWithAltitude measures the height of a thing from, with altitude 0. For a walker
+/// that its walk holds, this is the land under the body. For any other thing, this is the place that Of gives.
+[[nodiscard]] map_coords::MapCoords AltitudeLandOf(const Registry& registry, entt::entity thing);
+
+/// Where a thing is, as Of gives it, as a point across the land in metres
+[[nodiscard]] glm::vec2 FlatOf(const Registry& registry, entt::entity thing);
+
+/// Where a thing is, as OfWithAltitude gives it, as a point in metres. The height is the height of the land at the map
+/// position plus the altitude. Without land, the height is the altitude.
+[[nodiscard]] glm::vec3 PointOf(const Registry& registry, entt::entity thing);
+
+/// The map position of where a body stands: x and z by ToFixed, and the height of the body above the land at that map
+/// position as the altitude. A thing with no metres is at the corner of the map.
+[[nodiscard]] map_coords::MapCoords FromBody(const Registry& registry, entt::entity thing);
+
+/// Whether the turn of a creature moves its map position to where its body stands. The map position stays when the body
+/// is off the map, and when another creature carries the creature.
+[[nodiscard]] constexpr bool TurnMovesPlace(const map_coords::MapCoords& body, bool carriedByCreature)
+{
+	return map_coords::InBounds(body) && !carriedByCreature;
+}
+
+/// The turn of a creature takes its map position from where its body stands (see FromBody and TurnMovesPlace). The
+/// creature keeps this map position and its altitude until its next turn, also while its walk or its side step moves it
+/// (see FollowWalk). The map position before the move stays in MapPlace::before for the looks of the turn (see
+/// TurnLooksFrom). Gives true when the map position moved.
+bool TakeFromBody(Registry& registry, entt::entity creature, bool carriedByCreature);
+
+/// The map position that the looks of the turn of a creature see the land from: the map position that the creature had
+/// before its turn moved it. The looks come with that move, so a creature that its turn did not move does not look: its
+/// body is off the map, another creature carries it, or a hand holds it.
+[[nodiscard]] std::optional<map_coords::MapCoords> TurnLooksFrom(const Registry& registry, entt::entity creature);
+
+/// A thing that only its body moved keeps the map position that it had: its walk, or the side step before a catch.
+/// `from` is the x and z of its metres before the body moved. A thing that something else moved since it got its map
+/// position keeps nothing.
+void FollowWalk(Registry& registry, entt::entity thing, glm::vec2 from);
 
 /// Gives a thing the exact map position that the game puts it at, where its metres are now. A walker's walk and an
 /// animal's turn also start from this map position. A thing with no metres gets nothing.

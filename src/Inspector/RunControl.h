@@ -188,4 +188,9 @@ private:
 /// is answered as loading, so that none reads the testbed without the scenario's things.
 [[nodiscard]] std::optional<std::string> ScenarioLoading(const std::optional<std::string_view>& scenario);
 
+/// Whether a query that writes can change what the land's draw list holds: an edit or an act of the editor that makes,
+/// moves, turns or takes out a thing. Then the draw list is made again, and the next picture of a held run makes the
+/// things in view ready again. A picture, the input and the camera do not change the things on the land.
+[[nodiscard]] bool WriteChangesHeldView(std::string_view query);
+
 } // namespace openblack::inspector

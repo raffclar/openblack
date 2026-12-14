@@ -33,6 +33,8 @@ constexpr glm::vec2 k_ShieldSpot {0.0f, 40.0f};
 /// On the second land, from the middle of the land: a hut east of the player's first town, and open land south east
 constexpr glm::vec2 k_LandTwoHut {1045.0f, 675.0f};
 constexpr glm::vec2 k_LandTwoDome {1100.0f, 640.0f};
+/// A slope of the second land west of the hut that rises about one metre in six
+constexpr glm::vec2 k_LandTwoSlope {885.0f, 670.0f};
 /// The first town of the player on the second land. The hut is east of it.
 constexpr uint32_t k_LandTwoFirstTown = 0;
 /// The patches of sand and snow, from the middle of the map
@@ -629,6 +631,25 @@ void AddForests(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "miracles.forest_camera_bookmark_jump",
+	    .name = "Forest: a bookmark jump takes the camera from its path",
+	    .facet = Facet::Miracles,
+	    .description = "A forest cast by hand on grass north of the middle. Eight seconds after the cast, the player "
+	                   "puts bookmark 1 on the land 150 metres east and north of the middle and presses its key.",
+	    .expected = "The camera glides onto the forest's path and follows it until the key. Then the path stops at once, "
+	                "and the camera flies to the bookmark and stays there, as in the original game. The end of the "
+	                "forest's animation does not move the camera.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-20.0f, 20.0f}, {20.0f, 60.0f}}},
+	    .miracles = {{.type = MagicType::Forest,
+	                  .point = {0.0f, 40.0f},
+	                  .handOffset = {0.0f, 40.0f},
+	                  .delaySeconds = 0.5f,
+	                  .byHand = true}},
+	    .commands = {{.kind = Kind::FlyToBookmark, .delaySeconds = 8.5f, .point = {150.0f, 150.0f}, .value = 0}},
+	});
+
+	all.push_back({
 	    .id = "miracles.forest_withers",
 	    .name = "Forest grows, then withers once let go",
 	    .facet = Facet::Miracles,
@@ -746,6 +767,33 @@ void AddLandTwoShields(std::vector<Scenario>& all)
 	    .hand = HandHold {.offset = k_LandTwoHut + glm::vec2(0.0f, -10.0f), .height = 8.0f},
 	});
 }
+
+void AddShieldOnSlope(std::vector<Scenario>& all)
+{
+	all.push_back({
+	    .id = "miracles.l2_physical_shield_on_slope",
+	    .name = "A physical shield on a slope of the second land",
+	    .facet = Facet::Miracles,
+	    .description = "The second land of the story. A physical shield rises on a slope west of the first town's hut.",
+	    .expected = "The dome takes the shape of the land under it while it grows, spins and bobs. Its edge stays at the "
+	                "same depth in the land all around: up the slope and down the slope. Its solid shape follows the land "
+	                "in the same way.",
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview,
+	                .include = {k_LandTwoSlope + glm::vec2(-45.0f, -45.0f), k_LandTwoSlope + glm::vec2(45.0f, 45.0f)}},
+	    .miracles = {{.type = MagicType::PhysicalShield, .point = k_LandTwoSlope, .delaySeconds = 1.0f}},
+	    .checks =
+	        {{.label = "the dome stands", .quantity = checks::Quantity::PhysicalShields, .afterTurns = 60, .atLeast = 1.0},
+	         {.label = "the land under the edge of the dome slopes",
+	          .quantity = checks::Quantity::DomeBaseLandSpread,
+	          .afterTurns = 60,
+	          .atLeast = 3.0},
+	         {.label = "the edge of the solid shape stays at one depth in the land",
+	          .quantity = checks::Quantity::DomeBaseSpread,
+	          .afterTurns = 60,
+	          .atMost = 0.05}},
+	});
+}
 } // namespace
 
 void testbed_scenarios::AddShieldForestScenarios(std::vector<Scenario>& all)
@@ -753,4 +801,5 @@ void testbed_scenarios::AddShieldForestScenarios(std::vector<Scenario>& all)
 	AddShields(all);
 	AddForests(all);
 	AddLandTwoShields(all);
+	AddShieldOnSlope(all);
 }

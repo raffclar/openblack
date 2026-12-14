@@ -343,6 +343,20 @@ enum class Prompt : uint8_t
 [[nodiscard]] std::optional<creature_desires::Desire> DesireShownOnHold(std::optional<creature_desires::Desire> credited,
                                                                         std::optional<creature_desires::Desire> planned);
 
+/// What the telling of a message does to the mind of the creature, apart from the text
+struct TellingMarks
+{
+	/// The newest action that the creature remembers counts as seen by the player
+	bool newestSeen {false};
+	/// The creature shows its player the desire of its plan. Then each step of its agenda counts as the main step, until
+	/// the creature stops what it does.
+	bool showsDesire {false};
+};
+/// The help about what the creature wants (also the message about something interesting off the screen, which the game
+/// tells in the same way) marks the newest action as seen. The help about what it wants and the help about why it acts
+/// also mark that the creature shows its desire, but only in a game that is not a network game.
+[[nodiscard]] TellingMarks MarksOfTelling(Kind kind, bool networkGame);
+
 /// The miscellaneous messages of being stroked or slapped while too young to learn from it
 constexpr uint32_t k_StrokedTooYoung = 4;
 constexpr uint32_t k_SlappedTooYoung = 5;

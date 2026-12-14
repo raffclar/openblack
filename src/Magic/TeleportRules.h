@@ -109,9 +109,10 @@ struct Jump
 [[nodiscard]] bool CanPlaceStoneAt(const map_coords::MapCoords& place, std::span<const glm::vec3> fixedObjects);
 
 /// The stone a worshipper heads for to reach a far worship site: the stone nearest it, when going through the stones
-/// (to the nearest stone, then from the stone nearest the site) is shorter than the limit; none otherwise
-[[nodiscard]] std::optional<size_t> FindRouteStone(glm::vec3 worshipper, glm::vec3 site, std::span<const glm::vec3> stones,
-                                                   float maxDistance);
+/// (to the nearest stone, then from the stone nearest the site) is shorter than the limit; none otherwise. The distances
+/// are between the map positions of the things. When two stones are equally near, the first in the list is the stone.
+[[nodiscard]] std::optional<size_t> FindRouteStone(const map_coords::MapCoords& worshipper, const map_coords::MapCoords& site,
+                                                   std::span<const map_coords::MapCoords> stones, float maxDistance);
 
 /// Whether a villager dropped by the hand onto a stone jumps at once: the villager is the stone owner's, and the player
 /// has another stone to jump to

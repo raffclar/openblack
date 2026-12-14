@@ -41,6 +41,10 @@ void SetClouds(components::Storm& storm, float count, float shade, float height)
 void SetLightning(components::Storm& storm, float sheetMin, float sheetMax, float forkMin, float forkMax);
 /// How far from its middle it is at full strength and how far it reaches
 void SetInnerOuter(components::Storm& storm, float inner, float outer);
+/// The wind of the storm from the velocity that SET_HEADING_AND_SPEED gives a weather thing. Each wind is eight times
+/// the velocity across or along the land, cut towards zero and held from -127 to 127. The height of the velocity is
+/// not used. The storm does not travel along the velocity.
+void SetMovement(components::Storm& storm, const glm::vec3& velocity);
 /// A weather thing that goes ends its storm at once. The storm is dead from this turn, and it goes after its dead turns.
 /// A storm that is already dead does not change.
 void EndStorm(components::Storm& storm);

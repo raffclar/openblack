@@ -30,6 +30,7 @@
 #include "ECS/ReportedCamera.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 
@@ -70,7 +71,8 @@ GameHeading creature_sight::LookHeading(const Registry& registry, entt::entity c
 
 bool creature_sight::CanSeePos(const Registry& registry, entt::entity creature, glm::vec2 point)
 {
-	const auto from = map_coords::FromMetres(glm::xz(registry.Get<const Transform>(creature).position));
+	// The creature looks from the map position of its last turn, not from where its walk moved its body since then
+	const auto from = thing_map_place::Of(registry, creature);
 	const auto to = map_coords::FromMetres(point);
 	return creature_object_beliefs::CanSee(LookHeading(registry, creature).GameAngle(), gutils::GetAngleFromXZ(from, to),
 	                                       map_coords::Cell(from) == map_coords::Cell(to));
@@ -135,8 +137,9 @@ void creature_sight::SeePlayerAction(PlayerNames player, creature_desires::Desir
 		return;
 	}
 	// The creature faces the hand when the way to the hand is less than a third of a half turn from the way that it
-	// looks, or the hand is in its map cell. The game does not take the difference round the circle.
-	const auto from = map_coords::FromMetres(glm::xz(at->position));
+	// looks, or the hand is in its map cell. The game does not take the difference round the circle. The way starts at the
+	// map position of the creature.
+	const auto from = thing_map_place::Of(registry, *creature);
 	const auto to = map_coords::FromMetres(glm::xz(*hand));
 	if (!creature_player_attention::IsDirectionClose(from, to, LookHeading(registry, *creature).GameAngle(), k_HandSightParts))
 	{

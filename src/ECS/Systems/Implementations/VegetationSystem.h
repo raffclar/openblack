@@ -13,7 +13,6 @@
 #include <chrono>
 #include <optional>
 #include <unordered_map>
-#include <vector>
 
 #include "ECS/Systems/VegetationInterface.h"
 #include "Nature/TreeBend.h"
@@ -43,7 +42,7 @@ class VegetationSystem final: public VegetationInterface
 public:
 	void Update(std::chrono::duration<float, std::milli> gameTime) override;
 	void UpdateBendPoints(bool handShown) override;
-	void Rustle(std::chrono::duration<float, std::milli> gameTime) override;
+	void Rustle(std::chrono::duration<float, std::milli> gameTime, local_draw_walk::Walk& walk) override;
 	[[nodiscard]] glm::mat4 GetTreeMatrix(entt::entity tree, const glm::mat4& model, const glm::vec3& position, float scale,
 	                                      uint8_t swaySlot) const override;
 	[[nodiscard]] glm::mat4 GetFieldMatrix(const glm::mat4& model, float scale, uint8_t swaySlot) const override;
@@ -63,7 +62,5 @@ private:
 	nature::tree_bend::BendTable _bendTable;
 	/// How far each tree bends this frame
 	std::unordered_map<entt::entity, nature::tree_bend::Bend> _bends;
-	/// The trees that can rustle in this frame, kept to use their memory again
-	std::vector<entt::entity> _rustleTrees;
 };
 } // namespace openblack::ecs::systems

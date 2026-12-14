@@ -26,6 +26,7 @@
 #include <spdlog/spdlog.h>
 
 #include "3D/LandIslandInterface.h"
+#include "3D/MapCoords.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
 #include "Camera/CameraZones.h"
@@ -64,6 +65,7 @@
 #include "ECS/Systems/SoundTagSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -443,8 +445,12 @@ void InfluenceSystem::ProcessRings()
 		    case openblack::influence_rules::RingTurn::Stays:
 			    break;
 		    case openblack::influence_rules::RingTurn::Follows:
-			    transform.position = thing->position;
+		    {
+			    // The ring goes to the map position of the thing: a creature is where its last turn put it
+			    const auto place = ecs::thing_map_place::Of(registry, source.follows);
+			    transform.position = {map_coords::ToMetres(place.x), thing->position.y, map_coords::ToMetres(place.z)};
 			    break;
+		    }
 		    case openblack::influence_rules::RingTurn::Goes:
 			    gone.push_back(ring);
 			    break;

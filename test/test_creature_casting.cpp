@@ -276,8 +276,12 @@ TEST(CreatureCastAgenda, AMoveTheBodySaysIsDoneTakesItsEffect)
 	EXPECT_EQ(commands.move->kind, Movement::Kind::TurnToFaceObject);
 	senses.subMove = SubMove::Done;
 	commands = Think(mind, senses, Always(0));
-	EXPECT_EQ(commands.effect, Effect::Completed);
+	EXPECT_EQ(commands.effect, Effect::None);
 	EXPECT_EQ(mind.step, 2u);
+	// The next step counts the action as done in the next turn, before the throw
+	commands = Think(mind, senses, Always(0));
+	EXPECT_EQ(commands.effect, Effect::Completed);
+	EXPECT_EQ(mind.step, 3u);
 }
 
 TEST(CreatureCastAgenda, EachHelpfulMiracleIsCastAtItsOwnThings)
@@ -534,7 +538,7 @@ TEST(CreatureCastAgenda, ToImpressItPointsBeforeOrAfterAndBeckonsTwoTimesInThree
 	const auto first = CastToImpress(10, 7, 10.0f, Always(0));
 	ASSERT_EQ(first.size(), 5u);
 	EXPECT_EQ(first[0].movement.kind, Movement::Kind::GoNearObject);
-	EXPECT_FLOAT_EQ(first[0].movement.maxDistance, 15.0f);
+	EXPECT_FLOAT_EQ(first[0].movement.maxDistance, 40.0f);
 	EXPECT_EQ(first[1].movement.kind, Movement::Kind::GetAwayFromObject);
 	EXPECT_FLOAT_EQ(first[1].movement.maxDistance, 20.0f);
 	EXPECT_EQ(first[2].order.kind, ObjectOrder::Kind::PointAt);

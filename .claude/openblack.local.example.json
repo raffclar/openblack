@@ -30,6 +30,7 @@
     "tidyBuildDir": "",
     "tidyMsvcDir": "",
     "obBuild": "",
+    "emsdk": "",
     "ghidraBridge": "http://127.0.0.1:8080",
     "ghidraBinary": "BW1W120"
   },
@@ -38,7 +39,8 @@
     "linuxGccServer": false,
     "linuxGccDistro": "",
     "linuxGccDir": "/root/openblack-gcc",
-    "linuxGccJobs": ""
+    "linuxGccJobs": "",
+    "aiSoak": false
   },
   "slots": {
     "local": 4

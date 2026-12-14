@@ -7,6 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cmath>
 #include <cstdint>
 
 #include <bit>
@@ -30,6 +31,7 @@
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
+#include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/PuzzleGame.h"
 #include "ECS/Components/Scaffold.h"
@@ -471,6 +473,33 @@ TEST_F(PhysicsClassesTest, OnlyThePhysicalShieldIsAnObstacle)
 	EXPECT_FALSE(Classify(spiritual).interacts);
 }
 
+// The physical shield's dome follows the land, as a building that follows the land does. Its body follows the land too.
+TEST_F(PhysicsClassesTest, TheBodiesOfTheDomeAndOfModelsThatFollowTheLandFollowIt)
+{
+	const auto physical = _registry.Create();
+	_registry.Assign<MagicShield>(physical, MagicShield {.kind = MagicShield::Kind::Physical});
+	_registry.Assign<ShieldDome>(physical);
+	EXPECT_TRUE(Classify(physical).followsLand);
+
+	const auto pit = _registry.Create();
+	_registry.Assign<Abode>(pit, Abode {.type = AbodeNumber::StoragePit});
+	EXPECT_FALSE(Classify(pit).followsLand);
+	_registry.Assign<MorphWithTerrain>(pit);
+	EXPECT_TRUE(Classify(pit).followsLand);
+
+	// A thing with no body never follows the land
+	const auto field = _registry.Create();
+	_registry.Assign<Field>(field);
+	_registry.Assign<MorphWithTerrain>(field);
+	EXPECT_FALSE(Classify(field).followsLand);
+
+	// The spiritual shield has no dome to follow the land
+	const auto spiritual = _registry.Create();
+	_registry.Assign<MagicShield>(spiritual, MagicShield {.kind = MagicShield::Kind::Spiritual});
+	_registry.Assign<ShieldDome>(spiritual);
+	EXPECT_FALSE(Classify(spiritual).followsLand);
+}
+
 TEST_F(PhysicsClassesTest, FieldsAreNeverInThePhysics)
 {
 	const auto field = _registry.Create();
@@ -693,6 +722,27 @@ TEST(PhysicsTurn, SinkingAndBobbing)
 	EXPECT_TRUE(turn::Bobbed(1.0f, -0.5f));
 	EXPECT_FALSE(turn::Bobbed(0.0f, 0.5f));
 	EXPECT_FLOAT_EQ(turn::PushForce(10.0f), 98.1f);
+}
+
+TEST(PhysicsTurn, APushActsAlongTheOffsetOrIsTheOffsetWhenNoPartOfItCounts)
+{
+	// The force goes along the offset: the length of the push is the force
+	const auto push = turn::PushAlong({0.0f, 3.0f, 4.0f}, 10.0f);
+	EXPECT_FLOAT_EQ(push.x, 0.0f);
+	EXPECT_FLOAT_EQ(push.y, 6.0f);
+	EXPECT_FLOAT_EQ(push.z, 8.0f);
+	// No offset gives no push
+	EXPECT_EQ(turn::PushAlong(glm::vec3(0.0f), 10.0f), glm::vec3(0.0f));
+	// A part that is not a number counts as zero in the compare, so the offset is added as it is: the zero parts stay
+	// zero and do not become a number that is not a number
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	const auto odd = turn::PushAlong({nan, 0.0f, 0.0f}, 10.0f);
+	EXPECT_TRUE(std::isnan(odd.x));
+	EXPECT_EQ(odd.y, 0.0f);
+	EXPECT_EQ(odd.z, 0.0f);
+	// With one part that counts, the push divides by the length, and each part is not a number
+	const auto scaled = turn::PushAlong({nan, 1.0f, 0.0f}, 10.0f);
+	EXPECT_TRUE(std::isnan(scaled.y));
 }
 
 TEST(PhysicsTurn, CollisionSoundsFollowWhatMadeThemButOne)

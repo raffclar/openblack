@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -88,11 +89,18 @@ size_t FirstStartBytes(const Room& room)
 /// The bytes of the time between two turns at the end of the room of format 10
 constexpr size_t k_PeriodBytes = 4;
 
+/// The bytes of the land from before the land generator at the end of the room of format 11: two texts with a 4-byte
+/// length each
+size_t LandBeforeBytes(const Room& room)
+{
+	return 8 + room.landBefore.size() + room.openingBefore.size();
+}
+
 /// The bytes after the claims of the room of format 6: the clock, the accounts of the observers, the first start and the
 /// time between two turns
 size_t TailBytes(const Room& room)
 {
-	return k_ClockBytes + AccountBytes(room) + FirstStartBytes(room) + k_PeriodBytes;
+	return k_ClockBytes + AccountBytes(room) + FirstStartBytes(room) + k_PeriodBytes + LandBeforeBytes(room);
 }
 
 /// The bytes of the claims at the end of the room of format 6: two lists, each with a 4-byte count and one byte for each
@@ -513,12 +521,12 @@ TEST(ServerSnapshots, ASnapshotOfAnEarlierFormatDoesNotLoad)
 	ASSERT_TRUE(DecodeSnapshot(now).has_value());
 	// The first format kept the secrets of the sessions, and the second format kept no blocks of commands. The version is
 	// after the 8 bytes of the magic text.
-	// The formats 3 to 9 still load.
-	for (const uint8_t version : {1, 2, 3, 4, 5, 6, 7, 8, 9})
+	// The formats 3 to 10 still load.
+	for (const uint8_t version : {1, 2, 3, 4, 5, 6, 7, 8, 9, 10})
 	{
 		auto bytes = now;
 		bytes.resize(bytes.size() - sizeof(uint64_t));
-		ASSERT_EQ(bytes[8], 10);
+		ASSERT_EQ(bytes[8], 11);
 		bytes[8] = version;
 		const auto checksum = Checksum(bytes);
 		for (int shift = 0; shift < 64; shift += 8)
@@ -624,7 +632,7 @@ TEST(ServerSnapshots, TheRoomOfTheNinthFormatReadsWithNoTimeBetweenTwoTurns)
 	auto room = MakeRoom();
 	room.clock = openblack::online::room_clock::ApplyPeriod(room.clock, 50);
 	auto bytes = EncodeRoom(room);
-	bytes.resize(bytes.size() - k_PeriodBytes);
+	bytes.resize(bytes.size() - k_PeriodBytes - LandBeforeBytes(room));
 	const auto old = DecodeRoom(bytes);
 	ASSERT_TRUE(old.has_value());
 	EXPECT_FLOAT_EQ(old->clock.speed, 0.5f);
@@ -645,7 +653,7 @@ TEST(ServerSnapshots, TheRoomOfTheSeventhFormatReadsWithNoAccountsOfObservers)
 {
 	const auto room = MakeRoom();
 	auto bytes = EncodeRoom(room);
-	bytes.resize(bytes.size() - AccountBytes(room) - FirstStartBytes(room) - k_PeriodBytes);
+	bytes.resize(bytes.size() - AccountBytes(room) - FirstStartBytes(room) - k_PeriodBytes - LandBeforeBytes(room));
 	const auto old = DecodeRoom(bytes);
 	ASSERT_TRUE(old.has_value());
 	EXPECT_EQ(old->clock, room.clock);
@@ -773,15 +781,74 @@ TEST(ServerSnapshots, TheRoomKeepsTheFirstStartOfARoomThatChangedItsLand)
 	EXPECT_FALSE(DecodeRoom(bytes).has_value());
 }
 
+// The room keeps the land from before the land generator, so that the exit works after a restart of the server
+TEST(ServerSnapshots, TheRoomKeepsTheLandFromBeforeTheLandGenerator)
+{
+	auto room = MakeRoom();
+	room.landBefore = R"({"type":"editor.land","land":"Land1.txt","testbed":false})";
+	room.openingBefore = "Land1_opening";
+	room.start = R"({"type":"room.start","land":"landgen:7;"})";
+	const auto read = DecodeRoom(EncodeRoom(room));
+	ASSERT_TRUE(read.has_value());
+	EXPECT_EQ(*read, room);
+	EXPECT_EQ(read->landBefore, room.landBefore);
+	EXPECT_EQ(read->openingBefore, "Land1_opening");
+}
+
+// A room of format 10 has no land from before the land generator. It still reads, with none.
+TEST(ServerSnapshots, TheRoomOfTheTenthFormatReadsWithNoLandFromBeforeTheLandGenerator)
+{
+	auto room = MakeRoom();
+	room.landBefore = R"({"type":"editor.land","land":"Land1.txt","testbed":false})";
+	room.openingBefore = "Land1_opening";
+	auto bytes = EncodeRoom(room);
+	bytes.resize(bytes.size() - LandBeforeBytes(room));
+	const auto old = DecodeRoom(bytes);
+	ASSERT_TRUE(old.has_value());
+	EXPECT_TRUE(old->landBefore.empty());
+	EXPECT_TRUE(old->openingBefore.empty());
+	EXPECT_EQ(old->clock, room.clock);
+}
+
 // A room of format 8 has no first start. It still reads, as a room that did not change its land.
 TEST(ServerSnapshots, TheRoomOfTheEighthFormatReadsWithNoChangeOfTheLand)
 {
 	auto room = MakeRoom();
 	room.firstStart = R"({"type":"room.start","land":"Land1.txt"})";
 	auto bytes = EncodeRoom(room);
-	bytes.resize(bytes.size() - FirstStartBytes(room) - k_PeriodBytes);
+	bytes.resize(bytes.size() - FirstStartBytes(room) - k_PeriodBytes - LandBeforeBytes(room));
 	const auto old = DecodeRoom(bytes);
 	ASSERT_TRUE(old.has_value());
 	EXPECT_EQ(old->watcherAccounts, room.watcherAccounts);
 	EXPECT_TRUE(old->firstStart.empty());
+}
+
+TEST_F(SnapshotStoreTest, ASnapshotWithTheWorldStateInPartsHasTheSameBytesAsTheSnapshotInOneBlock)
+{
+	const Store store(_folder, 3);
+	const Snapshot whole {.turn = 300,
+	                      .room = MakeRoom(),
+	                      .world = World(300),
+	                      .blocks = {{0, 65'535}, {3, 7}},
+	                      .editorFiles = {{.kind = EditorFileKind::Mind, .bytes = {1, 2, 3}}}};
+	auto withoutWorld = whole;
+	withoutWorld.world.clear();
+	// The parts are of different sizes, with an empty part
+	const auto parts = [&whole](const WorldStateSink& sink) {
+		const std::span<const uint8_t> world(whole.world);
+		sink(world.first(1));
+		sink({});
+		sink(world.subspan(1, world.size() / 2));
+		sink(world.subspan(1 + (world.size() / 2)));
+	};
+	ASSERT_TRUE(store.Write(withoutWorld, parts));
+
+	std::ifstream file(_folder / SnapshotFileName(300), std::ios::binary);
+	const std::vector<uint8_t> written((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	EXPECT_EQ(written, EncodeSnapshot(whole));
+	EXPECT_FALSE(std::filesystem::exists(_folder / (SnapshotFileName(300) + ".tmp")));
+	const auto restored = store.LoadNewest();
+	ASSERT_TRUE(restored.has_value());
+	EXPECT_EQ(restored->snapshot.world, whole.world);
+	EXPECT_EQ(restored->snapshot.blocks, whole.blocks);
 }

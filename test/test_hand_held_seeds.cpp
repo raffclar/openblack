@@ -21,12 +21,16 @@
 #include <variant>
 #include <vector>
 
+#include <PackFile.h>
 #include <entt/entity/entity.hpp>
 #include <gtest/gtest.h>
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 
+#include "Audio/AudioManagerNoOp.h"
+#include "Audio/GameSoundRequests.h"
 #include "Commands/PlayerCommands.h"
+#include "ECS/Archetypes/SpellSeedArchetype.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/HandHeldSeed.h"
 #include "ECS/Components/MagicFireBall.h"
@@ -46,6 +50,9 @@
 #include "Hand/HandSendWait.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Resources/Loaders.h"
+#include "Resources/Resources.h"
+#include "Sound/SoundId.h"
 
 using namespace openblack;
 using openblack::ecs::components::HandHeldSeed;
@@ -200,6 +207,10 @@ protected:
 	}
 	void TearDown() override
 	{
+		Locator::resources::reset();
+		Locator::sounds::reset();
+		Locator::audio::reset();
+		Locator::infoConstants::reset();
 		Locator::miracleFxSystem::reset();
 		Locator::spellIconSystem::reset();
 		Locator::playerSystem::reset();
@@ -820,4 +831,54 @@ TEST_F(HandHeldSeeds, AHandTakesTheSeedOfASavedGame)
 	EXPECT_FALSE(_magic->GetHeldSeedOf(PlayerNames::PLAYER_ONE).has_value());
 	EXPECT_TRUE(_magic->ImportHeldSeed(PlayerNames::PLAYER_ONE, other));
 	EXPECT_EQ(_magic->GetHeldSeed(), other);
+}
+
+namespace
+{
+/// The audio of the test: it keeps each sound effect that starts and the options of the sound
+class RecordingAudio final: public audio::AudioManagerNoOp
+{
+public:
+	struct Start
+	{
+		entt::id_type id;
+		audio::SoundEffectOptions options;
+	};
+
+	entt::entity StartSoundEffect(entt::id_type id, const audio::SoundEffectOptions& options) override
+	{
+		starts.push_back({.id = id, .options = options});
+		return entt::null;
+	}
+
+	std::vector<Start> starts;
+};
+} // namespace
+
+// A tap on a one-shot globe pops it on every computer. The pop is heard at the place that the hand of the player that
+// tapped reported, also on the computer of another player.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(HandHeldSeeds, EveryComputerHearsTheGlobePopAtTheReportedHand)
+{
+	const auto info = std::make_unique<InfoConstants>();
+	Locator::infoConstants::emplace(*info);
+	auto& audio = static_cast<RecordingAudio&>(Locator::audio::emplace<RecordingAudio>());
+	Locator::sounds::emplace<audio::GameSoundRequests>();
+	Locator::resources::emplace<resources::Resources>();
+	const auto pop = static_cast<entt::id_type>(audio::SoundId::G_SpellBubblePop_04);
+	pack::AudioBankSampleHeader header {};
+	header.id = static_cast<int32_t>(pop);
+	Locator::resources::value().GetSounds().Load(pop, resources::SoundLoader::FromBufferTag {}, header,
+	                                             std::vector<std::vector<uint8_t>> {});
+
+	// This computer plays the first player. The second player taps the globe.
+	const glm::vec3 handPoint {10.0f, 2.0f, -4.0f};
+	const auto globe = ecs::archetypes::OneOffSpellSeedArchetype::Create(glm::vec3(0.0f), SpellSeedType::Heal, 0, 1.0f);
+	EXPECT_TRUE(_magic->TapGlobe(globe, PlayerNames::PLAYER_TWO, handPoint));
+	EXPECT_TRUE(_magic->GetHeldSeedOf(PlayerNames::PLAYER_TWO).has_value());
+	EXPECT_FALSE(Locator::entitiesRegistry::value().Valid(globe));
+	ASSERT_EQ(audio.starts.size(), 1u);
+	EXPECT_EQ(audio.starts.front().id, pop);
+	ASSERT_TRUE(audio.starts.front().options.position.has_value());
+	EXPECT_EQ(*audio.starts.front().options.position, handPoint);
 }

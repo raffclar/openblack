@@ -224,8 +224,8 @@ void SpecialEffectObject() // 053 SPECIAL_EFFECT_OBJECT
 		PushObject(entt::null);
 		return;
 	}
-	// The effect stands on the object and ends when it goes
-	const auto position = transform->position;
+	// The effect stands at the map position of the object and ends when it goes
+	const auto position = ecs::thing_map_place::PointOf(registry, object);
 	PushObject(ScriptSpotVisualThing(StartScriptSpotVisual(effect, position, turns, object), position));
 }
 
@@ -508,8 +508,9 @@ void SpellAtThing() // 195 SPELL_AT_THING
 	// The neutral player's miracle, spun by the script's curl: on an object as its seed casts, else at the thing's place
 	const auto type = static_cast<MagicType>(spell);
 	const auto& info = Locator::infoConstants::value();
-	const auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(info, type).initialChants, transform->position, from,
-	                                        radius, duration, curl);
+	// The miracle looks towards the map position of the thing
+	const auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(info, type).initialChants,
+	                                        ecs::thing_map_place::PointOf(registry, target), from, radius, duration, curl);
 	const auto seed = magic::FindFirstSpellSeedForMagicType(info, type);
 	const bool object = IsScriptObject(registry, target);
 	const bool onObject = object && seed.has_value() && magic::GetSpellSeedInfo(info, *seed).castOnObject != 0;
@@ -1047,15 +1048,15 @@ void SetPlayerWindResistance() // 399 SET_PLAYER_WIND_RESISTANCE
 	{
 		player->windResistance = resistance;
 	}
-	Pushi(0);
+	// The function table says that the native gives a value, but the game gives none (see docs/vanilla-bugs.md)
 }
 
 void GetPlayerWindResistance() // 400 GET_PLAYER_WIND_RESISTANCE
 {
+	// The function table says that the native takes two values, but the game takes only the player off the stack (see
+	// docs/vanilla-bugs.md). The game gives the value that the player keeps, as it is, as a true or false value.
 	const auto* player = ScriptPlayer(Popf());
-	// Of its two arguments the game reads only the player
-	Pop();
-	Pushi(player != nullptr ? static_cast<int32_t>(player->windResistance) : 0);
+	Push(VMValue(player != nullptr ? player->windResistance : 0u), DataType::Boolean);
 }
 
 void PauseUnpauseClimateSystem() // 401 PAUSE_UNPAUSE_CLIMATE_SYSTEM

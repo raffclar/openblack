@@ -17,10 +17,15 @@
 #include <spdlog/spdlog.h>
 
 #include "Creature/CreatureFight.h"
+#include "Creature/LeashOrders.h"
+#include "Creature/TempleLeashes.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
+#include "ECS/Components/ScriptHighlight.h"
+#include "ECS/Components/SpellIcon.h"
+#include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
@@ -199,4 +204,73 @@ TEST_F(LeashFightOrder, ALeashThatDoesNotWorkGivesNoLead)
 	EXPECT_FALSE(_leashes.OrderAt(PlayerNames::PLAYER_ONE, {120.0f, 0.0f, 100.0f}));
 	EXPECT_FALSE(_leashes.OrderOn(PlayerNames::PLAYER_ONE, _other));
 	EXPECT_EQ(mind.leashLead, creature_leash::Lead::None);
+}
+
+// A miracle icon at a worship site and a stone hand of a village centre are not targets of the leash. The leash does not
+// take a tap on them, so the tap of the icon occurs. The hand does not show the tooltip that attaches the leash.
+TEST_F(LeashFightOrder, TheLeashDoesNotActOnAMiracleIcon)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	ASSERT_TRUE(_leashes.PutOn(_creature, LeashType::Evil));
+	const auto make = [&registry](glm::vec3 at) {
+		const auto entity = registry.Create();
+		registry.Assign<components::Transform>(entity, at, glm::mat3(1.0f), glm::vec3(1.0f));
+		return entity;
+	};
+	const auto siteIcon = make({110.0f, 0.0f, 100.0f});
+	registry.Assign<components::WorshipIcon>(siteIcon);
+	const auto stoneHand = make({112.0f, 0.0f, 100.0f});
+	registry.Assign<components::TownCentreIcon>(stoneHand);
+	const auto thing = make({114.0f, 0.0f, 100.0f});
+	EXPECT_FALSE(_leashes.TakesTap(PlayerNames::PLAYER_ONE, siteIcon));
+	EXPECT_FALSE(_leashes.TakesTap(PlayerNames::PLAYER_ONE, stoneHand));
+	EXPECT_TRUE(_leashes.TakesTap(PlayerNames::PLAYER_ONE, thing));
+	EXPECT_EQ(_leashes.ToolTip(PlayerNames::PLAYER_ONE, siteIcon), std::nullopt);
+	EXPECT_EQ(_leashes.ToolTip(PlayerNames::PLAYER_ONE, stoneHand), std::nullopt);
+	EXPECT_EQ(_leashes.ToolTip(PlayerNames::PLAYER_ONE, thing), creature_leash_orders::k_AttachLeashTip);
+}
+
+TEST_F(LeashFightOrder, TheLeashActsOnTheTempleButNotOnAScroll)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	ASSERT_TRUE(_leashes.PutOn(_creature, LeashType::Evil));
+	const auto make = [&registry](glm::vec3 at) {
+		const auto entity = registry.Create();
+		registry.Assign<components::Transform>(entity, at, glm::mat3(1.0f), glm::vec3(1.0f));
+		return entity;
+	};
+	// The scroll of a script takes its own tap, and the hand shows no tooltip of the leash over it
+	const auto scroll = make({110.0f, 0.0f, 100.0f});
+	registry.Assign<components::ScriptHighlight>(scroll);
+	EXPECT_FALSE(_leashes.TakesTap(PlayerNames::PLAYER_ONE, scroll));
+	EXPECT_EQ(_leashes.ToolTip(PlayerNames::PLAYER_ONE, scroll), std::nullopt);
+	// A tap on the temple sends the creature to the temple
+	const auto temple = make({112.0f, 0.0f, 100.0f});
+	registry.Assign<components::Temple>(temple, components::Temple {.owner = PlayerNames::PLAYER_ONE});
+	EXPECT_TRUE(_leashes.TakesTap(PlayerNames::PLAYER_ONE, temple));
+	EXPECT_EQ(_leashes.ToolTip(PlayerNames::PLAYER_ONE, temple), creature_leash_orders::k_AttachLeashTip);
+}
+
+// Over one of the player's leashes on the temple, with the leash in the hand, the hand offers to attach the leash and
+// then names the leash. A tap does not act on the leash on the temple.
+TEST_F(LeashFightOrder, TheHandOffersTheLeashAndNamesALeashOnTheTemple)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto post = registry.Create();
+	registry.Assign<components::Transform>(post, glm::vec3 {110.0f, 0.0f, 100.0f}, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<components::LeashPost>(
+	    post, components::LeashPost {.type = LeashType::Evil, .owner = PlayerNames::PLAYER_ONE, .hung = true});
+	// With no leash in the hand, the hand only names the leash
+	EXPECT_EQ(_leashes.ToolTip(PlayerNames::PLAYER_ONE, post), std::nullopt);
+	EXPECT_EQ(_leashes.PostToolTip(PlayerNames::PLAYER_ONE, post), temple_leashes::k_AggressionTip);
+	ASSERT_TRUE(_leashes.PutOn(_creature, LeashType::Evil));
+	EXPECT_EQ(_leashes.ToolTip(PlayerNames::PLAYER_ONE, post), creature_leash_orders::k_AttachLeashTip);
+	EXPECT_EQ(_leashes.PostToolTip(PlayerNames::PLAYER_ONE, post), temple_leashes::k_AggressionTip);
+	EXPECT_FALSE(_leashes.TakesTap(PlayerNames::PLAYER_ONE, post));
+	// The hand does not name a leash of another player, or a leash that does not hang
+	registry.Get<components::LeashPost>(post).owner = PlayerNames::PLAYER_TWO;
+	EXPECT_EQ(_leashes.PostToolTip(PlayerNames::PLAYER_ONE, post), std::nullopt);
+	registry.Get<components::LeashPost>(post) =
+	    components::LeashPost {.type = LeashType::Evil, .owner = PlayerNames::PLAYER_ONE};
+	EXPECT_EQ(_leashes.PostToolTip(PlayerNames::PLAYER_ONE, post), std::nullopt);
 }

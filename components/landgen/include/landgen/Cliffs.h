@@ -47,4 +47,13 @@ struct FaceSettings
 /// the starts and the towns) do not change. The same seed gives the same land.
 void LimitFaces(Grid<float>& heights, const HeightCurve& curve, float seaLevel, uint64_t seed, const FaceSettings& settings,
                 std::span<const uint8_t> fixed = {}, std::span<const uint8_t> kept = {});
+
+/// The limit of the faces at each corner of a map of `side` corners, as the rise in height units for each corner. The
+/// limit comes only from the seed, the settings and the side. Thus a land that limits its faces many times can make
+/// the limits one time.
+[[nodiscard]] Grid<float> FaceLimits(int side, uint64_t seed, const FaceSettings& settings);
+
+/// LimitFaces with the limits that FaceLimits gives for the side of the heights, the seed and the settings
+void LimitFaces(Grid<float>& heights, const HeightCurve& curve, float seaLevel, const Grid<float>& limits,
+                const FaceSettings& settings, std::span<const uint8_t> fixed = {}, std::span<const uint8_t> kept = {});
 } // namespace openblack::landgen::cliffs

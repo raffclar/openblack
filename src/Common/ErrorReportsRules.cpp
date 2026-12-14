@@ -17,8 +17,19 @@
 namespace openblack::error_reports
 {
 
+bool IsReportsOff(std::string_view value) noexcept
+{
+	return std::ranges::equal(value, k_ReportsOffValue, [](char a, char b) {
+		return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+	});
+}
+
 std::optional<std::string> ChooseDsn(std::optional<std::string_view> fromEnvironment, std::string_view fromBuild)
 {
+	if (fromEnvironment.has_value() && IsReportsOff(*fromEnvironment))
+	{
+		return std::nullopt;
+	}
 	if (fromEnvironment.has_value() && !fromEnvironment->empty())
 	{
 		return std::string(*fromEnvironment);

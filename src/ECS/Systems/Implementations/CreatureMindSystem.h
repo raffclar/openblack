@@ -64,6 +64,7 @@ public:
 	void PlanTurn() override;
 	void LearnTurn() override;
 	void BeginTurn() override;
+	void MindTurnStart(entt::entity entity) override;
 	void MindTurn(entt::entity entity) override;
 	void DesiresTurn(entt::entity entity) override;
 	void PlanCreatureTurn(entt::entity creature) override;
@@ -98,7 +99,8 @@ public:
 	bool PlayGesture(entt::entity creature, size_t animation) override;
 	bool DrawGesture(entt::entity creature, uint32_t gesture) override;
 	void UpdateDrawnGestureChains(const ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-	                              std::chrono::milliseconds frameGameTime, bool landDrawn) override;
+	                              std::chrono::milliseconds frameGameTime, bool landDrawn,
+	                              local_draw_walk::Walk& walk) override;
 	void PullFace(entt::entity creature, size_t animation) override;
 	std::optional<creature_face::Request> ShowFeeling(entt::entity creature, creature_face::Cue cue) override;
 	bool SitDown(entt::entity creature) override;
@@ -249,6 +251,10 @@ private:
 	void EndJointAction(entt::entity creature);
 	/// The joint action of the creature stops when it or its partner stops what it does for it
 	void KeepJointAction(entt::entity creature);
+	/// When the game removed the partner of the creature's joint action, the mind of the creature forgets the partner.
+	/// When the creature stopped what it does on this turn, the stop is a stop with the partner, so the mind of the
+	/// creature goes free. Else the mind of the creature also goes free, because no partner is left to free it.
+	void ForgetRemovedPartner(entt::entity creature, bool stopped);
 	/// As a creature sees another creature again, the attention that the other creature gives it goes up when the other
 	/// creature does something with it in mind
 	void NoteAttention(entt::entity creature, components::CreatureMindState& mind, entt::entity other);
@@ -564,12 +570,16 @@ private:
 	/// It forgets what it believed about things gone from the world, and its last try that fizzled when the thing of
 	/// that try goes
 	void ForgetGoneThings(entt::entity creature, components::CreatureMindState& mind);
-	/// Each turn it comes across the nearest town other than the last it came across, with its storage pit, and the
-	/// nearest temple if that is another than the last
-	void LookFarAbout(entt::entity creature, components::CreatureMindState& mind, const components::Transform& transform);
-	/// As it moves, the nearest mountains and water on its map may take over what it watches
+	/// Each move of its map position, it comes across the nearest town to `from` other than the last it came across, with
+	/// its storage pit, and the nearest temple if that is another than the last
+	void LookFarAbout(entt::entity creature, components::CreatureMindState& mind, const map_coords::MapCoords& from);
+	/// Each move of its map position, the nearest mountains and water on its map from `from` may take over what it
+	/// watches
 	void LookAtLand(entt::entity entity, const components::Creature& creature, components::CreatureMindState& mind,
-	                const components::Transform& transform);
+	                const map_coords::MapCoords& from);
+	/// The creature looks as its map position moves: at the land, then far about. `from` is the map position before the
+	/// move.
+	void LookOnMapMove(entt::entity creature, const map_coords::MapCoords& from) override;
 	/// As a new sweep of its eyes starts, during an action that the game's table marks so: the beliefs about the things
 	/// of its plan take the places of the things now, when the last sweep missed them where it believed they were
 	void TellPlanThingsWhereNow(components::CreatureMindState& mind, const creature_object_beliefs::PlanThings& things,

@@ -193,6 +193,7 @@ bool AnimalSystem::GroundMoveTo(entt::entity entity, Animal& animal)
 		auto& turning = registry.Get<TurningWalker>(entity);
 		turning.speed = animal.move.speed;
 		turning.turnAngle = TurnAngleOf(animal);
+		turning.target = animal.move.target;
 		walk.goalPlace = animal.move.goal;
 		walk.position = animal.move.position;
 		walk.placedAt = Metres(animal.move.position);
@@ -567,8 +568,12 @@ void AnimalSystem::MergeNearbyHerd(entt::entity entity, Animal& animal)
 				}
 				auto& theirs = registry.Get<Flock>(them->flock);
 				const bool theirsScripted = registry.AllOf<ScriptControlled>(them->flock);
-				if (theirs.shepherd != entt::null || (theirsScripted && mineScripted) ||
-				    mine->members.size() + theirs.members.size() > info.maxFlockSize)
+				const grazers::MergeCandidate candidate {
+				    .samePlayer = theirs.player == mine->player,
+				    .otherHerded = theirs.shepherd != entt::null,
+				    .bothScripted = theirsScripted && mineScripted,
+				    .together = static_cast<uint32_t>(mine->members.size() + theirs.members.size())};
+				if (!grazers::MayMerge(candidate, info.maxFlockSize))
 				{
 					continue;
 				}

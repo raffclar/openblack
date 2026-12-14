@@ -215,3 +215,10 @@ TEST(TempleMap, AStoryLandGivesTheSameMapThroughTheHeightField)
 		EXPECT_EQ(fromAltitude[i].uv, fromField[i].uv);
 	}
 }
+
+TEST(TempleMap, TheGlowUnderAMarkerIsAWarmGrey)
+{
+	// The game keeps the colour of the glow in the order blue, green, red. Thus its red is the largest part.
+	EXPECT_EQ(TempleMap::k_MarkerGlowColour, glm::u8vec3(0x7C, 0x6E, 0x61));
+	EXPECT_GT(TempleMap::k_MarkerGlowColour.r, TempleMap::k_MarkerGlowColour.b);
+}

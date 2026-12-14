@@ -38,6 +38,7 @@
 #include "ECS/Components/Fire.h"
 #include "ECS/Components/Firefly.h"
 #include "ECS/Components/FishFarm.h"
+#include "ECS/Components/Flock.h"
 #include "ECS/Components/Flowers.h"
 #include "ECS/Components/Forest.h"
 #include "ECS/Components/HandGrab.h"
@@ -88,6 +89,7 @@
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/FishFarmSystemInterface.h"
@@ -171,7 +173,8 @@ const GObjectInfo* Row(const Array& rows, Index index)
 }
 
 /// A building hurt below its full life brings everyone inside out, as a knock does. One that stops working through it
-/// calls an emergency in its town when it is the town's storage pit or village centre.
+/// calls an emergency in its town when it is the town's storage pit or village centre. A village centre also stops the
+/// worship of its town.
 void BuildingHurt(entt::entity abode, float before, float after)
 {
 	auto& registry = Locator::entitiesRegistry::value();
@@ -191,6 +194,16 @@ void BuildingHurt(entt::entity abode, float before, float after)
 	    Locator::resourceStoreSystem::has_value())
 	{
 		Locator::resourceStoreSystem::value().StoreStopsWorking(abode);
+	}
+	// A village centre that stops working sets the worship share of its town to none, before the emergency starts
+	if (abode_knock::HurtStopsWorship(info->abodeType, before, after, stops) && Locator::villageTotemSystem::has_value())
+	{
+		const auto& towns = registry.Context().towns;
+		if (const auto town = towns.find(registry.Get<const Abode>(abode).townId);
+		    town != towns.end() && registry.Valid(town->second) && registry.AllOf<Town>(town->second))
+		{
+			Locator::villageTotemSystem::value().SetTownShare(town->second, 0.0f);
+		}
 	}
 	if (abode_knock::HurtCallsEmergency(info->abodeType, before, after, info->thresholdForStopBeingFunctional) &&
 	    Locator::townSystem::has_value())
@@ -535,13 +548,19 @@ std::optional<entt::entity> TownOfPile(entt::entity object)
 		return std::nullopt;
 	}
 	const auto& registry = Locator::entitiesRegistry::value();
-	auto structure =
-	    Locator::resourceStoreSystem::has_value() ? Locator::resourceStoreSystem::value().StoreOf(object) : std::nullopt;
-	if (structure.has_value() && !registry.AllOf<StoragePit>(*structure))
+	entt::entity structure = entt::null;
+	if (Locator::resourceStoreSystem::has_value())
 	{
-		return std::nullopt;
+		if (const auto store = Locator::resourceStoreSystem::value().StoreOf(object); store.has_value())
+		{
+			if (!registry.AllOf<StoragePit>(*store))
+			{
+				return std::nullopt;
+			}
+			structure = *store;
+		}
 	}
-	if (!structure.has_value())
+	if (structure == entt::null)
 	{
 		registry.Each<const BuildingSites>([&](entt::entity building, const BuildingSites& sites) {
 			for (const auto& site : sites.sites)
@@ -553,7 +572,7 @@ std::optional<entt::entity> TownOfPile(entt::entity object)
 			}
 		});
 	}
-	const auto* abode = structure.has_value() ? registry.TryGet<const Abode>(*structure) : nullptr;
+	const auto* abode = structure != entt::null ? registry.TryGet<const Abode>(structure) : nullptr;
 	if (abode == nullptr)
 	{
 		return std::nullopt;
@@ -1262,6 +1281,13 @@ void world_objects::Remove(entt::entity object)
 	{
 		Locator::villageTotemSystem::value().CentreRemoved(object);
 	}
+	// A miracle dispenser that goes removes its swirl at once. Its globe stays in the world.
+	if (auto* dispenser = registry.TryGet<SpellDispenser>(object);
+	    dispenser != nullptr && dispenser->effect != systems::k_NoEffectHandle && Locator::effectRequestSystem::has_value())
+	{
+		Locator::effectRequestSystem::value().Remove(dispenser->effect);
+		dispenser->effect = systems::k_NoEffectHandle;
+	}
 	// A town's building going is planned again by its town, where it stood, and the things it put round itself go. A
 	// miracle dispenser is one of the buildings of its town.
 	if (registry.AnyOf<Abode, SpellDispenser>(object))
@@ -1616,6 +1642,11 @@ std::optional<PlayerNames> world_objects::PlayerOf(entt::entity object)
 	if (const auto* temple = registry.TryGet<const Temple>(object))
 	{
 		return temple->owner;
+	}
+	// A flock is the player's that it belongs to
+	if (const auto* flock = registry.TryGet<const Flock>(object))
+	{
+		return flock->player;
 	}
 	// A worship site is its temple's player's
 	if (const auto* site = registry.TryGet<const WorshipSite>(object))

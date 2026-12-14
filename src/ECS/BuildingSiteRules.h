@@ -16,6 +16,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
@@ -223,6 +224,11 @@ inline constexpr float k_PileBeyondDoor = 4.0f;
 inline constexpr float k_WonderPileSide = 9.0f;
 inline constexpr float k_WonderPileBack = 50.0f;
 [[nodiscard]] glm::vec3 WonderPilePoint(glm::vec3 position, const glm::mat3& rotation, glm::vec3 scale);
+
+/// The order of a town's sites in its list: the newest first. Each site has the number that its town gave it when the
+/// town added it, and a newer site has a higher number. Sites with the same number keep their order. The result holds
+/// the places of the sites in the given numbers.
+[[nodiscard]] std::vector<size_t> NewestFirst(std::span<const uint32_t> numbers);
 
 /// Of a town's sites opened to mend its buildings, the one wanting its builders most, none when none wants them at all.
 /// The earlier one on a tie.

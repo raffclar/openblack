@@ -9,6 +9,7 @@
 
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <random>
 #include <span>
@@ -148,6 +149,67 @@ TEST(InstanceUpload, TheMirrorKeepsWhatWasUploaded)
 	EXPECT_TRUE(mirror.Take(std::span<const Instance>(now)).empty());
 	mirror.Forget();
 	EXPECT_EQ(mirror.Take(std::span<const Instance>(now)), (Runs {Changed {.first = 0, .count = 100}}));
+}
+
+TEST(InstanceUpload, ATestOfSomeRunsFindsOnlyTheChangesInThem)
+{
+	const auto uploaded = Instances(100);
+	auto now = uploaded;
+	now[5].values[1] = 2.0f;
+	now[40].values[1] = 2.0f;
+	now[95].values[1] = 2.0f;
+	const std::array tested {Changed {.first = 0, .count = 10}, Changed {.first = 90, .count = 20}};
+	EXPECT_EQ(ChangedRuns(std::span<const Instance>(now), std::span<const Instance>(uploaded), std::span(tested)),
+	          (Runs {Changed {.first = 5, .count = 1}, Changed {.first = 95, .count = 1}}));
+}
+
+TEST(InstanceUpload, TheMirrorHoldsWhatTheBufferHoldsAfterATestOfSomeRuns)
+{
+	std::mt19937 random(11);
+	constexpr uint32_t k_Count = 500;
+	instance_upload::Mirror<Instance> mirror;
+	auto now = Instances(k_Count);
+	// The buffer on the GPU, which gets only the changed runs
+	std::vector<Instance> buffer(k_Count);
+	const auto upload = [&buffer, &now](const Runs& runs) {
+		for (const auto& run : runs)
+		{
+			std::copy_n(now.begin() + run.first, run.count, buffer.begin() + run.first);
+		}
+	};
+	upload(mirror.Take(std::span<const Instance>(now)));
+	for (int round = 0; round < 200; ++round)
+	{
+		const auto changes = random() % 40;
+		for (uint32_t change = 0; change < changes; ++change)
+		{
+			now[random() % k_Count].values[random() % 4] += 1.0f;
+		}
+		Runs tested;
+		for (uint32_t first = random() % 30; first < k_Count; first += 1 + random() % 60)
+		{
+			const auto count = std::min(k_Count - first, 1 + static_cast<uint32_t>(random() % 40));
+			tested.push_back({.first = first, .count = count});
+			first += count;
+		}
+		upload(mirror.Take(std::span<const Instance>(now), std::span<const Changed>(tested)));
+		for (const auto& run : tested)
+		{
+			for (uint32_t i = run.first; i < run.first + run.count; ++i)
+			{
+				ASSERT_TRUE(openblack::same_bits::SameBits(buffer[i], now[i])) << round << " " << i;
+			}
+		}
+		// A test of all the instances finds each difference between now and the buffer
+		if (round % 10 == 9)
+		{
+			upload(mirror.Take(std::span<const Instance>(now)));
+			for (uint32_t i = 0; i < k_Count; ++i)
+			{
+				ASSERT_TRUE(openblack::same_bits::SameBits(buffer[i], now[i])) << round << " " << i;
+			}
+		}
+	}
 }
 
 TEST(InstanceUpload, TheBlockTestFindsTheRunsOfATestOfEachInstance)

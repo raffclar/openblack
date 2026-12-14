@@ -12,6 +12,7 @@
 
 #include <SDL_mouse.h>
 
+#include "3D/CreatureCaveTargets.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Creature/CreatureCave.h"
 #include "Input/BindableActions.h"
@@ -702,7 +703,7 @@ void AddCaveTrophies(std::vector<Scenario>& all)
 	    .facet = Facet::CreatureMode,
 	    .description = "The player's tiger has learnt the fireball, the heal and the water miracles in full; F5 is "
 	                   "pressed. The effects of the seeds' holders step no more often than 60 times a second.",
-	    .expected = "The seeds hover by the plinths and do not turn, because they turn by the game's time and the game is "
+	    .expected = "The seeds hover by the plinths and turn, because they turn by the real time, also while the game is "
 	                "paused in the temple. The fire of the fireball's holder and the other holders' effects move by the "
 	                "real time, as they do at 60 frames a second, also at hundreds of frames a second. They do not move "
 	                "faster or flicker more at a high frame rate.",
@@ -710,6 +711,26 @@ void AddCaveTrophies(std::vector<Scenario>& all)
 	    .creatures = {Player({0.0f, 40.0f}, "yours")},
 	    .commands = {seen(MagicType::Fireball, 1000.0f), seen(MagicType::Heal, 1000.0f), seen(MagicType::Water, 1000.0f),
 	                 main(0.5f), cave(0.5f)},
+	});
+	all.push_back({
+	    .id = "creature_mode.cave_seeds_turn_real_time",
+	    .name = "Cave trophies: the seeds turn by the real time while the game is paused",
+	    .facet = Facet::CreatureMode,
+	    .description = "The player's tiger has learnt the fireball, the heal and the water miracles in full. The player "
+	                   "goes into the creature's room, and after six seconds the camera zooms to the medals, as a click "
+	                   "on them does.",
+	    .expected = "The game is paused in the temple. The seeds by the plinths turn and the phials pulse all the time, "
+	                "by the real time of each frame. They do not stand still.",
+	    .framing = {.shot = Shot::Overview},
+	    .creatures = {Player({0.0f, 40.0f}, "yours")},
+	    .commands = {seen(MagicType::Fireball, 1000.0f),
+	                 seen(MagicType::Heal, 1000.0f),
+	                 seen(MagicType::Water, 1000.0f),
+	                 main(0.5f),
+	                 cave(0.5f),
+	                 {.kind = Kind::ZoomToTempleCaveTarget,
+	                  .delaySeconds = 6.0f,
+	                  .value = static_cast<size_t>(CreatureCaveTargets::Target::Medals)}},
 	});
 	all.push_back({
 	    .id = "creature_mode.cave_trophies_defensive",

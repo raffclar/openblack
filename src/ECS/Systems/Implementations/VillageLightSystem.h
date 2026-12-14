@@ -22,6 +22,7 @@ class VillageLightSystem final: public VillageLightSystemInterface
 {
 public:
 	void Update(std::chrono::duration<float, std::milli> gameTime) override;
+	void Flicker(std::chrono::duration<float, std::milli> gameTime) override;
 	[[nodiscard]] bool IsDark() const override { return _dark; }
 
 private:

@@ -67,6 +67,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/Weather.h"
+#include "ECS/DrawnOnScreen.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/PlayerColour.h"
 #include "ECS/Registry.h"
@@ -771,6 +772,9 @@ void Renderer::DrawWaterRings(const DrawSceneDesc& desc) const
 			indices[(i * 6) + t] = static_cast<uint16_t>((i * 4) + k_Triangles.at(t));
 		}
 	}
+	// The land draws the rings at once after the columns over the temples, before the ghosts and the objects of its list
+	const ListedTurnsEnd end(*this);
+	TakeTurn(_waterRingsTurn);
 	const auto* program = _shaderManager->GetShader("WorldTextured");
 	program->SetTextureSampler("s_diffuse", 0, *textures.Handle(water_rings::k_TextureId.value()));
 	program->SetTextureSampler("s_alpha", 1, *textures.Handle(water_rings::k_AlphaTextureId.value()));
@@ -840,12 +844,17 @@ void Renderer::CollectMistsAndSmoke(DrawnEffects& effects, const DrawSceneDesc& 
 	effects.chimneySmokeSteps.clear();
 	drawDesc.entities.Each<const ecs::components::ChimneySmoke>(
 	    [&effects, &drawDesc](entt::entity entity, const ecs::components::ChimneySmoke& smoke) {
-		    if (smoke.state != ecs::components::ChimneySmoke::State::Out)
+		    // A building shows its smoke only while the frame draws it on the screen. A creature shows its smoke in each draw
+		    // that the land's list gives it.
+		    const bool ofCreature = drawDesc.entities.AllOf<ecs::components::Creature>(entity);
+		    const bool ownerDrawn =
+		        chimney_smoke::OwnerDrawsSmoke(ofCreature, ecs::DrawnInList(drawDesc.entities, entity),
+		                                       !ofCreature && ecs::DrawnOnScreen(drawDesc.entities, entity));
+		    if (chimney_smoke::IsDrawn(smoke, ownerDrawn))
 		    {
 			    effects.chimneySmokes.push_back(smoke);
 			    effects.chimneySmokePlaces.push_back(effects.listPlaces.PlaceOf(entity));
-			    effects.chimneySmokeSteps.push_back(
-			        listed_draw_order::ChimneySmokeStep(drawDesc.entities.AllOf<ecs::components::Creature>(entity)));
+			    effects.chimneySmokeSteps.push_back(listed_draw_order::ChimneySmokeStep(ofCreature));
 		    }
 	    });
 	effects.landMists.clear();

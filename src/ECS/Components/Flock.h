@@ -18,6 +18,7 @@
 
 #include "3D/MapCoords.h"
 #include "ECS/Components/Animal.h"
+#include "Enums.h"
 
 namespace openblack::ecs::components
 {
@@ -70,6 +71,10 @@ struct Flock
 	/// When deciding, its animals only keep up with the others and then wander, without its leader picking legs about
 	/// its place or seeing to their needs first: an animal being led to the store
 	bool keepsTogether {false};
+	/// The player that the flock belongs to. A temple's flock is the temple's player's, and a miracle's flock is the
+	/// caster's. All other flocks are the neutral player's. A flock never merges with the flock of a different player,
+	/// and the scripts read this player.
+	PlayerNames player {PlayerNames::NEUTRAL};
 };
 
 /// A villager's (or other living's not an animal) part in a flock: the flock it is in, if any, and its place in a

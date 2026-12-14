@@ -100,7 +100,7 @@ inline constexpr float k_FoodCastNeedFlagDistance = 20.0f;
 inline constexpr float k_WaterOnItselfClearHeights = 1.7f;
 /// The creature casts a miracle to impress from this many times its height. One time in this many it points at the
 /// thing first, and in the other times it points after the cast. One time in this many it does not beckon.
-inline constexpr float k_ImpressCastHeights = 1.5f;
+inline constexpr float k_ImpressCastHeights = 4.0f;
 inline constexpr uint32_t k_ImpressPointLots = 2;
 inline constexpr uint32_t k_ImpressBeckonLots = 3;
 /// The creature points at the thing for this long

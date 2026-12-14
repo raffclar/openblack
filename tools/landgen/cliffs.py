@@ -16,6 +16,8 @@ GORGE_REACH = 8
 # A band is on the coast when this part of its corners is within 60 m of the sea
 COAST_PART = 0.3
 COAST_REACH = 60.0
+# The high ground starts at this height in metres
+HIGH_GROUND = 50.0
 
 
 def gorge_mask(heights, land, cliff):
@@ -43,9 +45,13 @@ def gorge_mask(heights, land, cliff):
     return out
 
 
-def cliff_measures(heights, land, slope, sea, high):
+def cliff_measures(heights, land, slope, sea, high, rise_heights=None):
     """heights in metres, land a mask, slope in degrees, sea the distance to the sea in metres, high the height of a
-    mountain band in metres (100 m of the lands of the story)."""
+    mountain band in metres (100 m of the lands of the story). rise_heights gives the heights in metres for the rise
+    of each band (the heights in the metres of the story on a land with a height curve). Without it, the rise uses
+    heights."""
+    if rise_heights is None:
+        rise_heights = heights
     cliff = land & (slope >= CLIFF)
     out = {}
     count = int(cliff.sum())
@@ -58,8 +64,9 @@ def cliff_measures(heights, land, slope, sea, high):
     out["cliff_over_60_pct"] = float((faces >= 60).mean() * 100)
     out["cliff_gorge_pct"] = float(gorge_mask(heights, land, cliff)[cliff].mean() * 100)
     labels, _ = ndimage.label(cliff)
-    lengths, widths, rises = [], [], []
+    lengths, widths, rises, sizes = [], [], [], []
     shares = {"coast": 0, "mountain": 0, "terrace": 0}
+    high_terrace = 0
     for i, box in enumerate(ndimage.find_objects(labels), start=1):
         if box is None:
             continue
@@ -69,6 +76,7 @@ def cliff_measures(heights, land, slope, sea, high):
         corners = int(mask.sum())
         if corners < SMALLEST_BAND:
             continue
+        sizes.append(corners)
         points = np.argwhere(mask).astype(float)
         points -= points.mean(axis=0)
         _values, vectors = np.linalg.eigh(np.cov(points.T))
@@ -78,20 +86,33 @@ def cliff_measures(heights, land, slope, sea, high):
         widths.append(corners * CELL * CELL / length)
         ring = ndimage.binary_dilation(mask, iterations=2) & land[grown]
         top = heights[grown][ring].max()
-        rises.append(top - heights[grown][ring].min())
+        rises.append(rise_heights[grown][ring].max() - rise_heights[grown][ring].min())
         if (sea[grown][mask] <= COAST_REACH).mean() > COAST_PART:
             shares["coast"] += corners
         elif top >= high:
             shares["mountain"] += corners
         else:
             shares["terrace"] += corners
+            high_terrace += int((mask & (heights[grown] >= HIGH_GROUND)).sum())
     if lengths:
         out["cliff_bands_per_km2"] = len(lengths) / km2
         out["cliff_length_median_m"] = float(np.median(lengths))
         out["cliff_length_p90_m"] = float(np.percentile(lengths, 90))
         out["cliff_width_median_m"] = float(np.median(widths))
         out["cliff_rise_p90_m"] = float(np.percentile(rises, 90))
+        # The part of the cliff corners in the largest band. A high value shows one wall that joins all the cliffs.
+        out["cliff_largest_band_pct"] = max(sizes) * 100.0 / count
+        # The same part for the cliff corners at 50 m or higher only. A high value shows that the cliffs of the high
+        # ground are one wall. A low value with a high cliff_largest_band_pct shows that low cliffs join the plateaus.
+        high_cliff = cliff & (heights >= HIGH_GROUND)
+        if high_cliff.any():
+            high_labels, high_count = ndimage.label(high_cliff)
+            high_sizes = ndimage.sum(high_cliff, high_labels, range(1, high_count + 1))
+            out["cliff_largest_band_above_50m_pct"] = float(np.max(high_sizes) * 100.0 / high_cliff.sum())
         total = sum(shares.values())
         for name, corners in shares.items():
             out[f"cliff_{name}_pct"] = corners * 100.0 / total
+        # The part of cliff_terrace_pct at 50 m or higher. On the lands of the story a cliff at this height is almost
+        # always in a wall that goes up to 100 m, so few terrace corners are this high.
+        out["cliff_terrace_above_50m_pct"] = high_terrace * 100.0 / total
     return out

@@ -26,6 +26,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/PlacedTurn.h"
 #include "ECS/Registry.h"
 #include "ECS/ThingModel.h"
 #include "InfoConstants.h"
@@ -89,6 +90,13 @@ std::vector<wall_hug::BlockingCircle> thing_circles::CirclesOf(const Registry& r
 		const auto box = Locator::resources::value().GetMeshes().Handle(*model)->GetBoundingBox();
 		onMap.boxCentre = box.Center();
 		onMap.boxHalfSize = box.Size() * 0.5f;
+		// The game turns the model with the angles that the thing keeps. A thing that leans keeps its leans after a
+		// script stands it upright, because the game makes the outline before it stands the thing upright.
+		const bool canLean = placed_turn::CanLean(registry, thing);
+		const auto angles = placed_turn::AnglesOf(registry, thing);
+		const auto axes = placed_turn::WorldAxesOf(angles, transform->scale.x, canLean);
+		onMap.modelAxes = {axes[0], axes[1], axes[2]};
+		onMap.yAngle = angles.y;
 		if (const auto* mobileStatic = registry.TryGet<const MobileStatic>(thing);
 		    mobileStatic != nullptr && Locator::infoConstants::has_value())
 		{

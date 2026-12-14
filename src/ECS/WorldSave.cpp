@@ -20,6 +20,7 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <string>
@@ -40,6 +41,7 @@
 #include "Common/RandomNumberManager.h"
 #include "Creature/CreatureHandGlow.h"
 #include "ECS/Archetypes/ArenaArchetype.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Cloud.h"
 #include "ECS/Components/ComputerPlayer.h"
 #include "ECS/Components/Creature.h"
@@ -52,6 +54,7 @@
 #include "ECS/Components/PlayerStatistics.h"
 #include "ECS/Components/SoundTag.h"
 #include "ECS/Components/Temple.h"
+#include "ECS/Components/Transform.h"
 #include "ECS/Components/WalkPath.h"
 #include "ECS/ComputerPlayerStart.h"
 #include "ECS/Map.h"
@@ -413,44 +416,68 @@ constexpr std::array<SavedSystem, 49> k_SavedSystems {{
     {"land", &FindSystem<Locator::landSystem>},
 }};
 
-/// While it exists, the scripts' screen saves and loads in the form of a saved game (see
-/// CinematicDirectorSystemInterface::SetSavedGameForm). A world state keeps the screen of the world exactly.
-class ScriptScreenForm
+/// While it exists, the systems that a saved game keeps in another form save and load in that form. A world state keeps
+/// the state of these systems exactly.
+/// - The scripts' screen (see CinematicDirectorSystemInterface::SetSavedGameForm).
+/// - The switches of the scripts for the climate (see WeatherSystemInterface::SetSavedGameForm).
+/// - The reaction that spread last (see ReactionSystemInterface::SetSavedGameForm).
+/// - The list of the blocks that the snow paints again (see SnowSystemInterface::SetSavedGameForm).
+class SavedGameSystemsForm
 {
 public:
-	explicit ScriptScreenForm(world_save::LoadKind kind)
-	    : _on(kind == world_save::LoadKind::SavedGame && Locator::cinematicDirectorSystem::has_value())
+	explicit SavedGameSystemsForm(world_save::LoadKind kind)
+	    : _on(kind == world_save::LoadKind::SavedGame)
 	{
 		if (_on)
 		{
-			Locator::cinematicDirectorSystem::value().SetSavedGameForm(true);
+			Set(true);
 		}
 	}
-	~ScriptScreenForm()
+	~SavedGameSystemsForm()
 	{
-		if (_on && Locator::cinematicDirectorSystem::has_value())
+		if (_on)
 		{
-			Locator::cinematicDirectorSystem::value().SetSavedGameForm(false);
+			Set(false);
 		}
 	}
-	ScriptScreenForm(const ScriptScreenForm&) = delete;
-	ScriptScreenForm& operator=(const ScriptScreenForm&) = delete;
-	ScriptScreenForm(ScriptScreenForm&&) = delete;
-	ScriptScreenForm& operator=(ScriptScreenForm&&) = delete;
+	SavedGameSystemsForm(const SavedGameSystemsForm&) = delete;
+	SavedGameSystemsForm& operator=(const SavedGameSystemsForm&) = delete;
+	SavedGameSystemsForm(SavedGameSystemsForm&&) = delete;
+	SavedGameSystemsForm& operator=(SavedGameSystemsForm&&) = delete;
 
 private:
+	static void Set(bool on)
+	{
+		if (Locator::cinematicDirectorSystem::has_value())
+		{
+			Locator::cinematicDirectorSystem::value().SetSavedGameForm(on);
+		}
+		if (Locator::weatherSystem::has_value())
+		{
+			Locator::weatherSystem::value().SetSavedGameForm(on);
+		}
+		if (Locator::reactionSystem::has_value())
+		{
+			Locator::reactionSystem::value().SetSavedGameForm(on);
+		}
+		if (Locator::snowSystem::has_value())
+		{
+			Locator::snowSystem::value().SetSavedGameForm(on);
+		}
+	}
+
 	bool _on;
 };
 
 gamesave::Chunk SystemsChunk(const entt::meta_ctx& reflection, world_save::LoadKind kind)
 {
-	const ScriptScreenForm screen(kind);
+	const SavedGameSystemsForm form(kind);
 	return {.tag = gamesave::k_SystemsTag, .bytes = reflection::SaveSections(world_save::SavedSystemSections(reflection))};
 }
 
 bool LoadSystems(const entt::meta_ctx& reflection, std::span<const uint8_t> bytes, world_save::LoadKind kind)
 {
-	const ScriptScreenForm screen(kind);
+	const SavedGameSystemsForm form(kind);
 	const auto sections = reflection::LoadSections(bytes);
 	if (!sections.has_value())
 	{
@@ -850,6 +877,14 @@ struct world_save::SavedGameForm::Kept
 	Rows<components::PlayerStatistics> statistics;
 	uint32_t townsAtStart {0};
 
+	/// The size that a creature shows and the scale of its body
+	struct ShownSize
+	{
+		std::optional<float> size;
+		std::optional<glm::vec3> scale;
+	};
+	Rows<ShownSize> shownSizes;
+
 	/// Keeps a copy of each row of the component
 	template <typename Component>
 	static Rows<Component> Copy(const entt::registry& registry)
@@ -884,6 +919,16 @@ world_save::SavedGameForm::SavedGameForm(Registry& registry, bool creedPowersCom
 	_kept->statistics = Kept::Copy<components::PlayerStatistics>(world);
 	_kept->townsAtStart = registry.Context().globalStatistics.townsAtStart;
 	ForgetUnsavedValues(world);
+	// The load shows each creature at its own size, as after the load of its mind file
+	for (auto&& [entity, creature] : world.view<components::Creature>().each())
+	{
+		auto* transform = world.try_get<components::Transform>(entity);
+		_kept->shownSizes.emplace_back(
+		    entity,
+		    Kept::ShownSize {.size = creature.shownSize,
+		                     .scale = transform != nullptr ? std::optional<glm::vec3>(transform->scale) : std::nullopt});
+		archetypes::CreatureArchetype::TakeOwnSize(creature, transform);
+	}
 	// The load gives each creature its saved creed powers again, with no glow placed yet
 	if (creedPowersComeBack)
 	{
@@ -914,6 +959,14 @@ world_save::SavedGameForm::~SavedGameForm()
 	Kept::PutBack(world, _kept->footpaths);
 	Kept::PutBack(world, _kept->glows);
 	Kept::PutBack(world, _kept->statistics);
+	for (const auto& [entity, shown] : _kept->shownSizes)
+	{
+		world.get<components::Creature>(entity).shownSize = shown.size;
+		if (shown.scale.has_value())
+		{
+			world.get<components::Transform>(entity).scale = *shown.scale;
+		}
+	}
 	_registry.Context().globalStatistics.townsAtStart = _kept->townsAtStart;
 }
 

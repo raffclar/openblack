@@ -91,7 +91,7 @@ using openblack::ecs::components::Transform;
 
 namespace
 {
-/// The live results of a benchmark are summed up again every so many frames
+/// The runner sums up the live results of a benchmark again after this many measured frames, not earlier
 constexpr uint32_t k_FramesPerSummary = 30;
 
 /// What the store of a crowd's town starts with
@@ -250,6 +250,17 @@ void Runner::SetBenchmarkReads(bool reads)
 	}
 }
 
+const benchmark::Results& Runner::GetLiveResults()
+{
+	// The sum sorts the times of each stage and costs about 1 ms. Thus only the window asks for it.
+	if (_recorder != nullptr && _framesSinceSummary >= k_FramesPerSummary)
+	{
+		_framesSinceSummary = 0;
+		_liveResults = _recorder->SummariseNewest(Runner::k_LiveFrames);
+	}
+	return _liveResults;
+}
+
 void Runner::Measure()
 {
 	if (_recorder == nullptr || !_crowdProgress.Done() || !Locator::profiler::has_value())
@@ -277,14 +288,11 @@ void Runner::Measure()
 	const auto draws = Locator::rendererRequests::has_value() ? Locator::rendererRequests::value().GetDrawsOfLastFrame() : 0u;
 	_recorder->Add(static_cast<float>(Milliseconds(frame)), static_cast<float>(Milliseconds(update)),
 	               static_cast<float>(Milliseconds(frame - update)), stages, static_cast<float>(draws));
-	if (++_framesSinceSummary >= k_FramesPerSummary)
-	{
-		_framesSinceSummary = 0;
-		_liveResults = _recorder->SummariseNewest(Runner::k_LiveFrames);
-	}
+	++_framesSinceSummary;
 	if (_benchmark.autoSave.has_value() && !_saved && _recorder->Count() >= _recorder->Capacity())
 	{
 		_saved = true;
+		_framesSinceSummary = 0;
 		_liveResults = _recorder->Summarise();
 		const auto written = SaveResults(_benchmark.autoSave);
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Benchmark {}: frame mean {:.2f} ms p95 {:.2f} max {:.2f}; results {}",
@@ -364,6 +372,11 @@ std::vector<std::pair<std::string, size_t>> Runner::EntityCounts() const
 	registry.Each<const ecs::components::WorshipIcon>([&shownIcons](entt::entity icon, const ecs::components::WorshipIcon&) {
 		shownIcons += !Locator::spellIconSystem::has_value() || Locator::spellIconSystem::value().Shown(icon) ? 1 : 0;
 	});
+	// The features that are tombstones, such as the singing stones at night
+	size_t tombstones = 0;
+	registry.Each<const ecs::components::Feature>([&tombstones](const ecs::components::Feature& feature) {
+		tombstones += feature.type == FeatureInfo::Tombstone ? 1 : 0;
+	});
 	return {
 	    {"placed", registry.Size<Transform>()},
 	    {"creatures", registry.Size<Creature>()},
@@ -374,6 +387,7 @@ std::vector<std::pair<std::string, size_t>> Runner::EntityCounts() const
 	    {"highlights", registry.Size<ecs::components::ScriptHighlight>()},
 	    {"street lanterns", registry.Size<ecs::components::StreetLantern>()},
 	    {"features", registry.Size<ecs::components::Feature>()},
+	    {"tombstones", tombstones},
 	    {"shield miracles", shieldMiracles},
 	    {"closed shield miracles", closedShieldMiracles},
 	    {"domes", registry.Size<ecs::components::ShieldDome>()},

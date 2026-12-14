@@ -14,6 +14,7 @@
 #include <array>
 #include <numeric>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <LNDFile.h>
@@ -492,4 +493,53 @@ TEST(BlockTexture, ToBlockRgbaClearsTheBytesPastTheTexels)
 	std::vector<uint8_t> few(6, 0xAB);
 	block_texture::ToBlockRgba(texels, few);
 	EXPECT_EQ(few, (std::vector<uint8_t> {0, 0, 0, 255, 0, 0}));
+}
+
+TEST(BlockTexture, RunsOfKeepEachRunToTheMostBytes)
+{
+	// 10 blocks of 4 bytes, 12 bytes a run: three blocks in each run and one block in the last run
+	const auto runs = block_texture::RunsOf(10, 4, 12);
+	ASSERT_EQ(runs.size(), 4u);
+	const std::vector<std::pair<size_t, size_t>> expected {{0, 3}, {3, 3}, {6, 3}, {9, 1}};
+	for (size_t i = 0; i < runs.size(); ++i)
+	{
+		EXPECT_EQ(runs[i].first, expected[i].first) << "run " << i;
+		EXPECT_EQ(runs[i].count, expected[i].second) << "run " << i;
+	}
+}
+
+TEST(BlockTexture, RunsOfCoverAllTheBlocksInOrder)
+{
+	// The full block size and the most bytes of the game: Land 1 sizes and a land of thousands of blocks
+	for (const size_t count : {size_t {1}, size_t {127}, size_t {128}, size_t {129}, size_t {500}, size_t {3000}})
+	{
+		const auto runs = block_texture::RunsOf(count, block_texture::k_BlockBytes, block_texture::k_MaxRunBytes);
+		size_t next = 0;
+		for (const auto& run : runs)
+		{
+			EXPECT_EQ(run.first, next);
+			EXPECT_GE(run.count, 1u);
+			EXPECT_LE(run.count * block_texture::k_BlockBytes, block_texture::k_MaxRunBytes);
+			next += run.count;
+		}
+		EXPECT_EQ(next, count);
+		// 32 MB holds 128 blocks of 256 by 256 RGBA8 texels
+		EXPECT_EQ(runs.size(), (count + 127) / 128);
+	}
+}
+
+TEST(BlockTexture, RunsOfGiveOneBlockARunWhenABlockIsLargerThanTheMostBytes)
+{
+	const auto runs = block_texture::RunsOf(3, 100, 10);
+	ASSERT_EQ(runs.size(), 3u);
+	for (size_t i = 0; i < runs.size(); ++i)
+	{
+		EXPECT_EQ(runs[i].first, i);
+		EXPECT_EQ(runs[i].count, 1u);
+	}
+}
+
+TEST(BlockTexture, RunsOfGiveNoRunForNoBlocks)
+{
+	EXPECT_TRUE(block_texture::RunsOf(0, block_texture::k_BlockBytes, block_texture::k_MaxRunBytes).empty());
 }

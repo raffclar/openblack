@@ -545,7 +545,7 @@ uint32_t ResourceStoreSystem::AddToPile(entt::entity pile, ResourceType type, ui
 		return 0;
 	}
 	const auto& info = PotInfoOf(pot->type);
-	if (piles::Thuds(pot->type))
+	if (piles::Thuds(pot->type, info.potType))
 	{
 		Thud(pile, type, amount, registry.Get<const Transform>(pile).position);
 	}

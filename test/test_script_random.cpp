@@ -9,6 +9,7 @@
 
 #include <cstdint>
 
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -134,6 +135,19 @@ TEST(ScriptRandom, NumberFromAddsInFloat)
 	random.floatAnswer = 0.0f;
 	(void)NumberFrom(0.0f, 16777216.0f, random);
 	EXPECT_EQ(random.floatWidths.back(), 16777216.0f);
+}
+
+TEST(ScriptRandom, NumberFromOutOfRangeGivesTheSameNumberOnEachTarget)
+{
+	WidthRecordingRandom random;
+	// The game keeps the low 32 bits of the whole number
+	random.floatAnswer = 4294967296.0f;
+	EXPECT_EQ(NumberFrom(1.0f, 10.0f, random), 0.0f);
+	// A value past the 64-bit range, and a value that is not a number, give 0
+	random.floatAnswer = 1.0e30f;
+	EXPECT_EQ(NumberFrom(1.0f, 10.0f, random), 0.0f);
+	random.floatAnswer = std::numeric_limits<float>::quiet_NaN();
+	EXPECT_EQ(NumberFrom(1.0f, 10.0f, random), 0.0f);
 }
 
 TEST(ScriptRandom, NumberFromAReversedRangeDrawsDownFromTheLow)

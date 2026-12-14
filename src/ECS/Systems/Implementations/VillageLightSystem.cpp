@@ -70,26 +70,6 @@ void VillageLightSystem::Update(std::chrono::duration<float, std::milli> gameTim
 		registry.Each<const StreetLantern>(
 		    [&soundTags, dark](entt::entity entity, const StreetLantern& /*unused*/) { soundTags.SetActive(entity, dark); });
 	}
-	if (dark)
-	{
-		// The game flickers them from the C runtime's numbers, the newest light first as the registry walks them
-		auto& random = Locator::gameRandom::value();
-		registry.Each<VillageLight>([&random, gameTime](VillageLight& light) {
-			const auto step = village_lights::AdvanceFlicker(light.flickerTimer, gameTime.count());
-			light.flickerTimer = step.timer;
-			if (!step.flickers)
-			{
-				return;
-			}
-			const auto x = random.CrtRandom(-village_lights::k_FlickerReach, village_lights::k_FlickerReach);
-			const auto z = random.CrtRandom(-village_lights::k_FlickerReach, village_lights::k_FlickerReach);
-			light.flicker = {x, z};
-			light.glowSize = std::max(random.CrtRandom(-village_lights::k_GlowFlicker, village_lights::k_GlowFlicker) +
-			                              village_lights::k_GlowSize,
-			                          village_lights::k_SmallestSprite);
-		});
-	}
-
 	// The flames and glows show at half the lights' brightness, in whole steps, and only while it is dark; their loop
 	// only moves on while they show
 	float alpha = 0.0f;
@@ -123,4 +103,29 @@ void VillageLightSystem::Update(std::chrono::duration<float, std::milli> gameTim
 			    transform.scale = glm::vec3(glowSize, glowSize, 1.0f);
 		    }
 	    });
+}
+
+void VillageLightSystem::Flicker(std::chrono::duration<float, std::milli> gameTime)
+{
+	if (!IsLandDark())
+	{
+		return;
+	}
+	// The game flickers them from the C runtime's numbers, the newest light first as the registry walks them
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& random = Locator::gameRandom::value();
+	registry.Each<VillageLight>([&random, gameTime](VillageLight& light) {
+		const auto step = village_lights::AdvanceFlicker(light.flickerTimer, gameTime.count());
+		light.flickerTimer = step.timer;
+		if (!step.flickers)
+		{
+			return;
+		}
+		const auto x = random.CrtRandom(-village_lights::k_FlickerReach, village_lights::k_FlickerReach);
+		const auto z = random.CrtRandom(-village_lights::k_FlickerReach, village_lights::k_FlickerReach);
+		light.flicker = {x, z};
+		light.glowSize = std::max(random.CrtRandom(-village_lights::k_GlowFlicker, village_lights::k_GlowFlicker) +
+		                              village_lights::k_GlowSize,
+		                          village_lights::k_SmallestSprite);
+	});
 }

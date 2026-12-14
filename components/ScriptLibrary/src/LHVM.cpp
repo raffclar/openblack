@@ -41,19 +41,24 @@ struct membuf: std::streambuf
 	}
 	std::streampos seekoff(off_type off, std::ios_base::seekdir way, [[maybe_unused]] std::ios_base::openmode which) override
 	{
+		const off_type size = egptr() - eback();
+		off_type target = off;
 		if (way == std::ios_base::cur)
 		{
-			gbump(static_cast<int>(off));
+			target += gptr() - eback();
 		}
 		else if (way == std::ios_base::end)
 		{
-			setg(eback(), egptr() + off, egptr());
+			target += size;
 		}
-		else if (way == std::ios_base::beg)
+		// A position outside the buffer fails and does not move the read position. The stream then stops, and the
+		// next read gets no bytes. Without this check, a read after a seek past the end reads outside the buffer.
+		if (target < 0 || target > size)
 		{
-			setg(eback(), eback() + off, egptr());
+			return {static_cast<off_type>(-1)};
 		}
-		return gptr() - eback();
+		setg(eback(), eback() + target, egptr());
+		return target;
 	}
 
 	std::streampos seekpos([[maybe_unused]] pos_type pos, [[maybe_unused]] std::ios_base::openmode which) override
@@ -405,6 +410,11 @@ void LHVM::Pusho(uint32_t value)
 void LHVM::Pushb(bool value)
 {
 	Push(VMValue(value ? 1 : 0), DataType::Boolean);
+}
+
+void LHVM::LeaveArguments()
+{
+	_nativeLeavesArguments = true;
 }
 
 void LHVM::Reboot()
@@ -1201,13 +1211,16 @@ void LHVM::Opcode05Sys(VMTask& /*task*/, const VMInstruction& instruction)
 		{
 			_currentStack->pushCount = 0;
 			_currentStack->popCount = 0;
+			_nativeLeavesArguments = false;
 			InvokeNativeCallEnterCallback(id);
 			func.impl();
-			// The game's functions always take their arguments off the stack. One that hasn't been written yet may leave
-			// them, which would shift every argument after it, so they are taken from under whatever it pushed.
+			// Nearly all of the game's functions take their arguments off the stack. A function that openblack does not
+			// have yet can leave them, and then each argument after it moves. Thus the machine takes them from below the
+			// values that the function pushed. A function that leaves them on purpose, as the game's function does,
+			// keeps them.
 			auto& stack = *_currentStack;
 			const auto in = static_cast<uint32_t>(std::max(func.stackIn, 0));
-			if (stack.popCount == 0 && in > 0 && stack.count >= in + stack.pushCount)
+			if (!_nativeLeavesArguments && stack.popCount == 0 && in > 0 && stack.count >= in + stack.pushCount)
 			{
 				const auto top = stack.count - stack.pushCount;
 				for (uint32_t i = 0; i < stack.pushCount; ++i)

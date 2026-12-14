@@ -88,6 +88,14 @@ void StartGods(ecs::Registry& registry, const SentAlignment& sent);
 	return !landOfNetworkGame;
 }
 
+/// Whether the god of this computer is the god of the player of the profile. In the AI soak a computer god plays the god
+/// of this computer and no human plays. Thus a load does not give that god the alignment of the profile, and the profile
+/// does not keep the alignment of that god.
+[[nodiscard]] constexpr bool ProfilePlaysHere(bool allComputerGods)
+{
+	return !allComputerGods;
+}
+
 /// Records whether the land that is loaded now is the land of a network game. A player who leaves the network game
 /// can stay on that land for some time, for example under the skirmish box. The land stays a land of a network game
 /// until the next land replaces it. Thus the profile never gets the alignment of a god of a network game.

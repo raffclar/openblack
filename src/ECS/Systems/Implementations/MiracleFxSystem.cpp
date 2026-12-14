@@ -15,8 +15,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <numbers>
 #include <optional>
+#include <span>
+#include <utility>
 #include <vector>
 
 #include <PackFile.h>
@@ -38,6 +41,7 @@
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/ResourcePile.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/DrawnPlace.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
@@ -189,8 +193,9 @@ void MiracleFxSystem::UpdatePiles(float gameSeconds)
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto& info = Locator::infoConstants::value();
 	const auto& meshes = Locator::resources::value().GetMeshes();
-	registry.Each<ResourcePile, const Pot, const Mesh, Transform>(
-	    [&](ResourcePile& pile, const Pot& pot, const Mesh& mesh, Transform& transform) {
+	// The piles only read their places. A request that can write a place marks the thing as moved.
+	registry.Each<ResourcePile, const Pot, const Mesh, const Transform>(
+	    [&](ResourcePile& pile, const Pot& pot, const Mesh& mesh, const Transform& transform) {
 		    if (pile.height <= 0.0f)
 		    {
 			    if (!meshes.Contains(mesh.id))
@@ -229,7 +234,7 @@ void MiracleFxSystem::UpdateDrawnGlobes(ObjectDrawListSystemInterface& drawList,
 	const auto bubble = OneOffSpellSeed::k_MeshId.value();
 	const bool haveBubble = meshes.Contains(bubble);
 	const auto eye = Locator::camera::has_value() ? Locator::camera::value().GetOrigin() : glm::vec3(0.0f);
-	const float seconds = std::chrono::duration<float>(std::chrono::duration<float, std::milli>(frameGameTime)).count();
+	const auto milliseconds = static_cast<float>(frameGameTime.count());
 	const bool fullFrame = drawList.GetFrame().drawAll;
 	registry.Each<OneOffSpellSeed, const Transform>(
 	    [&](entt::entity entity, OneOffSpellSeed& globe, const Transform& transform) {
@@ -238,7 +243,7 @@ void MiracleFxSystem::UpdateDrawnGlobes(ObjectDrawListSystemInterface& drawList,
 		    {
 			    return;
 		    }
-		    globe.glintFrame = visuals::StepGlint(globe.glintFrame, seconds);
+		    globe.glintFrame = visuals::StepGlint(globe.glintFrame, milliseconds);
 		    // The draw of a globe tests its sphere, pulled towards the camera by its radius, and no fade
 		    if (fullFrame && drawList.Listed(entity))
 		    {
@@ -247,6 +252,53 @@ void MiracleFxSystem::UpdateDrawnGlobes(ObjectDrawListSystemInterface& drawList,
 			        entity, !haveBubble || GlobeOnScreen(origin, transform.scale.x, globe.middle, *meshes.Handle(bubble), eye));
 		    }
 	    });
+}
+
+void MiracleFxSystem::AddGlobeSteps(local_draw_walk::Walk& walk)
+{
+	std::vector<entt::entity> globes;
+	globes.reserve(_globeSeeds.size());
+	std::ranges::transform(_globeSeeds, std::back_inserter(globes), [](const auto& entry) { return entry.first; });
+	// The draw of a globe steps the effect in it, then places the model of its seed. A globe that the frame does not draw
+	// takes no step, but its seed's model takes its new place.
+	walk.Add(
+	    local_draw_walk::Slot::AfterModel, std::move(globes),
+	    [this](entt::entity globe, local_draw_walk::Part /*part*/) { PlaceGlobeSeed(globe, true); },
+	    [this](std::span<const entt::entity> leftOut) {
+		    for (const auto globe : leftOut)
+		    {
+			    PlaceGlobeSeed(globe, false);
+		    }
+	    });
+}
+
+void MiracleFxSystem::PlaceGlobeSeed(entt::entity globe, bool drawn)
+{
+	const auto found = std::ranges::find(_globeSeeds, globe, &std::pair<entt::entity, GlobeSeed>::first);
+	if (found == _globeSeeds.end())
+	{
+		return;
+	}
+	const auto seed = found->second;
+	_globeSeeds.erase(found);
+	if (drawn && seed.step.has_value() && Locator::particleRuleSystem::has_value())
+	{
+		Locator::particleRuleSystem::value().ProcessByFrame(seed.step->first, seed.step->second);
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	if (auto* component = registry.Valid(globe) ? registry.TryGet<OneOffSpellSeed>(globe) : nullptr;
+	    component != nullptr && seed.placement.has_value())
+	{
+		component->seedPlacement = seed.placement;
+	}
+}
+
+void MiracleFxSystem::PlaceGlobeSeeds()
+{
+	while (!_globeSeeds.empty())
+	{
+		PlaceGlobeSeed(_globeSeeds.front().first, false);
+	}
 }
 
 void MiracleFxSystem::PlacePilesOnLand()
@@ -265,7 +317,7 @@ void MiracleFxSystem::PlacePilesOnLand()
 void MiracleFxSystem::UpdateGlobes(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
                                    bool landDrawn)
 {
-	const float seconds = std::chrono::duration<float>(std::chrono::duration<float, std::milli>(frameGameTime)).count();
+	const float seconds = frame_pace::Seconds(frameGameTime);
 	// The effects in the globes step at the pace of the screen's refresh
 	const auto holderStep = particles::drawn_steps::StepSeconds(_holderPace, frameRealTime, frameGameTime, landDrawn);
 	if (!Locator::infoConstants::has_value() || !Locator::entitiesRegistry::has_value() || !Locator::resources::has_value())
@@ -282,6 +334,8 @@ void MiracleFxSystem::UpdateGlobes(std::chrono::milliseconds frameRealTime, std:
 	auto* particles = Locator::particleRuleSystem::has_value() ? &Locator::particleRuleSystem::value() : nullptr;
 	const auto* dynamics = Locator::dynamicsSystem::has_value() ? &Locator::dynamicsSystem::value() : nullptr;
 	const float turnFraction = Locator::time::has_value() ? Locator::time::value().GetTurnFraction() : 1.0f;
+	// A frame with no walk of the land's draw left its globes with their new seed models still to place
+	PlaceGlobeSeeds();
 
 	std::vector<entt::entity> globes;
 	registry.Each<OneOffSpellSeed, const Transform>(
@@ -332,14 +386,15 @@ void MiracleFxSystem::UpdateGlobes(std::chrono::milliseconds frameRealTime, std:
 			    globe.phialPhase = std::fmod(globe.phialPhase + visuals::PhialPulseSpeed(receiveType) * seconds, 1.0f);
 		    }
 		    // The miracle's own effect in the globe steps as the globe is drawn, before the seed's model is placed for this
-		    // frame, so its glints sparkle on where the model was last drawn
-		    // It steps only while the globe shows on the screen, in the frames where its step is due
+		    // frame, so its glints sparkle on where the model was last drawn. The walk of the land's draw does the step
+		    // (see AddGlobeSteps). It steps only while the globe shows on the screen, in the frames where its step is due.
+		    auto& drawnSeed = _globeSeeds.emplace_back(entity, GlobeSeed {}).second;
 		    if (const auto stepped = _holderEffects.find(entity);
 		        holderStep.has_value() && stepped != _holderEffects.end() && particles != nullptr &&
 		        (!meshes.Contains(bubble) ||
 		         GlobeOnScreen(drawnOrigin, transform.scale.x, globe.middle, *meshes.Handle(bubble), eye)))
 		    {
-			    particles->ProcessByFrame(stepped->second, *holderStep);
+			    drawnSeed.step = std::pair(stepped->second, *holderStep);
 		    }
 		    // The seed's model as it is drawn, which glints of its effect sparkle on from the next step: below the middle,
 		    // spun, at the seed's scale and a phial's swell or squash, a big one's growing copy last
@@ -353,7 +408,7 @@ void MiracleFxSystem::UpdateGlobes(std::chrono::milliseconds frameRealTime, std:
 				    size = visuals::PhialLastDrawSize(receiveType, globe.phialPhase);
 				    shape = visuals::PhialScale(receiveType, globe.phialPhase);
 			    }
-			    globe.seedPlacement =
+			    drawnSeed.placement =
 			        visuals::SeedModelPlacement(globe.middle, seed.meshHeight, seed.scale, drawn, globe.spin, size, shape);
 		    }
 		    // The miracle's own effect plays in the globe, faint as the globe is
@@ -481,6 +536,7 @@ void MiracleFxSystem::Reset()
 		}
 	}
 	_holderEffects.clear();
+	_globeSeeds.clear();
 	if (Locator::entitiesRegistry::has_value())
 	{
 		if (auto* fx = HandFx())

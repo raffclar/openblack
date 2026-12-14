@@ -233,7 +233,7 @@ entt::entity PlaceAnimal(AnimalInfo type, const ObjectSetup& object, glm::vec3 p
 	}
 	else if (object.living && animals::hunters::IsWildHunter(type))
 	{
-		animal = animalSystem.CreateHunter(type, point, 0, entt::null);
+		animal = animalSystem.CreateHunter(type, point, object.animalAge.value_or(0), entt::null);
 		// A hungry hunter starts with its need to eat full
 		auto& registry = Locator::entitiesRegistry::value();
 		if (auto* hunter = animal != entt::null ? registry.TryGet<ecs::components::Hunter>(animal) : nullptr;
@@ -449,6 +449,24 @@ void Runner::SetUpDate(const std::optional<RealDate>& date)
 	Log(fmt::format("Date set to {:04}-{:02}-{:02} {:02}:{:02}", date->year, date->month, date->day, date->hour, date->minute));
 }
 
+void Runner::ForceEnvironmentWeather(const Environment& environment)
+{
+	if (environment.land == Land::Story || !Locator::weatherSystem::has_value())
+	{
+		return;
+	}
+	auto& weather = Locator::weatherSystem::value();
+	const auto thunder = environment.weather == Weather::Thunderstorm;
+	// A clear day keeps the mild temperature of its storm, but the storm shows no clouds and no shadow
+	const auto clear = environment.weather == Weather::Clear;
+	weather.ForceStorm({.effect = WeatherOf(environment.weather),
+	                    .seconds = k_WeatherSeconds,
+	                    .fadeSeconds = 0.5f,
+	                    .thunderWait = thunder ? glm::vec2(3.0f, 15.0f) : glm::vec2(0.0f),
+	                    .boltWait = thunder ? environment.boltSeconds.value_or(glm::vec2(2.0f, 8.0f)) : glm::vec2(0.0f),
+	                    .cloudCount = clear ? 0 : ecs::systems::ForcedStorm {}.cloudCount});
+}
+
 void Runner::SetUpEnvironment(const Environment& environment)
 {
 	SetUpDate(environment.realDate);
@@ -471,15 +489,6 @@ void Runner::SetUpEnvironment(const Environment& environment)
 		auto& weather = Locator::weatherSystem::value();
 		weather.ClearStorms();
 		weather.SetStormCreationEnabled(false);
-		const auto thunder = environment.weather == Weather::Thunderstorm;
-		// A clear day keeps the mild temperature of its storm, but the storm shows no clouds and no shadow
-		const auto clear = environment.weather == Weather::Clear;
-		weather.ForceStorm({.effect = WeatherOf(environment.weather),
-		                    .seconds = k_WeatherSeconds,
-		                    .fadeSeconds = 0.5f,
-		                    .thunderWait = thunder ? glm::vec2(3.0f, 15.0f) : glm::vec2(0.0f),
-		                    .boltWait = thunder ? environment.boltSeconds.value_or(glm::vec2(2.0f, 8.0f)) : glm::vec2(0.0f),
-		                    .cloudCount = clear ? 0 : ecs::systems::ForcedStorm {}.cloudCount});
 	}
 	if (environment.snowDepth.has_value() && Locator::snowSystem::has_value())
 	{
@@ -1053,7 +1062,11 @@ void Runner::PlaceBirds(const Scenario& scenario, glm::vec2 middle)
 		{
 			const float angle = 2.0f * std::numbers::pi_v<float> * static_cast<float>(bird) / static_cast<float>(setup.count);
 			const glm::vec2 at = home + glm::vec2(portable_math::Cos(angle), portable_math::Sin(angle)) * k_Spread;
-			animals.CreateBird(setup.kind, at, 0, flock);
+			const auto made = animals.CreateBird(setup.kind, at, 0, flock);
+			if (setup.alight && Locator::fireSystem::has_value())
+			{
+				Locator::fireSystem::value().SetOnFire(made, 0.0f);
+			}
 		}
 	}
 }

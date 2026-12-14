@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <glm/common.hpp>
@@ -20,8 +21,8 @@
 #include "3D/MapCoords.h"
 
 // A hungry hunter looks for prey in the map cells of a spiral around its own cell. It takes the first prey in the first
-// cell that has one. SpiralOrder gives the place of each cell in that order, so that the hunter looks only at the
-// living in those cells and not at all the living of the land. Pure, tested on its own.
+// cell that has one, in the order of the cell's lists. SpiralOrder gives the cells in that order, so that the hunter
+// looks only at the things in those cells and not at all the living of the land. Pure, tested on its own.
 
 namespace openblack::animals::prey_search
 {
@@ -33,7 +34,7 @@ public:
 	/// The spiral looks at `cells` cells: the centre first, then each step of map_coords::Spiral
 	SpiralOrder(glm::ivec2 centre, uint32_t cells)
 	{
-		std::vector<glm::ivec2> order;
+		auto& order = _order;
 		order.reserve(cells);
 		auto cell = centre;
 		map_coords::Spiral spiral;
@@ -63,6 +64,9 @@ public:
 		}
 	}
 
+	/// The cells in the order of the search
+	[[nodiscard]] std::span<const glm::ivec2> Cells() const { return _order; }
+
 	/// The place of a cell in the order of the search, or none when the search does not look at the cell
 	[[nodiscard]] std::optional<uint32_t> RankOf(glm::ivec2 cell) const
 	{
@@ -82,10 +86,33 @@ private:
 		return static_cast<size_t>(cell.y - _min.y) * static_cast<size_t>(_width) + static_cast<size_t>(cell.x - _min.x);
 	}
 
+	std::vector<glm::ivec2> _order;
 	glm::ivec2 _min {0, 0};
 	int32_t _width {0};
 	int32_t _height {0};
 	std::vector<uint32_t> _ranks;
 };
+
+/// The first thing that passes the test, in the order of the search: the cells in the order of the spiral, and in a
+/// cell the things in the order of the cell's list. The game reads the list of the things that stay put, then the list
+/// of the things that move. None when no thing passes.
+/// @param inCell Puts the things of a cell into the list, in the order of the cell's lists
+template <typename Thing, typename InCell, typename Test>
+[[nodiscard]] std::optional<Thing> FirstInSpiral(const SpiralOrder& spiral, const InCell& inCell, const Test& test)
+{
+	std::vector<Thing> things;
+	for (const auto& cell : spiral.Cells())
+	{
+		inCell(cell, things);
+		for (const auto& thing : things)
+		{
+			if (test(thing))
+			{
+				return thing;
+			}
+		}
+	}
+	return std::nullopt;
+}
 
 } // namespace openblack::animals::prey_search

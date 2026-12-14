@@ -141,7 +141,11 @@ public:
 private:
 	std::vector<std::unique_ptr<Control>> _controls;
 	Control* _hovered {nullptr};
+	/// The pointer moves, with no test of the control that the button went down on
+	void MovePointer(glm::ivec2 point);
 	Control* _pressed {nullptr};
+	/// Whether the pointer is over the control that the button went down on
+	bool _pressedUnderPointer {false};
 	Control* _focused {nullptr};
 	bool _focusLit {false};
 	glm::ivec2 _pointer {-1, -1};

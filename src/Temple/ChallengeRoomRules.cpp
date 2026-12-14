@@ -72,6 +72,11 @@ std::optional<challenge_room::Control> challenge_room::ParseControl(std::string_
 
 bool challenge_room::IsShown(Control control, std::span<const Challenge> challenges)
 {
+	// The plain frame shows only at a place that has no challenge
+	if (control.part == Part::Frame)
+	{
+		return control.place >= challenges.size();
+	}
 	if (control.place >= challenges.size())
 	{
 		return false;
@@ -80,8 +85,9 @@ bool challenge_room::IsShown(Control control, std::span<const Challenge> challen
 	switch (control.part)
 	{
 	case Part::Picture:
-	case Part::Frame:
 		return true;
+	case Part::Frame:
+		return false;
 	case Part::SilverFrame:
 		return !challenge.quest;
 	case Part::GoldFrame:

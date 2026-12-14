@@ -92,6 +92,119 @@ void testbed_scenarios::AddNatureScenarios(std::vector<Scenario>& all)
 	    .temples = {{.offset = {0.0f, 120.0f}}},
 	});
 
+	// A script puts two leaning things at a new place. The game makes their turn again from the angle about y only.
+	all.push_back({
+	    .id = "nature.script_moved_rock_stands_upright",
+	    .name = "A script move stands a leaning rock upright",
+	    .facet = Facet::Nature,
+	    .description = "A long rock and a tall fence each lean 30 degrees about x and 20 degrees about z, turned 45 "
+	                   "degrees. After two seconds, SET_POSITION puts each thing 12 to the north.",
+	    .expected = "Before the move, both things lean. After the move, both things stand upright at the new place, with "
+	                "the same turn about the vertical. Nothing stays at the old place.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-14.0f, -6.0f}, {14.0f, 18.0f}}},
+	    .objects = {{.type = MobileStaticInfo::LongrockSandstone,
+	                 .offset = {-6.0f, 0.0f},
+	                 .yawDegrees = 45.0f,
+	                 .leanDegrees = {30.0f, 20.0f}},
+	                {.type = MobileStaticInfo::CeltFenceTall,
+	                 .offset = {6.0f, 0.0f},
+	                 .yawDegrees = 45.0f,
+	                 .leanDegrees = {30.0f, 20.0f}}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 2.0f,
+	                  .script = "SET_POSITION",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 0},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {-6.0f, 12.0f}}}},
+	                 {.kind = Kind::CallNative,
+	                  .script = "SET_POSITION",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 1},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {6.0f, 12.0f}}}}},
+	});
+
+	// A villager walks past a leaning rock. The walkers meet the circles that the game gives the rock when it goes into
+	// the map's cells: the middle of the box goes through the leaning turn, and the row turns by the angle about y only.
+	all.push_back({
+	    .id = "nature.leaning_rock_walker",
+	    .name = "A villager walks round a leaning rock",
+	    .facet = Facet::Nature,
+	    .description = "A long rock lies across the way of a villager, 25 m north of the villager. The rock leans 60 "
+	                   "degrees about x and 40 degrees about z. After two seconds, the villager walks to a point 25 m "
+	                   "north of the rock.",
+	    .expected = "The villager walks to the rock and goes round the rock at the circles of the leaning rock. The "
+	                "villager does not walk through the rock, and it gets to the point.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-20.0f, -30.0f}, {20.0f, 30.0f}}},
+	    .objects = {{.type = MobileStaticInfo::LongrockSandstone, .offset = {0.0f, 0.0f}, .leanDegrees = {60.0f, 40.0f}},
+	                {.type = VillagerInfo::CelticForesterMale,
+	                 .offset = {0.0f, -25.0f},
+	                 .walkTo = glm::vec2(0.0f, 25.0f),
+	                 .walkAfterSeconds = 2.0f,
+	                 .walkRepeatSeconds = 300.0f}},
+	    .checks = {{.label = "the villager gets to the point north of the leaning rock",
+	                .quantity = checks::Quantity::ObjectDistance,
+	                .index = 1,
+	                .point = {0.0f, 25.0f},
+	                .afterTurns = 20,
+	                .byTurn = 900,
+	                .atMost = 2.0}},
+	});
+
+	// Two long rocks with the same turn about y, 40 m apart: one leans, one stands upright. The game finds the map cells
+	// of a thing from its model with the angle about y only, thus both rocks are in the same number of cells, before and
+	// after a script moves them.
+	all.push_back({
+	    .id = "nature.leaning_rock_map_cells",
+	    .name = "A leaning rock is in the map cells of the same rock upright",
+	    .facet = Facet::Nature,
+	    .description = "Two long rocks are turned 30 degrees, 40 m apart. The west rock leans 60 degrees about x and 40 "
+	                   "degrees about z. The east rock stands upright. After two seconds, SET_POSITION puts each rock 12 "
+	                   "to the north.",
+	    .expected = "Before the move, the west rock leans and the east rock stands upright. After the move, both rocks "
+	                "stand upright at the new place, with the same turn about the vertical. In the inspector, both rocks "
+	                "are in the same number of map cells, before and after the move.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-35.0f, -10.0f}, {35.0f, 25.0f}}},
+	    .objects = {{.type = MobileStaticInfo::LongrockSandstone,
+	                 .offset = {-20.0f, 0.0f},
+	                 .yawDegrees = 30.0f,
+	                 .leanDegrees = {60.0f, 40.0f}},
+	                {.type = MobileStaticInfo::LongrockSandstone, .offset = {20.0f, 0.0f}, .yawDegrees = 30.0f}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 2.0f,
+	                  .script = "SET_POSITION",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 0},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {-20.0f, 12.0f}}}},
+	                 {.kind = Kind::CallNative,
+	                  .script = "SET_POSITION",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 1},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {20.0f, 12.0f}}}}},
+	    .checks = {{.label = "before the move, the leaning rock is in 4 map cells",
+	                .quantity = checks::Quantity::ObjectMapCells,
+	                .index = 0,
+	                .afterTurns = 10,
+	                .atLeast = 4.0,
+	                .atMost = 4.0},
+	               {.label = "before the move, the upright rock is in 4 map cells",
+	                .quantity = checks::Quantity::ObjectMapCells,
+	                .index = 1,
+	                .afterTurns = 10,
+	                .atLeast = 4.0,
+	                .atMost = 4.0},
+	               {.label = "after the move, the rock that leaned is in 4 map cells",
+	                .quantity = checks::Quantity::ObjectMapCells,
+	                .index = 0,
+	                .afterTurns = 60,
+	                .atLeast = 4.0,
+	                .atMost = 4.0},
+	               {.label = "after the move, the upright rock is in 4 map cells",
+	                .quantity = checks::Quantity::ObjectMapCells,
+	                .index = 1,
+	                .afterTurns = 60,
+	                .atLeast = 4.0,
+	                .atMost = 4.0}},
+	});
+
 	// Ripe fields on the south bank of the lake: one on the slope, one turned on the slope, one over the edge at the top
 	// of the bank and one over the corner of the bank
 	all.push_back({
@@ -111,6 +224,21 @@ void testbed_scenarios::AddNatureScenarios(std::vector<Scenario>& all)
 	                {.type = FieldTypeInfo::Wheat, .offset = {5.0f, 145.0f}, .yawDegrees = 45.0f, .ripeCrop = true},
 	                {.type = FieldTypeInfo::Wheat, .offset = {-35.0f, 120.0f}, .ripeCrop = true},
 	                {.type = FieldTypeInfo::Wheat, .offset = {-65.0f, 140.0f}, .ripeCrop = true}},
+	});
+
+	// A wheat field half way to ripe, out of the view of the camera. After three seconds the camera looks at the field.
+	all.push_back({
+	    .id = "nature.crop_rises_only_while_drawn",
+	    .name = "A crop rises only while the frames draw its field",
+	    .facet = Facet::Nature,
+	    .description = "A wheat field half way to ripe stands 400 m west of the camera, out of its view. After three "
+	                   "seconds the camera looks at the field.",
+	    .expected = "When the camera comes to the field, the crop is low in the ground. Then it rises smoothly to half of "
+	                "its full height in about one second.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {400.0f, 15.0f, -15.0f}, .look = {400.0f, 0.0f, 0.0f}},
+	    .objects = {{.type = FieldTypeInfo::Wheat, .offset = {0.0f, 0.0f}, .unripeCrop = true}},
+	    .commands = {{.kind = Kind::CameraLooksAt, .delaySeconds = 3.0f, .point = {0.0f, 0.0f}}},
 	});
 
 	all.push_back({

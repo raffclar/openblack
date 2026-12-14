@@ -30,6 +30,7 @@
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/ComputerMindDomains.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
@@ -274,9 +275,7 @@ bool computer_world::Available(entt::entity thing)
 		return false;
 	}
 	// A villager on its way to dying is no longer available
-	const auto* action = registry.AllOf<Villager>(thing) ? registry.TryGet<const LivingAction>(thing) : nullptr;
-	return action == nullptr || !Locator::livingActionSystem::has_value() ||
-	       Locator::livingActionSystem::value().VillagerGetState(*action, LivingAction::Index::Final) != VillagerStates::Dying;
+	return !ecs::IsDyingVillager(registry, thing);
 }
 
 bool computer_world::HeldByHelp(const ComputerPlayer& state)

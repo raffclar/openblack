@@ -38,6 +38,7 @@ public:
 	void HelpQuery() override;
 	void DoHelpQuery(const player_commands::HelpQuery& query) override;
 	void ProcessTurn() override;
+	void ClearRecord() override;
 	uint32_t HelpRand(int32_t n) override;
 	float HelpFloatRand(float x) override;
 

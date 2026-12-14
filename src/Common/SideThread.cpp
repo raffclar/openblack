@@ -13,6 +13,8 @@
 
 #include <utility>
 
+#include "ThreadPriority.h"
+
 using namespace openblack;
 
 SideThread::SideThread()
@@ -84,6 +86,8 @@ std::thread::id SideThread::GetId() const noexcept
 
 void SideThread::Loop(const std::stop_token& stop)
 {
+	// The main thread waits for the work of this thread. Thus the thread runs at the level of the game thread.
+	const thread_priority::Scope priority(thread_priority::k_GameThreadLevel);
 	std::unique_lock lock(_mutex);
 	while (true)
 	{

@@ -135,6 +135,7 @@
 #include "ECS/Systems/TownDesireSystemInterface.h"
 #include "ECS/Systems/TutorialSkipSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/TownDesire.h"
 #include "ECS/TownHomes.h"
 #include "ECS/WorldObjects.h"
@@ -1107,8 +1108,8 @@ void CreatureLearnEverythingExcluding() // 259 CREATURE_LEARN_EVERYTHING_EXCLUDI
 	}
 }
 
-/// Where a bone of a creature is as its body is posed now, or where any other thing stands. It gives the origin for
-/// an object that is gone.
+/// Where a bone of a creature is as its body is posed now. Any other thing is at its map position, at the height of the
+/// land there plus its altitude. It gives the origin for an object that is gone.
 void PushBodyPointOf(const std::function<std::optional<glm::vec3>(entt::entity)>& creaturePoint)
 {
 	const auto object = PopObject();
@@ -1120,8 +1121,7 @@ void PushBodyPointOf(const std::function<std::optional<glm::vec3>(entt::entity)>
 	}
 	else
 	{
-		const auto* transform = registry.TryGet<const Transform>(object);
-		const auto standing = transform != nullptr ? transform->position : glm::vec3(0.0f);
+		const auto standing = ecs::thing_map_place::PointOf(registry, object);
 		position = registry.AllOf<ecs::components::Creature>(object) ? creaturePoint(object).value_or(standing) : standing;
 	}
 	PushVec(position);

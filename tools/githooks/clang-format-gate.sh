@@ -17,19 +17,25 @@
 top=$(git rev-parse --show-toplevel) || exit 2
 cd "$top" || exit 2
 
-cf_in_dir() {
-	[ -n "$1" ] || return 1
-	for name in clang-format.exe clang-format; do
-		if [ -f "$1/$name" ]; then
-			printf '%s\n' "$1/$name"
-			return 0
-		fi
-	done
-	return 1
-}
-
 is_v17() {
 	"$1" --version 2>/dev/null | grep -q -E 'version 17\.'
+}
+
+# Print the clang-format 17 program in a folder, if the folder has one.
+# The gate looks in the folder, then in the two folders of a "pip install --target" folder.
+# clang_format/data/bin holds the real program. bin can hold a launcher that starts a different version.
+# A program that is not version 17 is not used.
+cf_in_dir() {
+	[ -n "$1" ] || return 1
+	for dir in "$1" "$1/clang_format/data/bin" "$1/bin"; do
+		for name in clang-format.exe clang-format; do
+			if [ -f "$dir/$name" ] && is_v17 "$dir/$name"; then
+				printf '%s\n' "$dir/$name"
+				return 0
+			fi
+		done
+	done
+	return 1
 }
 
 config_dir=

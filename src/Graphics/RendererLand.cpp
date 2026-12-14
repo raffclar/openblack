@@ -291,7 +291,7 @@ void Renderer::SetSeaUniforms(const ShaderProgram& waterShader, const Camera& ca
 			const auto& clock = _drawnFrame->clock;
 			if (!_warmingUp)
 			{
-				_seaRipple = sea_rows::AdvanceRipple(_seaRipple, clock.frameRealTime, clock.frameGameTime.count() != 0);
+				_seaRipple = sea_rows::AdvanceRipple(_seaRipple, clock.framePaceTime, clock.frameGameTime.count() != 0);
 			}
 			driftDraw = sea_rows::DriftDraw::Rows;
 			const auto rows = sea_rows::MakeRows(*range);
@@ -866,6 +866,9 @@ void Renderer::DrawFilmReflections(const DrawSceneDesc& desc) const
 	{
 		return;
 	}
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Effects);
+	// The boat comes after all of the mirrored world that is drawn at once, at an equal key too
+	TakeTurn(++_submitOrder);
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	for (const auto& boat : renderCtx.filmReflections)
 	{

@@ -158,6 +158,9 @@ struct CrossHideFacts
 	/// The interface waits in a state of its own that hides the cross: a box of the front end takes the mouse, the
 	/// interface waits for a gift or for the take of a thing, or the hand grips the tip bubble
 	bool waitHides {false};
+	/// The interface waits for a turn to do a lock on a thing, or its end: on the player's creature, a field, a fish
+	/// farm, a pile or a totem. This wait also hides the cross.
+	bool lockWaits {false};
 	/// The interface is in a state of its own that keeps the cross: the hand grips the land, holds a thing in a lock,
 	/// is about to throw, or directs the fight of the player's creature with no press held
 	bool stateKeeps {false};
@@ -176,7 +179,8 @@ struct CrossHideFacts
 };
 /// Whether the interface hides the cross this frame, by these rules in turn:
 /// 1. Not while the interface is off, and not in the temple.
-/// 2. A wait of the interface that hides the cross hides it. Another state of the interface keeps it.
+/// 2. A wait of the interface that hides the cross hides it, and so does a wait for the turn of a lock or its end.
+///    Another state of the interface keeps it.
 /// 3. A hand that holds something keeps it.
 /// 4. The empty hand hides it over the rope of the leash, over the text bubble, and over a thing that it can interact
 ///    with, when the hand is in the influence or the thing needs no influence.

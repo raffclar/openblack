@@ -101,6 +101,7 @@ public:
 	void SetDying(entt::entity entity) override;
 	void StartDyingWithoutDeath(entt::entity entity) override;
 	void IntoHand(entt::entity animal) override;
+	void ExitFinalState(entt::entity animal) override;
 	[[nodiscard]] entt::entity LeaderOf(entt::entity flock) const override;
 	[[nodiscard]] std::vector<entt::entity> MembersOf(entt::entity flock) const override;
 	[[nodiscard]] glm::vec2 GoalOf(entt::entity animal) const override;
@@ -125,6 +126,13 @@ public:
 	[[nodiscard]] bool CanPlayerPickUp(entt::entity animal) const override;
 	[[nodiscard]] std::optional<bool> BirdCanBePickedUpByCreature(entt::entity animal) const override;
 	[[nodiscard]] bool CanBeStompedOnByCreature(entt::entity animal, float creatureHeight) const override;
+
+	/// Where a hunter sees its prey: the map position of the prey. An animal has the altitude of its map position. Any
+	/// other thing has the height of its body above the land under the body as the altitude.
+	[[nodiscard]] static map_coords::MapCoords PreyPlaceOf(entt::entity prey);
+	/// A wolf brings its prey down: the prey gets the mark, the life of a brought-down thing and the state Downed. The
+	/// walk of a villager keeps its goal.
+	void BringDown(entt::entity wolf, entt::entity prey);
 
 private:
 	// Moving
@@ -248,6 +256,9 @@ private:
 	void ChooseLair(entt::entity entity, components::Animal& animal);
 	/// The hunt of a spell wolf or of a wild hunter, none for another animal
 	[[nodiscard]] static components::HuntState* HuntOf(entt::entity hunter);
+	/// The move of a hunter keeps the place of its prey as its target, which the turn near its goal measures to. An
+	/// animal with no prey has no target
+	static void KeepTarget(entt::entity entity, components::Animal& animal);
 	/// A hunter that eats is hungry no more
 	static void Fed(entt::entity hunter, components::Animal& animal);
 	/// A wild hunter's speed by its place in its kind's speed group, and its clip at that speed. A spell wolf keeps its
@@ -270,15 +281,14 @@ private:
 	[[nodiscard]] bool ScriptAllowsHunt(entt::entity hunter, entt::entity prey) const;
 	/// The first prey it meets searching the map cells about it, none for nothing
 	[[nodiscard]] entt::entity FindPrey(entt::entity wolf, const components::Animal& animal);
-	/// Whether hunters leave the thing alone: it dies, is dead or is down, or a hunter brought it down before
+	/// Whether a spell wolf leaves the thing alone: it dies, is dead or is down, or a hunter brought it down before. A wild
+	/// hunter takes it
 	[[nodiscard]] bool OutOfTheHunt(entt::entity prey) const;
 	[[nodiscard]] bool IsHuntingTargetValid(entt::entity wolf, const components::Animal& animal, entt::entity prey) const;
 	void SetupMoveToTarget(entt::entity wolf, components::Animal& animal, entt::entity prey);
 	void Abandon(entt::entity wolf, components::Animal& animal);
 	void Chase(entt::entity wolf, components::Animal& animal);
 	void Pounce(entt::entity wolf, components::Animal& animal);
-	/// A wolf brings its prey down
-	void BringDown(entt::entity wolf, entt::entity prey);
 	void FinishPouncing(entt::entity wolf, components::Animal& animal, entt::entity prey);
 	static void WaitForClip(components::Animal& animal, components::AnimalState next);
 	void Eat(entt::entity wolf, components::Animal& animal);

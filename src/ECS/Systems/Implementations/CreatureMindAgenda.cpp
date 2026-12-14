@@ -141,6 +141,7 @@
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -1189,6 +1190,7 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		    .onlyMoves = body.moving && !creature_body::ActsBesidesMoving(body),
 		    .subMove = SubMoveOf(entity),
 		    .position = glm::vec2(transform.position.x, transform.position.z),
+		    .mapPosition = ecs::thing_map_place::FlatOf(registry, entity),
 		    .communication = communication,
 		    .rested = needs != nullptr && needs->rested,
 		    .better = needs != nullptr && creature_mind::IsBetter(needs->needs.life, needs->needs.exhaustion),
@@ -1363,17 +1365,19 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 			using Carry = TeleportSystemInterface::Carry;
 			const bool start = commands.carry == creature_mind::Commands::Carry::Start;
 			auto carried = Carry::Done;
+			// The looks at the arrival see from the map position before the move
+			const auto before = ecs::thing_map_place::Of(registry, entity);
 			if (Locator::teleportSystem::has_value())
 			{
 				auto& teleports = Locator::teleportSystem::value();
 				carried = start ? (teleports.StartCarry(entity) ? Carry::Carried : Carry::Done) : teleports.CarryTurn(entity);
 			}
-			// The creature that comes out of the far stone moves on its map: there it looks at the mountains and the water,
-			// and far about for the towns and the temples
+			// The creature that comes out of the far stone moves on its map: it looks at the mountains and the water, and
+			// far about for the towns and the temples
 			if (carried == Carry::Arrived)
 			{
-				LookAtLand(entity, creature, mind, transform);
-				LookFarAbout(entity, mind, transform);
+				LookAtLand(entity, creature, mind, before);
+				LookFarAbout(entity, mind, before);
 			}
 			if (carried == Carry::Done)
 			{
@@ -1502,10 +1506,9 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		{
 			CompletePlanAction(entity, mind);
 		}
-		if (commands.object.has_value() && mind.planActive && mind.planner.current.has_value())
+		if (commands.useItself && mind.planActive && mind.planner.current.has_value())
 		{
-			creature_lost_thing::StopUseBeforeThrowIntoStore(*mind.planner.current, *commands.object,
-			                                                 entt::to_integral(entity));
+			creature_lost_thing::UseItself(*mind.planner.current, entt::to_integral(entity));
 		}
 		FollowAgenda(entity, mind);
 		// The turns that the agenda runs steps for

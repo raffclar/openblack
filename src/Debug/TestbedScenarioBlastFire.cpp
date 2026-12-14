@@ -463,6 +463,25 @@ void AddFire(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "nature.felled_trees_burn_into_the_lake",
+	    .name = "Burning felled trees that lie into the lake",
+	    .facet = Facet::Nature,
+	    .description = "Two dead oaks lie on the land south of the lake and catch fire. Their roots are on dry land, 5 m "
+	                   "from the coast. The west oak lies to the north, with its crown over the coast and the shallow water. "
+	                   "The east oak lies to the south, on dry land only. A third burning oak lies to the north, far from "
+	                   "the lake.",
+	    .expected = "The game cools a fire by the land at the middle of the burning thing, not at its roots. The middle of the "
+	                "oak that lies into the lake is over the coast, so its fire cools as in the water and goes out in a few "
+	                "seconds. The oak that lies to the south and the oak far from the lake burn on.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 14.0f, 112.0f}, .look = {0.0f, 1.0f, 138.0f}},
+	    .objects =
+	        {{.type = TreeInfo::Oak, .offset = {-12.0f, 135.0f}, .alight = true, .dead = true, .leanDegrees = {-90.0f, 0.0f}},
+	         {.type = TreeInfo::Oak, .offset = {12.0f, 135.0f}, .alight = true, .dead = true, .leanDegrees = {90.0f, 0.0f}},
+	         {.type = TreeInfo::Oak, .offset = {40.0f, 110.0f}, .alight = true, .dead = true, .leanDegrees = {-90.0f, 0.0f}}},
+	});
+
+	all.push_back({
 	    .id = "miracles.burnt_buildings",
 	    .name = "Huts burnt down, two of them held by a script",
 	    .facet = Facet::Miracles,

@@ -85,7 +85,8 @@ public:
 	virtual void Reset() = 0;
 
 	// Land script commands (CREATE_WEATHER_CLIMATE*). Index 0 is the global climate. A climate keeps the exact map
-	// position that the script gives as its middle.
+	// position that the script gives as its middle. A new global climate removes the old one. A new local climate
+	// stays next to an old one with the same index, and the commands that name the index change the newest one.
 	virtual void CreateClimate(int32_t index, uint32_t info, const map_coords::MapCoords& centre, float radius1,
 	                           float radius2) = 0;
 	virtual void SetClimateRain(int32_t index, float desire, int32_t dryDays, int32_t rainingDays, int32_t raining) = 0;
@@ -100,6 +101,10 @@ public:
 	virtual void SetStormCreationEnabled(bool enabled) = 0;
 	[[nodiscard]] virtual bool IsClimateSystemEnabled() const = 0;
 	[[nodiscard]] virtual bool IsStormCreationEnabled() const = 0;
+	/// While it is on, the state saves and loads in the form of a saved game. The game keeps the two switches of the
+	/// scripts in no save, and the clear of the land before a load sets them on. Thus a saved game keeps them on, and its
+	/// load sets them on. A world state keeps them as they are.
+	virtual void SetSavedGameForm(bool /*on*/) {}
 
 	// Debug tools
 	/// Lays a storm over the whole island, in place of any forced before it

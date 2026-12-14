@@ -35,6 +35,14 @@ constexpr uint32_t k_OtherSystemMouseButtons = 3;
 /// Whether the system part of the wheel answer is yes, on the system that the game runs on.
 [[nodiscard]] bool SystemSaysWheel();
 
+/// Whether the default keys are the keys for a mouse with a wheel. In a background run, a scenario or an agent sends
+/// the mouse input. This input has a wheel and a middle button, also when the computer has no mouse. Thus the middle
+/// button turns the camera, as it does for a player with a wheel mouse. The answer that the scripts get does not change.
+[[nodiscard]] constexpr bool DefaultKeysSayWheel(bool systemSaysWheel, bool background) noexcept
+{
+	return systemSaysWheel || background;
+}
+
 /// How many buttons the mouse has, as the system says. Windows gives what its own query says, 0 when it finds no mouse.
 /// The other systems have no such query and give 3 (user, 2026-11-04).
 [[nodiscard]] constexpr uint32_t SystemMouseButtonsFor(System system, int32_t windowsQueryButtons) noexcept

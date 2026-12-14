@@ -23,6 +23,7 @@
 #include "GameFont.h"
 #include "Input/KeyRebinding.h"
 #include "Input/PlatformKeys.h"
+#include "SetupMessage.h"
 #include "StatisticsBox.h"
 #include "TextDatabase.h"
 
@@ -66,6 +67,12 @@ constexpr int k_SelectorLeftArrow = 260;
 constexpr int k_SelectorRightArrow = 508;
 constexpr int k_ArrowSize = 32;
 constexpr int k_CheckBoxTop = 450;
+// The tops of the video rows of the Options page: the title and the detail selector. Without sound they move up to the
+// top of the page, where the page's title was.
+constexpr int k_VideoTitleTop = 280;
+constexpr int k_DetailTop = 350;
+constexpr int k_VideoTitleTopWithoutSound = 60;
+constexpr int k_DetailTopWithoutSound = 120;
 // The left edges of the check boxes of the Options page. Vanilla has two boxes, centred on the page. With the crash
 // reports box (deviation 261), the three boxes are centred as the boxes of the Advanced page (deviation 262).
 constexpr std::array k_TwoOptionBoxesLeft = {285, 485};
@@ -203,6 +210,7 @@ GameMenu::GameMenu(const TextDatabase& texts, const GameFont& font, std::u16stri
     , _restartNotice(texts.Get("HELP_TEXT_DIALOG_RESTART"))
     , _deleteQuestion(texts.Get("HELP_TEXT_DIALOG_AERYOUSUREDELETE"))
     , _newGameQuestion(texts.Get("HELP_TEXT_DIALOG_ADDITION_20"))
+    , _symbolNotice(texts.Get("HELP_TEXT_SYMBOL_EXTRA_02"))
     , _quitQuestion(texts.Get("HELP_TEXT_DIALOG_QUIT_QUESTION"))
     , _quitGameQuestion(texts.Get("HELP_TEXT_DIALOG_AREYOUSUREQUIT"))
     , _leaveSkirmishQuestion(texts.Get("HELP_TEXT_DIALOG_ADDITION_167"))
@@ -358,8 +366,8 @@ void GameMenu::BuildOptions(const TextDatabase& texts)
 	// The Options page
 	auto& page = *(_pages[static_cast<size_t>(Page::Options)] =
 	                   std::make_unique<Dialog>(OptionsTabs(texts, Page::Options), static_cast<size_t>(Page::Options)));
-	page.Add<StaticText>(DialogRect {.min = {50, 60}, .max = {750, 100}},
-	                     std::u16string(texts.Get("HELP_TEXT_DIALOG_SOUNDANDVIDEOCONTROL")), Layout::Wrapped);
+	_soundTitle = &page.Add<StaticText>(DialogRect {.min = {50, 60}, .max = {750, 100}},
+	                                    std::u16string(texts.Get("HELP_TEXT_DIALOG_SOUNDANDVIDEOCONTROL")), Layout::Wrapped);
 
 	auto& sfx = page.Add<Slider>(DialogRect {.min = {250, 140}, .max = {550, 170}},
 	                             std::u16string(texts.Get("HELP_TEXT_DIALOG_MASTERVOLUME")), _settings.sfxVolume);
@@ -367,15 +375,20 @@ void GameMenu::BuildOptions(const TextDatabase& texts)
 		_settings.sfxVolume = value;
 		SettingsChanged();
 	};
+	_sfxVolume = &sfx;
 	auto& music = page.Add<Slider>(DialogRect {.min = {250, 200}, .max = {550, 230}},
 	                               std::u16string(texts.Get("HELP_TEXT_DIALOG_MUSICVOLUME")), _settings.musicVolume);
 	music.onChange = [this](float value) {
 		_settings.musicVolume = value;
 		SettingsChanged();
 	};
+	_musicVolume = &music;
+	// Without sound, a message takes the place of the sound rows
+	_soundsOff = &page.Add<StaticText>(DialogRect {.min = {50, 270}, .max = {750, 410}},
+	                                   std::u16string(texts.Get("HELP_TEXT_DIALOG_SOUNDS_OFF_01")), Layout::Wrapped, Mid());
 
-	page.Add<StaticText>(DialogRect {.min = {50, 280}, .max = {750, 320}},
-	                     std::u16string(texts.Get("HELP_TEXT_DIALOG_VIDEOCONTROL")), Layout::Centre);
+	_videoTitle = &page.Add<StaticText>(DialogRect {.min = {50, 280}, .max = {750, 320}},
+	                                    std::u16string(texts.Get("HELP_TEXT_DIALOG_VIDEOCONTROL")), Layout::Centre);
 	// The detail: the button and the right arrow step it on, the left arrow back
 	// The game reads the detail once, when it starts: a change here takes effect the next time it starts. The player is
 	// told so (HELP_TEXT_DIALOG_VIDEOCHANGE) as they leave the page by Back, a tab or Escape. The settings of this
@@ -390,10 +403,14 @@ void GameMenu::BuildOptions(const TextDatabase& texts)
 		SettingsChanged();
 	};
 	detail.onClick = [stepDetail] { stepDetail(1); };
-	page.Add<BigButton>(_font, glm::ivec2(k_SelectorLeftArrow, 349), k_ArrowSize, u"", LabelSide::Right, Look::LeftArrow)
-	    .onClick = [stepDetail] { stepDetail(-1); };
-	page.Add<BigButton>(_font, glm::ivec2(k_SelectorRightArrow, 349), k_ArrowSize, u"", LabelSide::Right, Look::RightArrow)
-	    .onClick = [stepDetail] { stepDetail(1); };
+	_detailButton = &detail;
+	_detailLeft =
+	    &page.Add<BigButton>(_font, glm::ivec2(k_SelectorLeftArrow, 349), k_ArrowSize, u"", LabelSide::Right, Look::LeftArrow);
+	_detailLeft->onClick = [stepDetail] { stepDetail(-1); };
+	_detailRight = &page.Add<BigButton>(_font, glm::ivec2(k_SelectorRightArrow, 349), k_ArrowSize, u"", LabelSide::Right,
+	                                    Look::RightArrow);
+	_detailRight->onClick = [stepDetail] { stepDetail(1); };
+	LayOutSoundRows();
 
 	const bool crashReportsBox = _settings.crashReportsAvailable;
 	const auto boxLeft = [crashReportsBox](size_t index) {
@@ -595,6 +612,27 @@ void GameMenu::SetSoundInstalled(bool installed)
 {
 	_soundInstalled = installed;
 	_readSpeed->visible = !installed;
+	LayOutSoundRows();
+}
+
+void GameMenu::LayOutSoundRows()
+{
+	_soundTitle->visible = _soundInstalled;
+	_sfxVolume->visible = _soundInstalled;
+	_musicVolume->visible = _soundInstalled;
+	_soundsOff->visible = !_soundInstalled;
+	// The video rows keep their sizes and move to their top
+	const int titleTop = _soundInstalled ? k_VideoTitleTop : k_VideoTitleTopWithoutSound;
+	const int detailTop = _soundInstalled ? k_DetailTop : k_DetailTopWithoutSound;
+	const auto moveTo = [](Control& control, int top) {
+		control.rect.max.y = top + (control.rect.max.y - control.rect.min.y);
+		control.rect.min.y = top;
+	};
+	moveTo(*_videoTitle, titleTop);
+	moveTo(*_detailButton, detailTop);
+	// The arrows are a pixel above the detail's button
+	moveTo(*_detailLeft, detailTop - 1);
+	moveTo(*_detailRight, detailTop - 1);
 }
 
 void GameMenu::SetCovered(bool covered)
@@ -677,6 +715,12 @@ void GameMenu::PlayersBack()
 	else if (IsRestartPending())
 	{
 		Ask(_restartQuestion, Action::Restart);
+	}
+	else if (_networkGame && _settings.symbol != _symbolShown)
+	{
+		// In a network game, a change of the symbol starts in the next game. The player is told once, and the page stays.
+		_symbolShown = _settings.symbol;
+		Tell(_symbolNotice, Action::None);
 	}
 	else
 	{
@@ -1127,6 +1171,8 @@ void GameMenu::SetNetworkGame(bool networkGame)
 	// Start Skirmish Game does not show in a network game
 	_mainButtons.at(1)->visible = !networkGame;
 	LayOutMainButtons();
+	// In a network game the creature's name on the Players page shows, but the player cannot change it
+	_creatureNameBox->editable = !networkGame;
 }
 
 void GameMenu::SetSkirmish(bool skirmish)
@@ -1204,6 +1250,7 @@ void GameMenu::ShowPage(Page page, bool again)
 		_originalName = _currentPlayer.has_value() ? _playerNames.at(*_currentPlayer) : std::u16string {};
 		_mustRestart = false;
 		_previousProfile = _originalName;
+		_symbolShown = _settings.symbol;
 		UpdatePlayersPage();
 	}
 	if (afresh && page == Page::Options)
@@ -1483,12 +1530,15 @@ void GameMenu::Draw(const DialogPainter& painter) const
 	{
 		return;
 	}
-	painter.SetAlpha(fade);
+	// Both boxes draw with a whole step of opacity. The menu dims behind the question as it fades in, and the
+	// question has the opacity of its own fade
+	const auto questionFade = _question.has_value() ? std::clamp(_question->fade.GetValue(), 0.0f, 1.0f) : 0.0f;
+	painter.SetAlpha(static_cast<float>(SetupMessage::BehindSteps(fade, questionFade)) / 255.0f);
 	CurrentDialog().Draw(painter, _open && !_question && !_covered);
 	if (_question)
 	{
 		// The question: an opaque box over the menu, fading in
-		painter.SetAlpha(fade * std::clamp(_question->fade.GetValue(), 0.0f, 1.0f));
+		painter.SetAlpha(static_cast<float>(SetupMessage::MessageSteps(questionFade)) / 255.0f);
 		painter.DrawBackground(GetQuestionRect(), glm::vec3(1.0f), true, DialogPainter::All);
 		_question->answers->Draw(painter, _open);
 	}

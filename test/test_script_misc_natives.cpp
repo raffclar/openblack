@@ -167,6 +167,9 @@ protected:
 };
 
 constexpr uint32_t k_GameThingClicked = 16;
+constexpr uint32_t k_GetActionTextForObject = 104;
+constexpr uint32_t k_GetPlayerWindResistance = 400;
+constexpr uint32_t k_SetHandDemoKeys = 459;
 constexpr uint32_t k_GetProperty = 21;
 constexpr uint32_t k_RestartMusic = 190;
 constexpr uint32_t k_SetActive = 255;
@@ -218,6 +221,35 @@ TEST_F(ScriptMiscNatives, TakeAndGiveWhatTheGameDoes)
 		EXPECT_EQ(table[expected.native].stackIn, expected.stackIn) << expected.name;
 		EXPECT_EQ(table[expected.native].stackOut, expected.stackOut) << expected.name;
 	}
+}
+
+// A few of the game's natives take fewer values off the stack than their table entry says
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptMiscNatives, SomeNativesLeaveValuesOnTheStackAsTheGameDoes)
+{
+	auto& vm = Locator::vm::value();
+	const auto& table = _api.GetFunctionsTable();
+
+	// Of its two values only the player goes. The answer is a true or false value.
+	vm.Pushi(7);
+	vm.Pushf(1.0f);
+	table[k_GetPlayerWindResistance].impl();
+	lhvm::DataType type {};
+	const auto resistance = vm.Pop(type);
+	EXPECT_EQ(type, lhvm::DataType::Boolean);
+	EXPECT_EQ(resistance.uintVal, 0u);
+	EXPECT_EQ(vm.Pop().intVal, 7);
+
+	// The object stays under the text
+	vm.Pushi(9);
+	table[k_GetActionTextForObject].impl();
+	EXPECT_EQ(vm.Pop().intVal, 828);
+	EXPECT_EQ(vm.Pop().intVal, 9);
+
+	// The value stays
+	vm.Pushi(3);
+	table[k_SetHandDemoKeys].impl();
+	EXPECT_EQ(vm.Pop().intVal, 3);
 }
 
 // The Immersion Mushrooms and the opening's force-feedback teasing ask for a device openblack never has

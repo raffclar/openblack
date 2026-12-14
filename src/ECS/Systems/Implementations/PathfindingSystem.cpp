@@ -31,6 +31,7 @@
 #include "3D/MapCoords.h"
 #include "Animals/AnimalMove.h"
 #include "Common/GUtilsAngle.h"
+#include "Common/GUtilsDistance.h"
 #include "Common/PortableRotations.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
 #include "ECS/Components/Abode.h"
@@ -280,6 +281,8 @@ struct Walker
 	TrialFinds* finds {nullptr};
 	/// For a walker that turns as an animal does: the most it turns towards its goal in one aim
 	std::optional<uint16_t> turnAngle;
+	/// For a walker that turns as an animal does: the place of the thing that it hunts, if it has one
+	std::optional<glm::ivec2> target;
 };
 
 /// Where the walk holds a walker: its whole map position. When something else moved it, the walk takes its place again:
@@ -335,7 +338,7 @@ void FaceAngle(Walker& walker, uint16_t angle)
 }
 
 /// Faces the walker towards its goal. A walker that turns as an animal does turns towards it by at most its turn angle,
-/// and harder when the goal is near.
+/// and harder when the goal is near. It measures that distance to the thing that it hunts, if it has one.
 void FaceGoal(Walker& walker)
 {
 	const auto target = gutils::GetAngleFromXZ(walker.wallHug.position, walker.goal);
@@ -344,7 +347,8 @@ void FaceGoal(Walker& walker)
 		FaceAngle(walker, target);
 		return;
 	}
-	const float distance = glm::length(glm::vec2(walker.goal - walker.wallHug.position)) * map_coords::k_MetresPerFixed;
+	// The game uses the square root of its table for this distance
+	const float distance = gutils::GetDistanceInMetres(walker.wallHug.position, walker.target.value_or(walker.goal));
 	const auto turn = animals::TurnTowards(walker.wallHug.gameAngle, target, *walker.turnAngle,
 	                                       static_cast<uint16_t>(walker.speed), distance);
 	FaceAngle(walker, turn.angle);
@@ -739,6 +743,7 @@ Walker WalkerOf(ecs::Registry& registry, entt::entity entity, WallHug& wallHug, 
 	{
 		walker.speed = turning->speed;
 		walker.turnAngle = turning->turnAngle;
+		walker.target = turning->target;
 	}
 	const auto take = [&kinds, &walker]<MoveState S>() {
 		if (const auto* tag = kinds.TryGet<MoveStateTagComponent<S>>(walker.entity); tag != nullptr)

@@ -51,6 +51,7 @@
 #include "ECS/GameEndConditions.h"
 #include "ECS/LivingFacing.h"
 #include "ECS/Map.h"
+#include "ECS/ReactionGroups.h"
 #include "ECS/Registry.h"
 #include "ECS/Statistics.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
@@ -61,6 +62,8 @@
 #include "ECS/Systems/TownDesireSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
+#include "ECS/TownStatsNow.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerBreedingRules.h"
 #include "ECS/VillagerSkeletons.h"
@@ -677,13 +680,16 @@ bool villager_breeding::SetupBreederDisciple(LivingAction& action)
 		return true;
 	}
 	const auto town = TownOf(villager);
-	const auto* stats = town != entt::null ? registry.TryGet<const TownStats>(town) : nullptr;
-	if (stats == nullptr ||
-	    !BreederMayBreed({.children = stats->children,
-	                      .childPlaces = stats->childPlaces,
-	                      .adults = stats->adults,
-	                      .adultPlaces = stats->adultPlaces},
-	                     Locator::infoConstants::value().town.amountOverCapacityThatDiscipleBreedersBreedUntil))
+	const bool inTown = town != entt::null && registry.AllOf<TownStats>(town);
+	// The people of the town and the places in its homes are those of now. The game changes them at each villager that
+	// joins or leaves the town, and at each home that starts to work or goes.
+	const auto people = inTown ? ecs::town_census::CountOf(registry, town) : ecs::town_census::TownCount {};
+	const auto stats = inTown ? ecs::town_stats::Now(registry, town) : TownStats {};
+	if (!inTown || !BreederMayBreed({.children = people.people - people.adults,
+	                                 .childPlaces = stats.childPlaces,
+	                                 .adults = people.adults,
+	                                 .adultPlaces = stats.adultPlaces},
+	                                Locator::infoConstants::value().town.amountOverCapacityThatDiscipleBreedersBreedUntil))
 	{
 		return false;
 	}
@@ -706,15 +712,18 @@ bool villager_breeding::SetupBreederDisciple(LivingAction& action)
 	return true;
 }
 
-uint32_t villager_breeding::ReactToBreederPriority(entt::entity villager, entt::entity breeder)
+uint32_t villager_breeding::ReactToBreederPriority(entt::entity villager, entt::entity breeder, uint32_t reaction)
 {
 	if (!IsVillager(breeder) || breeder == villager || !IsVillager(villager) || !IsSexuallyActive(villager) ||
 	    IsFemale(villager) == IsFemale(breeder) || Entities().AllOf<ScriptControlled>(villager))
 	{
 		return 0;
 	}
-	// TODO(villager-reproduction): the game also passes over a breeder's call while a mark on the call it never seems
-	// to set is up
+	// A villager that took the call and did not leave its group keeps the call from all other villagers
+	if (ecs::reaction_groups::MembersOf(Entities(), reaction) != 0)
+	{
+		return 0;
+	}
 	return Locator::infoConstants::value().reaction.at(static_cast<size_t>(Reaction::ReactToBreeder)).priority;
 }
 

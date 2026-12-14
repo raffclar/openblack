@@ -115,9 +115,9 @@ namespace openblack::ecs::systems::mind_detail
                                                      creature_desires::Desire desire, std::optional<uint32_t> object,
                                                      std::optional<uint32_t> about);
 /// The value of nearness for a thing at a known place, from the distance weight of a desire. If the leash of the
-/// player is tied to a thing, the distance starts at that thing. If not, the distance starts at the creature. A thing
-/// that the creature holds has the highest value.
-[[nodiscard]] float Nearness(const ecs::Registry& registry, entt::entity creature, const glm::vec3& at, entt::entity object,
+/// player is tied to a thing, the distance starts at the map position of that thing. If not, the distance starts at the
+/// map position of the creature, which its last turn gave it. A thing that the creature holds has the highest value.
+[[nodiscard]] float Nearness(const ecs::Registry& registry, entt::entity creature, entt::entity object,
                              const map_coords::MapCoords& place, float distanceWeight);
 /// The town nearest a point along the ground, of any player or none; none when there is no town
 [[nodiscard]] entt::entity NearestTown(const ecs::Registry& registry, glm::vec3 point);
@@ -222,6 +222,11 @@ CameraViewOf(const ecs::Registry& registry, entt::entity creature, const creatur
 /// without a player.
 [[nodiscard]] std::pair<std::optional<glm::vec3>, bool> CameraFocusOf(const ecs::Registry& registry, entt::entity creature,
                                                                       const creature_mind::IdleMind& idle);
+/// The same, with the point of focus that the caller found. The way to the point starts at the map position of the
+/// creature.
+[[nodiscard]] std::pair<std::optional<glm::vec3>, bool> CameraFocusOf(const ecs::Registry& registry, entt::entity creature,
+                                                                      const creature_mind::IdleMind& idle,
+                                                                      const std::optional<glm::vec3>& focus);
 /// The player's hand as a creature watching it sees it, only while its step watches the hand; none for a creature
 /// without a player
 [[nodiscard]] std::optional<creature_mind::Senses::CameraView> HandViewOf(const ecs::Registry& registry, entt::entity creature,

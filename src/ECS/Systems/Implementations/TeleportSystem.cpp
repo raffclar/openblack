@@ -22,8 +22,10 @@
 #include <spdlog/spdlog.h>
 
 #include "3D/LandIslandInterface.h"
+#include "Common/GUtilsDistance.h"
 #include "Creature/CreatureTeleportAgendas.h"
 #include "Creature/LeashRules.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Archetypes/Utils.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/AnimatedStatic.h"
@@ -55,6 +57,7 @@
 #include "ECS/Components/WallHug.h"
 #include "ECS/Components/Wonder.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/Map.h"
 #include "ECS/ReactionGroups.h"
 #include "ECS/Reflection/BinaryArchive.h"
@@ -103,11 +106,6 @@ float LandHeight(glm::vec2 xz)
 glm::vec3 OnLand(glm::vec2 xz)
 {
 	return {xz.x, LandHeight(xz), xz.y};
-}
-
-float Across(glm::vec3 a, glm::vec3 b)
-{
-	return glm::distance(glm::vec2(a.x, a.z), glm::vec2(b.x, b.z));
 }
 
 /// The player a villager or creature belongs to
@@ -688,12 +686,13 @@ bool TeleportSystem::RouteWorshipper(entt::entity villager, glm::vec3 site)
 	// A site within the distance villagers go to worship is walked to; a further one through the stones, if that is
 	// shorter than the distance
 	const float maxDistance = Locator::infoConstants::value().town.maxDistanceThatVillagersWillGoToWorship;
-	const auto position = registry.Get<const Transform>(villager).position;
-	if (Across(position, site) <= maxDistance)
+	const auto position = ecs::thing_map_place::Of(registry, villager);
+	const auto sitePosition = map_coords::FromMetres({site.x, site.z});
+	if (gutils::GetDistanceInMetres(position, sitePosition) <= maxDistance)
 	{
 		return false;
 	}
-	const auto stone = RouteStoneFor(*player, position, site, maxDistance);
+	const auto stone = RouteStoneFor(*player, position, sitePosition, maxDistance);
 	if (!stone.has_value())
 	{
 		return false;
@@ -708,16 +707,15 @@ bool TeleportSystem::RouteWorshipper(entt::entity villager, glm::vec3 site)
 	return true;
 }
 
-std::optional<entt::entity> TeleportSystem::RouteStoneFor(PlayerNames player, glm::vec3 worshipper, glm::vec3 site,
-                                                          float maxDistance) const
+std::optional<entt::entity> TeleportSystem::RouteStoneFor(PlayerNames player, const map_coords::MapCoords& worshipper,
+                                                          const map_coords::MapCoords& site, float maxDistance) const
 {
+	const auto& registry = EntityRegistry();
 	const auto stones = GetStones(player);
-	std::vector<glm::vec3> positions;
+	std::vector<map_coords::MapCoords> positions;
 	positions.reserve(stones.size());
-	for (const auto entity : stones)
-	{
-		positions.push_back(EntityRegistry().Get<const Transform>(entity).position);
-	}
+	std::ranges::transform(stones, std::back_inserter(positions),
+	                       [&registry](entt::entity stone) { return ecs::thing_map_place::Of(registry, stone); });
 	if (const auto found = teleport::FindRouteStone(worshipper, site, positions, maxDistance))
 	{
 		return stones.at(*found);
@@ -897,6 +895,8 @@ TeleportSystemInterface::Carry TeleportSystem::CarryTurn(entt::entity creature)
 			moving->fromPosition = at;
 			moving->toPosition = at;
 		}
+		// The body shows its own size at once at the far stone
+		ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, creature);
 		registry.SetDirty();
 		traveller->fadingIn = true;
 		traveller->transportTurns = turns;
@@ -950,16 +950,19 @@ void TeleportSystem::StopControl(entt::entity creature)
 }
 
 void TeleportSystem::UpdateFrame(ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-                                 std::chrono::milliseconds frameGameTime, bool landDrawn)
+                                 std::chrono::milliseconds frameGameTime, bool landDrawn, local_draw_walk::Walk& walk)
 {
 	const auto seconds = particles::drawn_steps::StepSeconds(_poolPace, frameRealTime, frameGameTime, landDrawn);
 	if (!Locator::particleRuleSystem::has_value())
 	{
 		return;
 	}
-	auto& particles = Locator::particleRuleSystem::value();
-	auto& registry = EntityRegistry();
-	const auto stepPool = [&](entt::entity stone) {
+	std::vector<entt::entity> stones;
+	EntityRegistry().Each<const TeleportStone>(
+	    [&stones](entt::entity stone, const TeleportStone&) { stones.push_back(stone); });
+	const auto stepPool = [&drawList, seconds](entt::entity stone, local_draw_walk::Part /*part*/) {
+		auto& registry = Locator::entitiesRegistry::value();
+		auto& particles = Locator::particleRuleSystem::value();
 		const auto* component = registry.TryGet<const TeleportStone>(stone);
 		if (component == nullptr || component->pool == ParticleRuleSystemInterface::k_NoEffect)
 		{
@@ -982,21 +985,19 @@ void TeleportSystem::UpdateFrame(ObjectDrawListSystemInterface& drawList, std::c
 			particles.ProcessByFrame(component->pool, *seconds);
 		}
 	};
-	std::vector<entt::entity> stones;
-	registry.Each<const TeleportStone>([&stones](entt::entity stone, const TeleportStone&) { stones.push_back(stone); });
-	const auto order = particles::drawn_steps::DrawOrder(
-	    drawList.GetList(), stones, drawList.GetView().has_value(),
-	    [&registry, &drawList](entt::entity stone) { return drawList.Decides(registry, stone); });
-	std::ranges::for_each(order, stepPool);
 	// A stone that is not on the land's list is not drawn, so its pool does not show with its last step
-	for (const auto stone : particles::drawn_steps::LeftOut(stones, order))
-	{
-		const auto& component = registry.Get<const TeleportStone>(stone);
-		if (component.pool != ParticleRuleSystemInterface::k_NoEffect)
+	const auto hidePools = [](std::span<const entt::entity> leftOut) {
+		const auto& registry = Locator::entitiesRegistry::value();
+		for (const auto stone : leftOut)
 		{
-			particles.SetShown(component.pool, false);
+			const auto* component = registry.TryGet<const TeleportStone>(stone);
+			if (component != nullptr && component->pool != ParticleRuleSystemInterface::k_NoEffect)
+			{
+				Locator::particleRuleSystem::value().SetShown(component->pool, false);
+			}
 		}
-	}
+	};
+	walk.Add(local_draw_walk::Slot::AfterModel, std::move(stones), stepPool, hidePools);
 }
 
 void TeleportSystem::Reset()

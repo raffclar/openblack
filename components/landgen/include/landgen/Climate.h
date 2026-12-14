@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include "landgen/CornerCache.h"
 #include "landgen/Grid.h"
 
 /// The climate of the land: how warm and how wet each corner is, from 0 to 1
@@ -52,8 +53,19 @@ struct Settings
 	float edgeVariation {0.06f};
 };
 
+/// The noise of the climate at each corner. The calls on other heights of the same seed and settings use it again.
+struct Noise
+{
+	/// The two noises of the temperature
+	CornerCache temperature;
+	CornerCache temperatureEdges;
+	/// The noise of the moisture
+	CornerCache moisture;
+};
+
 /// The temperature of each corner: the south is warm, the north is cold, and the mountains are cold
-[[nodiscard]] Grid<float> Temperature(const Grid<float>& heights, uint64_t seed, const Settings& settings);
+[[nodiscard]] Grid<float> Temperature(const Grid<float>& heights, uint64_t seed, const Settings& settings,
+                                      Noise* cache = nullptr);
 
 /// The distance in corners from each corner to the nearest water corner, along the axes and the diagonals
 [[nodiscard]] Grid<float> DistanceToWater(const Grid<uint8_t>& water);
@@ -62,5 +74,5 @@ struct Settings
 /// where it climbs the mountains, so that the land behind the mountains is dry (the rain shadow). Land near water is
 /// also wet.
 [[nodiscard]] Grid<float> Moisture(const Grid<float>& heights, const Grid<uint8_t>& water, uint64_t seed,
-                                   const Settings& settings);
+                                   const Settings& settings, Noise* cache = nullptr);
 } // namespace openblack::landgen::climate

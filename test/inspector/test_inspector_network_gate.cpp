@@ -157,7 +157,8 @@ TEST(InspectorNetworkGate, RefusedQueries)
 	                          "editor.land_stroke",
 	                          "editor.path",
 	                          "editor.act",
-	                          "editor.time"})
+	                          "editor.time",
+	                          "editor.land_generator"})
 	{
 		EXPECT_FALSE(RefusedInNetworkGame(query, true)) << query;
 	}

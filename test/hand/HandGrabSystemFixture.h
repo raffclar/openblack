@@ -401,6 +401,11 @@ public:
 		poured.push_back(pot);
 		return ++streams;
 	}
+	bool TakeIntoSiteUnderHand(entt::entity object, PlayerNames player) override
+	{
+		siteAsked.emplace_back(object, player);
+		return siteTakes;
+	}
 	[[nodiscard]] std::optional<FieldFacts> FieldFactsOf(entt::entity field) const override
 	{
 		const auto found = fields.find(field);
@@ -649,6 +654,9 @@ public:
 	int drawListsRemade {0};
 	std::vector<uint32_t> drawListFrames;
 	std::vector<entt::entity> poured;
+	/// Each let go that asked for a building site under the hand, and whether a site takes the thing
+	std::vector<std::pair<entt::entity, PlayerNames>> siteAsked;
+	bool siteTakes {false};
 	std::vector<entt::entity> potReactionsSetUp;
 	std::map<entt::entity, FieldFacts> fields;
 	std::map<entt::entity, float> fishFarms;

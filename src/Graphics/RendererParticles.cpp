@@ -62,6 +62,7 @@
 #include "ECS/Systems/TownSystemInterface.h"
 #include "EngineConfig.h"
 #include "Graphics/DrawnFrame.h"
+#include "Graphics/FilmGlows.h"
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/IndexBuffer.h"
 #include "Graphics/InterfaceCreatures.h"
@@ -164,7 +165,7 @@ std::optional<glm::vec3> HandPoint(const DrawnFrame& frame)
 		return std::nullopt;
 	}
 	const auto& context = *frame.models;
-	const auto hand = context.instancedDrawDescs.find(ecs::components::Hand::k_MeshId);
+	const auto hand = context.instancedDrawDescs.find(RigidList(ecs::components::Hand::k_MeshId));
 	if (hand == context.instancedDrawDescs.end() || hand->second.count == 0 ||
 	    hand->second.offset >= context.instanceUniforms.size())
 	{
@@ -274,45 +275,56 @@ void Renderer::CollectTownBeliefParticles(DrawnEffects& effects) const
 	// Each village centre's symbols of belief go in a frame of their own. The frames keep their room from frame to frame.
 	// The effects that draw only symbols go into one layout for all the centres.
 	effects.townBeliefSymbols.Clear();
+	// The centres with an effect first, in the order of the registry. Then the worker threads share the walks of the
+	// effects, and the centres take them in the same order.
+	auto& centres = effects.townBeliefCentres;
+	auto& ids = effects.townBeliefEffects;
+	centres.clear();
+	ids.clear();
 	Locator::entitiesRegistry::value().Each<const ecs::components::Abode>(
 	    [&](entt::entity entity, const ecs::components::Abode& abode) {
 		    if (abode.type != AbodeNumber::TownCentre)
 		    {
 			    return;
 		    }
-		    const auto effect = towns.BeliefSymbolsOf(entity);
-		    if (!effect.has_value())
+		    if (const auto effect = towns.BeliefSymbolsOf(entity); effect.has_value())
 		    {
-			    return;
+			    centres.push_back(entity);
+			    ids.push_back(*effect);
 		    }
-		    if (effects.townBeliefCount == effects.townBeliefs.size())
-		    {
-			    effects.townBeliefs.emplace_back();
-		    }
-		    auto& entry = effects.townBeliefs[effects.townBeliefCount];
-		    entry.symbolRun = particles.CollectEffectSymbols(*effect, turnFraction, effects.townBeliefSymbols, entry.frame);
-		    if (entry.symbolRun.has_value())
-		    {
-			    if (!effects.townBeliefSymbols.Draws(*entry.symbolRun))
-			    {
-				    return;
-			    }
-			    entry.centre = entity;
-			    entry.spriteBox = effects.townBeliefSymbols.Run(*entry.symbolRun).spriteBox;
-			    ++effects.townBeliefCount;
-			    return;
-		    }
-		    if (entry.frame.Empty())
-		    {
-			    return;
-		    }
-		    entry.centre = entity;
-		    entry.spriteBox = particles::draw::SpriteBox(entry.frame);
-		    ++effects.townBeliefCount;
-		    // The light maps and shadows of the symbols stamp the land with those of the other effects
-		    effects.particles.lightStamps.insert(effects.particles.lightStamps.end(), entry.frame.lightStamps.begin(),
-		                                         entry.frame.lightStamps.end());
 	    });
+	particles.WalkAhead(ids, turnFraction);
+	for (size_t i = 0; i < centres.size(); ++i)
+	{
+		const auto entity = centres[i];
+		if (effects.townBeliefCount == effects.townBeliefs.size())
+		{
+			effects.townBeliefs.emplace_back();
+		}
+		auto& entry = effects.townBeliefs[effects.townBeliefCount];
+		entry.symbolRun = particles.CollectEffectSymbols(ids[i], turnFraction, effects.townBeliefSymbols, entry.frame);
+		if (entry.symbolRun.has_value())
+		{
+			if (!effects.townBeliefSymbols.Draws(*entry.symbolRun))
+			{
+				continue;
+			}
+			entry.centre = entity;
+			entry.spriteBox = effects.townBeliefSymbols.Run(*entry.symbolRun).spriteBox;
+			++effects.townBeliefCount;
+			continue;
+		}
+		if (entry.frame.Empty())
+		{
+			continue;
+		}
+		entry.centre = entity;
+		entry.spriteBox = particles::draw::SpriteBox(entry.frame);
+		++effects.townBeliefCount;
+		// The light maps and shadows of the symbols stamp the land with those of the other effects
+		effects.particles.lightStamps.insert(effects.particles.lightStamps.end(), entry.frame.lightStamps.begin(),
+		                                     entry.frame.lightStamps.end());
+	}
 	// The sprites of each laid centre, also of a centre that no view sees. Thus the draw only reads the layout.
 	for (const auto& entry : effects.TownBeliefs())
 	{
@@ -449,7 +461,8 @@ void Renderer::DrawParticleMist(const DrawSceneDesc& desc, const particles::draw
 	}
 }
 
-void Renderer::DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw::MeshDraw& draw, uint32_t depth) const
+void Renderer::DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw::MeshDraw& draw, uint32_t depth,
+                                const view_frustum::Frustum* seenBy) const
 {
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	if (!meshes.Contains(draw.mesh))
@@ -473,8 +486,14 @@ void Renderer::DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw
 	                      : draw.axes;
 	glm::mat4 model(axes);
 	model[3] = glm::vec4(draw.position, 1.0f);
-	// A model of several bones has each placed by its own rest matrix, in the particle's frame
+	// A model out of the view of the pass puts no pixel on the screen, so the pass does not draw it. The bones of a
+	// model can move its parts out of its box, thus the pass draws a model with bones.
 	const auto mesh = meshes.Handle(draw.mesh);
+	if (seenBy != nullptr && !_warmingUp && !mesh->IsBoned() && !view_frustum::SeesBox(*seenBy, model, box.minima, box.maxima))
+	{
+		return;
+	}
+	// A model of several bones has each placed by its own rest matrix, in the particle's frame
 	std::vector<glm::mat4> bones;
 	if (mesh->IsBoned() && !mesh->GetBoneMatrices().empty())
 	{
@@ -762,29 +781,37 @@ void Renderer::SubmitGlowShell(uint16_t viewId, entt::id_type meshId, const glm:
 	}
 }
 
-void Renderer::DrawCreatureHandGlows(uint16_t viewId, const ecs::components::CreatureHandGlows& glows,
-                                     const glm::mat4& projection, bool reflection, uint32_t depth) const
+float Renderer::GlowShellHalfDiagonal() const
 {
-	// Each glow is the shell over the creed model, in white, with its texture
-	const auto name = std::string("raw/") + std::string(particles::volume_glow::k_Textures.at(creature_hand_glow::k_Texture));
-	const auto texture = entt::hashed_string(name.c_str()).value();
-	const auto alpha = entt::hashed_string((name + "a").c_str()).value();
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	const auto meshId = resources::HashIdentifier(MeshId::Creed);
+	if (!meshes.Contains(meshId))
+	{
+		return 0.0f;
+	}
+	return mesh_detail::HalfDiagonal(meshes.Handle(meshId)->GetBoundingBox().Size());
+}
+
+void Renderer::DrawCreatureHandGlows(uint16_t viewId, const ecs::components::CreatureHandGlows& glows,
+                                     const glm::mat4& projection, bool reflection, const glm::vec3& cameraOrigin) const
+{
+	const float halfDiagonal = GlowShellHalfDiagonal();
+	const bool maximumDetail = Locator::config::value().maximumDetail;
+	// The game puts each glow into the sort at the place of its own matrix, in the order of the places
 	for (const auto& placed : glows.placed)
 	{
 		if (!placed.has_value())
 		{
 			continue;
 		}
-		const particles::draw::ShellDraw shell {
-		    .object = entt::null,
-		    .zoom = placed->zoom,
-		    .argb = creature_hand_glow::k_Argb,
-		    .texture = texture,
-		    .alphaTexture = alpha,
-		    .uvOffset = placed->slide,
-		    .textureFraction = creature_hand_glow::k_TextureFraction,
-		};
-		SubmitGlowShell(viewId, resources::HashIdentifier(MeshId::Creed), placed->model, shell, projection, reflection, depth);
+		const auto depth =
+		    object_draw::GlowShellDepth(halfDiagonal, placed->size, glm::vec3(placed->model[3]), cameraOrigin, maximumDetail);
+		if (!depth.has_value())
+		{
+			continue;
+		}
+		SubmitGlowShell(viewId, resources::HashIdentifier(MeshId::Creed), placed->model, film_glows::ShellOf(*placed),
+		                projection, reflection, *depth);
 	}
 }
 
@@ -795,8 +822,16 @@ void Renderer::DrawCreedGlows(uint16_t viewId, const ecs::systems::RenderContext
 	const auto name = std::string("raw/") + std::string(particles::volume_glow::k_Textures.at(creature_hand_glow::k_Texture));
 	const auto texture = entt::hashed_string(name.c_str()).value();
 	const auto alpha = entt::hashed_string((name + "a").c_str()).value();
+	const float halfDiagonal = GlowShellHalfDiagonal();
+	const bool maximumDetail = Locator::config::value().maximumDetail;
 	for (const auto& glow : context.creedGlowDraws)
 	{
+		// The far cull cuts a glow that is further than 300 of its radii from the camera
+		const auto depth = object_draw::GlowShellDepth(halfDiagonal, glow.size, glow.position, cameraOrigin, maximumDetail);
+		if (!depth.has_value())
+		{
+			continue;
+		}
 		const particles::draw::ShellDraw shell {
 		    .object = entt::null,
 		    .zoom = glow.zoom,
@@ -806,8 +841,7 @@ void Renderer::DrawCreedGlows(uint16_t viewId, const ecs::systems::RenderContext
 		    .uvOffset = glow.slide,
 		    .textureFraction = creature_hand_glow::k_TextureFraction,
 		};
-		SubmitGlowShell(viewId, resources::HashIdentifier(MeshId::Creed), glow.model, shell, projection, reflection,
-		                zsort::Depth(glow.position, cameraOrigin));
+		SubmitGlowShell(viewId, resources::HashIdentifier(MeshId::Creed), glow.model, shell, projection, reflection, *depth);
 	}
 }
 
@@ -821,8 +855,8 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 	};
 	const auto& textures = Locator::resources::value().GetTextures();
 
-	// The motes and the other puffs, which the fill collected, and the stars, sorted by how far they are from the film's
-	// camera
+	// The motes and the other puffs and the glows of the copy, which the fill collected, and the stars, sorted by how far
+	// they are from the film's camera
 	auto& frame = _filmParticleFrame;
 	if (!film.stars.empty())
 	{
@@ -841,12 +875,12 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 			const glm::vec4 colour {static_cast<float>((star.argb >> 16u) & 0xFFu),
 			                        static_cast<float>((star.argb >> 8u) & 0xFFu), static_cast<float>(star.argb & 0xFFu),
 			                        static_cast<float>(star.argb >> 24u)};
-			frame.sprites.push_back({.positionHalfWidth = glm::vec4(position, star.halfSize),
-			                         .shape = glm::vec4(star.halfSize, star.roll, 0.0f, 0.0f),
-			                         .uv = film_effects::SheetCell(star.frame),
-			                         .colour = colour / 255.0f,
-			                         .flags = glm::vec4(0.0f)});
-			frame.spriteMaterials.push_back(material);
+			frame.AddSprite({.positionHalfWidth = glm::vec4(position, star.halfSize),
+			                 .shape = glm::vec4(star.halfSize, star.roll, 0.0f, 0.0f),
+			                 .uv = film_effects::SheetCell(star.frame),
+			                 .colour = colour / 255.0f,
+			                 .flags = glm::vec4(0.0f)},
+			                material);
 			frame.groups.push_back(
 			    {.path = particles::draw::DrawPath::Sorted, .origin = position, .firstItem = firstItem, .itemCount = 1});
 		}
@@ -868,6 +902,16 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 			const auto* program = _shaderManager->GetShader("ParticleInstanced");
 			for (const auto& command : _filmParticleCommands)
 			{
+				// A glow of the copy takes its place in the sort
+				if (command.kind == ItemKind::Shell)
+				{
+					if (command.first < _filmGlowModels.size() && _filmGlowModels[command.first].has_value())
+					{
+						SubmitGlowShell(viewId, resources::HashIdentifier(MeshId::Creed), *_filmGlowModels[command.first],
+						                frame.shells[command.first], film.projection, false, 0);
+					}
+					continue;
+				}
 				const auto& material = frame.materials[command.material];
 				if (command.kind != ItemKind::Sprite || !textures.Contains(material.texture))
 				{
@@ -945,6 +989,7 @@ void Renderer::DrawFilmEffects(const interface_creatures::FilmCreature& film) co
 
 void Renderer::DrawParticles(const DrawSceneDesc& desc, particles::draw::DrawStage stage) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Particles);
 	const bool reflection = IsMirrorScene(desc.viewId);
 	if (desc.viewId != RenderPass::Main && !reflection)
 	{
@@ -1095,13 +1140,12 @@ void Renderer::DrawTownBeliefCentres(const DrawSceneDesc& desc, std::span<const 
 	// them, each centre asks for its own sprites, as a frame of its own does. The symbols' sprites go to the GPU in fewer
 	// bytes, with a shader that puts the same pixels on the screen. If one sprite does not have the shape of a symbol's
 	// sprite, all the sprites of the pass go in the full size.
-	using particles::sprites::AsSymbolSprite;
 	using particles::sprites::SpriteInstance;
 	using particles::sprites::SymbolSpriteInstance;
 	const auto* fullProgram = _shaderManager->GetShader("ParticleInstanced");
 	const auto* symbolProgram = _shaderManager->GetShader("ParticleSymbol");
 	const bool asSymbols = symbolProgram != nullptr && std::ranges::all_of(places, [&effects](uint32_t place) {
-		                       return AsSymbolSprite(effects.townBeliefSymbols.Sprite(place)).has_value();
+		                       return effects.townBeliefSymbols.SymbolShaped(place);
 	                       });
 	const auto* program = asSymbols ? symbolProgram : fullProgram;
 	const auto stride = static_cast<uint16_t>(asSymbols ? sizeof(SymbolSpriteInstance) : sizeof(SpriteInstance));
@@ -1114,7 +1158,7 @@ void Renderer::DrawTownBeliefCentres(const DrawSceneDesc& desc, std::span<const 
 			auto* out = reinterpret_cast<SymbolSpriteInstance*>(instances.data);
 			for (const auto place : sprites)
 			{
-				*out++ = *AsSymbolSprite(effects.townBeliefSymbols.Sprite(place));
+				*out++ = effects.townBeliefSymbols.SymbolSprite(place);
 			}
 			return;
 		}
@@ -1225,10 +1269,16 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 
 	// Every sprite of the pass in one of two buffers of instances, in the order drawn. The sprites of a command that all
 	// have the shape of a symbol's sprite go to the GPU in fewer bytes, with a shader that puts the same pixels on the
-	// screen. The sprites of the other commands go in the full size.
-	using particles::sprites::AsSymbolSprite;
+	// screen. The sprites of the other commands go in the full size. The frame keeps the shape of each sprite when it
+	// adds the sprite. A frame with no marks gets the shape from the sprite.
+	using particles::sprites::HasSymbolShape;
 	using particles::sprites::SpriteInstance;
 	using particles::sprites::SymbolSpriteInstance;
+	using particles::sprites::ToSymbolSprite;
+	const bool shapesMarked = frame.SpriteShapesMarked();
+	const auto symbolShaped = [&frame, shapesMarked](uint32_t index) {
+		return shapesMarked ? frame.spriteSymbolShapes[index] != 0 : HasSymbolShape(frame.sprites[index]);
+	};
 	const auto* symbolProgram = _shaderManager->GetShader("ParticleSymbol");
 	auto& spritePlaces = _particleSpritePlaces;
 	spritePlaces.assign(commands.size() + beforeLand.size(), ParticleSpritePlace {});
@@ -1246,9 +1296,7 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 				continue;
 			}
 			auto& place = spritePlaces[firstPlace + i];
-			place.symbol = symbolProgram != nullptr && std::ranges::all_of(spritesOf(command), [&frame](uint32_t index) {
-				               return AsSymbolSprite(frame.sprites[index]).has_value();
-			               });
+			place.symbol = symbolProgram != nullptr && std::ranges::all_of(spritesOf(command), symbolShaped);
 			auto& count = place.symbol ? symbolCount : fullCount;
 			place.first = count;
 			count += command.count;
@@ -1285,7 +1333,7 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 				auto* out = reinterpret_cast<SymbolSpriteInstance*>(symbolInstances.data) + place.first;
 				for (const auto index : spritesOf(command))
 				{
-					*out++ = *AsSymbolSprite(frame.sprites[index]);
+					*out++ = ToSymbolSprite(frame.sprites[index]);
 				}
 			}
 			else
@@ -1410,6 +1458,8 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 		bgfx::setState(BlendState(material.mode));
 		return true;
 	};
+	// The view of this pass, for the test of each model
+	const auto seenBy = SceneFrustum(desc);
 	const auto submit = [&](const particles::draw::Command& command, const ParticleSpritePlace& place, bgfx::ViewId viewId) {
 		switch (command.kind)
 		{
@@ -1451,7 +1501,7 @@ void Renderer::SubmitParticleFrame(const DrawSceneDesc& desc, const particles::d
 			break;
 		}
 		case ItemKind::Mesh:
-			DrawParticleMesh(desc, frame.meshes[command.first], command.depth);
+			DrawParticleMesh(desc, frame.meshes[command.first], command.depth, &seenBy);
 			break;
 		case ItemKind::Mist:
 			DrawParticleMist(desc, frame.mists[command.first], command.depth);

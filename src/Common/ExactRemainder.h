@@ -24,6 +24,12 @@ namespace openblack::exact_remainder
 [[nodiscard]] inline float Fmod(float value, float divisor)
 {
 	constexpr double k_MostDivisors = 16777216.0;
+	// A value from zero to less than the divisor is its own remainder, also minus zero and also for an infinite divisor.
+	// A comparison with a value or a divisor that is not a number is false.
+	if (value >= 0.0f && value < divisor)
+	{
+		return value;
+	}
 	if (!(divisor > 0.0f) || !std::isfinite(divisor))
 	{
 		return std::fmod(value, divisor);

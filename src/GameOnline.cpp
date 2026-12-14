@@ -25,6 +25,7 @@
 #include <SDL.h>
 #include <spdlog/spdlog.h>
 
+#include "3D/GeneratedLandChoices.h"
 #include "3D/HandAnimation.h"
 #include "3D/HandMorph.h"
 #include "3D/SkyDome.h"
@@ -75,6 +76,7 @@
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
 #include "ECS/Systems/RainSystemInterface.h"
 #include "ECS/Systems/SimulationSystemInterface.h"
+#include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/SnowfallSystemInterface.h"
 #include "ECS/Systems/SyncChecksumSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
@@ -441,6 +443,7 @@ std::unique_ptr<gui::MultiplayerFrontEnd> Game::MakeMultiplayerFrontEnd()
 	const auto origin = Locator::config::value().lobbyOrigin.value_or(std::string());
 	settings.registerPage = origin.empty() ? std::string() : origin + "/register/";
 	settings.accountPage = origin.empty() ? std::string() : origin + "/account/";
+	settings.downloadPage = origin.empty() ? std::string() : origin + "/";
 #endif
 	// The internet connection's name in the list is the lobby's host: in the browser, the host of the page
 #if defined(__EMSCRIPTEN__)
@@ -868,6 +871,11 @@ void Game::UpdateMultiplayerFrontEnd()
 		{
 			Locator::temple::value().LeaveMultiplayerFrontEnd();
 		}
+		// The close of the front end lets the next land start at noon, as the first land of the program does
+		if (Locator::skyClockSystem::has_value())
+		{
+			Locator::skyClockSystem::value().ForgetLandClock();
+		}
 		// The land's start-of-game question waited for the front end
 		const auto hasCreature = std::exchange(_startQuestionAfterFrontEnd, std::nullopt);
 		if (hasCreature.has_value())
@@ -885,7 +893,10 @@ void Game::UpdateMultiplayerFrontEnd()
 bool Game::StartNetworkLand(const game_socket::Start& start)
 {
 	const auto scripts = Locator::filesystem::value().GetPath<filesystem::Path::Scripts>();
-	const auto landPath = start.testbed || start.godsRingMap ? std::optional<std::filesystem::path>(std::filesystem::path())
+	// Each computer makes a generated land itself from the seed and the choices of its path
+	const auto generated = start.testbed || start.godsRingMap ? std::nullopt : generated_land::ChoicesOf(start.land);
+	const auto landPath = start.testbed || start.godsRingMap || generated.has_value()
+	                          ? std::optional<std::filesystem::path>(std::filesystem::path())
 	                      : online::start_rules::IsLandPath(start.land) ? network_land::PathOf(start.land, scripts)
 	                                                                    : std::nullopt;
 	if (!landPath.has_value())
@@ -1014,6 +1025,31 @@ bool Game::StartNetworkLand(const game_socket::Start& start)
 		if (!lands.LoadGodsRingMapFile(*file))
 		{
 			return false;
+		}
+	}
+	else if (generated.has_value())
+	{
+		// The client plays the generated land only when it is the land of the game server to the bit
+		if (!lands.LoadGeneratedLand(*generated))
+		{
+			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The game server asks for a game this build cannot play: {}",
+			                    "the generated land did not load");
+			return false;
+		}
+		if (const auto refusal = generated_land::HashRefusal(lands.GeneratedLandHash(), start.landHash); refusal.has_value())
+		{
+			// The test tools find the words "The generated land is not the land of the game server"
+			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The generated land is not the land of the game server: {}", *refusal);
+			return false;
+		}
+		// The test tools find the words "The generated land has the hash of the game server"
+		if (start.landHash.empty())
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("game"), "The game server sent no hash of the generated land: no check");
+		}
+		else
+		{
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The generated land has the hash of the game server: {}", start.landHash);
 		}
 	}
 	else if (online_map_land::IsOnlineMap(start.land))

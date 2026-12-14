@@ -80,6 +80,8 @@ public:
 	void Record(const Sample& now, float steps);
 	/// The letters as the samples have them now
 	[[nodiscard]] std::vector<Letter> Letters() const;
+	/// The place of the newest sample. The game sorts the letters by it among the things that blend.
+	[[nodiscard]] glm::vec3 Place() const;
 
 	/// Which axis the letters hang down, and how far each trails the one before, in samples
 	int down {2};

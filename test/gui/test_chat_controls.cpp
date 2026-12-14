@@ -323,6 +323,49 @@ TEST_F(ChatFixture, AChatThatOpensInAGameAloneStaysOpen)
 	EXPECT_TRUE(chat.IsOpen());
 }
 
+TEST(ChatControlsRules, TheTalkKeyDoesNothingWhileAScriptHoldsTheCinemaBars)
+{
+	EXPECT_TRUE(rules::TalkOpensChat(false));
+	EXPECT_FALSE(rules::TalkOpensChat(true));
+}
+
+TEST_F(ChatFixture, TheTalkKeyOpensTheLineAndTheChatClosesAfterItSends)
+{
+	Update();
+	chat.Talk();
+	EXPECT_TRUE(chat.IsOpen());
+	Update();
+	EXPECT_TRUE(chat.WantsKeys(false));
+	chat.TextInput(u"AB");
+	EXPECT_TRUE(chat.KeyDown(SDLK_RETURN, false));
+	const auto sent = chat.TakeSent();
+	ASSERT_EQ(sent.size(), 1);
+	EXPECT_EQ(sent[0].line, u"AB");
+	EXPECT_FALSE(chat.IsOpen());
+}
+
+TEST_F(ChatFixture, TheTalkKeyEmptiesTheLineOfAnOpenChat)
+{
+	Update();
+	Click(k_OpenButton);
+	Update();
+	chat.TextInput(u"A");
+	chat.Talk();
+	EXPECT_TRUE(chat.GetLine().empty());
+	EXPECT_TRUE(chat.IsOpen());
+}
+
+TEST_F(ChatFixture, TheTalkKeyOpensTheLineInAGameAlone)
+{
+	chat.FollowNetworkGame(false);
+	network.connected = true;
+	network.singlePlayer = true;
+	chat.Talk();
+	Update();
+	EXPECT_TRUE(chat.IsActive());
+	EXPECT_TRUE(chat.IsOpen());
+}
+
 TEST(ChatControlsRules, TheWorldDoesNotShowInAVideoOrInTheTemple)
 {
 	EXPECT_TRUE(rules::InWorld(false, false));

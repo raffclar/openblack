@@ -302,6 +302,8 @@ public:
 		/// The SHA-256 of the file of the map for 32 gods that the world loaded, as 64 hexadecimal digits. Empty for
 		/// every other change.
 		std::string mapSha256;
+		/// The hash of the generated land that the world made, as 16 hexadecimal digits. Empty for every other change.
+		std::string landHash;
 	};
 
 	LockstepHost(WebSocketServerInterface& sockets, CheckTicket checkTicket, Clock clock, MakeSecret makeSecret,
@@ -674,7 +676,10 @@ private:
 	/// A testbed scenario of the editor for the whole room. The room starts again on the scenario before the next turn.
 	void EditorScenarioFrom(ConnectionId connection, const Peer& peer, const game_socket::EditorScenario& scenario);
 	/// A land of the Load Island menu for the whole room. The room starts again on the land before the next turn.
-	void EditorLandFrom(ConnectionId connection, const Peer& peer, const game_socket::EditorLand& land);
+	void EditorLandFrom(ConnectionId connection, const Peer& peer, const game_socket::EditorLand& request);
+	/// Before the room starts again on the land next: keeps the land of the room when next is the first generated land,
+	/// and clears the kept land when next is not a generated land
+	void KeepLandBefore(std::string_view next);
 	/// The room starts again on the start of a change of the world: each god with a player gets its hands again at the
 	/// first turn, and each observer comes again. Gives the start that the server sent to the room.
 	game_socket::Start StartRoomAgain(game_socket::Start start);
@@ -861,6 +866,11 @@ private:
 	/// The start of the room before the first change of its land. A snapshot keeps it, so that a server that continues the
 	/// game knows the game of its command line.
 	std::optional<game_socket::Start> _firstStart;
+	/// The land that the room played before the editor started it on the first generated land. The exit of the land
+	/// generator starts the room again on it. Another change of the land clears it.
+	std::optional<game_socket::EditorLand> _landBefore;
+	/// How the new game on the land from before the generator started, as its start named it
+	std::string _openingBefore;
 	ConnectionId _worldChangeFrom {0};
 	uint32_t _worldChanges {0};
 	uint32_t _turnRestarts {0};

@@ -170,6 +170,28 @@ Control* Dialog::HitTest(glm::ivec2 point) const
 
 void Dialog::MouseMove(glm::ivec2 point)
 {
+	MovePointer(point);
+	// While the button is down, the control it went down on is told when the pointer leaves it and comes back
+	if (_pressed != nullptr)
+	{
+		const bool over = HitTest(point) == _pressed;
+		if (over != _pressedUnderPointer)
+		{
+			_pressedUnderPointer = over;
+			if (over)
+			{
+				_pressed->PointerBack();
+			}
+			else
+			{
+				_pressed->PointerLeft();
+			}
+		}
+	}
+}
+
+void Dialog::MovePointer(glm::ivec2 point)
+{
 	_pointer = point;
 	_focusLit = false;
 	for (const auto& control : _controls)
@@ -188,6 +210,7 @@ void Dialog::MouseDown(glm::ivec2 point)
 {
 	MouseMove(point);
 	_pressed = HitTest(point);
+	_pressedUnderPointer = _pressed != nullptr;
 	_hovered = _pressed;
 	// The focus goes to the control the button went down on, or nowhere
 	SetFocus(_pressed);
@@ -200,7 +223,8 @@ void Dialog::MouseDown(glm::ivec2 point)
 
 bool Dialog::MouseUp(glm::ivec2 point)
 {
-	MouseMove(point);
+	// The game lets go of the control with no test of the pointer on the frame that the button comes up
+	MovePointer(point);
 	auto* released = HitTest(point);
 	auto* pressed = std::exchange(_pressed, nullptr);
 	_hovered = released;
@@ -223,6 +247,7 @@ bool Dialog::MouseUp(glm::ivec2 point)
 void Dialog::Hold(Control& control)
 {
 	_pressed = &control;
+	_pressedUnderPointer = true;
 	SetFocus(&control);
 	_hovered = &control;
 }

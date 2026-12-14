@@ -90,6 +90,7 @@
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
+#include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/SpellIconSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
@@ -98,6 +99,7 @@
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/TemporaryStoreRules.h"
 #include "ECS/TownAreaRules.h"
 #include "ECS/TownDesire.h"
 #include "ECS/TownPlanning.h"
@@ -904,10 +906,28 @@ void FeatureScriptCommands::CreatePot(glm::vec3 position, PotInfo type, int32_t 
 	}
 }
 
-void FeatureScriptCommands::CreateTownTemporaryPots(int32_t, int32_t, int32_t)
+void FeatureScriptCommands::CreateTownTemporaryPots(int32_t townId, int32_t food, int32_t wood)
 {
-	// SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "LHScriptX: {}:{}: Function {} not implemented.", __FILE__, __LINE__,
-	// __func__);
+	const auto town = TownWithId(townId);
+	if (town == entt::null || !Locator::townSystem::has_value() || !Locator::resourceStoreSystem::has_value())
+	{
+		return;
+	}
+	// The command finds or makes the two piles first. Then it fills them with the amounts of the line.
+	const auto gifts = ecs::temporary_store::LandScriptGifts(food, wood);
+	std::array<entt::entity, ecs::temporary_store::k_Kinds> piles {};
+	std::ranges::transform(gifts, piles.begin(), [town](const auto& gift) {
+		const auto store = Locator::townSystem::value().TemporaryStorePile(town, {}, gift.type);
+		return store.has_value() ? store->pile : entt::null;
+	});
+	for (size_t i = 0; i < gifts.size(); ++i)
+	{
+		if (piles.at(i) != entt::null)
+		{
+			std::ignore = Locator::resourceStoreSystem::value().AddResource(piles.at(i), gifts.at(i).type, gifts.at(i).amount,
+			                                                                std::nullopt);
+		}
+	}
 }
 
 void FeatureScriptCommands::CreateMobileObject(glm::vec3 position, MobileObjectInfo type, int32_t rotation, int32_t scale)

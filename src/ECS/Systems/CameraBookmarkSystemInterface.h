@@ -78,7 +78,8 @@ public:
 	/// The Tab key: the camera flies to the next town of the player at this machine, to its storage pit or its village
 	/// centre. The town key keeps the place of the town, or of the thing under the hand. Any follow stops.
 	virtual void FlyToNextTown(std::optional<entt::entity> thingUnderHand) = 0;
-	/// Shift and a number key: a bookmark on a thing starts or stops a follow, and a bookmark on the land is a jump
+	/// Shift and a number key: a bookmark on a thing starts or stops a follow. A bookmark on the land is a jump, and any
+	/// follow stops. A key with no bookmark only stops the follow.
 	virtual void ToggleFollow(size_t slot) = 0;
 	[[nodiscard]] virtual std::optional<size_t> GetFollowed() const = 0;
 	/// The half width and the half height of the markers on the land this frame. All the markers throb together.

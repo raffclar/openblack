@@ -9,8 +9,6 @@
 
 #include "PhysicsClasses.h"
 
-#include <algorithm>
-
 #include "3D/AllMeshes.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
@@ -25,6 +23,7 @@
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
+#include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/PuzzleGame.h"
@@ -282,8 +281,7 @@ float physics_classes::Weight(float infoWeight, float scale)
 
 float physics_classes::BodyMass(float weight)
 {
-	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
-	return std::max(weight, physics::shapes::k_MinMass);
+	return physics::shapes::AtLeastMinMass(weight);
 }
 
 namespace
@@ -508,5 +506,8 @@ physics_classes::ClassFacts physics_classes::Classify(const Registry& registry, 
 	{
 		facts.dynamic = facts.canBecomePhysicsObject && !inputs.immovable;
 	}
+	// A model that follows the land has a body that follows it too. The physical shield's dome always follows the land.
+	facts.followsLand =
+	    facts.body == BodyKind::ShieldDome || (facts.body == BodyKind::Model && registry.AllOf<MorphWithTerrain>(entity));
 	return facts;
 }

@@ -36,6 +36,7 @@
 #include "Creature/CreatureDeeds.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureMindTables.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/AtHome.h"
@@ -80,6 +81,7 @@
 #include "ECS/TempleHeartPassOn.h"
 #include "ECS/TownHomes.h"
 #include "Help/HelpProfile.h"
+#include "Magic/AreaEffect.h"
 #include "Magic/MagicWorldInterface.h"
 #include "Magic/SpellRules.h"
 #include "Physics/Body.h"
@@ -104,15 +106,17 @@ bool IsMushroom(const ecs::Registry& registry, entt::entity object)
 	                             mobile->type == MobileObjectInfo::Toadstool);
 }
 
-/// Whether a blow can hurt a villager: not one hidden in its home or a building, nor one in a hand
+/// Whether a blow can hurt a villager: not one that goes to the dying state, not one hidden in its home or a building,
+/// nor one in a hand
 bool TakesBlows(World& world, entt::entity villager)
 {
-	if (world.Entities().AnyOf<AtHome, InHand>(villager))
-	{
-		return false;
-	}
-	const auto state = world.VillagerStateOf(villager, false);
-	return !state.has_value() || *state != VillagerStates::GoAndHideInNearbyBuilding;
+	const auto& registry = world.Entities();
+	return magic::VillagerTakesEffect(
+	    {.goesToDying = world.VillagerStateOf(villager, true) == VillagerStates::Dying,
+	     .atHome = registry.AllOf<AtHome>(villager),
+	     .inHand = registry.AllOf<InHand>(villager),
+	     .hiding = world.VillagerStateOf(villager, false) == VillagerStates::GoAndHideInNearbyBuilding},
+	    0.0f);
 }
 
 /// Where a blow's crush comes from: the thing that struck (none for a fall onto the land), and the player whose throw
@@ -182,8 +186,7 @@ void HurtCreature(World& world, DynamicsSystemInterface& dynamics, const Physics
 		return;
 	}
 	const auto* morph = registry.TryGet<const CreatureMorph>(creature);
-	const float mass = living::CreatureMass(ShownSize(body), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-	                                        morph != nullptr ? morph->drawn.weakStrong : 0.0f);
+	const float mass = archetypes::CreatureArchetype::Mass(body, morph);
 	const auto crush = living::CreatureCrush(impact.impact, mass);
 	if (!crush.has_value())
 	{
@@ -360,7 +363,8 @@ void StartFlying(World& world, entt::entity object)
 	if (auto* animal = registry.TryGet<Animal>(object))
 	{
 		// It flies, and stops what it did, also when it dies or lies dead. Its mark of a kill stays, so that it lies
-		// dead when it comes down
+		// dead when it comes down. A hunter clears the prey of its chase
+		world.ExitFinalState(object);
 		animal->state = AnimalState::Flying;
 		animal->turnsInState = 0;
 		if (const auto clip = living::ClipsOf(animal->type).thrown)
@@ -551,8 +555,7 @@ void PhysicsGameHooks::OfferToCatchingCreatures(entt::entity object, PhysicsEntr
 		const auto& body = registry.Get<const Creature>(creature);
 		const auto& transform = registry.Get<const Transform>(creature);
 		const auto* morph = registry.TryGet<const CreatureMorph>(creature);
-		const float weight = living::CreatureMass(ShownSize(body), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-		                                          morph != nullptr ? morph->drawn.weakStrong : 0.0f);
+		const float weight = archetypes::CreatureArchetype::Mass(body, morph);
 		// The thing's own weight, not kept from nothing as its body's mass is; only the thing's own state may keep it from
 		// being caught, not the rules for picking things up from the land
 		if (!(objectWeight < creature_catch::k_MostWeightShare * weight) || !world.CanBeCaught(object))

@@ -60,11 +60,11 @@ function (openblack_link_test_libraries)
 endfunction ()
 cmake_language(DEFER CALL openblack_link_test_libraries)
 
-# Macro for setting up and adding a simple test.
-# TEST_NAME is the name of the test: its ctest test and its target, an object library of the test program that
-# target_link_libraries, target_include_directories, target_compile_definitions and add_dependencies apply to.
+# Macro for setting up a test source in the test program, with no ctest test.
+# TEST_NAME is the name of its target, an object library of the test program that target_link_libraries,
+# target_include_directories, target_compile_definitions and add_dependencies apply to.
 # TEST_SOURCE is the source file of the test, relative to this folder.
-macro (OPENBLACK_SETUP_AND_ADD_TEST TEST_NAME TEST_SOURCE)
+macro (OPENBLACK_SETUP_TEST TEST_NAME TEST_SOURCE)
   add_library(${TEST_NAME} OBJECT ${TEST_SOURCE})
   add_dependencies(${TEST_NAME} generate_mock_game_data)
   target_link_libraries(${TEST_NAME} PRIVATE GTest::gtest openblack_lib)
@@ -75,9 +75,35 @@ macro (OPENBLACK_SETUP_AND_ADD_TEST TEST_NAME TEST_SOURCE)
   set_property(TARGET ${TEST_NAME} PROPERTY FOLDER "tests")
   target_sources(openblack_tests PRIVATE $<TARGET_OBJECTS:${TEST_NAME}>)
   set_property(GLOBAL APPEND PROPERTY OPENBLACK_TESTS_IN_PROGRAM ${TEST_NAME})
+endmacro ()
+
+# Macro for setting up and adding a simple test.
+# TEST_NAME is the name of the test: its ctest test and its target (see openblack_setup_test).
+# TEST_SOURCE is the source file of the test, relative to this folder.
+macro (OPENBLACK_SETUP_AND_ADD_TEST TEST_NAME TEST_SOURCE)
+  openblack_setup_test(${TEST_NAME} ${TEST_SOURCE})
   add_test(NAME ${TEST_NAME} COMMAND openblack_tests
                                      --openblack-test-source=${TEST_SOURCE}
   )
+endmacro ()
+
+# Macro for setting up a slow test source and adding it as SHARDS ctest tests, TEST_NAME_1 to TEST_NAME_<SHARDS>.
+# Each ctest test runs one Google Test shard of the source: the source's tests in turn go to shard 1, 2 and so on.
+# Thus each test of the source runs in exactly one ctest test, and no ctest test gets near the ctest time limit.
+# Give SHARDS a value that is not less than the number of slow tests that are adjacent in the source.
+macro (OPENBLACK_SETUP_AND_ADD_SHARDED_TEST TEST_NAME TEST_SOURCE SHARDS)
+  openblack_setup_test(${TEST_NAME} ${TEST_SOURCE})
+  foreach (shard_number RANGE 1 ${SHARDS})
+    math(EXPR shard_index "${shard_number} - 1")
+    add_test(NAME ${TEST_NAME}_${shard_number}
+             COMMAND openblack_tests --openblack-test-source=${TEST_SOURCE}
+    )
+    set_tests_properties(
+      ${TEST_NAME}_${shard_number}
+      PROPERTIES ENVIRONMENT
+                 "GTEST_TOTAL_SHARDS=${SHARDS};GTEST_SHARD_INDEX=${shard_index}"
+    )
+  endforeach ()
 endmacro ()
 
 # Macro for setting up a test that uses JSON scenario files for validation.
@@ -99,7 +125,6 @@ macro (OPENBLACK_SETUP_AND_ADD_JSON_TEST TEST_NAME TEST_SOURCE)
   openblack_setup_and_add_test(${TEST_NAME} ${TEST_SOURCE})
   target_include_directories(
     ${TEST_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party
-                         vector_compare.h
   )
   add_dependencies(${TEST_NAME} ${TEST_NAME}_scenarios)
 endmacro ()
@@ -466,6 +491,9 @@ openblack_setup_and_add_test(test_temple_camera camera/test_temple_camera.cpp)
 openblack_setup_and_add_test(
   test_camera_projection camera/test_camera_projection.cpp
 )
+openblack_setup_and_add_test(
+  test_camera_start_afresh camera/test_camera_start_afresh.cpp
+)
 openblack_setup_and_add_test(test_camera_lens camera/test_camera_lens.cpp)
 openblack_setup_and_add_test(test_script_camera camera/test_script_camera.cpp)
 target_link_libraries(test_script_camera PRIVATE edt)
@@ -485,6 +513,9 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_temple_exterior_morph temple/test_temple_exterior_morph.cpp
 )
+openblack_setup_and_add_test(
+  test_temple_look_world_save temple/test_temple_look_world_save.cpp
+)
 openblack_setup_and_add_test(test_temple_light temple/test_temple_light.cpp)
 openblack_setup_and_add_test(test_temple_fog temple/test_temple_fog.cpp)
 openblack_setup_and_add_test(test_temple_scroll temple/test_temple_scroll.cpp)
@@ -496,6 +527,7 @@ openblack_setup_and_add_test(
   test_temple_map_spells temple/test_temple_map_spells.cpp
 )
 openblack_setup_and_add_test(test_frame_stats test_frame_stats.cpp)
+openblack_setup_and_add_test(test_draw_counts test_draw_counts.cpp)
 if (OPENBLACK_DEVELOPER_TOOLS)
   openblack_setup_and_add_test(test_benchmark test_benchmark.cpp)
   target_link_libraries(test_benchmark PRIVATE lnd)
@@ -546,6 +578,8 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(test_town_belief test_town_belief.cpp)
 openblack_setup_and_add_test(test_town_centre_links test_town_centre_links.cpp)
 openblack_setup_and_add_test(test_town_owner test_town_owner.cpp)
+openblack_setup_and_add_test(test_flock_player test_flock_player.cpp)
+openblack_setup_and_add_test(test_animal_reaction_place test_animal_reaction_place.cpp)
 openblack_setup_and_add_test(test_villager_speed test_villager_speed.cpp)
 openblack_setup_and_add_test(test_wall_hug_rules test_wall_hug_rules.cpp)
 openblack_setup_and_add_test(test_walker_placement test_walker_placement.cpp)
@@ -688,6 +722,8 @@ openblack_setup_and_add_test(
 # Full-screen pictures kept to their own shape on any screen
 openblack_setup_and_add_test(test_screen_fit gui/test_screen_fit.cpp)
 openblack_setup_and_add_test(test_story_land_change test_story_land_change.cpp)
+# A land that a turn on another thread loads, loads on the main thread
+openblack_setup_and_add_test(test_land_load_thread test_land_load_thread.cpp)
 openblack_setup_and_add_test(test_dance_file test_dance_file.cpp)
 target_link_libraries(test_dance_file PRIVATE dance)
 target_link_libraries(test_story_land_change PRIVATE ScriptLibrary)
@@ -728,6 +764,11 @@ if (Python3_Interpreter_FOUND)
       ${Python3_EXECUTABLE}
       ${CMAKE_SOURCE_DIR}/tools/inspector/generate_component_fields.py --check
   )
+  # The web test tool that finds the WGSL text in the shaders of a web build, on made-up shader files
+  add_test(
+    NAME test_web_wgsl_shaders
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/web_wgsl_shaders_test.py
+  )
   # Every type that the game assigns to an entity has a registration with the reflection: a component without one is left
   # out of the sync checksum and the saves, so the list of unregistered components must stay empty
   add_test(
@@ -766,6 +807,12 @@ if (Python3_Interpreter_FOUND)
             ${CMAKE_SOURCE_DIR}/tools/landgen/test_measure.py
   )
   set_tests_properties(test_landgen_measure PROPERTIES SKIP_RETURN_CODE 77)
+  # The check that the land generator never takes two random numbers in one expression (the order is the choice of the
+  # compiler, so the land would differ on each platform). It needs only the Python of the build.
+  add_test(
+    NAME test_landgen_random_order
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/landgen/test_check_random_order.py
+  )
   add_test(
     NAME test_registered_components_script
     COMMAND
@@ -793,6 +840,11 @@ if (Python3_Interpreter_FOUND)
   add_test(
     NAME test_web_asset_tiers
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/web-asset-tiers/test_make_tiers.py
+  )
+  # The tool that records the traces of the web game, and the check of its list of runs
+  add_test(
+    NAME test_web_asset_trace_runs
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/web-asset-tiers/test_record_trace.py
   )
 endif ()
 # The tests talking over loopback sockets with threads of their own take turns, so that on a machine busy with a
@@ -890,6 +942,8 @@ openblack_setup_and_add_test(test_hand_demo test_hand_demo.cpp)
 target_link_libraries(test_hand_demo PRIVATE hnd)
 openblack_setup_and_add_test(test_villager_clips test_villager_clips.cpp)
 target_link_libraries(test_villager_clips PRIVATE anm)
+openblack_setup_and_add_test(test_anim_clip_flags test_anim_clip_flags.cpp)
+target_link_libraries(test_anim_clip_flags PRIVATE anm)
 openblack_setup_and_add_test(test_lip_sync test_lip_sync.cpp)
 openblack_setup_and_add_test(test_wave_cue_labels test_wave_cue_labels.cpp)
 openblack_setup_and_add_test(
@@ -909,6 +963,8 @@ openblack_setup_and_add_test(
   test_camera_handback camera/test_camera_handback.cpp
 )
 target_link_libraries(test_camera_handback PRIVATE edt)
+openblack_setup_and_add_test(test_dual_camera camera/test_dual_camera.cpp)
+target_link_libraries(test_dual_camera PRIVATE edt)
 openblack_setup_and_add_test(test_script_influence test_script_influence.cpp)
 openblack_setup_and_add_test(
   test_script_challenge_snapshots test_script_challenge_snapshots.cpp
@@ -917,6 +973,8 @@ target_link_libraries(test_script_challenge_snapshots PRIVATE ScriptLibrary)
 openblack_setup_and_add_test(test_hand_tricons hand/test_hand_tricons.cpp)
 openblack_setup_and_add_test(test_double_click input/test_double_click.cpp)
 openblack_setup_and_add_test(test_mouse_clicks input/test_mouse_clicks.cpp)
+openblack_setup_and_add_test(test_focus_loss input/test_focus_loss.cpp)
+openblack_setup_and_add_test(test_typed_queue input/test_typed_queue.cpp)
 openblack_setup_and_add_test(test_force_field camera/test_force_field.cpp)
 openblack_setup_and_add_test(test_intro_rules test_intro_rules.cpp)
 openblack_setup_and_add_test(test_boat_launch_rules test_boat_launch_rules.cpp)
@@ -966,6 +1024,7 @@ openblack_setup_and_add_test(
 )
 openblack_setup_and_add_test(test_artefact_rules test_artefact_rules.cpp)
 openblack_setup_and_add_test(test_camera_limits camera/test_camera_limits.cpp)
+openblack_setup_and_add_test(test_camera_hand_draw camera/test_camera_hand_draw.cpp)
 openblack_setup_and_add_test(test_ground_shadow graphics/test_ground_shadow.cpp)
 openblack_setup_and_add_test(
   test_throw_lead_shadow graphics/test_throw_lead_shadow.cpp
@@ -1049,6 +1108,8 @@ openblack_setup_and_add_test(test_spell_icon_system test_spell_icon_system.cpp)
 openblack_setup_and_add_test(test_music_cues pack/test_music_cues.cpp)
 target_link_libraries(test_music_cues PRIVATE pack)
 openblack_setup_and_add_test(test_storm_clouds test_storm_clouds.cpp)
+openblack_setup_and_add_test(test_frame_random_order test_frame_random_order.cpp)
+openblack_setup_and_add_test(test_drawn_local_walk test_drawn_local_walk.cpp)
 openblack_setup_and_add_test(
   test_planned_building_rules test_planned_building_rules.cpp
 )
@@ -1825,10 +1886,30 @@ openblack_setup_and_add_test(
   test_camera_bookmarks camera/test_camera_bookmarks.cpp
 )
 openblack_setup_and_add_test(
+  test_camera_bookmark_system camera/test_camera_bookmark_system.cpp
+)
+openblack_setup_and_add_test(
   test_oracle_marker_pulse oracle/test_oracle_marker_pulse.cpp
 )
 set_tests_properties(
   test_oracle_marker_pulse
+  PROPERTIES ENVIRONMENT
+             "OPENBLACK_ORACLE_DATA=${CMAKE_CURRENT_SOURCE_DIR}/oracle/data"
+)
+openblack_setup_and_add_test(
+  test_oracle_light_glow oracle/test_oracle_light_glow.cpp
+)
+target_link_libraries(test_oracle_light_glow PRIVATE glw)
+set_tests_properties(
+  test_oracle_light_glow
+  PROPERTIES ENVIRONMENT
+             "OPENBLACK_ORACLE_DATA=${CMAKE_CURRENT_SOURCE_DIR}/oracle/data"
+)
+openblack_setup_and_add_test(
+  test_oracle_model_light oracle/test_oracle_model_light.cpp
+)
+set_tests_properties(
+  test_oracle_model_light
   PROPERTIES ENVIRONMENT
              "OPENBLACK_ORACLE_DATA=${CMAKE_CURRENT_SOURCE_DIR}/oracle/data"
 )
@@ -1898,6 +1979,9 @@ set_tests_properties(
 openblack_setup_and_add_test(test_temple_exit_glow graphics/test_temple_exit_glow.cpp)
 openblack_setup_and_add_test(test_temple_room_meshes temple/test_temple_room_meshes.cpp)
 openblack_setup_and_add_test(test_future_room temple/test_future_room.cpp)
+openblack_setup_and_add_test(
+  test_temple_floor_reflection temple/test_temple_floor_reflection.cpp
+)
 openblack_setup_and_add_test(test_temple_controls temple/test_temple_controls.cpp)
 openblack_setup_and_add_test(test_script_value_json test_script_value_json.cpp)
 target_link_libraries(test_script_value_json PRIVATE ScriptLibrary)
@@ -1969,6 +2053,13 @@ openblack_setup_and_add_test(test_platform_keys input/test_platform_keys.cpp)
 openblack_setup_and_add_test(test_synced_state test_synced_state.cpp)
 openblack_setup_and_add_test(test_lobby_api_json test_lobby_api_json.cpp)
 openblack_setup_and_add_test(test_lobby_client test_lobby_client.cpp)
+openblack_setup_and_add_test(test_game_files_index test_game_files_index.cpp)
+openblack_setup_and_add_test(
+  test_game_files_download online/test_game_files_download.cpp
+)
+openblack_setup_and_add_test(
+  test_first_start_rules online/test_first_start_rules.cpp
+)
 openblack_setup_and_add_test(test_http_policy test_http_policy.cpp)
 openblack_setup_and_add_test(test_token_store test_token_store.cpp)
 openblack_setup_and_add_test(test_real_weather test_real_weather.cpp)
@@ -1994,7 +2085,19 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_list_places graphics/test_list_places.cpp
 )
+openblack_setup_and_add_test(
+  test_instance_ranges graphics/test_instance_ranges.cpp
+)
+openblack_setup_and_add_test(
+  test_instance_walk graphics/test_instance_walk.cpp
+)
+openblack_setup_and_add_test(
+  test_instance_list_key graphics/test_instance_list_key.cpp
+)
 openblack_setup_and_add_test(test_hand_reports test_hand_reports.cpp)
+if(MSVC)
+  target_compile_options(test_hand_reports PRIVATE /bigobj)
+endif()
 openblack_setup_and_add_test(test_magic_pile_height test_magic_pile_height.cpp)
 openblack_setup_and_add_test(test_build_version test_build_version.cpp)
 openblack_setup_and_add_test(test_gods_ring_map online/test_gods_ring_map.cpp)
@@ -2075,7 +2178,10 @@ add_test(NAME test_cross_check_commands
 )
 openblack_setup_and_add_test(test_reported_view test_reported_view.cpp)
 openblack_setup_and_add_test(test_hand_held_seeds test_hand_held_seeds.cpp)
-target_link_libraries(test_hand_held_seeds PRIVATE edt psys)
+target_link_libraries(test_hand_held_seeds PRIVATE edt psys pack)
+if(MSVC)
+  target_compile_options(test_hand_held_seeds PRIVATE /bigobj)
+endif()
 openblack_setup_and_add_test(test_frame_write_guard test_frame_write_guard.cpp)
 add_test(NAME test_frame_time_check
          COMMAND ${Python3_EXECUTABLE}
@@ -2091,6 +2197,12 @@ openblack_setup_and_add_test(test_join_online_entry test_join_online_entry.cpp)
 openblack_setup_and_add_test(test_row_dump test_row_dump.cpp)
 add_test(NAME test_row_dump_compare
          COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_row_dump.py
+)
+add_test(NAME test_sentry_sink
+         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_sentry_sink.py
+)
+add_test(NAME test_server_crash_check
+         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_server_crash_check.py
 )
 add_test(NAME test_ai_soak
          COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_ai_soak.py
@@ -2112,6 +2224,7 @@ openblack_setup_and_add_test(test_computer_hand test_computer_hand.cpp)
 openblack_setup_and_add_test(test_influence_citadel_reach test_influence_citadel_reach.cpp)
 openblack_setup_and_add_test(test_debug_cheats test_debug_cheats.cpp)
 openblack_setup_and_add_test(test_editor_network_edits test_editor_network_edits.cpp)
+openblack_setup_and_add_test(test_editor_place_archetype test_editor_place_archetype.cpp)
 openblack_setup_and_add_test(test_drawn_hand graphics/test_drawn_hand.cpp)
 openblack_setup_and_add_test(test_hand_faces graphics/test_hand_faces.cpp)
 openblack_setup_and_add_test(test_player_kind test_player_kind.cpp)
@@ -2179,6 +2292,10 @@ openblack_setup_and_add_test(
 )
 openblack_setup_and_add_test(test_pack_low_textures pack/test_pack_low_textures.cpp)
 target_link_libraries(test_pack_low_textures PRIVATE pack)
+openblack_setup_and_add_test(test_pack_segment_errors pack/test_pack_segment_errors.cpp)
+target_link_libraries(test_pack_segment_errors PRIVATE pack)
+openblack_setup_and_add_test(test_pack_sound_bank_drop pack/test_pack_sound_bank_drop.cpp)
+target_link_libraries(test_pack_sound_bank_drop PRIVATE pack)
 openblack_setup_and_add_test(test_low_resolution_textures test_low_resolution_textures.cpp)
 openblack_setup_and_add_test(
   test_creature_upload_cfg test_creature_upload_cfg.cpp
@@ -2268,6 +2385,14 @@ if (NODE_EXECUTABLE)
            COMMAND ${NODE_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/web_launcher_cloud.test.js
   )
+  add_test(NAME test_web_launcher_drop
+           COMMAND ${NODE_EXECUTABLE}
+                   ${CMAKE_CURRENT_SOURCE_DIR}/web_launcher_drop.test.js
+  )
+  add_test(NAME test_web_launcher_copy_lock
+           COMMAND ${NODE_EXECUTABLE}
+                   ${CMAKE_CURRENT_SOURCE_DIR}/web_launcher_copy_lock.test.js
+  )
   add_test(NAME test_web_frame_clock_worker
            COMMAND ${NODE_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/web_frame_clock_worker.test.js
@@ -2284,6 +2409,7 @@ endif ()
 openblack_setup_and_add_test(test_main_thread_queue test_main_thread_queue.cpp)
 openblack_setup_and_add_test(test_profiler_threads test_profiler_threads.cpp)
 openblack_setup_and_add_test(test_side_thread test_side_thread.cpp)
+openblack_setup_and_add_test(test_render_thread test_render_thread.cpp)
 openblack_setup_and_add_test(test_thread_priority test_thread_priority.cpp)
 openblack_setup_and_add_test(test_turn_beside_draw test_turn_beside_draw.cpp)
   add_test(
@@ -2333,6 +2459,7 @@ set_tests_properties(
 openblack_setup_and_add_test(test_workshop_rules test_workshop_rules.cpp)
 openblack_setup_and_add_test(test_scaffold_offer_rules test_scaffold_offer_rules.cpp)
 openblack_setup_and_add_test(test_scaffold_ghost_rules test_scaffold_ghost_rules.cpp)
+openblack_setup_and_add_test(test_land_follow_rules test_land_follow_rules.cpp)
 openblack_setup_and_add_test(
   test_oracle_workshop_yard oracle/test_oracle_workshop_yard.cpp
 )
@@ -2430,6 +2557,8 @@ openblack_setup_and_add_test(test_skirmish_box gui/test_skirmish_box.cpp)
 openblack_setup_and_add_test(test_land_info_box gui/test_land_info_box.cpp)
 openblack_setup_and_add_test(test_skirmish_ping test_skirmish_ping.cpp)
 openblack_setup_and_add_test(test_creature_belief_kinds test_creature_belief_kinds.cpp)
+openblack_setup_and_add_test(test_creature_follow_hand_place test_creature_follow_hand_place.cpp)
+openblack_setup_and_add_test(test_creature_follow_camera_place test_creature_follow_camera_place.cpp)
 openblack_setup_and_add_test(test_creature_thing_stores test_creature_thing_stores.cpp)
 openblack_setup_and_add_test(test_creature_home test_creature_home.cpp)
 openblack_setup_and_add_test(test_game_language test_game_language.cpp)
@@ -2457,6 +2586,7 @@ add_test(NAME test_guard_sweep
                  ${CMAKE_SOURCE_DIR}/tools/sim/guard_sweep.py --self-test
 )
 openblack_setup_and_add_test(test_box_keyboard input/test_box_keyboard.cpp)
+openblack_setup_and_add_test(test_key_buffer input/test_key_buffer.cpp)
 openblack_setup_and_add_test(
   test_resource_data_only test_resource_data_only.cpp
 )
@@ -2622,6 +2752,7 @@ openblack_setup_and_add_test(test_night_whisper test_night_whisper.cpp)
 openblack_setup_and_add_test(test_creature_learn_every_leash test_creature_learn_every_leash.cpp)
 openblack_setup_and_add_test(test_creature_fishing_adopt test_creature_fishing_adopt.cpp)
 openblack_setup_and_add_test(test_creature_kept_plans test_creature_kept_plans.cpp)
+openblack_setup_and_add_test(test_creature_turn_looks test_creature_turn_looks.cpp)
 openblack_setup_and_add_test(test_worship_site_food_pot test_worship_site_food_pot.cpp)
 openblack_setup_and_add_test(test_creature_hand_draw test_creature_hand_draw.cpp)
 openblack_setup_and_add_test(test_script_sound_stop audio/test_script_sound_stop.cpp)
@@ -2660,6 +2791,7 @@ openblack_setup_and_add_test(test_site_pile_take test_site_pile_take.cpp)
 openblack_setup_and_add_test(test_script_town_health script/test_script_town_health.cpp)
 openblack_setup_and_add_test(test_designed_waterfall test_designed_waterfall.cpp)
 openblack_setup_and_add_test(test_leaver_hand test_leaver_hand.cpp)
+openblack_setup_and_add_test(test_dying_villager test_dying_villager.cpp)
 openblack_setup_and_add_test(
   test_creature_environment_map test_creature_environment_map.cpp
 )
@@ -2716,6 +2848,8 @@ openblack_setup_and_add_test(test_creature_hair_light test_creature_hair_light.c
 openblack_setup_and_add_test(test_turn_step_times test_turn_step_times.cpp)
 openblack_setup_and_add_test(test_registry_draw_marks test_registry_draw_marks.cpp)
 openblack_setup_and_add_test(test_town_census test_town_census.cpp)
+openblack_setup_and_add_test(test_town_people_now test_town_people_now.cpp)
+openblack_setup_and_add_test(test_town_stats_now test_town_stats_now.cpp)
 openblack_setup_and_add_test(test_script_natives_rows_7 test_script_natives_rows_7.cpp)
 openblack_setup_and_add_test(test_world_turn camera/test_world_turn.cpp)
 openblack_setup_and_add_test(test_mobile_object_record test_mobile_object_record.cpp)
@@ -2797,9 +2931,12 @@ openblack_setup_and_add_test(test_script_line_values test_script_line_values.cpp
 openblack_setup_and_add_test(test_screen_pixels gui/test_screen_pixels.cpp)
 openblack_setup_and_add_test(test_alpha_test graphics/test_alpha_test.cpp)
 openblack_setup_and_add_test(test_object_draw_way graphics/test_object_draw_way.cpp)
+openblack_setup_and_add_test(test_film_glows graphics/test_film_glows.cpp)
 openblack_setup_and_add_test(test_temple_pool temple/test_temple_pool.cpp)
 # The mouse events that the debug windows take while the inspector or a scenario drives the pointer
 openblack_setup_and_add_test(test_debug_window_mouse debug/test_debug_window_mouse.cpp)
+# The series of pictures that records the game in motion
+openblack_setup_and_add_test(test_screenshot_series debug/test_screenshot_series.cpp)
 openblack_setup_and_add_test(test_creature_opinion_clock test_creature_opinion_clock.cpp)
 openblack_setup_and_add_test(test_creature_miracle_effects test_creature_miracle_effects.cpp)
 openblack_setup_and_add_test(test_miracle_effect_reach test_miracle_effect_reach.cpp)
@@ -2844,6 +2981,8 @@ openblack_setup_and_add_test(
   test_landgen_generator landgen/test_landgen_generator.cpp
 )
 target_link_libraries(test_landgen_generator PRIVATE landgen)
+openblack_setup_and_add_test(test_landgen_hash landgen/test_landgen_hash.cpp)
+target_link_libraries(test_landgen_hash PRIVATE landgen)
 openblack_setup_and_add_test(test_generated_land test_generated_land.cpp)
 target_link_libraries(test_generated_land PRIVATE landgen lnd)
 openblack_setup_and_add_test(test_landgen_dump landgen/test_landgen_dump.cpp)
@@ -2889,7 +3028,10 @@ openblack_setup_and_add_test(
   test_landgen_settlement landgen/test_landgen_settlement.cpp
 )
 target_link_libraries(test_landgen_settlement PRIVATE landgen)
-openblack_setup_and_add_test(test_landgen_players landgen/test_landgen_players.cpp)
+# The tests that generate whole lands take minutes each in a Debug build, so they go into separate ctest tests
+openblack_setup_and_add_sharded_test(
+  test_landgen_players landgen/test_landgen_players.cpp 8
+)
 target_link_libraries(test_landgen_players PRIVATE landgen)
 openblack_setup_and_add_test(test_page_runs test_page_runs.cpp)
 openblack_setup_and_add_test(test_loaded_reports hand/test_loaded_reports.cpp)
@@ -2971,3 +3113,4 @@ if (OPENBLACK_PARSER_SANITIZERS)
                                           "UBSAN_OPTIONS=print_stacktrace=1"
   )
 endif ()
+openblack_setup_and_add_test(test_creature_joint_partner_removed test_creature_joint_partner_removed.cpp)

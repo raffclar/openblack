@@ -12,11 +12,14 @@
 #include <cmath>
 
 #include <algorithm>
+#include <functional>
 #include <limits>
+#include <numbers>
 #include <numeric>
 
 #include "landgen/Hydrology.h"
 #include "landgen/Random.h"
+#include "landgen/Turn.h"
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::lakes;
@@ -167,14 +170,19 @@ void KeepDry(Candidate& lake, const Grid<float>& heights, std::span<const uint8_
 	}
 }
 
-/// The corners in the dry circles: 1 for each corner in a circle. With no circle, the result is empty.
-std::vector<uint8_t> DryCorners(const Grid<float>& heights, std::span<const Keep> dry)
+/// The corners in the dry circles and in the dry ground: 1 for each such corner. With no circle and no dry ground, the
+/// result is empty.
+std::vector<uint8_t> DryCorners(const Grid<float>& heights, std::span<const Keep> dry, std::span<const uint8_t> ground)
 {
-	if (dry.empty())
+	if (dry.empty() && ground.empty())
 	{
 		return {};
 	}
 	std::vector<uint8_t> corners(heights.values.size(), 0);
+	if (!ground.empty())
+	{
+		std::ranges::copy(ground, corners.begin());
+	}
 	for (const auto& keep : dry)
 	{
 		const auto lowX = std::max(static_cast<int>(std::floor(keep.x - keep.radius)), 0);
@@ -197,6 +205,250 @@ std::vector<uint8_t> DryCorners(const Grid<float>& heights, std::span<const Keep
 	return corners;
 }
 
+/// The marks that the check of a rim uses again for each lake
+struct RimMarks
+{
+	std::vector<int32_t> water;
+	std::vector<int32_t> rim;
+	/// The square of the distance from a corner of the rim to the nearest corner of the water
+	std::vector<float> reach;
+	int32_t stamp {0};
+};
+
+/// True when the rim of a lake is a wall. The rim is the ground within rimReach corners of the water, and its edge is the
+/// ground one corner farther. The ground at or below the sea level is not a part of the rim.
+bool RimIsAWall(const Candidate& lake, const Grid<float>& heights, float seaLevel, const Settings& settings, RimMarks& marks)
+{
+	if (lake.water.empty() || (settings.highestRim <= 0.0f && settings.steepestRim <= 0.0f))
+	{
+		return false;
+	}
+	const int32_t stamp = ++marks.stamp;
+	for (const auto corner : lake.water)
+	{
+		marks.water[corner] = stamp;
+	}
+	// The distance to the water: each corner of the water next to the ground marks the circle round it
+	const float inner = static_cast<float>(settings.rimReach) + 0.5f;
+	const float outer = inner + 1.0f;
+	const int whole = static_cast<int>(outer);
+	std::vector<uint32_t> rim;
+	for (const auto corner : lake.water)
+	{
+		bool edge = false;
+		EachNeighbour(heights, corner, [&](uint32_t next) { edge = edge || marks.water[next] != stamp; });
+		if (!edge)
+		{
+			continue;
+		}
+		const int x = heights.XOf(corner);
+		const int z = heights.ZOf(corner);
+		for (int dx = -whole; dx <= whole; ++dx)
+		{
+			for (int dz = -whole; dz <= whole; ++dz)
+			{
+				const auto square = static_cast<float>((dx * dx) + (dz * dz));
+				if (square > outer * outer || !heights.Contains(x + dx, z + dz))
+				{
+					continue;
+				}
+				const auto next = static_cast<uint32_t>(heights.Index(x + dx, z + dz));
+				if (marks.water[next] == stamp || heights.values[next] <= seaLevel)
+				{
+					continue;
+				}
+				if (marks.rim[next] != stamp)
+				{
+					marks.rim[next] = stamp;
+					marks.reach[next] = square;
+					rim.push_back(next);
+				}
+				else
+				{
+					marks.reach[next] = std::min(marks.reach[next], square);
+				}
+			}
+		}
+	}
+	for (const auto corner : rim)
+	{
+		const float height = heights.values[corner];
+		if (settings.highestRim > 0.0f && height - lake.level > settings.highestRim)
+		{
+			return true;
+		}
+		if (settings.steepestRim <= 0.0f || marks.reach[corner] > inner * inner)
+		{
+			continue;
+		}
+		// The faces from this corner to the water and to the rim and its edge
+		const int x = heights.XOf(corner);
+		const int z = heights.ZOf(corner);
+		for (size_t i = 0; i < k_Neighbours.size(); ++i)
+		{
+			const int nx = x + k_Neighbours[i].dx;
+			const int nz = z + k_Neighbours[i].dz;
+			if (!heights.Contains(nx, nz))
+			{
+				continue;
+			}
+			const auto next = static_cast<uint32_t>(heights.Index(nx, nz));
+			if ((marks.water[next] == stamp || marks.rim[next] == stamp) &&
+			    std::abs(height - heights.values[next]) / k_NeighbourDistances[i] > settings.steepestRim)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/// The value of a corner that no water of another lake covers, in the map of the levels of the water
+constexpr float k_NoWater = std::numeric_limits<float>::max();
+
+/// Lowers the level of a lake until no ground near its water is under the level. The ground near the water is the ground
+/// within rimReach corners of the water, as for the check of a wall. The water of another lake has the height of its
+/// level there. Round the water of the vanilla lands, the ground is at the shore steps or higher.
+///
+/// For each low corner near the water, the rule finds the highest level that removes the problem. The lake gets the
+/// lowest of these levels. A level removes the problem of a low corner when one of these conditions is true:
+/// - The level is the freeboard under a low corner of ground, or the level of the water of a lower lake.
+/// - The water near the low corner is dry: the level is the freeboard under the lowest corner of that water.
+/// Then the lake fills again at the new level, and the rule starts again. When the lower lake has fewer corners than a
+/// lake needs, is not deep enough or is too near the sea level, the lake becomes dry. Gives true when the level changed.
+bool LowerNearLowGround(Candidate& lake, const Grid<float>& heights, float seaLevel, const Settings& settings,
+                        std::span<const float> waterLevels, RimMarks& marks, std::vector<int32_t>& mark, int32_t& stamp)
+{
+	if (lake.dry || lake.water.empty() || settings.rimReach <= 0)
+	{
+		return false;
+	}
+	const float reach = static_cast<float>(settings.rimReach) + 0.5f;
+	const int whole = static_cast<int>(reach);
+	// The height of the surface at a corner: the level of the water of another lake, or else the ground
+	const auto surfaceOf = [&](uint32_t corner) {
+		return waterLevels[corner] != k_NoWater ? waterLevels[corner] : heights.values[corner];
+	};
+	// Each corner within the reach of a corner, with no corner off the map
+	const auto eachNear = [&](uint32_t corner, const auto& visit) {
+		const int x = heights.XOf(corner);
+		const int z = heights.ZOf(corner);
+		for (int dx = -whole; dx <= whole; ++dx)
+		{
+			for (int dz = -whole; dz <= whole; ++dz)
+			{
+				if (static_cast<float>((dx * dx) + (dz * dz)) <= reach * reach && heights.Contains(x + dx, z + dz))
+				{
+					visit(static_cast<uint32_t>(heights.Index(x + dx, z + dz)));
+				}
+			}
+		}
+	};
+	bool changed = false;
+	std::vector<uint32_t> low;
+	while (!lake.water.empty())
+	{
+		const int32_t own = ++marks.stamp;
+		for (const auto corner : lake.water)
+		{
+			marks.water[corner] = own;
+		}
+		low.clear();
+		for (const auto corner : lake.water)
+		{
+			bool edge = false;
+			EachNeighbour(heights, corner, [&](uint32_t next) { edge = edge || marks.water[next] != own; });
+			if (!edge)
+			{
+				continue;
+			}
+			eachNear(corner, [&](uint32_t next) {
+				if (marks.water[next] != own && marks.rim[next] != own && surfaceOf(next) < lake.level)
+				{
+					marks.rim[next] = own;
+					low.push_back(next);
+				}
+			});
+		}
+		if (low.empty())
+		{
+			break;
+		}
+		float level = lake.level;
+		for (const auto corner : low)
+		{
+			const float under =
+			    waterLevels[corner] != k_NoWater ? waterLevels[corner] : heights.values[corner] - settings.freeboard;
+			float nearestWater = std::numeric_limits<float>::max();
+			eachNear(corner, [&](uint32_t next) {
+				if (marks.water[next] == own)
+				{
+					nearestWater = std::min(nearestWater, heights.values[next]);
+				}
+			});
+			level = std::min(level, std::max(under, nearestWater - settings.freeboard));
+		}
+		lake.level = level;
+		changed = true;
+		FillCandidate(lake, heights, settings, mark, stamp++);
+		float lowest = std::numeric_limits<float>::max();
+		for (const auto corner : lake.water)
+		{
+			lowest = std::min(lowest, heights.values[corner]);
+		}
+		if (static_cast<int>(lake.water.size()) < settings.minCorners || lake.level - lowest < settings.minDeepest ||
+		    lake.level < seaLevel + settings.lowestAboveSea)
+		{
+			lake.dry = true;
+			lake.water.clear();
+			lake.region.clear();
+		}
+	}
+	return changed;
+}
+
+/// Lowers each lake that has low ground near its water (see LowerNearLowGround). A lake that becomes dry gets the heights
+/// of its basin back from `ground`. `waterLevels` is a work buffer with one value for each corner. Gives true when a level
+/// changed.
+bool LowerAllNearLowGround(std::vector<Candidate>& candidates, Grid<float>& heights, float seaLevel, const Settings& settings,
+                           std::span<const float> ground, RimMarks& marks, std::vector<int32_t>& mark, int32_t& stamp,
+                           std::span<float> waterLevels)
+{
+	std::ranges::fill(waterLevels, k_NoWater);
+	for (const auto& candidate : candidates)
+	{
+		for (const auto corner : candidate.water)
+		{
+			waterLevels[corner] = candidate.level;
+		}
+	}
+	bool changed = false;
+	for (auto& candidate : candidates)
+	{
+		// The lake does not see its own water as the water of another lake
+		for (const auto corner : candidate.water)
+		{
+			waterLevels[corner] = k_NoWater;
+		}
+		if (LowerNearLowGround(candidate, heights, seaLevel, settings, waterLevels, marks, mark, stamp))
+		{
+			changed = true;
+			if (candidate.dry)
+			{
+				for (const auto corner : candidate.seeds)
+				{
+					heights.values[corner] = ground[corner];
+				}
+			}
+		}
+		for (const auto corner : candidate.water)
+		{
+			waterLevels[corner] = candidate.level;
+		}
+	}
+	return changed;
+}
+
 size_t Root(std::vector<size_t>& parents, size_t index)
 {
 	while (parents[index] != index)
@@ -206,9 +458,72 @@ size_t Root(std::vector<size_t>& parents, size_t index)
 	}
 	return index;
 }
+/// For each corner, the index of the nearest corner that `marked` gives, or -1 when no corner is marked. Two passes carry
+/// the nearest marked corner from each neighbour along the axes and the diagonals, and each corner keeps the nearest one.
+std::vector<int32_t> NearestMarked(int side, const std::function<bool(size_t)>& marked)
+{
+	const auto count = static_cast<size_t>(side) * static_cast<size_t>(side);
+	std::vector<int32_t> nearest(count, -1);
+	for (size_t i = 0; i < count; ++i)
+	{
+		if (marked(i))
+		{
+			nearest[i] = static_cast<int32_t>(i);
+		}
+	}
+	const auto squared = [side](int x, int z, int32_t index) {
+		const int dx = (index / side) - x;
+		const int dz = (index % side) - z;
+		return (dx * dx) + (dz * dz);
+	};
+	const auto take = [&](int x, int z, int nx, int nz) {
+		if (nx < 0 || nz < 0 || nx >= side || nz >= side)
+		{
+			return;
+		}
+		const int fromIndex = (nx * side) + nz;
+		const int toIndex = (x * side) + z;
+		const auto from = nearest[static_cast<size_t>(fromIndex)];
+		auto& to = nearest[static_cast<size_t>(toIndex)];
+		if (from >= 0 && (to < 0 || squared(x, z, from) < squared(x, z, to)))
+		{
+			to = from;
+		}
+	};
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			take(x, z, x - 1, z);
+			take(x, z, x, z - 1);
+			take(x, z, x - 1, z - 1);
+			take(x, z, x - 1, z + 1);
+		}
+		for (int z = side - 1; z >= 0; --z)
+		{
+			take(x, z, x, z + 1);
+		}
+	}
+	for (int x = side - 1; x >= 0; --x)
+	{
+		for (int z = side - 1; z >= 0; --z)
+		{
+			take(x, z, x + 1, z);
+			take(x, z, x, z + 1);
+			take(x, z, x + 1, z + 1);
+			take(x, z, x + 1, z - 1);
+		}
+		for (int z = 0; z < side; ++z)
+		{
+			take(x, z, x, z - 1);
+		}
+	}
+	return nearest;
+}
 } // namespace
 
-std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settings& settings, std::span<const Keep> dry)
+std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settings& settings, std::span<const Keep> dry,
+                              std::span<const uint8_t> dryGround)
 {
 	const auto count = heights.values.size();
 	const auto drainage = hydrology::Drain(heights, seaLevel);
@@ -261,14 +576,40 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 	// is the lower level, where the water of the two spills over, and the bed of the higher lake goes down under it.
 	std::vector<int32_t> mark(count, -1);
 	std::vector<int32_t> owner(count, -1);
-	const auto dryCorners = DryCorners(heights, dry);
+	const auto dryCorners = DryCorners(heights, dry, dryGround);
 	int32_t stamp = 0;
-	for (size_t round = 0; round <= candidates.size(); ++round)
+	RimMarks rimMarks {.water = std::vector<int32_t>(count, -1),
+	                   .rim = std::vector<int32_t>(count, -1),
+	                   .reach = std::vector<float>(count, 0.0f),
+	                   .stamp = 0};
+	// The heights before a join lowers a bed. A basin that becomes dry gets these heights back, so that no dry hole stays.
+	const auto ground = heights.values;
+	// The water level of each corner. The passes use the same buffer, so that GCC 13 at -O3 gives no false warning about
+	// the release of the memory.
+	std::vector<float> waterLevels(count, k_NoWater);
+	// Each pass fills the lakes, joins the lakes that touch and lowers the lakes that have low ground near their water.
+	// The levels only go down and the count of lakes only goes down, so the passes stop.
+	for (bool again = true; again;)
 	{
 		for (auto& candidate : candidates)
 		{
+			const bool wasDry = candidate.dry;
 			FillCandidate(candidate, heights, settings, mark, stamp++);
 			KeepDry(candidate, heights, dryCorners, settings, mark, stamp);
+			// A basin in a wall of rock stays dry, as the lakes of the vanilla lands lie in low ground
+			if (!candidate.dry && RimIsAWall(candidate, heights, seaLevel, settings, rimMarks))
+			{
+				candidate.dry = true;
+				candidate.water.clear();
+				candidate.region.clear();
+			}
+			if (candidate.dry && !wasDry)
+			{
+				for (const auto corner : candidate.seeds)
+				{
+					heights.values[corner] = ground[corner];
+				}
+			}
 		}
 		std::vector<size_t> parents(candidates.size());
 		std::iota(parents.begin(), parents.end(), size_t {0});
@@ -321,7 +662,10 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 		}
 		if (!joined)
 		{
-			break;
+			// The ground near the water of each lake is not under its level. A lake that gets a lower level fills again in
+			// the next pass, which also checks its rim and its joins again.
+			again = LowerAllNearLowGround(candidates, heights, seaLevel, settings, ground, rimMarks, mark, stamp, waterLevels);
+			continue;
 		}
 
 		std::vector<Candidate> merged;
@@ -373,33 +717,143 @@ std::vector<Lake> lakes::Find(Grid<float>& heights, float seaLevel, const Settin
 	return lakes;
 }
 
-std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& keepAway, const std::vector<Keep>& keep,
-                                    uint64_t seed, const DigSettings& settings)
+std::vector<uint32_t> lakes::RaiseDeepPits(Grid<float>& heights, float seaLevel, float lowestUnits,
+                                           std::span<const uint8_t> water, std::span<const uint8_t> keep,
+                                           const PitSettings& settings)
+{
+	// A corner is in a basin when the filled heights cover it by half a height unit or more. The heights of the land
+	// are whole units, so the small rise of the fill on flat ground does not count.
+	constexpr float k_InBasin = 0.5f;
+	const auto count = heights.values.size();
+	const auto drainage = hydrology::Drain(heights, seaLevel);
+	const auto inBasin = [&](size_t index) { return drainage.filled.values[index] - heights.values[index] >= k_InBasin; };
+	const auto marked = [](std::span<const uint8_t> marks, size_t index) { return index < marks.size() && marks[index] != 0; };
+	std::vector<uint8_t> seen(count, 0);
+	std::vector<uint32_t> stack;
+	std::vector<uint32_t> basin;
+	std::vector<uint32_t> raised;
+	for (size_t start = 0; start < count; ++start)
+	{
+		if (seen[start] != 0 || !inBasin(start))
+		{
+			continue;
+		}
+		basin.clear();
+		float spill = drainage.filled.values[start];
+		float floor = heights.values[start];
+		bool wet = false;
+		stack.assign(1, static_cast<uint32_t>(start));
+		seen[start] = 1;
+		while (!stack.empty())
+		{
+			const auto index = stack.back();
+			stack.pop_back();
+			basin.push_back(index);
+			spill = std::min(spill, drainage.filled.values[index]);
+			floor = std::min(floor, heights.values[index]);
+			wet = wet || marked(water, index);
+			EachNeighbour(heights, index, [&](uint32_t next) {
+				if (seen[next] == 0 && inBasin(next))
+				{
+					seen[next] = 1;
+					stack.push_back(next);
+				}
+			});
+		}
+		const float deepest = DeepestPit(static_cast<int>(basin.size()), settings);
+		if (wet || floor < lowestUnits || spill - floor <= deepest)
+		{
+			continue;
+		}
+		const float bottom = spill - deepest;
+		for (const auto corner : basin)
+		{
+			if (heights.values[corner] < bottom && !marked(keep, corner))
+			{
+				heights.values[corner] = bottom;
+				raised.push_back(corner);
+			}
+		}
+	}
+	std::ranges::sort(raised);
+	return raised;
+}
+
+float lakes::RadiusOfCorners(int corners)
+{
+	return std::sqrt(static_cast<float>(std::max(corners, 0)) / std::numbers::pi_v<float>);
+}
+
+std::vector<Keep> lakes::DigHollows(Grid<float>& heights, float seaLevel, const Grid<uint8_t>& keepAway,
+                                    const std::vector<Keep>& keep, uint64_t seed, const DigSettings& settings,
+                                    const HeightCurve& curve)
 {
 	const int side = heights.side;
 	const int step = std::max(settings.step, 1);
+	// The nearest sea corner of each corner. The hollows are on high ground, so the sea does not change while they are dug.
+	const auto nearestSea = NearestMarked(side, [&](size_t i) { return heights.values[i] <= seaLevel; });
 	Random random(seed);
 	std::vector<Keep> dug;
 	for (int hollow = 0; hollow < settings.count; ++hollow)
 	{
-		const float radius = random.NextRange(settings.smallest, settings.largest);
-		const float outer = radius + 2.0f;
-		const float reach = radius + settings.clearance;
+		const auto& shape = settings.shapes.at(random.NextBelow(static_cast<uint32_t>(settings.shapes.size())));
+		// The long axis turns from the line to the sea to one side or the other. The seed picks the side.
+		const float sign = random.NextBelow(2) == 0 ? 1.0f : -1.0f;
+		const float turn = sign * shape.seaAngle * (std::numbers::pi_v<float> / 180.0f);
+		const auto cosineAndSine = CosineAndSine(turn);
+		const float turnCos = cosineAndSine.first;
+		const float turnSin = cosineAndSine.second;
+		// An ellipse with the area of the shape. Its long half-axis divided by the radius of the circle of the same area
+		// is the elongation of the shape.
+		const float radius = RadiusOfCorners(shape.corners);
+		const float elongation = std::max(shape.elongation, 1.0f);
+		const float along = radius * elongation;
+		const float across = radius / elongation;
+		const float outerAlong = along + 2.0f;
+		const float outerAcross = across + 2.0f;
+		const float reachAlong = along + settings.clearance;
+		const float reachAcross = across + settings.clearance;
 		const auto apart = [&](const Keep& other, float x, float z) {
 			const float dx = other.x - x;
 			const float dz = other.z - z;
-			const float distance = other.radius + reach;
+			const float distance = other.radius + reachAlong;
 			return (dx * dx) + (dz * dz) > distance * distance;
 		};
-		// Each place where the hollow fits: high, flat ground, away from the corners to keep away from, the places to keep
-		// and the hollows before it. The lowest point of the rim of the place is in `rims`.
+		// The direction of the long axis of a hollow with its middle at this corner. With no sea on the land, the line to
+		// the sea is the x axis.
+		const auto axisAt = [&](int x, int z) {
+			const int index = (x * side) + z;
+			const auto sea = nearestSea[static_cast<size_t>(index)];
+			float toX = 1.0f;
+			float toZ = 0.0f;
+			if (sea >= 0 && sea != index)
+			{
+				const int seaX = sea / side;
+				const int seaZ = sea % side;
+				toX = static_cast<float>(seaX - x);
+				toZ = static_cast<float>(seaZ - z);
+				const float length = std::sqrt((toX * toX) + (toZ * toZ));
+				toX /= length;
+				toZ /= length;
+			}
+			return std::pair {(toX * turnCos) - (toZ * turnSin), (toX * turnSin) + (toZ * turnCos)};
+		};
+		// How far out in an ellipse with these half-axes an offset is: less than 1 is in the ellipse
+		const auto part = [](std::pair<float, float> axis, int dx, int dz, float halfAlong, float halfAcross) {
+			const float a = (static_cast<float>(dx) * axis.first) + (static_cast<float>(dz) * axis.second);
+			const float b = (static_cast<float>(dz) * axis.first) - (static_cast<float>(dx) * axis.second);
+			return ((a * a) / (halfAlong * halfAlong)) + ((b * b) / (halfAcross * halfAcross));
+		};
+		// Each place where the hollow fits: high, flat ground in the band of distances from the sea, away from the corners to
+		// keep away from, the places to keep and the hollows before it. The lowest point of the rim of the place is in
+		// `rims`.
 		std::vector<Keep> places;
 		std::vector<float> rims;
-		const auto first = static_cast<int>(std::ceil(reach));
-		const auto end = static_cast<int>(std::floor(static_cast<float>(side - 1) - reach));
-		for (int x = first; x < end; x += step)
+		const auto whole = static_cast<int>(std::ceil(reachAlong));
+		const auto end = static_cast<int>(std::floor(static_cast<float>(side - 1) - reachAlong));
+		for (int x = whole; x < end; x += step)
 		{
-			for (int z = first; z < end; z += step)
+			for (int z = whole; z < end; z += step)
 			{
 				const auto cx = static_cast<float>(x);
 				const auto cz = static_cast<float>(z);
@@ -409,7 +863,22 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& k
 				{
 					continue;
 				}
-				const auto whole = static_cast<int>(std::ceil(reach));
+				const int index = (x * side) + z;
+				const auto sea = nearestSea[static_cast<size_t>(index)];
+				if (sea < 0)
+				{
+					continue;
+				}
+				const int seaX = sea / side;
+				const int seaZ = sea % side;
+				const auto seaDx = static_cast<float>(seaX - x);
+				const auto seaDz = static_cast<float>(seaZ - z);
+				const float seaDistance = std::sqrt((seaDx * seaDx) + (seaDz * seaDz));
+				if (seaDistance < settings.nearestSea || seaDistance > settings.farthestSea)
+				{
+					continue;
+				}
+				const auto axis = axisAt(x, z);
 				bool fits = true;
 				float low = std::numeric_limits<float>::max();
 				float high = 0.0f;
@@ -418,8 +887,7 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& k
 				{
 					for (int dz = -whole; dz <= whole; ++dz)
 					{
-						const float distance = std::sqrt(static_cast<float>((dx * dx) + (dz * dz)));
-						if (distance > reach)
+						if (part(axis, dx, dz, reachAlong, reachAcross) > 1.0f)
 						{
 							continue;
 						}
@@ -428,12 +896,12 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& k
 							fits = false;
 							break;
 						}
-						if (distance <= outer)
+						if (part(axis, dx, dz, outerAlong, outerAcross) <= 1.0f)
 						{
 							const float height = heights.At(x + dx, z + dz);
 							low = std::min(low, height);
 							high = std::max(high, height);
-							if (distance >= radius)
+							if (part(axis, dx, dz, along, across) >= 1.0f)
 							{
 								rim = std::min(rim, height);
 							}
@@ -442,7 +910,7 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& k
 				}
 				if (fits && low >= settings.lowest && high - low <= settings.roughest)
 				{
-					places.push_back({.x = cx, .z = cz, .radius = radius});
+					places.push_back({.x = cx, .z = cz, .radius = along});
 					rims.push_back(rim);
 				}
 			}
@@ -452,22 +920,23 @@ std::vector<Keep> lakes::DigHollows(Grid<float>& heights, const Grid<uint8_t>& k
 			continue;
 		}
 		// The seed picks one of the places. The ground goes down from the lowest point of the rim to the depth at the
-		// middle, as a bowl.
+		// middle, as a bowl. The depth is in height units.
 		const auto pick = random.NextBelow(static_cast<uint32_t>(places.size()));
 		const auto& place = places[pick];
-		const float rim = rims[pick];
+		const float rim = curve.UnitsOf(rims[pick]);
 		const auto x = static_cast<int>(place.x);
 		const auto z = static_cast<int>(place.z);
-		const auto whole = static_cast<int>(std::ceil(radius));
-		for (int dx = -whole; dx <= whole; ++dx)
+		const auto axis = axisAt(x, z);
+		const auto reach = static_cast<int>(std::ceil(along));
+		for (int dx = -reach; dx <= reach; ++dx)
 		{
-			for (int dz = -whole; dz <= whole; ++dz)
+			for (int dz = -reach; dz <= reach; ++dz)
 			{
-				const float part = static_cast<float>((dx * dx) + (dz * dz)) / (radius * radius);
-				if (part < 1.0f)
+				const float inside = part(axis, dx, dz, along, across);
+				if (inside < 1.0f)
 				{
 					auto& height = heights.At(x + dx, z + dz);
-					height = std::min(height, rim - (settings.depth * (1.0f - part)));
+					height = std::min(height, curve.AltitudeOf(rim - (shape.depth * (1.0f - inside))));
 				}
 			}
 		}

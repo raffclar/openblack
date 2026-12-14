@@ -13,6 +13,7 @@
 #include <chrono>
 #include <fstream>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -108,6 +109,14 @@ FrameStatsLog::FrameStatsLog(uint32_t interval, bool views, uint32_t pipelinesMa
 
 FrameStatsLog::~FrameStatsLog()
 {
+	// The last slow frame has no later frame, so its wait is not known
+	if (auto held = _spikeHold.Exchange(std::nullopt); held.has_value())
+	{
+		if (auto logger = spdlog::get("game"))
+		{
+			SPDLOG_LOGGER_INFO(logger, "{}", held->Complete(std::nullopt));
+		}
+	}
 	const auto run = _run.Peek();
 	if (auto logger = spdlog::get("game"); logger && run.count > 0)
 	{
@@ -124,7 +133,8 @@ FrameStatsLog::~FrameStatsLog()
 	}
 }
 
-void FrameStatsLog::Frame(FrameTime time, const openblack::Profiler& profiler, uint32_t pipelinesMade)
+void FrameStatsLog::Frame(FrameTime time, const openblack::Profiler& profiler, uint32_t pipelinesMade,
+                          const openblack::graphics::DrawCounts& draws)
 {
 	const auto milliseconds = time.milliseconds;
 	_frames.Add(milliseconds);
@@ -176,25 +186,34 @@ void FrameStatsLog::Frame(FrameTime time, const openblack::Profiler& profiler, u
 	_submitTotal += static_cast<double>(stats->cpuTimeEnd - stats->cpuTimeBegin) * toMsCpu;
 	_waitRenderTotal += static_cast<double>(stats->waitRender) * toMsCpu;
 	_drawCallTotal += stats->numDraw;
+	_drawEncodedTotal += draws.Total();
 	const auto made = static_cast<int64_t>(stats->numTextures) + stats->numVertexBuffers + stats->numIndexBuffers +
 	                  stats->numDynamicVertexBuffers + stats->numDynamicIndexBuffers + stats->numPrograms;
 	const auto newResources = made - _lastResourceCount;
 	_lastResourceCount = made;
 	const auto newPipelines = pipelinesMade - std::exchange(_lastPipelinesMade, pipelinesMade);
 	_pipelinesSinceReport += newPipelines;
+	// The renderer reports the wait of a frame one frame late: this read is the wait of the frame before. So the line of
+	// a slow frame is held until the next frame, and shows its own wait then.
+	if (auto held = _spikeHold.Exchange(std::nullopt); held.has_value())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", held->Complete(static_cast<double>(stats->waitRender) * toMsCpu));
+	}
 	if (spike)
 	{
 		// A slow frame: which stages took its time, and what the renderer waited for. Only such a frame makes this text.
 		// A paced frame that only waits does not make it, so the text does not slow each frame of a paced run.
 		const auto onCpu =
 		    onCpuMilliseconds.has_value() ? fmt::format("{:.2f} ms", *onCpuMilliseconds) : std::string("unknown");
-		SPDLOG_LOGGER_INFO(spdlog::get("game"),
-		                   "Frame spike: frame {} took {:.2f} ms, {} of it on the processor, {:.2f} ms of work; turn {}{}; "
-		                   "render submit {:.2f} wait {:.2f}; {} draws; {} new resources; {} new pipelines; stages (ms):{}",
-		                   _frameNumber, milliseconds, onCpu, time.workMilliseconds, time.turn, turnFrame ? " played" : "",
-		                   static_cast<double>(stats->cpuTimeEnd - stats->cpuTimeBegin) * toMsCpu,
-		                   static_cast<double>(stats->waitRender) * toMsCpu, stats->numDraw, newResources, newPipelines,
-		                   spikeStages);
+		std::ignore = _spikeHold.Exchange(frame_stats::SpikeText {
+		    .head =
+		        fmt::format("Frame spike: frame {} took {:.2f} ms, {} of it on the processor, {:.2f} ms of work; turn {}{}; "
+		                    "render submit {:.2f} wait ",
+		                    _frameNumber, milliseconds, onCpu, time.workMilliseconds, time.turn, turnFrame ? " played" : "",
+		                    static_cast<double>(stats->cpuTimeEnd - stats->cpuTimeBegin) * toMsCpu),
+		    .tail = fmt::format("; {} draws; encoded {} ({}); {} new resources; {} new pipelines; stages (ms):{}",
+		                        stats->numDraw, draws.Total(), draws.Format(), newResources, newPipelines, spikeStages),
+		});
 	}
 	if (_views)
 	{
@@ -220,15 +239,15 @@ void FrameStatsLog::Report()
 	const auto turnWork = _turnWork.Take();
 	auto logger = spdlog::get("game");
 	++_reports;
-	SPDLOG_LOGGER_INFO(
-	    logger,
-	    "Frame stats #{}: {} frames, frame avg {:.2f} ms p95 {:.2f} max {:.2f} ({:.1f} FPS); GPU avg {:.2f} "
-	    "p95 {:.2f}; render submit {:.2f} wait {:.2f}; {:.0f} draws; {} new pipelines; work avg {:.2f} p95 {:.2f} "
-	    "max {:.2f}; {} frames with a turn: work avg {:.2f} max {:.2f}; frame p50 {:.2f} p99 {:.2f}",
-	    _reports, frames.count, frames.average, frames.p95, frames.max, 1000.0f / frames.average, gpu.average, gpu.p95,
-	    _submitTotal / count, _waitRenderTotal / count, static_cast<double>(_drawCallTotal) / count,
-	    std::exchange(_pipelinesSinceReport, 0u), work.average, work.p95, work.max, turnWork.count, turnWork.average,
-	    turnWork.max, frames.p50, frames.p99);
+	SPDLOG_LOGGER_INFO(logger,
+	                   "Frame stats #{}: {} frames, frame avg {:.2f} ms p95 {:.2f} max {:.2f} ({:.1f} FPS); GPU avg {:.2f} "
+	                   "p95 {:.2f}; render submit {:.2f} wait {:.2f}; {:.0f} draws ({:.0f} encoded); {} new pipelines; work "
+	                   "avg {:.2f} p95 {:.2f} "
+	                   "max {:.2f}; {} frames with a turn: work avg {:.2f} max {:.2f}; frame p50 {:.2f} p99 {:.2f}",
+	                   _reports, frames.count, frames.average, frames.p95, frames.max, 1000.0f / frames.average, gpu.average,
+	                   gpu.p95, _submitTotal / count, _waitRenderTotal / count, static_cast<double>(_drawCallTotal) / count,
+	                   static_cast<double>(_drawEncodedTotal) / count, std::exchange(_pipelinesSinceReport, 0u), work.average,
+	                   work.p95, work.max, turnWork.count, turnWork.average, turnWork.max, frames.p50, frames.p99);
 
 	// How much memory the game holds, and the graphics memory that the renderer knows of
 	const auto* stats = bgfx::getStats();
@@ -309,6 +328,7 @@ void FrameStatsLog::Report()
 	_submitTotal = 0.0;
 	_waitRenderTotal = 0.0;
 	_drawCallTotal = 0;
+	_drawEncodedTotal = 0;
 }
 
 } // namespace openblack::debug

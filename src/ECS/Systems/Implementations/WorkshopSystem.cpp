@@ -84,6 +84,7 @@
 #include "ECS/Systems/WonderSystemInterface.h"
 #include "ECS/TempleConstruction.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownDesireFlags.h"
 #include "ECS/TownHomes.h"
 #include "ECS/TownPlanning.h"
@@ -1521,8 +1522,8 @@ void WorkshopSystem::ImpressNearTowns(entt::entity scaffold, PlayerNames player)
 		{
 			continue;
 		}
-		const auto* stats = registry.TryGet<const TownStats>(town);
-		const uint32_t people = stats != nullptr ? stats->adults + stats->children : 0;
+		// The people of the town now, as the game counts each villager that joins or leaves the town
+		const uint32_t people = ecs::town_census::CountOf(registry, town).people;
 		const auto count = scaffold_impression::PeopleToImpress(people, info.proportionOfTownToImpress);
 		// The people of the town's abodes, abode by abode in the town's order
 		std::vector<std::vector<entt::entity>> abodes;

@@ -27,6 +27,7 @@
 #include "DialogKeyRules.h"
 #include "GameFont.h"
 #include "InputMethodRules.h"
+#include "ListScrollRules.h"
 
 using namespace openblack::gui;
 
@@ -86,8 +87,13 @@ void StaticText::Draw(const DialogPainter& painter, bool /*hovered*/, bool /*foc
 	if (wrapped)
 	{
 		const bool centred = layout == Layout::Wrapped;
-		painter.DrawTextWrapped({.min = rect.min + 2, .max = rect.max + 2}, centred, text, fitted, shadow);
-		painter.DrawTextWrapped(rect, centred, text, fitted, white);
+		auto shown = rect;
+		if (centredDown)
+		{
+			shown.min.y = CentredTop(rect, painter.GetTextHeight(rect.Width(), text, fitted));
+		}
+		painter.DrawTextWrapped({.min = shown.min + 2, .max = shown.max + 2}, centred, text, fitted, shadow);
+		painter.DrawTextWrapped(shown, centred, text, fitted, white);
 		return;
 	}
 	const auto y = rect.Centre().y - (fitted / 2);
@@ -105,6 +111,16 @@ void StaticText::Draw(const DialogPainter& painter, bool /*hovered*/, bool /*foc
 	}
 	painter.DrawText({x + 2, y + 2}, rect.Width(), justify, text, fitted, shadow);
 	painter.DrawText({x, y}, rect.Width(), justify, text, fitted, white);
+}
+
+int StaticText::CentredTop(const DialogRect& rect, float textHeight)
+{
+	const auto height = static_cast<float>(rect.Height());
+	if (!(textHeight < height))
+	{
+		return rect.min.y;
+	}
+	return static_cast<int>(((height - textHeight) * 0.5f) + static_cast<float>(rect.min.y));
 }
 
 Button::Button(DialogRect rect, std::u16string label, int size)
@@ -456,7 +472,7 @@ bool List::KeyDown(int key)
 
 void List::ScrollTo(float scroll)
 {
-	const auto most = static_cast<float>(std::max(0, GetContentHeight() - rect.Height()));
+	const auto most = static_cast<float>(list_scroll::MostScroll(GetContentHeight(), rect.Height()));
 	_scroll = std::clamp(scroll, 0.0f, most);
 }
 
@@ -585,54 +601,45 @@ void List::Draw(const DialogPainter& painter, bool hovered, bool focused, bool /
 		const auto barLeft = boxRight + 2;
 		painter.DrawBevelBox({.min = {barLeft, rect.min.y}, .max = {barLeft + GetScrollBarWidth(), rect.max.y}}, 1,
 		                     DialogPainter::All, glm::vec4(1.0f));
-		const auto track = static_cast<float>(rect.Height() - 6);
-		const auto content = static_cast<float>(std::max(GetContentHeight(), rect.Height()));
-		const auto thumbTop = static_cast<int>(track * _scroll / content);
-		const auto thumbBottom = static_cast<int>(track * (_scroll + static_cast<float>(rect.Height())) / content);
-		painter.DrawBevelBox({.min = {barLeft + 3, rect.min.y + 3 + thumbTop},
-		                      .max = {barLeft + GetScrollBarWidth() - 3, rect.min.y + 3 + thumbBottom}},
-		                     0, DialogPainter::All, glm::vec4(1.0f));
+		const auto thumb = list_scroll::DrawnThumb(rect.min.y, rect.Height(), GetContentHeight(), static_cast<int>(_scroll));
+		painter.DrawBevelBox({.min = {barLeft + 3, thumb.top}, .max = {barLeft + GetScrollBarWidth() - 3, thumb.bottom}}, 0,
+		                     DialogPainter::All, glm::vec4(1.0f));
 	}
 }
 
 void List::MouseDown(glm::ivec2 point)
 {
-	_draggingThumb = false;
-	_selectionBeforeBar.reset();
-	if (ShowsScrollBar() && point.x >= GetBoxRight())
+	_selectionAtPress = _selection;
+	_scrollAtPress = static_cast<int>(_scroll);
+	_pressY = point.y;
+	// The bar takes the press right of the left edge of the bar's width from the right of the list. The gap between the
+	// box and the bar picks items.
+	_pressOnBar = ShowsScrollBar() && point.x > rect.max.x - GetScrollBarWidth();
+	if (_pressOnBar)
 	{
-		_selectionBeforeBar = std::exchange(_selection, std::nullopt);
-		const auto track = static_cast<float>(rect.Height() - 6);
-		const auto content = static_cast<float>(std::max(GetContentHeight(), rect.Height()));
-		const auto thumbTop = rect.min.y + 3 + static_cast<int>(track * _scroll / content);
-		const auto thumbBottom =
-		    rect.min.y + 3 + static_cast<int>(track * (_scroll + static_cast<float>(rect.Height())) / content);
-		if (point.y >= thumbTop && point.y < thumbBottom)
-		{
-			_draggingThumb = true;
-			_grabY = point.y;
-			_grabScroll = _scroll;
-		}
-		else
-		{
-			// A page up or down
-			ScrollTo(_scroll + static_cast<float>(point.y < thumbTop ? -rect.Height() : rect.Height()));
-		}
-		return;
+		_selection.reset();
 	}
-	_selection = ItemAt(point.y);
+	Drag(point);
 }
 
 void List::Drag(glm::ivec2 point)
 {
-	if (_draggingThumb)
+	if (_pressOnBar)
 	{
-		const auto track = static_cast<float>(rect.Height() - 6);
-		const auto content = static_cast<float>(std::max(GetContentHeight(), rect.Height()));
-		ScrollTo(_grabScroll + (static_cast<float>(point.y - _grabY) * content / track));
+		const auto content = GetContentHeight();
+		const auto thumb = list_scroll::PressedThumb(rect.min.y, rect.Height(), content, _scrollAtPress);
+		if (_pressY < thumb.top || _pressY >= thumb.bottom)
+		{
+			ScrollTo(static_cast<float>(
+			    list_scroll::PagedScroll(_scrollAtPress, _pressY < thumb.top, rect.Width(), content, rect.Height())));
+		}
+		else
+		{
+			ScrollTo(static_cast<float>(list_scroll::DraggedScroll(_scrollAtPress, point.y - _pressY, content, rect.Height())));
+		}
 		return;
 	}
-	if (!_selectionBeforeBar.has_value() && HitTest(point))
+	if (HitTest(point))
 	{
 		_selection = ItemAt(point.y);
 	}
@@ -640,11 +647,19 @@ void List::Drag(glm::ivec2 point)
 
 void List::Release(glm::ivec2 /*point*/)
 {
-	_draggingThumb = false;
-	if (_selectionBeforeBar.has_value())
+	if (std::exchange(_pressOnBar, false))
 	{
-		_selection = *std::exchange(_selectionBeforeBar, std::nullopt);
+		_selection = _selectionAtPress;
 	}
+}
+
+void List::PointerLeft()
+{
+	if (std::exchange(_pressOnBar, false))
+	{
+		return;
+	}
+	_selection = _selectionAtPress;
 }
 
 void List::Wheel(int steps)

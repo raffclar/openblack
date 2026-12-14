@@ -55,5 +55,31 @@ class CompareTests(unittest.TestCase):
             self.assertEqual(picture_repeat.compare(paths[0], os.path.join(folder, "none.png")), "missing")
 
 
+class IconTests(unittest.TestCase):
+    def write_log(self, folder, lines):
+        path = os.path.join(folder, "run.log")
+        with open(path, "w", encoding="utf-8") as file:
+            file.writelines(line + "\n" for line in lines)
+        return path
+
+    def test_a_window_that_became_an_icon_is_found(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = self.write_log(folder, ["[game] [info] Load startup: first frame 10 ms",
+                                          "[game] [info] [GameView.cpp:320] The window became an icon"])
+            self.assertTrue(picture_repeat.window_was_icon(log))
+
+    def test_a_first_frame_not_drawn_behind_the_loading_screen_is_found(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = self.write_log(folder, ["[game] [info] Load: the first frame was not drawn behind the loading "
+                                          "screen, because the window is an icon"])
+            self.assertTrue(picture_repeat.window_was_icon(log))
+
+    def test_a_run_whose_window_showed_is_fair(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = self.write_log(folder, ["[game] [info] Load: the first frame drawn behind the loading screen in 9 ms"])
+            self.assertFalse(picture_repeat.window_was_icon(log))
+            self.assertFalse(picture_repeat.window_was_icon(os.path.join(folder, "none.log")))
+
+
 if __name__ == "__main__":
     unittest.main()

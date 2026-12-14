@@ -179,3 +179,23 @@ TEST(GraveyardRules, ASkeletonWearsTheSkeletonAtEveryDistance)
 	EXPECT_EQ(ModelsWorn(true, 9, own), (std::array {9, 9, 9}));
 	EXPECT_EQ(ModelsWorn(false, 9, own), own);
 }
+
+TEST(GraveyardRules, TheTownHoldsABuildingThatWorkedAsItsGraveyardAfterItGoes)
+{
+	// A building that worked as the town's graveyard goes: the town continues to hold it
+	EXPECT_TRUE(HoldsGoneGraveyard(false, true, false));
+	// A different building goes: the hold does not change
+	EXPECT_FALSE(HoldsGoneGraveyard(false, false, false));
+	EXPECT_TRUE(HoldsGoneGraveyard(false, false, true));
+	// A graveyard goes: the town holds a new graveyard or none, never a building that went
+	EXPECT_FALSE(HoldsGoneGraveyard(true, true, true));
+	EXPECT_FALSE(HoldsGoneGraveyard(true, false, true));
+}
+
+TEST(GraveyardRules, ANewGraveyardBecomesTheTownsOnlyWhenTheTownHoldsNone)
+{
+	EXPECT_TRUE(TakesNewGraveyard(false, false));
+	EXPECT_FALSE(TakesNewGraveyard(true, false));
+	// A hold on a building that went stops it
+	EXPECT_FALSE(TakesNewGraveyard(false, true));
+}

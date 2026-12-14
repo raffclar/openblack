@@ -55,6 +55,7 @@ public:
 	explicit GatheringBoxSystem(Services services);
 
 	void SetBox(Box box) override;
+	void Talk() override;
 	void SetPingServer(std::unique_ptr<online::PingServerInterface> server) override;
 	[[nodiscard]] bool HasPingServer() const override { return _server != nullptr; }
 	void Update(uint32_t now) override;

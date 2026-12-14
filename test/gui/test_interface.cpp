@@ -20,8 +20,10 @@
 #include <vector>
 
 #include <Gui/Controls.h>
+#include <Gui/Dialog.h>
 #include <Gui/GameFont.h>
 #include <Gui/GameMenu.h>
+#include <Gui/ListScrollRules.h>
 #include <Gui/StatisticsBox.h>
 #include <Gui/TextDatabase.h>
 #include <SDL_keycode.h>
@@ -362,6 +364,7 @@ TextDatabase MenuTexts()
 	    {u"HELP_TEXT_DIALOG_RESTART", u"Restarting now."},
 	    {u"HELP_TEXT_DIALOG_AERYOUSUREDELETE", u"Delete player %s?"},
 	    {u"HELP_TEXT_DIALOG_ADDITION_20", u"New game?"},
+	    {u"HELP_TEXT_SYMBOL_EXTRA_02", u"Next game."},
 	    {u"HELP_TEXT_DIALOG_KEYREMINDER", u"Define a key for "},
 	    {u"HELP_TEXT_DIALOG_VIDEOCHANGE", u"Next time."},
 	    {u"HELP_TEXT_DIALOG_LOADDEFAULTS", u"Load Defaults"},
@@ -771,6 +774,26 @@ TEST(GameMenu, TheOptionsHaveACrashReportsBoxOnlyWhenTheGameCanSendReports)
 	EXPECT_TRUE(without.GetSettings().pushScrolling);
 }
 
+TEST(GameMenu, InANetworkGameTheCreaturesNameCannotBeChanged)
+{
+	MenuFixture f;
+	Click(f.menu, ButtonCentre(3));
+	Click(f.menu, TabCentre(2));
+	f.menu.SetNetworkGame(true);
+	f.menu.TakeSettingsChanged();
+	Click(f.menu, {400, 390});
+	f.menu.TextInput(u"AB");
+	EXPECT_NE(f.menu.GetSettings().creatureName, u"AB");
+	EXPECT_FALSE(f.menu.TakeSettingsChanged());
+
+	// Out of the network game the name can be typed again
+	f.menu.SetNetworkGame(false);
+	const auto before = f.menu.GetSettings().creatureName;
+	f.menu.TextInput(u"AB");
+	EXPECT_NE(f.menu.GetSettings().creatureName, before);
+	EXPECT_TRUE(f.menu.TakeSettingsChanged());
+}
+
 TEST(GameMenu, PlayersNameTheirCreatureAndPickASymbol)
 {
 	MenuFixture f;
@@ -913,6 +936,44 @@ TEST(GameMenu, PlayersStartANewGameOrMakeAPlayerAfterAsking)
 	// A profile made is played: the game must start again
 	f.menu.SetPlayers({u"Ann", u"Bob", u"Matt", u"Zed"}, 3);
 	EXPECT_TRUE(f.menu.IsRestartPending());
+}
+
+TEST(GameMenu, InANetworkGameBackTellsOnceThatANewSymbolStartsInTheNextGame)
+{
+	PlayersFixture f;
+	f.menu.SetNetworkGame(true);
+	// The symbol picked from the ring of the others
+	const SymbolPicture picture({.min = {368, 295}, .max = {432, 359}}, 0);
+	const auto three = picture.GetRingRect(3).Centre();
+	f.menu.MouseDown({400, 327});
+	f.menu.MouseMove(three);
+	f.menu.Update(0.6f);
+	f.menu.MouseUp(three);
+	ASSERT_EQ(f.menu.GetSettings().symbol, 3);
+
+	// Back tells the player with an OK, and the page stays
+	EXPECT_EQ(Click(f.menu, k_Back), Action::None);
+	EXPECT_EQ(f.menu.GetQuestionText(), u"Next game.");
+	EXPECT_EQ(Click(f.menu, k_Ok), Action::None);
+	f.menu.Update(1.0f);
+	EXPECT_EQ(f.menu.GetPage(), Page::Players);
+	// The next Back leaves
+	Click(f.menu, k_Back);
+	EXPECT_EQ(f.menu.GetPage(), Page::Main);
+}
+
+TEST(GameMenu, OutOfANetworkGameBackLeavesAfterAChangeOfTheSymbol)
+{
+	PlayersFixture f;
+	const SymbolPicture picture({.min = {368, 295}, .max = {432, 359}}, 0);
+	const auto three = picture.GetRingRect(3).Centre();
+	f.menu.MouseDown({400, 327});
+	f.menu.MouseMove(three);
+	f.menu.Update(0.6f);
+	f.menu.MouseUp(three);
+	ASSERT_EQ(f.menu.GetSettings().symbol, 3);
+	Click(f.menu, k_Back);
+	EXPECT_EQ(f.menu.GetPage(), Page::Main);
 }
 
 TEST(GameMenu, PlayersSquareButtonsSpreadOutWithEditTattooOrWithout)
@@ -1439,6 +1500,33 @@ TEST(GameMenu, TheHelpTextSpeedSliderShowsOnlyWithoutSound)
 	EXPECT_TRUE(f.menu.TakeSettingsChanged());
 }
 
+TEST(GameMenu, WithoutSoundTheOptionsPageHasNoSlidersAndItsVideoRowsGoToTheTop)
+{
+	MenuFixture f;
+	f.menu.SetSoundInstalled(false);
+	Click(f.menu, ButtonCentre(3));
+	f.menu.TakeSettingsChanged();
+	// The SFX slider at 250, 140 is not there
+	Click(f.menu, {300, 155});
+	EXPECT_FLOAT_EQ(f.menu.GetSettings().sfxVolume, 1.0f);
+	EXPECT_FALSE(f.menu.TakeSettingsChanged());
+	// The detail's button is at 300, 120 and its arrows a pixel above it
+	EXPECT_EQ(f.menu.GetSettings().detail, 4);
+	Click(f.menu, {400, 135});
+	EXPECT_EQ(f.menu.GetSettings().detail, 0);
+	Click(f.menu, {276, 135});
+	EXPECT_EQ(f.menu.GetSettings().detail, 4);
+	Click(f.menu, {400, 365});
+	EXPECT_EQ(f.menu.GetSettings().detail, 4);
+
+	// With sound again, the rows go back
+	f.menu.SetSoundInstalled(true);
+	Click(f.menu, {400, 365});
+	EXPECT_EQ(f.menu.GetSettings().detail, 0);
+	Click(f.menu, {300, 155});
+	EXPECT_NEAR(f.menu.GetSettings().sfxVolume, 0.9f, 1e-5f);
+}
+
 TEST(ListControl, APressUnderTheLastItemRemovesTheSelectionAndADragPicksTheItemUnderThePointer)
 {
 	const auto font = LoadFont();
@@ -1467,12 +1555,95 @@ TEST(ListControl, APressOnTheScrollBarHidesTheSelectionUntilTheButtonComesUp)
 	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
 	list.SetSelection(1);
 	ASSERT_TRUE(list.ShowsScrollBar());
-	const glm::ivec2 bar {list.GetBoxRight() + 2, 100};
+	// The bar takes a press right of its left edge
+	const glm::ivec2 bar {list.GetBoxRight() + 3, 100};
 	list.MouseDown(bar);
 	list.Drag(bar);
 	EXPECT_FALSE(list.GetSelection().has_value());
 	list.Release(bar);
 	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {1});
+	// A press on the left edge of the bar picks the item under the pointer, as a press in the box does
+	list.MouseDown({list.GetBoxRight() + 2, 1});
+	EXPECT_EQ(list.GetSelection(), list.ItemAt(1));
+}
+
+TEST(ListControl, ThePointerOffTheListBringsBackTheSelectionOfThePress)
+{
+	const auto font = LoadFont();
+	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, false, true);
+	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
+	list.SetSelection(1);
+	list.MouseDown({10, 1});
+	ASSERT_EQ(list.GetSelection(), std::optional<size_t> {0});
+	list.PointerLeft();
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {1});
+	// Back over the list, the drag picks the item under the pointer again
+	list.PointerBack();
+	list.Drag({10, 1});
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {0});
+	list.Release({10, 1});
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {0});
+}
+
+TEST(ListControl, ThePointerOffTheListLetsGoOfTheBarAndKeepsNoSelection)
+{
+	const auto font = LoadFont();
+	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, true, true);
+	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
+	list.SetSelection(1);
+	list.MouseDown({198, 100});
+	ASSERT_FALSE(list.GetSelection().has_value());
+	// A vanilla fault that openblack keeps: the selection does not come back
+	list.PointerLeft();
+	list.Release({250, 100});
+	EXPECT_FALSE(list.GetSelection().has_value());
+}
+
+TEST(ListControl, TheDialogTellsThePressedControlWhenThePointerLeavesAndComesBack)
+{
+	const auto font = LoadFont();
+	Dialog dialog;
+	auto& list = dialog.Add<List>(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, false, true);
+	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
+	list.SetSelection(1);
+	dialog.MouseDown({10, 1});
+	ASSERT_EQ(list.GetSelection(), std::optional<size_t> {0});
+	dialog.MouseMove({300, 1});
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {1});
+	dialog.MouseMove({10, 1});
+	list.Drag({10, 1});
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {0});
+	// The button that comes up off the list does not tell of the pointer: the item of the last drag stays
+	dialog.MouseUp({300, 1});
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {0});
+}
+
+TEST(ListScrollRules, TheBarFollowsTheItemsAsTheGameMeasuresThem)
+{
+	using namespace openblack::gui::list_scroll;
+	// A box 150 high: the bar shows for items of more than 142, and the last item stops 8 above the bottom
+	EXPECT_FALSE(NeedsBar(142, 150));
+	EXPECT_TRUE(NeedsBar(143, 150));
+	EXPECT_EQ(MostScroll(300, 150), 158);
+	EXPECT_EQ(MostScroll(100, 150), 0);
+	EXPECT_EQ(Held(-3, 300, 150), 0);
+	EXPECT_EQ(Held(400, 300, 150), 158);
+	// The drawn thumb: 3 in from the bar's ends, over the height less 6, and to the scroll and the height less 8
+	const auto drawn = DrawnThumb(365, 150, 300, 50);
+	EXPECT_EQ(drawn.top, 365 + 3 + 24);
+	EXPECT_EQ(drawn.bottom, 365 + 3 + 92);
+	// The thumb that a press hits is measured over the whole height with no insets
+	const auto pressed = PressedThumb(365, 150, 300, 50);
+	EXPECT_EQ(pressed.top, 365 + 25);
+	EXPECT_EQ(pressed.bottom, 365 + 96);
+	// The thumb moves the items by the items' height over the box's height for each unit of the pointer
+	EXPECT_EQ(DraggedScroll(50, 30, 300, 150), 110);
+	EXPECT_EQ(DraggedScroll(50, -40, 300, 150), 0);
+	// A page is the width of the list less 20, from the scroll at the press
+	EXPECT_EQ(PagedScroll(50, false, 100, 300, 150), 130);
+	EXPECT_EQ(PagedScroll(130, true, 100, 300, 150), 50);
+	EXPECT_EQ(PagedScroll(50, false, 720, 300, 150), 158);
+	EXPECT_EQ(PagedScroll(50, true, 10, 300, 150), 50);
 }
 
 TEST(GameMenu, TheTabOfThePageThatShowsClosesAllTheBoxesAndShowsThePageAgain)

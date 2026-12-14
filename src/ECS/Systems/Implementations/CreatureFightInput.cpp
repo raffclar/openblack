@@ -458,18 +458,19 @@ void CreatureFightSystem::DoFightCheat(PlayerNames player)
 		CallOff(*self);
 		return;
 	}
-	// Any other creature fights the nearest creature by the distance on the map. The first creature found at the least
-	// distance wins.
-	const auto at = registry.Get<const Transform>(*self).position;
+	// Any other creature fights the nearest creature by the distance between the map positions. The first creature found
+	// at the least distance wins.
+	const auto at = ecs::thing_map_place::Of(registry, *self);
 	std::optional<entt::entity> nearest;
 	float least = std::numeric_limits<float>::max();
 	registry.Each<const Creature, const Transform>(
-	    [&nearest, &least, at, own = *self](entt::entity entity, const Creature& /*creature*/, const Transform& transform) {
+	    [&registry, &nearest, &least, at, own = *self](entt::entity entity, const Creature& /*creature*/,
+	                                                   const Transform& /*transform*/) {
 		    if (entity == own)
 		    {
 			    return;
 		    }
-		    const auto distance = gutils::GetDistanceInMetres(at, transform.position);
+		    const auto distance = gutils::GetDistanceInMetres(at, ecs::thing_map_place::Of(registry, entity));
 		    if (distance < least)
 		    {
 			    least = distance;

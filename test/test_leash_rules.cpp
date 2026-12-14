@@ -79,6 +79,15 @@ TEST(LeashRules, Confinement)
 	EXPECT_TRUE(IsConfined(12.0f, true, true));
 }
 
+TEST(LeashRules, ACreatureThatWantsToHangAroundAtHomeActsOnATemplePartOutOfTheArea)
+{
+	EXPECT_FALSE(AreaStopsAct(true, true));
+	// Other desires and other things stay inside the area
+	EXPECT_TRUE(AreaStopsAct(false, true));
+	EXPECT_TRUE(AreaStopsAct(true, false));
+	EXPECT_TRUE(AreaStopsAct(false, false));
+}
+
 TEST(LeashRules, TheAreaRefusesAWalkPastItsRadius)
 {
 	constexpr AgendaArea k_Home {.radius = 10.0f, .centre = {100.0f, 200.0f}};

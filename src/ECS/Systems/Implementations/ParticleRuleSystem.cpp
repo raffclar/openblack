@@ -192,11 +192,16 @@ std::optional<particles::TownCentreBelief> GameParticleWorld::TownCentreBeliefOf
 	}
 	// Its totem's top, over the icon on the plinth, where the frames draw it as it rises with the worship
 	std::optional<glm::vec3> totemTop;
-	const auto topOf = [&registry](entt::entity totem, const VillageTotem& standing, const Transform& plinth) {
+	// While the symbols of the frame take their step, the town system keeps one finder of the drawn places
+	const auto* framePlaces = Locator::townSystem::has_value() ? Locator::townSystem::value().FrameDrawnPlaces() : nullptr;
+	const auto drawnAt = [&registry, framePlaces](entt::entity thing, const Transform& transform) {
+		return framePlaces != nullptr ? framePlaces->Of(thing, transform).position
+		                              : ecs::drawn_place::DrawnTransformOf(registry, thing, transform).position;
+	};
+	const auto topOf = [&registry, &drawnAt](entt::entity totem, const VillageTotem& standing, const Transform& plinth) {
 		const auto* icon = registry.Valid(standing.icon) ? registry.TryGet<const Transform>(standing.icon) : nullptr;
-		auto top = icon != nullptr ? ecs::drawn_place::DrawnTransformOf(registry, standing.icon, *icon).position
-		                           : ecs::drawn_place::DrawnTransformOf(registry, totem, plinth).position +
-		                                 glm::vec3(0.0f, ecs::village_totem::k_IconAbovePlinth, 0.0f);
+		auto top = icon != nullptr ? drawnAt(standing.icon, *icon)
+		                           : drawnAt(totem, plinth) + glm::vec3(0.0f, ecs::village_totem::k_IconAbovePlinth, 0.0f);
 		const float iconHeight = icon != nullptr ? ecs::world_objects::SizeOf(standing.icon).height : 0.0f;
 		top.y = ecs::village_totem::TopY(top.y, iconHeight);
 		return top;
@@ -220,8 +225,12 @@ std::optional<particles::TownCentreBelief> GameParticleWorld::TownCentreBeliefOf
 	static_assert(particles::TownCentreBelief::k_MostPlayerNumbers == player_slots::k_PlayerNumbers &&
 	                  particles::TownCentreBelief::k_LandPlayerNumbers == player_slots::k_LandSlots,
 	              "The symbols of belief count the player numbers of the game");
-	// The symbols show each player of the game: the 8 players of a land, or more in a network game with more gods
-	particles::TownCentreBelief belief {.totemTop = *totemTop, .players = ecs::game_players::Count()};
+	// The symbols show each player of the game: the 8 players of a land, or more in a network game with more gods. While
+	// the symbols of the frame take their step, the town system keeps the count.
+	const auto framePlayers =
+	    Locator::townSystem::has_value() ? Locator::townSystem::value().FramePlayerNumbers() : std::nullopt;
+	particles::TownCentreBelief belief {.totemTop = *totemTop,
+	                                    .players = framePlayers.has_value() ? *framePlayers : ecs::game_players::Count()};
 	const auto copyBelief = [&belief](const TownImpression& impression) {
 		static_assert(std::tuple_size_v<decltype(impression.belief.belief)> == std::tuple_size_v<decltype(belief.beliefs)>,
 		              "The town and its symbols have a place for each player number");
@@ -929,6 +938,7 @@ void GameParticleWorld::Reset()
 	_gestureTrails.clear();
 	_lightSheets.clear();
 	_ownedSheets.clear();
+	_ownedSheetSet.clear();
 	SetHandGlow(0);
 	_arcsWanted = false;
 	_bolts.clear();
@@ -1065,6 +1075,7 @@ void ParticleRuleSystem::Forget(std::deque<Running>::iterator effect)
 {
 	const auto id = effect->id;
 	_effects.erase(effect);
+	++_forgotten;
 	if (_lifeListener != nullptr)
 	{
 		_lifeListener->EffectEnded(id);
@@ -1222,6 +1233,78 @@ bool ParticleRuleSystem::ProcessByFrame(EffectId id, float seconds)
 	return true;
 }
 
+void ParticleRuleSystem::FindMany(std::span<const EffectId> effects)
+{
+	_manyRunning.assign(effects.size(), nullptr);
+	_manyIds.clear();
+	for (size_t place = 0; place < effects.size(); ++place)
+	{
+		_manyIds.emplace_back(effects[place], place);
+	}
+	std::ranges::sort(_manyIds);
+	for (auto& running : _effects)
+	{
+		const auto first = std::ranges::lower_bound(_manyIds, running.id, {}, &std::pair<EffectId, size_t>::first);
+		for (auto it = first; it != _manyIds.end() && it->first == running.id; ++it)
+		{
+			// The first running effect with the id is the effect that a search by the id finds
+			auto*& found = _manyRunning[it->second];
+			if (found == nullptr)
+			{
+				found = &running;
+			}
+		}
+	}
+}
+
+void ParticleRuleSystem::ProcessManyByFrame(std::span<const EffectId> effects, float seconds)
+{
+	FindMany(effects);
+	// Before the step of an effect, each of the next effects gets one level of its memory: the nearest effect gets the
+	// last level. The first effects get their first levels at the start.
+	constexpr auto k_Levels = static_cast<std::ptrdiff_t>(particles::Effect::k_PrefetchLevels);
+	const auto count = static_cast<std::ptrdiff_t>(effects.size());
+	const auto prefetchAfter = [this, count](std::ptrdiff_t stepped) {
+		const auto last = std::min(stepped + k_Levels, count - 1);
+		for (auto place = std::max(stepped + 1, std::ptrdiff_t {0}); place <= last; ++place)
+		{
+			if (const auto* running = _manyRunning[static_cast<size_t>(place)]; running != nullptr)
+			{
+				running->effect->PrefetchStep(static_cast<size_t>(k_Levels + stepped - place));
+			}
+		}
+	};
+	for (std::ptrdiff_t before = -k_Levels; before < 0; ++before)
+	{
+		prefetchAfter(before);
+	}
+	for (std::ptrdiff_t place = 0; place < count; ++place)
+	{
+		prefetchAfter(place);
+		auto* const running = _manyRunning[static_cast<size_t>(place)];
+		if (running == nullptr)
+		{
+			continue;
+		}
+		running->ownedBySpell = true;
+		if (_paused)
+		{
+			continue;
+		}
+		const auto forgotten = _forgotten;
+		// Its step may start other effects, such as a blast's spot visuals, so it is found again after
+		if (StepEffect(*running->effect, seconds))
+		{
+			Forget(FindRunning(effects[static_cast<size_t>(place)]));
+		}
+		// The end of an effect moves the other running effects
+		if (_forgotten != forgotten)
+		{
+			FindMany(effects);
+		}
+	}
+}
+
 ParticleRuleSystemInterface::EffectId ParticleRuleSystem::StartByFrame(ParticleType type, glm::vec3 origin, float magnitude)
 {
 	const auto id = Start(type, origin, magnitude, false);
@@ -1358,10 +1441,12 @@ EffectHandle ParticleRuleSystem::Serve(const EffectRequest& request, EffectHandl
 	{
 		started->saved = false;
 	}
+	// The effect at the hand draws as its last step left it, with no blend from the step before
 	if (request.followsLocalHand)
 	{
 		started->everyFrame = true;
 		started->atLocalHand = true;
+		started->atLastStep = true;
 	}
 	// A saved spot visual of a particle type keeps its turns left and the thing it follows
 	if (request.restored && request.turns.has_value() && std::holds_alternative<ParticleType>(request.type))
@@ -1486,7 +1571,7 @@ void ParticleRuleSystem::SetDrawnBy(EffectId id, const particles::draw::DrawnBy&
 void ParticleRuleSystem::GiveHandEffectsTheirDrawer()
 {
 	// A save of an older form does not keep the drawers. The lasting effects of the hand are known by their numbers and
-	// their files.
+	// their files, and the miracle in the hand by the way that it draws.
 	using particles::draw::HandSlot;
 	const std::array<std::pair<EffectId, HandSlot>, 6> numbered {{
 	    {_explodeObject, HandSlot::Pieces},
@@ -1514,6 +1599,11 @@ void ParticleRuleSystem::GiveHandEffectsTheirDrawer()
 		else if (running.file == "SF_OnFire")
 		{
 			running.drawnBy = particles::draw::HandEffect(HandSlot::Arcs);
+		}
+		// Only the miracle in the hand draws at once after the hand
+		else if (running.path == particles::draw::DrawPath::Immediate)
+		{
+			running.drawnBy = {.drawer = particles::draw::Drawer::HeldMiracle};
 		}
 	}
 }

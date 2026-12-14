@@ -128,8 +128,9 @@ TEST(PackAudioHeaders, APackWithNoSampleDataFailsAsInAFullRead)
 	EXPECT_EQ(ExpectSameAsAFullRead(SoundPack({{0, 1, 0}}, std::nullopt)), PackResult::ErrMissingAudioWaveDataBlock);
 }
 
-TEST(PackAudioHeaders, APackWithNoSamplesReadsAsInAFullRead)
+TEST(PackAudioHeaders, APackWithNoSampleTableIsDroppedAsInAFullRead)
 {
-	EXPECT_EQ(ExpectSameAsAFullRead(SoundPack({}, std::nullopt)), PackResult::Success);
-	EXPECT_EQ(ExpectSameAsAFullRead(SoundPack({}, std::vector<uint8_t> {1, 2})), PackResult::Success);
+	EXPECT_EQ(ExpectSameAsAFullRead(SoundPack({}, std::nullopt)), PackResult::ErrMissingAudioWaveDataBlock);
+	EXPECT_EQ(ExpectSameAsAFullRead(SoundPack({}, std::vector<uint8_t> {1, 2})),
+	          PackResult::ErrMissingAudioBankSampleTableBlock);
 }

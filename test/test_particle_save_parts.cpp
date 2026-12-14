@@ -691,3 +691,53 @@ TEST_F(ParticleSaveParts, AnEffectKeepsTheThingThatDrawsItThroughASave)
 	EXPECT_EQ(drawers.at(cast), castBy);
 	EXPECT_EQ(drawers.at(chain), chainBy);
 }
+
+// A step of a list of effects by the frame gives the same effects, saves and random numbers as a step of each effect in
+// turn. One effect ends in the middle of the list, and one number of the list has no effect.
+TEST_F(ParticleSaveParts, AStepOfManyEffectsByTheFrameIsTheSameAsAStepOfEachInTurn)
+{
+	auto& files = static_cast<FakeFiles&>(Locator::filesystem::value());
+	const auto folder = files.GetPath<filesystem::Path::Data>() / "Spells" / "ZSpellFiles";
+	auto shortText = EffectText(3);
+	const std::string forEver = "MaxSpellAge FLOAT -1";
+	shortText.replace(shortText.find(forEver), forEver.size(), "MaxSpellAge FLOAT 0.3");
+	files.files[folder / "Short.txt"] = std::vector<uint8_t>(shortText.begin(), shortText.end());
+	constexpr int k_Frames = 40;
+	constexpr float k_FrameSeconds = 1.0f / 30.0f;
+	const auto run = [](bool many) {
+		constexpr ParticleRuleSystemInterface::EffectId k_NotRunning = 999'999;
+		Locator::gameRandom::emplace<FakeRandom>();
+		ParticleRuleSystem rules;
+		std::vector<ParticleRuleSystemInterface::EffectId> ids;
+		float x = 1.0f;
+		for (const auto* name : {"Local", "Short", "Synced", "Other", "Short", "Local"})
+		{
+			ids.push_back(rules.Start(name, {x, 0.0f, 0.0f}, 1.0f, false));
+			x += 1.0f;
+		}
+		ids.insert(ids.begin() + 2, k_NotRunning);
+		for (int frame = 0; frame < k_Frames; ++frame)
+		{
+			if (many)
+			{
+				rules.ProcessManyByFrame(ids, k_FrameSeconds);
+				continue;
+			}
+			for (const auto id : ids)
+			{
+				rules.ProcessByFrame(id, k_FrameSeconds);
+			}
+		}
+		const auto parts = Save(rules);
+		return std::tuple {Effects(rules), parts.synced, parts.local, Locator::gameRandom::value().GetSeeds()};
+	};
+	const auto eachInTurn = run(false);
+	const auto many = run(true);
+	// The short effects ended, and the others ran on
+	EXPECT_EQ(std::get<0>(eachInTurn).size(), 4u);
+	EXPECT_EQ(std::get<0>(many), std::get<0>(eachInTurn));
+	EXPECT_EQ(std::get<1>(many), std::get<1>(eachInTurn));
+	EXPECT_EQ(std::get<2>(many), std::get<2>(eachInTurn));
+	EXPECT_EQ(std::get<3>(many), std::get<3>(eachInTurn));
+	EXPECT_NE(std::get<3>(many), GameRandomSeeds {});
+}

@@ -52,6 +52,8 @@ public:
 	void DoShare(PlayerNames player, entt::entity totem, float share) override;
 	void RaiseByGod(PlayerNames player, entt::entity totem, float share) override;
 	[[nodiscard]] std::optional<entt::entity> GetGripped() const override;
+	void DoLockTurn(PlayerNames player, entt::entity totem, bool lock) override;
+	[[nodiscard]] bool WaitsForLockTurn() const override;
 	[[nodiscard]] std::optional<HandHold> GetHandHold() const override;
 	[[nodiscard]] std::optional<ShareToolTip> TakeShareToolTip(PlayerNames player) override;
 
@@ -82,6 +84,16 @@ private:
 
 	std::unique_ptr<village_totem::WorldInterface> _world;
 	entt::entity _gripped {entt::null};
+	/// The player whose hand holds the totem
+	PlayerNames _grippedBy {PlayerNames::NEUTRAL};
+	/// A lock or the end of a lock that the hand sent on a totem, until a turn does it
+	struct SentLock
+	{
+		PlayerNames player {PlayerNames::NEUTRAL};
+		entt::entity totem {entt::null};
+	};
+	std::optional<SentLock> _lockSent;
+	std::optional<SentLock> _unlockSent;
 	/// The latest tooltip of each player's totems, until asked
 	std::unordered_map<PlayerNames, ShareToolTip> _toolTips;
 };

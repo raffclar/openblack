@@ -126,9 +126,10 @@ struct Result
 ///   third and the fifth lands have clumps. A clump stands on grass, forest or high ground, at the heights and
 ///   distances from the sea of the clumps of the story. The whole clump turns by a random angle.
 ///
-/// A formation keeps away from the other formations, the big forests and the circles to avoid. A fairy ring removes the
-/// trees and rocks under it, and a pillar removes the trees next to it. A clump removes the trees and rocks that touch
-/// its mushrooms. The same seed gives the same formations.
+/// A formation keeps away from the other formations and the circles to avoid. No thing of a fairy ring, no pillar and no
+/// magic mushroom stands under the canopy of a big forest, but a toadstool can. A fairy ring removes the trees and rocks
+/// under it, and a pillar removes the trees next to it. A clump removes the trees and rocks that touch its mushrooms. The
+/// same seed gives the same formations.
 /// The heights and slopes of the rules are in the metres that the game draws: the curve of the ground gives the metres of
 /// each altitude.
 [[nodiscard]] Result Place(const features::Ground& ground, std::vector<features::Feature>& placed,

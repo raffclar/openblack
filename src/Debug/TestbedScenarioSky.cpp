@@ -16,6 +16,7 @@
 #include <tuple>
 #include <vector>
 
+#include "3D/TempleRoom.h"
 #include "TestbedScenarioBuilders.h"
 #include "TestbedScenarioRegistry.h"
 
@@ -113,6 +114,67 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	// Two storms that do not move, with pale clouds on the line from the camera to the moon at midnight: the near
 	// storm is 900 east of the eye, nearer than the moon, and the far storm is 4500 east, farther than the moon.
 	// Each storm's clouds are at the height of that line where the storm stands.
+	// The fair-weather clouds of the land: the C runtime's numbers at the land's start give each one its place, the start
+	// of its animation, its size and its edge shrink, in that order
+	all.push_back({
+	    .id = "sky.cloud_layout",
+	    .name = "The fair-weather clouds over the land",
+	    .facet = Facet::Sky,
+	    .description = "The clock stands at noon under a clear sky, and the player is neutral. The eye is low on the land, "
+	                   "1500 south-west of the middle, and looks up a little towards the middle, at the layer of clouds 300 "
+	                   "to 500 up.",
+	    .expected = "Pale grey puffs of cloud of many sizes drift slowly across the sky with the wind and change their shape. "
+	                "Each puff is flat when seen from the side and round when seen from below. The puffs fade in and out "
+	                "at the ends of their track.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .playerAlignment = 0.0f},
+	    .framing = {.shot = Shot::Placed, .eye = {-1500.0f, 30.0f, -1500.0f}, .look = {-1100.0f, 180.0f, -1100.0f}},
+	});
+
+	// The same clouds out of view: the frames draw no cloud, so no cloud animates until the eye turns up to them
+	all.push_back({
+	    .id = "sky.clouds_out_of_view",
+	    .name = "The fair-weather clouds out of view",
+	    .facet = Facet::Sky,
+	    .description = "The clock stands at noon under a clear sky, and the player is neutral. The eye stands where it "
+	                   "stands in sky.cloud_layout, but it looks down at the land, so no cloud is on the screen. Turn the "
+	                   "eye up to the clouds after some seconds.",
+	    .expected = "A puff animates only while it is on the screen. Thus when the eye turns up, each puff shows the "
+	                "frame of its animation that it had at the start, and its animation then continues.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .playerAlignment = 0.0f},
+	    .framing = {.shot = Shot::Placed, .eye = {-1500.0f, 30.0f, -1500.0f}, .look = {-1450.0f, 0.0f, -1450.0f}},
+	});
+
+	// A storm's clouds over the land while the player is in the temple: only a frame that draws the land moves them
+	all.push_back({
+	    .id = "sky.storm_clouds_in_temple",
+	    .name = "A storm's clouds while the player is in the temple",
+	    .facet = Facet::Sky,
+	    .description = "The clock stands at noon. A storm 300 north of the eye has 8 clouds at 225 up, and it does not move "
+	                   "or rain. The player has a temple. After ten seconds the player goes into its main room, and ten "
+	                   "seconds later the player comes out again.",
+	    .expected = "Outside, the clouds wander about the storm. In the temple the frames do not draw the land, so the "
+	                "clouds do not gather or move: the inspector query land.storm_clouds gives the same places on each "
+	                "frame in the temple. When the player comes out, each cloud continues from the place where it stopped.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, -300.0f}, .look = {0.0f, 200.0f, 0.0f}},
+	    .temples = {{.offset = {-300.0f, 100.0f}, .angle = 36.0f}},
+	    .landStorms = {{.offset = {0.0f, 0.0f},
+	                    .destination = {0.0f, 0.0f},
+	                    .age = 70.0f,
+	                    .cloudCount = 8,
+	                    .shape = "160.00,176.00,10.00,2000000.00,1.00,1.10",
+	                    .clouds = "0.00,225.00,0.00,0.00,0.00,0.00",
+	                    .weather = "0,0,8,93,0,0",
+	                    .climate = LandClimateSetup {.index = 1,
+	                                                 .type = 5,
+	                                                 .offset = {0.0f, 0.0f},
+	                                                 .innerRadius = 330.294128f,
+	                                                 .outerRadius = 388.529419f}}},
+	    .commands =
+	        {{.kind = Command::Kind::EnterTemple, .delaySeconds = 10.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	         {.kind = Command::Kind::EnterTemple, .delaySeconds = 10.0f, .value = static_cast<size_t>(TempleRoom::Unknown)}},
+	});
+
 	all.push_back({
 	    .id = "sky.moon_clouds_cross",
 	    .name = "Clouds in front of and behind the moon",
@@ -314,6 +376,21 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 		    .commands = {AtHour(12.0f, 8.0f), AtHour(16.75f, 8.0f), AtHour(0.0f, 8.0f)},
 		});
 	}
+
+	// A film that covers the screen in the same frame as the clock jumps. The dome builds again after the film.
+	all.push_back({
+	    .id = "sky.dome_after_film",
+	    .name = "The sky dome after a film",
+	    .facet = Facet::Sky,
+	    .description = "The clock stands at noon under a clear sky, and the camera looks up at the sky. After two seconds "
+	                   "the clock jumps to midnight, and in the same frame the intro film starts. The film plays for 58 "
+	                   "seconds and fades out for two seconds.",
+	    .expected = "When the film fades out, the dome shows the dark sky of the night, as in the scenario of the dome at "
+	                "four hours. No band of the dome keeps the blue sky of noon.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, 0.0f}, .look = {-100.0f, 90.0f, 100.0f}},
+	    .commands = {AtHour(0.0f, 2.0f), {.kind = Command::Kind::PlayIntroFilm, .delaySeconds = 0.0f}},
+	});
 
 	// The two sets of pictures of the debug menu at dusk: the game's own pictures and the larger pictures of the sky pack
 	const auto pictures = [](size_t upscaled, float delay) {

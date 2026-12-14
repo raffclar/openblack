@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <array>
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <span>
@@ -71,6 +72,22 @@ struct Fall
 };
 /// A frame's step towards a storm's fall, or the calm air's without one, kept in bounds
 [[nodiscard]] Fall Follow(Fall current, std::optional<Fall> storm);
+
+/// What a frame shows. This sets the time by which the rain, the snow and the storm's fall move on.
+enum class Scene : uint8_t
+{
+	/// The land, with the game time of the frame
+	Land,
+	/// The temple or the falling spell's film, with the real time of the frame. Thus the time continues also when the
+	/// game stops.
+	TempleOrFilm,
+	/// A video that covers the screen. The rain, the snow and the storm's fall do not change.
+	CoveringVideo,
+};
+/// The seconds by which the rain, the snow and the storm's fall move on in a frame of this scene. There are none under a
+/// video that covers the screen, and then the fall does not follow the storm.
+[[nodiscard]] std::optional<float> StepSeconds(Scene scene, std::chrono::milliseconds frameGameTime,
+                                               std::chrono::milliseconds frameRealTime);
 
 /// A block's rain: how many streaks are drawn over it and their opacity, 0 to 255, at the bottom and at the top
 struct Tile

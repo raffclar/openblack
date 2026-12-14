@@ -13,6 +13,7 @@
 
 #include <array>
 
+#include <SDL_keycode.h>
 #include <SDL_scancode.h>
 
 #include "3D/CreatureCaveTargets.h"
@@ -404,7 +405,8 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	                   "view of the land: The Sea and The Ogre under way, The Lost Brother done, and The Riddles a quest "
 	                   "half done. Then the player is put in the temple's main room, and from there in its challenge room.",
 	    .expected = "The scroll lists the four titles (four discovered, one completed). The first four pictures on the "
-	                "walls show the four views in low detail, in silver frames but The Riddles' gold one; every picture "
+	                "walls show the four views in low detail, in silver frames but The Riddles' gold one. The other 17 "
+	                "places show only their plain frames. Every picture "
 	                "but The Lost Brother's has its replay button. Clicking a picture looks at it closely in high detail, "
 	                "with its title and its time and percentage at the top of the screen; clicking it again (or a button) "
 	                "fades to white with a woosh and leaves the temple to the challenge's view.",
@@ -460,7 +462,8 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    .expected = "The map in the pool marks the three challenges not done (not The Lost Brother) with the white "
 	                "challenge marker, turning, at the places their pictures looked at; with no glow under them, as the "
 	                "game draws their glow at the challenge's place in the world instead. The challenges' button by "
-	                "the pool hides them.",
+	                "the pool hides them. The temples' markers have a dim, warm grey glow under them, and the hand is "
+	                "drawn in a light grey.",
 	    .framing = {.shot = Shot::Overview},
 	    .commands =
 	        [&challengeRecords] {
@@ -631,9 +634,10 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    .facet = Facet::Story,
 	    .description = "The player's temple stands new in the middle of the land, and the player is wholly good. After "
 	                   "eight seconds the player becomes wholly evil, and ten seconds after that wholly good again.",
-	    .expected = "Each turn the temple grows a small step from no size toward its size on the land, and its shape and "
-	                "colours move a small step toward the look of its player's alignment. It changes smoothly, with no "
-	                "jumps and no holes.",
+	    .expected = "Each turn the temple grows a small step from no size toward its size on the land, and its look moves "
+	                "a small step toward the look of its player's alignment. Its shape and colours change only on each "
+	                "second turn, by two steps, because the mesh is blended again only when the look moved more than "
+	                "0.03. At the end the look can stay up to 0.03 short of where it goes. It has no holes.",
 	    .environment = {.playerAlignment = 1.0f, .temple = glm::vec2(0.0f)},
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 60.0f, -150.0f}, .look = {0.0f, 15.0f, 0.0f}},
 	    .commands = {{.kind = Kind::SetAlignment, .delaySeconds = 8.0f, .alignment = -1.0f},
@@ -1206,6 +1210,18 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "interface.options_without_sound",
+	    .name = "The Options page of a game with no sound",
+	    .facet = Facet::Interface,
+	    .description = "After a second the menu opens on its Options page as if the game had no sound.",
+	    .expected = "The page has no title and no volume sliders. \"Video Options\" is at the top of the page, with the "
+	                "detail selector under it. The words \"You currently have all sounds disabled.\" are at the middle "
+	                "of the page. The AutoSave and Push Scrolling boxes stay at the bottom.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::OpenMenuPage, .delaySeconds = 1.0f, .value = 1, .ctrl = true}},
+	});
+
+	all.push_back({
 	    .id = "interface.crash_reports_box",
 	    .name = "The Send Crash Reports box of the Options page",
 	    .facet = Facet::Interface,
@@ -1253,6 +1269,25 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::SetGameSpeed, .delaySeconds = 1.0f, .amount = 0.5f},
 	                 {.kind = Kind::SaveGame, .delaySeconds = 4.0f, .value = 0},
 	                 {.kind = Kind::LoadGame, .delaySeconds = 4.0f, .value = 0}},
+	});
+
+	// The bottom of the box of a script's text cuts the line that runs past it
+	all.push_back({
+	    .id = "interface.script_text_cut",
+	    .name = "The box of a script's text cuts its last line",
+	    .facet = Facet::Interface,
+	    .description = "After a second a script writes words across the screen, as GAME_DRAW_TEXT does. The box starts a "
+	                   "quarter across and 0.4 down, half the screen wide and 0.1 high. A line is 0.075 high, so the box "
+	                   "holds one line and a third of the next.",
+	    .expected = "The first line shows in full. Only the top third of the second line shows, and it fades out down to "
+	                "the bottom of the box. Nothing shows under the box. The lines start at the exact point of the box.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::ScriptScreenText,
+	                  .delaySeconds = 1.0f,
+	                  .point = {0.25f, 0.4f},
+	                  .velocity = {0.5f, 0.1f, 0.0f},
+	                  .action = "The bottom of the box cuts the second line of these words",
+	                  .amount = 0.075f}},
 	});
 
 	// A saved game loads with no fade of the scripts: the load ends the fade first, and the save does not keep it
@@ -1354,6 +1389,22 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    // The other rooms open after the temple draws the main room. Thus the player enters through it.
 	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = 3},
 	                 {.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = 2}},
+	});
+
+	all.push_back({
+	    .id = "temple.picture_room_reflection",
+	    .name = "The floor of the temple's save game room reflects the room and its glows",
+	    .facet = Facet::Story,
+	    .description = "The player goes through the temple's main room into the save game room, at the detail level that "
+	                   "draws the temple's reflections. The game draws each picture room mirrored through its floor, "
+	                   "with its worshippers and its glows. Then it draws the floor over them at the alpha 208.",
+	    .expected = "The edge of the floor near the walls, where the floor model shows, has the walls and the glows "
+	                "upside down in it, faint under the floor. The glows in the floor are at the mirror places of the "
+	                "glows in the room. At a detail level with no reflections the floor shows no reflection.",
+	    .framing = {.shot = Shot::Overview},
+	    // The other rooms open after the temple draws the main room. Thus the player enters through it.
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = static_cast<size_t>(TempleRoom::SaveGame)}},
 	});
 
 	all.push_back({
@@ -1481,6 +1532,29 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "temple.save_room_turn_after_look",
+	    .name = "The save game room speeds up its turn again after a close look",
+	    .facet = Facet::Story,
+	    .description = "The player goes through the temple's main room into the save game room. After four seconds the "
+	                   "menu opens and the room turns under it for three seconds. Escape closes the menu. The camera "
+	                   "looks at the scroll, and after two and a half seconds the left arrow key sends it back. Two "
+	                   "seconds later the menu opens again.",
+	    .expected = "Each time the menu opens, the room starts to turn slowly and gets faster over about a second, to a "
+	                "quarter turn in about six seconds. The second time also starts slowly, because the close look at "
+	                "the scroll started the turn again.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = static_cast<size_t>(TempleRoom::SaveGame)},
+	                 {.kind = Kind::OpenMenuPage, .delaySeconds = 4.0f, .value = 0},
+	                 {.kind = Kind::PressMenuKey, .delaySeconds = 3.0f, .value = static_cast<size_t>(SDLK_ESCAPE)},
+	                 {.kind = Kind::LookAtTempleScroll, .delaySeconds = 1.0f, .value = 0},
+	                 {.kind = Kind::PressKey,
+	                  .delaySeconds = 2.5f,
+	                  .value = static_cast<size_t>(input::BindableActionMap::MOVE_LEFT)},
+	                 {.kind = Kind::OpenMenuPage, .delaySeconds = 2.0f, .value = 0}},
+	});
+
+	all.push_back({
 	    .id = "temple.library_scroll_leave",
 	    .name = "The library camera comes back from a scroll after its aim",
 	    .facet = Facet::Story,
@@ -1568,6 +1642,20 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	                 {.kind = Kind::RunText, .delaySeconds = 0.5f, .value = 5128},
 	                 {.kind = Kind::RunText, .delaySeconds = 1.0f, .value = 5129},
 	                 {.kind = Kind::EnterTemple, .delaySeconds = 5.0f, .value = 3}},
+	});
+
+	all.push_back({
+	    .id = "temple.cinema_bars_slide",
+	    .name = "The cinema bars slide in the temple, where the world stops",
+	    .facet = Facet::Story,
+	    .description = "The player is put in the temple's main room. Then a script puts the cinema bars in, and four "
+	                   "seconds later it takes them out again.",
+	    .expected = "The world stops in the temple, but the bars slide in and out by the real time, each slide over the "
+	                "time from the game's info.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 0.5f, .value = 3},
+	                 {.kind = Kind::WideScreen, .delaySeconds = 3.0f, .value = 1},
+	                 {.kind = Kind::WideScreen, .delaySeconds = 4.0f, .value = 0}},
 	});
 
 	all.push_back({

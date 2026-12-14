@@ -19,9 +19,9 @@
 
 /// When the turns of the next frame play beside the draw of this frame (deviation row 153).
 ///
-/// The turns play beside the draw on the map for 32 gods, and in their frame on all other lands. The developer switch
-/// --turn-beside-draw can make them play beside the draw on all lands, or never. The synced results are the same in
-/// each mode: only the time at which a turn starts changes.
+/// The turns play beside the encode of the draw on all lands. The draw then reads only the drawn copy of the world. The
+/// developer switch --turn-beside-draw can make them play beside the draw on the map for 32 gods only, or never. The
+/// synced results are the same in each mode: only the time at which a turn starts changes.
 namespace openblack::turn_beside_draw
 {
 
@@ -30,7 +30,7 @@ enum class Mode : uint8_t
 {
 	/// Beside the draw on the map for 32 gods only
 	ByLand,
-	/// Beside the draw on all lands
+	/// Beside the draw on all lands (the default)
 	On,
 	/// Never beside the draw
 	Off,
@@ -54,8 +54,8 @@ enum class Mode : uint8_t
 	return std::nullopt;
 }
 
-/// The land plays its turns beside the draw when the switch does not say otherwise. Only the map for 32 gods does: its
-/// turns take most of a frame of 10 ms, so only they need the time of the draw.
+/// The land plays its turns beside the draw with the switch "auto". Only the map for 32 gods does then: its turns take
+/// most of a frame of 10 ms.
 [[nodiscard]] inline bool LandPlaysBeside(const std::filesystem::path& landPath)
 {
 	return landPath == std::filesystem::path(gods_ring_map::k_File);

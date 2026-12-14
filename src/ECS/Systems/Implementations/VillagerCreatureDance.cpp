@@ -35,6 +35,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
+#include "ECS/TownCensus.h"
 #include "ECS/VillagerAnimation.h"
 #include "ECS/WallHugRules.h"
 #include "InfoConstants.h"
@@ -216,8 +217,8 @@ void villager_creature_dance::WorshipCreature(entt::entity villager, entt::entit
 	{
 		return;
 	}
-	const auto* stats = registry.TryGet<const TownStats>(town);
-	const auto people = stats != nullptr ? stats->adults + stats->children : 0;
+	// The people of the town now, as the game counts each villager that joins or leaves the town
+	const auto people = ecs::town_census::CountOf(registry, town).people;
 	const auto& info = constants.creature.at(species);
 	const auto size =
 	    magic::CreatureImpressiveSize(ShownSize(*creature), info.impressiveSizeAddition, info.impressiveSizeMultiplier);

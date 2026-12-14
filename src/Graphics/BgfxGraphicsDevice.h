@@ -26,12 +26,16 @@ public:
 	[[nodiscard]] bool HasTextureFormat(TextureFormat format, TextureUse use) const override;
 	[[nodiscard]] uint32_t MaxTextureSize() const override;
 	void Frame() const override;
+	void FinishWorkBeside() const override;
 
 	[[nodiscard]] TextureHandle CreateTexture2D(uint16_t width, uint16_t height, uint16_t layers, TextureFormat format,
 	                                            uint64_t flags, const DeviceMemory* texels) const override;
 	void ReadTexture(TextureHandle texture, uint16_t layer, void* texels) const override;
 	void UpdateTexture2D(TextureHandle texture, uint16_t layer, glm::u16vec2 origin, glm::u16vec2 size,
 	                     const DeviceMemory* texels) const override;
+	[[nodiscard]] bool UpdatesLayerRuns() const override;
+	void UpdateTexture2DLayers(TextureHandle texture, uint16_t firstLayer, uint16_t count, glm::u16vec2 size,
+	                           const DeviceMemory* texels) const override;
 	void SetName(TextureHandle texture, std::string_view name) const override;
 	void SetTexelsGivenAgain(TextureHandle texture) const override;
 	void Destroy(TextureHandle texture) const override;

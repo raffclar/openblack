@@ -199,6 +199,7 @@
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ProfileFolderSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "Graphics/GraphicsDeviceInterface.h"
 #include "Gui/TextDatabase.h"
 #include "Help/GuidanceRules.h"
 #include "Input/GameActionMap.h"
@@ -446,9 +447,8 @@ lobby_api::Date LocalDate(int64_t unixTime)
 	return {.year = local.tm_year + 1900, .month = local.tm_mon + 1, .day = local.tm_mday};
 }
 
-/// The web client, the WSS client, the lobby client and the real-world weather. They make no call and open no socket
-/// until the game asks for one.
-void InitializeOnline(const player_profiles::Store& profiles)
+/// The web client and the WSS client of this platform. Gives how the push channel of the lobby sends the access token.
+online::PushAuth EmplaceWebClients()
 {
 #if defined(__EMSCRIPTEN__)
 	Locator::httpClient::emplace<web::FetchHttpClient>();
@@ -476,6 +476,32 @@ void InitializeOnline(const player_profiles::Store& profiles)
 	}
 	constexpr auto k_PushAuth = online::PushAuth::Header;
 #endif
+	return k_PushAuth;
+}
+
+/// The lobby client. It keeps the refresh token of the desktop in the store of the profile folder.
+void EmplaceLobbyClient(const player_profiles::Store& profiles, online::PushAuth pushAuth)
+{
+	Locator::lobbyClient::emplace<LobbyClientSystem>(
+	    LobbyConfig(), Locator::httpClient::value(),
+	    std::make_unique<online::WebSocketPushChannel>(Locator::webSocketClient::value(), pushAuth),
+	    online::MakeTokenStore(Locator::filesystem::value(), profiles.folder),
+	    []() { return std::chrono::system_clock::now(); },
+#if defined(__EMSCRIPTEN__)
+	    // The browser game logs in as the account that is signed in on the site of the page
+	    std::make_unique<web::PageSiteSession>(),
+#else
+	    nullptr,
+#endif
+	    // The error reports hide the names of the players that the rankings and the pages of the lobby give
+	    HideNameInReports);
+}
+
+/// The web client, the WSS client, the lobby client and the real-world weather. They make no call and open no socket
+/// until the game asks for one.
+void InitializeOnline(const player_profiles::Store& profiles)
+{
+	const auto pushAuth = EmplaceWebClients();
 	Locator::networkGame::emplace<NetworkGameSystem>(
 	    Locator::webSocketClient::value(),
 	    [](const std::string& authorities) -> std::unique_ptr<online::WebSocketClientInterface> {
@@ -504,19 +530,7 @@ void InitializeOnline(const player_profiles::Store& profiles)
 #else
 	Locator::onlineMapStore::emplace<online::FolderMapStore>(Locator::filesystem::value(), profiles.folder);
 #endif
-	Locator::lobbyClient::emplace<LobbyClientSystem>(
-	    LobbyConfig(), Locator::httpClient::value(),
-	    std::make_unique<online::WebSocketPushChannel>(Locator::webSocketClient::value(), k_PushAuth),
-	    online::MakeTokenStore(Locator::filesystem::value(), profiles.folder),
-	    []() { return std::chrono::system_clock::now(); },
-#if defined(__EMSCRIPTEN__)
-	    // The browser game logs in as the account that is signed in on the site of the page
-	    std::make_unique<web::PageSiteSession>(),
-#else
-	    nullptr,
-#endif
-	    // The error reports hide the names of the players that the rankings and the pages of the lobby give
-	    HideNameInReports);
+	EmplaceLobbyClient(profiles, pushAuth);
 	Locator::lobbyRoom::emplace<LobbyRoomSystem>(
 	    Locator::lobbyClient::value(), online::build_id::Own(),
 	    []() {
@@ -934,6 +948,19 @@ void openblack::InitializePlayerInput(bool systemSaysWheel)
 	Locator::gameActionSystem::emplace<GameActionMap>(systemSaysWheel);
 }
 
+void openblack::InitializeFirstStartOnline(const player_profiles::Store& profiles)
+{
+	EmplaceLobbyClient(profiles, EmplaceWebClients());
+}
+
+void openblack::ResetFirstStartOnline()
+{
+	// The lobby client goes before the web clients that it uses
+	Locator::lobbyClient::reset();
+	Locator::webSocketClient::reset();
+	Locator::httpClient::reset();
+}
+
 void openblack::InitializeOnlineAndTools(const player_profiles::Store& profiles)
 {
 	InitializeOnline(profiles);
@@ -961,6 +988,11 @@ namespace
 template <typename MakeLand>
 void InitializeLevelWith(MakeLand&& makeLand)
 {
+	// An encode on the encode thread reads the level that goes, thus it ends first
+	if (Locator::graphicsDevice::has_value())
+	{
+		Locator::graphicsDevice::value().FinishWorkBeside();
+	}
 	// Both seeds go to 0 with every map, as the game clears them. Only a tool run can start the synced seed at another
 	// value.
 	Locator::gameRandom::value().SetSeeds({.synced = Locator::gameRandom::value().GetMapStartSeed(), .local = 0});
@@ -1108,6 +1140,11 @@ void openblack::SendDesyncReport(const error_reports::DesyncReport& report)
 
 void openblack::ShutDownServices()
 {
+	// An encode on the encode thread reads the services, thus it ends first
+	if (Locator::graphicsDevice::has_value())
+	{
+		Locator::graphicsDevice::value().FinishWorkBeside();
+	}
 	// The files of the creature that wait go to the disk while the services that write them are still there
 	if (Locator::creatureCarryOverSystem::has_value())
 	{

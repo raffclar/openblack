@@ -133,7 +133,9 @@ def objects_of(script):
                 objs.append(dict(cls="worship", kind="WorshipSite", pos=parse_pos(a[0]), town=int(a[1]),
                                  rot=int(a[4]) * 0.001))
             elif cmd in ("CREATE_CITADEL", "CREATE_PLANNED_CITADEL"):
-                objs.append(dict(cls="citadel", kind="Citadel", pos=parse_pos(a[0])))
+                # A planned temple has the number of its town first
+                first = 1 if cmd == "CREATE_PLANNED_CITADEL" else 0
+                objs.append(dict(cls="citadel", kind="Citadel", pos=parse_pos(a[first])))
             elif cmd == "CREATE_STREAM_POINT":
                 streams[int(a[0])].append(parse_pos(a[1]))
             elif cmd == "CREATE_FOREST":

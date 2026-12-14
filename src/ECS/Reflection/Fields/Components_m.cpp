@@ -102,8 +102,11 @@ void openblack::ecs::reflection::RegisterFields_Components_m(entt::meta_ctx& con
 	    .Field<&components::MapCellResident::filedAt>("filedAt")
 	    .RunField<&components::MapCellResident::filings>("filings");
 	Reflect<components::MapCellMover> {context};
-	Reflect<components::MapPlace>(context).Field<&components::MapPlace::place>("place").Field<&components::MapPlace::placedAt>(
-	    "placedAt");
+	Reflect<components::MapPlace>(context)
+	    .Field<&components::MapPlace::place>("place")
+	    .Field<&components::MapPlace::placedAt>("placedAt")
+	    .Field<&components::MapPlace::altitude>("altitude")
+	    .Field<&components::MapPlace::before>("before");
 	Reflect<components::Mesh>(context)
 	    .Field<&components::Mesh::id>("id")
 	    .Field<&components::Mesh::submeshId>("submeshId")

@@ -229,6 +229,14 @@ TEST(BirdRules, ADeadBodyWithACountBelowNoneLiesUntilTheCountComesRound)
 	EXPECT_EQ(left, std::numeric_limits<int16_t>::max());
 }
 
+TEST(BirdRules, ADyingBirdFallsAndAnyOtherAnimalWaitsForItsFall)
+{
+	// A bird falls out of the sky through the physics
+	EXPECT_EQ(animals::DyingTurnOf(true), animals::DyingTurn::Fall);
+	// Any other animal starts to wait for its fall in its first turn of the dying state
+	EXPECT_EQ(animals::DyingTurnOf(false), animals::DyingTurn::WaitForTheFall);
+}
+
 TEST(BirdRules, ADeadBodysSmokeRisesHalfItsHeightOutTheWayItFaces)
 {
 	const glm::vec3 lying {10.0f, 2.0f, 20.0f};
@@ -306,6 +314,36 @@ TEST(BirdRules, TheHealNeverHealsABird)
 	                        AnimalInfo::Lion, AnimalInfo::Tiger, AnimalInfo::Leopard, AnimalInfo::Wolf})
 	{
 		EXPECT_TRUE(TheHealHeals(type)) << static_cast<int>(type);
+	}
+}
+
+// The draw of a bird shows no fire on it. The draw of each other animal shows its fire.
+TEST(BirdRules, OnlyTheDrawOfABirdShowsNoFire)
+{
+	for (const auto type : {AnimalInfo::Crow, AnimalInfo::Dove, AnimalInfo::Swallow, AnimalInfo::Pigeon, AnimalInfo::Seagull,
+	                        AnimalInfo::Bat, AnimalInfo::Vulture, AnimalInfo::SpellDove, AnimalInfo::SpellBat})
+	{
+		EXPECT_FALSE(DrawnWithItsFire(type)) << static_cast<int>(type);
+	}
+	for (const auto type : {AnimalInfo::Cow, AnimalInfo::Sheep, AnimalInfo::Horse, AnimalInfo::Pig, AnimalInfo::Tortoise,
+	                        AnimalInfo::Lion, AnimalInfo::Tiger, AnimalInfo::Leopard, AnimalInfo::Wolf, AnimalInfo::SpellWolf})
+	{
+		EXPECT_TRUE(DrawnWithItsFire(type)) << static_cast<int>(type);
+	}
+}
+
+// The draw of a bird on the land does not lean it to the slope. The draw of each other animal leans it.
+TEST(BirdRules, OnlyTheDrawOfABirdDoesNotLeanToTheSlope)
+{
+	for (const auto type : {AnimalInfo::Crow, AnimalInfo::Dove, AnimalInfo::Swallow, AnimalInfo::Pigeon, AnimalInfo::Seagull,
+	                        AnimalInfo::Bat, AnimalInfo::Vulture, AnimalInfo::SpellDove, AnimalInfo::SpellBat})
+	{
+		EXPECT_FALSE(DrawnLeanedToTheSlope(type)) << static_cast<int>(type);
+	}
+	for (const auto type : {AnimalInfo::Cow, AnimalInfo::Sheep, AnimalInfo::Horse, AnimalInfo::Pig, AnimalInfo::Tortoise,
+	                        AnimalInfo::Lion, AnimalInfo::Tiger, AnimalInfo::Leopard, AnimalInfo::Wolf, AnimalInfo::SpellWolf})
+	{
+		EXPECT_TRUE(DrawnLeanedToTheSlope(type)) << static_cast<int>(type);
 	}
 }
 

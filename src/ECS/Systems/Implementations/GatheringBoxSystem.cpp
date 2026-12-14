@@ -36,6 +36,14 @@ void GatheringBoxSystem::SetBox(Box box)
 	}
 }
 
+void GatheringBoxSystem::Talk()
+{
+	if (_box.talk)
+	{
+		_box.talk();
+	}
+}
+
 void GatheringBoxSystem::HideNames(std::span<const chat::people::FriendRecord> friends) const
 {
 	std::ranges::for_each(friends, [this](const auto& record) { HideName(record.name); });

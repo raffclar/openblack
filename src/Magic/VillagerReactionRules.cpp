@@ -96,12 +96,17 @@ uint8_t villager_reaction::DroppedByHandPriority(const DroppedByHandWatch& watch
 	return static_cast<uint8_t>(tablePriority & 0xFFu);
 }
 
+float villager_reaction::SpreadDistance(const map_coords::MapCoords& villager, const map_coords::MapCoords& reaction)
+{
+	using map_coords::ToMetres;
+	const float across = std::abs(ToMetres(villager.z) - ToMetres(reaction.z));
+	const float along = std::abs(ToMetres(villager.x) - ToMetres(reaction.x));
+	return (across + along) * 0.5f;
+}
+
 float villager_reaction::SpreadDistance(glm::vec2 villager, glm::vec2 reaction)
 {
-	using map_coords::Quantise;
-	const float across = std::abs(Quantise(villager.y) - Quantise(reaction.y));
-	const float along = std::abs(Quantise(villager.x) - Quantise(reaction.x));
-	return (across + along) * 0.5f;
+	return SpreadDistance(map_coords::FromMetres(villager), map_coords::FromMetres(reaction));
 }
 
 bool villager_reaction::Available(const Availability& facts, openblack::Reaction type)

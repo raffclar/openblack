@@ -26,6 +26,7 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include "DrawCounts.h"
 #include "HandReflection.h"
 #include "InstanceDesc.h"
 #include "InterfaceCreatures.h"
@@ -185,6 +186,9 @@ public:
 		/// Above 0, the mesh is drawn as its environment map alone in its light, at this alpha, where its program takes
 		/// one: a frozen thing's ice shining over it
 		float environmentOnlyAlpha {0.0f};
+		/// The alpha that a floor that shows the reflection covers it by, times the alpha of its texture, where its program
+		/// shows the reflection (u_reflectionCover)
+		float reflectionCoverAlpha {1.0f};
 		/// Textures some of the submeshes are drawn with in place of their skins, by submesh
 		std::span<const std::pair<uint32_t, TextureHandle>> subMeshTextures;
 		/// The submeshes of subMeshTextures that are the temple's pictures: each is drawn in one colour, fogged once at
@@ -357,6 +361,29 @@ public:
 	/// the values that the effects draw. Call it once before each DrawScene, with the same description.
 	virtual void FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc) const noexcept = 0;
 	virtual void DrawScene(const DrawSceneDesc& drawDesc) const noexcept = 0;
+	/// Encodes the scene on the encode thread, and then does `after` on that thread. Meanwhile the game's thread prepares
+	/// the next frame. Until the encode ends, the game's thread must not encode draws, and its resource commands go into
+	/// the next frame. The drawn copy of the description must stay the same until then. `finishFrame` ends the frame of
+	/// the encode: it calls WaitForDrawBeside, then Frame. A renderer with no encode thread encodes the scene and does
+	/// `after` at once.
+	virtual void DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after,
+	                             [[maybe_unused]] std::function<void()> finishFrame) noexcept
+	{
+		DrawScene(drawDesc);
+		if (after)
+		{
+			after();
+		}
+	}
+	/// Waits until the encode on the encode thread ends. The resource commands of the game's thread then go into the frame
+	/// again. The game calls it in `finishFrame`, before Frame.
+	virtual void WaitForDrawBeside() noexcept {}
+	/// Ends the frame of an encode on the encode thread with its `finishFrame`, thus the frame goes to the graphics. Then
+	/// the resource commands of the game's thread go into the frame again in their order. Call it before a change of
+	/// what the encode reads, such as the load of a land.
+	virtual void FinishDrawBeside() noexcept {}
+	/// An encode on the encode thread started, and FinishDrawBeside did not end it
+	[[nodiscard]] virtual bool DrawsBeside() const noexcept { return false; }
 	/// Bakes the shadows of the things on the land into the land, as the next scene draw does. Call it behind the
 	/// loading screen, so that the first frame of a land does not do the bake of the whole island.
 	virtual void BakeLandShadows(bool drawVegetation) const noexcept = 0;
@@ -376,6 +403,13 @@ public:
 	virtual bool SetPipelinePrefetch(bool enabled) noexcept = 0;
 	/// The number of pipelines that a prefetch started and that are not ready
 	[[nodiscard]] virtual uint32_t GetPipelinePrefetchPending() const noexcept = 0;
+	/// Makes the next frame link, after its draws, a maximum of `count` programs that no frame used yet. Only a renderer
+	/// that links each program at its first draw has such programs. A browser without parallel links does this. With
+	/// `wait`, the frame also waits for these links. Then the first draw of the program does not wait for its link.
+	virtual void LinkProgramsAhead(uint16_t count, bool wait) noexcept = 0;
+	/// The number of programs of the link order that wait for their first draw to link. The shader manager gives the
+	/// link order.
+	[[nodiscard]] virtual uint32_t GetProgramsNotLinked() const noexcept = 0;
 	/// Makes the next frame wait until the GPU did all the work that the renderer sent before it. Then the renderer
 	/// releases all the memory that it kept for that work. Without this, some backends keep that memory for hundreds of
 	/// command lists and then release all of it in one frame of the game. Call it behind the loading screen.
@@ -394,6 +428,11 @@ public:
 	[[nodiscard]] virtual bool DeviceRecoveryFailed() const noexcept = 0;
 	virtual void SetDebug(bool value) noexcept = 0;
 	virtual void SetProfile(bool value) noexcept = 0;
+	/// Starts or stops the count of the draws that the renderer encodes, by group and by view. Off by default: a draw
+	/// then costs no more than a test.
+	virtual void SetCountDraws(bool value) noexcept = 0;
+	/// The draws counted since the last call, which start again from zero. Empty while the count is off.
+	[[nodiscard]] virtual graphics::DrawCounts TakeDrawCounts() noexcept = 0;
 
 	// TODO(renderer): Remove this function. All renderables should be drawn through RenderingSystem with Components
 	virtual void DrawMesh(const L3DMesh& mesh, const L3DMeshSubmitDesc& desc, uint8_t subMeshIndex) const noexcept = 0;

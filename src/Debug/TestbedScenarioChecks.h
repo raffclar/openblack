@@ -35,9 +35,9 @@ enum class Quantity : uint8_t
 	/// How many of the scenario's objects are still in the world
 	ObjectsAlive,
 	/// How many things of a kind there are in all: "placed", "creatures", "villagers", "abodes", "towns", "vortices",
-	/// "highlights", "street lanterns", "features", "shield miracles", "closed shield miracles", "domes", "fading domes",
-	/// "standing shield reactions", "shield fall reactions", "leash posts", "hung leash posts", "worship icons" or "shown
-	/// worship icons"
+	/// "highlights", "street lanterns", "features", "tombstones", "shield miracles", "closed shield miracles", "domes", "fading
+	/// domes", "standing shield reactions", "shield fall reactions", "leash posts", "hung leash posts", "worship icons" or
+	/// "shown worship icons"
 	Entities,
 	/// A need of the scenario's creature at the index
 	CreatureEnergy,
@@ -51,6 +51,9 @@ enum class Quantity : uint8_t
 	CreatureLife,
 	/// The distance in metres from the scenario's creature at the index to the point, on the ground
 	CreatureDistance,
+	/// The distance in metres on the ground from the body of the scenario's creature at the index to the map position
+	/// that other things see of it
+	CreatureMapPlaceLag,
 	/// The food and the wood that the scenario's object at the index holds together: a pile or a pot its own, a store
 	/// all of its piles
 	ObjectResource,
@@ -139,6 +142,41 @@ enum class Quantity : uint8_t
 	ArtefactDancing,
 	/// The belief of the town with the number (index), as a land's script gives it, in the first player
 	TownBeliefInPlayer,
+	/// 1 when the mind of the scenario's creature at the index stands still, as for the asker of a joint action or of a
+	/// fight, else 0. A mind that stands still chooses no plan of its own.
+	CreatureMindStill,
+	/// 1 when the mind of the scenario's creature at the index stood still for a fight or a joint action and, at each frame
+	/// of that time, neither its plan nor its steps used its partner. Else 0. A creature that stops for a partner that the
+	/// game removes gives up its plan, which is not the case that this quantity proves.
+	CreatureStoodStillOutsidePartnerPlan,
+	/// How many artefacts are within the radius of the point
+	ArtefactsNear,
+	/// The spread in metres of the heights over the land of the lowest points of the first physical dome's body: the most
+	/// less the least. These points come from the lowest vertices of the dome's model. A body that follows the land
+	/// gives no spread. None when no dome has a body.
+	DomeBaseSpread,
+	/// The spread in metres of the heights of the land under the same points: the most less the least. On flat land
+	/// there is no spread. None when no dome has a body.
+	DomeBaseLandSpread,
+	/// The number of the state that the scenario's animal at the index is in, as the game counts its main states: 6 when
+	/// it runs from a thing, 10 in a flight, 11 in its landing. None when the object is not an animal.
+	AnimalTopState,
+	/// 1 when the scenario's object at the index moves in the physics, else 0
+	ObjectInPhysics,
+	/// The state of the yard place of the scenario's object at the index, a scaffold, in its workshop: 0 when no
+	/// workshop counts the scaffold, 1 when the scaffold is away from its place, 2 when it stands in its place
+	ScaffoldYardPlace,
+	/// What the town with the number (index) holds as its crèche: 0 for none, 1 for a building that works as its crèche, 2
+	/// for a building that went while it worked as its crèche. None when the town is not there.
+	TownCrecheHold,
+	/// What the town with the number (index) holds as its graveyard: 0 for none, 1 for a building that works as its
+	/// graveyard, 2 for a building that went while it worked as its graveyard. None when the town is not there.
+	TownGraveyardHold,
+	/// 1 when the crèche of the town with the number (index) works, as the town's desire for children reads it, else 0.
+	/// The crèche can be another civic building that stands in for it. None when the town is not there.
+	TownCrecheWorks,
+	/// How many map cells the scenario's object at the index is in. None when the object is not in the map's cells.
+	ObjectMapCells,
 };
 
 /// One statement about the world. It is read once at its turn; with byTurn it is read again at each frame from its
@@ -154,15 +192,18 @@ struct Check
 	std::string_view kind;
 	/// For ScriptLocal: the name of the local variable
 	std::string_view variable;
-	/// For CreatureDistance, ObjectDistance, FireNear, FootprintsNear, ShieldSphereAt, ArtefactWorth and ArtefactDancing:
-	/// the point, from the middle of the map, x east and y north in metres
+	/// For CreatureDistance, ObjectDistance, FireNear, FootprintsNear, ShieldSphereAt, ArtefactWorth, ArtefactDancing and
+	/// ArtefactsNear: the point, from the middle of the map, x east and y north in metres
 	glm::vec2 point {0.0f};
-	/// For FireNear, FootprintsNear, ArtefactWorth and ArtefactDancing: the radius in metres
+	/// For FireNear, FootprintsNear, ArtefactWorth, ArtefactDancing and ArtefactsNear: the radius in metres
 	float radius {0.0f};
 	/// The game turns after the scenario starts. A turn is a tenth of a second.
 	uint32_t afterTurns {0};
 	/// With a value: the check holds when it holds at any read from afterTurns to this turn, and fails after it
 	std::optional<uint32_t> byTurn;
+	/// With byTurn: the check holds only when it holds at each read from afterTurns to byTurn. It fails at the first read
+	/// that does not hold.
+	bool throughout {false};
 	/// The value holds when it is not below this and not above that
 	std::optional<double> atLeast;
 	std::optional<double> atMost;

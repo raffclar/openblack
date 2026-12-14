@@ -32,6 +32,7 @@ enum class Stage : uint64_t
 	Hills = 5,
 	Crests = 6,
 	OutlineCoves = 7,
+	OutlineCoast = 8,
 
 	// Erosion and terraces
 	HydraulicErosion = 10,
@@ -85,6 +86,7 @@ enum class Stage : uint64_t
 	ShoreSectors = 60,
 	ShoreBeaches = 61,
 	ShoreTops = 62,
+	ShoreEdges = 63,
 
 	// Swamps
 	SwampSheets = 70,
@@ -139,6 +141,9 @@ enum class Stage : uint64_t
 
 	// Ring villages
 	RingVillages = 180,
+
+	// Ponds at the sea level
+	SeaPonds = 190,
 };
 
 /// All the stages. The check below makes sure that no two stages have the same number.
@@ -150,6 +155,7 @@ inline constexpr std::array k_Stages {
     Stage::Hills,
     Stage::Crests,
     Stage::OutlineCoves,
+    Stage::OutlineCoast,
     Stage::HydraulicErosion,
     Stage::TerraceLevels,
     Stage::TerraceEdge,
@@ -189,6 +195,7 @@ inline constexpr std::array k_Stages {
     Stage::ShoreSectors,
     Stage::ShoreBeaches,
     Stage::ShoreTops,
+    Stage::ShoreEdges,
     Stage::SwampSheets,
     Stage::SwampCover,
     Stage::PathWander,
@@ -221,6 +228,7 @@ inline constexpr std::array k_Stages {
     Stage::ShrineCounts,
     Stage::ShrineSites,
     Stage::RingVillages,
+    Stage::SeaPonds,
 };
 
 /// True when no two of the stages have the same number

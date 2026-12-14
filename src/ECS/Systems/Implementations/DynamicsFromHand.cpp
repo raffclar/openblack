@@ -9,7 +9,6 @@
 
 #define LOCATOR_IMPLEMENTATIONS 1
 
-#include <glm/gtx/euler_angles.hpp>
 #include <spdlog/spdlog.h>
 
 #include "Common/X87Angle.h"
@@ -174,18 +173,16 @@ FromHandResult DynamicsSystem::LetGoFromHand(entt::entity object, const FromHand
 		}
 		entry->flags |= PhysicsEntry::k_Landed;
 		Hooks().ConsiderMimickingLanding(object, release.player);
-		float tiltX = 0.0f;
-		float tiltY = 0.0f;
-		float tiltZ = 0.0f;
-		glm::extractEulerAngleYXZ(glm::mat4(registry.Get<const Transform>(object).rotation), tiltY, tiltX, tiltZ);
+		const auto& held = registry.Get<const Transform>(object);
+		const auto tilt = hand_grab::HeldTilt(held.rotation, held.scale);
 		const bool burning = _world->IsOnFire(object);
 		switch (hand_grab::OutcomeOfLanding({.living = living,
 		                                     .fence = fence,
 		                                     .tree = registry.AllOf<Tree>(object),
 		                                     .burning = burning,
 		                                     .onLand = land->IsLand(xz),
-		                                     .tiltX = tiltX,
-		                                     .tiltZ = tiltZ,
+		                                     .tiltX = tilt.x,
+		                                     .tiltZ = tilt.y,
 		                                     .dontReplant = release.dontReplant,
 		                                     .byCreature = byCreature}))
 		{

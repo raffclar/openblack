@@ -41,6 +41,7 @@
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/GodHand.h"
 #include "ECS/Components/HandGrab.h"
+#include "ECS/Components/LivingPhysics.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/Pot.h"
@@ -182,9 +183,11 @@ public:
 	{
 		shields.push_back({.shield = shield, .hitter = hitter, .momentum = momentum, .player = player});
 	}
-	[[nodiscard]] std::optional<VillagerStates> VillagerStateOf(entt::entity /*villager*/, bool /*final*/) const override
+	[[nodiscard]] std::optional<VillagerStates> VillagerStateOf(entt::entity villager, bool final) const override
 	{
-		return std::nullopt;
+		const auto& states = final ? finalStates : topStates;
+		const auto found = states.find(villager);
+		return found != states.end() ? std::optional(found->second) : std::nullopt;
 	}
 	[[nodiscard]] std::optional<uint32_t> StartHeartBeamSource(glm::vec3 /*position*/, PlayerNames player) override
 	{
@@ -315,6 +318,9 @@ public:
 	std::vector<float> feedbacks;
 	std::vector<std::pair<uint32_t, float>> desireSources;
 	std::vector<std::pair<entt::entity, glm::vec3>> sways;
+	/// The state of each villager now, and the state that it goes to at the end of its state
+	std::map<entt::entity, VillagerStates> topStates;
+	std::map<entt::entity, VillagerStates> finalStates;
 	/// How a creature's catch is timed; none until a test gives them
 	std::optional<float> catchMs;
 	std::optional<float> stepMs;
@@ -904,6 +910,80 @@ TEST(PhysicsGameHooks, TheDropperIsTheFirstPlayerOfTheHandsThatLetTheThingGoLast
 	const auto first = registry.Create();
 	registry.Assign<HandGrab>(first).lastDropped = thing;
 	EXPECT_EQ(villager_physics::DropperOf(registry, thing), PlayerNames::PLAYER_ONE);
+}
+
+TEST(PhysicsGameHooks, AVillagerThatGoesToDyingOrHidesOrIsHeldTakesNoBlow)
+{
+	Fixture f;
+	auto& registry = f.world->registry;
+	const auto villager = registry.Create();
+	registry.Assign<Villager>(villager);
+	f.struck.entity = villager;
+	const ImpactInfo impact {.g = 50.0f, .player = PlayerNames::PLAYER_ONE};
+	// A villager that stands takes the blow
+	f.hooks->ReactToImpact(f.dynamics, f.struck, impact);
+	EXPECT_EQ(f.world->effects.size(), 1U);
+	// One that goes to the dying state takes none, also while it plays its dying clip
+	f.world->finalStates[villager] = VillagerStates::Dying;
+	f.hooks->ReactToImpact(f.dynamics, f.struck, impact);
+	EXPECT_EQ(f.world->effects.size(), 1U);
+	// Nor does one on its way to hide in a building, nor one in a hand
+	f.world->finalStates.clear();
+	f.world->topStates[villager] = VillagerStates::GoAndHideInNearbyBuilding;
+	f.hooks->ReactToImpact(f.dynamics, f.struck, impact);
+	EXPECT_EQ(f.world->effects.size(), 1U);
+	f.world->topStates.clear();
+	registry.Assign<InHand>(villager);
+	f.hooks->ReactToImpact(f.dynamics, f.struck, impact);
+	EXPECT_EQ(f.world->effects.size(), 1U);
+}
+
+TEST(PhysicsGameHooks, ADrowningGoesOnlyToThePlayerWhoseThrowPutTheVillagerOnAWaterCell)
+{
+	Registry registry;
+	const auto villager = registry.Create();
+	// A hand dropped it, but it floated and sank: its drowning goes to no player
+	const auto hand = registry.Create();
+	registry.Assign<HandGrab>(hand).lastDropped = villager;
+	registry.Assign<GodHand>(hand, PlayerNames::PLAYER_TWO);
+	EXPECT_FALSE(villager_physics::DrowningKillerOf(registry, villager).has_value());
+	// It landed on a water cell from a throw: its drowning goes to the thrower, not to the hand that dropped it last
+	registry.Assign<LastInteractingPlayer>(villager, LastInteractingPlayer {.player = PlayerNames::PLAYER_THREE});
+	EXPECT_EQ(villager_physics::DrowningKillerOf(registry, villager), PlayerNames::PLAYER_THREE);
+}
+
+TEST(PhysicsGameHooks, AThrowsCreditPassesOnOnlyFromABodyThatIsInThePhysicsNow)
+{
+	FakeDynamics dynamics;
+	auto& stone = dynamics.AddRock(static_cast<entt::entity>(1), glm::vec3(0.0f), PlayerNames::PLAYER_TWO);
+	auto& pot = dynamics.AddRock(static_cast<entt::entity>(2), glm::vec3(0.0f), std::nullopt);
+	auto& tree = dynamics.AddRock(static_cast<entt::entity>(3), glm::vec3(0.0f), std::nullopt);
+	// The pot was hit by the stone: the stone hit it and its credit passes on
+	TakeHitter(pot, stone.body.get(), dynamics.entries);
+	EXPECT_EQ(pot.hitBy, &stone);
+	EXPECT_EQ(pot.player, PlayerNames::PLAYER_TWO);
+	// A body that has its own player keeps it
+	TakeHitter(stone, pot.body.get(), dynamics.entries);
+	EXPECT_EQ(stone.player, PlayerNames::PLAYER_TWO);
+	// The tree was hit by the stone before. The body it hit last is gone: the stone stays as the hitter, with no credit
+	tree.hitBy = &stone;
+	FakeDynamics elsewhere;
+	const auto& gone = elsewhere.AddRock(static_cast<entt::entity>(4), glm::vec3(0.0f), PlayerNames::PLAYER_THREE);
+	TakeHitter(tree, gone.body.get(), dynamics.entries);
+	EXPECT_EQ(tree.hitBy, &stone);
+	EXPECT_FALSE(tree.player.has_value());
+	// Hit by nothing, it was hit by nobody
+	TakeHitter(tree, nullptr, dynamics.entries);
+	EXPECT_EQ(tree.hitBy, nullptr);
+}
+
+TEST(PhysicsGameHooks, AVillagerKilledInTheAirThatComesDownInWaterWithNoBodyDiesForTheNeutralPlayer)
+{
+	// With a body, the death goes to the player of the throw, or to no player
+	EXPECT_EQ(villager_physics::WaterDeathKillerOf(true, PlayerNames::PLAYER_TWO), PlayerNames::PLAYER_TWO);
+	EXPECT_FALSE(villager_physics::WaterDeathKillerOf(true, std::nullopt).has_value());
+	// With no body, it goes to the neutral player
+	EXPECT_EQ(villager_physics::WaterDeathKillerOf(false, std::nullopt), PlayerNames::NEUTRAL);
 }
 
 TEST(PhysicsGameHooks, ThePlayersCreatureLearnsFromWhatTheHandThrewOnlyWhenItIsAliveOrARock)

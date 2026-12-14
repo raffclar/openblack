@@ -11,6 +11,7 @@
 
 #include <array>
 #include <bit>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -50,6 +51,34 @@ TEST(ArtefactRules, AnArtefactImpressesOnlyATownItDidntLastBelongTo)
 	EXPECT_TRUE(WillImpress(1.5f, false));
 	EXPECT_FALSE(WillImpress(1.5f, true));
 	EXPECT_FALSE(WillImpress(1.0f, false));
+}
+
+TEST(ArtefactRules, AnArtefactOfAnotherTownGoesToTheFrontOfItsNewTown)
+{
+	// An artefact among no town's artefacts, or among another town's, becomes the newest of the town
+	EXPECT_TRUE(JoinsFrontOfTown(false, false));
+	EXPECT_TRUE(JoinsFrontOfTown(false, true));
+	EXPECT_TRUE(JoinsFrontOfTown(true, false));
+	// An artefact among this town's artefacts keeps its place
+	EXPECT_FALSE(JoinsFrontOfTown(true, true));
+}
+
+TEST(ArtefactRules, OnlyAKindWithAMultiplierCanBecomeAnArtefact)
+{
+	// A rock has a small multiplier above zero
+	EXPECT_TRUE(CanBecomeArtefact(0.0002f, false));
+	// A tree has a multiplier of zero
+	EXPECT_FALSE(CanBecomeArtefact(0.0f, false));
+	EXPECT_FALSE(CanBecomeArtefact(-1.0f, false));
+	EXPECT_FALSE(CanBecomeArtefact(std::numeric_limits<float>::quiet_NaN(), false));
+	// A thing that a script holds cannot become an artefact
+	EXPECT_FALSE(CanBecomeArtefact(0.0002f, true));
+}
+
+TEST(ArtefactRules, ATreeArtefactShowsNoDeedToTheCreature)
+{
+	EXPECT_TRUE(ShowsDeedToCreature(false));
+	EXPECT_FALSE(ShowsDeedToCreature(true));
 }
 
 TEST(ArtefactRules, VillagersWantADanceLessTheFartherAndFullerItIs)

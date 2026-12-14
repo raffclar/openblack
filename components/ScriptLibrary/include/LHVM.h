@@ -66,6 +66,9 @@ protected:
 	std::map<uint32_t, uint32_t> _resumesInsideNative;
 	/// True while a task calls again the native function that a save stopped. Its empty pops are expected.
 	bool _repeatsCutNative {false};
+	/// True when the native function that runs now leaves its arguments on the stack on purpose, as a few of the game's
+	/// natives do
+	bool _nativeLeavesArguments {false};
 	/// A copy of the program as a SAV file has it. A save shares the copy with the writer on another thread, so that a
 	/// save does not copy the program again. Only the thread of the game uses it. Each change of the program removes
 	/// the copy, and the next use makes it again.
@@ -192,6 +195,9 @@ public:
 	void Pushi(int32_t value);
 	void Pusho(uint32_t value);
 	void Pushb(bool value);
+	/// Tell the machine that the native function that runs now leaves its arguments on the stack, as the game's function
+	/// does. Without this call, the machine removes the arguments of a native function that takes none of them.
+	void LeaveArguments();
 
 	void Reboot();
 

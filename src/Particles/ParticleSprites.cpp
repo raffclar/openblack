@@ -51,19 +51,29 @@ sprites::SpriteInstance sprites::InstanceOf(const Effect::DrawAtom& atom)
 	};
 }
 
-std::optional<sprites::SymbolSpriteInstance> sprites::AsSymbolSprite(const SpriteInstance& sprite)
+bool sprites::HasSymbolShape(const SpriteInstance& sprite)
 {
 	const float halfWidth = sprite.positionHalfWidth.w;
-	if (sprite.shape.x != halfWidth || sprite.shape.z != 0.0f || sprite.shape.w != 0.0f || sprite.uv.z != sprite.uv.w ||
-	    sprite.flags != glm::vec4(0.0f))
-	{
-		return std::nullopt;
-	}
+	return sprite.shape.x == halfWidth && sprite.shape.z == 0.0f && sprite.shape.w == 0.0f && sprite.uv.z == sprite.uv.w &&
+	       sprite.flags == glm::vec4(0.0f);
+}
+
+sprites::SymbolSpriteInstance sprites::ToSymbolSprite(const SpriteInstance& sprite)
+{
 	return SymbolSpriteInstance {
 	    .positionHalfWidth = sprite.positionHalfWidth,
 	    .rollCell = {sprite.shape.y, sprite.uv.x, sprite.uv.y, sprite.uv.z},
 	    .colour = sprite.colour,
 	};
+}
+
+std::optional<sprites::SymbolSpriteInstance> sprites::AsSymbolSprite(const SpriteInstance& sprite)
+{
+	if (!HasSymbolShape(sprite))
+	{
+		return std::nullopt;
+	}
+	return ToSymbolSprite(sprite);
 }
 
 render_modes::Mode sprites::RenderMode(const Creator& creator)

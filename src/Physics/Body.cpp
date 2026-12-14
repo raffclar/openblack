@@ -63,12 +63,7 @@ constexpr double k_StepExponent = 0.005000000074505806;
 
 glm::vec3 NormaliseOrKeep(glm::vec3 v)
 {
-	if (v.x == 0.0f && v.y == 0.0f && v.z == 0.0f)
-	{
-		return v;
-	}
-	// The game adds the squares from z to x and multiplies by the inverse of the length
-	return v * (1.0f / openblack::x87::LengthZyx(v));
+	return openblack::physics::UnitOrKept(v);
 }
 
 /// The largest size of the parts of a vector
@@ -967,6 +962,18 @@ Pose Body::DrawPose(float turnFraction, bool animated) const
 	}
 	const auto scaled = axes * _scale;
 	return {.axes = scaled, .origin = centre - scaled * _centreOfMass};
+}
+
+glm::vec3 openblack::physics::UnitOrKept(glm::vec3 v)
+{
+	// The game compares each part with zero on the FPU. A part that is not a number passes that compare too.
+	using openblack::x87::EqualOrUnordered;
+	if (EqualOrUnordered(v.x, 0.0f) && EqualOrUnordered(v.y, 0.0f) && EqualOrUnordered(v.z, 0.0f))
+	{
+		return v;
+	}
+	// The game adds the squares from z to x and multiplies by the inverse of the length
+	return v * (1.0f / openblack::x87::LengthZyx(v));
 }
 
 glm::mat3 openblack::physics::QuarterTurned(const glm::mat3& axes)

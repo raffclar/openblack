@@ -40,7 +40,10 @@ class BurnLog final: public FireSystemInterface
 public:
 	void ProcessTurn() override {}
 	void MarkBurnPoint() override {}
-	void Update(std::chrono::milliseconds /*frameRealTime*/, std::chrono::milliseconds /*frameGameTime*/) override {}
+	void Update(std::chrono::milliseconds /*frameRealTime*/, std::chrono::milliseconds /*frameGameTime*/,
+	            local_draw_walk::Walk& /*walk*/) override
+	{
+	}
 	void Reset() override {}
 	void ApplyBurn(entt::entity object, float burn, std::optional<PlayerNames> /*player*/) override
 	{

@@ -153,6 +153,8 @@ void TimeSystem::StartDraw()
 	const auto ticks = Ticks();
 	const auto step = static_cast<int32_t>(ticks - _lastDrawTicks);
 	_frameRealMs = step > 0 ? static_cast<uint32_t>(step) : 1u;
+	// The paces of the effects count only the milliseconds that went
+	_framePaceMs = step > 0 ? static_cast<uint32_t>(step) : 0u;
 	_lastDrawTicks = ticks;
 }
 
@@ -274,6 +276,16 @@ bool TimeSystem::IsTurnDue()
 	}
 	// From the time taken before any reset
 	return timer >= due;
+}
+
+bool TimeSystem::MayPlayTurn() const
+{
+	if (Stopped() || _turnsThisFrame >= (_catchesUp ? k_MaxNetworkTurnsPerFrame : _mostTurnsInFrame))
+	{
+		return false;
+	}
+	// A computer that lost time resets its timer to the turn, and then the turn is due too
+	return _timer.Milliseconds(Ticks()) >= static_cast<int32_t>(_turn * k_TurnMs);
 }
 
 void TimeSystem::SetMostTurnsInFrame(uint32_t turns)

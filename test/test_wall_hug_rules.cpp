@@ -11,12 +11,15 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <numbers>
 #include <span>
 #include <vector>
 
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
+#include "Common/X87Angle.h"
 #include "ECS/WallHugRules.h"
 
 using namespace openblack::ecs::wall_hug;
@@ -330,6 +333,58 @@ TEST(WallHugRules, ALongModelBlocksWithEachCircleOfItsRowAndASquareOneWithOne)
 	EXPECT_NEAR(fence.front().centre.x, 1000.0f - 10.0f + 20.0f / 12.0f, 0.01f);
 }
 
+namespace
+{
+/// A long rock turned by an angle about the vertical, with the middle of its box 2 m above its base
+ThingOnMap LongRock(const glm::mat3& axes, float yAngle)
+{
+	auto rock = Placed(ThingShape::ModelBox, {10.0f, 1.0f, 2.0f});
+	rock.boxCentre = {0.0f, 2.0f, 0.0f};
+	rock.modelAxes = {axes[0], axes[1], axes[2]};
+	rock.yAngle = yAngle;
+	return rock;
+}
+} // namespace
+
+TEST(WallHugRules, ALeaningRockHasTheRowOfTheSameRockUprightMovedToItsLeaningMiddle)
+{
+	constexpr float k_YAngle = 0.5f;
+	const auto leaning = openblack::x87::GameTurnMatrix(1.0f, k_YAngle, 0.7f);
+	const auto leaningCircles = CirclesOf(LongRock(leaning, k_YAngle));
+	const auto uprightCircles = CirclesOf(LongRock(openblack::x87::GameUprightTurn(k_YAngle), k_YAngle));
+	ASSERT_EQ(leaningCircles.size(), 6U);
+	ASSERT_EQ(uprightCircles.size(), 6U);
+	// The middle of the box goes through the leaning turn: the lean moves the row across the land
+	const glm::vec2 moved {2.0f * leaning[1].x, 2.0f * leaning[1].z};
+	EXPECT_GT(glm::length(moved), 1.0f);
+	for (size_t i = 0; i < leaningCircles.size(); ++i)
+	{
+		EXPECT_FLOAT_EQ(leaningCircles[i].radius, uprightCircles[i].radius);
+		EXPECT_NEAR(leaningCircles[i].centre.x, uprightCircles[i].centre.x + moved.x, 0.001f);
+		EXPECT_NEAR(leaningCircles[i].centre.y, uprightCircles[i].centre.y + moved.y, 0.001f);
+	}
+	// The row goes along the angle about the vertical, not along the leaning x axis of the model
+	const glm::vec2 along = glm::normalize(leaningCircles.back().centre - leaningCircles.front().centre);
+	EXPECT_NEAR(along.x, std::cos(k_YAngle), 0.0001f);
+	EXPECT_NEAR(along.y, std::sin(k_YAngle), 0.0001f);
+	const glm::vec2 leaningXAxis = glm::normalize(glm::vec2(leaning[0].x, leaning[0].z));
+	EXPECT_GT(glm::length(along - leaningXAxis), 0.05f);
+}
+
+TEST(WallHugRules, AnUprightRockHasItsRowAlongItsTurnAtItsPlace)
+{
+	constexpr float k_YAngle = 0.5f;
+	const auto circles = CirclesOf(LongRock(openblack::x87::GameUprightTurn(k_YAngle), k_YAngle));
+	ASSERT_EQ(circles.size(), 6U);
+	const glm::vec2 middle = (circles.front().centre + circles.back().centre) * 0.5f;
+	EXPECT_NEAR(middle.x, 1000.0f, 0.001f);
+	EXPECT_NEAR(middle.y, 1000.0f, 0.001f);
+	// The first circle is at the back end of the row, 10 m less one circle's share of the length from the middle
+	constexpr float k_FromMiddle = 10.0f - (20.0f / 12.0f);
+	EXPECT_NEAR(circles.front().centre.x, 1000.0f - (k_FromMiddle * std::cos(k_YAngle)), 0.001f);
+	EXPECT_NEAR(circles.front().centre.y, 1000.0f - (k_FromMiddle * std::sin(k_YAngle)), 0.001f);
+}
+
 TEST(WallHugRules, ATempleIsAWideCircleAndSevenSpokesWhateverItsModel)
 {
 	const auto circles = TempleRingCircles({1000.0f, 2000.0f}, 0.0f);
@@ -497,4 +552,57 @@ TEST(WallHugRules, ThePocketBetweenAHouseAndItsFenceShutsAWalkerIn)
 	EXPECT_TRUE(ShutInByCircles({1859.47f, 2768.59f}, circles));
 	EXPECT_FALSE(ShutInByCircles({1855.0f, 2763.0f}, circles));
 	EXPECT_FALSE(ShutInByCircles({1858.0f, 2772.0f}, circles));
+}
+
+// The game changes the step over the radius to game angles with one multiply by its constant 0.0497359 (2048 over a
+// full turn, over 6553.6). Three float steps can come out one less: 237.99998 in place of 238.
+TEST(WallHugRules, TheTurnRoundACircleUsesTheGamesOneConstant)
+{
+	EXPECT_EQ(OrbitTurn(18304, std::bit_cast<float>(0x4074CDECu)), 239);
+}
+
+// The game rounds the square root of the distance to a float before it scales it. At 32.6171875 m the root in double
+// is a little less than the float, and the truncation of the scaled double is one less.
+TEST(WallHugRules, TheEntryDistanceScalesTheRootRoundedToAFloat)
+{
+	EXPECT_EQ(EntryDistance({0, 0}, {213760, 0}), 4174u);
+	EXPECT_EQ(EntryDistance({0, 0}, {0, 0}), 0u);
+}
+
+// Past 2^24 whole units a float of each position loses its last bit. The game takes the difference exactly and rounds
+// it once, so a walker one unit past its goal leaves the circle.
+TEST(WallHugRules, TheLeaveTestTakesTheWholeDifferenceBeforeItRounds)
+{
+	constexpr int32_t k_Far = 1 << 24;
+	EXPECT_TRUE(LeavesCircle({k_Far + 1, 5000}, {k_Far, 5000}, {-100, 100}, 100, true));
+	EXPECT_FALSE(LeavesCircle({k_Far + 1, 5000}, {k_Far, 5000}, {-100, 100}, 100, false));
+}
+
+// A walker with a short step that starts 0.15 m inside a circle meets it at once. The game sets the negative turns
+// to 0. The truncation of -2.1 turns gave 254 turns.
+TEST(WallHugRules, HeadingStraightOnACircleTheWalkerStartsInIsMetAtOnce)
+{
+	const std::array circles {
+	    BlockingCircle {.centre = {100.85f, 100.0f}, .radius = 1.0f, .landscape = false, .landscapeOrFence = false}};
+	const auto scan = ScanLine(ToWhole({100.0f, 100.0f}), {459, 0}, circles);
+	EXPECT_EQ(scan.turnsToObstacle, 0);
+	ASSERT_TRUE(scan.circle.has_value());
+	EXPECT_EQ(*scan.circle, 0u);
+}
+
+// The game normalises by a multiply with the inverse length, takes the arccosine of its library and keeps the turns
+// as a float. A goal inside a 5 m circle near three fifths of a turn round is 151 turns away, not 152.
+TEST(WallHugRules, TheTurnsRoundToAGoalInsideFollowTheGamesFloatSteps)
+{
+	const auto sweep = SweepCircle({
+	    .position = {32768, 0},
+	    .goal = {-3064, 19850},
+	    .centre = {0.0f, 0.0f},
+	    .radius = 5.0f,
+	    .clockwise = true,
+	    .wholeSpeed = 655,
+	    .blockers = {},
+	});
+	EXPECT_EQ(sweep.outcome, CircleSweep::Outcome::Hug);
+	EXPECT_EQ(sweep.turnsToObstacle, 151);
 }

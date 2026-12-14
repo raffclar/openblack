@@ -93,6 +93,29 @@ float camera_limits::EaseSeconds(float sinceFlight, bool pushed, bool focusMoved
 	return seconds;
 }
 
+glm::vec3 camera_limits::AwayFromFocus(const glm::vec3& origin, const glm::vec3& focus)
+{
+	// The game adds the squares of z and y first, then the square of x
+	const auto gap = origin - focus;
+	if (!(x87::Dot<x87::SumOrder::Zyx>(gap, gap) < k_NearToFocusSquared))
+	{
+		return origin;
+	}
+	return {origin.x + k_AwayFromFocusStep, origin.y, origin.z};
+}
+
+std::optional<float> camera_limits::TiltRise(float gap, float tilt, float focusDistance)
+{
+	const float room = 2.0f * k_Clearance;
+	// A gap that is not a number gives no step
+	if (!(room > gap))
+	{
+		return std::nullopt;
+	}
+	// The game multiplies in this order
+	return (((room - gap) * tilt) * focusDistance) * k_TiltRiseScale;
+}
+
 float camera_limits::FrameMoveLimit(float focusDistance, float seconds)
 {
 	return std::max(k_MinFrameMove, k_FrameMovePerFocusDistance * focusDistance * seconds);

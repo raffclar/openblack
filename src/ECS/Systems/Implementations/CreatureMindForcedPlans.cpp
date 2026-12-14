@@ -332,8 +332,12 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 	const auto height = k_HeightOfSizeOne * ShownSize(*body);
 	const auto random = [this](uint32_t range) { return Random(range); };
 	auto activity = plan.activity.value_or(creature_mind::Activity::Told);
-	auto agenda = plan.agenda;
-	if (!agenda.has_value())
+	std::optional<std::vector<creature_mind::Step>> agenda;
+	if (plan.agenda.has_value())
+	{
+		agenda = plan.agenda;
+	}
+	else
 	{
 		if (plan.action == creature_leash_orders::k_HoldAction && plan.object.has_value())
 		{

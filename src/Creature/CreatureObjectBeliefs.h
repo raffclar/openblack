@@ -305,6 +305,19 @@ public:
 	/// The same two orders, as the beliefs in the store, not copies. They stay valid only while the store does not change.
 	[[nodiscard]] std::vector<const Belief*> HeldNewestFirst() const;
 	[[nodiscard]] std::vector<const Belief*> HeldInListOrder() const;
+	/// Calls the function with each belief about a whole thing (see InListOfWholeThings), the newest first. These are
+	/// the beliefs of HeldNewestFirst that are about whole things, in the same order. The function must not change the
+	/// store.
+	template <typename Visit>
+	void ForEachWholeThingNewestFirst(Visit&& visit) const
+	{
+		const auto& kept = Orders();
+		for (size_t i = 0; i < kept.wholeThings; ++i)
+		{
+			const auto& at = kept.inListOrder[i];
+			visit(*_contents.pools[at.kind].slots[at.slot]);
+		}
+	}
 	/// The things of the beliefs, in the order of HeldInListOrder. The things go into the list, which loses what it held
 	/// before.
 	void ThingsInListOrder(std::vector<entt::entity>& things) const;
@@ -354,6 +367,10 @@ private:
 		std::vector<Place> newestFirst;
 		/// The list of whole things first, then the list of all other things, each the newest first
 		std::vector<Place> inListOrder;
+		/// The thing of each belief of inListOrder. The thing of a belief does not change while the belief stays.
+		std::vector<entt::entity> inListThings;
+		/// The count of the beliefs about whole things at the start of inListOrder
+		size_t wholeThings {0};
 	};
 	mutable std::optional<KeptOrders> _orders;
 	/// The kept lists of the places, made again after a belief came or went

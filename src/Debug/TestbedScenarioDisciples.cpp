@@ -273,6 +273,31 @@ void testbed_scenarios::AddDiscipleScenarios(std::vector<Scenario>& all)
 	                 .disciple = VillagerDisciple::Trader}},
 	});
 
+	// A breeder calls the women of its town. Only one woman at a time takes the call.
+	all.push_back({
+	    .id = "villagers.breeder_call_one_taker",
+	    .name = "Only one villager at a time takes the call of a breeder",
+	    .facet = Facet::Objects,
+	    .description = "Two Celtic huts of the player's town stand in the middle of the screen. A grown man of the town "
+	                   "is a breeding disciple and stands between the huts. Three grown women of the town stand within "
+	                   "8 metres of him. Best watched at game speed 4.",
+	    .expected = "The breeder glows and walks to a spot near a hut, then walks about there and calls. One woman "
+	                "goes to him to make love. The two other women do not go to him while the first woman is in the "
+	                "call. Before, all three women went to him at the same time.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 26.0f, -40.0f}, .look = {0.0f, 0.0f, 0.0f}},
+	    .objects = {{.type = AbodeInfo::CelticHut, .offset = {-10.0f, 6.0f}, .yawDegrees = 180.0f},
+	                {.type = AbodeInfo::CelticHut, .offset = {10.0f, 6.0f}, .yawDegrees = 180.0f},
+	                {.type = VillagerInfo::CelticForesterMale,
+	                 .offset = {0.0f, 0.0f},
+	                 .joinTown = true,
+	                 .disciple = VillagerDisciple::Breeder},
+	                {.type = VillagerInfo::CelticHousewifeFemale, .offset = {-6.0f, -4.0f}, .joinTown = true},
+	                {.type = VillagerInfo::CelticHousewifeFemale, .offset = {6.0f, -4.0f}, .joinTown = true},
+	                {.type = VillagerInfo::CelticHousewifeFemale, .offset = {0.0f, -7.0f}, .joinTown = true}},
+	    .townBeliefInPlayer = 1000.0f,
+	});
+
 	// A villager in the hand over a house of its town shows the town's read-out, and its own home shows that the hand
 	// holds it
 	all.push_back({

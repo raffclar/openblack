@@ -384,7 +384,10 @@ void WriteAction(Writer& out, const Action& action)
 	               [&out](const HandCastUnlock& command) { out.Entity(command.seed); },
 	               [&out](const LeashPick& command) { out.Byte(static_cast<uint8_t>(command.type)); },
 	               [](const HandShakeOff& /*command*/) {},
-	               [&out](const GripDust& command) { out.Vector(command.point); },
+	               [&out](const HandSpotVisual& command) {
+		               out.Byte(static_cast<uint8_t>(command.type));
+		               out.Vector(command.point);
+	               },
 	               [&out](const HelpReport& command) {
 		               out.Number(command.events);
 		               out.Byte(static_cast<uint8_t>((command.boxShows ? 1u : 0u) | (command.cursorOnPoint ? 2u : 0u) |
@@ -1011,9 +1014,22 @@ DecodeError ReadAction(Reader& in, Action& action)
 	case CommandTag::CreatureFightCheat:
 		action = CreatureFightCheat {};
 		return DecodeError::None;
-	case CommandTag::GripDust:
-		action = GripDust {.point = in.Vector()};
+	case CommandTag::HandSpotVisual:
+	{
+		// Only a spot visual that the hand makes
+		const auto type = static_cast<SpotVisualType>(in.Byte());
+		const auto point = in.Vector();
+		if (in.Bad())
+		{
+			return DecodeError::Truncated;
+		}
+		if (type != SpotVisualType::GripLandscape && type != SpotVisualType::SpellFailCast)
+		{
+			return DecodeError::Value;
+		}
+		action = HandSpotVisual {.type = type, .point = point};
 		return DecodeError::None;
+	}
 	case CommandTag::HelpReport:
 	{
 		HelpReport report {};
@@ -1913,7 +1929,7 @@ CommandTag TagOf(const Action& action) noexcept
 	                      [](const HandCastUnlock& /*command*/) { return CommandTag::HandCastUnlock; },
 	                      [](const LeashPick& /*command*/) { return CommandTag::LeashPick; },
 	                      [](const HandShakeOff& /*command*/) { return CommandTag::HandShakeOff; },
-	                      [](const GripDust& /*command*/) { return CommandTag::GripDust; },
+	                      [](const HandSpotVisual& /*command*/) { return CommandTag::HandSpotVisual; },
 	                      [](const HelpReport& /*command*/) { return CommandTag::HelpReport; },
 	                      [](const HelpQuery& /*command*/) { return CommandTag::HelpQuery; },
 	                      [](const ViewReport& /*command*/) { return CommandTag::ViewReport; },
@@ -2003,7 +2019,7 @@ size_t SizeOf(const Action& action) noexcept
 	        [](const HandCastUnlock& /*command*/) { return k_Entity; },
 	        [](const LeashPick& /*command*/) { return size_t {1}; },
 	        [](const HandShakeOff& /*command*/) { return size_t {0}; },
-	        [](const GripDust& /*command*/) { return k_Vector; },
+	        [](const HandSpotVisual& /*command*/) { return 1 + k_Vector; },
 	        [](const HelpReport& /*command*/) { return size_t {8 + 1}; },
 	        [](const HelpQuery& /*command*/) { return k_Entity + 1 + k_Vector; },
 	        [](const ViewReport& command) {

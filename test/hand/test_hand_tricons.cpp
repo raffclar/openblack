@@ -385,6 +385,19 @@ TEST(HandTricons, TheWaitsOfTheInterfaceHideTheCrossItsOtherStatesKeepIt)
 	EXPECT_FALSE(HidesCross({.inTemple = true, .overRope = true}));
 }
 
+TEST(HandTricons, TheWaitsForTheTurnOfALockOrItsEndHideTheCross)
+{
+	// Out of the influence the faint cross shows, until the press on a creature, a scoop or a totem sends its lock
+	EXPECT_FALSE(HidesCross({.handInInfluence = false}));
+	EXPECT_TRUE(HidesCross({.lockWaits = true, .handInInfluence = false}));
+	// The wait hides it also while the hand holds the handful of a scoop, and in the states that keep it
+	EXPECT_TRUE(HidesCross({.lockWaits = true, .handHolds = true}));
+	EXPECT_TRUE(HidesCross({.lockWaits = true, .stateKeeps = true}));
+	// Not with the interface off, and not in the temple
+	EXPECT_FALSE(HidesCross({.interfaceActive = false, .lockWaits = true}));
+	EXPECT_FALSE(HidesCross({.inTemple = true, .lockWaits = true}));
+}
+
 TEST(HandTricons, TheCrossStaysHiddenForAQuarterOfASecondOfRealTime)
 {
 	auto hideMs = HoldCrossHide(0, true);

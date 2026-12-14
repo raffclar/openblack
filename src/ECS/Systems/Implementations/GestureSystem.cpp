@@ -596,7 +596,7 @@ void GestureSystem::Step(const Frame& frame, bool samples, std::optional<glm::ve
 
 glm::vec2 GestureSystem::ToReference(glm::vec2 pixel, const Frame& frame)
 {
-	return pixel * (frame.view.screenSize.y > 0.0f ? gesture::k_ReferenceHeight / frame.view.screenSize.y : 1.0f);
+	return pixel * gesture::ReferencePerPixel(frame.view.screenSize);
 }
 
 bool GestureSystem::RecordPoint(glm::vec2 point, const Frame& frame)
@@ -792,7 +792,7 @@ void GestureSystem::LayTrail(GestureType gesture, const gesture::Match& match, c
 		return;
 	}
 	// The path's box in the screen's pixels
-	const auto toPixels = frame.view.screenSize.y > 0.0f ? frame.view.screenSize.y / gesture::k_ReferenceHeight : 1.0f;
+	const auto toPixels = 1.0f / gesture::ReferencePerPixel(frame.view.screenSize);
 	auto box = gesture::GestureBox(_recorder, match);
 	box.min *= toPixels;
 	box.max *= toPixels;
@@ -923,7 +923,7 @@ bool GestureSystem::Act(const gesture::Request& request, const gesture::Match& m
 	{
 		// The circle's middle on the land under the middle of its box, and its size across the land: its edge is as far
 		// from the eye as its middle
-		const auto toPixels = frame.view.screenSize.y > 0.0f ? frame.view.screenSize.y / gesture::k_ReferenceHeight : 1.0f;
+		const auto toPixels = 1.0f / gesture::ReferencePerPixel(frame.view.screenSize);
 		const gesture::ScreenBox boxInPixels {.min = box.min * toPixels, .max = box.max * toPixels};
 		const auto middle =
 		    frame.view.landAt ? frame.view.landAt(glm::vec2(gesture::CircleMiddlePixel(boxInPixels))) : std::nullopt;

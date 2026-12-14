@@ -112,6 +112,22 @@ TEST(ProfileAlignment, ANetworkGameDoesNotUseTheProfileOfThisComputer)
 	EXPECT_FALSE(KeptInOwnProfile(true));
 }
 
+// In the AI soak a computer god plays the god of this computer. A load of a saved soak keeps the alignment of that god
+// from the save, and the profile does not keep the alignment of that god.
+TEST(ProfileAlignment, TheAiSoakDoesNotUseTheProfileOfThisComputer)
+{
+	using namespace openblack;
+	EXPECT_TRUE(profile_alignment::ProfilePlaysHere(false));
+	EXPECT_FALSE(profile_alignment::ProfilePlaysHere(true));
+	const auto loadTakesProfile = [](bool networkGame, bool allComputerGods) {
+		return land_change::LoadTakesProfileAlignment(networkGame) && profile_alignment::ProfilePlaysHere(allComputerGods);
+	};
+	EXPECT_TRUE(loadTakesProfile(false, false));
+	EXPECT_FALSE(loadTakesProfile(false, true));
+	EXPECT_FALSE(loadTakesProfile(true, false));
+	EXPECT_FALSE(loadTakesProfile(true, true));
+}
+
 // A player who leaves a network game for the skirmish box stays on the network land under the box. That land never
 // changes the profile, because the god of this computer on it can be the god of another human. The next land of this
 // computer alone changes the profile again.
@@ -205,4 +221,40 @@ TEST(LandChange, OnlyTheOpenBlockOfTheCommandsStaysForTheNewLand)
 	// The load of a saved game keeps its commands in its own way. Nothing comes onto the testbed.
 	EXPECT_EQ(RulesFor(Kind::SavedGame).commands, Commands::Removed);
 	EXPECT_EQ(RulesFor(Kind::Testbed).commands, Commands::Removed);
+}
+
+TEST(LandChange, OnlyTheTestbedGivesTheIdsOfANewProgram)
+{
+	// Two loads of a testbed scenario in one program make the same world, with the same ids, as a load in a new program
+	EXPECT_TRUE(RulesFor(Kind::Testbed).freshIds);
+	// The other changes keep the store of the ids. A network game and a saved game start it again in their own way.
+	EXPECT_FALSE(RulesFor(Kind::Story).freshIds);
+	EXPECT_FALSE(RulesFor(Kind::FreshScripts).freshIds);
+	EXPECT_FALSE(RulesFor(Kind::NewGame).freshIds);
+	EXPECT_FALSE(RulesFor(Kind::Skirmish).freshIds);
+	EXPECT_FALSE(RulesFor(Kind::SavedGame).freshIds);
+}
+
+TEST(LandChange, OnlyTheTestbedStartsTheCameraAsANewProgram)
+{
+	// A testbed load in a running program moves the camera and the hand as the first load of a new program does
+	EXPECT_TRUE(RulesFor(Kind::Testbed).cameraAfresh);
+	// The other changes keep the camera where it is and give it only a new world model, as the game does
+	EXPECT_FALSE(RulesFor(Kind::Story).cameraAfresh);
+	EXPECT_FALSE(RulesFor(Kind::FreshScripts).cameraAfresh);
+	EXPECT_FALSE(RulesFor(Kind::NewGame).cameraAfresh);
+	EXPECT_FALSE(RulesFor(Kind::Skirmish).cameraAfresh);
+	EXPECT_FALSE(RulesFor(Kind::SavedGame).cameraAfresh);
+}
+
+TEST(LandChange, TheStartOfAGameAndALoadMakeANewTemple)
+{
+	// The start of each game and each load make a new temple, so that the save game room's scroll is at its top again
+	EXPECT_TRUE(RulesFor(Kind::NewGame).newTemple);
+	EXPECT_TRUE(RulesFor(Kind::Skirmish).newTemple);
+	EXPECT_TRUE(RulesFor(Kind::SavedGame).newTemple);
+	EXPECT_TRUE(RulesFor(Kind::Testbed).newTemple);
+	// A change of land in the same game keeps the temple
+	EXPECT_FALSE(RulesFor(Kind::Story).newTemple);
+	EXPECT_FALSE(RulesFor(Kind::FreshScripts).newTemple);
 }

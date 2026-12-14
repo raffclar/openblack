@@ -19,6 +19,7 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/PlayersSymbols.h"
 #include "Camera/Camera.h"
+#include "Common/FramePace.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/DestructionGhost.h"
@@ -152,7 +153,7 @@ void ExplosionSystem::AddShake(const glm::vec3& position, float radius, float st
 
 void ExplosionSystem::Update(float milliseconds)
 {
-	const float seconds = milliseconds / 1000.0f;
+	const float seconds = frame_pace::Seconds(std::chrono::duration<float, std::milli>(milliseconds));
 	if (Locator::entitiesRegistry::has_value())
 	{
 		auto& registry = Locator::entitiesRegistry::value();

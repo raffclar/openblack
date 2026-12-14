@@ -264,6 +264,7 @@ void GetActionTextForObject() // 104 GET_ACTION_TEXT_FOR_OBJECT
 {
 	// The game always gives the same text, which says that the text must not show. It does not remove the object from
 	// the stack.
+	Locator::vm::value().LeaveArguments();
 	Pushi(k_ActionTextForObject);
 }
 

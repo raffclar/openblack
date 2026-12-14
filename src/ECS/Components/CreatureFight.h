@@ -148,6 +148,20 @@ struct CreatureFighting
 	/// Whether the mind of the creature still has its opponent as its partner from the request for the fight. A stop of
 	/// either creature makes the mind forget the partner.
 	bool partnerInMind {true};
+	/// The game removed the opponent while the two creatures fought, and this creature did not stop yet. The removal
+	/// does not stop this creature. On its next turn, the mind of this creature finds that the opponent is gone. These
+	/// facts tell what the removed opponent was in the fight when it went.
+	struct RemovedOpponent
+	{
+		/// Whether the body of the opponent was in its duel against this creature
+		bool duels {false};
+		/// Whether the mind of the opponent had this creature as its partner
+		bool hasPartner {false};
+		/// The arena that the opponent made. It stays until a stop reaches the opponent through the partner in the mind
+		/// of this creature.
+		entt::entity arena {entt::null};
+	};
+	std::optional<RemovedOpponent> removedOpponent;
 };
 /// Whether a fighter is in one of the steps before the duel
 [[nodiscard]] constexpr bool IsLeadIn(CreatureFighting::Stage stage)

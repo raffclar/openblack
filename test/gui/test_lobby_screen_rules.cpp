@@ -342,9 +342,19 @@ TEST(LobbyScreenRules, ARefusalForTheVersionTellsThePlayerToUpdateTheGame)
 	    ecs::systems::LobbyError {
 	        .status = 409, .code = "wrong_version", .expected = "0.2.0+bbb/codec36", .download = "https://bw.zanidrak.com/"},
 	    ClientKind::Desktop, "0.1.0+aaa/codec34");
-	EXPECT_EQ(problem.box, ProblemBox::Notice);
+	// The desktop game offers to open the page of the download
+	EXPECT_EQ(problem.box, ProblemBox::AskDownload);
+	EXPECT_EQ(problem.page, "https://bw.zanidrak.com/");
 	EXPECT_EQ(problem.text, "Wrong Version. This game needs version 0.2.0+bbb/codec36. You have version 0.1.0+aaa/codec34. "
-	                        "Get the new version at bw.zanidrak.com.");
+	                        "Get the new version at bw.zanidrak.com.\nOpen this page now?");
+	// The web page has a notice only, because it loads again
+	const auto web =
+	    ProblemOf(ecs::systems::LobbyError {.status = 409, .code = "wrong_version", .expected = "0.2.0+bbb/codec36"},
+	              ClientKind::Browser);
+	EXPECT_EQ(web.box, ProblemBox::Notice);
+	// The page is the one that the service gives, else the page of the site
+	EXPECT_EQ(DownloadPageOf("https://get.test/x/", "https://site.test/"), "https://get.test/x/");
+	EXPECT_EQ(DownloadPageOf("", "https://site.test/"), "https://site.test/");
 	// The web page loads again to get the new version
 	EXPECT_EQ(VersionRefusalText(ClientKind::Browser, {.own = "0.1.0+aaa/codec34", .needed = "0.2.0+bbb/codec36"}),
 	          "Wrong Version. This game needs version 0.2.0+bbb/codec36. You have version 0.1.0+aaa/codec34. "

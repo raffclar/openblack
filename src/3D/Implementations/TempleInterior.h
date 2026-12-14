@@ -139,7 +139,7 @@ public:
 	void EnterLockedRoom(TempleRoom room) override;
 	[[nodiscard]] bool TakeGameEnded() override { return _lock.TakeEnded(); }
 	void Deactivate() override;
-	void CloseForNewLand() override;
+	void CloseForNewLand(bool newTemple) override;
 	void EnterMultiplayerFrontEnd() override;
 	void LeaveMultiplayerFrontEnd() override;
 	[[nodiscard]] bool IsMultiplayerFrontEnd() const override { return _multiplayerFrontEnd; }
@@ -195,6 +195,8 @@ private:
 	std::optional<RoomPictures> _roomPictures;
 	/// The textures of the scrolls between visits
 	TempleScrolls::KeptTextures _keptScrolls;
+	/// How far the player turned each scroll, which the temple keeps from one visit to the next
+	temple_scrolls::KeptScrolls _keptScrollPositions;
 	/// The room that the player goes into after the frame that is drawn now
 	std::optional<TempleRoom> _activateAfterFrame;
 	/// True when a tap on the entrance did the world part of the entry in its turn, before the player goes in
@@ -246,8 +248,8 @@ private:
 	TempleLight _light;
 	TempleFog _fog;
 	/// The creature's room's belts for how the creature fights, the medals for its miracles and the seeds of its best
-	/// learnt, at the points of the room's mesh, while the room is drawn. The seeds turn and pulse by `gameSeconds`.
-	void UpdateCaveTrophies(float gameSeconds);
+	/// learnt, at the points of the room's mesh, while the room is drawn. The seeds turn and pulse by `realSeconds`.
+	void UpdateCaveTrophies(float realSeconds);
 	/// The seeds go, with their effects, as the player leaves the temple
 	void ClearCaveSeeds();
 	/// How the magic scroll last worked out the creature's miracles, which the medals and seeds show; none until the

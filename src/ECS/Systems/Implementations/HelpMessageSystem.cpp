@@ -273,6 +273,11 @@ void HelpMessageSystem::Say(const help_query::Answer& answer, std::optional<mess
 	RunMessage(say.texts.first, say.texts.last, say.script, say.townNeed);
 }
 
+void HelpMessageSystem::ClearRecord()
+{
+	messages::ClearRecord(_sent, _sentTurn, _categoryTurn, _banterUsed);
+}
+
 void HelpMessageSystem::ProcessTurn()
 {
 	if (!Locator::chlapi::has_value() || !Locator::chlapi::value().IsHelpSystemOn() || !Locator::helpProfileSystem::has_value())

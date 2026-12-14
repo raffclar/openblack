@@ -327,6 +327,13 @@ const VanillaRecord* RecordOf(const VanillaWorld& world, uint32_t number, Vanill
 	const auto* record = number != 0 ? world.Record(number) : nullptr;
 	return record != nullptr && record->Is(type) ? record : nullptr;
 }
+/// The reference of a town to its creche (graveyard) of this type. A building that went is written like any other, with
+/// its destroyed word set.
+ImportedCivicRef CivicRefIn(const VanillaWorld& world, uint32_t number, VanillaType type)
+{
+	const auto* record = number != 0 ? world.Record(number) : nullptr;
+	return CivicRefOf(number, record != nullptr && record->destroyed == 0, record != nullptr && record->Is(type));
+}
 
 /// The player of a player record of the file, none for no player
 std::optional<PlayerNames> PlayerOfRecord(const VanillaWorld& world, uint32_t number)
@@ -372,6 +379,10 @@ std::optional<ImportedTown> ReadTown(const VanillaWorld& world, const VanillaRec
 	                   .belief = ReadBelief(world, record),
 	                   .desire = ReadDesire(world, record),
 	                   .tally = ReadTally(world, record)};
+	const auto creche = world.Ref(record, "creche").value_or(0);
+	town.creche = CivicRefIn(world, creche, VanillaType::Creche);
+	const auto graveyard = world.Ref(record, "graveyard").value_or(0);
+	town.graveyard = CivicRefIn(world, graveyard, VanillaType::Graveyard);
 	const auto abodes = world.Refs(record, "abodes");
 	town.abodes.assign(abodes.begin(), abodes.end());
 	const auto homeless = world.Refs(record, "homeless");
@@ -1224,6 +1235,31 @@ std::optional<ImportedTeleportStone> ReadTeleportStone(const VanillaWorld& world
 	};
 }
 
+std::vector<ImportedMissionary> ReadMissionaries(const VanillaWorld& world)
+{
+	std::vector<ImportedMissionary> missionaries;
+	for (const auto* town : world.OfType(VanillaType::Town))
+	{
+		for (const auto number : world.Refs(*town, "missionaries"))
+		{
+			const auto* record = world.Record(number);
+			const auto position = record != nullptr ? PositionOf(world, *record) : std::nullopt;
+			if (record == nullptr || !record->Is(VanillaType::MissionaryControl) || !position.has_value())
+			{
+				continue;
+			}
+			missionaries.push_back({
+			    .number = record->number,
+			    .town = town->number,
+			    .villager = world.Ref(*record, "missionaryVillager").value_or(0),
+			    .reaction = world.Ref(*record, "missionaryReaction").value_or(0),
+			    .position = *position,
+			});
+		}
+	}
+	return missionaries;
+}
+
 ImportedSpellCaster CasterOfSpell(const VanillaWorld& world, const ImportedHeldSpell& spell)
 {
 	using Kind = ImportedSpellCaster::Kind;
@@ -1957,6 +1993,44 @@ void MarkDancersAndWorshippers(ImportedTowns& imported)
 	}
 }
 } // namespace
+
+ImportedCivicRef CivicRefOf(uint32_t number, bool stands, bool ownKind)
+{
+	if (number == 0)
+	{
+		return {};
+	}
+	if (!stands)
+	{
+		return {.hold = CivicHold::Gone, .number = number};
+	}
+	return {.hold = ownKind ? CivicHold::Own : CivicHold::StandIn, .number = number};
+}
+
+void PutCivicRef(const ImportedCivicRef& ref, entt::entity made, entt::entity& building, bool& holdsStandIn)
+{
+	switch (ref.hold)
+	{
+	case CivicHold::None:
+		break;
+	case CivicHold::Own:
+		if (made != entt::null)
+		{
+			building = made;
+			holdsStandIn = false;
+		}
+		break;
+	case CivicHold::StandIn:
+		// The town's people use the building that stands in as they use it in the game
+		building = made;
+		holdsStandIn = made == entt::null;
+		break;
+	case CivicHold::Gone:
+		building = entt::null;
+		holdsStandIn = true;
+		break;
+	}
+}
 
 ImportedTowns ReadTowns(const VanillaWorld& world)
 {

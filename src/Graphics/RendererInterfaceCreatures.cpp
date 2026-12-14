@@ -41,6 +41,7 @@
 #include "EngineConfig.h"
 #include "Graphics/DrawLoadBlock.h"
 #include "Graphics/DrawnFrame.h"
+#include "Graphics/FilmGlows.h"
 #include "Graphics/FrameBuffer.h"
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/InstanceDesc.h"
@@ -135,7 +136,7 @@ void Renderer::CollectInterfaceCreatures(DrawnCreatures& creatures, const DrawSc
 		};
 		if (const auto* morph = desc.entities.TryGet<const ecs::components::CreatureMorph>(wanted.creature); morph != nullptr)
 		{
-			drawn.shape = ShapeOf(creature->species, morph->drawn);
+			drawn.shape = ShapeOf(creature->species, morph->vertices);
 			if (const auto skins = _creatureSkins.find(wanted.creature); skins != _creatureSkins.end())
 			{
 				drawn.shape->skins = skins->second.drawn;
@@ -287,7 +288,7 @@ void Renderer::CollectMenuCreature(DrawnCreatures& creatures) const
 	};
 	if (morph != nullptr)
 	{
-		kept.shape = ShapeOf(creature->species, morph->drawn);
+		kept.shape = ShapeOf(creature->species, morph->vertices);
 		if (const auto skins = _drawnCreatureSkins.find(copy->creature); skins != _drawnCreatureSkins.end())
 		{
 			kept.shape->skins = skins->second.drawn;
@@ -375,6 +376,7 @@ void Renderer::FillFilmCreature(DrawnFrame& frame, const interface_creatures::Fi
 	film.reset();
 	// The film's motes, which the film's effects draw with its stars
 	_filmParticleFrame.Clear();
+	_filmGlowModels.clear();
 	if (Locator::liquidParticleSystem::has_value())
 	{
 		Locator::liquidParticleSystem::value().CollectDrawFrame(_filmParticleFrame);
@@ -419,7 +421,7 @@ void Renderer::FillFilmCreature(DrawnFrame& frame, const interface_creatures::Fi
 	    .model = creature::PlacementMatrix(transform->position, transform->rotation, transform->scale),
 	    .mesh = mesh->id,
 	    .bones = std::vector<glm::mat4>(bones.begin(), bones.end()),
-	    .shape = ShapeOf(creature->species, morph->drawn),
+	    .shape = ShapeOf(creature->species, morph->vertices),
 	    .eyes = std::nullopt,
 	    .hair = std::nullopt,
 	    .position = transform->position,
@@ -451,6 +453,9 @@ void Renderer::FillFilmCreature(DrawnFrame& frame, const interface_creatures::Fi
 	if (const auto* glows = copies.TryGet<const ecs::components::CreatureHandGlows>(shown.copy); glows != nullptr)
 	{
 		kept.handGlows = *glows;
+		// The glows go into the sort of the film's effects, each at its own place, as the stars and the motes do
+		_filmGlowModels = film_glows::Add(_filmParticleFrame, *glows, glm::vec3(glm::inverse(shown.view)[3]),
+		                                  GlowShellHalfDiagonal(), Locator::config::value().maximumDetail);
 	}
 	film = std::move(kept);
 }
@@ -556,11 +561,6 @@ void Renderer::DrawFilmCopy(const DrawSceneDesc& desc, const interface_creatures
 		                 colours.light, colours.added);
 		// The next hair with the environment map takes these colours
 		_hairLightCarried = colours;
-	}
-	// The glows on its hands
-	if (copy.handGlows.has_value())
-	{
-		DrawCreatureHandGlows(static_cast<uint16_t>(RenderPass::FilmCreature), *copy.handGlows, shown.projection, false, 0);
 	}
 }
 

@@ -25,7 +25,7 @@ GestureSystemInterface::Frame Frame(float seconds)
 {
 	// The interface got one place of the pointer in the frame
 	GestureSystemInterface::Frame frame {
-	    .seconds = seconds, .places = {{100.0f, 100.0f}}, .view = {.screenSize = {1024.0f, 768.0f}}};
+	    .seconds = seconds, .places = {{100.0f, 100.0f}}, .view = {.screenSize = {800.0f, 600.0f}}};
 	// A flat land under the whole screen
 	frame.view.landAt = [](glm::vec2 pixel) { return std::optional<glm::vec3>(glm::vec3(pixel.x, 0.0f, pixel.y)); };
 	return frame;
@@ -59,7 +59,7 @@ TEST(GestureSystem, TakesASampleAtEachPlaceOfThePointer)
 	frame.places = {{100.0f, 100.0f}, {140.0f, 100.0f}, {180.0f, 100.0f}};
 	system.Update(frame);
 	ASSERT_EQ(system.GetPath().Count(), 3u);
-	// On a screen 768 high the path uses its pixels
+	// On the default screen of 800x600 the path uses its pixels
 	EXPECT_EQ(system.GetPath().At(0).screen, glm::vec2(100.0f, 100.0f));
 	EXPECT_EQ(system.GetPath().At(2).screen, glm::vec2(180.0f, 100.0f));
 	// A frame without a place takes no sample
@@ -79,7 +79,7 @@ TEST(GestureSystem, OnAWindowOfAnotherHeightThePlacesGoToTheScreenThatThePathUse
 {
 	GestureSystem system;
 	auto frame = Frame(k_FrameSeconds);
-	frame.view.screenSize = {2048.0f, 1536.0f};
+	frame.view.screenSize = {1600.0f, 1200.0f};
 	frame.places = {{400.0f, 300.0f}};
 	system.Update(frame);
 	ASSERT_EQ(system.GetPath().Count(), 1u);

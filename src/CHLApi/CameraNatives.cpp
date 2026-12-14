@@ -51,6 +51,7 @@
 #include "CHLApi/NativeHelpers.h"
 #include "CHLApi/Natives.h"
 #include "Camera/Camera.h"
+#include "Camera/DualCameraModel.h"
 #include "Camera/ForcedTurnPoint.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Common/GUtilsAngle.h"
@@ -133,6 +134,15 @@ void CountCameraOrder()
 {
 	++Locator::entitiesRegistry::value().Context().scriptCameraOrders;
 }
+
+namespace
+{
+/// The height of the land, where the cameras of the scripts stay above it
+float GroundAt(float x, float z)
+{
+	return Locator::terrainSystem::value().GetHeightAt(glm::vec2(x, z));
+}
+} // namespace
 
 /// The script's camera, for a command that gives it an order
 ScriptCameraModel* OrderedScriptCamera()
@@ -361,13 +371,16 @@ namespace
 {
 /// A thing a script tells to face a point turns to it: a villager or another living thing at once, with its walk; a
 /// creature is left to its own turning; anything else that stands on the land is turned at once about the upright,
-/// keeping any lean it has
+/// keeping any lean it has. The angle is from the map position of the thing, not from the point where it shows.
 void FacePoint(entt::entity object, glm::vec3 point)
 {
 	auto& registry = Locator::entitiesRegistry::value();
+	const auto facing = [&registry, object, point]() {
+		return script::property_rules::FacingAngle(ecs::thing_map_place::FlatOf(registry, object), glm::vec2(point.x, point.z));
+	};
 	if (IsDirectableVillager(object))
 	{
-		Locator::livingActionSystem::value().VillagerFace(object, glm::vec2(point.x, point.z));
+		Locator::livingActionSystem::value().VillagerSetYAngle(object, facing());
 		return;
 	}
 	auto* transform = registry.TryGet<Transform>(object);
@@ -388,8 +401,7 @@ void FacePoint(entt::entity object, glm::vec3 point)
 		}
 		return;
 	}
-	const float angle = script::property_rules::FacingAngle(glm::vec2(transform->position.x, transform->position.z),
-	                                                        glm::vec2(point.x, point.z));
+	const float angle = facing();
 	if (IsLivingThing(object))
 	{
 		TurnLivingThing(object, *transform, angle);
@@ -521,7 +533,7 @@ ScriptCameraModel::DualSubject DualSubjectOf(entt::entity thing)
 		        const bool modelled =
 		            !registry.AllOf<ecs::components::ScriptMarker>(thing) && !IsScriptContainer(registry, thing);
 		        return script_camera::DualThing {
-		            .position = transform->position,
+		            .position = ecs::thing_map_place::PointOf(registry, thing),
 		            .height = IsWorldObject(thing) ? ScriptHeightOf(thing) : 0.0f,
 		            .radius = modelled ? ecs::systems::object_measures::TwoDRadius(registry, thing)
 		                               : script_camera::k_DualNoModelRadius,
@@ -548,10 +560,19 @@ void StartDualCamera() // 093 START_DUAL_CAMERA
 {
 	const auto things = PopDualThings();
 	auto* camera = OrderedScriptCamera();
-	if (things.has_value() && camera != nullptr)
+	if (!things.has_value())
 	{
-		// The camera keeps both things in view, from the side of the line between them, until the script lets it go
+		return;
+	}
+	// The camera keeps both things in view, from the side of the line between them, until the script lets it go
+	if (camera != nullptr)
+	{
 		camera->StartDualView(DualSubjectOf(things->first), DualSubjectOf(things->second));
+	}
+	// With no script camera, the two-thing camera takes the camera from the camera that is there
+	else
+	{
+		dual_camera::Start(Locator::camera::value(), DualSubjectOf(things->first), DualSubjectOf(things->second), GroundAt);
 	}
 }
 
@@ -559,9 +580,17 @@ void UpdateDualCamera() // 094 UPDATE_DUAL_CAMERA
 {
 	const auto things = PopDualThings();
 	auto* camera = OrderedScriptCamera();
-	if (things.has_value() && camera != nullptr)
+	if (!things.has_value())
+	{
+		return;
+	}
+	if (camera != nullptr)
 	{
 		camera->UpdateDualView(DualSubjectOf(things->first), DualSubjectOf(things->second));
+	}
+	else if (auto* dual = dual_camera::Get(Locator::camera::value()); dual != nullptr)
+	{
+		dual->UpdateDualView(DualSubjectOf(things->first), DualSubjectOf(things->second));
 	}
 }
 
@@ -572,6 +601,11 @@ void ReleaseDualCamera() // 095 RELEASE_DUAL_CAMERA
 	{
 		camera->ReleaseDualView();
 	}
+	// With no script camera, the camera that the two-thing camera took over from continues when the last one lets go
+	else
+	{
+		dual_camera::Release(Locator::camera::value());
+	}
 }
 
 void CreateDualCameraWithPoint() // 105 CREATE_DUAL_CAMERA_WITH_POINT
@@ -579,11 +613,16 @@ void CreateDualCameraWithPoint() // 105 CREATE_DUAL_CAMERA_WITH_POINT
 	const auto point = PopVec();
 	const auto thing = PopObject();
 	// The game does not check the thing. A camera on a thing that is not there lets go at the next turn.
+	// The camera keeps the thing and the point in view, from the side of the line between them, until the script lets it
+	// go
 	if (auto* camera = OrderedScriptCamera(); camera != nullptr)
 	{
-		// The camera keeps the thing and the point in view, from the side of the line between them, until the script lets
-		// it go
 		camera->StartDualViewWithPoint(DualSubjectOf(thing), point);
+	}
+	// With no script camera, the two-thing camera takes the camera from the camera that is there
+	else
+	{
+		dual_camera::StartWithPoint(Locator::camera::value(), DualSubjectOf(thing), point, GroundAt);
 	}
 }
 
@@ -624,9 +663,11 @@ std::optional<script_camera::View> FaceViewOf(entt::entity object, float distanc
 	{
 		ScriptMessage("Invalid heading");
 	}
-	return script_camera::FaceView(
-	    {.position = transform->position, .height = IsWorldObject(object) ? ScriptHeightOf(object) : 0.0f, .facing = facing},
-	    distance);
+	// The camera looks at the map position of the thing, at the height of the land there plus its altitude
+	return script_camera::FaceView({.position = ecs::thing_map_place::PointOf(registry, object),
+	                                .height = IsWorldObject(object) ? ScriptHeightOf(object) : 0.0f,
+	                                .facing = facing},
+	                               distance);
 }
 
 /// The script's camera for a command that sends it to face a thing, complained of when it is missing, in the temple or
@@ -922,11 +963,11 @@ void SetFocusOnObject() // 302 SET_FOCUS_ON_OBJECT
 		}
 		return;
 	}
-	// Anything else turns at once to face where the thing stands, as SET_FOCUS turns it to face a point; a marker or a
-	// group doesn't turn
+	// Anything else turns at once to face the map position of the thing, as SET_FOCUS turns it to face a point; a marker
+	// or a group does not turn
 	if (!registry.AllOf<ecs::components::ScriptMarker>(object) && !IsScriptContainer(registry, object))
 	{
-		FacePoint(object, targetTransform->position);
+		FacePoint(object, ecs::thing_map_place::PointOf(registry, target));
 	}
 }
 
@@ -982,14 +1023,14 @@ void GameThingCanViewCamera() // 339 GAME_THING_CAN_VIEW_CAMERA
 	{
 		// A creature looks with its head, not with the way its body faces
 		const auto look = ecs::creature_sight::LookHeading(registry, object);
-		const auto at = map_coords::FromMetres(glm::vec2(transform->position.x, transform->position.z));
+		// It looks from the map position of its last turn
+		const auto at = ecs::thing_map_place::Of(registry, object);
 		Pushb(script::lesson_natives::CreatureSeesCamera(at, map_coords::FromMetres(glm::vec2(eye.x, eye.z)), look.GameAngle(),
 		                                                 degrees));
 		return;
 	}
-	// The thing sees from its place on the map in the way it faces
-	const auto place = glm::vec3(map_coords::Quantise(transform->position.x), transform->position.y,
-	                             map_coords::Quantise(transform->position.z));
+	// The thing sees from its map position, at its height above the land there, in the way it faces
+	const auto place = ecs::thing_map_place::PointOf(registry, object);
 	const float yAngle =
 	    IsLivingThing(object) ? LivingAngleOf(object, *transform) : ecs::placed_turn::AnglesOf(registry, object).y;
 	Pushb(script::lesson_natives::InViewCone(place, yAngle, script::lesson_natives::HalfViewAngle(degrees), eye));

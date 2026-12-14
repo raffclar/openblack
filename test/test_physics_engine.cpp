@@ -8,8 +8,10 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 
 #include <algorithm>
+#include <bit>
 #include <limits>
 #include <numbers>
 #include <sstream>
@@ -611,6 +613,18 @@ TEST(PhysicsPairs, WhoTestsAgainstWhom)
 	EXPECT_TRUE(TestsPoints(PairMember {.radius = 1.0f, .object = 8}, load));
 }
 
+TEST(PhysicsPairs, TheReachTestAddsTheSquaresFromZToXAsTheGameDoes)
+{
+	const auto value = [](uint32_t bits) { return std::bit_cast<float>(bits); };
+	// The squares added from x to z come out one step lower than from z to x, so only the game's order puts these two
+	// bodies out of reach
+	const PairMember first {
+	    .centre = {value(1084365853u), value(3237916604u), value(1049908760u)}, .radius = value(1086430416u), .object = 1};
+	const PairMember second {
+	    .centre = {value(3230799704u), value(3233732007u), value(1079626283u)}, .radius = value(1082689030u), .object = 2};
+	EXPECT_FALSE(TestsPoints(first, second));
+}
+
 TEST(PhysicsConstantsFile, KeepsThePartOfARowReadBeforeABadNumber)
 {
 	std::istringstream text("3 2\n1 2 3 x 5 6\n");
@@ -981,6 +995,33 @@ TEST(PhysicsShapes, TheCentreOfMassOfATreeOrALivingThingDividesTheShareByTheScal
 	EXPECT_EQ(shapes::LivingBody(shapes::Living::Animal, k_Height, 1.0f, k_Scale).centreOfMass.y, (0.5f / k_Scale) * k_Height);
 }
 
+// The physical shield's dome makes its body at its full size and not turned. Each point then stands over the land as
+// far as the dome's middle does.
+TEST(PhysicsShapes, AnUnturnedModelOnASlopeLiftsEachPointByTheRiseOfTheLand)
+{
+	const std::vector<glm::vec3> positions {{-10.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}, {0.0f, 12.0f, 0.0f}, {0.0f, 0.0f, 9.0f}};
+	const std::vector<uint32_t> triangles {0, 1, 2, 0, 2, 3};
+	const std::vector<shapes::ModelPart> parts {
+	    {.positions = positions, .indices = triangles, .isPhysics = true, .nearestDetail = true},
+	};
+	constexpr float k_Scale = 1.7f;
+	constexpr float k_Slope = 0.25f;
+	const glm::vec3 origin {500.0f, 30.0f, 400.0f};
+	const FakeLand land(4.0f, k_Slope);
+	const auto lifts = shapes::LandLifts(parts, glm::mat3(1.0f) * k_Scale, origin, k_Scale, land);
+	ASSERT_EQ(lifts.size(), positions.size());
+	for (std::size_t i = 0; i < positions.size(); ++i)
+	{
+		// At the scale of the body, the lift is the rise of the land from the middle to the point
+		EXPECT_NEAR(lifts[i] * k_Scale, k_Slope * positions[i].x * k_Scale, 1e-3f) << i;
+	}
+	// The low side goes down and the high side goes up; the points on the line of the middle stay
+	EXPECT_LT(lifts[0], 0.0f);
+	EXPECT_GT(lifts[1], 0.0f);
+	EXPECT_EQ(lifts[2], 0.0f);
+	EXPECT_EQ(lifts[3], 0.0f);
+}
+
 TEST(PhysicsShapes, AModelOnTheLandLiftsItsVerticesInModelUnits)
 {
 	const std::vector<glm::vec3> positions {{0.3f, 0.2f, -1.1f}, {1.7f, 0.9f, 0.4f}, {-2.9f, 0.1f, 2.3f}};
@@ -1012,4 +1053,29 @@ TEST(PhysicsShapes, AModelOnTheLandLiftsItsVerticesInModelUnits)
 		radius = std::max(radius, std::sqrt((point.z * point.z + point.y * point.y) + point.x * point.x));
 	}
 	EXPECT_EQ(lifted.radius, radius);
+}
+
+TEST(PhysicsBody, AVectorWithEachPartZeroOrNotANumberStaysAsItIs)
+{
+	constexpr float k_NaN = std::numeric_limits<float>::quiet_NaN();
+
+	// The game makes a vector a unit vector only when a part is a number that is not zero
+	const auto kept = UnitOrKept(glm::vec3(k_NaN, 0.0f, 0.0f));
+	EXPECT_TRUE(std::isnan(kept.x));
+	EXPECT_EQ(kept.y, 0.0f);
+	EXPECT_EQ(kept.z, 0.0f);
+	EXPECT_EQ(UnitOrKept(glm::vec3(0.0f)), glm::vec3(0.0f));
+
+	// The game adds the squares from z to x and multiplies each part by the inverse of the length
+	const glm::vec3 v(3.0f, 0.1f, 4.0f);
+	const float share = 1.0f / std::sqrt((v.z * v.z + v.y * v.y) + v.x * v.x);
+	EXPECT_EQ(UnitOrKept(v), v * share);
+}
+
+TEST(PhysicsShapes, AMassLessThanTheLeastOrNotANumberTakesTheLeastMass)
+{
+	EXPECT_EQ(shapes::AtLeastMinMass(std::numeric_limits<float>::quiet_NaN()), shapes::k_MinMass);
+	EXPECT_EQ(shapes::AtLeastMinMass(0.001f), shapes::k_MinMass);
+	EXPECT_EQ(shapes::AtLeastMinMass(shapes::k_MinMass), shapes::k_MinMass);
+	EXPECT_EQ(shapes::AtLeastMinMass(82.5f), 82.5f);
 }

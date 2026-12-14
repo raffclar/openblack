@@ -215,6 +215,35 @@ class TurnsOfTwoLands(unittest.TestCase):
         self.assertEqual(turns[10], f"{10:016x}")
         self.assertEqual(turns[11], f"{101:016x}")
 
+    def test_the_server_checksums_stop_at_the_first_land_change_of_the_editor(self):
+        lines = [f"turn {turn} checksum {turn:016x}" for turn in range(5, 8)]
+        lines.append("After turn 7, the player of god 0 started the room again on the land Land1.txt: the game starts again")
+        lines += [f"turn {turn} checksum {turn + 100:016x}" for turn in range(1, 4)]
+        with tempfile.TemporaryDirectory() as folder:
+            log = os.path.join(folder, "server.log")
+            with open(log, "w", encoding="utf-8") as file:
+                file.write(chr(10).join(lines) + chr(10))
+            whole = net_check.server_checksums(log)
+            cut = net_check.server_checksums(log, "started the room again on the land")
+        self.assertEqual(sorted(whole), [1, 2, 3, 5, 6, 7])
+        self.assertEqual(sorted(cut), [5, 6, 7])
+        self.assertEqual(cut[5], f"{5:016x}")
+
+    def test_a_land_change_after_a_restart_of_the_server_is_in_the_log_of_the_new_server(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old = os.path.join(folder, "server.log")
+            new = os.path.join(folder, "server-restarted.log")
+            client = os.path.join(folder, "client.log")
+            with open(old, "w", encoding="utf-8") as file:
+                file.write("After turn 3, the player of god 0 started the room again on the land landgen:7: x" + chr(10))
+            with open(new, "w", encoding="utf-8") as file:
+                file.write("After turn 9, the player of god 0 started the room again on the land Land1.txt: x" + chr(10))
+            with open(client, "w", encoding="utf-8") as file:
+                file.write("net: The game server started the game again on the land a" + chr(10))
+                file.write("net: The game server started the game again on the land b" + chr(10))
+            self.assertFalse(net_check.world_change_lines(old, [client])["same"])
+            self.assertTrue(net_check.world_change_lines(old, [client], new)["same"])
+
     def test_the_record_of_a_client_falls_to_the_turns_of_the_new_land(self):
         with tempfile.TemporaryDirectory() as folder:
             with open(os.path.join(folder, "client.log"), "w", encoding="utf-8") as log:
@@ -266,6 +295,24 @@ class LinuxServerCommand(unittest.TestCase):
             if saved is not None:
                 os.environ["SENTRY_DSN"] = saved
         self.assertIn(f"SENTRY_DSN={net_check.NO_REPORTS_DSN}", result)
+
+    def test_the_probe_asks_the_server_for_its_version_with_a_developer_option(self):
+        result = net_check.linux_server_tools_probe("E:/srv", "image:1")
+        inner = result[result.index("image:1") + 1:]
+        self.assertEqual(inner, ["/srv/openblack-server", "--seed", "1", "--version"])
+        self.assertIn(f"{os.path.abspath('E:/srv')}:/srv:ro", result)
+
+    def test_a_shipping_server_has_no_developer_tools(self):
+        output = ("This build has no developer tools: it ignores the option --seed\n"
+                  "openblack-server 0.1.0 (build id abc)\n")
+        self.assertIs(net_check.developer_tools_of_probe(0, output), False)
+
+    def test_a_server_with_the_developer_tools_takes_the_option(self):
+        self.assertIs(net_check.developer_tools_of_probe(0, "openblack-server 0.1.0 (build id abc)\n"), True)
+
+    def test_a_server_that_did_not_answer_is_not_known(self):
+        self.assertIsNone(net_check.developer_tools_of_probe(125, "Unable to find image 'image:1' locally\n"))
+        self.assertIsNone(net_check.developer_tools_of_probe(0, ""))
 
 
 def rejoin_server_lines(back_at=500, defeated=False):
@@ -442,6 +489,66 @@ class ServerSilences(unittest.TestCase):
         self.assertEqual(seen["starts"], 1)
         self.assertEqual(seen["limit"], 1)
         self.assertEqual(seen["ends"], [{"after_ms": 30044, "commands": 0}])
+
+
+
+@unittest.skipIf(net_check is None, "net_check needs the cryptography package")
+class LandgenHashLines(unittest.TestCase):
+    """The case island-landgen: each client must have the hash of each generated land of the server"""
+
+    def write(self, folder, name, lines):
+        path = os.path.join(folder, name)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write("".join(line + "\n" for line in lines))
+        return path
+
+    def test_clients_with_the_hash_of_the_server_are_the_same(self):
+        with tempfile.TemporaryDirectory() as folder:
+            server = self.write(folder, "server.log", ["The server's generated land has the hash 0123456789abcdef"])
+            client = self.write(folder, "client.log", ["The generated land has the hash of the game server: 0123456789abcdef"])
+            self.assertTrue(net_check.landgen_hash_lines(server, [client, client])["same"])
+
+    def test_a_client_that_refused_its_land_is_not_the_same(self):
+        with tempfile.TemporaryDirectory() as folder:
+            server = self.write(folder, "server.log", ["The server's generated land has the hash 0123456789abcdef"])
+            good = self.write(folder, "good.log", ["The generated land has the hash of the game server: 0123456789abcdef"])
+            bad = self.write(folder, "bad.log", ["The generated land is not the land of the game server: other hash"])
+            self.assertFalse(net_check.landgen_hash_lines(server, [good, bad])["same"])
+            # A server with no generated land is not a check that passed
+            empty = self.write(folder, "empty.log", [])
+            self.assertFalse(net_check.landgen_hash_lines(empty, [good])["same"])
+
+
+@unittest.skipIf(net_check is None, "net_check needs the cryptography package")
+class WindowSizeChanges(unittest.TestCase):
+    def write_log(self, folder, lines):
+        log = os.path.join(folder, "client.log")
+        with open(log, "w", encoding="utf-8") as file:
+            file.write("".join(line + "\n" for line in lines))
+        return log
+
+    def test_a_log_with_no_change_of_the_window_gives_no_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = self.write_log(folder, ["[game] [info] net: Network game: 100 turns compared with the server"])
+            self.assertEqual(net_check.window_size_changes(log), [])
+
+    def test_each_change_of_the_window_gives_one_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = self.write_log(folder, [
+                "[game] [info] [GameView.cpp:327] The game draws at the new window size 2076x1143",
+                "[game] [info] net: Network game: 400 turns compared with the server, 400 the same",
+                "[game] [info] [GameView.cpp:327] The game draws at the new window size 216x1355",
+            ])
+            changes = net_check.window_size_changes(log)
+            self.assertEqual(len(changes), 2)
+            self.assertTrue(changes[1].endswith("216x1355"))
+
+    def test_a_missing_log_gives_no_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(net_check.window_size_changes(os.path.join(folder, "client.log")), [])
+
+    def test_the_exit_code_of_an_input_that_is_not_judged_is_not_a_pass_or_a_fault(self):
+        self.assertNotIn(net_check.EXIT_INPUT_NOT_JUDGED, (0, 1))
 
 
 if __name__ == "__main__":

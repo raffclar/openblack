@@ -260,7 +260,7 @@ TEST(TattooEditorSystem, TheViewTurnsOnlyWhileOpen)
 	Fixture f;
 	const creature_tattoo_editor::Orbit view {.eye = {10.0f, 5.0f, 0.0f}, .focus = {0.0f, 0.0f, 0.0f}};
 	f.editor.Open(k_Creature, view);
-	f.editor.Steer({100, 100}, {0, 100}, 16.0f);
+	f.editor.Steer({100, 100}, {0, 100}, 0.016f);
 	f.editor.Update(16.0f);
 	EXPECT_NE(f.editor.GetView().eye, view.eye);
 	f.editor.Close();

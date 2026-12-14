@@ -69,3 +69,53 @@ TEST(ThreadPriority, DoesNothingOnOtherSystems)
 	});
 }
 #endif
+
+using openblack::thread_priority::ProcessLevel;
+using openblack::thread_priority::ProcessScope;
+using openblack::thread_priority::Program;
+using openblack::thread_priority::System;
+
+TEST(ThreadPriority, OnlyTheWindowsDesktopGameRaisesTheProcess)
+{
+	EXPECT_EQ(ProcessLevel(System::Windows, Program::DesktopGame), Level::AboveNormal);
+	EXPECT_EQ(ProcessLevel(System::Windows, Program::DedicatedServer), Level::Normal);
+	EXPECT_EQ(ProcessLevel(System::Windows, Program::Other), Level::Normal);
+	for (const auto system : {System::Linux, System::MacOS, System::Web})
+	{
+		for (const auto program : {Program::DesktopGame, Program::DedicatedServer, Program::Other})
+		{
+			EXPECT_EQ(ProcessLevel(system, program), Level::Normal);
+		}
+	}
+}
+
+TEST(ThreadPriority, NormalDoesNotChangeTheProcess)
+{
+#if defined(_WIN32)
+	const DWORD before = GetPriorityClass(GetCurrentProcess());
+#endif
+	const ProcessScope scope(Level::Normal);
+	EXPECT_FALSE(scope.Changed());
+#if defined(_WIN32)
+	EXPECT_EQ(GetPriorityClass(GetCurrentProcess()), before);
+#endif
+}
+
+#if defined(_WIN32)
+TEST(ThreadPriority, GivesTheProcessTheClassAndThenThePreviousClass)
+{
+	const DWORD before = GetPriorityClass(GetCurrentProcess());
+	{
+		const ProcessScope scope(Level::AboveNormal);
+		EXPECT_TRUE(scope.Changed());
+		EXPECT_EQ(GetPriorityClass(GetCurrentProcess()), static_cast<DWORD>(ABOVE_NORMAL_PRIORITY_CLASS));
+	}
+	EXPECT_EQ(GetPriorityClass(GetCurrentProcess()), before);
+}
+#else
+TEST(ThreadPriority, ProcessScopeDoesNothingOnOtherSystems)
+{
+	const ProcessScope scope(Level::AboveNormal);
+	EXPECT_FALSE(scope.Changed());
+}
+#endif

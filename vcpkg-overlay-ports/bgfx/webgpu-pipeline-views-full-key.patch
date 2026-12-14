@@ -1,0 +1,535 @@
+diff --git a/bgfx/src/renderer.h b/bgfx/src/renderer.h
+index 35fca2f..730f84d 100644
+--- a/bgfx/src/renderer.h
++++ b/bgfx/src/renderer.h
+@@ -555,11 +555,12 @@ namespace bgfx
+ 		uint16_t m_invViewProjCached;
+ 	};
+ 
+-	template <typename Ty, uint16_t MaxHandleT>
++	// The cache finds an entry by its key. A key type other than uint64_t has a hash() function and operator==.
++	template <typename Ty, uint16_t MaxHandleT, typename KeyT = uint64_t>
+ 	class StateCacheLru
+ 	{
+ 	public:
+-		Ty* add(uint64_t _key, const Ty& _value, uint16_t _parent)
++		Ty* add(const KeyT& _key, const Ty& _value, uint16_t _parent)
+ 		{
+ 			uint16_t handle = m_alloc.alloc();
+ 			if (UINT16_MAX == handle)
+@@ -580,9 +581,9 @@ namespace bgfx
+ 			return bx::addressOf(m_data[handle].m_value);
+ 		}
+ 
+-		Ty* find(uint64_t _key)
++		Ty* find(const KeyT& _key)
+ 		{
+-			HashMap::iterator it = m_hashMap.find(_key);
++			typename HashMap::iterator it = m_hashMap.find(_key);
+ 			if (it != m_hashMap.end() )
+ 			{
+ 				uint16_t handle = it->second;
+@@ -593,9 +594,9 @@ namespace bgfx
+ 			return NULL;
+ 		}
+ 
+-		void invalidate(uint64_t _key)
++		void invalidate(const KeyT& _key)
+ 		{
+-			HashMap::iterator it = m_hashMap.find(_key);
++			typename HashMap::iterator it = m_hashMap.find(_key);
+ 			if (it != m_hashMap.end() )
+ 			{
+ 				uint16_t handle = it->second;
+@@ -655,12 +656,12 @@ namespace bgfx
+ 		}
+ 
+ 	private:
+-		typedef stl::unordered_map<uint64_t, uint16_t> HashMap;
++		typedef stl::unordered_map<KeyT, uint16_t> HashMap;
+ 		HashMap m_hashMap;
+ 		bx::HandleAllocLruT<MaxHandleT> m_alloc;
+ 		struct Data
+ 		{
+-			uint64_t m_hash;
++			KeyT     m_hash;
+ 			Ty m_value;
+ 			uint16_t m_parent;
+ 		};
+@@ -668,6 +669,13 @@ namespace bgfx
+ 		Data m_data[MaxHandleT];
+ 	};
+ 
++	// The 64-bit value of a cache key that StateCacheFuncT::validate gets. A key type other than uint64_t has its own
++	// stateCacheKey() function.
++	inline uint64_t stateCacheKey(uint64_t _key)
++	{
++		return _key;
++	}
++
+ 	template<typename Ty>
+ 	struct StateCacheFuncT
+ 	{
+@@ -681,18 +689,19 @@ namespace bgfx
+ 		}
+ 	};
+ 
+-	template<typename Ty>
++	// The cache finds an entry by its key. A key type other than uint64_t has a hash() function and operator==.
++	template<typename Ty, typename KeyT = uint64_t>
+ 	class StateCacheT
+ 	{
+ 	public:
+-		void add(uint64_t _key, Ty _value, uint16_t _parent = UINT16_MAX)
++		void add(const KeyT& _key, Ty _value, uint16_t _parent = UINT16_MAX)
+ 		{
+ 			invalidate(_key);
+-			StateCacheFuncT<Ty>::validate(_value, _key);
++			StateCacheFuncT<Ty>::validate(_value, stateCacheKey(_key) );
+ 			m_hashMap.insert(stl::make_pair(_key, Data{_value, _parent}) );
+ 		}
+ 
+-		Ty find(uint64_t _key)
++		Ty find(const KeyT& _key)
+ 		{
+ 			typename HashMap::iterator it = m_hashMap.find(_key);
+ 			if (it != m_hashMap.end() )
+@@ -703,7 +712,7 @@ namespace bgfx
+ 			return Ty(0);
+ 		}
+ 
+-		void invalidate(uint64_t _key)
++		void invalidate(const KeyT& _key)
+ 		{
+ 			typename HashMap::iterator it = m_hashMap.find(_key);
+ 			if (it != m_hashMap.end() )
+@@ -753,7 +762,7 @@ namespace bgfx
+ 			uint16_t m_parent;
+ 		};
+ 
+-		typedef stl::unordered_map<uint64_t, Data> HashMap;
++		typedef stl::unordered_map<KeyT, Data> HashMap;
+ 		HashMap m_hashMap;
+ 	};
+ 
+diff --git a/bgfx/src/renderer_webgpu.cpp b/bgfx/src/renderer_webgpu.cpp
+index 5721885..ea75890 100644
+--- a/bgfx/src/renderer_webgpu.cpp
++++ b/bgfx/src/renderer_webgpu.cpp
+@@ -2558,13 +2558,13 @@ WGPU_IMPORT
+ 			renderBind.clear();
+ 			renderBind.m_bind[0].setTexture(_textureHandle, BGFX_SAMPLER_POINT|BGFX_SAMPLER_UVW_CLAMP);
+ 
+-			bx::HashMurmur3 murmur;
+-			murmur.begin();
+-			murmur.add(programHandle.idx);
+-			murmur.add(texture.m_fmt);
+-			const uint32_t hash = murmur.end();
++			PipelineKey key;
++			key.begin();
++			key.add(programHandle.idx);
++			key.add(texture.m_fmt);
++			key.end();
+ 
+-			RenderPipeline* renderPipeline = m_renderPipelineCache.find(hash);
++			RenderPipeline* renderPipeline = m_renderPipelineCache.find(key);
+ 
+ 			if (NULL == renderPipeline)
+ 			{
+@@ -2650,7 +2650,7 @@ WGPU_IMPORT
+ 				const WGPURenderPipeline pipeline = WGPU_CHECK(wgpuDeviceCreateRenderPipeline(m_device, &renderPipelineDesc) );
+ 
+ 				renderPipeline = m_renderPipelineCache.add(
+-					  hash
++					  key
+ 					, {
+ 						.bindGroupLayout = bindGroupLayout,
+ 						.pipeline        = pipeline,
+@@ -3495,7 +3495,7 @@ WGPU_IMPORT
+ 			return true;
+ 		}
+ 
+-		void addBindingFormats(bx::HashMurmur3& _murmur, const ProgramWGPU& _program, const RenderBind& _renderBind) const
++		void addBindingFormats(PipelineKey& _murmur, const ProgramWGPU& _program, const RenderBind& _renderBind) const
+ 		{
+ 			for (uint32_t stage = 0; stage < BGFX_CONFIG_MAX_TEXTURE_SAMPLERS; ++stage)
+ 			{
+@@ -3517,7 +3517,7 @@ WGPU_IMPORT
+ 		// Adds the values of the bindings that fillBindGroupLayoutEntry reads, other than the formats that
+ 		// addBindingFormats adds: if a sampler stage has a texture, if the sampler reads the stencil, and the
+ 		// access of an image.
+-		void addBindingLayoutKey(bx::HashMurmur3& _murmur, const ProgramWGPU& _program, const RenderBind& _renderBind) const
++		void addBindingLayoutKey(PipelineKey& _murmur, const ProgramWGPU& _program, const RenderBind& _renderBind) const
+ 		{
+ 			for (uint32_t stage = 0; stage < BGFX_CONFIG_MAX_TEXTURE_SAMPLERS; ++stage)
+ 			{
+@@ -3566,14 +3566,14 @@ WGPU_IMPORT
+ 		{
+ 			const ProgramWGPU& program = m_program[_program.idx];
+ 
+-			bx::HashMurmur3 murmur;
+-			murmur.begin();
+-			murmur.add(program.m_vsh->m_hash);
+-			murmur.add(&_renderBind.m_bind, sizeof(_renderBind.m_bind) );
+-			addBindingFormats(murmur, program, _renderBind);
+-			const uint32_t hash = murmur.end();
++			PipelineKey key;
++			key.begin();
++			key.add(program.m_vsh->m_hash);
++			key.add(&_renderBind.m_bind, sizeof(_renderBind.m_bind) );
++			addBindingFormats(key, program, _renderBind);
++			key.end();
+ 
+-			ComputePipeline* computePipeline = m_computePipelineCache.find(hash);
++			ComputePipeline* computePipeline = m_computePipelineCache.find(key);
+ 
+ 			if (BX_LIKELY(NULL != computePipeline) )
+ 			{
+@@ -3626,7 +3626,7 @@ WGPU_IMPORT
+ 			BGFX_FATAL(NULL != pipeline, Fatal::InvalidShader, "Failed to create compute PSO!");
+ 
+ 			computePipeline = m_computePipelineCache.add(
+-				  hash
++				  key
+ 				, {
+ 					.bindGroupLayout = bindGroupLayout,
+ 					.pipeline        = pipeline,
+@@ -3751,23 +3751,23 @@ WGPU_IMPORT
+ 				}
+ 			}
+ 
+-			bx::HashMurmur3 murmur;
+-			murmur.begin();
+-			murmur.add(_state);
+-			murmur.add(!!(BGFX_STATE_BLEND_INDEPENDENT & _state) ? _rgba : 0);
+-			murmur.add(_stencil);
++			PipelineKey key;
++			key.begin();
++			key.add(_state);
++			key.add(!!(BGFX_STATE_BLEND_INDEPENDENT & _state) ? _rgba : 0);
++			key.add(_stencil);
+ 
+ 			// The key has only the values of the bindings that change the bind group layout, not the textures and
+ 			// samplers themselves. Thus draws with other textures of the same formats use the same pipeline.
+-			addBindingLayoutKey(murmur, program, _renderBind);
+-			addBindingFormats(murmur, program, _renderBind);
++			addBindingLayoutKey(key, program, _renderBind);
++			addBindingFormats(key, program, _renderBind);
+ 
+-			murmur.add(program.m_vsh->m_hash);
+-			murmur.add(program.m_vsh->m_attrMask, sizeof(program.m_vsh->m_attrMask) );
++			key.add(program.m_vsh->m_hash);
++			key.add(program.m_vsh->m_attrMask, sizeof(program.m_vsh->m_attrMask) );
+ 
+ 			if (NULL != program.m_fsh)
+ 			{
+-				murmur.add(program.m_fsh->m_hash);
++				key.add(program.m_fsh->m_hash);
+ 			}
+ 
+ 			if (UINT32_MAX != _streamMask)
+@@ -3782,27 +3782,27 @@ WGPU_IMPORT
+ 						? _stream[idx].m_layoutHandle.idx
+ 						: vb.m_layoutHandle.idx;
+ 
+-					murmur.add(m_vertexLayouts[layoutIdx].m_hash);
++					key.add(m_vertexLayouts[layoutIdx].m_hash);
+ 				}
+ 			}
+ 
+ 			const FrameBufferWGPU& fb = getFrameBuffer(_fbh);
+ 
+-			murmur.add(layout.m_attributes, sizeof(layout.m_attributes) );
+-			murmur.add(_msaaCount);
+-			murmur.add(_numInstanceData);
+-			murmur.add(_isIndex16);
+-			murmur.add(_useDepthAttachment);
+-			addAttachmentState(murmur, fb);
+-			murmur.add(_depthClamp);
+-			murmur.add(_depthBias);
+-			murmur.add(_slopeScale);
+-			murmur.add(_biasClamp);
+-			murmur.add(_sampleMask);
+-			murmur.add(_mrtMask);
+-			const uint32_t hash = murmur.end();
+-
+-			RenderPipeline* renderPipeline = m_renderPipelineCache.find(hash);
++			key.add(layout.m_attributes, sizeof(layout.m_attributes) );
++			key.add(_msaaCount);
++			key.add(_numInstanceData);
++			key.add(_isIndex16);
++			key.add(_useDepthAttachment);
++			addAttachmentState(key, fb);
++			key.add(_depthClamp);
++			key.add(_depthBias);
++			key.add(_slopeScale);
++			key.add(_biasClamp);
++			key.add(_sampleMask);
++			key.add(_mrtMask);
++			key.end();
++
++			RenderPipeline* renderPipeline = m_renderPipelineCache.find(key);
+ 
+ 			if (BX_LIKELY(NULL != renderPipeline) )
+ 			{
+@@ -3811,7 +3811,7 @@ WGPU_IMPORT
+ 
+ 			// A prefetch starts each pipeline one time. The draw that needs it is left out.
+ 			if (_prefetch
+-			&&  m_prefetchHashes.end() != m_prefetchHashes.find(hash) )
++			&&  m_prefetchKeys.end() != m_prefetchKeys.find(key) )
+ 			{
+ 				return NULL;
+ 			}
+@@ -4026,11 +4026,11 @@ WGPU_IMPORT
+ 				// states uses it and does not make it again. Some browsers compile a pipeline again when the
+ 				// same descriptor comes again. The renderer also holds one more reference until it stops, so that a
+ 				// device that keeps pipelines in its own cache keeps it after the renderer cache lets it go.
+-				m_prefetchHashes.insert(hash);
++				m_prefetchKeys.insert(key);
+ 				bx::atomicFetchAndAdd<int32_t>(&m_prefetchPending, 1);
+ 
+ 				PrefetchRequest* request = BX_NEW(g_allocator, PrefetchRequest);
+-				request->hash            = hash;
++				request->key             = key;
+ 				request->bindGroupLayout = bindGroupLayout;
+ 
+ 				const WGPUCreateRenderPipelineAsyncCallbackInfo callbackInfo =
+@@ -4048,11 +4048,11 @@ WGPU_IMPORT
+ 							context->m_prefetched.push_back(_pipeline);
+ 
+ 							// A draw that came before this callback can have made the same pipeline already
+-							if (NULL == context->m_renderPipelineCache.find(request->hash) )
++							if (NULL == context->m_renderPipelineCache.find(request->key) )
+ 							{
+ 								wgpuRenderPipelineAddRef(_pipeline);
+ 								context->m_renderPipelineCache.add(
+-									  request->hash
++									  request->key
+ 									, {
+ 										.bindGroupLayout = request->bindGroupLayout,
+ 										.pipeline        = _pipeline,
+@@ -4086,7 +4086,7 @@ WGPU_IMPORT
+ 			BGFX_FATAL(NULL != pipeline, Fatal::InvalidShader, "Failed to create graphics PSO!");
+ 
+ 			renderPipeline = m_renderPipelineCache.add(
+-				  hash
++				  key
+ 				, {
+ 					.bindGroupLayout = bindGroupLayout,
+ 					.pipeline        = pipeline,
+@@ -4417,7 +4417,7 @@ WGPU_IMPORT
+ 			return 0 < bimg::getBlockInfo(bimg::TextureFormat::Enum(_format) ).depthBits;
+ 		}
+ 
+-		void addAttachmentState(bx::HashMurmur3& _murmur, const FrameBufferWGPU& _fb) const
++		void addAttachmentState(PipelineKey& _murmur, const FrameBufferWGPU& _fb) const
+ 		{
+ 			const bool isSwapChain = _fb.isSwapChain();
+ 
+@@ -4528,20 +4528,20 @@ WGPU_IMPORT
+ 		VertexLayout     m_vertexLayouts[BGFX_CONFIG_MAX_VERTEX_LAYOUTS];
+ 		HandleArenaT<FrameBufferWGPU,  BGFX_CONFIG_MAX_FRAME_BUFFERS>  m_frameBuffers;
+ 
+-		StateCacheLru<ComputePipeline, 1024> m_computePipelineCache;
++		StateCacheLru<ComputePipeline, 1024, PipelineKey> m_computePipelineCache;
+ 		static constexpr uint32_t kMaxRenderPipelines = 1024;
+-		StateCacheLru<RenderPipeline, kMaxRenderPipelines> m_renderPipelineCache;
++		StateCacheLru<RenderPipeline, kMaxRenderPipelines, PipelineKey> m_renderPipelineCache;
+ 
+ 		// A pipeline that a prefetch started: its key in the pipeline cache and the bind group layout of its
+ 		// pipeline layout
+ 		struct PrefetchRequest
+ 		{
+-			uint32_t            hash;
++			PipelineKey         key;
+ 			WGPUBindGroupLayout bindGroupLayout;
+ 		};
+ 
+ 		// The pipelines that a prefetch started, the ones that are ready and the number that are not ready
+-		stl::unordered_set<uint32_t>   m_prefetchHashes;
++		stl::unordered_set<PipelineKey> m_prefetchKeys;
+ 		stl::vector<WGPURenderPipeline> m_prefetched;
+ 		int32_t                        m_prefetchPending = 0;
+ 		bool                           m_pipelinePrefetch = false;
+@@ -4559,9 +4559,9 @@ WGPU_IMPORT
+ 			}
+ 
+ 			m_prefetched.clear();
+-			m_prefetchHashes.clear();
++			m_prefetchKeys.clear();
+ 		}
+-		StateCacheT<WGPUTextureView>         m_textureViewStateCache;
++		StateCacheT<WGPUTextureView, TextureViewKey> m_textureViewStateCache;
+ 		StateCacheT<WGPUSampler>             m_samplerStateCache;
+ 
+ 		typedef stl::unordered_map<BindGroupKey, BindGroup> BindGroupMap;
+@@ -5869,9 +5869,22 @@ WGPU_IMPORT
+ 		murmur.add(_stencil);
+ 		murmur.add(format);
+ 		murmur.add(_msaa);
+-		const uint32_t hash = murmur.end();
+ 
+-		WGPUTextureView textureView = s_renderWGPU->m_textureViewStateCache.find(hash);
++		TextureViewKey key;
++		bx::memSet(&key, 0, sizeof(key) );
++		key.texture         = this;
++		key.baseMipLevel    = _baseMipLevel;
++		key.mipLevelCount   = _mipLevelCount;
++		key.storage         = _storage;
++		key.baseArrayLayer  = _baseArrayLayer;
++		key.arrayLayerCount = _arrayLayerCount;
++		key.viewDimension   = _viewDimension;
++		key.stencil         = _stencil;
++		key.format          = format;
++		key.msaa            = _msaa;
++		key.hash            = murmur.end();
++
++		WGPUTextureView textureView = s_renderWGPU->m_textureViewStateCache.find(key);
+ 
+ 		if (NULL == textureView)
+ 		{
+@@ -5933,7 +5946,7 @@ WGPU_IMPORT
+ 			};
+ 
+ 			textureView = WGPU_CHECK(wgpuTextureCreateView(_msaa ? m_textureMsaa : m_texture, &textureViewDesc) );
+-			s_renderWGPU->m_textureViewStateCache.add(hash, textureView, s_renderWGPU->m_textures.indexOf(*this) );
++			s_renderWGPU->m_textureViewStateCache.add(key, textureView, s_renderWGPU->m_textures.indexOf(*this) );
+ 		}
+ 
+ 		return textureView;
+diff --git a/bgfx/src/renderer_webgpu.h b/bgfx/src/renderer_webgpu.h
+index 02c58e4..2d57468 100644
+--- a/bgfx/src/renderer_webgpu.h
++++ b/bgfx/src/renderer_webgpu.h
+@@ -603,6 +603,130 @@ namespace wgpu {
+ 			;
+ 	}
+ 
++	// The full key of a cached pipeline: the bytes that make its hash, and the hash. The cache finds the bucket by
++	// the hash and then compares the bytes. Thus two different keys with the same hash do not use the same pipeline.
++	// The hash is the same value as before, because the bytes go to the same murmur hash in the same sequence.
++	struct PipelineKey
++	{
++		// The size of the largest key. The render pipeline key has the states, two attribute arrays, at most 11 bytes
++		// for each sampler stage, one layout hash for each vertex stream and one format for each color attachment.
++		// The compute pipeline key has all bindings and at most 9 bytes of formats for each sampler stage.
++		static constexpr uint32_t kMaxSize = 128
++			+ Attrib::Count * sizeof(uint16_t) * 2
++			+ BGFX_CONFIG_MAX_TEXTURE_SAMPLERS * (sizeof(Binding) + 16)
++			+ BGFX_CONFIG_MAX_VERTEX_STREAMS * sizeof(uint32_t)
++			+ BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS * sizeof(WGPUTextureFormat)
++			;
++
++		void begin(uint32_t _seed = 0)
++		{
++			m_murmur.begin(_seed);
++			size     = 0;
++			hash     = 0;
++			overflow = false;
++		}
++
++		void add(const void* _data, int32_t _len)
++		{
++			m_murmur.add(_data, _len);
++
++			const uint32_t len = uint32_t(_len);
++			BX_ASSERT(size + len <= kMaxSize, "The pipeline key is larger than %u bytes.", kMaxSize);
++
++			if (overflow
++			||  size + len > kMaxSize)
++			{
++				overflow = true;
++				return;
++			}
++
++			bx::memCopy(&data[size], _data, len);
++			size += len;
++		}
++
++		template<typename Ty>
++		void add(const Ty& _data)
++		{
++			static_assert(bx::isTriviallyCopyable<Ty>(), "Ty must be trivially copyable type.");
++
++			add(&_data, int32_t(sizeof(Ty) ) );
++		}
++
++		uint32_t end()
++		{
++			hash = m_murmur.end();
++			return hash;
++		}
++
++		uint8_t  data[kMaxSize];
++		uint32_t size;
++		uint32_t hash;
++
++		// The key did not fit. Then the cache compares only the bytes that fit and the hash.
++		bool     overflow;
++
++	private:
++		bx::HashMurmur3 m_murmur;
++	};
++
++	inline size_t hash(const PipelineKey& _key)
++	{
++		return _key.hash;
++	}
++
++	inline bool operator==(const PipelineKey& _lhs, const PipelineKey& _rhs)
++	{
++		return _lhs.hash     == _rhs.hash
++			&& _lhs.size     == _rhs.size
++			&& _lhs.overflow == _rhs.overflow
++			&& 0 == bx::memCmp(_lhs.data, _rhs.data, _lhs.size)
++			;
++	}
++
++	// The full key of a cached texture view: the texture and the values of the view, with the hash of these values.
++	// The cache finds the bucket by the hash and then compares all values. Thus two different views with the same
++	// hash do not use the same texture view.
++	struct TextureViewKey
++	{
++		const void*              texture;
++		uint32_t                 hash;
++		uint16_t                 baseArrayLayer;
++		uint16_t                 arrayLayerCount;
++		WGPUTextureViewDimension viewDimension;
++		WGPUTextureFormat        format;
++		uint8_t                  baseMipLevel;
++		uint8_t                  mipLevelCount;
++		bool                     storage;
++		bool                     stencil;
++		bool                     msaa;
++	};
++
++	inline size_t hash(const TextureViewKey& _key)
++	{
++		return _key.hash;
++	}
++
++	inline uint64_t stateCacheKey(const TextureViewKey& _key)
++	{
++		return _key.hash;
++	}
++
++	inline bool operator==(const TextureViewKey& _lhs, const TextureViewKey& _rhs)
++	{
++		return _lhs.hash            == _rhs.hash
++			&& _lhs.texture         == _rhs.texture
++			&& _lhs.baseMipLevel    == _rhs.baseMipLevel
++			&& _lhs.mipLevelCount   == _rhs.mipLevelCount
++			&& _lhs.storage         == _rhs.storage
++			&& _lhs.baseArrayLayer  == _rhs.baseArrayLayer
++			&& _lhs.arrayLayerCount == _rhs.arrayLayerCount
++			&& _lhs.viewDimension   == _rhs.viewDimension
++			&& _lhs.stencil         == _rhs.stencil
++			&& _lhs.format          == _rhs.format
++			&& _lhs.msaa            == _rhs.msaa
++			;
++	}
++
+ 	struct ComputePipeline
+ 	{
+ 		void invalidate()

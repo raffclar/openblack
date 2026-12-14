@@ -42,6 +42,7 @@
 #include "Help/SingAlong.h"
 #include "IncomingMessageStrip.h"
 #include "Input/BoxKeyboard.h"
+#include "Input/TypedQueue.h"
 #include "LandInfoBox.h"
 #include "LogoEffect.h"
 #include "MenuBackdrop.h"
@@ -105,6 +106,13 @@ public:
 
 	/// Takes every key press and mouse event while the menu or a dialog is open. True when the event was taken.
 	bool ProcessEvent(const SDL_Event& event, glm::u16vec2 resolution);
+	/// The text box that has the keyboard takes one character of the typed queue. Call this once in each frame.
+	void TakeTypedCharacter();
+	/// The typed queue becomes empty, as the game does when it resets the input: before the first frame of a game and
+	/// after a save
+	void ClearTypedQueue() noexcept;
+	/// The Talk key acts: the typed queue becomes empty, then the chat line opens. The line closes after it sends.
+	void Talk();
 	/// The game's menu opens, as Escape in play opens it
 	void OpenMenu();
 	/// Makes the symbols' picture again, with the player's own pictures in the places of their symbols
@@ -669,6 +677,41 @@ private:
 	std::unique_ptr<ChatControls> _chatControls;
 	/// The chat started the text input of the window
 	bool _chatTextInput {false};
+	/// The boxes that take the typed characters, one character in each frame
+	enum class TypedHandler : uint8_t
+	{
+		NewPlayer,
+		SaveGame,
+		StaffQuestion,
+		Multiplayer,
+		Chat,
+		Menu,
+		TattooEditor,
+	};
+	/// The text box that has the keyboard. Two different values are two different boxes.
+	struct TypedBox
+	{
+		TypedHandler handler {TypedHandler::Menu};
+		int page {0};
+		bool covered {false};
+
+		[[nodiscard]] bool operator==(const TypedBox&) const noexcept = default;
+	};
+	/// How a box takes the characters of the typed queue
+	[[nodiscard]] static input::typed_queue::Taker TakerOf(TypedHandler handler) noexcept;
+	/// The text box that takes the typed characters now, as ProcessEvent chooses it. None when no text box has the
+	/// keyboard.
+	[[nodiscard]] std::optional<TypedBox> TypedTarget() const;
+	/// Puts a typed character, or Return, Backspace or Escape, into the typed queue. True when the queue took the event.
+	bool QueueTyped(const SDL_Event& event, glm::u16vec2 resolution);
+	/// The typed characters that wait for the text box
+	input::typed_queue::TypedQueue _typed;
+	/// The box that the characters in the queue are for
+	std::optional<TypedBox> _typedBox;
+	/// The size of the window when the queue last took a character
+	glm::u16vec2 _typedResolution {0, 0};
+	/// True while a character from the queue goes to its box
+	bool _typedDelivery {false};
 	/// The area of the screen near which the window of the input method last opened: its left, top, width and height
 	std::optional<glm::ivec4> _textInputArea;
 	/// The front end's backdrop: its texture, repeating, its swirls and the two layers' texture coordinates

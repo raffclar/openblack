@@ -7,8 +7,10 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <algorithm>
 #include <array>
 #include <optional>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -489,4 +491,54 @@ TEST(ToolTips, OnlyTheForcedTooltipsOfTheGameTakeTheForcedNumber)
 	EXPECT_FALSE(ToolTips::TakesForcedNumber(k_Stored));
 	EXPECT_FALSE(ToolTips::TakesForcedNumber(138));
 	EXPECT_FALSE(ToolTips::TakesForcedNumber(139));
+}
+
+namespace
+{
+constexpr uint32_t k_AttachLeash = 0xEA4 - 0xE73;
+constexpr uint32_t k_LeashName = 0xEC8 - 0xE73;
+constexpr uint32_t k_Tap = 0xE7A - 0xE73;
+
+/// The tip of the leash and the tip of the thing under the hand, in this order, in each turn, as the hand submits them
+std::vector<uint32_t> ShownWithTheLeash(ToolTips& toolTips, uint32_t other, int turns)
+{
+	std::vector<uint32_t> shown;
+	for (int i = 0; i < turns; ++i)
+	{
+		toolTips.Submit(k_AttachLeash, ToolTipAction::Apply, ToolTipArrows::k_None);
+		toolTips.Submit(other, ToolTipAction::Apply, ToolTipArrows::k_None);
+		toolTips.ProcessTurn();
+		toolTips.Update(0.1f);
+		shown.push_back(toolTips.GetShown().has_value() ? toolTips.GetShown()->index : ToolTips::k_Count);
+	}
+	return shown;
+}
+} // namespace
+
+// Over a leash on the temple, the tip of the leash comes first and the name of the leash after it. The name has a
+// higher priority, so it shows when the display time of the tip of the leash ends, and then it stays.
+TEST(ToolTips, AHigherTipAfterTheLeashTipShowsWhenTheLeashTipEnds)
+{
+	auto info = Info();
+	info.at(k_LeashName) = {.priority = 0.6f, .displayTime = 1.0f, .displayTimeAfterFocus = 0.0f};
+	ToolTips toolTips(info);
+	const auto shown = ShownWithTheLeash(toolTips, k_LeashName, 100);
+	EXPECT_EQ(shown.front(), k_AttachLeash);
+	EXPECT_EQ(shown.back(), k_LeashName);
+	// After the name shows, the tip of the leash does not come back
+	const auto first = std::ranges::find(shown, k_LeashName);
+	ASSERT_NE(first, shown.end());
+	EXPECT_TRUE(std::all_of(first, shown.end(), [](uint32_t index) { return index == k_LeashName; }));
+}
+
+// Over a thing whose tip has the same priority as the tip of the leash, the two tips show in turns
+TEST(ToolTips, AnEqualTipAfterTheLeashTipTakesTurnsWithIt)
+{
+	ToolTips toolTips(Info());
+	const auto shown = ShownWithTheLeash(toolTips, k_Tap, 200);
+	EXPECT_EQ(shown.front(), k_AttachLeash);
+	const auto changes = std::ranges::count_if(
+	    shown.begin() + 1, shown.end(), [&shown, i = size_t {0}](uint32_t index) mutable { return index != shown.at(i++); });
+	EXPECT_GE(changes, 3);
+	EXPECT_NE(std::ranges::find(shown, k_Tap), shown.end());
 }

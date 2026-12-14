@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string_view>
 
 #include <entt/core/type_info.hpp>
@@ -109,6 +110,9 @@ struct TurningWalker
 	uint16_t turnAngle {0};
 	/// Its step in a turn, in whole map units
 	uint16_t speed {0};
+	/// The place of the thing that it hunts, if it has one. Near its goal, it measures its turn to this place, not to
+	/// its goal
+	std::optional<glm::ivec2> target;
 };
 
 struct WallHug

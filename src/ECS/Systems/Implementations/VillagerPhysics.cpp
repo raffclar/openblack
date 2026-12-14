@@ -176,6 +176,17 @@ std::optional<PlayerNames> villager_physics::DropperOf(const Registry& registry,
 	return dropper;
 }
 
+std::optional<PlayerNames> villager_physics::WaterDeathKillerOf(bool hadBody, std::optional<PlayerNames> thrower)
+{
+	return hadBody ? thrower : std::optional(PlayerNames::NEUTRAL);
+}
+
+std::optional<PlayerNames> villager_physics::DrowningKillerOf(const Registry& registry, entt::entity villager)
+{
+	const auto* last = registry.TryGet<const LastInteractingPlayer>(villager);
+	return last != nullptr ? last->player : std::nullopt;
+}
+
 bool villager_physics::StartFlying(entt::entity villager)
 {
 	auto& registry = Entities();
@@ -277,9 +288,10 @@ void villager_physics::Land(PhysicsEntry* entry, entt::entity villager)
 			else
 			{
 				// Killed in the air, it drowns as it lands, put down to the thrower's player
-				villager_fire::DieByEffect(villager, villager_fire::DeathCause {.reason = DeathReason::PlayerInteractionDrown,
-				                                                                .killer = player,
-				                                                                .weight = k_DrowningDeathWeight});
+				villager_fire::DieByEffect(villager,
+				                           villager_fire::DeathCause {.reason = DeathReason::PlayerInteractionDrown,
+				                                                      .killer = WaterDeathKillerOf(entry != nullptr, player),
+				                                                      .weight = k_DrowningDeathWeight});
 			}
 			return;
 		}
@@ -365,8 +377,7 @@ bool villager_physics::TakesFlyingObjectReaction(entt::entity villager)
 	{
 		return true;
 	}
-	const auto top = TopState(*action);
-	return top != VillagerStates::Flying && top != VillagerStates::Landed;
+	return living::HeedsFlyingThings(static_cast<uint8_t>(TopState(*action)));
 }
 
 namespace
@@ -444,15 +455,13 @@ uint32_t villager_physics::Flying([[maybe_unused]] LivingAction& action)
 bool villager_physics::ExitFlying([[maybe_unused]] LivingAction& action, VillagerStates next)
 {
 	// Only the hand, landing, death or the water take it out of the air
-	return next != VillagerStates::InHand && next != VillagerStates::Landed && next != VillagerStates::Dying &&
-	       next != VillagerStates::Dead && next != VillagerStates::Drowning;
+	return !living::VillagerLeavesFlightFor(next);
 }
 
 bool villager_physics::ExitInHand(LivingAction& action, VillagerStates next)
 {
-	// Only flying, landing, death or the water take it out of the hand
-	const bool refused = next != VillagerStates::Flying && next != VillagerStates::Landed && next != VillagerStates::Dying &&
-	                     next != VillagerStates::Dead && next != VillagerStates::Drowning;
+	// Only flying, landing or a state of death take it out of the hand
+	const bool refused = !living::VillagerLeavesHandFor(next);
 	// When it can go, its home stops the mark that shows that a hand holds it
 	auto& registry = Entities();
 	const auto villager = registry.ToEntity(action);
@@ -500,17 +509,10 @@ uint32_t villager_physics::Drowning(LivingAction& action)
 	action.turnsUntilStateChange = step.left;
 	if (step.dies)
 	{
-		// It drowns, put down to the player whose hand dropped it, else the last player who did something to it
-		auto killer = DropperOf(villager);
-		if (!killer.has_value())
-		{
-			if (const auto* last = registry.TryGet<const LastInteractingPlayer>(villager))
-			{
-				killer = last->player;
-			}
-		}
+		// It drowns, put down to the player whose throw put it on a water cell. The game also asks for the hand that
+		// dropped it, but a villager never gives one, thus openblack does not ask (vanilla-bugs 2960).
 		villager_fire::DieByEffect(villager, villager_fire::DeathCause {.reason = DeathReason::PlayerInteractionDrown,
-		                                                                .killer = killer,
+		                                                                .killer = DrowningKillerOf(registry, villager),
 		                                                                .weight = k_DrowningDeathWeight});
 	}
 	return 1;

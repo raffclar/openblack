@@ -103,6 +103,13 @@ public:
 		ForEachManager([blocked](auto& manager) { manager.BlockLoads(blocked); });
 	}
 
+	[[nodiscard]] bool LoadsBlocked() const override
+	{
+		bool blocked = false;
+		ForEachManager([&blocked](const auto& manager) { blocked = blocked || manager.LoadsBlocked(); });
+		return blocked;
+	}
+
 	size_t LoadPending() override
 	{
 		size_t loaded = 0;

@@ -286,6 +286,17 @@ class HandDeeds(unittest.TestCase):
         self.assertEqual(sim_report.hand_deeds_in_text(lines, 2000), {1: {"takes": 3, "puts_down": 1}})
         self.assertEqual(sim_report.hand_deeds_in_text(lines), {1: {"takes": 3, "puts_down": 1}})
 
+    def test_a_deed_line_at_the_last_compared_turn_is_in_the_next_turn(self):
+        # The server did the turn after checksum 2000 and put down at turn 2000. The client ended at checksum 2000.
+        server = ["Hand deed: the hand of player 0 takes thing 42 at turn 1966",
+                  "Hand deed: the hand of player 0 puts down thing 42 at turn 2000"]
+        client = ["Hand deed: the hand of player 0 takes thing 42 at turn 1966"]
+        self.assertEqual(sim_report.last_deed_turn(2000), 1999)
+        self.assertIsNone(sim_report.last_deed_turn(None))
+        until = sim_report.last_deed_turn(2000)
+        self.assertEqual(sim_report.hand_deeds_in_text(server, until), sim_report.hand_deeds_in_text(client, until))
+        self.assertNotEqual(sim_report.hand_deeds_in_text(server, 2000), sim_report.hand_deeds_in_text(client, 2000))
+
     def test_logs_that_part_only_after_the_last_turn_are_the_same(self):
         # The game plays on one turn after the last compared turn, and gods 2 to 4 put down at turn 101 there
         game = [

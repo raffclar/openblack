@@ -53,6 +53,23 @@ float TurnAt(const RecordedPoint& a, const RecordedPoint& b, const RecordedPoint
 }
 } // namespace
 
+float openblack::gesture::ReferencePerPixel(glm::vec2 screenSize)
+{
+	// The height of the screen's 4:3 middle, as the pointer measures its speed
+	const auto middle = std::min(screenSize.y, screenSize.x * 0.75f);
+	return middle > 0.0f ? k_ReferenceHeight / middle : 1.0f;
+}
+
+glm::vec2 openblack::gesture::ReferenceScreen(float aspect)
+{
+	if (aspect <= 0.0f)
+	{
+		return {k_ReferenceHeight, k_ReferenceHeight};
+	}
+	const auto height = k_ReferenceHeight / std::min(1.0f, aspect * 0.75f);
+	return {height * aspect, height};
+}
+
 float openblack::gesture::HeadingOf(glm::vec2 step)
 {
 	// The arctangent stays wide until it is stored or two pi is added to it, so it rounds to a float one time only

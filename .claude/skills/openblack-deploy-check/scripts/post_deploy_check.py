@@ -17,11 +17,13 @@ given). A STOP item is not a fault: when no item fails, the summary says PASS, a
 fails, the summary says FAIL and the exit code is 1.
 
 Items (each one request, or one browser visit):
+0. A log of the Deploy service workflow is a service deploy: the deploy log item checks the service ref and "every
+   check passed", the tars are not read, and the rollback note names the earlier service commit.
 1. The deploy log: the installed web and server builds and the game build id are the builds of the tars. A deploy of
    the web build only has no game server, so the item does not ask for a game build id.
 2. The service answers: GET / gives the redirect to the sign-in page (the site has no public health address).
 3. The play gate answers: GET /play/openblack.wasm with no sign-in gives 401.
-4. Sentry (sentry.exe, org zanidrak, project openblack): no issue that Sentry saw first after the deploy start.
+4. Sentry (sentry, or sentry.exe on Windows, org zanidrak, project openblack): no issue that Sentry saw first after the deploy start.
 5. The rollback note: the previous tars in out-prev-* and the run.sh line that puts them back.
 """
 import argparse
@@ -29,6 +31,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import ssl
 import subprocess
 import sys
@@ -39,10 +42,20 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gate_checks  # noqa: E402
 
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))
+sys.path.insert(0, os.path.join(REPO, "tools", "sim"))
+import sim_paths  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = "https://bw.zanidrak.com"
-TARS = "E:/openblack/scratch/live-deploy-4/out"
-SENTRY = os.path.expanduser("~/.local/bin/sentry.exe")
+if os.name == "nt":
+    TARS = "E:/openblack/scratch/live-deploy-4/out"
+    SENTRY = os.path.expanduser("~/.local/bin/sentry.exe")
+else:
+    # Linux: the scratch folder beside the build folders (paths.builds) and the sentry program on PATH or in ~/tools/bin
+    TARS = os.path.join(os.path.dirname(sim_paths.DEFAULT_BUILDS.rstrip("/")), "scratch", "live-deploy-4", "out")
+    SENTRY = (shutil.which("sentry") or shutil.which("sentry-cli")
+              or os.path.expanduser("~/tools/bin/sentry"))
 
 results = []
 
@@ -86,11 +99,61 @@ def tar_version(path):
         return None
 
 
-def deploy_log_item(log_path, sha):
+def read_log(log_path):
+    """The text of the act log, or None when there is no such file"""
     if not log_path or not os.path.exists(log_path):
+        return None
+    with open(log_path, encoding="utf-8", errors="replace") as handle:
+        return handle.read()
+
+
+def is_service_log(text):
+    """True for the act log of the Deploy service workflow (a service deploy installs no game tars)"""
+    return bool(text) and "[Deploy service/" in text
+
+
+def service_shas(text):
+    """(deployed service commit, service commit that was live before the deploy); each None when the log has none"""
+    deployed = re.findall(r"\bservice_sha=([0-9a-f]{40})\b", text)
+    live = re.findall(r"\blive_service_sha=([0-9a-f]{40})\b", text)
+    return (deployed[-1] if deployed else None), (live[-1] if live else None)
+
+
+def service_log_result(text, ref=None):
+    """Read the act log of a service deploy and give the name, the state and the detail of the deploy log item.
+
+    The item passes when the log names the service commit that was deployed (and it is the commit of `ref`, when
+    the caller gives one), the workflow says "every check passed" and the job succeeded."""
+    deployed, _ = service_shas(text)
+    ref_ok = bool(deployed) and (not ref or deployed.startswith(ref) or ref.startswith(deployed))
+    passed = "every check passed" in text
+    succeeded = "Job succeeded" in text
+    return ("deploy log: service deploy installed the service ref", ref_ok and passed and succeeded,
+            f"service ref {(deployed or 'none')[:12]}" + (f" (wanted {ref[:12]})" if ref else "")
+            + f"; workflow says every check passed: {'yes' if passed else 'no'}"
+            + f"; job succeeded: {'yes' if succeeded else 'no'}")
+
+
+def service_rollback_note(text):
+    """Print the rollback note of a service deploy: the service commit that was live before it"""
+    deployed, live = service_shas(text)
+    print("rollback note (service deploy):")
+    if not live:
+        print("  the log names no service commit that was live before the deploy")
+    elif live == deployed:
+        print(f"  the live service commit before the deploy was the same ({live[:12]}): no earlier service commit"
+              " in this log; the earlier one is in the log of the deploy before")
+    else:
+        print(f"  earlier service commit: {live}")
+        print("  To roll back (only on the user's word): run the Deploy service workflow with service_ref set to that"
+              " commit, the same way as the deploy. The game web and server builds stay as they are.")
+
+
+def deploy_log_item(log_path, sha):
+    text = read_log(log_path)
+    if text is None:
         item("deploy log: installed builds", None, f"give --deploy-log (no file {log_path})")
         return
-    text = open(log_path, encoding="utf-8", errors="replace").read()
     item(*deploy_log_result(text, sha))
 
 
@@ -104,7 +167,8 @@ def deploy_log_result(text, sha):
     installed = [label for label in labels if sha and label.endswith(sha[:9])]
     with_server = "server-nightly:" in text
     if with_server:
-        ids_ok = bool(game_ids) and all(game_id.split("+")[1].startswith(sha[:12]) for game_id in game_ids[-1:])
+        ids_ok = bool(sha) and bool(game_ids) and all(
+            game_id.split("+")[1].startswith(sha[:12]) for game_id in game_ids[-1:])
         server = f"game build id {game_ids[-1] if game_ids else 'none'}"
     else:
         ids_ok = True
@@ -124,7 +188,7 @@ def sentry_item(since):
     try:
         data = json.loads(out.stdout)
     except json.JSONDecodeError:
-        item("Sentry: no new issue since the deploy", False, f"sentry.exe gave no list: {out.stderr.strip()[:200]}")
+        item("Sentry: no new issue since the deploy", False, f"sentry gave no list: {out.stderr.strip()[:200]}")
         return
     rows = data if isinstance(data, list) else data.get("issues", data.get("data", []))
     start = datetime.datetime.fromisoformat(since.replace("Z", "+00:00"))
@@ -141,7 +205,15 @@ def sentry_item(since):
 def rollback_note(tars, sha):
     base = os.path.dirname(os.path.abspath(tars))
     rows = []
-    for name in sorted(os.listdir(base)):
+    if not sha:
+        print("rollback note:")
+        print(f"  no commit for the tars in {tars}: no game rollback note")
+        return
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        names = []
+    for name in names:
         folder = os.path.join(base, name)
         if name.startswith("out-prev-") and os.path.isdir(folder):
             web = tar_version(os.path.join(folder, "web-build.tar"))
@@ -166,18 +238,28 @@ def main():
     parser.add_argument("--deploy-log", help="the act log of the deploy (E:/openblack/scratch/bwgame-live-deploy/...)")
     parser.add_argument("--since", required=True, help="the deploy start, ISO UTC, such as 2026-11-18T14:45:00Z")
     parser.add_argument("--tars", default=TARS)
+    parser.add_argument("--service-ref", help="for a service deploy: the commit that must be deployed (default: any)")
     parser.add_argument("--site", default=SITE)
     options = parser.parse_args()
+    log_text = read_log(options.deploy_log)
+    service = is_service_log(log_text)
     sha = tar_version(os.path.join(options.tars, "web-build.tar"))
-    print(f"post-deploy check of {options.site}: tars {options.tars} at {sha}", flush=True)
-    deploy_log_item(options.deploy_log, sha)
+    if service:
+        print(f"post-deploy check of {options.site}: service deploy, log {options.deploy_log}", flush=True)
+        item(*service_log_result(log_text, options.service_ref))
+    else:
+        print(f"post-deploy check of {options.site}: tars {options.tars} at {sha}", flush=True)
+        deploy_log_item(options.deploy_log, sha)
     status, headers, _ = one_request(options.site + "/")
     item("service answers (GET /)", status == 302 and "/account/login/" in (headers.get("Location") or ""),
          f"{status} to {headers.get('Location')}")
     status, _, _ = one_request(options.site + "/play/openblack.wasm")
     item("play gate answers (GET /play/openblack.wasm signed out)", status == 401, f"{status}")
     sentry_item(options.since)
-    rollback_note(options.tars, sha)
+    if service:
+        service_rollback_note(log_text)
+    else:
+        rollback_note(options.tars, sha)
     line, code = gate_checks.checklist_summary([row["state"] for row in results])
     print(f"post-deploy check: {line}", flush=True)
     return code

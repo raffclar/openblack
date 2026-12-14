@@ -12,8 +12,8 @@
 #include <cmath>
 
 #include <algorithm>
+#include <bit>
 #include <numbers>
-#include <numeric>
 
 #include "Common/ExactRemainder.h"
 #include "Common/PortableMath.h"
@@ -93,14 +93,32 @@ RankList Ranks(std::span<const float> beliefs)
 		return ranks;
 	}
 	// The most believed first, and of equal beliefs the later player first: a player's place in this order is the
-	// count of players that rank above it
+	// count of players that rank above it. A village believes in most players not at all. Thus only the players with a
+	// belief go through the sort. All the others share the belief 0, so they come after them, the later player first.
 	std::array<size_t, k_MostPlayers> orderOf {};
-	const auto order = std::span(orderOf).first(count);
-	std::iota(order.begin(), order.end(), size_t {0});
+	size_t believed = 0;
+	for (size_t player = 0; player < count; ++player)
+	{
+		if (shown[player] > 0.0f)
+		{
+			orderOf.at(believed) = player;
+			++believed;
+		}
+	}
+	const auto order = std::span(orderOf).first(believed);
 	std::ranges::sort(order, [&shown](size_t a, size_t b) { return shown[a] > shown[b] || (shown[a] == shown[b] && a > b); });
-	for (size_t place = 0; place < count; ++place)
+	for (size_t place = 0; place < believed; ++place)
 	{
 		ranks.at(order[place]) = static_cast<int>(place);
+	}
+	auto place = static_cast<int>(believed);
+	for (size_t player = count; player > 0; --player)
+	{
+		if (!(shown[player - 1] > 0.0f))
+		{
+			ranks.at(player - 1) = place;
+			++place;
+		}
 	}
 	return ranks;
 }
@@ -119,8 +137,26 @@ float DistanceScale(const Params& params, float distance)
 	return std::min(scale, k_MaximumDistanceScale);
 }
 
+float Sway::Of(float phase)
+{
+	const auto bits = std::bit_cast<uint32_t>(phase);
+	if (_phaseBits != bits)
+	{
+		_phaseBits = bits;
+		_share = (portable_math::Cos(phase) + 1.0f) * 0.25f + 0.5f;
+	}
+	return _share;
+}
+
 Look Step(Symbol& symbol, const Params& params, float belief, int rank, float dt, float distanceScale,
           const std::function<float(float, float)>& random)
+{
+	Sway sway;
+	return Step(symbol, params, belief, rank, dt, distanceScale, random, sway);
+}
+
+Look Step(Symbol& symbol, const Params& params, float belief, int rank, float dt, float distanceScale,
+          const std::function<float(float, float)>& random, Sway& sway)
 {
 	const float shown = Shown(belief);
 	Look look;
@@ -157,7 +193,7 @@ Look Step(Symbol& symbol, const Params& params, float belief, int rank, float dt
 	}
 	const float level = static_cast<float>(rank) * params.heightPerLevel;
 	symbol.sway = Wrapped(symbol.sway + dt * params.angleSpeedPhaseSpeed);
-	const float swayed = (portable_math::Cos(symbol.sway) + 1.0f) * 0.25f + 0.5f;
+	const float swayed = sway.Of(symbol.sway);
 	symbol.tilt = Wrapped(symbol.tilt + swayed * speed * dt * k_TiltShare);
 	symbol.around = Wrapped(symbol.around + speed * dt);
 	const auto tilt = portable_math::SinCos(symbol.tilt);

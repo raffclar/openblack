@@ -304,21 +304,6 @@ void villager_script::SetAge(entt::entity villager, uint32_t age)
 	registry.SetDirty();
 }
 
-void villager_script::Face(entt::entity villager, glm::vec2 point)
-{
-	const auto* transform = Entities().TryGet<const Transform>(villager);
-	if (transform == nullptr)
-	{
-		return;
-	}
-	const auto offset = point - glm::xz(transform->position);
-	if (offset == glm::vec2(0.0f))
-	{
-		return;
-	}
-	SetYAngle(villager, portable_math::Atan2(offset.y, offset.x));
-}
-
 namespace
 {
 ScriptRemind& RemindOf(entt::entity villager)

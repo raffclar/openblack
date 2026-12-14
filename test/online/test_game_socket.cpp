@@ -744,3 +744,26 @@ TEST(GameSocket, TheEditorLandFrameCanNameTheMapFor32GodsAndTheStartGivesTheFile
 	// A SHA-256 has 64 digits
 	EXPECT_FALSE(Parse(R"({"type":"game.start","seed":1,"map_sha256":"abc"})").has_value());
 }
+
+TEST(GameSocket, TheEditorLandFrameCanAskForTheLandBeforeTheGeneratorAndTheStartGivesTheHashOfAGeneratedLand)
+{
+	const EditorLand generated {.land = "landgen:7;ranges=5"};
+	EXPECT_EQ(std::get<EditorLand>(*Parse(ToJson(generated))), generated);
+	const EditorLand before {.landBefore = true};
+	const auto json = ToJson(before);
+	EXPECT_NE(json.find("land_before"), std::string::npos);
+	EXPECT_EQ(std::get<EditorLand>(*Parse(json)), before);
+	// The land from before goes with no other land
+	EXPECT_FALSE(Parse(R"({"type":"editor.land","land":"Land1.txt","land_before":true})").has_value());
+	EXPECT_FALSE(Parse(R"({"type":"editor.land","testbed":true,"land_before":true})").has_value());
+	EXPECT_FALSE(NamesOneLand({.godsRingMap = true, .landBefore = true}));
+	// A start of a generated land gives the hash of the land of the server. A start of another land has none.
+	Start start {.land = "landgen:7", .seed = 7, .landHash = "0123456789abcdef"};
+	EXPECT_EQ(std::get<Start>(*Parse(ToJson(start))).landHash, start.landHash);
+	start.landHash.clear();
+	EXPECT_EQ(ToJson(start).find("land_hash"), std::string::npos);
+	EXPECT_TRUE(std::get<Start>(*Parse(ToJson(start))).landHash.empty());
+	// A hash has 16 digits
+	EXPECT_FALSE(Parse(R"({"type":"game.start","seed":1,"land_hash":"abc"})").has_value());
+	EXPECT_FALSE(Parse(R"({"type":"game.start","seed":1,"land_hash":"0123456789abcdef0"})").has_value());
+}

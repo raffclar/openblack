@@ -29,6 +29,7 @@ namespace openblack::ecs::components
 {
 struct Creature;
 struct CreatureMorph;
+struct Transform;
 } // namespace openblack::ecs::components
 
 namespace openblack::ecs::archetypes
@@ -59,6 +60,12 @@ public:
 	/// The creature's body takes the weak to strong look of its strength now, as when its strength is set or changed by an
 	/// amount
 	static void ShowStrength(entt::entity creature);
+	/// The creature's body shows its own size at once, and is drawn at that size, as when it moves without a walk. The
+	/// start of its next turn sets the size again, smaller in its temple's pen.
+	static void ShowOwnSize(Registry& registry, entt::entity creature);
+	/// The body shows its own size, and the transform takes the scale of that size, as ShowOwnSize does. This does not
+	/// tell the draw that the world changed. A creature with no transform takes only the size.
+	static void TakeOwnSize(components::Creature& body, components::Transform* transform);
 	/// The creature's body takes its looks: its shown fatness moves one step, and it shows its alignment and strength as
 	/// they are now. This occurs at the end of each turn that the hand does not hold it, when a mind file loads into
 	/// it, and when a swap of minds changes it.
@@ -67,6 +74,9 @@ public:
 	/// last, or its alignment and strength as they are now before it takes looks
 	[[nodiscard]] static creature_morph::Morph Targets(const components::Creature& creature,
 	                                                   const components::CreatureMorph& morph);
+	/// How heavy the creature is, by its size and by the thin to fat and weak to strong targets of its body. The weight
+	/// does not use the drawn axes, which can differ from the targets by a small amount.
+	[[nodiscard]] static float Mass(const components::Creature& creature, const components::CreatureMorph* morph);
 	/// The skin and the hair of the creature get the evil to good target that the creature has now, as each paint of
 	/// the skin does (see components::CreatureMorph::paintedAlignment)
 	static void PaintWithTarget(Registry& registry, entt::entity creature);

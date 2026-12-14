@@ -988,8 +988,10 @@ void AddSingingStones(std::vector<Scenario>& all)
 	});
 
 	// The funeral march of the second land's singing stones brings back the dead in the ring. The script finds the dead
-	// about a fixed place of the second land, from the middle of the map here.
-	constexpr glm::vec2 k_Ring {2103.497f - 2560.0f, 3000.377f - 2560.0f};
+	// about a fixed place of the second land, from the middle of that land here. The three scenarios of the stones run on
+	// the second land itself, so the ground, the stones and the cut scene camera are at the heights of the real ring.
+	constexpr glm::vec2 k_LandTwoMiddle {2240.0f, 2720.0f};
+	constexpr glm::vec2 k_Ring = glm::vec2(2103.497f, 3000.377f) - k_LandTwoMiddle;
 	all.push_back({
 	    .id = "story.singing_stones_raise_dead",
 	    .name = "The singing stones bring back the dead in their ring",
@@ -1000,13 +1002,14 @@ void AddSingingStones(std::vector<Scenario>& all)
 	                "the cow puffs steam and comes back alive at the ring's centre, not where it lay, as in the game. "
 	                "About 3 seconds later the villager puffs steam and comes back where it lay, of the same kind and "
 	                "age, as a skeleton. Each revived thing is let go 3 seconds after it comes back.",
-	    .environment = {.dispenserGrid = false},
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
 	    .framing = {.shot = Shot::Placed,
-	                .eye = {k_Ring.x + 4.0f, 14.0f, k_Ring.y - 22.0f},
-	                .look = {k_Ring.x, 0.0f, k_Ring.y}},
+	                .eye = {k_Ring.x + 4.0f, 20.0f, k_Ring.y - 22.0f},
+	                .look = {k_Ring.x, 10.0f, k_Ring.y}},
 	    .objects = {{.type = AnimalInfo::Cow, .offset = k_Ring + glm::vec2 {3.0f, 0.0f}, .life = 0.0f},
 	                {.type = VillagerInfo::CelticFarmerMale, .offset = k_Ring + glm::vec2 {-6.0f, 0.0f}, .life = 0.0f}},
-	    .commands = {{.kind = Kind::RunScript,
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
+	                 {.kind = Kind::RunScript,
 	                  .delaySeconds = 4.0f,
 	                  .script = "BringBackTheDead",
 	                  .scriptGlobals = {{"SSBringBackToLifeActive", {.number = 0.0f}}}}},
@@ -1023,14 +1026,65 @@ void AddSingingStones(std::vector<Scenario>& all)
 	    .expected = "A flock of 10 bats comes about the ring, and a faint white mist shows at the ring's centre. The "
 	                "camera moves in, then up, then back, and the game's time goes to 23:00 over 10 seconds. At the end "
 	                "the mist grows from size 1 to 2 and fades away over 10 seconds, and the music stops.",
-	    .environment = {.dispenserGrid = false, .landNumber = 2},
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
 	    .framing = {.shot = Shot::Placed,
 	                .eye = {k_Ring.x - 7.0f, 14.0f, k_Ring.y + 3.0f},
 	                .look = {k_Ring.x + 9.0f, 10.0f, k_Ring.y - 1.0f}},
-	    .commands = {{.kind = Kind::RunScript,
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
+	                 {.kind = Kind::RunScript,
 	                  .delaySeconds = 2.0f,
 	                  .script = "TwinkleSequence",
 	                  .scriptGlobals = {{"SSDoneBats", {.number = 0.0f}}}}},
+	});
+
+	// The third tune of the second land's singing stones, White Christmas, as the stones start it when the player taps
+	// the tune. The script makes its snow storm at a fixed place of the second land.
+	all.push_back({
+	    .id = "story.singing_stones_white_christmas",
+	    .name = "The singing stones play White Christmas",
+	    .facet = Facet::Story,
+	    .description = "Two seconds in, the game's WhiteChristmasSequence script runs, as a tap of the tune on the second "
+	                   "land's stones starts it. It is a cut scene with its own music and camera.",
+	    .expected = "The Christmas music starts. A storm with a radius of 200 comes over the ring, with full snow and no "
+	                "rain. The flakes tumble down round the ring, and the snow starts to lie on the land. After the cut "
+	                "scene, the snow continues to fall.",
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {k_Ring.x, 20.0f, k_Ring.y - 40.0f}, .look = {k_Ring.x, 10.0f, k_Ring.y}},
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
+	                 {.kind = Kind::RunScript, .delaySeconds = 2.0f, .script = "WhiteChristmasSequence"}},
+	});
+
+	// The songs script of the second land changes the stones into tombstones at night. It starts its night loop only
+	// after the scroll of the stones, so the scenario stops the scroll script and lets the keeper's introduction play.
+	// The hour goes to 23:00 at turn 612 and to 7:00 at turn 812.
+	constexpr double k_Tombstones = 9.0;
+	all.push_back({
+	    .id = "story.singing_stones_night_tombstones",
+	    .name = "The singing stones change into tombstones at night",
+	    .facet = Facet::Story,
+	    .description = "The second land's SingingStonesSongsMain script runs, and the scenario stops the scroll script "
+	                   "that it waits for. After the keeper's introduction, the hour goes to 23:00 and then to 7:00.",
+	    .expected = "At night the nine stones of the ring fade out and nine tombstones stand in their places. In the "
+	                "morning the tombstones go and the stones come back.",
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {k_Ring.x, 25.0f, k_Ring.y - 40.0f}, .look = {k_Ring.x, 10.0f, k_Ring.y}},
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
+	                 {.kind = Kind::StopScript, .delaySeconds = 1.0f, .script = "ChallengeHighlightNotify"},
+	                 {.kind = Kind::SetHour, .delaySeconds = 60.0f, .hour = 23.0f},
+	                 {.kind = Kind::SetHour, .delaySeconds = 20.0f, .hour = 7.0f}},
+	    .checks = {{.label = "nine tombstones stand at night",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "tombstones",
+	                .afterTurns = 620,
+	                .byTurn = 800,
+	                .atLeast = k_Tombstones,
+	                .atMost = k_Tombstones},
+	               {.label = "the tombstones go in the morning",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "tombstones",
+	                .afterTurns = 820,
+	                .byTurn = 1000,
+	                .atMost = 0.0}},
 	});
 }
 

@@ -1,0 +1,97 @@
+diff --git a/bgfx/src/renderer_webgpu.cpp b/bgfx/src/renderer_webgpu.cpp
+index 277e704..ce948f3 100644
+--- a/bgfx/src/renderer_webgpu.cpp
++++ b/bgfx/src/renderer_webgpu.cpp
+@@ -3593,6 +3593,15 @@ WGPU_IMPORT
+ 			return true;
+ 		}
+ 
++		// Add the values that identify the shader to the pipeline key: the hash of its content, a second hash and the
++		// size of its code. Programs with the same shaders thus use the same pipelines.
++		static void addShaderKey(PipelineKey& _key, const ShaderWGPU& _shader)
++		{
++			_key.add(_shader.m_hash);
++			_key.add(_shader.m_hashCrc);
++			_key.add(_shader.m_codeSize);
++		}
++
+ 		void addBindingFormats(PipelineKey& _murmur, const ProgramWGPU& _program, const RenderBind& _renderBind) const
+ 		{
+ 			for (uint32_t stage = 0; stage < BGFX_CONFIG_MAX_TEXTURE_SAMPLERS; ++stage)
+@@ -3666,7 +3675,7 @@ WGPU_IMPORT
+ 
+ 			PipelineKey key;
+ 			key.begin();
+-			key.add(program.m_vsh->m_hash);
++			addShaderKey(key, *program.m_vsh);
+ 			key.add(&_renderBind.m_bind, sizeof(_renderBind.m_bind) );
+ 			addBindingFormats(key, program, _renderBind);
+ 			key.end();
+@@ -3860,12 +3869,12 @@ WGPU_IMPORT
+ 			addBindingLayoutKey(key, program, _renderBind);
+ 			addBindingFormats(key, program, _renderBind);
+ 
+-			key.add(program.m_vsh->m_hash);
++			addShaderKey(key, *program.m_vsh);
+ 			key.add(program.m_vsh->m_attrMask, sizeof(program.m_vsh->m_attrMask) );
+ 
+ 			if (NULL != program.m_fsh)
+ 			{
+-				key.add(program.m_fsh->m_hash);
++				addShaderKey(key, *program.m_fsh);
+ 			}
+ 
+ 			if (UINT32_MAX != _streamMask)
+@@ -5277,6 +5286,17 @@ WGPU_IMPORT
+ 		murmur.add(m_attrRemap, m_numAttrs);
+ 		m_hash = murmur.end();
+ 
++		bx::HashCrc32 crc;
++		crc.begin();
++		crc.add(hashIn);
++		crc.add(hashOut);
++		crc.add(m_code->data, m_code->size);
++		crc.add(m_numAttrs);
++		crc.add(m_attrMask,  m_numAttrs);
++		crc.add(m_attrRemap, m_numAttrs);
++		m_hashCrc  = crc.end();
++		m_codeSize = m_code->size;
++
+ 		bx::read(&reader, m_size, &err);
+ 		bx::read(&reader, m_blockSize, &err);
+ 
+@@ -5302,6 +5322,8 @@ WGPU_IMPORT
+ 			release(m_code);
+ 			m_code = NULL;
+ 			m_hash = 0;
++			m_hashCrc  = 0;
++			m_codeSize = 0;
+ 		}
+ 
+ 		wgpuRelease(m_module);
+diff --git a/bgfx/src/renderer_webgpu.h b/bgfx/src/renderer_webgpu.h
+index 01c924e..cc97294 100644
+--- a/bgfx/src/renderer_webgpu.h
++++ b/bgfx/src/renderer_webgpu.h
+@@ -525,6 +525,8 @@ namespace wgpu {
+ 			, m_moduleBgra8(NULL)
+ 			, m_constantBuffer(NULL)
+ 			, m_hash(0)
++			, m_hashCrc(0)
++			, m_codeSize(0)
+ 			, m_numUniforms(0)
+ 			, m_numPredefined(0)
+ 		{
+@@ -545,6 +547,12 @@ namespace wgpu {
+ 		uint8_t m_attrRemap[Attrib::Count];
+ 
+ 		uint32_t m_hash;
++
++		// A second hash of the same values and the size of the code. With the hash, the pipeline key uses them to
++		// identify the shader, thus two shaders with the same 32-bit hash do not use the same pipeline.
++		uint32_t m_hashCrc;
++		uint32_t m_codeSize;
++
+ 		uint16_t m_numUniforms;
+ 		uint16_t m_size;
+ 		uint16_t m_blockSize;

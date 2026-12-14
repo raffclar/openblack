@@ -207,3 +207,16 @@ float turn::PushForce(float weight)
 {
 	return weight * k_Gravity;
 }
+
+glm::vec3 turn::PushAlong(glm::vec3 offset, float force)
+{
+	// The game compares each part with zero, and a part that is not a number passes that compare too
+	const bool noOffset = openblack::x87::EqualOrUnordered(offset.x, 0.0f) &&
+	                      openblack::x87::EqualOrUnordered(offset.y, 0.0f) && openblack::x87::EqualOrUnordered(offset.z, 0.0f);
+	if (noOffset)
+	{
+		return offset;
+	}
+	// The game divides the force by the length one time, and adds the squares from z to x
+	return openblack::x87::Scaled<openblack::x87::SumOrder::Zyx>(offset, force);
+}

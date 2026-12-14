@@ -185,6 +185,7 @@ bool ApplyCreatureEdit(ecs::Registry& registry, const player_commands::EditorCre
 	if (*value == Value::Size)
 	{
 		// The body shows the new size at once
+		ecs::components::ShowAtSize(*creature, creature->size);
 		if (auto* transform = registry.TryGet<Transform>(edit.creature); transform != nullptr)
 		{
 			transform->scale = glm::vec3(ecs::archetypes::CreatureArchetype::DrawnScale(creature->species, creature->size));

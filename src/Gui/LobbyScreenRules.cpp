@@ -358,7 +358,12 @@ Problem ProblemOf(const ecs::systems::LobbyError& error, lobby_api::ClientKind c
 	}
 	if (code == problems::k_WrongVersion)
 	{
-		return notice(VersionRefusalText(client, {.own = ownBuild, .needed = error.expected, .download = error.download}));
+		const auto text = VersionRefusalText(client, {.own = ownBuild, .needed = error.expected, .download = error.download});
+		if (client == lobby_api::ClientKind::Browser)
+		{
+			return notice(text);
+		}
+		return {.box = ProblemBox::AskDownload, .text = DownloadQuestionText(text), .page = error.download};
 	}
 	if (code == problems::k_Full)
 	{
@@ -483,6 +488,16 @@ std::string VersionRefusalText(lobby_api::ClientKind client, const VersionNeed& 
 		return text + " Reload the page to get the new version.";
 	}
 	return text + fmt::format(" Get the new version at {}.", PageText(need.download));
+}
+
+std::string DownloadQuestionText(std::string_view refusalText)
+{
+	return fmt::format("{}\nOpen this page now?", refusalText);
+}
+
+std::string DownloadPageOf(std::string_view download, std::string_view sitePage)
+{
+	return std::string(download.empty() ? sitePage : download);
 }
 
 std::string GameRefusalText(std::string_view refusal, lobby_api::ClientKind client, const VersionNeed& need)

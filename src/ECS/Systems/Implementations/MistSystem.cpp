@@ -13,32 +13,55 @@
 
 #include <cstdint>
 
+#include "3D/Clouds.h"
 #include "3D/Mists.h"
+#include "ECS/Components/Cloud.h"
 #include "ECS/Components/Mist.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/DrawnOnScreen.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/AlignmentSystemInterface.h"
+#include "EngineConfig.h"
 #include "Locator.h"
+#include "Particles/DrawnEffectSteps.h"
 
 using namespace openblack;
 using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
 
-void MistSystem::Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime)
+void MistSystem::UpdateDrawnFrame(const std::optional<object_draw_list::View>& view, std::chrono::milliseconds frameRealTime,
+                                  std::chrono::milliseconds frameGameTime, bool landDrawn)
 {
-	const auto step = frame_pace::Step(_pace, frameRealTime, frameGameTime);
-	if (step <= std::chrono::milliseconds {0})
+	const auto step = particles::drawn_steps::StepTime(_pace, frameRealTime, frameGameTime, landDrawn);
+	if (!step.has_value() || *step <= std::chrono::milliseconds {0})
 	{
 		return;
 	}
-	// The game moves a mist on only while it is in view; every mist moves on here, which looks the same. The mists of the
-	// land move first, then the sky's clouds, which are things of the drawn registry.
-	const auto advance = [step](Mist& mist) { mists::Advance(mist.counter, step); };
-	Locator::entitiesRegistry::value().Each<Mist>(advance);
-	if (Locator::drawnRegistry::has_value())
+	// The frame draws a mist only when its sphere is on the screen, and only the draw changes the frame of its animation
+	const auto onScreen = [&view](const glm::vec3& position, float size) { return MistOnScreen(view, position, size); };
+	// The mists of the land move first, then the sky's clouds, which are things of the drawn registry
+	Locator::entitiesRegistry::value().Each<Mist, const Transform>([&](Mist& mist, const Transform& transform) {
+		if (onScreen(transform.position, mist.size))
+		{
+			mists::Advance(mist.counter, *step);
+		}
+	});
+	// The frame draws no sky cloud when the clouds option is off. It also does not draw a cloud that has no alpha, such
+	// as each cloud of a good sky.
+	const bool skyClouds = !Locator::config::has_value() || Locator::config::value().detail.clouds;
+	if (!skyClouds || !Locator::drawnRegistry::has_value())
 	{
-		Locator::drawnRegistry::value().Each<Mist>(advance);
+		return;
 	}
+	const float sky = Locator::alignmentSystem::has_value() ? Locator::alignmentSystem::value().GetSkyLand() : 1.0f;
+	Locator::drawnRegistry::value().Each<const Cloud, Mist, const Transform>(
+	    [&](const Cloud& /*unused*/, Mist& mist, const Transform& transform) {
+		    if (clouds::DrawnAlpha(mist.colour >> 24u, sky) != 0 && onScreen(transform.position, mist.size))
+		    {
+			    mists::Advance(mist.counter, *step);
+		    }
+	    });
 }
 
 namespace

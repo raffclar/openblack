@@ -96,9 +96,13 @@ public:
 	}
 	/// Ends a creature's fight with no winner: both finish and stand
 	virtual void AbortFight(entt::entity creature) = 0;
-	/// A creature taken out of the game leaves its fight at once, letting go of the arena it made; its opponent's fight
-	/// ends as a fight given up does, and it forgets the creature gone
+	/// The game removes a creature that is in a fight. The removal stops neither creature. The opponent keeps what the
+	/// removed creature was in the fight, and an arena that the removed creature made stays.
 	virtual void Withdraw(entt::entity creature) { AbortFight(creature); }
+	/// In the turn of the mind, after the mind looked for things that are gone: a creature whose opponent the game
+	/// removed, and that did not stop for it, forgets its partner and continues with what it does. Before the order to
+	/// obey, the other creature also leaves the fight. A mind that the first creature made stand still stays still.
+	virtual void NoticeRemovedOpponent(entt::entity /*creature*/) {}
 	/// The creature is taken out of its fight, as the leash pulling it away or an order does: the fight ends with no
 	/// winner. Both creatures finish the move they are making and stand, without celebrating or sulking, and each loses
 	/// from its life a quarter of the fight health it lost. A fight still being set up is simply left.

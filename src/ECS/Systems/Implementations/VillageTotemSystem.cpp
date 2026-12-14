@@ -223,6 +223,8 @@ void VillageTotemSystem::SetTotemShare(entt::entity totem, float share)
 {
 	auto& totemComponent = _world->Entities().Get<VillageTotem>(totem);
 	village_totem::SetShare(totemComponent.ease, share);
+	// The bell that rang for the last share stops its repeats, and the totem sounds as it moves again
+	_world->EndBell(totem);
 	_world->SetMovingSound(totem, true);
 }
 
@@ -418,7 +420,7 @@ void VillageTotemSystem::ProcessTurn(uint32_t realMs)
 	for (const auto totem : arrived)
 	{
 		_world->SetMovingSound(totem, false);
-		_world->RingBell(registry.Get<const Transform>(totem).position);
+		_world->RingBell(totem, registry.Get<const Transform>(totem).position);
 	}
 	for (const auto totem : gone)
 	{
@@ -525,13 +527,35 @@ bool VillageTotemSystem::Grip(entt::entity totem, PlayerNames player)
 	totemComponent.held = totemComponent.ease.target;
 	totemComponent.gripped = true;
 	_gripped = totem;
+	_grippedBy = player;
 	Place(totem);
 	// The world sees the hand take hold at the start of a later turn
 	if (!_world->SendCommand(player_commands::HandLock {.object = totem}))
 	{
 		DoGrip(player, totem);
+		return true;
 	}
+	_lockSent = SentLock {.player = player, .totem = totem};
 	return true;
+}
+
+void VillageTotemSystem::DoLockTurn(PlayerNames player, entt::entity totem, bool lock)
+{
+	auto& sent = lock ? _lockSent : _unlockSent;
+	if (sent.has_value() && sent->player == player && sent->totem == totem)
+	{
+		sent.reset();
+	}
+}
+
+bool VillageTotemSystem::WaitsForLockTurn() const
+{
+	// A totem that went from the world gets no turn of its lock
+	const auto& registry = _world->Entities();
+	const auto waits = [&registry](const std::optional<SentLock>& sent) {
+		return sent.has_value() && registry.Valid(sent->totem) && registry.AllOf<VillageTotem>(sent->totem);
+	};
+	return waits(_lockSent) || waits(_unlockSent);
 }
 
 void VillageTotemSystem::DoGrip(PlayerNames player, entt::entity totem)
@@ -605,7 +629,10 @@ void VillageTotemSystem::LetGo()
 		DoShare(PlayerNames::NEUTRAL, totem, share);
 		return;
 	}
-	_world->SendCommand(player_commands::HandUnlock {.object = totem});
+	if (_world->SendCommand(player_commands::HandUnlock {.object = totem}))
+	{
+		_unlockSent = SentLock {.player = _grippedBy, .totem = totem};
+	}
 }
 
 void VillageTotemSystem::RaiseByGod(PlayerNames player, entt::entity totem, float share)

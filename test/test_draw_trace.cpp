@@ -202,4 +202,145 @@ TEST(DrawTrace, NoTraceKeepsTheSameDraws)
 	EXPECT_EQ(LinesOf(*stream).size(), 98u);
 }
 
+TEST(RecentDraws, KeepsTheTurnAndPhaseOfEachDraw)
+{
+	RecentDraws recent;
+	const auto site = std::source_location::current();
+	recent.Draw(1, site);
+	{
+		const TurnScope scope(nullptr, 4, &recent);
+		recent.Draw(2, site);
+	}
+	recent.Draw(3, site);
+	const auto draws = recent.OfTurns(0, 10);
+	ASSERT_EQ(draws.size(), 3u);
+	EXPECT_EQ(draws[0].turn, 0u);
+	EXPECT_EQ(draws[0].phase, Phase::Frame);
+	EXPECT_EQ(draws[1].turn, 4u);
+	EXPECT_EQ(draws[1].phase, Phase::Turn);
+	// A draw after the turn keeps the number of the last turn
+	EXPECT_EQ(draws[2].turn, 4u);
+	EXPECT_EQ(draws[2].phase, Phase::Frame);
+	EXPECT_EQ(draws[2].index, 3u);
+	EXPECT_EQ(WhereOf(draws[2].site), WhereOf(site));
+}
+
+TEST(RecentDraws, KeepsOnlyTheNewestDrawsOldestFirst)
+{
+	RecentDraws recent(4);
+	const auto site = std::source_location::current();
+	for (uint32_t turn = 1; turn <= 6; ++turn)
+	{
+		recent.BeginTurn(turn);
+		recent.Draw(turn, site);
+		recent.EndTurn();
+	}
+	EXPECT_EQ(recent.Size(), 4u);
+	EXPECT_EQ(recent.OldestTurn(), 3u);
+	const auto draws = recent.OfTurns(0, 100);
+	ASSERT_EQ(draws.size(), 4u);
+	for (size_t i = 0; i < draws.size(); ++i)
+	{
+		EXPECT_EQ(draws[i].index, 3u + i);
+	}
+	const auto middle = recent.OfTurns(4, 5);
+	ASSERT_EQ(middle.size(), 2u);
+	EXPECT_EQ(middle[0].turn, 4u);
+	EXPECT_EQ(middle[1].turn, 5u);
+}
+
+TEST(RecentDraws, PartLogHasTheDrawsFromTheLastTurnThatAgreed)
+{
+	RecentDraws recent;
+	const auto site = std::source_location::current();
+	uint64_t index = 0;
+	for (uint32_t turn = 1; turn <= 20; ++turn)
+	{
+		recent.BeginTurn(turn);
+		recent.Draw(++index, site);
+		recent.EndTurn();
+		recent.Draw(++index, site);
+	}
+	// A checksum each 10 turns: turn 10 agreed, turn 20 parted
+	const auto lines = PartLogLines(recent, {.partTurn = 20, .interval = 10, .who = "the client"});
+	ASSERT_EQ(lines.size(), 1u + 22u);
+	EXPECT_NE(lines[0].find("the client from turn 10 to the part at turn 20"), std::string::npos) << lines[0];
+	const auto first = std::string(k_PartDrawTag) + " " + DrawLine(10, Phase::Turn, 19, site);
+	EXPECT_EQ(lines[1], first);
+	EXPECT_EQ(lines.back().rfind(std::string(k_PartDrawTag) + " draw\t20\tframe\t40\t", 0), 0u) << lines.back();
+	// A checksum each turn
+	EXPECT_EQ(PartLogLines(recent, {.partTurn = 20, .interval = 1, .who = "x"}).size(), 1u + 4u);
+	// A part at the first turn starts at turn 0
+	EXPECT_EQ(PartLogLines(recent, {.partTurn = 1, .interval = 10, .who = "x"}).size(), 1u + 2u);
+}
+
+TEST(RecentDraws, PartLogKeepsTheFirstDrawsAndTellsALostStart)
+{
+	RecentDraws recent(k_MostPartLogLines + 100);
+	const auto site = std::source_location::current();
+	recent.BeginTurn(1);
+	for (uint64_t index = 1; index <= k_MostPartLogLines + 50; ++index)
+	{
+		recent.Draw(index, site);
+	}
+	recent.BeginTurn(2);
+	recent.Draw(k_MostPartLogLines + 51, site);
+	auto lines = PartLogLines(recent, {.partTurn = 2, .interval = 1, .who = "x"});
+	ASSERT_EQ(lines.size(), 1u + k_MostPartLogLines);
+	EXPECT_EQ(lines[1], std::string(k_PartDrawTag) + " " + DrawLine(1, Phase::Turn, 1, site));
+	EXPECT_EQ(lines[0].find("oldest kept draw"), std::string::npos) << lines[0];
+
+	RecentDraws small(2);
+	small.BeginTurn(5);
+	small.Draw(1, site);
+	small.Draw(2, site);
+	lines = PartLogLines(small, {.partTurn = 9, .interval = 6, .who = "x"});
+	EXPECT_NE(lines[0].find("(the oldest kept draw is of turn 5)"), std::string::npos) << lines[0];
+}
+
+TEST(RecentDraws, AsksForAFewPartLogsInEachGame)
+{
+	RecentDraws recent;
+	EXPECT_FALSE(recent.TakePartLog().has_value());
+	EXPECT_TRUE(recent.AskForPartLog({.partTurn = 3, .interval = 1, .who = "a"}));
+	// One request waits at a time
+	EXPECT_FALSE(recent.AskForPartLog({.partTurn = 4, .interval = 1, .who = "b"}));
+	const auto taken = recent.TakePartLog();
+	ASSERT_TRUE(taken.has_value());
+	EXPECT_EQ(taken->partTurn, 3u);
+	EXPECT_EQ(taken->who, "a");
+	EXPECT_FALSE(recent.TakePartLog().has_value());
+	for (uint32_t i = 1; i < k_MostPartLogs; ++i)
+	{
+		EXPECT_TRUE(recent.AskForPartLog({.partTurn = i, .interval = 1, .who = "c"}));
+		EXPECT_TRUE(recent.TakePartLog().has_value());
+	}
+	EXPECT_FALSE(recent.AskForPartLog({.partTurn = 9, .interval = 1, .who = "d"}));
+	// A new game can log parts again, and forgets the draws of the last game
+	recent.Draw(1, std::source_location::current());
+	recent.Restart();
+	EXPECT_EQ(recent.Size(), 0u);
+	EXPECT_FALSE(recent.OldestTurn().has_value());
+	EXPECT_TRUE(recent.AskForPartLog({.partTurn = 2, .interval = 1, .who = "e"}));
+}
+
+TEST(RecentDraws, GeneratorKeepsEachSyncedDrawWithNoTrace)
+{
+	GameRandomProduction random;
+	auto* recent = random.GetRecentDraws();
+	ASSERT_NE(recent, nullptr);
+	random.GameRand(10);
+	random.GameFloatRand(2.0f);
+	// No draw: a range of 0, a float of 0, and the local seed
+	random.GameRand(0);
+	random.GameFloatRand(0.0f);
+	random.LocalRand(10);
+	EXPECT_EQ(recent->Size(), 2u);
+	const auto draws = recent->OfTurns(0, 0);
+	ASSERT_EQ(draws.size(), 2u);
+	EXPECT_EQ(draws[1].index, 2u);
+	random.Restart();
+	EXPECT_EQ(recent->Size(), 0u);
+}
+
 #endif

@@ -276,6 +276,38 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 23, .object = k_BigIsland}},
 	});
 
+	// The land load sets the clock to noon, thus the hour changes after the load. From midnight, the night continues
+	// for about a minute of game time before the dawn starts.
+	all.push_back({
+	    .id = "editor.generated_lanterns_night",
+	    .name = "The lantern lights of a generated land at night",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the land of seed 23 and the game loads it. A second "
+	                   "later, the clock goes to midnight. Fly over the paths of the land. Use this scenario to measure "
+	                   "the frame time while the lights of the path lanterns are on.",
+	    .expected = "It is night. Each street lantern and each lantern on a fire along the paths gives light, and the "
+	                "light shows on the ground round it. The lights of the towns are on. After the load, no frame takes "
+	                "10 ms or more.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 23, .object = k_BigIsland},
+	                 AtHour(0.0f, 1.0f)},
+	});
+
+	all.push_back({
+	    .id = "editor.generated_road_beds_shore",
+	    .name = "The paths and road beds of a generated land next to the sea",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the land of seed 11 and the game loads it. Fly over the "
+	                   "path near the sea at 2570, 1650 m, then over the other paths near the sea and the lakes.",
+	    .expected = "Near the water, a path keeps to level ground, as the footpaths of the story lands do. A path does "
+	                "not run along the steep side of a shore. Where a path must climb near the water, its bed has no "
+	                "step of more than about 6 m above or below the land next to it.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 11, .object = k_BigIsland}},
+	});
+
 	all.push_back({
 	    .id = "editor.generated_players_2",
 	    .name = "The starts of two players on a generated land",
@@ -320,7 +352,8 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	                "Players two and three are computer gods with a lion and a horse at their temples, as on Three Gods. "
 	                "In the first turn, player one brings the ape Matey to its temple. The lion and the horse take a "
 	                "size like the size of the ape. In a network game for two humans, player one brings no creature, and "
-	                "player three also gets a computer god with a creature at its temple.",
+	                "player three also gets a computer god with a creature at its temple. The worship site of each "
+	                "temple is a building site at the start, as on Three Gods. The villagers of its town build it.",
 	    .environment = {.clockRuns = true},
 	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
 	    .commands = {{.kind = Kind::LoadGeneratedLand,
@@ -345,7 +378,8 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	                "them. Players two, three and four are computer gods with a horse, a tortoise and a zebra at their "
 	                "temples, as on Four Gods. In the first turn, player one brings the ape Matey to its temple. The "
 	                "three creatures take a size like the size of the ape. A path joins the town of each player to the "
-	                "nearest town or temple, and a path joins each temple to its town.",
+	                "nearest town or temple, and a path joins each temple to its town. The worship site of each temple "
+	                "is a building site at the start, as on Four Gods. The villagers of its town build it.",
 	    .environment = {.clockRuns = true},
 	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
 	    .commands = {{.kind = Kind::LoadGeneratedLand,
@@ -492,6 +526,35 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "editor.generated_desert",
+	    .name = "The desert and the sea edge of a generated land",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the land of seed 99 and the game loads it. Fly the "
+	                   "camera to the desert at about (3750, 3370), then to the nearest coast.",
+	    .expected = "The desert has the ground of the dry country of Land 4. Sand is only on the low ground near the "
+	                "water. Scrub covers the dry plains and hills, heather is above it, and dark rock is on the high "
+	                "ground. At the coast, the first ground above the water is flat, and the sea next to the land is "
+	                "shallow.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 99, .object = k_BigIsland}},
+	});
+
+	all.push_back({
+	    .id = "editor.generated_bays",
+	    .name = "The bays and points of a generated land",
+	    .facet = Facet::Editor,
+	    .description = "After a second, the land generator makes the highlands of seed 7 and the game loads it. Look "
+	                   "at the whole island from above.",
+	    .expected = "The coast has many bays and points, as the lands of the story have. The coast is 4.4 to 6.4 km "
+	                "long for each square kilometre of land. No bay goes more than about 800 metres into the land, "
+	                "and the island stays in one piece.",
+	    .environment = {.clockRuns = true},
+	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 7, .object = k_Highlands}},
+	});
+
+	all.push_back({
 	    .id = "editor.generated_massifs",
 	    .name = "The mountain massifs of a generated land",
 	    .facet = Facet::Editor,
@@ -510,7 +573,7 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	    .name = "The streams of a generated land",
 	    .facet = Facet::Editor,
 	    .description = "After a second, the land generator makes the land of seed 1 and the game loads it. Fly the "
-	                   "camera about 400 metres from the start area to the stream at about (2590, 3480), and follow it "
+	                   "camera about 270 metres from the start area to the stream at about (2470, 3230), and follow it "
 	                   "down to its mouth.",
 	    .expected = "The land has streams as the lands of the story do: thin streams of water that start on the hills "
 	                "and run down to the sea or into another stream. No stream climbs a hill on its way down. Each "
@@ -703,15 +766,17 @@ void testbed_scenarios::AddEditor(std::vector<Scenario>& all)
 	    .name = "The coast, the summits and the cold ground of a generated land",
 	    .facet = Facet::Editor,
 	    .description = "After a second, the land generator makes the land of seed 42 as an island of the size of a land "
-	                   "of the story, and the game loads it. Fly round the coast, then over the hills. Then load the "
-	                   "land of seed 11 (a land of valleys with cold ground) and fly over its nordic ground.",
+	                   "of the story, and the game loads it. Fly round the coast, then over the hills. After 60 seconds, "
+	                   "the game loads the land of seed 11 (a land of valleys with cold ground). Fly over its nordic "
+	                   "ground. The scenario editor.generated_valleys shows the valleys of seed 7.",
 	    .expected = "The coast is not round: it has bays and long points, as the lands of the story have, and a flat "
 	                "low strip goes round most of it. No small island of less than one hectare stands near the coast. "
 	                "Hills and terraces away from the big mountains also have summits. On the cold land of seed 11, "
 	                "the low ground has gravel, rock and ice, and the snow starts only high up.",
 	    .environment = {.clockRuns = true},
 	    .framing = {.shot = Shot::Overview, .include = {{-40.0f, 30.0f}, {40.0f, -30.0f}}},
-	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 42, .object = k_StoryIsland}},
+	    .commands = {{.kind = Kind::LoadGeneratedLand, .delaySeconds = 1.0f, .value = 42, .object = k_StoryIsland},
+	                 {.kind = Kind::LoadGeneratedLand, .delaySeconds = 60.0f, .value = 11, .object = k_Valleys}},
 	});
 
 	all.push_back({

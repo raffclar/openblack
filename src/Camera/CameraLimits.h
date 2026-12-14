@@ -54,6 +54,19 @@ inline constexpr float k_FlightEaseSeconds = 1.5f;
 inline constexpr float k_EaseSettleSeconds = 1.5f;
 [[nodiscard]] float EaseSeconds(float sinceFlight, bool pushed, bool focusMoved);
 
+/// At the end of each step, a camera that is very near to what it looks at moves 1 along x, so that it has a direction
+/// to look along. Very near is a square of the distance less than 0.1.
+inline constexpr float k_NearToFocusSquared = 0.1f;
+inline constexpr float k_AwayFromFocusStep = 1.0f;
+[[nodiscard]] glm::vec3 AwayFromFocus(const glm::vec3& origin, const glm::vec3& focus);
+
+/// A tilt near the limits of the camera gives a step up or down. The gap is the distance from the camera to the nearer
+/// of the land clearance and the height limit. With a gap less than twice the clearance, the step is (twice the
+/// clearance less the gap) x the tilt x the focus distance x 0.051. A negative tilt gives a step down. A gap of twice
+/// the clearance or more gives no step.
+inline constexpr float k_TiltRiseScale = 0.051f;
+[[nodiscard]] std::optional<float> TiltRise(float gap, float tilt, float focusDistance);
+
 /// The furthest the camera may go in a frame: 1.6 times the distance to what it looks at each second, but at least
 /// 300
 inline constexpr float k_MinFrameMove = 300.0f;

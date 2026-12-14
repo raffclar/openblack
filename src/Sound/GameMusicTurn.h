@@ -11,8 +11,12 @@
 
 #include <cstdint>
 
+#include <optional>
+
+#include <glm/gtc/type_precision.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Sound/GameMusic.h"
 
 /// The rules that make the music's inputs of a turn from the place of the camera. They read no service, so a test can
@@ -35,6 +39,19 @@ struct CinemaBars
 [[nodiscard]] constexpr bool CinemaHoldsLandMusic(const CinemaBars& bars)
 {
 	return (bars.on && bars.owner != 0) || !bars.transitionFinished;
+}
+
+/// The map corner whose height the music uses as the height of the land under the camera. It is the corner at the low x
+/// and z of the map cell of the camera, so the music does not use the slope between the corners. Off the map there is no
+/// corner, and the height of the land is 0.
+[[nodiscard]] constexpr std::optional<glm::u16vec2> CornerUnderCamera(glm::vec3 camera)
+{
+	const auto cell = map_coords::CellOf(camera);
+	if (!map_coords::InBounds(cell))
+	{
+		return std::nullopt;
+	}
+	return glm::u16vec2(cell);
 }
 
 /// The place that the music of a turn hears from, and the alignments that it follows

@@ -207,8 +207,9 @@ void testbed_scenarios::AddGameEndScenarios(std::vector<Scenario>& all)
 	                   "second in, the end box asks the question to leave, as Exit Online Game of the menu asks it in a "
 	                   "network game.",
 	    .expected = "The end box fades in over half a second with \"Are you sure you want to quit this game?\" in the "
-	                "middle of the box on a band of the player's red at half opacity, Back to Game at the bottom left and "
-	                "Leave Game at the bottom right. The world goes on behind the box. Back to Game closes the box.",
+	                "middle of the box on a band of the player's red at half opacity, the line in the middle of the band "
+	                "from top to bottom, Back to Game at the bottom left and Leave Game at the bottom right. The world "
+	                "goes on behind the box. Back to Game closes the box.",
 	    .environment = {.dispenserGrid = false, .players = {PlayerNames::PLAYER_TWO}, .skirmish = true},
 	    .framing = k_Overview,
 	    .temples = {{.offset = k_OwnTemple}, {.offset = k_SecondTemple, .owner = PlayerNames::PLAYER_TWO}},

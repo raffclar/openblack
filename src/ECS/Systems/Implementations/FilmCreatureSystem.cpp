@@ -107,7 +107,7 @@ void FilmCreatureSystem::Start()
 	                        .size = size,
 	                        .targets = looks.targets,
 	                        .paintedAlignment = looks.painted ? std::optional(looks.targets.evilGood) : std::nullopt});
-	registry.Assign<CreatureMorph>(copy, CreatureMorph {.drawn = looks.drawn});
+	registry.Assign<CreatureMorph>(copy, CreatureMorph {.drawn = looks.drawn, .vertices = looks.vertices});
 	auto& animation = registry.Assign<CreatureAnimation>(copy);
 	registry.Assign<CreatureEyes>(copy);
 	// It has hair of its own
@@ -168,9 +168,11 @@ void FilmCreatureSystem::Start()
 
 void FilmCreatureSystem::Update(int32_t filmMs, std::chrono::steady_clock::time_point now)
 {
+	// The frame counts the whole milliseconds since the last frame. The part of a millisecond stays for the next frames,
+	// so that the effects step 60 times a second at all frame rates.
 	const auto frameRealTime = _lastFrame.has_value() ? std::chrono::duration_cast<std::chrono::milliseconds>(now - *_lastFrame)
 	                                                  : std::chrono::milliseconds(0);
-	_lastFrame = now;
+	_lastFrame = _lastFrame.has_value() ? *_lastFrame + frameRealTime : now;
 	if (!_copy.has_value())
 	{
 		return;

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <utility>
@@ -287,9 +288,6 @@ constexpr float k_ClumpFormationGap = 47.0f;
 /// than this to its things.
 constexpr float k_ClumpClearing = 0.4f;
 
-/// A big forest keeps a circle of this radius clear at scale 1, in metres
-constexpr float k_BigForestClearing = 33.0f;
-
 /// A land of the story: its fairy rings, its groups of lone pillars and its clumps for each square kilometre, its ring,
 /// the first of its groups of k_PillarGroups and their number, and the first of its clumps of k_Clumps and their number
 struct StoryLand
@@ -403,13 +401,8 @@ public:
 	    : _ground(ground)
 	{
 		_keepOut.assign(avoid.begin(), avoid.end());
-		for (const auto& feature : placed)
-		{
-			if (feature.kind == Kind::BigForest)
-			{
-				_keepOut.push_back({.x = feature.x, .z = feature.z, .radius = k_BigForestClearing * feature.size});
-			}
-		}
+		std::ranges::copy_if(placed, std::back_inserter(_bigForests),
+		                     [](const Feature& feature) { return feature.kind == Kind::BigForest; });
 	}
 
 	/// The ground at a place in metres, if a thing of a formation can stand there in a biome of the test
@@ -442,9 +435,18 @@ public:
 		});
 	}
 
+	/// Whether the canopy of a big forest covers a place in metres. No ring, lone pillar or magic mushroom of the story
+	/// stands under a canopy, but some toadstools do.
+	[[nodiscard]] bool UnderCanopy(float x, float z) const
+	{
+		return std::ranges::any_of(_bigForests,
+		                           [x, z](const Feature& forest) { return features::UnderBigForest(forest, x, z); });
+	}
+
 private:
 	const features::Ground& _ground;
 	std::vector<Circle> _keepOut;
+	std::vector<Feature> _bigForests;
 };
 
 /// The farthest thing of a fairy ring from its middle, in metres
@@ -480,7 +482,7 @@ bool PlaceRing(const Site& site, Ring ring, float x, float z, float cosine, floa
 	const bool fits = std::ranges::all_of(stamp, [&site, &at](const StampThing& thing) {
 		const auto [tx, tz] = at(thing);
 		const auto spot = site.SpotAt(tx, tz, RingIn);
-		return spot && spot->slope <= k_RingSteepest;
+		return spot && spot->slope <= k_RingSteepest && !site.UnderCanopy(tx, tz);
 	});
 	if (!fits)
 	{
@@ -518,7 +520,7 @@ bool PlacePillars(const Site& site, const PillarGroup& group, float x, float z, 
 		const float pz = z + (pillar.dx * sine) + (pillar.dz * cosine);
 		const auto spot = site.SpotAt(px, pz, PillarIn);
 		if (!spot || spot->height < k_PillarLowest || spot->height > k_PillarHighest || spot->sea < k_PillarNearestSea ||
-		    spot->slope > k_PillarSteepest || !site.Clear(px, pz, k_PillarTreeClearing))
+		    spot->slope > k_PillarSteepest || !site.Clear(px, pz, k_PillarTreeClearing) || site.UnderCanopy(px, pz))
 		{
 			return false;
 		}
@@ -557,7 +559,9 @@ bool PlaceClump(const Site& site, std::span<const StampMushroom> clump, float x,
 		const float tx = x + (thing.dx * cosine) - (thing.dz * sine);
 		const float tz = z + (thing.dx * sine) + (thing.dz * cosine);
 		const auto spot = site.SpotAt(tx, tz, RingIn);
-		if (!spot || spot->slope > k_ClumpSteepest || !site.Clear(tx, tz, k_ClumpClearing))
+		// A toadstool can stand under the canopy of a big forest, a magic mushroom cannot
+		if (!spot || spot->slope > k_ClumpSteepest || !site.Clear(tx, tz, k_ClumpClearing) ||
+		    (thing.type != k_Toadstool && site.UnderCanopy(tx, tz)))
 		{
 			return false;
 		}

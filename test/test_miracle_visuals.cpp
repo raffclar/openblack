@@ -30,12 +30,20 @@ constexpr float k_Epsilon = 1e-4f;
 
 TEST(MiracleVisuals, TheGlintRunsThroughItsSixteenCellsEighteenASecond)
 {
-	EXPECT_NEAR(StepGlint(0.0f, 0.5f), 9.0f, k_Epsilon);
-	EXPECT_NEAR(StepGlint(15.0f, 0.1f), 0.8f, k_Epsilon);
+	EXPECT_NEAR(StepGlint(0.0f, 500.0f), 9.0f, k_Epsilon);
+	EXPECT_NEAR(StepGlint(15.0f, 100.0f), 0.8f, k_Epsilon);
 	// Cell 6 is the third across and the second down
 	EXPECT_NEAR(GlintUvOffset(6.4f).x, 0.5f, k_Epsilon);
 	EXPECT_NEAR(GlintUvOffset(6.4f).y, 0.25f, k_Epsilon);
 	EXPECT_NEAR(GlintUvOffset(15.9f).y, 0.75f, k_Epsilon);
+}
+
+TEST(MiracleVisuals, TheGlintMultipliesTheMillisecondsByItsRateBeforeAThousandth)
+{
+	// For 13 ms, the step is 234 times a thousandth. The seconds times the rate give a different value.
+	constexpr float k_Expected = 234.0f * 0.001f;
+	EXPECT_EQ(StepGlint(0.0f, 13.0f), k_Expected);
+	EXPECT_NE(StepGlint(0.0f, 13.0f), (13.0f / 1000.0f) * 18.0f);
 }
 
 TEST(MiracleVisuals, AnExtremeGlobeHasARingForEachPowerUp)

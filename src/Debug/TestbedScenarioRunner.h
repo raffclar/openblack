@@ -21,6 +21,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -122,8 +123,9 @@ public:
 	/// that are saved sum up all the frames kept.
 	static constexpr size_t k_LiveFrames = 600;
 	[[nodiscard]] size_t GetMeasuredFrames() const { return _recorder ? _recorder->Count() : 0; }
-	/// The frames measured so far, summed up every so often as they are
-	[[nodiscard]] const benchmark::Results& GetLiveResults() const { return _liveResults; }
+	/// The frames measured so far. The runner sums them up again when the window asks and the last sum is old. Thus a
+	/// run with the window closed does not pay for the sums.
+	[[nodiscard]] const benchmark::Results& GetLiveResults();
 	[[nodiscard]] std::span<const benchmark::StageInfo> GetStages() const;
 	/// How many entities there are of each kind
 	[[nodiscard]] std::vector<std::pair<std::string, size_t>> EntityCounts() const;
@@ -141,6 +143,9 @@ public:
 
 private:
 	void SetUpEnvironment(const Environment& environment);
+	/// Lays the scenario's weather over the whole island as a forced storm. It comes after the storms of the scenario's
+	/// land, so it is the newest and every storm made before it keeps its own effect where it reaches, as in the game.
+	void ForceEnvironmentWeather(const Environment& environment);
 	/// The machine's clock gives the scenario's date, or the date it gave before a scenario set one
 	void SetUpDate(const std::optional<RealDate>& date);
 	void PlaceHighlights(const Scenario& scenario, glm::vec2 middle);
@@ -181,6 +186,8 @@ private:
 	void UpdateThrows();
 	/// Asks again for the turns that did not start while their creatures walked to a stop
 	void UpdateTurnsAsked();
+	/// Notes, at each frame, what the plan of a creature that stands still for a fight is about
+	void UpdateStillMinds();
 	/// Asks the renderer to make the graphics device again once the dome of the sky is part way through a follow
 	void UpdateDeviceRestore();
 	void UpdateChecks(float seconds);
@@ -274,9 +281,9 @@ private:
 	/// Moves the pointer to the next pixel of the rope, after a pick that was not the rope. Gives false when no pixel is
 	/// left.
 	bool NextRopePixel();
-	/// Where the middle of the foot of the scenario's town's worship site altar, or of the site's food pot, is on the
-	/// screen
-	[[nodiscard]] std::optional<glm::ivec2> AltarOnScreen(glm::vec2 size, bool foodPot) const;
+	/// Where a part of the scenario's town's worship site is on the screen: the middle of the foot of the altar (part 0),
+	/// the middle of the food pot (part 1), or the first miracle icon of the site (part 2), at a height over the part
+	[[nodiscard]] std::optional<glm::ivec2> AltarOnScreen(glm::vec2 size, size_t part, float height = 0.0f) const;
 	[[nodiscard]] std::optional<glm::ivec2> ObjectOnScreen(size_t object, float height, glm::vec2 size, size_t pile = 0) const;
 	/// A pixel over the body of the creature in the Creature Cave, as the cave finds it under the pointer, on a screen
 	/// of a size
@@ -293,6 +300,8 @@ private:
 	void LoadMindFile(entt::entity entity, std::string_view name);
 	void UpdateCamera();
 	[[nodiscard]] bool IsFree(size_t creature) const;
+	/// Whether the mind of the creature stands still for a joint action or a fight
+	[[nodiscard]] bool IsMindStill(size_t creature) const;
 	[[nodiscard]] std::optional<entt::entity> CreatureAt(size_t index) const;
 	/// Puts the pointer on the middle of a creature's body, where the interface picks it
 	void PointAtBody(entt::entity creature) const;
@@ -398,6 +407,13 @@ private:
 	std::vector<std::optional<float>> _throwsDue;
 	/// The turns to face a point that wait until their creatures stand
 	std::vector<std::pair<entt::entity, glm::vec2>> _turnsAsked;
+	/// What the frames showed of a creature whose mind stood still for a fight, by its place in the scenario's creatures
+	struct StillMind
+	{
+		bool stoodStill {false};
+		bool planUsedPartner {false};
+	};
+	std::unordered_map<size_t, StillMind> _stillMinds;
 	/// The restore of the graphics device that waits until the dome of the sky is part way through a follow
 	std::optional<graphics::device_restore::Request> _deviceRestoreAsked;
 	/// For each object, when it next walks, whether it next walks out or back, and whether it has been dropped yet; and

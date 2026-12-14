@@ -19,9 +19,12 @@
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
+#include "3D/MapCoords.h"
 #include "Common/IntegerSteps.h"
+#include "ECS/AbodeDoor.h"
 #include "Enums.h"
 #include "FileSystem/FileSystemInterface.h"
+#include "LHScriptX/ScriptPlaceText.h"
 
 using namespace openblack;
 
@@ -36,7 +39,7 @@ constexpr float k_BlockSize = 160.0f;
 constexpr std::array<generated_land::MaterialSource, landgen::countries::k_SurfaceCount> k_Sources {{
     {"Land2.lnd", 11}, // wet sand
     {"Land1.lnd", 6},  // sand
-    {"Land5.lnd", 0},  // red desert sand
+    {"Land4.lnd", 1},  // desert sand, the sand of the dry country of Land 4
     {"Land1.lnd", 1},  // grass
     {"Land2.lnd", 13}, // lush grass
     {"Land4.lnd", 12}, // dry grass
@@ -61,7 +64,7 @@ using generated_land::ChoiceRange;
 using generated_land::Choices;
 
 /// The ranges keep the land inside the limits of the map. Above the highest altitude, the crests of the land are flat.
-constexpr std::array<ChoiceRange, 17> k_ChoiceRanges {{
+constexpr std::array<ChoiceRange, 18> k_ChoiceRanges {{
     {"land", "land amount", &Choices::landAmount, -30, 30},
     {"ranges", "mountain ranges", &Choices::ranges, 0, 6},
     {"mountains", "mountain height", &Choices::mountainHeight, 100, 450},
@@ -79,6 +82,7 @@ constexpr std::array<ChoiceRange, 17> k_ChoiceRanges {{
     {"players", "players", &Choices::players, 1, static_cast<int32_t>(landgen::players::k_MostPlayers)},
     {"type", "land type (-1 seed)", &Choices::landType, -1, static_cast<int32_t>(landgen::landtypes::k_TypeCount) - 1},
     {"archipelago", "archipelago (1 on)", &Choices::archipelago, 0, 1},
+    {"apart", "stands apart (1 on)", &Choices::standsApart, 0, 1},
 }};
 
 /// Reads a whole number that fills all of the text, or gives false
@@ -118,18 +122,39 @@ constexpr int k_Town = 0;
 /// The names of the players of a generated land in a land script, player one first
 constexpr std::array<std::string_view, landgen::players::k_MostPlayers> k_PlayerNames {"PLAYER_ONE", "PLAYER_TWO",
                                                                                        "PLAYER_THREE", "PLAYER_FOUR"};
-/// The start values of one town: the belief in its player and the food and wood in its storage pit
+/// The miracles of the town of each player on the skirmish lands, in the order of the land script. On each land, the
+/// first town of each player has the same miracles.
+constexpr std::array<std::string_view, 4> k_TwoGodsSpells {"HEAL", "TELEPORT", "WATER", "WATER_PU1"};
+constexpr std::array<std::string_view, 3> k_ThreeGodsSpells {"HEAL", "TELEPORT", "WATER"};
+constexpr std::array<std::string_view, 5> k_FourGodsSpells {"HEAL", "TELEPORT", "FOOD", "WATER", "CREATURE_SPELL_FREEZE"};
+/// The start values of one town: the belief in its player, the food and wood in its storage pit, and the names of the
+/// miracles that the town has
 struct TownStart
 {
 	float belief;
 	int food;
 	int wood;
+	std::span<const std::string_view> spells;
 };
-/// The player's town has the start values that the user chose. The food and wood are the values of the player's first
-/// town in the land script of Land 1.
-constexpr TownStart k_PlayerStart {.belief = 1.0f, .food = 20000, .wood = 30000};
-/// A neutral town has the start values of the neutral towns on the skirmish lands
-constexpr TownStart k_NeutralStart {.belief = 0.5f, .food = 500, .wood = 500};
+/// The start values of the town of each player, player one first. Each value comes from the skirmish land with the same
+/// count of players: Two Gods, Three Gods or Four Gods. A land with only the player takes the values of player one on
+/// Two Gods, the skirmish land with the fewest players.
+using PlayerStarts = std::array<TownStart, landgen::players::k_MostPlayers>;
+constexpr std::array<PlayerStarts, landgen::players::k_MostPlayers> k_PlayerStarts {{
+    {{{.belief = 1.0f, .food = 8000, .wood = 3000, .spells = k_TwoGodsSpells}}},
+    {{{.belief = 1.0f, .food = 8000, .wood = 3000, .spells = k_TwoGodsSpells},
+      {.belief = 1.0f, .food = 8000, .wood = 3000, .spells = k_TwoGodsSpells}}},
+    {{{.belief = 1.5f, .food = 3838, .wood = 3838, .spells = k_ThreeGodsSpells},
+      {.belief = 1.5f, .food = 4040, .wood = 3232, .spells = k_ThreeGodsSpells},
+      {.belief = 1.5f, .food = 3636, .wood = 3838, .spells = k_ThreeGodsSpells}}},
+    {{{.belief = 1.0f, .food = 500, .wood = 500, .spells = k_FourGodsSpells},
+      {.belief = 1.0f, .food = 500, .wood = 500, .spells = k_FourGodsSpells},
+      {.belief = 1.0f, .food = 500, .wood = 500, .spells = k_FourGodsSpells},
+      {.belief = 1.0f, .food = 500, .wood = 500, .spells = k_FourGodsSpells}}},
+}};
+/// A neutral town has the start values of the neutral towns on the skirmish lands. The miracles of each neutral town of
+/// the skirmish and story lands are set by hand, with no rule for a new town, so a neutral town has no miracles.
+constexpr TownStart k_NeutralStart {.belief = 0.5f, .food = 500, .wood = 500, .spells = {}};
 /// The full size of a building, in thousandths
 constexpr int k_FullSize = 1000;
 
@@ -151,6 +176,34 @@ constexpr std::array<ComputerGods, landgen::players::k_MostPlayers - 1> k_Comput
 constexpr float k_ComputerTownCap = 1.0f;
 /// The mind file of the creature of a computer god on the skirmish lands
 constexpr std::string_view k_ComputerMind = "ComputerControlledCreature";
+
+/// The global climate that a land script makes. It covers the whole map with the first climate type.
+struct GlobalClimate
+{
+	float centre;
+	float radius;
+	float rainDesire;
+	int dryDays;
+	int rainingDays;
+	int raining;
+	float temperature;
+	float targetTemperature;
+	float windX;
+	float windZ;
+	float windAngle;
+};
+/// The global climate of Four Gods. Land 2, Land 3, Land 5 and Death Comes To Those That Wait have the same values.
+constexpr GlobalClimate k_GlobalClimate {.centre = 2560.0f,
+                                         .radius = 5120.0f,
+                                         .rainDesire = 0.0f,
+                                         .dryDays = 0,
+                                         .rainingDays = 0,
+                                         .raining = 0,
+                                         .temperature = 12.0f,
+                                         .targetTemperature = 12.0f,
+                                         .windX = 0.0f,
+                                         .windZ = 0.0f,
+                                         .windAngle = 0.0f};
 
 /// The end of the name of a kind of building, after the tribe
 std::string_view BuildingName(landgen::settlement::Building building)
@@ -186,9 +239,66 @@ std::string_view BuildingName(landgen::settlement::Building building)
 	return "A";
 }
 
+/// The end of the name of a kind of villager, after the tribe
+std::string_view VillagerName(landgen::settlement::Villager villager)
+{
+	using landgen::settlement::Villager;
+	switch (villager)
+	{
+	case Villager::Forester:
+		return "FORESTER";
+	case Villager::Housewife:
+		return "HOUSEWIFE";
+	case Villager::Farmer:
+		return "FARMER";
+	case Villager::Fisherman:
+		return "FISHERMAN";
+	case Villager::Shepherd:
+		return "SHEPHERD";
+	case Villager::Leader:
+		return "LEADER";
+	case Villager::Trader:
+		return "TRADER";
+	}
+	return "HOUSEWIFE";
+}
+
 std::string Place(float x, float z)
 {
 	return fmt::format("\"{:.2f},{:.2f}\"", x, z);
+}
+
+/// The home place of a person of a town, as a line that makes the person with its home gives it: the middle of the map
+/// cell of the door of the house. The game finds the house by the cell of its door, so the middle of the cell gives the
+/// same house as the door. No value for a person with no home, or with a home that does not stand.
+std::optional<std::string> HomePlace(const landgen::settlement::Town& town, const landgen::settlement::Person& person,
+                                     std::string_view tribe, const generated_land::DoorOf& doorOf)
+{
+	if (!person.home.has_value() || *person.home >= town.buildings.size())
+	{
+		return std::nullopt;
+	}
+	const auto& house = town.buildings[*person.home];
+	if (house.planned)
+	{
+		return std::nullopt;
+	}
+	// The game reads the place of the house from the text of its line
+	const auto read = lhscriptx::ReadScriptPlace(fmt::format("{:.2f},{:.2f}", house.x, house.z));
+	if (!read.has_value())
+	{
+		return std::nullopt;
+	}
+	std::optional<glm::vec2> door;
+	if (doorOf)
+	{
+		door = doorOf(fmt::format("{}_ABODE_{}", tribe, BuildingName(house.building)), read->metres, house.rotation);
+	}
+	const auto place = ecs::abode_door::DoorPlace(ecs::abode_door::Door::Model, door, map_coords::FromMetres(read->metres));
+	const auto cell = map_coords::Cell(place);
+	constexpr float k_HalfCell = map_coords::k_CellSize * 0.5f;
+	return Place((static_cast<float>(cell.x) * map_coords::k_CellSize) + k_HalfCell,
+	             (static_cast<float>(cell.y) * map_coords::k_CellSize) + k_HalfCell);
 }
 } // namespace
 
@@ -240,6 +350,7 @@ landgen::Settings generated_land::SettingsOf(const Choices& choices)
 	// More stands of trees also let the land keep more features
 	const float density = static_cast<float>(clamped.trees) / k_Hundredths;
 	settings.features.treeDensity = density;
+	settings.features.keepStandsApart = clamped.standsApart != 0;
 	settings.features.most = static_cast<size_t>(static_cast<float>(settings.features.most) * density);
 	settings.players.count = static_cast<uint32_t>(clamped.players);
 	return settings;
@@ -306,6 +417,30 @@ std::optional<uint64_t> generated_land::SeedOf(std::string_view path)
 {
 	const auto choices = ChoicesOf(path);
 	return choices.has_value() ? std::optional(choices->seed) : std::nullopt;
+}
+
+std::string generated_land::HashText(uint64_t hash)
+{
+	return fmt::format("{:016x}", hash);
+}
+
+std::optional<std::string> generated_land::HashRefusal(std::optional<uint64_t> own, std::string_view server)
+{
+	if (server.empty())
+	{
+		return std::nullopt;
+	}
+	if (!own.has_value())
+	{
+		return fmt::format("this computer made no generated land, and the land of the game server has the hash {}", server);
+	}
+	if (HashText(*own) != server)
+	{
+		return fmt::format("the generated land of this computer has the hash {}, and the land of the game server has the "
+		                   "hash {}",
+		                   HashText(*own), server);
+	}
+	return std::nullopt;
 }
 
 const std::array<generated_land::MaterialSource, landgen::countries::k_SurfaceCount>& generated_land::MaterialSources()
@@ -431,7 +566,7 @@ std::string_view generated_land::TribeName(landgen::settlement::Tribe tribe)
 }
 
 std::string generated_land::SettlementScript(const landgen::settlement::Plan& plan,
-                                             std::span<const landgen::settlement::Plan> otherPlayers)
+                                             std::span<const landgen::settlement::Plan> otherPlayers, const DoorOf& doorOf)
 {
 	using landgen::settlement::Building;
 	std::string script;
@@ -445,8 +580,9 @@ std::string generated_land::SettlementScript(const landgen::settlement::Plan& pl
 	// The lines of one town, as a land of the story gives them. The centre of each town comes before its other
 	// buildings, as in many towns of the story: the centre goes up only where it has room, but a house always goes up.
 	// The owner is the number of the player from 0, or no value for a neutral town.
-	const auto town = [&line, others, gods](const landgen::settlement::Town& entry, int number, std::string_view player,
-	                                        const TownStart& start, std::optional<size_t> owner) {
+	const auto town = [&line, others, gods, &doorOf](const landgen::settlement::Town& entry, int number,
+	                                                 std::string_view player, const TownStart& start,
+	                                                 std::optional<size_t> owner) {
 		const auto tribe = TribeName(entry.tribe);
 		line(fmt::format(R"(CREATE_TOWN({}, {}, "{}", {}, "{}"))", number, Place(entry.x, entry.z), player,
 		                 static_cast<int>(entry.tribe), tribe));
@@ -455,6 +591,11 @@ std::string generated_land::SettlementScript(const landgen::settlement::Plan& pl
 		{
 			const float cap = owner == god ? gods->ownTownCap : k_ComputerTownCap;
 			line(fmt::format(R"(SET_TOWN_BELIEF_CAP({}, "{}", {:.6f}))", number, k_PlayerNames.at(god), cap));
+		}
+		// The miracles of the town come after the limits of belief, as on the skirmish lands
+		for (const auto spell : start.spells)
+		{
+			line(fmt::format(R"(CREATE_NEW_TOWN_SPELL({}, "{}"))", number, spell));
 		}
 		line(fmt::format(R"(SET_TOWN_BELIEF({}, "{}", {:.6f}))", number, player, start.belief));
 		for (const auto& field : entry.fields)
@@ -485,30 +626,44 @@ std::string generated_land::SettlementScript(const landgen::settlement::Plan& pl
 			{
 				continue;
 			}
+			// The storage pit holds the food and the wood of the start values. A workshop can hold wood of its own.
 			const bool store = placed.building == Building::StoragePit;
 			line(fmt::format(R"(CREATE_ABODE({}, {}, "{}_ABODE_{}", {}, {}, {}, {}))", number, Place(placed.x, placed.z), tribe,
 			                 BuildingName(placed.building), placed.rotation, k_FullSize, store ? start.food : 0,
-			                 store ? start.wood : 0));
+			                 store ? start.wood : placed.wood));
 		}
+		// A person with a home comes into the world with the place of its house, as on the lands of the story. The person
+		// lives in the house and joins the town of the house. A person with no home joins the town with the number.
 		for (const auto& person : entry.villagers)
 		{
-			const std::string_view kind = person.kind == landgen::settlement::Villager::Forester ? "FORESTER" : "HOUSEWIFE";
-			line(fmt::format(R"(CREATE_TOWN_VILLAGER({}, {}, "{}_{}", {}))", number, Place(person.x, person.z), tribe, kind,
-			                 person.age));
+			if (const auto home = HomePlace(entry, person, tribe, doorOf); home.has_value())
+			{
+				line(fmt::format(R"(CREATE_VILLAGER_POS({}, {}, "{}_{}", {}))", *home, Place(person.x, person.z), tribe,
+				                 VillagerName(person.kind), person.age));
+				continue;
+			}
+			line(fmt::format(R"(CREATE_TOWN_VILLAGER({}, {}, "{}_{}", {}))", number, Place(person.x, person.z), tribe,
+			                 VillagerName(person.kind), person.age));
 		}
 		for (const auto& farm : entry.fishFarms)
 		{
 			line(fmt::format("CREATE_TOWN_FISH_FARM({}, {}, 0)", number, Place(farm.x, farm.z)));
 		}
 	};
-	// The town, the temple and the worship site of a player. Each player gets the start values of player one, as on the
-	// skirmish lands.
-	const auto start = [&line, &town](const landgen::settlement::Plan& entry, size_t owner) {
+	// The town, the temple and the worship site of a player. Each player gets the start values of the same player on the
+	// skirmish land with the same count of players.
+	const auto& starts = k_PlayerStarts.at(others);
+	const auto start = [&line, &town, &starts, others](const landgen::settlement::Plan& entry, size_t owner) {
 		const auto number = k_Town + static_cast<int>(owner);
 		const auto player = k_PlayerNames.at(owner);
-		town(entry.town, number, player, k_PlayerStart, owner);
+		town(entry.town, number, player, starts.at(owner), owner);
 		line(fmt::format(R"(CREATE_CITADEL({}, 0, "{}", {}, {}))", Place(entry.citadelX, entry.citadelZ), player,
 		                 entry.citadelRotation, k_FullSize));
+		if (!generated_land::StartsWithBuiltWorshipSite(others))
+		{
+			// The temple asks for the worship site of its town when the land is ready. The villagers then build it.
+			return;
+		}
 		// The worship site goes to the place of its tribe round the temple, whatever place the line gives
 		line(fmt::format(R"(CREATE_WORSHIP_SITE({}, 0, "{}", "{}", 0, {}))", Place(entry.citadelX, entry.citadelZ), player,
 		                 TribeName(entry.town.tribe), k_FullSize));
@@ -531,6 +686,15 @@ std::string generated_land::SettlementScript(const landgen::settlement::Plan& pl
 	{
 		town(plan.neutral[i], k_Town + 1 + static_cast<int>(others + i), "NEUTRAL", k_NeutralStart, std::nullopt);
 	}
+	// The global climate comes last, as on the lands of the story
+	const auto& climate = k_GlobalClimate;
+	line(fmt::format("CREATE_WEATHER_CLIMATE(0, 0, {}, {:.6f}, {:.6f})", Place(climate.centre, climate.centre), climate.radius,
+	                 climate.radius));
+	line(fmt::format("CREATE_WEATHER_CLIMATE_RAIN(0, {:.6f}, {}, {}, {})", climate.rainDesire, climate.dryDays,
+	                 climate.rainingDays, climate.raining));
+	line(fmt::format("CREATE_WEATHER_CLIMATE_TEMP(0, {:.6f}, {:.6f})", climate.temperature, climate.targetTemperature));
+	line(
+	    fmt::format("CREATE_WEATHER_CLIMATE_WIND(0, {:.6f}, {:.6f}, {:.6f})", climate.windX, climate.windZ, climate.windAngle));
 	return script;
 }
 

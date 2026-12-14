@@ -58,7 +58,8 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturef(entt::meta_
 	    .Field<&components::CreatureFighting::mindFree>("mindFree")
 	    .Field<&components::CreatureFighting::restedAfterDuel>("restedAfterDuel")
 	    .Field<&components::CreatureFighting::released>("released")
-	    .Field<&components::CreatureFighting::partnerInMind>("partnerInMind");
+	    .Field<&components::CreatureFighting::partnerInMind>("partnerInMind")
+	    .Field<&components::CreatureFighting::removedOpponent>("removedOpponent");
 	Reflect<components::CreatureFightRecord>(context)
 	    .Field<&components::CreatureFightRecord::tendency>("tendency")
 	    .Field<&components::CreatureFightRecord::choosingTendency>("choosingTendency")

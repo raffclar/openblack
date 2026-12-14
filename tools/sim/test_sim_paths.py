@@ -51,7 +51,10 @@ class SwitchSafeCommandTest(unittest.TestCase):
             self.assertTrue(all(sim_paths.launch_switch_in(argument) is None for argument in arguments))
 
     def test_a_program_name_with_no_folder_changes_to_its_path(self):
-        name = os.path.splitext(os.path.basename(sys.executable))[0]
+        # Only Windows programs have an extension: "python3.14" on Linux is a name with no extension
+        name = os.path.basename(sys.executable)
+        if os.name == "nt":
+            name = os.path.splitext(name)[0]
         with unittest.mock.patch.dict(os.environ, {"PATH": os.path.dirname(sys.executable)}):
             executable, arguments = sim_paths.switch_safe_command([name, "--version"], os.getcwd())
         self.assertTrue(os.path.isabs(executable))
@@ -61,6 +64,21 @@ class SwitchSafeCommandTest(unittest.TestCase):
     def test_a_program_name_that_is_not_on_the_path_stays(self):
         executable, _ = sim_paths.switch_safe_command(["no-such-program-ob", "--version"], os.getcwd())
         self.assertEqual(executable, "no-such-program-ob")
+
+    def test_the_folders_of_a_container_program_stay(self):
+        mount = "E:/runs/island-landgen-1/server:/srv:ro"
+        _, arguments = sim_paths.switch_safe_command(
+            ["docker", "run", "-v", mount, f"--volume={mount}", "-w", "/out/server", "image", "/srv/openblack-server",
+             "--log-file", "/out/server/log.txt"], os.getcwd())
+        self.assertEqual(arguments[2:7], ["-v", mount, f"--volume={mount}", "-w", "/out/server"])
+        self.assertEqual(arguments[-2:], ["--log-file", "/out/server/log.txt"])
+
+    def test_the_folders_of_a_game_option_named_as_a_container_option_still_change(self):
+        with tempfile.TemporaryDirectory() as root:
+            run = os.path.join(root, "flow-land-1")
+            os.makedirs(run)
+            _, arguments = sim_paths.switch_safe_command(["openblack", "-v", run.replace("\\", "/") + "/a.txt"], run)
+            self.assertEqual(arguments[2], "a.txt")
 
     def test_arguments_that_are_not_paths_stay(self):
         _, arguments = sim_paths.switch_safe_command(["openblack", "-SKIRMISH", "--scenario", "a.b"], os.getcwd())
@@ -89,6 +107,10 @@ class CloseErrorReportsTest(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, {"SENTRY_DSN": ""}):
             sim_paths.close_error_reports()
             self.assertEqual(os.environ["SENTRY_DSN"], sim_paths.NO_REPORTS_DSN)
+
+    def test_the_closed_address_is_the_off_value(self):
+        # The game stops all the reports for this value, also the reports to the DSN of the build
+        self.assertEqual(sim_paths.NO_REPORTS_DSN, "off")
 
     def test_an_address_that_the_caller_set_stays(self):
         with unittest.mock.patch.dict(os.environ, {"SENTRY_DSN": "http://k@127.0.0.1:5/1"}):

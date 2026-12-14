@@ -15,7 +15,10 @@
 
 #include <gtest/gtest.h>
 
+#include "Gui/Controls.h"
+#include "Gui/EndGameBox.h"
 #include "Gui/EndGameBoxRules.h"
+#include "Gui/SetupMessage.h"
 
 using namespace openblack;
 using namespace openblack::end_game_box;
@@ -194,4 +197,49 @@ TEST(EndGameBox, TheNamesOfTheGods)
 	EXPECT_EQ(GodName(k_Seven, std::u16string_view(u"")), u"Player[7]");
 	const std::array<std::u16string_view, 1> name {u"Player[2]"};
 	EXPECT_EQ(Format(u"%s is out of the game.", name), u"Player[2] is out of the game.");
+}
+
+// The title of the end box is one line of 49 units in its band of 100 units: it starts 25 units lower, the half unit cut
+// off, as the game centres the lines of the title from top to bottom
+TEST(EndGameBox, TheTitleIsInTheMiddleOfItsBandFromTopToBottom)
+{
+	const auto& band = gui::EndGameBox::k_TitleRect;
+	EXPECT_EQ(gui::StaticText::CentredTop(band, 49.0f), 275);
+	EXPECT_EQ(gui::StaticText::CentredTop(band, 98.0f), 251);
+	// Text as high as the band, or higher, starts at the top of the band
+	EXPECT_EQ(gui::StaticText::CentredTop(band, 100.0f), 250);
+	EXPECT_EQ(gui::StaticText::CentredTop(band, 147.0f), 250);
+}
+
+// The band under the title has half the opacity of the box in whole steps of 255, whatever the opacity of the colour
+TEST(EndGameBox, TheBandHasHalfTheOpacityOfTheBoxInWholeSteps)
+{
+	EXPECT_EQ(BandOpacity(255), 127);
+	EXPECT_EQ(BandOpacity(254), 127);
+	EXPECT_EQ(BandOpacity(1), 0);
+	EXPECT_EQ(BandOpacity(0), 0);
+}
+
+// The box shows in whole steps of 255: the part of a step is cut off, not rounded
+TEST(EndGameBox, TheBoxOpacityIsCutOffToAWholeStep)
+{
+	EXPECT_EQ(BoxOpacity(1.0f), 255);
+	EXPECT_EQ(BoxOpacity(0.0f), 0);
+	EXPECT_EQ(BoxOpacity(0.5f), 127);
+	EXPECT_EQ(BoxOpacity(0.99f), 252);
+	EXPECT_EQ(BoxOpacity(0.003f), 0);
+	EXPECT_EQ(BoxOpacity(1.5f), 255);
+	EXPECT_EQ(BoxOpacity(-0.5f), 0);
+}
+
+TEST(SetupMessageOpacity, ABoxBehindAMessageDimsByThreeQuartersOfTheMessageFade)
+{
+	using openblack::gui::SetupMessage;
+	EXPECT_EQ(SetupMessage::BehindSteps(1.0f, 0.0f), 255);
+	EXPECT_EQ(SetupMessage::BehindSteps(1.0f, 1.0f), 63);
+	EXPECT_EQ(SetupMessage::BehindSteps(1.0f, 0.5f), 159);
+	EXPECT_EQ(SetupMessage::BehindSteps(0.5f, 0.0f), 127);
+	EXPECT_EQ(SetupMessage::BehindSteps(0.0f, 1.0f), 0);
+	EXPECT_EQ(SetupMessage::MessageSteps(1.0f), 255);
+	EXPECT_EQ(SetupMessage::MessageSteps(0.5f), 127);
 }

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 
@@ -22,6 +23,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
@@ -132,12 +134,16 @@ public:
 	{
 		// One registered already is loaded as it was registered, once. A streamed resource loads here too.
 		Resolve(identifier, Wait::Always);
+		// The draw reads the cache until its block of the loads ends
+		WaitForOtherBlockEnd();
 		return _resourceCache.load(identifier, std::forward<Args>(args)...);
 	}
 
 	template <typename... Args>
 	[[maybe_unused]] decltype(auto) Erase(entt::id_type identifier, Args&&... args)
 	{
+		// The draw reads the cache until its block of the loads ends
+		WaitForOtherBlockEnd();
 		_deferred.erase(identifier);
 		return _resourceCache.erase(identifier, std::forward<Args>(args)...);
 	}
@@ -364,24 +370,42 @@ public:
 
 	[[nodiscard]] bool Contains(entt::id_type identifier) const
 	{
-		return _resourceCache.contains(identifier) || (_loadBlocks == 0 && _deferred.contains(identifier));
+		return _resourceCache.contains(identifier) || (!BlockedHere() && _deferred.contains(identifier));
 	}
 
-	/// While loads are blocked, the questions find only the loaded resources: a registered resource that is not loaded
-	/// yet does not load, and is not there. The draw blocks the loads, thus it does not change the cache. A question
-	/// for such a resource while the loads are blocked is logged once for each resource. Each block must have its own
-	/// end: the loads stay blocked until the last block ends.
+	/// While loads are blocked, the questions of the thread that blocks them find only the loaded resources: a registered
+	/// resource that is not loaded yet does not load, and is not there. The draw blocks the loads, thus it does not change
+	/// the cache. A question for such a resource while the loads are blocked is logged once for each resource. Each block
+	/// must have its own end: the loads stay blocked until the last block ends. Only the draw on the main thread blocks
+	/// the loads.
+	///
+	/// The turns can play on another thread beside the encode of the draw. Their questions find the same resources as
+	/// without a block, so the synced results do not change. A load that a turn needs waits until the last block ends,
+	/// because the draw reads the cache until then.
 	void BlockLoads(bool blocked)
 	{
 		if (blocked)
 		{
+			if (_loadBlocks.load() == 0)
+			{
+				_blockThread = std::this_thread::get_id();
+			}
 			++_loadBlocks;
+			return;
 		}
-		else if (_loadBlocks > 0)
+		if (_loadBlocks.load() == 0)
 		{
+			return;
+		}
+		{
+			const std::scoped_lock lock(_blockMutex);
 			--_loadBlocks;
 		}
+		_blockEnded.notify_all();
 	}
+
+	/// Whether a block of the loads did not end (see BlockLoads)
+	[[nodiscard]] bool LoadsBlocked() const { return _loadBlocks.load() > 0; }
 
 	/// Loads each registered resource that is not loaded yet and that is not held (see Hold). Returns how many it loaded.
 	/// A held resource that Prefetch asked for stays with the loading threads, so that this call does not wait for it.
@@ -443,6 +467,8 @@ public:
 
 	void Clear()
 	{
+		// The draw reads the cache until its block of the loads ends
+		WaitForOtherBlockEnd();
 		{
 			const std::scoped_lock lock(_askedMutex);
 			_asked.clear();
@@ -538,7 +564,7 @@ private:
 			}
 			return it->second.standIn;
 		}
-		if (_loadBlocks > 0)
+		if (BlockedHere())
 		{
 			if (_missedWhileBlocked.insert(identifier).second)
 			{
@@ -549,6 +575,7 @@ private:
 			}
 			return nullptr;
 		}
+		WaitForBlockEnd();
 		auto job = it->second.job ? std::move(it->second.job)
 		                          : std::make_shared<detail::LoadJob<ResourceType>>(std::move(it->second.load));
 		_deferred.erase(it);
@@ -586,8 +613,37 @@ private:
 	size_t _runningBytes {0};
 	/// The threads the prefetched resources were handed to
 	LoadQueue* _queue {nullptr};
-	/// The blocks of the loads that did not end. While there is one, no question loads a resource (see BlockLoads).
-	uint32_t _loadBlocks {0};
+	/// The calling thread blocked the loads, and the block did not end (see BlockLoads)
+	[[nodiscard]] bool BlockedHere() const { return _loadBlocks.load() > 0 && std::this_thread::get_id() == _blockThread; }
+
+	/// A change of the cache on a thread that did not block the loads waits until the last block ends. The thread that
+	/// blocks the loads does not wait for itself.
+	void WaitForOtherBlockEnd() const
+	{
+		if (!BlockedHere())
+		{
+			WaitForBlockEnd();
+		}
+	}
+
+	/// A load on a thread that did not block the loads waits until the last block ends (see BlockLoads)
+	void WaitForBlockEnd() const
+	{
+		if (_loadBlocks.load() == 0)
+		{
+			return;
+		}
+		std::unique_lock lock(_blockMutex);
+		_blockEnded.wait(lock, [this] { return _loadBlocks.load() == 0; });
+	}
+
+	/// The blocks of the loads that did not end. While there is one, no question of the thread that blocks them loads a
+	/// resource (see BlockLoads).
+	std::atomic<uint32_t> _loadBlocks {0};
+	/// The thread that blocks the loads
+	std::thread::id _blockThread;
+	mutable std::mutex _blockMutex;
+	mutable std::condition_variable _blockEnded;
 	/// The resources that a question asked for while the loads were blocked, logged once each
 	mutable std::unordered_set<entt::id_type> _missedWhileBlocked;
 	/// The streamed resources that questions found not loaded, for the next StartLoads (see PrefetchAsked)

@@ -58,6 +58,11 @@ uint32_t SdlInputDevice::Ticks() const
 	return SDL_GetTicks();
 }
 
+void SdlInputDevice::PumpEvents()
+{
+	SDL_PumpEvents();
+}
+
 void SdlInputDevice::PushEvent(SDL_Event& event)
 {
 	SDL_PushEvent(&event);

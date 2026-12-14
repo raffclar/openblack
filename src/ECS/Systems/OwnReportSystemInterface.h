@@ -62,6 +62,9 @@ public:
 	/// next turn. They continue from the hand and the view that the loaded world keeps of this computer's player. Gives
 	/// the last view report that they continue from, none before the first view report.
 	virtual std::optional<player_commands::ViewReport> ContinueAfterLoad() = 0;
+	/// The reports start again as the reports of a new program: no last view report, camera turn or help turn stays. The
+	/// pinned mouse stays.
+	virtual void StartAfresh() = 0;
 
 	/// A deterministic run keeps the mouse that the view report gives at one value, none to ask the system each time
 	virtual void PinSystemMouse(std::optional<platform_mouse::SystemMouse> mouse) = 0;

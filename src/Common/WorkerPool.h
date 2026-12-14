@@ -14,6 +14,7 @@
 #include <cstdint>
 
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -22,6 +23,38 @@
 
 namespace openblack
 {
+
+namespace worker_wait
+{
+
+/// How long a thread that waits for the last jobs of a set tests them before it sleeps. The last jobs usually end in
+/// less than a millisecond. A thread that sleeps can wait some milliseconds until the system gives it a processor again,
+/// also when the jobs are done. Thus the short test keeps the thread on its processor.
+inline constexpr std::chrono::microseconds k_SpinBeforeSleep {500};
+
+/// Tells the processor that the thread waits in a loop. Then the loop uses less power, and the other thread of the
+/// core continues. On processors without this instruction, it does nothing.
+void PauseProcessor() noexcept;
+
+/// Tests the condition again and again until it is true or until the time limit. Returns the last result of the
+/// test. The thread stays on its processor during the test.
+template <typename Test>
+[[nodiscard]] bool SpinUntil(Test&& test, std::chrono::nanoseconds limit)
+{
+	using Clock = std::chrono::steady_clock;
+	const auto until = Clock::now() + limit;
+	while (!test())
+	{
+		if (Clock::now() >= until)
+		{
+			return test();
+		}
+		PauseProcessor();
+	}
+	return true;
+}
+
+} // namespace worker_wait
 
 /// The threads that do the jobs of one or more worker pools.
 ///
@@ -42,8 +75,9 @@ public:
 		std::atomic<size_t> next {0};
 		/// The jobs that are done
 		std::atomic<size_t> finished {0};
-		/// The threads that do jobs of this set now
-		size_t inside {0};
+		/// The threads that do jobs of this set now. A worker thread changes it only with the mutex locked. Thus the
+		/// thread that waits for the set cannot miss a change between its test and its sleep.
+		std::atomic<size_t> inside {0};
 	};
 
 	/// With no threads, the thread that gives the jobs does all of them
@@ -60,7 +94,8 @@ public:
 	void Give(Batch& batch);
 	/// Does the jobs of the set that no thread took, on the calling thread as lane 0
 	void Help(Batch& batch);
-	/// Waits until each job of the set is done and no thread uses the set, then removes it
+	/// Waits until each job of the set is done and no thread uses the set, then removes it. The calling thread tests the
+	/// set for a short time before it sleeps (see worker_wait::k_SpinBeforeSleep).
 	void Wait(Batch& batch);
 
 private:

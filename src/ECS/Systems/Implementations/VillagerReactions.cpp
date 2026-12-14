@@ -62,6 +62,7 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownDesire.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerMemory.h"
@@ -933,9 +934,9 @@ uint32_t villager_reactions::WaitForMate(LivingAction& action)
 float villager_reactions::TownShare(entt::entity town)
 {
 	auto& registry = EntityRegistry();
-	// The town's people are its adults and children as its statistics last counted them
-	const auto* stats = registry.Valid(town) ? registry.TryGet<const TownStats>(town) : nullptr;
-	const uint32_t people = stats != nullptr ? stats->adults + stats->children : 0;
+	// The town's people are its adults and children now, as the game counts each villager that joins or leaves the town.
+	// The statistics of the town count them only at its turn, which is too late for a reaction during the land script.
+	const uint32_t people = registry.Valid(town) ? ecs::town_census::CountOf(registry, town).people : 0;
 	const float unmodified = Locator::infoConstants::value().town.populationForUnmodifiedBelief;
 	return (unmodified + k_BeliefShareSmall) / (static_cast<float>(people) + k_BeliefShareSmall);
 }

@@ -90,6 +90,29 @@ TEST(PhysicsLiving, ThrownAndLandedClips)
 	EXPECT_EQ(VillagerLandedClip(LandingPose::None, false), AnimId::PLandedFromBack);
 }
 
+TEST(PhysicsLiving, VillagerHandAndFlightExits)
+{
+	using S = VillagerStates;
+	// The hand lets the villager go to each state of death, also the start of death and the fall that a wolf causes
+	for (const auto next : {S::Flying, S::Landed, S::SetDying, S::Dying, S::Dead, S::Drowning, S::Downed})
+	{
+		EXPECT_TRUE(VillagerLeavesHandFor(next)) << static_cast<int>(next);
+	}
+	for (const auto next : {S::InHand, S::DecideWhatToDo, S::BeingEaten, S::LookAtFlyingObjectReaction})
+	{
+		EXPECT_FALSE(VillagerLeavesHandFor(next)) << static_cast<int>(next);
+	}
+	// A flight stops only for the hand, landing, dying, death or the water
+	for (const auto next : {S::InHand, S::Landed, S::Dying, S::Dead, S::Drowning})
+	{
+		EXPECT_TRUE(VillagerLeavesFlightFor(next)) << static_cast<int>(next);
+	}
+	for (const auto next : {S::Flying, S::SetDying, S::Downed, S::DecideWhatToDo})
+	{
+		EXPECT_FALSE(VillagerLeavesFlightFor(next)) << static_cast<int>(next);
+	}
+}
+
 TEST(PhysicsLiving, AnimalsHaveTheirKindsClips)
 {
 	EXPECT_EQ(AnimalLandedClip(AnimalInfo::Cow, LandingPose::Front), AnimId::ACowLandedRightSide);
@@ -150,6 +173,18 @@ TEST(PhysicsLiving, PeopleRunFromWhatComesFastAndPointAtTheRest)
 	EXPECT_EQ(PointingClip(false, 0, 0), AnimId::PLookingForSomething);
 	EXPECT_EQ(PointingClip(true, 1, 1), AnimId::PStand);
 	EXPECT_EQ(PointingClip(false, 2, 2), AnimId::PTalkingAndPointing);
+}
+
+TEST(PhysicsLiving, OnlyThoseOutOfAFlightHeedFlyingThings)
+{
+	using openblack::physics::living::HeedsFlyingThings;
+	// A villager or an animal in a flight or in its landing does not notice
+	EXPECT_FALSE(HeedsFlyingThings(10));
+	EXPECT_FALSE(HeedsFlyingThings(11));
+	// One that moves, flees or looks at a flying thing does
+	EXPECT_TRUE(HeedsFlyingThings(1));
+	EXPECT_TRUE(HeedsFlyingThings(6));
+	EXPECT_TRUE(HeedsFlyingThings(12));
 }
 
 TEST(PhysicsLiving, FlyingThingsAreMeasuredAcrossTheMap)

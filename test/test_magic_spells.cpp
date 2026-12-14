@@ -381,12 +381,25 @@ TEST(SpellRules, HeatHurtsOnlyAboveTheCombustionTemperature)
 {
 	EffectDefence defence;
 	defence.combustionTemperature = 200.0f;
-	defence.multipliers.at(static_cast<size_t>(EffectKind::Burn)) = 0.02f;
+	defence.heatMultiplier = 0.02f;
 	EXPECT_FLOAT_EQ(HeatDamage(199.0f, defence), 0.0f);
-	// Three combustion temperatures over, times its burn defence, a tenth of that
+	// Three combustion temperatures over, times the burn multiplier of its table record, a tenth of that
 	EXPECT_NEAR(HeatDamage(800.0f, defence), 3.0f * 0.02f * k_HeatDamageScale, k_Epsilon);
 	const EffectDefence fireproof;
 	EXPECT_FLOAT_EQ(HeatDamage(10000.0f, fireproof), 0.0f);
+}
+
+TEST(SpellRules, TheHeatHarmOfACreatureUsesTheBurnMultiplierOfItsTableRecord)
+{
+	EffectDefence species;
+	species.combustionTemperature = 200.0f;
+	species.multipliers.at(static_cast<size_t>(EffectKind::Burn)) = 0.5f;
+	species.heatMultiplier = 0.5f;
+	// The size of the creature divides the burn that the effect gives, but not the harm that the heat does
+	const auto creature = CreatureDefence(species, 2.0f);
+	EXPECT_FLOAT_EQ(creature.multipliers.at(static_cast<size_t>(EffectKind::Burn)), 0.5f / 4.0f);
+	EXPECT_FLOAT_EQ(creature.heatMultiplier, 0.5f);
+	EXPECT_FLOAT_EQ(HeatDamage(800.0f, creature), HeatDamage(800.0f, species));
 }
 
 TEST(SpellRules, FoodAndWoodCostByTheirUnitsAndTheFirstGrainBringsMore)

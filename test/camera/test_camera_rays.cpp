@@ -455,3 +455,34 @@ TEST_F(CameraRays, ATiltKeepsTheEyeAtItsDestinationWhileTheCameraMoves)
 	EXPECT_EQ(_camera.GetOrigin(Camera::Interpolation::Target), destination);
 	EXPECT_NE(_camera.GetFocus(Camera::Interpolation::Target), focus);
 }
+
+// The camera turns round the point under the mouse from below the focus: the eye stays at its destination, and only the
+// view turns
+TEST_F(CameraRays, ATurnRoundThePointUnderTheMouseFromBelowTheFocusKeepsTheEye)
+{
+	constexpr glm::vec3 k_LowOrigin {1000.0f, 10.0f, 1000.0f};
+	constexpr glm::vec3 k_HighFocus {1000.0f, 12.0f, 1100.0f};
+	_camera.Place(k_LowOrigin, k_HighFocus);
+	_camera.KeepDrawnView();
+	_action->middle = true;
+	RunFrames(2);
+	const auto destination = _camera.GetOrigin(Camera::Interpolation::Target);
+	const auto focus = _camera.GetFocus(Camera::Interpolation::Target);
+	ASSERT_LT(destination.y, focus.y);
+	_action->delta = {20, 0};
+	RunFrames(1);
+	EXPECT_EQ(_camera.GetOrigin(Camera::Interpolation::Target), destination);
+	EXPECT_NE(_camera.GetFocus(Camera::Interpolation::Target), focus);
+}
+
+// The same turn from above the focus moves the eye round the point
+TEST_F(CameraRays, ATurnRoundThePointUnderTheMouseFromAboveTheFocusMovesTheEye)
+{
+	_action->middle = true;
+	RunFrames(2);
+	const auto destination = _camera.GetOrigin(Camera::Interpolation::Target);
+	ASSERT_GT(destination.y, _camera.GetFocus(Camera::Interpolation::Target).y);
+	_action->delta = {20, 0};
+	RunFrames(1);
+	EXPECT_NE(_camera.GetOrigin(Camera::Interpolation::Target), destination);
+}

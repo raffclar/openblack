@@ -226,9 +226,15 @@ void main()
 	// The object takes the colour of the land's light where it stands, then the light shades it
 	vec3 colour = vec3_splat(255.0f);
 	bool shadedElsewhere = u_shadeAt.w > 0.0f;
+	// A w below 0 gives only the point of the land's light. The hand uses it, and the haze and the shade stay its own.
+	bool litElsewhere = u_shadeAt.w < 0.0f;
 	vec3 lightOrigin = shadedElsewhere ? u_shadeAt.xyz : origin;
 	// The haze is at the object, or at the point that shades it
 	vec3 fogOrigin = lightOrigin;
+	if (litElsewhere)
+	{
+		lightOrigin = u_shadeAt.xyz;
+	}
 #ifdef USE_INSTANCING
 	// A lantern on the Norse gate takes the land's light and colour of the point where the gate stands
 	vec2 lightOffset = vec2(i_data1.w, i_data2.w);
@@ -438,9 +444,11 @@ void main()
 	vec3 modelUp = i_data1.xyz;
 	float modelScale = length(i_data0.xyz);
 #else
-	vec3 modelOrigin = u_model[modelIndex][3].xyz;
-	vec3 modelUp = u_model[modelIndex][1].xyz;
-	float modelScale = length(u_model[modelIndex][0].xyz);
+	// An index into a matrix gives a column in GLSL and a row in the other shader languages, so the model matrix moves
+	// the origin and the axes to give them
+	vec3 modelOrigin = mul(u_model[modelIndex], vec4(0.0f, 0.0f, 0.0f, 1.0f)).xyz;
+	vec3 modelUp = mul(u_model[modelIndex], vec4(0.0f, 1.0f, 0.0f, 0.0f)).xyz;
+	float modelScale = length(mul(u_model[modelIndex], vec4(1.0f, 0.0f, 0.0f, 0.0f)).xyz);
 #endif // USE_INSTANCING
 	float rise = LandAltitude(landPoint) - LandAltitude(modelOrigin.xz);
 	if (modelUp.x == 0.0f && modelUp.z == 0.0f)

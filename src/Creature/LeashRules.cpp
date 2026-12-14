@@ -162,6 +162,11 @@ bool creature_leash::IsConfined(float radius, bool leashed, bool leashWorks)
 	return radius > 0.0f && (!leashed || leashWorks);
 }
 
+bool creature_leash::AreaStopsAct(bool wantsToHangAroundAtHome, bool templePart)
+{
+	return !(wantsToHangAroundAtHome && templePart);
+}
+
 bool creature_leash::RefusesWalk(const AgendaArea& area, glm::vec2 destination)
 {
 	if (!IsConfined(area.radius, area.leashed, area.leashWorks) || area.walkingBack || area.scriptControlled || area.toTeleport)

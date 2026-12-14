@@ -41,6 +41,12 @@ public:
 	[[nodiscard]] bool IsTransitionFinished() const { return _on ? _fraction >= 1.0f : _fraction <= 0.0f; }
 	/// The height of each bar in pixels on a screen, none on screens 16:9 or wider
 	[[nodiscard]] static int BarHeight(int width, int height, float fraction);
+	/// The time of a frame that moves the drawn bars. In the temple, while the world is stopped, it is the real time of the
+	/// frame. At all other times it is the game time of the frame.
+	[[nodiscard]] static float FrameMilliseconds(bool templeWorldStopped, float gameMilliseconds, float realMilliseconds)
+	{
+		return templeWorldStopped ? realMilliseconds : gameMilliseconds;
+	}
 
 private:
 	/// How far in the bars are after a slide of this time, for a slide of this length in seconds

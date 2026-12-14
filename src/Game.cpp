@@ -32,6 +32,7 @@
 #include "3D/HandAnimation.h"
 #include "3D/L3DMesh.h"
 #include "3D/LandLightTable.h"
+#include "3D/SkyFrame.h"
 #include "3D/TempleInteriorInterface.h"
 #include "3D/WaterRings.h"
 #include "Audio/AudioManagerInterface.h"
@@ -46,6 +47,7 @@
 #include "Sound/GameSoundEffects.h"
 #include "Sound/HelpSpeech.h"
 #include "Sound/ScriptSoundEffect.h"
+#include "Sound/SoundRequestInterface.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
 #endif
@@ -143,6 +145,7 @@
 #include "LHScriptX/Script.h"
 #include "LivingTurnOrder.h"
 #include "Locator.h"
+#include "Online/FirstStartRules.h"
 #include "Online/HttpClientInterface.h"
 #include "Online/LanDiscoveryInterface.h"
 #include "Online/NetworkLand.h"
@@ -304,6 +307,7 @@ Game::Game(Arguments&& args) noexcept
     , _startTestbed(args.startTestbed || args.startGodsRingMap || args.scenario.has_value() ||
                     args.startGeneratedLand.has_value())
     , _startGodsRingMap(args.startGodsRingMap)
+    , _leaveSlotsEmpty(args.leaveSlotsEmpty)
     , _startGeneratedLand(args.startGeneratedLand)
     , _scenarioRequest(args.scenario)
     , _inspectPort(args.inspectPort)
@@ -325,11 +329,14 @@ Game::Game(Arguments&& args) noexcept
     , _testbedWindow(!args.scenario.has_value() || !args.scenario->hideWindow)
 #endif
     , _requestScreenshot(args.requestScreenshot)
+    , _screenshotSeries(args.screenshotSeries)
     , _deviceRestoreFrame(args.deviceRestoreFrame)
     , _deviceLossFrame(args.deviceLossFrame)
+    , _resizeWindow(args.resizeWindow)
     , _turnApiCheck(args.turnApiCheck)
     , _drawReadWatch(args.drawReadCheck)
     , _turnBesideDraw(args.turnBesideDraw)
+    , _encodeOverlap(args.encodeOverlap)
 {
 	Locator::camera::emplace(glm::zero<glm::vec3>());
 	_drawnFrame = std::make_unique<graphics::DrawnFrame>();
@@ -384,6 +391,19 @@ Game::Game(Arguments&& args) noexcept
 	config.stageTimes = args.stageTimes;
 	config.warmUpFirstFrame = args.warmUpFirstFrame;
 	config.parallelDrawEncode = args.parallelDrawEncode;
+	if (args.instanceWalk == "full")
+	{
+		config.instanceWalk = InstanceWalkMode::Full;
+	}
+	else if (args.instanceWalk == "check")
+	{
+		config.instanceWalk = InstanceWalkMode::Check;
+	}
+	else if (args.instanceWalk != "kept")
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The instance walk \"{}\" is not known: the game keeps the walk",
+		                   args.instanceWalk);
+	}
 	config.lobbyOrigin = args.lobbyOrigin;
 	config.lobbyTestAuthorities = args.lobbyTestAuthorities;
 	config.useInternetWeather = args.useInternetWeather;
@@ -457,6 +477,7 @@ Game::~Game() noexcept
 	{
 		Locator::saveGameSystem::value().SetShowBox({});
 		Locator::saveGameSystem::value().SetReportProblem({});
+		Locator::saveGameSystem::value().SetHelpRecordFile({});
 	}
 	Locator::screenFade::reset();
 	Locator::gameInterface::reset();
@@ -524,6 +545,14 @@ bool Game::Update() noexcept
 {
 	// The frame's steps go in the game's order, because many systems depend on it (see game_frame::k_Frame)
 	FrameState frame;
+	// As the game stops for a minimised window, all sound stops. No sound starts again at the restore.
+	const bool gameStops = game_frame::StopsGame(FrameGraphicsWindow());
+	if (_frameLoop != nullptr && game_frame::StopsAllSound(std::exchange(_frameLoop->gameStopped, gameStops), gameStops) &&
+	    Locator::sounds::has_value())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("audio"), "The window is minimised: all sound stops");
+		Locator::sounds::value().StopAllSounds();
+	}
 	auto& toolRun = Locator::toolRunSystem::value();
 	if (!game_frame::PlayFrame([this, &frame, &toolRun](game_frame::Step step) {
 		    return toolRun.PlayFrameStep(step, [this, &frame, step] { return PlayFrameStep(step, frame); });
@@ -721,6 +750,12 @@ bool Game::Initialize() noexcept
 		// If gui captures this input, do not propagate
 		if (!Locator::debugGui::value().ProcessEvents(event))
 		{
+			// In one frame, a key that goes down again with the same modifiers, and no other key down between, does
+			// nothing. A repeat of a held key is a key down too.
+			if (event.type == SDL_KEYDOWN && !Locator::gameActionSystem::value().KeepKeyDown(event))
+			{
+				return;
+			}
 			// At each key that goes down, a repeat of a held key too, the game finds again whether a box has the keyboard
 			if (event.type == SDL_KEYDOWN)
 			{
@@ -822,10 +857,29 @@ bool Game::Initialize() noexcept
 
 	if (!fileSystem.IsPathValid(_gamePath))
 	{
-		// no key, don't guess, let the user know to set the command param
-		ShowFatalMessage("Game Path missing", "Game path was not supplied, use the -g command parameter to set it.");
-		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Failed to find the GameDir.");
-		return false;
+		// The desktop game with no install gets the game files from the site (deviation 313)
+		const online::first_start::StartFacts facts {
+		    .web = online::first_start::k_WebBuild,
+		    .window = Locator::windowing::has_value() && config.graphicsBackend != GraphicsBackend::Noop,
+		    .gamePathValid = false,
+		    .siteConfigured = config.lobbyOrigin.has_value(),
+		    .automated = _automatedRun,
+		};
+		if (!online::first_start::ShowsWindow(facts))
+		{
+			// no key, don't guess, let the user know to set the command param
+			ShowFatalMessage("Game Path missing", "Game path was not supplied, use the -g command parameter to set it.");
+			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Failed to find the GameDir.");
+			return false;
+		}
+		auto folder = RunFirstStartWindow();
+		if (!folder.has_value())
+		{
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The player closed the first-start window: the game stops");
+			_closedBeforeStart = true;
+			return false;
+		}
+		_gamePath = std::move(*folder);
 	}
 
 	fileSystem.SetGamePath(_gamePath);
@@ -984,6 +1038,11 @@ bool Game::Run() noexcept
 	case RunStart::Play:
 		break;
 	}
+	// The game resets the input before the first frame: the typed characters that wait go
+	if (Locator::gameInterface::has_value())
+	{
+		Locator::gameInterface::value().ClearTypedQueue();
+	}
 	while (RunFrame())
 	{
 	}
@@ -1003,6 +1062,10 @@ Game::RunStart Game::StartRun() noexcept
 	if (_networkGame || _networkJoin.has_value())
 	{
 		simulation::PrepareNetworkLand(Locator::rng::value().GetRunSeed());
+	}
+	if (_leaveSlotsEmpty)
+	{
+		Locator::landSystem::value().SetLeaveSlotsEmpty(true);
 	}
 	if (_startGodsRingMap)
 	{
@@ -1146,6 +1209,8 @@ Game::RunStart Game::StartRun() noexcept
 		{
 			Locator::rendererInterface::value().SetProfile(true);
 		}
+		// The slow frames' lines tell the draws by group and by view
+		Locator::rendererInterface::value().SetCountDraws(true);
 		// The frame statistics log the stages of the frames
 		Locator::profiler::value().SetReader(Profiler::Reader::FrameStats, true);
 	}
@@ -1189,6 +1254,12 @@ void Game::StartPlayView()
 	// The game loop starts: the help record of the player comes from their profile, and the game writes it back at once
 	LoadHelpRecord();
 	SaveHelpRecord();
+	// Each save writes the help record, and each load reads it again
+	if (Locator::saveGameSystem::has_value())
+	{
+		Locator::saveGameSystem::value().SetHelpRecordFile(
+		    {.write = [this]() { SaveHelpRecord(); }, .read = [this]() { LoadHelpRecord(); }});
+	}
 }
 
 void Game::BeforeFirstFrame(bool continued)
@@ -1239,6 +1310,8 @@ bool Game::ServeHeldRun()
 	{
 		return false;
 	}
+	// The tool can change what an encode beside the game's thread reads, thus that encode ends first
+	FinishFrameBeside();
 	Locator::inspector::value().ServiceHeld();
 	// The window stays responsive. The events wait in the queue for the next frame that plays.
 	SDL_PumpEvents();
@@ -1256,6 +1329,11 @@ bool Game::ServeHeldRun()
 	return true;
 }
 
+uint64_t Game::InspectorViewWrites()
+{
+	return Locator::inspector::has_value() ? Locator::inspector::value().ViewWrites() : 0;
+}
+
 bool Game::RunFrame() noexcept
 {
 	// A run that a tool steps plays no frame while the tool holds it. The wall clock sets the number of these frames.
@@ -1268,10 +1346,15 @@ bool Game::RunFrame() noexcept
 	const auto turnBefore = Locator::time::has_value() ? std::optional(Locator::time::value().GetTurn()) : std::nullopt;
 	if (!Update())
 	{
+		// The frame that encoded beside the steps of this frame ends
+		FinishFrameBeside();
 		// The game ends with this frame: the checksum of its last turn does not wait for a draw
 		Locator::syncChecksumSystem::value().FinishHash();
 		return false;
 	}
+	// The encode of the last frame ran beside the steps of this frame (deviation row 294). It ends, and its frame goes to
+	// the graphics, before this frame changes the caches and the drawn copy.
+	FinishFrameBeside();
 	auto& config = Locator::config::value();
 	auto& profiler = Locator::profiler::value();
 	const auto startTicks = _frameLoop->startTicks;
@@ -1303,6 +1386,13 @@ bool Game::RunFrame() noexcept
 		// The frame is drawn from where the inspector shows the camera (an override, a picture's), while everything the
 		// game did this frame went by its own camera, which it gets back once the frame is drawn
 		ShowInspectorCamera(true);
+		// A held frame with a new camera, or after a tool changed a thing, first makes the things in view ready
+		if (sim_run::RefreshesHeldView(_onlyDrawsHeldFrame, config.drawEntities, _entitiesReadyFor,
+		                               Locator::camera::value().GetViewProjectionMatrix(),
+		                               InspectorViewWrites() != _entitiesReadyAtWrites))
+		{
+			RefreshHeldView();
+		}
 		// The game's interface over the scene, its labels over things placed from the camera the scene is drawn from. It
 		// is laid out before the scene, so that the creatures it shows over itself are drawn in the same frame as it.
 		PlaceScreenLabels();
@@ -1312,6 +1402,11 @@ bool Game::RunFrame() noexcept
 		const bool pictureWanted = _requestScreenshot.has_value() && _requestScreenshot->first == _frameCount;
 		const bool drawsFrame =
 		    sim_run::DrawsFrame(Locator::simulation::value().GetSettings(), _frameCount, pictureWanted) && DoesFrameGraphics();
+		// The turns of the next frame that play on their own thread, beside the encode or beside the end of the draw
+		bool turnsBeside = false;
+		// The encode of this frame runs on the encode thread, beside the steps of the next frame
+		bool encodesBeside = false;
+		bool screenShapesResolved = false;
 		if (drawsFrame && Locator::gameInterface::has_value() && Locator::windowing::has_value())
 		{
 			const auto mouse = Locator::gameActionSystem::value().GetPointerPosition();
@@ -1321,18 +1416,25 @@ bool Game::RunFrame() noexcept
 		}
 		if (drawsFrame)
 		{
-			// The sun, the moon and the dome's blend of this frame, for drawing it
+			// The sun, the moon and the dome's blend of this frame, for drawing it. Under a film that hides the world, the
+			// dome does not follow the sky, thus the dome loses no rows.
 			if (Locator::skySystem::has_value())
 			{
-				Locator::skySystem::value().UpdateFrame(config.drawSky);
+				const auto& films = Locator::videoSystem::value();
+				Locator::skySystem::value().UpdateFrame(
+				    sky_frame::DrawsSky(config.drawSky, films.CoversScreen(), films.HidesWorld()));
 			}
+			// With the "maximum detail" option, the encode of this frame runs beside the steps of the next frame (deviation
+			// row 294). The drawn copy then points to a copy of the models, which the steps of the next frame do not change.
+			encodesBeside = EncodesFrameBeside(pictureWanted);
 			// The draw reads the world only through the drawn copy
-			FillDrawnFrame(*_drawnFrame, config, drawMs);
+			FillDrawnFrame(*_drawnFrame, config, drawMs, encodesBeside);
 			// A frame that only draws a picture of a held run gives no real time to the steps of the draw, so that the
 			// next stepped frame shows the same as without the picture
 			if (_onlyDrawsHeldFrame)
 			{
 				_drawnFrame->clock.frameRealTime = std::chrono::milliseconds(0);
+				_drawnFrame->clock.framePaceTime = std::chrono::milliseconds(0);
 			}
 			auto section = profiler.BeginScoped(Profiler::Stage::SceneDraw);
 			auto drawDesc = SceneDrawDesc(config, *_drawnFrame, IsHandDrawn());
@@ -1374,23 +1476,56 @@ bool Game::RunFrame() noexcept
 				// The effects step their walks and copy what they draw before the checksum reads the world beside the draw
 				Locator::rendererInterface::value().FillDrawnEffects(*_drawnFrame, drawDesc);
 				Locator::syncChecksumSystem::value().StartHashBesideDraw();
-				WatchDrawReads(true);
-				Locator::rendererInterface::value().DrawScene(drawDesc);
-				WatchDrawReads(false);
+				if (encodesBeside)
+				{
+					// The encode thread draws the scene, then the labels that the scene did not draw. The steps of the next
+					// frame start meanwhile.
+					Locator::rendererInterface::value().DrawSceneBeside(
+					    drawDesc,
+					    [] {
+						    if (Locator::gameInterface::has_value())
+						    {
+							    Locator::gameInterface::value().SubmitWaitingWorldLabels();
+						    }
+					    },
+					    [this] { FinishFrameBeside(); });
+					_frameLoop->frameBeside.emplace();
+				}
+				else
+				{
+					// The draw reads only the drawn copy now. Thus the turns of the next frame can play beside the encode of
+					// the draw (deviation row 153). The pick's last step does not read the draw, so it goes before the
+					// turns.
+					if (TurnsPlayBesideDraw())
+					{
+						ResolveScreenShapes();
+						screenShapesResolved = true;
+						turnsBeside = StartTurnsBesideDraw(true);
+					}
+					WatchDrawReads(true);
+					Locator::rendererInterface::value().DrawScene(drawDesc);
+					WatchDrawReads(false);
+				}
 			}
-			// The labels that the scene did not draw, such as in the temple, go after it
-			if (Locator::gameInterface::has_value())
+			// The labels that the scene did not draw, such as in the temple, go after it. The encode thread draws them
+			// after an encode beside the next frame.
+			if (!encodesBeside && Locator::gameInterface::has_value())
 			{
 				Locator::gameInterface::value().SubmitWaitingWorldLabels();
 			}
 		}
-		// The checksum of the turns of this frame is complete before anything changes the world again
+		// The checksum of the turns of this frame is complete before anything changes the world again. The turns beside
+		// the encode finish it on their thread before they start.
+		if (!turnsBeside)
 		{
 			auto section = profiler.BeginScoped(Profiler::Stage::SyncChecksum);
 			Locator::syncChecksumSystem::value().FinishHash();
 		}
 
-		ResolveScreenShapes();
+		if (!screenShapesResolved)
+		{
+			ResolveScreenShapes();
+		}
 
 		{
 			auto section = profiler.BeginScoped(Profiler::Stage::GuiDraw);
@@ -1407,15 +1542,26 @@ bool Game::RunFrame() noexcept
 			{
 				Locator::rendererInterface::value().RequestDeviceRestore(graphics::device_restore::Request::Lose);
 			}
+			// The next frame finds the new size of the window and follows it, as when the player changes the size
+			if (_resizeWindow.has_value() && _resizeWindow->first == _frameCount && Locator::windowing::has_value())
+			{
+				Locator::windowing::value().SetSize(_resizeWindow->second);
+			}
 			// The pictures of a challenge, of the creature's page and of a saved game are of the frame that the game draws
 			// next, without the debug windows. The renderer draws that frame aside and shows it in the window, so the debug
 			// windows stay on the screen.
-			if (drawsFrame)
+			// After an encode beside the next frame, the end of that encode does these draws (see FinishFrameBeside)
+			if (drawsFrame && !encodesBeside)
 			{
 				static_cast<void>(Locator::rendererInterface::value().ReleasePicturesForFrame());
 			}
 			const bool hiddenThisFrame = _debugGuiHiddenFrame == _frameCount;
-			if (drawsFrame && (!screenshotThisFrame || !_screenshotHidesDebugGui) && !hiddenThisFrame)
+			const bool drawsDebugGui = drawsFrame && (!screenshotThisFrame || !_screenshotHidesDebugGui) && !hiddenThisFrame;
+			if (encodesBeside)
+			{
+				_frameLoop->frameBeside->drawsDebugGui = drawsDebugGui;
+			}
+			else if (drawsDebugGui)
 			{
 				// The debug windows draw after the scene. The check counts their reads with names of their own.
 				WatchDrawReads(true, true);
@@ -1424,8 +1570,14 @@ bool Game::RunFrame() noexcept
 			}
 		}
 
-		// The turns of the next frame may play beside the end of the draw (deviation row 153)
-		const bool turnsBeside = StartTurnsBesideDraw();
+		// The turns of the next frame may play beside the end of the draw (deviation row 153), when they did not start
+		// beside the encode
+		if (!turnsBeside)
+		{
+			turnsBeside = StartTurnsBesideDraw(false);
+		}
+		// After an encode beside the next frame, the frame goes to the graphics when that encode ends (see FinishFrameBeside)
+		if (!encodesBeside)
 		{
 			auto section = profiler.BeginScoped(Profiler::Stage::RendererFrame);
 			Locator::rendererInterface::value().Frame();
@@ -1484,6 +1636,18 @@ bool Game::RunFrame() noexcept
 				_requestScreenshot = std::nullopt;
 			}
 		}
+		// A series of pictures asks for its next picture when no other picture waits
+		if (_screenshotSeries.has_value() && !_requestScreenshot.has_value())
+		{
+			if (const auto next = screenshot_series::NextFrameAfter(*_screenshotSeries, _frameCount); next.has_value())
+			{
+				_requestScreenshot = std::make_pair(*next, screenshot_series::PathOf(*_screenshotSeries, *next));
+			}
+			else
+			{
+				_screenshotSeries.reset();
+			}
+		}
 
 		_frameCount++;
 		// The frame rate of the statistics uses the machine clock of the game. When each frame has a fixed time, each run
@@ -1494,6 +1658,14 @@ bool Game::RunFrame() noexcept
 		Locator::loadingScreenSystem::value().FinishStartupTimer("first frame");
 
 		const auto workEnd = std::chrono::steady_clock::now();
+#if !defined(__EMSCRIPTEN__)
+		// While the game stops for a minimised window, the loop waits a short time, so that it does not use all of the
+		// processor
+		if (game_frame::StopsGame(FrameGraphicsWindow()))
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+#endif
 		// A simulation run at the normal speed waits until the frame took its fixed game time in real time too
 		auto& simulation = Locator::simulation::value();
 		if (const auto wait = sim_run::PaceWait(
@@ -1521,12 +1693,17 @@ bool Game::RunFrame() noexcept
 			                   .workMilliseconds = std::chrono::duration<float, std::milli>(workEnd - workStart).count(),
 			                   .playedTurn = Locator::time::has_value() && turnBefore != Locator::time::value().GetTurn(),
 			                   .turn = Locator::time::value().GetTurn()},
-			                  profiler, Locator::rendererInterface::value().GetPipelinesMade());
+			                  profiler, Locator::rendererInterface::value().GetPipelinesMade(),
+			                  // While an encode runs beside the next frame, the counts are of the last encode that ended
+			                  encodesBeside ? _frameLoop->besideDrawCounts
+			                                : Locator::rendererInterface::value().TakeDrawCounts());
 		}
 		frameStart = frameEnd;
-		// A close of the window ends the game here, at the end of the frame, but not during a script's cut scene
+		// A close of the window ends the game here, at the end of the frame. The close waits while a script's cut scene
+		// runs, and while the game stops for a minimised window.
 		const auto& director = Locator::cinematicDirectorSystem::value();
-		if (game_session::CloseEndsGame(_closeAsked, director.IsWideScreenOn() && director.GetWideScreenOwner() != 0))
+		if (game_session::CloseEndsGame(_closeAsked, director.IsWideScreenOn() && director.GetWideScreenOwner() != 0,
+		                                game_frame::StopsGame(FrameGraphicsWindow())))
 		{
 			return false;
 		}
@@ -1536,6 +1713,8 @@ bool Game::RunFrame() noexcept
 
 void Game::EndRun() noexcept
 {
+	// The last frame that encoded beside the game's thread ends before the end of the game reads the world
+	FinishFrameBeside();
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	// A run that ends before its scenario is laid out, or before its checks are decided, still writes its report
 	if (_scenarioRequest.has_value() && _scenarioRequest->checks)

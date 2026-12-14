@@ -35,7 +35,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creature(entt::meta_c
 	    .Field<&components::Creature::size>("size")
 	    .Field<&components::Creature::made>("made")
 	    .Field<&components::Creature::creationIndex>("creationIndex")
-	    .Field<&components::Creature::penSize>("penSize")
+	    .Field<&components::Creature::shownSize>("shownSize")
 	    .Field<&components::Creature::autoScale>("autoScale")
 	    .Field<&components::Creature::magicMushroomsEaten>("magicMushroomsEaten")
 	    .Field<&components::Creature::objectsDestroyed>("objectsDestroyed")

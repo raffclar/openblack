@@ -137,6 +137,7 @@
 #include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
 #include "Scenery/ObjectDrawList.h"
+#include "Temple/TempleFloorReflection.h"
 #include "Visual/DetailLevel.h"
 #include "Visual/LandDetail.h"
 #include "entt/locator/locator.hpp"
@@ -475,6 +476,7 @@ void Renderer::DrawPass(const DrawSceneDesc& desc) const
 
 void Renderer::DrawPassSky(const DrawSceneDesc& desc, const ScenePass& pass) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Land);
 	auto& profiler = Locator::profiler::value();
 	const auto skyViewId = pass.skyViewId;
 	// The dome of the debug menu's sky pack has more than 8 bits for each channel. Its program adds a dither before the
@@ -529,6 +531,7 @@ void Renderer::DrawPassSky(const DrawSceneDesc& desc, const ScenePass& pass) con
 
 void Renderer::DrawPassWater(const DrawSceneDesc& desc, const ScenePass& pass) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Land);
 	auto& profiler = Locator::profiler::value();
 	const auto skyViewId = pass.skyViewId;
 	const auto* waterShader = _shaderManager->GetShader("Water");
@@ -562,6 +565,7 @@ void Renderer::DrawPassWater(const DrawSceneDesc& desc, const ScenePass& pass) c
 
 void Renderer::DrawPassLand(const DrawSceneDesc& desc, const ScenePass& pass) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Land);
 	auto& profiler = Locator::profiler::value();
 	const auto landViewId = pass.landViewId;
 	const auto cameraOrigin = pass.cameraOrigin;
@@ -848,10 +852,16 @@ void Renderer::DrawPassModels(const DrawSceneDesc& desc, const ScenePass& pass) 
 	}
 
 	DrawPassSprites(desc, pass);
+	// In the sea's reflection the game draws the boat of the film after the mirrored land, before the hand
+	if (desc.drawEntities)
+	{
+		DrawFilmReflections(desc);
+	}
 }
 
 void Renderer::DrawPassPlacedModels(const DrawSceneDesc& desc, auto& draws, temple_room_order::Step step) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Placed);
 	const auto& meshManager = Locator::resources::value().GetMeshes();
 	auto& submitDesc = draws.submitDesc;
 	auto& renderCtx = draws.renderCtx;
@@ -867,8 +877,9 @@ void Renderer::DrawPassPlacedModels(const DrawSceneDesc& desc, auto& draws, temp
 	};
 	std::vector<Placed> placed;
 	placed.reserve(renderCtx.instancedDrawDescs.size());
-	for (const auto& [meshId, placers] : renderCtx.instancedDrawDescs)
+	for (const auto& [list, placers] : renderCtx.instancedDrawDescs)
 	{
+		const auto meshId = list.mesh;
 		if (meshId != ecs::components::Hand::k_MeshId && !placers.translucent && !placers.perEntity &&
 		    temple_room_order::StepOf(placers.behindCurrentRoom, placers.translucent) == step &&
 		    !(IsMirrorScene(desc.viewId) && placers.hiddenFromReflection))
@@ -943,7 +954,7 @@ void Renderer::CollectDrawnCreatures(DrawnFrame& frame, const DrawSceneDesc& dra
 		                         : entities.TryGet<const ecs::components::CreatureMorph>(drawn.entity);
 		if (creature != nullptr && morph != nullptr)
 		{
-			drawn.shape = ShapeOf(creature->species, morph->drawn);
+			drawn.shape = ShapeOf(creature->species, morph->vertices);
 			// A copy with a skin of its own, as the Creature Cave's copy has, shows that skin
 			if (const auto own = copy ? _roomCreatureSkins.find(poser) : _roomCreatureSkins.end();
 			    own != _roomCreatureSkins.end())
@@ -980,7 +991,17 @@ void Renderer::CollectDrawnCreatures(DrawnFrame& frame, const DrawSceneDesc& dra
 			if (const auto* hair = posers.TryGet<const ecs::components::CreatureHair>(poser);
 			    hair != nullptr && kept.hairShown && creature_environment_map::HairShown(fizz, freeze, drawn.environmentWord))
 			{
-				drawn.hair = *hair;
+				// The copy uses the memory of a hair copy of an earlier frame when there is one
+				if (!_spareCreatureHairs.empty())
+				{
+					drawn.hair = std::move(_spareCreatureHairs.back());
+					_spareCreatureHairs.pop_back();
+					*drawn.hair = *hair;
+				}
+				else
+				{
+					drawn.hair = *hair;
+				}
 			}
 			if (const auto* glows = posers.TryGet<const ecs::components::CreatureHandGlows>(poser); glows != nullptr)
 			{
@@ -1002,6 +1023,7 @@ void Renderer::CollectDrawnCreatures(DrawnFrame& frame, const DrawSceneDesc& dra
 
 void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pass, auto& draws) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Posed);
 	const auto& meshManager = Locator::resources::value().GetMeshes();
 	const auto translucentViewId = pass.translucentViewId;
 	const auto mirroredViewId = pass.mirroredViewId;
@@ -1062,7 +1084,7 @@ void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pas
 		const auto instance = drawn.instance;
 		// A copy drawn elsewhere looks as its creature does, in a pose of its own
 		const bool copy = drawn.posedBy != entt::null;
-		const auto placers = renderCtx.instancedDrawDescs.find(drawn.mesh);
+		const auto placers = renderCtx.instancedDrawDescs.find(RigidList(drawn.mesh));
 		if (placers == renderCtx.instancedDrawDescs.end() ||
 		    (IsMirrorScene(desc.viewId) && placers->second.hiddenFromReflection))
 		{
@@ -1159,12 +1181,11 @@ void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pas
 				DrawCreatureHair(desc, *drawn.hair, drawn.hairOrigin);
 			}
 		}
-		// The glows on its body, where its pose put them
+		// The glows on its body, where its pose put them, each sorted at its own place
 		if (drawn.handGlows.has_value() && drawn.position.has_value())
 		{
 			DrawCreatureHandGlows(static_cast<uint16_t>(TranslucentView(desc.viewId)), *drawn.handGlows,
-			                      desc.camera->GetProjectionMatrix(), IsMirrorScene(desc.viewId),
-			                      zsort::Depth(*drawn.position, cameraOrigin));
+			                      desc.camera->GetProjectionMatrix(), IsMirrorScene(desc.viewId), cameraOrigin);
 		}
 	}
 	// The glows of the creed objects, which show no model of their own
@@ -1178,7 +1199,7 @@ void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pas
 		                       [&](entt::id_type meshId, uint32_t instance, std::span<const glm::mat4> bones,
 		                           std::optional<uint32_t> firstBone, const L3DMeshSubmitDesc::MorphTargets* targets,
 		                           const ecs::components::CreatureEyes* eyes) {
-			                       const auto placers = renderCtx.instancedDrawDescs.find(meshId);
+			                       const auto placers = renderCtx.instancedDrawDescs.find(RigidList(meshId));
 			                       if (placers == renderCtx.instancedDrawDescs.end())
 			                       {
 				                       return;
@@ -1281,6 +1302,7 @@ void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pas
 
 void Renderer::DrawPassAnimals(const DrawSceneDesc& desc, auto& draws) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Posed);
 	auto& submitDesc = draws.submitDesc;
 	auto& renderCtx = draws.renderCtx;
 	auto& drawInstances = draws.drawInstances;
@@ -1294,7 +1316,7 @@ void Renderer::DrawPassAnimals(const DrawSceneDesc& desc, auto& draws) const
 	// The animals of a model drawn at once, in their light: the brightest of the land's, or white
 	for (const auto& [meshId, group] : _animalBoneGroups)
 	{
-		const auto placers = renderCtx.instancedDrawDescs.find(meshId);
+		const auto placers = renderCtx.instancedDrawDescs.find(RigidList(meshId));
 		if (placers == renderCtx.instancedDrawDescs.end() ||
 		    (IsMirrorScene(desc.viewId) && placers->second.hiddenFromReflection))
 		{
@@ -1341,6 +1363,7 @@ void Renderer::DrawPassAnimals(const DrawSceneDesc& desc, auto& draws) const
 
 void Renderer::DrawPassMirroredHeld(const DrawSceneDesc& desc, const ScenePass& pass, auto& draws) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Posed);
 	const auto mirroredViewId = pass.mirroredViewId;
 	auto& submitDesc = draws.submitDesc;
 	auto& renderCtx = draws.renderCtx;
@@ -1371,7 +1394,7 @@ void Renderer::DrawPassMirroredHeld(const DrawSceneDesc& desc, const ScenePass& 
 				}
 				continue;
 			}
-			const auto placers = renderCtx.instancedDrawDescs.find(held.mesh);
+			const auto placers = renderCtx.instancedDrawDescs.find(RigidList(held.mesh));
 			if (placers != renderCtx.instancedDrawDescs.end() && held.instance >= placers->second.offset &&
 			    held.instance < placers->second.offset + placers->second.filled)
 			{
@@ -1387,6 +1410,7 @@ void Renderer::DrawPassMirroredHeld(const DrawSceneDesc& desc, const ScenePass& 
 
 void Renderer::DrawPassPaletteVillagers(const DrawSceneDesc& desc, auto& draws) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Posed);
 	auto& renderCtx = draws.renderCtx;
 	auto& drawInstances = draws.drawInstances;
 	auto& inSegments = draws.inSegments;
@@ -1394,8 +1418,9 @@ void Renderer::DrawPassPaletteVillagers(const DrawSceneDesc& desc, auto& draws) 
 	if (renderCtx.bonePaletteTexture)
 	{
 		const EntityPose palettePose {.bones = {}, .morphTargets = nullptr, .bonePalette = true};
-		for (const auto& [meshId, placers] : renderCtx.instancedDrawDescs)
+		for (const auto& [list, placers] : renderCtx.instancedDrawDescs)
 		{
+			const auto meshId = list.mesh;
 			if (placers.bonePalette && placers.filled > 0 && !(IsMirrorScene(desc.viewId) && placers.hiddenFromReflection))
 			{
 				inSegments(placers, [&](uint32_t first, uint32_t count) {
@@ -1409,6 +1434,7 @@ void Renderer::DrawPassPaletteVillagers(const DrawSceneDesc& desc, auto& draws) 
 
 void Renderer::DrawPassTranslucent(const DrawSceneDesc& desc, const ScenePass& pass, auto& draws) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Translucent);
 	const auto& meshManager = Locator::resources::value().GetMeshes();
 	const auto translucentViewId = pass.translucentViewId;
 	const auto cameraOrigin = pass.cameraOrigin;
@@ -1443,6 +1469,7 @@ void Renderer::DrawPassTranslucent(const DrawSceneDesc& desc, const ScenePass& p
 	// The things fading out in the distance, each blended by its alpha in its own place in the sort: the
 	// villagers posed from the bone palette, the things posed one by one with them
 	{
+		const DrawGroupScope fadingGroup(_shaderManager->GetMainEncoder(), DrawGroup::Fading);
 		const EntityPose palettePose {.bones = {}, .morphTargets = nullptr, .bonePalette = true};
 		const auto drawFading = [&](entt::id_type meshId, const RenderContext::InstancedDrawDesc& placers, uint32_t instance) {
 			submitDesc.sortDepth = blendDepth(instance);
@@ -1463,9 +1490,10 @@ void Renderer::DrawPassTranslucent(const DrawSceneDesc& desc, const ScenePass& p
 		};
 		// The copies at the yard places of a workshop have one depth. They come after the other fading things, in the
 		// order of the scaffold list, because the view keeps the submit order of equal depths.
-		std::vector<std::tuple<uint64_t, entt::id_type, uint32_t>> yardCopies;
-		for (const auto& [meshId, placers] : renderCtx.fadingDrawDescs)
+		std::vector<std::tuple<uint64_t, InstanceListKey, uint32_t>> yardCopies;
+		for (const auto& [list, placers] : renderCtx.fadingDrawDescs)
 		{
+			const auto meshId = list.mesh;
 			if (placers.filled == 0 || (IsMirrorScene(desc.viewId) && placers.hiddenFromReflection) ||
 			    !meshManager.Contains(meshId) || (placers.bonePalette && !renderCtx.bonePaletteTexture) ||
 			    (placers.perEntity && !placers.bonePalette))
@@ -1480,16 +1508,16 @@ void Renderer::DrawPassTranslucent(const DrawSceneDesc& desc, const ScenePass& p
 				}
 				if (const auto sortPoint = renderCtx.sortPoints.find(instance); sortPoint != renderCtx.sortPoints.end())
 				{
-					yardCopies.emplace_back(sortPoint->second.order, meshId, instance);
+					yardCopies.emplace_back(sortPoint->second.order, list, instance);
 					continue;
 				}
 				drawFading(meshId, placers, instance);
 			}
 		}
 		std::ranges::sort(yardCopies);
-		for (const auto& [order, meshId, instance] : yardCopies)
+		for (const auto& [order, list, instance] : yardCopies)
 		{
-			drawFading(meshId, renderCtx.fadingDrawDescs.at(meshId), instance);
+			drawFading(list.mesh, renderCtx.fadingDrawDescs.at(list), instance);
 		}
 		for (const auto& build : renderCtx.partialBuilds)
 		{
@@ -1578,12 +1606,14 @@ void Renderer::DrawPassTranslucent(const DrawSceneDesc& desc, const ScenePass& p
 				submitDesc.state = state;
 			}
 		};
-		for (const auto& [meshId, placers] : renderCtx.instancedDrawDescs)
+		for (const auto& [list, placers] : renderCtx.instancedDrawDescs)
 		{
+			const auto meshId = list.mesh;
 			warmUpModel(meshId, placers);
 		}
-		for (const auto& [meshId, placers] : renderCtx.fadingDrawDescs)
+		for (const auto& [list, placers] : renderCtx.fadingDrawDescs)
 		{
+			const auto meshId = list.mesh;
 			warmUpModel(meshId, placers);
 		}
 		// And each building part built, both standing and fading
@@ -1609,8 +1639,9 @@ void Renderer::DrawPassBlendedPlaced(const DrawSceneDesc& desc, auto& draws, tem
 	auto& drawInstances = draws.drawInstances;
 	auto& mirroredWithHand = draws.mirroredWithHand;
 	auto& instanceSeen = draws.instanceSeen;
-	for (const auto& [meshId, placers] : draws.renderCtx.instancedDrawDescs)
+	for (const auto& [list, placers] : draws.renderCtx.instancedDrawDescs)
 	{
+		const auto meshId = list.mesh;
 		if (graphics::posed_draws::BlendedPassDrawsAllPlaced({.translucent = placers.translucent,
 		                                                      .perEntity = placers.perEntity,
 		                                                      .hand = meshId == ecs::components::Hand::k_MeshId}) &&
@@ -1632,6 +1663,7 @@ void Renderer::DrawPassBlendedPlaced(const DrawSceneDesc& desc, auto& draws, tem
 
 void Renderer::DrawPassOtherTempleRooms(const DrawSceneDesc& desc, const ScenePass& pass, auto& draws) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Translucent);
 	// The game draws the other rooms after the whole room that the player is in, and before the hand
 	if (!pass.inTemple)
 	{
@@ -1647,6 +1679,7 @@ void Renderer::DrawPassOtherTempleRooms(const DrawSceneDesc& desc, const ScenePa
 
 void Renderer::DrawPassEffects(const DrawSceneDesc& desc) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Effects);
 	// The main room's pool, the map over it and its markers, ahead of the hand, whose faded wrist they show
 	// through
 	DrawTemplePool(desc);
@@ -1658,11 +1691,13 @@ void Renderer::DrawPassEffects(const DrawSceneDesc& desc) const
 	DrawGroundBlobs(desc);
 	DrawFarVillagerSmudges(desc);
 	DrawVillagerEyes(desc);
-	// The land draws the columns over the temples, then the ghosts of the things that went, then the objects of its draw
-	// list. Each object draws its parts in turn: its models, the effects that it draws and its other parts. The turns of
-	// the draws give this order to the draws at an equal key, whatever the order that they are submitted in here.
+	// The land draws the columns over the temples, then the rings on the water, then the ghosts of the things that went,
+	// then the objects of its draw list. Each object draws its parts in turn: its models, the effects that it draws and
+	// its other parts. The turns of the draws give this order to the draws at an equal key, whatever the order that they
+	// are submitted in here.
 	GiveListedTurns(desc);
 	DrawTempleColumns(desc);
+	DrawWaterRings(desc);
 	DrawDestructionGhosts(desc);
 	DrawParticles(desc, particles::draw::DrawStage::ListedObjects);
 	DrawRewardSeeds(desc);
@@ -1682,9 +1717,6 @@ void Renderer::DrawPassEffects(const DrawSceneDesc& desc) const
 	DrawLearningBulbs(desc);
 	SubmitWorldLabels(desc, WorldLabelGroup::LearningWords);
 	DrawParticles(desc, particles::draw::DrawStage::LearningMarks);
-	DrawTribalPower(desc);
-	DrawWaterRings(desc);
-	DrawFilmReflections(desc);
 	// The mists blend over the rest, the farthest first. The game adds them to its sort as it draws the land, before
 	// the hand and the particles, so a mist comes before them at an equal distance.
 	DrawMists(desc);
@@ -1756,9 +1788,13 @@ void Renderer::GiveListedTurns(const DrawSceneDesc& desc) const
 	{
 		turns.Add(Key(effects.knockRows[i].listPlace, AfterEffect(0, 1)), Source::KnockReadout, i);
 	}
-	_templeColumnsTurn = ++_submitOrder;
-	_ghostsTurn = ++_submitOrder;
-	_afterListTurn = turns.Give(_submitOrder + 1);
+	using listed_draw_order::BeforeList;
+	using listed_draw_order::TurnBeforeList;
+	const auto firstTurn = _submitOrder + 1;
+	_templeColumnsTurn = TurnBeforeList(firstTurn, BeforeList::TempleColumns);
+	_waterRingsTurn = TurnBeforeList(firstTurn, BeforeList::WaterRings);
+	_ghostsTurn = TurnBeforeList(firstTurn, BeforeList::Ghosts);
+	_afterListTurn = turns.Give(firstTurn + listed_draw_order::k_TurnsBeforeList);
 	_submitOrder = _afterListTurn;
 	TakeTurn(_afterListTurn);
 }
@@ -1780,6 +1816,7 @@ void Renderer::EndListedTurns() const
 
 void Renderer::DrawPassEffectsAfterParticles(const DrawSceneDesc& desc) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Effects);
 	// The game adds these to its sort after the particles. Thus at an equal distance each comes after the things before it.
 	using effects_after_particles::Step;
 	for (const auto step : effects_after_particles::k_Order)
@@ -1802,6 +1839,9 @@ void Renderer::DrawPassEffectsAfterParticles(const DrawSceneDesc& desc) const
 			break;
 		case Step::Snowfall:
 			DrawSnowfall(desc);
+			break;
+		case Step::TribalPowerNames:
+			DrawTribalPower(desc);
 			break;
 		default:
 			break;
@@ -1830,9 +1870,10 @@ void Renderer::DrawPassHand(const DrawSceneDesc& desc, const ScenePass& pass, au
 	auto& drawInstances = draws.drawInstances;
 	// The game mirrors the hand in the sea while the hand shows, wherever it is: in one flat grey, with no light
 	// and no glow, and only its front faces. Its texture alone gives its alpha.
-	if (const auto hand = renderCtx.instancedDrawDescs.find(ecs::components::Hand::k_MeshId);
+	if (const auto hand = renderCtx.instancedDrawDescs.find(RigidList(ecs::components::Hand::k_MeshId));
 	    mirroredViewId != desc.viewId && desc.drawHand && hand != renderCtx.instancedDrawDescs.end() &&
-	    !hand->second.hiddenFromReflection && hand_reflection::Shown(hand->second.count > 0, meshManager.Contains(hand->first)))
+	    !hand->second.hiddenFromReflection &&
+	    hand_reflection::Shown(hand->second.count > 0, meshManager.Contains(hand->first.mesh)))
 	{
 		// L3D meshes face clockwise, which the mirrored reflection pass and a mirrored hand each turn around
 		const bool facesTurned = hand_faces::FacesTurned(desc.cullBack, renderCtx.handMirrored);
@@ -1845,7 +1886,8 @@ void Renderer::DrawPassHand(const DrawSceneDesc& desc, const ScenePass& pass, au
 		mirrored.instanceAlpha = false;
 		const auto handMorph = HandMorphTargets();
 		flatReflection = FlatLook {.colour = hand_reflection::Colour(), .added = hand_reflection::Added()};
-		drawInstances(hand->first, mirrored, true, mirrored.offset, mirrored.count, nullptr, handMorph ? &*handMorph : nullptr);
+		drawInstances(hand->first.mesh, mirrored, true, mirrored.offset, mirrored.count, nullptr,
+		              handMorph ? &*handMorph : nullptr);
 		flatReflection.reset();
 		submitDesc.state = opaqueState;
 		submitDesc.viewId = desc.viewId;
@@ -1854,7 +1896,7 @@ void Renderer::DrawPassHand(const DrawSceneDesc& desc, const ScenePass& pass, au
 	// The game draws the hand after the rest of the scene, blended by its translucent texture. Its material
 	// shows only the front faces, so the inside of the hand never shows through it.
 	// The game's reflection of the main room has no hand in it
-	if (const auto hand = renderCtx.instancedDrawDescs.find(ecs::components::Hand::k_MeshId);
+	if (const auto hand = renderCtx.instancedDrawDescs.find(RigidList(ecs::components::Hand::k_MeshId));
 	    mirroredViewId == desc.viewId && desc.drawHand && hand != renderCtx.instancedDrawDescs.end() &&
 	    !(IsMirrorScene(desc.viewId) && hand->second.hiddenFromReflection))
 	{
@@ -1884,7 +1926,7 @@ void Renderer::DrawPassHand(const DrawSceneDesc& desc, const ScenePass& pass, au
 			       BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_ONE) | cull;
 		};
 		submitDesc.state = outsideState(cullBack);
-		drawInstances(hand->first, hand->second, true, hand->second.offset, hand->second.count, nullptr, morph);
+		drawInstances(hand->first.mesh, hand->second, true, hand->second.offset, hand->second.count, nullptr, morph);
 		// Holding a miracle, the game draws the hand once more over itself: the same hand at the same depth, in the
 		// flow's sheet and its player's colour, shaded as it is posed and added over it without writing depth
 		if (const auto glow = HandGlowOf(desc))
@@ -1901,7 +1943,7 @@ void Renderer::DrawPassHand(const DrawSceneDesc& desc, const ScenePass& pass, au
 			submitDesc.objectLook = L3DMeshSubmitDesc::ObjectLook {.colour = glow->colour, .alpha = glow->alpha};
 			// Nothing of it is left out by its alpha
 			submitDesc.alphaThreshold = 0.0f;
-			drawInstances(hand->first, glowPlacers, false, glowPlacers.offset, glowPlacers.count, nullptr, morph);
+			drawInstances(hand->first.mesh, glowPlacers, false, glowPlacers.offset, glowPlacers.count, nullptr, morph);
 			submitDesc.alphaThreshold.reset();
 			submitDesc.objectLook.reset();
 			submitDesc.uvScale = 1.0f;
@@ -1922,9 +1964,9 @@ void Renderer::DrawPassHand(const DrawSceneDesc& desc, const ScenePass& pass, au
 			for (const auto cull : {cullBack, cullFront})
 			{
 				submitDesc.state = outsideState(cull);
-				drawInstances(hand->first, hidden, true, 0, 1, nullptr, morph, *_warmUpInstances);
+				drawInstances(hand->first.mesh, hidden, true, 0, 1, nullptr, morph, *_warmUpInstances);
 				submitDesc.state = glowState(cull);
-				drawInstances(hand->first, hidden, false, 0, 1, nullptr, morph, *_warmUpInstances);
+				drawInstances(hand->first.mesh, hidden, false, 0, 1, nullptr, morph, *_warmUpInstances);
 			}
 		}
 		submitDesc.posedModelLight = false;
@@ -2066,6 +2108,7 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		sd.landLightRule = graphics::object_land_light::Of(atMapPlace);
 		// The game gives the rooms the temple's light; the hand keeps its own
 		const bool templeLit = desc.frame->templeActive && meshId != ecs::components::Hand::k_MeshId;
+		const bool templeHand = desc.frame->templeActive && meshId == ecs::components::Hand::k_MeshId;
 		const auto light = templeLit ? desc.frame->temple.light : TempleLight {};
 		sd.tint = glm::vec4(light.multiply, 0.0f);
 		// The temple's walking worshippers are drawn in a grey of their own, darker in the reflection
@@ -2096,7 +2139,18 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 			    L3DMeshSubmitDesc::ObjectLook {.colour = glm::floor(glm::vec3(sd.tint) * 255.0f + 0.5f), .alpha = 1.0f};
 			sd.tint = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);
 		}
-		sd.landLightScale = meshId == ecs::components::Hand::k_MeshId ? 1.5f : 1.0f;
+		// The rooms draw the hand in a grey of its own
+		if (templeHand)
+		{
+			sd.objectLook = L3DMeshSubmitDesc::ObjectLook {.colour = glm::vec3(TempleLight::k_HandGrey), .alpha = 1.0f};
+		}
+		sd.landLightScale = meshId == ecs::components::Hand::k_MeshId ? model_light::k_HandLandLightScale : 1.0f;
+		// Outside the temple, the game finds the land's light of the hand once, at the place of the hand, not at each
+		// bone. The shade of each vertex stays its own.
+		if (meshId == ecs::components::Hand::k_MeshId && !templeHand && !instances.has_value() && count > 0)
+		{
+			sd.shadeAt = glm::vec4(glm::vec3(renderCtx.instanceUniforms.at(first).model[3]), model_light::k_LitAtPoint);
+		}
 		sd.snow = !inTemple && meshId != ecs::components::Hand::k_MeshId;
 		sd.snowByFace = placers.snowByFace;
 		// The villagers a script draws in high detail take no moving shadows, nor does the hand
@@ -2155,6 +2209,7 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		sd.lightmapProgram = sd.morphWithTerrain       ? nullptr
 		                     : placers.showsReflection ? objectShaderReflectiveLightmapInstanced
 		                                               : objectShaderLightmapInstanced;
+		sd.reflectionCoverAlpha = static_cast<float>(placers.reflectionCoverAlpha) / 255.0f;
 		if (placers.showsReflection)
 		{
 			objectShaderReflectiveLightmapInstanced->SetTextureSampler(
@@ -2265,7 +2320,7 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		sd.landLightAndHaze = true;
 		sd.shadeAt = glm::vec4(0.0f);
 		sd.heldMirror.reset();
-		if (templeLit)
+		if (templeLit || templeHand)
 		{
 			sd.objectLook.reset();
 		}
@@ -2505,11 +2560,13 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 			submitDesc.statusesUpTo.reset();
 		}
 	};
+	// The holders of the instances, found one time for all the animals of the pass
+	const InstanceHolders holders(renderCtx);
 	// The animals, each posed by its own clip and in its own light, as the mesh its distance chose; one fading out,
 	// by itself or in the distance, blends over the rest
 	const auto drawAnimal = [&](const DrawnFrame::EntityLook& look, uint32_t instance, bool translucent) {
 		const auto* pose = look.animal.has_value() ? &*look.animal : nullptr;
-		const auto holder = HolderOf(renderCtx, instance);
+		const auto holder = holders.Of(instance);
 		if (pose == nullptr || !holder.has_value() || pose->bones.count == 0 ||
 		    (pose->alpha < 255 || holder->fading) != translucent || !meshManager.Contains(holder->mesh) ||
 		    (!holder->fading && _animalBoneGroups.contains(holder->mesh)))
@@ -2579,11 +2636,11 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 	    [&renderCtx](uint32_t instance) -> std::optional<std::pair<entt::id_type, const RenderContext::InstancedDrawDesc*>> {
 		for (const auto* descs : {&renderCtx.instancedDrawDescs, &renderCtx.fadingDrawDescs})
 		{
-			for (const auto& [meshId, placers] : *descs)
+			for (const auto& [list, placers] : *descs)
 			{
 				if (instance >= placers.offset && instance < placers.offset + placers.count)
 				{
-					return std::make_pair(meshId, &placers);
+					return std::make_pair(list.mesh, &placers);
 				}
 			}
 		}
@@ -2591,7 +2648,7 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 	};
 	// The villagers, each posed by its state's clip, or in its model's own pose while its state plays none. The
 	// sea reflects only those flying in the physics, and one held in the hand while the hand is reflected.
-	const auto handDraw = renderCtx.instancedDrawDescs.find(ecs::components::Hand::k_MeshId);
+	const auto handDraw = renderCtx.instancedDrawDescs.find(RigidList(ecs::components::Hand::k_MeshId));
 	const bool handReflected = desc.drawHand && handDraw != renderCtx.instancedDrawDescs.end() && handDraw->second.count > 0 &&
 	                           !handDraw->second.hiddenFromReflection;
 	const auto drawVillager = [&](const DrawnFrame::EntityLook& look, uint32_t instance) {
@@ -2753,28 +2810,48 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 			drawInstances(rootsPileMesh, placers, false, instance, 1, nullptr, nullptr, renderCtx.rootsPileInstanceBuffer);
 		}
 	};
-	// The state and the draw helpers that the parts below share
+	// The state and the draw helpers that the parts below share. The type names come first, so that a member name
+	// does not hide the variable of the same name in its own type.
+	using SubmitDescType = decltype(submitDesc);
+	using RenderCtxType = decltype(renderCtx);
+	using DrawingCreaturesType = decltype(drawingCreatures);
+	using FlatReflectionType = decltype(flatReflection);
+	using HeldReflectionType = decltype(heldReflection);
+	using DrawInstancesType = decltype(drawInstances);
+	using InSegmentType = decltype(inSegment);
+	using InSegmentsType = decltype(inSegments);
+	using MirroredWithHandType = decltype(mirroredWithHand);
+	using InstanceSeenType = decltype(instanceSeen);
+	using DrawPlacedType = decltype(drawPlaced);
+	using DrawPartialBuildType = decltype(drawPartialBuild);
+	using DrawAnimalType = decltype(drawAnimal);
+	using DrawVillagerType = decltype(drawVillager);
+	using DrawPosedStillType = decltype(drawPosedStill);
+	using DrawDrawnPosedStillsType = decltype(drawDrawnPosedStills);
+	using DrawHeldType = decltype(drawHeld);
+	using DrawRootsPilesType = decltype(drawRootsPiles);
+	using HandReflectedType = decltype(handReflected);
 	struct EntityDraws
 	{
-		decltype(submitDesc)& submitDesc;
-		decltype(renderCtx)& renderCtx;
-		decltype(drawingCreatures)& drawingCreatures;
-		decltype(flatReflection)& flatReflection;
-		decltype(heldReflection)& heldReflection;
-		decltype(drawInstances)& drawInstances;
-		decltype(inSegment)& inSegment;
-		decltype(inSegments)& inSegments;
-		decltype(mirroredWithHand)& mirroredWithHand;
-		decltype(instanceSeen)& instanceSeen;
-		decltype(drawPlaced)& drawPlaced;
-		decltype(drawPartialBuild)& drawPartialBuild;
-		decltype(drawAnimal)& drawAnimal;
-		decltype(drawVillager)& drawVillager;
-		decltype(drawPosedStill)& drawPosedStill;
-		decltype(drawDrawnPosedStills)& drawDrawnPosedStills;
-		decltype(drawHeld)& drawHeld;
-		decltype(drawRootsPiles)& drawRootsPiles;
-		decltype(handReflected)& handReflected;
+		SubmitDescType& submitDesc;
+		RenderCtxType& renderCtx;
+		DrawingCreaturesType& drawingCreatures;
+		FlatReflectionType& flatReflection;
+		HeldReflectionType& heldReflection;
+		DrawInstancesType& drawInstances;
+		InSegmentType& inSegment;
+		InSegmentsType& inSegments;
+		MirroredWithHandType& mirroredWithHand;
+		InstanceSeenType& instanceSeen;
+		DrawPlacedType& drawPlaced;
+		DrawPartialBuildType& drawPartialBuild;
+		DrawAnimalType& drawAnimal;
+		DrawVillagerType& drawVillager;
+		DrawPosedStillType& drawPosedStill;
+		DrawDrawnPosedStillsType& drawDrawnPosedStills;
+		DrawHeldType& drawHeld;
+		DrawRootsPilesType& drawRootsPiles;
+		HandReflectedType& handReflected;
 	};
 	EntityDraws draws {
 	    .submitDesc = submitDesc,
@@ -2833,6 +2910,7 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 
 void Renderer::DrawPassVegetation(const DrawSceneDesc& desc, const ScenePass& pass) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Vegetation);
 	const auto& meshManager = Locator::resources::value().GetMeshes();
 	auto& profiler = Locator::profiler::value();
 	const bool inTemple = pass.inTemple;
@@ -2943,7 +3021,7 @@ void Renderer::DrawPassVegetation(const DrawSceneDesc& desc, const ScenePass& pa
 		}
 		// The game mirrors a tree in the hand right after the hand, flat in the light that the tree kept: the land's
 		// light at its place on the map, the haze there and the grey of a fire on it, of the frame before
-		if (const auto hand = renderCtx.instancedDrawDescs.find(ecs::components::Hand::k_MeshId);
+		if (const auto hand = renderCtx.instancedDrawDescs.find(RigidList(ecs::components::Hand::k_MeshId));
 		    IsMirrorScene(desc.viewId) && !inTemple && desc.drawHand && hand != renderCtx.instancedDrawDescs.end() &&
 		    hand->second.count > 0 && !hand->second.hiddenFromReflection)
 		{
@@ -3035,15 +3113,16 @@ void Renderer::CollectSprites(DrawnFrame& frame, const DrawSceneDesc& drawDesc) 
 			{
 				return;
 			}
-			// The temple draws the glows of the rooms it draws whole, and the main room reflects its own glows alone in its
-			// floor
+			// The temple draws the glows of the rooms it draws whole. A room that reflects draws its own glows again,
+			// mirrored, in its floor.
 			bool inMainView = true;
 			bool inReflection = true;
 			if (const auto* templePart = templeParts.TryGet(entity); templePart != nullptr)
 			{
-				inMainView =
-				    Locator::temple::value().IsRoomDrawn(templePart->room) && detail_level::TempleGlowsShown(detail, false);
-				inReflection = templePart->room == TempleRoom::Main && detail_level::TempleGlowsShown(detail, true);
+				const bool roomDrawn = Locator::temple::value().IsRoomDrawn(templePart->room);
+				inMainView = roomDrawn && detail_level::TempleGlowsShown(detail, false);
+				inReflection = roomDrawn && openblack::temple::floor_reflection::Reflects(templePart->room) &&
+				               detail_level::TempleGlowsShown(detail, true);
 				if (!inMainView && !inReflection)
 				{
 					return;
@@ -3096,6 +3175,7 @@ void Renderer::CollectSprites(DrawnFrame& frame, const DrawSceneDesc& drawDesc) 
 
 void Renderer::DrawPassSprites(const DrawSceneDesc& desc, const ScenePass& pass) const
 {
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Sprites);
 	auto& profiler = Locator::profiler::value();
 	const auto translucentViewId = pass.translucentViewId;
 	const auto cameraOrigin = pass.cameraOrigin;

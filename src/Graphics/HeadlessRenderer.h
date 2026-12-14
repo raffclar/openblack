@@ -45,6 +45,8 @@ public:
 	}
 	bool SetPipelinePrefetch(bool /*enabled*/) noexcept override { return false; }
 	[[nodiscard]] uint32_t GetPipelinePrefetchPending() const noexcept override { return 0; }
+	void LinkProgramsAhead(uint16_t /*count*/, bool /*wait*/) noexcept override {}
+	[[nodiscard]] uint32_t GetProgramsNotLinked() const noexcept override { return 0; }
 	void ReleaseGpuWorkMemory() noexcept override {}
 	void RequestScreenshot(const std::filesystem::path& /*filepath*/) noexcept override {}
 	[[nodiscard]] std::optional<std::string> TakeScreenshotFailure(const std::filesystem::path& /*filepath*/) noexcept override
@@ -67,6 +69,8 @@ public:
 	void SetDebug(bool value) noexcept override { _debug = value; }
 	[[nodiscard]] bool GetProfile() const noexcept override { return _profile; }
 	void SetProfile(bool value) noexcept override { _profile = value; }
+	void SetCountDraws(bool /*value*/) noexcept override {}
+	[[nodiscard]] graphics::DrawCounts TakeDrawCounts() noexcept override { return {}; }
 	void DrawMesh(const L3DMesh& /*mesh*/, const L3DMeshSubmitDesc& /*desc*/, uint8_t /*subMeshIndex*/) const noexcept override
 	{
 	}

@@ -97,9 +97,9 @@ float DesireBeforeScaffolds(const PlannedKind& plan, const TownForPlans& town, u
 	case AbodeType::TownCentre:
 		return OneOnly(desire, Has(town, AbodeNumber::TownCentre) || Has(town, AbodeNumber::Totem), sites);
 	case AbodeType::StoragePit:
-		return OneOnly(desire, Has(town, AbodeNumber::StoragePit), sites);
+		return OneOnly(desire, town.holdsStoragePit, sites);
 	case AbodeType::Creche:
-		return OneOnly(desire, Has(town, AbodeNumber::Creche), sites);
+		return OneOnly(desire, town.holdsCreche, sites);
 	case AbodeType::FootballPitch:
 		if (!town.football)
 		{
@@ -115,11 +115,11 @@ float DesireBeforeScaffolds(const PlannedKind& plan, const TownForPlans& town, u
 		wanted *= k_SecondWorkshop;
 		break;
 	case AbodeType::Graveyard:
-		wanted = Has(town, AbodeNumber::Graveyard) ? 0.0f : desire;
+		wanted = town.holdsGraveyard ? 0.0f : desire;
 		break;
 	case AbodeType::SpellDispenser:
-		wanted = Has(town, AbodeNumber::TownCentre) && Has(town, AbodeNumber::StoragePit) &&
-		                 Has(town, AbodeNumber::Graveyard) && Has(town, AbodeNumber::Creche) && Has(town, AbodeNumber::Workshop)
+		wanted = Has(town, AbodeNumber::TownCentre) && town.holdsStoragePit && town.holdsGraveyard && town.holdsCreche &&
+		                 Has(town, AbodeNumber::Workshop)
 		             ? desire
 		             : 0.0f;
 		break;

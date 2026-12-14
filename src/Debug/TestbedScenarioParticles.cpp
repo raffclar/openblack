@@ -203,6 +203,21 @@ void testbed_scenarios::AddParticles(std::vector<Scenario>& all)
 	                  {.file = "SF_WaterInHand", .offset = {15.0f, 0.0f}, .height = 4.0f, .magnitude = 3.0f}},
 	});
 
+	// The same mists out of view: the frames draw no puff, so no puff animates until the eye turns to them
+	all.push_back({
+	    .id = "particles.mist_out_of_view",
+	    .name = "Mist over the holders, out of view",
+	    .facet = Facet::Particles,
+	    .description = "The mists of particles.mist, but the eye looks away from them, so no puff is on the screen. Turn "
+	                   "the eye to the holders after some seconds.",
+	    .expected = "A puff animates only while the frame draws it on the screen. Thus when the eye turns, each puff that "
+	                "stayed shows the frame of its animation that it had when it went out of view.",
+	    .framing = {.shot = Shot::Placed, .eye = {-60.0f, 20.0f, -60.0f}, .look = {-120.0f, 0.0f, -120.0f}},
+	    .particles = {{.file = "SF_WaterOnHolder", .offset = {-15.0f, 0.0f}, .height = 4.0f, .magnitude = 3.0f},
+	                  {.file = "SF_LightningStormOnHolder", .offset = {0.0f, 0.0f}, .height = 4.0f, .magnitude = 3.0f},
+	                  {.file = "SF_WaterInHand", .offset = {15.0f, 0.0f}, .height = 4.0f, .magnitude = 3.0f}},
+	});
+
 	all.push_back({
 	    .id = "particles.symbols_and_heal",
 	    .name = "Player symbols and the heal chakra",

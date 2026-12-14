@@ -35,6 +35,7 @@
 #include <glm/gtc/constants.hpp>
 #include <spdlog/spdlog.h>
 
+#include "3D/GeneratedLand.h"
 #include "3D/TempleInteriorInterface.h"
 #include "CHLApi.h"
 #include "Camera/Camera.h"
@@ -189,12 +190,15 @@ struct WorldChangeResult
 	std::string refusal;
 	/// The SHA-256 of the file of the map for 32 gods that the world loaded. Empty for every other change.
 	std::string mapSha256 {};
+	/// The hash of the generated land that the world made, as 16 hexadecimal digits. Empty for every other change.
+	std::string landHash {};
 };
 
-/// The land on which the world starts again: a script of the game, the testbed or the map for 32 gods
+/// The land on which the world starts again: a script of the game, a generated land, the testbed or the map for 32 gods
 struct LandRestart
 {
-	/// The script of the land, as a start names it. Empty for the testbed and the map for 32 gods.
+	/// The script of the land or the path of a generated land, as a start names it. Empty for the testbed and the map for
+	/// 32 gods.
 	std::string_view land;
 	bool testbed {false};
 	bool godsRingMap {false};
@@ -309,6 +313,8 @@ public:
 	void StartupStep(std::string_view /*step*/) override {}
 	void LoadHandAnimation() override {}
 	[[nodiscard]] const gui::TextDatabase* MakeInterface() override;
+	/// The server plays no sound: it keeps only the lengths of the samples
+	[[nodiscard]] bool PlaysSoundSamples() const override { return false; }
 
 	void SizeSceneToWindow() override {}
 	void StartPlayView() override;
@@ -983,6 +989,20 @@ WorldChangeResult ServerWorld::RestartOnScenario(std::string_view id, uint32_t s
 
 std::optional<std::string> ServerWorld::LandRefusal(std::string_view land)
 {
+	// The server makes a generated land from its seed and choices. The land takes its materials from the landscapes of
+	// the story.
+	if (land.starts_with(generated_land::k_PathPrefix))
+	{
+		if (!generated_land::ChoicesOf(land).has_value())
+		{
+			return "the path is not a land of the land generator";
+		}
+		if (!generated_land::ReadStoryParts(Locator::filesystem::value()).has_value())
+		{
+			return "the server does not have the landscapes of the story, which a generated land needs";
+		}
+		return std::nullopt;
+	}
 	const auto& fileSystem = Locator::filesystem::value();
 	const auto path = network_land::PathOf(land, fileSystem.GetPath<filesystem::Path::Scripts>());
 	if (!path.has_value())
@@ -1000,13 +1020,18 @@ WorldChangeResult ServerWorld::RestartOnLand(const LandRestart& restart)
 {
 	const bool scriptLand = !restart.testbed && !restart.godsRingMap;
 	std::optional<std::filesystem::path> path;
+	std::optional<generated_land::Choices> generated;
 	if (scriptLand)
 	{
 		if (const auto refusal = LandRefusal(restart.land); refusal.has_value())
 		{
 			return {.turn = std::nullopt, .refusal = *refusal};
 		}
-		path = network_land::PathOf(restart.land, Locator::filesystem::value().GetPath<filesystem::Path::Scripts>());
+		generated = generated_land::ChoicesOf(restart.land);
+		if (!generated.has_value())
+		{
+			path = network_land::PathOf(restart.land, Locator::filesystem::value().GetPath<filesystem::Path::Scripts>());
+		}
 	}
 	// The server makes the file of the map for 32 gods from its game folder, as at the start of a network game on the
 	// map. The clients make the same file, or have it from the lobby.
@@ -1027,9 +1052,10 @@ WorldChangeResult ServerWorld::RestartOnLand(const LandRestart& restart)
 	simulation::PrepareNetworkLand(restart.seed);
 	auto& landSystem = Locator::landSystem::value();
 	landSystem.SetNewGameStart(restart.opening.empty() ? std::nullopt : new_game_choice::ParseNewGameStart(restart.opening));
-	const bool loaded = restart.testbed ? landSystem.LoadTestbed()
-	                    : godsRingMap.has_value()
-	                        ? landSystem.LoadGodsRingMapFile(*godsRingMap)
+	const bool loaded = restart.testbed           ? landSystem.LoadTestbed()
+	                    : godsRingMap.has_value() ? landSystem.LoadGodsRingMapFile(*godsRingMap)
+	                    : generated.has_value()
+	                        ? landSystem.LoadGeneratedLand(*generated)
 	                        : landSystem.LoadMap(*path, loading::LoadingClock::Mode::Tips, land_change::Kind::NewGame);
 	if (!loaded)
 	{
@@ -1062,6 +1088,18 @@ WorldChangeResult ServerWorld::RestartOnLand(const LandRestart& restart)
 	_scenario.reset();
 	_scenarioStarted = false;
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The world starts again on the land {} at turn {}", name, clock.GetTurn());
+	if (generated.has_value())
+	{
+		const auto hash = landSystem.GeneratedLandHash();
+		if (!hash.has_value())
+		{
+			return {.turn = std::nullopt, .refusal = "the generated land has no hash"};
+		}
+		// The test tools find the words "the server's generated land has the hash"
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The server's generated land has the hash {}: each client checks its land",
+		                   generated_land::HashText(*hash));
+		return {.turn = clock.GetTurn(), .refusal = {}, .landHash = generated_land::HashText(*hash)};
+	}
 	if (!godsRingMap.has_value())
 	{
 		return {.turn = clock.GetTurn(), .refusal = {}};
@@ -1234,14 +1272,17 @@ public:
 			                                                              editorFiles = host.EditorFilesAfter({}), turn,
 			                                                              takenMs]() mutable {
 				const auto writeStart = std::chrono::steady_clock::now();
-				const auto bytes = snapshots::EncodeSnapshot(
-				    {.turn = turn, .room = room, .world = make(), .blocks = blocks, .editorFiles = std::move(editorFiles)});
-				const bool written = store->Write(turn, bytes);
+				// The world state goes to the file one chunk after the other, so the writer keeps no copy of all of it
+				const snapshots::Snapshot snapshot {
+				    .turn = turn, .room = room, .world = {}, .blocks = blocks, .editorFiles = std::move(editorFiles)};
+				const bool written = store->Write(snapshot, make);
+				std::error_code error;
+				const auto bytes =
+				    written ? std::filesystem::file_size(store->Folder() / snapshots::SnapshotFileName(turn), error) : 0;
 				SPDLOG_LOGGER_INFO(
 				    spdlog::get("game"),
-				    "The snapshot of turn {} ({} bytes): {:.2f} ms on the game thread, {:.2f} ms on the writer", turn,
-				    bytes.size(), takenMs,
-				    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - writeStart).count());
+				    "The snapshot of turn {} ({} bytes): {:.2f} ms on the game thread, {:.2f} ms on the writer", turn, bytes,
+				    takenMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - writeStart).count());
 				return written;
 			});
 			return;
@@ -1514,6 +1555,12 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, const Play
 	    .gods = {},
 	    .randomAlignmentSlots = settings.randomAlignmentSlots,
 	};
+	// A client with no file of the map for 32 gods from a lobby makes the file from its own game data. It plays the file
+	// only when the file has the SHA-256 of the server's file.
+	if (settings.godsRingMap)
+	{
+		start.mapSha256 = commandLineLand.sha256;
+	}
 	for (const auto& pick : world.ConditionPicks())
 	{
 		start.conditions.push_back(
@@ -1615,6 +1662,9 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, const Play
 	// The row dump of the tools writes the rows of the turn at which the world of a client parts
 	host.SetPartListener([](uint8_t seat, uint32_t turn) {
 		Locator::syncChecksumSystem::value().DumpPart(turn, fmt::format("slot {} parts", seat), seat);
+		// The log gets the synced draws of the server for the turns of the part, to compare with the log of the client
+		draw_trace::AskForPartLog(Locator::gameRandom::value(), turn, Locator::syncChecksumSystem::value().GetInterval(),
+		                          fmt::format("the server for slot {}", seat));
 	});
 #endif
 	// The lobby gets the end of the game one time, with the figures of the turn that decided it
@@ -1704,7 +1754,8 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, const Play
 		{
 			keeper->WorldChanged(change.kind);
 		}
-		return LockstepHost::WorldChanged {.turn = changed.turn, .refusal = changed.refusal, .mapSha256 = changed.mapSha256};
+		return LockstepHost::WorldChanged {
+		    .turn = changed.turn, .refusal = changed.refusal, .mapSha256 = changed.mapSha256, .landHash = changed.landHash};
 	});
 	if (const auto& lobby = settings.network->lobby; lobby.has_value())
 	{

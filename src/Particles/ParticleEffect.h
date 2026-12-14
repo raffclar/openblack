@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <any>
 #include <array>
+#include <chrono>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -841,7 +842,8 @@ struct Atom
 	std::array<uint8_t, 3> specular {0, 0, 0};
 	/// How strongly gravity pulls it
 	float gravity {1.0f};
-	/// Values its creator gives it for drawing, such as a mist's shape and where its animation starts
+	/// Values its creator gives it for drawing, such as a mist's shape and the counter of its animation. Only a frame that
+	/// draws the mist moves the counter on (see Effect::AnimateMists).
 	glm::vec2 creatorValue {0.0f};
 	/// Turned away by a shield, or cooled, so that it no longer acts on what it meets
 	bool deflected {false};
@@ -900,7 +902,13 @@ struct Collection
 	{
 	}
 
+	/// The count of the first rules that have a mark in atomOnlySlots
+	static constexpr size_t k_MarkedSlots = 32;
+
 	int group {0};
+	/// A bit for each of the first rules of the collection that acts only on the atoms (see Modifier::onlyOnAtoms).
+	/// Thus a step of a collection with no atoms does not read the state of these rules.
+	uint32_t atomOnlySlots {0};
 	Atom* parent {nullptr};
 	float birth {0.0f};
 	/// The whole collection's alpha, 0..255
@@ -996,6 +1004,13 @@ public:
 
 	/// One step of dt seconds, or two the first time when told to
 	void Step(float dt);
+	/// The count of the levels of PrefetchStep
+	static constexpr size_t k_PrefetchLevels = 8;
+	/// Asks the processor for one level of the memory that the next step reads first: the effect, its collections, their
+	/// atoms, the collections under the atoms and the rules of those collections. Each level reads only the memory that
+	/// the level before it asked for. The request changes no value. Ask for the levels in order, some time apart and some
+	/// time before the step, so that the memory arrives while the processor does other work.
+	void PrefetchStep(size_t level) const;
 	/// Its first Step steps twice, as every effect the game runs does: a new effect has run two steps by the end of the
 	/// turn it started in
 	void StepTwiceFirstTime() { _firstStepTwice = true; }
@@ -1183,13 +1198,21 @@ public:
 	/// Everything drawn, t of the way from the last step to the current one, appended to the walk. A ribbon needs two
 	/// joints; its joints are drawn whatever their alpha.
 	void Walk(float t, DrawWalk& out) const;
-	/// Each shower of sparks of an atom that is drawn, for a frame's time to pass on it
+	/// Each shower of sparks of an atom that is drawn, for a frame's time to pass on it. The showers come in the order of
+	/// the draw (see Walk).
 	void ForEachDrawnShower(const std::function<void(ObjectShower&)>& visit);
+	/// The showers of sparks of the atoms that are drawn, in the order of the draw (see Walk)
+	[[nodiscard]] std::vector<std::shared_ptr<ObjectShower>> DrawnShowers() const;
 	/// Gives an atom a shower of sparks that rises from an object. Use this function for each new shower, because the
 	/// effect looks for showers only after it gave one.
 	void GiveShower(Atom& atom, entt::entity object);
 	/// Slides the texture of each ribbon that shows, by a drawn frame of this many game milliseconds
 	void ScrollChains(float milliseconds);
+	/// Moves on the animation of each puff of mist that the frame draws, by a step of this many game milliseconds. The
+	/// puff is drawn t of the way from the last step to the current one, as Walk draws it. `drawn(atom)` tells whether
+	/// the frame draws the puff, for example when its sphere is on the screen. A puff that the frame does not draw keeps
+	/// its frame.
+	void AnimateMists(float t, std::chrono::milliseconds step, const std::function<bool(const DrawAtom&)>& drawn);
 	[[nodiscard]] size_t AtomCount() const { return _atomCount; }
 	[[nodiscard]] size_t CollectionCount() const;
 
@@ -1259,6 +1282,9 @@ private:
 	mutable std::unordered_map<const Modifier*, CollectionTest> _collectionTests;
 	std::unordered_map<std::string, std::unique_ptr<Creator>> _creators;
 	std::unordered_map<std::string, float> _floatValues;
+	/// The objects of the file that give a float value, in the order of the file. The file does not change, thus the
+	/// effect finds them one time.
+	std::vector<size_t> _floatProviders;
 	/// The memory of the atoms and the collections of the effect, and of their lists. The store keeps the objects of one
 	/// size together. It must stay after all the atoms and the collections go.
 	mutable std::pmr::unsynchronized_pool_resource _store;
@@ -1286,6 +1312,9 @@ private:
 	/// True when a creator of the effect makes the joints of a ribbon. An effect with no ribbon does not walk its atoms
 	/// to slide the texture of a ribbon.
 	bool _hasChains {false};
+	/// True when a creator of the effect makes puffs of mist. An effect with no mist does not walk its atoms to move on
+	/// the animation of a mist.
+	bool _hasMists {false};
 	glm::vec3 _direction {0.0f};
 	std::vector<entt::entity> _targets;
 	std::vector<glm::vec3> _targetPositions;

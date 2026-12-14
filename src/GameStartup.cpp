@@ -168,6 +168,8 @@ bool Game::AskForNewPlayer()
 				Locator::gameInterface::value().ProcessNewPlayerBoxEvent(event, resolution);
 			}
 		}
+		// The box takes one typed character in each frame
+		Locator::gameInterface::value().TakeTypedCharacter();
 		// The profile is made as the box is answered
 		if (const auto answer = box.TakeAnswer(); answer.has_value())
 		{

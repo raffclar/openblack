@@ -68,6 +68,7 @@
 #include "Locator.h"
 #include "ObjectMeasures.h"
 #include "VillagerBuild.h"
+#include "VillagerDisciples.h"
 #include "VillagerFootpath.h"
 #include "VillagerHome.h"
 #include "VillagerMoveToObject.h"
@@ -712,7 +713,6 @@ uint32_t villager_forester::ReactToWoodPriority(entt::entity villager, entt::ent
 	const auto site = person.buildingSite;
 	const bool siteHasEnough = site != entt::null && town != entt::null && construction::IsSiteValid(town, site) &&
 	                           construction::WoodNeededToBuild(town, site) <= 0.0f;
-	const auto* role = registry.TryGet<const Disciple>(villager);
 	const float reach =
 	    Locator::infoConstants::value().reaction.at(static_cast<size_t>(Reaction::ReactToWood)).maxReactionDistance;
 	const auto& townInfo = Locator::infoConstants::value().townDesire.at(static_cast<size_t>(TownDesireInfo::ForWood));
@@ -728,7 +728,8 @@ uint32_t villager_forester::ReactToWoodPriority(entt::entity villager, entt::ent
 	    .fallenTree = registry.AllOf<DeadTree>(wood),
 	    .siteWood = registry.AllOf<Pot>(wood) && IsSitePile(wood),
 	    .siteHasEnough = siteHasEnough,
-	    .disciplePicksUpWood = role != nullptr && disciple::KindOf(role->type).goesForAnyWood,
+	    .disciplePicksUpWood =
+	        disciple::GoesForAnyWood(villager_disciple::TypeOf(villager), villager_disciple::FollowerTypeOf(villager)),
 	    .townWoodDesire = town != entt::null && Locator::townDesireSystem::has_value()
 	                          ? Locator::townDesireSystem::value().GetRawDesire(town, TownDesireInfo::ForWood)
 	                          : 0.0f,

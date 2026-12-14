@@ -122,6 +122,7 @@ enum class VanillaType : uint32_t
 	DanceGroup = 0x7B,
 	Wonder = 0x80,
 	WorshipTotem = 0x98,
+	MissionaryControl = 0x9E,
 	AtomCore = 0xA2,
 	AtomCollection = 0xA3,
 	ParticleManager = 0xA4,

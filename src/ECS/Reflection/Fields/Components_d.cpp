@@ -116,10 +116,10 @@ void openblack::ecs::reflection::RegisterFields_Components_d(entt::meta_ctx& con
 	Reflect<components::DetailMeshes>(context)
 	    .Field<&components::DetailMeshes::meshes>("meshes")
 	    .Field<&components::DetailMeshes::importance>("importance");
-	Reflect<components::Disciple>(context)
-	    .Field<&components::Disciple::type>("type")
-	    .Field<&components::Disciple::tradeTown>("tradeTown")
-	    .Field<&components::Disciple::tradeResource>("tradeResource");
+	Reflect<components::Disciple>(context).Field<&components::Disciple::type>("type");
+	Reflect<components::DiscipleTrade>(context)
+	    .Field<&components::DiscipleTrade::town>("town")
+	    .Field<&components::DiscipleTrade::resource>("resource");
 	Reflect<components::DiscipleFollower>(context).Field<&components::DiscipleFollower::type>("type");
 	Reflect<components::DiscipleGlowAfterLoad> {context};
 	Reflect<components::MissionaryControl>(context)
@@ -129,7 +129,6 @@ void openblack::ecs::reflection::RegisterFields_Components_d(entt::meta_ctx& con
 	    .Field<&components::MissionaryControl::reaction>("reaction");
 	Reflect<components::DiscipleHeld>(context)
 	    .Field<&components::DiscipleHeld::atPickUp>("atPickUp")
-	    .Field<&components::DiscipleHeld::tradeTown>("tradeTown")
 	    .Field<&components::DiscipleHeld::touchedDown>("touchedDown");
 	Reflect<components::DiscipleInspect>(context).Field<&components::DiscipleInspect::thing>("thing");
 	Reflect<components::DiscipleMark>(context)

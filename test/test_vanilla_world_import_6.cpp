@@ -930,3 +930,28 @@ TEST(VanillaSceneryImport, ThingsJoinTheirListFromTheOldestOfTheFile)
 	const auto order = world_import::ListedToJoin(list, made);
 	EXPECT_EQ(order, (std::vector<entt::entity> {entt::entity {30}, entt::entity {40}, entt::entity {50}}));
 }
+
+// Each town gives the missionaries that preach in it, with the missionary, the reaction and the place of the preaching
+TEST(VanillaWorldImport, AMissionaryReadsItsTownItsVillagerAndItsReaction)
+{
+	FakeWorld fake;
+	fake.Record(VanillaType::Town).Refs("missionaries", {2, 4, 5});
+	fake.Record(VanillaType::MissionaryControl)
+	    .Position(0x50000, 0x60000)
+	    .Ref("missionaryVillager", 7)
+	    .Ref("missionaryReaction", 8);
+	fake.Record(VanillaType::Town).Refs("missionaries", {});
+	// A thing in the list that is not a missionary, and a missionary with no place, give no missionary
+	fake.Record(VanillaType::Villager).Position(0x10000, 0x10000);
+	fake.Record(VanillaType::MissionaryControl).Ref("missionaryVillager", 9);
+	const auto world = fake.Make();
+	const auto missionaries = world_import::ReadMissionaries(world);
+	ASSERT_EQ(missionaries.size(), 1U);
+	const auto& missionary = missionaries.front();
+	EXPECT_EQ(missionary.number, 2U);
+	EXPECT_EQ(missionary.town, 1U);
+	EXPECT_EQ(missionary.villager, 7U);
+	EXPECT_EQ(missionary.reaction, 8U);
+	EXPECT_EQ(missionary.position.x, 0x50000);
+	EXPECT_EQ(missionary.position.z, 0x60000);
+}

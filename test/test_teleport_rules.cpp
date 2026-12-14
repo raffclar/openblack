@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cmath>
+
 #include <array>
 
 #include <gtest/gtest.h>
@@ -121,12 +123,38 @@ TEST(TeleportRules, TheStoneTestAtAMapPositionMeasuresFromThatPosition)
 
 TEST(TeleportRules, WorshippersGoThroughTheNearestStone)
 {
-	const std::array stones {glm::vec3 {200.0f, 0.0f, 0.0f}, glm::vec3 {10.0f, 0.0f, 0.0f}, glm::vec3 {490.0f, 0.0f, 0.0f}};
-	const auto route = FindRouteStone({0.0f, 0.0f, 0.0f}, {500.0f, 0.0f, 0.0f}, stones, 100.0f);
+	using openblack::map_coords::FromMetres;
+	const std::array stones {FromMetres({200.0f, 0.0f}), FromMetres({10.0f, 0.0f}), FromMetres({490.0f, 0.0f})};
+	const auto route = FindRouteStone(FromMetres({0.0f, 0.0f}), FromMetres({500.0f, 0.0f}), stones, 100.0f);
 	ASSERT_TRUE(route.has_value());
 	EXPECT_EQ(*route, 1u);
 	// Too far either way
-	EXPECT_FALSE(FindRouteStone({0.0f, 0.0f, 0.0f}, {500.0f, 0.0f, 0.0f}, stones, 15.0f).has_value());
+	EXPECT_FALSE(FindRouteStone(FromMetres({0.0f, 0.0f}), FromMetres({500.0f, 0.0f}), stones, 15.0f).has_value());
+}
+
+TEST(TeleportRules, WorshippersMeasureTheWayThroughTheStonesBetweenMapPositions)
+{
+	// The way through the stones is measured as the game measures a distance between map positions, not exactly
+	using openblack::map_coords::FromMetres;
+	const auto worshipper = FromMetres({0.0f, 0.0f});
+	const auto site = FromMetres({123.4f, 321.7f});
+	const std::array stones {site};
+	const float measured = openblack::gutils::GetDistanceInMetres(worshipper, site);
+	ASSERT_NE(measured, std::hypot(123.4f, 321.7f));
+	// The way must be shorter than the limit
+	EXPECT_FALSE(FindRouteStone(worshipper, site, stones, measured).has_value());
+	const auto route = FindRouteStone(worshipper, site, stones, std::nextafter(measured, 1000.0f));
+	ASSERT_TRUE(route.has_value());
+	EXPECT_EQ(*route, 0u);
+}
+
+TEST(TeleportRules, WorshippersGoThroughTheFirstOfTwoStonesEquallyNear)
+{
+	using openblack::map_coords::FromMetres;
+	const std::array stones {FromMetres({10.0f, 0.0f}), FromMetres({0.0f, 10.0f}), FromMetres({490.0f, 0.0f})};
+	const auto route = FindRouteStone(FromMetres({0.0f, 0.0f}), FromMetres({500.0f, 0.0f}), stones, 100.0f);
+	ASSERT_TRUE(route.has_value());
+	EXPECT_EQ(*route, 0u);
 }
 
 TEST(TeleportRules, DroppedVillagersJumpOnlyFromTheirOwnPlayersNetwork)

@@ -144,6 +144,11 @@ struct Choice
 /// other work in the hand, it becomes a disciple of that work.
 [[nodiscard]] VillagerDisciple AtPickUp(VillagerDisciple current, VillagerDisciple following = VillagerDisciple::None);
 
+/// Whether a villager goes for any wood that it has room for. The game reads the work of a disciple and also the work
+/// of a follower that did not start the work yet. Thus a follower of a forester, a builder or a craftsman also goes
+/// for the wood.
+[[nodiscard]] bool GoesForAnyWood(VillagerDisciple current, VillagerDisciple following = VillagerDisciple::None);
+
 /// Whether a villager that comes down out of the physics keeps the mark of the player's hand. It keeps the mark when it
 /// had no body, or when the hand put it down on the land. A villager that flew loses the mark, so it does not set about
 /// work as a disciple when it lands.

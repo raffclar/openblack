@@ -26,8 +26,10 @@
 #include <gtest/gtest.h>
 
 #include "3D/AllMeshes.h"
+#include "3D/MapCoords.h"
 #include "CHLApi.h"
 #include "ECS/Components/Abode.h"
+#include "ECS/Components/Animal.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Player.h"
@@ -475,6 +477,48 @@ TEST_F(ScriptLessonNatives, CallInNotNearFindsTheFirstThingOutsideTheRadius)
 	EXPECT_EQ(CallForObject(k_CallInNear, args(10.0f)), inside);
 	EXPECT_EQ(CallForObject(k_CallInNotNear, args(2.0f)), inside);
 	EXPECT_EQ(CallForObject(k_CallInNotNear, args(30.0f)), entt::entity {entt::null});
+	EXPECT_EQ(_api.GetStubCalls().Total(), 0u);
+}
+
+// The searches about a radius look at the animals of a town: the animals of its flocks, the newest flock first
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptLessonNatives, CallInNearAndNotNearFindTheAnimalsOfATown)
+{
+	auto& registry = Registry();
+	const auto town = MakeTown({}, {});
+	const auto animal = [&registry](glm::vec3 position) {
+		const auto entity = registry.Create();
+		// A search measures an animal from the map position of its walk
+		auto& data = registry.Assign<Animal>(entity);
+		data.type = AnimalInfo::Cow;
+		data.move.position = {map_coords::ToFixed(position.x), map_coords::ToFixed(position.z)};
+		registry.Assign<Transform>(entity, position, glm::mat3(1.0f), glm::vec3(1.0f));
+		return entity;
+	};
+	const auto flock = [&registry, town](uint32_t made, std::vector<entt::entity> members) {
+		const auto entity = MakeFlock(std::move(members));
+		registry.Get<Flock>(entity).town = town;
+		registry.Get<Flock>(entity).made = made;
+	};
+	const auto oldNear = animal(glm::vec3(1002.0f, 0.0f, 1000.0f));
+	const auto newFar = animal(glm::vec3(1000.0f, 0.0f, 1030.0f));
+	const auto newNear = animal(glm::vec3(1004.0f, 0.0f, 1000.0f));
+	flock(1, {oldNear});
+	flock(5, {newFar, newNear});
+	const auto args = [town](float radius) {
+		return std::vector<lhvm::NativeArgument> {Int(static_cast<int32_t>(script::ObjectType::Animal)),
+		                                          Int(static_cast<int32_t>(ecs::script_find::k_AnySubtype)),
+		                                          Object(town),
+		                                          Float(1000.0f),
+		                                          Float(0.0f),
+		                                          Float(1000.0f),
+		                                          Float(radius),
+		                                          Bool(false)};
+	};
+	EXPECT_EQ(CallForObject(k_CallInNear, args(10.0f)), newNear);
+	EXPECT_EQ(CallForObject(k_CallInNear, args(3.0f)), oldNear);
+	EXPECT_EQ(CallForObject(k_CallInNotNear, args(10.0f)), newFar);
+	EXPECT_EQ(CallForObject(k_CallInNotNear, args(50.0f)), entt::entity {entt::null});
 	EXPECT_EQ(_api.GetStubCalls().Total(), 0u);
 }
 

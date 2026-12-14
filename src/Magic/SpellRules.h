@@ -109,6 +109,9 @@ struct EffectDefence
 {
 	std::array<float, k_EffectKindCount> multipliers {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
 	float combustionTemperature {0.0f};
+	/// The burn multiplier of the table record. The harm of heat uses this value. The size of a creature does not change
+	/// it.
+	float heatMultiplier {1.0f};
 
 	/// An object's from its table record
 	[[nodiscard]] static EffectDefence From(const GObjectInfo& info);
@@ -123,7 +126,7 @@ struct EffectDefence
 /// The share of an object's life an effect gives back
 [[nodiscard]] float HealFrom(const EffectValues& values, const EffectDefence& defence);
 /// Heat above an object's combustion temperature takes this share of its life for each combustion temperature of
-/// heat, times its burn defence
+/// heat, times the burn multiplier of its table record
 inline constexpr float k_HeatDamageScale = 0.1f;
 /// The share of an object's life a heat takes: none below its combustion temperature
 [[nodiscard]] float HeatDamage(float temperature, const EffectDefence& defence);

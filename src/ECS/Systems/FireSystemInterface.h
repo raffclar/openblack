@@ -27,6 +27,11 @@ namespace openblack::particles::draw
 struct Frame;
 }
 
+namespace openblack::ecs::local_draw_walk
+{
+class Walk;
+} // namespace openblack::ecs::local_draw_walk
+
 namespace openblack::ecs::systems
 {
 
@@ -72,9 +77,12 @@ public:
 	/// The point in the turn at which the game burns its fires, after the living and before the scripts and the
 	/// miracles. The fires burn later in this turn, but those made after this point wait for the next turn.
 	virtual void MarkBurnPoint() = 0;
-	/// Once a frame, of this real and game time: the flames, steam and smoke move on, at most 60 times a second, each
-	/// time by all the game time since they last did
-	virtual void Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) = 0;
+	/// Once a frame, of this real and game time: adds the fires to the walk of the frame. The flames, steam and smoke of a
+	/// thing move on as the frame draws the thing, at most 60 times a second, each time by all the game time since they
+	/// last did. The land draws the things of its list and of the tracks. The fire of a thing that the land does not draw
+	/// does not move on.
+	virtual void Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
+	                    local_draw_walk::Walk& walk) = 0;
 	/// A new land: no fires
 	virtual void Reset() = 0;
 

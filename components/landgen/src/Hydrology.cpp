@@ -12,9 +12,10 @@
 #include <cmath>
 
 #include <algorithm>
-#include <functional>
-#include <queue>
 #include <ranges>
+#include <span>
+
+#include "landgen/HeightQueue.h"
 
 using namespace openblack::landgen;
 using namespace openblack::landgen::hydrology;
@@ -27,22 +28,14 @@ constexpr float k_FlatRise = 0.001f;
 constexpr int k_ChannelBank = 4;
 constexpr float k_BankRise = 4.0f;
 
-struct Entry
-{
-	float height;
-	uint32_t index;
-	/// The lower height first, then the lower index, so that the order is the same on every platform
-	bool operator>(const Entry& other) const { return height != other.height ? height > other.height : index > other.index; }
-};
-} // namespace
-
-Drainage hydrology::Drain(const Grid<float>& heights, float seaLevel)
+/// Fills the pits from the edge of the map up, as Drain does, but the water flows only along the axes. The corners at or
+/// below the sea level that the sea reaches stay as they are.
+Grid<float> FillAlongAxes(const Grid<float>& heights, float seaLevel)
 {
 	const int side = heights.side;
-	Drainage drainage {.filled = heights, .receivers = std::vector<int32_t>(heights.values.size(), -1), .order = {}};
-	drainage.order.reserve(heights.values.size());
+	Grid<float> filled = heights;
 	std::vector<uint8_t> done(heights.values.size(), 0);
-	std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
+	HeightQueue open;
 	for (int x = 0; x < side; ++x)
 	{
 		for (int z = 0; z < side; ++z)
@@ -51,17 +44,66 @@ Drainage hydrology::Drain(const Grid<float>& heights, float seaLevel)
 			{
 				const auto index = heights.Index(x, z);
 				done[index] = 1;
-				open.push({.height = heights.values[index], .index = static_cast<uint32_t>(index)});
+				open.Push(heights.values[index], static_cast<uint32_t>(index));
 			}
 		}
 	}
-	while (!open.empty())
+	while (!open.Empty())
 	{
-		const auto entry = open.top();
-		open.pop();
-		drainage.order.push_back(entry.index);
-		const int x = heights.XOf(entry.index);
-		const int z = heights.ZOf(entry.index);
+		const auto index = open.Pop();
+		const float level = filled.values[index];
+		const int x = heights.XOf(index);
+		const int z = heights.ZOf(index);
+		for (const auto& step : std::span(k_Neighbours).first(4))
+		{
+			if (!heights.Contains(x + step.dx, z + step.dz))
+			{
+				continue;
+			}
+			const auto next = heights.Index(x + step.dx, z + step.dz);
+			if (done[next] != 0)
+			{
+				continue;
+			}
+			done[next] = 1;
+			auto& height = filled.values[next];
+			if (height > seaLevel || level > seaLevel)
+			{
+				height = std::max(height, level + k_FlatRise);
+			}
+			open.Push(height, static_cast<uint32_t>(next));
+		}
+	}
+	return filled;
+}
+} // namespace
+
+Drainage hydrology::Drain(const Grid<float>& heights, float seaLevel)
+{
+	const int side = heights.side;
+	Drainage drainage {.filled = heights, .receivers = std::vector<int32_t>(heights.values.size(), -1), .order = {}};
+	drainage.order.reserve(heights.values.size());
+	std::vector<uint8_t> done(heights.values.size(), 0);
+	HeightQueue open;
+	for (int x = 0; x < side; ++x)
+	{
+		for (int z = 0; z < side; ++z)
+		{
+			if (x == 0 || z == 0 || x == side - 1 || z == side - 1)
+			{
+				const auto index = heights.Index(x, z);
+				done[index] = 1;
+				open.Push(heights.values[index], static_cast<uint32_t>(index));
+			}
+		}
+	}
+	while (!open.Empty())
+	{
+		const auto index = open.Pop();
+		const float level = drainage.filled.values[index];
+		drainage.order.push_back(index);
+		const int x = heights.XOf(index);
+		const int z = heights.ZOf(index);
 		for (const auto& step : k_Neighbours)
 		{
 			const int nx = x + step.dx;
@@ -79,11 +121,11 @@ Drainage hydrology::Drain(const Grid<float>& heights, float seaLevel)
 			auto& filled = drainage.filled.values[next];
 			// Ground at or below the sea level that the sea reaches stays as it is: it is the sea
 			// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
-			if (!(filled <= seaLevel && entry.height <= seaLevel))
+			if (!(filled <= seaLevel && level <= seaLevel))
 			{
-				filled = std::max(filled, entry.height + k_FlatRise);
+				filled = std::max(filled, level + k_FlatRise);
 			}
-			open.push({.height = filled, .index = static_cast<uint32_t>(next)});
+			open.Push(filled, static_cast<uint32_t>(next));
 		}
 	}
 
@@ -231,6 +273,74 @@ Lakes hydrology::FormLakes(Grid<float>& heights, const Drainage& drainage, const
 	return lakes;
 }
 
+int hydrology::LimitBasins(Grid<float>& heights, float seaLevel, const HeightCurve& curve, const BasinLimit& limit,
+                           std::span<const uint8_t> dry)
+{
+	Grid<float> units = heights;
+	std::ranges::transform(units.values, units.values.begin(), [&](float altitude) { return curve.UnitsOf(altitude); });
+	// The ground of a basin closes it when no way along the axes leaves it, as the eye sees a closed hollow. A gap at a
+	// diagonal only does not open it.
+	const auto filled = FillAlongAxes(units, curve.UnitsOf(seaLevel));
+	const auto count = units.values.size();
+	const auto inBasin = [&](size_t index) { return filled.values[index] - units.values[index] > limit.minDepth; };
+	std::vector<uint8_t> seen(count, 0);
+	std::vector<std::vector<uint32_t>> basins;
+	std::vector<uint32_t> stack;
+	for (size_t start = 0; start < count; ++start)
+	{
+		if (seen[start] != 0 || !inBasin(start))
+		{
+			continue;
+		}
+		std::vector<uint32_t> basin;
+		stack.assign(1, static_cast<uint32_t>(start));
+		seen[start] = 1;
+		float spill = 0.0f;
+		float lowest = units.values[start];
+		bool isDry = false;
+		while (!stack.empty())
+		{
+			const auto index = stack.back();
+			stack.pop_back();
+			basin.push_back(index);
+			spill = std::max(spill, filled.values[index]);
+			lowest = std::min(lowest, units.values[index]);
+			isDry = isDry || (!dry.empty() && dry[index] != 0);
+			const int x = heights.XOf(index);
+			const int z = heights.ZOf(index);
+			for (const auto& step : std::span(k_Neighbours).first(4))
+			{
+				if (!heights.Contains(x + step.dx, z + step.dz))
+				{
+					continue;
+				}
+				const auto next = heights.Index(x + step.dx, z + step.dz);
+				if (seen[next] == 0 && inBasin(next))
+				{
+					seen[next] = 1;
+					stack.push_back(static_cast<uint32_t>(next));
+				}
+			}
+		}
+		if (!isDry && static_cast<int>(basin.size()) >= limit.minCorners && spill - lowest >= limit.minDeepest &&
+		    lowest >= limit.lowest)
+		{
+			basins.push_back(std::move(basin));
+		}
+	}
+	// The largest basins stay. Each basin starts at its lowest index, so the order is the same on every platform.
+	std::ranges::stable_sort(basins, std::ranges::greater {}, &std::vector<uint32_t>::size);
+	const auto kept = std::min(basins.size(), static_cast<size_t>(std::max(limit.most, 0)));
+	for (const auto& basin : basins | std::views::drop(kept))
+	{
+		for (const auto index : basin)
+		{
+			heights.values[index] = curve.AltitudeOf(filled.values[index]);
+		}
+	}
+	return static_cast<int>(basins.size() - kept);
+}
+
 std::vector<River> hydrology::TraceRivers(const Drainage& drainage, const Grid<float>& flow, const RiverSettings& settings)
 {
 	const auto count = flow.values.size();
@@ -299,7 +409,10 @@ namespace
 {
 /// Cuts the bed of each river and slopes its banks. A deep cut goes the depth of the water below the ground, and all
 /// the banks slope up from the bed. A cut that is not deep only lowers each corner of the bed to the lowest bed higher
-/// up, and only the banks of the lowered corners slope up from the bed.
+/// up. A bank then slopes up from its nearest corner of the bed only when the cut lowered that corner. Thus a bank
+/// next to a corner that the cut did not lower keeps its height. A bank does not lower a corner of another
+/// river, because each river cuts its own bed: thus a river that flows near the source of another river does not cut
+/// that source down.
 void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow, const RiverSettings& settings,
              bool deep)
 {
@@ -314,6 +427,18 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 	std::vector<float> depths;
 	std::vector<uint8_t> lowered;
 	std::vector<Bank> banks;
+	// A deep cut goes down from the ground before the cuts. Thus a corner where a river joins another river goes down
+	// the depth of its water once, and the bed of the other river does not rise after the join.
+	const Grid<float> uncut = deep ? heights : Grid<float> {};
+	const auto ground = [&](uint32_t corner) { return deep ? uncut.values[corner] : heights.values[corner]; };
+	Grid<uint8_t> onRiver(heights.side, 0);
+	for (const auto& river : rivers)
+	{
+		for (const auto corner : river.corners)
+		{
+			onRiver.values[corner] = 1;
+		}
+	}
 	for (const auto& river : rivers)
 	{
 		if (river.corners.empty())
@@ -324,18 +449,12 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 		beds.clear();
 		depths.clear();
 		lowered.clear();
-		float bed = heights.values[river.corners.front()];
+		float bed = ground(river.corners.front());
 		for (const auto corner : river.corners)
 		{
-			const float original = heights.values[corner];
-			const float depth =
-			    std::min(settings.depth * std::sqrt(flow.values[corner] / settings.sourceFlow), settings.maxDepth);
-			// The bed never rises downstream, and stays above the sea where the ground is above it
-			float target = std::min(bed, deep ? original - depth : original);
-			if (original > settings.lowestBed)
-			{
-				target = std::max(target, std::min(settings.lowestBed, original));
-			}
+			const float original = ground(corner);
+			const float depth = hydrology::CutDepth(flow.values[corner], settings);
+			const float target = hydrology::NextBed(bed, original, depth, settings.lowestBed, deep);
 			bed = target;
 			beds.push_back(bed);
 			depths.push_back(depth);
@@ -350,7 +469,6 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 			if (lowered[i] == 0)
 			{
 				heights.values[river.corners[i]] = beds[i];
-				continue;
 			}
 			const int x = heights.XOf(river.corners[i]);
 			const int z = heights.ZOf(river.corners[i]);
@@ -367,13 +485,18 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 				}
 			}
 		}
-		// For each corner, the nearest bed first; of two beds at the same distance, the higher one
-		std::ranges::stable_sort(banks, [](const Bank& a, const Bank& b) {
+		// For each corner, the nearest bed first. Of two beds at the same distance, a bed that the cut lowered comes
+		// first, then the higher bed.
+		std::ranges::stable_sort(banks, [&lowered](const Bank& a, const Bank& b) {
 			if (a.corner != b.corner)
 			{
 				return a.corner < b.corner;
 			}
-			return a.distance < b.distance;
+			if (a.distance != b.distance)
+			{
+				return a.distance < b.distance;
+			}
+			return lowered[a.bed] > lowered[b.bed];
 		});
 		for (size_t i = 0; i < banks.size(); ++i)
 		{
@@ -382,12 +505,34 @@ void CutBeds(Grid<float>& heights, const std::vector<River>& rivers, const Grid<
 				continue;
 			}
 			const auto& bank = banks[i];
+			if (lowered[bank.bed] == 0 || (bank.distance > 0.0f && onRiver.values[bank.corner] != 0))
+			{
+				continue;
+			}
+			// A bank slopes up from the lowest bed or higher. The last corner of a stream is in the water, and its bed is
+			// below the sea. Thus its banks do not cut the coast down into the sea.
+			const float from = bank.distance > 0.0f ? std::max(beds[bank.bed], settings.lowestBed) : beds[bank.bed];
 			auto& height = heights.values[bank.corner];
-			height = std::min(height, beds[bank.bed] + (bank.distance * depths[bank.bed] * 0.7f));
+			height = std::min(height, from + (bank.distance * depths[bank.bed] * 0.7f));
 		}
 	}
 }
 } // namespace
+
+float hydrology::CutDepth(float flow, const RiverSettings& settings)
+{
+	return std::min(settings.depth * std::sqrt(flow / settings.sourceFlow), settings.maxDepth);
+}
+
+float hydrology::NextBed(float bed, float original, float depth, float lowestBed, bool deep)
+{
+	float target = std::min(bed, deep ? original - depth : original);
+	if (original > lowestBed)
+	{
+		target = std::max(target, std::min(lowestBed, original));
+	}
+	return target;
+}
 
 void hydrology::CarveRivers(Grid<float>& heights, const std::vector<River>& rivers, const Grid<float>& flow,
                             const RiverSettings& settings)

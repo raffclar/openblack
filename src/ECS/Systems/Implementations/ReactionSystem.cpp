@@ -88,6 +88,7 @@
 #include "ECS/Components/WallHug.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/CreatureSight.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/FightWatchRules.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/ListOrder.h"
@@ -113,6 +114,7 @@
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/TownDesire.h"
 #include "ECS/TownHomes.h"
 #include "ECS/WorkshopRules.h"
@@ -255,9 +257,10 @@ villager_reaction::Distance DistanceOf(const ReactionInfo& info)
 	return {.maxDistance = info.maxReactionDistance, .importance = info.howImportantIsDistance};
 }
 
-float SpreadDistance(const glm::vec3& at, const glm::vec3& source)
+/// A map position as a point across the land in metres, at height 0
+glm::vec3 FlatPoint(const map_coords::MapCoords& place)
 {
-	return villager_reaction::SpreadDistance({at.x, at.z}, {source.x, source.z});
+	return {map_coords::ToMetres(place.x), 0.0f, map_coords::ToMetres(place.z)};
 }
 
 /// Who is reacting, as the reaction's timing tells them apart
@@ -270,8 +273,17 @@ reaction_timing::Reacting WhoOf(const ecs::Registry& registry, entt::entity livi
 	return registry.AllOf<Creature>(living) ? reaction_timing::Reacting::Creature : reaction_timing::Reacting::Other;
 }
 
+/// Where a thing is, as the map keeps it, in metres: a creature is where its last turn put it, not where its walk moved
+/// its body since then. The height is the height of the body.
+glm::vec3 MapPlaceInMetres(const ecs::Registry& registry, entt::entity thing)
+{
+	const auto place = ecs::thing_map_place::Of(registry, thing);
+	return {map_coords::ToMetres(place.x), registry.Get<const Transform>(thing).position.y, map_coords::ToMetres(place.z)};
+}
+
 /// Where a thing is now, as the turn knows it. A hand is at the point under the cursor that the last report of its player
-/// gave, not at its drawn place, which follows the pointer of one computer only. Empty when the thing has no place.
+/// gave, not at its drawn place, which follows the pointer of one computer only. Any other thing is at its map position.
+/// Empty when the thing has no place.
 std::optional<glm::vec3> TurnPlaceOf(const ecs::Registry& registry, entt::entity thing)
 {
 	if (thing == entt::null || !registry.Valid(thing))
@@ -282,17 +294,48 @@ std::optional<glm::vec3> TurnPlaceOf(const ecs::Registry& registry, entt::entity
 	{
 		return reported->collidePoint;
 	}
-	if (const auto* transform = registry.TryGet<const Transform>(thing))
+	if (registry.AllOf<Transform>(thing))
 	{
-		return transform->position;
+		return MapPlaceInMetres(registry, thing);
 	}
 	return std::nullopt;
+}
+
+/// Where a thing is now, as TurnPlaceOf gives it, as a map position with altitude 0. A thing with a map position gives
+/// that map position, not the map position of its metres.
+std::optional<map_coords::MapCoords> TurnMapPlaceOf(const ecs::Registry& registry, entt::entity thing)
+{
+	if (thing == entt::null || !registry.Valid(thing))
+	{
+		return std::nullopt;
+	}
+	if (const auto* reported = registry.TryGet<const ReportedHand>(thing))
+	{
+		return map_coords::FromMetres({reported->collidePoint.x, reported->collidePoint.z});
+	}
+	if (registry.AllOf<Transform>(thing))
+	{
+		return ecs::thing_map_place::Of(registry, thing);
+	}
+	return std::nullopt;
+}
+
+/// Where a reaction is, as a map position with altitude 0
+map_coords::MapCoords MapPlaceOf(const ReactionSystem::Active& reaction)
+{
+	return reaction.mapPlace.value_or(map_coords::FromMetres({reaction.source.position.x, reaction.source.position.z}));
 }
 
 /// Where the thing a reaction is about is now: the thing itself while it is there, else where the reaction is
 glm::vec3 ThingAt(const ecs::Registry& registry, const ReactionSystem::Active& reaction)
 {
 	return TurnPlaceOf(registry, reaction.source.initiator).value_or(reaction.source.position);
+}
+
+/// Where the thing a reaction is about is now, as ThingAt gives it, as a map position with altitude 0
+map_coords::MapCoords ThingMapAt(const ecs::Registry& registry, const ReactionSystem::Active& reaction)
+{
+	return TurnMapPlaceOf(registry, reaction.source.initiator).value_or(MapPlaceOf(reaction));
 }
 
 /// Whether what a living reacts to has gone: deleted, or a villager dying
@@ -306,9 +349,7 @@ bool ThingGone(const ecs::Registry& registry, entt::entity thing)
 	{
 		return true;
 	}
-	const auto* action = registry.TryGet<const LivingAction>(thing);
-	return registry.AllOf<Villager>(thing) && action != nullptr && Locator::livingActionSystem::has_value() &&
-	       Locator::livingActionSystem::value().VillagerGetState(*action, LivingAction::Index::Final) == VillagerStates::Dying;
+	return ecs::IsDyingVillager(registry, thing);
 }
 
 /// Whether the deletion of a thing stops the living things that react to the reactions that the thing made. These things
@@ -353,10 +394,13 @@ reaction_timing::PredatorWatch PredatorWatchOf(const ecs::Registry& registry, en
 	{
 		return watch;
 	}
-	const auto& predatorAt = registry.Get<const Transform>(predator).position;
-	const auto& livingAt = registry.Get<const Transform>(living).position;
+	// Both at their map positions: a hunter that walked this turn is where its walk took it. Each point has the height
+	// of the land at the map position plus the altitude
+	const auto predatorAt = ecs::thing_map_place::PointOf(registry, predator);
+	const auto livingAt = ecs::thing_map_place::PointOf(registry, living);
 	watch.animal = registry.AllOf<Animal>(predator);
-	watch.distance = gutils::GetDistanceInMetres(livingAt, predatorAt);
+	watch.distance =
+	    gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, living), ecs::thing_map_place::Of(registry, predator));
 	if (watch.animal && Locator::animalSystem::has_value())
 	{
 		// An animal by its own speed and step
@@ -721,8 +765,9 @@ uint8_t PredatorPriority(const ecs::Registry& registry, entt::entity living, ent
 		}
 		const auto& states = Locator::livingActionSystem::value();
 		const auto& animalSystem = Locator::animalSystem::value();
-		const auto hunterAt = registry.Get<const Transform>(hunter).position;
-		const auto livingAt = registry.Get<const Transform>(living).position;
+		// Both at their map positions, with the height of the land there plus the altitude
+		const auto hunterAt = ecs::thing_map_place::PointOf(registry, hunter);
+		const auto livingAt = ecs::thing_map_place::PointOf(registry, living);
 		const auto hunterState = animalSystem.TopGameStateOf(hunter).value_or(0);
 		const auto step = animalSystem.MovementOf(hunter);
 		const auto* memory = registry.TryGet<const VillagerReactionMemory>(living);
@@ -733,7 +778,8 @@ uint8_t PredatorPriority(const ecs::Registry& registry, entt::entity living, ent
 		constexpr uint8_t k_InLair = 51;
 		return predators::VillagerPriority({
 		    .animal = true,
-		    .distance = gutils::GetDistanceInMetres(livingAt, hunterAt),
+		    .distance = gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, living),
+		                                            ecs::thing_map_place::Of(registry, hunter)),
 		    .leastRunDistance = info.minDistanceToRunAwayFromObject,
 		    .atHome = registry.AllOf<AtHome>(living),
 		    .hiding = states.VillagerGetState(*action, LivingAction::Index::Top) == VillagerStates::GoAndHideInNearbyBuilding,
@@ -840,6 +886,7 @@ void ReactionSystem::Move(uint32_t id, const glm::vec3& position, const glm::vec
 	if (found != _reactions.end())
 	{
 		found->source.position = position;
+		found->mapPlace.reset();
 		found->source.strength = strength;
 		found->velocity = velocity;
 	}
@@ -1023,12 +1070,13 @@ bool ReactionSystem::IsAvailable(entt::entity living, Reaction type) const
 	return registry.Valid(living) && Available(registry, living, type);
 }
 
-uint32_t ReactionSystem::PriorityTo(const Active& reaction, entt::entity living, const glm::vec3& at) const
+uint32_t ReactionSystem::PriorityTo(const Active& reaction, entt::entity living, const map_coords::MapCoords& at) const
 {
-	return PriorityTo(reaction, living, at, SpreadDistance(at, reaction.source.position));
+	return PriorityTo(reaction, living, at, villager_reaction::SpreadDistance(at, MapPlaceOf(reaction)));
 }
 
-uint32_t ReactionSystem::PriorityTo(const Active& reaction, entt::entity living, const glm::vec3& at, float distance) const
+uint32_t ReactionSystem::PriorityTo(const Active& reaction, entt::entity living, const map_coords::MapCoords& at,
+                                    float distance) const
 {
 	const auto* info = InfoOf(reaction.source.type);
 	const auto& registry = Locator::entitiesRegistry::value();
@@ -1050,11 +1098,20 @@ uint32_t ReactionSystem::PriorityTo(const Active& reaction, entt::entity living,
 	{
 		return 0;
 	}
-	// A villager flying or coming down takes no notice of what else flies
+	// A villager or an animal in a flight or in its landing takes no notice of what else flies
 	if (reaction.source.type == Reaction::ReactToFlyingObject && registry.AllOf<Villager>(living) &&
 	    !villager_physics::TakesFlyingObjectReaction(living))
 	{
 		return 0;
+	}
+	if (reaction.source.type == Reaction::ReactToFlyingObject && registry.AllOf<Animal>(living) &&
+	    Locator::animalSystem::has_value())
+	{
+		const auto top = Locator::animalSystem::value().TopGameStateOf(living);
+		if (top.has_value() && !physics::living::HeedsFlyingThings(*top))
+		{
+			return 0;
+		}
 	}
 	// A dancing villager notices a flying thing only when it comes at it
 	if (reaction.source.type == Reaction::ReactToFlyingObject && registry.AllOf<Villager, Dancer>(living))
@@ -1092,11 +1149,12 @@ uint32_t ReactionSystem::PriorityTo(const Active& reaction, entt::entity living,
 		           ? villager_reactions::ReactToVillagerInHandPriority(living, reaction.source.initiator)
 		           : 0;
 	}
-	// Only a villager of an age and of the other sex heeds a breeder's call, wherever it is in its reach
+	// Only a villager of an age and of the other sex heeds a breeder's call, wherever it is in its reach, and only while
+	// no villager is in the call
 	if (reaction.source.type == Reaction::ReactToBreeder)
 	{
 		return registry.AllOf<Villager>(living)
-		           ? ecs::villager_breeding::ReactToBreederPriority(living, reaction.source.initiator)
+		           ? ecs::villager_breeding::ReactToBreederPriority(living, reaction.source.initiator, reaction.id)
 		           : 0;
 	}
 	// A creature weighs several kinds its own way: by whether it sees the thing, whether a person plays its player, and
@@ -1231,14 +1289,15 @@ uint32_t ReactionSystem::PriorityTo(const Active& reaction, entt::entity living,
 			return 0;
 		}
 		const auto kind =
-		    creature_fire::Priority(gutils::GetDistanceInMetres(*burningAt, at), object_measures::TwoDRadius(registry, burning),
+		    creature_fire::Priority(gutils::GetDistanceInMetres(map_coords::FromMetres({burningAt->x, burningAt->z}), at),
+		                            object_measures::TwoDRadius(registry, burning),
 		                            object_measures::TwoDRadius(registry, living), object_measures::Height(registry, living),
 		                            object_measures::Height(registry, burning), static_cast<uint8_t>(info->priority));
 		return villager_reaction::Priority(kind, Reacts(*livingInfo, reaction.source.type), DistanceOf(*info), distance);
 	}
-	const auto kind =
-	    magic::KindPriority(reaction.source.type, info->priority, magic::FastMapDistance(at, reaction.source.position),
-	                        living == reaction.source.casterCreature);
+	const auto kind = magic::KindPriority(reaction.source.type, info->priority,
+	                                      magic::FastMapDistance(FlatPoint(at), reaction.source.position),
+	                                      living == reaction.source.casterCreature);
 	return villager_reaction::Priority(static_cast<uint8_t>(std::min<uint32_t>(kind, 255)),
 	                                   Reacts(*livingInfo, reaction.source.type), DistanceOf(*info), distance);
 }
@@ -1253,8 +1312,7 @@ void ReactionSystem::Spread(Active& reaction, entt::entity notInMap)
 	// The reaction spreads over the map's cells in a spiral out to its reach, as many cells as its initiator's strength
 	// makes of the spiral, to the living each cell keeps, the last to come into it first
 	const auto& map = Locator::entitiesMap::value();
-	const glm::vec2 centre(reaction.source.position.x, reaction.source.position.z);
-	const auto start = map_coords::FromMetres(centre);
+	const auto start = MapPlaceOf(reaction);
 	auto cell = start;
 	map_coords::Spiral spiral;
 	const auto steps =
@@ -1293,10 +1351,10 @@ void ReactionSystem::SpreadInCell(Active& reaction, const std::vector<entt::enti
 		{
 			continue;
 		}
-		const auto at = registry.Get<const Transform>(entity).position;
+		const auto at = ecs::thing_map_place::Of(registry, entity);
 		// Under a shield that what made the reaction isn't inside, where it is now, it is kept off
-		if (Locator::magicShieldSystem::has_value() &&
-		    Locator::magicShieldSystem::value().KeepsReactionOff(at, ThingAt(registry, reaction)))
+		if (Locator::magicShieldSystem::has_value() && Locator::magicShieldSystem::value().KeepsReactionOff(
+		                                                   MapPlaceInMetres(registry, entity), ThingAt(registry, reaction)))
 		{
 			continue;
 		}
@@ -1386,15 +1444,15 @@ void ReactionSystem::SpreadInCell(Active& reaction, const std::vector<entt::enti
 	}
 }
 
-uint32_t ReactionSystem::HeldPriority(const Active& held, entt::entity living, const glm::vec3& at) const
+uint32_t ReactionSystem::HeldPriority(const Active& held, entt::entity living, const map_coords::MapCoords& at) const
 {
-	const auto cell = map_coords::Cell(map_coords::FromMetres({held.source.position.x, held.source.position.z}));
+	const auto cell = map_coords::Cell(MapPlaceOf(held));
 	return PriorityTo(held, living, at,
-	                  gutils::GetDistanceInMetresToCell(map_coords::FromMetres({at.x, at.z}),
-	                                                    {static_cast<int16_t>(cell.x), static_cast<int16_t>(cell.y)}));
+	                  gutils::GetDistanceInMetresToCell(at, {static_cast<int16_t>(cell.x), static_cast<int16_t>(cell.y)}));
 }
 
-void ReactionSystem::ChangeFromShield(Active& reaction, entt::entity villager, const glm::vec3& at, LivingReaction& state)
+void ReactionSystem::ChangeFromShield(Active& reaction, entt::entity villager, const map_coords::MapCoords& at,
+                                      LivingReaction& state)
 {
 	if (!Locator::magicShieldSystem::has_value())
 	{
@@ -1438,7 +1496,7 @@ std::optional<ReactionSystemInterface::HeldReaction> ReactionSystem::HeldReactio
 		return std::nullopt;
 	}
 	return HeldReaction {.type = state->type,
-	                     .priority = HeldPriority(*current, living, registry.Get<const Transform>(living).position)};
+	                     .priority = HeldPriority(*current, living, ecs::thing_map_place::Of(registry, living))};
 }
 
 void ReactionSystem::LeaveForOtherReaction(entt::entity villager)
@@ -1461,7 +1519,7 @@ void ReactionSystem::LeaveForOtherReaction(entt::entity villager)
 	state->type = Reaction::None;
 }
 
-uint32_t ReactionSystem::AgainTurns(const Active& reaction, entt::entity living, const glm::vec3& at) const
+uint32_t ReactionSystem::AgainTurns(const Active& reaction, entt::entity living, const map_coords::MapCoords& at) const
 {
 	const auto* info = InfoOf(reaction.source.type);
 	if (info == nullptr)
@@ -1472,7 +1530,7 @@ uint32_t ReactionSystem::AgainTurns(const Active& reaction, entt::entity living,
 	const auto who = WhoOf(registry, living);
 	const auto thing = reaction.source.initiator;
 	// Weighed by how far it is from the reaction's thing as the reaction spreads
-	const float distance = SpreadDistance(at, ThingAt(registry, reaction));
+	const float distance = villager_reaction::SpreadDistance(at, ThingMapAt(registry, reaction));
 	const auto standard = reaction_timing::StandardTurnsBeforeReactingAgain(reaction_timing::RowOf(*info), who, distance);
 	int32_t turns = standard;
 	switch (reaction_timing::AgainRule(reaction.source.type))
@@ -1517,9 +1575,9 @@ int32_t ReactionSystem::TurnsToReact(const Active& reaction, entt::entity living
 	const auto who = WhoOf(registry, living);
 	const auto thing = reaction.source.initiator;
 	// Weighed by how far it is from what it reacts to: the thing, or itself
-	const auto& at = registry.Get<const Transform>(living).position;
+	const auto at = ecs::thing_map_place::Of(registry, living);
 	const float distance =
-	    reaction_timing::ReactsToItself(type) ? 0.0f : gutils::GetDistanceInMetres(at, ThingAt(registry, reaction));
+	    reaction_timing::ReactsToItself(type) ? 0.0f : gutils::GetDistanceInMetres(at, ThingMapAt(registry, reaction));
 	const auto standard = reaction_timing::StandardTurnsToReact(reaction_timing::RowOf(*info), who, distance);
 	switch (reaction_timing::ReactRule(type))
 	{
@@ -1578,7 +1636,7 @@ void ReactionSystem::Start(Active& reaction, entt::entity living, LivingReaction
 			state.joined = ++_joins;
 			state.left = 0;
 			ecs::reaction_groups::Changed(registry, living);
-			Impress(reaction, living, registry.Get<const Transform>(living).position);
+			Impress(reaction, living, ecs::thing_map_place::Of(registry, living));
 			return;
 		}
 	}
@@ -1618,7 +1676,7 @@ void ReactionSystem::Start(Active& reaction, entt::entity living, LivingReaction
 		state.joined = ++_joins;
 		state.left = 0;
 		ecs::reaction_groups::Changed(registry, living);
-		Impress(reaction, living, registry.Get<const Transform>(living).position);
+		Impress(reaction, living, ecs::thing_map_place::Of(registry, living));
 		return;
 	}
 	const bool wasReacting = takingOver || state.reaction != 0;
@@ -1636,7 +1694,7 @@ void ReactionSystem::Start(Active& reaction, entt::entity living, LivingReaction
 		state.joined = ++_joins;
 		state.left = 0;
 		ecs::reaction_groups::Changed(registry, living);
-		Impress(reaction, living, registry.Get<const Transform>(living).position);
+		Impress(reaction, living, ecs::thing_map_place::Of(registry, living));
 	};
 	if (!registry.AllOf<Creature>(living))
 	{
@@ -1751,7 +1809,7 @@ void ReactionSystem::StartVillager(const Active& reaction, entt::entity living, 
 	}
 	else if (taken == villager_reactions::Taken::Impressed)
 	{
-		Impress(reaction, living, registry.Get<const Transform>(living).position);
+		Impress(reaction, living, ecs::thing_map_place::Of(registry, living));
 	}
 }
 
@@ -1936,9 +1994,8 @@ void ReactionSystem::ProcessTurn()
 	{
 		Create(source);
 	}
-	// A reaction to a flying thing, to a villager or a burning thing held in the hand, or to a creature, is where the
-	// thing is now; a
-	// creature moves the way it faces, as far as matters to those fleeing it
+	// A reaction to a flying thing, to a villager or a burning thing held in the hand, or to a creature, is at the map
+	// position of the thing now. A creature moves the way it faces, as far as matters to those fleeing it.
 	for (auto& reaction : _reactions)
 	{
 		const bool creature = registry.Valid(reaction.source.initiator) && registry.AllOf<Creature>(reaction.source.initiator);
@@ -1950,9 +2007,10 @@ void ReactionSystem::ProcessTurn()
 		{
 			continue;
 		}
-		if (const auto* transform = registry.TryGet<const Transform>(reaction.source.initiator))
+		if (const auto place = TurnPlaceOf(registry, reaction.source.initiator))
 		{
-			reaction.source.position = transform->position;
+			reaction.source.position = *place;
+			reaction.mapPlace = TurnMapPlaceOf(registry, reaction.source.initiator);
 		}
 		// A hunter moves by its step
 		if (hunter && Locator::animalSystem::has_value())
@@ -1968,13 +2026,10 @@ void ReactionSystem::ProcessTurn()
 	}
 	// One reaction a turn, in turn, grows, ends once its time is up, or spreads again. A reaction that a hand stopped
 	// does not spread.
-	if (!_reactions.empty())
+	if (const auto next = NextToSpread(); next.has_value())
 	{
 		// The newest first, one a turn
-		const auto ids = Ids();
-		const auto cursor = _cursor != 0 ? std::optional(static_cast<uint32_t>(_cursor)) : std::nullopt;
-		// NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): a list that is not empty always gives the next item
-		auto& reaction = _reactions.at(*ecs::list_order::NextInTurn(std::span<const uint32_t>(ids), cursor));
+		auto& reaction = *std::ranges::find(_reactions, *next, &Active::id);
 		_cursor = reaction.id;
 		const auto* info = InfoOf(reaction.source.type);
 		if (info != nullptr && info->whetherReactionGrows != 0 && !reaction.source.reach.has_value())
@@ -1991,6 +2046,14 @@ void ReactionSystem::ProcessTurn()
 			Spread(reaction);
 		}
 	}
+}
+
+std::optional<uint32_t> ReactionSystem::NextToSpread() const
+{
+	const auto ids = Ids();
+	const auto cursor = _cursor != 0 ? std::optional(static_cast<uint32_t>(_cursor)) : std::nullopt;
+	const auto place = ecs::list_order::NextInTurn(std::span<const uint32_t>(ids), cursor);
+	return place.has_value() ? std::optional(ids.at(*place)) : std::nullopt;
 }
 
 void ReactionSystem::BelieveInTown(entt::entity entity)
@@ -2111,8 +2174,8 @@ std::optional<float> ReactionSystem::CreatureImpressiveValue(const Active& react
 	    .reactionMultiplier =
 	        magic::ReactionMultiplier(reaction.source.type, info->defaultReactionImpressiveMultiplier, std::nullopt),
 	    .curiousTownBelief = curious,
-	    .distance = gutils::GetDistanceInMetres(registry.Get<const Transform>(villager).position,
-	                                            registry.Get<const Transform>(watched).position),
+	    .distance = gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, villager),
+	                                            ecs::thing_map_place::Of(registry, watched)),
 	    .maxDistance = info->maxReactionDistance,
 	    .boredom = boredom,
 	    .size = ShownSize(body),
@@ -2121,7 +2184,7 @@ std::optional<float> ReactionSystem::CreatureImpressiveValue(const Active& react
 	});
 }
 
-void ReactionSystem::Impress(const Active& reaction, entt::entity living, const glm::vec3& at, bool symbol)
+void ReactionSystem::Impress(const Active& reaction, entt::entity living, const map_coords::MapCoords& at, bool symbol)
 {
 	const auto* info = InfoOf(reaction.source.type);
 	const auto& source = reaction.source;
@@ -2132,7 +2195,7 @@ void ReactionSystem::Impress(const Active& reaction, entt::entity living, const 
 	}
 	auto& registry = Locator::entitiesRegistry::value();
 	// Measured across the land between map positions, as the game measures it
-	const float distance = gutils::GetDistanceInMetres(at, source.position);
+	const float distance = gutils::GetDistanceInMetres(at, MapPlaceOf(reaction));
 	// A reaction to food or wood impresses a villager by how much its town wants what it shows; one without a town by 1
 	const auto multiplier = [&](entt::entity town) {
 		std::optional<float> desire;
@@ -2162,9 +2225,9 @@ void ReactionSystem::Impress(const Active& reaction, entt::entity living, const 
 		{
 			thingValue = thingInfo->impressiveValue;
 		}
-		if (const auto* transform = registry.TryGet<const Transform>(source.initiator))
+		if (registry.AllOf<Transform>(source.initiator))
 		{
-			thingDistance = gutils::GetDistanceInMetres(at, transform->position);
+			thingDistance = gutils::GetDistanceInMetres(at, ecs::thing_map_place::Of(registry, source.initiator));
 		}
 	}
 	const auto value = [&](float boredom, entt::entity town) {
@@ -2278,8 +2341,8 @@ void ReactionSystem::Impress(const Active& reaction, entt::entity living, const 
 	}
 }
 
-std::optional<float> ReactionSystem::ScaffoldImpressiveValue(const Active& reaction, const glm::vec3& at, float boredom,
-                                                             float reactionMultiplier, float artefact) const
+std::optional<float> ReactionSystem::ScaffoldImpressiveValue(const Active& reaction, const map_coords::MapCoords& at,
+                                                             float boredom, float reactionMultiplier, float artefact) const
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto scaffold = reaction.source.initiator;
@@ -2300,7 +2363,7 @@ std::optional<float> ReactionSystem::ScaffoldImpressiveValue(const Active& react
 	    .landBalance = GetLandBalance(Balance::Things),
 	    .impressiveValue = scaffoldInfo.impressiveValue,
 	    .reactionMultiplier = reactionMultiplier,
-	    .distance = gutils::GetDistanceInMetres(at, transform->position),
+	    .distance = gutils::GetDistanceInMetres(at, map_coords::FromMetres({transform->position.x, transform->position.z})),
 	    .maxDistance = info->maxReactionDistance,
 	    .boredom = boredom,
 	    .artefact = artefact,
@@ -2328,13 +2391,12 @@ void ReactionSystem::Impress(uint32_t id, entt::entity living)
 	{
 		return;
 	}
-	const auto* transform = registry.TryGet<const Transform>(living);
-	if (transform == nullptr)
+	if (!registry.AllOf<Transform>(living))
 	{
 		return;
 	}
 	// This impression comes from the spread of a scaffold to the near towns, which shows no symbol of the belief
-	Impress(*found, living, transform->position, false);
+	Impress(*found, living, ecs::thing_map_place::Of(registry, living), false);
 }
 
 void ReactionSystem::GiveTownBelief(entt::entity town, PlayerNames player, float amount, entt::entity from,
@@ -2356,10 +2418,15 @@ void ReactionSystem::SaveState(reflection::BinaryWriter& out) const
 {
 	reflection::Save(out, _reactions);
 	reflection::Save(out, _nextId);
-	reflection::Save(out, _cursor);
+	// A saved game keeps no reaction that spread last, because its load starts the turns of the reactions again
+	reflection::Save(out, _savedGameForm ? size_t {0} : _cursor);
 	reflection::Save(out, _turn);
 	reflection::Save(out, _joins);
 	reflection::Save(out, _landBalances);
+	std::vector<std::optional<map_coords::MapCoords>> mapPlaces;
+	mapPlaces.reserve(_reactions.size());
+	std::ranges::transform(_reactions, std::back_inserter(mapPlaces), &Active::mapPlace);
+	reflection::Save(out, mapPlaces);
 }
 
 bool ReactionSystem::LoadState(reflection::BinaryReader& in)
@@ -2374,6 +2441,21 @@ bool ReactionSystem::LoadState(reflection::BinaryReader& in)
 	reflection::Load(in, _turn);
 	reflection::Load(in, _joins);
 	reflection::Load(in, _landBalances);
+	// A save from before the map places has none: each reaction then measures from the map position of its metres
+	if (in.Remaining() > 0)
+	{
+		std::vector<std::optional<map_coords::MapCoords>> mapPlaces;
+		reflection::Load(in, mapPlaces);
+		for (size_t i = 0; i < std::min(mapPlaces.size(), _reactions.size()); ++i)
+		{
+			_reactions[i].mapPlace = mapPlaces[i];
+		}
+	}
+	// The load of a saved game starts the turns of the reactions again from the newest reaction, as the game's load does
+	if (_savedGameForm)
+	{
+		_cursor = 0;
+	}
 	return !in.Failed();
 }
 

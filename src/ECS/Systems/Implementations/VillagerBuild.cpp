@@ -454,7 +454,8 @@ uint32_t SetupBuildingObject(LivingAction& action, entt::entity building)
 /// The best site of the villager's town for it
 std::optional<entt::entity> BestSite(entt::entity villager, entt::entity town, bool disciple)
 {
-	const auto sites = construction::SitesOfTown(town);
+	// The town looks at its sites in the order of its list, so the newest site wins a tie
+	const auto sites = construction::SitesOfTownNewestFirst(town);
 	std::vector<building_site::SiteCandidate> candidates;
 	const auto here = MapPlaceOf(villager);
 	for (const auto building : sites)
@@ -627,8 +628,9 @@ uint32_t villager_build::CheckSatisfyToRepair(LivingAction& action)
 	{
 		return 0;
 	}
-	// The town's mending site that wants its builders most
-	const auto sites = construction::SitesOfTown(town);
+	// The town's mending site that wants its builders most. The town looks at its sites in the order of its list, so the
+	// newest site wins a tie.
+	const auto sites = construction::SitesOfTownNewestFirst(town);
 	std::vector<building_site::RepairCandidate> candidates;
 	candidates.reserve(sites.size());
 	for (const auto building : sites)

@@ -85,3 +85,40 @@ TEST(PreySearch, CellsOffTheMapEdgeKeepTheirPlace)
 	EXPECT_EQ(order.RankOf({-1, -1}), 2u);
 	EXPECT_FALSE(order.RankOf({2, 0}).has_value());
 }
+
+TEST(PreySearch, TheSpiralGivesItsCellsInTheOrderOfTheSearch)
+{
+	const glm::ivec2 centre {40, 60};
+	const SpiralOrder order(centre, 25);
+	const auto expected = SpiralCells(centre, 25);
+	ASSERT_EQ(order.Cells().size(), expected.size());
+	EXPECT_TRUE(std::ranges::equal(order.Cells(), expected));
+}
+
+TEST(PreySearch, TheFirstPreyIsTheFirstInTheListOfTheFirstCellThatHasOne)
+{
+	const glm::ivec2 centre {40, 60};
+	const SpiralOrder order(centre, 9);
+	const auto cells = SpiralCells(centre, 9);
+	// The things of each cell in the order of its list. The centre has no prey; the third cell has two, an animal (12)
+	// before a villager (11) in its list; the fourth cell has one more
+	const auto inCell = [&cells](glm::ivec2 cell, std::vector<int>& out) {
+		out.clear();
+		if (cell == cells[0])
+		{
+			out = {1, 2};
+		}
+		else if (cell == cells[2])
+		{
+			out = {3, 12, 11};
+		}
+		else if (cell == cells[3])
+		{
+			out = {13};
+		}
+	};
+	const auto isPrey = [](int thing) { return thing > 10; };
+	EXPECT_EQ(animals::prey_search::FirstInSpiral<int>(order, inCell, isPrey), 12);
+	// With nothing that passes, there is no prey
+	EXPECT_FALSE(animals::prey_search::FirstInSpiral<int>(order, inCell, [](int) { return false; }).has_value());
+}

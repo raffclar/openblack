@@ -193,6 +193,9 @@ public:
 	/// Replaces one layer's texels of a texture created without any, with bgfx memory that holds the whole layer. The
 	/// memory must come from bgfx::alloc. Then bgfx owns it and copies nothing.
 	void UpdateLayerFromMemory(uint16_t layer, const void* memory) const;
+	/// Replaces the texels of count layers from firstLayer in one update, with bgfx memory that holds the layers one after
+	/// the other. Use it only when the device UpdatesLayerRuns. Then bgfx owns the memory and copies nothing.
+	void UpdateLayersFromMemory(uint16_t firstLayer, uint16_t count, const void* memory) const;
 	/// Replaces a rectangle of one layer's texels, from (x, y) and width by height, with size bytes from data
 	void UpdateLayerRegion(uint16_t layer, glm::u16vec2 origin, glm::u16vec2 size, const void* data, uint32_t bytes) const;
 	/// Tells the graphics device that the owner of the texture gives its texels again after the device is made again.
@@ -208,6 +211,8 @@ public:
 
 	[[nodiscard]] const std::string& GetName() const { return _name; }
 	[[nodiscard]] const TextureHandle& GetNativeHandle() const { return _handle; }
+	/// The key that gathers the opaque draws of this texture (see draw_order::TextureKey). It is the same in each run.
+	[[nodiscard]] uint16_t GetDrawKey() const { return _drawKey; }
 	[[nodiscard]] glm::u16vec2 GetResolution() const { return _resolution; }
 	[[nodiscard]] uint16_t GetLayerCount() const { return _numLayers; }
 	[[nodiscard]] TextureFormat GetFormat() const { return _format; }
@@ -238,6 +243,7 @@ protected:
 	uint16_t _numLayers;
 	TextureFormat _format;
 	uint32_t _storageSize;
+	uint16_t _drawKey {0};
 	std::optional<tree_shadows::AlphaMask> _alphaMask;
 	std::vector<uint8_t> _texels;
 	TexelSource _source;

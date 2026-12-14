@@ -44,6 +44,7 @@
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WallHugRules.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -241,6 +242,25 @@ std::optional<glm::vec3> MagicShieldSystem::CentreOf(const ShieldReaction& react
 	}
 	const auto* transform = registry.TryGet<const Transform>(reaction.object);
 	return transform != nullptr ? std::optional(transform->position) : std::nullopt;
+}
+
+std::optional<map_coords::MapCoords> MagicShieldSystem::CentreMapPlaceOf(const ShieldReaction& reaction) const
+{
+	auto& registry = EntityRegistry();
+	if (reaction.type != Reaction::ReactToMagicShield)
+	{
+		const auto miracle = MiracleOf(reaction);
+		if (const auto* spell = registry.Valid(miracle) ? registry.TryGet<const Spell>(miracle) : nullptr; spell != nullptr)
+		{
+			return map_coords::MapCoords {.x = spell->place.x, .z = spell->place.z};
+		}
+	}
+	if (!registry.Valid(reaction.object) || registry.AllOf<Spell>(reaction.object) ||
+	    !registry.AllOf<Transform>(reaction.object))
+	{
+		return std::nullopt;
+	}
+	return ecs::thing_map_place::Of(registry, reaction.object);
 }
 
 void MagicShieldSystem::PassToMiracle(entt::entity object, entt::entity miracle)
@@ -521,8 +541,9 @@ int32_t MagicShieldSystem::ReactTurnsFor(entt::entity villager, const ShieldReac
 {
 	auto& registry = EntityRegistry();
 	// The row's turns, longer the nearer the villager now is to the shield
-	const auto centre = CentreOf(reaction);
-	const auto distance = centre.has_value() ? gutils::GetDistanceInMetres(PositionOf(villager), glm::xz(*centre)) : 0.0f;
+	const auto centre = CentreMapPlaceOf(reaction);
+	const auto distance =
+	    centre.has_value() ? gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, villager), *centre) : 0.0f;
 	const auto standard = magic::reaction_timing::StandardTurnsToReact(magic::reaction_timing::RowOf(RowOf(reaction.type)),
 	                                                                   magic::reaction_timing::Reacting::Villager, distance);
 	if (reaction.type != Reaction::ReactToMagicShield)
@@ -566,7 +587,13 @@ void MagicShieldSystem::ApplyToVillager(entt::entity villager, uint32_t id)
 	{
 		return;
 	}
-	const float distance = villager_reaction::SpreadDistance(glm::xz(at), glm::xz(*centre));
+	// The spread measures from the map positions of the villager and of the shield reaction
+	const auto centreMapPlace = CentreMapPlaceOf(reaction);
+	if (!centreMapPlace.has_value())
+	{
+		return;
+	}
+	const float distance = villager_reaction::SpreadDistance(ecs::thing_map_place::Of(registry, villager), *centreMapPlace);
 	// One reacting through the reaction system weighs the shield reaction against what it reacts to
 	if (const auto* other = registry.TryGet<const LivingReaction>(villager); other != nullptr && other->reaction != 0)
 	{
@@ -621,14 +648,14 @@ void MagicShieldSystem::ApplyToVillager(entt::entity villager, uint32_t id)
 uint8_t MagicShieldSystem::HeldPriorityFor(entt::entity villager, const ShieldReaction& held) const
 {
 	// The reaction it has is weighed by the distance to the middle of that reaction's cell
-	const auto centre = CentreOf(held);
+	const auto centre = CentreMapPlaceOf(held);
 	if (!centre.has_value())
 	{
 		return 0;
 	}
-	const auto cell = map_coords::Cell(map_coords::FromMetres(glm::xz(*centre)));
+	const auto cell = map_coords::Cell(*centre);
 	return PriorityFor(villager, held,
-	                   gutils::GetDistanceInMetresToCell(map_coords::FromMetres(PositionOf(villager)),
+	                   gutils::GetDistanceInMetresToCell(ecs::thing_map_place::Of(EntityRegistry(), villager),
 	                                                     {static_cast<int16_t>(cell.x), static_cast<int16_t>(cell.y)}));
 }
 

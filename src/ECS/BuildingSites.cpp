@@ -145,6 +145,24 @@ std::vector<entt::entity> construction::SitesOfTown(entt::entity town)
 	return sites;
 }
 
+std::vector<entt::entity> construction::SitesOfTownNewestFirst(entt::entity town)
+{
+	const auto sites = SitesOfTown(town);
+	std::vector<uint32_t> numbers;
+	numbers.reserve(sites.size());
+	for (const auto building : sites)
+	{
+		numbers.push_back(building_site_list::NumberFor(*SiteOf(town, building), town));
+	}
+	std::vector<entt::entity> ordered;
+	ordered.reserve(sites.size());
+	for (const auto place : building_site::NewestFirst(numbers))
+	{
+		ordered.push_back(sites[place]);
+	}
+	return ordered;
+}
+
 entt::entity construction::TownOfSite(entt::entity building)
 {
 	const auto id = TownIdOf(building);
@@ -217,6 +235,22 @@ float construction::DesireForVillagers(entt::entity town, entt::entity building)
 		return 0.0f;
 	}
 	return building_site::DesireForVillagers(BuildersNeeded(town, building), MaxBuilders(building), site->desire);
+}
+
+construction::SiteNeeds construction::SiteNeedsOfTown(entt::entity town)
+{
+	SiteNeeds needs;
+	const auto sites = SitesOfTownNewestFirst(town);
+	needs.desires.reserve(sites.size());
+	needs.builders.reserve(sites.size());
+	needs.places.reserve(sites.size());
+	for (const auto building : sites)
+	{
+		needs.desires.push_back(DesireForVillagers(town, building));
+		needs.builders.push_back(static_cast<uint32_t>(SiteOf(town, building)->workerCount));
+		needs.places.push_back(MaxBuilders(building));
+	}
+	return needs;
 }
 
 float construction::DesireToBeRepaired(entt::entity building)

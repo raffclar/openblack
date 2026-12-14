@@ -223,6 +223,28 @@ void testbed_scenarios::AddGrowth(std::vector<Scenario>& all)
 	    .commands = {Act(Kind::WalkHome, 0, 1.0f, true), Go(Kind::WalkTo, 0, k_OutOfThePen, 4.0f)},
 	    .repeatFrom = 0,
 	});
+
+	all.push_back({
+	    .id = "growth.temple_pen_load",
+	    .name = "Save and load in the temple's pen",
+	    .facet = Facet::Growth,
+	    .description = "As the temple pen scenario, the tiger of size 2 walks home to the temple's pen. 20 seconds after it "
+	                   "starts to walk, the game saves into slot 0. 3 seconds after the save, the game loads slot 0.",
+	    .expected = "In the pen the tiger shows a newborn's size (0.22), before the save and after the load. The load gives "
+	                "it its own size (2), as the game does, and its next turn gives it the newborn's size again before the "
+	                "next frame shows it.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = glm::vec3(-330.0f, 70.0f, -40.0f), .look = glm::vec3(-350.0f, 0.0f, 100.0f)},
+	    .creatures = {[&] {
+		    auto tiger = Posed(CreatureType::Tiger, k_OutOfThePen, 90.0f);
+		    tiger.size = 2.0f;
+		    return tiger;
+	    }()},
+	    .temples = {{.offset = k_Temple, .angle = k_TempleTurn}},
+	    .commands = {Act(Kind::WalkHome, 0, 1.0f, true),
+	                 {.kind = Kind::SaveGame, .delaySeconds = 20.0f, .value = 0},
+	                 {.kind = Kind::LoadGame, .delaySeconds = 3.0f, .value = 0}},
+	});
 }
 
 void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
@@ -393,6 +415,20 @@ void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
 	                "texture slides. The glows move with the ape's pose.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview},
+	    .creatures = {CreatureSetup {.species = CreatureType::GiantApe, .needs = Content(), .hold = true, .pauseMind = true}},
+	    .commands = {Command {.kind = Kind::GiveHandGlows, .delaySeconds = 1.0f, .value = 2}},
+	});
+
+	all.push_back({
+	    .id = "appearance.creature_hand_glows_far_off",
+	    .name = "The glows on a creature's hands seen from far off",
+	    .facet = Facet::Appearance,
+	    .description = "The ape and the four glows of appearance.creature_hand_glows, seen from about 500 units. Move the "
+	                   "camera forward and back to see the glows come back and go.",
+	    .expected = "At the start, the ape shows but no glow shows: a glow further than about 1300 units times the scale "
+	                "of the ape does not show. When the camera comes nearer, the glows show again.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .distance = 4.5f},
 	    .creatures = {CreatureSetup {.species = CreatureType::GiantApe, .needs = Content(), .hold = true, .pauseMind = true}},
 	    .commands = {Command {.kind = Kind::GiveHandGlows, .delaySeconds = 1.0f, .value = 2}},
 	});
@@ -1712,6 +1748,26 @@ void testbed_scenarios::AddLight(std::vector<Scenario>& all)
 	                {.type = MobileStaticInfo::CeltFenceShort, .offset = {-3.0f, 4.0f}},
 	                {.type = MobileStaticInfo::CeltFenceTall, .offset = {3.0f, 5.0f}},
 	                {.type = MobileStaticInfo::Rock, .offset = {0.0f, 8.0f}}},
+	});
+
+	all.push_back({
+	    .id = "light.snow_far_trees",
+	    .name = "No snow on far trees",
+	    .facet = Facet::Light,
+	    .description = "Deep snow lies over the whole island on a clear day at noon. A line of large conifers goes from "
+	                   "near the camera to far away.",
+	    .expected = "In about four seconds the snow shows on the near trees. The far trees, which show as flat cards "
+	                "that turn with the camera, show no snow. The trees that fade out show no snow. A tree shows its "
+	                "snow again when the camera comes near and it gets its full shape.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .snowDepth = 200.0f},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 14.0f, -12.0f}, .look = {0.0f, 6.0f, 80.0f}},
+	    .objects = {{.type = TreeInfo::Conifer, .offset = {-4.0f, 14.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {6.0f, 40.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {-8.0f, 90.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {10.0f, 170.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {-14.0f, 280.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {16.0f, 400.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {-18.0f, 540.0f}, .scale = 1.5f}},
 	});
 
 	all.push_back({

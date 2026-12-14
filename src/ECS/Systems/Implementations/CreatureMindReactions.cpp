@@ -458,8 +458,8 @@ std::optional<Desire> CreatureMindSystem::DesireAboutCreature(entt::entity creat
 		{
 			continue;
 		}
-		const auto nearness = ecs::systems::mind_detail::Nearness(registry, creature, at->position, other, *place,
-		                                                          tables->rules.at(d).distanceWeight);
+		const auto nearness =
+		    ecs::systems::mind_detail::Nearness(registry, creature, other, *place, tables->rules.at(d).distanceWeight);
 		weighed.push_back({.desire = desire,
 		                   .strength = state.value,
 		                   .usefulness = ActivityUsefulness(creature, mind, desire, other) * nearness});
@@ -529,8 +529,7 @@ bool CreatureMindSystem::WeighWatchedCreature(entt::entity creature, CreatureMin
 				const auto d = static_cast<size_t>(desire);
 				return creature_reaction::WorthAbout(
 				    mind.desires->desires.at(d).value, ActivityUsefulness(creature, mind, desire, other),
-				    ecs::systems::mind_detail::Nearness(registry, creature, at->position, other, *place,
-				                                        tables->rules.at(d).distanceWeight));
+				    ecs::systems::mind_detail::Nearness(registry, creature, other, *place, tables->rules.at(d).distanceWeight));
 			};
 			return std::pair {worth(Desire::Anger), worth(Desire::Fear)};
 		};

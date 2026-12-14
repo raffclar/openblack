@@ -47,6 +47,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
+#include "ECS/DrinkingWater.h"
 #include "ECS/FixedKinds.h"
 #include "ECS/GameEndConditions.h"
 #include "ECS/GamePlayers.h"
@@ -1493,7 +1494,11 @@ std::optional<map_coords::MapCoords> ForestSystem::ForestLair(AnimalInfo kind, c
 	std::vector<float> scores;
 	std::ranges::transform(forests, std::back_inserter(scores),
 	                       [&](entt::entity forest) { return ecs::land_forests::LairScore(distanceTo(forest)); });
-	if (const auto chosen = ecs::land_forests::LairForest(scores))
+	// A tiger with no drinking water near it stops the search at the first forest that replaces another. Only a third
+	// forest can make a difference.
+	const bool onlyOneChange = kind == AnimalInfo::Tiger && forests.size() > 2 &&
+	                           !ecs::drinking_water::Find(from, ecs::land_forests::k_TigerWaterReach).has_value();
+	if (const auto chosen = ecs::land_forests::LairForest(scores, onlyOneChange))
 	{
 		const auto grown = TreesOf(forests[*chosen], false);
 		if (!grown.empty())

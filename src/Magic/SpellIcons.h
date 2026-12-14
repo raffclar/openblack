@@ -16,7 +16,10 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <vector>
+
+#include <entt/entity/entity.hpp>
 
 #include "Enums.h"
 #include "Magic/MagicTables.h"
@@ -177,6 +180,23 @@ constexpr float k_FunctionalLife = 0.75f;
 /// while the centre stands with no life, and it comes back when the builders repair the centre. This is not as in the
 /// original game (deviation 306): there, the icon stays. The value is empty when no stone hand offers the miracle.
 [[nodiscard]] bool Shown(std::optional<bool> siteBuilt, std::optional<bool> offeredByCentreWithLife = std::nullopt);
+
+/// The miracles that the stone hands of each town offer, and whether a hand with a village centre that has life offers
+/// each one. Make it one time for many icons, as a walk of all the stone hands for each icon costs much time.
+class HandOffers
+{
+public:
+	/// Add a stone hand of `town` that holds up `seed`. `withLife` is true when its village centre is there and has life.
+	void Add(entt::entity town, SpellSeedType seed, bool withLife);
+	/// Whether a stone hand of one of `towns` offers `seed`: true when one of these hands has a centre with life, false
+	/// when no hand of them has one. The value is empty when no stone hand of the towns offers the miracle.
+	[[nodiscard]] std::optional<bool> Offered(std::span<const entt::entity> towns, SpellSeedType seed) const;
+
+private:
+	[[nodiscard]] static uint64_t KeyOf(entt::entity town, SpellSeedType seed);
+	/// For each town and miracle, whether a hand with a centre with life offers it
+	std::unordered_map<uint64_t, bool> _offers;
+};
 
 /// Whether the hand of a player may tap an icon or a stone hand of a player: only the hand of the player that owns it.
 /// While every player's influence covers the whole land (the Gods' Playground), the hand of any player also taps a

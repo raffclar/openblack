@@ -119,7 +119,7 @@ TEST(CreatureRestAndHome, RestingToGetBetterFacesDownTheSlopeRestsAndGetsUpDazed
 	EXPECT_EQ(agenda[1].sequence,
 	          (std::array<size_t, 3> {animations::k_StartSleep, animations::k_Sleep, animations::k_EndSleep}));
 	EXPECT_TRUE(agenda[1].untilBetter);
-	EXPECT_EQ(agenda[1].effect, Effect::Completed);
+	EXPECT_EQ(agenda[1].effect, Effect::None);
 	EXPECT_EQ(agenda[2].animation, animations::k_Confused);
 	EXPECT_EQ(agenda[2].face, creature_face::Cue::Grimace);
 }
@@ -168,7 +168,6 @@ TEST(CreatureRestAndHome, TheRestEndsOnlyWhenBetterAndAfterThirtyTurns)
 		if (commands.endSit)
 		{
 			endTurn = turn;
-			// The action counts as done only once it is up
 			EXPECT_EQ(commands.effect, Effect::None);
 			body.Obey(commands);
 			break;
@@ -177,8 +176,9 @@ TEST(CreatureRestAndHome, TheRestEndsOnlyWhenBetterAndAfterThirtyTurns)
 	}
 	EXPECT_EQ(endTurn, 31);
 	EXPECT_FALSE(IsResting(mind));
+	// The rest does not count the action as done. Only the end of the agenda does.
 	commands = Think(mind, body.SensesNow(), Draws(1));
-	EXPECT_EQ(commands.effect, Effect::Completed);
+	EXPECT_EQ(commands.effect, Effect::None);
 	EXPECT_FALSE(commands.coolDown);
 }
 
@@ -274,11 +274,12 @@ TEST(CreatureRestAndHome, GoingIntoTheTempleStopsShortOfTheHeart)
 	EXPECT_EQ(agenda[2].movement.point, stop);
 }
 
-TEST(CreatureRestAndHome, PrayingCountsAsDoneOnArrivalThenPrays)
+TEST(CreatureRestAndHome, PrayingWalksHomeThenPrays)
 {
 	const auto agenda = PrayAtTemple({1.0f, 2.0f}, 8.0f);
 	ASSERT_EQ(agenda.size(), 2u);
-	EXPECT_EQ(agenda[0].effect, Effect::Completed);
+	EXPECT_EQ(agenda[0].effect, Effect::None);
+	EXPECT_TRUE(agenda[0].main);
 	EXPECT_FLOAT_EQ(agenda[0].movement.maxDistance, 8.0f);
 	EXPECT_EQ(agenda[1].animation, k_PrayAnimation);
 }

@@ -87,7 +87,6 @@ Step creature_mind::RestStep()
 	        .sequence = {animations::k_StartSleep, animations::k_Sleep, animations::k_EndSleep},
 	        .untilBetter = true,
 	        .closedEyes = true,
-	        .effect = Effect::Completed,
 	        .main = true};
 }
 
@@ -196,7 +195,6 @@ std::vector<Step> creature_mind::EnterTemple(glm::vec2 home, glm::vec3 heart, gl
 std::vector<Step> creature_mind::PrayAtTemple(glm::vec2 home, float height)
 {
 	auto walk = WalkTo(home, height);
-	walk.effect = Effect::Completed;
 	walk.main = true;
 	return {walk, {.kind = Step::Kind::Action, .animation = k_PrayAnimation}};
 }

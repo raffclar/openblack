@@ -526,6 +526,109 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 	                 Command {.kind = Kind::PlainKeyUp, .delaySeconds = 2.3f, .value = static_cast<size_t>(SDL_SCANCODE_LEFT)}},
 	});
 
+	all.push_back({
+	    .id = "combat.fight_view_after_knock_out",
+	    .name = "The camera in the three seconds after a fight",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight. Nineteen seconds after the start, while the camera shows the duel, the blue "
+	                   "tiger is knocked out as a fight's loser is. Half a second later the left arrow key (Move Left) goes "
+	                   "down for two seconds.",
+	    .expected = "At the knock-out the fight panel goes and the view stops. It does not follow the tigers or turn "
+	                "round them. The player's own camera moves the camera with the arrow key. Three seconds after the "
+	                "knock-out the view ends.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 Fight(Kind::KnockOut, 1, 0, 17.8f),
+	                 Command {
+	                     .kind = Kind::PlainKeyDown, .delaySeconds = 0.5f, .value = static_cast<size_t>(SDL_SCANCODE_LEFT)},
+	                 Command {.kind = Kind::PlainKeyUp, .delaySeconds = 2.0f, .value = static_cast<size_t>(SDL_SCANCODE_LEFT)}},
+	});
+
+	all.push_back({
+	    .id = "combat.arena_goes_at_knock_out",
+	    .name = "The arena goes at the knock-out",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight: the player's red tiger starts the fight, so it makes the arena. Nineteen "
+	                   "seconds after the start, while the tigers duel, the blue tiger is knocked out as a fight's loser "
+	                   "is. The red tiger wins.",
+	    .expected = "At the knock-out the ring of light of the arena goes at once. The red tiger then finishes its move "
+	                "and shows off at the blue tiger, with no ring round them.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 Fight(Kind::KnockOut, 1, 0, 17.8f)},
+	});
+
+	all.push_back({
+	    .id = "combat.arena_goes_at_knock_out_before_duel",
+	    .name = "The arena goes at a knock-out before the duel",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight: the player's red tiger starts the fight, so it makes the arena. Fourteen "
+	                   "seconds after the start, while the tigers turn to face each other in the arena before the duel, "
+	                   "the blue tiger is knocked out.",
+	    .expected = "At the knock-out the ring of light of the arena goes at once. The red tiger stops its fight in the "
+	                "same turn and does not wait in the arena.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 Fight(Kind::KnockOut, 1, 0, 12.8f)},
+	});
+
+	all.push_back({
+	    .id = "combat.first_creature_removed_in_duel",
+	    .name = "The first creature goes from the game in the duel",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight: the player's red tiger starts the fight, so it makes the arena. Nineteen "
+	                   "seconds after the start, in the duel, the game removes the red tiger, as a script that deletes "
+	                   "it does.",
+	    .expected = "The red tiger goes at once. On its next turn the blue tiger stops its fight with no happy or sad "
+	                "response, and the ring of light of the arena goes in the same turn.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 Fight(Kind::RemoveCreature, 0, 1, 17.8f)},
+	});
+
+	// The blue tiger chooses its own plans again well before this turn
+	constexpr uint32_t k_AfterRemovalTurns = 250;
+	// The blue tiger first inspects the red tiger and kisses it as a friend. At this time its plan is to look at the
+	// mountains, which is not about the red tiger
+	constexpr float k_StartAfterInspectSeconds = 9.0f;
+	all.push_back({
+	    .id = "combat.first_creature_removed_while_other_stands_still",
+	    .name = "The first creature goes while the mind of the other creature stands still",
+	    .facet = Facet::Combat,
+	    .description =
+	        "As Watching a fight, but the fight starts nine seconds late, when the blue tiger looks at the mountains "
+	        "by its own plan. The player's red tiger then asks the blue tiger to fight. The red tiger makes the mind of "
+	        "the blue tiger stand still, and gives the order to obey on the next turn. On the turn between "
+	        "these two steps, the game removes the red tiger, as a script that deletes it does. The plan "
+	        "of the blue tiger is not about the red tiger.",
+	    .expected = "The red tiger goes at once. On its next turn the blue tiger forgets the fight. Its mind does not "
+	                "stand still, and it chooses its own plans again (deviation 319).",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, k_StartAfterInspectSeconds),
+	                 // Two turns after the start, the mind of the blue tiger stands still. The order to obey comes on the
+	                 // next turn.
+	                 Fight(Kind::RemoveCreature, 0, 1, 0.2f)},
+	    .checks = {{.label = "the red tiger is gone",
+	                .quantity = checks::Quantity::CreaturesAlive,
+	                .afterTurns = k_AfterRemovalTurns,
+	                .atMost = 1.0},
+	               {.label = "the mind of the blue tiger stood still and its plan was not about the red tiger",
+	                .quantity = checks::Quantity::CreatureStoodStillOutsidePartnerPlan,
+	                .index = 1,
+	                .afterTurns = k_AfterRemovalTurns,
+	                .atLeast = 1.0},
+	               {.label = "the mind of the blue tiger does not stand still",
+	                .quantity = checks::Quantity::CreatureMindStill,
+	                .index = 1,
+	                .afterTurns = k_AfterRemovalTurns,
+	                .atMost = 0.0}},
+	});
+
 	const auto enterTemple = [](float delaySeconds) {
 		return Command {
 		    .kind = Kind::EnterTemple, .delaySeconds = delaySeconds, .value = static_cast<size_t>(TempleRoom::Main)};

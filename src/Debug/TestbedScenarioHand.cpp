@@ -325,6 +325,27 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.1f, .value = 3}},
 	});
 
+	// The tiger stands out of the player's influence, so that the faint red cross shows by the hand. The interface
+	// waits for the turn of the lock at the press, and for the turn of its end after the let go.
+	all.push_back({
+	    .id = "interface.red_cross_creature_lock",
+	    .name = "The red cross while the hand waits for the lock on a creature",
+	    .facet = Facet::Interface,
+	    .description = "Your tiger faces the camera, out past the north edge of your influence. The hand rests on the "
+	                   "tiger. The action button holds the tiger for three seconds and then lets go. This occurs again "
+	                   "every eight seconds.",
+	    .expected = "Out of the influence the faint red cross shows by the hand. At the press the cross goes at once. It "
+	                "stays away until a quarter of a second after the turn that holds the tiger. After the let go the "
+	                "cross goes again, until a quarter of a second after the turn that ends the hold.",
+	    .environment = {.dispenserGrid = false, .cursor = glm::vec2(0.5f, 0.5f)},
+	    .framing = {.shot = Shot::Follow, .distance = 1.2f},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 420.0f})},
+	    .commands = {{.kind = Kind::PointerPress, .delaySeconds = 2.0f, .value = 3},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 3.0f, .value = 3},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 3.0f, .point = {0.5f, 0.5f}}},
+	    .repeatFrom = 0,
+	});
+
 	// The real button on the own creature while the leash is held loose: a short press is a tap, a long one holds
 	all.push_back({
 	    .id = "hand.loose_leash_tap_then_hold",
@@ -1120,6 +1141,23 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                 {.kind = Kind::SetAlignment, .delaySeconds = 10.0f, .alignment = 1.0f}},
 	});
 
+	// The camera looks north over the hills of the first land, and the pointer puts the hand far away on a slope
+	all.push_back({
+	    .id = "hand.land_light_at_place",
+	    .name = "The hand far away in the light of the hills",
+	    .facet = Facet::Hand,
+	    .description = "The first land at noon with the clock stopped. The camera is 350 units above the middle of the land "
+	                   "and looks north over the hills. The pointer puts the hand far away on the hills, where the hand "
+	                   "is large.",
+	    .expected = "The whole hand has one colour of light: the land's light at the place of the hand, half as bright "
+	                "again. Only the shade of each face changes. No finger is darker or brighter because of the land "
+	                "below it.",
+	    .environment =
+	        {.land = Land::Story, .storyLand = "Land1.txt", .hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 350.0f, -440.0f}, .look = {0.0f, 0.0f, 760.0f}},
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 0.5f, .point = {0.75f, 0.55f}}},
+	});
+
 	// The camera looks along the land ahead and nothing moves the pointer, so the hand shows where it starts
 	all.push_back({
 	    .id = "hand.spawn_point",
@@ -1545,5 +1583,25 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                 {.kind = Kind::PointerPress, .delaySeconds = 0.2f, .value = 3},
 	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.1f, .point = {0.0f, -0.25f}, .amount = 0.6f},
 	                 {.kind = Kind::PointerRelease, .delaySeconds = 2.0f, .value = 3}},
+	});
+
+	// The camera is below the point that it looks at. The middle button turns the camera round the land under the
+	// pointer.
+	all.push_back({
+	    .id = "interface.camera_turn_from_below",
+	    .name = "The middle button turns the camera from below its focus",
+	    .facet = Facet::Interface,
+	    .description = "The camera is 4 m above the land and looks up at a point 8 m above the land, 50 m ahead. The "
+	                   "pointer goes near the bottom of the screen. The middle button goes down, the mouse moves to the "
+	                   "right for three seconds, and the button comes up. This occurs again.",
+	    .expected = "The camera is below the point that it looks at, so the eye stays where it is and only the view turns. "
+	                "The eye does not go round the land under the pointer.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 4.0f, -20.0f}, .look = {0.0f, 8.0f, 30.0f}},
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.9f}},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 0.5f, .value = 2},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.2f, .point = {0.3f, 0.0f}, .amount = 3.0f},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 3.5f, .value = 2}},
+	    .repeatFrom = 0,
 	});
 }

@@ -34,7 +34,8 @@ void openblack::ecs::reflection::RegisterFields_Components_w(entt::meta_ctx& con
 	    .Field<&components::WalkPath::track>("track")
 	    .Field<&components::WalkPath::walk>("walk")
 	    .Field<&components::WalkPath::living>("living")
-	    .Field<&components::WalkPath::speed>("speed");
+	    .Field<&components::WalkPath::speed>("speed")
+	    .Field<&components::WalkPath::listPlace>("listPlace");
 	Reflect<components::WallHugObjectReference>(context)
 	    .Field<&components::WallHugObjectReference::stepsAway>("stepsAway")
 	    .Field<&components::WallHugObjectReference::entity>("entity")
@@ -49,7 +50,8 @@ void openblack::ecs::reflection::RegisterFields_Components_w(entt::meta_ctx& con
 	    .Field<&components::WallHugLookahead::landingShutIn>("landingShutIn");
 	Reflect<components::TurningWalker>(context)
 	    .Field<&components::TurningWalker::turnAngle>("turnAngle")
-	    .Field<&components::TurningWalker::speed>("speed");
+	    .Field<&components::TurningWalker::speed>("speed")
+	    .Field<&components::TurningWalker::target>("target");
 	Reflect<components::WallHug>(context)
 	    .Field<&components::WallHug::goalPlace>("goalPlace")
 	    .Field<&components::WallHug::goalHeight>("goalHeight")

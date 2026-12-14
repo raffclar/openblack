@@ -35,6 +35,7 @@
 #include "Camera/NearClipping.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Camera/WorldCamera.h"
+#include "Common/FramePace.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/CarriedByTornado.h"
 #include "ECS/Components/Creature.h"
@@ -117,11 +118,17 @@ void Game::UpdateCameraControllers(std::chrono::microseconds deltaTime)
 	if (Locator::creatureCaveSystem::has_value())
 	{
 		auto creatureCave = profiler.BeginScoped(Profiler::Stage::CreatureCaveUpdate);
-		Locator::creatureCaveSystem::value().Update(std::chrono::duration<float, std::milli>(deltaTime));
+		// The creature in its room moves by the whole milliseconds of the frame's real time
+		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
+		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(deltaTime);
+		Locator::creatureCaveSystem::value().Update(std::chrono::duration<float, std::milli>(realTime));
 	}
 	if (Locator::tattooEditorSystem::has_value())
 	{
-		Locator::tattooEditorSystem::value().Update(std::chrono::duration<float, std::milli>(deltaTime).count());
+		// The view of the tattoo editor turns by the whole milliseconds of the frame's real time
+		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
+		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(deltaTime);
+		Locator::tattooEditorSystem::value().Update(static_cast<float>(realTime.count()));
 	}
 }
 
@@ -179,7 +186,7 @@ void Game::UpdateCamera()
 	// The lens glides on the game's time, and holds while the player is in the temple, whose own lens it has
 	if (!(Locator::temple::has_value() && Locator::temple::value().Active()))
 	{
-		camera.UpdateLens(std::chrono::duration<float>(Locator::time::value().GetFrameGameTime()).count());
+		camera.UpdateLens(frame_pace::Seconds(Locator::time::value().GetFrameGameTime()));
 	}
 	if (demoCamera.has_value())
 	{
@@ -292,6 +299,8 @@ void Game::SizeSceneToWindow()
 	{
 		return;
 	}
+	// An encode beside the game's thread reads the views and the reflection's target, thus it ends first
+	FinishFrameBeside();
 	if (Locator::windowing::has_value())
 	{
 		const auto size = static_cast<glm::u16vec2>(Locator::windowing::value().GetSize());
@@ -311,13 +320,22 @@ void Game::FollowWindowSize()
 		return;
 	}
 	const auto& window = Locator::windowing::value();
-	Locator::rendererInterface::value().FollowWindow(window.GetSize(), window.IsMinimised());
+	const bool icon = window.IsMinimised();
+	Locator::rendererInterface::value().FollowWindow(window.GetSize(), icon);
+	// A tool that compares the pictures of two runs finds a run whose window was an icon by this log line
+	if (const auto changed = _windowIcon.Follow(icon); changed.has_value())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The window {}",
+		                   *changed ? "became an icon" : "shows again after it was an icon");
+	}
 	const auto size = _windowSize.Follow(window.GetSize());
 	if (!size.has_value())
 	{
 		return;
 	}
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The game draws at the new window size {}x{}", size->x, size->y);
+	// An encode beside the game's thread reads the views and the reflection's target, thus it ends first
+	FinishFrameBeside();
 	Locator::rendererInterface::value().Reset(*size);
 	if (Locator::oceanSystem::has_value())
 	{
@@ -332,16 +350,16 @@ void Game::FollowWindowSize()
 
 void Game::FitNearClip(const glm::vec3& eye)
 {
-	// Outside a camera with a lens of its own, the near plane follows the camera's height over the land, but for close
-	// shots: a script's, and a miracle's camera path
+	// Outside a camera with a lens of its own, the near plane follows the camera's height over the land, but for the close
+	// shots of a script. A miracle's camera path also uses the height: the game sets a close plane when the path starts,
+	// but the next camera step measures the plane again before the draw.
 	auto& camera = Locator::camera::value();
 	if (camera.GetModel().GetLens().has_value() || !Locator::terrainSystem::has_value())
 	{
 		return;
 	}
 	const float height = eye.y - Locator::terrainSystem::value().GetHeightAt(glm::vec2(eye.x, eye.z));
-	const float nearClip = near_clipping::NearPlane(height, Locator::cinematicDirectorSystem::value().IsCloseClipping() ||
-	                                                            Locator::cameraPathSystem::value().HoldsCamera());
+	const float nearClip = near_clipping::NearPlane(height, Locator::cinematicDirectorSystem::value().IsCloseClipping());
 	if (nearClip != camera.GetNearClip())
 	{
 		camera.SetNearClip(nearClip);

@@ -45,6 +45,7 @@
 #include "Creature/CreatureRouteFollow.h"
 #include "Creature/CreatureRouteSearch.h"
 #include "Creature/CreatureWalkPlanner.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/BuildingSiteList.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
@@ -99,6 +100,7 @@
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/ThingModel.h"
 #include "ECS/WallHugRules.h"
 #include "InfoConstants.h"
@@ -1447,12 +1449,14 @@ void CreatureLocomotionSystem::Place(entt::entity creature, glm::vec3 position)
 void CreatureLocomotionSystem::PlaceWithoutWalking(entt::entity creature, glm::vec3 position)
 {
 	Place(creature, position);
+	auto& registry = Locator::entitiesRegistry::value();
+	// The body shows its own size at once, also when it lands in its temple's pen
+	ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, creature);
 	// The body keeps its last pose as both poses, at its old place, until its next turn
 	if (Locator::creatureAnimationSystem::has_value())
 	{
 		Locator::creatureAnimationSystem::value().HoldTurnPose(creature);
 	}
-	auto& registry = Locator::entitiesRegistry::value();
 	// The route starts again at the new place, and the walk or turn stops. A walk step of the plan is then complete.
 	if (auto* self = registry.TryGet<CreatureLocomotion>(creature))
 	{
@@ -1889,9 +1893,12 @@ void CreatureLocomotionSystem::ShowTurnEnds()
 	auto& registry = Locator::entitiesRegistry::value();
 	bool moved = false;
 	registry.Each<CreatureLocomotion, Transform, CreatureAnimation>(
-	    [&](CreatureLocomotion& self, Transform& transform, CreatureAnimation& animation) {
+	    [&](entt::entity entity, CreatureLocomotion& self, Transform& transform, CreatureAnimation& animation) {
+		    const auto from = glm::xz(transform.position);
 		    if (self.started && ShowTurnEndOf(self, transform, animation))
 		    {
+			    // The walk does not move its map position, which stays until its next turn
+			    ecs::thing_map_place::FollowWalk(registry, entity, from);
 			    moved = true;
 		    }
 	    });
@@ -1907,9 +1914,15 @@ void CreatureLocomotionSystem::ShowTurnEnd(entt::entity creature)
 	auto* self = registry.TryGet<CreatureLocomotion>(creature);
 	auto* transform = registry.TryGet<Transform>(creature);
 	auto* animation = registry.TryGet<CreatureAnimation>(creature);
-	if (self != nullptr && transform != nullptr && animation != nullptr && self->started &&
-	    ShowTurnEndOf(*self, *transform, *animation))
+	if (self == nullptr || transform == nullptr || animation == nullptr || !self->started)
 	{
+		return;
+	}
+	const auto from = glm::xz(transform->position);
+	if (ShowTurnEndOf(*self, *transform, *animation))
+	{
+		// The walk does not move its map position, which stays until its next turn
+		ecs::thing_map_place::FollowWalk(registry, creature, from);
 		registry.SetDirty();
 	}
 }

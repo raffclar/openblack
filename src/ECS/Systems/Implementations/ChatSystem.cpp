@@ -75,10 +75,12 @@ void ChatSystem::Receive(PlayerNames sender, const player_commands::ChatTaunt& t
 	{
 		return;
 	}
+	// A copy of the number stops a false dangling-pointer warning of GCC 13
+	const uint32_t line = *text;
 	// The advisors of every computer say the taunt, before the test of who gets the line
 	if (_services.advisorsSay)
 	{
-		_services.advisorsSay(*text);
+		_services.advisorsSay(line);
 	}
 	Arrive(sender, taunt.recipients, {}, taunt.taunt);
 }

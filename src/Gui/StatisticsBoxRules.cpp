@@ -489,16 +489,40 @@ BarScale VerticalScale(const Row& row)
 	return scale;
 }
 
-float GuideStep(float range, float length)
+float GuideStep(float range, int length)
 {
 	constexpr float k_FirstStep = 0.25f;
-	const float quarter = length / 4.0f;
+	// The quarter of the length is a whole number, cut towards nothing, as in the game
+	const auto quarter = static_cast<float>(length / 4); // NOLINT(bugprone-integer-division): the game cuts the quarter
 	float step = k_FirstStep;
 	while (range / step > quarter)
 	{
 		step *= 2.0f;
 	}
 	return step;
+}
+
+float LineStep(int width, size_t points)
+{
+	if (points < 2)
+	{
+		return 0.0f;
+	}
+	return static_cast<float>(static_cast<double>(width - 4) / static_cast<double>(points - 1));
+}
+
+std::vector<float> LinePlaces(int left, int width, size_t points)
+{
+	std::vector<float> places;
+	places.reserve(points);
+	const auto step = LineStep(width, points);
+	auto place = static_cast<float>(left + 2);
+	for (size_t i = 0; i < points; ++i)
+	{
+		places.push_back(place);
+		place += step;
+	}
+	return places;
 }
 
 glm::vec4 GuideColour(int64_t index, bool zeroWhite)

@@ -23,6 +23,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <tuple>
 #include <unordered_set>
@@ -33,21 +34,28 @@
 #include <LNDFile.h>
 #include <OnlineMapFile.h>
 #include <fmt/format.h>
+#include <glm/gtx/vec_swizzle.hpp>
+#include <glm/mat3x3.hpp>
+#include <landgen/LandHash.h>
 #include <spdlog/spdlog.h>
 
 #include "3D/FlatLand.h"
 #include "3D/GeneratedLand.h"
 #include "3D/GodsRingLand.h"
+#include "3D/L3DMesh.h"
 #include "3D/LandData.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/LandReuse.h"
 #include "3D/TempleInteriorInterface.h"
 #include "CHLApi.h"
 #include "Camera/Camera.h"
+#include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/StartCamera.h"
+#include "Common/DeveloperTools.h"
 #include "Common/LoadTimer.h"
 #include "Common/MachineClock.h"
 #include "Common/MainThreadQueue.h"
+#include "Common/PortableRotations.h"
 #include "Common/StringUtils.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Debug/TestbedDispenserGrid.h"
@@ -55,6 +63,7 @@
 #include "Debug/ThreadCpuTime.h"
 #include "ECS/Archetypes/BigForestArchetype.h"
 #include "ECS/Archetypes/CloudArchetype.h"
+#include "ECS/Archetypes/DeadTreeArchetype.h"
 #include "ECS/Archetypes/FeatureArchetype.h"
 #include "ECS/Archetypes/MistArchetype.h"
 #include "ECS/Archetypes/MobileObjectArchetype.h"
@@ -103,6 +112,7 @@
 #include "ECS/Systems/DesignedWaterfallSystemInterface.h"
 #include "ECS/Systems/DialogueControlSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EditorSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FightTranscriptSystemInterface.h"
@@ -133,6 +143,7 @@
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/MiracleFxSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
+#include "ECS/Systems/OwnReportSystemInterface.h"
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
@@ -159,8 +170,11 @@
 #include "ECS/Systems/WaterRingSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/WorldObjects.h"
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
+#include "Graphics/GraphicsDeviceInterface.h"
+#include "Hand/OwnHandReport.h"
 #include "Help/HelpProfile.h"
 #include "Help/Spirits.h"
 #include "InfoConstants.h"
@@ -175,6 +189,7 @@
 #include "Online/OnlineMapLand.h"
 #include "Online/OnlineMapStoreInterface.h"
 #include "Profiler.h"
+#include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptStart.h"
 #include "Serializer/FotFile.h"
@@ -252,6 +267,11 @@ bool LandSystem::LoadMap(const std::filesystem::path& path, loading::LoadingCloc
 bool LandSystem::LoadMapBytes(const std::filesystem::path& path, std::span<const uint8_t> data,
                               loading::LoadingClock::Mode look, land_change::Kind change)
 {
+	// An encode on the encode thread reads the land that goes, thus its frame ends first
+	if (Locator::graphicsDevice::has_value())
+	{
+		Locator::graphicsDevice::value().FinishWorkBeside();
+	}
 	const InspectorLoading loading(path.filename().generic_string());
 	LoadTimer timer(fmt::format("land {}", path.stem().string()));
 	View().BeginLoadingScreen(look);
@@ -447,6 +467,11 @@ void LandSystem::StartChallengeScriptsAgain()
 		{
 			Locator::chlapi::value().ResetSwitches();
 		}
+		// The help forgets the sets that it said and the banter that it used in the last game
+		if (Locator::helpMessageSystem::has_value())
+		{
+			Locator::helpMessageSystem::value().ClearRecord();
+		}
 		auto& fileSystem = Locator::filesystem::value();
 		const auto challengePath = ChallengePath();
 		try
@@ -467,6 +492,12 @@ bool LandSystem::LoadTestbed()
 {
 	// A turn that waits to continue ends in the land that it started in
 	FinishSplitTurn();
+	// A land loads on the main thread, because the end of the load draws the first frame
+	if (InTurnOnOtherThread())
+	{
+		return CallOnMainThread(MainThreadApi::Renderer, [this] { return LoadTestbed(); });
+	}
+	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "LandSystem::LoadTestbed");
 	const InspectorLoading loading("testbed");
 	// No script runs on the testbed: the story's would set its time of day and stop its clock a few turns in
 	if (Locator::vm::has_value())
@@ -598,6 +629,13 @@ void PlaceGeneratedThings(const landgen::GeneratedLand& land)
 				Locator::entitiesRegistry::value().AssignOrReplace<components::Indestructible>(made);
 			}
 		}
+		else if (feature.kind == landgen::features::Kind::DeadTree)
+		{
+			// A standing dead tree has the size of its model and a full life, as CREATE_DEAD_TREE of a land script makes it
+			const auto deadTree = archetypes::DeadTreeArchetype::Create(position, static_cast<TreeInfo>(feature.type),
+			                                                            feature.xAngle, feature.angle, feature.zAngle, 1.0f);
+			world_objects::SetLife(deadTree, 1.0f);
+		}
 		else if (feature.kind == landgen::features::Kind::Mobile)
 		{
 			// A mushroom or a toadstool is a loose object of its row, as a loose object of a land script of the story is
@@ -652,12 +690,48 @@ void PlaceGeneratedThings(const landgen::GeneratedLand& land)
 		}
 	}
 }
+
+/// The door of a building that a land script makes at its full size, in metres, as the building gives it when it
+/// stands: the place, plus the door of its model turned by the turn of the line. No value for a name that the game does
+/// not know, or for a model with no door.
+std::optional<glm::vec2> GeneratedDoorOf(std::string_view building, glm::vec2 place, int32_t rotation)
+{
+	const auto type = GAbodeInfo::Find(std::string(building));
+	if (type == AbodeInfo::None || !Locator::infoConstants::has_value() || !Locator::resources::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto& info = Locator::infoConstants::value().abode.at(static_cast<size_t>(type));
+	const auto model = resources::HashIdentifier(info.meshId);
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	if (!meshes.Contains(model))
+	{
+		return std::nullopt;
+	}
+	const auto& door = meshes.Handle(model)->GetDoorPos();
+	if (!door.has_value())
+	{
+		return std::nullopt;
+	}
+	// The same sums as the building that stands: the turn and the size of the line in thousandths
+	constexpr int32_t k_FullSize = 1000;
+	const glm::mat3 turn(portable_math::EulerAngleY(-(static_cast<float>(rotation) * 0.001f)));
+	const glm::vec3 scale(static_cast<float>(k_FullSize) * 0.001f);
+	return glm::xz(glm::vec3(place.x, 0.0f, place.y) + turn * (scale * *door));
+}
 } // namespace
 
 bool LandSystem::LoadGeneratedLand(const generated_land::Choices& choices)
 {
 	// A turn that waits to continue ends in the land that it started in
 	FinishSplitTurn();
+	// A land loads on the main thread, because the end of the load draws the first frame. A turn on another thread, such
+	// as a testbed scenario, waits while the main thread loads the land.
+	if (InTurnOnOtherThread())
+	{
+		return CallOnMainThread(MainThreadApi::Renderer, [this, &choices] { return LoadGeneratedLand(choices); });
+	}
+	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "LandSystem::LoadGeneratedLand");
 	const InspectorLoading loading("generated land");
 	const auto parts = generated_land::ReadStoryParts(Locator::filesystem::value());
 	if (!parts.has_value())
@@ -686,6 +760,14 @@ bool LandSystem::LoadGeneratedLand(const generated_land::Choices& choices)
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Generated land {}: {} took {:.1f} ms", choices.seed, time.stage,
 		                   time.milliseconds);
 	}
+	// The hashes let two computers find the first part of the land that is not the same
+	const auto hashes = landgen::HashesOf(land);
+	_generatedLandHash = std::pair(_landPath, hashes.All());
+	SPDLOG_LOGGER_INFO(spdlog::get("game"),
+	                   "Generated land {}: hash {} (heights {:016x}, cells {:016x}, water {:016x}, features {:016x}, cursed "
+	                   "{:016x}, towns {:016x}, paths {:016x})",
+	                   _landPath.generic_string(), generated_land::HashText(hashes.All()), hashes.heights, hashes.cells,
+	                   hashes.water, hashes.features, hashes.cursed, hashes.towns, hashes.paths);
 	InitializeLevel(generated_land::Build(land, *parts));
 	SetUpLandscape();
 	View().ShowLoadingFrame();
@@ -697,7 +779,7 @@ bool LandSystem::LoadGeneratedLand(const generated_land::Choices& choices)
 	try
 	{
 		lhscriptx::Script script;
-		script.Load(generated_land::SettlementScript(land.settlement, land.otherPlayers));
+		script.Load(generated_land::SettlementScript(land.settlement, land.otherPlayers, GeneratedDoorOf));
 	}
 	catch (const std::exception& e)
 	{
@@ -752,6 +834,16 @@ bool LandSystem::LoadGeneratedLand(const generated_land::Choices& choices)
 	return true;
 }
 
+std::optional<uint64_t> LandSystem::GeneratedLandHash() const
+{
+	// Another land that loaded after the generated land has no hash
+	if (!_generatedLandHash.has_value() || _generatedLandHash->first != _landPath)
+	{
+		return std::nullopt;
+	}
+	return _generatedLandHash->second;
+}
+
 bool LandSystem::LoadGodsRingMap()
 {
 	// A turn that waits to continue ends in the land that it started in
@@ -766,6 +858,12 @@ bool LandSystem::LoadGodsRingMapFile(std::span<const uint8_t> file)
 {
 	// A turn that waits to continue ends in the land that it started in
 	FinishSplitTurn();
+	// A land loads on the main thread, because the end of the load draws the first frame
+	if (InTurnOnOtherThread())
+	{
+		return CallOnMainThread(MainThreadApi::Renderer, [this, file] { return LoadGodsRingMapFile(file); });
+	}
+	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "LandSystem::LoadGodsRingMapFile");
 	const InspectorLoading loading {std::string(gods_ring_map::k_File)};
 	// The log names the map at each step of the load, as for a land. The web page reads the log, because no file of the
 	// game folder tells it that this map loads.
@@ -928,15 +1026,20 @@ void LandSystem::FillSlotsOfNetworkLand(std::span<const PlayerNames> gods)
 		return;
 	}
 	auto& minds = Locator::computerPlayerSystem::value();
+	switch (developer_tools::EmptySlotFillOf(developer_tools::k_Built, _leaveSlotsEmpty, _allComputerGods, _humansFromSession))
+	{
+	case developer_tools::EmptySlotFill::LeaveEmpty:
+		return;
+	case developer_tools::EmptySlotFill::WaitForHumans:
+		minds.WaitForHumans(_closedSlots);
+		return;
+	case developer_tools::EmptySlotFill::ComputerGods:
+		break;
+	}
 	if (_allComputerGods)
 	{
 		// The AI soak: no human plays, so every god with a citadel gets a computer god as the land loads
 		minds.FillEmptySlots(gods, {});
-		return;
-	}
-	if (_humansFromSession)
-	{
-		minds.WaitForHumans(_closedSlots);
 		return;
 	}
 	// On this computer alone, the local player is the one human
@@ -967,7 +1070,7 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 		View().BeginLoadingScreen(loading::LoadingClock::Mode::Tips);
 	}
 	// The renderer keeps the picture of the sky's dome through the load, so the dome keeps how far it follows the sky.
-	// Keep the dome before the start of the land, because the start puts the clock at noon and builds the dome again.
+	// Keep the dome before the start of the land, because the start can put the clock at noon and build the dome again.
 	Locator::skyClockSystem::value().KeepShownDome();
 	PrepareNewLand(land_change::Kind::SavedGame);
 	_landPath = landPath;
@@ -1046,6 +1149,8 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 	// The saved world takes the place of every entity that the land made, the hand and the sky included. The players
 	// that go with them are forgotten.
 	auto& registry = Locator::entitiesRegistry::value();
+	// A saved game sets the hour before the cycle. Thus the dome jumps to the sky of the hours of the open land.
+	const auto turnHoursBefore = Locator::skyClockSystem::value().GetClock().GetVisualTimes();
 	// The store of the ids starts again, so that it keeps only the saved entities and the places that they had at the
 	// save. The entities that the world makes after the load then get the ids that they got after the save.
 	registry.SetFreshIdsAtNextReset();
@@ -1066,6 +1171,10 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 	Locator::playerSystem::value().EnsureAllPlayers();
 	Locator::handSystem::value().FindAfterLoad();
 	Locator::skyClockSystem::value().FindAfterLoad();
+	if (use == SavedLandUse::SavedGame)
+	{
+		Locator::skyClockSystem::value().ForceLoadedTime(turnHoursBefore);
+	}
 	Locator::cameraBookmarkSystem::value().FindAfterLoad();
 	// The puzzle games of a saved game lose the state that a save does not keep. The world of a game server continues
 	// as the server has it.
@@ -1103,8 +1212,10 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 	if (use == SavedLandUse::SavedGame)
 	{
 		// The player is as good or evil as their profile keeps them, not as the save keeps them. A network game does not
-		// use the profile of this computer, so that each computer loads the same world.
-		if (land_change::LoadTakesProfileAlignment(Locator::time::value().IsNetworkGame()))
+		// use the profile of this computer, so that each computer loads the same world. In the AI soak a computer god
+		// plays the god of this computer, and that god keeps the alignment of the save.
+		if (land_change::LoadTakesProfileAlignment(Locator::time::value().IsNetworkGame()) &&
+		    profile_alignment::ProfilePlaysHere(_allComputerGods))
 		{
 			SetPlayerAlignmentFromProfile();
 		}
@@ -1186,6 +1297,29 @@ void LandSystem::PrepareNewLand(land_change::Kind change)
 	_networkLand.StartLand(Locator::time::value().IsNetworkGame());
 	const bool toTestbed = change == land_change::Kind::Testbed;
 	const auto rules = land_change::RulesFor(change);
+	// The resets below give the entities, the reactions and the particle rules the ids of a new program. Thus two loads
+	// of a testbed scenario in one program make the same world, with the same ids, as a load in a new program. The count
+	// of the synced draws also starts again, as the checksum of each turn mixes it. The C runtime's numbers start again
+	// from the seed of a new program, so that the flicker of the lights and the clouds also start as in a new program.
+	if (rules.freshIds)
+	{
+		Locator::entitiesRegistry::value().SetFreshIdsAtNextReset();
+		// The clock of the sky starts at noon again, as on the first land of a new program
+		Locator::skyClockSystem::value().ForgetLandClock();
+		if (Locator::gameRandom::has_value())
+		{
+			Locator::gameRandom::value().SetSyncedDraws(0);
+			Locator::gameRandom::value().CrtSrand(1);
+		}
+		if (Locator::particleRuleSystem::has_value())
+		{
+			Locator::particleRuleSystem::value().SetFreshIdsAtNextReset();
+		}
+		if (Locator::reactionSystem::has_value())
+		{
+			Locator::reactionSystem::value().SetFreshIdsAtNextReset();
+		}
+	}
 	// The start-of-game question is about the land that goes now. Close the question with no answer. Then release the
 	// pause that the question holds. If the question stays open, the hand stays hidden on the next land. A new game
 	// asks the question again.
@@ -1195,10 +1329,11 @@ void LandSystem::PrepareNewLand(land_change::Kind change)
 	}
 	View().CloseMenuForNewLand();
 	// A land that goes while the player is in the temple closes it first, so that nothing of its rooms, such as the
-	// creature's room's flames and smoke, keeps entities of the land after they have gone
+	// creature's room's flames and smoke, keeps entities of the land after they have gone. The start of a game and a
+	// load also make a new temple.
 	if (Locator::temple::has_value())
 	{
-		Locator::temple::value().CloseForNewLand();
+		Locator::temple::value().CloseForNewLand(rules.newTemple);
 	}
 	// The player's creature is kept with its mind and body before anything of the land goes, for a later land's script
 	// to load it again, a new game's included: it is the creature the profile keeps. The players keep what is theirs
@@ -1309,6 +1444,38 @@ void LandSystem::PrepareNewLand(land_change::Kind change)
 		}
 		// Each land starts with a new camera, which keeps its eye above the land
 		Locator::camera::value().SetEyeMayGoBelowLand(false);
+		// The editor gives back the player's camera model first, so that the new model below replaces that model
+		if (Locator::editorSystem::has_value() &&
+		    Locator::editorSystem::value().GetCameraMode() != ecs::systems::EditorSystemInterface::CameraMode::Free)
+		{
+			Locator::editorSystem::value().SetCameraMode(ecs::systems::EditorSystemInterface::CameraMode::Free);
+		}
+		// Each land gives the camera a new world model, as the game does: the model forgets its glides, its flight and
+		// any view that followed a thing. The camera stays where it is, for the land to put it. The testbed starts the
+		// whole camera as a new program does, so that a load in a running program moves the camera and the hand as the
+		// first load of a new program does.
+		if (rules.cameraAfresh)
+		{
+			Locator::camera::value().StartAfresh(glm::zero<glm::vec3>());
+		}
+		else
+		{
+			auto& camera = Locator::camera::value();
+			std::ignore = camera.SetModel(std::make_unique<DefaultWorldCameraModel>(camera.GetOrigin(), camera.GetFocus()));
+		}
+	}
+	// The testbed's hands get the ids of the last load's hands, so the reports cannot see a new hand there. Thus the
+	// reports of the hand and the view also start again as in a new program.
+	if (rules.cameraAfresh)
+	{
+		if (auto* reporter = Locator::handSystem::value().GetOwnReporter(); reporter != nullptr)
+		{
+			*reporter = hand_report::OwnReporter {};
+		}
+		if (Locator::ownReportSystem::has_value())
+		{
+			Locator::ownReportSystem::value().StartAfresh();
+		}
 	}
 	scriptControl.Reset();
 	Locator::dialogueControlSystem::value().Reset();
@@ -1545,7 +1712,8 @@ void LandSystem::KeepAlignmentInProfile()
 	// changes the profile, also after the player left the network game.
 	_networkLand.See(Locator::time::value().IsNetworkGame());
 	if (_landPath.empty() || _landPath == k_TestbedLandPath || !Locator::playerProfileSystem::has_value() ||
-	    !Locator::playerSystem::has_value() || !profile_alignment::KeptInOwnProfile(_networkLand.Is()))
+	    !Locator::playerSystem::has_value() || !profile_alignment::KeptInOwnProfile(_networkLand.Is()) ||
+	    !profile_alignment::ProfilePlaysHere(_allComputerGods))
 	{
 		return;
 	}
@@ -1637,15 +1805,10 @@ void LandSystem::LoadLandscape(const std::filesystem::path& path)
 
 void LandSystem::SetUpLandscape()
 {
-	// A land starts at noon on the game's cycle of day and night, which its script may change, under new clouds
-	auto& sky = Locator::skyClockSystem::value();
-	sky.GetClock().Reset();
-	sky.SetCycle({
-	    .duration = DayNightClock::k_DefaultDuration,
-	    .night = DayNightClock::k_DefaultNight,
-	    .change = DayNightClock::k_DefaultChange,
-	});
-	sky.SetTime(sky.GetClock().GetScriptTime());
+	// The first land since the program started puts the clock at noon on the game's cycle of day and night. A later land
+	// keeps the hour, the cycle and the speed of the clock of the land before it. Its script can change them. Every land
+	// gets new clouds.
+	Locator::skyClockSystem::value().StartLandClock();
 	archetypes::CloudArchetype::CreateSky();
 	if (Locator::cloudSystem::has_value())
 	{

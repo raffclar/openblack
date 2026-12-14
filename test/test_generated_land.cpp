@@ -9,10 +9,14 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <landgen/Generator.h>
+#include <landgen/Players.h>
 
 #include "3D/GeneratedLand.h"
 #include "Audio/SoundMap.h"
@@ -70,8 +74,16 @@ TEST(GeneratedLand, TheFirstChoicesGiveTheFirstSettingsOfTheGenerator)
 	EXPECT_EQ(settings.topHeight, first.topHeight);
 	EXPECT_EQ(settings.features.treeDensity, first.features.treeDensity);
 	EXPECT_EQ(settings.features.most, first.features.most);
+	EXPECT_TRUE(settings.features.keepStandsApart);
 	EXPECT_FALSE(settings.landType.type.has_value());
 	EXPECT_FALSE(settings.landType.archipelago);
+}
+
+TEST(GeneratedLand, TheStandsApartChoiceCanLetTheStandsTouch)
+{
+	EXPECT_FALSE(generated_land::SettingsOf({.seed = 7, .trees = 5000, .standsApart = 0}).features.keepStandsApart);
+	EXPECT_EQ(generated_land::PathOf({.seed = 7, .trees = 5000, .standsApart = 0}), "landgen:7;trees=5000;apart=0");
+	EXPECT_EQ(generated_land::ChoicesOf("landgen:7;apart=0"), (generated_land::Choices {.seed = 7, .standsApart = 0}));
 }
 
 TEST(GeneratedLand, TheLandTypeNeedsTheArchipelagoChoiceForAnArchipelago)
@@ -176,6 +188,26 @@ TEST(GeneratedLand, APathWithAnUnknownOrBadChoiceIsNotAGeneratedLand)
 	EXPECT_FALSE(generated_land::ChoicesOf("landgen:;ranges=4").has_value());
 }
 
+TEST(GeneratedLand, TheHashTextHasSixteenDigits)
+{
+	EXPECT_EQ(generated_land::HashText(0), "0000000000000000");
+	EXPECT_EQ(generated_land::HashText(0x4B6F2735EE622750ULL), "4b6f2735ee622750");
+}
+
+TEST(GeneratedLand, AComputerPlaysTheGeneratedLandOnlyWithTheHashOfTheServer)
+{
+	EXPECT_FALSE(generated_land::HashRefusal(0x4B6F2735EE622750ULL, "4b6f2735ee622750").has_value());
+	const auto other = generated_land::HashRefusal(0x4B6F2735EE622751ULL, "4b6f2735ee622750");
+	ASSERT_TRUE(other.has_value());
+	// The log line gives both hashes
+	EXPECT_NE(other->find("4b6f2735ee622751"), std::string::npos);
+	EXPECT_NE(other->find("4b6f2735ee622750"), std::string::npos);
+	EXPECT_TRUE(generated_land::HashRefusal(std::nullopt, "4b6f2735ee622750").has_value());
+	// A server with no hash checks nothing
+	EXPECT_FALSE(generated_land::HashRefusal(0x1ULL, "").has_value());
+	EXPECT_FALSE(generated_land::HashRefusal(std::nullopt, "").has_value());
+}
+
 TEST(GeneratedLand, EachSurfaceTakesAMaterialOfTheStory)
 {
 	for (const auto& source : generated_land::MaterialSources())
@@ -243,14 +275,29 @@ TEST(GeneratedLand, TheTownIsTheLinesOfALandScript)
 	{
 		names.push_back(command.name);
 	}
-	// The town first, the town centre before the other buildings, then the people, the temple and its site
-	const std::vector<std::string> expected {"CREATE_TOWN",          "SET_TOWN_BELIEF", "CREATE_NEW_TOWN_FIELD",
-	                                         "CREATE_TOWN_CENTRE",   "CREATE_ABODE",    "CREATE_ABODE",
-	                                         "CREATE_TOWN_VILLAGER", "CREATE_CITADEL",  "CREATE_WORSHIP_SITE"};
+	// The town first, with its miracles, the town centre before the other buildings, then the people, the temple and its
+	// site. The global climate comes last.
+	const std::vector<std::string> expected {"CREATE_TOWN",
+	                                         "CREATE_NEW_TOWN_SPELL",
+	                                         "CREATE_NEW_TOWN_SPELL",
+	                                         "CREATE_NEW_TOWN_SPELL",
+	                                         "CREATE_NEW_TOWN_SPELL",
+	                                         "SET_TOWN_BELIEF",
+	                                         "CREATE_NEW_TOWN_FIELD",
+	                                         "CREATE_TOWN_CENTRE",
+	                                         "CREATE_ABODE",
+	                                         "CREATE_ABODE",
+	                                         "CREATE_TOWN_VILLAGER",
+	                                         "CREATE_CITADEL",
+	                                         "CREATE_WORSHIP_SITE",
+	                                         "CREATE_WEATHER_CLIMATE",
+	                                         "CREATE_WEATHER_CLIMATE_RAIN",
+	                                         "CREATE_WEATHER_CLIMATE_TEMP",
+	                                         "CREATE_WEATHER_CLIMATE_WIND"};
 	EXPECT_EQ(names, expected);
 	EXPECT_NE(script.find(R"(CREATE_TOWN(0, "195.00,200.00", "PLAYER_ONE", 7, "NORSE"))"), std::string::npos);
 	EXPECT_NE(script.find(R"(SET_TOWN_BELIEF(0, "PLAYER_ONE", 1.000000))"), std::string::npos);
-	EXPECT_NE(script.find(R"(CREATE_ABODE(0, "195.00,222.50", "NORSE_ABODE_STORAGE_PIT", 20, 1000, 20000, 30000))"),
+	EXPECT_NE(script.find(R"(CREATE_ABODE(0, "195.00,222.50", "NORSE_ABODE_STORAGE_PIT", 20, 1000, 8000, 3000))"),
 	          std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_ABODE(0, "217.00,200.00", "NORSE_ABODE_C", 30, 1000, 0, 0))"), std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_TOWN_CENTRE(0, "195.00,200.00", "NORSE_ABODE_TOWN_CENTRE", 10, 1000, 0))"),
@@ -258,6 +305,80 @@ TEST(GeneratedLand, TheTownIsTheLinesOfALandScript)
 	EXPECT_NE(script.find(R"(CREATE_TOWN_VILLAGER(0, "218.00,201.00", "NORSE_FORESTER", 30))"), std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_CITADEL("100.00,200.00", 0, "PLAYER_ONE", 1234, 1000))"), std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_WORSHIP_SITE("100.00,200.00", 0, "PLAYER_ONE", "NORSE", 0, 1000))"), std::string::npos);
+}
+
+TEST(GeneratedLand, TheTownWritesEachKindOfVillagerAndTheWoodOfTheWorkshop)
+{
+	using landgen::settlement::Building;
+	using landgen::settlement::Villager;
+	landgen::settlement::Plan plan;
+	plan.town.tribe = landgen::settlement::Tribe::Celtic;
+	plan.town.x = 195.0f;
+	plan.town.z = 200.0f;
+	plan.town.buildings = {{.building = Building::TownCentre, .x = 195.0f, .z = 200.0f, .rotation = 10},
+	                       {.building = Building::Workshop, .x = 261.0f, .z = 222.0f, .rotation = 40, .wood = 12750}};
+	const std::array kinds {Villager::Forester, Villager::Housewife, Villager::Farmer, Villager::Fisherman,
+	                        Villager::Shepherd, Villager::Leader,    Villager::Trader};
+	for (const auto kind : kinds)
+	{
+		plan.town.villagers.push_back({.kind = kind, .x = 218.0f, .z = 201.0f, .age = 21});
+	}
+	const auto script = generated_land::SettlementScript(plan);
+	ASSERT_FALSE(lhscriptx::Script::Read(script).error.has_value());
+	// The workshop of player one on Four Gods holds 12750 wood at the start
+	EXPECT_NE(script.find(R"(CREATE_ABODE(0, "261.00,222.00", "CELTIC_ABODE_WORKSHOP", 40, 1000, 0, 12750))"),
+	          std::string::npos);
+	for (const auto* name : {"FORESTER", "HOUSEWIFE", "FARMER", "FISHERMAN", "SHEPHERD", "LEADER", "TRADER"})
+	{
+		const auto line = std::string(R"(CREATE_TOWN_VILLAGER(0, "218.00,201.00", "CELTIC_)") + name + R"(", 21))";
+		EXPECT_NE(script.find(line), std::string::npos) << name;
+	}
+}
+
+TEST(GeneratedLand, APersonWithAHomeComesWithThePlaceOfTheDoorOfItsHouse)
+{
+	using landgen::settlement::Building;
+	using landgen::settlement::Villager;
+	landgen::settlement::Plan plan;
+	plan.town.tribe = landgen::settlement::Tribe::Norse;
+	plan.town.x = 195.0f;
+	plan.town.z = 200.0f;
+	plan.town.buildings = {{.building = Building::TownCentre, .x = 195.0f, .z = 200.0f, .rotation = 10},
+	                       {.building = Building::AbodeC, .x = 217.0f, .z = 200.0f, .rotation = 30},
+	                       {.building = Building::AbodeA, .x = 240.0f, .z = 200.0f, .rotation = 50, .planned = true}};
+	plan.town.villagers = {{.kind = Villager::Forester, .x = 218.0f, .z = 201.0f, .age = 30, .home = 1},
+	                       {.kind = Villager::Housewife, .x = 239.0f, .z = 201.0f, .age = 25, .home = 2},
+	                       {.kind = Villager::Leader, .x = 196.0f, .z = 201.0f, .age = 40}};
+	struct Asked
+	{
+		std::string building;
+		glm::vec2 place;
+		int32_t rotation;
+	};
+	std::vector<Asked> asked;
+	// A fake door: 3 metres along x and 7 metres back along z from the place of the house
+	const generated_land::DoorOf doorOf = [&asked](std::string_view building, glm::vec2 place, int32_t rotation) {
+		asked.push_back({.building = std::string(building), .place = place, .rotation = rotation});
+		return std::optional(place + glm::vec2(3.0f, -7.0f));
+	};
+	const auto script = generated_land::SettlementScript(plan, {}, doorOf);
+	ASSERT_FALSE(lhscriptx::Script::Read(script).error.has_value());
+	// Only the house that stands gives its door
+	ASSERT_EQ(asked.size(), 1u);
+	EXPECT_EQ(asked[0].building, "NORSE_ABODE_C");
+	EXPECT_EQ(asked[0].place, glm::vec2(217.0f, 200.0f));
+	EXPECT_EQ(asked[0].rotation, 30);
+	// The door at 220, 193 is in the cell 22, 19: the line gives the middle of that cell
+	EXPECT_NE(script.find(R"(CREATE_VILLAGER_POS("225.00,195.00", "218.00,201.00", "NORSE_FORESTER", 30))"), std::string::npos);
+	// A planned house does not stand, and a person with no home joins the town
+	EXPECT_NE(script.find(R"(CREATE_TOWN_VILLAGER(0, "239.00,201.00", "NORSE_HOUSEWIFE", 25))"), std::string::npos);
+	EXPECT_NE(script.find(R"(CREATE_TOWN_VILLAGER(0, "196.00,201.00", "NORSE_LEADER", 40))"), std::string::npos);
+	// The people come after the buildings of the town
+	EXPECT_GT(script.find("CREATE_VILLAGER_POS"), script.rfind("CREATE_ABODE"));
+
+	// With no door, the home is the cell of the place of the house
+	const auto noDoor = generated_land::SettlementScript(plan);
+	EXPECT_NE(noDoor.find(R"(CREATE_VILLAGER_POS("215.00,205.00", "218.00,201.00", "NORSE_FORESTER", 30))"), std::string::npos);
 }
 
 TEST(GeneratedLand, EachTribeHasItsNameOfTheGame)
@@ -376,13 +497,12 @@ TEST(GeneratedLand, EachPlayerGetsATownAndATempleBeforeTheNeutralTowns)
 	const auto read = lhscriptx::Script::Read(script);
 	ASSERT_FALSE(read.error.has_value()) << *read.error;
 	// The towns of players two and three have the numbers after the town of player one, with the start values of player
-	// one, and each player has a temple and a worship site
+	// two and three on Three Gods, and each player has a temple
 	EXPECT_NE(script.find(R"(CREATE_TOWN(1, "1095.00,100.00", "PLAYER_TWO", 0, "CELTIC"))"), std::string::npos);
-	EXPECT_NE(script.find(R"(SET_TOWN_BELIEF(1, "PLAYER_TWO", 1.000000))"), std::string::npos);
-	EXPECT_NE(script.find(R"(CREATE_ABODE(1, "1095.00,122.00", "CELTIC_ABODE_STORAGE_PIT", 2, 1000, 20000, 30000))"),
+	EXPECT_NE(script.find(R"(SET_TOWN_BELIEF(1, "PLAYER_TWO", 1.500000))"), std::string::npos);
+	EXPECT_NE(script.find(R"(CREATE_ABODE(1, "1095.00,122.00", "CELTIC_ABODE_STORAGE_PIT", 2, 1000, 4040, 3232))"),
 	          std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_CITADEL("1000.00,100.00", 0, "PLAYER_TWO", 50, 1000))"), std::string::npos);
-	EXPECT_NE(script.find(R"(CREATE_WORSHIP_SITE("1000.00,100.00", 0, "PLAYER_TWO", "CELTIC", 0, 1000))"), std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_TOWN(2, "2095.00,100.00", "PLAYER_THREE", 3, "JAPANESE"))"), std::string::npos);
 	EXPECT_NE(script.find(R"(CREATE_CITADEL("2000.00,100.00", 0, "PLAYER_THREE", 50, 1000))"), std::string::npos);
 	// The town centre of each player comes before its other buildings, so that they leave room for it
@@ -391,7 +511,7 @@ TEST(GeneratedLand, EachPlayerGetsATownAndATempleBeforeTheNeutralTowns)
 	EXPECT_LT(centreTwo, script.find(R"(CREATE_ABODE(1, "1095.00,122.00")"));
 	EXPECT_LT(script.find(R"(CREATE_TOWN_CENTRE(0, )"), script.find(R"(CREATE_ABODE(0, )"));
 	// The neutral town comes last, with the next number
-	const auto third = script.find(R"(CREATE_WORSHIP_SITE("2000.00,100.00", 0, "PLAYER_THREE", "JAPANESE", 0, 1000))");
+	const auto third = script.find(R"(CREATE_CITADEL("2000.00,100.00", 0, "PLAYER_THREE", 50, 1000))");
 	const auto neutralTown = script.find(R"(CREATE_TOWN(3, "3000.00,3000.00", "NEUTRAL", 6, "GREEK"))");
 	ASSERT_NE(third, std::string::npos);
 	ASSERT_NE(neutralTown, std::string::npos);
@@ -469,6 +589,30 @@ TEST(GeneratedLand, EachOtherPlayerIsAComputerGodAsOnTheSkirmishLands)
 	EXPECT_GT(script.find(R"(SET_TOWN_BELIEF_CAP(1, )"), town);
 }
 
+TEST(GeneratedLand, OnlyALandForOneOrTwoPlayersStartsWithBuiltWorshipSites)
+{
+	// Two Gods makes a built worship site for each player, and a land with only the player takes the start of Two Gods.
+	// Three Gods and Four Gods make none: the villagers build the site that the temple asks for.
+	EXPECT_TRUE(generated_land::StartsWithBuiltWorshipSite(0));
+	EXPECT_TRUE(generated_land::StartsWithBuiltWorshipSite(1));
+	EXPECT_FALSE(generated_land::StartsWithBuiltWorshipSite(2));
+	EXPECT_FALSE(generated_land::StartsWithBuiltWorshipSite(3));
+
+	auto plan = StartAt(100.0f);
+	plan.neutral.push_back(StartAt(4000.0f).town);
+	EXPECT_EQ(CountOf(generated_land::SettlementScript(plan), "CREATE_WORSHIP_SITE"), 1u);
+	const std::array two {StartAt(1000.0f)};
+	EXPECT_EQ(CountOf(generated_land::SettlementScript(plan, two), "CREATE_WORSHIP_SITE"), 2u);
+	const std::array three {StartAt(1000.0f), StartAt(2000.0f)};
+	const auto threeScript = generated_land::SettlementScript(plan, three);
+	EXPECT_EQ(CountOf(threeScript, "CREATE_WORSHIP_SITE"), 0u);
+	EXPECT_EQ(CountOf(threeScript, "CREATE_CITADEL"), 3u);
+	const std::array four {StartAt(1000.0f), StartAt(2000.0f), StartAt(3000.0f)};
+	const auto fourScript = generated_land::SettlementScript(plan, four);
+	EXPECT_EQ(CountOf(fourScript, "CREATE_WORSHIP_SITE"), 0u);
+	EXPECT_EQ(CountOf(fourScript, "CREATE_CITADEL"), 4u);
+}
+
 TEST(GeneratedLand, TheComputerGodsTakeTheCreaturesOfTheSkirmishLandWithTheSameCountOfPlayers)
 {
 	const auto plan = StartAt(100.0f);
@@ -492,6 +636,131 @@ TEST(GeneratedLand, TheComputerGodsTakeTheCreaturesOfTheSkirmishLandWithTheSameC
 	EXPECT_EQ(CountOf(fourScript, "SET_COMPUTER_PLAYER_CREATURE_LIKE"), 3u);
 	EXPECT_EQ(CountOf(fourScript, "SET_TOWN_BELIEF_CAP"), 12u);
 	EXPECT_NE(fourScript.find(R"(SET_TOWN_BELIEF_CAP(3, "PLAYER_FOUR", 1.000000))"), std::string::npos);
+}
+
+TEST(GeneratedLand, EachPlayerTownTakesTheStartValuesOfTheSkirmishLandWithTheSameCountOfPlayers)
+{
+	using landgen::settlement::Building;
+	// The town of player N is 1000 m past the town of the player before it
+	const auto startAt = [](float x) {
+		auto plan = StartAt(x);
+		plan.town.buildings = {{.building = Building::StoragePit, .x = x + 95.0f, .z = 122.0f, .rotation = 2}};
+		return plan;
+	};
+	const auto plan = startAt(100.0f);
+	// The belief and the storage pit of the town of each player, player one first
+	const auto expect = [](const std::string& script, const std::vector<std::string>& beliefs,
+	                       const std::vector<std::string>& pits) {
+		const std::array<std::string, 4> players {"PLAYER_ONE", "PLAYER_TWO", "PLAYER_THREE", "PLAYER_FOUR"};
+		const std::array<std::string, 4> pitPlaces {"195.00", "1195.00", "2195.00", "3195.00"};
+		ASSERT_EQ(beliefs.size(), pits.size());
+		for (size_t i = 0; i < beliefs.size(); ++i)
+		{
+			const auto number = std::to_string(i);
+			EXPECT_NE(script.find("SET_TOWN_BELIEF(" + number + ", \"" + players.at(i) + "\", " + beliefs[i] + ")"),
+			          std::string::npos)
+			    << "player " << i + 1;
+			EXPECT_NE(script.find("CREATE_ABODE(" + number + ", \"" + pitPlaces.at(i) +
+			                      ",122.00\", \"CELTIC_ABODE_STORAGE_PIT\", 2, 1000, " + pits[i] + ")"),
+			          std::string::npos)
+			    << "player " << i + 1;
+		}
+	};
+	// Only the player: player one of Two Gods
+	expect(generated_land::SettlementScript(plan), {"1.000000"}, {"8000, 3000"});
+	// Two Gods
+	const std::array two {startAt(1100.0f)};
+	expect(generated_land::SettlementScript(plan, two), {"1.000000", "1.000000"}, {"8000, 3000", "8000, 3000"});
+	// Three Gods: each player has its own pit
+	const std::array three {startAt(1100.0f), startAt(2100.0f)};
+	expect(generated_land::SettlementScript(plan, three), {"1.500000", "1.500000", "1.500000"},
+	       {"3838, 3838", "4040, 3232", "3636, 3838"});
+	// Four Gods
+	const std::array four {startAt(1100.0f), startAt(2100.0f), startAt(3100.0f)};
+	expect(generated_land::SettlementScript(plan, four), {"1.000000", "1.000000", "1.000000", "1.000000"},
+	       {"500, 500", "500, 500", "500, 500", "500, 500"});
+}
+
+TEST(GeneratedLand, EachPlayerTownTakesTheMiraclesOfTheSkirmishTownWithTheSameCountOfPlayers)
+{
+	// The names of the miracles of the town with the number, in the order of the script
+	const auto spellsOf = [](const std::string& script, int number) {
+		const auto start = "CREATE_NEW_TOWN_SPELL(" + std::to_string(number) + ", \"";
+		std::vector<std::string> spells;
+		for (auto at = script.find(start); at != std::string::npos; at = script.find(start, at + 1))
+		{
+			const auto name = at + start.size();
+			spells.push_back(script.substr(name, script.find('"', name) - name));
+		}
+		return spells;
+	};
+	const std::vector<std::string> twoGods {"HEAL", "TELEPORT", "WATER", "WATER_PU1"};
+	const std::vector<std::string> threeGods {"HEAL", "TELEPORT", "WATER"};
+	const std::vector<std::string> fourGods {"HEAL", "TELEPORT", "FOOD", "WATER", "CREATURE_SPELL_FREEZE"};
+	const auto plan = StartAt(100.0f);
+	// Only the player: player one of Two Gods
+	EXPECT_EQ(spellsOf(generated_land::SettlementScript(plan), 0), twoGods);
+	const std::array two {StartAt(1100.0f)};
+	const std::array three {StartAt(1100.0f), StartAt(2100.0f)};
+	const std::array four {StartAt(1100.0f), StartAt(2100.0f), StartAt(3100.0f)};
+	const auto twoScript = generated_land::SettlementScript(plan, two);
+	const auto threeScript = generated_land::SettlementScript(plan, three);
+	const auto fourScript = generated_land::SettlementScript(plan, four);
+	for (int player = 0; player < 4; ++player)
+	{
+		if (player < 2)
+		{
+			EXPECT_EQ(spellsOf(twoScript, player), twoGods) << player;
+		}
+		if (player < 3)
+		{
+			EXPECT_EQ(spellsOf(threeScript, player), threeGods) << player;
+		}
+		EXPECT_EQ(spellsOf(fourScript, player), fourGods) << player;
+	}
+	// The miracles come after the limits of belief and before the belief, as on the skirmish lands
+	EXPECT_LT(fourScript.find(R"(SET_TOWN_BELIEF_CAP(0, "PLAYER_FOUR", )"),
+	          fourScript.find(R"(CREATE_NEW_TOWN_SPELL(0, "HEAL"))"));
+	EXPECT_LT(fourScript.find(R"(CREATE_NEW_TOWN_SPELL(0, "CREATURE_SPELL_FREEZE"))"),
+	          fourScript.find(R"(SET_TOWN_BELIEF(0, "PLAYER_ONE", )"));
+}
+
+TEST(GeneratedLand, ANeutralTownHasNoMiracles)
+{
+	// The skirmish and story lands set the miracles of each neutral town by hand, with no rule for a new town
+	auto plan = StartAt(100.0f);
+	landgen::settlement::Town neutral;
+	neutral.tribe = landgen::settlement::Tribe::Japanese;
+	neutral.x = 600.0f;
+	neutral.z = 400.0f;
+	plan.neutral.push_back(neutral);
+	const auto script = generated_land::SettlementScript(plan);
+	ASSERT_NE(script.find(R"(CREATE_TOWN(1, "600.00,400.00", "NEUTRAL", 3, "JAPANESE"))"), std::string::npos);
+	EXPECT_EQ(script.find("CREATE_NEW_TOWN_SPELL(1, "), std::string::npos);
+	EXPECT_NE(script.find("CREATE_NEW_TOWN_SPELL(0, "), std::string::npos);
+}
+
+TEST(GeneratedLand, EachLandMakesTheGlobalClimateOfTheStoryLandsAtTheEnd)
+{
+	// The last four lines of Four Gods, also of Land 2, Land 3 and Land 5
+	const std::string climate = "CREATE_WEATHER_CLIMATE(0, 0, \"2560.00,2560.00\", 5120.000000, 5120.000000)\n"
+	                            "CREATE_WEATHER_CLIMATE_RAIN(0, 0.000000, 0, 0, 0)\n"
+	                            "CREATE_WEATHER_CLIMATE_TEMP(0, 12.000000, 12.000000)\n"
+	                            "CREATE_WEATHER_CLIMATE_WIND(0, 0.000000, 0.000000, 0.000000)\n";
+	auto plan = StartAt(100.0f);
+	plan.neutral.push_back(StartAt(3000.0f).town);
+	const std::array one {StartAt(1000.0f)};
+	const std::array three {StartAt(1000.0f), StartAt(2000.0f), StartAt(2500.0f)};
+	for (const auto& script : {generated_land::SettlementScript(plan), generated_land::SettlementScript(plan, one),
+	                           generated_land::SettlementScript(plan, three)})
+	{
+		const auto read = lhscriptx::Script::Read(script);
+		ASSERT_FALSE(read.error.has_value()) << *read.error;
+		ASSERT_GE(script.size(), climate.size());
+		EXPECT_EQ(script.substr(script.size() - climate.size()), climate);
+		// The land makes no local climate
+		EXPECT_EQ(CountOf(script, "CREATE_WEATHER_CLIMATE("), 1u);
+	}
 }
 
 TEST(GeneratedLand, ALandForMoreThanOnePlayerIsASkirmish)
@@ -562,4 +831,40 @@ TEST(GeneratedLand, ANetworkGameFillsTheSlotsWithNoHumanAndBringsNoProfileCreatu
 	EXPECT_EQ(generated_land::PlayerStartOf(1, true, false).change, land_change::Kind::Testbed);
 	// A game that only computer gods play fills its slots too
 	EXPECT_TRUE(generated_land::PlayerStartOf(2, false, true).slotsFilled);
+}
+
+TEST(GeneratedLand, TheStartsOfTheLandForFourPlayersOfSeed64AreFair)
+{
+	// The second search of the starts sees the land after the limit of the cliff faces. On this land, the edge of the flat
+	// ground of player one was a cliff before the limit, and the second search found no place for the other starts.
+	const auto settings = generated_land::SettingsOf({.seed = 64, .players = 4});
+	const auto land = landgen::Generate(settings);
+	ASSERT_EQ(land.otherStarts.size(), 3u);
+	// The fairness of the dry land and of the flat dry land of the starts, as the generator counts it at the end
+	const int side = land.heightUnits.side;
+	landgen::Grid<float> units(side, 0.0f);
+	landgen::Grid<float> dry(side, 0.0f);
+	landgen::Grid<uint8_t> lakes(side, 0);
+	for (size_t i = 0; i < units.values.size(); ++i)
+	{
+		units.values[i] = static_cast<float>(land.heightUnits.values[i]);
+		dry.values[i] = land.cells.values[i].properties.hasWater != 0 ? 0.0f : 2.0f;
+	}
+	for (const auto& lake : land.highLakes)
+	{
+		for (const auto corner : lake.corners)
+		{
+			lakes.values[corner] = 1;
+		}
+	}
+	const auto rises = landgen::players::Rises(units);
+	auto measure = settings.players;
+	measure.countStep = 1;
+	std::vector<landgen::players::StartGround> grounds {
+	    landgen::players::GroundAt(dry, rises, land.start.x, land.start.z, measure, &lakes)};
+	for (const auto& other : land.otherStarts)
+	{
+		grounds.push_back(landgen::players::GroundAt(dry, rises, other.x, other.z, measure, &lakes));
+	}
+	EXPECT_FLOAT_EQ(landgen::players::DistanceToRanges(grounds, settings.players), 0.0f);
 }

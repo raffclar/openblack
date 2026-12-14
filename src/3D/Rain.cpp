@@ -15,6 +15,8 @@
 #include <bit>
 #include <limits>
 
+#include "Common/FramePace.h"
+
 namespace openblack::rain
 {
 
@@ -96,6 +98,20 @@ void Step(std::span<Streak> streaks, float seconds, float fallSpeed, const Rando
 			streak.z = random(-k_Spread, k_Spread) * 0.5f;
 		}
 	}
+}
+
+std::optional<float> StepSeconds(Scene scene, std::chrono::milliseconds frameGameTime, std::chrono::milliseconds frameRealTime)
+{
+	switch (scene)
+	{
+	case Scene::Land:
+		return frame_pace::Seconds(frameGameTime);
+	case Scene::TempleOrFilm:
+		return frame_pace::Seconds(frameRealTime);
+	case Scene::CoveringVideo:
+		break;
+	}
+	return std::nullopt;
 }
 
 Fall Follow(Fall current, std::optional<Fall> storm)

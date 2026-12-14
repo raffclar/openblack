@@ -31,6 +31,7 @@
 #include "ECS/Archetypes/MobileObjectArchetype.h"
 #include "ECS/Archetypes/MobileStaticArchetype.h"
 #include "ECS/Archetypes/ScriptMarkerArchetype.h"
+#include "ECS/Archetypes/StreetLanternArchetype.h"
 #include "ECS/Archetypes/TownArchetype.h"
 #include "ECS/Archetypes/TreeArchetype.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
@@ -42,6 +43,7 @@
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Fixed.h"
+#include "ECS/Components/GroundPrint.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/OneOffSpellSeed.h"
@@ -51,6 +53,7 @@
 #include "ECS/Components/ShownCreatureFace.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/StoragePit.h"
+#include "ECS/Components/StreetLantern.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
@@ -73,6 +76,7 @@
 #include "ECS/WalkerPlacement.h"
 #include "ECS/WorldObjects.h"
 #include "EditorMath.h"
+#include "EditorPlaceArchetype.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/DispenserRules.h"
@@ -378,6 +382,10 @@ std::optional<PlaceItem> ItemOf(const ecs::Registry& registry, entt::entity enti
 	{
 		return PlaceItem {.kind = PlaceKind::MobileStatic, .type = static_cast<int32_t>(mobileStatic->type)};
 	}
+	if (const auto* lantern = registry.TryGet<StreetLantern>(entity))
+	{
+		return PlaceItem {.kind = PlaceKind::MobileStatic, .type = static_cast<int32_t>(lantern->info)};
+	}
 	if (const auto* feature = registry.TryGet<Feature>(entity))
 	{
 		return PlaceItem {.kind = PlaceKind::Feature, .type = static_cast<int32_t>(feature->type)};
@@ -536,9 +544,18 @@ float HeightOf(const ecs::Registry& registry, entt::entity entity)
 entt::entity Place(const PlaceItem& item, glm::vec3 position, float yawRadians)
 {
 	using namespace ecs::archetypes;
-	switch (item.kind)
+	// As the game does, a building row of the field kind makes a field of the second row of the fields' table, and a
+	// row of the dispenser kind makes a miracle dispenser with no miracle. A row of the citadel kind is a plain building.
+	auto buildingType = AbodeType::General;
+	if (item.kind == PlaceKind::Building)
 	{
-	case PlaceKind::Creature:
+		const auto row = static_cast<size_t>(item.type);
+		const auto& rows = Locator::infoConstants::value().abode;
+		buildingType = row < rows.size() ? rows.at(row).abodeType : AbodeType::General;
+	}
+	switch (ArchetypeOf(item, buildingType))
+	{
+	case PlaceArchetype::Creature:
 	{
 		const auto species = static_cast<CreatureType>(item.type);
 		const auto entity =
@@ -554,68 +571,79 @@ entt::entity Place(const PlaceItem& item, glm::vec3 position, float yawRadians)
 		}
 		return entity;
 	}
-	case PlaceKind::Villager:
+	case PlaceArchetype::Villager:
 	{
 		constexpr uint32_t k_AdultAge = 30;
 		const auto entity = VillagerArchetype::Create(position, position, static_cast<VillagerInfo>(item.type), k_AdultAge);
 		Turn(entity, yawRadians);
 		return entity;
 	}
-	case PlaceKind::Building:
+	case PlaceArchetype::Field:
 	{
 		const auto type = static_cast<AbodeInfo>(item.type);
-		const auto townId = TownFor(position, type);
-		// As the game does, a building row of the field kind makes a field of the second row of the fields' table, and a
-		// row of the dispenser kind makes a miracle dispenser with no miracle. A row of the citadel kind is a plain building.
-		const auto row = static_cast<size_t>(type);
-		const auto& rows = Locator::infoConstants::value().abode;
-		const auto abodeType = row < rows.size() ? rows.at(row).abodeType : AbodeType::General;
-		if (abodeType == AbodeType::Field)
-		{
-			return FieldArchetype::Create(static_cast<int>(townId), position, FieldTypeInfo::WheatWithFence, yawRadians);
-		}
-		if (abodeType == AbodeType::SpellDispenser)
-		{
-			const auto& towns = Locator::entitiesRegistry::value().Context().towns;
-			const auto town = towns.find(townId);
-			return Locator::magicSystem::has_value()
-			           ? Locator::magicSystem::value().CreateScriptDispenser(position, type, yawRadians, 1.0f,
-			                                                                 town != towns.end() ? town->second : entt::null)
-			           : entt::null;
-		}
-		constexpr uint32_t k_Store = 100;
-		return AbodeArchetype::Create(townId, position, type, yawRadians, 1.0f, k_Store, k_Store);
+		return FieldArchetype::Create(static_cast<int>(TownFor(position, type)), position, FieldTypeInfo::WheatWithFence,
+		                              yawRadians);
 	}
-	case PlaceKind::Tree:
+	case PlaceArchetype::BuildingDispenser:
+	{
+		const auto type = static_cast<AbodeInfo>(item.type);
+		const auto& towns = Locator::entitiesRegistry::value().Context().towns;
+		const auto town = towns.find(TownFor(position, type));
+		return Locator::magicSystem::has_value()
+		           ? Locator::magicSystem::value().CreateScriptDispenser(position, type, yawRadians, 1.0f,
+		                                                                 town != towns.end() ? town->second : entt::null)
+		           : entt::null;
+	}
+	case PlaceArchetype::Abode:
+	{
+		const auto type = static_cast<AbodeInfo>(item.type);
+		constexpr uint32_t k_Store = 100;
+		return AbodeArchetype::Create(TownFor(position, type), position, type, yawRadians, 1.0f, k_Store, k_Store);
+	}
+	case PlaceArchetype::Tree:
 		return TreeArchetype::Create(0, position, static_cast<TreeInfo>(item.type), true, yawRadians, 1.0f, 1.0f);
-	case PlaceKind::Feature:
+	case PlaceArchetype::Feature:
 		return FeatureArchetype::Create(position, static_cast<FeatureInfo>(item.type), yawRadians, 1.0f);
-	case PlaceKind::MobileObject:
+	case PlaceArchetype::MobileObject:
 	{
 		const auto kind = Locator::infoConstants::has_value()
 		                      ? ecs::mobile_object_record::FromRow(Locator::infoConstants::value(), item.type)
 		                      : std::nullopt;
 		return kind.has_value() ? MobileObjectArchetype::Create(position, *kind, yawRadians, 1.0f) : entt::null;
 	}
-	case PlaceKind::MobileStatic:
+	case PlaceArchetype::MobileStatic:
 		return MobileStaticArchetype::Create(position, static_cast<MobileStaticInfo>(item.type), 0.0f, 0.0f, yawRadians, 0.0f,
 		                                     1.0f);
-	case PlaceKind::Dispenser:
+	case PlaceArchetype::StreetLantern:
+		// The lantern stands unturned, with its light, and it goes into its map cell as a lantern does
+		return StreetLanternArchetype::Create(position, static_cast<MobileStaticInfo>(item.type));
+	case PlaceArchetype::GroundPrint:
+	{
+		// It shows only as a print of its model on the land, the newest of the prints
+		const auto entity = MobileStaticArchetype::Create(position, static_cast<MobileStaticInfo>(item.type), 0.0f, 0.0f,
+		                                                  yawRadians, 0.0f, 1.0f);
+		auto& registry = Locator::entitiesRegistry::value();
+		uint32_t prints = 0;
+		registry.Each<const GroundPrint>([&prints](const GroundPrint& print) { prints = std::max(prints, print.made + 1); });
+		registry.AssignOrReplace<GroundPrint>(entity, GroundPrint {.made = prints});
+		return entity;
+	}
+	case PlaceArchetype::Dispenser:
 		return Locator::magicSystem::has_value()
 		           ? Locator::magicSystem::value().CreateDispenser(position, static_cast<MagicType>(item.type), yawRadians)
 		           : entt::null;
-	case PlaceKind::MiracleBubble:
+	case PlaceArchetype::MiracleBubble:
 		return Locator::magicSystem::has_value()
 		           ? Locator::magicSystem::value().CreateOneOffSeedFor(position + glm::vec3(0.0f, k_BubbleHeight, 0.0f),
 		                                                               static_cast<MagicType>(item.type))
 		           : entt::null;
-	case PlaceKind::ScriptMarker:
+	case PlaceArchetype::ScriptMarker:
 		return ScriptMarkerArchetype::Create(position);
-	case PlaceKind::Highlight:
+	case PlaceArchetype::Highlight:
 		return Locator::scriptHighlightSystem::has_value()
 		           ? Locator::scriptHighlightSystem::value().Create(static_cast<uint32_t>(item.type), position, item.challenge)
 		           : entt::null;
-	case PlaceKind::Animal:
+	case PlaceArchetype::Animal:
 	{
 		const auto& rows = Locator::infoConstants::value().animal;
 		const auto row = static_cast<size_t>(item.type);

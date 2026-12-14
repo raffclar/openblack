@@ -56,8 +56,8 @@ constexpr uint32_t k_KeptChecksums = 600;
 /// file.
 [[nodiscard]] std::optional<std::string_view> LandFileOf(const game_socket::Start& start)
 {
-	// A start with no land name opens no file
-	if (start.testbed || start.godsRingMap || start.land.empty())
+	// A start with no land name opens no file. A generated land has no file: each computer makes it.
+	if (start.testbed || start.godsRingMap || start.land.empty() || start_rules::IsGeneratedLandPath(start.land))
 	{
 		return std::nullopt;
 	}
@@ -318,12 +318,13 @@ bool NetworkSession::SendEditorScenario(std::string_view id)
 
 bool NetworkSession::SendEditorLand(const game_socket::EditorLand& land)
 {
-	// A request names one of a land, the testbed and the map for 32 gods
+	// A request names one of a land, the testbed, the map for 32 gods and the land from before the land generator
 	if (!_start.has_value() || !_stream || !_stream->IsOpen() || !game_socket::NamesOneLand(land))
 	{
 		return false;
 	}
-	const auto name = land.testbed       ? std::string("the testbed")
+	const auto name = land.landBefore    ? std::string("the land from before the land generator")
+	                  : land.testbed     ? std::string("the testbed")
 	                  : land.godsRingMap ? std::string("the map for 32 gods")
 	                                     : land.land;
 	_log->Write(spdlog::level::info, fmt::format("This computer asks the server to load {}", name));

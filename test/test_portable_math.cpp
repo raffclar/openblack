@@ -13,6 +13,7 @@
 #include <array>
 #include <bit>
 #include <limits>
+#include <numbers>
 #include <string_view>
 
 #include <glm/geometric.hpp>
@@ -298,6 +299,40 @@ TEST(PortableMath, FloatResultsAreTheDoubleResultRounded)
 		EXPECT_EQ(portable_math::Cos(x), static_cast<float>(portable_math::Cos(static_cast<double>(x))));
 		EXPECT_EQ(portable_math::Atan2(x, 0.3f),
 		          static_cast<float>(portable_math::Atan2(static_cast<double>(x), static_cast<double>(0.3f))));
+	}
+}
+
+TEST(PortableMath, FloatSinCosIsTheDoubleSinCosRoundedForTheAnglesOfTheQuickSteps)
+{
+	// The quick steps cover the float angles from 2^-20 to 8 radians in size. This test tries every 61st float of the
+	// range and each float near a whole number of quarter turns. A run with a step of 1 tried each float with no
+	// difference.
+	const auto expectRounded = [](float angle) {
+		const auto quick = portable_math::SinCos(angle);
+		const auto full = portable_math::SinCos(static_cast<double>(angle));
+		EXPECT_EQ(std::bit_cast<uint32_t>(quick.sin), std::bit_cast<uint32_t>(static_cast<float>(full.sin))) << angle;
+		EXPECT_EQ(std::bit_cast<uint32_t>(quick.cos), std::bit_cast<uint32_t>(static_cast<float>(full.cos))) << angle;
+	};
+	const auto first = std::bit_cast<uint32_t>(0x1p-21f);
+	const auto last = std::bit_cast<uint32_t>(9.0f);
+	for (uint32_t bits = first; bits <= last; bits += 61)
+	{
+		expectRounded(std::bit_cast<float>(bits));
+		expectRounded(-std::bit_cast<float>(bits));
+	}
+	for (int quarters = -6; quarters <= 6; ++quarters)
+	{
+		if (quarters == 0)
+		{
+			continue;
+		}
+		const auto near = static_cast<float>(quarters * std::numbers::pi / 2.0);
+		const auto bits = std::bit_cast<uint32_t>(std::abs(near));
+		const float sign = near < 0.0f ? -1.0f : 1.0f;
+		for (uint32_t step = 0; step < 64; ++step)
+		{
+			expectRounded(sign * std::bit_cast<float>(bits + step - 32));
+		}
 	}
 }
 

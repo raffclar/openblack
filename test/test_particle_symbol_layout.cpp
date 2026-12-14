@@ -164,6 +164,15 @@ void ExpectSameAsFrame(const Creator& creator, const Effect::DrawWalk& walk, Dra
 		const auto& actual = layout.Sprite(places[firstPlace + i]);
 		// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 		EXPECT_EQ(std::memcmp(&expected, &actual, sizeof(sprites::SpriteInstance)), 0) << "sprite " << i;
+		// The sprite in fewer bytes is the one that AsSymbolSprite gives, bit for bit
+		const auto compact = sprites::AsSymbolSprite(actual);
+		ASSERT_EQ(layout.SymbolShaped(places[firstPlace + i]), compact.has_value()) << "sprite " << i;
+		if (compact.has_value())
+		{
+			const auto& laid = layout.SymbolSprite(places[firstPlace + i]);
+			// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
+			EXPECT_EQ(std::memcmp(&*compact, &laid, sizeof(sprites::SymbolSpriteInstance)), 0) << "sprite " << i;
+		}
 	}
 }
 } // namespace

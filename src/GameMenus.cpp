@@ -275,11 +275,13 @@ const gui::TextDatabase* Game::MakeInterface()
 		}
 		if (Locator::gatheringBoxSystem::has_value())
 		{
-			auto* controls = &Locator::gameInterface::value().GetChatControls();
+			auto* gameInterface = &Locator::gameInterface::value();
+			auto* controls = &gameInterface->GetChatControls();
 			Locator::gatheringBoxSystem::value().SetBox({
 			    .people = [controls]() { return &controls->GetPeople(); },
 			    .peopleChanged = [controls]() { controls->PeopleChanged(); },
 			    .open = [controls]() { controls->Open(); },
+			    .talk = [gameInterface]() { gameInterface->Talk(); },
 			    .setFriendsOn = [controls](bool on) { controls->SetFriendsOn(on); },
 			    .takeChangedFriends = [controls]() { return controls->TakeChangedFriends(); },
 			    .setFriends =
@@ -292,6 +294,12 @@ const gui::TextDatabase* Game::MakeInterface()
 
 void Game::ShowSavingBox(bool loading, bool darken)
 {
+	// The game resets the input after a save: the typed characters that wait go. No character goes to a box while the
+	// game saves, so the queue can become empty as the save starts.
+	if (!loading && Locator::gameInterface::has_value())
+	{
+		Locator::gameInterface::value().ClearTypedQueue();
+	}
 	// A run that draws no frame shows no box
 	if (!Locator::gameInterface::has_value() || !Locator::windowing::has_value() ||
 	    !sim_run::DrawsFrame(Locator::simulation::value().GetSettings(), _frameCount))
@@ -579,7 +587,8 @@ void Game::CloseMenuForNewLand()
 	{
 		Locator::gameInterface::value().GetLandInfoBox().Close();
 	}
-	// The game gets the pause that it had before the menu opened, before the next land asks for a pause of its own
+	// The closed menu lets the game run, also when the game had a pause before the menu opened. This occurs before
+	// the next land asks for a pause of its own.
 	if (const auto pause = _menuPause.Release(); pause.has_value())
 	{
 		Locator::time::value().SetPlayerPause(*pause);
@@ -686,7 +695,7 @@ void Game::TellMenuTheGame()
 	menu.SetSkirmish(Locator::entitiesRegistry::value().Context().skirmish && !Locator::time::value().IsNetworkGame());
 	menu.SetLandGenerator(Locator::editorSystem::has_value() && Locator::landSystem::has_value() &&
 	                      editor::land_generator::IsOn(Locator::editorSystem::value().GetLandGenerator(),
-	                                                   Locator::landSystem::value().GetLandPath().generic_string()));
+	                                                   Locator::landSystem::value().GetLandPath().generic_string(), false));
 }
 
 void Game::ShowMenuOnStart()

@@ -75,6 +75,13 @@ public:
 		return *this;
 	}
 
+	/// Marks the record as the record of an object that went
+	FakeWorld& Destroyed()
+	{
+		_records.back().destroyed = 1;
+		return *this;
+	}
+
 	template <typename T>
 	FakeWorld& Value(std::string_view name, T value)
 	{

@@ -114,10 +114,7 @@ void Obstacles::Reset(glm::vec2 walker, float margin, Gatherer gatherer)
 	_margin = margin;
 	_gatherer = std::move(gatherer);
 	_blockGatherer = {};
-	_obstacles.clear();
-	_blocks.assign(ToIndex(k_BlocksPerSide * k_BlocksPerSide), {});
-	_gathered.assign(ToIndex(k_BlocksPerSide * k_BlocksPerSide), false);
-	_filings = 0;
+	ClearCircles();
 }
 
 void Obstacles::ResetWithoutWalker(float margin, Gatherer gatherer)
@@ -134,9 +131,38 @@ void Obstacles::LeaveOutCirclesHolding(glm::vec2 first, glm::vec2 second)
 void Obstacles::Clear()
 {
 	_margin = 0.0f;
+	ClearCircles();
+}
+
+void Obstacles::ClearCircles()
+{
+	const auto blocks = ToIndex(k_BlocksPerSide * k_BlocksPerSide);
+	if (_blocks.size() == blocks && _filings < blocks)
+	{
+		// Each circle is filed in the blocks that its square overlaps. Thus only these blocks hold entries, and the walk
+		// of the circles finds them faster than a walk of all the blocks.
+		for (const auto& obstacle : _obstacles)
+		{
+			const auto& [centre, radius] = obstacle.circle;
+			const auto lowX = BlockOf(centre.x - radius);
+			const auto highX = BlockOf(centre.x + radius);
+			const auto lowZ = BlockOf(centre.y - radius);
+			const auto highZ = BlockOf(centre.y + radius);
+			for (auto z = lowZ; z <= highZ; ++z)
+			{
+				for (auto x = lowX; x <= highX; ++x)
+				{
+					_blocks[BlockIndex(x, z)].clear();
+				}
+			}
+		}
+	}
+	else
+	{
+		_blocks.assign(blocks, {});
+	}
 	_obstacles.clear();
-	_blocks.assign(ToIndex(k_BlocksPerSide * k_BlocksPerSide), {});
-	_gathered.assign(ToIndex(k_BlocksPerSide * k_BlocksPerSide), false);
+	_gathered.assign(blocks, false);
 	_filings = 0;
 }
 

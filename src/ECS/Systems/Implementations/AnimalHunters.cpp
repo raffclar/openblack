@@ -182,6 +182,19 @@ HuntState* AnimalSystem::HuntOf(entt::entity hunter)
 	return nullptr;
 }
 
+void AnimalSystem::KeepTarget(entt::entity entity, Animal& animal)
+{
+	const auto& registry = EntityRegistry();
+	const auto* hunt = HuntOf(entity);
+	if (hunt == nullptr || hunt->prey == entt::null || !registry.Valid(hunt->prey))
+	{
+		animal.move.target.reset();
+		return;
+	}
+	const auto place = ecs::thing_map_place::Of(registry, hunt->prey);
+	animal.move.target = glm::ivec2(place.x, place.z);
+}
+
 void AnimalSystem::Fed(entt::entity hunter, Animal& animal)
 {
 	animal.hunger = 0;

@@ -1,0 +1,139 @@
+diff --git a/bgfx/src/renderer_webgpu.cpp b/bgfx/src/renderer_webgpu.cpp
+index 626a238..3c8cbe5 100644
+--- a/bgfx/src/renderer_webgpu.cpp
++++ b/bgfx/src/renderer_webgpu.cpp
+@@ -2931,6 +2931,9 @@ WGPU_IMPORT
+ 
+ 		void preReset()
+ 		{
++			// The cached bind groups keep the layouts of the pipelines. A new layout can get the address of a released
++			// layout, thus the bind groups go with the pipelines.
++			invalidateBindGroupCache();
+ 			m_renderPipelineCache.invalidate();
+ 
+ 			m_frameBuffers.each([](FrameBufferWGPU& _frameBuffer) { _frameBuffer.preReset(); });
+@@ -4325,6 +4328,7 @@ WGPU_IMPORT
+ 			if (m_wireframe != _wireframe)
+ 			{
+ 				m_wireframe = _wireframe;
++				invalidateBindGroupCache();
+ 				m_renderPipelineCache.invalidate();
+ 			}
+ 		}
+@@ -4598,7 +4602,7 @@ WGPU_IMPORT
+ 		StateCacheT<WGPUTextureView>         m_textureViewStateCache;
+ 		StateCacheT<WGPUSampler>             m_samplerStateCache;
+ 
+-		typedef stl::unordered_map<uint32_t, BindGroup> BindGroupMap;
++		typedef stl::unordered_map<BindGroupKey, BindGroup> BindGroupMap;
+ 		BindGroupMap m_bindGroupMap;
+ 
+ 		Matrix4 m_predefinedUniforms[PredefinedUniform::Count];
+@@ -8337,13 +8341,21 @@ WGPU_IMPORT
+ 					murmur.add(sbo.buffer);
+ 					murmur.add(vsSize);
+ 					murmur.add(uintptr_t(bindGroupLayout) );
+-					const uint32_t bindHash = murmur.end();
+ 
+-					BindGroupMap::iterator it = m_bindGroupMap.find(bindHash);
++					BindGroupKey bindKey;
++					bx::memSet(&bindKey, 0, sizeof(bindKey) );
++					bx::memCopy(bindKey.bind, renderBind.m_bind, sizeof(bindKey.bind) );
++					bindKey.layout  = bindGroupLayout;
++					bindKey.buffer  = sbo.buffer;
++					bindKey.vsSize  = vsSize;
++					bindKey.hash    = murmur.end();
++					bindKey.compute = true;
++
++					BindGroupMap::iterator it = m_bindGroupMap.find(bindKey);
+ 					if (it == m_bindGroupMap.end() )
+ 					{
+ 						const BindGroup bindGroup = createBindGroup(bindGroupLayout, program, renderBind, sbo, true);
+-						it = m_bindGroupMap.insert(stl::make_pair(bindHash, bindGroup) ).first;
++						it = m_bindGroupMap.insert(stl::make_pair(bindKey, bindGroup) ).first;
+ 					}
+ 					const BindGroup* bindGroupCached = &it->second;
+ 
+@@ -8669,6 +8681,9 @@ WGPU_IMPORT
+ 
+ 				if (NULL == bindGroupCached)
+ 				{
++					BindGroupKey bindKey;
++					bx::memSet(&bindKey, 0, sizeof(bindKey) );
++
+ 					bx::HashMurmur3 murmur;
+ 					murmur.begin(0x44524157);
+ 
+@@ -8677,6 +8692,7 @@ WGPU_IMPORT
+ 						if (isValid(program.m_shaderBinding[stage].uniformHandle) )
+ 						{
+ 							murmur.add(&renderBind.m_bind[stage], sizeof(renderBind.m_bind[stage]) );
++							bx::memCopy(&bindKey.bind[stage], &renderBind.m_bind[stage], sizeof(bindKey.bind[stage]) );
+ 						}
+ 					}
+ 
+@@ -8684,13 +8700,19 @@ WGPU_IMPORT
+ 					murmur.add(vsSize);
+ 					murmur.add(fsSize);
+ 					murmur.add(uintptr_t(bindGroupLayout) );
+-					const uint32_t bindHash = murmur.end();
+ 
+-					BindGroupMap::iterator bindIt = m_bindGroupMap.find(bindHash);
++					bindKey.layout  = bindGroupLayout;
++					bindKey.buffer  = sbo.buffer;
++					bindKey.vsSize  = vsSize;
++					bindKey.fsSize  = fsSize;
++					bindKey.hash    = murmur.end();
++					bindKey.compute = false;
++
++					BindGroupMap::iterator bindIt = m_bindGroupMap.find(bindKey);
+ 					if (bindIt == m_bindGroupMap.end() )
+ 					{
+ 						const BindGroup bind = createBindGroup(bindGroupLayout, program, renderBind, sbo, false);
+-						bindIt = m_bindGroupMap.insert(stl::make_pair(bindHash, bind) ).first;
++						bindIt = m_bindGroupMap.insert(stl::make_pair(bindKey, bind) ).first;
+ 					}
+ 
+ 					bindGroupCached = &bindIt->second;
+diff --git a/bgfx/src/renderer_webgpu.h b/bgfx/src/renderer_webgpu.h
+index 03b6b7f..8f32cba 100644
+--- a/bgfx/src/renderer_webgpu.h
++++ b/bgfx/src/renderer_webgpu.h
+@@ -596,6 +596,37 @@ namespace wgpu {
+ 		_bindGroup.invalidate();
+ 	}
+ 
++	// The full key of a cached bind group. The cache finds the bucket by the hash and then compares all values of the
++	// key. Thus two different keys with the same hash do not use the same bind group. A binding that the program
++	// does not use is all zeros.
++	struct BindGroupKey
++	{
++		Binding             bind[BGFX_CONFIG_MAX_TEXTURE_SAMPLERS];
++		WGPUBindGroupLayout layout;
++		WGPUBuffer          buffer;
++		uint32_t            vsSize;
++		uint32_t            fsSize;
++		uint32_t            hash;
++		bool                compute;
++	};
++
++	inline size_t hash(const BindGroupKey& _key)
++	{
++		return _key.hash;
++	}
++
++	inline bool operator==(const BindGroupKey& _lhs, const BindGroupKey& _rhs)
++	{
++		return _lhs.hash    == _rhs.hash
++			&& _lhs.layout  == _rhs.layout
++			&& _lhs.buffer  == _rhs.buffer
++			&& _lhs.vsSize  == _rhs.vsSize
++			&& _lhs.fsSize  == _rhs.fsSize
++			&& _lhs.compute == _rhs.compute
++			&& 0 == bx::memCmp(_lhs.bind, _rhs.bind, sizeof(_lhs.bind) )
++			;
++	}
++
+ 	struct ComputePipeline
+ 	{
+ 		void invalidate()

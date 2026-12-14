@@ -14,6 +14,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -101,9 +102,27 @@ using RankList = std::array<int, k_MostPlayers>;
 /// How much the symbols' way round grows at this distance from the camera
 [[nodiscard]] float DistanceScale(const Params& params, float distance);
 
+/// How much the sway of a symbol turns its tilt, for the phase of the sway. The symbols of a village centre start their
+/// phase together and turn it at one speed. Thus in a step, all of them ask for the same phase. This keeps the value of
+/// the last phase, so that a step of all the symbols finds the cosine one time.
+class Sway
+{
+public:
+	/// The share of the speed of the symbol that turns its tilt, for this phase. It gives the same bits as a new
+	/// calculation.
+	[[nodiscard]] float Of(float phase);
+
+private:
+	std::optional<uint32_t> _phaseBits;
+	float _share {0.0f};
+};
+
 /// A frame's step of a symbol for a belief and rank, dt seconds on; random gives a number between two others
 [[nodiscard]] Look Step(Symbol& symbol, const Params& params, float belief, int rank, float dt, float distanceScale,
                         const std::function<float(float, float)>& random);
+/// The same step, with the sway of the symbols of its village centre
+[[nodiscard]] Look Step(Symbol& symbol, const Params& params, float belief, int rank, float dt, float distanceScale,
+                        const std::function<float(float, float)>& random, Sway& sway);
 
 /// How strong the sparks of a fight are, of 255
 [[nodiscard]] uint8_t SparkAlpha(float fight);

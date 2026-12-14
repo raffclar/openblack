@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -359,6 +360,69 @@ TEST_F(ParticleEffectTest, RulesFadeScaleAndMoveAtoms)
 	effect->Collect(0.5f, between);
 	ASSERT_EQ(between.size(), 1u);
 	EXPECT_GT(between[0].position.y, atoms[0].position.y);
+}
+
+TEST_F(ParticleEffectTest, ARuleOnTheAtomsActsInTheStepWhereARuleBeforeItMakesTheFirstAtom)
+{
+	const std::string create =
+	    Object("CreateRuleAnAtom", "Create0", "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR Sprite0\n");
+	const std::string gravity = Object("UpdateRuleGravity", "Gravity0",
+	                                   "PROPERTY Group INTEGER 0\nPROPERTY Gravity FLOAT 10\nPROPERTY MaxSpeed FLOAT 100\n");
+	const auto heightAfterSteps = [this](const std::string& file, int steps) {
+		auto effect = Make(file);
+		for (int i = 0; i < steps; ++i)
+		{
+			effect->Step(k_Step);
+		}
+		std::vector<Effect::DrawAtom> atoms;
+		effect->Collect(1.0f, atoms);
+		EXPECT_EQ(atoms.size(), 1u);
+		return atoms.empty() ? 0.0f : atoms[0].position.y;
+	};
+	const std::string sprite = Header() + Object("ParticleSpriteCreator", "Sprite0", k_Sprite);
+	// The gravity after the rule that makes the atom pulls the atom in the same step. The gravity before that rule
+	// finds no atom in that step, and pulls the atom from the next step.
+	const float pulledInTheFirstStep = heightAfterSteps(sprite + create + gravity, 3);
+	const float pulledFromTheSecondStep = heightAfterSteps(sprite + gravity + create, 3);
+	EXPECT_LT(pulledInTheFirstStep, pulledFromTheSecondStep);
+	EXPECT_LT(pulledFromTheSecondStep, 0.0f);
+}
+
+TEST_F(ParticleEffectTest, AskingForTheMemoryOfAStepChangesNoValue)
+{
+	const std::string file = Header() + Object("ParticleSpriteCreator", "Sprite0", k_Sprite) +
+	                         Object("DiskEmitter", "Emitter0",
+	                                "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR Sprite0\n"
+	                                "PROPERTY EmissionFreq FLOAT 10\nPROPERTY Randomise BOOL 0\nPROPERTY MaxAtoms INTEGER 4\n"
+	                                "PROPERTY Radius FLOAT 3\nPROPERTY Height FLOAT 1\n") +
+	                         Object("UpdateRuleGravity", "Gravity0",
+	                                "PROPERTY Group INTEGER 0\nPROPERTY Gravity FLOAT 10\nPROPERTY MaxSpeed FLOAT 100\n");
+	const auto drawnAfterSteps = [this, &file](bool prefetch) {
+		_random.SetSeeds({});
+		auto effect = Make(file);
+		for (int i = 0; i < 12; ++i)
+		{
+			// Each level, also a level that the effect does not have
+			for (size_t level = 0; prefetch && level <= Effect::k_PrefetchLevels; ++level)
+			{
+				effect->PrefetchStep(level);
+			}
+			effect->Step(k_Step);
+		}
+		std::vector<Effect::DrawAtom> atoms;
+		effect->Collect(0.5f, atoms);
+		return atoms;
+	};
+	const auto plain = drawnAfterSteps(false);
+	const auto asked = drawnAfterSteps(true);
+	ASSERT_EQ(plain.size(), asked.size());
+	ASSERT_FALSE(plain.empty());
+	for (size_t i = 0; i < plain.size(); ++i)
+	{
+		EXPECT_EQ(plain[i].position, asked[i].position);
+		EXPECT_EQ(plain[i].alpha, asked[i].alpha);
+		EXPECT_EQ(plain[i].scale, asked[i].scale);
+	}
 }
 
 TEST_F(ParticleEffectTest, ThePiecesOfABrokenModelStartWhiteAndOnlyTheirAlphaFades)
@@ -804,6 +868,47 @@ TEST_F(ParticleEffectTest, DrawnCreatorsMakeTheirAtoms)
 	EXPECT_EQ(frame.groups[0].itemCount, 4u);
 }
 
+TEST_F(ParticleEffectTest, APuffOfMistAnimatesOnlyInAFrameThatDrawsIt)
+{
+	auto effect = Make(Header() + Object("ParticleMistCreator", "Mist0", "PROPERTY InitialScale FLOAT 4\n") +
+	                   Object("CreateRuleAnAtom", "A", "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR Mist0\n"));
+	effect->Step(k_Step);
+	effect->Step(k_Step);
+	const auto counter = [&effect]() {
+		std::vector<Effect::DrawAtom> mists;
+		effect->Collect(1.0f, mists, Creator::Kind::Mist);
+		EXPECT_EQ(mists.size(), 1u);
+		return mists.empty() ? -1 : static_cast<int>(mists[0].creatorValue.y);
+	};
+	const int start = counter();
+	ASSERT_GE(start, 0);
+	ASSERT_LT(start, 16);
+	// A frame that does not draw the puff does not move its animation on
+	effect->AnimateMists(1.0f, std::chrono::milliseconds {17}, [](const Effect::DrawAtom& /*unused*/) { return false; });
+	EXPECT_EQ(counter(), start);
+	// A frame that draws it adds the whole part of 17 x 0.255, and the test sees the puff at its drawn size
+	float testedSize = 0.0f;
+	effect->AnimateMists(1.0f, std::chrono::milliseconds {17}, [&testedSize](const Effect::DrawAtom& atom) {
+		testedSize = atom.scale;
+		return true;
+	});
+	EXPECT_NEAR(testedSize, 4.0f, k_Epsilon);
+	EXPECT_EQ(counter(), start + 4);
+	// The counter starts again only once it passes 900
+	effect->AnimateMists(1.0f, std::chrono::milliseconds {4000}, [](const Effect::DrawAtom& /*unused*/) { return true; });
+	EXPECT_EQ(counter(), (start + 4 + 1020) % 900);
+	// The draw shows the frame of the counter as it is, with no time added
+	Effect::DrawWalk walk;
+	effect->Walk(1.0f, walk);
+	draw::Frame frame;
+	draw::AddEffect(frame, walk, draw::DrawPath::Sorted, glm::vec3(0.0f), -1,
+	                {.textures = [](std::string_view) { return std::optional(std::pair<entt::id_type, entt::id_type>(1, 2)); },
+	                 .playerColour = [](int) { return 0x00FF00u; },
+	                 .random = {}});
+	ASSERT_EQ(frame.mists.size(), 1u);
+	EXPECT_EQ(frame.mists[0].counter, (start + 4 + 1020) % 900);
+}
+
 namespace
 {
 /// Light maps that load: each takes the next id and keeps the bytes a texel that it was asked for
@@ -1015,6 +1120,27 @@ TEST_F(ParticleEffectTest, AnObjectsHighlightAsksForSparksRisingFromIt)
 	walk.Clear();
 	unseen->Walk(1.0f, walk);
 	EXPECT_TRUE(walk.atoms.empty());
+}
+
+// The showers come in the order of the draw: the newest atom of a collection first
+TEST_F(ParticleEffectTest, TheDrawnShowersComeInTheOrderOfTheDraw)
+{
+	auto effect = Make(Header() + Object("CreateRule_GameObjectRef", "Create0",
+	                                     "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR NULL_STRING\n"
+	                                     "PROPERTY Alpha INTEGER 100\nPROPERTY DoShower BOOL 1\n"));
+	static constexpr auto k_Older = static_cast<entt::entity>(5);
+	static constexpr auto k_Newer = static_cast<entt::entity>(6);
+	effect->AddTarget(k_Older);
+	effect->Step(k_Step);
+	effect->AddTarget(k_Newer);
+	effect->Step(k_Step);
+	effect->Step(k_Step);
+	std::vector<entt::entity> objects;
+	for (const auto& shower : effect->DrawnShowers())
+	{
+		objects.push_back(shower->object);
+	}
+	EXPECT_EQ(objects, (std::vector {k_Newer, k_Older}));
 }
 
 TEST_F(ParticleEffectTest, ASparkShowerRisesFromItsObjectAsStrongAsItsAtom)

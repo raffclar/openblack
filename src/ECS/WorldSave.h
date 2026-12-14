@@ -158,6 +158,7 @@ void ForgetUnsavedValues(entt::registry& registry);
 /// - The values that ForgetUnsavedValues starts again.
 /// - When the creed powers come back one by one at the load: the glows of each creature, made again from their saved
 ///   powers, with no glow placed and no motion.
+/// - Each creature shows its own size, and its body has the scale of that size, as after the load of its mind file.
 /// - The statistics of the players note the start of the game again (player_statistics::NoteStarts).
 class SavedGameForm
 {

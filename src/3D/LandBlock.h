@@ -58,6 +58,8 @@ class LandBlock
 {
 public:
 	static constexpr uint16_t k_VertexCount = graphics::land_detail::k_CornerCount;
+	/// Every mesh, coarser sides and open-sea choice
+	static constexpr size_t k_TriangleSets = 3 * 16 * 2;
 
 	LandBlock();
 	LandBlock(LandBlock&&) noexcept;
@@ -102,9 +104,6 @@ public:
 	void SetHighestUnits(uint16_t units) noexcept { _highestAltitude = units; }
 
 private:
-	/// Every mesh, coarser sides and open-sea choice
-	static constexpr size_t k_TriangleSets = 3 * 16 * 2;
-
 	std::unique_ptr<lnd::LNDBlock> _block;
 	/// The block's sets once found among the island's. No value: the set is not found yet. A run with no page: the set
 	/// has no triangles.

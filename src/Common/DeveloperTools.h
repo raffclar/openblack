@@ -320,8 +320,9 @@ enum class LandGeneratorTab : uint8_t
 	Hidden,
 	/// The tab shows the generator. Its buttons load the generated lands on this computer.
 	Shown,
-	/// The tab shows only a note. The generator cannot load a land for all the computers of a network game.
-	NoteOnly,
+	/// The tab shows the generator in a network game. Its buttons ask the game server, which starts the room again on the
+	/// generated land on every computer.
+	AsksServer,
 };
 
 /// The name of what the Land generator tab shows, for the log and the inspector
@@ -333,8 +334,8 @@ enum class LandGeneratorTab : uint8_t
 		return "hidden";
 	case LandGeneratorTab::Shown:
 		return "shown";
-	case LandGeneratorTab::NoteOnly:
-		return "note only";
+	case LandGeneratorTab::AsksServer:
+		return "asks server";
 	}
 	return "hidden";
 }
@@ -343,14 +344,15 @@ enum class LandGeneratorTab : uint8_t
 /// also access the editor's land gen tab"). The rules are:
 /// - The tab shows to each player who can open the editor (see EditorRefusalOf), in every build. A player who cannot
 ///   open the editor never sees the tab.
-/// - In a network game the tab shows only a note, because the generator does not load a land for the room.
+/// - In a network game the buttons of the tab ask the game server for the land of the room. Only a player with the editor
+///   claim opens the editor there, and the server takes the request only from such a player.
 [[nodiscard]] constexpr LandGeneratorTab LandGeneratorTabOf(bool built, bool networkSessionLive, EditorRight right) noexcept
 {
 	if (EditorRefusalOf(built, networkSessionLive, right).has_value())
 	{
 		return LandGeneratorTab::Hidden;
 	}
-	return networkSessionLive ? LandGeneratorTab::NoteOnly : LandGeneratorTab::Shown;
+	return networkSessionLive ? LandGeneratorTab::AsksServer : LandGeneratorTab::Shown;
 }
 
 /// An option of the command line that only developers and tools use
@@ -372,11 +374,15 @@ inline constexpr std::array k_DeveloperOptions {
     DeveloperOption {.name = "start-level", .shortName = 's', .takesValue = true},
     DeveloperOption {.name = "testbed"},
     DeveloperOption {.name = "gods-ring-map"},
+    DeveloperOption {.name = "no-computer-gods"},
     DeveloperOption {.name = "ui-scale", .shortName = 'u', .takesValue = true},
     DeveloperOption {.name = "screenshot-frame", .takesValue = true},
     DeveloperOption {.name = "screenshot-path", .takesValue = true},
+    DeveloperOption {.name = "screenshot-count", .takesValue = true},
+    DeveloperOption {.name = "screenshot-every", .takesValue = true},
     DeveloperOption {.name = "device-restore-frame", .takesValue = true},
     DeveloperOption {.name = "device-loss-frame", .takesValue = true},
+    DeveloperOption {.name = "resize-window", .takesValue = true},
     DeveloperOption {.name = "frame-stats", .takesValue = true},
     DeveloperOption {.name = "frame-stats-views"},
     DeveloperOption {.name = "frame-stats-out", .takesValue = true},
@@ -554,6 +560,34 @@ struct SoakTools
 	[[nodiscard]] constexpr bool Any() const noexcept { return allComputerGods || aiSeed.has_value(); }
 	[[nodiscard]] constexpr bool operator==(const SoakTools&) const noexcept = default;
 };
+
+/// What a land does with the god slots that no player holds when it loads
+enum class EmptySlotFill : uint8_t
+{
+	/// Each empty slot gets a computer god (the rule of the game)
+	ComputerGods,
+	/// The slots wait for the humans of the network session
+	WaitForHumans,
+	/// The empty slots stay empty, to measure the cost of the villages alone
+	LeaveEmpty,
+};
+
+/// What the empty slots get on a land of a network map. Only a build with the developer tools, playing on this computer
+/// alone, can leave them empty (--no-computer-gods). A network session and the AI soak keep their own rules, so the
+/// option never changes a game server, a joined game or a normal start.
+[[nodiscard]] constexpr EmptySlotFill EmptySlotFillOf(bool built, bool leaveEmpty, bool allComputerGods,
+                                                      bool humansFromSession) noexcept
+{
+	if (allComputerGods)
+	{
+		return EmptySlotFill::ComputerGods;
+	}
+	if (humansFromSession)
+	{
+		return EmptySlotFill::WaitForHumans;
+	}
+	return built && leaveEmpty ? EmptySlotFill::LeaveEmpty : EmptySlotFill::ComputerGods;
+}
 
 /// Why a build cannot play a game that uses the soak tools, or none when it can. A build without the developer tools
 /// refuses every such game, also a game that a game server asks for.

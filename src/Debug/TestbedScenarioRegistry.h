@@ -418,6 +418,8 @@ struct ObjectSetup
 	bool living {false};
 	/// A living wild hunter starts hungry: its need to eat is full
 	bool hungry {false};
+	/// A living wild hunter is made at this age, as a land's script gives one, rather than at a random age
+	std::optional<uint32_t> animalAge;
 	/// A villager is held by a script where it is put, standing still, as a land's script holds one it makes. An animal
 	/// is made as a land's script makes one, and the script controls it. A building is held by a script.
 	bool inScript {false};
@@ -842,6 +844,8 @@ struct Command
 		BringRound,
 		/// The debug tools stop the fight of the creature with no knock-out: each fighter finishes, then is happy or sad
 		FightAbort,
+		/// The game removes the creature at once, as a script that deletes it does. A fight that it is in stops nobody at once.
+		RemoveCreature,
 		/// The hand of the player ties the leash that the creature wears to the other creature, as an order on it
 		TieLeashToCreature,
 		/// A desire (by value) is set to a fraction (amount) of its maximum; the creature grows up to a stage (by value)
@@ -923,6 +927,10 @@ struct Command
 		/// A script fades the picture to black (value 1), or back to normal (value 0), over whole seconds (amount), as
 		/// the script commands that set the fade do. Needs no creature
 		ScriptFade,
+		/// A script writes words (action, in ASCII) across the screen, as GAME_DRAW_TEXT does. The corner of the box is
+		/// point, its width and height are velocity x and y, the height of a line is amount, all as shares of the
+		/// screen. There is no fade. Needs no creature
+		ScriptScreenText,
 		/// A script sets the interface level (value), as the script command that sets the interface interaction does:
 		/// the camera's features, its keys and the hand's reach. Needs no creature
 		SetInterfaceLevel,
@@ -1035,7 +1043,8 @@ struct Command
 		/// creature
 		HandGripTotem,
 		/// The pointer moves onto the scenario's town's worship site on the screen, as the mouse moves it: onto the middle
-		/// of the foot of its altar (value 0), or onto the middle of its food pot (value 1). Needs no creature
+		/// of the foot of its altar (value 0), onto the middle of its food pot (value 1), or onto the first miracle icon of
+		/// the site at a height (amount) over its place (value 2). Needs no creature
 		PointerOnAltar,
 		/// The pointer moves onto the rope of the leash of the creature, tied to a thing, as the mouse moves it. It tries
 		/// points along the rope from its middle out, one each few frames, until the pick of the hand is the rope. A
@@ -1405,6 +1414,9 @@ struct Command
 		/// This is as a land script, the editor or an undo of a removal makes it. It joins the scenario's temples. Needs
 		/// no creature
 		MakeTemple,
+		/// An effect takes the amount of life from the scenario's object at once, as a blow does. The life does not go
+		/// below none. Needs no creature
+		HurtObject,
 	};
 	Kind kind {Kind::Stop};
 	/// Which creature, by its place in the scenario's creatures
@@ -1463,6 +1475,9 @@ struct Command
 	bool ctrl {false};
 	/// A help text waits for a click
 	bool waitsForClick {false};
+	/// With waitUntilFree, waits until the mind of this creature, by its place in the scenario's creatures, stands still
+	/// for a joint action or a fight, in place of the wait for its own creature
+	std::optional<size_t> waitUntilMindStill;
 	/// The creature a miracle is cast at, or that a script's action is done to in place of the object, by its place in
 	/// the scenario's creatures
 	std::optional<size_t> atCreature;
@@ -1474,8 +1489,8 @@ struct Command
 	/// What an advisor is told: to come out of its corner, or to appear in a puff of smoke; to go home, or to vanish; to
 	/// cling to or fly to a point on the screen (point, from 0 to 1 across and down); to point at that point on the
 	/// screen, or at a point of the land (point, from the middle of the map), out in the world or not (gentle); to look
-	/// at the point of the land; to play an anim (anim) at the point on the screen at a speed (amount); to feel an
-	/// emotion (anim)
+	/// at the point of the land; to point at the scenario's object (object); to play an anim (anim) at the point on the
+	/// screen at a speed (amount); to feel an emotion (anim)
 	enum class AdvisorAction : uint8_t
 	{
 		Out,
@@ -1487,6 +1502,7 @@ struct Command
 		PointOnScreen,
 		PointAtLand,
 		LookAtLand,
+		PointAtObject,
 		PlayAnim,
 		Feel,
 	};
@@ -1522,6 +1538,8 @@ struct BirdFlockSetup
 	/// keep
 	float reach {0.0f};
 	float flockDistance {10.0f};
+	/// Each bird is set alight as it is made
+	bool alight {false};
 };
 
 /// A temple of a player's, built, at a point from the middle of the map, turned by the angle as a land's script turns
@@ -1572,6 +1590,9 @@ struct ThrowSetup
 	float delaySeconds {1.0f};
 	/// Seconds after which it is thrown again, none for once. A throw due while it still flies waits for it to land.
 	std::optional<float> repeatSeconds;
+	/// The throw also waits until the object of this throw, by its place in the scenario's throws, lands. The throw then
+	/// comes before the turn after the landing, as a throw of the player's hand comes before the turn.
+	std::optional<size_t> afterLandingOf;
 };
 
 /// A scroll or sign as a land's script puts one up, at a point from the middle of the map; it comes after the
@@ -1650,6 +1671,10 @@ struct ComputerActionSetup
 	/// The tool gives no action. It marks the temple of the player as hit, as a thrown thing does when it harms the
 	/// heart, and the god chooses what to do by itself.
 	bool templeHit {false};
+	/// With a value, the tool gives no action. It switches the mind of the god on (true) or off (false), as the land
+	/// script command ENABLE_DISABLE_COMPUTER_PLAYER does. A god that is off does no step of its action, and its hand
+	/// keeps what it holds.
+	std::optional<bool> switchOn;
 };
 
 struct Scenario

@@ -153,8 +153,8 @@ TEST(CreatureEmoteAgendas, SillyFacesDrawThePlayThenThreeFaces)
 	EXPECT_EQ(agenda[3].animation, 20u);
 	EXPECT_EQ(agenda[4].animation, 25u);
 	EXPECT_EQ(agenda[5].animation, 16u);
-	EXPECT_EQ(agenda[4].effect, Effect::Completed);
-	EXPECT_EQ(agenda[3].effect, Effect::None);
+	EXPECT_EQ(agenda[4].effect, Effect::None);
+	EXPECT_TRUE(agenda[4].main);
 	// 0 of 3 leaves the clip out
 	EXPECT_EQ(PullSillyFaces(7, 10.0f, Draws({0})).size(), 5u);
 }
@@ -220,7 +220,7 @@ TEST(CreatureEmoteAgendas, StrokePicksUpStrokesHealsAndPutsDown)
 	ASSERT_EQ(agenda.size(), 4u);
 	EXPECT_EQ(agenda[0].order.kind, creature_mind::ObjectOrder::Kind::PickUp);
 	EXPECT_EQ(agenda[1].order.animation, k_StrokeAnimation);
-	EXPECT_EQ(agenda[1].effect, Effect::Completed);
+	EXPECT_EQ(agenda[1].effect, Effect::None);
 	EXPECT_EQ(agenda[2].kind, Step::Kind::Heal);
 	EXPECT_EQ(agenda[2].object, 8u);
 	EXPECT_EQ(agenda[3].order.animation, k_PutDownAnimation);
@@ -241,10 +241,9 @@ TEST(CreatureEmoteAgendas, TheSkyLookTurnsPointsAndAnEvilOneGrowlsAtTheMoon)
 	EXPECT_EQ(LookAtSky(k_SunPoint, false, Draws({1})).size(), 1u);
 	const auto moon = LookAtSky({4000.0f, 900.0f, 0.0f}, true, Draws({0}));
 	ASSERT_EQ(moon.size(), 3u);
-	EXPECT_EQ(moon[1].effect, Effect::Completed);
+	EXPECT_EQ(moon[1].effect, Effect::None);
 	EXPECT_EQ(moon[2].animation, k_AngryAnimation);
 	EXPECT_EQ(moon[2].face, creature_face::Cue::Amazed);
-	// Without the point, the growl is the last step, which completes the action
 	EXPECT_EQ(LookAtSky({4000.0f, 900.0f, 0.0f}, true, Draws({1}))[0].effect, Effect::None);
 }
 

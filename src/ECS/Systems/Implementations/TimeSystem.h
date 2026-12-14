@@ -63,6 +63,7 @@ public:
 	[[nodiscard]] ClockPlace GetClockPlace() const override;
 	void ResumeAtPlace(uint32_t turn, const ClockPlace& place) override;
 	[[nodiscard]] bool IsTurnDue() override;
+	[[nodiscard]] bool MayPlayTurn() const override;
 	void StartTurn() override;
 	void UpdateFrame() override;
 	void CatchUpFrame() override;
@@ -77,6 +78,10 @@ public:
 	[[nodiscard]] std::chrono::milliseconds GetFrameRealTime() const override
 	{
 		return std::chrono::milliseconds(_frameRealMs);
+	}
+	[[nodiscard]] std::chrono::milliseconds GetFramePaceTime() const override
+	{
+		return std::chrono::milliseconds(_framePaceMs);
 	}
 
 	void SetPaused(bool paused) override;
@@ -125,6 +130,7 @@ private:
 	/// The wall clock's whole milliseconds at the start of the last draw, and the real time of the draw
 	uint32_t _lastDrawTicks {0};
 	uint32_t _frameRealMs {1};
+	uint32_t _framePaceMs {1};
 	input_steps::Clock _inputClock;
 	input_steps::Steps _inputSteps;
 	std::chrono::milliseconds _elapsedTime {0};

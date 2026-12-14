@@ -11,6 +11,7 @@
 
 #include <array>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -57,6 +58,7 @@ public:
 	void SetStormCreationEnabled(bool enabled) override { _stormCreationEnabled = enabled; }
 	[[nodiscard]] bool IsClimateSystemEnabled() const override { return _climateSystemEnabled; }
 	[[nodiscard]] bool IsStormCreationEnabled() const override { return _stormCreationEnabled; }
+	void SetSavedGameForm(bool on) override { _savedGameForm = on; }
 
 	void ForceStorm(const ForcedStorm& forced) override;
 	void EndStorm(entt::entity entity) override;
@@ -99,8 +101,11 @@ private:
 	static constexpr int k_GridSize = 128;
 	static constexpr float k_CellSize = 40.0f;
 
-	[[nodiscard]] entt::entity FindClimate(int32_t index) const;
+	/// The newest climate with the index, as the game finds it in its list
+	[[nodiscard]] entt::entity FindClimate(int32_t index);
 	entt::entity GetGlobalClimate();
+	/// The global climate for the land commands that change it with no test. Makes it when there is none.
+	entt::entity GlobalClimateForSetter(std::string_view command);
 	[[nodiscard]] uint32_t NextClimateSerial() const;
 	/// The climates with their serials, the newest first, as the game walks its list
 	const std::vector<std::pair<uint32_t, entt::entity>>& ClimatesNewestFirst();
@@ -133,6 +138,8 @@ private:
 
 	bool _climateSystemEnabled {true};
 	bool _stormCreationEnabled {true};
+	/// The state saves and loads in the form of a saved game (see SetSavedGameForm)
+	bool _savedGameForm {false};
 
 	uint32_t _turn {0};
 	std::optional<int32_t> _day;

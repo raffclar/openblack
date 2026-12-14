@@ -485,18 +485,20 @@ void DialogPainter::DrawString(glm::vec2 screen, std::u16string_view text, float
 	           sharp && _fullFontTexture != nullptr && size > static_cast<float>(_font.GetHeight()) * 0.5f);
 }
 
-void DialogPainter::DrawString(glm::vec2 screen, std::u16string_view text, float size, glm::vec4 top, glm::vec4 bottom) const
+void DialogPainter::DrawCutString(glm::vec2 screen, std::u16string_view text, float size, float height, glm::vec4 top,
+                                  glm::vec4 bottom) const
 {
-	if (top == bottom)
+	if (!(height > 0.0f) || !(size > 0.0f))
 	{
-		DrawGlyphs(screen, text, size, top, false);
 		return;
 	}
 	const auto level = GameFont::ScreenGlyphLevel(size, false);
 	const auto atlasSize = glm::vec2(_font.GetAtlasSize());
 	const auto topColour = glm::vec4(glm::vec3(top), top.a * _alpha);
 	const auto bottomColour = glm::vec4(glm::vec3(bottom), bottom.a * _alpha);
-	const auto start = glm::floor(screen);
+	// The share of each glyph's picture that shows, from its top
+	const float shownShare = height / size;
+	const auto start = screen;
 	// The game draws all text with the alpha test of the font pages: the faintest pixels of the glyphs do not show
 	const Canvas::AlphaReferenceScope alphaTest(_canvas, graphics::alpha_test::k_FontPageReference);
 	float pen = 0.0f;
@@ -513,9 +515,10 @@ void DialogPainter::DrawString(glm::vec2 screen, std::u16string_view text, float
 			continue;
 		}
 		const auto uvMin = placed->texelMin / atlasSize;
-		const auto uvMax = placed->texelMax / atlasSize;
+		auto uvMax = placed->texelMax / atlasSize;
+		uvMax.y = uvMin.y + (shownShare * (uvMax.y - uvMin.y));
 		const glm::vec2 min {placed->left, start.y};
-		const glm::vec2 max {placed->right, start.y + size};
+		const glm::vec2 max {placed->right, start.y + height};
 		_canvas.DrawShape({min, {max.x, min.y}, max, {min.x, max.y}}, {uvMin, {uvMax.x, uvMin.y}, uvMax, {uvMin.x, uvMax.y}},
 		                  {topColour, topColour, bottomColour, bottomColour}, &_fontTexture);
 	}

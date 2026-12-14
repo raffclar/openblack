@@ -80,6 +80,7 @@ class LandIslandInterface;
 class LandLightTable;
 struct BgfxCallback;
 class Game;
+class SideThread;
 class WorkerPool;
 
 namespace ecs
@@ -107,6 +108,7 @@ class QuadIndices;
 class LandShadowBake;
 class L3DSubMesh;
 class OffscreenScreenshots;
+class RenderThread;
 class ScreenGlowPass;
 class MorphStreamLayouts;
 class ShaderProgram;
@@ -119,7 +121,8 @@ struct Frustum;
 class Renderer final: public RendererInterface
 {
 public:
-	Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallback) noexcept;
+	Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallback,
+	         std::unique_ptr<RenderThread>&& renderThread) noexcept;
 	~Renderer() noexcept final;
 
 	[[nodiscard]] ShaderManager* GetShaderManager() const noexcept final;
@@ -155,11 +158,18 @@ public:
 	/// Makes the read-outs over the houses of a knocked town for the main view
 	void CollectKnockReadout(DrawnEffects& effects, const DrawSceneDesc& drawDesc) const;
 	void DrawScene(const DrawSceneDesc& drawDesc) const noexcept final;
+	void DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after,
+	                     std::function<void()> finishFrame) noexcept final;
+	void WaitForDrawBeside() noexcept final;
+	void FinishDrawBeside() noexcept final;
+	[[nodiscard]] bool DrawsBeside() const noexcept final { return _drawsBeside; }
 	void BakeLandShadows(bool drawVegetation) const noexcept final;
 	[[nodiscard]] bool WarmUpScene(DrawnFrame& frame, const DrawSceneDesc& drawDesc, uint32_t part) const noexcept final;
 	void PrepareCreatureSkins(size_t count) const noexcept final;
 	bool SetPipelinePrefetch(bool enabled) noexcept final;
 	[[nodiscard]] uint32_t GetPipelinePrefetchPending() const noexcept final;
+	void LinkProgramsAhead(uint16_t count, bool wait) noexcept final;
+	[[nodiscard]] uint32_t GetProgramsNotLinked() const noexcept final;
 	void ReleaseGpuWorkMemory() noexcept final;
 	void DrawMesh(const L3DMesh& mesh, const L3DMeshSubmitDesc& desc, uint8_t subMeshIndex) const noexcept final;
 	void ShowInterfaceCreatures(interface_creatures::Request request) noexcept final;
@@ -182,6 +192,8 @@ public:
 	[[nodiscard]] uint32_t GetDrawsOfLastFrame() const noexcept final;
 	[[nodiscard]] bool GetProfile() const noexcept final { return _bgfxProfile; }
 	void SetProfile(bool value) noexcept final { _bgfxProfile = value; }
+	void SetCountDraws(bool value) noexcept final;
+	[[nodiscard]] DrawCounts TakeDrawCounts() noexcept final;
 
 	void Reset(glm::u16vec2 resolution) const noexcept final;
 	void FollowWindow(glm::ivec2 size, bool minimised) noexcept final;
@@ -303,7 +315,8 @@ private:
 	/// A particle's mist, in the translucent pass at a place among what blends
 	void DrawParticleMist(const DrawSceneDesc& desc, const particles::draw::MistDraw& mist, uint32_t depth) const;
 	/// A particle's model, in the translucent pass at a place among what blends
-	void DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw::MeshDraw& draw, uint32_t depth) const;
+	void DrawParticleMesh(const DrawSceneDesc& desc, const particles::draw::MeshDraw& draw, uint32_t depth,
+	                      const view_frustum::Frustum* seenBy = nullptr) const;
 	/// The one-shot globes, the miracles in them and the rings round the extreme ones, in the main and reflected views
 	void DrawGlobes(const DrawSceneDesc& desc) const;
 	/// The miracles' seeds spinning above the village centres' stone hands and the worship sites' icons, with a ring round
@@ -407,11 +420,14 @@ private:
 	/// The copy of the creature in the falling spell's film, in the film's view
 	void DrawFilmCopy(const DrawSceneDesc& desc, const interface_creatures::FilmCreature& shown,
 	                  const DrawnCreatures::Film& copy) const;
-	/// The motes, the stars and the burst of light of the falling spell's film, in the film's view
+	/// The motes, the stars, the glows of the copy and the burst of light of the falling spell's film, in the film's view
 	void DrawFilmEffects(const interface_creatures::FilmCreature& film) const;
-	/// The glows on a creature's body where its pose put them, in a view (a bgfx view id)
+	/// The glows on a creature's body where its pose put them, in a view (a bgfx view id). The draw sorts each glow at its
+	/// own place, and the far cull can cut it.
 	void DrawCreatureHandGlows(uint16_t viewId, const ecs::components::CreatureHandGlows& glows, const glm::mat4& projection,
-	                           bool reflection, uint32_t depth) const;
+	                           bool reflection, const glm::vec3& cameraOrigin) const;
+	/// The half diagonal of the box of the creed model, which the far cull of a glow uses
+	[[nodiscard]] float GlowShellHalfDiagonal() const;
 	/// The glows of the creed objects, each sorted by the distance of its object from the camera, in a view (a bgfx view id)
 	void DrawCreedGlows(uint16_t viewId, const ecs::systems::RenderContext& context, const glm::mat4& projection,
 	                    bool reflection, const glm::vec3& cameraOrigin) const;
@@ -525,6 +541,7 @@ private:
 		LightRule,
 		Shine,
 		SkinAlpha,
+		ReflectionCover,
 
 		_count
 	};
@@ -567,6 +584,7 @@ private:
 	    "u_lightRule",         //
 	    "u_shine",             //
 	    "s_skinAlpha",         //
+	    "u_reflectionCover",   //
 	};
 	using MeshUniforms = std::array<std::optional<UniformHandle>, static_cast<size_t>(MeshUniform::_count)>;
 	/// A program's handles of the mesh uniforms it has, looked up by name the first time it draws a mesh
@@ -815,6 +833,8 @@ private:
 
 	std::unique_ptr<ShaderManager> _shaderManager;
 	std::unique_ptr<BgfxCallback> _bgfxCallback;
+	/// The thread that draws the frames of bgfx, when the game owns it. It reads the callback, thus it stops first.
+	std::unique_ptr<RenderThread> _renderThread;
 	uint32_t _bgfxReset;
 	/// Pictures of frames drawn aside, while the window has no buffers to read
 	std::unique_ptr<OffscreenScreenshots> _offscreenShots;
@@ -928,11 +948,14 @@ private:
 		std::vector<glm::mat4> bones;
 	};
 	mutable std::vector<GroundShadowScratch> _groundShadowScratch;
-	/// A shadow that the workers made for a caster: where it lies, if anywhere, and its texture's levels
+	/// A shadow that the workers made for a caster: where it lies, if anywhere, its texture's levels and, when its levels
+	/// are complete, its data as the land and the objects read it
 	struct GroundShadowMade
 	{
 		std::optional<GroundShadow::Footprint> footprint;
 		std::array<uint8_t, GroundShadow::k_Texels * GroundShadow::k_Texels> levels;
+		std::array<glm::vec4, GroundShadow::k_DataTexels> data;
+		bool dataMade {false};
 	};
 	mutable std::vector<GroundShadowMade> _groundShadowMade;
 	/// A shadow to cast: its bodies, where it stands, where it is cast from and laid, its opacity and whether it falls on
@@ -961,12 +984,25 @@ private:
 	mutable bool _groundShadowsStarted {false};
 	/// The threads that make the shadows of a frame side by side, and that encode draws with the game's thread
 	std::unique_ptr<WorkerPool> _workers;
+	/// The thread that encodes the scene while the game's thread prepares the next frame (see DrawSceneBeside). The
+	/// renderer makes it the first time that it uses it.
+	std::unique_ptr<SideThread> _encodeThread;
+	/// Waits until the encode on the encode thread ends, with no other change. The frame call that follows gives the
+	/// resource commands of the game's thread to the frame again.
+	void JoinEncodeThread() noexcept;
+	/// The game's end of the frame of the encode (see DrawSceneBeside)
+	std::function<void()> _finishFrame;
+	/// An encode started on the encode thread, and the game's thread did not wait for its end
+	bool _encodeRuns {false};
+	/// The game's thread keeps its resource commands for the next frame, until FinishDrawBeside
+	bool _drawsBeside {false};
 	/// The submit order of the game thread's encoder in this frame. Each run of draws on many threads takes the orders
 	/// after it, and the game thread's encoder goes on after those.
 	mutable uint32_t _submitOrder {0};
 	/// The turns of the draws of the land's draw in the pass that draws now
 	mutable listed_draw_order::Turns _listedTurns;
 	mutable uint32_t _templeColumnsTurn {0};
+	mutable uint32_t _waterRingsTurn {0};
 	mutable uint32_t _ghostsTurn {0};
 	mutable uint32_t _afterListTurn {0};
 	/// The turn of each command of the particles of the listed objects in the pass that draws now
@@ -1184,6 +1220,8 @@ private:
 	/// the backend can upload the bones of. The fill then gives them to the drawn copy.
 	using DrawnCreature = DrawnCreatures::Creature;
 	mutable std::vector<DrawnCreature> _drawnCreatures;
+	/// The hair copies of the creatures of an earlier frame. The next copies use their memory again.
+	mutable std::vector<ecs::components::CreatureHair> _spareCreatureHairs;
 	/// A usual hair draw of the frame: the place of its creature, the camera that draws it and how much of the land's
 	/// light it takes. A hair with colours of its own does not use the place.
 	struct HairLightSource
@@ -1348,6 +1386,8 @@ private:
 	mutable particles::draw::Frame _filmParticleFrame;
 	mutable std::vector<particles::draw::Command> _filmParticleCommands;
 	mutable std::vector<uint32_t> _filmSpriteOrder;
+	/// The matrix of each glow of the film's copy, by the index of its shell in the film's frame
+	mutable std::vector<std::optional<glm::mat4>> _filmGlowModels;
 	/// The particle light maps' frames stamped so far, by light map and frame
 	mutable std::unordered_map<uint64_t, std::unique_ptr<Texture2D>> _particleLightMaps;
 	/// The glowing shells' bands made so far, by model and part; none for a part that has no triangles to glow
