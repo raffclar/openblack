@@ -141,9 +141,41 @@ resolve_folders() {
 
 # ---------------------------------------------------------------------------------------------------- tools
 
+# On Linux a lock is a flock on a file. A small holder process takes it and keeps it until this process ends (tail
+# --pid waits for that event), so a lock of a dead process is free at once and nothing counts seconds. Git Bash on
+# Windows has no flock: there the lock is a folder with the owner's process id, and a waiter checks it every second.
+declare -A OB_LOCK_HOLDER=()
+
+# flock_hold FILE SECONDS: the holder takes the lock of FILE within SECONDS. 0: it holds it (its process id is in
+# OB_LOCK_HOLDER_PID), 1: the time ran out
+flock_hold() {
+	local file=$1 seconds=$2 fifo line
+	fifo=$(mktemp -u "$OB_CACHE/locks/.hold.XXXXXX") && mkfifo "$fifo" || die "cannot make a pipe in $OB_CACHE/locks"
+	(
+		flock -E 99 -w "$seconds" "$file" bash -c 'echo $1 >"$3.owner"; echo "got $$" >"$2"; exec tail --pid="$1" -f /dev/null' _ $$ "$fifo" "$file"
+		[ $? != 99 ] || echo timeout >"$fifo"
+	) &
+	read -r line <"$fifo"
+	rm -f "$fifo"
+	OB_LOCK_HOLDER_PID=${line#got }
+	[ "${line%% *}" = got ]
+}
+
 lock() { # lock NAME [SECONDS]: a lock shared by every ob-build, held by this process until unlock or exit
 	local dir="$OB_CACHE/locks/$1.lock" limit=${2:-300} waited=0 owner
 	mkdir -p "$OB_CACHE/locks"
+	if command -v flock >/dev/null 2>&1 && [ "$OB_WINDOWS" = 0 ]; then
+		local file="$OB_CACHE/locks/$1.flock"
+		: >>"$file"
+		if ! flock_hold "$file" 5; then
+			note "waiting for ${3:-the lock $1} (held by process $(cat "$file.owner" 2>/dev/null || echo '?'))"
+			flock_hold "$file" $((limit - 5)) || die "timed out waiting for the lock $file (held by process $(cat "$file.owner" 2>/dev/null || echo '?'))"
+			note "got ${3:-the lock $1}"
+		fi
+		OB_LOCK_HOLDER[$1]=$OB_LOCK_HOLDER_PID
+		OB_HELD_LOCKS="${OB_HELD_LOCKS:-} $1"
+		return 0
+	fi
 	until mkdir "$dir" 2>/dev/null; do
 		owner=$(cat "$dir/pid" 2>/dev/null)
 		if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
@@ -164,7 +196,12 @@ lock() { # lock NAME [SECONDS]: a lock shared by every ob-build, held by this pr
 	OB_HELD_LOCKS="${OB_HELD_LOCKS:-} $1"
 }
 unlock() {
-	rm -rf "$OB_CACHE/locks/$1.lock" 2>/dev/null || true
+	if [ -n "${OB_LOCK_HOLDER[$1]:-}" ]; then
+		kill "${OB_LOCK_HOLDER[$1]}" 2>/dev/null || true # the holder ends and the lock is free
+		unset "OB_LOCK_HOLDER[$1]"
+	else
+		rm -rf "$OB_CACHE/locks/$1.lock" 2>/dev/null || true
+	fi
 	OB_HELD_LOCKS=${OB_HELD_LOCKS/ $1/}
 }
 release_locks() {
